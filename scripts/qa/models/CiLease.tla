@@ -15,11 +15,12 @@
 (*                   only while the claim is live, poll, verdict, complete *)
 (*   status          ledger.ts reduce()                                    *)
 (*                                                                         *)
-(* Switches. As built: NativeClaims = TRUE, Fence = TRUE. Renews is an     *)
-(* assumption, not a switch of the code: a live holder renews in time, so  *)
-(* its lease does not lapse under it. With Renews = FALSE a holder that is *)
-(* still running can lose its lease, and the job then has two runners; a   *)
-(* lease alone cannot stop that.                                           *)
+(* Switches. As built: NativeClaims = TRUE, Fence = TRUE. Renews is not a  *)
+(* switch of the code but what a run assumes of its holders: with renews = *)
+(* TRUE a live holder renews in time, so its lease does not lapse under    *)
+(* it. With FALSE a holder that is still running can lose its lease; the   *)
+(* claim checks must still keep its appends out, but the job then has two  *)
+(* runners, which a lease alone cannot stop. The design run takes both.    *)
 (*                                                                         *)
 (* Left out: two clients under one claimant id (the client's default is    *)
 (* "local"), a second writer of the ledger, a tick that dies or whose      *)
@@ -48,9 +49,10 @@ VARIABLES
   cur,          \* the job whose dispatch is awaited
   passes,
   staleWrite,   \* ghost: an append by an actor that is not the claimant
-  resurrected   \* ghost: an append moved a job backwards
+  resurrected,  \* ghost: an append moved a job backwards
+  renews        \* chosen once: live holders renew in time
 
-vars == <<now, status, lease, claimant, runners, holds, spc, todo, cur, passes, staleWrite, resurrected>>
+vars == <<now, status, lease, claimant, runners, holds, spc, todo, cur, passes, staleWrite, resurrected, renews>>
 sched == <<spc, todo, cur, passes>>
 
 Claimable(j) == status[j] = "queued" \/ (status[j] = "claimed" /\ lease[j] <= now)
@@ -68,10 +70,11 @@ Init ==
   /\ holds = [c \in Clients |-> 0]
   /\ spc = "idle" /\ todo = {} /\ cur = 0 /\ passes = 0
   /\ staleWrite = FALSE /\ resurrected = FALSE
+  /\ renews \in Renews
 
 Advance ==
   /\ now < MaxTime
-  /\ Renews => \A j \in Jobs : (status[j] = "claimed" /\ claimant[j] \in runners[j]) => now + 1 < lease[j]
+  /\ renews => \A j \in Jobs : (status[j] = "claimed" /\ claimant[j] \in runners[j]) => now + 1 < lease[j]
   /\ now' = now + 1
   /\ UNCHANGED <<status, lease, claimant, runners, holds, sched, staleWrite, resurrected>>
 
@@ -194,17 +197,21 @@ SchedEnd ==
   /\ spc' = "idle"
   /\ UNCHANGED <<now, status, lease, claimant, runners, holds, todo, cur, passes, staleWrite, resurrected>>
 
-Next ==
+Step ==
   \/ Advance
   \/ \E a \in Clients \cup {VM}, j \in Jobs : Renew(a, j)
   \/ \E c \in Clients : ClientClaim(c) \/ ClientComplete(c) \/ ClientDies(c)
   \/ SchedSnapshot \/ SchedNative \/ SchedClaim \/ SchedDispatchAppend
   \/ SchedPollSnap \/ SchedPoll \/ SchedReportSnap \/ SchedComplete \/ SchedEnd
 
+Next == Step /\ UNCHANGED renews
+
 Spec == Init /\ [][Next]_vars
 
 AtMostOneRunner == \A j \in Jobs : Cardinality(runners[j]) <= 1
+DoneMeansNoRunner == \A j \in Jobs : status[j] = "done" => runners[j] = {}
+OneRunnerWhileRenewed == renews => AtMostOneRunner
+DoneMeansNoRunnerWhileRenewed == renews => DoneMeansNoRunner
 NoStaleHolderWrite == ~staleWrite
 NoResurrection == ~resurrected
-DoneMeansNoRunner == \A j \in Jobs : status[j] = "done" => runners[j] = {}
 =============================================================================

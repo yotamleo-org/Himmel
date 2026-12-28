@@ -230,23 +230,23 @@
       "sha256": [
         {
           "path": "scripts/qa/models/CiLease.tla",
-          "sha256": "4cf4cb08780c68c311aa179ef524ae22d9e2579da2e43a1271ca7cc513407647"
+          "sha256": "8764eb025176b612b36529f3aa46a824d3d3f691e424ce1749264c1b8eb629fc"
         },
         {
           "path": "scripts/qa/models/CiLease.cfg",
-          "sha256": "2864af21fbd257cd663cab8d7fad3b98b27f5eb17f2ccd451c54d2d3b3a70e50"
+          "sha256": "e6d1aaff35e49ab93f318be21a11595bf0829cdbdd0b72b4d72cdb005e2b512d"
         },
         {
           "path": "scripts/qa/models/CiLease-lapse.cfg",
-          "sha256": "4aa4e242c39711edd99cb0c1c7943fbd752113b5edce4a21230f0e7f025b3c19"
+          "sha256": "2a7e3bfa6be83a1c1585df5b74c75a99a6a63395e36bc62e61fb0c7eb2d79b2c"
         },
         {
           "path": "scripts/qa/models/CiLease-nofence.cfg",
-          "sha256": "fe79466879f4452ed7159e005544a0adf5eb2489dbed22e231852bb263b2062c"
+          "sha256": "e35299197f2a10d7de22ad9a7a6f01dfce11c31276442dfbbfca1a7d530b5841"
         },
         {
           "path": "scripts/qa/models/CiLease-nativenoclaim.cfg",
-          "sha256": "6c1a7101d4755e5e83653f4df030918fff0884e6dd9fdbb3a48a9b5169e1ac7e"
+          "sha256": "faf0e4271360490efcdd95035c4eb678d9d658d2259bb5cd4c8d13575147132d"
         }
       ],
       "expect": "holds",
