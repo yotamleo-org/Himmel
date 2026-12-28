@@ -6421,6 +6421,7 @@ run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

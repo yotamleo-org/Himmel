@@ -1704,8 +1704,8 @@ mkdir -p "$CW_REAL/.claude" "$CW_REAL/scripts/handover/chief-kit" "$CW_REAL/mark
 cp "$KITROOT/.claude/settings.json" "$CW_REAL/.claude/settings.json"
 cp -R "$KITROOT/scripts/hooks" "$KITROOT/scripts/lib" "$KITROOT/scripts/guardrails" "$CW_REAL/scripts/"
 cp -R "$KITROOT/marketplace/plugins/himmel-ops/hooks" "$CW_REAL/marketplace/plugins/himmel-ops/hooks"
-mk_g g9 'scripts/lib/worker-tail-status.sh scripts/lib/canon-path.sh scripts/hooks/block-worker-write-fence.sh' "$CW_REAL"
-lint_g '' "$tmp/g9.md"; g_refused "G9a the real wiring yields both sampled libs and a plugin-wired member" "$tmp/g9.md" 'scripts/lib/worker-tail-status.sh' 'scripts/lib/canon-path.sh' 'scripts/hooks/block-worker-write-fence.sh'
+mk_g g9 'scripts/lib/workflow-guards.sh scripts/lib/canon-path.sh scripts/hooks/block-worker-write-fence.sh' "$CW_REAL"
+lint_g '' "$tmp/g9.md"; g_refused "G9a the real wiring yields both sampled libs and a plugin-wired member" "$tmp/g9.md" 'scripts/lib/workflow-guards.sh' 'scripts/lib/canon-path.sh' 'scripts/hooks/block-worker-write-fence.sh'
 lint_g 1 "$tmp/g9.md"; [ "$lint_rc" -eq 0 ] && ok "G9b and passes with the bypass" || bad "G9b (rc=$lint_rc): $err"
 mk_g g9c 'scripts/lib/no-such-lib.sh' "$CW_REAL"; lint_g '' "$tmp/g9c.md"; g_passed "G9.ctl a lib nothing sources passes on the same copy"
 mk_g g21 'scripts/lib/session-lane.sh' "$CW_REAL"; lint_g '' "$tmp/g21.md"; g_passed "G21 a lib reached only through the single-mode watchdog passes"
