@@ -564,6 +564,16 @@ fi
 rps_no_node=$(run_rps "/usr/bin:/bin" "")
 assert_contains "runner_path_snapshot with no node_dir echoes the snapshot as-is" "/usr/bin:/bin" "$rps_no_node"
 
+echo "TEST: arm writes nothing of the calling session into the runners"
+sess_root="$TMP_ROOT/tmproot"
+mkdir -p "$sess_root/session.caller" "$TMP_ROOT/.claude/rm-guard/abc"
+out=$(env HIMMEL_TMP_ROOT="$sess_root" TMPDIR="$sess_root/session.caller" PATH="$TMP_ROOT/.claude/rm-guard/abc:$PATH" \
+    OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$CRON_DIR" \
+    bash "$SCRIPT" arm --vault "$VAULT" --force --dry-run 2>&1)
+assert_contains "the runners still get a session folder of their own" "TMPDIR=$sess_root/session." "$out"
+assert_not_contains "the caller's temp folder is not written into a runner" "session.caller" "$out"
+assert_not_contains "the caller's session PATH entry is not written into a runner" ".claude/rm-guard/" "$out"
+
 echo "TEST: emitted runner PATH line resolves an arm-time-only ~/.local/bin stub under env -i (RED control)"
 if command -v env >/dev/null 2>&1 && [ -x /bin/sh ]; then
     localbin_dir="$TMP_ROOT/c4f-localbin"
