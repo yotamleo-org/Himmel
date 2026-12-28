@@ -28,7 +28,7 @@ LIGHT = "--ink:#1c2430;--mute:#4a5563;--blue:#2457a6;--grey:#c3c9d1;--red:#a33a2
 TABLE_SEP = re.compile(r"^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 DRAFT_LINE = re.compile(r"^\s*status\s*:|not for signature", re.I)
 FENCE_SVG, FENCE_END = "```svg", "```"
-FENCE_OPEN = re.compile(r"```[^`]*$")
+FENCE_OPEN = re.compile(r"`{3,}[^`]*$")
 SVG_TAGS = {"svg", "g", "defs", "marker", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc"}
 
 
@@ -61,8 +61,10 @@ def svg_problem(src):
 def fence_end(lines, i):
     """The index of the line closing the fence opened at lines[i], or len(lines)."""
     svg = lines[i] == FENCE_SVG
+    width = len(lines[i]) - len(lines[i].lstrip("`"))
+    closer = re.compile(rf"`{{{width},}}\s*")
     i += 1
-    while i < len(lines) and not (lines[i] == FENCE_END if svg else re.fullmatch(r"`{3,}\s*", lines[i])):
+    while i < len(lines) and not (lines[i] == FENCE_END if svg else closer.fullmatch(lines[i])):
         i += 1
     return i
 

@@ -261,6 +261,12 @@ printf '# Fence\n\n```sh\none\n````\nafter\n%s' "$DSECT" > "$T/long.md"
 out="$(gen "$T/long.md" "$T/long.html")"; rc=$?
 [ "$rc" -eq 0 ] && pass "v: a longer run of backticks closes a fence" || fail "v: a longer run of backticks closes a fence" "$out"
 pre_is "v: the text after it is not in the block" "$T/long.html" 1 "one"
+EXAMPLE='```sh
+echo "<sample>"
+```'
+printf '# Fence\n\n````markdown\n%s\n````\nafter\n%s' "$EXAMPLE" "$DSECT" > "$T/example.md"
+gen "$T/example.md" "$T/example.html" >/dev/null
+pre_is "w: a four-backtick fence keeps a literal three-backtick example" "$T/example.html" 1 "$EXAMPLE"
 
 echo
 printf 'passed=%d failed=%d\n' "$PASS" "$FAIL"

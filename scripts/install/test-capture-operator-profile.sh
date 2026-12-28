@@ -7,8 +7,8 @@
 #                              docs/setup/settings-template.json) — same
 #                              idiom as scripts/lib/load-dotenv.sh's --root
 #   CLAUDE_CONFIG_DIR          fixture ~/.claude (settings.json,
-#                              settings.local.json, handover/registry.json,
-#                              channels/telegram/.env)
+#                              settings.local.json, handover/registry.json)
+#   TELEGRAM_ENV              fixture channels/telegram/.env
 #   HIMMEL_OBSERVABILITY_CONFIG  fixture observability.json
 #   LANES_REGISTRY             fixture lanes.json (moot here — the fixture
 #                              repo carries no scripts/lanes/resolve.mjs, so
@@ -775,7 +775,7 @@ fi
 FIX_CONFIG_QEMPTY="$work/config-qempty/.claude"
 mkdir -p "$FIX_CONFIG_QEMPTY/handover" "$FIX_CONFIG_QEMPTY/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN=""\n' > "$FIX_CONFIG_QEMPTY/channels/telegram/.env"
-qEmptyOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" run_json)
+qEmptyOut=$(TELEGRAM_ENV="$FIX_CONFIG_QEMPTY/channels/telegram/.env" run_json)
 qEmptyCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
@@ -791,7 +791,7 @@ fi
 FIX_CONFIG_HASHCOMMENT="$work/config-hashcomment/.claude"
 mkdir -p "$FIX_CONFIG_HASHCOMMENT/handover" "$FIX_CONFIG_HASHCOMMENT/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN=# not configured\n' > "$FIX_CONFIG_HASHCOMMENT/channels/telegram/.env"
-hashCommentOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_HASHCOMMENT" run_json)
+hashCommentOut=$(TELEGRAM_ENV="$FIX_CONFIG_HASHCOMMENT/channels/telegram/.env" run_json)
 hashCommentCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];
@@ -807,7 +807,13 @@ fi
 FIX_CONFIG_QNONEMPTY="$work/config-qnonempty/.claude"
 mkdir -p "$FIX_CONFIG_QNONEMPTY/handover" "$FIX_CONFIG_QNONEMPTY/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN="realtoken123-marker"\n' > "$FIX_CONFIG_QNONEMPTY/channels/telegram/.env"
-qNonemptyOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QNONEMPTY" run_json)
+customOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QNONEMPTY" run_json)
+if "$node_bin" -e 'process.exit(JSON.parse(require("fs").readFileSync(0, "utf8")).profile.bridge.enabled === false ? 0 : 1)' <<< "$customOut"; then
+  pass "case ff: a custom Claude directory alone does not configure the poller"
+else
+  fail "case ff: capture enabled a bridge the poller cannot use"
+fi
+qNonemptyOut=$(HOME="$work/config-qnonempty" USERPROFILE="$work/config-qnonempty" CLAUDE_CONFIG_DIR="$FIX_CONFIG_QEMPTY" run_json)
 if grepq "$qNonemptyOut" -F "realtoken123-marker"; then
   fail "case ff: the token VALUE (realtoken123-marker) must never appear in output"
 else
@@ -983,7 +989,7 @@ fi
 FIX_CONFIG_QWS="$work/config-qws/.claude"
 mkdir -p "$FIX_CONFIG_QWS/handover" "$FIX_CONFIG_QWS/channels/telegram"
 printf 'TELEGRAM_BOT_TOKEN="   "\n' > "$FIX_CONFIG_QWS/channels/telegram/.env"
-qwsOut=$(CLAUDE_CONFIG_DIR="$FIX_CONFIG_QWS" run_json)
+qwsOut=$(TELEGRAM_ENV="$FIX_CONFIG_QWS/channels/telegram/.env" run_json)
 qwsCheck=$("$node_bin" -e "
 const j = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const problems = [];

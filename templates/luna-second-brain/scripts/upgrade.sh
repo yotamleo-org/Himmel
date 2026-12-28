@@ -1024,8 +1024,8 @@ if [ "$CLAUDE_MERGE_RESULT" = "nobase" ]; then
     echo ""
     echo "NOTE: the template changes could not be merged into your _CLAUDE.md: this vault has no merge base."
     echo "  Your text is kept. The new template is: $TEMPLATE_DIR/_CLAUDE.md"
-    echo "  Copy over what you want, then copy that file to $VAULT_DIR/.vault-template.base/_CLAUDE.md"
-    echo "  so that later upgrades can merge."
+    echo "  Keep the changes you want, then create $VAULT_DIR/.vault-template.base if it is missing."
+    echo "  For later upgrades, copy $TEMPLATE_DIR/_CLAUDE.md to $VAULT_DIR/.vault-template.base/_CLAUDE.md"
 fi
 
 if [ "$CLAUDE_MERGE_RESULT" = "conflict" ]; then

@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.161] — 2026-12-28
+
+### Fixed
+- When the vault lacks a merge base, the upgrade explains how to create the missing directory before saving a copy of the new template.
+
 ## [0.4.160] — 2026-12-28
 
 ### Fixed

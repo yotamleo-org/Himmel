@@ -1852,6 +1852,10 @@ assert_eq "T86 base-less upgrade rc" "0" "$rc"
 assert_eq "T86 the vault's _CLAUDE.md is kept" "$t86_mine" "$(sha_of "$V/_CLAUDE.md")"
 case "$out" in *"could not be merged into your _CLAUDE.md"*"$T/_CLAUDE.md"*) pass "T86 the run says so and names the new template" ;; *) fail "T86 the run says so and names the new template" "got: $out" ;; esac
 assert_eq "T86 no base is recorded" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$out" in
+    *"create $V/.vault-template.base"*"copy $T/_CLAUDE.md to $V/.vault-template.base/_CLAUDE.md"*) pass "T86 recovery creates the missing directory before copying the template" ;;
+    *) fail "T86 missing recovery instructions" "$out" ;;
+esac
 
 T="$TMP/t87-tmpl"; V="$TMP/t87-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
 nb_new > "$T/_CLAUDE.md"; nb_new > "$V/_CLAUDE.md"

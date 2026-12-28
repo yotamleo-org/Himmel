@@ -435,10 +435,10 @@ function decideBridgePersistence(fileExists, unitState) {
   return { installPersistence: fileExists && enabled, bridgeUnitDisabled: fileExists && !enabled, bridgeUnitStateUnknown: false };
 }
 
-function captureBridge(configDir) {
+function captureBridge() {
   const envFile = process.env.TELEGRAM_ENV
     ? process.env.TELEGRAM_ENV.replace(/^~(?=\/|$)/, homedir())
-    : join(configDir, 'channels', 'telegram', '.env');
+    : join(homedir(), '.claude', 'channels', 'telegram', '.env');
   let enabled = false;
   if (existsSync(envFile)) {
     const content = readFileSync(envFile, 'utf8');
@@ -497,7 +497,7 @@ function capture(strict = true) {
   const envKeys = captureEnvKeys(REPO_ROOT, primaryEnvKeys);
   const hud = captureHud(configDir);
   const observability = captureObservability();
-  const bridge = captureBridge(configDir);
+  const bridge = captureBridge();
 
   const alwaysOnUnknown = Boolean(cadenceInfo.queryFailed) && !bridge.profile.installPersistence;
   if (strict && alwaysOnUnknown) {
