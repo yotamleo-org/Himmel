@@ -21,6 +21,7 @@ usage = 'usage: test-suite-file-selection.sh [--fixtures-only|--property|--histo
 if arguments in (['-h'], ['--help']):
     print(usage)
     print('The default runs fast fixture checks. Full measurements require an explicit flag.')
+    print('--historical-inside is reserved for the sandbox started by --historical.')
     sys.exit(0)
 requested_mode = arguments[0] if arguments else '--fixtures-only'
 valid_modes = ('--fixtures-only', '--property', '--historical', '--historical-inside', '--monotonic')

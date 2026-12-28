@@ -29,7 +29,7 @@ Usage: merge-public-on-green.sh <pr> <sha> [--dry-run]
   --dry-run  run every gate, print the intended merge, then stop (no merge)
 
 Exit codes:
-  0   merged (or --dry-run passed every gate)
+  0   help printed, merged, or --dry-run passed every gate
   1   bad usage (missing/malformed args)
   10  cannot resolve the PR's repo, or it is not the pinned public repo
   11  required tool missing (gh / git)
@@ -46,8 +46,9 @@ GATE INTEGRITY: `gh` and `check-ci.sh` are not environment-overridable.
 `gh` still resolves from PATH.
 
 Environment:
-  CR_PUBLIC_REPO             pinned public repo, owner/name
-                             (default: the himmel public repo)
+  CR_PUBLIC_REPO             The bridge sets the trusted owner/name for every merge
+                             check. Changing it changes the repository that can be
+                             merged. Defaults to the Himmel public repository.
   MERGE_PUBLIC_ON_GREEN_LOG  audit-log path (default:
                              <git dir>/merge-public-on-green.log)
 EOF

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# doc-freshness-advisory.sh: /pr-check's doc-freshness advisory; never blocks, always exits 0.
+# doc-freshness-advisory.sh: /pr-check's advisory on documentation drift.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -18,7 +18,7 @@ or, when the advise worker found no drift:
   Doc-freshness: no mapped-source-vs-doc drift in range.
 or nothing at all, when the advise worker is inactive.
 
-Exit: always 0.
+Exit: 0 for an advisory or help, 2 if the anchor handoff fails.
 EOF
     exit 0 ;;
 esac

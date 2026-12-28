@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
-# test-run-shell-tests-live-state.sh: run-shell-tests.sh keeps suites off the operator's live state.
+# A scheduler call outside the hard-fail list can reach the next scheduler on PATH after a warning.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

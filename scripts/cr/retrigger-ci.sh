@@ -6,7 +6,8 @@ case "${1:-}" in
     -h|--help)
 cat <<'EOF'
 Usage: retrigger-ci.sh <pr-number>
-Exit:  0 re-triggered, or the head already has a run; 1 close/reopen failed; 2 cannot evaluate; 64 usage
+Exit:  0 for help, a successful retrigger or an existing run, 1 if close or reopen failed,
+       2 if the run could not be evaluated, 64 for invalid arguments.
 
 Closing and reopening fires a pull_request `reopened` event, which ci.yml runs on.
 EOF

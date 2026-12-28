@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: scripts whose usage text was only a header comment now print it for --help and exit 0.
 # verify: fix
-# mutate: scripts/cr/cr-round-metrics.sh::       cr-round-metrics.sh --check-slices [--pr-title T] [--slices F]
+# mutate: scripts/cr/escape-classes.sh::Usage: escape-classes.sh
 # not-shown: scripts that ignore --help before this change, and the folders not in this change (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -42,19 +42,19 @@ case "$out" in *'class-recurrence.sh [--days N]'*) ;; *) fails="$fails class-rec
 [ "$rc" = 0 ] || fails="$fails class-recurrence.sh exit $rc;"
 echo "$s/class-recurrence.sh: exit $rc"
 
-read_only() {
+check_guarded_help() {
     local path="$1" want="$2"
     awk 'index($0,"--help)"){b=1;last=""} b {l=$0; end=sub(/;;[[:space:]]*(#.*)?$/,"",l); if (l !~ /^[[:space:]]*$/) last=l; if (end) {if (last ~ /^[[:space:]]*exit 0[[:space:]]*$/) ok=1; b=0}} END{exit !ok}' "$tree/$path" || { fails="$fails $path help branch does not exit;"; return; }
-    grep -qF -- "$want" "$tree/$path" || fails="$fails $path text;"
+    check bash "$path" "$want"
 }
 
-read_only scripts/test-luna-upgrade-vm.sh 'Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]'
-read_only scripts/test-tarball-install-vm.sh 'Usage: bash scripts/test-tarball-install-vm.sh [user@host] [port] [identity]'
-read_only scripts/ci/test-snyk-weekly-workflow.sh 'Env:   SNYK_WEEKLY_YML'
-read_only scripts/ci/test-workflow-red-workflow.sh 'Env:   WORKFLOW_RED_YML'
-read_only scripts/cr/advisory-rows.sh 'advisory-rows.sh [<critics.json>]'
-read_only scripts/cr/doc-freshness-advisory.sh 'Stdout contract'
-read_only scripts/cr/escape-classes.sh 'Usage: escape-classes.sh'
+check_guarded_help scripts/test-luna-upgrade-vm.sh 'Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]'
+check_guarded_help scripts/test-tarball-install-vm.sh 'Usage: bash scripts/test-tarball-install-vm.sh [user@host] [port] [identity]'
+check_guarded_help scripts/ci/test-snyk-weekly-workflow.sh 'Env:   SNYK_WEEKLY_YML'
+check_guarded_help scripts/ci/test-workflow-red-workflow.sh 'Env:   WORKFLOW_RED_YML'
+check_guarded_help scripts/cr/advisory-rows.sh 'advisory-rows.sh [<critics.json>]'
+check_guarded_help scripts/cr/doc-freshness-advisory.sh 'Stdout contract'
+check_guarded_help scripts/cr/escape-classes.sh 'Usage: escape-classes.sh'
 
 if [ -n "$fails" ]; then
     echo "EVIDENCE-CLAIM fails:$fails"
