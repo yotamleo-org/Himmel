@@ -177,15 +177,29 @@ in every mode (a `daily` suite runs only under `SUITE_TIER_MODE=daily`). The
 nightly CI run files or refreshes an issue when the extended tier goes red
 (`shell-extended-nightly-issue.sh`).
 
-**Flow tests** run several scripts together with real git, hooks or installers.
-Six count (the adopt sequences are one suite in two files):
-`scripts/testing/test-flow-commit-push.sh` (tier `flow`, on every pull
-request through its `.` row in `tree-invariant-suites.txt`),
-`scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh`,
-`scripts/test-adopt-hooks-gates.sh`,
-`scripts/hooks/test-check-commit-msg-precommit.sh`,
-`scripts/hooks/test-fork-precommit-core.sh` and
-`scripts/testing/test-documented-commands.sh`. The other tiers are unchanged.
+## Flow suites
+
+A flow suite runs several scripts together with real git, hooks or installers,
+and goes through a whole path with stand-ins only for outside services. These
+count, and none of them is a candidate for a test cut. The tier is the suite's
+row in `scripts/ci/suite-tiers.tsv`. The two suites with a `.` row in
+`tree-invariant-suites.txt` run on every pull request.
+
+| Suite | Tier | Path |
+|-------|------|------|
+| `scripts/handover/test-workflow-chain-e2e.sh` | `flow`, `.` row | ticket to merge |
+| `scripts/testing/test-flow-commit-push.sh` | `flow`, `.` row | commit and push checks |
+| `scripts/config-ui/tests/test-status-page-flow.sh` | `flow` | the Status page server's answers from a state folder |
+| `scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh` | `local` | install, doctor and uninstall chained |
+| `scripts/test-adopt-sequences-c.sh` | `local` | install against the Claude Code version floor |
+| `scripts/test-adopt-hooks-gates.sh` | `local` | commit and push through the hooks `adopt.sh` installs |
+| `scripts/hooks/test-check-commit-msg-precommit.sh` | `pr` | commit-message check through `pre-commit` |
+| `scripts/hooks/test-fork-precommit-core.sh` | `local` | commits through the fork `pre-commit` core |
+| `scripts/testing/test-documented-commands.sh` | `pr` | documented commands through the wired Bash hook chain |
+| `scripts/test-worktree-prune-unified.sh` | `local` | worktree clean-up |
+| `scripts/handover/chief-kit/test-chief-kit-e2e.sh`, `scripts/handover/test-worker-lifecycle.sh` | `local` | worker round trip |
+
+The faults a path suite must catch are listed in `scripts/ci/path-faults.tsv`.
 
 ---
 

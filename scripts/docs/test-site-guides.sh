@@ -95,7 +95,7 @@ t = open(sys.argv[1], encoding="utf-8").read()
 a = t.index("async function askQuestions(")
 body = t[a:t.index("\n}\n", a)]
 steps = [
-    (r"Protected Health|personal/medical|\.salus marker", "privacy"),
+    (r"Protected Health|askPhiVault|personal/medical|\.salus marker", "privacy"),
     (r"telegram bridge|bridge \.env|whisper|bridge persistence", "bridge"),
     (r"walk through secrets", "secrets"),
     (r"askCadences|disarm any existing cadence", "cadences"),

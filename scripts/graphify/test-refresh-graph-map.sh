@@ -3088,6 +3088,20 @@ out=$( bash "$SCRIPT" --name t51a --corpus-root "$T51_PLAIN_CORPUS" --backend cl
 [ "$rc" -eq 0 ] && [ -f "$T51_PLAIN_VAULT/60-Maps/t51a-map.md" ] \
   && pass "T51a first-ever publish with a correctly-pinned vault parent succeeds (mkdir+cd+empty-check+node path exercised)" \
   || fail "T51a first-publish should succeed (rc=$rc): $out"
+line=$(grep '^source_graph:' "$T51_PLAIN_VAULT/60-Maps/t51a-map.md")
+[ "$line" = "source_graph: graphify-out/graph.json" ] \
+  && pass "T51c --maps-parent-id publish writes the relative graph path" \
+  || fail "T51c --maps-parent-id publish wrote: $line"
+
+T51_ID_MAPS="$WS/t51-id-maps"; mkdir -p "$T51_ID_MAPS"
+T51_MAPS_ID=$(stat -c '%d:%i' "$T51_ID_MAPS" 2>/dev/null || stat -f '%d:%i' "$T51_ID_MAPS" 2>/dev/null)
+out=$( bash "$SCRIPT" --name t51d --corpus-root "$T51_PLAIN_CORPUS" --backend claude-cli \
+  --maps-dir "$T51_ID_MAPS" --maps-id "$T51_MAPS_ID" \
+  --title Guard --slug t51d-map --no-update 2>&1 ); rc=$?
+line=$(grep '^source_graph:' "$T51_ID_MAPS/t51d-map.md" 2>/dev/null)
+[ "$rc" -eq 0 ] && [ "$line" = "source_graph: graphify-out/graph.json" ] \
+  && pass "T51d --maps-id publish writes the relative graph path" \
+  || fail "T51d --maps-id publish wrote (rc=$rc): $line $out"
 
 T51_OUTER="$WS/t51-outer"; mkdir -p "$T51_OUTER"
 T51_REAL_A="$WS/t51-real-a"; mkdir -p "$T51_REAL_A"
