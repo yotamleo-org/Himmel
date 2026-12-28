@@ -1387,10 +1387,23 @@ VK="$tmp/vault-killed"; make_two "$VK" 97
 X_MEDIA_ARTICLE_WAIT_MS=1 X_MEDIA_SETTLE_MS=1 X_MEDIA_BUDGET_S=14 run_tool "$VK" >"$tmp/killed.out" 2>"$tmp/killed.err"
 grep -qF 't2.md: cut by the budget' "$tmp/killed.out" && a=ok || a=no
 assert "a helper the budget kills is reported as cut" ok "$a"
-grep -q '^media_\|^x_media_pending' "$VK/Clippings/t2.md" && a=touched || a=untouched
+grep -q '^media_last_error\|^media_tries\|^x_media_pending' "$VK/Clippings/t2.md" && a=touched || a=untouched
 assert "a budget-killed helper records no download_timeout" untouched "$a"
 grep -qF '2 selected, 1 enriched, 0 partial, 0 failed' "$tmp/killed.out" && a=ok || a=no
 assert "the cut clip is not counted as failed" ok "$a"
+grep -q '^media_attempted_at: 20' "$VK/Clippings/t2.md" && a=ok || a=no
+assert "the cut clip is stamped with its turn" ok "$a"
+cp "$tmp/bin/gallery-dl-second-slow" "$tmp/bin/gallery-dl"
+VJ="$tmp/vault-turn"; mkdir -p "$VJ/Clippings"
+for row in j-old:1972:2026-01-01 k-mid:1971:2026-02-01 m-mid:1981:2026-02-15 l-new:1973:2026-03-01; do
+  IFS=: read -r name id date <<< "$row"
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\n---\n# %s\n%s\n' \
+    "$name" "$id" "$date" "$name" "$VIDEO_MEDIA" > "$VJ/Clippings/$name.md"
+done
+X_MEDIA_ARTICLE_WAIT_MS=1 X_MEDIA_SETTLE_MS=1 X_MEDIA_BUDGET_S=14 run_tool "$VJ" --limit 2 >"$tmp/turn.out" 2>"$tmp/turn.err"
+grep -qF 'j-old.md: cut by the budget' "$tmp/turn.out" && a=ok || a=no
+assert "night 1: the oldest clip, at the reserved place, is cut by the budget" ok "$a"
+assert "night 2: another clip takes the reserved place" "m-mid k-mid " "$(plan_of "$VJ" --limit 2)"
 cp "$tmp/gallery-dl.keep" "$tmp/bin/gallery-dl"
 cat > "$tmp/bin/fxt-slow" <<'STUB'
 #!/usr/bin/env bash

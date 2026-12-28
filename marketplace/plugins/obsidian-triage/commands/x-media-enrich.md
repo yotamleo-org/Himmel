@@ -266,9 +266,11 @@ clips that still need their one fxtwitter probe, then clips that already failed
 its probe finds is enriched before the next probe runs. So a clip that fails
 every night (a multi-hour video that never downloads in time) cannot hold the
 queue. When the `--limit` cap leaves clips out, half of the run goes to the
-oldest waiting clips, failed before or not, alternating with the head of that
-order. A post that is confirmed deleted gets
-`enrichment_state: degraded_terminal`.
+waiting clips longest without a turn, failed before or not, alternating with the
+head of that order: clips never attempted first, then by `media_attempted_at`,
+the oldest `date_clipped` first among equals. Every clip a run starts or probes
+gets that stamp, also one the budget cuts off. A post that is confirmed deleted
+gets `enrichment_state: degraded_terminal`.
 
 A failed clip counts `media_tries`. After the third try it gets
 `media_enrichment_status: unavailable`, keeps the cause in `media_last_error`,

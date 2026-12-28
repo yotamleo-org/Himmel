@@ -147,7 +147,7 @@ VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm"}
 MEDIA_KEYS = ["media_enriched_at", "media_enrichment_status", "media_last_error",
               "media_probe_at", "media_probe_result", "media_video_duration_s",
               "media_transcript_source", "media_transcript_coverage",
-              "media_probe_rev", "media_tries", "media_blocked_rev"]
+              "media_probe_rev", "media_tries", "media_blocked_rev", "media_attempted_at"]
 PRESERVE_KEYS = set(MEDIA_KEYS[3:])
 HARVEST_FLAG_KEYS = ["harvest_flag", "harvest_flag_detail"]
 
@@ -306,15 +306,32 @@ def mark_source_gone(fm_raw: str) -> str:
     return mark_terminal(fm_raw, "source_gone")
 
 
+def _note_attempt(path: Path):
+    """Stamp the clip's turn, so a limited run takes the others first."""
+    try:
+        text, has_crlf = read_clip(path)
+        _fm, fm_raw, body, present = parse_frontmatter(text)
+        if not present:
+            return
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        lines = [ln for ln in fm_raw.rstrip("\n").split("\n")
+                 if not ln.startswith("media_attempted_at:")]
+        new_fm_raw = "\n".join(lines + [f"media_attempted_at: {stamp}"])
+        write_clip(path, f"---\n{new_fm_raw}\n---\n{body}", has_crlf, expect=text)
+    except (OSError, UnicodeError) as exc:
+        print(f"x {path.name}: turn not noted ({exc})", file=sys.stderr)
+
+
 def _reserve_oldest(cands: list, limit: int) -> list:
     """Put the oldest waiting clips, tried before or not, into a limited run,
     alternating with the queue
     head so a run cut by its budget has reached both ends. cands rows are
-    (path, x, probe, tried, date_clipped, helper_miss) in queue order."""
+    (path, x, probe, tried, date_clipped, helper_miss, attempted_at) in queue
+    order; the longest without a turn counts as oldest, then date_clipped."""
     if limit <= 0 or len(cands) <= limit:
         return cands
     reserved = int(limit * OLDEST_SHARE)
-    oldest = sorted(cands, key=lambda c: c[4] or "9999")[:reserved]
+    oldest = sorted(cands, key=lambda c: (c[6], c[4] or "9999"))[:reserved]
     taken = {c[0] for c in oldest}
     rest = [c for c in cands if c[0] not in taken]
     head = rest[:limit - len(oldest)]
@@ -2336,7 +2353,7 @@ def main():
         if x:
             cands.append((p, x, probe, _tried(fm),
                           str(fm.get("date_clipped", "")).strip().strip('"'),
-                          _helper_miss(fm)))
+                          _helper_miss(fm), _value(fm, "media_attempted_at")))
     cands.sort(key=lambda c: c[4], reverse=True)
     cands.sort(key=lambda c: (c[3], c[5], c[2]))
     cands = _reserve_oldest(cands, args.limit)
@@ -2385,6 +2402,7 @@ def main():
                 with clip_queue.tracked(p):
                     probed = probe_clip(p, x, p.relative_to(args.vault).as_posix())
                 if probed not in PROBE_MEDIA:
+                    _note_attempt(p)
                     continue
                 if _budget_spent():
                     run["unstarted"] = len(cands) - i
@@ -2393,6 +2411,7 @@ def main():
                 run["unstarted"] = len(cands) - i
                 return
             started += 1
+            _note_attempt(p)
             yield p, x
 
     enrich_batch(args, stream(), matched_total, remaining, run)
