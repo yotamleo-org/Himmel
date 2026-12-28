@@ -995,10 +995,13 @@ fake_nap() {
     echo "$1" >> "$FAKE_NAPS"
     SECONDS=$((SECONDS + ${FAKE_NAP_STEP:-$1}))
 }
-shared_watch_nap() {
-    if [ -n "${wpid:-}" ] && [ "$SECONDS" -eq 0 ]; then wait "$wpid"; return 0; fi
+recorded_nap() {
     rec-real-sleep "$1"
     SECONDS=$((SECONDS + $1))
+}
+shared_watch_nap() {
+    if [ -n "${wpid:-}" ] && [ "$SECONDS" -eq 0 ]; then wait "$wpid"; return 0; fi
+    recorded_nap "$1"
 }
 EOF
 chmod +x "$STUBDIR/arg-sleep" "$STUBDIR/rec-sleep" "$STUBDIR/rec-real-sleep" || { echo "FATAL: chmod on sleep stub failed"; exit 1; }
@@ -1940,8 +1943,8 @@ assert_err_has "checks FAILED" "98 red_exit fires after the bounded watch"
 
 : > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=50
-SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
-REC_SLEEP_LOG="$STUBDIR/sleep.log" run_in_repo "$PWD" blocking-cap-pending --max-wait 4
+SLEEP_CMD_OVERRIDE=recorded_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run_in_repo "$PWD" blocking-cap-pending --max-wait 4
 assert_rc 2 "99 cap still fires with a POLL larger than --max-wait"
 assert_err_has "watch cap reached (" "99 cap message printed despite the large poll"
 rec_sleep_stats
@@ -2089,8 +2092,8 @@ fi
 rm -f "$STUBDIR/completed-naturally"
 : > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
-SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
-REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 2
+SLEEP_CMD_OVERRIDE=recorded_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 2
 assert_rc 2 "4131-c deadline mid-extension rc 2"
 rec_sleep_stats
 if [ -e "$STUBDIR/completed-naturally" ]; then
@@ -2116,8 +2119,8 @@ assert_err_lacks "4131-e no arithmetic error on a leading-zero --max-wait" "valu
 : > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
 SETTLE_OVERRIDE=5
-SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
-REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 5
+SLEEP_CMD_OVERRIDE=recorded_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 5
 assert_rc 2 "4131-d a deadline cutting the settle window short is rc 2, never green"
 assert_err_has "settle window" "4131-d the verdict names the truncated settle window"
 assert_err_has "DEADLINE-PENDING" "4131-d the verdict says pending, not broken"
