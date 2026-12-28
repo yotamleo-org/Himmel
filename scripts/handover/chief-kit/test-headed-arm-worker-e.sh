@@ -5,6 +5,7 @@
 # Promise: a worker launch keeps its seeded settings, gates and lineage rows, and a signalled readiness launch leaves no lease behind.
 # Platform guard: POSIX bash 3.2+, as headed-arm.sh (konsole is Linux/KDE-only).
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -159,19 +160,19 @@ printf '{"mcpServers":{"qmd":{"type":"http","url":"http://localhost:8181/mcp"}}}
 rm -f "$tmp/shim-record"
 rc=0
 WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG="$mcpfile" \
-  bash "$SHIM" --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg "load doc" || rc=$?
+  bash "$SHIM" --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg "load doc" || rc=$?
 check "shim: mcp-config exit 0" "$rc" "0"
 check "shim: prepends --mcp-config + --strict-mcp-config, rest of argv preserved" \
   "$(cat "$tmp/shim-record" 2>/dev/null || true)" \
-  "--mcp-config $mcpfile --strict-mcp-config --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg load doc"
+  "--mcp-config $mcpfile --strict-mcp-config --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg load doc"
 
 rm -f "$tmp/shim-record"
 rc=0
 WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
-  bash "$SHIM" --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg "load doc" || rc=$?
+  bash "$SHIM" --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg "load doc" || rc=$?
 check "shim: no WORKER_SESSION_PROFILE_MCP_CONFIG -> argv byte-identical (no mcp flags)" \
   "$(cat "$tmp/shim-record" 2>/dev/null || true)" \
-  "--model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg load doc"
+  "--model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg load doc"
 
 rc=0
 out="$(WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_MCP_CONFIG="$tmp/no-such-mcp.json" bash "$SHIM" --model x 2>&1)" || rc=$?
@@ -992,7 +993,7 @@ contains "54b ... saying only the chief launches it" "$out" "chief"
 rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
 check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
 mt_agy_dir="$tmp/mt-agy"; mkdir -p "$mt_agy_dir"
-cp "$(command -v bash)" "$mt_agy_dir/agy"
+stand_in_program "$(command -v bash)" "$mt_agy_dir/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$("$mt_agy_dir/agy" -c '. "$1"; agy_lane_role; :' agy "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
 rc=0
@@ -1046,7 +1047,7 @@ not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="
 if command -v flock >/dev/null 2>&1; then
   live_census="$tmp/live-worker-census"
   printf '%s\n' '#!/bin/bash' > "$live_census"
-  for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact 200000"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
+  for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact auto"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
   chmod 755 "$live_census"
   rc=0; out="$(WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
     WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" --fleet-rows-only 2>&1)" || rc=$?

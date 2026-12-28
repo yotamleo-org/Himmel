@@ -51,7 +51,9 @@ export function ledgerRows(text) {
       if (!r.id) throw new Error('no id');
       const piece = pieceData(r);
       rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : piece.end ? 'done' : null,
-        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200),
+          wakes: r.wakes == null || typeof r.wakes === 'string' ? word(r.wakes, 1024) : 'invalid',
+          next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
       if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
     } catch { lost += 1; bad += 1; }
   }

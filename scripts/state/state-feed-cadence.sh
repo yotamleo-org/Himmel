@@ -203,6 +203,7 @@ cron_read() {
     esac
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $1" | grep -v '^[[:space:]]*#' || true; }
+cron_paused() { [ -z "$(cron_entry "$1")" ] && grep -qE "^[[:space:]]*#+([0-9]+#)?[[:space:]]*(@[a-z]+|[0-9*/,~-]+([[:space:]]+[0-9A-Za-z*/,~-]+){4})[[:space:]].*[[:space:]]# $1([[:space:]].*)?\$" <<<"$CRON_TAB"; }
 
 ARM_FORCE=0
 ARM_ENTRY=""
@@ -215,6 +216,10 @@ disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $ARM_TASK" || true; };
 
 install_job() {
     local task="$1" sched="$2" verb="$3" file="$4" root="$5" doc="$6" runner bash_bin rc v
+    if cron_paused "$task"; then
+        echo "state-feed: $task is paused in the crontab, left as it is"
+        return 0
+    fi
     runner="$RUNNER_DIR/$file"
     bash_bin="$(command -v bash)"
     ARM_TASK="$task"
@@ -289,6 +294,7 @@ cmd_status() {
     cron_read || return 1
     for task in "$FEED_TASK" "$CHORES_TASK" "$CHECKS_TASK"; do
         if [ -n "$(cron_entry "$task")" ]; then echo "ARMED      $task ($(cron_entry "$task" | awk '{print $1, $2, $3, $4, $5}'))"
+        elif cron_paused "$task"; then echo "paused     $task"
         else echo "not armed  $task"; fi
     done
     if [ -f "$LOG" ]; then

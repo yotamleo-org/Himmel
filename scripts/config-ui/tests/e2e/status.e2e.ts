@@ -15,6 +15,7 @@ const OWN = process.env.STATUS_E2E === "own", VIEWS_READY = !OWN && process.env.
 let h: Harness;
 let problems: string[] = [];
 let scratchDir = "";
+let seeded: Record<string, string> = {};
 test.afterEach(async () => { await h?.stop(); });
 
 type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string };
@@ -109,6 +110,7 @@ async function open(page: Page, mode: Mode) {
   h = await boot({}, { seedState: (dir) => {
     scratchDir = dir;
     const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" })).env;
+    seeded = env;
     if (mode !== "jira" && mode !== "dropped") return env;
     const jira = seedJira(dir);
     if (mode === "dropped") for (const [key, version] of [["PROJ-32", "v1.9.1"], ["PROJ-33", "v1.9.2"], ["PROJ-36", "v1.9.1"]]) writeIssue(dir, { key, title: `Ticket of ${key}`, status: "To Do", version, step: "todo/ready" });
@@ -638,6 +640,22 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
     await expect(status(page)).not.toContainText("Nothing needs you");
     await shot("needs-failed");
   }
+  expect(problems).toEqual([]);
+});
+
+test("lines placed with the shift command stand in front, behind and parked", async ({ page }) => {
+  await open(page, "populated");
+  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  shift("--front", "Read the log");
+  shift("--front", "Check the page", "--tickets", "PROJ-3");
+  shift("--behind", "Count the lines", "--state", "Waits for the reader.");
+  shift("--park", "Keep old reports");
+  await page.reload();
+  const box = page.locator(".w21-order");
+  await expect(box.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
+  await expect(box.locator("li b")).toHaveText(["Check the page", "Read the log", "Count the lines", "Keep old reports"]);
+  await expect(box).toContainText("Waits for the reader.");
+  await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
   expect(problems).toEqual([]);
 });
 
