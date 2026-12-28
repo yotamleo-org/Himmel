@@ -101,5 +101,7 @@ CompleteMeansEveryRunningSessionAnswered ==
         \A l \in Labels : \A s \in RowSet(l) : (s.held /\ ~s.own) => s.quoted
 
 (* With nothing counted, COMPLETE needs every entry closed.                 *)
-EmptyTallyNeedsEveryEntryClosed == (done /\ Complete /\ Counted = {}) => AllClosed
+\* Said from the rows, not through the label state the tally itself uses.
+EmptyTallyNeedsEveryEntryClosed ==
+    (done /\ Complete /\ Counted = {}) => \A l \in Labels : \A s \in RowSet(l) : Closed(s)
 =============================================================================

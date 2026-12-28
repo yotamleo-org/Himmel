@@ -97,7 +97,7 @@
       "sha256": [
         {
           "path": "scripts/qa/models/SuccessionTally.tla",
-          "sha256": "8939e409d26e1919102adcc907f1227d0fcf58d9897a49dee9f9a75e12ea5802"
+          "sha256": "c729ab68dc965be6ca58c214a6180c1884478eb6fd180e2aa76c3d5e0af07cb1"
         },
         {
           "path": "scripts/qa/models/SuccessionTally.cfg",
@@ -263,23 +263,27 @@
       "sha256": [
         {
           "path": "scripts/qa/models/CiLease.tla",
-          "sha256": "8764eb025176b612b36529f3aa46a824d3d3f691e424ce1749264c1b8eb629fc"
+          "sha256": "53d4a78d34cf80c8d43101c68097bf7fefbdfc527582a442768ae35dc4343966"
         },
         {
           "path": "scripts/qa/models/CiLease.cfg",
-          "sha256": "e6d1aaff35e49ab93f318be21a11595bf0829cdbdd0b72b4d72cdb005e2b512d"
+          "sha256": "5409252b98253640f5f62cfde6baf6197588f7dd6a5cb9b8e69a5e3a66af7d9f"
         },
         {
           "path": "scripts/qa/models/CiLease-lapse.cfg",
-          "sha256": "2a7e3bfa6be83a1c1585df5b74c75a99a6a63395e36bc62e61fb0c7eb2d79b2c"
+          "sha256": "fcc57cae00a7da9cb2a1d48b323628ea90ba61974ba708a48726557e77fd1eef"
         },
         {
-          "path": "scripts/qa/models/CiLease-nofence.cfg",
-          "sha256": "e35299197f2a10d7de22ad9a7a6f01dfce11c31276442dfbbfca1a7d530b5841"
+          "path": "scripts/qa/models/CiLease-nofence-complete.cfg",
+          "sha256": "0b8ea7fab4f6ba8aac1cd8643464fb271e2d27d5f69e2a21c9f6a48c4c40f49c"
+        },
+        {
+          "path": "scripts/qa/models/CiLease-nofence-dispatch.cfg",
+          "sha256": "680540017059196970ff9a6b14ec60a177f01070eedc95ed0e48930928b52332"
         },
         {
           "path": "scripts/qa/models/CiLease-nativenoclaim.cfg",
-          "sha256": "faf0e4271360490efcdd95035c4eb678d9d658d2259bb5cd4c8d13575147132d"
+          "sha256": "ed72441a3b43fc60b647f9e6ba7d44f4e0d77330461fbb3c50cba10a23265a12"
         }
       ],
       "expect": "holds",
@@ -291,7 +295,11 @@
         },
         {
           "spec": "scripts/qa/models/CiLease.tla",
-          "config": "scripts/qa/models/CiLease-nofence.cfg"
+          "config": "scripts/qa/models/CiLease-nofence-complete.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/CiLease.tla",
+          "config": "scripts/qa/models/CiLease-nofence-dispatch.cfg"
         },
         {
           "spec": "scripts/qa/models/CiLease.tla",
@@ -1737,19 +1745,27 @@
       "reason": "chart copy of ticket-ownership"
     },
     {
-      "spec": "model-check/protocol-ci-lease-b3af8ed*/inputs/*.tla",
+      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.4acelxsu/inputs/Model.tla",
       "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
     },
     {
-      "spec": "model-check/protocol-ci-lease-noexpire-*/inputs/*.tla",
+      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.tla",
+      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
+    },
+    {
+      "spec": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.tla",
       "reason": "a variant of the same pre-fix model; CiLease.tla covers it"
     },
     {
-      "spec": "model-check/protocol-ci-lease-control-*/inputs/*.tla",
+      "spec": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
       "reason": "its planted control; replaced by CiLease.tla"
     },
     {
-      "spec": "model-check/pr-4233-*-succession-tracker.*/inputs/*.tla",
+      "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
+      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
+    },
+    {
+      "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
       "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
     }
   ]

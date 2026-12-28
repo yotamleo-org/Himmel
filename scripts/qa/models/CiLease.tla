@@ -15,8 +15,11 @@
 (*                   only while the claim is live, poll, verdict, complete *)
 (*   status          ledger.ts reduce()                                    *)
 (*                                                                         *)
-(* Switches. As built: NativeClaims = TRUE, Fence = TRUE. Renews is not a  *)
-(* switch of the code but what a run assumes of its holders: with renews = *)
+(* Switches. As built: NativeClaims, FenceComplete, FenceDispatch = TRUE.  *)
+(* A holder's report or dispatch record is stale unless its claim is live: *)
+(* an ended lease is not live, also before anybody else takes the job.     *)
+(* Renews is not a switch of the code but what a run assumes of holders:   *)
+(* with renews =                                                           *)
 (* TRUE a live holder renews in time, so its lease does not lapse under    *)
 (* it. With FALSE a holder that is still running can lose its lease; the   *)
 (* claim checks must still keep its appends out, but the job then has two  *)
@@ -29,7 +32,7 @@
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Clients, TTL, MaxTime, MaxPasses, Renews, Fence, NativeClaims
+CONSTANTS Clients, TTL, MaxTime, MaxPasses, Renews, FenceComplete, FenceDispatch, NativeClaims
 
 None == 0
 VM == 3
@@ -48,7 +51,7 @@ VARIABLES
   todo,         \* the scheduler's snapshot for the current phase
   cur,          \* the job whose dispatch is awaited
   passes,
-  staleWrite,   \* ghost: an append by an actor that is not the claimant
+  staleWrite,   \* ghost: an append by an actor without the right to it
   resurrected,  \* ghost: an append moved a job backwards
   renews        \* chosen once: live holders renew in time
 
@@ -59,7 +62,6 @@ Claimable(j) == status[j] = "queued" \/ (status[j] = "claimed" /\ lease[j] <= no
 Live(j, a) == status[j] = "claimed" /\ claimant[j] = a /\ lease[j] > now
 StaleW(w, j) == claimant[j] \notin {None, w}
 Back(j, new) == Rank[new] < Rank[status[j]]
-Loop == spc = "route" \/ spc = "poll" \/ spc = "report"
 
 Init ==
   /\ now = 0
@@ -101,8 +103,8 @@ ClientComplete(c) ==
   /\ LET j == holds[c] IN
        /\ runners' = [runners EXCEPT ![j] = @ \ {c}]
        /\ holds' = [holds EXCEPT ![c] = 0]
-       /\ IF Fence => Live(j, c)
-          THEN /\ staleWrite' = (staleWrite \/ StaleW(c, j))
+       /\ IF FenceComplete => Live(j, c)
+          THEN /\ staleWrite' = (staleWrite \/ ~Live(j, c))
                /\ status' = [status EXCEPT ![j] = "done"]
           ELSE UNCHANGED <<status, staleWrite>>
   /\ UNCHANGED <<now, lease, claimant, sched, resurrected>>
@@ -152,13 +154,19 @@ SchedClaim ==
 
 SchedDispatchAppend ==
   /\ spc = "await"
-  /\ IF Fence => Live(cur, VM)
-     THEN /\ staleWrite' = (staleWrite \/ StaleW(VM, cur))
+  /\ IF FenceDispatch => Live(cur, VM)
+     THEN /\ staleWrite' = (staleWrite \/ ~Live(cur, VM))
           /\ resurrected' = (resurrected \/ (status[cur] \in {"queued", "claimed"} /\ Back(cur, "running")))
           /\ status' = IF status[cur] \in {"queued", "claimed"} THEN [status EXCEPT ![cur] = "running"] ELSE status
      ELSE UNCHANGED <<status, staleWrite, resurrected>>
   /\ todo' = todo \ {cur} /\ cur' = 0 /\ spc' = "route"
   /\ UNCHANGED <<now, lease, claimant, runners, holds, passes>>
+
+(* A run whose dispatch record was refused still ends on its own.          *)
+OrphanEnds(j) ==
+  /\ VM \in runners[j] /\ status[j] # "running" /\ cur # j
+  /\ runners' = [runners EXCEPT ![j] = @ \ {VM}]
+  /\ UNCHANGED <<now, status, lease, claimant, holds, sched, staleWrite, resurrected>>
 
 SchedPollSnap ==
   /\ spc = "route" /\ todo = {}
@@ -201,6 +209,7 @@ Step ==
   \/ Advance
   \/ \E a \in Clients \cup {VM}, j \in Jobs : Renew(a, j)
   \/ \E c \in Clients : ClientClaim(c) \/ ClientComplete(c) \/ ClientDies(c)
+  \/ \E j \in Jobs : OrphanEnds(j)
   \/ SchedSnapshot \/ SchedNative \/ SchedClaim \/ SchedDispatchAppend
   \/ SchedPollSnap \/ SchedPoll \/ SchedReportSnap \/ SchedComplete \/ SchedEnd
 
