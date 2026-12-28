@@ -141,16 +141,17 @@ fi
 
 stamp="" installed=""
 if [ "$MODE" != instance ]; then
+    if [ -e "$SHARED" ] || [ -L "$SHARED" ]; then installed=yes; fi
     snapshot="$(config snapshot "$BASE_HOME" 2>"$WORK/config.err")" || {
         cat "$WORK/config.err" >&2
         if [ "$MODE" = check ] || [ "$MODE" = smoke ]; then
-            for p in $SELECTED; do echo "NOT OK codex_$p; config.toml cannot be read"; done
+            for p in $SELECTED; do echo "NOT OK codex_$p${installed:+; installed}; config.toml cannot be read"; done
             exit 1
         fi
         exit 2
     }
     stamp="${snapshot#*:}"
-    if [ "${snapshot%%:*}" = 1 ] || [ -e "$SHARED" ] || [ -L "$SHARED" ]; then installed=yes; fi
+    if [ "${snapshot%%:*}" = 1 ]; then installed=yes; fi
 fi
 
 canon() {
@@ -291,7 +292,7 @@ rewrite_roots() {
     shared="$(printf '%s' "$SHARED" | sed 's/[\&|]/\\&/g')"
     target="$shared/$name"
     case "$BASE_HOME" in
-        *[[:space:]]*) quote_roots='s@(^|[=[:space:]])(\$\{?CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}?)(/|[[:space:]]|$)@\1"\2"\4@g' ;;
+        *[!a-zA-Z0-9_./-]*) quote_roots='s@(^|[=[:space:]])(\$\{?CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}?)(/|[[:space:]]|$)@\1"\2"\4@g' ;;
     esac
     grep -rIl -e CLAUDE_PLUGIN_ROOT -e CLAUDE_SKILL_DIR "$dir" 2>/dev/null | while IFS= read -r f; do
         sed -E -e "$quote_roots" "$f" > "$WORK/quoted" || exit 2
@@ -309,7 +310,7 @@ merge_skills() {
     while IFS= read -r n; do
         prior="$(jq -r --arg n "$n" '.[$n] // empty' "$WORK/owners.json")" || return 2
         if [ -n "$prior" ]; then
-            if ! diff -rq "$WORK/shared/$n" "$out/skills/$n" >/dev/null; then
+            if ! diff -rq "${SKILL_DIFF_SKIP[@]}" "$WORK/shared/$n" "$out/skills/$n" >/dev/null; then
                 die 2 "skill '$n' conflicts between profiles '$prior' and '$p'"
             fi
             continue
@@ -372,6 +373,9 @@ run_smoke() {
         ln -s "$BASE_HOME/$name" "$home/$name" || return 2
     done
     real_shared="$(canon "$SHARED")" || return 2
+    for skill in "$SHARED"/*; do
+        [ ! -d "$skill" ] || printf '%s\n' "${skill##*/}"
+    done > "$WORK/owners" || return 2
     plugin_cache="$(canon "$BASE_HOME/plugins/cache/himmel/himmel-ops")" || return 2
     for p in "" $SELECTED; do
         args=()
@@ -467,7 +471,7 @@ mkdir "$WORK/shared" || exit 2
 printf '{}\n' > "$WORK/owners.json"
 roles="$ALL"
 config_mode="$MODE"
-if [ "$MODE" = check ] && [ "$PROFILE_OPTION" = yes ]; then
+if { [ "$MODE" = check ] || [ "$MODE" = smoke ]; } && [ "$PROFILE_OPTION" = yes ]; then
     roles="$SELECTED"
     config_mode=check-selected
 fi

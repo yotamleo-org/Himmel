@@ -296,10 +296,16 @@ def reconcile(action, base, expected, staged, paths, changed):
                     raise
                 if protected != new:
                     publish_config(path, stamp, protected, mode, new)
+                else:
+                    require_current(path, stamp)
             else:
                 delete = origin == b"missing" and not new
                 try:
                     write_config(path, stamp, data, mode, new, delete)
+                except PublicationConflict:
+                    if (pending / "old").exists() and block[0] in snapshot(path)[1]:
+                        (pending / "old").rename(owned)
+                    raise
                 except (OSError, ValueError):
                     if (pending / "old").exists():
                         (pending / "old").rename(owned)
@@ -339,7 +345,9 @@ def with_policy(generated, existing):
     args = iter(shlex.split(existing))
     for arg in args:
         flag, equals, value = arg.partition("=")
-        if flag not in ("--sandbox", "-s", "--ask-for-approval", "-a", "--config", "-c"):
+        if len(flag) > 2 and flag[:2] in ("-s", "-a", "-c", "-m"):
+            flag, equals, value = arg[:2], True, arg[2:]
+        if flag not in ("--sandbox", "-s", "--ask-for-approval", "-a", "--config", "-c", "--model", "-m"):
             continue
         if not equals:
             value = next(args, None)
@@ -347,10 +355,10 @@ def with_policy(generated, existing):
                 raise ValueError(f"missing value for {flag}")
         if flag in ("--config", "-c"):
             key = value.partition("=")[0].strip()
-            if key not in ("sandbox_mode", "approval_policy"):
+            if key not in ("sandbox_mode", "approval_policy", "model"):
                 continue
         else:
-            key = "sandbox_mode" if flag in ("--sandbox", "-s") else "approval_policy"
+            key = "sandbox_mode" if flag in ("--sandbox", "-s") else flag
         if key == "sandbox_mode" and 'sandbox_mode="read-only"' in generated:
             continue
         keep.extend([arg] if equals else [flag, value])
