@@ -1138,6 +1138,9 @@ put("hit/claude.tar", tarred("w", ("readme.txt", "made up"), ("export.json", exp
 put("hit/claude.tar.gz", tarred("w:gz", ("export.json", exported)))
 put("hit/claude-old-format.tar", old_tar(tarred("w", ("export.json", exported))))
 store("hit/wide.bin", "threads", encoding="UTF-16le")
+put("hit/codex-exec-filtered.txt", rows({"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "made up"}}))
+put("hit/claude-joined.tar", tarred("w", ("readme.txt", "made up")) + tarred("w", ("export.json", exported)))
+put("hit/packed.lz4", b"\x04\x22\x4d\x18 made up")
 put("hit/packed.zst",b"\x50\x2a\x4d\x18\x04\x00\x00\x00skip\x28\xb5\x2f\xfd made up")
 put("fine/pretty-late.json", json.dumps({"message": "text", "notes": long, "items": [{"a": 1}]}, indent=2))
 put("fine/plain.tar", tarred("w", ("readme.txt", "made up")))
@@ -1163,7 +1166,7 @@ session_files "$CASE/files" none "$CASE/list" >"$CASE/raw"
 scan=$?
 tr '\0' '\n' <"$CASE/raw" >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
-check "48 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 12 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 48
+check "51 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 12 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 51
 one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
 check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
 check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
