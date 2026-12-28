@@ -1148,7 +1148,8 @@ rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bas
 check "P6 checker missing: exit 12" "$rc" "12"
 contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
 
-BR_BIN="$GO_TMP/br-bin"; mkdir -p "$BR_BIN"; export BR_LOG="$GO_TMP/br-read.log" BR_NEXT="$GO_TMP/ready-bin/gh"
+BR_BIN="$GO_TMP/br-bin"; mkdir -p "$BR_BIN"
+export BR_LOG="$GO_TMP/br-read.log" BR_NEXT="$GO_TMP/ready-bin/gh"
 cat > "$BR_BIN/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ -n "${BR_LATE_ON:-}" ]; then
