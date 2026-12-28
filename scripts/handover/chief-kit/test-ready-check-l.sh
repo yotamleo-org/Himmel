@@ -82,7 +82,6 @@ go() {
     out="$(export HANDOVER_DIR="$L_ROOT" USER_SLUG=tester EV_COMMENTS EV_NEXT="$next" PATH="$tmp/evbin:$PATH"; SHA="$HEAD"; RUN_HOME="$DISP_HOME" RUN_LAUNCH_CACHE="$L_CACHE" RUN_JIRA_MIRROR="$mirror" run 2>&1)" || rc=$?
     ev_line=$(grep -F ' 25. ' <<< "$out" || true)
     lane_line=$(grep -F ' 22. ' <<< "$out" || true)
-    base_reads=$(grep -c '\[\.base\.ref' "$GH_LOG" || true)
 }
 both() {
     reset_stubs
@@ -104,14 +103,17 @@ refused() {
 }
 
 MAIN="$M1"; both "$ONE" "$P"; kept "J1 one clean merge" "$P"
-carried_reads=$base_reads
 MAIN="$M2"; both "$TWO" "$P"; kept "J1 two clean merges" "$P"
 
 both "$P" "$P"
 contains "I2 paper at the head: point 25 passes" "$ev_line" "[PASS] 25. evidence: ok https://example.invalid/c/1"
 notcontains "I2 paper at the head: point 25 names no other head" "$ev_line" "recorded at"
 contains "I2 paper at the head: point 22 passes" "$lane_line" "lane verdict GO for $P, model"
-check "I2 paper at the head: fewer base reads than a carried paper" "$([ "$base_reads" -lt "$carried_reads" ] && echo yes || echo no)" "yes"
+STUB_OR_BASE_FAIL=1; export STUB_OR_BASE_FAIL
+both "$P" "$P"
+unset STUB_OR_BASE_FAIL
+contains "I2 an unreadable base: point 25 still passes at the head" "$ev_line" "[PASS] 25. evidence: ok"
+contains "I2 an unreadable base: point 22 still passes at the head" "$lane_line" "lane verdict GO for $P, model"
 
 MAIN="$M1"; both "$BYTE" "$P"; refused "J2 one altered byte in the merge"
 MAIN="$MC"; both "$HAND" "$P"; refused "J3 a conflict solved by hand"
@@ -125,17 +127,11 @@ MAIN="$M1"; both "$ONE" "$P"
 unset STUB_OR_BASE_FAIL
 refused "J5 the base cannot be read"
 
-reset_stubs
-onto_main "$M1"
-export STUB_OR_BASE_SHA="$M1"
-HEAD="$ONE"; recorded "$P"; lane_reset; lane_paper lane GO "$P"
-mv "$tmp/repo-origin.git" "$tmp/repo-origin.away"
-git -C "$REPO" update-ref -d refs/remotes/origin/main
-go
-mv "$tmp/repo-origin.away" "$tmp/repo-origin.git"
-refused "J5 main cannot be read"
+git -C "$REPO" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/none
+MAIN="$M1"; both "$ONE" "$P"
+git -C "$REPO" symbolic-ref -d refs/remotes/origin/HEAD
+refused "J5 the proof cannot be read"
 
-MAIN="$M2"; export STUB_OR_BASE_SHA="$M2"
 reset_stubs; onto_main "$M2"; export STUB_OR_BASE_SHA="$M2"
 HEAD="$TWO"; recorded "$P"; lane_reset; lane_paper lane GO "$P"; lane_paper later NO-GO "$ONE"
 go
