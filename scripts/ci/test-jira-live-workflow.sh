@@ -127,7 +127,7 @@ teardown='{"numTotalTests":1,"numPassedTests":1,"testResults":[{"message":"left 
 
 trial "" "" "" 1 ""
 row "no secrets: green, says not set up, nothing ran" '[ "$rc" -eq 0 ] && grep -q "jira-live: not set up" "$WORK/out" && [ ! -e "$WORK/seen" ]'
-row "no secrets: the run summary opens with: no Jira test ran" 'head -n 1 "$WORK/summary" | grep -q "^No Jira test ran:"'
+row "no secrets: the run summary opens with: no Jira test ran" 'grep -q "^No Jira test ran:" <<< "$(head -n 1 "$WORK/summary")"'
 trial "$url" "$MAIL" "" 0 "$green"
 row "one secret missing: red, names it, nothing ran" '[ "$rc" -eq 1 ] && grep -q "empty: JIRA_API_TOKEN$" "$WORK/out" && [ ! -e "$WORK/seen" ] && silent'
 trial "$url" "$MAIL" "$TOKEN" 0 "$green"
