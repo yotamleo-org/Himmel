@@ -798,7 +798,7 @@ own hooks keep their entries.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
-  once more, then tell the chief: `guard-identical-denied-retry` stops the third try. Claude Code says
+  once more, then tell the chief. `guard-identical-denied-retry` does not count such a refusal. Claude Code says
   `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
   configured to block continuation on failure.`; himmel cannot set these texts.
 - **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
