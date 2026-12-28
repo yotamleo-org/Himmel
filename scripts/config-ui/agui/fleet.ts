@@ -147,7 +147,7 @@ function scanTail(): TailSeam {
   let buffer: Buffer | undefined;
   return async (path, from) => {
     const read = await readPiece(path, from, buffer);
-    if (read?.chunk.length === PIECE_BYTES) buffer = read.chunk;
+    if (!buffer && read?.chunk.length === PIECE_BYTES) buffer = read.chunk;
     return read;
   };
 }

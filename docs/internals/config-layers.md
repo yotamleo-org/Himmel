@@ -452,9 +452,8 @@ numbers.
 
 Two keys an operator may have in `.env` are never read from it:
 
-- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
-  launchers export their own value, and the worker context guard reads the
-  process environment.
+- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; no himmel
+  launcher sets it.
 - `CODERABBIT_CLI_DISABLE` is dead: its reader went with the CodeRabbit CLI
   review step. Deleting the line is the operator's call.
 

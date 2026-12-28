@@ -13,7 +13,8 @@ try {
     if (!r.ok) throw new Error(`${path} returned ${r.status}`);
     if (path === "agui/fleet") {
       const { sessions } = await r.json();
-      calls.push(sessions.map((row: { usage: { calls: number } }) => row.usage.calls));
+      const counts = sessions.map((row: { usage: { calls: number } }) => row.usage.calls);
+      calls.push(counts);
       bytes.push(foldStats.bytes - before);
     } else await r.text();
   }

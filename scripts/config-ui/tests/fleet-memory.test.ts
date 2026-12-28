@@ -1,4 +1,4 @@
-// Promise: Fleet counts every final turn, reads no unchanged bytes and stays below 300 MB peak and 200 MB at rest after Status.
+// Promise: Fleet finds the last turn of every journal among thousands of projects, reads no unchanged bytes and stays below 300 MB peak and 200 MB at rest after Status.
 import { expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ test("a cold Fleet and Status visit stays below 300 MB and settles below 200 MB"
     const home = join(dir, "home"), journals = join(home, ".claude/projects/p"), sessions = join(home, ".claude/sessions");
     const state = join(home, ".himmel/state"), jira = join(state, "jira-mirror/PROJ");
     for (const p of [journals, sessions, jira]) mkdirSync(p, { recursive: true });
+    for (let i = 1; i < 4563; i++) mkdirSync(join(home, ".claude/projects", `other-project-${i}`));
     const timestamp = new Date().toISOString();
     const row = (message: { role: string; [key: string]: unknown }) => JSON.stringify({ type: message.role, timestamp, message }) + "\n";
     const block = row({ role: "user", content: "é漢".repeat(3200) }).repeat(64);
