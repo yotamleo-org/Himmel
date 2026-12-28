@@ -315,8 +315,9 @@ refuses() {
     out="$(run_fix "$1" "$2")"
     denied_by "11096 $1 refuses through the adapter" "$out" ''
 }
+cp "$REPO/scripts/chokepoints.json" "$FIX/scripts/"
 refuses guard-merge-compound.sh 'git status; bash scripts/handover/merge-on-green.sh 1 --go /x/go.md'
-refuses block-jira-compound-write.sh 'echo x && node scripts/jira/dist/index.js create --title t'
+refuses block-jira-compound-write.sh $'cat > /tmp/b.md <<\'EOF\'\nbody\nEOF\nnode scripts/jira/dist/index.js create --type Task --title x --desc-file /tmp/b.md'
 refuses block-tail-pipe-on-gates.sh 'bash scripts/check-ci.sh | tail'
 refuses block-chokepoint-env-prefix.sh 'HIMMEL_FLEET_CAP=99 bash scripts/lib/usage-preflight.sh'
 refuses block-write-into-main-checkout.sh "echo x > $FIX/stray.txt"
@@ -325,7 +326,7 @@ HIMMEL_CONSOLE_LEG=t3 refuses block-station-load-test.sh 'seq 9 | xargs -P 8 -n1
 refuses block-unbounded-tmp-walk.sh "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\""
 refuses guard-chief-ctl-role.sh 'chief-ctl ship 1'
 HIMMEL_SIGNER=1 refuses guard-rm-writes.sh 'git commit -m x'
-HIMMEL_WORKER=1 refuses block-worker-write-fence.sh 'echo x > /srv/outside.txt'
+HIMMEL_WORKER=1 refuses block-worker-write-fence.sh 'git config url.https://github.com/.pushInsteadOf git@github.com:'
 refuses block-unresolved-cr-merge.sh 'gh pr merge 1 --squash'
 refuses block-rogue-codex-exec.sh 'codex exec --sandbox workspace-write "do the thing"'
 refuses block-graphify-egress.sh "graphify update $TMP/salusvault/note.md --backend claude"
