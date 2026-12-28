@@ -2,6 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # test-backfill-time-box.sh — --time-box for backfill-sessions.sh.
 # Usage: bash scripts/luna/test-backfill-time-box.sh
+# Promise: a time-boxed backfill stops between sessions and the same command resumes it, counting nothing twice.
 
 set -uo pipefail
 
@@ -15,7 +16,8 @@ export HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A
 
 PASS=0
 FAIL=0
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/backfill-time-box.XXXXXX")" || exit 1
+. "$SCRIPT_DIR/../lib/himmel-tmp.sh" || exit 1
+TMP_ROOT="$(himmel_tmp_mkdir backfill-time-box)" || exit 1
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 pass() { printf '  PASS: %s\n' "$1"; PASS=$((PASS + 1)); }
