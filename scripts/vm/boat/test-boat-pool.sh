@@ -1922,8 +1922,9 @@ paid20_rows() {
 }
 
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123 unpublished
+    local PATH="$PATH" head why tree commit ticket=123 unpublished real_git
     new_case second
+    real_git=$(command -v git)
     PATH="$CASE/bin:$PATH"
     mkdir -p "$CASE/home/.himmel/state"
     echo 98765 >"$CASE/home/.himmel/state/never-boat"
@@ -1935,6 +1936,10 @@ second_service() {
     git -C "$WT" remote set-url origin https://github.com/example/project
     head=$(git -C "$WT" rev-parse HEAD)
     git -C "$WT" update-ref refs/remotes/origin/main "$head"
+    printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then cat '$CASE/public'; exit; fi" "exec '$real_git' \"\$@\"" >"$CASE/bin/git"
+    chmod +x "$CASE/bin/git"
+    publish() { printf '%s\trefs/heads/seen\n' "$(git -C "$WT" rev-parse "$1")" >>"$CASE/public"; }
+    publish HEAD
     cp "$HERE/fixtures/fake-instabox.sh" "$CASE/bin/instabox"
     printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' '[ ! -e "$HOME/scan-hit" ]' >"$CASE/bin/gitleaks"
     chmod +x "$CASE/bin/instabox" "$CASE/bin/gitleaks"
@@ -2265,7 +2270,21 @@ POLICY
     check "Boat never unpublished: nothing sent" calls_are push 0
     git -C "$WT" update-ref refs/remotes/origin/seen HEAD
     run --pool first -- true
+    check "Boat never unpublished: only an old local note says published: refused" rc_is 125
+    cp "$CASE/public" "$CASE/public.kept"
+    publish HEAD
+    run --pool first -- true
     check "Boat never unpublished: a published head runs" rc_is 0
+    for why in assume-unchanged skip-worktree; do
+        git -C "$WT" update-index "--$why" a.txt
+        echo dirty >>"$WT/a.txt"
+        : >"$F/calls.log"
+        run --pool first -- true
+        check "Boat never unpublished: an edit hidden by $why: refused" rc_is 125
+        check "Boat never unpublished: an edit hidden by $why: nothing sent" calls_are push 0
+        git -C "$WT" update-index "--no-$why" a.txt
+        git -C "$WT" checkout -q -- a.txt
+    done
     echo dirty >>"$WT/a.txt"
     run --pool first -- true
     check "Boat never unpublished: a changed worktree does not" rc_is 125
@@ -2298,7 +2317,12 @@ SH
     check "Boat never, committed while waiting: upload sends nothing" calls_are push 0
     git -C "$WT" update-ref HEAD HEAD~1
     git -C "$WT" update-ref -d refs/remotes/origin/seen
+    cp "$CASE/public.kept" "$CASE/public"
     boat_never internal
+    git -C "$WT" branch internal-api
+    run --pool first -- true
+    check "Boat never internal: the plain word is no marker" rc_is 0
+    git -C "$WT" branch -qD internal-api
     git -C "$WT" branch INTERNAL-boat
     run --pool first -- true
     check "Boat never internal: refused" said "internal changes off Boat"
@@ -2348,6 +2372,33 @@ SH
     check "InstaBox alone and full: reason" said "no free machine"
     check "InstaBox alone: Boat never called" no_calls
     cp "$F/free" "$F/usage"
+    git -C "$WT" update-ref refs/remotes/origin/old HEAD
+    jq '.never = ["unpublished"]' "$CASE/entry" >"$CASE/entry.new" && mv "$CASE/entry.new" "$CASE/entry" || exit 1
+    places instabox
+    run --pool alone -- true
+    check "an old local note is no publication: refused" said "unpublished commits off InstaBox"
+    cp "$CASE/public" "$CASE/public.kept"
+    publish HEAD
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m later
+    publish HEAD
+    git -C "$WT" update-ref refs/heads/INTERNAL-later HEAD
+    git -C "$WT" update-ref HEAD HEAD~1
+    run --pool alone -- true
+    check "a published head on an INTERNAL branch: refused" said "internal change"
+    git -C "$WT" branch -qD INTERNAL-later
+    jq 'del(.never)' "$CASE/entry" >"$CASE/entry.new" && mv "$CASE/entry.new" "$CASE/entry" || exit 1
+    places instabox
+    cp "$CASE/public.kept" "$CASE/public"
+    git -C "$WT" update-ref -d refs/remotes/origin/old
+    git -C "$WT" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m "refactor internal API, see docs/internals/x.md"
+    run --pool alone -- true
+    check "the plain word and the docs folder are no marker" rc_is 0
+    git -C "$WT" update-ref HEAD HEAD~1
+    places instabox boat
+    run --pool alone -- true
+    check "InstaBox first: no Boat setup needed" rc_is 0
+    check "InstaBox first: no Boat setup: actual service" said "provider=instabox"
+    places instabox
     echo 124 >"$F/exit"
     run --pool alone -- true
     check "a job's own 124 is its exit code" rc_is 124
