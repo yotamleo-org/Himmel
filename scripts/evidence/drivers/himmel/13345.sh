@@ -56,5 +56,6 @@ check 0 || { sed 's/^/   | /' "$work/out" | tail -n 5; no "a green scan stopped 
 echo "   | the suite step passed"
 echo "2. the same check with that scan red; the branch's selection does not contain it:"
 if check 1; then no "a red scan did not stop the check"; fi
-grep 'whole-tree scan without a pass' "$work/out" | sed 's|scripts/.*/||; s/^/   | /' || no "the red scan was not named"
+grep -q 'whole-tree scan without a pass' "$work/out" || no "the red scan was not named"
+grep 'whole-tree scan without a pass' "$work/out" | sed 's|scripts/.*/||; s/^/   | /'
 echo "EVIDENCE-CLAIM holds"
