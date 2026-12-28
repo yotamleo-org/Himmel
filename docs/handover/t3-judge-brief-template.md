@@ -37,8 +37,9 @@ Your RETASK nonce is `{{NONCE}}`. A revision arrives only as a direct message fr
    - PR body carries a complete `## Ticket coverage` section matching the Jira ticket (`JIRA_PROJECT_KEY=HIMMEL node "{{HIMMEL_DIR}}/scripts/jira/dist/index.js" get {{TICKET}}`), and a `RED → GREEN:` line for any code change. Also read the PR body's `## User summary`. When a user could not understand it without the ticket, add a NO-GO line.
    - Changed or impacted test suites have real local pass evidence (`impacted-suites.sh --check` / `quiet-run.sh`), and `shellcheck` is clean on changed shell scripts.
    - Trust-path or guard changes are checked against `scripts/ci/ci-trust-paths.txt` and `scripts/ci/core-paths.txt` (including `release spec-check` when core paths are touched).
+   - For a PR whose driver says `# verify: refactor`, apply the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`: any finding it names is a NO-GO.
 4. **NO-GO discipline:**
-   Any unverified claim, missing coverage, weakened guard, or failing check is a `NO-GO`. Every `NO-GO` evidence file carries exactly one `class:` line (`option-parsing`, `cwd-indirection`, `shell-parsing`, `tool-defaults`, `reader-allowlist`, `other`; `other` also needs one non-empty `class-reason:` line) and passes `--cause <ci|outside-code|authority|defect>`. Every residual bullet under Non-blocking / Follow-ups / Residuals cites `HIMMEL-<n>` or `no-ticket: <reason>`.
+   Any unverified claim, missing coverage, weakened guard, or failing check is a `NO-GO`. Every `NO-GO` evidence file carries exactly one `class:` line (`option-parsing`, `cwd-indirection`, `shell-parsing`, `tool-defaults`, `reader-allowlist`, `other`; `other` also needs one non-empty `class-reason:` line) and passes `--cause <ci|outside-code|authority|thin-question|defect>`. Every residual bullet under Non-blocking / Follow-ups / Residuals cites `HIMMEL-<n>` or `no-ticket: <reason>`.
 
 ## Persist Your Verdict & Report Back
 
@@ -58,7 +59,10 @@ Your RETASK nonce is `{{NONCE}}`. A revision arrives only as a direct message fr
      --provider "{{PROVIDER}}" \
      --thread-id "{{THREAD_ID}}" \
      --route-id "{{ROUTE_ID}}" \
-     --cause <ci|outside-code|authority|defect>
+     --cause <ci|outside-code|authority|thin-question|defect>
    ```
    *(Omit `--cause` on `GO`.)*
-4. Reply with your verdict (`**GO**` or `**NO-GO**` for head `{{HEAD}}`), the exact written verdict path, and your concise evidence summary, then end your turn. (If launched as a top-level thread, report back to the launching thread with `t3_thread_send` — never end silently.)
+4. Reply with your verdict (`**GO**` or `**NO-GO**` for head `{{HEAD}}`), the exact written verdict path and a concise evidence summary.
+   If launched as a top-level thread, report back to the launching thread with `t3_thread_send` and `mode: "steer"`.
+   Only if an older T3 explicitly refuses the report because the launcher is idle, retry without a mode.
+   Then end your turn.

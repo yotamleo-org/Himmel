@@ -912,29 +912,6 @@ tip commit stays a reachable object, so `git branch <name> <tip-sha>`
 restores it; keep the tip SHA around before removing anything you might
 want back.
 
-## The `obsidian-vault` MCP times out at a hardcoded 6s even when the server is healthy
-
-<!-- mem:a5ecf3d803b4 -->
-`mcp-obsidian`'s Python client hardcodes its request timeout to `(connect=3,
-read=6)` seconds, with no environment override. Cold-start latency or one
-slow fuzzy query over a large vault trips the 6s read limit even though the
-endpoint itself answers in well under a second once warm — so a `Read timed
-out` from the MCP tool is not evidence the vault server is unreachable or
-the API key is stale.
-
-**Validate before falling back:** curl the REST root directly (key/host/port
-live in the MCP server's own config) —
-
-```bash
-curl -sk -m 10 https://127.0.0.1:27124/ -H "Authorization: Bearer <API_KEY>"
-```
-
-`{"authenticated": true, "status": "OK"}` means the key and server are fine
-and the failure was purely the wrapper's read timeout. Fall back to raw REST
-(`POST /search/simple/?query=<q>`, `GET /vault/<path>`) or a qmd search over
-the vault's indexed content — never to a stale on-disk grep, which reads a
-copy the live vault may have since changed.
-
 ## Obsidian hangs on bulk file churn inside the vault
 
 <!-- mem:bb13984fd82b -->

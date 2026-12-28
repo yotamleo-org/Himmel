@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, chmodSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, chmodSync, symlinkSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1282,13 +1282,52 @@ describe('a 200 that carries x-seraph-loginreason: AUTHENTICATED_FAILED', () => 
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const cli = (...argv: string[]) =>
+  const cliEnv = (): NodeJS.ProcessEnv =>
+    ({ PATH: process.env.PATH, NODE_ENV: 'test', HOME: dir, JIRA_BASE_URL: base, JIRA_EMAIL: 'u@example.com', JIRA_API_TOKEN: 'bogus' });
+
+  const run = (script: string, env: NodeJS.ProcessEnv, argv: string[]) =>
     new Promise<{ code: number; stdout: string; stderr: string }>((ok) => {
-      execFile(process.execPath, ['--import', pathToFileURL(preload).href, entry, ...argv], {
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH, HOME: dir, JIRA_BASE_URL: base, JIRA_EMAIL: 'u@example.com', JIRA_API_TOKEN: 'bogus', JIRA_PROJECT_KEY: 'HTEST' },
-      }, (err, stdout, stderr) => ok({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }));
+      execFile(process.execPath, ['--import', pathToFileURL(preload).href, script, ...argv], { encoding: 'utf8', env },
+        (err, stdout, stderr) => ok({ code: err ? ((err as { code?: number }).code ?? 1) : 0, stdout, stderr }));
     });
+
+  const cli = (...argv: string[]) => run(entry, { ...cliEnv(), JIRA_PROJECT_KEY: 'HTEST' }, argv);
+
+  const linkedCheckoutWithMadeUpKey = async (): Promise<string> => {
+    const real = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    const main = join(dir, 'main');
+    const linked = join(dir, 'linked');
+    mkdirSync(main);
+    const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1' };
+    const git = (...args: string[]) => real.execFileSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'pipe', env });
+    git('init', '--quiet');
+    git('commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'made up');
+    git('worktree', 'add', '--quiet', linked);
+    writeFileSync(join(main, '.env'), 'JIRA_PROJECT_KEY=MADEUPKEY\n');
+    const repo = join(dirname(entry), '..', '..', '..');
+    const policy = join('marketplace', 'plugins', 'himmel-ops', 'scripts');
+    for (const part of [join('scripts', 'jira', 'dist'), join('scripts', 'jira', 'package.json'), join('scripts', 'jira', 'src', 'jira-destination.mjs'),
+      join('scripts', 'lib', 'resolve-secrets.mjs'), join('scripts', 'lib', 'policy.mjs'), join('scripts', 'lib', 'policy-home.cjs'), join(policy, 'ticket-policy.mjs')]) {
+      cpSync(join(repo, part), join(linked, part), { recursive: true });
+    }
+    symlinkSync(join(repo, 'scripts', 'jira', 'node_modules'), join(linked, 'scripts', 'jira', 'node_modules'));
+    return join(linked, 'scripts', 'jira', 'dist');
+  };
+
+  it('a CLI spawned here does not read the main checkout .env', async () => {
+    const r = await run(join(await linkedCheckoutWithMadeUpKey(), 'index.js'), cliEnv(), ['list']);
+    expect(r.stderr).toContain('JIRA_PROJECT_KEY is not set');
+  });
+
+  it('the test setup keeps envFilePath off the main checkout .env', async () => {
+    const built = pathToFileURL(join(await linkedCheckoutWithMadeUpKey(), 'env-file.js')).href;
+    const script = join(dir, 'where.mjs');
+    writeFileSync(script, `import { existsSync } from 'node:fs';\nimport { envFilePath } from ${JSON.stringify(built)};\nconsole.log(existsSync(envFilePath()));\n`);
+    const env = { ...cliEnv(), JIRA_TEST_NO_INSTALL_ENV: process.env.JIRA_TEST_NO_INSTALL_ENV };
+    expect((await run(script, env, [])).stdout.trim()).toBe('false');
+    expect((await run(script, { ...env, NODE_ENV: undefined }, [])).stdout.trim()).toBe('false');
+    expect((await run(script, cliEnv(), [])).stdout.trim()).toBe('true');
+  });
 
   const stubEnv = () => {
     vi.stubEnv('JIRA_BASE_URL', base);

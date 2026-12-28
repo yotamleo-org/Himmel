@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:6",
+      "event": "PostToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/memory-bash-line-check.sh",
+          "guard": "memory-bash-line-check",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

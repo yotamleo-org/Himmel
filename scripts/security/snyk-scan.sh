@@ -73,9 +73,9 @@ TRIAGE_SRC=/dev/null
 if [ -e "$TRIAGE" ]; then
     { [ -f "$TRIAGE" ] && [ -r "$TRIAGE" ]; } || { err "the triage list $TRIAGE is not a readable regular file"; exit 2; }
     TRIAGE_SRC="$TRIAGE"
-    tri_bad="$(awk -F'\t' '$0 !~ /^[[:space:]]*(#|$)/ && ($1 == "" || $2 !~ /^(fixed|hardened|false-positive)$/ || $3 == "" || ($1 in seen)) {print "line " NR ": " $0; exit} $0 !~ /^[[:space:]]*(#|$)/ {seen[$1] = 1}' "$TRIAGE")" \
+    tri_bad="$(awk -F'\t' '$0 !~ /^[[:space:]]*(#|$)/ && ($1 == "" || $2 !~ /^(fixed|hardened|false-positive)$/ || $3 == "" || $4 == "" || $5 == "" || ($1 in seen)) {print "line " NR ": " $0; exit} $0 !~ /^[[:space:]]*(#|$)/ {seen[$1] = 1}' "$TRIAGE")" \
         || { err "cannot validate the triage list $TRIAGE"; exit 2; }
-    [ -z "$tri_bad" ] || { err "triage list $TRIAGE has a row without an id, a verdict (fixed, hardened or false-positive) or a reason, or an id that repeats an earlier row: $tri_bad"; exit 2; }
+    [ -z "$tri_bad" ] || { err "triage list $TRIAGE has a row without an id, a verdict (fixed, hardened or false-positive), a rule, a file or a reason, or an id that repeats an earlier row: $tri_bad"; exit 2; }
 fi
 
 usage_file="$STATE_DIR/usage-$month.tsv"
@@ -372,8 +372,10 @@ os_rows="$(jq -r "$ROWS_JQ" "$tmp/os.json")" \
 code_rows="$(jq -r '(.runs // [])[]? | .results[]? | select(.level == "error" or .level == "warning")
     | [(if .level == "error" then "high" else "medium" end), .ruleId, (.locations[0].physicalLocation.artifactLocation.uri // "?") + ":" + ((.locations[0].physicalLocation.region.startLine // 0) | tostring), (.message.text // ""), (.fingerprints.identity // "")] | @tsv' "$tmp/code.json")" \
     || { err "cannot read the Code findings from $tmp/code.json"; exit 2; }
-code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/ && $2 != "fixed") v[$1] = $2; next }
-    NF { st = ($5 != "" && ($5 in v)) ? "triaged" : "untriaged"; print st, $1, $2, $3, $4, $5, (st == "triaged" ? v[$5] : "") }' "$TRIAGE_SRC" -)" \
+code_marked="$(printf '%s\n' "$code_rows" | awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/ && $2 != "fixed") { v[$1] = $2; r[$1] = $3; w[$1] = $4 }; next }
+    NF { st = "untriaged"; note = ""; f = $3; sub(/:[0-9]+$/, "", f)
+         if ($5 != "" && ($5 in v)) { if (r[$5] == $2 && w[$5] == f) { st = "triaged"; note = v[$5] } else note = r[$5] " in " w[$5] }
+         print st, $1, $2, $3, $4, $5, note }' "$TRIAGE_SRC" -)" \
     || { err "cannot match the Code findings against the triage list"; exit 2; }
 
 os_crit="$(count "$os_rows" critical)"; os_high="$(count "$os_rows" high)"
@@ -399,7 +401,7 @@ gate=$((os_crit + os_high + code_untri))
     if [ "$gate" -gt 0 ]; then
         printf '## Untriaged High and Critical findings\n\n'
         printf '%s\n' "$os_rows" | awk -F'\t' '$1=="critical"||$1=="high" {printf "- [%s] %s %s — %s (%s)\n", $1, $2, $3, $4, $5}'
-        printf '%s\n' "$code_marked" | awk -F'\t' '$1=="untriaged" && $2=="high" {printf "- [code high] %s %s — %s (finding %s)\n", $3, $4, $5, ($6 == "" ? "has no id" : $6)}'
+        printf '%s\n' "$code_marked" | awk -F'\t' '$1=="untriaged" && $2=="high" {printf "- [code high] %s %s — %s (finding %s%s)\n", $3, $4, $5, ($6 == "" ? "has no id" : $6), ($7 == "" ? "" : "; its triage row names " $7)}'
     fi
     if [ "$code_tri" -gt 0 ]; then
         printf '\n## Triaged Code findings (listed, not gating)\n\n'

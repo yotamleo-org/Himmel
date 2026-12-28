@@ -326,6 +326,43 @@ out14c="$(cd "$wt14b" && HIMMEL_REPO="$anchor14b" bash "$anchor14b/scripts/cr/pr
 check "$(get_kv "$out14c" delegated)" "yes" "T14b control: with the base ref behind the merged main, main's scripts/cr/ change is in the diff -> delegated=yes"
 check "$(cat "$ledger14b" 2>/dev/null | grep -c '"kind":"delegation"')" "1" "T14b control: exactly one delegation row"
 
+anchor14d="$tmp/fake-himmel-list"
+build_fake_himmel "$anchor14d"
+cp "$DIR/impacted-suites.sh" "$anchor14d/scripts/cr/"
+cp "$DIR/../lib/review-default-base.sh" "$DIR/../lib/himmel-tmp.sh" "$anchor14d/scripts/lib/"
+wt14d="$tmp/fake-himmel-list-wt"
+(cd "$anchor14d" && mkdir -p scripts/ci scripts/foo && printf '# none\n' > scripts/ci/tree-invariant-suites.txt && printf 'exit 0\n' > scripts/foo/test-row.sh && git add -A && git commit -q -m "list" && git worktree add -q -b t14d-list "$wt14d" main) || { echo "FAIL: T14d could not add worktree"; fail=1; }
+(cd "$wt14d" && printf 'scripts/foo/test-row.sh\t^scripts/ci/\n' >> scripts/ci/tree-invariant-suites.txt && git add -A && git commit -q -m "add a row") || { echo "FAIL: T14d branch commit"; fail=1; }
+(cd "$anchor14d" && printf '# main touch\n' >> scripts/cr/critic-panel.sh && printf '# main list edit\n' >> scripts/cr/impacted-suites.sh && git add -A && git commit -q -m "main touches scripts/cr and the list" && git update-ref refs/remotes/origin/main main) || { echo "FAIL: T14d main commit"; fail=1; }
+list14d() { (cd "$wt14d" && . "$DIR/suite-list-dir.sh" && suite_list_dir "$anchor14d" "$1" origin/main "$(git rev-parse HEAD)"); }
+hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)"
+check "$hd14d" "$anchor14d" "T14d a branch behind main edits only tree-invariant-suites.txt: himmel_dir is the anchor"
+check "$(list14d "$hd14d")" "$anchor14d/scripts/cr" "T14d main's suite list counts"
+check "$(list14d "$wt14d")" "$anchor14d/scripts/cr" "T14d main's suite list counts, also when himmel_dir is the branch"
+check "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/impacted-suites.sh" "origin/main..$(git rev-parse HEAD)" 2>/dev/null | grep -Fxc scripts/foo/test-row.sh)" "1" "T14d main's copy lists the suite of the branch's new row"
+(cd "$wt14d" && printf '# branch list edit\n' >> scripts/cr/impacted-suites.sh && git add -A && git commit -q -m "edit the list") || { echo "FAIL: T14d branch list commit"; fail=1; }
+check "$(list14d "$wt14d")" "$wt14d/scripts/cr" "T14d the branch edits the list too: its own copy counts"
+(cd "$wt14d" && git checkout -q --orphan t14d-orphan && git commit -q -m orphan) || { echo "FAIL: T14d orphan commit"; fail=1; }
+hd14d="$(get_kv "$(cd "$wt14d" && HIMMEL_REPO="$anchor14d" bash "$anchor14d/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)"
+check "$hd14d" "$anchor14d" "T14d no merge base: himmel_dir is the anchor"
+check "$(list14d "$hd14d")" "$anchor14d/scripts/cr" "T14d no merge base: main's suite list counts"
+
+anchor14e="$tmp/fake-himmel-behind"
+build_fake_himmel "$anchor14e"
+cp "$DIR/impacted-suites.sh" "$anchor14e/scripts/cr/"
+cp "$DIR/../lib/review-default-base.sh" "$DIR/../lib/himmel-tmp.sh" "$anchor14e/scripts/lib/"
+wt14e="$tmp/fake-himmel-behind-wt"
+(cd "$anchor14e" && mkdir -p scripts/ci && printf '# none\n' > scripts/ci/tree-invariant-suites.txt && git add -A && git commit -q -m "list" && git checkout -q -b newer && printf '# main list edit\n' >> scripts/cr/impacted-suites.sh && git commit -q -am "main changes the list" && git update-ref refs/remotes/origin/main newer && git checkout -q main && git worktree add -q -b t14e-behind "$wt14e" newer) || { echo "FAIL: T14e setup"; fail=1; }
+(cd "$wt14e" && printf '# branch touch\n' >> scripts/cr/critic-panel.sh && git commit -q -am "edit a review script") || { echo "FAIL: T14e branch commit"; fail=1; }
+list14e() {
+    (cd "$wt14e" || exit 1
+     hd=$(get_kv "$(HIMMEL_REPO="$anchor14e" bash "$anchor14e/scripts/cr/pr-check-context.sh" 2>/dev/null)" himmel_dir)
+     . "$DIR/suite-list-dir.sh" && suite_list_dir "$anchor14e" "$hd" origin/main "$(git rev-parse HEAD)")
+}
+check "$(list14e)" "$wt14e/scripts/cr" "T14e the checkout's list is behind: the copy of today counts"
+git -C "$anchor14e" merge -q --ff-only origin/main || { echo "FAIL: T14e update the checkout"; fail=1; }
+check "$(list14e)" "$anchor14e/scripts/cr" "T14e the checkout is updated: its list counts"
+
 repo15="$tmp/adopter-repo"
 mkdir -p "$repo15/scripts/cr"
 (

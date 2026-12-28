@@ -32,11 +32,20 @@ line endings). It is **idempotent** and **non-destructive**:
 
 3. **qmd goes through the shared daemon.** Removes upstream's `qmd@qmd` plugin
    and `qmd` marketplace (its stdio `qmd mcp` starts a private runtime per Codex
-   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp
-   --bearer-token-env-var QMD_HTTP_TOKEN` (`QMD_MCP_URL` overrides the URL). Codex
-   reads a bearer only from an env var, so the environment that launches Codex must
-   `export QMD_HTTP_TOKEN="$(cat ~/.config/qmd/http-token)"`; without it qmd answers
-   401, and the installer prints a WARN naming that line.
+   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp`
+   (`QMD_MCP_URL` overrides the URL). It then sets `http_headers_helper` in that
+   entry to `marketplace/plugins/qmd/scripts/qmd-auth-headers.sh`, which Codex
+   runs when it connects: the token is read from `~/.config/qmd/http-token` (mode
+   600), and no variable has to reach Codex, however it was started. The config
+   holds the command, never the token. An entry that already has this URL keeps
+   its other settings, such as time limits and tool rules. The installer warns when there is no usable
+   token file, and `himmel-doctor` reports it as C151. A computer set up before
+   this takes the change from one more installer run, then a restart of Codex and
+   of whatever starts it (T3 Code).
+   A Mac that got a login agent `org.himmel.qmd-signin` to set that variable no
+   longer needs it for Codex: remove it with
+   `launchctl bootout gui/$(id -u)/org.himmel.qmd-signin` and delete
+   `~/Library/LaunchAgents/org.himmel.qmd-signin.plist`.
 
 4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
    itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old
@@ -108,10 +117,19 @@ It is opt-in and needs root once.
 
 > **Before you install:** the file covers every Codex run on the host, including
 > your interactive sessions and apps that drive Codex. A "full access" or "never
-> ask" choice (T3 Code's full-access Codex threads too) falls back to the narrower
-> value with a warning, and `codex exec` moves from `never` to `on-request`, where
-> a request to approve is rejected and returned to the model. Test your own lanes
-> and T3 threads against it first.
+> ask" choice falls back to the narrower value with a warning, and `codex exec`
+> moves from `never` to `on-request`, where a request to approve is rejected and
+> returned to the model. **T3 Code does not fall back: a full-access Codex thread
+> does not start.** Switch your T3 Codex threads, and T3's default for new ones, to
+> a narrower access mode first, and test your own lanes.
+>
+> Measured on Linux with codex-cli 0.180.0: a thread the app-server is asked to
+> start with `never` and `danger-full-access` comes up `on-request` and
+> **read-only**, not `workspace-write`. `read-only` and `workspace-write` runs keep
+> their sandbox. With T3 Code 0.1.18-nightly.20261223.6701, a `full-access` thread
+> fails before any model request, with an error that names the policy, and an
+> `auto-accept-edits` thread works as before. T3's `approval-required` and `auto`
+> modes were not measured.
 
 If `/etc/codex/requirements.toml` already exists, merge it by hand: this command
 replaces it. From the repo root:
@@ -122,6 +140,23 @@ bash scripts/codex/install-codex-floor.sh --verify   # content matches; enforcem
 ```
 
 Restart a running Codex app-server daemon after installing.
+
+`verify-codex-floor-live.sh` is the on-host proof, for macOS and Linux. It checks
+the installed file is there and readable (one that differs from himmel's gets a
+warning and the rows decide), then runs the real `codex sandbox` (no network, no
+model request) under a throwaway `HOME` and `CODEX_HOME` for `danger-full-access`
+asked through variable indirection, `eval`, an absolute path and an `env` wrapper,
+and for `--disable hooks`. A row passes only when the probe command ran and wrote
+nothing outside the sandbox. Two more rows check that the floor left the lanes'
+own sandboxes alone: `workspace-write` still writes in its workdir, and
+`read-only` still refuses. The approval policy is not probed. Exit 0 all held,
+1 an escape, hooks off, a broken normal sandbox, or a floor that is missing or
+unreadable, 3 nothing proved (no `codex`, no scratch directory, or a row did not
+run and none failed). A row reports `escaped` when a write got outside the sandbox
+and `hooks turned off` when hooks could be disabled; with no floor file the script
+stops before the rows. `scripts/machine-setup/codex-floor-advisory.sh` (run by
+`macos.sh` and `ubuntu.sh`) only reports the floor's state and prints the install
+command above.
 
 What it does not do:
 
@@ -306,6 +341,12 @@ from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
 - `scripts/codex/test-install-codex-floor.sh` — installer rows everywhere; with
   `codex` and `bwrap` present it also mounts the floor at a private `/etc/codex`
   with no network and checks the real binary enforces it.
+- `scripts/codex/test-verify-codex-floor-live.sh` — the live probe against a
+  fake `codex`, on macOS and Linux: it passes a held floor, fails one that
+  escapes, runs nothing or lets hooks off, and never touches the operator's
+  `HOME`, `CODEX_HOME` or `/etc/codex`.
+- `scripts/machine-setup/test-codex-floor-advisory.sh` — the setup report only
+  prints the install command and never runs `sudo`.
 
 > Not to be confused with the project-local Codex **guardrail** wiring in the
 > repo's `.codex/` dir (hooks adapter). That fires guardrails

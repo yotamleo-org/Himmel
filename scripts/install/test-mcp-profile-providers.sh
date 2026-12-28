@@ -66,7 +66,7 @@
 # in build-mcp-profiles.mjs's PLUGIN_SERVERS map OR the in-checker
 # OPERATOR_PROVIDED allow-list (machine-local servers the operator registers
 # by hand in ~/.claude.json — himmel does not guarantee them; currently
-# obsidian-vault and onepassword). The manifest is NOT a provider source.
+# onepassword). The manifest is NOT a provider source.
 #
 # A former criterion (ii) — a manifest item with an mcp-registered probe plus
 # an `install` descriptor — was dropped because install truthiness is
@@ -82,8 +82,8 @@
 # registration should reintroduce the criterion with a closed vocabulary of
 # registering install types (RED control #4 is the negative control).
 #
-# Without the allow-list this invariant is RED on 2 of 5 profiles the day it
-# lands, since nothing in himmel provisions those two (a manifest
+# Without the allow-list this invariant is RED on the `secrets` profile,
+# since nothing in himmel provisions its server (a manifest
 # `plugin`-kind item has a file-exists probe, not
 # an MCP registration) — the point of the list is that adding a genuinely
 # unprovided member costs a visible, reviewable edit instead of silently
@@ -120,6 +120,12 @@ outC_match=$(printf '%s' "$outC" | grep -E "unexpected field" || true)
   || fail "case c: manifest-lint's rejection should name the unexpected field, got: $outC"
 echo "ok: case c — a malformed install descriptor (extra field) on a still-live item (qmd-index) is rejected, naming the field"
 
+if jq -e '[.permissions[]? | arrays | .[] | strings | select(test("obsidian-vault"))] | length == 0' "$repo_root/.claude/settings.json" >/dev/null; then
+  echo "ok: himmel's own settings hold no permission rule for the obsidian-vault server"
+else
+  fail "himmel's own settings hold a permission rule for the obsidian-vault server"
+fi
+
 pluginServerKeys=$( (awk '/const PLUGIN_SERVERS = \{/,/^\};/' "$build_profiles" \
   | grep -oE '^  "?[A-Za-z0-9_-]+"?: *\{' | tr -d ' "{' | tr -d ':' | sort -u) || true)
 [ -n "$pluginServerKeys" ] \
@@ -133,12 +139,12 @@ cat > "$checker" <<'JS'
 // the manifest criterion). Hermetic — never reads ~/.claude.json.
 const fs = require('fs');
 // Machine-local servers the operator registers by hand in ~/.claude.json;
-// himmel provisions neither, so they are exempt from the provider check by
+// himmel provisions none of them, so they are exempt from the provider check by
 // deliberate, reviewed decision rather than by omission.
 // `graphify` is DELIBERATELY NOT on this list: it is not operator-provided
 // either, and it must fail loudly in a baseline profile (RED control #3);
 // it is admitted only in the `graph` profile via ON_DEMAND_PROVIDED below.
-const OPERATOR_PROVIDED = ['obsidian-vault', 'onepassword'];
+const OPERATOR_PROVIDED = ['onepassword'];
 // Opt-in servers himmel's own installer registers in the on-demand registry
 // (graphify_register_mcp_on_demand), allowed ONLY in the named profiles. A
 // baseline profile such as `minimal` must still never list one: a fresh

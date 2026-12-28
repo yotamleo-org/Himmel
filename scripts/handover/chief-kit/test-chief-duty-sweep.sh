@@ -36,7 +36,9 @@ mkdir -p "$WORK/home"
 export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
 
 NOW=1800000000
-H1=1111111111111111111111111111111111111111
+HREPO="$WORK/hrepo"
+if ! { git init -q "$HREPO" && git -C "$HREPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head \
+    && H1="$(git -C "$HREPO" rev-parse HEAD)"; }; then echo "head fixture repo failed" >&2; exit 1; fi
 H2=2222222222222222222222222222222222222222
 H7_1=${H1:0:7}
 
@@ -121,6 +123,38 @@ has "go-owed: carries a next command" " :: next: " "$OUT"
 touch "$WORK/w/go/.locks/go/101.$H1"
 sweep
 hasnt "go-owed: a GO file clears it" "go-owed" "$OUT"
+set_answer() {
+    awk -v a="$1" '/^## Results/ && !d { printf "> **Completes ticket:** %s\n\n", a; d = 1 } { print }' "$DOC1" > "$DOC1.new" && mv "$DOC1.new" "$DOC1"
+}
+go_owed() { printf '%s\n' "$OUT" | grep '^DUTY go-owed '; }
+merge_owed() { printf '%s\n' "$OUT" | grep '^DUTY merge-owed '; }
+COMPARE=" :: next: first compare with the PR text (gh pr view 101 --json body --jq .body) and take no when it says completes-ticket: no or leaves a remainder; then bash "
+for ans in yes no; do
+    world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
+    sweep
+    has "go-owed: the readiness command carries the answer $ans" "/ready-check.sh --contract $ans 101 $H1, then" "$(go_owed)"
+    has "go-owed: the go-ahead command carries the answer $ans" "/go.sh --contract $ans 101 $H1 (" "$(go_owed)"
+    if [ "$ans" = yes ]; then
+        has "go-owed: a yes is compared with the PR text first" "$COMPARE" "$(go_owed)"
+    else
+        hasnt "go-owed: a no asks for no comparison" "first compare" "$(go_owed)"
+    fi
+done
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer yes; set_answer no
+sweep
+has "go-owed: with both answers in the doc, no wins as at the merge" "/go.sh --contract no 101 $H1 (" "$(go_owed)"
+world; set_tail "- 09:00 LIVE — quoting
+> **Completes ticket:** yes
+- 10:05 READY 101 $H1 GREEN"
+sweep
+has "go-owed: with no answer above Results, finding it is the next step" " :: next: find the answer: does PR 101 finish its ticket?" "$(go_owed)"
+has "go-owed: and the PR text is the claim of the worker" "the claim of the worker, which you confirm" "$(go_owed)"
+hasnt "go-owed: and no command without the answer is printed" "ready-check.sh 101" "$(go_owed)"
+hasnt "go-owed: and none with a guessed one" "--contract yes 101" "$(go_owed)"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer yes; set_lane native
+sweep
+has "go-owed: a native worker's line is unchanged" "/auto-go.sh --dry-run --doc " "$(go_owed)"
+hasnt "go-owed: and carries no contract, auto-go reads the brief itself" "--contract" "$(go_owed)"
 world; set_tail "- 10:05 READY 101 $H1 GREEN
 - 10:20 BLOCKED — needs a ruling"
 sweep
@@ -134,6 +168,26 @@ touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 has "merge-owed: t3 lane, GO file 11 min old" "DUTY merge-owed 101@$H7_1 :: " "$OUT"
 hasnt "merge-owed: and no go-owed beside it" "go-owed" "$OUT"
+for pair in "yes yes 1" "yes no 0" "no yes 1" "no no 0"; do
+    read -r ans signed want <<< "$pair"
+    world; set_tail "- 10:05 READY 101 $H1 GREEN"; set_answer "$ans"
+    printf 'contract=%s\n' "$signed" > "$WORK/w/go/.locks/go/101.$H1"
+    touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
+    sweep
+    check "merge-owed: doc $ans, GO $signed: the closing flag is printed $want time(s)" "$want" "$(merge_owed | grep -c -- ' 101 --jira-transition ')"
+done
+for ans in yes no none; do
+    world; set_tail "- 10:05 READY 101 $H1 GREEN"; [ "$ans" = none ] || set_answer "$ans"
+    touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
+    sweep
+    hasnt "merge-owed: doc $ans, GO without a contract: no merge is printed" "merge-on-green.sh 101" "$(merge_owed)"
+    case "$ans" in
+        yes) has "merge-owed: doc yes, GO without a contract: the comparison comes first" "$COMPARE" "$(merge_owed)" ;;
+        none) has "merge-owed: neither has an answer: finding it is the next step" " :: next: find the answer: does PR 101 finish its ticket?" "$(merge_owed)" ;;
+    esac
+    [ "$ans" = none ] || has "merge-owed: doc $ans, GO without a contract: go.sh is the next step" "/go.sh --contract $ans 101 $H1 (" "$(merge_owed)"
+done
+world; set_tail "- 10:05 READY 101 $H1 GREEN"
 touch_at "$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 hasnt "merge-owed: GO file 9 min old waits" "merge-owed" "$OUT"
@@ -256,6 +310,7 @@ printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quote
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
 world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
+printf 'contract=no\n' > "$WORK/w/go/.locks/go/101.$H1"
 touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 has "a path with a space is quoted in the printed merge command" "--worker-doc $B/a\\ b/doc.md " "$OUT"
@@ -283,7 +338,7 @@ has "judge-owed: the next names gen-judge-brief" "gen-judge-brief.py" "$OUT"
 GEN_HD="$WORK/w/handovers"; mkdir -p "$GEN_HD"
 case "$GEN_HD" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
     *) fail "sandbox: $GEN_HD escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
-GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
+(cd "$HREPO" && GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err")
 check "judge-owed: gen-judge-brief accepts the spec" 0 "$?"
 touch_at "$(( $(date +%s) - 7200 ))" "$SPEC"
 sum1=$(sha256sum "$SPEC" | cut -d' ' -f1)
