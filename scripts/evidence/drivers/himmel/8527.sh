@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# evidence: an offline restore of a verified schema 2 backup keeps a question asked after the backup; the chief then moves a line in the database, a new process reads its rank, owner and reason after two feeds, and rollback returns that order to the file
+# evidence: an offline restore of a verified schema 2 backup keeps a question asked after the backup; in a second, fresh database the chief moves a line, a new process reads its rank, owner and reason after two feeds, and rollback returns that order to the file
 # not-shown: the live store, identity checks, schema 1 recovery, concurrent writers, damaged copies and the Status page, which has its own Chromium journey
 # mutate: scripts/state/lines.mjs::switchOrder(verb, words[0], opts);
 set -uo pipefail

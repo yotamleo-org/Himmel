@@ -60,3 +60,35 @@ Before restarting clients, require the saved ID and hash in the restore
 receipt, a valid chain, zero differences and matching database and export
 IDs in health. Restart the feed with a fresh lease. On failure keep the
 failed files and the export intact for investigation.
+
+## A work list rollback that was cut off
+
+A kill or power loss while the rollback replaces the order file can leave the
+file missing or with two names. No line is lost, but rollback and moves stay
+refused. Keep the feed, editors and moves stopped. Set `file` to the absolute
+path of the order file and `original` to the copy of it saved before the
+cutover, then list the names with `ls -li -- "$file"*`. `id` below is the UUID
+in the adjacent export name. Stop on a concurrent edit, a symlink or more than
+one matching name.
+
+If the order file is missing and one `<order file>.<id>.original` is there, put
+it back without replacing anything:
+
+```sh
+old="$file.$id.original"
+[ ! -e "$file" ] && [ ! -L "$file" ] && [ -f "$old" ] && [ ! -L "$old" ] &&
+  [ "$(stat -c %h -- "$old")" = 1 ] && [ ! -w "$old" ] &&
+  cmp "$old" "$original" && mv -n -- "$old" "$file" && [ ! -e "$old" ]
+```
+
+If the order file has two names and `<order file>.<id>` is the second one,
+remove only that extra name:
+
+```sh
+staged="$file.$id"
+[ -f "$file" ] && [ ! -L "$file" ] && [ ! -L "$staged" ] && [ "$file" -ef "$staged" ] &&
+  [ ! -w "$file" ] && [ "$(stat -c %h -- "$file")" = 2 ] &&
+  cmp "$file" "$staged" && unlink -- "$staged"
+```
+
+Then run the rollback again. Keep any other sibling file and `chief-order.json`.
