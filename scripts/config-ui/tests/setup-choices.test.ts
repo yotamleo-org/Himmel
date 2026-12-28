@@ -108,7 +108,7 @@ test("the page renders a dry-run form per path, the default marked, the forge re
   expect(html).toMatch(/Forge[\s\S]*github/);
   expect(html).not.toMatch(/data-target="forge"/);
   expect(html).toMatch(/href="#\/config"[^>]*>[^<]*Settings/);
-  for (const g of ["Plugin set", "Review by a second model", "Auto-ship steps"]) expect(html).toContain(g);
+  for (const g of ["Plugin set", "Models and tools for handed-out work", "Auto-ship steps"]) expect(html).toContain(g);
 });
 
 test("a path change runs its dry-run first, and only the bound preview runs the write", async () => {

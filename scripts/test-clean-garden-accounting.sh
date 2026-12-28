@@ -982,6 +982,36 @@ else
     fail "S6: the outside superseded tree was reclaimed or not classed outside" "$s_out"
 fi
 
+echo "RUN T: drop commands for LANDED-ELSEWHERE"
+T_ROWS="$TMP_ROOT/t-rows.tsv"
+{
+    printf 'LANDED-ELSEWHERE\tfeat/t-nowt\t1\t1\t0\tx\t\n'
+    for t_name in lane-a "lane b" lane-c lane-d lane-e; do
+        printf 'LANDED-ELSEWHERE\tfeat/t-%s\t1\t1\t0\tx\t%s\n' "${t_name// /-}" "$TMP_ROOT/$t_name"
+    done
+} > "$T_ROWS"
+mkdir -p "$REPO/scripts"
+printf '#!/usr/bin/env bash\ncat %q\n' "$T_ROWS" > "$REPO/scripts/unlanded-work.sh"
+t_out=$(run_clean)
+t_block=$(printf '%s\n' "$t_out" | awk '/LANDED-ELSEWHERE drop commands/ { on = 1; print; next } on && /^    / { print; next } { on = 0 }')
+t_bad=""
+grepq "$t_block" -F "(6 branches, first 5 below" || t_bad="$t_bad header"
+[ "$(grep -c '^    git branch -D ' <<< "$t_block")" -eq 1 ] || t_bad="$t_bad branch-count"
+grepq "$t_block" -Fx "    git branch -D feat/t-nowt" || t_bad="$t_bad branch-line"
+[ "$(grep -c -F 'status --short --ignored --untracked-files=all' <<< "$t_block")" -eq 4 ] || t_bad="$t_bad listing-count"
+[ "$(grep -c -F '# bash scripts/clean.sh ' <<< "$t_block")" -eq 4 ] || t_bad="$t_bad cleanup-count"
+for t_name in lane-a "lane b" lane-c lane-d; do
+    t_want="    # bash scripts/clean.sh --only $(printf '%q' "$TMP_ROOT/$t_name") --only-allow-unmerged"
+    WANT="$t_want" awk '$0 == ENVIRON["WANT"] && prev ~ /^    # Refused/ { f = 1 } { prev = $0 } END { exit !f }' <<< "$t_block" \
+        || t_bad="$t_bad [$t_name]"
+done
+! grepq "$t_block" -F "lane-e" || t_bad="$t_bad sixth-shown"
+if [ -z "$t_bad" ]; then
+    pass "T1: six rows print one branch line and four commented scoped cleanups, the sixth is cut off"
+else
+    fail "T1: drop commands wrong:$t_bad" "$t_out"
+fi
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

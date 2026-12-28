@@ -189,7 +189,7 @@ test("cost: a store with phase-cost rows gives the table", () => {
   const m = readCost({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH }, DAY);
   expect(m).toMatchObject({ state: "ok", day: DAY, usd: 53 });
   const html = renderCost(m, { open: [] });
-  expect(html).toContain("Cost by phase");
+  expect(html).toContain("Claude cost by phase, at list prices");
   expect(html).toContain("<table");
   expect(html).not.toContain("not been built");
 });

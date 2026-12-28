@@ -27,7 +27,8 @@ root=$(go_resolve_root "$tree") || exit 2
 scope=$(go_verdict_scope "$tree" "") || exit 2
 case "$root" in "$w"/*) ;; *) fail "the verdict root is outside the scratch directory" ;; esac
 verdicts="$root/$scope/verdicts"
-head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head || exit 2
+head=$(git rev-parse HEAD) || exit 2
 
 record() {
     local file="$verdicts/$1/judge.md" mac

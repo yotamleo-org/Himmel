@@ -87,17 +87,17 @@ export function buildTable(ctx: Ctx): Table {
   const none = () => "none";
   const cadence = (verb: string): Spec => ({
     targets: cadences, argv: (t) => ["bash", `${ctx.cadenceRoot}/${CADENCE_PATH[t]}`, verb], consent: "typed",
-    cwd: ctx.root, timeoutMs: CADENCE_TIMEOUT_MS, effect: "at the next scheduled fire", bank: (t) => (t === "graph-choices" ? graphChoicesWorstCase() : CADENCE_BANK[t]),
+    cwd: ctx.root, timeoutMs: CADENCE_TIMEOUT_MS, effect: "at the next scheduled run", bank: (t) => (t === "graph-choices" ? graphChoicesWorstCase() : CADENCE_BANK[t]),
     needsValue: false, rowIds: (t) => [`${t}-cadence`],
   });
   const plugin = (verb: string): Spec => ({
     targets: ctx.plugins, argv: (t) => h("profile", verb, t), consent: "plain",
-    cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "next Claude launch", bank: none,
+    cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next Claude Code session (Claude Code only)", bank: none,
     needsValue: false, rowIds: (t) => [`plugin:${t}`],
   });
   const config = (ns: string, targets: readonly string[], row: string): Spec => ({
     targets, argv: (t, v) => h("config", "set", `${ns}.${t}`, v as string), consent: "plain",
-    cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: ns === "lanes" ? "next dispatch" : "next Claude launch", bank: none,
+    cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: ns === "lanes" ? "next time work is handed to a lane" : "the next Claude Code or Codex session", bank: none,
     needsValue: true, rowIds: (t) => [`${row}:${t}`],
   });
   const specs: [string, Spec][] = [
@@ -107,7 +107,7 @@ export function buildTable(ctx: Ctx): Table {
     ["plugin.disable", plugin("disable")],
     ["profile.set", {
       targets: ["lean", "full"], argv: (t) => h("profile", t), consent: "typed",
-      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "next Claude launch", bank: none,
+      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next Claude Code session (Claude Code only)", bank: none,
       needsValue: false, rowIds: () => ctx.plugins.map((p) => `plugin:${p}`),
     }],
     ["config.lanes", config("lanes", ctx.lanes, "lane")],
@@ -124,7 +124,7 @@ export function buildTable(ctx: Ctx): Table {
     }],
     ["config.paths", {
       targets: Object.keys(PATH_KEYS), argv: (t, v) => h("config", "set", PATH_KEYS[t], v as string), consent: "plain",
-      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "next Claude launch", bank: none,
+      cwd: ctx.root, timeoutMs: HIMMELCTL_TIMEOUT_MS, effect: "the next command or session that reads it", bank: none,
       needsValue: true, pathValue: true, rowIds: () => [],
     }],
   ];
