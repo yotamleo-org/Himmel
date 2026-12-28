@@ -88,64 +88,165 @@ run_case "lts/iron pin → plain report, no crash"   "lts/iron" "v20.1.0" "not a
 run_case "nightly node vs numeric pin → plain report, pin not blamed" "20" "v22.0.0-nightly20240101" "one of them is not a plain version" "behind pin"
 
 echo ""
-echo "report_toolchain: a tool behind its pin is named with a command for this system"
+echo "report_toolchain: a tool behind its pin is brought to the pin where its install is recognised"
 plain="$HOME/.local/bin"
 managed="$HOME/.volta/bin"
-mkdir -p "$CLONE/scripts/machine-setup" "$CLONE/scripts/upstreams" "$HOME/.bun/bin" "$plain" "$managed"
-printf 'NODE_VERSION="26.15.1"\nUV_VERSION="0.14.0"\nRTK_VERSION="1.4.0"\n' > "$CLONE/scripts/machine-setup/installer-pins.sh"
+nvm="$HOME/.nvm"
+FIX="$TMP/releases"
+mkdir -p "$CLONE/scripts/machine-setup" "$CLONE/scripts/upstreams" "$HOME/.bun/bin" "$plain" "$managed" "$FIX" \
+    "$nvm/versions/node/v26.14.0/bin" "$TMP/sys" || exit 1
+sed -e 's/^NODE_VERSION=.*/NODE_VERSION="26.15.1"/' -e 's/^UV_VERSION=.*/UV_VERSION="0.14.0"/' -e 's/^RTK_VERSION=.*/RTK_VERSION="1.4.0"/' \
+    "$src_scripts/machine-setup/installer-pins.sh" > "$CLONE/scripts/machine-setup/installer-pins.sh"
+cp "$src_scripts/lib/timeout-bin.sh" "$src_scripts/lib/prim.sh" "$CLONE/scripts/lib/"
 printf '1.5.0\n' > "$CLONE/.bun-version"
 printf '26\n' > "$CLONE/.nvmrc"
-cat > "$HOME/.bun/bin/bun" <<'STUB'
-#!/bin/sh
-printf '%s\n' "${STUB_BUN_VERSION:-1.4.5}"
-STUB
-printf '#!/bin/sh\necho v26.14.0\n' > "$plain/node"
-printf '#!/bin/sh\necho "uv 0.13.13 (made up)"\n' > "$plain/uv"
-printf '#!/bin/sh\necho "rtk 1.3.0"\n' > "$plain/rtk"
-cat > "$plain/uname" <<'STUB'
+cat > "$TMP/sys/uname" <<'STUB'
 #!/bin/sh
 if [ "$1" = -m ]; then echo arm64; else echo Darwin; fi
 STUB
-printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$plain/npm"
-printf '#!/bin/sh\nexit 1\n' > "$plain/gh"
-cp "$plain/node" "$managed/node"
-chmod +x "$HOME/.bun/bin/bun" "$plain/"* "$managed/node"
+printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$TMP/sys/npm"
+printf '#!/bin/sh\nexit 1\n' > "$TMP/sys/gh"
+cat > "$TMP/sys/curl" <<'STUB'
+#!/bin/sh
+out=""; url=""
+while [ $# -gt 0 ]; do
+    case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac
+    shift
+done
+[ -n "$out" ] && [ -f "$FIX/${url##*/}" ] || exit 22
+cp "$FIX/${url##*/}" "$out"
+STUB
+chmod +x "$TMP/sys/"*
 
-pins_run() {
-    (cd "$CLONE" && PATH="${PATH_PRE:-}$plain:$HOME/.bun/bin:/usr/bin:/bin" STUB_BUN_VERSION="${2:-1.4.5}" \
-        bash scripts/himmel-update.sh --only "$1" 2>&1)
+version_stub() { printf '#!/bin/sh\necho "%s"\n' "$2" > "$1" && chmod +x "$1"; }
+sum_of() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
+release() {
+    mkdir -p "$TMP/build/bun-darwin-aarch64" "$TMP/build/rtk"
+    version_stub "$TMP/build/bun-darwin-aarch64/bun" 1.5.0
+    version_stub "$TMP/build/rtk/rtk" "rtk 1.4.0"
+    (cd "$TMP/build" && python3 -I -m zipfile -c "$FIX/bun-darwin-aarch64.zip" bun-darwin-aarch64/) || exit 1
+    tar -czf "$FIX/rtk-aarch64-apple-darwin.tar.gz" -C "$TMP/build/rtk" rtk || exit 1
+    printf '%s  bun-darwin-aarch64.zip\n' "$(sum_of "$FIX/bun-darwin-aarch64.zip")" > "$FIX/SHASUMS256.txt"
+    printf '%s  rtk-aarch64-apple-darwin.tar.gz\n' "$(sum_of "$FIX/rtk-aarch64-apple-darwin.tar.gz")" > "$FIX/checksums.txt"
 }
+old_tools() {
+    version_stub "$HOME/.bun/bin/bun" 1.4.5
+    version_stub "$plain/rtk" "rtk 1.3.0"
+    cat > "$plain/uv" <<'STUB'
+#!/bin/sh
+if [ "$1 $2" = "self update" ]; then
+    printf '#!/bin/sh\necho "uv %s (made up)"\n' "$3" > "$0.new" && chmod +x "$0.new" && mv "$0.new" "$0"
+    exit 0
+fi
+echo "uv 0.13.13 (made up)"
+STUB
+    chmod +x "$plain/uv"
+    version_stub "$nvm/versions/node/v26.14.0/bin/node" v26.14.0
+    echo v26.14.0 > "$nvm/default"
+    rm -rf "$nvm/versions/node/v26.15.1"
+    cat > "$nvm/nvm.sh" <<'STUB'
+nvm() {
+    d="${NVM_DIR:-$HOME/.nvm}"
+    case "$1 $2" in
+        "version default") cat "$d/default" ;;
+        "install "*)
+            mkdir -p "$d/versions/node/v$2/bin"
+            printf '#!/bin/sh\necho v%s\n' "$2" > "$d/versions/node/v$2/bin/node"
+            chmod +x "$d/versions/node/v$2/bin/node" ;;
+        "alias default") echo "v$3" > "$d/default" ;;
+    esac
+}
+STUB
+}
+pins_run() {
+    (cd "$CLONE" && FIX="$FIX" PATH="${PATH_PRE:-}$TMP/sys:$plain:$HOME/.bun/bin:$nvm/versions/node/v26.14.0/bin:/usr/bin:/bin" \
+        bash scripts/himmel-update.sh "$@" 2>&1)
+}
+ver() { "$1" --version 2>/dev/null; }
 has() { if grep -qF -- "$2" <<< "$3"; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got: $3"; fi; }
 hasnt() { if grep -qF -- "$2" <<< "$3"; then assert_fail "$1 — must not say '$2', got: $3"; else assert_pass "$1"; fi; }
+is() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got: '$3'"; fi; }
 
-out="$(pins_run toolchain)"
-has "bun: its own installer, at the pin" "https://bun.sh/install)\" bun bun-v1.5.0" "$out"
-has "uv: its installer at the pin, into the same folder" "UV_INSTALL_DIR=\"$plain\" sh -c \"\$(curl -LsSf https://astral.sh/uv/0.14.0/install.sh)\"" "$out"
-has "node: named although .nvmrc's major matches" "node 26.14.0 is behind its pin 26.15.1" "$out"
-has "node: the macOS archive" "node-v26.15.1-darwin-arm64.tar.gz" "$out"
-hasnt "no Ubuntu script on a Mac" "ubuntu.sh" "$out"
-cmds="$(grep -F 'Run: ' <<< "$out")"
-if [ -n "$cmds" ] && ! grep -qF '|' <<< "$cmds"; then assert_pass "commands are printed and none holds a pipe, which the status table would turn into a slash"
-else assert_fail "expected commands without a pipe, got: $out"; fi
-out="$(pins_run toolchain 1.6.0)"
-hasnt "a newer bun gets no run or fix line" "bun" "$(grep -E 'Run:|fix:' <<< "$out" | grep -F bun)"
-out="$(PATH_PRE="$managed:" pins_run toolchain)"
-has "node from a version manager: left to that tool" "Update it to 26.15.1 with the tool you installed it with." "$out"
-hasnt "node from a version manager: no archive over its folder" "node-v26.15.1" "$out"
-out="$(pins_run tools)"
-has "rtk: the macOS release at the pin" "releases/download/v1.4.0/rtk-aarch64-apple-darwin.tar.gz" "$out"
+release
+old_tools
+out="$(pins_run --dry-run)"
+has "dry run: says what would change" "bun 1.4.5 is behind its pin 1.5.0; an update would bring it to 1.5.0." "$out"
+is "dry run: bun is left as it was" 1.4.5 "$(ver "$HOME/.bun/bin/bun")"
+is "dry run: the nvm default is left as it was" v26.14.0 "$(cat "$nvm/default")"
+
+out="$(pins_run --only toolchain)"
+has "bun: one sentence" "bun was updated from 1.4.5 to 1.5.0." "$out"
+is "bun: the new program is in place" 1.5.0 "$(ver "$HOME/.bun/bin/bun")"
+has "uv: one sentence" "uv was updated from 0.13.13 to 0.14.0." "$out"
+has "node: one sentence" "node was updated from 26.14.0 to 26.15.1." "$out"
+is "node: the nvm default moved" v26.15.1 "$(cat "$nvm/default")"
+is "node: the old version stays for running programs" v26.14.0 "$(ver "$nvm/versions/node/v26.14.0/bin/node")"
+hasnt "no command is handed to the user" "Run: " "$out"
+out="$(pins_run --only toolchain)"
+hasnt "a second run changes nothing" "was updated" "$out"
+
+out="$(pins_run --only tools)"
+has "rtk: one sentence" "rtk was updated from 1.3.0 to 1.4.0." "$out"
+is "rtk: the new program is in place" "rtk 1.4.0" "$(ver "$plain/rtk")"
+
+old_tools
+printf '0000000000000000000000000000000000000000000000000000000000000000  bun-darwin-aarch64.zip\n' > "$FIX/SHASUMS256.txt"
+out="$(pins_run --only toolchain)"
+has "a wrong checksum keeps the old bun and says so" "bun could not be updated to 1.5.0, so 1.4.5 stays" "$out"
+is "a wrong checksum: the old program still runs" 1.4.5 "$(ver "$HOME/.bun/bin/bun")"
+if grep -qE '^ +bun +failed' <<< "$out"; then assert_pass "a failed update is a failed row"; else assert_fail "expected a failed bun row, got: $out"; fi
+is "no leftover download folder" "" "$(find "$HOME/.bun/bin" -name 'prim.*')"
+
+release
+old_tools
+version_stub "$managed/node" v26.14.0
+out="$(PATH_PRE="$managed:" pins_run --only toolchain)"
+has "node of another manager is left alone and named" "node 26.14.0 is behind its pin 26.15.1 and is left alone: Himmel does not recognise how it was installed." "$out"
+is "node of another manager: untouched" v26.14.0 "$(ver "$managed/node")"
+old_tools
+echo v22.0.0 > "$nvm/default"
+out="$(pins_run --only toolchain)"
+has "an nvm default the user chose is left alone" "your nvm default is v22.0.0" "$out"
+is "that default is not moved" v22.0.0 "$(cat "$nvm/default")"
+
+brew="$TMP/brew"
+mkdir -p "$brew/Cellar/uv/0.13.13/bin" "$brew/opt" "$brew/bin"
+cat > "$TMP/sys/brew" <<STUB
+#!/bin/sh
+case "\$1" in
+    info) printf '{"formulae":[{"versions":{"stable":"%s"}}]}\n' "\${STUB_BREW_STABLE:-0.14.0}" ;;
+    --prefix) echo "$brew" ;;
+    upgrade)
+        mkdir -p "$brew/opt/uv/bin"
+        printf '#!/bin/sh\necho "uv 0.14.0"\n' > "$brew/opt/uv/bin/uv"
+        chmod +x "$brew/opt/uv/bin/uv" ;;
+esac
+STUB
+chmod +x "$TMP/sys/brew"
+version_stub "$brew/Cellar/uv/0.13.13/bin/uv" "uv 0.13.13"
+ln -sf ../Cellar/uv/0.13.13/bin/uv "$brew/bin/uv"
+old_tools
+out="$(PATH_PRE="$brew/bin:" STUB_BREW_STABLE=0.15.0 pins_run --only toolchain)"
+has "Homebrew past the pin is left alone" "Homebrew offers 0.15.0, not the pinned 0.14.0" "$out"
+out="$(PATH_PRE="$brew/bin:" pins_run --only toolchain)"
+has "Homebrew at the pin upgrades" "uv was updated from 0.13.13 to 0.14.0." "$out"
+rm -f "$TMP/sys/brew"
+
+echo ""
 printf '{"entries":[{"name":"rtk","kind":"tag_release","mode":"probe","upgrade":{"command":"x","unattended":true}}]}\n' > "$CLONE/scripts/upstreams.json"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/check-plugin-drift.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$CLONE/scripts/upstreams/apply-tool-upgrade.sh"
-printf '#!/bin/sh\necho "rtk 1.4.0"\n' > "$plain/rtk"
-out="$(pins_run tools)"
+old_tools
+version_stub "$plain/rtk" "rtk 1.4.0"
+out="$(pins_run --only tools)"
 has "rtk: says why the latest release was not checked" "latest release not checked: gh is not signed in" "$out"
-printf '#!/bin/sh\necho "rtk 1.3.0"\n' > "$plain/rtk"
+old_tools
 printf '#!/usr/bin/env bash\necho "  rtk: BEHIND installed 1.3.0 (latest tag v1.4.0)"\n' > "$CLONE/scripts/check-plugin-drift.sh"
 printf '#!/usr/bin/env bash\necho "made-up failure"\nexit 4\n' > "$CLONE/scripts/upstreams/apply-tool-upgrade.sh"
-out="$(pins_run tools)"
+out="$(pins_run --only tools)"
 if grep -qE '^ +rtk +failed' <<< "$out"; then assert_pass "rtk: a failed upgrade stays failed although rtk is behind its pin"
 else assert_fail "rtk: expected a failed row, got: $out"; fi
+is "rtk: nothing else touches it after that failure" "rtk 1.3.0" "$(ver "$plain/rtk")"
 
 echo ""
 echo "Results: $pass passed, $fail failed"

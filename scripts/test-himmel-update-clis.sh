@@ -2,7 +2,7 @@
 # test-himmel-update-clis.sh — himmel-update.sh reports and upgrades the agent
 # CLIs and says so in the chain-status table:
 #   --only clis       codex (upgraded through its install method) + claude (report only)
-#   --only toolchain  bun is report-only: an off-pin bun names its owner and the pinned-install remedy
+#   --only toolchain  bun is report-only: an off-pin bun of an unrecognised install is left alone and named
 #   --only plugins    a missing @himmel plugin gets a table row + its install line
 #
 # Every binary is a STUB on a private PATH, and the npm stub is the only thing
@@ -349,9 +349,9 @@ rm -f "$STUBS/pacman"
 echo "bun: report only — a version off the .bun-version pin is never self-upgraded"
 reset_state
 run_only toolchain
-if has 'bun 1\.2\.3 is behind its pin 1\.4\.4 .* Update it to 1\.4\.4 with the tool you installed it with\.' \
+if has 'bun 1\.2\.3 is behind its pin 1\.4\.4 and is left alone: Himmel does not recognise how it was installed\.' \
     && has '^    bun +skipped' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
-    assert_pass "bun behind its pin in an unknown folder gets no command, a skipped row and no bun upgrade"
+    assert_pass "bun behind its pin in an unknown folder is left alone, with a skipped row and no bun upgrade"
 else
     assert_fail "bun behind its pin → left to its own tool + skipped row, no upgrade run: $OUT"
 fi
@@ -366,10 +366,10 @@ esac
 EOF
 chmod +x "$STUBS/pacman"
 run_only toolchain
-if has 'Run: sudo pacman -Syu bun-bin' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
-    assert_pass "pacman-owned bun names its own package and never self-upgrades"
+if has 'left alone: pacman owns it' && ! has 'sudo pacman' && [ ! -f "$STATE/bun.log" ]; then
+    assert_pass "pacman-owned bun is left alone and named, with no sudo command and no upgrade"
 else
-    assert_fail "pacman-owned bun → 'Run: sudo pacman -Syu bun-bin', no upgrade: $OUT"
+    assert_fail "pacman-owned bun → left alone, no command, no upgrade: $OUT"
 fi
 rm -f "$STUBS/pacman"
 

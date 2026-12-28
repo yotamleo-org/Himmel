@@ -853,17 +853,19 @@ unconditional rather than drift-driven:
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
-  current node the instant this runs). It installs neither bun, uv nor node;
-  rtk is upgraded by the station-tools step when `gh` is signed in and rtk is
-  behind its latest release. Each of the four still older than the version
-  Himmel pins gets one row with the version you have and the version wanted. A
-  command is printed for Homebrew, pacman, nvm, fnm, Bun from npm, and a tool
-  that sits as a file of its own in `~/.local/bin`, `~/.bun/bin` or
-  `/usr/local/bin`, where that folder is writable; anything else, a versioned
-  package included, says to update it with the tool you installed it with. The
-  Homebrew, pacman, npm, nvm and fnm commands have not been run, and
-  `pacman -Syu` upgrades the whole system. A tool at or past its pin
-  gets no command. If `bun` is
+  current node the instant this runs). A full update, or `--only toolchain`
+  (rtk: `--only tools`), brings bun, uv, rtk and node up to the version Himmel
+  pins, never past it, and never with `sudo`, where it recognizes the install:
+  bun's own file in `~/.bun/bin`, uv's and rtk's in `~/.local/bin` (uv through
+  `uv self update`; bun and rtk from their release, checked against its
+  checksum and tried before the old file is replaced), node from `nvm` or `fnm`
+  under your home folder (the new version becomes the default only if the one in
+  use was the default; nvm moves your global packages, and an fnm version with
+  global packages is left alone), and Homebrew when your user owns it and offers
+  exactly the pinned version. Everything else is left alone and named in the
+  output with the reason. A step that fails leaves the old program and says so.
+  `--dry-run` shows what would change and changes nothing. Programs already
+  running keep the version they started with. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
   routine no-op.
