@@ -520,8 +520,8 @@ pasted into the brief. Detail:
   declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.6).
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
-  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
-  (`worker-docs` is the docs profile); a build or a critic runs on a
+  A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`; a build
+  or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
   refused: it needs the brief's reasoned Context line as well, and then resolves
   `auto` with no profile guard, so it drops the Sonnet or Opus ceiling

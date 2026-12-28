@@ -29,8 +29,7 @@ and from the deterministic tools, not from your own reasoning. So:
   for `build` and `design` or `review` for `design`, `spec`, `audit` and `docs`.
 - A `design` or `creative` instance takes UI, visual and media work only. A Minerva spec or plan goes to
   `claudeAgent_worker-docs`, `antigravity_worker` or plain `codex`. A build goes to your provider's build
-  worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`); on the native lane
-  `claudeAgent_worker-impl` lacks the `lean-skills` planning skills Minerva calls.
+  worker (`claudeAgent_worker-impl`, `antigravity_worker` or plain `codex`).
 - Before you brief a worker, critic or judge, read the guide of its model family: the table in
   `{{HIMMEL_DIR}}/docs/internals/prompting-by-family.md`.
 - Every worker brief also says: "When this brief authorizes implementation and the plan is clear, proceed
