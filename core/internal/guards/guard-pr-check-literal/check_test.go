@@ -273,6 +273,14 @@ func TestSameAnswerAsScript(t *testing.T) {
 	}
 }
 
+/** TestPathVariableStartGetsNoAnswer: the script rewrites such a command before it reads it, so the script decides. */
+func TestPathVariableStartGetsNoAnswer(t *testing.T) {
+	h := newHouse(t)
+	if _, err := Check(h.input(h.payload(`d=/srv/repo; ls "$d"`))); !errors.Is(err, guards.ErrNoAnswer) {
+		t.Errorf("Go answers itself: %v", err)
+	}
+}
+
 func used(tb testing.TB) time.Duration {
 	tb.Helper()
 	var total time.Duration

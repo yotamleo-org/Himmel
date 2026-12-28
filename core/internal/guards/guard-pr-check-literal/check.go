@@ -4,6 +4,7 @@ package prcheck
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -25,6 +26,8 @@ var (
 	named    = []string{"pr-check", "cr/", "handover/", "-kit/"}
 	executed = []string{"GIT_", "EDITOR", "VISUAL", "PAGER", "--config-env", "HIMMEL_REPO"}
 	unquote  = strings.NewReplacer("'", "", `"`, "", `\`, "")
+	// pathVariable is the start of a command the script rewrites before it reads it.
+	pathVariable = regexp.MustCompile(`\A[^A-Za-z]*[A-Za-z][A-Za-z0-9]?=/`)
 )
 
 // Check allows a call, or gives no answer.
@@ -84,6 +87,9 @@ func text(doc hookjson.Value, path ...string) (string, bool) {
 
 // doubt names what keeps the call from being allowed; empty allows it.
 func doubt(cmd string) string {
+	if pathVariable.MatchString(cmd) {
+		return "path-variable"
+	}
 	if strings.Contains(cmd, "$'") {
 		return "ansi-c"
 	}
