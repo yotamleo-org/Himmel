@@ -342,6 +342,9 @@ scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	105
+scripts/cr/test-pr-check-prepublish-b.sh	265
+scripts/cr/test-pr-check-prepublish-c.sh	195
+scripts/cr/test-pr-check-prepublish-d.sh	250
 scripts/cr/test-pr-check-rounds-b.sh	853
 scripts/cr/test-pr-check-rounds-c.sh	525
 scripts/cr/test-pr-check-rounds.sh	403
