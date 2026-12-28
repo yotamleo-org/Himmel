@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { startServer } from "../server";
 import { filterCount, NO_FILTERS } from "../agui-web/src/fleet-model";
 import { CLOUD, customConfig, fleetFixture, FLEET, PRIOR_CHIEF } from "./agui-fleet-fixture";
-import { stubKeyring } from "./keyring-stub";
+import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -18,7 +18,8 @@ afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 function boot(extra: Record<string, string> = {}, opts: { cloud?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "agui-fleet-"));
   const fx = fleetFixture(dir, opts);
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra } });
+  stubKeychain(fx.home);
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, fleetTtlMs: 0, fleetMaxAgeMs: 0, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", ...fx.env, ...extra, HOME: fx.home } });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return { ...s, ...fx };
 }

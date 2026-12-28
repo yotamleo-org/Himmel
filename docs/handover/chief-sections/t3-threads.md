@@ -61,42 +61,18 @@ on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's 
 one of those kinds names its instance; the bare or unnamed `claudeAgent` is refused, and a `REASON:`
 line does not lift that. Another named profile off the list passes with a `REASON:` line.
 
-A UI thread is woken for compaction at its harness's ordinary limit: 400000 on Claude
-(`claude_standard`), 258400 on Codex and 500000 on Antigravity. There is no separate `design` role.
+### A T3 worker's size: its provider compacts it
 
-### A T3 worker's context wake: compact in place, or hand over
+No thread is woken, compacted, handed over or restarted because of its size. Each
+model compacts at its provider's own point, and himmel sets no compaction or context
+size anywhere. A worker may write its state into its worker doc at any time.
 
-Compaction in place is the default (decision 1804) where an enforceable path
-exists: today the Codex harness on the OR-A instance. For other drivers, hand
-over until the follow-up "T3 conditional send and instructed compaction"
-lands; never send `/compact` by hand.
-
-Two wakes reach you. The legacy `WAKE t3-ctx <ticket> <threadId> pth=<id> ...`
-line (and the relayed `T3-CTX` row) says a worker is over its context limit.
-The advisor line `WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=...`
-(`scripts/t3/compact-thread.sh`, run by the waiter every tick after the legacy
-step) only wakes; it never posts. Each advisor line wakes once per generation,
-and both wakes may repeat each other. Handle them in this order:
-
-1. `action=handover reason=third-compaction`: hand over, over or under the
-   limit, on the OR-A instance too. Use the hand-over steps below.
-2. `action=unmeasured`: the worker has run but no context is recorded. For Grok
-   Build, relaunch from the worker doc. For another driver, read the thread and
-   hand over if it is long.
-3. After OR-A is applied, a legacy `WAKE t3-ctx` line without `action=` whose
-   `role=` is `codex_worker`, or a relayed `T3-CTX` row whose fifth field is
-   `codex_worker`: take the thread id and pth from the line (fourth token and
-   `pth=`) or the row (second and third tab fields), then run
-
-       bash scripts/t3/compact-thread.sh --doc <this chief's doc> [--manifest <the fleet file this chief's waiter reads>] --disposition --thread <id> --pth <pth> --instance <the ruled OR-A instance>
-
-   Take no action only when the output is exactly one line
-   `DISPOSITION <id> no-action` and the exit code is 0; the harness compacts at
-   its next call. Anything else means hand over: `handover`, any other output,
-   a non-zero exit including 10 (the switch is on) and a timeout. A thread on
-   plain `codex` under option 1 gets `reason=instance` and is handed over as
-   today.
-4. A legacy line or relayed row for any other thread: hand over.
+One wake follows the provider's own compactions:
+`WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=handover reason=third-compaction ...`
+(`scripts/t3/compact-thread.sh`, run by the waiter every tick). It only wakes, never
+posts, and wakes once per generation: the thread has been compacted three times, so
+hand it over. `bash scripts/t3/compact-thread.sh --doc <this chief's doc> --status --thread <id>`
+prints the same decision for one thread.
 
 To hand over, first check the host. For an Antigravity worker, prepare the
 artifact on Linux with Python's `os.memfd_create` and `/proc/self/fd`
@@ -118,8 +94,6 @@ Add `--upto <row> --chiefs <csv>` when preparing a pack.
 Use the artifact path printed on the `RESUME` line after verification.
 The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
 tree, a checkpoint for the current HEAD, and a stable worker generation.
-The shared `<handover-root>/.context-defaults-off` switch mutes both wakes,
-makes `compact-thread.sh` exit 10 and makes `prepare-t3-resume.sh` exit 10.
 
 ### A worker in a T3 thread reaches the chief: no relay thread
 
@@ -292,15 +266,11 @@ and compacts in place. The tool forms are in
   work across turns. You own any durable T3 delegation and its automatic completion notice. You relay the
   result to the coordinator as a queued fresh send, with the child task id as the event id. Automatic parent
   notifications then land on your address, never the coordinator's.
-- **Hand off by context, never compact.** At a work boundary the handoff trigger is 100,000 resident input
-  tokens, or the lane's documented pre-compaction threshold if that is lower. Read it with
-  `bash scripts/context-fill.sh --warn-at <threshold>`. At the trigger, checkpoint, verify the checkpoint, and
-  queue a fresh continuation on the same address carrying the state-file path, the generation and the pending
-  handle; then end. A T3 Claude session with no HUD snapshot gets exit 4 and no fresh count: finish at most
-  one bounded unit and end. Queue a continuation then only if the unit made progress or has a specific next
-  action. After one continuation without progress on a handle, stop and report the blocker. If the
-  continuation cannot be queued, send the chief a blocker with the pending handle and checkpoint path through
-  the usual chief route, then end.
+- **No size stops it.** The coordinator ends or continues by its work, never by how full its context is;
+  its provider compacts it at the provider's own point. A continuation is queued only for a unit that made
+  progress or has a specific next action. After one continuation without progress on a handle, stop and
+  report the blocker. If the continuation cannot be queued, send the chief a blocker with the pending handle
+  and checkpoint path through the usual chief route, then end.
 - **Cutover to a new address.** Pause the legacy schedule in T3 and stop routing to the old address. The
   current parent collects outstanding child returns or hands their delivery to an authorized owner. Queue one
   retirement turn on the old address with the current generation: in that turn the old writer checkpoints its

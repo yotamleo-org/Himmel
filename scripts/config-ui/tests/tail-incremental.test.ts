@@ -63,6 +63,14 @@ test("a partial trailing line waits for its newline, also across a multibyte spl
   expect((await tailRead(f, st))!.lines).toEqual(['{"k":"é"}']);
 });
 
+test("an unfinished line survives a reader reusing the same buffer", async () => {
+  const st = newTail(), chunk = Buffer.from("abc");
+  const read = async () => ({ ino: 1, size: 6, chunk });
+  expect((await tailRead("j", st, read))!.lines).toEqual([]);
+  chunk.write("de\n");
+  expect((await tailRead("j", st, read))!.lines).toEqual(["abcde"]);
+});
+
 test("fold reads only appended bytes and matches a from-scratch fold", async () => {
   const f = join(tmp("fold-"), "s.jsonl");
   writeFileSync(f, turn("m1", "2026-01-01T00:00:01Z") + turn("m2", "2026-01-01T00:00:02Z"));
@@ -145,9 +153,35 @@ const weigh = async (f: string) => {
   return { full, lean };
 };
 
+test("replacing a published tool does not change the next fold", async () => {
+  const f = join(tmp("fold-"), "j.jsonl");
+  writeFileSync(f, JSON.stringify({ type: "assistant", timestamp: stamp(1), message: {
+    role: "assistant", content: [{ type: "tool_use", id: "tool", name: "Bash", input: { command: "pwd" } }],
+  } }) + "\n");
+  const { view } = await fold(f);
+  expect(view.tools.tool.name).toBe("Bash");
+  view.tools.tool = { ...view.tools.tool, name: "changed" };
+  appendFileSync(f, said("later", 2));
+  expect((await fold(f)).view.tools.tool.name).toBe("Bash");
+});
+
 test("twenty sessions with nothing new: the second round reads no byte", async () => {
   const files = herd(20), round = () => Promise.all(files.map((f) => fold(f)));
   expect(await taken(round)).toBeGreaterThan(0);
+  expect(await taken(round)).toBe(0);
+});
+
+test("sixty tool histories above the raw replay budget keep their offsets", async () => {
+  const files = herd(60);
+  const input = { command: "git diff " + "x".repeat(3000) };
+  const journal = Array.from({ length: 240 }, (_, n) => JSON.stringify({
+    type: "assistant", timestamp: stamp(n), message: { id: `m${n}`, role: "assistant",
+      content: [{ type: "tool_use", id: `t${n}`, name: "Bash", input }] },
+  }) + "\n").join("");
+  for (const f of files) writeFileSync(f, journal);
+  const round = async () => { for (const f of files) await fold(f); };
+  expect(await taken(round)).toBe(files.length * Buffer.byteLength(journal));
+  expect(foldStats.held).toBeGreaterThan(80 * 1024 * 1024);
   expect(await taken(round)).toBe(0);
 });
 
@@ -176,6 +210,40 @@ test("over the limit the raw lines of the sessions that changed longest ago go f
   expect(foldStats.rereads).toBe(before);
   expect(await late(files[0])).toBeGreaterThan(readFileSync(files[0]).length);
   expect(foldStats.rereads).toBe(before + 1);
+});
+
+test("after a large first read, an older subagent turn gives the same view as a cold read", async () => {
+  const dir = tmp("late-"), journal = join(dir, "j.jsonl"), sub = join(dir, "j", "subagents");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(journal, Array.from({ length: 240 }, (_, n) => said(String(n), 10)).join(""));
+  const agent = join(sub, "agent-late.jsonl");
+  writeFileSync(agent, "");
+  await fold(journal);
+  const before = foldStats.rereads;
+  appendFileSync(agent, said("late", 1));
+  const result = await fold(journal);
+  expect(foldStats.rereads).toBe(before + 1);
+  expect(result.tally?.calls).toBe(241);
+  resetFolds();
+  expect(result).toEqual(await fold(journal));
+});
+
+test("after a late turn, replay uses spare budget instead of rereading a large journal each time", async () => {
+  const dir = tmp("late-"), journal = join(dir, "j.jsonl"), sub = join(dir, "j", "subagents");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(journal, Array.from({ length: 240 }, (_, n) => said(String(n), 10)).join(""));
+  await fold(journal);
+  const agent = join(sub, "agent-late.jsonl");
+  writeFileSync(agent, said("late", 1));
+  await fold(journal);
+  const add = said("later", 2);
+  appendFileSync(agent, add);
+  const before = foldStats.bytes;
+  const result = await fold(journal);
+  expect(foldStats.bytes - before).toBe(Buffer.byteLength(add));
+  expect(result.tally?.calls).toBe(242);
+  resetFolds();
+  expect(result).toEqual(await fold(journal));
 });
 
 test("with more sessions than the limit holds, only those that changed longest ago are read again", async () => {
@@ -222,7 +290,7 @@ test("the first build of twenty sessions has at most two transcripts open at a t
     most = Math.max(most, ++open);
     try { return await realTail(path, from); } finally { open--; }
   };
-  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000" };
+  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc") };
   const fleet = await readFleet({ script, env, home: d, now: Date.now(), redact: (s) => s, fsx: { ...realFs, tail } });
   expect(fleet.sessions.map((s) => s.name)).toEqual(ns.map((n) => `s${n}`));
   expect(fleet.sessions.every((s) => s.usage)).toBe(true);
@@ -338,6 +406,7 @@ test("a fold keeps what the Fleet shows of a call and not the texts around it", 
     + row({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: long }] } }, 2)
     + use("t2", "Write", { file_path: "/a/b", content: long }, 3));
   const { view } = await fold(f), { t1, t2 } = view.tools;
+  expect(view.entries).toEqual([]);
   expect([t1.status, t1.failure]).toEqual(["error", "suite"]);
   expect(JSON.parse(t1.args)).toEqual({ description: "Runs the tests", command: "bun test" });
   expect(JSON.parse(t2.args)).toEqual({ file_path: "/a/b" });
@@ -355,7 +424,7 @@ test("a session that ended is dropped after the next rebuild", async () => {
   writeFileSync(script, `#!/bin/sh\ncat '${census}'\n`);
   const read = (...ns: number[]) => taken(async () => {
     writeFileSync(census, JSON.stringify({ census: "ok", sessions: ns.map((n) => ({ pid: String(n), name: `s${n}`, model: "opus", doc: "", status: "" })) }));
-    const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000" };
+    const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc") };
     expect((await readFleet({ script, env, home: d, now: Date.now(), redact: (s) => s })).sessions.map((s) => s.name)).toEqual(ns.map((n) => `s${n}`));
   });
   const size = (n: number) => Buffer.byteLength(said(`m${n}`, n));
@@ -377,7 +446,7 @@ async function station(opts: { fleetMaxAgeMs: number }) {
   writeFileSync(script, `#!/bin/sh\necho x >> '${spawns}'\necho '{"census":"ok","sessions":[]}'\n`);
   chmodSync(script, 0o755);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: dir, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: opts.fleetMaxAgeMs,
-    env: { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off", HIMMEL_FLEET_BUS_WAIT_MS: "5000" } });
+    env: { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off" } });
   cleanups.push(() => s.stop());
   const get = () => fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } }).then((r) => r.text());
   const count = () => { try { return readFileSync(spawns, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };

@@ -35,6 +35,27 @@ def sha(label, name="home.sha"):
     return d
 
 
+def packages(label):
+    d, inside, seen = {}, False, False
+    try:
+        with open(f"{base}/inv-{label}/pkgs.txt", errors="replace") as fh:
+            for line in fh:
+                line = line.rstrip("\n")
+                if line.startswith("## "):
+                    inside = line == "## dpkg"
+                    seen = seen or inside
+                elif inside and line:
+                    name, _, version = line.partition(" ")
+                    d.setdefault(name, set()).add(version)
+    except FileNotFoundError:
+        return None
+    return d if seen else None
+
+
+def versions(d, name):
+    return ",".join(sorted(d[name]))
+
+
 def describe(t):
     kind, mode, _size, target = t
     return f"{kind} {mode}" + (f" -> {target}" if target else "")
@@ -88,3 +109,12 @@ for name in ("sys.meta", "tmp.meta"):
     ad = sorted(p for p in xb if p not in xa and not noisy(p))
     rm = sorted(p for p in xa if p not in xb and not noisy(p))
     print(f"\n== {name}: added={ad} removed={rm} meta-changed={meta_changed(xa, xb)}")
+pa, pb = packages(a), packages(b)
+missing = [label for label, d in ((a, pa), (b, pb)) if d is None]
+if missing:
+    print(f"\n== packages: no package section in {', '.join(missing)}")
+else:
+    ad = [f"{n} {versions(pb, n)}" for n in sorted(pb) if n not in pa]
+    rm = [f"{n} {versions(pa, n)}" for n in sorted(pa) if n not in pb]
+    ch = [f"{n} {versions(pa, n)} => {versions(pb, n)}" for n in sorted(pa) if n in pb and pa[n] != pb[n]]
+    print(f"\n== packages: added={ad} removed={rm} changed={ch}")

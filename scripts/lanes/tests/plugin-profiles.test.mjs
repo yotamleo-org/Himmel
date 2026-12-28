@@ -15,25 +15,6 @@ import { ROLE_REQUIRES } from '../role-requires.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
-test('T3 role limits are positive integers and independent of profile resolution', () => {
-  const registry = loadRegistry();
-  assert.deepEqual(registry.t3RoleLimits, {
-    chief: 450000, coordinator: 300000, design: 400000, claude_worker: 400000,
-    claude_standard: 400000, codex_worker: 258400, antigravity_worker: 500000,
-    grok_worker: 180000, default: 200000,
-  });
-  for (const invalid of [0, -1, 1.5, '200000']) {
-    const bad = { ...registry, t3RoleLimits: { ...registry.t3RoleLimits, default: invalid } };
-    assert.ok(validateRegistry(bad).some((error) => error.includes('t3RoleLimits')));
-  }
-  const original = { ...registry };
-  delete original.t3RoleLimits;
-  assert.ok(validateRegistry(original, { requireT3RoleLimits: true })
-    .some((error) => error.includes('t3RoleLimits')));
-  assert.deepEqual(resolveProfile(registry, 'chief'), resolveProfile(original, 'chief'));
-  assert.deepEqual(PP.contextForProfile(registry, 'chief'), PP.contextForProfile(original, 'chief'));
-});
-
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
   catalog: ['handover@himmel', 'qmd@himmel', 'obsidian@x', 'skill-creator@y', 'coderabbit@y'],
@@ -2379,38 +2360,30 @@ const localFixture = (body) => {
   return { dir, localPath };
 };
 const COMMITTED_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json');
-test('local override: absent file uses the committed 400000 / 70 defaults', () => {
+test('local override: absent file uses the committed registry', () => {
   const { localPath } = localFixture();
-  const reg = PP.loadEffectiveRegistry({ localPath });
-  assert.deepEqual(reg, loadRegistry());
-  const ctx = PP.contextForProfile(reg, 'worker-impl');
-  assert.equal(ctx.sonnetAutocompact, 400000);
-  assert.equal(ctx.opusAutocompact, 400000);
-  assert.equal(ctx.sonnetContextShare, 70);
-  assert.equal(ctx.opusContextShare, 70);
+  assert.deepEqual(PP.loadEffectiveRegistry({ localPath }), loadRegistry());
 });
 test('local override: HIMMEL_CONFIG_DIR picks the file, else ~/.himmel', () => {
   assert.equal(PP.localOverridePath({ HIMMEL_CONFIG_DIR: '/x/cfg' }), '/x/cfg/plugin-profiles.local.json');
   assert.equal(PP.localOverridePath({}), join(homedir(), '.himmel', 'plugin-profiles.local.json'));
 });
-test('local override: a valid file overrides context fields and t3RoleLimits, the committed file is untouched', () => {
-  const { localPath } = localFixture({
-    profiles: { 'worker-impl': { sonnetAutocompact: 300000, opusAutocompact: 350000, opusContextShare: 60, sonnetContextGuard: 'handoff' } },
-    t3RoleLimits: { claude_worker: 300000 },
-  });
+test('local override: a file may set contextMode, and the committed file is untouched', () => {
+  const { localPath } = localFixture({ profiles: { 'worker-impl': { contextMode: '1m' } } });
   const before = readFileSync(COMMITTED_PATH, 'utf8');
   const reg = PP.loadEffectiveRegistry({ localPath });
-  const ctx = PP.contextForProfile(reg, 'worker-impl');
-  assert.equal(ctx.sonnetAutocompact, 300000);
-  assert.equal(ctx.opusAutocompact, 350000);
-  assert.equal(ctx.opusContextShare, 60);
-  assert.equal(ctx.sonnetContextGuard, 'handoff');
-  assert.equal(ctx.sonnetContextShare, 70, 'a field the file does not name keeps its committed value');
-  assert.equal(reg.t3RoleLimits.claude_worker, 300000);
-  assert.equal(reg.t3RoleLimits.chief, 450000);
-  assert.equal(PP.contextForProfile(reg, 'worker-eval').sonnetAutocompact, 400000, 'other profiles are unchanged');
+  assert.deepEqual(PP.contextForProfile(reg, 'worker-impl'), { contextMode: '1m' });
+  assert.deepEqual(PP.contextForProfile(reg, 'worker-eval'), { contextMode: 'standard' }, 'other profiles are unchanged');
   assert.equal(readFileSync(COMMITTED_PATH, 'utf8'), before);
   assert.deepEqual(resolveProfile(reg, 'worker-impl'), resolveProfile(loadRegistry(), 'worker-impl'), 'plugins and tools do not move');
+});
+test('local override: a size key an older file still holds is warned about and never applied', () => {
+  const { dir } = localFixture({ profiles: { 'worker-impl': { sonnetAutocompact: 300000, autocompact: 400000 } }, t3RoleLimits: { claude_worker: 1 } });
+  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
+  const run = spawnSync(process.execPath, [cli, 'worker-impl', '--context'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), { contextMode: 'standard' });
+  assert.match(run.stderr, /ignored t3RoleLimits, worker-impl\.sonnetAutocompact, worker-impl\.autocompact/);
 });
 test('local override: fails closed on malformed JSON, a symlink, an out-of-range value or a disallowed key', () => {
   const bad = (body, re, label) => {
@@ -2419,17 +2392,11 @@ test('local override: fails closed on malformed JSON, a symlink, an out-of-range
   };
   bad('{ not json', /invalid JSON/, 'malformed JSON');
   bad('[]', /must be a JSON object/, 'not an object');
-  bad({ profiles: { 'worker-impl': { sonnetAutocompact: 900000 } } }, /out-of-bounds value[\s\S]*sonnetAutocompact/, 'ceiling above 850000');
-  bad({ profiles: { 'worker-impl': { opusContextShare: 0 } } }, /out-of-bounds value[\s\S]*opusContextShare/, 'share 0');
-  bad({ profiles: { 'worker-impl': { opusContextGuard: 'none' } } }, /out-of-bounds value[\s\S]*opusContextGuard/, 'guard value');
-  bad({ profiles: { 'worker-impl': { autocompact: 400000 } } }, /out-of-bounds value/, 'a standard profile cannot raise autocompact');
-  bad({ t3RoleLimits: { claude_worker: -1 } }, /out-of-bounds value[\s\S]*claude_worker/, 'negative role limit');
-  bad({ t3RoleLimits: { made_up_role: 5 } }, /role "made_up_role" is not in the registry/, 'unknown role');
+  bad({ profiles: { 'worker-impl': { contextMode: 'auto' } } }, /out-of-bounds value[\s\S]*contextMode/, 'context mode value');
   bad({ profiles: { 'worker-impl': { denyTools: ['Bash'] } } }, /key "denyTools" is not a context-tuning field/, 'denyTools');
   bad({ profiles: { 'worker-impl': { enable: [] } } }, /key "enable" is not a context-tuning field/, 'enable');
-  bad({ profiles: { 'no-such-profile': { autocompact: 200000 } } }, /not in the registry/, 'unknown profile');
+  bad({ profiles: { 'no-such-profile': { contextMode: '1m' } } }, /not in the registry/, 'unknown profile');
   bad({ gateAllow: [] }, /key "gateAllow" is not allowed/, 'top-level key');
-  bad({ profiles: { 'worker-docs': { sonnetAutocompact: 200000 } } }, /does not carry "sonnetAutocompact" in the committed registry/, 'a model field the profile does not carry');
   const { dir, localPath } = localFixture();
   const target = join(dir, 'real.json');
   writeFileSync(target, '{}');
@@ -2447,38 +2414,15 @@ test('local override: a named pipe is refused without blocking', () => {
 });
 test('local override: the CLI --context reads it, and a bad file refuses with exit 2', () => {
   const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
-  const { dir, localPath } = localFixture({ profiles: { 'worker-impl': { opusAutocompact: 300000 } } });
+  const { dir, localPath } = localFixture({ profiles: { 'worker-impl': { contextMode: '1m' } } });
   const run = () => spawnSync(process.execPath, [cli, 'worker-impl', '--context'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
   const ok = run();
   assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(JSON.parse(ok.stdout).opusAutocompact, 300000);
+  assert.equal(JSON.parse(ok.stdout).contextMode, '1m');
   writeFileSync(localPath, '{ nope');
   const refused = run();
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /local override .* invalid JSON/);
-});
-test('local override: an inherited profile name such as __proto__ is refused and pollutes nothing', () => {
-  for (const name of ['__proto__', 'constructor', 'toString']) {
-    const { localPath } = localFixture(`{ "profiles": { "${name}": { "autocompact": 200000 } } }`);
-    assert.throws(() => PP.loadEffectiveRegistry({ localPath }), /not in the registry/, name);
-  }
-  assert.equal({}.autocompact, undefined);
-});
-test('local override: 200000 on both models keeps the off-switch block, so the rollback still restores 850000', () => {
-  const { localPath } = localFixture({ profiles: { 'worker-impl': { sonnetAutocompact: 200000, opusAutocompact: 200000 } } });
-  const ctx = PP.contextForProfile(PP.loadEffectiveRegistry({ localPath }), 'worker-impl');
-  assert.equal(ctx.sonnetAutocompact, 200000);
-  assert.equal(ctx.defaultsOff.sonnetAutocompact, 850000);
-  assert.equal(ctx.defaultsOff.opusAutocompact, 850000);
-});
-test('local override: the CLI --t3-role-limits prints the effective per-role limits', () => {
-  const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs');
-  const { dir } = localFixture({ t3RoleLimits: { claude_worker: 300000 } });
-  const run = () => spawnSync(process.execPath, [cli, '--t3-role-limits'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
-  const out = run();
-  assert.equal(out.status, 0, out.stderr);
-  assert.equal(JSON.parse(out.stdout).claude_worker, 300000);
-  assert.equal(JSON.parse(out.stdout).chief, 450000);
 });
 
 test('every committed profile carries a purpose; uiProfile marks exactly the design* and creative profiles', () => {
@@ -2522,33 +2466,4 @@ test('--purposes prints the committed map, tolerates an unvalidated clone, refus
   assert.deepEqual(JSON.parse(clone.stdout), {});
   assert.equal(run('{nope').status, 2);
   assert.equal(run('{}').status, 2);
-});
-
-test('--t3-effective-limits: local overrides, deprecation warning, fail-closed invalid files', () => {
-  const dir = makeTmpDir('t3limits-');
-  const run = (body) => {
-    writeFileSync(join(dir, 'plugin-profiles.local.json'), body);
-    return spawnSync(process.execPath, [CLI, '--t3-effective-limits'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
-  };
-  const local = '{"profiles":{"design":{"contextMode":"1m","autocompact":1000000}},"t3RoleLimits":{"design":900000}}';
-  const up = run(local);
-  assert.equal(up.status, 0, up.stderr);
-  const out = JSON.parse(up.stdout);
-  assert.deepEqual(out.profiles.design, { contextMode: '1m', autocompact: 1000000, localContextOverride: true });
-  assert.equal(out.profiles['worker-docs'].localContextOverride, false);
-  assert.equal(out.profiles.operator, null);
-  assert.equal(out.t3RoleLimits.claude_standard, 400000);
-  assert.match(up.stderr, /t3RoleLimits\.design in plugin-profiles\.local\.json is deprecated/);
-  const effective = spawnSync(process.execPath, [CLI, 'design', '--context'], { encoding: 'utf8', env: { ...process.env, HIMMEL_CONFIG_DIR: dir } });
-  const resolved = JSON.parse(effective.stdout);
-  assert.deepEqual([resolved.contextMode, resolved.autocompact], ['1m', 1000000]);
-  assert.equal(effective.stderr, '');
-  const bare = JSON.parse(run('{"profiles":{"design":{"contextMode":"1m"}}}').stdout);
-  assert.deepEqual(bare.profiles.design, { contextMode: '1m', autocompact: 1000000, localContextOverride: true });
-  for (const body of ['{bad', '{"t3RoleLimits":{"claude_standard":0}}']) {
-    const r = run(body);
-    assert.equal(r.status, 2, body);
-    assert.match(r.stderr, /plugin-profiles: local override /, body);
-  }
-  assert.equal(spawnSync(process.execPath, [CLI, '--t3-effective-limits', 'x'], { encoding: 'utf8' }).status, 2);
 });
