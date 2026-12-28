@@ -396,7 +396,7 @@ above `high` on a hard task, test Fable 5.2: on FrontierCode 2.0, Fable 5.2 at
 `high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
 cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
 <reason>` line (`headed-arm-worker.sh`). The check matches the whole
-Fable family, so `claude-fable-5-2` passes them with no code change. The
+Fable family, so `claude-fable-5-2` passes it with no code change. The
 OpenRouter lane does not take Fable 5.2 yet: its launcher maps only
 `claude-fable-5-1`.
 

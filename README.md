@@ -247,9 +247,9 @@ what `uninstall` does with it.
 |---|---|---|---|
 | Worktree & secret-file guards | Yes | Yes (+ attestation & secret gates) | — |
 | Destructive-command guard (`himmel-guard` plugin) | Opt-in (`--with-guard-plugin`) | Yes | — |
-| Independent `pr-check` & GitHub merge gate | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
+| Independent `pr-check` & GitHub merge gate* | Yes (reviewer gate activates after 1st recorded review) | Yes (+ review-owed PR-creation gate) | — |
 | Chief, worker fleet & `/afk-shift` | Target repo | Orchestrates from here | — |
-| Handovers & usage-cap stop* | Setup & resume | Full write, ship & relaunch | Stored & indexed in vault |
+| Handovers & usage-cap stop | Setup & resume | Full write & ship | Stored & indexed in vault |
 | Second brain (`qmd` search, `graphify` map, auto-capture) | Optional | Code graph & search | Cross-project Obsidian vault |
 
 *\*The CI and reviewer merge gate runs on GitHub and on Bitbucket Cloud for merges invoked from Claude Code sessions (on Bitbucket it reads the PR's build statuses, its review threads and the hard reviewer's rows for the head, and blocks when it cannot read them); manual merges via `gh` or a web UI are not intercepted.*

@@ -5647,7 +5647,6 @@ fail-closed convention, with a two-grade failure policy:
 - **Watchdog malfunction** (python3 missing/crashed/hung, unwritable
   state dir) → exit 1: non-blocking, but stderr SURFACES to the user. A
   broken watchdog must be seen, not whisper into a discarded stream.
-  broken watchdog must be seen, not whisper into a discarded stream.
   The hang armor (the Windows Store python stub was observed wedging
   live, and a hung PreToolUse hook hangs the whole session) is
   three-layered: GNU `timeout -k 5 10` around every python call (the

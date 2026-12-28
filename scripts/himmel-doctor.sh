@@ -458,7 +458,7 @@ forge_keychain_locked() {
 
 check_c9() {
     if [ "$(install_answer 'has("alwaysOn") and .alwaysOn == false and ((.luna.cadenceEnabled // false) == false) and ((.cadences // {}) | [.[] | select(. == "armed")] | length) == 0')" = true ]; then
-        emit INFO C9-scheduler "auto-arm scheduler not needed: the install profile chose no always-on machine and no armed jobs"
+        emit INFO C9-scheduler "scheduler not needed: the install profile chose no always-on machine and no armed jobs"
         return
     fi
     # shellcheck source=scripts/lib/scheduler-backend.sh
@@ -467,10 +467,10 @@ check_c9() {
     local os status remedy; os="$(scheduler_backend_os)"; status="$(scheduler_backend_status)"
     remedy="$(scheduler_backend_remediation)"
     case "$status" in
-        ok)       emit OK   C9-scheduler "auto-arm scheduler backend present ($os)" ;;
-        ok-cron)  emit WARN C9-scheduler "auto-arm: only crontab available ($os) — weaker one-shot (fires at next HH:MM, misses if asleep)" "$remedy" ;;
-        disabled) emit WARN C9-scheduler "auto-arm: 'at' present but atd not running — armed resumes silently won't fire" "$remedy" ;;
-        *)        emit WARN C9-scheduler "auto-arm: no scheduler backend — can't schedule a resume" "$remedy" ;;
+        ok)       emit OK   C9-scheduler "scheduler backend present ($os)" ;;
+        ok-cron)  emit WARN C9-scheduler "scheduler: only crontab available ($os) — weaker one-shot (fires at next HH:MM, misses if asleep)" "$remedy" ;;
+        disabled) emit WARN C9-scheduler "scheduler: 'at' present but atd not running — jobs scheduled with at silently won't fire" "$remedy" ;;
+        *)        emit WARN C9-scheduler "scheduler: no backend — scheduled jobs can't run" "$remedy" ;;
     esac
 }
 

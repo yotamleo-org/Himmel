@@ -69,7 +69,7 @@ assert_rc "schtasks /create backup of .claude"    0 "$(run_case "$(j_bash 'schta
 assert_rc "sanctioned schedule-resume.sh"         0 "$(run_case "$(j_bash 'bash scripts/handover/schedule-resume.sh --time 04:30 --handover /c/h.md')")"
 assert_rc "non-Bash/PS tool ignored"              0 "$(run_case '{"tool_name":"Read","tool_input":{"file_path":"x"}}')"
 
-assert_rc "short-circuit literal-dot pin"         2 "$(run_case "$(j_bash 'schtasks /create /tn X /tr "C:/tmp/pipeline-cadence_sh claude.exe" /sc ONCE /st 04:30 /f')")"
+assert_rc "short-circuit literal-dot pin"         2 "$(run_case "$(j_bash 'schtasks /create /tn X /tr "C:/work/pipeline-cadence_sh claude.exe" /sc ONCE /st 04:30 /f')")"
 assert_rc "mycrontab (no command position)"       0 "$(run_case "$(j_bash 'mycrontab claude.exe --version')")"
 assert_rc "crontab at end anchor + claude.exe"    2 "$(run_case "$(j_bash 'claude.exe --version; echo "0 4 * * * x" | crontab')")"
 assert_rc "; at 0430 claude.exe"                  2 "$(run_case "$(j_bash 'echo hi; at 0430 /usr/bin/claude.exe')")"

@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# scheduler-backend.sh — detect + remediate the OS scheduler backend the
-# auto-arm-on-cap watchdog relies on via arm-resume.sh. Pure: no
-# privileged commands, sourceable, bash-3.2-safe. The STATUS mirrors what
-# arm-resume.sh actually selects so the verdict can never be a false-OK:
+# scheduler-backend.sh — detect + remediate the OS scheduler backend for
+# scheduled jobs. Pure: no privileged commands, sourceable, bash-3.2-safe.
 #   - linux:   `at` when present (needs atd live), else crontab fallback
-#   - macos:   crontab only (arm-resume skips `at` there — atrun unreliable)
+#   - macos:   crontab only (atrun is unreliable there)
 # Consumed by himmel-doctor C9 + the ubuntu/macos installers. No `set -e`
 # (sourced into callers with their own error posture).
 
@@ -53,7 +51,7 @@ scheduler_backend_remediation() {
             esac ;;
         macos)
             case "$status" in
-                ok-cron)  echo "crontab is the expected macOS backend (ALPHA — please validate auto-arm fires and file an issue if not)" ;;
+                ok-cron)  echo "crontab is the expected macOS backend (ALPHA — please validate a scheduled job fires and file an issue if not)" ;;
                 missing)  echo "crontab not found — install/enable cron (ALPHA, please file an issue)" ;;
             esac ;;
     esac

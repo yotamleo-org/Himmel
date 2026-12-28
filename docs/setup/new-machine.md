@@ -1224,9 +1224,10 @@ Scheduled cadence jobs (`scripts/luna/pipeline-cadence.sh`) run through the OS
 scheduler. The *scheduler backend* must exist or a scheduled job silently never
 fires:
 
-- **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
-  (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
-  enable --now atd`. (crontab is only a weaker fallback when `at` is absent.)
+- **Linux:** the cadence jobs use your user crontab, so a cron daemon must be
+  running. `at` + `atd` is only needed for a one-shot job you schedule yourself,
+  such as the command `scripts/handover/schedule-resume.sh` prints
+  (`sudo apt install -y at && sudo systemctl enable --now atd`).
   On Arch/CachyOS, `cronie.service` can also stop every Node cron job: the
   **C146-cronie-compat** check finds it, and the fix is under "Node cron jobs
   crash under cronie on Arch/CachyOS" above.

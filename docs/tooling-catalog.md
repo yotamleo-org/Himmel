@@ -716,7 +716,7 @@ retired earlier and the ids were NOT renumbered), C2 shadowed claude-obsidian, C
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
-stale pipeline-cadence runners, C9 auto-arm scheduler backend (reads
+stale pipeline-cadence runners, C9 scheduler backend (reads
 `scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
 (`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 

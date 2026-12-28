@@ -499,7 +499,7 @@ gate does this, and only this:
 | 1 | Cross-model floor exhaustion: `CR_REQUIRE_CROSS_MODEL` set, every non-Claude critic down | `CR_FLOOR_FALLBACK=claude-only` (opt-in) when the exhaustion is VERIFIED quota/rate-limit; otherwise **park** the branch and continue |
 | 2 | Plugin-tool permission wall | Operator allow-rules close it; **park** the blocked item if hit |
 | 3 | CodeRabbit rate-limit vs. stale review | Neither blocks: CodeRabbit is best effort, so a rate-limited, absent or stale review is a NOTE from `check-ci.sh`, never a park. The gate that remains is CI green + zero unresolved threads + the panel; an unresolved CodeRabbit thread still blocks like any other reviewer's |
-| 4 | Live-worker rc=10 at scheduling | Wrap discipline (finish/reconcile the worker before scheduling the launch) closes it in-worker; **park** if it cannot be resolved before the worker ends |
+| 4 | Live worker at wrap | Wrap discipline (finish or reconcile the worker before the session ends) closes it in-worker; **park** if it cannot be resolved before the worker ends |
 | 5 | `ARMAUTOMERGE` unset | The run still deliberately stops at every green PR instead of merging; not itself a park |
 
 ## Telegram relaunch — always PLAIN, never `--channels`

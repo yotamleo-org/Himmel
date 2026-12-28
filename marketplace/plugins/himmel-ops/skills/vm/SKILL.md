@@ -98,7 +98,7 @@ usage: vmsdk.py <vm> <up|down|snapshot NAME [--no-secret-scan]|restore|revert NA
 | `provision` | Run the per-OS provisioner (`ubuntu-vm-setup.py` or `windows-vm-setup.py`) |
 | `e2e` | Run the install/uninstall symmetry e2e against an Ubuntu VM (delegates to `scripts/test-install-symmetry-vm.sh`) |
 | `push FILE [DEST]` | Copy one host file to the guest via SFTP (`DEST` defaults to `~/handover-inbox/<name>`; `.env*`, `*.local.json` and any other secret-set file refused) |
-| `trigger HANDOVER [--cwd DIR] [--timeout N]` | Fire a claude session ON the guest from a host handover file: pushes the handover, then drives an immediate bounded session. `--cwd` defaults to the guest's private-checkout path under `~/Documents/github/` (the ubuntu_new layout, verified 2026-07-09). |
+| `trigger HANDOVER [--cwd DIR] [--timeout N]` | Fire a claude session ON the guest from a host handover file: pushes the handover, then drives an immediate bounded session. `--cwd` defaults to the guest's private-checkout path under `~/Documents/github/` (the ubuntu_new layout, verified 2026-07-09). Single-writer: do not trigger a ticket another writer owns |
 
 **Secret boundary.** Every host→guest copy excludes `.env`,
 `.env.*` and `*.local.json` (incl. `.claude/settings.local.json`), and the guest

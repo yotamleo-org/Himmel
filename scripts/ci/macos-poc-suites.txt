@@ -61,7 +61,7 @@ scripts/lib/test-wire-pretooluse-hooks.sh
 scripts/lib/test-worktree-inuse.sh
 
 # --- handover + chief-kit (scripts/handover)
-# queue lock, merge gate are the load-bearing handover paths; flock is absent and /tmp is a symlink on macOS.
+# queue lock and merge gate are the load-bearing handover paths; flock is absent and the temp folder is a symlink on macOS.
 scripts/handover/chief-kit/test-chief-kit-e2e.sh
 scripts/handover/chief-kit/test-cut-tag.sh
 scripts/handover/chief-kit/test-go.sh
