@@ -56,6 +56,10 @@ func redact(text string, n int) string {
 // Write is called once at process exit. Closing the final connection would
 // checkpoint the WAL on a blocking event.
 func Write(path string, e Event, log io.Writer) {
+	write(path, e, log)
+}
+
+func write(path string, e Event, log io.Writer) (db *sql.DB) {
 	defer func() {
 		if recover() != nil {
 			_, _ = fmt.Fprintln(log, "himmel: telemetry panic")
@@ -82,13 +86,14 @@ func Write(path string, e Event, log io.Writer) {
 		return
 	}
 	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_txlock=immediate&_pragma=busy_timeout(50)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=wal_autocheckpoint(0)"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err = sql.Open("sqlite", u.String())
 	if err == nil {
 		err = insert(db, e, fail, !e.Blocking && size > 4<<20, log)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(log, "himmel: telemetry %.180s\n", redact(err.Error(), 180))
 	}
+	return
 }
 
 func insert(db *sql.DB, e Event, fail failure, checkpoint bool, log io.Writer) error {
