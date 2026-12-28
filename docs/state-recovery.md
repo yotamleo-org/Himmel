@@ -62,6 +62,13 @@ receipt, a valid chain, zero differences and matching database and export
 IDs in health. Restart the feed with a fresh lease. On failure keep the
 failed files and the export intact for investigation.
 
+## A work list cutover that was stopped by a save
+
+If a cutover stops with `file changed during import` because an editor saved in
+that moment, and each retry is refused, put the copy of the order file saved
+before the cutover back over the order file (make it writable first), keeping the
+edited one aside, and run the cutover again.
+
 ## A work list rollback that was cut off
 
 A kill or power loss while the rollback replaces the order file can leave the

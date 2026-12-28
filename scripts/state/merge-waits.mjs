@@ -44,7 +44,8 @@ function work() {
   const db = openReader(resolveRoot().dbPath);
   try {
     if (db.prepare("SELECT value FROM meta WHERE key='enabled'").get()?.value !== '1') throw new Error('state is disabled');
-    return listRows(db, { type: 'work' }).filter((r) => ['open', 'claimed', 'running', 'waiting'].includes(r.state));
+    const moved = db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='database'").get();
+    return listRows(db, { type: 'work' }).filter((r) => ['open', 'claimed', 'running', 'waiting'].includes(r.state) && !(moved && r.body.src?.startsWith('order:')));
   } finally { db.close(); }
 }
 

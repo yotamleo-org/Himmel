@@ -307,6 +307,14 @@ Keep this sentence.
   assert.match(s.order('show').stderr, /rank differs/);
 });
 
+test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
+  const s = pilot();
+  assert.equal(s.run().status, 0);
+  assert.match(merged(s).stdout, /1 row of the order list waits/);
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(merged(s).stdout, 'waits: none\n');
+});
+
 test('only the ranked order changes hands and the second chief gets every line back in the file', () => {
   const s = pilot();
   assert.equal(s.run().status, 0);
