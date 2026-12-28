@@ -20,7 +20,8 @@ SUITE="$(cd "$SUITE" && pwd -P)"
 trap 'rm -rf "$SUITE"' EXIT
 export TMPDIR="$SUITE" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-export HIMMEL_TMP_ROOT="$SUITE/scratch"
+scratch="$SUITE/scratch"
+export HIMMEL_TMP_ROOT="$scratch"
 
 W="$SUITE/repo" S="$SUITE/state"
 mkdir -p "$W/scripts/handover" "$W/scripts/lib" "$W/scripts/jira/dist/commands" "$W/graphify-out" "$SUITE/bin" "$S"
@@ -65,7 +66,7 @@ reset() {
 }
 run() { OUT="$(bash "$W/scripts/handover/done-check.sh" "$@" ABC-1 5 2>"$SUITE/err")"; RC=$?; }
 posts() { if [ -f "$S/posts" ]; then grep -c . "$S/posts"; else echo 0; fi; }
-left() { find "$HIMMEL_TMP_ROOT" -mindepth 1 2>/dev/null | head -n 1; }
+left() { find "$scratch" -mindepth 1 2>/dev/null | head -n 1; }
 
 reset; run
 has "no run row is said, without a warning" "$OUT" "1. Run proof: no run row yet"
@@ -78,6 +79,9 @@ has "no Runs line" "$OUT" 'has no "Runs:" line'
 [ -z "$(left)" ] && pass "no scratch is left" || bad "scratch left: $(left)"
 run
 [ "$(posts)" = 1 ] && pass "a second run adds no comment" || bad "second run (got $(posts))"
+
+reset; printf 'Runs: no\n' > "$S/ticket"; run
+has "a Runs value of no claims no caller" "$OUT" 'has no "Runs:" line'
 
 reset; run --dry-run
 [ "$(posts)" = 0 ] && pass "dry run posts nothing" || bad "dry run posted"

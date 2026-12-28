@@ -15,6 +15,8 @@ root="$(cd "$here/../.." && pwd)"
 . "$root/scripts/lib/timeout-bin.sh"
 . "$root/scripts/lib/git-clean.sh" && git_env_scrub
 . "$root/scripts/lib/himmel-tmp.sh"
+GH_READ_BIN="$root/scripts/lib/gh-read.sh"
+[ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 primary="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")"
 jira_js="$primary/scripts/jira/dist/index.js"
 head_line="Done check for PR #$pr (warnings only)"
@@ -43,7 +45,7 @@ chart_line() {
 }
 
 newest_main_run() {
-    cd "$root" && bounded 8 gh run list --workflow CI --branch main "$@" --json databaseId,status,conclusion,headSha --jq '(map(select(.status == "completed"))[0] // .[0] // empty) | "\(.databaseId) \(.status) \(.headSha) \(.conclusion)"'
+    cd "$root" && bounded 8 "$GH_READ_BIN" run list --workflow CI --branch main "$@" --json databaseId,status,conclusion,headSha --jq '(map(select(.status == "completed"))[0] // .[0] // empty) | "\(.databaseId) \(.status) \(.headSha) \(.conclusion)"'
 }
 
 main_ci() {
@@ -71,7 +73,7 @@ main_ci() {
         printf '; %s green at %s%s' "$label" "${run_sha:0:12}" "$holds"
         return 0
     fi
-    if ! log="$(cd "$root" && bounded 10 gh run view "$run" --log-failed)" || [ -z "$log" ]; then
+    if ! log="$(cd "$root" && bounded 10 "$GH_READ_BIN" run view "$run" --log-failed)" || [ -z "$log" ]; then
         printf '; %s%s %s at %s%s, its failed log is unreadable' "$warn" "$label" "$concl" "${run_sha:0:12}" "$holds"
         return 0
     fi
@@ -121,11 +123,11 @@ print("\n".join(sorted(c for c in callers - files if c and not c.endswith(".md")
 caller_line() {
     local ticket said gate="$primary/scripts/jira/dist/commands/runs-gate.js" t state comments
     comments="$(cat "$work/comments")"
-    if ! ticket="$(jira get "$key")"; then
+    if ! ticket="$(jira get "$key" --no-comments)"; then
         printf 'Caller: check not done: unreadable'
         return 0
     fi
-    if ! printf '%s\n' "$ticket" | grep -qiE '^[[:space:]]*(([-*]|[0-9]+\.)[[:space:]]+)?Runs:'; then
+    if ! printf '%s\n' "$ticket" | grep -iE '^[[:space:]]*(([-*]|[0-9]+\.)[[:space:]]+)?Runs:[[:space:]]*[^[:space:]]' | grep -qivE 'Runs:[[:space:]]*(no|none|nothing|n/a)[[:space:].]*$'; then
         printf 'Caller: the ticket has no "Runs:" line, so it claims no caller'
     elif [ ! -f "$gate" ]; then
         printf 'Caller: check not done: not built here'
@@ -151,7 +153,7 @@ caller_line() {
 
 if [ -n "${DONE_CHECK_WORK:-}" ]; then
     work="$DONE_CHECK_WORK"
-    meta="$(cd "$root" && bounded 8 gh pr view "$pr" --json mergeCommit,files --jq '.mergeCommit.oid, .files[].path')"
+    meta="$(cd "$root" && bounded 8 "$GH_READ_BIN" pr view "$pr" --json mergeCommit,files --jq '.mergeCommit.oid, .files[].path')"
     sha="${meta%%$'\n'*}"
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 3
     files="${meta#*$'\n'}"
