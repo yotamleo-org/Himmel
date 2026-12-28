@@ -47,8 +47,9 @@ export function loneCommand(file, event, member) {
 }
 let live = 0;
 const waiting = [];
+// Per file: three files run side by side, so together they start about as many programs as the one file they were.
 async function turn(share) {
-  if (live + share > 6) {
+  if (live + share > 2) {
     await new Promise((r) => waiting.push(r));
     return turn(share);
   }
@@ -272,7 +273,7 @@ export const script = (dir, name, body) => put(join(dir, `${name}.sh`), `#!/usr/
 export const PASSES = [1, 2].map((n) => script(TABLE_DIR, `passes-${n}`, 'cat >/dev/null'));
 export const REFUSES = script(TABLE_DIR, 'refuses', 'cat >/dev/null\necho the next one refuses >&2\nexit 2');
 export const quoted = (...paths) => paths.map((p) => `"${p}"`).join(' ');
-export const direct = (words, { env = {}, late = false } = {}) => run(`node "${RUNNER}" ${words}`, payloadOf('PreToolUse', TABLE_DIR, 'ls'), { dir: TABLE_DIR, env, share: late ? 0.125 : 1 });
+export const direct = (words, { env = {}, late = false } = {}) => run(`node "${RUNNER}" ${words}`, payloadOf('PreToolUse', TABLE_DIR, 'ls'), { dir: TABLE_DIR, env, share: late ? 0.0625 : 1 });
 export const eachOf = (members, late) => direct(`--chain --entry-timeout-s=120 --each ${members.join(' ')}`, { late });
 export const PLACES = {
   first: (x) => [x, quoted(...PASSES)],
