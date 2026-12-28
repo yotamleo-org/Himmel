@@ -942,8 +942,8 @@ bash scripts/machine-setup/reconcile-enabled-plugins.sh
 
 Apart from what you list in `settings.local.json` (below), it touches **only
 plugins himmel installed**. That is what the install record
-(`~/.himmel/provenance.jsonl`) says: a plugin that himmel's installer added and
-that was not there before. Where such a plugin has an entry in
+(`~/.himmel/provenance.jsonl`) says: a plugin that himmel's installer or
+`himmel-update` added and that was not there before. Where such a plugin has an entry in
 `enabledPlugins`, the entry is set to `true` when the template flags the plugin
 `true`, and to `false` when the template says `false` or no longer names it.
 A plugin counts as himmel's only when a record line written for that very
@@ -986,8 +986,8 @@ Some plugins that himmel did install are left alone too:
 - If your install is older than the record and you ran the installer again, the
   record says those plugins were already there. They are not switched, and the
   reason given is "it was there before himmel".
-- A plugin that `himmel-update` installed itself has no record line, so it is
-  not switched. A later installer run records it as already there.
+- A plugin that an older `himmel-update` installed, before the update kept the
+  record, has no record line, so it is not switched.
 - The record keeps the folder of a marketplace that was added from a folder,
   with links resolved. When that folder changes (a new version of an install
   from a release archive, or a checkout you moved and added again), the plugins
