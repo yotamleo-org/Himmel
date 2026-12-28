@@ -717,23 +717,14 @@ check guard-chief-kill Bash 0 "ls" \
     CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$TMP/cmdline-chief"
 
 LCX="$TMP/legctx"
-mkdir -p "$LCX/cfg/projects/p" "$LCX/cfg/plugins/claude-hud/context-cache" "$LCX/handovers/u/b"
-LCX_DOC="$LCX/handovers/u/b/ACME-9-N77-crlf-2026-10-06.md"
-LCX_TR="$LCX/cfg/projects/p/sess.jsonl"
-printf -- '---\n---\n# brief\n\n## Results\n\n- 10:01 LIVE — working\n' > "$LCX_DOC"
-jq -cn --arg t "load $LCX_DOC and continue" '{type:"user",timestamp:"2026-10-06T10:00:00.000Z",message:{role:"user",content:$t}}' > "$LCX_TR"
-printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1}}}' >> "$LCX_TR"
-if command -v sha256sum >/dev/null 2>&1; then LCX_SHA="$(printf '%s' "$LCX_TR" | sha256sum | cut -d' ' -f1)"
-else LCX_SHA="$(printf '%s' "$LCX_TR" | shasum -a 256 | cut -d' ' -f1)"; fi
-printf '{"used_percentage":90,"remaining_percentage":10,"context_window_size":200000,"saved_at":%s000}' \
-    "$(date +%s)" > "$LCX/cfg/plugins/claude-hud/context-cache/$LCX_SHA.json"
+mkdir -p "$LCX"
+LCX_TR="$LCX/sess.jsonl"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' > "$LCX_TR"
 CRLF_TP="$LCX_TR"
-check guard-worker-context-handoff Bash 2 "ls -la" "deny ordinary work at 90 %" \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact \
-    "CLAUDE_CONFIG_DIR=$LCX/cfg" "HANDOVER_DIR=$LCX/handovers"
-check guard-worker-context-handoff Bash 0 "bash scripts/handover/wrap-subtree-check.sh" "allow a hand-off command at 90 %" \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact \
-    "CLAUDE_CONFIG_DIR=$LCX/cfg" "HANDOVER_DIR=$LCX/handovers"
+check guard-worker-context-handoff Bash 2 "ls -la" "deny ordinary work before the restore is read" \
+    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_RESTORE_GATE=1
+check guard-worker-context-handoff Bash 0 "bash scripts/handover/wrap-subtree-check.sh" "allow a hand-off command before the restore is read" \
+    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief HIMMEL_WORKER_RESTORE_GATE=1
 CRLF_TP=""
 
 printf '\nPermission allow hook\n'

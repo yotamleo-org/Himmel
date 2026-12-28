@@ -13,7 +13,7 @@ Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not
 5. **Worker processes:** `pgrep -af 'claude .*-n <prefix>-'` against step 1, then
    `bash "<repo>/scripts/himmel-doctor.sh" | grep C29`: **if it names YOU, your
    transcript is not being saved**, `scripts/context-fill.sh --percent` reads
-   `UNKNOWN`, so hand over on a proxy and say so in bullet 1.
+   `UNKNOWN`, so say so in bullet 1.
 6. **Host load:** `uptime`; a vanished watcher proves nothing — poll CI by hand.
 7. **The kit:** the path the doc's step 2 line names (tick, arm, `inbox-send.sh`).
 

@@ -792,6 +792,9 @@ for bad_repo in a a/b/c /a a/ 'a b/c' ../x a/.. -a/b; do
 done
 check "25: refused --repo writes nothing" "$(find "$tmp" -path '*/q25b*' | wc -l | tr -d ' ')" 0
 
+# shellcheck source=scripts/handover/chief-kit/testlib-ready-pass.sh
+# shellcheck disable=SC1091
+. "$HERE/testlib-ready-pass.sh"
 WV_NOPR="--pr 526"; VPR=526
 fx="$tmp/fx26"
 git init -q "$fx" || exit 1
@@ -802,15 +805,18 @@ printf 'x\n' > "$fx/scripts/ci/x.sh"
 seq 1 10 > "$fx/src/a.txt"
 printf 'c\n' > "$fx/docs/c.md"
 fx_git add -A && fx_git commit -qm base
+fx_git update-ref refs/remotes/origin/main HEAD
+printf 'j\n' > "$fx/docs/judged.md"
+fx_git add -A && fx_git commit -qm "the judged change"
 J26=$(fx_git rev-parse HEAD)
-fx_git update-ref refs/remotes/origin/main "$J26"
 : > "$(fx_git rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
 fx_commit() { fx_git add -A && fx_git commit -qm "$1" && fx_git rev-parse HEAD; }
 printf 'finding: src/a.txt:3-4\n' > "$evd/j26.md"
 printf 'delta check, nothing else\n' > "$evd/noop26.md"
 wv q26 GO "$J26" --evidence-file "$evd/j26.md" >/dev/null 2>&1
 fx_git checkout -q -b n1 "$J26"
-printf 'more\n' >> "$fx/docs/c.md"; N26=$(fx_commit docs)
+N26=$(ready_pass_merge_main "$fx") || exit 1
+M26=$(fx_git rev-parse refs/remotes/origin/main)
 rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
 check "26: --delta-noop on a none delta rc 0" "$rc" 0
 f26="$scope_dir/q26/delta-noop-$N26.md"
@@ -818,10 +824,18 @@ check "26: written under its own name, judge.md untouched" "$([ -f "$f26" ] && g
 contains "26: the record says delta: no-op" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 contains "26: the record names the judged head" "$(cat "$f26" 2>/dev/null)" "delta-judged: $J26"
 contains "26: the record carries the classifier output" "$(cat "$f26" 2>/dev/null)" "delta-class: none"
+contains "26: the record names the main commit" "$(cat "$f26" 2>/dev/null)" "delta-main: $M26"
 rc=0; verdict_rc q26 "$N26" "" "$fx" || rc=$?
 check "26: go_trust_verdict accepts the no-op GO" "$rc" 0
 rc=0; verdict_rc q26 "$J26" || rc=$?
 check "26: the judged head's GO still stands" "$rc" 0
+
+fx_git checkout -q -b n1b "$J26"
+printf 'more\n' >> "$fx/docs/c.md"; N26p=$(fx_commit docs)
+rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26p" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
+check "26: a none delta that is no merge of main is refused" "$rc" 2
+contains "26: ...and says a judge must rule on this head" "$out" "so a judge must rule on ${N26p:0:8} itself"
+check "26: ...and nothing is written" "$([ -e "$scope_dir/q26/delta-noop-$N26p.md" ] && echo yes || echo no)" no
 
 fx_git checkout -q -b n2 "$J26"
 printf 'y\n' >> "$fx/scripts/ci/x.sh"; N26t=$(fx_commit trust)
@@ -835,7 +849,7 @@ check "26: a delta on a judged finding's lines is refused" "$rc" 2
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26u GO "$N26" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "26: a judged head with no verdict in the qid is refused" "$rc" 2
 fx_git checkout -q -b n4 "$N26"
-printf 'again\n' >> "$fx/docs/c.md"; N26c=$(fx_commit chain)
+N26c=$(ready_pass_merge_main "$fx") || exit 1
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26c" --evidence-file "$evd/noop26.md" --delta-noop "$N26" >/dev/null 2>&1) || rc=$?
 check "26: a no-op record cannot be the judged head" "$rc" 2
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26c" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
@@ -946,7 +960,7 @@ WV_NOPR="--pr 526"; VPR=526
 th_open='{"isResolved":false,"path":"scripts/jira/src/policy.ts","line":88,"originalLine":88,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T05:07:51Z","url":"u1"}]}}'
 th_done='{"isResolved":true,"path":"README.md","line":1,"originalLine":1,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T04:58:00Z","url":"u0"}]}}'
 th_page() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "$1"; }
-fx29() { fx_git checkout -q -b "$1" "$J26" && printf '%s\n' "$1" >> "$fx/docs/c.md" && fx_commit "$1"; }
+fx29() { fx_git checkout -q -b "$1" "$J26" && ready_pass_merge_main "$fx"; }
 N29a=$(fx29 n29a)
 rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" STUB_THREADS="$(th_page "$th_done,$th_open")" wv q26 GO "$N29a" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
 check "29: a no-op GO over an unresolved thread is refused rc 2" "$rc" 2
@@ -1434,7 +1448,7 @@ check "W2: the write succeeds" "$rc" 0
 check "W2: the written qid's marker stays" "$(mark "501.$SHA_A.w2")" kept
 check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
 check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
-fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
+fx_git checkout -q -b w3 "$J26"; NW3=$(ready_pass_merge_main "$fx") || exit 1
 rm -rf "$pdir"; wpend q26 526 "$NW3"
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" WV_NOPR="--pr 526" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "W3: the --delta-noop write succeeds" "$rc" 0

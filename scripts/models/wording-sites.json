@@ -12,8 +12,7 @@
     { "id": "lanes-gemini-tier", "path": "scripts/lanes/lanes.json", "key": "lanes[id=antigravity-t3].models[].model_class", "families": ["gemini"], "holds": "the class each Gemini model fills (decision 1328), with its chains and evidence", "owner": "class-map design" },
     { "id": "lanes-thought-level", "path": "scripts/lanes/lanes.json", "key": "lanes[id=antigravity-t3].effort_map", "families": ["gemini"], "holds": "himmel effort to Gemini thought_level", "owner": "class-map design" },
     { "id": "model-prices", "path": "scripts/lanes/lib/model-prices.tsv", "key": "one row per model-id prefix", "families": ["haiku", "sonnet", "opus", "fable", "gpt", "gemini"], "holds": "unit price per model; a unit-price ratio derives from it, while a measured task-cost ratio from an eval is a site of its own", "owner": "class-map design" },
-    { "id": "cache-read-weights", "path": "scripts/lanes/lib/cache-read-weights.tsv", "key": "one row per model", "families": ["haiku", "sonnet", "opus", "fable"], "holds": "cache-read price weight per model", "owner": "class-map design" },
-    { "id": "profile-ceilings", "path": "scripts/lanes/plugin-profiles.json", "key": "sonnetAutocompact, sonnetContextGuard, opusAutocompact, opusContextGuard, opusContextShare", "families": ["sonnet", "opus"], "holds": "per-family compaction ceiling and context guard of each profile", "owner": "Haiku session-ceiling work" }
+    { "id": "cache-read-weights", "path": "scripts/lanes/lib/cache-read-weights.tsv", "key": "one row per model", "families": ["haiku", "sonnet", "opus", "fable"], "holds": "cache-read price weight per model", "owner": "class-map design" }
   ],
   "sites": [
     {"id": "gemini4-prompt-design-effort", "file": "scripts/t3/agy-skills/skills/gemini-prompting/references/gemini-4.md", "anchor": "medium and high, with medium as the API default. Neon and Helium also support", "families": ["gemini"], "claim": "Carbon defaults to medium effort; Neon and Helium support xhigh and default to high.", "source": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon ; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-carbon ; https://aistudio.google.com/docs/models/gemini-helium", "guide": null, "kind": "prose"},
@@ -180,9 +179,8 @@
   ],
   "not_claims": [
     { "file": ".claude/commands/handover-arm-resume.md", "anchor": "A Fable-family `--model` (matched by substring", "line_sha256": "bd8e18423589798fe278f9bf8ae1d27f4e54bc8fa93ef6460963ee664a4c70f5", "why": "a launch gate, not a behaviour" },
-    { "file": "docs/handover/worker-preface.md", "anchor": "70 % in Sonnet 5.6 worker-impl/eval", "line_sha256": "2b1b5aa2675e03b608690db4c34d902e2f624abfe726a4913b0bc3e448baf980", "why": "a profile setting" },
     { "file": "docs/internals/lane-calibration.md", "anchor": "Haiku 4.5 retirement is \"not sooner than", "line_sha256": "4eb0befbc90cf2bd7ca2832186a24a119340ca51f6efcc14910033e8a3601714", "why": "a retirement date" },
-    { "file": "docs/internals/lane-calibration.md", "anchor": "uses the `codex` critic model (`gpt-6.2-sol`) by default, with 272000", "line_sha256": "72ee492eea0a5e5ca88a8b659d9714f4d8eeda066fddae8b90f6b6ac36352b65", "why": "a lane setting" },
+    { "file": "docs/internals/lane-calibration.md", "anchor": "uses the `codex` critic model (`gpt-6.2-sol`) by default, with Codex's own window", "line_sha256": "640c5f358ff8b0bdba89b784fc3d2e290e8690464b4eee6d0669c450d3deda25", "why": "a lane setting" },
     { "file": "docs/internals/safeguard-false-positives.md", "anchor": "## Fable 5.2 refusal categories", "line_sha256": "432ca7557b5022236064289d18b6cac1d61685b6ad182cda38571e9ea0d3ef55", "why": "a heading" },
     { "file": "docs/internals/safeguard-false-positives.md", "anchor": "([Prompting Claude Fable 5.2](", "line_sha256": "e99bff3640fa3606bbb271fd700c315f86a613066bd8786bd324e9d938e86607", "why": "a link" },
     { "file": "docs/launchers.md", "anchor": "prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2", "line_sha256": "0225b413bf662ca2f4dda94d47d9cafdd6d09049f61ef8935a9096b27f621f58", "why": "a printed refusal" }
