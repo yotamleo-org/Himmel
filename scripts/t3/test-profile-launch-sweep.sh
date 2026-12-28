@@ -388,6 +388,9 @@ cp "$BASE/userdata/settings.json" "$STUB/before-legacy"
 jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
 sweep --harness codex --cell auditor/codex
 expect_eq "legacy Codex role uses its own rollout for both checks" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
+jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:"/absent", shadowHomePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
+sweep --harness codex --cell auditor/codex
+expect_eq "legacy Codex role also searches the shadow home" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
 cp "$STUB/before-legacy" "$BASE/userdata/settings.json"
 reset
 echo no_deny > "$STUB/mode"

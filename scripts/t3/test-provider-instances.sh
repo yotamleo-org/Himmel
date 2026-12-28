@@ -1074,6 +1074,11 @@ expect_eq "CX1 refresh keeps the toggle and other config" "$(jq -c '.providerIns
 fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--sandbox read-only"}}}}'
 expect_ok "CX1 apply with operator sandbox" codex_run CSTUB_LIST=design
 expect_ok "CX1 a role refresh retains the read-only sandbox" grep -Fq -- "--sandbox read-only" <<<"$(launch_args "$AS" codex_design)"
+expect_eq "CX1 a protected role still gets fresh launch arguments" "$(launch_args "$AS" codex_design)" "-c x=1 --sandbox read-only"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--ask-for-approval on-request -c old=1"}}}}'
+expect_ok "CX1 apply with operator approval policy" codex_run CSTUB_LIST=design
+expect_ok "CX1 second apply with operator approval policy" codex_run CSTUB_LIST=design
+expect_eq "CX1 operator approval is kept exactly once" "$(launch_args "$AS" codex_design)" "-c x=1 --ask-for-approval on-request"
 fresh_as
 out="$(codex_run CSTUB_LIST="design creative")"; rc=$?
 expect_eq "CX2 two profiles are both added" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
@@ -1167,6 +1172,9 @@ expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply" <<<"$o
 stale_homes
 out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1)"
 expect_eq "a retired skill alone triggers a shared refresh" "$(applies)" 1
+stale_homes
+out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1 CSTUB_APPLY_RC=2)"
+expect_ok "a failed shared refresh reaches the updater even when each role matches" grep -q 'role skills are still stale after refresh' <<<"$out"
 stale_homes; rm -rf "$CR"
 out="$(stale_run)"
 expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 0

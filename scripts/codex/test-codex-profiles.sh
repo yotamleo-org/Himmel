@@ -33,6 +33,7 @@ cat > "$T/plug/c/skills/taste-skill/scripts/note.md" <<'NOTE'
 run ${CLAUDE_PLUGIN_ROOT}/skills/taste-skill/scripts/gate.mjs then $CLAUDE_SKILL_DIR/x
 run "${CLAUDE_PLUGIN_ROOT}"/skills/taste-skill/scripts/gate.mjs
 run "$CLAUDE_PLUGIN_ROOT"/skills/taste-skill/scripts/gate.mjs
+tool --config=$CLAUDE_SKILL_DIR/config.toml
 NOTE
 printf '{"name":"c","skills":"./skills/"}\n' > "$T/plug/c/.claude-plugin/plugin.json"
 mkskill "$T/plug/h/higgsfield-generate"; mkskill "$T/plug/h/higgsfield-faceless-video"; mkskill "$T/plug/h/higgsfield-video-explainer"
@@ -117,6 +118,7 @@ expect_ok "install under a path with spaces" env CODEX_HOME="$space_home" bash "
 space_root="$space_home/skills/himmel-roles"
 expect_ok "unquoted command roots stay one shell word" grep -Fxq "run \"$space_root\"/taste-skill/scripts/gate.mjs then \"$space_root/taste-skill\"/x" "$space_root/taste-skill/scripts/note.md"
 expect_eq "quoted command roots are quoted once" "$(grep -cFx "run \"$space_root\"/taste-skill/scripts/gate.mjs" "$space_root/taste-skill/scripts/note.md")" 2
+expect_ok "option value stays one shell word" grep -Fxq "tool --config=\"$space_root/taste-skill\"/config.toml" "$space_root/taste-skill/scripts/note.md"
 expect_eq "exact check status for a current role" "$(bash "$CP" --check --profile design)" 'OK codex_design'
 out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "7 design checks without the creative pin" "$rc:$out" '0:OK codex_design'
@@ -310,6 +312,7 @@ for op in apply remove; do
     expect_eq "$op detects the last moment write" "$rc" 2
     expect_ok "$op identifies the preserved file" grep -Fq 'config.toml.bak.' <<<"$out"
     expect_eq "$op saves the actual displaced file" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
+    expect_eq "$op restores the live edit" "$(cat "$CODEX_HOME/config.toml")" '# last moment edit'
 done
 
 fresh
@@ -474,6 +477,9 @@ cfg="$(bash "$CP" --instance alpha)"
 jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",enabled:true,config:$c}}}' > "$T3CODE_HOME/userdata/settings.json"
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
 expect_eq "smoke renders plain and role prompts and checks the T3 entry ($out)" "$rc" 0
+expect_ok "smoke checks the hook adapter" grep -q '^PASS auth:' <<<"$out"
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",config:($c | .launchArgs += " --sandbox read-only --ask-for-approval never")}}}' > "$T3CODE_HOME/userdata/settings.json"
+expect_ok "smoke accepts the managed arguments with operator policy" env PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
 expect_ok "smoke preserves the installed skill folder" test -f "$H/alpha/SKILL.md"
 expect_fail "smoke refuses a missing prompt skill" env STUB_HIDE=alpha PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
 out="$(STUB_BUDGET=1 PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
