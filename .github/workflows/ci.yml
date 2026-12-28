@@ -810,7 +810,8 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
-          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
+          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base" ||
+            git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
           # Run the base tip's checker, not the PR checkout's. The
           # workflow file comes from the merge ref but the checkout is the PR
           # head, so a PR branched before #2341 still carried the old two-dot
