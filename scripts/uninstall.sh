@@ -489,7 +489,7 @@ protected_path() {
     ".himmel" ".himmel/state/config-audit/backups"
     ".claude/pipeline-cadence" ".claude/qmd-cadence" ".claude/graphmap-cadence"
     ".claude/graph-choices-cadence" ".local/share/himmel/graphify/choices"
-    ".himmel/qmd-fork"
+    ".himmel/qmd-fork" ".himmel/cache/agy-skills"
   )
   if [ -n "$_t_lexical" ]; then
     for _suffix in "${_allowed_suffixes[@]}"; do
@@ -2930,9 +2930,8 @@ fi
 echo ""
 
 remove_if_empty() {
-  [ -d "$1" ] && [ ! -L "$1" ] || return 0
+  [ -d "$1" ] && [ ! -L "$1" ] && [ "$1" != "$HOME" ] || return 0
   [ -z "$(ls -A -- "$1" 2>/dev/null)" ] || return 0
-  suspicious_rm_path "$1" && return 0
   if guarded run rmdir -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed (empty): $1"
   fi

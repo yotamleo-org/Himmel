@@ -21,6 +21,8 @@ install_and_uninstall() {
 new_case() {
   X="$(mktemp -d "$TMP/left.XXXXXX")" || exit 1
   new_fixture "$X" || { echo "fixture setup failed" >&2; exit 1; }
+  git -C "$X/home/proj" add .claude/settings.json || exit 1
+  git -C "$X/home/proj" -c user.email=t@t -c user.name=t commit -q --no-verify -m settings || { echo "fixture commit failed" >&2; exit 1; }
   fixture_env
   unset XDG_STATE_HOME
 }
