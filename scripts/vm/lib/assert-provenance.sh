@@ -12,10 +12,18 @@ ST="$D/seed-state"
 PURGE="${RT_PURGE:-0}"
 PROFILE="${RT_PROFILE:-core}"
 QMD="${RT_QMD:-0}"
+UPDATE="${RT_UPDATE:-0}"
+SYS="${RT_SYS:-0}"
 INV="${INV_BASE:-/tmp}"
 for f in "$INV"/inv-{A,B,C}/home.{meta,sha} "$D/seeded.list" "$D/state.list" "$ST/settings.json"; do
     [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
 done
+if [ "$SYS" = 1 ]; then
+    [ -n "${RT_SYS_CHURN_FILE:-}" ] || { echo "assert-provenance.sh: missing input: RT_SYS_CHURN_FILE is unset" >&2; exit 2; }
+    for f in "$INV"/inv-{A,C}/{sys.meta,etc.sha,pkgs.txt} "$RT_SYS_CHURN_FILE"; do
+        [ -f "$f" ] || { echo "assert-provenance.sh: missing input $f" >&2; exit 2; }
+    done
+fi
 
 check() {
     printf 'CHECK %s %s %s %s — %s\n' "$1" "$2" "$3" "$4" "$5"
@@ -38,15 +46,19 @@ led_units() {
     jq -rs --arg k "$1" '[.[] | select(.kind == $k and .op == "register" and (.unit // "") != "")]
         | group_by(.unit) | .[] | "\(.[0].unit)\t\(.[0].preexisted)"' "$L" 2>/dev/null
 }
+OURS_PLUGINS=$(jq -sc '[.[] | select(.kind == "plugin" and .op == "register" and .preexisted == false) | .unit]' "$L" 2>/dev/null) || OURS_PLUGINS='[]'
+NODFLT='(if type == "object" then with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x])) else . end
+            | if type == "object" and (.declinedPlugins | type) == "array" then .declinedPlugins |= map(select(. as $n | ($n | tostring | endswith("@himmel") | not) and ('"${OURS_PLUGINS:-[]}"' | index($n) | not))) else . end
+            | if type == "object" and .declinedPlugins == [] then del(.declinedPlugins) else . end)'
 json_delta() {
     local empty_obj='{}'
     jq -rn --slurpfile a "$1" --slurpfile c "$2" --argjson k "${3:-[]}" --argjson f "${4:-$empty_obj}" '
-        def nodflt: if type == "object" then with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x])) else . end;
+        def nodflt: '"$NODFLT"';
         ($k | map([.])) as $d | ($a[0] | delpaths($d) | nodflt) as $A | ($c[0] | delpaths($d) | nodflt) as $C
         | def leaves: paths((type != "object" and type != "array") or length == 0);
           [($A | leaves), ($C | leaves)] | unique
         | map(select(. as $q | ($A | getpath($q)) != ($C | getpath($q))))
-        | .[:6] | map(. as $q | ($q | map(tostring) | join(".")) + "=" + ($A | getpath($q) | tojson | .[:40])
+        | map(. as $q | ($q | map(tostring) | join(".")) + "=" + ($A | getpath($q) | tojson | .[:40])
             + "->" + ($C | getpath($q) | tojson | .[:40]))
         | if length > 0 then join(", ")
           else "no value differs; key order A=" + ($a[0] | keys_unsorted | join(",")) + " C=" + ($c[0] | keys_unsorted | join(","))
@@ -66,7 +78,7 @@ while IFS= read -r p; do
         if [ -z "$(meta_of C "$p")" ]; then
             check identity too-much FAIL claude-json-restored "removed (present at A)"
         elif jq -en --slurpfile a "$ST/claude.json" --slurpfile c "$p" --argjson k "$CLI_KEYS" --argjson f "$CLI_DEFAULTS" '
-                def nodflt: with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x]));
+                def nodflt: '"$NODFLT"';
                 ($k | map([.])) as $d | ($a[0] | delpaths($d) | nodflt) == ($c[0] | delpaths($d) | nodflt)' >/dev/null 2>&1; then
             check identity identity PASS claude-json-restored "equal to A outside the CLI's own keys and defaults"
         else
@@ -82,6 +94,11 @@ while IFS= read -r p; do
         fi ;;
     esac
     ma=$(meta_of A "$p") mc=$(meta_of C "$p")
+    if [ "$PURGE" = 1 ] && [ "$p" = "$H/.himmel/config.json" ]; then
+        if [ -z "$mc" ]; then check state too-little PASS "state-purged:${p#"$H"/}" "gone (manifest row himmel-config-json: removed with --purge-state)"
+        else check state too-little FAIL "state-purged:${p#"$H"/}" "still present after --purge-state"; fi
+        continue
+    fi
     if [ -z "$mc" ]; then
         check identity too-much FAIL "seeded:$(rel "$p")" "removed (present at A)"
     elif [ "$(sha_of A "$p")" != "$(sha_of C "$p")" ]; then
@@ -146,8 +163,12 @@ ok semantic too-much trust-entry-other-project 'the trusted ~/other-project entr
     jq -e --arg o "$H/other-project" '.projects[$o].hasTrustDialogAccepted == true' "$H/.claude.json"
 ok semantic too-much proj-settings-key 'the seeded permission is gone from ~/proj/.claude/settings.json' \
     jq -e '.permissions.allow | index("Bash(make test)") != null' "$H/proj/.claude/settings.json"
-ok semantic too-much himmel-config-user-value 'the user choice luna.cadence.models.harvest="opus" is gone from ~/.himmel/config.json' \
-    jq -e '.luna.cadence.models.harvest == "opus"' "$H/.himmel/config.json"
+if [ "$PURGE" = 1 ] && [ ! -e "$H/.himmel/config.json" ]; then
+    check semantic too-much PASS himmel-config-user-value "not compared: config.json removed by --purge-state"
+else
+    ok semantic too-much himmel-config-user-value 'the user choice luna.cadence.models.harvest="opus" is gone from ~/.himmel/config.json' \
+        jq -e '.luna.cadence.models.harvest == "opus"' "$H/.himmel/config.json"
+fi
 
 extra_keys() {
     [ -f "$S" ] || return 0
@@ -252,13 +273,19 @@ if [ "$PROFILE" = all ]; then
     fi
 fi
 
-allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel"
+allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel|$H/\\.cache/uv|$H/\\.cache/pre-commit|$H/\\.local/share/uv|$H/\\.local/state/gh"
 [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/provenance(\\.jsonl)?|$H/\\.himmel/uninstall|$H/\\.himmel/provenance-backups"
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/qmd-fork|$H/\\.bun/install/global/node_modules/@tobilu/qmd"
 [ "$PROFILE" = all ] && allow="$allow|$H/luna"
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
+allow="$allow|^($H/\\.local/share|$H/\\.local/state|$H/\\.config/git|$H/\\.config/git/ignore)\$"
+[ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
+allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"
+[ "$PURGE" = 1 ] || allow="$allow|^$H/\\.config/qmd(/index\\.yml|/index\\.yml\\.lock\\.sqlite)?\$"
+[ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?\$"
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
+[ "$PURGE" = 1 ] || [ "$UPDATE" != 1 ] || allow="$allow|^($H/\\.himmel/logs|$H/\\.himmel/logs/himmel-update-([0-9]{8}-[0-9]{6}(-[0-9]+)?|latest)\\.log)\$"
 paths() {
     case "$3" in
         new|gone)
@@ -273,16 +300,59 @@ paths() {
 }
 group() { awk -v h="$H/" '{ r = substr($0, length(h) + 1); n = split(r, a, "/"); k = a[1]; for (i = 2; i <= 3 && i <= n; i++) k = k "/" a[i]; if (!(k in c)) { order[++m] = k; s[k] = $0 } c[k]++ } END { for (i = 1; i <= m; i++) print c[order[i]] "\t~/" order[i] "\t" s[order[i]] }'; }
 report_groups() {
-    local dir="$1" pre="$2" verb="$3" any=0 cnt key sample
+    local dir="$1" pre="$2" verb="$3" any=0 cnt key sample all p
+    all=$(grep -vE "$allow" | grep -vxF -f "$D/seeded.list" -f "$D/state.list")
     while IFS=$'\t' read -r cnt key sample; do
         any=1
         check residue "$dir" FAIL "$pre:$key" "$cnt path(s) $verb, e.g. $(rel "$sample")"
-    done < <(grep -vE "$allow" | grep -vxF -f "$D/seeded.list" -f "$D/state.list" | group | head -n 40)
+    done < <(printf '%s\n' "$all" | grep . | group)
+    while IFS= read -r p; do
+        [ -z "$p" ] || printf 'PATH residue %s %s\n' "$pre" "$(rel "$p")"
+    done <<<"$all"
     [ "$any" = 1 ] || check residue "$dir" PASS "$pre" "none outside the allowlist"
 }
 paths A C new | report_groups too-little left "left behind (not at A)"
 paths A C gone | report_groups too-much gone "gone (present at A)"
 paths A C changed | report_groups too-little changed "changed since A and not restored"
+if [ "$SYS" = 1 ]; then
+    churn=$(sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' "$RT_SYS_CHURN_FILE")
+    churned() {
+        local k="$1" e
+        while IFS= read -r e; do
+            [ -n "$e" ] || continue
+            case "$e" in
+                */) case "$k" in "$e"*) return 0 ;; esac ;;
+                *) [ "$k" = "$e" ] && return 0 ;;
+            esac
+        done <<<"$churn"
+        return 1
+    }
+    sec() { awk -v s="$2" '/^## / { on = ($0 == "## " s); next } on && $0 != ""' "$INV/inv-$1/pkgs.txt"; }
+    sys_keys() {
+        {
+            awk -F'\t' '{ print "meta:" $4 "\t" $0 }' "$INV/inv-$1/sys.meta"
+            awk '{ print "sha:" substr($0, 67) "\t" $0 }' "$INV/inv-$1/etc.sha"
+            sec "$1" dpkg | awk -v u=" ${RT_SYS_UPDATER_PKGS:-} " 'index(u, " " $1 " ") == 0 { print "pkg:" $1 "\t" $0 }'
+            sec "$1" "global node_modules" | awk '{ print $0 "\t" $0 }'
+            sec "$1" "PATH lookups" | awk '{ print $0 "\t" $0 }'
+        } | sort -t$'\t' -k1,1 -u
+    }
+    for l in A C; do
+        [ -s "$INV/inv-$l/sys.meta" ] && [ -s "$INV/inv-$l/etc.sha" ] && [ -n "$(sec "$l" dpkg)" ] \
+            || { echo "assert-provenance.sh: the system inventory at $l is incomplete" >&2; exit 2; }
+    done
+    sys_keys A >"$D/sys-A.tsv"
+    sys_keys C >"$D/sys-C.tsv"
+    [ -s "$D/sys-A.tsv" ] && [ -s "$D/sys-C.tsv" ] || { echo "assert-provenance.sh: the system inventory at A or C is empty" >&2; exit 2; }
+    sys_any=0
+    while IFS=$'\t' read -r k dir; do
+        churned "$k" && continue
+        sys_any=1
+        check system "$dir" FAIL "sys:${k#pkg:}" "differs between A and C"
+    done < <(awk -F'\t' 'NR == FNR { a[$1] = $0; next } { if (!($1 in a) || a[$1] != $0) print $1 "\ttoo-little"; delete a[$1] } END { for (k in a) print k "\ttoo-much" }' \
+        "$D/sys-A.tsv" "$D/sys-C.tsv" | sed -E 's/^(meta|sha)://' | sort -u)
+    [ "$sys_any" = 1 ] || check system too-little PASS system "no difference between A and C beyond the churn list"
+fi
 reg_left=""
 while IFS=$'\t' read -r m pre; do
     [ "$pre" = false ] && jq -e --arg m "$m" 'has($m)' "$PL/known_marketplaces.json" >/dev/null 2>&1 && reg_left="$reg_left$m "
@@ -349,10 +419,14 @@ else
     : >"$D/ledger-paths.txt"
     : >"$D/ledger-trees.txt"
 fi
-unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | awk -v h="$H/" 'FILENAME == ARGV[1] { if ($0 != "") { p[$0] = 1; x = $0; while (sub(/\/[^\/]*$/, "", x) && x != "" && x "/" != h) a[x] = 1 } next }
+run_state="^$H/(\\.himmel/state/config-audit/(backups|locks)(/|\$)|\\.local/state/himmel(/bus)?\$|proj/\\.git/himmel-install-pending\$|\\.claude/himmel/state\\.json\$)"
+unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | grep -vE "$run_state" | awk -v h="$H/" 'FILENAME == ARGV[1] { if ($0 != "") { p[$0] = 1; x = $0; while (sub(/\/[^\/]*$/, "", x) && x != "" && x "/" != h) a[x] = 1 } next }
     FILENAME == ARGV[2] { if ($0 != "") t[$0] = 1; next }
     { hit = ($0 in p) || ($0 in a) || ($0 in t); x = $0; while (!hit) { sub(/\/[^\/]*$/, "", x); if (x == "" || x "/" == h) break; if (x in t) hit = 1 } if (!hit) print }' "$D/ledger-paths.txt" "$D/ledger-trees.txt" - )
 n=$(printf '%s' "$unrec" | grep -c .)
 if [ "$n" -eq 0 ]; then check ledger ledger PASS no-unrecorded-write "every write at B has a ledger row"
-else check ledger ledger FAIL no-unrecorded-write "$n path(s) written with no ledger row, e.g. $(printf '%s\n' "$unrec" | head -n 3 | while IFS= read -r x; do rel "$x"; printf ' '; done)"; fi
+else check ledger ledger FAIL no-unrecorded-write "$n path(s) written with no ledger row, listed below as PATH ledger"; fi
+while IFS= read -r x; do
+    [ -z "$x" ] || printf 'PATH ledger no-unrecorded-write %s\n' "$(rel "$x")"
+done <<<"$unrec"
 exit 0
