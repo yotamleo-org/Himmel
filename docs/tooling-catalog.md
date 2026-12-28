@@ -152,7 +152,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.240` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.241` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
@@ -770,24 +770,6 @@ command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
 Suites: `scripts/web/test-fetch-url.sh`,
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh`. Codex has no WebFetch
 tool, so `.codex/hooks.json` carries no twin.
-
-## research path (`scripts/web/research/research_path.py`)
-
-Pieces of the research path: a relevance floor (the
-primary entity must appear in a result's title or snippet), a search ladder
-whose header names the rung that answered (rungs are injected callables, never
-a silent fall-through), a dated-in-window check with a dated-share report (an
-unknown date stays unknown, never in-window), and the keyless Reddit lane:
-`reddit_rung(query, fetch_html, fetch_json)` discovers threads through the
-www.reddit.com site search, enriches the top ones from the shreddit thread page
-(score, comment count, top comments) and backfills scores from Arctic Shift.
-The rung is bound to the operator's own query and refuses any other
-(`docs/internals/egress-matrix.md`, "Reviewed outside the matrix"). Only
-`fetch_reddit_html` (Scrapling, venv from `fetch-url.sh`) and `fetch_arctic_json`
-touch the network, each pinned to one host. One entry function,
-`research(query, entity, rungs, now, days=30)`. Lean-invoke: no CLI or skill wiring until the research-path
-decision picks one. Suite: `scripts/web/research/test-research-path.sh`, which
-runs `scripts/web/research/test_research_path.py`.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
 
