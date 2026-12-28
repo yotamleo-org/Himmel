@@ -184,6 +184,14 @@ hasnt "plain: emptied proj/scripts/guardrails is not residue" 'CHECK residue [a-
 hasnt "plain: emptied proj/scripts/lib is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/proj/scripts/lib'
 hasnt "plain: the ~/.codex directory itself is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.codex —'
 
+fresh
+inv C d "$H/.cache/uv"; inv C f "$H/.cache/uv/x" u
+inv C d "$H/.himmel/state"; inv C d "$H/.himmel/state/config-audit"; inv C f "$H/.himmel/state/config-audit/stray" s
+run_assert core 0
+hasnt "plain: the shared uv cache is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.cache/uv'
+hasnt "plain: the kept state folder is not residue" 'CHECK residue [a-z-]+ FAIL [a-z]+:~/\.himmel/state —'
+has "plain: a foreign file beside kept state is listed by its path" '^PATH residue left ~/\.himmel/state/config-audit/stray$'
+
 LSH="$H/.local/share/himmel"
 fresh
 inv C d "$LSH"

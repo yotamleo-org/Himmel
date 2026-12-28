@@ -305,6 +305,7 @@ cat >"$FAKEBIN/fakepy" <<'EOF'
 code="$2"; shift 3
 verb=$(printf '%s\n' "$code" | grep -o 'vbox\.[a-z_]*' | tail -n1)
 printf 'PY %s %s\n' "$verb" "$*" >> "$FAKE_LOG"
+[ -z "${FAKE_RESTORE_FAIL:-}" ] || [ "$verb" != vbox.power_off ] || exit 1
 case "$verb" in
   vbox.get_forwards) echo 2299 ;;
   vbox.wait_for_ssh) echo True ;;
@@ -364,7 +365,7 @@ lc_prep() {
         FAKE_UPDATE_1="${FAKE_UPDATE_1:-$FX/u-ok}" FAKE_UPDATE_2="${FAKE_UPDATE_2:-$FX/u-ok}"
         FAKE_BASELINE="${FAKE_BASELINE:-$FX/baseline-ok}" FAKE_SANITY="${FAKE_SANITY:-$FX/sanity-ok}"
         FAKE_IDEM="${FAKE_IDEM:-$FX/idem-none}" FAKE_RTK="${FAKE_RTK:-$FX/rtk-ok}" FAKE_ASSERT="${FAKE_ASSERT:-$FX/assert-ok}"
-        FAKE_USER_EXISTS="${FAKE_USER_EXISTS:-0}" FAKE_UNINSTALL="${FAKE_UNINSTALL:-ok}" FAKE_FAIL_MATCH="${FAKE_FAIL_MATCH:-}" FAKE_UPDATE_SLEEP="${FAKE_UPDATE_SLEEP:-}"
+        FAKE_USER_EXISTS="${FAKE_USER_EXISTS:-0}" FAKE_UNINSTALL="${FAKE_UNINSTALL:-ok}" FAKE_FAIL_MATCH="${FAKE_FAIL_MATCH:-}" FAKE_RESTORE_FAIL="${FAKE_RESTORE_FAIL:-}" FAKE_UPDATE_SLEEP="${FAKE_UPDATE_SLEEP:-}"
         VBOXMANAGE_PATH="$FAKEBIN/VBoxManage" HIMMEL_VM_PYTHON="$FAKEBIN/fakepy"
         HIMMEL_LC_REPO_ROOT="$SCR" HIMMEL_VM_MODE_CONFIG="${MODECFG_USE:-$MODECFG}"
         HIMMEL_VM_AR_GUEST_USER=testuser HIMMEL_VM_AR_RAM_MB=1
@@ -526,7 +527,9 @@ run_lc HEAD
 un=$(grep '^SSH ' "$LOG" | grep 'bin.js uninstall')
 if [[ "$un" == *'bin.js uninstall --yes'* ]] && [[ "$un" != *purge-state* ]]; then pass "L7 residue: a plain run does not pass --purge-state"; else fail_case "L7 residue: plain uninstall argv '$un'"; fi
 FAKE_UNINSTALL=halt8 run_lc HEAD
-if [ "$RC" -eq 0 ] && grep -qx 'uninstall-exit rc=2 halted-at=\[8/8\]' <<<"$OUT"; then pass "L7 residue: a halt at [8/8] is tolerated and reported"; else fail_case "L7 residue: halt at [8/8] (rc=$RC)"; dump; fi
+if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'uninstall:uninstall' ] && grep -qx 'uninstall-exit rc=2 halted-at=\[8/8\]' <<<"$OUT"; then pass "L7 residue: a halt at [8/8] is not green"; else fail_case "L7 residue: halt at [8/8] (rc=$RC reasons=$(reasons_of))"; dump; fi
+FAKE_RESTORE_FAIL=1 run_lc HEAD
+if [ "$RC" -eq 2 ] && ! grep -q '^RESULT: GREEN' <<<"$OUT" && grep -qx 'RESULT: FAIL reasons=cleanup:restore' <<<"$OUT"; then pass "L7 residue: a failed power-off is never a green result line"; else fail_case "L7 residue: failed power-off (rc=$RC)"; dump; fi
 FAKE_UNINSTALL=halt3 run_lc HEAD
 if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'uninstall:uninstall' ]; then pass "L7 residue: a halt at [3/8] records uninstall:uninstall"; else fail_case "L7 residue: halt at [3/8] (rc=$RC reasons=$(reasons_of))"; dump; fi
 FAKE_UNINSTALL=rc3 run_lc HEAD

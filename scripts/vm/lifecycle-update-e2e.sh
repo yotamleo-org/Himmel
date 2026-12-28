@@ -103,6 +103,7 @@ fi
 
 HOST_TMP=""
 LOCKED=0
+FINAL=""
 # shellcheck disable=SC2317,SC2329 # invoked via `trap cleanup EXIT`
 cleanup() {
     local rc=$? off_rc=0 res_rc=0
@@ -126,6 +127,8 @@ except Exception as e:
     fi
     [ "$DISPOSABLE" = 1 ] || vm_slot_release
     [ -z "$HOST_TMP" ] || rm -rf "$HOST_TMP"
+    if [ -n "$FINAL" ] && [ "$off_rc$res_rc" != 00 ]; then echo "RESULT: FAIL reasons=cleanup:restore"
+    elif [ -n "$FINAL" ]; then echo "$FINAL"; fi
     exit "$rc"
 }
 trap cleanup EXIT
@@ -223,7 +226,7 @@ fi
 gcap_ok stage-origin "bash $GUEST_HELPER stage-origin $STAGE $ORIGIN $SRC $SHA"
 gstep seed "HIMMEL_RT_GUEST=1 RT_PROFILE=core RT_QMD=0 bash $WORKDIR/seed-provenance.sh"
 # shellcheck disable=SC2016
-gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && curl -fsSL -o '"$GUEST_TMP"'/rt-rtk.deb "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  '"$GUEST_TMP"'/rt-rtk.deb" | sha256sum -c - && sudo apt install -y '"$GUEST_TMP"'/rt-rtk.deb; rc=$?; rm -f '"$GUEST_TMP"'/rt-rtk.deb; exit $rc'
+gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && d="$HOME/rt-rtk"; mkdir -m 755 "$d" || exit 1; curl -fsSL -o "$d/rt-rtk.deb" "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  $d/rt-rtk.deb" | sha256sum -c - && sudo apt install -y "$d/rt-rtk.deb"; rc=$?; rm -rf "$d"; exit $rc'
 gstep invA "bash $WORKDIR/inventory.sh A"
 gstep guard-optin "jq '. + {guardPlugin: true}' $SRC/docs/setup/profiles/adopter-project.install-profile.json >$WORKDIR/profile-project.json"
 for scope in project user; do
@@ -333,7 +336,7 @@ HALT_N=$(printf '%s\n' "$UN_OUT" | sed -n 's/^\[uninstall-log\] Halted at: \[\([
 HALT_AT=none
 [ -z "$HALT_N" ] || HALT_AT="[$HALT_N/8]"
 echo "uninstall-exit rc=$UN_RC halted-at=$HALT_AT"
-if [ "$UN_RC" -ne 0 ] && { [ -z "$HALT_N" ] || [ "$HALT_N" -lt 7 ]; }; then
+if [ "$UN_RC" -ne 0 ]; then
     lc_fail uninstall uninstall "uninstall exited $UN_RC, halted at $HALT_AT"
 fi
 gstep invC "bash $WORKDIR/inventory.sh C"
@@ -373,8 +376,8 @@ stage_end uninstall
 
 [ "${#CAUSES[@]}" -eq 0 ] || printf '%s\n' "${CAUSES[@]}" | LC_ALL=C sort -u
 if [ "${#REASONS[@]}" -eq 0 ]; then
-    echo "RESULT: GREEN stages-run=$STAGES_RUN/5 update-1=${U1_ELAPSED}s update-2=${U2_ELAPSED}s/${BUDGET}s sanity=$SANITY_PASS/$SANITY_TOTAL checks=$CHECKS"
+    FINAL="RESULT: GREEN stages-run=$STAGES_RUN/5 update-1=${U1_ELAPSED}s update-2=${U2_ELAPSED}s/${BUDGET}s sanity=$SANITY_PASS/$SANITY_TOTAL checks=$CHECKS"
     exit 0
 fi
-echo "RESULT: FAIL reasons=$(IFS=,; echo "${REASONS[*]}") stages-run=$STAGES_RUN/5"
+FINAL="RESULT: FAIL reasons=$(IFS=,; echo "${REASONS[*]}") stages-run=$STAGES_RUN/5"
 exit 1

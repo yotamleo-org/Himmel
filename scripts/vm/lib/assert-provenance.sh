@@ -269,12 +269,16 @@ if [ "$PROFILE" = all ]; then
     fi
 fi
 
-allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel"
+allow="^($H/\\.npm/_cacache|$H/\\.npm/_logs|$H/\\.npm/_update-notifier-last-checked|$H/\\.cache/node-gyp|$H/\\.bun/install/cache|$H/\\.claude/plugins/cache|$H/\\.cache/qmd|$H/proj/scripts/guardrails|$H/proj/scripts/lib|$H/\\.codex|$H/\\.local/share/himmel|$H/\\.cache/uv|$H/\\.cache/pre-commit|$H/\\.local/share/uv|$H/\\.local/state/gh"
 [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/provenance(\\.jsonl)?|$H/\\.himmel/uninstall|$H/\\.himmel/provenance-backups"
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|$H/\\.himmel/qmd-fork|$H/\\.bun/install/global/node_modules/@tobilu/qmd"
 [ "$PROFILE" = all ] && allow="$allow|$H/luna"
 for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
+allow="$allow|^($H/\\.local/share|$H/\\.local/state|$H/\\.config/git|$H/\\.config/git/ignore)\$"
+[ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
+[ "$PURGE" = 1 ] || allow="$allow|^$H/\\.config/qmd(/index\\.yml|/index\\.yml\\.lock\\.sqlite)?\$"
+[ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?\$"
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
 [ "$PURGE" = 1 ] || [ "$UPDATE" != 1 ] || allow="$allow|^($H/\\.himmel/logs|$H/\\.himmel/logs/himmel-update-([0-9]{8}-[0-9]{6}(-[0-9]+)?|latest)\\.log)\$"
 paths() {
@@ -291,11 +295,15 @@ paths() {
 }
 group() { awk -v h="$H/" '{ r = substr($0, length(h) + 1); n = split(r, a, "/"); k = a[1]; for (i = 2; i <= 3 && i <= n; i++) k = k "/" a[i]; if (!(k in c)) { order[++m] = k; s[k] = $0 } c[k]++ } END { for (i = 1; i <= m; i++) print c[order[i]] "\t~/" order[i] "\t" s[order[i]] }'; }
 report_groups() {
-    local dir="$1" pre="$2" verb="$3" any=0 cnt key sample
+    local dir="$1" pre="$2" verb="$3" any=0 cnt key sample all p
+    all=$(grep -vE "$allow" | grep -vxF -f "$D/seeded.list" -f "$D/state.list")
     while IFS=$'\t' read -r cnt key sample; do
         any=1
         check residue "$dir" FAIL "$pre:$key" "$cnt path(s) $verb, e.g. $(rel "$sample")"
-    done < <(grep -vE "$allow" | grep -vxF -f "$D/seeded.list" -f "$D/state.list" | group | head -n 40)
+    done < <(printf '%s\n' "$all" | grep . | group)
+    while IFS= read -r p; do
+        [ -z "$p" ] || printf 'PATH residue %s %s\n' "$pre" "$(rel "$p")"
+    done <<<"$all"
     [ "$any" = 1 ] || check residue "$dir" PASS "$pre" "none outside the allowlist"
 }
 paths A C new | report_groups too-little left "left behind (not at A)"
@@ -324,6 +332,10 @@ if [ "$SYS" = 1 ]; then
             sec "$1" "PATH lookups" | awk '{ print $0 "\t" $0 }'
         } | sort -t$'\t' -k1,1 -u
     }
+    for l in A C; do
+        [ -s "$INV/inv-$l/sys.meta" ] && [ -s "$INV/inv-$l/etc.sha" ] && [ -n "$(sec "$l" dpkg)" ] \
+            || { echo "assert-provenance.sh: the system inventory at $l is incomplete" >&2; exit 2; }
+    done
     sys_keys A >"$D/sys-A.tsv"
     sys_keys C >"$D/sys-C.tsv"
     [ -s "$D/sys-A.tsv" ] && [ -s "$D/sys-C.tsv" ] || { echo "assert-provenance.sh: the system inventory at A or C is empty" >&2; exit 2; }
@@ -407,5 +419,8 @@ unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | awk -v h="$
     { hit = ($0 in p) || ($0 in a) || ($0 in t); x = $0; while (!hit) { sub(/\/[^\/]*$/, "", x); if (x == "" || x "/" == h) break; if (x in t) hit = 1 } if (!hit) print }' "$D/ledger-paths.txt" "$D/ledger-trees.txt" - )
 n=$(printf '%s' "$unrec" | grep -c .)
 if [ "$n" -eq 0 ]; then check ledger ledger PASS no-unrecorded-write "every write at B has a ledger row"
-else check ledger ledger FAIL no-unrecorded-write "$n path(s) written with no ledger row, e.g. $(printf '%s\n' "$unrec" | head -n 3 | while IFS= read -r x; do rel "$x"; printf ' '; done)"; fi
+else check ledger ledger FAIL no-unrecorded-write "$n path(s) written with no ledger row, listed below as PATH ledger"; fi
+while IFS= read -r x; do
+    [ -z "$x" ] || printf 'PATH ledger no-unrecorded-write %s\n' "$(rel "$x")"
+done <<<"$unrec"
 exit 0

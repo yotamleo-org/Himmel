@@ -145,7 +145,7 @@ lc_update() {
 lc_inv_changed() {
     awk -F'\t' 'NR == FNR { m[$4] = $1 "\t" $2 "\t" $5; next }
         { if (!($4 in m) || m[$4] != $1 "\t" $2 "\t" $5) print $4; delete m[$4] }
-        END { for (k in m) print k }' "$1/home.meta" "$2/home.meta"
+        END { for (k in m) print k }' "$1/home.meta" "$2/home.meta" || return 1
     awk 'NR == FNR { s[substr($0, 67)] = substr($0, 1, 64); next }
         (substr($0, 67) in s) && s[substr($0, 67)] != substr($0, 1, 64) { print substr($0, 67) }' "$1/home.sha" "$2/home.sha"
 }
@@ -324,7 +324,7 @@ lc_main() {
         sanity) [ $# -eq 2 ] || { echo "usage: sanity <src> <work>" >&2; return 2; }; lc_sanity "$@" ;;
         baseline) [ $# -eq 2 ] || { echo "usage: baseline <src> <work>" >&2; return 2; }; lc_baseline "$@" ;;
         idem) [ $# -eq 2 ] || { echo "usage: idem <inv-dir-S> <inv-dir-U2>" >&2; return 2; }
-            [ -f "$1/home.meta" ] && [ -f "$2/home.meta" ] && [ -f "$1/home.sha" ] && [ -f "$2/home.sha" ] \
+            [ -r "$1/home.meta" ] && [ -r "$2/home.meta" ] && [ -r "$1/home.sha" ] && [ -r "$2/home.sha" ] \
                 || { echo "idem: missing home.meta or home.sha under $1 or $2" >&2; return 2; }
             lc_idem_diff "$1" "$2" | sed 's/^/LC-IDEM /' ;;
         rtk-check) [ $# -eq 1 ] || { echo "usage: rtk-check <inv-base>" >&2; return 2; }; lc_rtk_check "$1" ;;
