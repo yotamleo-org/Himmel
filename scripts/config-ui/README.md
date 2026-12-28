@@ -65,8 +65,8 @@ chief · none running** when only another project's chief is. The all-projects v
 Shared rows once, never counted in a project's own verdict, then each project worst first. A failing shared index
 row (the `search` bundle: a C40 backlog, a missing collection, a dead graphmap part) is also named as a `shared, counted
 once under Shared` note on each project's line without entering its verdict. `GET /api/projects`
-answers each project from its own cached feed (`~/.himmel/state/config-ui/feeds/<name>.json`, written by the UI
-that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
+answers each project from its own cached feed (a file under `~/.himmel/state/config-ui/feeds/`, named by the
+checkout's path and written by the UI that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
 (404 `not-checked` otherwise). A project's data is only as fresh as its own last UI run.
 
 The **Trends** section is fed by `GET /api/rollup` (token-gated, GET
