@@ -12,6 +12,11 @@ LC_IDEM_EXCLUDE=(
     '.himmel/state/cadence-alerts.log::alert log, one line per run on a guest with no reachable Telegram'
     '.himmel/state/cadence-alert-send-failed::rewritten with each failed send'
     '.npm/_logs/*::npm debug logs, new files each run with the oldest rotated out'
+    '*/__pycache__::Python bytecode, written on the first import'
+    '*/__pycache__/*::Python bytecode, written on the first import'
+    '.cache/uv/interpreter-v*/*::uv cache of the interpreters it has looked at'
+    '.codex/tmp/*::Codex scratch, new names each run'
+    '.codex/.tmp/*::Codex marketplace staging, new names each run'
 )
 LC_IDEM_CLOCK=(
     '.himmel/state/tmp-reap-last.json::stamp of the hourly tmp reaper'
@@ -26,6 +31,8 @@ LC_DOCTOR_FAIL_ALLOW=(
 )
 LC_DOCTOR_WORSE_ALLOW=(
     'C33-alert-delivery::update-1 starts cadence alerts and the guest cannot reach Telegram'
+    'C148-codex-hook-trust::update-1 adds Codex hook entries that only a person can approve, inside Codex'
+    'C151-codex-qmd-signin::update-1 writes the Codex qmd server entry and the guest has no qmd sign-in'
     'C40-qmd-vec::update-1 installs the qmd fork and the guest has no vault or embeddings'
     'C49-qmd-embed-model::update-1 installs the qmd fork and the guest has no models'
     'C89-qmd-rerank::update-1 installs the qmd fork and the guest has no models'

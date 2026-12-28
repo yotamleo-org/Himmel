@@ -225,8 +225,11 @@ gstep seed "HIMMEL_RT_GUEST=1 RT_PROFILE=core RT_QMD=0 bash $WORKDIR/seed-proven
 # shellcheck disable=SC2016
 gstep rtk '. '"$SRC"'/scripts/machine-setup/installer-pins.sh && curl -fsSL -o '"$GUEST_TMP"'/rt-rtk.deb "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/rtk_${RTK_VERSION}-1_amd64.deb" && echo "$RTK_DEB_SHA256  '"$GUEST_TMP"'/rt-rtk.deb" | sha256sum -c - && sudo apt install -y '"$GUEST_TMP"'/rt-rtk.deb; rc=$?; rm -f '"$GUEST_TMP"'/rt-rtk.deb; exit $rc'
 gstep invA "bash $WORKDIR/inventory.sh A"
+gstep guard-optin "jq '. + {guardPlugin: true}' $SRC/docs/setup/profiles/adopter-project.install-profile.json >$WORKDIR/profile-project.json"
 for scope in project user; do
-    gstep "install-$scope" "cd $GHOME/proj && $GENV node $SRC/scripts/himmelctl/bin.js install --scope $scope >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
+    from=""
+    [ "$scope" != project ] || from=" --from-profile $WORKDIR/profile-project.json"
+    gstep "install-$scope" "cd $GHOME/proj && $GENV node $SRC/scripts/himmelctl/bin.js install --scope $scope$from >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
 done
 gstep invB "bash $WORKDIR/inventory.sh B"
 gstep ledger-B "L=$GHOME/.himmel/provenance.json; L=\${L}l; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"

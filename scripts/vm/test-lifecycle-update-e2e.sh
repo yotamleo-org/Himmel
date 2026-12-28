@@ -203,11 +203,13 @@ u3_row U2 /h/keep a; u3_row U2 /h/.himmel/provenance.jsonl b; u3_row U2 /h/.himm
 u3_row U2 /h/.himmel/logs/himmel-update-20261219-120000.log l; u3_row U2 /h/.npm/_logs/x-debug-0.log l
 printf 'd\t755\t4096\t/h/himmel_tmp/locks\t\n' >>"$U3/inv-U2/home.meta"
 u3_row U2 /h/himmel_tmp/locks/tmp-reap-cadence.lock l; u3_row U2 /h/.himmel/state/other l
+u3_row U2 /h/.local/lib/x/__pycache__/m.pyc l; u3_row U2 /h/.codex/tmp/arg0/a l; u3_row U2 /h/.codex/.tmp/.staging/s l
 OUT=$(HOME=/h bash "$GUEST" idem "$U3/inv-S" "$U3/inv-U2" 2>&1); RC=$?
 expect "U3: idem exits 0" "$RC" 0
 expect "U3: only the unlisted changes are reported" "$(printf '%s' "$OUT" | tr '\n' ' ')" "LC-IDEM .himmel/state/moving LC-IDEM .himmel/state/other"
 hasnt "U3: the timestamped update log is excluded" 'himmel-update-'
 hasnt "U3: the npm debug log is excluded" '_logs'
+hasnt "U3: Python bytecode and Codex scratch are excluded" '__pycache__|codex'
 hasnt "U3: himmel_tmp/locks and its contents are excluded" 'himmel_tmp'
 hasnt "U3: the append-only ledger is excluded" 'provenance'
 OUT=$(HOME=/h bash "$GUEST" idem "$U3/inv-S" "$U3/nope" 2>&1); RC=$?
