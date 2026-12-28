@@ -13,8 +13,8 @@ trap 'rm -rf "$w"' EXIT
 export HOME="$w/home"
 mkdir -p "$HOME" "$w/projects/demo" || fail "cannot prepare fixture"
 
-printf '%s\n' '{"type":"system","timestamp":"2026-03-01T08:00:00Z"}' '{"type":' > "$w/projects/demo/a.jsonl"
-printf '%s\n' '{"type":"system","timestamp":"2026-04-02T08:00:00Z"}' > "$w/projects/demo/b.jsonl"
+printf '%s\n' '{"type":"system","timestamp":"2026-03-01T08:00:00Z"}' '{"type":' > "$w/projects/demo/a.jsonl" || fail "cannot write the broken transcript"
+printf '%s\n' '{"type":"system","timestamp":"2026-04-02T08:00:00Z"}' > "$w/projects/demo/b.jsonl" || fail "cannot write the later transcript"
 bash scripts/insights/session-analyzer.sh --projects-dir "$w/projects" > "$w/report" || fail "report failed"
 grep -Fx 'Sessions analyzed: 2' "$w/report" || fail "missing session after the broken line"
 grep -qF '2026-04' "$w/report" || fail "the second month is missing"

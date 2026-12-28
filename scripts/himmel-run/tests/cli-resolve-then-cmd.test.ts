@@ -92,7 +92,9 @@ async function cli(...args: string[]) {
   vi.resetModules();
   const called = Promise.withResolvers<void>();
   const run = vi.fn(async () => { called.resolve(); return { exitCode: 0, summary: 'ok', runId: 'r' }; });
+  const inspect = vi.fn(async () => 'replay');
   vi.doMock('../src/run.js', () => ({ run }));
+  vi.doMock('../src/inspect.js', () => ({ inspect }));
   const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
   const argv = process.argv;
   process.argv = ['node', entry, ...args];
@@ -102,13 +104,14 @@ async function cli(...args: string[]) {
   try {
     await import('../src/index.js');
     await called.promise;
-    return { run, exits: exitSpy.mock.calls.map((c) => c[0]) };
+    return { run, inspect, exits: exitSpy.mock.calls.map((c) => c[0]) };
   } finally {
     process.argv = argv;
     exitSpy.mockRestore();
     stdoutSpy.mockRestore();
     errSpy.mockRestore();
     vi.doUnmock('../src/run.js');
+    vi.doUnmock('../src/inspect.js');
   }
 }
 
@@ -124,16 +127,27 @@ describe('the command line', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['git', 'diff', '--', 'x'] }));
   });
 
+  it('accepts a literal separator as an attached regex', async () => {
+    const { run } = await cli('tag', '--redact-regex=--', '--', 'true');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ redactRegex: ['--'], cmd: ['true'] }));
+  });
+
+  it('replays a run without a wrapped command', async () => {
+    const { run, inspect, exits } = await cli('tag', '--inspect', 'r');
+    expect(inspect).toHaveBeenCalledWith('tag', 'r');
+    expect(run).not.toHaveBeenCalled();
+    expect(exits).toEqual([0]);
+  });
+
   it.each([
     ['an option value that is --', ['tag', '--redact-regex', '--', '--', 'true']],
     ['a stray argument before such a value', ['tag', 'echo', '--redact-regex', '--', '--', 'true']],
+    ['a stray argument before inspection', ['tag', 'typo', '--inspect', 'r']],
+    ['a stray argument before --', ['tag', 'typo', '--', 'true']],
   ])('refuses %s', async (_name, args) => {
-    const { exits } = await cli(...args);
-    expect(exits).toContain(2);
-  });
-
-  it('refuses a stray argument before --', async () => {
-    const { exits } = await cli('tag', 'typo', '--', 'true');
-    expect(exits).toContain(2);
+    const { run, inspect, exits } = await cli(...args);
+    expect(exits).toEqual([2]);
+    expect(run).not.toHaveBeenCalled();
+    expect(inspect).not.toHaveBeenCalled();
   });
 });

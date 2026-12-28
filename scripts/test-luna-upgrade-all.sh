@@ -1264,15 +1264,17 @@ fi
 t31_stamp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$T30_VAULT/.vault-template.json" 2>/dev/null)
 assert_eq "T31 stamp NOT advanced" "0.9.0" "$t31_stamp"
 
-tmo=$(command -v timeout || command -v gtimeout || true)
 for opt in --vault --roots --registry --template-dir --from; do
-    noval_rc=0
-    if [ -n "$tmo" ]; then
-        "$tmo" 20 bash "$ENGINE" sweep "$opt" >/dev/null 2>&1 || noval_rc=$?
-    else
-        bash "$ENGINE" sweep "$opt" >/dev/null 2>&1 || noval_rc=$?
-    fi
-    assert_eq "$opt without a value is a usage error" "2" "$noval_rc"
+    python3 - "$ENGINE" "$opt" <<'PY'
+import subprocess, sys
+engine, option = sys.argv[1:]
+for suffix in ([], ["--roots", "--help"], [""]):
+    p = subprocess.run(["bash", engine, "sweep", option, *suffix],
+                       capture_output=True, text=True, timeout=20)
+    if p.returncode != 2 or p.stderr.strip() != f"luna-upgrade-all: {option} needs a value":
+        sys.exit(f"unexpected result for {option} {suffix}: {p.returncode} {p.stderr}")
+PY
+    assert_eq "$opt without a value is a bounded usage error" "0" "$?"
 done
 
 echo

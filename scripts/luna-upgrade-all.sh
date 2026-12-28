@@ -47,7 +47,9 @@ LIST_ONLY=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --vault|--roots|--registry|--template-dir|--from)
-            [ $# -ge 2 ] || { echo "luna-upgrade-all: $1 needs a value" >&2; exit 2; } ;;
+            case "${2:-}" in
+                ""|--*|-h) echo "luna-upgrade-all: $1 needs a value" >&2; exit 2 ;;
+            esac ;;
     esac
     case "$1" in
         sweep|apply|restore)

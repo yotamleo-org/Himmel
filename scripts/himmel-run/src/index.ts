@@ -70,7 +70,7 @@ program
   .option('--on-stderr-match <re>', 'recovery trigger pattern')
   .option('--then-cmd <cmd>', 'DEPRECATED — use --then-cmd-json. Comma-separated args (no shell quoting, no commas-in-args).')
   .option('--then-cmd-json <json>', 'recovery command as JSON array, e.g. \'["node","script.js","--flag"]\'')
-  .option('--redact-regex <patterns>', 'comma-sep regex patterns', (v) => v.split(','))
+  .option('--redact-regex <patterns>', 'comma-sep regex patterns (use --redact-regex=-- for a literal --)', (v) => v.split(','))
   .option('--no-cache', "don't write index entry")
   .option('--inspect <runId>', 'replay log for runId then exit')
   .allowUnknownOption(false)
@@ -79,21 +79,21 @@ program
     const dashIdx = process.argv.indexOf('--');
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
 
+    if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
+      console.error('himmel-run: only the tag and options may stand before the first --');
+      return process.exit(2);
+    }
+
     if (opts.inspect) {
       const { inspect } = await import('./inspect.js');
       const out = await inspect(tag, opts.inspect);
       process.stdout.write(out);
-      process.exit(0);
+      return process.exit(0);
     }
 
     if (wrapped.length === 0) {
       console.error('himmel-run: missing wrapped command after --');
-      process.exit(2);
-    }
-
-    if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
-      console.error('himmel-run: only the tag and options may stand before the first --');
-      process.exit(2);
+      return process.exit(2);
     }
 
     const res = await run({
