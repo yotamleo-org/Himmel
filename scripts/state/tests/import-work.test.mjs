@@ -351,14 +351,54 @@ function audited(ledger, ...lines) {
 const LINES = [['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5'], ['PROJ-32', 'Old idea', 'To Do', 'LET GO: nobody needs it', '1'], ['made-up branch', 'Print labels', '', 'OPEN', '2'], ['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5']];
 const workData = (s) => s.rows('work').map((r) => [r.body.src, r.state, r.body.pieces, r.body.main, r.body.end, r.body.proof, r.body.why]);
 
-test('the pieces of an audit become rows once each, without the ones let go, and a line that leaves the audit stays', () => {
+const pieceRows = (s) => s.rows('piece').map((r) => [r.body.key, r.state, r.body.why ?? '']);
+
+test('the pieces of an audit become rows once each, without the ones let go, and a key that leaves the audit is closed until it is back', () => {
   const s = audited([piece('L1')], ...LINES);
   assert.deepEqual(s.rows('piece').map((r) => [r.body.audit, r.body.key, r.body.text, r.body.worth]), [[AUDIT, 'PROJ-31', 'Show a year', '5'], [AUDIT, 'made-up branch', 'Print labels', '2']]);
   assert.equal(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.count, '2');
   assert.match(s.run().stdout, /, 0 written/);
   s.put(`${AUDIT}/all.tsv`, tsv(LINES[0]));
-  s.run();
-  assert.deepEqual(s.rows('piece').map((r) => r.state), ['open', 'open']);
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(pieceRows(s), [['PROJ-31', 'open', ''], ['made-up branch', 'done', 'the audit no longer has this key']]);
+  assert.match(s.run().stdout, /, 0 written/);
+  s.put(`${AUDIT}/all.tsv`, tsv(...LINES));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(pieceRows(s), [['PROJ-31', 'open', ''], ['made-up branch', 'open', '']]);
+});
+
+test('an audit that is no longer named closes its pieces and its list, a row somebody else changed stays', () => {
+  const s = audited([piece('L1')], ...LINES);
+  const [{ id }] = s.rows('piece');
+  s.cli('row', 'claim', JSON.stringify({ id, actor: 'thread-9', role: 'worker' }));
+  s.put('work-import.json', JSON.stringify({ ledger: 'ledger.jsonl', audits: [] }));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(pieceRows(s), [['PROJ-31', 'claimed', ''], ['made-up branch', 'done', 'work-import.json no longer names this audit']]);
+  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.state]).sort(), [[`audit:${AUDIT}`, 'done'], ['ledger', 'open']]);
+  assert.deepEqual(s.rows('work').map((r) => r.state), ['running']);
+  assert.match(s.run().stdout, /, 0 written/);
+});
+
+test('a settings file without a list of audits closes no audit row and says so', () => {
+  const s = audited([piece('L1')], ...LINES);
+  for (const settings of [{}, { ledger: 'ledger.jsonl' }, { ledger: 'ledger.jsonl', audits: null }]) {
+    s.put('work-import.json', JSON.stringify(settings));
+    const r = s.run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /has no "audits" list, so no row of an audit is closed/);
+    assert.deepEqual(s.rows('piece').map((x) => x.state), ['open', 'open']);
+    assert.deepEqual(s.rows('list').map((x) => x.state), ['open', 'open']);
+  }
+});
+
+test('while a named audit cannot be read no audit row is closed', () => {
+  const s = audited([piece('L1')], ...LINES);
+  s.put('work-import.json', JSON.stringify({ ledger: 'ledger.jsonl', audits: ['2030-02-02-not-there/all.tsv'] }));
+  const r = s.run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not read, its rows stay as they are: 2030-02-02-not-there/);
+  assert.deepEqual(s.rows('piece').map((x) => x.state), ['open', 'open']);
+  assert.deepEqual(s.rows('list').map((x) => x.state), ['open', 'open']);
 });
 
 test('a version column assigns a piece, and a piece without one carries none', () => {

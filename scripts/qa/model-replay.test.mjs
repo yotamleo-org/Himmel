@@ -140,7 +140,7 @@ test('the audit names a model file that no entry registers', (t) => {
   assert.deepEqual(auditBucket(loadRegistry(s.registry), s.bucket).unregistered.map((f) => f.split('/').at(-1)), ['Extra.tla']);
 });
 
-const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
+const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l | tr -d " "); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
 
 test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
   const suite = (body) => ({ ...GOOD, '.gitignore': '*.ignored\n', 'test-thing.sh': `[ "$(bash thing.sh)" = good ] && exit 0\n${body}` });
@@ -694,8 +694,20 @@ test('a stopped run leaves no process and no folder behind', async (t) => {
   assert.deepEqual(readdirSync(tmp), []);
 });
 
-test('a boxed suite has a private home at its usual path and a short scratch folder, and a random name does not make its failure look new', async (t) => {
-  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+for (const place of ['usual path', 'path below the scratch folder']) test(`a boxed suite has a private home at its ${place} and a short scratch folder, and a random name does not make its failure look new`, async (t) => {
+  if (place !== 'usual path') {
+    const usual = process.env.HOME;
+    t.after(() => {
+      if (usual === undefined) delete process.env.HOME;
+      else process.env.HOME = usual;
+    });
+    process.env.HOME = join(side.SCRATCH, `home-${process.pid}`);
+  }
+  if (sandbox({ writable: [], readable: [] }) === null) {
+    if (process.env.GITHUB_JOB === 'other-js-suites') assert.fail(`bubblewrap required for the private home at its ${place}`);
+    t.skip('bwrap does not run here');
+    return;
+  }
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const mark = `seen-${process.pid}`;
