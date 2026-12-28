@@ -62,6 +62,9 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		r.unroll()
 	}
 	r.env = hookEnv(o.Env, o.Project, r.event, r.call)
+	if err := r.onceRules(members); err != nil {
+		return Entry{}, err
+	}
 	var e Entry
 	var said held
 	var fault error
@@ -69,6 +72,11 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 		m := &members[i]
 		if fault != nil && m.base == grantCheck {
 			continue
+		}
+		if m.index.LookForApproval {
+			if err := r.lookForApproval(); err != nil {
+				return Entry{}, err
+			}
 		}
 		out, err := r.runCheck(m, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {
