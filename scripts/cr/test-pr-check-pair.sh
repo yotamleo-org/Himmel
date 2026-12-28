@@ -158,9 +158,11 @@ lane_marker_check() {
         'always against origin/main, even on a stacked PR'
         'if mb=$(git merge-base HEAD origin/main 2>/dev/null) &&'
         'git rev-parse --symbolic-full-name origin/main 2>/dev/null | grep -q '\''^refs/rem'\'' &&'
-        'list=$(git show origin/main:scripts/lib/review-paths.tsv | awk '\''!/^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ { bad = 1 } { print } END { exit bad || !NR }'\''); then'
-        'set -- $(echo "$list") '\''scripts/hooks/hook-integrity*'\'' '\''scripts/telegram/quota-gauge*'\'' '\''scripts/telegram/config-re*'\'' '\''scripts/lanes/plugin-profiles.*'\'' '\''scripts/telegram/spawn-glm.ts'\'' '\''scripts/telegram/glm-env.ts'\'' '\''scripts/telegram/grants.ts'\'''
-        'git diff --name-only "$mb"..origin/main -- scripts/lib/review-paths.tsv || echo unknown'
+        'tip=$(git rev-parse origin/main) && mb=$(git merge-base HEAD "$tip") &&'
+        'list=$(git show "${tip}:scripts/lib/review-paths.tsv" | awk '\''!/^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ { bad = 1 } { print } END { exit bad || !NR }'\''); then'
+        'IFS=$'\'' \t\n'\'''
+        'set --$(echo "$list") '\''scripts/hooks/hook-integrity*'\'' '\''scripts/telegram/quota-gauge*'\'' '\''scripts/telegram/config-re*'\'' '\''scripts/lanes/plugin-profiles.*'\'' '\''scripts/telegram/spawn-glm.ts'\'' '\''scripts/telegram/glm-env.ts'\'' '\''scripts/telegram/grants.ts'\'''
+        'git diff --name-only "$mb".."$tip" -- scripts/lib/review-paths.tsv || echo unknown'
         'git diff --name-only "$mb"..HEAD -- "$@" || echo unknown'
         'git diff --name-only HEAD -- "$@" || echo unknown'
         'git ls-files --others -- "$@" || echo unknown'
@@ -316,13 +318,14 @@ run_diff_block() {
     shift 2
     (cd "$repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY \
         -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS \
-        -u GIT_ICASE_PATHSPECS -u FAIL_CALL GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@" \
+        -u GIT_ICASE_PATHSPECS -u FAIL_CALL -u MOVE_AFTER_SHOW GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@" \
         bash -c '
             git() {
                 case "${FAIL_CALL:-}:$1:${3:-}" in
-                    committed:diff:*..HEAD|list:diff:*..origin/main|worktree:diff:HEAD|untracked:ls-files:*) return 128 ;;
+                    committed:diff:*..HEAD|list:diff:*..[0-9a-f]*|worktree:diff:HEAD|untracked:ls-files:*) return 128 ;;
                 esac
-                command git "$@"
+                command git "$@" || return
+                [ -z "${MOVE_AFTER_SHOW:-}" ] || [ "$1" != show ] || command git update-ref refs/remotes/origin/main "$MOVE_AFTER_SHOW"
             }
             '"$block" 2>/dev/null)
 }
@@ -602,7 +605,7 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     if [ -z "$diff_block" ]; then
         fail "$n: (xii) could not locate the step-0 diff-decision block in extracted code -- (xii) would be vacuous"
     else
-        list_n=$(printf '%s\n' "$diff_block" | grep -o -F 'origin/main:scripts/lib/review-paths.tsv' | wc -l)
+        list_n=$(printf '%s\n' "$diff_block" | grep -o -F '"${tip}:scripts/lib/review-paths.tsv"' | wc -l)
         block_bytes=$(printf '%s\n' "$diff_block" | wc -c)
         if [ "$list_n" -eq 1 ] && [ "$block_bytes" -lt 4096 ]; then
             pass "$n: (xii) step-0 diff block reads main's path list once, under the 4096-byte budget of guard-pr-check-literal's tokenizer ($block_bytes bytes)"
@@ -660,11 +663,28 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
         else
             fail "$n: (xiv) a branch changes a path which main has dropped from the list since; step 0 printed '$out'"
         fi
-        no_tip=$(printf '%s\n' "$diff_block" | grep -v -F '"$mb"..origin/main')
+        no_tip=$(printf '%s\n' "$diff_block" | grep -v -F '"$mb".."$tip"')
         if [ "$no_tip" != "$diff_block" ] && [ -z "$(run_diff_block "$no_tip" retired)" ]; then
             pass "$n: (xiv) control: a copy that does not compare main's two lists is silent there"
         else
             fail "$n: (xiv) control: a copy that does not compare main's two lists was not caught"
+        fi
+        for ifs in ' ' ','; do
+            out=$(run_diff_block "IFS='$ifs'
+$diff_block" committed)
+            if grep -qx 'scripts/cr/a.sh' <<< "$out"; then
+                pass "$n: (xiv) a shell with IFS set to '$ifs' still sees a listed file"
+            else
+                fail "$n: (xiv) a shell with IFS set to '$ifs' hides a listed file; step 0 printed '$out'"
+            fi
+        done
+        tip=$(git -C "$tmp/retired" rev-parse refs/remotes/origin/main)
+        out=$(run_diff_block "$diff_block" retired "MOVE_AFTER_SHOW=$(git -C "$tmp/retired" rev-parse "$tip~1")")
+        fx "$tmp/retired" update-ref refs/remotes/origin/main "$tip"
+        if [ -n "$out" ] && [ "$out" != unknown ]; then
+            pass "$n: (xiv) a fetch between reading main's list and comparing it hides nothing"
+        else
+            fail "$n: (xiv) a fetch between reading main's list and comparing it hides a change; step 0 printed '$out'"
         fi
         for r in nolist emptylist spaces blank crlf glob dash likebranch liketag; do
             out=$(run_diff_block "$diff_block" "$r")

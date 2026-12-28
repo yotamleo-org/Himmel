@@ -13,7 +13,7 @@ if [ "$(printf '%s\n' "$fence" | tail -n 1)" != "fi" ]; then
 fi
 
 bad=""
-lists=$(($(printf '%s\n' "$fence" | grep -o -F 'origin/main:scripts/lib/review-paths.tsv' | wc -l)))
+lists=$(($(printf '%s\n' "$fence" | grep -o -F ':scripts/lib/review-paths.tsv' | wc -l)))
 bytes=$(($(printf '%s\n' "$fence" | wc -c)))
 echo "1. $SRC, step-0 precheck fence"
 echo "   path list spelled $lists time(s) (want 1)"
