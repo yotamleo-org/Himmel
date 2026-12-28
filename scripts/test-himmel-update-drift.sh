@@ -75,9 +75,13 @@ case "$1" in
       [ -n "$items" ] && items="$items,"
       items="$items"'{"id":"qmd-index","kind":"vault","desired":true,"actual":"degraded","severity":"degraded","detail":"2/3 collections registered (missing: skills)"}'
     fi
+    if [ -f "$FIX/project" ]; then
+      items="$(printf '%s' "$items" | sed "s|\"id\":|\"project\":\"$(cat "$FIX/project")\",\"id\":|g")"
+    fi
     printf '{"schemaVersion":1,"items":[%s]}\n' "$items" ;;
   ensure)
     echo "$*" >> "$FIX/ensure.log"
+    pwd -P >> "$FIX/ensure.pwd"
     case "$*" in *pre-commit-hooks*) : > "$FIX/hooks/pre-commit" ;; esac
     # The real qmd flow registers collections via `qmd collection add`.
     case "$*" in *qmd-index*) qmd collection add skills; rm -f "$FIX/qmd-drift" ;; esac ;;
@@ -91,7 +95,7 @@ run_update() {
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
-reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
+reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/project" "$FIX/ensure.pwd" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
 
 echo "drift pass: allow-listed item converges, credential red is reported"
 reset_fix
@@ -106,6 +110,18 @@ grep -q 'DRIFT' <<< "$OUT" && grep -q 'luna-sources' <<< "$OUT" \
     && assert_pass "credential red printed in the DRIFT block" || assert_fail "no DRIFT/luna-sources: $OUT"
 drift_block="$(printf '%s\n' "$OUT" | sed -n '/DRIFT/,$p')"
 if grep -q 'pre-commit-hooks' <<< "$drift_block"; then assert_fail "converged item still listed as drift"; else assert_pass "converged item absent from DRIFT block"; fi
+
+echo "a row of a recorded install is converged and remedied inside that project"
+reset_fix
+mkdir -p "$TMP/my app" || exit 1
+( cd "$TMP/my app" && pwd -P ) > "$FIX/project"
+run_update drift
+[ "$(cat "$FIX/ensure.pwd" 2>/dev/null)" = "$(cat "$FIX/project")" ] \
+    && assert_pass "ensure runs inside the project" || assert_fail "ensure ran in: $(cat "$FIX/ensure.pwd" 2>/dev/null)"
+grep -q 'remedy: cd .*app && himmelctl status --items luna-sources\|remedy: ensure cannot fix' <<< "$OUT" \
+    && assert_pass "the row carries a remedy" || assert_fail "no remedy: $OUT"
+grep -qF "$(cat "$FIX/project"): 1 unhealthy" <<< "$OUT" \
+    && assert_pass "the row names the project" || assert_fail "project not named: $OUT"
 
 echo "drift-check: read-only twin reports, changes nothing"
 reset_fix
