@@ -147,7 +147,9 @@ Exit 0 means bounded checks hold, and for a model id that the replay answered
 error, stale head or an incomplete check (including unchecked/stopped checks, a
 report with no checked-rules section, or a replay that is not a pass); 3 means the
 feature stayed off: Java is absent, or a model id was given where the tests of
-this computer go to a test machine. An exit 2 can still include a useful bug
+this computer go to a test machine or `PREPUBLISH_TESTS_HERE` is `off`. When
+that setting cannot be read, a model id ends with 2 and starts nothing. An exit 2
+can still include a useful bug
 trace: do not mistake partial evidence for a clean result.
 
 ## Judge hand-off and replay
