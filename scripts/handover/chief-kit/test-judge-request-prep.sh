@@ -302,7 +302,7 @@ has "14375 two gaps: names the red check" "$se" "[FAIL] 2. statusCheckRollup"
 has "14375 two gaps: names the paperwork gap in the same pass" "$se" "[FAIL] 7."
 lacks "14375 two gaps: a judgment item is not listed as a gap" "$se" "[FAIL] 4."
 eq "14375 two gaps: no judge input on stdout" "$so" ""
-printf '[FAIL] 1. head=%s (want %s), mergeStateStatus=UNSTABLE (want CLEAN)\n[FAIL] 2. statusCheckRollup: not-green — build (a, b)=QUEUED/, unit=IN_PROGRESS/null, review=PENDING\n[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: s.sh (no settled CI run (latest shell-unit (ubuntu-latest): IN_PROGRESS/ 7))\nREADY-CHECK FAIL\n' "$H1" "$H1" > "$WORK/ready-6530.txt"
+printf '[FAIL] 1. head=%s (want %s), mergeStateStatus=UNSTABLE (want CLEAN)\n[FAIL] 2. statusCheckRollup: not-green — build (node=20, os=linux)=QUEUED/, unit=IN_PROGRESS/null, review=PENDING\n[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: s.sh (no settled CI run (latest shell-unit (ubuntu-latest): IN_PROGRESS/ 7))\nREADY-CHECK FAIL\n' "$H1" "$H1" > "$WORK/ready-6530.txt"
 prep 6530 "$H1"
 eq "14375 only running checks: the judge is prepared" "$rc" 0
 has "14375 only running checks: and they are printed" "$se" "open while CI runs, not blocking: 2."
@@ -312,10 +312,13 @@ has "14375 a gap: keeps the line that closes it" "$se" "the-line-to-paste"
 printf '[FAIL] 7. half a run\n' > "$WORK/ready-6530.txt"
 prep 6530 "$H1"
 has "14375 no result line: refused" "$se" "ended without a result"
-printf '[PASS] 2. checks\n[FAIL] 4. CR ledger: no row\n[FAIL] 1. head=x, mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+printf '[PASS] 2. checks\n[FAIL] 4. CR ledger: no row\n[FAIL] 1. head=%s (want %s), mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' "$H1" "$H1" > "$WORK/ready-6530.txt"
 prep 6530 "$H1"
 eq "14375 only a judgment item open: the judge is prepared" "$rc" 0
 has "14375 only a judgment item open: and it is printed" "$se" "open for the judgment, not blocking: 4."
+printf '[FAIL] 1. head=moved (want %s), mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' "$H1" > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 a head that moved under a blocked pull request: refused" "$rc" 1
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
