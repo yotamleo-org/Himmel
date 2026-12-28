@@ -927,25 +927,26 @@
         }
       ],
       "synced": {
-        "commit": "c24be77d7352ae3b9e550fbc9ab463e3e2696b97",
+        "commit": "e9412a9bd9d467cebca02677bacfe517a882ec72",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
-            "blob": null
+            "blob": "1cc697a32c3a761d590abd90753f91e672f33ec9"
           },
           {
             "path": "scripts/state/ingest.mjs",
-            "blob": null
+            "blob": "b9544306da9a320aaa1dd02a0533e9fa73a02263"
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": null
+            "blob": "deadfb5845218d880c392c030c5059c23857a64d"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": null
+            "blob": "f6d7a18b1234e53addbb2af37d0c7c82f74dec0b"
           }
-        ]
+        ],
+        "note": "Rewritten to the code: an entry with lo at or before the applied window is discarded (processEntry). The design-time trace, an older read after a newer one, is replayed by the overlap and stale entries in ingest.test.mjs and does not reproduce"
       },
       "replay": [
         {
@@ -1660,18 +1661,18 @@
         }
       ],
       "synced": {
-        "commit": "30d50d107ad1f05d58421a16d2969cc32a182d1e",
+        "commit": "e9412a9bd9d467cebca02677bacfe517a882ec72",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "8e2c8ff67fdaa13b55973ef5035a566480b80ba0"
+            "blob": "20587216ca1c9499d523c21baeb9781990c243ce"
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
-            "blob": "99afc929e8b6a54c747e89908eb76443336b1225"
+            "blob": "1a8ea6ed4bc9329437ddd5a957cb22fa6d3c0fe5"
           }
         ],
-        "note": "Re-read allowance.ts: only allowance() changed (sibling release lock, unreadable rows refused); anchorLedger, the writer this model maps, is the same"
+        "note": "Re-read the diff: creditExpiry is new and read-only, readAllowance now orders rows by time; creditState and anchorLedger, the writers this model maps, are the same"
       },
       "replay": [
         {
