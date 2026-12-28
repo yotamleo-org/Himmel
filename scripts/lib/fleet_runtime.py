@@ -184,7 +184,8 @@ CLAUDE_PROGRAM = re.compile(r'(?:claude|[^ ]*/claude|/(?:(?! -).)*/claude)(?= |$
 def named_claude_pids(name, deadline):
     """Pids of live `claude -n <name>` from the ps table, or None when the table cannot be read before the deadline. Only
     the command line is read here, never another process's environment, so a match is a candidate and cannot be narrowed
-    to one doc."""
+    to one doc. ps joins the arguments by spaces, so a name also matches a longer one it begins: the session reads as
+    present."""
     left = deadline - time.monotonic()
     if left <= 0:
         return None
@@ -200,8 +201,7 @@ def named_claude_pids(name, deadline):
         parts = line.split(None, 2)
         if len(parts) < 3 or not parts[0].isdigit() or parts[1][0] in ('Z', 'X') or not CLAUDE_PROGRAM.match(parts[2]):
             continue
-        argv = parts[2].split()
-        if any(a == '-n' and i + 1 < len(argv) and argv[i + 1] == name for i, a in enumerate(argv)):
+        if re.search(r'(?<![^ ])-n %s(?![^ ])' % re.escape(name), parts[2]):
             found.append(int(parts[0]))
     return found
 
