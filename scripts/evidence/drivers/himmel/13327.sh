@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again, the first one has at most two transcripts open at a time, and a transcript of more than five megabytes is read in pieces of at most four, of which the view keeps less than a tenth
+# evidence: six Fleet polls rebuild at most twice and show a newly added session within thirty seconds. Unchanged transcripts are read once, at most two at a time, in chunks of at most four megabytes, and the large transcript view keeps less than a tenth. A worker and its children share one full log read for an older session and stay on the right thread.
 # verify: fix
-# mutate: scripts/config-ui/agui/fleet.ts::if (e.type === "TOOL_CALL_RESULT") kept
+# mutate: scripts/config-ui/agui/fleet.ts::sessionLookups.set(sid, lookup);
 # not-shown: the live station's rebuild cost, its memory after a restart and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, and macOS (https://bun.sh)
 # tools: bun
 set -u
@@ -109,6 +109,30 @@ const held = JSON.stringify(view).length;
 console.log(`a transcript of more than five megabytes: pieces of at most four: ${size > 5 * MB && largest <= 4 * MB ? "yes" : "no"}, the view keeps less than a tenth: ${held < size / 10 ? "yes" : "no"}`);
 if (size <= 5 * MB || largest > 4 * MB) problems.push("a big transcript was not read in pieces");
 if (held >= size / 10) problems.push("the view keeps the tool results");
+
+const { baseWorld, writeHost, CHIEF } = await import(pathToFileURL(resolve("scripts/config-ui/tests/fixtures/fleet-owned/world.ts")).href);
+const world = baseWorld();
+const group = world.scopes["t3code-claude-cccc.scope"];
+world.procs.push({ pid: 402, ppid: 400, start: 5302, cwd: "/work/main" });
+group.push(402);
+world.logs["events.chief.log"] += '{"sessionId":"other","key":"x:thread:other:y"}\n'.repeat(4_001);
+const host = writeHost(join(root, "worker"), world);
+const log = join(host.userdata, "logs/provider/events.chief.log");
+let fullReads = 0;
+setSessions();
+const fleet = await readFleet({
+  script, home: host.dir, now: Date.now(), redact: (v: string) => v,
+  env: { ...env, ...host.env, CLAUDE_SESSIONS_PROC: host.proc },
+  fsx: { ...realFs, read(path: string) {
+    if (path === log) fullReads++;
+    return realFs.read(path);
+  } },
+});
+const pids = fleet.t3Threads?.find((row) => row.threadId === CHIEF)?.pids ?? [];
+const matched = group.filter((pid: number) => pids.includes(pid)).length;
+console.log(`older session: ${matched} of ${group.length} processes on the chief thread, ${fullReads} full log reads`);
+if (fleet.census !== "ok" || matched !== group.length) problems.push("the chief thread lost a process");
+if (fullReads !== 1) problems.push("expected one full provider log read");
 
 if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.exit(1); }
 process.exit(0);
