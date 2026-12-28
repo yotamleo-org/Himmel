@@ -17,7 +17,7 @@ INV="$REPO_ROOT/scripts/vm/lib/inventory.sh"
 DIFF="$REPO_ROOT/scripts/vm/lib/invdiff.py"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/test-inventory.XXXXXX") || exit 1
 LA="t$$-a"; LB="t$$-b"; LC="t$$-c"; LD="t$$-d"; LE="t$$-e"
-trap 'rm -rf "$WORK" "/tmp/inv-$LA" "/tmp/inv-$LB" "/tmp/inv-$LC" "/tmp/inv-$LD" "/tmp/inv-$LE" "/tmp/inv-t$$-p-"* "${CAN:-}"' EXIT
+trap 'rm -rf "$WORK" "/tmp/inv-$LA" "/tmp/inv-$LB" "/tmp/inv-$LC" "/tmp/inv-$LD" "/tmp/inv-$LE" "${CAN:-}"' EXIT
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -128,8 +128,9 @@ stub() {
     { echo '#!/bin/sh'; [ "$#" -eq 0 ] || printf "echo '%s'\n" "$@"; } >"$dir/$tool"
     chmod +x "$dir/$tool"
 }
-pm_inv() { HOME="$FIXHOME" PATH="$WORK/pm/$1:$WORK/bin:$WORK/tools" bash "$INV" "$2" >"$WORK/inv-$2.out" 2>&1; }
-pm_diff() { INVDIFF_BASE=/tmp python3 "$DIFF" "$1" "$2" 2>&1; }
+PMOUT="$WORK/pm-out"
+pm_inv() { INV_BASE="$PMOUT" HOME="$FIXHOME" PATH="$WORK/pm/$1:$WORK/bin:$WORK/tools" bash "$INV" "$2" >"$WORK/inv-$2.out" 2>&1; }
+pm_diff() { INVDIFF_BASE="$PMOUT" python3 "$DIFF" "$1" "$2" 2>&1; }
 
 for pm in dpkg-query pacman; do
     p=""
@@ -179,19 +180,19 @@ else fail_case "T14 rc=$rc: $out"; fi
 stub arch-both pacman "bash 5.2-1"
 stub arch-both dpkg-query
 pm_inv arch-both "t$$-p-arch"; rc=$?
-if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "/tmp/inv-t$$-p-arch/pkgs.txt"; then
+if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "$PMOUT/inv-t$$-p-arch/pkgs.txt"; then
     pass "T16 an empty dpkg database beside pacman does not fail the inventory"
 else fail_case "T16 rc=$rc: $(cat "$WORK/inv-t$$-p-arch.out")"; fi
 stub two pacman "tool 1.0"
 stub two dpkg-query "installed bash 5.2-1"
 pm_inv two "t$$-p-two"; rc=$?
-if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "/tmp/inv-t$$-p-two/pkgs.txt" && grep -qx 'tool 1.0' "/tmp/inv-t$$-p-two/pkgs.txt"; then
+if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "$PMOUT/inv-t$$-p-two/pkgs.txt" && grep -qx 'tool 1.0' "$PMOUT/inv-t$$-p-two/pkgs.txt"; then
     pass "T19 where both tools list packages, both lists are recorded"
 else fail_case "T19 rc=$rc: $(cat "$WORK/inv-t$$-p-two.out")"; fi
 stub game dpkg-query "installed bash 5.2-1"
 printf '#!/bin/sh\nexit 1\n' >"$WORK/pm/game/pacman"; chmod +x "$WORK/pm/game/pacman"
 pm_inv game "t$$-p-game"; rc=$?
-if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "/tmp/inv-t$$-p-game/pkgs.txt"; then
+if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "$PMOUT/inv-t$$-p-game/pkgs.txt"; then
     pass "T17 a pacman that lists nothing does not displace dpkg-query"
 else fail_case "T17 rc=$rc: $(cat "$WORK/inv-t$$-p-game.out")"; fi
 fi
