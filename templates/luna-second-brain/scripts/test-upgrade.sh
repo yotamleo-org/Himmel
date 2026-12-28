@@ -1515,6 +1515,7 @@ case "$dry|$out" in
     *) fail "T71 both the plan and the note name the only addition" "$dry | $out" ;;
 esac
 assert_eq "T71 base-less vault receives the Retrieval Routing section" "1" "$(rr_count "$V/_CLAUDE.md")"
+assert_eq "T71 routing migration saves the template for the next merge" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *route-body-2*) pass "T71 the section body arrived" ;; *) fail "T71 the section body arrived" "body missing" ;; esac
 assert_eq "T71 the vault's own title line survives" "# My Own Vault Title" "$(head -n 1 "$V/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *identity-body*) pass "T71 existing vault sections survive" ;; *) fail "T71 existing vault sections survive" "identity section lost" ;; esac
@@ -1851,16 +1852,62 @@ T="$TMP/t86-tmpl"; V="$TMP/t86-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"
 nb_new > "$T/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
 t86_mine=$(sha_of "$V/_CLAUDE.md")
 dry=$(run_upgrade --dry-run 2>&1)
-case "$dry" in *"MERGE-3WAY"*"_CLAUDE.md (NOT merged"*"$T/_CLAUDE.md"*) pass "T86 the plan says the template changes were not merged" ;; *) fail "T86 the plan says the template changes were not merged" "got: $dry" ;; esac
+assert_eq "T86 a preview writes no base" MISSING "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$dry" in *"your text is kept"*"save the template for the next upgrade"*) pass "T86 plan explains automatic recovery" ;; *) fail "T86 missing plan" "$dry" ;; esac
 out=$(run_upgrade --yes 2>&1); rc=$?
 assert_eq "T86 base-less upgrade rc" "0" "$rc"
 assert_eq "T86 the vault's _CLAUDE.md is kept" "$t86_mine" "$(sha_of "$V/_CLAUDE.md")"
-case "$out" in *"could not be merged into your _CLAUDE.md"*"$T/_CLAUDE.md"*) pass "T86 the run says so and names the new template" ;; *) fail "T86 the run says so and names the new template" "got: $out" ;; esac
-assert_eq "T86 no base is recorded" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+assert_eq "T86 saves the template, without user edits" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 case "$out" in
-    *"create $V/.vault-template.base"*"copy $T/_CLAUDE.md to $V/.vault-template.base/_CLAUDE.md"*) pass "T86 recovery creates the missing directory before copying the template" ;;
-    *) fail "T86 missing recovery instructions" "$out" ;;
+    *"copy $T/_CLAUDE.md"*) fail "T86 manual copy requested" "$out" ;;
+    *"could not be merged into your _CLAUDE.md"*"Saved $T/_CLAUDE.md as the base for the next upgrade"*) pass "T86 run reports the skipped changes and saved base" ;;
+    *) fail "T86 missing recovery result" "$out" ;;
 esac
+ver "$T" "1.1.0"
+nb_new | sed 's/Operating Manual/New Manual/' > "$T/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T86 second upgrade merges automatically" 0 "$rc"
+assert_eq "T86 second upgrade keeps all local changes and takes the new line" "$({ nb_old | sed 's/Operating Manual/New Manual/'; printf '\nMY-OWN-LINE\n'; })" "$(cat "$V/_CLAUDE.md")"
+assert_eq "T86 second upgrade advances the base" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+V="$TMP/t86-blocked"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_old > "$V/_CLAUDE.md"; touch "$V/.vault-template.base"
+t86_stamp=$(sha_of "$V/.vault-template.json")
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T86 blocked base write fails the upgrade" 1 "$rc"
+assert_eq "T86 blocked base leaves version retryable" "$t86_stamp" "$(sha_of "$V/.vault-template.json")"
+case "$out" in *"Saved $T/_CLAUDE.md"*) fail "T86 falsely reported a saved base" "$out" ;; *) pass "T86 no false success on failure" ;; esac
+
+V="$TMP/t86-routing"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+printf '## Retrieval Routing\nroute-body\n\n## Tooling\nother template text\n' > "$T/_CLAUDE.md"
+printf '# Local manual\n\n## Tooling\nmy own text\n' > "$V/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1
+assert_eq "T86 routing ends at the next heading without a divider" 1 "$(grep -c '^## Tooling' "$V/_CLAUDE.md")"
+assert_eq "T86 only the routing body is added" 'my own text
+route-body' "$(grep -E 'text|route-body' "$V/_CLAUDE.md")"
+
+V="$TMP/t86-race"; mkdir -p "$V" "$TMP/t86-bin"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_old > "$V/_CLAUDE.md"
+t86_compared=$(sha_of "$T/_CLAUDE.md")
+cat > "$TMP/t86-bin/git" <<'STUB'
+#!/bin/sh
+"$REAL_GIT" "$@" || exit $?
+if [ "$1" = merge-file ]; then
+    if [ -f "$PREVIEW_MARKER" ]; then printf 'later edit\n' >> "$EDIT_TARGET"; fi
+    touch "$PREVIEW_MARKER"
+fi
+STUB
+chmod +x "$TMP/t86-bin/git"
+REAL_GIT="$(command -v git)" PREVIEW_MARKER="$TMP/t86-template-preview" EDIT_TARGET="$T/_CLAUDE.md" PATH="$TMP/t86-bin:$PATH" run_upgrade --yes >/dev/null 2>&1
+assert_eq "T86 template changed after the comparison" 'later edit' "$(tail -1 "$T/_CLAUDE.md")"
+assert_eq "T86 the later edit never enters the saved base" "$t86_compared" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+T="$TMP/t86-saving-tmpl"; V="$TMP/t86-saving"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
+mkdir -p "$V"; stamp_vault "$V" "0.1.0"; rr_old "$V/_CLAUDE.md"
+REAL_GIT="$(command -v git)" PREVIEW_MARKER="$TMP/t86-vault-preview" EDIT_TARGET="$V/_CLAUDE.md" PATH="$TMP/t86-bin:$PATH" run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T86 an edit during routing stops the upgrade" 1 "$rc"
+assert_eq "T86 the owner's save survives" 'later edit' "$(tail -1 "$V/_CLAUDE.md")"
+assert_eq "T86 a skipped migration records no base" MISSING "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
 
 T="$TMP/t87-tmpl"; V="$TMP/t87-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
 nb_new > "$T/_CLAUDE.md"; nb_new > "$V/_CLAUDE.md"
