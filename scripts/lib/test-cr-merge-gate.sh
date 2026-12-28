@@ -1163,6 +1163,7 @@ cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"o
 export GH_STUB_BRANCH=feat/x GH_STUB_BASE=$MF_B GH_STUB_HEAD=$MF_T
 mf_record() { mkdir -p "$TMP/repo/.git/cr-review-rounds/feat"; printf '%s\n' "$1" > "$TMP/repo/.git/cr-review-rounds/feat/x.head"; }
 mf_record "$MF_R"
+git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
 led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)"
 g_lineage openai gpt-6.2-sol
 rg Wm-carried-review-go 0
