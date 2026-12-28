@@ -115,6 +115,11 @@ row "red suite: exit 1" rc_is 1
 row "red suite: it is reported by name" has "$ALERTS" "fail daily-suites 1 red: test-one.sh"
 row "red suite: it is kept as red" verdict_is scripts/a/test-one.sh red
 
+printf '[PASS] scripts/a/test-one.sh (1s)\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
+RUNNER_RC=1 run_job run --runner "$runner" --ticket TEST-1
+row "runner ends red with only green lines: exit 2" rc_is 2
+row "runner ends red with only green lines: it is reported, not cleared" has "$ALERTS" "fail daily-suites the runner ended with 1 and named no red suite"
+
 printf 'no machine\n[PASS] scripts/a/test-one.sh (1s)\n' >"$RUNNER_OUT"
 RUNNER_RC=125 run_job run --runner "$runner" --ticket TEST-1
 row "broken runner: exit 2" rc_is 2

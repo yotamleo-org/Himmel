@@ -125,6 +125,7 @@ run_locked() {
     reason=""
     [ "${#red[@]}" -eq 0 ] || reason="${#red[@]} red: $(short_names "${red[@]}")"
     [ "${#missing[@]}" -eq 0 ] || reason="${reason:+$reason; }${#missing[@]} without a result (runner exit $rc): $(short_names "${missing[@]}")"
+    [ -n "$reason" ] || [ "$rc" = 0 ] || reason="the runner ended with $rc and named no red suite"
     if [ -z "$reason" ]; then
         echo "daily-suites: ${#suites[@]} suites green at $sha"
         alert clear daily-suites
