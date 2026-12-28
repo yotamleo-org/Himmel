@@ -986,7 +986,7 @@ assert_rc 0 "fully trusted worktree dispatches" "16b rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then pass "codex invoked when hooks are trusted"; else fail "16b codex not invoked"; fi
 
 : > "$LOG"
-trust_config "$TRUST_WT" 3
+trust_config "$TRUST_WT" - - "pre_tool_use:3:0"
 run_trust "$TRUST_WT"
 assert_rc 2 "a single untrusted PreToolUse hook refuses" "16c rc=$RC out=$OUT"
 case "$OUT" in *"pre_tool_use:3:0"*) pass "refusal names the missing hook key";; *) fail "16c out: $OUT";; esac
