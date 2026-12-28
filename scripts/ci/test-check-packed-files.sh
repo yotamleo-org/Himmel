@@ -349,7 +349,7 @@ print("".join(random.choice("BCDFGHJKLMNPQRSTVWXZ") + random.choice("23456789") 
   text_check 1 "no pair of lines is cut in two" "streams, 5000 finds"
   python3 -I -c 'import base64, random
 random.seed(13811)
-name = "PRIV" + "ATE KEY-----"
+name = "PRIVATE KEY-----"
 for _ in range(40):
     print("-----BEGIN " + name, base64.encodebytes(random.getrandbits(56000).to_bytes(7000, "big")).decode() + "-----END " + name, sep="\n")' > "$d/a.txt"
   text_check 1 "no block of 9,500 bytes is cut in two" "streams, 40 finds"
