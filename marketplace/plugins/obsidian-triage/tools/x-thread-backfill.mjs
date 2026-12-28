@@ -8,12 +8,12 @@
  * _media and _synthesis are skipped).
  *
  * Usage:
- *   node x-thread-backfill.mjs --vault <dir> [--apply] [--limit N] [--resume-after <rel path>]
+ *   node x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]
  *
  * Default is a dry run: it fetches and reports, and writes NOTHING. --apply
  * writes, and only inside Clippings/ of the given --vault.
  *
- * Per clip it prints  <rel path>\t<verdict>\t<chars>  with verdict one of
+ * Per clip it prints <rel path>\t<verdict>\t<chars>  with verdict one of
  *   adds-text    the thread holds text the clip lacks (chars = how much)
  *   no-new-text  fetched fine, nothing to add (also: already applied)
  *                A clip still flagged needs_thread whose post the endpoint
@@ -42,7 +42,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { rethreadClip } from "./fxtwitter-enrich.mjs";
+import { rethreadClip, followClip } from "./fxtwitter-enrich.mjs";
 
 const SKIP_DIRS = new Set(["_media", "_synthesis"]);
 const walkErrors = [];
@@ -62,20 +62,22 @@ function findAllClips(dir, out = []) {
 
 function usage(code) {
   const out = code === 0 ? console.log : console.error;
-  out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--limit N] [--resume-after <rel path>]");
-  out("Re-fetches the thread of every X clip in <dir>/Clippings and keeps the author's");
-  out("self-thread under `## Thread`. Dry run unless --apply. 1 request/clip at 1 s:");
-  out("about 25 minutes for 1383 clips. Resume with --resume-after <last printed path>.");
+  out("Usage: x-thread-backfill.mjs --vault <dir> [--apply] [--parents|--follow] [--limit N] [--resume-after <rel path>]");
+  out("Dry run unless --apply. By default capture the author's continuation under ## Thread (one request per clip at 1 s: about 25 minutes for 1383 clips).");
+  out("--parents fills ## In reply to with up to three parents. --follow adds the author's linked posts too.");
+  out("Both modes make up to six requests per clip. Resume with --resume-after <last printed path>.");
   process.exit(code);
 }
 
-const args = { vault: null, apply: false, limit: 0, resumeAfter: null };
+const args = { vault: null, apply: false, limit: 0, resumeAfter: null, parents: false, follow: false };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--vault") args.vault = argv[++i];
   else if (a === "--apply") args.apply = true;
   else if (a === "--dry-run") args.apply = false;
+  else if (a === "--parents") args.parents = true;
+  else if (a === "--follow") args.follow = true;
   else if (a === "--limit") {
     const v = argv[++i] || "";
     if (!/^[1-9][0-9]*$/.test(v)) { console.error(`--limit needs a positive integer, got '${v}'`); usage(1); }
@@ -89,7 +91,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "-h" || a === "--help") usage(0);
   else { console.error(`unknown arg: ${a}`); usage(1); }
 }
-if (!args.vault) usage(1);
+if (!args.vault || (args.parents && args.follow)) usage(1);
 if (!existsSync(args.vault)) { console.error(`x-thread-backfill: vault not found: ${args.vault}`); process.exit(1); }
 
 if (!existsSync(join(args.vault, "Clippings"))) { console.error(`x-thread-backfill: no Clippings/ dir under ${args.vault}`); process.exit(1); }
@@ -106,7 +108,9 @@ for (const { p: clip, rel } of clips) {
   if (args.limit > 0 && done >= args.limit) break;
   let res;
   try {
-    res = await rethreadClip(clip, args.vault, args.apply);
+    res = args.parents || args.follow
+      ? await followClip(clip, args.vault, args.apply, { links: args.follow })
+      : await rethreadClip(clip, args.vault, args.apply);
   } catch (e) {
     res = { kind: args.apply ? "write-failed" : "fetch-failed", chars: 0, message: `${rel} -- ${e.message}` };
   }

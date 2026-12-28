@@ -234,7 +234,7 @@ function cappedByUs(env: Env): Set<string> {
 
 function recordOoms(o: Options, state: State, infos: Map<string, Info>, now: number) {
   const seen = (state.seen ??= new Set());
-  const ooms = (o.journal ?? readJournal)(state.since ?? now - INTERVAL_MS * 2);
+  const ooms = (o.journal ?? readJournal)(state.since!);
   if (ooms === null) return;
   state.since = now - INTERVAL_MS * 2;
   for (const e of ooms) {
@@ -247,7 +247,8 @@ function recordOoms(o: Options, state: State, infos: Map<string, Info>, now: num
 
 export async function tick(o: Options): Promise<void> {
   const state = (o.state ??= {});
-  const fleet = (await o.fleet()) as { t3Tree?: { nodes?: Node[] } | null; t3Threads?: { threadId: string; pids: number[]; sharedPids?: number[] }[] | null } | null;
+  state.since ??= Date.now() - INTERVAL_MS * 2;
+  const fleet =(await o.fleet()) as { t3Tree?: { nodes?: Node[] } | null; t3Threads?: { threadId: string; pids: number[]; sharedPids?: number[] }[] | null } | null;
   const chiefs = readChiefs(o.env);
   const nodeList = fleet?.t3Tree?.nodes;
   const threadList = fleet?.t3Threads;

@@ -69,7 +69,7 @@ tick() {
         PMR_PRIMARY="$C/primary" PMR_STATE="$C/state" PMR_NOW="$2" PMR_LOAD=0 PMR_NO_CAP=1 \
         PMR_ALERT="$WORK/alert-stub.sh" PMR_REINDEX_LOCK="$C/reindex.lock" PMR_LAG="$WORK/lag-stub.py" \
         QMD_CONFIG_DIR="$WORK/cfg" INDEX_PATH="$WORK/cache/index.sqlite" HOME="$WORK" \
-        HIMMEL_FLOW_RUNS_LEDGER="$C/flow.jsonl" \
+        HIMMEL_FLOW_RUNS_LEDGER="$C/flow.jsonl" PMR_CRONTAB=true \
         bash -c 'PMR_ARMED_PID=$$; export PMR_ARMED_PID; bash "$@"; rc=$?; exit "$rc"' runner "$1" --halves both > "$C/last.out" 2>&1
 }
 nruns() { grep -c . "$C/$1.runs"; }

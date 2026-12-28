@@ -158,6 +158,83 @@ pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scr
 STUB_BODY="$COV" pw_run full
 contains "17b a double-quoted case arm flag is seen" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
 
+PW_STAND_IN='#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncat > gh <<EOF\ncase x in\n  *"--state open"*) ;;\nesac\nEOF\n'
+pw_w scripts/cr/panel-first-pass.sh "$PW_STAND_IN"; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a flag in a stand-in the script writes into a file is not its own" "$out" "[PASS] 17b. modified-script wiring"
+pw_w scripts/cr/panel-first-pass.sh "${PW_STAND_IN}case x in\n  --shadow-log) shift ;;\nesac\n"; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a real flag beside a written stand-in still FAILs" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+notcontains "17b the stand-in's flag is not named beside the real one" "$out" "adds --state"
+pw_w scripts/cr/panel-first-pass.sh '#!/usr/bin/env bash\nset -u\npython3 -I scripts/cr/prefilter-rerank.py --model m\ncat > gh <<EOF\ncase x in\n  --shadow-log) shift ;;\nesac\n'; pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a here-document that never closes hides nothing" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+cat > "$PW_SEED/scripts/cr/panel-first-pass.sh" <<'FIXTURE'
+#!/usr/bin/env bash
+set -u
+python3 -I scripts/cr/prefilter-rerank.py --model m
+cat > gh <<EOF
+$(case x in
+  --shadow-log) echo y ;;
+esac)
+EOF
+FIXTURE
+pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a flag the script itself runs inside a here-document still counts" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+cat > "$PW_SEED/scripts/cr/panel-first-pass.sh" <<'FIXTURE'
+#!/usr/bin/env bash
+set -u
+python3 -I scripts/cr/prefilter-rerank.py --model m
+cat > gh <<'EOF-GH'
+case x in
+  --state) $(shift) ;;
+esac
+EOF-GH
+FIXTURE
+pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a quoted stand-in with a dashed end word is not the script's own" "$out" "[PASS] 17b. modified-script wiring"
+cat > "$PW_SEED/scripts/cr/panel-first-pass.sh" <<'FIXTURE'
+#!/usr/bin/env bash
+set -u
+python3 -I scripts/cr/prefilter-rerank.py --model m
+bash <<'EOF' > >(tee "$log")
+case x in
+  --shadow-log) shift ;;
+esac
+EOF
+FIXTURE
+pw_pr
+STUB_BODY="$COV" pw_run full
+contains "17b a here-document bash runs beside a process substitution still counts" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+for opener in "<<'RUN' >\"\$log\" && cat \"\$log\"" "<<'RUN' >\"\$log\" && cat <<'END' >note"; do
+    printf '%s\n' '#!/usr/bin/env bash' 'set -u' 'python3 -I scripts/cr/prefilter-rerank.py --model m' "bash $opener" \
+        'case x in' '  --shadow-log) shift ;;' 'esac' RUN >"$PW_SEED/scripts/cr/panel-first-pass.sh"
+    case "$opener" in *END*) printf '%s\n' text END >>"$PW_SEED/scripts/cr/panel-first-pass.sh" ;; esac
+    pw_pr
+    STUB_BODY="$COV" pw_run full
+    contains "17b a here-document bash runs counts beside a later cat: $opener" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+done
+for line in "bash -s -- \"\$(cat ids)\" <<'RUN' >\"\$log\"" "cat <<<\"\$x\" >note; bash <<'RUN'"; do
+    printf '%s\n' '#!/usr/bin/env bash' 'set -u' 'python3 -I scripts/cr/prefilter-rerank.py --model m' "$line" \
+        'case x in' '  --shadow-log) shift ;;' 'esac' RUN >"$PW_SEED/scripts/cr/panel-first-pass.sh"
+    pw_pr
+    STUB_BODY="$COV" pw_run full
+    contains "17b a here-document bash runs counts when a cat only feeds its line: $line" "$out" "scripts/cr/panel-first-pass.sh adds --shadow-log"
+done
+PW_REAL_AWK=$(command -v awk)
+export PW_REAL_AWK
+mkdir -p "$tmp/awkshim"
+cat > "$tmp/awkshim/awk" <<'SHIM'
+#!/usr/bin/env bash
+case "$1" in *"held[++n]"*) exit 2 ;; esac
+exec "$PW_REAL_AWK" "$@"
+SHIM
+chmod +x "$tmp/awkshim/awk"
+PATH="$tmp/awkshim:$PATH" STUB_BODY="$COV" pw_run full
+contains "17b a failing here-document filter FAILs, never PASSes" "$out" "scripts/cr/panel-first-pass.sh: cannot read its diff against the merge-base"
+
 pw_plain; pw_pr
 STUB_BODY="$COV" pw_run full
 notcontains "7b a PR owing no proof prints nothing" "$out" "] 7b."
