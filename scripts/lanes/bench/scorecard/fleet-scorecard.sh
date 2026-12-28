@@ -27,6 +27,7 @@ import json
 import os
 import re
 import statistics
+import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
 
