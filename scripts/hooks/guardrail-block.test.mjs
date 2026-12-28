@@ -7,7 +7,7 @@ import { join, dirname, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
-import { install as installStatusData, statusDetail, sanitizedGitEnv, findPackOffset, readObject, readHeadBlob, applyDelta, readHeadOid } from './guardrail-block.mjs';
+import { statusDetail, sanitizedGitEnv, findPackOffset, readObject, readHeadBlob, applyDelta, readHeadOid } from './guardrail-block.mjs';
 
 const SANDBOX_HOME = makeTmpDir('gblock-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: join(SANDBOX_HOME, '.gitconfig') });
@@ -79,11 +79,6 @@ function runCode(args, ctx) {
   }
 }
 
-function backups(ctx) {
-  const name = 'settings.json.';
-  return readdirSync(ctx.dir).filter((entry) => entry.startsWith(name) && entry.includes('.bak'));
-}
-
 function preToolUse(data) {
   return data.hooks?.PreToolUse ?? [];
 }
@@ -92,16 +87,25 @@ function hooks(data) {
   return preToolUse(data).flatMap((group) => group.hooks ?? []);
 }
 
-function wrappedHooks(data) {
-  return hooks(data).filter((hook) => hook.command?.includes('guardrail-skip-in-himmel.js'));
+function installStatusData(data, { nodePath, bashPath, himmelRepo }) {
+  const lib = join(HERE, '..', 'lib', 'wire-pretooluse-hooks.sh');
+  const specs = JSON.parse(execFileSync('bash', [lib, '--print-trio', himmelRepo, '--node', nodePath, '--bash', bashPath], { encoding: 'utf8' }));
+  data.hooks = data.hooks || {};
+  const groups = data.hooks.PreToolUse || [];
+  for (const spec of specs) {
+    let group = groups.find((g) => g.matcher === spec.stanza.matcher);
+    if (!group) { group = { matcher: spec.stanza.matcher, hooks: [] }; groups.push(group); }
+    group.hooks = group.hooks.filter((h) => !(h.command.includes('guardrail-skip-in-himmel.js') && h.command.includes(`${spec.name}.sh`)));
+    group.hooks.push({ type: 'command', command: spec.cmd });
+  }
+  data.hooks.PreToolUse = groups;
+  return data;
 }
 
-function foreignHooks(data) {
-  return hooks(data).filter((hook) => !hook.command?.includes('guardrail-skip-in-himmel.js'));
-}
-
-function install(ctx, stamp = '1000') {
-  return run(['install', '--node', NODE, '--bash', BASH, '--stamp', stamp], ctx);
+function install(ctx) {
+  const data = fs.existsSync(ctx.settings) ? JSON.parse(fs.readFileSync(ctx.settings, 'utf8') || '{}') : {};
+  mkdirSync(dirname(ctx.settings), { recursive: true });
+  fs.writeFileSync(ctx.settings, `${JSON.stringify(installStatusData(data, { nodePath: NODE, bashPath: BASH, himmelRepo: ctx.repo }), null, 2)}\n`);
 }
 
 function writeHookStubs(ctx, { wrapper = true, basenames = GUARDS.map(([basename]) => basename) } = {}) {
@@ -199,24 +203,6 @@ function ownedCommand({ ctx, basename, nodePath = NODE, bashPath = BASH }) {
   return `GUARDRAIL_BASH=${JSON.stringify(bashPath)} ${JSON.stringify(nodePath)} ${JSON.stringify(wrapper)} ${JSON.stringify(script)}`;
 }
 
-function assertThreeWrapped(data) {
-  assert.equal(wrappedHooks(data).length, 3);
-  for (const [basename, matcher] of GUARDS) {
-    const group = preToolUse(data).find((candidate) => candidate.matcher === matcher && (candidate.hooks ?? []).some((hook) => hook.command?.includes(basename)));
-    assert.ok(group, `missing matcher group for ${basename}`);
-    const matches = wrappedHooks(data).filter((hook) => hook.command.includes(basename));
-    assert.equal(matches.length, 1, `${basename} should appear exactly once`);
-  }
-}
-
-function assertBakedPaths(data) {
-  for (const hook of wrappedHooks(data)) {
-    assert.ok(hook.command.includes(JSON.stringify(NODE)), 'node path baked into command');
-    assert.ok(hook.command.includes(JSON.stringify(BASH)), 'bash path baked into command');
-    assert.ok(hook.command.includes('guardrail-skip-in-himmel.js'), 'wrapper path baked into command');
-  }
-}
-
 function realShapedFixture() {
   return {
     hooks: {
@@ -231,151 +217,15 @@ function realShapedFixture() {
   };
 }
 
-function staleFixture() {
-  return {
-    hooks: {
-      PreToolUse: [
-        {
-          matcher: 'Bash',
-          hooks: [
-            { type: 'command', command: 'bash scripts/hooks/rtk-hook-guard.sh' },
-            { type: 'command', command: 'GUARDRAIL_BASH="C:/old/bash.exe" "C:/Program Files/nodejs/node.exe" "C:/Users/example/.claude/hooks/guardrail-skip-in-himmel.js" "C:/Users/example/.claude/hooks/auto-approve-safe-bash.sh"' },
-            { type: 'command', command: 'GUARDRAIL_BASH="C:/old/bash.exe" "C:/Program Files/nodejs/node.exe" "C:/Users/example/.claude/hooks/guardrail-skip-in-himmel.js" "C:/Users/example/.claude/hooks/auto-approve-safe-bash.sh"' },
-          ],
-        },
-        {
-          matcher: 'Edit|Write|MultiEdit|NotebookEdit',
-          hooks: [{ type: 'command', command: 'GUARDRAIL_BASH="C:/old/bash.exe" "C:/Program Files/nodejs/node.exe" "C:/Users/example/.claude/hooks/guardrail-skip-in-himmel.js" "C:/Users/example/.claude/hooks/block-edit-on-main.sh"' }],
-        },
-        {
-          matcher: 'Bash|PowerShell|Read|Grep',
-          hooks: [{ type: 'command', command: 'GUARDRAIL_BASH="C:/old/bash.exe" "C:/Program Files/nodejs/node.exe" "C:/Users/example/.claude/hooks/guardrail-skip-in-himmel.js" "C:/Users/example/.claude/hooks/block-read-secrets.sh"' }],
-        },
-      ],
-    },
-  };
-}
-
-test('install into empty settings creates exactly three wrapped matcher entries', () => {
+test('the manual user-layer writers are refused as unknown verbs and write nothing', () => {
   const ctx = work();
   writeJson(ctx.settings, {});
-
-  install(ctx);
-  const data = readJson(ctx.settings);
-
-  assertThreeWrapped(data);
-  assertBakedPaths(data);
-  assert.deepEqual(backups(ctx), ['settings.json.1000.bak']);
-});
-
-test('real-shaped fixture preserves foreign hooks and session hooks while adding three wrapped entries', () => {
-  const ctx = work();
-  writeJson(ctx.settings, realShapedFixture());
-
-  install(ctx);
-  const data = readJson(ctx.settings);
-
-  assertThreeWrapped(data);
-  assert.equal(foreignHooks(data).length, 3);
-  assert.ok(foreignHooks(data).some((hook) => hook.command.includes('rtk-hook-guard.sh')));
-  assert.ok(foreignHooks(data).some((hook) => hook.command.includes('foreign-user-hook')));
-  assert.equal(data.hooks.SessionEnd.length, 1);
-  assert.equal(data.hooks.SessionStart.length, 1);
-});
-
-test('stale wrapped paths are rewritten in place without duplicates and foreign hooks remain', () => {
-  const ctx = work();
-  writeJson(ctx.settings, staleFixture());
-
-  install(ctx);
-  const text = readFileSync(ctx.settings, 'utf8');
-  const data = JSON.parse(text);
-
-  assertThreeWrapped(data);
-  assertBakedPaths(data);
-  assert.equal(foreignHooks(data).length, 1);
-  assert.ok(foreignHooks(data)[0].command.includes('rtk-hook-guard.sh'));
-  assert.equal(text.includes('C:/Users/example/.claude/hooks'), false);
-  assert.equal(text.includes('C:/old/bash.exe'), false);
-  assert.equal(text.includes('C:/Program Files/nodejs/node.exe'), false);
-});
-
-test('idempotent install with already-correct paths writes nothing and creates no backup', () => {
-  const ctx = work();
-  writeJson(ctx.settings, {});
-  install(ctx, 'first');
-  for (const backup of backups(ctx)) {
-    assert.ok(backup.includes('first'));
+  for (const verb of ['install', 'global', 'remove', 'project']) {
+    const result = runCode([verb], ctx);
+    assert.notEqual(result.code, 0, verb);
+    assert.match(result.stderr, /usage: guardrail-block\.mjs detect\|status/);
   }
-  const before = readFileSync(ctx.settings, 'utf8');
-  const mtimeBefore = statSync(ctx.settings).mtimeMs;
-
-  const out = install(ctx, 'second');
-  const after = readFileSync(ctx.settings, 'utf8');
-
-  assert.match(out, /no changes/);
-  assert.equal(after, before);
-  assert.equal(statSync(ctx.settings).mtimeMs, mtimeBefore);
-  assert.deepEqual(backups(ctx), ['settings.json.first.bak']);
-  assertThreeWrapped(readJson(ctx.settings));
-});
-
-test('partial block with one wrapped hook is repaired to exactly three', () => {
-  const ctx = work();
-  writeJson(ctx.settings, {
-    hooks: {
-      PreToolUse: [
-        { matcher: 'Bash', hooks: [{ type: 'command', command: 'GUARDRAIL_BASH="/old/bash" "/old/node" "/old/guardrail-skip-in-himmel.js" "/old/auto-approve-safe-bash.sh"' }] },
-      ],
-    },
-  });
-
-  install(ctx);
-  assertThreeWrapped(readJson(ctx.settings));
-});
-
-test('remove deletes wrapper hooks only, preserving foreign hooks and non-empty groups', () => {
-  const ctx = work();
-  writeJson(ctx.settings, staleFixture());
-  install(ctx, 'install');
-
-  run(['remove', '--stamp', 'remove'], ctx);
-  const data = readJson(ctx.settings);
-
-  assert.equal(wrappedHooks(data).length, 0);
-  assert.equal(foreignHooks(data).length, 1);
-  assert.ok(foreignHooks(data)[0].command.includes('rtk-hook-guard.sh'));
-  assert.equal(preToolUse(data).length, 1, 'empty matcher groups are garbage-collected');
-});
-
-test('malformed input aborts without changing the original or creating backups', () => {
-  const ctx = work();
-  writeFileSync(ctx.settings, '{not json');
-
-  const result = runCode(['install', '--node', NODE, '--bash', BASH, '--stamp', 'bad'], ctx);
-
-  assert.notEqual(result.code, 0);
-  assert.equal(readFileSync(ctx.settings, 'utf8'), '{not json');
-  assert.deepEqual(backups(ctx), []);
-});
-
-test('detect reports project when absent and global when wrapped entries are present', () => {
-  const ctx = work();
-  writeJson(ctx.settings, realShapedFixture());
-
-  assert.equal(run(['detect'], ctx), 'project\n');
-  install(ctx);
-  assert.equal(run(['detect'], ctx), 'global\n');
-});
-
-test('global and project aliases install and remove for setup-hooks', () => {
-  const ctx = work();
-  writeJson(ctx.settings, {});
-
-  run(['global', '--node', NODE, '--bash', BASH, '--stamp', 'global'], ctx);
-  assert.equal(run(['detect'], ctx), 'global\n');
-  run(['project', '--stamp', 'project'], ctx);
-  assert.equal(run(['detect'], ctx), 'project\n');
+  assert.equal(readFileSync(ctx.settings, 'utf8'), '{}\n');
 });
 
 test('status --json after a full install reports complete=true with all three hooks present and resolving', () => {
@@ -448,7 +298,7 @@ test('status --json with a dead baked bash path reports bashResolves=false on ev
   writeHookStubs(ctx);
   const deadBash = join(ctx.dir, 'nonexistent-bash.exe');
 
-  run(['install', '--node', NODE, '--bash', deadBash, '--stamp', 'deadbash'], ctx);
+  writeJson(ctx.settings, installStatusData({}, { nodePath: NODE, bashPath: deadBash, himmelRepo: ctx.repo }));
   const out = JSON.parse(run(['status', '--json'], ctx));
 
   assert.equal(out.mode, 'global');
@@ -696,13 +546,13 @@ test('status --json with a dead script path on one hook reports that hook alone 
   assert.equal(byBasename['block-read-secrets.sh'].scriptResolves, true);
 });
 
-test('plain status output is unchanged by the --json addition (himmel-update.sh parses this line)', () => {
+test('plain status output is unchanged by the --json addition ', () => {
   const ctx = work();
   writeJson(ctx.settings, {});
   writeHookStubs(ctx);
   install(ctx);
 
-  assert.equal(run(['status'], ctx), 'guardrail-mode=global node-resolves=yes\n');
+  assert.equal(run(['status'], ctx), 'mode=global node-resolves=yes\n');
 });
 
 test('status --json: with HIMMEL_REPO set, anchor.source is "HIMMEL_REPO" and anchor.repo is the resolved env value', () => {

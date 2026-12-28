@@ -213,7 +213,6 @@ assert_contains "abort: advisory step (update_codex) still ran after chain failu
 assert_contains "abort: advisory step (rewire_statusline) still ran after chain failure" "statusLine re-wire" "$out"
 assert_contains "abort: advisory step (report_plugin_gap) still ran after chain failure" "plugin install-state" "$out"
 assert_contains "abort: advisory step (reconcile_plugins) still ran after chain failure" "lean plugin-set reconcile" "$out"
-assert_contains "abort: advisory step (report_guardrail_block) still ran after chain failure" "guardrail-mode block" "$out"
 assert_contains "abort: advisory step (report_cadence_stale) still ran after chain failure" "pipeline-cadence runners are STALE" "$out"
 
 echo "Test 4: --check -> prints the status table, mutates nothing (repo or ~/.claude)"

@@ -80,24 +80,24 @@ git -C "$repoU" config remote.origin.uploadpack "$tmp/h-uploadpack.sh"
 git -C "$repoU" ls-remote origin >/dev/null 2>&1
 check "H1.unreg control: a direct ls-remote runs the origin transport" "$([ -e "$h_marker_up" ] && echo ran || echo not-run)" "ran"
 rm -f "$h_marker_up"
-reg_h="$tmp/reg-h.json"; printf '{"repos":{"repoH":{"path":"%s"},"repoA":{"path":"%s"}}}\n' "$repoH" "$repoA" > "$reg_h"
-HANDOVER_REGISTRY="$reg_h" dry42 "$repoH/.claude/worktrees/feat+h-only-origin"
+given_scopes "$repoH" "$repoA"
+dry42 "$repoH/.claude/worktrees/feat+h-only-origin"
 check "H1 a branch only on origin: refused (rc 2)" "$rc42" "2"
 contains "H1 the hint names worktree.sh resume" "$out42" "bash scripts/worktree.sh resume feat/h-only-origin"
-HANDOVER_REGISTRY="$reg_h" dry42 "$repoH/.claude/worktrees/feat+h-nowhere"
+dry42 "$repoH/.claude/worktrees/feat+h-nowhere"
 contains "H1.none a branch nowhere: the hint still names new" "$out42" "bash scripts/worktree.sh new feat/h-nowhere --no-prune"
-HANDOVER_REGISTRY="$reg_h" dry42 "$repoU/.claude/worktrees/feat+h-unreg"
+dry42 "$repoU/.claude/worktrees/feat+h-unreg"
 check "H1.unreg an unregistered repo: refused (rc 2)" "$rc42" "2"
 contains "H1.unreg the hint is the old one" "$out42" "bash scripts/worktree.sh new feat/h-unreg --no-prune"
 check "H1.unreg the repo's own scripts/worktree.sh was never run" "$([ -e "$h_marker" ] && echo ran || echo not-run)" "not-run"
 check "H1.unreg the unverified repo's origin transport never ran" "$([ -e "$h_marker_up" ] && echo ran || echo not-run)" "not-run"
 git -C "$repoH" remote set-url origin "$tmp/h-no-such-origin.git"
-HANDOVER_REGISTRY="$reg_h" dry42 "$repoH/.claude/worktrees/feat+h-only-origin"
+dry42 "$repoH/.claude/worktrees/feat+h-only-origin"
 contains "H1.unk origin unreachable: the hint names resume" "$out42" "bash scripts/worktree.sh resume feat/h-only-origin"
 contains "H1.unk and says origin could not be reached" "$out42" "origin could not be reached"
 git -C "$repoA" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$repoA" branch -q feat/h-adopt
-HANDOVER_REGISTRY="$reg_h" dry42 "$repoA/.claude/worktrees/feat+h-adopt"
+dry42 "$repoA/.claude/worktrees/feat+h-adopt"
 contains "H1.adopt an adopter repo: the hint names _new-worktree.sh --resume" "$out42" "_new-worktree.sh feat/h-adopt --resume --no-install"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$repo42/.claude/worktrees/feat+missing-42" > "$tmp/c42-doc.md"
 d42="$tmp/c42"; mk_launch_stubs "$d42" "PROJ-42-real"
@@ -528,27 +528,28 @@ git -C "$adopter47" init -q
 git -C "$adopter47" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$adopter47" worktree add -q -b fix/adopter-47 "$adopter47/.claude/worktrees/fix+adopter-47"
 wt47="$adopter47/.claude/worktrees/fix+adopter-47"
-reg47="$tmp/reg47.json"; printf '{"repos":{"adopter47":{"path":"%s"}}}\n' "$adopter47" > "$reg47"
-reg47_none="$tmp/reg47-none.json"; printf '{"repos":{}}\n' > "$reg47_none"
 doc47="$tmp/c47-doc.md"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$wt47" > "$doc47"
 some_doc_47="$some_doc"; some_doc="$doc47"
 d47="$tmp/c47"; mk_launch_stubs "$d47" "PROJ-47-adopter"
 rc=0
-HANDOVER_REGISTRY="$reg47" RUN_WORKER_ARGS=--no-profile run_worker "$d47" "" "PROJ-47-adopter" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+given_scopes "$adopter47"
+RUN_WORKER_ARGS=--no-profile run_worker "$d47" "" "PROJ-47-adopter" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d47" || true
 check "47a a registered adopter worktree launch: exit 0" "$rc" "0"
 contains "47a the session cwd is the adopter worktree, not its main" "$(cat "$d47/record" 2>/dev/null || true)" "--workdir $wt47"
 d47b="$tmp/c47b"; mk_launch_stubs "$d47b" "PROJ-47-unreg"
 rc=0
-HANDOVER_REGISTRY="$reg47_none" RUN_WORKER_ARGS=--no-profile run_worker "$d47b" "" "PROJ-47-unreg" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+given_scopes
+RUN_WORKER_ARGS=--no-profile run_worker "$d47b" "" "PROJ-47-unreg" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d47b" || true
 check "47b an unregistered repo's worktree launch: exit 0" "$rc" "0"
 contains "47b an unregistered repo's launch still recorded a session cwd" "$(cat "$d47b/record" 2>/dev/null || true)" "--workdir "
 not_contains "47b an unregistered repo's worktree is not taken as the cwd" "$(cat "$d47b/record" 2>/dev/null || true)" "--workdir $wt47"
 d47c="$tmp/c47c"; mk_launch_stubs "$d47c" "PROJ-47-explicit"; mkdir -p "$tmp/repo47c"
 rc=0
-HANDOVER_REGISTRY="$reg47" RUN_WORKER_ARGS=--no-profile run_worker "$d47c" "$tmp/repo47c" "PROJ-47-explicit" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+given_scopes "$adopter47"
+RUN_WORKER_ARGS=--no-profile run_worker "$d47c" "$tmp/repo47c" "PROJ-47-explicit" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d47c" || true
 check "47c an explicit WORKER_SESSION_REPO launch: exit 0" "$rc" "0"
 contains "47c an explicit WORKER_SESSION_REPO still wins" "$(cat "$d47c/record" 2>/dev/null || true)" "--workdir $tmp/repo47c"
@@ -560,8 +561,9 @@ wt47h="$harness47/.claude/worktrees/fix+harness-47"
 mk_launcher_tree "$harness47"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$wt47h" > "$doc47"
 d47h="$tmp/c47h"; mk_launch_stubs "$d47h" "PROJ-47-harness"
+given_scopes
 rc=0
-HANDOVER_REGISTRY="$reg47_none" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
   HEADED_ARM_WORKER_TARGET="$HEADED_ARM" KONSOLE_CMD="$d47h/konsole" PGREP_CMD="$d47h/pgrep" \
   HEADED_ARM_PROC="$d47h/proc" HEADED_ARM_LOCK_DIR="$d47h/locks" \
   bash "$harness47/scripts/handover/chief-kit/headed-arm-worker.sh" --no-profile \
@@ -570,6 +572,7 @@ wait_record "$d47h" || true
 check "47d same-repo worktree launch: exit 0" "$rc" "0"
 contains "47d same-repo session starts in resume_cwd, not main" \
   "$(cat "$d47h/record" 2>/dev/null || true)" "--workdir $wt47h"
+given_scopes
 lane47=native
 {
   name47="PROJ-47-relative-$lane47"
@@ -578,7 +581,7 @@ lane47=native
   rc=0
   (
     cd "$harness47" || exit 1
-    HANDOVER_REGISTRY="$reg47_none" PLUGIN_PROFILES_REGISTRY="$mcpreg" \
+    PLUGIN_PROFILES_REGISTRY="$mcpreg" \
       HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
       KONSOLE_CMD="$d47r/konsole" PGREP_CMD="$d47r/pgrep" \
       HEADED_ARM_PROC="$d47r/proc" HEADED_ARM_LOCK_DIR="$d47r/locks" \
@@ -833,13 +836,13 @@ git -C "$adopter50" init -q
 git -C "$adopter50" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$adopter50" worktree add -q -b fix/adopter-50 "$adopter50/.claude/worktrees/fix+adopter-50"
 wt50="$adopter50/.claude/worktrees/fix+adopter-50"
-reg50="$tmp/reg50.json"; printf '{"repos":{"adopter50":{"path":"%s"}}}\n' "$adopter50" > "$reg50"
+given_scopes "$adopter50"
 fdoc50="$tmp/c50-fold-doc.md"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$wt50" > "$fdoc50"
-rc=0; out50f="$(env -u UNGUARDED_LAUNCH_OK HANDOVER_REGISTRY="$reg50" bash "$SCRIPT" --dry-run --no-profile PROJ-9026-N3-fold "$fdoc50" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+rc=0; out50f="$(env -u UNGUARDED_LAUNCH_OK bash "$SCRIPT" --dry-run --no-profile PROJ-9026-N3-fold "$fdoc50" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
 check "guard_worker_folded_worktree_checked: exit 18" "$rc" "18"
 contains "guard_worker_folded_worktree_checked: the folded worktree is the folder judged" "$out50f" "$wt50 does not load the himmel guard hooks"
-contains "guard_worker_folded_worktree_checked: the refusal reason is the check's" "$out50f" "does not load the himmel guard hooks (user guard layer incomplete (run himmelctl ensure))."
+contains "guard_worker_folded_worktree_checked: the refusal reason is the check's" "$out50f" "does not load the himmel guard hooks (adopted chain differs: re-run adopt)."
 
 d50o="$tmp/c50o"; mk_launch_stubs "$d50o" "PROJ-9026-N3-optout"
 rc=0; out50o="$(UNGUARDED_LAUNCH_OK=1 some_doc="$doc50" RUN_WORKER_ARGS=--no-profile run_worker "$d50o" "$scratch50" "PROJ-9026-N3-optout" "claude-sonnet-5" 2>&1 >/dev/null)" || rc=$?
@@ -1244,9 +1247,7 @@ git -C "$s53" worktree add -q --detach "$claude53" || exit 1
 mk_launcher_tree "$harness53"
 git -C "$harness53" worktree add -q --detach "$same53" || exit 1
 mkdir -p "$t3live53/sub" "$feat53/sub"
-reg53="$tmp53/reg53.json"; reg53none="$tmp53/reg53-none.json"
-printf '{"repos":{"r53":{"path":"%s"},"s53":{"path":"%s"},"p53":{"path":"%s"}}}\n' "$r53" "$s53" "$p53" > "$reg53"
-printf '{"repos":{}}\n' > "$reg53none"
+given_scopes "$r53" "$s53" "$p53"
 brief53="$tmp53/c53-doc.md"; script53="$harness53/scripts/handover/chief-kit/headed-arm-worker.sh"
 doc53() {
   printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 1\n---\n> **Prior art:** none found (fixture)\n%s\n' "$1" "${2:-}" > "$brief53"
@@ -1255,7 +1256,7 @@ dry53() {
   doc53 "$1"
   shift
   rc53=0
-  out53="$(env "$@" HANDOVER_REGISTRY="$reg53" bash "$SCRIPT" --dry-run --no-profile PROJ-53-worker "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
+  out53="$(env "$@" bash "$SCRIPT" --dry-run --no-profile PROJ-53-worker "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
 }
 dry53u() {
   dry53 "$1" -u UNGUARDED_LAUNCH_OK
@@ -1264,7 +1265,7 @@ real53() {
   local stub="$1" name="$2" repo="$3"
   mk_launch_stubs "$stub" "$name"
   rc53=0
-  HANDOVER_REGISTRY="$reg53" some_doc="$brief53" RUN_WORKER_ARGS=--no-profile \
+  some_doc="$brief53" RUN_WORKER_ARGS=--no-profile \
     run_worker "$stub" "$repo" "$name" claude-sonnet-5 >"$stub/stdout" 2>&1 || rc53=$?
   if [ "$rc53" = 0 ]; then wait_record "$stub" || true; fi
 }
@@ -1329,7 +1330,7 @@ for var53 in WORKER_SESSION_REPO HEADED_ARM_REPO; do
 done
 rc53=0
 doc53 "$t3gone53" '> **Tier:** opus — design: fixture'
-out53="$(HANDOVER_REGISTRY="$reg53" bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5-6 2>&1)" || rc53=$?
+out53="$(bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5-6 2>&1)" || rc53=$?
 refused53 d 'judge'
 doc53 "$t3live53"
 real53 "$tmp53/c53e" PROJ-53-e "$override53"
@@ -1350,7 +1351,7 @@ done
 consult53() {
   doc53 "$1"
   rc53=0
-  out53="$(HANDOVER_REGISTRY="$reg53" bash "$script53" --dry-run --consult --profile design-motion --chief PROJ-4014-chief PROJ-53-consult "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" 2>&1)" || rc53=$?
+  out53="$(bash "$script53" --dry-run --consult --profile design-motion --chief PROJ-4014-chief PROJ-53-consult "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" 2>&1)" || rc53=$?
 }
 consult53 "$feat53"
 check "53h consult on a live worktree exits 0" "$rc53" 0
@@ -1372,7 +1373,8 @@ contains "53j guard refusal names the folded worktree" "$out53" "$feat53 does no
 doc53 "$same53"
 stub53="$tmp53/c53k"; mk_launch_stubs "$stub53" PROJ-53-k
 rc53=0
-HANDOVER_REGISTRY="$reg53none" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+given_scopes
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
   HEADED_ARM_WORKER_TARGET="$HEADED_ARM" KONSOLE_CMD="$stub53/konsole" PGREP_CMD="$stub53/pgrep" \
   HEADED_ARM_PROC="$stub53/proc" HEADED_ARM_LOCK_DIR="$stub53/locks" \
   bash "$script53" --no-profile PROJ-53-k "$brief53" "$stub53/signal" "$PAST" "$stub53/log" claude-sonnet-5 >"$stub53/stdout" 2>&1 || rc53=$?

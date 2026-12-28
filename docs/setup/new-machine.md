@@ -1104,22 +1104,10 @@ the invoking user, so `brew install` never prompts. `HIMMELCTL_SUDO_PASSWORD` ha
 on brew; a brew failure from a custom prefix or bad permissions needs manual remediation.
 
 The three generic guardrails (`auto-approve-safe-bash`, `block-edit-on-main`,
-`block-read-secrets`) can live at the **user** scope (protects every repo you
-work in) or the **project** scope only. himmel ships them project-level, so if
-you also wire them at the user scope they would fire twice inside himmel: a
-doubled bash spawn per tool call. `setup-hooks.sh --guardrail-mode` manages the
-himmel-owned user-level block so exactly one layer is active:
-
-```bash
-# global (default): protect all your repos; inside himmel the user-level copies
-# run through guardrail-skip-in-himmel.js (one cheap node spawn, no double bash).
-bash scripts/setup-hooks.sh --guardrail-mode global        # add --yes to skip the prompt
-# project: drop the user-level block (himmel-only protection; single native spawn).
-bash scripts/setup-hooks.sh --guardrail-mode project
-```
-
-A bare `bash scripts/setup-hooks.sh` installs the git hooks and only *prints* the
-current mode. `/himmel-ops:himmel-update` reports if a global block's baked node path drifts.
+`block-read-secrets`) are wired per project. himmel carries them in its own
+project settings; adopting another project at project scope wires them there
+(`himmelctl projects` lists the given projects). A bare
+`bash scripts/setup-hooks.sh` installs the git hooks.
 
 After setup, fill in your `.env` values; see the per-variable walkthrough in
 [§1 Required `.env` values](#required-env-values-per-variable-walkthrough), or

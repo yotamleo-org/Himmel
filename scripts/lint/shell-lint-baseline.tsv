@@ -780,7 +780,6 @@ scripts/test-template-nostash-hooks.sh	bash32	2
 scripts/test-uninstall-real-home-callers.sh	mktemp	31
 scripts/test-unlanded-work.sh	mktemp	25
 scripts/test-user-slug-resolve.sh	mktemp	1
-scripts/tests/test-setup-hooks-guardrail.sh	mktemp	1
 scripts/uninstall.sh	mktemp	1
 scripts/unlanded-work.sh	mktemp	4
 scripts/upstreams/drift-fix-cadence.sh	errexit	1

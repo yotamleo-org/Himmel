@@ -909,22 +909,6 @@ EOF
     return 0
 }
 
-report_guardrail_block() {
-    local block="$ROOT/scripts/hooks/guardrail-block.mjs" status
-    echo ""
-    echo "==> guardrail-mode block"
-    if ! command -v node >/dev/null 2>&1; then echo "    skip: node not on PATH."; return 0; fi
-    if [ ! -f "$block" ]; then echo "    skip: guardrail-block.mjs not found."; return 0; fi
-    status=$(node "$block" status 2>/dev/null || echo "unknown")
-    echo "    $status"
-    case "$status" in
-        *guardrail-mode=global*node-resolves=no*)
-            echo "    ⚠ global mode but the baked node path no longer resolves — re-sync:"
-            echo "        bash scripts/setup-hooks.sh --guardrail-mode global --yes" ;;
-    esac
-    return 0
-}
-
 DRIFT_CONVERGE_IDS="pre-commit-hooks qmd-index"
 DRIFT_LINES=""
 
@@ -3529,8 +3513,6 @@ report_toolchain() {
             else
                 echo "    fix: install node $pin via your version manager (or https://nodejs.org), then re-run."
             fi
-            echo "    after moving node by hand, re-check the guardrail-mode block just below — a node move is"
-            echo "    exactly what can leave its baked path in ~/.claude/settings.json stale."
         else
             echo "    node $node_ver matches the .nvmrc pin ($pin)."
         fi
@@ -4021,7 +4003,7 @@ BEGIN {
     ESC = sprintf("%c", 27)
     RE_RED = "(^|[^a-z0-9_-])(error|errors|failed|failure|fatal|aborted|panic)([^a-z0-9]|$)"
     RE_NEG = "(no|0|zero|without|non) (errors?|failures?|failed)|failed: 0"
-    RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
+    RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
     RE_ALWAYS = "update chain status|himmel updated|retired plugin"
@@ -4397,7 +4379,6 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step afk_helper update_afk_helper check
     step toolchain report_toolchain check
     step tools sync_probe_tools check || true
-    report_guardrail_block
     skipped drift-check || step drift report_drift check
     step env_migration run_env_migration check || true
     run_cron_runner_migration check || true
@@ -4567,7 +4548,6 @@ report_qmd_bun_missing
 step afk_helper update_afk_helper apply
 step toolchain report_toolchain apply
 step tools sync_probe_tools apply || true
-report_guardrail_block
 report_dependency_readiness
 [ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 ensure_bus_state_dirs

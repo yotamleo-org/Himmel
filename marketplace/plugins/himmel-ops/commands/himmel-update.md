@@ -47,8 +47,8 @@ you a himmel-marketplace plugin is missing, or is being served from a
 non-`@himmel` marketplace whose `autoUpdate` shadows the himmel SHA pin
 (the report prints the `claude plugin install …@himmel` /
 migrate commands for any gap) — a **lean plugin-set reconcile**
-(warn-only unless `HIMMEL_RECONCILE_PLUGINS=1`), stale **cadence-runner** /
-**guardrail-mode block** drift checks, and a **dependency-readiness check**
+(warn-only unless `HIMMEL_RECONCILE_PLUGINS=1`), stale **cadence-runner**
+drift checks, and a **dependency-readiness check**
 — surfaces an enabled skill missing its declared API key, or
 an enabled+keyed skill whose docs still mark its toolkit disabled
 (presence-only, no key values read), an

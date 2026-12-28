@@ -90,7 +90,7 @@ const NOT_SETUP = new Set(
 
 test("the test reads the doctor's check numbers", () => {
   expect(registry.size).toBeGreaterThan(60);
-  expect(registry.has("C1") && registry.has("C74") && registry.has("C90")).toBe(true);
+  expect(registry.has("C2") &&registry.has("C74") && registry.has("C90")).toBe(true);
 });
 
 test("every check the doctor runs is classified as setup or not, and nothing is both", () => {

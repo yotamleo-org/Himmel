@@ -240,11 +240,6 @@
       "sender": "scripts/doctor-cadence.sh",
       "on-alert": [
         {
-          "match": "^C1-guardrail$",
-          "do": "repair",
-          "verb": "doctor-fix"
-        },
-        {
           "do": "escalate",
           "to": "chief",
           "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path; quote the doctor's own remedy text for the finding"

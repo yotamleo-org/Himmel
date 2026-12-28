@@ -21,7 +21,7 @@ import { acquireLock, runChild, type Lock } from "./lock";
 import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
-import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
+import { boardProjects, isProtected, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
 import { procRootOf, readFleet, splitFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
@@ -614,7 +614,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     active++;
     const onProgress = (p: Progress) => { if (!run.progress || p.i > run.progress.i) { run.progress = p; wake(run); } };
     run.promise = runFeed(env, opts.feedTimeoutMs ?? FEED_TIMEOUT_MS, onProgress, redactOut)
-      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) saveFeed(env, projectsNow().current, b); } }, () => { run.error = "himmelctl report --json failed or timed out"; })
+      .then((b) => { run.body = b; if (run.epoch === feedEpoch) { feedLast = { body: b, at: now() }; if (!opts.readOnly) { const { current, list } = projectsNow(); saveFeed(env, current, b, list.find((p) => p.name === current)?.path); } } }, () => { run.error = "himmelctl report --json failed or timed out"; })
       .finally(() => { run.done = true; run.at = now(); wake(run); active--; if (deferred && active === 0) { deferred = false; bump(); } });
     return feedRun = run;
   }
@@ -852,7 +852,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
-        return json({ current, projects: list.map((p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, broken: redactOut(s.broken), notes: redactOut(s.notes) }; }) });
+        return json({ current, projects: await Promise.all(list.map(async (p) => { const s = summarize(p, p.name === current, loadFeed(env, list, p.name)); return { ...s, protected: await isProtected(env, p.path), broken: redactOut(s.broken), notes: redactOut(s.notes) }; })) });
       }
       const other = req.method === "GET" && path === "/api/feed" ? new URL(req.url).searchParams.get("project") : null;
       if (other && other !== projectsNow().current) {

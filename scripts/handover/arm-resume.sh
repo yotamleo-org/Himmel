@@ -1592,7 +1592,7 @@ _arm_launch_guard() {
     elif [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY arm-resume: would REFUSE to arm -- $_lg_dir does not load the himmel guard hooks ($_lg_reason); a real arm exits 18 unless UNGUARDED_LAUNCH_OK=1 is set." >&2
     else
-        echo "arm-resume: refusing to launch $_lg_name: $_lg_dir does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+        echo "arm-resume: refusing to launch $_lg_name: $_lg_dir does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
         exit 18
     fi
     return 0

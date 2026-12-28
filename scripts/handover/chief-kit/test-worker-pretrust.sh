@@ -272,65 +272,85 @@ else
   check "11k short write: no temp file left" "$(find "$swh" -maxdepth 1 -name "*tmp-pretrust*" | wc -l | tr -d " ")" "0"
 fi
 
+export HOME="$tmp/given-home"
+given() {
+  mkdir -p "$HOME/.claude/himmel"
+  node -e '
+    const fs = require("fs"); const [out, ...dirs] = process.argv.slice(1); const given = {};
+    for (const d of dirs) given[fs.realpathSync(d)] = {};
+    fs.writeFileSync(out, JSON.stringify({ schemaVersion: 1, harness: "claude", targets: {}, given }));' \
+    "$HOME/.claude/himmel/state.json" "$@"
+}
+
 adopter="$tmp/adopter-voice"
 git init -q "$adopter"
 git -C "$adopter" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$adopter" remote add origin https://github.com/yotamleo-org/himmel-voice.git
-reg12="$tmp/reg12.json"; printf '{"repos":{"voice":{"path":"%s"}}}\n' "$adopter" > "$reg12"
+given12() { given "$adopter"; }
 rm -f "$cfg"
-rc=0; HANDOVER_REGISTRY="$reg12" bash "$SCRIPT" native "$adopter" >/dev/null 2>&1 || rc=$?
-check "12a registered adopter primary checkout: exit 0" "$rc" "0"
-check "12a registered adopter primary checkout: trusted" "$(trusted "$cfg" "$adopter")" "true"
+given12
+rc=0; bash "$SCRIPT" native "$adopter" >/dev/null 2>&1 || rc=$?
+check "12a listed adopter primary checkout: exit 0" "$rc" "0"
+check "12a listed adopter primary checkout: trusted" "$(trusted "$cfg" "$adopter")" "true"
 ln -s "$adopter" "$tmp/adopter-link"
 rm -f "$cfg"
-rc=0; HANDOVER_REGISTRY="$reg12" bash "$SCRIPT" native "$tmp/adopter-link" >/dev/null 2>&1 || rc=$?
-check "12b a symlink to the registered checkout: exit 0" "$rc" "0"
+given12
+rc=0; bash "$SCRIPT" native "$tmp/adopter-link" >/dev/null 2>&1 || rc=$?
+check "12b a symlink to the listed checkout: exit 0" "$rc" "0"
 check "12b the trust key is the real path, not the link" "$(trusted "$cfg" "$adopter")" "true"
 check "12b no key for the link" "$(trusted "$cfg" "$tmp/adopter-link")" "absent"
 rm -f "$cfg"
-rc=0; HANDOVER_REGISTRY="$tmp/no-such-registry.json" bash "$SCRIPT" native "$adopter" >/dev/null 2>&1 || rc=$?
-check "12c adopter checkout absent from the handover registry: exit 3" "$rc" "3"
+given
+rc=0; bash "$SCRIPT" native "$adopter" >/dev/null 2>&1 || rc=$?
+check "12c adopter checkout absent from the given-scopes list: exit 3" "$rc" "3"
 check "12c refusal wrote no config" "$([ -e "$cfg" ] && echo yes || echo no)" "no"
 git -C "$adopter" worktree add -q "$adopter/.claude/worktrees/feat+demo" -b feat/demo
-rc=0; HANDOVER_REGISTRY="$tmp/no-such-registry.json" bash "$SCRIPT" native "$adopter/.claude/worktrees/feat+demo" >/dev/null 2>&1 || rc=$?
-check "12c2 worktree of an unregistered adopter: exit 0" "$rc" "0"
-check "12c2 worktree of an unregistered adopter: trusted" "$(trusted "$cfg" "$adopter/.claude/worktrees/feat+demo")" "true"
+given
+rc=0; bash "$SCRIPT" native "$adopter/.claude/worktrees/feat+demo" >/dev/null 2>&1 || rc=$?
+check "12c2 worktree of an unlisted adopter: exit 0" "$rc" "0"
+check "12c2 worktree of an unlisted adopter: trusted" "$(trusted "$cfg" "$adopter/.claude/worktrees/feat+demo")" "true"
 rm -f "$cfg"
 sibling="$tmp/adopter-voice-evil"
 git init -q "$sibling"
 git -C "$sibling" remote add origin https://github.com/yotamleo-org/himmel-voice.git
-rc=0; HANDOVER_REGISTRY="$reg12" bash "$SCRIPT" native "$sibling" >/dev/null 2>&1 || rc=$?
+given12
+rc=0; bash "$SCRIPT" native "$sibling" >/dev/null 2>&1 || rc=$?
 check "12d sibling dir named like the adopter, same origin: exit 3" "$rc" "3"
 check "12d refusal wrote no config" "$([ -e "$cfg" ] && echo yes || echo no)" "no"
 other="$tmp/adopter-other"
 git init -q "$other"
 git -C "$other" remote add origin https://github.com/yotamleo-org/not-in-the-registry.git
-reg12b="$tmp/reg12b.json"; printf '{"repos":{"other":{"path":"%s"}}}\n' "$other" > "$reg12b"
-rc=0; HANDOVER_REGISTRY="$reg12b" bash "$SCRIPT" native "$other" >/dev/null 2>&1 || rc=$?
-check "12e registered path but origin outside himmel-adapters.json: exit 3" "$rc" "3"
+given12b() { given "$other"; }
+given12b
+rc=0; bash "$SCRIPT" native "$other" >/dev/null 2>&1 || rc=$?
+check "12e listed path but origin outside himmel-adapters.json: exit 3" "$rc" "3"
 check "12e refusal wrote no config" "$([ -e "$cfg" ] && echo yes || echo no)" "no"
-reg12c="$tmp/reg12c.json"; printf '{"repos":{"p":{"path":"%s"}}}\n' "$primary" > "$reg12c"
-rc=0; HANDOVER_REGISTRY="$reg12c" bash "$SCRIPT" native "$primary" >/dev/null 2>&1 || rc=$?
-check "12f a registered himmel-style primary (no adapter origin): exit 3" "$rc" "3"
+given12c() { given "$primary"; }
+given12c
+rc=0; bash "$SCRIPT" native "$primary" >/dev/null 2>&1 || rc=$?
+check "12f a listed himmel-style primary (no adapter origin): exit 3" "$rc" "3"
 check "12f refusal wrote no config" "$([ -e "$cfg" ] && echo yes || echo no)" "no"
 evil="$tmp/adopter-evilhost"
 git init -q "$evil"
 git -C "$evil" remote add origin https://evilgithub.com/yotamleo-org/himmel-voice.git
-reg12e="$tmp/reg12e.json"; printf '{"repos":{"e":{"path":"%s"}}}\n' "$evil" > "$reg12e"
-rc=0; HANDOVER_REGISTRY="$reg12e" bash "$SCRIPT" native "$evil" >/dev/null 2>&1 || rc=$?
-check "12h a lookalike host (evilgithub.com), registered path: exit 3" "$rc" "3"
+given12e() { given "$evil"; }
+given12e
+rc=0; bash "$SCRIPT" native "$evil" >/dev/null 2>&1 || rc=$?
+check "12h a lookalike host (evilgithub.com), listed path: exit 3" "$rc" "3"
 check "12h refusal wrote no config" "$([ -e "$cfg" ] && echo yes || echo no)" "no"
 ssh12="$tmp/adopter-ssh"
 git init -q "$ssh12"
 git -C "$ssh12" remote add origin git@github.com:yotamleo-org/himmel-voice.git
-reg12f="$tmp/reg12f.json"; printf '{"repos":{"s":{"path":"%s"}}}\n' "$ssh12" > "$reg12f"
-rc=0; HANDOVER_REGISTRY="$reg12f" bash "$SCRIPT" native "$ssh12" >/dev/null 2>&1 || rc=$?
-check "12i an scp-style github.com origin, registered path: exit 0" "$rc" "0"
+given12f() { given "$ssh12"; }
+given12f
+rc=0; bash "$SCRIPT" native "$ssh12" >/dev/null 2>&1 || rc=$?
+check "12i an scp-style github.com origin, listed path: exit 0" "$rc" "0"
 rm -f "$cfg"
 git -C "$adopter" worktree add -q -b adopter-wt "$tmp/adopter-wt-outside"
-reg12d="$tmp/reg12d.json"; printf '{"repos":{"w":{"path":"%s"}}}\n' "$tmp/adopter-wt-outside" > "$reg12d"
-rc=0; HANDOVER_REGISTRY="$reg12d" bash "$SCRIPT" native "$tmp/adopter-wt-outside" >/dev/null 2>&1 || rc=$?
-check "12g a registered LINKED worktree outside .claude/worktrees: exit 3" "$rc" "3"
+given12d() { given "$tmp/adopter-wt-outside"; }
+given12d
+rc=0; bash "$SCRIPT" native "$tmp/adopter-wt-outside" >/dev/null 2>&1 || rc=$?
+check "12g a listed LINKED worktree outside .claude/worktrees: exit 3" "$rc" "3"
 check "12g refusal wrote no config" "$([ -e "$cfg" ] && echo yes || echo no)" "no"
 
 echo "---"

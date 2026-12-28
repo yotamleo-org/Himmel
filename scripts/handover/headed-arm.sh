@@ -474,7 +474,7 @@ if [ "$_lg_rc" -ne 0 ]; then
             [ -d "$(dirname "$LOG")" ] && echo "$_lg_warn" >> "$LOG" 2>/dev/null
         fi
     else
-        echo "headed-arm: refusing to launch $NAME: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+        echo "headed-arm: refusing to launch $NAME: $_lg_phys does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
         exit 18
     fi
 fi

@@ -1791,6 +1791,20 @@ check "guard_chief_project_optout proceeds (rc 0)" "$gp_rc" "0"
 check "guard_chief_project_optout prints exactly one WARN" \
     "$(printf '%s\n' "$gp_out" | grep -c "^WARN unguarded launch of guard-scratch-proj in $gp_proj (not a git work tree; UNGUARDED_LAUNCH_OK=1)\$")" "1"
 
+gp_adopt() {
+    local wire="$REPO_REAL/scripts/lib/wire-pretooluse-hooks.sh" script
+    mkdir -p "$1/.claude" "$1/scripts/hooks"
+    # shellcheck disable=SC2016  # the chain keeps $CLAUDE_PROJECT_DIR literal
+    bash "$wire" --print-chain '$CLAUDE_PROJECT_DIR' | jq '{hooks:{PreToolUse:[.[].stanza]}}' > "$1/.claude/settings.json"
+    bash "$wire" --print-trio "$REPO_REAL" --node "$(command -v node)" --bash "$(command -v bash)" \
+        | jq '{hooks:{PreToolUse:[.[].stanza]}}' > "$1/.claude/settings.local.json"
+    bash "$wire" --print-hook-set | jq -r '.[].script' | while IFS= read -r script; do
+        printf '#!/usr/bin/env bash\n' > "$1/$script"
+    done
+    env -u HIMMELCTL_CACHE_DIR HOME="$tmp/gp-home" node "$REPO_REAL/scripts/himmelctl/lib/state.js" \
+        add-target "$1" --state-repo-ok >/dev/null
+}
+
 gp_cfg="$tmp/gp-cfg"; mkdir -p "$gp_cfg"
 gp_adopter="$tmp/gp-adopter"; mkdir -p "$gp_adopter"
 git -C "$gp_adopter" init -q -b main && git -C "$gp_adopter" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -1798,8 +1812,7 @@ gp_adopter="$(cd "$gp_adopter" && pwd -P)"
 mkdir -p "$tmp/gp-state" "$tmp/gp-home"
 env HANDOVER_REGISTRY="$gp_reg" USER_SLUG=tester bash "$REPO_REAL/scripts/handover/register-state.sh" \
     --repo-path "$gp_adopter" --state-host "$tmp/gp-state" >/dev/null 2>&1
-env HOME="$tmp/gp-home" HIMMEL_REPO="$REPO_REAL" CLAUDE_USER_SETTINGS="$gp_cfg/settings.json" \
-    node "$REPO_REAL/scripts/hooks/guardrail-block.mjs" install --node "$(command -v node)" --bash "$(command -v bash)" >/dev/null 2>&1
+gp_adopt "$gp_adopter"
 gp_rc=0
 # shellcheck disable=SC2016  # literal bash -c body
 gp_out="$( env -u UNGUARDED_LAUNCH_OK HOME="$tmp/gp-home" HIMMEL_REPO="$REPO_REAL" CLAUDE_CONFIG_DIR="$gp_cfg" HANDOVER_REGISTRY="$gp_reg" \
@@ -1819,6 +1832,7 @@ for gp_kind in personal state obsidian holdsroot; do
     [ "$gp_kind" = holdsroot ] && { mkdir "$gp_sw/handovers"; gp_hroot="$gp_sw/handovers"; }
     env HANDOVER_REGISTRY="$gp_reg" USER_SLUG=tester bash "$REPO_REAL/scripts/handover/register-state.sh" \
         --repo-path "$gp_sw" --state-host "$tmp/gp-state" >/dev/null 2>&1
+    gp_adopt "$gp_sw"
     gp_rc=0
     # shellcheck disable=SC2016  # literal bash -c body
     gp_out="$( env -u UNGUARDED_LAUNCH_OK HOME="$tmp/gp-home" HIMMEL_REPO="$REPO_REAL" CLAUDE_CONFIG_DIR="$gp_cfg" HANDOVER_REGISTRY="$gp_reg" \

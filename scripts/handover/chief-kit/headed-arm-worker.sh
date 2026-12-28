@@ -1189,6 +1189,12 @@ _worker_phys_path() {
     [ "$p" = "/" ] && p=""
     printf '%s%s\n' "$p" "$tail"
 }
+_worker_given() {
+    case "$(node "$HERE/../../himmelctl/lib/state.js" list-targets --station --for "$1" --json)" in
+    '[{'*) return 0 ;;
+    esac
+    return 1
+}
 _worker_rcwd="$(awk '
     /^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
     fm == 1 && /^resume_cwd:[[:space:]]*/ { sub(/^resume_cwd:[[:space:]]*/, ""); print; exit }
@@ -1248,9 +1254,9 @@ case "$_worker_rc_claude" in
         fi
         _worker_wt_word=none
         _worker_wt_common="$(git_clean -C "$_worker_wt_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _worker_wt_common="" # swallow-ok: empty is an unverified repo, which gets the old hint
-        _worker_wt_self="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _worker_wt_self="" # swallow-ok: empty leaves the registry check alone to vouch for the repo
+        _worker_wt_self="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir)" || _worker_wt_self=""
         if [ -n "$_worker_wt_common" ] && { [ "$_worker_wt_common" = "$_worker_wt_self" ] \
-            || bash "$HERE/../register-state.sh" --check --repo-path "${_worker_wt_common%/.git}" >/dev/null 2>&1; }; then
+            || _worker_given "${_worker_wt_common%/.git}"; }; then
             _worker_wt_word="$(cd "$_worker_wt_repo" && bash "$HERE/../../_new-worktree.sh" "$_worker_wt_branch" --resume --check 2>/dev/null)" || _worker_wt_word=unknown  # swallow-ok: a failed check is the word unknown, which the hint says out loud
         fi
         unset -v _worker_wt_common _worker_wt_self
@@ -1286,12 +1292,12 @@ if [ -z "${WORKER_SESSION_REPO:-}" ] && [ -z "${HEADED_ARM_REPO:-}" ] && [ "$CON
         _worker_rc_common="$(cd -P -- "$_worker_rc_common" 2>/dev/null && pwd -P)" || _worker_rc_common="" # swallow-ok: an unresolvable common dir cannot establish a linked worktree
     fi
     if [ -n "$_worker_rc_git" ] && [ -n "$_worker_rc_common" ] && [ "$_worker_rc_git" != "$_worker_rc_common" ]; then
-        _worker_self_common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _worker_self_common="" # swallow-ok: the registry can still vouch for the repo
+        _worker_self_common="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir)" || _worker_self_common=""
         if [ -n "$_worker_self_common" ]; then
-            _worker_self_common="$(cd -P -- "$_worker_self_common" 2>/dev/null && pwd -P)" || _worker_self_common="" # swallow-ok: the registry can still vouch for the repo
+            _worker_self_common="$(cd -P -- "$_worker_self_common" && pwd -P)" || _worker_self_common=""
         fi
         if [ "$_worker_rc_common" = "$_worker_self_common" ] \
-            || bash "$HERE/../register-state.sh" --check --repo-path "${_worker_rc_common%/.git}" >/dev/null 2>&1; then
+            || _worker_given "${_worker_rc_common%/.git}"; then
             _worker_rc_state=1
             if [ "$_worker_rc_claude" -eq 0 ]; then
                 _worker_rc_state=0
@@ -1335,7 +1341,7 @@ if [ "$_lg_rc" -ne 0 ]; then
         [ -z "$_lg_phys" ] || export HIMMEL_LAUNCH_GUARD_WARNED="$_lg_phys"
     else
         _launch_refusal_note unguarded-checkout "${_lg_phys:-$_lg_dir} does not load the himmel guard hooks ($_lg_reason)"
-        echo "headed-arm-worker: refusing to launch $NAME: ${_lg_phys:-$_lg_dir} does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, register the repo and wire the user guard layer (himmelctl ensure), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
+        echo "headed-arm-worker: refusing to launch $NAME: ${_lg_phys:-$_lg_dir} does not load the himmel guard hooks ($_lg_reason). Launch from a himmel checkout or worktree, give himmel the project (himmelctl migrate-scopes --adopt <dir>, or adopt it at project scope), or set UNGUARDED_LAUNCH_OK=1 in the launching shell to launch it unguarded." >&2
         exit 18
     fi
 fi
