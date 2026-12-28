@@ -736,7 +736,6 @@ scripts/test-adopt-only-hooks.sh	errexit	1
 scripts/test-adopt-provenance.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-qmd-jira.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-user-luna.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
-scripts/test-adopt-wizard.sh	errexit	2	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt.sh	errexit	4
 scripts/test-check-ci.sh	mktemp	1
 scripts/test-check-marketplace-source-hermetic.sh	errexit	1

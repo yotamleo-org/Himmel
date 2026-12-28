@@ -10,8 +10,8 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    your own model).
    **Every local branch with unshipped work needs an owner who runs.** `next` writes the branches
    without one into the HANDOFF and the successor's doc, as its first task, and every name into
-   `<doc>-BRANCHES.tsv`. The registration of the next chief (step 4; not for a `--nwo` that is another
-   repository) prints the same section. The list never refuses a hand-over. Three files in the handover root, read by both:
+   `<doc>-BRANCHES.tsv`. The operator's `register` (step 4; not for a `--nwo` that is another
+   repository) prints the same section; `pass-on` only names the command that prints it. The list never refuses a hand-over. Three files in the handover root, read by both:
    - `branch-owners.tsv`: `branch<TAB>owner`, and a date after another tab if you like. A line holds at any commit.
    - `branch-teams.tsv`: `owner<TAB>thread id`. An owner runs while one of its threads is in the T3 thread list and not settled.
    - `branch-owners-proposed.tsv`: `branch<TAB>owner`, a proposal for a branch without an owner.
@@ -38,10 +38,16 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
    successor sends those the token-chain form; this list beats the block's
    `AFTER RELAYED` line).
-   **Register your successor** for the merge timer once its thread exists, with a
-   new chief id, its thread and its doc (`chief-sections/merge-go.md`):
-   `bash scripts/handover/chief-kit/chief-target.sh register --chief <id> --nwo <owner/name> --mode t3 --thread <threadId> --doc <successor doc> --primary`.
-   A chief that ended without handing over needs the operator to register the next one.
+   **Keep the registration with the office** (`chief-sections/merge-go.md`). First
+   way: go on in your own thread with a fresh memory; the entry stays valid and
+   nothing is registered. Where that does not do (another provider or profile, a
+   thread grown too large), pass it on once your successor's thread has started:
+   `bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <threadId> --doc <successor doc> --from <your own chief id>`.
+   It works only for a successor you launched as a T3 thread (step 1's `next --arm`
+   starts a terminal session instead). Moving to a second thread of your own is a
+   changeover too: pass on to it, or the list names the old thread and the next
+   successor is refused. Way back, and for a chief that ended without passing on:
+   the operator's `register`.
 5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "<your doc>" <release-token> '<one line>'`.
    Exit 4 means a subagent of yours runs: persist its verdict with
