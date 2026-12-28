@@ -105,7 +105,7 @@ carry="$(
     sign "$own"
     g checkout -q main && ends theirs seven m2 || exit 2
     g push -q origin main:refs/heads/main && g update-ref refs/remotes/origin/main "$(g rev-parse main)" || exit 2
-    g checkout -q -B both "$j" && g merge -q --no-ff -m merge main || exit 2
+    g checkout -q -B both "$j" && g merge -q --no-ff -m merge main >/dev/null || exit 2
     both="$(g rev-parse HEAD)"
     ready_pass_ledger "$fx" "$both" || exit 2
     sign "$both"

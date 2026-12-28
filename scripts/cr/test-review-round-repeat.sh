@@ -251,9 +251,9 @@ mkbranch rs16
 flag3
 state 2 "$h3"
 record rs16 GO "$h4" "repeat-ruling: cut drop the parser"
-rs_main=$(git commit-tree -p "$h4" -m main "$(rs_tree "$h4" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
+rs_main=$(git commit-tree -p "$rs_oldmain" -m main "$(rs_tree "$rs_oldmain" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
 git update-ref refs/remotes/origin/main "$rs_main"
-rsn=$(git commit-tree -p "$h4" -p "$rs_main" -m merge "$rs_main^{tree}")
+rsn=$(git commit-tree -p "$h4" -p "$rs_main" -m merge "$(git merge-tree --write-tree "$h4" "$rs_main")")
 printf 'carried\n' > "$jev/noop-rs16.md"
 env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess HIMMEL_REPO="$PWD" \
     bash "$fx/scripts/handover/chief-kit/write-verdict.sh" rs16 GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-rs16.md" \
