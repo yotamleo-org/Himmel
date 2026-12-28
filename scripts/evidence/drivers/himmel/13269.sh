@@ -2,7 +2,7 @@
 # evidence: An update check with only a backup cleanup owed reads env_migration up-to-date on one line, and a key still to move reads pending with the plan (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/himmel-update.sh::DETAIL_env_migration="nothing to move; backup cleanup owed"
-# not-shown: https://github.com/yotamleo-org/Himmel
+# not-shown: the real migrator and a real keyring (the check runs a stand-in for the migrator)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
