@@ -991,7 +991,7 @@ ox_case_order() {
 }
 gx_today() {
     local got="" want=""
-    [ ! -s "$W/.git/cr-prepublish/topic.suites" ] || got=$(cat "$W/.git/cr-prepublish/topic.suites")
+    [ ! -s "$W/.git/cr-prepublish/topic.suites" ] || got=$(grep -v ' scripts/t/test-scan.sh ' "$W/.git/cr-prepublish/topic.suites")
     [ "$#" = 0 ] || want=$(printf '%s\n' "$@")
     [ "$got" = "$want" ] || ox_fail "today's receipts: ${got:-none}"
 }
@@ -1267,7 +1267,9 @@ filter="del(.jobs[] | select(.kind == \"commands\"))"' > "$S/google.edit"
     ox_new "$CASE_NAME-2" && gx google || ox_fail set-up
     gx_plan away
     ox_check 0
-    gx_asked 0 0
+    gx_asked 1 0
+    gx_sent
+    grep -q $'\tscripts/t/test-scan\\.sh$' "$S/sent/jobs" || ox_fail 'the listed scan did not go to the machine'
     gx_ran 'github scripts/t/test-away.sh' 'skip documented-commands no-docs-skills-hooks'
     gx_verify ok
 }
@@ -1331,7 +1333,7 @@ manifest() { echo "skip scripts/t/test-daily.sh"; echo "ran 0 scripts/t/test-ok.
     gx_verify ok
     ox_new "$CASE_NAME-2" && gx google || ox_fail set-up
     gx_plan ok
-    printf '%s\n' 'body() { suites | while read -r suite; do line_of "$suite"; done; printf "== Summary ==\n PASS: 1\n skipped=1 deferred=0\n"; }' \
+    printf '%s\n' 'body() { suites | while read -r suite; do line_of "$suite"; done; printf "== Summary ==\n PASS: 2\n skipped=1 deferred=0\n"; }' \
         'skips() { echo scripts/t/test-ok.sh; }' > "$S/google.edit"
     ox_check 0
     ox_says '[SKIPPED CASES] scripts/t/test-ok.sh'
