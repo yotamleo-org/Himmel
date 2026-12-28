@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.160] — 2026-12-28
+
+### Changed
+- `.gitleaks.toml`: one comment is reworded. The rules and the allowed values are the same.
+
 ## [0.4.158] — 2026-12-24
 
 ### Changed
