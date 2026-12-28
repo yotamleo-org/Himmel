@@ -78,6 +78,9 @@ handover bucket has `specs/status/work-import.json`, which names the files:
 `{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
 An `audits` list adds the pieces of an audit, each a tab-separated file whose folder names the audit:
 `"audits": ["../audits/<audit folder>/all.tsv"]`. A later audit is one more entry. An optional `version` column assigns a piece without a ticket to a version.
+An audit taken out of that list, or a key taken out of an audit, closes its rows with a reason and they leave
+the page; the database keeps their history. While any named audit cannot be read, no row of an audit is closed.
+A file with no `audits` list closes none either, and the run fails while audit rows are open; `"audits": []` closes them all.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second

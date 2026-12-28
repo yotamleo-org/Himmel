@@ -39,12 +39,17 @@ SH
 GL_SHA="$(printf 'a%.0s' $(seq 64))"
 mkdir -p "$FIX/scripts/vm/ci-runner"
 printf 'GITLEAKS_VERSION=9.9.9\nGITLEAKS_SHA256=%s\nNODE_VERSION=7.7.7\nNODE_SHA256=%s\nBUN_VERSION=8.8.8\nBUN_SHA256=%s\n' "$GL_SHA" "$GL_SHA" "$GL_SHA" > "$FIX/scripts/vm/ci-runner/check25-tools.sh"
+SF_SHA="$(printf 'b%.0s' $(seq 64))"
+mkdir -p "$FIX/.github/ci-image"
+printf 'ARG SHFMT_VERSION=6.6.6\nARG SHFMT_SHA256=%s\n' "$SF_SHA" > "$FIX/.github/ci-image/Dockerfile"
 cat > "$FIX/scripts/vm/google/google-pool.sh" <<'SH'
 #!/usr/bin/env bash
 [ "$*" = never-boat ] && [ -f "$HOME/never-boat" ] && exec cat "$HOME/never-boat"
 exit 125
 SH
 printf 'v1\n' > "$FIX/app.txt"
+mkdir -p "$FIX/core"
+printf 'module fixture\n\ngo 1.99.0\n' > "$FIX/core/go.mod"
 fg add -A && fg commit -q -m base
 BASE40="$(fg rev-parse HEAD)"
 fg update-ref refs/remotes/origin/main "$BASE40"
@@ -139,7 +144,7 @@ case "$verb" in
     exec)
         for a; do last="$a"; done
         case "$*" in
-            *' mkdir -p '*) ;;
+            *' -- mkdir -p '*) ;;
             *': himmel-record '*)
                 boat exec m_t1 --json --timeout 600 -- bash -c "$last"
                 sed 's/^bash -c /'\''bash'\'' -c /' "$SUITE/stored" > "$SUITE/stored.insta" ;;
@@ -189,11 +194,80 @@ grep -qE -- "--mode pr .*--boat-number" "$SUITE/command" && grep -q -- '--side m
     && pass "14032 S1 the one command opens with the number, the commits and the data sum" || bad "14032 S1 command"
 grep -qF 'releases/download/v9.9.9/gitleaks_9.9.9_linux_x64.tar.gz' "$SUITE/setup" && grep -qF "$GL_SHA " "$SUITE/setup" && grep -q 'sha256sum -c' "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the pinned secret scanner, checked by its sum" || bad "14032 S1 secret scanner"
+grep -qF 'releases/download/v6.6.6/shfmt_v6.6.6_linux_amd64' "$SUITE/setup" && grep -qF "echo '$SF_SHA  himmel-rec/tool/shfmt' | sha256sum -c --quiet" "$SUITE/setup" \
+    && grep -qF 'sudo install -m 0755 himmel-rec/tool/shfmt /usr/local/bin/shfmt' "$SUITE/setup" \
+    && pass "14391 the sandbox gets the pinned shfmt, checked by its sum" || bad "14391 shfmt"
+cp "$FIX/.github/ci-image/Dockerfile" "$SUITE/Dockerfile.keep"
+printf 'ARG SHFMT_VERSION=6.6.6\n' > "$FIX/.github/ci-image/Dockerfile"
+reset; run
+[ "$RC" -eq 2 ] && grep -q '^EVIDENCE-REFUSED tool-pin-unreadable shfmt$' <<<"$OUT" && ! grep -q '^setup$' "$SUITE/calls" \
+    && pass "14391 a shfmt pin that cannot be read refuses before the setup" || bad "14391 unreadable pin (rc=$RC; got: $(head3))"
+cp "$SUITE/Dockerfile.keep" "$FIX/.github/ci-image/Dockerfile"
+reset; run
 ! grep -q 'git clone' "$SUITE/setup" && grep -qF "git fetch -q --no-tags origin $BASE40 $HEAD40 $BASE40" "$SUITE/setup" \
     && pass "14032 S1 the sandbox gets the named commits and no other branch" || bad "14032 S1 named commits"
 [ "$(wc -l < "$SUITE/ghcalls")" -eq 1 ] && pass "14032 S1 the pull request is asked once" || bad "14032 S1 asked once"
 [ "$(jq -r 'keys | join(",")' "$SUITE/rec/pr.json")" = baseRefOid,headRefOid,isCrossRepository,mergeCommit,number,state,title,url ] \
     && pass "14032 S1 the data file holds the eight fields" || bad "14032 S1 data file"
+sed -n '/^base=/,$p' "$SUITE/setup" > "$SUITE/go.sh"
+mkdir -p "$SUITE/gobin" "$SUITE/tool"
+fg checkout -q -b feat/go
+printf '#!/usr/bin/env bash\ngo test ./...\n' > "$FIX/scripts/evidence/drivers/test/1.sh"
+fg add -A scripts/evidence/drivers && fg commit -q -m go
+GOHEAD="$(fg rev-parse HEAD)"
+fg checkout -q -b feat/newer-base "$BASE40"
+printf 'module fixture\n\ngo 2.0.0\n' > "$FIX/core/go.mod"
+fg add -A core && fg commit -q -m newer
+NEWBASE="$(fg rev-parse HEAD)"
+fg checkout -q feat/fixture
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$SUITE/curls"\nwhile [ $# -gt 1 ]; do [ "$1" != -o ] || printf %%s "{\\"files\\":0}" > "$2"; shift; done\ncase "$1" in *mode=json*) printf %%s "[{\\"files\\":[{\\"filename\\":\\"go1.99.0.linux-amd64.tar.gz\\",\\"sha256\\":\\"%s\\"},{\\"filename\\":\\"go2.0.0.linux-amd64.tar.gz\\",\\"sha256\\":\\"%s\\"}]}]" > ../tool/go.json ;; esac\n' "$GL_SHA" "$GL_SHA" > "$SUITE/gobin/curl"
+printf '#!/usr/bin/env bash\necho "$*" >> "$SUITE/sudos"\n' > "$SUITE/gobin/sudo"
+chmod +x "$SUITE/gobin/curl" "$SUITE/gobin/sudo"
+gosetup() {
+    rm -f "$SUITE/curls" "$SUITE/sudos"
+    local b="$BASE40"
+    [ -z "${2:-}" ] || b="$2"
+    (cd "$FIX" && sed "s/^base=[0-9a-f]* head=[0-9a-f]*/base=$b head=$1/" "$SUITE/go.sh" | PATH="$SUITE/gobin:$PATH" bash -e) >"$SUITE/go.log" 2>&1; GRC=$?
+}
+gosetup "$HEAD40"
+[ -s "$SUITE/go.sh" ] && [ "$GRC" -eq 0 ] && [ ! -e "$SUITE/curls" ] && pass "14379 a change without Go fetches no Go" || bad "14379 no Go wanted (rc=$GRC)"
+gosetup "$GOHEAD"
+grep -q 'go.dev/dl/?mode=json' "$SUITE/curls" 2>/dev/null && grep -q 'go.dev/dl/go1.99.0.linux-amd64.tar.gz' "$SUITE/curls" && pass "14379 a driver that runs Go gets the version of the head's go.mod" || bad "14379 Go of go.mod (rc=$GRC)"
+[ "$GRC" -ne 0 ] && [ ! -e "$SUITE/sudos" ] && pass "14379 a download that does not fit go.dev's sum is not unpacked" || bad "14379 wrong sum (rc=$GRC)"
+gosetup "$GOHEAD" "$NEWBASE"
+grep -q 'go.dev/dl/go2.0.0.linux-amd64.tar.gz' "$SUITE/curls" 2>/dev/null && pass "14379 a newer go.mod on the base decides the version" || bad "14379 newer base go.mod (rc=$GRC)"
+
+export IMG="$SUITE/img"
+fakego() {
+    printf '#!/usr/bin/env bash\ncase "$*" in\n    "env GOVERSION") echo go%s ;;\n    "env GOTOOLCHAIN") sed -n "s/^GOTOOLCHAIN=//p" "$IMG/usr/local/go/go.env" ;;\n    version) echo "go version go%s" ;;\nesac\n' "$2" "$2" > "$1/bin/go"
+    printf 'GOTOOLCHAIN=auto\n' > "$1/go.env"
+    cp "$1/bin/go" "$1/bin/gofmt"
+    chmod +x "$1/bin/go" "$1/bin/gofmt"
+}
+mkdir -p "$SUITE/tarball/go/bin" "$SUITE/imgbin" "$SUITE/ahead"
+fakego "$SUITE/tarball/go" 1.99.0
+tar -czf "$SUITE/go.tgz" -C "$SUITE/tarball" go
+TGZ_SHA="$(sha256sum < "$SUITE/go.tgz" | cut -c1-64)"
+printf '#!/usr/bin/env bash\nwhile [ $# -gt 1 ]; do [ "$1" != -o ] || out="$2"; shift; done\ncase "$1" in\n    *mode=json*) printf %%s "[{\\"files\\":[{\\"filename\\":\\"go1.99.0.linux-amd64.tar.gz\\",\\"sha256\\":\\"%s\\"}]}]" > "$out" ;;\n    *) cp "$SUITE/go.tgz" "$out" ;;\nesac\n' "$TGZ_SHA" > "$SUITE/imgbin/curl"
+printf '#!/usr/bin/env bash\nfor a; do case "$a" in "$SUITE"/*) ;; /*) exit 97 ;; esac; done\nexec "$@"\n' > "$SUITE/imgbin/sudo"
+chmod +x "$SUITE/imgbin/curl" "$SUITE/imgbin/sudo"
+printf '#!/usr/bin/env bash\necho go1.23.4\n' > "$SUITE/ahead/go"
+chmod +x "$SUITE/ahead/go"
+imagesetup() {
+    rm -rf "$IMG"
+    mkdir -p "$IMG/usr/local/go/bin" "$IMG/usr/local/bin" "$IMG/opt"
+    fakego "$IMG/usr/local/go" 1.23.4
+    : > "$IMG/usr/local/go/left-over"
+    (cd "$FIX" && sed -e "s/^base=[0-9a-f]* head=[0-9a-f]*/base=$BASE40 head=$GOHEAD/" -e "s#/usr/local#$IMG/usr/local#g" -e "s#/opt/offbox-go#$IMG/opt/offbox-go#g" "$SUITE/go.sh" \
+        | PATH="${1:-}$IMG/usr/local/go/bin:$IMG/usr/local/bin:$SUITE/imgbin:$PATH" bash -e) >"$SUITE/go.log" 2>&1; GRC=$?
+}
+imagesetup
+[ "$GRC" -eq 0 ] && grep -q '^go version go1.99.0' "$SUITE/go.log" && [ ! -e "$IMG/usr/local/go/left-over" ] \
+    && pass "14379 the image's older Go ahead in the path is replaced" || bad "14379 older Go ahead (rc=$GRC; $(tail -n 2 "$SUITE/go.log" | tr '\n' '|'))"
+imagesetup "$SUITE/ahead:"
+[ "$GRC" -ne 0 ] && grep -qF "go-setup: wanted go1.99.0 with GOTOOLCHAIN local, found go1.23.4" "$SUITE/go.log" && grep -qF "at $SUITE/ahead/go" "$SUITE/go.log" \
+    && pass "14379 a refused version check says what it wanted, found and where" || bad "14379 refusal text (rc=$GRC; $(tail -n 2 "$SUITE/go.log" | tr '\n' '|'))"
+
 reset; PINREF=refs/remotes/origin/main; run
 [ "$RC" -eq 0 ] && grep -q -- "--pin-ref $BASE40" "$SUITE/command" && pass "14032 S1 a named default pin still marks the run as a test" || bad "14032 S1 named default pin (rc=$RC; got: $(head3))"
 

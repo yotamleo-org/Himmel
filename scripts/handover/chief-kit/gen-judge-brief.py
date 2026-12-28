@@ -52,6 +52,10 @@ it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no
 refused. Every rendered write line carries `--cause <ci|outside-code|authority|thin-question|defect>` with the
 sentence saying when each applies.
 
+A spec with a head is refused while the change's review-packet.md (in the root of the branch's worktree, or the file
+the spec's `packet` key names) shows no real use at that head, or no run line for a changed test:
+scripts/cr/real-use.py has the rules.
+
 A branch spec (branch + head, no pr; pr and branch together are refused) is for a branch with no PR yet,
 e.g. a worker past the review-round cap whose PR cannot open until a judge GO clears its cr-pending marker.
 The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), or
@@ -122,7 +126,7 @@ DELTA_MODEL = 'claude-sonnet-5-6'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
-                         'rejudge_reason', 'ruling', 'branch', 'trust'}
+                         'rejudge_reason', 'ruling', 'branch', 'trust', 'packet'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-6': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
@@ -223,7 +227,7 @@ def validate(s, in_process=False):
             die('ruling needs supersedes: it backs the authority NO-GO the re-judge replaces')
     if 'trust' in s and not isinstance(s['trust'], bool):
         die('trust must be true or false (true marks a no-PR question trust-grade, so its judge runs at high), got %r' % (s['trust'],))
-    for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason'):
+    for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason', 'packet'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
     if dc != 'finding':
@@ -458,6 +462,31 @@ def branch_gate(s):
         'it. A judge sent to a moved head repeats an earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
 
 
+def real_use_gate(s):
+    if not s.get('head'):
+        return
+    args = [sys.executable, '-I', os.path.join(ANCHOR, 'scripts', 'cr', 'real-use.py'), '--head', s['head']]
+    branch = s.get('branch') or s.get('_branch')
+    if branch:
+        args += ['--branch', branch]
+    if s.get('packet'):
+        args += ['--packet', os.path.abspath(s['packet'])]
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        here = subprocess.run(['git', 'cat-file', '-e', s['head'] + '^{commit}'], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, env=env).returncode == 0
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace',
+                           timeout=120, cwd=None if here else ANCHOR)
+    except (OSError, subprocess.SubprocessError) as e:
+        die('no judge: the real-use check could not run (%s)' % type(e).__name__)
+    sys.stderr.write(r.stderr)
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines() or ['the reader gave no reason']
+        faults = [line.strip() for line in lines if line.startswith('  ') and not line.startswith('   ')]
+        where = [line for line in lines if line.startswith('Write ')]
+        die('no judge without a sign of life: %s' % ' '.join(['; '.join(faults) or lines[-1]] + where[:1]))
+
+
 def head_gate(s):
     """Refuse a PR head that is not the PR's live head, or one that another qid already ruled NO-GO
     (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal."""
@@ -466,6 +495,7 @@ def head_gate(s):
     if not (s.get('pr') and s.get('head')):
         return
     live, branch = live_head(s['pr'])
+    s['_branch'] = branch
     if live is None:
         print('gen-judge-brief: live head: PR %s could not be read through gh; the head is not checked' % s['pr'],
               file=sys.stderr)
@@ -1139,6 +1169,7 @@ def main():
                 'cannot carry the pin')
         spec['_supersedes'] = resolve_supersedes(spec)
     head_gate(spec)
+    real_use_gate(spec)
     spec['_proof'] = proof_bar_of(spec)
     alias = agent_alias(spec) if a.dispatch_json else None
     letter = a.letter
