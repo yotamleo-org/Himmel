@@ -536,7 +536,7 @@ t3m_answer() {
 
 # shellcheck disable=SC2016 # a Python program, not shell
 _t3m_linked_py='
-import os, signal, subprocess, sys, time
+import os, re, select, signal, subprocess, sys, threading, time
 ssh, name, lib, env = sys.argv[1:5]
 end = time.monotonic() + 3
 options = ("BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes",
@@ -545,20 +545,43 @@ remote = "/bin/sh -c \x27IFS= read -r id && exec /bin/bash --noprofile --norc -s
 command = [ssh] + [word for option in options for word in ("-o", option)] + [name, remote]
 with open(lib, "rb") as fh:
     text = fh.read() + b"\nunset T3M_DB\nt3m_answer \"$1\" </dev/null\n"
-for thread in sys.argv[5:]:
-    p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+def feed(pipe, data):
     try:
-        out = p.communicate(thread.encode() + b"\n" + text, max(0, end - time.monotonic()))[0]
+        while data:
+            data = data[pipe.write(data):]
+        pipe.close()
+    except OSError:
+        pass
+def stop(p):
+    os.killpg(p.pid, signal.SIGKILL)
+    p.wait()
+for thread in sys.argv[5:]:
+    p = subprocess.Popen(command, bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    threading.Thread(target=feed, args=(p.stdin, thread.encode() + b"\n" + text), daemon=True).start()
+    out, chunk = b"", b"-"
+    while chunk and len(out) <= 4096:
+        if not select.select([p.stdout], [], [], max(0, end - time.monotonic()))[0]:
+            stop(p)
+            sys.exit(1)
+        chunk = os.read(p.stdout.fileno(), 4096)
+        out += chunk
+    role = "unreadable"
+    if len(out) > 4096:
+        stop(p)
+        break
+    try:
+        p.wait(max(0, end - time.monotonic()))
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.wait()
+        stop(p)
         sys.exit(1)
     if p.returncode != 0:
         sys.exit(1)
-    role = "unreadable"
     for known in ("worker", "maintainer", "unknown"):
         if out == ("himmel-t3-role %s %s %s\n" % (env, thread, known)).encode():
             role = known
+    other = re.fullmatch(rb"himmel-t3-role ([0-9A-Fa-f-]*) " + re.escape(thread.encode()) + rb" (worker|maintainer|unknown)\n", out)
+    if other and other.group(1) != env.encode():
+        role = "other-data"
     if role != "worker":
         break
 print(role)

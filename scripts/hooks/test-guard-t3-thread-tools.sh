@@ -1803,6 +1803,7 @@ case "$(cat "$d/mode")" in
     slow) sleep 2; answer "${!#}" ;;
     hang) sleep 30 & echo "$$ $!" > "$d/pids"; wait ;;
     say) cat "$d/say"; exit "$(cat "$d/code")" ;;
+    flood) exec yes ;;
 esac
 EOF
 chmod +x "$SSHT/ssh"
@@ -1904,7 +1905,13 @@ say "$RIGHT\\n" 255; run "linked R29: the right line with an error from ssh is r
 LINKED_SAYS="environmentId \"$MAC_ID\" names another computer, and"
 run "linked text: ssh ended with an error" 2 "$LINKED_SAYS it cannot be reached" "$(send_to R-worker)"
 say 'worker\n'; run "linked text: an unreadable answer" 2 "$LINKED_SAYS its answer cannot be read" "$(send_to R-worker)"
+mode flood; run "linked R42: an endless answer is cut off" 2 "$LINKED_SAYS its answer cannot be read" "$(send_to R-worker)"
+OTHER_DATA="$LINKED_SAYS its SSH session reads a T3 data folder that is not that environment's"
+say "himmel-t3-role $OTHER_ID R-worker worker\\n"; run "linked R43: an answer with another environment id names the cause" 2 "$OTHER_DATA" "$(send_to R-worker)"
 mode answer
+mv "$THERE/.t3" "$THERE/.t3.moved"
+run "linked R43: a computer whose SSH session has no T3 data names the cause" 2 "$OTHER_DATA" "$(send_to R-worker)"
+mv "$THERE/.t3.moved" "$THERE/.t3"
 run "linked text: a maintainer thread" 2 "$LINKED_SAYS the thread runs on a maintainer instance there" "$(send_to R-maint)"
 run "linked text: an unknown thread" 2 "$LINKED_SAYS that computer does not know the thread or its profile" "$(send_to R-nowhere)"
 run "linked text: no entry" 2 "\"$OTHER_ID\" names another computer, and \$HOME/.himmel/config.json has no usable entry for it" "$(send_to R-worker "\"$OTHER_ID\"")"
@@ -1947,6 +1954,11 @@ same_rest() { [ -s "$TMP/rest1" ] && cmp -s "$TMP/rest1" "$TMP/rest2" && ! grep 
 holds "linked R34: the rest of the input is the same and holds no thread id" same_rest
 found=$(PATH="$SSHT:$PATH"; . "$HOOKS/t3-maintainer-lib.sh"; _t3m_bin ssh)
 holds "linked R33: ssh is not taken from PATH" [ "$found" != "$SSHT/ssh" ]
+for d in /usr/bin /bin /usr/local/bin; do
+    [ -x "$d/ssh" ] || continue
+    holds "linked R33: ssh is found in a fixed folder" [ "$found" = "$d/ssh" ]
+    break
+done
 
 for env in 7 "{\"id\":\"$MAC_ID\"}" "[\"$MAC_ID\"]" false '""' '"env mac"' "\"$MAC_ID\\n\"" "\"$MAC_ID;id\"" "\"$HERE_ID\\n\""; do
     asks 0 "linked R16: the environmentId $env with a worker id here is refused" 2 "$UNK_SAYS" "$(send_to T-worker "$env")"

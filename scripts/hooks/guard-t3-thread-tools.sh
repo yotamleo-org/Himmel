@@ -333,6 +333,7 @@ linked_gate() {
         maintainer) head="a thread on a maintainer instance" rule=maintainer-thread why="the thread runs on a maintainer instance there" ;;
         unknown) why="that computer does not know the thread or its profile" ;;
         unreadable) why="its answer cannot be read" ;;
+        other-data) why="its SSH session reads a T3 data folder that is not that environment's. Set T3CODE_HOME there for SSH sessions as for the T3 service, or correct the entry under .t3.linked_computers" ;;
         no-entry) why="\$HOME/.himmel/config.json has no usable entry for it under .t3.linked_computers" ;;
         local) why="$t3_tool is judged on this computer only" ;;
         *) why="it cannot be reached: no answer in time, or ssh ended with an error" ;;

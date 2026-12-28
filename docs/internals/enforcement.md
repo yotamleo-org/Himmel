@@ -3753,6 +3753,8 @@ vouches for a computer by listing it: its answer is taken as given. `maintainer`
 denied under `maintainer-thread`, for the chief too; `unknown`, an answer that does not
 fit, an error from ssh and no answer within 3 seconds are denied under
 `thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
+session there must read the same T3 data folder as the T3 service: where the service sets
+`T3CODE_HOME` only for itself, set it for SSH sessions too. The SSH
 name comes from `~/.himmel/config.json`, one entry per computer:
 `{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH host alias
 must start with an ASCII letter or digit. The remaining characters may be ASCII letters,
