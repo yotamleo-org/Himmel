@@ -44,6 +44,8 @@ before trusting the run.
 Arming a repo, the old `<repo-path>` lane, the argument guard:
 `references/floor-and-invocation.md`.
 
+Read `references/step0.md` before choosing the command for this checkout.
+
 The step 0 fence:
 
     bash "$HIMMEL_REPO/scripts/cr/pr-check-step0.sh"

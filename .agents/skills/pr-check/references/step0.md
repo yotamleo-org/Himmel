@@ -5,6 +5,9 @@ number refer to places in `SKILL.md` and its reference files.
 
 ## Command paths in each lane
 
+The drift exception in `../SKILL.md` applies here. Even when the two paths
+match, keep the absolute spelling if `scripts/cr/` differs from the anchor.
+
 **Himmel-lane spelling — drop the absolute prefix.** The
 `"<himmel_dir>/scripts/..."` form the blocks below show is the canonical,
 adopter-safe spelling. When step 0's printed `himmel_dir=` equals `repo=` (the
@@ -27,6 +30,8 @@ shell separators before matching, so no exact-literal rule for the whole
 `if...fi` string ever fired reliably. `scripts/cr/pr-check-step0.sh` moves
 that entire `if`/`else` INSIDE a file, so step 0 is now one bare, unwrapped,
 anchor-prefixed literal:
+
+See “The step 0 fence” in `../SKILL.md` for the exact command.
 
 A standalone SIMPLE command, no `if`, no `;`, no pipe, spelling the
 PERSISTENT uppercase `$HIMMEL_REPO` with the double quote spanning the WHOLE
