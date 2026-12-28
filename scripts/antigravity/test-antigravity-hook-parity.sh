@@ -192,8 +192,8 @@ for (const s of Object.keys(claudeBashExempt).sort()) {
 }
 
 const skillsJson = read(".agents/skills.json");
-if (!Array.isArray(skillsJson.exclude) || !skillsJson.exclude.includes("pr-check")) {
-  lines.push("PRCHECK-NOT-EXCLUDED .agents/skills.json");
+if (!Array.isArray(skillsJson.exclude) || skillsJson.exclude.includes("pr-check")) {
+  lines.push("PRCHECK-EXCLUDED .agents/skills.json");
 }
 
 console.log(lines.join("\n"));
@@ -224,7 +224,7 @@ assert_empty "no PostToolUse marker is left exempt while the adapter carries it"
 assert_empty "PostToolUse fires for every tool (matcher *), not only run_command" "$(field POST-MATCHER)"
 assert_empty "every Claude PreToolUse Bash guard is wired or explicitly exempted" "$(field CLAUDE-BASH-MISSING)"
 assert_empty "no stale Claude PreToolUse Bash exemption entry" "$(field STALE-CLAUDE-BASH-EXEMPT)"
-assert_empty ".agents/skills.json excludes pr-check" "$(field PRCHECK-NOT-EXCLUDED)"
+assert_empty ".agents/skills.json offers pr-check to Antigravity" "$(field PRCHECK-EXCLUDED)"
 
 if [ "$fails" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $fails case(s) failed"; exit 1
