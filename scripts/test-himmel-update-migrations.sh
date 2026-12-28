@@ -626,7 +626,8 @@ run_update
 assert_eq 'no skip: update succeeds' 0 "$rc"
 if [ -s "$ENVLOG" ]; then assert_pass 'no skip: the env migration ran'; else assert_fail 'no skip: the env migration did not run'; fi
 
-export HERMES_HOME="$TMP/hermes stand-in" HERMES_PY=''
+unset HERMES_PY
+HERMES_HOME="$TMP/hermes stand-in"
 HLOG="$TMP/hermes-program.log"
 launcher="$HERMES_HOME/hermes-agent/.hermes/bin/hermes"
 mkdir -p "${launcher%/*}" || exit 1
