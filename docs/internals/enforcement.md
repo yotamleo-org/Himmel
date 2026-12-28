@@ -5153,9 +5153,21 @@ checkout workers branch from having pulled the merge. Spec:
 > arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
 > member cannot carry `--fail-closed-when`.
 
-### `block-worker-askuserquestion.sh` — chief-spawned worker AskUserQuestion deny
+### `block-worker-askuserquestion.sh` — question-window deny for workers and T3 child threads
 
-Fires on `AskUserQuestion`, keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
+Fires on `AskUserQuestion`. A T3 child thread (`lineage.relationshipToParent`
+is `subagent`, looked up by `T3CODE_THREAD_ID`) is refused and told the parent
+thread to message. The lookup reads T3's `statev2.sqlite` read-only; when it
+gives no answer (no database, locked, unknown thread, broken JSON, no `python3`)
+the call is allowed and one `lookup-unknown` row goes to the guard-refusals log.
+A child that also has `HIMMEL_CONSOLE_LEG=1` gets the worker text below instead.
+The hook also knows Codex's `request_user_input` and `request_user_input_async`,
+but `.codex/hooks.json` does not send them to it yet. `request_secret` from a
+child is refused by `guard-t3-thread-tools.sh` (rule `child-secret-card`).
+Neither refusal works in a Codex child yet: T3 gives the thread id to Codex's
+shell commands only, not to its hooks, so both hooks allow there without a log row.
+
+The worker case is keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
 chief's launcher, `scripts/handover/chief-kit/headed-arm-worker.sh`).
 A worker launched headed by a chief runs in a window nobody
 answers — two workers parked on this call in 2026-09-10, one for 77 minutes.

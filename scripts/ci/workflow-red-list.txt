@@ -19,6 +19,7 @@ Pages
 Release
 timing-daily
 main-tree-checks
+model-nightly
 budget-watch
 CI image
 fork-drift
