@@ -1303,12 +1303,16 @@ seed_signal() {
     mkdir -p "$REPO/tmp"
     stand_in "$REPO" oxlint "echo \$PPID > '$REPO/gate.pid'; echo \$\$ > '$REPO/oxlint.pid'; echo started > '$REPO/started.fifo'; read -r _ < '$REPO/block.fifo'"
     before=$(sha256_of "$REPO/scripts/lint/landmines/.oxlintrc.json")
+    local -a gate_launch=("$BASH_ABS")
+    if command -v perl >/dev/null 2>&1; then
+        gate_launch=(perl -e "\$SIG{INT} = 'DEFAULT'; exec @ARGV" "$BASH_ABS")
+    fi
     exec 4<> "$REPO/started.fifo"
     set -m
     (
         cd "$REPO" || exit 99
         unset OXLINT_FAIL_CLOSED
-        TMPDIR="$REPO/tmp" "$BASH_ABS" scripts/lint/check-test-honesty.sh --seed >"$REPO/seed.out" 2>"$REPO/seed.err" </dev/null
+        TMPDIR="$REPO/tmp" "${gate_launch[@]}" scripts/lint/check-test-honesty.sh --seed >"$REPO/seed.out" 2>"$REPO/seed.err" </dev/null
         echo "gate-exited $?" >&4
     ) &
     runner=$!
