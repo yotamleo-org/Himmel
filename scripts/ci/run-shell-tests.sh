@@ -2037,28 +2037,32 @@ _suite_case_result() {
       gsub(/\033\[[0-9;]*m/, "")
       sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
       if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
-      if (/^SKIP[ :]/ && !/^SKIP:[[:space:]]*[0-9]+$/) {
+      if (/^SKIP all([ :]|$)/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
         reason = $0
-        sub(/^SKIP[ :]+(all([ :]+|$))?(— |- )?/, "", reason)
+        sub(/^SKIP all[ :]*(— |- )?/, "", reason)
+        if (sub(/^.*SKIPPED (—|-) 0 cases ran */, "", reason) && reason ~ /^\(.*\)$/)
+          reason = substr(reason, 2, length(reason) - 2)
+        result = length(reason) ? "skip " reason : "none"
+        next
       }
-      if ($0 ~ /^SKIP:[[:space:]]*[0-9]+$/ && last ~ /^pass:[[:space:]]*0+$/) next
-      previous = last
-      last = tolower($0)
-    }
-    END {
-      if (last ~ /^skip all([ :]|$)/) {
-        print length(reason) ? "skip " reason : "none"
-        exit
+      line = tolower($0)
+      gsub(/[[:space:],;:=]+/, " ", line)
+      sub(/^ +/, "", line)
+      sub(/[. ]+$/, "", line)
+      if (line ~ /^skip [0-9]+$/ && previous ~ /^pass [0-9]+$/) next
+      if (line ~ /^fail [0-9]+$/ && previous ~ /^pass [0-9]+$/) line = previous " " line
+      previous = line
+      sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
+      sub(/ skip [0-9]+ fail /, " fail ", line)
+      if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
+          match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
+          match(line, /(^| )[0-9]+ passed$/)) {
+        tally = substr(line, RSTART, RLENGTH)
+        if (tally ~ /[1-9]/) result = ""
+        else if (result !~ /^skip /) result = "none"
       }
-      if (last ~ /^fail:[[:space:]]*0+$/ && previous ~ /^pass:[[:space:]]*0+$/) last = previous " " last
-      gsub(/[[:space:],;:=]+/, " ", last)
-      sub(/^[ ]+/, "", last)
-      sub(/[. ]+$/, "", last)
-      if (last ~ /(^| )0+( *\/ *[0-9]+)? (passed|pass|ok) (0+ (failed|fail)|fail 0+)( |$)/ ||
-          last ~ /(^| )pass(ed|es)? 0+ (skip [0-9]+ )?fail(ed|s)? 0+( |$)/ ||
-          last ~ /(^| )0+ *\/ *0+ passed$/)
-        print length(reason) ? "skip " reason : "none"
     }
+    END { print result }
   ' "$1"
 }
 _log_has_skip_line() {

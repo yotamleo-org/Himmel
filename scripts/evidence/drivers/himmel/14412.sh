@@ -23,6 +23,8 @@ grep -Fq "[SKIP] $root/test-away.sh — ran no case: tool missing" "$root/log" |
 grep -Fq "[PASS] $root/test-one.sh " "$root/log" || fail "missing pass"
 grep -q 'test-empty\.sh.*"rc":1,' "$root/runs" || fail "missing failure in ledger"
 grep -q 'test-one\.sh.*"rc":0,' "$root/runs" || fail "missing pass in ledger"
-if grep -q 'test-away\.sh' "$root/runs"; then fail "skip counted as a run"; fi
+skip_rc=0
+grep 'test-away\.sh' "$root/runs" || skip_rc=$?
+[ "$skip_rc" = 1 ] || fail "could not confirm the skip is absent from the ledger"
 echo "Ledger records the failure and the pass"
 echo "EVIDENCE-CLAIM holds"
