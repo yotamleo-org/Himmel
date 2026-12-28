@@ -1937,7 +1937,9 @@ second_service() {
     git -C "$WT" remote set-url origin https://github.com/example/project
     head=$(git -C "$WT" rev-parse HEAD)
     git -C "$WT" update-ref refs/remotes/origin/main "$head"
-    printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then case \$PWD in */scratch.*) cat '$CASE/public'; exit ;; esac; exit 128; fi" "exec '$real_git' \"\$@\"" >"$CASE/bin/git"
+    printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then case \$PWD in */scratch.*) cat '$CASE/public'; exit ;; esac; exit 128; fi" \
+        "a=(); for x; do [ \"\$x\" != https://github.com/example/project ] || [ ! -d '$CASE/ahead' ] || x='$CASE/ahead'; a+=(\"\$x\"); done" \
+        "exec '$real_git' \"\${a[@]}\"" >"$CASE/bin/git"
     chmod +x "$CASE/bin/git"
     publish() { printf '%s\trefs/heads/seen\n' "$(git -C "$WT" rev-parse "$1")" >>"$CASE/public"; }
     publish HEAD
@@ -2248,6 +2250,15 @@ POLICY
     run --pool first -- true
     check "a changed worktree on Boat: no commit is named" said "commit=unknown"
     git -C "$WT" checkout -q -- a.txt
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "a payload of this head on Boat: its commit is named" said "commit=$unpublished exit=0"
+    cp "$CASE/payload/tree.pack" "$CASE/tree.kept"
+    echo changed >>"$CASE/payload/tree.pack"
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "a payload that is not the head it names: no commit is named" said "commit=unknown"
+    cp "$CASE/tree.kept" "$CASE/payload/tree.pack"
 
     boat_never() {
         jq --arg n "$1" '(.vm.places[] | select(.kind == "boat")).never = [$n]' "$CASE/home/.himmel/config.json" >"$CASE/places.new" &&
@@ -2316,6 +2327,39 @@ SH
     check "Boat never unpublished: an edit made while the files are read: runs" rc_is 0
     check "Boat never unpublished: an edit made while the files are read: never sent" test ! -e "$CASE/leaked"
     rm "$CASE/swap"
+    git -C "$WT" replace "$(git -C "$WT" rev-parse HEAD:a.txt)" "$(echo dirty | git -C "$WT" hash-object -w --stdin)"
+    rm -f "$CASE/leaked"
+    run --pool replaced -- true
+    check "Boat never unpublished: a replaced file: the published head runs" rc_is 0
+    check "Boat never unpublished: a replaced file: never sent" test ! -e "$CASE/leaked"
+    git -C "$WT" replace -d "$(git -C "$WT" rev-parse HEAD:a.txt)" >/dev/null
+    git config -f "$CASE/home/.gitconfig" core.attributesFile "$CASE/attributes"
+    git config -f "$CASE/home/.gitconfig" filter.swap.smudge 'echo dirty'
+    git config -f "$CASE/home/.gitconfig" filter.swap.clean cat
+    echo 'a.txt filter=swap' >"$CASE/attributes"
+    rm -f "$CASE/leaked"
+    run --pool filtered -- true
+    check "Boat never unpublished: a checkout filter: the published head runs" rc_is 0
+    check "Boat never unpublished: a checkout filter: its output is never sent" test ! -e "$CASE/leaked"
+    rm "$CASE/home/.gitconfig"
+    git -C "$WT" remote set-url origin https://git.internal.example/project
+    run --pool first -- true
+    check "Boat never unpublished: an origin that is not github.com publishes nothing" rc_is 125
+    git -C "$WT" remote set-url origin https://github.com/example/project
+    cp "$CASE/public" "$CASE/public.rows"
+    printf '%s\n' "git -C '$WT' -c user.name=t -c user.email=t@t commit -q --allow-empty -m later && printf '%s\\trefs/heads/seen\\n' \"\$(git -C '$WT' rev-parse HEAD)\" >>'$CASE/public'" >"$CASE/during"
+    : >"$F/calls.log"
+    run --pool moved -- true
+    check "Boat never, published commit while waiting: run refused" rc_is 125
+    check "Boat never, published commit while waiting: the change happened" test ! -e "$CASE/during"
+    check "Boat never, published commit while waiting: nothing sent" calls_are push 0
+    git -C "$WT" update-ref HEAD HEAD~1
+    git clone -q "$WT" "$CASE/ahead" && git -C "$CASE/ahead" -c user.name=t -c user.email=t@localhost commit -q --allow-empty -m ahead || exit 1
+    printf '%s\trefs/heads/seen\n' "$(git -C "$CASE/ahead" rev-parse HEAD)" >"$CASE/public"
+    run --pool first -- true
+    check "Boat never unpublished: a head under a public tip not yet fetched runs" rc_is 0
+    rm -rf "$CASE/ahead"
+    cp "$CASE/public.rows" "$CASE/public"
     git -C "$WT" remote set-url origin https://someone@github.com/example/project
     run --pool first -- true
     check "Boat never unpublished: an origin with a login in it publishes nothing" rc_is 125
@@ -2409,6 +2453,21 @@ SH
     EXTRA_ENV=""
     check "a caller's index file: the upload runs" said "provider=instabox"
     check "a caller's index file is left alone" cmp -s "$CASE/other.index" "$CASE/other.kept"
+    git config -f "$CASE/home/.gitconfig" core.attributesFile "$CASE/attributes"
+    git config -f "$CASE/home/.gitconfig" filter.swap.smudge 'echo dirty'
+    git config -f "$CASE/home/.gitconfig" filter.swap.clean cat
+    rm -f "$CASE/home/scanned"
+    run --pool alone -- true
+    check "InstaBox, a checkout filter: the run succeeds" rc_is 0
+    check "InstaBox, a checkout filter: the scan reads the commit" grep -qx new "$CASE/home/scanned"
+    rm "$CASE/home/.gitconfig"
+    touch "$F/big"
+    run --pool alone -- true
+    check "output past the limit: said" said "output cut"
+    (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "output past the limit: the upload record says so" jq -e '.stdoutTruncated == true' "$CASE/out"
+    rm "$F/big"
     : >"$F/second"
     run --pool alone -- true
     run --pool alone -- true

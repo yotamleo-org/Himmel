@@ -23,6 +23,7 @@ case "$1" in
     exec)
         [ ! -f "$f/no-copy" ] || exit 1
         case " $* " in
+            *" 16777216 "*) [ ! -f "$f/big" ] || echo stdout ;;
             *" --background "*) echo '{"jobId":"one"}' ;;
             *" -- sh -s "*) cat >/dev/null ;;
             *" --stdin "*) tar -tf - >"$f/received" ;;
