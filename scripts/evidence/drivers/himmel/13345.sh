@@ -15,6 +15,7 @@ export HOME="$work/home"
 mkdir -p "$HOME" "$work/anchor/cr" "$work/repo/scripts/ci" "$work/repo/scripts/t" "$work/tmp" || setup "no demo repository"
 step="$ROOT/scripts/cr/pr-check-prepublish.sh"
 for f in station_runner shell_batch scan_list scans_passed final_scans reuse suites; do sed -n "/^$f() {\$/,/^}\$/p" "$step"; done > "$work/step.sh"
+grep '^latest_receipts() {' "$step" >> "$work/step.sh" || setup "the final check has no receipt reader"
 grep -q '^suites() {$' "$work/step.sh" || setup "the final check has no suite step"
 
 cat > "$work/anchor/cr/impacted-suites.sh" <<'IMPACT'
