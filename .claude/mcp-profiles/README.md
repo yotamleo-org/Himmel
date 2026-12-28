@@ -40,13 +40,20 @@ generator after changing a key.
 The generator writes only the profiles named in `profiles.json`. It never
 changes or deletes another `local.<name>.json`: such a profile is yours, and
 it goes on working as long as its secret files are there. Those are stored per
-server, not per profile. For a server that one of these profiles starts on
-your machine (not one reached over http or sse), the generator rewrites the
-files under `mcp-secrets/<server>/` that its own entry needs and deletes every
-other one, so give a server of your own its own name. After changing its key, edit
-the file under `mcp-secrets/<server>/` yourself. When himmel is installed from
-a release archive, an update makes a new folder: copy the profile into it and
-correct the path of `secret-launch.mjs` in the copy.
+server, not per profile.
+
+The generator changes or removes only the key files named in its own list,
+`.generator-written.json` in that root, and removes one when our server entry
+stops naming its variable. A file on the list stays the generator's: a value you
+put into it yourself is replaced at the next run, while a symbolic link you put in
+its place is kept. Every other key file is kept, including one written
+before the list existed or by a run that stopped before listing it; to have the
+generator update such a file, delete it and re-run.
+
+Give a server of your own its own name. After changing its key, edit the file
+under `mcp-secrets/<server>/` yourself. When himmel is installed from a release
+archive, an update makes a new folder: copy the profile into it and correct the
+path of `secret-launch.mjs` in the copy.
 
 `minimal` resolves to **context7-remote** — it is a key in this generator's
 own `PLUGIN_SERVERS` map (above), so it resolves with no machine state, no

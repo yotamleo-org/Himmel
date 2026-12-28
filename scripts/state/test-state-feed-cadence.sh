@@ -39,6 +39,8 @@ printf '#!/usr/bin/env bash\necho held >>"%s/hold.calls"\nexit "${STUB_HOLD_RC:-
 printf 'console.log("alert stub");\n' >"$STUB/alert.ts"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/root/scripts/state" && printf 'echo yes\n' >"$TMP/root/scripts/state/state-feed-cadence.sh"
+export STATE_FEED_DIGEST="$STUB/digest.ts"
+printf 'console.log("digest", process.argv[2]);\n' >"$STATE_FEED_DIGEST"
 unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC STUB_PRCACHE_RC STUB_PRUNE_RC STUB_PLAN_CHECK_RC STUB_PLAN_REFRESH_RC STUB_CHECKS_RC
 export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
@@ -91,7 +93,10 @@ check "run exits 0 and reads PRs through the read-only wrapper" '[ "$rc" = 0 ] &
 check "run feeds observe with --ingest-now, read-ok 1, and no --doc" 'grep -q -- "--ingest-now" "$TMP/observe.args" && grep -q -- "--read-ok 1" "$TMP/observe.args" && ! grep -q -- "--doc" "$TMP/observe.args"'
 check "the PR rows reach observe on stdin" 'grep -q "^7	feat/x	" "$TMP/observe.stdin"'
 check "run imports the work lists of the handover bucket named after the repo" '[ "$(cat "$TMP/work.calls")" = "$TMP/handover/me/${TMP##*/}/specs/status" ]'
+check "run batches operator asks once for the same bucket" '[ "$(grep -Fxc "digest $TMP/handover/me/${TMP##*/}" "$TMP/run0.out")" = 1 ]'
 check "run releases expired holds" '[ "$(wc -l <"$TMP/hold.calls")" = 1 ]'
+STATE_FEED_WORK_DIR="$TMP/bucket/specs/status/" bash "$CAD" run --repo "$TMP" >"$TMP/slash.out" 2>&1
+check "a trailing slash still sends the bucket to the digest" 'grep -Fxq "digest $TMP/bucket" "$TMP/slash.out"'
 bash "$CAD" run --repo "$TMP" --doc /x/doc.md >/dev/null 2>&1
 check "a named doc is passed to observe" 'grep -q -- "--doc /x/doc.md" "$TMP/observe.args"'
 
@@ -112,6 +117,61 @@ STUB_HOLD_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing hold release exits 1" '[ "$rc" = 1 ]'
 bash "$CAD" run --bogus >/dev/null 2>&1; rc=$?
 check "run with an unknown argument exits 1" '[ "$rc" = 1 ]'
+
+mkdir -p "$TMP/ghbin" "$TMP/noenv"
+cat >"$TMP/ghbin/gh" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/gh.calls"
+n="\$(wc -l <"$TMP/gh.calls")"
+mode="\$(sed -n "\$((n))p" "$TMP/gh.plan")"
+case "\$mode" in
+    cut) echo "unexpected end of JSON input" >&2; exit 1 ;;
+    504) echo "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)" >&2; exit 1 ;;
+    slow) exec sleep 20 ;;
+esac
+while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || break; shift; done
+exec jq -r "\$2" "$TMP/gh.json"
+EOF
+printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "$HIMMEL_ALERT_KIND" "$1" >>"%s/sent.log"\n' "$TMP" >"$STUB/notify-log"
+chmod +x "$TMP/ghbin/gh" "$STUB/notify-log"
+jq -n '[range(1; 101) | {number: ., headRefName: "feat/b\(.)", isDraft: false, author: {login: "bot"}, isCrossRepository: false, updatedAt: "2026-12-22T10:00:00Z", headRefOid: ("a" * 40), createdAt: "2026-12-22T09:00:00Z", labels: [], mergeable: "MERGEABLE", statusCheckRollup: []}]' >"$TMP/gh.json"
+
+feed() {
+    : >"$TMP/gh.calls"; printf '%s\n' "$@" >"$TMP/gh.plan"
+    env -u STATE_FEED_GH_READ PATH="$TMP/ghbin:$PATH" GH_READ_ENV_ROOT="$TMP/noenv" GH_READ_QUIET=1 STATE_FEED_STATE_DIR="$TMP/feed-state" \
+        STATE_FEED_READ_TIMEOUT=5 CADENCE_ALERT_SEND_CMD="$STUB/notify-log" CADENCE_ALERT_DEDUPE_DIR="$TMP/feed-sent" \
+        bash "$CAD" run --repo "$TMP" >"$TMP/feed.out" 2>&1
+}
+sent() { [ -f "$TMP/sent.log" ] && wc -l <"$TMP/sent.log" || echo 0; }
+
+for first in cut 504 slow; do
+    feed "$first" ok; rc=$?
+    check "a $first answer is asked again in the same run: all 100 rows, read-ok 1, no alarm" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/gh.calls")" = 2 ] && [ "$(grep -c . "$TMP/observe.stdin")" = 100 ] && grep -q -- "--read-ok 1" "$TMP/observe.args" && [ "$(sent)" = 0 ]'
+done
+check "no question asks for checks, merge state or labels" '! grep -qE "statusCheckRollup|mergeable|labels" "$TMP/gh.calls"'
+
+rm -rf "$TMP/feed-state"
+feed cut cut; rc=$?
+check "two bad answers with no earlier one: read-ok 0, no rows, run fails, no alarm yet" '[ "$rc" = 1 ] && grep -q -- "--read-ok 0" "$TMP/observe.args" && ! grep -q . "$TMP/observe.stdin" && [ "$(sent)" = 0 ]'
+feed 504 504
+check "a second miss in a row is still quiet" '[ "$(sent)" = 0 ]'
+feed cut 504
+check "the third miss in a row rings once, with the cause and that there is no good answer" '[ "$(sent)" = 1 ] && grep -q "^cadence:state-feed state-feed-read: .*3 runs in a row without one, no good answer yet; last error: HTTP 504" "$TMP/sent.log"'
+feed cut cut
+check "a fourth miss does not ring again" '[ "$(sent)" = 1 ]'
+feed ok
+feed cut cut; feed cut cut
+check "a good run resets the count" '[ "$(sent)" = 1 ]'
+printf '%s\n' "$(($(date +%s) - 1200))" >"$TMP/feed-state/read-good"
+feed slow slow
+check "a good run clears the alarm, and the next one names the age and the timeout" '[ "$(sent)" = 2 ] && tail -n 1 "$TMP/sent.log" | grep -q "last good answer 20 min ago; last error: no answer within 5s"'
+feed ok
+: >"$TMP/sent.log"
+STATE_FEED_ALARM_AFTER=1 feed cut cut
+check "the number of misses before the alarm is a setting" '[ "$(sent)" = 1 ]'
+STATE_FEED_ALARM_AFTER=5 bash "$CAD" arm --force >/dev/null 2>&1
+check "the armed runner carries the alarm setting" 'grep -q "^STATE_FEED_ALARM_AFTER=5$" "$TMP/runner/state-feed-cadence.sh"'
+bash "$CAD" arm --force >/dev/null 2>&1
 
 printf 'require("fs").appendFileSync(process.env.STUB_STATE_CALLS, process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(Number(process.env.STUB_STATE_RC || 0));\n' >"$STUB/state.js"
 export STATE_FEED_STATE_CLI="$STUB/state.js" STUB_STATE_CALLS="$TMP/state.calls" STATE_FEED_MIGRATE_SWITCH="$TMP/on.state-migrate"

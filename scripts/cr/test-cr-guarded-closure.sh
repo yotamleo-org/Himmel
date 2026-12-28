@@ -112,6 +112,7 @@ scripts/lanes/bank-status-core.mjs -> scripts/lanes/codex-usage-probe.ts x1
 scripts/cr/live-gate-e2e.sh -> scripts/handover/chief-kit/ready-check.sh x1
 scripts/cr/outside-security-audit.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/cr/dependabot-go.sh -> scripts/api-lane/judge-call.sh x2
+scripts/cr/dependabot-go.sh -> scripts/lib/interaction-call.sh x2
 scripts/hooks/block-fork-sync-pr.sh -> scripts/upstreams/resync-fork.sh x1
 scripts/handover/merge-on-green.sh -> scripts/eval/bug-origin/bug-origin-report.py x1
 scripts/handover/merge-on-green.sh -> scripts/eval/conflicts/conflicts.py x1
@@ -124,6 +125,7 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
 scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x3
@@ -131,10 +133,14 @@ scripts/cr/pr-check-offbox.sh -> scripts/vm/google/google-pool.sh x2
 scripts/cr/pr-check-offbox-keeper.sh -> scripts/testing/test-documented-commands.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
 scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
-scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2"
+scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2
+scripts/cr/pr-check-offbox.sh -> scripts/qa/qa-model-replay.mjs x2
+scripts/cr/pr-check-offbox-keeper.sh -> scripts/qa/qa-model-replay.mjs x1
+scripts/lib/core-spec-gate.sh -> scripts/handover/chief-kit/ready-check.sh x1"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/go-gate.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/handover/chief-kit/cr-disposition.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
 scripts/telegram/run.ts::\\\$\\{(p\\.cwd|primary)\\}/scripts/jira/dist/index\\.js
 scripts/cr/class-recurrence.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
@@ -145,6 +151,7 @@ scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/api-lane/claude-api.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/jira-cli-path.sh::cli=\"\\\$root/scripts/jira/dist/index\\.js
+scripts/lib/core-spec-gate.sh::cli=\\\$root/scripts/jira/dist/index\\.js
 scripts/lib/preflight-adopter.sh::scripts/jira/dist/index\\.js not built"
 
 closure() {
@@ -301,6 +308,9 @@ done <<< "$NOT_RUN"
 for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh; do
   check "$(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data")" "1" "runner data-only pin stays in live_hard: $data"
 done
+data=scripts/himmelctl/test/test-standalone-bundle.sh
+# shellcheck disable=SC2016
+check "$(grep '^live_hard_standalone=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data") $(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF '$live_hard_standalone ')" "1 1" "runner data-only pin stays in live_hard: $data"
 
 while IFS= read -r pin; do
   dist_lines="$(grep -vE '^[[:space:]]*#' "$ROOT/${pin%%::*}" | grep -F 'jira/dist')"
@@ -327,7 +337,12 @@ done <<'EOF'
 1 scripts/vm/boat/lib/boat-fence.sh
 2 scripts/machine-setup/installer-pins.sh
 2 scripts/station-ops/gcp-worker.sh
+1 scripts/qa/qa-model-replay.mjs
 EOF
+# shellcheck disable=SC2016
+keeper="$(grep -F 'scripts/qa/qa-model-replay.mjs' "$DIR/pr-check-offbox-keeper.sh")"
+# shellcheck disable=SC2016
+check "$(grep -cF 'node "$anchor/scripts/qa/qa-model-replay.mjs"' <<<"$keeper") $(grep -c . <<<"$keeper")" "1 1" "the keeper runs the model program only from the machine's copy of the anchor"
 for new in scripts/cr/pr-check-offbox-keeper.sh scripts/cr/pr-check-offbox-nonshell.sh; do
   for list in core trust; do
     file="$ROOT/scripts/ci/core-paths.txt"

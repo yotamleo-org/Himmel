@@ -3,6 +3,13 @@
 # pin. himmel-contributor-only (gated by .himmel-dev). Default verify: recompute the upstream-derived-subtree hash and compare to `vendored_tree_hash` in VENDORED.md (drift prints the offending paths + the pin-bump command); `--write` recomputes and records it (pin bump / first vendor). rc: 0 pass | 1 drift | 2 cannot-evaluate (fail-closed). Hash scope: every git-tracked file under the vendored dir except the himmel-owned VENDORED.md, VENDORED.manifest, .gitignore, config/**; bash 3.2-safe.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${1:-}" = "--staged" ]; then
+    shift
+    if _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \
+        && [ -n "$_staged_names" ] && ! grep -Eq '^"|^(\.himmel-dev$|scripts/guardrails/lib\.sh$|marketplace/plugins/claude-hud/|scripts/statusline/check-hud-drift\.sh$)' <<< "$_staged_names"; then
+        exit 0
+    fi
+fi
 
 HUD_REL="marketplace/plugins/claude-hud"
 OWNED_RE='^(VENDORED\.md$|VENDORED\.manifest$|\.gitignore$|config/)'
@@ -39,17 +46,29 @@ if [ -z "$files" ]; then
     echo "→ hud-drift: no upstream-derived files tracked under $HUD_REL — fail-closed" >&2; exit 2
 fi
 
-computed="" ; missing=""
+computed="" ; missing="" ; present=()
 while IFS= read -r f; do
     if [ ! -f "$HUD_DIR/$f" ]; then
         missing="${missing}     MISSING  ${f}"$'\n'
         continue
     fi
-    h=$(git -C "$top" hash-object -- "$HUD_REL/$f") || { echo "→ hud-drift: hash-object failed on $f — fail-closed" >&2; exit 2; }
-    computed="${computed}${h}  ${f}"$'\n'
+    present[${#present[@]}]="$f"
 done <<EOF
 $files
 EOF
+
+if [ "${#present[@]}" -gt 0 ]; then
+    hashes=$(printf '%s\0' "${present[@]/#/$HUD_REL/}" | xargs -0 git -C "$top" hash-object --) \
+        || { echo "→ hud-drift: hash-object failed — fail-closed" >&2; exit 2; }
+    i=0
+    while IFS= read -r h; do
+        computed="${computed}${h}  ${present[$i]}"$'\n'
+        i=$((i + 1))
+    done <<EOF
+$hashes
+EOF
+    [ "$i" -eq "${#present[@]}" ] || { echo "→ hud-drift: hash-object answered $i of ${#present[@]} files — fail-closed" >&2; exit 2; }
+fi
 
 agg=$(printf '%s' "$computed" | sha256_stdin) \
     || { echo "→ hud-drift: sha256 tool unavailable — fail-closed" >&2; exit 2; }

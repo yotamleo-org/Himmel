@@ -15,6 +15,7 @@ mkdir -p "$w/tree/${d%/*}" "$w/tree/${gb%/*}" "$w/tree/scripts/lib" "$w/tree/scr
 for f in "$d" "$t" "$gb" scripts/lib/prim.sh scripts/evidence/mutate-resolve.awk scripts/evidence/fixtures/mutate-grammar.tsv scripts/evidence/fixtures/mutate-grammar.txt; do
     cp "$f" "$w/tree/$f" || { echo "setup: cannot copy $f"; exit 2; }
 done
+[ ! -f scripts/evidence/driver-class.py ] || cp scripts/evidence/driver-class.py "$w/tree/scripts/evidence/" || { echo "setup: cannot copy driver-class.py"; exit 2; }
 
 bad=""
 echo "== required.sh decide over a change to one evidence driver"
