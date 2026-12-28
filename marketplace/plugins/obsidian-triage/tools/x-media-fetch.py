@@ -1458,14 +1458,16 @@ def _count_try(path: Path, error: str, network_up: bool):
     fm, fm_raw, body, present = parse_frontmatter(text)
     if not present:
         return
+    markers = {"media_enrichment_status": _value(fm, "media_enrichment_status") or None,
+               "media_last_error": error}
     if recurring:
-        markers = {"media_blocked_rev": MEDIA_FETCH_REV}
+        markers["media_blocked_rev"] = MEDIA_FETCH_REV
     else:
         try:
             tries = int(_value(fm, "media_tries") or 0) + 1
         except ValueError:
             tries = 1
-        markers = {"media_tries": tries}
+        markers["media_tries"] = tries
         if tries >= MAX_TRIES:
             markers["media_enrichment_status"] = "unavailable"
     new_fm_raw = upsert_media_markers(fm_raw, markers)
@@ -1477,7 +1479,7 @@ def _count_try(path: Path, error: str, network_up: bool):
     write_clip(path, f"---\n{new_fm_raw}\n---\n{body}", has_crlf)
     disk_fm, _, disk_body, disk_present = parse_frontmatter(read_clip(path)[0])
     if not (disk_present and disk_body == body
-            and all(k in disk_fm for k in markers)):
+            and all((k in disk_fm) == (v is not None) for k, v in markers.items())):
         write_clip(path, text, has_crlf)
         print(f"x {path.name}: try count REVERTED", file=sys.stderr)
     elif given_up:
