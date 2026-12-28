@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unwrap } from '../himmel/go-phase.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -192,7 +193,8 @@ export function extract(root = ROOT) {
     } else if (table.id === 'antigravity') {
       out.push(...settingsGroups(table, JSON.parse(text)['himmel-antigravity-backstop'], antigravityEntry));
     } else {
-      out.push(...settingsGroups(table, JSON.parse(text).hooks, table.id === 'codex' ? codexEntry : claudeEntry));
+      const hooks = JSON.parse(table.id === 'claude' ? unwrap(text) : text).hooks;
+      out.push(...settingsGroups(table, hooks, table.id === 'codex' ? codexEntry : claudeEntry));
     }
   }
   return supported(out);

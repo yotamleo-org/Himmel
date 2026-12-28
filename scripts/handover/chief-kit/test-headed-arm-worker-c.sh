@@ -255,7 +255,7 @@ check "45k6 a worker launched with a pair named records no pair" \
 rc=0
 XDG_STATE_HOME="$bus45/state" HEADED_ARM_WORKER_TARGET="$bus45/headed" HEADED_ARM_WORKER_PROFILES="$bus45/profiles-in.mjs" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" WORKER_SESSION_BUS_PAIR=PROJ-45-in \
-  bash "$SCRIPT" --judge --chief HIMMEL-chief-45 PROJ-45-judge "$doc_tier_judge" "$bus45/signal" "$PAST" "$bus45/log" claude-opus-5-5 >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --judge --chief HIMMEL-chief-45 PROJ-45-judge "$doc_tier_judge" "$bus45/signal" "$PAST" "$bus45/log" claude-opus-5-6 >/dev/null 2>&1 || rc=$?
 check "45k7 a judge launched with a pair named records the pair and its role" \
   "$(jq -r '.role + " " + (.pair // "none")' "$bus45/state/himmel/bus/peers/PROJ-45-judge.json" 2>/dev/null || echo missing)" "judge PROJ-45-in"
 rc=0; run45 in PROJ-45-in || rc=$?
@@ -1329,7 +1329,7 @@ for var53 in WORKER_SESSION_REPO HEADED_ARM_REPO; do
 done
 rc53=0
 doc53 "$t3gone53" '> **Tier:** opus — design: fixture'
-out53="$(HANDOVER_REGISTRY="$reg53" bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" /tmp/nosig 99999999999 "$tmp53/c53.log" claude-sonnet-5 2>&1)" || rc53=$?
+out53="$(HANDOVER_REGISTRY="$reg53" bash "$SCRIPT" --dry-run --judge PROJ-53-judge "$brief53" "$tmp53/nosig" 99999999999 "$tmp53/c53.log" claude-sonnet-5-6 2>&1)" || rc53=$?
 refused53 d 'judge'
 doc53 "$t3live53"
 real53 "$tmp53/c53e" PROJ-53-e "$override53"

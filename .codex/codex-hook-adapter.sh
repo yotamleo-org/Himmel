@@ -22,16 +22,15 @@
 # unchanged, so the guardrails stay single-sourced and keep working verbatim under
 # Claude Code (which never invokes this adapter — only .codex/hooks.json does).
 set -u
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
 emit_deny() {
   local r="$1" ev="${2:-PreToolUse}"
   case "$ev" in PreToolUse|PermissionRequest) ;; *) ev="PreToolUse" ;; esac
-  if command -v jq >/dev/null 2>&1; then
-    jq -cn --arg ev "$ev" --arg r "$r" \
-      '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:$r}}'
-  else
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq unavailable to format reason)"}}\n'
-  fi
+  [ "${#r}" -le 8000 ] || r="${r:0:8000} [shortened]"
+  printf '%s' "$r" | jq -Rsc --arg ev "$ev" \
+    '{hookSpecificOutput:{hookEventName:$ev,permissionDecision:"deny",permissionDecisionReason:.}}' 2>/dev/null ||
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked fail-closed (jq could not format the reason)"}}\n'
   exit 0
 }
 
@@ -52,10 +51,15 @@ fail_precondition() {
 }
 
 now_ms() {
-  local t
+  local t="${EPOCHREALTIME:-}"
+  if [ "${BASH_VERSINFO[0]}" -ge 5 ] && [ -n "$t" ]; then
+    t="${t//[!0123456789]/}"
+    clock_ms="${t%???}"
+    return
+  fi
   t="$(date +%s%3N 2>/dev/null)"
-  case "$t" in ''|*[!0-9]*) t="$(( $(date +%s) * 1000 ))" ;; esac
-  printf '%s' "$t"
+  case "$t" in ''|*[!0-9]*) t="$(printf '%s' "$(( $(date +%s) * 1000 ))")" ;; esac
+  clock_ms="$t"
 }
 
 log_run() {
@@ -65,7 +69,8 @@ log_run() {
   local exit_code="$1" file origin=production end_ms inv
   file="${RUN_HOOK_CHAIN_RUN_LOG:-$proj/.claude/logs/hook-runs.jsonl}"
   [ -z "${RUN_HOOK_CHAIN_RUN_LOG:-}" ] || origin="test"
-  end_ms="$(now_ms)"
+  now_ms
+  end_ms="$clock_ms"
   inv="$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
   [ -n "$inv" ] || return 0
   mkdir -p "$(dirname "$file")" || return 0
@@ -159,10 +164,16 @@ case "$ev" in
 esac
 
 advisory=""
+failed=""
 run_members=""
-run_start_ms="$(now_ms)"
+deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
+restore_nocasematch=0
+shopt -q nocasematch && restore_nocasematch=1
+now_ms
+run_start_ms="$clock_ms"
 for script in "${scripts[@]}"; do
-  member_start_ms="$(now_ms)"
+  now_ms
+  member_start_ms="$clock_ms"
   captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
   code="${captured##*EXIT:}"
   out="${captured%EXIT:*}"
@@ -170,17 +181,42 @@ for script in "${scripts[@]}"; do
 
   is_deny=0
   [ "$code" = "2" ] && is_deny=1
-  if printf '%s' "$out" | grep -Eq '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'; then
+  shopt -u nocasematch
+  if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
     is_deny=1
   fi
+  [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
+  case "$ev" in
+    PreToolUse|PermissionRequest)
+      case "$out" in
+        *'"decision"'*)
+          printf '%s\n' "$out" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
+          if [ "$?" != 1 ] && { printf '%s\n' "$out" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
+             printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
+            is_deny=1
+          fi ;;
+      esac
+      if [ "$is_deny" = 1 ]; then
+        case "$out" in
+          *[![:space:]]*) ;;
+          *)
+            case "${script##*/}" in
+              auto-arm-on-cap.sh|guard-worker-context-handoff.sh) is_deny=0 ;;
+              *) out="${script##*/} refused this call and gave no reason. Tell the chief." ;;
+            esac ;;
+        esac
+      fi ;;
+  esac
 
   member_outcome=allow; member_reason=""
   if [ "$is_deny" = "1" ]; then
     member_outcome=deny; member_reason=RULE
   elif [ "$code" != "0" ]; then
     member_outcome=error; member_reason="EXIT=$code"
+    failed="${failed:+$failed, }${script##*/} (exit ${code:-none})"
   fi
-  run_members="${run_members}${script##*/}	${member_outcome}	${member_reason}	$(( $(now_ms) - member_start_ms ))${nl}"
+  now_ms
+  run_members="${run_members}${script##*/}	${member_outcome}	${member_reason}	$(( clock_ms - member_start_ms ))${nl}"
 
   if [ "$is_deny" = "1" ]; then
     run_log 2
@@ -197,6 +233,14 @@ for script in "${scripts[@]}"; do
   [ -n "$out" ] && advisory="${advisory:+$advisory$nl}$out"
 done
 
+if [ -n "$failed" ]; then
+  case "$ev:$name" in
+    *:auto-arm-on-cap.sh|*:guard-worker-context-handoff.sh) ;;
+    PreToolUse:*|PermissionRequest:*)
+      run_log 2
+      emit_deny "no verdict from $failed; the call was not run. Try it once more, then tell the chief${advisory:+$nl$advisory}" "$ev" ;;
+  esac
+fi
 run_log 0
 [ -n "$advisory" ] && printf '%s' "$advisory" >&2
 exit 0

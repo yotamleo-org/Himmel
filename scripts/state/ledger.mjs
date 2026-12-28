@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
@@ -72,9 +73,7 @@ export function backup(R) {
   const tmp = path.join(dir, `.himmel-state-${stamp}.db.tmp`);
   if (fs.existsSync(final)) return { file: final, pruned: 0 };
   fs.rmSync(tmp, { force: true });
-  const db = D.openReader(R.dbPath, { queryOnly: false });
-  try { db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`); } finally { db.close(); }
-  fs.chmodSync(tmp, 0o600);
+  vacuumCopy(R, tmp);
   const chk = D.openReader(tmp);
   try {
     const r = chk.prepare('PRAGMA quick_check').get();
@@ -86,7 +85,13 @@ export function backup(R) {
   return { file: final, pruned: old.length };
 }
 
-function leakCheck(R, rows) {
+function vacuumCopy(R, tmp) {
+  const db = D.openReader(R.dbPath, { queryOnly: false });
+  try { db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`); } finally { db.close(); }
+  fs.chmodSync(tmp, 0o600);
+}
+
+export function leakCheck(R, rows) {
   const tmp = path.join(R.root, `export-check-${process.pid}.jsonl`);
   fs.writeFileSync(tmp, rows, { mode: 0o600 });
   try {
@@ -102,7 +107,16 @@ const goKey = (body) => `go-${body.step}-${body.number}-${body.head_sha}`;
 const goShape = (kind, body) => kind === 'pr.go_step' && typeof body.step === 'string' && /^[a-z][a-z-]{0,31}$/.test(body.step)
   && Number.isSafeInteger(body.number) && typeof body.head_sha === 'string' && /^[0-9a-f]{40}$/.test(body.head_sha);
 const goDerived = (r, body) => goShape(r.kind, body) && r.source_key === goKey(body);
-const goMarker = (k) => k !== null && typeof k === 'object' && Object.keys(k).join() === 'derived' && k.derived === 'go-step';
+const marker = (k, what) => k !== null && typeof k === 'object' && Object.keys(k).join() === 'derived' && k.derived === what;
+const rowShape = (kind, body) => /^row\.(open|claim|set|close)$/.test(kind) && typeof body.id === 'string' && /^[a-z]-[0-9]+$/.test(body.id)
+  && (kind === 'row.open' || (Number.isSafeInteger(body.prev) && typeof body.state === 'string' && /^[a-z]{1,16}$/.test(body.state)));
+const rowKeyOf = (kind, body) => D.rowKey(kind === 'row.open' ? { id: body.id, prev: 0, state: 'open' } : body);
+
+export function exportLine(r, schema) {
+  const body = JSON.parse(r.body);
+  const derived = goDerived(r, body) ? 'go-step' : rowShape(r.kind, body) && r.source_key === rowKeyOf(r.kind, body) ? 'row' : null;
+  return `${JSON.stringify({ v: 1, schema, ...r, ...(derived ? { source_key: { derived } } : {}), body })}\n`;
+}
 
 function withExportLock(R, fn) {
   const fd = fs.openSync(path.join(R.root, 'export.lock'), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
@@ -135,10 +149,7 @@ function exportLocked(R, dir) {
       prev = r.hash;
     }
     if (!rows.length) return { rows: 0, file: null };
-    const text = rows.map((r) => {
-      const body = JSON.parse(r.body);
-      return `${JSON.stringify({ v: 1, schema, ...r, ...(goDerived(r, body) ? { source_key: { derived: 'go-step' } } : {}), body })}\n`;
-    }).join('');
+    const text = rows.map((r) => exportLine(r, schema)).join('');
     leakCheck(R, text);
     const file = path.join(abs, `events-${D.now().slice(0, 10)}.jsonl`);
     const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW } = fs.constants;
@@ -166,8 +177,9 @@ function readLedger(dir) {
       if (!COLS.every((k) => k in r) || r.body === null || typeof r.body !== 'object' || !Number.isInteger(r.schema)) throw fail('export-edited', `export row ${id} (${where}) is malformed`);
       if (r.prev !== prev) throw fail('export-edited', `export row ${id} (${where}): prev does not follow row ${id - 1}`);
       if (r.source_key !== null && typeof r.source_key !== 'string') {
-        if (!goMarker(r.source_key) || !goShape(r.kind, r.body)) throw fail('export-edited', `export row ${id} (${where}): source_key is not text or a GO step marker, the row was edited`);
-        r.source_key = goKey(r.body);
+        if (marker(r.source_key, 'go-step') && goShape(r.kind, r.body)) r.source_key = goKey(r.body);
+        else if (marker(r.source_key, 'row') && rowShape(r.kind, r.body)) r.source_key = rowKeyOf(r.kind, r.body);
+        else throw fail('export-edited', `export row ${id} (${where}): source_key is not text or a GO step marker or row marker, the row was edited`);
       }
       if (r.hash !== sha256(`${r.prev}\n${D.canonical(r)}`)) throw fail('export-edited', `export row ${id} (${where}): hash does not match its content, the row was edited`);
       prev = r.hash;
@@ -179,13 +191,112 @@ function readLedger(dir) {
 
 const tablesOf = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
 const META_KEYS = [...D.META_EVENT_KEYS, 'schema_version', 'writer_min_version'];
-const dumpTable = (db, t) => (t === 'meta'
+const dumpTable = (db, t, allMeta = false) => (t === 'meta' && !allMeta
   ? db.prepare(`SELECT key, value FROM meta WHERE key IN (${META_KEYS.map(() => '?').join(',')})`).all(...META_KEYS)
   : db.prepare(`SELECT * FROM "${t}"`).all()).map((r) => JSON.stringify(r)).sort();
 
 function compare(a, b) {
   const only = (x, y) => { const m = new Map(); for (const s of y) m.set(s, (m.get(s) ?? 0) + 1); return x.filter((s) => { const n = m.get(s) ?? 0; if (n) m.set(s, n - 1); return !n; }); };
   return { live: only(a, b), rebuilt: only(b, a) };
+}
+
+function recoveryHistory(R, dir) {
+  const rows = readLedger(ledgerDir(R, dir, { write: false }));
+  const migrations = rows.filter(r => r.kind === 'state.migrate');
+  const expected = ['001-v1.sql', '002-rows.sql'];
+  if (migrations.length !== expected.length || migrations[0].id !== 1 || migrations.some((r, i) => {
+    const b = JSON.parse(r.body);
+    return b.file !== expected[i] || b.from !== i || b.to !== i + 1;
+  })) throw fail('migration-history', 'expected the migration history through 002-rows.sql');
+  return { rows, boundary: migrations[1].id, head: rows.at(-1) };
+}
+
+function checkCopy(db, rows, version) {
+  if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
+    throw fail('bad-copy', 'backup fails SQLite integrity checks');
+  }
+  if (!D.verifyChain(db).ok) throw fail('bad-copy', 'backup event chain is broken');
+  const reference = new DatabaseSync(':memory:');
+  try {
+    D.replayRows(reference, { version, writerMin: D.writerMinFor(version), rows });
+    const schema = d => d.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
+    if (JSON.stringify(schema(db)) !== JSON.stringify(schema(reference))) throw fail('bad-copy', 'unexpected backup schema');
+    for (const t of tablesOf(reference)) {
+      if (D.CACHE_TABLES.includes(t)) continue;
+      const diff = compare(dumpTable(db, t, true), dumpTable(reference, t, true));
+      if (diff.live.length || diff.rebuilt.length) throw fail('bad-copy', `backup differs from event replay in ${t}`);
+    }
+  } finally { reference.close(); }
+}
+
+function syncPath(file) {
+  const fd = fs.openSync(file, 'r');
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+
+export function verifiedBackup(R, dir) {
+  return withExportLock(R, () => {
+    const { rows, head } = recoveryHistory(R, dir);
+    const dest = backupDir(R);
+    const created = fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+    D.checkSourceDir(dest, R.override ? process.env.HOME : R.home);
+    const stage = fs.mkdtempSync(path.join(dest, '.verify-'));
+    const tmp = path.join(stage, 'copy.db');
+    try {
+      vacuumCopy(R, tmp);
+      const db = D.openReader(tmp);
+      try {
+        if (db.prepare('SELECT hash FROM events ORDER BY id DESC LIMIT 1').get()?.hash !== head.hash) {
+          throw fail('head-mismatch', 'backup and export heads differ; stop writers and export again');
+        }
+        checkCopy(db, rows, 2);
+      } finally { db.close(); }
+      const file = path.join(dest, `verified-002-${head.id}-${path.basename(stage).slice(-6)}.db`);
+      fs.linkSync(tmp, file);
+      fs.unlinkSync(tmp);
+      syncPath(file);
+      syncPath(dest);
+      if (created) {
+        for (let d = dest; d !== path.dirname(created); d = path.dirname(d)) syncPath(path.dirname(d));
+      }
+      return { file, id: head.id, hash: head.hash };
+    } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+  });
+}
+
+const hasJournal = file => ['-wal', '-shm', '-journal'].some(s => fs.lstatSync(file + s, { throwIfNoEntry: false }));
+
+export function restore(R, file, dir, hash) {
+  if (D.lockIngest(R.root) !== 'ok') throw fail('busy', 'stop the feed before restoring');
+  return withExportLock(R, () => {
+    const { rows, boundary, head } = recoveryHistory(R, dir);
+    if (head.hash !== hash) throw fail('head-mismatch', 'export does not reach the saved head exactly');
+    const dest = D.checkSourceDir(backupDir(R), R.override ? process.env.HOME : R.home);
+    const st = file === path.join(dest, path.basename(file)) && fs.lstatSync(file);
+    if (!st || !st.isFile() || st.nlink !== 1 || st.uid !== D.hooks.uid() || (st.mode & 0o777) !== 0o600 || hasJournal(file)) {
+      throw fail('containment', 'restore needs a private, standalone file in the backup directory', 2);
+    }
+    const stage = fs.mkdtempSync(path.join(R.root, '.restore-'));
+    const tmp = path.join(stage, 'copy.db');
+    try {
+      fs.copyFileSync(file, tmp, fs.constants.COPYFILE_EXCL);
+      const db = D.openWriter(tmp);
+      let applied;
+      try {
+        const n = db.prepare('SELECT max(id) AS id FROM events').get().id;
+        if (!n || n > head.id) throw fail('bad-copy', 'backup is empty or ahead of the saved head');
+        checkCopy(db, rows.slice(0, n), n < boundary ? 1 : 2);
+        applied = D.replayAfterBackup(db, rows.slice(n));
+        checkCopy(db, rows, 2);
+        if (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy) throw fail('busy', 'restore checkpoint failed');
+      } finally { db.close(); }
+      if (fs.existsSync(R.dbPath) || hasJournal(R.dbPath)) {
+        throw fail('occupied', 'database or journal already exists; preserve the failed set first');
+      }
+      fs.linkSync(tmp, R.dbPath);
+      return { applied, id: head.id, hash: head.hash };
+    } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+  });
 }
 
 export function rebuild(R, dir) {
@@ -212,7 +323,7 @@ export function rebuild(R, dir) {
       for (const t of [...new Set([...owned, ...liveOwned])]) {
         if (!owned.includes(t) || !liveOwned.includes(t)) { out.tables.push({ table: t, rows: 0, differences: 1, note: `table only in the ${owned.includes(t) ? 'rebuilt' : 'live'} database` }); out.differences++; continue; }
         const l = dumpTable(live, t), r = dumpTable(fresh, t);
-        if (t === 'event_kinds' && version === 1) {
+        if (t === 'event_kinds') {
           for (const [metaKey, kind] of [['proof_kind_registered', 'ticket.proof_meta.set'], ['go_step_kind_registered', 'pr.go_step']]) {
             if (live.prepare('SELECT 1 FROM meta WHERE key=?').get(metaKey) ||
                 live.prepare('SELECT 1 FROM event_kinds WHERE kind=?').get(kind) ||

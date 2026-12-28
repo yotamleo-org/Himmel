@@ -4362,6 +4362,82 @@ assert_rc "N1-16 control: pathlib .replace() onto the gemini config inside the s
 assert_rc "N1-7 control: cp into the primary's .claude/settings.json still denies" 2 \
     "$(bash_rc_of "$WT2" "cp $N1TMP/x.md $PRIMARY/.claude/settings.json" HOME="$T3H")"
 
+s_row() {
+    assert_rc "$1" "$2" "$(bash_rc_of "$PRIMARY" "$3" HOME="$T3H")"
+}
+S_END='git worktree list'
+s_row "13928a grep end-of-line pattern beside an unlisted command allows" 0 \
+    "git ls-files | grep -E '(^|/)(AGENTS|CLAUDE)\\.md\$' | head -5; $S_END"
+s_row "13928b rg end-of-line pattern allows" 0 "rg -n '\\.md\$' CLAUDE.md; $S_END"
+s_row "13928c git grep end-of-line pattern allows" 0 "git grep -nE 'x\$' -- CLAUDE.md; $S_END"
+s_row "13928d nice grep -e end-of-line pattern allows" 0 "nice -n 15 grep -n -e 'x\$' CLAUDE.md; $S_END"
+S_T1="grep -c '^8110\$' /scratch/list; python3 -I /scratch/s.py; cat /scratch/claude/out"
+S_CP='cp /scratch/x "$HOME/.claude/settings.json"'
+s_row "13928e ticket line with a script run allows" 0 "$S_T1"
+s_row "13928g its twin with a copy onto the live file denies" 2 "$S_T1; $S_CP"
+s_row "13928g2 search output fed to a shell denies" 2 "rg 'x\$' CLAUDE.md | bash"
+s_row "13928g3 search output fed to a shell on the next line denies" 2 \
+    "grep 'x\$' CLAUDE.md |"$'\n'"bash"
+s_row "13928g4 search output fed to a niced shell denies" 2 "grep 'x\$' CLAUDE.md | nice -n 15 bash"
+s_row "13928g5 search output written to a file denies" 2 "grep 'x\$' CLAUDE.md > m.sh; $S_END"
+s_row "13928g6 search output taken as arguments denies" 2 "$S_END \$(grep 'x\$' CLAUDE.md)"
+s_row "13928g7 search output with errors dropped allows" 0 \
+    "git ls-files | rg 'x\$' 2>/dev/null | head -5; grep 'y\$' CLAUDE.md 2>&1; $S_END"
+s_row "13928g8 a search that runs a program on each file denies" 2 \
+    "rg --pre bash 'x\$' CLAUDE.md; $S_END"
+s_row "13928g9 a search that opens matches in a program denies" 2 "git grep -Oless 'x\$' -- CLAUDE.md"
+s_row "13928g10 a glob value before the pattern allows" 0 "$S_END; rg -n --glob '*.md' 'CLAUDE\\.md\$'"
+s_row "13928i the end of an echoed string still counts" 2 "echo 'CLAUDE\$'; $S_END"
+s_row "13928j a file argument after the pattern still counts" 2 "grep x 'CLAUDE\$'; $S_END"
+s_row "13928k a real \$'...' beside a pattern denies" 2 \
+    "grep 'x\$' CLAUDE.md; cp /scratch/x ~/.claude/\$'settings.json'"
+s_row "13928l a \$'...' inside bash -c beside a pattern denies" 2 \
+    "grep 'x\$' CLAUDE.md; bash -c \"cp /scratch/x ~/.claude/\$'\\x73ettings.json'\""
+s_row "13928m an echoed line end redirected onto the live file denies" 2 \
+    "grep 'x\$' CLAUDE.md; printf '%s' 'a\$' > ~/.claude/settings.json"
+
+S_BODY=$'test(cr): [gate] a round needs the packet\n\nSecurity reviewed: manual, writes nothing\n\nCo-Authored-By: Model <noreply@anthropic.com>'
+S_HD=$'<<\'EOF\'\n'"$S_BODY"$'\nEOF\n'
+S_PRE="cd $WT2 && chmod +x s.sh && git add s.sh && "
+s_row "13928n a commit message in a quoted heredoc allows" "$HD_ALLOW" \
+    "${S_PRE}git commit -q -F - ${S_HD}git log --oneline -1; git rev-parse HEAD"
+s_row "13928o a message file written by the heredoc and committed allows" "$HD_ALLOW" \
+    "cat > ../msg.txt ${S_HD}git commit -F ../msg.txt; git status --short"
+s_row "13928p an unquoted heredoc stays denied" 2 \
+    "${S_PRE}git commit -F - <<EOF"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p2 an unquoted heredoc after a quoted arrow pair stays denied" 2 \
+    "${S_PRE}git commit -F - --author \"<<'\" <<EOF"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p3 spaces before the quoted word allow" "$HD_ALLOW" \
+    "${S_PRE}git commit -F - <<  'EOF'"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p4 a later message file that replaces the written one denies" 2 \
+    "cat > m.txt ${S_HD}git commit -F m.txt -F other.txt"
+s_row "13928p5 an unquoted word that starts with a dash after a space stays denied" 2 \
+    "${S_PRE}git commit -F - << -EOF"$'\n'"$S_BODY"$'\n-EOF'
+s_row "13928p6 the dash operator with a quoted word allows" "$HD_ALLOW" \
+    "${S_PRE}git commit -F - <<-'EOF'"$'\n'"$S_BODY"$'\nEOF'
+s_row "13928p7 a copy onto the live file inside such a body denies" 2 \
+    "${S_PRE}git commit -F - << -EOF"$'\n'"$S_BODY"$'\n$(cp x "$HOME/.claude/settings.json")\n-EOF'
+s_row "13928q a script fed to bash stays denied" 2 "bash ${S_HD}git log -1"
+s_row "13928r a write to the gemini config beside the commit denies" 2 \
+    "${S_PRE}git commit -F - ${S_HD}cp s.sh ~/.gemini/config/hooks.json"
+s_row "13928s a heredoc writing the gemini config denies" 2 \
+    "cat > ~/.gemini/config/x.txt ${S_HD}git commit -F ~/.gemini/config/x.txt"
+s_row "13928t a written hook that git would run stays denied" 2 \
+    "cat > .git/hooks/pre-commit ${S_HD}git commit -F .git/hooks/pre-commit"
+s_row "13928u a written script name stays denied" 2 "cat > m.sh ${S_HD}git commit -F m.sh"
+s_row "13928v a written file the commit does not read stays denied" 2 \
+    "cat > m.txt ${S_HD}git commit -F other.txt"
+s_row "13928w the message redirected out again stays denied" 2 \
+    "git commit -F - ${S_HD}git log --format=%B -1 > m.sh"
+s_row "13928x the message written out by git log stays denied" 2 \
+    "git commit -F - ${S_HD}git log --format=%B -1 --output=m.sh"
+s_row "13928y a git setting on the command line stays denied" 2 \
+    "git -c core.editor=bash commit -e -F - ${S_HD}"
+s_row "13928z an assignment before git stays denied" 2 \
+    "GIT_EDITOR=bash git commit -e -F - ${S_HD}"
+s_row "13928z2 an exported setting before git stays denied" 2 \
+    "export GIT_EDITOR=bash; git commit -e -F - ${S_HD}"
+
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true
