@@ -2973,6 +2973,30 @@ _merge_pre_row() {
         "${@:4}" ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
 }
 
+_done_check() {
+    local script="$himmel_repo/scripts/handover/done-check.sh" log="${HOME:-}/.himmel/state/done-check.out" check=()
+    [ "$nwo" = "$HIMMEL_PUBLIC_ORIGIN_NWO" ] || return 0
+    if [ -n "${MOG_DONE_CHECK:-}" ]; then
+        check=("$MOG_DONE_CHECK")
+    elif [ -f "$script" ]; then
+        check=(bash "$script")
+    else
+        echo "merge-on-green: check not done: the done check of $1 PR #$2 could not be started" >&2
+        return 0
+    fi
+    mkdir -p "${log%/*}" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
+    if command -v setsid >/dev/null 2>&1; then
+        local scope=()
+        if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
+            scope=(systemd-run --user --scope --quiet --collect --slice=app.slice --)
+        fi
+        setsid ${scope[@]+"${scope[@]}"} "${check[@]}" "$1" "$2" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+    else
+        "${check[@]}" "$1" "$2" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+    fi
+    return 0
+}
+
 jira_auto_transition_on_merge() {
     local result stage="" first repo remaining_text
     repo=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
@@ -3008,6 +3032,7 @@ jira_auto_transition_on_merge() {
             ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
     fi
     exec 8>&-
+    [ "$result" != moved ] || _done_check "$_MERGE_KEY" "$2"
     if [ "${MERGE_ROW_CONTRACT:-}" = no ] && [ -n "${partial_key:-}" ] && [ -n "${partial_body:-}" ]; then
         _merge_owe_spool "$partial_key" "$2" "$1"
     fi

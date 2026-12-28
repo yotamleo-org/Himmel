@@ -18,8 +18,8 @@ _wtc_uint() {
 _wtc_config_value() {
     local file out line
     file="$(_himmel_config_dir)/config.json"
-    [ -f "$file" ] || return 1
-    out=$(_himmel_policy_json "$file" "$1") || {
+    [ -f "$file" ] || [ -L "$file" ] || return 1
+    out=$([ -e "$file" ] && _himmel_policy_json "$file" "$1") || {
         printf 'worktree-ceiling: %s cannot be read; using the environment or the default\n' "$file" >&2
         return 1
     }

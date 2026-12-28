@@ -294,7 +294,6 @@ scripts/docs/test-team-page.sh	pr	static-gate
 scripts/docs/test-troubleshooting-page.sh	pr	static-gate
 scripts/eval/bug-origin/test-bug-origin-report.sh	local	behaviour suite, new
 scripts/eval/cr-ledger/test-cr-ledger.sh	pr	static-gate
-scripts/eval/fold-vs-keep/test-fold-vs-keep.sh	local	behaviour suite, new
 scripts/eval/friction/test-friction.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/graphify-ab/test-graphify-ab.sh	pr	guard
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1024,7 +1023,6 @@ scripts/luna-vitals/connectors/test-pull-cadence-arm.sh	local	behaviour suite, 0
 scripts/luna/test-backfill-sessions.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-crystallize-note.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-fetch-health.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/luna/test-file-clipper-tickets.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-graphmap-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-luna-index-hygiene.sh	local	new since the audit, behaviour suite
 scripts/luna/test-pipeline-cadence.sh	local	new since the audit, behaviour suite
@@ -1252,7 +1250,6 @@ scripts/vm/test-provenance-roundtrip-dry.sh	local	behaviour suite, 0 catches in 
 scripts/vm/test-upgrade-path-stage.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/vm/test-vm-clone-lib.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/vm/test-vm-lock.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/web/research/test-research-path.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/web/test-fetch-url.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/where-are-we/test-statusline-rollup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/where-are-we/test-statusline-segment.sh	local	behaviour suite, 0 catches in the 400-PR audit window

@@ -19,6 +19,7 @@ fi
 W="$(mktemp -d "${TMPDIR:-/tmp}/board-test.XXXXXX")" || exit 1
 W="$(cd "$W" && pwd)" || exit 1
 trap 'rm -rf "$W"' EXIT
+export HIMMEL_QUOTA_DIR="$W/quota"
 # shellcheck disable=SC1091
 { . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$W"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 fails=0
