@@ -120,6 +120,33 @@ m1touch() { find "$1" -name '*.jsonl' -exec touch -t 202611041200 {} +; }
 brow() {
   jq -nc --arg s "$1" --arg ts "$2" --arg id "$3" --arg t "$4" '{type:"assistant",sessionId:$s,timestamp:$ts,requestId:("req_"+$id),message:{id:$id,model:"claude-opus-5-5",content:[{type:"text",text:$t}],usage:{input_tokens:10,output_tokens:1,cache_read_input_tokens:100,cache_creation_input_tokens:0,cache_creation:{ephemeral_5m_input_tokens:0,ephemeral_1h_input_tokens:0}}}}'
 }
+m1key() { m1rows "$1" | jq -r --arg k "$2" 'select("\(.day)|\(.session)|\(.phase)" == $k) | "\(.calls)/\(.out)"'; }
+m1totals() { m1rows "$1" | jq -rs '"\([.[].calls] | add)/\(([.[].usd // 0] | add) * 100 | round)"'; }
+LAT=aaaaaaaa-5555-4555-8555-00000000000a; LBT=aaaaaaaa-5555-4555-8555-00000000000b
+LCT=aaaaaaaa-5555-4555-8555-00000000000c; LDT=aaaaaaaa-5555-4555-8555-00000000000d
+m1lg_write() {
+  local p="$1/projects/slug" l
+  mkdir -p "$p"
+  for l in $2; do
+    case "$l" in
+      a) { echo '{"type":"custom-title","customTitle":"ACME-9921-N1-la"}'
+           arow "$LAT" 2026-11-04T10:00:00.000Z a1 "$OP" 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
+           arow "$LAT" 2026-11-04T10:00:05.000Z a2 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LAT.jsonl"
+         mkdir -p "$p/$LAT/subagents"; arow "$LAT" 2026-11-04T10:00:07.000Z as1 "$OP" 500000 50000 1000000 0 0 > "$p/$LAT/subagents/agent-la.jsonl"
+         echo '{"agentType":"general-purpose"}' > "$p/$LAT/subagents/agent-la.meta.json" ;;
+      b) { echo '{"type":"custom-title","customTitle":"ACME-9922-N2-lb"}'
+           arow "$LBT" 2026-11-04T10:00:00.000Z b1 "$OP" 1000000 100000 5000000 0 0
+           arow "$LBT" 2026-11-04T10:00:05.000Z b2 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LBT.jsonl" ;;
+      c) { echo '{"type":"custom-title","customTitle":"ACME-9923-N3-lc"}'
+           arow "$LCT" 2026-11-04T10:00:00.000Z c1 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LCT.jsonl"
+         mkdir -p "$p/$LCT/subagents"; arow "$LCT" 2026-11-04T10:00:07.000Z cs1 "$OP" 500000 50000 1000000 0 0 > "$p/$LCT/subagents/agent-lc.jsonl"
+         echo '{"agentType":"general-purpose"}' > "$p/$LCT/subagents/agent-lc.meta.json" ;;
+      d) { echo '{"type":"custom-title","customTitle":"ACME-9924-N4-ld"}'
+           arow "$LDT" 2026-11-04T10:00:00.000Z d1 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LDT.jsonl" ;;
+    esac
+  done
+  m1touch "$1/projects"
+}
 RJ="$HERE/fixtures/route-join"; RJH="$ROOT/rj-home"; mkdir -p "$RJH"
 
 BK="$ROOT/bk"; mkdir -p "$BK/projects/slug" "$BK/home" "$BK/docs"
@@ -969,9 +996,7 @@ check "usage-compute.sh carries no test seam (env-driven lock tries or pause hoo
 }
 
 sec_phase_state() {
-m1key() { m1rows "$1" | jq -r --arg k "$2" 'select("\(.day)|\(.session)|\(.phase)" == $k) | "\(.calls)/\(.out)"'; }
 m1usd() { m1rows "$1" | jq -r --arg k "$2" 'select("\(.day)|\(.session)|\(.phase)" == $k) | .usd'; }
-m1totals() { m1rows "$1" | jq -rs '"\([.[].calls] | add)/\(([.[].usd // 0] | add) * 100 | round)"'; }
 m1state_schemas() { for p in "$1/phase-cost-state"/*.json; do [ ! -f "$p" ] || jq -r '.schema // "legacy"' "$p"; done | sort -u | tr '\n' ' '; }
 m1kill() {
   local st="$1" i=0 pid pf
@@ -1065,31 +1090,6 @@ for b in rows:1 file:1 file:2 file:3 emitted:1 emitted:2 checkpoint:1; do
     "$r/$staged/$(diff -r -q "$FPU" "$FPK" >/dev/null 2>&1 && echo same || echo differ)"
 done
 
-LAT=aaaaaaaa-5555-4555-8555-00000000000a; LBT=aaaaaaaa-5555-4555-8555-00000000000b
-LCT=aaaaaaaa-5555-4555-8555-00000000000c; LDT=aaaaaaaa-5555-4555-8555-00000000000d
-m1lg_write() {
-  local p="$1/projects/slug" l
-  mkdir -p "$p"
-  for l in $2; do
-    case "$l" in
-      a) { echo '{"type":"custom-title","customTitle":"ACME-9921-N1-la"}'
-           arow "$LAT" 2026-11-04T10:00:00.000Z a1 "$OP" 1000000 100000 5000000 200000 100000 Read '{"file_path":"/x"}'
-           arow "$LAT" 2026-11-04T10:00:05.000Z a2 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LAT.jsonl"
-         mkdir -p "$p/$LAT/subagents"; arow "$LAT" 2026-11-04T10:00:07.000Z as1 "$OP" 500000 50000 1000000 0 0 > "$p/$LAT/subagents/agent-la.jsonl"
-         echo '{"agentType":"general-purpose"}' > "$p/$LAT/subagents/agent-la.meta.json" ;;
-      b) { echo '{"type":"custom-title","customTitle":"ACME-9922-N2-lb"}'
-           arow "$LBT" 2026-11-04T10:00:00.000Z b1 "$OP" 1000000 100000 5000000 0 0
-           arow "$LBT" 2026-11-04T10:00:05.000Z b2 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LBT.jsonl" ;;
-      c) { echo '{"type":"custom-title","customTitle":"ACME-9923-N3-lc"}'
-           arow "$LCT" 2026-11-04T10:00:00.000Z c1 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LCT.jsonl"
-         mkdir -p "$p/$LCT/subagents"; arow "$LCT" 2026-11-04T10:00:07.000Z cs1 "$OP" 500000 50000 1000000 0 0 > "$p/$LCT/subagents/agent-lc.jsonl"
-         echo '{"agentType":"general-purpose"}' > "$p/$LCT/subagents/agent-lc.meta.json" ;;
-      d) { echo '{"type":"custom-title","customTitle":"ACME-9924-N4-ld"}'
-           arow "$LDT" 2026-11-04T10:00:00.000Z d1 "$OP" 1000000 100000 5000000 0 0; } > "$p/$LDT.jsonl" ;;
-    esac
-  done
-  m1touch "$1/projects"
-}
 m1lg_grow() {
   local p="$1/projects/slug" l
   for l in $2; do
@@ -1561,6 +1561,333 @@ check "archive: a corrupt archive generation fails weekly-rollup's usage read cl
 head -c 20 "$ac" > "$ac.t"; mv "$ac.t" "$ac"
 ar_rc=0; arread "$AS" --ticket ACME-OLD >/dev/null 2>&1 || ar_rc=$?
 check "archive: a truncated archive generation fails usage-read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+
+IX="$ROOT/ix"; IXP="$IX/projects/slug"; IXA="$IX/ixa"; IXB="$IX/ixb"
+mkdir -p "$IXP" "$IX/home" "$IX/bin" "$IX/agents" "$IX/handovers"
+for t in grep jq cat tail head sed awk; do
+  { printf "#!/bin/sh\nREAL='%s'\nREADS='%s'\n" "$(command -v "$t")" "$IX/reads"
+    cat <<'G'
+for a in "$@"; do case "$a" in */ix/ixa/records.jsonl) echo read >> "$READS" ;; esac; done
+exec "$REAL" "$@"
+G
+  } > "$IX/bin/$t"; chmod +x "$IX/bin/$t"
+done
+IX1=aaaaaaaa-1212-4111-8111-000000000001; IX2=aaaaaaaa-1212-4111-8111-000000000002
+IX3=aaaaaaaa-1212-4111-8111-000000000003
+ixsess() { { echo '{"type":"custom-title","customTitle":"'"$2"'"}'; arow "$1" 2026-11-04T10:00:00.000Z "$1" "$OP" 10 1 100 0 0; } > "$IXP/$1.jsonl"; }
+ixturn() { arow "$1" "2026-11-04T10:$2:00.000Z" "$1-$2" "$OP" 10 1 100 0 0 >> "$IXP/$1.jsonl"; }
+ixrun() {
+  local st="$1"; shift
+  HOME="$IX/home" TZ=UTC HIMMELCTL_CACHE_DIR="$IX/cache" HIMMEL_ROUTE_LEDGER="$IX/none.jsonl" HIMMEL_AGENTS_DIR="$IX/agents" \
+    bash "$COMPUTE" --projects "$IX/projects" --ledger "$WL" --store "$st" --handover-dir "$IX/handovers" "$@" >/dev/null 2>"$IX/err"
+}
+ixforget() {
+  rm -f "$1.record-stamp" "$1/route-call-state.json"
+  [ ! -f "$1/build-checkpoint.json" ] || { jq 'del(.digests)' "$1/build-checkpoint.json" > "$IX/ck.tmp" && cp "$IX/ck.tmp" "$1/build-checkpoint.json"; }
+}
+ixsame() { cmp -s "$IXA/records.jsonl" "$IXB/records.jsonl" && echo same || echo differ; }
+ixstep() {
+  local ra=0 rb=0
+  ixforget "$IXB"; ixrun "$IXB" "$@" || rb=$?
+  : > "$IX/reads"; PATH="$IX/bin:$PATH" ixrun "$IXA" "$@" || ra=$?
+  echo "$ra/$rb/$(ixsame)"
+}
+ixread() { [ -s "$IX/reads" ] && echo read || echo unread; }
+ixn() { jq -s --arg t "$1" '[.[] | select(.ticket == $t)] | length' "$IXA/records.jsonl"; }
+ixr() { jq -s --arg s "$1" '[.[] | select(.kind == "route-call" and .session == $s)] | length' "$IXA/records.jsonl"; }
+ixsaved() {
+  local want got
+  want="$(jq -cSn '[inputs] | [ (reduce (.[] | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)), (reduce (.[] | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))) ]' "$IXA/records.jsonl")"
+  got="$({ jq -c '.digests' "$IXA/build-checkpoint.json"; cat "$IXA/route-call-state.json" 2>/dev/null || echo null; } | jq -cSs .)"
+  [ "$want" = "$got" ] && echo yes || echo no
+}
+ixsess "$IX1" ACME-9951-N1-a; ixsess "$IX2" ACME-9952-N2-b
+check "saved state: a first run exits 0 and equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: the checkpoint and the route-call state hold what a full read of the file gives" "yes" "$(ixsaved)"
+ixh="$(cksum < "$IXA/records.jsonl")"
+check "saved state: a run with nothing new equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: a run with nothing new does not read the record file" "unread" "$(ixread)"
+check "saved state: a run with nothing new appends nothing (control)" "$ixh" "$(cksum < "$IXA/records.jsonl")"
+ixturn "$IX1" 01; ixsess "$IX3" ACME-9953-N3-c
+check "saved state: a changed ticket and a new session equal a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: a normal run with new rows does not read the record file" "unread" "$(ixread)"
+check "saved state: the changed ticket is appended once (control)" "2" "$(ixn ACME-9951)"
+check "saved state: the new route-call row is appended once (control)" "1/1" "$(ixr "$IX3")/$(ixr "$IX1")"
+check "saved state: after those appends the saved state still matches the file" "yes" "$(ixsaved)"
+
+rm -f "$IXA/route-call-state.json"; ixturn "$IX1" 02
+check "saved state: a missing route-call state gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: a missing route-call state is read from the file again (control)" "read" "$(ixread)"
+check "saved state: and is saved again" "yes" "$(ixsaved)"
+jq 'del(.digests)' "$IXA/build-checkpoint.json" > "$IX/ck.tmp"; cp "$IX/ck.tmp" "$IXA/build-checkpoint.json"; ixturn "$IX1" 03
+check "saved state: missing digests give a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: missing digests are read from the file again (control)" "read" "$(ixread)"
+echo 'not json' > "$IXA/route-call-state.json"; ixturn "$IX1" 04
+check "saved state: a damaged route-call state gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: a damaged route-call state is read from the file again (control)" "read" "$(ixread)"
+check "saved state: and the damaged state is replaced" "yes" "$(ixsaved)"
+jq '.digests = "x"' "$IXA/build-checkpoint.json" > "$IX/ck.tmp"; cp "$IX/ck.tmp" "$IXA/build-checkpoint.json"; ixturn "$IX1" 05
+check "saved state: damaged digests give a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+: > "$IXA.record-stamp"; ixturn "$IX1" 06
+check "saved state: a damaged file stamp gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: a damaged file stamp is read from the file again (control)" "read" "$(ixread)"
+check "saved state: the run after a repair does not read the record file" "0/0/same/unread" "$(ixstep)/$(ixread)"
+echo '{}' > "$IXA/route-call-state.json"
+check "saved state: a valid but emptied map is rebuilt before the next append" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
+
+for b in rows:1 checkpoint:1; do
+  if [ "$b" = rows:1 ]; then ixturn "$IX2" 16; else ixturn "$IX2" 17; fi
+  ixsess "$IX3" "ACME-9953-N3-c-${b%%:*}"
+  ixforget "$IXB"; ixrun "$IXB"
+  ixpf="$IX/pause-${b%%:*}"; : > "$ixpf"
+  HOME="$IX/home" TZ=UTC HIMMELCTL_CACHE_DIR="$IX/cache" HIMMEL_ROUTE_LEDGER="$IX/none.jsonl" HIMMEL_AGENTS_DIR="$IX/agents" \
+    exec_gated_in_background "$IXA" "$b" "$ixpf" bash "$COMPUTE" --projects "$IX/projects" --ledger "$WL" --store "$IXA" --handover-dir "$IX/handovers" >/dev/null 2>&1 & ixpid=$!
+  i=0; while [ ! -e "$ixpf.reached" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -9 "$ixpid" 2>/dev/null || true; wait "$ixpid" 2>/dev/null || true
+  rm -f "$ixpf" "$IXA/.lock/pid"; rmdir "$IXA/.lock" 2>/dev/null || true
+  ixstaged="$([ -e "$ixpf.reached" ] && [ -d "$IXA/.commit" ] && echo staged || echo none)"
+  ixrc=0; ixrun "$IXA" || ixrc=$?
+  check "saved state: a run stopped after piece $b and resumed equals an uninterrupted run (control)" "staged/0/same" "$ixstaged/$ixrc/$(ixsame)"
+  check "saved state: after the resume of $b the saved state matches the file" "yes" "$(ixsaved)"
+  check "saved state: the run after the resume of $b does not read the record file" "0/0/same/unread" "$(ixstep)/$(ixread)"
+done
+
+ixturn "$IX1" 07
+check "saved state: a run with another --since equals a full-read run (control)" "0/0/same" "$(ixstep --since 2026-11-01T00:00:00Z)"
+check "saved state: another --since starts the checkpoint afresh and keeps the saved state" "yes/unread" "$(ixsaved)/$(ixread)"
+check "saved state: back without --since equals a full-read run and reads nothing" "0/0/same/unread" "$(ixstep)/$(ixread)"
+
+ixdrop() {
+  jq -cn --arg s "$IX1" '[inputs] as $a | ([$a | to_entries[] | select(.value.ticket == "ACME-9951") | .key] | last) as $t
+    | $a | to_entries[] | select(.key != $t and (.value.kind != "route-call" or .value.session != $s)) | .value' "$1/records.jsonl" > "$IX/new.jsonl"
+  mv "$IX/new.jsonl" "$1/records.jsonl"
+}
+ixturn "$IX1" 08; ixdrop "$IXA"; ixdrop "$IXB"
+check "saved state: a replaced file that lost rows is appended to as a full read says (control)" "0/0/same" "$(ixstep)"
+check "saved state: the replaced file is read in full (control)" "read" "$(ixread)"
+check "saved state: the run after it does not read the record file" "0/0/same/unread" "$(ixstep)/$(ixread)"
+ixswap() { sed 's/"digest":"./"digest":"Z/g' "$1/records.jsonl" > "$IX/new.jsonl"; mv "$IX/new.jsonl" "$1/records.jsonl"; }
+ixz="$(wc -c < "$IXA/records.jsonl" | tr -d ' ')"; ixn0="$(ixn ACME-9952)"
+ixswap "$IXA"; ixswap "$IXB"
+check "saved state: the same-size replacement keeps the size (control)" "$ixz" "$(wc -c < "$IXA/records.jsonl" | tr -d ' ')"
+check "saved state: a same-size replacement equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: a same-size replacement is noticed and the ticket appended again (control)" "$((ixn0 + 1))" "$(ixn ACME-9952)"
+
+ixswap "$IXB"
+FAULT=replace PATH="$ROOT/fault:$PATH" ixrun "$IXA"
+check "saved state: a replacement during commit forces a rebuild" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
+ixturn "$IX2" 23
+ixrc=0; FAULT=rename PATH="$ROOT/fault:$PATH" ixrun "$IXA" || ixrc=$?
+check "saved state: a failed digest rename stops the commit and a retry appends once" "1/0/0/same/yes" "$ixrc/$(ixstep)/$(ixsaved)"
+
+ixc=0; arcompact "$IXA" >/dev/null 2>&1 || ixc=$?; arcompact "$IXB" >/dev/null 2>&1 || ixc=$?
+ixh="$(cksum < "$IXA/records.jsonl")"
+check "saved state: after a real compaction the run equals a full-read run and appends nothing (control)" "0/0/0/same/$ixh" "$ixc/$(ixstep)/$(cksum < "$IXA/records.jsonl")"
+check "saved state: a compacted file is read in full again (control)" "read" "$(ixread)"
+
+ixforeign() {
+  jq -c --arg s "$IX1" 'select(.kind == "route-call" and .session == $s)' "$1/records.jsonl" | tail -n 1 | jq -c '.effective_model = "foreign"' > "$IX/foreign.jsonl"
+  printf '{"schema":1,"ticket":"ACME-9952","digest":"foreign"}\n' >> "$IX/foreign.jsonl"
+  cat "$IX/foreign.jsonl" >> "$1/records.jsonl"
+}
+ixn0="$(ixn ACME-9952)"; ixr0="$(ixr "$IX1")"
+ixforeign "$IXA"; ixforeign "$IXB"; echo '{"type":"system"}' >> "$IXP/$IX1.jsonl"
+check "saved state: a foreign append between two runs equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: after it our ticket and route-call rows are appended again (control)" "$((ixn0 + 2))/$((ixr0 + 2))" "$(ixn ACME-9952)/$(ixr "$IX1")"
+check "saved state: after the foreign append the saved state matches the file" "yes" "$(ixsaved)"
+
+IX4=aaaaaaaa-1212-4111-8111-000000000004; IXH="$IXP/$IX4/subagents"
+ixhelp() { arow "$IX4" 2026-11-04T10:00:02.000Z "$1" "$OP" 10 1 100 0 0 > "$IXH/agent-$1.jsonl"; }
+ixkept() { jq -s --arg s "agent-$1" '[.[] | select(.kind == "phase-cost" and .session == $s)] | last | .calls' "$IXA/records.jsonl"; }
+mkdir -p "$IXH" "$IX/gone"; ixsess "$IX4" ACME-9954-N4-d; ixhelp ixd; ixhelp ixm
+check "saved state: a session with two helpers equals a full-read run (control)" "0/0/same" "$(ixstep)"
+rm "$IXH/agent-ixd.jsonl"; ixturn "$IX4" 20
+check "saved state: a deleted file keeps its calls and the run does not read the record file" "0/0/same/unread/1" \
+  "$(ixstep)/$(ixread)/$(ixkept ixd)"
+printf '#!/bin/sh\ncase "$*" in *"window-pass.mjs window "*) rm -f "%s" ;; esac\nexec "%s" "$@"\n' \
+  "$IXH/agent-ixm.jsonl" "$(command -v node)" > "$IX/gone/node"; chmod +x "$IX/gone/node"
+cp -p "$IXH/agent-ixm.jsonl" "$IX/held"; ixturn "$IX4" 21
+ixforget "$IXB"; ixrb=0; PATH="$IX/gone:$PATH" ixrun "$IXB" || ixrb=$?
+ixgb="$([ -e "$IXH/agent-ixm.jsonl" ] && echo there || echo gone)"; cp -p "$IX/held" "$IXH/agent-ixm.jsonl"
+: > "$IX/reads"; ixra=0; PATH="$IX/gone:$IX/bin:$PATH" ixrun "$IXA" || ixra=$?
+ixga="$([ -e "$IXH/agent-ixm.jsonl" ] && echo there || echo gone)"
+check "saved state: a file deleted during the run keeps its calls and the record file stays unread" "0/0/gone/gone/same/unread/1" \
+  "$ixra/$ixrb/$ixgb/$ixga/$(ixsame)/$(ixread)/$(ixkept ixm)"
+}
+
+sec_copied_calls() {
+M1="$ROOT/m1-copied"; M1H="$ROOT/m1-copied-home"; mkdir -p "$M1" "$M1H"
+CP="$M1/cp"
+CPA=aaaaaaaa-8888-4888-8888-00000000000a; CPB=aaaaaaaa-8888-4888-8888-00000000000b; CPC=aaaaaaaa-8888-4888-8888-00000000000c
+CPD=aaaaaaaa-8888-4888-8888-00000000000d; CPE=aaaaaaaa-8888-4888-8888-00000000000e
+cpmark() { jq -c --arg s "$CPA" '. + {forkedFrom: {sessionId: $s, messageUuid: "x"}}'; }
+cpcall() { arow "$1" "2026-11-04T10:00:$2.000Z" "$3" "$OP" 1000000 100000 5000000 0 0 "${@:4}"; }
+cpfirst() {
+  jq -nc '{type:"user",timestamp:"2026-11-04T10:00:00.000Z",message:{content:"start"}}'
+  cpcall "$CPA" 01 cp1
+  cpcall "$CPA" 02 cp2 Bash '{"command":"git commit -m x"}'
+  cpcall "$CPA" 03 cp3 Agent '{"subagent_type":"general-purpose"}' | jq -c '.message.content[0].id = "toolu_cp"'
+}
+cptitle() { printf '{"type":"custom-title","customTitle":"ACME-9951-%s"}\n' "$1"; }
+cpfile() {
+  mkdir -p "$1/slug"
+  case "$2" in
+    a) { cptitle N1-a; cpfirst; } > "$1/slug/$CPA.jsonl" ;;
+    b) { cptitle N2-b; cpfirst | cpmark; cpcall "$CPB" 11 cp4; } > "$1/slug/$CPB.jsonl" ;;
+    c) { cptitle N3-c; cpfirst | cpmark; cpcall "$CPC" 21 cp5; } > "$1/slug/$CPC.jsonl" ;;
+  esac
+  m1touch "$1"
+}
+cpusd() { m1rows "$1" | jq -rs '"\(map(.calls) | add)/\((map(.usd) | add) * 100 | round)"'; }
+for f in a b c; do cpfile "$CP/projects" "$f"; done
+m1run "$CP/one" "$CP/projects"
+CPWANT="5/$(($(m1rows "$CP/one" | jq -s --arg s "$CPA" '[.[] | select(.session == $s and .phase == "ship")][0].usd * 100 | round') * 5))"
+check "copied calls: a thread continued twice is 5 calls at their price, not 11" "$CPWANT" "$(cpusd "$CP/one")"
+for order in "a b c" "c b a"; do
+  CPO="$CP/order-${order// /}"
+  for f in $order; do cpfile "$CPO/projects" "$f"; m1run "$CPO/store" "$CPO/projects"; done
+  check "copied calls: files read in runs of their own in the order $order give the same 5 calls" "$CPWANT" "$(cpusd "$CPO/store")"
+done
+cpfirst="$(cat "$CP/one/copies-counted-until")"
+cp -R "$CP/one" "$CP/old"; rm -f "$CP/old/copies-counted-until"; m1run "$CP/old" "$CP/projects"
+cpday="$(cat "$CP/old/copies-counted-until")"
+echo 2026-11-04 > "$CP/old/copies-counted-until"; m1run "$CP/old" "$CP/projects"
+check "copied calls: a new store has no day with copies; a filled store names the first run's day and keeps it" "0000-00-00/yes/2026-11-04" \
+  "$cpfirst/$([ "$cpday" = "$(date +%F)" ] && echo yes || echo "$cpday")/$(cat "$CP/old/copies-counted-until")"
+check "copied calls: the first new call has the phase of the last copied tool call" "1/100000" "$(m1key "$CP/one" "2026-11-04|$CPB|agent")"
+check "copied calls: the ticket totals of the three files are 5 calls" "5/5000000" \
+  "$(jq -r 'select((.ticket // "") | endswith("-9951")) | "\(.totals.leg.turns)/\(.totals.leg.input)"' "$CP/one/records.jsonl")"
+check "copied calls: a copied answer has answered its prompt, so the first new call is no first response" "0/0/0" \
+  "$(bash "$BANK" "$CP/projects" | awk -F' [|] ' '/N2-b/ {print $11}' | tr -d ' |')"
+check "copied calls: a copied Agent call is one helper row, the original's" "$CPA" \
+  "$(jq -r 'select(.kind == "route-call" and .tool_use_id == "toolu_cp") | .session' "$CP/one/records.jsonl")"
+check "copied calls: a state counts the copied records it left out, and has no counter when there are none" "$CPA/none $CPB/3 $CPC/3" \
+  "$(jq -r '"\(.meta.session)/\(if has("copies") then .copies else "none" end)"' "$CP/one/phase-cost-state"/*.json | sort | tr '\n' ' ' | sed 's/ $//')"
+
+CPS="$CP/sub/projects/slug"; mkdir -p "$CPS/$CPD/subagents" "$CPS/$CPE/subagents"
+cpcall "$CPD" 01 cd1 > "$CPS/$CPD.jsonl"; cpcall "$CPD" 02 cd2 > "$CPS/$CPD/subagents/agent-cd.jsonl"
+{ cptitle N5-e; cpcall "$CPD" 01 cd1 | cpmark; cpcall "$CPE" 11 ce1; } > "$CPS/$CPE.jsonl"
+{ cpcall "$CPD" 02 cd2 | cpmark; cpcall "$CPE" 12 ce2; } > "$CPS/$CPE/subagents/agent-ce.jsonl"
+m1touch "$CP/sub/projects"; m1run "$CP/sub/store" "$CP/sub/projects"
+check "copied calls: a helper file's copied call is in neither its rows nor the ticket's helper totals" "1/1/1" \
+  "$(m1rows "$CP/sub/store" | jq -s '[.[] | select(.session == "agent-ce") | .calls] | add')/$(jq -r 'select((.ticket // "") | endswith("-9951")) | "\(.totals.leg.turns)/\(.totals.leg.sub_turns)"' "$CP/sub/store/records.jsonl")"
+
+CPT="$CP/twin/projects/slug"; mkdir -p "$CPT"
+cpcall "$CPA" 01 tw1 > "$CPT/$CPA.jsonl"
+{ cpcall "$CPB" 01 tw2; cpcall "$CPB" 01 tw3 | jq -c 'del(.requestId, .message.id)'; } > "$CPT/$CPB.jsonl"
+m1touch "$CP/twin/projects"; m1run "$CP/twin/store" "$CP/twin/projects"
+check "copied calls: three equal calls of one second with no mark all count, also the one without an id" "3" "$(m1totals "$CP/twin/store" | cut -d/ -f1)"
+}
+
+sec_deleted_files() {
+M1="$ROOT/m1-deleted"; M1H="$ROOT/m1-deleted-home"; mkdir -p "$M1" "$M1H"
+DF="$M1/df"; DFP="$DF/projects/slug"; DFN=0
+dfgrow() {
+  DFN=$((DFN + 1))
+  arow "$LAT" "2026-11-05T10:00:0$DFN.000Z" "d$DFN" "$OP" 1000 100 5000 0 0 >> "$1"
+  m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+}
+dfday() { m1rows "$DF/store" | jq -cS --arg d "$1" 'select(.day == $d)' | sort; }
+dfcalls() { m1rows "$DF/store" | jq -s --arg d "$1" '[.[] | select(.day == $d) | .calls] | add // 0'; }
+m1lg_write "$DF" a
+arow "$LAT" 2026-11-04T10:00:08.000Z as2 "$OP" 500000 50000 1000000 0 0 > "$DFP/$LAT/subagents/agent-ld.jsonl"
+m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+df_before="$(dfday 2026-11-04)"
+check "deleted file: the finished day starts with four calls" "4" "$(dfcalls 2026-11-04)"
+rm "$DFP/$LAT/subagents/agent-la.jsonl" "$DFP/$LAT/subagents/agent-la.meta.json"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: a helper's file is deleted and its session goes on: the finished day keeps every row, the new day has its call" "$df_before/1" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: the next run keeps the day too" "$df_before/2" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+mkdir -p "$DF/projects/moved/$LAT"; mv "$DFP/$LAT.jsonl" "$DF/projects/moved/"; mv "$DFP/$LAT/subagents" "$DF/projects/moved/$LAT/"
+dfgrow "$DF/projects/moved/$LAT.jsonl"
+check "deleted file: files that moved to another project folder are not counted twice" "$df_before/3" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+rm "$DF/projects/moved/$LAT.jsonl"
+dfgrow "$DF/projects/moved/$LAT/subagents/agent-ld.jsonl"
+check "deleted file: the session's own file is deleted and a helper goes on: the finished day keeps every row" "$df_before/4" "$(dfday 2026-11-04)/$(dfcalls 2026-11-05)"
+df_all="$(m1rows "$DF/store" | jq -cS . | sort)"
+rm -r "$DF/projects/moved"; m1run "$DF/store" "$DF/projects"
+check "deleted file: a session deleted as a whole keeps its rows" "$df_all" "$(m1rows "$DF/store" | jq -cS . | sort)"
+DF="$M1/rop"; DFP="$DF/projects/slug"
+m1lg_write "$DF" a
+mkdir -p "$DF/old/store" "$DF/new/store"
+m1run "$DF/old/store" "$DF/projects"
+arow "$LAT" 2026-11-04T10:00:20.000Z ro1 "$OP" 1000 100 5000 0 0 >> "$DFP/$LAT.jsonl"
+m1touch "$DF/projects"
+chmod a-w "$DF/old" "$DF/new"
+ro_old=0; FAULT=denied PATH="$ROOT/fault:$PATH" m1run "$DF/old/store" "$DF/projects" || ro_old=$?
+ro_new=0; FAULT=denied PATH="$ROOT/fault:$PATH" m1run "$DF/new/store" "$DF/projects" || ro_new=$?
+check "saved state: the unwritable parent prevents stamp installation even as root" "absent" \
+  "$([ -e "$DF/new/store.record-stamp" ] && echo installed || echo absent)"
+chmod u+w "$DF/old" "$DF/new"
+check "saved state: a folder above the store that cannot be written stops no run, with an old stamp or none" "0/4 0/4" \
+  "$ro_old/$(m1totals "$DF/old/store" | cut -d/ -f1) $ro_new/$(m1totals "$DF/new/store" | cut -d/ -f1)"
+DF="$M1/dfs"; DFP="$DF/projects/slug"
+m1lg_write "$DF" a
+arow "$LAT" 2026-11-04T10:00:09.000Z sh1 "$OP" 500000 50000 1000000 0 0 > "$DFP/$LAT/subagents/agent-ls.jsonl"
+cp "$DFP/$LAT/subagents/agent-ls.jsonl" "$DF/short"
+arow "$LAT" 2026-11-04T10:00:10.000Z sh2 "$OP" 500000 50000 1000000 0 0 >> "$DFP/$LAT/subagents/agent-ls.jsonl"
+m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+check "deleted file: the helper has two calls before its file moves" "2" "$(dfday 2026-11-04 | jq -s '[.[] | select(.session == "agent-ls") | .calls] | add')"
+mkdir -p "$DF/projects/moved/$LAT/subagents"; mv "$DFP/$LAT.jsonl" "$DF/projects/moved/"
+rm "$DFP/$LAT/subagents/agent-ls.jsonl"; mv "$DF/short" "$DF/projects/moved/$LAT/subagents/agent-ls.jsonl"
+dfgrow "$DF/projects/moved/$LAT.jsonl"
+df_before="$(dfday 2026-11-04)"
+rm "$DF/projects/moved/$LAT/subagents/agent-ls.jsonl"
+dfgrow "$DF/projects/moved/$LAT.jsonl"
+check "deleted file: a file that got shorter at its new place is remembered with its last rows" "$df_before/1" \
+  "$(dfday 2026-11-04)/$(dfday 2026-11-04 | jq -s '[.[] | select(.session == "agent-ls") | .calls] | add')"
+DF="$M1/dfc"; DFP="$DF/projects/slug"
+m1lg_write "$DF" a
+{ arow "$LAT" 2026-11-04T10:00:09.000Z co1 "$OP" 400000 40000 1000000 0 0; echo '{"type":"custom-title","customTitle":"a line that only the first file has"}'; } > "$DFP/$LAT/subagents/agent-lc.jsonl"
+m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+mkdir -p "$DF/projects/moved/$LAT/subagents"; mv "$DFP/$LAT.jsonl" "$DF/projects/moved/"
+rm "$DFP/$LAT/subagents/agent-lc.jsonl"
+arow "$LAT" 2026-11-04T10:00:09.000Z co1 "$OP" 500000 50000 1000000 0 0 > "$DF/projects/moved/$LAT/subagents/agent-lc.jsonl"
+dfgrow "$DF/projects/moved/$LAT.jsonl"
+df_before="$(dfday 2026-11-04)"
+rm "$DF/projects/moved/$LAT/subagents/agent-lc.jsonl"
+dfgrow "$DF/projects/moved/$LAT.jsonl"
+check "deleted file: a shorter file with as many calls and corrected tokens is remembered with its last rows" "$df_before/500000" \
+  "$(dfday 2026-11-04)/$(dfday 2026-11-04 | jq -s '[.[] | select(.session == "agent-lc") | .in] | add')"
+df_orders=""
+for to in moved moved-b moved-c moved-d; do
+  DF="$M1/dfp-$to"; DFP="$DF/projects/slug"
+  m1lg_write "$DF" a
+  arow "$LAT" 2026-11-04T10:00:09.000Z pr1 "$OP" 400000 40000 1000000 0 0 > "$DFP/$LAT/subagents/agent-lp.jsonl"
+  m1touch "$DF/projects"; m1run "$DF/store" "$DF/projects"
+  df_old="$(jq -r 'select(.meta.session == "agent-lp") | input_filename' "$DF/store/phase-cost-state"/*.json)"
+  mkdir -p "$DF/projects/$to/$LAT"; mv "$DFP/$LAT.jsonl" "$DF/projects/$to/"; mv "$DFP/$LAT/subagents" "$DF/projects/$to/$LAT/"
+  dfgrow "$DF/projects/$to/$LAT.jsonl"
+  df_first="$(jq -r 'select(.meta.session == "agent-lp") | input_filename' "$DF/store/phase-cost-state"/*.json | LC_ALL=C sort | head -n 1)"
+  df_orders="$df_orders$([ "$df_first" = "$df_old" ] && echo old || echo new) "
+  jq -c '.agg |= map_values(.nano *= 2)' "$df_old" > "$DF/priced.json"; cp "$DF/priced.json" "$df_old"
+  df_before="$(dfday 2026-11-04)"
+  rm "$DF/projects/$to/$LAT/subagents/agent-lp.jsonl"
+  dfgrow "$DF/projects/$to/$LAT.jsonl"
+  check "deleted file: of two equally long states of a moved file the one with the stored cost counts ($to)" "$df_before" "$(dfday 2026-11-04)"
+done
+check "deleted file: these moves cover both orders of the two states' names" "new/old" \
+  "$(tr ' ' '\n' <<< "$df_orders" | grep . | sort -u | paste -sd/ -)"
+DF="$M1/dfz"; DFP="$DF/projects/slug"
+m1lg_write "$DF" a; m1run "$DF/store" "$DF/projects"
+rm "$DFP/$LAT/subagents/agent-la.jsonl"
+jq -c 'map_values(fromjson | if .session == "agent-la" then .calls = 0 | .usd = 0 else . end | tojson)' "$DF/store/phase-cost-state/emitted/$LAT.json" > "$DF/closed.json"
+cp "$DF/closed.json" "$DF/store/phase-cost-state/emitted/$LAT.json"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: rows that were closed before do not come back" "0" \
+  "$(jq '[.[] | fromjson | select(.session == "agent-la") | .calls] | add' "$DF/store/phase-cost-state/emitted/$LAT.json")"
+DF="$M1/dfg"; DFP="$DF/projects/slug"; DFN=0; mkdir -p "$DF/bin"
+m1lg_write "$DF" a; m1run "$DF/store" "$DF/projects"
+dfsum() { dfday 2026-11-04 | jq -rs '[.[] | "\(.session):\(.calls):\(.usd)"] | sort | join(",")'; }
+df_before="$(dfsum)"
+printf '#!/usr/bin/env bash\ncase "$*" in *"window-pass.mjs window "*) rm -f "%s" ;; esac\nexec "%s" "$@"\n' \
+  "$DFP/$LAT/subagents/agent-la.jsonl" "$(command -v node)" > "$DF/bin/node"; chmod +x "$DF/bin/node"
+PATH="$DF/bin:$PATH" dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: a file deleted after the list was made and before it was read keeps its calls" "gone/$df_before/1" \
+  "$([ -e "$DFP/$LAT/subagents/agent-la.jsonl" ] && echo there || echo gone)/$(dfsum)/$(dfcalls 2026-11-05)"
+dfgrow "$DFP/$LAT.jsonl"
+check "deleted file: the run after that keeps them too" "$df_before/2" "$(dfsum)/$(dfcalls 2026-11-05)"
 }
 
 MAX_SECTIONS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
@@ -1598,9 +1925,25 @@ trap 'interrupted 129' HUP
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
 
+mkdir "$ROOT/fault"
+{ printf "#!/bin/sh\nREAL='%s'\n" "$(command -v mv)"
+  cat <<'G'
+case "$FAULT:$2" in
+  rename:*/ck-new.json) exit 1 ;;
+  replace:*/build-checkpoint.json)
+    f="${2%/*}/records.jsonl"
+    sed 's/"digest":"./"digest":"Z/g' "$f" > "$f.swap" && "$REAL" "$f.swap" "$f" || exit 1 ;;
+  denied:*.record-stamp) exit 1 ;;
+esac
+exec "$REAL" "$@"
+G
+} > "$ROOT/fault/mv"; chmod +x "$ROOT/fault/mv"
+
 section phase-state sec_phase_state
 section ci-minutes sec_ci_minutes
 section ticket-records sec_ticket_records
+section copied-calls sec_copied_calls
+section deleted-files sec_deleted_files
 section windows sec_windows
 section route-call sec_route_call
 section phase-classes sec_phase_classes

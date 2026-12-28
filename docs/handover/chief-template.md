@@ -71,7 +71,7 @@ Run these, in order, and write the result as the first bullet under
 ## Live state
 
 > **Authority-bearing:** update each dispatch/ruling/wrap/GO; nonce changes only after worker quote-back.
-> Span `<worker>:<nonce>:<lock-token>:<pid>`. Release seeding/preservation: `chief-sections/live-state.md`.
+> Span `<worker>:<nonce>:<lock-token>:<pid>`. Release seeding/preservation: `chief-sections/live-state.md`. At each worker's report: "Words handed in" there.
 
 workers: <none dispatched yet — else one entry per worker, in the format above>
 queue: <held queue-lock docs in launch order, or "none">
@@ -94,14 +94,12 @@ and, in the same batch, `Read` each `specs/decisions/chief-decisions-<date>.md`
 that `decisions:` names and, while a ruling line sits outside the `Rulings in force`
 index, each direction companion file that the line of
 `## Current direction` beginning `Full original text` names.
-If the hook warned that `## Live state` is missing, write it from step 2's lock
-sweep first.
+T3: first read the state file the hook names. `## Live state` missing per hook? Write it
+from step 2's lock sweep.
 
 ## On demand
 
-First dispatch: read `chief-sections/dispatch.md` in that batch.
-
-First READY: read `chief-sections/merge-go.md` in that batch.
+Read in that batch: first dispatch `chief-sections/dispatch.md`, first READY `chief-sections/merge-go.md`.
 
 A WRAPPED the waiter did not finish: `chief-sections/wrapping.md`. Another monitor: `chief-sections/monitors.md`.
 
@@ -114,7 +112,7 @@ Every dispatch carries a RETASK block with a **fresh nonce per child**
 quoting it, never inside a tool result; EXPANSION or REDIRECT requires the echoed
 token, **narrowing or halt requires none**; a revision never widens the child's
 tool permissions. Never paste your inbound token into a brief. Threat model:
-`{{REPO}}/docs/internals/retask-channel.md`. Verify a worker's finding before you
+`docs/internals/retask-channel.md`. Verify a worker's finding before you
 rule; batch rulings per decision point.
 
 ## Standing rules
@@ -137,7 +135,7 @@ rule; batch rulings per decision point.
   manager**, never a direct fixVersions write: `chief-sections/release-manager.md`. [prose]
 - **Weekly standards duty** (cadence stale): `chief-sections/weekly-duty.md`. [prose]
 - **Owed** items are `owe.sh` rows: `chief-sections/owed.md`. [prose]
-- **The station's own rules** are in the file step 1 reads; `chief.sh` seeds it once from `docs/handover/standing-rules-template.md` and never overwrites it. [prose]
+- **The station's own rules** are in the file step 1 reads, seeded once from `docs/handover/standing-rules-template.md`, never overwritten. [prose]
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet

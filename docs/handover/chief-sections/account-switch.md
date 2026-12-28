@@ -26,7 +26,7 @@ atrm <job-id>
 ```
 
 `auto-arm-on-cap.sh` reschedules a resume on the next tool call once any window is at
-or above `AUTO_ARM_THRESHOLD` (default 90 %) and none exists, so an `atrm` made
+or above `AUTO_ARM_THRESHOLD` (default 90 % five-hour, 100 % week) and none exists, so an `atrm` made
 early can be undone before you finish. **Cancel last:** right before the
 login, or from a plain terminal.
 
