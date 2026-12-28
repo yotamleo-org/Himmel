@@ -893,6 +893,7 @@ check "9479 T11: and no read went out" "$(wc -l < "$tmp/qgh.log" | tr -d ' ')" 0
 check "9479 T11 RED control: with no read token configured the derive reads on main, as today" "$(qderive "$tmp/q-rok")" "In Progress///D5"
 check "9479 T11 RED control: the PR list goes out on main" "$(grep -c '^main pr list$' "$tmp/qgh.log.tok")" 1
 
+export HIMMEL_QUOTA_DIR="$tmp/quota-mr"
 mkdir -p "$tmp/mrbin"
 cat > "$tmp/mrbin/gh" <<'EOF'
 #!/usr/bin/env bash

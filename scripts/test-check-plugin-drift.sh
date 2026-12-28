@@ -12,6 +12,7 @@ SCRIPT="$ROOT/scripts/check-plugin-drift.sh"
 MJSON="$ROOT/marketplace/.claude-plugin/marketplace.json"
 fails=0
 PIN_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-pinempty.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }; export DRIFT_PIN_ROOT="$PIN_EMPTY"
+QUOTA_TMP="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-quota.XXXXXX")" || exit 1; export HIMMEL_QUOTA_DIR="$QUOTA_TMP"; trap 'rm -rf "$QUOTA_TMP"' EXIT
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
