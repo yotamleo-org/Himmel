@@ -16,6 +16,7 @@ export CODEX_HOME="$T/home" HOME="$T/user" T3CODE_HOME="$T/t3"
 mkdir -p "$HOME"
 if [ -n "${CODEX_BIN:-}" ]; then
     CX="$(command -v "$CODEX_BIN")" || exit 1
+    CX="$(cd "$(dirname "$CX")" && pwd -P)/$(basename "$CX")" || exit 1
 else
     if ! (cd "$T" && npm init -y >/dev/null 2>&1 && npm install --no-audit --no-fund --fetch-retries=1 "@openai/codex@$VER" >npm.log 2>&1); then
         if grep -qE 'EAI_AGAIN|ENOTFOUND|ENETUNREACH' "$T/npm.log"; then

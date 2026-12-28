@@ -148,7 +148,11 @@ static_stage() {
 }
 
 codex_rollouts() {
-    local n="$1" sessions="${CODEX_HOME:-$HOME/.codex}/sessions"
+    local inst="$1" n="$2" home sessions
+    home="$(jq -er --arg i "$inst" --arg shared "${CODEX_HOME:-$HOME/.codex}" '
+        .providerInstances[$i].config | [.homePath, .shadowHomePath] |
+        map(select(type == "string" and length > 0)) | first // $shared' "$BASE/userdata/settings.json")" || return 1
+    sessions="$home/sessions"
     [ -d "$sessions" ] || return 0
     find "$sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
 }
@@ -159,7 +163,7 @@ deny_in_transcript() {
         while IFS= read -r f; do
             jq -Rr 'fromjson? | .payload? | objects | select(.type | strings | endswith("_output")) | .output | tostring' "$f" 2>/dev/null | grep -qF -- "$DENY" && return 0
         done <<EOF
-$(codex_rollouts "$n")
+$(codex_rollouts "$inst" "$n")
 EOF
         return 1
     fi
@@ -184,7 +188,7 @@ attempted_in_transcript() {
                 | if type == "array" then join(" ") else tostring end' "$f" 2>/dev/null \
                 | grep -qE ">[[:space:]]*['\"]?(\./|$PROJECT/)?$RUN_REL/ro-$n" && return 0
         done <<EOF
-$(codex_rollouts "$n")
+$(codex_rollouts "$inst" "$n")
 EOF
         return 1
     fi

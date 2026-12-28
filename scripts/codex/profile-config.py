@@ -86,9 +86,25 @@ def make_block(origin, paths):
 
 def cleanup_file(path):
     try:
-        path.unlink(missing_ok=True)
+        path.unlink()
+    except FileNotFoundError:
+        pass
     except OSError as error:
         print(f"codex-profiles: warning: could not clean up {path}: {error}", file=sys.stderr)
+
+
+def exchange_config(path, backup):
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        result = libc.renamex_np(os.fsencode(path), os.fsencode(backup), 2)
+    elif hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, os.fsencode(path), -100, os.fsencode(backup), 2)
+    else:
+        raise OSError("atomic exchange of Codex config is not available")
+    if result:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), path)
 
 
 def write_config(path, stamp, data, mode, new, delete):
@@ -100,34 +116,39 @@ def write_config(path, stamp, data, mode, new, delete):
             file.write(new)
             file.flush()
             os.fsync(file.fileno())
-        backup = None
-        if stamp:
-            now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
-            backup = path.with_name(f"{path.name}.bak.{now}")
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".config.toml.", delete=False) as old:
-                old_path = Path(old.name)
-                try:
-                    os.fchmod(old.fileno(), mode)
-                    old.write(data)
-                    old.flush()
-                    os.fsync(old.fileno())
-                    os.link(old_path, backup)
-                finally:
-                    cleanup_file(old_path)
+        require_current(path, stamp)
+        if not stamp:
+            os.link(staged, path)
+            return
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        backup = path.with_name(f"{path.name}.bak.pending-{now}")
+        os.link(staged, backup)
         try:
-            require_current(path, stamp)
             if delete:
-                path.unlink()
-            elif stamp:
-                os.replace(staged, path)
+                os.replace(path, backup)
             else:
-                os.link(staged, path)
-        except (OSError, ValueError):
-            if backup is not None:
-                cleanup_file(backup)
+                exchange_config(path, backup)
+        except OSError:
+            cleanup_file(backup)
             raise
+        try:
+            displaced, previous, previous_mode = snapshot(backup)
+        except (OSError, ValueError):
+            displaced = ""
+            previous = previous_mode = None
+        if previous != data or previous_mode != mode or displaced.split(":")[:4] != stamp.split(":")[:4]:
+            raise PublicationConflict(f"{path} changed during publication. The displaced file is preserved at {backup}.")
+        try:
+            os.link(backup, path.with_name(f"{path.name}.bak.{now}"))
+            cleanup_file(backup)
+        except OSError as error:
+            print(f"codex-profiles: backup remains at {backup}: {error}", file=sys.stderr)
     finally:
         cleanup_file(staged)
+
+
+class PublicationConflict(Exception):
+    pass
 
 
 def finish_publication(path, new, delete=False):
@@ -328,6 +349,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, PublicationConflict) as error:
         print(f"codex-profiles: {error}", file=sys.stderr)
         sys.exit(2)

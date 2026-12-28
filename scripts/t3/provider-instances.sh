@@ -280,7 +280,8 @@ codex_home_busy() {
         if .unnamed > 0 then error("busy") else . end
         | .instances | to_entries[] | select(.value > 0)
         | .key as $id | $f[0].providerInstances[$id] as $entry
-        | select((($entry.driver // $id) | test("^(claudeAgent|antigravity)(_|$)")) | not)
+        | select(if ($entry.driver | type == "string" and length > 0) then $entry.driver == "codex"
+                 else ($id | test("^(claudeAgent|antigravity)(_|$)") | not) end)
         | $entry.config.homePath
         | if type == "string" and length > 0 then . else error("shared home") end' 2>/dev/null)" || return 0
     while IFS= read -r h; do
@@ -292,6 +293,7 @@ CODEX_SCRIPT="$P/scripts/codex/codex-profiles.sh"
 CODEX_ADD='{}'
 CODEX_IDS='[]'
 codex_refreshed=0
+codex_checked_all=0
 if ! CODEX_LIST="$(bash "$CODEX_SCRIPT" --list 2>"$WORK/codex.err")"; then
     cat "$WORK/codex.err" >&2
     die 2 "$CODEX_SCRIPT --list failed; nothing written"
@@ -313,8 +315,18 @@ for p in $CODEX_LIST; do
     fi
     codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
     codex_first="${codex_out%%$'\n'*}"
-    if [ "$MODE" = apply ] && [ "$codex_refreshed" = 0 ] && [ "$codex_rc" = 1 ] \
-        && [[ "$codex_first" == "NOT OK codex_$p; installed;"* ]] \
+    codex_stale=0
+    if [ "$codex_rc" = 1 ] && [[ "$codex_first" == "NOT OK codex_$p; installed;"* ]]; then
+        codex_stale=1
+    elif [ "$MODE" = apply ] && [ "$codex_checked_all" = 0 ] && [ "$codex_refreshed" = 0 ] \
+        && [ "$codex_rc" = 0 ] && [ "$codex_out" = "OK codex_$p" ]; then
+        codex_checked_all=1
+        all_roles="$(bash "$CODEX_SCRIPT" --check 2>"$WORK/all-codex.err")"; all_rc=$?
+        if [ "$all_rc" = 1 ] && [[ "$all_roles" == *"; installed; shared skill folder or config block differs"* ]]; then
+            codex_stale=1
+        fi
+    fi
+    if [ "$MODE" = apply ] && [ "$codex_refreshed" = 0 ] && [ "$codex_stale" = 1 ] \
         && ! codex_thread_home "$CODEX_PROFILE_ROOT"; then
         if [ "$CLOSE" = 0 ] && codex_home_busy "$HOME/.codex"; then
             why="a session uses the shared Codex home"
@@ -336,6 +348,12 @@ for p in $CODEX_LIST; do
         codex_inst="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/codex.err")" || { cat "$WORK/codex.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
         jq -e 'keys == ["launchArgs"] and (.launchArgs | type == "string")' <<<"$codex_inst" >/dev/null \
             || die 2 "codex_$p: invalid --instance entry; nothing written"
+        if jq -e --arg i "codex_$p" --argjson generated "$codex_inst" '
+            (.providerInstances[$i].config.launchArgs // "" | contains("read-only")) and
+            ($generated.launchArgs | contains("sandbox_mode=\"read-only\"") | not)' "$FILE" >/dev/null; then
+            echo "provider-instances: codex_$p keeps its own read-only launch arguments" >&2
+            continue
+        fi
         CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
             '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"
     elif [ "$codex_rc" = 1 ] && case "$codex_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then

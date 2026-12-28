@@ -1210,12 +1210,12 @@ printf '%s\n' '{"profiles":{"design":{"fromAgy":"design"}}}' > "$CXREPO/scripts/
 printf 'case "$1" in --purposes) echo "{}" ;; --resolve) for f in "%s"/*; do dirname "$f" | tr "\\n" "\\t"; basename "$f"; done ;; esac\n' "$T/codex-input" > "$CXREPO/scripts/t3/antigravity-profiles.sh"
 cp "$T/resolver2.sh" "$CXREPO/scripts/lanes/profile-settings.sh"
 commit_repo "$CXREPO" || { bad "cannot commit the Codex fixture checkout"; exit 1; }
-cx_write() { env HOME="$CXHOME" bash "$CXREPO/scripts/t3/provider-instances.sh" --apply --settings-file "$AS" --only codex_design; }
+cx_write() { env HOME="$CXHOME" CODEX_HOME="$CXHOME/.codex" bash "$CXREPO/scripts/t3/provider-instances.sh" --apply --settings-file "$AS" --only codex_design; }
 CXSKILL="$CXHOME/.codex/skills/himmel-roles/a/SKILL.md"
 fresh_as
 expect_ok "CX-real provider leaves an uninstalled home alone" cx_write
 expect_fail "CX-real no Codex home is created" test -e "$CXHOME/.codex"
-expect_ok "CX-real apply runs the installer" env HOME="$CXHOME" bash "$CXREPO/scripts/codex/codex-profiles.sh" --apply
+expect_ok "CX-real apply runs the installer" env HOME="$CXHOME" CODEX_HOME="$CXHOME/.codex" bash "$CXREPO/scripts/codex/codex-profiles.sh" --apply
 printf 'stale edit\n' >> "$CXSKILL"
 expect_ok "CX-real provider refreshes the installed skill" cx_write
 expect_ok "CX-real the copied skill matches its source" cmp -s "$T/codex-input/a/SKILL.md" "$CXSKILL"

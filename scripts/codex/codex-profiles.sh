@@ -286,15 +286,19 @@ prepare() {
 }
 
 rewrite_roots() {
-    local dir="$1" name="$2" f base target shared
+    local dir="$1" name="$2" f base target shared quote_roots=""
     base="$(printf '%s' "$BASE_HOME" | sed 's/[\&|]/\\&/g')"
     shared="$(printf '%s' "$SHARED" | sed 's/[\&|]/\\&/g')"
     target="$shared/$name"
+    case "$BASE_HOME" in
+        *[[:space:]]*) quote_roots='s@(^|[[:space:]])(\$\{?CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}?)(/|[[:space:]]|$)@\1"\2"\4@g' ;;
+    esac
     grep -rIl -e CLAUDE_PLUGIN_ROOT -e CLAUDE_SKILL_DIR "$dir" 2>/dev/null | while IFS= read -r f; do
+        sed -E -e "$quote_roots" "$f" > "$WORK/quoted" || exit 2
         sed -e "s|\${CLAUDE_PLUGIN_ROOT}/skills/|$shared/|g" -e "s|\$CLAUDE_PLUGIN_ROOT/skills/|$shared/|g" \
             -e "s|\"\${CLAUDE_PLUGIN_ROOT}\"/skills/|\"$shared\"/|g" -e "s|\"\$CLAUDE_PLUGIN_ROOT\"/skills/|\"$shared\"/|g" \
             -e "s|\${CLAUDE_PLUGIN_ROOT}|$base|g" -e "s|\$CLAUDE_PLUGIN_ROOT|$base|g" \
-            -e "s|\${CLAUDE_SKILL_DIR}|$target|g" -e "s|\$CLAUDE_SKILL_DIR|$target|g" "$f" > "$WORK/rewritten" \
+            -e "s|\${CLAUDE_SKILL_DIR}|$target|g" -e "s|\$CLAUDE_SKILL_DIR|$target|g" "$WORK/quoted" > "$WORK/rewritten" \
             && cat "$WORK/rewritten" > "$f" || exit 2
     done
 }
