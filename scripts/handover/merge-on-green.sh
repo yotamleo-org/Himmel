@@ -1346,6 +1346,15 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     go_trust="$go_reason"
+    if [ -n "$go_trust" ]; then
+        carry_repo=""
+        [ -z "$pr_repo_root" ] || _go_in_harness "$pr_repo_root" "$himmel_repo" || carry_repo="$nwo"
+        if ! carry_why=$(go_carry_gate "$go_root" "$nogo_scope" "$go_trust" "$pr_num" "$sha" "$nogo_git" "$himmel_repo" "$carry_repo"); then
+            echo "merge-on-green: PR #$pr_num at $sha: the GO rests on a carry record that does not hold: $carry_why — ask your chief for a judge at this head and a fresh GO." >&2
+            audit "REFUSED reason=policy-refused phase=chief-go-carry repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+            exit 17
+        fi
+    fi
     if ! GO_CONTRACT=$(go_gate_contract "$pr_num" "$sha" "$go_root" "$nwo"); then
         echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) contract cannot be verified — the chief re-runs go.sh $pr_num $sha." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-contract repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
@@ -2960,12 +2969,20 @@ _merge_pre_row() {
     key=$(ticket_key_from_title "$title") || return 0
     [ -n "$key" ] || return 0
     _merge_contract
-    status_event event=merge key="$key" pr="$2" head="$3" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-jira ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
+    status_event event=merge key="$key" pr="$2" head="$3" contract="$MERGE_ROW_CONTRACT" result=pending stage=pre-jira \
+        "${@:4}" ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
 }
 
 jira_auto_transition_on_merge() {
-    local result stage="" first
-    _merge_pre_row "$@"
+    local result stage="" first repo remaining_text
+    repo=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    local post_fields=("repo=$repo")
+    if [ -n "$MERGE_ROW_REMAINDER" ]; then
+        remaining_text=$(printf '%s' "${partial_ans##*$'\t'}" | python3 -I -c \
+            'import sys; sys.stdout.buffer.write(" ".join(sys.stdin.buffer.read().decode("utf-8", "replace").split())[:500].encode("utf-8"))') || remaining_text=""
+        [ -z "$remaining_text" ] || post_fields+=("remaining_text=$remaining_text")
+    fi
+    _merge_pre_row "$@" "${post_fields[@]}"
     _MERGE_KEY=""
     BUCKET_RESULT="not-asked"
     if _truthy "${JIRA_TRANSITION_OPT_IN:-}"; then _MERGE_CONTRACT=yes; else _MERGE_CONTRACT=no; fi
@@ -2987,7 +3004,7 @@ jira_auto_transition_on_merge() {
     esac
     if declare -F status_event >/dev/null; then
         status_event event=merge key="$_MERGE_KEY" pr="$2" head="$3" contract="$_MERGE_CONTRACT" \
-            result="$result" ${stage:+stage="$stage"} \
+            result="$result" ${stage:+stage="$stage"} "${post_fields[@]}" \
             ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
     fi
     exec 8>&-

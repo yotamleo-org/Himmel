@@ -54,7 +54,7 @@
 #      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS. 3b: a resolved CodeRabbit thread with no non-bot reply in its last five comments FAILs (path:line, thread id).
 #   4. CR ledger: <git-common-dir>/cr-critic-scores.jsonl has >=1 row for
 #      <head-sha> with status "ok": a critic avail row (not claude,
-#      claude-floor or codex-adv), or an evidence/judge-go/dependabot-go row for
+#      claude-floor or codex-adv), or a judge-go/dependabot-go row for
 #      this PR branch (dependabot-go: scripts/cr/dependabot-go.sh, a signed judge
 #      GO at this head on a Dependabot manifest-only PR). Another station's row in scope counts only when an imported, signed bundle covers it, and a PASS names the stations.
 #   5. Some non-merge commit of the PR carries the attestation trailers the
@@ -180,7 +180,7 @@
 #      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
 #      proves, a JS suite manifest (`js-suite-manifest-*`) whose producing job
 #      concluded success in that run; a nonzero `ran` line in any JS manifest is red.
-#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust, core and model lists name no changed file, its `ran 0` line; with any impacted suite an
+#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust and core lists name no changed file, its `ran 0` line; a suite that a model covering a changed file replays needs its `ran 0` line, a local pass or a ruled skip; with any impacted suite an
 #      unreadable PR file list FAILs. A suite on a PR-body
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
@@ -1349,7 +1349,8 @@ else
                 fromjson? | select(.head == $h and .status == "ok") |
                 select((.kind == "avail" and (.model | type) == "string" and .model != ""
                         and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
-                    or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
+                    or ((.kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true
+                            and ((.source // "") | tostring | contains("/delta-noop-") | not)))
                         and $b != "" and .branch == $b
                         and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
                 (.station_id // "local")' 2>/dev/null)
@@ -1362,8 +1363,8 @@ else
                     and ((.repo // "") | ascii_downcase) == $r
                     and (.source | type) == "string" and .source != ""
                     and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))
-                    and ((.delta // "") == "" or .delta == "no-op")) |
-                [.source, .source_sha256, (.delta // "-"), (.root_head // "-"), (.root_source // "-"), (.root_source_sha256 // "-")] | @tsv' 2>/dev/null)
+                    and (.delta // "") == "") |
+                [.source, .source_sha256] | @tsv' 2>/dev/null)
             n_cf=0
             [ "${n_plain:-0}" -lt 1 ] || cf_sources=""
             if [ -n "$cf_sources" ]; then
@@ -1383,32 +1384,10 @@ else
                     cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
                     cf_vdir="$cf_rt/$cf_sc/verdicts"
                     cf_ok=0
-                    while IFS=$'\t' read -r cf_src cf_digest cf_delta cf_rhead cf_rsrc cf_rdigest; do
+                    while IFS=$'\t' read -r cf_src cf_digest; do
                         [ -n "$cf_src" ] || continue
                         cf_sup="" cf_valid=0
                         case "$cf_src" in
-                            (judge:*/delta-noop-*)
-                                [ "$cf_delta" = "no-op" ] || continue
-                                cf_ref=${cf_src#judge:}
-                                cf_qid=${cf_ref%%/*}
-                                case "$cf_qid" in
-                                    (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) continue ;;
-                                esac
-                                [ "${cf_ref#*/}" = "delta-noop-$SHA" ] || continue
-                                if ! cf_proof=$(go_cf_noop_root "$cf_rt" "$cf_qid" "$PR" "$ledger_branch" "$PWD" "$SHA" "$cf_anc" 2>&1); then
-                                    printf '%s\n' "$cf_proof"
-                                    continue
-                                fi
-                                read -r _ cf_p_noop cf_p_rname cf_p_rsha cf_p_rhead _ <<< "$cf_proof"
-                                if [ "$cf_p_noop" != "$cf_digest" ]; then
-                                    echo "no-op digest differs from the ledger row"
-                                    continue
-                                fi
-                                if [ "judge:$cf_qid/$cf_p_rname" != "$cf_rsrc" ] || [ "$cf_p_rsha" != "$cf_rdigest" ] || [ "$cf_p_rhead" != "$cf_rhead" ]; then
-                                    echo "root binding differs from the ledger row"
-                                    continue
-                                fi
-                                cf_valid=1 ;;
                             (judge:*/*)
                                 cf_ref=${cf_src#judge:}
                                 cf_qid=${cf_ref%%/*}
@@ -1475,6 +1454,15 @@ else
                         | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                     | $rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                         and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not) and mine) | .head' 2>/dev/null) || item4_anc=""
+                item4_seen=$item4_anc item4_anc=""
+                while IFS= read -r item4_h; do
+                    [ -n "$item4_h" ] || continue
+                    if bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" >/dev/null 2>&1; then
+                        item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                    else
+                        cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: ${SHA:0:8} is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
+                    fi
+                done <<< "$(printf '%s\n' "$item4_seen" | sort -u)"
                 n=0
                 [ -z "$item4_anc" ] || n=$(printf '%s\n' "$item4_anc" | wc -l | tr -d ' ')
             fi
@@ -1522,7 +1510,7 @@ else
                 fi
                 echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok$item4_sfx"
             else
-                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"
+                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound judge-go row for $SHA with status=ok ($ledger)"
                 [ -z "${cf_notes:-}" ] || printf '       %s\n' "${cf_notes//$'\n'/; }"
                 mark_fail
             fi
@@ -3545,6 +3533,29 @@ f && /^[[:space:]]*#/ { f = 0 }
 tolower($0) ~ /^[[:space:]>*#-]*remaining:/ { f = 1; h = ($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/) }
 f && !h && /^[[:space:]]*$/ { f = 0 }
 f'
+# shellcheck disable=SC2016  # awk program text
+C17B_OWN_AWK='
+function flush(keep,   i) { for (i = 1; i <= n; i++) print (keep ? held[i] : ""); n = 0 }
+end != "" { t = $0; if (dash) sub(/^\t+/, "", t); if (t != end) { held[++n] = $0; u = $0; gsub(/\\./, "", u); if (live && u ~ /[$][(]|`/) runs = 1; next } flush(runs); end = ""; print; next }
+{ print }
+END { flush(1) }
+/^[[:space:]]*#/ { next }
+!/^[[:space:]]*(cat|tee)[[:space:]]([^;&|<)]|<[^<])*<</ || /<<.*<</ || /(^|[^|])[|]([^|]|$)/ || /[<>]\(/ { next }
+!/(^|[^0-9>&])>>?[[:space:]]*[^&>[:space:]]/ && !/(^|[;&|({])[[:space:]]*tee[[:space:]]/ { next }
+match($0, /(^|[^<])<<-?[[:space:]]*[\\"\047]?[A-Za-z_][^[:space:]\\"\047;|&<>()]*/) {
+    end = substr($0, RSTART, RLENGTH); dash = end ~ /<<-/; runs = 0
+    sub(/^.*<<-?[[:space:]]*/, "", end)
+    live = end !~ /^[\\"\047]/
+    sub(/^[\\"\047]/, "", end)
+}'
+c17b_flag_diff() {
+    local base_src head_src rc=0
+    case "$2" in *.sh) ;; *) git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$1" "$2" 2>/dev/null; return ;; esac  # swallow-ok: the rc is returned, item 17b FAILs on it
+    base_src=$(git show "$pr_mb:$1" 2>/dev/null) && head_src=$(git show "$SHA:$2" 2>/dev/null) || return 2  # swallow-ok: the rc is returned, item 17b FAILs on it
+    base_src=$(printf '%s\n' "$base_src" | awk "$C17B_OWN_AWK") && head_src=$(printf '%s\n' "$head_src" | awk "$C17B_OWN_AWK") || return 2
+    diff -U0 <(printf '%s\n' "$base_src") <(printf '%s\n' "$head_src") || rc=$?
+    [ "$rc" -le 1 ]
+}
 C17B_ACCUM_RE='(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)'
 C17B_PROSE_RE='\.(md|txt|rst|adoc|tsv|csv)$|^(docs|handovers)/|^scripts/eval/prose-ablation/|^scripts/observability/ledgers\.json$|(^|/)(fixtures|testdata|node_modules)/'
 check_modified_wiring() {
@@ -3591,7 +3602,7 @@ EOF
     [ "$CONTRACT" = no ] && [ -n "$rem_acc" ] && t2=1
     while IFS=$'\t' read -r p old; do
         [ -n "$p" ] || continue
-        if ! diff_out=$(git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$old" "$p" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs item 17b
+        if ! diff_out=$(c17b_flag_diff "$old" "$p"); then
             bad="$bad
        $p: cannot read its diff against the merge-base"
             continue
@@ -3963,9 +3974,41 @@ s17_github_fits() {
     mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" "$2" "$PR" > "$d/gh.why" 2> "$d/gh.err" &&
         { [ "$TRUST_PATH" = no ] || [ -s "$d/gh.why" ]; }
 }
+s17_model_run() {
+    local d="$1" models key gaps
+    if ! models=$(set -o pipefail; cut -f 1 "$d/replayed" | sort -u | paste -sd , -); then
+        s17_fail "cannot list the models that cover ${SHA:0:7}"
+        return 1
+    fi
+    [ -n "$models" ] || return 0
+    if ! key=$(pr_mb_git rev-parse --verify --quiet refs/remotes/origin/main:scripts/qa/model-registry.json 2> "$d/gh.err") || [ -z "${common_dir:-}" ] ||
+        ! gaps=$(tests_github_replay_gaps "$common_dir/qa-replay/$SHA.json" "$key" "$s17_mr_mb" "$SHA" "$models"); then
+        s17_fail "cannot read the result of the model run of $models for ${SHA:0:7}"
+        return 1
+    fi
+    [ -n "$gaps" ] || return 0
+    s17_fail "the model run of ${SHA:0:7} has no result that counts: $(awk -F '\t' '{ printf "%s%s: %s%s", (NR > 1 ? "; " : ""), $1, ($2 == "confirmed" ? "CONFIRMED, " : ""), $3 }' <<< "$gaps")"
+    if grep -q $'\tconfirmed\t' <<< "$gaps"; then echo "       note: a CONFIRMED model is a defect: fix the code"; fi
+    if grep -q $'\tmissing\t' <<< "$gaps"; then
+        echo "       note: run pr-check-prepublish.sh check --tests github again on the branch, with PREPUBLISH_LEFT_OUT on boat"
+        echo "       note: a ruled skip does not stand in for a model that did not run; only Yotam can make an exception"
+    fi
+    return 1
+}
+s17_replayed() {
+    local d="$1" mb row
+    : > "$d/replayed"
+    row=$(pr_mb_git ls-tree --full-tree refs/remotes/origin/main -- scripts/qa/model-registry.json 2> "$d/gh.err") || return 1
+    [ -n "$row" ] || return 0
+    # shellcheck source=../../lib/tests-github.sh
+    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
+    mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
+    s17_mr_mb=$mb
+    tests_github_replayed refs/remotes/origin/main "$mb" "$SHA" > "$d/replayed" 2> "$d/gh.err"
+}
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
+    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes s17_mr_mb=""
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -4016,6 +4059,11 @@ s17_body() {
         return 0
     fi
     n_imp=$(wc -l < "$d/imp" | tr -d ' ')
+    if ! s17_replayed "$d"; then
+        s17_fail "cannot read which suites main's model registry replays for ${SHA:0:7}"
+        return 0
+    fi
+    s17_model_run "$d" || return 0
     if [ "$n_imp" -eq 0 ]; then
         echo "[PASS] 19. suite evidence: 0 impacted, nothing to prove"
         return 0
@@ -4059,6 +4107,10 @@ s17_body() {
             printf '%s\n' "$s" >> "$d/need"
         fi
     done < "$d/imp"
+    if ! (set -o pipefail; awk -F '\t' '$3 == "source" { print $2 }' "$d/replayed" | cat - "$d/touched" > "$d/must"); then
+        s17_fail "cannot list the suites a CI skip does not clear for ${SHA:0:7}"
+        return 0
+    fi
 
     if [ -s "$d/need" ]; then
         cands=$(printf '%s' "${rollup:-null}" | jq -r --arg n "$S17_AGG" '
@@ -4149,7 +4201,7 @@ s17_body() {
                 why="CI ran it and it failed"
             elif grep -Fxq -- "$s" "$d/ran0"; then
                 n_ci=$((n_ci + 1)); continue
-            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/touched"; then
+            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/must"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             elif grep -Fxq -- "$s" "$d/jsred"; then
                 why="CI ran it and it failed"
@@ -4159,6 +4211,8 @@ s17_body() {
                 why="CI job $job did not succeed"
             elif grep -Fxq -- "$s" "$d/touched"; then
                 why="the PR changed it and run $run_id has no ran-0 row for it"
+            elif grep -Fxq -- "$s" "$d/must"; then
+                why="the model $(awk -F '\t' -v s="$s" '$2 == s && $3 == "source" { print $1 }' "$d/replayed" | paste -sd , -) replays it for a changed source and run $run_id has no ran-0 row for it"
             elif grep -Fxq -- "$s" "$d/jsskip"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             else
@@ -4175,7 +4229,7 @@ s17_body() {
     if [ "$bad" -gt 0 ]; then
         s17_fail "$bad suite(s) proven nowhere: ${reasons#, }"
         [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
-        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
+        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run, but one a model replays for a changed source needs a pass from a test machine or a ruled skip; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
         if [ "$have_row" -eq 0 ]; then
             echo "       no impacted row at ${SHA:0:7} on ${branch:-?}: the chief runs pr-check step 3.6 (impacted-suites.sh --check --record) for this head from a worktree of the branch, so the row lands in the shared ledger"
         fi
