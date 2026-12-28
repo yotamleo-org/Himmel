@@ -529,7 +529,7 @@ gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache
 cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/guardrails/phi-egress-lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh scripts/handover/fleet-slice-exec.sh scripts/verify/llm-health-budget.mjs scripts/lanes/model-price.mjs scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
-scripts/handover/resolve-active-item-report.sh
+scripts/handover/resolve-active-item-report.sh scripts/handover/chief-kit/cr-disposition.sh
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
@@ -576,7 +576,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/ci/check-pr-body-local.sh'
     ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh' ':(top)scripts/handover/fleet-slice-exec.sh' ':(top)scripts/verify/llm-health-budget.mjs' ':(top)scripts/lanes/model-price.mjs' ':(top)scripts/lanes/lib/model-prices.tsv'
     ':(top)scripts/handover/resolve-active-item.sh'
-    ':(top)scripts/handover/resolve-active-item-report.sh'
+    ':(top)scripts/handover/resolve-active-item-report.sh' ':(top)scripts/handover/chief-kit/cr-disposition.sh'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
     ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/queue-lock.sh'
     ':(top)scripts/lanes/lib/claude-sessions.sh' ':(top)scripts/telegram/chief-census.sh'
