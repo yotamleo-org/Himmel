@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: A handoff line that is only the template's hint in angle brackets is not listed as owed by the operator, while a real item and a bracketed https link are still listed.
+# evidence: A handoff line that is only the template's hint in angle brackets is not listed as owed by the operator, while a real item is still listed, in angle brackets too.
 # verify: fix
-# mutate: scripts/handover/chief-kit/tracker.py::r'|<(?!
+# mutate: scripts/handover/chief-kit/tracker.py::r'|<What only the operator
 # not-shown: the status page in a browser and a live handover folder (https://spec.commonmark.org/0.31.2/#autolinks)
 set -u
 
@@ -18,7 +18,7 @@ h="$w/handover"
 printf '%s\n' '## Open operator items' '' \
     '<What only the operator can do: a merge, a credential, a dashboard flip.>' \
     '- approve the held spend' \
-    '- <https://example.invalid/approve>' > "$h/c-HANDOFF.md"
+    '- <Approve the release>' > "$h/c-HANDOFF.md"
 printf '## Live state\n' > "$h/c.md"
 
 python3 -B - "$kit" "$h" <<'PY' || fail "the owed list is wrong"
@@ -29,6 +29,6 @@ t.round_status_all = lambda _: {'cap': 3, 'classes': [], 'keys': {}}
 items, _, _, chief, _ = t.operator_owed(sys.argv[2], sys.argv[2] + '/c.md', 'v1', {}, {})
 got = [r[2] for r in items + chief if r[0] == 'handoff']
 print('listed as owed:', got)
-sys.exit(0 if got == ['- approve the held spend', '- <https://example.invalid/approve>'] else 1)
+sys.exit(0 if got == ['- approve the held spend', '- <Approve the release>'] else 1)
 PY
 echo "EVIDENCE-CLAIM holds"

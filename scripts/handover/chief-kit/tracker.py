@@ -1650,8 +1650,8 @@ def operator_owed(handover_dir, chief_doc, version, opn, mir):
         if sec is not None:
             readable = True
             for l in sec:
-                if l.strip() and not re.fullmatch(r'[-*\s]*(?:none\.?'
-                                                  r'|<(?![a-z][a-z0-9+.-]*:|[^<>\s]+@)[^>]*>'
+                if l.strip() and not re.fullmatch(r'[-*+\s]*(?:none\.?|<placeholder>'
+                                                  r'|<What only the operator can do:[^>]*>'
                                                   r')', l.strip(), re.I):
                     answered = handoff_answered(handover_dir, hand[-1], l)
                     (chief_owes if answered else items).append(('handoff', None, clip(l.strip(), 140), os.path.basename(hand[-1]),
