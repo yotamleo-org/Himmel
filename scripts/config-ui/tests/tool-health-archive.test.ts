@@ -30,7 +30,7 @@ function world() {
       const { compactLedger } = await import(${JSON.stringify(join(OBS, "ledger-archive.mjs"))});
       const registry = JSON.parse((await import('node:fs')).readFileSync(${JSON.stringify(registry)}, 'utf8'));
       compactLedger({ registry, id: 'eval-runs', writer: registry.ledgers[0].writer, policyOverride: (r) => r.ts >= '2026-10-05' });`;
-    const out = spawnSync("node", ["--input-type=module", "-e", script], { encoding: "utf8", env: { ...env, HIMMEL_TMP_ROOT: root } });
+    const out = spawnSync("node", ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", script], { encoding: "utf8", env: { ...env, HIMMEL_TMP_ROOT: root } });
     expect(out.stderr).toBe("");
     expect(out.status).toBe(0);
     expect(readFileSync(ledger, "utf8")).not.toContain('"run_id":"leg-1"');
