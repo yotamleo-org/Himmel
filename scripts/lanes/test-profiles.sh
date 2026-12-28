@@ -109,7 +109,7 @@ done
 n=0
 for name in $(lines_of install); do
     n=$((n + 1))
-    (cd "$TMP/cwd" && node "$ROOT/scripts/himmelctl/bin.js" install --from-profile "$ROOT/docs/setup/profiles/$name.install-profile.json" --dry-run >/dev/null 2>&1); rc=$?
+    (cd "$TMP/cwd" && HIMMEL_USER_SCOPE_INSTALL=1 node "$ROOT/scripts/himmelctl/bin.js" install --from-profile "$ROOT/docs/setup/profiles/$name.install-profile.json" --dry-run >/dev/null 2>&1); rc=$?
     [ "$rc" = 0 ] && ok "himmelctl install --from-profile $name --dry-run rc 0" || bad "himmelctl install --from-profile $name --dry-run rc=$rc"
 done
 [ "$n" -gt 0 ] || bad "no install profiles found"

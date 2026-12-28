@@ -42,6 +42,7 @@ git -C "$work/adopter" init -q
 install_in() {
   local home="$1"; shift
   ( cd "$work/adopter" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
+      HIMMEL_LUNA_CONFIG_PATH="$home/luna-config.json" \
       CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=0 "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1 )
 }
 
@@ -78,6 +79,7 @@ echo "ok: a user-scope profile is refused on a new computer"
 ctl_in() {
   local home="$1" dir="$2"; shift 2
   ( cd "$dir" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
+      HIMMEL_LUNA_CONFIG_PATH="$home/luna-config.json" \
       CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=0 "$node_bin" "$wizard" "$@" </dev/null 2>&1 )
 }
 mkdir -p "$work/sset/.claude/himmel"
@@ -149,6 +151,7 @@ cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/
 asked() {
   local home="$1"; shift
   ( cd "$work/adopter" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
+      HIMMEL_LUNA_CONFIG_PATH="$home/luna-config.json" \
       CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=1 "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1 )
 }
 questions() { grep -oE '(^|> )\? ' <<<"$1" | wc -l; }
