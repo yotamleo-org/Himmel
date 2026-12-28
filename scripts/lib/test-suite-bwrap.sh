@@ -209,6 +209,18 @@ printf '# a\n' > "$SCRATCH/h1"
 eq "overlay-header-absent" "$(_sb_has_overlay_header "$SCRATCH/h1"; echo $?)" "1"
 eq "overlay-header-found" "$(_sb_has_overlay_header "$FAKE/test-overlay.sh"; echo $?)" "0"
 
+echo "== settings file rows (pure): a hidden settings file is an empty file, not a device"
+lacks "no-settings-file-no-mask" "$A" "$FAKE/.env"
+lacks "no-settings-file-no-wrapper" "$A" "/bin/sh"
+printf 'MADE_UP=hidden-13634\n' > "$FAKE/.env"
+E=$(argv "$FAKE/test-plain.sh")
+has "settings-file-masked-by-data" "$E" "--ro-bind-data
+5
+$FAKE/.env"
+lacks "settings-file-not-a-device" "$E" "/dev/null
+$FAKE/.env"
+rm -f "$FAKE/.env"
+
 echo "== hardening rows (pure): resolver socket, credentials, .git pointer, TMPDIR, net-only denial"
 lacks "no-resolver-bind-when-net-unshared" "$A" "/run/systemd/resolve"
 lacks "no-networkmanager-bind-when-net-unshared" "$A" "/run/NetworkManager"
@@ -247,6 +259,37 @@ $SCRATCH"}
 has "git-pointer-ro-after-ancestor-extra-bind" "$W2_AFTER" "--ro-bind
 $WT/.git
 $WT/.git"
+mkdir -p "$SCRATCH/homes/plain/alice" "$SCRATCH/homes/plain/.hidden" "$SCRATCH/homes/plain/..twodots" "$SCRATCH/homes/links" "$SCRATCH/homes/dotlinks" "$SCRATCH/homes/elsewhere"
+ln -s "$SCRATCH/homes/elsewhere" "$SCRATCH/homes/links/alice"
+ln -s "$SCRATCH/homes/elsewhere" "$SCRATCH/homes/dotlinks/..snapshots"
+ln -s "$SCRATCH/homes/plain" "$SCRATCH/homes/linked"
+root_args() { (_sb_sysdir() { if [ "$1" = home ]; then printf '%s' "$SCRATCH/homes/$HOMES"; else printf '/%s' "$1"; fi; }; _sb_user_owned_root_args; printf '%s\n' "${_SB_ROOT_ARGS[@]}"); }
+P=$(HOMES=plain root_args)
+lacks "plain-home-does-not-bind-the-host-root" "$P" "--ro-bind
+/
+/"
+has "plain-home-keeps-a-hidden-entry" "$P" "--ro-bind-try
+$SCRATCH/homes/plain/.hidden"
+has "plain-home-keeps-an-entry-that-starts-with-two-dots" "$P" "--ro-bind-try
+$SCRATCH/homes/plain/..twodots"
+has "plain-home-binds-a-host-folder" "$P" "--ro-bind-try
+/usr
+/usr"
+eq "every-host-entry-is-bound-read-only" "$(awk '
+  left > 0 { left--; next }
+  $0 == "--ro-bind-try" || $0 == "--symlink" { left = 2; next }
+  $0 == "--dir" { left = 1; next }
+  { opt = $0; getline; print opt " " $0; left = 1 }
+  END { print "walked" }' <<<"$P")" "walked"
+eq "symlinked-user-home-keeps-the-bound-host-root" "$(HOMES=links root_args | tr '\n' ' ')" "--ro-bind / / "
+eq "symlink-that-starts-with-two-dots-keeps-the-bound-host-root" "$(HOMES=dotlinks root_args | tr '\n' ' ')" "--ro-bind / / "
+eq "symlinked-home-folder-keeps-the-bound-host-root" "$(HOMES=linked root_args | tr '\n' ' ')" "--ro-bind / / "
+mkdir -p "$SCRATCH/linktmp" "$SCRATCH/shared"
+chmod 775 "$SCRATCH/shared"
+ln -s "$SCRATCH/shared" "$SCRATCH/linktmp/.home"
+rc=0; suite_bwrap_prepare_tmp "$SCRATCH/linktmp" || rc=$?
+eq "a-linked-private-home-is-refused" "$rc" "1"
+eq "a-linked-private-home-keeps-its-target-mode" "$(find "$SCRATCH/shared" -maxdepth 0 -perm 775)" "$SCRATCH/shared"
 T=$(TMPDIR=/host/only/tmp argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
 has "tmpdir-mapped-into-scratch" "$T" "--setenv
 TMPDIR
@@ -291,6 +334,43 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   eq "credentials-absent-from-pid1-environ-real" "$pid1" "0"
   tmpd=$(cd "$RR" && TMPDIR=/host/only/tmp REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c '[ -d "$TMPDIR" ] && echo present || echo missing' 2>/dev/null)
   eq "tmpdir-exists-inside-real" "$tmpd" "present"
+  chief_check=$(sed -n '/^_console_dir_component_unsafe() {/,/^}/p; /^_console_ancestor_unsafe() {/,/^}/p' "$REPO_ROOT/scripts/handover/chief/chief.sh")
+  pw_home=$(getent passwd "$(id -u)" | cut -d: -f6)
+  own=$(cd "$RR" && umask 002 && HOME="$pw_home" REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c "$chief_check"'
+    if _console_ancestor_unsafe "$HOME"; then echo refused; else echo "accepted rc=$?"; fi' 2>/dev/null)
+  if [ -L /home ] || [ -n "$(find /home -maxdepth 1 -type l)" ]; then
+    skip "/home holds a symlink, so the sandbox keeps the old layout"
+  else
+    eq "chief-accepts-the-sandbox-home-real" "$own" "accepted rc=1"
+  fi
+  wr=$(cd "$RR" && HOME="$pw_home" REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'for d in / /home /home/* /usr /etc /opt /var /mnt /srv /sys; do [ "$d" = "$HOME" ] || [ ! -w "$d" ] || echo "$d"; done; [ -w "$HOME" ] && echo home-writable' 2>/dev/null)
+  eq "host-folders-and-the-new-root-read-only-real" "$wr" "home-writable"
+  new=$(cd "$RR" && REPO_ROOT="$RR" suite_bwrap_exec "$RR/test-probe.sh" -- bash -c 'ls -A / /home' 2>/dev/null | LC_ALL=C sort -u)
+  has "root-still-shows-usr-real" "$new" "usr"
+  # shellcheck disable=SC2012  # top-level names only, compared as text
+  eq "root-shows-only-what-the-host-has-real" "$(comm -23 <(printf '%s\n' "$new") <(ls -A / /home | LC_ALL=C sort -u))" ""
+  inside() { local d="$1"; shift; (cd "$d" && REPO_ROOT="$d" suite_bwrap_exec "$d/test-probe.sh" -- bash -c "$@" 2>&1 | grep -v '^suite-sandbox: '); }
+  eq "missing-settings-file-stays-missing-real" "$(inside "$RR" '[ -e .env ] && echo there || echo missing')" "missing"
+  mkdir -p "$RR/conf"
+  printf 'MADE_UP=hidden-13634\n' > "$RR/.env"
+  eq "settings-file-opens-and-is-empty-real" "$(inside "$RR" 'cat .env && echo "rc=0 bytes=$(wc -c < .env | tr -d " ")"')" "rc=0 bytes=0"
+  eq "settings-file-is-a-plain-file-real" "$(inside "$RR" '[ -f .env ] && [ -r .env ] && echo plain')" "plain"
+  ln -s ../.env "$RR/conf/link"
+  eq "settings-text-hidden-everywhere-in-the-checkout-real" "$(inside "$RR" 'grep -rl hidden-13634 . /proc/1/root"$PWD"; cat conf/link; echo done')" "done"
+  eq "settings-file-refuses-every-write-real" "$(inside "$RR" 'for c in "echo x > .env" "echo x >> conf/link" "chmod 600 .env" "rm -f .env" "mv .env gone" "mv conf/link .env" "truncate -s 5 .env"; do bash -c "$c" 2>/dev/null && echo "worked: $c"; done; wc -c < .env | tr -d " "')" "0"
+  eq "empty-file-has-no-other-path-real" "$(inside "$RR" 'awk -v p="$PWD/.env" "\$5 == p { print (\$4 ~ /deleted\$/ ? \"no path\" : \$4) }" /proc/self/mountinfo')" "no path"
+  eq "settings-file-untouched-on-the-host-real" "$(cat "$RR/.env")" "MADE_UP=hidden-13634"
+  mv "$RR/.env" "$RR/conf/settings"; ln -s conf/settings "$RR/.env"
+  eq "linked-settings-file-hidden-at-both-paths-real" "$(inside "$RR" 'cat .env conf/settings && grep -rl hidden-13634 .; echo done')" "done"
+  rm "$RR/.env"; mv "$RR/conf/settings" "$RR/.env"
+  git -C "$RR" add test-probe.sh
+  git -C "$RR" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false commit -qm base
+  git -C "$RR" worktree add -q "$SCRATCH/realwt"
+  eq "main-checkout-settings-file-opens-and-is-empty-real" "$(inside "$SCRATCH/realwt" 'cat "$0/.env" && echo "bytes=$(wc -c < "$0/.env" | tr -d " ")"; grep -rl hidden-13634 "$0"; [ -e .env ] || echo none-here' "$RR")" "bytes=0
+none-here"
+  printf 'MADE_UP=hidden-13634\n' > "$SCRATCH/realwt/.env"
+  eq "both-settings-files-hidden-at-once-real" "$(inside "$SCRATCH/realwt" 'cat .env "$0/.env" && echo read; grep -rl hidden-13634 . "$0"; echo done' "$RR")" "read
+done"
 else
   skip "bwrap cannot create a namespace here"
 fi

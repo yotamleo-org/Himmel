@@ -1,5 +1,5 @@
 import { expect, test, spyOn, mock } from "bun:test";
-import { answerCallbackQuery, getUpdates, sendMessage, sendChatAction } from "./telegram-api";
+import { answerCallbackQuery, getUpdates, sendMessage, sendChatAction, setMessageReaction } from "./telegram-api";
 
 test("sendMessage exposes the accepted message id for chief reply threading only on success", async () => {
   const ids: number[] = [];
@@ -321,4 +321,15 @@ test("a caption over the Bot API limit is not cut: the head rides the document, 
   expect(calls.map((c) => c.method)).toEqual(["sendDocument", "sendMessage"]);
   expect(calls[0].caption).toBe(head);
   expect(calls[1].text).toContain("tail-of-the-caption");
+});
+
+test("setMessageReaction sends one emoji reaction and reports a refusal or a dead network as false", async () => {
+  const calls: { url: string; body: any }[] = [];
+  const ok = (async (url: string, init: any) => { calls.push({ url, body: JSON.parse(init.body) }); return new Response('{"ok":true}'); }) as unknown as typeof fetch;
+  expect(await setMessageReaction("t", 5, 9, "👀", ok)).toBe(true);
+  expect(calls).toEqual([{ url: "https://api.telegram.org/bott/setMessageReaction", body: { chat_id: 5, message_id: 9, reaction: [{ type: "emoji", emoji: "👀" }] } }]);
+  const refused = (async () => new Response('{"ok":false,"description":"REACTION_INVALID"}', { status: 400 })) as unknown as typeof fetch;
+  expect(await setMessageReaction("t", 5, 9, "👀", refused)).toBe(false);
+  const dead = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
+  expect(await setMessageReaction("t", 5, 9, "👀", dead)).toBe(false);
 });

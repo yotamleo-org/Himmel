@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { findDoc, readBoardFile } from "./agui/board";
 import { acquireLock } from "./lock";
 import type { Owed, OwedItem } from "./board";
+import type { StatusModel } from "./status-types";
 import type { T3Tree } from "./agui-web/src/fleet-model";
 import { REDACTED } from "../himmelctl/lib/redact.js";
 
@@ -29,7 +30,7 @@ export type State = { open: Open | null; closedAt: number | null; at?: number };
 export type Span = { name: string; bucket: string; start: number; end: number | null; approx: boolean; exact?: boolean };
 export type Gap = { pr: number; chiefs: [string, string] };
 export type Chief = { name: string; bucket: string; span: { start: string; end: string | null; approx: boolean }; prs: number[] };
-export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
+export type Row = { id: string; name: "day" | "night"; opened: string; closed: string; why: "idle" | "cut"; zone: string; chiefs: Chief[]; buckets: string[]; gap: Gap[]; carried?: Carried[]; carriedUnread?: boolean; waiting?: WaitingSnap[]; shipped?: number; boards?: "file" | "built" };
 export type WaitingSnap = { kind: string; ticket: string | null; title: string; chief: string; since: string | null };
 export type Pr = { number: number; mergedAt: string; [k: string]: unknown };
 
@@ -274,7 +275,9 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   const obs: Obs = { now: t.now, locks, lastEnd: ends.length ? Math.max(...ends) : null, chiefLiveAt: live.length ? Math.min(...live) : null };
   const prs = await t.merged(state0.open?.opened ?? t.now - 3 * DAY, t.now + MIN);
   const live0 = await t.boards?.(locks, spans);
-  const rows0 = rowsOf(live0?.boards ?? [], [], await t.t3?.());
+  const cutDue = step(state0, obs, o, offsetMin).closed?.why === "cut";
+  const tree = cutDue && prs !== null ? await t.t3?.() : undefined;
+  const rows0 = rowsOf(live0?.boards ?? [], [], tree);
   const carried = rows0.running.map((r): Carried => ({ ticket: r.ticket, title: r.title, stage: r.stage, pr: r.pr, url: r.url }));
   const waiting = rows0.waiting.map((w): WaitingSnap => ({ kind: w.kind, ticket: w.ticket, title: w.title, chief: w.chief, since: w.since }));
   return withLock(t.file, () => {
@@ -283,11 +286,11 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
     if (st.at !== undefined && t.now < st.at) return { state: st, spans: credited, locks, offsetMin, closed };
     for (let i = 0; i < 8; i++) {
       const r = step(st, obs, o, offsetMin);
-      if (r.closed && prs === null) return { state: st, spans: credited, locks, offsetMin, closed };
+      if (r.closed && (prs === null || (r.closed.why === "cut" && !cutDue))) return { state: st, spans: credited, locks, offsetMin, closed };
       st = r.state;
       if (!r.closed) break;
       const off = (r.closed.zone[0] === "-" ? -1 : 1) * (Number(r.closed.zone.slice(1, 3)) * 60 + Number(r.closed.zone.slice(4, 6)));
-      const full = { ...r.closed, ...(live0?.from ? { boards: live0.from } : {}), carried: r.closed.why === "cut" ? carried : [], waiting: r.closed.why === "cut" ? waiting : [], ...chiefsOf(credited, prs ?? [], Date.parse(r.closed.opened), Date.parse(r.closed.closed), t.now, off) };
+      const full = { ...r.closed, ...(live0?.from ? { boards: live0.from } : {}), carried: r.closed.why === "cut" ? carried : [], waiting: r.closed.why === "cut" ? waiting : [], ...(r.closed.why === "cut" && tree === null ? { carriedUnread: true } : {}), ...chiefsOf(credited, prs ?? [], Date.parse(r.closed.opened), Date.parse(r.closed.closed), t.now, off) };
       appendRow(t.file, full);
       closed.push(full);
     }
@@ -336,6 +339,8 @@ export type View = {
   waiting: Waiting[]; running: Running[]; shipped: { number: number; title: string; mergedAt: string; chief: string | null; url?: string | null }[]; carried: Carried[]; gap: Gap[];
   owedUnread?: string | null;
   t3Unread?: boolean;
+  carriedUnread?: boolean;
+  t3At?: number;
   pager: { prev: string | null; next: string | null };
   last: { id: string; name: string; opened: string; closed: string; chiefs: number; shipped: number | null } | null;
 };
@@ -412,7 +417,7 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null
   return { waiting, running };
 }
 
-export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; t3?: T3Tree | null }): View {
+export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: string | null; merged: Pr[] | null; boards: Board[]; boardMissing?: string[]; boardError?: { chief: string; error: string }[]; opts?: Opts; owed?: Owed; needs?: Pick<StatusModel, "asks" | "owed">; t3?: T3Tree | null; t3At?: number }): View {
   const o = { ...o0, merged: o0.merged ?? [] };
   const opts = o.opts ?? DEFAULTS;
   const empty: View = { state: "none", shift: null, chiefs: [], buckets: [], mergedUnread: o0.merged === null, boardMissing: [], boardError: [], waiting: [], running: [], shipped: [], carried: [], gap: [], pager: { prev: null, next: null }, last: null };
@@ -431,17 +436,24 @@ export function viewOf(o0: { now: number; rows: Row[]; snap: Snapshot; id: strin
     if (!r) return empty;
     const sh = shipped(Date.parse(r.opened), Date.parse(r.closed), r.chiefs);
     return { ...empty, state: "none", shift: { id: r.id, name: r.name, opened: r.opened, closed: r.closed, why: r.why, zone: r.zone, nextCut: null, minutes: Math.round((Date.parse(r.closed) - Date.parse(r.opened)) / MIN) },
-      chiefs: r.chiefs, buckets: r.buckets, gap: r.gap, shipped: sh, carried: r.carried ?? [], waiting: [], pager: pager(r.id) };
+      chiefs: r.chiefs, buckets: r.buckets, gap: r.gap, shipped: sh, carried: r.carried ?? [], carriedUnread: r.carriedUnread, waiting: [], pager: pager(r.id) };
   }
   const lastRow = closedRows.at(-1);
   const last = lastRow ? { id: lastRow.id, name: lastRow.name, opened: lastRow.opened, closed: lastRow.closed, chiefs: lastRow.chiefs.length, shipped: lastRow.shipped ?? (lastRow.chiefs.length ? new Set(lastRow.chiefs.flatMap((c) => c.prs)).size : null) } : null;
   if (!open) return { ...empty, state: "idle", last, pager: pager(null) };
   const off = open.offsetMin;
   const c = chiefsOf(o.snap.spans, o.merged, open.opened, null, o.now, off);
-  const { waiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
+  const { waiting: boardWaiting, running } = rowsOf(o.boards, o.owed?.state === "ok" ? o.owed.items : [], o.t3);
+  const waiting = o.needs?.asks.map((a) => ({
+    kind: "step", ticket: a.key, title: a.title || a.text, detail: [a.text, ...a.also].join(" · "),
+    action: a.part === undefined ? a.todo : a.todo.replaceAll("\u2424", " ").replace(/`\.$/, "`").replaceAll("`", ""),
+    since: null, pr: null, chief: "",
+  })) ?? boardWaiting;
+  const source = o.needs?.owed;
   return {
-    ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running, t3Unread: o.t3 === null,
-    owedUnread: !o.owed ? null : o.owed.state !== "ok" ? o.owed.reason : o.owed.unread.length ? o.owed.unread.join(", ") : null,
+    ...empty, state: "open", last, pager: pager(null), chiefs: c.chiefs, gap: c.gap, buckets: open.buckets, boardMissing: o.boardMissing ?? [], boardError: o.boardError ?? [], waiting, running, t3Unread: o.t3 === null, t3At: o.t3 ? o.t3At : undefined,
+    owedUnread: source ? source.reason ?? (source.outsideMissing || source.reading?.includes("questions") ? "Some questions are still unavailable" : null)
+      : !o.owed ? null : o.owed.state !== "ok" ? o.owed.reason : o.owed.unread.length ? o.owed.unread.join(", ") : null,
     shipped: shipped(open.opened, null, c.chiefs),
     shift: { id: iso(open.opened, off), name: nameOf(open.opened, off, opts), opened: iso(open.opened, off), closed: null, why: null, zone: zoneOf(off), nextCut: iso(nextCut(open.opened, off, opts), off), minutes: Math.round((o.now - open.opened) / MIN) },
   };

@@ -112,7 +112,8 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   `bun <himmel>/scripts/handover/chief-kit/ask-question.ts ask` and answered with `bun <himmel>/scripts/handover/chief-kit/ask-question.ts answer`.
   In such a file only the answer paragraph is the operator's words. **Never pick `<d>` by hand** (a chief and a T3 thread did, on one station, and gave two rulings one
   number): take it with `bash <himmel>/scripts/handover/chief-kit/rulings-in-force.sh next-id --bucket <bucket>`, which
-  reserves the next free number under a lock and prints it, then write the file with that number and `record` it;
+  reserves the next free number under a lock, notes the time and prints it, then write the file with that number and `record` it.
+  Take the number after the round it answers: `round-critical`, `round-reset`, `round-extension` and `round-override` refuse one taken before it, or not taken with `next-id`;
   `record` refuses a number whose file or ledger row sits at another path. A `round-critical ... --restores` record, for a reverses-ruling finding whose fix restores a
   ruling on record, needs neither the key in the decision file nor a fresh file: the finding must say it reverses
   that decision, the quote must be in the file byte for byte, and the finding's kind's next round, which opens by
@@ -155,10 +156,10 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   authority or coverage repair. Use current Bun (`.bun-version`) and compatible
   Jira source/built dist and verifier dependencies in the recording checkout;
   retain that checkout while signatures depend on it. File, ledger, manifest,
-  decision-mtime or decision filename selection drift can stale them. Build briefs
+  decision content or decision filename selection drift can stale them; a changed file time alone does not. Build briefs
   retain full provenance and require separate coverage for `spec:F1` and `plan:F1`.
   A signature of two or more keys, or of a one-key spec the shipped verifier refuses, is the separate v2 route: see
-  "Ledger-bound capped carry (proof v2)" below, and do not use it for a real signing yet.
+  "Ledger-bound capped carry (proof v2)" below.
 - **The operator asked to see a page that has not passed: the by-request form.** Run
   `bun scripts/telegram/chief-route.ts send-file --by-request "<the operator's request, in words>" <chat_id> <path> ["<caption>"]`.
   It skips the critic check and sends the `.md` or `.html` page marked **NOT PASSED. Not for signature.** at the top of the page,
@@ -191,9 +192,8 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
 
 ## Ledger-bound capped carry (proof v2)
 
-**Do not use this route for any real signing until the operator has approved live issuance (item 6); until then every
-command below is for fixtures only.** It is a way to sign a frozen spec of one or more keys that stopped at its review cap
-with only minor or medium findings. It is built and tested only in hermetic fixture roots, and a signature is not Done.
+**This route is live for real signing: the issuance gate (item 6) is met.** It is a way to sign a frozen spec
+of one or more keys that stopped at its review cap with only minor or medium findings. A signature is not Done.
 
 **1. The verifier flags and the signing root.** `bun scripts/telegram/chief-route.ts capped-fold` takes exactly one of
 `--key <K>` (the shipped one-key verifier: its arguments, output, exit codes and refusal order are unchanged) or
@@ -240,24 +240,18 @@ nothing in code closes one: a signature is not Done. `spec-review` is unchanged:
 review record and not a signature, and still needs its `Key:` lines and the spec header. A direct `--key`
 verification, every stored schema-1 record and the normal signing path behave as before.
 
-**6. The live issuance gate.** No live schema-2 record is written, and no frozen family is signed through v2, until the
-operator decides one of two gates. Gate (A) is normal adoption of this change on the primary (merge and station update),
-which removes the pre-capped readers. Gate (B) needs both a separately reviewed exact changed-candidate build with its own
-explicit adoption approval and an actual bounded ceilings entry (`scripts/ledger/ceiling-add.sh`) naming the
-pre-capped-reader exposure and the containment; neither decision exists today. Relying on gate (B) is a full pause of normal
-automatic fleet dispatch and of new normal headed launches that reach the primary `brief-lint.sh`; it is
-not a per-family filter, and no code selects the family keys. Eight consumers must be stopped against v2 state while the
-primary is pre-capped, and none is accepted as display-only and none is claimed to check a proof. No consumer is stopped by
-this plan and no acceptance exists: nothing in code stops any of the eight, and none is stopped today. The eight are
-`next-dispatchable.sh`, `gen-briefs.py`, `brief-lint.sh` and `roadmap.ts`, all through the primary dist's `release spec-check`; `tracker.py`
-(`operator_owed`) and `board.ts` (`specItems`), which read `release/<version>/operator.jsonl` directly and treat any
-`kind: spec` row as signed without checking `capped_carry`; and the manual primary `jira release spec-check` and
-`jira roadmap get` of the operator and the chief. Gate (B) cannot open until each one's quiescence or safe routing is
-shown in a reviewable operational plan, with the explicit future operator approval and the ceilings entry; no wrapper,
-environment bypass or extra source path is added. Before any consumer resumes, gate (A) must hold and every
-candidate-issued record must read `SPEC ok` under the merged engine or be normally superseded. No gate may be inferred from
-the existing exact-candidate exception (04bc and its 988 words), from the placement of decision 988 or from the single
-aggregate PR, and normal dispatch resumed earlier voids the containment.
+**6. The live issuance gate: met.** Real schema-2 signing waited for one of two gates. Gate (A), normal adoption of this
+change on the primary (merge and station update, which removes the pre-capped readers), is met: the route merged to
+`main` as `cf4b5d2d7` (#5599), the operator confirmed signing on that merged build after the station update (decision
+1119, 2026-11-21), and the first live schema-2 records were written that day. Gate (B) was not used. It needed a
+separately reviewed exact candidate build, adopted with the operator's explicit approval, a ceilings entry
+(`scripts/ledger/ceiling-add.sh`) and a full pause of normal automatic fleet dispatch and of new normal headed launches;
+that pause is not a per-family filter. Before any consumer resumed, every record issued by the candidate had to read
+`SPEC ok` under the merged engine or be normally superseded. Its stop list held eight consumers,
+and none is accepted as display-only. Six of them (`next-dispatchable.sh`, `gen-briefs.py`, `brief-lint.sh`, `roadmap.ts` and the
+manual `jira release spec-check` and `jira roadmap get`) check a record's `capped_carry` through the primary dist.
+`board.ts` (`specItems`) reads `release/<version>/operator.jsonl` directly and counts any `kind: spec` row as signed
+without checking it. `tracker.py` (`operator_owed`) does run `release spec-check`, but does not show `SPEC-STALE` or `NO-SPEC`.
 
 **7. The signing rules.** `lintSpec` and both minerva scripts load from the primary checkout, found through the git
 common directory, even when the engine runs from a candidate worktree: only the citation root is selectable. A gate-(B)

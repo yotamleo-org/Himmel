@@ -6,6 +6,12 @@ const path = require('path');
 
 const SH = path.join(__dirname, 'config-audit.sh');
 
+function relayNote(stderr) {
+  for (const line of String(stderr || '').split('\n')) {
+    if (line.startsWith('config-audit: .env left out ')) process.stderr.write(line + '\n');
+  }
+}
+
 function run(args, script) {
   if (!fs.existsSync(SH)) return '';
   const r = spawnSync('bash', [SH, ...args, '--script', script, '--pid', String(process.pid)],
@@ -14,6 +20,7 @@ function run(args, script) {
     process.stderr.write(`config-audit: WARN: ${args[0]} for ${args[args.length > 2 ? 2 : 1]} failed\n`);
     return '';
   }
+  relayNote(r.stderr);
   return (r.stdout || '').trim();
 }
 
@@ -34,6 +41,7 @@ function strict(file, args) {
     const why = r.status === 75 ? 'another writer holds the lock' : (r.stderr || '').trim();
     throw new Error(`config-audit: ${args[0]} failed for ${file}: ${why}`);
   }
+  relayNote(r.stderr);
   return (r.stdout || '').trim();
 }
 

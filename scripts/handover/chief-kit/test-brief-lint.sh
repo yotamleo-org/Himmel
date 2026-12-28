@@ -32,6 +32,7 @@ export JIRA_PROJECTS=HIMMEL,QQQ,ZZZ JIRA_PROJECT_KEY=HIMMEL
 export UNGUARDED_LAUNCH_OK=1
 unset BRIEF_LINT_TEST_ENVLOG
 unset CLAUDE_GLM_CONFIG_DIR
+unset WORKER_SESSION_CONTEXT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
 WORKER="$HERE/headed-arm-worker.sh"
@@ -119,7 +120,7 @@ mk_raw fixture_plain_ok '---' 'description: a plain fixture brief' '---' '# fixt
 run_worker() {
     local doc="$1"; shift
     HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
-        bash "$WORKER" --dry-run "$@" "$KP-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1
+        bash "$WORKER" --dry-run "$@" "$KP-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-6 2>&1
 }
 rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \

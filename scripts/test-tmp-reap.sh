@@ -24,8 +24,6 @@
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
 
-[ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
-
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TMP_REAP_SCOPE_REAPER="${TMP_REAP_SCOPE_REAPER:-/bin/true}"
 export TMP_REAP_SCOPE_REAPER
@@ -37,7 +35,8 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/tmp-reap-test.XXXXXX")" || { echo "FAIL: mktemp 
 HOLD_PID=""
 cleanup() { [ -n "$HOLD_PID" ] && kill "$HOLD_PID" 2>/dev/null; for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
-T="$(cd "$T" && pwd -P)"
+REAL="$(cd "$T" && pwd -P)" || exit 1
+T="$REAL"
 export HIMMEL_TMP_ROOT="$T/disk"
 export TMP_REAP_STATUS_FILE="$T/state/tmp-reap-last.json" TMP_REAP_T3_BIN="$T/no-such-t3" TMP_REAP_REPO="$T/no-such-repo"
 D_PIDS=""
@@ -80,6 +79,143 @@ build_tree() {
 tree() { local p; echo "$1"; for p in $(pgrep -P "$1"); do tree "$p"; done; }
 view() { local p; rm -rf "$T/view"; mkdir -p "$T/view"; for p in $(tree $$); do [ -d "/proc/$p" ] && ln -s "/proc/$p" "$T/view/$p"; done; echo "$T/view"; }
 reap() { TMP_REAP_PROC="${TMP_REAP_PROC:-$(view)}" TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_ARCHIVE_ROOT="$ARCH" TMP_REAP_SESSIONS_DIR="$SESS" TMP_REAP_UID="${TMP_REAP_UID:-99998}" bash "$SCRIPT" "$@" 2>&1; }
+
+echo "== 0. a session record with no session id (made-up process table, any host) =="
+BR="$T/broken"; BCL="$BR/tmp/claude-$(id -u)/-proj"; BS="$BR/sessions"
+mkdir -p "$BR/bin" "$BR/home"
+unset BROKEN_REWRITE FIND_REWRITE PRESERVE_REWRITE NEW_RECORD STUB_ETIME STUB_CWD
+printf '#!/bin/sh\ncase "$*" in *etime=*) echo "${STUB_ETIME:-20000-00:00:00}" ;; *) echo "sleep 120 HOME=/x" ;; esac\n' > "$BR/bin/ps"
+printf '#!/bin/sh\ncase "$*" in *"-d cwd"*) printf "p1\\nn%%s\\n" "$STUB_CWD"; exit 0 ;; esac\n[ -z "$BROKEN_REWRITE" ] || touch "$BROKEN_REWRITE"\necho p1\necho n/usr/lib/x\n' > "$BR/bin/lsof"
+cat > "$BR/bin/find" <<'STUB'
+#!/bin/sh
+if [ "$2" = -newer ] && [ -n "$FIND_REWRITE" ]; then
+    touch "$FIND_REWRITE" || exit 1
+elif [ "$2" = '(' ] && [ -n "$PRESERVE_REWRITE" ]; then
+    touch "$PRESERVE_REWRITE" || exit 1
+fi
+[ "$2" != '(' ] || [ -z "$NEW_RECORD" ] || printf '{' > "$NEW_RECORD" || exit 1
+exec "$REAL_FIND" "$@"
+STUB
+chmod +x "$BR/bin/ps" "$BR/bin/lsof" "$BR/bin/find"
+REAL_FIND="$(command -v find)"
+bsid() { printf '%08d-0000-0000-0000-000000000000' "$1"; }
+BRUN="$(bsid 100)"; BNAMED="$(bsid 101)"; BNEWER="$(bsid 200)"
+OWN="$BR/tmp/claude-$(id -u)/-own-proj/$(bsid 300)"
+broken_tree() {
+    local n
+    rm -rf "$BR/tmp" "$BS" "$BR/archive"; mkdir -p "$BCL" "$BS"
+    for n in 0 1 2 3 4 5 6 7 8 9 100 101 200; do mkd "$BCL/$(bsid "$n")"; done
+    mkd "$OWN"
+    find "$BR/tmp" -exec touch -t "$OLD" {} +
+    printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$BRUN" > "$BS/$$.json"
+    printf '{"sessionId":"%s"}\n' "$BNAMED" > "$BS/named.json"
+}
+broken_rec() { printf '{' > "$BS/$1.json"; [ -z "${2:-}" ] || touch -t "$2" "$BS/$1.json"; }
+finished_left() { local n c=0; for n in 0 1 2 3 4 5 6 7 8 9; do [ ! -d "$BCL/$(bsid "$n")" ] || c=$((c+1)); done; echo "$c"; }
+breap() {
+    HOME="$BR/home" HIMMEL_TMP_ROOT="$BR/disk" TMP_REAP_HOME="$BR/home" TMP_REAP_CRONTAB="$BR/none" TMP_REAP_ATQ="$BR/none" TMP_REAP_AT="$BR/none" \
+    TMP_REAP_PLATFORM=darwin TMP_REAP_PROC="$BR/no-proc" TMP_REAP_UID=99998 TMP_REAP_STATUS_FILE="$BR/state/last.json" \
+    TMP_REAP_TMP_ROOT="$BR/tmp" TMP_REAP_ARCHIVE_ROOT="$BR/archive" TMP_REAP_SESSIONS_DIR="$BS" REAL_FIND="$REAL_FIND" PATH="$BR/bin:$PATH" bash "$SCRIPT" --apply 2>&1
+}
+broken_keeps_listed() {
+    exists "$1: a running session stays" "$BCL/$BRUN"
+    exists "$1: a session whose unreadable record names its id stays" "$BCL/$BNAMED"
+}
+sleep 3600 & BP=$!; D_PIDS="$D_PIDS $BP"
+
+broken_tree; broken_rec "$BP"
+out="$(breap)"; rc=$?
+check "0a. control: fresh record of a living process, rc 0" "$rc" 0
+check "0a. control: ... every finished folder is kept" "$(finished_left)" 10
+broken_keeps_listed "0a. control"
+contains "0a. control: ... the record is named" "$out" "session record $BS/$BP.json cannot be read"
+
+broken_tree; broken_rec "$BP" 200006010000
+out="$(STUB_CWD=/own/proj breap)"; rc=$?
+check "0b. old record of a living process, rc 0" "$rc" 0
+exists "0b. the idle folder of another project stays" "$OWN"
+check "0b. ... every finished folder stays" "$(finished_left)" 10
+broken_keeps_listed "0b. control"
+contains "0b. ... and its row gives the reason" "$out" "$OWN (session record cannot be read)"
+contains "0b. the old record is named with what it keeps" "$out" "session record $BS/$BP.json cannot be read and its process runs"
+
+broken_tree; broken_rec "$BP" 200006010000
+out="$(STUB_CWD=/own/proj STUB_ETIME=00:05 breap)"; rc=$?
+check "0n. a process started after the record was written, rc 0" "$rc" 0
+check "0n. control: ... ten finished sessions are removed" "$(finished_left)" 0
+absent "0n. ... and the record holds no folder" "$OWN"
+
+broken_tree; broken_rec 999999999
+out="$(breap)"; rc=$?
+check "0c. control: record of a dead process, rc 0" "$rc" 0
+check "0c. control: ... ten finished sessions are removed" "$(finished_left)" 0
+broken_keeps_listed "0c. control"
+
+broken_tree; broken_rec broken
+out="$(breap)"; rc=$?
+check "0d. control: fresh record whose name is no number, rc 0" "$rc" 0
+check "0d. control: ... every finished folder is kept" "$(finished_left)" 10
+broken_keeps_listed "0d. control"
+contains "0d. control: ... the record is named" "$out" "session record $BS/broken.json cannot be read"
+
+broken_tree; broken_rec broken 200006010000
+touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
+out="$(breap)"; rc=$?
+check "0e. old record whose name is no number, rc 0" "$rc" 0
+check "0e. ... does not hold the ten finished sessions for good" "$(finished_left)" 0
+broken_keeps_listed "0e. control"
+exists "0e. control: a folder changed since the record was written stays" "$BCL/$BNEWER"
+contains "0e. control: ... and its row gives the reason" "$out" "$BCL/$BNEWER (session record cannot be read)"
+contains "0e. ... and is named with what it still keeps" "$out" "session record $BS/broken.json cannot be read and is over 24h old, only session folders changed since it was written are kept"
+
+broken_tree; broken_rec broken 200006010000; broken_rec second 200106010000
+touch -t 200012010000 "$BCL/$BNEWER/scratchpad/notes.md"
+out="$(breap)"; rc=$?
+check "0f. control: two old records, rc 0" "$rc" 0
+exists "0f. control: of two old records, the older one decides what was changed since" "$BCL/$BNEWER"
+broken_keeps_listed "0f. control"
+
+broken_tree; broken_rec broken 200006010000; broken_rec "$BP"
+out="$(breap)"; rc=$?
+check "0g. control: a fresh record beside an old one, rc 0" "$rc" 0
+check "0g. control: a fresh record beside an old one keeps every folder" "$(finished_left)" 10
+broken_keeps_listed "0g. control"
+
+broken_tree; broken_rec broken 200006010000
+touch -t 200106010000 "$BR/mark"
+out="$(BROKEN_REWRITE="$BS/broken.json" breap)"; rc=$?
+check "0h. an old record written again during the run, rc 0" "$rc" 0
+check "0h. the record advanced" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
+check "0h. ... keeps every finished folder" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000
+touch -t 200012010000 "$BCL/$(bsid 0)/scratchpad/notes.md"
+out="$(FIND_REWRITE="$BS/broken.json" breap)"; rc=$?
+check "0i. rewrite as find opens the reference, rc 0" "$rc" 0
+check "0i. find advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
+exists "0i. the active folder stays" "$BCL/$(bsid 0)"
+check "0i. every finished folder stays" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000; broken_rec second 200106010000
+out="$(BROKEN_REWRITE="$BS/second.json" breap)"; rc=$?
+check "0j. rewrite of the newer of two old records, rc 0" "$rc" 0
+check "0j. the newer record advanced" "$([ "$BS/second.json" -nt "$BR/mark" ] && echo yes)" yes
+check "0j. every finished folder stays" "$(finished_left)" 10
+
+broken_tree; broken_rec broken 200006010000
+out="$(PRESERVE_REWRITE="$BS/broken.json" breap)"; rc=$?
+check "0k. rewrite during archival, rc 0" "$rc" 0
+check "0k. archival advanced the record" "$([ "$BS/broken.json" -nt "$BR/mark" ] && echo yes)" yes
+check "0k. every finished folder stays" "$(finished_left)" 10
+
+broken_tree
+out="$(NEW_RECORD="$BS/late.json" breap)"; rc=$?
+check "0m. a new unreadable record during archival, rc 0" "$rc" 0
+check "0m. the record was written" "$([ -f "$BS/late.json" ] && echo yes)" yes
+check "0m. every finished folder stays" "$(finished_left)" 10
+kill "$BP" 2>/dev/null
+
+[ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: the rows below read liveness from /proc ($fails failure(s) above)"; [ "$fails" -eq 0 ]; exit; }
 
 build_tree
 ( exec 3< "$CL/$HELD/scratchpad/notes.md"; exec sleep 3600 ) &
@@ -640,6 +776,46 @@ exists "19. ... and reaps nothing" "$DK/run.macfree"
 out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin dreap)"; rc=$?
 check "19. the same dry-run exits 0" "$rc" 0
 
+echo "== 19b. a session record with a macOS start time, and one that cannot be read =="
+printf '#!/bin/sh\necho "sleep 120 HOME=/x"\n' > "$DST/ps"
+printf '#!/bin/sh\necho p1\necho n/usr/lib/x\n' > "$DST/lsof"
+mac_records() {
+    rm -f "$SESS"/*.json
+    printf '{"pid":%s,"sessionId":"%s","procStart":"Thu Dec 24 02:24:00 2026"}\n' "$$" "$LIVE" > "$SESS/$$.json"
+    printf '{"pid":999999999,"sessionId":"%s","procStart":"Thu Dec 24 02:25:00 2026"}\n' "$DEAD" > "$SESS/999999999.json"
+}
+build_tree; mac_records
+out="$(PATH="$DST:$PATH" TMP_REAP_PLATFORM=darwin reap --apply)"; rc=$?
+check "19b. darwin apply rc 0" "$rc" 0
+exists "19b. darwin: a live session whose start time is a date is kept" "$CL/$LIVE"
+contains "19b. ... as a live session" "$out" "$CL/$LIVE (live session)"
+absent "19b. darwin: a dead session whose start time is a date is reaped" "$CL/$DEAD"
+build_tree; mac_records
+out="$(reap --apply)"; rc=$?
+check "19b. linux apply rc 0" "$rc" 0
+exists "19b. linux: a live session with an unreadable start time is kept" "$CL/$LIVE"
+contains "19b. ... with the reason" "$out" "$CL/$LIVE (session record cannot be read)"
+absent "19b. ... while an ended session with such a start time is reaped" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record, apply rc 0" "$rc" 0
+exists "19b. a broken record of a running process keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+contains "19b. ... and is named" "$out" "session record $SESS/$$.json cannot be read"
+build_tree
+printf '{"pid":%s,"sessionId":true,"procStart":"1"}\n' "$$" > "$SESS/$$.json"
+out="$(reap --apply)"; rc=$?
+check "19b. a session id that is none, apply rc 0" "$rc" 0
+exists "19b. a running process's record with a session id that is none keeps its session" "$CL/$LIVE"
+exists "19b. ... and every other session" "$CL/$DEAD"
+build_tree
+printf '{' > "$SESS/999999999.json"
+out="$(reap --apply)"; rc=$?
+check "19b. broken record of an ended process, apply rc 0" "$rc" 0
+exists "19b. a broken record of an ended process keeps a live session" "$CL/$LIVE"
+absent "19b. ... and a dead one is still reaped" "$CL/$DEAD"
+
 echo "== 20. a t3-* judge dir is kept while its T3 thread is unsettled =="
 t3h() { printf '%s' "$1" | sha256sum | cut -c1-16; }
 fresh_disk
@@ -673,6 +849,8 @@ echo "== 21. extended disk families, git worktrees =="
 HM=HIMMEL
 WR="$T/wtrepo"; rm -rf "$WR"; mkdir -p "$WR"
 git -C "$WR" init -q && git -C "$WR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x || { echo "FATAL: cannot build the worktree fixture repo"; exit 1; }
+git -C "$WR" remote add origin "$WR" || { echo "FATAL: cannot give the fixture repo an origin"; exit 1; }
+mkdir -p "$T/gh-bin"; printf '#!/bin/sh\necho "[]"\n' > "$T/gh-bin/gh"; chmod +x "$T/gh-bin/gh"; export PATH="$T/gh-bin:$PATH"
 fresh_disk chief-route.a chief-route-b poller.c poller-d codex-shim.e trace-lint.f $HM-9002 $HM-9003 other-keep
 mkdir -p "$DK/$HM-9001"
 git -C "$WR" worktree add -q "$DK/$HM-9001/wt" 2>/dev/null || { echo "FATAL: cannot add the fixture worktree"; exit 1; }
@@ -806,7 +984,7 @@ mkdir -p "$DK/session.recent"; printf 'x\n' > "$DK/session.recent/f"; touch -d '
 out="$(dreap)"
 contains "25. dry-run lists the unused empty session dir" "$out" "REAP temp-root $DK/session.empty (idle 120 min"
 check "25. dry-run lists no t3, young or held session dir" "$(printf '%s\n' "$out" | grep -cE "^REAP temp-root $DK/session\.(t3-[A-Za-z]+|young|held|recent) \(")" 0
-dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
+TMP_REAP_REPO="$WR" dreap --apply >/dev/null; check "25. apply rc 0" "$?" 0
 absent "25. unused empty session dir reaped" "$DK/session.empty"
 exists "25. an empty session dir under 2 h is kept" "$DK/session.young"
 exists "25. an empty session dir a process's TMPDIR= names is kept" "$DK/session.held"
@@ -814,7 +992,7 @@ exists "25. a non-empty session dir is not reaped whole under 14 d" "$DK/session
 exists "25. an empty idle session.t3-* dir is kept" "$DK/session.t3-codex"
 absent "25. an unused entry inside session.t3-* is reaped" "$DK/session.t3-claudeAgent/stale"
 exists "25. ... and the session.t3-* dir stays" "$DK/session.t3-claudeAgent"
-old "$DK/session.t3-claudeAgent"; dreap --apply >/dev/null
+old "$DK/session.t3-claudeAgent"; TMP_REAP_REPO="$WR" dreap --apply >/dev/null
 exists "25. an emptied, long idle session.t3-* dir stays" "$DK/session.t3-claudeAgent"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 

@@ -122,77 +122,198 @@ EOF
     return 1
 }
 
-extract_section() {
-    local heading="$1" doc="$2" stuck
-    # shellcheck disable=SC2016  # literal awk source, no shell expansion wanted
-    local fence_funcs='
-        function fence_open(line,    rest, c, n) {
-            match(line, /^[[:space:]]*/)
-            rest = substr(line, RLENGTH + 1)
-            c = substr(rest, 1, 1)
-            if (c != "`" && c != "~") return 0
-            n = 0
-            while (substr(rest, n + 1, 1) == c) n++
-            if (n < 3) return 0
-            if (c == "`" && index(substr(rest, n + 1), "`") > 0) return 0
-            fencechar = c
-            fencelen = n
-            return 1
-        }
-        function fence_close(line,    rest, n) {
-            match(line, /^[[:space:]]*/)
-            rest = substr(line, RLENGTH + 1)
-            n = 0
-            while (substr(rest, n + 1, 1) == fencechar) n++
-            if (n < fencelen) return 0
-            return substr(rest, n + 1) ~ /^[[:space:]]*$/
-        }
+# shellcheck disable=SC2016  # literal awk source, no shell expansion wanted
+FENCE_FUNCS='
+    function fence_open(line,    rest, c, n) {
+        match(line, /^[[:space:]]*/)
+        rest = substr(line, RLENGTH + 1)
+        c = substr(rest, 1, 1)
+        if (c != "`" && c != "~") return 0
+        n = 0
+        while (substr(rest, n + 1, 1) == c) n++
+        if (n < 3) return 0
+        if (c == "`" && index(substr(rest, n + 1), "`") > 0) return 0
+        fencechar = c
+        fencelen = n
+        return 1
+    }
+    function fence_close(line,    rest, n) {
+        match(line, /^[[:space:]]*/)
+        rest = substr(line, RLENGTH + 1)
+        n = 0
+        while (substr(rest, n + 1, 1) == fencechar) n++
+        if (n < fencelen) return 0
+        return substr(rest, n + 1) ~ /^[[:space:]]*$/
+    }
+'
+
+section_start() {
+    local heading="$1"
+    printf '%s\n' "$DOC_TEXT" | awk -v want="$heading" "$FENCE_FUNCS"'
+        $0 == want && !fenced_or_not { fenced_or_not = NR }
+        infence { if (fence_close($0)) infence = 0; next }
+        fence_open($0) { infence = 1; next }
+        $0 == want { start = NR; exit }
+        END { if (fenced_or_not) print (start ? start : fenced_or_not) }
     '
-    stuck="$(awk -v want="$heading" "$fence_funcs"'
-        $0 == want { f = 1; next }
+}
+
+extract_section() {
+    local heading="$1" first stuck
+    first="$(section_start "$heading")"
+    [ -n "$first" ] || return 0
+    stuck="$(printf '%s\n' "$DOC_TEXT" | awk -v first="$first" "$FENCE_FUNCS"'
+        NR == first { f = 1; next }
         f && infence { if (fence_close($0)) infence = 0; next }
         f && !infence && fence_open($0) { infence = 1; next }
         f && /^##+ / { exit }
         f { next }
         END { if (f) print infence + 0 }
-    ' "$doc")"
+    ')"
 
     if [ "$stuck" = "1" ]; then
-        printf 'chief-compact-reinject: %s — unterminated fence in "%s", falling back to the plain heading boundary.\n' "$doc" "$heading" >&2
-        awk -v want="$heading" '
-            $0 == want { f = 1; print; next }
+        printf 'chief-compact-reinject: %s — unterminated fence in "%s", falling back to the plain heading boundary.\n' "$DOC" "$heading" >&2
+        printf '%s\n' "$DOC_TEXT" | awk -v first="$first" '
+            NR == first { f = 1; print; next }
             f && /^##+ / { exit }
             f { print }
-        ' "$doc"
+        '
     else
-        awk -v want="$heading" "$fence_funcs"'
-            $0 == want { f = 1; print; next }
+        printf '%s\n' "$DOC_TEXT" | awk -v first="$first" "$FENCE_FUNCS"'
+            NR == first { f = 1; print; next }
             f && infence { if (fence_close($0)) infence = 0; print; next }
             f && !infence && fence_open($0) { infence = 1; print; next }
             f && /^##+ / { exit }
             f { print }
-        ' "$doc"
+        '
     fi
 }
+
+read -r -d '' T3_LOOKUP <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
+import os, re, sqlite3, stat, sys, unicodedata
+
+CHIEF_PROFILES = ("claudeAgent_claude_chief", "claudeAgent_chief")
+
+
+def lookup(sid):
+    home = os.path.expanduser("~")
+    db = os.environ.get("CHIEF_REINJECT_T3_DB") or os.path.join(
+        os.environ.get("T3CODE_HOME") or os.path.join(home, ".t3"), "userdata", "statev2.sqlite")
+    con = sqlite3.connect("file:" + db + "?mode=ro", uri=True, timeout=2.0)
+    try:
+        rows = con.execute(
+            "SELECT p.thread_id, p.provider_thread_id = t.active_provider_thread_id AND t.archived_at IS NULL "
+            "AND t.deleted_at IS NULL, json_extract(t.payload_json, '$.modelSelection.instanceId') "
+            "FROM orchestration_v2_projection_provider_threads p "
+            "LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id "
+            "WHERE json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?", (sid,)).fetchall()
+    finally:
+        con.close()
+    if len({r[0] for r in rows}) != 1 or not any(r[1] for r in rows):
+        return "unknown", ""
+    thread, profile = rows[0][0], rows[0][2]
+    if not re.fullmatch(r"[A-Za-z0-9:_%-][A-Za-z0-9:._%-]{0,199}", thread or ""):
+        return "unknown", ""
+    records = os.path.join(home, ".himmel", "state", "thread-docs")
+    entry = os.path.join(records, thread)
+    if not os.path.isdir(records) or thread not in os.listdir(records):
+        return ("no-record" if profile in CHIEF_PROFILES else "silent"), thread
+    if not stat.S_ISREG(os.lstat(entry).st_mode):
+        return "unknown", ""
+    with open(entry, "rb") as fh:
+        path = fh.read(8193).decode("utf-8")
+    path = path[:-1] if path.endswith("\n") else path
+    if len(path) > 4096 or not path.startswith("/") or any(unicodedata.category(c) == "Cc" for c in path):
+        return "unknown", ""
+    return ("doc" if os.path.isfile(path) and os.access(path, os.R_OK) else "gone"), path
+
+
+try:
+    print(" ".join(lookup(sys.argv[1])))
+except (sqlite3.Error, OSError, ValueError):
+    print("unknown ")
+PYEOF
+
+T3_LINE=""
+t3_state_file() {
+    local sid input same found="unknown " kind value first count
+    # shellcheck source=scripts/lib/session-name.sh
+    . "$REPO/scripts/lib/session-name.sh" || return 0
+    sid="$(current_t3_session_id)" || return 0
+    input="$(cat)"
+    same="$(jq -r --arg s "$sid" 'if .session_id != $s then "no" elif .agent_id == null then "yes" else "helper" end' <<<"$input" 2>/dev/null)" || return 0  # swallow-ok: unreadable hook input does not prove whose session this is, so the hook goes on as before
+    case "$same" in yes|helper) ;; *) return 0 ;; esac
+    if [ "$same" = yes ] && command -v python3 >/dev/null 2>&1; then
+        found="$(python3 -I -c "$T3_LOOKUP" "$sid")" || found="unknown "
+    fi
+    kind="${found%% *}" value="${found#* }"
+    case "$kind" in
+        doc)
+            DOC="$value"
+            DOC_TEXT="$(cat "$value")"
+            first="$(section_start "## Live state")"
+            if [ -n "$first" ]; then
+                count="$(extract_section "## Live state" | wc -l | tr -d ' ')"
+                printf 'You have just compacted. Your state file is %s. Read it whole before any other action; its Live state starts at line %d and has %d lines.\n' "$value" "$first" "$count"
+            else
+                printf 'You have just compacted. Your state file is %s. Read it whole before any other action.\n' "$value"
+            fi
+            exit 0 ;;
+        gone)
+            printf 'You have just compacted. Your state file on record is %s, but it is gone or cannot be read. Find it before any other action, then set the record again.\n' "$value"
+            exit 0 ;;
+        no-record)
+            T3_LINE="You have just compacted. This thread has no state file on record. Read your relaunch note or your chief's last order before any other action, then set the record: bash scripts/handover/chief-kit/thread-doc.sh set --thread $value --doc <absolute path>" ;;
+        silent) ;;
+        *)
+            T3_LINE="You have just compacted. No state file can be named for this thread. Read your relaunch note or your chief's last order before any other action." ;;
+    esac
+}
+t3_state_file
 
 resolve_chief_doc
 _rc=$?
 if [ "$_rc" -ne 0 ]; then
-    [ -n "$_REINJECT_WARN" ] && printf '%s\n' "$_REINJECT_WARN"
+    if [ -n "$_REINJECT_WARN" ]; then
+        printf '%s\n' "$_REINJECT_WARN"
+    elif [ -n "$T3_LINE" ]; then
+        printf '%s\n' "$T3_LINE"
+    fi
     exit 0
 fi
 DOC="$_RESOLVED_DOC"
 [ -n "$DOC" ] || exit 0
+DOC_TEXT="$(cat "$DOC")"
 
-LIVE_STATE="$(extract_section "## Live state" "$DOC")"
-COMPACT_INSTR="$(extract_section "## Compact instructions" "$DOC")"
+LIVE_STATE="$(extract_section "## Live state")"
+COMPACT_INSTR="$(extract_section "## Compact instructions")"
 
 if [ -z "$LIVE_STATE" ]; then
     printf 'chief-compact-reinject: %s has no "## Live state" section — nothing to re-inject.\n' "$DOC"
     exit 0
 fi
 
-printf '%s\n\n' "$LIVE_STATE"
-[ -z "$COMPACT_INSTR" ] || printf '%s\n\n' "$COMPACT_INSTR"
+SAFE_HOOK_OUTPUT_BYTES=9000
+OUT="$LIVE_STATE"$'\n\n'
+[ -z "$COMPACT_INSTR" ] || OUT="$OUT$COMPACT_INSTR"$'\n\n'
+if [ "$(printf '%s' "$OUT" | wc -c)" -le "$SAFE_HOOK_OUTPUT_BYTES" ]; then
+    printf '%s' "$OUT"
+    # shellcheck disable=SC2016  # literal backtick-quoted token name, not an expansion
+    printf 'You have just compacted. Your first action is the `COMPACTED` bullet, copied from the Live state above.\n'
+    exit 0
+fi
+
+read_line() {
+    local heading="$1" text="$2" first count
+    [ -n "$text" ] || return 0
+    first="$(section_start "$heading")"
+    count="$(printf '%s\n' "$text" | wc -l)"
+    printf -- '- %s: offset %d, limit %d (%s, lines %d to %d)\n' "$DOC" "$first" "$count" "$heading" "$first" "$((first + count - 1))"
+}
+printf 'You have just compacted. Your Live state is too long for this message, so you do NOT have it yet: worker tokens, lock tokens, the held queue and the last GO are missing.\n'
+printf 'Before any other action, read these lines whole with the Read tool:\n'
+read_line "## Live state" "$LIVE_STATE"
+read_line "## Compact instructions" "$COMPACT_INSTR"
+printf 'If a read stops early, read on from the next line until you have the last one. If it does not start with the heading, the doc has changed: find the heading and read its section.\n'
 # shellcheck disable=SC2016  # literal backtick-quoted token name, not an expansion
-printf 'You have just compacted. Your first action is the `COMPACTED` bullet, copied from the Live state above.\n'
+printf 'Then your first action is the `COMPACTED` bullet, copied from the Live state.\n'

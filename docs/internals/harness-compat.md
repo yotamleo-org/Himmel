@@ -76,7 +76,7 @@ for them records what the harness does, not a tier.
    every harness** — the safety net.
 
 **Prioritization (operator, 2026-06-21).** **Codex is primary** (operator has
-Codex-primary users; free OAuth usage via hermes). **Cursor** is a reasonable
+Codex-primary users; free OAuth usage via hermes). **Grok Build** is a reasonable
 second (rule file already covered by AGENTS.md; skills/agents near drop-in).
 **Copilot is soft-deferred** — no free usage tier, so the cost of
 porting + running guardrails there is not yet justified; file the subtasks but
@@ -114,18 +114,22 @@ bash scripts/codex/hook-smoke-demo.sh --from <worktree>     # smoke a branch BEF
 bash scripts/codex/hook-smoke-demo.sh --codex-only --keep   # one harness, keep the demo dir
 ```
 
-It clones the checkout under test into a throwaway dir under the scratch root —
-so a broken hook set can never touch the real checkout — and runs four checks:
+`--from` runs hook code from that checkout, unsandboxed, with your permissions,
+and a hook can write anywhere you can. The demo removes the checkout's
+`.codex/config.toml` from the clone, so its own Codex settings do not load. Name
+only a checkout you would open yourself.
+
+It clones the checkout under test into a throwaway dir under the scratch root
+and makes its own edits only there. That clone is not a sandbox: a hook can write
+to any path you can write to. It runs three checks:
 
 | check | what it proves |
 |---|---|
-| `codex-exec` | a real `codex exec` turn (a shell call plus a file read) exits 0, proves both tool calls, and emits no hook-failure banner in stdout/stderr or the session rollout |
-| `codex-replay` | **unavailable**: it needs the hook-replay probe, which was Windows-only and is removed with Windows. It was the positive control that every project hook **executes** (separating "clean" from "never fired") |
+| `codex-exec` | a real `codex exec` turn (a shell call plus a file read) exits 0, proves both tool calls, and emits no hook-failure banner in stdout/stderr or the session rollout. A project hook must also have fired: the runner adds a witness line, stamped with a per-run token, to the clone's `.codex/run-hook.sh`, and that line is the positive control. No witness, only another run's witness, or one naming no hook of `.codex/hooks.json` is a FAIL saying which |
 | `claude-print` | the same turn under `claude -p --model haiku` (gated on the subscription usage budget via `usage-preflight.sh`; skips on `SKIPPED-BANK`/`BANK-STALE`) |
 | `claude-replay` | every `run-hook-with-bash.js` PreToolUse entry in `.claude/settings.json` is fed a canned benign payload and must exit **0** |
 
-The two replay checks are deliberately asymmetric. `codex-replay` covers every
-event; `claude-replay` covers PreToolUse only — that is where the guardrails
+`claude-replay` covers PreToolUse only — that is where the guardrails
 live, and it is the one event whose payload can be synthesised without side
 effects (a Stop/SessionEnd replay would drive `speak-reply` and the wiki writer
 against a fabricated session). The other Claude events are still exercised:
@@ -141,11 +145,8 @@ check does not care *which* tool did the read: Codex has no `Read` tool at all
 (see the Codex deep-dive below), and either route fires the PreToolUse chain,
 which is what is under test.
 
-Exit 0 = all ran checks clean, 1 = a check failed, 2 = nothing ran, or an agent check
-ran without its replay check (both vacuous-pass guards), or a usage error.
-While `codex-replay` is unavailable (a later cleanup removes it), any run in which
-`codex-exec` actually runs exits 2, since it has no positive control; a skipped
-`codex-exec` does not count.
+Exit 0 = all ran checks clean, 1 = a check failed, 2 = nothing ran, `claude-print`
+ran without `claude-replay` (both vacuous-pass guards), or a usage or setup error.
 `scripts/codex/test-hook-smoke-demo.sh` pins the runner's own contract with
 stubbed `claude`/`codex`/`pwsh` — it never spends a token.
 
@@ -157,7 +158,10 @@ Three non-obvious things the runner depends on, in both directions:
   fresh clone at a fresh path is untrusted and its hooks would silently **not
   run** — a vacuous pass. That is why the codex check passes
   `--dangerously-bypass-hook-trust`: the hook source is one the runner just
-  cloned itself from the checkout under test.
+  cloned itself from the checkout under test. Folder trust is separate: Codex
+  lists no project hooks for an untrusted folder, so the runner also passes
+  `-c projects={"<clone>"={trust_level="trusted"}}` on that one command line and
+  saves nothing.
 - **The Claude check's untrusted workspace is a feature.** Claude prints
   `Ignoring N permissions.allow entries … not been trusted` and runs with no
   allow-list, so the only thing left that can approve the `git log` call is
@@ -170,9 +174,9 @@ Three non-obvious things the runner depends on, in both directions:
   smoke.
 - **`--from` is a trust boundary.** Running the hook chain *is* the job, so
   every check executes the target checkout's hook commands unsandboxed on this
-  host. The disposable clone protects the real *checkout* from a broken hook
-  set; it is not a sandbox. Point `--from` only at a branch you would open
-  interactively. Two things the branch is deliberately *not* trusted with: the
+  host. The demo makes its own edits only in the disposable clone; it is not a
+  sandbox, and a hook can write to any path you can write to. Point `--from` only
+  at a branch you would open interactively. Two things the branch is deliberately *not* trusted with: the
   prompt names the runner-authored `DEMO-PROJECT.md` rather than a tracked file,
   and `AGENTS.md` / `CLAUDE.md` are stripped from the clone (both harnesses
   auto-load them, and they have nothing to do with the hook chain). The clone
@@ -236,17 +240,25 @@ which derives + exports `CLAUDE_PROJECT_DIR` from its own location. The wrapper
 delegates to `.codex/codex-hook-adapter.sh`, which runs the guardrail and,
 for PreToolUse/PermissionRequest exit 2, re-emits the block as Codex's JSON
 `permissionDecision:"deny"` (the guardrail's stderr → reason) and exits 0.
-**Non-exit-2 outcomes are swallowed, not passed through:**
+**A guardrail that gives no verdict refuses the call too:** before a tool call
+or a permission request, any exit code other than 0 and 2 becomes the same deny
+JSON, after the rest of the chain has run. The reason names the guardrail ("no
+verdict from X (exit 1); the call was not run. …"). A guardrail in the chain
+that refuses gives its own reason instead. `auto-arm-on-cap.sh` and
+`guard-worker-context-handoff.sh` only watch or steer and are excepted.
+**An exit 0 is swallowed, not passed through:**
 Codex 0.149 rejects a Claude `permissionDecision:"allow"`/`updatedInput`
 envelope ("unsupported permissionDecision:allow"), so the adapter never
 forwards guardrail stdout to Codex's stdout — an allow, a warn-only message, or empty
 output is captured and re-emitted only on the adapter's OWN stderr, and
-execution proceeds. The adapter always exits 0 on this path: the
-guardrail's own non-2 exit code is deliberately NOT propagated, because Codex
-renders any nonzero non-deny hook as a "failed" banner even though the tool
-call still proceeds regardless — spurious noise for a guardrail that simply
-exited nonzero. Only a BLOCK — a guardrail exit 2, or an explicit stdout
-`permissionDecision:"deny"` — reaches Codex, as deny JSON.
+execution proceeds. The adapter always exits 0: the guardrail's own exit code is
+never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
+as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
+or a permission request. A guardrail that refuses and prints nothing gets a
+fixed reason with its name ("X refused this call and gave no reason. …"); for
+the two excepted ones an exit 2 counts only with a reason. No entry of
+`.codex/hooks.json` answers a permission request; Codex expects another JSON
+form there.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
@@ -448,7 +460,7 @@ crystallization to a separate run. They use `python3` to serialize captures
 for the same session.
 
 **Backfill (`scripts/luna/backfill-sessions.sh`).** `--source` accepts
-`claude` (default), `codex`, `antigravity`, `hermes`, or `all` (comma-separated or
+`claude` (default), `codex`, `antigravity`, or `all` (comma-separated or
 repeatable) and prints per-harness counts (`backfill[<harness>]: ...`) plus the
 aggregate summary on both `--dry-run` and real runs. Every harness shares
 `scripts/lib/session-transcript.sh`, the same note path rules, the same
@@ -460,13 +472,6 @@ already-in-vault `session_id` dedup, and the same ledger (`source:` is
 | **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
 | **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
 | **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine`; real step transcripts carry no folder field (workspace lives in the profile SQLite/T3 store), so `--source antigravity` fails closed (`scope-skip`) until folder lookup is wired in a follow-up |
-| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | `sessions.id` | last persisted assistant reply at `on_session_finalize` or from ended sessions with `--source hermes` |
-
-Set the finalize shell-hook command to `bash /path/to/himmel/scripts/luna/backfill-sessions.sh --hermes-finalize --hermes-profile himmel_agent` for an approved `himmel_agent` profile. Use `--hermes-dir` for a non-default store root and provide the normal Luna vault configuration. The adapter checks the event's profile against Hermes' routed `HERMES_HOME` and uses the stored session folder for scope checks. On CLI `/new`, Hermes can fire finalize before flushing an interrupted turn, so capture uses the latest eligible reply it has already persisted.
-
-For past sessions, run `bash scripts/luna/backfill-sessions.sh --source hermes --all --hermes-profile himmel_agent --dry-run` with the approved profile names. Repeat `--hermes-profile` for each approved profile. The Hermes summary counts a refused store once and counts refused rows in allowed stores individually. Sessions missing trustworthy owner or folder metadata are refused. Both routes use the shared note writer and ledger and produce mechanical notes.
-
-Hermes store reads require POSIX directory-relative, no-follow opens (Linux and macOS). Each capture copies the approved database and WAL to private scratch within the Hermes shell-hook timeout. The snapshot rejects detected changes during the copy and skips stores with a retained rollback journal, including SQLite PERSIST and TRUNCATE journals. Scratch is removed on normal exit. A forced kill can leave a private copy of the profile store, including rows later excluded by folder checks.
 
 The scope check runs first and fails closed (`scope-skip`): any session whose
 folder (including linked git worktree primaries, symlinks, `turn_context.cwd`,
@@ -584,7 +589,6 @@ What is wired now, and what is deliberately not:
 | `telegram-session-end.sh` | **wired** (`on_session_finalize`) | the operator-reaching relay; the same script Claude `SessionEnd` runs. `on_session_end` would relay every turn — see below |
 | `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
 | `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
-| Vault session notes | available for operator wiring (`on_session_finalize`) | the Hermes adapter looks up the session ID in the routed profile store and writes through the shared Luna note path |
 | `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
 | `speak-reply.sh` | NA by choice | cosmetic TTS, gated off by default |
 | `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |

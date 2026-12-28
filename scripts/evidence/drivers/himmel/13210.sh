@@ -34,7 +34,7 @@ writeFileSync(join(bucket, `${chief}.md`), `# chief\n\n## Results\n\n- ${clock(u
 writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(bucket, `${chief}.md`), heartbeat: merged.toISOString() }));
 const pr = "https://github.com/acme/widgets/pull/77";
 writeFileSync(join(w, "prs.json"), JSON.stringify([{ number: 77, title: "fix(ui): [PROJ-7] a fix", mergedAt: merged.toISOString(), headRefName: "b", url: pr }]));
-writeFileSync(join(bucket, "owed.jsonl"), `${JSON.stringify({ op: "add", id: "o41", chief: "A", kind: "ask", text: "pick the release cut?", actor: "operator", at: up.toISOString() })}\n`);
+writeFileSync(join(bucket, "owed.jsonl"), `${JSON.stringify({ op: "add", id: "o41", chief: "A", kind: "step", action: "next-step", next_action: "answer the chief", capability: "your-decision", due: "2026-11-30", key: "PROJ-6", text: "please pick the release cut?", actor: "operator", at: up.toISOString() })}\n`);
 writeFileSync(join(w, "gh.sh"), `#!/bin/sh\ncat "${join(w, "prs.json")}"\n`, { mode: 0o755 });
 
 const db = new Database(join(store, "statev2.sqlite"));
@@ -49,7 +49,7 @@ db.close();
 let bad = 0;
 const check = (name: string, ok: boolean) => { console.log(`   ${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) bad++; };
 const session = "e".repeat(64);
-const s = startServer({ onIdle: () => {}, port: 0, token: session, env: { PATH: process.env.PATH, TZ: process.env.TZ, HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: join(w, "shifts.jsonl"), GH_CMD: join(w, "gh.sh"), CONFIG_UI_IDLE_MS: "60000" } });
+const s = startServer({ onIdle: () => {}, port: 0, token: session, env: { PATH: process.env.PATH, NODE_ENV: "test", TZ: process.env.TZ, HOME: home, HANDOVER_DIR: root, SHIFTS_FILE: join(w, "shifts.jsonl"), GH_CMD: join(w, "gh.sh"), CONFIG_UI_IDLE_MS: "60000" } });
 try {
   const v: any = await (await fetch(`http://127.0.0.1:${s.port}/api/shift`, { headers: { "X-Himmel-Token": session } })).json();
   check("a shift is open", v.state === "open");

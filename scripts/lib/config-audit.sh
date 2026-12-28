@@ -234,7 +234,17 @@ function pre(target, script) {
   const watcher = script === "watch";
   // The watcher leaves .env out: it holds secrets, changes often, and a scrubbed
   // secret would be copied back within a minute. Only an audited write copies it.
-  const m = members(target).filter(([n]) => !(watcher && n === ".env"));
+  let m = members(target).filter(([n]) => !(watcher && n === ".env"));
+  let envLeftOut;
+  const env = m.find(([n]) => n === ".env");
+  if (env) {
+    const scope = require(E.CA_SCOPE);
+    if (scope.leftOut(env[1], BACK)) {
+      envLeftOut = env[1];
+      m = m.filter(([n]) => n !== ".env");
+      try { fs.writeSync(Number(E.CA_NOTE_FD) || 2, scope.note(envLeftOut) + "\n"); } catch {}
+    }
+  }
   const files = {};
   for (const [n, p] of m) { const b = read(p); files[n] = { path: p, sha256: sha(b) }; }
   const digest = sha(Buffer.from(JSON.stringify(m.map(([n]) => [n, files[n].sha256]))));
@@ -257,7 +267,7 @@ function pre(target, script) {
       if (n.startsWith("extra/")) mkdir(path.join(dir, "extra"));
       writeFile600(path.join(dir, n), b);
     }
-    writeFile600(path.join(dir, "manifest.json"), JSON.stringify({ ts: now(), ms: Date.now(), script, target: real(target), digest, files }, null, 1) + "\n");
+    writeFile600(path.join(dir, "manifest.json"), JSON.stringify({ ts: now(), ms: Date.now(), script, target: real(target), digest, files, env_left_out: envLeftOut }, null, 1) + "\n");
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;
@@ -495,6 +505,7 @@ function restore(id, key, file, yes) {
   const x = manifests().find((m) => m.id === id);
   const stop = (line) => { say(line); process.exit(1); };
   if (!ID.test(id) || !x) stop(`result=no-backup id=${id}`);
+  if (x.env_left_out) console.error(require(E.CA_SCOPE).note(x.env_left_out));
   // Every member is checked before the first file is written.
   let todo = [];
   for (const [n, p] of Object.entries(SET)) {
@@ -520,6 +531,9 @@ function restore(id, key, file, yes) {
   }
   let drops = false;
   todo = todo.map(([n, p, b, live]) => [n, p, b, live === undefined ? read(p) : live]).filter(([, , b, live]) => live === null || !live.equals(b));
+  const envPath = todo.filter(([n]) => n === ".env").map(([, p]) => p)[0];
+  if (envPath && require(E.CA_SCOPE).leftOut(envPath, BACK))
+    stop(`result=no-undo-backup id=${id} file=.env (the undo backup leaves it out, so its present values would be lost; nothing was written; set HIMMEL_CONFIG_AUDIT_ENV_FILE=${envPath.replace(/[\x00-\x1f\x7f]/g, "?")} to include it, or pass --file for another file)`);
   for (const [n, , b, live] of todo) {
     const was = keys(n, live), d = diff(was, keys(n, b));
     if (was === null && live.length) { drops = true; say(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
@@ -710,7 +724,8 @@ _ca_node() {
     CA_STATE="${HIMMEL_CONFIG_AUDIT_DIR:-$dir/state/config-audit}" CA_ENV="$envf" \
         CA_ENV_CACHE="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/.env" \
         CA_CONF="$dir/himmel.conf" CA_LOCAL="$dir/himmel.conf.local" CA_JSON="$dir/config.json" \
-        CA_DIRLOCK="$_CA_DIR/dir-lock.mjs" node -e "$_CA_JS" "$@"
+        CA_DIRLOCK="$_CA_DIR/dir-lock.mjs" CA_SCOPE="$_CA_DIR/env-copy-scope.cjs" \
+        CA_NOTE_FD="${_CA_NOTE_FD:-2}" node -e "$_CA_JS" "$@"
 }
 
 _ca_operator_chat() {
@@ -875,7 +890,7 @@ LOSS"*) return 3 ;; esac
     esac
 }
 
-config_audit_pre() { config_audit_main pre "$1" --script "$2" 2>/dev/null || { echo "config-audit: WARN: no backup before writing $1" >&2; return 0; }; }
+config_audit_pre() { if true 3>&2; then _CA_NOTE_FD=3 config_audit_main pre "$1" --script "$2" 3>&2 2>/dev/null; else config_audit_main pre "$1" --script "$2" 2>/dev/null; fi || { echo "config-audit: WARN: no backup before writing $1" >&2; return 0; }; }
 config_audit_post() { config_audit_main post "$1" "$2" "$3" --script "$4" --pid "$$" || echo "config-audit: WARN: no audit row for $2" >&2; return 0; }
 config_audit_scrub() { config_audit_main scrub "$@"; }
 

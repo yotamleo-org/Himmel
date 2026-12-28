@@ -2,7 +2,7 @@
 // each; about 600 docs on the station), and concurrent polls share one run.
 // The fake tree here is a stub census plus a slow queue-lock.sh that logs when each call starts and ends.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFleet } from "../agui/fleet.ts";
@@ -17,7 +17,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 function tree(docs: number, censusSleep = "0.3", sessions: unknown[] = []) {
-  const dir = mkdtempSync(join(tmpdir(), "agui-fleet-load-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "agui-fleet-load-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const ui = join(dir, "ui"), handover = join(dir, "handover"), bucket = join(dir, "bucket");
   for (const d of [ui, handover, bucket]) mkdirSync(d, { recursive: true });
@@ -41,6 +41,16 @@ test("archived chief docs get their lock read in parallel, bounded, and none is 
   expect(t.peak()).toBeGreaterThan(1);
   expect(t.peak()).toBeLessThanOrEqual(16);
 }, 30_000);
+
+test("running chiefs get their lock read in parallel, although only two transcripts are read at a time", async () => {
+  const t = tree(0, "0"), sessions = Array.from({ length: 12 }, (_, i) => ({ pid: String(i + 1), name: `RUN${i}-chief`, model: "opus", doc: join(t.dir, `RUN${i}-chief.md`), status: "" }));
+  for (const s of sessions) writeFileSync(s.doc, "## Results\n\n- 09:00 LIVE — lock `tok`\n");
+  writeFileSync(t.script, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify({ census: "ok", sessions })}\nEOF\n`);
+  const f = await readFleet({ script: t.script, env: { PATH: process.env.PATH, CLAUDE_SESSIONS_PROC: join(t.dir, "proc") }, home: t.dir, now: Date.now(), redact: (s) => s });
+  expect(f.sessions.length).toBe(12);
+  expect(t.calls().filter((c) => c === "S").length).toBe(12);
+  expect(t.peak()).toBeGreaterThan(2);
+});
 
 const BUS_LOGS = 1000;
 async function busTree(logs = BUS_LOGS, sessions: unknown[] = []) {

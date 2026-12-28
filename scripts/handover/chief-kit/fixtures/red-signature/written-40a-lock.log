@@ -1,0 +1,10 @@
+NOT A LOG: written by hand from the fail line of case 40a(b) in scripts/ci/test-run-shell-tests.sh, as that line reads when the lock line never appears (queued=0).
+[FAIL] scripts/ci/test-run-shell-tests.sh (rc=1, 410s)
+----- last 100 lines -----
+      FAIL  40a(b): queued=0 rc=0/0 ev: 1798000000.100000000 alone start;1798000002.100000000 alone end;1798000002.200000000 normal start;1798000004.200000000 normal end; | ==> /ci-tmp/run.Ab3dEf/stmp.Gh4iJk/prim.Lm5nOp/canary.out <==  PASS: 1  SKIP: 0  FAIL: 0
+    FAIL: 1 case(s) failed
+--------------------------
+
+== Summary ==
+Failed suites:
+  scripts/ci/test-run-shell-tests.sh (rc=1)
