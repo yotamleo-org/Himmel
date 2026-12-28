@@ -20,7 +20,6 @@ SH
 cat >"$w/ends" <<'SH'
 #!/usr/bin/env bash
 echo $$ > "$STOP_ROW/pid"
-: > "$STOP_ROW/arm"
 SH
 cat >"$w/early.sh" <<'SH'
 trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" ]; then
@@ -29,14 +28,11 @@ trap 'if [ "$BASH_COMMAND" = "CODEX_CHILD_PID=\$!" ] && [ ! -e "$STOP_ROW/held" 
     n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
 fi' DEBUG
 SH
-cat >"$w/late.sh" <<'SH'
-trap() {
-    if [ -z "$1" ] && [ -e "$STOP_ROW/arm" ] && [ ! -e "$STOP_ROW/held" ]; then
-        : > "$STOP_ROW/held"
-        n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
-    fi
-    builtin trap "$@"
-}
+: >"$w/late.sh"
+cat >"$w/reap.sh" <<'SH'
+: > "$STOP_ROW/held"
+n=0; while [ ! -e "$STOP_ROW/sent" ] && [ "$n" -lt 400 ]; do sleep 0.05; n=$((n + 1)); done
+: > "$STOP_ROW/reaped"
 SH
 chmod +x "$w/quiet" "$w/sleeps" "$w/ends"
 
@@ -57,7 +53,7 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
     const child = spawn("bash", ["scripts/codex/dispatch-codex-exec.sh", "--worktree", wt, "--model", "stub-model", "do-it"], {
       detached: true, stdio: ["ignore", out, out],
       env: { ...process.env, HOME: dir, STOP_ROW: dir, BASH_ENV: path.join(root, hold), CODEX_EXEC_TIMEOUT: "20",
-        CODEX_BIN: path.join(root, codex), CODEX_HOOK_TRUST_CHECK: path.join(root, "quiet"), CODEX_REAP_HELPER: path.join(root, "quiet"),
+        CODEX_BIN: path.join(root, codex), CODEX_HOOK_TRUST_CHECK: path.join(root, "quiet"), CODEX_REAP_HELPER: path.join(root, moment === "late" ? "reap.sh" : "quiet"),
         CODEX_JOBS_DIR: jobs, HIMMEL_FLOW_RUNS_LEDGER: path.join(dir, "ledger") },
     });
     let rc;
@@ -72,7 +68,7 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
     try { process.kill(-child.pid, "SIGKILL"); } catch {}
     const open = fs.readdirSync(jobs).filter(name => name.endsWith(".json")).length;
     console.log(`Stopped at the ${moment} moment: held ${held ? "yes" : "no"}, exit ${rc}, Codex stub ${running ? "running" : "ended"}, jobs open ${open}`);
-    if (!held || rc !== 143 || running || open) failed++;
+    if (!held || rc !== 143 || running || open || (moment === "late" && !fs.existsSync(path.join(dir, "reaped")))) failed++;
   }
   console.log(failed ? `EVIDENCE-CLAIM fails: ${failed} of 2 stopped lanes did not end cleanly` : "EVIDENCE-CLAIM holds");
   process.exit(failed ? 1 : 0);
