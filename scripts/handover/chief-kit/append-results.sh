@@ -58,8 +58,8 @@
 #      not run, holds no live wake of a kind in WAKE_KINDS and needs no outside actor, a proof owed line of its
 #      body with no row, or an `owed →` phrase that names no owned row id - the BLOCKING lines and the ways
 #      forward are on stderr, nothing written (proof_wake.py check)
-#  13  the same gate could not read the merge state (gh, the repo, the ledger or the spool): send BLOCKED to
-#      your chief - nothing written
+#  13  the same gate could not read the merge state (gh, the repo, the ledger or the spool), or the folder or
+#      file for the secret scan could not be made: send BLOCKED to your chief - nothing written
 #
 # Platform guard: POSIX bash 3.2+, no GNU-only flags.
 set -u
@@ -268,9 +268,9 @@ if [ -n "$adopt_to" ]; then
     [ -z "$adopted" ] || bullet="- ${stamp} bus-adopt: ${adopted//->/→}${via:+ [via $via]}"$'\n'"$bullet"
 fi
 
-# shellcheck source=scripts/lib/himmel-tmp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/himmel-tmp.sh" || { echo "append-results: cannot load himmel-tmp.sh - nothing written" >&2; exit 13; }
-scan_dir="$(himmel_tmp_mkdir append-results-scan)" || { echo "append-results: cannot make a temp dir for the secret scan; check HIMMEL_TMP_ROOT - nothing written" >&2; exit 13; }
+# shellcheck source=scripts/lib/prim.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/prim.sh" || { echo "append-results: cannot load prim.sh - nothing written" >&2; exit 13; }
+scan_dir="$(tmpdir)" || { echo "append-results: cannot make a temp dir for the secret scan; check TMPDIR - nothing written" >&2; exit 13; }
 scan="$scan_dir/bullet"
 printf '%s\n' "$bullet" > "$scan" || { rm -f "$scan"; rmdir "$scan_dir"; echo "append-results: cannot write the file for the secret scan - nothing written" >&2; exit 13; }
 verdict="$(bash "$(dirname "${BASH_SOURCE[0]}")/bucket-gitleaks.sh" "$scan")"

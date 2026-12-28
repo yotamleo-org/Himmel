@@ -73,7 +73,6 @@ mog_build_fixture() {
     mkdir -p "$tmp/scripts/handover/chief-kit" "$tmp/scripts/setup"
     cp "$SCRIPT_DIR/../setup/dedupe-plugin-installs.sh" "$tmp/scripts/setup/dedupe-plugin-installs.sh" || return 1
     cp "$SCRIPT_DIR/chief-kit/append-results.sh" "$tmp/scripts/handover/chief-kit/append-results.sh" || return 1
-    cp "$SCRIPT_DIR/../lib/himmel-tmp.sh" "$tmp/scripts/lib/himmel-tmp.sh" || return 1
     cp "$SCRIPT_DIR/chief-kit/owe.sh" "$tmp/scripts/handover/chief-kit/owe.sh" || return 1
     cp "$SCRIPT_DIR/chief-kit/owed-events.py" "$tmp/scripts/handover/chief-kit/owed-events.py" || return 1
     cp "$SCRIPT_DIR/../lib/pr_remainder.py" "$tmp/scripts/lib/pr_remainder.py" || return 1
