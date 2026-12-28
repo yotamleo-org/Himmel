@@ -22,7 +22,7 @@ IFS= read -r write <<'JS'
 fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n
 JS
 IFS= read -r late <<'JS'
-fs.writeFileSync(${JSON.stringify(pidFile)}, "");\n` +\n      `setTimeout(() => fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)), 1000);\n
+fs.writeFileSync(${JSON.stringify(pidFile)}, "");\nsetTimeout(() => fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)), 1000);\n
 JS
 case "$helper" in *"$write"*) ;; *) fail "the stand-in no longer writes its number the way this script delays." ;; esac
 helper="${helper/"$write"/"$late"}"
