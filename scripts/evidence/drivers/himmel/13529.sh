@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a paper with a later critic return on another paper of the ticket still refuses the signing proof, and gets it once that return is named with path and sha256; a return that read the signed paper cannot be named
 # verify: fix
+# tools: bun
 # mutate: scripts/telegram/chief-route.ts::if (signed.some(h => papers.includes(h) || plain.includes(h))) throw own();
 set -u
 # not-shown: a real signature in the release ledger, its chief marker and its printed lines (https://bun.sh/docs/cli/run runs the signing verifier itself on a scratch paper)
