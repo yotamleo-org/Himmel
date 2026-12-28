@@ -692,7 +692,7 @@ function mergeHookOutputs(items, onDrop = () => {}) {
 
 function readAllStdin() {
   try {
-    return fs.readFileSync(0, 'utf8');
+    return fs.readFileSync(0).toString('utf8');
   } catch (_e) {
     return '';
   }

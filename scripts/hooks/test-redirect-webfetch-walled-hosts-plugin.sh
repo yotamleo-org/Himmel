@@ -339,6 +339,11 @@ if [ -f "$HIMMEL_ROOT/scripts/web/fetch-url.sh" ]; then
     run_plugin_keep "$big"
     assert_eq "10.1M-character tool_use_id: the plugin command still denies" 2 "$?"
     assert_eq "10.1M-character tool_use_id: one row" 1 "$(rows)"
+    stub="$TMP/text-read-crashes.js"
+    put "$stub" "const fs = require('fs');\nconst read = fs.readFileSync;\nfs.readFileSync = function (file, options, ...rest) {\n    if (file === 0 && options) process.abort();\n    return read.call(this, file, options, ...rest);\n};\n"
+    rm -rf "$LOG" "$TMP/.claims"
+    NODE_OPTIONS="--require=$stub" run_plugin_keep "$(wft toolu_abort1)"
+    assert_eq "a node that dies on a text read of stdin: the plugin command still denies" 2 "$?"
 else
     echo "SKIP himmel chain: no fetch-url.sh at $HIMMEL_ROOT/scripts/web"
 fi

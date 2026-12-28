@@ -68,7 +68,7 @@ const bash = process.env.GUARDRAIL_BASH || 'bash';
 
 let input = '';
 try {
-  input = fs.readFileSync(0, 'utf8');
+  input = fs.readFileSync(0).toString('utf8');
 } catch (_e) {
   input = '';
 }
