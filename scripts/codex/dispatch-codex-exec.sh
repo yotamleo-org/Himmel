@@ -164,6 +164,7 @@ REVIEW_HOME=""
 REVIEW_CONTROL=""
 PROBE_PID=""
 END_NOTE=""
+END_OUTCOME=""
 STOP_RC=""
 STOP_PHASE=running
 
@@ -205,9 +206,6 @@ _dispatch_cleanup() {
     if [ -n "$SHARED_BRANCH" ] && [ -n "$LOCK_ACQUIRED" ]; then
         bash "$LOCK_HELPER" release "$WORKTREE" "$SHARED_BRANCH"
     fi
-    if [ -n "$LEDGER_STARTED" ]; then
-        _emit_end_row "${CODEX_RC:-1}"
-    fi
     if [ -n "$OUTPUT_PID" ]; then
         if [ -z "$CODEX_RC" ]; then
             proc_tree_terminate "$OUTPUT_PID" 0 >&2
@@ -223,6 +221,14 @@ _dispatch_cleanup() {
         [ -n "$JOB_FILE" ] && rm -f "$JOB_FILE" 2>/dev/null
     fi
     [ -n "$REVIEW_HOME" ] && rm -rf "$REVIEW_HOME" 2>/dev/null
+    trap '' TERM INT HUP
+    if [ -n "$LEDGER_STARTED" ]; then
+        if [ -n "$STOP_RC" ]; then
+            _emit_end_row "$STOP_RC"
+        else
+            _emit_end_row "${CODEX_RC:-1}" "$END_OUTCOME"
+        fi
+    fi
     return 0
 }
 trap _dispatch_cleanup EXIT
@@ -1052,7 +1058,7 @@ WATCH_PID=""
 if [ -s "$TIMEOUT_FLAG" ]; then
     CODEX_RC=124
     echo "dispatch-codex-exec.sh: codex-exec: TIMEOUT after ${EXEC_TIMEOUT}s - killed tree (worktree $WORKTREE, run $RUN_ID; raise the budget with CODEX_EXEC_TIMEOUT, evidence kept at $JOBS_DIR/failed/)" >&2
-    _emit_end_row 124 timeout
+    END_OUTCOME=timeout
     IFS= read -r TIMEOUT_REASON < "$TIMEOUT_FLAG"
     if [ -f "$JOB_FILE" ]; then
         printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s,"reason":"%s"}\n' \
@@ -1061,10 +1067,7 @@ if [ -s "$TIMEOUT_FLAG" ]; then
     fi
     _preserve_job_file
 elif [ "$CODEX_RC" -ne 0 ]; then
-    _emit_end_row "$CODEX_RC"
     _preserve_job_file
-else
-    _emit_end_row 0
 fi
 STOP_PHASE=cleanup
 trap - EXIT
