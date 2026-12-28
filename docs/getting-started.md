@@ -172,16 +172,17 @@ of the uninstaller in `~/.himmel/`.
 [What changes on your machine](setup/footprint.md) lists every path and what
 uninstall does with it.
 
-If `bun` is installed, the starter install also sets up qmd, the local search
-tool. That is the longest part of this step and downloads about 3 GB: a
-~1 GB clone of the qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of
-search models in `~/.cache/qmd`. It is not limited to this project: the
-download and a `himmel` search collection in `~/.config/qmd` live in your home
-folder, and the qmd search server on port 8181 serves every project on the
-machine. The server
-keeps running after the install finishes, and the qmd plugin starts it again
-at each Claude Code session. Without `bun` the install skips all of it.
-[What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
+The starter install also sets up qmd, the local search tool, unless you
+answer no to its question (or set `"qmd": false` in an answers file). That is
+the longest part of this step and downloads about 3 GB: a ~1 GB clone of the
+qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of search models in
+`~/.cache/qmd`. If you do not have `bun`, the install first puts the pinned
+release in `~/.bun` (no sudo) and links it as `~/.local/bin/bun`. The search is
+not limited to this project: the download and a `himmel` search collection in
+`~/.config/qmd` live in your home folder, and the qmd search server on port
+8181 serves every project on the machine. The server keeps running after the
+install finishes.
+[What changes on your machine](setup/footprint.md#local-search-and-bun)
 lists each path and how to remove it, and `himmelctl status` shows `qmd-binary`,
 `qmd-himmel-collection` and `qmd-daemon` for this project.
 

@@ -1709,6 +1709,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   }
   const guardPlugin = scope === 'project'
     && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
+  if (profile === 'starter') {
+    answers.qmd = await askEnum(ask, '? set up local search (qmd) for your notes and code? It downloads about 3 GB, and Bun if you do not have it [yes|no] (default: yes)\n> ', ['yes', 'no'], 'yes') === 'yes';
+  }
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
   if (commitRules) answers.commitRules = commitRules;
@@ -1723,7 +1726,9 @@ function defaultAnswers(defaultScope, laneOpts, devOverlay) {
     (opts.lanes !== null && opts.lanes !== undefined) ? opts.lanes : adopterProfileLib.DEFAULT_LANE_IDS,
     opts,
   );
-  return buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
+  const answers = buildAnswers('starter', devOverlay, defaultScope || 'project', 'none', '', 'inline', '', 'lean', lanes, false);
+  answers.qmd = true;
+  return answers;
 }
 
 function cachePath() {
@@ -1791,6 +1796,9 @@ function loadProfile(p, persist = false) {
   if (obj.handover.register !== undefined) checkEnum('handover.register', obj.handover.register, ['yes', 'no']);
   if (obj.guardPlugin !== undefined && typeof obj.guardPlugin !== 'boolean') {
     profileError(p, `field 'guardPlugin' must be a boolean (got ${JSON.stringify(obj.guardPlugin)})`);
+  }
+  if (obj.qmd !== undefined && typeof obj.qmd !== 'boolean') {
+    profileError(p, `field 'qmd' must be a boolean (got ${JSON.stringify(obj.qmd)})`);
   }
   if (obj.commitRules !== undefined) {
     const cr = obj.commitRules;

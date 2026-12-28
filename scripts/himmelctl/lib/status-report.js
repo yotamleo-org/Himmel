@@ -249,7 +249,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       }
     }
     if (target.profile === 'core' && (item.id === 'qmd-binary' || item.id === 'qmd-daemon') // t13b-ok: compares manifest row ids, starts nothing
-        && severity !== 'green' && !which('bun', ctx.env)
+        && severity !== 'green' && answers.qmd !== true && !which('bun', ctx.env)
         && probesLib.runProbe(manifest.items.find((i) => i.id === 'qmd-binary'), ctx).actual === 'absent') {
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
@@ -259,7 +259,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       detail = `${probe.detail} — your own status line, left alone`;
     }
     const optIn = OPT_IN_ITEM_FLAGS[item.id];
-    if (optIn && scope === 'project' && answers.profile === 'starter' && severity !== 'green' && severity !== 'n/a'
+    if (optIn && (scope === 'project' || (optIn === '--with-qmd' && answers.qmd === false)) && answers.profile === 'starter' && severity !== 'green' && severity !== 'n/a'
         && !optInFlags(answers, { repoRoot: repoRoot(), scope }).includes(optIn)) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;

@@ -143,7 +143,13 @@ out=$(run_wiz "$work/wh-pgb" 0 --from-profile "$(winpath "$work/p-guard-bad.json
 [ "$rc" -eq 2 ] || fail "guardPlugin non-boolean: expected rc 2 (got $rc): $out"
 echo "ok: a ticked himmel-guard derives --with-guard-plugin, project scope only"
 
-grepq "$(run_wiz "$work/wh-st" 0 </dev/null)" -E -- '--with-(qmd|jira)' && fail "starter derived --with-qmd/--with-jira"
+out=$(run_wiz "$work/wh-st" 0 </dev/null) || fail "new starter: exited non-zero: $out"
+grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "new starter: local search not derived: $out"
+grepq "$out" -F -- '--with-jira' && fail "new starter derived --with-jira: $out"
+profile_json starter false project ',"qmd":false' "$work/p-noqmd.json"
+out=$(run_wiz "$work/wh-nq" 0 --from-profile "$(winpath "$work/p-noqmd.json")" </dev/null) || fail "starter said no: exited non-zero: $out"
+grepq "$out" -F -- '--with-qmd' && fail "starter said no to local search: derived --with-qmd: $out"
+echo "ok: a new starter install sets up local search unless the user says no"
 profile_json operator true project '' "$work/p-op.json"
 out=$(run_wiz "$work/wh-op" 0 --from-profile "$(winpath "$work/p-op.json")" </dev/null) || fail "operator profile: exited non-zero: $out"
 grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-jira' || fail "operator profile: no --with-qmd --with-jira derived: $out"
@@ -177,6 +183,8 @@ want_args() {
 want_args "fresh starter" '{"profile":"starter"}' ''
 want_args operator '{"profile":"operator"}' ' --with-qmd --with-jira'
 want_args luna '{"profile":"luna"}' ' --with-qmd'
+want_args "starter yes" '{"profile":"starter","qmd":true}' ' --with-qmd --with-bun'
+want_args "starter no" '{"profile":"starter","qmd":false}' ''
 want_args tracker '{"profile":"starter","commitRules":{"tracker":"jira"}}' ' --with-jira'
 want_args only-hooks '{"profile":"operator"}' ' --only-hooks' pre-commit-hooks
 mkdir -p "$ehome/.config/qmd"

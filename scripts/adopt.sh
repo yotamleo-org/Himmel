@@ -115,6 +115,7 @@ FILL_ENV=0
 WITH_USER_RULES=0
 WITH_GRAPHIFY=0
 WITH_QMD=0
+WITH_BUN=0
 WITH_JIRA=0
 WITH_GUARD_PLUGIN=0
 SKIP_HOOKS=0
@@ -134,6 +135,7 @@ while [[ $# -gt 0 ]]; do
     --with-user-rules) WITH_USER_RULES=1; shift ;;
     --with-graphify)  WITH_GRAPHIFY=1; shift ;;
     --with-qmd)       WITH_QMD=1; shift ;;
+    --with-bun)       WITH_BUN=1; shift ;;
     --with-jira)      WITH_JIRA=1; shift ;;
     --with-guard-plugin) WITH_GUARD_PLUGIN=1; shift ;;
     --skip-hooks)     SKIP_HOOKS=1; shift ;;
@@ -380,7 +382,17 @@ require_tools() {
     echo "WARN: 'claude' not found — installing the harness-agnostic core only;" >&2
     echo "      skipping the Claude plugin-install step (Codex-only adopter is fine)." >&2
   fi
-  if ! command -v bun >/dev/null 2>&1; then
+  if [[ $WITH_QMD -eq 1 && $WITH_BUN -eq 1 ]] && ! command -v bun >/dev/null 2>&1; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "DRY: install Bun into ${BUN_INSTALL:-$HOME/.bun} (no sudo)"
+    else
+      # shellcheck source=scripts/lib/bun-install.sh
+      # shellcheck disable=SC1091
+      . "$SCRIPT_DIR/lib/bun-install.sh"
+      install_pinned_bun "$HIMMEL_ROOT" || echo "WARN: Bun could not be installed." >&2
+    fi
+  fi
+  if ! command -v bun >/dev/null 2>&1 && [[ "$DRY_RUN$WITH_QMD$WITH_BUN" != 111 ]]; then
     BUN_AVAILABLE=0
     echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
     echo "      install: https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2
@@ -921,6 +933,7 @@ wire_qmd_core() {
     return 0
   fi
   echo "──── Wiring qmd search ────"
+  echo "  Setting up local search downloads about 3 GB (qmd ~1 GB, search models ~2.1 GB)."
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: bash $HIMMEL_ROOT/scripts/lib/fix-qmd-stub.sh"
   else

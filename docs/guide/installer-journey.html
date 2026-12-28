@@ -387,7 +387,17 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">16</span> Summary <small>nothing is installed before this</small></summary>
+        <summary><span class="n">16</span> Local search <small>about a 3 GB download</small></summary>
+        <p class="intro">Only the starter profile asks this. Local search finds text in your notes and code, on your own machine.</p>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? set up local search (qmd) for your notes and code? It downloads about 3 GB, and Bun if you do not have it [yes|no] (default: yes)</span>
+<span class="in">&gt; yes</span></pre></div>
+        <div class="means">
+          <div><h3>What you see</h3><ul><li>One yes/no question, typed in words. Enter means yes.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>yes sets up qmd and downloads about 3 GB, installing Bun first if you have none, without sudo. no leaves search out.</li></ul></div>
+        </div>
+      </details>
+      <details class="sstep">
+        <summary><span class="n">17</span> Summary <small>nothing is installed before this</small></summary>
         <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">…your answers, one per line…</span>
 <span>derived: adopt.sh --scope project …</span>
@@ -400,7 +410,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">17</span> Your config file <small>rules you can edit</small></summary>
+        <summary><span class="n">18</span> Your config file <small>rules you can edit</small></summary>
         <p class="intro">The commit rules you confirmed land in a plain file you can read and edit: ~/.himmel/himmel.conf. Re-running the installer updates those lines and leaves every other line alone.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="ok">himmelctl: wrote TRACKER, TICKET_ID_REQUIRED to ~/.himmel/himmel.conf</span>
 <span class="d"># the file</span>
@@ -412,7 +422,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">18</span> Your first session <small>the loop starts</small></summary>
+        <summary><span class="n">19</span> Your first session <small>the loop starts</small></summary>
         <p class="intro">The harness only acts inside a Claude Code session. Open one at the repo root and run one change through the loop.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="in">$ claude</span>
 <span class="in">&gt; /worktree my-first-change</span>
@@ -678,6 +688,12 @@
       intro: 'himmel-guard is a separate plugin with five safety guards, off by default. The installer asks about it only when the scope is project.',
       term: function () { return [['q', '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)']].concat(answer('no')); },
       means: function () { return { see: ['One yes/no question, typed in words. Enter means no.'], does: ['yes turns the plugin on for this repo only, in .claude/settings.local.json, and leaves a false you set there as it is. no changes nothing.'] }; } },
+    // source: bin.js askQuestions() answers.qmd; scripts/adopt.sh wire_qmd_core()
+    { id: 'search', short: 'Local search', sub: 'about a 3 GB download', kind: 'ask',
+      skip: function () { return p.profile === 'starter' ? '' : 'Skipped on your path: only the starter profile asks this.'; },
+      intro: 'Only the starter profile asks this. Local search finds text in your notes and code, on your own machine.',
+      term: function () { return [['q', '? set up local search (qmd) for your notes and code? It downloads about 3 GB, and Bun if you do not have it [yes|no] (default: yes)']].concat(answer('yes')); },
+      means: function () { return { see: ['One yes/no question, typed in words. Enter means yes.'], does: ['yes sets up qmd and downloads about 3 GB, installing Bun first if you have none, without sudo. no leaves search out.'] }; } },
     // source: bin.js runPlan(): answers summary, "derived:" line, Proceed? [Y/n], --dry-run
     { id: 'summary', short: 'Summary', sub: 'nothing is installed before this', kind: 'info',
       intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer writes its answers file only after installation succeeds. Now you see the full plan and the exact command it will run, and you confirm once.',
