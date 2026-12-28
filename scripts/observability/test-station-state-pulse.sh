@@ -756,6 +756,10 @@ contains "53 the drift check says why it was skipped" "$(cat "$H/ticket_drift.js
 contains "53 and so does the owner check" "$(cat "$H/pr_owners.json" 2>/dev/null)" "skipped:no-t3-store"
 lacks "53 and nothing is sent" "$calls" "alert fail"
 
+fresh; HANDOVER_DIR="$W/bucket" run_pulse
+check "54 with no handover folder for the list the pulse passes" "$rc" 0
+check "54 the list is kept beside the pulse's state" "$(cat "$PULSE_STATE_DIR/daily/focus-drift.txt" 2>/dev/null)" "sdrift=0:00000000"
+
 mkdir -p "$W/rbin" "$W/ghroot" "$W/t3" "$HOME/.himmel/state/cp"; : > "$W/ghroot/.env"; : > "$W/remote"
 cat > "$W/rbin/gh" <<'EOF'
 #!/usr/bin/env bash

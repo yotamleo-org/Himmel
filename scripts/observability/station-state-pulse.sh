@@ -418,16 +418,18 @@ daily_finding() {
 drift_file() {
     local repo="$1" root file
     if [ -n "${HIMMEL_FOCUS_DRIFT:-}" ]; then printf '%s' "$HIMMEL_FOCUS_DRIFT"; return 0; fi
-    root="$(. "$HERE/../lib/load-dotenv.sh" && . "$HERE/../lib/handover-path.sh" && cd "$repo" && { load_dotenv --root "$repo" HANDOVER_DIR >/dev/null; handover_root; } 2>/dev/null)" || return 1
-    # shellcheck disable=SC2012
-    file="$(ls -t "$root"/*/himmel/focus-drift.txt 2>/dev/null | head -n 1)"
-    if [ -z "$file" ]; then
+    root="$(. "$HERE/../lib/load-dotenv.sh" && . "$HERE/../lib/handover-path.sh" && cd "$repo" && { load_dotenv --root "$repo" HANDOVER_DIR >/dev/null; handover_root; } 2>/dev/null)" || root=""
+    file=""
+    if [ -n "$root" ]; then
         # shellcheck disable=SC2012
-        file="$(ls -dt "$root"/*/himmel 2>/dev/null | head -n 1)"
-        [ -n "$file" ] || return 1
-        file="$file/focus-drift.txt"
+        file="$(ls -t "$root"/*/himmel/focus-drift.txt 2>/dev/null | head -n 1)"
+        if [ -z "$file" ]; then
+            # shellcheck disable=SC2012
+            file="$(ls -dt "$root"/*/himmel 2>/dev/null | head -n 1)"
+            [ -z "$file" ] || file="$file/focus-drift.txt"
+        fi
     fi
-    printf '%s' "$file"
+    printf '%s' "${file:-$DAILY_DIR/focus-drift.txt}"
 }
 
 step_ticket_drift() {
@@ -437,13 +439,13 @@ step_ticket_drift() {
     daily_due "$id" || return 0
     if [ -z "${PULSE_DRIFT:-}" ] && [ ! -f "$(jira_copy_dir "$repo")/.cursor.json" ]; then step_skip "$id" "no-copy"; return 0; fi
     daily_fits "$id" "$secs" || return 0
-    file="$(drift_file "$repo")" || { daily_unknown "$id" "no folder to save the list in"; return 0; }
+    file="$(drift_file "$repo")"
     out="$("$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
     if [ "$rc" -ne 0 ] || ! [[ "${out##*$'\n'}" =~ ^sdrift=[0-9]+:[^[:space:]]+$ ]]; then
         daily_unknown "$id" "the drift check did not finish, rc=$rc $(printf '%s\n' "$out" | grep '^HEALTH ' | tail -n 1 | cut -d'|' -f1)"
         return 0
     fi
-    printf '%s\n' "$out" | atomic_write "$file" || { step_done "$id" 1 "cannot write $file"; return 0; }
+    { mkdir -p "${file%/*}" && printf '%s\n' "$out" | atomic_write "$file"; } || { step_done "$id" 1 "cannot write $file"; return 0; }
     sum="$(node "$HERE/../handover/chief-kit/drift-summary.mjs" --json --drift "$file" 2>>"$LOG" </dev/null)"
     n="$(printf '%s' "$sum" | jq -r '.counts.real' 2>/dev/null)"
     case "$n" in ''|*[!0-9]*) daily_unknown "$id" "the saved list could not be read back"; return 0 ;; esac
