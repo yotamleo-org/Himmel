@@ -33,6 +33,7 @@ sl()   { python3 -I "$LEDGER_PY" "$@"; }
 jget() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }
 
 export HOME="$tmp/home" TMPDIR="$tmp" HIMMEL_WORKTREE_LOG_DIR="$tmp/worktree-logs"; mkdir -p "$HOME"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 export XDG_CONFIG_HOME="$HOME/.config" GIT_CONFIG_NOSYSTEM=1 FORGE=github
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \

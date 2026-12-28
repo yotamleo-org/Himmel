@@ -98,7 +98,7 @@ printf 'himmel_github_token_vm2=%s\n' "$TTREAD" > "$W/ttroot/.env"
 ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$W/tt/gh"
 export GH_READ_ENV_ROOT="$W/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$W/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
-unset T3_USERDATA T3CODE_HOME
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 
 fixture() {
     : > "$WM_CALLS"

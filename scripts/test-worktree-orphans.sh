@@ -56,7 +56,7 @@ cd "$TMP_ROOT" || exit 1
 export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT"
 export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1
 mkdir -p "$HOME"
-unset T3CODE_HOME T3_USERDATA
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
 REPO="$TMP_ROOT/repo"
