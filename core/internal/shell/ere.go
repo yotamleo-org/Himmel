@@ -208,7 +208,7 @@ func translateBracket(b *strings.Builder, src string, wide bool) (int, error) {
 				b.WriteString(utf8Alnum)
 			case class == "space" && wide:
 				b.WriteString(utf8Space)
-			case class == "alnum" || class == "space":
+			case class == "alnum" || class == "space" || class == "blank":
 				b.WriteString(src[i : i+end+2])
 			default:
 				return 0, fmt.Errorf("unknown class %q", class)
