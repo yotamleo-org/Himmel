@@ -2410,7 +2410,7 @@ mkdir -p "$fw_state/home" "$fw_state/lists"
 echo '{"ledger":"ledger.jsonl"}' > "$fw_state/lists/work-import.json"
 echo '{"id":"L1","what":"Piece L1","kind":"work","state":"waiting","owner":"builder-1","waits":"another change","wakes":"main:#77","next":"build it","where":"ACME-7","changed":"","ts":1768000000}' > "$fw_state/lists/ledger.jsonl"
 { fw_node himmel-state.mjs enable && fw_node import-work.mjs "$fw_state/lists"; } || fail "13815: setup of the imported list"
-HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" STUB_NWO=yotamleo-org/Himmel STUB_CWD_NWO=yotamleo-org/Himmel STUB_PRIVATE=false \
+HOME="$fw_state/home" MOG_TS_DIR="$fw_state/ts" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" STUB_NWO=yotamleo-org/Himmel STUB_CWD_NWO=yotamleo-org/Himmel STUB_PRIVATE=false \
     fw_run imported 'fix(x): [ACME-1] stub title' "13815: a merge reads the imported list"
 if grep -qF 'ALL L1 Piece L1' "$fw_root/imported"; then pass; else fail "13815: the imported wait was not named: $(cat "$fw_root/imported")"; fi
 
