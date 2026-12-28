@@ -35,7 +35,19 @@ func VerifyPins(repoRoot string, pins map[string]string) error {
 			return fmt.Errorf("replay: no pin for %s", rel)
 		}
 	}
-	for _, rel := range sortedKeys(pins) {
+	if len(pins) != len(requiredPins) {
+		return fmt.Errorf("replay: unexpected pin")
+	}
+	for _, dir := range []string{"scripts", "scripts/lib"} {
+		info, err := os.Lstat(filepath.Join(repoRoot, dir))
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%w: expected directory %s", ErrSymlink, dir)
+		}
+	}
+	for _, rel := range requiredPins {
 		p := filepath.Join(repoRoot, rel)
 		li, err := os.Lstat(p)
 		if err != nil {
@@ -50,7 +62,7 @@ func VerifyPins(repoRoot string, pins map[string]string) error {
 		}
 		h := sha256.Sum256(b)
 		if got := hex.EncodeToString(h[:]); got != pins[rel] {
-			return fmt.Errorf("replay: legacy drift: %s is %s, pinned %s", rel, got, pins[rel])
+			return fmt.Errorf("replay: legacy drift: %s", rel)
 		}
 	}
 	return nil
@@ -83,6 +95,12 @@ func NewScriptPinned(repoRoot, scratch string) (*ScriptPinned, error) {
 		return nil, err
 	}
 	repo := filepath.Join(scratch, "repo")
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(repo, 0o700); err != nil {
+		return nil, err
+	}
 	lib := filepath.Join(repo, "scripts", "lib")
 	if err := os.MkdirAll(lib, 0o755); err != nil {
 		return nil, err
@@ -116,11 +134,18 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 	p.n++
 	dir := filepath.Join(p.scratch, "case-"+strconv.Itoa(p.n))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", "", err
+	}
 	home := filepath.Join(dir, "home")
 	if err := os.MkdirAll(filepath.Join(home, ".himmel"), 0o755); err != nil {
 		return "", "", err
 	}
 	now := time.Now().Unix()
+	clock := fmt.Sprintf("#!/bin/sh\nif [ \"$*\" = '+%%s' ]; then echo %d; else exec /bin/date \"$@\"; fi\n", now)
+	if err := os.WriteFile(filepath.Join(dir, "date"), []byte(clock), 0o700); err != nil {
+		return "", "", err
+	}
 	acct := accountHash(parityUUID)
 	cacheAcct := acct
 	if s.AccountBad {
@@ -180,7 +205,7 @@ func (p *ScriptPinned) Run(s Snapshot) (string, string, error) {
 	cmd := exec.CommandContext(ctx, "bash", filepath.Join(p.repo, "scripts", "lib", "usage-preflight.sh"))
 	cmd.Dir = dir
 	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "HIMMEL_POLICY_FOLLOWS_HOME=1",
+		"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + home, "HIMMEL_POLICY_FOLLOWS_HOME=1",
 		"CADENCE_USAGE_CACHE=" + filepath.Join(dir, "cache.json"),
 		"CADENCE_USAGE_LEDGER=" + filepath.Join(dir, "ledger.jsonl"),
 		"CADENCE_USAGE_SKIP_REFRESH=1", "CADENCE_USAGE_STATUS_CMD=" + filepath.Join(dir, "status.sh"),

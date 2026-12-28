@@ -3,6 +3,7 @@ package replay
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -68,6 +69,9 @@ func centi(s string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if w > (math.MaxInt64-f)/100 {
+		return 0, fmt.Errorf("replay: amount exceeds centipoint range")
+	}
 	return w*100 + f, nil
 }
 
@@ -101,6 +105,9 @@ func (ReferenceGo) Decide(raw json.RawMessage) (string, error) {
 			c, err := centi(p)
 			if err != nil {
 				return "", err
+			}
+			if c > math.MaxInt64-sum {
+				return "", fmt.Errorf("replay: sum exceeds centipoint range")
 			}
 			sum += c
 		}

@@ -164,6 +164,9 @@ func decodeLines(b []byte) ([]map[string]any, []int, error) {
 		if err := dec.Decode(&m); err != nil {
 			return nil, nil, fmt.Errorf("line %d: %w", i+1, err)
 		}
+		if m == nil {
+			return nil, nil, fmt.Errorf("line %d: expected an object", i+1)
+		}
 		if _, err := dec.Token(); err != io.EOF {
 			return nil, nil, fmt.Errorf("line %d: more than one value", i+1)
 		}
@@ -220,8 +223,11 @@ func classify(m map[string]any) cadenceRow {
 		return inc("age_missing")
 	}
 	r.in.Age = age
-	if lf, ok := m["lift"].(bool); ok {
-		r.in.Lift = lf
+	if lf, present := m["lift"]; present {
+		var ok bool
+		if r.in.Lift, ok = lf.(bool); !ok {
+			return inc("fields_disagree")
+		}
 	}
 	r.in.BurstBase = parseReading(m["burst_base"])
 	if r.in.BurstBase.State == 2 {
@@ -295,7 +301,7 @@ func ReplayCadence(b []byte, fx *Fixtures, adm Admitter) (*CadenceReport, error)
 		case cr.Eligible > 0:
 			cr.Status = "FAIL"
 			rep.Failures = append(rep.Failures, "cadence class "+c+": no eligible row matches the projection, so nothing was replayed")
-		case len(fx.Disp.CadenceMissing[c]) > 0 && fx.parityCovers(fx.Disp.CadenceMissing[c]):
+		case fx.parityCovers(c, fx.Disp.CadenceMissing[c]):
 			cr.Status = "missing_corpus"
 			missing++
 		default:
@@ -305,7 +311,7 @@ func ReplayCadence(b []byte, fx *Fixtures, adm Admitter) (*CadenceReport, error)
 	}
 	rep.Status = "pass"
 	if missing == len(CadenceClasses) {
-		rep.Status = "vacuous"
+		rep.Failures = append(rep.Failures, "cadence: no eligible rows")
 	}
 	if len(rep.Failures) > 0 {
 		rep.Status = "FAIL"

@@ -14,14 +14,15 @@ replay="$ROOT/controlplane/internal/route/replay"
 
 bad=""
 check_set() {
-    local name="$1" manifest="$2" fixtures="$3" var="$4" total=0 missing="" class golist
+    local name="$1" manifest="$2" fixtures="$3" var="$4" total=0 missing="" class golist classes
     [ -s "$manifest" ] && [ -s "$fixtures" ] || { bad="$bad $name-files"; echo "$name: manifest or fixtures missing"; return; }
+    classes=$(jq -er '.class | strings' "$fixtures") || fail "$name: cannot read fixture classes"
     while IFS= read -r class || [ -n "$class" ]; do
         [ -n "$class" ] || continue
         total=$((total + 1))
-        grep -qF "{\"class\":\"$class\"," "$fixtures" || missing="$missing $class"
+        grep -qxF -- "$class" <<< "$classes" || missing="$missing $class"
     done < "$manifest"
-    golist=$(sed -n "/\"$var\": \[/,/\]/p" "$replay/required.json" | grep -o "\"[^\"]*\"" | grep -vx "\"$var\"" | tr -d "\"" | sort)
+    golist=$(jq -er --arg key "$var" '.[$key] | sort[]' "$replay/required.json") || fail "$name: cannot read required classes"
     [ "$golist" = "$(sort "$manifest")" ] || { missing="$missing manifest-differs-from-required.json-$var"; }
     echo "$name: $total required classes, missing:${missing:- none}"
     [ "$total" -gt 0 ] || bad="$bad $name-empty-manifest"

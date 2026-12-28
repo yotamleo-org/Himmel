@@ -13,7 +13,7 @@ import (
 type RouteFixtures struct {
 	Candidates map[string][]string // table_version -> blob sha256 list
 	Tables     map[string]tableDoc // blob sha256 -> table
-	LiveRules  map[string]bool
+	LiveRules  map[string]string
 	Baseline   []string                     // rules whose coverage was demonstrated and must not be lost
 	Models     map[string]map[string]string // table_version -> class -> model
 	RuleCases  []RuleCase
@@ -41,18 +41,12 @@ type tableDoc struct {
 }
 
 func loadRoute(dir string) (*RouteFixtures, error) {
-	rf := &RouteFixtures{Tables: map[string]tableDoc{}, LiveRules: map[string]bool{}}
+	rf := &RouteFixtures{Tables: map[string]tableDoc{}}
 	if err := readJSON(dir, "route/tables.json", &rf.Candidates); err != nil {
 		return nil, err
 	}
-	var live struct {
-		Rules []string `json:"rules"`
-	}
-	if err := readJSON(dir, "route/live-rules.json", &live); err != nil {
+	if err := readJSON(dir, "route/live-rules.json", &rf.LiveRules); err != nil {
 		return nil, err
-	}
-	for _, r := range live.Rules {
-		rf.LiveRules[r] = true
 	}
 	var base struct {
 		Rules []string `json:"rules"`
@@ -70,6 +64,9 @@ func loadRoute(dir string) (*RouteFixtures, error) {
 	}
 	for _, v := range sortedKeys(rf.Candidates) {
 		for _, sum := range rf.Candidates[v] {
+			if raw, err := hex.DecodeString(sum); err != nil || len(raw) != sha256.Size || hex.EncodeToString(raw) != sum {
+				return nil, fmt.Errorf("replay: invalid table digest for %s", v)
+			}
 			b, err := readIn(dir, "route/tables/"+sum+".json")
 			if err != nil {
 				return nil, err
@@ -171,7 +168,10 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 			inc("missing_field")
 			continue
 		}
-		if fx.Route.LiveRules[rule] {
+		if expected, live := fx.Route.LiveRules[rule]; live {
+			if expected != kind {
+				rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: live rule %s does not cover %s", lines[i], rule, kind))
+			}
 			inc("live_lane_rule")
 			continue
 		}
@@ -217,7 +217,7 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		rep.Status = "pass"
 	}
 	for _, rule := range sortedKeys(seenRule) {
-		if rep.EligibleByRule[rule] > 0 || fx.Route.LiveRules[rule] {
+		if rep.EligibleByRule[rule] > 0 || fx.Route.LiveRules[rule] != "" {
 			continue
 		}
 		if names := fx.Disp.RouteMissing[rule]; fx.Route.ruleCovered(rule, names) {

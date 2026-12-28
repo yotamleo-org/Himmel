@@ -31,7 +31,7 @@ func (fx *Fixtures) admissionFault(legacy, tok, code string) string {
 		return ""
 	case !fx.Deltas[code]:
 		return fmt.Sprintf("admission difference %q is not an approved reason code", code)
-	case deltaTokens[code][legacy] != tok:
+	case tok == "" || deltaTokens[code][legacy] != tok:
 		return fmt.Sprintf("reason code %q does not allow admission %s for %s", code, tok, legacy)
 	}
 	return ""

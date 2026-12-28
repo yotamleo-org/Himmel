@@ -13,7 +13,9 @@ var parityFeature = map[string]func(Snapshot, Input) bool{
 	"skipped-seven-day-over": func(_ Snapshot, in Input) bool {
 		return in.SevenDay.IsNum() && in.SevenDay.V >= maxPct && in.FiveHour.V < maxPct
 	},
-	"stale-age": func(_ Snapshot, in Input) bool { return in.Age > maxAge },
+	"stale-age": func(_ Snapshot, in Input) bool {
+		return in.Lane == "native" && in.Age > maxAge && Project(in) == BankStale
+	},
 	"unknown-no-primary": func(_ Snapshot, in Input) bool {
 		return in.Lane == "native" && !in.FiveHour.IsNum() && !in.SevenDay.IsNum()
 	},

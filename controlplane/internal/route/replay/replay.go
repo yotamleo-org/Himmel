@@ -108,12 +108,11 @@ func Run(cfg Config) (*Report, error) {
 			if err != nil {
 				return nil, fmt.Errorf("parity %s: %w", s.Class, err)
 			}
-			if s.Platform == "darwin" && runtime.GOOS != "darwin" {
-				// Not part of the report: the golden report is the same on every system.
-				fmt.Fprintf(os.Stderr, "route-replay: parity %s ran as %s, not as Darwin; only a run on macOS exercises it\n", s.Class, runtime.GOOS)
-			}
 			legacy := Project(s.input())
 			status := "ok"
+			if s.Platform == "darwin" && runtime.GOOS != "darwin" {
+				status = "token-only (Darwin unverified)"
+			}
 			if tok != s.ExpectToken || lane != s.ExpectLane {
 				status = "PINNED-DIFFERS"
 				fail(fmt.Sprintf("parity %s: pinned program gave %s on %s, fixture expects %s on %s", s.Class, tok, lane, s.ExpectToken, s.ExpectLane))
@@ -125,6 +124,7 @@ func Run(cfg Config) (*Report, error) {
 			delta := "-"
 			tok2, code := cfg.Admitter.Admit(s.input(), legacy)
 			if f := fx.admissionFault(legacy, tok2, code); f != "" {
+				status = "ADMISSION-DIFFERS"
 				fail(fmt.Sprintf("parity %s: %s", s.Class, f))
 			}
 			if code != "" {

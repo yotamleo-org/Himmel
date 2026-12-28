@@ -283,17 +283,17 @@ func (fx *Fixtures) MissingClasses() []string {
 	return miss
 }
 
-func (fx *Fixtures) parityCovers(names []string) bool {
+func (fx *Fixtures) parityCovers(verdict string, names []string) bool {
 	have := map[string]bool{}
 	for _, s := range fx.Parity {
-		have[s.Class] = true
+		have[s.Class] = s.ExpectToken == verdict && Project(s.input()) == verdict
 	}
 	for _, n := range names {
 		if !have[n] {
 			return false
 		}
 	}
-	return true
+	return len(names) > 0
 }
 
 // knobExplains reports whether another CADENCE_USAGE_MAX_PCT or _MAX_AGE can turn got into recorded.

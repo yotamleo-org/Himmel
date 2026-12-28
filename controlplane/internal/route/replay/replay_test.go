@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,7 +85,11 @@ func TestGoldenReportAndPinnedPrograms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Text != string(want) {
+	expected := string(want)
+	if runtime.GOOS != "darwin" {
+		expected = strings.Replace(expected, "darwin-platform: token=PROCEED lane=native delta=- ok", "darwin-platform: token=PROCEED lane=native delta=- token-only (Darwin unverified)", 1)
+	}
+	if rep.Text != expected {
 		t.Fatalf("report differs from golden:\n%s", rep.Text)
 	}
 }

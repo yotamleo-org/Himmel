@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/himmel/test-route-replay.sh - go vet and the race tests of controlplane/internal/route/replay, then the offline replay of the committed fixtures and sample ledgers, run twice.
-# Promise: A routing cutover whose pinned pre-cutover tokens, required fixture classes or replayed route coverage had drifted would go unnoticed.
+# Promise: Replay detects drift in pinned tokens, required fixture classes and demonstrated route coverage.
 # Platform guard: Linux/macOS bash 3.2+, the Go version of controlplane/go.mod, jq and a C compiler; SKIP without Go. The replay reads files only and has no live mode.
 set -uo pipefail
 
@@ -31,6 +31,10 @@ run() { go run "$pkg/cmd/route-replay" -fixtures "$fx" -corpus "$fx/samples" -re
 a="$(run)" || { printf '%s\n' "$a"; echo "FAIL: the replay of the committed fixtures is red"; exit 1; }
 b="$(run)" || exit 1
 [ "$a" = "$b" ] || { echo "FAIL: two replays of the same input printed different reports"; exit 1; }
-[ "$a" = "$(cat "$fx/golden-report.txt")" ] || { printf '%s\n' "$a"; echo "FAIL: the report differs from testdata/golden-report.txt"; exit 1; }
+expected="$(cat "$fx/golden-report.txt")" || exit 1
+if [ "$(uname -s)" != Darwin ]; then
+    expected="$(printf '%s\n' "$expected" | sed '/^  darwin-platform:/s/ ok$/ token-only (Darwin unverified)/')" || exit 1
+fi
+[ "$a" = "$expected" ] || { printf '%s\n' "$a"; echo "FAIL: the report differs from testdata/golden-report.txt"; exit 1; }
 printf '%s\n' "$a"
 echo "PASS: route replay"
