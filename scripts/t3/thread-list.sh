@@ -84,7 +84,7 @@ from datetime import datetime, timedelta, timezone
 
 ACTIVE = ("preparing", "starting", "running")
 LIVE_SESSION = ("starting", "ready", "running", "waiting")
-SETTLED_FOR_WAIT = ("cancelled", "completed", "failed", "interrupted", "waiting")
+SETTLED_FOR_WAIT = ("cancelled", "completed", "failed", "interrupted", "rolled_back", "waiting")
 ITEM_ACTIVE = ("pending", "running", "waiting")
 BACKGROUND_ITEMS = ("command_execution", "dynamic_tool", "subagent")
 EXECUTION_ITEMS = BACKGROUND_ITEMS + ("file_change", "file_search", "web_search", "compaction")
@@ -185,7 +185,9 @@ def background_tasks(thread, latest, runs, providers, items):
         watches.append(task)
     if any(r["status"] in ACTIVE for r in runs):
         return []
-    if latest is None or latest["status"] == "rolled_back":
+    if latest is None or (latest["status"] == "rolled_back" and not any(
+            pid == thread.get("activeProviderThreadId") and p.get("rollbackKeptBackgroundWork") is True
+            for pid, p, _ in providers)):
         return watches
     if latest["status"] not in SETTLED_FOR_WAIT:
         return []
@@ -747,7 +749,7 @@ list_rules_known() {
     local v why
     v="$(jq -r '.serverVersion | strings' "$USERDATA/server-runtime.json" 2>/dev/null)" || v=""
     case "$v" in
-        0.1.18-nightly.20261223.6701) return 0 ;;
+        0.1.19-nightly.20261227.6898) return 0 ;;
         '') why="server-runtime.json names no T3 version, so its list rules are unknown" ;;
         *) why="this script does not hold the list rules of T3 version $v" ;;
     esac

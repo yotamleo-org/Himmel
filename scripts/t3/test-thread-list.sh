@@ -463,7 +463,7 @@ got="$(sort "$T/showlog" 2>/dev/null | tr '\n' ' ')"
 if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the database lacks"; else bad "W1 thread show calls: $got"; fi
 rm -f "$T/userdata/statev2.sqlite"
 
-KNOWN=0.1.18-nightly.20261223.6701
+KNOWN=0.1.19-nightly.20261227.6898
 REC="$HERE/test-thread-list.recorded-$KNOWN.json"
 cat > "$T/listdb.py" <<'PY'
 import json, sqlite3, sys
@@ -492,7 +492,7 @@ def at(minute):
     return "2026-12-12T%02d:%02d:00.000Z" % (minute // 60, minute % 60)
 
 
-def thread(tid, minute, title=None, runs=(), items=(), tasks=(), payload=None, **col):
+def thread(tid, minute, title=None, runs=(), items=(), tasks=(), payload=None, kept=False, **col):
     title = title or tid
     body = {"title": title, "createdAt": T0, "updatedAt": at(minute), "settledOverride": None, "pullRequests": [],
             "modelSelection": {"instanceId": "i", "model": "m"}, "activeProviderThreadId": None,
@@ -513,7 +513,8 @@ def thread(tid, minute, title=None, runs=(), items=(), tasks=(), payload=None, *
                    item["type"], item["status"], n, at(n), json.dumps(item)))
     if tasks:
         c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
-                  ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": list(tasks)})))
+                  ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": list(tasks),
+                                                 "rollbackKeptBackgroundWork": kept})))
 
 
 def done(minute=1):
@@ -597,6 +598,10 @@ else:
     thread("t-remote", 600, runs=[done()],
            items=[{"type": "subagent", "status": "running", "origin": "app_owned", "subagentId": s, "childThreadId": None,
                    "remoteChild": {"environmentId": "e", "threadId": t}} for s, t in (("r1", "x"), ("r2", "x"), ("r3", "y"))])
+    thread("t-rewound", 590, runs=["rolled_back"], tasks=[{"taskId": "b", "kind": "command"}],
+           payload={"activeProviderThreadId": "pt-t-rewound"})
+    thread("t-kept", 580, runs=["rolled_back"], tasks=[{"taskId": "b", "kind": "command"}], kept=True,
+           payload={"activeProviderThreadId": "pt-t-kept"})
 c.commit()
 PY
 mkdir -p "$T/listdb/provider-processes" "$T/cli-only"
@@ -628,6 +633,8 @@ expect_jq "T2 updatedAt is the table column's, not the payload's" '.threads[] | 
 tasks_of "T3 a repeated provider task gives the first its child thread, and another child still counts" t-back 2
 tasks_of "T4 a turn item gives a provider task its child thread" t-itemback 1
 tasks_of "T5 two tasks on one linked-environment thread count once, and another thread counts" t-remote 2
+tasks_of "T6 a rewind ends the background work of its provider" t-rewound 0
+tasks_of "T7 unless the provider says it kept that work" t-kept 1
 expect_rc "DB2 the full list comes from the database" 0 db_list
 expect_jq "DB2 it carries worktree paths and pids" '.threads[] | select(.threadId == "t-run") | [.worktreePath, (.pids | sort)]' '["/wt/run",[200,201,202]]'
 mkdir -p "$T/home2"; cp -R "$T/listdb" "$T/home2/userdata"

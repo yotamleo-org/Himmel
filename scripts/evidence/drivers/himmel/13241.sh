@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13241.XXXXXX")" || { echo "setup: no scratch dire
 holder=""
 trap '[ -z "$holder" ] || kill "$holder" 2>/dev/null; rm -rf "$w"' EXIT
 mkdir -p "$w/userdata" "$w/proj"
-printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"0.1.18-nightly.20261223.6701"}\n' "$$" > "$w/userdata/server-runtime.json"
+printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"0.1.19-nightly.20261227.6898"}\n' "$$" > "$w/userdata/server-runtime.json"
 python3 -I -c 'import sqlite3, sys, time
 c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE owner (id TEXT)"); c.commit(); c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2], "w").close(); time.sleep(200)' "$w/userdata/server-owner.sqlite" "$w/held" >/dev/null 2>&1 &
 holder=$!
