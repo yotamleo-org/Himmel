@@ -1077,9 +1077,18 @@ def tarred(mode, *members):
     return out.getvalue()
 
 
-def store(name, *tables):
+def old_tar(data):
+    head = bytearray(data[:512])
+    head[257:265] = bytes(8)
+    head[148:156] = b" " * 8
+    head[148:156] = b"%06o\0 " % sum(head)
+    return bytes(head) + data[512:]
+
+
+def store(name, *tables, encoding="UTF-8"):
     os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
     db = sqlite3.connect(os.path.join(root, name))
+    db.execute("PRAGMA encoding = '%s'" % encoding)
     for table in tables:
         db.execute("CREATE TABLE %s (id TEXT, body TEXT)" % table)
     db.commit()
@@ -1127,7 +1136,9 @@ exported = json.dumps({"exported": "made up", "notes": long, "items": [prompt]},
 put("hit/claude-pretty-late.json", exported)
 put("hit/claude.tar", tarred("w", ("readme.txt", "made up"), ("export.json", exported)))
 put("hit/claude.tar.gz", tarred("w:gz", ("export.json", exported)))
-put("hit/packed.zst", b"\x50\x2a\x4d\x18\x04\x00\x00\x00skip\x28\xb5\x2f\xfd made up")
+put("hit/claude-old-format.tar", old_tar(tarred("w", ("export.json", exported))))
+store("hit/wide.bin", "threads", encoding="UTF-16le")
+put("hit/packed.zst",b"\x50\x2a\x4d\x18\x04\x00\x00\x00skip\x28\xb5\x2f\xfd made up")
 put("fine/pretty-late.json", json.dumps({"message": "text", "notes": long, "items": [{"a": 1}]}, indent=2))
 put("fine/plain.tar", tarred("w", ("readme.txt", "made up")))
 store("hit/t3.bin", "orchestration_v2_projection_turn_items")
@@ -1152,7 +1163,7 @@ session_files "$CASE/files" none "$CASE/list" >"$CASE/raw"
 scan=$?
 tr '\0' '\n' <"$CASE/raw" >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
-check "46 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 12 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 46
+check "48 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 12 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 48
 one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
 check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
 check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
