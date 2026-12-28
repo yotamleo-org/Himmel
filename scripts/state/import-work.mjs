@@ -21,7 +21,7 @@ const COMMIT = /\bcommit\s+([0-9a-f]{7,40})\b/i;
 const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '', stage: '' };
 /** The word a chief writes in front of a line's state sentence, and the row state it stands for. */
 const STAGES = { MERGING: 'running', 'BEING BUILT': 'running', WAITING: 'waiting', NOBODY: 'open' };
-const STAGE = new RegExp(`^(${Object.keys(STAGES).join('|')}):\\s*`);
+const STAGE = new RegExp(`^(${Object.keys(STAGES).join('|')})(?::\\s*|$)`);
 
 /** The merged change or else the commit that a row names, "" where it names neither. */
 function proofOf(r) {
@@ -120,7 +120,7 @@ export function orderRows(text) {
     const said = cell(/^State/), stage = STAGE.exec(said);
     const state = stage ? STAGES[stage[1]] : waits ? 'waiting' : 'running';
     rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state,
-      data: { text: cut(cell(/^What$/), 260), who: stage?.[1] === 'NOBODY' ? '' : word(cell(/^Owner$/), 80), waits: waits && state === 'waiting' ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
+      data: { text: cut(cell(/^What$/), 260), who: stage?.[1] === 'NOBODY' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
         next: cut(stage ? said.slice(stage[0].length) : said, 220), where: cut(cell(/^Tickets$/), 120),
         kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage: stage[1].toLowerCase() } : {}) } });
   }
