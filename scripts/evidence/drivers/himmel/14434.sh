@@ -26,5 +26,8 @@ echo "3. files under the home folder:"
 (cd "$w/home" && find . -type f -name '*.jsonl' | sort)
 [ "$rc" -eq 0 ] || fail "the sender did not end well"
 [ -z "$(find "$w/cwd" -mindepth 1)" ] || fail "the sender wrote into the current folder"
-[ -s "$w/home/.claude/handover/bridge/sessions/__chat__/outbox.jsonl" ] || fail "no line in the default bridge folder"
+box="$(find "$w/home" -type f -name outbox.jsonl -path '*__chat__*' -size +0)"
+[ -n "$box" ] || fail "no line queued under the home folder"
+def="$(cd "$tree/scripts/telegram" && HOME="$w/home" env -u BRIDGE_ROOT bun -e 'import { defaultRoot } from "./bus.ts"; console.log(defaultRoot())')" || fail "no default bridge folder"
+case "$box" in "$def"/*) ;; *) fail "the line is not in the default bridge folder" ;; esac
 echo "EVIDENCE-CLAIM holds"
