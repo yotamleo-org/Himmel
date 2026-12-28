@@ -432,7 +432,8 @@ or the bare T3 `antigravity` provider home). Only the himmel profile homes (`ant
 and every other registry profile) carry the hooks. A luna or medical vault and an adopted repo have no Antigravity
 hooks unless you ran `--enable-global` or work in a Himmel Antigravity profile; a medical vault needs one of the two
 before Antigravity opens it. A machine that already has the global entry in `~/.gemini` keeps it, and `himmel-update`
-keeps refreshing it as before, until you opt out. To opt in for every Antigravity session on the machine, run
+keeps refreshing it as before, until you opt out. A T3 account folder that already holds the entry while `~/.gemini`
+does not keeps it too, and `himmel-update` refreshes it there. To opt in for every Antigravity session on the machine, run
 `bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
 `--disable-global`, which removes only himmel's entry and leaves your own hooks. Detail:
 [Antigravity profiles](../internals/t3-antigravity-profiles.md#the-global-backstop-is-opt-in).

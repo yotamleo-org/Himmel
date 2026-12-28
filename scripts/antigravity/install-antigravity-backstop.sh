@@ -24,7 +24,7 @@ usage() {
     printf '  --enable-global   record the opt-in marker, then wire the global scope; later plain runs keep it wired\n'
     printf '  --disable-global  drop the marker and remove only the Himmel entry from ~/.gemini and every non-profile provider home (registry profile homes stay wired)\n'
     printf 'with none of the global flags, no marker and no Himmel entry in ~/.gemini, a plain run writes nothing global;\n'
-    printf 'it refreshes the registry profile homes that exist. A computer that already has the entry keeps it refreshed\n'
+    printf 'it refreshes the registry profile homes that exist. A computer or provider home that already has the entry keeps it refreshed\n'
 }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -237,9 +237,14 @@ has_backstop() {
     jq -e --arg k "$BACKSTOP_KEY" 'type == "object" and has($k)' "$1" >/dev/null 2>&1
 }
 
-report_still_wired() {
+keep_wired_home() {
+    [ -f "$1" ] || return 0
+    if ! jq -e 'type == "object"' "$1" >/dev/null 2>&1; then
+        printf 'install-antigravity-backstop: cannot read %s; not touched, so a %s entry in it was not refreshed\n' "$1" "$BACKSTOP_KEY" >&2
+        return 1
+    fi
     has_backstop "$1" || return 0
-    printf 'STILL WIRED : %s (not kept up to date); keep it with --enable-global or remove it with --disable-global\n' "$1"
+    install_target "$1"
 }
 
 if [ "$DISABLE" -eq 1 ]; then
@@ -304,18 +309,19 @@ if [ "$GLOBAL" -eq 0 ]; then
     [ "${#HOMES[@]}" -eq 0 ] || exit "$rc"
     if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
         load_profile_homes || exit 1
+        lock_global || exit 1
         shopt -s nullglob
         for hdir in "$AGY_PROVIDERS_DIR"/*; do
             [ -d "$hdir" ] && [ ! -L "$hdir" ] || continue
             if is_profile_home "$hdir"; then
                 install_target "$hdir/config/hooks.json" || rc=1
             else
-                report_still_wired "$hdir/config/hooks.json"
+                keep_wired_home "$hdir/config/hooks.json" || rc=1
             fi
         done
         shopt -u nullglob
     fi
-    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes; until then a luna or medical vault and an adopted repo have no Antigravity hooks outside a Himmel Antigravity profile\n'
+    printf 'SKIPPED     : the global Antigravity backstop is opt-in; run with --enable-global to wire ~/.gemini and the provider homes; until then a luna or medical vault and an adopted repo have no Antigravity hooks outside a Himmel Antigravity profile or an account folder that already holds them\n'
     exit "$rc"
 fi
 

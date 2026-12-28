@@ -215,7 +215,8 @@ work in a Himmel Antigravity profile. A medical vault needs one of the two befor
 `--check` and `--dry-run` write nothing in any mode. An existing machine whose `~/.gemini/config/hooks.json`
 already carries the entry is treated as before: every plain run, `himmel-update` included, refreshes it and the
 provider homes, until `--disable-global` runs. A provider home that carries the entry without one in
-`~/.gemini` is left as it is and named as `STILL WIRED`.
+`~/.gemini` keeps it and is refreshed the same way; nothing else is wired. A hooks file there that cannot
+be read is left as it is and named.
 
 ## The login
 
