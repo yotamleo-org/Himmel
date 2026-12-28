@@ -79,8 +79,8 @@ case "$out" in *"Codex-built (lane=claudex in w.log)"*) ;; *) fail "the older Co
 echo "control, the older Codex marker: $out"
 
 m="$root/scripts/handover/merge-on-green.sh"
-eval "$(sed -n '/^_anchor_origin_github() {/,/^}/p; /^himmel_target_why() {/,/^}/p' "$m")"
-if ! declare -F himmel_target_why >/dev/null || ! declare -F _anchor_origin_github >/dev/null; then
+eval "$(sed -n '/^for_himmel() {/,/^}/p' "$m")"
+if ! declare -F for_himmel >/dev/null; then
     fail "the merge script has no rule for the target repository"
 fi
 mkdir -p "$w/anchor/scripts/handover/chief-kit" "$w/other" || setup "no merge fixture"
@@ -91,8 +91,7 @@ public=acme/public
 export HIMMEL_PUBLIC_ORIGIN_NWO="$public"
 ask() {
     export pr_repo_root="$1" himmel_repo="$2" nwo="$3"
-    himmel_target_why > /dev/null
-    [ "$?" != 1 ]
+    for_himmel
 }
 ask "$w/other" "$w/other" Acme/Public || fail "the target under Himmel's own name was not taken for Himmel"
 ask "$w/anchor" "$w/other" acme/x || fail "a checkout with the GO writer was not taken for Himmel"

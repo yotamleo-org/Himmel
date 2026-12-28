@@ -448,19 +448,36 @@ fi
 go_nwo=$go_canon
 
 for_himmel() {
-    local origin
-    [ ! -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ] || return 0
+    local url host path want
+    himmel_why=""
+    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    if [ "$want" = "$(printf '%s' "$HIMMEL_PUBLIC_ORIGIN_NWO" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]; then
+        himmel_why="the PR belongs to $HIMMEL_PUBLIC_ORIGIN_NWO, which merges only on a GO"
+        return 0
+    fi
+    if [ -e "$pr_repo_root/scripts/handover/chief-kit/go.sh" ]; then
+        himmel_why="the himmel clone merges only on a GO"
+        return 0
+    fi
     [ -e "$himmel_repo/scripts/handover/chief-kit/go.sh" ] || return 1
-    origin=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$himmel_repo" config --local --get remote.origin.url) || origin=""
-    origin=${origin%/}; origin=${origin%.git}
-    case "$origin" in
-        https://github.com/*) origin=${origin#https://github.com/} ;;
-        ssh://git@github.com/*) origin=${origin#ssh://git@github.com/} ;;
-        git@github.com:*) origin=${origin#git@github.com:} ;;
-        *) origin="" ;;
+    url=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$himmel_repo" config --local --get remote.origin.url) || url=""
+    url=${url%/}; url=${url%.git}
+    host=""; path=""
+    case "$url" in
+        https://*/*|http://*/*|ssh://*/*) url=${url#*://}; host=${url%%/*}; path=${url#*/} ;;
+        *://*) ;;
+        *:*) host=${url%%:*}; path=${url#*:} ;;
     esac
-    case "$origin" in */*/*|*[!A-Za-z0-9._/-]*) origin="" ;; ?*/?*) ;; *) origin="" ;; esac
-    [ -z "$origin" ] || [ "$(printf '%s' "$origin" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]
+    host=${host##*@}; host=${host%:*}
+    case "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in github.com|www.github.com|ssh.github.com) ;; *) path="" ;; esac
+    case "$path" in ''|/*|*/|*/*/*|*[!A-Za-z0-9._/-]*) path="" ;; */*) ;; *) path="" ;; esac
+    if [ -n "$path" ]; then
+        [ "$(printf '%s' "$path" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$want" ] || return 1
+        himmel_why="the anchor carries chief-kit/go.sh and its origin is $nwo, so this is the himmel clone, which merges only on a GO"
+        return 0
+    fi
+    himmel_why="the anchor's origin is missing or is not a github.com address, so the himmel clone cannot be ruled out. If $nwo is not himmel, no GO can be signed for it: give the anchor its github.com address (git -C $himmel_repo remote set-url origin <address>, or remote add when there is none)"
+    return 0
 }
 himmel_repo=$(gate_anchor) || himmel_repo=""
 nwo=$go_canon
@@ -495,7 +512,7 @@ if [ "$is_worker" -eq 1 ] || for_himmel; then
             go_reason="go_gate for PR #$go_num at $go_sha returned an unexpected exit code ($go_rc) — this is a chief-spawned worker; send READY to your chief and wait for GO"
         fi
         if [ "$is_worker" -eq 0 ]; then
-            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $go_num $go_sha, then merge-on-green.sh $go_num --go <GO file>."
+            go_reason="${go_reason/ — this is a chief-spawned worker; send READY to your chief and wait for GO/} PR #$go_num is a himmel change, and it merges only on a GO. Run go.sh --contract yes|no $go_num $go_sha, then merge-on-green.sh $go_num --go <GO file>. Every caller needs a GO here: $himmel_why."
         fi
         echo "block-unresolved-cr-merge: $go_reason" >&2
         exit 2
