@@ -2770,7 +2770,7 @@ _live_env() {
   local _v _set=""
   [ -n "$live_root" ] || return 0
   for _v in $live_dirs; do [ -z "${!_v:-}" ] || _set="$_set $_v"; done
-  for _v in ${!HIMMEL_CONSOLE_@} ${!HIMMEL_INBOX@}; do unset "$_v"; done
+  for _v in $(compgen -v HIMMEL_CONSOLE_) $(compgen -v HIMMEL_INBOX); do unset "$_v"; done
   for _v in $live_dirs; do unset "$_v"; done
   for _v in $live_files $_set; do export "$_v=$live_root/state/$_v"; done
   if _live_is_hard "$1"; then unset HIMMEL_SUITE_SCHED_REAL; else export HIMMEL_SUITE_SCHED_REAL=1; fi
