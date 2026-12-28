@@ -127,8 +127,13 @@ except Exception as e:
     fi
     [ "$DISPOSABLE" = 1 ] || vm_slot_release
     [ -z "$HOST_TMP" ] || rm -rf "$HOST_TMP"
-    if [ -n "$FINAL" ] && [ "$off_rc$res_rc" != 00 ]; then echo "RESULT: FAIL reasons=cleanup:restore"
-    elif [ -n "$FINAL" ]; then echo "$FINAL"; fi
+    if [ "$off_rc$res_rc" != 00 ]; then
+        case "$FINAL" in
+            'RESULT: GREEN '*) FINAL="RESULT: FAIL reasons=cleanup:restore" ;;
+            'RESULT: FAIL '*) FINAL=${FINAL/ stages-run=/,cleanup:restore stages-run=} ;;
+        esac
+    fi
+    [ -z "$FINAL" ] || echo "$FINAL"
     exit "$rc"
 }
 trap cleanup EXIT
@@ -235,7 +240,7 @@ for scope in project user; do
     gstep "install-$scope" "cd $GHOME/proj && $GENV node $SRC/scripts/himmelctl/bin.js install --scope $scope$from >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
 done
 gstep invB "bash $WORKDIR/inventory.sh B"
-gstep ledger-B "L=$GHOME/.himmel/provenance.json; L=\${L}l; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"
+gstep ledger-B "L=\${HIMMEL_PROVENANCE_DIR:-$GHOME/.himmel}/provenance.jsonl; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"
 capture_cmd() {
     echo "cd $SRC && $GENV bash scripts/himmel-doctor.sh --no-color >$WORKDIR/doctor-$1.txt 2>&1; cd / && $GENV bash -lc 'himmelctl status' >$WORKDIR/status-$1.txt 2>&1; echo \$? >$WORKDIR/status-$1.rc; true"
 }

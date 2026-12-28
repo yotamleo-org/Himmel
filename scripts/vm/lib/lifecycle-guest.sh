@@ -113,7 +113,7 @@ lc_update() {
     local n="$1" src="$2" work="$3" hard="$4" ul marker t0 ms rc fresh hb ha
     [ -f "$src/scripts/himmel-update.sh" ] || { echo "update: no $src/scripts/himmel-update.sh" >&2; return 2; }
     mkdir -p "$work" || return 2
-    ul="$HOME/.himmel/logs/himmel-update-latest"; ul="$ul.log"
+    ul="$HOME/.himmel/logs"; ul="$ul/himmel-update-latest.log"
     marker="$work/marker-$n"
     hb=$(git -C "$src" rev-parse HEAD 2>/dev/null)
     echo "LC-DIRTY $(lc_dirty "$src")"

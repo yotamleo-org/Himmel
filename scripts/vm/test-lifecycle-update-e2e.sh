@@ -530,6 +530,8 @@ FAKE_UNINSTALL=halt8 run_lc HEAD
 if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'uninstall:uninstall' ] && grep -qx 'uninstall-exit rc=2 halted-at=\[8/8\]' <<<"$OUT"; then pass "L7 residue: a halt at [8/8] is not green"; else fail_case "L7 residue: halt at [8/8] (rc=$RC reasons=$(reasons_of))"; dump; fi
 FAKE_RESTORE_FAIL=1 run_lc HEAD
 if [ "$RC" -eq 2 ] && ! grep -q '^RESULT: GREEN' <<<"$OUT" && grep -qx 'RESULT: FAIL reasons=cleanup:restore' <<<"$OUT"; then pass "L7 residue: a failed power-off is never a green result line"; else fail_case "L7 residue: failed power-off (rc=$RC)"; dump; fi
+FAKE_RESTORE_FAIL=1 FAKE_UNINSTALL=halt8 run_lc HEAD
+if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'uninstall:uninstall,cleanup:restore' ]; then pass "L7 residue: a failed power-off adds to the stage reasons"; else fail_case "L7 residue: failed power-off after a red stage (rc=$RC reasons=$(reasons_of))"; dump; fi
 FAKE_UNINSTALL=halt3 run_lc HEAD
 if [ "$RC" -eq 1 ] && [ "$(reasons_of)" = 'uninstall:uninstall' ]; then pass "L7 residue: a halt at [3/8] records uninstall:uninstall"; else fail_case "L7 residue: halt at [3/8] (rc=$RC reasons=$(reasons_of))"; dump; fi
 FAKE_UNINSTALL=rc3 run_lc HEAD
