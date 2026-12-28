@@ -22,10 +22,10 @@ Run these in order; write the result as the first `## Results` bullet.
      An indexed ruling: `Read` its verbatim file before acting on it.
 
    Then, after the batch returns, one call alone in its turn (auto mode drops a batched call's verdict): **`bash "{{KIT}}/action-zero.sh" --doc "<this document>" --root "{{HANDOVER_ROOT}}" --prefix {{PREFIX}} {{AZ_FLAGS}}`**
-   in the **foreground** (never `run_in_background`, never twice). `--acquire --render-workers --summary` with no pre-computed block, `--acquire --lock-only` under one:
+   in the **foreground** (never `run_in_background`, never twice). `--acquire --render-workers --summary` with no block, `--acquire --lock-only` under one:
    it takes only a `free` lock and prints the token.
-   Steps 2–8 are that call's verdict lines: never re-run their commands.
-   Relays, quote-backs (step 9), the waiter (step 10) and LIVE stay yours.
+   Steps 2–8 are that call's verdict lines: never re-run them.
+   Relays (step 9), the waiter (step 10) and LIVE stay yours.
 2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a usage verdict other than `PROCEED`: `chief-sections/action-zero.md`.
 8. **The queue lock on THIS document.** Its release token is:
 
