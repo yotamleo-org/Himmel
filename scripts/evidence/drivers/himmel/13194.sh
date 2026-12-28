@@ -24,7 +24,7 @@ git -C "$p" -c user.email=t@t -c user.name=t commit -q --no-verify -m settings |
 [ -d "$p/scripts/afk" ] || { echo "setup: the install made no project folder"; exit 2; }
 mkdir -p "$HOME/himmel_tmp" || { echo "setup: mkdir failed"; exit 2; }
 printf 'mine\n' > "$p/scripts/hooks/mine.sh"
-( cd "$p" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1
+( cd "$p" && bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1
 rc=$?
 echo "uninstall exit $rc"
 

@@ -14,7 +14,7 @@ install_and_uninstall() {
   ( cd "$X/home/proj" && bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1 \
     || { bad "install: $(tail -n 3 "$X/adopt.out")"; return 1; }
   "$@"
-  ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
+  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
     || bad "uninstall rc: $(tail -n 8 "$X/un.out")"
 }
 
