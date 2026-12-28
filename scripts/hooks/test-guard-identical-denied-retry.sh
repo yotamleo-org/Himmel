@@ -203,6 +203,21 @@ f="$TMP/hvm.jsonl"; : >"$f"; dn "$f" "$DENY_MSG"; nv "$f" "${AT}timed out; block
 run "$f" "$C"; expect_deny "denial, no answer, denial: the no answer neither adds nor resets, DENIED"
 case "$OUT" in *"2 times"*) ok "denial, hook no answer, denial counts 2";; *) bad "denial, hook no answer, denial counts 2 - $OUT";; esac
 
+mkdir -p "$TMP/rn"
+cp "$(dirname "$0")/../lib/run-node.sh" "$TMP/rn/"
+printf '#!/bin/sh\nexit 1\n' >"$TMP/rn/node"; chmod +x "$TMP/rn/node"
+: >"$TMP/rn/run-hook-with-bash.js"
+launcher_says() {
+    printf '{"hook_event_name":"PreToolUse"}' |
+        env -u CLAUDE_PLUGIN_ROOT CLAUDE_PROJECT_DIR="$TMP/none" CLAUDE_DIR="$TMP/rn" \
+            sh "$TMP/rn/run-node.sh" "$TMP/rn/run-hook-with-bash.js" 2>&1
+}
+twice lfile "$(launcher_says)"; expect_allow "the launcher's missing-file sentence twice: allowed"
+printf 'resolve_node() { return 1; }\n' >"$TMP/rn/resolve-node.sh"
+twice lnode "$(launcher_says)"; expect_allow "the launcher's no-Node sentence twice: allowed"
+printf 'resolve_node() { printf %%s "%s"; }\n' "$TMP/rn/node" >"$TMP/rn/resolve-node.sh"
+twice lcode "$(launcher_says)"; expect_allow "the launcher's no-answer sentence twice: allowed"
+
 twice hq1 $'block-x.sh: DENIED - the command\nrun-node.sh: node was not found'
 expect_deny "a real refusal that quotes a no-answer line further down still counts: DENIED"
 f="$TMP/hq2.jsonl"; : >"$f"

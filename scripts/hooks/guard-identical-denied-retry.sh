@@ -75,7 +75,7 @@ count=$(
         and (txt | sub("^\\s+"; "")
              | startswith("PreToolUse:Bash hook error: [")
                and ([ split("]: ")[1:] | join("]: ") | split("\n")[] | select(startswith("run-hook-with-bash: SKIP ") | not) ][0] // ""
-                    | test("^(failed|timed out); blocking because onFailure is \"block\"|^run-node\\.sh: (the guard chain ended without a verdict \\(exit |node was not found|stopped before the guards ran)|^run-hook-with-bash: (the runner failed: |failed to start |DENY [^ ]+ \\((failed to start |its output could not be read: |(the question whether this is a himmel project failed|entry deadline exhausted|budget=[0-9]+ms elapsed=[0-9]+ms|rc=[0-9]+|signal [A-Z0-9]+|exit [0-9]+|no answer within [0-9]+ ms|[0-9]+ ms left in this entry, its window is [0-9]+ ms)\\)))")));
+                    | test("^(failed|timed out); blocking because onFailure is \"block\"|^run-node\\.sh: (the guard chain ended without a verdict \\(exit |node was not found|stopped before the guards ran)|^himmel: (Node was not found, so |A file of himmel is missing or can'"'"'t be read \\(|The checks ended without an answer \\(code )|^run-hook-with-bash: (the runner failed: |failed to start |DENY [^ ]+ \\((failed to start |its output could not be read: |(the question whether this is a himmel project failed|entry deadline exhausted|budget=[0-9]+ms elapsed=[0-9]+ms|rc=[0-9]+|signal [A-Z0-9]+|exit [0-9]+|no answer within [0-9]+ ms|[0-9]+ ms left in this entry, its window is [0-9]+ ms)\\)))")));
       def denied:
         (.is_error == true)
         and ((txt | sub("^\\s+"; "") | startswith("Exit code")) | not)
