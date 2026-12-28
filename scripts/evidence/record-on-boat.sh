@@ -105,7 +105,7 @@ else
         def left: .creditsUSD - ([spent - ([.allowanceUSD, .costUSD] | max), 0] | max);
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
             and (.starts.extraMonthUSD | money) and (rated | money) and (.overageUSD | money)
-            and .overageUSD - (.creditsUsedUSD // 0) < 0.01
+            and .overageUSD - (.creditsUsedUSD // 0) < 0.005
             and ([.allowanceUSD - spent, 0] | max) + left > 2
             and (. as $m | .starts | .extraStarts as $e | .enforced == true
                 and ($e == "fail" and .nextStartUSD == 0
