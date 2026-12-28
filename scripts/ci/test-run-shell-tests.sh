@@ -181,14 +181,27 @@ printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\nif [ ! -e "$0.
 chmod +x "$sbnf/test-once.sh"
 outnf=$(SUITE_FLAKE_LEDGER="$sbnf/flake.jsonl" SUITE_FLAKE_REPO_ID=nf bash "$RUNNER" "$sbnf" 2>&1)
 rcnf=$?
-if [ "$rcnf" -eq 0 ] && grepq "$outnf" -F '[NO VERDICT]' && grepq "$outnf" -F 'first run failed rc=1, no verdict on retry' \
-    && grepq "$outnf" -F '1 NO VERDICT; 1 of them failed the first run, 0 FLAKE' && grepq "$outnf" -E '^ NO VERDICT: 1 .*; 1 of them failed the first run' \
-    && ! grepq "$outnf" -F '[FLAKE]' && grep -q '"rc":1' "$sbnf/flake.jsonl"; then
-  pass "NF: a first failure is still reported when the retry gives no verdict"
+if [ "$rcnf" -ne 0 ] && grepq "$outnf" -F '[RETRY-SKIP]' && grepq "$outnf" -E '^ FAIL: 1$' \
+    && ! grepq "$outnf" -F '[NO VERDICT]' && ! grepq "$outnf" -F '[FLAKE]'; then
+  pass "NF: a first failure stays a failure when the retry gives no verdict"
 else
   fail "NF: rc=$rcnf output: $outnf"
 fi
 rm -rf "$sbnf"
+fi
+sbna=$(mktemp -d "${TMPDIR:-.}/rst-casena.XXXXXX") || { fail "NA: mktemp failed"; sbna=""; }
+if [ -n "$sbna" ]; then
+printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$sbna/test-noverdict.sh"
+chmod +x "$sbna/test-noverdict.sh"
+outna=$(bash "$RUNNER" "$sbna" 2>&1)
+rcna=$?
+if [ "$rcna" -ne 0 ] && grepq "$outna" -F '[NO VERDICT]' && grepq "$outna" -F 'ERROR: no suite passed' \
+    && ! grepq "$outna" -E '^OK:'; then
+  pass "NA: a run in which no suite passed is not green"
+else
+  fail "NA: rc=$rcna output: $outna"
+fi
+rm -rf "$sbna"
 fi
 
 echo "== Case 4: --list <sandbox> lists only, no execution =="

@@ -2035,8 +2035,6 @@ stopped_suites=""
 skipped_ran=0
 no_verdict=0
 no_verdict_suites=""
-nv_failed_first=""
-nv_failed_count=0
 _log_has_no_verdict() {
   grep -q '^SKIP: NO VERDICT: ' "$1" 2>/dev/null
 }
@@ -3175,7 +3173,8 @@ WITNESSMSGS
 _suite_account() {
   dur=$(( suite_end - start ))
   _final_capped=$capped
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && _log_has_new_skip_line "$first_log" "$log"; then
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] \
+     && { _log_has_new_skip_line "$first_log" "$log" || _log_has_no_verdict "$log"; }; then
     printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
@@ -3253,14 +3252,6 @@ ${suite_key#"$manifest_root"/}
 "
     printf '[NO VERDICT] %s (%ss) — it left out what the test sandbox cannot run; GitHub runs it in full\n' "$suite" "$dur"
     grep '^SKIP: NO VERDICT: ' "$log" | sed 's/^/    /'
-    if [ "$_attempt" -eq 2 ]; then
-      nv_failed_count=$((nv_failed_count + 1))
-      nv_failed_first="; ${nv_failed_count} of them failed the first run"
-      no_verdict_suites="${no_verdict_suites}    first run failed rc=${first_rc}, no verdict on retry
-"
-      printf '    first run failed rc=%s, no verdict on retry\n' "$first_rc"
-      _flake_record "$relpath" "$first_rc" "$first_log"
-    fi
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
@@ -3649,7 +3640,7 @@ fi
 printf ' PASS: %s\n SKIP: %s\n FAIL: %s\n' "$pass" "$skip" "$fail"
 printf ' skipped=%s (suites counted in PASS that printed a SKIP line)\n' "$skipped_ran"
 if [ "$no_verdict" -gt 0 ]; then
-  printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof%s)\n%s' "$no_verdict" "$nv_failed_first" "$no_verdict_suites"
+  printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof)\n%s' "$no_verdict" "$no_verdict_suites"
 fi
 if [ "$flake" -gt 0 ]; then
   printf ' FLAKE: %s (failed once, passed on the single retry; not counted in PASS or FAIL)\n' "$flake"
@@ -3687,7 +3678,7 @@ if [ -n "$report_pr" ]; then
   summary_block=$(printf '== Summary ==\n head: %s\n %s\n scope: %s\n PASS: %s\n SKIP: %s\n FAIL: %s\n skipped=%s (suites counted in PASS that printed a SKIP line)' "$REPORT_HEAD" "$scanning_line" "$scan" "$pass" "$skip" "$fail" "$skipped_ran")
   if [ "$no_verdict" -gt 0 ]; then
     summary_block="${summary_block}
-$(printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof%s)' "$no_verdict" "$nv_failed_first")"
+$(printf ' NO VERDICT: %s (not counted in PASS or FAIL; CI is their proof)' "$no_verdict")"
   fi
   if [ "$flake" -gt 0 ]; then
     summary_block="${summary_block}
@@ -3794,10 +3785,14 @@ if [ "$ran" -eq 0 ]; then
   printf 'ERROR: no suites ran under scan root "%s" (all discovered suites were skipped) — refusing to report green.\n' "$scan" >&2
   exit 1
 fi
+if [ "$no_verdict" -gt 0 ] && [ $((pass + flake)) -eq 0 ]; then
+  printf 'ERROR: no suite passed: %s of %s run suites gave NO VERDICT — refusing to report green.\n' "$no_verdict" "$ran" >&2
+  exit 1
+fi
 if [ "$no_verdict" -gt 0 ]; then
   _ok_head="OK: no suite failed"
   [ "$((quarantined + cap_alert))" -eq 0 ] || _ok_head="OK: run not failed ($quarantined QUARANTINE, $cap_alert CAP-ALERT)"
-  echo "$_ok_head; $((pass + flake)) of $ran run suites passed, $no_verdict NO VERDICT$nv_failed_first, $flake FLAKE ($skip skipped) skipped=$skipped_ran"
+  echo "$_ok_head; $((pass + flake)) of $ran run suites passed, $no_verdict NO VERDICT, $flake FLAKE ($skip skipped) skipped=$skipped_ran"
 elif [ "$flake" -gt 0 ]; then
   echo "OK: all $ran run suites passed ($flake of them only on a retry — FLAKE, see the ledger) ($skip skipped) skipped=$skipped_ran"
 else
