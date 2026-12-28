@@ -2714,7 +2714,7 @@ set +e
 outPV31=$("${pv_fixture_env[@]}" CLAUDE_GLM_CONFIG_DIR="$(winpath "$glmPV31")" HIMMELCTL_INTERACTIVE=0 \
   HIMMEL_LUNA_CONFIG_PATH="$configPV31" \
   HIMMELCTL_CACHE_DIR="$(winpath "$work/cache-pv31")" \
-  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv31")" \
+  HIMMELCTL_BIN_DIR="$(winpath "$work/bin-pv31")" HIMMEL_USER_SCOPE_INSTALL=1 \
   "$node_bin" "$wizard" install --from-profile "$(winpath "$profilePV31")" </dev/null 2>&1); rcPV31=$?
 set -e
 [ "$rcPV31" -eq 0 ] || fail "PV31: replaying a vault=none profile with a private folder should succeed (got rc=$rcPV31): $outPV31"
