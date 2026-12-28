@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the fleet runtime judges a live process, a reused pid and an exited pid from ps alone when /proc is unavailable, and never reads a failed lookup as an exited process.
+# verify: fix
 # mutate: scripts/lib/fleet_runtime.py:112
 # not-shown: stock macOS itself (BSD ps, sysctl boot identity and bash 3.2 are not exercised by this Linux run), the session scans that still refuse to prove absence off-Linux because they would need another process's environment, and the sibling suites of this macOS port that stay for the next slice
 set -o pipefail

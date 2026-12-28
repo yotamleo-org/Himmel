@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: with no /proc (PROC_QUERY_PORTABLE=1, a ps that lists one pid), pid_proven_by_id proves a pid whose recorded procStart equals proc-query's start time and refuses a recycled pid, so session-pid.sh runs on stock macOS.
+# verify: fix
 # not-shown: a real macOS host, and the start-time format the claude CLI itself records on macOS
 # mutate: scripts/handover/chief-kit/session-pid.sh:29
 set -u
