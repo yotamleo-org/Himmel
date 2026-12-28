@@ -24,7 +24,7 @@ import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
 import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { procRootOf, readFleet, splitFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { procRootOf, readFleet, splitFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
@@ -42,7 +42,7 @@ import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
-import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
+import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
@@ -919,7 +919,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
         let t3At: number | undefined;
-        const t3Tree = async () => existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
+        const t3Tree = async () => !t3StoreAbsent(env) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
         const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);
@@ -927,7 +927,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
         const t3 = id === null ? await t3Tree() : undefined;
         const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined, t3, t3At }), redactOut));
+        const needs = id === null && snap.state.open ? await status.needs() : undefined;
+        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, needs, t3, t3At }), redactOut));
       }
       if (path === "/api/reports") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
