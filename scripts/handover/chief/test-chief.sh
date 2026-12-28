@@ -2088,7 +2088,7 @@ next120() {
         bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$3" bash "$4" next --bucket "$5" ${6:+--doc "$6"}' _ "$fixture_repo" "$root" "$tmp/work120" "$C" "$1" "${2:-}"
 }
 doc_outside() {
-    PIN="$tmp" LC_ALL=C awk '
+    PIN="${tmp:?missing fixture root}" LC_ALL=C awk '
         BEGIN { t = ENVIRON["PIN"] }
         { while ((i = index($0, t))) $0 = substr($0, 1, i - 1) "/srv/doc-budget-fixed-length-root0" substr($0, i + length(t)) }
         { b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b }
