@@ -3,7 +3,8 @@
 
 A starter is a job of ci.yml that runs the file itself, a shell test the shard
 jobs run that starts a JS test file, or the shard jobs for a shell test that a
-job also starts by name. Not counted: a shell test listed in
+job also starts by name. Two steps of one job count as two starts when they
+share their if: line or one has none. Not counted: a shell test listed in
 scripts/ci/run-by-js-job.txt (the shards skip it) and a line that names
 HIMMEL_JS_JOBS_RUN (the shell test leaves that start out on GitHub). A wanted
 second start is a row of scripts/ci/double-start-allow.txt:
@@ -26,9 +27,9 @@ RUNNER = "scripts/ci/run-shell-tests.sh"
 SHARDS = "the shell shards"
 FLAG = "HIMMEL_JS_JOBS_RUN"
 TEST_FILE = re.compile(r"\.(test|spec)\.(mjs|cjs|js|ts|tsx)$")
-TOKEN = re.compile(r"[A-Za-z0-9_.\[\]!*/-]+\.test\.(?:mjs|cjs|js|ts)\b")
+TOKEN = re.compile(r"[A-Za-z0-9_.\[\]!*/-]+\.(?:test|spec)\.(?:mjs|cjs|js|ts|tsx)\b")
 VARIABLE = re.compile(r"\$\([^()]*(?:\([^()]*\))?[^()]*\)/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/")
-JOB_RUNNER = re.compile(r"\bnode\b.*\s--test\b|\bbun test\b")
+JOB_RUNNER = re.compile(r"\bnode\b.*\s--test(?![\w-])|\bbun test\b")
 COMMAND = (r"""^\s*(?:(?:if|then|else|elif|exec|env|!)\s+|[A-Za-z_]\w*="?\$\(\s*"""
            r"""|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'$]*)\s+|\(\s*|cd\s+[^&;]*&&\s*)*""")
 SHELL_RUNNER = re.compile(r"(?:" + COMMAND + r"""|\s--\s+)(?:node\b[^|;&]*\s--test\b|bun\s+test\b|node\s+["']?\S*\.test\.(?:mjs|cjs|js)\b)""")
@@ -105,9 +106,11 @@ def shell_starts(text, cwd, files):
 
 def package_starts(root, base, files):
     manifest = join(base, "package.json")
-    if manifest not in files:
-        return set()
-    return shell_starts(json.loads(read(root, manifest)).get("scripts", {}).get("test", ""), base, files)
+    script = json.loads(read(root, manifest)).get("scripts", {}).get("test", "") if manifest in files else ""
+    under = {f for f in files if f.startswith(base + "/") and TEST_FILE.search(f)}
+    named = [glob_re(join(base, token)) for token in TOKEN.findall(script)]
+    narrowed = {f for f in under if any(p.match(f) for p in named)}
+    return (narrowed or under) | shell_starts(script, base, files)
 
 
 def job_files(root, block, files):
@@ -121,7 +124,6 @@ def job_files(root, block, files):
             continue
         if re.search(r"(?:\brun: |-- |&& |^\s+)npm test\b", line):
             for base in package_dirs(block):
-                found.update(f for f in files if f.startswith(base + "/") and TEST_FILE.search(f))
                 found.update(package_starts(root, base, files))
         found.update(shell_starts(line, cwd, files))
         if "check-hook-lib-suites.sh" in line:
@@ -134,16 +136,27 @@ def job_files(root, block, files):
                          and TEST_FILE.search(f) and not any(fnmatch.fnmatchcase(f, p) for p in ignored))
         runner = JOB_RUNNER.search(line)
         if runner:
-            for token in TOKEN.findall(line[runner.start():].replace("$GITHUB_WORKSPACE/", "")):
+            tokens = TOKEN.findall(line[runner.start():].replace("$GITHUB_WORKSPACE/", ""))
+            for token in tokens:
                 pattern = glob_re(join(cwd, token))
                 found.update(f for f in files if pattern.match(f))
+            rest = re.split(r"&&|\|\||[;|]", line[runner.end():])[0].split()
+            if not tokens and all(w.startswith("-") for w in rest) and not re.match(r"\s*(?:- )?name:", line):
+                found.update(f for f in files if TEST_FILE.search(f) and f.startswith(cwd + "/" if cwd else ""))
     return found
 
 
-def shell_files(root, path, files):
-    lines = [x for x in read(root, path).splitlines() if not x.lstrip().startswith(("#", "- ")) and FLAG not in x]
-    if not any(SHELL_RUNNER.search(x) for x in lines):
-        return set()
+def job_steps(block):
+    cuts = [i for i, line in enumerate(block) if line.startswith("      - ")] or [0]
+    for start, end in zip(cuts, cuts[1:] + [len(block)]):
+        yield block[:cuts[0]] + block[start:end]
+
+
+def command_lines(root, path):
+    return [x for x in read(root, path).splitlines() if not x.lstrip().startswith(("#", "- "))]
+
+
+def named_files(lines, path, files):
     found = set()
     for line in lines:
         for token in TOKEN.findall(VARIABLE.sub("", line)):
@@ -154,6 +167,13 @@ def shell_files(root, path, files):
     return found
 
 
+def shell_files(root, path, files):
+    lines = [x for x in command_lines(root, path) if FLAG not in x]
+    if not any(SHELL_RUNNER.search(x) for x in lines):
+        return set()
+    return named_files(lines, path, files)
+
+
 def main(argv):
     root = argv[1] if len(argv) > 1 else "."
     try:
@@ -161,7 +181,11 @@ def main(argv):
                                 stdout=subprocess.PIPE, check=True).stdout.decode()
         files = set(filter(None, listed.split("\0")))
         workflow = read(root, WORKFLOW)
-        skipped = [row.split()[0] for row in rows(root, SKIPPED)]
+        skipped = rows(root, SKIPPED)
+        for row in skipped:
+            if row.split() != [row]:
+                print("FAIL: %s: a row is one path with no space around it: %s" % (SKIPPED, json.dumps(row)))
+                return 1
         allowed = set()
         for row in rows(root, ALLOW):
             fields = row.split("\t")
@@ -169,10 +193,19 @@ def main(argv):
                 print("FAIL: %s: a row needs test file, starter and reason, tab-separated: %s" % (ALLOW, json.dumps(row)))
                 return 1
             allowed.add((fields[0], fields[1]))
-        starters, by_job = {}, set()
+        starters, by_job, covered = {}, set(), set()
         for job, block in job_blocks(workflow):
-            for test in job_files(root, block, files):
-                starters.setdefault(test, []).append(job)
+            conditions = {}
+            for step in job_steps(block):
+                own = [m.group(1) for m in (re.match(r"(?:      - |        )if: (.*)", x) for x in step) if m]
+                only_some_events = re.search(r"(?m)^(?:    |      - |        )if:.*github\.event_name", "\n".join(step))
+                for test in job_files(root, step, files):
+                    conditions.setdefault(test, []).append(own[0] if own else "")
+                    if not only_some_events:
+                        covered.add(test)
+            for test, seen in conditions.items():
+                again = len(seen) > 1 and ("" in seen or len(set(seen)) < len(seen))
+                starters.setdefault(test, []).extend([job, job] if again else [job])
                 by_job.add(test)
         never = set(skipped)
         if RUNNER in files:
@@ -188,13 +221,16 @@ def main(argv):
         for path in sorted(files):
             if not re.search(r"(^|/)test[-_][^/]*\.sh$", path) or not os.path.isfile(os.path.join(root, path)):
                 continue
-            started = shell_files(root, path, files)
-            if path not in skipped:
-                for test in started:
+            guarded = named_files([x for x in command_lines(root, path) if FLAG in x], path, files)
+            for test in sorted(guarded - covered):
+                bad += 1
+                print("FAIL: %s leaves %s out under %s, but no job runs it on every event" % (path, test, FLAG))
+            if path not in skipped and path not in never:
+                for test in shell_files(root, path, files):
                     starters.setdefault(test, []).append(path)
         for path in skipped:
             started = shell_files(root, path, files) if path in files else set()
-            lost = sorted(started - by_job)
+            lost = sorted(started - covered)
             if not started or lost:
                 bad += 1
                 print("FAIL: %s is listed in %s, but %s" % (
@@ -209,7 +245,7 @@ def main(argv):
         return 2
     if bad:
         return 1
-    print("check-double-start: %d test files, each started once" % len(starters))
+    print("check-double-start: %d test files, no unwanted second start" % len(starters))
     return 0
 
 

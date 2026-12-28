@@ -123,9 +123,9 @@ that stays, and leaves the one start out on the same setting. Without the
 setting (a test machine, your machine, the macOS run) everything runs as before.
 
 `check-double-start.py`, a step of the `lint` job, fails when one run would
-start a test file twice and names every starter, or when a listed suite starts a
-file no job runs. A wanted second start is a row of `double-start-allow.txt`
-with its reason.
+start a test file twice and names every starter, or when a suite leaves out a
+start that no job runs on every event. A wanted second start is a row of
+`double-start-allow.txt` with its reason.
 
 ---
 

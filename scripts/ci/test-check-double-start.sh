@@ -2,6 +2,7 @@
 # Promise: a CI run that would start a test file twice goes red and names both starters, and the shards leave out the listed repeats only where the JS jobs run.
 # shellcheck disable=SC2016
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 CHECK="$REPO/scripts/ci/check-double-start.py"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -44,6 +45,56 @@ expect() {
 
 d=$(tree clean) || exit 1
 expect "one job, one start" 0 "$d" "1 test files"
+
+d=$(tree twosteps) || exit 1
+printf '%s\n' '      - run: node --test fx/a.test.mjs' >>"$d/.github/workflows/ci.yml"
+expect "two steps of one job are two starts" 1 "$d" "one and one"
+
+d=$(tree branches) || exit 1
+job "$d" two "      - if: matrix.os == 'a'" '        run: node --test fx/b.test.mjs' "      - if: matrix.os == 'b'" '        run: node --test fx/b.test.mjs'
+: >"$d/fx/b.test.mjs"
+printf 'fx/b.test.mjs\tone\tthe glob of the first job takes it too\n' >"$d/scripts/ci/double-start-allow.txt"
+expect "two steps with different if lines are one start" 0 "$d"
+
+d=$(tree events) || exit 1
+: >"$d/fx/j.test.mjs"
+shell_test "$d/fx/test-j.sh" 'node --test j.test.mjs'
+printf 'fx/test-j.sh\n' >"$d/scripts/ci/run-by-js-job.txt"
+job "$d" two "      - if: github.event_name == 'schedule'" '        run: node --test fx/j.test.mjs'
+expect "a step of some events only does not cover a listed test" 1 "$d" "no job runs fx/j.test.mjs"
+
+d=$(tree guarded) || exit 1
+: >"$d/fx/j.test.mjs"
+shell_test "$d/fx/test-a.sh" '[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/j.test.mjs"'
+expect "a start left out on GitHub needs a job that runs the file" 1 "$d" "fx/test-a.sh leaves fx/j.test.mjs out"
+
+d=$(tree spaced) || exit 1
+shell_test "$d/fx/test-a.sh" 'node --test a.test.mjs'
+printf 'fx/test-a.sh \n' >"$d/scripts/ci/run-by-js-job.txt"
+expect "a listed path with a space behind it is refused" 1 "$d" "no space around it"
+
+d=$(tree neverrun) || exit 1
+shell_test "$d/fx/test-a.sh" 'node --test a.test.mjs'
+printf 'SKIP_LIST="\nfx/test-a.sh\n"\n' >"$d/scripts/ci/run-shell-tests.sh"
+expect "a shell test the runner always skips starts no file" 0 "$d"
+
+d=$(tree spec) || exit 1
+: >"$d/bn/d.spec.ts"
+job "$d" bun '      - run: bun test bn/d.spec.ts'
+job "$d" two '      - run: bun test bn/d.spec.ts'
+expect "a spec file counts like a test file" 1 "$d" "bun and two"
+
+d=$(tree bare) || exit 1
+job "$d" two '      - working-directory: fx' '        run: node --test --test-reporter=spec'
+expect "a runner with no file starts what it finds below its folder" 1 "$d" "one and two"
+
+d=$(tree subset) || exit 1
+: >"$d/pk/one/src/p.test.ts" && : >"$d/pk/one/src/q.test.ts"
+printf '{"scripts":{"test":"bun test src/p.test.ts"}}\n' >"$d/pk/one/package.json"
+job "$d" packages '    strategy:' '      matrix:' '        include:' '          - pkg: x' '            dir: pk/one' '    steps:' '      - run: npm test'
+shell_test "$d/pk/one/test-q.sh" 'bun test src/q.test.ts'
+printf 'pk/one/test-q.sh\n' >"$d/scripts/ci/run-by-js-job.txt"
+expect "a package's npm test covers only the files it names" 1 "$d" "no job runs pk/one/src/q.test.ts"
 
 d=$(tree twojobs) || exit 1
 job "$d" two '      - run: node --test fx/a.test.mjs'
@@ -143,9 +194,9 @@ expect "a package's own npm test counts" 1 "$d" "packages and two"
 
 expect "this repository starts each test file once" 0 "$REPO"
 
-listed() { "$@" bash "$REPO/scripts/ci/run-shell-tests.sh" --list "$REPO/scripts/state" 2>&1; }
+listed() { "$@" bash "$REPO/scripts/ci/run-shell-tests.sh" --list "$REPO/scripts/state" 2>&1 || echo "LIST-FAILED rc $?"; }
 row() {
-    if grep -q -- "$2" <<<"$3"; then
+    if grep -q -- "$2" <<<"$3" && ! grep -q '^LIST-FAILED' <<<"$3"; then
         PASS=$((PASS + 1)); echo "  PASS: $1"
     else
         FAIL=$((FAIL + 1)); echo "FAIL: $1 -> $(grep -m3 -- state-core <<<"$3")"
