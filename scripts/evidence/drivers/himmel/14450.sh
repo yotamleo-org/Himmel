@@ -44,12 +44,12 @@ grep -Fxq 'ran 0 suites/test-b-reads.sh' "$case_dir/manifest" || fail reader-los
 
 rm -f "$case_dir/manifest"
 repo cleans
-suite a-cleans-up 'echo x > "$R/suites/stray"; : > "$E/wrote"; for _ in $(seq 100); do [ -e "$E/b" ] && break; sleep 0.1; done; sleep 8; rm -f "$R/suites/stray"'
-suite b-fails-beside 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done; rc=0; [ ! -e "$R/suites/stray" ] || rc=1; : > "$E/b"; exit "$rc"'
+suite a-fails-beside 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done; rc=0; [ ! -e "$R/suites/stray" ] || rc=1; : > "$E/failed"; exit "$rc"'
+suite b-cleans-up 'echo x > "$R/suites/stray"; : > "$E/wrote"; for _ in $(seq 100); do [ -e "$E/failed" ] && break; sleep 0.1; done; sleep 8; rm -f "$R/suites/stray"'
 run 3
 echo "a suite fails beside one that wrote and cleaned up: exit $rc"
 [ "$rc" = 2 ] || fail a-failed-result-was-run-away
-grep -q 'suites/test-b-fails-beside.sh was red or a second try' "$case_dir/run.log" || fail stop-does-not-name-the-suite
+grep -q 'suites/test-a-fails-beside.sh was red or a second try' "$case_dir/run.log" || fail stop-does-not-name-the-suite
 echo "the run stops and names the suite that failed"
 
 echo "EVIDENCE-CLAIM holds"
