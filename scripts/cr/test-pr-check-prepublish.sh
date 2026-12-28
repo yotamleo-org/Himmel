@@ -2559,7 +2559,7 @@ case "$*" in "run --mode all "*) ;; *) exit 3 ;; esac
 while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --order) order=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
 echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
-mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
+mkdir "$to" && mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
 cut -f 2 "$jobs" | while read -r name; do
     if [ "$name" = "${MR_RED:-}" ]; then printf '%s\tfail\t1\t1\t-\n' "$name"; else printf '%s\tpass\t0\t1\t-\n' "$name"; fi
 done > "$to/verdicts"
@@ -2608,6 +2608,10 @@ BOAT
     ws_new() { wb_new && printf '%s\trun\t1\n' "$scan" > scripts/ci/final-check-scans.txt && echo work >> scripts/sample/code && commit scan && : > "$LOG"; }
     ws_new && wb_anchored check --tests github && wb_certified && mr_sent 1 && grep -Fxq "sent boat $scan " "$LOG" && wb_only_shellcheck
     wb_row "WS1 GitHub runs the tests: the listed scan is sent to the rented machine before the push"
+    scan=$near
+    ws_new && wb_anchored check --tests github && wb_certified && grep -Fxq "ran boat $near" "$wcert" && mr_verify && [ "$rc" = 0 ]
+    wb_row "WS6 a listed scan the change also selects: certified, and verify accepts it"
+    scan=scripts/sample/test-scan.sh
     ws_new && { MR_RED=$scan wb_anchored check --tests github; [ "$rc" = 1 ]; } && [ ! -e "$wcert" ] && [[ "$out" == *"whole-tree scan without a pass: $scan"* ]]
     wb_row "WS2 a red scan refuses the certificate and is named"
     ws_new && MR_LEFT=off wb_anchored check --tests github && wb_certified && mr_sent 0 && [[ "$out" == *'NOTE scans: not run before the push, no rented machine is set'* ]]
@@ -3010,6 +3014,10 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "LP1 the same with a protected file and a judge's yes"
     lp_change lp1c && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' && lp_ok
     wb_row "LP1 with the setting for the whole last check beside it, the left-out suite still goes only to Boat"
+    lp_change lpws && printf '%s\trun\t1\n' "$near" > scripts/ci/final-check-scans.txt && git add scripts/ci/final-check-scans.txt && git commit -q --amend --no-edit &&
+        head=$(git rev-parse HEAD) && wb_check && wb_certified && [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 2 ] &&
+        grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran boat $near" "$wcert" && pg_verified
+    wb_row "LP a left-out suite and a listed scan in one check: two starts, certified, and verify accepts it"
     lp_change lp2 && echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; echo "expected 3 got 4"; }' > "$HOME/stub/boat.edit" && lp_no "expected 3 got 4"
     wb_row "LP2 the suite is red at Boat: refused, named, and its lines are shown"
     lp_change lp2s && printf '%s\n' 'line_of() { echo "[SKIP] $1 — no tool"; }' 'manifest() { suites | sed "s/^/skip /"; }' > "$HOME/stub/boat.edit" && lp_no "it was skipped there: no tool"

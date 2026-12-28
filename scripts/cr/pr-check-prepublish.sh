@@ -568,8 +568,8 @@ away_red() {
     local suite=$1 reason=$2 log
     echo "suite failed at $place: $suite${reason:+ ($reason)}"
     case "$suite" in
-        *.sh) for log in "$tmp"/away/logs/batch.log "$tmp"/away/logs/daily.log; do [ ! -f "$log" ] || awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
-        *) cat "$tmp/away/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
+        *.sh) for log in "$tmp/${away_dir:-away}"/logs/batch.log "$tmp/${away_dir:-away}"/logs/daily.log; do [ ! -f "$log" ] || awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
+        *) cat "$tmp/${away_dir:-away}/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
     esac
 }
 away() {
@@ -579,7 +579,7 @@ away() {
     [ -s "$tmp/jobs" ] || return 0
     jobs=$(station_runner --print-jobs .) || { suites_why="the runner gave no number of jobs"; order=none; return 1; }
     [ -z "${SUITE_TIMEOUT:-}" ] || caps=(--cap "SUITE_TIMEOUT=$SUITE_TIMEOUT")
-    bash "$client" run --mode all --order "$order" --base "$mb" --head "$tip" --jobs-file "$tmp/jobs" --jobs "$jobs" --js-jobs "$(nonshell_jobs)" --out "$tmp/away" ${caps[@]+"${caps[@]}"} ${hostkey[@]+"${hostkey[@]}"} || rc=$?
+    bash "$client" run --mode all --order "$order" --base "$mb" --head "$tip" --jobs-file "$tmp/jobs" --jobs "$jobs" --js-jobs "$(nonshell_jobs)" --out "$tmp/${away_dir:-away}" ${caps[@]+"${caps[@]}"} ${hostkey[@]+"${hostkey[@]}"} || rc=$?
     case "$rc" in
         0) ;;
         4)
@@ -607,14 +607,14 @@ away() {
             order=none
             return 1 ;;
     esac
-    place=$(cat "$tmp/away/place") && [ -n "$place" ] || return 1
-    if [ "$(cut -f 1 "$tmp/away/verdicts" | sort)" != "$(cut -f 2 "$tmp/jobs" | sort)" ]; then
+    place=$(cat "$tmp/${away_dir:-away}/place") && [ -n "$place" ] || return 1
+    if [ "$(cut -f 1 "$tmp/${away_dir:-away}/verdicts" | sort)" != "$(cut -f 2 "$tmp/jobs" | sort)" ]; then
         suites_why="a sent job has no single answer" suites_fix="rerun check; nothing was run here instead"
         order=none
         return 1
     fi
     [ "$trial" = 0 ] || kept=$common/$store/.logs/$tip
-    if ! { [ ! -L "${kept%/*}" ] && mkdir -p "$kept" && kept="$kept/$(date -u +%Y%m%dT%H%M%SZ).$$" && mkdir "$kept" && rm -f "$tmp/away/answer" && cp -R "$tmp/away/." "$kept/"; }; then
+    if ! { [ ! -L "${kept%/*}" ] && mkdir -p "$kept" && kept="$kept/$(date -u +%Y%m%dT%H%M%SZ).$$" && { [ ! -e "$kept" ] || kept=$kept.2; } && mkdir "$kept" && rm -f "$tmp/${away_dir:-away}/answer" && cp -R "$tmp/${away_dir:-away}/." "$kept/"; }; then
         suites_why="the logs cannot be saved" suites_fix="make room for them and rerun check; nothing was run here instead"
         order=none
         return 1
@@ -625,7 +625,7 @@ away() {
     while IFS=$'\t' read -r suite verdict code _ reason; do
         case "$suite:$verdict" in
             model-replay:*)
-                replay_came "$tmp/away" "$verdict" "$reason"
+                replay_came "$tmp/${away_dir:-away}" "$verdict" "$reason"
                 continue ;;
             fast-local:*)
                 fast_place=$place
@@ -664,13 +664,13 @@ away() {
                 away_red "$suite" "$reason"
                 bad=1 ;;
         esac
-    done < "$tmp/away/verdicts" || return 1
+    done < "$tmp/${away_dir:-away}/verdicts" || return 1
     return "$bad"
 }
 away_fast() {
     local -a into=()
     if [ "$trial" = 1 ]; then into=(--into "$common/$store/.fast"); fi
-    bash "$impact" --fast-local "$mb..$tip" --from-run "$tmp/away/fast" ${into[@]+"${into[@]}"}
+    bash "$impact" --fast-local "$mb..$tip" --from-run "$tmp/${away_dir:-away}/fast" ${into[@]+"${into[@]}"}
 }
 ran_rows() {
     awk -F '\t' -v fast="$fast_place" -v tip="$tip" -v why="$here_reason" '
@@ -697,7 +697,7 @@ ran_rows() {
         "$tmp/before" "$tmp/where" "$tmp/passed" "$tmp/fl" "$tmp/skipped" "$tmp/ci" "$tmp/station" "$tmp/left" "$tmp/impacted" || return 1
     if [ "$docs_status" = skip ]; then echo "ran skip documented-commands no-docs-skills-hooks"
     elif [ -n "$here_reason" ]; then echo "ran here documented-commands $here_reason"
-    else echo "ran $(cat "$tmp/away/place") documented-commands"; fi
+    else echo "ran $(cat "$tmp/${away_dir:-away}/place") documented-commands"; fi
     ran_last
 }
 replay_models() {
@@ -1050,7 +1050,7 @@ ran_rows_github() {
     ran_last
 }
 scan_github() {
-    local order left log=$cert.suites tests_github=0
+    local order left log=$cert.suites cert=$cert tests_github=0 bad=0 away_dir=away-scans
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" && : > "$tmp/station" && : > "$tmp/scans" || return 1
     scan_list || return 1
     [ -s "$tmp/scans" ] || return 0
@@ -1062,12 +1062,16 @@ scan_github() {
         return 0
     fi
     cp "$tmp/scans" "$tmp/local" || return 1
-    away || return 1
+    record_file cr-prepublish-google
+    away_log=$cert
+    away || bad=1
+    [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
     if [ -z "$order" ]; then
         note scans "not run before the push, a path of this change may not be sent; GitHub runs them"
         return 0
     fi
-    scans_passed
+    scans_passed || bad=1
+    return "$bad"
 }
 check_github() {
     local step
