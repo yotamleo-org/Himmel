@@ -537,7 +537,7 @@ rows below use.
 | `codex` (paid, via hermes) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.2-sol via `critics.json` — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
 | `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
-| `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with 272000 as the dispatcher’s effective window unless overridden | codex | calibrated |
+| `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with Codex's own window | codex | calibrated |
 | `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
 | `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
 | `antigravity-t3-creative` — Antigravity T3 creative thread (T3 instance `antigravity_creative`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
@@ -1089,17 +1089,18 @@ an opted-in codex-exec dispatch can do.
 Context mode is chosen **per launch** via `--context 1m|standard`
 (`arm-resume.sh`, and the 7th positional of `headed-arm.sh`). The baseline
 default is **`standard`**; the headed launchers use per-profile defaults,
-including a declared `1m` mode and numeric ceiling, without an
+including a declared `1m` mode, without an
 operator override (no committed profile declares `1m`). A chief launch defaults to `1m`; `chief.sh --context standard`
-or `CHIEF_CONTEXT=standard` in the launching shell opts down to 200000.
+or `CHIEF_CONTEXT=standard` in the launching shell opts down to the standard mode.
+Himmel sets no compaction size: every launch passes `--autocompact auto`, each model
+compacts where its provider says, and nothing of ours compacts, stops or restarts a
+session for its context fill.
 
-`--context` drives two independent levers, because measurement showed one of
-them alone is a no-op on this account:
+`--context` moves only the model id suffix. On a model that takes no suffix, a chief's
+`standard` and `1m` launches are the same:
 
-- `1m` → append `[1m]` to the model id **where the id accepts it**. Explicit
-  operator overrides pass `--autocompact auto`; a headed profile default passes
-  that profile's declared numeric `autocompact` ceiling.
-- `standard` → no suffix, and pass `--autocompact 200000`.
+- `1m` → append `[1m]` to the model id **where the id accepts it**.
+- `standard` → no suffix.
 
 **Method for everything below** (2026-09-07, zero API spend): throwaway sessions
 launched with a per-session `--settings` overlay whose `statusLine` command was
@@ -1107,102 +1108,21 @@ launched with a per-session `--settings` overlay whose `statusLine` command was
 statusline stdin — `model.id`, `model.display_name`, and
 `context_window.context_window_size` — without an API turn.
 
-**Per-profile ceilings.** `plugin-profiles.json` declares
-`contextMode` (`standard` or `1m`) and integer-token `autocompact`;
-`plugin-profiles.mjs <profile> --context` returns those fields separately from
-Claude settings JSON. Absent fields default to `standard` / `200000`, including
-the null `operator` sentinel. Both `headed-arm-worker.sh` and `headed-arm.sh`
-validate this output before launching. A composed list takes the largest
-member ceiling, and `1m` only when a member explicitly declares it.
+**Profiles carry no size.** `plugin-profiles.json` declares only `contextMode`
+(`standard` or `1m`; absent means `standard`), and
+`plugin-profiles.mjs <profile> --context` returns it. No committed profile declares
+`1m`. A size key left in `${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/plugin-profiles.local.json`
+is ignored with a warning.
 
-No committed profile declares `1m`: `design`, its kit add-ons and every other
-profile are `standard` / `200000`. Integer ceilings below
-200000 or above 1000000, malformed fields and unknown profiles refuse; a
-standard profile cannot declare a ceiling above 200000 in `autocompact`. Child autocompact
-inheritance remains **UNMEASURED**: no real session was launched for this audit.
-
-A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
-850000), `sonnetContextGuard` (`compact` or `handoff`) and `sonnetContextShare`. `headed-arm-worker.sh`
-resolves them **once**, and only for the **native lane on a 5.x Sonnet** (matched by id prefix):
-`worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
-at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
-other lane, a pre-5 Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
-no guard, and Opus takes its own fields below. The wrapper hands the value to `headed-arm.sh` in `HEADED_ARM_SONNET_AUTOCOMPACT`
-(same PID pairing as the A/B marker); the renderer never re-derives it from a model string
-the wrapper may have rewritten. `WORKER_SESSION_CONTEXT=1m` drops the profile's ceiling
-and its guard together; an explicit `--context-guard` (including `none`) wins over the
-profile's. The A/B arm needs the plain 200000 ceiling, so it runs on `worker-docs`;
-`gen-briefs.py` refuses an `ab_arm` on a profile that has a Sonnet ceiling, and defaults a
-worker whose Writes are all under `docs/` or `*.md` to `worker-docs`. The `arm-resume.sh`
-successor path does not apply these fields: `arm-resume.sh --tier worker` pins
-`--autocompact 200000` with no guard, so a Sonnet successor runs at 200000.
-
-Three Opus-only fields take the same path for the **native lane on an Opus 5.6 model**
-(matched by id prefix, like the Sonnet fields; operator decision 751): `opusAutocompact`
-(200000 to 850000), `opusContextGuard` and `opusContextShare`. Every `worker-*` profile
-sets 400000 and share 70, a deny at 280000 tokens (`worker-context-guard.md`), with the
-compaction guard (operator decisions 843 and 844). The wrapper hands the value over in
-`HEADED_ARM_OPUS_AUTOCOMPACT`. Another lane, an older Opus, the bare `opus` alias, Fable,
-and the `lane-*`, chief and judge profiles keep today's values. The `design` and
-`design-*` profiles also set 400000 for Opus 5.6 and Sonnet 5.6, with no share and no guard.
-`WORKER_SESSION_CONTEXT=1m` drops the ceiling and guard together, so launch Opus workers
-without it. A requested A/B arm skips the Opus fields and runs at its own ceiling. An
-`arm-resume.sh --tier worker` Opus successor still runs at 200000.
-
-**Tuning these numbers locally.** To try a ceiling without a PR, put the fields in
-`${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/plugin-profiles.local.json` (never committed; absent means the committed values):
-
-```json
-{ "profiles": { "worker-impl": { "sonnetAutocompact": 300000, "opusContextShare": 60 } },
-  "t3RoleLimits": { "claude_worker": 300000 } }
-```
-
-Per profile it takes only `contextMode`, `autocompact`, `sonnetAutocompact`, `opusAutocompact`,
-`sonnetContextShare`, `opusContextShare`, `sonnetContextGuard` and `opusContextGuard`; at the top level only
-`t3RoleLimits`. The merged registry meets the same bounds as `plugin-profiles.json`. A symlink, bad JSON, an
-out-of-range value or any other key (`enable`, `denyTools`, hooks) makes `plugin-profiles.mjs` exit 2 and the
-launch refuse, so a typo never silently falls back. `node scripts/lanes/plugin-profiles.mjs --t3-role-limits`
-prints the effective per-role limits; a reader of the T3 limits goes through it, because reading the JSON file
-directly skips the local file. `.context-defaults-off` still wins: it resolves the
-pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
-
-**Headed and T3 compaction differ.** A headed launch passes the profile's ceiling as `--autocompact`.
-A T3 `claudeAgent_*` instance gets its ceiling from `scripts/t3/provider-instances.sh`, not from
-`--autocompact`: every instance that runs a profile in the registry's `t3ClaudeAutocompact.profiles`
-(`chief`, the `worker-*` profiles, `console-judge`, `lane-impl`, `lane-review`, `maintainer-hooks`)
-gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` in its environment. An operator's own
-value is kept. While `.context-defaults-off` exists the script adds none and removes one equal to the
-window. `design` and every 1m profile are never listed (the registry check refuses them).
-`scripts/t3/compact-thread.sh` also wakes a thread past its role's limit. `scripts/t3/thread-context-table.sh`
-reads those limits from `node scripts/lanes/plugin-profiles.mjs --t3-effective-limits`, so the local
-file applies there too:
-
-- A local `profiles.<name>.autocompact` or `contextMode` changes the limit of `claudeAgent_<name>`
-  threads in the `claude_standard` role only. `"contextMode": "1m"` alone means 1000000.
-- Every other role (`claude_worker`, `chief`, `coordinator`, the Codex, Antigravity and Grok
-  workers) follows `t3RoleLimits` only.
-- `t3RoleLimits.design` is deprecated and unused. The key still validates, and a local file that
-  sets it gets a warning on stderr.
-- A local file that fails validation makes the table exit 2.
-
-| Measured from JSONL, 2026-11-07 (price: estimate, cache read at 0.1 of input) | Opus at 200000 | Sonnet at 450000 |
-|---|---|---|
-| Worker transcripts with a compaction | 191 | 35 |
-| Tokens at first compaction, min / median / max | 162871 / 168413 / 209372 | 302375 / 353109 / 425910 |
-| Calls before it, median | 42 | 164 |
-| Estimated USD to first compaction, median | 3.15 | 8.74 |
-| Estimated USD per worker, median | 10.92 | 9.06 |
-
-The Sonnet column includes compactions that are not at the ceiling. The price of the
-higher ceiling: one Opus call re-reads its context from cache, about 0.07 USD at 168000
-and about 0.28 USD at 700000 on the same estimate. The ceiling is not chosen from this
-table; it is the operator's ruling, and the table states what it costs.
+**No summary size in T3 either.** `scripts/t3/provider-instances.sh` sets none on a
+`claudeAgent_*` instance. Every apply removes 400000, the size earlier runs wrote, from a himmel
+profile's instance, whoever set it; any other number stays.
 
 `WORKER_SESSION_CONTEXT=1m` plus the sanctioned brief line
 `> **Context:** 1m — operator-ruling: <reason>` remains a per-worker override to
 `auto`; a chief needs no override, since it defaults to `1m`. The brief line alone does
 not elevate a standard profile; a bare `WORKER_SESSION_CONTEXT=1m` without it refuses. Launch logs
-record the resolved profile, ceiling and context source; argv must match the
+record the resolved profile and context source; argv must match the
 profile plus the sanctioned override. The older `arm-resume.sh` context API is
 unchanged; the profile defaults here apply to the two headed launchers.
 
@@ -1266,7 +1186,7 @@ adding that telemetry is outside this PR.
 Reproduced twice, the second time with the model passed as a single argv element
 via a wrapper script, so no glob or word-split can explain it. **Fable is the
 only family that refuses the suffix**, in both alias and full-id form — which is
-why a `1m` chief launch gets the `--autocompact` half only, and why the launch log
+why a `1m` chief launch gets no suffix on Fable, and why the launch log
 says so rather than claiming a mode it could not set.
 
 **2026-12-21:** the chief and headed-arm default moved to
@@ -1304,33 +1224,20 @@ A live session launched with a plain `--model claude-opus-5` ninety seconds
 and Claude Code's own `used_percentage` of 8 against ~81.3k tokens of usage —
 8.1% of 1M, not 41% of 200k. **So removing the suffix does not move a session
 off a 1M window on this account.** A `--context standard` that only stripped the
-suffix would be a measured no-op; the `--autocompact` half is what makes it real.
-
-`--autocompact <auto|100k–1M>` does not change `context_window_size` — it changes
-where auto-compaction fires, which is the cost driver actually
-measured (turns above 200k). It is **accepted by the CLI; the threshold is not
-observable pre-prompt** — the statusline payload carries no autocompact field, so
-do not claim a stronger verification than that.
+suffix is a measured no-op.
 
 ### Subagents inherit — there is no per-subagent control
 
 The Agent tool's `model` parameter takes `sonnet|opus|haiku|fable` only. It
 selects a tier; it cannot select a context mode. **A subagent inherits the parent
 session's WINDOW** — a measured 1M chief's `general-purpose` Sonnet
-child peaking at 966,764 tokens, far past any 200k ceiling. Be precise about
-which half is inherited, because `--context` sets two different things: the
-window, and the autocompact threshold. Only the window is measured here, and on
-this account the window is 1M everywhere — the table above shows
-`--autocompact 200000` leaving `context_window_size` at 1000000, so there is no
-such thing as a "200k worker" on this station, only a worker that compacts earlier.
-**Whether a child inherits the parent's `--autocompact` threshold was NOT
-measured** — do not assume a `standard` worker makes its children compact early.
+child peaked at 966,764 tokens.
 **No per-subagent control exists — choose at the worker's launch.**
 
 | lane | default mode | override |
 |---|---|---|
 | chief launch (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker launch | profile default (`design` and `design-*` on a native Opus 5.6 or Sonnet 5.6: `standard` / 400000; Sonnet 5.6 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.6 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
+| headed worker / worker launch | profile `contextMode` (`standard` unless declared) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
 | subagent of either | inherits the parent | none — set it on the parent's launch |
 
 Given that, the chief-side mitigation is a lean parent (the
@@ -1339,13 +1246,13 @@ does not reach subagents, since they carry no `-n` name.
 
 ### The worker launcher pins the default, it does not just document it
 
-Workers were already pinned to the standard (200k-autocompact) context mode by
+Workers were already pinned to the standard context mode by
 the table above — but the fact lived only in prose, one convention every
 ad-hoc chief-kit copy of the worker launcher had to remember correctly.
 `scripts/handover/chief-kit/headed-arm-worker.sh` makes it structural: a thin
-wrapper around `headed-arm.sh` whose resolved worker launch must carry the
-cost-driving `--autocompact 200000` pair. `WORKER_SESSION_CONTEXT=1m` now refuses with
-exit 2 instead of weakening the worker ceiling; absence of a `[1m]` model suffix
+wrapper around `headed-arm.sh` whose resolved worker launch must be a
+standard-context one. `WORKER_SESSION_CONTEXT=1m` now refuses with
+exit 2; absence of a `[1m]` model suffix
 is not equivalent because Fable-family launches can strip that suffix while
 still receiving `--autocompact auto`. Scheduled workers opt into the same
 guard with `arm-resume.sh --tier worker`; `--tier worker --context 1m` refuses before
@@ -1368,34 +1275,17 @@ unchanged; it exports `CHIEF_CONTEXT=1m` in its own process (after the
 env scrub already ran, so that scrub's own logic is untouched) so
 `headed-arm.sh`'s independent `CHIEF_CONTEXT`-gate — a file this ticket does
 not edit — passes for that one exec, and it switches the internal
-`HEADED_ARM_REQUIRED_AUTOCOMPACT` argv-verify value from the standard `200000`
-to the resolved `auto`. The launch log and the `--dry-run` report both record
+`HEADED_ARM_REQUIRED_AUTOCOMPACT` argv-verify value to the resolved `auto`. The launch log and the `--dry-run` report both record
 `context=1m (operator-ruling)` plus the reason text.
 
-**Worker checkpoint or handover is at 75% of the worker's `--autocompact` ceiling
-(150,000 input tokens of the 200k pin), with that ceiling as the backstop,
-when the launch turns the guard on.** Measured 2026-09-27..10-03 over 399
-workers: 349 compacted, 309 of those still reached WRAPPED after their last
-compaction, and every compaction fired between 157k and 176k. The earlier 60%
-hand-off only added relaunches. A later change moved to 65% (27k of headroom),
-which stopped every opus worker at 13% fill; a further change set 75% (150k), 7k
-before the earliest compaction, and made the guard off by default. The share is
-of the ceiling, not the window: an opus worker reports a 1,000,000-token window,
-so the 200k ceiling is 20% fill and the threshold 15%.
-`guard-worker-context-handoff.sh` enforces it in two modes chosen at launch with
-`--context-guard`: `compact` (commit, push, a `CHECKPOINT <sha> pushed` bullet,
-then compact and carry on) and `handoff` (a RESUME brief, then stop). Reference:
-[`worker-context-guard.md`](worker-context-guard.md). The absolute turn count is
-`message.usage.input_tokens + cache_read_input_tokens +
-cache_creation_input_tokens` from the last assistant message in that session's
-own transcript; it excludes output tokens and is not cumulative spend.
-`scripts/context-fill.sh` prints that count alongside fill, keeps `--percent`
-as the bare integer compatibility surface, and interprets `--warn-at 1..100`
-as percent versus values above 100 as token counts. A worker runs the
-context-fill probe after every completed step
-(`docs/handover/worker-sections/context-guard.md`). The
-handover skill's generic task template still checks `--warn-at 45`; it serves
-general handover sessions, not workers.
+**No worker hands off or checkpoints for its size.** A worker compacts at its
+provider's summary point and carries on; the restore gate
+([`worker-context-guard.md`](worker-context-guard.md)) gives it its brief back.
+`scripts/context-fill.sh` prints the fill and the last turn's input tokens
+(`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`, without
+output tokens), keeps `--percent` as the bare integer, and reads `--warn-at 1..100`
+as percent and values above 100 as tokens. A warning is a reminder to write a
+summary page; it refuses nothing.
 
 ### Fleet-size cap — a provisional 4, grounded in the incident
 

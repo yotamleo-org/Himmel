@@ -931,7 +931,7 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | clean | `.claude/commands/clean.md` | yes | yes | manual-only |
 | clean-garden | `.claude/commands/clean_garden.md` | yes | yes |  |
 | clip-relevance-weekly | `.claude/commands/clip-relevance-weekly.md` | yes | no | an operator job; manual-only |
-| context-hop | `.claude/commands/context-hop.md` | no | no | claude-only (claude-session): relaunches a Claude Code session near its context limit; manual-only |
+| context-hop | `.claude/commands/context-hop.md` | no | no | claude-only (claude-session): relaunches a Claude Code session with its state kept; manual-only |
 | cr-learnings-refresh | `.claude/commands/cr-learnings-refresh.md` | yes | no | an operator job; manual-only |
 | cr-scores | `.claude/commands/cr-scores.md` | yes | yes |  |
 | cr-tune | `.claude/commands/cr-tune.md` | yes | no | an operator job; manual-only |
