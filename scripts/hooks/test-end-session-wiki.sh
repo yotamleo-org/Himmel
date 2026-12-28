@@ -39,7 +39,7 @@ SETSIDSHIM
     export PATH="$SETSID_SHIM_DIR:$PATH"
 fi
 
-unset CLAUDE_END_SESSION_WIKI
+unset CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR
 FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
@@ -62,7 +62,7 @@ run_hook() {
         "$sb/transcript.jsonl" "${3:-$sb/proj}" "${2:-SessionEnd}")
     printf '%s' "$payload" | \
         env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
-            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" \
+            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="${RUN_PROJECT:-$sb/proj}" \
         bash "$HOOK"
     echo "$?"
 }
@@ -1142,13 +1142,23 @@ else
 fi
 
 check_mode() {
-    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" sb project actual
+    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" start="${7:-proj}" sb project actual
     sb="$(make_sandbox)"
-    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at"
+    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at" "$sb/$start"
     project="$(cd "$sb/proj" && pwd -P)"
     case "$list" in
         chosen) list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
         mixed) list="$(jq -cn --arg p "$project" '{opt_in:[$p,42]}')" ;;
+        parent) list="$(jq -cn --arg p "${project%/proj}" '{opt_in:[$p]}')" ;;
+        tilde)
+            mv "$sb/proj" "$sb/home/proj"
+            ln -s "$sb/home/proj" "$sb/proj"
+            list='{"opt_in":["/elsewhere","~/proj"]}' ;;
+        relative) list="$(jq -cn --arg p "$project" '{opt_in:[$p,"proj"]}')" ;;
+        conf)
+            mkdir -p "$sb/home/.himmel"
+            printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' > "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
         alias)
             mv "$sb/proj" "$sb/real"
             ln -s "$sb/real" "$sb/proj"
@@ -1159,7 +1169,7 @@ check_mode() {
     if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
     (
         if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
-        run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
+        RUN_PROJECT="$sb/$start" run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
     )
     actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
     if [ "$actual" = "$expected" ]; then pass "$label"; else fail "$label: expected [$expected], got [$actual]"; fi
@@ -1181,6 +1191,15 @@ for mode in opt_in optin "opt in"; do
 done
 check_mode "opt-in leaves out a session outside the chosen project" opt-in chosen - "" proj-copy
 check_mode "opt-in captures a session below the chosen project" opt-in chosen - vault proj/sub
+check_mode "opt-in captures a session started in a subfolder of a chosen project" opt-in chosen - vault proj/sub proj/sub
+check_mode "opt-in captures a session started below a listed parent folder" opt-in parent - vault proj proj
+check_mode "a veto in the project holds for a start in a subfolder" opt-in chosen '{"enabled":false}' "" proj/sub proj/sub
+check_mode "a subfolder start uses the project's configured vault" opt-in chosen vault other proj/sub proj/sub
+check_mode "opt-in leaves out a start in a folder with the same beginning" opt-in chosen - "" proj-copy proj-copy
+check_mode "opt-in reads a ~/ line beside other lines" opt-in tilde - vault
+check_mode "opt-in rejects a relative entry even with a match" opt-in relative - ""
+check_mode "opt-in from himmel.conf alone leaves an unlisted project out" - conf - ""
+check_mode "the process env wins over himmel.conf" 1 conf - vault
 check_mode "1 keeps the default capture" 1 - - vault
 check_mode "an unknown value captures nothing" opt-inn - - ""
 
