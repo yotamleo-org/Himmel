@@ -97,7 +97,12 @@ _qmd_sqlite_binding_ok() {
   local probe probe_out
   _QMD_BINDING_PROBE_ERR=""
   command -v node >/dev/null 2>&1 || return 0
-  probe="$(_qmd_fork_dir)/.himmel-binding-probe.cjs"
+  probe="$(_qmd_fork_dir)"
+  if [ -f "$probe/bun.lock" ] && [ ! -f "$probe/package-lock.json" ] && command -v bun >/dev/null 2>&1 \
+     && ! node -e 'process.exit(process.versions.node.split(".")[0] >= 22 ? 0 : 1)' >/dev/null 2>&1; then
+    return 0
+  fi
+  probe="$probe/.himmel-binding-probe.cjs"
   printf "new (require('better-sqlite3'))(':memory:');\nconsole.log('qmd-binding-ok');\n" > "$probe" 2>/dev/null || return 1
   probe_out="$(node "$probe" 2>&1)"
   rm -f -- "$probe"

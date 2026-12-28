@@ -926,6 +926,13 @@ wire_qmd_boot_unit() {
     || printf '  WARNING: qmd boot unit install failed — continuing. Retry: bash %q --install-boot-unit\n' "$ensure" >&2
 }
 
+start_qmd_server() {
+  local ensure="$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"
+  [[ -f "$ensure" ]] || return 0
+  bash "$ensure" \
+    || printf '  WARNING: the qmd server did not start — the next Claude session tries again. By hand: bash %q\n' "$ensure" >&2
+}
+
 wire_qmd_core() {
   if [[ "${BUN_AVAILABLE:-1}" -eq 0 ]]; then
     echo "──── Skipping qmd wiring (bun not found) ────"
@@ -968,6 +975,7 @@ wire_qmd_core() {
     printf 'DRY: bash %q --install-boot-unit (Linux systemd user, unless qmd is switched off)\n' "$HIMMEL_ROOT/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"  # t13b-ok: dry-run text naming the install script, starts nothing
   elif has_qmd; then
     wire_qmd_boot_unit
+    start_qmd_server
   fi
 }
 
