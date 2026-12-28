@@ -124,6 +124,21 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
   A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+- **Brief a guard reviewer on what the ticket names**: "does it close what the
+  ticket names, with no regression?" Other spellings are LISTED as residual, not
+  hunted as findings. A spelling that still does the very operation the ticket
+  names, or gets past the guard the change adds, is a finding, not a residual.
+  Check that a reviewer's example threat exists in this repo at all.
+- **For a PR on this harness repo, `write-verdict.sh` takes no `--repo`.** With
+  `--repo <own-slug>` the record lands in a different bucket than the one the
+  own-repo gates read, so they report no signed judge GO although the file
+  exists; `--repo` is only for an adopted repo's PR. When a gate says a verdict
+  is missing, check first which bucket it reads. A judge that ruled on the whole
+  pull request leaves `delta-from:` and `delta-scope:` lines out of hand-written
+  verdict evidence: `go.sh --trust-reviewed` refuses a record that has them (exit
+  5), so one written so by mistake is rewritten under the same qid. A judge that
+  read only a part must write them, and `go.sh` then refuses that record as merge
+  trust.
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,
@@ -188,10 +203,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
   the last real judge and the delta stays cumulative. `go.sh --trust-reviewed` re-runs the
   classifier and the merge proof whenever a head's only GO is a no-op and refuses (exit 10) unless both
-  hold; `merge-on-green.sh` asks again at the merge (exit 17). A record with no `delta-main:` line is from
+  hold; `merge-on-green.sh` asks again at the merge (exit 17). The merge command also refuses when the merged main commit is not in the base GitHub names for the pull request, or when that base cannot be read or is not held here (`git fetch origin`); `go.sh` and `write-verdict.sh` do not ask. A record with no `delta-main:` line is from
   before this rule and no longer carries. A no-op never stands in for the critics: `review-round.sh judge-go`
   refuses it. "is not a clean merge of main" on a head that is one means `origin/main` here is old: run
-  `git fetch origin`.
+  `git fetch origin`. When only conflict-free merges of `origin/main` separate a head from the judged one,
+  main changed none of the branch's files and the judged GO is from a strong-class judge,
+  `go.sh --trust-reviewed` writes the no-op itself. The judged record's `repeat-ruling:`, pushback and
+  deferral lines do not count at that head.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
   `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and

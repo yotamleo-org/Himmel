@@ -295,7 +295,7 @@ test("Configure shows which agents use a setting and when the preview takes effe
   await page.locator('button.tile[data-tile="scope"]').click();
   const scope = page.locator("#tile-scope"), plugins = scope.locator(".setrow").filter({ hasText: "Plugin set" }).first();
   await plugins.locator('button[data-target="lean"]').click();
-  await expect(plugins.locator(".plan")).toContainText("dry-run");
+  await expect(plugins.locator(".plan")).toContainText("dry-run · nothing has changed");
   await show(page, plugins, "plugins");
   const effect = "the next Claude Code session (Claude Code only)";
   expect.soft(await plugins.locator(":scope > .ro").first().innerText()).toContain(effect);
