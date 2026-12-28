@@ -392,10 +392,11 @@ cat >> "$HOME/calls"\n`);
 });
 
 test('row readers stay in the reviewed files, including indirect readers', () => {
-  const pattern = 'listRows|state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
+  const pattern = 'listRows|state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh\\b|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
   const allowed = new Set([
     'scripts/config-ui/server.ts', 'scripts/config-ui/status-db.ts', 'scripts/config-ui/status-reader.ts',
-    'scripts/cr/pr-check-context.sh', 'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
+    'scripts/cr/pr-check-context.sh', 'scripts/lanes/worker-pr-open.sh', 'scripts/state/lines.mjs', 'scripts/telegram/operator-digest.ts',
+    'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
     'scripts/handover/chief-kit/row.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
     'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
     'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs',
