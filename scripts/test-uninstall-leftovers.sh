@@ -33,6 +33,9 @@ own_leftovers() {
   : > "$HOME/.himmel/cache/agy-skills/pin/SKILL.md"
   : > "$HOME/.himmel/cache/bank-monitor.state"
   : > "$HOME/.local/state/himmel/bash-ast-timeouts.log"
+  mkdir -p "$HOME/.local/state/himmel/bus"
+  printf 'abc\n' > "$HOME/.himmel/state/marketplace-built-tree"
+  printf 'abc\n' > "$HOME/.himmel/state/jira_cli-built-tree"
 }
 
 new_case
@@ -47,6 +50,8 @@ if install_and_uninstall own_leftovers; then
   gone "a: the empty cache folder is removed" "$HOME/.himmel/cache"
   gone "a: the empty lock folder is removed" "$HOME/.himmel/state/config-audit/locks"
   gone "a: the timeout log and its folder are removed" "$HOME/.local/state/himmel"
+  gone "a: the update stamp of the marketplace is removed" "$HOME/.himmel/state/marketplace-built-tree"
+  gone "a: the update stamp of the jira tool is removed" "$HOME/.himmel/state/jira_cli-built-tree"
   gone "a: the empty scratch folder is removed" "$HOME/himmel_tmp"
   if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
     ok "a: the shared caches are named with the command that clears them"

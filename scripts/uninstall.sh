@@ -311,6 +311,7 @@ _ix_hcache=$(m_index himmel-cache) || exit 2
 _ix_tlog=$(m_index hook-timeout-log) || exit 2
 _ix_calocks=$(m_index config-audit-locks) || exit 2
 _ix_htmp=$(m_index himmel-tmp) || exit 2
+_ix_stamps=$(m_index update-built-stamps) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -2966,7 +2967,10 @@ else
   _tlog="$(m_path "$_ix_tlog")"
   [ -z "${XDG_STATE_HOME:-}" ] || _tlog="$XDG_STATE_HOME/himmel/bash-ast-timeouts.log"
   remove_own_file "$_tlog"
+  remove_if_empty "${_tlog%/*}/bus"
   remove_if_empty "${_tlog%/*}"
+  _stamps="$(m_path "$_ix_stamps")"
+  for _stamp in "${_stamps%/*}"/*-built-tree; do remove_own_file "$_stamp"; done
   remove_if_empty "$(m_path "$_ix_calocks")"
   remove_if_empty "$(m_path "$_ix_htmp")"
 
