@@ -96,8 +96,7 @@ carry="$(
         root="$GO_TMP/mfroot-${head:0:8}"
         VPR=91 verdict "$root" qa "**GO** for head \`$j\`." "$KP-1-judge-qa" || exit 2
         rc=0
-        said="$(cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$head" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$head" 2>&1)" || rc=$?
-        [ "$head" = "$own" ] || [ "$rc" -eq 0 ] || printf '%s\n' "$said" | tail -n 3 | cut -c1-200 >&2
+        (cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$head" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$head") >/dev/null 2>&1 || rc=$?
         printf '%s:%s ' "$rc" "$(find "$root" -name 'delta-noop-*' | grep -c .)"
     done
 )" || setup_error "merge-forward fixture"
