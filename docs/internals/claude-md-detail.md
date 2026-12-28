@@ -186,8 +186,8 @@ automatically.
 
 ### Project engineering defaults
 
-Prove a new Himmel mechanism end to end and check its value and cost before
-building further. Reserve the highest-capability tier for the hard judgment call.
+Prove a new mechanism once, live and from end to end, before you build on it.
+Check its value and cost before building further. Reserve the highest-capability tier for the hard judgment call.
 Use a suitable lower tier to coordinate routine operations, ingests and bulk triage.
 
 <!-- mem:e9c0126c43f0 -->
@@ -206,7 +206,9 @@ examples:
 Three kinds of text, told apart by how they reached you:
 
 - **Hard.** An `[enforced]` rule: a hook or gate holds it, whatever the prose says.
-  A hook or gate that looks wrong is reported, never worked around.
+  A hook or gate that looks wrong is reported, never worked around. To repair a check,
+  first show that it is wrong, then show that the real problem is still refused.
+  Never quiet it to get green.
 - **Escalation.** A rule you were loaded with and nothing enforces: a `CLAUDE.md`,
   your brief and its preface, a skill or command you run with its reference files,
   and the docs those point to for detail. A brief, preface, skill, command or
