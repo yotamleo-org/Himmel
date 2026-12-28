@@ -433,14 +433,14 @@ drift_file() {
 }
 
 step_ticket_drift() {
-    local repo="$1" id=ticket_drift secs=180 out rc file sum n age drift
+    local repo="$1" id=ticket_drift secs=300 out rc file sum n age drift
     drift=(bash "$repo/scripts/handover/chief-kit/status-drift.sh")
     [ -z "${PULSE_DRIFT:-}" ] || drift=("$PULSE_DRIFT")
     daily_due "$id" || return 0
     if [ -z "${PULSE_DRIFT:-}" ] && [ ! -f "$(jira_copy_dir "$repo")/.cursor.json" ]; then step_skip "$id" "no-copy"; return 0; fi
     daily_fits "$id" "$secs" || return 0
     file="$(drift_file "$repo")"
-    out="$("$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
+    out="$(TICKET_STATUS_DRIFT_BUDGET=$((secs - 30)) "$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
     if [ "$rc" -ne 0 ] || ! [[ "${out##*$'\n'}" =~ ^sdrift=[0-9]+:[^[:space:]]+$ ]]; then
         daily_unknown "$id" "the drift check did not finish, rc=$rc $(printf '%s\n' "$out" | grep '^HEALTH ' | tail -n 1 | cut -d'|' -f1)"
         return 0
