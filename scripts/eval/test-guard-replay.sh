@@ -52,6 +52,16 @@ check "a call from a removed worktree replays in a worktree" 'grep -q "\"cwd\":\
 check "the build prints no command" '! grep -qE "forbidden-word |made-up-dir|example.invalid" <<<"$SAID"'
 check "only the owner reads the corpus" '[ -z "$(find "$OUT" -perm /077)" ]'
 
+if command -v gitleaks >/dev/null 2>&1; then
+    ODD="q7Zk2Xv9Lm4Pd8Rt1Wc6Hn3Bs5Jf0Gy"
+    printf '%s\n' "{\"ts\":\"2026-12-20T10:00:00.000Z\",\"v\":1,\"origin\":\"production\",\"event\":\"PreToolUse\",\"session\":\"s2\",\"callId\":\"g1\",\"members\":[{\"member\":\"word-guard.sh\",\"outcome\":\"deny\"}]}" >"$TMP/leak-runs.jsonl"
+    printf '%s\n' "{\"cwd\":\"$REPO\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"g1\",\"name\":\"Bash\",\"input\":{\"command\":\"oldtoken='$ODD'\"}}]}}" >"$CLAUDE/projects/p/s2.jsonl"
+    SAID="$(node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/leak-runs.jsonl" --now 2026-12-21T00:00:00Z --out "$TMP/leak" 2>&1)"; RC=$?
+    check "a value only gitleaks knows is not copied" '[ "$RC" -eq 0 ] && grep -q "left out for secrets 1" <<<"$SAID" && ! grep -rq "$ODD" "$TMP/leak"'
+else
+    echo "SKIP gitleaks row: gitleaks not on PATH"
+fi
+
 build --out "$REPO/corpus" >/dev/null 2>&1; RC=$?
 check "a corpus inside a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corpus" ]'
 ln -s "$REPO" "$TMP/link"

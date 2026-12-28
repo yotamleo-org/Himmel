@@ -136,6 +136,17 @@ export function secretIds(calls) {
   return bad;
 }
 
+export function gitleaksIds(calls) {
+  const texts = [...calls].flatMap(([, call]) => stringsOf(call.input));
+  const scan = spawnSync('gitleaks', ['stdin', '--no-banner', '--log-level', 'error', '--report-format', 'json', '--report-path', '-', '--exit-code', '7'],
+    { cwd: sep, input: texts.join('\n'), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (scan.error?.code === 'ENOENT') return null;
+  if (scan.status !== 0 && scan.status !== 7) throw new Error(`gitleaks failed (exit ${scan.status}); no corpus written`);
+  const values = [...new Set(JSON.parse(scan.stdout || '[]').map((f) => f.Secret))];
+  if (scan.status === 7 && !values.every(Boolean)) throw new Error('gitleaks named no value; no corpus written');
+  return new Set([...calls].filter(([, call]) => stringsOf(call.input).some((s) => values.some((v) => s.includes(v)))).map(([id]) => id));
+}
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function mapStrings(value, fn) {
@@ -181,7 +192,8 @@ function build(opt, env) {
   const claudeDir = opt['claude-dir'] ?? env.CLAUDE_CONFIG_DIR ?? join(home, '.claude');
   const wanted = new Map([...denied, ...allowed]);
   const calls = readInputs(new Set([...wanted.values()].map((c) => c.session)), wanted, claudeDir);
-  const secret = secretIds(calls);
+  const secret = secretIds(calls), leaks = gitleaksIds(calls);
+  for (const id of leaks ?? []) secret.add(id);
 
   const guards = new Map(), clean = [], seen = new Set();
   const add = (list, key, row) => {
@@ -210,6 +222,7 @@ function build(opt, env) {
   const count = (map, test) => [...map.keys()].filter(test).length;
   const summary = {
     ...window,
+    secret_rules: leaks ? ['secret-scan', 'gitleaks'] : ['secret-scan'],
     refused_calls: denied.size,
     refused_without_transcript: count(denied, (id) => !calls.has(id)),
     refused_left_out_secret: count(denied, (id) => secret.has(id)),
@@ -221,6 +234,7 @@ function build(opt, env) {
   console.log(`guard-replay corpus ${window.firstDay} to ${window.lastDay} in ${out}`);
   console.log(`refused calls ${summary.refused_calls}: without transcript ${summary.refused_without_transcript}, left out for secrets ${summary.refused_left_out_secret}`);
   console.log(`allowed sample ${summary.allowed_sample}: left out for secrets ${summary.allowed_left_out_secret}`);
+  console.log(`secret rules: ${summary.secret_rules.join(', ')}`);
   for (const [name, n] of Object.entries(summary.guards)) console.log(`  ${name}\t${n}`);
   return 0;
 }
