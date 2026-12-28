@@ -695,7 +695,7 @@ else
 fi
 
 if sed -n '/^   - 3\.2 /,/^   - 3\.5 /p' "$CLAUDE_DRIVER" | tr '\n' ' ' | tr -s ' ' |
-    grep -Ei 'below round 4 on a CI trust path, fix Suggestions.*review-round\.sh defer' >/dev/null; then
+    grep -Ei 'below round 4 on a CI trust path, fix Suggestions.*review-round\.sh defer. when step 4\.9 applies' >/dev/null; then
     pass "step 3.2 names the trust-path exception before directing workers to defer"
 else
     fail "step 3.2 must distinguish trust-path fixes below round 4 from step 4.9 deferral"

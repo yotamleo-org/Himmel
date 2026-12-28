@@ -47,8 +47,8 @@ Signs that the rounds have converged:
   threads as tracked. If the guarded failure is cheap and loud, prefer best effort
   plus a comment naming the ceiling.
 - A re-raise of an already deferred finding is not new information.
-- On a converged panel, defer when a push would discard a finished review, and fix
-  when the push is free.
+- On a converged panel, defer when a push would discard a finished review. Fix when
+  the push is free: inside a commit the round already needs.
 
 ## Past the cap
 
@@ -56,7 +56,9 @@ A chief's message alone does not let a worker clear the marker at a new head (ex
 14, no critic responded). Either a signed judge GO rules on that exact head, or the
 chief grants a round in the same turn (below) and the worker then runs one scoped
 delta `/pr-check`. After the cap the default ruling is to ship the reviewed head and
-defer the finding, unless the delta fixes a CI red.
+defer the finding, unless the delta fixes a CI red. The default does not cover an
+in-scope Critical or Important finding or one in the version's priority pool: those
+are fixed.
 
 ## Guard and hook PRs
 
