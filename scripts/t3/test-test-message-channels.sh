@@ -51,5 +51,5 @@ for mode in "" --count --list; do
     if [ "$rc" = 2 ]; then ok "a failed search is no zero count (${mode:-check})"; else bad "failed search ${mode:-check} rc=$rc ($out)"; fi
 done
 
-echo "message-channels self-test:$PASS passed, $FAIL failed"
+echo "message-channels self-test: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

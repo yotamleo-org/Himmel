@@ -16,7 +16,8 @@ case "$1 $2" in
   "thread start")
       if [ -f "$STUB_DIR/no-start" ]; then echo "error: no server"; exit 3; fi
       case "$*" in *" --provider "*" --model "*) ;; *) echo "Pass modelSelection: the project has no default model."; exit 1 ;; esac
-      echo "thr-1" ;;
+      echo "thr-1"
+      if [ -f "$STUB_DIR/noisy-start" ]; then echo "warning: slow server" >&2; fi ;;
   "thread settle") [ ! -f "$STUB_DIR/no-settle" ] ;;
   "thread show")
       if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"
@@ -69,6 +70,11 @@ run_case "empty history: an empty file does not match a missing message" \
 PATH="$T/nosha:$PATH" run_case "empty hash: a failing sha256sum is no match" \
     '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"other text"}]}' \
     1 "ROUNDTRIP fail no hash"
+touch "$T/noisy-start"
+run_case "noisy start: a warning on stderr is not taken for the thread id" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' \
+    0 "ROUNDTRIP ok sha=$SHA"
+rm -f "$T/noisy-start"
 
 rm -f "$T/sent"
 touch "$T/no-start"
@@ -85,7 +91,7 @@ touch "$T/no-settle"
 rm -f "$T/sent"
 printf '%s\n' '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' > "$T/show-after.json"
 err="$(bash "$RT" --send-real 'touch "$STUB_DIR/sent"' "$T/msg" 2>&1 >/dev/null)"; rc=$?
-if [ "$rc" = 0 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported"; else bad "failed settle (rc=$rc err=$err)"; fi
+if [ "$rc" = 1 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported and fails the run";else bad "failed settle (rc=$rc err=$err)"; fi
 rm -f "$T/no-settle"
 
 touch "$T/busy"
@@ -107,7 +113,7 @@ for before in 'warning: slow server' '{"thread":{"latestRunId":null},"messages":
 done
 
 : > "$T/calls"
-bash "$RT" "true" "$T/msg" >/dev/null 2>&1; rc=$?
+bash "$RT" --send "true" "$T/msg" >/dev/null 2>&1; rc=$?
 if [ "$rc" = 2 ] && [ ! -s "$T/calls" ]; then ok "without --send-real no T3 command runs"; else bad "no switch (rc=$rc calls=$(cat "$T/calls"))"; fi
 
 : > "$T/calls"

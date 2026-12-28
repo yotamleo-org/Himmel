@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: t3-roundtrip-vm.sh --send-real <sender command> <msg-file>  (--send-real: really message this computer's T3)
 # Starts a throwaway thread, runs the sender with RT_THREAD and RT_MSG exported,
-# checks the newest user message is the file's bytes and a run started, then settles it.
+# checks the newest user message is the file's bytes and a run started, then settles it (rc 1 if it cannot).
 set -u
 
 usage() { echo "usage: t3-roundtrip-vm.sh --send-real <sender command> <msg-file>  (end the file without a line break: T3 drops a final one)" >&2; exit 2; }
@@ -19,10 +19,10 @@ run_id() { jq -r '.thread.latestRunId // ""' <<<"$1"; }
 sha_of() { sha256sum | cut -d' ' -f1; }
 newest_user_text() { jq -j '[.messages[] | select(.role == "user")] | last | .text // error("no user message")' <<<"$1"; }
 
-STARTED="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" --provider claudeAgent --model claude-haiku-5-5 2>&1)" || { rc=$?; printf '%s\n' "$STARTED" >&2; fail "thread start exited $rc"; }
+STARTED="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" --provider claudeAgent --model claude-haiku-5-5)" || { rc=$?; printf '%s\n' "$STARTED" >&2; fail "thread start exited $rc"; }
 ID="$(tail -n 1 <<<"$STARTED")"
 [ -n "$ID" ] || fail "no thread id from thread start"
-settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || echo "thread $ID was not settled" >&2; }
+settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || { echo "thread $ID was not settled" >&2; exit 1; }; }
 trap settle EXIT
 waited=0
 while :; do
