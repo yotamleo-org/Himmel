@@ -399,7 +399,7 @@ test('row readers stay in the reviewed files, including indirect readers', () =>
     'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
     'scripts/handover/chief-kit/row.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
     'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
-    'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs',
+    'scripts/state/chief-order.mjs', 'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs',
     'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
     'scripts/state/state-ledger.sh', 'scripts/verify/live-target.mjs',
   ]);
