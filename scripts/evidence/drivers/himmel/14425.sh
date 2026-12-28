@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the test runner plans to run both hermes test suites and the reasons table names neither, so GitHub runs them
 # verify: fix
+# mutate: scripts/ci/run-shell-tests.sh::sort "$suites_raw" > "$suites_file"
 # not-shown: the two suites running green, and a hosted CI run
 set -u
 
