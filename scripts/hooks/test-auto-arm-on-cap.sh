@@ -1181,5 +1181,19 @@ assert_file "armed relaunch arms the terminal resume" present "$ARM_LOG"
 rm -f "$ARM_LOG"
 
 echo
+echo "Test: a T3 ask appended beside mine does not take my turn"
+R="$TMP/rival"
+printf 'ask\nask\n' > "$R.asks"
+rc=0
+(
+    eval "$(sed -n '/^t3_note_ask() {/,/^}/p' "$HOOK")"
+    set -T
+    trap 'case $BASH_COMMAND in "IFS= read"*) echo rival >> "$R.asks"; trap - DEBUG ;; esac' DEBUG
+    t3_note_ask "$R"
+) || rc=$?
+assert_grep "the rival ask landed before the count" "rival" "$R.asks"
+assert_rc "T3 third ask survives a rival appended beside it" 0 "$rc"
+
+echo
 echo "Results: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
