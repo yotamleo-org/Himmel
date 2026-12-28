@@ -190,7 +190,7 @@ _mba_pr_branch() {
 }
 
 _mba_branch_owner() {
-    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd lane key="" key_re name_re by_key=""
+    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd lane lower="" key_re name_re by_key="" found
     # shellcheck source=scripts/lib/handover-path.sh
     [ -n "$root" ] || root=$( . "$_MBA_LIB_DIR/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null ) || root=""
     if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
@@ -199,19 +199,20 @@ _mba_branch_owner() {
     fi
     [ -n "$branch" ] && command -v jq >/dev/null 2>&1 || return 1
     want="${branch//\//+}"
-    key_re='(^|[^a-z0-9])([a-z]+-[0-9]+)'
     name_re='^([a-z]+-[0-9]+)-n[0-9]+[a-z]*-t3-'
-    [[ $(printf '%s' "$branch" | tr '[:upper:]' '[:lower:]') =~ $key_re ]] && key="${BASH_REMATCH[2]}"
+    lower=$(printf '%s' "$branch" | tr '[:upper:]' '[:lower:]')
     # shellcheck disable=SC2012  # manifest names are chief console names (alnum, - and _), never odd bytes
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         while IFS=$'\t' read -r lane doc; do
-            [ -r "$doc" ] || continue
-            if ! cwd=$(grep -m1 '^resume_cwd:' "$doc" 2>/dev/null); then
-                if [ -z "$by_key" ] && [ -n "$key" ] && [ "$lane" = t3 ] \
-                    && [[ $(printf '%s' "${doc##*/}" | tr '[:upper:]' '[:lower:]') =~ $name_re ]] \
-                    && [ "${BASH_REMATCH[1]}" = "$key" ]; then
-                    by_key="$f"
+            [ -f "$doc" ] && [ -r "$doc" ] || continue
+            found=0
+            cwd=$(grep -m1 '^resume_cwd:' "$doc" 2>/dev/null) || found=$?
+            if [ "$found" != 0 ]; then
+                if [ "$found" = 1 ] && [ -z "$by_key" ] && [ "$lane" = t3 ] \
+                    && [[ $(printf '%s' "${doc##*/}" | tr '[:upper:]' '[:lower:]') =~ $name_re ]]; then
+                    key_re="(^|[^a-z0-9])${BASH_REMATCH[1]}(\$|[^a-z0-9])"
+                    [[ $lower =~ $key_re ]] && by_key="$f"
                 fi
                 continue
             fi
@@ -220,7 +221,7 @@ _mba_branch_owner() {
             f="${f##*/}"
             printf '%s\n' "${f%.fleet.json}"
             return 0
-        done < <(jq -r '(.workers // .legs // [])[]? | select((.doc // "") != "") | "\(.lane // "-")\t\(.doc)"' "$f" 2>/dev/null)
+        done < <(jq -r '(.workers // .legs // [])[]? | select((.doc // "") != "") | "\(if (.lane // "") == "" then "-" else .lane end)\t\(.doc)"' "$f" 2>/dev/null)
     done < <(ls -t "$root"/*.fleet.json "$root"/*/*.fleet.json "$root"/*/*/*.fleet.json 2>/dev/null | head -30)
     [ -n "$by_key" ] || return 1
     by_key="${by_key##*/}"

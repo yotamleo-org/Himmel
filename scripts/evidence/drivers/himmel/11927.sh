@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a merge block on a T3 worker's PR, whose brief has no resume_cwd, reaches the chief whose manifest lists a brief for the branch's ticket, not the newest chief.
 # verify: fix
-# mutate: scripts/lib/merge-block-alert.sh::key="${BASH_REMATCH[2]}"
+# mutate: scripts/lib/merge-block-alert.sh::[[ $lower =~ $key_re ]] && by_key="$f"
 set -u
 # not-shown: a real GitHub block, a real chief process or a brief written by a live relay-bind.sh run (https://github.com/yotamleo-org/Himmel)
 
@@ -41,7 +41,8 @@ env -u HIMMEL_CONSOLE_NAME -u HIMMEL_CONSOLE_LEG HIMMEL_TEST_FIXTURE=1 \
     MERGE_BLOCK_ALERT_CMD="$tmp/sender" MERGE_BLOCK_ALERT_PR_BRANCH_CMD="$tmp/branch" \
     MERGE_BLOCK_ALERT_HANDOVER_DIR="$tmp/handovers" MERGE_BLOCK_ALERT_DIR="$tmp/sentinels" \
     MERGE_WATCH_ALERT_BRIDGE_ROOT="$tmp/bridge" CLAUDE_SESSIONS_PROC="$tmp/proc" CLAUDE_SESSIONS_PGREP="$tmp/pgrep" \
-    bash -c '. "$0/scripts/lib/merge-block-alert.sh"; merge_block_alert octo/demo 42 aaaaaaaaaaaa rule' "$repo" 2>"$tmp/err"
+    bash -c '. "$0/scripts/lib/merge-block-alert.sh"; merge_block_alert octo/demo 42 aaaaaaaaaaaa rule' "$repo" 2>"$tmp/err" \
+    || { echo "EVIDENCE-CLAIM fails: the alert call exited non-zero"; exit 1; }
 grep 'route=' "$tmp/err"
 
 got="$(grep -c MERGE-BLOCKED "$b/ownerchief.md") $(grep -c MERGE-BLOCKED "$b/newerchief.md")"
