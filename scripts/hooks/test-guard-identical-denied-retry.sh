@@ -208,8 +208,10 @@ expect_deny "a real refusal that quotes a no-answer line further down still coun
 f="$TMP/hq2.jsonl"; : >"$f"
 for k in 1 2; do dn "$f" 'PreToolUse:Bash hook error: [echo timed out; blocking because onFailure is "block"]: block-x.sh: DENIED'; done
 run "$f" "$C"; expect_deny "a real refusal whose command holds a no-answer sentence still counts: DENIED"
-twice hq3 'run-hook-with-bash: DENY guard-readiness-tools.sh (bad answer) — readiness guard left its allow/deny protocol; failing closed.'
-expect_deny "a readiness fault still counts: DENIED"
+twice hq3 'run-hook-with-bash: DENY guard-readiness-tools.sh (output on exit 0) — readiness guard left its allow/deny protocol; failing closed.'
+expect_deny "a readiness guard that ended cleanly outside its protocol still counts: DENIED"
+twice hq5 'run-hook-with-bash: DENY guard-readiness-tools.sh (rc=1) — readiness guard left its allow/deny protocol; failing closed.'
+expect_allow "a crashed readiness guard (rc=1) is not counted: allowed"
 twice hq4 'block-x.sh: DENIED - run-node.sh: node was not found'
 expect_deny "a no-answer sentence later on the first line still counts: DENIED"
 

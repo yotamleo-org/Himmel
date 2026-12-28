@@ -18,13 +18,13 @@
 # identical-retry meaning is denial_list() there. A result that is NOT a denial means
 # the command ran, so it resets the count. Deny when the count is 2 or more.
 #
-# NO-VERDICT: an auto mode result that begins "The server-side auto mode
-# classifier gave no verdict" is a transient failure of the check, not a judgment, and
-# tells the session to reissue the call exactly. It is neutral: it neither adds to the
-# count nor resets it (the command was never judged and never ran). The check keys on that
-# one fixed classifier sentence, not on shell text. If the classifier wording changes, the
-# result is judged by the denial rules above, exactly as before this fix: the guard is
-# no worse than it was, and every other fail-open rule below still holds.
+# NO-VERDICT: two results judged nothing: auto mode's "The server-side auto mode
+# classifier gave no verdict", and a PreToolUse refusal whose first line, after the
+# harness's prefix, is a fixed "no answer" text of the harness, run-node.sh or
+# run-hook-with-bash.js (judged_nothing below; a new such text belongs there). Each is
+# neutral: it neither adds to the count nor resets it, so the same call can be sent
+# again. Only those fixed texts are matched; any other wording is judged by the denial
+# rules above.
 #
 # FAIL-OPEN: it runs on every Bash call and may only ever deny the precisely detected
 # third identical command. Missing jq, an empty or unparseable payload, a missing or
