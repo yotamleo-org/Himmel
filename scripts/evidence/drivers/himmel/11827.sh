@@ -10,13 +10,16 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 command -v node >/dev/null 2>&1 || { echo "setup: node is required" >&2; exit 2; }
 
-version=$(node -p 'require("./marketplace/plugins/himmel-ops/.claude-plugin/plugin.json").version || ""') || fail "plugin.json does not load"
-node -e 'const v = /^(\d+)\.(\d+)\.(\d+)$/.exec(process.argv[1]); process.exit(v && (v[1] - 0 || v[2] - 4 || v[3] - 316) >= 0 ? 0 : 1)' "$version" \
-    || fail "himmel-ops version is '$version', not 0.4.316 or later"
+version=$(node -e '
+    const {version} = require("./marketplace/plugins/himmel-ops/.claude-plugin/plugin.json");
+    const v = typeof version === "string" && /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+    if (!v || (v[1] - 0 || v[2] - 4 || v[3] - 316) < 0) process.exit(1);
+    console.log(version);
+') || fail "himmel-ops needs a valid manifest version of 0.4.316 or later"
 echo "1. himmel-ops $version"
 
-# shellcheck disable=SC2016  # the backticks are literal catalog text
-grep '^| `himmel-ops` |' docs/tooling-catalog.md | grep -qF "version \`$version\`" || fail "the tooling catalog does not list $version"
+row=$(grep "^| \`himmel-ops\` |" docs/tooling-catalog.md) || fail "missing himmel-ops catalog row"
+grep -qF "version \`$version\`" <<< "$row" || fail "the tooling catalog does not list $version"
 echo "2. the tooling catalog lists $version"
 
 node -e 'const p = require("./marketplace/.claude-plugin/marketplace.json").plugins.filter(x => x.name === "himmel-ops"); process.exit(p.length === 1 && p[0].source === "./plugins/himmel-ops" && (p[0].version === undefined || p[0].version === process.argv[1]) ? 0 : 1)' "$version" \
