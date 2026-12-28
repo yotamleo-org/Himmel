@@ -410,6 +410,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qm
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|bash scripts/graphify/graph-choices-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
@@ -2886,17 +2887,20 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0
+    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
         k="${line%%=*}"; n="${line#*=}"
         case "$n" in ''|*[!0-9]*) continue ;; esac
         [ "$n" -gt 0 ] || continue
+        case "$k" in hook-crash|hook-timeout) hooks=$((hooks + n)) ;; esac
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
         emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+    elif [ "$hooks" -gt 2 ]; then
+        emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
         emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
     else
@@ -3358,6 +3362,16 @@ check_c91_api_policy_refusals() {
     . "$SELF_DIR/lib/llm-backend.sh"
     local dir rec rows="" recent kind n repo
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local und="$dir/undelivered.jsonl" lost
+    if [ -e "$und" ] || [ -L "$und" ]; then
+        if [ ! -f "$und" ] || [ ! -r "$und" ] || ! lost="$(jq -Rr --argjson now "$(date +%s)" 'fromjson? | select(type == "object" and (.ts | type) == "number" and .ts >= ($now - 604800) and .ts <= $now)
+            | (.why // "") | tostring | gsub("[\r\n]+"; " ") | if . == "" then "unknown" else . end' "$und" 2>/dev/null)"; then
+            emit INFO C91-api-alert-undelivered "the undelivered paid-account warning record cannot be read ($und) -- not checked"
+        elif [ -n "$lost" ]; then
+            emit WARN C91-api-alert-undelivered "$(grep -c . <<<"$lost") paid-account warning(s) not delivered in the last 7 days, latest: $(tail -n 1 <<<"$lost")" \
+                "check the Telegram sender, then move $und aside (records older than 7 days stop counting on their own)"
+        fi
+    fi
     rec="$dir/policy-refusals.jsonl"
     if [ -e "$rec" ] || [ -L "$rec" ]; then
         if [ ! -f "$rec" ] || [ ! -r "$rec" ]; then
@@ -5314,21 +5328,46 @@ check_c104_agy_profiles() {
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
-    local names rc p out first
+    local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+    local names entries rc p out first shared=no
     [ -f "$prog" ] || return 0
-    [ -d "$root" ] || return 0
+    if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
+        { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
+            grep -qF '# BEGIN HIMMEL CODEX ROLE SKILLS' "$base/config.toml" 2>/dev/null; }; then
+        shared=yes
+    fi
+    entries='{}'
+    if [ -e "$settings" ] || [ -L "$settings" ]; then
+        if [ ! -f "$settings" ] || ! entries="$(jq -ces 'select(length == 1) | .[0] | objects | [.providerInstances // {} | to_entries[] |
+            select(.value.driver == "codex" and (.key | startswith("codex_"))) |
+            {key, value: ([.value.config.homePath, .value.config.shadowHomePath] |
+                any(type == "string" and length > 0))}] | from_entries' "$settings" 2>/dev/null)"; then
+            emit WARN C107-codex-profiles "cannot read or parse T3 settings: $settings"
+            return 0
+        fi
+    fi
+    [ "$shared" = yes ] || [ "$entries" != '{}' ] || [ -d "$root" ] || return 0
     names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
-        [ -d "$root/$p" ] || continue
+        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
+            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            false) ;;
+            *)
+                if [ -d "$root/$p" ]; then
+                    emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
+                fi
+                [ "$shared" = yes ] || continue ;;
+        esac
         out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="${out%%$'\n'*}"
+        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
+        first="${first:-${out%%$'\n'*}}"
         case "$rc" in
-            0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
-            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update" ;;
+            0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
+            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
@@ -6421,6 +6460,7 @@ run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

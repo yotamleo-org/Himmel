@@ -45,6 +45,9 @@ make_vault() {
         printf -- '---\ndate: 2026-05-25\n---\n\n## Actions from clips\n'
         printf -- '- [ ] do thing (from [[Clippings/2026-05/%s]])\n' "$ID"
         printf -- '- see [[Clippings/2026-05/%s.md|alias]]\n' "$ID"
+        printf -- '- heading [[Clippings/2026-05/%s#Heading]]\n' "$ID"
+        printf -- '- plain md [[Clippings/2026-05/%s.md]]\n' "$ID"
+        printf -- '- md heading [[Clippings/2026-05/%s.md#Heading]]\n' "$ID"
         printf -- '- sibling [[Clippings/2026-05/%s-extra]]\n' "$ID"
     } > "$v/50-Journal/Daily/2026-05-25.md"
 }
@@ -98,10 +101,13 @@ assert "evidence_origin cleared at the commit point" "no" "$(grep -q '^evidence_
 DN="$V/50-Journal/Daily/2026-05-25.md"
 assert "plain backref rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID]]" "$DN" && echo yes || echo no)"
 assert ".md alias form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md|alias]]" "$DN" && echo yes || echo no)"
+assert "#heading form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID#Heading]]" "$DN" && echo yes || echo no)"
+assert "plain .md form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md]]" "$DN" && echo yes || echo no)"
+assert ".md#heading form rewritten" "yes" "$(grep -qF "[[Clippings/_evidence/$ID.md#Heading]]" "$DN" && echo yes || echo no)"
 assert "prefix sibling untouched" "yes" "$(grep -qF "[[Clippings/2026-05/$ID-extra]]" "$DN" && echo yes || echo no)"
 assert "self-ref remapped in the moved clip" "yes" "$(grep -qF "[[Clippings/_evidence/$ID]]" "$DEST" && echo yes || echo no)"
-case "$out" in *"3 links rewritten"*) r=ok ;; *) r="$out" ;; esac
-assert "reports the rewritten-link count (daily x2 + self-ref)" "ok" "$r"
+case "$out" in *" 6 links rewritten"*) r=ok ;; *) r="$out" ;; esac
+assert "reports the rewritten-link count (daily x5 + self-ref)" "ok" "$r"
 fm_end=$(awk 'NR>1 && /^---[[:space:]]*$/ {print NR; exit}' "$DEST")
 tags_line=$(grep -n '^tags:' "$DEST" | cut -d: -f1)
 proc_line=$(grep -n '^processed: true$' "$DEST" | cut -d: -f1)
@@ -277,6 +283,59 @@ print(("kept" if "CONCURRENT" in t else "lost"), ("rewritten" if "[[Clippings/_e
 PY
 )"
 assert "concurrent edit kept and link rewritten" "kept rewritten" "$r"
+
+run_move() {
+    python3 - "$TOOL" "$1" "$2" "${3:-}" <<'PY'
+import errno, importlib.util, sys
+spec = importlib.util.spec_from_file_location("tmp_mod", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+if sys.argv[4] == "nolink":
+    def refused(*a, **k):
+        raise OSError(errno.EPERM, "no hard links here")
+    m.os.link = refused
+print(m.move(sys.argv[2], sys.argv[3]))
+PY
+}
+
+echo "Test 21: move() on two names of one file drops the inbox name and keeps the clip"
+V="$TMP/v21"; mkdir -p "$V/_evidence"
+printf 'payload\n' > "$V/half.md"
+ln "$V/half.md" "$V/_evidence/half.md"
+assert "the link pair exists" "yes" "$([ "$V/half.md" -ef "$V/_evidence/half.md" ] && echo yes || echo no)"
+assert "interrupted link pair is finished" "None" "$(run_move "$V/half.md" "$V/_evidence/half.md")"
+assert "inbox name gone" "no" "$([ -e "$V/half.md" ] && echo yes || echo no)"
+assert "evidence copy keeps its content" "payload" "$(cat "$V/_evidence/half.md")"
+assert "a clip already at its destination is a no-op" "None" "$(run_move "$V/_evidence/half.md" "$V/_evidence/half.md")"
+assert "the no-op keeps the clip" "payload" "$(cat "$V/_evidence/half.md")"
+
+echo "Test 22: move() never unlinks the clip behind a symlink at the destination"
+V="$TMP/v22"; mkdir -p "$V/_evidence"
+printf 'realdata\n' > "$V/s.md"
+ln -s "$V/s.md" "$V/_evidence/s.md"
+ln_rc=$?
+case "${OSTYPE:-}" in msys*|cygwin*) ;; *) assert "ln -s runs" "0" "$ln_rc" ;; esac
+if [ -L "$V/_evidence/s.md" ]; then
+    assert "symlink to the clip is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
+    assert "the real file is kept" "realdata" "$(cat "$V/s.md")"
+    ln "$V/s.md" "$V/other-name.md"
+    assert "the second name is a hard link" "yes" "$([ "$V/s.md" -ef "$V/other-name.md" ] && echo yes || echo no)"
+    assert "symlink plus an unrelated hard link is refused" "ALIAS-STUCK" "$(run_move "$V/s.md" "$V/_evidence/s.md")"
+    assert "the real file is kept beside the hard link" "realdata" "$(cat "$V/s.md")"
+else
+    echo "  SKIP  this host made a copy, not a symlink"
+fi
+
+echo "Test 23: move() without hard links falls back to mv and still refuses a collision"
+V="$TMP/v23"; mkdir -p "$V/_evidence"
+printf 'clipdata\n' > "$V/a.md"
+assert "free destination: moved" "None" "$(run_move "$V/a.md" "$V/_evidence/a.md" nolink)"
+assert "the clip arrived" "clipdata" "$(cat "$V/_evidence/a.md")"
+assert "the inbox copy is gone" "no" "$([ -e "$V/a.md" ] && echo yes || echo no)"
+printf 'incumbent\n' > "$V/_evidence/b.md"
+printf 'challenger\n' > "$V/b.md"
+assert "occupied destination: collision" "COLLISION" "$(run_move "$V/b.md" "$V/_evidence/b.md" nolink)"
+assert "the incumbent is kept" "incumbent" "$(cat "$V/_evidence/b.md")"
+assert "the challenger stays in the inbox" "challenger" "$(cat "$V/b.md")"
 
 echo ""
 echo "Results: $pass passed, $fail failed"
