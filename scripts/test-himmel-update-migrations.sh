@@ -477,6 +477,10 @@ case "$ENV_STUB_MODE" in
         echo "env migration for fixture/.env (key names only):"
         echo "  OTHER_APP  unowned  stays"
         echo "nothing to move: every key stays in .env." ;;
+    quote)
+        echo "  OTHER_APP  unowned  stays"
+        echo "migrate-env: WARN the quote opened at line 3 of fixture/.env never closes"
+        echo "nothing to move: every key stays in .env." ;;
     move)
         echo "env migration for fixture/.env (key names only):"
         echo "  STUB_OWNED_KEY  behaviour  → himmel.conf"
@@ -508,6 +512,10 @@ assert_eq 'env: the update never runs the scrub' "--dry-run --env $ROOT/.env" "$
 env_case none --check
 has_out 'env: nothing to move reads up-to-date' 'env_migration +up-to-date'
 lacks_out 'env: nothing to move prints no plan' 'OTHER_APP'
+env_case quote --check
+has_out 'env: an unclosed quote is still warned when nothing moves' 'WARN the quote opened at line 3'
+has_out 'env: an unclosed quote alone reads up-to-date' 'env_migration +up-to-date'
+lacks_out 'env: the warning comes without the plan' 'OTHER_APP'
 env_case move --check
 has_out 'env: an owned key to move reads pending' 'env_migration +pending'
 has_out 'env: an owned key to move prints the plan' 'STUB_OWNED_KEY'
