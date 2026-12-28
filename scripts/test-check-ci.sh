@@ -96,6 +96,7 @@ if [ -z "$STUBDIR" ] || [ ! -d "$STUBDIR" ]; then echo "FATAL: no stub dir"; exi
 export READY_CHECK_FAIL_LEDGER="$STUBDIR/ci-failures.jsonl"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci.sh — checks behavior via GH_STUB_MODE, probe/watch/
 # api/review/comment counters via GH_STUB_COUNT / GH_STUB_WATCH / GH_STUB_API /
 # GH_STUB_STATUSES / GH_STUB_REVIEWS / GH_STUB_FRESHNESS_READS /
