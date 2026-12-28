@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
 # scripts/cr/outside-security-audit.sh --pr <n> --head <40-hex sha> [--target <dir>]
-#
-# Stage 2 of the staged path for an unlisted outside author's PR (the outside-PR spec, section 6.3):
-# reads the PR's diff as text, runs five hard checks on it and one codex critic call under the
-# outside-security perspective, and writes one `security-audit` row for that exact head. Nothing
-# from the PR's tree is run, sourced or checked out: the diff and the blobs are read with git
-# diff --no-ext-diff --no-textconv and git cat-file, and only jq and grep parse them.
-#
 # Exit: 0 a row was written, whatever its verdict; prints `outside-audit: <verdict> <report>`.
 #       2 a usage error, a non-anchor copy, or the PR is not OPEN, not outside, or not at <head> (the fetch included).
 #       6 stage 1 is incomplete at <head> (a CodeRabbit failure or error, CI, or a lint-surface path;
@@ -14,11 +7,6 @@
 #       7 no verdict: the size cap, an empty diff, a critic exit other than 0 or 4, no registry row,
 #         no new score row, a trust_path_check refusal, or a record that could not be written.
 #       8 the head is already audited (a fail row, or an ok row under the current perspective).
-# Every non-zero exit writes no row. There is no verdict argument and no override flag. The anchor
-# is the repo two directories above this file, and it runs only when HIMMEL_REPO names that same
-# primary checkout (a .git directory, so never a linked worktree); HIMMEL_REPO does not move the
-# anchor, it must equal it, and no environment variable moves the cap or the ledger. The target
-# (default the cwd's top level) gives the PR's origin, gh slug and the CR ledger outside_audit_passed reads.
 set -uo pipefail
 usage() { echo "usage: outside-security-audit.sh --pr <pr-number> --head <40-hex sha> [--target <dir>]" >&2; exit 2; }
 { [ "$#" -eq 4 ] || { [ "$#" -eq 6 ] && [ "$5" = --target ] && [ -n "$6" ]; }; } && [ "$1" = --pr ] && [ "$3" = --head ] || usage

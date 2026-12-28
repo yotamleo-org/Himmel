@@ -1,31 +1,7 @@
 #!/usr/bin/env bash
-# scripts/cr/handover-bridge.sh -- reads the CR ledger for one
-# --head and drives BOTH handover bridges (scripts/handover/append-cr-findings.sh
-# for reviewer-notes.md, scripts/handover/append-cr-bugs.sh for bugs.md)
-# without ever putting reviewer-authored text (a finding title, a symptom)
-# through a shell string. /pr-check steps 4.6/4.7 used to substitute that text
-# straight into a shell fence as a quoted literal; a CodeRabbit finding title
-# containing an apostrophe broke out of the surrounding quotes and could
-# execute. This closes the class at its root: the node block below reads the
-# ledger and calls each bridge via child_process.execFileSync, which spawns
-# the child directly from an argv array -- argv is inert, never re-parsed by a
-# shell, so no escaping rule is needed and none is invented. Neither bridge
-# script needed to change.
-#
 # Usage:
 #   handover-bridge.sh --head <sha> --branch <branch> \
 #       [--notes <path>] [--bugs <path>] [--date <YYYY-MM-DD>] [--pr <n>]
-#
-# --head/--branch are REQUIRED and are never re-derived from git here (the
-# caller pins the SHA the ledger review actually certifies, not live HEAD).
-# At least one of --notes/--bugs is required; each half runs
-# independently of the other (only --notes given -> only reviewer-notes.md is
-# touched, and vice versa).
-#
-# Best-effort, matching append-cr-bugs.sh's own posture: steps 4.6/4.7 must
-# never block the /pr-check gate, so this always exits 0 once arguments parse
-# -- a missing/empty ledger, a node failure, or a bridge failure is reported
-# on stderr and skipped, never fatal. Only an ARGUMENT error exits 2.
 set -uo pipefail
 
 head="" branch="" notes="" bugs="" date_="" pr=""

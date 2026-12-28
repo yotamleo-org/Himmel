@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # file-deferred-issues — check that low-severity CR text findings are in the CR ledger.
 #
-# It files nothing and prints no finding text, in any tracker mode: no ticket,
-# issue, comment or PR-body list.
-#
-# Input (--input file, or `-` for stdin): lines tagged NIT, LOW, SUGGESTION,
-# IMPROVEMENT or DEFERRED in the shape
-#     path/to/file.ext:LINE: <SEVERITY>: <problem>. <fix>.
-# (bullets and backticks are stripped), and the critic panel's
-# `## Suggestions (N found)` + `- [id]: text [path:line]` items. Important and
-# Critical items are not read: they block through the ledger already.
-#
-#   --import   record each unique finding the ledger does not hold yet as a row
-#              (model review-toolkit, id from the file anchor and claim).
-#   default    every finding must match a ledger identity on the branch whose
-#              verdict is fixed, disproved or deferred.
-#
 # Exit codes:
 #     0 — completed
 #     1 — usage / input error
