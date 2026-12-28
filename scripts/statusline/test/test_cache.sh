@@ -143,9 +143,9 @@ assert_eq "haiku 5.5 tier follows the call's prompt size" "$read_savings_rate" "
 unset current
 
 get_model_savings_rate "claude-sonnet-4-6"
-assert_eq "an old model has no row: model_rate_known" "$model_rate_known" "0"
-assert_eq "an old model has no row: read_savings_rate" "$read_savings_rate" "0.00000000"
-assert_eq "an old model has no row: write_overhead_rate" "$write_overhead_rate" "0.00000000"
+assert_eq "sonnet 4.6 model_rate_known" "$model_rate_known" "1"
+assert_eq "sonnet 4.6 read_savings_rate" "$read_savings_rate" "0.00000270"
+assert_eq "sonnet 4.6 write_overhead_rate" "$write_overhead_rate" "0.00000300"
 
 get_model_savings_rate "gpt-5.5"
 assert_eq "gpt-5 has no row: model_rate_known" "$model_rate_known" "0"
