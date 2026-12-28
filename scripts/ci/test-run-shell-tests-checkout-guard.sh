@@ -83,6 +83,22 @@ run 1 "$GUARD"
 ended "G3 a checkout that cannot be put back stops the run" 2
 says "G3 the stop says why" "cannot be put back"
 
+repo linked
+suite a-links 'mv "$R" "$R.moved" && ln -s "$R.moved" "$R"'
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G7 a checkout swapped for a link stops the run" 2
+says "G7 the stop says why" "cannot be put back"
+
+repo once
+suite a-writes-once 'if [ ! -e "$E/ran" ]; then : > "$E/ran"; '"$writes"'; fi; : > "$E/wrote"'
+suite b-waits 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done'
+commit
+run 3 "$GUARD"
+ended "G8 a write that no suite repeats alone stops the run" 2
+says "G8 the stop says why" "no suite repeated it alone"
+
 repo off
 suite a-writes "$writes"
 suite b-reads "$clean"

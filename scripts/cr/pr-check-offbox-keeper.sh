@@ -374,6 +374,7 @@ job() {
         end_all
         if ! wrote=$(guard check); then
             guard restore >/dev/null || : >"$own/broken"
+            printf '%s\n' "$wrote" >>"$own/rewrote"
             printf '\nthis test wrote into the checkout, so its result is void: %s\n' "${wrote//$'\n'/ }" >>"$log"
             [ "$rc" != 0 ] || rc=125
         fi
@@ -470,8 +471,7 @@ wave() {
 js_clean="" js_wrote=""
 ! guard check >/dev/null || js_clean=1
 wave "$js_jobs"
-if [ -n "$js_clean" ] && ! guard check >/dev/null; then
-    js_wrote=1
+if [ -n "$js_clean" ] && ! js_wrote=$(guard check); then
     guard restore >/dev/null || : >"$own/broken"
 fi
 if [ -n "$js_wrote" ] && [ -s "$own/js" ] && [ ! -e "$own/broken" ]; then
@@ -483,6 +483,9 @@ if [ -n "$js_wrote" ] && [ -s "$own/js" ] && [ ! -e "$own/broken" ]; then
     one_at_a_time=1
     wave 1
     one_at_a_time=0
+    while IFS= read -r path; do
+        grep -qxF -e "$path" "$own/rewrote" 2>/dev/null || echo 'a write no test repeated alone' >"$own/broken"
+    done <<<"$js_wrote"
 fi
 
 if [ -n "$(names fast)" ]; then
@@ -524,7 +527,8 @@ else
 fi
 if [ -e "$own/broken" ]; then
     after=none
-    [ "$(cat "$own/frame/changed")" != '[]' ] || echo '["it could not be put back"]' >"$own/frame/changed"
+    [ "$(cat "$own/frame/changed")" != '[]' ] ||
+        jq -cn --arg why "$(cat "$own/broken")" '[if $why == "" then "it could not be put back" else $why end]' >"$own/frame/changed"
 fi
 
 file_row() {

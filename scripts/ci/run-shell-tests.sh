@@ -2032,7 +2032,7 @@ stop_on_fail="${SUITE_STOP_ON_FAIL:-}"
 unset SUITE_STOP_ON_FAIL
 checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
 unset SUITE_CHECKOUT_GUARD
-_guard_on=0 _guard_wrote=0 _guard_pending=0
+_guard_on=0 _guard_wrote=0 _guard_pending=0 _guard_seen=$'\n'
 _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=()
 stopped=0
 stopped_suites=""
@@ -2958,6 +2958,7 @@ _guard_suite() {
   found=$(_guard check) && return 0
   _guard_put_back "$suite"
   _guard_wrote=1
+  _guard_seen+="$found"$'\n'
   printf '[CHECKOUT] %s — wrote into the checkout (%s); its result is void, and the checkout is put back\n' "$suite" "${found//$'\n'/ }" | tee -a "$log"
   [ "$rc" -ne 0 ] || rc=1
 }
@@ -2967,9 +2968,13 @@ _guard_hold() {
 _guard_settle() {
   [ "$_guard_pending" -eq 1 ] || return 0
   _lanes_drain
-  local _s="$suite" _r="$relpath" _k="$suite_key" _m="${mf_rel:-}" _a="${suite_alone:-0}" _i
+  local _s="$suite" _r="$relpath" _k="$suite_key" _m="${mf_rel:-}" _a="${suite_alone:-0}" _i _wave _p
+  _wave=$(_guard check) || [ $? -eq 1 ] || {
+    echo "run-shell-tests.sh: the checkout cannot be read after the suites that ran at once — refusing to run more suites" >&2
+    exit 2
+  }
   _guard_put_back "the suites that ran at once"
-  _guard_pending=0
+  _guard_pending=0 _guard_seen=$'\n'
   echo "[CHECKOUT] a suite wrote into the checkout; the ${#_gs_suite[@]} whose results were not yet in run again, one at a time"
   for (( _i = 0; _i < ${#_gs_suite[@]}; _i++ )); do
     suite="${_gs_suite[_i]}" relpath="${_gs_rel[_i]}" suite_key="${_gs_key[_i]}" mf_rel="${_gs_mf[_i]}" suite_alone=0
@@ -2988,6 +2993,12 @@ _guard_settle() {
       _suite_account
     fi
   done
+  while IFS= read -r _p; do
+    [ -z "$_p" ] || [[ $_guard_seen == *$'\n'"$_p"$'\n'* ]] || {
+      echo "run-shell-tests.sh: $_p was written and no suite repeated it alone — refusing to run more suites" >&2
+      exit 2
+    }
+  done <<< "$_wave"
   _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=()
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m" suite_alone="$_a"
 }

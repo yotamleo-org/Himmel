@@ -10,6 +10,7 @@ g() { git -C "$dir" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 repos_left() { find "$dir" -mindepth 2 -name .git -prune "$@"; }
 check() {
     local head branch status found
+    [ ! -L "$dir" ] || { echo "a link in its place"; return 1; }
     head=$(g rev-parse --verify HEAD) && status=$(g status --porcelain --untracked-files=all) && found=$(repos_left -print) || return 2
     branch=$(g symbolic-ref --short -q HEAD) || branch=""
     if [ "$head" = "$commit" ] && [ "$branch" = offbox ] && [ -z "$status$found" ]; then return 0; fi
