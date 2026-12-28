@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish-graph-channel.sh — publish one himmel graph (graph.json, GRAPH_REPORT.md, manifest.json, built_at_commit) as one orphan commit on the graph-data branch that adopters fetch in himmel-update.sh.
+# publish-graph-channel.sh — publish one himmel graph (graph.json, GRAPH_REPORT.md without its community member rows, manifest.json, built_at_commit) as one orphan commit on the graph-data branch that adopters fetch in himmel-update.sh.
 # Refuses an unpublishable graph or a gitleaks/host-path hit and pushes nothing when the tree matches the tip; every failure raises a cadence alert (graph-channel-publish).
 # Usage: publish-graph-channel.sh --src <graphify-out dir> --repo <checkout> [--remote <name|url>] [--log <path>]; exit 0 ok, 1 usage, 2 unpublishable, 3 scan hit, 4 scan failed, 5 git/push failed.
 set -uo pipefail
@@ -65,6 +65,11 @@ body = json.dumps(json.loads(raw), ensure_ascii=raw.isascii(), separators=(",", 
 with open(sys.argv[1], "wb") as out:
     out.write(body + (b"\n" if raw.endswith(b"\n") else b""))' "$STAGE/graph.json" \
     || refuse 2 "graph.json could not be written without blanks"
+python3 -c 'import re,sys
+raw = open(sys.argv[1], "rb").read()
+with open(sys.argv[1], "wb") as out:
+    out.write(re.sub(rb"(?m)^Nodes \([0-9]+\):.*\n?", b"", raw))' "$STAGE/GRAPH_REPORT.md" \
+    || refuse 2 "GRAPH_REPORT.md could not be written without its community member rows"
 
 for f in $FILES built_at_commit; do
     size="$(wc -c < "$STAGE/$f")" || refuse 5 "could not read the size of $f"

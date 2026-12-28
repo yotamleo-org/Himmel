@@ -10,6 +10,7 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 PUBLISH="$HERE/publish-graph-channel.sh"
 
 command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"; exit 0; }
+REAL_GITLEAKS="$(command -v gitleaks || true)"
 
 unset BRANCH_NAME_OK PUSH_FOREIGN_REF_OK SKIP_CR PRE_COMMIT PRE_COMMIT_REMOTE_BRANCH PRE_COMMIT_TO_REF PRE_COMMIT_FROM_REF
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
@@ -343,6 +344,28 @@ check_eq "a refused push exits 5" 5 "$PUB_RC"
 check_has "the alert says no refusal line was recognised" "no refusal line recognised" "$(alerts)"
 check_lacks "the alert claims no cause" "the tip moved" "$(alerts)"
 check_lacks "the alert does not repeat the unrecognised text" "unrecognisable" "$(alerts)"
+
+echo "member rows leave the published report, and the real scan still refuses a key elsewhere"
+cp "$TMP/shim.saved" "$SHIM"
+if [ -n "$REAL_GITLEAKS" ]; then
+    VALUE="$(python3 -c 'import base64,hashlib; print(base64.b32encode(hashlib.sha256(b"neighbour").digest()).decode()[:24])')"
+    printf '# GRAPH_REPORT\n### Community 0 - "x"\nNodes (2): judge_token_name, %s\n' "$VALUE" > "$SRC/GRAPH_REPORT.md"
+    cp "$SRC/GRAPH_REPORT.md" "$TMP/report.before"
+    GRAPH_CHANNEL_GITLEAKS="$REAL_GITLEAKS" run_publish
+    check_eq "two neighbouring names that read as a key publish rc 0" 0 "$PUB_RC"
+    check_eq "the published report has no member row" $'# GRAPH_REPORT\n### Community 0 - "x"' "$(git -C "$BARE" cat-file blob refs/heads/graph-data:GRAPH_REPORT.md)"
+    if cmp -s "$SRC/GRAPH_REPORT.md" "$TMP/report.before"; then ok "the source report is left as it was"; else bad "the publisher rewrote the source report"; fi
+    KEY_TIP="$(tip)"
+    printf 'api_key = "%s"\n' "$VALUE" >> "$SRC/GRAPH_REPORT.md"
+    GRAPH_CHANNEL_GITLEAKS="$REAL_GITLEAKS" run_publish
+    check_eq "a made-up key outside a member row is refused rc 3" 3 "$PUB_RC"
+    check_has "the refusal names the report and the rule" "file=GRAPH_REPORT.md rule=generic-api-key" "$PUB_OUT"
+    check_eq "a refused report leaves the published one" "$KEY_TIP" "$(tip)"
+elif [ -n "${CI:-}" ] && [ "$(uname -s)" = Linux ]; then
+    bad "gitleaks is not on PATH, and every Linux CI shard installs it"
+else
+    echo "  SKIP: gitleaks not installed, the member-row rows did not run"
+fi
 
 echo
 echo "passed: $pass, failed: $fail"
