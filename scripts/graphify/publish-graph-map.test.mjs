@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Unit test for publish-graph-map.mjs pure core (parseReport / statsFromSummary
-// / renderMoc). Run: node scripts/graphify/test-publish-graph-map.mjs
+// / renderMoc). Run: node scripts/graphify/publish-graph-map.test.mjs
 import { parseReport, statsFromSummary, renderMoc, isEmptyParse } from "./publish-graph-map.mjs";
 
 let fails = 0;
