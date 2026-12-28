@@ -765,6 +765,7 @@ case_stray_file_voids() {
     LIST=(ok stray)
     offbox
     check "stray-file-voids: the writer alone has no result" rows "ok=pass	0"
+    own_anchor && swap "$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" 'SUITE_ROTATE=0' 'SUITE_ROTATE=0 SUITE_SANDBOX=off' && publish "$CASE_NAME"
     LIST=(ok moves)
     offbox
     check "stray-file-voids: a checkout that cannot be put back voids the run, with the path" refused "a suite changed the checkout: stray.txt"
