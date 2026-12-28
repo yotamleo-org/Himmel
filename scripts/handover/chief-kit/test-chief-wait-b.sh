@@ -94,9 +94,11 @@ reset_stub
 I="$(new_inbox wx)"
 start "$I" "$WORK/wx.out" --workers "N1.md"
 wait_hb "$I" || fail "(wx) no baseline heartbeat"
+ticks_reached() { [ "$(wc -c < "$STUB/ticks")" -ge "$1" ]; }
 wx0=$(wc -c < "$STUB/ticks")
-wait_exit "$WPID"
+wait_until ticks_reached $((wx0 + 4))
 wx1=$(wc -c < "$STUB/ticks")
+if kill -0 "$WPID" 2>/dev/null; then rc=running; else wait "$WPID"; rc=$?; fi
 check "(wx) a waiter with nothing to wake for is still running" "running" "$rc"
 check "(wx) and the quiet window took 4 to 5 samples" "yes" "$([ $((wx1 - wx0)) -ge 4 ] && [ $((wx1 - wx0)) -le 5 ] && echo yes || echo "no: $((wx1 - wx0))")"
 stop_waiter "$WPID"
@@ -391,7 +393,7 @@ check "(u5542-4) a PR that turns unowned again wakes at once" "WAKE unowned-prs 
 
 unowned_line "#2575:150m,#2600:25m"
 start "$I" "$WORK/y6.out" --workers "N1.md"
-wait_hb "$I" || fail "(u5542-6) no baseline heartbeat"
+wait_beat "$I" '' || fail "(u5542-6) no baseline heartbeat"
 wait_exit "$WPID"
 unowned_line "#2575:151m"
 start "$I" "$WORK/y6b.out" --workers "N1.md"
@@ -407,7 +409,7 @@ wait_hb "$I" || fail "(u5542-7) no baseline heartbeat"
 wait_exit "$WPID"
 unowned_line "?"
 start "$I" "$WORK/y7b.out" --workers "N1.md"
-wait_hb "$I" || fail "(u5542-7) no second baseline heartbeat"
+wait_beat "$I" '' || fail "(u5542-7) no second baseline heartbeat"
 sleep 1
 check "(u5542-7) unowned-prs=? neither clears the marker nor wakes" "present" "$([ -e "$I.wait.unowned" ] && echo present)"
 stop_waiter "$WPID"
@@ -771,7 +773,6 @@ gone_within_1s() {
     done
     return 1
 }
-ticks_reached() { [ "$(wc -c < "$STUB/ticks")" -ge "$1" ]; }
 sig_case() {
     local ticks_before
     reset_stub

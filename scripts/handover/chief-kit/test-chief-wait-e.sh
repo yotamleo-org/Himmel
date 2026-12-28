@@ -414,7 +414,7 @@ check "(fr4) a doc with no focus version starts no refresh" "0" "$(launches)"
 printf 'focus=DIRTY:0m\n' > "$STUB/focus.out"
 fr_run fr5
 check "(fr5) without --doc no refresh starts" "0" "$(wc -l < "$STUB/focus.calls" | tr -d ' ')"
-echo 4 > "$STUB/focus.sleep"
+echo 300 > "$STUB/focus.sleep"
 fr_run fr6 --doc
 check "(fr6) a refresh still running is left alone: one start over three ticks" "1" "$(launches)"
 fpid="$(cat "$I.wait.focus-pid" 2>/dev/null)"
