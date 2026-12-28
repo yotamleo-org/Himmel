@@ -99,9 +99,10 @@ echo "the health check counts it: INFO"
 
 six='state-db-ingest api-credit-ledger queue-lock-release ci-lease succession-relay merge-and-go-gates'
 mkdir -p "$work/tree" "$work/empty" || setup "no folder for the sources"
+qa=$ROOT/scripts/qa
 # shellcheck disable=SC2086 # the ids are one word each
 jq -r '.models[] | select(.id as $id | $ARGS.positional | index($id)) | .synced.blobs[].path | strings' \
-    "$ROOT/scripts/qa/model-registry.json" --args $six > "$work/sources" || setup "the registry cannot be read"
+    "$qa/model-registry.json" --args $six > "$work/sources" || setup "the registry cannot be read"
 while read -r path; do
     [ -f "$ROOT/$path" ] || continue
     mkdir -p "$work/tree/$(dirname "$path")" || setup "no folder for a source"
@@ -111,10 +112,10 @@ git -C "$work/tree" init -q || setup "no repository for the sources"
 git -C "$work/tree" add -A -f || setup "the sources were not added"
 git -C "$work/tree" -c user.name=ev -c user.email=ev@example.invalid -c core.hooksPath=/dev/null commit -qm sources \
     || setup "the sources were not committed"
-seen=$(node "$ROOT/scripts/qa/qa-model-replay.mjs" audit --repo "$work/tree" --bucket "$work/empty" 2>> "$work/step.err")
+seen=$(node "$qa/qa-model-replay.mjs" audit --repo "$work/tree" --bucket "$work/empty" 2>> "$work/step.err")
 grep -q '^qa-model-replay: ' <<< "$seen" || setup "the audit of the real registry did not run"
 for id in $six; do
-    jq -e --arg id "$id" 'any(.models[]; .id == $id)' "$ROOT/scripts/qa/model-registry.json" >/dev/null || no "$id has no row"
+    jq -e --arg id "$id" 'any(.models[]; .id == $id)' "$qa/model-registry.json" >/dev/null || no "$id has no row"
     ! grep -q "^stale $id: " <<< "$seen" || no "$id is not matched to its code"
     echo "$id: matched to its code"
 done
