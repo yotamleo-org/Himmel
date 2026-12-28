@@ -23,7 +23,14 @@ ID="$(tail -n 1 <<<"$STARTED")"
 [ -n "$ID" ] || fail "no thread id from thread start"
 settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || echo "thread $ID was not settled" >&2; }
 trap settle EXIT
-BEFORE="$("$BIN" thread show --json --messages 5 "$ID" 2>&1)" || fail "thread show failed before the send"
+waited=0
+while :; do
+    BEFORE="$("$BIN" thread show --json --messages 5 "$ID" 2>&1)" || fail "thread show failed before the send"
+    case "$(jq -r '.thread.status // ""' <<<"$BEFORE" 2>/dev/null)" in queued|preparing|starting|running|active) ;; *) break ;; esac
+    [ "$waited" -ge "$WAIT" ] && fail "the first run did not end"
+    sleep 1
+    waited=$((waited + 1))
+done
 RUN_BEFORE="$(run_id "$BEFORE")"
 [ -n "$RUN_BEFORE" ] || fail "no run id before the send"
 

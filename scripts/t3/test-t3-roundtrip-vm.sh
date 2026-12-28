@@ -19,7 +19,9 @@ case "$1 $2" in
       echo "thr-1" ;;
   "thread settle") [ ! -f "$STUB_DIR/no-settle" ] ;;
   "thread show")
-      if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"; else cat "$STUB_DIR/show-before.json"; fi ;;
+      if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"
+      elif [ -f "$STUB_DIR/busy" ]; then rm "$STUB_DIR/busy"; echo '{"thread":{"latestRunId":"run-1","status":"running"},"messages":[]}'
+      else cat "$STUB_DIR/show-before.json"; fi ;;
 esac
 STUB
 chmod +x "$T/t3"
@@ -85,6 +87,17 @@ printf '%s\n' '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","tex
 err="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>&1 >/dev/null)"; rc=$?
 if [ "$rc" = 0 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported"; else bad "failed settle (rc=$rc err=$err)"; fi
 rm -f "$T/no-settle"
+
+touch "$T/busy"
+rm -f "$T/sent"
+: > "$T/calls"
+out="$(T3_RT_WAIT=5 bash "$RT" --send-real "grep -c '^thread show' $T/calls > $T/shows-at-send; touch $T/sent" "$T/msg" 2>/dev/null)"; rc=$?
+if [ "$rc" = 0 ] && [ "$(cat "$T/shows-at-send")" = 2 ]; then ok "a first run still running is waited for before the send"; else bad "busy first run (rc=$rc out=$out shows=$(cat "$T/shows-at-send"))"; fi
+
+echo '{"thread":{"latestRunId":"run-1","status":"running"},"messages":[]}' > "$T/show-before.json"
+rm -f "$T/sent"
+out="$(bash "$RT" --send-real "touch $T/sent" "$T/msg" 2>/dev/null)"; rc=$?
+if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail the first run did not end" ] && [ ! -f "$T/sent" ]; then ok "a first run that does not end stops before the send"; else bad "endless first run (rc=$rc out=$out)"; fi
 
 for before in 'warning: slow server' '{"thread":{"latestRunId":null},"messages":[]}'; do
     echo "$before" > "$T/show-before.json"
