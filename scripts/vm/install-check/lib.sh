@@ -24,11 +24,48 @@ unchanged() {
 
 throwaway_machine_only() {
     local f
-    for f in "$H" "$P" "$T" "$HOME/.himmel" "$HOME/codex-trial" "$HOME/.claude/settings.json"; do
+    for f in "$H" "$P" "$T" "$HOME/.himmel" "$HOME/codex-trial" "$HOME/.claude/settings.json" "$HOME/.claude/CLAUDE.md"; do
         absent "$f" || { echo "$f exists: not a throwaway machine, nothing was done"; exit 125; }
     done
     [ ! -L "$HOME/.claude" ] || { echo "$HOME/.claude is a link: not a throwaway machine, nothing was done"; exit 125; }
     mkdir -p "$T"
+}
+
+codex_events() {
+    python3 -I - "$@" <<'EOF'
+import json, shlex, sys
+ran, said = [], []
+for line in open(sys.argv[2], errors="replace"):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    i = e.get("item") if isinstance(e, dict) and e.get("type") == "item.completed" else None
+    if not i:
+        continue
+    if i.get("type") == "command_execution":
+        c = i.get("command", "")
+        try:
+            w = shlex.split(c)
+        except ValueError:
+            w = []
+        ran.append(w[2] if len(w) == 3 and w[1] in ("-c", "-lc") else c)
+    elif i.get("type") == "agent_message":
+        said.append(i.get("text", ""))
+want = sys.argv[3]
+if sys.argv[1] == "ran":
+    sys.exit(0 if any(c.strip().startswith(want) for c in ran) else 1)
+sys.exit(0 if not ran and any(want in s for s in said) else 1)
+EOF
+}
+
+no_hooks_left() {
+    local f left=0
+    for f in "$@"; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        jq -e '[.hooks // {} | .. | .command? // empty] | length == 0' "$f" >/dev/null 2>&1 || left=1
+    done
+    return $left
 }
 
 need_claude() {
@@ -65,7 +102,7 @@ for line in open(sys.argv[1], errors="replace"):
             elif b.get("type") == "tool_result":
                 x = b.get("content")
                 x = x if isinstance(x, str) else " ".join(i.get("text", "") for i in x or [] if isinstance(i, dict))
-                print("tool_result error=%s %s" % (b.get("is_error"), x.replace("\n", " ")[:900]))
+                print("tool_result error=%s %s" % (bool(b.get("is_error")), x.replace("\n", " ")[:900]))
     elif e.get("type") == "result":
         print("answer: %s" % str(e.get("result")).replace("\n", " ")[:900])
         print("cost_usd=%s turns=%s is_error=%s models=%s" % (e.get("total_cost_usd"), e.get("num_turns"), e.get("is_error"), list((e.get("modelUsage") or {}).keys())))

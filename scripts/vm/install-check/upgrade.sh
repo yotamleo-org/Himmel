@@ -55,7 +55,7 @@ TAG=""
 step "publish a newer main: plugin number, one hook, one new setting"
 git clone -q "$T/origin.git" "$T/dev" || exit 125
 (cd "$T/dev" && python3 -I - <<'EOF'
-import json
+import json, re
 
 def sub(path, old, new):
     text = open(path).read()
@@ -65,7 +65,9 @@ def sub(path, old, new):
 manifest = "marketplace/plugins/himmel-ops/.claude-plugin/plugin.json"
 old = json.load(open(manifest))["version"]
 major, minor, patch = old.split(".")
-sub(manifest, '"version": "%s"' % old, '"version": "%s.%s.%d"' % (major, minor, int(patch) + 1))
+text, found = re.subn(r'("version"\s*:\s*")%s"' % re.escape(old), r'\g<1>%s.%s.%d"' % (major, minor, int(patch) + 1), open(manifest).read())
+assert found == 1, manifest + " has %d version lines" % found
+open(manifest, "w").write(text)
 sub("scripts/hooks/block-read-secrets.sh", "command that reads a secret file:", "command that reads a secret file (newer-main hook):")
 wire = "scripts/lib/wire-statusline.sh"
 sub(wire, """.env.CLAUDE_HUD_ALLOW_EXTRA_CMD = "1"'""", """.env.CLAUDE_HUD_ALLOW_EXTRA_CMD = "1" | .env.HIMMEL_NEWER_MAIN_SETTING = "on"'""")
@@ -132,13 +134,7 @@ cd "$P" && limit 900 node "$H/scripts/himmelctl/bin.js" uninstall --yes </dev/nu
 rc=$?
 grep -E 'reverted|skipped|NEEDS YOU|changed since|INCOMPLETE|NOT touched|Uninstall complete' "$T/uninstall.log" | cut -c1-200 | head -20
 check "$rc" "uninstall ran to its end (rc $rc)"
-left=0
-for f in "$P/.claude/settings.json" "$P/.claude/settings.local.json"; do
-    [ -e "$f" ] || continue
-    grep -qE 'block-read-secrets|block-edit-on-main' "$f"
-    [ $? = 1 ] || left=1
-done
-check "$left" "no hook of himmel is left in the project's settings"
+no_hooks_left "$P/.claude/settings.json" "$P/.claude/settings.local.json"; check $? "no hook is left in the project's settings (the project had none before the install)"
 
 step "left behind: the project"
 git -C "$P" status --porcelain --ignored | awk '{ n[$1]++ } END { for (k in n) print "  git status " k ": " n[k] " files" }'
