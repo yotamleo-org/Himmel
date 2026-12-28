@@ -5,6 +5,7 @@ repo_root=$(git rev-parse --show-toplevel) || exit 1
 . "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 . "$repo_root/scripts/lib/hermetic-path.sh"
 . "$repo_root/scripts/lib/canon-path.sh"
+. "$repo_root/scripts/lib/sha256-bin.sh"
 wizard="$repo_root/scripts/himmelctl/bin.js"
 adopt="$repo_root/scripts/adopt.sh"
 
@@ -37,7 +38,7 @@ printf '{"statusLine":{"type":"command","command":"echo my-own-statusline"}}\n' 
 core_bin="$work/core-bin"; node_dir="$work/node-bin"
 build_hermetic_bin "$core_bin" git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
   basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find env touch ls readlink realpath tee \
-  || fail "build_hermetic_bin failed"
+  "$(basename "$_SHA256_CMD")" || fail "build_hermetic_bin failed"
 mkdir -p "$node_dir" || fail "cannot create $node_dir"
 ln -s "$node_bin" "$node_dir/node" || fail "cannot link node"
 cat > "$core_bin/claude" <<STUB || fail "cannot write the claude stub"
