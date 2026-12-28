@@ -1146,8 +1146,13 @@ assert_rc "T3 trip blocks once (exit 2)" 2 $?
 assert_file "T3 trip starts no terminal Claude" absent "$ARM_LOG"
 assert_grep "T3 trip names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
 assert_grep "T3 trip gives the reset time" "2026-06-10T13:30:00" "$STDERR_LOG"
-CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
-assert_rc "T3 second call in the window passes" 0 $?
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 asks a second time, in case the wake failed" 2 $?
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 asks a third time" 2 $?
+assert_grep "T3 ask says not to schedule a second wake" "schedule no second one" "$STDERR_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 fourth call in the window passes" 0 $?
 
 echo "Test 61: T3 Code thread, frozen usage cache -- wake wording, no arm"
 S="$TMP/s-t3-61"; mkdir -p "$S"

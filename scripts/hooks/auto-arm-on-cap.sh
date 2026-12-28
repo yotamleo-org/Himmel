@@ -119,6 +119,17 @@ t3_wake_steps() {
     echo "   This is the operator's standing auto-resume, so it needs no further yes."
     echo "2. Write a full handover NOW, finish or park the in-flight step, then end the turn."
     echo "No such tool here? Say so in the handover. Do not start a terminal Claude."
+    echo "Wake already scheduled for this window? Carry on and schedule no second one."
+}
+t3_note_ask() {
+    local n=""
+    if [ -r "$1.asks" ]; then IFS= read -r n < "$1.asks"; fi
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    if [ "$n" -ge 2 ]; then
+        : 2>/dev/null > "$1"
+        return
+    fi
+    printf '%s\n' "$((n + 1))" 2>/dev/null > "$1.asks"
 }
 
 [ "${AUTO_ARM_DISABLE:-0}" = "1" ] && exit 0
@@ -407,8 +418,8 @@ PY
     fi
 
     if [ "$t3_thread" = 1 ]; then
-        if ! : > "$stale_marker" 2>/dev/null; then
-            warn "STATUSLINE WEDGED in a T3 thread, but the one-shot marker $stale_marker is UNWRITABLE. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
+        if ! t3_note_ask "$stale_marker"; then
+            warn "STATUSLINE WEDGED in a T3 thread, but the marker $stale_marker is UNWRITABLE. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
             exit 1
         fi
         rm -f "$stale_count_file" 2>/dev/null || true
@@ -673,7 +684,10 @@ if ! write_snapshot "$snapshot"; then
 fi
 
 if [ "$t3_thread" = 1 ]; then
-    touch "$fired_marker" 2>/dev/null || true
+    if ! t3_note_ask "$fired_marker"; then
+        warn "cannot write the marker $fired_marker. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
+        exit 1
+    fi
     rm -f "$failcount_file" 2>/dev/null || true
     {
         echo "auto-arm-on-cap: usage ${util}% >= ${limit}% on ${window} — this is a T3 Code thread, so NO terminal Claude was started."

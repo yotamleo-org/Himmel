@@ -467,7 +467,11 @@ assert_rc "T3 sentinel blocks once (exit 2)" 2 $?
 assert_file "T3 sentinel starts no terminal Claude" absent "$ARM_LOG"
 assert_grep "T3 sentinel names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
 CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
-assert_rc "T3 second sentinel passes" 0 $?
+assert_rc "T3 asks a second time, in case the wake failed" 2 $?
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
+assert_rc "T3 asks a third time" 2 $?
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
+assert_rc "T3 fourth sentinel passes" 0 $?
 
 echo
 echo "Results: $pass passed, $fail failed"
