@@ -1681,7 +1681,12 @@ describe('collector liveness and inventory gate the rate', () => {
 
 
 const dayStr = (daysAgo) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
-const tsAt = (daysAgo, hhmm) => `${dayStr(daysAgo)}T${hhmm}:00.000Z`;
+const tsAt = (daysAgo, hhmm) => {
+  const ts = `${dayStr(daysAgo)}T${hhmm}:00.000Z`;
+  const now = new Date().toISOString();
+  if (ts > now) return now;
+  return ts;
+};
 
 function writeChain(file, partials, { index = false } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1701,10 +1706,8 @@ const dayFile = (dir, day, name = 's-w.jsonl') => path.join(dir, 'days', day, na
 
 function dayRows(daysAgo, session = 'w') {
   const rows = [];
-  const now = Date.now();
   for (const hh of ['00', '06', '12', '18']) {
     const ts = tsAt(daysAgo, `${hh}:10`);
-    if (Date.parse(ts) > now) continue;
     rows.push({ ...beat(ts), session_id: session });
     if (hh === '00') {
       const ref = `r-${session}-${daysAgo}`;
@@ -1713,6 +1716,8 @@ function dayRows(daysAgo, session = 'w') {
       rows.push({ ts: tsAt(daysAgo, '00:13'), kind: 'notification', session_id: session, notification_type: 'permission_prompt' });
     }
   }
+  const now = new Date().toISOString();
+  assert.ok(rows.every(({ ts }) => ts <= now), 'the session has no future rows');
   return rows;
 }
 

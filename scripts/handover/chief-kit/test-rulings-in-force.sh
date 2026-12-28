@@ -558,6 +558,9 @@ wait
 same "next-id: 12 racing callers get 12 different ids, the next free ones after the highest file" \
     "$(cat "$W/race"/* | sort -n | tr '\n' ' ')" "$(seq 1246 1257 | tr '\n' ' ')"
 same "next-id: each id is reserved with a placeholder row" "$(wc -l < "$ND/rulings-in-force.jsonl" | tr -d ' ')" "12"
+t0="$(python3 -c 'import time; print(time.time_ns() // 1000000)')"
+same "next-id: each placeholder says when its number was taken" \
+    "$(jq -s --argjson now "$t0" '[.[] | select((.taken | type) == "number" and .taken <= $now and .taken > $now - 600000)] | length' "$ND/rulings-in-force.jsonl")" "12"
 same "next-id: the next call continues after the reservations" "$(bash "$SUT" next-id --bucket "$N" 2>/dev/null)" "1258"
 mkdir -p "$W/nextid-empty"
 same "next-id: a bucket with no ruling starts at 1" "$(bash "$SUT" next-id --bucket "$W/nextid-empty" 2>/dev/null)" "1"

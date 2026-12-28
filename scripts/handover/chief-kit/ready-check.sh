@@ -180,7 +180,7 @@
 #      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
 #      proves, a JS suite manifest (`js-suite-manifest-*`) whose producing job
 #      concluded success in that run; a nonzero `ran` line in any JS manifest is red.
-#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust, core and model lists name no changed file, its `ran 0` line; with any impacted suite an
+#      A suite the PR changed needs local proof, or, when item 12 says TRUST-PATH no and main's trust and core lists name no changed file, its `ran 0` line; a suite that a model covering a changed file replays needs its `ran 0` line, a local pass or a ruled skip; with any impacted suite an
 #      unreadable PR file list FAILs. A suite on a PR-body
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
@@ -255,7 +255,7 @@
 #      the files list checks 5 and 9 read plus the old names of renamed files from a call of its
 #      own, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
 #      every [KEY] of the title (ticket_keys_from_title), with scripts/ci/core-paths.txt of this
-#      script's tree and the project's mirror (jira_mirror_dir); a CORE answer then needs
+#      script's tree and the project's mirror (jira_mirror_dir), through scripts/lib/core-spec-lines.sh; a CORE answer then needs
 #      `release spec-check` to say `SPEC ok`. NOT-CORE, a signed spec and BYPASS pass; CORE with
 #      NO-SPEC or SPEC-STALE and BYPASS-NEEDS-SPEC FAIL naming the key and the first core path or
 #      `label core`; UNKNOWN FAILs as unread, naming `jira mirror`; an error, no output or any other
@@ -357,6 +357,28 @@ anchor_primary() {
         esac
     fi
     printf '%s' "$a"
+}
+
+print_header() {
+    awk '
+        !/^#/ { past = 1 }
+        match($0, /^# (verify|mutate|tools|capture):/) {
+            key = substr($0, 3, RLENGTH - 3)
+            if (past || (key in seen && key != "mutate")) { bad = key; exit }
+            if (key in seen) again = 1
+            seen[key] = 1
+            val = substr($0, RLENGTH + 1)
+            gsub(/^[ \t]+|[ \t\r]+$/, "", val)
+            if (key == "verify" && val ~ /^refactor\t/) { bad = key; exit }
+            if (key == "verify") cls = val
+            if (key == "mutate" && val == "") { bad = key; exit }
+            out = out key "\t" val "\n"
+        }
+        END {
+            if (bad == "" && again && cls != "refactor") bad = "mutate"
+            if (bad != "") { print "EVIDENCE-REFUSED header-invalid " bad > "/dev/stderr"; exit 2 }
+            printf "%s", out
+        }' "$1"
 }
 
 _rcd_report() {
@@ -1948,40 +1970,6 @@ case "$us_rc" in
         mark_fail ;;
 esac
 
-core_key() {
-    local key="$1" out rc last verb ckey rest sline
-    rc=0
-    out=$(jira_run release core-check --paths "$core_paths" --key "$key" --core-paths "$core_list" --mirror "$core_mirror") || rc=$?
-    last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
-    if [ "$rc" -ne 0 ] || [ -z "$last" ]; then
-        echo "FAIL unread (release core-check for $key exited $rc: ${last:-no output})"
-        return 0
-    fi
-    read -r verb ckey rest <<< "$last"
-    if [ "$ckey" != "$key" ]; then
-        echo "FAIL unread (release core-check for $key answered: $last)"
-        return 0
-    fi
-    case "$verb" in
-        NOT-CORE) echo "PASS NOT-CORE" ;;
-        BYPASS) echo "PASS BYPASS $key $rest" ;;
-        BYPASS-NEEDS-SPEC) echo "FAIL $key BYPASS-NEEDS-SPEC has no signed spec ($rest)" ;;
-        UNKNOWN) echo "FAIL unread ($key is not in the Jira mirror at $core_mirror: run jira mirror, then ready-check again)" ;;
-        CORE)
-            rc=0
-            out=$(jira_run release spec-check --mirror "$core_mirror" "$key") || rc=$?
-            sline=$(printf '%s\n' "$out" | grep -E "^(SPEC ok|SPEC-STALE|NO-SPEC|SPEC-NEEDS-OPERATOR|SPEC-SIGNER-UNKNOWN) $key( |\$)" | tail -n 1)
-            case "$sline" in
-                "SPEC ok $key"*)
-                    if [ "$rc" -eq 0 ]; then echo "PASS $key signed spec"
-                    else echo "FAIL unread (release spec-check for $key exited $rc: $sline)"; fi ;;
-                "NO-SPEC $key"*|"SPEC-STALE $key"*) echo "FAIL $key $rest has no signed spec (${sline%% *})" ;;
-                *) last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
-                   echo "FAIL unread (release spec-check for $key exited $rc: ${sline:-${last:-no output}})" ;;
-            esac ;;
-        *) echo "FAIL unread (release core-check for $key answered: $last)" ;;
-    esac
-}
 if [ "$ONLY7" -eq 0 ]; then
     core_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
     core_list="$(cd "$SELF_DIR/../.." && pwd)/ci/core-paths.txt"
@@ -2008,25 +1996,25 @@ if [ "$ONLY7" -eq 0 ]; then
             core_out="FAIL unread (cannot read the PR's files)"
         elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
             core_out="FAIL unread (cannot read the PR's renamed files)"
-        elif [ ! -f "$core_list" ]; then
-            core_out="FAIL unread (no core list at $core_list)"
-        elif core_comma=$(grep -m 1 ',' <<< "$files_json
-$core_prev"); then
-            core_out="FAIL unread (a PR path holds a comma, which --paths cannot carry: $core_comma)"
-        elif [ ! -f "$core_lib/jira-project.sh" ] || ! core_mirror=$(
-            # shellcheck source=/dev/null
-            . "$core_lib/jira-project.sh" && jira_mirror_dir) || [ -z "$core_mirror" ]; then
-            core_out="FAIL unread (cannot resolve the Jira mirror with $core_lib/jira-project.sh)"
+        elif [ ! -f "$SELF_DIR/../../lib/core-spec-lines.sh" ]; then
+            core_out="FAIL unread (no core-spec-lines.sh at $core_lib)"
         else
-            core_paths=$(printf '%s\n%s\n' "$files_json" "$core_prev" | awk 'NF { printf "%s%s", s, $0; s = "," }')
-            for core_k in $core_keys; do
-                core_out="$core_out
-$(core_key "$core_k")"
-            done
+            core_rc=0
+            core_out=$(
+                # shellcheck source=/dev/null
+                . "$SELF_DIR/../../lib/core-spec-lines.sh" || exit 70
+                declare -F core_spec_lines >/dev/null || exit 70
+                core_spec_lines "$core_keys" "$files_json
+$core_prev" "$core_list" "$core_lib"
+            ) || core_rc=$?
+            [ "$core_rc" -eq 0 ] || core_out="FAIL unread (cannot run the core gate with $core_lib/core-spec-lines.sh)"
         fi
     fi
     if grep -q '^FAIL' <<< "$core_out"; then
         printf '%s\n' "$core_out" | sed -n 's/^FAIL /[FAIL] 23. core: /p'
+        mark_fail
+    elif ! grep -q '^PASS ' <<< "$core_out"; then
+        echo "[FAIL] 23. core: unread (the core gate gave no result)"
         mark_fail
     else
         printf '%s\n' "$core_out" | awk '!seen[$0]++' | sed -n 's/^PASS /[PASS] 23. core: /p'
@@ -3024,6 +3012,66 @@ else
 fi
 fi
 
+REFACTOR_PROOF=""
+rp_yes() { echo "NOTE refactor proof: $1"; REFACTOR_PROOF=yes; }
+if [ "$ONLY7" -eq 0 ]; then
+REFACTOR_PROOF=no
+rp_paths=""
+rp_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || rp_title=""
+if [ -z "$rp_title" ]; then
+    rp_yes "cannot read the PR title"
+else
+    rp_rc=0
+    rp_keys=$(
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/ticket-status.sh" || exit 70
+        declare -F ticket_keys_from_title >/dev/null || exit 70
+        ticket_keys_from_title "$rp_title"
+    ) || rp_rc=$?
+    case "$rp_rc" in 0|1) ;; *) rp_yes "cannot read the title's tickets (ticket-status.sh exit $rp_rc)" ;; esac
+    for rp_k in $(printf '%s\n' "$rp_keys" | tr '[:lower:]' '[:upper:]' | awk 'NF && !seen[$0]++'); do
+        rp_p=$(printf '%s' "${rp_k%%-*}" | tr '[:upper:]' '[:lower:]')
+        rp_paths="$rp_paths scripts/evidence/drivers/$rp_p/${rp_k#*-}.sh"
+    done
+fi
+if pr_name_status; then
+    while IFS=$'\t' read -r rp_st rp_f rp_new; do
+        case "$rp_st" in D*) continue ;; R*|C*) rp_f=$rp_new ;; esac
+        case "$rp_f" in
+            scripts/evidence/drivers/*.sh)
+                if [[ $rp_f =~ ^[A-Za-z0-9._/-]+$ ]]; then rp_paths="$rp_paths $rp_f"
+                else rp_yes "a changed proof script has an unusual name"; fi ;;
+            '"scripts/evidence/drivers/'*) rp_yes "a changed proof script has an unusual name" ;;
+        esac
+    done <<< "$pr_ns_rows"
+else
+    rp_yes "cannot list the PR's changed files${pr_mb_err:+ ($pr_mb_err)}"
+fi
+rp_tmp=""
+for rp_f in $rp_paths; do
+    if ! rp_ls=$(git ls-tree --full-tree --name-only "$SHA" -- "$rp_f"); then
+        rp_yes "cannot read head $SHA for $rp_f"
+        continue
+    fi
+    [ -n "$rp_ls" ] || continue
+    [ -n "$rp_tmp" ] || rp_tmp=$(mktemp "${TMPDIR:?}/ready-check-rp.XXXXXX") || rp_tmp=""  # prim-ok: ready-check sources no prim.sh
+    if [ -z "$rp_tmp" ] || ! git cat-file blob "$SHA:$rp_f" > "$rp_tmp"; then
+        rp_yes "cannot read $rp_f at $SHA"
+    elif ! rp_hdr=$(print_header "$rp_tmp"); then
+        rp_yes "cannot parse the header of $rp_f"
+    else
+        rp_found=0
+        grep -qx $'verify\trefactor' <<< "$rp_hdr" || rp_found=$?
+        case "$rp_found" in
+            0) rp_yes "$rp_f says # verify: refactor" ;;
+            1) ;;
+            *) rp_yes "cannot search the header of $rp_f" ;;
+        esac
+    fi
+done
+[ -z "$rp_tmp" ] || rm -f "$rp_tmp"
+fi
+
 if [ "$ONLY7" -eq 0 ]; then
 att13_rc=0
 [ -z "$files_json" ] || att13=$(printf '%s\n' "$files_json" | bash "$ATTEST_HELPER" needs 2>/dev/null) || att13_rc=$?  # swallow-ok: a non-zero exit is the cannot-classify FAIL just below
@@ -3497,6 +3545,29 @@ f && /^[[:space:]]*#/ { f = 0 }
 tolower($0) ~ /^[[:space:]>*#-]*remaining:/ { f = 1; h = ($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/) }
 f && !h && /^[[:space:]]*$/ { f = 0 }
 f'
+# shellcheck disable=SC2016  # awk program text
+C17B_OWN_AWK='
+function flush(keep,   i) { for (i = 1; i <= n; i++) print (keep ? held[i] : ""); n = 0 }
+end != "" { t = $0; if (dash) sub(/^\t+/, "", t); if (t != end) { held[++n] = $0; u = $0; gsub(/\\./, "", u); if (live && u ~ /[$][(]|`/) runs = 1; next } flush(runs); end = ""; print; next }
+{ print }
+END { flush(1) }
+/^[[:space:]]*#/ { next }
+!/^[[:space:]]*(cat|tee)[[:space:]]([^;&|<)]|<[^<])*<</ || /<<.*<</ || /(^|[^|])[|]([^|]|$)/ || /[<>]\(/ { next }
+!/(^|[^0-9>&])>>?[[:space:]]*[^&>[:space:]]/ && !/(^|[;&|({])[[:space:]]*tee[[:space:]]/ { next }
+match($0, /(^|[^<])<<-?[[:space:]]*[\\"\047]?[A-Za-z_][^[:space:]\\"\047;|&<>()]*/) {
+    end = substr($0, RSTART, RLENGTH); dash = end ~ /<<-/; runs = 0
+    sub(/^.*<<-?[[:space:]]*/, "", end)
+    live = end !~ /^[\\"\047]/
+    sub(/^[\\"\047]/, "", end)
+}'
+c17b_flag_diff() {
+    local base_src head_src rc=0
+    case "$2" in *.sh) ;; *) git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$1" "$2" 2>/dev/null; return ;; esac  # swallow-ok: the rc is returned, item 17b FAILs on it
+    base_src=$(git show "$pr_mb:$1" 2>/dev/null) && head_src=$(git show "$SHA:$2" 2>/dev/null) || return 2  # swallow-ok: the rc is returned, item 17b FAILs on it
+    base_src=$(printf '%s\n' "$base_src" | awk "$C17B_OWN_AWK") && head_src=$(printf '%s\n' "$head_src" | awk "$C17B_OWN_AWK") || return 2
+    diff -U0 <(printf '%s\n' "$base_src") <(printf '%s\n' "$head_src") || rc=$?
+    [ "$rc" -le 1 ]
+}
 C17B_ACCUM_RE='(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)'
 C17B_PROSE_RE='\.(md|txt|rst|adoc|tsv|csv)$|^(docs|handovers)/|^scripts/eval/prose-ablation/|^scripts/observability/ledgers\.json$|(^|/)(fixtures|testdata|node_modules)/'
 check_modified_wiring() {
@@ -3543,7 +3614,7 @@ EOF
     [ "$CONTRACT" = no ] && [ -n "$rem_acc" ] && t2=1
     while IFS=$'\t' read -r p old; do
         [ -n "$p" ] || continue
-        if ! diff_out=$(git -c core.quotepath=off diff -U0 -M "$pr_mb"..."$SHA" -- "$old" "$p" 2>/dev/null); then  # swallow-ok: rc checked, a failure FAILs item 17b
+        if ! diff_out=$(c17b_flag_diff "$old" "$p"); then
             bad="$bad
        $p: cannot read its diff against the merge-base"
             continue
@@ -3915,9 +3986,41 @@ s17_github_fits() {
     mkdir "$d/gh" && tests_github_match refs/remotes/origin/main "$mb" "$SHA" "$d/gh" "$2" "$PR" > "$d/gh.why" 2> "$d/gh.err" &&
         { [ "$TRUST_PATH" = no ] || [ -s "$d/gh.why" ]; }
 }
+s17_model_run() {
+    local d="$1" models key gaps
+    if ! models=$(set -o pipefail; cut -f 1 "$d/replayed" | sort -u | paste -sd , -); then
+        s17_fail "cannot list the models that cover ${SHA:0:7}"
+        return 1
+    fi
+    [ -n "$models" ] || return 0
+    if ! key=$(pr_mb_git rev-parse --verify --quiet refs/remotes/origin/main:scripts/qa/model-registry.json 2> "$d/gh.err") || [ -z "${common_dir:-}" ] ||
+        ! gaps=$(tests_github_replay_gaps "$common_dir/qa-replay/$SHA.json" "$key" "$s17_mr_mb" "$SHA" "$models"); then
+        s17_fail "cannot read the result of the model run of $models for ${SHA:0:7}"
+        return 1
+    fi
+    [ -n "$gaps" ] || return 0
+    s17_fail "the model run of ${SHA:0:7} has no result that counts: $(awk -F '\t' '{ printf "%s%s: %s%s", (NR > 1 ? "; " : ""), $1, ($2 == "confirmed" ? "CONFIRMED, " : ""), $3 }' <<< "$gaps")"
+    if grep -q $'\tconfirmed\t' <<< "$gaps"; then echo "       note: a CONFIRMED model is a defect: fix the code"; fi
+    if grep -q $'\tmissing\t' <<< "$gaps"; then
+        echo "       note: run pr-check-prepublish.sh check --tests github again on the branch, with PREPUBLISH_LEFT_OUT on boat"
+        echo "       note: a ruled skip does not stand in for a model that did not run; only Yotam can make an exception"
+    fi
+    return 1
+}
+s17_replayed() {
+    local d="$1" mb row
+    : > "$d/replayed"
+    row=$(pr_mb_git ls-tree --full-tree refs/remotes/origin/main -- scripts/qa/model-registry.json 2> "$d/gh.err") || return 1
+    [ -n "$row" ] || return 0
+    # shellcheck source=../../lib/tests-github.sh
+    . "$SELF_DIR/../../lib/tests-github.sh" 2> "$d/gh.err" || return 1
+    mb=$(pr_mb_git merge-base refs/remotes/origin/main "$SHA" 2> "$d/gh.err") && [ -n "$mb" ] || return 1
+    s17_mr_mb=$mb
+    tests_github_replayed refs/remotes/origin/main "$mb" "$SHA" > "$d/replayed" 2> "$d/gh.err"
+}
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
+    local gh_fits="" js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes s17_mr_mb=""
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -3968,6 +4071,11 @@ s17_body() {
         return 0
     fi
     n_imp=$(wc -l < "$d/imp" | tr -d ' ')
+    if ! s17_replayed "$d"; then
+        s17_fail "cannot read which suites main's model registry replays for ${SHA:0:7}"
+        return 0
+    fi
+    s17_model_run "$d" || return 0
     if [ "$n_imp" -eq 0 ]; then
         echo "[PASS] 19. suite evidence: 0 impacted, nothing to prove"
         return 0
@@ -4011,6 +4119,10 @@ s17_body() {
             printf '%s\n' "$s" >> "$d/need"
         fi
     done < "$d/imp"
+    if ! (set -o pipefail; awk -F '\t' '$3 == "source" { print $2 }' "$d/replayed" | cat - "$d/touched" > "$d/must"); then
+        s17_fail "cannot list the suites a CI skip does not clear for ${SHA:0:7}"
+        return 0
+    fi
 
     if [ -s "$d/need" ]; then
         cands=$(printf '%s' "${rollup:-null}" | jq -r --arg n "$S17_AGG" '
@@ -4101,7 +4213,7 @@ s17_body() {
                 why="CI ran it and it failed"
             elif grep -Fxq -- "$s" "$d/ran0"; then
                 n_ci=$((n_ci + 1)); continue
-            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/touched"; then
+            elif grep -Fxq -- "$s" "$d/skip" && ! grep -Fxq -- "$s" "$d/must"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             elif grep -Fxq -- "$s" "$d/jsred"; then
                 why="CI ran it and it failed"
@@ -4111,6 +4223,8 @@ s17_body() {
                 why="CI job $job did not succeed"
             elif grep -Fxq -- "$s" "$d/touched"; then
                 why="the PR changed it and run $run_id has no ran-0 row for it"
+            elif grep -Fxq -- "$s" "$d/must"; then
+                why="the model $(awk -F '\t' -v s="$s" '$2 == s && $3 == "source" { print $1 }' "$d/replayed" | paste -sd , -) replays it for a changed source and run $run_id has no ran-0 row for it"
             elif grep -Fxq -- "$s" "$d/jsskip"; then
                 n_tskip=$((n_tskip + 1)); tskip_names="$tskip_names, $s (CI skip)"; continue
             else
@@ -4127,7 +4241,7 @@ s17_body() {
     if [ "$bad" -gt 0 ]; then
         s17_fail "$bad suite(s) proven nowhere: ${reasons#, }"
         [ -z "$js_names" ] || echo "       note: from JS manifests: ${js_names#, }"
-        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
+        echo "       note: a suite CI does not run (tier daily, local or quarantine, or a CI skip) needs no local run, but one a model replays for a changed source needs a pass from a test machine or a ruled skip; a suite with no ran-0 row and tier pr or flow means CI has not proved it yet: wait for CI, never run it on the station"
         if [ "$have_row" -eq 0 ]; then
             echo "       no impacted row at ${SHA:0:7} on ${branch:-?}: the chief runs pr-check step 3.6 (impacted-suites.sh --check --record) for this head from a worktree of the branch, so the row lands in the shared ledger"
         fi
@@ -4457,7 +4571,7 @@ c22_verdict() (
                 printf 'FAIL\trouted lane verdict requires signed model, provider and effort fields\n'
                 exit 0
             fi
-            c22_vargs=("$c22_route" "$4" "$c22_sess" --pr "$3" --require-cross-family true --model "$m" --provider "$c22_prov" --effort "$c22_eff")
+            c22_vargs=("$c22_route" "$4" "$c22_sess" --pr "$3" --require-cross-family true --trust-change true --model "$m" --provider "$c22_prov" --effort "$c22_eff")
             [ -z "${5:-}" ] || c22_vargs+=(--branch "$5")
             if [ "$c22_prov" = anthropic ]; then
                 c22_repo=$(go_origin_slug "$2" --qualified) || { printf 'FAIL\tcannot resolve lane origin\n'; exit 0; }
@@ -4632,6 +4746,7 @@ echo "---"
 echo "The three-dot diff read (git diff origin/main...HEAD) stays the chief's own judgement — this script does not read it."
 printf 'owner-review: %s\n' "$(or_bounded 20 "$PR" "$snapshot")"
 [ -z "$TRUST_PATH" ] || echo "TRUST-PATH: $TRUST_PATH"
+[ -z "$REFACTOR_PROOF" ] || echo "REFACTOR-PROOF: $REFACTOR_PROOF"
 if [ "$RESULT" -eq 0 ]; then
     echo "READY-CHECK PASS"
     exit 0
