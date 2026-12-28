@@ -20,7 +20,21 @@ export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
 unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$WORK/handovers" "$WORK/bin"
 
-H1=1111111111111111111111111111111111111111
+PREP_REAL_GIT="$(command -v git)"
+export PREP_REAL_GIT
+cat > "$WORK/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${3:-}" = cat-file ]; then
+    case "${5:-}" in *:scripts/cr/real-use.py) exit 1 ;; esac
+fi
+if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
+    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
+fi
+exec "$PREP_REAL_GIT" "$@"
+SH
+chmod +x "$WORK/bin/git"
+
+H1="$(git -C "$REPO_ROOT" merge-base HEAD origin/main 2>/dev/null || git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
 H2=2222222222222222222222222222222222222222
 KP=HIMMEL
 CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
@@ -100,16 +114,6 @@ brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
 if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
 eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
 
-PREP_REAL_GIT="$(command -v git)"
-export PREP_REAL_GIT
-cat > "$WORK/bin/git" <<'SH'
-#!/usr/bin/env bash
-if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
-    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
-fi
-exec "$PREP_REAL_GIT" "$@"
-SH
-chmod +x "$WORK/bin/git"
 judge_route() {
     sed -n 's/^agent-input: //p' "$WORK/stdout" | jq -r '[.model,.effort] | @tsv'
     sed -n '/^class: /p' "$WORK/stdout"
