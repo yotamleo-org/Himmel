@@ -31,7 +31,7 @@ pool() {
     rc=$?
 }
 starts() { grep -c '^new' "$w/fake/calls.log" 2>/dev/null; }
-show() { echo "$1: exit $rc, machines started $(starts || true)"; tail -n "${2:-3}" "$w/out"; }
+show() { echo "$1: exit $rc, machines started $(starts || true)"; tail -n 3 "$w/out"; }
 
 trial=""
 echo "trial-run: trial-1" > "$w/closed"
@@ -46,6 +46,6 @@ show "closed, the named trial run"
 
 trial=""
 pool drain
-show "closed, drain" 1
+echo "closed, drain: exit $rc, machines started $(starts || true)"; tail -n 1 "$w/out"
 { [ "$rc" -eq 0 ] && grep -q '^delete ' "$w/fake/calls.log"; } || fail "drain did not delete the machine while closed"
 echo "EVIDENCE-CLAIM holds"
