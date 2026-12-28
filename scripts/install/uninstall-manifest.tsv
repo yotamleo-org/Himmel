@@ -57,10 +57,19 @@ himmel-conf	state	himmel-config	file	-	{HOME}/.himmel/himmel.conf	8	the operator
 himmel-conf-local	state	himmel-config	file	-	{HOME}/.himmel/himmel.conf.local	8	the per-machine override layered over himmel.conf: kept by default, removed with --purge-state	none
 himmel-config-json	state	himmel-config	file	-	{HOME}/.himmel/config.json	8	the shared config document (gate policy, adopter fields such as graphify.salus_ollama_cloud_ok and jira.sectorField): kept by default, removed with --purge-state; a removed policy fails closed	none
 config-audit-backups	code	himmel-config	dir	-	{HOME}/.himmel/state/config-audit/backups	8	the config audit backups: each one holds a copy of the station .env, so they are removed on every uninstall (the key-name audit log beside them stays)	none
+agy-skills-cache	code	t3	dir	-	{HOME}/.himmel/cache/agy-skills	8	the Antigravity skill copies himmel made	none
+himmel-cache	code	himmel-config	tree	-	{HOME}/.himmel/cache	8	himmel's own cache files (bank and usage state); the folder goes only when nothing else is in it	none
+hook-timeout-log	code	himmel-config	file	-	{HOME}/.local/state/himmel/bash-ast-timeouts.log	8	the log of hook parser timeouts, and its folder when nothing else is in it	none
+config-audit-locks	code	himmel-config	tree	-	{HOME}/.himmel/state/config-audit/locks	8	the lock folder of the config audit, removed only when empty	none
+himmel-tmp	code	himmel-config	tree	-	{HOME}/himmel_tmp	8	himmel's scratch folder, removed only when empty	none
+project-leftovers	code	project-repo	file	-	-	8	the folders install made in the project (only when empty) and the marker of an uncommitted install in .git	none
 standalone-uninstaller	state	himmel-provenance	tree	HIMMEL_PROVENANCE_DIR	{HOME}/.himmel/uninstall	8	the standalone uninstaller himmelctl copied beside the ledger so undo works after the clone is deleted (removed with --purge-state, last)	tree
 handover-registry	keep	handover	file	-	{HOME}/.claude/handover/registry.json	-	handover registry and handover state outside the bridge root	none
 workspace-trust	code	claude-settings	file	-	{HOME}/.claude.json	6	Claude Code's workspace-trust entry (hasTrustDialogAccepted) for the adopted project (ledger-decided: kept with no ledger or a pre-existing/user-modified entry; with a ledger, removed only while it is still himmel's own true)	json-key
 third-party-caches	keep	third-party-tools	file	-	-	-	caches other tools wrote while himmel ran (~/.npm/_cacache, ~/.cache/node-gyp, ~/.bun/install/cache, ~/.claude/plugins/cache, the qmd model store): theirs, never himmel-provenanced, so not removed	none
+uv-cache	keep	third-party-tools	dir	-	{HOME}/.cache/uv	-	uv's download cache, shared with your other programs; clear it with: uv cache clean	none
+uv-tools	keep	third-party-tools	dir	-	{HOME}/.local/share/uv	-	tools and Pythons installed with uv, shared with your other programs; list them with: uv tool list, remove one with: uv tool uninstall <name>	none
+pre-commit-cache	keep	third-party-tools	dir	-	{HOME}/.cache/pre-commit	-	pre-commit's hook environments, shared with your other repositories; clear them with: pre-commit clean	none
 adopter-scripts	keep	project-repo	dir	-	{PWD}/scripts	-	himmel scripts copied into a project-scope adopter's scripts/ — code for recorded files; unrecorded copies kept (files copied before install recorded them cannot be told apart from your own edits, so they are not removed; drop them with git if unwanted)	file
 himmel-clone	keep	himmel-checkout	dir	-	{REPO_ROOT}	-	the himmel clone itself, its .env (Jira config) and worktrees	file
 aur-package	keep	pacman-package	dir	-	/opt/himmel	-	the AUR package payload (/opt/himmel, /usr/bin/himmelctl): pacman owns it; after himmelctl uninstall, remove it with pacman -R himmel	none

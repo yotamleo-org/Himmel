@@ -306,6 +306,11 @@ _ix_conf=$(m_index himmel-conf) || exit 2
 _ix_conf_local=$(m_index himmel-conf-local) || exit 2
 _ix_conf_json=$(m_index himmel-config-json) || exit 2
 _ix_ca_backups=$(m_index config-audit-backups) || exit 2
+_ix_agy=$(m_index agy-skills-cache) || exit 2
+_ix_hcache=$(m_index himmel-cache) || exit 2
+_ix_tlog=$(m_index hook-timeout-log) || exit 2
+_ix_calocks=$(m_index config-audit-locks) || exit 2
+_ix_htmp=$(m_index himmel-tmp) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -2921,6 +2926,64 @@ elif guarded run rm -rf -- "$_cab"; then
 else
   echo "  ERROR: failed to remove $_cab — residue remains; remove it manually." >&2
   fail_step "[8/8] config audit backups: $_cab could not be removed"
+fi
+echo ""
+
+remove_if_empty() {
+  [ -d "$1" ] && [ ! -L "$1" ] || return 0
+  [ -z "$(ls -A -- "$1" 2>/dev/null)" ] || return 0
+  suspicious_rm_path "$1" && return 0
+  if guarded run rmdir -- "$1"; then
+    [ "$DRY_RUN" -eq 1 ] || echo "  removed (empty): $1"
+  fi
+}
+
+remove_own_file() {
+  [ -f "$1" ] || [ -L "$1" ] || return 0
+  if guarded run rm -f -- "$1"; then
+    [ "$DRY_RUN" -eq 1 ] || echo "  removed: $1"
+  else
+    fail_step "[8/8] leftovers: $1 could not be removed"
+  fi
+}
+
+if [ "$HALTED" -eq 1 ]; then
+  STEPS_INCOMPLETE+=("[8/8] leftovers: skipped — halted after an earlier failure")
+else
+  _agy="$(strip_trailing_slash "$(m_path "$_ix_agy")")"
+  if [ -d "$_agy" ] && [ ! -L "$_agy" ]; then
+    if suspicious_rm_path "$_agy"; then
+      fail_step "[8/8] leftovers: refused a suspicious path ('$_agy')"
+    elif guarded run rm -rf -- "$_agy"; then
+      [ "$DRY_RUN" -eq 1 ] || echo "  removed: $_agy"
+    else
+      fail_step "[8/8] leftovers: $_agy could not be removed"
+    fi
+  fi
+  _hcache="$(strip_trailing_slash "$(m_path "$_ix_hcache")")"
+  remove_own_file "$_hcache/bank-monitor.state"
+  remove_own_file "$_hcache/codex-bank.json"
+  remove_if_empty "$_hcache"
+  _tlog="$(m_path "$_ix_tlog")"
+  [ -z "${XDG_STATE_HOME:-}" ] || _tlog="$XDG_STATE_HOME/himmel/bash-ast-timeouts.log"
+  remove_own_file "$_tlog"
+  remove_if_empty "${_tlog%/*}"
+  remove_if_empty "$(m_path "$_ix_calocks")"
+  remove_if_empty "$(m_path "$_ix_htmp")"
+
+  if [ "$SKIP_SETTINGS" -ne 1 ]; then
+    if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then
+      remove_own_file "$_gitdir/himmel-install-pending"
+    fi
+    if [ "$LEDGER_OK" -eq 1 ]; then
+      _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"
+      while IFS= read -r _rel; do
+        case "$_rel" in ''|/*|..|../*|*/..|*/../*) continue ;; esac
+        remove_if_empty "$_proj/$_rel"
+      done < <(jq -r --arg root "$_proj/" 'select(((.path // "") | startswith($root)) and .row == "adopter-scripts") | .made_dirs[]?' \
+        "$(prov_ledger_path)" 2>/dev/null | LC_ALL=C sort -ur)
+    fi
+  fi
 fi
 echo ""
 

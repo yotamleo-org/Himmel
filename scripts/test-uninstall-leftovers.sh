@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# test-uninstall-leftovers.sh — uninstall removes what himmel made and left empty, and nothing else.
+set -u
+# shellcheck source=tests/testlib-adopt-sequences.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
+
+failed=0
+ok() { echo "PASS $1"; }
+bad() { echo "FAIL $1"; failed=$((failed + 1)); }
+gone() { if [ ! -e "$2" ]; then ok "$1"; else bad "$1: still there: $2"; fi; }
+there() { if [ -e "$2" ]; then ok "$1"; else bad "$1: removed: $2"; fi; }
+
+install_and_uninstall() {
+  ( cd "$X/home/proj" && bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1 \
+    || { bad "install: $(tail -n 3 "$X/adopt.out")"; return 1; }
+  "$@"
+  ( cd "$X/home/proj" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
+    || bad "uninstall rc: $(tail -n 8 "$X/un.out")"
+}
+
+new_case() {
+  X="$(mktemp -d "$TMP/left.XXXXXX")" || exit 1
+  new_fixture "$X" || { echo "fixture setup failed" >&2; exit 1; }
+  fixture_env
+  unset XDG_STATE_HOME
+}
+
+own_leftovers() {
+  there "the install left its marker" "$X/home/proj/.git/himmel-install-pending"
+  mkdir -p "$HOME/.himmel/cache/agy-skills/pin" "$HOME/.himmel/state/config-audit/locks" "$HOME/.local/state/himmel" "$HOME/himmel_tmp"
+  : > "$HOME/.himmel/cache/agy-skills/pin/SKILL.md"
+  : > "$HOME/.himmel/cache/bank-monitor.state"
+  : > "$HOME/.local/state/himmel/bash-ast-timeouts.log"
+}
+
+new_case
+mkdir -p "$X/home/proj/scripts/guardrails"
+if install_and_uninstall own_leftovers; then
+  gone "a: a folder the install made is removed" "$X/home/proj/scripts/afk"
+  gone "a: a nested folder the install made is removed" "$X/home/proj/scripts/hooks"
+  gone "a: the commands folder the install made is removed" "$X/home/proj/.claude/commands"
+  there "a: a folder that was there before stays, though empty" "$X/home/proj/scripts/guardrails"
+  gone "a: the marker of the uncommitted install is removed" "$X/home/proj/.git/himmel-install-pending"
+  gone "a: the skill copies are removed" "$HOME/.himmel/cache/agy-skills"
+  gone "a: the empty cache folder is removed" "$HOME/.himmel/cache"
+  gone "a: the empty lock folder is removed" "$HOME/.himmel/state/config-audit/locks"
+  gone "a: the timeout log and its folder are removed" "$HOME/.local/state/himmel"
+  gone "a: the empty scratch folder is removed" "$HOME/himmel_tmp"
+  if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
+    ok "a: the shared caches are named with the command that clears them"
+  else bad "a: the shared caches are not named"; fi
+fi
+
+foreign_files() {
+  own_leftovers
+  printf 'mine\n' > "$X/home/proj/scripts/hooks/mine.sh"
+  printf 'mine\n' > "$HOME/.himmel/cache/mine.txt"
+  printf 'mine\n' > "$HOME/.local/state/himmel/mine.txt"
+  printf 'mine\n' > "$HOME/himmel_tmp/mine.txt"
+}
+new_case
+if install_and_uninstall foreign_files; then
+  there "b: a project folder with the user's file keeps it" "$X/home/proj/scripts/hooks/mine.sh"
+  there "b: the cache folder keeps a foreign file" "$HOME/.himmel/cache/mine.txt"
+  there "b: the state folder keeps a foreign file" "$HOME/.local/state/himmel/mine.txt"
+  there "b: the scratch folder keeps a foreign file" "$HOME/himmel_tmp/mine.txt"
+  gone "b: an empty folder beside them still goes" "$X/home/proj/scripts/afk"
+fi
+
+echo "RESULT: $failed failed"
+[ "$failed" -eq 0 ]

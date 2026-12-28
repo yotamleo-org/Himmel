@@ -1717,9 +1717,13 @@ update_marketplace() {
         STATUS_marketplace="skipped"; DETAIL_marketplace="check mode — re-sync deferred to apply"
         return 0
     fi
-    local update_rc=0 rs_pre
+    local update_rc=0 rs_pre current=0
     rs_pre=$(_rs_source_stamp marketplace 2>/dev/null) || rs_pre=""
-    "$claude_bin" plugin marketplace update himmel || update_rc=$?
+    if [ -n "$rs_pre" ] && [ -z "$(_rs_dirty marketplace)" ] && ! _rs_stale_marketplace; then
+        current=1
+    else
+        "$claude_bin" plugin marketplace update himmel || update_rc=$?
+    fi
 
     local cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache"
     local swept=0
@@ -1736,6 +1740,10 @@ update_marketplace() {
         bash "$bump" >/dev/null 2>&1 || sweep_detail="$sweep_detail; codex SessionEnd bump skipped a file, run scripts/codex/bump-codex-sessionend-timeout.sh"
     fi
 
+    if [ "$current" -eq 1 ]; then
+        STATUS_marketplace="current"; DETAIL_marketplace="nothing moved since the last re-sync$sweep_detail"
+        return 0
+    fi
     if [ "$update_rc" -eq 0 ]; then
         _rs_stamp_built marketplace "$rs_pre"
         STATUS_marketplace="updated"; DETAIL_marketplace="re-synced from local dir$sweep_detail"
@@ -1771,6 +1779,10 @@ update_jira_cli() {
     fi
     local rs_pre
     rs_pre=$(_rs_source_stamp jira_cli 2>/dev/null) || rs_pre=""
+    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
+        STATUS_jira_cli="current"; DETAIL_jira_cli="built from this source"
+        return 0
+    fi
     if [ "$pm" = "npm" ]; then
         if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
             _rs_stamp_built jira_cli "$rs_pre"
