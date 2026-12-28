@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a T3 launch of a build, spec, judge, audit or critic-plan thread on the bare or unnamed claudeAgent instance is refused, even with a REASON line, and the kind's own worker profile is allowed.
 # not-shown: a live T3 launch (the PreToolUse payload is fed to the hook), the other kinds in claude_instances, macOS
-# mutate: scripts/hooks/guard-t3-route.sh:306
+# mutate: scripts/hooks/guard-t3-route.sh:307
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
