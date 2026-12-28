@@ -407,13 +407,15 @@ const cliEffort = (effort?: string | null): string | undefined => effort && effo
 export async function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun, route?: Route | null) {
   if (route === undefined) route = await askRoute(callerModel(modelOverride));
   const pins = tierPins();
-  const named = modelOverride === undefined ? undefined : (Object.hasOwn(pins, modelOverride) ? pins[modelOverride] : modelOverride);
+  const canonical = (id: string) => Object.hasOwn(pins, id) ? pins[id] : id;
+  const named = modelOverride === undefined ? undefined : canonical(modelOverride);
   const model = callerModel(named) ?? route?.model;
   if (!model) throw new Error(NO_MODEL);
   const { cmd } = buildRunArgs(prompt, permissionMode, model, settings, mcpConfig, bridge);
-  const effort = route?.model === model ? cliEffort(route.effort_sent) : laneEffort(model, registry);
+  const matched = route && canonical(route.model) === canonical(model) ? route : undefined;
+  const effort = matched ? cliEffort(matched.effort_sent) : laneEffort(model, registry);
   const env = sessionEnv(effort ? { CLAUDE_CODE_EFFORT_LEVEL: effort, ...(extraEnv ?? {}) } : extraEnv);
-  return { cmd, env, routeId: route?.model === model ? route.route_id : undefined, effort: cliEffort(extraEnv?.CLAUDE_CODE_EFFORT_LEVEL) ?? effort };
+  return { cmd, env, routeId: matched?.route_id, effort: cliEffort(extraEnv?.CLAUDE_CODE_EFFORT_LEVEL) ?? effort };
 }
 
 export function withSessionId(cmd: string[], sid: string): string[] {

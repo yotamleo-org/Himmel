@@ -50,7 +50,7 @@ print(json.dumps({'first': m.model_of({}), 'delta': m.model_of({'delta_class': '
 const shortest = TABLE.reason_rules.min_reason_chars;
 const REASONS = ['alpha beta '.padEnd(shortest, 'x').slice(0, shortest), 'alpha beta gamma delta', 'alpha <why> beta gamma', 'alpha alpha alpha alpha',
   'ab cd ef'.slice(0, shortest - 1), ...TABLE.reason_rules.placeholder_reasons];
-const judgeBrief = JSON.parse(run('python3', ['-I', '-c', JUDGE_BRIEF, join(KIT, 'gen-judge-brief.py'), JSON.stringify(REASONS)]));
+const judgeBrief = JSON.parse(run('python3', ['-I', '-B', '-c', JUDGE_BRIEF, join(KIT, 'gen-judge-brief.py'), JSON.stringify(REASONS)]));
 
 test('judge model: the judge brief names the model the router gives a first judge and a finding re-judge', () => {
   assert.equal(judgeBrief.first, ask('judge', '--phase', 'first').model);

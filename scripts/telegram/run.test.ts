@@ -17,6 +17,13 @@ const scratch = (prefix: string) => {
 const MODEL = "some-model-id";
 const ROUTED_MODEL = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8")).alias.opus;
 const ROUTED = { model: ROUTED_MODEL, effort_sent: "medium", route_id: "0123456789ab" };
+const routeEnv = ["TELEGRAM_CLAUDE_MODEL", "TELEGRAM_ROUTE_MJS", "HIMMEL_ROUTE_LEDGER"].map(key => [key, process.env[key]] as const);
+afterAll(() => {
+  for (const [key, value] of routeEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 const routeDir = scratch("tg-route-");
 const ROUTE_OK = join(routeDir, "route-ok.mjs");
 const ROUTE_FAIL = join(routeDir, "route-fail.mjs");
@@ -152,8 +159,15 @@ test("spawnSpec honours the TELEGRAM_CLAUDE_MODEL env override in BOTH branches,
   process.env.TELEGRAM_CLAUDE_MODEL = " sonnet ";
   for (const s of [await spawnSpec("go", "bypassPermissions"), await spawnSpec("go")]) {
     expect(modelOf(s)).toBe("sonnet");
+    expect(s.routeId).toBeUndefined();
     expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record --caller-model sonnet");
   }
+});
+test("a matching Telegram alias keeps the route ID and routed effort", async () => {
+  process.env.TELEGRAM_CLAUDE_MODEL = "opus";
+  const s = await spawnSpec("go");
+  expect(modelOf(s)).toBe("opus");
+  expect([s.routeId, s.effort]).toEqual([ROUTED.route_id, ROUTED.effort_sent]);
 });
 test("spawnSpec takes the router's model and effort when TELEGRAM_CLAUDE_MODEL is blank or unset", async () => {
   for (const blank of ["   ", undefined]) {

@@ -2324,7 +2324,7 @@ out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-fail.m
   || fail "T41 failing router should refuse before any dispatch (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
 out=$( env -u GRAPHIFY_CLAUDE_CLI_MODEL GRAPHIFY_MAP_ROUTE_MJS="$WS/route-noeffort.mjs" GRAPHIFY_MAP_BIN="$MODELBIN/graphify" bash "$SCRIPT" \
   --backend claude-cli --name model-noeffort --corpus-root "$MODELCORPUS" --maps-dir "$MODELMAPS" --title Model --slug model-noeffort 2>&1 ); rc=$?
-[ "$rc" -ne 0 ] && [ ! -s "$MODELLOG" ] \
+[ "$rc" -ne 0 ] && [ ! -s "$MODELLOG" ] && grep -qF 'route.mjs gave no model with an effort' <<< "$out" \
   && pass "T41 a route with no effort refuses the semantic pass and dispatches nothing" \
   || fail "T41 a route with no effort should refuse (rc=$rc, log: $(tr '\n' '|' < "$MODELLOG")): $out"
 

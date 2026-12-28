@@ -635,7 +635,7 @@ const STANDING = [
   ['the steering cull routes to Sonnet with no effort', { kind: 'steering-cull' }, ['O2', 'sonnet', null]],
   ['the weekly distill routes to Sonnet with no effort', { kind: 'compound-distill' }, ['O3', 'sonnet', null]],
   ['the pipeline harvest routes to Sonnet with no effort', { kind: 'pipeline-harvest' }, ['O4', 'sonnet', null]],
-  ['the pipeline synthesis routes to Sonnet with no effort', { kind: 'pipeline-synthesize' }, ['O4', 'sonnet', null]],
+  ['the pipeline synthesis routes to Sonnet with no effort', { kind: 'pipeline-synthesize' }, ['O4a', 'sonnet', null]],
   ['the pipeline health check routes to Haiku with no effort', { kind: 'pipeline-health' }, ['O4b', 'haiku', null]],
   ['the clip relevance run routes to Sonnet with no effort', { kind: 'clip-relevance' }, ['O5', 'sonnet', null]],
   ['the graph map routes to Sonnet at high', { kind: 'graph-map' }, ['O6', 'sonnet', 'high']],
@@ -673,8 +673,9 @@ test('a one-shot site keeps its Claude model when every bank is open and when th
     return lanes;
   };
   const sites = REAL.rows.filter((r) => r.family === 'site');
-  assert.deepEqual(sites.map((r) => r.id), ['O1', 'O2', 'O3', 'O4', 'O4b', 'O5', 'O6', 'O8', 'O9']);
+  assert.deepEqual(sites.map((r) => r.id), ['O1', 'O2', 'O3', 'O4', 'O4a', 'O4b', 'O5', 'O6', 'O8', 'O9']);
   for (const row of sites) {
+    assert.equal(row.kinds.length, 1, row.id);
     for (const kind of row.kinds) {
       const want = [route({ kind }).alias, row.today.effort];
       for (const spent of [false, true]) {
