@@ -13,39 +13,9 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 w="$(mktemp -d "${TMPDIR:?}/13437.XXXXXX")" || fail "no scratch" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db chief-wait-stream chief-wait-r0 chief-wait-duty-b headed-arm adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
-list="$(sed -n "s/^ *SUITE_LEAVE_OUT_LIST: .*!= 'pull_request' && '\([^']*\)'.*/\1/p" .github/workflows/ci.yml)"
-[ "$(grep -c . <<<"$list")" -eq 2 ] || list=""
-list="$(sort -u <<<"$list")"
-
-plan() { HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_TIER_MODE="$1" SUITE_LEAVE_OUT_LIST="$2" SUITE_CHANGED_SINCE="$3" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1; }
-starts() { grep -cE "^\[RUN \] (.*/)?test-$2\.sh$" <<<"$1"; }
-
-full="$(plan all "$list" "")" || fail "the full run could not be planned"
-started=0 left=0 total=0
-for n in $slow; do
-    total=$((total + 1))
-    started=$((started + $(starts "$full" "$n")))
-    left=$((left + $(grep -cE "/test-$n\.sh .*full run: left to the daily job" <<<"$full")))
-done
-echo "full run: of $total slow suites it starts $started and leaves $left to the daily job"
-[ "$started" -eq 0 ] && [ "$left" -eq "$total" ] || fail "the full run still starts slow suites"
-
 # shellcheck source=/dev/null
 . scripts/lib/git-clean.sh || fail "no git cleaner"
 git_env_scrub || fail "the git environment cannot be cleared"
-mkdir "$w/tree" || fail "no folder for the copy"
-(set -o pipefail; tar -cf - --exclude=./.git . | tar -xf - -C "$w/tree") || fail "no copy of the tree"
-(
-    cd "$w/tree" || exit 1
-    git -c init.defaultBranch=main init -q . && git add -A &&
-        git -c user.name=d -c user.email=d commit -qm base &&
-        echo true >>scripts/handover/chief/test-chief.sh &&
-        git -c user.name=d -c user.email=d commit -qam change
-) >/dev/null 2>&1 || fail "no stand-in pull request"
-pull="$(cd "$w/tree" && plan impacted "" HEAD~1)" || fail "the pull request run could not be planned"
-echo "pull request that touches the chief suite: it starts it $(starts "$pull" chief) time(s)"
-[ "$(starts "$pull" chief)" -eq 1 ] || fail "a pull request that touches the suite does not run it"
 
 repo="$w/repo"
 mkdir -p "$repo/scripts/ci" "$repo/scripts/luna" "$repo/scripts/a" "$w/home" || fail "no stand-in repository"
@@ -65,33 +35,65 @@ for s in "$@"; do
 done
 exit "$rc"
 EOF
+cat >"$w/quiet.sh" <<'EOF'
+while [ $# -gt 0 ]; do case "$1" in --for | --ticket | --commit) shift 2 ;; *) break ;; esac; done
+for s in "$@"; do echo "[PASS] $s"; done
+exit 1
+EOF
 (
     git -c init.defaultBranch=main init -q "$repo" && git -C "$repo" add -A &&
         git -C "$repo" -c user.name=d -c user.email=d commit -qm main &&
         git clone -q --bare "$repo" "$w/origin.git" && git -C "$repo" remote add origin "$w/origin.git"
 ) >/dev/null 2>&1 || fail "no stand-in repository"
 
-export HOME="$w/home" SEEN="$w/seen" REPO="$repo"
-: >"$SEEN"
-bash "$repo/scripts/ci/daily-suites.sh" run --runner "$w/runner.sh" --ticket TEST-1 >"$w/said" 2>&1
-rc=$?
-cat "$SEEN"
-echo "daily job ended with $rc"
-if [ "$rc" -ne 1 ] || ! grep -qx "alert fail daily-suites: 1 red: test-red.sh" "$SEEN"; then
+daily() {
+    : >"$2"
+    HOME="$w/home" SEEN="$2" REPO="$repo" bash "$repo/scripts/ci/daily-suites.sh" run --runner "$1" --ticket TEST-1 >"$w/said" 2>&1
+}
+daily "$w/runner.sh" "$w/seen-red"
+red_rc=$?
+daily "$w/quiet.sh" "$w/seen-quiet"
+quiet_rc=$?
+
+slow="next-dispatchable chief chief-b chief-c tick-b tick-rmqueue tick-state-db chief-wait-stream chief-wait-r0 chief-wait-duty-b headed-arm adopt adopt-features adopt-sequences adopt-provenance adopt-adopted-cmds adopt-native-gates wizard-save-profile"
+list="$(sed -n "s/^ *SUITE_LEAVE_OUT_LIST: .*!= 'pull_request' && '\([^']*\)'.*/\1/p" .github/workflows/ci.yml)"
+[ "$(grep -c . <<<"$list")" -eq 2 ] || list=""
+list="$(sort -u <<<"$list")"
+
+plan() { HIMMEL_RUNTIME_PREFLIGHT=0 SUITE_TIER_MODE="$1" SUITE_LEAVE_OUT_LIST="$2" SUITE_CHANGED_SINCE="$3" bash scripts/ci/run-shell-tests.sh --list scripts 2>&1; }
+starts() { grep -cE "^\[RUN \] (.*/)?test-$2\.sh$" <<<"$1"; }
+
+full="$(plan all "$list" "")" || fail "the full run could not be planned"
+started=0 left=0 total=0
+for n in $slow; do
+    total=$((total + 1))
+    started=$((started + $(starts "$full" "$n")))
+    left=$((left + $(grep -cE "/test-$n\.sh .*full run: left to the daily job" <<<"$full")))
+done
+echo "full run: of $total slow suites it starts $started and leaves $left to the daily job"
+[ "$started" -eq 0 ] && [ "$left" -eq "$total" ] || fail "the full run still starts slow suites"
+
+mkdir "$w/tree" || fail "no folder for the copy"
+(set -o pipefail; tar -cf - --exclude=./.git . | tar -xf - -C "$w/tree") || fail "no copy of the tree"
+(
+    cd "$w/tree" || exit 1
+    git -c init.defaultBranch=main init -q . && git add -A &&
+        git -c user.name=d -c user.email=d commit -qm base &&
+        echo true >>scripts/handover/chief/test-chief.sh &&
+        git -c user.name=d -c user.email=d commit -qam change
+) >/dev/null 2>&1 || fail "no stand-in pull request"
+pull="$(cd "$w/tree" && plan impacted "" HEAD~1)" || fail "the pull request run could not be planned"
+echo "pull request that touches the chief suite: it starts it $(starts "$pull" chief) time(s)"
+[ "$(starts "$pull" chief)" -eq 1 ] || fail "a pull request that touches the suite does not run it"
+
+cat "$w/seen-red"
+echo "daily job ended with $red_rc"
+if [ "$red_rc" -ne 1 ] || ! grep -qx "alert fail daily-suites: 1 red: test-red.sh" "$w/seen-red"; then
     fail "the red suite on main was not reported"
 fi
-
-cat >"$w/quiet.sh" <<'EOF'
-while [ $# -gt 0 ]; do case "$1" in --for | --ticket | --commit) shift 2 ;; *) break ;; esac; done
-for s in "$@"; do echo "[PASS] $s"; done
-exit 1
-EOF
-: >"$SEEN"
-bash "$repo/scripts/ci/daily-suites.sh" run --runner "$w/quiet.sh" --ticket TEST-1 >"$w/said" 2>&1
-rc=$?
-cat "$SEEN"
-echo "runner ends red with only green lines: daily job ended with $rc"
-if [ "$rc" -ne 2 ] || ! grep -q "^alert fail daily-suites: the runner ended with 1" "$SEEN"; then
+cat "$w/seen-quiet"
+echo "runner ends red with only green lines: daily job ended with $quiet_rc"
+if [ "$quiet_rc" -ne 2 ] || ! grep -q "^alert fail daily-suites: the runner ended with 1" "$w/seen-quiet"; then
     fail "a runner that ended red left no alert"
 fi
 
