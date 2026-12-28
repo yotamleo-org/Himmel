@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: block-edit-live-settings lets a command through that only reads or names a live settings path (ls of it, a tee heredoc to a scratch file whose body names it, a python3 -c filter with a settings string) while every write to a live settings file still denies.
 # not-shown: the 14-day refusal counts (1,223 refusals, 59% naming no settings path) from the operator's hook-runs log
-# mutate: scripts/hooks/block-edit-live-settings.sh::and all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and .opaque == null
+# mutate: scripts/hooks/block-edit-live-settings.sh::all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
