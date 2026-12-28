@@ -413,6 +413,10 @@ case "$ep" in
     size=${ep#*per_page=}; size=${size%%&*}
     left=0
     [ ! -f "$STUB_DIR/502-$id" ] || left=$(cat "$STUB_DIR/502-$id")
+    if [ -f "$STUB_DIR/drop-$id" ]; then
+      echo 'Get "https://api.github.com/x": read tcp: connection reset by peer' >&2
+      exit 1
+    fi
     if [ "$size" -gt 50 ] || [ "$left" -gt 0 ]; then
       [ "$left" -eq 0 ] || echo $((left - 1)) > "$STUB_DIR/502-$id"
       echo 'gh: Server Error (HTTP 502)' >&2
@@ -460,6 +464,15 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'events_total=2 ' && [ -z "$(held_runs "$TMP/
   ok "S11: the next collect reads the run left over and the mark goes away"
 else
   bad "S11: catch-up rc=$rc" "$out"
+fi
+
+touch "$STUB/drop-12"
+out=$(live "$TMP/live-drop" 2>&1); rc=$?
+rm -f "$STUB/drop-12"
+if [ "$rc" -eq 4 ] && grepq "$out" 'INCOMPLETE: 1 runs' && [ "$(held_runs "$TMP/live-drop")" = 12.1 ]; then
+  ok "S11: a call whose connection drops every time leaves that run for the next night and saves the rest"
+else
+  bad "S11: dropped connection rc=$rc" "$out"
 fi
 
 out=$(live "$TMP/live-cap" --call-cap 11 2>&1); rc=$?

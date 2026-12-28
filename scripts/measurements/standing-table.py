@@ -74,7 +74,7 @@ class GhSource:
             if code in (403, 429) and "rate limit" in (p.stderr + p.stdout).lower():
                 self.cap = self.limit = self.calls
                 raise Unread(said)
-            if not 500 <= code < 600:
+            if code and not 500 <= code < 600:
                 die(said, 3)
             if wait is None:
                 raise Unread(said)
