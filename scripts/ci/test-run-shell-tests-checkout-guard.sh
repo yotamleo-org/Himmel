@@ -102,12 +102,22 @@ ended "G16 a look that gives no answer after suites that ran at once stops the r
 says "G16 the stop says why" "cannot be read after the suites that ran at once"
 
 repo silent
-printf '#!/usr/bin/env bash\n[ ! -e %q ] || exit 2\nexec bash %q "$@"\n' "$E/mute" "$GUARD" > "$SB/guard-mute" || exit 1
+printf '#!/usr/bin/env bash\nif [ "$1" = check ] && [ -e %q ]; then rm -f %q; exit 2; fi\nexec bash %q "$@"\n' "$E/mute" "$E/mute" "$GUARD" > "$SB/guard-mute" || exit 1
 suite a-reads ': > "$E/mute"'
+suite b-reads "$clean"
 commit
 run 1 "$SB/guard-mute"
-ended "G17 a guard that gives no answer after a suite alone stops the run" 2
-if grep -Fxq "ran 0 suites/test-a-reads.sh" "$M" 2>/dev/null; then fail "G17 the suite does not count as a pass"; else pass "G17 the suite does not count as a pass"; fi
+ended "G17 no answer to the look after a suite alone, the restore succeeding, turns the run red" 1
+row "G17 the suite does not count as a pass" "ran 1 suites/test-a-reads.sh"
+row "G17 the run goes on" "ran 0 suites/test-b-reads.sh"
+
+repo stuck
+printf '#!/usr/bin/env bash\n[ "$1" != restore ] || [ ! -e %q ] || exit 2\nexec bash %q "$@"\n' "$E/mute" "$GUARD" > "$SB/guard-stuck" || exit 1
+suite a-writes ': > "$E/mute"; '"$writes"
+commit
+run 1 "$SB/guard-stuck"
+ended "G19 no answer to the restore after a suite alone stops the run" 2
+if grep -Fxq "ran 0 suites/test-a-writes.sh" "$M" 2>/dev/null; then fail "G19 the suite does not count as a pass"; else pass "G19 the suite does not count as a pass"; fi
 
 repo rewrites
 cp "$GUARD" "$SB/guard-copy" || exit 1
