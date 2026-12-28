@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Unit test for publish-graph-map.mjs pure core (parseReport / statsFromSummary
-// / renderMoc). Run: node scripts/graphify/publish-graph-map.test.mjs
+// / renderMoc). Run: node --test scripts/graphify/publish-graph-map.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { parseReport, statsFromSummary, renderMoc, isEmptyParse } from "./publish-graph-map.mjs";
 
-let fails = 0;
-const ok = (c, m) => { if (c) console.log(`  ok: ${m}`); else { console.log(`  FAIL: ${m}`); fails++; } };
+const ok = (c, m) => test(m, () => assert.ok(c));
 
 const SAMPLE = `# Graph Report - X  (2026-07-09)
 
@@ -77,6 +78,3 @@ ok(!isEmptyParse(parseReport("# Graph Report\n\n## Summary\n- 1 nodes · 1 edges
 
 ok(isEmptyParse(parseReport("just garbage text, no headers whatsoever\n")), "garbage input → isEmptyParse true (publish refused)");
 ok(isEmptyParse(parseReport("")), "empty file → isEmptyParse true");
-
-if (fails) { console.log(`\n${fails} FAILURES`); process.exit(1); }
-console.log("\nALL PASS");
