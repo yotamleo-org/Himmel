@@ -776,11 +776,11 @@ STUBNODE
 }
 
 mog_himmel_go() {
-    local mac
+    local mac contract=${MOG_GO_CONTRACT:-yes}
     mkdir -p "$HOME/.config/himmel" "$1/.locks/go" || return 1
     [ -s "$HOME/.config/himmel/go-hmac.key" ] || printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef > "$HOME/.config/himmel/go-hmac.key"
-    mac=$(bash -c '. "$1"; go_mac 77 "$2" yotamleo-org/Himmel "" yes' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$2") || return 1
-    printf 'pr=77\nhead=%s\ncontract=yes\nmac=%s\n' "$2" "$mac" > "$1/.locks/go/77.$2"
+    mac=$(bash -c '. "$1"; go_mac 77 "$2" yotamleo-org/Himmel "" "$3"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$2" "$contract") || return 1
+    printf 'pr=77\nhead=%s\ncontract=%s\nmac=%s\n' "$2" "$contract" "$mac" > "$1/.locks/go/77.$2"
 }
 run_mog() {
     local expected="$1" name="$2"; shift 2
@@ -1556,7 +1556,7 @@ if kill -0 "$dc_reader" 2>/dev/null; then fail "dc: a reader of the merge output
 if kill -0 "$(cat "$dc_pid")" 2>/dev/null; then pass; else fail "dc: the hanging stub is not running, so the row proves nothing"; fi
 kill "$(cat "$dc_pid")" 2>/dev/null
 dc_write 'exit 0'
-dc_run 0 "dc: a bare merge closes no ticket"
+MOG_GO_CONTRACT=no dc_run 0 "dc: a bare merge closes no ticket"
 if dc_wait; then fail "dc: the check ran for a ticket the merge did not close"; else pass; fi
 STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
 HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
