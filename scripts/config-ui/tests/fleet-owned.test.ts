@@ -323,3 +323,18 @@ test("12722: a Codex scope with no loaded thread is not attributed by a child's 
   const t = await threadsOf(linked({ scopes: { "t3code-codex-i.scope": [1000] } }));
   expect(t["thr-a"].pids).toEqual([]);
 });
+
+test("an older ownership match across a chunk boundary needs no whole provider log", async () => {
+  const h = host((w) => {
+    const name = "events.chief.log";
+    const filler = '{"sessionId":"other","key":"x:thread:other:y","text":"' + "漢".repeat(80) + '"}\n';
+    w.logs[name] = "x".repeat(256 * 1024 - 20) + "\n" + w.logs[name] + filler.repeat(4100);
+  });
+  let whole = 0;
+  const fs = { ...realFs, read: async (path: string) => {
+    if (path.endsWith("events.chief.log")) whole++;
+    return realFs.read(path);
+  } };
+  expect(pairs(await ownedPids(deps(h, { fs }), live(h.w)))).toEqual(BASE_OWNED);
+  expect(whole).toBe(0);
+});
