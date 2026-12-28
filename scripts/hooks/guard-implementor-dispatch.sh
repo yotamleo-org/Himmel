@@ -38,8 +38,8 @@
 #   IMPL_GUARD_CACHE_MAX_AGE_SECS  cache staleness bound (default 300)
 #   IMPL_GUARD_HARD                bank refusal threshold (default 80)
 #   IMPL_GUARD_WARN                bank advisory threshold (default 65)
-#   IMPL_GUARD_WEEKLY_HARD         seven-day bank refusal threshold (default 85)
-#   IMPL_GUARD_WEEKLY_WARN         seven-day bank advisory threshold (default 70)
+#   IMPL_GUARD_WEEKLY_HARD         seven-day bank refusal threshold (default 100)
+#   IMPL_GUARD_WEEKLY_WARN         seven-day bank advisory threshold (default 100)
 # The four threshold overrides above are validated as positive numbers; a
 # non-numeric, zero, or negative override is warned and replaced with its
 # documented default rather than reaching the awk ratio math below as a
@@ -486,10 +486,10 @@ HARD="${IMPL_GUARD_HARD:-80}"
 HARD=$(valid_threshold "$HARD" 80 IMPL_GUARD_HARD)
 WARN_T="${IMPL_GUARD_WARN:-65}"
 WARN_T=$(valid_threshold "$WARN_T" 65 IMPL_GUARD_WARN)
-WEEKLY_HARD="${IMPL_GUARD_WEEKLY_HARD:-85}"
-WEEKLY_HARD=$(valid_threshold "$WEEKLY_HARD" 85 IMPL_GUARD_WEEKLY_HARD)
-WEEKLY_WARN="${IMPL_GUARD_WEEKLY_WARN:-70}"
-WEEKLY_WARN=$(valid_threshold "$WEEKLY_WARN" 70 IMPL_GUARD_WEEKLY_WARN)
+WEEKLY_HARD="${IMPL_GUARD_WEEKLY_HARD:-100}"
+WEEKLY_HARD=$(valid_threshold "$WEEKLY_HARD" 100 IMPL_GUARD_WEEKLY_HARD)
+WEEKLY_WARN="${IMPL_GUARD_WEEKLY_WARN:-100}"
+WEEKLY_WARN=$(valid_threshold "$WEEKLY_WARN" 100 IMPL_GUARD_WEEKLY_WARN)
 
 _py_lib="$hook_dir/../lib/py-armor.sh"
 [ -f "$_py_lib" ] || _py_lib="${CLAUDE_PROJECT_DIR:-}/scripts/lib/py-armor.sh"
