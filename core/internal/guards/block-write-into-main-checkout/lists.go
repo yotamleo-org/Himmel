@@ -52,7 +52,7 @@ const (
 	prefixCase  = `'{'|'!'|if|then|elif|else|while|until|do`
 	mutVerbCase = `rm|rmdir|mv|chmod|unlink|rename|chown|chgrp|setfacl`
 	mutFindCase = `-delete|-exec|-execdir|-ok|-okdir`
-	bodyCase    = `*cp*|*mv*|*rm*|*touch*|*truncate*|*tar*|*ln*|*tee*|*sed*|*install*|*rsync*|*dd*|*cd*|*pushd*|*git*|*commit*|*mktemp*`
+	bodyCase    = `*cp*|*mv*|*rm*|*touch*|*truncate*|*tar*|*unzip*|*ln*|*tee*|*sed*|*install*|*rsync*|*dd*|*cd*|*pushd*|*git*|*commit*|*mktemp*`
 	bodySkip    = `'!'|'{'|'}'|if|then|elif|else|fi|while|until|do|done`
 
 	installValueCase = `-m|--mode|-o|--owner|-g|--group|-S|--suffix|--strip-program`
