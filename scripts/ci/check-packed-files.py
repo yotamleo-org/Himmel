@@ -7,9 +7,21 @@ with a bare header (as `gzip -n` writes it) and at most MAX_TEXT_BYTES of text. 
 other packed form it knows is named and refused, and so is a gz whose contents are packed,
 start like a program or document, or have a first line over FIRST_LINE_BYTES.
 
-Exit: 0 every file passes; 1 a file is refused; 2 the file list cannot be read.
+With `--read-text <gitleaks>` it instead gives the text of every other tracked file to
+that scanner, as streams without file names, and prints file, line and rule of a find.
+Each stream ends with a made-up value, and only its find proves that all of it was read.
+A file with a NUL byte is no text: it is counted by its ending. Of a go.sum line that is
+exactly module, version and checksum, the checksum is left out.
+
+Exit: 0 every file passes; 1 a file is refused or has a find; 2 the file list cannot be
+read, or a stream was not read to its end.
 """
+import bisect
+import collections
+import concurrent.futures
+import json
 import os
+import re
 import subprocess
 import sys
 import zlib
@@ -35,6 +47,11 @@ PROGRAM_STARTS = (b"%PDF", b"MZ", b"CWS", b"FWS", b"{\\rtf", b"%!", b"SQLi", b"N
 MARKS_INSIDE = ((128, b"DICM"), (32769, b"CD001"))
 # https://github.com/gitleaks/gitleaks/blob/master/sources/common.go sets maxPeekSize.
 FIRST_LINE_BYTES = 25_000
+
+STREAM_BYTES = 8 * 1024 * 1024
+FOUND = 3
+GO_SUM_LINE = re.compile(rb"^(\S+ \S+) h1:[A-Za-z0-9+/]{43}=$", re.MULTILINE)
+END_MARK = b"1234567890:" + b"Ab1_-" * 7 + b"\n"
 
 
 def forms_of_name(name):
@@ -98,11 +115,69 @@ def refusal(name, data):
     return None
 
 
+def finds_in(scanner, files):
+    """(path, line, rule) for each find in these (path, text) pairs, read as one stream."""
+    parts, starts, line = [b"\n\n"], [], 3
+    for _, text in files:
+        starts.append(line)
+        parts.append(text + b"\n\n")
+        line += text.count(b"\n") + 2
+    run = subprocess.run([scanner, "stdin", "--config", ".gitleaks.toml", "--redact", "--no-banner", "--log-level", "error",
+                          "--exit-code", str(FOUND), "--report-format", "json", "--report-path", "-"],
+                         input=b"".join(parts) + END_MARK, capture_output=True, check=False)
+    if run.returncode != FOUND:
+        raise ValueError(f"the scanner ended with {run.returncode}")
+    finds = [(find["StartLine"], find["RuleID"]) for find in json.loads(run.stdout)]
+    if not any(at == line for at, _ in finds):
+        raise ValueError("the scanner did not read a stream to its end")
+    places = [(bisect.bisect(starts, at) - 1, at, rule) for at, rule in finds if at < line]
+    return [(files[i][0], at - starts[i] + 1, rule) for i, at, rule in places]
+
+
+def read_text(scanner, entries):
+    streams, size, count, other = [[]], 0, 0, collections.Counter()
+    for meta, path in entries:
+        if not meta.startswith("100"):
+            other["link"] += 1
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        if forms_of_name(path) or form_of_bytes(data):
+            continue
+        if b"\0" in data:
+            other[os.path.splitext(path)[1] or "no ending"] += 1
+            continue
+        if path.rsplit("/", 1)[-1] == "go.sum":
+            data = GO_SUM_LINE.sub(rb"\1", data)
+        if size + len(data) > STREAM_BYTES and streams[-1]:
+            streams.append([])
+            size = 0
+        streams[-1].append((path, data))
+        size += len(data)
+        count += 1
+    try:
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            finds = [find for part in pool.map(lambda files: finds_in(scanner, files), streams) for find in part]
+    except (OSError, ValueError) as e:
+        print(f"check-packed-files: the text was not read: {e}", file=sys.stderr)
+        return 2
+    for path, line, rule in finds:
+        print(f"FOUND {path!r} line {line}: {rule}")
+    print(f"check-packed-files: {count} text files read in {len(streams)} streams, {len(finds)} finds")
+    print("not text, not read:", ", ".join(f"{n} {kind}" for kind, n in sorted(other.items())) or "none")
+    return 1 if finds else 0
+
+
 def main():
     listed = subprocess.run(["git", "ls-files", "-s", "-z"], capture_output=True, check=False)
     entries = [e.split("\t", 1) for e in os.fsdecode(listed.stdout).split("\0") if e]
     if listed.returncode or not entries:
         print("check-packed-files: cannot list the tracked files", file=sys.stderr)
+        return 2
+    if sys.argv[1:2] == ["--read-text"] and len(sys.argv) == 3:
+        return read_text(sys.argv[2], entries)
+    if sys.argv[1:]:
+        print("usage: check-packed-files.py [--read-text <gitleaks>]", file=sys.stderr)
         return 2
     regular = [path for meta, path in entries if meta.startswith("100")]
     packed, refused = 0, 0

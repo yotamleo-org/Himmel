@@ -263,6 +263,103 @@ data.gz|mark-at-128 gz|its contents are not plain text
 data.gz|mark-at-32769 gz|its contents are not plain text
 ROWS
 
+echo "-- every tracked file is read by the scan or named by it --"
+if grep -qE '^ *run: python3 -I scripts/ci/check-packed-files\.py --read-text "[$]SCANNER"$' "$ci"; then ok "CI reads the text"; else bad "CI does not read the text"; fi
+cat > "$tmp/plain.py" <<'PY'
+import os, sys
+
+folder, value = sys.argv[1], sys.argv[2].encode()
+STARTS = ["255044462d", "4d5a", "435753", "465753", "7b5c727466", "2521", "53514c69", "4e45531a", "7f454c46", "6465780a", "6465790a"]
+FORMS = [("notes.txt", b"words\n")]
+FORMS += [("notes.txt", bytes.fromhex(s) + b" words\n") for s in STARTS]
+FORMS += [("notes.txt", b" " * 128 + b"DICM\n"), ("notes.txt", b" " * 32769 + b"CD001\n"),
+          ("notes.txt", b"x" * 125000 + b"MZ" * 60000 + b"\n")]
+FORMS += [(name, b"words\n") for name in ("a.svg", "a.pdf", "a.bin", "package-lock.json", "go.sum", "go.mod", "gitleaks.toml",
+          "vendor/bundle/a.txt", "node_modules/a.txt", "templates/luna-second-brain/.obsidian/plugins/a.js")]
+for i, (name, start) in enumerate(FORMS):
+    path = os.path.join(folder, str(i), name)
+    if name.startswith("templates/"):
+        path = os.path.join(folder, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(start + b"value " + value + b"\n")
+    print(i, os.path.relpath(path, folder))
+PY
+text_check() {
+  local want=$1 label=$2 text=$3 with=${4:-gitleaks} rc
+  (cd "$d" && python3 -I "$check" --read-text "$with") > "$tmp/out" 2>&1; rc=$?
+  if [ "$rc" = "$want" ] && grep -qF -- "$text" "$tmp/out" && ! grep -qF -- "$made_up" "$tmp/out"; then
+    ok "text check, rc $want: $label"
+  else
+    bad "text check gives rc $rc, not $want: $label"; grep -vF -- "$made_up" "$tmp/out" | head -n 40 | sed 's/^/    /'
+  fi
+}
+fake() { printf '#!/bin/sh\ncat > /dev/null\n%s\n' "$2" > "$tmp/$1" && chmod +x "$tmp/$1" || exit 1; }
+
+fixture notes.md "plain words"
+text_check 2 "no scanner" "the text was not read" "$tmp/nowhere"
+fake unknown 'echo "[]"; exit 1'
+text_check 2 "the scanner ends with another code" "the scanner ended with 1" "$tmp/unknown"
+fake quiet 'echo "[]"; exit 0'
+text_check 2 "the scanner says all is well" "the scanner ended with 0" "$tmp/quiet"
+fake short 'echo "[]"; exit 3'
+text_check 2 "the scanner stops early" "did not read a stream to its end" "$tmp/short"
+fake words 'echo "no report"; exit 3'
+text_check 2 "the scanner gives no report" "the text was not read" "$tmp/words"
+
+if [ -n "$have_scanner" ]; then
+  new_repo "$tmp/forms"
+  python3 -I "$tmp/plain.py" "$d" "$made_up" > "$tmp/forms.list" || exit 1
+  git -C "$d" add -Af . || exit 1
+  (cd "$d" && python3 -I "$check" --read-text gitleaks) > "$tmp/forms.out" 2>&1; rc=$?
+  line=$(head -n 1 <<< "$scans")
+  dir_scan "$line --verbose --no-color"
+  while read -r i path; do
+    grep -qE "^File: +$path\$" "$tmp/out"; alone=$?
+    if [ "$i" = 0 ] && [ "$alone" != 0 ]; then bad "the scan alone does not read an ordinary file"; fi
+    if [ "$i" != 0 ] && [ "$alone" = 0 ]; then bad "form $i: the scan alone reads it, the row shows nothing"; fi
+    if [ "$rc" = 1 ] && grep -qF "FOUND '$path' line 2: " "$tmp/forms.out"; then ok "form $i is read"; else bad "form $i is not read"; fi
+  done < "$tmp/forms.list"
+  python3 -I "$tmp/plain.py" "$d" none > /dev/null || exit 1
+  text_check 0 "the same forms without a value" ", 0 finds"
+
+  new_repo "$tmp/places"
+  printf 'one\ntwo\nvalue %s\n' "$made_up" > "$d/a-first.txt"
+  printf 'one\nvalue %s\nthree\n' "$made_up" > "$d/m-middle.txt"
+  printf 'words\n' > "$d/n.txt"
+  printf 'one\ntwo\nthree\nvalue %s' "$made_up" > "$d/z-last.txt"
+  git -C "$d" add -A || exit 1
+  text_check 1 "first file of a stream" "FOUND 'a-first.txt' line 3: "
+  text_check 1 "middle file" "FOUND 'm-middle.txt' line 2: "
+  text_check 1 "last file, no line end" "FOUND 'z-last.txt' line 4: "
+  text_check 1 "nothing else" ", 3 finds"
+  python3 -I -c 'open("'"$d"'/k.txt", "w").write("words\n" * 2000000)' && git -C "$d" add -A || exit 1
+  text_check 1 "two streams, before the cut" "FOUND 'a-first.txt' line 3: "
+  text_check 1 "two streams, after the cut" "FOUND 'z-last.txt' line 4: "
+  text_check 1 "two streams" "streams, 3 finds"
+
+  sum="$(printf 'A%.0s' {1..20})$(printf 'b7%.0s' {1..11})c="
+  new_repo "$tmp/sums"
+  mkdir "$d/m"
+  printf 'a.org/token v1.0.0 h1:%s\n' "$sum" > "$d/m/go.sum"
+  git -C "$d" add -A || exit 1
+  text_check 0 "a go.sum line with its checksum" ", 0 finds"
+  {
+    printf 'a.org/%s v1.0.0 h1:%s\n' "$made_up" "$sum"
+    printf 'a.org/a v1.0.0 h1:%s %s\n' "$sum" "$made_up"
+    printf 'a.org/a v1.0.0 h1:%s%s\n' "$sum" "$made_up"
+  } > "$d/m/go.sum"
+  for at in 1 2 3; do text_check 1 "a value beside a checksum, $at" "FOUND 'm/go.sum' line $at: "; done
+
+  new_repo "$tmp/other"
+  printf 'a\0b' > "$d/a.png"; printf 'a\0b' > "$d/b.png"; printf 'a\0b' > "$d/c"; ln -s c "$d/link"
+  git -C "$d" add -A || exit 1
+  text_check 0 "what is not text is counted" "not text, not read: 2 .png, 1 link, 1 no ending"
+  d="$root"
+  text_check 0 "every tracked file" ", 0 finds"
+  tail -n 2 "$tmp/out"
+fi
+
 echo "-- names and contents that fit stay green --"
 for name in notes.md archive.lzma.md gzip.txt x.lz.md zip; do
   fixture "$name" "a .gz and a .zip in the text"

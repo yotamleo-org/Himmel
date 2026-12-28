@@ -1910,6 +1910,11 @@ jobs:
         run: |
           gitleaks version
           gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
+      - name: every tracked file is read by the scan or named by it
+        env:
+          SCANNER: ${{ job.container.id && 'gitleaks' || '/tmp/gitleaks' }}
+        run: python3 -I scripts/ci/check-packed-files.py --read-text "$SCANNER"
+
       # Lockfile integrity (npm + bun) — pre-commit `lockfile-integrity`.
       # npm path is `npm ci --dry-run` (no install needed); bun path is
       # `bun install --frozen-lockfile --dry-run` (setup-bun above provides bun).
