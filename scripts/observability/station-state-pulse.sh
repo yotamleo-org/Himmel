@@ -238,7 +238,7 @@ step_spool() {
     if [ -z "$bucket" ]; then step_no_doc owe_spool; return 0; fi
     key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_project_key 2>/dev/null)" || key=""
     if [ -z "$key" ]; then step_done owe_spool 1 "cannot look up the project key with scripts/lib/jira-project.sh"; return 0; fi
-    root="$(cd "$repo" 2>/dev/null && { . scripts/lib/load-dotenv.sh && load_dotenv --root "$repo" HANDOVER_DIR; . scripts/lib/handover-path.sh && handover_root; } 2>/dev/null)" || root=""
+    root="$(cd "$repo" 2>/dev/null && { . scripts/lib/load-dotenv.sh && load_dotenv --root "$PWD" HANDOVER_DIR && . scripts/lib/handover-path.sh && handover_root; } 2>/dev/null)" || root=""
     if [ -z "$root" ]; then step_done owe_spool 1 "cannot look up the handover folder with scripts/lib/handover-path.sh"; return 0; fi
     out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
         --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
