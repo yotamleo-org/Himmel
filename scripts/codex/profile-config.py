@@ -111,13 +111,13 @@ def restore_edit(path, backup, staged, new, mode, delete):
     if delete:
         os.link(backup, path)
         return
-    if not path.samefile(staged) or snapshot(path)[1:] != (new, mode):
-        raise ValueError(f"{path} changed again")
     swap = backup.with_name(backup.name + ".restore")
     os.link(backup, swap)
     try:
+        if not path.samefile(staged) or snapshot(path)[1:] != (new, mode):
+            raise ValueError(f"{path} changed again")
         exchange_config(path, swap)
-    except OSError:
+    except (OSError, ValueError):
         cleanup_file(swap)
         raise
     if not swap.samefile(staged) or snapshot(swap)[1:] != (new, mode):
