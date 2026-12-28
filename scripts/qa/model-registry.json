@@ -266,29 +266,30 @@
         }
       ],
       "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
+        "commit": "01f832a5e09cbed34d09f0a30d0fa2e6e0d67118",
         "blobs": [
           {
             "path": "scripts/ci-orchestrator/src/lease.ts",
-            "blob": "704b5ad0848f6bf12d7665b7314d3c20421affc9"
+            "blob": "c5795fa38c50ac6e2f49301c4f229435a752a3e5"
           },
           {
             "path": "scripts/ci-orchestrator/src/ledger.ts",
-            "blob": "5c7f5433bbf0acc249e59533c1a2da8ac072cda7"
+            "blob": "8a94cf4b1cce8367d7472969914675da16f0f2d8"
           },
           {
             "path": "scripts/ci-orchestrator/src/scheduler.ts",
-            "blob": "78624ec6985b5ac972cfb3d37119ec8e0f314c45"
+            "blob": "91aa2a548f9670d3eaa8d9cf1c666fb93e273bde"
           },
           {
             "path": "scripts/ci-orchestrator/src/server.ts",
-            "blob": "192561e86f4ead695a9f72f1e599da953e1d2326"
+            "blob": "e619b36df5b28db1859229f420d5298ca9782844"
           },
           {
             "path": "scripts/ci-orchestrator/src/client.ts",
-            "blob": "0d4410408e767fe0a21784e7430be1f11de2f8f5"
+            "blob": "5e5f67951a2ae1d7bc9a5fc1fae309c1834f823c"
           }
-        ]
+        ],
+        "note": "re-matched to the code at 01f832a5e09c"
       },
       "replay": [
         {
