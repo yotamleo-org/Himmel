@@ -31,7 +31,7 @@ exec "$real_py" "\$@"
 STUB
 chmod 755 "$w/shim/python3"
 
-export HANDOVER_DIR="$w/root" HIMMEL_DOCTOR_FLEET_ACK="$w/ack" HIMMEL_DOCTOR_FLEET_TIMEOUT=10
+export HANDOVER_DIR="$w/root" "HIMMEL_DOCTOR_FLEET_ACK"="$w/ack"
 export ACK_ARGS_OUT="$w/args" ACK_JSON="$w/answer.json"
 run() { bash "$doctor" --root "$PWD" --no-color --only C100 2>&1; }
 bad=""
