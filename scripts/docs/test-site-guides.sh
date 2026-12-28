@@ -109,7 +109,6 @@ steps = [
     (r"askVm", "vm"),
     (r"askCommitRules", "commit"),
     (r"himmel-guard", "guard"),
-    (r"set up local search", "search"),
 ]
 ids = []
 for line in body.split("\n"):

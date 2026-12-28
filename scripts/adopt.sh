@@ -933,7 +933,7 @@ wire_qmd_core() {
     return 0
   fi
   echo "──── Wiring qmd search ────"
-  echo "  Setting up local search downloads about 3 GB (qmd ~1 GB, search models ~2.1 GB)."
+  echo "  Setting up local search downloads about 3 GB (qmd ~1 GB, small local models ~2.1 GB)."
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: bash $HIMMEL_ROOT/scripts/lib/fix-qmd-stub.sh"
   else
@@ -1686,4 +1686,7 @@ if [[ "$SCOPE" == project ]]; then
   reseed_worktrees
 fi
 copy_refused_exit
+if [[ $WITH_QMD -eq 1 && "${BUN_AVAILABLE:-1}" -eq 1 ]]; then
+  echo "Local search uses small local models. To change them: bash $HIMMEL_ROOT/scripts/luna/qmd-embed-model.sh set gemma|qwen|remote"
+fi
 echo "──── Done ────"

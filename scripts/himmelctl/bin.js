@@ -334,6 +334,7 @@ options:
                           --with-codex/--with-hermes or the interactive prompt,
                           never this flag (one door, not two). 'none' skips the
                           lanes question and selects nothing.
+  --without-search       install: a starter install leaves local search (qmd) out
   --with-codex           install: additionally select the codex lane (opt-in)
   --with-hermes          install: additionally select the hermes lane (opt-in)
                           Selecting a lane records the choice, probes it, and on an
@@ -368,7 +369,7 @@ options:
   -h, --help             show this help`;
 
 const ALLOWED_OPTIONS = {
-  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes'],
+  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes', 'withoutSearch'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
@@ -390,7 +391,7 @@ const OPTION_FLAGS = {
   fromProfile: '--from-profile', defaultScope: '--default-scope', scope: '--scope', contribute: '--contribute', dryRun: '--dry-run',
   items: '--items', json: '--json', profile: '--profile', yes: '--yes',
   withModels: '--with-models',
-  lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes',
+  lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes', withoutSearch: '--without-search',
   prune: '--prune',
   noNetwork: '--no-network',
   writeTracked: '--write-tracked',
@@ -774,6 +775,9 @@ function parseArgs(argv) {
         args.lanes = parsed.lanes;
         break;
       }
+      case '--without-search':
+        args.withoutSearch = true;
+        break;
       case '--with-codex':
         args.withCodex = true;
         break;
@@ -1710,7 +1714,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const guardPlugin = scope === 'project'
     && await askEnum(ask, '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)\n> ', ['yes', 'no'], 'no') === 'yes';
   if (profile === 'starter') {
-    answers.qmd = await askEnum(ask, '? set up local search (qmd) for your notes and code? It downloads about 3 GB, and Bun if you do not have it [yes|no] (default: yes)\n> ', ['yes', 'no'], 'yes') === 'yes';
+    answers.qmd = true;
   }
   rl.close();
   if (handoverRegister) answers.handover.register = handoverRegister;
@@ -3611,6 +3615,7 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
+  if (args.withoutSearch) answers.qmd = false;
   if ((answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
     console.error(`himmelctl: --scope project is not valid inside the himmel checkout (${displayPath(projectTargetDir())})`);
     console.error('  its .claude/settings.json is the SOURCE this installer generates from, never a target.');
