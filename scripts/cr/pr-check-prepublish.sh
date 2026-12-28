@@ -931,9 +931,12 @@ suites_github() {
     : > "$tmp/where" && : > "$tmp/ruled" && : > "$tmp/impacted" || return 1
     suites_github_row > "$tmp/row" 2>&1 || rc=$?
     cat "$tmp/row"
+    if [ "$rc" != 0 ]; then
+        rc=0
+        { awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] && suites_left_out && suites_github_row; } || rc=$?
+    fi
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
-    [ "$rc" != 0 ] || return 0
-    awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] && suites_left_out && suites_github_row
+    return "$rc"
 }
 suites_github_row() {
     awk -F '\t' 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next} {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3}' "$tmp/where" "$tmp/ruled" > "$tmp/verdicts" || return 1

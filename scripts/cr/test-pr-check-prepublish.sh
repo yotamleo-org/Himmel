@@ -203,6 +203,8 @@ case "$1" in
         case " $* " in *' --ci-rest-into '*)
             into=${!#}
             STUB_INNER=1 bash "$0" "$2" > "$into" || exit 1
+            if [ -n "${GONE:-}" ] && [ -e "$LOG.passed-once" ]; then grep -vFx "$GONE" "$into" > "$into.kept"; mv "$into.kept" "$into"; fi
+            [ -z "${GONE:-}" ] || : > "$LOG.passed-once"
             while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
             judged=$LOG.verdicts ;;
         esac
@@ -2778,7 +2780,7 @@ PLACE
         mkdir -p "$WORK" "$pg/scripts/vm/google" "$HOME/stub" "$HOME/.himmel/state" || return 1
         eval "$(sed -n -e '/^program() {.*}$/p' -e '/^swap() {$/,/^}$/p' "$stand_ins")"
         eval "$(sed -n '/^build_answer() {$/,/^extend_anchor() {$/p' "$stand_ins" | sed '$d')"
-        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/Dockerfile; do
+        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/requirements-ci.txt .github/ci-image/Dockerfile; do
             mkdir -p "$pg/${f%/*}" && cp "$root/$f" "$pg/$f" || return 1
         done
         swap "$pg/scripts/qa/qa-model-replay.mjs" 'const a = process.argv.slice(2);' "const a = process.argv.slice(2);
@@ -2905,6 +2907,9 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     lp_change lp4 && rs_yes lp4 "$head" "$hop" && GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check && wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" &&
         grep -Fxq "ran skip $hop ruled skip, decision 2595, lp4/judge" "$wcert"
     wb_row "LP4 a ruled skip beside it: only the other suite goes to Boat"
+    gone=scripts/sample/test-gone.sh
+    lp_change lpg && GONE=$gone GH_LEAVES=$far PAR_LIST="$far $gone" wb_check && wb_certified && ! grep -Fq "$gone" "$wcert" && GH_LEAVES=$far PAR_LIST=$far pg_verified
+    wb_row "LP9 main deletes a suite between the two passes: the certificate counts the suites it lists, and verify accepts it"
     lp_change lp4b && { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [[ "$out" != *"no pass from a test machine: $far"* ]] && lp_sent "$far"
     wb_row "LP4 beside it a suite on the skip list without a judge's line: not sent, refused by name"
     lp_change lp4c && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&
