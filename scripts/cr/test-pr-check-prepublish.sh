@@ -1043,7 +1043,8 @@ ox_case_both_files() {
     ox_check 0
     : > "$S/google.calls"
     ox_check 0
-    gx_asked 0 0
+    gx_asked 1 0
+    gx_sent
     gx_ran "before $suite $tip" 'skip documented-commands no-docs-skills-hooks'
     gx_here
     gx_place none
@@ -1062,7 +1063,8 @@ ox_case_both_files() {
     printf '%s\n' "$first $suite 1" > "$W/.git/cr-prepublish/topic.suites"
     : > "$S/google.calls"
     ox_check 0
-    gx_asked 0 0
+    gx_asked 1 0
+    gx_sent
 }
 ox_case_red_codes() {
     local suite=scripts/t/good.test.mjs edit
