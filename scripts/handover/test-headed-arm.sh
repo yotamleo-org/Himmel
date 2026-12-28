@@ -2943,7 +2943,7 @@ mkdir -p "$d/shadow"
 for _x in busctl timeout; do
   cat > "$d/shadow/$_x" <<EOF
 #!/bin/sh
-case "\$0:\$#:\$1" in */timeout:1:--version) exit 1 ;; esac
+case "\$0:\$#:\$1" in */timeout:1:--version) [ -x /usr/bin/timeout ] || exit 1 ;; esac
 touch "$d/shadow/ran-$_x"
 EOF
   chmod 755 "$d/shadow/$_x"
