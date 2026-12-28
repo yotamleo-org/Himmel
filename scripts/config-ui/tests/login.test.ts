@@ -383,6 +383,15 @@ test.if(process.platform === "darwin")("a Mac with no login keychain file has no
   expect(readLogin(join(dir, "ui-login"), env)).toBeNull();
 });
 
+test.if(process.platform === "darwin")("a Keychains folder that may not be entered is an error, not a missing keyring", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-noentry-"));
+  const k = stubKeyring(dir), env = { ...k.env, HOME: join(dir, "shut") }, folder = join(env.HOME, "Library", "Keychains");
+  mkdirSync(folder, { recursive: true });
+  chmodSync(folder, 0o000);
+  cleanups.push(() => { chmodSync(folder, 0o700); rmSync(dir, { recursive: true, force: true }); });
+  expect(() => readLogin(join(dir, "ui-login"), env)).toThrow(/could not be searched/);
+});
+
 test("a project-scoped item of the checkout the server runs in never shadows the user-scope login", () => {
   const dir = mkdtempSync(join(tmpdir(), "ui-login-cwd-"));
   const cwd = process.cwd();

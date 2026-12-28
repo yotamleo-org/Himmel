@@ -1,6 +1,6 @@
 // The UI login: one operator user whose password is kept as a scrypt hash in the OS keyring, sessions held in memory.
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, unlinkSync } from "node:fs";
+import { lstatSync, statSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { readPrivateFile } from "./token-file";
@@ -31,7 +31,11 @@ const CWD = "/";
 
 function keychainHoldsItem(env: Env): boolean {
   const kc = resolve(CWD, `${env.HOME || "/nonexistent"}/Library/Keychains/login.keychain-db`);
-  if (!existsSync(kc)) return false;
+  try { statSync(kc); } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw new Error(`the keyring could not be searched, so the login cannot be read: ${code}`);
+  }
   const r = spawnSync("security", ["find-generic-password", "-s", "himmel", "-a", KEY, kc], { env: childEnv(env), cwd: CWD, stdio: "ignore", timeout: 3_000 });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
   if (!r.error && r.status === 44) return false;
