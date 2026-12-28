@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A user can create and remove sector areas: the recommended list is only a start, so a user adds a custom area and removes a recommended one and every reader then sees the edited list, while a duplicate add, a blank name, a missing area and removing the last area are each refused and leave the stored list unchanged; an edit by an agent is refused too, names the command for the user and writes nothing.
+# verify: feature
 # not-shown: the live Jira Sector field options that setup creates from this list, which need a Jira site (https://support.atlassian.com/jira-cloud-administration/docs/edit-a-custom-fields-options/)
 # mutate: scripts/jira/src/commands/sector-areas.ts::if (areas.some((a) => same(a, name))) throw new Error
 # tools: bun
