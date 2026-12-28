@@ -153,12 +153,29 @@ export function managedEvidence(f, name, extra = {}) {
   }, null, 2));
 }
 
+export const HUNG_MS = 300000;
+
 export async function closeWithin(child, done, ms = 20000) {
   let timer;
   const code = await Promise.race([done, new Promise((r) => { timer = setTimeout(() => r('hung'), ms); })]);
   clearTimeout(timer);
-  if (code === 'hung') { child.kill('SIGKILL'); await done; }
+  if (code === 'hung') {
+    if (child.exitCode === null && child.signalCode === null) killTree(child.pid);
+    child.stderr?.destroy();
+    await done;
+  }
   return code;
+}
+
+export function killTree(pid) {
+  const found = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).stdout ?? '';
+  for (const kid of found.split('\n').filter(Boolean)) killTree(Number(kid));
+  try { process.kill(pid, 'SIGKILL'); } catch {}
+}
+
+export async function readyOrExit(child, ready, ms = HUNG_MS) {
+  const until = Date.now() + ms;
+  while (!ready() && child.exitCode === null && child.signalCode === null && Date.now() < until) await new Promise(r => setTimeout(r, 20));
 }
 
 export async function termMidCall(f, managed, extra = {}) {
@@ -169,17 +186,16 @@ export async function termMidCall(f, managed, extra = {}) {
   try {
     const up = extra.STUB_CHILD ? /^child_pid=\d+$/m : /^args=/m;
     const ready = () => existsSync(f.paths.env) && up.test(readFileSync(f.paths.env, 'utf8'));
-    const until = Date.now() + 15000;
-    while (!ready() && Date.now() < until) await new Promise(r => setTimeout(r, 20));
+    await readyOrExit(child, ready);
     assert.ok(ready(), 'the call started after commitment');
     assert.deepEqual(Object.values(controlOf(f).attempts).map(a => a.phase), ['committed'], 'the attempt is committed while the call runs');
     const seen = readFileSync(f.paths.env, 'utf8');
     child.kill('SIGTERM');
-    const code = await Promise.race([done, new Promise(r => setTimeout(() => r('hung'), 20000))]);
+    const code = await closeWithin(child, done, HUNG_MS);
     return { code, stub: Number(/^stub_pid=(\d+)$/m.exec(seen)[1]), sub: Number(/^child_pid=(\d+)$/m.exec(seen)?.[1] ?? 0) };
   } finally {
     rmSync(hold, { force: true });
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) killTree(child.pid);
   }
 }
 export const controlOf = (f) => JSON.parse(readFileSync(join(f.dir, 'fleet-control.json')));

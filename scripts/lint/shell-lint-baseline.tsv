@@ -20,7 +20,6 @@ marketplace/plugins/lean-skills/skills/subagent-driven-development/scripts/task-
 marketplace/plugins/lean-skills/skills/systematic-debugging/find-polluter.sh	errexit	1
 marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/fixture.sh	errexit	1
 marketplace/plugins/obsidian-triage/skills/vault-lint/check-vendor-drift.sh	errexit	1
-marketplace/plugins/obsidian-triage/tests/test-archive-clips.sh	mktemp	6
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	errexit	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	regex-class	1
@@ -30,7 +29,6 @@ marketplace/plugins/obsidian-triage/tests/test-daily-timeline.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-dedup-sweep.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-deepen-fanout.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-ensure-deps.sh	mktemp	1
-marketplace/plugins/obsidian-triage/tests/test-evidence-substrate.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-dossier.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-judge-prep.sh	mktemp	1
 marketplace/plugins/obsidian-triage/tests/test-follow-list-score-assemble.sh	mktemp	1
@@ -561,7 +559,7 @@ scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/test-bank-attribution.sh	errexit	1
 scripts/lib/test-bank-preflight.sh	gnu-flag	1
-scripts/lib/test-bash-ast.sh	bash32	1
+scripts/lib/test-bash-ast.sh	bash32	2	test rows that only name the word mapfile as the text of a command; nothing runs it
 scripts/lib/test-branch-shipped.sh	mktemp	1
 scripts/lib/test-ci-green-gate.sh	mktemp	1
 scripts/lib/test-compute-duration.sh	mktemp	1

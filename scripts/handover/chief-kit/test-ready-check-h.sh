@@ -127,7 +127,7 @@ check "11402: the run ends on the read, not on the deadline (took $st_took s)" "
 contains "11402: the marker says stall" "$(cat "$tmp/quota/blocked/$PR.$SHA" 2>/dev/null)" "reason=stall"
 rm -rf "$tmp/quota"
 
-opt_read "a required read (the PR's files)" '/files --jq \.\[\]\.filename$' 2
+opt_read "a required read (the PR's files)" '/files --jq \.\[\] \| \{filename' 2
 opt_read "check 15, the CodeRabbit status" '/statuses' same
 export RUN_MODE=only7
 opt_read "check 14, the title under --only 7" '--json title' same

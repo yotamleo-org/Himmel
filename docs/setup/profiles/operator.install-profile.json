@@ -2,10 +2,7 @@
   "alwaysOn": true,
   "bridge": {
     "enabled": true,
-    "envPath": "~/.claude/channels/telegram/.env",
-    "installPersistence": true,
-    "whisperCli": "<WHISPER_CLI>",
-    "whisperModel": "ggml-large-v3-turbo.bin"
+    "installPersistence": true
   },
   "cadences": {
     "graphmap": "off",
