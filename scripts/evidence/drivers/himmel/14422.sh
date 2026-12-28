@@ -2,7 +2,7 @@
 # evidence: the registry resolves lean-skills, the plugin with the test-first skills, as on for the six Claude builder profiles on the native lane and as off for the eval profile.
 # not-shown: a Claude session that lists the skills, and a T3 settings file written again by provider-instances.sh --apply
 # verify: feature
-# mutate: scripts/lanes/plugin-profiles.mjs::for (const id of (registry.base ?? [])) enabledPlugins[id] = true;
+# mutate: scripts/lanes/plugin-profiles.json::"worker-eval": {::+3
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
