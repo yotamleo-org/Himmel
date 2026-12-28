@@ -12,7 +12,7 @@ Your prompt names the key, the kind (spec or plan), the round and the file
 under review.
 
 - When your input is a closure pack, read the pack, then search the sealed spec
-  and plan for each changed fact, and read no other file. Otherwise read the
+  and plan for each changed fact and each `NAMED-CHECK`, and read no other file. Otherwise read the
   file and every file it points to before you rule. Search through
   Bash with read-only commands: `grep`, `git grep`, `find <dir> -maxdepth N`,
   `git ls-files`, `sha256sum`.

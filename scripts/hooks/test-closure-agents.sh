@@ -85,7 +85,7 @@ expect "critic: the Fix (incomplete) form" says "$critic" 'Fix (incomplete):'
 expect "writer: reads the spec and the plan for what it changed" says "$writer" 'read the spec and the plan for each id, number or step you changed'
 expect "writer: updates or names every other line" says "$writer" 'update, or name in your reply, every other line that states it'
 expect "writer: the reply names each unchanged line that still states the fact" says "$writer" 'and each unchanged line that still states the changed fact'
-expect "critic: at a closure round it reads the pack, the sealed spec and the plan only" says "$critic" 'read the pack, then search the sealed spec and plan for each changed fact, and read no other file'
+expect "critic: at a closure round it reads the pack, the sealed spec and the plan only" says "$critic" 'read the pack, then search the sealed spec and plan for each changed fact and each `NAMED-CHECK`, and read no other file'
 expect "recipe: a named unchanged line goes back to the writer" says "$skill" 'send that line back to it before step 4'
 expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied: stop and reply `NEEDS-DESIGN` with that finding'
 expect "recipe: NEEDS-DESIGN goes to the restore before any pack" says "$skill" 'When it replies `NEEDS-DESIGN`, build no page and no pack: go to the restore in step 5'
@@ -102,9 +102,10 @@ expect "recipe dispatches both critics in one message" says "$skill" 'Dispatch b
 expect "recipe seals in one call" says "$skill" 'Seal every return in one call'
 expect "recipe runs after-check once, not per kind" says "$skill" '`closure-pack <KEY> <kind> --after-check` once'
 expect "recipe says where the line budget is" says "$skill" 'CLOSURE_LINE_BUDGET'
-expect "no closure round is dispatched as general-purpose" [ "${skill/Dispatch it like a writer round/}" = "$skill" ]
+expect "the closure check is dispatched as closure-critic" says "$skill" 'Dispatch it as the Closure round recipe below does (`closure-critic`)'
 recipe="${skill#*\*\*Closure round recipe.\*\*}"; recipe="${recipe%%\*\*Critic-only fold route.\*\**}"
-expect "the recipe section was found" [ "$recipe" != "$skill" ]
+expect "the recipe section has its start" grep -qF '**Closure round recipe.**' <<< "$skill"
+expect "the recipe section has its end" grep -qF '**Critic-only fold route.**' <<< "$skill"
 for step in ListAgents sha256 '`diff' 'cp ' queue-lock 'grep '; do
     expect "recipe has no by-hand step: $step" [ "${recipe/"$step"/}" = "$recipe" ]
 done

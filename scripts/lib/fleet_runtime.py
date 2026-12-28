@@ -1088,7 +1088,7 @@ def key_held(bucket, key):
     if not key or not re.fullmatch(KEY_PATTERN, key):
         raise Refused('key-held needs a ticket key such as TEST-1')
     root = Path(os.path.realpath(bucket))
-    if not bucket or not root.is_dir():
+    if not bucket or not Path(bucket).is_dir() or not root.is_dir():
         raise Refused('key-held: no bucket directory %s' % bucket)
     holders, covered = {}, set()
     for path in sorted(root.glob('*.fleet.json')):

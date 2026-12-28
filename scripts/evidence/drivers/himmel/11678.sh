@@ -16,7 +16,7 @@ w="$(cd "$w" && pwd)" || fail "no scratch directory"
 export HOME="$w"
 sleep 120 &
 child=$!
-trap 'kill "$child" 2>/dev/null; rm -rf "$w" "$w.link"' EXIT
+trap 'kill "$child" 2>/dev/null; [ ! -L "$w.link" ] || rm -f "$w.link"; rm -rf "$w"' EXIT
 
 key=TEST-7
 doc="$w/$key-N1-worker.md"
