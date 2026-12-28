@@ -299,6 +299,29 @@ rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\n## Remaining:\n\
 rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Remaining:\n\nS3b and S3c.\n\n## Notes\nshadow rows accumulate in a later PR\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
 [ "$rc" -eq 0 ] && ok "C20 GREEN: text under a later heading is not the Remaining: section" || no "C20 (rc=$rc): $out"
 
+echo "== L a hook library read by a script outside scripts/hooks =="
+R="$T/hooklib"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/tools" "$R/scripts/hooks/lib" "$R/.claude"
+cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+cp "$HERE/check-live-caller.sh" "$HERE/check-unwired-hooks.sh" "$R/scripts/testing/"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf '{"a":"bash scripts/tools/started.sh","b":"bash scripts/tools/remarks.sh"}\n' > "$R/.claude/settings.json"
+printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-started.sh\n' > "$R/scripts/tools/started.sh"
+printf '#!/usr/bin/env bash\n# . scripts/hooks/lib/in-a-comment.sh\n:\n' > "$R/scripts/tools/remarks.sh"
+printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-unstarted.sh\n' > "$R/scripts/tools/unstarted.sh"
+git init -q -b main "$R" || exit 1
+git -C "$R" config user.email t@t || exit 1
+git -C "$R" config user.name t || exit 1
+git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
+git -C "$R" checkout -q -b feat/x || exit 1
+for n in read-by-started read-by-unstarted in-a-comment; do
+  printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/hooks/lib/$n.sh"
+done
+git -C "$R" add -A && git -C "$R" commit -q -m "feat: add libraries" || exit 1
+added 0 "L1 GREEN: a library read by a script the settings start" scripts/hooks/lib/read-by-started.sh
+added 1 "L2 GUARD (passes on main too): a reader the settings do not start" scripts/hooks/lib/read-by-unstarted.sh
+added 1 "L3 GUARD (passes on main too): a started script that names it only in a comment" scripts/hooks/lib/in-a-comment.sh
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
