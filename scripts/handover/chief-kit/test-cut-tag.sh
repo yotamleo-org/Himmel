@@ -33,6 +33,7 @@ SCRIPT="$HERE/cut-tag.sh"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/cut-tag-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
+export HIMMEL_QUOTA_DIR="$tmp/quota"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }

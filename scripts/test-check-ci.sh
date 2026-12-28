@@ -96,6 +96,7 @@ if [ -z "$STUBDIR" ] || [ ! -d "$STUBDIR" ]; then echo "FATAL: no stub dir"; exi
 export READY_CHECK_FAIL_LEDGER="$STUBDIR/ci-failures.jsonl"
 cat > "$STUBDIR/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ] && [ "${GH_STUB_MAIN_SPENT:-}${GH_STUB_CLASSIC_ADMIN_ONLY:-}" = 11 ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci.sh — checks behavior via GH_STUB_MODE, probe/watch/
 # api/review/comment counters via GH_STUB_COUNT / GH_STUB_WATCH / GH_STUB_API /
 # GH_STUB_STATUSES / GH_STUB_REVIEWS / GH_STUB_FRESHNESS_READS /
@@ -762,6 +763,11 @@ case " $* " in
                             pendlate:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pending\tshard-1\n'; else printf 'pass\tshard-1\npass\t%s\n' "${GH_STUB_CHECKS#pendlate:}"; fi ;;
                             pendstuck:*) printf 'pass\tunit-tests\npending\tshard-1\n' ;;
                             flipfail:*) if [ "$rq" -eq 0 ]; then printf 'pending\t%s\n' "${GH_STUB_CHECKS#flipfail:}"; else printf 'fail\t%s\n' "${GH_STUB_CHECKS#flipfail:}"; fi ;;
+                            # turnfail/turnpend:<n> first read <n> green, later reads red/pending
+                            # appears:<n> first read lacks <n>, later reads carry it pending
+                            turnfail:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pass\t%s\n' "${GH_STUB_CHECKS#turnfail:}"; else printf 'fail\t%s\n' "${GH_STUB_CHECKS#turnfail:}"; fi ;;
+                            turnpend:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pass\t%s\n' "${GH_STUB_CHECKS#turnpend:}"; else printf 'pending\t%s\n' "${GH_STUB_CHECKS#turnpend:}"; fi ;;
+                            appears:*) printf 'pass\tunit-tests\n'; [ "$rq" -eq 0 ] || printf 'pending\t%s\n' "${GH_STUB_CHECKS#appears:}" ;;
                             *) printf '%s\n' "$(_checks_now)" | while IFS=: read -r b n; do printf '%s\t%s\n' "$b" "$n"; done ;;
                         esac
                         exit 0 ;;
@@ -1424,7 +1430,7 @@ assert_err_has "with no error output" "25 non-red watch message"
 
 run red-liar
 assert_rc 2 "26 red-liar rc 2"
-assert_err_has "no check is in the fail bucket" "26 structured-confirm message"
+assert_err_has "no gating check reads as failed" "26 structured-confirm message"
 
 run cr-absent
 assert_rc 0 "27 absent CodeRabbit status is advisory only, not a block"
@@ -3500,7 +3506,44 @@ assert_rc 1 "NW-j a failed required check under --no-wait is exit 1"
 assert_out_has "no-wait state=red" "NW-j the structured red state is printed for a failed required check"
 check_eq "NW-j zero sleeps on a failed required check" 0 "$(nw_sleeps)"
 
+settles() { paste -sd, - < "$STUBDIR/sleepargs"; }
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"
+run except-ctx --no-wait --settle 5
+assert_rc 0 "NW-k --no-wait with an explicit --settle 5 on green CI exits 0"
+check_eq "NW-k the only wait is the 5 s settle" 5 "$(settles)"
+for _nw in turnfail:1 turnpend:7 appears:7; do
+    SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="${_nw%:*}:shard-1"
+    run except-ctx --no-wait --settle 5
+    assert_rc "${_nw#*:}" "NW-l a check that ${_nw%:*}s during the settle decides the verdict"
+    check_eq "NW-l ${_nw%:*}: nothing but the settle was waited" 5 "$(settles)"
+done
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="turnfail:shard-1"
+SETTLE_OVERRIDE=5
+run except-ctx --no-wait
+assert_rc 0 "NW-m --no-wait without --settle never settles, CHECK_CI_SETTLE included"
+check_eq "NW-m no sleep at all" "" "$(settles)"
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; HEAD_OVERRIDE=moving
+run except-ctx --no-wait --settle 5
+assert_rc 2 "NW-q a head that moves between the two looks refuses"
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; THREADS_OVERRIDE=latethread
+run except-ctx --no-wait --settle 5
+assert_rc 3 "NW-r a thread that lands during the settle refuses"
+check_eq "NW-r the one wait was the settle" 5 "$(settles)"
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE=ratelimit
+run cr-completed --no-wait
+assert_rc 7 "NW-s transiently unreadable required-check producers are pending (7) under --no-wait, never 5"
+MERGE_STATE_OVERRIDE=UNKNOWN
+run except-ctx --no-wait
+assert_rc 7 "NW-n a merge state GitHub has not computed yet is pending (7) under --no-wait"
+RULES_OVERRIDE="ratelimit-core"
+run except-ctx --no-wait
+assert_rc 7 "NW-o a transiently unreadable required set is pending (7) under --no-wait, never 5"
+BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE=out-far
+run except-ctx --no-wait
+assert_rc 7 "NW-p an exhausted API budget is pending (7) under --no-wait"
+rm -rf "$STUBDIR/quota"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 360 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 360"; exit 1; fi
+if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

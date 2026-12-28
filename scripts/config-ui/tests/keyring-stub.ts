@@ -1,7 +1,8 @@
-// A stub Secret Service for the himmel-secrets resolver: secret-tool and busctl first on PATH, items in a TSV file.
+// A stub keyring for the himmel-secrets resolver: secret-tool, busctl and, on macOS, security first on PATH, items in a TSV file.
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
 
 const SECRET_TOOL = [
   "#!/usr/bin/env bash",
@@ -43,20 +44,87 @@ const BUSCTL = [
   'case "$*" in *" Locked") if [ -e "$KSTUB_STORE.locked" ]; then echo "b true"; else echo "b ${KSTUB_LOCKED:-false}"; fi ;; esac',
 ].join("\n") + "\n";
 
+const SECURITY = [
+  "#!/usr/bin/env bash",
+  'attrs() { case "$1" in himmel) q="service=himmel key=$2 scope=user" ;; *) q="service=himmel key=$2 project=${1#himmel:project:}" ;; esac; }',
+  'locked() { [ -e "$KSTUB_STORE.locked" ] || [ "${KSTUB_LOCKED:-false}" = true ]; }',
+  'verb="${1:-}"; [ $# -gt 0 ] && shift',
+  'case "$verb" in',
+  "  show-keychain-info)",
+  "    locked && exit 36",
+  "    exit 0 ;;",
+  "  find-generic-password)",
+  "    locked && exit 36",
+  '    [ -n "${KSTUB_LOOKUP_FAIL:-}" ] && exit 1',
+  '    svc="" acct="" w=0',
+  '    while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift 2 ;; -a) acct="$2"; shift 2 ;; -w) w=1; shift ;; *) shift ;; esac; done',
+  '    attrs "$svc" "$acct"',
+  '    while IFS=$\'\\t\' read -r a val; do',
+  '      if [ "$a" = "$q" ]; then [ "$w" = 0 ] || printf \'%s\\n\' "$val"; exit 0; fi',
+  '    done <"$KSTUB_STORE"; exit 44 ;;',
+  "  dump-keychain)",
+  '    [ -n "${KSTUB_SEARCH_FAIL:-}" ] && exit 1',
+  '    while IFS=$\'\\t\' read -r a val; do',
+  '      k="${a#service=himmel key=}"; k="${k%% *}"',
+  '      case "$a" in *" scope=user") svc=himmel ;; *) svc="himmel:project:${a#* project=}" ;; esac',
+  '      printf \'class: "genp"\\nattributes:\\n    "acct"<blob>="%s"\\n    "svce"<blob>="%s"\\n\' "$k" "$svc"',
+  '    done <"$KSTUB_STORE"; exit 0 ;;',
+  "  -i)",
+  "    while IFS= read -r line; do",
+  '      locked && { echo "security: User interaction is not allowed." >&2; continue; }',
+  '      eval "set -- $line"',
+  '      [ "$1" = add-generic-password ] || { echo "security: unknown command $1" >&2; continue; }',
+  '      shift; svc="" acct="" hex=""',
+  '      while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift 2 ;; -a) acct="$2"; shift 2 ;; -X) hex="$2"; shift 2 ;; -l) shift 2 ;; *) shift ;; esac; done',
+  '      [ -n "${KSTUB_STORE_NOOP:-}" ] && continue',
+  '      attrs "$svc" "$acct"',
+  '      val=$(printf \'%s\' "$hex" | perl -ne \'print pack("H*", $_)\')',
+  '      { grep -vF "$q"$\'\\t\' "$KSTUB_STORE" || true; } >"$KSTUB_STORE.n"',
+  '      printf \'%s\\t%s\\n\' "$q" "$val" >>"$KSTUB_STORE.n"',
+  '      mv "$KSTUB_STORE.n" "$KSTUB_STORE"',
+  "    done",
+  "    exit 0 ;;",
+  "esac",
+  "exit 1",
+].join("\n") + "\n";
+
+export function stubKeychain(home: string): void {
+  if (process.platform !== "darwin") return;
+  if (!resolve(home).startsWith(resolve(tmpdir()) + sep)) throw new Error(`the stub keychain goes in a made-up home only, not ${home}`);
+  const dir = join(home, "Library", "Keychains"), file = join(dir, "login.keychain-db");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, "", { flag: "a" });
+  if (statSync(file).size !== 0) throw new Error(`${file} is not the stub's empty keychain`);
+}
+
+let goneDir = "";
+function afterTeardownBin(): string {
+  if (!goneDir) {
+    goneDir = mkdtempSync(join(tmpdir(), "kstub-gone-"));
+    writeFileSync(join(goneDir, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
+  }
+  return goneDir;
+}
+
 export function stubKeyring(dir: string) {
-  const bin = join(dir, "kbin"), store = join(dir, "keyring.tsv");
+  const bin = join(dir, "kbin"), store = join(dir, "keyring.tsv"), mac = process.platform === "darwin";
   mkdirSync(bin, { recursive: true });
   writeFileSync(store, "");
-  for (const [name, body] of [["secret-tool", SECRET_TOOL], ["busctl", BUSCTL]]) {
+  for (const [name, body] of [["secret-tool", SECRET_TOOL], ["busctl", BUSCTL], ...(mac ? [["security", SECURITY]] : [])]) {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
   }
   const env: Record<string, string> = {
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: [bin, ...(mac ? [afterTeardownBin()] : []), process.env.PATH].join(":"),
     KSTUB_STORE: store,
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(dir, "stub-bus")}`,
     ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
   };
+  if (mac) {
+    env.HOME = join(dir, "home");
+    stubKeychain(env.HOME);
+    if (Bun.which("security", { PATH: env.PATH }) !== join(bin, "security")) throw new Error("security does not resolve to the stand-in");
+  }
   const get = (key: string): string | null => {
     for (const line of readFileSync(store, "utf8").split("\n")) {
       const [attrs, val] = line.split("\t");

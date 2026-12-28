@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createMcpHandler, McpServer, type AuthInfo } from "@modelcontextprotocol/server";
+import pkg from "../package.json" with { type: "json" };
 import { createAudit, defaultAuditFile, type Audit, type AuditInput } from "./audit.js";
 import { bearerGate, checkHostAndOrigin, defaultKeysFile, KeyStore, principalFrom, type AuthTrace, type Principal } from "./auth.js";
 import { dispatch, fail, type DispatchResult } from "./core/dispatch.js";
@@ -388,7 +389,7 @@ export async function startServer(env: NodeJS.ProcessEnv): Promise<{ port: numbe
     roots,
     limiter: new RateLimiter(config.searchPerMinute, 60_000, Date.now),
     newReqId: randomUUID,
-    version: "0.2.0",
+    version: pkg.version,
   });
   const badRequest = (res: ServerResponse, message: string): void => {
     res.writeHead(400, { "content-type": "application/json" });

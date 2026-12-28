@@ -342,7 +342,6 @@ ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=DeepSeek Flash 1M
 ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash[1m]
 ANTHROPIC_DEFAULT_SONNET_MODEL_NAME=DeepSeek Flash 1M
 ANTHROPIC_MODEL=sonnet
-CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432
 CLAUDE_CODE_AUTO_MODE_SERVER=0
 CLAUDE_CODE_EFFORT_LEVEL=max
 CLAUDE_CODE_MAX_CONTEXT_TOKENS=786432
@@ -513,14 +512,18 @@ check 'sandbox modes create no file at a planted symlink target' '[ -z "$(ls -A 
 (. "$TMP/root/rows/p03.env"; rm -rf -- "$GITOBJ/info"; ln -s "$V/dir" "$GITOBJ/info")
 for m in argv run check; do bash "$HERE/sandbox.sh" "$m" "$E3" true >/dev/null 2>&1; done
 check 'sandbox modes write nothing through a symlinked info dir' '[ -z "$(ls -A "$V/dir")" ]'
+had_done=0
+[ ! -e .done ] || had_done=1
 mkdir -p "$TMP/lanebin"; mkfifo "$TMP/lane.fifo"
 printf '%s\n' '#!/usr/bin/env bash' 'command -p rm "$@" || exit' \
+  '[ -n "${LANE_FIFO:-}" ] || exit 0' \
   'for a; do case "$a" in */.git) [ -e "$LANE_FIFO.done" ] || { : >"$LANE_FIFO.done"; ln -s "$LANE_FIFO" "$a"; } ;; esac; done' >"$TMP/lanebin/rm"
 chmod +x "$TMP/lanebin/rm"
 LANE_FIFO="$TMP/lane.fifo" PATH="$TMP/lanebin:$PATH" timeout 60 bash "$P" finish p03 >/dev/null 2>&1; rc=$? # gnu-ok: Linux-only kit
 check 'finish never follows a .git symlink put back in the gap' '[ -e "$TMP/lane.fifo.done" ] && [ "$rc" != 124 ]'
 check 'finish creates no file at a planted symlink target' '[ -z "$(ls -A "$V" | grep -vx dir)" ] && [ -z "$(ls -A "$V/dir")" ]'
 check 'finish still scores the row' '[ -f "$TMP/root/results/p03.json" ]'
+rm "$TMP/lanebin/rm" || exit 1
 printf '%s\n' '#!/usr/bin/env bash' \
   'for a; do case "$a" in */.git) [ -e "$LANE_DONE" ] || { : >"$LANE_DONE"; case "$LANE_PLANT" in' \
   '  dir) mkdir "$a" && : >"$a/keep" ;; dirlink) ln -s "$LANE_DIR" "$a" ;; esac; } ;; esac; done' \
@@ -537,6 +540,7 @@ check 'finish replaces a symlink-to-directory at .git and scores the row' '[ "$r
 LANE_DONE="$TMP/lane.done11" LANE_PLANT=dir PATH="$TMP/lanebin:$PATH" timeout 60 bash "$P" finish p11 >/dev/null 2>&1; rc=$? # gnu-ok: Linux-only kit
 check 'finish plants the gap directory case' '[ -e "$TMP/lane.done11" ] && [ "$rc" != 124 ]'
 check 'finish stops when a directory is put at .git and leaves it a directory' '[ "$rc" != 0 ] && [ -d "$WT11/.git" ] && [ ! -L "$WT11/.git" ] && [ -e "$WT11/.git/keep" ]'
+check 'finish leaves no .done marker in the checkout' '[ "$had_done" = 1 ] || [ ! -e .done ]'
 
 echo
 echo "test-pilot: $PASS passed, $FAIL failed"
