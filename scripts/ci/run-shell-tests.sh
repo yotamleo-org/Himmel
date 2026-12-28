@@ -581,7 +581,6 @@ scripts/hooks/test-block-destructive-commands-b.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-c.sh  $_sandbox_tool
 scripts/hooks/test-block-destructive-commands-d.sh  $_sandbox_tool
 scripts/telegram/test-phi-egress-guard-parity.sh  bun
-scripts/telegram/test-control-foundation.sh  bun
 scripts/test-template-nostash-hooks.sh  pre-commit
 scripts/hooks/test-check-cr-before-push-precommit.sh  pre-commit
 scripts/hooks/test-check-commit-msg-precommit.sh  pre-commit
@@ -599,6 +598,17 @@ scripts/observability/test-tool-call-census.sh  jq
 SUITE_REQUIRE_TOOL="${SUITE_REQUIRE_TOOL:-$SUITE_REQUIRE_TOOL_DEFAULT}"
 
 extra_skips=""
+
+leave_out_nl=""
+if [ -n "${SUITE_LEAVE_OUT_LIST:-}" ]; then
+  if ! leave_out_nl=$(grep -vE '^[[:space:]]*(#|$)' "$SUITE_LEAVE_OUT_LIST"); then
+    printf 'ERROR: SUITE_LEAVE_OUT_LIST: cannot read %s, or it names no suite.\n' "$SUITE_LEAVE_OUT_LIST" >&2
+    exit 2
+  fi
+  leave_out_nl="
+${leave_out_nl}
+"
+fi
 
 SUITE_REASONS_TSV="${SUITE_REASONS_TSV:-$REPO_ROOT/scripts/ci/suite-reasons.tsv}"
 
@@ -2229,6 +2239,10 @@ if [ -n "$extra_skips" ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--skip-extra, "
 fi
+if [ -n "$leave_out_nl" ]; then
+  plan_narrowed=1
+  plan_narrowed_why="${plan_narrowed_why}SUITE_LEAVE_OUT_LIST, "
+fi
 if [ "$conditional_filter_active" -eq 1 ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--changed-since, "
@@ -2296,6 +2310,15 @@ ${_key#"$impacted_repo_root"/}
     _filter_reason="docs-only diff (no code path changed)"
     return 0
   fi
+
+  case "$leave_out_nl" in
+    *"
+${_key#"$tier_repo_root"/}
+"*)
+      _filter_reason="full run: left to the daily job (scripts/ci/full-run-leaves-out.txt)"
+      return 0
+      ;;
+  esac
 
   case "$tiers_daily_nl" in
     *"
@@ -2977,7 +3000,7 @@ _suite_attempts() {
     export HIMMEL_TEST_FIXTURE=1
     unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
     [ "$SUITE_TIER_MODE" != fast ] || export GUARD_CORPUS_TIER=fast
-    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV
+    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV SUITE_LEAVE_OUT_LIST
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
