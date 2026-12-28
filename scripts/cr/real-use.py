@@ -21,9 +21,9 @@ import time
 PACKET = 'review-packet.md'
 MARKER = 'scripts/cr/real-use.py'
 FIXED_WAIVERS = ('tests-only', 'text-only', 'after-merge')
-FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s)(?![\w-])' % '|'.join(FIXED_WAIVERS), re.I)
+FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s)(?=`?\s*(?:$|[:;,(]))' % '|'.join(FIXED_WAIVERS), re.I)
 HELP = re.compile(r'(?<!\S)--help(?![\w-])|(?<!\S)-h`?$')
-SUITE_RUNNER = re.compile(r'^(?:pytest|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
+SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
 HEADER = re.compile(r'^\s*(#+\s*)?(test runs|real use)\b\s*(:)?\s*(.*)$', re.I)
@@ -125,7 +125,7 @@ def command_faults(commands):
     return faults
 
 
-def real_use_faults(lines, head, folder, substance):
+def real_use_faults(lines, head, packet, substance):
     if lines is None:
         return ['there is no "real use" section']
     if any(NONE.match(line) for line in lines):
@@ -143,13 +143,15 @@ def real_use_faults(lines, head, folder, substance):
     seen = fields.get('seen', '')
     if substance:
         faults += command_faults(commands)
-        if len(seen) < 10 or re.fullmatch(r'[0-9a-f]+', seen):
+        if len(seen) < 10 or head.startswith(seen.lower()) or names_head(seen, head):
             faults.append('real use: no "seen:" line with 10+ characters of the log that show the effect')
             seen = ''
     run = fields.get('run', '')
     log = fields.get('log') or (run if '/' in run and '://' not in run else '')
     if log:
-        path = os.path.join(folder, os.path.expanduser(log))
+        path = os.path.join(os.path.dirname(packet), os.path.expanduser(log))
+        if substance and os.path.realpath(path) == os.path.realpath(packet):
+            return faults + ['real use: the packet cannot be its own log']
         try:
             with open(path, encoding='utf-8', errors='replace') as f:
                 body = f.read()
@@ -244,7 +246,7 @@ def main():
         text = ''
     found = sections(text)
     substance = git('cat-file', '-e', first + '^')[0] == 0 and holds_substance(first + '^')
-    faults = real_use_faults(found.get('real use'), head, os.path.dirname(os.path.abspath(path)), substance) \
+    faults = real_use_faults(found.get('real use'), head, os.path.abspath(path), substance) \
         + test_run_faults(found.get('test runs'), tests)
     record(head, a.branch, text, found.get('real use'), faults)
     if not faults:

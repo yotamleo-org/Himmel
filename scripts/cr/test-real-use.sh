@@ -282,7 +282,7 @@ start feat/s
 assert_eq "$rc" 0 "substance: a round starts on a good packet ($out)"
 ask
 assert_eq "$rc" 0 "substance: a real command whose effect is in the log goes through ($out)"
-for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'x-tool -h'; do
+for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'python3 -m pytest tests' 'x-tool -h'; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is refused"
@@ -292,6 +292,13 @@ use 'bash scripts/x.sh' 'printed something else'
 ask
 assert_eq "$rc" 1 "substance: an effect the log does not show is refused"
 assert_has "$out" "does not show" "substance: and says so"
+use 'bash scripts/x.sh' "HEAD: $(h)"
+printf 'HEAD: %s\n' "$(h)" >> "$tmp/s.log"
+ask
+assert_eq "$rc" 1 "substance: the head line of the log is no effect"
+printf '## real use\nmachine: m\ncommand: c\nlog: review-packet.md\neffect: e\nseen: machine: m, the head %s\n' "$(h)" > "$repo/review-packet.md"
+ask
+assert_has "$out" "its own log" "substance: the packet is not its own log"
 use 'bash scripts/x.sh' ''
 ask
 assert_eq "$rc" 1 "substance: no seen line is refused"
