@@ -877,6 +877,35 @@ printf '#!/usr/bin/env bash\n# verify: holds\n' > "$hdr"
 OUT="$(bash "$FIX/scripts/evidence/record.sh" --print-header "$hdr" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'verify\tholds')" ]; then pass "(R-v10) a shebang line is never read as a key"; else bad "(R-v10) shebang (rc=$RC; got: $OUT)"; fi
 
+lint="$SUITE/lint"
+mkdir -p "$lint"
+lint_run() { OUT="$(bash "$ROOT/scripts/evidence/record.sh" --lint "$@" 2>&1)"; RC=$?; }
+printf '#!/usr/bin/env bash\n# evidence: x\n# not-shown: y\n# verify: fix\necho ran > "%s/ran"\n' "$lint" > "$lint/good.sh"
+printf 'fix: [TEST-1] x\n' > "$lint/fix.txt"
+printf 'feat: [TEST-1] x\n' > "$lint/feat.txt"
+printf 'refactor: [TEST-1] x\n' > "$lint/refactor.txt"
+lint_run "$lint/good.sh"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ ! -e "$lint/ran" ]; then pass "(L1) --lint accepts a good driver and runs nothing of it"; else bad "(L1) good driver (rc=$RC; got: $OUT)"; fi
+lint_run "$lint/good.sh" --title-file "$lint/fix.txt"
+if [ "$RC" -eq 0 ] && [ -z "$OUT" ]; then pass "(L2) a fix driver under a fix title is accepted"; else bad "(L2) fix title (rc=$RC; got: $OUT)"; fi
+lint_run "$lint/good.sh" --title-file "$lint/refactor.txt"
+if [ "$RC" -eq 1 ] && [ "$OUT" = "EVIDENCE-REFUSED title-mismatch $lint/good.sh: class fix" ]; then pass "(L3) a fix driver under a refactor title is title-mismatch"; else bad "(L3) refactor title (rc=$RC; got: $OUT)"; fi
+printf '# evidence: x\n# not-shown: y\n# verify: refactor\necho hi\n' > "$lint/ref.sh"
+lint_run "$lint/ref.sh" --title-file "$lint/feat.txt"
+if [ "$RC" -eq 1 ] && [ "$OUT" = "EVIDENCE-REFUSED title-mismatch $lint/ref.sh: class refactor" ]; then pass "(L4) a refactor driver under a feat title is title-mismatch"; else bad "(L4) feat title (rc=$RC; got: $OUT)"; fi
+printf '# evidence: x\necho %s\ncd /ho''me/someone\necho a''@example.com\n' "scripts/evidence/drivers/test/a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ.sh" > "$lint/many.sh"
+lint_run "$lint/many.sh"
+missing=""
+for want in "driver-header $lint/many.sh:1" "high-entropy $lint/many.sh:2" "driver-secret-path $lint/many.sh:3" "identity $lint/many.sh:4"; do
+    case "$OUT" in *"EVIDENCE-REFUSED $want"*) ;; *) missing="$missing [$want]" ;; esac
+done
+if [ "$RC" -eq 1 ] && [ -z "$missing" ]; then pass "(L5) --lint prints every refusal line of a driver"; else bad "(L5) rc=$RC missing:$missing got: $OUT"; fi
+printf '# evidence: x\n# not-shown: y\n# verify: fix\n# verify: fix\necho hi\n' > "$lint/twice.sh"
+lint_run "$lint/twice.sh"
+if [ "$RC" -eq 1 ] && [ "$OUT" = "EVIDENCE-REFUSED header-invalid verify" ]; then pass "(L6) --lint reports an invalid header"; else bad "(L6) header (rc=$RC; got: $OUT)"; fi
+lint_run "$lint/none.sh"
+if [ "$RC" -eq 2 ] && [ "$OUT" = "EVIDENCE-REFUSED driver-missing $lint/none.sh" ]; then pass "(L7) --lint on a missing file is driver-missing"; else bad "(L7) missing (rc=$RC; got: $OUT)"; fi
+
 fn="$(sed -n '/^mask_extra_roots()/,/^}/p' "$REC_SRC")"
 got="$(eval "$fn"; mask_extra_roots /srv2/co /data/co /home/x 2>/dev/null | tr '\n' ' ')" # leak-allow: home-path
 if [ "$got" = "--tmpfs /srv2/co --tmpfs /data/co " ]; then pass "(R-v8) mask_extra_roots masks only the roots outside the masked prefixes"; else bad "(R-v8) got: $got"; fi
