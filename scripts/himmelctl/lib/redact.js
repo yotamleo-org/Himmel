@@ -27,11 +27,40 @@ const SECRET_ASSIGN = /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|
 const LONG_RUN = /(?<![A-Za-z0-9/_.-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9/_.-])/g;
 
 const MORE = '\uFDD0';
-const SETTING = '(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w‹$/]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])';
+const SETTING = '(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w‹$/.]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])';
 const PART = '[A-Za-z0-9._~+/=‹›-]';
-const REST = new RegExp(`${MORE}(?:(\\s+)(?!${SETTING})(?=${PART}{12}|(?=${PART}{4})${PART}*(?:[0-9+/~‹]|[a-z][A-Z]))${PART}+)?`, 'g');
+const REST = new RegExp(`${MORE}(\\s+)(?!${SETTING})(?=${PART}{12}|(?=${PART}{4})${PART}*(?:[0-9+/~‹]|[a-z][A-Z]))${PART}+`, 'g');
 const REST_LATE = new RegExp(`(?<![A-Za-z])((?:Bearer|Basic)\\s+)(?![\\w-]+=${REDACTED}(?!${PART}))${PART}{12,}`, 'gi');
 const REST_JOINED = new RegExp(`(?<=${REDACTED})${REDACTED}${PART}+`, 'g');
+const JOINED = new RegExp(`${MORE}(?!\\s)`, 'g');
+const NAME = `${SETTING}|[A-Za-z][\\w.-]*(?:\\s*:\\s|\\s+=\\s|=[\\w‹$/])`;
+const PROSE = `(?:(?:tokens?|auth|header|scheme)|(?<=[\\r\\n]\\s*)[A-Za-z][a-z]+|[A-Za-z][a-z]+(?=[.,:!?]?[^\\S\\r\\n]+[a-z]+(?:[\\s.,:;!?]|$)))[.,:;!?]?(?!${PART})`;
+const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+)?`, 'g');
+const KEPT = new RegExp(`${MORE}([^\\S\\r\\n]+(?![A-Z][A-Z0-9_]*=)[A-Za-z][\\w.-]*=)(?=\\w)${PART}{4,}`, 'g');
+const OPEN = '\uFDD1';
+const CUT = '\uFDD2';
+const KEYED = '\\b(?=[A-Za-z0-9_]*?(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL))[A-Za-z0-9_]+';
+const QUOTE_OPENS = new RegExp(`${KEYED}\\\\*["']?\\s*[=:]\\s*\\\\*["']`, 'gi');
+const QUOTED = new RegExp(`(["'])${OPEN}(?:(?!\\1)(?:[^\\\\\\r\\n]|\\\\.)){4,}`, 'y');
+const OPENER = new RegExp(`(?<!\\\\)\\\\*["']${OPEN}`, 'g');
+const LINE_END = '\\n[^\\S\\n]*(?:\\n|(?:export\\s+|set\\s+)?[A-Za-z_][\\w.-]*[^\\S\\n]*[=:][^\\S\\n]*(?:[\\w‹$/]|["\'](?=[^\\s,;)}\\]])))';
+const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, 'g');
+const LINES = new RegExp(`(["'])${OPEN}(?:(?!\\1|${LINE_END})(?:[^\\\\]|\\\\[\\s\\S])){4,8000}(?=\\1(?![A-Za-z0-9]))`, 'y');
+const DEEP = new RegExp(`(\\\\+(["']))${OPEN}(?:(?!\\2|\\\\\\2|\\1)(?:\\\\+[^\\\\\\r\\n]|[^\\\\\\r\\n])){4,}`, 'y');
+const NEXT = '[A-Za-z][\\w.-]+(?:=(?![=\\s,;)]|$)|:)';
+const SHORT_HEAD = new RegExp(`${KEYED}\\s*[=:]\\s*(?=[^\\s"']{4})(?!\\d{1,3}(?:,\\d{3})+(?!\\w))(?:(?:‹[^\\s"',;)‹${CUT}]*){1,8}|[^\\s"',;)‹${CUT}]{1,3})(?=[,;)][^\\s"',;)])`, 'gi');
+const TAIL = new RegExp(`([^\\s"',;)‹›=:${CUT}]{1,3})?${CUT}((?:[,;)]+(?!${NEXT}|[.:!?\\]}>|]*(?:[\\s"']|$))[^\\s"',;)]+)+)?`, 'g');
+const PAIR = '[^\\s;"\',=]+=[^\\s;"\']*';
+const FIRST_PAIR = '[^\\s;"\',=]{1,256}=[^\\s;"\']{0,512}';
+const PAIRS = new RegExp(`(\\b(?=[A-Za-z0-9_]*?COOKIE)[A-Za-z0-9_]+\\s*:\\s*)(?:${REDACTED}|${FIRST_PAIR})(?:;\\s*(?:${PAIR}|HttpOnly|Secure|Partitioned))+`, 'gi');
+const BARE_PART = '(?:[^\\s"\'\\\\{}[\\],;)]|\\\\[^\\s"\'\\\\])';
+const BARE = new RegExp(`(${KEYED}\\\\*["']\\s*[=:]\\s*)(?!(?:true|false|null|undefined|none)(?![\\w-]))((?:(?:Bearer|Basic)[^\\S\\r\\n]+)?${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*)`, 'gi');
+const DASHED = '\\b[A-Za-z0-9_]*[Aa][Pp][Ii]-[Kk][Ee][Yy][A-Za-z0-9_]*\\\\*["\']?\\s*[=:]\\s*';
+const WORD = '[A-Za-z][a-z]{0,10}[.,:;!?]?(?=[\\s"\'\\\\)\\]}]|$)';
+const SCHEME = '[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])';
+const DASHED_OPENS = new RegExp(`${DASHED}\\\\*["']`, 'g');
+const DASHED_SCHEME = new RegExp(`(${DASHED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
+const DASHED_BARE = new RegExp(`(${DASHED})(?!(?<!--[\\w-]{0,80}=)${WORD})${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*`, 'g');
 const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
 
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
@@ -122,6 +151,22 @@ function storeLiterals(files, parseDotEnv, mcpDir) {
   return out;
 }
 
+function hideQuoted(s) {
+  const spans = [];
+  for (const { 0: opener, index } of s.matchAll(OPENER)) {
+    const lengths = (opener[0] === '\\' ? [DEEP] : [LINES, QUOTED]).map((re) => { re.lastIndex = index; const hit = re.exec(s); return hit ? hit[0].length : 0; });
+    const length = Math.max(...lengths);
+    if (length) spans.push([index + opener.length, index + length]);
+  }
+  let out = '';
+  let at = 0;
+  for (const [from, to] of spans) {
+    if (from >= at) out += s.slice(at, from) + REDACTED;
+    at = Math.max(at, to);
+  }
+  return (out + s.slice(at)).split(OPEN).join('');
+}
+
 function redact(input, opts) {
   if (typeof input !== 'string' || input === '') return input;
   let s = input;
@@ -132,12 +177,24 @@ function redact(input, opts) {
   }
   for (const re of TOKEN_SHAPES) s = s.replace(re, REDACTED);
   if (!(opts && opts.idKey)) {
-    s = s.replace(SECRET_ASSIGN, (m, name, sep) => `${name}${sep}${mask(m)}`);
+    s = s.replace(SECRET_ASSIGN, (m, name, sep, quote, at, all) => name + sep + mask(m) + (!quote && /[,;)]/.test(all[at + m.length] || '') ? CUT : ''));
+    s = s.replace(SHORT_HEAD, `$&${CUT}`);
+    s = s.replace(QUOTE_OPENS, `$&${OPEN}`);
     s = s.replace(LONG_RUN, (m) => (/^[0-9a-f]+$/i.test(m) || !(/[A-Za-z]/.test(m) && /[0-9]/.test(m)) || isSessionName(m) || isMcpToolName(m) ? m : mask(m)));
   }
   for (const re of LATE_SHAPES) s = s.replace(re, REDACTED);
-  s = s.replace(REST, (_m, gap) => (gap ? gap + REDACTED : ''));
-  return s.replace(REST_LATE, `$1${REDACTED}`).replace(REST_JOINED, REDACTED);
+  s = s.replace(REST, `$1${REDACTED}`).replace(JOINED, '');
+  s = s.replace(REST_LATE, `$1${REDACTED}`).replace(REST_JOINED, REDACTED);
+  s = s.replace(KEPT, `$1${REDACTED}`);
+  s = s.replace(QUOTED_NEXT, `$1${REDACTED}`);
+  s = s.replace(REST_SHORT, (_m, gap) => (gap ? gap + REDACTED : ''));
+  s = hideQuoted(s);
+  s = s.replace(TAIL, (_m, head, tail, at, all) => (tail ? (!head && all[at - 1] === '›' ? '' : REDACTED) : head || ''));
+  if (opts && opts.idKey) return s;
+  s = s.replace(PAIRS, `$1${REDACTED}`);
+  s = s.replace(BARE, (m, name, value) => (/^[\d.]+$/.test(value) && /token/i.test(name) ? m : name + REDACTED));
+  s = hideQuoted(s.replace(DASHED_OPENS, `$&${OPEN}`));
+  return s.replace(DASHED_SCHEME, `$1${REDACTED}`).replace(DASHED_BARE, `$1${REDACTED}`);
 }
 
 function redactMemo(s, opts) {
