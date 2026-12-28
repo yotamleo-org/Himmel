@@ -3,7 +3,6 @@
 # Usage: bash scripts/test-himmel-update-rebuild-stale.sh
 # Promise: --rebuild-stale rebuilds only stale components, never pulls, and never stamps a build from a revision it did not start on.
 set -uo pipefail
-export HERMES_HOME=/nonexistent/hermes
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }

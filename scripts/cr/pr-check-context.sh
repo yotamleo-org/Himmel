@@ -536,7 +536,7 @@ scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
 scripts/hooks/check-commit-msg.sh scripts/hooks/block-fork-sync-pr.sh scripts/hooks/lib/hook-jq.sh scripts/hooks/hook-integrity.js scripts/hooks/hook-integrity-lock.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/record-hook-integrity.sh scripts/hooks/run-hook-with-bash.js scripts/lanes/cloud-route.mjs scripts/lanes/git-clean.mjs scripts/lanes/route.mjs scripts/models/model-data.mjs scripts/models/supported-models.json
 scripts/clean-garden.sh scripts/worktree.sh scripts/clean.sh scripts/_new-worktree.sh scripts/unlanded-work.sh scripts/setup/dedupe-plugin-installs.sh
 scripts/observability/session-run-hook.ts scripts/observability/session-run-ledger.ts
-scripts/hermes/invoke.sh scripts/hermes/egress-gate.sh scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
+scripts/codex/dispatch-codex-exec.sh scripts/codex/codex-arg-filter.sh scripts/codex/companion-liveness.sh scripts/codex/reap-mcp-fleet.sh
 scripts/guardrails/egress-matrix-eval.mjs scripts/guardrails/egress-matrix.json scripts/guardrails/phi-list-paths.cjs
 scripts/state/db.mjs scripts/state/himmel-state.mjs scripts/state/ingest.mjs scripts/state/ledger.mjs scripts/state/reducers.mjs scripts/state/shadow.mjs
 scripts/statusline/usage-cache-producer.sh
@@ -545,7 +545,7 @@ scripts/t3/thread-list.sh scripts/t3/thread-slots.sh scripts/t3/chief-send.sh sc
 scripts/lanes/usage-status.ts scripts/lanes/bank-status-core.mjs scripts/lanes/funded-max-pct.mjs scripts/lanes/openrouter-cost.sh
 scripts/lanes/resolve.mjs scripts/lanes/check.mjs scripts/lanes/probe.mjs scripts/lanes/set-lane-override.mjs scripts/lanes/profile-managed.cjs scripts/himmelctl/lib/config-keys.json
 scripts/observability/quota-sources.ts
-scripts/telegram/alibaba-probe-once.ts scripts/telegram/quota-gauge.ts scripts/telegram/quota-gauge-alibaba.ts
+scripts/telegram/quota-gauge.ts
 scripts/telegram/chief-route.ts scripts/telegram/live-chief.ts scripts/telegram/key-brief.ts scripts/telegram/bus.ts scripts/telegram/poller.ts
 scripts/telegram/lockdown.ts scripts/telegram/peer-notify-route.ts
 scripts/telegram/chief-heartbeat-watch.ts
@@ -557,7 +557,7 @@ scripts/jira/src/commands/admissions-ledger.ts scripts/jira/src/live-test-guard.
 scripts/jira/src/release/pinned.js scripts/jira/src/release/verbatim.js scripts/jira/src/release/fence-ancestry.js scripts/jira/src/env-file.js scripts/jira/src/handover-root.js scripts/jira/src/release/paths.js scripts/jira/src/release/sign-lint.js scripts/jira/src/release/engine-core.js scripts/jira/src/release/signer.js
 scripts/jira/src/release/spec-sign.js scripts/jira/src/release/admits.js scripts/jira/src/release/core.js scripts/jira/src/release/filing-rules.js scripts/jira/src/release/judge-input.js scripts/jira/src/release/ledger.js scripts/jira/src/release/lines.js scripts/jira/src/release/operator-acts.js scripts/jira/src/release/operator-work.js
 scripts/jira/src/release/pin-seal.js scripts/jira/src/release/reducer.js scripts/jira/src/release/types.js scripts/jira/src/release/version-writes.js scripts/jira/src/commands/admissions-ledger.js scripts/jira/src/live-test-guard.js scripts/jira/src/mirror-cursor.js
-scripts/telegram/triage.ts scripts/telegram/transcribe.ts
+scripts/telegram/transcribe.ts
 scripts/telegram/huge-diff-guard.ts
 scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts
 scripts/telegram/config-restore-route.ts scripts/telegram/config-restore.py
@@ -583,7 +583,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/hooks/check-commit-msg.sh' ':(top)scripts/hooks/block-fork-sync-pr.sh' ':(top)scripts/hooks/lib/hook-jq.sh' ':(top)scripts/hooks/hook-integrity.js' ':(top)scripts/hooks/hook-integrity-lock.sh' ':(top)scripts/hooks/lib/harness-tool-translate.js' ':(top)scripts/hooks/record-hook-integrity.sh' ':(top)scripts/hooks/run-hook-with-bash.js' ':(top)scripts/lanes/cloud-route.mjs' ':(top)scripts/lanes/git-clean.mjs' ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/model-data.mjs' ':(top)scripts/models/supported-models.json'
     ':(top)scripts/clean-garden.sh' ':(top)scripts/worktree.sh' ':(top)scripts/clean.sh' ':(top)scripts/_new-worktree.sh' ':(top)scripts/unlanded-work.sh' ':(top)scripts/setup/dedupe-plugin-installs.sh'
     ':(top)scripts/observability/session-run-hook.ts' ':(top)scripts/observability/session-run-ledger.ts'
-    ':(top)scripts/hermes/invoke.sh' ':(top)scripts/hermes/egress-gate.sh' ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
+    ':(top)scripts/codex/dispatch-codex-exec.sh' ':(top)scripts/codex/codex-arg-filter.sh' ':(top)scripts/codex/companion-liveness.sh' ':(top)scripts/codex/reap-mcp-fleet.sh'
     ':(top)scripts/guardrails/egress-matrix-eval.mjs' ':(top)scripts/guardrails/egress-matrix.json' ':(top)scripts/guardrails/phi-list-paths.cjs'
     ':(top)scripts/state/db.mjs' ':(top)scripts/state/himmel-state.mjs' ':(top)scripts/state/ingest.mjs' ':(top)scripts/state/ledger.mjs' ':(top)scripts/state/reducers.mjs' ':(top)scripts/state/shadow.mjs'
     ':(top)scripts/statusline/usage-cache-producer.sh'
@@ -593,8 +593,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/lanes/resolve.mjs' ':(top)scripts/lanes/check.mjs' ':(top)scripts/lanes/probe.mjs'
     ':(top)scripts/lanes/set-lane-override.mjs' ':(top)scripts/lanes/profile-managed.cjs' ':(top)scripts/himmelctl/lib/config-keys.json'
     ':(top)scripts/observability/quota-sources.ts'
-    ':(top)scripts/telegram/alibaba-probe-once.ts' ':(top)scripts/telegram/quota-gauge.ts'
-    ':(top)scripts/telegram/quota-gauge-alibaba.ts'
+    ':(top)scripts/telegram/quota-gauge.ts'
     ':(top)scripts/telegram/chief-route.ts' ':(top)scripts/telegram/live-chief.ts' ':(top)scripts/telegram/key-brief.ts' ':(top)scripts/telegram/bus.ts'
     ':(top)scripts/telegram/chief-heartbeat-watch.ts'
     ':(top)scripts/telegram/poller.ts' ':(top)scripts/telegram/router.ts'
@@ -602,7 +601,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/telegram/auto-action.ts' ':(top)scripts/telegram/telegram-api.ts'
     ':(top)scripts/telegram/session-status.ts'
     ':(top)scripts/telegram/log-timestamp.ts' ':(top)scripts/telegram/gate.ts' ':(top)scripts/telegram/afk-sudo-route.ts'
-    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/triage.ts' ':(top)scripts/telegram/routes.ts' ':(top)scripts/telegram/reply-chat.ts' ':(top)scripts/telegram/profiles.ts' ':(top)scripts/telegram/profiles.json'
+    ':(top)scripts/telegram/run.ts' ':(top)scripts/telegram/routes.ts' ':(top)scripts/telegram/reply-chat.ts' ':(top)scripts/telegram/profiles.ts' ':(top)scripts/telegram/profiles.json'
     ':(top)scripts/jira/src/release/pinned.ts'
     ':(top)scripts/jira/src/release/verbatim.ts'
     ':(top)scripts/jira/src/release/fence-ancestry.ts'

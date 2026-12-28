@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/himmel-update.sh::--only hermes" ] || exit 0
 # tools: bun
-# not-shown: the codex half of the second opinion, Python older than 3.11 (https://docs.python.org/3/library/datetime.html#datetime.UTC) and the himmelctl status read of ~/.hermes that stays until the installer drops those two items
+# not-shown: the codex half of the second opinion, Python older than 3.11 (https://docs.python.org/3/library/datetime.html#datetime.UTC)
 # not-shown: a real Telegram chat, the live bridge and a real bounded run (https://core.telegram.org/bots/api#message)
 set -u
 
@@ -151,23 +151,6 @@ done
 [ "$(snapshot)" = "$before" ] || fail "the fake ~/.hermes changed"
 ! grep -E '^hermes |^systemctl .*hermes' "$calls" || fail "a hermes command or unit was called"
 ! grep -i 'hermes' <<< "$all" || fail "the output names hermes"
-
-cat > "$h/ctl" <<'EOF'
-#!/bin/sh
-[ "$1" = status ] || exit 0
-printf '{"items":['
-printf '{"id":"hermes-checkout","severity":"red","detail":"x"},{"id":"hermes-lanes","severity":"red","detail":"x"},'
-printf '{"id":"luna-sources","severity":"red","detail":"x"}]}\n'
-EOF
-chmod +x "$h/ctl"
-for mode in --check ""; do
-    # shellcheck disable=SC2086
-    rc=0
-    out="$(run env HIMMEL_DRIFT_CTL="$h/ctl" bash scripts/himmel-update.sh $mode)" || rc=$?
-    [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "${mode:-full update} with a drift row did not exit 0"; }
-    grep -q 'luna-sources' <<< "$out" || fail "${mode:-full update}: the other red drift row is lost"
-    ! grep -i 'hermes' <<< "$out" || fail "${mode:-full update}: a hermes drift row is printed"
-done
 
 check_telegram_without_classifier() {
     local fake="$w/hermes-py" probe="$w/bridge-probe.mjs" out

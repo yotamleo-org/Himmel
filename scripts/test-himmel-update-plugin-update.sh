@@ -14,7 +14,6 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
-export HERMES_HOME=/nonexistent/hermes
 unset CLAUDE_CONFIG_DIR
 export HIMMEL_UPDATE_VERBOSE=1
 

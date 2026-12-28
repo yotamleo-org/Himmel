@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the cleaned test files carry no cygpath conversion, and the Hermes parity guard suite passes without its path wrapper.
+# evidence: the cleaned test files carry no cygpath conversion.
 # not-shown: macOS, product code, and the test files left for a later slice
 set -u
 
@@ -13,8 +13,6 @@ scripts/cr/test-file-deferred-issues.sh
 scripts/cr/test-install-cr-gate.sh
 scripts/graphify/test-graph-publish.sh
 scripts/graphify/test-graph-refresh.sh
-scripts/hermes/test-invoke.sh
-scripts/hermes/test-parity-guard.sh
 scripts/install/test-himmel-ops-plugin-enablement.sh
 scripts/install/test-mcp-profile-providers.sh
 scripts/install/test-observability-stack-manifest.sh
@@ -57,15 +55,8 @@ for f in $files; do
 done
 echo "   $left of $total files"
 
-echo "2. bash scripts/hermes/test-parity-guard.sh"
-out="$(bash scripts/hermes/test-parity-guard.sh 2>&1)"
-rc=$?
-printf '%s\n' "$out" | tail -n 4 | sed 's/^/   /'
-echo "   exit $rc"
-
 bad=""
 [ "$left" -eq 0 ] || bad="$bad cygpath-left"
-{ [ "$rc" -eq 0 ] && grep -qx 'ALL PASS' <<<"$out"; } || bad="$bad parity-guard-suite"
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
     exit 0

@@ -31,7 +31,6 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
-export HERMES_HOME=/nonexistent/hermes
 export HIMMEL_UPDATE_VERBOSE=1 npm_config_fetch_retries=0
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -135,7 +134,7 @@ git -C "$pusher0" commit --quiet -m upstream-0
 git -C "$pusher0" push --quiet origin "HEAD:$defbranch0"
 run_0() {
     rc=0
-    out=$(USERPROFILE='' HOME="$fake_home_0" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-test0" HERMES_HOME="$TMP/no-hermes" \
+    out=$(USERPROFILE='' HOME="$fake_home_0" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/claude-test0" \
           CLAUDE_USER_SETTINGS="$fake_home_0/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_0/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc=$?
 }
@@ -196,7 +195,7 @@ fake_home_2b="$TMP/fake-home-test2b"; mkdir -p "$fake_home_2b/.codex/plugins/cac
 printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
 run_2b() {
     rc=0
-    out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" HERMES_HOME="$TMP/no-hermes" \
+    out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" \
           CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
     last_2b=$(printf '%s\n' "$out" | tail -n 1)
@@ -582,7 +581,7 @@ assert_contains "luna_mcp failed build: the row says failed" "luna_mcp  *failed 
 push_change_11 marketplace/plugins/luna-mcp/src/server.ts
 : > "$TMP/lm11/calls"; rc_11=0
 out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" LM11_UNIT=yes LM11_NPM_RC=0 \
-        HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" HERMES_HOME="$TMP/no-hermes" \
+        HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" \
         CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
         bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --skip luna_mcp,codex 2>&1) || rc_11=$?
 assert_eq "--skip luna_mcp,codex: rc 0" "0" "$rc_11"
@@ -708,7 +707,7 @@ units_13() {
 run_13() {
     : > "$TMP/cw13/calls"; rc_13=0
     out_13=$(USERPROFILE='' HOME="$fake_home_13" XDG_CONFIG_HOME="$fake_home_13/.config" REAL_GIT="$real_git_13" PATH="$bin_13:$PATH" CW13="$TMP/cw13" HIMMEL_CGROUP_CONFIRM_SECS=0 \
-            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_13" HERMES_HOME="$TMP/no-hermes" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_13" \
             CLAUDE_USER_SETTINGS="$fake_home_13/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_13/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_13=$?
     calls_13=$(cat "$TMP/cw13/calls")

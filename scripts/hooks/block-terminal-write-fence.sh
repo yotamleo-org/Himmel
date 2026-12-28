@@ -21,8 +21,8 @@
 #       edit/review/comment/api/…) with a read carve-out (gh issue *, gh pr
 #       view/diff/checks/status/list, gh run view/list/watch); and network CLIs
 #       (curl/wget/iwr/irm/Invoke-WebRequest/Invoke-RestMethod). FAIL-CLOSED:
-#       denied UNLESS the named opt-in CODEX_EXTERNAL_WRITES_OK=1 is set (mirrors
-#       HERMES_EXTERNAL_WRITES_OK semantics), or the operator's config.json
+#       denied UNLESS the named opt-in CODEX_EXTERNAL_WRITES_OK=1 is set,
+#       or the operator's config.json
 #       grants the payload's lane that one exact command shape
 #       (scripts/lib/lane-grants.sh; the rewrite arm takes no grant).
 #

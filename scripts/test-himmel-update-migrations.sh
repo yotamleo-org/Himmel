@@ -3,7 +3,6 @@
 # --real-clip <path> or --real-vault <path> replays private station samples.
 # shellcheck disable=SC2154 # Shared fixture initializes the assertion counters.
 set -uo pipefail
-export HERMES_HOME=/nonexistent/hermes
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 SOURCE_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
@@ -626,27 +625,13 @@ run_update
 assert_eq 'no skip: update succeeds' 0 "$rc"
 if [ -s "$ENVLOG" ]; then assert_pass 'no skip: the env migration ran'; else assert_fail 'no skip: the env migration did not run'; fi
 
-export HERMES_HOME="$TMP/hermes stand-in" HERMES_PY=''
-HLOG="$TMP/hermes-program.log"
-launcher="$HERMES_HOME/hermes-agent/.hermes/bin/hermes"
-mkdir -p "${launcher%/*}" || exit 1
-cat > "$launcher" <<EOF || exit 1
-#!/bin/sh
-echo "\$STAND_CALL \$*" >> "$HLOG"
-exit 1
-EOF
-chmod +x "$launcher" || exit 1
-
 CTL="$TMP/stubs/himmelctl"
 REPAIRED="$TMP/drift-repaired"
 cat > "$CTL" <<EOF
 #!/usr/bin/env bash
-export STAND_CALL="\$1"
-. "$SOURCE_ROOT/scripts/lib/resolve-hermes-py.sh" || exit 1
-resolve_hermes_py >/dev/null || [ "\$?" = 1 ] || exit 1
 case "\$1" in
     status)
-        if [ -e "$REPAIRED" ]; then echo '{"items":[{"id":"hermes-lanes","severity":"red","desired":true,"actual":"absent","detail":"y"}]}'; else
+        if [ -e "$REPAIRED" ]; then echo '{"items":[]}'; else
             echo '{"items":[{"id":"pre-commit-hooks","severity":"red","desired":true,"actual":"absent","detail":"x"}]}'
         fi ;;
     ensure) : > "$REPAIRED" ;;
@@ -655,12 +640,9 @@ EOF
 chmod +x "$CTL"
 export HIMMEL_DRIFT_CTL="$CTL"
 
-: > "$HLOG" || exit 1
 run_update --only drift
 assert_eq 'drift: the repair succeeds' 0 "$rc"
 assert_contains 'drift: the recheck confirms the repair' 'converged pre-commit-hooks' "$out"
-assert_eq 'drift: neither status nor ensure starts hermes' '' "$(cat "$HLOG")"
-assert_hermes_silent drift
 
 rm -f "$REPAIRED"
 run_update --skip drift-check
@@ -698,18 +680,12 @@ cp "$SOURCE_ROOT/scripts/lib/gap-audit.sh" "$ROOT/scripts/lib/" || exit 1
 DOCTOR="$TMP/stubs/doctor"
 cat > "$DOCTOR" <<EOF || exit 1
 #!/usr/bin/env bash
-export STAND_CALL=doctor
-. "$SOURCE_ROOT/scripts/lib/resolve-hermes-py.sh" || exit 1
-resolve_hermes_py >/dev/null || [ "\$?" = 1 ] || exit 1
 echo '{"id":"fixture","sev":"WARN","msg":"probe completed","remedy":""}'
 EOF
 chmod +x "$DOCTOR" || exit 1
-: > "$HLOG" || exit 1
 GAP_AUDIT_DOCTOR_CMD="$DOCTOR" run_update --skip drift
 assert_eq 'gap audit: the update succeeds' 0 "$rc"
 assert_contains 'gap audit: the doctor ran' 'doctor fixture: probe completed' "$out"
-assert_eq 'gap audit: the doctor starts no hermes program' '' "$(cat "$HLOG")"
-assert_hermes_silent 'gap audit'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

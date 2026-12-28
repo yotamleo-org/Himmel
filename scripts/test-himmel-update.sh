@@ -7,7 +7,6 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
-export HERMES_HOME=/nonexistent/hermes
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 

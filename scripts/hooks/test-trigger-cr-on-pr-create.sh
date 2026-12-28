@@ -518,7 +518,7 @@ saved_allow="$CR_TRIGGER_REPOS"
 export CR_TRIGGER_REPOS="acme/widget"
 run_hook "gh pr create --base main --title t --body b" "https://github.com/upstream/notours/pull/896"
 if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 0 ] && grepq "$out" -F 'not triggering CodeRabbit'; then
-    if grepq "$out" -F 'hermes/codex critic'; then
+    if grepq "$out" -F 'the codex critic'; then
         pass "foreign-repo PR: posted nothing, named the sanctioned critic path in the advisory"
     else
         fail "foreign-repo PR refused, but the advisory did not name the critic fallback" "out: $out"

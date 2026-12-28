@@ -650,15 +650,6 @@ scripts/handover/test-template-operator-gated-clause.sh	0
 scripts/handover/test-thread-resolve-docs.sh	0
 scripts/handover/test-worker-lifecycle.sh	11
 scripts/handover/test-wrap-subtree-check.sh	3
-scripts/hermes/test-agents-reach.sh	0
-scripts/hermes/test-dispatch-trusted.sh	0
-scripts/hermes/test-egress-gate.sh	6
-scripts/hermes/test-hook-inventory.sh	0
-scripts/hermes/test-install-himmel-profile.sh	2
-scripts/hermes/test-parity-guard.sh	56
-scripts/hermes/test-parity-measure.sh	20
-scripts/hermes/test-soul-markers.sh	0
-scripts/hermes/test-tier-coupling.sh	0
 scripts/himmelctl/test/test-adopter-profile-lane-allowlist-cache-fallback.sh	0
 scripts/himmelctl/test/test-afk-approve.sh	3
 scripts/himmelctl/test/test-bridge-persistence.sh	0
@@ -896,6 +887,7 @@ scripts/hooks/test-telegram-session-end.sh	13
 scripts/hooks/test-template-version.sh	2
 scripts/hooks/test-trigger-cr-on-pr-create.sh	3
 scripts/hooks/test-trigger-cr-on-push.sh	1
+scripts/hooks/test-user-config-hook-runs.sh	2
 scripts/hooks/test-wired-hooks-integrity-resolution.sh	6
 scripts/insights/test-self-review.sh	0
 scripts/insights/test-session-analyzer.sh	1
@@ -1019,7 +1011,6 @@ scripts/lib/test-red-control.sh	0
 scripts/lib/test-register-auto-arm-hook.sh	0
 scripts/lib/test-rename-aliases.sh	4
 scripts/lib/test-render-lease.sh	4
-scripts/lib/test-resolve-hermes-py.sh	5
 scripts/lib/test-resolve-node.sh	0
 scripts/lib/test-resolve-user-home.sh	0
 scripts/lib/test-result.sh	3
@@ -1247,6 +1238,7 @@ scripts/test-uninstall-ux.sh	147
 scripts/test-uninstall.sh	504
 scripts/test-unlanded-work.sh	6
 scripts/test-user-slug-resolve.sh	1
+scripts/test-user-hermes-untouched.sh	60
 scripts/test-vm-e2e-mode-guard.sh	1
 scripts/test-worktree-verbs.sh	38
 scripts/testing/test-added-unwired-prepush.sh	1

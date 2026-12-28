@@ -54,8 +54,8 @@ over `.github/workflows/` (three named lines in `snyk-weekly.yml`,
 `secret-scan` job reports that result and fails the run if any
 interpolation beyond those three appears.
 
-The `shell-unit` job reflects this constraint: suites that need a live agent,
-hermes runtime, or network credentials are excluded via the SKIP_LIST.
+The `shell-unit` job reflects this constraint: suites that need a live agent
+or network credentials are excluded via the SKIP_LIST.
 
 ---
 

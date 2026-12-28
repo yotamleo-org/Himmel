@@ -143,23 +143,6 @@
       "_note": "One STEP-GRANT line per operator-approved route step. The v1 envelope follows the go code. HIMMEL_ROUTE_GRANTS is accepted only with HIMMEL_TEST_FIXTURE=1."
     },
     {
-      "id": "hermes-egress",
-      "class": "audit",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/hermes-egress.jsonl",
-      "override_env": "HIMMEL_HERMES_EGRESS_LEDGER",
-      "writer": "scripts/hermes/egress-gate.sh",
-      "readers": [],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "unbounded (audit trail)",
-      "schema_version": 1,
-      "envelope": [
-        "ts"
-      ],
-      "grandfathered": true
-    },
-    {
       "id": "google-private-egress",
       "class": "audit",
       "bound": "unbounded",

@@ -337,7 +337,7 @@ export CR_TRIGGER_REPOS="acme/widget"
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 896 "sha-foreign" "OPEN" "https://github.com/upstream/notours/pull/896")
 export FAKE_GH_PR_VIEW_JSON
 run_hook "git push"
-if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 0 ] && grepq "$out" -F 'not triggering CodeRabbit'     && grepq "$out" -F 'hermes/codex critic' && [ ! -s "$LEDGER_PATH" ]; then
+if [ "$rc" -eq 0 ] && [ "$(posted_count)" -eq 0 ] && grepq "$out" -F 'not triggering CodeRabbit'     && grepq "$out" -F 'the codex critic' && [ ! -s "$LEDGER_PATH" ]; then
     pass "foreign-repo push: posted nothing, recorded nothing, advised the critic path"
 else
     fail "expected rc=0, 0 posts, empty ledger and a foreign-repo advisory, got rc=$rc posted=$(posted_count)" "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"

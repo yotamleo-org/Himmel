@@ -559,8 +559,8 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <dt>Turn it on</dt><dd><p>Answer <code>codex</code> to the installer's lanes question (after <code>codex login</code>), or run the install again with <code>--with-codex</code>.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
-<summary><span class="cn">OpenAI GPT critic, via hermes</span></summary>
-<div class="cd"><p>A <em>critic</em> is one reviewer model; hermes is the open-source agent runtime himmel uses to call it. With hermes installed and your ChatGPT/Codex login in place, <code>/pr-check</code> calls the GPT critic beside Claude.</p></div>
+<summary><span class="cn">OpenAI GPT critic</span></summary>
+<div class="cd"><p>A <em>critic</em> is one reviewer model. With the Codex CLI installed and your ChatGPT/Codex login in place, <code>/pr-check</code> calls the GPT critic beside Claude.</p></div>
 </details></li>
 <li><details class="comp">
 <summary><span class="cn"><code>/cr-scores</code> critic scorecard</span></summary>
@@ -583,12 +583,12 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="io say"><span class="lab">After a few reviews, in a Claude session</span><pre><code><span class="p">› </span>/cr-scores</code></pre></div>
 <div class="io out"><span class="lab">You see, before any review has run</span><pre><code>no critic scores recorded yet (ledger: …)</code></pre></div>
 <p>Once reviews have run, it shows one row per critic: how many of its findings held up, and how often it was available.</p></dd>
-<dt>You need</dt><dd><ul><li>hermes installed.</li><li>A signed-in ChatGPT/Codex subscription (<code>codex login</code>).</li></ul></dd>
+<dt>You need</dt><dd><ul><li>The Codex CLI installed.</li><li>A signed-in ChatGPT/Codex subscription (<code>codex login</code>).</li></ul></dd>
 <dt>Setup time</dt><dd><p>Not measured yet.</p></dd>
 <dt>What it costs</dt><dd><ul><li>The GPT critic draws on your ChatGPT/Codex subscription, one call per review round.</li><li>The scorecard and tuning commands use your Claude usage when you run them.</li></ul></dd>
 <dt>Turn it off</dt><dd><p>Run the installer again and leave <code>codex</code> out of the lanes answer; <code>/pr-check</code> then reviews with Claude alone.</p></dd>
 <dt>Who it is for</dt><dd><p>Anyone with a ChatGPT or Codex subscription.</p></dd>
-<dt>Read more</dt><dd><p><a href="setup/codex/">Codex lane</a> · <a href="hermes-runbook/">hermes runbook</a></p></dd>
+<dt>Read more</dt><dd><p><a href="setup/codex/">Codex lane</a></p></dd>
 </dl>
 </div>
 </details>

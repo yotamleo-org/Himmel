@@ -39,7 +39,6 @@ no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
 no-session scripts/eval/sandbox-poc/probe.sh
 no-session scripts/eval/worktree-latency-curve.sh
-no-session scripts/hermes/parity-measure.py
 no-session scripts/eval/review-panel/run.sh
 no-session scripts/verify/t1.sh
 no-session scripts/vm/microvm/poc.sh

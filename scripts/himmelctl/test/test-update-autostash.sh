@@ -85,7 +85,6 @@ build_scenario() {
     cp "$SCRIPT" "$clone/scripts/himmel-update.sh"
     cp "$SRC_SCRIPTS/guardrails/lib.sh"          "$clone/scripts/guardrails/lib.sh"
     cp "$SRC_SCRIPTS/lib/cadence-format.sh"      "$clone/scripts/lib/cadence-format.sh"
-    cp "$SRC_SCRIPTS/lib/resolve-hermes-py.sh"   "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$SRC_SCRIPTS/lib/load-dotenv.sh"         "$clone/scripts/lib/load-dotenv.sh"
     cp "$SRC_SCRIPTS/lib/resolve-bun.sh"          "$clone/scripts/lib/resolve-bun.sh"
     cp "$SRC_SCRIPTS/lib/claude-version.sh"          "$clone/scripts/lib/claude-version.sh"

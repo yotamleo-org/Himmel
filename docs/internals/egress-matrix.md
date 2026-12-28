@@ -157,7 +157,7 @@ See the `semantics` block of `scripts/guardrails/egress-matrix.json`; reference 
 Corpus membership resolves through the SAME primitives the live guards
 already use: `.salus` root markers and the
 `~/.config/claude-glm/{phi-roots,egress-denylist}` list files
-(`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
+(`scripts/telegram/phi-egress-guard.ts`),
 plus vault/state roots from env or config — never hardcoded absolute paths.
 The matrix defines *policy*; membership resolution stays with the guards.
 
@@ -190,7 +190,7 @@ is strict: `.salus`/PHI roots and the real luna/handover/himmel roots BOTH beat
 the marker (a marker inside a real vault can never relax classification); the
 marker is consulted **only** for otherwise-unclassifiable paths. Because a copy
 is origin-blind, mis-declaration is possible and accepted — the load-bearing PHI
-guard stays `parity_guard` / the file-tool fence, not this command-text guard.
+guard stays the file-tool fence, not this command-text guard.
 As a backstop, any marker-derived invocation **always** appends a ledger line
 on every allow-family verdict (`allow` / `allow+log` / `conditional` — a deny
 already blocks the egress), carrying `"declared":true`, even on a plain `allow`
@@ -336,7 +336,7 @@ or `false` denies all 15 cells):
 - **Evaluator contract and trust root.** `evaluate()` and the
   `egress-matrix-eval.mjs` CLI do not read the settings file and keep returning
   `conditional` for the 15 cells, so existing readers (`graphify-fence.sh`,
-  `hermes/egress-gate.sh`, `lanes/route.mjs`, `qmd-jina-gate.mjs`,
+  `lanes/route.mjs`, `qmd-jina-gate.mjs`,
   `peer-bridge/egress.ts`, `luna-mcp`, `claude-lane.sh`) stay closed.
   `evaluateOnStation(matrix, corpus, provider, purpose, home?)` defaults `home`
   to the account's user-database home (`os.userInfo().homedir`), with **no**
@@ -377,9 +377,7 @@ or `false` denies all 15 cells):
 | Surface | What it reads |
 |---|---|
 | `scripts/guardrails/graphify-fence.sh` | maps graphify `--backend` → provider, target path → corpus, purpose = `extraction`; verdict via `scripts/guardrails/egress-matrix-eval.mjs` (the reference semantics as a CLI); wired as the narrow `block-graphify-egress` PreToolUse hook |
-| `parity_guard.py` PHI/egress fence | the `salus` row (hard deny) — already enforced; the matrix documents the policy it implements |
 | `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
-| `scripts/hermes/egress-gate.sh` — the Hermes dispatch sanctioned script (`invoke.sh`, which `dispatch-trusted.sh` execs) | target = the `--prompt-file` path → corpus (`salus` / `luna-personal` / `luna-clippings` / `handover-state`), `--provider` → provider (required for a gated corpus), purpose = `inference`; verdict via `egress-matrix-eval.mjs`. Refuses with rc 4 before hermes spawns; `conditional` is honored only for `handover-state × openai-codex` (brief-scoped: exactly ONE regular file per dispatch — a directory / non-regular path, or a path under the handover root that resolves outside it, is refused), every other conditional cell fails closed. Permitted gated dispatches append `~/.himmel/hermes-egress.jsonl` (resolved path + byte size + sha256 of the dispatched snapshot — the "chokepoint audit is the ledger"). `invoke.sh` dispatches an immutable private mode-0600 snapshot the gate copied into a private directory it creates itself (`mktemp -d`, mode 0700, holding a 0600 file written exclusively under umask 077; the caller passes no destination and removes the directory on every exit path, so the gated bytes never sit in a caller-chosen or umask-perm file and the prompt is never opened for writing; the file identity and the resolved path are re-checked around the copy; a change detected there, or any copy/stat error, refuses), never the gated path again — so a swap or symlink retarget after the copy cannot change what hermes reads. Residual window a shell cannot close: a same-inode in-place edit before the copy, a swap undone before the post-copy checks, or a plain-file replacement landing before the first identity read is not detected. Public-code prompts are not gated, so `qwen`/`alibaba` stays a valid `--model` for `himmel-code` work. Limit: text/stdin prompts carry no path and are not classified |
 | `marketplace/plugins/himmel-ops/hooks/block-agent-native-egress.sh` | the `salus` × `builder-io` row (hard deny): refuses an `mcp__*agent-native*` call (the hosted Builder.io MCP that `builder-visual@himmel` registers) when the session cwd, its git toplevel or remotes, a `.salus` marker or a phi-roots/egress-denylist root marks salus, or the tool payload names salus. Plugin-shipped so it also fires in a salus session; it does not read the matrix at runtime, and `test-egress-matrix.mjs` pins the row |
 | `marketplace/plugins/himmel-ops/hooks/phi-read-mark.sh` (plugin lane; `scripts/hooks/phi-read-mark.sh` is the byte-identical Codex-lane copy) and `scripts/peer-bridge/tell.ts` | the refusal side of the `chief-tell` row: a PostToolUse and PostToolUseFailure hook writes `~/.himmel/phi-taint/<session_id>` when a Read, NotebookRead, Grep or Glob path, or an absolute-path word in a Bash or Monitor command (the text split both as a shell reads quotes and backslashes and on every quote and punctuation character, as given and with backslash-newlines removed; a command holding `$'...'` or `$"..."` marks outright), has a `.salus` or `.salus-profile` marker at or above it (raw or canonical) or `_guard_phi_decision` calls it listed or unreadable, and `tell.ts` refuses a marked session with `refused: phi-root` before it reads its arguments or writes anything. The Read-family path is exact; the Bash and Monitor path is a command-text match, so a path built at run time (a variable, a glob, a `cd` then a relative name) still escapes it. It narrows the residual of the transcript scan and is not a boundary. Fail direction is toward the mark: a missing lib beside the hook, or more than 256 path words, marks. The plugin carries a comment-stripped copy of `scripts/guardrails/phi-egress-lib.sh` beside the hook, and `test-plugin-hook-bash-wiring.sh` pins the two to the same `declare -f` output; a human clears a mark by deleting the file |
 | embedding/rerank pilot client | the `alibaba` × `embedding`/`rerank`/`vision-embedding` cells — all now explicit `deny` (Alibaba de-listed; the pilot is not being pursued) |

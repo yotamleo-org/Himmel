@@ -3,7 +3,6 @@
 # detection and the stale-cadence report run in isolation.
 # Promise: an update does not rebuild under a running review, and it tells the user when a scheduled job's runner is out of date.
 set -uo pipefail
-export HERMES_HOME=/nonexistent/hermes
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 

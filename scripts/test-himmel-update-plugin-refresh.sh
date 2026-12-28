@@ -3,7 +3,6 @@
 # Promise: a refresh never rewrites a registry outside its fake home and never leaves an @himmel plugin silently uninstalled.
 
 set -euo pipefail
-export HERMES_HOME=/nonexistent/hermes
 unset CLAUDE_CONFIG_DIR
 export HIMMEL_UPDATE_VERBOSE=1
 

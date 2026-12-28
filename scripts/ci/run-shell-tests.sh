@@ -4,7 +4,7 @@
 # scripts/ci/run-shell-tests.sh — discover + run himmel's hermetic shell suites.
 #
 # Runs every `<scan-root>/**/test-*.sh` EXCEPT the suites listed in SKIP_LIST,
-# which need the full agent stack (claude / hermes / docker), a live VM, or
+# which need the full agent stack (claude / docker), a live VM, or
 # network / git-remote access — none of which exist on a bare CI runner. That
 # SKIP_LIST is the ledger of "what we can't test here"; everything else is
 # "what we can".

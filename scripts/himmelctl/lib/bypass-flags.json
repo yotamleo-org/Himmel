@@ -230,14 +230,6 @@
       "remedy": "GRAPH_COMMIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
-      "name": "HERMES_EXTERNAL_WRITES_OK",
-      "hooks": [
-        "scripts/hooks/block-terminal-write-fence.sh"
-      ],
-      "bypasses": "Skips the \"block terminal write fence\" guard (scripts/hooks/block-terminal-write-fence.sh).",
-      "remedy": "HERMES_EXTERNAL_WRITES_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
-    },
-    {
       "name": "HIMMEL_HOOK_INTEGRITY_BYPASS_OK",
       "hooks": [
         "scripts/hooks/block-worker-write-fence.sh",

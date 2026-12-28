@@ -330,10 +330,9 @@ ExecStart=/home/<user>/.local/bin/himmel-secrets exec --require --keys NAME -- <
 ```
 
 A unit that already sets `Restart=`, `RestartSec=` or a start limit keeps them:
-change only its `ExecStart=`. `hermes-gateway` has `Restart=always`, and
-`telegram-bridge` has a deliberate circuit breaker (`StartLimitIntervalSec=600`,
-`StartLimitBurst=5`); a drop-in that sets `Restart=on-failure` or
-`StartLimitIntervalSec=0` would change what they do.
+change only its `ExecStart=`. `telegram-bridge` has a deliberate circuit breaker (`StartLimitIntervalSec=600`,
+`StartLimitBurst=5`); a drop-in that sets
+`StartLimitIntervalSec=0` would change what it does.
 
 `--require` only refuses: when a named key resolves to unset it exits 1 before
 the command starts, names the keys on stderr and never prints a value. It does
@@ -353,7 +352,7 @@ not retry. Whether the unit retries comes from the unit:
   did). Keep that limit on `telegram-bridge`; it is intended.
 - Every retry writes journal lines: the refusal line, the `keyring locked` line
   and systemd's own `Failed` lines. A loop with a `RestartSec=` under 2 s makes
-  a lot of them, and `hermes-gateway` (`Restart=always`, `RestartSec=5`) writes
+  a lot of them, and a unit with `Restart=always` and `RestartSec=5` writes
   them every 5 s while the wallet is locked, so a new wrapper should use a
   `RestartSec=` of 30 or more.
 

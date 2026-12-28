@@ -245,7 +245,7 @@ request, the never-remote floor). The verb enables nothing: with the helper off,
 
 `himmelctl --version` prints the himmel version, the `git describe` string and
 the commit. `--version --all` adds one line per updatable component (himmel
-checkout, plugins, Jira CLI, qmd, hermes, luna template,
+checkout, plugins, Jira CLI, qmd, luna template,
 node/npm/bun) with installed against available. It is read-only.
 
 | Exit | Meaning |
@@ -257,7 +257,7 @@ node/npm/bun) with installed against available. It is read-only.
 ## Other flags
 
 The `install` flags (`--scope`, `--default-scope`, `--from-profile`,
-`--contribute`, `--with-codex`, `--with-hermes`, `--lanes`) are in the
+`--contribute`, `--with-codex`, `--lanes`) are in the
 `options:` block of `bin.js --help`; [setup/install.md](setup/install.md) walks
 through `--scope` and `--from-profile`.
 `--purge-state`, `--prune` and `--with-models` are described under the verbs

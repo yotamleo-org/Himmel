@@ -91,7 +91,7 @@ mkdir -p "$HO/breadcrumbs"; printf '{}\n' > "$HO/breadcrumbs/ACME-1.json"
 out="$(probe bash "$SCRIPTS/where-are-we/statusline-segment.sh" --branch feat/acme-1-x --cwd "$tmp/work")"
 has "statusline-segment: breadcrumb marker found via the .env root" "$out" "📋"
 
-for f in hermes/egress-gate.sh guardrails/graphify-fence.sh handover/chief-kit/smoke-consult-sandbox.sh \
+for f in guardrails/graphify-fence.sh handover/chief-kit/smoke-consult-sandbox.sh \
          hooks/auto-arm-on-cap.sh hooks/auto-arm-on-subagent-cap.sh hooks/chief-compact-reinject.sh \
          hooks/chief-precompact-snapshot.sh hooks/guard-relay-writes.sh hooks/stop-chief-idle-guard.sh \
          handover/chief-kit/tick.sh; do

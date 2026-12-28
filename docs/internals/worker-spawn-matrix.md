@@ -1,14 +1,13 @@
-# Worker-spawn matrix: native Hermes subagents vs external lane workers
+# Worker-spawn matrix: external lane workers
 
-> Draft status: evidence-based snapshot from this worktree plus this worker's live
-> Hermes delegation surface. Treat any `UNVERIFIED` cell as a follow-up seed, not
+> Draft status: evidence-based snapshot from the repository. Treat any `UNVERIFIED` cell as a follow-up seed, not
 > as a negative proof.
 
-> **Status (2026-08-19):** the Hermes one-shot and
-> Codex worker spawn paths below are impl-dormant by operator ruling — native
+> **Status (2026-08-19):** the Codex worker spawn
+> path below is impl-dormant by operator ruling — native
 > Claude subagents are the ruled default, and an unqualified impl dispatch
-> refuses toward that path rather than picking one of these lanes. Each
-> dormant lane's opt-in env and readiness gate are recorded in
+> refuses toward that path rather than picking this lane. Its
+> opt-in env and readiness gate are recorded in
 > `scripts/lanes/lanes.json` (`codex-exec`); `/lanes` and [`lane-calibration.md`](lane-calibration.md) are
 > the live source of truth. The contract detail in the matrix below (worktree
 > isolation, guard coverage, artifact contracts) still applies to each lane
@@ -21,130 +20,59 @@ Repository files read for this draft:
 - `scripts/telegram/run.ts`
 - `scripts/telegram/phi-egress-guard.ts` (renamed from `glm-guard.ts`)
 - `scripts/telegram/run-prompt.md`
-- `scripts/hermes/invoke.sh`
-- `scripts/hermes/dispatch-trusted.sh`
-- `scripts/hermes/assets/parity_guard.py`
 - `scripts/codex/README.md`
 - `scripts/codex/startup-health.sh`
 - `scripts/codex/companion-liveness.sh`
 - `scripts/codex/reap-mcp-fleet.sh`
 - `docs/internals/harness-compat.md`
 - `docs/internals/lane-parity.md`
-- `docs/hermes-runbook.md`
-
-Live local Hermes surface checked:
-
-- Config path verified: `$HERMES_HOME/profiles/himmel_agent/config.yaml`.
-- `delegation.model`, `delegation.provider`, `delegation.base_url`,
-  `delegation.reasoning_effort`, and `delegation.api_mode` are blank in this
-  profile.
-- `delegation.max_concurrent_children=3`, `delegation.max_spawn_depth=1`,
-  `delegation.max_iterations=50`, `delegation.child_timeout_seconds=600`,
-  `delegation.inherit_mcp_toolsets=true`, `delegation.orchestrator_enabled=true`,
-  `delegation.subagent_auto_approve=false`.
-- Current-session `delegate_task` tool schema exposes task/context/role fields
-  but no per-call `model` or `provider` argument. Per-call model selection for
-  native subagents is therefore **not available on the surface I can verify**;
-  global pinning through `delegation.model` / `delegation.provider` is the
-  verified control. Anything beyond that is `UNVERIFIED` here.
 
 Reading constraints for this draft:
 
 - I did not read credential files, `.env`, OAuth stores, or API-key material.
 - I did not execute any external lane worker; this is a document/source audit.
-- I cite only paths actually read in this session; claims from the live Hermes
-  tool schema are explicitly labelled as current-session surface, not repo fact.
+- I cite only paths actually read in this session.
 - `GAP` means the repo evidence says a proof/control is missing or currently
   tracked as missing.
 - `UNVERIFIED` means the inspected sources did not prove the cell either way.
 - `Yes` / `No` / `Limited` cells name the source mechanism observed in the
   inspected files rather than assuming parity from another lane.
 
-## Definitions: native Hermes subagent vs external lane worker
-
-A **native Hermes subagent** is created by the in-process `delegate_task` tool.
-It gets a separate conversation and terminal session, but it is still owned by
-this parent Hermes process. It returns a summary back into the parent session.
-It is not durable: if the parent process dies or is stopped, the background child
-is lost. In this session, the tool surface does not accept a per-dispatch model;
-it uses inherited/global delegation config unless the profile is globally pinned.
+## Definition
 
 An **external lane worker** is a separate harness process spawned through a repo
-launcher: Claude Code, Hermes one-shot, or Codex/companion.
+launcher: Claude Code or Codex/companion.
 It has OS/process-level isolation, its own logs/transcripts/outbox, and often a
 dedicated git worktree/branch. The parent/operator inspects artifacts and merges
 or pushes later. Guard coverage is lane-specific: Claude hooks for Claude Code,
-`scripts/lib/claude-lane.sh` (`claude_lane_egress`) checks `.salus`, `phi-roots` and `egress-denylist` before an openrouter-lane run, `parity_guard.py` for Hermes,
+`scripts/lib/claude-lane.sh` (`claude_lane_egress`) checks `.salus`, `phi-roots` and `egress-denylist` before an openrouter-lane run,
 and Codex hook adapters / health probes for Codex.
-
-This distinction matters because "spawn a worker" can mean either an in-process
-Hermes child with inherited model/tool constraints, or an independent lane worker
-with separate filesystem/process/session artifacts and separate guard wiring.
 
 ## Matrix
 
 | Spawn path | Worktree isolation | Guard / hook coverage | Per-dispatch model selection | Session artifacts | Push / PR authority | Permission-prompt handling | Supervision / liveness signal |
 |---|---|---|---|---|---|---|---|
-| **Hermes-native `delegate_task` subagent** | Separate terminal session; no repo worktree is created by the tool itself. Parent must brief/write-scope any worktree discipline. | Hermes tool guard surface inherited from parent profile/toolsets. For this profile, `parity_guard.py` is documented as the main-tier guard in `docs/hermes-runbook.md` and `docs/internals/lane-parity.md`, and **child hook parity is VERIFIED** (red-path probe, 2026-07-07 session 11): a `himmel_agent` `delegate_task` child ran an allowed terminal command (temp-file write landed) while its denied-class `curl` to a LIVE local listener never connected — the network-CLI fence applies to native children. Caveat: the deny *string* is unretrievable from a one-shot parent (see per-dispatch column). | **Global pin only — CONFIRMED as the contract** (2026-07-07 probes): the tool schema has no `model`/`provider` arg, and `background=false` is also IGNORED on the one-shot surface — the tool force-dispatches `mode: "background"`. | Child result returns into parent conversation **only on a persistent/gateway session** (`delegation.status` gateway RPC); a one-shot parent exits before the forced-background child reports, so the result is UNREACHABLE from one-shots (verified 2026-07-07 — the parity probe had to observe the child via filesystem side effects + a local listener instead). No durable transcript/outbox. | No special authority reduction by the tool. Must follow parent/user policy: no push/PR unless explicitly authorized. | `subagent_auto_approve=false` in config; exact child prompt/approval behavior is **UNVERIFIED**. | Parent receives completion summary. Not durable if parent exits. No external liveness probe verified. |
-| **Hermes one-shot via `scripts/hermes/invoke.sh` / `dispatch-trusted.sh`** | `invoke.sh` runs in caller's current directory; no worktree creation. Isolation depends on caller creating/choosing a worktree first. | `invoke.sh` uses Hermes with default `todo` toolset unless `--toolsets` opts in. `dispatch-trusted.sh` sets `HERMES_EXTERNAL_WRITES_OK=1` and defaults to `--profile himmel_agent`; `parity_guard.py` remains the fence and fail-closes external writes unless the engine is trusted. | **Yes — LIVE-PROVEN** (2026-07-07 session 11): `invoke.sh --model qwen3-coder-plus` routed to the Alibaba provider (model self-identified) while the unflagged default stayed `gpt-5.5`/openai-codex — two providers from two dispatches on the same surface. Failure mode is loud, not silent: an alias that does not resolve (observed: `qwen-flash`) falls through to the DEFAULT provider, which rejects the unknown model name with HTTP 400. `--profile` selects profile; `--toolsets` selects toolsets. | Optional `--log <path>` tees stdout/stderr. Hermes owns its normal session store; exact one-shot transcript path was not verified in repo files. | `dispatch-trusted.sh` allows trusted-engine external writes through `parity_guard.py`; push/PR still require operator authorization by higher-level policy. GLM/z.ai signals override the opt-in and are refused. | One-shot uses `-z` / yolo-style auto-approval in `invoke.sh`; therefore the default toolset is intentionally `todo` to avoid unattended terminal/browser/fs access unless a caller opts in. | Exit code is Hermes' return code, UNLESS the watchdog fires: `invoke.sh` wall-clock timeboxes (`HERMES_INVOKE_TIMEOUT`, default 1800s) and kills the process tree (rc 124), and separately aborts early (rc 125) on `PARITY_GUARD_DENY_ESCALATE_N` (default 3) identical `parity_guard` denies in a row — a DENY is not terminal to hermes upstream. Optional log file. |
 | **External Claude Code worker (Telegram bounded run via `scripts/telegram/run.ts`)** | Runs in the provided `cwd` / `sessionCwd`; it does not itself create a worktree. Ticket/vault callers choose cwd. | Native Claude Code hooks for the spawned cwd. `run.ts` strips `TELEGRAM_OWN_POLLER`; vault sessions load vault-local hooks. | **Yes.** `run.ts` builds `claude --model <model>`; default `opus`, override via `TELEGRAM_CLAUDE_MODEL`. | Bus files: inbox/outbox/context paths are embedded in the prompt. The prompt contract appends replies to outbox JSONL and progress to `context.md`. Claude transcripts are under `~/.claude/projects/<escaped-cwd>` by Claude Code convention, but this row's launcher does not print that path. | Prompt permits audited Jira ops but not self-polling. Push/PR authority depends on the brief; no generic push tripwire in `run.ts`. | Bounded run closes stdin, so it cannot answer permission prompts. `run.ts` documents that unapproved tools fall through to prompts and are denied/hang; vault sessions may pass `--permission-mode bypassPermissions` only because the vault hooks still enforce containment. See the permission-window parity GAP below. | `runSession` returns code, pid, capped/blocked/timedOut, and tail; kills process tree on timeout; detects usage caps and content-filter blocks. |
 | **Codex worker / Codex lane surfaces** | Codex itself uses the caller workspace. Branch provenance convention is `codex/<slug>` per `docs/internals/harness-compat.md`; dedicated worktree creation is outside the codex supervision scripts read here. | Codex direct guard path is `.codex/hooks.json` -> `.codex/run-hook.sh` -> adapter -> native guard scripts per `harness-compat.md` / `lane-parity.md`. `scripts/codex/*` adds observability/supervision, not the primary guard fence. | **Yes** for `scripts/codex/dispatch-codex-exec.sh`: a caller-named `--model`/`-m` passes the lane allow-list (`codex-arg-filter.sh`); unnamed, the dispatch pins the model of the `codex` row in `scripts/cr/critics.json`. | Codex session rollouts live under `$CODEX_HOME/sessions/rollout-*.jsonl`; startup warnings in `$CODEX_HOME/logs_2.sqlite`. Codex companion job state lives under `$CLAUDE_PLUGIN_DATA/state/<slug>-<hash>/state.json` or fallbacks documented in `companion-liveness.sh`. | `lane-parity.md` records the `codex-direct` terminal write/push/network fence as tested, e2e-proved through the adapter (`scripts/hooks/test-block-terminal-write-fence.sh`, `scripts/hooks/test-codex-adapter-e2e.sh`). | `harness-compat.md` says Codex hooks block by stdout JSON `permissionDecision:"deny"`, not Claude exit 2; the adapter translates. `codex-arg-filter.sh` refuses the approval- and sandbox-bypass flags (`--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--sandbox danger-full-access`), so a dispatched codex run stays sandboxed. | `startup-health.sh` reports degraded startup signals: ignored hooks, skill/plugin prompt truncation, oversized `_where-are-we`. `companion-liveness.sh` flags queued/running jobs with no live runner. `reap-mcp-fleet.sh` reports or reaps stale Codex process descendants. |
 
 ## Cross-path notes
 
-- Native Hermes subagents are cheap to dispatch but weakly isolated compared to
-  external lanes: no automatic worktree, no durable outbox, no per-call model
-  selector verified in this session.
 - External lane workers carry their own artifact contract. The parent should
   review session artifacts and branch state rather than trusting a final message.
-- The Hermes one-shot lane has the clearest model/toolset selector: `--model`,
-  `--profile`, `--toolsets`, and optional `--log`.
 - Codex supervision is mostly observability around an external harness: startup
   health, companion-job liveness, and MCP-fleet reaping.
 
-## Smoke-proof record (2026-07-07, session 11 — the acceptance criteria, each proven or named-gap)
-
-- **Per-dispatch model selection:** proven on the one-shot lane (see the
-  matrix cell); native `delegate_task` is confirmed global-pin-only.
-- **Native child guard parity:** verified by the red-path probe (see the
-  matrix cell).
-- **Named residual gap — hermes cannot dispatch a pure-Claude bounded worker
-  today:** `scripts/telegram/run.ts` is a library (exports `runSession`, no
-  CLI entry; only bridge code invokes it), so there is NO repo actuator a
-  hermes parent can call to spawn a Claude-lane bounded worker; the
-  pure-Claude lane needs a `runSession` CLI entry first. This is the one AC cell satisfied-with-named-gap.
-
 ## Gaps and follow-up proof needed
 
-- `RESOLVED 2026-07-07` - Native Hermes child hook parity: VERIFIED present —
-  see the matrix cell (red-path probe: allowed write landed, denied-class curl
-  never egressed to a live local listener).
-- `RESOLVED 2026-07-07 (one-shot half)` - Native Hermes durable artifacts:
-  confirmed ABSENT for one-shot parents (forced-background child result
-  unreachable after parent exit). `UNVERIFIED` residual: whether the gateway
-  session DB retains inspectable child transcripts post-exit.
-- `RESOLVED 2026-07-07` - Native Hermes per-dispatch model: "global pin only"
-  CONFIRMED as the contract (no per-call arg; `background=false` also ignored
-  on the one-shot surface).
-- `GAP` - Native Hermes worktree isolation: `delegate_task` does not create a
-  worktree. If native Hermes workers are expected to edit code independently,
-  add a wrapper/brief convention that creates or assigns a worktree before the
-  child writes.
-- `UNVERIFIED` - Hermes one-shot transcript path: `invoke.sh` exposes `--log`,
-  but this draft did not verify the exact Hermes session transcript path for
-  one-shots. Proof wanted: run a harmless one-shot and record the session id/path.
-- Hermes one-shot timeout/watchdog: `invoke.sh` enforces a wall-clock timebox
-  (`HERMES_INVOKE_TIMEOUT`, default 1800 s), kills the process tree when it
-  fires and exits 124; it also stops on parity_guard's deny-escalation marker.
 - `UNVERIFIED` - External Claude Code worker push/PR policy:
   `run.ts` has no push tripwire. Proof wanted: identify every
   caller that passes worktree/branch briefs into bounded Claude runs and whether
   those briefs prohibit push/PR.
 - `GAP` - Permission-window parity: bounded Claude runs close
-  stdin and cannot answer prompts; vault runs use `bypassPermissions`; Codex and
-  Hermes one-shots use different approval paths. Need one matrix of which prompts
+  stdin and cannot answer prompts; vault runs use `bypassPermissions`; Codex
+  uses a different approval path. Need one matrix of which prompts
   can appear, which are auto-approved/denied, and which stall.
-- `GAP` - Startup context parity: Codex has `startup-health.sh`; Hermes one-shot/native subagents do not have a comparable
+- `GAP` - Startup context parity: Codex has `startup-health.sh`; no other lane has a comparable
   startup-context degradation detector documented here.
 - Codex direct guard proofs: `lane-parity.md` records the codex-direct terminal
   write/push/network fence as tested and e2e-proved through the adapter
@@ -162,26 +90,16 @@ with separate filesystem/process/session artifacts and separate guard wiring.
 
 ## Approval-window / permission contract (ratified 2026-07-07)
 
-Operator-ratified decision: **no hermes-native auto-classifier.** Only Claude
+Operator-ratified decision: **no second auto-classifier.** Only Claude
 Code carries a native semantic classifier; the fleet does not re-implement a
 weaker copy. The lane contract is deterministic-guard + escalation + post-hoc
 validation:
 
-1. **hermes (native subagent AND one-shot):** `parity_guard.py`
-   (`pre_tool_call`, deny-JSON, fail-closed) is the ONLY decision layer;
-   `approvals.mode` never substitutes for it. A parity_guard denial is final
-   for the worker — the worker escalates via its report channel and continues.
-   `delegation.subagent_auto_approve` stays `false`.
-2. **hermes-spawned Claude Code workers:** the worker inherits the
-   CLAUDE-side decision stack (hooks + settings allow-list + classifier where
-   the lane has one). hermes MUST NOT proxy or re-answer the worker's
-   permission prompts. Bounded workers run stdin-closed: an un-allowlisted
-   prompt is a deterministic denial, noted in the worker's summary, never a
-   stall.
-3. **Approval-window UX term:** a hermes approval window for a SPAWN shows the
-   lane, branch, and toolset/grant list — the policy surface — not raw command
-   text. Approving a spawn approves its declared grant envelope, nothing more.
-4. **Post-hoc validation stays load-bearing:** the parent session reviews the
+1. **Claude Code workers:** the worker inherits the CLAUDE-side decision stack
+   (hooks + settings allow-list + classifier where the lane has one). Bounded
+   workers run stdin-closed: an un-allowlisted prompt is a deterministic
+   denial, noted in the worker's summary, never a stall.
+2. **Post-hoc validation stays load-bearing:** the parent session reviews the
    branch diff + outbox/artifacts before any push/PR (single-writer ship flow).
 
 Evidence note (codex-direct probe, 2026-07-07): the deterministic

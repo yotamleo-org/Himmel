@@ -147,8 +147,7 @@ model.
 himmelctl config set egress.openrouter_salus_blocked --json '["deepseek", "qwen/qwen3-max"]'
 ```
 
-The launcher, the qmd gate (embed, rerank and query expansion) and the Hermes
-gate read the list for salus content only: other collections, and models that run
+The launcher and the qmd gate (embed, rerank and query expansion) read the list for salus content only: other collections, and models that run
 on this machine, are not affected. A list that cannot be read or that holds a
 malformed entry refuses. The list only narrows: whether salus may use OpenRouter
 at all is still decided by the egress matrix, which denies it today.
@@ -176,6 +175,5 @@ behaviour.
 ## See also
 
 - [setup/codex.md](setup/codex.md): running himmel under `codex-cli` itself.
-- [hermes-runbook.md](hermes-runbook.md): the hermes CR-critic lane and the alpha `himmel_agent` main tier.
 - [orchestration-patterns.md](orchestration-patterns.md): which work goes to which lane.
 - [configuration.md](configuration.md): every knob and off-switch.

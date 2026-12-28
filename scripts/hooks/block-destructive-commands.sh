@@ -2,8 +2,7 @@
 # PreToolUse hook for Bash/PowerShell.
 #
 # Deterministic destructive-command floor shared by Claude and Codex lanes.
-# Ports the TERMINAL_DESTRUCTIVE command classes from
-# scripts/hermes/assets/parity_guard.py: catastrophic/shared-machine/
+# Refuses catastrophic, shared-machine and
 # irreversible terminal shapes only. Routine git/gh/mv/cp, non-recursive rm,
 # curl without remote-exec pipe, and normal git status/commit/push are allowed.
 #

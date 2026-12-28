@@ -141,7 +141,7 @@ Jarvis: see the `obsidian-triage` plugin.
 
 ---
 
-*Deep-dive docs:* [token-economy.md](token-economy.md) · [hermes-runbook.md](hermes-runbook.md) ·
+*Deep-dive docs:* [token-economy.md](token-economy.md) ·
 [internals/enforcement.md](internals/enforcement.md) (the hooks that gate these
 lanes) · [internals/telegram-bridge.md](internals/telegram-bridge.md) ·
 [orchestration-patterns.md](orchestration-patterns.md).

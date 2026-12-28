@@ -1,23 +1,6 @@
 {
   "ledgers": [
     {
-      "id": "hermes-egress",
-      "class": "audit",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/hermes-egress.jsonl",
-      "override_env": "HIMMEL_HERMES_EGRESS_LEDGER",
-      "writer": "scripts/hermes/egress-gate.sh",
-      "readers": [],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "unbounded (audit trail)",
-      "schema_version": 1,
-      "envelope": [
-        "ts"
-      ],
-      "grandfathered": true
-    },
-    {
       "id": "google-private-egress",
       "class": "audit",
       "bound": "unbounded",

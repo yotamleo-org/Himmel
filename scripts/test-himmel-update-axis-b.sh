@@ -21,7 +21,6 @@
 #      the claude stub ZERO times.
 
 set -uo pipefail
-export HERMES_HOME=/nonexistent/hermes
 export HIMMEL_UPDATE_VERBOSE=1
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"

@@ -179,8 +179,8 @@ scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-queue-lock.sh	86
 scripts/handover/test-register-state.sh	11
 scripts/handover/test-worker-lifecycle.sh	11
-scripts/hermes/test-parity-guard.sh	46
-scripts/hermes/test-parity-measure.sh	21
+scripts/fixture/test-parity-guard.sh	46
+scripts/fixture/test-parity-measure.sh	21
 scripts/himmelctl/test/test-luna-config-migration.sh	23
 scripts/himmelctl/test/test-versioned-layout.sh	42
 scripts/himmelctl/test/test-wizard-adopter-profile.sh	47

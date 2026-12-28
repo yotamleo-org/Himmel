@@ -764,7 +764,6 @@ DRIFT_CONVERGE_IDS="pre-commit-hooks qmd-index"
 DRIFT_LINES=""
 
 _drift_ctl() {
-    local -x HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY=''
     if [ -n "${HIMMEL_DRIFT_CTL:-}" ]; then "$HIMMEL_DRIFT_CTL" "$@"
     else node "$ROOT/scripts/himmelctl/bin.js" "$@"; fi
 }
@@ -774,7 +773,7 @@ _drift_rows() {
 const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
 if (!r || !Array.isArray(r.items)) process.exit(1);
 for (const i of r.items) {
-  const bad = (i.severity === "red" || i.severity === "degraded") && !["hermes-checkout", "hermes-lanes"].includes(i.id);
+  const bad = i.severity === "red" || i.severity === "degraded";
   const armedOff = i.id === "graphmap-cadence" && i.desired === false && i.actual === "present";
   if (bad || armedOff) console.log([i.id, armedOff ? "armed-off" : i.severity, i.desired, i.actual, String(i.detail || "").replace(/\s+/g, " ").slice(0, 240)].join("\t"));
 }' 2>/dev/null
@@ -4424,7 +4423,6 @@ gap_audit_offer_safe() {
     # shellcheck source=scripts/lib/gap-audit.sh
     # shellcheck disable=SC1091
     (
-        export HERMES_HOME=/nonexistent/himmel-hermes-left-out HERMES_PY=''
         . "$lib" && GAP_AUDIT_ROOT="$ROOT" gap_audit_offer
     ) 2>/dev/null || true
 }

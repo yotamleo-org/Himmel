@@ -33,7 +33,7 @@ at readiness (the review may still run before PR creation).
 cheap-lane IFF it carries a POSITIVE marker, classified by
 `lane_classify_record` in `scripts/cr/lane-classify.sh`:
 
-- a `codex/*` head branch → `cheap-codex` (the hermes-Codex convention, adopted in
+- a `codex/*` head branch → `cheap-codex` (the Codex branch convention in
   [`harness-compat.md`](harness-compat.md) §10);
 - a `role=worker` launch line naming the PR's head branch in this repo
   (`branch=<name> repo=<bucket>`, written by `headed-arm-worker.sh`) with
@@ -274,7 +274,7 @@ row of its own, so the run exits 1.
 ## 8. Data-egress-safe gate lane
 
 Sensitive (Salus/PHI/secret-touching) artifacts NEVER route through cloud
-critics — the panel is cloud (NIM/hermes), so their chains are
+critics — the panel is cloud, so their chains are
 Claude-session-local review only, today.
 
 **Signal honesty:** the mechanically-testable guard covers PATH/REPO signals

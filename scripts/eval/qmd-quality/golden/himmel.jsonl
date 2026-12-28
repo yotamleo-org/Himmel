@@ -116,8 +116,6 @@
 {"id":"h121","query":"how are lane tiers, effort and cost calibrated","lex":"lane calibration tiers effort cost","collections":["himmel"],"expect":["himmel/docs/internals/lane-calibration.md"]}
 {"id":"h122","query":"how did haiku compare with sonnet and codex in the lane-fit eval","lex":"haiku sonnet lane-fit eval","collections":["himmel"],"expect":["himmel/docs/internals/lane-calibration.md"]}
 {"id":"h123","query":"which invariant guards must hold on every lane","lex":"lane-parity invariant guard set","collections":["himmel"],"expect":["himmel/docs/internals/lane-parity.md"]}
-{"id":"h124","query":"which guards does hermes lack compared with Claude Code","lex":"hermes guardrail parity gaps over-denys","collections":["himmel"],"expect":["himmel/docs/internals/hermes-guardrail-parity.md"]}
-{"id":"h125","query":"how do I install and configure hermes with a provider key","lex":"hermes install configure provider","collections":["himmel"],"expect":["himmel/docs/hermes-runbook.md"]}
 {"id":"h126","query":"native hermes subagents compared with external lane workers","lex":"worker-spawn matrix hermes native","collections":["himmel"],"expect":["himmel/docs/internals/worker-spawn-matrix.md"]}
 {"id":"h127","query":"when to use claude -p, claude --bg or a headed session","lex":"headless claude bg headed decision","collections":["himmel"],"expect":["himmel/docs/internals/headless-modes.md"]}
 {"id":"h128","query":"where does each new rule belong, lean-invoke or always-on","lex":"lean-surface doctrine layering","collections":["himmel"],"expect":["himmel/docs/internals/context-architecture.md"]}
@@ -167,7 +165,6 @@
 {"id":"h176","query":"which privileged operations can I run from Telegram and what is break-glass","lex":"telegram privileged ops break-glass","collections":["himmel"],"expect":["himmel/scripts/telegram/README.md"]}
 {"id":"h177","query":"setup scripts for a Windows 11 or Ubuntu machine","lex":"machine setup Win11 Ubuntu","collections":["himmel"],"expect":["himmel/scripts/machine-setup/README.md"]}
 {"id":"h178","query":"what schema do the luna vitals connectors write","lex":"Google Health payload schema","collections":["himmel"],"expect":["himmel/scripts/luna-vitals/connectors/SCHEMA.md"]}
-{"id":"h179","query":"what persona does the hermes main tier agent run with","lex":"SOUL main tier persona","collections":["himmel"],"expect":["himmel/scripts/hermes/assets/himmel-agent.SOUL.md"]}
 {"id":"h180","query":"how do I open a PR through the gh-pr-create plugin command","lex":"gh-pr-create","collections":["himmel"],"expect":["himmel/plugins/himmel-gh/commands/gh-pr-create.md"]}
 {"id":"h181","query":"how do I create a Jira ticket through the plugin command","lex":"Create a Jira issue","collections":["himmel"],"expect":["himmel/plugins/himmel-jira/commands/jira-create.md"]}
 {"id":"h182","query":"which rules does the luna second-brain template put in its CLAUDE file","lex":"luna second brain CLAUDE template","collections":["himmel"],"expect":["himmel/templates/luna-second-brain/_CLAUDE.md"]}

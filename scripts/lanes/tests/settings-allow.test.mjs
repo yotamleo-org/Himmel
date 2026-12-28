@@ -337,7 +337,6 @@ const MERGE_SCRIPT = /handover\/(merge-on-green|merge-fork-pr)\.sh/;
 const MERGE_SCAN_ROOTS = ['docs', 'marketplace'];
 const MERGE_SPAN_EXCLUDES = [
   { file: 'docs/internals/enforcement.md', text: 'VAR=x bash scripts/handover/merge-on-green.sh', reason: 'counter-example: a VAR= prefix can never match an allow rule' },
-  { file: 'docs/internals/hermes-guardrail-parity.md', text: 'ARMAUTOMERGE=1 bash', reason: 'names the env-prefix shape a guard refuses' },
   { file: 'docs/handover/afk-mode.md', text: 'bash scripts/handover/merge-on-green.sh', reason: 'names the retired relative rule as retired' },
 ];
 const WORKER_FACING_DOCS = ['docs/handover/worker-brief-template.md', 'docs/handover/worker-preface.md', 'docs/handover/afk-mode.md'];
@@ -430,12 +429,11 @@ for (const prefix of ['gh', 'rtk gh']) {
   });
 }
 
-test('qmd runs through qmd-bounded.sh verb rules, and dispatch-trusted has a project rule', () => {
+test('qmd runs through qmd-bounded.sh verb rules', () => {
   for (const verb of ['query', 'search', 'vsearch', 'get', 'multi-get', 'ls', 'status']) {
     assert.ok(ALLOW.includes(`Bash(bash scripts/lib/qmd-bounded.sh ${verb}:*)`), `missing qmd-bounded ${verb}`);
   }
   assert.ok(matching(ALLOW, 'bash scripts/lib/qmd-bounded.sh query -c luna "x"').length > 0);
   assert.deepEqual(matching(ALLOW, 'bash scripts/lib/qmd-bounded.sh/../../cr/x.sh'), []);
   assert.deepEqual(matching(ALLOW, 'qmd query x'), []);
-  assert.ok(matching(ALLOW, 'bash scripts/hermes/dispatch-trusted.sh --x').length > 0);
 });

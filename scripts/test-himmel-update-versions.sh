@@ -21,7 +21,6 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
-export HERMES_HOME=/nonexistent/hermes
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 

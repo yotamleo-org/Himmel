@@ -591,16 +591,6 @@ scripts/handover/test-thread-resolve-docs.sh	local	behaviour suite, 0 catches in
 scripts/handover/test-worker-lifecycle.sh	local	flow:worker-round-trip
 scripts/handover/test-workflow-chain-e2e.sh	flow	flow:ticket-to-merge
 scripts/handover/test-wrap-subtree-check.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hermes/test-agents-reach.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hermes/test-dispatch-trusted.sh	pr	guard
-scripts/hermes/test-egress-gate.sh	pr	guard
-scripts/hermes/test-hook-inventory.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hermes/test-install-himmel-profile.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hermes/test-invoke.sh	pr	trust-path
-scripts/hermes/test-parity-guard.sh	pr	static-gate
-scripts/hermes/test-parity-measure.sh	pr	static-gate
-scripts/hermes/test-soul-markers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/hermes/test-tier-coupling.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-adopt-guard-optin.sh	pr	guard
 scripts/himmelctl/test/test-adopter-profile-lane-allowlist-cache-fallback.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/himmelctl/test/test-afk-approve.sh	pr	guard
@@ -841,6 +831,7 @@ scripts/hooks/test-telegram-session-end.sh	local	behaviour suite, 0 catches in t
 scripts/hooks/test-template-version.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/hooks/test-trigger-cr-on-pr-create.sh	pr	trust-path
 scripts/hooks/test-trigger-cr-on-push.sh	pr	trust-path
+scripts/hooks/test-user-config-hook-runs.sh	pr	guard
 scripts/hooks/test-wired-hooks-integrity-resolution.sh	pr	catch:2858
 scripts/insights/test-self-review.sh	local	behaviour suite, new
 scripts/insights/test-session-analyzer.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -968,7 +959,6 @@ scripts/lib/test-red-control.sh	pr	trust-path
 scripts/lib/test-register-auto-arm-hook.sh	pr	trust-path
 scripts/lib/test-rename-aliases.sh	pr	trust-path
 scripts/lib/test-render-lease.sh	pr	trust-path
-scripts/lib/test-resolve-hermes-py.sh	pr	trust-path
 scripts/lib/test-resolve-node.sh	pr	trust-path
 scripts/lib/test-resolve-user-home.sh	pr	trust-path
 scripts/lib/test-result.sh	pr	trust-path
@@ -1209,6 +1199,7 @@ scripts/test-uninstall-ux.sh	local	behaviour suite, 0 catches in the 400-PR audi
 scripts/test-uninstall.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-unlanded-work.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-user-slug-resolve.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-user-hermes-untouched.sh	local	behaviour suite, new
 scripts/test-vm-e2e-mode-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-worktree-orphans.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-worktree-prune-unified.sh	local	flow:worktree, new since the audit

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: himmelctl no longer offers Hermes: with an old saved profile, status, ensure and config set of the retired names exit 0 printing nothing, and status and --with-hermes name no Hermes and run none; the review launchers still skip an unknown provider
+# evidence: himmelctl no longer offers Hermes: with an old saved profile, status, ensure and config set of the retired names exit 0 printing nothing, and status and --with-hermes name no Hermes and run none; the review launchers still skip an unknown provider; and himmel's own hermes scripts are gone and the hook line in a user's hermes profile still runs both of its hooks
 # verify: fix
 # mutate: scripts/himmelctl/bin.js::args.items = args.items.filter((id) => RETIRED_ITEM_IDS.indexOf(id) === -1);
 set -u
@@ -90,5 +90,14 @@ unnamed() {
 unnamed status
 unnamed install --dry-run --scope user --with-hermes
 [ "$rc" = 0 ] || { printf '%s\n' "$out"; fail "--with-hermes did not exit 0"; }
+
+echo "5. the removed scripts and a user's own copy"
+left="$(find scripts/hermes -type f ! -name '*.pyc' 2>/dev/null)"
+[ -z "$left" ] || { printf '%s\n' "$left"; fail "scripts/hermes still has files"; }
+out="$(bash scripts/hooks/test-user-config-hook-runs.sh 2>&1)" || { printf '%s\n' "$out"; fail "the hook line in a user's profile no longer works"; }
+printf '%s\n' "$out" | sed 's/^/   /'
+advice="$(. scripts/lib/coderabbit-trigger-ledger.sh >/dev/null 2>&1; printf '%s' "${CR_TRIGGER_FOREIGN_ADVISORY:-}")"
+echo "   $advice"
+case "$advice" in *hermes*) fail "the advice for a foreign repository names the old tool" ;; *"codex critic"*) ;; *) fail "the advice for a foreign repository is lost" ;; esac
 
 echo "EVIDENCE-CLAIM holds"

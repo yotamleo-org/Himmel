@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -uo pipefail
-export HERMES_HOME=/nonexistent/hermes
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }

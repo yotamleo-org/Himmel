@@ -108,22 +108,10 @@ window and state it.
 provider, limits and precedence, or does it inherit a file written for a
 different provider?
 
-**Tailor:** one SOUL asset already exists in `scripts/hermes/assets/`, and
-it is not a drop-in fit for a new frontier lane:
-- `himmel-agent.SOUL.md` — the **senior** identity, installed onto the
-  `himmel_agent` hermes profile by `scripts/hermes/install-himmel-profile.sh`.
-  Its opening line hardcodes the provider: *"running as the **main tier** on
-  Codex (GPT-5.5)"* — and the installer's own profile description literally
-  reads *"himmel's main-tier orchestrator (Codex/GPT-5.5)"*
-  (the `--description` of `install-himmel-profile.sh`). This SOUL is **Codex-provider-bound**
-  by construction, not generic.
-
-**GLM evidence:** a frontier lane dispatched under `himmel-agent.SOUL.md`
-verbatim inherited a false provider claim. The fix is a **per-lane
-profile** that states facts, not a rank: the provider and model that serve the
-lane, its limits (context window, tools, what it must not do) and the order of
-precedence among its instructions. Do not copy a "senior" identity onto a new
-lane.
+**Tailor:** write one identity per lane. An identity that names a provider is
+bound to it: reused on another backend it makes a false claim about itself.
+Keep its structure (identity, working principles, precedence ladder, hard
+limits) and change the provider line.
 
 Keep model-specific identity and routing instructions in the provider profile. The root `AGENTS.md` serves several harnesses.
 
@@ -162,12 +150,8 @@ transcript)? Measure the actual requirement — isolation, durability,
 per-dispatch model control — don't default to whichever is easiest to wire.
 
 **Tailor:** two structurally different spawn shapes exist:
-- **Hermes one-shot** (`scripts/hermes/invoke.sh` / `dispatch-trusted.sh`) —
-  no worktree; `invoke.sh` wall-clock timeboxes + Nth-identical-deny aborts
-  it (a parity_guard DENY is not terminal to hermes upstream),
-  `-z`
-  auto-approval with a `todo`-only default toolset. Cheapest to dispatch,
-  weakest isolation.
+- **Codex exec** (`scripts/codex/dispatch-codex-exec.sh --worktree <wt>`) —
+  one sandboxed run in a worktree the caller made, then exit.
 - **Full-session `cc-<lane>`** (e.g. `scripts/claude-openrouter`)
   — runs the complete Claude Code harness (skills, hooks, guardrails,
   worktrees) over the lane's backend. Dedicated worktree + branch, durable
@@ -176,12 +160,8 @@ per-dispatch model control — don't default to whichever is easiest to wire.
 **Evidence:** `docs/internals/worker-spawn-matrix.md` is the
 grounded comparison — a full matrix of worktree isolation, guard/hook
 coverage, per-dispatch model selection, session artifacts, push/PR authority,
-permission handling, and supervision signal across all five spawn paths
-(native Hermes subagent, Hermes one-shot, external Claude Code worker,
-GLM worker, Codex worker). Its verdict: "the Hermes one-shot lane has the
-clearest model/toolset selector... the GLM worker has the clearest worker
-artifact contract" — the two shapes trade off differently, and the matrix
-names which cells are `UNVERIFIED` per path rather than assuming parity.
+permission handling, and supervision signal per spawn path. It names which cells
+are `UNVERIFIED` rather than assuming parity.
 
 **Discrepancy flagged:** the ticket the brief cites for this axis has no
 reference anywhere in this repo (clean grep across code and docs). The
@@ -291,9 +271,9 @@ Run in order; each row's "tailor" artifact is where the fix lands.
 |---|------|--------------------|-----------------------|
 | 1 | Latency budget | Real wall-clock + payload size on representative work | `CRITIC_TIMEOUT_SECS` / per-row override in `scripts/cr/critic-panel.sh` |
 | 2 | Context window | Real backend window, stated to the harness | `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `lanes.json` `context.windowTokens`, lane-specific `*_CONTEXT_WINDOW` env |
-| 3 | SOUL/persona | The lane's own provider, limits and precedence | A per-lane profile that states those facts, with no rank copied from `himmel-agent.SOUL.md` |
+| 3 | SOUL/persona | Capability tier the lane actually has | A per-lane identity with its own provider line |
 | 4 | Prompt family | Which family bucket the model name resolves to | `family_for_model()` in `scripts/cr/critic-first-pass.sh` |
-| 5 | Harness choice | Isolation/durability the task actually needs | Hermes one-shot vs full-session `cc-<lane>` launcher — see `docs/internals/worker-spawn-matrix.md` |
+| 5 | Harness choice | Isolation/durability the task actually needs | Codex exec vs full-session `cc-<lane>` launcher — see `docs/internals/worker-spawn-matrix.md` |
 | 6 | Trust/egress posture | Which corpora the lane is cleared against | `scripts/guardrails/egress-matrix.json` — provider entry + explicit rules |
 | 7 | Measure before trust | Outcome-per-session over real work, sustained (rubric §4 — independent of the dispatch gate below) | Structural **dispatch gate**: `readiness.passesRequired` in `scripts/lanes/lanes.json` + `scripts/lanes/lane-readiness.mjs` (a trailing verify-return PASS streak, not outcome evidence) |
 
