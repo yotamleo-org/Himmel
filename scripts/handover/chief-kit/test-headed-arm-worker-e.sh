@@ -159,19 +159,19 @@ printf '{"mcpServers":{"qmd":{"type":"http","url":"http://localhost:8181/mcp"}}}
 rm -f "$tmp/shim-record"
 rc=0
 WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG="$mcpfile" \
-  bash "$SHIM" --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg "load doc" || rc=$?
+  bash "$SHIM" --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg "load doc" || rc=$?
 check "shim: mcp-config exit 0" "$rc" "0"
 check "shim: prepends --mcp-config + --strict-mcp-config, rest of argv preserved" \
   "$(cat "$tmp/shim-record" 2>/dev/null || true)" \
-  "--mcp-config $mcpfile --strict-mcp-config --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg load doc"
+  "--mcp-config $mcpfile --strict-mcp-config --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg load doc"
 
 rm -f "$tmp/shim-record"
 rc=0
 WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' \
-  bash "$SHIM" --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg "load doc" || rc=$?
+  bash "$SHIM" --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg "load doc" || rc=$?
 check "shim: no WORKER_SESSION_PROFILE_MCP_CONFIG -> argv byte-identical (no mcp flags)" \
   "$(cat "$tmp/shim-record" 2>/dev/null || true)" \
-  "--model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg load doc"
+  "--model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg load doc"
 
 rc=0
 out="$(WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_MCP_CONFIG="$tmp/no-such-mcp.json" bash "$SHIM" --model x 2>&1)" || rc=$?
@@ -1046,7 +1046,7 @@ not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="
 if command -v flock >/dev/null 2>&1; then
   live_census="$tmp/live-worker-census"
   printf '%s\n' '#!/bin/bash' > "$live_census"
-  for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact 200000"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
+  for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact auto"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
   chmod 755 "$live_census"
   rc=0; out="$(WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
     WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" --fleet-rows-only 2>&1)" || rc=$?

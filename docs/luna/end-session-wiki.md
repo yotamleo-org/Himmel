@@ -155,7 +155,7 @@ Any other value captures nothing, and the hook says which values it knows. An em
 
 ### Capture only chosen projects
 
-Set `CLAUDE_END_SESSION_WIKI=opt-in` in your shell profile or the `env` block of your user settings. Start a new session. Run `pwd -P` at each project root and add the resulting absolute paths to the top-level `opt_in` array in `~/.claude/luna-vaults.json`. Keep your existing vault mappings.
+Set `CLAUDE_END_SESSION_WIKI=opt-in` in your shell profile or in `~/.himmel/himmel.conf`. A value already in the process environment wins over the file. The `env` block of your user settings reaches Claude sessions only. Start a new session. Run `pwd -P` at each project root and add the resulting absolute paths to the top-level `opt_in` array in `~/.claude/luna-vaults.json`. Keep your existing vault mappings.
 
 ```json
 {
@@ -164,7 +164,7 @@ Set `CLAUDE_END_SESSION_WIKI=opt-in` in your shell profile or the `env` block of
 }
 ```
 
-Only exact physical paths match, and the session's own folder must be that project or lie below it. In this mode Antigravity sessions are captured only from the listed Himmel checkout. Remove a path to stop capturing that project. A missing, empty or malformed list captures nothing. A repo can still disable capture with `"enabled": false`. Setting it to `true` cannot add the repo to your list. Vault selection stays the same. `/end-session-wiki-setup` shows the path and leaves the list for you to edit.
+A line covers that folder and every folder below it, so a session started in a subfolder is captured too. Write each line as an absolute physical path or start it with `~/`. A worktree outside the folder is not covered. The session's working folder must still be the folder it started in or lie below it. In this mode Antigravity sessions are captured only when a line covers the Himmel checkout. A closing slash on a line makes no difference; a line that is only `~/` or `/` selects nothing. Remove a line to stop capturing its folder, unless another line still covers it. A missing, empty or malformed list captures nothing. With the switch not set in the environment, a settings file the hook cannot read, including a link without a target, also captures nothing, and the log names it. A repo can still disable capture with `"enabled": false`. Setting it to `true` cannot add the repo to your list, but the Claude settings of a project you trust can still change the switch. Vault selection stays the same. `/end-session-wiki-setup` shows the path and leaves the list for you to edit.
 
 ### Repo config (persistent, per-repo)
 

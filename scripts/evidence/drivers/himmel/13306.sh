@@ -30,7 +30,7 @@ printf '{"state":"OPEN","headRefOid":"%s","headRefName":"feat","baseRefName":"ma
 STUB
 chmod +x "$w/bin/t3" "$w/bin/gh" || fail "fixture stubs"
 
-g() { git -C "$own" -c user.name=t -c user.email=t -c core.hooksPath=/dev/null "$@"; }
+g() { git -C "$own" -c user.name=t -c user.email=t "$@"; }
 { git init -q -b main "$own" && g add -A && g commit -qm base && g checkout -qb feat; } || fail "fixture repo"
 echo change > "$own/a.txt"
 { g add a.txt && g commit -qm change; } || fail "fixture commit"
