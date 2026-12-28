@@ -13,12 +13,14 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import zipfile
 import zlib
 
 WINDOW = 8192
 SQLITE = b"SQLite format 3\0"
-SEALED = (b"\x28\xb5\x2f\xfd", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07",b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
+SEALED = (b"\x28\xb5\x2f\xfd", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07",b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7",
+          *(bytes([first]) + b"\x2a\x4d\x18" for first in range(0x50, 0x60)))
 SELF_EXTRACTING = (b"Rar!\x1a\x07", b"7z\xbc\xaf\x27\x1c")
 STORE_NAME = re.compile(rb"(?:^|/)(?:state(?:v2|_\d+)?|logs_\d+)\.(?:sqlite3?|db)[^/]*$", re.I)
 STORE_TABLE = re.compile(
@@ -134,11 +136,24 @@ def parts(data):
     return found
 
 
+def document(data):
+    data = data.lstrip(JUNK)
+    if data[:1] not in (b"{", b"["):
+        return False
+    try:
+        return shaped(JSON.decode(data.decode("utf-8", "replace").rstrip()))
+    except (ValueError, RecursionError):
+        return False
+
+
 def holds(name, data):
     if data.startswith(b"\x1f\x8b"):
         return holds(name, gzip.decompress(data))
     if any(mark in data for mark in SELF_EXTRACTING):
         return True
+    if data[257:262] == b"ustar":
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as packed:
+            return any(holds(os.fsencode(m.name), packed.extractfile(m).read()) for m in packed if m.isfile())
     zipped = data.startswith(b"PK\x03\x04")
     if not data.startswith(SQLITE) and (zipped or zipfile.is_zipfile(io.BytesIO(data))):
         with zipfile.ZipFile(io.BytesIO(data)) as packed:
@@ -153,13 +168,13 @@ def holds(name, data):
         data = data.decode("utf-16", "ignore").encode("utf-8", "ignore")
     if MARKS.search(data) is None:
         return False
-    return recorded(data[:WINDOW]) or any(mostly_rows(part) for part in parts(data))
+    return recorded(data[:WINDOW]) or any(mostly_rows(part) for part in parts(data)) or document(data)
 
 
 def session(name, path):
     try:
         return holds(name, whole(path))
-    except (OSError, EOFError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile):
+    except (OSError, EOFError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile, tarfile.TarError):
         return True
 
 
