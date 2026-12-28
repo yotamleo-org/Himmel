@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# selector: names run-shell-tests.sh pr-check-offbox-checkout.sh
+# Promise: a suite that writes into the checkout voids its own result only, and the next suite finds the checkout as it was
+# shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
+set -uo pipefail
+
+# shellcheck source=run-shell-tests-fixture.sh
+# shellcheck disable=SC1091
+. "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
+# shellcheck source=../lib/fixture-tempdir.sh
+# shellcheck disable=SC1091
+. "$RST_FIXTURE_DIR/../lib/fixture-tempdir.sh"
+
+GUARD="$RST_FIXTURE_DIR/../cr/pr-check-offbox-checkout.sh"
+SB="$(fixture_mktemp_dir)" || exit 1
+M="$SB/run.manifest"
+trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
+: > "$SB/deny.txt"
+
+repo() {
+    R="$SB/$1" E="$SB/$1.ev"
+    rm -f "$M"
+    mkdir -p "$R" "$E" || exit 1
+    (fixture_enter_git_init_dir "$R" && git init -q && git checkout -q -b offbox) || exit 1
+    mkdir "$R/scripts" "$R/suites" && cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$R/scripts/" || exit 1
+    echo kept > "$R/suites/tracked" || exit 1
+}
+suite() { printf '#!/usr/bin/env bash\nR=%q E=%q\n%s\n' "$R" "$E" "$2" > "$R/suites/test-$1.sh"; }
+commit() { git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@localhost commit -qm base || exit 1; }
+run() {
+    local jobs=$1 guard=$2
+    out=$(cd "$R" && env -u SUITE_TIER_MODE SUITE_SANDBOX=off SUITE_JOBS="$jobs" SUITE_PARALLEL_DENY="$SB/deny.txt" SUITE_MANIFEST="$M" \
+        SUITE_CHECKOUT_GUARD="$guard" bash "$R/scripts/ci/run-shell-tests.sh" "$R/suites" 2>&1)
+    rc=$?
+}
+says() { if grepq "$out" -F -- "$2"; then pass "$1"; else fail "$1 (no: $2)"; printf '%s\n' "$out" | tail -n 30; fi; }
+row() { if grep -Fxq -- "$2" "$M"; then pass "$1"; else fail "$1 (manifest: $(tr '\n' ' ' < "$M"))"; fi; }
+ended() { if [ "$rc" = "$2" ]; then pass "$1"; else fail "$1 (rc=$rc)"; printf '%s\n' "$out" | tail -n 30; fi; }
+as_sent() {
+    if [ -z "$(git -C "$R" status --porcelain --untracked-files=all)" ] && [ "$(cat "$R/suites/tracked")" = kept ]; then pass "$1"; else fail "$1"; fi
+}
+
+writes='echo left > "$R/suites/stray"; echo changed > "$R/suites/tracked"'
+clean='[ ! -e "$R/suites/stray" ] && [ "$(cat "$R/suites/tracked")" = kept ]'
+
+repo serial
+suite a-writes "$writes"
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G1 the run is red for the suite that wrote" 1
+says "G1 the writer is named" "[CHECKOUT] $R/suites/test-a-writes.sh"
+row "G1 the writer's result is not a pass" "ran 1 suites/test-a-writes.sh"
+row "G1 the next suite finds the checkout as it was and passes" "ran 0 suites/test-b-reads.sh"
+as_sent "G1 the checkout is put back"
+
+repo parallel
+suite a-writes "$writes"'; : > "$E/wrote"'
+suite b-reads 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done; '"$clean"
+commit
+run 3 "$GUARD"
+ended "G2 with suites at once the run is red for the writer" 1
+row "G2 the writer is found by running it alone" "ran 1 suites/test-a-writes.sh"
+row "G2 the suite that ran beside it is run again and passes" "ran 0 suites/test-b-reads.sh"
+says "G2 the pass lines and the summary agree" " PASS: 1"
+as_sent "G2 the checkout is put back"
+
+repo stuck
+suite a-moves 'git -C "$R" checkout -q -b elsewhere && echo left > "$R/suites/stray"'
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G3 a checkout that cannot be put back stops the run" 2
+says "G3 the stop says why" "cannot be put back"
+
+repo off
+suite a-writes "$writes"
+suite b-reads "$clean"
+commit
+run 1 ""
+row "G4 without a guard a writer is not looked for" "ran 0 suites/test-a-writes.sh"
+
+repo dirty
+suite a-reads 'true'
+commit
+echo mine > "$R/suites/mine"
+run 1 "$GUARD"
+says "G5 a checkout that is not clean at the start is left alone" "not clean at the start"
+if [ -e "$R/suites/mine" ]; then pass "G5 nothing of it is removed"; else fail "G5 nothing of it is removed"; fi
+
+rst_tally

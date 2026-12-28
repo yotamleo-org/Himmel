@@ -92,7 +92,7 @@ suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
     HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1
-"${suite_env[@]}" SUITE_JOBS="$jobs" bash scripts/ci/run-shell-tests.sh --only-list "$payload/list" . </dev/null >"$result/log" 2>&1
+"${suite_env[@]}" SUITE_CHECKOUT_GUARD="$payload/checkout.sh" SUITE_JOBS="$jobs" bash scripts/ci/run-shell-tests.sh --only-list "$payload/list" . </dev/null >"$result/log" 2>&1
 code=$?
 after=$(tree_on_disk after) || die "cannot hash the checkout after the suites"
 

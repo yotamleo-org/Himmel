@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# pr-check-offbox-checkout.sh — on a test machine: says what a suite wrote into the checkout, and puts the checkout back.
+# Usage: bash pr-check-offbox-checkout.sh check|restore <checkout> <commit>
+# Exit: 0 the checkout is at the commit, with nothing changed; 1 it is not (the paths are printed); 2 no answer.
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+verb=${1:-} dir=${2:-} commit=${3:-}
+[ -d "$dir" ] && [ -n "$commit" ] || exit 2
+g() { git -C "$dir" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+repos_left() { find "$dir" -mindepth 2 -name .git -prune "$@"; }
+check() {
+    local head status found
+    head=$(g rev-parse --verify HEAD) && status=$(g status --porcelain --untracked-files=all) && found=$(repos_left -print) || return 2
+    [ "$head" != "$commit" ] || [ -n "$status$found" ] || return 0
+    {
+        [ "$head" = "$commit" ] || echo HEAD
+        [ -z "$status" ] || printf '%s\n' "$status" | cut -c4-
+        [ -z "$found" ] || printf '%s\n' "$found"
+    } | head -n 20
+    return 1
+}
+case "$verb" in
+    check) check ;;
+    restore)
+        [ "$(g symbolic-ref --short HEAD)" = offbox ] || exit 2
+        repos_left -exec rm -rf {} + && g reset -q --hard "$commit" && g clean -qffd || exit 2
+        check ;;
+    *) exit 2 ;;
+esac

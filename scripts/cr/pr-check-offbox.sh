@@ -528,7 +528,8 @@ write_payload() {
         package_rows >"$tmp/payload/packages" &&
         printf '%s=%s\n' mode setup url "$url" base "$base" commit "$commit" anchor "$anchor" >"$tmp/payload/setup" &&
         cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
-        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" || refuse "cannot write the payload"
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-keeper.sh" "$tmp/payload/keeper.sh" &&
+        cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-checkout.sh" "$tmp/payload/checkout.sh" || refuse "cannot write the payload"
     if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then
         [ -f "$SUITE_PARALLEL_DENY" ] && cp "$SUITE_PARALLEL_DENY" "$tmp/deny" || refuse "cannot read the list of SUITE_PARALLEL_DENY"
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
@@ -651,7 +652,8 @@ nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 printf '%s=%s\n' mode "$mode" url "$url" base "$base" commit "$commit" tree "$tree" nonce "$nonce" jobs "$jobs" >"$tmp/payload/meta" &&
     printf '%s' "$caps" >>"$tmp/payload/meta" &&
     cp "$tmp/list" "$tmp/payload/list" &&
-    cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" || refuse "cannot write the payload"
+    cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox.guest.sh" "$tmp/payload/guest.sh" &&
+    cp "$HIMMEL_REPO/scripts/cr/pr-check-offbox-checkout.sh" "$tmp/payload/checkout.sh" || refuse "cannot write the payload"
 
 bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish --type default --timeout 3600 --wait-secs 120 \
     --payload "$tmp/payload" -- bash guest.sh </dev/null >"$tmp/stdout" 2>"$tmp/stderr" &

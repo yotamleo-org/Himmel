@@ -358,7 +358,7 @@ OXLIST
     cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,qa,hooks/lib,jira/dist} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
         cp "$ox/tree/scripts/qa/model-registry.json" "$oxa/scripts/qa/" &&
         cp "$root/scripts/tests/core-spec-cli-stub.js" "$oxa/scripts/jira/dist/index.js" &&
-        cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
+        cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$root/scripts/cr/pr-check-offbox-checkout.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
     for s in ok ok2 daily red guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
@@ -620,7 +620,7 @@ gx_setup() {
     # shellcheck disable=SC2034
     WORK=$ox
     build_answer && cp -R "$oxa" "$gxa" && mkdir -p "$gxa/scripts/vm/google" "$gxa/scripts/testing" "$gxa/.github/ci-image" &&
-        cp "$root/.github/ci-image/Dockerfile" "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
+        cp "$root/.github/ci-image/Dockerfile" "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell,checkout}.sh "$gxa/scripts/cr/" || return 1
     cp "$root/scripts/vm/google/google-pool.sh" "$gxa/scripts/vm/google/google-pool.sh.real" || return 1
     for pool in google/google boat/boat; do cp "$ox/pool" "$gxa/scripts/vm/$pool-pool.sh" && cp "$ox/answer" "$gxa/scripts/vm/$pool-pool.sh.answer" || return 1; done
     swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
@@ -2717,7 +2717,7 @@ PLACE
         swap "$pg/scripts/qa/qa-model-replay.mjs" 'const a = process.argv.slice(2);' "const a = process.argv.slice(2);
 if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + '/m', { recursive: true }); writeFileSync(out + '/m/M.tla', 'made-up model'); process.exit(0); }" &&
             cp "$root/.gitleaks.toml" "$pg/" || return 1
-        build_answer && cp "$root/scripts/cr/"pr-check-offbox{,.guest,-keeper,-nonshell}.sh "$pg/scripts/cr/" && cp -R "$root/scripts/vm/boat" "$pg/scripts/vm/" &&
+        build_answer && cp "$root/scripts/cr/"pr-check-offbox{,.guest,-keeper,-nonshell,-checkout}.sh "$pg/scripts/cr/" && cp -R "$root/scripts/vm/boat" "$pg/scripts/vm/" &&
             cp "$root/scripts/vm/google/google-pool.sh" "$pg/scripts/vm/google/google-pool.sh.real" || return 1
         for pool in google/google boat/boat; do cp "$WORK/pool" "$pg/scripts/vm/$pool-pool.sh" && cp "$WORK/answer" "$pg/scripts/vm/$pool-pool.sh.answer" || return 1; done
         swap "$pg/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'

@@ -49,6 +49,7 @@ build_tree() {
     suite slow 'sleep 20'
     suite dark 'exit 0'
     suite stray 'echo left >stray.txt'
+    suite moves 'git checkout -q -b elsewhere && echo left >stray.txt'
     suite tool '[ "$(shfmt)" = stand-in-shfmt ]'
     suite only '[ "$(ls only-*)" = "$(cat expected.txt)" ]'
     suite tree 'set -e
@@ -145,7 +146,7 @@ build_anchor() {
     mkdir -p "$ANCHOR/scripts/cr" "$ANCHOR/scripts/ci" "$ANCHOR/scripts/vm" "$ANCHOR/scripts/hooks/lib" || return 1
     cp -R "$REPO/scripts/lib" "$ANCHOR/scripts/" && cp -R "$REPO/scripts/vm/boat" "$ANCHOR/scripts/vm/" &&
         cp "$REPO/scripts/hooks/lib/hook-jq.sh" "$ANCHOR/scripts/hooks/lib/" &&
-        cp "$HERE/pr-check-offbox.sh" "$HERE/pr-check-offbox.guest.sh" "$ANCHOR/scripts/cr/" || return 1
+        cp "$HERE/pr-check-offbox.sh" "$HERE/pr-check-offbox.guest.sh" "$HERE/pr-check-offbox-checkout.sh" "$ANCHOR/scripts/cr/" || return 1
     repin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node
     repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun
     repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
@@ -763,7 +764,10 @@ case_tree_after_differs() {
 case_stray_file_voids() {
     LIST=(ok stray)
     offbox
-    check "stray-file-voids: refused, with the path" refused "a suite changed the checkout: stray.txt"
+    check "stray-file-voids: the writer alone has no result" rows "ok=pass	0"
+    LIST=(ok moves)
+    offbox
+    check "stray-file-voids: a checkout that cannot be put back voids the run, with the path" refused "a suite changed the checkout: stray.txt"
 }
 case_exit_124_with_frame() {
     LIST=(ok)
@@ -2082,6 +2086,17 @@ exec '"$(command -v git)"' "$@"'
     ask google
     check "left-repository: control: one that the test removes counts" says ok pass 0
     check "left-repository: control: the checkout was measured" test -s "$M1/measured"
+    while IFS='|' read -r label left; do
+        rm -f "$M1/measured"
+        write "$T/test-ok.sh" "$left"
+        ask google
+        check "left-repository: $label: the test that left it is red" says ok red 1
+        check "left-repository: $label: the checkout is put back and measured" test -s "$M1/measured"
+        check "left-repository: $label: the machine is clean" clean_machine "$M1"
+    done <<'PUTBACK'
+a folder|git init -q left.log
+a file|echo "gitdir: elsewhere" >scripts/lib/.git
+PUTBACK
     while IFS='|' read -r label left said; do
         rm -f "$M1/measured"
         write "$T/test-ok.sh" "$left"
@@ -2090,8 +2105,6 @@ exec '"$(command -v git)"' "$@"'
         check "left-repository: $label: the checkout is not measured" test ! -e "$M1/measured"
         check "left-repository: $label: the machine is clean" clean_machine "$M1"
     done <<'LEFT'
-a folder|git init -q left.log|a test left a repository there: left.log/.git
-a file|echo "gitdir: elsewhere" >scripts/lib/.git|a test left a repository there: scripts/lib/.git
 a look that fails|mkdir left.log && chmod 000 left.log|it can no longer be read
 a link for the checkout|mv ../himmel ../himmel.moved && ln -s himmel.moved ../himmel && git init -q left.log|it can no longer be read
 LEFT
@@ -2252,8 +2265,20 @@ case_js_setup_fails() {
     program "$MB/tools/npm" 'exit 1'
     js_build_jobs
     ask boat
-    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: the run counts" ran_at boat
+    check "js-setup-fails: the shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-fails: only the test of that package is red" says env.test.ts red 125
     check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_writes() {
+    real_places
+    write "$T/writes.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); });'
+    jobs_are ok good.test.mjs writes.test.mjs
+    ask google
+    check "js-writes: the run counts" test "$rc" = 0
+    check "js-writes: the writer is red" says writes.test.mjs red 125
+    check "js-writes: the test beside it passes" says good.test.mjs pass 0
+    check "js-writes: the shell suite passes" says ok pass 0
 }
 case_js_setup_limit() {
     own_anchor
@@ -2443,7 +2468,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-writes js-setup-limit boat-run install-fails shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
