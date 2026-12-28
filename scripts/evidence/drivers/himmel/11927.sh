@@ -25,10 +25,10 @@ for chief in ownerchief newerchief; do
 done
 touch -t 202001010000 "$b/ownerchief.md"
 
-key=DEMO-11927
-doc="$tmp/handovers/$key-N1-t3-d.md"
+key=DEMO-11927 h="$tmp/handovers"
+doc="$h/$key-N1-t3-d.md"
 printf '# %s - a T3 thread bound to the chief - worker N1 (t3)\n\n> **Writes:** a.sh\n\n## Results\n' "$key" >"$doc"
-printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"t3"}]}\n' "$doc" >"$tmp/handovers/ownerchief.fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"t3"}]}\n' "$doc" >"$h/ownerchief.fleet.json"
 
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n[ "${1:-}" = -x ] || exit 1\ncat "%s/pids"\n' "$tmp" >"$tmp/pgrep"
