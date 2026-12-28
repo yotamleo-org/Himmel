@@ -5,6 +5,10 @@ on:
     paths:
       - 'controlplane/**'
       - '.github/workflows/controlplane.yml'
+      - 'scripts/lib/usage-preflight.sh'
+      - 'scripts/lib/usage-lift.sh'
+      - 'scripts/lib/usage-cache-identity.sh'
+      - 'scripts/himmel/test-route-replay.sh'
   workflow_dispatch:
 
 permissions:

@@ -49,7 +49,7 @@ A driver prints no web address, long path or generated name; it prints a short f
 ## Record modes
 
 - **Sandboxed (default).** The driver runs under `/usr/bin/bwrap` (else `/bin/bwrap`, never found through `PATH`): no network, an empty home, no real home, no `/run`, no `.git`, and a clean environment. A checkout or git directory outside the masked trees is masked too. The checkout is a plain `git archive` tree. This is the only mode whose bundles can be published.
-- **`--no-sandbox` (dev mode).** The driver runs on the host with a private scratch `TMPDIR`. Use it only to iterate on a driver you trust: a private `TMPDIR` does not stop the driver reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
+- **`--no-sandbox` (test fixtures only).** Accepted only together with `--test-gh`, which limits it to a fixture repository and a `TEST-` ticket. The driver runs on the host with a private scratch `TMPDIR`, which does not stop it reading the real home or changing host files. The bundle is stamped `unsandboxed`, and `compose.mjs verify`, `publish.sh` and `prove.sh` refuse it.
 
 Mode `pr` records Before and After. Mode `proof` records the After side only, at the merge commit.
 
@@ -77,7 +77,7 @@ Before the first side the same command puts Node and Bun on the machine, in the 
 
 The set-up also installs `gitleaks` and `shfmt`, each checked by its sha256. The `shfmt` version and sum are the ones `.github/ci-image/Dockerfile` names; a pin that cannot be read refuses as `tool-pin-unreadable shfmt`.
 
-The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, a start is used only while no overage is due and what is left of the prepaid credit, after paid starts already bought and cost the plan's allowance does not cover, stays above a reserve of 2 dollars; a start that costs money is bought only where the workspace chose to pay for extra starts, and setup installs `bubblewrap` and `ffmpeg`. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
+The second kind is Boat or InstaBox: `--place` names it, else the first of the two in the user's setting is taken, and Boat when nothing is set. On InstaBox the machine starts without vault or stored secrets, a start is used only while the prepaid credit has paid every overage, and what is left of the plan's allowance and of the credit (the service's `creditsUSD`), after paid starts not yet billed, stays above a reserve of 2 dollars; a start that costs money is bought only where the workspace chose to pay for extra starts, and setup installs `bubblewrap` and `ffmpeg`. The published `manifest.json` keeps the run's times and the machine's template; of the service's machine and command ids it keeps the sha256, and the ids themselves stay in the local `boat.json`.
 
 Go is set up only when the changed files hold Go or lie under `core/` or `controlplane/`, or when the driver's own text runs it. The version is the highest that a `go.mod` of the base or the head names, with `GOTOOLCHAIN=local`, and the modules of both are loaded before the network is cut. It is unpacked to `/usr/local/go`, after the Go that the machine's image brings is removed. The download's sum comes from go.dev in the same run and is not pinned in the repository.
 
@@ -226,6 +226,16 @@ It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaw
 | `skipped` | no `# evidence:` header |
 
 It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2. A committed driver runs from its copy in the HEAD clone; an uncommitted or untracked driver file runs in the live checkout.
+
+### A merged driver moves into its path
+
+A driver proves a claim for an open pull request. After merge, check which cases the end-to-end suite covers before retiring the driver. Each row in `scripts/ci/path-faults.tsv` names a path, its suite, the line to blank and the expected failure text.
+
+- Add the driver's `# mutate:` line as a row and verify that the suite detects the fault. Keep the driver until its other cases and controls also have coverage.
+- A new change adds its step to a path instead of keeping a driver, wherever a path already runs the changed file.
+- A driver whose claim no path runs stays.
+
+This changes nothing before the merge: an open pull request still records its own driver, and the check that asks for a proof is the same.
 
 ### The E2E-first driver bar
 
