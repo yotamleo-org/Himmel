@@ -1056,6 +1056,7 @@ ox_case_both_files() {
     printf '%s\n' "$tip $suite 1" "$tip $suite 125 google" > "$W/.git/cr-prepublish/topic.suites"
     echo "$tip $suite 0 google" > "$W/.git/cr-prepublish-google/topic"
     gx_place google
+    : > "$S/google.calls"
     ox_check 0
     gx_asked 1 0
     gx_sent "$suite"
