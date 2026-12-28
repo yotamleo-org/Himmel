@@ -160,9 +160,9 @@ test('doctor C153 warns when the registry and the code or the state repo have dr
   const doctor = (handover) => spawnSync('bash', [join(HERE, '..', 'himmel-doctor.sh'), '--only', 'C153', '--no-color'], { encoding: 'utf8', env: { ...cleanEnv(), HOME: join(dir, 'home'), HANDOVER_DIR: handover, USER_SLUG: 'u' } });
   put(dir, 'state/u/himmel/keep', '');
   const drifted = doctor(join(dir, 'state'));
-  assert.match(drifted.stdout, /WARN C153-model-registry .*missing.*stale/, drifted.stdout + drifted.stderr);
+  assert.match(drifted.stdout, /WARN C153-model-registry: .*missing.*stale/, drifted.stdout + drifted.stderr);
   const none = doctor(join(dir, 'no-state'));
-  assert.match(none.stdout, /INFO C153-model-registry /, none.stdout + none.stderr);
+  assert.match(none.stdout, /INFO C153-model-registry: /, none.stdout + none.stderr);
 });
 
 const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l | tr -d " "); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
