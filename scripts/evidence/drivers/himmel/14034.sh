@@ -16,15 +16,17 @@ command -v flock >/dev/null 2>&1 || { echo "setup: no flock"; exit 2; }
 . scripts/lib/prim.sh || { echo "setup: no prim.sh"; exit 2; }
 w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home" "$w/vault" || exit 2
+mkdir -p "$w/home" "$w/vault" "$w/repo" || exit 2
 git -C "$w/vault" init -q || { echo "setup: no scratch vault"; exit 2; }
+cp -R scripts "$w/repo/" || { echo "setup: no copy of the scripts for arm"; exit 2; }
+git -C "$w/repo" init -q || { echo "setup: no scratch checkout for arm"; exit 2; }
 printf '#!/bin/sh\necho "no crontab for t" >&2\nexit 1\n' > "$w/crontab"
 chmod +x "$w/crontab"
 
 step="$(sed -n 's/.*entry="\*\/\([0-9]*\) \* \* \* \*.*/\1/p' "$save")"
 [ -n "$step" ] || { echo "setup: the save's step is not readable"; exit 2; }
 out="$(HOME="$w/home" VAULT_STALL_CRONTAB="$w/crontab" VAULT_STALL_RUNNER_DIR="$w/runner" \
-    bash "$chk" arm --dry-run --vault "$w/vault" 2>&1)" || { echo "$out"; fail "arm wrote no line"; }
+    bash "$w/repo/$chk" arm --dry-run --vault "$w/vault" 2>&1)" || { echo "$out"; fail "arm wrote no line"; }
 field="$(printf '%s\n' "$out" | sed -n 's/.*and install: \([^ ]*\) .*/\1/p')"
 echo "the check's minutes: ${field:-none}; the save starts every $step minutes"
 
