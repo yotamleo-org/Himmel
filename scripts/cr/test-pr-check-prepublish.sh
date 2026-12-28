@@ -3028,6 +3028,8 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "LD13 verify judges the line in a plain check's certificate too"
     lp_change ld8 && mkdir -p .git/cr-prepublish-google && echo "$head $far 1 boat" >> .git/cr-prepublish-google/topic && ld_sent
     wb_row "LD8 a daily suite that is red in the test machines' record is not left out"
+    lp_change ld8p && mkdir -p .git/cr-prepublish-google && echo "$head $far 1 boat" >> .git/cr-prepublish-google/topic && ld_offbox boat && ld_asked
+    wb_row "LD8 a daily suite that is red in that record is not left out of a plain check either"
     lp_change ld8c && REMOTE='' PAR_LIST=$far ld_cut && ld_recorded && ld_offbox boat && ld_asked
     wb_row "LD8 a daily suite cut on a test machine is not left out of a later plain check"
     lp_change ld8f && REMOTE='' PAR_LIST=$far ld_boat_says 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' && ld_recorded && ld_offbox boat && ld_asked
