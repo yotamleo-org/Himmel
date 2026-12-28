@@ -1460,6 +1460,67 @@ case_left_out_setting() {
     rm "$account" "$used"
     check "left-out-setting: no file: off" left_out_says ""
 }
+tests_here_says() {
+    (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
+    rc=$?
+    [ "$rc" = "$1" ] && [ "$(cat "$CASE/stdout")" = "$2" ] && if [ -n "$3" ]; then grep -qF -- "$3" "$CASE/err"; else [ ! -s "$CASE/err" ]; fi
+}
+case_tests_here() {
+    local off='{"policy":{"PREPUBLISH_TESTS_HERE":"off"}}' none='{"policy":{}}' account="$CASE/home/.himmel" used="$CASE/moved/.himmel" file value
+    mkdir -p "$used"
+    for value in "$none" '{"version":1}' '{"policy":null}' '{"policy":{"PREPUBLISH_TESTS_HERE":"on"}}'; do
+        echo "$value" | tee "$account/config.json" >"$used/config.json"
+        check "tests-here: $value in both files: nothing" tests_here_says 0 "" ""
+    done
+    echo "$none" | tee "$account/config.json" >"$used/config.json"
+    for file in "$account/config.json" "$used/config.json"; do
+        echo "$off" >"$file"
+        check "tests-here: off only in ${file#"$CASE/"}" tests_here_says 0 off ""
+        mv "$file" "$CASE/real.json" && ln -s "$CASE/real.json" "$file"
+        check "tests-here: off behind a link at ${file#"$CASE/"}" tests_here_says 0 off ""
+        rm "$file" && ln -s "$CASE/nowhere" "$file"
+        check "tests-here: a link without a target at ${file#"$CASE/"}: cannot tell" tests_here_says 2 "" "$file is a link that leads nowhere"
+        rm "$file"
+        for value in '{"policy"' '' '[]' '{"policy":[]}' '{} {}'; do
+            printf '%s' "$value" >"$file"
+            check "tests-here: ${value:-an empty file} at ${file#"$CASE/"}: cannot tell" tests_here_says 2 "" "$file cannot be read as settings"
+        done
+        for value in '"OFF"' '"no"' '""' false null; do
+            echo '{"policy":{"PREPUBLISH_TESTS_HERE":'"$value"'}}' >"$file"
+            check "tests-here: the value $value at ${file#"$CASE/"}: cannot tell" tests_here_says 2 "" "PREPUBLISH_TESTS_HERE in $file is neither on nor off"
+        done
+        echo "$off" >"$file"
+        if [ "$(id -u)" = 0 ]; then
+            SKIPPED=$((SKIPPED + 1))
+            echo "SKIP tests-here: root reads every file"
+        else
+            chmod 000 "$file"
+            check "tests-here: ${file#"$CASE/"} may not be read: cannot tell" tests_here_says 2 "" "$file cannot be read as settings"
+            chmod 600 "$file" && chmod 000 "${file%/*}"
+            check "tests-here: the folder of ${file#"$CASE/"} cannot be searched: cannot tell" tests_here_says 2 "" "$file cannot be read"
+            chmod 700 "${file%/*}"
+        fi
+        rm "$file"
+        check "tests-here: no file at ${file#"$CASE/"}: the other one alone decides" tests_here_says 0 "" ""
+        echo "$none" >"$file"
+    done
+    echo "$off" >"$account/config.json" && rm -r "$used"
+    SEAMS=(HIMMEL_POLICY_FOLLOWS_HOME=1)
+    check "tests-here: the current home is empty and asks to be followed: the account's file counts" tests_here_says 0 off ""
+    SEAMS=(OFFBOX_TEST_HOME="$CASE/nowhere")
+    check "tests-here: the account's home folder does not exist: it counts as no second home" tests_here_says 0 "" ""
+    SEAMS=()
+    own_anchor && swap "$CLIENT" /usr/bin/id "$CASE/bin/made-up-id"
+    shim made-up-id 'echo 4242; [ "$1" = -u ]'
+    check "tests-here: the system has no entry for the account: the current home alone decides" tests_here_says 0 "" ""
+    shim made-up-id '[ "$1" = -u ] && echo 4242'
+    check "tests-here: the system gives no answer about the account: cannot tell" tests_here_says 2 "" "the system does not name this account"
+    shim made-up-id 'if [ "$1" = -u ]; then echo 4242; else echo "a name; with more"; fi'
+    check "tests-here: the system names no home: cannot tell" tests_here_says 2 "" "the system names no home for this account"
+    rm "$account/config.json"
+    shim made-up-id 'if [ "$1" = -u ]; then echo 4242; else echo someone; fi'
+    check "tests-here: no file in either home: nothing" tests_here_says 0 "" ""
+}
 left_out_on() { jq '.policy.PREPUBLISH_LEFT_OUT = "boat"' "$CASE/home/.himmel/config.json" >"$CASE/on.json" && mv "$CASE/on.json" "$CASE/home/.himmel/config.json" || exit 1; }
 case_left_out_boat_only() {
     stand_in_pools
@@ -2383,6 +2444,11 @@ case_real_account_setting() {
         in_account place
         check "real-account-setting: control: $value in both counts" test "$(cat "$CASE/stdout")" = "$value"
     done
+    echo '{"policy":{"PREPUBLISH_TESTS_HERE":"off"}}' >"$REAL_HOME/.himmel/config.json" && rm "$CASE/moved/.himmel/config.json"
+    SEAMS=(HIMMEL_POLICY_FOLLOWS_HOME=1)
+    in_account tests-here
+    check "real-account-setting: tests-here: off in the account's own file counts from an empty home that asks to be followed" test "$rc $(cat "$CASE/stdout")" = "0 off"
+    SEAMS=()
     give_home
 }
 real_ask() {
@@ -2457,7 +2523,7 @@ case_real_boat_program() {
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours left-out-setting left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
+boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
