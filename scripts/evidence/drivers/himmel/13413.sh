@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: On macOS, a failed Keychain lookup of an existing UI login is an error, so the first-time setup stores nothing over it, and a Mac with no stored login can still set the first one.
 # verify: fix
-# mutate: scripts/config-ui/login.ts:44
+# mutate: scripts/config-ui/login.ts::if (process.platform === "darwin") return keychainHoldsItem(env);
 set -u
 # not-shown: the real macOS login Keychain (https://github.com/apple-oss-distributions/Security); the run stubs uname and security and overrides process.platform
 
