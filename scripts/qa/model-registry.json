@@ -928,7 +928,7 @@
         }
       ],
       "synced": {
-        "commit": "e9412a9bd9d467cebca02677bacfe517a882ec72",
+        "commit": "01ea4c29240d5789425415e92ead1df53dd1605d",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
@@ -947,7 +947,7 @@
             "blob": "f6d7a18b1234e53addbb2af37d0c7c82f74dec0b"
           }
         ],
-        "note": "Rewritten to the code: an entry with lo at or before the applied window is discarded (processEntry). The design-time trace, an older read after a newer one, is replayed by the overlap and stale entries in ingest.test.mjs and does not reproduce"
+        "note": "re-matched to the code at 01ea4c29240d"
       },
       "replay": [
         {
