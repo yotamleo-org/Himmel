@@ -102,7 +102,9 @@ All canonically documented: these are the structural gates. Linked, not restated
     there.
   - **Rounds are for priority findings only**: Critical or Important as
     re-derived by likelihood and user impact, or the version's priority pool.
-    Everything else is deferred in the ledger, not looped on. Learn, do not
+    Everything else is deferred in the ledger, not looped on, except the
+    Suggestions on a CI trust path below round 4: `defer` refuses those, so they
+    are fixed in a round. Learn, do not
     grind: a finding class that keeps recurring gets one restructure ticket that
     removes the class. Full rules:
     [`docs/internals/review-rounds.md`](internals/review-rounds.md#when-to-spend-a-round).

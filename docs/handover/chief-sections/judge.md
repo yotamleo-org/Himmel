@@ -126,8 +126,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
 - **Brief a guard reviewer on what the ticket names**: "does it close what the
   ticket names, with no regression?" Other spellings are LISTED as residual, not
-  hunted as findings. Check that a reviewer's example threat exists in this repo
-  at all.
+  hunted as findings. A spelling that still does the very operation the ticket
+  names, or gets past the guard the change adds, is a finding, not a residual.
+  Check that a reviewer's example threat exists in this repo at all.
 - **For a PR on this harness repo, `write-verdict.sh` takes no `--repo`.** With
   `--repo <own-slug>` the record lands in a different bucket than the one the
   own-repo gates read, so they report no signed judge GO although the file

@@ -30,14 +30,16 @@ Suggestions are fixed in a round. Name this rule in worker briefs.
 A finding every round is the baseline of an LLM review, not evidence that the code
 is still bad. Before spending rounds, check the diff against the recorded lessons
 and coding standards. When a finding is a known class, fix the standard, the critic
-or the CodeRabbit config, not only this PR. Keep a loop going only for a Critical or
-Important finding that is new. A finding class that keeps recurring gets one
+or the CodeRabbit config, not only this PR. Keep a loop going only for a finding that
+the rule above sends to a round, and that is new or still reproduces. A finding class that keeps recurring gets one
 restructure ticket that removes the class. Each residual deferred after the cap gets
 one triage (a version or the backlog).
 
 Signs that the rounds have converged:
 
-- Round N+1 lands on the code path fixed in round N: stop, and defer with a ticket.
+- Round N+1 lands on the code path fixed in round N with a finding the rule above
+  does not send to a round: stop, and defer. A finding it does send to a round,
+  still reproducing after the fix, is not converged.
 - Findings shift from "this line is wrong" to "specify this protocol": that is a
   design project. Bound the contract in the doc, file the ticket and resolve the
   threads as tracked. If the guarded failure is cheap and loud, prefer best effort
