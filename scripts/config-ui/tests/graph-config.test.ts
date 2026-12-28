@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { reportsAround, countedReport } from "./reports-around";
 import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
 // @ts-expect-error CommonJS module without types
 import { configPath } from "../../himmelctl/lib/luna-config.js";
@@ -50,12 +51,12 @@ function roster(letters: string[]) {
   writeFileSync(join(credit, "config.json"), JSON.stringify({ version: 1, ledger_path: join(credit, "ledger.json"), accounts }));
 }
 
-function boot() {
+function boot(extra: Record<string, string | undefined> = {}) {
   expect(configPath()).toBe(join(station, "config.json"));
   const login = sessionStub(dir);
   const env: Record<string, string | undefined> = { CONFIG_UI_IDLE_MS: "60000" };
   for (const k of SEAMS) env[k] = process.env[k];
-  Object.assign(env, login.env);
+  Object.assign(env, login.env, extra);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: join(dir, "root"), projectRoot: join(dir, "project"), env });
   stop = () => s.stop();
   const base = `http://127.0.0.1:${s.port}`;
@@ -70,7 +71,7 @@ function boot() {
     const text = await r.text();
     return { status: r.status, text, j: JSON.parse(text) };
   };
-  return { get, post };
+  return { base, get, post };
 }
 
 const cfg = () => join(station, "config.json");
@@ -220,4 +221,10 @@ test("a token-only POST is 403, names the config set line and writes nothing", a
   expect(r.status).toBe(403);
   expect(r.j.error).toContain("himmelctl config set graphify.choices");
   expect(bytes()).toBe(before);
+});
+
+test("14316: saving a graph choice invalidates the cached health report", async () => {
+  seed({ version: 1, graphify: {} });
+  const s = boot(countedReport(dir));
+  expect(await reportsAround(s.base, TOKEN, () => s.post({ corpora: [], primary: "subscription", fallbacks: [] }))).toEqual({ status: 200, reports: [1, 2] });
 });
