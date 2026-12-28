@@ -164,8 +164,12 @@ run_case unasked '[["\\? profile", "luna"],["walk through secrets", "run"],["Pro
 [ "$(answers '.secrets.GEMINI_API_KEY')" = "card" ] || fail "unasked: control — the walk did not reach the cards"
 grep -qF "walk through secrets" "$c/transcript" || fail "unasked: control — the transcript cannot be read"
 for k in PERPLEXITY_API_KEY XAI_API_KEY; do
-  grep -qF "$k" "$c/transcript" && fail "unasked: setup still names $k"
-  [ "$(answers ".secrets.$k")" = "null" ] || fail "unasked: the answers file records $k"
+  if grep -qF "$k" "$c/transcript"; then
+    fail "unasked: setup still names $k"
+  else
+    [ "$?" -eq 1 ] || fail "unasked: cannot check the transcript for $k"
+  fi
+  [ "$(answers ".secrets | has(\"$k\")")" = "false" ] || fail "unasked: the answers file records $k"
   jq -e --arg k "$k" '.stationSecrets[] | select(.name == $k)' "$manifest" >/dev/null || fail "manifest: $k is no longer a known name"
 done
 echo "ok: setup does not ask for the Perplexity and xAI keys, both names stay known"
@@ -173,7 +177,7 @@ echo "ok: setup does not ask for the Perplexity and xAI keys, both names stay kn
 mkdir -p "$t/j4/himmel/scripts"
 printf 'exit 0\n' > "$t/j4/himmel/scripts/adopt.sh"
 load_saved() {
-  jq "$1" "$t/j4/profiles/again.install-profile.json" > "$t/saved-profile.json"
+  jq "$1" "$t/j4/profiles/again.install-profile.json" > "$t/saved-profile.json" || fail "loadProfile: cannot prepare saved answers"
   out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
 }
 load_saved '.secrets += {"PERPLEXITY_API_KEY": "card", "XAI_API_KEY": "card"}' || fail "loadProfile: a saved answer with both old names was refused: $out"

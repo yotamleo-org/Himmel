@@ -23,22 +23,25 @@ unset CLAUDECODE
 
 echo "1. the keys setup asks for"
 asked="$(node -p 'require(process.argv[1]).secrets.map((e) => e.name).join("\n")' "$repo/scripts/himmelctl/lib/secrets-manifest.json")" || fail "the list cannot be read"
-printf '%s\n' "$asked"
 grep -Fxq GEMINI_API_KEY <<<"$asked" || fail "control: the list lacks a key that setup does ask for"
-grep -Eq '^(PERPLEXITY|XAI)_API_KEY$' <<<"$asked" && fail "setup still asks for one of the two keys"
+if grep -Eq '^(PERPLEXITY|XAI)_API_KEY$' <<<"$asked"; then
+    fail "setup still asks for one of the two keys"
+else
+    [ "$?" -eq 1 ] || fail "cannot check the list"
+fi
+echo "Gemini remains in setup, Perplexity and xAI are absent"
 
 echo "2. the names the import knows"
 known="$(bash "$repo/scripts/lib/himmel-secrets" names --class secret)" || fail "the names cannot be listed"
 for k in PERPLEXITY_API_KEY XAI_API_KEY; do
     grep -Fxq "$k" <<<"$known" || fail "the import no longer knows $k"
-    echo "$k"
 done
+echo "import recognises both names"
 
 load() {
-    printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","secrets":{%s}}\n' "$1" > "$w/saved.json"
+    printf '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false,"channel":"stable","secrets":{%s}}\n' "$1" > "$w/saved.json" || fail "cannot write the saved profile"
     out="$(cd "$w/proj" && node "$repo/scripts/himmelctl/bin.js" install --dry-run --from-profile "$w/saved.json" 2>&1 </dev/null)"
     rc=$?
-    printf '%s\n' "$out" | tail -n 3
     echo "exit $rc"
 }
 
