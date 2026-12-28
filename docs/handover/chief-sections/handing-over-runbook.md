@@ -4,7 +4,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 ## Handing over
 
-Chiefs hand over at **45 % context fill, 90 k input tokens in one turn, or 400 turns / 120 M cumulative cache-read** (`chief-budget.sh`), whichever comes first.
+Chiefs hand over at **45 % context fill, 90 k input tokens in one turn, or 400 turns / 120 M cumulative cache-read**, whichever comes first. Watch the single-turn input limit yourself because `chief-budget.sh` checks context fill, turn count and cumulative cache reads.
 
 ```bash
 /chief next --arm --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
@@ -70,8 +70,9 @@ token, the `SENDMESSAGE` line and the claudex inbox
 relay quote the current token and the fresh one, and a native worker owed a fresh token gets
 that `SENDMESSAGE` rather than a bus record (a bus record is token-free). A claudex worker's
 bus record is sent right after its inbox relay. `FRESH-UNUSED <label>` means no relayed
-worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last, and n
-counts its `SENDMESSAGE` lines: send those relays first, then that line to the successor,
+worker carries that label: relay it by hand. It prints `RELAYED <n> of <m>` last. The count
+includes successful bus relays, `SENT-INBOX` deliveries and `SENDMESSAGE` lines: send the
+`SENDMESSAGE` relays first, then that line to the successor,
 naming every worker still unrelayed (n alone does not say which). A batch that fails or
 times out (`WAKE relay-on-live ... relay-failed rc=<n>`) prints its partial output and no
 `RELAYED` line. On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line,
