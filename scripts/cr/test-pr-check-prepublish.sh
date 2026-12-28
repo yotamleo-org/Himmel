@@ -2983,7 +2983,15 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
             grep -Fxq "SUITE $far = SKIP $ld_ruled" "$LOG.verdicts" && [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]]
     }
     ld_plain() { wb_run check --title-file "$title" --body-file "$body"; }
-    ld_offbox() { : > "$LOG" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" "$HOME/stub/boat.edit" && lp_set "\"PREPUBLISH_OFFBOX\":\"$1\"" && ld_plain; }
+    ld_local() { REMOTE='' PAR_LIST=$far ld_plain; }
+    ld_offbox() {
+        : > "$LOG" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" "$HOME/stub/boat.edit" && lp_set "\"PREPUBLISH_OFFBOX\":\"$1\"" || return 1
+        if [ "$1" = boat ]; then ld_local; else ld_plain; fi
+    }
+    ld_rows() {
+        printf 'offbox\t%s\t%s\n' "$far" "$far" "$near" "$near" >> "$pg/scripts/ci/suite-reasons.tsv" &&
+            git -C "$pg" -c user.name=t -c user.email=t@localhost commit -qam offbox && git -C "$pg" update-ref refs/remotes/origin/in-use HEAD
+    }
     ld_ran() { grep -qF "$far" "$HOME/stub/sent/jobs" 2> /dev/null || grep -Fxq "ran $far" "$LOG"; }
     ld_asked() { [[ "$out" != *"DAILY $far:"* ]] && ld_ran; }
     ld_named() { [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]] && grep -Fxq "SUITE $far = SKIP $ld_ruled" "$LOG.verdicts" && ! ld_ran; }
@@ -3014,9 +3022,9 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "LD5 verify refuses a certificate that leaves a daily suite out of a change that touches its program, and names the path"
     lp_change ld5t "$far" && ld_sent && ld_claim && ld_refused "$far"
     wb_row "LD5 the same for a change that touches the daily suite"
-    lp_change ld7 && ld_offbox boat-google && wb_certified && grep -Eq '^step suites 0 [0-9]+$' "$wcert" && grep -Fxq "$ld_line" "$wcert" && ld_named && pg_verified
+    lp_change ld7 && ld_offbox google && wb_certified && grep -Eq '^step suites 0 [0-9]+$' "$wcert" && grep -Fxq "$ld_line" "$wcert" && ld_named && pg_verified
     wb_row "LD7 a plain check with the big setting leaves the daily suite out, writes the line, and verify accepts it"
-    lp_change ld13 scripts/sample/prog && ld_offbox boat-google && wb_certified && ld_claim && ld_refused scripts/sample/prog
+    lp_change ld13 scripts/sample/prog && ld_offbox google && wb_certified && ld_claim && ld_refused scripts/sample/prog
     wb_row "LD13 verify judges the line in a plain check's certificate too"
     lp_change ld8 && mkdir -p .git/cr-prepublish-google && echo "$head $far 1 boat" >> .git/cr-prepublish-google/topic && ld_sent
     wb_row "LD8 a daily suite that is red in the test machines' record is not left out"
@@ -3039,9 +3047,10 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     git checkout -q -f main && git rm -q scripts/ci/daily-tested.tsv && commit no-table && git push -q origin main 2> /dev/null && lp_change ld10n && ld_offbox boat && ld_asked
     wb_row "LD10 main has no table: asked for"
     ld_main "$far\tdaily\tfixture\n" "$far\t^scripts/sample/prog\$\n" || exit 1
-    lp_change ld12 && ld_offbox boat && [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && [ -s "$HOME/stub/boat.calls" ] && ld_named
+    ld_rows && lp_change ld12 && ld_offbox boat && [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && [ -s "$HOME/stub/boat.calls" ] && ld_named
     wb_row "LD12 a plain check on Boat leaves the daily suite out of its batch, does not run it here and names it"
-    lp_change ld12n && lp_set '' && ld_plain && [ "$rc" = 0 ] && grep -Fxq "ran $far" "$LOG" && [[ "$out" != *"DAILY $far:"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
+    git -C "$pg" -c user.name=t -c user.email=t@localhost revert -n HEAD && git -C "$pg" -c user.name=t -c user.email=t@localhost commit -qm in-use && git -C "$pg" update-ref refs/remotes/origin/in-use HEAD || exit 1
+    lp_change ld12n && lp_set '' && ld_local && [ "$rc" = 0 ] && grep -Fxq "ran $far" "$LOG" && [[ "$out" != *"DAILY $far:"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
     wb_row "LD12 a plain check that sends nothing runs the daily suite here"
     ld_main "$near\tdaily\tfixture\n" "$near\t^scripts/sample/prog\$\n" || exit 1
     unset GH_LEAVES
