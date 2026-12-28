@@ -242,8 +242,8 @@ export function readRoadmap(o: Opts): Roadmap {
   }).filter((g) => g.mir.length);
   const multi = jiraGroups.length > 1;
   const mir: M[] = o.none ? [] : gh ? fromIssues(gh) : local ? fromLocal(local) : jiraGroups.flatMap((g) => g.mir);
-  const own = o.areas ? { areas: o.areas } : {};
-  const empty: Roadmap = { ...own, state: "absent", source: o.none ? "none" : source, mirror: { dir: o.mirrorDir, count: 0, newest: "" }, projects: [], releaseUnknown: false, versions: [], tickets: [], themes: [NO_SECTOR], planThemes: [NO_THEME], noVersionCount: 0,
+  const areasPart = o.areas ? { areas: o.areas } : {};
+  const empty: Roadmap = { ...areasPart, state: "absent", source: o.none ? "none" : source, mirror: { dir: o.mirrorDir, count: 0, newest: "" }, projects: [], releaseUnknown: false, versions: [], tickets: [], themes: [NO_SECTOR], planThemes: [NO_THEME], noVersionCount: 0,
     plan: { state: "absent" }, cur: -1, next: -1, drift: { now: { drift: 0, unplanned: 0, unthemed: 0 }, trend: [] },
     librarian: { staleInProgress: [], drift: [], unthemed: [], releasedOpen: [], duplicates: [] } };
   if (o.none) return { ...empty, reason: "no tracker is configured (TRACKER=none)" };
@@ -351,7 +351,7 @@ export function readRoadmap(o: Opts): Roadmap {
 
   return {
     state: "ok", source, mirror: { dir: o.mirrorDir, count: mir.length, newest: mir.reduce((a, m) => (m.upd > a ? m.upd : a), "") },
-    projects, ...own, ...projectThemes, releaseUnknown: unknown, versions, tickets, themes, planThemes, noVersionCount,
+    projects, ...areasPart, ...projectThemes, releaseUnknown: unknown, versions, tickets, themes, planThemes, noVersionCount,
     plan: place ? { state: "ok", dir: o.planDir } : { state: "absent", reason: planReason },
     cur, next, drift: { now, trend: o.driftLog ? readTrend(o.driftLog) : [] }, librarian,
   };
