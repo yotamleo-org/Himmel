@@ -33,7 +33,8 @@ violations() {
   [ "$keys" = "schedule workflow_dispatch " ] || echo "triggers"
   keys="$(block jobs | sed -n 's/^  \([A-Za-z0-9_-]*\):[[:space:]]*$/\1/p' | tr '\n' ' ')"
   [ "$keys" = "models " ] || echo "one-job"
-  grep -qx '    environment: model-checks' <<< "$s" || echo "environment"
+  grep -qx '    environment: model-tests' <<< "$s" || echo "environment"
+  grep -q 'continue-on-error' <<< "$s" && echo "continue-on-error"
   grep -qx "    if: github.ref == 'refs/heads/main'" <<< "$s" || echo "main-only"
   [ "$(block permissions | tr -d ' ' | grep . | tr '\n' ' ')" = "permissions: contents:read " ] \
     && [ "$(grep -c 'permissions:' <<< "$s")" -eq 1 ] || echo "permissions"
@@ -45,7 +46,7 @@ violations() {
   [ "$(grep -E '^[[:space:]]+(- )?run:' <<< "$s")" = "        run: bash scripts/ci/model-nightly.sh" ] || echo "run"
 }
 
-others() { grep -rlE 'model-checks|OPENROUTER_TEST_API_KEY' "$1" | grep -v '/model-nightly\.yml$'; }
+others() { grep -rlE 'model-tests|OPENROUTER_TEST_API_KEY' "$1" | grep -v '/model-nightly\.yml$'; }
 
 got="$(violations "$WF")"
 if [ -z "$got" ]; then ok "the workflow holds every rule"; else bad "workflow breaks: $got"; fi
@@ -57,21 +58,25 @@ mutant() {
   if grep -qx "$1" <<< "$(violations "$WORK/mutant.yml")"; then ok "caught: $3"; else bad "not caught: $3"; fi
 }
 for t in pull_request pull_request_target push workflow_run; do
-  mutant triggers "s/^  workflow_dispatch:\$/  workflow_dispatch:\\n  $t:/" "a $t trigger"
+  mutant triggers "s/^  workflow_dispatch:\$/&\\
+  $t:/" "a $t trigger"
 done
 mutant triggers 's/^on:$/on: [schedule, workflow_dispatch, pull_request]/' "an inline trigger list"
-mutant environment '/^    environment: model-checks$/d' "the environment dropped"
-mutant environment 's/^    environment: model-checks$/    environment: other/' "another environment"
+mutant environment '/^    environment: model-tests$/d' "the environment dropped"
+mutant environment 's/^    environment: model-tests$/    environment: other/' "another environment"
+mutant continue-on-error 's/^        run: .*$/&\
+        continue-on-error: true/' "a failed step that stays green"
 mutant main-only '/^    if: /d' "the main-only condition dropped"
 mutant permissions 's/^  contents: read$/  contents: write/' "a write token"
 mutant timeout '/timeout-minutes:/d' "the time limit dropped"
 mutant checkout 's/@[0-9a-f]\{40\}.*$/@v7/' "an unpinned action"
 mutant checkout 's/^          persist-credentials: false$/          ref: ${{ github.head_ref }}/' "a checkout of another ref"
 mutant run 's|run: bash scripts/ci/model-nightly.sh|run: bash scripts/ci/model-nightly.sh "$OPENROUTER_TEST_API_KEY"|' "the key as an argument"
-mutant one-job 's/^jobs:$/jobs:\n  extra:/' "a second job"
+mutant one-job 's/^jobs:$/&\
+  extra:/' "a second job"
 
 mkdir -p "$WORK/wf" && cp "$WF" "$WORK/wf/"
-printf 'jobs:\n  j:\n    environment: model-checks\n' > "$WORK/wf/other.yml"
+printf 'jobs:\n  j:\n    environment: model-tests\n' > "$WORK/wf/other.yml"
 if [ -n "$(others "$WORK/wf")" ]; then ok "caught: a second workflow using the environment"; else bad "not caught: a second workflow using the environment"; fi
 
 if grep -qxF 'model-nightly' "$ROOT/scripts/ci/workflow-red-list.txt" \
@@ -121,7 +126,7 @@ trial() {
   rm -rf "${WORK:?}/port" "${WORK:?}/home"
   mkdir -p "$WORK/home"
   : > "$WORK/requests.log"
-  env STUB_KEY="$FAKE" "$@" node "$WORK/stub.js" "$WORK/port" "$WORK/requests.log" &
+  env -u STUB_BAD -u STUB_CREDIT STUB_KEY="$FAKE" "$@" node "$WORK/stub.js" "$WORK/port" "$WORK/requests.log" &
   STUB_PID=$!
   while [ ! -s "$WORK/port" ] && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
   env -u HIMMEL_BILLED_OK HOME="$WORK/home" HIMMEL_VERIFY_DIR="$WORK/home/verify" \
@@ -145,7 +150,14 @@ row "wrong replies: red, each failed case named" '[ "$rc" -eq 1 ] && grep -q "^f
 row "no amount is printed on a red run" no_amounts
 
 trial "$FAKE" STUB_CREDIT=0.1234
-row "a refused run is red and prints no amount" '[ "$rc" -ne 0 ] && no_amounts && ! grep -q 0.1234 "$WORK/out"'
+row "a refused run is red and prints no amount" '[ "$rc" -ne 0 ] && grep -qx /credits "$WORK/requests.log" && no_amounts && ! grep -q 0.1234 "$WORK/out"'
+
+mkdir -p "$WORK/tree/scripts/ci" "$WORK/tree/scripts/lib" "$WORK/tree/scripts/verify"
+cp "$JOB" "$WORK/tree/scripts/ci/" && cp "$ROOT/scripts/lib/prim.sh" "$WORK/tree/scripts/lib/"
+printf '%s\n' 'echo '\''{"cases":[{"family":"f","id":"c","pass":false,"detail":"cost $1.23"}]}'\'' > "$5"; exit 1' > "$WORK/tree/scripts/verify/openrouter-slim-runner.sh"
+OPENROUTER_TEST_API_KEY="$FAKE" bash "$WORK/tree/scripts/ci/model-nightly.sh" > "$WORK/out" 2>&1
+rc=$?
+row "no amount is printed from a failed case's detail" '[ "$rc" -eq 1 ] && grep -q "^failed: f c: " "$WORK/out" && no_amounts'
 
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed." >&2; exit 1; fi

@@ -26,8 +26,8 @@ The key lives only in the loopback proxy the runner starts. The artifact is
 
 `.github/workflows/model-nightly.yml` runs all three families every night and on
 dispatch, from main only, through `scripts/ci/model-nightly.sh`. The key is the
-secret `OPENROUTER_TEST_API_KEY` of the GitHub environment `model-checks`, which
-must allow the branch `main` only, and it needs a spending limit at OpenRouter.
+secret `OPENROUTER_TEST_API_KEY` of the GitHub environment `model-tests`, which
+allows protected branches only, and it needs a spending limit at OpenRouter.
 It must not be a repository secret. Without it the run is red and says
 `no key set`. A red run opens a `ci-red` issue.
 

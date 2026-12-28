@@ -23,6 +23,6 @@ bash "$ROOT/scripts/verify/openrouter-slim-runner.sh" --family all --billed --ou
 rc=${PIPESTATUS[0]}
 
 if [ -f "$out/llm-slim.json" ]; then
-  jq -r '.cases[] | select(.pass | not) | "failed: \(.family) \(.id): \(.detail)"' "$out/llm-slim.json"
+  jq -r '.cases[] | select(.pass | not) | "failed: \(.family) \(.id): \(.detail)"' "$out/llm-slim.json" | blank_amounts
 fi
 exit "$rc"
