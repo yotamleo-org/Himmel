@@ -94,9 +94,9 @@ instabox_run() {
     rc=$?
     [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
     jq -e --arg job "$job" --argjson rc "$rc" '.jobId == $job and .exitCode == $rc' <<<"$answer" >/dev/null || return 125
-    cut=$(instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" 16777216 <<'CUT'
+    cut=$(instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" <<'CUT'
 cd "$1/.." && for f in stdout stderr; do
-    [ "$(wc -c <"$f")" -le "$2" ] || { tail -c "$2" "$f" >"$f.cut" && mv "$f.cut" "$f" && echo "cut:$f"; } || exit 1
+    [ "$(wc -c <"$f")" -le 16777216 ] || { tail -c 16777216 "$f" >"$f.cut" && mv "$f.cut" "$f" && echo "cut:$f"; } || exit 1
 done
 CUT
     ) || return 125
