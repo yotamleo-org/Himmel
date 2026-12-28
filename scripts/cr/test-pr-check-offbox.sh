@@ -2340,6 +2340,10 @@ case_js_writes() {
     check "js-writes: the writer is red" says writes.test.mjs red 125
     check "js-writes: the test beside it passes" says good.test.mjs pass 0
     check "js-writes: the shell suite passes" says ok pass 0
+    write "$T/switches.test.mjs" 'import { execFileSync } from "node:child_process"; import { test } from "node:test"; test("one", () => { execFileSync("git", ["checkout", "-q", "-b", "elsewhere"]); });'
+    jobs_are ok switches.test.mjs
+    ask google
+    check "js-writes: a checkout that cannot be put back voids the part" says ok red 125
 }
 case_js_setup_limit() {
     own_anchor

@@ -37,7 +37,8 @@ says() { if grepq "$out" -F -- "$2"; then pass "$1"; else fail "$1 (no: $2)"; pr
 row() { if grep -Fxq -- "$2" "$M"; then pass "$1"; else fail "$1 (manifest: $(tr '\n' ' ' < "$M"))"; fi; }
 ended() { if [ "$rc" = "$2" ]; then pass "$1"; else fail "$1 (rc=$rc)"; printf '%s\n' "$out" | tail -n 30; fi; }
 as_sent() {
-    if [ -z "$(git -C "$R" status --porcelain --untracked-files=all)" ] && [ "$(cat "$R/suites/tracked")" = kept ]; then pass "$1"; else fail "$1"; fi
+    local status
+    if status=$(git -C "$R" status --porcelain --untracked-files=all) && [ -z "$status" ] && [ "$(cat "$R/suites/tracked")" = kept ]; then pass "$1"; else fail "$1"; fi
 }
 
 writes='echo left > "$R/suites/stray"; echo changed > "$R/suites/tracked"'
@@ -63,7 +64,16 @@ ended "G2 with suites at once the run is red for the writer" 1
 row "G2 the writer is found by running it alone" "ran 1 suites/test-a-writes.sh"
 row "G2 the suite that ran beside it is run again and passes" "ran 0 suites/test-b-reads.sh"
 says "G2 the pass lines and the summary agree" " PASS: 1"
+says "G2 the suites that ran at once were run again" "run again, one at a time"
 as_sent "G2 the checkout is put back"
+
+repo branch
+suite a-switches 'git -C "$R" checkout -q -b elsewhere'
+suite b-reads "$clean"
+commit
+run 1 "$GUARD"
+ended "G6 a suite that only switches the branch stops the run" 2
+says "G6 the stop says why" "cannot be put back"
 
 repo stuck
 suite a-moves 'git -C "$R" checkout -q -b elsewhere && echo left > "$R/suites/stray"'

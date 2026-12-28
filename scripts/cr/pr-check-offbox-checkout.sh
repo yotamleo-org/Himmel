@@ -9,11 +9,13 @@ verb=${1:-} dir=${2:-} commit=${3:-}
 g() { git -C "$dir" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 repos_left() { find "$dir" -mindepth 2 -name .git -prune "$@"; }
 check() {
-    local head status found
+    local head branch status found
     head=$(g rev-parse --verify HEAD) && status=$(g status --porcelain --untracked-files=all) && found=$(repos_left -print) || return 2
-    [ "$head" != "$commit" ] || [ -n "$status$found" ] || return 0
+    branch=$(g symbolic-ref --short -q HEAD) || branch=""
+    if [ "$head" = "$commit" ] && [ "$branch" = offbox ] && [ -z "$status$found" ]; then return 0; fi
     {
         [ "$head" = "$commit" ] || echo HEAD
+        [ "$branch" = offbox ] || echo branch
         [ -z "$status" ] || printf '%s\n' "$status" | cut -c4-
         [ -z "$found" ] || printf '%s\n' "$found"
     } | head -n 20
@@ -22,7 +24,7 @@ check() {
 case "$verb" in
     check) check ;;
     restore)
-        [ "$(g symbolic-ref --short HEAD)" = offbox ] || exit 2
+        [ ! -L "$dir" ] && [ "$(g symbolic-ref --short HEAD)" = offbox ] || exit 2
         repos_left -exec rm -rf {} + && g reset -q --hard "$commit" && g clean -qffd || exit 2
         check ;;
     *) exit 2 ;;

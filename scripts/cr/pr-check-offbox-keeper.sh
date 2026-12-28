@@ -350,7 +350,7 @@ jobs=0 one_at_a_time=0
 job() {
     local n=$1 kind=$2 name=$3 log="$own/logs/$1.log" pipe="$own/logs/$1.pipe" reader rc was_clean="" wrote
     shift 3
-    [ ! -e "$own/over" ] || return 0
+    [ ! -e "$own/over" ] && [ ! -e "$own/broken" ] || return 0
     [ "$one_at_a_time" = 0 ] || ! guard check >/dev/null || was_clean=1
     rm -f "$pipe" && mkfifo -m 622 "$pipe" || return 1
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
@@ -372,7 +372,8 @@ job() {
     wait "$reader" 2>/dev/null
     if [ -n "$was_clean" ]; then
         end_all
-        if ! wrote=$(guard check) && guard restore >/dev/null; then
+        if ! wrote=$(guard check); then
+            guard restore >/dev/null || : >"$own/broken"
             printf '\nthis test wrote into the checkout, so its result is void: %s\n' "${wrote//$'\n'/ }" >>"$log"
             [ "$rc" != 0 ] || rc=125
         fi
@@ -382,8 +383,9 @@ job() {
 }
 
 batch() {
-    local kind=$1 name=$2 list=$3 mode=$4 prefix=$5
+    local kind=$1 name=$2 list=$3 mode=$4 prefix=$5 was_clean=""
     [ -s "$own/$list" ] || return 0
+    ! guard check >/dev/null || was_clean=1
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
@@ -403,6 +405,7 @@ while IFS= read -r suite; do
 done
 exit "$rc"' _ "$test_home/payload/$list"
     end_all
+    [ -z "$was_clean" ] || [ -e "$own/over" ] || guard check >/dev/null || : >"$own/broken"
 }
 if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
     plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
@@ -421,7 +424,7 @@ build_for() {
     echo "offbox-guest: cannot build $2 for $1" >&2
     unbuilt+="$1 "
     end_all
-    [ -z "$was_clean" ] || guard check >/dev/null || guard restore >/dev/null || true
+    [ -z "$was_clean" ] || guard check >/dev/null || guard restore >/dev/null || : >"$own/broken"
 }
 build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
 build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
@@ -464,10 +467,14 @@ wave() {
     wait "${lanes[@]}"
     end_all
 }
-js_clean=""
+js_clean="" js_wrote=""
 ! guard check >/dev/null || js_clean=1
 wave "$js_jobs"
-if [ -n "$js_clean" ] && [ -s "$own/js" ] && ! guard check >/dev/null && guard restore >/dev/null; then
+if [ -n "$js_clean" ] && ! guard check >/dev/null; then
+    js_wrote=1
+    guard restore >/dev/null || : >"$own/broken"
+fi
+if [ -n "$js_wrote" ] && [ -s "$own/js" ] && [ ! -e "$own/broken" ]; then
     echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
     for file in "$own"/logs/*.job; do
         ! grep -q $'^js\t' "$file" || rm -f "$file"
@@ -514,6 +521,10 @@ if [[ "$after" =~ ^[0-9a-f]{40}$ ]]; then
         jq -Rs 'split("\u0000") | map(select(. != "")) | .[:20]' >"$own/frame/changed" || die "cannot compare the checkout"
 else
     jq -cn --arg left "${left#"$co"/}" '[if $left == "" or $left == "?" then "it can no longer be read" else "a test left a repository there: " + $left end]' >"$own/frame/changed" || die "cannot name the change"
+fi
+if [ -e "$own/broken" ]; then
+    after=none
+    [ "$(cat "$own/frame/changed")" != '[]' ] || echo '["it could not be put back"]' >"$own/frame/changed"
 fi
 
 file_row() {
