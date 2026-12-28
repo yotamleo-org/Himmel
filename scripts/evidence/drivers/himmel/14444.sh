@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/agui/fleet.ts::Bun.gc(true);
+# mutate: scripts/config-ui/agui/fleet.ts::f.packed = { view: pack(view), ids: pack(f.ids) };
 # tools: bun
-# evidence: Fleet visits on Linux count the full journals, read no unchanged bytes and stay below 300 MB peak and 200 MB after two seconds (https://bun.com/docs/api/http).
+# evidence: Fleet visits on Linux keep the last event and usage, read no unchanged bytes and stay below 300 MB peak and 200 MB after two seconds (https://bun.com/docs/api/http).
 # not-shown: Only generated sessions, Jira files and ledger events are read. The live service and concurrent clients are outside this run (https://bun.com/docs).
 set -u
 umask 077
@@ -84,6 +84,10 @@ try {
       sessions.some(x => x.usage?.calls !== calls || x.usage.input !== calls * 2 || x.usage.output !== calls))
       throw new Error("incomplete Fleet answer");
     if (foldStats.bytes - before !== expected) throw new Error("wrong journal byte count");
+    if (sessions.some(x => !Number.isFinite(x.lastEventAt))) {
+      console.log("EVIDENCE-CLAIM fails: Fleet lost the last event");
+      process.exit(1);
+    }
     expected = 0;
   }
   if (readFileSync(join(home, "refreshes"), "utf8") !== "hit\nhit\n") throw new Error("expected two censuses");
