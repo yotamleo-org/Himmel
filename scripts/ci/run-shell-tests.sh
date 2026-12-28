@@ -2031,6 +2031,36 @@ unset SUITE_STOP_ON_FAIL
 stopped=0
 stopped_suites=""
 skipped_ran=0
+_suite_case_result() {
+  awk '
+    {
+      gsub(/\033\[[0-9;]*m/, "")
+      sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
+      if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
+      if (/^SKIP[ :]/ && !/^SKIP:[[:space:]]*[0-9]+$/) {
+        reason = $0
+        sub(/^SKIP[ :]+(all([ :]+|$))?(— |- )?/, "", reason)
+      }
+      if ($0 ~ /^SKIP:[[:space:]]*[0-9]+$/ && last ~ /^pass:[[:space:]]*0+$/) next
+      previous = last
+      last = tolower($0)
+    }
+    END {
+      if (last ~ /^skip all([ :]|$)/) {
+        print length(reason) ? "skip " reason : "none"
+        exit
+      }
+      if (last ~ /^fail:[[:space:]]*0+$/ && previous ~ /^pass:[[:space:]]*0+$/) last = previous " " last
+      gsub(/[[:space:],;:=]+/, " ", last)
+      sub(/^[ ]+/, "", last)
+      sub(/[. ]+$/, "", last)
+      if (last ~ /(^| )0+( *\/ *[0-9]+)? (passed|pass|ok) (0+ (failed|fail)|fail 0+)( |$)/ ||
+          last ~ /(^| )pass(ed|es)? 0+ (skip [0-9]+ )?fail(ed|s)? 0+( |$)/ ||
+          last ~ /(^| )0+ *\/ *0+ passed$/)
+        print length(reason) ? "skip " reason : "none"
+    }
+  ' "$1"
+}
 _log_has_skip_line() {
   awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ { found = 1; exit } END { exit !found }' "$1" 2>/dev/null
 }
@@ -3164,9 +3194,13 @@ WITNESSMSGS
 }
 
 _suite_account() {
+  local cases=""
   dur=$(( suite_end - start ))
   _final_capped=$capped
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && _log_has_new_skip_line "$first_log" "$log"; then
+  if [ "$rc" -eq 0 ]; then
+    cases=$(_suite_case_result "$log") || { echo "run-shell-tests.sh: cannot read the case counts for $suite" >&2; exit 2; }
+  fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [[ "$cases" == "skip "* ]] || _log_has_new_skip_line "$first_log" "$log"; }; then
     printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
@@ -3174,14 +3208,25 @@ _suite_account() {
       timed_out=$((timed_out + 1))
     fi
   fi
+  if [ "$rc" -eq 0 ] && [[ "$cases" == "skip "* ]]; then
+    skip=$((skip + 1))
+    printf '[SKIP] %s — ran no case: %s\n' "$suite" "${cases#skip }"
+    manifest_add "skip ${mf_rel:-}"
+    rm -f "$log"
+    return
+  fi
+  if [ "$cases" = none ]; then
+    rc=1
+    printf '\nran no case\n' >> "$log"
+  fi
   ran=$((ran + 1))
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
-  if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"

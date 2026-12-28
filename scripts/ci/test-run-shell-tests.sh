@@ -96,6 +96,37 @@ fi
 rm -rf "$sb1"
 fi
 
+echo "== Case 1b: the closing counts, whole-suite skip and partial skip reach the ledger =="
+counts="$SUITE_LOCK_SANDBOX/counts"
+mkdir "$counts" || exit 1
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' > "$counts/test-none.sh"
+printf '%s\n' 'echo "pass=0 fail=0"' > "$counts/test-fields.sh"
+printf '%s\n' 'echo "PASS: 0"; echo "FAIL: 0"' > "$counts/test-lines.sh"
+printf '%s\n' 'echo "PASS: 0"; echo "SKIP: 0"; echo "FAIL: 0"' > "$counts/test-triple.sh"
+printf '%s\n' 'echo "SKIP all — pre-commit not on PATH"' > "$counts/test-away.sh"
+printf '%s\n' 'echo "SKIP optional tool"; echo "Results: 10 / 11 passed, 0 failed, 1 skipped"' > "$counts/test-some.sh"
+out=$(HIMMEL_SUITE_LEDGER="$counts/runs" SUITE_MANIFEST="$counts/manifest" FAIL_LOG_DIR="$counts/logs" bash "$RUNNER" "$counts" 2>&1)
+rc=$?
+if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 1' && grepq "$out" -x ' FAIL: 4' && grepq "$out" -x ' SKIP: 1' &&
+   grepq "$out" -F "[SKIP] $counts/test-away.sh — ran no case: pre-commit not on PATH" &&
+   grepq "$out" -F "[PASS] $counts/test-some.sh " &&
+   grep -qx 'test-some.sh' "$counts/logs/skip-passes.txt" &&
+   grep -q '^skip .*test-away\.sh$' "$counts/manifest" && ! grep -q 'test-away\.sh' "$counts/runs"; then
+  pass "1b: only a partial skip can pass, and a whole skip has no success receipt"
+else
+  fail "1b: wrong counts or skip accounting (rc=$rc): $out"
+fi
+for form in none fields lines triple; do
+  if grepq "$out" -F "[FAIL] $counts/test-$form.sh (rc=1," &&
+     grep -q '^ran 1 .*test-'"$form"'\.sh$' "$counts/manifest" &&
+     grep -q "test-$form\.sh.*\"rc\":1," "$counts/runs" &&
+     grep -q 'ran no case' "$counts/logs/test-$form.sh.log"; then
+    pass "1b: $form reports zero cases in the runner, manifest and ledger"
+  else
+    fail "1b: $form did not record the failure: $out"
+  fi
+done
+
 echo "== Case 2: failing suite present =="
 sb2=$(mktemp -d "${TMPDIR:-/tmp}/rst-case2.XXXXXX") || { fail "2: mktemp failed"; sb2=""; }
 if [ -n "$sb2" ]; then
