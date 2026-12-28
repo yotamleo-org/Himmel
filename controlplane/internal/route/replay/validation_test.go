@@ -9,6 +9,42 @@ import (
 
 type emptyAdmission struct{}
 
+type estimatedAdmission struct{}
+
+func (estimatedAdmission) Admit(in Input, legacy string) (string, string) {
+	if legacy == Proceed {
+		return SkippedBnk, "estimate"
+	}
+	return ReferenceAdmitter{}.Admit(in, legacy)
+}
+
+func TestRecordedEvidence(t *testing.T) {
+	cfg := baseCfg(t)
+	cfg.Pinned, cfg.Admitter = echoPinned{}, estimatedAdmission{}
+	redWith(t, cfg, "parity proceed-basic: reason code")
+	cfg.Admitter = nil
+	cfg.CorpusDir = filepath.Join(copyTree(t), "samples")
+	edit(t, cfg.CorpusDir, "route-ledger.jsonl", `"kind":"judge"`, `"kind":"review"`)
+	redWith(t, cfg, "no candidate supports")
+	cfg.CorpusDir = filepath.Join(copyTree(t), "samples")
+	edit(t, cfg.CorpusDir, "cadence-ledger.jsonl", `"verdict":"PROCEED"`, `"verdict":"BANK-UNKNOWN"`)
+	redWith(t, cfg, "recorded BANK-UNKNOWN, projection PROCEED")
+}
+
+func TestPinnedDecimalBurst(t *testing.T) {
+	sp, err := NewScriptPinned(repoRoot, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{"15.1", "15.2"} {
+		s := Snapshot{Lane: "native", Age: 10, SevenDay: "18.1", BurstBase: base}
+		tok, _, err := sp.Run(s)
+		if err != nil || tok != Project(s.input()) {
+			t.Errorf("base %s: pinned %q, projection %q, error %v", base, tok, Project(s.input()), err)
+		}
+	}
+}
+
 func (emptyAdmission) Admit(Input, string) (string, string) { return "", "token_map" }
 
 func TestEvidenceMustMatchDecision(t *testing.T) {
