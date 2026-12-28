@@ -111,7 +111,7 @@ ended "G17 no answer to the look after a suite alone, the restore succeeding, tu
 row "G17 the suite does not count as a pass" "ran 1 suites/test-a-reads.sh"
 row "G17 the run goes on" "ran 0 suites/test-b-reads.sh"
 
-repo stuck
+repo norestore
 printf '#!/usr/bin/env bash\n[ "$1" != restore ] || [ ! -e %q ] || exit 2\nexec bash %q "$@"\n' "$E/mute" "$GUARD" > "$SB/guard-stuck" || exit 1
 suite a-writes ': > "$E/mute"; '"$writes"
 commit
