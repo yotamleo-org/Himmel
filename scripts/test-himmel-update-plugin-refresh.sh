@@ -17,6 +17,9 @@ fi
 
 TMP="$(mktemp -d)" || exit 1
 trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
 echo '{"targets":{"user":{"items":{"wiring-statusline":{"enabled":true,"overrides":{}},"claude-plugins-pluginSet":{"enabled":true,"overrides":{}}}}}}' > "$HIMMELCTL_CACHE_DIR/state.json"
