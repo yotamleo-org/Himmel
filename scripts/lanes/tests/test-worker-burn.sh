@@ -139,6 +139,8 @@ eq "a failing python3 leaves no path behind when nothing matches" "$?" "2"
 eq "a python3 that fails still resolves the session name" "$rc_badpy" "0"
 has "a failing python3 falls back to the same newest-mtime file" "$out_badpy" "older-name.jsonl: calls=4"
 
+REAL_PY="$(command -v python3)"
+if [ -n "$REAL_PY" ]; then
 mkdir -p "$TMP/nommap"
 cat > "$TMP/nommap/python3" <<'SH'
 #!/usr/bin/env bash
@@ -150,11 +152,13 @@ mmap.mmap = refuse
 $3" "$4" "$5"
 SH
 chmod +x "$TMP/nommap/python3"
-REAL_PY="$(command -v python3)"
 rm -f "$TMP/nommap.hit"
 out_nommap=$(MARK="$TMP/nommap.hit" REAL_PY="$REAL_PY" PATH="$TMP/nommap:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1)
 eq "the refused map was reached" "$([ -e "$TMP/nommap.hit" ] && echo yes || echo no)" "yes"
 has "a file system that refuses mmap still resolves the session name" "$out_nommap" "older-name.jsonl: calls=4"
+else
+    echo "SKIP: python3 not installed (mmap rows)"
+fi
 
 echo "---"
 echo "$PASS passed, $FAIL failed"
