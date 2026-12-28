@@ -173,6 +173,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 55000
@@ -181,6 +182,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 55000
@@ -206,6 +208,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 53000
@@ -214,6 +217,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 35000
@@ -222,6 +226,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 55000
@@ -230,6 +235,7 @@
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",
+      "lean-skills@himmel",
       "qmd@himmel"
     ],
     "contextBudget": 40000
