@@ -263,6 +263,7 @@ function run(opt, env) {
     const r = spawnSync('python3', [DIFF, '--base', `${base}:${path}`, '--head', `${head}:${path}`, '--corpus', lot, '--repo', repo, '--jobs', String(opt.jobs ?? 2), '--timeout-run', '60'],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     process.stdout.write((r.stdout ?? '').replace(/ (?:base|head)-stderr=.*$/gm, ''));
+    for (const line of (r.stderr ?? '').split('\n')) if (/^guard-corpus diff: (?:setup|run) error|^guard-corpus diff: cannot/.test(line)) console.log(line);
     console.log(`${name}: exit ${r.status}`);
     codes.add(r.status);
   }
