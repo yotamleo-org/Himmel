@@ -34,18 +34,19 @@ chmod 755 "$w/shim/python3"
 export HANDOVER_DIR="$w/root" "HIMMEL_DOCTOR_FLEET_ACK"="$w/ack"
 export ACK_ARGS_OUT="$w/args" ACK_JSON="$w/answer.json"
 run() { bash "$doctor" --root "$PWD" --no-color --only C100 2>&1; }
+plain() { sed "s|[^ ]*/ev-11162\.[^ /]*|.|g"; }
 bad=""
 
 echo "== two attempts have manifests on disk; the older is listed first"
 : > "$w/args"
 run > "$w/out1"
 asked="$(cat "$w/args")"
-echo "   ack asked: ${asked##* }"
+echo "   ack asked: ${asked##* }" | plain
 case "$asked" in *"--manifest $new") ;; *) bad="$bad oldest-manifest-read" ;; esac
 
 echo "== a python3 that errors"
 out2="$(PATH="$w/shim:$PATH" run)"
-printf '%s\n' "$out2" | grep 'C100' | head -n 2
+printf '%s\n' "$out2" | grep 'C100' | head -n 2 | plain
 case "$out2" in *"boom from the answer reader"*) ;; *) bad="$bad error-text-lost" ;; esac
 if printf '%s\n' "$out2" | grep -q 'python3 failed$'; then bad="$bad bare-python3-failed"; fi
 
