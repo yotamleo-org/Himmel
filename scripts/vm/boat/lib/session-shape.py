@@ -117,7 +117,7 @@ def mostly_rows(lines):
 
 
 def store(name, head):
-    if STORE_NAME.search(name) or STORE_TABLE.search(head):
+    if STORE_NAME.search(name) or STORE_TABLE.search(head.replace(b"\0", b"")):
         return True
     page = int.from_bytes(head[16:18], "big")
     return head[100:101] != b"\r" or page == 1 or page > len(head)
@@ -146,12 +146,20 @@ def document(data):
         return False
 
 
+def tar(data):
+    try:
+        tarfile.TarInfo.frombuf(data[:512], "utf-8", "surrogateescape")
+    except tarfile.HeaderError:
+        return False
+    return True
+
+
 def holds(name, data):
     if data.startswith(b"\x1f\x8b"):
         return holds(name, gzip.decompress(data))
     if any(mark in data for mark in SELF_EXTRACTING):
         return True
-    if data[257:262] == b"ustar":
+    if tar(data):
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as packed:
             return any(holds(os.fsencode(m.name), packed.extractfile(m).read()) for m in packed if m.isfile())
     zipped = data.startswith(b"PK\x03\x04")
