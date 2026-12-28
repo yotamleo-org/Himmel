@@ -91,7 +91,7 @@ _luna_pending_scan() {
                 /^(needs_thread|x_media_pending|evidence_pending|ig_media_pending): *true/ { p = 1 }
                 /^needs_thread: *true|^pending_stages:.*thread/ { th = 1 }
                 /^(x|ig)_media_pending: *true|^pending_stages:.*media/ { me = 1 }
-                /^[a-z_]+: *slides-pending-digest/ { p = 1 }
+                /^[a-z_]+: *slides-pending-digest/ { p = 1; ev = 1 }
                 /^pending_stages: *[^[ ]/ { p = 1 }
                 /^pending_stages: *\[ *[^] ]/ { p = 1 }
                 /^pending_stages: *$/ { inps = 1; next }

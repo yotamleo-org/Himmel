@@ -103,6 +103,11 @@ enrichment_state: degraded_terminal
 terminal_reason: thread_unreadable"
 contains "4 an unreadable thread does not hide evidence that is still owed" "$(enriching)" "$((before_evidence + 1))"
 rm -f "$LUNA_VAULT_PATH/Clippings/v.md"
+clip v 30 "visual_digest: slides-pending-digest
+enrichment_state: degraded_terminal
+terminal_reason: thread_unreadable"
+contains "4 an unreadable thread does not hide slides that still wait for their digest" "$(enriching)" "$((before_evidence + 1))"
+rm -f "$LUNA_VAULT_PATH/Clippings/v.md"
 clip q 30 "needs_thread: true"
 mv "$LUNA_VAULT_PATH" "$W/my vault"
 contains "4 the printed command survives a space in the vault path" "$(LUNA_VAULT_PATH="$W/my vault" doctor C136)" 'my\ vault --needs-thread'
