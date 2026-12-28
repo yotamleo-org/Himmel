@@ -134,6 +134,7 @@ if [ -z "$probe_file" ]; then
             [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
             [[ $ticket =~ ^TEST-[0-9]+$ ]] || refuse "invalid-test-gh"
         fi
+        [ "$no_sandbox" -eq 0 ] || [ -n "$test_gh" ] || refuse "no-sandbox-needs-test-gh"
     fi
 fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac

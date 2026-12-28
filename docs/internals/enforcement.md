@@ -5298,82 +5298,20 @@ the tree. The URL is not logged, since it can carry a token. Suites:
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the project-lane shim).
 
 
-### `guard-worker-context-handoff.sh` — chief-spawned worker context hand-off
+### `guard-worker-context-handoff.sh` — chief-spawned worker restore gate
 
 Fires on every tool (`*`), keyed on `HIMMEL_CONSOLE_LEG=1` plus a non-empty
 `HIMMEL_CONSOLE_NAME` (both from `headed-arm-worker.sh`); anything else exits 0
 with no output, and so does a call from the worker's in-process subagents (a
 non-empty string `agent_id`), which inherit the worker's env and transcript.
-Reads fill with `scripts/context-fill.sh --percent` on the hook's
-`transcript_path`, and the window from the same claude-hud snapshot.
-
-**Off by default.** With no `HIMMEL_WORKER_SESSION_CONTEXT_MODE`
-(or `none`) the hook exits 0 with no output for PreToolUse and PreCompact at any
-fill; `headed-arm-worker.sh --context-guard compact|handoff` turns it on, and so does a
-native-lane Sonnet 5.6 launch on a profile with `sonnetContextGuard` (`worker-impl` and
-`worker-eval` compact, at 400000) or a native-lane Opus 5.6 launch on a profile
-with `opusContextGuard` (every `worker-*` profile compacts, at
-400000 with the deny at 280000 tokens). One
-reference: [`worker-context-guard.md`](worker-context-guard.md).
-
-**Threshold — 75 % of the autocompact ceiling, not of the window (70 % by default on the profiles above).** The ceiling
-is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when numeric (it outranks the flag), else
-`HIMMEL_WORKER_SESSION_AUTOCOMPACT` (the launcher's resolved `--autocompact`; unset = the
-200000 pin, `auto` = the window, junk = the window with a warning), clamped to
-the window; threshold % = ceil(share × ceiling / window), share =
-`HIMMEL_WORKER_SESSION_CONTEXT_SHARE` (1-100, else 75). An opus worker pinned at 200000
-reports a 1000000-token window, so the ceiling is 20 % fill and a flat 75 % of
-the window never fired; it now fires at 15 % (150k). Headroom: compactions were
-observed from 157k of 200k, so 75 % leaves 7k tokens for the
-checkpoint; 85 % would let a compaction fire first, and the first build's 65 %
-stopped every opus worker at 13 %. No window in the snapshot → 75 % of the fill.
-
-**Two modes, `HIMMEL_WORKER_SESSION_CONTEXT_MODE`,** set by the chief at launch
-(`headed-arm-worker.sh --context-guard`, which validates it and propagates it only
-when set) and read only from the hook process's env, so a worker cannot flip it
-in-session.
-
-- `compact`: unlocked by the newest CHECKPOINT Results bullet: `CHECKPOINT
-  <full sha> pushed` whose sha equals `git rev-parse HEAD` and `@{u}` in the
-  call's `cwd`, or `CHECKPOINT <full sha> clean` whose sha is HEAD while the
-  tree is clean and HEAD equals `@{u}` or is in `origin/main`. The session then
-  compacts at its ceiling and carries on.
-- `handoff`: unlocked by a `*-RESUME.md` beside the worker doc that carries the
-  doc's worker id (`N1364`, `N1364b` …) and was modified after the session's first
-  turn.
-
-Past the threshold it denies every call except the hand-off ones — a
-Write/Edit/MultiEdit of a `*-RESUME.md`, `SendMessage`, `ListAgents`,
-`ToolSearch`, `TaskStop`, a bare `bash …/append-results.sh`,
-`queue-lock.sh release`, `wrap-subtree-check.sh` or `context-fill.sh`, a bare
-`git [-C <dir>] add|commit|push|status|rev-parse` and a bare `cd [<dir>]` (no
-`&&`, `||`, `$(` or newline) — until the mode's unlock holds or the worker doc
-(the `.md` path in the transcript's first `load <brief> and continue` turn)
-ends on a `WRAPPED` marker. A last `BLOCKED` frees only those hand-off calls
-plus Read, Grep and Glob. The deny names the mode, the fill, the
-threshold and its basis, the exact unlock steps (compact: commit, push,
-rev-parse, the CHECKPOINT bullet; handoff: the RESUME path with the next id
-letter, the chief and the marker command), the one-line commit form (`-m`
-paragraphs plus `--trailer`) and the BLOCKED route.
-
-**PreCompact.** Also wired as a PreCompact hook: past the threshold an `auto`
-compaction is refused (`{"decision":"block"}`, exit 2) until a CHECKPOINT or
-RESUME unlock holds or the last marker is `WRAPPED`, so WIP is pushed before context is summarised; a `manual`
-compaction is always allowed. What the harness does after a refused
-auto-compaction is undocumented. Codex has no
-PreCompact event. Fails open with one stderr line when fill
-is UNKNOWN/STALE, the transcript or worker doc cannot be found, or the input does
-not parse — a false block strands a worker nobody watches.
-Bypass: `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
-`WORKER_SESSION_CONTEXT_HANDOFF_OK=1`) in the launching shell. Wired in
-`.claude/settings.json` (PreToolUse and PreCompact) and `.codex/hooks.json`
-(PreToolUse only; Codex transcripts carry no claude-hud snapshot, so there it
-fails open).
+It reads no context fill and refuses nothing for a session's size: a session
+compacts at its provider's own summary point. Wired in `.claude/settings.json`
+and `.codex/hooks.json` (PreToolUse). One reference:
+[`worker-context-guard.md`](worker-context-guard.md).
 
 **The restore gate.** A worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`
 (set by `headed-arm-worker.sh` for a brief worker in this checkout with a chief
-name) is gated after every compaction, before the mode check and whatever the
-mode: until the rows after the newest compaction boundary hold a non-refused
+name) is gated after every compaction: until the rows after the newest compaction boundary hold a non-refused
 `HIMMEL-RESTORE v1` hook row and error-free Reads covering every line of the
 two files it names, only the hand-off calls and a Read of those two files
 pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
