@@ -528,14 +528,16 @@ for (const side of ['sender', 'receiver']) {
       if (index !== 0) return wait(control, index, value, timeout);
       if (side === 'receiver' && !late && !Atomics.load(control, 0)) { late++; return 'ok'; }
       const woke = wait(control, index, value, timeout);
-      if (side === 'sender' && Atomics.load(control, 0) > 0) {
-        sleep(); notify(control, 0); sleep(); late++;
+      if (side === 'sender' && !late && Atomics.load(control, 0) > 0) {
+        sleep();
+        late += notify(control, 0);
+        if (late) sleep();
       }
       return woke;
     };
     const hash = createHash('sha256');
     for (const entry of readLogicalLedger(f)) hash.update(entry.raw);
-    assert.ok(late > 0);
+    assert.ok(late > 0, `no late wake-up reached the ${side}`);
     assert.equal(hash.digest('hex'), expected);
   });
 }
