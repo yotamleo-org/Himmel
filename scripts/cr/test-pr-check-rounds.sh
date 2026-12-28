@@ -7,8 +7,8 @@ set -uo pipefail
 rounds_part=a
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in
-        a|b|c) rounds_part="$2" ;;
-        *) echo "test-pr-check-rounds.sh: --part takes a, b or c" >&2; exit 2 ;;
+        a|b|c|d|e|f|g|h) rounds_part="$2" ;;
+        *) echo "test-pr-check-rounds.sh: --part takes a letter from a to h" >&2; exit 2 ;;
     esac
     shift 2
 fi
@@ -1562,7 +1562,7 @@ postcap_fix() {
 postcap_start() {
     (cd "$repo" && PANEL_MODE="${PC_MODE:-clean}" bash "$SCRIPT" --head "$postcap_f_head" --branch "$1" 2>&1)
 }
-if _rounds_part a; then
+if _rounds_part h; then
 
 three_rounds notereal suggestion
 postcap_amend notereal "$cap_r3_head" stub-1 fixed
@@ -2681,6 +2681,8 @@ for class_case in different-class-allowed layer-decision-unlocks other-repeat-re
             assert_eq "$(awk '{ print $3 }' "$git_dir/cr-review-rounds/$class_case.delta")" "verdict:$class_case-next" "$class_case keeps the delta trigger clean" ;;
     esac
 done
+fi
+if _rounds_part d; then
 for consumed_case in consumed-qid-repeat-refused consumed-qid-layer-unlocks; do
     three_rounds "$consumed_case" clean
     cq_first="$cap_r3_head"
@@ -2912,7 +2914,7 @@ scope_judge() {
     printf 'delta-scope: %s\ndelta-from: %s\n\nthe delta changes no production path\n' "$3" "$4" > "$jev/judge-evidence.md"
     judge "$1" GO "$2"
 }
-if _rounds_part b; then
+if _rounds_part d; then
 cp "$jev/judge-evidence.md" "$tmp/js-evidence.bak"
 fill_record() {
     mkdir -p "$vscope/$1"
@@ -3189,7 +3191,7 @@ assert_eq "$js_n" "1" "$row: three records at one head feed it to cat-file once"
 cp "$tmp/js-evidence.bak" "$jev/judge-evidence.md"
 rm -rf "$vscope"/fill-* "$vscope"/VE-x-evidence.md
 fi
-if _rounds_part b; then
+if _rounds_part e; then
 
 three_rounds scopeok clean
 sc_r3="$cap_r3_head"
@@ -3352,7 +3354,7 @@ assert_has "$(cat "$git_dir/cr-review-rounds/scopelint.delta")" "scope:sl-1" "th
 
 
 fi
-if _rounds_part b; then
+if _rounds_part e; then
 
 three_rounds cmok clean
 cm_r3="$cap_r3_head"
@@ -3903,6 +3905,8 @@ git -C "$repo" config --unset diff.fake.textconv
 assert_eq "$cired_rc" "8" "a textconv driver cannot hide a 45-line change from the CI-red cap ($cired_out)"
 assert_has "$cired_out" "CI-red cap" "the textconv-hidden delta is measured and refused by the cap"
 
+fi
+if _rounds_part f; then
 printf 'class: other\nclass-reason: judge-go fixture\n\nreviewed the delta\n' > "$jev/judge-evidence.md"
 cp "$HERE/clear-review-marker.sh" "$fx/scripts/cr/clear-review-marker.sh"
 grep -v '^not-json-at-all$' "$git_dir/cr-critic-scores.jsonl" > "$tmp/jgo-ledger.jsonl"
@@ -4299,6 +4303,7 @@ start_round "$fr_h3" clean "$fr_b" >/dev/null || fail "8428 fixture round 1 afte
 assert_eq "$(cat "$fr_state.round")" "1" "8428 the first start after a reset is round 1"
 
 cired_rows 'completed\tsuccess\tlint\n'
+fi
 rr_start() { (cd "$repo" && bash "$RR" start --branch "$1" --head "$2" 2>&1); }
 rr_abort() { (cd "$repo" && bash "$RR" abort --branch "$1" --head "$2" 2>&1); }
 rr_file() { if [ -e "$git_dir/cr-review-rounds/$1.$2" ]; then cat "$git_dir/cr-review-rounds/$1.$2"; else printf absent; fi; }
@@ -4311,6 +4316,7 @@ sn_branch() {
     sn_h2="$(git -C "$repo" rev-parse "$1")"
 }
 sn_next() { printf 'next\n' >> "$repo/$1.txt"; git -C "$repo" commit -q -am "$1 next"; git -C "$repo" rev-parse "$1"; }
+if _rounds_part f; then
 
 three_rounds snabc clean
 git -C "$repo" push -q -u origin snabc
@@ -4464,6 +4470,8 @@ else
     cired_rows 'completed\tsuccess\tlint\n'
 fi
 
+fi
+if _rounds_part g; then
 inc_shared() {
     is_back="$(git -C "$repo" branch --show-current)"
     git -C "$repo" checkout -q main
