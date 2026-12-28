@@ -71,6 +71,11 @@ contains "7 a crontab that cannot be read never turns the FAIL off" "$(doctor C1
 installed
 contains "7 an installed job with an old status stays FAIL" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 140h ago"
 rm -f "$HIMMEL_JOBS_DIR"/pipeline-*.json
+CRON_RC=2; printf 'crontab: permission denied\n' > "$CRON_OUT"
+contains "7 with an unreadable crontab a missing status is not called installed" "$(doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
+: > "$CRON_OUT"; CRON_RC=0
+contains "7 on a platform pipeline-cadence cannot arm nothing is claimed about installing" "$(OSTYPE=msys doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
+installed
 
 rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"
 contains "3 no clip-relevance file is INFO" "$(doctor C135)" "INFO C135-luna-clip-relevance"
