@@ -8,6 +8,7 @@ set -u -o pipefail
 HOOK="$(cd "$(dirname "$0")" && pwd)/auto-arm-on-subagent-cap.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
 
 pass=0
 fail=0
@@ -457,6 +458,16 @@ else
     fail=$((fail+1))
 fi
 rm -f "$ARM_LOG"
+
+echo "Test 24: T3 Code thread -- no terminal arm, the thread is told to schedule its own wake"
+S="$TMP/s24"; mkdir -p "$S"
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
+assert_rc "T3 sentinel blocks once (exit 2)" 2 $?
+assert_file "T3 sentinel starts no terminal Claude" absent "$ARM_LOG"
+assert_grep "T3 sentinel names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
+assert_rc "T3 second sentinel passes" 0 $?
 
 echo
 echo "Results: $pass passed, $fail failed"

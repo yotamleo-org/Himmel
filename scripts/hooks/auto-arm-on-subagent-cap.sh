@@ -46,6 +46,18 @@ set -euo pipefail
 
 warn() { echo "auto-arm-on-subagent-cap: $*" >&2; }
 
+t3_thread=0
+[ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
+t3_wake_steps() {
+    echo "ACTION REQUIRED, now:"
+    echo "1. Schedule this thread's own wake with T3's scheduled task: load mcp__t3-code__schedule_task (ToolSearch),"
+    echo "   then call it with schedule {\"type\":\"once\",\"runAt\":\"<ISO time, $1>\"}, bindToCurrentThread true and"
+    echo "   prompt \"$2\""
+    echo "   This is the operator's standing auto-resume, so it needs no further yes."
+    echo "2. Write a full handover NOW, finish or park the in-flight step, then end the turn."
+    echo "No such tool here? Say so in the handover. Do not start a terminal Claude."
+}
+
 payload=""
 IFS= read -t 5 -r payload 2>/dev/null || true
 
@@ -232,6 +244,16 @@ if ! write_snapshot "$snapshot"; then
             exit 1
         fi
     fi
+fi
+
+if [ "$t3_thread" = 1 ]; then
+    touch "$fired_marker" 2>/dev/null || true
+    {
+        echo "auto-arm-on-subagent-cap: in-flight subagent returned session-limit sentinel. This is a T3 Code thread, so NO terminal Claude was started."
+        echo "Status snapshot: $snapshot"
+        t3_wake_steps "2 minutes after the reset the Agent result names, 5 hours from now if it names none" "The usage window has reset. Continue from $snapshot"
+    } >&2
+    exit 2
 fi
 
 if [ ! -f "$ARM_BIN" ]; then

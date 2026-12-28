@@ -12,6 +12,7 @@ unset ANTHROPIC_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID
 unset AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CACHE AUTO_ARM_STATE_DIR
 unset AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_MAX_ARM_FAILURES
 unset AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS AUTO_ARM_BIN
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
 export HIMMEL_QUOTA_GAUGE_LEDGER="$TMP/quota-gauge.jsonl"
 
 REAL_LEDGER="${HOME:-}/.himmel/quota-gauge.jsonl"
@@ -1135,6 +1136,38 @@ else
     echo "  FAIL  isolated ledger EMPTY -- write path never exercised (Test 40 vacuous)"
     fail=$((fail+1))
 fi
+
+echo "Test 42: T3 Code thread -- no terminal arm, the thread is told to schedule its own wake"
+S="$TMP/s42"; mkdir -p "$S"
+C="$TMP/c42.json"; write_cache "$C" 99 10
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
+assert_rc "T3 trip blocks once (exit 2)" 2 $?
+assert_file "T3 trip starts no terminal Claude" absent "$ARM_LOG"
+assert_grep "T3 trip names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
+assert_grep "T3 trip gives the reset time" "2026-06-10T13:30:00" "$STDERR_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
+assert_rc "T3 second call in the window passes" 0 $?
+
+echo "Test 43: T3 Code thread, frozen usage cache -- wake wording, no arm"
+S="$TMP/s43"; mkdir -p "$S"
+C="$TMP/c43.json"; write_cache "$C" 10 10
+touch -t 202601010000 "$C"
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 run_hook "$S" "$C"
+assert_rc "T3 wedged cache blocks once (exit 2)" 2 $?
+assert_file "T3 wedged cache starts no terminal Claude" absent "$ARM_LOG"
+assert_grep "T3 wedged cache names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
+assert_grep "T3 wedged cache asks for a wind-down wake" "Do not schedule another wake" "$STDERR_LOG"
+
+echo "Test 44: a timed resume's terminal session with an inherited T3 marker still arms"
+S="$TMP/s44"; mkdir -p "$S"
+C="$TMP/c44.json"; write_cache "$C" 99 10
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code HIMMEL_ARMED_RELAUNCH=1 run_hook "$S" "$C"
+assert_rc "armed relaunch blocks once (exit 2)" 2 $?
+assert_file "armed relaunch arms the terminal resume" present "$ARM_LOG"
+rm -f "$ARM_LOG"
 
 echo
 echo "Results: $pass passed, $fail failed"

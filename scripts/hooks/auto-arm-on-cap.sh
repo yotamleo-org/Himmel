@@ -109,6 +109,18 @@ set -uo pipefail
 
 warn() { echo "auto-arm-on-cap: $*" >&2; }
 
+t3_thread=0
+[ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
+t3_wake_steps() {
+    echo "ACTION REQUIRED, now:"
+    echo "1. Schedule this thread's own wake with T3's scheduled task: load mcp__t3-code__schedule_task (ToolSearch),"
+    echo "   then call it with schedule {\"type\":\"once\",\"runAt\":\"<ISO time, $1>\"}, bindToCurrentThread true and"
+    echo "   prompt \"$2\""
+    echo "   This is the operator's standing auto-resume, so it needs no further yes."
+    echo "2. Write a full handover NOW, finish or park the in-flight step, then end the turn."
+    echo "No such tool here? Say so in the handover. Do not start a terminal Claude."
+}
+
 [ "${AUTO_ARM_DISABLE:-0}" = "1" ] && exit 0
 
 hook_dir=$(cd "$(dirname "$0")" && pwd)
@@ -344,8 +356,13 @@ PY
             echo
             echo "The auto-arm-on-cap hook found the usage cache frozen for ${cache_age}s"
             echo "(escalation bound ${STALE_ESCALATE_AGE}s) across ${stale_count} consecutive"
-            echo "live checks. Utilization was INVISIBLE, so a resume was safety-armed at"
-            echo "${slot_hhmm} (${slot_source}) without waiting for a threshold crossing."
+            if [ "$t3_thread" = 1 ]; then
+                echo "live checks. Utilization was INVISIBLE. This is a T3 Code thread: no terminal resume"
+                echo "was armed, the thread schedules its own wake at ${slot_hhmm} (${slot_source})."
+            else
+                echo "live checks. Utilization was INVISIBLE, so a resume was safety-armed at"
+                echo "${slot_hhmm} (${slot_source}) without waiting for a threshold crossing."
+            fi
             echo
             echo "## Mechanical state at arm time"
             echo
@@ -387,6 +404,20 @@ PY
             warn "MALFUNCTION: cannot write safety snapshot anywhere ($snapshot_dir nor $STATE_DIR)"
             exit 1
         fi
+    fi
+
+    if [ "$t3_thread" = 1 ]; then
+        if ! : > "$stale_marker" 2>/dev/null; then
+            warn "STATUSLINE WEDGED in a T3 thread, but the one-shot marker $stale_marker is UNWRITABLE. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
+            exit 1
+        fi
+        rm -f "$stale_count_file" 2>/dev/null || true
+        {
+            echo "auto-arm-on-cap: STATUSLINE WEDGED — usage cache frozen for ${cache_age}s, usage is INVISIBLE. This is a T3 Code thread, so NO terminal Claude was started."
+            echo "Status snapshot: $snapshot"
+            t3_wake_steps "the next local ${slot_hhmm}" "Safety wake: commit the work in flight, write a short briefing, then stop. Do not schedule another wake. Snapshot: $snapshot"
+        } >&2
+        exit 2
     fi
 
     if [ ! -f "$ARM_BIN" ]; then
@@ -597,7 +628,12 @@ write_snapshot() {
         echo "# Auto-armed resume — usage cap approached"
         echo
         echo "The auto-arm-on-cap hook detected ${window} utilization at ${util}%"
-        echo "(threshold ${limit}%) and armed a resume via arm-resume.sh --time smart."
+        if [ "$t3_thread" = 1 ]; then
+            echo "(threshold ${limit}%). This is a T3 Code thread: no terminal resume was armed,"
+            echo "the thread schedules its own wake."
+        else
+            echo "(threshold ${limit}%) and armed a resume via arm-resume.sh --time smart."
+        fi
         echo "Window resets at: ${resets_display}."
         echo
         echo "## Mechanical state at arm time"
@@ -634,6 +670,17 @@ if ! write_snapshot "$snapshot"; then
             exit 1
         fi
     fi
+fi
+
+if [ "$t3_thread" = 1 ]; then
+    touch "$fired_marker" 2>/dev/null || true
+    rm -f "$failcount_file" 2>/dev/null || true
+    {
+        echo "auto-arm-on-cap: usage ${util}% >= ${limit}% on ${window} — this is a T3 Code thread, so NO terminal Claude was started."
+        echo "Status snapshot: $snapshot"
+        t3_wake_steps "2 minutes after ${_qg_reset:-the reset, 5 hours from now if unknown}" "The usage window has reset. Continue from $snapshot"
+    } >&2
+    exit 2
 fi
 
 if [ ! -f "$ARM_BIN" ]; then
