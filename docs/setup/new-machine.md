@@ -1243,7 +1243,7 @@ what setup/adopt wired (preserving your non-himmel keys); `--skip-settings` keep
 The usage-cap auto-resume (`auto-arm-on-cap` → `arm-resume.sh`) schedules a
 relaunch via the OS scheduler. The watchdog hook is wired above, but the
 *scheduler backend* it relies on must exist or the armed resume silently never
-fires:
+fires. A T3 Code thread arms nothing, so this applies to terminal sessions:
 
 - **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
   (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
