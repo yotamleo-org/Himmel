@@ -266,16 +266,18 @@ update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
+    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ -n "${CODEX_BIN:-}" ]; then
         if [ ! -x "$CODEX_BIN" ]; then
             echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
+            [ ! -d "$cache" ] || upd_left "Codex" "CODEX_BIN set but not executable"
             return 0
         fi
     elif ! command -v codex >/dev/null 2>&1; then
         echo "    skip: codex CLI not on PATH — codex side not provisioned."
+        [ ! -d "$cache" ] || upd_left "Codex" "codex CLI not on PATH"
         return 0
     fi
-    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
         return 0
@@ -295,6 +297,7 @@ update_codex() {
     fi
     if ! bash "$installer"; then
         echo "    warn: codex re-provision failed (non-fatal) — run bash scripts/codex/install-himmel-codex.sh yourself." >&2
+        upd_left "Codex" "re-provision failed"
     fi
     return 0
 }
@@ -1174,12 +1177,26 @@ run_env_migration() {
     echo ""
     echo "==> .env migration"
     out=$(bash "$script" --dry-run --env "$envfile" 2>&1) || rc=$?
+    local full=0 owed
+    if [ "$UPD_FULL" = 1 ] || [ "$UPD_VERBOSE" = 1 ]; then full=1; fi
     case "$rc:$out" in
+        0:*"scrub only: "*)
+            owed=${out#*"scrub only: "}; owed=${owed%% *}
+            STATUS_env_migration="up-to-date"; DETAIL_env_migration="nothing to move; backup cleanup owed"
+            if [ "$full" = 1 ]; then
+                printf '%s\n' "$out" | sed 's/^/    /'
+            else
+                printf '%s\n' "$out" | grep -F 'WARN the quote opened' | sed 's/^/    /'
+                printf '    backup cleanup owed: %s file(s) still hold secret lines — when ready: bash %q -y\n' "$owed" "$script"
+            fi
+            return 0 ;;
         0:*"nothing to move"*)
             case "$out" in
                 *"WARN no keyring backend"*)
                     STATUS_env_migration="incomplete"; DETAIL_env_migration="no unlocked keyring: secrets not moved to a keyring; see the WARN above" ;;
-                *) STATUS_env_migration="up-to-date" ;;
+                *)
+                    STATUS_env_migration="up-to-date"
+                    [ "$full" = 1 ] || out=$(printf '%s\n' "$out" | grep -F 'WARN the quote opened') || return 0 ;;
             esac ;;
         0:*"dry run: nothing written"*)
             STATUS_env_migration="pending"; DETAIL_env_migration="apply: bash scripts/setup/migrate-env.sh -y" ;;
@@ -1458,6 +1475,27 @@ STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
+UPD_LEFT=""
+upd_left() { UPD_LEFT="${UPD_LEFT:+$UPD_LEFT; }$1 ($2)"; }
+
+_note_services() {
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit found="" row status detail
+    for unit in himmel-ui.service luna-mcp.service telegram-bridge.service himmel-bypass-launchd.service; do
+        [ ! -e "$dir/$unit" ] || found="${found:+$found }$unit"
+    done
+    if [ -n "$found" ] && command -v systemctl >/dev/null 2>&1 && ! systemctl --user show-environment >/dev/null 2>&1; then
+        upd_left "services $found" "no user service connection: systemctl --user does not answer"
+    fi
+    [ "$STATUS_codex_setup" != waiting ] || upd_left "Codex" "${DETAIL_codex_setup//$'\n'/ }"
+    for row in "config_ui|$STATUS_config_ui|$DETAIL_config_ui" "luna_mcp|$STATUS_luna_mcp|$DETAIL_luna_mcp" \
+        "telegram|$STATUS_telegram|$DETAIL_telegram" "bypass_daemon|$STATUS_bypass_daemon|$DETAIL_bypass_daemon"; do # t13b-ok: status names only, starts nothing
+        IFS='|' read -r unit status detail <<< "$row"
+        case "$status|$detail" in
+            failed\|*|skipped\|"npm not on PATH"*) upd_left "$unit" "$detail" ;;
+        esac
+    done
+}
+
 UPD_SKIP=""
 UPD_DRIFT_RAN=""
 skipped() { case " $UPD_SKIP " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -1534,6 +1572,8 @@ update_marketplace() {
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     if ! command -v "$claude_bin" >/dev/null 2>&1; then
         STATUS_marketplace="skipped"; DETAIL_marketplace="claude CLI not on PATH"
+        [ ! -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" ] ||
+            upd_left "Claude plugins" "claude CLI not on PATH"
         return 0
     fi
     if [ "$mode" = "check" ]; then
@@ -3828,7 +3868,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
+    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
@@ -4375,6 +4415,7 @@ step t3_providers sync_t3_providers || true
 step harness_links sync_harness_links || true
 step tmp_reap sync_tmp_reap || true
 
+_note_services
 print_status_table
 
 gap_audit_offer_safe() {
@@ -4396,9 +4437,12 @@ if [ "$chain_rc" -ne 0 ]; then
     exit 1
 fi
 
+if [ -z "$UPD_LEFT" ]; then
+    printf '\n==> himmel updated.\n'
+else
+    printf '\n==> himmel update not complete; the last line says what was skipped.\n'
+fi
 cat <<'EOF'
-
-==> himmel updated.
     - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
     - Plugins / slash commands / skills load at session start — RESTART any
       running Claude session to pick them up.
@@ -4422,3 +4466,4 @@ check_codex_hook_trust
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+[ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

@@ -538,6 +538,10 @@ not) and the behaviour and gate-policy keys. Any other key belongs to another
 tool and stays where it is. An update `--check` previews the step and
 `--only env_migration` runs it alone.
 
+With no key to move the step reads `up-to-date` and prints no plan. When backup files still
+hold secret lines it prints one `backup cleanup owed` line naming the command; the update
+never runs that cleanup. `-v` or `--only env_migration` prints the full plan and warnings.
+
 The step is `scripts/setup/migrate-env.sh`;
 `bash ~/himmel/scripts/setup/migrate-env.sh --dry-run` prints the plan
 without the rest of the update. It prints key names only, never values.

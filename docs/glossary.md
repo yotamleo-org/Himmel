@@ -293,7 +293,7 @@ redefining it.
 | AFK | A session left unattended. Overnight mode and arming are two ways to start one. |
 | Subagent | A judge call or an `Agent` dispatch. In the dictionary a subagent cannot spawn another; himmel allows deeper trees under the spawn-depth cap in the environment. |
 | Progressive disclosure | Lean-invoke: a slash command run on demand instead of an always-loaded rule. |
-| Smart zone, attention degradation | Why a worker hands off before its context is full (`internals/worker-context-guard.md`). |
+| Smart zone, attention degradation | No reason of ours to stop a session: it compacts at its provider's point (`internals/worker-context-guard.md`). |
 | Primary source, secondary source | The code and tests are primary. A handover doc or a memory line is secondary. |
 | AX | `internals/context-architecture.md`: what a session sees, what loads always and what loads on demand. |
 | Memory system | `MEMORY.md` plus its topic files. The index routes; it does not store. |

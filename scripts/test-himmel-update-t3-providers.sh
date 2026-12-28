@@ -39,7 +39,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/t3/thread-list.sh"          "$CLONE/scripts/t3/thread-list.sh" \
     && cp "$src_scripts/lib/redact.sh"              "$CLONE/scripts/lib/redact.sh" \
     && cp "$src_scripts/lib/handover-path.sh"       "$CLONE/scripts/lib/handover-path.sh" \
-    && cp "$src_scripts/lib/context-defaults.sh"    "$CLONE/scripts/lib/context-defaults.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
@@ -67,7 +66,7 @@ echo "$TMP/profiles/\$1.json"
 EOF
 chmod +x "$RESOLVER"
 cp "$RESOLVER" "$CLONE/scripts/lanes/profile-settings.sh"
-jq '.profiles = {"alpha": {}, "beta": {}} | .t3ClaudeAutocompact.profiles = ["alpha"]' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
+jq '.profiles = {"alpha": {}, "beta": {}}' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
 
 EMPTY_PROFILES="$TMP/empty-list.sh"
 cat > "$EMPTY_PROFILES" <<'STUB'
@@ -339,28 +338,15 @@ run --only t3_providers
 check_has "no session works any more: updated" "t3_providers *updated" "$OUT"
 check_eq  "with a backup" 1 "$(baks "$T3S")"
 
-echo "handovers in the repo's own folder keep the compaction limit"
-win() { jq -r '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
+echo "a size written before is taken out again"
+win() { jq -r '[.providerInstances.claudeAgent_alpha.environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
 rm -rf "$HOME/.t3"; seed "$T3S"
-mkdir -p "$CLONE/handovers"
+jq '.providerInstances["claudeAgent_worker-impl"] = {driver:"claudeAgent",enabled:true,environment:[{name:"CLAUDE_CODE_AUTO_COMPACT_WINDOW",value:"400000"}]}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
+check_eq  "the old size is planted" 400000 "$(jq -r '.providerInstances["claudeAgent_worker-impl"].environment[0].value' "$T3S")"
 run --only t3_providers
-check_eq  "a folder nobody recorded: no limit added" "" "$(win)"
-printf 'HANDOVER_DIR=\n' > "$CLONE/.env"
-run --only t3_providers
-check_eq  "recorded by the empty HANDOVER_DIR= line: added" 400000 "$(win)"
-touch "$CLONE/handovers/.context-defaults-off"
-run --only t3_providers
-check_eq  "and the switch in that folder removes it" "" "$(win)"
-rm -f "$CLONE/.env" "$CLONE/handovers/.context-defaults-off"
-printf '{"handover":{"mode":"inline"}}\n' > "$HIMMELCTL_CACHE_DIR/install-profile.json"
-run --only t3_providers
-check_eq  "recorded by the installer's answer: added" 400000 "$(win)"
-mkdir -p "$HOME/.claude"
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
-touch "$CLONE/handovers/.context-defaults-off"
-run --only t3_providers
-check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
-rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude/settings.json"
+check_eq  "the instance stays" true "$(jq '.providerInstances | has("claudeAgent_worker-impl")' "$T3S")"
+check_eq  "the old size is gone" 0 "$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
+check_eq  "and a new instance gets none" "" "$(win)"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help
