@@ -872,11 +872,21 @@ _time_only_rearm_args() {
     printf '%s\n' --force --time "${e% *}"
 }
 
+_driftfix_rearm_args() {
+    local bin="${DRIFTFIX_CRONTAB:-crontab}" d r m
+    d=$(_cron_entry_time "$bin" HIMMEL-DriftFix) || return 1
+    r=$(_cron_entry_time "$bin" HIMMEL-ForkResync) || return 1
+    [ "${d#* }" = "*" ] && [ "${r#* }" = "*" ] || return 1
+    m=$(_runner_flag_value "$1/drift-fix.sh" 's/.* --model \([^ ]*\) .*/\1/p') || return 1
+    printf '%s\n' --force --time "${d% *}" --resync-time "${r% *}" --model "$m"
+}
+
 _cadence_rearm_args() {
     local label="$1" bat_dir="$2" flags="$3" f
     case "$label" in
         steering-cull-cadence) _steering_cull_rearm_args "$bat_dir" ;;
         pipeline-cadence) _pipeline_rearm_args "$bat_dir" ;;
+        drift-fix-cadence) _driftfix_rearm_args "$bat_dir" ;;
         qmd-cadence) _time_only_rearm_args "${QMD_CADENCE_CRONTAB:-crontab}" HIMMEL-Qmd-Reindex ;;
         upstream-watch-cadence) _time_only_rearm_args "${UPSTREAMWATCH_CRONTAB:-crontab}" HIMMEL-UpstreamWatch ;;
         graph-choices-cadence) _time_only_rearm_args "${GRAPH_CHOICES_CRONTAB:-crontab}" HIMMEL-GraphChoices ;;
@@ -923,6 +933,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cad
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|scripts/graphify/graph-choices-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|scripts/upstreams/drift-fix-cadence.sh|--force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     return 0
 }
@@ -1368,12 +1379,26 @@ run_env_migration() {
     echo ""
     echo "==> .env migration"
     out=$(bash "$script" --dry-run --env "$envfile" 2>&1) || rc=$?
+    local full=0 owed
+    if [ "$UPD_FULL" = 1 ] || [ "$UPD_VERBOSE" = 1 ]; then full=1; fi
     case "$rc:$out" in
+        0:*"scrub only: "*)
+            owed=${out#*"scrub only: "}; owed=${owed%% *}
+            STATUS_env_migration="up-to-date"; DETAIL_env_migration="nothing to move; backup cleanup owed"
+            if [ "$full" = 1 ]; then
+                printf '%s\n' "$out" | sed 's/^/    /'
+            else
+                printf '%s\n' "$out" | grep -F 'WARN the quote opened' | sed 's/^/    /'
+                printf '    backup cleanup owed: %s file(s) still hold secret lines — when ready: bash %q -y\n' "$owed" "$script"
+            fi
+            return 0 ;;
         0:*"nothing to move"*)
             case "$out" in
                 *"WARN no keyring backend"*)
                     STATUS_env_migration="incomplete"; DETAIL_env_migration="no unlocked keyring: secrets not moved to a keyring; see the WARN above" ;;
-                *) STATUS_env_migration="up-to-date" ;;
+                *)
+                    STATUS_env_migration="up-to-date"
+                    [ "$full" = 1 ] || out=$(printf '%s\n' "$out" | grep -F 'WARN the quote opened') || return 0 ;;
             esac ;;
         0:*"dry run: nothing written"*)
             STATUS_env_migration="pending"; DETAIL_env_migration="apply: bash scripts/setup/migrate-env.sh -y" ;;
@@ -1477,13 +1502,13 @@ sync_t3_providers() {
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
-        [05]:*"home is still stale after refresh"*)
-            STATUS_t3_providers="failed"; DETAIL_t3_providers="a Codex profile home is still stale; see the report above"
+        [05]:*"role skills are still stale after refresh"*)
+            STATUS_t3_providers="failed"; DETAIL_t3_providers="the shared Codex role skills are still stale; see the report above"
             return 1 ;;
-        [05]:*"the home refresh waits, because "*)
-            STATUS_t3_providers="waiting"; DETAIL_t3_providers="a Codex profile home is not refreshed; see the report above" ;;
-        0:*": home refreshed"*"(no change)"*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed stale Codex profile homes" ;;
+        [05]:*"the role skills refresh waits, because "*)
+            STATUS_t3_providers="waiting"; DETAIL_t3_providers="shared Codex role skills are not refreshed; see the report above" ;;
+        0:*"refreshed shared Codex role skills"*"(no change)"*)
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed the shared Codex role skills" ;;
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
