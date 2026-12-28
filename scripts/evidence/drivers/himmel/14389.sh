@@ -30,7 +30,7 @@ printf '%s\n' '{"floor":[],"base":["p-one@himmel","p-two@himmel"],"profiles":{}}
 git init --bare --quiet "$w/upstream.git" || setup "no upstream"
 git init --quiet "$co" || setup "no checkout"
 git -C "$co" add -A || setup "nothing to add"
-git -C "$co" -c user.email=t@t -c user.name=t commit --quiet --no-verify -m scaffold || setup "the commit failed"
+git -C "$co" -c user.email=t -c user.name=t commit --quiet --no-verify -m scaffold || setup "the commit failed"
 git -C "$co" remote add origin "$w/upstream.git"
 branch="$(git -C "$co" rev-parse --abbrev-ref HEAD)"
 git -C "$co" push --quiet -u origin "$branch" >/dev/null 2>&1 || setup "the push to the made-up upstream failed"
