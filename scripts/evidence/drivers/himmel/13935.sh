@@ -14,7 +14,7 @@ w="$(cd -P "$w" && pwd -P)" || fail "no scratch directory"
 mkdir -p "$w/real/bin" "$w/link" "$w/scratch" "$w/jobs" "$w/home" "$w/codex-home"
 cat > "$w/real/bin/codex" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$0" >> "$STARTED"
+printf '%s\t%s\n' "$0" "$1" >> "$STARTED"
 case "${1-}" in
     --version) echo "codex-cli 9.9.9" ;;
     sandbox)
@@ -36,10 +36,12 @@ STARTED="$w/started" HOME="$w/home" CODEX_HOME="$w/codex-home" CODEX_BIN="$w/lin
 echo "exit $rc"
 [ "$rc" -eq 0 ] || fail "the review did not run"
 [ -s "$w/started" ] || fail "no launches recorded"
-real=0 other=0
-while IFS= read -r program; do
+real=0 other=0 reviews=0
+while IFS=$'\t' read -r program subcommand; do
     if [ "$program" = "$w/real/bin/codex" ]; then real=$((real + 1)); else other=$((other + 1)); fi
+    if [ "$subcommand" = exec ]; then reviews=$((reviews + 1)); fi
 done < "$w/started"
-echo "real program $real, other paths $other"
+echo "real program $real, other paths $other, reviews $reviews"
+[ "$reviews" -eq 1 ] || fail "expected one review"
 [ "$real" -gt 0 ] && [ "$other" -eq 0 ] || fail "something started codex through the link"
 echo "EVIDENCE-CLAIM holds"
