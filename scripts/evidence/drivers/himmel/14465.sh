@@ -23,13 +23,13 @@ git init --quiet "$here" || setup "no project"
 printf '{}\n' > "$h/.claude/settings.json"
 
 record() {
-  HOME="$h" bash -c '. "$1/lib/provenance.sh" && shift && prov_record "$@" --scope project --class code --row adopter-scripts --writer adopt.sh' _ "$src" "$@" \
+  HOME="$h" HIMMEL_PROVENANCE_DIR="$w/prov" bash -c'. "$1/lib/provenance.sh" && shift && prov_record "$@" --scope project --class code --row adopter-scripts --writer adopt.sh' _ "$src" "$@" \
     || setup "the install record could not be written"
 }
 run() {
   rc=0
   out="$(cd "$here" && env -u XDG_STATE_HOME HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude" HIMMELCTL_CACHE_DIR="$h/.claude/himmel" \
-      HERMES_HOME="$w/no-hermes" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$src/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null 2>&1)" || rc=$?
+      HERMES_HOME="$w/no-hermes" HIMMEL_PROVENANCE_DIR="$w/prov" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$src/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null 2>&1)" || rc=$?
 }
 
 printf 'x\n' > "$gone/scripts/x.sh"
@@ -41,7 +41,7 @@ echo "with another project's file already gone: rc $rc"
 printf '%s\n' "$out" | grep -q '^Uninstall complete\.' || fail "the uninstall does not say it is complete"
 
 printf 'mine\n' > "$w/before"
-printf 'mine\n.env\n' > "$other/.gitignore"
+printf 'mine\nnode_modules\n' > "$other/.gitignore"
 record replace file "$other/.gitignore" --pre-file "$w/before" --backup --post-file "$other/.gitignore"
 run
 echo "with another project's file still to restore: rc $rc"
@@ -50,6 +50,6 @@ printf '%s\n' "$out" | grep -E 'still to restore|Halted at' | head -n 3
 printf '%s\n' "$out" | grep -qF "run: cd $other && " || fail "the other project's folder is not named with the command"
 printf '%s\n' "$out" | grep -q '^\[8/8\]' || fail "the last step did not run"
 ! printf '%s\n' "$out" | grep -qE 'Halted at|skipped \(halted' || fail "the run halted"
-[ -n "$(find "$h/.himmel/provenance-backups" -type f 2>/dev/null)" ] || fail "the backup of the other project's file is gone"
+[ -n "$(find "$w/prov/provenance-backups" -type f 2>/dev/null)" ] || fail "the backup of the other project's file is gone"
 echo "EVIDENCE-CLAIM holds"
 exit 0
