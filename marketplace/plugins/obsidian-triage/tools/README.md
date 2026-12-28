@@ -19,7 +19,13 @@ Batch tooling for the obsidian-triage plugin. Several flavors:
   stamped `ok` over nothing. Opt-in `--firecrawl-thin` adds the paid firecrawl
   `/v2/scrape` rung (`harvest_skill: firecrawl`; `--firecrawl-budget N`, default 20;
   needs `FIRECRAWL_API_KEY`, opt. `FIRECRAWL_BASE_URL`). Re-screens fetched text
-  for injection. Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`.
+  for injection. From a freshly fetched page, paragraphs that are wholly script or
+  style elements or serialized page state are cut, and so is a docs site's data dump
+  on the last line (`lib/render_data.py`); a page left
+  with at most 80 words, and more cut than left, is a retryable partial. Clips already
+  stored are not changed.
+  Tests: `tests/test-firecrawl-thin.{sh,py}`, `tests/test-harvest-thinness.sh`,
+  `tests/test-scrape-backends.{sh,py}`.
 - **fxtwitter enricher** (`fxtwitter-enrich.mjs`) — **default X path**
   (the fast path for public tweets). Browser-free + auth-free; hits `api.fxtwitter.com`. Handles
   plain tweets, long tweets (`is_note_tweet`), X Articles (Draft.js

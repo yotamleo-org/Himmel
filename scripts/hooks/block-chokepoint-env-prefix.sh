@@ -1411,7 +1411,7 @@ def data: ["cd", "pwd", "echo", "cat", "head", "tail", "wc", "ls", "cut",
   "rm", "rmdir", "chmod", "touch", "ln", "date", "basename", "dirname",
   "realpath", "readlink", "stat", "file", "test", "[", "true", "false",
   "sleep", "tee", "mktemp", "seq", "du", "df", "find", "gh", "shellcheck",
-  "shfmt", "tree"];
+  "shfmt", "tree", "rg"];
 def pyspawn: "subprocess|environ|putenv|unsetenv|system|popen|fork|exec|spawn|Popen|commands\\.|__import__|__dict__|__builtins__|__getattribute__|__subclasses__|__globals__|__class__|__loader__|getattr|attrgetter|methodcaller|getmembers|modules|globals|locals|vars[[:space:]]*\\(|dir[[:space:]]*\\(|eval|compile|\\b(pty|ctypes|cffi|importlib|inspect|marshal|pickle|shelve|runpy|timeit|doctest|pdb|bdb|cProfile|profile|trace|code|codeop|webbrowser)\\b";
 def jsspawn: "child_process|exec|spawn|fork|process(?!\\.(argv|stdout|stderr|exitCode|exit|cwd)\\b)|Bun|Deno|eval|Function|constructor|__proto__|prototype|globalThis|Reflect|Proxy|import[[:space:]]*\\(|worker_threads|\\b(global|this|module|arguments|vm)\\b|require(?![[:space:]]*\\([[:space:]]*[\"'](node:)?(fs|path)[\"'][[:space:]]*\\))";
 def optw: lit and (wv | startswith("-") and . != "-" and . != "--");
@@ -1441,7 +1441,11 @@ def runs_none:
   elif .prog == "gh" then ((.argv[1] // {t: "lit", v: ""}) | lit
     and (wv | isin(["pr", "issue", "run", "api", "repo", "release", "workflow", "search", "label", "status", "cache"])))
     and (.argv[1:] | all(.[]; lit and wv != "--"))
+  elif .prog == "rg" then $rgc == "" and (.argv[1:] | all(.[]; lit and ((.g | not) or (wv | test("^[A-Za-z0-9_./]"))) and ((wv | test("^--(pre|hostname-bin|search-zip)|^-[^-]*z")) | not)))
   else true end;
+def linep: .prog == "sed" and (.argv[1:] | all(.[]; lit)) and ((.argv[1:] | map(wv)) as $w
+  | $w[0] == "-n" and (($w[1] // "") | test("^[0-9]+(,([0-9]+|[$]))?p(;[0-9]+(,([0-9]+|[$]))?p)*$"))
+    and ($w[2:] | all(.[]; startswith("-") | not)));
 def gitro: ["status", "log", "diff", "show", "grep", "ls-files", "ls-tree",
   "rev-parse", "rev-list", "blame", "cat-file", "describe", "shortlog",
   "merge-base", "name-rev", "for-each-ref", "show-ref", "diff-tree",
@@ -1450,7 +1454,7 @@ def rdonly: ["git", "cd", "pwd", "echo", "cat", "head", "tail", "wc", "ls",
   "cut", "tr", "nl", "jq", "grep", "egrep", "fgrep", "diff", "cmp", "comm",
   "paste", "column", "fold", "fmt", "basename", "dirname", "realpath",
   "readlink", "stat", "file", "test", "[", "true", "false", "seq", "du",
-  "df", "date", "sleep", "printf", "shellcheck"];
+  "df", "date", "sleep", "printf", "shellcheck", "rg"];
 def git_ok:
   .argv as $a
   | ({i: 1} | until(($a[.i] == null) or (($a[.i] | wv) | startswith("-") | not);
@@ -1484,7 +1488,7 @@ def hdoc_to_file: ((.redirs // []) | any(.[]; .hdoc)) and ((outs | length) > 0 o
 def carries($vr): ((.argv // []) | any(.[]; (lit | not) or (wv | test($vr))))
   or ((.redirs // []) | any(.[]; .hdoc and (((.text // null) == null) or (.text | test($vr)))));
 def nocarry($vr): [to_entries[] | select(.value | carries($vr)) | .key] as $c
-  | all(to_entries[] | select(.value.prog // "" | isin(["sed", "awk", "gawk", "perl", "ruby"])) | .key;
+  | all(to_entries[] | select(.value.prog // "" | isin(["sed", "awk", "gawk", "perl", "ruby"])) | select(.value | linep | not) | .key;
       . as $r | $c | all(.[]; . == $r));
 def rdpos: (.prog == null)
   or ((.prog | isin(rdonly)) and (.prog != "file"
@@ -1517,7 +1521,7 @@ obf_ast_relief() {
     [ -n "$_TIMEOUT_BIN" ] || return 1
     # shellcheck disable=SC2016 # $1/$2 expand in the child shell
     pos=$("$_TIMEOUT_BIN" --foreground 5 bash -c '. "$1" && bash_ast_positions "$2"' _ "$lib" "$t" 2>/dev/null) || return 1 # swallow-ok: a model error or timeout keeps the deny
-    [ "$(printf '%s' "$pos" | jq -r --arg vr "$vr" --arg hard "$hd" --arg pyi "${PYTHONINSPECT:-}" "$OBF_AST_JQ" 2>/dev/null)" = allow ] # swallow-ok: a jq error is not allow, so the deny stands
+    [ "$(printf '%s' "$pos" | jq -r --arg vr "$vr" --arg hard "$hd" --arg pyi "${PYTHONINSPECT:-}" --arg rgc "${RIPGREP_CONFIG_PATH:-}" "$OBF_AST_JQ" 2>/dev/null)" = allow ] # swallow-ok: a jq error is not allow, so the deny stands
 }
 
 raw_obfuscated() {

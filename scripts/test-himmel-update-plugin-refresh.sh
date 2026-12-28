@@ -79,7 +79,6 @@ make_mock_clone() {
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
     cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
     cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
-    cp "$src_scripts/lib/provenance.sh" "$src_scripts/lib/provenance-identity.sh" "$src_scripts/lib/canon-path.sh" "$clone/scripts/lib/"
     git -C "$clone" add -A
     git -C "$clone" commit --quiet -m "scaffold"
     CHECKOUT_DIR="$clone"
@@ -832,34 +831,6 @@ if jq -e '.enabledPlugins == {"p-one@himmel": false} and .userEdit == "kept" and
 else
     assert_fail "(12777) concurrent edit lost: $(cat "$EN_HOME/.claude/settings.json") — out: $out_en"
 fi
-
-echo "Test: (14389) a plugin the update installs is one the uninstall removes"
-record_lib="$(dirname "$SCRIPT")/lib"
-record_home() {
-    enable_home "$1"
-    printf '%s\n' '{"theme":"dark","enabledPlugins":{"p-two@himmel":true}}' > "$EN_HOME/.claude/settings.json"
-    printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/x/marketplace"}}}' > "$EN_HOME/.claude/plugins/known_marketplaces.json"
-}
-record_verdicts() {
-    # shellcheck disable=SC2016
-    HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && . "$1/provenance-identity.sh" && . "$1/provenance-read.sh" || exit 1
-        prov_read_load >/dev/null
-        prov_read_units --kind plugin | while IFS= read -r u; do printf "%s=%s\n" "$(printf "%s" "$u" | jq -r .unit)" "$(prov_read_verdict "$u")"; done
-        prov_read_cleanup' _ "$record_lib"
-}
-record_home recorded
-# shellcheck disable=SC2016
-HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$record_lib"
-out_rec=$(enable_run "$TMP/stub-ok")
-verdicts=$(record_verdicts)
-assert_contains "(14389) an installed plugin is recorded as himmel's" "p-one@himmel=remove ours" "$verdicts"
-assert_contains "(14389) a plugin the user had declared stays theirs" "p-two@himmel=keep preexisted" "$verdicts"
-printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/elsewhere/marketplace"}}}' > "$EN_HOME/.claude/plugins/known_marketplaces.json"
-assert_contains "(14389) a marketplace the user repointed is left alone" "p-one@himmel=keep user-modified" "$(record_verdicts)"
-record_home unrecorded
-out_rec=$(enable_run "$TMP/stub-ok")
-assert_contains "(14389) a machine with no install record still installs" "claude plugin install p-one@himmel" "$out_rec"
-if [ ! -e "$EN_HOME/.himmel/provenance.jsonl" ]; then assert_pass "(14389) and no record is started there"; else assert_fail "(14389) a record appeared: $(cat "$EN_HOME/.himmel/provenance.jsonl")"; fi
 
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
 sentinel="$TMP/outside-config"

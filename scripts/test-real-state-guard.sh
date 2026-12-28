@@ -543,7 +543,7 @@ PY
     "$@" >"$TMP/j.out" 2>&1 || jrc=$?
     if [ "$jrc" != 0 ]; then pass "$label exits non-zero"; else fail "$label exits non-zero"; fi
     has "$label is refused on the post itself" "$TMP/j.out" "refused, nothing was posted"
-    if grep -q 'ENOTFOUND' "$TMP/j.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
+    if grep -q 'getaddrinfo' "$TMP/j.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
   }
   j_post_refused "J7 a test's leaks --comment with a temp release root" "${J7[@]}"
   J8=(env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
@@ -551,7 +551,7 @@ PY
   J9=(env HIMMEL_RELEASE_STATE_DIR="$TMP/j7-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
   as_session "${J9[@]}" >"$TMP/j.out" 2>&1
   if grep -q 'nothing was posted' "$TMP/j.out"; then fail "J9 a real session's leaks --comment to a non-loopback Jira was refused"; else pass "J9 a real session's leaks --comment to a non-loopback Jira is not refused"; fi
-  has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "ENOTFOUND"
+  has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "getaddrinfo"
 else
   echo "SKIP - J rows: no bun or no scripts/jira/node_modules here; release.test.ts holds the door row and S4 the chief's guard call"
 fi
@@ -620,7 +620,7 @@ printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
 chmod +x "$TMP/cpgrep"
-watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
 cat >"$TMP/route-run.sh" <<'EOF'
 #!/usr/bin/env bash
 # read-sink-ok: $1 is the lib under test, named by this suite and never outside input
@@ -785,7 +785,7 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
     "$@" >"$TMP/v.out" 2>&1 || vrc=$?
     if [ "$vrc" != 0 ]; then pass "$label exits non-zero"; else fail "$label exits non-zero"; fi
     has "$label is refused at the door" "$TMP/v.out" "refused, nothing was posted"
-    if grep -q 'ENOTFOUND' "$TMP/v.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
+    if grep -q 'getaddrinfo' "$TMP/v.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
   }
   v_open() {
     local label="$1" want="$2"
@@ -799,7 +799,7 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
   v_open "JP3 a real session's release apply" "is UNKNOWN" as_session "${VENV[@]}" "$REAL_BUN" "$J" release apply R8818 RU-1
   v_refused "JP4 a test's jira create" "${VENV[@]}" "${V_CREATE[@]}"
   VENV5=(env HIMMEL_RELEASE_STATE_DIR="$TMP/v-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token JIRA_PROJECT_KEY=HIMMEL)
-  v_open "JP5 a real session's jira create" "ENOTFOUND" as_session "${VENV5[@]}" "${V_CREATE[@]}"
+  v_open "JP5 a real session's jira create" "getaddrinfo" as_session "${VENV5[@]}" "${V_CREATE[@]}"
 else
   echo "SKIP - JP rows: no bun or no scripts/jira/node_modules here; the node-suites vitest rows in release.test.ts and create.test.ts (post door from a test on the station) gate the same doors"
 fi

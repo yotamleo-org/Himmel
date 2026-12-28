@@ -158,25 +158,9 @@ function scopeConfigPathToCtx(ctx, fn) {
   }
 }
 
-function loadConfigIfPresent(ctx) {
-  return scopeConfigPathToCtx(ctx, () => {
-    if (!fs.existsSync(lunaConfig.configPath())) return { config: null };
-    try {
-      return { config: lunaConfig.load() };
-    } catch (e) {
-      return { configError: e };
-    }
-  });
-}
-
 function resolveBridgeEnvFilePath(item, ctx) {
   const env = ctx.env || process.env;
   if (nonEmpty(env.TELEGRAM_ENV)) return { path: expandHomeForCtx(env.TELEGRAM_ENV, ctx) };
-  const { config, configError } = loadConfigIfPresent(ctx);
-  if (configError) return { configError };
-  if (config && config.bridge && nonEmpty(config.bridge.envPath)) {
-    return { path: expandHomeForCtx(config.bridge.envPath, ctx) };
-  }
   return { path: resolveConfigFile(item.probe.envFile, ctx) };
 }
 
@@ -706,11 +690,7 @@ function validateAgainstSchema(schema, value, label, errors) {
 }
 
 function probeTelegramAccess(item, ctx) {
-  const resolvedEnvFile = resolveBridgeEnvFilePath(item, ctx);
-  if (resolvedEnvFile.configError) {
-    return { actual: 'degraded', detail: `cannot read luna config: ${resolvedEnvFile.configError.message}` };
-  }
-  const envFilePath = resolvedEnvFile.path;
+  const envFilePath = resolveBridgeEnvFilePath(item, ctx).path;
   let envRaw;
   try {
     envRaw = fs.readFileSync(envFilePath, 'utf8');
@@ -1464,11 +1444,7 @@ function redactToken(text, token) {
 }
 
 function probeTelegramGetMe(item, ctx) {
-  const resolvedEnvFile = resolveBridgeEnvFilePath(item, ctx);
-  if (resolvedEnvFile.configError) {
-    return { actual: 'degraded', detail: `cannot read luna config: ${resolvedEnvFile.configError.message}` };
-  }
-  const envFilePath = resolvedEnvFile.path;
+  const envFilePath = resolveBridgeEnvFilePath(item, ctx).path;
   let envRaw;
   try {
     envRaw = fs.readFileSync(envFilePath, 'utf8');
@@ -1560,14 +1536,9 @@ function probeWhisperReady(item, ctx) {
   const home = env.HOME || os.homedir();
   const dir = env.WHISPER_DIR || path.join(home, '.himmel', 'whisper');
   const defaultBin = 'whisper-cli';
-  const { config, configError } = loadConfigIfPresent(ctx);
-  if (configError) return { actual: 'degraded', detail: `cannot read luna config: ${configError.message}` };
-  const whisperConfig = (config && config.bridge && config.bridge.whisper) || {};
-  const configuredCli = nonEmpty(whisperConfig.cli) ? whisperConfig.cli : null;
-  const configuredModel = nonEmpty(whisperConfig.model) ? path.join(dir, whisperConfig.model) : null;
-  const pinnedCli = env.WHISPER_CLI || configuredCli;
+  const pinnedCli = env.WHISPER_CLI;
   const cli = pinnedCli || whichExecutable(defaultBin, env) || path.join(dir, defaultBin);
-  const model = env.WHISPER_MODEL || configuredModel || path.join(dir, 'ggml-small.bin');
+  const model = env.WHISPER_MODEL || path.join(dir, 'ggml-small.bin');
   const cliCheck = isUsableFile(cli, { execCheck: true });
   if (!cliCheck.ok) {
     return {

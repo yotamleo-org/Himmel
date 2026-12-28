@@ -6,7 +6,7 @@ if [ "${1:-}" != --schema-only ]; then
     export GOTOOLCHAIN=local
     if ! awk -v have="$(cd / && go env GOVERSION 2>/dev/null)" '$1 == "go" { sub(/^go/, "", have); split(have, h, "."); split($2, n, "."); for (i = 1; i <= 3; i++) if (h[i]+0 != n[i]+0) exit !(h[i]+0 > n[i]+0) }' go.mod; then
         image=docker.io/library/golang:1.27.5-alpine
-        podman image exists "$image" 2>/dev/null || { echo "SKIP: Go toolchain unavailable"; exit 0; }
+        podman image exists "$image" 2>/dev/null || { echo "SKIP: Go toolchain unavailable, the core tests did not run"; exec bash ../scripts/himmel/test-controlplane.sh --schema-only; }
         # shellcheck source=scripts/lib/prim.sh
         . ../scripts/lib/prim.sh || exit 1
         scratch="$(tmpdir)" || exit 1
@@ -14,8 +14,8 @@ if [ "${1:-}" != --schema-only ]; then
         podman run --rm --pull=never --network=none "$image" tar -C /usr/local -cf - go | tar -C "$scratch" -xf - || exit 1
         export PATH="$scratch/go/bin:$PATH"
     fi
-    go test -count=1 -v "$@" ./...
-    exit
+    go test -count=1 -v "$@" ./... || exit
+
 fi
 
 python3 -I - internal/store/control/schema.sql <<'PY'
@@ -81,7 +81,6 @@ reject("UPDATE route_admissions SET delegate_claim_nonce='bad'", "CHECK")
 reject("UPDATE route_admissions SET retry_group='other'", "CHECK")
 reject("UPDATE route_steps SET below_pct=101", "CHECK")
 reject("UPDATE quota_caps SET cap_pct=NULL", "NOT NULL")
-# Keep the account and credential partial indexes independently observable.
 q("INSERT INTO provider_accounts VALUES('old','p','sign_in','old','old','removed',1)")
 reject("INSERT INTO account_credentials VALUES('old','p','sign_in',NULL,NULL,NULL,NULL,1)", "UNIQUE")
 reject("INSERT INTO provider_accounts VALUES('d','p','api_key','D','b','active',1)", "UNIQUE")
