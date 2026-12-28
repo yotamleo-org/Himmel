@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# evidence: a session over the usage cap is stopped once, also when the same reset is written another way, and nothing is scheduled; hop prints the command to run and the schedule guard no longer exempts the removed resume script.
+# evidence: a session over the usage cap is stopped once, also when the same reset is written another way, and nothing is scheduled; hop prints the command to run and the schedule guard no longer exempts the removed resume script; the chief restart and the recovery after a computer restart still send the registered T3 chief thread one message, refusing a settled one.
 # verify: feature
 # mutate: scripts/hooks/auto-arm-on-cap.sh::display, key = resets, reset_key(resets)
 # not-shown: a live Claude session and a real scheduler daemon (https://man7.org/linux/man-pages/man1/at.1p.html); claude, at and crontab are stubs here
+# not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the approval through the root helper, and a real computer restart
 set -u
+unset AUTO_ARM_DISABLE AUTO_ARM_SUBAGENT_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS
 
 broke() { echo "EVIDENCE-HARNESS error: $1"; exit 2; }
 
@@ -11,9 +13,10 @@ cd "${EVIDENCE_REPO:-.}" || broke "no checkout"
 tree="$PWD"
 w="$(mktemp -d "${TMPDIR:?}/ev-12959.XXXXXX")" || broke "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/notes/tester" "$w/s1" "$w/s2" "$w/s3" "$w/bin" "$w/user" "$w/cfg" "$w/repo" || broke "folders"
+mkdir -p "$w/notes/tester" "$w/s1" "$w/s2" "$w/bin" "$w/user" "$w/cfg" "$w/repo" || broke "folders"
+: > "$w/calls" || broke "call log"
 for tool in at atq crontab; do
-    printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\nexit 0\n' "$tool" "$w" > "$w/bin/$tool" || broke "stub"
+    printf '#!/bin/sh\necho "%s $*" >> "%s/calls" || exit 1\nexit 0\n' "$tool" "$w" > "$w/bin/$tool" || broke "stub"
 done
 printf '#!/bin/sh\nexit 0\n' > "$w/bin/claude" || broke "stub"
 chmod +x "$w/bin/at" "$w/bin/atq" "$w/bin/crontab" "$w/bin/claude" || broke "stub mode"
@@ -69,8 +72,51 @@ out=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash scripts/handover
 expect removed-script-not-exempt 2 $? "" "$out"
 
 echo "5. the scheduler was only read"
-writes=$(grep -v '^crontab -l' "$w/calls" 2>/dev/null | grep -c . || true)
+[ -r "$w/calls" ] || broke "call log"
+writes=$(grep -v '^crontab -l' "$w/calls" | grep -c . || true)
 expect no-scheduler-write 0 "$writes" "" ""
+
+command -v jq >/dev/null 2>&1 || broke "jq is absent"
+repo="$w/chief"
+mkdir -p "$repo/scripts/t3" "$repo/scripts/handover" "$repo/scripts/telegram" "$w/cp" "$w/root/var/lib/himmel" || broke "folders"
+[ -f scripts/t3/chief-thread.sh ] && cp scripts/t3/chief-thread.sh "$repo/scripts/t3/chief-thread.sh"
+cat > "$repo/scripts/t3/t3-send.sh" <<EOF
+#!/bin/sh
+echo "\$1 \$2" >> "$w/sent"
+if [ -e "$w/settled" ]; then exit 6; fi
+echo "sent \$2 (chief)"
+EOF
+cat > "$repo/scripts/handover/arm-resume.sh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$w/armed"
+EOF
+printf '#!/bin/sh\nexit 0\n' > "$repo/scripts/telegram/restart-bridge.sh"
+printf '#!/bin/sh\nexit 0\n' > "$w/bin/systemctl"
+chmod +x "$w/bin/systemctl" || broke "stub mode"
+printf 'body\n' > "$w/doc.md"
+printf '{"v":1,"chiefs":{"chiefdemo":{"mode":"t3","state":"active","threadId":"thr-chief","doc":"%s"}}}\n' "$w/doc.md" > "$w/cp/chief-target.json"
+printf '{"user":"%s","doc":"%s","repo":"%s","armed_at":1}\n' "$(id -un)" "$w/doc.md" "$repo" > "$w/root/var/lib/himmel/reboot-recover.json"
+one_message() { [ "$(cat "$w/sent" 2>/dev/null)" = "--refuse-settled thr-chief" ] && [ ! -e "$w/armed" ]; }
+
+echo "6. chief-restart sends the chief thread a message"
+env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev1 --operator-user "$(id -un)" --session other \
+    --chief chiefdemo --doc "$w/doc.md" --repo "$repo" >/dev/null 2>&1
+if one_message; then echo "   one message, nothing started"; else bad="$bad restart-not-sent"; fi
+
+echo "7. a settled chief thread is reported, not sent"
+: > "$w/settled"
+out=$(env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev2 --operator-user "$(id -un)" --session other \
+    --chief chiefdemo --doc "$w/doc.md" --repo "$repo" 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ] && grep -qF 'is settled' <<<"$out"; then echo "   refused"; else bad="$bad settled-not-reported"; fi
+rm -f "$w/settled"
+
+echo "8. the recovery after a computer restart sends the same kind of message"
+rm -f "$w/sent" "$w/armed"
+env CP_STATE_DIR="$w/cp" PATH="$w/bin:$PATH" HIMMEL_RECOVER_ROOT="$w/root" HIMMEL_RECOVER_STATE="$w/state" \
+    HIMMEL_RECOVER_T3_PROBE=true HIMMEL_RECOVER_T3_WAIT=1 TELEGRAM_ENV="$w/none" \
+    bash scripts/station-ops/recover.sh >/dev/null 2>&1
+if one_message; then echo "   one message, nothing started"; else bad="$bad recovery-not-sent"; fi
 
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"
