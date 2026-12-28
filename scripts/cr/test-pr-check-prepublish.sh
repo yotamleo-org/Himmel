@@ -5,7 +5,7 @@ set -Euo pipefail
 trap 'exit 1' ERR
 part=a
 if [ "${1:-}" = --part ]; then
-    case "${2:-}" in a | b | left-out) part=$2 ;; *) echo "test-pr-check-prepublish.sh: --part takes a, b or left-out; a is the default, b also runs as test-pr-check-prepublish-b.sh, left-out is only the rows LP of b" >&2; exit 2 ;; esac
+    case "${2:-}" in a | b | c | left-out) part=$2 ;; *) echo "test-pr-check-prepublish.sh: --part takes a, b, c or left-out; a is the default; b, c and left-out also run as test-pr-check-prepublish-b.sh, -c.sh and -d.sh" >&2; exit 2 ;; esac
     shift 2
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -2687,6 +2687,11 @@ PLACE
     pg_verify() { wb_run verify --branch topic --tip "$(git rev-parse HEAD)" --title-file "$title" --body-file "$body"; }
     pg_verified() { pg_verify; [ "$rc" = 0 ]; }
     pg_unverified() { pg_verify; [ "$rc" != 0 ] && [[ "$out" == *"$1"* ]]; }
+    pg_hand() {
+        mkdir -p "${wcert%/*}" && sed -e "s/^head .*/head $head/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/good" > "$wcert" &&
+            printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$head" >> .git/cr-critic-scores.jsonl
+    }
+    pg_left() { wb_check; wb_refused suites "$1" && [[ "$out" == *"no pass from a test machine: ${2:-$far}"* ]] && ! grep -Eq '^(ran|record|replay|doccmd) ' "$LOG"; }
 
     if [ "$part" = b ]; then
     rm -f "$LOG.listed"; pg_change pg1 && sy_yes pg1 "$head" topic - && pg_ok && [ ! -e "$LOG.listed" ] && pg_verified
@@ -2740,10 +2745,6 @@ PLACE
     wb_row "PG10 two open pull requests: refused"
     rm -f "$SY/cache/launch-logs/"*.log && pg_no "launch binding"
     wb_row "PG10 a judge without a logged launch: refused"
-    pg_hand() {
-        mkdir -p "${wcert%/*}" && sed -e "s/^head .*/head $head/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/good" > "$wcert" &&
-            printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$head" >> .git/cr-critic-scores.jsonl
-    }
     pg_change pg11 && pg_hand && pg_unverified "no judge's signed GO names this version"
     wb_row "PG11 a certificate written by hand without a yes: verify refuses"
     pg_change pg11b && sy_yes pg11b "$head" topic - && pg_ok && sy_drop pg11b && pg_unverified "no judge's signed GO names this version"
@@ -2766,7 +2767,6 @@ PLACE
         grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && grep -Fxq "SUITE $far = PASS" "$LOG.verdicts" && grep -Fxq "SUITE $near = CI" "$LOG.verdicts" &&
         pg_verified && pg_ok && [ "$(grep -c '^sent ' "$LOG")" = 1 ] && grep -Fxq "ran boat $far" "$wcert"
     wb_row "PG14 only the suite GitHub leaves out goes to a test machine, once, and the certificate says where"
-    pg_left() { wb_check; wb_refused suites "$1" && [[ "$out" == *"no pass from a test machine: ${2:-$far}"* ]] && ! grep -Eq '^(ran|record|replay|doccmd) ' "$LOG"; }
     for answer in 'red\t1\t1\t-' 'skip\t0\t1\tnot here' 'cut\t-\t1\t-'; do
         pg_change "pg15${answer%%\\*}" && sy_yes pg15 "$head" topic - && PG_ANSWER=$answer pg_left "no pass from a test machine"
         wb_row "PG15 the suite GitHub leaves out comes back ${answer%%\\*}: refused and named"
@@ -2819,7 +2819,7 @@ PLACE
             grep -Fxq "SUITE $hop = SKIP ruled chief decision 2595, $1/judge" "$LOG.verdicts" && rs_still
     }
     rs_no() { wb_check; wb_refused suites "no pass from a test machine: $1 (no ruled skip: " && [[ "$out" == *"$2"* ]] && rs_still; }
-    if [ "$part" = b ]; then
+    if [ "$part" = c ]; then
     export PG_PLACE='' PAR_LIST=$hop GH_LEAVES=$hop
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
@@ -2903,6 +2903,7 @@ PLACE
     wb_row "RN1 GitHub leaves out nothing: certified as before, and no GO is looked for"
     fi
 
+    [ "$part" = left-out ] || exit "$wbad"
     unset GH_LEAVES NO_ANSWER PG_PLACE PAR_LIST
     export REMOTE=1
     lp_setup() {

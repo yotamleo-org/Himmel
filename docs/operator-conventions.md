@@ -100,6 +100,14 @@ All canonically documented: these are the structural gates. Linked, not restated
     retraction, and it burns a paid model call for nothing. Run the panel
     exactly once per head; each fix moves the head, run the next round
     there.
+  - **Rounds are for priority findings only**: Critical or Important as
+    re-derived by likelihood and user impact, or the version's priority pool.
+    Everything else is deferred in the ledger, not looped on, except the
+    Suggestions on a CI trust path below round 4: `defer` refuses those, so they
+    are fixed in a round. Learn, do not
+    grind: a finding class that keeps recurring gets one restructure ticket that
+    removes the class. Full rules:
+    [`docs/internals/review-rounds.md`](internals/review-rounds.md#when-to-spend-a-round).
   - **Machine-generated PRs (dependabot dep-bumps, regenerated-artifact
     PRs) never get a CodeRabbit review.** Don't trigger `@coderabbitai
     review` there. An absent review blocks nothing on any PR,

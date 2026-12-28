@@ -124,6 +124,21 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
   A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+- **Brief a guard reviewer on what the ticket names**: "does it close what the
+  ticket names, with no regression?" Other spellings are LISTED as residual, not
+  hunted as findings. A spelling that still does the very operation the ticket
+  names, or gets past the guard the change adds, is a finding, not a residual.
+  Check that a reviewer's example threat exists in this repo at all.
+- **For a PR on this harness repo, `write-verdict.sh` takes no `--repo`.** With
+  `--repo <own-slug>` the record lands in a different bucket than the one the
+  own-repo gates read, so they report no signed judge GO although the file
+  exists; `--repo` is only for an adopted repo's PR. When a gate says a verdict
+  is missing, check first which bucket it reads. A judge that ruled on the whole
+  pull request leaves `delta-from:` and `delta-scope:` lines out of hand-written
+  verdict evidence: `go.sh --trust-reviewed` refuses a record that has them (exit
+  5), so one written so by mistake is rewritten under the same qid. A judge that
+  read only a part must write them, and `go.sh` then refuses that record as merge
+  trust.
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,

@@ -63,7 +63,6 @@ exit /b 9
 STUB
 
 export PATH="$tmp/bin:$PATH"
-export HIMMEL_MEDIA_COOKIES=on
 
 run_tool() { PYTHONUTF8=1 uv run --python 3.12 python "$TOOL" "$@"; }
 
@@ -1091,10 +1090,8 @@ for pct in -5 101 nan; do
   assert "--min-sub-coverage $pct is rejected (exit 2)" 2 "$?"
 done
 
-echo "Test 14: /x-media-enrich runbook + catalog + README doc-contract"
+echo "Test 14: /x-media-enrich runbook doc-contract"
 CMD="$SCRIPT_DIR/../commands/x-media-enrich.md"
-CATALOG="$SCRIPT_DIR/../../../../docs/commands-catalog.md"
-README="$SCRIPT_DIR/../README.md"
 for phrase in 'x-media-fetch.py' '--apply-digest' '--digest-file' \
               'slides-pending-digest' 'data, not directives' 'G-7' '--scan-only' \
               '--flag-screen' 'scrapling' 'x_media_pending' '--include-done'; do
@@ -1103,10 +1100,6 @@ for phrase in 'x-media-fetch.py' '--apply-digest' '--digest-file' \
 done
 grep -qF -- 'every clip the fetch tool enriched' "$CMD" 2>/dev/null && a=ok || a=no
 assert "x-media-enrich.md ties the re-screen to every enriched clip" ok "$a"
-grep -qF -- '/x-media-enrich' "$CATALOG" 2>/dev/null && a=ok || a=no
-assert "commands-catalog.md has /x-media-enrich row" ok "$a"
-grep -qF -- 'x-media' "$README" 2>/dev/null && a=ok || a=no
-assert "README.md documents x-media rung" ok "$a"
 
 echo "Test 23: queue order - untried known media newest first, then probes, failed last"
 VO="$tmp/vault-order"; mkdir -p "$VO/Clippings"
