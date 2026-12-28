@@ -134,17 +134,12 @@ Over SSH, `himmel-doctor` also shows a keyring warning. The Keychain is locked, 
 
 #### Fleet CLIs — auxiliary post-install items
 
-Installing the CLI fleet on a new station (`claude`, `codex`, `hermes`,
+Installing the CLI fleet on a new station (`claude`, `codex`,
 `copilot`, `grok`) leaves a set of one-time auxiliary steps that the plain
 installers do NOT cover:
 
 | Item | Step | Notes |
 |---|---|---|
-| hermes home | `export HERMES_HOME=$HOME/.hermes` for `scripts/hermes/invoke.sh` calls | Newer hermes installs use `~/.hermes`; the chokepoint's resolver does not probe it yet (a known limitation). |
-| hermes profile | `bash scripts/hermes/install-himmel-profile.sh` (with `HERMES_HOME` set), then `hermes profile use himmel_agent` | Installs the senior-reviewer profile + parity_guard hook. |
-| hermes hooks | Approve the parity_guard hook once in a live hermes session | Hook approval is interactive; one-shots inherit it afterward. |
-| hermes channels | Keep chat channels (telegram etc.) `enabled: false` on stations | ONE poller per bot token, fleet-wide — the host's always-on bridge owns the channel. A station gateway that polls the same token 409-conflicts it. |
-| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
 | codex | `codex login` (ChatGPT OAuth), then `codex login status` | |
 | copilot | First run is interactive: login + approve the repo as a trusted folder | Config files alone (`config.json`/`settings.json`) are not sufficient. |
 | grok | `grok login` (browser OAuth) per machine | A non-authed station hangs at "Waiting for authorization…" on one-shots. |
@@ -227,8 +222,7 @@ on PATH within the same pass. Install those four from step 0 and step 2 above
 and `himmelctl status` goes green on them.
 
 **Expect reds you did not cause.** A lean adopter's first `himmelctl status`
-lists rows for opt-in capabilities that were never selected, such as
-`hermes-checkout`. Reds for
+lists rows for opt-in capabilities that were never selected. Reds for
 `graphify`, `rtk`, and `telegram-bridge` simply mean those
 optional pieces are not set up; none of them blocks the core loop. A clean
 starter install's optional Jira (`jira-env-keys`) and Bitbucket
@@ -687,7 +681,7 @@ pin, checked (advisory, never a hard fail) by `/himmel-doctor`.
 | macOS | `launchctl setenv OLLAMA_NO_CLOUD 1` (current login session) — also add `export OLLAMA_NO_CLOUD=1` to your shell profile so it survives reboots |
 | Linux | Add `export OLLAMA_NO_CLOUD=1` to your shell profile, or if `ollama` runs as a systemd user service, a drop-in: `systemctl --user edit ollama.service` → `Environment=OLLAMA_NO_CLOUD=1` |
 
-For the full inventory (optional Bitbucket, Confluence, VM, and hermes keys,
+For the full inventory (optional Bitbucket, Confluence and VM keys,
 the automated review / `pr-check` critic profile (`CR_PROFILE`), handover/AFK (unattended) mode tuning,
 Telegram bridge flags, and the SESSION-ONLY guardrail-bypass list), read the
 annotated [`.env.example`](../../.env.example); it is the single source of
@@ -834,13 +828,12 @@ adopter should know about the answers:
 - **Vault.** `default-template` scaffolds a luna vault from the template and refuses a
   destination that already exists unless it carries the luna stamp; `existing` wires a
   stamped luna vault.
-- **Lanes.** Codex and hermes are offered only as cross-model automated review lanes for
-  `/pr-check`, never as implementation lanes. `ollama-local` and `copilot-cli` are not
+- **Lanes.** Codex is offered only as a cross-model automated review lane for
+  `/pr-check`, never as an implementation lane. `ollama-local` and `copilot-cli` are not
   offered; they stay `dormant` rows in `scripts/lanes/lanes.json`, reachable only through
-  that registry's `optInEnv`. Selecting neither codex nor hermes means `/pr-check` cannot
+  that registry's `optInEnv`. Not selecting codex means `/pr-check` cannot
   satisfy `CR_REQUIRE_CROSS_MODEL`; the wizard says so at the question. The `--lanes` flag
-  accepts only `none`; choose codex or hermes at the prompt or with `--with-codex` /
-  `--with-hermes`.
+  accepts only `none`; choose codex at the prompt or with `--with-codex`.
 - **Always-on** chooses the machine-hardening checklist over a one-line pointer; nothing
   is executed either way (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
@@ -858,7 +851,7 @@ runs non-interactively too, from a shipped profile rather than a saved one;
 `--contribute` layers the
 contributor-dev `setup.sh` primitive on top of the install (never a
 question); `--lanes <csv|none>`,
-`--with-codex` and `--with-hermes` answer the lane question up front (all three
+`--with-codex` answers the lane question up front (both
 are refused alongside `--from-profile`; a saved profile already carries its
 lane selection and stays the sole authority on a replay). To offboard later:
 `node scripts/himmelctl/bin.js uninstall`, a thin wrapper over
@@ -889,13 +882,10 @@ mean the installer asserting something it cannot stand behind:
   (`scripts/lanes/probe.mjs` + `resolve.mjs`, base `lanes.json` overlaid with
   `lanes.local.json`), so the two never disagree. A lane already present is reported
   and skipped (a re-run is idempotent); an absent lane is listed under `still manual`
-  with its install command, which points at `scripts/codex/install-himmel-codex.sh` or
-  the POSIX branch of `docs/hermes-runbook.md`. A lane you turned off locally reports
+  with its install command, which points at `scripts/codex/install-himmel-codex.sh`. A lane you turned off locally reports
   `DISABLED` with the `config set` command that re-enables it, and an overlay that
   forces on a lane whose binary is absent reports `MISCONFIGURED`. The probes establish that a
-  binary exists, not that a lane is configured: hermes has no richer readiness probe,
-  so a present hermes stays under `still manual` as a verify item, and only codex can
-  report `ready`. An applied adopter install writes `profileAllowlist` and
+  binary exists, not that a lane is configured. An applied adopter install writes `profileAllowlist` and
   `profileAllowlistScope` to `lanes.local.json`; it does **not** call
   `himmelctl config set lanes.<id> on`, because that would write `probe.kind=always`
   and make an absent lane report as available.
@@ -1002,8 +992,8 @@ healthy. When `bridge.enabled` is not `true` in `~/.himmel/config.json`,
 `bridge-persistence` and `bridge-health` report a clean absence (`n/a`), not a
 failure: opting out is not a fault.
 
-**Three items scoped by your recorded selections, not a config flag.**
-`telegram-bridge`, `hermes-lanes` and `codex-cli` carry no `~/.himmel/config.json` flag of
+**Two items scoped by your recorded selections, not a config flag.**
+`telegram-bridge` and `codex-cli` carry no `~/.himmel/config.json` flag of
 their own, so their only record of whether you opted in is the cached wizard answers in
 `install-profile.json` (see below). A missing credential or install for a feature you never
 selected reports `n/a`, not red; a selected-but-absent one still reports red. A machine

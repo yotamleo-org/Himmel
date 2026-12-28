@@ -172,7 +172,6 @@ docs/internals/lane-calibration.md	**Known stale rows.** The `[1m]` suffix table
 docs/internals/lane-calibration.md	`anthropic/claude-haiku-4.5` stays selectable via `OPENROUTER_HAIKU`. Haiku 4.5 retirement is "not sooner than 2026-10-15" (no notice yet).
 docs/internals/lane-calibration.md	vs. ruled, and the gpt-5.5 conflict on three of the five); this table only
 docs/internals/lane-calibration.md	· [GPT-6 and GPT-6.1 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra#prompting-best-practices)
-docs/internals/lane-calibration.md	  qwen3coder/gptoss/kimi were dropped for noise/errors) — that reversal wants
 docs/internals/lane-calibration.md	to one default. Raise effort before raising model tier: Fable-5 `low` ≈
 docs/internals/lane-calibration.md	Opus 5.5 at `medium` (its default; Opus 5 defaulted to `high`) matches or beats
 docs/internals/lane-calibration.md	Opus 5 at `high` on coding and knowledge work, `low` comes close on several
@@ -208,16 +207,6 @@ docs/internals/worker-spawn-matrix.md	write (`pwsh Set-Content`) went through �
 docs/internals/enforcement.md	> **Platform tier:** Windows is dropped: no Windows host is
 docs/internals/enforcement.md	> supported or tested. A Windows, PowerShell or Git Bash note below describes
 docs/internals/enforcement.md	`fedora`, `arch`, `wsl`, `posix`, `gitbash`, `git-bash`, `powershell`,
-docs/internals/lane-calibration.md	| `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
-docs/internals/lane-calibration.md	## The hermes `himmel_agent` default and the ox-alpha record
-docs/internals/lane-calibration.md	when the temporary ox-alpha trial ended. Hermes-routed critics did not ride the
-docs/internals/lane-calibration.md	From 2026-08-22 the default was `stealth/ox-alpha` (provider `nous`,
-docs/internals/lane-calibration.md	it was `gpt-5.6-sol`. Per the lane-adoption rule (profile + tailor per lane; a
-docs/internals/lane-calibration.md	codex-tuned 240s budget once starved the GLM lane), it was measured rather than
-docs/internals/lane-calibration.md	describe ox-alpha, not `gpt-6.1-sol`.
-docs/internals/lane-calibration.md	  900000 stays the declared operating window on that basis, unchanged — it was already an operator ruling/measurement before ox-alpha, and these probes establish ACCEPTANCE at that size, not a verified usable window.
-docs/internals/lane-calibration.md	- **Expired.** ox-alpha's trial ended on 2026-10-04 and the profile default
-docs/internals/lane-calibration.md	  this repo pins ox-alpha by name, which is deliberate.
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
 docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
@@ -260,7 +249,7 @@ docs/internals/lane-parity.md	**GLM-engine write-fence vs the retired GLM tail o
 docs/internals/lane-parity.md	the retired GLM tail of `block-worker-write-fence.sh`. So an MCP tool call invokes the guard and is
 docs/internals/lane-parity.md	| `block-rogue-claude-schedule` | `TERMINAL_DESTRUCTIVE` blocks `schtasks` (and `taskkill`/`shutdown`/`reg`/`shutdown`), the scheduler-mutation class that arms a rogue `claude` schedule. The claude-CLI-specific System32-cwd anti-trap is a launch-path check with no hermes analog -- hermes does not arm the `claude` CLI. | `present` (scheduler vector fenced; the System32-cwd trap is `n/a-for-runtime`) |
 docs/internals/lane-parity.md	| write-authority / external-write-fence (cross-lane dimension) | The engine-gated write-fence landed: `terminal_external_write_reason` refuses `git push` (plain, not just `--force`), git remote-URL / `config ...url` rewrite, `gh` PR-mutations (carve-out: `gh issue *` + `gh pr view/diff/checks/status/list` + `gh run view/list/watch`), and network CLIs (`curl`/`wget`/`iwr`/`irm`). `_external_writes_allowed()` is fail-closed: refused unless `HERMES_EXTERNAL_WRITES_OK=1` AND no `api.z.ai` / `HERMES_ENGINE=glm*` untrusted signal. Proved by `test-parity-guard.sh` (push / remote-url / `gh pr create` / `curl` refused; carve-outs + trust opt-in allowed; z.ai + `HERMES_ENGINE=glm` override the opt-in). | `present` |
-docs/internals/lane-parity.md	> dormancy status for impl lanes (hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
+docs/internals/lane-parity.md	> dormancy status for impl lanes (codex-exec is dormant; the GLM and hermes-oneshot lanes were removed) lives in `scripts/lanes/lanes.json` /
 docs/internals/lane-parity.md	**GLM (removed).** The GLM lane was reachable by three paths, each proven
 docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `parity_guard` push/PR fence -- `tested:scripts/hermes/test-parity-guard.sh` (write-fence; the CC hook does NOT fire under hermes, parity_guard is the sole fence). The other deny-guards are enforced by parity_guard too (all `present`). |
 docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `AGENTS.md (loaded)` (`tested:scripts/hermes/test-agents-reach.sh`) | `tested:scripts/hermes/test-parity-guard.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
@@ -287,12 +276,10 @@ docs/internals/lane-calibration.md	  Claude subscription, changing effort mid-se
 docs/internals/lane-calibration.md	| codex gpt-6.1-sol | 14/14 | not priceable (see below) | 11.8 | 112 | 10 | 4.43 / 4.86 / 3.71 / 4.00 |
 docs/internals/lane-calibration.md	| `fable[1m]` (alias) | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
 docs/internals/lane-calibration.md	Fable 5.1 and Anthropic's Fable 5.1 prompting guide's instruction to re-run
-docs/internals/lane-calibration.md	`gpt-6.1-sol` (provider `openai-codex`) again since 2026-10-04,
 docs/internals/lane-calibration.md	  `gpt-6.1-sol` slug, so its `cost_usd` ($0.14-$0.96 per run) is not a bill. The
 docs/internals/lane-calibration.md	`gpt-6.2-sol`, or set `models.gpt`, to use Sol. Use the same brief structure for GPT-6.1 and
 docs/internals/lane-calibration.md	### Lane-fit eval: Haiku 5.5 vs Sonnet 5.5 vs codex gpt-6.1-sol (2026-10-08)
 docs/internals/lane-calibration.md	| `--model claude-fable-5-1` (plain) | 1000000 |
-docs/internals/lane-calibration.md	  moved back to `gpt-6.1-sol`; the numbers above expired with it. Nothing in
 docs/internals/lane-calibration.md	  on Fable 5.1 and later, Opus 5.5, Sonnet 5.5 and Haiku 5.5 with an API key or a
 docs/internals/lane-calibration.md	over a level tuned on Fable 5.1. The `fable` lane's sweep is still open; see
 docs/internals/lane-calibration.md	plain-launch table below were measured on Fable 5.1. Fable 5.2's rows are
@@ -306,7 +293,6 @@ docs/internals/safeguard-false-positives.md	Lean-invoke reference: three named m
 docs/internals/usage-records.md	A model with no price row is never priced as another model: a `gpt-6.1-sol` call is
 docs/operator-conventions.md	- **Name "mannered prose" as an anti-pattern.** Anthropic's Fable 5.1
 docs/setup/new-machine.md	first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
-docs/setup/new-machine.md	| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
 docs/tool-adoption/rubric.md	Claude tier, a GPT release such as GPT-6.1 Sol) can flip it: a terse-output
 docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6.1-sol | ticket 4940 |

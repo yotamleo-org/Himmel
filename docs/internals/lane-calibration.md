@@ -151,9 +151,7 @@ first-turn tokens against `contextBudget: 45000`, below the unleaned
 profile's value is deny-by-default correctness (no ambient full `~/.claude`
 plugin/MCP surface leaking into an unattended bridge run), not a token cut.
 Only the bridge entry point is wired; `scripts/telegram/auto-action.{ts,sh}`
-never spawns `claude` itself (it shells out to `hermes`), and the hermes
-gateway has no plugin-profile seam at all — both are out of scope until one
-exists to wire.
+never spawns `claude` itself, so it is out of scope.
 
 `--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the three warn-only
 SessionStart hooks (graphify freshness, qmd staleness, where-are-we) for that
@@ -520,7 +518,7 @@ final report instead of spending a Claude wrapper agent on polling.
 
 **v1 lane scope (operator ruling 34, 2026-09-01):** the
 `himmelctl install` wizard ships Claude tiers as the ONLY implementation
-lanes; `codex`/`hermes` are offered ONLY as cross-model automated review lanes for
+lanes; `codex` is offered ONLY as a cross-model automated review lane for
 `/pr-check`, never as implementation lanes. `ollama-local` and `copilot-cli`
 are dormant in v1 (below, `dormant.optInEnv`) — the wizard no longer offers,
 selects, or probes either; an operator who wants them sets the registry's
@@ -533,10 +531,8 @@ rows below use.
 | Lane (`lanes.json` id) | Class | Default effort convention | Cost-optimal context window | Quota | Calibration status |
 |---|---|---|---|---|---|
 | `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-| `hermes-critics` — hermes free critics (scripts/cr/hermes-critic.sh) | critic | — (critic pass, not effort-tiered) | unverified/varies | none (dashboard-omitted) | calibrated — model is PINNED to gpt-6.2-sol via `critics.json`; the `himmel_agent` profile supplies a separate default for `hermes-oneshot`; not yet wired into the `/pr-check` gate |
-| `codex` (paid, via hermes) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.2-sol via `critics.json` — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
+| `codex` (paid) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.2-sol via `critics.json` — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
-| `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
 | `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with Codex's own window | codex | calibrated |
 | `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
 | `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
@@ -724,72 +720,6 @@ is `proposed` until it has a recorded run.
 - Prompt it as Grok: numbered imperatives and a citation re-check. The full
   per-family contract and the option matrix are in
   `docs/internals/prompting-by-family.md`.
-
-## The hermes `himmel_agent` default and the ox-alpha record
-
-The `hermes-oneshot` lane takes its model from the `himmel_agent` hermes
-profile's default rather than from a pin in this repo. That default is
-`gpt-6.1-sol` (provider `openai-codex`) again since 2026-10-04,
-when the temporary ox-alpha trial ended. Hermes-routed critics did not ride the
-profile default: the retired `hermes-critic.sh` pinned the `scripts/cr/critics.json` codex
-model (`gpt-6.2-sol`); that script and its `HERMES_CRITIC_MODEL` override were removed (historical).
-
-From 2026-08-22 the default was `stealth/ox-alpha` (provider `nous`,
-`https://inference-api.nousresearch.com/v1`), free and front-tier; before that
-it was `gpt-5.6-sol`. Per the lane-adoption rule (profile + tailor per lane; a
-codex-tuned 240s budget once starved the GLM lane), it was measured rather than
-assumed. The record below is that measurement, kept as history: its numbers
-describe ox-alpha, not `gpt-6.1-sol`.
-
-Measured 2026-08-22 on this machine, `scripts/hermes/invoke.sh --profile
-himmel_agent`:
-
-| Axis | Result |
-|---|---|
-| Small prompt (~1.0 KB) — 3 runs | 12.4 / 12.7 / 14.7 s — **p50 12.7s, p95 14.7s** |
-| CR-sized prompt (~45 KB real diff) — 2 runs | 58.8 / 64.9 s |
-| Context accept probes (synthetic, ~4 chars/token) | 300K OK (43.0s), 600K OK (49.1s), **900K accepted (35.5s)** — no rejection, no `context_length_exceeded` at any size; acceptance only, see the caveat below |
-| JSON-verdict reliability (retired `scripts/cr/hermes-critic.sh --model ""`, historical) — 3 runs | **3/3** valid fail-closed verdicts, rc=0, full key set; 108.2 / 57.3 / 82.8 s — **p95 108.2s** |
-| Tool-call behaviour under the profile SOUL | correct — `--toolsets coding`, listed `scripts/cr` and answered `COUNT=50`, exactly matching `ls -1 \| wc -l`; 29.3s; no refusal or format quirk |
-
-Notes a future reader needs:
-
-- **A 900K acceptance does not prove the model attended to every token.** The 900K probe returned
-  *faster* than the 600K one, which is what compaction upstream of the model
-  looks like. `context.overflow` for this lane is already `compact-continue`;
-  900000 stays the declared operating window on that basis, unchanged — it was already an operator ruling/measurement before ox-alpha, and these probes establish ACCEPTANCE at that size, not a verified usable window.
-- **Turns compacted by `compact-continue` lose their thinking** (preserved-thinking change; reported by the ticket, not independently verified) — no thinking blocks survive compaction, so later turns may re-think that work at token cost.
-- **`--toolsets fs` is not a hermes toolset** — it exits 2 in ~1s with
-  `ignoring unknown --toolsets entries: fs`. Use `coding`.
-- **Recommended `CRITIC_TIMEOUT_SECS` for a hermes critic row: 180s**
-  (p95 108.2s x 1.5 = 162, rounded up). That is well under the shared
-  codex-tuned 240s default, so a hermes row must set its own `timeout_secs`
-  to get the benefit — inheriting 240s is not wrong, only
-  loose. The 108.2s p95 run overlapped a concurrent 900K context probe; the
-  two clean runs were 57.3s and 82.8s, so 180s carries real margin.
-- **No hermes row exists in `scripts/cr/critics.json`** (the panel is
-  `codex`, `claude` and `coderabbit`), so there is no timeout value to correct
-  here, and adding one is NOT a config-only change. `critic-panel.sh`'s per-member reviewer, `critic-first-pass.sh`,
-  hard-requires `--model` (`exit 2` on empty), so a row deferring to the
-  profile default (`model: ""`, the whole point of #1811) needs a
-  real code change there first. Separately, a live free-tier panel row would
-  silently reverse the operator decision recorded in
-  `pr-check.md` ("paid-by-default — free lane removed deliberately" after
-  qwen3coder/gptoss/kimi were dropped for noise/errors) — that reversal wants
-  its own explicit sign-off, not a side effect of a lanes.json/docs pass.
-  Tracked as a planned follow-up (agreed-rate data for the eventual promotion
-  call needs this wired in first; until then `/cr-scores` has nothing to
-  report for hermes — the retired `hermes-critic.sh` was never invoked by a live
-  `/pr-check` path, and is now removed).
-- **The critic pin is what routes a critic.** The retired `hermes-critic.sh` (removed; historical) passed no
-  `-p`, so it ran under whichever profile hermes had active, but it pinned the
-  model from `critics.json`; switching the active profile no longer changes
-  the critic's model. The doctor no longer compares the hermes profile
-  default with `lanes.json`: check C21 was retired with the other hermes
-  checks.
-- **Expired.** ox-alpha's trial ended on 2026-10-04 and the profile default
-  moved back to `gpt-6.1-sol`; the numbers above expired with it. Nothing in
-  this repo pins ox-alpha by name, which is deliberate.
 
 ## Effort calibration
 
@@ -1351,7 +1281,7 @@ fallback to the full set) and the profile is picked from the role:
 | `arm-resume.sh`, `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh`; `--profile <name>` overrides (arm-resume) |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
-| `generate-morning-briefing.sh --llm`, `cr/hermes-critic.sh` (removed; historical) | `bare` (floor plugins only) |
+| `generate-morning-briefing.sh --llm` | `bare` (floor plugins only) |
 
 `role-profile.sh` precedence: explicit `profile:` line, then chief doc, then a
 doc carrying a `RETASK token` or `your RETASK nonce is` (`worker-impl`), else `user`. Sites that deliberately

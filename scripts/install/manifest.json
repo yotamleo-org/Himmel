@@ -211,26 +211,6 @@
       "provenance": { "kinds": ["file"] }
     },
     {
-      "id": "hermes-checkout",
-      "kind": "dep",
-      "scopes": ["user"],
-      "profiles": ["core", "all"],
-      "deps": [],
-      "probe": { "type": "cmd:hermes_checkout" },
-      "removable": "full-offboard-only",
-      "offboard": "advise"
-    },
-    {
-      "id": "hermes-lanes",
-      "kind": "lane",
-      "scopes": ["user"],
-      "profiles": ["core", "all"],
-      "deps": ["hermes-checkout"],
-      "probe": { "type": "cmd:has_hermes", "resolver": "scripts/lib/resolve-hermes-py.sh" },
-      "removable": "full-offboard-only",
-      "provenance": { "kinds": ["tool"] }
-    },
-    {
       "id": "telegram-bridge",
       "kind": "lane",
       "scopes": ["user"],

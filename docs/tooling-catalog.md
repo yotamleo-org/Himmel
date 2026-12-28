@@ -1023,7 +1023,6 @@ wrong (not on PATH) or bypasses the wrapper's guards (hook-blocked).
 | Lane (`lanes.json` id) | Dispatch — never call the bare binary/underlying CLI directly where a sanctioned script is named |
 |---|---|
 | GitHub Copilot CLI (`copilot-cli`) | `bash scripts/copilot/dispatch-copilot.sh --worktree <wt> <args>` — enforces allow-list passthrough, worktree containment, granular grants |
-| hermes one-shot (`hermes-oneshot`) | `bash scripts/hermes/dispatch-trusted.sh <args>` (trusted-engine writes) or `scripts/hermes/invoke.sh` (untrusted default `todo` toolset) — the CR critic panel no longer routes through hermes (the codex critic row runs `scripts/codex/dispatch-codex-exec.sh` review mode); see the CR Scripts section below |
 | codex CLI sandbox (`codex-exec`) | `bash scripts/codex/dispatch-codex-exec.sh --worktree <wt> [--stdin-brief] <args>` — ACL preflight fail-closed, model from the codex critic in `scripts/cr/critics.json` (explicit override wins), bounded one-byte stdout presence tracking; stdin defaults to `/dev/null`, only explicit `--stdin-brief` passes a caller-supplied brief through (after optional `--shared-branch <branch>`, before codex args) |
 | Antigravity T3 thread (`antigravity-t3`) | T3 Code thread with the Antigravity provider; guarded `.agents/hooks.json` surface; select model and `thought_level` explicitly; no headless dispatch block |
 | Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
@@ -1169,7 +1168,7 @@ optional fields so a verdict lands on the right credential —
 (so a half-configured pair reports `unconfigured` naming its sibling instead
 of blaming the wrong one). 3 of the 11 entries carry `sources`, 5 carry
 `pairedWith`. `feature` is a closed enum —
-`core|vault|cadence|bridge|whisper|lane:codex|lane:hermes`
+`core|vault|cadence|bridge|whisper|lane:codex`
 (`scripts/himmelctl/lib/adopter-profile.js`'s `FEATURE_IDS`, mirrored in
 `scripts/lib/gen-secrets-doc.mjs`) — naming which recorded wizard selection
 the secret belongs to: 5 entries are `vault`, the two Jira entries are
@@ -1800,16 +1799,7 @@ at startup), and prints
 than the pinned max). Suggestions only — never edits any registry file.
 Flags for hermetic testing: `--catalog-file`, `--endpoints-dir`,
 `--state-dir`, `--registry`, `--no-probe`. Test:
-`scripts/openrouter/test-free-watch.sh`. Pattern-parity with
-`alibaba-probe-once`; relates to the critic rotation.
-
-## Alibaba quota-gauge monitoring key (`scripts/alibaba/create-monitoring-key.ts`)
-
-One-shot bootstrap that derives a SCOPED, read-only monitoring key
-(`CloudMonitorReadOnlyAccess`) from the operator's master Alibaba AK/SK, so
-`quota-gauge-alibaba.ts` / `alibaba-probe-once.ts` never hold account-level
-credentials. Idempotent; run with `bun scripts/alibaba/create-monitoring-key.ts`.
-Rerun it on monitoring-key rotation — never reuse the master pair for polling.
+`scripts/openrouter/test-free-watch.sh`. Relates to the critic rotation.
 
 ## Colab MCP stdio bridge (`scripts/colab/colab-mcp-stdio.py`)
 

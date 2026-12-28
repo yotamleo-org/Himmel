@@ -628,8 +628,8 @@ headless run whose every tool call is denied can retry indefinitely,
 burning the subscription usage budget silently with no verdict (found by an audit).
 himmel bounds this at its own sanctioned script rather than upstream: `invoke.sh`
 (the single shell-out point, `scripts/hermes/invoke.sh`) wraps every one-shot
-in a hard wall-clock timebox (`HERMES_INVOKE_TIMEOUT`, default 1800s, matching
-the `hermes-oneshot` lane's `timeoutSeconds`) and kills the process TREE on
+in a hard wall-clock timebox (`HERMES_INVOKE_TIMEOUT`, default 1800s)
+and kills the process TREE on
 expiry (rc 124), mirroring `dispatch-codex-exec.sh`'s watchdog.
 Layered on top, `parity_guard.py` counts identical (same tool + args hash)
 denies in a row and, at the Nth (`PARITY_GUARD_DENY_ESCALATE_N`, default 3),

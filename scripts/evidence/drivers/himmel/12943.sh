@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the CR critic launcher skips an unknown provider with exit 5 naming it instead of routing it to hermes, and the panel --check reports a row with no launcher dead without running hermes
+# evidence: himmelctl no longer offers Hermes: with an old saved profile, status, ensure and config set of the retired names exit 0 printing nothing, and status and --with-hermes name no Hermes and run none; the review launchers still skip an unknown provider
 # verify: fix
-# mutate: scripts/cr/critic-first-pass.sh::unknown provider '$provider' - no launcher for it
+# mutate: scripts/himmelctl/bin.js::args.items = args.items.filter((id) => RETIRED_ITEM_IDS.indexOf(id) === -1);
 set -u
 # not-shown: a live codex, claude or gemini launch and the floor-alert label (suites in https://github.com/yotamleo-org/Himmel scripts/cr cover them)
 
@@ -47,5 +47,48 @@ out="$(CRITICS_JSON="$work/reg.json" CRITIC_INVOKE="$work/trip.sh" CRITIC_CODEX_
 printf '%s\n' "$out" | grep '^row ' | sed 's/^/   /'
 case "$out" in *"row evopen: dead (no launcher"*) ;; *) fail "--check did not report the row that has no launcher as dead" ;; esac
 [ ! -e "$trip" ] || fail "--check ran a launcher for a row that has none"
+
+echo "4. himmelctl with an old saved profile in a scratch home"
+root="$PWD"
+h="$work/home"
+bin="$work/bin"
+old="$h/.hermes/hermes-agent"
+mkdir -p "$old/.git" "$old/.hermes/bin" "$h/cache" "$bin" "$work/target"
+printf '[remote "origin"]\n\turl = https://github.com/NousResearch/hermes-agent.git\n' > "$old/.git/config"
+cp "$work/trip.sh" "$old/.hermes/bin/hermes"
+cp "$work/trip.sh" "$bin/hermes"
+git -C "$work/target" init -q || fail "no scratch target repository"
+printf '%s' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":["hermes"],"lanesMeaningful":true,"alwaysOn":false}' > "$h/cache/install-profile.json"
+ctl() {
+    (cd "$work/target" && env -u HERMES_PY -u HERMES_BIN -u LANES_REGISTRY HOME="$h" USERPROFILE="$h" HERMES_HOME="$h/.hermes" \
+        HIMMELCTL_CACHE_DIR="$h/cache" HIMMELCTL_BIN_DIR="$h/ctl-bin" HIMMEL_POLICY_FOLLOWS_HOME=1 \
+        HIMMELCTL_INTERACTIVE=0 PATH="$bin:$PATH" node "$root/scripts/himmelctl/bin.js" "$@" </dev/null 2>&1)
+}
+quiet() {
+    rc=0
+    out="$(ctl "$@")" || rc=$?
+    echo "   $* -> exit $rc"
+    [ "$rc" = 0 ] || { printf '%s\n' "$out"; fail "'$*' did not exit 0"; }
+    [ -z "$out" ] || { printf '%s\n' "$out"; fail "'$*' printed something"; }
+}
+quiet status --items hermes-lanes
+quiet ensure --items hermes-checkout,hermes-lanes --yes
+quiet config set lanes.hermes-oneshot on
+rc=0
+out="$(ctl status --json --items hermes-checkout)" || rc=$?
+echo "   status --json --items hermes-checkout -> exit $rc"
+[ "$rc" = 0 ] || { printf '%s\n' "$out"; fail "a JSON status of a retired item did not exit 0"; }
+printf '%s' "$out" | node -e 'process.exit(JSON.parse(require("fs").readFileSync(0,"utf8")).items.length === 0 ? 0 : 1)' \
+    || { printf '%s\n' "$out"; fail "a JSON status of a retired item is not JSON with an empty item list"; }
+unnamed() {
+    rc=0
+    out="$(ctl "$@")" || rc=$?
+    echo "   $* -> exit $rc"
+    if printf '%s\n' "${out//hermes-artifact-design/}" | grep -i hermes; then fail "'$*' names the old tool"; fi
+    [ ! -e "$trip" ] || fail "'$*' ran the old tool"
+}
+unnamed status
+unnamed install --dry-run --scope user --with-hermes
+[ "$rc" = 0 ] || { printf '%s\n' "$out"; fail "--with-hermes did not exit 0"; }
 
 echo "EVIDENCE-CLAIM holds"

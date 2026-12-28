@@ -655,14 +655,6 @@ cat > "$manifestJ" <<'JSON'
       "probe": { "type": "file-exists", "path": "missing.txt" }
     },
     {
-      "id": "hermes-lanes",
-      "kind": "lane",
-      "scopes": ["project"],
-      "profiles": ["core", "all"],
-      "deps": [],
-      "probe": { "type": "file-exists", "path": "missing.txt" }
-    },
-    {
       "id": "codex-cli",
       "kind": "dep",
       "scopes": ["project"],
@@ -692,12 +684,12 @@ const report = statusReport({ manifest, scope: 'project', targetPath: process.cw
 console.log(JSON.stringify(report));
 ")
 echo "$outJ1" | jq -e '[.items[] | select(.severity != "n/a")] | length == 0' >/dev/null \
-  || fail "case j1: telegram-bridge/hermes-lanes/codex-cli must all read n/a when none was ever selected (got: $outJ1)"
+  || fail "case j1: telegram-bridge/codex-cli must all read n/a when none was ever selected (got: $outJ1)"
 echo "$outJ1" | jq -e '.items[] | select(.id=="telegram-bridge") | .detail | test("opt-in"; "i")' >/dev/null \
   || fail "case j1: telegram-bridge n/a detail should name it opt-in (got: $outJ1)"
-echo "$outJ1" | jq -e '.summary.red == 0 and .summary.na == 3' >/dev/null \
+echo "$outJ1" | jq -e '.summary.red == 0 and .summary.na == 2' >/dev/null \
   || fail "case j1: none-selected must not count toward summary.red (got: $(echo "$outJ1" | jq -c '.summary'))"
-echo "ok: case j1 — telegram-bridge/hermes-lanes/codex-cli all read n/a when their feature was never selected"
+echo "ok: case j1 — telegram-bridge/codex-cli all read n/a when their feature was never selected"
 
 outJ2=$(cd "$caseJ_dir" && HOME="$homeJ" USERPROFILE="$(winpath "$homeJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" "$node_bin" -e "
 const { statusReport } = require(process.env.STATUS_REPORT_LIB);
@@ -706,7 +698,7 @@ const answers = {
   role: 'adopter', tier: 'standard', scope: 'project',
   vault: { mode: 'none', path: '' },
   handover: { mode: 'none', path: '' },
-  pluginSet: 'lean', lanes: ['hermes'], alwaysOn: false,
+  pluginSet: 'lean', lanes: [], alwaysOn: false,
   bridge: { enabled: true },
 };
 const report = statusReport({ manifest, scope: 'project', targetPath: process.cwd(), answers });
@@ -714,10 +706,8 @@ console.log(JSON.stringify(report));
 ")
 echo "$outJ2" | jq -e '.items[] | select(.id=="telegram-bridge") | .severity == "red"' >/dev/null \
   || fail "case j2: telegram-bridge selected (bridge.enabled) + genuinely absent must stay red (got: $outJ2)"
-echo "$outJ2" | jq -e '.items[] | select(.id=="hermes-lanes") | .severity == "red"' >/dev/null \
-  || fail "case j2: hermes-lanes selected (lanes:[hermes]) + genuinely absent must stay red (got: $outJ2)"
 echo "$outJ2" | jq -e '.items[] | select(.id=="codex-cli") | .severity == "n/a"' >/dev/null \
-  || fail "case j2: codex-cli (not selected) must still read n/a even when hermes/bridge are selected (got: $outJ2)"
+  || fail "case j2: codex-cli (not selected) must still read n/a even when the bridge is selected (got: $outJ2)"
 echo "ok: case j2 — a selected feature's genuinely-absent credential stays red; an unselected sibling stays n/a"
 
 outJ3=$(cd "$caseJ_dir" && HOME="$homeJ" USERPROFILE="$(winpath "$homeJ")" HIMMELCTL_CACHE_DIR="$(winpath "$cacheJ")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheJ")-luna-config.json" "$node_bin" -e "
@@ -727,7 +717,7 @@ const report = statusReport({ manifest, scope: 'project', targetPath: process.cw
 console.log(JSON.stringify(report));
 ")
 echo "$outJ3" | jq -e '[.items[] | select(.severity != "red")] | length == 0' >/dev/null \
-  || fail "case j3: with no answers object at all, telegram-bridge/hermes-lanes/codex-cli must ALL stay red (fail-open to nagging), not go quiet (got: $outJ3)"
+  || fail "case j3: with no answers object at all, telegram-bridge/codex-cli must ALL stay red (fail-open to nagging), not go quiet (got: $outJ3)"
 echo "ok: case j3 — no recorded profile at all fails open to full-nag behavior, never silently quiet"
 
 manifestK="$work/manifestK.json"
@@ -1167,7 +1157,6 @@ cat > "$manifestQ" <<'JSON'
   "schemaVersion": 2,
   "harness": "claude",
   "items": [
-    { "id": "hermes-checkout", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "graphify", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "rtk", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } },
     { "id": "unrelated-dep", "kind": "dep", "scopes": ["project"], "profiles": ["core", "all"], "deps": [], "probe": { "type": "file-exists", "path": "missing.txt" } }
@@ -1188,20 +1177,18 @@ console.log(JSON.stringify(statusReport({ manifest, scope: 'project', targetPath
 ")
 }
 outQ1=$(caseQ_run '{"vault":{"mode":"none","path":""},"lanes":["codex"]}')
-for id in hermes-checkout graphify rtk; do
+for id in graphify rtk; do
   echo "$outQ1" | jq -e --arg id "$id" '.items[] | select(.id==$id) | .severity == "n/a" and (.detail | test("not selected"))' >/dev/null \
     || fail "case q1: $id not chosen (lanes [codex], no vault) must read n/a 'not selected', never red (got: $outQ1)"
 done
 echo "$outQ1" | jq -e '.items[] | select(.id=="unrelated-dep") | .severity == "red"' >/dev/null \
   || fail "case q1: an unrelated absent dep must stay red (got: $outQ1)"
-echo "ok: case q1 — hermes-checkout/graphify/rtk read n/a (not selected) when the install did not choose them"
+echo "ok: case q1 — graphify/rtk read n/a (not selected) when the install did not choose them"
 
-outQ2=$(caseQ_run '{"vault":{"mode":"default-template","path":"/x"},"lanes":["codex","hermes"]}')
-echo "$outQ2" | jq -e '.items[] | select(.id=="hermes-checkout") | .severity == "red"' >/dev/null \
-  || fail "case q2: hermes chosen + checkout absent must stay red (got: $outQ2)"
+outQ2=$(caseQ_run '{"vault":{"mode":"default-template","path":"/x"},"lanes":["codex"]}')
 echo "$outQ2" | jq -e '.items[] | select(.id=="graphify") | .severity == "red"' >/dev/null \
   || fail "case q2: vault chosen + graphify absent must stay red (got: $outQ2)"
-echo "ok: case q2 — a chosen hermes lane / vault keeps its absent dependency red"
+echo "ok: case q2 — a chosen vault keeps its absent dependency red"
 
 
 sr="$repo_root/scripts/himmelctl/lib/status-report.js"

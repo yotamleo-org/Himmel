@@ -2,7 +2,7 @@
 # scripts/cr/failure-classify.sh — single-source CR critic failure classifier
 # Exposes classify_failure <rc> [out_file] [err_file], which
 # echoes exactly ONE reason class to stdout: timeout, quota-5h, quota-long,
-# rate-limit, auth, http-4xx, http-5xx, upstream-error, malformed-output, empty-response, hermes-gateway-down, or
+# rate-limit, auth, http-4xx, http-5xx, upstream-error, malformed-output, empty-response, or
 # generic-rc-N (N = the literal rc). Also owns is_quota_exhaustion — moved
 # here from critic-panel.sh's former _is_quota_exhaustion so the
 # quota-exhaustion signature table lives in exactly ONE place; critic-panel.sh

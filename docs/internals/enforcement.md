@@ -663,7 +663,7 @@ unchanged; only the launcher's own process count falls.
   himmel.coderabbit true`, `coderabbit-available.sh`) or be named in `CR_TRIGGER_REPOS`
   (comma-separated `owner/repo` allowlist). Anything else gets a stderr advisory
   and no comment — the sanctioned review path for a foreign diff is the
-  hermes/codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
+  codex critic (`scripts/cr/critic-first-pass.sh`). The guard sits in
   `cr_trigger_post_review` (`scripts/lib/coderabbit-trigger-ledger.sh`), the one seam
   both hooks and the forge seam post through.
 - **The Claude lane.** `claudeLane` (exported by `run-hook-with-bash.js`) is true

@@ -85,7 +85,6 @@
 //                     | registered server to 'degraded' instead of 'present'.
 //   handover-dir      | resolver: string
 //   dep               | cmd: string
-//   cmd:has_hermes    | resolver: string
 //   cmd:is_himmel_dev | resolver: string
 //   telegram-access   | envFile: string; tokenKey: string; accessFile:
 //                     | string — token missing/empty
@@ -106,13 +105,6 @@
 //                            | attest all 3 guardrail hooks, only that at
 //                            | least one is wired; a richer verb is a
 //                            | follow-up, not built here).
-//   cmd:hermes_checkout      | (no fields)
-//                            | pure fs, no git spawn: resolves the SAME
-//                            | source dir update_hermes() uses and reads
-//                            | .git/config directly for the origin remote —
-//                            | proves the CHECKOUT (update_hermes()'s own
-//                            | precondition), distinct from cmd:has_hermes
-//                            | (a usable venv python, kept on hermes-lanes).
 //   cmd:telegram_getme       | envFile: string; tokenKey: string; apiModule:
 //                            | string — shells out to
 //                            | `bun -e` to call the REAL getMe() at
@@ -197,7 +189,7 @@ import path from 'node:path';
 import installEngine from '../himmelctl/lib/install-engine.js';
 
 const KINDS = ['hook', 'plugin', 'dep', 'wiring', 'vault', 'scheduler', 'lane', 'mcp'];
-const PROBE_TYPES = ['file-exists', 'git-hooks', 'settings-key', 'settings-hooks', 'cmd:has_qmd', 'qmd-index', 'qmd-daemon', 'mcp-registered', 'handover-dir', 'dep', 'cmd:has_hermes', 'cmd:is_himmel_dev', 'telegram-access', 'cmd:codex_provisioned', 'cmd:cadence_armed', 'cmd:guardrail_block_status', 'cmd:hermes_checkout', 'cmd:telegram_getme', 'cmd:whisper_ready', 'cmd:statechart_ready', 'cmd:python_interpreter', 'distinct-tokens', 'luna-sources', 'cadence-coherence', 'cadence-runs', 'phi-coherence', 'engine-allowlist', 'bridge-health', 'bridge-persistence', 'observability-stack', 'observability-grafana']; // t13b-ok: probe type names only, qmd-daemon is a manifest probe id
+const PROBE_TYPES = ['file-exists', 'git-hooks', 'settings-key', 'settings-hooks', 'cmd:has_qmd', 'qmd-index', 'qmd-daemon', 'mcp-registered', 'handover-dir', 'dep', 'cmd:is_himmel_dev', 'telegram-access', 'cmd:codex_provisioned', 'cmd:cadence_armed', 'cmd:guardrail_block_status', 'cmd:telegram_getme', 'cmd:whisper_ready', 'cmd:statechart_ready', 'cmd:python_interpreter', 'distinct-tokens', 'luna-sources', 'cadence-coherence', 'cadence-runs', 'phi-coherence', 'engine-allowlist', 'bridge-health', 'bridge-persistence', 'observability-stack', 'observability-grafana']; // t13b-ok: probe type names only, qmd-daemon is a manifest probe id
 const ITEM_KEYS = ['id', 'kind', 'scopes', 'profiles', 'deps', 'probe'];
 const OPTIONAL_ITEM_KEYS = ['install', 'unwire', 'removable', 'offboard', 'contributorScopes', 'provenance', 'noNetwork', 'healthScope', 'repo'];
 const INSTALL_TYPES = ['adopt', 'setup', 'wire', 'plugins', 'qmd', 'dep', 'build', 'config', 'observability', 'cadence'];
@@ -354,11 +346,6 @@ function checkProbeShape(probe, label, errors) {
       reportExtra(['resolver']);
       break;
     }
-    case 'cmd:has_hermes': {
-      if (typeof probe.resolver !== 'string') errors.push(`${label}: probe type 'cmd:has_hermes' requires 'resolver' (string)`);
-      reportExtra(['resolver']);
-      break;
-    }
     case 'cmd:is_himmel_dev': {
       if (typeof probe.resolver !== 'string') errors.push(`${label}: probe type 'cmd:is_himmel_dev' requires 'resolver' (string)`);
       reportExtra(['resolver']);
@@ -385,10 +372,6 @@ function checkProbeShape(probe, label, errors) {
     case 'cmd:guardrail_block_status': {
       if (typeof probe.script !== 'string') errors.push(`${label}: probe type 'cmd:guardrail_block_status' requires 'script' (string)`);
       reportExtra(['script']);
-      break;
-    }
-    case 'cmd:hermes_checkout': {
-      reportExtra([]);
       break;
     }
     case 'cmd:telegram_getme': {

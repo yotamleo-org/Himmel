@@ -11,7 +11,7 @@ CLI lane parity table against the real hook wiring, and
 stay `deferred`.
 
 > **Note:** this index records compatibility/parity, not current routing —
-> dormancy status for impl lanes (hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
+> dormancy status for impl lanes (codex-exec is dormant; the GLM and hermes-oneshot lanes were removed) lives in `scripts/lanes/lanes.json` /
 > [`lane-calibration.md`](lane-calibration.md), not here.
 
 ## Doctrine
