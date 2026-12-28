@@ -1050,12 +1050,13 @@ ran_rows_github() {
     ran_last
 }
 scan_github() {
-    local order log=$cert.suites tests_github=0
+    local order left log=$cert.suites tests_github=0
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" && : > "$tmp/station" && : > "$tmp/scans" || return 1
     scan_list || return 1
     [ -s "$tmp/scans" ] || return 0
-    order=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || return 1
-    [ "$order" = boat ] || order=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 1
+    order=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 1
+    left=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || return 1
+    [ "$left" != boat ] || order=boat
     if [ -z "$order" ]; then
         note scans "not run before the push, no rented machine is set; GitHub runs them"
         return 0
