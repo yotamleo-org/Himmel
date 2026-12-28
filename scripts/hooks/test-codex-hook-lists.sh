@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Promise: A missing, unreadable or incompatible Codex hook list fails the check
-# before an unsupported entry can reach a session.
+# Promise: Reject missing or unreadable lists, permission-request events and
+# options, and chains containing a check that must run alone.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
@@ -16,7 +16,7 @@ T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
 cat > "$T/lists.py" <<'PY'
-import json, re, shlex, sys
+import json, re, sys
 from pathlib import Path
 try:
     import tomllib
@@ -87,39 +87,11 @@ except (OSError, ValueError) as error:
 def inspect(command, rel):
     if not isinstance(command, str) or not command.strip():
         raise ValueError('missing command')
-    # shlex preserves escaped newlines. The shell joins lines before splitting words.
-    def join_lines(match):
-        if match[0].startswith("'"):
-            return match[0]
-        return re.sub(r'\\(.)', lambda m: '' if m[1] == '\n' else m[0], match[0], flags=re.S)
-
-    command = re.sub(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", join_lines, command, flags=re.S)
-    lexer = shlex.shlex(command, posix=True, punctuation_chars='();&|<>\n')
-    lexer.whitespace_split = True
-    lexer.commenters = ''
-    lexer.whitespace = ' \t\r'
-    words = []
-    for token in lexer:
-        if re.fullmatch(r'[;&|()\n]+', token):
-            inspect_words(words, rel)
-            words = []
-        else:
-            words.append(token)
-    inspect_words(words, rel)
-
-def inspect_words(words, rel):
-    for pos, word in enumerate(words):
-        if word.split('/')[-1] in ('sh', 'bash', 'zsh', 'dash', 'ksh'):
-            for idx in range(pos + 1, len(words) - 1):
-                if not words[idx].startswith('-'):
-                    break
-                if re.fullmatch(r'-[a-zA-Z]*c[a-zA-Z]*', words[idx]):
-                    inspect(words[idx + 1], rel)
-                    words[idx + 1] = ''
-                    break
-    if '--permission-request' in words and '--lifecycle' in words:
-        problems.append(f'BOTH-FLAGS {rel}: incompatible event flags')
-    for word in words:
+    # Check literal words even inside quoted commands, without running a shell.
+    text = re.sub(r'\\\n|[\\\'"]', '', command)
+    for word in re.split(r'[\s;&|()<>]+', text):
+        if word == '--permission-request':
+            problems.append(f'UNKNOWN-OPTION {rel}: --permission-request is not supported')
         chain = word.split('+')
         if len(chain) > 1 and alone.intersection(part.split('/')[-1] for part in chain):
             problems.append(f'NOT-ALONE {rel}: a standalone check is in a chain')
@@ -229,11 +201,9 @@ for name in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
   only_problem_in_copy NOT-ALONE "$name after another check is refused" "add('himmel-ops', 'PreToolUse', 'run-hook.sh --sandbox block-read-secrets.sh+$name')"
 done
 
-only_problem_in_copy none "--permission-request without --lifecycle passes" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
-only_problem_in_copy BOTH-FLAGS "--permission-request with --lifecycle is refused" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle --sandbox --permission-request a.sh')"
-only_problem_in_copy BOTH-FLAGS "a continued command keeps both flags" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
-only_problem_in_copy BOTH-FLAGS "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
-only_problem_in_copy none "separate commands have independent flags" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --lifecycle a.sh; run-hook.sh --permission-request b.sh'\")"
+only_problem_in_copy UNKNOWN-OPTION "--permission-request is refused" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
+only_problem_in_copy UNKNOWN-OPTION "a continued command receives the same check" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
+only_problem_in_copy UNKNOWN-OPTION "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
