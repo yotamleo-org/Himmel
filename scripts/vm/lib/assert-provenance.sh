@@ -46,15 +46,18 @@ led_units() {
     jq -rs --arg k "$1" '[.[] | select(.kind == $k and .op == "register" and (.unit // "") != "")]
         | group_by(.unit) | .[] | "\(.[0].unit)\t\(.[0].preexisted)"' "$L" 2>/dev/null
 }
+NODFLT='(if type == "object" then with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x])) else . end
+            | if type == "object" and (.declinedPlugins | type) == "array" then .declinedPlugins |= map(select(tostring | endswith("@himmel") | not)) else . end
+            | if type == "object" and .declinedPlugins == [] then del(.declinedPlugins) else . end)'
 json_delta() {
     local empty_obj='{}'
     jq -rn --slurpfile a "$1" --slurpfile c "$2" --argjson k "${3:-[]}" --argjson f "${4:-$empty_obj}" '
-        def nodflt: if type == "object" then with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x])) else . end;
+        def nodflt: '"$NODFLT"';
         ($k | map([.])) as $d | ($a[0] | delpaths($d) | nodflt) as $A | ($c[0] | delpaths($d) | nodflt) as $C
         | def leaves: paths((type != "object" and type != "array") or length == 0);
           [($A | leaves), ($C | leaves)] | unique
         | map(select(. as $q | ($A | getpath($q)) != ($C | getpath($q))))
-        | .[:6] | map(. as $q | ($q | map(tostring) | join(".")) + "=" + ($A | getpath($q) | tojson | .[:40])
+        | map(. as $q | ($q | map(tostring) | join(".")) + "=" + ($A | getpath($q) | tojson | .[:40])
             + "->" + ($C | getpath($q) | tojson | .[:40]))
         | if length > 0 then join(", ")
           else "no value differs; key order A=" + ($a[0] | keys_unsorted | join(",")) + " C=" + ($c[0] | keys_unsorted | join(","))
@@ -74,9 +77,7 @@ while IFS= read -r p; do
         if [ -z "$(meta_of C "$p")" ]; then
             check identity too-much FAIL claude-json-restored "removed (present at A)"
         elif jq -en --slurpfile a "$ST/claude.json" --slurpfile c "$p" --argjson k "$CLI_KEYS" --argjson f "$CLI_DEFAULTS" '
-                def nodflt: with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x]))
-                    | if .declinedPlugins | type == "array" then .declinedPlugins |= map(select(endswith("@himmel") | not)) else . end
-                    | if .declinedPlugins == [] then del(.declinedPlugins) else . end;
+                def nodflt: '"$NODFLT"';
                 ($k | map([.])) as $d | ($a[0] | delpaths($d) | nodflt) == ($c[0] | delpaths($d) | nodflt)' >/dev/null 2>&1; then
             check identity identity PASS claude-json-restored "equal to A outside the CLI's own keys and defaults"
         else

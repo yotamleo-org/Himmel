@@ -287,6 +287,13 @@ cj_world '.theme = "light"'
 run_assert core 0
 has "claude.json neg: a changed user key fails, naming it" 'CHECK identity identity FAIL claude-json-restored — .* at: theme=null->"light"$'
 
+cj_world '.declinedPlugins = ["x@himmel","y@himmel"]'
+run_assert core 0
+has "claude.json: the himmel plugins the CLI records as declined -> PASS" 'CHECK identity identity PASS claude-json-restored '
+cj_world '.declinedPlugins = ["x@himmel","z@other"]'
+run_assert core 0
+has "claude.json neg: a declined plugin of another marketplace fails, naming it" 'CHECK identity identity FAIL claude-json-restored — .* at: declinedPlugins\.0=null->"z@other"$'
+
 cj_world 'del(.theme)'
 run_assert core 0
 has "claude.json: a key the CLI dropped at its default value -> PASS" 'CHECK identity identity PASS claude-json-restored '
