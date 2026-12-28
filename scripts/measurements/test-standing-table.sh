@@ -413,6 +413,7 @@ case "$ep" in
     size=${ep#*per_page=}; size=${size%%&*}
     left=0
     [ ! -f "$STUB_DIR/502-$id" ] || left=$(cat "$STUB_DIR/502-$id")
+    [ ! -f "$STUB_DIR/hang-$id" ] || exec sleep 30
     if [ -f "$STUB_DIR/drop-$id" ]; then
       echo 'Get "https://api.github.com/x": read tcp: connection reset by peer' >&2
       exit 1
@@ -475,13 +476,64 @@ else
   bad "S11: dropped connection rc=$rc" "$out"
 fi
 
-out=$(live "$TMP/live-cap" --call-cap 11 2>&1); rc=$?
+out=$(live "$TMP/live-cap" --call-cap 8 2>&1); rc=$?
 first=$(held_runs "$TMP/live-cap" 2>/dev/null)
-out2=$(live "$TMP/live-cap" --call-cap 11 2>&1); rc2=$?
-if [ "$rc" -eq 4 ] && [ "$first" = 12.1 ] && grepq "$out" 'call cap 11 reached' && [ "$rc2" -eq 0 ] && [ -z "$(held_runs "$TMP/live-cap")" ]; then
-  ok "S11: a call cap too small for one night saves a part and finishes on the next"
+out2=$(live "$TMP/live-cap" --call-cap 8 2>&1); rc2=$?
+if [ "$rc" -eq 4 ] && [ "$first" = 12.1 ] && grepq "$out" 'call cap 8 reached' && [ "$rc2" -eq 0 ] && [ -z "$(held_runs "$TMP/live-cap")" ]; then
+  ok "S11: a call cap too small for one night saves a part, after a listing that takes half of it, and finishes on the next"
 else
   bad "S11: cap rc=$rc first=$first rc2=$rc2" "$out$out2"
+fi
+
+echo 999 > "$STUB/502-12"
+out=$(live "$TMP/live-old" --until 2027-04-15 2>&1); rc=$?
+rm -f "$STUB/502-12"
+first=$(held_runs "$TMP/live-old" 2>/dev/null)
+out2=$(live "$TMP/live-old" --since 2027-04-15 --until 2027-04-15 2>&1); rc2=$?
+if [ "$rc" -eq 4 ] && [ "$first" = 12.1 ] && [ "$rc2" -eq 0 ] && grepq "$out2" 'events_total=2 ' && [ -z "$(held_runs "$TMP/live-old")" ]; then
+  ok "S11: a run not read stays owed however old it is, and a later short collect reaches back for it"
+else
+  bad "S11: old unread rc=$rc first=$first rc2=$rc2" "$out$out2"
+fi
+
+live "$TMP/live-redo" > /dev/null 2>&1; rc=$?
+touch "$STUB/drop-12"
+out=$(live "$TMP/live-redo" 2>&1); rc2=$?
+rm -f "$STUB/drop-12"
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 4 ] && [ "$(held_runs "$TMP/live-redo")" = 12.1 ]; then
+  ok "S11: a run read before whose re-read fails is owed again and the night is red"
+else
+  bad "S11: failed re-read rc=$rc rc2=$rc2" "$out"
+fi
+
+touch "$STUB/hang-12"
+out=$(STANDING_TABLE_CALL_TIMEOUT=1 live "$TMP/live-hang" 2>&1); rc=$?
+rm -f "$STUB/hang-12"
+if [ "$rc" -eq 4 ] && [ "$(held_runs "$TMP/live-hang")" = 12.1 ]; then
+  ok "S11: a call that never answers is given up and the rest is saved"
+else
+  bad "S11: hanging call rc=$rc" "$out"
+fi
+
+touch "$STUB/drop-12"
+out=$(PATH="$STUB/bin:$PATH" STUB_DIR="$STUB" STANDING_TABLE_RETRY_WAIT=0 python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("st", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+src = m.GhSource("o/r", 100)
+for _ in range(3):
+    try:
+        src.jobs(12)
+    except m.Unread:
+        pass
+print(src.calls)
+' "$SCRIPT" 2>&1)
+rm -f "$STUB/drop-12"
+if [ "$out" = 3 ]; then
+  ok "S11: a call that failed all its tries is not tried again the same night"
+else
+  bad "S11: a failed call was paid for again" "$out"
 fi
 
 echo "# $passes passed, $fails failed"

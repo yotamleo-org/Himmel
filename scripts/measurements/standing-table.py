@@ -31,10 +31,15 @@ PYPAT = re.compile(r"(^|/)(test_[^/]*\.py|test-[^/]*\.py|[^/]*_test\.py)$")
 SHPAT = re.compile(r"(^|/)test-[^/]*\.sh$")
 SKIP_DIRS = ("/node_modules/", "/vendor/", "/fixtures/")
 RETRY_WAIT = float(os.environ.get("STANDING_TABLE_RETRY_WAIT", "5"))
+CALL_TIMEOUT = float(os.environ.get("STANDING_TABLE_CALL_TIMEOUT", "120"))
 
 
 class Unread(Exception):
     """A GitHub read that did not come through tonight; a later collect reads what it belongs to."""
+
+
+class Capped(Unread):
+    """Not asked at all: tonight's call cap or GitHub's rate limit is used up."""
 
 
 def ptime(s):
@@ -52,16 +57,22 @@ class GhSource:
     def __init__(self, repo, call_cap):
         self.repo, self.cap, self.calls = repo, call_cap, 0
         self.limit = call_cap
-        self._memo = {}
+        self._memo, self._dead = {}, {}
 
     def _get(self, endpoint, raw=False):
         if endpoint in self._memo:
             return self._memo[endpoint]
+        if endpoint in self._dead:
+            raise Unread(self._dead[endpoint])
         for wait in (RETRY_WAIT, RETRY_WAIT * 4, None):
             if self.calls >= self.limit:
-                raise Unread("call cap %d reached" % self.cap)
+                raise Capped("call cap %d reached" % self.cap)
             self.calls += 1
-            p = subprocess.run(["gh", "api", "--allow-escape-sequences", endpoint], capture_output=True, text=True)
+            try:
+                p = subprocess.run(["gh", "api", "--allow-escape-sequences", endpoint], capture_output=True, text=True,
+                                   timeout=CALL_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                p = subprocess.CompletedProcess([], 1, "", "no answer in %g seconds" % CALL_TIMEOUT)
             if p.returncode == 0:
                 res = p.stdout if raw else json.loads(p.stdout)
                 break
@@ -73,10 +84,11 @@ class GhSource:
             said = "gh api failed (%s): %s" % (endpoint, (p.stderr or p.stdout)[:160].replace("\n", " "))
             if code in (403, 429) and "rate limit" in (p.stderr + p.stdout).lower():
                 self.cap = self.limit = self.calls
-                raise Unread(said)
+                raise Capped(said)
             if code and not 500 <= code < 600:
                 die(said, 3)
             if wait is None:
+                self._dead[endpoint] = said
                 raise Unread(said)
             time.sleep(wait)
         self._memo[endpoint] = res
@@ -167,7 +179,7 @@ class GhSource:
 class FixtureSource:
     """The same reads from DIR/history.json, so a test needs no network."""
 
-    cap = limit = 0
+    cap = limit = calls = 0
 
     def __init__(self, path):
         with open(os.path.join(path, "history.json")) as f:
@@ -404,8 +416,8 @@ def build_events(src, since, until, uni, seen, redo):
         runs = item[1]
         return (all("%d.%d" % (r["id"], r["attempt"]) in seen for r in runs), runs[0]["created"])
 
-    occs, todo_pr, todo_main, unread, why = [], [], [], [], []
-    src.limit = src.cap * 2 // 3
+    occs, todo_pr, todo_main, unread, why, errored = [], [], [], [], [], []
+    src.limit = src.calls + (src.cap - src.calls) * 2 // 3
     for (where, _), runs in sorted(heads_todo.items(), key=never_read_then_oldest):
         try:
             got = []
@@ -417,6 +429,7 @@ def build_events(src, since, until, uni, seen, redo):
                         src.branch_pr(r["branch"])
         except Unread as e:
             unread += runs
+            errored += [] if isinstance(e, Capped) else runs
             why.append(str(e))
             continue
         occs += got
@@ -518,6 +531,7 @@ def build_events(src, since, until, uni, seen, redo):
         except Unread as e:
             why.append(str(e))
             unread.append(pr_runs[ev["run_id"]])
+            errored += [] if isinstance(e, Capped) else [pr_runs[ev["run_id"]]]
             changed = None
         if changed is None:
             ev["outcome"] = "compare-failed"
@@ -532,7 +546,8 @@ def build_events(src, since, until, uni, seen, redo):
         ev["outcome"] = "catch-candidate" if nt else ("test-only" if te else "main-red")
     missed = {"%d.%d" % (r["id"], r["attempt"]): r["created"][:10] for r in unread}
     done = {"%d.%d" % (r["id"], r["attempt"]) for r in todo_pr + todo_main} - set(missed)
-    missed = {k: v for k, v in missed.items() if k not in seen}
+    failed = {"%d.%d" % (r["id"], r["attempt"]) for r in errored}
+    missed = {k: v for k, v in missed.items() if k not in seen or k in failed}
     stats = dict(pr_runs=len(pr_runs), main_runs=len(main_runs), why=why[0] if why else "left from an earlier night")
     return events, done, missed, stats
 
@@ -608,12 +623,12 @@ def cmd_collect(a):
             die("--repo OWNER/NAME or --fixture DIR is required")
         src = GhSource(a.repo, a.call_cap)
     uni = test_universe(a.repo_dir)
-    seen = set(meta["seen"])
+    owed = meta.get("unread", {})
+    seen = set(meta["seen"]) - set(owed)
     redo = {e["run_id"] for e in old if e["outcome"] in UNRESOLVED}
     open_days = [e["created_at"][:10] for e in old if e["outcome"] in UNRESOLVED]
-    open_days += meta.get("unread", {}).values()
     floor = (dt.date.fromisoformat(a.until) - dt.timedelta(days=LOOKBACK_DAYS)).isoformat()
-    since = min([a.since] + [d for d in open_days if d >= floor])
+    since = min([a.since] + [d for d in open_days if d >= floor] + list(owed.values()))
     new, done, missed, stats = build_events(src, since, a.until, uni, seen, redo)
     merged = merge_events(old, new)
     meta["since"] = min(x for x in (meta["since"], a.since) if x)
@@ -623,17 +638,15 @@ def cmd_collect(a):
     cutoff = (dt.date.fromisoformat(a.until) - dt.timedelta(days=90)).isoformat()
     meta["seen"] = {k: v for k, v in meta["seen"].items() if v >= cutoff}
     read_ids = {k.split(".")[0] for k in done}
-    unread = {k: v for k, v in dict(meta.get("unread", {}), **missed).items()
-              if k.split(".")[0] not in read_ids and v >= cutoff}
+    unread = {k: v for k, v in dict(owed, **missed).items() if k.split(".")[0] not in read_ids}
     meta["unread"] = unread
     write_state(a.state, merged, meta)
     print("collect: %s..%s pr_runs=%d main_runs=%d runs_read=%d events_new=%d events_total=%d window=%s..%s"
           % (a.since, a.until, stats["pr_runs"], stats["main_runs"], len(done), len(new), len(merged),
              meta["since"], meta["until"]))
-    due = sum(1 for v in unread.values() if v >= floor)
-    if due:
+    if unread:
         print("standing-table: INCOMPLETE: %d runs are not read yet; the state is saved and the next collect reads them (%s)"
-              % (due, stats["why"]), file=sys.stderr)
+              % (len(unread), stats["why"]), file=sys.stderr)
         return 4
     return 0
 
