@@ -136,12 +136,12 @@ build_tools() {
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
         mkdir -p "$d/pre_commit" "$d/identify" && printf 'print("stand-in-pre-commit")\n' >"$d/pre_commit/__main__.py" && : >"$d/identify/__init__.py" && : >"$d/cfgv.py" &&
         (cd "$d" && python3 -m zipfile -c "$WORK/tools/precommit" pre_commit/ && python3 -m zipfile -c "$WORK/tools/cfgv" cfgv.py && python3 -m zipfile -c "$WORK/tools/identify" identify/) &&
-        for name in distlib virtualenv nodeenv filelock platformdirs python_discovery; do : >"$d/$name.py" && (cd "$d" && python3 -m zipfile -c "$WORK/tools/${name//_/}" "$name.py") || return 1; done
+        for name in distlib virtualenv nodeenv filelock platformdirs python_discovery packaging; do : >"$d/$name.py" && (cd "$d" && python3 -m zipfile -c "$WORK/tools/${name//_/}" "$name.py") || return 1; done
 }
 pin_python() {
     local name sum
     mkdir -p "$ANCHOR/.github/ci-image" || return 1
-    for name in pre-commit cfgv identify distlib virtualenv nodeenv filelock platformdirs python-discovery; do
+    for name in pre-commit cfgv identify distlib virtualenv nodeenv filelock platformdirs python-discovery packaging; do
         sum="$({ sha256sum "$WORK/tools/${name//-/}" 2>/dev/null || shasum -a 256 "$WORK/tools/${name//-/}"; } | cut -d ' ' -f 1)" && [ "${#sum}" = 64 ] &&
             printf '%s==1.0.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%064d\n' "$name" "$sum" 0 || return 1
     done >"$ANCHOR/.github/ci-image/requirements-ci.txt"
@@ -282,7 +282,7 @@ case "$url" in
     https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
     https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
-    https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;;
+    https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;; https://files.pythonhosted.org/*/packaging-*) f=packaging ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -2053,6 +2053,12 @@ case_setup_git() {
         check "setup-git: $which: no hook and no filter ran" test ! -e "$M1/ran"
         check "setup-git: $which: the same files as without it" cmp -s "$M1/installed" "$CASE/installed"
     done
+    for which in venv sysconfig; do echo "open('$M1/python-from-checkout', 'a').close()" >"$WT/$which.py" || exit 1; done
+    git -C "$WT" add venv.py sysconfig.py && git_as -C "$WT" commit -qm planted || exit 1
+    rm -f "$M1/git-settings"
+    ask google
+    check "setup-git: Python files at the checkout's root: it counts" ran_at google
+    check "setup-git: Python files at the checkout's root are not run by the set-up" test ! -e "$M1/python-from-checkout"
 }
 case_timed_jobs() {
     own_anchor

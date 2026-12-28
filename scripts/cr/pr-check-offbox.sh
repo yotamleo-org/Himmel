@@ -498,7 +498,7 @@ pin_rows >"$tmp/payload/pins" &&
 
 python_rows() {
     local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
-    for wheel in pre-commit:py2.py3 cfgv:py2.py3 identify:py2.py3 distlib:py2.py3 virtualenv:py3 nodeenv:py3 filelock:py3 platformdirs:py3 python-discovery:py3; do
+    for wheel in pre-commit:py2.py3 cfgv:py2.py3 identify:py2.py3 distlib:py2.py3 virtualenv:py3 nodeenv:py3 filelock:py3 platformdirs:py3 python-discovery:py3 packaging:py3; do
         name=${wheel%:*} tag=${wheel#*:}
         version=$(awk -v want="$name==" 'index($1, want) == 1 { print substr($1, length(want) + 1) }' "$requirements") &&
             sums=$(awk -v want="$name==" '/^[^ #]/ { on = index($1, want) == 1 } on && sub(/.*--hash=sha256:/, "") { print $1 }' "$requirements" | paste -sd, -) || return
@@ -555,7 +555,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=15
+    local kind name pins=16
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -574,7 +574,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=17
+            pins=18
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
