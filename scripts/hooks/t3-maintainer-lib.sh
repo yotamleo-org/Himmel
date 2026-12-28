@@ -236,6 +236,31 @@ t3m_schedule_instance() {
 }
 t3m_session_instance() { t3m_id_wellformed "$1" || return 1; _t3m_query session "$1"; }
 
+t3m_child_parent() {
+    local safe='^[A-Za-z0-9:%._~-]+$' out jq
+    { [[ "$1" =~ $safe ]] && [ "${#1}" -le 512 ]; } || return 2
+    out=$(_t3m_query field "$1" '$.lineage') || return 2
+    jq=$(_t3m_bin jq) || return 2
+    # shellcheck disable=SC2016 # a jq program, not shell
+    out=$("$jq" -r 'if type != "object" or (has("relationshipToParent") | not) then error("lineage")
+        elif .relationshipToParent == "subagent" and (.parentThreadId | type) == "string" then .parentThreadId
+        else "" end' <<<"$out" 2>/dev/null) || return 2
+    [ -n "$out" ] || return 1
+    [[ "$out" =~ $safe ]] || return 2
+    printf '%s' "$out"
+}
+
+t3m_log_unknown() {
+    (
+        umask 077
+        f="${HIMMEL_GUARD_REFUSALS_LOG:-${HOME:-/nonexistent}/.himmel/state/guard-refusals.jsonl}"
+        mkdir -p "$(dirname "$f")" || exit 0
+        [ ! -e "$f" ] || [ -f "$f" ] || exit 0
+        printf '{"v":1,"ts":"%s","source":"%s","kind":"lookup-unknown","guard":"%s","rule":"thread-parent-lookup"}\n' \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$1" >>"$f"
+    ) >/dev/null 2>&1 || true
+}
+
 t3m_thread_field() {
     t3m_id_wellformed "$1" || return 1
     [[ "$2" =~ ^\$(\.[A-Za-z][A-Za-z0-9_]*){1,4}$ ]] || return 2

@@ -10,7 +10,7 @@
 # Luna vault folder on disk.
 #
 # Operational controls (#27): see docs/luna/end-session-wiki.md
-#   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently.
+#   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently. opt-in uses the user registry.
 #   - Repo config:  $CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json
 #                   { enabled, dry_run, min_duration_seconds }
 #   - Dry-run:      renders note to log file instead of the vault.
@@ -177,13 +177,39 @@ for dep in jq git; do
     fi
 done
 
+OPT_IN=0
 if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
     env_lower="$(printf '%s' "$CLAUDE_END_SESSION_WIKI" | tr '[:upper:]' '[:lower:]')"
-    if [ "$env_lower" = "0" ] || [ "$env_lower" = "false" ]; then
-        log_msg "skipped: env opt-out (CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI)"
-        HOOK_OK=1
-        exit 0
-    fi
+    case "$env_lower" in
+        1|true) ;;
+        0|false)
+            log_msg "skipped: env opt-out (CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI)"
+            HOOK_OK=1
+            exit 0
+            ;;
+        opt-in|opt_in|optin|"opt in")
+            if ! (
+                CDPATH='' cd -P -- "$PROJECT_DIR" || exit 1
+                jq -es --arg project "$PWD" '
+                    length == 1 and (.[0].opt_in |
+                        type == "array" and all(.[]; type == "string" and startswith("/"))
+                        and index($project) != null)
+                ' "$HOME/.claude/luna-vaults.json"
+            ) >/dev/null 2>&1; then
+                log_msg "skipped: opt-in mode, project not selected"
+                HOOK_OK=1
+                exit 0
+            fi
+            OPT_IN=1
+            ;;
+        *)
+            unknown="nothing captured: CLAUDE_END_SESSION_WIKI=$CLAUDE_END_SESSION_WIKI is not a known value; use 1, true, 0, false or opt-in, or leave it unset"
+            log_msg "skipped: $unknown"
+            echo "end-session-wiki: $unknown" >&2
+            HOOK_OK=1
+            exit 0
+            ;;
+    esac
 fi
 
 CFG_ENABLED="true"
@@ -241,6 +267,18 @@ SESSION_ID="$(echo "$PAYLOAD"      | jq -r '.session_id // empty')"
 # shellcheck disable=SC2034
 REASON="$(echo "$PAYLOAD"          | jq -r '.reason // "other"')"
 HOOK_EVENT="$(echo "$PAYLOAD"      | jq -r '.hook_event_name // "SessionEnd"')"
+
+if [ "$OPT_IN" -eq 1 ] && ! (
+    [[ "$SESSION_CWD" = /* ]] || exit 1
+    CDPATH='' cd -P -- "$PROJECT_DIR" || exit 1
+    project="${PWD%/}/"
+    CDPATH='' cd -P -- "$SESSION_CWD" || exit 1
+    [[ "${PWD%/}/" = "$project"* ]]
+) >/dev/null 2>&1; then
+    log_msg "skipped: opt-in mode, session folder outside the selected project"
+    HOOK_OK=1
+    exit 0
+fi
 
 STOP_NOTE_RECORD=""
 STOP_SUFFIX=""
