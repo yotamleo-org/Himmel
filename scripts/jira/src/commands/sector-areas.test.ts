@@ -183,6 +183,7 @@ describe('sector areas', () => {
     expect(resolveSector('billing', options)).toBe('Billing');
     expect(() => resolveSector('Visibility', options)).toThrow(/Unknown sector/);
     expect(titleVerdict('Task', 'Billing: invoices send', options).action).toBe('ok');
+    expect(titleVerdict('Task', 'Billing: invoices send').action).toBe('ok');
     expect(request).not.toHaveBeenCalled();
   });
 
