@@ -12,7 +12,7 @@ repo=$(cd "$repo" && pwd -P)
 stub=$tmp/ruff
 unset STUB_RC
 mkdir "$repo/build" && : > "$repo/a.py" && : > "$repo/build/kept.py" || exit 1
-git -C "$repo" add a.py build/kept.py || exit 1
+git -C "$repo" add -f a.py build/kept.py || exit 1
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\ncat "%s/findings.json"\nexit "%s"\n' "$tmp" "$tmp" "\${STUB_RC:-0}" > "$stub"
 chmod +x "$stub"
 
