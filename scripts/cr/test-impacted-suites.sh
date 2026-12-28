@@ -1618,6 +1618,20 @@ for s in daily quarantine; do
     out="$(cg_check "$cg_base..HEAD" "scripts/test-cg-$s.sh")"; rc=$?
     if [ "$rc" -eq 1 ] && grepq "$out" -F "CI NOT ACCEPTED scripts/test-cg-$s.sh (tier $s"; then pass "WB a suite of tier $s is refused and named"; else fail "WB tier $s: rc=$rc out=$out"; fi
 done
+cg_change scripts/test-cg-plain.sh scripts/test-cg-local.sh
+: > "$CG/.git/cg-verdicts"
+cg_rest() { ( cd "$CG" && bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" "$@" 2>&1 ); }
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 2 to CI' && [ "$(cat "$CG/.git/cg-judged")" = $'scripts/test-cg-local.sh\nscripts/test-cg-plain.sh' ]; then pass "OL1 the rest is ruled CI and the judged list is written"; else fail "OL1 rest to CI: rc=$rc out=$out"; fi
+printf 'SUITE scripts/test-cg-local.sh = PASS\n' > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 1 to CI'; then pass "OL2 a suite with a verdict keeps it"; else fail "OL2 mixed: rc=$rc out=$out"; fi
+out="$(cg_rest --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--ci-rest-into requires --tests-github'; then pass "OL3 without --tests-github it is refused"; else fail "OL3 alone: rc=$rc out=$out"; fi
+cg_change scripts/test-cg-daily.sh
+: > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-daily.sh (tier daily'; then pass "OL4 a suite ruled CI this way is refused like a written one"; else fail "OL4 tier: rc=$rc out=$out"; fi
 cg_change scripts/test-cg-daily.sh
 : > "$CG/scripts/ci/suite-tiers.tsv"
 git -C "$CG" commit -q -a -m "fix: the branch drops the tiers"
@@ -1631,11 +1645,12 @@ if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-vm.sh (no
 cg_change scripts/cg.test.ts
 out="$(cg_check "$cg_base..HEAD" scripts/cg.test.ts)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/cg.test.ts (CI has no runner for it'; then pass "WB a touched TypeScript suite with no runner at GitHub is refused"; else fail "WB no runner: rc=$rc out=$out"; fi
-for f in scripts/trustlisted/a.sh scripts/model/covered.sh; do
-    cg_change "$f" scripts/test-cg-plain.sh
-    out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
-    if [ "$rc" -eq 2 ] && grepq "$out" -F "$f"; then pass "WB the option with a listed file is refused ($f)"; else fail "WB listed file $f: rc=$rc out=$out"; fi
-done
+cg_change scripts/trustlisted/a.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F scripts/trustlisted/a.sh; then pass "WB the option with a listed file is refused"; else fail "WB listed file: rc=$rc out=$out"; fi
+cg_change scripts/model/covered.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 0 ]; then pass "WB the option with a file a registered model covers leaves the changed suite to GitHub"; else fail "WB covered file: rc=$rc out=$out"; fi
 cg_change scripts/trustlisted/a.sh
 printf '# changed\n' >> "$CG/scripts/test-cg-plain.sh"
 git -C "$CG" commit -q -a -m "fix: change the suite"
@@ -2052,6 +2067,7 @@ if grepq "$out" -Fx scripts/test-tg-two.sh && ! grepq "$out" -Fx scripts/test-tg
 LX="$(fixture_mktemp_dir)" || exit 1
 LT="$(fixture_mktemp_dir)" || exit 1
 LS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TG"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS"' EXIT
 (
     fixture_enter_git_init_dir "$LX" || exit 1
@@ -2283,6 +2299,90 @@ if [ "$lx_ci" = "$lx_full" ] && [ "$lx_csh" = "$lx_fsh" ] && grepq "$lx_full" -F
 else
     fail "IS9 CI shape: full=[$lx_full] ci=[$lx_ci] shell=[$lx_fsh]/[$lx_csh]"
 fi
+
+GD="$(fixture_mktemp_dir)" || exit 1
+gd_git() { git -C "$GD" -c user.email=t@e -c user.name=t "$@"; }
+gd_mk() { mkdir -p "$GD/$(dirname "$1")"; printf '%s\n' "$2" > "$GD/$1"; }
+( fixture_enter_git_init_dir "$GD" && git init -q ) || exit 1
+gd_mk scripts/tool.sh '# tool'
+for gd_s in gone edited kept; do gd_mk "scripts/test-$gd_s.sh" "bash \"\$d/tool.sh\" $gd_s"; done
+gd_git add -A
+gd_git commit -q -m base
+gd_base=$(gd_git rev-parse HEAD)
+gd_git checkout -q -b work
+gd_mk scripts/tool.sh '# tool 2'
+gd_git commit -q -a -m tool
+gd_mid=$(gd_git rev-parse HEAD)
+gd_mk scripts/tool.sh '# tool 3'
+gd_mk scripts/test-edited.sh 'bash "$d/tool.sh" again'
+gd_mk scripts/test-added.sh 'bash "$d/tool.sh"'
+gd_git add -A
+gd_git commit -q -m suites
+gd_head=$(gd_git rev-parse HEAD)
+gd_git checkout -q -b main-side "$gd_base"
+gd_git rm -q scripts/test-gone.sh scripts/test-edited.sh
+gd_git commit -q -m delete
+gd_main=$(gd_git rev-parse HEAD)
+gd_git checkout -q work
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+gd_all=$'scripts/test-added.sh\nscripts/test-edited.sh\nscripts/test-gone.sh\nscripts/test-kept.sh'
+gd_less=$'scripts/test-added.sh\nscripts/test-edited.sh\nscripts/test-kept.sh'
+gd_is() { ( cd "$GD" && bash "$IS" "$@" 2>"$GD/.git/err" ); }
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_less" ] && grep -qF 'left out scripts/test-gone.sh (deleted on origin/main' "$GD/.git/err"; then
+    pass "GD1 a suite the default branch deleted is left out and named"
+else
+    fail "GD1 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+if grepq "$out" -Fx scripts/test-edited.sh && ! grep -qF 'left out scripts/test-edited.sh' "$GD/.git/err"; then
+    pass "GD2 a suite deleted there but changed by the range stays"
+else
+    fail "GD2 out=[$out]"
+fi
+out="$(gd_is "$gd_base..$gd_head" --shell)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_all" ]; then pass "GD3 --shell, which CI selects from, keeps it"; else fail "GD3 rc=$rc out=[$out]"; fi
+out="$(gd_is "$gd_mid..$gd_head")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -Fx scripts/test-gone.sh; then pass "GD4 a range from another base keeps it"; else fail "GD4 rc=$rc out=[$out]"; fi
+gd_git update-ref refs/remotes/origin/main "$gd_base"
+out="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )" || out="rc=$?"
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+gd_memo="$(ls -i "$GD/.git/impacted-memo" 2>/dev/null)"
+out2="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )" || out2="rc=$?"
+if [ "$out" = "$gd_all" ] && [ "$out2" = "$gd_less" ] && [ -n "$gd_memo" ] && [ "$(ls -i "$GD/.git/impacted-memo")" = "$gd_memo" ]; then
+    pass "GD5 a list read from the memo follows the default branch"
+else
+    fail "GD5 before=[$out] after=[$out2] memo=[$gd_memo]"
+fi
+printf 'SUITE %s = PASS\n' scripts/test-added.sh scripts/test-edited.sh scripts/test-kept.sh > "$GD/.git/verdicts"
+gd_is --check "$gd_base..$gd_head" --from-file "$GD/.git/verdicts" --record --branch work --head "$gd_head" >/dev/null; rc=$?
+gd_blob=$(jq -r 'select(.kind=="impacted") | .suites_blob // empty' "$GD/.git/cr-critic-scores.jsonl" | tail -n 1)
+out="$(cat "$GD/.git/impacted-lists/$gd_blob.txt" 2>/dev/null)"
+if [ "$rc" -eq 0 ] && [ -n "$gd_blob" ] && [ "$out" = "$gd_less" ]; then
+    pass "GD6 --check wants no verdict for it and --record keeps the list without it"
+else
+    fail "GD6 rc=$rc blob=$gd_blob list=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+gd_git checkout -q main-side
+gd_git mv scripts/test-kept.sh scripts/test-moved.sh
+gd_git commit -q -m rename
+gd_git update-ref refs/remotes/origin/main HEAD
+gd_git checkout -q work
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_less" ] && ! grep -qF 'left out scripts/test-kept.sh' "$GD/.git/err"; then
+    pass "GD8 a suite the default branch renamed stays"
+else
+    fail "GD8 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+gd_tree=$(gd_git rev-parse "$gd_main^{tree}")
+rm -f "$GD/.git/objects/${gd_tree:0:2}/${gd_tree:2}"
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_all" ] && grep -qF 'cannot read origin/main' "$GD/.git/err"; then
+    pass "GD7 a default branch that cannot be read keeps it"
+else
+    fail "GD7 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+rm -rf "$GD"
 
 fi
 
@@ -2553,6 +2653,7 @@ FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FFL" "$FFH"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
@@ -4129,6 +4230,7 @@ if [ -n "$esc_fn" ] && [ -z "$esc_bad" ]; then pass "esc-oracle ere_escape equal
 
 NH="$(fixture_mktemp_dir)" || exit 1
 NHS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLN"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS"' EXIT
 (
     fixture_enter_git_init_dir "$NH" || exit 1
@@ -4290,6 +4392,7 @@ fi
 if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"
 trap 'rm -rf "$FX" "$PX"' EXIT
 pxf() { mkdir -p "$PX/$(dirname "$1")"; printf '%s\n' "$2" > "$PX/$1"; }
 (
@@ -4535,10 +4638,19 @@ for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_
 bt_git add -A
 bt_git commit -q -m odd
 bt_change
-bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
-for bt_odd in latin nul; do
-    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+bt_utf8=""
+for bt_l in C.UTF-8 en_US.UTF-8; do
+    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
 done
+if [ -z "$bt_utf8" ]; then
+    fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+else
+    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
+    pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
+    for bt_odd in latin nul; do
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+    done
+fi
 for bt_break in lacks missing cut fails; do
     bt_rc=0
     bt_is "$bt_break" >/dev/null || bt_rc=$?

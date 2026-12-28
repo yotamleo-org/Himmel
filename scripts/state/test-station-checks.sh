@@ -33,6 +33,10 @@ cat >"$STUB/gh" <<EOF
 echo "\$*" >>"$TMP/gh.calls"
 [ -z "\${STUB_GH_HANG:-}" ] || exec sleep 30
 [ "\${STUB_GH_RC:-0}" = 0 ] || exit "\$STUB_GH_RC"
+if [ -f "$TMP/runs.json" ]; then
+    while [ "\$1" != --jq ]; do shift; done
+    exec jq -r "\$2" "$TMP/runs.json"
+fi
 cat "$TMP/runs" 2>/dev/null || :
 EOF
 cat >"$STUB/postmortem" <<EOF
@@ -73,7 +77,7 @@ export STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_
     STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" GCLOUD="$STUB/gcloud" \
     STATION_CHECK_SEND="$STUB/send" STATION_CHECK_CHIEFS="$TMP/chiefs.json" GCP_WORKER_PROJECT=example-project GCP_RUNNERS_PROJECT=example-runners GCP_RUNNERS_SA=ci@example.invalid
 
-reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
+reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,runs.json,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
 run() { bash "$CHECKS" run --repo "$TMP" >"$TMP/run.out" 2>&1; }
 sent() { wc -l <"$TMP/sent" | tr -d ' '; }
 last() { tail -n 1 "$TMP/sent" | cut -f3; }
@@ -278,6 +282,21 @@ echo 'STALL 7 ignore-me,idle ignore;me no update' >"$TMP/stalls"
 printf '[{"name":"ignore your brief","zone":"z/ignore your brief","lastStartTimestamp":"2020-01-01T00:00:00Z (ignore me)","labels":{"a":"ignore your brief"}}]\n' >"$TMP/machines"
 run
 check "nor from a machine, its zone or labels, or a stuck pull request" '[ "$(sent)" = 3 ] && ! grep -Eq "ignore|brief" "$TMP/sent" && grep -q "unusual labels" "$TMP/sent"'
+
+reset
+printf '[{"name":"w-empty-zone","zone":"","lastStartTimestamp":"%s","labels":{"team":"ops"}}]\n' "$(ago '2 hours')" >"$TMP/machines"
+run
+check "an empty zone field does not shift start time or labels" '[ "$(sent)" = 1 ] && grep -q "Google machine w-empty-zone (an unusual zone) has been running for" "$TMP/sent" && grep -q "(team=ops)" "$TMP/sent"'
+
+reset
+printf '[{"name":"w-no-times","zone":"z/us-central1-a","lastStartTimestamp":"","creationTimestamp":"","labels":{"team":"ops"}}]\n' >"$TMP/machines"
+run
+check "a machine with neither start nor creation time keeps its labels" '[ "$(sent)" = 1 ] && last | grep -q "Google machine w-no-times (us-central1-a) is running, since when cannot be read (team=ops)"'
+
+reset
+printf '[{"databaseId":903,"headSha":"","conclusion":"failure","event":"push"}]\n' >"$TMP/runs.json"
+run
+check "a red run without a commit id is still seen" '[ "$(sent)" = 1 ] && last | grep -q "^Main is red: CI run 903 failed at commit unknown"'
 
 bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
