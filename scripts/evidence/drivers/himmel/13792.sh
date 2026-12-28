@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: statusline.sh checks on/off without forking tr, statusline-rollup.sh counts done/total in one awk pass, worker-burn.sh splits summary via one read and searches newest transcripts first with a non-python3 fallback, and breadcrumb.sh skips git/Jira lookups on FRESH.
+# verify: fix
 # not-shown: 300-file live transcript corpus benchmark and macOS bash 3.2 run (covered on Mac)
 # mutate: scripts/where-are-we/statusline.sh::0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) return 1 ;;
 set -u
