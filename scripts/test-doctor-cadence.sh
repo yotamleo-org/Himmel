@@ -21,7 +21,7 @@ W="$(mktemp -d)" || exit 1
 W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
-unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR
+unset HIMMEL_DOCTOR_STATE_DIR CADENCE_ALERT_FILE CADENCE_ALERT_DEDUPE_DIR HIMMEL_CONFIG_DIR DOCTORCAD_WORKTREE_PRUNE
 
 P="$W/primary"; WT="$W/wt"
 mkdir -p "$P/scripts/luna" "$P/scripts/lib"
@@ -30,6 +30,7 @@ cp "$REAL_ROOT/scripts/lib/prim.sh" "$REAL_ROOT/scripts/lib/canon-path.sh" "$P/s
 cp "$DIR/doctor-cadence.sh" "$P/scripts/doctor-cadence.sh" 2>/dev/null || true
 cp "$DIR/doctor-counts.sh" "$P/scripts/doctor-counts.sh" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/lib/crontab-locked-rmw.sh" "$P/scripts/lib/"
+cp "$REAL_ROOT/scripts/lib/worktree-ceiling.sh" "$REAL_ROOT/scripts/lib/load-dotenv.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/cadence-alert.sh"
 cat > "$P/scripts/himmel-doctor.sh" <<'SH'
 #!/usr/bin/env bash
@@ -814,6 +815,19 @@ case "$(cat "$STATE/worktree-prune.log")" in *"rc 3"*) pass "a failing prune is 
 gc_reset
 DOCTORCAD_WORKTREE_PRUNE=off run_cad_ok "a run with the prune turned off"
 check "DOCTORCAD_WORKTREE_PRUNE=off skips the prune" "doctor" "$(cat "$GC_LOG")"
+mkdir -p "$HOME/.himmel"
+printf '%s\n' '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}' > "$HOME/.himmel/config.json"
+gc_reset
+run_cad_ok "a run on a computer whose config turns the prune off"
+check "the config switch skips the prune with no env set" "doctor" "$(cat "$GC_LOG")"
+gc_reset
+DOCTORCAD_WORKTREE_PRUNE=on run_cad_ok "a run whose env says on against the config"
+check "the env cannot lift the config switch" "doctor" "$(cat "$GC_LOG")"
+printf '{' > "$HOME/.himmel/config.json"
+gc_reset
+run_cad_ok "a run whose config cannot be read"
+check "an unreadable config skips the prune" "doctor" "$(cat "$GC_LOG")"
+rm -f "$HOME/.himmel/config.json"
 gc_reset
 mv "$WT_SH" "$WT_SH.off"
 run_cad_ok "a run whose primary has no worktree.sh"
