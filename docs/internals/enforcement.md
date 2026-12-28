@@ -3844,8 +3844,9 @@ the other workers at work there, and uncommitted changes are not asked about.
 > **Writes:** scripts/a.sh docs/internals/
 ```
 
-It holds only files and folders of the worktree, separated by spaces or commas, a new
-folder at the top with a final `/`. A folder covers what is in it. A glob stands for
+It holds only files and folders, separated by spaces or commas, a new folder at the
+top with a final `/`, a new file at the top without a dot written as `./name`. A path
+outside the worktree is compared like any other. A folder covers what is in it. A glob stands for
 the folder before it: `scripts/*.sh` covers `scripts/`, `*.md` the whole worktree. Any
 other word refuses the start and is named, also a word in brackets. A worker that
 changes nothing writes `> **Writes:** none named`. A second line counts only when it
