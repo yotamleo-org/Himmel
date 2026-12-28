@@ -287,7 +287,7 @@ func (g *guard) pythonDropWrites(body string, scratch pyScratch) (string, bool) 
 			return "", false
 		}
 		real, ok := g.canon(path)
-		if !ok || !inTemp(real) || hasClaude(real) {
+		if !ok || !inTemp(real) || hasClaude(real) || g.isFenced(real) {
 			return "", false
 		}
 		body = firstMatch(body, m[0], " x ")

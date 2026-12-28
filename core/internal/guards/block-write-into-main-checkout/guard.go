@@ -67,6 +67,16 @@ var localeName = regexp.MustCompile(`^(C|POSIX|(C|[a-z]{2,3}_[A-Z]{2})(\.[A-Za-z
 
 var firstTools = []string{"dirname", "jq", "git", "cat"}
 
+var (
+	archiveWord = regexp.MustCompile(`(^|[^a-z0-9_-])(tar|gtar|bsdtar|cpio|bsdcpio|unzip)([^a-z0-9_-]|$)`)
+	wordBreakup = strings.NewReplacer("\\\r\n", "", "\\\n", "", `\`, "", `'`, "", `"`, "")
+)
+
+/** mayUnpack: the script reads an archive program's options its own way, which is not ported: it alone answers. */
+func mayUnpack(cmd string) bool {
+	return strings.Contains(cmd, "$'") && strings.Contains(cmd, `\`) || archiveWord.MatchString(strings.ToLower(wordBreakup.Replace(cmd)))
+}
+
 // Check gives the script's answer for one hook input. An error comes with a
 // refusal without a message.
 func Check(in Input) (res Result, err error) {
@@ -107,6 +117,9 @@ func Check(in Input) (res Result, err error) {
 	g.locale()
 	if !g.read(in.JSON) {
 		return Result{}, nil
+	}
+	if mayUnpack(g.cmd) {
+		return Result{Refuse: true}, ErrNoAnswer
 	}
 	g.run1()
 	return Result{}, nil

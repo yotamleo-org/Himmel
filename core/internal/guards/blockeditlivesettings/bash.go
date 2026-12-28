@@ -264,10 +264,13 @@ func (g *guard) hidesInANSI() bool {
 	if !strings.Contains(joined, "$'") || !strings.Contains(g.low, "settings") && !strings.Contains(g.low, "claude") {
 		return false
 	}
-	if joined != g.cmd || !g.tok && !g.ansi || ansiInBraces(g.cmd) || !g.runsNoShell() {
+	if joined != g.cmd || !g.tok && !g.ansi || ansiInBraces(g.cmd) {
 		return true
 	}
-	return !g.tok && !g.plainANSIWords(joined)
+	if g.runsNoShell() {
+		return !g.tok && !g.plainANSIWords(joined)
+	}
+	return !g.tok || !g.ansiEndsPatterns()
 }
 
 func (g *guard) braceDestination(folderDest bool) bool {

@@ -3,6 +3,7 @@ package blockeditlivesettings
 import (
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -555,6 +556,104 @@ func (g *guard) runsNoShell() bool {
 		}
 	}
 	return segment < 0 || end()
+}
+
+/** ansiEndsPatterns: every $' of the command is the end of a search pattern, and only searches and plain readers run beside it. */
+func (g *guard) ansiEndsPatterns() bool {
+	const mark, opener = "\x02", "$'"
+	if strings.Contains(g.cmd, mark) {
+		return false
+	}
+	st, ok := shell.Tokenize(strings.ReplaceAll(g.cmd, opener, mark+"'"))
+	if !ok || st.ANSIC || st.Heredoc || slices.ContainsFunc(st.Separators, func(s string) bool { return !oneOf(s, ";", "&&", "||", "|", "nl", "") }) {
+		return false
+	}
+	have, segment, pattern := 0, -1, false
+	state, next, piped := "", "", "0"
+	for _, w := range st.Words {
+		if w.Segment != segment {
+			piped = "0"
+			for s := max(segment, 0); s < w.Segment; s++ {
+				if st.Separators[s] == "|" {
+					piped = "1"
+				}
+			}
+			segment, state, next, pattern = w.Segment, "start", "", false
+		}
+		hit := false
+		if w.Redirect != "" {
+			if !inputOrNowhere(w.Redirect + ":" + w.Text) {
+				return false
+			}
+			continue
+		}
+		switch state {
+		case "start":
+			key := piped + ":" + w.Text
+			switch {
+			case strings.HasSuffix(key, ":grep") || strings.HasSuffix(key, ":egrep") || strings.HasSuffix(key, ":fgrep") || strings.HasSuffix(key, ":rg"):
+				state = "args"
+			case strings.HasSuffix(key, ":nice"):
+				state = "nice"
+			case key == "0:git":
+				state = "git"
+			case piped == "0" || oneOf(key, "1:head", "1:tail", "1:wc", "1:cat"):
+				state = "no"
+			default:
+				return false
+			}
+		case "nice":
+			switch {
+			case w.Text == "-n":
+				state = "niceval"
+			case piped == "0":
+				state = "no"
+			default:
+				return false
+			}
+		case "niceval":
+			state = "start"
+		case "git":
+			state = "no"
+			if w.Text == "grep" {
+				state = "args"
+			}
+		case "args":
+			a := w.Text
+			short := len(a) > 1 && a[0] == '-' && a[1] != '-'
+			switch {
+			case next == "pat":
+				hit, next = true, ""
+			case next == "val":
+				next = ""
+			case strings.HasPrefix(a, "--pre") || strings.HasPrefix(a, "--hostname-bin") || strings.HasPrefix(a, "--op") || short && strings.Contains(a[1:], "O"):
+				return false
+			case a == "-e" || a == "--regexp" || short && len(a) > 2 && strings.HasSuffix(a, "e"):
+				next, pattern = "pat", true
+			case strings.HasPrefix(a, "--regexp="):
+				hit, pattern = true, true
+			case a == "-f":
+				next, pattern = "val", true
+			case oneOf(a, "-m", "-A", "-B", "-C", "-g", "-t", "--glob", "--iglob", "--type"):
+				next = "val"
+			case strings.HasPrefix(a, "-"):
+			case !pattern:
+				hit, pattern = true, true
+			}
+		}
+		if hit && !w.Expands {
+			if rest, ok := strings.CutSuffix(w.Text, mark); ok && !strings.Contains(rest, mark) {
+				have++
+			}
+		}
+	}
+	n := strings.Count(g.cmd, opener)
+	return n > 0 && have == n
+}
+
+func inputOrNowhere(r string) bool {
+	return strings.HasPrefix(r, "<:") || strings.HasPrefix(r, "<<<:") || len(r) > 1 && isDigit(r[:1]) && strings.HasPrefix(r[1:], "<:") ||
+		strings.HasSuffix(r, ":/dev/null") || strings.HasSuffix(r, ">&:1") || strings.HasSuffix(r, ">&:2")
 }
 
 func (g *guard) sedReads(at int, inPlace bool) bool {
