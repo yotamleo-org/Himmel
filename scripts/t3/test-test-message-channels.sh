@@ -33,10 +33,12 @@ hits="$(printf '%s\n' "$out" | grep '^HIT ' | sort | tr '\n' ' ')"
 if [ "$rc" = 1 ] && [ "$hits" = "HIT M1 live.sh:1 HIT M5a field.txt:1 " ]; then ok "only the live hits are reported, rc 1"; else bad "live hits (rc=$rc hits=$hits)"; fi
 if grep -q 'tool.txt' <<<"$out"; then bad "a thread_send tool name must not hit M5a"; else ok "a thread_send tool name does not hit M5a"; fi
 
-count="$(cd "$R" && bash scripts/t3/test-message-channels.sh --count | grep -E '^(M1|M5a) ' | tr '\n' ' ')"
-if [ "$count" = "M1 1 M5a 1 " ]; then ok "--count prints one file per live hit"; else bad "--count ($count)"; fi
-list="$(cd "$R" && bash scripts/t3/test-message-channels.sh --list M1,M5a | tr '\n' ' ')"
-if [ "$list" = "field.txt live.sh " ]; then ok "--list names the live paths"; else bad "--list ($list)"; fi
+out="$(cd "$R" && bash scripts/t3/test-message-channels.sh --count)"; rc=$?
+count="$(printf '%s\n' "$out" | grep -E '^(M1|M5a) ' | tr '\n' ' ')"
+if [ "$rc" = 0 ] && [ "$count" = "M1 1 M5a 1 " ]; then ok "--count prints one file per live hit"; else bad "--count (rc=$rc $count)"; fi
+out="$(cd "$R" && bash scripts/t3/test-message-channels.sh --list M1,M5a)"; rc=$?
+list="$(printf '%s\n' "$out" | tr '\n' ' ')"
+if [ "$rc" = 0 ] && [ "$list" = "field.txt live.sh " ]; then ok "--list names the live paths"; else bad "--list (rc=$rc $list)"; fi
 
 cp "$SUITE" "$R/shipped.sh"
 out="$(cd "$R" && bash shipped.sh 2>&1)"; rc=$?

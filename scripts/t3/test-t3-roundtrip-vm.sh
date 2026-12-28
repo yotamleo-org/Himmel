@@ -20,6 +20,7 @@ case "$1 $2" in
       if [ -f "$STUB_DIR/noisy-start" ]; then echo "warning: slow server" >&2; fi ;;
   "thread settle") if [ -f "$STUB_DIR/no-settle" ]; then echo "error: settle refused" >&2; exit 1; fi ;;
   "thread show")
+      if [ -f "$STUB_DIR/noisy-show" ]; then echo "warning: slow server" >&2; fi
       if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"
       elif [ -f "$STUB_DIR/busy" ]; then rm "$STUB_DIR/busy"; echo '{"thread":{"latestRunId":"run-1","status":"running"},"messages":[]}'
       else cat "$STUB_DIR/show-before.json"; fi ;;
@@ -75,6 +76,17 @@ run_case "noisy start: a warning on stderr is not taken for the thread id" \
     '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' \
     0 "ROUNDTRIP ok sha=$SHA"
 rm -f "$T/noisy-start"
+touch "$T/noisy-show"
+run_case "noisy show: a warning on stderr leaves a healthy answer readable" \
+    '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' \
+    0 "ROUNDTRIP ok sha=$SHA"
+rm -f "$T/noisy-show"
+
+printf 'hello wake\n' > "$T/strip"
+echo '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake"}]}' > "$T/show-after.json"
+rm -f "$T/sent"
+out="$(bash "$RT" --send-real 'printf "hello wake" > "$RT_MSG"; touch "$STUB_DIR/sent"' "$T/strip" 2>/dev/null)"; rc=$?
+if [ "$rc" = 1 ] && [ "${out#"ROUNDTRIP fail newest user message differs"}" != "$out" ]; then ok "a sender that rewrites the file is held to the bytes it was given"; else bad "rewritten file (rc=$rc out=$out)"; fi
 
 rm -f "$T/sent"
 touch "$T/no-start"
