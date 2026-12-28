@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a red scheduled run of every workflow but CI, which has its own reporter, gets a ci-red issue from workflow-red-issue.sh.
+# evidence: a red scheduled run of every workflow but CI and budget-watch, which the list names as not listed, gets a ci-red issue from workflow-red-issue.sh.
 # not-shown: GitHub itself, stood in for by a gh stub; the workflow_run trigger, which the workflow suite compares with the list.
 # mutate: scripts/ci/workflow-red-list.txt::proofs-nightly
 set -u
@@ -26,7 +26,7 @@ for f in .github/workflows/*.yml .github/workflows/*.yaml; do
     grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
     name=$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1)
     name=${name#\"} name=${name%\"}
-    [ "$name" != CI ] || continue
+    [ "$name" != CI ] && [ "$name" != budget-watch ] || continue
     n=$((n + 1))
     rm -f "$w/opened"
     said=$(PATH="$w/bin:$PATH" NAME="$name" OPENED="$w/opened" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 2>&1)
