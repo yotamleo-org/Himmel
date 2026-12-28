@@ -333,11 +333,11 @@ if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-actions-pinned.sh" "$WF" >/dev/n
 else
   bad "S9: unpinned or missing actions in the nightly workflow"
 fi
-if [ -r "$ROOT/scripts/ci/workflow-red-list.txt" ] && [ -r "$ROOT/.github/workflows/ci.yml" ] \
-  && ! grep -q 'standing-table' "$ROOT/scripts/ci/workflow-red-list.txt" "$ROOT/.github/workflows/ci.yml"; then
-  ok "S9: the nightly workflow is neither on the red list nor in ci.yml"
+if grep -qx 'standing-table-nightly' "$ROOT/scripts/ci/workflow-red-list.txt" && [ -r "$ROOT/.github/workflows/ci.yml" ] \
+  && ! grep -q 'standing-table' "$ROOT/.github/workflows/ci.yml"; then
+  ok "S9: the nightly workflow is on the red list and not in ci.yml"
 else
-  bad "S9: standing-table appears in workflow-red-list.txt or ci.yml"
+  bad "S9: standing-table-nightly is missing from workflow-red-list.txt, or standing-table appears in ci.yml"
 fi
 if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standing-table.py table' "$WF" \
   && grep -q 'upload-artifact@' "$WF" && ! grep -qE 'git (commit|push)' "$WF"; then

@@ -52,6 +52,40 @@ done <<< "$listed"
 ci_name="$(sed -n 's/^name:[[:space:]]*//p' "$WFDIR/ci.yml" | head -n 1)"
 if grep -Fxq "$ci_name" <<< "$listed"; then bad "CI must stay out of the list (main-sweep-red.yml owns it)"; else ok "CI is not tracked here (main-red keeps it)"; fi
 
+unaccounted() {
+  local f name
+  for f in "$1"/*.yml "$1"/*.yaml; do
+    [ -f "$f" ] || continue
+    grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
+    name="$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/')"
+    if [ -z "$name" ]; then echo "${f##*/} (no name:)"; continue; fi
+    sed -e '/^[[:space:]]*#/d' "$2" | grep -Fxq -- "$name" && continue
+    awk -v p="# not-listed: $name -- " 'index($0, p) == 1 && length($0) > length(p) { f = 1 } END { exit !f }' "$2" && continue
+    echo "$name"
+  done
+}
+missing="$(unaccounted "$WFDIR" "$LIST")"
+if [ -z "$missing" ]; then
+  ok "every scheduled workflow is listed or named as not listed with a reason"
+else
+  bad "scheduled workflows neither listed nor named with a reason in workflow-red-list.txt: $missing"
+fi
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/himmel-tmp.sh" || { echo "FAIL - cannot load himmel-tmp.sh" >&2; exit 1; }
+TMP="$(himmel_tmp_mkdir workflow-red)" || { echo "FAIL - no disk temp root" >&2; exit 1; }
+if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then echo "FAIL - no temp dir" >&2; exit 1; fi
+trap 'rm -rf "$TMP"' EXIT
+printf 'name: planted-nightly\non:\n  schedule:\n    - cron: "1 1 * * *"\n' > "$TMP/planted.yml"
+printf '# not-listed: planted-nightly -- \n' > "$TMP/no-reason.txt"
+printf '# not-listed: planted-nightly -- it files its own issue\n' > "$TMP/reason.txt"
+if [ "$(unaccounted "$TMP" "$LIST")" = planted-nightly ] && [ "$(unaccounted "$TMP" "$TMP/no-reason.txt")" = planted-nightly ] \
+   && [ -z "$(unaccounted "$TMP" "$TMP/reason.txt")" ]; then
+  ok "control: a planted scheduled workflow is refused until it is listed or given a reason"
+else
+  bad "control: the planted scheduled workflow was not judged as expected"
+fi
+
 if has '^[[:space:]]+types: \[completed\]'; then ok "fires on completed runs only"; else bad "types must be [completed]"; fi
 if has "github.event.workflow_run.event != 'pull_request'"; then ok "job is gated off pull_request runs"; else bad "job must skip pull_request runs"; fi
 
