@@ -2,72 +2,6 @@
 # scripts/cr/ledger-append.sh — deduped JSONL writer for the CR critic ledger.
 # Findings dedup on (head,finding_id); usage dedups on
 # (head,model). `avail` dedups on (head,model) too, but MONOTONE-SUPERSEDES
-# rather than flatly deduping: a critic that times out on run 1
-# and succeeds on run 2 at the same head used to have its run-2 `ok` silently
-# dropped by the dedup, permanently wedging clear-cr-marker's gate 3 at that
-# SHA. unavailable -> ok is now appended as a real improvement; an identical
-# repeat stays a quiet no-op; ok -> unavailable (a downgrade that could dodge a
-# real blocker) is refused/dropped, same as a plain duplicate. See the avail
-# branch below for the transition logic. The `usage` kind records an ESTIMATED token count
-# (chars/4 of the prompt+response) for the paid codex critic — hermes does not
-# expose real usage through the one-shot chokepoint, so this is a cost SIGNAL,
-# not a billed figure (every usage record carries "estimated":true).
-# `attempt`: per-attempt timing for a critic invocation (the
-# primary try AND each fallback candidate) — NEVER deduped, so a retried
-# member leaves one row per try, letting a reader correlate timeout clusters
-# with a peak-usage window (e.g. z.ai peak-hours throttling) instead of only
-# seeing the final `avail` verdict. --status is ok|timeout|error|skipped (skipped:
-# the member declined to run, a clean no-op, not a failure); --attempt is
-# the 1-based try number; --duration-secs is the measured wall-clock elapsed.
-# --reason/--detail: OPTIONAL failure-classification capture,
-# mainly for `avail --status unavailable` records so cr-scores.sh can report
-# WHY a critic was down. Additive + back-compat: omitted -> the fields are
-# ABSENT from the JSON (never emitted as empty strings), so every pre-existing
-# caller and the dedup key (unchanged) are byte-for-byte unaffected.
-# --text: OPTIONAL one-line prose for a `finding` row — the
-# panel's own rendered bullet, so an unadjudicated finding is still legible
-# once the panel transcript is gone (previously the ledger recorded only
-# id/severity/file/line/verdict, no claim text). Additive + back-compat, same
-# posture as --reason/--detail: omitted -> ABSENT from the JSON, never an
-# empty string, so every pre-existing row and caller is unaffected.
-# --deferred-to: an honestly-recorded crit/imp finding that is
-# out-of-diff / pre-existing / out-of-scope used to have only two mechanical
-# exits at clear-cr-marker gate 4 — downgrade it to `sug`, or claim `disproved`.
-# Both are lies, so the gate actively pushed an honest session toward
-# mis-recording. `--verdict deferred --deferred-to <TICKET> --reason <text>`
-# is the third, truthful exit: the finding stands, it is tracked, and the
-# branch proceeds. The gate REQUIRES both the ticket key and the reason, so a
-# bare "deferred" cannot become a free pass.
-#
-# `amend`: the ledger is append-only and had no way to correct a
-# record. A finding logged at the wrong severity or keyed to the wrong head
-# permanently wedged a branch — clear-cr-marker refuses, the CR-marker hook
-# hard-blocks `gh pr create`, and the session cannot fix it (a ledger-rewrite
-# script is classifier-denied as gate tampering; Edit is refused because the
-# ledger lives under the PRIMARY checkout's .git/).
-# `amend` appends a SUPERSEDE record rather than rewriting a line, so the
-# ledger stays append-only and the correction is itself auditable.
-#
-# `delegation`: the /pr-check trusted-anchor entry point
-# (scripts/cr/pr-check-context.sh) logs one row here every time it hands
-# execution off to the reviewed branch's own copy of itself (branch
-# self-review of a scripts/cr/-touching diff, moved out of the runbook fence
-# and into the script - see that file's header). NEVER deduped - same posture
-# as `attempt` - a delegation is a per-run EVENT, not a property of the
-# (head, model) pair, so a re-run at the same head appends its own row rather
-# than colliding with a prior one. Reuses the existing --branch/--head flags,
-# plus --reason (why: the diff touches scripts/cr/) and --detail (which
-# anchor, which branch copy) rather than inventing new ones.
-#
-# `score`: one row per COMPLETED critic run — the verdict counts
-# (--critical/--important/--suggestions, plus --dropped citation-guard drops)
-# and --raw-path, the durable copy of the critic's raw response. A clean 0/0/0
-# verdict used to leave neither a raw artifact nor any row, so the one verdict
-# that can carry the merge gate alone had nothing behind it; the row makes a
-# 0-finding verdict distinguishable from a run that never happened (a failed or
-# unavailable run writes no `score` row — its `avail` row says why). NEVER
-# deduped, same posture as `attempt`: each run owns its own raw file. Readers
-# key on `kind`, so the row is ignored by every gate/scorecard reader.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
@@ -839,7 +773,7 @@ FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
 CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
-RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" LINES="${_kf_default%/*}/ledger-lines.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
   const {measured,scan,concrete}=new Function(e.DISPROVAL_JS+"; return {measured,scan,concrete};")();
@@ -934,8 +868,23 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
   // the shell block): a ticket key like ABC-1234 matches no pattern, so it
   // passes through byte-identical.
   const cleanFree=(s)=>scrubSecrets(String(s).replace(/[\r\n]/g," "));
-  let ledgerText="";
-  try{ ledgerText=fs.readFileSync(led,"utf8"); }
+  const pickFor=()=>{
+    const rowless=["attempt","score","ci-red-unlock","preflight","blast","comments","round-scope","impacted","security-audit","loop-stop","delegation"];
+    if(e.KIND==="suggestion-check") return {values:[e.BRANCH],branchless:true,cutover:true};
+    if(["avail","usage","dependabot-go"].includes(e.KIND)) return {values:[e.HEAD_]};
+    if(["amend","disposition"].includes(e.KIND)||(e.KIND==="finding"&&!e.BATCH_FILE)) return {values:[e.ID]};
+    if(rowless.includes(e.KIND)) return {values:[]};
+    if(e.KIND!=="finding") return {values:null};
+    try{
+      const specs=fs.readFileSync(e.BATCH_FILE,"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));
+      const inherits=(s)=>s.disposition_round&&s.text&&s.verdict&&!s.reason_code;
+      return {values:specs.some(inherits)?null:specs.map(s=>s.id)};
+    }catch{ return {values:null}; }
+  };
+  let pick=(file)=>fs.readFileSync(file,"utf8").split("\n").filter(Boolean);
+  try{ pick=require(e.LINES); }catch(err){ if(err.code!=="MODULE_NOT_FOUND") throw err; }
+  let existing=[];
+  try{ existing=pick(led,pickFor()); }
   catch(err){
     if(err.code!=="ENOENT"){
       if(e.KIND!=="suggestion-check") throw err;
@@ -943,7 +892,6 @@ RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" 
       process.exit(2);
     }
   }
-  const existing=ledgerText.split("\n").filter(Boolean);
   const parsed=existing.map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
   // Resolve-then-compare head matching -
   // the SAME posture clear-review-marker.sh already takes on READ (its atHead()
