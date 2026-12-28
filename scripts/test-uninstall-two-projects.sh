@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-uninstall-two-projects.sh — an uninstall in one project is not halted by another project's install.
+# Promise: an uninstall in one project is not halted by another project's install.
 set -u
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
