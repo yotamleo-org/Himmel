@@ -555,7 +555,11 @@ function chainOrigin() {
 
 function recordHookFault(input, script, result) {
   const timedOut = result.error && result.error.code === 'ETIMEDOUT';
-  if (!timedOut && (result.status === 0 || result.status === 2)) return;
+  if (!timedOut && result.status === 0) return;
+  if (!timedOut && result.status === 2) {
+    const prefix = `${script}: line `;
+    if (!result.stderr?.startsWith(prefix) || !/^[0-9]+: (?:syntax error|unexpected EOF)\b/.test(result.stderr.slice(prefix.length))) return;
+  }
   if (!timedOut && result.error && !isRecoverableEpipe(result)) return;
   const { event, callId } = callIdentity(input);
   if (event !== 'PreToolUse' || !callId || chainOrigin() !== 'production') return;
@@ -1985,9 +1989,10 @@ function main() {
     ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
     ...(readinessGuard ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
+  const readinessTimeout = readinessGuard && result.error && result.error.code === 'ETIMEDOUT';
+  if (readinessTimeout) killProcessGroup(result.pid);
   recordHookFault(hookInput, hookScript, result);
-  if (readinessGuard && result.error && result.error.code === 'ETIMEDOUT') {
-    killProcessGroup(result.pid);
+  if (readinessTimeout) {
     process.exit(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`));
   }
   if (result.error && !isRecoverableEpipe(result)) {

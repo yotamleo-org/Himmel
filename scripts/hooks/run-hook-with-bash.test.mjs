@@ -3394,6 +3394,13 @@ test('daily hook faults distinguish crashes and timeouts from decisions without 
       assert.ok(Number.isInteger(row.ts));
     }
     assert.equal(run(['--chain', crash], { HIMMEL_AGENT_FAULTS_FILE: dir }).status, 2);
+    writeFileSync(crash, "echo 'line 1: syntax error in command' >&2; exit 2\n");
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(jsonlRows(file).length, 4);
+    writeFileSync(crash, 'if then\n');
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', crash]).status, 2);
+    assert.deepEqual(jsonlRows(file).slice(4).map((r) => r.kind), ['hook-crash', 'hook-crash']);
   });
 });
 
