@@ -90,8 +90,8 @@ said=$(
     REPO_ROOT=$work/repo
     # shellcheck disable=SC2329 # the row under test calls this
     emit() { printf '%s|%s' "$1" "$3"; }
-    # shellcheck disable=SC1091
     lib=$work/repo/scripts/lib
+    # shellcheck disable=SC1091
     . "$lib/doctor-statechart-checks.sh" && statechart_check_models
 ) 2>> "$work/step.err"
 case "$said" in 'INFO|TLA+ models: 1 stale '*) ;; *) no "the health check does not count the model" ;; esac
