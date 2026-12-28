@@ -41,7 +41,8 @@ printf '{"version":1}\n' > "$station/config.json"
 ca 2026-03-01T13:01:00Z watch || fail "the pass with a loss did not succeed"
 [ -s "$tmp/alerts" ] || fail "a removed key raised no alert"
 grep -q '"alerts":1' "$days" || fail "the alert was not counted"
-! grep -q "$canary" "$days" || fail "a value reached the record"
+grep -qF "$canary" "$days"
+case $? in 1) ;; 0) fail "a value reached the record" ;; *) fail "cannot read the day record" ;; esac
 
 echo "3. the printed week names the gaps"
 out="$(ca 2026-03-01T13:02:00Z week)" || fail "week did not succeed"

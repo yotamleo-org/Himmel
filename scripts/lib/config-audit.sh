@@ -332,7 +332,9 @@ function jsonRows(file) {
   for (const l of text.split("\n")) { try { const r = JSON.parse(l); if (r) out.push(r); } catch {} }
   return out;
 }
-const dayRows = () => jsonRows(DAYS).filter((r) => typeof r.day === "string" && Array.isArray(r.gaps));
+const dayRows = () => jsonRows(DAYS).filter((r) => typeof r.day === "string" && Array.isArray(r.gaps)
+  && [r.first, r.last].every((t) => typeof t === "string" && t.startsWith(r.day + "T") && Number.isFinite(Date.parse(t)))
+  && r.first <= r.last);
 
 function addPass() {
   const tmp = DAYS + ".tmp-" + process.pid;
@@ -365,14 +367,14 @@ function recordPass() {
 }
 
 function week() {
-  const at = dayNow(), today = at.slice(0, 10), from = dayBefore(today, 6) + "T00:00:00Z";
   const rows = dayRows(), gaps = [], clock = (t) => t.slice(11);
-  const gap = (a, b) => { if (Date.parse(b) - Date.parse(a) > GAP_MS) gaps.push([a, b]); };
+  const at = dayNow(), today = at.slice(0, 10), from = dayBefore(today, 6) + "T00:00:00Z";
+  const gap = (a, b) => { if (a && Date.parse(b) - Date.parse(a) > GAP_MS) gaps.push([a, b]); };
   say(`watch passes, last seven days (UTC), up to ${at}`);
-  let prev = from;
+  let prev = rows.some((r) => r.last < from) ? from : null;
   for (let i = 6; i >= 0; i--) {
-    const day = dayBefore(today, i), r = rows.find((x) => x.day === day);
-    if (!r) { say(`${day}  no passes`); continue; }
+    const day = dayBefore(today, i), r = rows.find((x) => x.day === day && x.last <= at);
+    if (!r) { say(`${day}  ${prev ? "no passes" : "no history"}`); continue; }
     say(`${day}  first ${clock(r.first)}  last ${clock(r.last)}  runs ${r.runs}  failed ${r.failed}  alerts ${r.alerts}  rereads ${r.rereads}`);
     gap(prev, r.first);
     gaps.push(...r.gaps);
@@ -380,7 +382,10 @@ function week() {
   }
   gap(prev, at);
   say(`gaps over ten minutes: ${gaps.length}`);
-  for (const [a, b] of gaps) say(`gap ${a} to ${b} (${Math.round((Date.parse(b) - Date.parse(a)) / 60000)} min)`);
+  for (const [a, b] of gaps) {
+    const seconds = (Date.parse(b) - Date.parse(a)) / 1000;
+    say(`gap ${a} to ${b} (${Math.floor(seconds / 60)} min${seconds % 60 ? " " + seconds % 60 + " s" : ""})`);
+  }
   const alerts = jsonRows(path.join(STATE, "alerts.jsonl")).filter((a) => a.ts >= from && a.ts <= at && Array.isArray(a.problems));
   const groups = new Map();
   for (const a of alerts) {

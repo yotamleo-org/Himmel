@@ -762,6 +762,9 @@ at 2026-04-29T00:00:00Z
 eq "20g control: a row 59 days old is kept" 2 "$(rows)"
 at 2026-04-30T00:00:00Z
 eq "20g a row 60 days old is dropped" 2 "$(rows)"
+eq "20g the two most recent dates survived" "2026-04-29 2026-04-30" "$(jq -sr 'map(.day) | sort | join(" ")' "$DAYS")"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-05-01T00:00:00Z st week 2>&1)
+has "20g a day after recording began can have no passes" "2026-05-01  no passes" "$out"
 
 new_station; put_station "$V1"
 at 2026-03-01T12:00:00Z; at 2026-03-01T12:01:00Z
@@ -779,10 +782,10 @@ before=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:05:00Z st week 2>&1); rc=$?
 eq "20h week exits 0" 0 "$rc"
 has "20h week prints the day counts" "2026-03-01  first 12:00:00Z  last 12:03:00Z  runs 4  failed 0  alerts 1" "$out"
-has "20h a day with no pass is named" "2026-02-28  no passes" "$out"
+has "20h days before the first record are unknown" "2026-02-28  no history" "$out"
 has "20h a gap inside the window is named" "gap 2026-03-01T12:03:00Z to 2026-03-02T00:00:00Z (717 min)" "$out"
-has "20h a gap from the window start is named" "gap 2026-02-24T00:00:00Z to 2026-03-01T12:00:00Z" "$out"
-has "20h five minutes since the last pass is no gap" "gaps over ten minutes: 2" "$out"
+lacks "20h a new installation has no invented gap" "gap 2026-02-24T00:00:00Z" "$out"
+has "20h only the interval between recorded passes is a gap" "gaps over ten minutes: 1" "$out"
 has "20h the retired key alert is listed apart" "alerts naming only TELEGRAM_GROUP_CHAT_ID: 1" "$out"
 has "20h the other alert is counted, the one after the printed end is not" "other alerts: 1" "$out"
 has "20h the mixed alert names the missing policy key" "lost keys: policy.HIMMEL_FLEET_CAP" "$out"
@@ -790,6 +793,13 @@ lacks "20h week prints no value" "$CANARY" "$out"
 eq "20h week writes nothing" "$before" "$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T01:00:00Z st week 2>&1)
 has "20h a watcher that stopped shows as a gap up to now" "gap 2026-03-02T00:00:00Z to 2026-03-02T01:00:00Z (60 min)" "$out"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-09T00:10:01Z st week 2>&1)
+has "20h a gap after known history is clipped to the window" "gap 2026-03-03T00:00:00Z to 2026-03-09T00:10:01Z" "$out"
+printf '{"day":"2026-03-03","gaps":[]}\n' >> "$DAYS"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:10:01Z st week 2>&1)
+has "20h an extra second over ten minutes is visible" "gap 2026-03-02T00:00:00Z to 2026-03-02T00:10:01Z (10 min 1 s)" "$out"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-03T01:00:00Z st week 2>&1)
+has "20h an incomplete day row cannot hide the week" "2026-03-03  no passes" "$out"
 
 new_station; put_station "$V1"
 at 2026-03-01T00:00:00Z
