@@ -47,4 +47,4 @@ try {
 } finally { s.stop(); }
 TS
 export HIMMEL_SECRETS_KEYRING=off
-HOME="$work" CLAUDE_SESSIONS_PROC="$work/proc" CONFIG_UI_ORPHAN_LOOPS=/usr/bin/true bun "$work/read.ts" "$work"
+HOME="$work" CLAUDE_SESSIONS_PROC="$work/proc" bun "$work/read.ts" "$work"

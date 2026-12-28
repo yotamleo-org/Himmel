@@ -1058,13 +1058,14 @@ function feed(f: FoldState, text: string): void {
     if (e.type === "TOOL_CALL_RESULT") kept = { ...e, content: "" };
     if (e.type === "TOOL_CALL_ARGS") kept = { ...e, delta: keptArgs(e.delta) };
     f.view = reduceInto(f.view, kept as never);
+    f.view.entries.length = 0;
     f.held += EVENT_BYTES + CHAR_BYTES * ((kept as { delta?: { length: number } }).delta?.length ?? 0);
   }
   tallyAdd(f.tally, f.seen, text);
 }
 const ownCopy = (v: View): View => ({
   ...v, texts: { ...v.texts }, tools: { ...v.tools }, failures: [...v.failures],
-  entries: v.entries.map((e) => (e.kind === "tools" ? { ...e, ids: [...e.ids] } : e)),
+  entries: [],
 });
 function rebuild(f: FoldState): void {
   foldStats.rebuilds++;

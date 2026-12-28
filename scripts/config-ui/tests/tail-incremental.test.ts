@@ -368,6 +368,7 @@ test("a fold keeps what the Fleet shows of a call and not the texts around it", 
     + row({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: long }] } }, 2)
     + use("t2", "Write", { file_path: "/a/b", content: long }, 3));
   const { view } = await fold(f), { t1, t2 } = view.tools;
+  expect(view.entries).toEqual([]);
   expect([t1.status, t1.failure]).toEqual(["error", "suite"]);
   expect(JSON.parse(t1.args)).toEqual({ description: "Runs the tests", command: "bun test" });
   expect(JSON.parse(t2.args)).toEqual({ file_path: "/a/b" });
