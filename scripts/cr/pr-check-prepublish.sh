@@ -42,7 +42,7 @@ export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
 hostkey=()
-way="" order="" trial=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites"
+way="" order="" trial=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites" here="" without="run check without --tests"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
@@ -986,15 +986,15 @@ suites_left_out() {
         case "$order" in google | boat-google) ;; *) order="" ;; esac
     fi
     if [ "$rc" = 0 ]; then
-        suites_why="GitHub leaves out a suite of the fast class" suites_fix="run check without --tests"
+        suites_why="GitHub leaves out a suite of the fast class" suites_fix=$without
     elif [ -z "$order" ]; then
-        suites_why="GitHub leaves out a suite, and no test machine is set" suites_fix="run check without --tests"
+        suites_why="GitHub leaves out a suite, and no test machine is set" suites_fix="$without${here:+; the operator can also set PREPUBLISH_LEFT_OUT}"
     else
         suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"
         awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next} !($1 in skipped) {print $1}' \
             "$tmp/reasons" "$tmp/open" | awk 'FILENAME==ARGV[1] {red[$0]; next} !($0 in red)' "$tmp/red-here" - > "$tmp/local" || return 1
         away || bad=1
-        [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix="run check without --tests"
+        [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix=$without
         if ! left_out_answers || ! ruled_in_text; then suite_deferred=0; return 1; fi
     fi
     while IFS=$'\t' read -r suite why; do
@@ -1062,6 +1062,15 @@ check() {
         consent=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || die "cannot read Boat consent"
         [ "$consent" = boat ] || die "Boat needs PREPUBLISH_LEFT_OUT=boat in both the active config and the account config"
     fi
+    if [ "$trial" = 0 ] && [ "$tests" != boat ]; then
+        here=$(bash "$anchor/cr/pr-check-offbox.sh" tests-here) || here=unknown
+        case "$tests_github:$here" in
+            *:) ;;
+            1:*) without="remove the reason named here; if that is not possible, the operator decides how this change goes on, because no test may start on this computer" ;;
+            0:off) die "no test may start on this computer (PREPUBLISH_TESTS_HERE is off): run check --tests github, or check --tests boat" ;;
+            *) die "cannot tell whether a test may start on this computer: repair the settings named above, or run check --tests github" ;;
+        esac
+    fi
     if [ "$trial" = 1 ]; then
         echo "TRIAL $order: this check counts for nothing"
     elif [ -z "$tests" ]; then
@@ -1114,7 +1123,7 @@ check() {
         fail body "invalid PR" "correct the title and body"
     fi
     if [ "$tests_github" = 1 ]; then
-        gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || fail tests-github "$gh_yes" "run check without --tests"
+        gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || fail tests-github "$gh_yes" "$without"
         [ "$failed" = 0 ] || finish
     fi
     start_phase evidence-decision
