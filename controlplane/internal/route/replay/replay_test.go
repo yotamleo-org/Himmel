@@ -138,12 +138,14 @@ func TestRejectsSymlinkedInput(t *testing.T) {
 		t.Fatalf("symlink in corpus: %v", err)
 	}
 	link := filepath.Join(t.TempDir(), "fx")
-	if err := os.Symlink(fx, link); err != nil {
+	if err := os.Symlink(copyTree(t), link); err != nil {
 		t.Fatal(err)
 	}
-	cfg.FixturesDir, cfg.CorpusDir = link, "testdata/samples"
-	if _, err := Run(cfg); !errors.Is(err, ErrSymlink) {
-		t.Fatalf("symlinked directory: %v", err)
+	for _, suffix := range []string{"", "/", "/."} {
+		cfg.FixturesDir, cfg.CorpusDir = link+suffix, "testdata/samples"
+		if _, err := Run(cfg); !errors.Is(err, ErrSymlink) {
+			t.Errorf("symlinked directory with suffix %q: %v", suffix, err)
+		}
 	}
 }
 

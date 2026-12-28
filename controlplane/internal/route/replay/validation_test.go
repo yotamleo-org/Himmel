@@ -7,6 +7,44 @@ import (
 	"testing"
 )
 
+type legacyEcho struct{}
+
+func (legacyEcho) Admit(_ Input, legacy string) (string, string) { return legacy, "" }
+
+func TestRequiredAdmissionChanges(t *testing.T) {
+	cfg := baseCfg(t)
+	cfg.Pinned, cfg.Admitter = echoPinned{}, legacyEcho{}
+	redWith(t, cfg, "cadence line 4: missing admission change")
+	redWith(t, cfg, "parity stale-age: missing admission change")
+}
+
+func TestCoverageNeedsMatchingEvidence(t *testing.T) {
+	for _, class := range []string{"skipped-five-hour-over", "skipped-seven-day-over"} {
+		s := Snapshot{Lane: "claudex", Claudex: "spent", SevenDay: "100"}
+		if class == "skipped-five-hour-over" {
+			s.FiveHour = "100"
+		}
+		if parityFeature[class](s, s.input()) {
+			t.Errorf("%s credited a non-native lane", class)
+		}
+	}
+	fx := Fixtures{Parity: []Snapshot{
+		{Class: "case", Lane: "native", FiveHour: "10", ExpectToken: Proceed},
+		{Class: "case", Lane: "native", FiveHour: "100", ExpectToken: SkippedBnk},
+	}}
+	if !fx.parityCovers(Proceed, []string{"case"}) {
+		t.Error("later case erased matching evidence")
+	}
+}
+
+func TestAmbiguousRecommendation(t *testing.T) {
+	cfg := baseCfg(t)
+	cfg.Pinned = echoPinned{}
+	cfg.CorpusDir = filepath.Join(copyTree(t), "samples")
+	edit(t, cfg.CorpusDir, "route-ledger.jsonl", `"class":"leaf-high"`, `"class":"judge"`)
+	redWith(t, cfg, "route line 4: no candidate produced")
+}
+
 type emptyAdmission struct{}
 
 type estimatedAdmission struct{}
@@ -39,6 +77,7 @@ func TestPinnedDecimalBurst(t *testing.T) {
 	for _, base := range []string{"15.1", "15.2"} {
 		s := Snapshot{Lane: "native", Age: 10, SevenDay: "18.1", BurstBase: base}
 		tok, _, err := sp.Run(s)
+		t.Logf("base %s: pinned %q, projection %q", base, tok, Project(s.input()))
 		if err != nil || tok != Project(s.input()) {
 			t.Errorf("base %s: pinned %q, projection %q, error %v", base, tok, Project(s.input()), err)
 		}
