@@ -15,7 +15,7 @@ printf '{"chiefs":{"chief-a":{"state":"active","doc":"%s"}},"epochs":{},"v":1}\n
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/quiet"
 chmod +x "$w/quiet"
 
-out="$(env HOME="$w/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" JIRA_PROJECT_KEY=ACME HANDOVER_DIR="$w/no-such-folder" \
+out="$(env HOME="$w/home" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" JIRA_PROJECT_KEY="ACME" HANDOVER_DIR="$w/no-such-folder" \
     HIMMEL_USAGE_STORE="$w/state/usage" PULSE_STATE_DIR="$w/state" PULSE_REPO="$repo" PULSE_UNIT_DIR="$w/units" \
     PULSE_SYNC="$w/quiet" PULSE_OWED="$w/quiet" PULSE_USAGE="$w/quiet" PULSE_CHIEF_LOAD="$w/quiet" PULSE_JIRA="$w/quiet" \
     PULSE_BOARD="$w/quiet" PULSE_BRANCHES="$w/quiet" PULSE_ALERT="$w/quiet" PULSE_GIT="$w/quiet" \
