@@ -2046,7 +2046,7 @@ assert_deny "station load test refused in a marked worker" "block-station-load-t
 assert_pass "control: the same command without the worker marker passes" "$(cmd_pre "$XARGS_CMD")"
 assert_deny "unbounded walk of himmel_tmp refused" "block-unbounded-tmp-walk" \
     "$(cmd_pre "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\"")"
-FENCE_CMD='git config url.https://github.com/.pushInsteadOf git@github.com:'
+FENCE_CMD='ls himmel/hook-integrity'
 assert_deny "dispatched-worker write fence" "block-worker-write-fence" "$(cmd_pre "$FENCE_CMD")" HIMMEL_WORKER=1
 assert_deny "chief verb refused without chief proof" "guard-chief-ctl-role" "$(cmd_pre 'chief-ctl ship 1')"
 assert_pass "control: a chief read verb passes" "$(cmd_pre 'chief-ctl show')"
