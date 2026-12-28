@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/hooks/block-merged-pr-commit.sh::case "$raw_cmd" in *commit*) ;; *) exit 0 ;; esac
 # billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
-# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
+# not-shown: the real runtime in a live session, because the hook table calls the runtime's wrapper for three after-call checks only and no program is placed until the switch-on command runs (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

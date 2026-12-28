@@ -559,7 +559,7 @@ scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/test-bank-attribution.sh	errexit	1
 scripts/lib/test-bank-preflight.sh	gnu-flag	1
-scripts/lib/test-bash-ast.sh	bash32	1
+scripts/lib/test-bash-ast.sh	bash32	2	test rows that only name the word mapfile as the text of a command; nothing runs it
 scripts/lib/test-branch-shipped.sh	mktemp	1
 scripts/lib/test-ci-green-gate.sh	mktemp	1
 scripts/lib/test-compute-duration.sh	mktemp	1
