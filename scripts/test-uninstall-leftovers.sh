@@ -108,6 +108,15 @@ if install_and_uninstall lost_record; then
 fi
 STUB_BIN=""
 
+torn_record() {
+  there "the install wrote its record" "$HOME/.himmel/provenance.jsonl"
+  printf '{"torn' >> "$HOME/.himmel/provenance.jsonl"
+}
+new_case
+if install_and_uninstall torn_record; then
+  gone "f: a torn last line in the record does not keep the folders" "$X/home/proj/scripts/afk"
+fi
+
 stuck_folder() {
   own_leftovers
   mkdir -p "$X/stuck-bin"

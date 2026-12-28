@@ -2982,7 +2982,7 @@ else
     fi
     if [ "$LEDGER_OK" -eq 1 ]; then
       _proj="$(canon_path_native "$PWD" 2>/dev/null)" || _proj="$PWD"
-      if _made="$(jq -r --arg root "$_proj/" 'select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
+      if _made="$(jq -R -r --arg root "$_proj/" '(try fromjson catch null) | select(type == "object") | select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
         "$(prov_ledger_path)" 2>/dev/null)"; then
         _real="$(cd "$_proj" && pwd -P)"
         while IFS= read -r _rel; do
