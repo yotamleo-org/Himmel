@@ -1208,4 +1208,21 @@ ui_reset
 SS_T_PROBE="$W/ui-probe" ui_files
 check "80 no second sync can add to the list between its read and its rewrite" "$(cat "$W/ui-probe" 2>/dev/null)" "rc=1"
 
+ui_reset
+oid9="$(uahead scripts/config-ui/a)"
+mkdir "$CUI_OWED"
+SS_T_OID="$oid9" ui --pr 32
+rmdir "$CUI_OWED"
+ugit merge -q --ff-only "$oid9"
+git -C "$W/ui-origin" fetch -q "$U" +HEAD:refs/heads/main
+ui_pulse
+check "81 a restart whose list could not be written is still made up" "$(cat "$SS_UIBUILDS") $(cat "$SS_STATE")" "$oid9 ok"
+
+ui_reset
+ugit remote rename origin upstream
+oid10="$(uahead scripts/config-ui/a)"
+SS_T_NEWEST="$oid10" ui_files
+check "82 a remote with another name is asked before any restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
+ugit remote rename upstream origin
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

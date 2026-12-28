@@ -62,7 +62,7 @@ echo "restarts after the checkout moved: $n, state: $(sed 's/:/: /g' "$d/state")
 [ "$n" = 1 ] || fail "expected exactly one restart after the checkout moved, got $n"
 [ "$(cat "$d/restarts")" = "$merged" ] || fail "the restart did not load the merged commit"
 [ "$(cat "$d/state")" = ok ] || fail "the marker stayed after the restart"
-sync_run --files "$d/files" >/dev/null
+sync_run --files "$d/files" >/dev/null || fail "the further sync exits non-zero"
 [ "$(wc -l < "$d/restarts" | tr -d ' ')" = 1 ] || fail "a further sync restarted again"
 [ "$(cat "$d/state")" = ok ] || fail "the further sync left a marker"
 echo "EVIDENCE-CLAIM holds"

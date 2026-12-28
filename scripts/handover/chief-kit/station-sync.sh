@@ -177,8 +177,8 @@ elif [ -n "$PR" ]; then
              "${UPDATE[@]}" --only cgroup_watch >/dev/null 2>&1; rc=$?
              echo "STEP cgroup_watch rc=$rc"
              [ "$rc" -eq 0 ] || BYPASS_MARK="${BYPASS_MARK:+$BYPASS_MARK,}cgroup_watch-failed"
-             if cui_owe "pr $PR"; then cui_why "merge-commit-not-known pr $PR"; else cui_why "mark-not-written"; fi
-             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
+             if cui_owe "pr $PR"; then cui_why "merge-commit-not-known pr $PR"; else cui_waiting=1; cui_why "mark-not-written"; fi
+             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}${cui_waiting:+,config_ui-waiting}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
 else paths="$(cat "$FILES")" || usage
@@ -215,7 +215,7 @@ if [ -n "$cui" ] && [ -n "$PR" ]; then
     elif cui_built; then cui=""
     fi
 elif [ -n "$cui" ]; then
-    if git -C "$PRIMARY" remote get-url origin >/dev/null 2>&1; then
+    if git -C "$PRIMARY" config --get-regexp '^remote\..*\.url$' >/dev/null 2>&1; then
         newest=files
     else
         newest="$(git -C "$PRIMARY" log -1 --format=%H origin/main -- scripts/config-ui 2>/dev/null)" || newest="" # swallow-ok: no answer keeps the step due
@@ -228,6 +228,7 @@ elif [ -n "$cui" ]; then
         cui=""
     fi
 fi
+case ",${found#BEHIND:}," in *,config_ui-waiting,*) [ -f "$CUI_OWED" ] || cui_check files ;; esac
 cui_unread=""
 if [ -f "$CUI_OWED" ] && [ ! -r "$CUI_OWED" ]; then
     cui_unread=1; cui_waiting=1; cui_why "list-unreadable"
