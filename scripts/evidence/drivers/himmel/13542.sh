@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# The doctor on a computer with no pipeline job, then on one with a job whose runner writes no status.
+# evidence: the doctor reads INFO, not FAIL, where no pipeline job is installed, and still names an installed job whose runner writes no status.
+# verify: fix
+# mutate: scripts/lib/doctor-luna-checks.sh::0:*) printf
+# not-shown: a real crontab or scheduler and a scheduled run of a pipeline job; the crontab is a stub and the status files are written by the driver
 set -uo pipefail
 
 w="$(mktemp -d "${TMPDIR:?}/ev-13542.XXXXXX")" || { echo "EVIDENCE-CLAIM fails: no scratch directory"; exit 1; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
