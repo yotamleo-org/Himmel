@@ -68,6 +68,8 @@ command -v shellcheck >/dev/null 2>&1 && HAVE_SHELLCHECK=1
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/shell-lint.XXXXXX")" || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
 [ -n "$TMP_ROOT" ] || { echo "FATAL: mktemp -d returned empty" >&2; exit 1; }
 
+TMP_ROOT="$(CDPATH='' cd "$TMP_ROOT" && pwd -P)" || exit 1
+
 if [ "$HAVE_SHELLCHECK" -eq 0 ]; then
     STUB_SC_BIN="$TMP_ROOT/stub-shellcheck-bin"
     mkdir -p "$STUB_SC_BIN"
@@ -1369,16 +1371,31 @@ for x in 1 2; do
     echo "$x"
 done
 FIXEOF
-if command -v uv >/dev/null 2>&1 && [ -n "$PIN_REV" ] \
-   && uv pip install -q --target "$TMP_ROOT/sc-old" shellcheck-py==0.9.0.6 >/dev/null 2>&1 \
-   && uv pip install -q --target "$TMP_ROOT/sc-pin" "shellcheck-py==$PIN_REV" >/dev/null 2>&1; then
-    OUT22B="$(PATH="$TMP_ROOT/sc-old/bin:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22B=$?
-    if [ "$EC22B" -eq 1 ]; then pass "22b shellcheck 0.9 first on PATH: shell-lint exits 1"; else fail "22b expected exit 1, got $EC22B" "$OUT22B"; fi
-    assert_contains "22b names SC2015" "SC2015" "$OUT22B"
-    OUT22C="$(PATH="$TMP_ROOT/sc-pin/bin:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22C=$?
-    if [ "$EC22C" -eq 0 ]; then pass "22c pinned shellcheck first on PATH: shell-lint exits 0"; else fail "22c expected exit 0, got $EC22C" "$OUT22C"; fi
+sc_version() { "$1" --version 2>/dev/null | awk '/^version:/ {print $2}'; }
+sc_fetch() { uv pip install -q --target "$TMP_ROOT/$1" "shellcheck-py==$2" >/dev/null 2>&1; }
+PIN_VER="${PIN_REV%.*}"
+PIN_BIN=""
+if command -v uv >/dev/null 2>&1 && sc_fetch sc-old 0.10.0.1; then
+    if [ "$(sc_version "$TMP_ROOT/sc-old/bin/shellcheck")" = 0.10.0 ]; then
+        OUT22B="$(PATH="$TMP_ROOT/sc-old/bin:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22B=$?
+        if [ "$EC22B" -eq 1 ]; then pass "22b shellcheck 0.10 first on PATH: shell-lint exits 1"; else fail "22b expected exit 1, got $EC22B" "$OUT22B"; fi
+        assert_contains "22b names SC2015" "SC2015" "$OUT22B"
+    else
+        fail "22b the fetched shellcheck 0.10 does not run here"
+    fi
 else
-    printf '  SKIP: uv or network unavailable — 22b/22c (0.9 vs pinned shellcheck) skipped\n'
+    printf '  SKIP: uv or network unavailable — 22b (shellcheck 0.10) skipped\n'
+fi
+if command -v uv >/dev/null 2>&1 && [ -n "$PIN_REV" ] && sc_fetch sc-pin "$PIN_REV"; then
+    if [ "$(sc_version "$TMP_ROOT/sc-pin/bin/shellcheck")" = "$PIN_VER" ]; then
+        PIN_BIN="$TMP_ROOT/sc-pin/bin"
+        OUT22C="$(PATH="$PIN_BIN:$PATH" bash "$LINT" "$SC15" 2>&1)"; EC22C=$?
+        if [ "$EC22C" -eq 0 ]; then pass "22c pinned shellcheck first on PATH: shell-lint exits 0"; else fail "22c expected exit 0, got $EC22C" "$OUT22C"; fi
+    else
+        fail "22c the fetched pinned shellcheck does not run here as $PIN_VER"
+    fi
+else
+    printf '  SKIP: uv or network unavailable — 22c (pinned shellcheck) skipped\n'
 fi
 
 LINT_JOB="$(awk '/^  lint:/ {f=1; print; next} f && /^  [a-z]/ {exit} f {print}' "$CI_YML")"
@@ -1702,6 +1719,14 @@ else
     fail "24p --shell-only failed to filter non-shell blobs or dropped shell scripts"
 fi
 
+lint25() { (cd "$REPO_ROOT" && PATH="${PIN_BIN:+$PIN_BIN:}$PATH" bash scripts/lint/shell-lint.sh "$@" 2>&1); }
+if [ -n "$PIN_BIN" ] || [ "$HAVE_SHELLCHECK" -eq 1 ]; then
+    printf '#!/bin/sh\nunused=value\n' > "$TMP_ROOT/planted25.sh"
+    OUT25="$(lint25 "$TMP_ROOT/planted25.sh")"; EC25=$?
+    if [ "$EC25" -eq 1 ]; then pass "25 a planted shellcheck fault is still refused"; else fail "25 planted fault: expected exit 1, got $EC25" "$OUT25"; fi
+    assert_contains "25 the planted fault is SC2034" "SC2034" "$OUT25"
+fi
+
 for _pc in scripts/codex/bump-codex-sessionend-timeout.sh \
     scripts/eval/lane-quality/pilot-4869/lq-allow-hook.sh \
     scripts/eval/lane-quality/pilot-4869/pilot.sh \
@@ -1713,7 +1738,7 @@ for _pc in scripts/codex/bump-codex-sessionend-timeout.sh \
     else
         pass "25 $_pc has no prim-canon baseline row"
     fi
-    OUT25="$(cd "$REPO_ROOT" && bash scripts/lint/shell-lint.sh --baseline scripts/lint/shell-lint-baseline.tsv "$_pc" 2>&1)"; EC25=$?
+    OUT25="$(lint25 --baseline scripts/lint/shell-lint-baseline.tsv "$_pc")"; EC25=$?
     if [ "$EC25" -eq 0 ]; then pass "25 $_pc lints clean against the baseline"; else fail "25 $_pc expected lint exit 0, got $EC25" "$OUT25"; fi
 done
 

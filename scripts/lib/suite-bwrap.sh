@@ -327,7 +327,7 @@ _sandbox_setup() {
     "$_root"/*|/) ;;
     *)
       _sbx_base+=(--ro-bind "$_primary" "$_primary")
-      [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_prim_env")
+      [ -z "$_prim_env" ] || _sbx_mask+=(--ro-bind-data 4 "$_prim_env")
       ;;
   esac
   for _d in ${_GIT_TEST_ENV_TEMPLATE_DIRS[@]+"${_GIT_TEST_ENV_TEMPLATE_DIRS[@]}"}; do
@@ -349,6 +349,7 @@ _sandbox_setup() {
     if _sb_has_overlay_header "$_suite" && _sb_overlay_ok "$_d"; then
       _sbx_base+=(--overlay-src "$_d" --tmp-overlay "$_d")
     else
+      ! _sb_has_overlay_header "$_suite" || echo "suite-bwrap: $_suite asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy (installed: $("$_sb_bin" --version 2>/dev/null)), so the git folder stays read-only" >&2
       _sbx_base+=(--ro-bind "$_d" "$_d")
     fi
   fi
@@ -360,7 +361,7 @@ _sandbox_setup() {
     done
   done <<< "$(_sb_node_modules "$_root")"
   _sbx_base+=(--ro-bind-try "$HOME/.bun/install/cache" "$HOME/.bun/install/cache")
-  [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind /dev/null "$_repo_env")
+  [ -z "$_repo_env" ] || _sbx_mask+=(--ro-bind-data 5 "$_repo_env")
   _sbx_envu=()
   while IFS= read -r _nm; do
     [ -z "$_nm" ] || { _sbx_base+=(--unsetenv "$_nm"); _sbx_envu+=(-u "$_nm"); }
@@ -378,6 +379,7 @@ _sandbox_setup() {
     for _nm in /usr/bin/env /bin/env; do [ ! -x "$_nm" ] || { _sbx=("$_nm" "${_sbx_envu[@]}"); break; }; done
     [ "${#_sbx[@]}" -gt 0 ] || { echo "suite-bwrap: no env in /usr/bin or /bin to clear the bwrap process environment" >&2; return 1; }
   fi
+  [ "${#_sbx_mask[@]}" -eq 0 ] || _sbx+=(/bin/sh -c 'exec "$@" 4</dev/null 5</dev/null' sh)
   _sbx+=("${_sbx_head[@]}" --bind "$_tmp/.vartmp" "$(_sb_sysdir var/tmp)")
   [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
   if [ -n "$_home_rw" ]; then _sbx+=(--bind "$_home_rw" "$HOME"); else _sbx+=(--bind "$_tmp/.home" "$HOME"); fi

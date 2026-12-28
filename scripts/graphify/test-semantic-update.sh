@@ -1836,11 +1836,11 @@ python3 -c 'import json,sys;sys.exit("b.md" not in json.load(open(sys.argv[1]))[
   && pass "T78 failed=0, b.md has nodes and is stamped despite .graphifyignore" || fail "T78 (rc=$rc) failed=$(lastrun "$C78" failed) stamped_rc=$stamped: $out"
 
 echo "T79: a directory the repo's .graphifyignore lists is not corpus (graphify never extracts it, so it would fail every run)"
-C79D="$WS/c79d"; new_corpus "$C79D"; mkdir -p "$C79D/archive/voice/docs"; printf 'voice\n' > "$C79D/archive/voice/docs/voice.md"
-printf '# Voice is archived until it returns for Linux/macOS.\narchive/voice/\n' > "$C79D/.graphifyignore"
+C79D="$WS/c79d"; new_corpus "$C79D"; mkdir -p "$C79D/archive/parked/docs"; printf 'parked\n' > "$C79D/archive/parked/docs/parked.md"
+printf '# Parked files are not corpus.\narchive/parked/\n' > "$C79D/.graphifyignore"
 out=$(run --name t79d --corpus-root "$C79D" --corpus-class himmel-code --seed-manifest); rc=$?
 n=$(python3 -c 'import json,sys;print(" ".join(sorted(json.load(open(sys.argv[1]))["files"])))' "$C79D/graphify-out/semantic-manifest.json" 2>/dev/null)
-[ "$rc" -eq 0 ] && [ "$n" = "a.md b.md sub/c.md" ] && pass "T79 archive/voice/docs/voice.md left out of the corpus" || fail "T79 (rc=$rc) '$n': $out"
+[ "$rc" -eq 0 ] && [ "$n" = "a.md b.md sub/c.md" ] && pass "T79 archive/parked/docs/parked.md left out of the corpus" || fail "T79 (rc=$rc) '$n': $out"
 
 echo "T80: a .graphifyignore with a negation line keeps its directory entries in the corpus (a re-included file must not be dropped)"
 C80="$WS/c80"; new_corpus "$C80"; mkdir -p "$C80/archive"; printf 'keep\n' > "$C80/archive/keep.md"

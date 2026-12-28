@@ -169,7 +169,7 @@ step_station() {
         if [ "$heal" != on ]; then
             heal_off "$heal"
         elif [ -z "$bucket" ]; then
-            state_health_skip "$HEALTH_DIR" station_heal || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
+            state_health_skip "$HEALTH_DIR" station_heal "" "no-chief-doc" || FAILED="${FAILED:+$FAILED; }station_heal skip-unwritable"
         else
             step_run station_heal 900 "${sync[@]}" --heal --bucket "$bucket" --chief "$stem"
         fi
@@ -236,8 +236,14 @@ step_spool() {
     owed=(python3 -I "$repo/scripts/handover/chief-kit/owed-events.py")
     [ -z "${PULSE_OWED:-}" ] || owed=("$PULSE_OWED")
     if [ -z "$bucket" ]; then step_no_doc owe_spool; return 0; fi
-    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
-    root="$(. "$repo/scripts/lib/handover-path.sh" >/dev/null 2>&1; handover_root 2>/dev/null)"
+    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1 && jira_project_key 2>/dev/null)" || key=""
+    if [ -z "$key" ]; then step_done owe_spool 1 "cannot look up the project key with scripts/lib/jira-project.sh"; return 0; fi
+    root="$(cd "$repo" 2>/dev/null && { . scripts/lib/load-dotenv.sh && load_dotenv --root "$PWD" HANDOVER_DIR && . scripts/lib/handover-path.sh && handover_root; } 2>/dev/null)" || root=""
+    if [ -z "$root" ]; then step_done owe_spool 1 "cannot look up the handover folder with scripts/lib/handover-path.sh"; return 0; fi
+    case "$(canon_path "$bucket")/" in
+        "$(canon_path "$root")"/*) ;;
+        *) step_done owe_spool 1 "the chief folder $bucket is not inside the handover folder $root"; return 0 ;;
+    esac
     out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
         --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -319,7 +325,7 @@ step_usage() {
     if [ "${last:-0}" -le $((now - 3000)) ] || [ "${last:-0}" -gt "$now" ]; then
         if [ -d "$store/.lock" ]; then
             printf 'SKIP usage_compute store-locked\n' >> "$LOG"
-            state_health_skip "$HEALTH_DIR" usage || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"
+            state_health_skip "$HEALTH_DIR" usage "" "store-locked" || FAILED="${FAILED:+$FAILED; }usage skip-unwritable"
         else
             err="$(cd "$repo" && "$TO" 180 nice -n 10 "${usage[@]}" --budget-seconds 90 2>&1 >/dev/null </dev/null)"; rc=$?
             err="$(redact "$err" | tail -c 600)"
