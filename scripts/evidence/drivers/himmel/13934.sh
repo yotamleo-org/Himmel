@@ -11,11 +11,13 @@ cd "${EVIDENCE_REPO:-.}" || exit 2
 . scripts/lib/prim.sh || exit 2
 w=$(tmpdir) || exit 2
 trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/.himmel" || exit 2
-cfg="$w/.himmel/config.json"
-printf '{"version":1}\n' >"$cfg" || exit 2
-export HOME="$w" HIMMEL_CONFIG_DIR="$w/.himmel" HIMMEL_CONFIG_AUDIT_DIR="$w/state" \
+mkdir -p "$w/station" || exit 2
+export HOME="$w" HIMMEL_CONFIG_DIR="$w/station" HIMMEL_CONFIG_AUDIT_DIR="$w/state" \
     HIMMEL_CONFIG_AUDIT_ENV_FILE="$w/no.env" HIMMEL_POLICY_FOLLOWS_HOME=1
+cfg=$(node scripts/lib/policy-home.cjs path) || exit 2
+case "$cfg" in "$w"/*) ;; *) exit 2 ;; esac
+mkdir -p "${cfg%/*}" || exit 2
+printf '{"version":1}\n' >"$cfg" || exit 2
 
 out=$(node scripts/himmelctl/bin.js config set policy.guards.read-clamp warn --dry-run 2>&1)
 rc=$?
