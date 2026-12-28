@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addArea, effectiveAreas, removeArea, renameArea, areasState } from './sector-areas.js';
 import { registerSector, runSetup } from './sector-setup.js';
-import { SECTORS } from './sector.js';
+import { SECTORS, resetSectorCache, resolveSector, sectorOptions } from './sector.js';
+import { titleVerdict } from '../plain-block.js';
 
 const audit = createRequire(import.meta.url)('../../../lib/config-audit.cjs') as { lock: (file: string) => void; unlock: (file: string) => void };
 const AUDIT_SH = fileURLToPath(new URL('../../../lib/config-audit.sh', import.meta.url));
@@ -170,6 +171,19 @@ describe('sector areas', () => {
     removeArea('Billing desk');
     renameArea('ops', 'Platform');
     expect(read().jira?.sectorAreas).toEqual(['Platform']);
+  });
+
+  it('a customised list is what create and edit validate against, without asking Jira', async () => {
+    vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_1');
+    resetSectorCache();
+    addArea('Billing');
+    removeArea('Visibility');
+    const request = vi.fn();
+    const options = await sectorOptions(request);
+    expect(resolveSector('billing', options)).toBe('Billing');
+    expect(() => resolveSector('Visibility', options)).toThrow(/Unknown sector/);
+    expect(titleVerdict('Task', 'Billing: invoices send', options).action).toBe('ok');
+    expect(request).not.toHaveBeenCalled();
   });
 
   it.each([

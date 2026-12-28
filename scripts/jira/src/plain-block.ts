@@ -1,4 +1,5 @@
 import { SECTORS } from './commands/sector.js';
+import { effectiveAreas } from './commands/sector-areas.js';
 import {
   SECTIONS,
   isWarnOnlyType,
@@ -120,9 +121,9 @@ const INTERNAL_NAME = /`|(?:^|\s)--[a-z]|\b[a-z]+_[a-z_]+\b|\b(?:scripts|docs|sr
 /**
  * Warn-only title check for a Task, Story or Bug: a system title opens with its
  * Sector, a user-facing one is a plain sentence. Epic and Subtask are exempt.
- * `sectors` is the live option list when the project uses sectors, else the defaults.
+ * `sectors` is the valid list when the project uses sectors, else the user's area list.
  */
-export function titleVerdict(type: string, title: string, sectors: readonly string[] = SECTORS): PlainVerdict {
+export function titleVerdict(type: string, title: string, sectors: readonly string[] = effectiveAreas()): PlainVerdict {
   if (isWarnOnlyType(type)) return { action: 'ok', message: '' };
   const t = title.trim();
   const found: string[] = [];

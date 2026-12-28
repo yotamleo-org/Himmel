@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { legSync, readRoadmap, SYNC_LABEL } from "../roadmap";
+import { legSync, readRoadmap, SYNC_LABEL, userAreas } from "../roadmap";
 import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, renderRoadmap, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
 import { navLinks, parseLanding } from "../public/nav.js";
 import { startServer } from "../server";
@@ -83,6 +83,22 @@ test("the kanban: every train ticket sits in its Jira version and its status col
   expect(r.themes[t[2].theme]).toBe("(no sector)");
   expect(r.versions[r.cur].n).toBe("v1.1.2");
   expect(r.versions[1].counts).toEqual({ todo: 1, prog: 2, rev: 1, ci: 0, done: 0, wont: 0 });
+});
+
+test("a customised area list is offered in the Sector picker, a removed area only where a ticket still carries it", () => {
+  const s = station();
+  const home = mkdtempSync(join(tmpdir(), "areas-"));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  expect(userAreas(home)).toBeUndefined();
+  mkdirSync(join(home, ".himmel"));
+  writeFileSync(join(home, ".himmel", "config.json"), JSON.stringify({ jira: { sectorAreas: ["Billing"] } }));
+  const r = readRoadmap({ mirrorDir: s.mirror, areas: userAreas(home), workers: { state: "absent" } });
+  expect(r.areas).toEqual(["Billing"]);
+  expect(r.themes).toContain("Billing");
+  const html = renderBoard(r, { version: null, theme: null, v: "all", writes: true }, null);
+  expect(html).toContain('<option value="Billing"');
+  const picker = /<select[^>]*data-rm-theme-key="2"[^>]*>.*?<\/select>/.exec(html)![0];
+  expect(picker).not.toContain('value="tracker"');
 });
 
 test("buckets follow tracker.py: Closed, wont do and Done with a non-shipping resolution are wont, not done", () => {

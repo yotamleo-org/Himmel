@@ -43,7 +43,7 @@ import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./ag
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
-import { legSync, readRoadmap } from "./roadmap";
+import { legSync, readRoadmap, userAreas } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
 import { optsOf, readReports, writeReports } from "./report-settings";
@@ -980,22 +980,23 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const renv = senv();
         const mirrorDir = jiraMirrorDir(renv);
+        const areas = userAreas(setupOpts.home);
         const first = (await trackerSources(renv, trackerRoot))[0];
         if (first === "none") return json(redactOut({ ...readRoadmap({ mirrorDir, none: true, workers: { state: "absent" } }), sync: [] }));
         if (first === "local" || (!first && trackerSetting(renv, trackerRoot) === "local")) {
           const items = await readLocalItems(env, trackerRoot);
-          const r = readRoadmap({ mirrorDir, local: items ?? [], workers: { state: "absent" } });
+          const r = readRoadmap({ mirrorDir, areas, local: items ?? [], workers: { state: "absent" } });
           return json(redactOut({ ...r, ...(items ? {} : { reason: "the local tracker store could not be read" }), sync: [] }));
         }
         if (first === "github") {
           const issues = await readGithubIssues(env, root);
-          const r = readRoadmap({ mirrorDir, github: issues ?? [], workers: { state: "absent" } });
+          const r = readRoadmap({ mirrorDir, areas, github: issues ?? [], workers: { state: "absent" } });
           return json(redactOut({ ...r, ...(issues ? {} : { reason: "gh issue list failed" }), truncated: (issues?.length ?? 0) >= ISSUE_LIMIT, sync: [] }));
         }
         const workers = await readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs);
         const driftLog = env.HIMMEL_ROADMAP_DRIFT_LOG || (env.TRACKER_HANDOVERS_DIR ? join(env.TRACKER_HANDOVERS_DIR, "roadmap-drift.tsv") : undefined);
         const nv = new URL(req.url).searchParams.get("nv") === "1";
-        const r = readRoadmap({ mirrorDir, projects: boardProjects(renv, opts.projects), planDir: env.HIMMEL_ROADMAP_PLAN_DIR || undefined, driftLog, workers, noVersion: nv });
+        const r = readRoadmap({ mirrorDir, areas, projects: boardProjects(renv, opts.projects), planDir: env.HIMMEL_ROADMAP_PLAN_DIR || undefined, driftLog, workers, noVersion: nv });
         return json(redactRoadmap({ ...r, sync: nv ? [] : legSync(r.tickets) }));
       }
       if (path === "/api/roadmap/history") {

@@ -119,7 +119,7 @@ export function registerSector(program: Command): void {
   areas
     .command('add <name>')
     .description('Add an area')
-    .action((name: string) => edit(`Added '${tidyName(name)}'.`, () => addArea(name)));
+    .action((name: string) => edit(`Added '${tidyName(name)}'.`, () => addArea(name), ADD_NOTE));
   areas
     .command('remove <name>')
     .description('Remove an area (recommended or your own)')
@@ -130,6 +130,7 @@ export function registerSector(program: Command): void {
     .action((from: string, to: string) => edit(`Renamed '${tidyName(from)}' to '${tidyName(to)}'.`, () => renameArea(from, to), RENAME_NOTE));
 }
 
+const ADD_NOTE = 'Jira refuses a value its Sector field does not list: add an option with the same name there too.';
 const REMOVE_NOTE = 'Tickets already tagged with it keep their value; the Jira option is untouched.';
 const RENAME_NOTE = 'The Jira option is untouched; tickets keep their old value until the option is renamed in Jira.';
 
