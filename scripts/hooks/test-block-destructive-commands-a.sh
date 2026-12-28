@@ -14,14 +14,13 @@ set -uo pipefail
 
 lang_dir=$(mktemp -d "${TMPDIR:-$HOME}/lang.XXXXXX") || exit 1
 cat > "$lang_dir/lang-probe.sh" <<'PROBE'
-trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -s "$LANG_SEEN" ] || { printenv LANG || echo unset; } >"$LANG_SEEN" ;; esac' DEBUG
+trap 'case $BASH_COMMAND in *LC_ALL:-*LANG:-*|"export LANG=C") ;; *) [ -n "${lang_told:-}" ] || { printf "lang-seen:%s\n" "$(printenv LANG || echo unset)" >&2; lang_told=1; } ;; esac' DEBUG
 PROBE
 lang_seen=''
 for lang_set in '' LANG=en_US.UTF-8 LC_ALL=C.UTF-8; do
-    : > "$lang_dir/lang-seen"
-    env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" LANG_SEEN="$lang_dir/lang-seen" \
-        bash "$HOOK" >/dev/null 2>&1 </dev/null || :
-    lang_seen="$lang_seen$(cat "$lang_dir/lang-seen")|"
+    lang_out=$(bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$lang_dir" -- \
+        env -u LC_ALL -u LANG -u LC_CTYPE ${lang_set:+"$lang_set"} BASH_ENV="$lang_dir/lang-probe.sh" "$BASH" "$HOOK" 2>&1 </dev/null) || :
+    lang_seen="$lang_seen$(printf '%s\n' "$lang_out" | sed -n 's/^lang-seen://p' | sed -n 1p)|"
 done
 rm -rf "$lang_dir"
 assert_rc "14008 every check starts with a language" 'C|en_US.UTF-8|unset|' "$lang_seen"
