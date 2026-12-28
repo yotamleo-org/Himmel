@@ -58,7 +58,7 @@ if (process.argv[3] === "make") {
     const ts = new Date(Date.now() - 86_400_000).toISOString();
     for (let i = 1; i <= 14_400; i++) {
       const key = `PROJ-${i}`;
-      writeFileSync(join(jira, key + ".md"), `---\nkey: "${key}"\nstatusCategory: "Done"\nstatus: "Done"\nfixVersions: ["v1.1.3"]\nupdated: "${ts}"\n---\n# ${key}: A generated title for the status page ${i}\n${"漢".repeat(1940)}`);
+      writeFileSync(join(jira, key + ".md"), `---\nkey: "${key}"\nstatusCategory: "Done"\nstatus: "Done"\nupdated: "${ts}"\n---\n# ${key}: A generated title for the status page ${i}\n${"漢".repeat(1940)}`);
     }
     writeFileSync(join(state, "status-events.jsonl"), Array.from({ length: 85_000 }, (_, i) =>
       JSON.stringify({ key: "PROJ-" + (i % 14_400), event: "pr-open", ts, pr: "#" + i, pad: "x".repeat(112) })).join("\n"));
