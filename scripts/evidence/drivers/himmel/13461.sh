@@ -2,7 +2,6 @@
 # evidence: With CR_IMPL_FAMILY_SINCE unset, the merge gate and the review gate hold a change whose signed writer record says GPT when only Codex reviewed it, and pass it once Claude also reviewed (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/lib/model-family.cjs::else if (row.kind_of === "model" && row.family !== "unknown") writers.add(row.family);
-# tools: node
 # not-shown: a real pull request, a real critic run, and the accepted Claude floor, which the gate suites cover (https://github.com/yotamleo-org/Himmel)
 set -u
 
