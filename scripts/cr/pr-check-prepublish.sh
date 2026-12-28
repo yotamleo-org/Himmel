@@ -1049,6 +1049,25 @@ ran_rows_github() {
     echo "ran skip documented-commands left to github"
     ran_last
 }
+scan_github() {
+    local order log=$cert.suites tests_github=0
+    : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" && : > "$tmp/station" && : > "$tmp/scans" || return 1
+    scan_list || return 1
+    [ -s "$tmp/scans" ] || return 0
+    order=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || return 1
+    [ "$order" = boat ] || order=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 1
+    if [ -z "$order" ]; then
+        note scans "not run before the push, no rented machine is set; GitHub runs them"
+        return 0
+    fi
+    cp "$tmp/scans" "$tmp/local" || return 1
+    away || return 1
+    if [ -z "$order" ]; then
+        note scans "not run before the push, a path of this change may not be sent; GitHub runs them"
+        return 0
+    fi
+    scans_passed
+}
 check_github() {
     local step
     if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
@@ -1059,7 +1078,11 @@ check_github() {
     [ "$failed" = 0 ] || finish
     for step in evidence documented-commands suites fast-local; do skip "$step" "left to github"; done
     start_phase github-suites
-    if suites_github; then return; fi
+    if suites_github; then
+        start_phase scans
+        suites_why="a whole-tree scan has no pass" suites_fix="fix the scans named above and rerun check"
+        if scan_github; then return; fi
+    fi
     if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
         defer suites "$suites_why" "$suites_fix"
     else

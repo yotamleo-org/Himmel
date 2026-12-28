@@ -2169,7 +2169,7 @@ fi
     for d in trustlisted corefile pathfile; do printf 'echo a\necho b\necho c\n' > "scripts/$d/a.sh"; done
     printf 'echo d\necho e\necho f\n' > scripts/model/covered.sh
     echo old > docs/gone
-    rm -f scripts/ci/suite-durations.tsv
+    rm -f scripts/ci/suite-durations.tsv scripts/ci/final-check-scans.txt
     : > scripts/ci/suite-tiers.tsv
     printf '#!/usr/bin/env bash\n[ "$1" != --root ] || shift 2\nfor s in "$@"; do echo "$s: runs in PR CI (cap 60s)"; done\n' > scripts/handover/suite-coverage.sh
     commit base
@@ -2487,7 +2487,9 @@ while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --or
 echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
 [ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
 mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
-cut -f 2 "$jobs" | while read -r name; do printf '%s\tpass\t0\t1\t-\n' "$name"; done > "$to/verdicts"
+cut -f 2 "$jobs" | while read -r name; do
+    if [ "$name" = "${MR_RED:-}" ]; then printf '%s\tfail\t1\t1\t-\n' "$name"; else printf '%s\tpass\t0\t1\t-\n' "$name"; fi
+done > "$to/verdicts"
 grep -q '^replay' "$jobs" || exit 0
 reg=$HIMMEL_REPO/scripts/qa/model-registry.json
 [ -z "${MR_MOVED:-}" ] || { cp "$reg" "$reg.now" && echo '{"models":[]}' > "$reg"; } || exit 9
@@ -2529,6 +2531,18 @@ BOAT
     wb_row "R8 no answer: the owed line and the reason"
     mr_covered && MR_RC=4 MR_WHY='the diff holds the fenced path x' wb_anchored check --tests github && mr_owed 'the diff holds the fenced path x'
     wb_row "R8 a fenced path: the owed line and the reason"
+    scan=scripts/sample/test-scan.sh
+    ws_new() { wb_new && printf '%s\trun\t1\n' "$scan" > scripts/ci/final-check-scans.txt && echo work >> scripts/sample/code && commit scan && : > "$LOG"; }
+    ws_new && wb_anchored check --tests github && wb_certified && mr_sent 1 && grep -Fxq "sent boat $scan " "$LOG" && wb_only_shellcheck
+    wb_row "WS1 GitHub runs the tests: the listed scan is sent to the rented machine before the push"
+    ws_new && { MR_RED=$scan wb_anchored check --tests github; [ "$rc" = 1 ]; } && [ ! -e "$wcert" ] && [[ "$out" == *"whole-tree scan without a pass: $scan"* ]]
+    wb_row "WS2 a red scan refuses the certificate and is named"
+    ws_new && MR_LEFT=off wb_anchored check --tests github && wb_certified && mr_sent 0 && [[ "$out" == *'NOTE scans: not run before the push, no rented machine is set'* ]]
+    wb_row "WS3 no rented machine is set: a note, no start, certified"
+    ws_new && MR_RC=4 wb_anchored check --tests github && wb_certified && [[ "$out" == *'NOTE scans: not run before the push, a path of this change may not be sent'* ]]
+    wb_row "WS4 a change that may not be sent: a note, certified"
+    ws_new && { MR_RC=75 wb_anchored check --tests github; [ "$rc" != 0 ]; } && [ ! -e "$wcert" ]
+    wb_row "WS5 the machine gives no answer: no certificate"
     cp "$wb/offbox.saved" "$wb/anchor/scripts/cr/pr-check-offbox.sh" && rm -rf .git/qa-replay "$wb/anchor/.git"
     mr_real_sender() {
         local client=$wb/anchor/scripts/cr/pr-check-offbox.sh text was='eval "home=~$user"' now='home=$HOME'

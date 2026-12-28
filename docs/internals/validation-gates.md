@@ -532,6 +532,11 @@ extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the
 that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
+The final check runs the `run` rows of the branch's `scripts/ci/final-check-scans.txt` every time, and a
+red scan or one without a pass stops it. With `--tests github` they run on a rented machine, if the change
+may go to one that is set (`PREPUBLISH_LEFT_OUT` or `PREPUBLISH_OFFBOX`); otherwise a note says so and
+GitHub runs them.
+
 A red suite outside the impacted set gets an `unselected` row. When the final check did not run a shell
 suite that took under 20 seconds and it is no `run` row of `scripts/ci/final-check-scans.txt`,
 `ci-fail-record.sh` prints `add to the list: <suite>`; it changes no list.
