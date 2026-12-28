@@ -321,6 +321,18 @@ assert_contains "plugins: stale record cannot stand in for a missing folder vers
 printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha","version":"2.0.0"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
 out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}') || true
 assert_contains "plugins: folder-loaded plugin, version only in the folder's marketplace entry -> current" "^ *plugins  *current  *1/1 installed" "$out"
+printf '{"name":"alpha","version":2}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+printf '{"plugins":[{"name":"alpha","source":"./plugins/alpha","version":2}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || true
+assert_contains "plugins: non-string folder versions -> unknown" "^ *plugins  *unknown .*alpha" "$out"
+printf '{"plugins":[{"name":"alpha","source":{"source":"github","repo":"example/alpha"}}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || true
+assert_contains "plugins: external source in a directory uses installed version" "^ *plugins  *current  *1/1 installed" "$out"
+printf '{ not json\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+rc=0
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || rc=$?
+assert_eq "plugins: unreadable directory marketplace -> rc 3" "3" "$rc"
+assert_contains "plugins: unreadable directory marketplace -> unknown" "^ *plugins  *unknown .*alpha" "$out"
 rm -rf "$TMP/mp" "$TMP/known_marketplaces.json"
 
 printf '{"plugins":{"alpha@himmel":[{}]}}\n' > "$TMP/installed-noiv.json"

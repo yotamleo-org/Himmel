@@ -130,12 +130,13 @@ report_plugin_gap() {
                     sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
                 fi
                 rel=""
-                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | strings][0] // empty' \
+                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | if type == "object" then .source else . end | strings][0] // empty' \
                     "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
                 case "$rel" in
+                    "") [ -z "$mp_dir" ] || bad_src=1 ;;
                     ./*)
-                        fv=$(jq -r '.version // empty' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
-                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' \
+                        fv=$(jq -r '.version | strings' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version | strings][0] // empty' \
                             "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
                         [ -n "$fv" ] || bad_src=1
                         iv="$fv" ;;

@@ -14,6 +14,7 @@ trap 'rm -rf "$work"' EXIT
 
 clone="$work/checkout"
 export HOME="$work/githome"
+export XDG_CONFIG_HOME="$HOME/.config"
 git init -q --bare "$work/upstream.git"
 git init -q "$clone"
 git -C "$clone" config user.email t@t
