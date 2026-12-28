@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: bypass-service.sh on refuses, with exit 2 and a message naming the path, a symlink or a directory at ~/.himmel/state/bypass-service/restart-pending, so the file a symlink points at keeps its exact bytes, no unit is installed and nothing is restarted; a regular marker file still works
 # verify: fix
-# mutate: scripts/station-ops/bypass-service.sh:36
+# mutate: scripts/station-ops/bypass-service.sh:37
 set -u
 # not-shown: a real systemd or launchd manager and a real login home (https://www.freedesktop.org/software/systemd/man/latest/systemctl.html); the manager is a stub and the home a scratch directory
 
@@ -50,7 +50,7 @@ case "$out" in *"$M"*) ;; *) fail "the refusal does not name $M" ;; esac
 [ "$(cksum < "$D/victim")" = "$before" ] || fail "the file the symlink points at changed: on wrote through the symlink"
 [ -L "$M" ] || fail "the symlink was removed"
 [ ! -e "$U/himmel-bypass-launchd.service" ] || fail "a unit was installed despite the refusal"
-! grep -q 'systemctl' "$D/calls" || fail "the service manager was called despite the refusal"
+[ -f "$D/calls" ] && [ ! -s "$D/calls" ] || fail "the service manager was called despite the refusal"
 echo "   target bytes unchanged, symlink left, no unit installed, no manager call"
 
 mk dir
@@ -59,6 +59,8 @@ echo "2. on with a directory at restart-pending"
 out="$(run_on)"; rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 2 ] || fail "on exited $rc with a directory at restart-pending, not 2"
+case "$out" in *"$M"*) ;; *) fail "the refusal does not name $M" ;; esac
+[ ! -s "$D/calls" ] || fail "the service manager was called despite the refusal"
 [ ! -e "$U/himmel-bypass-launchd.service" ] || fail "a unit was installed despite the refusal"
 
 mk reg

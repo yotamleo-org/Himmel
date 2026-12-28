@@ -417,6 +417,14 @@ out=$(svc_lin on --bucket "$B"); rc=$?
 assert_eq "11123 control: a regular marker file still lets on exit 0" 0 "$rc"
 assert_eq "11123 control: and the marker is cleared after the restart" no "$([ -e "$(MARK)" ] && echo yes || echo no)"
 assert_eq "11123 control: and the unit is installed" yes "$([ -f "$U/$UNIT" ] && echo yes || echo no)"
+mk pendlate
+mv "$BIN/systemctl" "$BIN/systemctl.real"
+printf '#!/bin/sh\ncase "$*" in *"enable --now"*) mkdir -p "%s" ;; esac\nexec "%s" "$@"\n' "$(MARK)" "$BIN/systemctl.real" > "$BIN/systemctl"
+chmod +x "$BIN/systemctl"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "11123 late: an entry that appears after the install exits 2" 2 "$rc"
+assert_contains "11123 late: and names the marker path" "$(MARK)" "$out"
+assert_absent "11123 late: and does not say that nothing was changed" "Nothing was changed" "$out"
 mk pendmac
 mkdir -p "$H/.himmel/state/bypass-service"
 printf 'victim bytes\n' > "$D/victim"
