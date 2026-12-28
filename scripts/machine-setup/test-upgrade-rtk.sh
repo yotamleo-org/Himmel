@@ -269,10 +269,16 @@ out=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
+    http*) url="$1"; shift ;;
     *) shift ;;
   esac
 done
-echo "fake deb payload" > "$out"
+case "$url" in
+  */checksums.txt)
+    sum="${DEB_SUM:-$(echo "fake deb payload" | sha256sum | awk '{print $1}')}"
+    printf '%s  rtk_amd64.deb\n' "$sum" > "$out" ;;
+  *) echo "fake deb payload" > "$out" ;;
+esac
 EOF
 chmod +x "$BIN_DIR/curl"
 cat > "$BIN_DIR/sudo" <<'EOF'
@@ -293,7 +299,7 @@ EOF
 chmod +x "$BIN_DIR/sudo"
 rm -f "$TMP_ROOT/sudo-invoked"
 out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_APT_TARGET="$RTK_FIXTURE" \
-      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 \
+      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM= \
       bash "$UPGRADE" 2>&1); rc=$?
 assert_rc "dpkg-owned binary -> rc 0" 0 "$rc"
 if [ -e "$INSTALL_DIR/rtk_amd64.deb" ]; then
@@ -305,6 +311,17 @@ if [ -e "$TMP_ROOT/sudo-invoked" ]; then
   pass "dpkg branch invoked sudo apt (unchanged behavior)"
 else
   fail "dpkg branch never invoked sudo -- deb+apt flow was NOT taken" "$out"
+fi
+reset_fixture
+rm -f "$TMP_ROOT/sudo-invoked"
+out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_APT_TARGET="$RTK_FIXTURE" \
+      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM=0000 \
+      bash "$UPGRADE" 2>&1); rc=$?
+assert_rc "dpkg branch, .deb not matching checksums.txt -> rc 4" 4 "$rc"
+if [ ! -e "$TMP_ROOT/sudo-invoked" ]; then
+  pass "a mismatching .deb never reaches sudo"
+else
+  fail "a mismatching .deb was installed through sudo" "$out"
 fi
 rm -f "$BIN_DIR/sudo" "$BIN_DIR/curl" "$TMP_ROOT/sudo-invoked"
 

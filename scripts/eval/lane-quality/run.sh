@@ -1,149 +1,152 @@
 #!/usr/bin/env bash
-# scripts/eval/lane-quality/run.sh - lane-quality eval.
-#
-# Runs the same frozen task set against one lane and model, and records per
-# task: the hidden acceptance result, a blind judge score, wall time, tool
-# calls, compactions, cost, the bank reading before and after, and guardrail
-# friction. A new model is one more `run`; `table` turns runs into rows.
-#
-# Usage:
-#   run.sh list
-#   run.sh run --lane native|openrouter|api --model <model> [--tasks a,b] [--effort <level>]
-#              [--reps <n>] [--base <sha>] [--max-usd <usd>] [--timeout <sec>] [--judge-model <model>]
-#              [--no-judge] [--keep] [--out <dir>] [--config <file>] [--dry-run]
-#              [--set regression|capability|all] [--judge-effort <level>] [--judge-twice]
-#              [--on-timeout stop|record] [--grant-file <path>]
-#   run.sh judge-pair <baseline-run-dir> <candidate-run-dir> [--judge-model <model>]
-#              [--judge-effort <level>] [--max-usd <usd>] [--timeout <sec>] [--seed <n>] [--out <file>]
-#   run.sh table <run-dir>...
-#   run.sh pair <run-dir-a> <run-dir-b>   (one task set on two base commits: one paired row per task)
-#   run.sh calibration <run-dir>... [--judge2-model <model>] [--judge2-effort <level>]
-#              [--judge2-lane <lane>] [--judge1-model <model>] [--judge1-effort <level>]
-#              [--judge1-lane <lane>] [--tiebreak-model <model>] [--tiebreak-effort <level>]
-#              [--tiebreak-lane <lane>] [--sample <file>] [--cap-factor <f>]
-#              [--max-usd <usd>] [--timeout <sec>] [--json] [--no-ledger]
-#   run.sh materialize <task> <dir> [--reference]   (used by the suite)
-#   run.sh verdict <baseline-run-dir> <variant-run-dir>...
-#
-# Steering A/B: `run --steering-variant NAME=FILE` puts FILE in each
-# task worktree as CLAUDE.md (inside the fixture commit, so not scope drift) and
-# records NAME as the row's `variant`. `verdict` compares each variant run to the
-# baseline run and prints `<variant> <apply|keep> <reason>` per variant.
-#
-# Repeats: --reps N runs the task set N times, repeat by repeat,
-# into one run dir; a repeat's files carry a .r<n> suffix from the second on.
-# `table` then adds the mean and a bootstrap 95% CI per task and criterion,
-# and counts the rows with no judge score instead of dropping them.
-# `calibration` (lq_stats.py) scores the judge against the hidden acceptance
-# (AUC and point-biserial of each criterion against accept_ok) and, with
-# --judge2-model, grades every stored judge packet once with a second grader
-# and reports quadratic weighted kappa per criterion, Cohen's kappa on the
-# per-run verdict (pass = every correctness claim holds) and the stored
-# --judge-twice flip rate. Grader 1 is the stored judge, or --judge1-model.
-# Graders are model-graded calibration, no human label, so a grader may share
-# no vendor (opus, sonnet and haiku are one) with a model under test or with
-# another grader: exit 64 before any call. --tiebreak-model grades only the
-# runs the two graders disagree on. A lane (native, claudex, openrouter) picks
-# the launcher; --sample keeps only the listed judge-packet paths. Stored
-# grader results are reused, so a rerun makes no call. A claudex grader needs
-# CLAUDEX_LANE_OK=1 (exit 3 without it); an openrouter grader without a PRICES
-# row needs --cap-factor and a readable balance meter around each call; a
-# grader that reports no cost stops the pass. A stopped pass records no row
-# and exits 75 after its report.
-#
-# Task sets: the synthetic tasks are the regression set (the default). A real
-# task (a tasks/<id>/task.json, written by mine-tasks.py) is a merged himmel
-# change: the agent gets the ticket text and a fresh repo holding the tree at
-# the change's base sha as its only commit (git archive, then git init), outside
-# the source repo, so no ref, object or worktree link reaches the fix. Its
-# hidden tests are copied in only at acceptance. --set picks the default list.
-# Before the first call a real task's hidden tests must pass on its reference fix
-# (mine-tasks.py green); a task that fails refuses the sweep, log in <out>/<task>.green.log.
-#
-# Judge: the rubric is checkable claims (judge-claims-rubric.md), each true or
-# false with quoted evidence; the 1-5 score per criterion is 1 + the claims that
-# hold. --judge-twice grades each output a second time and records the flips.
-# The judge may not share a model family with the model under test. judge-pair
-# shows two runs' outputs blind, in a recorded random order, judged once per
-# order. A sweep with any unjudged row is ledgered partial, never ok.
-# Plumbing failures (timeout, no JSON, truncation, API error) are a row field
-# that `table` counts apart from model failures.
-#
-# Each synthetic task runs in a fresh detached worktree at the pinned BASE_SHA, plus
-# the task's fixture/ committed on top (a fixed author and date, so the
-# fixture commit is reproducible). The agent sees only tasks/<id>/prompt.md;
-# accept.sh and reference/ stay outside its worktree. The judge sees the task,
-# the diff and the agent's final report with every model and lane name
-# redacted, and never the acceptance result: the two signals stay independent.
-#
-# Lanes: `native` and `openrouter` (phase 2, operator-approved). An openrouter
-# agent runs through scripts/claude-openrouter (its egress, PHI and credit
-# gates apply), and its metered balance is read before and after each task;
-# the judge always runs native. deepseek and claudex exit 3 until the
-# operator opts in (deepseek needs a station opt-in in the launching shell).
-#
-# Budget: --max-usd (default 3) caps the sweep. The agent's reported
-# total_cost_usd is summed after each task; no further task starts once the
-# sum reaches the cap, and each agent call gets the remainder as
-# --max-budget-usd. On a subscription lane that figure is the API-price
-# equivalent, not money spent; the bank reading is the subscription cost.
-# A sweep that stops because a task's cost is unknown exits 76 (the ledger row
-# is still written, status partial); a budget-cap stop exits 0. A native
-# judge or grader call whose bank preflight does not say PROCEED exits 75.
-#
-# The api lane: the agent runs through scripts/api-lane/claude-api.sh
-# on the API credit of HIMMEL_API_ACCOUNT, never on subscription auth. It needs
-# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT (A, B, C, D or auto) in the environment; the key comes from
-# the caller's ANTHROPIC_API_KEY with its HIMMEL_API_KEY_ID, or else from the launcher's own key file for the
-# account (auto always: a caller key is dropped, and the launcher routes from the himmel repo), --no-judge (the judge is native, so it would draw the
-# subscription bank), and --max-usd of at most API_PILOT_CAP (default and ceiling
-# $1, enforced here; the launcher also reserves each call's budget in its ledger).
-# The native bank is read for the record but never gates an api run. --dry-run
-# checks all of that and prints the plan and the command, spending nothing.
-# Known limits:
-#  R1 the $1 cap is per sweep; the ledger's cap_usd for the account is the bound across sweeps.
-#  R2 --max-budget-usd is checked between turns, so one call can overshoot by up to one turn.
-#  R5 a model name containing [ is refused by the launcher (fails closed); use the plain id.
-# --grant-file <path> (api lane only) replaces the $1 ceiling with a granted amount. The file is JSON,
-# {"decision": <id>, "usd": <amount>}, written by the chief when it records the operator's grant. The gate
-# reads the fixed state bucket (the handover root, the user slug and himmel) and passes the decision only
-# when it is in force as a disposition naming one of the eval's two tickets and its ledger line states a USD
-# cap ("cap of 500 USD", "up to 500 USD") at or above the file's usd; a ruling that grants no spend, or
-# names another ticket, grants nothing. --grant-bucket, LQ_GRANT_BUCKET and LQ_RULINGS_BIN are for
-# test fixtures: with HIMMEL_TEST_FIXTURE=1 they are read, without it a run that sets one is refused. Beside it
-# <path>.spent.jsonl keeps one line per state of each call: {"id", "state", "usd"}; the newest line of an
-# id is its figure. A call writes "reserved" (the cap it asks) before it runs and "settled" (its real cost),
-# or "timeout" / "unknown" (the reserved budget, the most it can have spent) after, each under a lock on
-# the spend file. A call is refused when the sum of the newest figures plus its cap is above the amount,
-# so the amount bounds everything ever run under the grant, across sweeps, reruns and crashes (a sweep
-# killed mid-call keeps its reservation). A refused sweep exits 64, a call refused at its reservation 77.
-# --on-timeout record (api lane only): a call killed at --timeout is a row with "status": "timeout" and
-# its cost is the budget it reserved, and the sweep exits 0; the default stops the sweep with exit 76.
-# A call the provider refused (is_error with a numeric api_error_status, e.g. 400 "Credit balance is too low") is a
-# row with "status": "api-error" (plus api_error_status and api_error_message), settled at its real cost, and the
-# sweep stops at once with exit 78; the call is not retried here (the launcher marks the account, a later call routes on).
-# The Opus-or-Sonnet eval drives this script through stage.sh (one task and cell per call, under a grant);
-# stage_verdict.py turns the output folder into its result table.
-# On the api lane LQ_LANE_BIN and LQ_REPO never pick the launcher (it is always the claude-api.sh beside
-# this harness), and acceptance runs with the API key and lane selectors removed from its environment
-# (strip-env outside timeout). This run.sh process itself still holds the key, so same-user /proc reads of it
-# remain an OS-layer exposure that belongs to the sandbox half.
-# The scrub in the launcher is the bwrap sandbox: where bwrap cannot mount, the agent has no Bash.
-#
-# Output: <out>/runs.jsonl (one JSON row per task) plus per-task logs, under
-# ~/.himmel/eval/lane-quality/<run-id>/ by default.
-#
-# Test seams (env): LQ_CLAUDE_BIN, LQ_PREFLIGHT, LQ_REPO, LQ_BASE_SHA,
-# LQ_WORK_ROOT, LQ_TRANSCRIPTS, LQ_LANE_BIN, LQ_METERED_PROBE, LQ_CLAUDEX_BIN,
-# LQ_OPENROUTER_BIN, LQ_RULINGS_BIN (the rulings-in-force.sh the grant gate calls), LQ_GRANT_BUCKET.
-#
+# run.sh — lane-quality eval.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TASKS="$HERE/tasks"
 . "$HERE/../lib/disjoint-graders.sh" || { echo "lane-quality: cannot load scripts/eval/lib/disjoint-graders.sh" >&2; exit 64; }
 die() { echo "lane-quality: $*" >&2; exit 64; }
-usage() { sed -n '2,98p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { cat >&2 <<'USAGE'
+scripts/eval/lane-quality/run.sh - lane-quality eval.
+
+Runs the same frozen task set against one lane and model, and records per
+task: the hidden acceptance result, a blind judge score, wall time, tool
+calls, compactions, cost, the bank reading before and after, and guardrail
+friction. A new model is one more `run`; `table` turns runs into rows.
+
+Usage:
+  run.sh list
+  run.sh run --lane native|openrouter|api --model <model> [--tasks a,b] [--effort <level>]
+             [--reps <n>] [--base <sha>] [--max-usd <usd>] [--timeout <sec>] [--judge-model <model>]
+             [--no-judge] [--keep] [--out <dir>] [--config <file>] [--dry-run]
+             [--set regression|capability|all] [--judge-effort <level>] [--judge-twice]
+             [--on-timeout stop|record] [--grant-file <path>]
+  run.sh judge-pair <baseline-run-dir> <candidate-run-dir> [--judge-model <model>]
+             [--judge-effort <level>] [--max-usd <usd>] [--timeout <sec>] [--seed <n>] [--out <file>]
+  run.sh table <run-dir>...
+  run.sh pair <run-dir-a> <run-dir-b>   (one task set on two base commits: one paired row per task)
+  run.sh calibration <run-dir>... [--judge2-model <model>] [--judge2-effort <level>]
+             [--judge2-lane <lane>] [--judge1-model <model>] [--judge1-effort <level>]
+             [--judge1-lane <lane>] [--tiebreak-model <model>] [--tiebreak-effort <level>]
+             [--tiebreak-lane <lane>] [--sample <file>] [--cap-factor <f>]
+             [--max-usd <usd>] [--timeout <sec>] [--json] [--no-ledger]
+  run.sh materialize <task> <dir> [--reference]   (used by the suite)
+  run.sh verdict <baseline-run-dir> <variant-run-dir>...
+
+Steering A/B: `run --steering-variant NAME=FILE` puts FILE in each
+task worktree as CLAUDE.md (inside the fixture commit, so not scope drift) and
+records NAME as the row's `variant`. `verdict` compares each variant run to the
+baseline run and prints `<variant> <apply|keep> <reason>` per variant.
+
+Repeats: --reps N runs the task set N times, repeat by repeat,
+into one run dir; a repeat's files carry a .r<n> suffix from the second on.
+`table` then adds the mean and a bootstrap 95% CI per task and criterion,
+and counts the rows with no judge score instead of dropping them.
+`calibration` (lq_stats.py) scores the judge against the hidden acceptance
+(AUC and point-biserial of each criterion against accept_ok) and, with
+--judge2-model or --auto-graders (both billed: HIMMEL_BILLED_OK=1), grades
+every stored judge packet once with a second grader
+and reports quadratic weighted kappa per criterion, Cohen's kappa on the
+per-run verdict (pass = every correctness claim holds) and the stored
+--judge-twice flip rate. Grader 1 is the stored judge, or --judge1-model.
+Graders are model-graded calibration, no human label, so a grader may share
+no vendor (opus, sonnet and haiku are one) with a model under test or with
+another grader: exit 64 before any call. --tiebreak-model grades only the
+runs the two graders disagree on. A lane (native, claudex, openrouter) picks
+the launcher; --sample keeps only the listed judge-packet paths. Stored
+grader results are reused, so a rerun makes no call. A claudex grader needs
+CLAUDEX_LANE_OK=1 (exit 3 without it); an openrouter grader without a PRICES
+row needs --cap-factor and a readable balance meter around each call; a
+grader that reports no cost stops the pass. A stopped pass records no row
+and exits 75 after its report.
+
+Task sets: the synthetic tasks are the regression set (the default). A real
+task (a tasks/<id>/task.json, written by mine-tasks.py) is a merged himmel
+change: the agent gets the ticket text and a fresh repo holding the tree at
+the change's base sha as its only commit (git archive, then git init), outside
+the source repo, so no ref, object or worktree link reaches the fix. Its
+hidden tests are copied in only at acceptance. --set picks the default list.
+Before the first call a real task's hidden tests must pass on its reference fix
+(mine-tasks.py green); a task that fails refuses the sweep, log in <out>/<task>.green.log.
+
+Judge: the rubric is checkable claims (judge-claims-rubric.md), each true or
+false with quoted evidence; the 1-5 score per criterion is 1 + the claims that
+hold. --judge-twice grades each output a second time and records the flips.
+The judge may not share a model family with the model under test. judge-pair
+shows two runs' outputs blind, in a recorded random order, judged once per
+order. A sweep with any unjudged row is ledgered partial, never ok.
+Plumbing failures (timeout, no JSON, truncation, API error) are a row field
+that `table` counts apart from model failures.
+
+Each synthetic task runs in a fresh detached worktree at the pinned BASE_SHA, plus
+the task's fixture/ committed on top (a fixed author and date, so the
+fixture commit is reproducible). The agent sees only tasks/<id>/prompt.md;
+accept.sh and reference/ stay outside its worktree. The judge sees the task,
+the diff and the agent's final report with every model and lane name
+redacted, and never the acceptance result: the two signals stay independent.
+
+Lanes: `native` and `openrouter` (phase 2, operator-approved). An openrouter
+agent runs through scripts/claude-openrouter (its egress, PHI and credit
+gates apply), and its metered balance is read before and after each task;
+the judge always runs native. deepseek and claudex exit 3 until the
+operator opts in (deepseek needs a station opt-in in the launching shell).
+
+Budget: --max-usd (default 3) caps the sweep. The agent's reported
+total_cost_usd is summed after each task; no further task starts once the
+sum reaches the cap, and each agent call gets the remainder as
+--max-budget-usd. On a subscription lane that figure is the API-price
+equivalent, not money spent; the bank reading is the subscription cost.
+A sweep that stops because a task's cost is unknown exits 76 (the ledger row
+is still written, status partial); a budget-cap stop exits 0. A native
+judge or grader call whose bank preflight does not say PROCEED exits 75.
+
+The api lane: the agent runs through scripts/api-lane/claude-api.sh
+on the API credit of HIMMEL_API_ACCOUNT, never on subscription auth. It needs
+HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT (A, B, C, D or auto) in the environment; the key comes from
+the caller's ANTHROPIC_API_KEY with its HIMMEL_API_KEY_ID, or else from the launcher's own key file for the
+account (auto always: a caller key is dropped, and the launcher routes from the himmel repo), --no-judge (the judge is native, so it would draw the
+subscription bank), and --max-usd of at most API_PILOT_CAP (default and ceiling
+$1, enforced here; the launcher also reserves each call's budget in its ledger).
+The native bank is read for the record but never gates an api run. --dry-run
+checks all of that and prints the plan and the command, spending nothing.
+Known limits:
+ R1 the $1 cap is per sweep; the ledger's cap_usd for the account is the bound across sweeps.
+ R2 --max-budget-usd is checked between turns, so one call can overshoot by up to one turn.
+ R5 a model name containing [ is refused by the launcher (fails closed); use the plain id.
+--grant-file <path> (api lane only) replaces the $1 ceiling with a granted amount. The file is JSON,
+{"decision": <id>, "usd": <amount>}, written by the chief when it records the operator's grant. The gate
+reads the fixed state bucket (the handover root, the user slug and himmel) and passes the decision only
+when it is in force as a disposition naming one of the eval's two tickets and its ledger line states a USD
+cap ("cap of 500 USD", "up to 500 USD") at or above the file's usd; a ruling that grants no spend, or
+names another ticket, grants nothing. --grant-bucket, LQ_GRANT_BUCKET and LQ_RULINGS_BIN are for
+test fixtures: with HIMMEL_TEST_FIXTURE=1 they are read, without it a run that sets one is refused. Beside it
+<path>.spent.jsonl keeps one line per state of each call: {"id", "state", "usd"}; the newest line of an
+id is its figure. A call writes "reserved" (the cap it asks) before it runs and "settled" (its real cost),
+or "timeout" / "unknown" (the reserved budget, the most it can have spent) after, each under a lock on
+the spend file. A call is refused when the sum of the newest figures plus its cap is above the amount,
+so the amount bounds everything ever run under the grant, across sweeps, reruns and crashes (a sweep
+killed mid-call keeps its reservation). A refused sweep exits 64, a call refused at its reservation 77.
+--on-timeout record (api lane only): a call killed at --timeout is a row with "status": "timeout" and
+its cost is the budget it reserved, and the sweep exits 0; the default stops the sweep with exit 76.
+A call the provider refused (is_error with a numeric api_error_status, e.g. 400 "Credit balance is too low") is a
+row with "status": "api-error" (plus api_error_status and api_error_message), settled at its real cost, and the
+sweep stops at once with exit 78; the call is not retried here (the launcher marks the account, a later call routes on).
+The Opus-or-Sonnet eval drives this script through stage.sh (one task and cell per call, under a grant);
+stage_verdict.py turns the output folder into its result table.
+On the api lane LQ_LANE_BIN and LQ_REPO never pick the launcher (it is always the claude-api.sh beside
+this harness), and acceptance runs with the API key and lane selectors removed from its environment
+(strip-env outside timeout). This run.sh process itself still holds the key, so same-user /proc reads of it
+remain an OS-layer exposure that belongs to the sandbox half.
+The scrub in the launcher is the bwrap sandbox: where bwrap cannot mount, the agent has no Bash.
+
+Output: <out>/runs.jsonl (one JSON row per task) plus per-task logs, under
+~/.himmel/eval/lane-quality/<run-id>/ by default.
+
+Test seams (env): LQ_CLAUDE_BIN, LQ_PREFLIGHT, LQ_REPO, LQ_BASE_SHA,
+LQ_WORK_ROOT, LQ_TRANSCRIPTS, LQ_LANE_BIN, LQ_METERED_PROBE, LQ_CLAUDEX_BIN,
+LQ_OPENROUTER_BIN, LQ_RULINGS_BIN (the rulings-in-force.sh the grant gate calls), LQ_GRANT_BUCKET.
+USAGE
+exit 64; }
 # billed-opt-in: HIMMEL_BILLED_OK
 need_billed() { [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "$1 makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"; }
 has_arg() { local w=$1 a; shift; for a in "$@"; do if [ "$a" = "$w" ]; then return 0; fi; done; return 1; }
@@ -1275,7 +1278,7 @@ case "$1" in
   table) shift; cmd_table "$@" ;;
   pair) shift; cmd_pair "$@" ;;
   judge-pair) shift; need_billed "judge-pair"; cmd_judge_pair "$@" ;;
-  calibration) shift; ! has_arg --judge2-model "$@" || need_billed "calibration --judge2-model"; cmd_calibration "$@" ;;
+  calibration) shift; { ! has_arg --judge2-model "$@" && ! has_arg --auto-graders "$@"; } || need_billed "calibration with a second grader"; cmd_calibration "$@" ;;
   materialize) shift; [ $# -ge 2 ] || die "materialize <task> <dir> [--reference]"; materialize "$@" ;;
   -h|--help) usage ;;
   *) die "unknown command '$1' (list|run|table|pair|judge-pair|calibration|materialize)" ;;
