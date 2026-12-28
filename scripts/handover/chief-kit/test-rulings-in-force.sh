@@ -1041,6 +1041,8 @@ same "record: a bare number of three digits or more names its ticket wherever it
 kl2="$(cksum < "$KND/rulings-in-force.jsonl")"
 same "record: --kind disposition for an id the sources file cites is refused, exit 1, nothing written" \
     "$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" 2>&1 >/dev/null | grep -c 'standing-rules.sources.md')/$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" >/dev/null 2>&1; echo $?)/$([ "$kl2" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "1/1/unchanged"
+same "record: a cited TO range includes its interior, a wide range only its ends" \
+    "$(knr 8011 "${kk}-9011 placed" --kind disposition --tickets "${kk}-9011"; echo $?)/$(knr 9000 "${kk}-9900 placed" --kind disposition --tickets "${kk}-9900"; echo $?)/$(knr 8050 "${kk}-9050 placed" --kind disposition --tickets "${kk}-9050"; echo $?)" "1/1/0"
 KU2="$W/kinds-unreadable"; mkdir -p "$KU2/specs/standing-rules.sources.md"; cp -R "$KND" "$KU2/specs/"
 KU3="$W/kinds-dangling"; mkdir -p "$KU3/specs"; cp -R "$KND" "$KU3/specs/"; ln -s "$W/no-such-sources.md" "$KU3/specs/standing-rules.sources.md"
 same "record: a sources path that exists and cannot be read exits 3, a dangling link too" \
