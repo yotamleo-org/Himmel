@@ -2021,7 +2021,8 @@ const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { ret
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch (e) { if (e.code === "ENOENT") return 0; throw e; } };
 (async () => {
-  for (const [moment, codex, hold] of [["before", "codex", "before.sh"], ["early", "codex", "early.sh"], ["late", "codex-ends", "late.sh"], ["twice", "codex", "twice.sh"]]) {
+  for (const [moment, codex, hold] of [["before", "codex", "before.sh"], ["early", "codex", "early.sh"], ["late", "codex-ends", "late.sh"], ["group", "codex-ends", "late.sh"], ["twice", "codex", "twice.sh"]]) {
+    const cleanup = moment === "late" || moment === "group";
     for (const signal of Object.keys(CODE)) {
       const dir = path.join(root, `${moment}-${signal}`), jobs = path.join(dir, "jobs"), bad = [];
       fs.mkdirSync(dir);
@@ -2029,12 +2030,12 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       const child = spawn("bash", [dispatch, "--worktree", wt, "--model", "qwen-plus", "do-it"], {
         detached: true, stdio: ["ignore", out, out],
         env: { ...process.env, STOP_ROW: dir, BASH_ENV: path.join(root, hold), CODEX_EXEC_TIMEOUT: "20", CODEX_BIN: path.join(root, codex),
-          CODEX_JOBS_DIR: jobs, CODEX_REAP_HELPER: moment === "late" ? path.join(root, "reap.sh") : reap, HIMMEL_FLOW_RUNS_LEDGER: path.join(dir, "ledger") },
+          CODEX_JOBS_DIR: jobs, CODEX_REAP_HELPER: cleanup ? path.join(root, "reap.sh") : reap, HIMMEL_FLOW_RUNS_LEDGER: path.join(dir, "ledger") },
       });
       let rc;
       child.on("exit", (code, sig) => { rc = sig || code; });
       if (!await until(() => fs.existsSync(path.join(dir, "held")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held");
-      try { process.kill(child.pid, signal); } catch { bad.push("signal not sent"); }
+      try { process.kill(moment === "group" ? -child.pid : child.pid, signal); } catch { bad.push("signal not sent"); }
       fs.writeFileSync(path.join(dir, "sent"), "");
       if (moment === "twice") {
         if (!await until(() => fs.existsSync(path.join(dir, "held2")) || rc !== undefined, 15000) || rc !== undefined) bad.push("never held again");
@@ -2045,7 +2046,7 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       const pid = Number(read(path.join(dir, "pid")));
       if (moment === "before" && pid) bad.push("codex started");
       if (moment !== "before" && (!Number.isSafeInteger(pid) || pid <= 1)) bad.push("no valid codex pid");
-      if (moment === "late" && !fs.existsSync(path.join(dir, "reaped"))) bad.push("cleanup interrupted");
+      if (cleanup && !fs.existsSync(path.join(dir, "reaped"))) bad.push("cleanup interrupted");
       if (pid > 1 && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
       try { process.kill(-child.pid, "SIGKILL"); } catch {}
       if (entries(jobs)) bad.push("live job entry");
@@ -2064,6 +2065,7 @@ for stop in SIGTERM SIGINT SIGHUP; do
   if grep -qx "before $stop|ok" "$TMP/stops/window"; then pass "23d $stop before launch: codex never starts"; else fail "23d $stop: $(cat "$TMP/stops/window")"; fi
   if grep -qx "early $stop|ok" "$TMP/stops/window"; then pass "23a $stop before the process number is noted: codex ends, the job entry closes, the exit code is kept"; else fail "23a $stop: $(cat "$TMP/stops/window")"; fi
   if grep -qx "late $stop|ok" "$TMP/stops/window"; then pass "23b $stop as the clean-up begins: the job entry closes, the exit code is kept"; else fail "23b $stop: $(cat "$TMP/stops/window")"; fi
+  if grep -qx "group $stop|ok" "$TMP/stops/window"; then pass "23e $stop to the whole group lets cleanup finish"; else fail "23e $stop: $(cat "$TMP/stops/window")"; fi
   if grep -qx "twice $stop|ok" "$TMP/stops/window"; then pass "23c $stop again as the clean-up of a deferred stop begins: codex ends, the job entry is kept as failed"; else fail "23c $stop: $(cat "$TMP/stops/window")"; fi
 done
 
