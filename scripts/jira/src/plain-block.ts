@@ -118,6 +118,14 @@ const SECTOR_SHAPED = /^[A-Z][A-Za-z &-]*:/;
 const TICKET_ID = /\b[A-Z][A-Z0-9]+-\d+\b/;
 const INTERNAL_NAME = /`|(?:^|\s)--[a-z]|\b[a-z]+_[a-z_]+\b|\b(?:scripts|docs|src)\/|\S\.(?:ts|sh|md|json|tsv|ya?ml|js|py)\b/;
 
+function listedAreas(): readonly string[] {
+  try {
+    return effectiveAreas();
+  } catch {
+    return SECTORS;
+  }
+}
+
 /**
  * Warn-only title check for a Task, Story or Bug: a system title opens with its
  * Sector, a user-facing one is a plain sentence. Epic and Subtask are exempt.
@@ -125,7 +133,7 @@ const INTERNAL_NAME = /`|(?:^|\s)--[a-z]|\b[a-z]+_[a-z_]+\b|\b(?:scripts|docs|sr
  */
 export function titleVerdict(type: string, title: string, given?: readonly string[]): PlainVerdict {
   if (isWarnOnlyType(type)) return { action: 'ok', message: '' };
-  const sectors = given ?? effectiveAreas();
+  const sectors = given ?? listedAreas();
   const t = title.trim();
   const found: string[] = [];
   if (!t) found.push('the title is empty');

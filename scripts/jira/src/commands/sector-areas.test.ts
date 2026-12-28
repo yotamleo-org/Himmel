@@ -100,6 +100,12 @@ describe('sector areas', () => {
     expect(() => effectiveAreas()).toThrow(/sectorAreas must be/);
   });
 
+  it('the title check still only warns when the config file is broken', () => {
+    writeFileSync(cfg, '{not json');
+    expect(titleVerdict('Task', `${SECTORS[0]}: invoices send`).action).toBe('ok');
+    expect(titleVerdict('Task', 'feat: invoices').action).toBe('warn');
+  });
+
   it('setup proposes the customised list unless --sectors overrides it', async () => {
     removeArea('Deployment');
     addArea('Billing');
