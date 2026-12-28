@@ -1039,7 +1039,7 @@ echo "== the shape of a recorded session =="
 CASE="$WORK/shapes"
 mkdir -p "$CASE/files"
 python3 -I - "$CASE/files" <<'PY' || exit 1
-import bz2, gzip, io, json, lzma, os, sqlite3, sys, zipfile
+import bz2, gzip, io, json, lzma, os, sqlite3, sys, tarfile, zipfile
 
 root = sys.argv[1]
 long = "made up " * 4000
@@ -1064,6 +1064,16 @@ def zipped(*members):
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as f:
         for member in members:
             f.writestr(*member)
+    return out.getvalue()
+
+
+def tarred(mode, *members):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode=mode) as f:
+        for name, text in members:
+            info = tarfile.TarInfo(name)
+            info.size = len(text.encode())
+            f.addfile(info, io.BytesIO(text.encode()))
     return out.getvalue()
 
 
@@ -1113,6 +1123,13 @@ put("hit/codex-exec.txt", rows({"type": "thread.started", "thread_id": "s"}))
 put("hit/t3-read.json", json.dumps({"thread": {"threadId": "t"}, "items": [item]}, indent=2))
 put("hit/t3-items.txt", rows(item))
 put("hit/t3-rows.txt", rows({"turn_item_id": "i", "thread_id": "t", "payload_json": "{}"}))
+exported = json.dumps({"exported": "made up", "notes": long, "items": [prompt]}, indent=2)
+put("hit/claude-pretty-late.json", exported)
+put("hit/claude.tar", tarred("w", ("readme.txt", "made up"), ("export.json", exported)))
+put("hit/claude.tar.gz", tarred("w:gz", ("export.json", exported)))
+put("hit/packed.zst", b"\x50\x2a\x4d\x18\x04\x00\x00\x00skip\x28\xb5\x2f\xfd made up")
+put("fine/pretty-late.json", json.dumps({"message": "text", "notes": long, "items": [{"a": 1}]}, indent=2))
+put("fine/plain.tar", tarred("w", ("readme.txt", "made up")))
 store("hit/t3.bin", "orchestration_v2_projection_turn_items")
 store("hit/codex.bin", "threads")
 store("hit/store/state_5.sqlite", "colours")
@@ -1135,7 +1152,7 @@ session_files "$CASE/files" none "$CASE/list" >"$CASE/raw"
 scan=$?
 tr '\0' '\n' <"$CASE/raw" >"$CASE/out"
 diff <(tr '\0' '\n' <"$CASE/list" | grep '^hit/') "$CASE/out" >"$CASE/err"
-check "42 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 10 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 42
+check "46 made-up sessions of Claude Code, Codex and T3 and packed files that cannot be read are recognised, 12 other files are not" test "$scan" = 0 -a ! -s "$CASE/err" -a "$(grep -c . "$CASE/out")" = 46
 one() { recorded_session "$1" "$CASE/files/$2"; echo $?; }
 check "one file: a made-up session is recognised" test "$(one notes.txt hit/claude.txt)" = 0
 check "one file: the name of a store counts" test "$(one state_5.sqlite fine/colours.bin) $(one colours.bin fine/colours.bin)" = "0 1"
