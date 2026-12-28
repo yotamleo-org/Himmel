@@ -24,7 +24,7 @@
 (* Left out: parsing of the Live state and the manifest (a malformed entry *)
 (* is INCOMPLETE), RESUME chains, lockless rows, a missing token.          *)
 (***************************************************************************)
-EXTENDS Naturals, FiniteSets
+EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANTS
     RelayedCounts,       \* a relayed worker counts as quoted back
@@ -37,15 +37,17 @@ Session == [quoted : BOOLEAN, wrapped : BOOLEAN, held : BOOLEAN,
 
 VARIABLES
     first,     \* first[l]: the first manifest row of label l
-    second,    \* the second row of label "a", or none
+    two,       \* label "a" was relaunched: it has a second row
+    second,    \* that row
     relayed,   \* labels the predecessor relayed to
     done       \* the tally ran
 
-vars == <<first, second, relayed, done>>
+vars == <<first, two, second, relayed, done>>
 Labels == {"a", "b"}
-NoRow == "none"
+Blank == [quoted |-> FALSE, wrapped |-> FALSE, held |-> FALSE,
+          own |-> FALSE, named |-> FALSE, gone |-> FALSE]
 
-Rows(l) == IF l = "a" /\ second # NoRow THEN <<first[l], second>> ELSE <<first[l]>>
+Rows(l) == IF l = "a" /\ two THEN <<first[l], second>> ELSE <<first[l]>>
 RowSet(l) == {Rows(l)[i] : i \in 1..Len(Rows(l))}
 
 Closed(s) == IF s.gone THEN ~s.held ELSE s.wrapped /\ (ClosedIgnoresLock \/ ~s.held)
@@ -84,11 +86,12 @@ Complete ==
 
 Init ==
     /\ first \in [Labels -> Session]
-    /\ second \in Session \cup {NoRow}
+    /\ two \in BOOLEAN
+    /\ second \in (IF two THEN Session ELSE {Blank})
     /\ relayed \in {{}, {"a"}}
     /\ done = FALSE
 
-Next == ~done /\ done' = TRUE /\ UNCHANGED <<first, second, relayed>>
+Next == ~done /\ done' = TRUE /\ UNCHANGED <<first, two, second, relayed>>
 Spec == Init /\ [][Next]_vars
 
 (* COMPLETE is never printed while a running session that the successor did *)

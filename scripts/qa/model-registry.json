@@ -97,7 +97,7 @@
       "sha256": [
         {
           "path": "scripts/qa/models/SuccessionTally.tla",
-          "sha256": "411fcd678d1495552516c65a03aae8a76006d230b60b8faec18b3b7a23b09238"
+          "sha256": "8939e409d26e1919102adcc907f1227d0fcf58d9897a49dee9f9a75e12ea5802"
         },
         {
           "path": "scripts/qa/models/SuccessionTally.cfg",
