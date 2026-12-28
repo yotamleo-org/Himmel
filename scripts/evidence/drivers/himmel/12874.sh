@@ -28,16 +28,16 @@ for r in b b a a; do
     } > "$w/codex/rollout-2026-06-20T06-00-00-ev-codex-$n.jsonl"
 done
 printf '0\n' > "$w/clock"
-cat > "$w/step-clock" <<'EOF'
+cat > "$w/step-clock" <<EOF
 #!/usr/bin/env bash
-now="$(cat "${STEP_CLOCK_FILE:?}")"
-printf '%s\n' "$now"
-printf '%s\n' "$((now + 10))" > "$STEP_CLOCK_FILE"
+now="\$(cat "$w/clock")"
+printf '%s\n' "\$now"
+printf '%s\n' "\$((now + 10))" > "$w/clock"
 EOF
 chmod 755 "$w/step-clock"
 
 run_in_repo() {
-    out="$(cd "$w/repo-$1" && STEP_CLOCK_FILE="$w/clock" BACKFILL_NOW_CMD="$w/step-clock" \
+    out="$(cd "$w/repo-$1" && BACKFILL_NOW_CMD="$w/step-clock" \
         bash "$backfill" --source codex --codex-sessions-dir "$w/codex" --state-file "$w/state.json" \
         --vault-registry /dev/null --time-box "$2" 2>&1)"
     rc=$?
