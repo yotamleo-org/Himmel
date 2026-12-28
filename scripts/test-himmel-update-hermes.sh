@@ -790,8 +790,8 @@ synth_rearm() {
   chmod +x "$tmp/rr-crons/crontab-synth"
   PIPELINE_CRONTAB="$tmp/rr-crons/crontab-synth" _pipeline_rearm_args "$rrp" | grep -A1 -x -- --synth-time | tail -1
 }
-check "03:00 chosen after the default moved is kept" "^03:00$" "$(synth_rearm 32 '00 03')"
-check "synthesize still at the old 03:00 default moves to 03:05" "^03:05$" "$(synth_rearm 31 '00 03' 2>"$tmp/synth-warning")"
+check "03:00 chosen after the default moved is kept" "^03:00$" "$(synth_rearm 34 '00 03')"
+check "synthesize still at the old 03:00 default moves to 03:05" "^03:05$" "$(synth_rearm 33 '00 03' 2>"$tmp/synth-warning")"
 check "old schedule migration explains how to restore a deliberate 03:00" "03:00 to 03:05.*--synth-time 03:00" "$(cat "$tmp/synth-warning")"
 check "synthesize at an operator-chosen 03:45 is kept" "^03:45$" "$(synth_rearm 30 '45 03')"
 mkdir -p "$tmp/rr-qmd" "$tmp/rr-up" "$tmp/rr-gc"
