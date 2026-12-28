@@ -22,9 +22,6 @@ scripts/cr/suite-file-resolver.py	B034	2
 scripts/cr/test-export-cr-training-data.py	B023	1
 scripts/cr/test-export-cr-training-data.py	F401	1
 scripts/eval/bug-origin/bug-origin-report.py	B904	1
-scripts/eval/compaction-handoff/ab.py	F841	1
-scripts/eval/compaction-handoff/ab_tasks.py	F401	1
-scripts/eval/compaction-handoff/ab_tasks.py	F841	2
 scripts/eval/compaction-trigger-report.py	B007	1
 scripts/eval/compaction-trigger-report.py	B905	1
 scripts/eval/conflicts/conflicts.py	B904	1
@@ -118,6 +115,8 @@ scripts/lib/fleet_runtime.py	B904	1
 scripts/lib/handover_tokens.py	B904	1
 scripts/lib/qmd-collection-files.py	B904	2
 scripts/lib/qmd-collection-files.py	B905	1
+scripts/lib/t3-start-check.py	B904	1
+scripts/lib/t3-start-check.py	B905	1
 scripts/lib/test-fleet-runtime.py	F841	2
 scripts/lib/test-luna-upgrade-skill-vm.py	F401	1
 scripts/lib/test-session-pick.py	B023	1
