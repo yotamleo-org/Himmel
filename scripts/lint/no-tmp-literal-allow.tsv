@@ -23,9 +23,6 @@
 ^scripts/lib/test-sandbox-run\.sh$	--tmpfs /tmp	nested bwrap needs a /tmp mount point in its outer namespace; a private tmpfs, never the host /tmp
 ^scripts/qa/qa-replay-side\.mjs$	^export const SCRATCH = '/tmp';$	where a boxed replay finds its own scratch folder, a private disk folder; never the host /tmp
 ^scripts/ci/suite-reasons\.tsv$	/tmp suite locks	skip-list reason text quoting the chief-kit Linux-only guard, no path is created
-^scripts/eval/fold-vs-keep/fixtures/tasks/judge\.json$		recorded judge-replay fixture prompts naming historical scratchpad paths
-^scripts/eval/fold-vs-keep/fixtures/tasks/vm-scripts/vm-6958\.sh$	/tmp/acme-6958	VM guest proof script running inside a throwaway guest VM, not on the host
-^scripts/eval/fold-vs-keep/fixtures/tasks/vm\.json$		recorded VM-replay fixture prompts naming guest VM and historical scratchpad paths
 ^scripts/eval/friction/fixtures/proj3/-fx-classes/s4\.jsonl$		recorded session-transcript fixture for friction classification
 ^scripts/eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl$		recorded session-transcript fixture for retrieval evaluation
 ^scripts/handover/chief-kit/test-headed-arm-worker-env\.sh$	/tmp/nosig 99999999999 /tmp/worker\.log	dry-run CLI argument fixture; never writes to /tmp
