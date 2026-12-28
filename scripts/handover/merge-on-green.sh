@@ -1161,7 +1161,7 @@ if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
         bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle "$look_settle" || ci_rc=$?
     echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
     case "$ci_rc" in
-        6) ci_rc=7 ;;
+        6|64) ci_rc=7 ;;
         2) [ "$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')" != "OPEN $sha" ] || ci_rc=7 ;;
     esac
 fi

@@ -1010,6 +1010,8 @@ assert_gh_lacks "12948-m: still pending never merges" "pr merge"
 STUB_CI_RCS="2 0" STUB_ROUND_STATE=CLOSED run_mog 14 "12948-n: a pull request no longer open after an unreadable look refuses"
 if [ "$(mog4136_calls)" = 1 ]; then pass; else fail "12948-n: no wait on a closed pull request, check-ci ran $(mog4136_calls)"; fi
 assert_gh_lacks "12948-n: a closed pull request never merges" "pr merge"
+STUB_CI_RCS="64 0" run_mog 0 "12948-o: a look check-ci refuses as a usage error goes into the CI wait, which decides"
+if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-o: exit 64 goes into the wait, check-ci ran $(mog4136_calls)"; fi
 STUB_CI_RCS="2 0" run_mog 0 "12948-g: an unreadable look goes into the CI wait, which decides"
 if [ "$(mog4136_calls)" = 2 ]; then pass; else fail "12948-g: exit 2 goes into the wait, check-ci ran $(mog4136_calls)"; fi
 STUB_CI_RCS="2 2" run_mog 14 "12948-h: still unreadable after the wait refuses (exit 14)"
