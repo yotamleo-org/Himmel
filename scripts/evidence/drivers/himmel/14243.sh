@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the further steps hide their rows in the hiding rules they belong to, and ordinary text stays readable.
 # verify: fix
-# mutate: scripts/himmelctl/lib/redact.js::s.replace(TAILED_SCHEME
+# mutate: scripts/himmelctl/lib/redact.js::if (!harmless(name, value))
 # not-shown: the other rows, which the redaction suite and the hook command filter test cover; scripts that keep a rule of their own; a live page or report (https://github.com/yotamleo-org/Himmel)
 set -u
 
