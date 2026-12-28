@@ -3399,6 +3399,7 @@ test('daily hook faults distinguish crashes and timeouts from decisions without 
     assert.equal(jsonlRows(file).length, 4);
     writeFileSync(crash, 'if then\n');
     assert.equal(run(['--chain', crash]).status, 2);
+    writeFileSync(crash, 'echo "startup warning" >&2\nif then\n');
     assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', crash]).status, 2);
     assert.deepEqual(jsonlRows(file).slice(4).map((r) => r.kind), ['hook-crash', 'hook-crash']);
   });

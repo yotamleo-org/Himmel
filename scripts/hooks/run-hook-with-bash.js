@@ -553,13 +553,18 @@ function chainOrigin() {
   return process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG ? 'test' : 'production';
 }
 
+function bashParseFailure(script, stderr) {
+  if (typeof stderr !== 'string') return false;
+  for (const [, file] of stderr.matchAll(/^(.+): line [0-9]+: (?:syntax error|unexpected EOF)\b/gm)) {
+    if (file === script) return true;
+  }
+  return false;
+}
+
 function recordHookFault(input, script, result) {
   const timedOut = result.error && result.error.code === 'ETIMEDOUT';
   if (!timedOut && result.status === 0) return;
-  if (!timedOut && result.status === 2) {
-    const prefix = `${script}: line `;
-    if (!result.stderr?.startsWith(prefix) || !/^[0-9]+: (?:syntax error|unexpected EOF)\b/.test(result.stderr.slice(prefix.length))) return;
-  }
+  if (!timedOut && result.status === 2 && !bashParseFailure(script, result.stderr)) return;
   if (!timedOut && result.error && !isRecoverableEpipe(result)) return;
   const { event, callId } = callIdentity(input);
   if (event !== 'PreToolUse' || !callId || chainOrigin() !== 'production') return;
