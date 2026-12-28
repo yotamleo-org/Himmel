@@ -170,12 +170,15 @@ core_commit_msg() {
   ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || return 0
   subject="$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$file" | head -n 1)"
   case "$subject" in
-    "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) return ;;
+    "Merge "*|"Revert "*) return ;;
+    "fixup! "*|"squash! "*|"amend! "*) ;;
+    *)
+      if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'; then
+        fail "commit message must be a conventional commit: type(scope): subject  (types: feat fix docs style refactor perf test build ci chore revert). Got: $subject"
+        return
+      fi
+      ;;
   esac
-  if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'; then
-    fail "commit message must be a conventional commit: type(scope): subject  (types: feat fix docs style refactor perf test build ci chore revert). Got: $subject"
-    return
-  fi
   if [ "$TICKET_REQUIRED" = true ] && ! printf '%s\n' "$subject" | grep -Eq "$TICKET_PATTERN"; then
     fail "commit subject must carry a ticket id matching $TICKET_PATTERN. Got: $subject"
   fi

@@ -1036,7 +1036,13 @@ install_precommit_pack_payload() {
   packs_dst="$payload_dir/packs"
   [[ ! -L "$payload_dir" && ! -L "$packs_dst" ]] || return 1
   mkdir -p "$packs_dst" || return 1
-  cp "$packs_src/run.sh" "$packs_src/canon.sh" "$packs_src/gitleaks-default.toml" "$packs_src/VERSION" "$packs_dst/" || return 1
+  local f
+  for f in run.sh canon.sh gitleaks-default.toml VERSION; do
+    if ! cp "$packs_src/$f" "$packs_dst/$f.new" || ! mv -f "$packs_dst/$f.new" "$packs_dst/$f"; then
+      rm -f "$packs_dst/$f.new"
+      return 1
+    fi
+  done
   chmod +x "$packs_dst/run.sh" || return 1
   mkdir -p "$payload_dir/scripts/guardrails" "$payload_dir/scripts/lib" || return 1
   cp "$HIMMEL_ROOT/scripts/guardrails/leak-classes.sh" "$payload_dir/scripts/guardrails/" || return 1

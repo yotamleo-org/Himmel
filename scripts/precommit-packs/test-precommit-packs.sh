@@ -133,6 +133,13 @@ printf '{ "ticketRequired": true, "ticketPattern": "ACME-[0-9]+" }\n' > "$r/.him
 out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/m1")"; rc=$?
 [ "$rc" -ne 0 ] || fail "commit-msg: ticketRequired from the repo config was not applied"
 ok "commit-msg: conventional by default, ticket only when configured"
+for kind in fixup squash amend; do
+  printf '%s! feat: x\n' "$kind" > "$tmp/m5"
+  printf '%s! feat: x ACME-12\n' "$kind" > "$tmp/m6"
+  run_pack "$r" --stage commit-msg --pack core -- "$tmp/m5" >/dev/null && fail "commit-msg: ticketRequired=true let '$kind! feat: x' through without a ticket"
+  run_pack "$r" --stage commit-msg --pack core -- "$tmp/m6" >/dev/null || fail "commit-msg: '$kind! feat: x ACME-12' was refused"
+done
+ok "commit-msg: fixup!, squash! and amend! subjects still need the ticket"
 
 printf 'fix: ACME-x add\n' > "$tmp/m5"
 out="$(run_pack "$r" --stage commit-msg --pack core -- "$tmp/m5")"; rc=$?
@@ -482,6 +489,30 @@ if [ "$have_gitleaks" = 1 ]; then
     fail "only-hooks with core.hooksPath: the message gate did not refuse a bad message: $lout"
   fi
   echo "ok: --only-hooks with core.hooksPath commits, and refuses a bad message"
+  passed=$((passed + 1))
+  installed="$(find "$t" -path '*/packs/run.sh' -print -quit)"
+  [ -s "$installed" ] || fail "copy failure: no installed run.sh to start from"
+  cp "$installed" "$work/run.sh.before"
+  mkdir -p "$work/failcp"
+  cat > "$work/failcp/cp" <<SHIM
+#!/bin/sh
+last=
+for a in "\$@"; do last=\$a; done
+for a in "\$@"; do
+  case "\$a" in
+    */precommit-packs/run.sh)
+      [ ! -d "\$last" ] || last=\$last/run.sh
+      : > "\$last"
+      exit 1 ;;
+  esac
+done
+exec "$(command -v cp)" "\$@"
+SHIM
+  chmod +x "$work/failcp/cp"
+  lout="$(PATH="$work/failcp:$work/bin:$native_free_path" HOME="$pchome" bash "$adopt" --only-hooks --target "$t" 2>&1)"
+  grepq "$lout" FAILED || fail "copy failure: adopt did not report it: $lout"
+  cmp -s "$installed" "$work/run.sh.before" || fail "copy failure: the installed run.sh was not left whole"
+  echo "ok: a copy that fails leaves the old run.sh whole"
   passed=$((passed + 1))
 fi
 
