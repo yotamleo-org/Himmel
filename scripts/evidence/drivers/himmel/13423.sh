@@ -1,25 +1,39 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/lint/shell-lint-batch.awk::|| quoted_slash_subst($0)
-# evidence: The shell lint flags the text substitution that the Mac's old bash reads differently, and none of the touched checks still carries it (https://github.com/yotamleo-org/Himmel).
-# not-shown: the checks under the Mac's own bash; their rows run by hand on a Mac (https://github.com/yotamleo-org/Himmel)
+# mutate: scripts/lib/ticket-status.sh::[ "$scp" -eq 0 ] || u=
+# evidence: The shell lint identifies five nonportable substitutions, the six updated scripts are clean of them and the ticket reader normalizes a repository address (https://github.com/yotamleo-org/Himmel).
+# not-shown: the native Mac guard runs and the full shell lint suite, which run separately (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/lint/test-shell-lint.sh ] || fail "no shell lint suite at this ref"
+. scripts/lib/ticket-status.sh || fail "no ticket reader"
+work=$(tmpdir) || exit 2
+trap 'rm -rf "$work"' EXIT
+cat > "$work/sample.sh" <<EOF || exit 2
+#!/bin/bash
+set -uo pipefail
+s="\${s//\/\//\/}"
+u="\${u/:/\/}"
+t="\${t//"\$d/"/x}"
+x="pre \$(printf '%s' "\${s//\/.\//\/}") post"
+refuse "\${first//"\$run/ev/driver.sh"/\$path}" 1
+EOF
 
-rows="$(bash scripts/lint/test-shell-lint.sh 2>&1)" || fail "the shell lint suite is red"
+rows="$(bash scripts/lint/shell-lint.sh "$work/sample.sh" 2>&1)"
+[ $? -eq 1 ] || fail "the lint did not report the sample"
 for n in 3 4 5 6 7; do
-    case "$rows" in *"PASS: bash32 flags the quoted form on line $n"*) echo "lint flags form on line $n" ;; *) fail "the lint passes the form on line $n" ;; esac
+    case "$rows" in *"[bash32] line $n:"*) echo "lint flags form on line $n" ;; *) fail "the lint passes the form on line $n" ;; esac
 done
+
+key=$(GH_REPO=git@example.org:group/project.git _ts_repo_key) || fail "cannot read repository address"
+[ "$key" = 'example.org@group@project' ] || fail "wrong repository key"
+echo "The ticket reader recognized the repository."
 
 for f in scripts/guardrails/lesson-write-fence.sh scripts/hooks/block-antigravity-read-fence.sh \
     scripts/state/observe.sh scripts/lib/ticket-status.sh scripts/lib/gh-ci-cache.sh scripts/evidence/record.sh; do
-    out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)"
-    [ $? -le 1 ] || fail "the lint did not run on $f"
-    case "$out" in *'[bash32]'*) fail "$f still carries the form" ;; esac
+    out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)" || fail "lint failed on $f: $out"
     echo "clean: $f"
 done
 
