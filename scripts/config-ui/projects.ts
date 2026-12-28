@@ -83,7 +83,7 @@ export function boardProjects(env: Env, narrow?: string[]): JiraProject[] {
   return want.length ? all.filter((p) => want.includes(p.key)) : all;
 }
 
-const cacheFile = (env: Env, name: string) => join(feedsDir(env), `${name}.json`);
+const cacheFile = (env: Env, name: string, checkout?: string) => join(feedsDir(env), checkout ? `at-${createHash("sha1").update(checkout).digest("hex").slice(0, 12)}.json` : `${name}.json`);
 const himmelTree = (path?: string) => !!path && existsSync(join(path, "scripts", "hooks", "wire-hook-bash.mjs"));
 const judges = (name: string, path: string | undefined, repo: unknown) => typeof repo !== "string" || !repo || name === repo || name.startsWith(`${repo}.`) || (repo === "himmel" && himmelTree(path));
 export function saveFeed(env: Env, name: string, body: string, checkout?: string): void {
@@ -94,19 +94,20 @@ export function saveFeed(env: Env, name: string, body: string, checkout?: string
   } catch { }
   try {
     mkdirSync(feedsDir(env), { recursive: true });
-    const tmp = `${cacheFile(env, name)}.${process.pid}.tmp`;
+    const file = cacheFile(env, name, checkout), tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, body);
-    renameSync(tmp, cacheFile(env, name));
+    renameSync(tmp, file);
   } catch { }
 }
 export function loadFeed(env: Env, list: Project[], name: string): { body: string; at: string } | null {
   const owner = list.find((p) => p.name === name);
   if (!owner) return null;
   try {
-    const body = readFileSync(cacheFile(env, name), "utf8");
+    const keyed = cacheFile(env, name, owner.path), file = existsSync(keyed) ? keyed : cacheFile(env, name);
+    const body = readFileSync(file, "utf8");
     const { rows, checkout } = JSON.parse(body);
     if (!Array.isArray(rows) || checkout !== owner.path) return null;
-    return { body, at: statSync(cacheFile(env, name)).mtime.toISOString() };
+    return { body, at: statSync(file).mtime.toISOString() };
   } catch { return null; }
 }
 

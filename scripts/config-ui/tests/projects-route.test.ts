@@ -31,7 +31,7 @@ function boot(extraEnv: Record<string, string> = {}) {
   give(home, [here, join(dir, "luna"), join(dir, "salus")]);
   const feeds = join(home, ".himmel", "state", "config-ui", "feeds");
   mkdirSync(feeds, { recursive: true });
-  const cache = (name: string, rows: object[]) => writeFileSync(join(feeds, `${name}.json`), JSON.stringify({ checkout: join(dir, name), rows }));
+  const cache = (name: string, rows: object[]) => saveFeed({ HOME: home }, name, JSON.stringify({ rows }), join(dir, name));
   cache("himmel", [shared, row("mine", "warn", "project"), row("fine", "ok", "project")]);
   cache("luna", [shared, row("lunabad", "fail", "project", { by: "configure", tile: "tracker" })]);
   stubKeychain(home);
@@ -201,6 +201,14 @@ test("a same-name project never reads the feed another checkout saved", () => {
   saveFeed(env, "himmel", JSON.stringify({ rows: [] }), "/gone/himmel");
   expect(loadFeed(env, [{ name: "himmel", path: "/gone/himmel" }], "himmel")).not.toBeNull();
   expect(loadFeed(env, [{ name: "himmel", path: "/kept/himmel" }], "himmel")).toBeNull();
+});
+
+test("a checkout keeps its cached report when its name changes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "projects-rename-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { HOME: dir }, path = join(dir, "two", "app");
+  saveFeed(env, "app.ab12cd", JSON.stringify({ rows: [] }), path);
+  expect(loadFeed(env, [{ name: "app", path }], "app")).not.toBeNull();
 });
 
 test("a himmel checkout under another folder name keeps the himmel-only findings", () => {

@@ -16,7 +16,7 @@ git -C "$p" init -q -b main
 bash "$wire" --print-chain '$CLAUDE_PROJECT_DIR' | jq '{hooks:{PreToolUse:[.[].stanza]}}' > "$p/.claude/settings.json"
 bash "$wire" --print-trio "$PWD" --node "$(command -v node)" --bash "$(command -v bash)" \
     | jq '{hooks:{PreToolUse:[.[].stanza]}}' > "$p/.claude/settings.local.json"
-bash "$wire" --print-hook-set | jq -r '.[].script' | while IFS= read -r s; do : > "$p/$s"; done
+bash "$wire" --print-hook-set | jq -r '.[].script' | while IFS= read -r s; do printf '#!/usr/bin/env bash\n' > "$p/$s"; done
 
 run() {
     HOME="$w/u" HIMMEL_REPO="$PWD" bash scripts/lib/launch-guard-check.sh "$p" 2>&1 | sed "s|$w|<scratch>|g"
