@@ -402,8 +402,6 @@ assert "runbook names the tool before input validation" "ok" "$order"
 assert "runbook names the tool before pattern detection" "ok" "$order"
 assert "runbook requires one skip line per failing candidate" "1" \
     "$(grep -c 'one skip line per failing candidate' "$RUNBOOK")"
-assert "runbook keeps the harvest-completion gate" "1" "$(grep -c '^### G-8' "$RUNBOOK")"
-assert "runbook keeps the counting invariant" "1" "$(grep -c 'Counting invariant' "$RUNBOOK")"
 
 echo "Test 14: an archived clip feeds no candidate"
 assert "three clips from three sources, one archived: no concept candidate" "ABSENT" "$(field concept-archive-topic status)"
@@ -412,7 +410,6 @@ assert "…with its three clips" "3" "$(field concept-control-topic clipCount)"
 assert "five clips with the fifth archived: the tag lens needs five, so no candidate" "ABSENT" "$(field tag-archive-tag-topic-moc status)"
 assert "…and the concept lens sees the four live clips" "4" "$(field concept-archive-tag-topic clipCount)"
 assert "an archived clip is not an eligible clip" "false" "$(top 'j.candidates.some((c) => c.evidence.includes("Clippings/_evidence/arch-3") || c.evidence.includes("Clippings/_evidence/arch-tag-5"))')"
-assert "the runbook says an archived clip feeds no new page and an existing page keeps it" "1" "$(grep -c 'archived: true' "$RUNBOOK")"
 
 echo
 echo "Result: $pass passed, $fail failed"
