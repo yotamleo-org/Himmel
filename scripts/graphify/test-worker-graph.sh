@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-worker-graph.sh — worker-graph.sh points graphify at the PRIMARY
-# checkout's graphify-out/ from a linked worktree, passes `path` through, and says so
-# when the graph is behind the worktree. A graphify stub on PATH echoes what it
-# was given, so no real graph is needed.
+# test-worker-graph.sh — verifies worker-graph.sh targets the primary checkout graph, passes path through, and reports staleness using a stub graphify on PATH.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/worker-graph.sh"
@@ -234,6 +231,34 @@ out="$(arun path --graph "$P/graphify-out/graph.json" --undirected --budget 500 
 if [ "$rc" = 0 ] && [ "$out" = "STUB ARGS=path docs/a.md check.sh --graph $P/graphify-out/graph.json --undirected --budget 500" ]; then
   pass "U3 flag values stay with their flags when path flags lead"
 else fail "U3 rc=$rc out='$out'"; fi
+
+mkdir -p "$T/tail-front" "$T/tail-back" "$T/grepspy"
+PAD="$(python3 -I -c 'print("x" * 10000)')"
+[ "${#PAD}" -eq 10000 ] || { echo "FAIL: python3 gave no padding, the whole-file read cannot be tested"; exit 1; }
+OLD_SHA="$(git -C "$P" rev-list --max-parents=0 HEAD | head -n 1)"
+printf '{"built_at_commit": "%s", "pad": "%s"}\n' "$OLD_SHA" "$PAD" > "$T/tail-front/graph.json"
+printf '{"pad": "%s", "built_at_commit": "%s"}\n' "$PAD" "$OLD_SHA" > "$T/tail-back/graph.json"
+REAL_GREP="$(command -v grep)"
+cat > "$T/grepspy/grep" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in
+    */tail-back/graph.json) echo full >> "$T/grep-full.hits" ;;
+  esac
+done
+exec "$REAL_GREP" "\$@"
+EOF
+chmod +x "$T/grepspy/grep"
+rm -f "$T/grep-full.hits"
+out="$(cd "$T/wt" && HOME="$T/home" HIMMEL_CONFIG_DIR="$T/home/.himmel" XDG_DATA_HOME="$T/xdg" WORKER_GRAPH_OUT="$T/tail-back" PATH="$T/grepspy:$T/bin:$PATH" bash "$SCRIPT" explain x 2>"$T/err")"; rc=$?
+if [ "$rc" = 0 ] && [ ! -s "$T/grep-full.hits" ] && ! grep -q 'freshness unknown' "$T/err"; then
+  pass "B1 built_at_commit in last 4KB read via tail without scanning whole file"
+else fail "B1 rc=$rc hits='$(cat "$T/grep-full.hits" 2>/dev/null)' err='$(cat "$T/err")'"; fi
+
+out="$(cd "$T/wt" && HOME="$T/home" HIMMEL_CONFIG_DIR="$T/home/.himmel" XDG_DATA_HOME="$T/xdg" WORKER_GRAPH_OUT="$T/tail-front" PATH="$T/bin:$PATH" bash "$SCRIPT" explain x 2>"$T/err")"; rc=$?
+if [ "$rc" = 0 ] && ! grep -q 'freshness unknown' "$T/err"; then
+  pass "B2 built_at_commit at front of large graph.json still read via full-file fallback"
+else fail "B2 rc=$rc err='$(cat "$T/err")'"; fi
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"

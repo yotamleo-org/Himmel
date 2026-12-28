@@ -2104,9 +2104,22 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_station_delivery() {
+    local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
+    [ -s "$mark" ] || [ -d "$mark" ] || return 0
+    if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
+        [ -e "$mark" ] || return 0
+        why="the undelivered station finding mark cannot be read ($mark)"
+    fi
+    why="$(printf '%s' "$why" | tr -d '\r')"
+    [ -n "$why" ] || return 0
+    emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
+}
+
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
+    _c33_station_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -3345,6 +3358,16 @@ check_c91_api_policy_refusals() {
     . "$SELF_DIR/lib/llm-backend.sh"
     local dir rec rows="" recent kind n repo
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local und="$dir/undelivered.jsonl" lost
+    if [ -e "$und" ] || [ -L "$und" ]; then
+        if [ ! -f "$und" ] || [ ! -r "$und" ] || ! lost="$(jq -Rr --argjson now "$(date +%s)" 'fromjson? | select(type == "object" and (.ts | type) == "number" and .ts >= ($now - 604800) and .ts <= $now)
+            | (.why // "") | tostring | gsub("[\r\n]+"; " ") | if . == "" then "unknown" else . end' "$und" 2>/dev/null)"; then
+            emit INFO C91-api-alert-undelivered "the undelivered paid-account warning record cannot be read ($und) -- not checked"
+        elif [ -n "$lost" ]; then
+            emit WARN C91-api-alert-undelivered "$(grep -c . <<<"$lost") paid-account warning(s) not delivered in the last 7 days, latest: $(tail -n 1 <<<"$lost")" \
+                "check the Telegram sender, then move $und aside (records older than 7 days stop counting on their own)"
+        fi
+    fi
     rec="$dir/policy-refusals.jsonl"
     if [ -e "$rec" ] || [ -L "$rec" ]; then
         if [ ! -f "$rec" ] || [ ! -r "$rec" ]; then
@@ -5339,24 +5362,49 @@ check_c140_profile_e2e() {
 }
 
 check_c105_memory_truth() {
-    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
+    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n=0 unchecked="" failed="" lists="" lanes="" store stores=("") vault="" vdir first why own
     if [ ! -f "$script" ]; then
         emit INFO C105-memory-truth "check not run: $script is missing"
         return 0
     fi
-    out="$(cd "$REPO_ROOT" && MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1)"; rc=$?
-    case "$rc" in
-        0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
-        1)
-            n="$(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')"
-            unchecked=""
-            if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
-                unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
-            fi
-            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, or a line the correction ledger records as wrong$unchecked" \
-                "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
-        *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
-    esac
+    # shellcheck source=lib/resolve-user-home.sh
+    vdir="$(exec 2>/dev/null; . "$SELF_DIR/lib/resolve-user-home.sh" && default_vault)"
+    if [ -d "$vdir" ]; then
+        vault="$(exec 2>/dev/null; cd "$vdir" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir)" \
+            || failed="the vault's memory folder was not found: $vdir cannot be read or is no git checkout"
+    fi
+    first="${MEMDIR:-$(cd "$REPO_ROOT" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir 2>/dev/null)}"
+    [ ! -d "$vault" ] || [ "$vault" -ef "$first" ] || stores+=("$vault")
+    for store in "${stores[@]}"; do
+        own=""
+        if [ -n "$vault" ] && [ "${store:-$first}" -ef "$vault" ]; then own="$(cd "$vdir" && pwd)"; fi
+        out="$(cd "$REPO_ROOT" && { [ -z "$store" ] || export MEMDIR="$store"; [ -z "$own" ] || export MEMORY_TRUTH_OWN="$own"; MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1; })"; rc=$?
+        if grep -q '^memory-truth: removed lanes were not fully checked' <<< "$out"; then
+            lanes="; removed lanes were not fully checked (lane registry gone, or its history shallow or broken)"
+        fi
+        case "$rc" in
+            0) ;;
+            1)
+                n=$((n + $(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')))
+                lists="${lists:+$lists and }${own:+MEMORY_TRUTH_OWN=$(printf '%q' "$own") }${store:+MEMDIR=$(printf '%q' "$store") }bash $(printf '%q' "$script")"
+                if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
+                    unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
+                fi ;;
+            *)
+                why="$(grep -m1 '^memory-truth: Jira mirror' <<< "$out")"
+                failed="${failed:-${why:-${out%%$'\n'*}}}" ;;
+        esac
+    done
+    if [ "$n" -gt 0 ]; then
+        emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, a line the correction ledger records as wrong, a script flag that does not exist, or a lane gone from the lane registry$unchecked$lanes${failed:+; one memory folder was not checked: $failed}" \
+            "$lists lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)"
+    elif [ -n "$failed" ]; then
+        emit INFO C105-memory-truth "check not run: $failed"
+    elif [ -n "$lanes" ]; then
+        emit INFO C105-memory-truth "nothing found${lanes}"
+    else
+        emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket"
+    fi
 }
 
 check_c150_proofs_night() {
@@ -6383,6 +6431,7 @@ run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

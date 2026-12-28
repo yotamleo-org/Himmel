@@ -50,6 +50,7 @@ other delta is refused with nothing written.
 
 **An oversized brief or PR is yours to rule; no count refuses work.** `/pr-check` exit 8 is the
 round cap, not a size check: take it to a judge, and split the PR only when you or the judge decide to.
+(An exit 8 with a `real-use:` line is neither: the builder writes `review-packet.md` and starts again.)
 `gen-briefs.py` writes every brief. One whose Writes project past the hard file band
 (`scripts/ci/pr-size-bands.tsv`), past the soft band on a trust path, that cannot be projected, or that
 carries `"bulk": "mechanical"` also writes an `estimate` or `bulk` `SIZE-ESCALATE` row to
