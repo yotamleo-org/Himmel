@@ -879,8 +879,8 @@ if [ "$RC" -eq 0 ] && [ "$OUT" = "$(printf 'verify\tholds')" ]; then pass "(R-v1
 
 lint="$SUITE/lint"
 mkdir -p "$lint"
-lint_run() { OUT="$(bash "$ROOT/scripts/evidence/record.sh" --lint "$@" 2>&1)"; RC=$?; }
-printf '#!/usr/bin/env bash\n# evidence: x\n# not-shown: y\n# verify: fix\necho ran > "%s/ran"\n' "$lint" > "$lint/good.sh"
+lint_run() { OUT="$(cd "$lint" && bash "$ROOT/scripts/evidence/record.sh" --lint "$@" 2>&1)"; RC=$?; }
+printf '#!/usr/bin/env bash\n# evidence: x\n# not-shown: y\n# verify: fix\n: > ran\n' > "$lint/good.sh"
 printf 'fix: [TEST-1] x\n' > "$lint/fix.txt"
 printf 'feat: [TEST-1] x\n' > "$lint/feat.txt"
 printf 'refactor: [TEST-1] x\n' > "$lint/refactor.txt"
