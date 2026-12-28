@@ -80,7 +80,7 @@ if [ "$mode" = setup ]; then
 #!/bin/sh
 exec "${0%/*}/pre-commit-env/bin/python" -I -B -m pre_commit "$@"
 LAUNCH
-    python3 -I -m venv --without-pip --system-site-packages "$env" && site=$("$env/bin/python" -I -B -c'import sysconfig; print(sysconfig.get_path("purelib"))') &&
+    python3 -I -m venv --without-pip --system-site-packages "$env" && site=$("$env/bin/python" -I -B -c 'import sysconfig; print(sysconfig.get_path("purelib"))') &&
         for wheel in precommit cfgv identify distlib virtualenv nodeenv filelock platformdirs pythondiscovery packaging; do unzip -oq "$root/dl/$wheel" -d "$site" || die "cannot unpack $wheel"; done &&
         rm -f "$env"/bin/[Aa]ctivate* && grep -v '^command = ' "$env/pyvenv.cfg" >"$env/pyvenv.new" && mv "$env/pyvenv.new" "$env/pyvenv.cfg" &&
         "$run/bin/pre-commit" --version >/dev/null && "$env/bin/python" -I -B -c 'import virtualenv, nodeenv' || die "cannot set up pre-commit"
