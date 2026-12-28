@@ -43,8 +43,8 @@ chmod +x "$w/bin/uname" "$w/bin/security"
 [ "$(PATH="$w/bin" command -v security)" = "$w/bin/security" ] || fail "the stub security is not the one on the PATH"
 [ -z "$(PATH="$w/bin" command -v secret-tool)" ] || fail "a secret-tool is on the PATH"
 
-cat >"$w/run.mjs" <<'EOF'
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+cat >"$w/run.mjs" <<'EOF' || fail "cannot write the run script"
+import { readFileSync, writeFileSync } from "node:fs";
 Object.defineProperty(process, "platform", { value: "darwin" });
 const [repo, w] = process.argv.slice(2);
 const { writeLogin, readLogin } = await import(`${repo}/scripts/config-ui/login.ts`);
@@ -65,7 +65,7 @@ writeFileSync(env.KSTUB_STORE, "");
 console.log("2. no login is stored");
 check("reading says no login", readLogin(file, env) === null);
 try { writeLogin(file, "first", "password-1234", { createOnly: true, env }); } catch (e) { console.log(`   ${e.message}`); }
-check("first-time setup stores the login", existsSync(env.KSTUB_STORE) && readLogin(file, env)?.user === "first");
+check("first-time setup stores the login in the Keychain", readFileSync(env.KSTUB_STORE, "utf8").includes('"first"') && readLogin(file, env)?.user === "first");
 process.exit(bad);
 EOF
 
