@@ -93,18 +93,22 @@ carry="$(
     merged="$(g rev-parse HEAD)"
     g checkout -q -B own "$merged" && put docs/own.md own || exit 2
     own="$(g rev-parse HEAD)"
+    ready_pass_ledger "$fx" "$j" "$merged" "$own" || exit 2
+    sign() {
+        root="$GO_TMP/mfroot-${1:0:8}"
+        VPR=91 verdict "$root" qa "**GO** for head \`$j\`." "$KP-1-judge-qa" || exit 2
+        rc=0
+        (cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$1" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$1") >/dev/null 2>&1 || rc=$?
+        printf '%s:%s ' "$rc" "$(find "$root" -name 'delta-noop-*' | grep -c .)"
+    }
+    sign "$merged"
+    sign "$own"
     g checkout -q main && ends theirs seven m2 || exit 2
     g push -q origin main:refs/heads/main && g update-ref refs/remotes/origin/main "$(g rev-parse main)" || exit 2
     g checkout -q -B both "$j" && g merge -q --no-ff -m merge main || exit 2
     both="$(g rev-parse HEAD)"
-    ready_pass_ledger "$fx" "$j" "$merged" "$own" "$both" || exit 2
-    for head in "$merged" "$own" "$both"; do
-        root="$GO_TMP/mfroot-${head:0:8}"
-        VPR=91 verdict "$root" qa "**GO** for head \`$j\`." "$KP-1-judge-qa" || exit 2
-        rc=0
-        (cd "$fx" && HIMMEL_REPO="$fx" READY_STUB_HEAD="$head" HANDOVER_DIR="$root" bash "$SCRIPT" --contract yes --trust-reviewed qa 91 "$head") >/dev/null 2>&1 || rc=$?
-        printf '%s:%s ' "$rc" "$(find "$root" -name 'delta-noop-*' | grep -c .)"
-    done
+    ready_pass_ledger "$fx" "$both" || exit 2
+    sign "$both"
 )" || setup_error "merge-forward fixture"
 echo "   go.sh --trust-reviewed, exit:no-op records, after a clean merge of main, then an own commit, then a merge that changed a file of the branch: $carry"
 [ "$carry" = "0:1 5:0 5:0 " ] || fail "the GO was not carried over the clean merge alone"
