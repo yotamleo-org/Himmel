@@ -855,10 +855,12 @@ unconditional rather than drift-driven:
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
   current node the instant this runs). A full update, or `--only toolchain`
   (rtk: `--only tools`), brings bun, uv, rtk and node up to the version Himmel
-  pins, never past it, and never with `sudo`, where it recognizes the install:
-  bun's own file in `~/.bun/bin`, uv's and rtk's in `~/.local/bin` (uv through
-  `uv self update`; bun and rtk from their release, checked against its
-  checksum and tried before the old file is replaced), node from `nvm` or `fnm`
+  pins, never past it (on Linux with `gh` signed in the station-tools step
+  still takes rtk to its newest release), and never with `sudo`, where it
+  recognizes the install:
+  bun's own file in `~/.bun/bin`, uv's and rtk's in `~/.local/bin` (all from
+  their release, checked against its checksum and tried before the old file is
+  replaced; uv together with uvx), node from `nvm` or `fnm`
   under your home folder (the new version becomes the default only if the one in
   use was the default; nvm moves your global packages, and an fnm version with
   global packages is left alone), and Homebrew when your user owns it and offers

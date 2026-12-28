@@ -2729,6 +2729,9 @@ sync_probe_tools() {
     local rc=0
     _sync_probe_tools "$1" || rc=$?
     _report_behind_pin rtk "$1"
+    if [ "$rc" = 1 ]; then
+        case "$PROBE_TOOL_ROWS" in *'|failed|'*) ;; *) rc=0 ;; esac
+    fi
     return "$rc"
 }
 
@@ -3655,13 +3658,23 @@ _pin_replace_binary() (
             esac
             base="https://github.com/rtk-ai/rtk/releases/download/v$want"
             asset_file="rtk-$asset.tar.gz" sums=checksums.txt ;;
+        uv)
+            case "$plat" in
+                linux-x64)      asset=x86_64-unknown-linux-gnu ;;
+                linux-aarch64)  asset=aarch64-unknown-linux-gnu ;;
+                darwin-x64)     asset=x86_64-apple-darwin ;;
+                *)              asset=aarch64-apple-darwin ;;
+            esac
+            asset="uv-$asset"
+            base="https://github.com/astral-sh/uv/releases/download/$want"
+            asset_file="$asset.tar.gz" sums="$asset.tar.gz.sha256" ;;
     esac
     sha=""
     if [ "$tool" = bun ] && [ "$asset" = bun-linux-x64 ]; then sha="$(bun_sha256 "$want" 2>/dev/null)" || sha=""; fi
     if [ -z "$sha" ]; then
         curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$tmp/sums" "$base/$sums" \
             || { echo "the checksum list could not be downloaded"; exit 1; }
-        sha="$(awk -v f="$asset_file" '$2 == f { print $1 }' "$tmp/sums")"
+        sha="$(awk -v f="$asset_file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/sums")"
         [ -n "$sha" ] || { echo "the release lists no checksum for $asset_file"; exit 1; }
     fi
     pin_fetch "$base/$asset_file" "$sha" "$tmp/asset" 2>&1 || exit 1
@@ -3672,10 +3685,17 @@ _pin_replace_binary() (
         rtk)
             tar -xzf "$tmp/asset" -C "$tmp" || { echo "the archive could not be unpacked"; exit 1; }
             new="$tmp/rtk" ;;
+        uv)
+            tar -xzf "$tmp/asset" -C "$tmp" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/$asset/uv" ;;
     esac
     chmod 755 "$new" || exit 1
     got="$(_cli_bare_version "$("$new" --version 2>/dev/null || true)")"
     [ "$got" = "$want" ] || { echo "the downloaded program does not report $want here"; exit 1; }
+    if [ "$tool" = uv ]; then
+        atomic_write "${dest}x" < "$tmp/$asset/uvx" || { echo "the new uvx could not be put in place"; exit 1; }
+        chmod 755 "${dest}x" || exit 1
+    fi
     mv -f "$new" "$dest" || { echo "the new program could not be put in place"; exit 1; }
 )
 
@@ -3719,12 +3739,9 @@ _pin_blocked() {
 _pin_apply() {
     local tool="$1" want="$2" method="$3" current after out prefix
     case "$method" in
-        bun-own|rtk-own)
+        bun-own|uv-own|rtk-own)
             out="$(_pin_replace_binary "$tool" "$want" 2>&1)" || { _last_line_trimmed "$out"; return 1; }
             after="$("$HOME/$([ "$tool" = bun ] && echo .bun || echo .local)/bin/$tool" --version 2>/dev/null)" ;;
-        uv-own)
-            out="$(_pin_run uv self update "$want" 2>&1 </dev/null)" || { _last_line_trimmed "$out"; return 1; }
-            after="$("$HOME/.local/bin/uv" --version 2>/dev/null)" ;;
         nvm)
             current="$(_cli_realpath "$(command -v node)")"; current="${current%/bin/node}"; current="${current##*/}"
             out="$(_pin_nvm "$want" "$current" 2>&1)" || { _last_line_trimmed "$out"; return 1; }
@@ -3748,7 +3765,8 @@ _report_behind_pin() {
     [ -n "$want" ] || return 0
     have="$(_cli_bare_version "$("$tool" --version 2>/dev/null || true)")"
     [ "$(_node_vs_pin "$have" "$want")" = behind ] || return 0
-    case $'\n'"$PROBE_TOOL_ROWS" in *$'\n'"$tool|failed|"*) return 0 ;; esac
+    local failed_before=""
+    case $'\n'"$PROBE_TOOL_ROWS" in *$'\n'"$tool|failed|"*) failed_before=1 ;; esac
     if [ "$mode" = "apply" ] && [ "$tool" = rtk ] && ! _vm_proof_gate toolchain; then mode=held; fi
 
     method="$(_pin_method "$tool")"
@@ -3779,6 +3797,7 @@ _report_behind_pin() {
         state=failed detail="$have stays — $why"
     fi
     [ "$mode" != "check" ] || return 0
+    [ -z "$failed_before" ] || [ "$state" = updated ] || [ "$state" = failed ] || return 0
     PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
     [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
     _probe_tool_row "$tool" "$state" "$detail"

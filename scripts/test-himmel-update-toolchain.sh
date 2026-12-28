@@ -130,19 +130,17 @@ release() {
     tar -czf "$FIX/rtk-aarch64-apple-darwin.tar.gz" -C "$TMP/build/rtk" rtk || exit 1
     printf '%s  bun-darwin-aarch64.zip\n' "$(sum_of "$FIX/bun-darwin-aarch64.zip")" > "$FIX/SHASUMS256.txt"
     printf '%s  rtk-aarch64-apple-darwin.tar.gz\n' "$(sum_of "$FIX/rtk-aarch64-apple-darwin.tar.gz")" > "$FIX/checksums.txt"
+    mkdir -p "$TMP/build/uv-aarch64-apple-darwin"
+    version_stub "$TMP/build/uv-aarch64-apple-darwin/uv" "uv 0.14.0"
+    version_stub "$TMP/build/uv-aarch64-apple-darwin/uvx" "uvx 0.14.0"
+    tar -czf "$FIX/uv-aarch64-apple-darwin.tar.gz" -C "$TMP/build" uv-aarch64-apple-darwin || exit 1
+    printf '%s *uv-aarch64-apple-darwin.tar.gz\n' "$(sum_of "$FIX/uv-aarch64-apple-darwin.tar.gz")" > "$FIX/uv-aarch64-apple-darwin.tar.gz.sha256"
 }
 old_tools() {
     version_stub "$HOME/.bun/bin/bun" 1.4.5
     version_stub "$plain/rtk" "rtk 1.3.0"
-    cat > "$plain/uv" <<'STUB'
-#!/bin/sh
-if [ "$1 $2" = "self update" ]; then
-    printf '#!/bin/sh\necho "uv %s (made up)"\n' "$3" > "$0.new" && chmod +x "$0.new" && mv "$0.new" "$0"
-    exit 0
-fi
-echo "uv 0.13.13 (made up)"
-STUB
-    chmod +x "$plain/uv"
+    version_stub "$plain/uv" "uv 0.13.13"
+    version_stub "$plain/uvx" "uvx 0.13.13"
     version_stub "$nvm/versions/node/v26.14.0/bin/node" v26.14.0
     echo v26.14.0 > "$nvm/default"
     rm -rf "$nvm/versions/node/v26.15.1"
@@ -186,6 +184,7 @@ out="$(pins_run --only toolchain)"
 has "bun: one sentence" "bun was updated from 1.4.5 to 1.5.0." "$out"
 is "bun: the new program is in place" 1.5.0 "$(ver "$HOME/.bun/bin/bun")"
 has "uv: one sentence" "uv was updated from 0.13.13 to 0.14.0." "$out"
+is "uv: uvx moved with it" "uvx 0.14.0" "$(ver "$plain/uvx")"
 has "node: one sentence" "node was updated from 26.14.0 to 26.15.1." "$out"
 is "node: the nvm default moved" v26.15.1 "$(cat "$nvm/default")"
 is "node: the old version stays for running programs" v26.14.0 "$(ver "$nvm/versions/node/v26.14.0/bin/node")"
@@ -259,9 +258,16 @@ old_tools
 printf '#!/usr/bin/env bash\necho "  rtk: BEHIND installed 1.3.0 (latest tag v1.4.0)"\n' > "$CLONE/scripts/check-plugin-drift.sh"
 printf '#!/usr/bin/env bash\necho "made-up failure"\nexit 4\n' > "$CLONE/scripts/upstreams/apply-tool-upgrade.sh"
 out="$(pins_run --only tools)"
-if grep -qE '^ +rtk +failed' <<< "$out"; then assert_pass "rtk: a failed upgrade stays failed although rtk is behind its pin"
-else assert_fail "rtk: expected a failed row, got: $out"; fi
-is "rtk: nothing else touches it after that failure" "rtk 1.3.0" "$(ver "$plain/rtk")"
+is "rtk: after a failed newest-release step it still reaches its pin" "rtk 1.4.0" "$(ver "$plain/rtk")"
+if grep -qE '^ +rtk +updated' <<< "$out"; then assert_pass "rtk: the row says updated"
+else assert_fail "rtk: expected an updated row, got: $out"; fi
+old_tools
+rm -f "$plain/rtk"
+version_stub "$managed/rtk" "rtk 1.3.0"
+out="$(PATH_PRE="$managed:" pins_run --only tools)"
+if grep -qE '^ +rtk +failed' <<< "$out"; then assert_pass "rtk: the failed row stays where the pin step changes nothing"
+else assert_fail "rtk: expected the failed row to stay, got: $out"; fi
+rm -f "$managed/rtk"
 
 echo ""
 echo "Results: $pass passed, $fail failed"
