@@ -106,7 +106,7 @@ Quarantine is how a test-only red stops blocking the fleet without hiding.
 - **A ticket is required.** A quarantine entry's trailing comment carries the ticket ID
   and the reason. A quarantine without a ticket is a silent skip, which is not allowed.
   `SKIP_LIST` also holds standing skips that are not quarantines, such as suites that need
-  something CI lacks (a real VM, a live `claude`, the hermes runtime, network access, an
+  something CI lacks (a real VM, a live `claude`, network access, an
   Arch container) and a monolith its split wrappers already run. Their comment says why
   the suite is skipped, and some also name where it is covered instead (the VM e2e, a
   dedicated `ci.yml` job, the wrappers).
