@@ -287,7 +287,7 @@ v_stopped() {
 
 v_commit_held() {
   local label="$1" file="$2"
-  if grep -q "$file.*already had uncommitted edits" "$X/adopt.out" && ! grep -q 'Commit it once with:' "$X/adopt.out"; then row ok "$label: held back, naming $file"
+  if grep -Fq "  $file already had uncommitted edits" "$X/adopt.out" && ! grep -q 'Commit it once with:' "$X/adopt.out"; then row ok "$label: held back, naming $file"
   else row bad "$label: not held back for $file: $(grep -i commit "$X/adopt.out" | head -3 | tr '\n' ';')"; fi
 }
 

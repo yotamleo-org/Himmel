@@ -659,20 +659,22 @@ install_file_record() {
   local f="$1" mode=100644 hash
   [[ -f "$TARGET/$f" && ! -L "$TARGET/$f" ]] || return 1
   [[ ! -x "$TARGET/$f" ]] || mode=100755
-  hash=$(git -C "$TARGET" hash-object --no-filters -- "$f") || return 1
+  hash=$(git -C "$TARGET" hash-object -- "$f") || return 1
   printf '%s %s %s\n' "$f" "$mode" "$hash"
 }
 snapshot_user_edits() {
   [[ -e "$TARGET/.git" ]] || return 0
-  local marker f record previous
+  local marker f record paths=""
   marker="$(install_marker)"
   if [[ -f "$marker" ]]; then
     INSTALL_RECORDS=$(cat "$marker")
     if [[ -n "$INSTALL_RECORDS" && "$INSTALL_RECORDS" != *" "* ]]; then
-      if previous=$(for f in "${SHARED_FILES[@]}"; do install_file_record "$f" || exit 1; done) &&
-          [[ "$previous" != *" 100755 "* && "$(awk '{print $3}' <<< "$previous")" == "$INSTALL_RECORDS" ]]; then
-        INSTALL_RECORDS="$previous"
-      fi
+      for f in "${SHARED_FILES[@]}"; do [[ -f "$TARGET/$f" ]] && paths+=" $f"; done
+      INSTALL_RECORDS=$(awk -v paths="$paths" '
+        BEGIN { n = split(paths, file) }
+        { hash[NR] = $0 }
+        END { if (NR == n) for (i = 1; i <= n; i++) print file[i], "100644", hash[i] }
+      ' <<< "$INSTALL_RECORDS")
     fi
   fi
   for f in "${SHARED_FILES[@]}"; do
@@ -685,14 +687,21 @@ snapshot_user_edits() {
 }
 save_install_marker() {
   [[ $DRY_RUN -eq 0 && -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
-  local f
+  local f record records=""
+  # shellcheck source=scripts/lib/prim.sh
+  # shellcheck disable=SC1091
+  . "$SCRIPT_DIR/lib/prim.sh"
   for f in "${SHARED_FILES[@]}"; do
     if [[ " $USER_EDITED " == *" $f "* || " $* " != *" $f "* ]]; then
-      awk -v path="$f" '$1 == path' <<< "$INSTALL_RECORDS"
+      record=$(awk -v path="$f" '$1 == path' <<< "$INSTALL_RECORDS")
     elif [[ -f "$TARGET/$f" && ! -L "$TARGET/$f" ]]; then
-      install_file_record "$f"
+      record=$(install_file_record "$f")
+    else
+      continue
     fi
-  done > "$(install_marker)"
+    [[ -z "$record" ]] || records+="$record"$'\n'
+  done
+  printf '%s' "$records" | atomic_write "$(install_marker)"
 }
 
 commit_install() {

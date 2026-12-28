@@ -18,7 +18,7 @@ SEQS=(
   "floor-no-claude-project||ZP"
   "repeat-after-held-commit||G E P H.gitignore K P C"
   "repeat-after-stop-edit-before||G E PF P H.gitignore"
-  "repeat-after-stopped-project||G PF P C SAVE E P H.gitignore UNDO P C LEGACY P C EXEC P H.gitignore"
+  "repeat-after-stopped-project||G PF P C SAVE LEGACY E P H.gitignore UNDO P C EXEC P H.gitignore"
 )
 
 run_sequences
