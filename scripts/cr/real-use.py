@@ -22,7 +22,10 @@ import time
 PACKET = 'review-packet.md'
 MARKER = 'scripts/cr/real-use.py'
 FIXED_WAIVERS = ('tests-only', 'text-only', 'after-merge')
-FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s)(?=`?\s*(?:$|[:;,(]))' % '|'.join(FIXED_WAIVERS), re.I)
+WORD = '(?:%s)' % '|'.join(FIXED_WAIVERS)
+FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s(?:\s*(?:,|\+|\band\b)\s*%s)*)'
+                        r'(?=`?\s*(?:$|[:;,(]|(?-i:[A-Z][A-Z0-9]+-[1-9])))' % (WORD, WORD), re.I)
+TICKET = re.compile(r'\b[A-Z][A-Z0-9]+-[1-9]\d*\b')
 HELP = re.compile(r'(?<!\S)--help(?![\w-])|(?<!\S)-h(?=`?$|\s+-)')
 WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt)$|^docs/'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
@@ -41,7 +44,7 @@ FORM = """Write %s:
     log: <path of a log that contains the head>
     effect: <one sentence>
     seen: <10+ characters copied from the log that show the effect>
-    (or: real use: none, because <tests-only|text-only|after-merge>)
+    (or: real use: none, because <tests-only|text-only, or both> or <after-merge TICKET-KEY>)
 A help call or a test suite is not a real use: start the feature itself."""
 
 
@@ -146,7 +149,7 @@ def real_use_faults(lines, head, packet, substance):
     seen = fields.get('seen', '')
     if substance:
         faults += command_faults(commands)
-        if len(seen) < 10 or head.startswith(seen.lower()) or names_head(seen, head):
+        if len(seen) < 10 or any(head.startswith(h) for h in re.findall(r'[0-9a-f]{7,40}', seen.lower())):
             faults.append('real use: no "seen:" line with 10+ characters of the log that show the effect')
             seen = ''
     run = fields.get('run', '')
@@ -192,15 +195,19 @@ def test_run_faults(lines, tests):
 
 
 def waiver_faults(lines, base, head):
-    words = [m.group(1).lower() for m in map(FIXED_NONE.match, lines or []) if m]
+    waivers = [(m.group(1), line) for m, line in ((FIXED_NONE.match(line), line) for line in lines or []) if m]
+    words = sorted({w.lower() for text, _ in waivers for w in re.findall(WORD, text, re.I)})
+    if not words:
+        return []
+    if 'after-merge' in words:
+        if any(TICKET.search(line) for text, line in waivers if 'after-merge' in text.lower()):
+            return []
+        return ['real use: "after-merge" needs the ticket key under which the real use is owed']
     rc, names = git('diff', '--name-only', '--no-renames', base, head)
-    faults = []
-    for word in words:
-        covers = WAIVER_COVERS.get(word)
-        other = [n for n in names.split('\n') if covers and (rc != 0 or not covers.search(n))]
-        if other:
-            faults.append('real use: "%s" does not cover %s: start the feature itself' % (word, other[0]))
-    return faults
+    other = [n for n in names.split('\n') if rc != 0 or not any(WAIVER_COVERS[w].search(n) for w in words)]
+    if other:
+        return ['real use: "%s" does not cover %s: start the feature itself' % ('", "'.join(words), other[0])]
+    return []
 
 
 def record(head, branch, text, lines, faults):

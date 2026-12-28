@@ -13,11 +13,12 @@
    log: <path of a log that contains the head>
    effect: <one sentence>
    seen: <10+ characters copied from the log that show the effect>
-   (or: real use: none, because <tests-only|text-only|after-merge>)
+   (or: real use: none, because <tests-only|text-only, or both> or <after-merge TICKET-KEY>)
    ```
 
    A help call or a test suite is not a real use: start the feature itself. `none, because` is for a change
-   that has nothing to start: `tests-only`, `text-only`, or `after-merge` when it can only run once it is on main.
+   that has nothing to start: `tests-only`, `text-only` (both for a change that holds text and tests), or
+   `after-merge` with the ticket key under which the real use is owed, when it can only run once it is on main.
    Then run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
    to suites that cover the feature or fix. When a fix changes a test, run that
    suite before review, using the VM route if it touches the host.

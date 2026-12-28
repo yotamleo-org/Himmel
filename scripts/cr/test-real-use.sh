@@ -325,5 +325,31 @@ for w in text-only tests-only; do
     assert_has "$out" "does not cover scripts/x.sh" "substance: $w names the file"
 done
 
+printf 'real use: none, because after-merge\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/code 2>&1)"; rc=$?
+assert_eq "$rc" 1 "substance: after-merge with no ticket key is refused"
+assert_has "$out" "needs the ticket key" "substance: and says what is missing"
+printf 'real use: none, because after-merge ACME-7\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/code 2>&1)"; rc=$?
+assert_eq "$rc" 0 "substance: after-merge with the key goes through ($out)"
+
+branch feat/mixed main docs/m.md
+printf 'echo ok\n' > "$repo/scripts/test-m.sh"
+git -C "$repo" add scripts/test-m.sh && git -C "$repo" commit -q -m tests
+printf '## test runs\nnone, because the row is about the waiver\n## real use\nnone, because text-only, tests-only\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/mixed 2>&1)"; rc=$?
+assert_eq "$rc" 0 "substance: text and tests are covered by both words together ($out)"
+
+git -C "$repo" checkout -q feat/s
+printf 'run of %s\nsum 4f0c9a1b77e2 lines 1234567890\n' "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' 'sum 4f0c9a1b77e2 lines 1234567890'
+ask
+assert_eq "$rc" 0 "substance: a sum or a number is an effect ($out)"
+short="$(h)"; short="HEAD: ${short:0:8}"
+printf '%s\n' "$short" >> "$tmp/s.log"
+use 'bash scripts/x.sh' "$short"
+ask
+assert_eq "$rc" 1 "substance: a short head line is no effect"
+
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'
