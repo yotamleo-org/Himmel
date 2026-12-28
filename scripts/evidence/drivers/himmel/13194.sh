@@ -17,7 +17,7 @@ fixture_env
 unset XDG_STATE_HOME
 p="$HOME/proj"
 git -C "$p" add .claude/settings.json || { echo "setup: git add failed"; exit 2; }
-git -C "$p" -c user.email=t@t -c user.name=t commit -q --no-verify -m settings || { echo "setup: git commit failed"; exit 2; }
+git -C "$p" -c user.email=t -c user.name=t commit -q --no-verify -m settings || { echo "setup: git commit failed"; exit 2; }
 
 ( cd "$p" && bash "$R/scripts/adopt.sh" --profile core --scope project --target "$p" </dev/null ) > "$X/adopt.out" 2>&1 \
   || { echo "setup: the install failed"; exit 2; }
