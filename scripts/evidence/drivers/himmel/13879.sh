@@ -41,6 +41,7 @@ started=$SECONDS
     export PATH="$d/bin:$PATH" HOME="$d/home" HIMMEL_TMP_ROOT="$d/scratch"
     unset MOG_DONE_CHECK
     himmel_repo="$w"
+    nwo=o/r HIMMEL_PUBLIC_ORIGIN_NWO=o/r
     _done_check BETA-1 7
 )
 echo "the merge's starter returned after $((SECONDS - started)) s"

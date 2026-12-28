@@ -1503,6 +1503,7 @@ dc_write() { printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho dc-noise\n%s\n
 dc_wait() { for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$dc_said" ] && return 0; sleep 0.2; done; return 1; }
 dc_run() {
     local code="$1" name="$2"; shift 2
+    STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
     HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
         run_mog "$code" "$name" -- "$@"
 }
@@ -1527,9 +1528,14 @@ kill "$(cat "$dc_pid")" 2>/dev/null
 dc_write 'exit 0'
 dc_run 0 "dc: a bare merge closes no ticket"
 if dc_wait; then fail "dc: the check ran for a ticket the merge did not close"; else pass; fi
+STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
 HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
     run_mog 0 "dc: a missing check script does not change the merge" -- --jira-transition
 assert_err_has "dc: a missing check script is said" "check not done: the done check of ACME-374"
+dc_write 'exit 0'
+HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_mog 0 "dc: a merge in another repository still merges" -- --jira-transition
+if dc_wait; then fail "dc: the check ran for a merge in another repository"; else pass; fi
 STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED run_mog 0 "gh rc!=0 + PR MERGED → exit 0"
 assert_state_requery "gh-rc!=0 path re-queries PR state (pinned)"
 assert_audit_has "gh-rc!=0 path records MERGED" "MERGED"

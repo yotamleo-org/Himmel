@@ -2966,6 +2966,7 @@ _merge_pre_row() {
 
 _done_check() {
     local script="$himmel_repo/scripts/handover/done-check.sh" log="${HOME:-}/.himmel/state/done-check.out" check=()
+    [ "$nwo" = "$HIMMEL_PUBLIC_ORIGIN_NWO" ] || return 0
     if [ -n "${MOG_DONE_CHECK:-}" ]; then
         check=("$MOG_DONE_CHECK")
     elif [ -f "$script" ]; then

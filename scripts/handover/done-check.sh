@@ -171,7 +171,7 @@ if [ -z "${_TIMEOUT_BIN:-}" ]; then echo "check not done: no tool"; exit 0; fi
 if ! work="$(himmel_tmp_mkdir done-check)"; then echo "check not done: no tool"; exit 0; fi
 trap 'rm -rf "$work"' EXIT
 if ! jira comments "$key" > "$work/comments"; then echo "check not done: unreadable, nothing posted on $key"; exit 0; fi
-if grep -qF "$head_line" "$work/comments"; then echo "done-check: PR #$pr is already on $key"; exit 0; fi
+if grep -qF "$head_line, merge " "$work/comments"; then echo "done-check: PR #$pr is already on $key"; exit 0; fi
 
 rc=0
 DONE_CHECK_WORK="$work" "$_TIMEOUT_BIN" -k 2 "${DONE_CHECK_LIMIT:-38}" bash "${BASH_SOURCE[0]}" "$key" "$pr" || rc=$?

@@ -160,5 +160,10 @@ reset; : > "$S/slow-post"; run
 [ "$(posts)" = 1 ] && pass "a send that times out is not sent again" || bad "posts: $(posts)"
 has "the failed send is said" "$OUT" "the comment was not posted"
 
+reset; : > "$S/no-pr"; run
+rm "$S/no-pr"; run
+has "a later run reports after an unreadable PR" "$OUT" "1. Run proof:"
+[ "$(posts)" = 2 ] && pass "the unreadable note does not block the report" || bad "posts after a retry: $(posts)"
+
 printf '%s passed, %s failed\n' "$P" "$FAILN"
 [ "$FAILN" -eq 0 ]
