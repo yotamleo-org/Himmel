@@ -38,7 +38,8 @@ git -C "$co" push --quiet -u origin "$branch" >/dev/null 2>&1 || setup "the push
 cat > "$w/claude" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
-case "$*" in "plugin install "*) ;; *) exit 0 ;; esac
+[ "${1:-}" = plugin ] || exit 0
+[ "${2:-}" = install ] || exit 0
 s="$HOME/.claude/settings.json"
 r="$HOME/.claude/plugins/installed_plugins.json"
 jq --arg k "$3" '.plugins[$k] = [{scope:"user",installPath:"/x/1.0.0",version:"1.0.0"}]' "$r" > "$r.new" && mv "$r.new" "$r" || exit 1
@@ -54,7 +55,7 @@ HOME="$h" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HO
 
 out="$(USERPROFILE='' HOME="$h" HIMMELCTL_CACHE_DIR="$w/cache" HIMMEL_UPDATE_CLAUDE_BIN="$w/claude" HERMES_HOME="$w/no-hermes" \
     CLAUDE_CONFIG_DIR="$h/.claude" CLAUDE_USER_SETTINGS="$h/.claude/settings.json" bash "$co/scripts/himmel-update.sh" 2>&1)" || true
-case "$out" in *"claude plugin install p-one@himmel"*) ;; *) setup "the update installed nothing: $out" ;; esac
+jq -e '.plugins["p-one@himmel"]' "$h/.claude/plugins/installed_plugins.json" >/dev/null || setup "the update installed nothing: $out"
 
 # shellcheck disable=SC2016
 verdicts="$(HOME="$h" bash -c '. "$1/provenance.sh" && . "$1/provenance-identity.sh" && . "$1/provenance-read.sh" || exit 1
