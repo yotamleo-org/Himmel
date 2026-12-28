@@ -55,7 +55,7 @@ relative() {
     rest=${rest#"${rest%%[!/]*}"}
     p="$root/$rest"
     if [ -e "$p" ] || [ -L "$p" ]; then add "$p"
-    else case "$1" in */*) if [ -d "${p%/*}" ]; then add "$p"; fi ;; esac
+    else case "$1" in */*) if [ -d "$root/${rest%%/*}" ]; then add "$p"; fi ;; esac
     fi
     case "$rest" in
         *[*?[]*)
