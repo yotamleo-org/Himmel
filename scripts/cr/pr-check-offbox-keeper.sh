@@ -375,7 +375,7 @@ job() {
         if ! wrote=$(guard check); then
             guard restore >/dev/null || : >"$own/broken"
             printf '%s\n' "$wrote" >>"$own/rewrote"
-            printf '\nthis test wrote into the checkout, so its result is void: %s\n' "${wrote//$'\n'/ }" >>"$log"
+            printf '\nthis test wrote into the checkout, so its result is void: %s\n' "$(head -n 20 <<<"$wrote" | paste -sd ' ' -)" >>"$log"
             [ "$rc" != 0 ] || rc=125
         fi
     fi

@@ -6,7 +6,7 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 verb=${1:-} dir=${2:-} commit=${3:-}
 [ -d "$dir" ] && [ -n "$commit" ] || exit 2
-g() { git -C "$dir" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+g() { git -C "$dir" --work-tree=. -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 repos_left() { find "$dir" -mindepth 2 -name .git -prune "$@"; }
 check() {
     local head branch status found
@@ -19,7 +19,7 @@ check() {
         [ "$branch" = offbox ] || echo branch
         [ -z "$status" ] || printf '%s\n' "$status" | cut -c4-
         [ -z "$found" ] || printf '%s\n' "$found"
-    } | head -n 20
+    }
     return 1
 }
 case "$verb" in

@@ -2959,7 +2959,7 @@ _guard_suite() {
   _guard_put_back "$suite"
   _guard_wrote=1
   _guard_seen+="$found"$'\n'
-  printf '[CHECKOUT] %s — wrote into the checkout (%s); its result is void, and the checkout is put back\n' "$suite" "${found//$'\n'/ }" | tee -a "$log"
+  printf '[CHECKOUT] %s — wrote into the checkout (%s); its result is void, and the checkout is put back\n' "$suite" "$(head -n 20 <<<"$found" | paste -sd ' ' -)" | tee -a "$log"
   [ "$rc" -ne 0 ] || rc=1
 }
 _guard_hold() {
@@ -3575,11 +3575,16 @@ if [ "$list_only" -eq 0 ]; then
 fi
 
 if [ -n "$checkout_guard" ] && [ "$list_only" -eq 0 ]; then
-  if _guard_root=$(git -C "$scan_resolved" rev-parse --show-toplevel) && _guard_head=$(git -C "$scan_resolved" rev-parse HEAD) && _guard check >/dev/null; then
-    _guard_on=1
-  else
-    echo "[CHECKOUT] the checkout was not clean at the start, so no suite's write is put back"
+  _guard_rc=2
+  if _guard_root=$(git -C "$scan_resolved" rev-parse --show-toplevel) && _guard_head=$(git -C "$scan_resolved" rev-parse HEAD); then
+    _guard_rc=0
+    _guard check >/dev/null || _guard_rc=$?
   fi
+  case "$_guard_rc" in
+    0) _guard_on=1 ;;
+    1) echo "[CHECKOUT] the checkout was not clean at the start, so no suite's write is put back" ;;
+    *) echo "run-shell-tests.sh: the checkout guard gave no answer — refusing to run suites" >&2; exit 2 ;;
+  esac
 fi
 
 n_bwrap=0 n_direct=0

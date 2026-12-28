@@ -99,6 +99,29 @@ run 3 "$GUARD"
 ended "G8 a write that no suite repeats alone stops the run" 2
 says "G8 the stop says why" "no suite repeated it alone"
 
+repo many
+suite a-writes-many 'for i in $(seq 10 39); do echo x > "$R/suites/w$i"; done; : > "$E/many"'
+suite b-writes-once 'if [ ! -e "$E/ran" ]; then : > "$E/ran"; echo x > "$R/suites/z-once"; fi; for _ in $(seq 100); do [ -e "$E/many" ] && break; sleep 0.1; done'
+commit
+run 3 "$GUARD"
+ended "G9 a write listed after many others and not repeated stops the run" 2
+says "G9 the stop names it" "suites/z-once was written and no suite repeated it alone"
+
+repo moved
+mkdir "$SB/outside" && echo mine > "$SB/outside/mine" || exit 1
+suite a-moves-tree 'git -C "$R" config core.worktree '"$(printf '%q' "$SB/outside")"
+suite b-writes "$writes"
+commit
+run 1 "$GUARD"
+if [ "$(cat "$SB/outside/mine" 2>/dev/null)" = mine ] && [ ! -e "$SB/outside/suites" ]; then pass "G10 a moved work tree leaves the other folder alone"; else fail "G10 a moved work tree leaves the other folder alone"; fi
+
+repo mute
+suite a-reads 'true'
+commit
+run 1 "$SB/no-such-guard"
+ended "G11 a guard that gives no answer runs no suite" 2
+says "G11 the stop says why" "gave no answer"
+
 repo off
 suite a-writes "$writes"
 suite b-reads "$clean"
