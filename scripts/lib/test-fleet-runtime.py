@@ -3539,9 +3539,11 @@ class PortableProcessQueries(unittest.TestCase):
 
     def test_without_proc_a_named_claude_session_is_judged_from_the_command_line_only(self):
         table = (' 4242 S /opt/bin/claude -n alpha --x\n 4243 Z claude -n alpha\n 4244 S node claude -n alpha\n'
-                 ' 4245 S /Users/x/My Tools/claude -n alpha\n 4246 S /bin/zsh -c /opt/bin/claude -n alpha\n')
+                 ' 4245 S /Users/x/My Tools/claude -n alpha\n 4246 S /bin/zsh -c /opt/bin/claude -n alpha\n'
+                 ' 4247 S claude -n release staging --x\n')
         done = subprocess.CompletedProcess([], 0, table, '')
         with mock.patch.object(self.lib.subprocess, 'run', return_value=done):
+            self.assertEqual(self.lib.named_claude_pids('release staging', time.monotonic() + 5), [4247])
             self.assertEqual(self.lib.named_claude_pids('alpha', time.monotonic() + 5), [4242, 4245])
             self.assertEqual(self.lib.named_claude_pids('beta', time.monotonic() + 5), [])
             self.assertTrue(self.lib.named_session_alive('alpha', '/doc', time.monotonic() + 5))
