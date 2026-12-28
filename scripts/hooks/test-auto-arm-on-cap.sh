@@ -1137,24 +1137,20 @@ else
     fail=$((fail+1))
 fi
 
-echo "Test 60: T3 Code thread -- no terminal arm, the thread is told to schedule its own wake"
+echo "Test 60: T3 Code thread near the cap -- nothing is scheduled, one line says T3 resumes it"
 S="$TMP/s-t3-60"; mkdir -p "$S"
 C="$TMP/c-t3-60.json"; write_cache "$C" 99 10
 rm -f "$ARM_LOG"
 CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
 assert_rc "T3 trip blocks once (exit 2)" 2 $?
 assert_file "T3 trip starts no terminal Claude" absent "$ARM_LOG"
-assert_grep "T3 trip names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
-assert_grep "T3 trip gives the reset time" "2026-06-10T13:30:00" "$STDERR_LOG"
+assert_grep "T3 trip says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 trip asks for no scheduled task" 1 "$rc"
 CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
-assert_rc "T3 asks a second time, in case the wake failed" 2 $?
-CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
-assert_rc "T3 asks a third time" 2 $?
-assert_grep "T3 ask says not to schedule a second wake" "schedule no second one" "$STDERR_LOG"
-CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
-assert_rc "T3 fourth call in the window passes" 0 $?
+assert_rc "T3 second call in the window passes" 0 $?
 
-echo "Test 61: T3 Code thread, frozen usage cache -- wake wording, no arm"
+echo "Test 61: T3 Code thread, frozen usage cache -- nothing is scheduled"
 S="$TMP/s-t3-61"; mkdir -p "$S"
 C="$TMP/c-t3-61.json"; write_cache "$C" 10 10
 touch -t 202601010000 "$C"
@@ -1162,12 +1158,9 @@ rm -f "$ARM_LOG"
 CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 run_hook "$S" "$C"
 assert_rc "T3 wedged cache blocks once (exit 2)" 2 $?
 assert_file "T3 wedged cache starts no terminal Claude" absent "$ARM_LOG"
-assert_grep "T3 wedged cache names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
-assert_grep "T3 wedged cache asks for a wind-down wake" "Do not schedule another wake" "$STDERR_LOG"
-CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
-assert_rc "T3 wedged cache asks a second time" 2 $?
-CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
-assert_rc "T3 wedged cache asks a third time" 2 $?
+assert_grep "T3 wedged cache says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 wedged cache asks for no scheduled task" 1 "$rc"
 CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
 assert_rc "T3 wedged cache then stops blocking (no session id: rc 1)" 1 $?
 
@@ -1179,20 +1172,6 @@ CLAUDE_CODE_ENTRYPOINT=t3-code HIMMEL_ARMED_RELAUNCH=1 run_hook "$S" "$C"
 assert_rc "armed relaunch blocks once (exit 2)" 2 $?
 assert_file "armed relaunch arms the terminal resume" present "$ARM_LOG"
 rm -f "$ARM_LOG"
-
-echo
-echo "Test: a T3 ask appended beside mine does not take my turn"
-R="$TMP/rival"
-printf 'ask\nask\n' > "$R.asks"
-rc=0
-(
-    eval "$(sed -n '/^t3_note_ask() {/,/^}/p' "$HOOK")"
-    set -T
-    trap 'case $BASH_COMMAND in "IFS= read"*) echo rival >> "$R.asks"; trap - DEBUG ;; esac' DEBUG
-    t3_note_ask "$R"
-) || rc=$?
-assert_grep "the rival ask landed before the count" "rival" "$R.asks"
-assert_rc "T3 third ask survives a rival appended beside it" 0 "$rc"
 
 echo
 echo "Results: $pass passed, $fail failed"

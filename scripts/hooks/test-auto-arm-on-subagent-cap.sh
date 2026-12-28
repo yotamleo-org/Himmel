@@ -459,39 +459,17 @@ else
 fi
 rm -f "$ARM_LOG"
 
-echo "Test 24: T3 Code thread -- no terminal arm, the thread is told to schedule its own wake"
+echo "Test 24: T3 Code thread -- nothing is scheduled, one line says T3 resumes it"
 S="$TMP/s24"; mkdir -p "$S"
 rm -f "$ARM_LOG"
 CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
 assert_rc "T3 sentinel blocks once (exit 2)" 2 $?
 assert_file "T3 sentinel starts no terminal Claude" absent "$ARM_LOG"
-assert_grep "T3 sentinel names T3's scheduled task" "mcp__t3-code__schedule_task" "$STDERR_LOG"
+assert_grep "T3 sentinel says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 sentinel asks for no scheduled task" 1 "$rc"
 CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
-assert_rc "T3 asks a second time, in case the wake failed" 2 $?
-CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
-assert_rc "T3 asks a third time" 2 $?
-CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
-assert_rc "T3 fourth sentinel passes" 0 $?
-S="$TMP/s-t3-many"; mkdir -p "$S"
-CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-025')"
-asks=$(find "$S" -name 'auto-arm-fired-*.asks' | head -n 1)
-printf 'ask\nask\n' >> "$asks"
-CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-025')"
-assert_rc "T3 a fourth ask made beside the third passes" 0 $?
-
-echo
-echo "Test: a T3 ask appended beside mine does not take my turn"
-R="$TMP/rival"
-printf 'ask\nask\n' > "$R.asks"
-rc=0
-(
-    eval "$(sed -n '/^t3_note_ask() {/,/^}/p' "$HOOK")"
-    set -T
-    trap 'case $BASH_COMMAND in "IFS= read"*) echo rival >> "$R.asks"; trap - DEBUG ;; esac' DEBUG
-    t3_note_ask "$R"
-) || rc=$?
-assert_grep "the rival ask landed before the count" "rival" "$R.asks"
-assert_rc "T3 third ask survives a rival appended beside it" 0 "$rc"
+assert_rc "T3 second sentinel passes" 0 $?
 
 echo
 echo "Results: $pass passed, $fail failed"
