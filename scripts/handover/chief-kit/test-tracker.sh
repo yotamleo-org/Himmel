@@ -1902,7 +1902,7 @@ for r in f['specs']:
     (d / (r['key'] + '-fixture.md')).write_text('# spec\n' + r['marker'])
     (d / (r['key'] + '-fixture.md.critic-spec-r1.md')).write_text('SPEC CLEAN\n')
 t.round_status_all = lambda _: {'cap': 3, 'classes': ['spend-grant', 'account-or-terms', 'public-policy', 'reverses-ruling'], 'keys': {r['key']: {'spec': 1} for r in f['specs']}}
-(b / 'chief-HANDOFF.md').write_text('## Open operator items\n\n<What only the operator can do: a merge, a credential, a dashboard flip.>\n- <placeholder>\n- approve the held spend\n- <https://example.invalid/approve>\n- <ops@example.invalid>\n- <Approve the release>\n')
+(b / 'chief-HANDOFF.md').write_text('## Open operator items\n\n<What only the operator can do: a merge, a credential, a dashboard flip.>\n- <placeholder>\n- approve the held spend\n- <https://example.invalid/approve>\n- <ops@example.invalid>\n- <Approve the release>\n- <What only the operator can do: approve the rollback>\n')
 lines = [r['key'] + ' hold fixture' for r in f['holds']]
 doc = b / 'chief.md'
 doc.write_text('## Live state\nqueue: ' + ' | '.join(r['key'] + ' ' + r['text'] for r in f['queue']) + '\n' + '\n'.join('pool-disposition: ' + l for l in lines))
@@ -1914,7 +1914,7 @@ for source, rows in [('unsigned spec', f['specs']), ('chief doc', f['queue']), (
     got = {('HIMMEL-%d' % row[1]): getattr(row, 'actor', actor) for group, actor in [(items, 'operator'), (chief, 'chief')] for row in group if row[0] == source}
     assert got == {r['key']: r['actor'] for r in rows}, (source, got)
 got = [r[2] for r in items + chief if r[0] == 'handoff']
-assert got == ['- approve the held spend', '- <https://example.invalid/approve>', '- <ops@example.invalid>', '- <Approve the release>'], ('handoff', got)
+assert got == ['- approve the held spend', '- <https://example.invalid/approve>', '- <ops@example.invalid>', '- <Approve the release>', '- <What only the operator can do: approve the rollback>'], ('handoff', got)
 (d / '$KP-7-fixture.md').write_bytes(b'\xff')
 items, _, unread, chief, _ = t.operator_owed(str(b), str(doc), 'v1.1.2', opn, {})
 assert next(r for r in chief if r[0] == 'unsigned spec' and r[1] == 7).actor == 'unknown'
