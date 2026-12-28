@@ -1207,32 +1207,53 @@ rm -f "$TMP/qmd-argvlog"
 qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
 assert_contains "33j: control: an ordinary loopback URL is passed unchanged" "http://127.0.0.1:8181/mcp" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
 
-echo "Test 34: update_antigravity_backstop check/apply and skip-when-absent"
+echo "Test 34: update_antigravity_backstop vanilla default, opt-in check/apply, skip-when-absent"
 AGY_HOME="$TMP/agy-home"
 AGY_T3="$TMP/agy-t3"
-mkdir -p "$AGY_HOME" "$AGY_T3/userdata/providers/antigravity/h1/config"
-agy_chk="$(HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop check' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
-assert_contains "34a: check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"
-if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ]; then
-    assert_pass "34b: check mode does not mutate T3 hooks.json"
+AGY_CONF="$TMP/agy-conf"
+mkdir -p "$AGY_HOME" "$AGY_CONF" "$AGY_T3/userdata/providers/antigravity/h1/config"
+agy_run() { HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_CONFIG_DIR="$AGY_CONF" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop "$3"' _ "$SCRIPT" "$REAL_ROOT" "$1" 2>&1; }
+agy_def="$(agy_run apply)"
+assert_contains "34a: with no opt-in marker apply is SKIPPED" "SKIPPED" "$agy_def"
+if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ ! -e "$AGY_HOME/.gemini/config/hooks.json" ]; then
+    assert_pass "34b: with no opt-in marker nothing is written"
 else
-    assert_fail "34b: check mode unexpectedly wrote T3 hooks.json"
+    assert_fail "34b: vanilla default wrote a hooks.json"
 fi
-agy_app="$(HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop apply' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
-assert_contains "34c: apply mode installs backstop hooks.json" "CHANGED" "$agy_app"
-if [ -f "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ -f "$AGY_HOME/.gemini/config/hooks.json" ]; then
-    assert_pass "34d: apply mode wrote both T3 and ~/.gemini hooks.json"
+# shellcheck source=scripts/lib/sha256-bin.sh
+# shellcheck disable=SC1091
+AGY_PROF="$AGY_T3/userdata/providers/antigravity/$(. "$REAL_ROOT/scripts/lib/sha256-bin.sh"; printf %s antigravity_worker | sha256_hex)/config"
+mkdir -p "$AGY_PROF"
+printf '{"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command"}]}}\n' > "$AGY_PROF/hooks.json"
+agy_run apply >/dev/null
+if grep -q 'antigravity-hook-adapter' "$AGY_PROF/hooks.json" && [ ! -e "$AGY_HOME/.gemini" ]; then
+    assert_pass "34b2: with no opt-in marker apply refreshes a Himmel profile home and leaves ~/.gemini alone"
 else
-    assert_fail "34d: apply mode missing expected hooks.json files"
+    assert_fail "34b2: a stale Himmel profile home was not refreshed, or ~/.gemini was written"
+fi
+: > "$AGY_CONF/agy-global-backstop"
+agy_chk="$(agy_run check)"
+assert_contains "34c: opted in, check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"
+if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ]; then
+    assert_pass "34d: check mode does not mutate T3 hooks.json"
+else
+    assert_fail "34d: check mode unexpectedly wrote T3 hooks.json"
+fi
+agy_app="$(agy_run apply)"
+assert_contains "34e: opted in, apply mode installs backstop hooks.json" "CHANGED" "$agy_app"
+if [ -f "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ -f "$AGY_HOME/.gemini/config/hooks.json" ]; then
+    assert_pass "34f: apply mode wrote both T3 and ~/.gemini hooks.json"
+else
+    assert_fail "34f: apply mode missing expected hooks.json files"
 fi
 AGY_EMPTY_HOME="$TMP/agy-empty-home"
 AGY_EMPTY_T3="$TMP/agy-empty-t3"
 mkdir -p "$AGY_EMPTY_HOME" "$AGY_EMPTY_T3"
 agy_skip="$(HOME="$AGY_EMPTY_HOME" T3CODE_HOME="$AGY_EMPTY_T3" PATH="/usr/bin:/bin" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop apply' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
 if [ -z "$agy_skip" ] && [ ! -e "$AGY_EMPTY_HOME/.gemini/config/hooks.json" ]; then
-    assert_pass "34e: skips cleanly when no T3 antigravity dir, ~/.gemini, or agy is present"
+    assert_pass "34g: skips cleanly when no T3 antigravity dir, ~/.gemini, or agy is present"
 else
-    assert_fail "34e: expected clean skip when antigravity is absent (out=$agy_skip)"
+    assert_fail "34g: expected clean skip when antigravity is absent (out=$agy_skip)"
 fi
 
 help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?

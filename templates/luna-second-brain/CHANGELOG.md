@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.160] — 2026-12-28
+
+### Changed
+- The Antigravity notes say the user-scope hooks are opt-in: a medical vault needs `install-antigravity-backstop.sh --enable-global` or a Himmel Antigravity profile before Antigravity opens it.
+
 ## [0.4.158] — 2026-12-24
 
 ### Changed
