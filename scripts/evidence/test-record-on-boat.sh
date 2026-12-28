@@ -324,6 +324,9 @@ used_up() { printf '{"cost":{"allowanceUSD":5,"costUSD":20,"creditsUSD":9,"credi
 reset; PLACE=instabox; used_up 15 18; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a used-up allowance with prepaid credit left starts" || bad "14032 I used-up allowance (rc=$RC; got: $(head3))"
 reset; PLACE=instabox; used_up 14 18; refused_before "14032 I overage the credit has not paid is refused" no-sandbox-available
+reset; PLACE=instabox; used_up 14.99 18; refused_before "14032 I a single unpaid cent of overage is refused" no-sandbox-available
+reset; PLACE=instabox; used_up 14.996 18; run
+[ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a difference below half a cent is rounding" || bad "14032 I rounding (rc=$RC; got: $(head3))"
 reset; PLACE=instabox; used_up 15 23; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
 reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
