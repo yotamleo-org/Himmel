@@ -140,6 +140,31 @@ test('the audit names a model file that no entry registers', (t) => {
   assert.deepEqual(auditBucket(loadRegistry(s.registry), s.bucket).unregistered.map((f) => f.split('/').at(-1)), ['Extra.tla']);
 });
 
+test('the audit names a model whose code moved since it was last matched', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const head = repoWith(repo, [GOOD]).at(-1);
+  const audit = (blob) => {
+    const s = station(scratch(t), { blob });
+    return spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), 'audit', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket], { encoding: 'utf8' });
+  };
+  const same = audit(blobOf(repo, head, 'thing.sh'));
+  assert.match(same.stdout, /0 missing, 0 stale\n$/, same.stderr);
+  const moved = audit('f'.repeat(40));
+  assert.match(moved.stdout, /^stale thing: thing\.sh$/m, moved.stderr);
+  assert.deepEqual([moved.status, same.status], [0, 0]);
+});
+
+test('doctor C153 warns when the registry and the code or the state repo have drifted apart', (t) => {
+  const dir = scratch(t);
+  const doctor = (handover) => spawnSync('bash', [join(HERE, '..', 'himmel-doctor.sh'), '--only', 'C153', '--no-color'], { encoding: 'utf8', env: { ...cleanEnv(), HOME: join(dir, 'home'), HANDOVER_DIR: handover, USER_SLUG: 'u' } });
+  put(dir, 'state/u/himmel/keep', '');
+  const drifted = doctor(join(dir, 'state'));
+  assert.match(drifted.stdout, /WARN C153-model-registry .*missing.*stale/, drifted.stdout + drifted.stderr);
+  const none = doctor(join(dir, 'no-state'));
+  assert.match(none.stdout, /INFO C153-model-registry /, none.stdout + none.stderr);
+});
+
 const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l | tr -d " "); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
 
 test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
