@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # selector: names tick.sh chief-wait.sh remote-setup.sh daily-tested.tsv suite-tiers.tsv tests-github.sh
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 HERE="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$HERE/../.." && pwd)"
 table=$HERE/daily-tested.tsv
@@ -27,9 +28,9 @@ misses() {
     [ "$rc" -le 1 ] || return 1
     printf '%s' "${out//$'\n'/ }"
 }
-refs scripts/handover/chief-kit/chief-wait.sh > "$W/chief"
-refs scripts/handover/chief-kit/tick.sh >> "$W/chief"
-refs scripts/remote-setup/remote-setup.sh > "$W/remote"
+refs scripts/handover/chief-kit/chief-wait.sh > "$W/chief" || fail "chief-wait.sh is not read"
+refs scripts/handover/chief-kit/tick.sh >> "$W/chief" || fail "tick.sh is not read"
+refs scripts/remote-setup/remote-setup.sh > "$W/remote" || fail "remote-setup.sh is not read"
 if grep -Fxq scripts/lib/gh-read.sh "$W/chief" && [ -s "$W/remote" ]; then pass "the calls of the tested programs are read"; else fail "the calls of the tested programs are not read"; fi
 
 awk -F '\t' '$2 == "daily" {print $1}' "$tiers" > "$W/daily"
