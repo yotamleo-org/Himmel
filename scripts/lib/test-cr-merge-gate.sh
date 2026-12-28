@@ -1065,7 +1065,7 @@ W_CODEX="$(g_ok codex gpt-6.2-sol)"; W_CLAUDE="$(g_ok claude claude-opus-5-5)"; 
 cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"},{"slug":"claude","model":"claude-opus-5-5","provider":"test","mode":"best-effort"},{"slug":"gemini","model":"gemini-4-carbon","provider":"test","mode":"best-effort"}]}'
 w_case gpt-6.2-sol "$W_CODEX"
 rg Wa-gpt-writer-codex-only-holds 1
-has "$TMP/out-Wa-gpt-writer-codex-only-holds" "$W_HOLD 'openai' is recorded for PR #42 .*readers at head abc123: openai.*Claude critic reading" "Wa the hold names PR, family, head and way out"
+has "$TMP/out-Wa-gpt-writer-codex-only-holds" "$W_HOLD 'openai' is recorded for PR #42 .*readers at head abc123: openai.*a Claude session that did not write the branch" "Wa the hold names PR, family, head and way out"
 t Wa-merge-blocks 2
 w_case gpt-6.2-sol "$W_CODEX" "$W_CLAUDE"
 rg Wb-gpt-writer-claude-review-go 0

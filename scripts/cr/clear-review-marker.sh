@@ -614,7 +614,7 @@ if [ -z "$family_key" ] && grep -q '"claude-floor"' "$ledger" 2>/dev/null \
 fi
 # shellcheck disable=SC2016  # $-refs below are JS inside a single-quoted node script, not shell
 verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
-    FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" REQUIRE_CROSS="${require_cross_model:-0}" FLOOR_SIGNED="$writer_floor_signed" FLOOR_FALLBACK="$cr_floor_fallback" node -e '
+    FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" REQUIRE_CROSS="${require_cross_model:-0}" FLOOR_SIGNED="$writer_floor_signed" FLOOR_FALLBACK="${cr_floor_fallback:-}" node -e '
   const fs = require("fs"), e = process.env;
   const lines = fs.existsSync(e.LEDGER)
       ? fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean) : [];

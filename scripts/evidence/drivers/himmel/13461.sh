@@ -46,7 +46,7 @@ merge_gate() {
     (cd "$work/repo" && . "$checkout/scripts/lib/review-merge-gate.sh" && cr_reviewer_gate 42 "$head" o/r) 2>&1
 }
 review_gate() {
-    (cd "$work/repo" && bash "$checkout/scripts/cr/clear-review-marker.sh" --pre-push --dry-run) 2>&1
+    (cd "$work/repo" && bash "$checkout/scripts/cr/clear-review-marker.sh" --pre-push) 2>&1
 }
 
 row codex gpt-6.2-sol

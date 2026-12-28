@@ -5077,7 +5077,12 @@ stand_in() {
     esac
     write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)" "${@:6}"
     for author in $5; do family_stamp "t3:$author" "$author"; done
-    if [ "$want" = 0 ]; then family_clears "$tmp" "$name" "$text"; else family_refuses "$tmp" "$name" "$text"; fi
+    if [ "$want" = 0 ]; then
+        family_clears "$tmp" "$name" "$text"
+    else
+        family_clear "$tmp" "$want" "$name"
+        if marker_exists "$tmp" && grepq "$LAST_CLEAR_OUT" -F "$text"; then pass; else fail "$name: marker must remain with [$text]"; fi
+    fi
     rm -rf "$tmp"
 }
 for required in 1 ""; do
@@ -5089,7 +5094,7 @@ stand_in "Wg4 beside a CodeRabbit ok row" 0 "CR clean" signed "$W_BOTH" "$(avail
 stand_in "Wg5 a lane failed on a timeout" 14 "writer family 'anthropic'" signed "$W_OPUS" "$(avail_reason "$sha" gemini unavailable timeout)"
 stand_in "Wg6 no stand-in artifact" 14 "writer family 'openai'" missing "$W_GPT"
 stand_in "Wg7 unsigned stand-in" 14 "writer family 'openai'" unsigned "$W_GPT"
-stand_in "Wg8 an unsettled stand-in finding" 14 "claude-floor" signed "$W_GPT" \
+stand_in "Wg8 an unsettled stand-in finding" 15"claude-floor" signed "$W_GPT" \
     "$(printf '{"kind":"finding","head":"%s","model":"claude-floor","finding_id":"cf-1","severity":"imp","file":"a.sh","line":1,"verdict":""}' "$TEMPLATE_SHA")"
 W_FB='' stand_in "Wg9 without the fallback setting" 14 "CR_FLOOR_FALLBACK" signed "$W_OPUS"
 
