@@ -375,7 +375,6 @@ scripts/docs/test-troubleshooting-page.sh	1
 scripts/eval/bug-origin/test-bug-origin-report.sh	10
 scripts/eval/compaction-handoff/test-compaction-ab.sh	20
 scripts/eval/cr-ledger/test-cr-ledger.sh	3
-scripts/eval/fold-vs-keep/test-fold-vs-keep.sh	8
 scripts/eval/friction/test-friction.sh	3
 scripts/eval/graphify-ab/test-graphify-ab.sh	12
 scripts/eval/guard-corpus/test-guard-corpus.sh	76
