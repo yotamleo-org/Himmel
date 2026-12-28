@@ -294,15 +294,16 @@ else
     printf 'SKIP: 13148 unpushed: the checkout is on a detached head or a root commit\n'
 fi
 
-printf '[FAIL] 2. statusCheckRollup: not-green — lint IN_PROGRESS\n[FAIL] 7. PR body has no Ticket coverage section\n[FAIL] 4. CR ledger: no row\nREADY-CHECK FAIL\n' > "$WORK/ready-6501.txt"
-prep 6501 "$H1"
+printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] open gaps"}\n' "$H1" "$KP" > "$WORK/pr-6530.json"
+printf '[FAIL] 2. statusCheckRollup: not-green — lint IN_PROGRESS\n[FAIL] 7. PR body has no Ticket coverage section\n[FAIL] 4. CR ledger: no row\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
 eq "14375 two gaps: refused" "$rc" 1
 has "14375 two gaps: names the pending check" "$se" "[FAIL] 2. statusCheckRollup"
 has "14375 two gaps: names the paperwork gap in the same pass" "$se" "[FAIL] 7."
 lacks "14375 two gaps: a judgment item is not listed as a gap" "$se" "[FAIL] 4."
 eq "14375 two gaps: no judge input on stdout" "$so" ""
-printf '[PASS] 2. checks\n[FAIL] 4. CR ledger: no row\n[FAIL] 1. head=x, mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' > "$WORK/ready-6501.txt"
-prep 6501 "$H1"
+printf '[PASS] 2. checks\n[FAIL] 4. CR ledger: no row\n[FAIL] 1. head=x, mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
 eq "14375 only a judgment item open: the judge is prepared" "$rc" 0
 has "14375 only a judgment item open: and it is printed" "$se" "open for the judgment, not blocking: 4."
 
