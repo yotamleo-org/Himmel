@@ -765,6 +765,15 @@ eq "20g a row 60 days old is dropped" 2 "$(rows)"
 eq "20g the two most recent dates survived" "2026-04-29 2026-04-30" "$(jq -sr 'map(.day) | sort | join(" ")' "$DAYS")"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-05-01T00:00:00Z st week 2>&1)
 has "20g a day after recording began can have no passes" "2026-05-01  no passes" "$out"
+at 2026-06-29T12:00:00Z
+eq "20g the restart keeps no expired dates" "2026-06-29" "$(jq -r .day "$DAYS")"
+at 2026-06-29T12:01:00Z
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-06-29T12:02:00Z st week 2>&1)
+has "20g the day before a restart was quiet" "2026-06-28  no passes" "$out"
+has "20g a long outage survives pruning" "gap 2026-06-23T00:00:00Z to 2026-06-29T12:00:00Z" "$out"
+out=$(HIMMEL_TEST_FIXTURE=0 HIMMEL_CONFIG_AUDIT_NOW=2099-01-01T00:00:00Z st week 2>&1)
+has "20g ordinary reports still show a week" "watch passes, last seven days" "$out"
+lacks "20g an inherited fixture date cannot advance an ordinary report" "up to 2099-01-01" "$out"
 
 new_station; put_station "$V1"
 at 2026-03-01T12:00:00Z; at 2026-03-01T12:01:00Z
