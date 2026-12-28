@@ -161,7 +161,7 @@ cmd_run_hourly() {
             rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
         fi
     fi
-    if [ -s "$prs" ] && ! timeout -k 5 120 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
+    if [ -s "$prs" ] && ! timeout -k 5 600 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
         echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""
     fi
     if [ -s "$prs" ]; then
