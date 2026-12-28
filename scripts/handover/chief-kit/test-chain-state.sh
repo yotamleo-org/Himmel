@@ -151,7 +151,7 @@ check "E29: a contract-less derive row under event merge is not read as the merg
 cat > "$tmp/mrgh" <<'EOF'
 #!/usr/bin/env bash
 # the merge-rows filter gh seam: pr view <n> --json ...
-case "$3" in 105) echo "OPEN h5" ;; 106) echo "MERGED h6" ;; *) exit 1 ;; esac
+case "$3" in 105) echo "OPEN 0000000000000000000000000000000000000005" ;; 106) echo "MERGED 0000000000000000000000000000000000000006" ;; *) exit 1 ;; esac
 EOF
 chmod +x "$tmp/mrgh"
 reset
@@ -160,19 +160,19 @@ issue $KP-8004 "To Do" type=Epic
 issue $KP-7379 Done parent=$KP-8004 resolved=2026-11-02T16:00:00.000+0000
 issue $KP-7381 "To Do" parent=$KP-8004 bb='["'"$KP"'-7379"]'
 issue $KP-7382 Done parent=$KP-8004 resolved=2026-11-02T16:00:00.000+0000
-ev '{"ts":"2026-11-02T14:00:00Z","event":"merge","key":"'"$KP"'-7379","pr":"105","head":"h5","contract":"yes","result":"pending","stage":"pre-merge"}'
-ev '{"ts":"2026-11-02T14:00:00Z","event":"merge","key":"'"$KP"'-7382","pr":"106","head":"h6","contract":"yes","result":"pending","stage":"pre-merge"}'
+ev '{"ts":"2026-11-02T14:00:00Z","event":"merge","key":"'"$KP"'-7379","pr":"105","head":"0000000000000000000000000000000000000005","contract":"yes","result":"pending","stage":"pre-merge"}'
+ev '{"ts":"2026-11-02T14:00:00Z","event":"merge","key":"'"$KP"'-7382","pr":"106","head":"0000000000000000000000000000000000000006","contract":"yes","result":"pending","stage":"pre-merge"}'
 MERGE_ROWS_GH="$tmp/mrgh" cs
 check "E29b: a pre-merge row whose PR is still open is not read as the merge" "$(tk "$KP"-7379 .check.merge.pr)" "null"
 check "E29b: a pre-merge row whose PR GitHub reports MERGED is read as the merge" "$(tk "$KP"-7382 .check.merge.pr)" "106"
-ev '{"ts":"2026-11-02T14:00:01Z","event":"merge","key":"'"$KP"'-7382","pr":"106","head":"h6","result":"not-merged","stage":"merge-failed"}'
+ev '{"ts":"2026-11-02T14:00:01Z","event":"merge","key":"'"$KP"'-7382","pr":"106","head":"0000000000000000000000000000000000000006","result":"not-merged","stage":"merge-failed"}'
 MERGE_ROWS_GH="$tmp/mrgh" cs
 check "E29b: a not-merged row after it retires the pre-merge row" "$(tk "$KP"-7382 .check.merge.pr)" "null"
 reset
 reg chain-8004=7379,7381,7382
 issue $KP-8004 "To Do" type=Epic
 issue $KP-7382 Done parent=$KP-8004 resolved=2026-11-02T16:00:00.000+0000
-ev '{"ts":"2026-11-02T14:00:00Z","event":"merge","key":"'"$KP"'-7382","pr":"106","head":"h6","contract":"yes","result":"pending","stage":"pre-merge"}'
+ev '{"ts":"2026-11-02T14:00:00Z","event":"merge","key":"'"$KP"'-7382","pr":"106","head":"0000000000000000000000000000000000000006","contract":"yes","result":"pending","stage":"pre-merge"}'
 pad='{"ts":"2026-11-02T13:00:00Z","event":"hold-release","key":"'"$KP"'-1","result":"moved","note":"padding to push the ledger past 1 MiB..................................................."}'
 for _ in $(seq 1 12000); do printf '%s\n' "$pad"; done >> "$S/status-events.jsonl"
 MERGE_ROWS_GH="$tmp/mrgh" cs
@@ -410,6 +410,21 @@ check "default mirror: HIMMEL_JIRA_MIRROR is read through the resolver" "$(tk $K
 env -i HOME="$KH" PATH="$PATH" HIMMEL_CONFIG_DIR="$KC" HIMMELCTL_CACHE_DIR="$KCACHE" \
     node "$SUT" --json --registry "$tmp/registry.json" --mirror "$KH/.himmel/state/jira-mirror/CONFKEY" --state "$S" --version v1 --now "$NOW" > "$tmp/out" 2>"$tmp/err"
 check "default mirror: --mirror still wins" "$(tk $K2 .state)" "waits on step 1"
+
+reset
+issue ${KP}-1 "To Do"
+issue ${KP}-2 "To Do"
+issue ${KP}-3 "To Do" bb='["'"$KP"'-4"]'
+cl "{\"ts\":\"2026-11-02T00:00:00Z\",\"change\":\"hold\",\"key\":\"$KP-3\",\"on\":\"$KP-2\"}"
+rm "$M/${KP}-1.md"; mkdir "$M/${KP}-1.md" "$M/${KP}-4.md"
+holds() { node "$SUT" --holds "$1" --mirror "$M" --state "$S" --now "$NOW" 2>"$tmp/err"; }
+out="$(holds "$KP-3")"; rc=$?
+check "13888 --holds: an unreadable ticket outside the holds does not stop it" "$rc $(printf '%s' "$out" | jq -r --arg k "$KP-3" '.[$k][0] | "\(.on) \(.status)"')" "0 $KP-2 open"
+holds "$KP-1" >/dev/null; rc=$?
+check "13888 --holds: an unreadable asked ticket still exits 2" "$rc" 2
+rm "$M/${KP}-2.md"; mkdir "$M/${KP}-2.md"
+holds "$KP-3" >/dev/null; rc=$?
+check "13888 --holds: an unreadable waited-for ticket still exits 2" "$rc" 2
 
 echo "---"
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; } || { echo "$fails failed"; exit 1; }

@@ -440,6 +440,53 @@ if [ "$rc" -eq 1 ]; then pass "a reasonless SKIP on a spaced-path row is still n
 mkdir -p "$FX/.github/workflows"
 run_rc() { ( cd "$FX" && bash "$IS" --runner-check 2>&1 ); }
 
+apart_of() {
+    python3 -I - "$REPO_ROOT" "$1" <<'PY'
+import pathlib, re, shlex, sys
+root = pathlib.Path(sys.argv[1])
+ci = pathlib.Path(sys.argv[2]).read_text()
+job = ci[ci.index("\n  other-js-suites:\n"):ci.index("\n  guardrail-matrices:\n")]
+ran, globs = set(), 0
+for step in re.split(r"\n      - ", job):
+    run = re.search(r"run: .*live-witness\.sh\" run --label \S+ -- (.*)", step)
+    if not run:
+        continue
+    cwd = re.search(r"working-directory: (\S+)", step)
+    base = root / cwd.group(1) if cwd else root
+    for glob in [a for a in shlex.split(run.group(1)) if not a.startswith("-") and re.search(r"\.test\.[cm]?[jt]s$", a)]:
+        globs += 1
+        ran.update(p.relative_to(root).as_posix() for p in base.glob(glob.removeprefix("./")) if not p.name.startswith("."))
+body = (root / "scripts/cr/impacted-suites.sh").read_text()
+body = body[body.index("runner_for() {"):body.index("runner_known_markers() {")]
+arms = body[body.index("        scripts/api-lane/*.test.mjs"):body.rindex("        *)\n")]
+mapped = set()
+for line in arms.split("\n"):
+    if re.match(r"^        \S+\)$", line):
+        for pat in line.strip()[:-1].split("|"):
+            mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
+apart = {p.relative_to(root).as_posix() for p in root.glob("scripts/telemetry/tests/*.test.mjs")}
+if not apart or not apart <= ran:
+    print("the job leaves out: %s" % sorted(apart - ran))
+ran -= apart
+if not globs or ran != mapped:
+    print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
+PY
+}
+apart="$(apart_of "$REPO_ROOT/.github/workflows/ci.yml")" || apart="the comparison did not run"
+if [ -z "$apart" ]; then pass "the other-js-suites globs and their runner_for arms name the same files"; else fail "other-js-suites and runner_for disagree: $apart"; fi
+sed 's| scripts/qa/\*\.test\.mjs scripts/state/tests/\*\.test\.mjs$| scripts/state/tests/*.test.mjs|' "$REPO_ROOT/.github/workflows/ci.yml" > "$FX/ci-dropped.yml"
+out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
+rm -f "$FX/ci-dropped.yml"
+nested=""
+for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+    bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
+    [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
+done
+if [ -z "$nested" ]; then pass "--runner refuses a test below a sub-folder of a flat glob"; else fail "--runner maps tests no job runs:$nested"; fi
+out="$(bash "$IS" --runner scripts/alibaba/x.test.ts 2>&1)"
+if [ "$out" = 'bun test ./scripts/alibaba/x.test.ts --dots' ]; then pass "--runner gives bun an exact file path"; else fail "--runner bun path: $out"; fi
+
 cat > "$FX/.github/workflows/ci.yml" <<'YAML'
 name: ci
 on: push
@@ -1533,6 +1580,7 @@ mkdir -p "$CX/scripts/ci" "$CX/scripts/handover" "$CX/scripts/lib"
 awk '{print} $0 == "SKIP_LIST=\"" {print "scripts/test-cx-vm.sh  # fixture: drives a VM"}' \
     "$REPO_ROOT/scripts/ci/run-shell-tests.sh" > "$CX/scripts/ci/run-shell-tests.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$CX/scripts/handover/suite-coverage.sh"
+: > "$CX/scripts/ci/suite-tiers.tsv"
 printf '# lib\n' > "$CX/scripts/lib/cx-lib.sh"
 for s in test-cx-a test-cx-b test-cx-c test-cx-vm; do printf 'bash "$d/lib/cx-lib.sh"\n' > "$CX/scripts/$s.sh"; done
 printf "run('cx-lib.sh');\n" > "$CX/scripts/lib/cx.test.mjs"
@@ -1618,6 +1666,20 @@ for s in daily quarantine; do
     out="$(cg_check "$cg_base..HEAD" "scripts/test-cg-$s.sh")"; rc=$?
     if [ "$rc" -eq 1 ] && grepq "$out" -F "CI NOT ACCEPTED scripts/test-cg-$s.sh (tier $s"; then pass "WB a suite of tier $s is refused and named"; else fail "WB tier $s: rc=$rc out=$out"; fi
 done
+cg_change scripts/test-cg-plain.sh scripts/test-cg-local.sh
+: > "$CG/.git/cg-verdicts"
+cg_rest() { ( cd "$CG" && bash "$IS" --check "$cg_base..HEAD" --from-file "$CG/.git/cg-verdicts" "$@" 2>&1 ); }
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 2 to CI' && [ "$(cat "$CG/.git/cg-judged")" = $'scripts/test-cg-local.sh\nscripts/test-cg-plain.sh' ]; then pass "OL1 the rest is ruled CI and the judged list is written"; else fail "OL1 rest to CI: rc=$rc out=$out"; fi
+printf 'SUITE scripts/test-cg-local.sh = PASS\n' > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 2 impacted, 0 without a verdict, 1 to CI'; then pass "OL2 a suite with a verdict keeps it"; else fail "OL2 mixed: rc=$rc out=$out"; fi
+out="$(cg_rest --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F -- '--ci-rest-into requires --tests-github'; then pass "OL3 without --tests-github it is refused"; else fail "OL3 alone: rc=$rc out=$out"; fi
+cg_change scripts/test-cg-daily.sh
+: > "$CG/.git/cg-verdicts"
+out="$(cg_rest --tests-github --ci-rest-into "$CG/.git/cg-judged")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-daily.sh (tier daily'; then pass "OL4 a suite ruled CI this way is refused like a written one"; else fail "OL4 tier: rc=$rc out=$out"; fi
 cg_change scripts/test-cg-daily.sh
 : > "$CG/scripts/ci/suite-tiers.tsv"
 git -C "$CG" commit -q -a -m "fix: the branch drops the tiers"
@@ -1631,11 +1693,12 @@ if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/test-cg-vm.sh (no
 cg_change scripts/cg.test.ts
 out="$(cg_check "$cg_base..HEAD" scripts/cg.test.ts)"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'CI NOT ACCEPTED scripts/cg.test.ts (CI has no runner for it'; then pass "WB a touched TypeScript suite with no runner at GitHub is refused"; else fail "WB no runner: rc=$rc out=$out"; fi
-for f in scripts/trustlisted/a.sh scripts/model/covered.sh; do
-    cg_change "$f" scripts/test-cg-plain.sh
-    out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
-    if [ "$rc" -eq 2 ] && grepq "$out" -F "$f"; then pass "WB the option with a listed file is refused ($f)"; else fail "WB listed file $f: rc=$rc out=$out"; fi
-done
+cg_change scripts/trustlisted/a.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" -F scripts/trustlisted/a.sh; then pass "WB the option with a listed file is refused"; else fail "WB listed file: rc=$rc out=$out"; fi
+cg_change scripts/model/covered.sh scripts/test-cg-plain.sh
+out="$(cg_check "$cg_base..HEAD" scripts/test-cg-plain.sh)"; rc=$?
+if [ "$rc" -eq 0 ]; then pass "WB the option with a file a registered model covers leaves the changed suite to GitHub"; else fail "WB covered file: rc=$rc out=$out"; fi
 cg_change scripts/trustlisted/a.sh
 printf '# changed\n' >> "$CG/scripts/test-cg-plain.sh"
 git -C "$CG" commit -q -a -m "fix: change the suite"
@@ -1681,6 +1744,7 @@ trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$
 mkdir -p "$CY/scripts/ci" "$CY/scripts/handover" "$CY/scripts/lib"
 cp "$REPO_ROOT/scripts/ci/run-shell-tests.sh" "$CY/scripts/ci/run-shell-tests.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$CY/scripts/handover/suite-coverage.sh"
+: > "$CY/scripts/ci/suite-tiers.tsv"
 printf '# lib\n' > "$CY/scripts/lib/cy-lib.sh"
 for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do printf 'bash "$d/lib/cy-lib.sh"\n' > "$CY/scripts/test-cy-$n.sh"; done
 git -C "$CY" add -A
@@ -1704,14 +1768,14 @@ trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$
     git config user.email t@e
     git config user.name t
 )
-mkdir -p "$CJ/scripts/jira/live" "$CJ/scripts/api-lane"
+mkdir -p "$CJ/scripts/jira/live" "$CJ/scripts/nojob"
 printf '// jl\n' > "$CJ/scripts/jira/jl.ts"
 printf '// lib\n' > "$CJ/scripts/foo-lib.mjs"
 printf "import './jl.ts';\n" > "$CJ/scripts/jira/y.test.ts"
 printf "import '../jl.ts';\n" > "$CJ/scripts/jira/live/jira-live.test.ts"
 printf "import '../jl.ts';\n" > "$CJ/scripts/jira/live/teardown.test.ts"
-printf "run('jl.ts');\n" > "$CJ/scripts/api-lane/z.test.mjs"
-printf "run('jl.ts');\n" > "$CJ/scripts/api-lane/w.test.mjs"
+printf "run('jl.ts');\n" > "$CJ/scripts/nojob/z.test.mjs"
+printf "run('jl.ts');\n" > "$CJ/scripts/nojob/w.test.mjs"
 printf "import '../foo-lib.mjs';\n" > "$CJ/scripts/jira/x.test.ts"
 mkdir -p "$CJ/marketplace/plugins/luna-mcp/src" "$CJ/marketplace/plugins/luna-mcp/tests"
 printf '// lm\n' > "$CJ/marketplace/plugins/luna-mcp/src/lm.ts"
@@ -1740,8 +1804,8 @@ git -C "$CJ" commit -q -am "fix: a root lib, before the planner"
 j_np="$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b on "$j_base"
 printf '// changed\n' >> "$CJ/scripts/jira/jl.ts"
-printf '// changed\n' >> "$CJ/scripts/api-lane/w.test.mjs"
-git -C "$CJ" commit -q -am "fix: the jira lib and one api-lane suite"
+printf '// changed\n' >> "$CJ/scripts/nojob/w.test.mjs"
+git -C "$CJ" commit -q -am "fix: the jira lib and one nojob suite"
 j_on="$(git -C "$CJ" rev-parse HEAD)"
 git -C "$CJ" checkout -q -b sl "$j_base"
 printf '// changed\n' >> "$CJ/scripts/sl-store.mjs"
@@ -1757,22 +1821,22 @@ j_rng_off="${j_base}..${j_off}"
 j_rng_np="${j_root}..${j_np}"
 cj_check() { local r="$1"; shift; ( cd "$CJ" && printf '%s\n' "$@" | bash "$IS" --check "$r" 2>&1 ); }
 JY='SUITE scripts/jira/y.test.ts = PASS'
-JZ='SUITE scripts/api-lane/z.test.mjs = PASS'
-JW='SUITE scripts/api-lane/w.test.mjs = PASS'
+JZ='SUITE scripts/nojob/z.test.mjs = PASS'
+JW='SUITE scripts/nojob/w.test.mjs = PASS'
 JL='SUITE scripts/jira/live/jira-live.test.ts = PASS'
 JT='SUITE scripts/jira/live/teardown.test.ts = PASS'
 out="$( cd "$CJ" && bash scripts/ci/pr-plan.sh "$j_base" "$j_off" 2>&1 )"
 if grepq "$out" -Fx 'mode=impacted' && grepq "$out" -Fx 'run_node_suites=false'; then pass "J-control pr-plan.sh prints run_node_suites=false for J3's diff"; else fail "J-control plan for J3's diff: out=$out"; fi
 out="$(cj_check "$j_rng_on" 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'impacted-suites: 5 impacted, 0 without a verdict, 1 to CI' && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J1b an unchanged vitest suite with the gate on given = CI is accepted"; else fail "J1b vitest gate on: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = CI' "$JW" "$JL" "$JT")"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it'; then pass "J2 a suite --runner does not map given = CI is refused: no runner"; else fail "J2 no runner: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/nojob/z.test.mjs = CI' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/nojob/z.test.mjs (CI has no runner for it'; then pass "J2 a suite --runner does not map given = CI is refused: no runner"; else fail "J2 no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && ! grepq "$out" -F 'NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J3a vitest suite whose diff leaves node_suites off is refused"; else fail "J3 gate off: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_np" 'SUITE scripts/jira/x.test.ts = CI')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && ! grepq "$out" -F 'NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J4a vitest suite with an unreadable plan is refused as gate off"; else fail "J4 unreadable plan: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/api-lane/w.test.mjs = CI' "$JL" "$JT")"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/api-lane/w.test.mjs (the PR changed it: a changed or added suite runs locally)' && ! grepq "$out" -F 'CI has no runner'; then pass "J5 a changed unmapped suite is refused as changed, not as no runner"; else fail "J5 changed first: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/nojob/w.test.mjs = CI' "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/nojob/w.test.mjs (the PR changed it: a changed or added suite runs locally)' && ! grepq "$out" -F 'CI has no runner'; then pass "J5 a changed unmapped suite is refused as changed, not as no runner"; else fail "J5 changed first: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && printf '%s\n' 'SUITE scripts/jira/y.test.ts = CI' "$JZ" "$JW" "$JL" "$JT" | HIMMEL_SUITES_LOCAL=1 bash "$IS" --check "$j_rng_on" 2>&1 )"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: CI NOT ACCEPTED scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1'; then pass "J6 HIMMEL_SUITES_LOCAL=1 refuses a JS/TS = CI"; else fail "J6 local flag: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" "$JY" "$JZ" "$JW" 'SUITE scripts/jira/live/jira-live.test.ts = CI' 'SUITE scripts/jira/live/teardown.test.ts = CI')"; rc=$?
@@ -1783,15 +1847,15 @@ out="$(cj_check "$j_rng_sl" 'SUITE scripts/lib/tests/s.test.mjs = PASS')"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'NOT ACCEPTED'; then pass "J7c a scripts/lib/tests suite given = PASS is accepted"; else fail "J7c lib tests = PASS: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_sl" 2>&1 )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F 'LOCAL scripts/lib/tests/s.test.mjs (CI runs it only inside its shell suite'; then pass "J7d --plan routes a scripts/lib/tests suite LOCAL"; else fail "J7d lib tests plan: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/api-lane/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/nojob/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/nojob/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'MISSING VERDICT scripts/nojob/z.test.mjs'; then pass "J8 a bare SKIP on a suite CI has no runner for is refused and counts as no verdict"; else fail "J8 bare SKIP no runner: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_off" 'SUITE scripts/jira/x.test.ts = SKIP not exercised by this diff')"; rc=$?
 if [ "$rc" -eq 1 ] && grepq "$out" -F 'impacted-suites: SKIP NOT ACCEPTED scripts/jira/x.test.ts (the node_suites gate is off' && grepq "$out" -F 'MISSING VERDICT scripts/jira/x.test.ts' && ! grepq "$out" -F 'SKIP NOT ACCEPTED marketplace/plugins/luna-mcp/tests/e.test.ts'; then pass "J9a bare SKIP on a vitest suite whose node_suites gate is off is refused"; else fail "J9 bare SKIP gate off: rc=$rc out=$out"; fi
 out="$(cj_check "$j_rng_on" 'SUITE scripts/jira/y.test.ts = SKIP not exercised by this diff' "$JZ" "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J10 a bare SKIP on a vitest suite CI manifests with the gate on stays accepted"; else fail "J10 bare SKIP CI proves: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/api-lane/z.test.mjs = SKIP ruled HIMMEL-x-roadmap-chief no runner anywhere' "$JW" "$JL" "$JT")"; rc=$?
+out="$(cj_check "$j_rng_on" "$JY" 'SUITE scripts/nojob/z.test.mjs = SKIP ruled HIMMEL-x-roadmap-chief no runner anywhere' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J11 a chief-ruled SKIP on a suite CI has no runner for stays accepted"; else fail "J11 ruled SKIP no runner: rc=$rc out=$out"; fi
-out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/api-lane/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
+out="$(cj_check "$j_rng_on" "$JY" "$JZ" 'SUITE scripts/nojob/z.test.mjs = SKIP not exercised by this diff' "$JW" "$JL" "$JT")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J12 a PASS beside a bare SKIP on a suite CI has no runner for stays accepted"; else fail "J12 PASS beside bare SKIP: rc=$rc out=$out"; fi
 LE='marketplace/plugins/luna-mcp/tests/e.test.ts'
 out="$( cd "$CJ" && bash scripts/ci/pr-plan.sh "$j_base" "$j_lon" 2>&1 )"
@@ -1804,13 +1868,13 @@ if [ "$rc" -eq 1 ] && grepq "$out" -F "impacted-suites: CI NOT ACCEPTED $LE (the
 out="$(cj_check "$j_rng_lon" "SUITE $LE = SKIP not exercised by this diff")"; rc=$?
 if [ "$rc" -eq 0 ] && ! grepq "$out" -F 'SKIP NOT ACCEPTED'; then pass "J15 a bare SKIP on a luna-mcp suite with the gate on stays accepted"; else fail "J15 luna-mcp bare SKIP gate on: rc=$rc out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_on" 2>&1 )"
-if grepq "$out" -Fx 'CI scripts/jira/y.test.ts' && grepq "$out" -Fx 'CI scripts/jira/live/teardown.test.ts' && grepq "$out" -F 'LOCAL scripts/api-lane/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'LOCAL scripts/jira/live/jira-live.test.ts (CI skips it' && grepq "$out" -F 'impacted-suites: plan 5 impacted, 3 local, 2 to CI'; then pass "P6 --plan: J1b and the J7 neighbour CI, J2 and J7 LOCAL with the --check reason"; else fail "P6 plan, gate on: out=$out"; fi
+if grepq "$out" -Fx 'CI scripts/jira/y.test.ts' && grepq "$out" -Fx 'CI scripts/jira/live/teardown.test.ts' && grepq "$out" -F 'LOCAL scripts/nojob/z.test.mjs (CI has no runner for it' && grepq "$out" -F 'LOCAL scripts/jira/live/jira-live.test.ts (CI skips it' && grepq "$out" -F 'impacted-suites: plan 5 impacted, 3 local, 2 to CI'; then pass "P6 --plan: J1b and the J7 neighbour CI, J2 and J7 LOCAL with the --check reason"; else fail "P6 plan, gate on: out=$out"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_off" 2>&1 )"
 out_np="$( cd "$CJ" && bash "$IS" --plan "$j_rng_np" 2>&1 )"
 if grepq "$out" -F 'LOCAL scripts/jira/x.test.ts (the node_suites gate is off' && grepq "$out_np" -F 'LOCAL scripts/jira/x.test.ts (the node_suites gate is off'; then pass "P6 --plan: J3 and J4 LOCAL as gate off"; else fail "P6 plan, gate off / unreadable: off=$out np=$out_np"; fi
 out="$( cd "$CJ" && bash "$IS" --plan "$j_rng_on" 2>&1 )"
 out_l="$( cd "$CJ" && HIMMEL_SUITES_LOCAL=1 bash "$IS" --plan "$j_rng_on" 2>&1 )"
-if grepq "$out" -Fx 'LOCAL scripts/api-lane/w.test.mjs (changed: failing-first proof required)' && grepq "$out_l" -Fx 'LOCAL scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1: every impacted suite runs locally)'; then pass "P6 --plan keeps its own changed and HIMMEL_SUITES_LOCAL texts"; else fail "P6 plan J5/J6: out=$out local=$out_l"; fi
+if grepq "$out" -Fx 'LOCAL scripts/nojob/w.test.mjs (changed: failing-first proof required)' && grepq "$out_l" -Fx 'LOCAL scripts/jira/y.test.ts (HIMMEL_SUITES_LOCAL=1: every impacted suite runs locally)'; then pass "P6 --plan keeps its own changed and HIMMEL_SUITES_LOCAL texts"; else fail "P6 plan J5/J6: out=$out local=$out_l"; fi
 
 CL="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL"' EXIT
@@ -2052,6 +2116,7 @@ if grepq "$out" -Fx scripts/test-tg-two.sh && ! grepq "$out" -Fx scripts/test-tg
 LX="$(fixture_mktemp_dir)" || exit 1
 LT="$(fixture_mktemp_dir)" || exit 1
 LS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TG"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS"' EXIT
 (
     fixture_enter_git_init_dir "$LX" || exit 1
@@ -2284,6 +2349,90 @@ else
     fail "IS9 CI shape: full=[$lx_full] ci=[$lx_ci] shell=[$lx_fsh]/[$lx_csh]"
 fi
 
+GD="$(fixture_mktemp_dir)" || exit 1
+gd_git() { git -C "$GD" -c user.email=t@e -c user.name=t "$@"; }
+gd_mk() { mkdir -p "$GD/$(dirname "$1")"; printf '%s\n' "$2" > "$GD/$1"; }
+( fixture_enter_git_init_dir "$GD" && git init -q ) || exit 1
+gd_mk scripts/tool.sh '# tool'
+for gd_s in gone edited kept; do gd_mk "scripts/test-$gd_s.sh" "bash \"\$d/tool.sh\" $gd_s"; done
+gd_git add -A
+gd_git commit -q -m base
+gd_base=$(gd_git rev-parse HEAD)
+gd_git checkout -q -b work
+gd_mk scripts/tool.sh '# tool 2'
+gd_git commit -q -a -m tool
+gd_mid=$(gd_git rev-parse HEAD)
+gd_mk scripts/tool.sh '# tool 3'
+gd_mk scripts/test-edited.sh 'bash "$d/tool.sh" again'
+gd_mk scripts/test-added.sh 'bash "$d/tool.sh"'
+gd_git add -A
+gd_git commit -q -m suites
+gd_head=$(gd_git rev-parse HEAD)
+gd_git checkout -q -b main-side "$gd_base"
+gd_git rm -q scripts/test-gone.sh scripts/test-edited.sh
+gd_git commit -q -m delete
+gd_main=$(gd_git rev-parse HEAD)
+gd_git checkout -q work
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+gd_all=$'scripts/test-added.sh\nscripts/test-edited.sh\nscripts/test-gone.sh\nscripts/test-kept.sh'
+gd_less=$'scripts/test-added.sh\nscripts/test-edited.sh\nscripts/test-kept.sh'
+gd_is() { ( cd "$GD" && bash "$IS" "$@" 2>"$GD/.git/err" ); }
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_less" ] && grep -qF 'left out scripts/test-gone.sh (deleted on origin/main' "$GD/.git/err"; then
+    pass "GD1 a suite the default branch deleted is left out and named"
+else
+    fail "GD1 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+if grepq "$out" -Fx scripts/test-edited.sh && ! grep -qF 'left out scripts/test-edited.sh' "$GD/.git/err"; then
+    pass "GD2 a suite deleted there but changed by the range stays"
+else
+    fail "GD2 out=[$out]"
+fi
+out="$(gd_is "$gd_base..$gd_head" --shell)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_all" ]; then pass "GD3 --shell, which CI selects from, keeps it"; else fail "GD3 rc=$rc out=[$out]"; fi
+out="$(gd_is "$gd_mid..$gd_head")"; rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" -Fx scripts/test-gone.sh; then pass "GD4 a range from another base keeps it"; else fail "GD4 rc=$rc out=[$out]"; fi
+gd_git update-ref refs/remotes/origin/main "$gd_base"
+out="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )" || out="rc=$?"
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+gd_memo="$(ls -i "$GD/.git/impacted-memo" 2>/dev/null)"
+out2="$( cd "$GD" && HIMMEL_IMPACTED_MEMO=1 bash "$IS" "$gd_base..$gd_head" 2>/dev/null )" || out2="rc=$?"
+if [ "$out" = "$gd_all" ] && [ "$out2" = "$gd_less" ] && [ -n "$gd_memo" ] && [ "$(ls -i "$GD/.git/impacted-memo")" = "$gd_memo" ]; then
+    pass "GD5 a list read from the memo follows the default branch"
+else
+    fail "GD5 before=[$out] after=[$out2] memo=[$gd_memo]"
+fi
+printf 'SUITE %s = PASS\n' scripts/test-added.sh scripts/test-edited.sh scripts/test-kept.sh > "$GD/.git/verdicts"
+gd_is --check "$gd_base..$gd_head" --from-file "$GD/.git/verdicts" --record --branch work --head "$gd_head" >/dev/null; rc=$?
+gd_blob=$(jq -r 'select(.kind=="impacted") | .suites_blob // empty' "$GD/.git/cr-critic-scores.jsonl" | tail -n 1)
+out="$(cat "$GD/.git/impacted-lists/$gd_blob.txt" 2>/dev/null)"
+if [ "$rc" -eq 0 ] && [ -n "$gd_blob" ] && [ "$out" = "$gd_less" ]; then
+    pass "GD6 --check wants no verdict for it and --record keeps the list without it"
+else
+    fail "GD6 rc=$rc blob=$gd_blob list=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+gd_git checkout -q main-side
+gd_git mv scripts/test-kept.sh scripts/test-moved.sh
+gd_git commit -q -m rename
+gd_git update-ref refs/remotes/origin/main HEAD
+gd_git checkout -q work
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+gd_git update-ref refs/remotes/origin/main "$gd_main"
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_less" ] && ! grep -qF 'left out scripts/test-kept.sh' "$GD/.git/err"; then
+    pass "GD8 a suite the default branch renamed stays"
+else
+    fail "GD8 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+gd_tree=$(gd_git rev-parse "$gd_main^{tree}")
+rm -f "$GD/.git/objects/${gd_tree:0:2}/${gd_tree:2}"
+out="$(gd_is "$gd_base..$gd_head")"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = "$gd_all" ] && grep -qF 'cannot read origin/main' "$GD/.git/err"; then
+    pass "GD7 a default branch that cannot be read keeps it"
+else
+    fail "GD7 rc=$rc out=[$out] err=[$(cat "$GD/.git/err")]"
+fi
+rm -rf "$GD"
+
 fi
 
 if _part b; then
@@ -2331,10 +2480,10 @@ fl_expect 'FL1a fast shell suite' '^LOCAL-FAST scripts/test-fl-fast\.sh '
 fl_expect 'FL1b slow shell suite' '^CI scripts/test-fl-slow\.sh$'
 fl_expect 'FL1c missing duration' '^CI scripts/test-fl-missing\.sh$'
 fl_expect 'FL1d skipped suite' '^LOCAL scripts/test-fl-vm\.sh \(not run in CI \(SKIP_LIST\)'
-fl_expect 'FL1e quarantine suite' '^CI scripts/test-fl-quarantine\.sh$'
+fl_expect 'FL1e quarantine suite' '^LOCAL scripts/test-fl-quarantine\.sh \(not in PR CI for certain'
 fl_expect 'FL1f changed suite' '^LOCAL scripts/test-fl-changed\.sh \(changed:'
 fl_expect 'FL1h tree invariant' '^LOCAL-FAST scripts/test-fl-invariant\.sh '
-fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 2 local, 5 to CI, 2 fast-local$'
+fl_expect 'FL1j plan summary' '^impacted-suites: plan 7 impacted, 3 local, 4 to CI, 2 fast-local$'
 for s in fast slow missing invariant changed; do printf 'SUITE scripts/test-fl-%s.sh = CI\n' "$s"; done > "$FLX/.git/wb-verdicts"
 printf 'SUITE scripts/test-fl-%s.sh = PASS\n' vm quarantine >> "$FLX/.git/wb-verdicts"
 out=$(cd "$FLX" && bash "$IS" --check "$fl_base..HEAD" --from-file "$FLX/.git/wb-verdicts" 2>&1); rc=$?
@@ -2553,6 +2702,7 @@ FLR="$(fixture_mktemp_dir)" || exit 1
 FLH="$(fixture_mktemp_dir)" || exit 1
 FLH=$(cd "$FLH" && pwd -P) || exit 1
 FLA="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FFL" "$FFH"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FLR" "$FLH" "$FLA"' EXIT
 (
     fixture_enter_git_init_dir "$FLR" || exit 1
@@ -4129,6 +4279,7 @@ if [ -n "$esc_fn" ] && [ -z "$esc_bad" ]; then pass "esc-oracle ere_escape equal
 
 NH="$(fixture_mktemp_dir)" || exit 1
 NHS="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLN"
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS"' EXIT
 (
     fixture_enter_git_init_dir "$NH" || exit 1
@@ -4290,6 +4441,7 @@ fi
 if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
+rm -rf "$FLX" "$FLR" "$FLH" "$FLA" "$NH" "$NHS" "$NB"
 trap 'rm -rf "$FX" "$PX"' EXIT
 pxf() { mkdir -p "$PX/$(dirname "$1")"; printf '%s\n' "$2" > "$PX/$1"; }
 (
@@ -4535,10 +4687,19 @@ for bt_odd in latin nul; do bt_mk "scripts/var/test-$bt_odd.sh" "bash \"\$d/$bt_
 bt_git add -A
 bt_git commit -q -m odd
 bt_change
-bt_odd_out="$(LC_ALL=C.UTF-8 bt_is)"
-for bt_odd in latin nul; do
-    if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+bt_utf8=""
+for bt_l in C.UTF-8 en_US.UTF-8; do
+    if [ "$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
 done
+if [ -z "$bt_utf8" ]; then
+    fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"
+else
+    bt_odd_out="$(LC_ALL="$bt_utf8" bt_is)"
+    pass "batch: non-UTF-8 script row probed a UTF-8 locale ($bt_utf8)"
+    for bt_odd in latin nul; do
+        if grepq "$bt_odd_out" -Fx "scripts/var/test-$bt_odd.sh"; then pass "batch: a script that is no clean UTF-8 text ($bt_odd) keeps its suite"; else fail "batch: $bt_odd: $bt_odd_out"; fi
+    done
+fi
 for bt_break in lacks missing cut fails; do
     bt_rc=0
     bt_is "$bt_break" >/dev/null || bt_rc=$?

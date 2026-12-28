@@ -82,3 +82,4 @@ Gate denial: the stuck-playbook skill. Full rules:
   loaded rules. [prose]
 - If no eligible route is available, report the gap. State reversible
   implementation assumptions and proceed; report the result, checks and blockers. [prose]
+- GPT, or briefing GPT/Gemini: `docs/internals/prompting-by-family.md`. [prose]

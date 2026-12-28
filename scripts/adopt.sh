@@ -248,6 +248,8 @@ PORTABLE_FILES=(
   scripts/lib/usage-cache-identity.sh
   scripts/lib/fleet-reservation-key.sh
   scripts/lib/handover-path.sh
+  scripts/lib/himmel-tmp.sh
+  scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
@@ -390,8 +392,8 @@ require_tools() {
   fi
   if ! command -v node >/dev/null 2>&1; then
     NODE_AVAILABLE=0
-    echo "WARN: 'node' not found — skipping the standalone uninstall bundle;" >&2
-    echo "      $HIMMEL_ROOT/scripts/uninstall.sh still works; only the delete-the-clone fallback needs node." >&2
+    echo "WARN: 'node' not found on PATH — skipping the standalone uninstall bundle." >&2
+    echo "      $HIMMEL_ROOT/scripts/uninstall.sh still works. Code map hook pricing also needs Node.js." >&2
   fi
   local npm_gap=0
   if [[ "$PROFILE" != "core" || -f "$TARGET/.pre-commit-config.yaml" ]]; then

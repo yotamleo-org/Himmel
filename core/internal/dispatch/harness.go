@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"himmel/core/internal/jsvalue"
 )
 
 type toolEntry struct {
@@ -41,7 +43,7 @@ func DecodeHarness(id string, raw []byte) (*Harness, error) {
 }
 
 func (h *Harness) CanonicalEvent(event string) (string, error) {
-	if event == "pre-commit" || event == "commit-msg" || event == "pre-push" || event == "PermissionRequest" && h.ID == "claude" {
+	if event == "pre-commit" || event == "commit-msg" || event == "pre-push" || (event == "PermissionRequest" || event == "PreCompact") && h.ID == "claude" {
 		return event, nil
 	}
 	if _, ok := h.EventMap[event]; ok {
@@ -164,11 +166,14 @@ func (h *Harness) Normalize(raw []byte, nativeEvent, event string) (Call, error)
 		in["tool_name"], in["tool_input"] = call["name"], call["args"]
 		changed = true
 	}
-	name, _, err := optionalString(in, "tool_name")
+	name, named, err := optionalString(in, "tool_name")
 	if err != nil {
 		return c, err
 	}
 	c.RawTool = name
+	if in["toolInputTruncated"] == true && named && event != "PostToolUse" && event != "PostToolUseFailure" {
+		return c, errors.New("the harness marked this tool input truncated")
+	}
 	ti, hasTI := in["tool_input"]
 	input, inputOK := ti.(map[string]any)
 	if toolEvents[event] {
@@ -219,20 +224,14 @@ func (h *Harness) Normalize(raw []byte, nativeEvent, event string) (Call, error)
 }
 
 func (c Call) withCommand(command string) (Call, error) {
-	var in map[string]any
-	if err := json.Unmarshal(c.Member, &in); err != nil {
-		return c, err
-	}
-	ti, ok := in["tool_input"].(map[string]any)
-	if !ok {
+	in, _ := jsvalue.ParseObject(c.Member)
+	input, _ := in.Get("tool_input")
+	if !input.IsObject() {
 		return c, errors.New("no tool_input")
 	}
-	ti["command"] = command
-	b, err := json.Marshal(in)
-	if err != nil {
-		return c, err
-	}
-	c.Member, c.Command = b, command
+	input.Set("command", jsvalue.String(command))
+	in.Set("tool_input", input)
+	c.Member, c.Command = []byte(in.String()), command
 	return c, nil
 }
 

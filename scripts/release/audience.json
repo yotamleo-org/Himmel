@@ -89,6 +89,8 @@
     {"glob":"scripts/lib/go-gate.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/guard-empty-expansion.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/handover-path.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/lib/himmel-tmp.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
+    {"glob":"scripts/lib/interaction-call.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/load-dotenv.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/merge-block-alert.sh","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
     {"glob":"scripts/lib/merge-rows-effective.py","audience":"adopter","why":"v1 PORTABLE_FILES (adopt.sh), non-guard"},
