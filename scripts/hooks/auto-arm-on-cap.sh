@@ -122,9 +122,9 @@ t3_wake_steps() {
     echo "Wake already scheduled for this window? Carry on and schedule no second one."
 }
 t3_note_ask() {
-    local n=0
-    printf 'ask\n' 2>/dev/null >> "$1.asks" || return 1
-    while IFS= read -r _; do n=$((n + 1)); done < "$1.asks"
+    local n=0 line me="$$.$RANDOM"
+    printf '%s\n' "$me" 2>/dev/null >> "$1.asks" || return 1
+    while IFS= read -r line; do n=$((n + 1)); [ "$line" != "$me" ] || break; done < "$1.asks"
     [ "$n" -lt 3 ] || : 2>/dev/null > "$1"
     [ "$n" -le 3 ] || return 2
 }
