@@ -127,13 +127,13 @@ bash <himmel>/scripts/memory/audit-memory-capture.sh --structure
 bash <himmel>/scripts/memory/check-memory-truth.sh
 ```
 
-The audit lists over-cap and unreachable topic files, dead links and wikilinks, and
-the load-limit and staleness warnings. The truth
-check lists note lines naming a repo path missing on main (`dead-path`),
-"wait on" / "sync with" tickets the Jira mirror shows Done (`closed-wait`),
-and returned corrected lines (`known-wrong`, [format](references/known-wrong-ledger.md));
-it only reports. Doctor
-`C105-memory-truth` counts the same. Hand each listed note to its reader batch.
+The audit flags oversized or unreachable notes, broken links and wikilinks,
+load limits and stale notes. The read-only truth check reports missing paths
+on main (`dead-path`), waits on Done tickets (`closed-wait`), corrected errors
+that return ([`known-wrong`](references/known-wrong-ledger.md)), retired model
+IDs (`stale-model`), invalid options (`dead-flag`) and directions to use
+removed lanes (`stale-lane`).
+Doctor `C105-memory-truth` counts these. Send each note to its reader batch.
 Then read
 `<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md` bar `MEMORY.md`),
 without the sensitive-named ones: a name with secret, token, credential, password,
