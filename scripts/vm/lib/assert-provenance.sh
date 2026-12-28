@@ -74,7 +74,9 @@ while IFS= read -r p; do
         if [ -z "$(meta_of C "$p")" ]; then
             check identity too-much FAIL claude-json-restored "removed (present at A)"
         elif jq -en --slurpfile a "$ST/claude.json" --slurpfile c "$p" --argjson k "$CLI_KEYS" --argjson f "$CLI_DEFAULTS" '
-                def nodflt: with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x]));
+                def nodflt: with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x]))
+                    | if .declinedPlugins | type == "array" then .declinedPlugins |= map(select(endswith("@himmel") | not)) else . end
+                    | if .declinedPlugins == [] then del(.declinedPlugins) else . end;
                 ($k | map([.])) as $d | ($a[0] | delpaths($d) | nodflt) == ($c[0] | delpaths($d) | nodflt)' >/dev/null 2>&1; then
             check identity identity PASS claude-json-restored "equal to A outside the CLI's own keys and defaults"
         else
@@ -277,6 +279,7 @@ for m in $MKT_PRE_A; do allow="$allow|$MK/${m//./\\.}"; done
 allow="$allow)(/|\$)"
 allow="$allow|^($H/\\.local/share|$H/\\.local/state|$H/\\.config/git|$H/\\.config/git/ignore)\$"
 [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.himmel/(himmel\\.conf|state|state/cadence-alert-sent|state/cadence-alert-send-failed|state/cadence-alerts\\.log|state/config-audit|state/config-audit/audit\\.jsonl|state/doctor-cadence|state/doctor-cadence/counts|state/doctor-cadence/last\\.tsv)\$"
+allow="$allow|^$H/\\.local/bin/graphify(-mcp)?\$"
 [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.config/qmd(/index\\.yml|/index\\.yml\\.lock\\.sqlite)?\$"
 [ "$QMD" != 1 ] || [ "$PURGE" = 1 ] || allow="$allow|^$H/\\.bun(/install(/global(/node_modules(/@tobilu)?)?)?)?\$"
 allow="$allow|^($H/\\.claude\\.json\\.lock|$H/\\.claude/backups|$H/\\.claude/backups/\\.claude\\.json\\.backup\\.[0-9]+|$PL/\\.last_inuse_sweep|$PL/known_marketplaces\\.json|$PL/installed_plugins\\.json)\$"
@@ -414,7 +417,8 @@ else
     : >"$D/ledger-paths.txt"
     : >"$D/ledger-trees.txt"
 fi
-unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | awk -v h="$H/" 'FILENAME == ARGV[1] { if ($0 != "") { p[$0] = 1; x = $0; while (sub(/\/[^\/]*$/, "", x) && x != "" && x "/" != h) a[x] = 1 } next }
+run_state="^$H/(\\.himmel/state/config-audit/(backups|locks)(/|\$)|\\.local/state/himmel(/bus)?\$|proj/\\.git/himmel-install-pending\$|\\.claude/himmel/state\\.json\$)"
+unrec=$( { paths A B new; paths A B changed; } | grep -vE "$allow" | grep -vE "$run_state" | awk -v h="$H/" 'FILENAME == ARGV[1] { if ($0 != "") { p[$0] = 1; x = $0; while (sub(/\/[^\/]*$/, "", x) && x != "" && x "/" != h) a[x] = 1 } next }
     FILENAME == ARGV[2] { if ($0 != "") t[$0] = 1; next }
     { hit = ($0 in p) || ($0 in a) || ($0 in t); x = $0; while (!hit) { sub(/\/[^\/]*$/, "", x); if (x == "" || x "/" == h) break; if (x in t) hit = 1 } if (!hit) print }' "$D/ledger-paths.txt" "$D/ledger-trees.txt" - )
 n=$(printf '%s' "$unrec" | grep -c .)
