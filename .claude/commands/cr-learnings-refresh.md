@@ -12,6 +12,13 @@ already learned is not paid for again. Approval split: `.coderabbit.yaml` and
 `critics.json` changes are operator-approved; catalog, lint and standard-line
 changes go through a chief GO with an opus judge.
 
+**Write a decline or defer reply so the tool can learn from it.** That reply answers
+the thread; it is not the PR comment that polish does not get. On a CodeRabbit
+thread, name the file and function, state the invariant (`X is intentional because Y`)
+and cite the ticket. Now and then, read the exported learnings for wrong ones and
+for work they say is still owed. If a finding class keeps firing although a rule
+for it exists, suspect the rule's path glob before its wording.
+
 1. Refresh evidence (ledger always; the export when you have one):
    ```bash
    bash scripts/cr/known-findings.sh --refresh --learnings "<path-to-export>.csv"

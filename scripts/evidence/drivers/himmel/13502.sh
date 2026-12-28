@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: provider-instances.sh --apply leaves a T3 profile as it is while a session on it works or waits for a background run, writes the other profiles, writes nothing when a working session names no profile or T3's state cannot be read, names the command that applies the rest on purpose, and applies as before when no session works or T3 does not run; the compaction limit no longer flips between a run with HANDOVER_DIR and one without
+# evidence: provider-instances.sh --apply leaves a T3 profile as it is while a session on it works or waits for a background run, writes the other profiles, writes nothing when a working session names no profile or T3's state cannot be read, names the command that applies the rest on purpose, and applies as before when no session works or T3 does not run; a run with HANDOVER_DIR and one without write the same file
 # verify: fix
 # mutate: scripts/t3/provider-instances.sh::if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi
 # shellcheck disable=SC2016
@@ -19,7 +19,6 @@ u="$w/t3/userdata"
 cache="$HOME/.claude/himmel"
 mkdir -p "$cache" "$u" "$HANDOVER_DIR" "$w/repo/handovers" || fail "fixture folders"
 printf '{"handover":{"mode":"inline"}}\n' > "$cache/install-profile.json"
-(cd "$HANDOVER_DIR" && touch .context-defaults-off) || fail "fixture switch"
 git init -q "$w/repo" || fail "fixture repository"
 src="$w/src"
 mkdir -p "$src/scripts/himmelctl" || fail "fixture checkout"
@@ -128,7 +127,7 @@ turn "$src" working
 echo "   exit $rc, written $got"
 [ "$rc:$got" = "0:$all +backup +folders" ] || fail "a stopped T3 blocks the update"
 
-echo "3. runs with and without HANDOVER_DIR in turns, the recorded folder holds the switch"
+echo "3. runs with and without HANDOVER_DIR in turns"
 flips=0
 lim() { ( cd "$w/repo" && env "$@" bash "$src/scripts/t3/provider-instances.sh" --apply --settings-file "$w/lim.json" >/dev/null 2>&1 ) || { echo "exit $?"; return; }; cksum < "$w/lim.json"; }
 printf '{"providerInstances":{}}\n' > "$w/lim.json"
@@ -139,7 +138,7 @@ for _ in 1 2; do
     [ "$(lim)" = "$first" ] || flips=$((flips + 1))
 done
 echo "   the file changed $flips times in 4 runs"
-[ "$flips" = 0 ] || fail "the compaction limit flips"
+[ "$flips" = 0 ] || fail "the written file flips"
 
 echo "4. each rule, taken out of a copy, is noticed"
 mutant provider-instances.sh 'if [ "$MODE" = apply ] && [ "$CHANGED" = 1 ] && [ "$CLOSE" = 0 ]; then hold_back; fi' ':'

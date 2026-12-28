@@ -8,21 +8,18 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.162] — 2026-12-28
+## [0.4.163] — 2026-12-28
 
 ### Fixed
 - When a vault has no merge base, the upgrade plan and closing note now tell you if the only addition to your manual is the Retrieval Routing section.
 
-## [0.4.161] — 2026-12-28
-
-### Fixed
-- When the vault lacks a merge base, the upgrade explains how to create the missing directory before saving a copy of the new template.
+- Fresh vault setup saves the original `_CLAUDE.md` for later upgrades only if the copy matches the template. Concurrent setup runs use separate temporary files.
+- An upgrade tells you when it could not merge template changes into `_CLAUDE.md` because the vault had no common version. Later upgrades respect a deleted Retrieval Routing section.
 
 ## [0.4.160] — 2026-12-28
 
-### Fixed
-- Fresh vault setup saves the original `_CLAUDE.md` for later upgrades only if the copy matches the template. Concurrent setup runs use separate temporary files.
-- An upgrade tells you when it could not merge template changes into `_CLAUDE.md` because the vault had no common version. Later upgrades respect a deleted Retrieval Routing section.
+### Changed
+- `.gitleaks.toml`: one comment is reworded. The rules and the allowed values are the same.
 
 ## [0.4.158] — 2026-12-24
 

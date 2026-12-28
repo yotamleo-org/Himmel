@@ -26,6 +26,7 @@ const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
 const cadenceEmitLib = require('./lib/cadence-emit.js');
 const SECRETS_MANIFEST = require('./lib/secrets-manifest.json');
+const RETIRED_SETUP_KEYS = ['PERPLEXITY_API_KEY', 'XAI_API_KEY'];
 const secretStoreLib = require('./lib/secret-store.js');
 const secretPromptLib = require('./lib/secret-prompt.js');
 const CADENCE_REGISTRY = require('./lib/cadence-registry.json').cadences;
@@ -1234,7 +1235,7 @@ function offeredCadenceRows(vaultMode, registry) {
 const vmProofAcked = new Set();
 
 function vmProofRoute(doc, vmAnswer) {
-  let cfg = lunaConfigLib.configPath();
+  let cfg = lunaConfigLib.configReadPath();
   let tmp;
   try {
     if (doc && vmAnswer !== undefined) {
@@ -1836,7 +1837,7 @@ function loadProfile(p, persist = false) {
       profileError(p, "field 'secrets' must be an object of secret name to status");
     }
     for (const k of Object.keys(obj.secrets)) {
-      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
+      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !RETIRED_SETUP_KEYS.includes(k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
         profileError(p, `field 'secrets' names an unknown secret '${k}'`);
       }
       if (SECRET_STATUSES.indexOf(obj.secrets[k]) === -1) {
@@ -5582,7 +5583,7 @@ function warnMovedHome() {
   const passwd = os.userInfo().homedir;
   const home = process.env.HOME;
   if (!home || path.resolve(home) === path.resolve(passwd)) return;
-  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configPath()}`);
+  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configReadPath()}`);
 }
 
 function inspectConfig() {
@@ -5777,7 +5778,7 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
     return exitFor(e);
   }
   if (args.dryRun) {
-    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configPath()})`);
+    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
     return 0;
   }
   if (lunaConfigLib.isProtectedPath(dotted)) {
