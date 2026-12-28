@@ -316,6 +316,7 @@ cp -R "$REPO_ROOT/scripts/lib" "$R7811/scripts/lib"
 cp "$HERE/fleet-manifest.sh" "$R7811/scripts/handover/chief-kit/fleet-manifest.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$WORK/arm7811.log" > "$R7811/scripts/handover/chief-kit/headed-arm-worker.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/bin7811/sleep"; chmod +x "$WORK/bin7811/sleep"
+printf '#!/usr/bin/env bash\nexec "$@"\n' > "$WORK/bin7811/setsid"; chmod +x "$WORK/bin7811/setsid"
 python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b7811/f7811.fleet.json")" >/dev/null 2>&1
 PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811/launch/launch-N901.sh" >/dev/null 2>&1; rc7811=$?
 [ "$rc7811" -eq 0 ] && pass "the generated launcher exits 0" || fail "the generated launcher exited $rc7811"
@@ -2950,7 +2951,7 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$WORK/wv.json" "$
     }
     t="$(wvgo PAR_FAIL=)"; rc=$?
     [ "$rc" = 0 ] && pass "$id W1 a wave of 4 new rows and 1 resume row generates" || fail "$id W1 rc=$rc: $t"
-    [ "$(wc -l < "$WORK/par.log")" = 1 ] && pass "$id W1 exactly one worktrees-parallel call" || fail "$id W1 calls: $(cat "$WORK/par.log")"
+    [ "$(wc -l < "$WORK/par.log")" -eq 1 ] && pass "$id W1 exactly one worktrees-parallel call" || fail "$id W1 calls: $(cat "$WORK/par.log")"
     has "$id W1 the one call carries every new branch, no-prune" "$(cat "$WORK/par.log")" "--no-prune fix/wv-1 fix/wv-2 fix/wv-3 fix/wv-4"
     lacks "$id W1 the resume row is not in the batch" "$(cat "$WORK/par.log")" "fix/wv-5"
     [ "$(cat "$WT_LOG")" = "fix/wv-5|resume" ] && pass "$id W1 the resume row keeps its own resume call, new rows make none" || fail "$id W1 per-row log: $(cat "$WT_LOG")"
@@ -2960,7 +2961,7 @@ json.dump(rows, open(sys.argv[2], "w"))' "$WORK/workers.json" "$WORK/wv.json" "$
     [ "$rc" = 0 ] && pass "$id W2 one FAIL row does not stop the wave" || fail "$id W2 rc=$rc: $t"
     has "$id W2 the FAIL row is HELD, naming label and reason" "$t" "HELD N982 fix/wv-2 worktree: worktree add failed"
     [ ! -e "$wb/launch/launch-N982.sh" ] && [ -e "$wb/launch/launch-N981.sh" ] && [ -e "$wb/launch/launch-N983.sh" ] && [ -e "$wb/launch/launch-N984.sh" ] && [ -e "$wb/launch/launch-N985.sh" ] && pass "$id W2 the HELD row has no launcher, the other four do" || fail "$id W2 launchers: $(ls "$wb")"
-    [ "$(wc -l < "$WORK/par.log")" = 1 ] && pass "$id W2 still one call" || fail "$id W2 calls: $(cat "$WORK/par.log")"
+    [ "$(wc -l < "$WORK/par.log")" -eq 1 ] && pass "$id W2 still one call" || fail "$id W2 calls: $(cat "$WORK/par.log")"
 }
 test_generator_wave_one_worktree_call
 
