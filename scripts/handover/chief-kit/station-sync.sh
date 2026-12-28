@@ -93,6 +93,7 @@ if [ -n "$HEAL" ]; then
             plugins) step=marketplace ;;
             jira_cli|qmd_fork) step="$comp" ;;
             bypass_daemon-*) step=bypass_daemon ;; # t13b-ok: maps the marker to himmel-update's own step; nothing is started here
+            cgroup_watch-failed) step=cgroup_watch ;;
             *) continue ;;
         esac
         case " $heal_want " in *" $step "*) ;; *) heal_want="$heal_want $step" ;; esac
@@ -125,6 +126,9 @@ elif [ -n "$PR" ]; then
     GH="${SS_GH:-$GH_READ_BIN}"
     paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json baseRefName,files,mergeCommit -q '"PR-MERGE \(.baseRefName) \(.mergeCommit.oid // "")", .files[].path' 2>/dev/null)" \
         || { bypass_step
+             "${UPDATE[@]}" --only cgroup_watch >/dev/null 2>&1; rc=$?
+             echo "STEP cgroup_watch rc=$rc"
+             [ "$rc" -eq 0 ] || BYPASS_MARK="${BYPASS_MARK:+$BYPASS_MARK,}cgroup_watch-failed"
              mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
@@ -137,6 +141,7 @@ add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
 CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
 [ ! -f "$CUI_PENDING" ] || add config_ui
 [ -n "$HEAL" ] || add bypass_daemon # t13b-ok: every non-heal sync asks the existing step; it restarts only a stale unit
+[ -n "$HEAL" ] || add cgroup_watch
 for step in $heal_want; do add "$step"; done
 while IFS= read -r p; do
     case "$p" in
@@ -189,7 +194,7 @@ local_template_diff() {
 }
 
 refused=""; failed=""; heal_inactive=""
-for step in bypass_daemon marketplace jira_cli config_ui qmd_fork graphify luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
+for step in bypass_daemon cgroup_watch marketplace jira_cli config_ui qmd_fork graphify luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
     case " $want " in *" $step "*) ;; *) continue ;; esac
     if [ "$step" = bypass_daemon ]; then # t13b-ok: this branch runs the existing step through bypass_step
         bypass_step

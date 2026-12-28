@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "facts": [
+    {
+      "id": "scratch",
+      "text": "The example workstation stores scratch files in ~/sandbox.",
+      "checked": "2026-01-15 seen on this computer"
+    }
+  ]
+}

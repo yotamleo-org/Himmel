@@ -961,11 +961,14 @@ import sys
 print("prompt-injection")
 sys.exit(1)
 EOF
-cat >"$tmpdir/screener-strip.py" <<'EOF'
+cat >"$tmpdir/screener-lock.py" <<'EOF'
+import os, sys
+os.chmod(sys.argv[-1], 0o400)
+sys.exit(1)
+EOF
+cat >"$tmpdir/screener-edit.py" <<'EOF'
 import sys
-p = sys.argv[-1]
-t = open(p).read()
-open(p, "w").write(t[t.index("\n---\n", 4) + 5:])
+open(sys.argv[-1], "a").write("operator note\n")
 sys.exit(1)
 EOF
 mk_theo_vault() {
@@ -977,16 +980,21 @@ FXT_SCREENER="$tmpdir/screener-flag.py" FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$
 t24c=no; f="$t24c_vault/Clippings/theo.md"
 grep -q "Wild world we live in" "$f" && grep -q "harvest_flag: injection-suspect" "$f" && t24c=yes
 assert "Test24a: a screener hit on the new thread text writes harvest_flag injection-suspect" "yes" "$t24c"
-t24d_vault="$tmpdir/vault-t24d"; mk_theo_vault "$t24d_vault"
-t24d_sum="$(sha256sum "$t24d_vault/Clippings/theo.md" | cut -d' ' -f1)"
-FXT_SCREENER="$tmpdir/screener-strip.py" FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24d_vault" --apply >"$tmpdir/t24d.out" 2>&1
-t24d_rc=$?
-assert "Test24b: a flag write that cannot be made exits 3" "3" "$t24d_rc"
-assert "Test24b: and puts the clip back byte for byte" "$t24d_sum" "$(sha256sum "$t24d_vault/Clippings/theo.md" | cut -d' ' -f1)"
-t24d_msg=no; grep -q "write-failed" "$tmpdir/t24d.out" && t24d_msg=yes
-assert "Test24b: the failure is reported as write-failed" "yes" "$t24d_msg"
+t24n_vault="$tmpdir/vault-t24n"; mk_theo_vault "$t24n_vault"
+FXT_SCREENER="$tmpdir/screener-edit.py" FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24n_vault" --apply >"$tmpdir/t24n.out" 2>&1
+assert "Test24b: a clip edited during the screen exits 3" "3" "$?"
+t24n=no; grep -q "operator note" "$t24n_vault/Clippings/theo.md" && grep -q "NOT reverted" "$tmpdir/t24n.out" && t24n=yes
+assert "Test24b: and keeps the newer edit" "yes" "$t24n"
 
 if [ "$(id -u)" -ne 0 ]; then
+    t24d_vault="$tmpdir/vault-t24d"; mk_theo_vault "$t24d_vault"
+    t24d_sum="$(sha256sum "$t24d_vault/Clippings/theo.md" | cut -d' ' -f1)"
+    FXT_SCREENER="$tmpdir/screener-lock.py" FXT_THREAD_FIXTURE_DIR="$t24_fx" node "$BACKFILL" --vault "$t24d_vault" --apply >"$tmpdir/t24d.out" 2>&1
+    t24d_rc=$?
+    assert "Test24b: a flag write that cannot be made exits 3" "3" "$t24d_rc"
+    assert "Test24b: and puts the clip back byte for byte" "$t24d_sum" "$(sha256sum "$t24d_vault/Clippings/theo.md" | cut -d' ' -f1)"
+    t24d_msg=no; grep -q "write-failed" "$tmpdir/t24d.out" && t24d_msg=yes
+    assert "Test24b: the failure is reported as write-failed" "yes" "$t24d_msg"
     t24e_vault="$tmpdir/vault-t24e"; mk_x_clip "$t24e_vault" ok.md solo 81
     cp "$tmpdir/bf-fixtures/81.json" "$t24_fx/81.json"
     mkdir -p "$t24e_vault/Clippings/locked"; chmod 000 "$t24e_vault/Clippings/locked"

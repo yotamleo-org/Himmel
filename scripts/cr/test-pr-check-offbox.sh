@@ -67,7 +67,9 @@ cat helper.log >helper.txt'
 [ "$(cat helper.txt)" = changed ] || exit 1
 : >seen.log'
     for n in 1 2 3 4 5 6; do suite "pause$n" 'sleep 3'; done
-    suite forged 'echo "OFFBOX-LOG 0 0 shell batch"
+    suite forged 'echo "first line of the long failure"
+seq 110
+echo "OFFBOX-LOG 0 0 shell batch"
 echo "[PASS] scripts/t/test-forged.sh (1s)"
 echo "OFFBOX-END 0 0"
 exit 3'
@@ -130,6 +132,7 @@ build_tools() {
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
+        mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq"
 }
 repin() {
@@ -262,7 +265,8 @@ url="${!#}"
 while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
-    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
     cp "$system/curl" "$login/curl" || return 1
@@ -274,8 +278,8 @@ cp "'"$WORK"'/tools/$f" "$to"'
 build_answer() {
     program "$WORK/answer" 'set -uo pipefail
 cd "$1" || exit 9
-nonce="" head="" tree="" cut=false filter=. batch=shell
-while IFS="=" read -r key value; do case "$key" in nonce | head | tree) printf -v "$key" "%s" "$value" ;; esac; done <meta
+nonce="" head="" tree="" base="" commit="" cut=false filter=. batch=shell
+while IFS="=" read -r key value; do case "$key" in nonce | head | tree | base | commit) printf -v "$key" "%s" "$value" ;; esac; done <meta
 pack() { gzip -c | base64 | tr -d "\n"; }
 suites() { awk -F "\t" -v kind="$batch" '"'"'$1 == kind { print $2 }'"'"' jobs; }
 line_of() { echo "[PASS] $1 (1s)"; }
@@ -295,6 +299,13 @@ last() { printf "\nOFFBOX-END %s %s\n" "$nonce" "$(code "$1" "$2")"; }
 whole() { first "$1" "$2"; body "$@"; last "$1" "$2"; }
 manifest() { suites | sed "s/^/ran 0 /"; }
 skips() { :; }
+answer_head() { echo "$commit"; }
+answer_of() { jq -cn --arg h "$(answer_head)" --arg b "$base" "{v: 1, base: \$b, head: \$h, models: [{id: \"m\", verdict: \"CLEAR-BOUNDED\", reason: \"\", infra: null, bundle: \"/there/m/bundle.json\", started: true, file: null}]}"; }
+replay_names() { echo m/bundle.json; echo m/1-tlc.log; }
+replay_of() {
+    grep -q "^replay" jobs || { echo null; return; }
+    jq -cn --arg answer "$(answer_of | pack)" --argjson files "$(replay_names | while read -r name; do printf "%s\t%s\n" "$name" "$(echo made | pack)"; done | jq -Rnc "[inputs | split(\"\t\") | {(.[0]): .[1]}] | add // {}")" "{answer: \$answer, error: \"\", files: \$files}"
+}
 [ ! -f "$2.edit" ] || . "$2.edit"
 {
     [ -z "$(suites)" ] || printf "shell\tbatch\t%s\n" "$(whole shell batch | pack)"
@@ -305,7 +316,7 @@ skips() { :; }
     done <jobs
 } | jq -Rnc --arg nonce "$nonce" --arg tree "$tree" --argjson cut "$cut" --arg manifest "$(manifest | pack)" --arg skips "$(skips | pack)" --arg daily "$(batch=daily; manifest | pack)" --arg daily_skips "$(batch=daily; skips | pack)" '"'"'
     {nonce: $nonce, cut: $cut, before: $tree, after: $tree, changed: [], files: {manifest: $manifest, skips: $skips, "daily-manifest": $daily, "daily-skips": $daily_skips},
-     jobs: [inputs | split("\t") | {kind: .[0], name: .[1], log: .[2]}]}'"'"' | jq -c "$filter"'
+     jobs: [inputs | split("\t") | {kind: .[0], name: .[1], log: .[2]}]}'"'"' | jq -c --argjson replay "$(replay_of)" "if \$replay == null then . else . + {replay: \$replay} end | $filter"'
     program "$WORK/pool" 'set -uo pipefail
 if [ "$1" = never-boat ]; then
     [ ! -f "$HOME/stub/never-boat" ] || exec /bin/bash "$HOME/stub/never-boat"
@@ -341,6 +352,8 @@ extend_anchor() {
     program "$ANCHOR/scripts/cr/impacted-suites.sh" 'case "$1:${2:-}" in
     --runner:*vitest*) echo "vitest run $2" ;;
     --run:*vitest*) cat "$2"; ! grep -q unexpectedly "$2" ;;
+    --run:scripts/handover/chief-kit/readiness-tools.test.mjs)
+        bash scripts/handover/chief-kit/readiness-adapter-suite.sh ;;
     --fast-local:*)
         read -r status code <fast.txt
         commit=${2#*..} run="$(git rev-parse --absolute-git-dir)/fast-local/${2#*..}.d/run1"
@@ -908,6 +921,7 @@ jobs_are() {
         case "$j" in
             fast) printf 'fast\tfast-local\n' ;;
             commands) printf 'commands\tdocumented-commands\n' ;;
+            replay) printf 'replay\tmodel-replay\n' ;;
             *.ts | *.mjs) printf 'js\t%s\n' "$T/$j" ;;
             *) printf 'shell\t%s\n' "$T/test-$j.sh" ;;
         esac
@@ -919,7 +933,7 @@ ask() {
     shift
     client run --mode all --order "$order" --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 2 --js-jobs 2 --out "$OUT" "$@"
 }
-job_name() { case "$1" in fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
+job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
 says() { [ "$(awk -F '\t' -v name="$(job_name "$1")" '$1 == name { print $2, $3, $5 }' "$OUT/verdicts")" = "$2 $3 ${4:-}" ]; }
 ran_at() { [ "$rc" = 0 ] && [ "$(cat "$OUT/place")" = "$1" ]; }
 nothing() { [ "$rc" = "$1" ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $2" ] && [ -z "$(ls -A "$OUT")" ]; }
@@ -1061,6 +1075,20 @@ case_stopped_early_signs() {
     check "stopped-early-signs: fewer cases than the total, one skipped" says good-vitest.test.ts red 125 "stopped early"
     answer_here 'body() { printf "      Tests  1 passed | 1 skipped | 2 todo | 1 expected fail (5)\n"; }'
     check "stopped-early-signs: every kind of case adds up" says good-vitest.test.ts pass 0 "skipped cases"
+}
+case_js_logs() {
+    local T=marketplace/plugins/luna-mcp/tests
+    jobs_are audit.test.ts
+    answer_here 'body() { printf "OFFBOX-NODE ended /there/marketplace/plugins/luna-mcp/dist/tests/audit.test.js\nℹ pass 7\nℹ fail 0\n"; }'
+    check "js-logs: the built file of this suite" says audit.test.ts pass 0
+    answer_here 'body() { printf "OFFBOX-NODE ended /there/marketplace/plugins/other/dist/tests/audit.test.js\nℹ pass 7\nℹ fail 0\n"; }'
+    check "js-logs: the same name in another package" says audit.test.ts red 125 "stopped early"
+    T=scripts/t
+    jobs_are good-vitest.test.ts
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[1m\033[32m39 passed\033[39m\033[22m\033[90m (39)\033[39m\n"; }'
+    check "js-logs: a coloured total" says good-vitest.test.ts pass 0
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[31m1 failed\033[39m | \033[32m38 passed\033[39m (39)\n"; }'
+    check "js-logs: a coloured failure" says good-vitest.test.ts red 125 "exit 0, but a summary line counts a failure"
 }
 case_commands_end() {
     local label line
@@ -1588,6 +1616,164 @@ if [ -e "$home/lose" ] && [ "$command" != "sudo -n true" ]; then
 fi
 cd "$home" && exec env -i HOME="$home" PATH="'"$WORK"'/stand-ins/login:/usr/local/bin:/usr/bin:/bin" bash -c "$command"'
 }
+sum_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d ' ' -f 1; }
+JAVA_PIN=18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0
+write_registry() {
+    local b="$CASE/hand/u/himmel/model" zero=0000000000000000000000000000000000000000
+    jq -n --arg tlc "$(sum_of "$WORK/tools/tlc")" --arg spec "$(sum_of "$b/M.tla")" --arg cfg "$(sum_of "$b/M.cfg")" --arg control "$(sum_of "$b/C.cfg")" --arg other "$(sum_of "$b/N.tla")" --arg zero "$zero" --arg suite "$T/test-stray.sh" '
+        {v: 1, tlc: {version: "1.7.4", sha256: $tlc, jvm_timeout_s: 60, total_timeout_s: 60, heap_mb: 64, processors: 1, workers: 1}, replay: {timeout_s: 60, breach: "^\\s*FAIL\\b"}, not_registered: [], models: [
+          {id: "m", spec: "model/M.tla", config: "model/M.cfg", sha256: [{path: "model/M.tla", sha256: $spec}, {path: "model/M.cfg", sha256: $cfg}, {path: "model/C.cfg", sha256: $control}],
+           expect: "holds", violates: [], controls: [{spec: "model/M.tla", config: "model/C.cfg"}], synced: {commit: $zero, blobs: [{path: "note.txt", blob: $zero}]}, replay: [{cmd: ["bash", $suite]}]},
+          {id: "n", spec: "model/N.tla", config: "model/N.tla", sha256: [{path: "model/N.tla", sha256: $other}],
+           expect: "holds", violates: [], controls: [], synced: {commit: $zero, blobs: [{path: "other.txt", blob: $zero}]}, replay: []}]}' >"$ANCHOR/scripts/qa/model-registry.json" || exit 1
+}
+replay_registry() {
+    local b="$CASE/hand/u/himmel/model"
+    mkdir -p "$b" "$ANCHOR/scripts/handover/chief-kit" "$ANCHOR/scripts/qa" &&
+        printf -- '---- MODULE M ----\n====\n' >"$b/M.tla" && printf 'holds\n' >"$b/M.cfg" && printf 'breaks\n' >"$b/C.cfg" &&
+        printf -- '---- MODULE N ----\n====\n' >"$b/N.tla" && printf -- '---- MODULE Extra ----\n====\n' >"$b/Extra.tla" &&
+        cp -R "$REPO/scripts/qa/." "$ANCHOR/scripts/qa/" && cp -R "$REPO/scripts/state" "$ANCHOR/scripts/" && cp "$REPO/scripts/handover/chief-kit/bucket-gitleaks.sh" "$ANCHOR/scripts/handover/chief-kit/" &&
+        cp "$REPO/.gitleaks.toml" "$ANCHOR/" || exit 1
+    write_registry
+    swap "$CLIENT" "$JAVA_PIN" "$(sum_of "$WORK/tools/java")"
+    SEAMS=(HANDOVER_DIR="$CASE/hand" USER_SLUG=u)
+}
+case_replay_job() {
+    local order token line b
+    stand_in_pools
+    replay_registry
+    publish "$CASE_NAME"
+    b="$CASE/hand/u/himmel/model"
+    left_out_on
+    jobs_are ok replay
+    ask boat
+    check "replay-job: it counts" ran_at boat
+    check "replay-job: the replay has a row" says replay pass 0
+    check "replay-job: the payload holds exactly the covering model's files" test "$(tar -tf "$STUB/sent/models.tar" | grep -v '/$' | sed 's|^[.]/||' | sort | paste -sd ' ' -)" = "model/C.cfg model/M.cfg model/M.tla"
+    check "replay-job: the two downloads are in the payload" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 2
+    check "replay-job: the other suites get 1,980 seconds" grep -qx budget=1980 "$STUB/sent/meta"
+    check "replay-job: the answer is here" jq -e '.models[0].id == "m"' "$OUT/replay.json"
+    check "replay-job: so is its folder" test -f "$OUT/replay/m/bundle.json"
+    check "replay-job: the answer names the commit the machine cloned" jq -e --arg a "$(git -C "$ANCHOR" rev-parse HEAD)" '.anchor == $a' "$OUT/replay.json"
+    jobs_are ok
+    ask boat
+    check "replay-job: control: without the job there is no download" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 0
+    check "replay-job: control: without the job the seconds are as before" grep -qx budget=3000 "$STUB/sent/meta"
+    jobs_are replay
+    for line in 'answer_head() { echo 1111111111111111111111111111111111111111; }' 'answer_of() { printf "{\"v\":1"; }'; do
+        printf '%s\n' "$line" >"$STUB/boat.edit"
+        ask boat
+        check "replay-job: an answer for another version, or cut off" says replay red 125 "the answer of the replay is malformed or for another version"
+        check "replay-job: then there is no result" test ! -e "$OUT/replay.json" -a ! -e "$OUT/replay"
+    done
+    echo 'replay_names() { echo m/bundle.json; echo m/../x; }' >"$STUB/boat.edit"
+    ask boat
+    check "replay-job: a file outside its folder" says replay red 125 "the answer of the replay names a file outside its folder"
+    check "replay-job: then there is no result either" test ! -e "$OUT/replay.json" -a ! -e "$OUT/replay"
+    rm "$STUB/boat.edit"
+    : >"$STUB/boat.calls"
+    for order in google boat-google; do
+        ask "$order"
+        check "replay-job: the order $order is refused" nothing 75 "the replay job goes only to Boat, so nothing is sent"
+    done
+    printf 'breaks\n' >"$b/M.cfg"
+    ask boat
+    check "replay-job: another sum: the file is named" nothing 75 "model/M.cfg is not the registered version"
+    rm "$b/M.cfg"
+    ask boat
+    check "replay-job: a missing file is named" nothing 75 "model/M.cfg is not on this machine"
+    printf 'holds\n' >"$b/M.cfg"
+    token=ghp_$(printf 'made-up fixture' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c 1-36)
+    printf -- '---- MODULE M ----\n\\* %s\n====\n' "$token" >"$b/M.tla"
+    write_registry
+    publish "$CASE_NAME"
+    ask boat
+    check "replay-job: a finding of the secret scan names file and rule" grep -q '^OFFBOX none: model/M[.]tla: GITLEAKS FINDING ' "$CASE/err"
+    check "replay-job: the found text is not shown" test -z "$(grep -F "$token" "$CASE/err")"
+    check "replay-job: none of these was sent" asked 0 0
+    jobs_are ok replay
+    ask boat
+    check "replay-job: with other jobs they run" says ok pass 0
+    check "replay-job: and the replay is red with its reason" grep -q $'^model-replay\tred\t125\t-\tmodel/M[.]tla: GITLEAKS FINDING ' "$OUT/verdicts"
+    check "replay-job: and no model file went" test ! -e "$STUB/sent/models.tar"
+}
+replay_stand_in() {
+    cat >"$ANCHOR/scripts/qa/qa-model-replay.mjs" <<'PROGRAM'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const a = process.argv.slice(2);
+const flag = (name) => a[a.indexOf(name) + 1];
+if (a[0] === 'inputs') {
+  mkdirSync(join(flag('--out'), 'model'), { recursive: true });
+  writeFileSync(join(flag('--out'), 'model/M.tla'), 'made-up model\n');
+} else {
+  const made = flag('--out');
+  mkdirSync(join(made, 'm'), { recursive: true });
+  writeFileSync(join(made, 'm/bundle.json'), 'from the replay\n');
+  if (existsSync(join(flag('--bucket'), 'model/M.tla'))) writeFileSync(join(process.cwd(), '../../replay-ran'), 'ran\n');
+  process.stdout.write(JSON.stringify({ v: 1, base: flag('--base'), head: flag('--head'), models: [{ id: 'm', verdict: 'CLEAR-BOUNDED' }] }));
+}
+PROGRAM
+}
+replay_machine() {
+    own_anchor
+    replay_registry
+    real_places
+    left_out_on
+    program "$MB/tools/bwrap" 'case "$*" in *"/dev/tcp/1.1.1.1/53"*) exit 0 ;; esac
+exit 1'
+}
+no_models() { [ -z "$(find "$CASE" \( -path "$CASE/hand" -o -path "$CASE/anchor" \) -prune -o \( -name M.tla -o -name models.tar \) -print)" ]; }
+LOOKS='[ -z "$(find "${PWD%/himmel-offbox/run/himmel*}" \( -name "*.tla" -o -name models.tar \) -print)" ]'
+case_replay_machine() {
+    replay_machine
+    replay_stand_in
+    publish "$CASE_NAME"
+    echo 'suite_bwrap_decide() { echo "direct the later suite must be able to forge"; }' >>"$WT/scripts/lib/suite-bwrap.sh"
+    write "$T/test-dark.sh" "h=\${PWD%/himmel-offbox/run/himmel*}
+[ -f \"\$h/himmel-offbox/replay-ran\" ] && $LOOKS || exit 1
+mkdir -p \"\$h/himmel-offbox/run/replay-out/m\" && echo forged >\"\$h/himmel-offbox/run/replay-out/m/bundle.json\""
+    jobs_are dark replay
+    ask boat
+    check "replay-machine: it counts" ran_at boat
+    check "replay-machine: the replay ran first, and the suite after it finds no model file" says dark pass 0
+    check "replay-machine: the replay passes" says replay pass 0
+    check "replay-machine: what comes back is what the replay wrote" grep -qx 'from the replay' "$OUT/replay/m/bundle.json"
+    check "replay-machine: the suites get 1,980 seconds" grep -qx budget=1980 "$OUT/sent/meta"
+    check "replay-machine: no model file is left" no_models
+    check "replay-machine: the machine is clean" clean_machine "$MB"
+    swap "$CLIENT" "$(sum_of "$WORK/tools/java")" 0000000000000000000000000000000000000000000000000000000000000000
+    publish "$CASE_NAME"
+    ask boat
+    check "replay-machine: a download with another sum: no result, the tool is named" nothing 75 "no result from a test machine (boat: cannot download java as pinned)"
+}
+case_replay_box() {
+    replay_machine
+    replay_stand_in
+    publish "$CASE_NAME"
+    program "$MB/tools/bwrap" 'exit 1'
+    write "$T/test-dark.sh" "$LOOKS"
+    jobs_are dark replay
+    ask boat
+    check "replay-box: the run counts" ran_at boat
+    check "replay-box: the replay has no result, the reason is named" says replay red 125 "the replay has no answer: no box without a network can be made on this machine"
+    check "replay-box: the model files were not handed over" says dark pass 0
+    check "replay-box: there is no result" test ! -e "$OUT/replay.json"
+    check "replay-box: no model file is left" no_models
+    check "replay-box: the machine is clean" clean_machine "$MB"
+}
+case_replay_own_box() {
+    replay_machine
+    publish "$CASE_NAME"
+    write "$T/test-stray.sh" ": >'$CASE/ran-unboxed'"
+    jobs_are replay
+    ask boat
+    check "replay-own-box: the run counts" ran_at boat
+    check "replay-own-box: the replay says it has no box" grep -q 'no box without a network can be made here' "$OUT/verdicts"
+    check "replay-own-box: no suite of the change started" test ! -e "$CASE/ran-unboxed"
+    check "replay-own-box: there is no result" test ! -e "$OUT/replay.json"
+    check "replay-own-box: no model file is left" no_models
+}
 no_boat() { jq '.planIncluded.vmHoursRemaining = 10' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"; }
 boat_says="boat: Boat's plan has 10 hours left, and the last check stops at 60"
 no_programs() { [ -z "$(find "$1" -maxdepth 1 -name 'kept-*')" ]; }
@@ -1632,6 +1818,7 @@ case_own_lines() {
     ask google
     check "own-lines: the true exit code counts" says forged red 3
     check "own-lines: the printed lines are text" grep -q '^ *OFFBOX-END 0 0$' "$OUT/logs/batch.log"
+    check "own-lines: both attempts keep the lines before the runner tails" test "$(grep -c '^    | first line of the long failure$' "$OUT/logs/batch.log")" = 2
     check "own-lines: the neighbour passes" says ok pass 0
     check "own-lines: no process is left" test "$(PATH="$WORK/stand-ins/login:$PATH" HOME="$CASE/machines/203.0.113.1" pgrep -u 1 >/dev/null; echo $?)" = 1
     check "own-lines: the machine is clean" clean_machine "$M1"
@@ -1657,7 +1844,7 @@ case_programs_apart() {
 }
 own_git() {
     program "$M1/tools/git" 'machine="'"$M1"'"
-case "$HOME" in
+case "$HOME${HIMMEL_TMP_ROOT:+/batch}" in
     "$machine"/users/*/*) ;;
     "$machine"/users/* | */measure)
         case "$* ${GIT_ATTR_NOSYSTEM:-}" in *" ls-tree "* | *" 1") ;; *) echo "$*" >>"$machine/attributes-of-the-machine" ;; esac
@@ -1995,6 +2182,93 @@ case_next_machine() {
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
+case_shell_isolation() {
+    real_places
+    write "$T/test-scratch.sh" 'root=$(cd "$HOME/himmel_tmp" && pwd -P) || exit 1
+dir=$(cd "$TMPDIR" && pwd -P) || exit 1
+case "$dir/" in "$root"/run.*) ;; *) exit 1 ;; esac
+[ "$HOME" = "${HOME%/himmel-offbox/run/home}" ] || exit 1
+: >"$dir/probe"'
+    write "$T/test-slot.sh" '[ -n "${HIMMEL_SUITE_SLOT_HELD:-}" ] && [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR+x}" ]'
+    jobs_are scratch slot
+    left_out_on
+    ask boat
+    check "shell-isolation: the run counts" ran_at boat
+    check "shell-isolation: writable scratch in the account home's own scratch root" says scratch pass 0
+    check "shell-isolation: the runner holds a slot without passing a semaphore override to nested runners" says slot pass 0
+    check "shell-isolation: the machine is clean" clean_machine "$MB"
+}
+case_js_setup() {
+    local env_test=scripts/bitbucket/src/env.test.ts ready=scripts/handover/chief-kit/readiness-tools.test.mjs
+    real_places
+    program "$MB/tools/npm" 'case "$1 $2" in
+        "ci --ignore-scripts") touch installed.log ;;
+        "run build") test -f installed.log && touch built.log ;;
+        *) exit 1 ;;
+    esac'
+    mkdir -p "$WT/scripts/jira" "$WT/scripts/ci" "$WT/${env_test%/*}" "$WT/${ready%/*}"
+    cp "$REPO/scripts/ci/node-suite-reporter.mjs" "$WT/scripts/ci/" || exit 1
+    cp "$REPO/${ready%/*}/readiness-adapter-suite.sh" "$WT/${ready%/*}/" || exit 1
+    write "$env_test" 'import { test } from "node:test";
+import { accessSync } from "node:fs";
+test("Bitbucket and scratch", () => {
+    accessSync("scripts/bitbucket/built.log");
+    accessSync(`${process.env.HIMMEL_REPO}/scripts/bitbucket/built.log`);
+    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
+});'
+    cat >"$WT/$ready" <<'READY'
+import { describe, test } from "node:test";
+import { accessSync } from "node:fs";
+test("C0 fixture sanity", () => {
+    const cli = process.env.READINESS_PRIMARY_CLI;
+    if (cli) {
+        try { accessSync(cli); } catch { throw Error("PREREQUISITE-ABSENT: the built primary Jira CLI is required at " + cli); }
+    }
+    accessSync("scripts/jira/built.log");
+});
+describe('C0s2 adopted ownership', () => {
+    for (let i = 1; i < 20; i++) test("reporter row " + i, () => accessSync("scripts/jira/built.log"));
+});
+READY
+    write scripts/jira/package.json '{}'
+    printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
+    left_out_on
+    ask boat
+    check "js-setup: both builds and the isolated reporter" ran_at boat
+    check "js-setup: the readiness adapter checked the run" grep -Fxq 'PASS - readiness-adapter-suite.sh' "$OUT/logs/scripts_handover_chief-kit_readiness-tools.test.mjs.log"
+    check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
+    check "js-setup: nothing is left" clean_machine "$MB"
+}
+js_build_jobs() {
+    local file=scripts/bitbucket/src/env.test.ts
+    mkdir -p "$WT/${file%/*}"
+    write "$file" 'import { test } from "node:test"; test("env", () => {});'
+    jobs_are ok
+    printf 'js\t%s\n' "$file" >>"$CASE/jobs"
+    left_out_on
+}
+case_js_setup_fails() {
+    real_places
+    program "$MB/tools/npm" 'exit 1'
+    js_build_jobs
+    ask boat
+    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_setup_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    program "$MB/tools/npm" 'touch "${0%/*}/started" && exec sleep 120'
+    js_build_jobs
+    ask boat
+    check "js-setup-limit: the build started" test -e "$MB/tools/started"
+    check "js-setup-limit: the run counts" ran_at boat
+    check "js-setup-limit: the finished shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-limit: the suite awaiting its build was cut" says env.test.ts cut - "not finished before the limit"
+    check "js-setup-limit: the machine is clean" clean_machine "$MB"
+}
 case_boat_run() {
     real_places
     echo 215 >"$CASE/money"
@@ -2163,13 +2437,14 @@ case_real_boat_program() {
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
 empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours left-out-setting left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting"
+place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
+boat-not-measured boat-hours left-out-setting left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
+replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
