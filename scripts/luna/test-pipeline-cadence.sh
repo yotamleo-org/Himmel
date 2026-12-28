@@ -113,19 +113,12 @@ build_hook_sandbox() {
     printf '%s' "$sb/scripts/luna/pipeline-cadence.sh"
 }
 
-TMP_ROOT=$(mktemp -d)
+TMP_ROOT=$(mktemp -d) || { echo "cannot make a scratch folder" >&2; exit 1; }
 export HOME="$TMP_ROOT/home"
-export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
-DEFAULT_JOBS="$HOME/.himmel/state/jobs"
-mkdir -p "$DEFAULT_JOBS"
-echo '{}' > "$DEFAULT_JOBS/pipeline-harvest.json"
-touch -t 200001010000 "$DEFAULT_JOBS/pipeline-harvest.json"
-default_jobs_snapshot() {
-    find "$DEFAULT_JOBS" -type f | LC_ALL=C sort | while IFS= read -r f; do
-        printf '%s %s\n' "$f" "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")"  # gnu-ok: BSD stat -f is paired on the same line
-    done
-}
-DEFAULT_JOBS_BEFORE=$(default_jobs_snapshot)
+mkdir -p "$HOME"
+export HIMMEL_STATE_DIR="$TMP_ROOT/state"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+unset HIMMEL_JOBS_DIR HIMMEL_CLAUDE_TOKEN_FILE CADENCE_ALERT_STREAK_DIR
 export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
@@ -140,6 +133,8 @@ printf 'process.exit(3);\n' > "$TMP_ROOT/route-fail.mjs"
 export PIPELINE_ROUTE_MJS="$TMP_ROOT/route-ok.mjs"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP_ROOT/bin/claude"
 chmod +x "$TMP_ROOT/bin/claude"
+printf '#!/bin/sh\necho "no crontab for fakeuser" >&2\nexit 1\n' > "$TMP_ROOT/bin/crontab"
+chmod +x "$TMP_ROOT/bin/crontab"
 export PATH="$TMP_ROOT/bin:$PATH"
 
 FAKE_WSCRIPT="$TMP_ROOT/wscript-fake.exe"
@@ -154,6 +149,16 @@ export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
 export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
+DEFAULT_JOBS="$HOME/.himmel/state/jobs"
+mkdir -p "$DEFAULT_JOBS"
+echo '{}' > "$DEFAULT_JOBS/pipeline-harvest.json"
+touch -t 200001010000 "$DEFAULT_JOBS/pipeline-harvest.json"
+default_jobs_snapshot() {
+    find "$DEFAULT_JOBS" -type f | LC_ALL=C sort | while IFS= read -r f; do
+        printf '%s %s\n' "$f" "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")"  # gnu-ok: BSD stat -f is paired on the same line
+    done
+}
+DEFAULT_JOBS_BEFORE=$(default_jobs_snapshot)
 export CADENCE_ALERT_FILE="$TMP_ROOT/cadence-alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$TMP_ROOT/cadence-alert-sent"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP_ROOT/send-failed-mark"
@@ -413,6 +418,21 @@ fi
 assert_contains "harvest runner stamps the format version" "# himmel-cadence-runner-format: $FMT" "$harvest_sh"
 assert_contains "synth runner stamps the format version"   "# himmel-cadence-runner-format: $FMT" "$synth_sh"
 assert_contains "health runner stamps the format version"  "# himmel-cadence-runner-format: $FMT" "$health_sh"
+ENV_LINE='export BASH_DEFAULT_TIMEOUT_MS=600000 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1'
+for what in harvest synth health; do
+    body_var="${what}_sh"
+    body="${!body_var}"
+    env_count=$(grep -cxF -- "$ENV_LINE" <<< "$body" || true)
+    assert_rc "$what runner sets both Claude settings exactly once" 1 "$env_count"
+    env_at=$(grep -nxF -- "$ENV_LINE" <<< "$body" | cut -d: -f1 || true)
+    call_at=$(grep -nF -m1 -- '--permission-mode' <<< "$body" | cut -d: -f1 || true)
+    if [ -n "$env_at" ] && [ -n "$call_at" ] && [ "$env_at" -lt "$call_at" ]; then
+        pass "$what runner sets both Claude settings before the claude call"
+    else
+        fail "$what runner does not set both Claude settings before the claude call" "settings line: $env_at, claude line: $call_at"
+    fi
+done
+assert_not_contains "fetch-health runner sets no Claude background setting" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "$fetch_health_sh"
 assert_contains "harvest runner restores arm-time PATH snapshot" '; export PATH' "$harvest_sh"
 assert_contains "synth runner restores arm-time PATH snapshot"   '; export PATH' "$synth_sh"
 assert_contains "health runner restores arm-time PATH snapshot"  '; export PATH' "$health_sh"
@@ -1008,6 +1028,8 @@ cat >>"$TMP_ROOT/bin-rec/claude" <<'STUB'
     echo "argc=$#"
     for a in "$@"; do printf 'arg=%s\n' "$a"; done
     printf 'cwd=%s\n' "$(pwd)"
+    printf 'timeout=%s\n' "${BASH_DEFAULT_TIMEOUT_MS:-unset}"
+    printf 'background-off=%s\n' "${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS:-unset}"
 } > "$REC"
 echo "claude-stub-ran"
 # A completed worker ends with the bare marker; the blocked-worker
@@ -1022,6 +1044,7 @@ exit "${FETCH_HEALTH_STUB_RC:-0}"
 STUB
 chmod +x "$TMP_ROOT/bin-rec/python3"
 BIN_REC_POSIX="$TMP_ROOT/bin-rec"
+unset BASH_DEFAULT_TIMEOUT_MS CLAUDE_CODE_DISABLE_BACKGROUND_TASKS
 env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" \
     PIPELINE_BAT_DIR="$FIRE_DIR" PATH="$BIN_REC_POSIX:$PATH" \
     bash "$SCRIPT" arm --vault "$FIRE_VAULT" >/dev/null
@@ -1069,6 +1092,8 @@ assert_contains "chained prompt intact as a SINGLE argv" \
     "arg=Run /synthesize-clips to completion, then run /archive-clips." "$recdata"
 expected_cwd=$(cd "$FIRE_VAULT" && pwd)
 assert_contains "runner cd'd into the (hostile) vault" "cwd=$expected_cwd" "$recdata"
+assert_contains "the fired runner hands claude the 10 minute Bash time limit" "timeout=600000" "$recdata"
+assert_contains "the fired runner hands claude background tasks switched off" "background-off=1" "$recdata"
 echo "RUN1-SENTINEL" >> "$FIRE_DIR/pipeline-synthesize.log"
 sh "$FIRE_DIR/pipeline-synthesize.sh"
 prev=$(cat "$FIRE_DIR/pipeline-synthesize.log.prev" 2>/dev/null || echo MISSING)
@@ -1722,7 +1747,7 @@ run_fda linux-gnu disarm >/dev/null 2>&1
 echo "TEST: job status stays out of the default folder"
 assert_rc "default job status folder is unchanged (files and times)" "$DEFAULT_JOBS_BEFORE" "$(default_jobs_snapshot)"
 for _job in pipeline-harvest pipeline-synthesize pipeline-health; do
-    assert_contains "$_job: the fired runner wrote its status into the suite's folder" "\"job\": \"$_job\"" "$(cat "$HIMMEL_JOBS_DIR/$_job.json" 2>/dev/null || echo MISSING)"
+    assert_contains "$_job: the fired runner wrote its status into the suite's folder" "\"job\": \"$_job\"" "$(cat "$TMP_ROOT/jobs/$_job.json" 2>/dev/null || echo MISSING)"
 done
 
 summary

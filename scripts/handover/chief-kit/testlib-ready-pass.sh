@@ -150,6 +150,25 @@ ready_pass_origin() {
     git -C "$repo" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
 }
 
+ready_pass_merge_main() {
+    local repo="$1" gd mtip blob tree
+    gd=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir) || return 1
+    mtip=$(git -C "$repo" rev-parse --verify refs/remotes/origin/main) || return 1
+    blob=$(printf '%s\n' "$mtip" | git -C "$repo" hash-object -w --stdin) || return 1
+    rm -f "$gd/ready-pass-index"
+    GIT_INDEX_FILE="$gd/ready-pass-index" git -C "$repo" read-tree "$mtip" || return 1
+    GIT_INDEX_FILE="$gd/ready-pass-index" git -C "$repo" update-index --add --cacheinfo "100644,$blob,docs/main-${mtip:0:12}.md" || return 1
+    tree=$(GIT_INDEX_FILE="$gd/ready-pass-index" git -C "$repo" write-tree) || return 1
+    rm -f "$gd/ready-pass-index"
+    mtip=$(git -C "$repo" -c user.name=t -c user.email=t@example.com commit-tree -p "$mtip" -m "chore: main moves on" "$tree") || return 1
+    git -C "$repo" update-ref refs/remotes/origin/main "$mtip" || return 1
+    case "$(git -C "$repo" remote get-url origin)" in
+        */ready-pass-origin.git) git -C "$repo" push -q origin "$mtip:refs/heads/main" || return 1 ;;
+    esac
+    git -C "$repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false merge -q --no-ff --no-edit "$mtip" >/dev/null || return 1
+    git -C "$repo" rev-parse HEAD
+}
+
 ready_pass_repo() {
     local repo="$1" label="${2:-head}" base blob rows tree key=HIMMEL
     ready_pass_origin "$repo" || return 1

@@ -23,8 +23,8 @@ import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
-import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { procRootOf, readFleet, splitFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { journalStream, resolveJournal } from "./agui/sse";
+import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
@@ -716,9 +716,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return found;
   };
   const fleetPaths = async (fleet: Fleet): Promise<string[]> => {
-    const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env), bus = busRootOf(env, home);
+    const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env);
     const dirs = [join(home, ".claude", "sessions")];
-    const paths = [...dirs, ...(store ? [store] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
+    const paths = [...dirs, ...(store ? [store] : [])];
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
@@ -754,19 +754,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   type Served = { from: unknown; redaction: string; body: string; etag: string };
   const fleetServed = new Map<string, Served>();
-  async function fleetRoute(req: Request, part: "rows" | "edges"): Promise<Response> {
+  async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
-    const from = part === "rows" ? fleet : fleet.edges, key = `${part}\0${url.search}`;
+    const key = url.search;
     let hit = fleetServed.get(key);
-    if (!hit || hit.from !== from || hit.redaction !== redaction()) {
-      const split = splitFleet(fleet);
-      const body = maskLiterals(JSON.stringify(part === "rows" ? split.rows : { edges: split.edges }));
-      hit = remember(fleetServed, key, { from, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+    if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
+      const body = maskLiterals(JSON.stringify(fleet));
+      hit = remember(fleetServed, key, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
     }
     const { etag, body } = hit;
     const res = cached(req, etag, () => body);
-    if (part === "rows") res.headers.set("x-himmel-age-ms", String(now() - asOf));
+    res.headers.set("x-himmel-age-ms", String(now() - asOf));
     return res;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
@@ -908,7 +907,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
         let t3At: number | undefined;
-        const t3Tree = async () => existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
+        const t3Tree = async () => !t3StoreAbsent(env) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
         const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);
@@ -1013,9 +1012,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mirror = Object.fromEntries(["HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY"].filter((k) => benv[k]).map((k) => [k, benv[k]]));
         return json(redactOut(await readBoardExtras({ ...handover, ...mirror }, undefined, new URL(req.url).searchParams.get("v") || undefined)));
       }
-      if (path === "/api/agui/fleet" || path === "/api/agui/fleet-edges") {
+      if (path === "/api/agui/fleet") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return fleetRoute(req, path === "/api/agui/fleet" ? "rows" : "edges");
+        return fleetRoute(req);
       }
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1042,7 +1041,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const body = guardStream(journalStream(found.path, {
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
           redact: (v) => redactOut(v),
-          busRoot: busRootOf(env, env.HOME || homedir()),
           onClose: () => { active--; if (deferred && active === 0) { deferred = false; bump(); } },
         }));
         return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
