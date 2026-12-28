@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: block-chokepoint-env-prefix no longer refuses a loop that reads plain-named lines beside a scripts glob (it named the word read and no chokepoint), while an env-clearing detached launch and a read into an upper-case name still deny.
 # not-shown: the other generic trigger words (export, eval, printf) beside a scripts glob, which still deny; the full 1862-row hook suite, run separately
-# mutate: scripts/hooks/block-chokepoint-env-prefix.sh::elif .prog == "read" then $hard == "0" and ((.redirs // []) | length == 0)
+# mutate: scripts/hooks/block-chokepoint-env-prefix.sh::and ((.via // []) | all(.[]; . != "env" and . != "exec"))
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
