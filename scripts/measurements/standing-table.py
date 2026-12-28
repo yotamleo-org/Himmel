@@ -3,6 +3,7 @@
 
   standing-table.py collect  --state DIR --since D --until D --repo-dir R (--repo OWNER/NAME | --fixture DIR)
                              [--call-cap N] [--allow-gap]
+                             (exit 4: the state is written, some runs are not read yet)
   standing-table.py table    --state DIR [--repo-dir R] [--ledger FILE] [--out FILE]
   standing-table.py regret   --cuts FILE (--fixes FILE | --repo OWNER/NAME) [--repo-dir R] [--bug-keys FILE]
   standing-table.py local-reds [--ledger FILE] [--days N] [--now ISO] [--repo-dir R]
@@ -16,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 FAILING = ("failure", "timed_out")
 UNRESOLVED = ("no-next-push", "compare-failed")
@@ -28,6 +30,11 @@ JSPAT = re.compile(r"\.(test|spec)\.(ts|tsx|mts|mjs|js|jsx|cjs)$")
 PYPAT = re.compile(r"(^|/)(test_[^/]*\.py|test-[^/]*\.py|[^/]*_test\.py)$")
 SHPAT = re.compile(r"(^|/)test-[^/]*\.sh$")
 SKIP_DIRS = ("/node_modules/", "/vendor/", "/fixtures/")
+RETRY_WAIT = float(os.environ.get("STANDING_TABLE_RETRY_WAIT", "5"))
+
+
+class Unread(Exception):
+    """A GitHub read that did not come through tonight; a later collect reads what it belongs to."""
 
 
 def ptime(s):
@@ -44,24 +51,34 @@ class GhSource:
 
     def __init__(self, repo, call_cap):
         self.repo, self.cap, self.calls = repo, call_cap, 0
+        self.limit = call_cap
         self._memo = {}
 
     def _get(self, endpoint, raw=False):
         if endpoint in self._memo:
             return self._memo[endpoint]
-        if self.calls >= self.cap:
-            die("call cap %d reached; nothing was written" % self.cap, 3)
-        self.calls += 1
-        p = subprocess.run(["gh", "api", "--allow-escape-sequences", endpoint], capture_output=True, text=True)
-        if p.returncode == 0:
-            res = p.stdout if raw else json.loads(p.stdout)
-        else:
+        for wait in (RETRY_WAIT, RETRY_WAIT * 4, None):
+            if self.calls >= self.limit:
+                raise Unread("call cap %d reached" % self.cap)
+            self.calls += 1
+            p = subprocess.run(["gh", "api", "--allow-escape-sequences", endpoint], capture_output=True, text=True)
+            if p.returncode == 0:
+                res = p.stdout if raw else json.loads(p.stdout)
+                break
             m = re.search(r"HTTP (\d{3})", p.stderr + p.stdout)
             code = int(m.group(1)) if m else 0
             if code in (404, 410, 422):
                 res = None
-            else:
-                die("gh api failed (%s): %s" % (endpoint, (p.stderr or p.stdout)[:160].replace("\n", " ")), 3)
+                break
+            said = "gh api failed (%s): %s" % (endpoint, (p.stderr or p.stdout)[:160].replace("\n", " "))
+            if code in (403, 429) and "rate limit" in (p.stderr + p.stdout).lower():
+                self.cap = self.limit = self.calls
+                raise Unread(said)
+            if not 500 <= code < 600:
+                die(said, 3)
+            if wait is None:
+                raise Unread(said)
+            time.sleep(wait)
         self._memo[endpoint] = res
         return res
 
@@ -99,10 +116,10 @@ class GhSource:
         return [self._slim(r) for r in runs]
 
     def jobs(self, run_id):
-        base = "repos/%s/actions/runs/%d/jobs?per_page=100&filter=all" % (self.repo, run_id)
+        base = "repos/%s/actions/runs/%d/jobs?per_page=50&filter=all" % (self.repo, run_id)
         if self._get(base + "&page=1") is None:
             die("job list unavailable for run %d; nothing was written" % run_id, 3)
-        js = self._paged(base, "jobs", limit=5)
+        js = self._paged(base, "jobs", per=50, limit=10)
         return [dict(id=x["id"], name=x["name"], conclusion=x["conclusion"], attempt=x.get("run_attempt", 1),
                      url=x.get("html_url", "")) for x in js]
 
@@ -149,6 +166,8 @@ class GhSource:
 
 class FixtureSource:
     """The same reads from DIR/history.json, so a test needs no network."""
+
+    cap = limit = 0
 
     def __init__(self, path):
         with open(os.path.join(path, "history.json")) as f:
@@ -352,19 +371,22 @@ def occurrences(src, run, where, uni):
 
 
 def build_events(src, since, until, uni, seen, redo):
-    """-> (events, run_ids processed, stats). seen: ids already processed; redo: ids to process again."""
+    """-> (events, run_ids processed, unread, stats). seen: ids already processed; redo: ids to process again."""
     lo, hi = since + "T00:00:00Z", until + "T23:59:59Z"
     pr_runs, main_runs = {}, {}
     d, end = dt.date.fromisoformat(since), dt.date.fromisoformat(until)
-    while d <= end:
-        a = lo if d.isoformat() == since else d.isoformat() + "T00:00:00Z"
-        for r in src.list_runs("pull_request", a, d.isoformat() + "T23:59:59Z"):
-            pr_runs[r["id"]] = r
-        d += dt.timedelta(days=1)
-    for ev in ("schedule", "workflow_dispatch", "push"):
-        for r in src.list_runs(ev, lo, hi):
-            if r["branch"] == "main":
-                main_runs[r["id"]] = r
+    try:
+        while d <= end:
+            a = lo if d.isoformat() == since else d.isoformat() + "T00:00:00Z"
+            for r in src.list_runs("pull_request", a, d.isoformat() + "T23:59:59Z"):
+                pr_runs[r["id"]] = r
+            d += dt.timedelta(days=1)
+        for ev in ("schedule", "workflow_dispatch", "push"):
+            for r in src.list_runs(ev, lo, hi):
+                if r["branch"] == "main":
+                    main_runs[r["id"]] = r
+    except Unread as e:
+        die("the run list did not come through; nothing was written: %s" % e, 3)
 
     def wanted(r):
         if r["status"] != "completed":
@@ -373,13 +395,33 @@ def build_events(src, since, until, uni, seen, redo):
             return False
         return r["conclusion"] not in ("success", "skipped") or r["attempt"] > 1
 
-    todo_pr = [r for r in pr_runs.values() if wanted(r)]
-    todo_main = [r for r in main_runs.values() if wanted(r)]
-    occs = []
-    for r in todo_pr:
-        occs += occurrences(src, r, "pr", uni)
-    for r in todo_main:
-        occs += occurrences(src, r, "main", uni)
+    heads_todo = collections.OrderedDict()
+    for where, runs in (("pr", pr_runs), ("main", main_runs)):
+        for r in sorted((r for r in runs.values() if wanted(r)), key=lambda r: r["created"]):
+            heads_todo.setdefault((where, r["sha"] if where == "pr" else r["id"]), []).append(r)
+
+    def never_read_then_oldest(item):
+        runs = item[1]
+        return (all("%d.%d" % (r["id"], r["attempt"]) in seen for r in runs), runs[0]["created"])
+
+    occs, todo_pr, todo_main, unread, why = [], [], [], [], []
+    src.limit = src.cap * 2 // 3
+    for (where, _), runs in sorted(heads_todo.items(), key=never_read_then_oldest):
+        try:
+            got = []
+            for r in runs:
+                got += occurrences(src, r, where, uni)
+                if where == "pr":
+                    src.jobs(r["id"])
+                    if got and not any(x["pr"] for x in pr_runs.values() if x["branch"] == r["branch"]):
+                        src.branch_pr(r["branch"])
+        except Unread as e:
+            unread += runs
+            why.append(str(e))
+            continue
+        occs += got
+        (todo_pr if where == "pr" else todo_main).extend(runs)
+    src.limit = src.cap
 
     branch_pr = collections.defaultdict(set)
     for r in pr_runs.values():
@@ -464,14 +506,19 @@ def build_events(src, since, until, uni, seen, redo):
         pr = ev["pr"]
         key = pr if pr != "?" else "branch:" + str(pr_runs[ev["run_id"]]["branch"])
         final = None
-        if pr != "?":
-            ev["pr_merged"], final = src.pr_info(pr)
-        nxt = next_head(key, ev["head_sha"])
-        if nxt is None:
-            ev["outcome"] = "no-next-push"
-            continue
-        ev["next_sha"] = nxt
-        changed = src.compare(ev["head_sha"], nxt)
+        try:
+            if pr != "?":
+                ev["pr_merged"], final = src.pr_info(pr)
+            nxt = next_head(key, ev["head_sha"])
+            if nxt is None:
+                ev["outcome"] = "no-next-push"
+                continue
+            ev["next_sha"] = nxt
+            changed = src.compare(ev["head_sha"], nxt)
+        except Unread as e:
+            why.append(str(e))
+            unread.append(pr_runs[ev["run_id"]])
+            changed = None
         if changed is None:
             ev["outcome"] = "compare-failed"
             continue
@@ -483,9 +530,11 @@ def build_events(src, since, until, uni, seen, redo):
         te = sorted(f for f in own if uni.is_test_file(f))
         ev["own_nontest_files_changed"], ev["own_test_files_changed"] = len(nt), len(te)
         ev["outcome"] = "catch-candidate" if nt else ("test-only" if te else "main-red")
-    done = {"%d.%d" % (r["id"], r["attempt"]) for r in todo_pr + todo_main}
-    stats = dict(pr_runs=len(pr_runs), main_runs=len(main_runs))
-    return events, done, stats
+    missed = {"%d.%d" % (r["id"], r["attempt"]): r["created"][:10] for r in unread}
+    done = {"%d.%d" % (r["id"], r["attempt"]) for r in todo_pr + todo_main} - set(missed)
+    missed = {k: v for k, v in missed.items() if k not in seen}
+    stats = dict(pr_runs=len(pr_runs), main_runs=len(main_runs), why=why[0] if why else "left from an earlier night")
+    return events, done, missed, stats
 
 
 def event_key(ev):
@@ -562,9 +611,10 @@ def cmd_collect(a):
     seen = set(meta["seen"])
     redo = {e["run_id"] for e in old if e["outcome"] in UNRESOLVED}
     open_days = [e["created_at"][:10] for e in old if e["outcome"] in UNRESOLVED]
+    open_days += meta.get("unread", {}).values()
     floor = (dt.date.fromisoformat(a.until) - dt.timedelta(days=LOOKBACK_DAYS)).isoformat()
     since = min([a.since] + [d for d in open_days if d >= floor])
-    new, done, stats = build_events(src, since, a.until, uni, seen, redo)
+    new, done, missed, stats = build_events(src, since, a.until, uni, seen, redo)
     merged = merge_events(old, new)
     meta["since"] = min(x for x in (meta["since"], a.since) if x)
     meta["until"] = max(x for x in (meta["until"], a.until) if x)
@@ -572,10 +622,19 @@ def cmd_collect(a):
         meta["seen"][rid] = a.until
     cutoff = (dt.date.fromisoformat(a.until) - dt.timedelta(days=90)).isoformat()
     meta["seen"] = {k: v for k, v in meta["seen"].items() if v >= cutoff}
+    read_ids = {k.split(".")[0] for k in done}
+    unread = {k: v for k, v in dict(meta.get("unread", {}), **missed).items()
+              if k.split(".")[0] not in read_ids and v >= cutoff}
+    meta["unread"] = unread
     write_state(a.state, merged, meta)
     print("collect: %s..%s pr_runs=%d main_runs=%d runs_read=%d events_new=%d events_total=%d window=%s..%s"
           % (a.since, a.until, stats["pr_runs"], stats["main_runs"], len(done), len(new), len(merged),
              meta["since"], meta["until"]))
+    due = sum(1 for v in unread.values() if v >= floor)
+    if due:
+        print("standing-table: INCOMPLETE: %d runs are not read yet; the state is saved and the next collect reads them (%s)"
+              % (due, stats["why"]), file=sys.stderr)
+        return 4
     return 0
 
 
@@ -655,6 +714,10 @@ def cmd_table(a):
     days = (dt.date.fromisoformat(meta["until"]) - dt.date.fromisoformat(meta["since"])).days + 1
     lines = ["# recorded window %s..%s (%d days); always_green = in the tree and no catch candidate inside it"
              % (meta["since"], meta["until"], days), "\t".join(COLS)]
+    unread = meta.get("unread")
+    if unread:
+        lines[0] += "; INCOMPLETE: %d runs of ci.yml (%s..%s) are not read, so always_green is not proven" % (
+            len(unread), min(unread.values()), max(unread.values()))
     lines += ["\t".join(str(r[c]) for c in COLS) for r in rows]
     body = "\n".join(lines) + "\n"
     if a.out:

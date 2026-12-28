@@ -244,6 +244,9 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
   flake, main red, no next push) and merges it in. Run it daily with `--since` about 7 days back (a
   day already read costs list calls only); a `--since` past the recorded window is refused. A rerun of
   a run older than the read window, and a next push more than 21 days late, are not seen.
+  A call GitHub answers with a 5xx is tried three times. Runs that could not be read (that, the
+  call cap, or a rate limit) are left out, listed in the state and read by the next collect; it
+  then exits 4 and the table's first line says how many runs it is missing.
 - `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether
   it was never a catch candidate in the recorded window.
 - `regret --cuts FILE --repo OWNER/NAME` lists later `fix(` PRs that touch the product files a

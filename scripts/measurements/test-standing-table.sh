@@ -398,5 +398,78 @@ if [ "$s9_rc" -ne 0 ] || [ "$(printf '%s\n' "$s9_out" | grep -c '^\(ok\|bad\) ')
   bad "S9: the structured workflow checks did not all run (rc=$s9_rc; python3 with yaml and jq are required)"
 fi
 
+STUB="$TMP/stub"
+mkdir -p "$STUB/bin"
+cat > "$STUB/bin/gh" <<'SH'
+#!/usr/bin/env bash
+ep="${*: -1}"
+run() { printf '{"id":%s,"run_attempt":1,"head_branch":"b%s","head_sha":"S%s","pull_requests":[{"number":%s}],"status":"completed","conclusion":"failure","created_at":"2026-12-01T%s:00:00Z","updated_at":"2026-12-01T%s:30:00Z","event":"pull_request"}' "$1" "$1" "$1" "$1" "$2" "$2"; }
+case "$ep" in
+  */workflows/ci.yml/runs*event=pull_request*)
+    printf '{"total_count":2,"workflow_runs":[%s,%s]}' "$(run 11 10)" "$(run 12 11)" ;;
+  */workflows/ci.yml/runs*) printf '{"total_count":0,"workflow_runs":[]}' ;;
+  */jobs\?*)
+    id=${ep#*actions/runs/}; id=${id%%/*}
+    size=${ep#*per_page=}; size=${size%%&*}
+    left=0
+    [ ! -f "$STUB_DIR/502-$id" ] || left=$(cat "$STUB_DIR/502-$id")
+    if [ "$size" -gt 50 ] || [ "$left" -gt 0 ]; then
+      [ "$left" -eq 0 ] || echo $((left - 1)) > "$STUB_DIR/502-$id"
+      echo 'gh: Server Error (HTTP 502)' >&2
+      exit 1
+    fi
+    printf '{"total_count":1,"jobs":[{"id":%s01,"name":"shell-unit-shard (ubuntu-latest, 1)","conclusion":"failure","run_attempt":1}]}' "$id" ;;
+  */logs) printf 'Failed suites:\n  scripts/foo/test-a.sh (rc=1)\nDisposition: red\n' ;;
+  */pulls/*/files*) printf '[]' ;;
+  */pulls/*) printf '{"merged":false}' ;;
+  *) echo "stub gh: unexpected $ep" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$STUB/bin/gh"
+live() { PATH="$STUB/bin:$PATH" STUB_DIR="$STUB" STANDING_TABLE_RETRY_WAIT=0 st collect --state "$1" --since 2026-12-01 --until 2026-12-01 --repo-dir "$REPO" --repo o/r "${@:2}"; }
+held_runs() { python3 -I -c "import json, sys; print(' '.join(sorted(json.load(open(sys.argv[1]))['unread'])))" "$1/meta.json"; }
+
+out=$(live "$TMP/live-ok" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'runs_read=2 events_new=2 '; then
+  ok "S11: jobs are asked for 50 a page, the size GitHub still answers for a large run"
+else
+  bad "S11: rc=$rc" "$out"
+fi
+
+echo 2 > "$STUB/502-12"
+out=$(live "$TMP/live-twice" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'runs_read=2 events_new=2 ' && [ -z "$(held_runs "$TMP/live-twice")" ]; then
+  ok "S11: a call answered 502 twice is tried a third time and the night is complete"
+else
+  bad "S11: two 502s rc=$rc" "$out"
+fi
+
+echo 3 > "$STUB/502-12"
+out=$(live "$TMP/live-held" 2>&1); rc=$?
+st table --state "$TMP/live-held" --repo-dir "$REPO" --ledger "$LEDGER" --out "$TMP/held.tsv" > /dev/null 2>&1; rc2=$?
+if [ "$rc" -eq 4 ] && [ "$rc2" -eq 0 ] && grepq "$out" 'INCOMPLETE: 1 runs' && [ "$(held_runs "$TMP/live-held")" = 12.1 ] \
+  && [ "$(n_out "$TMP/live-held" scripts/foo/test-a.sh no-next-push)" = 1 ] \
+  && grepq "$(head -1 "$TMP/held.tsv")" 'INCOMPLETE: 1 runs of ci.yml (2026-12-01\.\.2026-12-01) are not read'; then
+  ok "S11: from nothing, a lasting 502 saves what was read, marks the table and exits 4"
+else
+  bad "S11: lasting 502 rc=$rc rc2=$rc2" "$out"
+fi
+
+out=$(live "$TMP/live-held" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'events_total=2 ' && [ -z "$(held_runs "$TMP/live-held")" ]; then
+  ok "S11: the next collect reads the run left over and the mark goes away"
+else
+  bad "S11: catch-up rc=$rc" "$out"
+fi
+
+out=$(live "$TMP/live-cap" --call-cap 11 2>&1); rc=$?
+first=$(held_runs "$TMP/live-cap" 2>/dev/null)
+out2=$(live "$TMP/live-cap" --call-cap 11 2>&1); rc2=$?
+if [ "$rc" -eq 4 ] && [ "$first" = 12.1 ] && grepq "$out" 'call cap 11 reached' && [ "$rc2" -eq 0 ] && [ -z "$(held_runs "$TMP/live-cap")" ]; then
+  ok "S11: a call cap too small for one night saves a part and finishes on the next"
+else
+  bad "S11: cap rc=$rc first=$first rc2=$rc2" "$out$out2"
+fi
+
 echo "# $passes passed, $fails failed"
 [ "$fails" -eq 0 ]
