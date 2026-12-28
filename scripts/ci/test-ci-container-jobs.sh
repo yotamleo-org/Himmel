@@ -91,7 +91,7 @@ for key in pkg '"pkg"' "'pkg'"; do
     ok "K8 equivalent quoted values and $key key are accepted"
   else bad "K8 equivalent quoted values and $key key are rejected"; fi
 done
-for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}\${{ github.event_name == 'push' && github.run_attempt == 1 && '-push' || '' }}" \
+for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}\${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('-{0}', github.run_id) || github.event_name == 'push' && '-push' || '' }}" \
   "          name: bun-suite-flakes-\${{ matrix.pkg }}-\${{ matrix.os }}-attempt\${{ github.run_attempt }}"; do
   if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
   else bad "K8 Bun parts missing $line"; fi
