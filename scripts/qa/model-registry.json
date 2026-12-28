@@ -93,42 +93,75 @@
     },
     {
       "id": "succession-relay",
-      "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
-      "config": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.cfg",
+      "spec": "scripts/qa/models/SuccessionTally.tla",
+      "config": "scripts/qa/models/SuccessionTally.cfg",
       "sha256": [
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
-          "sha256": "f11b026e4eff0994f38c719ba0423109c855f68d538c241886d49675eccb8fd2"
+          "path": "scripts/qa/models/SuccessionTally.tla",
+          "sha256": "c729ab68dc965be6ca58c214a6180c1884478eb6fd180e2aa76c3d5e0af07cb1"
         },
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.cfg",
-          "sha256": "68d747b7da0713b107e55132b5633875c5b1daba17c7bb76314cb3122fa8eb91"
+          "path": "scripts/qa/models/SuccessionTally.cfg",
+          "sha256": "7fe3a5977d2f66384696fd423253816477062ded6bed7049848937f34ca017a2"
         },
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
-          "sha256": "f11b026e4eff0994f38c719ba0423109c855f68d538c241886d49675eccb8fd2"
+          "path": "scripts/qa/models/SuccessionTally-relayed.cfg",
+          "sha256": "fc4ea82e45e49cb3f0fb4c959c09dc015b8ab1317c6b437195e9daa4ed889de5"
         },
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.cfg",
-          "sha256": "3d4531084558887f447efac5456b45fc82061e5ae6538b8ad2354894e4ae6744"
+          "path": "scripts/qa/models/SuccessionTally-lock.cfg",
+          "sha256": "2cd0d321c9cda9e2358f7903e07d5cc2f91900db9db90c54dd3af5ee4af435f9"
+        },
+        {
+          "path": "scripts/qa/models/SuccessionTally-newest.cfg",
+          "sha256": "1ce7d4f23a617f3dcf710d9e53733df9cd6f56a2d4f86d8ca0cb0142d3b4ef98"
+        },
+        {
+          "path": "scripts/qa/models/SuccessionTally-empty.cfg",
+          "sha256": "f9d10167d29b8a08de3dfcf8c29e8290c89965ee8b5ac89ee9102b981ec487d6"
         }
       ],
       "expect": "holds",
       "violates": [],
       "controls": [
         {
-          "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
-          "config": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.cfg"
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-relayed.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-lock.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-newest.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-empty.cfg"
         }
       ],
       "synced": {
-        "commit": "25b930b619c5df43a51e2a6daebede5a54d76e2b",
+        "commit": "71193933355e46eacd51dbb5968bbfb8ac4069d9",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/succession-tracker.sh",
-            "blob": "4ff3a05f44d98ab3f16a22ea319b16fbeab9e369"
+            "blob": "be64faf88ddb1f59e889652fec67cc8a6ff698ef"
+          },
+          {
+            "path": "scripts/lib/worker-successor.sh",
+            "blob": "4b670c3d2033405e670dc8af2a6e7743748f604a"
+          },
+          {
+            "path": "scripts/lib/worker-tail-status.sh",
+            "blob": "3d1d95355846d5f064515d21f279e24a8e47837a"
+          },
+          {
+            "path": "scripts/lib/succession-bullet.sh",
+            "blob": "874173b87bb371c68b015f901518a4df6f891f2c"
           }
-        ]
+        ],
+        "note": "re-matched to the code at 71193933355e"
       },
       "replay": [
         {
@@ -226,133 +259,79 @@
     },
     {
       "id": "ci-lease",
-      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.tla",
-      "config": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.cfg",
+      "spec": "scripts/qa/models/CiLease.tla",
+      "config": "scripts/qa/models/CiLease.cfg",
       "sha256": [
         {
-          "path": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.tla",
-          "sha256": "a141f96911d9f3f0e6267bb571b354186682b544ba555ed01523aa0b1fa364eb"
+          "path": "scripts/qa/models/CiLease.tla",
+          "sha256": "53d4a78d34cf80c8d43101c68097bf7fefbdfc527582a442768ae35dc4343966"
         },
         {
-          "path": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.cfg",
-          "sha256": "aff38b002ffb91a81bb7e9c574af5d1810bad1478c9cfe065580b37a2f9027d4"
+          "path": "scripts/qa/models/CiLease.cfg",
+          "sha256": "5409252b98253640f5f62cfde6baf6197588f7dd6a5cb9b8e69a5e3a66af7d9f"
         },
         {
-          "path": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
-          "sha256": "86d76ffbec4e7e1698a02c240000ed86065d408e1045ed727db0b9cb405c919d"
+          "path": "scripts/qa/models/CiLease-lapse.cfg",
+          "sha256": "fcc57cae00a7da9cb2a1d48b323628ea90ba61974ba708a48726557e77fd1eef"
         },
         {
-          "path": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.cfg",
-          "sha256": "99246356421cf64dcd836b74a737a3aad62b5593a481a17502b1f04d51f50c38"
+          "path": "scripts/qa/models/CiLease-nofence-complete.cfg",
+          "sha256": "0b8ea7fab4f6ba8aac1cd8643464fb271e2d27d5f69e2a21c9f6a48c4c40f49c"
+        },
+        {
+          "path": "scripts/qa/models/CiLease-nofence-dispatch.cfg",
+          "sha256": "680540017059196970ff9a6b14ec60a177f01070eedc95ed0e48930928b52332"
+        },
+        {
+          "path": "scripts/qa/models/CiLease-nativenoclaim.cfg",
+          "sha256": "ed72441a3b43fc60b647f9e6ba7d44f4e0d77330461fbb3c50cba10a23265a12"
         }
       ],
-      "expect": "witness",
-      "violates": [
-        "AtMostOneRunner"
-      ],
+      "expect": "holds",
+      "violates": [],
       "controls": [
         {
-          "spec": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
-          "config": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.cfg"
+          "spec": "scripts/qa/models/CiLease.tla",
+          "config": "scripts/qa/models/CiLease-lapse.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/CiLease.tla",
+          "config": "scripts/qa/models/CiLease-nofence-complete.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/CiLease.tla",
+          "config": "scripts/qa/models/CiLease-nofence-dispatch.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/CiLease.tla",
+          "config": "scripts/qa/models/CiLease-nativenoclaim.cfg"
         }
       ],
       "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
+        "commit": "01f832a5e09cbed34d09f0a30d0fa2e6e0d67118",
         "blobs": [
           {
             "path": "scripts/ci-orchestrator/src/lease.ts",
-            "blob": "704b5ad0848f6bf12d7665b7314d3c20421affc9"
+            "blob": "c5795fa38c50ac6e2f49301c4f229435a752a3e5"
           },
           {
             "path": "scripts/ci-orchestrator/src/ledger.ts",
-            "blob": "5c7f5433bbf0acc249e59533c1a2da8ac072cda7"
+            "blob": "8a94cf4b1cce8367d7472969914675da16f0f2d8"
           },
           {
             "path": "scripts/ci-orchestrator/src/scheduler.ts",
-            "blob": "78624ec6985b5ac972cfb3d37119ec8e0f314c45"
+            "blob": "91aa2a548f9670d3eaa8d9cf1c666fb93e273bde"
           },
           {
             "path": "scripts/ci-orchestrator/src/server.ts",
-            "blob": "192561e86f4ead695a9f72f1e599da953e1d2326"
+            "blob": "e619b36df5b28db1859229f420d5298ca9782844"
           },
           {
             "path": "scripts/ci-orchestrator/src/client.ts",
-            "blob": "0d4410408e767fe0a21784e7430be1f11de2f8f5"
+            "blob": "5e5f67951a2ae1d7bc9a5fc1fae309c1834f823c"
           }
-        ]
-      },
-      "replay": [
-        {
-          "cwd": "scripts/ci-orchestrator",
-          "npm": true,
-          "cmd": [
-            "node_modules/.bin/vitest",
-            "run",
-            "tests/lease.test.ts",
-            "tests/ledger.test.ts",
-            "tests/scheduler.test.ts",
-            "tests/server.test.ts",
-            "tests/client.test.ts"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ci-lease-noexpire",
-      "spec": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.tla",
-      "config": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.cfg",
-      "sha256": [
-        {
-          "path": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.tla",
-          "sha256": "86d76ffbec4e7e1698a02c240000ed86065d408e1045ed727db0b9cb405c919d"
-        },
-        {
-          "path": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.cfg",
-          "sha256": "427f13f166ff52be62cc5238f1b62b9e43dd932e0aa578906a3750d637d60be4"
-        },
-        {
-          "path": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
-          "sha256": "86d76ffbec4e7e1698a02c240000ed86065d408e1045ed727db0b9cb405c919d"
-        },
-        {
-          "path": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.cfg",
-          "sha256": "99246356421cf64dcd836b74a737a3aad62b5593a481a17502b1f04d51f50c38"
-        }
-      ],
-      "expect": "witness",
-      "violates": [
-        "AtMostOneRunner"
-      ],
-      "controls": [
-        {
-          "spec": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
-          "config": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.cfg"
-        }
-      ],
-      "synced": {
-        "commit": "b3af8ed25135de3001d8a16d19713960d8e9c140",
-        "blobs": [
-          {
-            "path": "scripts/ci-orchestrator/src/lease.ts",
-            "blob": "704b5ad0848f6bf12d7665b7314d3c20421affc9"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/ledger.ts",
-            "blob": "5c7f5433bbf0acc249e59533c1a2da8ac072cda7"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/scheduler.ts",
-            "blob": "78624ec6985b5ac972cfb3d37119ec8e0f314c45"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/server.ts",
-            "blob": "192561e86f4ead695a9f72f1e599da953e1d2326"
-          },
-          {
-            "path": "scripts/ci-orchestrator/src/client.ts",
-            "blob": "0d4410408e767fe0a21784e7430be1f11de2f8f5"
-          }
-        ]
+        ],
+        "note": "re-matched to the code at 01f832a5e09c"
       },
       "replay": [
         {
@@ -1793,6 +1772,30 @@
     {
       "spec": "specs/models/ticket-ownership/chart/TicketOwnership.tla",
       "reason": "chart copy of ticket-ownership"
+    },
+    {
+      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.4acelxsu/inputs/Model.tla",
+      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
+    },
+    {
+      "spec": "model-check/protocol-ci-lease-b3af8ed25135de3001d8a16d19713960d8e9c140.hxrp2g3o/inputs/Model.tla",
+      "reason": "the protocol before its fixes; replaced by scripts/qa/models/CiLease.tla"
+    },
+    {
+      "spec": "model-check/protocol-ci-lease-noexpire-b3af8ed25135de3001d8a16d19713960d8e9c140.48wcvou1/inputs/Model.tla",
+      "reason": "a variant of the same pre-fix model; CiLease.tla covers it"
+    },
+    {
+      "spec": "model-check/protocol-ci-lease-control-b3af8ed25135de3001d8a16d19713960d8e9c140.wxz154r5/inputs/Model.tla",
+      "reason": "its planted control; replaced by CiLease.tla"
+    },
+    {
+      "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
+      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
+    },
+    {
+      "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
+      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
     }
   ]
 }
