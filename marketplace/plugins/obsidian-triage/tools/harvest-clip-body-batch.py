@@ -2479,8 +2479,8 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
         try:
             original = (run_dir / "files" / note["path"]).read_bytes()
             if not clip.exists() and _sha(original) == note["before"]:
-                lost = [p for p in clip.parent.glob(glob.escape(clip.name) + ".kept-*") if p.read_bytes() == original]
-                if note.get("done") or not lost:
+                kept = {_sha(p.read_bytes()) for p in clip.parent.glob(glob.escape(clip.name) + ".kept-*")}
+                if note["before"] not in kept or (note.get("done") and note["after"] not in kept):
                     print(f"SKIP {note['path']} -- deleted or moved since that run; its original is in {run_dir / 'files' / note['path']}")
                     left += 1
                     continue

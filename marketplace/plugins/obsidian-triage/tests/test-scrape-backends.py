@@ -1369,6 +1369,10 @@ PRES = "<pre>\n```\n</pre>\n\nMore words.\n\n<pre>\n```\n" + STATE + "\n</pre>\n
 check("render data: a fence line inside a pre element opens no fence", strip_text(PRES) == PRES)
 QUOTED = "```\n> ```\n" + SCRIPT + "\n```\n"
 check("render data: a quoted fence line does not close a fence", strip_text(QUOTED) == QUOTED)
+OPEN = "```\n> ```\n\n" + SCRIPT + "\n"
+check("render data: a quoted fence line does not close an open fence above data", strip_text(OPEN) == OPEN)
+check("render data: a quoted fence closes with its quoted end",
+      strip_text("> ```\n> x\n> ```\n\n" + TAIL) == "> ```\n> x\n> ```\n\n")
 t0 = time.monotonic()
 strip_text("@import url(a.css);\n" * 20000)
 check("control: a long import listing is read in bounded time", time.monotonic() - t0 < 20)
@@ -1764,6 +1768,20 @@ try:
 finally:
     mod.os.replace = real_rename
 check("restore: the replaced file left beside the note is named", "n.md.kept-" in said.getvalue())
+clip.unlink()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    restore(run, clip.parent.parent)
+check("restore: a note deleted after a restore stays gone", not clip.exists())
+
+root, clip = repair_case(original)
+repair(clip)
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+clip.rename(clip.with_name("n.md.kept-aside"))
+clip.with_name("n.md.kept-staged").write_bytes(original.encode("utf-8"))
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    restore(run, clip.parent.parent)
+check("restore: a restore stopped in the middle of a write is finished by the next one",
+      clip.exists() and clip.read_bytes() == original.encode("utf-8"))
 
 root, clip = repair_case(original)
 repair(clip)

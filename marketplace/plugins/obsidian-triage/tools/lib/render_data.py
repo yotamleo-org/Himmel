@@ -14,7 +14,8 @@ _PAGE_MARKS = ({"props", "page", "query"}, {"props", "buildId"})
 _ELEMENT = re.compile(r"\s*<(script|style)\b[^<>]*>(?:(?!<(?:script|style)\b)[\s\S])*?</\1\s*>", re.IGNORECASE)
 _CODE_MARK = re.compile(r"(?m)^.*(?:`{3}|~{3}|</?pre\b).*$", re.IGNORECASE)
 _BREAK = re.compile(r"(\r?\n(?:[ \t\r]*\n)+)")
-_FENCE_END = re.compile(r"^ {0,3}(?:> ?)*(`{3,}|~{3,})[ \t\r]*$")
+_FENCE_END = re.compile(r"^ {0,3}((?:> ?)*)(`{3,}|~{3,})[ \t\r]*$")
+_QUOTE = re.compile(r" {0,3}((?:> ?)*)")
 _INDENTED = re.compile(r" {4}| {0,3}\t")
 _MARKDOWN_ESCAPE = re.compile(r"\\(.)")
 
@@ -100,7 +101,7 @@ def fetched_span(body, source=""):
 
 def _left_open(marks):
     """True when a code block is still open after the last mark."""
-    open_mark = ""
+    open_mark, depth = "", 0
     for mark in marks:
         line = mark[0].lower()
         if open_mark:
@@ -108,11 +109,12 @@ def _left_open(marks):
                 closed = open_mark in line
             else:
                 end = _FENCE_END.match(line)
-                closed = bool(end) and end[1].startswith(open_mark)
+                closed = bool(end) and end[2].startswith(open_mark) and end[1].count(">") == depth
             if closed:
                 open_mark = ""
         elif "```" in line or "~~~" in line:
             open_mark = (re.search("`{3,}", line) or re.search("~{3,}", line))[0]
+            depth = _QUOTE.match(line)[1].count(">")
         elif "</pre" not in line:
             open_mark = "</pre"
         elif "<pre" not in line:
