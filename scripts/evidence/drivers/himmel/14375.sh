@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a judge request for a pull request with an open paperwork gap is refused with that gap and the line that closes it; one with no gap is prepared.
-# verify: feature
+# verify: fix
 # mutate: scripts/handover/chief-kit/judge-request-prep.sh::keep=1::+1
 # not-shown: a live judge subagent (https://docs.claude.com/en/docs/claude-code/sub-agents), GitHub or the real ready check; the preparation script is started, the pull request, its ready check and the brief writer are stand-ins
 set -uo pipefail
