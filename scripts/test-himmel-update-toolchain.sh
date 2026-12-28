@@ -97,7 +97,9 @@ mkdir -p "$CLONE/scripts/machine-setup" "$CLONE/scripts/upstreams" "$HOME/.bun/b
     "$nvm/versions/node/v26.14.0/bin" "$TMP/sys" || exit 1
 sed -e 's/^NODE_VERSION=.*/NODE_VERSION="26.15.1"/' -e 's/^UV_VERSION=.*/UV_VERSION="0.14.0"/' -e 's/^RTK_VERSION=.*/RTK_VERSION="1.4.0"/' \
     "$src_scripts/machine-setup/installer-pins.sh" > "$CLONE/scripts/machine-setup/installer-pins.sh"
-cp "$src_scripts/lib/timeout-bin.sh" "$src_scripts/lib/prim.sh" "$CLONE/scripts/lib/"
+cp "$src_scripts/lib/timeout-bin.sh" "$src_scripts/lib/prim.sh" "$src_scripts/lib/vm-mode.sh" "$src_scripts/lib/vm-ssh-opts.sh" "$CLONE/scripts/lib/"
+export HIMMEL_VM_MODE_CONFIG="$TMP/vm.json"
+printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 printf '1.5.0\n' > "$CLONE/.bun-version"
 printf '26\n' > "$CLONE/.nvmrc"
 cat > "$TMP/sys/uname" <<'STUB'
@@ -169,6 +171,12 @@ is() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expec
 
 release
 old_tools
+git -C "$CLONE" add -A >/dev/null 2>&1
+git -C "$CLONE" -c user.name=t -c user.email=t@example.invalid commit -q --no-verify -m fixture || exit 1
+git clone -q --bare "$CLONE" "$TMP/origin.git" || exit 1
+git -C "$CLONE" remote add origin "$TMP/origin.git"
+git -C "$CLONE" fetch -q origin
+git -C "$CLONE" branch -q -u "origin/$(git -C "$CLONE" symbolic-ref --short HEAD)"
 out="$(pins_run --dry-run)"
 has "dry run: says what would change" "bun 1.4.5 is behind its pin 1.5.0; an update would bring it to 1.5.0." "$out"
 is "dry run: bun is left as it was" 1.4.5 "$(ver "$HOME/.bun/bin/bun")"
@@ -198,6 +206,13 @@ if grep -qE '^ +bun +failed' <<< "$out"; then assert_pass "a failed update is a 
 is "no leftover download folder" "" "$(find "$HOME/.bun/bin" -name 'prim.*')"
 
 release
+old_tools
+printf '{"vm":{"mode":"none"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
+out="$(pins_run --only toolchain)"
+has "vm.mode=none holds the tools and says so" "bun 1.4.5 is behind its pin 1.5.0 and is left alone: held by the VM-first gate" "$out"
+is "held: nothing moves" 1.4.5 "$(ver "$HOME/.bun/bin/bun")"
+printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
+
 old_tools
 version_stub "$managed/node" v26.14.0
 out="$(PATH_PRE="$managed:" pins_run --only toolchain)"

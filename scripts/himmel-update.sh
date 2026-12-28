@@ -3749,7 +3749,7 @@ _report_behind_pin() {
     have="$(_cli_bare_version "$("$tool" --version 2>/dev/null || true)")"
     [ "$(_node_vs_pin "$have" "$want")" = behind ] || return 0
     case $'\n'"$PROBE_TOOL_ROWS" in *$'\n'"$tool|failed|"*) return 0 ;; esac
-    if [ "$mode" = "apply" ] && [ "$tool" = rtk ] && ! _vm_proof_gate toolchain; then mode=check; fi
+    if [ "$mode" = "apply" ] && [ "$tool" = rtk ] && ! _vm_proof_gate toolchain; then mode=held; fi
 
     method="$(_pin_method "$tool")"
     case "$method" in
@@ -3759,6 +3759,8 @@ _report_behind_pin() {
             why="$(_pin_blocked "$tool" "$want" "$method")" ;;
         *)  why="$(_pin_blocked "$tool" "$want" "$method")" ;;
     esac
+
+    [ "$mode" != "held" ] || why="held by the VM-first gate (vm.mode=none or an unreadable setting)"
 
     if [ "$why" = 'done' ]; then
         echo "    $tool $want is already installed; new terminals use it, this one still has $have."
@@ -3776,7 +3778,7 @@ _report_behind_pin() {
         echo "    $tool could not be updated to $want, so $have stays: $why"
         state=failed detail="$have stays — $why"
     fi
-    [ "$mode" = "apply" ] || return 0
+    [ "$mode" != "check" ] || return 0
     PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
     [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
     _probe_tool_row "$tool" "$state" "$detail"
@@ -3789,7 +3791,7 @@ report_toolchain() {
     warn_bun_versions
     if [ "$mode" = "apply" ] && ! _vm_proof_gate toolchain; then
         _probe_tool_row bun skipped "HELD by the VM-first gate"
-        mode=check
+        mode=held
     fi
 
     local nvmrc="$ROOT/.nvmrc"
