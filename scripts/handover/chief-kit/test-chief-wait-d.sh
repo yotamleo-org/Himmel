@@ -22,9 +22,10 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
-trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
+TOP="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$TOP"' EXIT
 
+stand_ins() {
 STUB="$WORK/stub"
 mkdir -p "$STUB"
 cat > "$STUB/tick.sh" <<'EOF'
@@ -71,6 +72,17 @@ EOF
 export CHIEF_WAIT_BUDGET="$STUB/budget-off.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/sweep-off.sh"
 export WAIT_SWEEP_CMD="$STUB/sweep-off.sh" WAIT_FOCUS_CMD="$STUB/sweep-off.sh"
+cat > "$STUB/ql.sh" <<'EOF'
+#!/usr/bin/env bash
+if [ -s "$STUB/ql.out" ]; then cat "$STUB/ql.out"; else echo 'sweep: no held locks'; fi
+EOF
+export HOLDS_QUEUE_LOCK="$STUB/ql.sh"
+ql_live ACME-9942 PROJ-9942 PROJ-9012
+printf 'auto_go\toff\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"
+export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$WORK/no-conf"
+unset HIMMEL_FLAG_AUTO_GO
+reset_stub
+}
 
 tick_line() {
     printf 'TICK 03:00 hb=%s workers=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
@@ -83,15 +95,10 @@ reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB
 rc=""
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
 
-cat > "$STUB/ql.sh" <<'EOF'
-#!/usr/bin/env bash
-if [ -s "$STUB/ql.out" ]; then cat "$STUB/ql.out"; else echo 'sweep: no held locks'; fi
-EOF
-export HOLDS_QUEUE_LOCK="$STUB/ql.sh"
 ql_live() { local k; : > "$STUB/ql.out"; for k in "$@"; do printf 'slug=u__himmel__%s-F1-case-2026-11-22 session=s host=h age=5s status=OK\n' "$k" >> "$STUB/ql.out"; done; }
-ql_live ACME-9942 PROJ-9942 PROJ-9012
 
 tracker_line() { sed "s/ denials=none/ tracker=$1 denials=none/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
+d_w() {
 reset_stub
 tracker_line ok
 I="$(new_inbox w)"
@@ -102,7 +109,10 @@ tracker_line STALE:3h
 wait_exit "$WPID"
 check "(w) a tracker move to STALE ends the wait" "0" "$rc"
 check "(w) the wake names tracker" "WAKE tick changed=tracker usage=PROCEED" "$(head -n1 "$WORK/w.out")"
+}
+side d_w
 
+d_w2() {
 reset_stub
 tick_line "N1:FRESH" "ok"
 tracker_line STALE:3h
@@ -115,7 +125,10 @@ wait_quiet "$WPID"
 check "(w2) a tracker move to ok alone does not wake" "running" "$rc"
 check "(w2) the saved key still moved to tracker=ok" "yes" "$(grep -q 'tracker=ok' "$I.wait.state" && echo yes)"
 stop_waiter "$WPID"
+}
+side d_w2
 
+d_w3() {
 reset_stub
 I="$(new_inbox w3)"
 start "$I" "$WORK/w3.out" --workers "N1.md"
@@ -123,8 +136,11 @@ wait_hb "$I" || fail "(w3) no baseline heartbeat"
 wait_quiet "$WPID"
 check "(w3) a tick line with no tracker= field is still a valid sample" "running" "$rc"
 stop_waiter "$WPID"
+}
+side d_w3
 
 orph_line() { sed "s/ denials=none/ orphans-wip=$1 denials=none/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
+d_w4() {
 reset_stub
 orph_line 0
 I="$(new_inbox w4)"
@@ -135,8 +151,11 @@ orph_line 1:ACME-9
 wait_exit "$WPID"
 check "(w4) an orphans-wip change ends the wait" "0" "$rc"
 check "(w4) the wake names orphans-wip" "WAKE tick changed=orphans-wip usage=PROCEED" "$(head -n1 "$WORK/w4.out")"
+}
+side d_w4
 
 vault_line() { sed "s/ denials=none/ vault=$1 denials=none/" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
+d_x() {
 reset_stub
 vault_line ok
 I="$(new_inbox x)"
@@ -148,7 +167,10 @@ wait_exit "$WPID"
 check "(x) a vault move to STALL ends the wait" "0" "$rc"
 check "(x) the wake names vault" "WAKE tick changed=vault usage=PROCEED" "$(head -n1 "$WORK/x.out")"
 check "(x) the wake names the reproduce command" "yes" "$(grep -q 'git -C .* hook run pre-commit' "$WORK/x.out" && echo yes)"
+}
+side d_x
 
+d_x2() {
 reset_stub
 tick_line "N1:FRESH" "ok"
 vault_line STALL:25m,3
@@ -165,7 +187,10 @@ wait_quiet "$WPID"
 check "(x2) a vault move back to ok alone does not wake" "running" "$rc"
 check "(x2) the saved key still moved to vault=ok" "yes" "$(grep -q 'vault=ok' "$I.wait.state" && echo yes)"
 stop_waiter "$WPID"
+}
+side d_x2
 
+d_x3() {
 reset_stub
 vault_line ok
 I="$(new_inbox x3)"
@@ -175,7 +200,10 @@ tick_line "N1:FRESH" "ok"
 vault_line PUSH-LAG:3h
 wait_exit "$WPID"
 check "(x3) a vault move to PUSH-LAG wakes" "WAKE tick changed=vault usage=PROCEED" "$(head -n1 "$WORK/x3.out")"
+}
+side d_x3
 
+d_x4() {
 reset_stub
 vault_line ok
 I="$(new_inbox x4)"
@@ -186,7 +214,10 @@ vault_line unknown
 wait_quiet "$WPID"
 check "(x4) a vault move to unknown does not wake" "running" "$rc"
 stop_waiter "$WPID"
+}
+side d_x4
 
+d_x5() {
 reset_stub
 I="$(new_inbox x5)"
 start "$I" "$WORK/x5.out" --workers "N1.md"
@@ -194,8 +225,11 @@ wait_hb "$I" || fail "(x5) no baseline heartbeat"
 wait_quiet "$WPID"
 check "(x5) a tick line with no vault= field is still a valid sample" "running" "$rc"
 stop_waiter "$WPID"
+}
+side d_x5
 
 cloud_line() { sed "s#  *denials=none# cloud=$1 denials=none#" "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"; }
+d_y() {
 reset_stub
 cloud_line ok
 I="$(new_inbox y)"
@@ -206,7 +240,10 @@ cloud_line STALL:ACME-5077,ACME-4655,ACME-4686
 wait_exit "$WPID"
 check "(y) a cloud move to STALL ends the wait" "0" "$rc"
 check "(y) the wake names cloud" "WAKE tick changed=cloud usage=PROCEED" "$(head -n1 "$WORK/y.out")"
+}
+side d_y
 
+d_y2() {
 reset_stub
 tick_line "N1:FRESH" "ok"
 cloud_line STALL:ACME-5077,ACME-4655,ACME-4686
@@ -223,7 +260,10 @@ wait_quiet "$WPID"
 check "(y2) a cloud move back to ok alone does not wake" "running" "$rc"
 check "(y2) the saved key still moved to cloud=ok" "yes" "$(grep -q 'cloud=ok' "$I.wait.state" && echo yes)"
 stop_waiter "$WPID"
+}
+side d_y2
 
+d_y3() {
 reset_stub
 cloud_line ok
 I="$(new_inbox y3)"
@@ -234,7 +274,10 @@ cloud_line skip
 wait_quiet "$WPID"
 check "(y3) a cloud move to skip does not wake" "running" "$rc"
 stop_waiter "$WPID"
+}
+side d_y3
 
+d_y4() {
 reset_stub
 I="$(new_inbox y4)"
 start "$I" "$WORK/y4.out" --workers "N1.md"
@@ -242,7 +285,10 @@ wait_hb "$I" || fail "(y4) no baseline heartbeat"
 wait_quiet "$WPID"
 check "(y4) a tick line with no cloud= field is still a valid sample" "running" "$rc"
 stop_waiter "$WPID"
+}
+side d_y4
 
+d_sec() {
 reset_stub
 mkdir -p "$WORK/sec/.himmel" "$WORK/sec/consoles"
 printf 'SECRET-HMAC-KEY\n' > "$WORK/sec/.himmel/go-hmac.key"
@@ -261,7 +307,10 @@ wait_exit "$WPID"
 check "(sec) an inbox swapped for a secret link mid-wait ends the wait" "1" "$rc"
 check "(sec) the swapped-in secret is never printed" "0" "$(grep -c SECRET "$WORK/sec-swap.out")"
 stop_waiter "$WPID"
+}
+side d_sec
 
+ready_env() {
 cat > "$STUB/ready-check.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/rc.calls"
@@ -296,9 +345,7 @@ EOF
 chmod +x "$STUB/bin/timeout"
 rm -f "$STUB/timeout-bounds"
 SAVED_PATH="$PATH"; export PATH="$STUB/bin:$PATH"
-printf 'auto_go\toff\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' > "$WORK/flags.tsv"
-export HIMMEL_FLAGS_TSV="$WORK/flags.tsv" HIMMEL_CONFIG_DIR="$WORK/no-conf"
-unset HIMMEL_FLAG_AUTO_GO
+}
 HA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; HB=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 ready_stubs_pass() {
     rm -f "$STUB/rc.calls" "$STUB/disp.calls"
@@ -310,6 +357,8 @@ ready_tick() {
     tick_line "N1:FRESH" "ok"
     sed -i "s/ tails=N1:LIVE/ tails=$1${2:+ acts=$2}/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
+d_rdy() {
+ready_env
 reset_stub
 ready_stubs_pass
 mkdir -p "$WORK/rdy/consoles"; I="$WORK/rdy/consoles/c.md"; : > "$I"
@@ -356,6 +405,10 @@ start "$I" "$WORK/rdy-nog.out" --doc "$RD" --workers-from "$RM"
 wait_exit "$WPID"
 check "(rdy) a READY without GREEN is no ready wake" "" "$(grep '^WAKE ready' "$WORK/rdy-nog.out")"
 check "(rdy) and runs no check" "" "$(cat "$STUB/rc.calls" 2>/dev/null)"
+}
+side d_rdy
+d_rdytxt() {
+ready_env
 ready_stubs_pass
 mkdir -p "$WORK/rdytxt/consoles"; I2="$WORK/rdytxt/consoles/c.md"; : > "$I2"
 RD2="$WORK/rdytxt/chief.md"; printf '# chief\n' > "$RD2"
@@ -372,6 +425,10 @@ wait_exit "$WPID"
 check "(rdy-txt) the out file carries the READY bullet" "1" "$(grep -cF -- 'rows `suite-tiers.tsv` added' "$I2.wait.ready-2577" 2>/dev/null)"
 check "(rdy-txt) waiter.md names the bullet in the out file" "1" "$(grep -c 'holds the READY bullet' "$HERE/../../../docs/handover/chief-sections/waiter.md")"
 stop_waiter "$WPID"
+}
+side d_rdytxt
+d_rdycwd() {
+ready_env
 ready_stubs_pass
 rm -f "$STUB/rc.cwd" "$STUB/disp.cwd" "$STUB/gh.calls"
 GATED="$WORK/gated"; DECOY="$WORK/decoy"
@@ -409,7 +466,10 @@ export CHIEF_WAIT_CI="$STUB/ci.sh"
 stop_waiter "$WPID"
 unset CHIEF_WAIT_READY_CHECK CHIEF_WAIT_CI CHIEF_WAIT_DISPOSITION CHIEF_WAIT_WORKER_EVENT
 export PATH="$SAVED_PATH"
+}
+side d_rdycwd
 
+wr_env() {
 cat > "$STUB/we-handled.sh" <<'EOF'
 #!/usr/bin/env bash
 cat >> "$STUB/we.calls"
@@ -418,6 +478,7 @@ EOF
 export CHIEF_WAIT_WORKER_EVENT="$STUB/we-handled.sh"
 printf 'auto_go\ton\tfeature\tACME-8349\tACME-8404\t2099-01-01\tfixture\n' > "$WORK/flags-on.tsv"
 export HIMMEL_FLAGS_TSV="$WORK/flags-on.tsv"
+}
 WH1=e986d98126ac4084da609e1a72c7d246b162e2f7; WH2=63f07d5c872225fe0ed7d1442a68ae6745c8261e
 WL1=ACME-10357-F10357a-operator-items-2026-11-21; WL2=ACME-10348-F10348a-owed-message-once-2026-11-21
 WL3=ACME-10575-F10575a-waiter-since-flag-2026-11-21-RESUME
@@ -437,6 +498,8 @@ wr_tick() {
     [ -z "${3:-}" ] || sed -i "s| or=| ready-mismatch=$3 or=|" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
 wr_stop() { stop_waiter "$WPID"; }
+d_wr1() {
+wr_env
 reset_stub
 rm -f "$STUB/we.calls"
 wr_fleet wr
@@ -474,13 +537,16 @@ wait_quiet "$WPID"
 check "(wr6) a repeat READY of a woken head wakes nothing" "running|" "$rc|$(grep '^WAKE ' "$WORK/wr6.out")"
 check "(wr6) and is still handed to worker-event once" "$(printf 'READY 5666 %s GREEN %s' "$WH1" "$WL1")" "$(cat "$STUB/we.calls" 2>/dev/null)"
 stop_waiter "$WPID"
+}
+side d_wr1
+d_wr7() {
+wr_env
 mkdir -p "$WORK/wrb"
 WD="$WORK/wrb/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
 WB="$WORK/wrb/ACME-10570-F10570a-cr-learnings-2026-11-21.md"
 printf '# worker\n\n## Results\n- 19:00 LIVE — started\n- 19:30 BLOCKED — PR 5656 CI red\n' > "$WB"
 WM="$WORK/wrb/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N7"}]}\n' "$WB" > "$WM"
 wr_tick "N7:BLOCKED" "N7:BLOCKED#1"
-wr_stop
 I="$(new_inbox wrb)"
 start "$I" "$WORK/wr7.out" --doc "$WD" --workers-from "$WM"
 wait_exit "$WPID"
@@ -500,6 +566,10 @@ start "$I" "$WORK/wr10.out" --doc "$WD" --workers-from "$WM"
 wait_quiet "$WPID"
 check "(wr10) and a re-arm does not wake for it again" "running|" "$rc|$(cat "$WORK/wr10.out")"
 stop_waiter "$WPID"
+}
+side d_wr7
+d_wr11() {
+wr_env
 cat > "$STUB/we-refuse.sh" <<'EOF'
 #!/usr/bin/env bash
 cat >> "$STUB/we.calls"
@@ -526,7 +596,8 @@ start "$I" "$WORK/wr12.out" --doc "$WD" --workers-from "$WM"
 wait_exit "$WPID"
 check "(wr12) a READY written while that tick ran is not taken as named: its tails move still wakes" "WAKE tick changed=tails,acts usage=PROCEED" "$(head -n 1 "$WORK/wr12.out")"
 wr_stop
-export CHIEF_WAIT_WORKER_EVENT="$STUB/we-handled.sh"
+}
+side d_wr11
 wr_ready_fleet() {
     mkdir -p "$WORK/$1"
     WD="$WORK/$1/chief.md"; printf '# chief\n\n## Results\n' > "$WD"
@@ -543,6 +614,8 @@ wr_ready_hook() {
     mv "$STUB/tick.hook.new" "$STUB/tick.hook"
 }
 WH4=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee; WH5=ffffffffffffffffffffffffffffffffffffffff; WH6=abababababababababababababababababababab
+d_wr13() {
+wr_env
 wr_ready_fleet wrh N9
 start "$I" "$WORK/wr13.out" --doc "$WD" --workers-from "$WM"
 wait_hb "$I" || fail "(wr13) no baseline heartbeat"
@@ -555,6 +628,10 @@ start "$I" "$WORK/wr14.out" --doc "$WD" --workers-from "$WM"
 wait_exit "$WPID"
 check "(wr14) nor on a re-arm" "0" "$(grep -c '^WAKE worker-ready' "$WORK/wr14.out")"
 wr_stop
+}
+side d_wr13
+d_wr15() {
+wr_env
 wr_ready_fleet wrab N10
 start "$I" "$WORK/wr15.out" --doc "$WD" --workers-from "$WM"
 wait_hb "$I" || fail "(wr15) no baseline heartbeat"
@@ -563,20 +640,24 @@ wait_exit "$WPID"
 check "(wr15) two READYs in one sample are each handed to worker-event, oldest first" "N10 READY 2601 $WH5 GREEN|N10 READY 2601 $WH6 GREEN" "$(paste -sd'|' "$STUB/we.calls" 2>/dev/null)"
 check "(wr15) and the one the relay still holds wakes no worker-ready" "0" "$(grep -c '^WAKE worker-ready' "$WORK/wr15.out")"
 wr_stop
-export HIMMEL_FLAGS_TSV="$WORK/flags.tsv"
-unset CHIEF_WAIT_WORKER_EVENT
+}
+side d_wr15
 
+cd_env() {
 cat > "$STUB/cadence-cause.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s run=%s %s https://github.com/x/y/actions/runs/%s cause: build / Run tests\n' "$1" "$2" "$3" "$2"
 EOF
 chmod +x "$STUB/cadence-cause.sh"
 export CHIEF_WAIT_CADENCE="$STUB/cadence-cause.sh"
+}
 cd_tick() {
     tick_line "N1:FRESH" "ok"
     sed -i "s/ denials=none/ cadence=$1 denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
 cd_alive() { alive_after_looks "$WPID"; }
+d_cd1() {
+cd_env
 reset_stub
 cd_base='ci:success:3h:101,macos-cadence:failure:2d:106:RED'
 cd_tick "$cd_base"
@@ -597,6 +678,10 @@ check "(cd3) the same run id a tick later still wakes nothing" "running" "$(cd_a
 cd_tick 'ci:success:3h:101,pages:skipped:4h:301:SKIP'
 wait_exit "$WPID"
 check "(cd4) a wrongly skipped run wakes" "WAKE cadence pages run=301 SKIP" "$(head -n1 "$WORK/cd3.out" | cut -d' ' -f1-5)"
+}
+side d_cd1
+d_cd5() {
+cd_env
 reset_stub
 cd_tick 'ci:success:3h:101,snyk-weekly:success:3d:401'
 I="$(new_inbox cd5)"
@@ -610,6 +695,10 @@ cd_tick 'ci:success:3h:102,fork-drift:success:40h:501:MISSED'
 wait_exit "$WPID"
 check "(cd7) a missed schedule wakes" "WAKE cadence fork-drift run=501 MISSED" "$(head -n1 "$WORK/cd5.out" | cut -d' ' -f1-5)"
 stop_waiter "$WPID"
+}
+side d_cd5
+d_cd8() {
+cd_env
 reset_stub
 cd_tick 'ci:success:3h:101,pages:running:1m:601'
 I="$(new_inbox cd8)"
@@ -619,12 +708,14 @@ cd_tick 'ci:success:3h:101,pages:failure:5m:601:RED'
 wait_exit "$WPID"
 check "(cd8) a run in flight at the baseline that concludes red wakes" "WAKE cadence pages run=601 RED" "$(head -n1 "$WORK/cd8.out" | cut -d' ' -f1-5)"
 stop_waiter "$WPID"
-unset CHIEF_WAIT_CADENCE
+}
+side d_cd8
 
 rv_tick() {
     tick_line "N1:FRESH" "ok"
     sed -i "s/ denials=none/ review=$1 denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
+d_rv1() {
 reset_stub
 rv_tick '2026-11-05:3h:100:1:0:-'
 I="$(new_inbox rv1)"
@@ -645,12 +736,18 @@ check "(rv3) the same day with more reasons still wakes nothing" "running" "$(cd
 rv_tick '2026-11-06:2h:80:0:0:ACME-9300'
 wait_exit "$WPID"
 check "(rv4) the next review day wakes on a filed ticket" "WAKE review 2026-11-06 filed=ACME-9300" "$(head -n1 "$WORK/rv3.out")"
+}
+side d_rv1
+d_rv5() {
 reset_stub
 rv_tick '2026-11-06:2h:80:0:0:-:CAPPED'
 I="$(new_inbox rv5)"
 start "$I" "$WORK/rv5.out"
 wait_hb "$I" || fail "(rv5) no baseline heartbeat"
 check "(rv5) a review that only carries the old CAPPED flag wakes nothing" "running" "$(cd_alive)"
+}
+side d_rv5
+d_rv6() {
 reset_stub
 rv_tick '2026-11-04:30h:100:0:0:-:STALE'
 I="$(new_inbox rv6)"
@@ -663,7 +760,10 @@ check "(rv7) a re-armed waiter wakes nothing for the same stale date" "running" 
 rv_tick 'none'
 check "(rv8) review=none wakes nothing and the waiter survives" "running" "$(cd_alive)"
 stop_waiter "$WPID"
+}
+side d_rv6
 
+d_gr() {
 GRC=0; GRO="$(HIMMEL_REPO=rel bash "$WAIT" 2>&1)" || GRC=$?
 check "(gr1) a relative HIMMEL_REPO is refused rc 2 with the exact refusal" "2|chief-wait: HIMMEL_REPO (rel) is not an absolute path - refusing to let it pick the gated checkout" "$GRC|$GRO"
 GRC=0; GRO="$(HIMMEL_REPO="$WORK/gone" bash "$WAIT" 2>&1)" || GRC=$?
@@ -680,6 +780,9 @@ fi
 GRC=0; GRO="$(env -u HIMMEL_REPO bash "$GK/scripts/handover/chief-kit/chief-wait.sh" 2>&1)" || GRC=$?
 GRO=${GRO##*$'\n'}
 check "(gr3) a kit with no resolver lib refuses rc 2 naming the lib" "2|chief-wait: cannot load scripts/lib/gate-repo-resolver.sh; nothing waited" "$GRC|$GRO"
+}
+side d_gr
 
+side_end
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

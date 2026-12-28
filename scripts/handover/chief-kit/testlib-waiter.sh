@@ -80,3 +80,28 @@ arm() {
     done
     wait "$pid"; rc=$?
 }
+SIDE_MAX=4
+SIDE_N=0
+SIDE_CASES=()
+side() {
+    if [ "$SIDE_N" -ge "$SIDE_MAX" ]; then wait -n; SIDE_N=$((SIDE_N - 1)); fi
+    (
+        before=$fails; WORK="$TOP/$1"; mkdir -p "$WORK" || exit 1
+        trap 'kill $(jobs -p) 2>/dev/null' EXIT
+        stand_ins
+        "$1"
+        echo "$((fails - before))" > "$TOP/$1.end"
+    ) &
+    SIDE_N=$((SIDE_N + 1)); SIDE_CASES+=("$1")
+}
+side_end() {
+    local c n
+    wait
+    for c in "${SIDE_CASES[@]}"; do
+        if [ -f "$TOP/$c.end" ] && read -r n < "$TOP/$c.end"; then
+            fails=$((fails + n))
+        else
+            fail "case $c did not reach its end"
+        fi
+    done
+}
