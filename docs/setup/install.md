@@ -75,7 +75,9 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project
 
 `--scope` is the non-interactive path: it loads a shipped, runnable preset
 ([`docs/setup/profiles/adopter-project.install-profile.json`](profiles/adopter-project.install-profile.json))
-and installs without asking anything. Drop the flag
+and asks no setup questions. In a terminal it still asks whether to commit the
+install on `main`, and without `bun` or a browser it asks for the secrets there.
+Drop the flag
 to get the wizard instead; it asks a handful of questions and lets you confirm
 each default.
 
@@ -88,13 +90,14 @@ only a few; add another with `claude plugin install <name>@<marketplace> --scope
 and the exact values are in
 [What `profile` means](#what-profile-means-three-unrelated-things).
 
-The install itself always runs in a terminal. When it finishes it prints a link
-to the local UI's Setup page (see [ui.md](../ui.md)), where you save secrets and
+The install itself always runs in a terminal. When it finishes, on a desktop
+with `bun` installed, it starts the local UI in the background and prints a link
+to its Setup page (see [ui.md](../ui.md)), where you save secrets and
 set the commit rules: `Finish setup in the UI: http://127.0.0.1:<port>/#t=<token>&page=setup`.
 Open the printed link as is; the `#t=` part is the token. Run the install again
-while that UI is running and it prints the same link. On a machine with no
-browser (an SSH session, or Linux with no display) it asks for the secrets in
-the terminal instead.
+while that UI is running and it prints the same link. Without `bun`, or on a
+machine with no browser (an SSH session, or Linux with no display), it asks for
+the secrets in the terminal instead.
 
 ## Persist: commit it before you branch
 
@@ -314,11 +317,13 @@ written tracks the tip.
   in `.env` (the local CLI needs four values and no cloud ID), then re-running
   from your project root:
   `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
-- **Handover state:** the install copies the resume and storage-setup scripts,
-  so `/handover-setup` and `/handover-resume` run in your project.
-  `/handover-setup` asks where cross-session notes live: a folder in your vault
-  or a separate git repo (either through `HANDOVER_DIR`), or an inline folder in
-  the repo. A fresh clone has no handover root until you run it. Until then
+- **Handover state:** the install copies the `/handover-resume` command and
+  `scripts/handover/set-handover-dir.sh`. Run
+  `bash scripts/handover/set-handover-dir.sh <folder>` in your project to choose
+  where cross-session notes live: a folder in your vault or a separate git repo
+  (recorded as `HANDOVER_DIR`), or a folder in the repo. (`/handover-setup` needs
+  the `handover@himmel` plugin, which a starter install does not enable.) A
+  fresh clone has no handover root until you set one. Until then
   `handover_root` fails closed with a diagnostic
   (`scripts/lib/handover-path.sh`), it does not crash, and nothing silently
   writes to the wrong place. `/handover` has no default: it writes into an

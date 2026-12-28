@@ -39,7 +39,8 @@ ones change something.
 | `ui` | yes (unless `--read-only`) | The page can write your config by default; `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
 | `--version [--all]` | no | |
 
-Shared flags: `--dry-run` / `-n` prints the plan and changes nothing,
+Shared flags: `--dry-run` / `-n` prints the plan and changes nothing (for
+`update` it prints only the command it would run),
 `--json` gives machine-readable output on `status`, `report` (which requires
 it), `deps status` and `gaps`, `--yes` skips the confirmation on `ensure`,
 `deps ensure`, `deps upgrade`, `scope set` and `uninstall`, and `--items <a,b>` scopes `status` / `ensure` to the listed item
@@ -120,7 +121,7 @@ and `gaps` read.
 Bare `himmelctl config` asks nothing: it prints the link to the UI Configure
 page, where himmel capabilities are toggled without hand-editing files. When
 the UI service is not installed it says how to open the UI (`himmelctl ui`, or
-`himmelctl ui --service install` to keep it running). For scripts, the same
+`himmelctl ui --service install` to keep it running, on Linux). For scripts, the same
 settings the UI shows are read and written with:
 
 ```bash
@@ -158,7 +159,7 @@ Operates on the toolchain declared in `scripts/install/deps.json`.
 | Verb | Effect |
 |---|---|
 | `deps status` | Read-only version and presence check; `--json` for scripts |
-| `deps ensure` | Install MISSING deps through their per-OS recipe |
+| `deps ensure` | Install MISSING deps through their per-OS recipe. On a Mac with Homebrew's Python, `uv` and `pre-commit` fail through `pip`: use `brew install uv` and `uv tool install pre-commit` |
 | `deps upgrade` | Bump present deps toward latest; qmd's model pull (about 2 GB) is gated behind a prompt or `--with-models` |
 
 ## `gaps`
@@ -272,5 +273,5 @@ above. The rest:
 | `--read-only` | `ui` | Serve GET and HEAD only (every other request gets 403) and build nothing. The one `ui` start allowed inside a Claude session with no override, when given without `--port`, `--agui` or `--service`: it serves the checkout whose `bin.js` runs it (from a worktree, `node scripts/himmelctl/bin.js ui --read-only` at its root; the PATH `himmelctl` serves the checkout it is installed from) on a free `127.0.0.1` port. Not valid with `--service` |
 | `--port N` | `ui` | Serve on that port (0-65535) |
 | `--agui [<session-id>\|latest]` | `ui` | Print the AG-UI run page URL for that session (`latest`: the newest transcript); with no id, the fleet page |
-| `--service install\|uninstall\|status\|url` | `ui` | Run the UI as an always-on systemd user unit (`himmel-ui.service`) on a fixed port with a stable token; `url` prints the bookmarkable URL |
+| `--service install\|uninstall\|status\|url` | `ui` | Run the UI as an always-on systemd user unit (`himmel-ui.service`) on a fixed port with a stable token; `url` prints the bookmarkable URL. Linux with systemd only: on a Mac run `himmelctl ui` |
 | `--deep` | `report` | Add the wiring rows to the config feed |

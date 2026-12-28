@@ -399,8 +399,9 @@ crontab; the warning prints the command that adds it.
 - The scheduler is cron. It cannot read `~/Documents`, `~/Desktop` or `~/Downloads`.
 - `scripts/setup.sh` ends with a reminder to edit `~/.bashrc`. On a Mac, edit `~/.zprofile`, as in
   step 2.
-- `scripts/machine-setup/macos.sh` is an optional helper (alpha). It installs `uv` and `bun` with
-  brew, wires the status line and the auto-arm hook, checks cron, then starts the install wizard.
+- `scripts/machine-setup/macos.sh` is an optional helper (alpha). It installs the Homebrew
+  tools (`git`, `node`, `jq`, `python`, `bash`, `coreutils`, `shfmt`, `shellcheck`, `gitleaks`,
+  `gh`, `uv` and `bun`), wires the status line and the auto-arm hook, checks cron, then starts the install wizard.
   The wizard needs a terminal. To run the rest of the helper without one, set `MACOS_ASSUME_YES=1`.
   The steps above do not need it.
 
@@ -857,7 +858,9 @@ adopter should know about the answers:
 - **Always-on** chooses the machine-hardening checklist over a one-line pointer; nothing
   is executed either way (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
-  `luna.phi.declared`; himmelctl creates none of the PHI markers (§4d).
+  `luna.phi.declared`; that answer creates no PHI marker (§4d). If you also name a
+  medical vault path, himmelctl adds it to `~/.config/claude-glm/phi-roots` and,
+  when you confirm and the folder exists, creates a `.salus` file in it.
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
   The persistence question is asked only on Linux, where it installs a systemd `--user`
   unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.
@@ -915,11 +918,11 @@ mean the installer asserting something it cannot stand behind:
   `himmelctl config set lanes.<id> on`, because that would write `probe.kind=always`
   and make an absent lane report as available.
 - **Machine hardening is printed, never executed.** With `alwaysOn=yes` the run
-  ends in a checklist of the
-  Phase-6 steps: power profile, no-lock-on-wake,
-  sshd, auto-logon. They are machine-wide, need an elevated shell, and
-  `himmelctl uninstall` cannot undo them, so they stay a checklist you run by
-  hand.
+  only prints that no hardening steps are
+  published for your platform yet. The Phase-6 steps (power profile,
+  no-lock-on-wake, sshd, auto-logon) are yours to do by hand: they are
+  machine-wide, need an elevated shell, and `himmelctl uninstall` cannot undo
+  them.
 
 Every run ends with an honest summary: what was installed, what was skipped and
 why, and what remains manual. Under `--dry-run` the first bucket is labelled
@@ -1270,8 +1273,8 @@ auto-approve passes = the same allow; two block passes = the same block), so
 setup stays silent about it in-repo, but each call pays two bash startups and
 `himmel-doctor` check C81 WARNs. To keep one layer, follow
 [migrating.md → Hook owner](migrating.md#hook-owner). For *another* adopted project that also carries a project-scope copy, setup prints
-an advisory listing the dupes + the `unwire-pretooluse-hooks --scope project
---target <repo>` command to collapse them (never automatic).
+an advisory that names the duplicate hooks and says to keep the project copy,
+which `launch-guard` needs.
 
 `HIMMEL_INITIATIVE` and the AFK (unattended) pair are read from the himmel clone's `.env`
 by the SessionStart hook (a value exported in the launching shell or set in

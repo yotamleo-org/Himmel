@@ -130,7 +130,8 @@ only when they fit your workflow. Every track turns off cleanly:
   secret-file guard, local git commit and push checks, the local UI
   (`himmelctl ui`), and clean, reversible uninstall. Complete on its own. The
   destructive-command guard ships in the `himmel-guard` plugin: recommended but
-  off by default; tick it in the installer or pass `--with-guard-plugin`.
+  off by default; tick it in the installer, or pass `--with-guard-plugin` to
+  `scripts/adopt.sh --scope project`.
 - **Independent review:** Opt in to OpenAI GPT via Codex (`--with-codex`) for
   cross-model coverage plus a tracked critic scorecard (`/cr-scores`,
   `/cr-tune`). Without Codex, `/himmel-ops:pr-check` reviews with Claude alone,
@@ -217,9 +218,10 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 ```
 
 No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
-project install copies the resume and storage-setup scripts, so run
-`/handover-setup` to choose where cross-session notes live; until you do, there
-is no handover root. For
+project install copies the `/handover-resume` command and the script that sets
+where cross-session notes live: run
+`bash scripts/handover/set-handover-dir.sh <folder>` in your project. Until you
+do, there is no handover root. For
 real-repo adoption, Linux checksummed release tarballs, `.env`
 variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
 [`docs/getting-started.md`](docs/getting-started.md),
