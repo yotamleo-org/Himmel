@@ -127,9 +127,9 @@ python3 scripts/cr/prefilter-rerank.py \
   --ledger "$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl"
 ```
 
-The report joins on the full head and `finding_id`. It expands an abbreviated prediction or amendment head only when the ledger contains one matching full head. A ledger `amend` applies in time order, and only to the finding with the same head, id, branch, artifact and perspective (an amend with no branch applies to every branch). It reads the one ledger file you pass, not the compacted archives.
+The report joins on the full head and `finding_id`. It expands an abbreviated head only when the prediction and ledger inputs together contain one matching full head. A ledger `amend` applies in time order, and only to the finding with the same head, id, branch, artifact and perspective (a branchless amend that matches several branches is ambiguous). It reads the one ledger file you pass, not the compacted archives.
 
-The top-level `precision`, `recall`, `fp_cut_pct` (disproved findings the model would have demoted) and `critical_defect_recall` cover all severities, treat `agreed`, `fixed` and `deferred` as real and `disproved` as a false positive. That is a proxy, stated in `proxy_definition`: an accepted or deferred finding is not a verified defect.
+The top-level `precision`, `recall` and `fp_cut_pct` (disproved findings the model would have demoted) cover all severities. `critical_defect_recall` covers only critical findings. These measures treat `agreed`, `fixed` and `deferred` as real and `disproved` as a false positive. That is a proxy, stated in `proxy_definition`: an accepted or deferred finding is not a verified defect.
 
 - `suggestions.by_prediction` isolates suggestions per group (`keep`, `demote`, `unscored`, `uncalibrated`, `ambiguous`), counting `agreed`, `fixed`, `disproved`, `deferred`, `unresolved`, `missing` and `ambiguous`. `resolved` is `agreed + fixed + disproved`; `disproved_rate` is `disproved / resolved`, or `null` when nothing is resolved.
 - `suggestions.severity_only_baseline` pools `keep` and `demote`: the disproved rate you get with no model. Compare each group against it.

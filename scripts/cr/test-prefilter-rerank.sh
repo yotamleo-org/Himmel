@@ -734,7 +734,7 @@ else
     fail "a protected low score stays visible; prediction, action and annotation are recorded apart"
 fi
 
-python3 - "$P_DIR" <<'PY'
+python3 - "$P_DIR" <<'PY' || { fail "create historical evaluation fixtures"; exit 1; }
 import json, sys
 d = sys.argv[1]
 A, B = "a" * 40, "a" * 12 + "b" * 28
@@ -860,6 +860,15 @@ assert r["counts"]["tp"] == 1 and r["actions_by_prediction"]["keep"] == {
     "action":{"keep":1}, "annotation":{"none":1}}, r
 r = report([dict(s, calibration_status="uncalibrated")], [f, dict(f, verdict="disproved")])
 assert r["counts"]["excluded_uncalibrated"] == 1 and r["counts"]["ambiguous"] == 0, r
+r = report([s], [f, dict(f, branch="other", file="y", verdict="disproved"), later])
+assert r["counts"]["ambiguous"] == 1 and r["counts"]["joined"] == 0, r
+r = report([dict(s, severity="crit", predicted_action="demote"), dict(s, finding_id="two", severity="crit")],
+           [f, dict(f, file="y", severity=None), dict(crit, finding_id="two")])
+assert r["critical_defect_recall"] is None and r["counts"]["ambiguous"] == 1, r
+r = report([s], [dict(f, head=A[:12])])
+assert r["counts"]["tp"] == 1, r
+r = report([s, dict(s, head=B)], [dict(f, head=A[:12])])
+assert r["counts"]["ambiguous"] == 2 and r["counts"]["joined"] == 0, r
 c = report([], [])["counts"]
 assert all(c[k] == 0 for k in ("input_rows", "shadow_rows", "excluded_unkeyed", "superseded_rows",
            "excluded_unscored", "excluded_uncalibrated", "unmatched_in_ledger", "unresolved_verdict",

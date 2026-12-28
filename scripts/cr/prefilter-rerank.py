@@ -492,16 +492,28 @@ def _head_matches(head, heads):
     return heads[start:end] or [head]
 
 
-def load_ledger_verdicts(ledger_path):
+def load_ledger_verdicts(ledger_path, predictions):
     rows = _read_jsonl(ledger_path)
+    known = {_head_key(r.get("head")) for r in predictions}
+    known.update(_head_key(r.get("head")) for r in rows if r.get("kind") == "finding")
+    known.update(_head_key(r.get("target_head") or r.get("head")) for r in rows if r.get("kind") == "amend")
+    heads = sorted(head for head in known if re.fullmatch(r"[a-f0-9]{40}", head))
     instances = collections.defaultdict(set)
+    scopes = collections.Counter()
+    ambiguous = set()
     for r in rows:
-        if r.get("kind") == "finding":
-            key = _amend_key(r.get("branch"), r.get("head"), r)
+        if r.get("kind") != "finding":
+            continue
+        matches = _head_matches(_head_key(r.get("head")), heads)
+        for head in matches:
+            key = _amend_key(r.get("branch"), head, r)
+            if len(matches) > 1:
+                ambiguous.add((head, r.get("finding_id")))
+            if key not in instances:
+                scopes[key[1:]] += 1
             identity = (r.get("file"), r.get("line"), r.get("fingerprint"), r.get("model"))
             instances[key].add((identity, r.get("verdict") or "", _severity(r.get("severity"))))
 
-    heads = sorted({key[1] for key in instances if re.fullmatch(r"[a-f0-9]{40}", key[1])})
     amends = collections.defaultdict(list)
     for r in rows:
         if r.get("kind") == "amend" and isinstance(r.get("set"), dict):
@@ -510,7 +522,6 @@ def load_ledger_verdicts(ledger_path):
                 amends[_amend_key("", head, r)].append((r, len(matches) > 1))
 
     outcomes = collections.defaultdict(set)
-    ambiguous = set()
     for (branch, head, fid, artifact, perspective), findings in instances.items():
         key = (head, fid)
         changes = {}
@@ -518,7 +529,8 @@ def load_ledger_verdicts(ledger_path):
         for amend, uncertain in sorted(candidates, key=lambda pair: str(pair[0].get("ts") or "")):
             if amend.get("branch") and amend["branch"] != branch:
                 continue
-            if uncertain or len(findings) > 1:
+            across_branches = not amend.get("branch") and scopes[(head, fid, artifact, perspective)] > 1
+            if uncertain or len(findings) > 1 or across_branches:
                 ambiguous.add(key)
                 for _, verdict, severity in findings:
                     outcomes[key].add((verdict, severity))
@@ -580,13 +592,14 @@ def _suggestion_report(table, not_suggestion, severity_unknown):
 
 
 def eval_shadow(shadow_path, ledger_path):
-    verdicts, heads = load_ledger_verdicts(ledger_path)
+    predictions = _read_jsonl(shadow_path)
+    verdicts, heads = load_ledger_verdicts(ledger_path, predictions)
     groups = collections.defaultdict(list)
     ambiguous_heads = set()
     c = collections.Counter(input_rows=0, excluded_unkeyed=0, superseded_rows=0, shadow_rows=0,
                             excluded_uncalibrated=0, excluded_unscored=0, unmatched_in_ledger=0,
                             unresolved_verdict=0, ambiguous=0, joined=0, tp=0, fp=0, tn=0, fn=0)
-    for r in sorted(_read_jsonl(shadow_path), key=lambda r: (_usable(r), str(r.get("ts") or ""))):
+    for r in sorted(predictions, key=lambda r: (_usable(r), str(r.get("ts") or ""))):
         c["input_rows"] += 1
         if not _head_key(r.get("head")) or r.get("finding_id") is None:
             c["excluded_unkeyed"] += 1
@@ -610,7 +623,10 @@ def eval_shadow(shadow_path, ledger_path):
                  and x.get("calibration_status") == r.get("calibration_status")]
         collided = _usable(r) and len({x["predicted_action"] for x in peers}) > 1
         led = verdicts.get(key)
-        severities = (led and led["severities"]) or {_severity(x.get("severity")) for x in rows} - {None}
+        predicted_severities = {_severity(x.get("severity")) for x in peers} - {None}
+        severities = (led and led["severities"]) or predicted_severities
+        if collided or (led and led["ambiguous"]):
+            severities = severities | predicted_severities
         severity = next(iter(severities)) if len(severities) == 1 else None
 
         if collided:
