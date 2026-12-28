@@ -38,7 +38,7 @@ install_into() {
 
 uninstall_from() {
   un_rc=0
-  ( cd "$1" && env HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
+  ( cd "$1" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
     || un_rc=$?
 }
 

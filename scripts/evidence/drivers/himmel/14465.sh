@@ -5,7 +5,7 @@
 set -u
 # not-shown: a real install (https://github.com/yotamleo-org/Himmel); the record of the two other projects is made up and the plugin steps are skipped
 
-scrub() { sed "s|$w|<scratch>|g"; }
+scrub() { sed "s|$w|<scratch>|g; s|$PWD|<repo>|g"; }
 fail() { echo "EVIDENCE-CLAIM fails: $1" | scrub; exit 1; }
 setup() { echo "setup: $1"; exit 2; }
 
@@ -15,7 +15,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-14465.XXXXXX")" || setup "no scratch directory" #
 w="$(cd "$w" && pwd -P)" || setup "no scratch directory"
 trap 'rm -rf "$w"' EXIT
 
-h="$w/home"
+h="$w/user"
 here="$h/here"
 gone="$h/gone"
 other="$h/other"
@@ -30,7 +30,7 @@ record() {
 run() {
   rc=0
   out="$(cd "$here" && env -u XDG_STATE_HOME HOME="$h" CLAUDE_CONFIG_DIR="$h/.claude" HIMMELCTL_CACHE_DIR="$h/.claude/himmel" \
-      HERMES_HOME="$w/no-hermes" HIMMEL_PROVENANCE_DIR="$w/prov" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$src/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null 2>&1)" || rc=$?
+      HERMES_HOME="$w/no-hermes" HIMMEL_PROVENANCE_DIR="$w/prov" bash "$src/uninstall.sh" --yes --skip-tasks --skip-plugins </dev/null 2>&1)" || rc=$?
 }
 
 printf 'x\n' > "$gone/scripts/x.sh"
