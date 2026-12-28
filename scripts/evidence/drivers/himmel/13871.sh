@@ -28,14 +28,14 @@ held() { grep -c "^$1	EV_13871	$2\$" "$SSTUB_STORE"; }
 put() { printf 'fake-new' | env "$@" bash "$HS" put --stdin EV_13871 2>&1; }
 
 seed
-out="$(put -u TMPDIR HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$SBIN")"; rc=$?
+out="$(put HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$SBIN")"; rc=$?
 echo "1. a store under a made-up HOME: exit $rc"
 [ "$(held himmel fake-old)" -eq 1 ] || fail "it stored under a made-up HOME"
 [ "$rc" -eq 2 ] || fail "exit $rc, want 2"
 case "$out" in *"this looks like a test run"*) ;; *) fail "the refusal gives no reason" ;; esac
 
 seed
-put HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS= >/dev/null; rc=$?
+put -u TMPDIR HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS= >/dev/null; rc=$?
 echo "2. the same call where the stand-in is not marked as real: exit $rc"
 [ "$rc" -eq 0 ] && [ "$(held himmel fake-new)" -eq 1 ] || fail "the store was refused"
 [ "$(held himmel-previous fake-old)" -eq 1 ] || fail "the old value was not kept"
