@@ -259,7 +259,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       detail = `${probe.detail} — your own status line, left alone`;
     }
     const optIn = OPT_IN_ITEM_FLAGS[item.id];
-    if (optIn && scope === 'project' && severity !== 'green' && severity !== 'n/a'
+    if (optIn && scope === 'project' && answers.profile === 'starter' && severity !== 'green' && severity !== 'n/a'
         && !optInFlags(answers, { repoRoot: repoRoot(), scope }).includes(optIn)) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
@@ -293,9 +293,11 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
 
 function installedProjectsReport({ manifest, answers, itemIds, projects }) {
   probesLib.setLegacyUserSettings(false);
-  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: [] });
+  const station = Object.keys(OPT_IN_ITEM_FLAGS).filter((id) => !itemIds || itemIds.includes(id));
+  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: station });
+  report.gone = [];
   for (const project of projects) {
-    if (!fs.existsSync(project.path)) continue;
+    if (!fs.existsSync(project.path)) { report.gone.push(project.path); continue; }
     const ids = project.items.filter((id) => !itemIds || itemIds.includes(id));
     const one = statusReport({ manifest, scope: 'project', targetPath: project.path, answers, itemIds: ids });
     report.items.push(...one.items.map((row) => Object.assign(row, { project: project.path })));

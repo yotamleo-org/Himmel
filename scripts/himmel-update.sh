@@ -1015,6 +1015,8 @@ report_drift() {
     ! skipped hermes || echo "    warn: hermes is left out of this drift read because of --skip hermes."
     if json="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && rows="$(printf '%s' "$json" | _drift_rows)"; then
         [ "$mode" != apply ] || UPD_DRIFT_RAN=1
+        printf '%s' "$json" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8"));
+for (const p of r.gone || []) console.log("    not checked: the recorded project " + p + " is gone");' 2>/dev/null || true
         local pending="$rows" converged="" swap_held=0
         for id in $DRIFT_CONVERGE_IDS; do
             grep -q "^$id	" <<< "$rows" || continue
@@ -1031,7 +1033,7 @@ report_drift() {
             local project
             while IFS= read -r project; do
                 ( [ "$project" = "-" ] || cd "$project" || exit 1
-                  _drift_ctl_leaving_hermes ensure --items "$id" --yes >/dev/null 2>&1 ) || true
+                  _drift_ctl_leaving_hermes ensure --items "$id" --yes </dev/null >/dev/null 2>&1 ) || true
             done < <(awk -F '\t' -v id="$id" '$1 == id { print $5 }' <<< "$pending")
             local rejson renew
             if rejson="$(_drift_ctl_leaving_hermes status --json 2>/dev/null)" && renew="$(printf '%s' "$rejson" | _drift_rows)"; then

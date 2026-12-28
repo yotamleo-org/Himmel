@@ -78,7 +78,9 @@ case "$1" in
     if [ -f "$FIX/project" ]; then
       items="$(printf '%s' "$items" | sed "s|\"id\":|\"project\":\"$(cat "$FIX/project")\",\"id\":|g")"
     fi
-    printf '{"schemaVersion":1,"items":[%s]}\n' "$items" ;;
+    gone=""
+    if [ -f "$FIX/gone" ]; then gone=',"gone":["/x/old app"]'; fi
+    printf '{"schemaVersion":1,"items":[%s]%s}\n' "$items" "$gone" ;;
   ensure)
     echo "$*" >> "$FIX/ensure.log"
     pwd -P >> "$FIX/ensure.pwd"
@@ -95,7 +97,7 @@ run_update() {
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
-reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/project" "$FIX/ensure.pwd" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
+reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/gone" "$FIX/project" "$FIX/ensure.pwd" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
 
 echo "drift pass: allow-listed item converges, credential red is reported"
 reset_fix
@@ -122,6 +124,13 @@ grep -q 'remedy: cd .*app && himmelctl status --items luna-sources\|remedy: ensu
     && assert_pass "the row carries a remedy" || assert_fail "no remedy: $OUT"
 grep -qF "$(cat "$FIX/project"): 1 unhealthy" <<< "$OUT" \
     && assert_pass "the row names the project" || assert_fail "project not named: $OUT"
+
+echo "a recorded project that is gone is named"
+reset_fix
+: > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"; : > "$FIX/gone"
+run_update drift
+grep -qF 'not checked: the recorded project /x/old app is gone' <<< "$OUT" \
+    && assert_pass "the gone project is named" || assert_fail "gone project not named: $OUT"
 
 echo "drift-check: read-only twin reports, changes nothing"
 reset_fix

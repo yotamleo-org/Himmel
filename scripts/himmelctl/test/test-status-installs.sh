@@ -62,8 +62,8 @@ printf '%s\n' '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope"
   > "$HIMMELCTL_CACHE_DIR/install-profile.json"
 
 out=$(status_from "$repo_root") || fail "a: status failed: $out"
-[ "$(rows "$out" '.items | length')" = 0 ] || fail "a: with no recorded install the clone was judged: $(rows "$out" '.items[].id')"
-ok "a: no recorded install, nothing of the project scope is judged"
+[ "$(rows "$out" '[.items[] | select(.project == null)] | length')" -gt 0 ] || fail "a: with no recorded install nothing was looked at: $out"
+ok "a: no recorded install, the clone is judged as before"
 
 s1="$work/s1"
 mkdir -p "$s1" || fail "cannot create $s1"
@@ -73,9 +73,12 @@ git -C "$s1" commit -q --allow-empty -m init || fail "git commit failed"
   || { cat "$work/adopt.log" >&2; fail "b: adopt.sh --scope project failed"; }
 
 out=$(status_from "$repo_root") || fail "b: status failed: $out"
-[ "$(rows "$out" '[.items[] | select(.project == null)] | length')" = 0 ] || fail "b: a row of the clone itself: $out"
+[ "$(rows "$out" '[.items[] | select(.project == null and (.id == "jira-cli-dist-build" or (.id | startswith("qmd")) | not))] | length')" = 0 ] \
+  || fail "b: a project row of the clone itself: $out"
+[ "$(rows "$out" '[.items[] | select(.project == null and (.severity == "red" or .severity == "degraded"))] | length')" = 0 ] \
+  || fail "b: an unchosen tool of the station is flagged: $out"
 [ "$(jq --arg p "$s1" '[.items[] | select(.project == $p)] | length' <<< "$out")" -gt 0 ] || fail "b: no row for $s1: $out"
-[ "$(rows "$out" '[.items[] | select(.id == "jira-cli-dist-build" or .id == "pre-commit" or (.id | startswith("qmd")))] | length')" = 0 ] \
+[ "$(rows "$out" '[.items[] | select(.project != null and (.id == "jira-cli-dist-build" or .id == "pre-commit" or (.id | startswith("qmd"))))] | length')" = 0 ] \
   || fail "b: an item the install never gave is judged: $out"
 [ "$(rows "$out" '[.items[] | select(.id == "wiring-statusline" and (.severity == "red" or .severity == "degraded"))] | length')" = 0 ] \
   || fail "b: the user's own status line is judged: $out"
@@ -93,5 +96,35 @@ bad=$(rows "$out" '[.items[] | select((.id == "jira-cli-dist-build" or (.id | st
 [ "$(rows "$out" '[.items[] | select(.id == "wiring-statusline" and (.severity == "red" or .severity == "degraded"))] | length')" = 0 ] \
   || fail "d: the user's own status line is judged inside the project: $out"
 ok "d: inside the project, unchosen optional items and the own status line are n/a"
+
+s2="$work/s2"
+mkdir -p "$s2" || fail "cannot create $s2"
+git -C "$s2" init -q || fail "git init failed"
+git -C "$s2" commit -q --allow-empty -m init || fail "git commit failed"
+( cd "$s2" && bash "$adopt" --profile core --scope project --target "$s2" ) > "$work/adopt2.log" 2>&1 \
+  || { cat "$work/adopt2.log" >&2; fail "e: adopt.sh --scope project failed"; }
+out=$(status_from "$repo_root") || fail "e: status failed: $out"
+hooks_of() { jq -r --arg p "$1" '[.items[] | select(.project == $p and .id == "pre-commit-hooks") | .severity] | join(",")' <<< "$out"; }
+[ "$(hooks_of "$s2")" = green ] || fail "e: the healthy project is not green: $out"
+[ "$(hooks_of "$s1")" != green ] || fail "e: the broken project reads green: $out"
+ok "e: of two projects only the broken one is reported"
+
+c44=$(cd "$repo_root" && HIMMEL_DOCTOR_FRESHNESS_SKIP=1 HIMMEL_DOCTOR_SKILL_INDEX_QMD="$core_bin/npm" \
+  bash "$repo_root/scripts/himmel-doctor.sh" --only C44 --no-color 2>&1)
+grep -q 'INFO C44-skill-index' <<< "$c44" || grep -q 'INFO.*qmd-index not wanted' <<< "$c44" \
+  || fail "f: C44 on a healthy starter install is not INFO: $c44"
+ok "f: doctor C44 stays INFO"
+
+mkdir -p "$HOME/.config/qmd" || fail "cannot create the qmd config dir"
+printf 'collections:\n  himmel:\n    path: /nonexistent\n' > "$HOME/.config/qmd/index.yml"
+out=$(status_from "$repo_root") || fail "g: status failed: $out"
+[ "$(rows "$out" '[.items[] | select((.id | startswith("qmd")) and (.severity == "red" or .severity == "degraded"))] | length')" -gt 0 ] \
+  || fail "g: a chosen qmd that is broken is not reported: $out"
+ok "g: a chosen qmd that is broken stays visible from the clone"
+
+rm -rf "$s2" || fail "h: cannot remove $s2"
+text=$( cd "$repo_root" && node "$wizard" status ) || fail "h: status failed: $text"
+grep -qF "not checked: the recorded project $s2 is gone" <<< "$text" || fail "h: the gone project is not named: $text"
+ok "h: a recorded project that is gone is named"
 
 echo "PASS: test-status-installs.sh"
