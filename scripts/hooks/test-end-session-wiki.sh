@@ -39,7 +39,7 @@ SETSIDSHIM
     export PATH="$SETSID_SHIM_DIR:$PATH"
 fi
 
-unset CLAUDE_END_SESSION_WIKI
+unset CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR
 FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
@@ -62,7 +62,7 @@ run_hook() {
         "$sb/transcript.jsonl" "${3:-$sb/proj}" "${2:-SessionEnd}")
     printf '%s' "$payload" | \
         env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
-            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" \
+            LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="${RUN_PROJECT:-$sb/proj}" \
         bash "$HOOK"
     echo "$?"
 }
@@ -791,6 +791,7 @@ GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d -t esw-git-stub.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
+[ "${1:-}" = "-C" ] || exit 1
 : > "$GIT_MARKER_FILE"
 sleep 2
 exit 1
@@ -883,6 +884,7 @@ GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d -t esw-git-stub24.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
+[ "${1:-}" = "-C" ] || exit 1
 : > "$GIT_MARKER_FILE"
 sleep 2
 exit 1
@@ -1142,13 +1144,50 @@ else
 fi
 
 check_mode() {
-    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" sb project actual
+    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" start="${7:-proj}" sb project actual
     sb="$(make_sandbox)"
-    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at"
+    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at" "$sb/$start"
     project="$(cd "$sb/proj" && pwd -P)"
     case "$list" in
         chosen) list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
         mixed) list="$(jq -cn --arg p "$project" '{opt_in:[$p,42]}')" ;;
+        parent) list="$(jq -cn --arg p "${project%/proj}" '{opt_in:[$p]}')" ;;
+        tilde)
+            mv "$sb/proj" "$sb/home/proj"
+            ln -s "$sb/home/proj" "$sb/proj"
+            list='{"opt_in":["/elsewhere","~/proj"]}' ;;
+        relative) list="$(jq -cn --arg p "$project" '{opt_in:[$p,"proj"]}')" ;;
+        slash) list="$(jq -cn --arg p "$project/" '{opt_in:[$p]}')" ;;
+        homebare)
+            mv "$sb/proj" "$sb/home/proj"
+            ln -s "$sb/home/proj" "$sb/proj"
+            list='{"opt_in":["~/"]}' ;;
+        noloader)
+            mkdir -p "$sb/copy"
+            cp -R "$(dirname "$HOOK")" "$sb/copy/hooks"
+            cp -R "$(dirname "$HOOK")/../lib" "$sb/copy/lib"
+            rm "$sb/copy/lib/load-dotenv.sh"
+            list='-' ;;
+        confdir)
+            mkdir -p "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
+        danglink)
+            mkdir -p "$sb/home/.himmel"
+            ln -s "$sb/nowhere" "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
+        dangdir)
+            ln -s "$sb/nowhere" "$sb/home/.himmel"
+            list='-' ;;
+        inner)
+            git -C "$sb/proj/sub" init -q
+            list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
+        subrepo)
+            git -C "$sb/proj" init -q
+            list="$(jq -cn --arg p "$project/sub" '{opt_in:[$p]}')" ;;
+        conf)
+            mkdir -p "$sb/home/.himmel"
+            printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' > "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
         alias)
             mv "$sb/proj" "$sb/real"
             ln -s "$sb/real" "$sb/proj"
@@ -1159,7 +1198,8 @@ check_mode() {
     if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
     (
         if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
-        run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
+        if [ -d "$sb/copy" ]; then HOOK="$sb/copy/hooks/end-session-wiki.sh"; fi
+        RUN_PROJECT="$sb/$start" run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
     )
     actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
     if [ "$actual" = "$expected" ]; then pass "$label"; else fail "$label: expected [$expected], got [$actual]"; fi
@@ -1181,6 +1221,26 @@ for mode in opt_in optin "opt in"; do
 done
 check_mode "opt-in leaves out a session outside the chosen project" opt-in chosen - "" proj-copy
 check_mode "opt-in captures a session below the chosen project" opt-in chosen - vault proj/sub
+check_mode "opt-in captures a session started in a subfolder of a chosen project" opt-in chosen - vault proj/sub proj/sub
+check_mode "opt-in captures a session started below a listed parent folder" opt-in parent - vault proj proj
+check_mode "a veto in the project holds for a start in a subfolder" opt-in chosen '{"enabled":false}' "" proj/sub proj/sub
+check_mode "a subfolder start uses the project's configured vault" opt-in chosen vault other proj/sub proj/sub
+check_mode "opt-in leaves out a start in a folder with the same beginning" opt-in chosen - "" proj-copy proj-copy
+check_mode "opt-in reads a ~/ line beside other lines" opt-in tilde - vault
+check_mode "opt-in rejects a relative entry even with a match" opt-in relative - ""
+check_mode "opt-in from himmel.conf alone leaves an unlisted project out" - conf - ""
+check_mode "the process env wins over himmel.conf" 1 conf - vault
+check_mode "opt-in captures a listed subfolder of a repository" opt-in subrepo - vault proj/sub proj/sub
+check_mode "a veto at the repository root holds for a listed subfolder" opt-in subrepo '{"enabled":false}' "" proj/sub proj/sub
+check_mode "opt-in reads a line with a closing slash" opt-in slash - vault
+check_mode "opt-in selects nothing from a bare ~/ line" opt-in homebare - ""
+check_mode "a config loader that is missing captures nothing" - noloader - ""
+check_mode "the process env still counts without the config loader" 1 noloader - vault
+check_mode "a settings file that cannot be read captures nothing" - confdir - ""
+check_mode "a settings link without a target captures nothing" - danglink - ""
+check_mode "a settings folder link without a target captures nothing" - dangdir - ""
+check_mode "an inner repository keeps its own vault choice under a listed folder" opt-in inner vault vault proj/sub proj/sub
+check_mode "a veto above an inner repository still holds" opt-in inner '{"enabled":false}' "" proj/sub proj/sub
 check_mode "1 keeps the default capture" 1 - - vault
 check_mode "an unknown value captures nothing" opt-inn - - ""
 
