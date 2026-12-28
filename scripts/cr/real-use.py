@@ -108,6 +108,17 @@ def names_head(text, head):
     return any(head.startswith(h) for h in re.findall(r'[0-9a-f]{12,40}', text.lower()))
 
 
+def beside_head(seen, head):
+    rest = re.sub(r'[0-9a-f]{7,40}', lambda m: '' if head.startswith(m.group(0)) else m.group(0), seen.lower())
+    return re.sub(r'\b(?:head|commit|sha|sum)\b|[\s:=]+', '', rest)
+
+
+def only_before_head(seen, body, head):
+    named = body.lower().find(head[:12])
+    return named >= 0 and bool(re.search(r'[0-9a-f]{40}', body[:named].lower())) \
+        and seen not in body[body.rfind('\n', 0, named) + 1:]
+
+
 def holds_substance(commit):
     rc, body = git('cat-file', 'blob', '%s:%s' % (commit, MARKER))
     return rc == 0 and 'FIXED_WAIVERS' in body
@@ -149,7 +160,7 @@ def real_use_faults(lines, head, packet, substance):
     seen = fields.get('seen', '')
     if substance:
         faults += command_faults(commands)
-        if len(seen) < 10 or any(head.startswith(h) for h in re.findall(r'[0-9a-f]{7,40}', seen.lower())):
+        if len(seen) < 10 or len(beside_head(seen, head)) < 10:
             faults.append('real use: no "seen:" line with 10+ characters of the log that show the effect')
             seen = ''
     run = fields.get('run', '')
@@ -169,6 +180,9 @@ def real_use_faults(lines, head, packet, substance):
             faults.append('real use: the log %s does not name the head %s' % (log, head[:12]))
         if substance and seen and seen not in body:
             faults.append('real use: the log %s does not show "seen: %s"' % (log, seen))
+        elif substance and seen and only_before_head(seen, body, head):
+            faults.append('real use: in the log %s "seen: %s" stands only before this head is named, '
+                          'after another one' % (log, seen))
     elif substance:
         faults.append('real use: no "log:" to find the effect in')
     elif not run:

@@ -357,5 +357,21 @@ out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --bra
 assert_eq "$rc" 1 "substance: a script under docs is no text"
 assert_eq "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$ledger")" 0o600 "ledger: only its owner reads it"
 
+git -C "$repo" checkout -q feat/s
+printf 'run of %s\ndeployed %s to the demo host\n' "$(h)" "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' "deployed $(h) to the demo host"
+ask
+assert_eq "$rc" 0 "substance: a true line that names the head is an effect ($out)"
+printf 'run of %040d\nan older run printed this\nrun of %s\nthe new run\n' 0 "$(h)" > "$tmp/s.log"
+use 'bash scripts/x.sh' 'an older run printed this'
+ask
+assert_eq "$rc" 1 "substance: a line of an older run is no effect of this head"
+assert_has "$out" "only before this head" "substance: and says where it stands"
+
+branch feat/umlaut main 'docs/über.md'
+printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/umlaut 2>&1)"; rc=$?
+assert_eq "$rc" 0 "substance: a page with an umlaut in its name is text ($out)"
+
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'
