@@ -3358,6 +3358,16 @@ check_c91_api_policy_refusals() {
     . "$SELF_DIR/lib/llm-backend.sh"
     local dir rec rows="" recent kind n repo
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local und="$dir/undelivered.jsonl" lost
+    if [ -e "$und" ] || [ -L "$und" ]; then
+        if [ ! -f "$und" ] || [ ! -r "$und" ] || ! lost="$(jq -Rr --argjson now "$(date +%s)" 'fromjson? | select(type == "object" and (.ts | type) == "number" and .ts >= ($now - 604800) and .ts <= $now)
+            | (.why // "") | tostring | gsub("[\r\n]+"; " ") | if . == "" then "unknown" else . end' "$und" 2>/dev/null)"; then
+            emit INFO C91-api-alert-undelivered "the undelivered paid-account warning record cannot be read ($und) -- not checked"
+        elif [ -n "$lost" ]; then
+            emit WARN C91-api-alert-undelivered "$(grep -c . <<<"$lost") paid-account warning(s) not delivered in the last 7 days, latest: $(tail -n 1 <<<"$lost")" \
+                "check the Telegram sender, then move $und aside (records older than 7 days stop counting on their own)"
+        fi
+    fi
     rec="$dir/policy-refusals.jsonl"
     if [ -e "$rec" ] || [ -L "$rec" ]; then
         if [ ! -f "$rec" ] || [ ! -r "$rec" ]; then

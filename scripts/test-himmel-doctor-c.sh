@@ -2033,6 +2033,25 @@ mkdir -p "$c91_t/failjq"; printf '#!/bin/sh\nexit 5\n' > "$c91_t/failjq/jq"; chm
 out2="$(env -u HIMMEL_API_ALERT_DIR CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$c91_t/failjq:$PATH" bash "$DOC" --only C91 --no-color 2>&1)"
 if grepq "$out" 'INFO C91-api-policy-refusals' && ! grepq "$out" 'OK   C91' && ! grepq "$out" 'WARN C91' \
     && grepq "$out2" 'INFO C91-api-policy-refusals' && ! grepq "$out2" 'OK   C91' && ! grepq "$out2" 'WARN C91'; then pass "C91 unreadable record and failing jq -> INFO"; else fail "C91 unreadable -> $(printf '%s' "$out" | head -3) failing jq -> $(printf '%s' "$out2" | head -3)"; fi
+echo "== C91: unsent paid-account warnings of the last 7 days -> one WARN with count and latest why, never the reason =="
+c91_und="$c91_t/home/.himmel/state/api-lane-alerts/undelivered.jsonl"
+c91_unsent() { mkdir -p "${c91_und%/*}"; printf '{"ts":%s,"why":"%s","reason":"c91-marker-text"}\n' "$(( $(date +%s) - $1 * 3600 ))" "$2" >> "$c91_und"; }
+c91_reset; c91_unsent 200 why-old; c91_unsent -30 why-future; c91_unsent 30 why-first; c91_unsent 3 ''; c91_unsent 2 'why-a\nwhy-newer'
+out="$(c91_run)"
+if grepq "$out" 'WARN C91-api-alert-undelivered: 3 .*why-newer' && ! grepq "$out" -F 'c91-marker-text'; then pass "C91 unsent warnings -> count 3, latest why, no reason"; else fail "C91 unsent -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C91: an unreadable policy record and an unsent warning -> both lines =="
+c91_reset; mkdir -p "$c91_rec"; c91_unsent 2 why-newer
+out="$(c91_run)"
+if grepq "$out" 'INFO C91-api-policy-refusals' && grepq "$out" 'WARN C91-api-alert-undelivered'; then pass "C91 unreadable policy record keeps the unsent WARN"; else fail "C91 both -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C91: no unsent file, only an old record, a malformed line -> silent =="
+c91_reset; out="$(c91_run)"
+c91_reset; c91_unsent 200 why-old; out2="$(c91_run)"
+c91_reset; mkdir -p "${c91_und%/*}"; printf 'not json {\n' > "$c91_und"; out3="$(c91_run)"
+if ! grepq "$out$out2$out3" 'C91-api-alert-undelivered' && grepq "$out3" 'OK   C91-api-policy-refusals'; then pass "C91 nothing recent unsent -> silent"; else fail "C91 silent -> $(printf '%s' "$out$out2$out3" | head -6)"; fi
+echo "== C91: an unreadable unsent file is INFO and the policy WARN still shows =="
+c91_reset; c91_refuse critic; mkdir -p "$c91_und"
+out="$(c91_run)"
+if grepq "$out" 'INFO C91-api-alert-undelivered' && grepq "$out" 'WARN C91-api-policy-refusals'; then pass "C91 unreadable unsent file -> INFO beside the policy WARN"; else fail "C91 unsent unreadable -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c91_t"
 
 c92_t="$(mktemp -d "${TMPDIR:-/tmp}/c92.XXXXXX")" || { echo "FATAL: C92 setup mktemp failed" >&2; exit 1; }
