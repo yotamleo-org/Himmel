@@ -2409,10 +2409,21 @@ fw_node() { HOME="$fw_state/home" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DI
 mkdir -p "$fw_state/home" "$fw_state/lists"
 echo '{"ledger":"ledger.jsonl"}' > "$fw_state/lists/work-import.json"
 echo '{"id":"L1","what":"Piece L1","kind":"work","state":"waiting","owner":"builder-1","waits":"another change","wakes":"main:#77","next":"build it","where":"ACME-7","changed":"","ts":1768000000}' > "$fw_state/lists/ledger.jsonl"
+echo '{"id":"L2","what":"Piece L2","kind":"work","state":"waiting","owner":"builder-1","waits":"another change","wakes":"main:#77 after 2000-01-01 00:01","next":"build it","where":"ACME-7","changed":"","ts":1768000000}' >> "$fw_state/lists/ledger.jsonl"
 { fw_node himmel-state.mjs enable && fw_node import-work.mjs "$fw_state/lists"; } || fail "13815: setup of the imported list"
 HOME="$fw_state/home" MOG_TS_DIR="$fw_state/ts" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" STUB_NWO=yotamleo-org/Himmel STUB_CWD_NWO=yotamleo-org/Himmel STUB_PRIVATE=false \
     fw_run imported 'fix(x): [ACME-1] stub title' "13815: a merge reads the imported list"
 if grep -qF 'ALL L1 Piece L1' "$fw_root/imported"; then pass; else fail "13815: the imported wait was not named: $(cat "$fw_root/imported")"; fi
+fw_clock() {
+    fw_reader "$1" && printf '%s\n' '#!/bin/sh' \
+        "[ \"\$1\" = '+%Y-%m-%d %H:%M' ] || exec $(command -v date) \"\$@\"" \
+        "[ -e '$fw_root/asked' ] && echo '2000-01-01 00:02' || echo '2000-01-01 00:00'" > "$1/bin/date" && chmod +x "$1/bin/date"
+}
+printf ': > %q\n' "$fw_root/asked" > "$fw_root/asked.sh"
+HOME="$fw_state/home" MOG_TS_DIR="$fw_state/ts-asked" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" STUB_NWO=yotamleo-org/Himmel STUB_CWD_NWO=yotamleo-org/Himmel STUB_PRIVATE=false \
+    STUB_MERGE_HOOK="$fw_root/asked.sh" MOG_ANCHOR_SETUP=fw_clock HANDOVER_DIR="$fw_root" MOG_STDOUT="$fw_root/asked.out" STUB_PR_TITLE='fix(x): [ACME-1] stub title' \
+    run_mog 0 "13815: the reader is given the time the merge was asked for"
+if grep -qF 'ALL L1 Piece L1' "$fw_root/asked.out" && ! grep -qF 'Piece L2' "$fw_root/asked.out" && [ -e "$fw_root/asked" ]; then pass; else fail "13815: a wait for a later merge was judged at the report's time: $(cat "$fw_root/asked.out")"; fi
 
 bo_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-bo.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 bo_row() { local f; for f in "$bo_root"/zed/*/bug-origin/"$1".md; do [ -f "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }

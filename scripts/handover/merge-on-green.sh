@@ -2655,7 +2655,7 @@ record_conflicts() {
 
 name_free_waits() {
     local reader="$himmel_repo/scripts/state/merge-waits.mjs" root="" ledger
-    local args=(--pr "$pr_num" --title "$fresh_title" --contract "${_MERGE_CONTRACT:-no}")
+    local args=(--pr "$pr_num" --title "$fresh_title" --contract "${_MERGE_CONTRACT:-no}" --at "$merge_asked_at")
     [ -f "$reader" ] || return 0
     # shellcheck source=scripts/lib/handover-path.sh
     if . "$himmel_repo/scripts/lib/handover-path.sh" && declare -F go_resolve_root >/dev/null 2>&1; then
@@ -3209,6 +3209,7 @@ _restart_retry() {
     if [ "$IC_ENTERED" -eq 1 ] && _restart_deadline_reached; then _restart_end_deadline; fi
     merge_attempt_tag=" attempt=2"
     merge_rc=0
+    merge_asked_at=$(date '+%Y-%m-%d %H:%M')
     _ic_cmd_begin
     merge_out=$(_merge_call) || merge_rc=$?
     _ic_cmd_end "$merge_rc" "$merge_out"
@@ -3269,6 +3270,7 @@ merge_rc=0
 merge_out=""
 merge_attempt_tag=""
 RESTART_SKIP_REFUSAL=0
+merge_asked_at=$(date '+%Y-%m-%d %H:%M')
 _ic_final_step 0
 _ic_cmd_begin
 merge_out=$(_merge_call) || merge_rc=$?
