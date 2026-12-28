@@ -29,14 +29,12 @@ printf '{"sessionId":"%s","procStart":"Mon Dec 16 10:00:00 2026"}\n' "$SID" > "$
 printf '4242 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0 0\n' > "$tmp/proc/4242/stat"
 printf '{"sessionId":"%s","procStart":"777"}\n' "$SID" > "$tmp/sessions/s4242.json"
 
-cat > "$tmp/prove.sh" <<'SH'
-. "$1" || exit 99
-shift
-pid_proven_by_id "$@"; echo $?
-SH
 prove() {
-    env -u CLAUDE_SESSIONS_PROC PROC_QUERY_PORTABLE=1 PATH="$tmp/bin:$PATH" \
-        bash "$tmp/prove.sh" "$HERE/session-pid.sh" "$@"
+    local -x PROC_QUERY_PORTABLE=1 PATH="$tmp/bin:$PATH"
+    unset CLAUDE_SESSIONS_PROC
+    # shellcheck source=scripts/handover/chief-kit/session-pid.sh
+    . "$HERE/session-pid.sh" || exit 99
+    pid_proven_by_id "$@"; echo $?
 }
 
 check "no /proc: the recorded procStart equals the ps start time -> proven" "$(prove 4242 "$SID" "$tmp")" 0
