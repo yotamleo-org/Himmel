@@ -332,6 +332,7 @@ ox_setup() {
         cat "$root/scripts/ci/run-shell-tests.sh"
     } > "$ox/tree/scripts/ci/run-shell-tests.sh"
     printf 'scripts/t/test-daily.sh\tdaily\tfixture\n' > "$ox/tree/scripts/ci/suite-tiers.tsv"
+    printf 'scripts/t/test-daily.sh\t^scripts/prog/\n' > "$ox/tree/scripts/ci/daily-tested.tsv"
     mkdir -p "$ox/tree/scripts/qa"
     echo '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/t/covered"}]},"replay":[{"cmd":["bash","scripts/t/test-ok.sh"]}]}]}' > "$ox/tree/scripts/qa/model-registry.json"
     for s in ok ok2 unlisted daily; do ox_suite "$s" 'exit 0'; done
@@ -506,6 +507,7 @@ ox_case_offbox_red_then_station() {
 }
 ox_case_offbox_skip() {
     OX_LIST="daily ok"
+    ox_write scripts/prog/p x
     ox_check 0
     ox_guest_has log '^\[SKIP\] scripts/t/test-daily\.sh' || ox_fail "control: the sandbox did not skip it"
     ox_receipts ok=0
@@ -607,7 +609,7 @@ ox_case_offbox_drivers_local() {
 }
 gxa=$ox/in-use
 GX_CASES="google-green google-red missing-row logs-lost google-down both-down all-busy unknown-code order both-files red-codes broken-lines listed station-row fenced-path edited-suite limits-and-empty
-off-as-today certificate-v3 skips boat-not-measured trial replay-owed
+off-as-today certificate-v3 daily-left skips boat-not-measured trial replay-owed
 evidence-owed evidence-not-owed evidence-owed-fenced evidence-as-today station-on-machine station-fast"
 gx_publish() {
     (cd "$oxa" && { [ -d .git ] || git init -q -b in-use .; } && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm in-use &&
@@ -1216,8 +1218,23 @@ ox_case_certificate_v3() {
         gx_verify invalid-format
     done
 }
+ox_case_daily_left() {
+    gx google
+    gx_plan daily ok
+    ox_check 0
+    ox_says 'DAILY scripts/t/test-daily.sh: left to the daily job on GitHub'
+    gx_sent scripts/t/test-ok.sh
+    gx_ran 'skip scripts/t/test-daily.sh left to the daily job on GitHub' 'google scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
+    gx_verify ok
+    ox_new "$CASE_NAME-2" && gx google || ox_fail set-up
+    gx_plan daily ok
+    mkdir -p "$W/.git/cr-prepublish" && echo "$tip scripts/t/test-daily.sh 1" > "$W/.git/cr-prepublish/topic.suites" || ox_fail set-up
+    ox_check 0
+    gx_sent scripts/t/test-daily.sh scripts/t/test-ok.sh
+}
 ox_case_skips() {
     gx google
+    ox_write scripts/prog/p x
     gx_plan daily ok
     echo 'line_of() { case "$1" in *daily*) echo "[SKIP] $1 — it runs once a day" ;; *) echo "[PASS] $1 (1s)" ;; esac; }
 manifest() { echo "skip scripts/t/test-daily.sh"; echo "ran 0 scripts/t/test-ok.sh"; }' > "$S/google.edit"
@@ -2886,6 +2903,32 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     }
     lp_change lp3 && lp_plain && cp "$wcert" "$wb/with" && lp_set '' && lp_plain && cmp -s "$wb/with" "$wcert"
     wb_row "LP3 a check without the option runs the suites here, with the setting as without it"
+    ld_main() {
+        git checkout -q -f main && printf '%b' "$1" > scripts/ci/suite-tiers.tsv && printf '%b' "$2" > scripts/ci/daily-tested.tsv && commit daily && git push -q origin main 2> /dev/null
+    }
+    ld_left() {
+        [ ! -s "$HOME/stub/boat.calls" ] && grep -Fxq "ran skip $far left to the daily job on GitHub" "$wcert" &&
+            grep -Fxq "SUITE $far = SKIP left to the daily job on GitHub" "$LOG.verdicts" && [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]]
+    }
+    export REMOTE=1 GH_LEAVES=$far
+    ld_main "$far\tdaily\tfixture\n" "$far\t^scripts/sample/prog\$\n" || exit 1
+    lp_change ld1 && wb_check && wb_certified && ld_left && rs_still && pg_verified
+    wb_row "LD1 a daily suite, and the change touches neither it nor its program: no test machine is asked, the output names it, and verify accepts it"
+    lp_change ld2 scripts/sample/prog && lp_ok && pg_verified
+    wb_row "LD2 the change touches the tested program: the daily suite goes to Boat"
+    lp_change ld3 "$far" && lp_ok && pg_verified
+    wb_row "LD3 the change touches the daily suite: it goes to Boat"
+    lp_change ld4 && lp_here "$head" 1 && { wb_check; lp_failed_here; } && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "LD4 a daily suite that failed here at this version is not left out"
+    lp_change ld5 && wb_check && wb_certified && cp "$wcert" "$wb/left" && lp_change ld5-program scripts/sample/prog && mkdir -p "${wcert%/*}" &&
+        sed -e "s/^head .*/head $head/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/left" > "$wcert" &&
+        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$head" >> .git/cr-critic-scores.jsonl &&
+        pg_unverified "$far has no ruled skip"
+    wb_row "LD5 verify refuses a certificate that leaves a daily suite out of a change that touches its program"
+    ld_main "$near\tdaily\tfixture\n" "$near\t^scripts/sample/prog\$\n" || exit 1
+    lp_change ld6 && lp_set '"PREPUBLISH_LEFT_OUT":"boat"' && UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && grep -Fxq "ran boat $near" "$wcert"
+    wb_row "LD6 the whole list on a test machine keeps a daily suite"
+    unset REMOTE GH_LEAVES
     exit "$wbad"
 ) || fail "WB rows"
 [ "$part" = a ] || exit 0

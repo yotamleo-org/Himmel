@@ -114,6 +114,13 @@ if [ "${1:-}" = issue ] && [ "${2:-}" = list ]; then
     printf '%s\n' "${STUB_BUDGET_WATCH_OUT-0}"
     exit 0 ;;
   esac
+  case " $* " in *" --label wf:timing-daily "*)
+    case " $* " in *" --label ci-red "*) ;; *) exit 7 ;; esac
+    case " $* " in *" --state open "*) ;; *) exit 7 ;; esac
+    [ -z "${STUB_DAILY_RED_RC:-}" ] || exit "$STUB_DAILY_RED_RC"
+    printf '%s\n' "${STUB_DAILY_RED_OUT:-}"
+    exit 0 ;;
+  esac
 fi
 if [ "${1:-}" = issue ] && [ "${2:-}" = list ]; then
   case " $* " in *" --label ci-red "*) ;; *) exit 7 ;; esac

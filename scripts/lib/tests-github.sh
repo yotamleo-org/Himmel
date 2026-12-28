@@ -69,6 +69,26 @@ tests_github_rulings() {
     printf '%s\t2745\n' scripts/handover/test-arm-resume.sh
 }
 
+tests_github_daily() {
+    local base=$1 mb=$2 tip=$3 dir=$4 suite ere rc
+    git show "$base:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || return 1
+    git show "$base:scripts/ci/daily-tested.tsv" > "$dir/tested" 2> /dev/null || return 0
+    git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/daily-changed" || return 1
+    rc=0
+    grep -zqxE 'scripts/ci/(suite-tiers|daily-tested)\.tsv' "$dir/daily-changed" || rc=$?
+    case "$rc" in 1) ;; 0) return 0 ;; *) return 1 ;; esac
+    awk -F '\t' '$2 == "daily" {print $1}' "$dir/tiers" > "$dir/daily-tier" || return 1
+    awk -F '\t' 'FILENAME==ARGV[1] {daily[$0]; next} $1 in daily && $2 != "" {print $1 "\t" $2}' "$dir/daily-tier" "$dir/tested" > "$dir/daily-rows" || return 1
+    while IFS=$'\t' read -r suite ere; do
+        rc=0
+        grep -zqxF -e "$suite" "$dir/daily-changed" || rc=$?
+        [ "$rc" = 1 ] || continue
+        rc=0
+        grep -zqE -e "$ere" "$dir/daily-changed" || rc=$?
+        [ "$rc" != 1 ] || printf '%s\n' "$suite"
+    done < "$dir/daily-rows"
+}
+
 tests_github_skips() {
     local base=$1 mb=$2 tip=$3 branch=$4 asked=$5 red=$6 dir=$7 lines entry
     : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&

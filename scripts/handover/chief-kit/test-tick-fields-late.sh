@@ -223,6 +223,13 @@ contains 'a failed ci-red read prints cired=unknown' "$(STUB_CIRED_RC=1 bash "$S
 contains 'a non-count ci-red read prints cired=unknown' "$(cired_tick 'oops')" ' cired=unknown '
 contains 'a ci-red count at the read cap prints cired=1000+' "$(cired_tick 1000)" ' cired=1000+ '
 not_contains "cired= is not in chief-wait's wake key" "$cw_keys" ' cired'
+daily_tick() { STUB_CIRED_OUT=2 STUB_DAILY_RED_OUT="$1" bash "$SUT" "${@:2}" 2>/dev/null; }
+contains 'a red daily run prints daily= with its issue' "$(daily_tick 4242)" ' daily=red:#4242 '
+contains 'a red daily run is in chief-wait'"'"'s wake key' "$cw_keys" ' daily '
+not_contains 'daily= is absent without an open daily issue' "$(daily_tick '')" ' daily='
+contains 'a failed daily read prints daily=?' "$(STUB_CIRED_OUT=2 STUB_DAILY_RED_RC=1 bash "$SUT" 2>/dev/null)" ' daily=? '
+not_contains 'daily= is not read when nothing is red' "$(STUB_CIRED_OUT=0 STUB_DAILY_RED_OUT=4242 bash "$SUT" 2>/dev/null)" ' daily='
+contains 'verbose names the red daily run' "$(daily_tick 4242 --verbose)" 'daily run: red:#4242'
 bw_tick() { STUB_BUDGET_WATCH_OUT="$1" bash "$SUT" "${@:2}" 2>/dev/null; }
 contains 'budget-watch= prints the open budget-watch issue count' "$(bw_tick 1)" ' budget-watch=1 '
 bw_zero="$(bw_tick 0)"

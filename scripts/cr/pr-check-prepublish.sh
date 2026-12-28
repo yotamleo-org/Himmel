@@ -708,6 +708,25 @@ replay_gaps() {
     key=$(git rev-parse --verify --quiet "$base:scripts/qa/model-registry.json") || return 1
     tests_github_replay_gaps "$common/qa-replay/$tip.json" "$key" "$mb" "$tip" "$1"
 }
+daily_reason="left to the daily job on GitHub"
+daily_left() {
+    : > "$tmp/daily-left" || return 1
+    tests_github_daily "$base" "$mb" "$tip" "$tmp" > "$tmp/daily-untouched" || return 1
+    awk 'FILENAME==ARGV[1] {untouched[$0]; next} FILENAME==ARGV[2] {kept[$0]; next} ($0 in untouched) && !($0 in kept)' \
+        "$tmp/daily-untouched" "$2" "$1" > "$tmp/daily-left"
+}
+daily_said() { sed "s/.*/DAILY &: $daily_reason, the change touches neither it nor its program/" "$tmp/daily-left"; }
+daily_left_here() {
+    local file
+    cp "$tmp/passed" "$tmp/daily-kept" || return 1
+    for file in "$cert.suites" "$away_log"; do
+        [ ! -f "$file" ] || awk -v tip="$tip" '$1==tip && $3!="0" {print $2}' "$file" >> "$tmp/daily-kept" || return 1
+    done
+    daily_left "$tmp/local" "$tmp/daily-kept" && daily_said &&
+        awk -v why="$daily_reason" '{print $0 "\t" why}' "$tmp/daily-left" >> "$tmp/skipped" &&
+        awk 'FILENAME==ARGV[1] {left[$0]; next} !($0 in left)' "$tmp/daily-left" "$tmp/local" > "$tmp/daily-rest" &&
+        cp "$tmp/daily-rest" "$tmp/local"
+}
 replay_line() {
     local models gaps place
     models=$(replay_models) || return 1
@@ -757,6 +776,7 @@ suites() {
     start_phase reuse
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
+    [ -z "$way" ] || [ "${tests:-}" = boat ] || daily_left_here || return 1
     if [ -n "$order" ]; then
         start_phase test-machines
         away || bad=1
@@ -928,7 +948,7 @@ scan_range() {
 suites_github() {
     local impact=$anchor/cr/impacted-suites.sh
     local log=$cert.suites rc=0
-    : > "$tmp/where" && : > "$tmp/ruled" && : > "$tmp/impacted" || return 1
+    : > "$tmp/where" && : > "$tmp/ruled" && : > "$tmp/daily-left" && : > "$tmp/impacted" || return 1
     suites_github_row > "$tmp/row" 2>&1 || rc=$?
     cat "$tmp/row"
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
@@ -936,7 +956,9 @@ suites_github() {
     awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] && suites_left_out && suites_github_row
 }
 suites_github_row() {
-    awk -F '\t' 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next} {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3}' "$tmp/where" "$tmp/ruled" > "$tmp/verdicts" || return 1
+    awk -F '\t' -v why="$daily_reason" 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next}
+        FILENAME==ARGV[2] {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3; next}
+        {print "SUITE " $1 " = SKIP " why}' "$tmp/where" "$tmp/ruled" "$tmp/daily-left" > "$tmp/verdicts" || return 1
     bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github --ci-rest-into "$tmp/impacted"
 }
 left_out_answers() {
@@ -959,7 +981,10 @@ left_out_answers() {
             for (s in code) if (code[s]=="0") print s "\t" at[s]
         }' "$tmp/left-out" ${logs[@]+"${logs[@]}"} > "$tmp/where" &&
         awk -F '\t' 'FILENAME==ARGV[1] {passed[$1]; next} !($0 in passed)' "$tmp/where" "$tmp/left-out" > "$tmp/unpassed" &&
-        tests_github_skips "$base" "$mb" "$tip" "$branch" "$tmp/unpassed" "$tmp/red" "$tmp"
+        tests_github_skips "$base" "$mb" "$tip" "$branch" "$tmp/unpassed" "$tmp/red" "$tmp" &&
+        cut -f 1 "$tmp/open" > "$tmp/open-suites" && daily_left "$tmp/open-suites" "$tmp/red" &&
+        awk -F '\t' 'FILENAME==ARGV[1] {left[$0]; next} !($1 in left)' "$tmp/daily-left" "$tmp/open" > "$tmp/open-rest" &&
+        cp "$tmp/open-rest" "$tmp/open"
 }
 ruled_in_text() {
     local suite bad=0
@@ -976,6 +1001,7 @@ suites_left_out() {
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/left" || return 1
     left_out_answers && ruled_in_text || return 1
+    daily_said
     [ -s "$tmp/open" ] || return 0
     cut -f 1 "$tmp/open" > "$tmp/local" || return 1
     awk 'FILENAME==ARGV[1] {left[$0]; next} $1=="LOCAL-FAST" && $2 in left {hit=1} END {exit !hit}' "$tmp/local" "$tmp/plan" || rc=$?
@@ -1006,11 +1032,12 @@ suites_left_out() {
     return "$bad"
 }
 ran_rows_github() {
-    awk -F '\t' '
+    awk -F '\t' -v why="$daily_reason" '
         FILENAME==ARGV[1] {at[$1]=$2; next}
         FILENAME==ARGV[2] {ruled[$1]="ruled skip, decision " $2 ", " $3; next}
+        FILENAME==ARGV[3] {ruled[$0]=why; next}
         $0 in ruled {print "ran skip " $0 " " ruled[$0]; next}
-        {print "ran " ($0 in at ? at[$0] : "github") " " $0}' "$tmp/where" "$tmp/ruled" "$tmp/impacted" || return 1
+        {print "ran " ($0 in at ? at[$0] : "github") " " $0}' "$tmp/where" "$tmp/ruled" "$tmp/daily-left" "$tmp/impacted" || return 1
     echo "ran skip documented-commands left to github"
     ran_last
 }
@@ -1313,6 +1340,7 @@ refuse() { echo "REFUSED $1"; failed=1; }
 left_out_refused() {
     local dir=$tmp/main-ci top suite place words why rc=0
     local -a names=()
+    : > "$tmp/daily-left" || die "cannot make a scratch file"
     if ! { mkdir "$dir" && git archive "$base" scripts/ci scripts/handover/suite-coverage.sh | tar -xf - -C "$dir" && [ -r "$dir/scripts/ci/suite-tiers.tsv" ] &&
         top=$(git rev-parse --show-toplevel) && awk 'NR>12 && $1=="ran" && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay"' "$cert" > "$tmp/rows"; }; then
         refuse "tests-github: main's suite coverage or suite tiers are unreadable"
@@ -1336,6 +1364,7 @@ left_out_refused() {
                 case "${suite##*/}" in test-*.sh) ;; *) continue ;; esac
                 grep -Fxq -- "$suite" "$tmp/at-github" || refuse "tests-github: GitHub leaves out $suite" ;;
             skip)
+                [ "$words" != "$daily_reason" ] || ! grep -Fxq -- "$suite" "$tmp/daily-left" || continue
                 if ! awk -F '\t' -v s="$suite" -v w="$words" '$1==s && index(w, "ruled skip, decision " $2 ", ")==1 {hit=1} END {exit !hit}' "$tmp/ruled"; then
                     why=$(awk -F '\t' -v s="$suite" '$1==s {print $2}' "$tmp/open")
                     refuse "tests-github: $suite has no ruled skip${why:+: $why}"
@@ -1393,7 +1422,7 @@ verify() {
             if ($3=="model-replay" && $2!="owed" && $2!="boat" && $2!="here") bad=1
             if (github && $3=="documented-commands" && $2!="skip") bad=1
             if (github && $3!="shellcheck" && $3!="evidence" && $3!="documented-commands" && $3!="model-replay" && $2!="github" && $2!="boat" && $2!="google" &&
-                !($2=="skip" && $0 ~ /^ran skip [^ ]+ ruled skip, decision [0-9]+, [^ ]+$/)) bad=1
+                !($2=="skip" && $0 ~ /^ran skip [^ ]+ (ruled skip, decision [0-9]+, [^ ]+|left to the daily job on GitHub)$/)) bad=1
             if ($2=="before" && $4 !~ /^[0-9a-f]+$/) bad=1
             next
         }

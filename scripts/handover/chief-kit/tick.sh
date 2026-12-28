@@ -637,6 +637,10 @@ watch opens one while a budget row is over its limit). Absent at 0; unknown = th
 non-count. It costs one more GraphQL-bucket gh call per tick (through the read router, bounded like cired=).
 --verbose prints budget-watch issues: <n|unknown> always. Advisory: not in chief-wait's wake key.
 
+daily=red:#<n> is the open ci-red issue of the daily run (wf:timing-daily): the tier-daily suites run
+nowhere else, so it is in chief-wait's wake key. Absent when there is none; ? = the read failed, which
+keeps the last value. Read only when cired= is not 0.
+
 ciguard=ok|OVER:<metric>[,<metric>]|unknown is the last ci-guardrail.sh read
 (TICK_CIGUARD_PROBE seam), shown always, from a cache a detached refresh fills,
 at most once per TICK_CIGUARD_MIN_SECS (default 600), bound
@@ -5248,6 +5252,16 @@ tick_deadline_off
 cired_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label ci-red --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || cired_out=""  # swallow-ok: a failed read leaves cired=unknown
 case "$cired_out" in ''|*[!0-9]*) ;; 1000) cired_summary='1000+' ;; *) cired_summary="$cired_out" ;; esac
 
+daily_summary=""
+if [ "$cired_summary" != 0 ]; then
+    tick_deadline_off
+    if daily_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label ci-red --label wf:timing-daily --state open --json number -q '.[0].number // empty' 2>/dev/null)"; then  # swallow-ok: a failed read prints daily=?, which keeps the last answer
+        case "$daily_out" in '') ;; *[!0-9]*) daily_summary='?' ;; *) daily_summary="red:#$daily_out" ;; esac
+    else
+        daily_summary='?'
+    fi
+fi
+
 budget_watch_summary=unknown
 tick_deadline_off
 budget_watch_out="$(cd "$pr_repo" 2>/dev/null && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 2 "$(tick_bound "$cired_bound")"} "$GH_READ_BIN" issue list --label budget-watch --state open --limit 1000 --json number -q 'length' 2>/dev/null)" || budget_watch_out=""  # swallow-ok: a failed read leaves budget-watch=unknown
@@ -5426,6 +5440,7 @@ if [ "$verbose" -eq 1 ]; then
     printf 'suite locks: %s\n' "$suites"
     printf 'open PRs: %s\n' "$prs"
     printf 'ci-red issues: %s\n' "$cired_summary"
+    [ -z "$daily_summary" ] || printf 'daily run: %s\n' "$daily_summary"
     printf 'budget-watch issues: %s\n' "$budget_watch_summary"
     printf 'unowned-prs: %s\n' "$unowned_prs"
     case "$dependabot" in
@@ -5644,6 +5659,7 @@ else
     compact_field ciguard-age "$ciguard_age"
     compact_field deadline-over "$deadline_over"
     compact_field cired "$cired_summary"
+    compact_field daily "$daily_summary"
     compact_field budget-watch "$budget_watch_summary"
     compact_field plan-index "$plan_index_summary"
     compact_field or "$openrouter"
