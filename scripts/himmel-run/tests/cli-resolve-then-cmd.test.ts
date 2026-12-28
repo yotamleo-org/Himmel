@@ -90,20 +90,18 @@ describe('resolveThenCmd', () => {
 
 async function cli(...args: string[]) {
   vi.resetModules();
-  const called = Promise.withResolvers<void>();
-  const run = vi.fn(async () => { called.resolve(); return { exitCode: 0, summary: 'ok', runId: 'r' }; });
+  const run = vi.fn(async () => ({ exitCode: 0, summary: 'ok', runId: 'r' }));
   const inspect = vi.fn(async () => 'replay');
   vi.doMock('../src/run.js', () => ({ run }));
   vi.doMock('../src/inspect.js', () => ({ inspect }));
   const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
   const argv = process.argv;
   process.argv = ['node', entry, ...args];
-  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => { called.resolve(); return undefined as never; });
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
   const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
     await import('../src/index.js');
-    await called.promise;
     return { run, inspect, exits: exitSpy.mock.calls.map((c) => c[0]) };
   } finally {
     process.argv = argv;

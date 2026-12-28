@@ -80,7 +80,7 @@ program
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
 
     if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
-      console.error('himmel-run: only the tag and options may stand before the first --');
+      console.error('himmel-run: only the tag and options may stand before the first --. For a literal -- value use --option=--');
       return process.exit(2);
     }
 
@@ -135,5 +135,5 @@ const isEntryPoint = (() => {
   }
 })();
 if (isEntryPoint) {
-  program.parseAsync(process.argv);
+  await program.parseAsync(process.argv);
 }

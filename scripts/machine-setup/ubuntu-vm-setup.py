@@ -95,7 +95,7 @@ def install_nopasswd_sudoers(client, user):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Provision an Ubuntu desktop guest. Do not target the headless ubuntu_new image.")
     parser.add_argument("--vm-name", required=True, help="VirtualBox VM name")
     args = parser.parse_args()
     vm = args.vm_name

@@ -74,6 +74,8 @@ while [ $# -gt 0 ]; do
             cat <<'USAGE'
 luna-upgrade-all.sh — multi-vault luna template upgrade sweep (with backup and restore)
 
+For a path beginning with --, use a relative path like ./--draft.
+
 Usage:
   bash scripts/luna-upgrade-all.sh [sweep] [OPTIONS]
     Discover vaults, classify, and dry-run sweep.

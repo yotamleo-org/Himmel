@@ -4,7 +4,7 @@ Local VMs for testing and automation. On Linux they are VirtualBox VMs; on an Ap
 
 Adopters install himmel via the `himmelctl` wizard (`node scripts/himmelctl/bin.js install`); the VM docs below keep referencing the underlying scripts directly, since VM provisioning is a different (test-harness) path.
 
-To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm`
+To provision a fresh Ubuntu desktop VM, run `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm`.
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
@@ -281,7 +281,8 @@ user `himmel`:
   `ubuntu_new` VM; set `HIMMEL_VM_AR_SOURCE_VM` to clone a VM with another name.
   The clones still log in with the user and password of the `ubuntu_new`
   registry entry, so that VM's guest account must match them.
-- The desktop provisioner takes `--vm-name <name>` (default `ubuntu_new`).
+- The desktop provisioner requires `--vm-name <name>`. Never point it at
+  the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`
   (the default) is `localhost:2222`; `remote` names an ssh target. See
   [vm-mode.md](vm-mode.md).
