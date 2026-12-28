@@ -90,6 +90,12 @@ installed
 printf '# bash /r/scripts/lib/job-status.sh write pipeline-harvest 0 ok\n' > "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
 contains "7 a commented-out status write is no status write" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed but its runner writes no status"
 rm -f "$PIPELINE_BAT_DIR"/*.sh "$HIMMEL_JOBS_DIR"/pipeline-*.json
+installed; runner pipeline-harvest
+touch -d "@$(hours 1)" "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
+contains "7 a job armed an hour ago with no run yet is INFO" "$(doctor C134)" "INFO C134-luna-job-heartbeats: pipeline-harvest is installed, no real run on record yet: armed 1h ago"
+touch -d "@$(hours 40)" "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
+contains "7 a job armed 40h ago with still no run is FAIL" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed but has no run on record"
+rm -f "$PIPELINE_BAT_DIR"/*.sh
 installed
 
 rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"

@@ -43,7 +43,7 @@ luna_check_heartbeats() {
     now=$(_luna_now)
     for job in pipeline-harvest pipeline-synthesize; do
         here=0; _luna_pipeline_installed "$job" || here=$?
-        [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "$job is not switched on here: no runner and no crontab entry for it" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; continue; }
+        [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "$job is not switched on here: no runner and no crontab entry for it, so there is no real run on record""bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; continue; }
         f="$(_luna_pipeline_dir)/$job.sh"
         if [ -f "$f" ] && ! _luna_uncommented "job-status.sh write $job " < "$f"; then
             emit FAIL C134-luna-job-heartbeats "$job is installed but its runner writes no status, so there is no real run on record" "$arm --force   # rewrites the runner with the status write"
@@ -51,8 +51,11 @@ luna_check_heartbeats() {
         fi
         f="$(_luna_jobs_dir)/$job.json"
         if [ ! -f "$f" ]; then
+            f="$(_luna_pipeline_dir)/$job.sh"
             if [ "$here" = 2 ]; then
                 _luna_job_missing C134-luna-job-heartbeats "$job" "$arm   # regenerates the runner with the status write"
+            elif age=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) && [ $((now - age)) -lt $((36 * 3600)) ]; then  # gnu-ok: BSD stat -f is paired on the same line
+                emit INFO C134-luna-job-heartbeats "$job is installed, no real run on record yet: armed $(_luna_hours $((now - age))) ago" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"
             else
                 emit FAIL C134-luna-job-heartbeats "$job is installed but has no run on record" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
             fi
