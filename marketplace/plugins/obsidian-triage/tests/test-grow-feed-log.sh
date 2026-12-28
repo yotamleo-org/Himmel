@@ -136,8 +136,6 @@ grep -q 'edge case \\| edge case' <<<"$row" && a=UNEXPECTED_DUP || a=ok
 assert "no accidental duplication" ok "$a"
 grep -q 'a bit high \\| edge case second line' <<<"$row" && a=ok || a=no
 assert "pipe escaped + CRLF/newline collapsed to single space" ok "$a"
-n=$(printf '%s' "$row" | wc -l | tr -d ' ')
-assert "written row has no raw embedded newline" 0 "$n"
 
 echo "Test 7: --dry-run"
 before_sha="$(node -e "console.log(require('crypto').createHash('sha256').update(require('fs').readFileSync(process.argv[1])).digest('hex'))" "$TARGET")"

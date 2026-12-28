@@ -763,6 +763,11 @@ case " $* " in
                             pendlate:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pending\tshard-1\n'; else printf 'pass\tshard-1\npass\t%s\n' "${GH_STUB_CHECKS#pendlate:}"; fi ;;
                             pendstuck:*) printf 'pass\tunit-tests\npending\tshard-1\n' ;;
                             flipfail:*) if [ "$rq" -eq 0 ]; then printf 'pending\t%s\n' "${GH_STUB_CHECKS#flipfail:}"; else printf 'fail\t%s\n' "${GH_STUB_CHECKS#flipfail:}"; fi ;;
+                            # turnfail/turnpend:<n> first read <n> green, later reads red/pending
+                            # appears:<n> first read lacks <n>, later reads carry it pending
+                            turnfail:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pass\t%s\n' "${GH_STUB_CHECKS#turnfail:}"; else printf 'fail\t%s\n' "${GH_STUB_CHECKS#turnfail:}"; fi ;;
+                            turnpend:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pass\t%s\n' "${GH_STUB_CHECKS#turnpend:}"; else printf 'pending\t%s\n' "${GH_STUB_CHECKS#turnpend:}"; fi ;;
+                            appears:*) printf 'pass\tunit-tests\n'; [ "$rq" -eq 0 ] || printf 'pending\t%s\n' "${GH_STUB_CHECKS#appears:}" ;;
                             *) printf '%s\n' "$(_checks_now)" | while IFS=: read -r b n; do printf '%s\t%s\n' "$b" "$n"; done ;;
                         esac
                         exit 0 ;;
@@ -1425,7 +1430,7 @@ assert_err_has "with no error output" "25 non-red watch message"
 
 run red-liar
 assert_rc 2 "26 red-liar rc 2"
-assert_err_has "no check is in the fail bucket" "26 structured-confirm message"
+assert_err_has "no gating check reads as failed" "26 structured-confirm message"
 
 run cr-absent
 assert_rc 0 "27 absent CodeRabbit status is advisory only, not a block"
@@ -2375,7 +2380,7 @@ if [ "$(jq -c 'select(.kind == "fail") | [.repo, .pr, .head, .suite, .run, .rc]'
 if jq -e 'select(.kind == "fail") | .v == 1 and .source == "check-ci" and (.host | length > 0)' "$FL9183" > /dev/null 2>&1; then pass "9183-a the row carries the registry envelope (v, host, source)"; else fail "9183-a the row carries the registry envelope (v, host, source)" "ledger: $(cat "$FL9183" 2>/dev/null)"; fi
 RULES_OVERRIDE="req:shell-unit (ubuntu-latest)"; CHECKS_OVERRIDE="fail:shell-unit (ubuntu-latest)"
 run cr-completed
-if [ "$(wc -l < "$FL9183" | tr -d ' ')" = 1 ]; then pass "9183-b the same red twice leaves one row"; else fail "9183-b the same red twice leaves one row" "ledger: $(cat "$FL9183")"; fi
+if [ "$(jq -r '"\(.kind) \(.suite)"' "$FL9183" | sort)" = "$(printf 'fail scripts/test-x.sh\nunselected scripts/test-z.sh')" ]; then pass "9183-b the same red twice leaves one row of each kind"; else fail "9183-b the same red twice leaves one row of each kind" "ledger: $(cat "$FL9183")"; fi
 rm -f "$FL9183"
 printf '%s\n' '{"kind":"fail","ts":"2026-11-01T00:00:00Z","repo":"octo/demo","pr":42,"head":"shaOLD","suite":"scripts/test-x.sh","run":700,"rc":1}' > "$FL9183"
 run red
@@ -3501,7 +3506,44 @@ assert_rc 1 "NW-j a failed required check under --no-wait is exit 1"
 assert_out_has "no-wait state=red" "NW-j the structured red state is printed for a failed required check"
 check_eq "NW-j zero sleeps on a failed required check" 0 "$(nw_sleeps)"
 
+settles() { paste -sd, - < "$STUBDIR/sleepargs"; }
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"
+run except-ctx --no-wait --settle 5
+assert_rc 0 "NW-k --no-wait with an explicit --settle 5 on green CI exits 0"
+check_eq "NW-k the only wait is the 5 s settle" 5 "$(settles)"
+for _nw in turnfail:1 turnpend:7 appears:7; do
+    SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="${_nw%:*}:shard-1"
+    run except-ctx --no-wait --settle 5
+    assert_rc "${_nw#*:}" "NW-l a check that ${_nw%:*}s during the settle decides the verdict"
+    check_eq "NW-l ${_nw%:*}: nothing but the settle was waited" 5 "$(settles)"
+done
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="turnfail:shard-1"
+SETTLE_OVERRIDE=5
+run except-ctx --no-wait
+assert_rc 0 "NW-m --no-wait without --settle never settles, CHECK_CI_SETTLE included"
+check_eq "NW-m no sleep at all" "" "$(settles)"
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; HEAD_OVERRIDE=moving
+run except-ctx --no-wait --settle 5
+assert_rc 2 "NW-q a head that moves between the two looks refuses"
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; THREADS_OVERRIDE=latethread
+run except-ctx --no-wait --settle 5
+assert_rc 3 "NW-r a thread that lands during the settle refuses"
+check_eq "NW-r the one wait was the settle" 5 "$(settles)"
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE=ratelimit
+run cr-completed --no-wait
+assert_rc 7 "NW-s transiently unreadable required-check producers are pending (7) under --no-wait, never 5"
+MERGE_STATE_OVERRIDE=UNKNOWN
+run except-ctx --no-wait
+assert_rc 7 "NW-n a merge state GitHub has not computed yet is pending (7) under --no-wait"
+RULES_OVERRIDE="ratelimit-core"
+run except-ctx --no-wait
+assert_rc 7 "NW-o a transiently unreadable required set is pending (7) under --no-wait, never 5"
+BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE=out-far
+run except-ctx --no-wait
+assert_rc 7 "NW-p an exhausted API budget is pending (7) under --no-wait"
+rm -rf "$STUBDIR/quota"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 360 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 360"; exit 1; fi
+if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

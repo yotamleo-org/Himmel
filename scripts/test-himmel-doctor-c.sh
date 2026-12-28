@@ -426,7 +426,7 @@ out="$(C84_EMPTY=1 c84_run)"
 if grepq "$out" 'WARN C84-release-queue' && grepq "$out" -F 'UNREADABLE' && ! grepq "$out" -F 'was not read'; then pass "C84 probe printed nothing -> WARN UNREADABLE"; else fail "C84 empty probe -> $(printf '%s' "$out" | head -4)"; fi
 echo "== C84-release-queue: control, jq missing (state cannot be judged) -> OK row with its note =="
 c84_nojq="$c84_t/nojq-bin"; mkdir -p "$c84_nojq"
-for c84_f in /usr/bin/*; do
+for c84_f in /bin/* /usr/bin/*; do
     [ "${c84_f##*/}" = jq ] || { [ ! -x "$c84_f" ] || ln -s "$c84_f" "$c84_nojq/${c84_f##*/}" 2>/dev/null; }
 done
 if PATH="$c84_nojq" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
@@ -2006,7 +2006,7 @@ if [ "$(printf '%s\n' "$out" | grep -c 'WARN C91-api-policy-refusals')" -eq 1 ] 
 echo "== C91: jq not on PATH -> one INFO line =="
 c91_reset; c91_refuse critic
 C91_NOJQ="$c91_t/nojq-bin"; mkdir -p "$C91_NOJQ"
-for f in /usr/bin/*; do b="${f##*/}"; [ "$b" = jq ] && continue; [ -x "$f" ] && ln -s "$f" "$C91_NOJQ/$b" 2>/dev/null; done
+for f in /bin/* /usr/bin/*; do b="${f##*/}"; [ "$b" = jq ] && continue; [ -x "$f" ] && ln -s "$f" "$C91_NOJQ/$b" 2>/dev/null; done
 if PATH="$C91_NOJQ" bash -c 'command -v bash >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1' 2>/dev/null; then
     out="$(env -u HIMMEL_API_ALERT_DIR CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$C91_NOJQ" bash "$DOC" --only C91 --no-color 2>&1)"
     if [ "$(printf '%s\n' "$out" | grep -c 'INFO C91-api-policy-refusals')" -eq 1 ] && ! grepq "$out" 'WARN C91' && grepq "$out" -F 'jq not on PATH'; then pass "C91 no jq -> one INFO"; else fail "C91 no jq -> $(printf '%s' "$out" | head -4)"; fi
@@ -2033,6 +2033,25 @@ mkdir -p "$c91_t/failjq"; printf '#!/bin/sh\nexit 5\n' > "$c91_t/failjq/jq"; chm
 out2="$(env -u HIMMEL_API_ALERT_DIR CLAUDE_DIR="$c91_t/claude" HOME="$c91_t/home" PATH="$c91_t/failjq:$PATH" bash "$DOC" --only C91 --no-color 2>&1)"
 if grepq "$out" 'INFO C91-api-policy-refusals' && ! grepq "$out" 'OK   C91' && ! grepq "$out" 'WARN C91' \
     && grepq "$out2" 'INFO C91-api-policy-refusals' && ! grepq "$out2" 'OK   C91' && ! grepq "$out2" 'WARN C91'; then pass "C91 unreadable record and failing jq -> INFO"; else fail "C91 unreadable -> $(printf '%s' "$out" | head -3) failing jq -> $(printf '%s' "$out2" | head -3)"; fi
+echo "== C91: unsent paid-account warnings of the last 7 days -> one WARN with count and latest why, never the reason =="
+c91_und="$c91_t/home/.himmel/state/api-lane-alerts/undelivered.jsonl"
+c91_unsent() { mkdir -p "${c91_und%/*}"; printf '{"ts":%s,"why":"%s","reason":"c91-marker-text"}\n' "$(( $(date +%s) - $1 * 3600 ))" "$2" >> "$c91_und"; }
+c91_reset; c91_unsent 200 why-old; c91_unsent -30 why-future; c91_unsent 30 why-first; c91_unsent 3 ''; c91_unsent 2 'why-a\nwhy-newer'
+out="$(c91_run)"
+if grepq "$out" 'WARN C91-api-alert-undelivered: 3 .*why-newer' && ! grepq "$out" -F 'c91-marker-text'; then pass "C91 unsent warnings -> count 3, latest why, no reason"; else fail "C91 unsent -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C91: an unreadable policy record and an unsent warning -> both lines =="
+c91_reset; mkdir -p "$c91_rec"; c91_unsent 2 why-newer
+out="$(c91_run)"
+if grepq "$out" 'INFO C91-api-policy-refusals' && grepq "$out" 'WARN C91-api-alert-undelivered'; then pass "C91 unreadable policy record keeps the unsent WARN"; else fail "C91 both -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C91: no unsent file, only an old record, a malformed line -> silent =="
+c91_reset; out="$(c91_run)"
+c91_reset; c91_unsent 200 why-old; out2="$(c91_run)"
+c91_reset; mkdir -p "${c91_und%/*}"; printf 'not json {\n' > "$c91_und"; out3="$(c91_run)"
+if ! grepq "$out$out2$out3" 'C91-api-alert-undelivered' && grepq "$out3" 'OK   C91-api-policy-refusals'; then pass "C91 nothing recent unsent -> silent"; else fail "C91 silent -> $(printf '%s' "$out$out2$out3" | head -6)"; fi
+echo "== C91: an unreadable unsent file is INFO and the policy WARN still shows =="
+c91_reset; c91_refuse critic; mkdir -p "$c91_und"
+out="$(c91_run)"
+if grepq "$out" 'INFO C91-api-alert-undelivered' && grepq "$out" 'WARN C91-api-policy-refusals'; then pass "C91 unreadable unsent file -> INFO beside the policy WARN"; else fail "C91 unsent unreadable -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c91_t"
 
 c92_t="$(mktemp -d "${TMPDIR:-/tmp}/c92.XXXXXX")" || { echo "FATAL: C92 setup mktemp failed" >&2; exit 1; }
@@ -2929,7 +2948,7 @@ fi
 rm -rf "$c104r_t"
 
 c107_t="$(mktemp -d "$SUITE_HOME/c107.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
-mkdir -p "$c107_t/home"
+mkdir -p "$c107_t/home" "$c107_t/t3/userdata"
 cat > "$c107_t/codex" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$C107_ARGV"
@@ -2945,7 +2964,7 @@ STUB
 chmod +x "$c107_t/codex"
 c107_run() {
     : > "$c107_t/argv"
-    C107_ARGV="$c107_t/argv" HIMMEL_DOCTOR_CODEX_PROFILES="$c107_t/codex" HIMMEL_CODEX_PROFILE_ROOT="$c107_t/pr" HOME="$c107_t/home" \
+    C107_ARGV="$c107_t/argv" HIMMEL_DOCTOR_CODEX_PROFILES="$c107_t/codex" HIMMEL_CODEX_PROFILE_ROOT="$c107_t/pr" HOME="$c107_t/home" CODEX_HOME="$c107_t/shared" T3CODE_HOME="$c107_t/t3" \
         bash "$DOC" --no-color --only C107 --root "$REPO_ROOT" 2>&1
 }
 
@@ -2953,20 +2972,30 @@ echo "== C107 E-NOROOT: no profile root on this station -> quiet, the helper is 
 out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; skill a1 missing' c107_run)"
 if ! grepq "$out" 'C107' && [ ! -s "$c107_t/argv" ]; then pass "E-NOROOT -> no C107 row, helper not run"; else fail "E-NOROOT -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 
-echo "== C107 E-NOHOME: the root exists but the profile home does not -> quiet, no --check =="
-mkdir -p "$c107_t/pr"
-out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; home missing' c107_run)"
-if ! grepq "$out" 'C107' && ! grep -q -- '--check' "$c107_t/argv"; then pass "E-NOHOME -> no C107 row, no --check"; else fail "E-NOHOME -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+printf '%s\n' '{"providerInstances":' > "$c107_t/t3/userdata/settings.json"
+out="$(c107_run)"
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C107-codex-profiles')" = 1 ] && grepq "$out" -F 'cannot read or parse' && [ ! -s "$c107_t/argv" ]; then pass "14 invalid settings -> one WARN, helper not run"; else fail "14 invalid settings -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+rm "$c107_t/t3/userdata/settings.json"
+mkdir "$c107_t/t3/userdata/settings.json"
+out="$(c107_run)"
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C107-codex-profiles')" = 1 ] && grepq "$out" -F 'cannot read or parse' && [ ! -s "$c107_t/argv" ]; then pass "14 non-file settings -> one WARN, helper not run"; else fail "14 non-file settings -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+rmdir "$c107_t/t3/userdata/settings.json"
 
-echo "== C107 E-OK: the profile home exists, --check rc 0 -> OK =="
-mkdir -p "$c107_t/pr/design"
+echo "== C107 E-LEGACY: an entry with its own home is informational =="
+printf '%s\n' '{"providerInstances":{"codex_design":{"driver":"codex","config":{"homePath":"/old/design"}}}}' > "$c107_t/t3/userdata/settings.json"
+out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; shared skill folder missing' c107_run)"
+if grepq "$out" -F 'INFO C107-codex-profiles: codex_design uses the old form' && ! grepq "$out" 'WARN C107'; then pass "E-LEGACY -> INFO row"; else fail "E-LEGACY -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+rm "$c107_t/t3/userdata/settings.json"
+
+echo "== C107 E-OK: the shared skills exist, --check rc 0 -> OK =="
+mkdir -p "$c107_t/shared/skills/himmel-roles"
 out="$(C107_CHECK_RC=0 C107_CHECK_OUT='OK codex_design' c107_run)"
-if grepq "$out" -F 'OK   C107-codex-profiles: codex_design: profile home current' && ! grepq "$out" -E '(WARN|INFO) C107'; then pass "E-OK -> OK row"; else fail "E-OK -> $(printf '%s' "$out" | grep -A1 C107)"; fi
-if ! grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c107_t/argv"; then pass "E-OK only --list and --check ran"; else fail "E-OK argv=$(tr '\n' '|' < "$c107_t/argv")"; fi
+if grepq "$out" -F 'OK   C107-codex-profiles: codex_design: shared role skills current' && ! grepq "$out" -F 'WARN C107'; then pass "E-OK -> OK row"; else fail "E-OK -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+if ! grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c107_t/argv"; then pass "E-OK only --list and --check ran"; else fail "E-OK argv=$(cat "$c107_t/argv")"; fi
 
-echo "== C107 E-STALE: the profile home exists, --check rc 1 -> WARN with the --apply fix =="
+echo "== C107 E-STALE: --check rc 1 -> WARN with the --apply fix =="
 out="$(C107_CHECK_RC=1 C107_CHECK_OUT='NOT OK codex_design; skill a1 differs from what apply would write' c107_run)"
-if grepq "$out" -F 'WARN C107-codex-profiles: NOT OK codex_design; skill a1 differs' && grepq "$out" -F 'codex-profiles.sh --apply --profile design'; then pass "E-STALE -> WARN"; else fail "E-STALE -> $(printf '%s' "$out" | grep -A1 C107)"; fi
+if grepq "$out" -F 'WARN C107-codex-profiles: NOT OK codex_design; skill a1 differs' && grepq "$out" -F 'codex-profiles.sh --apply (operator)'; then pass "E-STALE -> WARN"; else fail "E-STALE -> $(printf '%s' "$out" | grep -A1 C107)"; fi
 
 echo "== C107 E-LISTFAIL / E-OTHER: --list fails, or --check ends in another rc -> one WARN =="
 out="$(C107_LIST_RC=2 C107_LIST_OUT='' c107_run)"
