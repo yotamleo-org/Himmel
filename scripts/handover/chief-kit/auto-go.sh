@@ -289,9 +289,12 @@ fi
 [ "$PR_BASE" = "$DEFAULT_BRANCH" ] || fail 2 "PR $PR is based on $PR_BASE, not the default branch $DEFAULT_BRANCH"
 add_check 2 pass
 
-BRIEF=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_DOC" |
-    sort |
-    head -n 1)
+brief_says() {
+    sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_DOC" |
+        sort |
+        head -n 1
+}
+BRIEF=$(brief_says)
 CONTRACT=no
 [ -n "$BRIEF" ] || BRIEF=none
 [ "$BRIEF" != yes ] || CONTRACT=yes
@@ -443,7 +446,7 @@ withdraw_go() {
         fail 9 "GO file $GO_FILE stands unsent after a failed withdraw: delete it now, silent-go-merge.sh may merge on it after 45 min ($2)"
     fi
     A_GOFILE=""
-    fail 5 "$1"
+    fail "${3:-5}" "$1"
 }
 pending_check first
 real_go() {
@@ -668,7 +671,7 @@ if [ "$NO_JUDGE" -eq 1 ]; then
     [ -z "$STANDING" ] || fail 5 "a standing judge NO-GO landed after check 5 ($STANDING)"
 fi
 GO_RC=0
-GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
+GO_OUT=$(bash "$HERE/go.sh" --no-deliver --model auto-go --effort script --contract "$CONTRACT" --worker-doc "$WORKER_DOC" ${GO_QID:+--trust-reviewed "$GO_QID"} "$PR" "$SHA" 2>&1) || GO_RC=$?
 if [ "$GO_RC" -ne 0 ]; then
     GO_WHY=$(printf '%s\n' "$GO_OUT" | grep -m1 -E '^go: ') || GO_WHY=$(first_line "$GO_OUT")  # swallow-ok: no go: line falls back to the first output line
     [ "$GO_RC" -ne 12 ] || fail 7 "go.sh exit 12: $(printf '%s\n' "$GO_OUT" | grep -m1 -E '^REFUSE-PAIR ' || printf '%s' "$GO_WHY")"  # swallow-ok: no REFUSE-PAIR line falls back to the go: line
@@ -684,6 +687,9 @@ case "$GO_FILE" in
 esac
 [ -f "$GO_FILE" ] || fail 9 "go.sh printed $GO_FILE but no such file exists"
 A_GOFILE="$GO_FILE"
+if [ "$CONTRACT" = yes ] && [ "$(brief_says)" != yes ]; then
+    withdraw_go "GO withdrawn, nothing sent: the worker's brief stopped saying Completes ticket: yes while auto-go ran; chief: check it and re-run auto-go" "the brief no longer says yes" 3
+fi
 
 MSG=$(gd_message "$PR" "$SHA" "$GO_FILE" "$ANCHOR" "$CONTRACT" "${CONTRACT_WHY:--}" "$TOKEN")
 SESSION=""; BUS_ERR=""; BUS_REF=""; BUS_CLASS=""

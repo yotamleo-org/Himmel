@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2016,SC2031
-# scripts/handover/chief-kit/test-go-batch.sh - suite for go-batch.sh, the chief's one-step GO for
-# every green judged PR. gh, go.sh, the bus and the process census are stubs; verdict files and the
-# chief doc are fixtures.
-#
-# Platform guard: POSIX bash 3.2+, jq, git.
+# scripts/handover/chief-kit/test-go-batch.sh - suite for go-batch.sh; gh, go.sh, the bus and the census are stubs.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -420,6 +416,8 @@ prs; reset; rm -f "$FIX/argv.log" "$FIX/sends.log"
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "GB1 every go.sh run carries --no-deliver" "$(grep -vc -- '--no-deliver' "$FIX/argv.log")|$(grep -c -- '--no-deliver' "$FIX/argv.log")" "0|3"
 check "GB1 no go.sh run carries --pred-override" "$(grep -c -- '--pred-override' "$FIX/argv.log")" "0"
+check "G1 the go.sh run carries the worker's brief" "$(grep -- " 101 $H101\$" "$FIX/argv.log" | grep -c -- "--worker-doc $tmp/docs/wk-9001-N1-ordinary-2026-11-25.md ")" "1"
+check "G1 both calls of the trust PR carry it" "$(grep -- " 102 $H102\$" "$FIX/argv.log" | grep -c -- "--worker-doc $tmp/docs/wk-9002-N2-trust-2026-11-25.md ")" "2"
 
 prs; reset; rm -f "$FIX/argv.log"
 OUT=$(GB_GO_RC=12 bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?

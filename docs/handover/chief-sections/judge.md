@@ -82,7 +82,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `write-verdict.sh`, `go.sh`, the Results bullet and the board in one call and
   prints the message to send the worker. `--contract` is the brief's
   `Completes ticket:` answer; `go.sh` refuses a PR titled with a ticket key
-  without it, and `no` leaves `--jira-transition` off the merge line. The hand
+  without it, and `no` leaves `--jira-transition` off the merge line. For a T3
+  worker add `--worker-doc <its brief>`. A line `go: brief - ... says Completes
+  ticket: no` is a note, not a stop: act on it before the worker merges. The hand
   steps are for a verdict it refuses.
 - **Residuals are depth-gated**: a ticket labelled `residual-depth-<n>`
   (n >= 1) is a judge, CR or panel residual. `write-verdict.sh --residual-of <KEY>`
