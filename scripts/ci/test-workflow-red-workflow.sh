@@ -59,7 +59,7 @@ unaccounted() {
     grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
     name="$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/')"
     if [ -z "$name" ]; then echo "${f##*/} (no name:)"; continue; fi
-    sed -e '/^[[:space:]]*#/d' "$2" | grep -Fxq -- "$name" && continue
+    grep -Fxq -- "$name" "$2" && continue
     awk -v p="# not-listed: $name -- " 'index($0, p) == 1 && length($0) > length(p) { f = 1 } END { exit !f }' "$2" && continue
     echo "$name"
   done
