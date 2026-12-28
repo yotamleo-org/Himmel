@@ -49,8 +49,9 @@ row("a later return that read the signed paper, named", "refused, it read the si
 process.exit(good ? 0 : 1);
 TS
 
-bun "$w/probe.ts" "$repo" "$w"
+bun "$w/probe.ts" "$repo" "$w" >"$w/probe.log" 2>&1
 rc=$?
 [ "$rc" -ne 2 ] || setup "the fixture paper gets no proof"
 [ "$rc" -eq 0 ] || fail "naming a later return did not decide whether the paper gets its proof"
+cat "$w/probe.log"
 echo "EVIDENCE-CLAIM holds"
