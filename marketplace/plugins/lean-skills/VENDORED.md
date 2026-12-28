@@ -86,7 +86,8 @@ its Step 5 merge block, the Step 6 and quick-reference rows) and cleans up
 worktrees under `.worktrees/`/`worktrees/`. Our rules land work by pull request
 only and keep worktrees in `.claude/worktrees/`. The local-merge option and its
 block and its "merged-result failure" rationalization row are removed, the menu
-is two options (PR, keep), and the cleanup path is `.claude/worktrees/`. A
+is two options (PR, keep), and the cleanup path is `.claude/worktrees/`. Step 6
+lists ignored files and removes through `scripts/clean.sh` where the repo has it. A
 re-vendor copies upstream over it: redo all of it.
 
 deviation=skills/using-git-worktrees/SKILL.md marker=.claude/worktrees/
