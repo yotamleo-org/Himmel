@@ -80,7 +80,7 @@ if (toJudge.length) {
   ].join('\n')).join('\n')
   const judged = await agent(
     [
-      'You are the lead reviewer, a pragmatic senior engineer, not a neutral aggregator. Each finding below survived an independent refutation attempt. Put every one in exactly one bucket and give a one-line rationale; echo each key exactly.',
+      'Sort each finding below into exactly one bucket and give a one-line rationale; echo each key exactly. Each finding survived an independent refutation attempt.',
       '- act: a real issue for correctness, security or maintainability given the actual goal; it would block a real PR.',
       '- consider: legitimate, but unclear it outweighs the cost of fixing it now; worth the author\'s attention.',
       '- noted: technically valid, not actionable now (context-dependent, premature, low impact).',

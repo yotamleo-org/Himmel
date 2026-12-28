@@ -289,6 +289,36 @@ check_eq "non-ancestor rc 0" 0 "$UP_RC"
 untouched "non-ancestor" "$ADO"
 check_has "non-ancestor says AST-only" "AST-only" "$UP_OUT"
 
+echo "fetch: a graph built on main ahead of a checkout that was not pulled installs"
+BARE3="$TMP/origin3.git"
+git clone --quiet --bare "$BARE" "$BARE3"
+make_adopter "$ADO" "$BARE3" || exit 1
+AHEAD_SHA="$(gitq -C "$BARE3" commit-tree "$(git -C "$BARE3" rev-parse 'main^{tree}')" -p "$(git -C "$BARE3" rev-parse main)" -m "chore: merged after the last pull")"
+git -C "$BARE3" update-ref refs/heads/main "$AHEAD_SHA"
+make_src "$SRC" "$AHEAD_SHA"
+BARE="$BARE3" run_publish "$SRC"
+check_eq "ahead fixture published" 0 "$PUB_RC"
+run_update "$ADO" --only graph
+check_eq "a graph one merge ahead of HEAD installs" "$AHEAD_SHA" "$(cat "$ADO/graphify-out/.graphify_published" 2>/dev/null)"
+check_has "the status row says it is ahead" "1 ahead of HEAD" "$(grep -E '^    graph ' <<< "$UP_OUT")"
+make_adopter "$ADO" "$BARE3" || exit 1
+gitq -C "$ADO" reset --quiet --hard HEAD~1
+UP_RC=0
+UP_OUT="$(cd "$ADO" && HIMMEL_UPDATE_GRAPH_MAX_BEHIND=0 bash scripts/himmel-update.sh --only graph 2>&1)" || UP_RC=$?
+untouched "ahead beyond the limit" "$ADO"
+check_has "ahead beyond the limit is named" "1 commits ahead of HEAD" "$UP_OUT"
+
+echo "fetch: a graph built past HEAD but not on the remote's main falls back"
+make_adopter "$ADO" "$BARE3" || exit 1
+gitq -C "$ADO" reset --quiet --hard HEAD~1
+LOCAL_SHA="$(gitq -C "$ADO" commit-tree "$(git -C "$ADO" rev-parse 'HEAD^{tree}')" -p "$(git -C "$ADO" rev-parse HEAD)" -m "chore: never merged")"
+make_src "$SRC" "$LOCAL_SHA"
+BARE="$BARE3" run_publish "$SRC"
+check_eq "off-main fixture published" 0 "$PUB_RC"
+run_update "$ADO" --only graph
+untouched "ahead but not on main" "$ADO"
+check_has "ahead but not on main is named" "nor a newer commit of" "$UP_OUT"
+
 echo "fetch: a missing graph-data branch falls back"
 BARE2="$TMP/origin2.git"
 git clone --quiet --bare "$BARE" "$BARE2"

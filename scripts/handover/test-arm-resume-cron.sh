@@ -252,6 +252,8 @@ assert_not_contains "a-percent: RED CONTROL -- entry never carries an unescaped 
 
 NOCLAUDE="$TMP/noclaude"; mkdir -p "$NOCLAUDE"
 cp "$MACBIN/at" "$MACBIN/atq" "$MACBIN/crontab" "$MACBIN/powershell" "$NOCLAUDE/"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v node)" > "$NOCLAUDE/node"
+chmod +x "$NOCLAUDE/node"
 _stripped=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do

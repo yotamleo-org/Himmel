@@ -1929,9 +1929,84 @@ EOF
     exit 1
 )
 
+outside_readings() {
+    local paper="$1" hdr why
+    grep -q '^outside-reading:' <<< "$paper" || return 1
+    hdr="$(printf '%s' "$paper" | go_header_lines /dev/stdin)" || return 1
+    if ! grep -qxE 'effort: (high|xhigh)' <<< "$hdr"; then
+        echo "review-round: $2/$3 names outside readings but its judge did not read at high effort" >&2
+        return 1
+    fi
+    why="$(go_verdict_route_id "$paper")" || why=none
+    if [ "$why" = none ]; then
+        echo "review-round: $2/$3 names outside readings but carries no route_id" >&2
+        return 1
+    fi
+    if ! why="$(go_check_verdict_route "$paper" "$HIMMEL_ROOT" "$4" "$2" "" "$PWD")"; then
+        printf 'review-round: %s/%s names outside readings but its route does not hold: %s\n' "$2" "$3" "$why" >&2
+        return 1
+    fi
+    printf '%s\n' "$paper" | PAPER="$2/$3" TIP="$4" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" LINES="$SCRIPT_DIR/ledger-lines.js" node -e '
+const fs = require("fs"), cp = require("child_process"), e = process.env;
+const refuse = (why) => { console.error("review-round: " + e.PAPER + ": " + why); process.exit(1); };
+const paper = fs.readFileSync(0, "utf8").replace(/\r/g, "").split("\n");
+const named = paper.filter((l) => l.startsWith("outside-reading:"));
+const pairs = named.map((l) => /^outside-reading: ([0-9a-f]{40}) ([^\s"\\]+)$/.exec(l));
+if (pairs.includes(null)) refuse("a line is not of the form outside-reading: <full head> <branch it was read under>");
+const heads = [...new Set(pairs.map((p) => p[1]))];
+if (heads.length < 3) refuse(heads.length + " different head(s) named as outside readings, 3 are needed");
+for (const head of heads) {
+  if (cp.spawnSync("git", ["merge-base", "--is-ancestor", head, e.TIP], { stdio: "ignore" }).status === 0) continue;
+  if (!paper.some((l) => l.startsWith("same-work: " + head + " ") && l.slice(52).trim())) refuse(head + " lies outside the final head, and no line same-work: <full head> <how the paper shows it> names it");
+}
+const names = [...new Set([e.BRANCH, ...pairs.map((p) => p[2])])];
+const rows = [];
+let pick = (file) => fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+try { pick = require(e.LINES); } catch (err) { if (err.code !== "MODULE_NOT_FOUND") throw err; }
+try {
+  const lines = pick(e.LEDGER, { values: [...names, ...heads, e.TIP], branchless: true, cutover: true });
+  for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
+    rows.push(JSON.parse(line));
+  }
+} catch (err) { refuse("the ledger cannot be read: " + err.message); }
+const text = (v) => String(v || "").trim();
+const inside = ["", "claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv", "coderabbit"];
+for (const [, head, branch] of pairs) {
+  const read = new Set();
+  for (const o of rows) {
+    if (o.kind !== "avail" || o.head !== head) continue;
+    const model = text(o.model).toLowerCase();
+    if (o.status !== "ok") {
+      const why = text(o.reason).toLowerCase();
+      if (why === "certify-refused") refuse("the reading at " + head + " under " + branch + " was not certified");
+      if (why === "record-failed") read.delete(model);
+    } else if (o.branch === branch && !inside.includes(model) && !text(o.detail).startsWith("trivial-descendant")) read.add(model);
+  }
+  if (read.size === 0) refuse("the ledger holds no outside reading at " + head + " under " + branch);
+}
+const key = (branch, head, o) => [branch || "", head, o.finding_id, o.artifact || "diff", o.perspective || "off"].join("\u001f");
+const sets = new Map(), findings = new Map();
+for (const o of rows) {
+  if (o.kind !== "amend" || !o.set || typeof o.set !== "object") continue;
+  const k = key(o.branch, o.target_head, o);
+  sets.set(k, Object.assign({}, sets.get(k), o.set.verdict === "deferred" && o.reason ? { reason: o.reason } : {}, o.set));
+}
+for (const o of rows) {
+  if (o.kind !== "finding" || !(names.includes(o.branch) || o.head === e.TIP || heads.includes(o.head))) continue;
+  const k = key(o.branch, o.head, o);
+  findings.set(k, Object.assign({}, o, sets.get(key("", o.head, o)), sets.get(k), { at: text(o.head).slice(0, 8) }));
+}
+const settled = (o) => ["fixed", "disproved"].includes(o.verdict)
+  || (o.verdict === "deferred" && /^[A-Z][A-Z0-9]*-[0-9]+$/.test(text(o.deferred_to)) && text(o.reason) !== "");
+const open = [...findings.values()].filter((o) => ["crit", "critical", "imp", "important"].includes(text(o.severity).toLowerCase()) && !settled(o));
+if (open.length) refuse("open Critical or Important finding(s): " + open.map((o) => o.finding_id + "@" + o.at).join(", "));
+process.stdout.write(JSON.stringify(heads));
+'
+}
+
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 judge_go_record() (
-    want="$1" need_ruling="${2:-}" ruled=""
+    want="$1" need_ruling="${2:-}${3:-}" repeat="${2:-}" need_readings="${3:-}" ruled="" reads=""
     lib="$HIMMEL_ROOT/scripts/lib"
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
@@ -2000,8 +2075,14 @@ EOF_SNAP
         rec="$qid/$name:$(printf '%s' "$snap" | _go_sha256)" || continue
         gos="$gos$rec"$'\n'
         if [ -n "$need_ruling" ]; then
-            printf '%s\n' "$snap" | tr -d '\r' | sed -n '9,$p' \
-                | grep -E '^repeat-ruling: (simplify|cut|defer) +[^ ]' >/dev/null || continue
+            if [ -n "$repeat" ]; then
+                printf '%s\n' "$snap" | tr -d '\r' | sed -n '9,$p' \
+                    | grep -E '^repeat-ruling: (simplify|cut|defer) +[^ ]' >/dev/null || continue
+            fi
+            if [ -n "$need_readings" ]; then
+                named="$(outside_readings "$snap" "$qid" "$name" "$want")" || continue
+                reads="$reads$rec $named"$'\n'
+            fi
             ruled="$ruled$rec"$'\n'
         fi
         [ -n "$hit" ] || hit="$rec"
@@ -2031,6 +2112,7 @@ EOF_SUP
         fi ;;
     esac
     printf '%s\n' "${hit%:*}"
+    [ -z "$need_readings" ] || sed -n "s|^$hit ||p" <<< "$reads"
 )
 
 judge_go_threads() {
@@ -2498,18 +2580,26 @@ if [ "$verb" = "judge-go" ]; then
         echo "review-round: cannot read the panel ledger $ledger_file for the repeat check - the judge GO is refused" >&2
         exit 5
     fi
+    jg_short="" jg_short_rc=1
     if [ -z "$jg_repeat" ] && [ "$round" -lt 3 ]; then
-        echo "review-round: $branch has run $round of 3 full rounds - run /pr-check, a judge GO does not replace an available round" >&2
-        exit 1
+        jg_short="review-round: $branch has run $round of 3 full rounds - run /pr-check, a judge GO does not replace an available round"
+    else
+        # swallow-ok: no critic-reviewed head in the start records leaves jg_from empty, which is refused (exit 8)
+        jg_from="$(reviewed_head)" || jg_from=""
+        if [ -z "$jg_from" ] || ! git merge-base --is-ancestor "$jg_from" "$jg_head" 2>/dev/null; then
+            jg_short="review-round: $jg_head does not descend from a critic-reviewed head of $branch - the judge GO is refused"
+            jg_short_rc=8
+        fi
     fi
-    # swallow-ok: no critic-reviewed head in the start records leaves jg_from empty, which is refused (exit 8)
-    jg_from="$(reviewed_head)" || jg_from=""
-    if [ -z "$jg_from" ] || ! git merge-base --is-ancestor "$jg_from" "$jg_head" 2>/dev/null; then
-        echo "review-round: $jg_head does not descend from a critic-reviewed head of $branch - the judge GO is refused" >&2
-        exit 8
-    fi
-    jg_hit="$(judge_go_record "$jg_head" "$jg_repeat")"
+    jg_hit="$(judge_go_record "$jg_head" "$jg_repeat" "$jg_short")"
     jg_rc=$?
+    if [ -n "$jg_short" ] && [ "$jg_rc" -ne 0 ]; then
+        printf '%s\n' "$jg_short" >&2
+        exit "$jg_short_rc"
+    fi
+    case "$jg_hit" in
+        *$'\n'*) jg_note="$jg_note,\"outside_readings\":${jg_hit#*$'\n'}"; jg_hit="${jg_hit%%$'\n'*}" ;;
+    esac
     if [ -n "$jg_repeat" ] && [ "$jg_rc" -eq 1 ]; then jg_rc=8; fi
     if [ -n "$jg_repeat" ] && [ "$jg_rc" -eq 8 ]; then
         echo "review-round: $branch is repeat-stopped (${jg_repeat%% *}) - the signed judge GO at $jg_head must carry a line 'repeat-ruling: (simplify|cut|defer) <why>'" >&2
@@ -3378,6 +3468,13 @@ const findingRows = rows.filter((o) => o.kind === "finding" && o.branch === e.BR
 const effectiveFinding = (row) => Object.assign({}, row,
   amendSetFor(row.branch, row.head, row.finding_id, row.artifact || "diff", row.perspective || "off") || {});
 const polishSeverity = (severity) => severity === "sug" || severity === "nit";
+const upheldKeys = new Map(String(e.UPHELD || "").split("\n").filter((l) => l.startsWith("upheld ")).map((l) => {
+  const cut = l.lastIndexOf(" ");
+  return [l.slice(7, cut), l.slice(cut + 1)];
+}));
+const upheldBy = (row) => upheldKeys.get(row.finding_id + "@" + row.head) || "";
+const isDisputable = (row, effective) =>
+  [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim()));
 function earlierPolishRefusal(row, effective) {
   const head = resolveCommit(row.head);
   if (!head) return "unresolvable head";
@@ -3389,6 +3486,24 @@ function earlierPolishRefusal(row, effective) {
   return "";
 }
 '
+
+upheld_pushbacks() {
+    local at="$1" keys key
+    # shellcheck disable=SC2016  # JavaScript source is literal here
+    keys="$(FULL_HEAD="$at" LEDGER="$ledger" BRANCH="$branch" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
+for (const row of findingRows) {
+  const effective = effectiveFinding(row);
+  if (String(effective.verdict || "").trim() !== "pushback" || !isDisputable(row, effective)) continue;
+  if (row.finding_id && /^[0-9a-f]{40}$/.test(String(row.head || ""))) console.log(row.finding_id + "@" + row.head);
+}
+' 2>/dev/null)" || return 0
+    set --
+    while IFS= read -r key; do
+        case "$key" in ?*@*) set -- "$@" "$key" ;; esac
+    done <<<"$keys"
+    [ "$#" -gt 0 ] || return 0
+    bash "$HIMMEL_ROOT/scripts/handover/chief-kit/cr-disposition.sh" ruled "branch:$branch" "$at" "$@" 2>/dev/null || return 0
+}
 
 _cr_fields_decision() {
     local _rec _n
@@ -3434,7 +3549,7 @@ if [ "$verb" = "promote" ]; then
         exit 5
     fi
     decisions_tmp="$(mktemp -t cr-promote-decisions.XXXXXX)" || { echo "review-round: cannot create scratch state" >&2; exit 1; }
-    analysis="$(FULL_HEAD="$full_head" REVIEW_HEAD="$full_review" CHECK_ONLY="$check_only" LEDGER="$ledger" BRANCH="$branch" DECISIONS_FILE="$decisions_tmp" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
+    analysis="$(UPHELD="$(upheld_pushbacks "$full_head")" FULL_HEAD="$full_head" REVIEW_HEAD="$full_review" CHECK_ONLY="$check_only" LEDGER="$ledger" BRANCH="$branch" DECISIONS_FILE="$decisions_tmp" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
 const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // Only a LIVE occurrence at --head is a genuine re-raise: a matching finding at --head that is itself already
 // fixed/disproved is a DISPOSITIONED instance, not an open one, and must not
@@ -3478,12 +3593,13 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   const idKey = [row.head, row.finding_id, row.artifact || "diff", row.perspective || "off"].join(SEP);
   const effective = effectiveFinding(row);
   const verdict = String(effective.verdict || "").trim();
-  const isBlocking = [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim()));
+  const isBlocking = isDisputable(row, effective);
+  const upheldJudge = isBlocking && verdict === "pushback" ? upheldBy(row) : "";
   let action;
   if (verdict === "fixed" || verdict === "disproved" || verdict === "deferred") action = "skip-terminal";
   else if (verdict === "conflict" || verdict === "unaddressed") action = "warn-unadjudicated";
   else if (verdict === "") action = "still-open-unadjudicated";
-  else if (verdict === "pushback") action = isBlocking ? "still-open-pushback" : "skip-terminal";
+  else if (verdict === "pushback") action = isBlocking && !upheldJudge ? "still-open-pushback" : "skip-terminal";
   else if (verdict !== "agreed") continue;
   else if ((row.artifact === "spec" || row.artifact === "plan") && effective.head && !/^[0-9a-f]{7,64}$/i.test(String(effective.head))) {
     // A design-skill finding (artifact exactly spec or plan, head not a commit
@@ -3513,7 +3629,8 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   }
   outLines.push(JSON.stringify({
     action, id: row.finding_id, head: row.head, branch: row.branch,
-    artifact: row.artifact || "diff", perspective: row.perspective || "off", verdict,
+    artifact: row.artifact || "diff", perspective: row.perspective || "off",
+    verdict: upheldJudge ? verdict + ", upheld by judge " + upheldJudge : verdict,
     earlierPolish: action === "still-open-unadjudicated" &&
       !resolvesToHead(row.head) && !earlierPolishRefusal(row, effective),
     blocking: isBlocking,
@@ -3532,13 +3649,15 @@ if (e.CHECK_ONLY !== "1") {
     else if (o.status === "unavailable" && reason === "record-failed") criticModels.delete(model);
     else if (o.status === "unavailable" && reason === "certify-refused") certifyRefused = true;
   }
-  const criticOk = !certifyRefused && criticModels.size > 0;
+  const judged = rows.some((o) => o.kind === "judge-go" && o.status === "ok" && Array.isArray(o.outside_readings) && o.branch === e.BRANCH && o.head === e.REVIEW_HEAD);
+  const criticOk = !certifyRefused && (criticModels.size > 0 || judged);
   const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "pushback"]);
   for (const row of findingRows) {
     const eff = effectiveFinding(row);
     if (resolveCommit(eff.head) !== e.REVIEW_HEAD) continue;
     if (eff.severity !== "crit" && eff.severity !== "imp") continue;
-    if (!blockingVerdicts.has(String(eff.verdict || "").trim())) continue;
+    const blockVerdict = String(eff.verdict || "").trim();
+    if (!blockingVerdicts.has(blockVerdict) || (blockVerdict === "pushback" && upheldBy(row))) continue;
     blockers.push(String(row.finding_id || "(no id)").trim());
   }
   refuse = criticOk ? (blockers.length ? "blockers" : "") : "critic";
