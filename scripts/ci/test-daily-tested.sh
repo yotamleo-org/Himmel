@@ -91,5 +91,28 @@ is "an expression grep refuses leaves nothing" '' put scripts/other/o x
 git -C "$repo" rm -q scripts/ci/daily-tested.tsv && save no-table || exit 1
 is "without a table on main nothing is left" '' put scripts/other/o x
 
+moved() {
+    local mb
+    printf 'scripts/t/test-d.sh\t^scripts/prog/\n' > "$repo/scripts/ci/daily-tested.tsv" && save table &&
+        git -C "$repo" checkout -q -B topic main && put scripts/other/o x && save change && git -C "$repo" checkout -q main &&
+        printf '%b' "$1" > "$repo/scripts/ci/daily-tested.tsv" && save moved || return 1
+    mb=$(git -C "$repo" merge-base main topic) || return 1
+    (cd "$repo" && tests_github_daily "$(git rev-parse main)" "$mb" "$(git rev-parse topic)" "$W/scratch")
+}
+if got=$(moved 'scripts/t/test-d.sh\t^scripts/(prog|other)/\n') && [ -z "$got" ]; then pass "a row main widened after the fork leaves nothing"; else fail "a row main widened after the fork is not read (left: ${got:-none})"; fi
+if got=$(moved 'scripts/t/test-e.sh\t^scripts/prog/\n') && [ -z "$got" ]; then pass "a daily suite without a row on main is not left"; else fail "a daily suite without a row on main is left (left: ${got:-none})"; fi
+
+if [ "$(uname -s)" = Linux ]; then
+    if listed=$(SUITE_TIER_MODE=daily bash "$root/scripts/ci/run-shell-tests.sh" --list "$root/scripts" 2> "$W/list-err"); then
+        unlisted=""
+        while IFS= read -r suite; do
+            awk -v s="$suite" '$1 == "[RUN" && ($3 == s || substr($3, length($3) - length(s)) == "/" s) {hit = 1} END {exit !hit}' <<< "$listed" || unlisted="$unlisted $suite"
+        done < "$W/daily"
+        if [ -z "$unlisted" ]; then pass "the daily mode runs every daily suite"; else fail "the daily mode does not run$unlisted"; fi
+    else
+        fail "the daily mode gives no list: $(tail -n 3 "$W/list-err")"
+    fi
+fi
+
 [ "$fails" = 0 ] || { echo "daily-tested: $fails failed"; exit 1; }
 echo "daily-tested: all passed"

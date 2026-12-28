@@ -2976,9 +2976,28 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     ld_main() {
         git checkout -q -f main && printf '%b' "$1" > scripts/ci/suite-tiers.tsv && printf '%b' "$2" > scripts/ci/daily-tested.tsv && commit daily && git push -q origin main 2> /dev/null
     }
+    ld_line="ran skip $far left to the daily job on GitHub"
+    ld_ruled="ruled chief decision 2913, left to the daily job"
     ld_left() {
-        [ ! -s "$HOME/stub/boat.calls" ] && grep -Fxq "ran skip $far left to the daily job on GitHub" "$wcert" &&
-            grep -Fxq "SUITE $far = SKIP left to the daily job on GitHub" "$LOG.verdicts" && [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]]
+        [ ! -s "$HOME/stub/boat.calls" ] && grep -Fxq "$ld_line" "$wcert" &&
+            grep -Fxq "SUITE $far = SKIP $ld_ruled" "$LOG.verdicts" && [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]]
+    }
+    ld_plain() { wb_run check --title-file "$title" --body-file "$body"; }
+    ld_offbox() { : > "$LOG" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" "$HOME/stub/boat.edit" && lp_set "\"PREPUBLISH_OFFBOX\":\"$1\"" && ld_plain; }
+    ld_ran() { grep -qF "$far" "$HOME/stub/sent/jobs" 2> /dev/null || grep -Fxq "ran $far" "$LOG"; }
+    ld_asked() { [[ "$out" != *"DAILY $far:"* ]] && ld_ran; }
+    ld_named() { [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]] && grep -Fxq "SUITE $far = SKIP $ld_ruled" "$LOG.verdicts" && ! ld_ran; }
+    ld_claim() {
+        awk -v s="$far" -v line="$ld_line" '$1=="ran" && $3==s {print line; next} 1' "$wcert" > "$wb/claimed" && cp "$wb/claimed" "$wcert" && grep -Fxq "$ld_line" "$wcert"
+    }
+    ld_refused() { pg_unverified "$far is not left to the daily job: the change touches $1"; }
+    ld_boat_says() {
+        printf '%s\n' "$@" > "$HOME/stub/boat.edit" && wb_run check --title-file "$title" --body-file "$body" --tests boat
+        [ "$rc" != 0 ] && [ ! -e "$wcert" ] && [ -s "$HOME/stub/boat.calls" ]
+    }
+    ld_cut() { ld_boat_says cut=true 'line_of() { :; }' 'manifest() { suites | sed "s/^/unrun /"; }'; }
+    ld_touch() {
+        lp_change "$1" && mkdir -p "${2%/*}" && echo "echo $1" >> "$2" && git add -A && git commit -q --amend --no-edit && head=$(git rev-parse HEAD)
     }
     ld_sent() { wb_check; wb_certified && lp_sent "$far" daily && grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && rs_still; }
     export REMOTE=1 GH_LEAVES=$far
@@ -2991,15 +3010,45 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "LD3 the change touches the daily suite: it goes to Boat"
     lp_change ld4 && lp_here "$head" 1 && { wb_check; lp_failed_here; } && [ ! -s "$HOME/stub/boat.calls" ]
     wb_row "LD4 a daily suite that failed here at this version is not left out"
-    lp_change ld5 && wb_check && wb_certified && cp "$wcert" "$wb/left" && lp_change ld5-program scripts/sample/prog && mkdir -p "${wcert%/*}" &&
-        sed -e "s/^head .*/head $head/" -e "s/^base .*/base $(git merge-base origin/main HEAD)/" "$wb/left" > "$wcert" &&
-        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$head" >> .git/cr-critic-scores.jsonl &&
-        pg_unverified "$far has no ruled skip"
-    wb_row "LD5 verify refuses a certificate that leaves a daily suite out of a change that touches its program"
+    lp_change ld5 scripts/sample/prog && ld_sent && ld_claim && ld_refused scripts/sample/prog
+    wb_row "LD5 verify refuses a certificate that leaves a daily suite out of a change that touches its program, and names the path"
+    lp_change ld5t "$far" && ld_sent && ld_claim && ld_refused "$far"
+    wb_row "LD5 the same for a change that touches the daily suite"
+    lp_change ld7 && ld_offbox boat-google && wb_certified && grep -Eq '^step suites 0 [0-9]+$' "$wcert" && grep -Fxq "$ld_line" "$wcert" && ld_named && pg_verified
+    wb_row "LD7 a plain check with the big setting leaves the daily suite out, writes the line, and verify accepts it"
+    lp_change ld13 scripts/sample/prog && ld_offbox boat-google && wb_certified && ld_claim && ld_refused scripts/sample/prog
+    wb_row "LD13 verify judges the line in a plain check's certificate too"
+    lp_change ld8 && mkdir -p .git/cr-prepublish-google && echo "$head $far 1 boat" >> .git/cr-prepublish-google/topic && ld_sent
+    wb_row "LD8 a daily suite that is red in the test machines' record is not left out"
+    lp_change ld8c && ld_cut && ld_offbox boat && ld_asked
+    wb_row "LD8 a daily suite cut on a test machine is not left out of a later plain check"
+    lp_change ld8f && ld_boat_says 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' && ld_offbox boat && ld_asked
+    wb_row "LD8 a daily suite red on a test machine is not left out of a later plain check"
+    lp_change ld8g && ld_cut && rm -f "$HOME/stub/boat.edit" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" && : > "$LOG" && ld_sent
+    wb_row "LD8 a daily suite cut on a test machine is not left to the daily job by a later check that asks GitHub"
+    for f in scripts/ci/suite-tiers.tsv scripts/ci/daily-tested.tsv .github/ld9.yml scripts/ci/timing-daily.sh scripts/ci/run-shell-tests.sh; do
+        ld_touch "ld9-${f##*/}" "$f" && ld_offbox boat && ld_asked
+        wb_row "LD9 a change to $f asks for the daily suite"
+    done
+    lp_change ld10w scripts/sample/other && ld_main "$far\tdaily\tfixture\n" "$far\t^scripts/sample/(prog|other)\$\n" && git checkout -q topic && ld_offbox boat && ld_asked
+    wb_row "LD10 main widened the row after the branch forked: asked for"
+    ld_main "$far\tdaily\tfixture\n" "$far\t^scripts/sample/prog\$\n" && lp_change ld10r && ld_main "$far\tdaily\tfixture\n" "$near\t^scripts/sample/prog\$\n" && git checkout -q topic && ld_offbox boat && ld_asked
+    wb_row "LD10 main removed the row after the branch forked: asked for"
+    ld_main "$far\tdaily\tfixture\n" "$far\t(\n" && lp_change ld10b && ld_offbox boat && ld_asked
+    wb_row "LD10 grep refuses the row: asked for"
+    git checkout -q -f main && git rm -q scripts/ci/daily-tested.tsv && commit no-table && git push -q origin main 2> /dev/null && lp_change ld10n && ld_offbox boat && ld_asked
+    wb_row "LD10 main has no table: asked for"
+    ld_main "$far\tdaily\tfixture\n" "$far\t^scripts/sample/prog\$\n" || exit 1
+    lp_change ld12 && ld_offbox boat && [ "$rc" = 0 ] && [ "$(head -n 1 "$wcert")" = 'v 2' ] && [ -s "$HOME/stub/boat.calls" ] && ld_named
+    wb_row "LD12 a plain check on Boat leaves the daily suite out of its batch, does not run it here and names it"
+    lp_change ld12n && lp_set '' && ld_plain && [ "$rc" = 0 ] && grep -Fxq "ran $far" "$LOG" && [[ "$out" != *"DAILY $far:"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "LD12 a plain check that sends nothing runs the daily suite here"
     ld_main "$near\tdaily\tfixture\n" "$near\t^scripts/sample/prog\$\n" || exit 1
     unset GH_LEAVES
     lp_change ld6 && lp_set '"PREPUBLISH_LEFT_OUT":"boat"' && UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && grep -Fxq "ran boat $near" "$wcert"
     wb_row "LD6 the whole list on a test machine keeps a daily suite"
+    lp_change ld6t && lp_boat --trial boat && [ "$rc" = 9 ] && grep -qF "$near" "$HOME/stub/sent/jobs" && [[ "$out" != *"DAILY $near:"* ]]
+    wb_row "LD6 a trial leaves nothing to the daily job"
     git checkout -q -f main && git revert --no-edit "$ld_from..main" > /dev/null && git push -q origin main 2> /dev/null || exit 1
 
     export REMOTE=1 GH_LEAVES=$far

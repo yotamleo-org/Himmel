@@ -69,13 +69,23 @@ tests_github_rulings() {
     printf '%s\t2745\n' scripts/handover/test-arm-resume.sh
 }
 
+tests_github_daily_all='^\.github/|^scripts/ci/((suite-tiers|daily-tested)\.tsv|timing-daily\.sh|run-shell-tests\.sh)$'
+
+tests_github_daily_touched() {
+    local base=$1 mb=$2 tip=$3 dir=$4 suite=$5 ere
+    git diff --name-only --no-renames "$mb" "$tip" > "$dir/daily-named" || return 1
+    ! grep -xF -m 1 -e "$suite" "$dir/daily-named" || return 0
+    ere=$(git show "$base:scripts/ci/daily-tested.tsv" 2> /dev/null | awk -F '\t' -v s="$suite" '$1==s {print $2; exit}')
+    grep -E -m 1 -e "$tests_github_daily_all" ${ere:+-e "$ere"} "$dir/daily-named"
+}
+
 tests_github_daily() {
     local base=$1 mb=$2 tip=$3 dir=$4 suite ere rc
     git show "$base:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || return 1
     git show "$base:scripts/ci/daily-tested.tsv" > "$dir/tested" 2> /dev/null || return 0
     git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/daily-changed" || return 1
     rc=0
-    grep -zqE '^\.github/|^scripts/ci/((suite-tiers|daily-tested)\.tsv|timing-daily\.sh|run-shell-tests\.sh)$' "$dir/daily-changed" || rc=$?
+    grep -zqE -e "$tests_github_daily_all" "$dir/daily-changed" || rc=$?
     case "$rc" in 1) ;; 0) return 0 ;; *) return 1 ;; esac
     awk -F '\t' '$2 == "daily" {print $1}' "$dir/tiers" > "$dir/daily-tier" || return 1
     awk -F '\t' 'FILENAME==ARGV[1] {daily[$0]; next} $1 in daily && $2 != "" {print $1 "\t" $2}' "$dir/daily-tier" "$dir/tested" > "$dir/daily-rows" || return 1

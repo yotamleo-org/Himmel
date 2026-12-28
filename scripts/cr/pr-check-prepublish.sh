@@ -42,7 +42,7 @@ export SHARED_BRANCH_LOCK_NS=himmel-prepublish
 lock="$anchor/lib/shared-branch-lock.sh"
 locked=0 failed=0 hard=0 deferred=0 suite_deferred=0 evidence_failed=0 range_bad=0 checking=0 ev_keys=""
 hostkey=()
-way="" order="" trial=0 store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites" here="" without="run check without --tests"
+way="" order="" boat_batch=0 trial=0store=cr-prepublish replay_told=0 away_log="" fast_place="" here_reason="" suites_why="suite run or record failed" suites_fix="fix and rerun the failing suites" here="" without="run check without --tests"
 net_timeout=${PREPUBLISH_NET_TIMEOUT:-30}
 case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
@@ -644,6 +644,8 @@ away() {
             *:cut)
                 echo "not finished at $place: $suite"
                 printf '%s\n' "$suite" >> "$tmp/failed" || return 1
+                printf '%s %s 124 %s\n' "$tip" "$suite" "$place" >> "$away_log" || return 1
+                [ "$away_log" = "$log" ] || printf '%s %s 124 %s\n' "$tip" "$suite" "$place" >> "$log" || return 1
                 bad=1
                 continue ;;
         esac
@@ -709,6 +711,7 @@ replay_gaps() {
     tests_github_replay_gaps "$common/qa-replay/$tip.json" "$key" "$mb" "$tip" "$1"
 }
 daily_reason="left to the daily job on GitHub"
+daily_ruled="ruled chief decision 2913, left to the daily job"
 daily_left() {
     : > "$tmp/daily-left" || return 1
     tests_github_daily "$base" "$mb" "$tip" "$tmp" > "$tmp/daily-untouched" || return 1
@@ -716,12 +719,15 @@ daily_left() {
         "$tmp/daily-untouched" "$2" "$1" > "$tmp/daily-left"
 }
 daily_said() { sed "s/.*/DAILY &: $daily_reason, the change touches neither it nor its program/" "$tmp/daily-left"; }
-daily_left_here() {
-    local file
-    cp "$tmp/passed" "$tmp/daily-kept" || return 1
-    for file in "$cert.suites" "$away_log"; do
-        [ ! -f "$file" ] || awk -v tip="$tip" '$1==tip && $3!="0" {print $2}' "$file" >> "$tmp/daily-kept" || return 1
+daily_red() {
+    local file away
+    away=$(record_file cr-prepublish-google && printf '%s' "$cert") || return 1
+    for file in "$cert.suites" "$away"; do
+        [ ! -f "$file" ] || awk -v tip="$tip" '$1==tip && $3!="0" {print $2}' "$file" || return 1
     done
+}
+daily_left_here() {
+    cp "$tmp/passed" "$tmp/daily-kept" && daily_red >> "$tmp/daily-kept" &&
     daily_left "$tmp/local" "$tmp/daily-kept" && daily_said &&
         awk -v why="$daily_reason" '{print $0 "\t" why}' "$tmp/daily-left" >> "$tmp/skipped" &&
         awk 'FILENAME==ARGV[1] {left[$0]; next} !($0 in left)' "$tmp/daily-left" "$tmp/local" > "$tmp/daily-rest" &&
@@ -776,7 +782,7 @@ suites() {
     start_phase reuse
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
-    [ -z "$way" ] || [ "${tests:-}" = boat ] || daily_left_here || return 1
+    if [ "$trial" = 0 ] && [ "${tests:-}" != boat ] && { [ -n "$way" ] || [ "$boat_batch" = 1 ]; }; then daily_left_here || return 1; fi
     if [ -n "$order" ]; then
         start_phase test-machines
         away || bad=1
@@ -805,7 +811,7 @@ suites() {
     start_phase nonshell-suites
     nonshell_batch "$tmp/local" || bad=1
     start_phase suite-results
-    awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
+    awk -F '\t' -v daily="$daily_reason" -v ruled="$daily_ruled" 'FILENAME==ARGV[1] {fl[$1]=$2;next}
         FILENAME==ARGV[2] {failed[$0];next}
         FILENAME==ARGV[3] {passed[$0];next}
         FILENAME==ARGV[4] {skipped[$1]=$2;next}
@@ -814,7 +820,7 @@ suites() {
         $0 in failed {next}
         $0 in passed {print "SUITE " $0 " = PASS"; next}
         $0 in fl {print "SUITE " $0 " = " (fl[$0]=="pass" ? "PASS" : "CI"); next}
-        $0 in skipped {print "SUITE " $0 " = SKIP " skipped[$0]; next}
+        $0 in skipped {print "SUITE " $0 " = SKIP " (skipped[$0]==daily ? ruled : skipped[$0]); next}
         $0 in left {print "SUITE " $0 " = SKIP left to github, a ruled skip with its run and sum is owed: " left[$0]; next}
         $0 in ci {print "SUITE " $0 " = CI"}' \
         "$tmp/fl" "$tmp/failed" "$tmp/passed" "$tmp/skipped" "$tmp/ci" "$tmp/left" "$tmp/impacted" > "$tmp/verdicts" || return 1
@@ -956,7 +962,7 @@ suites_github() {
     awk '/^impacted-suites: CI NOT ACCEPTED [^ ]+ \(/ {print $5}' "$tmp/row" > "$tmp/left-out" && [ -s "$tmp/left-out" ] && suites_left_out && suites_github_row
 }
 suites_github_row() {
-    awk -F '\t' -v why="$daily_reason" 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next}
+    awk -F '\t' -v why="$daily_ruled" 'FILENAME==ARGV[1] {print "SUITE " $1 " = PASS"; next}
         FILENAME==ARGV[2] {print "SUITE " $1 " = SKIP ruled chief decision " $2 ", " $3; next}
         {print "SUITE " $1 " = SKIP " why}' "$tmp/where" "$tmp/ruled" "$tmp/daily-left" > "$tmp/verdicts" || return 1
     bash "$impact" --check "$mb..$tip" --from-file "$tmp/verdicts" --record --branch "$branch" --head "$tip" --tests-github --ci-rest-into "$tmp/impacted"
@@ -1102,7 +1108,7 @@ check() {
         echo "TRIAL $order: this check counts for nothing"
     elif [ -z "$tests" ]; then
         order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
-        case "$order" in google|boat-google) ;; *) order="" ;; esac
+        case "$order" in google|boat-google) ;; boat) boat_batch=1 order="" ;; *) order="" ;; esac
     fi
     way=$order
     if [ "$branch" = "$db" ] || ! clean; then die "need a clean feature branch"; fi
@@ -1373,7 +1379,7 @@ left_out_refused() {
                 case "${suite##*/}" in test-*.sh) ;; *) continue ;; esac
                 grep -Fxq -- "$suite" "$tmp/at-github" || refuse "tests-github: GitHub leaves out $suite" ;;
             skip)
-                [ "$words" != "$daily_reason" ] || ! grep -Fxq -- "$suite" "$tmp/daily-left" || continue
+                [ "$words" != "$daily_reason" ] || continue
                 if ! awk -F '\t' -v s="$suite" -v w="$words" '$1==s && index(w, "ruled skip, decision " $2 ", ")==1 {hit=1} END {exit !hit}' "$tmp/ruled"; then
                     why=$(awk -F '\t' -v s="$suite" '$1==s {print $2}' "$tmp/open")
                     refuse "tests-github: $suite has no ruled skip${why:+: $why}"
@@ -1381,6 +1387,25 @@ left_out_refused() {
             *) grep -Fxq -- "$suite"$'\t'"$place" "$tmp/where" || refuse "tests-github: $suite has no pass from $place at this version in the record of the last check" ;;
         esac
     done < "$tmp/rows"
+}
+daily_refused() {
+    local kind place suite words path
+    while read -r kind place suite words; do
+        [ "$kind $place $words" != "ran skip $daily_reason" ] || printf '%s\n' "$suite"
+    done < "$cert" > "$tmp/daily-claimed" || { refuse "tests-github: the certificate cannot be read"; return; }
+    [ -s "$tmp/daily-claimed" ] || return 0
+    if ! { daily_red > "$tmp/daily-red" && daily_left "$tmp/daily-claimed" "$tmp/daily-red"; }; then
+        refuse "tests-github: what counts for the suites left to the daily job cannot be read"
+        return
+    fi
+    while IFS= read -r suite; do
+        ! grep -Fxq -- "$suite" "$tmp/daily-left" || continue
+        if path=$(tests_github_daily_touched "$base" "$mb" "$tip" "$tmp" "$suite") && [ -n "$path" ]; then
+            refuse "tests-github: $suite is not left to the daily job: the change touches $path"
+        else
+            refuse "tests-github: $suite is not left to the daily job: it failed at this version, or main does not leave it to that job"
+        fi
+    done < "$tmp/daily-claimed"
 }
 verify() {
     local requested="" record_only=0 cert_head title="" body="" want_t want_b by_github=0 models said
@@ -1447,6 +1472,7 @@ verify() {
         refuse evidence-ci-unavailable
     fi
     if [ "$(sed -n '1p' "$cert")" = 'v 3' ]; then
+        daily_refused
         if ! models=$(replay_models); then refuse "model-replay: the model registry of main cannot be read"
         else
             said=$(grep '^ran [^ ]* model-replay ' "$cert")

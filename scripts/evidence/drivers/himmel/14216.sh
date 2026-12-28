@@ -34,7 +34,7 @@ done
 echo "the last check with the setting: exit $rc"
 grep -E '^(ok|FAIL) - L[DP]' "$case_dir/last-check.log" | cut -c 1-240
 [ "$rc" = 0 ] || fail "last-check-rows-exit-$rc"
-for row in LP1 LP2 LP3 LP4 LP5 LP6 LD1 LD2 LD3 LD4 LD5 LD6; do
+for row in LP1 LP2 LP3 LP4 LP5 LP6 LD1 LD2 LD3 LD4 LD5 LD6 LD7; do
     grep -q "^ok - $row " "$case_dir/last-check.log" || fail "$row-not-shown"
 done
 
