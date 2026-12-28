@@ -827,8 +827,9 @@ own hooks keep their entries.
   `run-node.sh` reads the options up to the first path to decide whether it
   refuses.
 - `bash-guard-chain.test.mjs` runs every guard's refusing and passing case both
-  ways, names a guard that is missing from the chain, and runs a table of every way a
-  guard can end against one entry of its own, read as Claude Code and as Codex.
+  ways and names a guard that is missing from the chain. It, `bash-guard-chain-table.test.mjs`
+  and `bash-guard-chain-table-held.test.mjs` run a table of every way a guard can end
+  against one entry of its own, read as Claude Code and as Codex; run all three.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
