@@ -11,7 +11,8 @@ for v in JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN; do
   [ -n "${!v:-}" ] || { missing="$missing $v"; n=$((n + 1)); }
 done
 if [ "$n" -eq 3 ]; then
-  echo "::notice::jira-live: not set up: none of the three secrets is set, so nothing ran"
+  echo "::notice::jira-live: not set up, no Jira test ran: none of the three secrets is set"
+  echo "No Jira test ran: the live suite is not set up (none of the three secrets is set). This green is not a pass." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   exit 0
 fi
 if [ "$n" -ne 0 ]; then

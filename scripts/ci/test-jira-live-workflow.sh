@@ -111,8 +111,8 @@ trial() {
   local url="$1" mail="$2" token="$3"
   STUB_RC="$4"
   STUB_RESULT="$5"
-  rm -f "$WORK/seen"
-  JIRA_BASE_URL="$url" JIRA_EMAIL="$mail" JIRA_API_TOKEN="$token" STUB_RC="$STUB_RC" STUB_RESULT="$STUB_RESULT" \
+  rm -f "$WORK/seen" "$WORK/summary"
+  GITHUB_STEP_SUMMARY="$WORK/summary" JIRA_BASE_URL="$url" JIRA_EMAIL="$mail" JIRA_API_TOKEN="$token" STUB_RC="$STUB_RC" STUB_RESULT="$STUB_RESULT" \
     STUB_SEEN="$WORK/seen" bash "$WORK/tree/scripts/ci/jira-live.sh" > "$WORK/out" 2>&1
   rc=$?
 }
@@ -127,6 +127,7 @@ teardown='{"numTotalTests":1,"numPassedTests":1,"testResults":[{"message":"left 
 
 trial "" "" "" 1 ""
 row "no secrets: green, says not set up, nothing ran" '[ "$rc" -eq 0 ] && grep -q "jira-live: not set up" "$WORK/out" && [ ! -e "$WORK/seen" ]'
+row "no secrets: the run summary opens with: no Jira test ran" 'head -n 1 "$WORK/summary" | grep -q "^No Jira test ran:"'
 trial "$url" "$MAIL" "" 0 "$green"
 row "one secret missing: red, names it, nothing ran" '[ "$rc" -eq 1 ] && grep -q "empty: JIRA_API_TOKEN$" "$WORK/out" && [ ! -e "$WORK/seen" ] && silent'
 trial "$url" "$MAIL" "$TOKEN" 0 "$green"
