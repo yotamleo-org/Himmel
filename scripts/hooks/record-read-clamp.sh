@@ -17,8 +17,6 @@
 #
 # Platform guard: bash-only, like read-clamp.sh. bash 3.2-safe.
 set -uo pipefail
-if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "record-read-clamp.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 [ "${HIMMEL_READ_CLAMP_OK:-0}" = "1" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0

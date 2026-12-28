@@ -21,8 +21,6 @@
 # keeps ringing until fixed. Bypass: MEMORY_CAPTURE_OK=1 in the launching shell
 # (same as the guard).
 set -uo pipefail
-if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "memory-bash-line-check.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-
 payload="$(cat)"
 [ "${MEMORY_CAPTURE_OK:-0}" = "1" ] && exit 0
 case "$payload" in */memory/*.md*) ;; *) exit 0 ;; esac
