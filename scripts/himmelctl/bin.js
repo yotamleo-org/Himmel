@@ -26,6 +26,7 @@ const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
 const cadenceEmitLib = require('./lib/cadence-emit.js');
 const SECRETS_MANIFEST = require('./lib/secrets-manifest.json');
+const RETIRED_SETUP_KEYS = ['PERPLEXITY_API_KEY', 'XAI_API_KEY'];
 const secretStoreLib = require('./lib/secret-store.js');
 const secretPromptLib = require('./lib/secret-prompt.js');
 const CADENCE_REGISTRY = require('./lib/cadence-registry.json').cadences;
@@ -1876,7 +1877,7 @@ function loadProfile(p, persist = false) {
       profileError(p, "field 'secrets' must be an object of secret name to status");
     }
     for (const k of Object.keys(obj.secrets)) {
-      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
+      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !RETIRED_SETUP_KEYS.includes(k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
         profileError(p, `field 'secrets' names an unknown secret '${k}'`);
       }
       if (SECRET_STATUSES.indexOf(obj.secrets[k]) === -1) {

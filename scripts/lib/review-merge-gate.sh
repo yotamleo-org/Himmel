@@ -111,7 +111,7 @@ _crg_critic_states() {
     shift
     node=$(_ccfg_node) || { printf 'degraded\tnode not found\n'; return 0; }
     common=$(git rev-parse --git-common-dir 2>/dev/null) || { printf 'degraded\tnot in a git repository\n'; return 0; }
-    RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" \
+    RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" RG_OWN_GO="${_CRG_OWN_GO:-}" \
     RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" \
     RG_WRITER_BRANCH="${_CRG_WRITER_BRANCH:-}" RG_WRITER_RECORD="$common/cr-impl-family/${_CRG_WRITER_BRANCH:-}" \
     RG_REQUIRE_CROSS="${_CRG_REQUIRE_CROSS:-1}" RG_FLOOR_READ="${_CRG_FLOOR_READ:-0}" RG_FALLBACK="${_CRG_FALLBACK:-}" \
@@ -185,7 +185,7 @@ if (e.RG_WRITER_BRANCH) {
     const atTip = recs.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
     const row = atTip.map((o) => String(o.detail || "").match(CARRIED)).find(Boolean);
     const own = atTip.some((o) => !CARRIED.test(String(o.detail || "")));
-    const carry = row ? row[1] : (own ? "" : e.RG_CARRY);
+    const carry = row && e.RG_OWN_GO ? row[1] : (own ? "" : e.RG_CARRY);
     const heads = [e.RG_HEAD].concat(carry ? [resolve(carry) || carry] : []);
     const avail = [];
     for (const head of [...heads].reverse()) for (const o of recs) if (o.kind === "avail" && at(o, head)) avail.push(o);
@@ -223,7 +223,8 @@ const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
 const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
-const carry = rowCarry ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
+const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
+const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
 const carried = carry ? resolve(carry) : null;
 if (carried) out.push("@carry\t" + carried);
@@ -270,7 +271,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
-    if (o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
+    if (realGo(o))
         out.push(["@judge-go", str(o.branch), str(o.source)].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
     if (o.kind === "dependabot-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
         out.push(["@dependabot-go", str(o.branch), str(o.source), Number.isInteger(o.pr) ? String(o.pr) : ""].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
@@ -280,7 +281,7 @@ process.stdout.write(out.length ? out.join("\n") + "\n" : "");
 }
 
 _crg_carry_head() {
-    local owner="$1" name="$2" num="$3" head="$4" common meta branch base file prior
+    local owner="$1" name="$2" num="$3" head="$4" common meta branch base file prior merged
     common=$(git rev-parse --git-common-dir 2>/dev/null) || return 0
     [ -d "$common/cr-review-rounds" ] || return 0
     meta=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName,baseRefOid 2>/dev/null </dev/null) || return 0
@@ -292,7 +293,8 @@ _crg_carry_head() {
     prior=$(sed -n '1p' "$file" 2>/dev/null) || return 0
     grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' <<<"$prior" || return 0
     [ "$prior" != "$head" ] || return 0
-    bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$base" "$prior" "$head" >/dev/null 2>&1 </dev/null || return 0
+    merged=$(bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$prior" "$head" 2>/dev/null </dev/null) || return 0
+    git merge-base --is-ancestor "$merged" "$base" 2>/dev/null || return 0
     printf '%s' "$prior"
 }
 
@@ -632,9 +634,14 @@ _crg_eval() {
         done
     fi
     if [ -n "$crit" ]; then
-        local _CRG_CARRY=""
+        local _CRG_CARRY="" _CRG_OWN_GO=""
         # shellcheck disable=SC2086  # one word per slug, by construction
         states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        jg_src=$(_crg_judge_source "$owner" "$name" "$num" "$states"); jg_checked=1; _CRG_OWN_GO="$jg_src"
+        if [ -n "$_CRG_OWN_GO" ]; then
+            # shellcheck disable=SC2086  # one word per slug, by construction
+            states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        fi
         case "$states" in *$'\tnot-yet-run\t'*) _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head") ;; esac
         if [ -n "$_CRG_CARRY" ]; then
             # shellcheck disable=SC2086  # one word per slug, by construction
