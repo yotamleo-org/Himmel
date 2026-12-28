@@ -16,6 +16,7 @@ SB="$(fixture_mktemp_dir)" || exit 1
 M="$SB/run.manifest"
 trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
 : > "$SB/deny.txt"
+tiers=""
 
 repo() {
     R="$SB/$1" E="$SB/$1.ev"
@@ -30,7 +31,7 @@ commit() { git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@loca
 run() {
     local jobs=$1 guard=$2
     out=$(cd "$R" && env -u SUITE_TIER_MODE SUITE_SANDBOX=off SUITE_JOBS="$jobs" SUITE_PARALLEL_DENY="$SB/deny.txt" SUITE_MANIFEST="$M" \
-        SUITE_CHECKOUT_GUARD="$guard" bash "$R/scripts/ci/run-shell-tests.sh" "$R/suites" 2>&1)
+        SUITE_CHECKOUT_GUARD="$guard" ${tiers:+"SUITE_TIERS_TSV=$tiers"} bash "$R/scripts/ci/run-shell-tests.sh" "$R/suites" 2>&1)
     rc=$?
 }
 says() { if grepq "$out" -F -- "$2"; then pass "$1"; else fail "$1 (no: $2)"; printf '%s\n' "$out" | tail -n 30; fi; }
@@ -65,7 +66,56 @@ row "G2 the writer is found by running it alone" "ran 1 suites/test-a-writes.sh"
 row "G2 the suite that ran beside it is run again and passes" "ran 0 suites/test-b-reads.sh"
 says "G2 the pass lines and the summary agree" " PASS: 1"
 says "G2 the suites that ran at once were run again" "run again, one at a time"
+says "G2 a held red that came out green is named" "suites/test-b-reads.sh — red or a second try beside a writer, and green on its run again"
 as_sent "G2 the checkout is put back"
+
+repo first
+suite a-writes-first 'if [ ! -e "$E/ran" ]; then : > "$E/ran"; '"$writes"'; fi'
+commit
+run 1 "$GUARD"
+ended "G13 a suite that writes on its first try only is red" 1
+row "G13 it is not run again into a pass" "ran 1 suites/test-a-writes-first.sh"
+
+repo quarantine
+suite a-writes "$writes"
+commit
+printf 'suites/test-a-writes.sh\tquarantine\tfixture\n' > "$SB/tiers.tsv"
+tiers=$SB/tiers.tsv
+run 1 "$GUARD"
+tiers=""
+ended "G14 a quarantined suite that writes still turns the run red" 1
+
+repo second
+suite a-flakes-beside 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done; if [ ! -e "$E/failed" ]; then : > "$E/failed"; exit 1; fi'
+suite b-cleans-up 'echo x > "$R/suites/stray"; : > "$E/wrote"; for _ in $(seq 100); do [ -e "$E/failed" ] && break; sleep 0.1; done; sleep 8; rm -f "$R/suites/stray"'
+commit
+run 3 "$GUARD"
+ended "G15 a second try beside a writer that cleans up after itself is not run away" 2
+says "G15 the stop names the suite" "suites/test-a-flakes-beside.sh was red or a second try"
+
+repo gone
+suite a-deletes-once 'if [ ! -e "$E/ran" ]; then : > "$E/ran"; git -C "$R" update-ref -d refs/heads/offbox; fi'
+suite b-waits 'for _ in $(seq 100); do [ -e "$E/ran" ] && break; sleep 0.1; done'
+commit
+run 3 "$GUARD"
+ended "G16 a look that gives no answer after suites that ran at once stops the run" 2
+says "G16 the stop says why" "cannot be read after the suites that ran at once"
+
+repo silent
+printf '#!/usr/bin/env bash\n[ ! -e %q ] || exit 2\nexec bash %q "$@"\n' "$E/mute" "$GUARD" > "$SB/guard-mute" || exit 1
+suite a-reads ': > "$E/mute"'
+commit
+run 1 "$SB/guard-mute"
+ended "G17 a guard that gives no answer after a suite alone stops the run" 2
+if grep -Fxq "ran 0 suites/test-a-reads.sh" "$M" 2>/dev/null; then fail "G17 the suite does not count as a pass"; else pass "G17 the suite does not count as a pass"; fi
+
+repo rewrites
+cp "$GUARD" "$SB/guard-copy" || exit 1
+suite a-rewrites 'printf "#!/usr/bin/env bash\nexit 0\n" > '"$(printf '%q' "$SB/guard-copy")"'; '"$writes"
+commit
+run 1 "$SB/guard-copy"
+ended "G18 a suite that rewrites the guard's file is still seen writing" 1
+row "G18 its result is not a pass" "ran 1 suites/test-a-rewrites.sh"
 
 repo branch
 suite a-switches 'git -C "$R" checkout -q -b elsewhere'

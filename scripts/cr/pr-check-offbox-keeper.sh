@@ -379,6 +379,7 @@ job() {
             [ "$rc" != 0 ] || rc=125
         fi
     fi
+    [ "$rc" != 0 ] || [ ! -e "$own/logs/$n.was-red" ] || printf '\nthis test was red beside a writer, and is green on its run again: %s\n' "$name" >>"$log"
     [ -e "$own/over" ] || printf '\nOFFBOX-END %s %s\n' "$nonce" "$rc" >>"$log"
     printf '%s\t%s\n' "$kind" "$name" >"$own/logs/$n.job"
 }
@@ -477,7 +478,7 @@ fi
 if [ -n "$js_wrote" ] && [ -s "$own/js" ] && [ ! -e "$own/broken" ]; then
     echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
     for file in "$own"/logs/*.job; do
-        ! grep -q $'^js\t' "$file" || rm -f "$file"
+        ! grep -q $'^js\t' "$file" || { grep -qx "OFFBOX-END $nonce 0" "${file%.job}.log" || : >"${file%.job}.was-red"; rm -f "$file"; }
     done
     for group in "$own"/groups/*.taken; do rmdir "$group"; done
     one_at_a_time=1

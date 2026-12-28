@@ -2033,7 +2033,7 @@ unset SUITE_STOP_ON_FAIL
 checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
 unset SUITE_CHECKOUT_GUARD
 _guard_on=0 _guard_wrote=0 _guard_pending=0 _guard_seen=$'\n'
-_gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_red=""
+_gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_was=() _gs_red=""
 stopped=0
 stopped_suites=""
 skipped_ran=0
@@ -2947,7 +2947,7 @@ _lane_retire_live() {
   rm -f "$_lane_live.$_attempt.3" 2>/dev/null || true
   exit 2
 }
-_guard() { bash "$checkout_guard" "$1" "$_guard_root" "$_guard_head"; }
+_guard() { bash -c "$_guard_text" checkout-guard "$1" "$_guard_root" "$_guard_head"; }
 _guard_put_back() {
   _guard restore >/dev/null && return 0
   echo "run-shell-tests.sh: the checkout cannot be put back after $1 — refusing to run more suites" >&2
@@ -2964,7 +2964,7 @@ _guard_suite() {
 }
 _guard_hold() {
   _gs_suite+=("$suite") _gs_rel+=("$relpath") _gs_key+=("$suite_key") _gs_mf+=("${mf_rel:-}")
-  [ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ] || _gs_red="$suite"
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ]; then _gs_was+=(""); else _gs_was+=(red) _gs_red="$suite"; fi
 }
 _guard_settle() {
   [ "$_guard_pending" -eq 1 ] || return 0
@@ -2996,6 +2996,7 @@ _guard_settle() {
     else
       _suite_attempts
       _suite_account
+      [ -z "${_gs_was[_i]}" ] || [ "$rc" -ne 0 ] || printf '[CHECKOUT] %s — red or a second try beside a writer, and green on its run again\n' "$suite" | tee -a "$log"
     fi
   done
   while IFS= read -r _p; do
@@ -3004,7 +3005,7 @@ _guard_settle() {
       exit 2
     }
   done <<< "$_wave"
-  _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_red=""
+  _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_was=() _gs_red=""
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m" suite_alone="$_a"
 }
 _suite_attempts() {
@@ -3581,7 +3582,8 @@ fi
 
 if [ -n "$checkout_guard" ] && [ "$list_only" -eq 0 ]; then
   _guard_rc=2
-  if _guard_root=$(git -C "$scan_resolved" rev-parse --show-toplevel) && _guard_head=$(git -C "$scan_resolved" rev-parse HEAD); then
+  if _guard_text=$(cat -- "$checkout_guard") && [ -n "$_guard_text" ] &&
+    _guard_root=$(git -C "$scan_resolved" rev-parse --show-toplevel) && _guard_head=$(git -C "$scan_resolved" rev-parse HEAD); then
     _guard_rc=0
     _guard check >/dev/null || _guard_rc=$?
   fi

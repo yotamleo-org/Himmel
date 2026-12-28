@@ -2340,7 +2340,18 @@ case_js_writes() {
     check "js-writes: the writer is red" says writes.test.mjs red 125
     check "js-writes: the test beside it passes" says good.test.mjs pass 0
     check "js-writes: the shell suite passes" says ok pass 0
-    write "$T/once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    write "$T/keeps.test.mjs" 'import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); writeFileSync(process.env.HIMMEL_TMP_ROOT + "/kept", ""); });'
+    write "$T/beside.test.mjs" 'import assert from "node:assert"; import { existsSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { for (let i = 0; i < 200 && !existsSync(process.env.HIMMEL_TMP_ROOT + "/kept"); i++) await new Promise((r) => setTimeout(r, 100)); assert(!existsSync("stray.txt")); });'
+    jobs_are ok keeps.test.mjs beside.test.mjs
+    ask google
+    check "js-writes: a held red passes on its run again" says beside.test.mjs pass 0
+    check "js-writes: the log names it" grep -q "was red beside a writer, and is green on its run again: $T/beside.test.mjs" "$OUT/logs/$(printf '%s' "$T/beside.test.mjs" | tr '/' '_').log"
+    write "$T/cleans.test.mjs" 'import { existsSync, unlinkSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const at = process.env.HIMMEL_TMP_ROOT; writeFileSync("stray.txt", "left"); writeFileSync(at + "/wrote", ""); for (let i = 0; i < 200 && !existsSync(at + "/seen"); i++) await new Promise((r) => setTimeout(r, 100)); unlinkSync("stray.txt"); });'
+    write "$T/reads.test.mjs" 'import assert from "node:assert"; import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", async () => { const at = process.env.HIMMEL_TMP_ROOT; for (let i = 0; i < 200 && !existsSync(at + "/wrote"); i++) await new Promise((r) => setTimeout(r, 100)); const seen = existsSync("stray.txt"); writeFileSync(at + "/seen", ""); assert(!seen); });'
+    jobs_are ok cleans.test.mjs reads.test.mjs
+    ask google
+    check "js-writes: a test red beside a writer that cleans up after itself stays red" says reads.test.mjs red 1
+    write "$T/once.test.mjs"'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
     jobs_are ok once.test.mjs
     ask google
     check "js-writes: a write no test repeats alone voids the part" says ok red 125 "the checkout there was not the head's tree: a write no test repeated alone"
