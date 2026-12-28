@@ -59,15 +59,11 @@ Deps: none. Critical-path unblock for github dispatch.
 EOF
 
 read -r -d '' D3 <<'EOF' || true
-New /harvest-clips command. Stage 1 of 4-stage pipeline. 6-type dispatch via Skill tool ONLY (no headless claude / no Anthropic API per the no-headless-claude billing rule).
+New /harvest-clips command. Stage 1 of 4-stage pipeline. Dispatch by clip type via Skill tool ONLY (no headless claude / no Anthropic API per the no-headless-claude billing rule).
 
 Dispatch table:
-- tweet → claude-obsidian:x-read (Grok Live Search)
-- youtube → claude-obsidian:youtube
-- research/article github URL → obsidian-triage:luna-ingest (post-Chunk-2 skill form)
-- research/article non-github → obsidian:defuddle + claude-obsidian:research-deep
-- reddit → obsidian:defuddle
-- newsletter → obsidian:defuddle + claude-obsidian:research
+- github URL → obsidian-triage:luna-ingest (post-Chunk-2 skill form)
+- every other clip type → the captured clip body
 
 Absorbs MUST-ADD gaps (§12.1):
 - G-1 privacy URL gate (deny *.internal/localhost/RFC1918 + .harvest-allow override)

@@ -581,7 +581,6 @@ and runs on Arch only. Every other tracked script runs on macOS system bash
 
 ### Other tools
 
-- **Obsidian:** https://obsidian.md (for luna vault).
 - **Claude Code CLI:** see foundational table above.
 
 ### The .env split: what moves, what stays, and a mismatch
@@ -1406,8 +1405,6 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
 | `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
-| `obsidian` (Steph Ango's skills) | its own marketplace, `kepano/obsidian-skills` (not in the himmel marketplace) | `claude plugin marketplace add kepano/obsidian-skills`, then `claude plugin install obsidian@obsidian-skills` | `obsidian-markdown`, `obsidian-bases`, `json-canvas`, `obsidian-cli`, `defuddle`. `obsidian-triage` can use `obsidian-markdown` for proper OFM when editing clipped notes (recommended, not required — fallback documented in the command body) |
-| `claude-obsidian` | himmel marketplace (sources upstream `AgriciDaniel/claude-obsidian`, tag-pinned) | `/plugin install` after adding himmel marketplace | Wiki query, save, ingest, lint, autoresearch. Companion to `obsidian-triage` — `wiki-query` optionally powers richer Related Notes inference |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 
@@ -1522,7 +1519,7 @@ This is the **NOT INSTALLED** tier of the two-tier profile above:
 none of these plugins are keys of `onDemandPlugins`, so
 re-enabling one here is a full `claude plugin install`, not just an
 `enable`. `docs/setup/settings-template.json` ships **lean**: the re-enableable
-`@claude-plugins-official` plugins and `obsidian@obsidian-skills` are `false` in
+`@claude-plugins-official` plugins are `false` in
 `enabledPlugins`, so every adopter and every re-provisioned machine gets the minimal set by
 default. (`pr-review-toolkit` is also `false` but not re-enabled here: `/pr-check`
 dispatches `pr-review-toolkit:*` agents only when `CR_CLAUDE_AGENTS=1`.)
@@ -1550,9 +1547,6 @@ that need one:
   hint while it is off.
 - `hookify`: scaffolds hooks from a prompt; dev-authoring only.
 - `security-guidance`: redundant with himmel's CR gate; see the note below.
-- `obsidian@obsidian-skills`: `claude plugin marketplace add kepano/obsidian-skills`, then
-  `claude plugin install obsidian@obsidian-skills --scope user`. `obsidian-triage` falls
-  back to plain markdown without it; enable it if you need proper OFM parity.
 
 > **Note:** `scripts/machine-setup/install-plugins.sh`
 > calls `claude plugin install` for the union of
@@ -1612,24 +1606,19 @@ back.
 ### Install sequence
 
 ```bash
-# himmel marketplace (carries handover + obsidian-triage + claude-obsidian)
+# himmel marketplace (carries handover + obsidian-triage)
 # inside Claude Code:
 #   /plugin marketplace add /path/to/Himmel/marketplace
 #   /plugin install handover
 #
 #   # Optional — Web Clipper triage stack (skip if §5a was skipped)
 #   /plugin install obsidian-triage
-#   /plugin install claude-obsidian     # AgriciDaniel/claude-obsidian (upstream), tag-pinned
-#   # obsidian (kepano) is NOT in the himmel marketplace — install from its own:
-#   /plugin marketplace add kepano/obsidian-skills && /plugin install obsidian@obsidian-skills
 ```
 
 After restoring plugins, verify skills load:
 ```
 /triage-clips --dry-run    # from obsidian-triage; should exit 0 with "no Clippings/" or per-clip preview
 ```
-
-Note: `claude-obsidian` is pinned to an immutable **tag** in himmel's `marketplace/.claude-plugin/marketplace.json` per supply-chain policy (a bare commit SHA is not installable). To update it, follow the Pin update workflow in `marketplace/plugins/obsidian-triage/README.md`. `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.
 
 ### Scope: user vs project
 
@@ -1667,11 +1656,7 @@ claude plugin marketplace add /path/to/Himmel/marketplace
 # --scope project (this repo's .claude/settings.json, shared on clone)
 claude plugin install handover@himmel         --scope user
 claude plugin install obsidian-triage@himmel  --scope user
-claude plugin install claude-obsidian@himmel  --scope user
 claude plugin install himmel-ops@himmel       --scope user
-# obsidian (kepano) is NOT in himmel's marketplace — install from its own:
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills --scope user
 # optional operator-coupled fork: telegram-himmel@himmel
 ```
 
@@ -1696,11 +1681,11 @@ them.
 
 ### Troubleshooting: `Host key verification failed` on plugin install
 
-Every `@himmel` plugin installs from the **local** marketplace clone except
-`claude-obsidian`, which is sourced from a separate GitHub repo and is the only
-one Claude Code must `git clone` over the network. himmel's manifest now points
-it at an explicit **HTTPS** url so a fresh machine clones over HTTPS (no SSH
-host key needed). If you still hit:
+Most `@himmel` plugins install from the **local** marketplace clone. The
+vendored third-party ones (for example `impeccable` or `plannotator-effective-html`)
+are sourced from a separate GitHub repo, so Claude Code must `git clone` them over
+the network. himmel's manifest points each at an explicit **HTTPS** url so a fresh
+machine clones over HTTPS (no SSH host key needed). If you still hit:
 
 ```
 Failed to clone repository: ... No ED25519 host key is known for github.com
@@ -1714,7 +1699,7 @@ once, then retry the install:
 
 ```bash
 ssh-keyscan github.com >> ~/.ssh/known_hosts
-claude plugin install claude-obsidian@himmel --scope user
+claude plugin install impeccable@himmel --scope user
 ```
 
 ### Remove / move between scopes
@@ -1880,7 +1865,6 @@ the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 
 **Luna vault:**
 - [ ] `pre-commit run --all-files` passes in Luna vault
-- [ ] `/obsidian-daily` creates today's note in Luna
 
 **Luna cadence (only if `pipeline` was armed in the wizard's cadences question):**
 - [ ] `node scripts/himmelctl/bin.js status --items cadence-armed,engine-allowlist,luna-sources` reports `green`/`n/a`, not `red`

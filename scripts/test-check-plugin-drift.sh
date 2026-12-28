@@ -87,6 +87,9 @@ ups = json.load(open(sys.argv[3], encoding='utf-8'))
 entries = {e['name']: e for e in reg.get('entries', [])}
 
 assert 'claude-obsidian' not in ups
+for gone in ('claude-obsidian', 'luna-calendar', 'luna-dataview', 'luna-obsidian-banners',
+             'luna-obsidian-local-rest-api', 'luna-qmd-as-md-obsidian'):
+    assert gone not in entries, gone + ' is not bundled and must not be drift-checked'
 
 holds = {f['fork_repo']: f.get('hold-reason', '').strip() for f in reg.get('forks', [])}
 for retired in ('yotamleo/claude-obsidian', 'yotamleo/claude-squad'):

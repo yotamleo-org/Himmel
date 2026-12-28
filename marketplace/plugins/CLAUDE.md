@@ -6,11 +6,8 @@ maintaining the Claude Code plugins shipped from this repo.
 ## Layout
 Each plugin has a `.claude-plugin/` manifest plus the component dirs it
 needs (`commands/`, `skills/`, `agents/`, `tools/`). Local plugins are the `./plugins/` sources in `marketplace/.claude-plugin/marketplace.json`. The marketplace also
-declares one **github-pinned** vendored plugin that does not live here —
-`claude-obsidian`, pinned by tag (see its entry in `marketplace/.claude-plugin/marketplace.json`). Steph Ango's `obsidian`
-(kepano/obsidian-skills) is not declared here — a bare-SHA pin
-can't be installed and kepano publishes no tags, so it installs from its own
-marketplace (`obsidian@obsidian-skills`).
+declares **github-pinned** vendored plugins that do not live here (the
+non-`./plugins/` entries in `marketplace/.claude-plugin/marketplace.json`).
 
 ## Conventions
 - **Plugin specs belong in `<plugin>/README.md`** (luna-docs tier-1)

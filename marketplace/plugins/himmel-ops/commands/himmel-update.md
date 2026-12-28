@@ -126,6 +126,5 @@ node "$REPO/scripts/himmelctl/bin.js" update          # same engine, thin wrappe
 
 After it finishes: hooks are live immediately; **restart any running Claude
 session** to pick up plugin / slash-command / skill changes. To act on a
-*shadowed* plugin (e.g. `claude-obsidian`, `obsidian` served from their
-external marketplaces), run the migration **operator-present, in a fresh
+*shadowed* plugin (one served from its own external marketplace), run the migration **operator-present, in a fresh
 session**: `$REPO/scripts/machine-setup/migrate-plugin-to-himmel.sh`.

@@ -1259,9 +1259,8 @@ on-demand connectors (`claude-in-chrome`, `google-workspace` — Chrome-extensio
 and claude.ai toggles himmel does not install or manage) are in
 [setup/new-machine.md §6](setup/new-machine.md#6-claude-code-plugins).
 
-For the plugin-provided MCP servers — `obsidian-vault` (from
-`claude-obsidian@himmel`), `telegram` (from `telegram-himmel@himmel`), `qmd`
-(from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
+For the plugin-provided MCP servers — `telegram` (from `telegram-himmel@himmel`)
+and `qmd` (from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
 is what disables its MCP server, so none of these need a separate profile
 representation.
 

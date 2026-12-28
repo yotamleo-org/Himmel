@@ -12,8 +12,7 @@
 # http_headers_helper in the qmd entry, is written here. Idempotent: it only adds
 # the himmel marketplace when absent and enables the himmel plugin set. The
 # removals are upstream's qmd@qmd plugin + marketplace, replaced by an MCP entry for
-# the shared qmd daemon (token read by the helper at connect, never in config), and
-# the claude-obsidian-marketplace entry once no plugin uses it.
+# the shared qmd daemon (token read by the helper at connect, never in config).
 #
 #   install-himmel-codex.sh                 # register marketplace + enable default set
 #   install-himmel-codex.sh --all           # also enable luna-correlate
@@ -334,23 +333,6 @@ fi
 
 if [ "$qmd_other" = 0 ] && ! codex_qmd_can_sign "$QMD_HELPER" "$QMD_TOKEN_FILE"; then
   echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start a Claude Code session with the qmd plugin once, so that the qmd server writes that file, then run this installer again."
-fi
-
-OBS_MARKET="claude-obsidian-marketplace"
-if "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$OBS_MARKET" '$1==n{f=1} END{exit f?0:1}'; then
-  obs_plugins="$(printf '%s\n' "$plugin_list" | awk -v m="@$OBS_MARKET" 'length($1) > length(m) && substr($1, length($1) - length(m) + 1) == m {printf "%s ", $1}')"
-  if [ -n "$obs_plugins" ]; then
-    echo "WARN        : marketplace '$OBS_MARKET' can no longer update but still serves: ${obs_plugins% }"
-    echo "              To drop it: $(for p in $obs_plugins; do printf 'codex plugin remove %s && ' "$p"; done)codex plugin marketplace remove $OBS_MARKET"
-  else
-    if [ "$DRY_RUN" = "1" ]; then
-      echo "WOULD REMOVE: marketplace '$OBS_MARKET' (claude-obsidian is served @$MARKET)"
-    else
-      "$CODEX" plugin marketplace remove "$OBS_MARKET" >/dev/null
-      echo "CHANGED     : removed marketplace '$OBS_MARKET' (claude-obsidian is served @$MARKET)"
-    fi
-    changed=$((changed + 1))
-  fi
 fi
 
 echo ""
