@@ -9,6 +9,7 @@ root="${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}"
 # shellcheck disable=SC1091
 . "$root/scripts/tests/testlib-adopt-sequences.sh" || { echo "setup: no fixture library"; exit 2; }
 
+[ -e "$R/.git" ] || git -C "$R" init -q || { echo "setup: no git checkout"; exit 2; }
 X="$TMP/ev"
 mkdir "$X" || { echo "setup: no scratch directory"; exit 2; }
 new_fixture "$X" || { echo "setup: no fixture"; exit 2; }
