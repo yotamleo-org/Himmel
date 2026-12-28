@@ -2,7 +2,7 @@
 //
 // The census is fleet.sh's (claude_sessions + each session's worker doc and its worker_tail_status); this joins each
 // census pid to the harness's ~/.claude/sessions/<pid>.json (its sessionId and busy/idle status), finds the
-// session's journal with sse.ts's resolveJournal, and folds the journal and its subagent transcripts through the
+// session's journal with sse.ts's resolveJournals, and folds the journal and its subagent transcripts through the
 // same mapper and reducer the per-run page uses, so a row's subagents and failures are the counts that page shows.
 // A session whose journal has not been written for RECENT_MS is not live and is left out; one with no journal
 // yet is listed bare. Read-only: nothing here writes.
@@ -31,7 +31,7 @@ import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type
 import { createJournalMapper, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
 import { backendModelOf, codexStartOf, costRowOf, evalRowOf, laneOf, readCodexBank, W, type CodexBank, type CostRow, type EvalRow, type Lane, type LaneFrom } from "./lane.ts";
-import { registerConfigRoot, resolveJournal } from "./sse.ts";
+import { registerConfigRoot, resolveJournals } from "./sse.ts";
 
 export const RECENT_MS = 60 * 60 * 1000;
 const SCRIPT_TIMEOUT_MS = 30_000;
@@ -1183,7 +1183,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const seen = new Set<string>();
   const procRoot = procRootOf(opts.env, opts.platform);
   const inTurn = atMost(SESSIONS_AT_ONCE);
-  const rows = await Promise.all(census.sessions.map(async (c): Promise<FleetRow | null> => {
+  const launches = await Promise.all(census.sessions.map(async (c) => {
     let launch: Record<string, string> = {};
     if (procRoot) try {
       const env = (await readFile(join(procRoot, c.pid, "environ"), "utf8")).split("\0");
@@ -1198,7 +1198,11 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       try { rec = JSON.parse(await readFile(join(config, "sessions", `${c.pid}.json`), "utf8")); break; } catch { }
     }
     const run = typeof rec.sessionId === "string" ? rec.sessionId : null;
-    const found = run ? await resolveJournal(opts.home, run) : null;
+    return { c, launch, argv, rec, run };
+  }));
+  const journals = await resolveJournals(opts.home, launches.map((s) => s.run));
+  const rows = await Promise.all(launches.map(async ({ c, launch, argv, rec, run }): Promise<FleetRow | null> => {
+    const found = run ? journals.get(run) : null;
     const journal = found && "path" in found ? found.path : null;
     let view: View | null = null, tally: Tally | null = null, rounds: number[] = [];
     if (journal) {

@@ -19,7 +19,7 @@
 // @ag-ui/encoder's EventEncoder (`data: <json>\n\n`); config-ui takes no
 // dependency for it.
 
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync, type Dirent } from "node:fs";
 import { open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { createJournalMapper } from "./journal-mapper.ts";
@@ -47,26 +47,38 @@ export type Resolved = { path: string } | { status: 400 | 404 | 409 };
 
 export async function resolveJournal(home: string, run: string): Promise<Resolved> {
   if (!RUN_ID.test(run)) return { status: 400 };
-  const found: string[] = [];
+  return (await resolveJournals(home, [run])).get(run) ?? { status: 404 };
+}
+
+export async function resolveJournals(home: string, runs: (string | null)[]): Promise<Map<string, Resolved>> {
+  const wanted = new Map<string, string>(), found = new Map<string, Resolved>();
+  for (const run of runs) if (run && RUN_ID.test(run)) wanted.set(`${run}.jsonl`, run);
+  if (!wanted.size) return found;
   const defaults = [join(home, ".claude")];
   for (const config of [...defaults, ...configRoots()]) {
-    let root: string, slugs: string[];
+    let root: string, slugs: Dirent[];
     try {
       root = await realpath(join(config, "projects"));
       if (!defaults.includes(config) && !root.startsWith(join(await realpath(config), sep))) continue;
-      slugs = await readdir(root);
+      slugs = await readdir(root, { withFileTypes: true });
     } catch { continue; }
     for (const slug of slugs) {
-      let real: string;
-      try { real = await realpath(join(root, slug, `${run}.jsonl`)); } catch { continue; }
-      if (!real.startsWith(root + sep)) continue;
-      try { if (!(await stat(real)).isFile()) continue; } catch { continue; }
-      if (!found.includes(real)) found.push(real);
+      const dir = join(root, slug.name);
+      const files = wanted.size > 1 && slug.isDirectory() ? await readdir(dir).catch(() => null) : null;
+      for (const file of files ?? wanted.keys()) {
+        const run = wanted.get(file.toLowerCase());
+        if (!run) continue;
+        try {
+          const real = await realpath(join(dir, `${run}.jsonl`));
+          if (!real.startsWith(root + sep) || !(await stat(real)).isFile()) continue;
+          const prev = found.get(run);
+          if (!prev) found.set(run, { path: real });
+          else if ("path" in prev && prev.path !== real) found.set(run, { status: 409 });
+        } catch { continue; }
+      }
     }
   }
-  if (found.length === 0) return { status: 404 };
-  if (found.length > 1) return { status: 409 };
-  return { path: found[0] };
+  return found;
 }
 
 export type StreamOpts = {

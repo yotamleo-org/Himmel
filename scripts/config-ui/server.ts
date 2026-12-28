@@ -23,7 +23,7 @@ import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
-import { journalStream, resolveJournal } from "./agui/sse";
+import { journalStream, resolveJournal, resolveJournals } from "./agui/sse";
 import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
@@ -723,12 +723,17 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env);
     const dirs = [join(home, ".claude", "sessions")];
     const paths = [...dirs, ...(store ? [store] : [])];
+    let journals: ReturnType<typeof resolveJournals> | undefined;
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
       if (r.pid !== null) paths.push(...dirs.map((d) => join(d, `${r.pid}.json`)), ...(proc ? [join(proc, String(r.pid), "cmdline")] : []));
       const run = r.run;
-      const journal = run ? await lookUp(`run:${run}`, () => resolveJournal(home, run).then((f) => ("path" in f ? f.path : null))) : null;
+      const journal = run ? await lookUp(`run:${run}`, async () => {
+        journals ??= resolveJournals(home, fleet.sessions.map((s) => s.run));
+        const found = (await journals).get(run);
+        return found && "path" in found ? found.path : null;
+      }) : null;
       if (journal) paths.push(...(await sessionFiles(journal)).paths);
     }));
     return paths.sort();
