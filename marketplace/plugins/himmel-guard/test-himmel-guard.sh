@@ -127,6 +127,21 @@ for f in block-docker-privesc block-infra-destroy block-busy-loop block-token-sh
     want 2 "$(runs "$like" "$(tool_for "$f")" "$(payload_for "$f")" "$f" "$tmp/mutant/hooks/hooks.json:$tmp/mutant" "$ops_spec")" "mutant: without the skip $f runs twice"
 done
 
+# shellcheck disable=SC2016
+dedupe='if grep -qs '\''block-destructive-commands.sh'\'' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; '
+only_dedupe() {
+    jq -e --arg d "$dedupe" '[.hooks | .. | strings]
+        | ([.[] | select(startswith($d))] | length) <= 1
+        and all(.[]; ltrimstr($d) | (contains("CLAUDE_PROJECT_DIR") or contains(".claude/") or contains("scripts/")) | not)' "$1" >/dev/null
+}
+if only_dedupe "$GUARD/hooks/hooks.json"; then ok "hooks.json reaches the project only for the dedupe check"; else bad "hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; cat \"${CLAUDE_PROJECT_DIR}/x\""' "$GUARD/hooks/hooks.json" >"$tmp/second-reach.json"
+if ! grep -q 'CLAUDE_PROJECT_DIR}/x' "$tmp/second-reach.json"; then bad "second-reach fixture not written"; elif only_dedupe "$tmp/second-reach.json"; then bad "a second reach into CLAUDE_PROJECT_DIR is accepted"; else ok "a second reach into CLAUDE_PROJECT_DIR is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; cat .claude/settings.json"' "$GUARD/hooks/hooks.json" >"$tmp/relative-reach.json"
+if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_dedupe "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./scripts/check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/script-reach.json"
+if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_dedupe "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
+
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
 mkdir -p "$HOME"
@@ -143,7 +158,7 @@ root=$(cd "$(dirname "$hook")/.." && pwd)
 export CLAUDE_PLUGIN_ROOT="$root"
 
 cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$root/hooks/hooks.json")
-case "$cmd" in *CLAUDE_PROJECT_DIR/scripts*) bad "hooks.json reaches into project scripts";; *) ok "no project script reach";; esac
+if only_dedupe "$root/hooks/hooks.json"; then ok "the installed hooks.json reaches the project only for the dedupe check"; else bad "the installed hooks.json reaches into the project beyond the dedupe check"; fi
 ver=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json")
 if [ -n "$ver" ]; then ok "own version $ver"; else bad "no own version"; fi
 
