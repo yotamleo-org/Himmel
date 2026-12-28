@@ -129,7 +129,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -5339,24 +5339,49 @@ check_c140_profile_e2e() {
 }
 
 check_c105_memory_truth() {
-    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
+    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n=0 unchecked="" failed="" lists="" lanes="" store stores=("") vault="" vdir first why own
     if [ ! -f "$script" ]; then
         emit INFO C105-memory-truth "check not run: $script is missing"
         return 0
     fi
-    out="$(cd "$REPO_ROOT" && MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1)"; rc=$?
-    case "$rc" in
-        0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
-        1)
-            n="$(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')"
-            unchecked=""
-            if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
-                unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
-            fi
-            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, or a line the correction ledger records as wrong$unchecked" \
-                "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
-        *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
-    esac
+    # shellcheck source=lib/resolve-user-home.sh
+    vdir="$(exec 2>/dev/null; . "$SELF_DIR/lib/resolve-user-home.sh" && default_vault)"
+    if [ -d "$vdir" ]; then
+        vault="$(exec 2>/dev/null; cd "$vdir" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir)" \
+            || failed="the vault's memory folder was not found: $vdir cannot be read or is no git checkout"
+    fi
+    first="${MEMDIR:-$(cd "$REPO_ROOT" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir 2>/dev/null)}"
+    [ ! -d "$vault" ] || [ "$vault" -ef "$first" ] || stores+=("$vault")
+    for store in "${stores[@]}"; do
+        own=""
+        if [ -n "$vault" ] && [ "${store:-$first}" -ef "$vault" ]; then own="$(cd "$vdir" && pwd)"; fi
+        out="$(cd "$REPO_ROOT" && { [ -z "$store" ] || export MEMDIR="$store"; [ -z "$own" ] || export MEMORY_TRUTH_OWN="$own"; MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1; })"; rc=$?
+        if grep -q '^memory-truth: removed lanes were not fully checked' <<< "$out"; then
+            lanes="; removed lanes were not fully checked (lane registry gone, or its history shallow or broken)"
+        fi
+        case "$rc" in
+            0) ;;
+            1)
+                n=$((n + $(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')))
+                lists="${lists:+$lists and }${own:+MEMORY_TRUTH_OWN=$(printf '%q' "$own") }${store:+MEMDIR=$(printf '%q' "$store") }bash $(printf '%q' "$script")"
+                if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
+                    unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
+                fi ;;
+            *)
+                why="$(grep -m1 '^memory-truth: Jira mirror' <<< "$out")"
+                failed="${failed:-${why:-${out%%$'\n'*}}}" ;;
+        esac
+    done
+    if [ "$n" -gt 0 ]; then
+        emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, a line the correction ledger records as wrong, a script flag that does not exist, or a lane gone from the lane registry$unchecked$lanes${failed:+; one memory folder was not checked: $failed}" \
+            "$lists lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)"
+    elif [ -n "$failed" ]; then
+        emit INFO C105-memory-truth "check not run: $failed"
+    elif [ -n "$lanes" ]; then
+        emit INFO C105-memory-truth "nothing found${lanes}"
+    else
+        emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket"
+    fi
 }
 
 check_c150_proofs_night() {
@@ -6227,6 +6252,31 @@ check_c151_codex_qmd_signin() {
     fi
 }
 
+check_c152_tmp_reap_cadence() {
+    local id=C152-tmp-reap script="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0 dead fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/tmp-reap-cadence.sh") arm"
+    [ -f "$script" ] || { emit OK C152-tmp-reap "scripts/luna/tmp-reap-cadence.sh not found (skipped)"; return; }
+    command -v "${TMP_REAP_CADENCE_CRONTAB:-crontab}" >/dev/null 2>&1 \
+        || { emit INFO C152-tmp-reap "no crontab program -- the hourly temp clean-up is not checked"; return; }
+    out="$(bash "$script" status 2>/dev/null)" || rc=$?
+    case "$rc:$out" in
+        "0:paused"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is commented out in the crontab, so it does not run (himmel-update leaves it that way)" "${fix% arm} disarm && $fix" ;;
+        "0:not armed"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is not in the crontab (if you disarmed it on purpose, the next full himmel-update arms it again)" "$fix" ;;
+        0:ARMED*)
+            dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
+            if [ -n "$dead" ]; then
+                emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+            elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
+                emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
+            else
+                emit OK C152-tmp-reap "the hourly clean-up of the temp folder is in the crontab"
+            fi ;;
+        *) emit INFO "$id" "not checked: tmp-reap-cadence.sh status could not read the crontab (exit $rc)" "bash scripts/luna/tmp-reap-cadence.sh status" ;;
+    esac
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6357,6 +6407,7 @@ run_check C148 check_c148_codex_hook_trust
 run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
+run_check C152 check_c152_tmp_reap_cadence
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
