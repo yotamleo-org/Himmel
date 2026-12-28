@@ -90,7 +90,7 @@ minutes or more. It only reads, and it deletes, stops, merges and closes
 nothing. Each finding goes once to the running chief's T3 thread (the active
 primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
 only when it changes or comes back, and a second message says when it is over.
-What cannot be sent is kept, tried again, and shown by `himmel-doctor` (C33);
+What cannot be sent is kept, tried again, and shown by `himmel-doctor`;
 a finding that clears before it could be sent is only logged. A
 check that cannot be read
 three times in a row is a finding of its own. The Google check needs
