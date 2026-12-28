@@ -73,7 +73,7 @@ A command that fails for a reason other than the symptom, such as a wrong path g
 ```bash
 node scripts/qa/qa-model-replay.mjs --base <rev> --head <rev> [--pr <n>] [--json]
 node scripts/qa/qa-model-replay.mjs --files <path>...          # the committed HEAD against its merge base with main
-node scripts/qa/qa-model-replay.mjs audit                      # model files in the state repo that no entry registers
+node scripts/qa/qa-model-replay.mjs audit                      # unregistered model files, and models whose code moved; doctor C153 warns on either
 node scripts/qa/qa-model-replay.mjs sync --model <id> --note <what was re-read>
 ```
 

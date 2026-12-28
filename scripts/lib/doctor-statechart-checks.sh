@@ -1,5 +1,20 @@
 #!/usr/bin/env bash
-# doctor-statechart-checks.sh — sourced by himmel-doctor.sh: C147 the pinned Pele statechart renderer is installed under site/node_modules.
+# doctor-statechart-checks.sh — sourced by himmel-doctor.sh: C147 the pinned Pele statechart renderer is installed under site/node_modules, C153 the TLA+ model registry still matches the code and the state repo.
+
+statechart_check_models() {
+    local id=C153-model-registry script="$REPO_ROOT/scripts/qa/qa-model-replay.mjs" out counts
+    if ! command -v node >/dev/null 2>&1 || [ ! -f "$script" ]; then
+        emit INFO "$id" "the model registry was not checked: node or qa-model-replay.mjs is missing"
+        return
+    fi
+    out=$(node "$script" audit 2>&1) || :
+    counts=$(printf '%s\n' "$out" | sed -n 's/^qa-model-replay: [0-9]* model files, //p')
+    case "$counts" in
+        "") emit INFO "$id" "the model registry was not checked: $(printf '%s\n' "$out" | tail -n 1)" ;;
+        "0 unregistered, 0 missing, 0 stale") emit OK "$id" "every model is registered and was last matched to the code as it is" ;;
+        *) emit WARN "$id" "TLA+ models: $counts (stale: the code moved since the model was last matched to it)" "run: node $script audit, then re-read each stale model against its code and run sync" ;;
+    esac
+}
 
 statechart_check_renderer() {
     local id=C147-statechart-renderer site="${HIMMEL_SITE_DIR:-$REPO_ROOT/site}" fix="run: bash scripts/machine-setup/setup-statechart.sh --install"
