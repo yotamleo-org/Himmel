@@ -23,7 +23,7 @@ git init --quiet "$here" || setup "no project"
 printf '{}\n' > "$h/.claude/settings.json"
 
 record() {
-  HOME="$h" HIMMEL_PROVENANCE_DIR="$w/prov" bash -c'. "$1/lib/provenance.sh" && shift && prov_record "$@" --scope project --class code --row adopter-scripts --writer adopt.sh' _ "$src" "$@" \
+  HOME="$h" HIMMEL_PROVENANCE_DIR="$w/prov" bash -c '. "$1/lib/provenance.sh" && shift && prov_record "$@" --scope project --class code --row adopter-scripts --writer adopt.sh' _ "$src" "$@" \
     || setup "the install record could not be written"
 }
 run() {
@@ -37,7 +37,7 @@ record create file "$gone/scripts/x.sh" --pre-absent --post-file "$gone/scripts/
 rm -f "$gone/scripts/x.sh"
 run
 echo "with another project's file already gone: rc $rc"
-[ "$rc" -eq 0 ] || fail "a file of another project that is already gone stops the uninstall: $(printf '%s\n' "$out" | tail -n 8)"
+[ "$rc" -eq 0 ] || fail "a file of another project that is already gone stops the uninstall: $(printf '%s\n' "$out" | grep -m1 'Halted at')"
 printf '%s\n' "$out" | grep -q '^Uninstall complete\.' || fail "the uninstall does not say it is complete"
 
 printf 'mine\n' > "$w/before"
