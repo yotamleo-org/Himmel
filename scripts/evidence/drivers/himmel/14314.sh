@@ -20,6 +20,10 @@ show() {
     grep -Fxq -- "$wanted" <<<"$out" || fail "$label-not-shown"
 }
 
+case_dir="$(mktemp -d "${TMPDIR:?}/ev-14314.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$case_dir"' EXIT
+export HIMMEL_TMP_ROOT="$case_dir"
+
 show last-check scripts/cr/test-pr-check-prepublish.sh 'PASS tests-here'
 show settings scripts/cr/test-pr-check-offbox.sh 'PASS tests-here: no file in either home: nothing'
 
