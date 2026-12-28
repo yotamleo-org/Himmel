@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-ruff.XXXXXX") || exit 1
+tmp=$(mktemp -d -t check-ruff.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 fail=0
 
