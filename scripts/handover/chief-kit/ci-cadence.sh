@@ -4,7 +4,7 @@
 #   ci-cadence.sh last              one TSV row per scheduled workflow, read at most once per
 #                                   CI_CADENCE_INTERVAL_SEC (default 1800), else served from the cache:
 #                                   <workflow>\t<status>\t<conclusion>\t<created epoch>\t<run id>
-#   ci-cadence.sh field             the tick's cadence= value: <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],..., daily-suites
+#   ci-cadence.sh field             the tick's cadence= value: <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],..., and daily-suites where the watched repo leaves suites out,
 #                                   or `?` when gh cannot be read and nothing fresh is cached
 #   ci-cadence.sh review            the tick's review= value: the daily failure review as one more scheduled
 #                                   row (see cmd_review): <date>:<age>:<failures>:<new>:<new 5+>:<filed>[:STALE]
@@ -99,6 +99,7 @@ fmt_age() {
 
 daily_entry() {
     local t="$1" stamp age
+    [ -f "${CI_CADENCE_DIR:-$PWD}/scripts/ci/full-run-leaves-out.txt" ] || return 0
     if ! stamp="$(stat -c %Y "${HOME:-}/.himmel/state/daily-suites.tsv" 2>/dev/null)"; then  # gnu-ok: Linux-only kit; swallow-ok: no state file is the MISSED case
         printf 'daily-suites:missing:?:1:MISSED'
         return
@@ -133,7 +134,7 @@ cmd_field() {
         [ -n "$flag" ] || [ "$status" != completed ] || [ "$epoch" -eq 0 ] || [ "$age" -le $(( period * 5400 )) ] || flag=MISSED
         out="${out:+$out,}$name:$state:$(fmt_age "$age"):$id${flag:+:$flag}"
     done <<< "$rows"
-    printf '%s\n' "${out:+$out,}$daily"
+    printf '%s\n' "${out:+$out${daily:+,}}$daily"
 }
 
 cmd_review() {

@@ -118,7 +118,10 @@ printf '40 2 * * * "x" run --runner "r" # HIMMEL-DailySuites\n' >"$TABLE"
 check_in() { TZ='CET-1CEST,M3.5.0,M10.5.0/3' DAILY_SUITES_NOW="$1" run_job check; }
 seen_at 1711844700
 check_in 1711867200
-row "the day the clocks go forward: the hour is allowed" rc_is 0
+row "the day the clocks go forward: a hand run before the jump does not hide a missed run" rc_is 1
+seen_at 1711847400
+check_in 1711867200
+row "the day the clocks go forward: today's run counts" rc_is 0
 seen_at 1729989900
 check_in 1730014800
 row "the day the clocks go back: the hour is allowed" rc_is 0

@@ -156,7 +156,7 @@ cmd_check() {
     limit=$(($(now) - MAX_AGE))
     if elapsed="$(since_due)"; then
         limit=$(($(now) - elapsed))
-        [ "$(fmt_at "$(now)" +%z)" = "$(fmt_at $((limit - 3600)) +%z)" ] || limit=$((limit - 3600))
+        [ "$(fmt_at $((limit - 3600)) +%z)" -le "$(fmt_at "$(now)" +%z)" ] || limit=$((limit - 3600))
     fi
     while IFS= read -r suite; do
         seen=""

@@ -363,8 +363,9 @@ on `main` off GitHub and reports a red, a missing result and a suite with no
 result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
 suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
 and the time on each row. The chief's tick also reports a daily job that stands
-still: its `cadence=` field reads `daily-suites:…:MISSED` when that file is
-missing or was last written more than 36 hours ago. When a main sweep is red, the aggregator records
+still: in a watched repo that holds the list, its `cadence=` field reads
+`daily-suites:…:MISSED` when that file is missing or was last written more than
+36 hours ago. When a main sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.

@@ -377,6 +377,7 @@ cg_row() {
 }
 cg_daily="$cg9247/home/.himmel/state/daily-suites.tsv"
 mkdir -p "${cg_daily%/*}"
+: > "$W/repo/scripts/ci/full-run-leaves-out.txt"
 cg_seed() {
     rm -f "$cg9247"/*.row "$cg9247/calls" "$cg9247/cache"
     touch "$cg_daily"
@@ -432,6 +433,11 @@ contains 'the daily MISSED has a cause line' "$(HOME="$cg9247/home" bash "$HERE/
 touch "$cg_daily"
 rm -f "$cg9247/cache"
 not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
+rm -f "$W/repo/scripts/ci/full-run-leaves-out.txt"
+cg_seed; rm -f "$cg_daily"
+cg_line="$(cg_tick | cadence_of)"
+contains 'a watched repo with no leave-out list still reads its workflows' "$cg_line" 'ci:success:3h:101'
+not_contains 'a watched repo with no leave-out list has no daily entry' "$cg_line" 'daily-suites'
 rm -rf "$cg9247"
 
 sr="$W/station9247"
