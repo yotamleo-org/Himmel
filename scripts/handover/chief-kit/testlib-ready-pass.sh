@@ -62,7 +62,7 @@ case "$*" in
         printf '^scripts/ci/\n^scripts/lib/\n'; exit 0 ;;
     "api repos/"*"/pulls/"*"/files --paginate"*) printf '%s\t\n' "${READY_STUB_TRUST_FILE:-scripts/x.sh}"; exit 0 ;;
     "api repos/"*"/pulls/"*"changed_files"*) printf '%s|1\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
-    *"--json headRefOid,mergeStateStatus"*) printf '%s CLEAN\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
+    *"--json headRefOid,mergeStateStatus"*) printf '%s %s\n' "${READY_STUB_HEAD:-}" "${READY_STUB_MSS:-CLEAN}"; exit 0 ;;
     *"--json statusCheckRollup"*) printf '%s' '[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]'; exit 0 ;;
     *"--json commits"*)
         [ -z "${READY_STUB_COMMITS:-}" ] || { printf '%s' "$READY_STUB_COMMITS" | jq -c '[.[] | {messageHeadline, messageBody}]'; exit 0; }
@@ -83,10 +83,10 @@ case "$*" in
         printf '%s\n' "$*" >> "${READY_STUB_SENTINEL_LOG:-/dev/null}"; echo "ready-pass gh: unanswered owner-review read: $*" >&2; exit 1 ;;
     'api repos/'*'/pulls/'*) printf '%s\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
     *':pullRequest(number:'*)
-        jq -n --arg h "${READY_STUB_HEAD:-}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
+        jq -n --arg h "${READY_STUB_HEAD:-}" --arg mss "${READY_STUB_MSS:-CLEAN}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
             --arg body "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}")" '
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
-            {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
+            {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:$mss,reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
                 body:$body,
                 commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [@@KP@@-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},
@@ -101,6 +101,7 @@ case "$*" in
     "api repos/"*"/commits/"*"/statuses"*) printf '[]\n'; exit 0 ;;
     *"commits(first:100)"*) exit 0 ;;
     *"api graphql"*) printf '0 false null\n'; exit 0 ;;
+    *"api --paginate"*"/files"*'{filename'*) printf '{"filename":"scripts/x.sh","status":"modified"}\n'; exit 0 ;;
     *"api --paginate"*"/files"*'select(.status'*) exit 0 ;;
     *"api --paginate"*"/files"*) printf 'scripts/x.sh\n'; exit 0 ;;
 esac
