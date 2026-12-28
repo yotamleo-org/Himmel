@@ -9,8 +9,8 @@ import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
-import { assertBacklogDecision, declaredFor, holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake, verifyWords } from './create.js';
-import { agentSession, isBacklog, operatorDirectedRefusal } from '../release/filing-rules.js';
+import { holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake } from './create.js';
+import { agentSession, operatorDirectedRefusal } from '../release/filing-rules.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
@@ -368,34 +368,6 @@ const touchesContract = (o: EditOptions): boolean =>
   o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
-const HIGH_RANK: Record<string, number> = { high: 1, critical: 2, highest: 2, blocker: 2 };
-const rankOf = (priority: string | undefined): number => HIGH_RANK[priority?.toLowerCase() ?? ''] ?? 0;
-const hasSecurity = (labels: string[]): boolean => labels.some((l) => l.toLowerCase() === 'security');
-
-async function checkBacklogDecision(key: string, o: EditOptions & { decision?: string; words?: string }, dropsVersions: boolean): Promise<void> {
-  const addsSecurity = [o.labels, o.addLabels].some((arg) => arg !== undefined && hasSecurity(parseLabels(arg)));
-  if (!dropsVersions && !addsSecurity && rankOf(o.priority) === 0) return;
-  const got = await request<{ fields?: { issuetype?: { name?: string }; priority?: { name?: string } | null; labels?: string[]; status?: { name?: string } } }>(
-    'GET', `/issue/${key}?fields=issuetype,priority,labels,status`);
-  const f = got.fields;
-  const type = f?.issuetype?.name;
-  const status = f?.status?.name;
-  if (!type || !status || !Array.isArray(f?.labels)) {
-    throw new Error(`Edit ${key}: the read of the current ticket carried no issue type, status or labels; refusing to edit it blind.`);
-  }
-  if (type.toLowerCase() !== 'bug') return;
-  const priority = o.priority ?? f.priority?.name;
-  const labels = labelsAfter(f.labels, o);
-  const parks = dropsVersions && ['to do', 'backlog'].includes(status.toLowerCase());
-  const raises = isBacklog(status, labels) &&
-    (rankOf(priority) > rankOf(f.priority?.name) || (hasSecurity(labels) && !hasSecurity(f.labels)));
-  if (!parks && !raises) return;
-  const verified = o.decision === undefined && o.words === undefined
-    ? undefined
-    : verifyWords(o, declaredFor(projectFromKey(key)));
-  assertBacklogDecision({ type, priority, labels: labels.join(',') || undefined, decision: verified?.decision });
-}
-
 async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
   const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
   fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
@@ -474,9 +446,7 @@ export function registerEdit(program: Command): void {
     .option('--needs-model-call <yes|no>', 'Set the needs_model_call line in the description (yes or no)', needsModelCallArg)
     .option('--proof-target <target>', `Set the proof_target line in the description: ${PROOF_TARGETS.join('|')} (a body with no line reads as ${DEFAULT_PROOF_TARGET})`, proofTargetArg)
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
-    .option('--decision <n>', 'The operator decision that lets this edit leave a High or security Bug in the backlog; needs --words')
-    .option('--words <text>', 'The operator\'s exact words in that decision file')
-    .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string; decision?: string; words?: string }) => {
+    .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string }) => {
       const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
       const agent = agentSession();
       const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
@@ -504,7 +474,6 @@ export function registerEdit(program: Command): void {
         await assertVersionExists(projectFromKey(key), options.addFixVersion);
       }
       const target = options.fixVersion ?? options.addFixVersion;
-      if (target === undefined) await checkBacklogDecision(key, options, dropFixVersions.length > 0);
       if (options.gate !== undefined) assertIntakeGate(options.gate);
       let overrideReason: string | undefined;
       const override = chiefOverrideOf(options);

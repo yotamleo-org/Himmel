@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/test-station-sync.sh - suite for station-sync.sh,
-# the post-merge step that brings the station back to main. Hermetic:
-# himmel-update.sh, the template upgrader and the qmd clone are stubs (the
-# SS_UPDATE / SS_UPGRADE / SS_QMD_CLONE seams); nothing here runs a real update.
-#
-# Cases:
-#   1. usage: no source / both sources                        -> rc 2
-#   2. a merged diff touching marketplace/                    -> --only marketplace and --only bypass_daemon, nothing else
-#   3. jira / config-ui / qmd pin / graphify pin / unrelated paths -> the mapped steps and --only bypass_daemon only; --versions always
-#   4. a behind row                                           -> STATION=BEHIND:<components> + state file
-#   5. non-comment local template hunk                        -> luna_template NOT applied, hunk named
-#   6. comment-only local template hunk                       -> luna_template applied
-#   7. withheld edit with no diff (snapshot baseline)         -> refused, fail-closed
-#   8. tracked edit in the qmd fork clone                     -> reported, never discarded
-#
 # Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
@@ -34,7 +19,6 @@ cat > "$W/update" <<'EOF2'
 echo "update $*" >> "$SS_CALLS"
 [ -z "${SS_T_SEEN:-}" ] || cat "$SS_STATE" > "$SS_T_SEEN"
 if [ "$1 $2" = "--only ${SS_T_FAIL:-}" ]; then
-    # the real --only layout: the step's own error first, the status table after it
     printf '%s\n' "==> config UI rebuild" "    error: bun build exploded" "==> update chain status" \
         "    jira_cli       not-attempted" "    qmd_fork       not-attempted" "    hermes         not-attempted" \
         "    luna_template  not-attempted" "    config_ui      failed         build failed" >&2
@@ -65,9 +49,10 @@ cat > "$W/ver-behind" <<'EOF2'
 EOF2
 : > "$W/dry-clean"
 mkdir -p "$W/vault"
-export SS_UPDATE="$W/update" SS_UPGRADE="$W/upgrade" SS_CALLS="$W/calls" SS_STATE="$W/state" \
+export SS_UPDATE="$W/update" SS_UPGRADE="$W/upgrade" SS_CALLS="$W/calls" SS_STATE="$W/station-sync.state" \
        SS_PRIMARY="$W" SS_VAULT="$W/vault" SS_QMD_CLONE="$W/no-such-clone" SS_T_DRYRUN="$W/dry-clean" \
        SS_SYSTEMCTL="$W/no-systemctl"
+unset SS_USAGE_DIAG_DIR SS_USAGE_NOW SS_HEALTH_DIR PULSE_HEALTH_DIR PULSE_CHIEF_TARGET
 export HIMMEL_USAGE_STORE="$W/usage-store" SS_UCALLS="$W/ucalls" SS_TCALLS="$W/tcalls"
 cat > "$W/usage-compute" <<'EOF2'
 #!/usr/bin/env bash
@@ -84,7 +69,7 @@ exit "${SS_T_URC:-0}"
 EOF2
 cat > "$W/timeout" <<'EOF2'
 #!/usr/bin/env bash
-echo "timeout $*" >> "$SS_TCALLS"
+case " $* " in *" $SS_USAGE_COMPUTE "*) echo "timeout $*" >> "$SS_TCALLS" ;; esac
 shift
 exec "$@"
 EOF2
@@ -124,7 +109,10 @@ contains "3 config ui step" "$calls" "update --only config_ui"
 check "3 config ui step runs once" "$(printf '%s\n' "$calls" | grep -c -- '--only config_ui')" 1
 lacks "3 config ui alone runs no jira step" "$calls" "--only jira_cli"
 run "$W/ver-current" docs/x.md
-check "3 docs only runs no mapped step" "$(printf '%s\n' "$calls" | grep -- '--only' | grep -vc bypass_daemon)" 0
+check "3 docs only runs no mapped step" "$(printf '%s\n' "$calls" | grep -- '--only' | grep -vcE 'bypass_daemon|cgroup_watch')" 0
+check "3 docs only still asks the memory watcher's step, once" "$(printf '%s\n' "$calls" | grep -c -- '--only cgroup_watch')" 1
+SS_T_FAIL=cgroup_watch run "$W/ver-current" docs/x.md
+check "3 a watcher that was not restarted is in the state" "$(cat "$SS_STATE")" "BEHIND:cgroup_watch-failed"
 contains "3 docs only still checks versions" "$calls" "update --versions"
 
 run "$W/ver-behind" docs/x.md
@@ -229,6 +217,7 @@ cat > "$W/update-failstep" <<'EOF2'
 echo "update $*" >> "$SS_CALLS"
 if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
 [ "$1 $2" != "--only bypass_daemon" ] || exit 0
+[ "$1 $2" != "--only cgroup_watch" ] || exit 0
 exit 1
 EOF2
 chmod +x "$W/update-failstep"
@@ -408,6 +397,34 @@ sync_again
 check "a7 the merge has arrived: one restart" "$(restarts)" 1
 check "a7 the marker is gone" "$(cat "$SS_STATE")" "ok"
 
+fresh_bridge; phead > "$REC"
+gh_merge main "" scripts/lib/unnamed.sh
+out="$(SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 11 2>&1)"; rc=$?
+check "a7b the --pr run ends normally" "$rc" 0
+contains "a7b and holds for the missing merge commit" "$out" "SKIP bridge_restart merge-not-in-checkout"
+check "a7b empty merge commit does not store unnamed" "$(sed -n 3p "$REC")" ""
+sync_again
+check "a7b without unnamed, a checkout already matching the record clears the marker" "$(cat "$SS_STATE")" "ok"
+check "a7b and does not restart on the same commit" "$(restarts)" 0
+
+fresh_bridge
+pcommit scripts/lib/here.sh
+gh_merge main "" scripts/lib/here.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 13 >/dev/null 2>&1
+check "a7c no record, merge in the checkout, GitHub names no commit: held" "$(cat "$SS_STATE")" "BEHIND:bridge_restart-waiting"
+gh_merge main "$(phead)" scripts/lib/here.sh
+SS_GH="$W/gh-merge" bash "$SCRIPT" --pr 13 >/dev/null 2>&1
+check "a7c once GitHub names the merge commit the hold ends: one restart" "$(restarts)" 1
+check "a7c the marker is gone" "$(cat "$SS_STATE")" "ok"
+
+fresh_bridge
+pahead scripts/lib/norec.sh
+sync_again scripts/lib/norec.sh
+check "a2b with no record yet, merge-not-in-checkout does not write HEAD as loaded" "$(remembered)" ""
+pgit merge -q --ff-only refs/remotes/origin/main
+sync_again
+check "a2b and once merged it still restarts" "$(restarts)" 1
+
 fresh_bridge
 pcommit docs/before.md
 pahead scripts/lib/awaited.sh; oid="$(pgit rev-parse refs/remotes/origin/main)"
@@ -539,7 +556,10 @@ check "R1-order bypass_daemon is the first step" "$(printf '%s\n' "$calls" | gre
 run_ghfail
 contains "R1b a failing gh still runs the step" "$calls" "update --only bypass_daemon"
 contains "R1b and names the gh failure" "$out" "STATION=failed:gh-pr-view"
+contains "R1b a failing gh still asks the memory watcher's step" "$calls" "update --only cgroup_watch"
 check "R1b current: the state reads unverified only" "$(cat "$SS_STATE")" "BEHIND:unverified"
+SS_T_FAIL=cgroup_watch run_ghfail
+check "R1b a watcher that was not restarted joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,cgroup_watch-failed"
 SS_UPDATE="$W/update-inactive" run_ghfail
 check "R1b inactive: the marker joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,bypass_daemon-inactive"
 SS_UPDATE="$W/update-failbypass" run_ghfail
@@ -627,9 +647,26 @@ lacks "27 and not the unrelated table rows" "$out" "not-attempted"
 check "27 the failure is named once" "$(printf '%s\n' "$out" | grep -c 'STATION=BEHIND:config_ui-failed$')" 1
 rm -f "$CUI_MARK"
 
-: > "$SS_UCALLS"; : > "$SS_TCALLS"; rm -rf "$HIMMEL_USAGE_STORE"
+printf '#!/bin/sh\necho fixture\n' > "$W/pulse-git"
+chmod +x "$W/pulse-git"
+printf 'exit 0\n' > "$W/pulse-alert"
+pulse_usage() {
+    HIMMEL_TEST_FIXTURE=1 PULSE_REPO="$HERE/../../.." PULSE_STATE_DIR="$W" \
+        PULSE_GIT="$W/pulse-git" PULSE_SYNC=/bin/true PULSE_BRANCHES=/bin/true PULSE_ALERT="$W/pulse-alert" \
+        PULSE_USAGE="$SS_USAGE_COMPUTE" PULSE_TIMEOUT="$SS_TIMEOUT" bash "$HERE/../../observability/station-state-pulse.sh" run 2>&1
+}
+sync_and_pulse() {
+    run "$W/ver-current" docs/x.md
+    out="$out
+$(pulse_usage)"
+}
+
+: > "$SS_UCALLS"
 run "$W/ver-current" docs/x.md
-check "29 a pass runs usage-compute once" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
+check "29 a merge never starts the count" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+: > "$SS_UCALLS"; : > "$SS_TCALLS"; rm -rf "$HIMMEL_USAGE_STORE"
+sync_and_pulse
+check "29 a pulse runs usage-compute once" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
 lacks "29 incremental: no --print, no --since" "$(cat "$SS_UCALLS")" "--print"
 lacks "29 incremental: no --since" "$(cat "$SS_UCALLS")" "--since"
 contains "29 bounded by its own budget" "$(cat "$SS_UCALLS")" "--budget-seconds"
@@ -638,36 +675,37 @@ case "$(cut -d' ' -f2 "$SS_TCALLS")" in ''|*[!0-9]*) echo "FAIL - 29 timeout dur
 lacks "29 timeout has no kill flag" "$(cat "$SS_TCALLS")" " -k"
 lacks "29 timeout has no kill-after" "$(cat "$SS_TCALLS")" "--kill-after"
 lacks "29 timeout has no signal flag" "$(cat "$SS_TCALLS")" " -s"
-contains "29 step line" "$out" "STEP usage_compute rc=0"
+contains "29 step line" "$(cat "$W/state-pulse.log")" "usage rc=0"
 contains "29 station ok" "$out" "STATION=OK"
 
-: > "$SS_UCALLS"; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
-run "$W/ver-current" docs/x.md
+: > "$SS_UCALLS"; rm -rf "$W/health"; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
+sync_and_pulse
 check "30 locked store: compute not started" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
-contains "30 skip names the reason" "$out" "SKIP usage_compute store-locked"
+contains "30 skip names the reason" "$(cat "$W/state-pulse.log")" "SKIP usage_compute store-locked"
 contains "30 station still ok" "$out" "STATION=OK"
 rm -rf "$HIMMEL_USAGE_STORE"
 
 : > "$SS_UCALLS"
-SS_T_URC=3 run "$W/ver-current" docs/x.md
+SS_T_URC=3 sync_and_pulse
 check "31 sync rc" "$rc" 0
-contains "31 failed compute reported" "$out" "STEP usage_compute rc=3"
+contains "31 failed compute reported" "$out" "usage rc=3"
 contains "31 station still ok" "$out" "STATION=OK"
 check "31 a failed compute leaves the station value but marks the state" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 contains "31 and prints the health line" "$out" "HEALTH CRITICAL usage last_rc=3"
-SS_T_URC=124 run "$W/ver-current" docs/x.md
-contains "31 timed-out compute reported" "$out" "STEP usage_compute rc=124"
+SS_T_URC=124 sync_and_pulse
+contains "31 timed-out compute reported" "$out" "usage rc=124"
 contains "31 station still ok after a timeout" "$out" "STATION=OK"
 
-SS_T_UOUT="SECRET-RECORD-CONTENT" run "$W/ver-current" docs/x.md
+SS_T_UOUT="SECRET-RECORD-CONTENT" sync_and_pulse
 lacks "32 compute output is not echoed" "$out" "SECRET-RECORD-CONTENT"
 
 : > "$SS_UCALLS"
-SS_T_USTATE=1 run "$W/ver-current" docs/x.md
+rm -rf "$W/health"
+SS_T_USTATE=1 sync_and_pulse
 contains "33 state is already final when the build runs" "$(cat "$SS_UCALLS")" "state-during-compute: ok"
 
-: > "$SS_UCALLS"
-run "$W/ver-current" docs/x.md
+: > "$SS_UCALLS"; rm -rf "$W/health"
+sync_and_pulse
 contains "34 the sync lock is free while the build runs" "$(cat "$SS_UCALLS")" "lock-probe rc=0"
 
 printf '#!/usr/bin/env bash\necho marketplace/plugins/foo/skill.md\n' > "$W/gh-files"
@@ -834,6 +872,15 @@ rm -f "$HEAL_STAMP"
 heal "BEHIND:jira_cli" "$W/ver-heal-behind"
 contains "R2d control: the heal ran" "$calls" "update --only jira_cli"
 lacks "R2d control: no marker, no bypass step" "$calls" "bypass_daemon"
+lacks "R2d control: no marker, no watcher step" "$calls" "cgroup_watch"
+
+rm -f "$HEAL_STAMP"
+heal "BEHIND:cgroup_watch-failed" "$W/ver-current"
+contains "R2e a watcher that was not restarted is tried again" "$calls" "update --only cgroup_watch"
+check "R2e and the state reads ok after it" "$(cat "$SS_STATE")" "ok"
+rm -f "$HEAL_STAMP"
+SS_T_FAIL=cgroup_watch heal "BEHIND:cgroup_watch-failed" "$W/ver-current"
+check "R2e a second failure stays in the state" "$(cat "$SS_STATE")" "BEHIND:cgroup_watch-failed"
 
 . "$HERE/../../lib/state-health.sh" || exit 1
 
@@ -844,7 +891,7 @@ stamp_ago() { date -d "@$(($(date +%s) - $1))" +%Y%m%d%H%M.%S 2>/dev/null || dat
 age_store() { mkdir -p "$HIMMEL_USAGE_STORE"; echo '{}' > "$STORE_FILE"; touch -t "$(stamp_ago "$1")" "$STORE_FILE"; }
 rm -rf "$HIMMEL_USAGE_STORE" "$W/health"; age_store 7200
 mkdir -p "$HIMMEL_USAGE_STORE/.lock"
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 contains "43 a store two hours old past a one hour limit is a CRITICAL health line" "$out" "HEALTH CRITICAL usage stale 12"
 contains "43 and the state names it, so the tick shows it" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 check "43 the sync still exits 0" "$rc" 0
@@ -852,27 +899,32 @@ lacks "43 an entry whose file does not exist is quiet" "$out" "cache_health"
 run "$W/ver-behind" docs/x.md
 contains "43 a behind component keeps its name beside the stale store" "$(cat "$SS_STATE")" "BEHIND:luna_template,codex,usage_stale"
 rm -rf "$HIMMEL_USAGE_STORE/.lock" "$W/health"; age_store 600
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 lacks "43 control: a store ten minutes old and a clean build print no health line" "$out" "HEALTH"
 check "43 control: and the state reads ok" "$(cat "$SS_STATE")" "ok"
 check "43 control: a clean build records rc 0" "$(grep -c '"last_rc":0' "$W/health/usage.json")" 1
 
-SS_T_URC=124 SS_T_UERR="jq: out of memory" run "$W/ver-current" docs/x.md
+rm -rf "$W/health"
+SS_T_URC=124 SS_T_UERR="jq: out of memory" sync_and_pulse
 contains "44 a non-zero compute rc is a CRITICAL health line" "$out" "HEALTH CRITICAL usage last_rc=124"
 contains "44 and marks the state" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 contains "44 the stderr tail is kept in the health record" "$(cat "$W/health/usage.json")" "jq: out of memory"
 lacks "44 and is not echoed" "$out" "out of memory"
 
 : > "$SS_UCALLS"
-SS_T_URC=124 SS_T_URACE=1 run "$W/ver-current" docs/x.md
+SS_T_URC=124 SS_T_URACE=1 sync_and_pulse
 check "45 a newer sync's state is not overwritten after the build" "$(cat "$SS_STATE")" "BEHIND:pending"
 
 rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
 heal "ok" "$W/ver-current"
-check "46 a heal of an ok state with a CRITICAL usage record runs the build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
+check "46 a heal leaves the count to the pulse" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
+pulse_usage
+check "46 the pulse retries the CRITICAL usage record" "$(grep -c '^usage-compute' "$SS_UCALLS")" 1
 check "46 and a clean build clears the state" "$(cat "$SS_STATE")" "ok"
 rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
-SS_T_URC=124 heal "BEHIND:usage_stale" "$W/ver-current"
+rm -rf "$W/health"
+heal "BEHIND:usage_stale" "$W/ver-current"
+SS_T_URC=124 pulse_usage
 check "46 a heal whose build fails stays behind" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 rm -f "$HEAL_STAMP"; : > "$SS_UCALLS"
 state_health_record "$W/health" usage 0 built
@@ -888,17 +940,18 @@ check "48 and runs no usage build" "$(grep -c '^usage-compute' "$SS_UCALLS")" 0
 rm -f "$W/no-such-cache-history"
 
 rm -rf "$W/health"; age_store 600; mkdir -p "$HIMMEL_USAGE_STORE/.lock"
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 lacks "49 one skipped build prints no health line" "$out" "HEALTH"
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 contains "49 two skipped builds in a row warn" "$out" "HEALTH WARN usage skipped_x2"
 check "49 and the state stays ok, a skip is no CRITICAL" "$(cat "$SS_STATE")" "ok"
 rmdir "$HIMMEL_USAGE_STORE/.lock"
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 contains "49 a build resets the count" "$(cat "$W/health/usage.json")" '"consecutive_skips":0'
 rm -rf "$W/health" "$W/release"; age_store 600; : > "$SS_CALLS"; : > "$SS_UCALLS"
 export SS_T_VERSIONS="$W/ver-current"; printf '%s\n' docs/x.md > "$W/files"; rm -f "$SS_STATE"
-SS_T_UHOLD="$W/release" SS_T_URC=124 bash "$SCRIPT" --files "$W/files" > "$W/bg.out" 2>&1 &
+bash "$SCRIPT" --files "$W/files" >/dev/null
+SS_T_UHOLD="$W/release" SS_T_URC=124 pulse_usage > "$W/bg.out" 2>&1 &
 bgpid=$!
 i=0; until grep -q 'HEALTH CRITICAL usage' "$W/bg.out" 2>/dev/null || [ "$i" -ge 100 ]; do sleep 0.1; i=$((i+1)); done
 contains "50 the first judgement saw the failed build" "$(cat "$W/bg.out")" "HEALTH CRITICAL usage last_rc=124"
@@ -907,22 +960,23 @@ state_health_record "$W/health" usage 0 built; age_store 600
 wait "$bgpid"
 check "50 a newer sync's clean record is honoured under the lock, not overwritten with a stale marker" "$(cat "$SS_STATE")" "ok"
 rm -rf "$W/health"; age_store 600
-SS_T_UFALSE=1 run "$W/ver-current" docs/x.md
+SS_T_UFALSE=1 sync_and_pulse
 check "51 a false stale marker a late sync left is cleared by the sync that finishes after a clean build" "$(cat "$SS_STATE")" "ok"
 rm -rf "$W/health"; age_store 600
-SS_T_UFALSE=1 SS_T_URC=124 run "$W/ver-current" docs/x.md
+SS_T_UFALSE=1 SS_T_URC=124 sync_and_pulse
 contains "51 control: a marker beside a build that really failed survives the reconciliation" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 cp "$W/hreg.tsv" "$W/hreg.bak"; rm -rf "$W/health"; age_store 600
-SS_T_UFALSE=1 SS_T_UREG=1 run "$W/ver-current" docs/x.md
+SS_T_UFALSE=1 SS_T_UREG=1 sync_and_pulse
 check "52 an unreadable registry leaves an existing stale marker as found" "$(cat "$SS_STATE")" "BEHIND:usage_stale"
 cp "$W/hreg.bak" "$W/hreg.tsv"
 rm -rf "$W/health"; age_store 7200; : > "$SS_UCALLS"
-SS_T_USTATE=1 run "$W/ver-current" docs/x.md
+SS_T_USTATE=1 sync_and_pulse
 contains "53 a stale store reads stale while the build runs, never ok" "$(cat "$SS_UCALLS")" "state-during-compute: BEHIND:usage_stale"
 rm -rf "$W/health"; age_store 600; : > "$SS_UCALLS"
 cp "$W/hreg.tsv" "$W/hreg.keep"; rm -f "$W/hreg.tsv"
 export SS_T_VERSIONS="$W/ver-current"; printf '%s\n' docs/x.md > "$W/files"; printf '%s\n' "BEHIND:usage_stale" > "$SS_STATE"
-SS_T_USTATE=1 bash "$SCRIPT" --files "$W/files" >/dev/null 2>&1
+bash "$SCRIPT" --files "$W/files" >/dev/null 2>&1
+SS_T_USTATE=1 pulse_usage
 contains "54 an unreadable registry leaves the stale marker as found while the build runs" "$(cat "$SS_UCALLS")" "state-during-compute: BEHIND:usage_stale"
 : > "$SS_UCALLS"; rm -f "$HEAL_STAMP"
 heal "BEHIND:cache_health_stale,jira_cli" "$W/ver-heal-behind"
@@ -932,28 +986,28 @@ rm -rf "$HIMMEL_USAGE_STORE"
 unset SS_STATE_HEALTH_REGISTRY
 
 rm -rf "$HIMMEL_USAGE_STORE" "$W/health"; mkdir -p "$HIMMEL_USAGE_STORE"
-SS_T_URC=3 SS_T_UERR="boom first failure" run "$W/ver-current" docs/x.md
+SS_T_URC=3 SS_T_UERR="boom first failure" sync_and_pulse
 lacks "55 a first failed compute alone raises no ALERT" "$out" "ALERT usage_store"
 check "55 and counts one failure" "$(cat "$HIMMEL_USAGE_STORE/sync-failures")" 1
-SS_T_URC=3 SS_T_UERR='boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {"token":"JSONSECRET12345"} final' run "$W/ver-current" docs/x.md
+SS_T_URC=3 SS_T_UERR='boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {"token":"JSONSECRET12345"} final' sync_and_pulse
 contains "55 a second consecutive failure raises the structured ALERT" "$out" "ALERT usage_store stale=no consecutive_failures=2 last_rc=3"
 contains "55 the failure stderr tail is preserved" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "boom"
 lacks "55 and carries no token" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "ABCDEF0123456789"
 lacks "55 and carries no fine-grained token" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "ZYXWVU9876543210"
 lacks "55 and carries no JSON token field" "$(cat "$HIMMEL_USAGE_STORE/last-failure.txt")" "JSONSECRET12345"
 check "55 the sync still exits 0" "$rc" 0
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 lacks "56 a clean run raises no ALERT" "$out" "ALERT usage_store"
 check "56 and clears the failure counter" "$([ -e "$HIMMEL_USAGE_STORE/sync-failures" ] && echo present || echo cleared)" cleared
 rm -rf "$HIMMEL_USAGE_STORE"; mkdir -p "$HIMMEL_USAGE_STORE"
 echo '{}' > "$HIMMEL_USAGE_STORE/records.jsonl"; touch -t "$(stamp_ago 172800)" "$HIMMEL_USAGE_STORE/records.jsonl"
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 contains "57 a records file two days old raises ALERT stale" "$out" "ALERT usage_store stale=records_age="
 rm -rf "$HIMMEL_USAGE_STORE"; mkdir -p "$HIMMEL_USAGE_STORE"
 echo '{"last_window":"2000-01-01"}' > "$HIMMEL_USAGE_STORE/build-checkpoint.json"
-run "$W/ver-current" docs/x.md
+sync_and_pulse
 contains "58 an old checkpoint last_window raises ALERT stale" "$out" "ALERT usage_store stale=last_window=2000-01-01"
-SS_USAGE_NOW=946771200 run "$W/ver-current" docs/x.md
+SS_USAGE_NOW=946771200 sync_and_pulse
 lacks "58 control: an injected clock one day after the window is fresh" "$out" "ALERT usage_store"
 rm -rf "$HIMMEL_USAGE_STORE"
 
