@@ -122,7 +122,7 @@ grepq "$out" -F 'moved@mkt (on): the install record no longer matches it (keep u
 echo "ok: user's, preexisting, unclear and changed plugins are left as they are and named"
 
 uninstall_himmel() {
-  ( set +eu; set +o pipefail; . "$repo_root/scripts/lib/provenance-read.sh"; prov_read_load && prov_read_session_begin wet && prov_read_session_end ok ) >/dev/null \
+  bash -c '. "$1"; prov_read_load && prov_read_session_begin wet && prov_read_session_end ok' _ "$repo_root/scripts/lib/provenance-read.sh" >/dev/null \
     || fail "record: cannot write the uninstall rows"
 }
 again() {
