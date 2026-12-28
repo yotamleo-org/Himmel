@@ -2887,17 +2887,20 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0
+    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
         k="${line%%=*}"; n="${line#*=}"
         case "$n" in ''|*[!0-9]*) continue ;; esac
         [ "$n" -gt 0 ] || continue
+        case "$k" in hook-crash|hook-timeout) hooks=$((hooks + n)) ;; esac
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
         emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+    elif [ "$hooks" -gt 2 ]; then
+        emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
         emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
     else
