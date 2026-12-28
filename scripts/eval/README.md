@@ -267,7 +267,7 @@ Two opt-in flags measure the cache the way a user meets it:
 The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 
 ```bash
-HIMMEL_BILLED_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
+HIMMEL_BILLED_OK=1 HIMMEL_OPENROUTER_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
   --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
   --pool 75 --n 75 --max-usd 32

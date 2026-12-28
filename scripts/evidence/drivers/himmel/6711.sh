@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The wizard's luna profile help no longer says secrets are a luna-only question, the guide shows the same text, and the site-guide check rejects a stale-word match inside a longer word.
 # not-shown: A live wizard run answering the profile menu, and the guide rendered in a browser.
-# mutate: scripts/himmelctl/bin.js:956
+# mutate: scripts/himmelctl/bin.js::luna: 'starter + the second-brain surface
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
