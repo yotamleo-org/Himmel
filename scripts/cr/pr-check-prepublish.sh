@@ -496,8 +496,11 @@ away_jobs() {
             printf '%s\t%s\n' "$suite" "$reason" >> "$tmp/left" || return 1
         fi
     done < "$tmp/station"
-    awk -F '\t' 'FILENAME==ARGV[1] {seen[$1]; next} FILENAME==ARGV[2] {seen[$0]; next} !($0 in seen) {print (/\.sh$/ ? "shell" : "js") "\t" $0; seen[$0]}' \
-        "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
+    : > "$tmp/listed" || return 1
+    [ "$tests_github" != 1 ] || awk -F '\t' '$1=="skip" && $3 !~ /^skipped off-Linux only/ {print $2}' "$tmp/reasons" > "$tmp/listed" || return 1
+    awk -F '\t' 'FILENAME==ARGV[1] {listed[$0]; next} FILENAME==ARGV[2] {seen[$1]; next} FILENAME==ARGV[3] {seen[$0]; next}
+        !($0 in seen) {print (/\.sh$/ && !($0 in listed) ? "shell" : "js") "\t" $0; seen[$0]}' \
+        "$tmp/listed" "$tmp/left" "$tmp/passed" "$tmp/local" > "$tmp/jobs" || return 1
     if [ "$fast_place" = wanted ]; then
         if [ "$trial" = 0 ] && bash "$impact" --fast-local-gate "$mb..$tip" --gate-source anchor > "$tmp/fast-gate" 2>&1 &&
             awk -F '\t' 'NF==6 && ($2=="unrun" || $2=="timeout") {open=1} END {exit open}' "$record"; then
@@ -567,7 +570,7 @@ away_red() {
     local suite=$1 reason=$2 log
     echo "suite failed at $place: $suite${reason:+ ($reason)}"
     case "$suite" in
-        *.sh) for log in "$tmp"/away/logs/batch.log "$tmp"/away/logs/daily.log; do [ ! -f "$log" ] || awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
+        *.sh) for log in "$tmp"/away/logs/batch.log "$tmp"/away/logs/daily.log "$tmp/away/logs/$(printf '%s' "$suite" | tr '/' '_').log"; do [ ! -f "$log" ] || awk -v s="$suite" -v own="${log##*/}" 'own != "batch.log" && own != "daily.log" {print; next} /^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$log"; done ;;
         *) cat "$tmp/away/logs/$(printf '%s' "$suite" | tr '/' '_').log" ;;
     esac
 }
@@ -991,8 +994,8 @@ suites_left_out() {
         suites_why="GitHub leaves out a suite, and no test machine is set" suites_fix="run check without --tests"
     else
         suites_why="GitHub leaves out a suite that has no pass from a test machine" suites_fix="fix the suites named above and rerun check"
-        awk -F '\t' 'FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next} !($1 in skipped) {print $1}' \
-            "$tmp/reasons" "$tmp/open" | awk 'FILENAME==ARGV[1] {red[$0]; next} !($0 in red)' "$tmp/red-here" - > "$tmp/local" || return 1
+        awk -F '\t' 'FILENAME==ARGV[1] {ruled[$1]; next} FILENAME==ARGV[2] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/ && $2 in ruled) skipped[$2]; next} !($1 in skipped) {print $1}' \
+            "$tmp/rulings" "$tmp/reasons" "$tmp/open" | awk 'FILENAME==ARGV[1] {red[$0]; next} !($0 in red)' "$tmp/red-here" - > "$tmp/local" || return 1
         away || bad=1
         [ -n "$order" ] || suites_why="a path of this change may not leave this computer" suites_fix="run check without --tests"
         if ! left_out_answers || ! ruled_in_text; then suite_deferred=0; return 1; fi

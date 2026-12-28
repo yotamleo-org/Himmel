@@ -261,6 +261,7 @@ judge_js() {
     read_log js "$name"
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
+    if [ "$sign" = sh ]; then row "$name" pass 0 - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
         function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
         BEGIN {
@@ -491,6 +492,7 @@ package_rows() {
         python3 3.12.3 -
 }
 sign_of() {
+    case "$1" in *.sh) echo sh; return ;; esac
     case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
         *vitest\ run*) echo vitest ;;
         *bun\ test*) echo bun ;;
