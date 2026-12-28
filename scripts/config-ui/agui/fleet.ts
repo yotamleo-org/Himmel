@@ -731,6 +731,7 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
   const argvOf = async (pid: number): Promise<string[]> =>
     linux ? (await deps.fs.read(join(deps.proc, String(pid), "cmdline")).catch(() => "")).split("\0") : table.get(pid)?.cmd ?? [];
   const own = new Map<number, string | null>();
+  const sessionLookups = new Map<string, Promise<string | null>>();
   await mapLimit([...owned.keys()], 16, async (pid) => {
     const chain = await ancestors(pid);
     let thread: string | null = null;
@@ -746,7 +747,14 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
         sid = (await argvOf(cur)).map((a) => /^--session-id=([0-9A-Za-z-]*)$/.exec(a)?.[1] ?? "").find(Boolean) ?? "";
         if (sid) break;
       }
-      if (sid) thread = await sessionThread(deps, sid, bare);
+      if (sid) {
+        let lookup = sessionLookups.get(sid);
+        if (!lookup) {
+          lookup = sessionThread(deps, sid, bare);
+          sessionLookups.set(sid, lookup);
+        }
+        thread = await lookup;
+      }
     }
     own.set(pid, thread);
   });
