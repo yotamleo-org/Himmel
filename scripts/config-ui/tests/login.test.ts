@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
 import { readLogin, writeLogin } from "../login";
-import { KEYRING_TOOL, stubKeyring } from "./keyring-stub";
+import { KEYRING_TOOL, stubHostKeyring as stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);

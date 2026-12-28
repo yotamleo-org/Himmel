@@ -1,4 +1,4 @@
-// A stub keyring for the himmel-secrets resolver: busctl and, first on PATH, security on macOS or secret-tool elsewhere; items in a TSV file.
+// A stub keyring for the himmel-secrets resolver: secret-tool, busctl and, on macOS, security first on PATH, items in a TSV file.
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,11 +115,17 @@ function afterTeardownBin(): string {
 
 export const KEYRING_TOOL = process.platform === "darwin" ? "security" : "secret-tool";
 
+export function stubHostKeyring(dir: string) {
+  const k = stubKeyring(dir);
+  if (process.platform === "darwin") rmSync(join(dir, "kbin", "secret-tool"));
+  return k;
+}
+
 export function stubKeyring(dir: string) {
   const bin = join(dir, "kbin"), store = join(dir, "keyring.tsv"), mac = process.platform === "darwin";
   mkdirSync(bin, { recursive: true });
   writeFileSync(store, "");
-  for (const [name, body] of [...(mac ? [["security", SECURITY]] : [["secret-tool", SECRET_TOOL]]), ["busctl", BUSCTL]]) {
+  for (const [name, body] of [["secret-tool", SECRET_TOOL], ["busctl", BUSCTL], ...(mac ? [["security", SECURITY]] : [])]) {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
   }
