@@ -2055,11 +2055,11 @@ assert_deny "issue in another project needs a search first" "guard-outside-issue
 assert_pass "control: reading such an issue passes" "$(cmd_pre 'gh issue view 1 -R pingdotgg/t3code')"
 
 RM_FILE="$WT_REPO/release/v1/release.json"
-assert_deny "release authority file refused from run_command" "guard-rm-writes" "$(cmd_pre "echo x > $RM_FILE")"
+assert_deny "release authority file refused from run_command" "release write-deny" "$(cmd_pre "echo x > $RM_FILE")"
 for t in edit_file write_file; do
-    assert_deny "release authority file refused from $t" "guard-rm-writes" "$(file_pre "$t" "$RM_FILE")"
+    assert_deny "release authority file refused from $t" "release write-deny" "$(file_pre "$t" "$RM_FILE")"
     assert_deny "verbatim decision file refused from $t" "guard-decision-number" \
-        "$(file_pre "$t" "$WT_REPO/specs/decisions/verbatim-d1.md")"
+        "$(file_pre "$t" "$WT_REPO/specs/decisions/verbatim-disposition-x.txt")"
     assert_deny "the holds register refused from $t" "holds register" \
         "$(file_pre "$t" "$HOME/.himmel/state/holds/x")" \
         HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KP-1" HIMMEL_HOLD_DOC="$TMP/hold-doc.md"
