@@ -43,7 +43,7 @@ luna_check_heartbeats() {
     now=$(_luna_now)
     for job in pipeline-harvest pipeline-synthesize; do
         here=0; _luna_pipeline_installed "$job" || here=$?
-        [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "$job is not switched on here: no runner and no crontab entry for it, so there is no real run on record""bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; continue; }
+        [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "$job is not switched on here: no runner and no crontab entry for it, so there is no real run on record" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; continue; }
         f="$(_luna_pipeline_dir)/$job.sh"
         if [ -f "$f" ] && ! _luna_uncommented "job-status.sh write $job " < "$f"; then
             emit FAIL C134-luna-job-heartbeats "$job is installed but its runner writes no status, so there is no real run on record" "$arm --force   # rewrites the runner with the status write"

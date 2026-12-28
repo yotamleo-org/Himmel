@@ -80,6 +80,7 @@ installed; runner pipeline-harvest
 out=$(doctor C134)
 contains "7 a job that is not installed beside one that is says so" "$out" "INFO C134-luna-job-heartbeats: pipeline-synthesize is not switched on here"
 lacks "7 and it is no FAIL" "$out" "FAIL C134-luna-job-heartbeats: pipeline-synthesize"
+lacks "7 and its remedy stands apart from the message" "$out" "on recordbash "
 rm -f "$PIPELINE_BAT_DIR"/*.sh
 printf '# 00 02 * * * x/pipeline-harvest.sh # HIMMEL-Pipeline-Harvest\n' > "$CRON_OUT"
 contains "7 a crontab line that is commented out is no installed job" "$(doctor C134)" "not switched on here: no pipeline job"
