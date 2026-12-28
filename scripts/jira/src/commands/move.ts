@@ -4,6 +4,7 @@ import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { CreatePartial, runCreate, type CreateOptions } from '../operations/create.js';
+import { fetchAllComments } from './comments.js';
 import { closeTargetGuard, findTransition, isUnfulfilled, TransitionNotFound, transitionIssue, unfulfilledStatus } from './transition.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
@@ -61,10 +62,6 @@ export interface JiraComment {
   author: { displayName: string };
   created: string;
   body: AdfDoc;
-}
-
-export interface JiraCommentResp {
-  comments: JiraComment[];
 }
 
 /**
@@ -222,12 +219,17 @@ export function registerMove(program: Command): void {
           const targetDesc = prependSupersedesNote(srcKey, src.fields.description ?? null);
 
           stepLabel = 'GET source comments';
-          const commentsResp = await request<JiraCommentResp>(
-            'GET',
-            `/issue/${srcKey}/comment`,
-          );
-          const comments = commentsResp?.comments ?? [];
+          let reported = 0;
+          const counting = (async <T>(method: string, path: string) => {
+            const page = await request<T>(method, path);
+            reported = Math.max(reported, (page as { total?: number }).total ?? 0);
+            return page;
+          }) as typeof request;
+          const comments = (await fetchAllComments(srcKey, counting)) as JiraComment[];
           totalComments = comments.length;
+          if (totalComments < reported) {
+            throw new Error(`read ${totalComments} of ${reported} comment(s) on ${srcKey}, nothing was written`);
+          }
 
           const target: CreateOptions = {
             type: srcType, title: targetSummary, adf: targetDesc, project: options.toProject, blocks: [], attach: [],

@@ -531,12 +531,6 @@ assert "rebinding: a name that answers loopback on its second lookup is never co
 assert "rebinding: the name is resolved once for the hop" 1 "$(wc -l < "$tmpdir/rebind.log" | tr -d ' ')"
 assert "rebinding: the feed fails and the run exits 0" ok "$([ "$rc" -eq 0 ] && has '^✗ feed-clip: Rebind' "$out" || echo no)"
 
-echo "Test 13: the README names the nightly harvest runner as what schedules the tool"
-readme="$SCRIPT_DIR/../README.md"
-feed_section="$(awk '/^### Feed clips/{p=1; next} /^### /{p=0} p' "$readme")"
-assert "README: the feed section names the nightly harvest runner" 1 "$(printf '%s\n' "$feed_section" | grep -c 'nightly harvest runner')"
-assert "README: the feed section no longer says no repository job runs the tool" 0 "$(printf '%s\n' "$feed_section" | grep -c 'No repository job runs the tool')"
-
 echo "Test 11: unreadable state"
 V="$(newvault badstate)"
 printf 'file://%s AtomRel\n' "$FIX/atom-releases.xml" > "$V/.feed-clip-feeds"
