@@ -2343,7 +2343,7 @@ case_js_writes() {
     write "$T/switches.test.mjs" 'import { execFileSync } from "node:child_process"; import { test } from "node:test"; test("one", () => { execFileSync("git", ["checkout", "-q", "-b", "elsewhere"]); });'
     jobs_are ok switches.test.mjs
     ask google
-    check "js-writes: a checkout that cannot be put back voids the part" says ok red 125
+    check "js-writes: a checkout that cannot be put back voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
 }
 case_js_setup_limit() {
     own_anchor
