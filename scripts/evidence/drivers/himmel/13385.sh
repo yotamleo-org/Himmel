@@ -2,7 +2,7 @@
 # evidence: A lock call that fails is reported with its exit code and ends non-zero, and the job does not run; a lock that another run holds is still a quiet skip (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/luna/tmp-reap-cadence.sh::[ "$rc" -eq 0 ] || { echo "ERR tmp-reap-cadence: cannot take $LOCK (lock call exit $rc)" >&2; exit 1; }
-# not-shown: the other jobs that take a lock, which their own tests cover, and a real kernel lock fault, which a stand-in flock answers here (https://man7.org)
+# not-shown: the other jobs that take a lock and the live station. The reaper and probe use a stand-in, the four station jobs call flock on a bad descriptor (https://man7.org).
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -49,9 +49,11 @@ check_lock() {
     held=$("$@" 7>&- 2>&1); rc=$?
     exec 7>&-
     [ "$rc" = 0 ] && [[ "$held" != *"lock call exit"* ]] || fail "$label held lock"
-    failed=$(PATH="$w/bad:$PATH" "$@" 2>&1); rc=$?
-    [ "$rc" != 0 ] && [[ "$failed" == *"lock call exit 65"* ]] || fail "$label discarded the failure"
-    echo "$label skipped a held lock and reported exit 65"
+    mv "$path" "$path.used" || fail "cannot move the released $label lock"
+    mkdir "$path" || fail "cannot set up the broken $label lock"
+    failed=$("$@" 9>&- 2>&1); rc=$?
+    [ "$rc" != 0 ] && [[ "$failed" == *"lock call exit 65"* ]] || fail "$label discarded the failure: $failed"
+    echo "$label skipped a held lock and reported exit 65 from flock on a bad descriptor"
 }
 export HIMMEL_TEST_FIXTURE=1
 export HIMMEL_RECOVER_ROOT="$w" HIMMEL_RECOVER_STATE="$w" PS_PRIMARY="$w" PS_STATE_DIR="$w"
