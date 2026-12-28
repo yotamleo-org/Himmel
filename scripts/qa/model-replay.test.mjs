@@ -165,6 +165,20 @@ test('doctor C153 warns when the registry and the code or the state repo have dr
   assert.match(none.stdout, /INFO C153-model-registry: /, none.stdout + none.stderr);
 });
 
+test('doctor C153 is OK when all match, INFO with the count while some are unmatched, INFO without node', (t) => {
+  const dir = scratch(t);
+  mkdirSync(join(dir, 'empty'));
+  const row = (counts, path = process.env.PATH) => {
+    put(dir, 'scripts/qa/qa-model-replay.mjs', `console.log('qa-model-replay: 3 model files, ${counts}');\n`);
+    const r = spawnSync('/bin/bash', ['-c', 'emit() { printf "%s %s: %s\\n" "$1" "$2" "$3"; }; . "$1"; statechart_check_models', 'bash', join(HERE, '..', 'lib', 'doctor-statechart-checks.sh')], { encoding: 'utf8', env: { ...cleanEnv(), PATH: path, REPO_ROOT: dir } });
+    return r.stdout + r.stderr;
+  };
+  assert.match(row('0 unregistered, 0 missing, 0 stale'), /^OK C153-model-registry: every model is registered/);
+  assert.match(row('0 unregistered, 0 missing, 2 stale'), /^INFO C153-model-registry: TLA\+ models: 2 stale /);
+  assert.match(row('1 unregistered, 0 missing, 2 stale'), /^WARN C153-model-registry: /);
+  assert.match(row('0 unregistered, 0 missing, 0 stale', join(dir, 'empty')), /^INFO C153-model-registry: .*node or qa-model-replay\.mjs is missing/);
+});
+
 const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l | tr -d " "); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
 
 test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
