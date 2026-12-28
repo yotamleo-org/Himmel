@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: six Fleet polls rebuild at most twice and show a newly added session within thirty seconds. Unchanged transcripts are read once, at most two at a time, in chunks of at most four megabytes, and the large transcript view keeps less than a tenth. A worker and its children share one full log read for an older session and stay on the right thread.
+# evidence: on a slow census with a transcript growing before each poll, six Fleet polls rebuild at most twice and show a newly added session within thirty seconds. Twenty unchanged session transcripts are read once, at most two at a time, in chunks of at most four megabytes, and the large transcript view keeps less than a tenth. A worker and its children share one full log read for an older session and stay on the right thread.
 # verify: fix
 # mutate: scripts/config-ui/agui/fleet.ts::sessionLookups.set(sid, lookup);
 # not-shown: the live station's rebuild cost, its memory after a restart and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, and macOS (https://bun.sh)
@@ -122,7 +122,7 @@ let fullReads = 0;
 setSessions();
 const fleet = await readFleet({
   script, home: host.dir, now: Date.now(), redact: (v: string) => v,
-  env: { ...env, ...host.env, CLAUDE_SESSIONS_PROC: host.proc },
+  env: { ...host.env, PATH: process.env.PATH, CLAUDE_SESSIONS_PROC: host.proc },
   fsx: { ...realFs, read(path: string) {
     if (path === log) fullReads++;
     return realFs.read(path);
