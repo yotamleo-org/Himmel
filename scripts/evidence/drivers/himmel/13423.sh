@@ -31,10 +31,16 @@ key=$(GH_REPO=git@example.org:group/project.git _ts_repo_key) || fail "cannot re
 [ "$key" = 'example.org@group@project' ] || fail "wrong repository key"
 echo "The ticket reader recognized the repository."
 
+checked=0
 for f in scripts/guardrails/lesson-write-fence.sh scripts/hooks/block-antigravity-read-fence.sh \
     scripts/state/observe.sh scripts/lib/ticket-status.sh scripts/lib/gh-ci-cache.sh scripts/evidence/record.sh; do
-    out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)" || fail "lint failed on $f: $out"
-    echo "clean: $f"
+    out="$(bash scripts/lint/shell-lint.sh "$f" 2>&1)" || fail "lint failed after $checked clean scripts"
+    case "$out" in
+        *"clean (1 file(s) checked)"*) checked=$((checked + 1)) ;;
+        *) fail "lint did not confirm a file check" ;;
+    esac
 done
+[ "$checked" = 6 ] || fail "expected to check six scripts"
+echo "The lint checked $checked scripts and found no issues."
 
 echo "EVIDENCE-CLAIM holds"
