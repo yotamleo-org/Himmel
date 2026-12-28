@@ -14,8 +14,10 @@ install_and_uninstall() {
   ( cd "$X/home/proj" && bash "$R/scripts/adopt.sh" --profile core --scope project --target "$X/home/proj" </dev/null ) > "$X/adopt.out" 2>&1 \
     || { bad "install: $(tail -n 3 "$X/adopt.out")"; return 1; }
   "$@"
-  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
-    || bad "uninstall rc: $(tail -n 8 "$X/un.out")"
+  un_rc=0
+  ( cd "$X/home/proj" && env HOME="$X/home" HIMMEL_UNINSTALL_REAL_HOME=1 PATH="${STUB_BIN:+$STUB_BIN:}$PATH" bash "$R/scripts/uninstall.sh" --yes --skip-tasks </dev/null ) > "$X/un.out" 2>&1 \
+    || un_rc=$?
+  [ -n "${STUB_BIN:-}" ] || [ "$un_rc" -eq 0 ] || bad "uninstall rc: $(tail -n 8 "$X/un.out")"
 }
 
 new_case() {
@@ -36,6 +38,7 @@ own_leftovers() {
   mkdir -p "$HOME/.local/state/himmel/bus"
   printf 'abc\n' > "$HOME/.himmel/state/marketplace-built-tree"
   printf 'abc\n' > "$HOME/.himmel/state/jira_cli-built-tree"
+  printf 'abc\n' > "$HOME/.himmel/state/config-ui-built-tree"
 }
 
 new_case
@@ -52,6 +55,7 @@ if install_and_uninstall own_leftovers; then
   gone "a: the timeout log and its folder are removed" "$HOME/.local/state/himmel"
   gone "a: the update stamp of the marketplace is removed" "$HOME/.himmel/state/marketplace-built-tree"
   gone "a: the update stamp of the jira tool is removed" "$HOME/.himmel/state/jira_cli-built-tree"
+  gone "a: the update stamp of the config UI is removed" "$HOME/.himmel/state/config-ui-built-tree"
   gone "a: the empty scratch folder is removed" "$HOME/himmel_tmp"
   if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
     ok "a: the shared caches are named with the command that clears them"
@@ -64,6 +68,7 @@ foreign_files() {
   printf 'mine\n' > "$HOME/.himmel/cache/mine.txt"
   printf 'mine\n' > "$HOME/.local/state/himmel/mine.txt"
   printf 'mine\n' > "$HOME/himmel_tmp/mine.txt"
+  printf 'mine\n' > "$HOME/.himmel/state/mine-built-tree"
 }
 new_case
 if install_and_uninstall foreign_files; then
@@ -72,6 +77,25 @@ if install_and_uninstall foreign_files; then
   there "b: the state folder keeps a foreign file" "$HOME/.local/state/himmel/mine.txt"
   there "b: the scratch folder keeps a foreign file" "$HOME/himmel_tmp/mine.txt"
   gone "b: an empty folder beside them still goes" "$X/home/proj/scripts/afk"
+  there "b: a file of the user's named like a stamp stays" "$HOME/.himmel/state/mine-built-tree"
+fi
+
+stuck_folder() {
+  own_leftovers
+  mkdir -p "$X/bin"
+  cat > "$X/bin/rmdir" <<EOF
+#!/bin/sh
+case "\$*" in *himmel_tmp*) exit 1 ;; esac
+exec $(command -v rmdir) "\$@"
+EOF
+  chmod +x "$X/bin/rmdir"
+  STUB_BIN="$X/bin"
+}
+new_case
+if install_and_uninstall stuck_folder; then
+  if [ "$un_rc" -ne 0 ] && grep -q 'himmel_tmp could not be removed' "$X/un.out"; then
+    ok "c: a folder that cannot be removed leaves the uninstall incomplete"
+  else bad "c: rc $un_rc, no incomplete step for the folder: $(tail -n 8 "$X/un.out")"; fi
 fi
 
 echo "RESULT: $failed failed"

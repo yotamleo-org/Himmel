@@ -2935,6 +2935,8 @@ remove_if_empty() {
   [ -z "$(ls -A -- "$1" 2>/dev/null)" ] || return 0
   if guarded run rmdir -- "$1"; then
     [ "$DRY_RUN" -eq 1 ] || echo "  removed (empty): $1"
+  else
+    fail_step "[8/8] leftovers: $1 could not be removed"
   fi
 }
 
@@ -2970,7 +2972,7 @@ else
   remove_if_empty "${_tlog%/*}/bus"
   remove_if_empty "${_tlog%/*}"
   _stamps="$(m_path "$_ix_stamps")"
-  for _stamp in "${_stamps%/*}"/*-built-tree; do remove_own_file "$_stamp"; done
+  for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
   remove_if_empty "$(m_path "$_ix_calocks")"
   remove_if_empty "$(m_path "$_ix_htmp")"
 
