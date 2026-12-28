@@ -936,7 +936,7 @@
         }
       ],
       "synced": {
-        "commit": "01ea4c29240d5789425415e92ead1df53dd1605d",
+        "commit": "966d350ab0faa8f1d397e9930cf474934abe1ac6",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
@@ -955,7 +955,7 @@
             "blob": "f6d7a18b1234e53addbb2af37d0c7c82f74dec0b"
           }
         ],
-        "note": "re-matched to the code at 01ea4c29240d"
+        "note": "re-matched to the code at 966d350ab0fa"
       },
       "replay": [
         {
