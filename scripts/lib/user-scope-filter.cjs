@@ -53,8 +53,8 @@ const INSTALLER_GUARD = /^if \[ -f "([^"$`\\\r\n]+)" \]; then bash "\1"; else ec
 
 function invokesApproved(command, repoRoot) {
   const guarded = INSTALLER_GUARD.exec(command);
+  if (!guarded && /[;&|<>`\n\r]|\$\(/.test(command)) return false;
   if (guarded) command = 'bash "' + guarded[1] + '"';
-  else if (/[;&|<>`\n\r]|\$\(/.test(command)) return false;
   const roots = checkoutRoots(repoRoot);
   const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
   let scripts = 0;
