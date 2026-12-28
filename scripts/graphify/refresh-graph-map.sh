@@ -310,12 +310,16 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     ''|*[!0-9]*) echo "refresh-graph-map: GRAPHIFY_MAX_CONCURRENCY must be a positive integer (got '$GRAPHIFY_MAX_CONCURRENCY')" >&2; exit 1 ;;
   esac
   [ "$GRAPHIFY_MAX_CONCURRENCY" -ge 1 ] || { echo "refresh-graph-map: GRAPHIFY_MAX_CONCURRENCY must be >= 1 (got '$GRAPHIFY_MAX_CONCURRENCY')" >&2; exit 1; }
+  GRAPHIFY_MAP_ROUTED_EFFORT=high
   if [ "$BACKEND" != "claude-cli" ] || [ -z "${GRAPHIFY_CLAUDE_CLI_MODEL+x}" ]; then
-    if ! _route_out="$(node "${GRAPHIFY_MAP_ROUTE_MJS:-$REPO_ROOT/scripts/lanes/route.mjs}" ask --kind research --no-lanes)" \
-      || ! GRAPHIFY_MAP_ROUTED_MODEL="$(printf '%s' "$_route_out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' alias)"; then
-      echo "refresh-graph-map: route.mjs gave no model; refusing the semantic pass with no routed model" >&2
+    _route_record=()
+    case "$BACKEND" in claude-cli|claude-api) _route_record=(--record) ;; esac
+    if ! _route_out="$(node "${GRAPHIFY_MAP_ROUTE_MJS:-$REPO_ROOT/scripts/lanes/route.mjs}" ask --kind graph-map --no-lanes ${_route_record[@]+"${_route_record[@]}"})" \
+      || ! _routed="$(printf '%s' "$_route_out" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")),m=r[process.argv[1]];if(!m||!r.effort_sent)process.exit(1);process.stdout.write(m+" "+r.effort_sent)' alias)"; then
+      echo "refresh-graph-map: route.mjs gave no model with an effort; refusing the semantic pass with no routed model" >&2
       exit 1
     fi
+    read -r GRAPHIFY_MAP_ROUTED_MODEL GRAPHIFY_MAP_ROUTED_EFFORT <<< "$_routed"
     export GRAPHIFY_MAP_ROUTED_MODEL
   fi
 fi
@@ -328,7 +332,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     export GRAPHIFY_API_TIMEOUT
     GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-$GRAPHIFY_MAP_ROUTED_MODEL}"
     export GRAPHIFY_CLAUDE_CLI_MODEL
-    _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}")
+    _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-$GRAPHIFY_MAP_ROUTED_EFFORT}")
     GRAPHIFY_TOKEN_BUDGET="${GRAPHIFY_TOKEN_BUDGET-8000}"
     if [ -n "$GRAPHIFY_TOKEN_BUDGET" ]; then
       case "$GRAPHIFY_TOKEN_BUDGET" in
@@ -1284,7 +1288,7 @@ exit "$rc"
 SHIM
     chmod +x "$_LANE_BIN_DIR/claude"
     export GRAPHIFY_MAP_LANE_BIN GRAPHIFY_MAP_SHIM_ACCOUNTS GRAPHIFY_MAP_LANE_BUDGET="${GRAPHIFY_API_CALL_BUDGET_USD:-1.00}" \
-      GRAPHIFY_MAP_LANE_EFFORT="${CLAUDE_CODE_EFFORT_LEVEL:-high}"
+      GRAPHIFY_MAP_LANE_EFFORT="${CLAUDE_CODE_EFFORT_LEVEL:-$GRAPHIFY_MAP_ROUTED_EFFORT}"
     export PATH="$_LANE_BIN_DIR:$PATH"
   fi
 

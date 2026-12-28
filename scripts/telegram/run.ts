@@ -15,13 +15,13 @@ import { defaultRoot } from "./bus";
 import { NOTE_MAX_BYTES, UNPROFILED_TOOLS, type Profile } from "./profiles";
 
 export type PermissionMode = "bypassPermissions" | "dontAsk";
-export const DEFAULT_MODEL = "claude-opus-5-6";
-function resolveModel(): string {
-  return process.env.TELEGRAM_CLAUDE_MODEL?.trim() || DEFAULT_MODEL;
-}
+const ROUTE_KIND = "telegram-run";
+const ROUTE_TIMEOUT_MS = 20_000;
+export const NO_MODEL = `telegram: route.mjs gave no model for kind ${ROUTE_KIND}, so no session started; fix the router, or set TELEGRAM_CLAUDE_MODEL`;
+export type Route = { model: string; effort_sent?: string | null; route_id?: string };
+const callerModel = (modelOverride?: string): string | undefined => modelOverride ?? (process.env.TELEGRAM_CLAUDE_MODEL?.trim() || undefined);
 export type BridgeRun = { spawn: BridgeSpawn; cwd: string; seams?: EnvelopeSeams };
-export function buildRunArgs(prompt: string, permissionMode?: PermissionMode, modelOverride?: string, settings?: string, mcpConfig?: string, bridge?: BridgeRun) {
-  const model = modelOverride ?? resolveModel();
+export function buildRunArgs(prompt: string, permissionMode: PermissionMode | undefined, model: string, settings?: string, mcpConfig?: string, bridge?: BridgeRun) {
   const cmd = ["claude", "--model", model];
   if (bridge && !bridge.spawn.legacy) {
     cmd.push("--permission-mode", "dontAsk", "--setting-sources", "", "--settings", bridgeEnvelope(bridge, settings, mcpConfig));
@@ -392,21 +392,34 @@ export function laneEffort(model: string, registry: LaneRegistry = loadLanes(), 
   return tier?.effort && effortLevels(table).has(tier.effort) ? tier.effort : undefined;
 }
 
-export function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun) {
+export function askRoute(caller?: string): Route | null {
+  const router = process.env.TELEGRAM_ROUTE_MJS || join(REPO_ROOT, "scripts", "lanes", "route.mjs");
+  try {
+    const r = spawnSync(["node", router, "ask", "--kind", ROUTE_KIND, "--no-lanes", "--record", ...(caller ? ["--caller-model", caller] : [])],
+      { stdout: "pipe", stderr: "inherit", env: process.env, timeout: ROUTE_TIMEOUT_MS });
+    const route = r.exitCode === 0 ? JSON.parse(r.stdout.toString()) : null;
+    return typeof route?.model === "string" && route.model ? route : null;
+  } catch { return null; }
+}
+const cliEffort = (effort?: string | null): string | undefined => effort && effortLevels().has(effort) ? effort : undefined;
+
+export function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun, route: Route | null = askRoute(callerModel(modelOverride))) {
   const pins = tierPins();
-  const model = modelOverride === undefined ? undefined : (Object.hasOwn(pins, modelOverride) ? pins[modelOverride] : modelOverride);
+  const named = modelOverride === undefined ? undefined : (Object.hasOwn(pins, modelOverride) ? pins[modelOverride] : modelOverride);
+  const model = callerModel(named) ?? route?.model;
+  if (!model) throw new Error(NO_MODEL);
   const { cmd } = buildRunArgs(prompt, permissionMode, model, settings, mcpConfig, bridge);
-  const effort = laneEffort(cmd[2], registry);
+  const effort = route?.model === model ? cliEffort(route.effort_sent) : laneEffort(model, registry);
   const env = sessionEnv(effort ? { CLAUDE_CODE_EFFORT_LEVEL: effort, ...(extraEnv ?? {}) } : extraEnv);
-  return { cmd, env };
+  return { cmd, env, routeId: route?.model === model ? route.route_id : undefined, effort: cliEffort(extraEnv?.CLAUDE_CODE_EFFORT_LEVEL) ?? effort };
 }
 
 export function withSessionId(cmd: string[], sid: string): string[] {
   return [cmd[0], "--session-id", sid, ...cmd.slice(1)];
 }
-export function writeLaunchRecord(sid: string, model: string, cacheDir?: string): void {
+export function writeLaunchRecord(sid: string, model: string, cacheDir?: string, routeId = "", effort = ""): void {
   try {
-    spawnSync([BASH_BIN, join(REPO_ROOT, "scripts", "handover", "launch-record.sh"), `telegram-${sid.slice(0, 8)}`, "telegram", "native", "telegram", sid, model],
+    spawnSync([BASH_BIN, join(REPO_ROOT, "scripts", "handover", "launch-record.sh"), `telegram-${sid.slice(0, 8)}`, "telegram", "native", "telegram", sid, model, routeId, effort],
       { stdout: "ignore", stderr: "inherit", env: cacheDir ? { ...process.env, HIMMELCTL_CACHE_DIR: cacheDir } : process.env });
   } catch (e) {
     process.stderr.write(`telegram: launch record not written: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -416,9 +429,15 @@ export function writeLaunchRecord(sid: string, model: string, cacheDir?: string)
 export type BridgeSpawn = { session: string; chat: number | null; routed: boolean; releaseWrite: boolean; legacy?: boolean; profile?: Profile };
 
 export async function runSession(prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: RunObserver, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn): Promise<{ code: number; capped: boolean; blocked: boolean; timedOut: boolean; pid: number; tail?: string; bridgeSpawn?: BridgeSpawn }> {
-  const spec = spawnSpec(prompt, permissionMode, lane, modelOverride, settings, extraEnv, mcpConfig, undefined, bridgeSpawn ? { spawn: bridgeSpawn, cwd } : undefined);
+  const caller = callerModel(modelOverride);
+  const route = askRoute(caller);
+  if (!caller && !route) {
+    process.stderr.write(`${NO_MODEL}\n`);
+    return { code: 1, capped: false, blocked: false, timedOut: false, pid: 0, tail: NO_MODEL, bridgeSpawn };
+  }
+  const spec = spawnSpec(prompt, permissionMode, lane, modelOverride, settings, extraEnv, mcpConfig, undefined, bridgeSpawn ? { spawn: bridgeSpawn, cwd } : undefined, route);
   const sid = randomUUID();
-  writeLaunchRecord(sid, spec.cmd[2]);
+  writeLaunchRecord(sid, spec.cmd[2], undefined, spec.routeId, spec.effort);
   const cmd = withSessionId(spec.cmd, sid);
   const env = spec.env;
   const p = spawn(cmd, { ...SPAWN_OWN_GROUP, cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env });

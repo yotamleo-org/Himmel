@@ -384,8 +384,24 @@ export function resolveLedgerTarget({ ledgerFlag, noLedger }, env) {
   return null;
 }
 
+export function routedModelArgs(router = process.env.CONTEXT_PROBE_ROUTE_MJS || join(REPO_ROOT, 'scripts', 'lanes', 'route.mjs')) {
+  const r = spawnSync(process.execPath, [router, 'ask', '--kind', 'context-probe', '--no-lanes', '--record'], { encoding: 'utf8', timeout: 20_000 });
+  let route = null;
+  try { route = JSON.parse(r.stdout); } catch {}
+  if (r.status !== 0 || !route?.alias) throw new Error('route.mjs gave no model for kind context-probe, no claude call');
+  return ['--model', route.alias, ...(route.effort_sent ? ['--effort', route.effort_sent] : [])];
+}
+
+let modelArgs = null;
+
+function routeOnce() {
+  try { modelArgs = routedModelArgs(); }
+  catch (e) { process.stderr.write(`profile-context-probe: ${e.message}\n`); process.exitCode = 2; }
+  return modelArgs !== null;
+}
+
 function spawnClaude(extraArgs, prompt) {
-  const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--permission-mode', 'dontAsk',
+  const args = ['-p', ...modelArgs, '--max-turns', '1', '--permission-mode', 'dontAsk',
     '--output-format', 'stream-json', '--verbose', ...extraArgs, prompt];
   // launch-profile-ok: the probe passes the profile under test via extraArgs (--settings per run)
   // launch-guard-ok: unattended probe (-p is on a continuation line), runs in the repo root
@@ -450,7 +466,7 @@ async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
     });
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const args = ['-p', '--model', 'haiku', '--max-turns', '1', '--permission-mode', 'dontAsk', ...extraArgs, prompt];
+  const args = ['-p', ...modelArgs, '--max-turns', '1', '--permission-mode', 'dontAsk', ...extraArgs, prompt];
   // launch-profile-ok: the probe passes the profile under test via extraArgs (--settings per run)
   // launch-guard-ok: unattended probe (-p is on a continuation line), runs in the repo root
   const child = spawn('claude', args, { cwd: REPO_ROOT, env: { ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${srv.address().port}` }, stdio: 'ignore' });
@@ -465,6 +481,7 @@ async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
 async function toolBytesMain(opts) {
   const skip = bankPreflightSkip(opts.billed);
   if (skip) { process.stdout.write(`profile-context-probe: skipped — ${skip}\n`); process.exitCode = 3; return; }
+  if (!routeOnce()) return;
   let registry, installed;
   try {
     registry = loadRegistry();
@@ -502,6 +519,7 @@ function main() {
 
   const skip = bankPreflightSkip(opts.billed);
   if (skip) { process.stdout.write(`profile-context-probe: skipped — ${skip}\n`); process.exitCode = 3; return; }
+  if (!routeOnce()) return;
 
   process.stdout.write('profile-context-probe: measuring baseline (no --settings)…\n');
   const baselineRun = runClaude([]);

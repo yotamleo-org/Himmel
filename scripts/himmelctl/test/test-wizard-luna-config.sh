@@ -736,24 +736,24 @@ echo "ok: caseN a failed staged-rename during backup collision cleanup leaves no
 
 export HIMMEL_ROUTE_LEDGER="$work/route-ledger.jsonl"
 route_ask() { "$node_bin" "$repo_root/scripts/lanes/route.mjs" ask --kind "$1" --no-lanes; }
-want_draft=$(route_ask draft | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
-want_extract=$(route_ask extract | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
-[ -n "$want_draft" ] && [ -n "$want_extract" ] || fail "caseR: the router named no draft or extract model to compare with"
+want_harvest=$(route_ask pipeline-harvest | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
+want_health=$(route_ask pipeline-health | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
+[ -n "$want_harvest" ] && [ -n "$want_health" ] || fail "caseR: the router named no pipeline model to compare with"
 
 outR1=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR1.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
 console.log(JSON.stringify(m));
 ")
-[ "$outR1" = "{\"harvest\":\"$want_draft\",\"synthesize\":\"$want_draft\",\"health\":\"$want_extract\"}" ] \
-  || fail "caseR1: the default cadence models are not the router's draft and extract models (got: $outR1)"
-echo "ok: caseR1 the default cadence models are the router's answer for draft and extract"
+[ "$outR1" = "{\"harvest\":\"$want_harvest\",\"synthesize\":\"$want_harvest\",\"health\":\"$want_health\"}" ] \
+  || fail "caseR1: the default cadence models are not the router's pipeline models (got: $outR1)"
+echo "ok: caseR1 the default cadence models are the router's answer for the pipeline workers"
 
 printf 'process.stdout.write(JSON.stringify({ model: "stub-" + process.argv[4] }));\n' > "$work/route-stub.mjs"
 outR2=$(LUNA_CONFIG_ROUTE_MJS="$(winpath "$work/route-stub.mjs")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR2.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
 console.log(JSON.stringify(m));
 ")
-[ "$outR2" = '{"harvest":"stub-draft","synthesize":"stub-draft","health":"stub-extract"}' ] \
+[ "$outR2" = '{"harvest":"stub-pipeline-harvest","synthesize":"stub-pipeline-synthesize","health":"stub-pipeline-health"}' ] \
   || fail "caseR2: the default models do not follow a stubbed router, so a model is still pinned here (got: $outR2)"
 echo "ok: caseR2 the default cadence models follow the router, not a pinned copy"
 

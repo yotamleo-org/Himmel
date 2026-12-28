@@ -58,7 +58,7 @@ function defaultConfig() {
           synthesize: { time: '03:00' },
           health: { time: '04:00', day: 'SUN' },
         },
-        models: { harvest: routedModel('draft'), synthesize: routedModel('draft'), health: routedModel('extract') },
+        models: { harvest: routedModel('pipeline-harvest'), synthesize: routedModel('pipeline-synthesize'), health: routedModel('pipeline-health') },
       },
       phi: { declared: false },
     },

@@ -123,11 +123,13 @@ export HIMMEL_PROVENANCE_DIR="$TMP_ROOT/provenance"
 export CADENCE_USAGE_SKIP_REFRESH=1
 export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
 export CADENCE_USAGE_LEDGER="$TMP_ROOT/cadence-ledger.jsonl"
+export HIMMEL_ROUTE_LEDGER="$TMP_ROOT/route-ledger.jsonl" ROUTE_ASK_LOG="$TMP_ROOT/route-asks"
 
 mkdir -p "$TMP_ROOT/bin"
 cat > "$TMP_ROOT/route-ok.mjs" <<'JS'
-const kind = process.argv[4];
-process.stdout.write(JSON.stringify({ model: kind === 'extract' ? 'stub-extract-model' : 'stub-draft-model' }));
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.ROUTE_ASK_LOG, `${process.argv.slice(2).join(' ')}\n`);
+process.stdout.write(JSON.stringify({ model: `${process.argv[4].replace('pipeline-', 'stub-')}-model`, effort_sent: process.env.STUB_EFFORT ?? null }));
 JS
 printf 'process.exit(3);\n' > "$TMP_ROOT/route-fail.mjs"
 export PIPELINE_ROUTE_MJS="$TMP_ROOT/route-ok.mjs"
@@ -607,9 +609,27 @@ else
 fi
 
 echo "TEST: cron runners carry the per-worker --model pin"
-assert_contains "harvest runner pins --model stub-draft-model" "--model stub-draft-model" "$harvest_sh"
-assert_contains "synth runner pins --model stub-draft-model"   "--model stub-draft-model" "$synth_sh"
-assert_contains "health runner pins --model stub-extract-model"    "--model stub-extract-model"  "$health_sh"
+assert_contains "harvest runner pins --model stub-harvest-model and no effort" "--model stub-harvest-model --permission-mode" "$harvest_sh"
+assert_contains "synth runner pins --model stub-synthesize-model and no effort" "--model stub-synthesize-model --permission-mode" "$synth_sh"
+assert_contains "health runner pins --model stub-health-model and no effort" "--model stub-health-model --permission-mode" "$health_sh"
+
+echo "TEST: each worker asks for its own kind, and only a real arm records the ask"
+for _kind in pipeline-harvest pipeline-synthesize pipeline-health; do
+    assert_contains "a real arm records the $_kind ask" "ask --kind $_kind --no-lanes --record" "$(cat "$ROUTE_ASK_LOG")"
+done
+: > "$ROUTE_ASK_LOG"
+out=$(STUB_EFFORT=stub-effort run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
+assert_contains "the harvest runner carries the routed effort" "--model stub-harvest-model --effort stub-effort --permission-mode" "$out"
+assert_contains "the synth runner carries the routed effort" "--model stub-synthesize-model --effort stub-effort --permission-mode" "$out"
+assert_contains "the health runner carries the routed effort" "--model stub-health-model --effort stub-effort --permission-mode" "$out"
+assert_contains "a dry run asks" "ask --kind pipeline-health --no-lanes" "$(cat "$ROUTE_ASK_LOG")"
+assert_not_contains "a dry run records no ask" "--record" "$(cat "$ROUTE_ASK_LOG")"
+
+echo "TEST: the real rows give the models the workers used before the rows, and no effort"
+alias_id() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).alias[process.argv[2]])' "$SCRIPT_DIR/../lanes/routing-table.json" "$1"; }
+out=$(PIPELINE_ROUTE_MJS="$SCRIPT_DIR/../lanes/route.mjs" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$TMP_ROOT/no-lane-policy.json" run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
+assert_rc "harvest and synthesize run on Sonnet" 2 "$(grep -cF -- "--model $(alias_id sonnet) --permission-mode" <<< "$out" || true)"
+assert_rc "health runs on Haiku" 1 "$(grep -cF -- "--model $(alias_id haiku) --permission-mode" <<< "$out" || true)"
 
 echo "TEST: a failing router arms nothing and falls back to no model"
 NR_DIR="$TMP_ROOT/noroute-runners"

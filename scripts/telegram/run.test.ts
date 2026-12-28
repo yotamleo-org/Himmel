@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, afterAll } from "bun:test";
-import { buildRunArgs, DEFAULT_MODEL, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, tierPins, effortLevels, withSessionId, writeLaunchRecord } from "./run";
+import { askRoute, buildRunArgs, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, tierPins, effortLevels, withSessionId, writeLaunchRecord } from "./run";
 import { spawn, spawnSync } from "bun";
 import { loadProfiles, type Profile } from "./profiles";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -14,7 +14,22 @@ const scratch = (prefix: string) => {
   return d;
 };
 
-beforeEach(() => { delete process.env.TELEGRAM_CLAUDE_MODEL; });
+const MODEL = "some-model-id";
+const ROUTED_MODEL = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8")).alias.opus;
+const ROUTED = { model: ROUTED_MODEL, effort_sent: "medium", route_id: "0123456789ab" };
+const routeDir = scratch("tg-route-");
+const ROUTE_OK = join(routeDir, "route-ok.mjs");
+const ROUTE_FAIL = join(routeDir, "route-fail.mjs");
+const ASKS = join(routeDir, "asks");
+writeFileSync(ROUTE_OK, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(ASKS)}, process.argv.slice(2).join(" ") + "\\n");\nprocess.stdout.write(${JSON.stringify(JSON.stringify(ROUTED))});\n`);
+writeFileSync(ROUTE_FAIL, "process.exit(3);\n");
+process.env.HIMMEL_ROUTE_LEDGER = join(routeDir, "route-ledger.jsonl");
+const asks = () => readFileSync(ASKS, "utf8").trim().split("\n");
+
+beforeEach(() => {
+  delete process.env.TELEGRAM_CLAUDE_MODEL;
+  process.env.TELEGRAM_ROUTE_MJS = ROUTE_OK;
+});
 
 test("killTree takes down a live child process (orphan guard)", async () => {
   const p = spawn(["bun", "-e", "await Bun.sleep(100000)"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
@@ -36,7 +51,7 @@ test("buildPrompt for __chat__ asks to answer (not do ticket work)", () => {
   expect(p.toLowerCase()).toContain("answer");
 });
 test("run args: interactive claude, prompt, stdin closed, no -p/--channels", () => {
-  const a = buildRunArgs("do the thing");
+  const a = buildRunArgs("do the thing", undefined, MODEL);
   expect(a.cmd[0]).toBe("claude");
   expect(a.cmd).toContain("do the thing");
   expect(a.cmd).not.toContain("-p"); expect(a.cmd).not.toContain("--print");
@@ -101,65 +116,80 @@ test("buildPrompt cwdRouted=false is byte-identical to the earlier call (regress
   expect(buildPrompt("group_-50", paths, "/salus", false)).toBe(buildPrompt("group_-50", paths, "/salus"));
 });
 test("buildRunArgs injects --permission-mode before the prompt when set; omits it otherwise", () => {
-  const a = buildRunArgs("do it", "bypassPermissions");
-  expect(a.cmd).toEqual(["claude", "--model", DEFAULT_MODEL, "--permission-mode", "bypassPermissions", "do it"]);
-  const b = buildRunArgs("do it");
-  expect(b.cmd).toEqual(["claude", "--model", DEFAULT_MODEL, "do it"]);
+  const a = buildRunArgs("do it", "bypassPermissions", MODEL);
+  expect(a.cmd).toEqual(["claude", "--model", MODEL, "--permission-mode", "bypassPermissions", "do it"]);
+  const b = buildRunArgs("do it", undefined, MODEL);
+  expect(b.cmd).toEqual(["claude", "--model", MODEL, "do it"]);
 });
 test("buildRunArgs injects --settings before the prompt when set; omits it otherwise", () => {
   const s = '{"enabledPlugins":{"qmd@himmel":true}}';
-  const withSettings = buildRunArgs("do it", undefined, undefined, s);
-  expect(withSettings.cmd).toEqual(["claude", "--model", DEFAULT_MODEL, "--settings", s, "do it"]);
-  const both = buildRunArgs("do it", "bypassPermissions", undefined, s);
-  expect(both.cmd).toEqual(["claude", "--model", DEFAULT_MODEL, "--permission-mode", "bypassPermissions", "--settings", s, "do it"]);
-  expect(buildRunArgs("do it").cmd).not.toContain("--settings");
+  const withSettings = buildRunArgs("do it", undefined, MODEL, s);
+  expect(withSettings.cmd).toEqual(["claude", "--model", MODEL, "--settings", s, "do it"]);
+  const both = buildRunArgs("do it", "bypassPermissions", MODEL, s);
+  expect(both.cmd).toEqual(["claude", "--model", MODEL, "--permission-mode", "bypassPermissions", "--settings", s, "do it"]);
+  expect(buildRunArgs("do it", undefined, MODEL).cmd).not.toContain("--settings");
 });
 test("buildRunArgs injects --mcp-config + --strict-mcp-config before the prompt when set; omits it otherwise", () => {
   const cfg = '{"mcpServers":{"qmd":{"type":"http","url":"http://localhost:8181/mcp"}}}';
-  const withMcp = buildRunArgs("do it", undefined, undefined, undefined, cfg);
-  expect(withMcp.cmd).toEqual(["claude", "--model", DEFAULT_MODEL, "--mcp-config", cfg, "--strict-mcp-config", "do it"]);
+  const withMcp = buildRunArgs("do it", undefined, MODEL, undefined, cfg);
+  expect(withMcp.cmd).toEqual(["claude", "--model", MODEL, "--mcp-config", cfg, "--strict-mcp-config", "do it"]);
   const s = '{"enabledPlugins":{"qmd@himmel":true}}';
-  const both = buildRunArgs("do it", undefined, undefined, s, cfg);
-  expect(both.cmd).toEqual(["claude", "--model", DEFAULT_MODEL, "--settings", s, "--mcp-config", cfg, "--strict-mcp-config", "do it"]);
-  expect(buildRunArgs("do it").cmd).not.toContain("--mcp-config");
-  expect(buildRunArgs("do it").cmd).not.toContain("--strict-mcp-config");
+  const both = buildRunArgs("do it", undefined, MODEL, s, cfg);
+  expect(both.cmd).toEqual(["claude", "--model", MODEL, "--settings", s, "--mcp-config", cfg, "--strict-mcp-config", "do it"]);
+  expect(buildRunArgs("do it", undefined, MODEL).cmd).not.toContain("--mcp-config");
+  expect(buildRunArgs("do it", undefined, MODEL).cmd).not.toContain("--strict-mcp-config");
 });
-test("buildRunArgs pins --model with the baked-in default in BOTH spawn branches", () => {
-  const withMode = buildRunArgs("go", "bypassPermissions").cmd;
-  const without = buildRunArgs("go").cmd;
-  for (const cmd of [withMode, without]) {
+test("buildRunArgs puts --model before the prompt in BOTH spawn branches", () => {
+  for (const cmd of [buildRunArgs("go", "bypassPermissions", MODEL).cmd, buildRunArgs("go", undefined, MODEL).cmd]) {
     const i = cmd.indexOf("--model");
     expect(i).toBeGreaterThan(-1);
-    expect(cmd[i + 1]).toBe(DEFAULT_MODEL);
-    expect(cmd.indexOf("--model")).toBeLessThan(cmd.indexOf("go"));
+    expect(cmd[i + 1]).toBe(MODEL);
+    expect(i).toBeLessThan(cmd.indexOf("go"));
   }
 });
-test("buildRunArgs honours the TELEGRAM_CLAUDE_MODEL env override in BOTH branches, trimmed", () => {
+const modelOf = (s: { cmd: string[] }) => s.cmd[s.cmd.indexOf("--model") + 1];
+test("spawnSpec honours the TELEGRAM_CLAUDE_MODEL env override in BOTH branches, trimmed, and the ask carries it", () => {
   process.env.TELEGRAM_CLAUDE_MODEL = " sonnet ";
-  try {
-    for (const cmd of [buildRunArgs("go", "bypassPermissions").cmd, buildRunArgs("go").cmd]) {
-      expect(cmd).toContain("--model");
-      expect(cmd[cmd.indexOf("--model") + 1]).toBe("sonnet");
-    }
-  } finally {
-    delete process.env.TELEGRAM_CLAUDE_MODEL;
+  for (const s of [spawnSpec("go", "bypassPermissions"), spawnSpec("go")]) {
+    expect(modelOf(s)).toBe("sonnet");
+    expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record --caller-model sonnet");
   }
 });
-test("buildRunArgs falls back to the default when TELEGRAM_CLAUDE_MODEL is blank", () => {
-  process.env.TELEGRAM_CLAUDE_MODEL = "   ";
-  try {
-    const cmd = buildRunArgs("go").cmd;
-    expect(cmd[cmd.indexOf("--model") + 1]).toBe(DEFAULT_MODEL);
-  } finally {
-    delete process.env.TELEGRAM_CLAUDE_MODEL;
+test("spawnSpec takes the router's model and effort when TELEGRAM_CLAUDE_MODEL is blank or unset", () => {
+  for (const blank of ["   ", undefined]) {
+    if (blank === undefined) delete process.env.TELEGRAM_CLAUDE_MODEL; else process.env.TELEGRAM_CLAUDE_MODEL = blank;
+    const s = spawnSpec("go");
+    expect(modelOf(s)).toBe(ROUTED_MODEL);
+    expect(s.env.CLAUDE_CODE_EFFORT_LEVEL).toBe("medium");
+    expect([s.routeId, s.effort]).toEqual([ROUTED.route_id, "medium"]);
+    expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record");
   }
 });
-test("the baked-in default model is non-Fable (the whole point)", () => {
-  expect(DEFAULT_MODEL.toLowerCase()).not.toContain("fable");
-  expect(DEFAULT_MODEL.length).toBeGreaterThan(0);
+test("the real row answers what the bridge ran before the row: Opus at medium, and the ledger names the row", () => {
+  const home = scratch("tg-route-home-");
+  const fresh = { TELEGRAM_ROUTE_MJS: undefined, HOME: home, HIMMEL_CONFIG_DIR: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LANE_POLICY_PATH: join(home, "no-lane-policy.json") };
+  const saved = Object.fromEntries(Object.keys(fresh).map((k) => [k, process.env[k]]));
+  const put = (vars: Record<string, string | undefined>) => { for (const [k, v] of Object.entries(vars)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
+  put(fresh);
+  try {
+    const r = askRoute();
+    expect([r?.model, r?.effort_sent]).toEqual([ROUTED_MODEL, "medium"]);
+    expect(r?.route_id).toMatch(/^[0-9a-f]{12}$/);
+    const named = spawnSpec("p", undefined, undefined, "haiku");
+    expect(modelOf(named)).toBe(ROUTING_TABLE.alias.haiku);
+    expect(named.routeId).toBeUndefined();
+    const rows = readFileSync(process.env.HIMMEL_ROUTE_LEDGER as string, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(rows.map((l) => l.rule)).toEqual(["O8", "O8"]);
+  } finally { put(saved); }
 });
-test("the baked-in default is pinned to claude-opus-5-6, not an alias that can move", () => {
-  expect(DEFAULT_MODEL).toBe("claude-opus-5-6");
+test("a router that gives no model refuses a spawn nobody named a model for, and a caller's model still runs", () => {
+  process.env.TELEGRAM_ROUTE_MJS = ROUTE_FAIL;
+  expect(askRoute()).toBeNull();
+  expect(() => spawnSpec("p")).toThrow(/route\.mjs gave no model for kind telegram-run/);
+  const s = spawnSpec("p", undefined, undefined, "haiku");
+  expect(modelOf(s)).toBe(ROUTING_TABLE.alias.haiku);
+  expect(s.env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("haiku"));
+  expect(s.routeId).toBeUndefined();
 });
 test("buildPrompt reports the SPAWN cwd (sessionCwd) but keeps the Jira path on repoCwd (cwd) — the decoupling", () => {
   const p = buildPrompt("__chat__", { inbox:"i", outbox:"o", context:"c", cwd:"/himmel", sessionCwd:"/vault" });
@@ -187,15 +217,10 @@ test("buildPrompt sanctions non-destructive Jira ticket ops (followup — lifts 
   expect(p).toMatch(/do NOT use [`']?move/i);
   expect(p).toContain("project-create");
 });
-test("buildRunArgs modelOverride wins and ignores TELEGRAM_CLAUDE_MODEL", () => {
+test("spawnSpec: modelOverride wins and ignores TELEGRAM_CLAUDE_MODEL", () => {
   process.env.TELEGRAM_CLAUDE_MODEL = "claude-raw-anthropic-id";
-  const { cmd } = buildRunArgs("hi", undefined, "opus");
-  expect(cmd).toEqual(["claude", "--model", "opus", "hi"]);
-});
-
-test("buildRunArgs without override keeps resolveModel behavior", () => {
-  process.env.TELEGRAM_CLAUDE_MODEL = "sonnet";
-  expect(buildRunArgs("hi").cmd).toEqual(["claude", "--model", "sonnet", "hi"]);
+  expect(spawnSpec("hi", undefined, undefined, "opus").cmd).toEqual(["claude", "--model", ROUTED_MODEL, "hi"]);
+  expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record --caller-model opus");
 });
 
 test("sessionEnv strips HIMMEL_HOOK_INTEGRITY_BYPASS_OK", () => {
@@ -294,8 +319,8 @@ test("the valid effort names are the table's, minus the one that is not a CLI ef
   expect(laneEffort("opus", reg("turbo"), { efforts: ["low", "turbo"] })).toBe("turbo");
   expect(laneEffort("opus", reg("high"), { efforts: ["low"] })).toBeUndefined();
 });
-test("run.ts keeps no tier id or effort list of its own beyond the pass-through default", () => {
-  const text = readFileSync(join(REPO_ROOT, "scripts", "telegram", "run.ts"), "utf8").split("\n").filter((l) => !l.startsWith("export const DEFAULT_MODEL")).join("\n");
+test("run.ts keeps no tier id or effort list of its own", () => {
+  const text = readFileSync(join(REPO_ROOT, "scripts", "telegram", "run.ts"), "utf8");
   expect(text).not.toMatch(/claude-(opus|sonnet|haiku|fable)-\d/);
   expect(text).not.toMatch(/new Set\(\["low"/);
   expect(text).not.toMatch(/TIER_PIN/);
@@ -319,12 +344,13 @@ test("spawnSpec carries the lane's effort for a native dispatch", () => {
 });
 test("spawnSpec leaves the ambient effort alone when the lane sets none (control)", () => {
   const noEffort = { lanes: [{ id: "opus", class: "claude-tier" }] };
+  const noRouted = { model: ROUTED_MODEL, effort_sent: null };
   try {
     process.env.CLAUDE_CODE_EFFORT_LEVEL = "high";
-    expect(spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
+    expect(spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort, undefined, noRouted).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
     expect(spawnSpec("p", undefined, undefined, "some-other-model").env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
     delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
-    expect("CLAUDE_CODE_EFFORT_LEVEL" in spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort).env).toBe(false);
+    expect("CLAUDE_CODE_EFFORT_LEVEL" in spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort, undefined, noRouted).env).toBe(false);
   } finally { restoreEffort(); }
 });
 test("spawnSpec: a route's extraEnv effort wins over the lane's", () => {
@@ -397,7 +423,10 @@ test("a bridge run gets a session id and writes a launch record the digest reads
     expect(cmd).toEqual(["claude", "--session-id", sid, "--model", "claude-opus-5-5", "the prompt"]);
     writeLaunchRecord(sid, "claude-opus-5-5", cache);
     const line = readFileSync(join(cache, "launch-logs", "telegram-9163c0de.log"), "utf8");
-    expect(line).toMatch(new RegExp(`^headed-arm-worker: profile=telegram lane=native model=claude-opus-5-5 role=telegram session=telegram-9163c0de session_id=${sid} launched=\\S+\\n$`));
+    const head = `headed-arm-worker: profile=telegram lane=native model=claude-opus-5-5 role=telegram session=telegram-9163c0de session_id=${sid} launched=\\S+`;
+    expect(line).toMatch(new RegExp(`^${head}\\n$`));
+    writeLaunchRecord(sid, "claude-opus-5-5", cache, "0123456789ab", "medium");
+    expect(readFileSync(join(cache, "launch-logs", "telegram-9163c0de.log"), "utf8")).toMatch(new RegExp(`${head} route_id=0123456789ab asked_effort=medium\\n$`));
   } finally { rmSync(cache, { recursive: true, force: true }); }
 });
 test("runSession writes the launch record and passes --session-id to claude", async () => {
@@ -422,10 +451,32 @@ test("runSession writes the launch record and passes --session-id to claude", as
     const sid = argv[at + 1];
     expect(sid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     const line = readFileSync(join(cache, "launch-logs", `telegram-${sid.slice(0, 8)}.log`), "utf8");
-    expect(line).toMatch(new RegExp(`^headed-arm-worker: profile=telegram lane=native model=\\S+ role=telegram session=telegram-${sid.slice(0, 8)} session_id=${sid} launched=\\S+\\n$`));
+    expect(line).toMatch(new RegExp(`^headed-arm-worker: profile=telegram lane=native model=\\S+ role=telegram session=telegram-${sid.slice(0, 8)} session_id=${sid} launched=\\S+ route_id=${ROUTED.route_id} asked_effort=medium\\n$`));
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("runSession starts no claude when neither the caller nor the router names a model", async () => {
+  const dir = scratch("tg-runsession-noroute-");
+  const bin = join(dir, "bin");
+  const started = join(dir, "started");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\n: > "${started}"\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const saved = { PATH: process.env.PATH, HIMMELCTL_CACHE_DIR: process.env.HIMMELCTL_CACHE_DIR };
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  process.env.HIMMELCTL_CACHE_DIR = join(dir, "cache");
+  process.env.TELEGRAM_ROUTE_MJS = ROUTE_FAIL;
+  try {
+    const { runSession } = await import("./run");
+    const r = await runSession("hello", dir);
+    expect([r.code, r.capped, r.blocked, r.timedOut, r.pid]).toEqual([1, false, false, false, 0]);
+    expect(r.tail).toContain("route.mjs gave no model for kind telegram-run");
+    expect(existsSync(started)).toBe(false);
+    expect(existsSync(join(dir, "cache", "launch-logs"))).toBe(false);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
 test("runSession receives the BridgeSpawn argument and passes it through untouched", async () => {
@@ -453,7 +504,7 @@ test("runSession receives the BridgeSpawn argument and passes it through untouch
 });
 test("buildRunArgs and spawnSpec argv are unchanged: the session id is added at spawn only", () => {
   expect(spawnSpec("p").cmd).not.toContain("--session-id");
-  expect(buildRunArgs("p").cmd).not.toContain("--session-id");
+  expect(buildRunArgs("p", undefined, MODEL).cmd).not.toContain("--session-id");
 });
 
 const envelopeFixture = () => {
@@ -480,7 +531,7 @@ const envOf = (cmd: string[]) => JSON.parse(cmd[cmd.indexOf("--settings") + 1]);
 test("T16: a bridge spawn runs dontAsk with --setting-sources \"\" and the envelope as its only settings", () => {
   const f = envelopeFixture();
   try {
-    const { cmd } = buildRunArgs("p", "bypassPermissions", undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams });
+    const { cmd } = buildRunArgs("p", "bypassPermissions", MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams });
     expect(cmd[cmd.indexOf("--permission-mode") + 1]).toBe("dontAsk");
     expect(cmd[cmd.indexOf("--setting-sources") + 1]).toBe("");
     const s = envOf(cmd);
@@ -510,7 +561,7 @@ test("profiles: an unprofiled chat keeps today's tools; general adds web back; f
   try {
     const profiles = loadProfiles();
     const mcp = JSON.stringify({ mcpServers: { qmd: {} } });
-    const allowOf = (profile?: Profile) => envOf(buildRunArgs("p", undefined, undefined, undefined, mcp, { spawn: { ...DM, profile }, cwd: f.p("primary"), seams: f.seams }).cmd);
+    const allowOf = (profile?: Profile) => envOf(buildRunArgs("p", undefined, MODEL, undefined, mcp, { spawn: { ...DM, profile }, cwd: f.p("primary"), seams: f.seams }).cmd);
     const none = allowOf();
     expect(none.permissions.allow.slice(0, 7)).toEqual(["Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "mcp__qmd"]);
     expect(none.sandbox.autoAllowBashIfSandboxed).toBe(true);
@@ -539,9 +590,9 @@ const withErrLog = <T>(fn: () => T): { out: T; logged: string[] } => {
 };
 
 test("T19 (a): a legacy bridge chat spawns with the pre-5342 argv, byte for byte", () => {
-  const legacy = buildRunArgs("p", "bypassPermissions", undefined, "S", "C", { spawn: { ...DM, legacy: true }, cwd: "/nonexistent-vault" }).cmd;
-  expect(legacy).toEqual(["claude", "--model", DEFAULT_MODEL, "--permission-mode", "bypassPermissions", "--settings", "S", "--mcp-config", "C", "--strict-mcp-config", "p"]);
-  expect(legacy).toEqual(buildRunArgs("p", "bypassPermissions", undefined, "S", "C").cmd);
+  const legacy = buildRunArgs("p", "bypassPermissions", MODEL, "S", "C", { spawn: { ...DM, legacy: true }, cwd: "/nonexistent-vault" }).cmd;
+  expect(legacy).toEqual(["claude", "--model", MODEL, "--permission-mode", "bypassPermissions", "--settings", "S", "--mcp-config", "C", "--strict-mcp-config", "p"]);
+  expect(legacy).toEqual(buildRunArgs("p", "bypassPermissions", MODEL, "S", "C").cmd);
 });
 
 test("T19 (b): an unlisted bridge chat gets the envelope", () => {
@@ -551,7 +602,7 @@ test("T19 (b): an unlisted bridge chat gets the envelope", () => {
   expect(isLegacyBridgeChat(111, d)).toBe(true);
   const f = envelopeFixture();
   try {
-    const { cmd } = buildRunArgs("p", "bypassPermissions", undefined, undefined, undefined, { spawn: { ...DM, legacy: false }, cwd: f.p("vault"), seams: f.seams });
+    const { cmd } = buildRunArgs("p", "bypassPermissions", MODEL, undefined, undefined, { spawn: { ...DM, legacy: false }, cwd: f.p("vault"), seams: f.seams });
     expect(cmd[cmd.indexOf("--permission-mode") + 1]).toBe("dontAsk");
     expect(cmd[cmd.indexOf("--setting-sources") + 1]).toBe("");
     expect(envOf(cmd).sandbox.enabled).toBe(true);
@@ -603,9 +654,9 @@ test("T16: a broad allow planted in the user and project settings does not widen
     writeFileSync(f.p("home/.claude/settings.json"), JSON.stringify(broad));
     writeFileSync(f.p("vault/.claude/settings.json"), JSON.stringify(broad));
     const clean = envelopeFixture();
-    const base = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: clean.p("vault"), seams: clean.seams }).cmd);
+    const base = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: clean.p("vault"), seams: clean.seams }).cmd);
     clean.cleanup();
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
     expect(s.permissions.allow.length).toBe(base.permissions.allow.length);
     for (const r of ["Write(**)", "Bash(*)", "Edit(//**)"]) expect(s.permissions.allow).not.toContain(r);
     expect(s.permissions.additionalDirectories).toBeUndefined();
@@ -631,13 +682,13 @@ test("T16: a managed scope that would widen the envelope refuses the spawn; a na
     const f = envelopeFixture();
     try {
       writeFileSync(f.p("managed/managed-settings.json"), JSON.stringify(managed));
-      expect(() => buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }), label).toThrow(/managed scope .* widen/);
+      expect(() => buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }), label).toThrow(/managed scope .* widen/);
     } finally { f.cleanup(); }
   }
   const f = envelopeFixture();
   try {
     writeFileSync(f.p("managed/managed-settings.json"), JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] }, sandbox: { enabled: true } }));
-    expect(() => buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).not.toThrow();
+    expect(() => buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).not.toThrow();
   } finally { f.cleanup(); }
 });
 
@@ -646,7 +697,7 @@ test("T16: a settings input carrying sandbox or permissions keys is merged, with
   try {
     const input = JSON.stringify({ enabledPlugins: { "x@y": true }, permissions: { allow: ["Bash(*)"], deny: ["Read(//secret/**)"], additionalDirectories: ["/"], defaultMode: "bypassPermissions" },
       sandbox: { enabled: false, excludedCommands: ["python3"], filesystem: { allowWrite: ["/"] } } });
-    const s = envOf(buildRunArgs("p", undefined, undefined, input, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, input, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
     expect(s.enabledPlugins).toEqual({ "x@y": true });
     expect(s.permissions.deny).toContain("Read(//secret/**)");
     expect(s.permissions.allow).not.toContain("Bash(*)");
@@ -663,7 +714,7 @@ test("T16 (R7-6): the excluded commands are arm-resume.sh and jira create, one a
   try {
     const arm = `bash ${f.p("primary")}/scripts/handover/arm-resume.sh`;
     const jira = `node ${f.p("primary")}/scripts/jira/dist/index.js`;
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
     expect(s.sandbox.excludedCommands).toEqual([`${arm} *`, `${jira} create *`]);
     expect(s.permissions.allow.filter((r: string) => r.includes("arm-resume.sh"))).toEqual([`Bash(${arm}:*)`]);
     expect(s.permissions.allow.filter((r: string) => r.includes("index.js"))).toEqual([`Bash(${jira} create:*)`]);
@@ -671,7 +722,7 @@ test("T16 (R7-6): the excluded commands are arm-resume.sh and jira create, one a
     expect(s.sandbox.filesystem.allowWrite).not.toContain(f.p("handovers/u/himmel/release/v9"));
     mkdirSync(f.p("bridge/sessions/group_-5"));
     for (const spawn of [{ ...DM, releaseWrite: false }, { ...DM, session: "group_-5", chat: -5, releaseWrite: false }]) {
-      const u = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn, cwd: f.p("vault"), seams: f.seams }).cmd);
+      const u = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn, cwd: f.p("vault"), seams: f.seams }).cmd);
       expect(u.sandbox.excludedCommands).toEqual([]);
       expect(JSON.stringify(u.permissions.allow)).not.toContain("arm-resume.sh");
       expect(JSON.stringify(u.permissions.allow)).not.toContain("index.js");
@@ -683,7 +734,7 @@ test("T16 (R7-6): the excluded commands are arm-resume.sh and jira create, one a
 test("T16 (judge item c): a routed spawn gets no release folder and no arm exclusion even when the poller granted the write", () => {
   const f = envelopeFixture();
   try {
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: { ...DM, routed: true }, cwd: f.p("primary"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: { ...DM, routed: true }, cwd: f.p("primary"), seams: f.seams }).cmd);
     expect(s.sandbox.filesystem.allowWrite).not.toContain(f.p("handovers/u/himmel/release/v9"));
     expect(s.sandbox.excludedCommands).toEqual([]);
     expect(s.sandbox.filesystem.allowWrite).not.toContain(f.p("vault/Inbox"));
@@ -694,7 +745,7 @@ test("T16: a symlinked root refuses the spawn", () => {
   const f = envelopeFixture();
   try {
     symlinkSync(f.p("vault"), f.p("vault-link"));
-    expect(() => buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault-link"), seams: f.seams })).toThrow(/symlink/);
+    expect(() => buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault-link"), seams: f.seams })).toThrow(/symlink/);
   } finally { f.cleanup(); }
 });
 
@@ -704,7 +755,7 @@ test("T16: with no seam, the sandbox's one Jira domain is the host of the real J
   try {
     process.env.JIRA_BASE_URL = "https://site.example.net";
     const { jiraHost: _drop, ...seams } = f.seams;
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams }).cmd);
     expect(s.sandbox.network.allowedDomains).toEqual(["site.example.net", "github.com", "api.github.com"]);
   } finally {
     if (saved === undefined) delete process.env.JIRA_BASE_URL; else process.env.JIRA_BASE_URL = saved;
@@ -729,7 +780,7 @@ test("T16 (lockout): with the key unset, a luna-shaped chat keeps its filing pat
     const seams = { ...f.seams, handoverRoot: f.p("vault/handovers") };
     for (const spawn of [DM, { ...DM, session: "group_-5", chat: -5, releaseWrite: false }]) {
       mkdirSync(f.p("bridge/sessions", spawn.session), { recursive: true });
-      const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn, cwd: f.p("vault"), seams }).cmd);
+      const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn, cwd: f.p("vault"), seams }).cmd);
       for (const w of ["vault/Clippings/c.md", "vault/30-Resources/Tech/r.md", "vault/log.md"]) {
         expect(editable(s, f.p(w)), `${spawn.session} Edit ${w}`).toBe(true);
         expect(bashWritable(s, f.p(w)), `${spawn.session} Bash ${w}`).toBe(true);
@@ -749,7 +800,7 @@ test("T16 (lockout): a salus-shaped group (its own vault and git dir, another la
     for (const d of ["salus/00-Sources", "salus/.claude", "bridge/sessions/group_-7"]) mkdirSync(f.p(d), { recursive: true });
     writeFileSync(f.p("salus/_STATUS.md"), "");
     spawnSync(["git", "init", "-q", f.p("salus")]);
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: { session: "group_-7", chat: -7, routed: false, releaseWrite: false }, cwd: f.p("salus"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: { session: "group_-7", chat: -7, routed: false, releaseWrite: false }, cwd: f.p("salus"), seams: f.seams }).cmd);
     for (const w of ["salus/00-Sources/s.md", "salus/_STATUS.md"]) {
       expect(editable(s, f.p(w)), `Edit ${w}`).toBe(true);
       expect(bashWritable(s, f.p(w)), `Bash ${w}`).toBe(true);
@@ -764,7 +815,7 @@ test("T16 (lockout): a salus-shaped group (its own vault and git dir, another la
 test("T16 (lockout): a vault folder is editable, not shadowed by a deny on the vault itself", () => {
   const f = envelopeFixture();
   try {
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
     expect(editable(s, f.p("vault/Inbox/n.md"))).toBe(true);
   } finally { f.cleanup(); }
 });
@@ -777,7 +828,7 @@ test("T16 (judge Jj9849a): a link planted in the session's own folder is not wri
   try {
     const own = f.p("bridge/sessions/__chat__");
     for (const name of POLLER_OWNED) symlinkSync(f.p("himmel/config.json"), join(own, name));
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
     for (const name of POLLER_OWNED) {
       expect(editable(s, join(own, name)), `Edit ${name}`).toBe(false);
       expect(bashWritable(s, join(own, name)), `Bash ${name}`).toBe(false);
@@ -794,7 +845,7 @@ test("T16 (judge Jj9849a): a linked outbox or context refuses the spawn instead 
     const f = envelopeFixture();
     try {
       symlinkSync(f.p("himmel/config.json"), f.p("bridge/sessions/__chat__", name));
-      expect(() => buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }), name).toThrow(/plain file/);
+      expect(() => buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }), name).toThrow(/plain file/);
       expect(readFileSync(f.p("himmel/config.json"), "utf8")).toBe("{}");
     } finally { f.cleanup(); }
   }
@@ -806,7 +857,7 @@ test("T16 (judge Jj9849a): a ticket session stamped with the operator's chat can
     const own = f.p("bridge/sessions/ACME-1");
     mkdirSync(own, { recursive: true });
     for (const name of ["inbox.jsonl", "inbox.jsonl.consumed", "inbox.pending.jsonl"]) writeFileSync(join(own, name), "");
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: { session: "ACME-1", chat: 12345, routed: false, releaseWrite: false }, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: { session: "ACME-1", chat: 12345, routed: false, releaseWrite: false }, cwd: f.p("vault"), seams: f.seams }).cmd);
     for (const name of ["inbox.jsonl", "inbox.jsonl.consumed", "inbox.pending.jsonl"]) {
       expect(editable(s, join(own, name)), `Edit ${name}`).toBe(false);
       expect(bashWritable(s, join(own, name)), `Bash ${name}`).toBe(false);
@@ -819,7 +870,7 @@ test("T16 (R7-1, R7-7): an unset bridgeVaultRoots makes the whole vault the writ
   try {
     for (const conf of [{}, { telegram: { bridgeVaultRoots: null } }]) {
       writeFileSync(f.p("himmel/config.json"), JSON.stringify(conf));
-      const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+      const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
       expect(s.sandbox.filesystem.allowWrite).toContain(f.p("vault"));
       expect(s.sandbox.filesystem.denyWrite).not.toContain(f.p("vault"));
       expect(s.permissions.allow).toContain(`Edit(/${f.p("vault")}/**)`);
@@ -827,7 +878,7 @@ test("T16 (R7-1, R7-7): an unset bridgeVaultRoots makes the whole vault the writ
     }
     for (const set of [["Inbox"], { [f.p("vault")]: ["Inbox"] }, {}]) {
       writeFileSync(f.p("himmel/config.json"), JSON.stringify({ telegram: { bridgeVaultRoots: set } }));
-      expect(() => buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).toThrow(/allow-inside-deny, which this sandbox does not honour/);
+      expect(() => buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).toThrow(/allow-inside-deny, which this sandbox does not honour/);
     }
   } finally { f.cleanup(); }
 });
@@ -836,7 +887,7 @@ test("T16 (R7-2): the vault's hooks and config are refused, and a git commit in 
   const f = envelopeFixture();
   try {
     writeFileSync(f.p("himmel/config.json"), "{}");
-    const s = envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
+    const s = envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams }).cmd);
     for (const d of ["vault/.git/hooks/pre-commit", "vault/.git/config", "vault/.git/info/exclude", "vault/.git/modules/m/config", "vault/.gitattributes", "vault/.gitmodules"]) {
       expect(editable(s, f.p(d)), `Edit ${d}`).toBe(false);
       expect(bashWritable(s, f.p(d)), `Bash ${d}`).toBe(false);
@@ -865,7 +916,7 @@ test("T16 (R7-4): bridgeEgress gives extra hosts to the chat it names and to no 
   try {
     const domains = (chat: number, session: string) => {
       mkdirSync(f.p("bridge/sessions", session), { recursive: true });
-      return envOf(buildRunArgs("p", undefined, undefined, undefined, undefined, { spawn: { session, chat, routed: false, releaseWrite: false }, cwd: f.p("vault"), seams: f.seams }).cmd).sandbox.network.allowedDomains;
+      return envOf(buildRunArgs("p", undefined, MODEL, undefined, undefined, { spawn: { session, chat, routed: false, releaseWrite: false }, cwd: f.p("vault"), seams: f.seams }).cmd).sandbox.network.allowedDomains;
     };
     const base = ["example.atlassian.net", "github.com", "api.github.com"];
     writeFileSync(f.p("himmel/config.json"), "{}");
@@ -908,7 +959,7 @@ test("a fresh bridge root without outgoing/ gets it created 0700 and the envelop
   const f = envelopeFixture();
   try {
     rmSync(f.p("bridge/outgoing"), { recursive: true });
-    const { cmd } = buildRunArgs("p", "bypassPermissions", undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams });
+    const { cmd } = buildRunArgs("p", "bypassPermissions", MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams });
     expect(envOf(cmd).sandbox.filesystem.allowWrite).toContain(join(realpathSync(f.t), "bridge/outgoing"));
     const st = lstatSync(f.p("bridge/outgoing"));
     expect(st.isDirectory()).toBe(true);
@@ -922,7 +973,7 @@ test("an outgoing symlink is refused, never followed or replaced", () => {
     rmSync(f.p("bridge/outgoing"), { recursive: true });
     mkdirSync(f.p("elsewhere"));
     symlinkSync(f.p("elsewhere"), f.p("bridge/outgoing"));
-    expect(() => buildRunArgs("p", "bypassPermissions", undefined, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).toThrow(/symlink/);
+    expect(() => buildRunArgs("p", "bypassPermissions", MODEL, undefined, undefined, { spawn: DM, cwd: f.p("vault"), seams: f.seams })).toThrow(/symlink/);
     expect(lstatSync(f.p("bridge/outgoing")).isSymbolicLink()).toBe(true);
   } finally { f.cleanup(); }
 });
