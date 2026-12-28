@@ -15,6 +15,7 @@ echo "$*" >> "$STUB_DIR/calls"
 case "$1 $2" in
   "thread start")
       if [ -f "$STUB_DIR/no-start" ]; then echo "error: no server"; exit 3; fi
+      case "$*" in *" --provider "*" --model "*) ;; *) echo "Pass modelSelection: the project has no default model."; exit 1 ;; esac
       echo "thr-1" ;;
   "thread settle") [ ! -f "$STUB_DIR/no-settle" ] ;;
   "thread show")

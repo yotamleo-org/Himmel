@@ -18,7 +18,7 @@ run_id() { jq -r '.thread.latestRunId // ""' <<<"$1"; }
 sha_of() { sha256sum | cut -d' ' -f1; }
 newest_user_text() { jq -j '[.messages[] | select(.role == "user")] | last | .text // error("no user message")' <<<"$1"; }
 
-STARTED="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" 2>&1)" || { rc=$?; printf '%s\n' "$STARTED" >&2; fail "thread start exited $rc"; }
+STARTED="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" --provider claudeAgent --model claude-haiku-5-5 2>&1)" || { rc=$?; printf '%s\n' "$STARTED" >&2; fail "thread start exited $rc"; }
 ID="$(tail -n 1 <<<"$STARTED")"
 [ -n "$ID" ] || fail "no thread id from thread start"
 settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || echo "thread $ID was not settled" >&2; }
