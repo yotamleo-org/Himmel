@@ -19,6 +19,7 @@ kpl=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tracker-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
+export HIMMEL_QUOTA_DIR="$W/quota"
 export TICK_STATE_DIR="$W/tick-state"
 fails=0
 printf '#!/bin/sh\nexit 1\n' > "$W/nojira"

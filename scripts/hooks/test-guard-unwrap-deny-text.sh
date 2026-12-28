@@ -145,5 +145,26 @@ run "$BRS" "$R1" READ_SECRETS_OK=1
 want_rc "N5 READ_SECRETS_OK" 2
 first_is "N5 READ_SECRETS_OK" "$L1"
 
+flat() { bash -c '. "$1" || exit 1; _gu_flatten_params "$2"; printf "%s|" "$GU_FLAT"' _ "$HERE/lib/guard-unwrap.sh" "$1"; }
+want_flat() {
+  local got
+  got=$(flat "$2")
+  if [ "$got" = "$3|" ]; then ok; else no "flatten $1: got $(printf %q "$got")"; fi
+}
+want_flat "two expansions" 'a ${b} c ${d:-e} f' 'a ${GU} c ${GU} f'
+want_flat "no brace" 'echo $a' 'echo $a'
+want_flat "stray braces" '} a { b } ${c' '} a { b } ${c'
+want_flat "nested" '${a:-${b}} z' '${GU}} z'
+want_flat "over two lines" $'x ${a\nb}\ny\n' $'x ${GU}\ny\n'
+want_flat "ends in a brace" 'x ${a}' 'x ${GU}'
+
+many='true'
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do many="$many"' ${x}'; done
+for _ in 1 2 3 4 5 6 7 8 9 10 11; do many="$many $many"; done
+start=$SECONDS
+printf '%s' "$many" | bash -c '. "$1" || exit 1; s=$(cat); _gu_flatten_params "$s"; [ "${#GU_FLAT}" -gt "${#s}" ]' _ "$HERE/lib/guard-unwrap.sh" \
+  || no "flatten many expansions: not flattened"
+if [ $((SECONDS - start)) -lt 15 ]; then ok; else no "flatten many expansions: took $((SECONDS - start))s"; fi
+
 echo "guard-unwrap-deny-text: $pass passed, $fail failed"
 [ "$fail" = 0 ]
