@@ -60,6 +60,7 @@ printf '#!/usr/bin/env bash\necho ok-suite\n' >"$wt/test-ok.sh"
 (cd "$wt" && git init -q . && git add . && git -c user.name=t -c user.email=t@localhost commit -qm base &&
     git checkout -qb "feat/himmel-$ticket-test" && git remote add origin https://github.com/example/project &&
     git update-ref refs/remotes/origin/main HEAD) || fail setup-repo
+{ pool_public "$case_dir/bin" && pool_publishes "$case_dir/bin" "$wt"; } || fail setup-cli
 
 run() {
     env -i PATH="$case_dir/bin:$PATH" HOME="$home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \

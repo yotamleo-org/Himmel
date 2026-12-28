@@ -32,6 +32,8 @@ die() { local rc="$1"; shift; log "$*"; exit "$rc"; }
 
 refusal="$(boat_env_refusal)" && die 2 "refused environment variable $refusal"
 [ "$#" -eq 0 ] || ! boat_key_shaped "$@" || die 2 "refused key-shaped argument"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+SEND_HEAD=""
 
 TEST=0
 [ "${HIMMEL_BOAT_TEST:-}" = 1 ] && TEST=1
@@ -658,9 +660,15 @@ send_files() {
     local id="$1" wt="$2" list="$3" w="$SCRATCH/sync.$1" st
     [ -s "$list" ] || return 0
     mkdir -p "$list.stage" || return 1
-    tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
-    st=("${PIPESTATUS[@]}")
-    if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    if [ -n "$SEND_HEAD" ]; then
+        GIT_INDEX_FILE="$list.index" git -C "$wt" read-tree "$SEND_HEAD" &&
+            GIT_INDEX_FILE="$list.index" git -C "$wt" checkout-index --prefix="$list.stage/" -z --stdin <"$list" ||
+            { log "cannot stage the committed files"; return 1; }
+    else
+        tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
+        st=("${PIPESTATUS[@]}")
+        if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    fi
     may_send || return 1
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
@@ -846,9 +854,11 @@ boat_allows() {
         else
             [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head
         fi && published_head "$repo" "$head" || { log "boat refused: vm.places keeps unpublished commits off Boat"; return 1; }
+        [ -z "$WT" ] || SEND_HEAD=$head
     fi
     if grep -qx internal <<<"$never"; then
-        branch="$(git -C "$repo" symbolic-ref --short HEAD)" &&
+        { [ -n "$WT" ] || { [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head; }; } &&
+            branch="$(git -C "$repo" symbolic-ref --short HEAD)" &&
             texts="$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --)" &&
             changes="$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)')" &&
             ! internal_marked "$branch $texts $changes" || { log "boat refused: vm.places keeps internal changes off Boat"; return 1; }
@@ -862,7 +872,7 @@ instabox_policy() {
     dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || return 1
     lane_config_trusted "$dir/boat-fallback.sh" && lane_config_trusted "$dir/stay-on-boat" || return 1
     list=$(tr '\000 ' 'x\n' <"$dir/stay-on-boat") && [[ "$list" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || return 1
-    base=$(git -C "$repo" merge-base origin/main "$head") &&
+    base=$(git -C "$repo" merge-base "$main" "$head") &&
         changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || return 1
     [[ "$changed" != *'"'* ]] || return 1
     env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" \
@@ -901,16 +911,20 @@ nothing_hidden() {
     list="$(git -C "$1" ls-files -v)" && ! grep -q '^[a-zS] ' <<<"$list"
 }
 
-published_head() {
-    local url refs known left
-    url="$(git -C "$1" remote get-url origin)" || return 1
-    case "$url" in
-        git@github.com:*) url="https://github.com/${url#git@github.com:}" ;;
-        ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
+public_refs() (
+    from="$(git -C "$1" remote get-url origin)" || return 1
+    case "$from" in
+        git@github.com:*) from="https://github.com/${from#git@github.com:}" ;;
+        ssh://git@github.com/*) from="https://github.com/${from#ssh://git@github.com/}" ;;
     esac
-    [[ "$url" == https://* ]] || return 1
-    refs="$(cd "$SCRATCH" && env -i PATH="$PATH" HOME="$SCRATCH" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
-        GIT_CEILING_DIRECTORIES="${SCRATCH%/*}" GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git ls-remote "$url" 2>/dev/null)" || return 1
+    [[ "$from" =~ ^https://[^/@]+/ ]] && cd "$SCRATCH" || return 1
+    env -i PATH="$PATH" HOME="$SCRATCH" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CEILING_DIRECTORIES="${SCRATCH%/*}" \
+        GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git ls-remote "$from" 2>/dev/null
+)
+
+published_head() {
+    local refs known left
+    refs="$(public_refs "$1")" || return 1
     known="$(cut -f 1 <<<"$refs" | git -C "$1" cat-file --batch-check='%(objectname) %(objecttype)' |
         sed -nE 's/^([0-9a-f]{40}) (commit|tag)$/^\1/p')" && [ -n "$known" ] || return 1
     left="$(printf '%s\n' "$2" "$known" | git -C "$1" rev-list --stdin -n 1)" && [ -z "$left" ]
@@ -937,7 +951,7 @@ instabox_payload() {
 }
 
 instabox_eligible() {
-    local repo="${WT:-.}" origin texts barred branch changes aliases
+    local repo="${WT:-.}" origin texts barred branch changes aliases main
     local GIT_NO_REPLACE_OBJECTS=1
     export GIT_NO_REPLACE_OBJECTS
     [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
@@ -956,7 +970,11 @@ instabox_eligible() {
             { log "instabox refused: payload does not name HEAD"; return 1; }
         [ ! -e "$SCRATCH/payload/models.tar" ] || { log "instabox refused: the payload holds files that stay on Boat"; return 1; }
     fi
-    texts=$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
+    main=$(public_refs "$repo" | awk '$2 == "HEAD" { print $1 }') && [[ "$main" =~ ^[0-9a-f]{40}$ ]] &&
+        { git -C "$repo" cat-file -e "$main^{commit}" 2>/dev/null ||
+            git -C "$repo" fetch -q --no-tags --no-write-fetch-head "$url" "$main" >/dev/null 2>&1; } ||
+        { log "instabox refused: cannot read the public main"; return 1; }
+    texts=$(git -C "$repo" log --format=%B "$main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
         barred=$(bash "$HERE/../google/google-pool.sh" never-boat </dev/null 2>/dev/null) && [ -n "$barred" ] ||
         { log "instabox refused: cannot check barred tickets"; return 1; }
     aliases=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
@@ -966,7 +984,7 @@ instabox_eligible() {
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
         if [ -n "$WT" ]; then
-            changes=$(git -C "$repo" merge-base origin/main "$head") && ! instabox_fenced_change "$changes" ||
+            changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
                 { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
             SEND_TREE=1
         fi
@@ -980,7 +998,7 @@ instabox_eligible() {
     grep -Fx -f "$SCRATCH/barred" "$SCRATCH/numbers" >/dev/null
     [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
     instabox_policy >/dev/null 2>&1 || { log "instabox refused: shared guard policy or barred list denied the change or is unavailable"; return 1; }
-    git -C "$repo" show origin/main:.gitleaks.toml >"$SCRATCH/rules.toml" 2>/dev/null &&
+    git -C "$repo" show "$main:.gitleaks.toml" >"$SCRATCH/rules.toml" 2>/dev/null &&
         printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" >/dev/null 2>&1 &&
         instabox_scan_tree >/dev/null 2>&1 ||
         { log "instabox refused: gitleaks hit or scan failed"; return 1; }
@@ -1035,6 +1053,8 @@ cmd_run() {
         "instabox boat") offer_instabox "$@" || { may_use && tidy; } ;;
         *) tidy ;;
     esac
+    local before=""
+    [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
     while [ -z "$INSTA_ID" ]; do
         lease "$WT"
         rc=$?
@@ -1074,7 +1094,8 @@ cmd_run() {
         if [ -n "$WT" ]; then
             local changes
             head=$(git -C "$WT" rev-parse HEAD)
-            changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] || head=unknown
+            [ "$head" = "$before" ] && nothing_hidden "$WT" &&
+                changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] || head=unknown
         else head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null); fi
         [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
     fi
@@ -1120,9 +1141,9 @@ cmd_fanout() {
     read_places
     boat_listed
     worktree_root
-    [ "$PLACED" = 0 ] || boat_allows || exit 125
     may_use
     setup
+    [ "$PLACED" = 0 ] || boat_allows || exit 125
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
         case "$suite" in '' | '#'*) continue ;; esac

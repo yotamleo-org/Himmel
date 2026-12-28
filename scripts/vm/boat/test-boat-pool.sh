@@ -2404,8 +2404,10 @@ SH
     GIT_INDEX_FILE="$CASE/other.index" git -C "$WT" read-tree "$head" || exit 1
     cp "$CASE/other.index" "$CASE/other.kept"
     EXTRA_ENV="GIT_INDEX_FILE=$CASE/other.index"
-    run --pool alone -- true
+    (cd "$WT" && payload --pool alone -- bash keeper.sh && exit "$rc")
+    rc=$?
     EXTRA_ENV=""
+    check "a caller's index file: the upload runs" said "provider=instabox"
     check "a caller's index file is left alone" cmp -s "$CASE/other.index" "$CASE/other.kept"
     : >"$F/second"
     run --pool alone -- true

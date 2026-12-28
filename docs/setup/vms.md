@@ -161,6 +161,11 @@ without a login, has it; a local note of an earlier fetch does not count. With
 `unpublished` forbidden, Boat also refuses a worktree with a file marked
 `assume-unchanged` or `skip-worktree`. Internal work is what has `INTERNAL` in a
 branch name or commit message.
+An `origin` address with a login in it publishes nothing. With `unpublished`
+forbidden, Boat is sent the committed files, not the files as they lie in the
+worktree. For InstaBox the public repository's main is read at that moment, and
+fetched if this clone lacks it: changed files, commit messages and scan rules are
+taken against it.
 
 With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the

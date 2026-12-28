@@ -52,6 +52,7 @@ cp .gitleaks.toml "$wt/" || fail setup-repo
 echo alpha >"$wt/a.txt"
 { (cd "$wt" && git init -q .) && git_t add . && git_t commit -qm base && git_t checkout -qb "feat/himmel-$ticket-test" &&
     git_t remote add origin https://github.com/example/project && git_t update-ref refs/remotes/origin/main HEAD; } || fail setup-repo
+{ pool_public "$case_dir/bin" && pool_publishes "$case_dir/bin" "$wt"; } || fail setup-cli
 
 run() {
     env -i PATH="$case_dir/bin:$PATH" HOME="$home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \
@@ -82,6 +83,7 @@ run "a secret with the branch's own ignore list"
 grep -q gitleaks "$case_dir/err" || fail scan-not-named
 
 { git_t rm -q key.txt .gitleaksignore && git_t commit -qm clean && git_t update-ref refs/remotes/origin/main HEAD; } || fail setup-repo
+pool_publishes "$case_dir/bin" "$wt" || fail setup-cli
 touch "$fake/signal"
 run "a signal while the machine is starting"
 [ "$rc" != 0 ] && [ "$made" = 2 ] && [ "$removed" = 2 ] || fail machine-left-behind
