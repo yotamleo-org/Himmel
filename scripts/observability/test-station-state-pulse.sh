@@ -659,11 +659,11 @@ contains "46 the board's tick is told to start no scan it could not finish" "$ca
 
 fresh; out="$(PULSE_REPO="$W/nj" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 contains "47 a project key that cannot be looked up fails the spool step" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":1'
-contains "47 and names the lookup" "$out" "cannot look up the project key"
+contains "47 and names the lookup" "$(cat "$H/owe_spool.json" 2>/dev/null)" "cannot look up the project key"
 lacks "47 and reads no owed events" "$calls" "owed "
 fresh; HANDOVER_DIR="$W/no-such-handovers" run_pulse
 contains "48 a handover folder that cannot be looked up fails the spool step" "$(cat "$H/owe_spool.json" 2>/dev/null)" '"last_rc":1'
-contains "48 and names the lookup" "$out" "cannot look up the handover folder"
+contains "48 and names the lookup" "$(cat "$H/owe_spool.json" 2>/dev/null)" "cannot look up the handover folder"
 lacks "48 and reads no owed events" "$calls" "owed "
 
 mkdir -p "$PULSE_STATE_DIR/usage/.lock"

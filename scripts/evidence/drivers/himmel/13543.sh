@@ -26,6 +26,6 @@ usage="$(cat "$w/state/health/usage.json" 2>/dev/null)"
 printf 'pulse rc=%s\n%s\nowe_spool: %s\nusage: %s\n' "$rc" "$out" "$spool" "$usage"
 
 case "$spool" in *'"last_rc":1'*) ;; *) echo "EVIDENCE-CLAIM fails: a handover folder that cannot be looked up is not a failure"; exit 1 ;; esac
-case "$out" in *"cannot look up the handover folder"*) ;; *) echo "EVIDENCE-CLAIM fails: the failed lookup is not named"; exit 1 ;; esac
+case "$spool" in *"cannot look up the handover folder"*) ;; *) echo "EVIDENCE-CLAIM fails: the failed lookup is not named"; exit 1 ;; esac
 case "$usage" in *'"note":"skipped:store-locked"'*) ;; *) echo "EVIDENCE-CLAIM fails: the skip has no reason"; exit 1 ;; esac
 echo "EVIDENCE-CLAIM holds"
