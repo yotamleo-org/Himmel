@@ -46,9 +46,11 @@ run "one more of a listed rule is red" 1 "NEW  a.py F401: 3 found, 2 listed"
 findings a.py:F401 a.py:F401 b.py:B006 > "$tmp/findings.json"
 run "a finding in an unlisted file is red" 1 "NEW  b.py B006"
 findings a.py:F401 > "$tmp/findings.json"
-run "a line asking for too many is red" 1 "STALE a.py F401: 1 found"
+run "a line asking for too many is a warning that names the refresh" 0 "STALE a.py F401: 1 found, 2 listed: refresh with: bash scripts/lint/check-ruff.sh --write-baseline"
 findings > "$tmp/findings.json"
-run "a line with no finding is red" 1 "STALE a.py F401: none found"
+run "a line with no finding is a warning that names the refresh" 0 "STALE a.py F401: none found: refresh with: bash scripts/lint/check-ruff.sh --write-baseline"
+findings b.py:B006 > "$tmp/findings.json"
+run "a new finding beside a stale line is red" 1 "NEW  b.py B006"
 STUB_RC=2 run "a ruff that fails is not a pass" 2 "did not run"
 
 findings b.py:B006 a.py:F401 b.py:B006 > "$tmp/findings.json"
@@ -83,6 +85,11 @@ unwritten() {
 (cd "$repo" && trap '' XFSZ && ulimit -f 0 && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline >/dev/null 2>&1)
 rc=$?
 unwritten "a baseline that cannot be written stays as it was"
+findings > "$tmp/findings.json"
+(cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline >/dev/null 2>&1)
+rc=$?
+unwritten "a refresh that found nothing does not empty the baseline"
+findings a.py:F401 > "$tmp/findings.json"
 mkdir "$tmp/bin" || exit 1
 printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/sort"
 chmod +x "$tmp/bin/sort"

@@ -22,6 +22,7 @@ now=$(printf '%s\n' "$now" | awk -F'\t' -v OFS='\t' 'NF == 2 { n[$1 OFS $2]++ } 
 }
 
 if [ "${1:-}" = --write-baseline ]; then
+    [ -n "$now" ] || [ ! -s "$baseline" ] || { echo "check-ruff: nothing found, the baseline is not emptied: delete $baseline first" >&2; exit 2; }
     { printf '%s' "${now:+$now$'\n'}" > "$baseline.new" && mv "$baseline.new" "$baseline"; } || {
         rm -f "$baseline.new"
         echo "check-ruff: the baseline was not written" >&2
@@ -31,7 +32,7 @@ if [ "${1:-}" = --write-baseline ]; then
 fi
 
 [ -f "$baseline" ] || { echo "check-ruff: $baseline is missing" >&2; exit 2; }
-printf '%s\n' "$now" | awk -F'\t' '
+printf '%s\n' "$now" | awk -F'\t' -v refresh='refresh with: bash scripts/lint/check-ruff.sh --write-baseline' '
     FILENAME != "-" {
         if (NF != 3 || $3 !~ /^[1-9][0-9]*$/ || ($1 FS $2) in base) { printf "BAD  baseline line %d\n", FNR; broken = 1 }
         base[$1 FS $2] = $3
@@ -40,11 +41,11 @@ printf '%s\n' "$now" | awk -F'\t' '
     NF == 3 {
         seen[$1 FS $2] = 1
         if ($3 + 0 > base[$1 FS $2] + 0) { printf "NEW  %s %s: %d found, %d listed\n", $1, $2, $3, base[$1 FS $2]; bad = 1 }
-        else if ($3 + 0 < base[$1 FS $2] + 0) { printf "STALE %s %s: %d found, %d listed: lower the line\n", $1, $2, $3, base[$1 FS $2]; bad = 1 }
+        else if ($3 + 0 < base[$1 FS $2] + 0) { printf "STALE %s %s: %d found, %d listed: %s\n", $1, $2, $3, base[$1 FS $2], refresh }
     }
     END {
         if (broken) exit 2
-        for (k in base) if (!(k in seen)) { split(k, p, FS); printf "STALE %s %s: none found: remove the line\n", p[1], p[2]; bad = 1 }
+        for (k in base) if (!(k in seen)) { split(k, p, FS); printf "STALE %s %s: none found: %s\n", p[1], p[2], refresh }
         exit bad
     }' "$baseline" -
 rc=$?
