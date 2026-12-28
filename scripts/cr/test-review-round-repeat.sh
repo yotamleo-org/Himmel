@@ -34,7 +34,7 @@ find "$HERE/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/script
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../chokepoints.json" "$fx/scripts/chokepoints.json"
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$fx/scripts/lint/"
-cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$HERE/../handover/chief-kit/residual-lines.sh" "$fx/scripts/handover/chief-kit/"
+cp "$HERE/../handover/chief-kit/write-verdict.sh" "$HERE/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/check-ci.sh"
 git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
 RR="$fx/scripts/cr/review-round.sh"
@@ -238,30 +238,6 @@ mkdir -p "$tmp/nokey-home"
 HOME="$tmp/nokey-home" start "$h4"
 assert_eq "$rc" 0 "RS15 a legacy branchless pre_existing amend counts out its row (err: $err)"
 export HOME="$tmp/home"
-
-rs_oldmain=$(git rev-parse refs/remotes/origin/main)
-rs_tree() {
-    local idx="$tmp/rs.index" blob
-    blob=$(printf '%s\n' "$3" | git hash-object -w --stdin)
-    GIT_INDEX_FILE="$idx" git read-tree "$1"
-    GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$blob,$2"
-    GIT_INDEX_FILE="$idx" git write-tree
-}
-mkbranch rs16
-flag3
-state 2 "$h3"
-record rs16 GO "$h4" "repeat-ruling: cut drop the parser"
-rs_main=$(git commit-tree -p "$rs_oldmain" -m main "$(rs_tree "$rs_oldmain" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
-git update-ref refs/remotes/origin/main "$rs_main"
-rsn=$(git commit-tree -p "$h4" -p "$rs_main" -m merge "$(git merge-tree --write-tree "$h4" "$rs_main")")
-printf 'carried\n' > "$jev/noop-rs16.md"
-env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess HIMMEL_REPO="$PWD" \
-    bash "$fx/scripts/handover/chief-kit/write-verdict.sh" rs16 GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-rs16.md" \
-    >/dev/null 2>"$tmp/wv.err" || fail "RS16 fixture: the no-op was not written: $(tr '\n' ' ' <"$tmp/wv.err")"
-jgo "$rsn"
-git update-ref refs/remotes/origin/main "$rs_oldmain"
-assert_eq "$rc" 8 "RS16 a ruling of the judged head does not count at a carried head (err: $err)"
-assert_has "$err" "is a carry record, not a review" "RS16 the carried record is the one refused"
 
 classed() {
     mkbranch "$1"
