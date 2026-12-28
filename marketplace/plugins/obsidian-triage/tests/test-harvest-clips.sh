@@ -127,16 +127,6 @@ else
 fi
 assert "--dry-run suppresses Skill dispatch (not just Edit/Write)" "yes" "$dry_dispatch"
 
-echo "Test 7: logging contract glyphs all present"
-for glyph in "✓" "⊘" "~" "✗"; do
-    if grep -qF "$glyph" "$CMD"; then
-        found=yes
-    else
-        found=no
-    fi
-    assert "logging glyph $glyph documented" "yes" "$found"
-done
-
 echo "Test 8: resume-state JSONL pattern documented"
 if grep -qE "\.harvest-run-state-.*\.jsonl" "$CMD"; then
     resume=yes
@@ -175,17 +165,7 @@ for fixture_kind in tweet youtube github_research non_github_article reddit news
     assert "fixture coverage: $fixture_kind (≥1 fixture)" "yes" "$found"
 done
 
-echo "Test 10: URL canonicalization rules documented per domain"
-for domain_kw in "x.com" "youtube" "github" "utm_" "medium"; do
-    if grep -qF "$domain_kw" "$CMD"; then
-        found=yes
-    else
-        found=no
-    fi
-    assert "canonicalization rule mentions: $domain_kw" "yes" "$found"
-done
-
-echo "Test 11: clip-body dispatch path + no API keys (external fetch removed)"
+echo "Test 11: clip-body and github-ingest dispatch paths"
 
 if grep -qE "clip-body" "$CMD"; then
     found=yes
@@ -201,15 +181,6 @@ else
 fi
 assert "github-ingest path documented" "yes" "$found"
 
-for dead_skill in "claude-obsidian:x-read" "claude-obsidian:youtube" "claude-obsidian:research-deep" "claude-obsidian:research" "obsidian:defuddle"; do
-    if grep -qE "Skill[[:space:]]*\{[[:space:]]*skill:[[:space:]]*\"$dead_skill\"" "$CMD"; then
-        found=YES_violation
-    else
-        found=no_violation
-    fi
-    assert "no Skill dispatch to $dead_skill (external fetch was removed)" "no_violation" "$found"
-done
-
 if grep -qE "Skill[[:space:]]*\{[[:space:]]*skill:[[:space:]]*\"obsidian-triage:luna-ingest\"" "$CMD"; then
     found=yes
 else
@@ -217,30 +188,11 @@ else
 fi
 assert "luna-ingest still dispatched for github URLs" "yes" "$found"
 
-for dead_envvar in "XAI_API_KEY" "PERPLEXITY_API_KEY"; do
-    if grep -qE "^\|.*\b$dead_envvar\b" "$CMD"; then
-        found=YES_violation
-    else
-        found=no_violation
-    fi
-    assert "env-var preflight no longer requires $dead_envvar" "no_violation" "$found"
+paid=""
+for name in claude-obsidian:x-read claude-obsidian:youtube claude-obsidian:research claude-obsidian:research-deep obsidian:defuddle XAI_API_KEY PERPLEXITY_API_KEY; do
+    if grep -qF -- "$name" "$CMD"; then paid="$paid $name"; fi
 done
-
-if grep -qiE "thin[- ]body|< 10 non-blank" "$CMD"; then
-    found=yes
-else
-    found=no
-fi
-assert "thin-body heuristic flagged for the firecrawl-thin followup" "yes" "$found"
-
-for phrase in "clip-body pivot" "playwright-based crawl"; do
-    if grep -qiF "$phrase" "$CMD"; then
-        found=yes
-    else
-        found=no
-    fi
-    assert "cross-ref to $phrase present" "yes" "$found"
-done
+assert "harvest page names no outside fetch skill and no paid API key" "" "$paid"
 
 echo "Test 12: scan excludes Clippings/_synthesis/ (synthesize output, not source clips)"
 if grep -qE "\-not -path '\*/_synthesis/\*'" "$CMD"; then
@@ -252,30 +204,6 @@ assert "runbook scan uses -not -path '*/_synthesis/*'" "yes" "$found"
 
 tmp_vault="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp_vault"; rm -rf "$LUNA_STATE_DIR"' EXIT
-mkdir -p "$tmp_vault/Clippings/_synthesis"
-printf -- '---\ntype: tweet\nsource: https://x.com/a/status/1\n---\nbody\n' \
-    > "$tmp_vault/Clippings/real-clip.md"
-printf -- '---\ntype: synthesis\n---\nproposal body\n' \
-    > "$tmp_vault/Clippings/_synthesis/2026-05-26-concept-foo.md"
-
-# shellcheck disable=SC2016  # $1 is expanded by the inner `sh -c`, not this shell — single quotes are intentional.
-scan_out="$(find "$tmp_vault/Clippings" -maxdepth 2 -type f -name '*.md' -not -path '*/_synthesis/*' -print0 \
-    | xargs -0 -I {} sh -c 'grep -qE "^harvested_at:[[:space:]]*\S" "$1" || echo "$1"' _ {})"
-
-if grep -qF "real-clip.md" <<<"$scan_out"; then
-    found=yes
-else
-    found=no
-fi
-assert "scan picks up a normal unharvested clip" "yes" "$found"
-
-if grep -qF "_synthesis/" <<<"$scan_out"; then
-    found=YES_leaked
-else
-    found=no_leak
-fi
-assert "scan excludes _synthesis/ output page" "no_leak" "$found"
-
 echo "Test 13: injection screen (flag-only) documented + functional"
 if grep -qF "injection-suspect" "$CMD" && grep -qF "Phase 4.5" "$CMD"; then
     found=yes

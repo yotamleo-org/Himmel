@@ -7,6 +7,7 @@
 # write-verdict.sh, the sanctioned writer a console-judge call
 # uses for its verdict file:
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -218,7 +219,7 @@ check "7: the real NO-GO is what the parser reads" "$rc" 2
 rc=0; env HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief worker is refused rc 3" "$rc" 3
 AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
-cp "$(command -v bash)" "$AGYW/bin/agy"
+stand_in_program "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell

@@ -114,23 +114,23 @@ pin() {
 }
 check_pin() {
   local program_line_form_only line more=()
-  program_line_form_only=$(sed -n 's/^PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
-  while IFS= read -r line; do more+=(--program-line "${line#PHASE_PIN_PROGRAM_}"); done < <(grep '^PHASE_PIN_PROGRAM_' "$1")
-  if grep -q "^PHASE_PIN_ENTRY='[A-Za-z]*\." "$1"; then more+=(--single-from "$(printf '0%.0s' {1..40})"); fi
+  program_line_form_only=$(sed -n 's/^export PHASE_PIN_PROGRAM=\([0-9a-f]\{64\}\)$/\1/p' "$1")
+  while IFS= read -r line; do more+=(--program-line "${line#export PHASE_PIN_PROGRAM_}"); done < <(grep '^export PHASE_PIN_PROGRAM_' "$1")
+  if grep -q "^export PHASE_PIN_ENTRY='[A-Za-z]*\." "$1"; then more+=(--single-from "$(printf '0%.0s' {1..40})"); fi
   if pin "$TMP/pin.want" "$program_line_form_only" "$2" ${more[@]+"${more[@]}"} >/dev/null 2>&1 && cmp -s "$TMP/pin.want" "$1"; then return 0; fi
   echo "the pin file differs from the files; generate it again (needed whenever scripts/himmel/phase-entry.sh, an index or a list changes): node scripts/himmel/go-phase.mjs --with-chain --pin-out scripts/hooks/lib/phase-pin.sh --program-sha256 <the program's sha256>"
   return 1
 }
 {
-  printf 'PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\n' "$prog" "$(sum "$TMP/wrapper.sh")"
+  printf '# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=%s\nexport PHASE_PIN_WRAPPER=%s\n' "$prog" "$(sum "$TMP/wrapper.sh")"
   for f in "$HERE"/phase/*.json; do
     jq -e '.groups[0].event != "PostToolUse"' "$f" >/dev/null && basename "$f" .json
   done | LC_ALL=C sort | while read -r n; do
-    printf "PHASE_PIN_ENTRY='%s %s %s'\n" "$n" "$(sum "$HERE/phase/$n.json")" "$(sum "$HERE/phase/$n.checks")"
+    printf "export PHASE_PIN_ENTRY='%s %s %s'\n" "$n" "$(sum "$HERE/phase/$n.json")" "$(sum "$HERE/phase/$n.checks")"
   done
 } > "$TMP/pin.expected"
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
-if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 18 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" && [ "$(sed -n "s/^export PHASE_PIN_ENTRY='\([^ ]*\) .*/\1/p" "$TMP/pin.sh")" = shell-chain ]; then ok "by default the pin file holds the chain's line alone"; else bad "by default the pin file holds more than the chain's line"; fi
+if pin "$TMP/pin.sh" "$prog" "$TMP/wrapper.sh" --single-from "$(printf 'a%.0s' {1..40})" && cmp -s "$TMP/pin.sh" "$TMP/pin.expected" && [ "$(grep -c '^export PHASE_PIN_ENTRY=' "$TMP/pin.sh")" = 18 ]; then ok "the pin file holds program, wrapper and one line per entry before a command"; else bad "the pin file differs from the form"; fi
 eval "$(sed -n '/^pin_program() {/,/^}/p' "$HERE/phase-entry.sh")"
 reads() {
   local got
@@ -146,11 +146,12 @@ wraps_before_call() {
 }
 pin_form() {
   local h='[0-9a-f]{64}' rest
-  rest=$(awk -v per="^PHASE_PIN_PROGRAM_[a-z0-9]+_[a-z0-9_]+=[0-9a-f]+$" \
-    'NR > 1 && !past && $0 ~ per && length($0) - index($0, "=") == 64 { next } NR > 1 { past = 1 } { print }' "$1")
-  sed -n 1p <<<"$rest" | grep -qE "^PHASE_PIN_PROGRAM=$h\$" &&
-    sed -n 2p <<<"$rest" | grep -qE "^PHASE_PIN_WRAPPER=$h\$" &&
-    [ "$(sed 1,2d <<<"$rest" | grep -cvE "^PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$")" = 0 ]
+  rest=$(awk -v per="^export PHASE_PIN_PROGRAM_[a-z0-9]+_[a-z0-9_]+=[0-9a-f]+$" \
+    'NR > 2 && !past && $0 ~ per && length($0) - index($0, "=") == 64 { next } NR > 2 { past = 1 } { print }' "$1")
+  sed -n 1p <<<"$rest" | grep -qx '# shellcheck shell=bash' &&
+    sed -n 2p <<<"$rest" | grep -qE "^export PHASE_PIN_PROGRAM=$h\$" &&
+    sed -n 3p <<<"$rest" | grep -qE "^export PHASE_PIN_WRAPPER=$h\$" &&
+    [ "$(sed 1,3d <<<"$rest" | grep -cvE "^export PHASE_PIN_ENTRY='[A-Za-z0-9._-]+ $h $h'\$")" = 0 ]
 }
 pin_row() {
   if wraps_before_call "$2"; then check_pin "$1" "$HERE/phase-entry.sh"; return; fi
@@ -167,15 +168,15 @@ else
 fi
 jq '(.hooks[][].hooks[] | select(has("command")) | .command) = "true"' "$STORED" > "$TMP/unwrapped.json"
 jq '.hooks.PostToolUse[0].hooks[0].command = "sh scripts/himmel/phase-entry.sh"' "$TMP/unwrapped.json" > "$TMP/after.json"
-printf 'PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=short\n' "$prog" > "$TMP/pin.broken"
+printf '# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=%s\nexport PHASE_PIN_WRAPPER=short\n' "$prog" > "$TMP/pin.broken"
 if pin_row "$TMP/pin.expected" "$STORED" >/dev/null; then bad "a stale pin file passes a table that wraps an entry before a call"; else ok "a stale pin file is refused when the table wraps an entry before a call"; fi
 if pin_row "$TMP/pin.expected" "$TMP/unwrapped.json" >/dev/null; then ok "a stale pin file passes while the table wraps nothing"; else bad "a stale pin file is refused while the table wraps nothing"; fi
 if pin_row "$TMP/pin.expected" "$TMP/after.json" >/dev/null; then ok "a stale pin file passes while only an entry after a call is wrapped"; else bad "a stale pin file is refused while only an entry after a call is wrapped"; fi
 if pin_row "$TMP/pin.broken" "$TMP/unwrapped.json" >/dev/null; then bad "a malformed pin file passes"; else ok "a malformed pin file is refused"; fi
 {
-  sed -n 1,2p "$TMP/pin.expected"
+  sed -n 1,3p "$TMP/pin.expected"
   echo bad
-  for _ in {1..2000}; do printf "PHASE_PIN_ENTRY='x %s %s'\n" "$prog" "$prog"; done
+  for _ in {1..2000}; do printf "export PHASE_PIN_ENTRY='x %s %s'\n" "$prog" "$prog"; done
 } > "$TMP/pin.long"
 if pin_form "$TMP/pin.long"; then bad "a bad line with much text behind it reads as the written form"; else ok "a bad line with much text behind it is refused"; fi
 
@@ -192,7 +193,7 @@ told() {
   [ -z "$check" ] || printf '%s\n' "$check" > "$p/scripts/himmel/phase/$name.checks"
   local json=$p/scripts/himmel/phase/$name.json checks=$p/scripts/himmel/phase/$name.checks program
   program=$(sum "$h/.himmel/phase/himmel")
-  printf "PHASE_PIN_PROGRAM=%s\nPHASE_PIN_WRAPPER=%s\nPHASE_PIN_ENTRY='%s %s %s'\n" \
+  printf "# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=%s\nexport PHASE_PIN_WRAPPER=%s\nexport PHASE_PIN_ENTRY='%s %s %s'\n" \
     "$program" "$(sum "$p/scripts/himmel/phase-entry.sh")" "$name" "$(sum "$json")" "$(sum "$checks")" > "$p/scripts/hooks/lib/phase-pin.sh"
   printf '{"pins":{"scripts/hooks/lib/phase-pin.sh":"%s"}}\n' "$(git hash-object --no-filters "$p/scripts/hooks/lib/phase-pin.sh")" > "$h/integrity/s1.json"
   if [ -n "$check" ]; then
