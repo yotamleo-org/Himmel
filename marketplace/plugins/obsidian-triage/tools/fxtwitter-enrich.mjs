@@ -1629,7 +1629,7 @@ async function rethreadOne(clipPath, vault, apply, opts) {
     const out = { kind: "fetch-failed", chars: 0, message: `${rel} -- ${why}` };
     if (!opts.track || !apply) return out;
     const markers = { thread_checked_at: new Date().toISOString() };
-    const gone = /^api_404(_|$)/.test(res.endpointError || res.error || "");
+    const gone = answered && /^api_404(_|$)/.test(res.endpointError || res.error || "");
     const tries = (Number.parseInt(fm.thread_tries, 10) || 0) + 1;
     if (answered) markers.thread_tries = tries;
     const reason = gone ? "source_gone" : answered && tries >= THREAD_MAX_TRIES ? "thread_unreadable" : null;
@@ -1650,10 +1650,10 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   const existing = body.match(THREAD_SECTION_RE);
   const cap = extractThreadPosts(res.thread, id, handle && handle !== "i" ? handle : "", body.replace(THREAD_SECTION_RE, ""), existing?.[0] || "");
   const continued = cap.posts.some((p) => p.mine && p.id !== id);
-  if (res.via === "scrapling" && !continued) {
-    return failed("thread not captured: the Scrapling page showed no continuation", refused());
-  }
   const sawClip = !!clipped || String(res.status?.id ?? "") === id;
+  if (res.via === "scrapling" && !continued) {
+    return failed("thread not captured: the Scrapling page showed no continuation", refused() && !sawClip);
+  }
   const resolved = continued || (sawClip && handle && handle !== "i");
   if (!resolved && opts.track) return failed("the answer does not show the clipped post", true);
   const markers = resolved ? resolvedThreadMarkers(fmRaw) : {};

@@ -97,7 +97,7 @@ DEFAULT_LIMIT = 10
 OLDEST_SHARE = 0.5
 MAX_TRIES = 3
 MEDIA_FETCH_REV = "1"
-CLIP_ERRORS = ("scrapling:no_media", "no_media_content")
+CLIP_ERRORS = ("scrapling:no_media",)
 NETWORK_ERRORS = ("scrapling:download_error", "scrapling:download_timeout")
 RECURRING_ERRORS = ("scrapling:login_wall",)
 RECOVERY_SPENT_S = 5
@@ -1451,12 +1451,12 @@ def _count_try(path: Path, error: str, network_up: bool):
     fetched another clip in full."""
     recurring = error in RECURRING_ERRORS and network_up
     counted = error in CLIP_ERRORS or (network_up and (
-        error in NETWORK_ERRORS or error.startswith("partial_media:")))
+        error in NETWORK_ERRORS or error == "no_media_content" or error.startswith("partial_media:")))
     if not (counted or recurring):
         return
     text, has_crlf = read_clip(path)
     fm, fm_raw, body, present = parse_frontmatter(text)
-    if not present:
+    if not present or already_media_enriched(fm_raw) or _value(fm, "media_last_error") != error:
         return
     markers = {"media_enrichment_status": _value(fm, "media_enrichment_status") or None,
                "media_last_error": error}
@@ -2023,8 +2023,11 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             failed += 1
             continue
     for p, error in misses:
-        with clip_queue.tracked(p):
-            _count_try(p, error, network_up=enriched > 0)
+        try:
+            with clip_queue.tracked(p):
+                _count_try(p, error, network_up=enriched > 0)
+        except Exception as e:
+            print(f"FAIL {p.name}: try not counted: {e}", file=sys.stderr)
     if run["probed"]:
         print(f"x-media-fetch: probed {run['probed']}, {n_selected} selected")
     print(f"\nx-media-fetch: {n_selected} selected, {enriched} enriched, "

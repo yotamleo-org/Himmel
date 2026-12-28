@@ -121,6 +121,12 @@ try {
     assert.match(q.read("a"), /^terminal_reason: source_gone$/m);
     assert.match(q.sweep().stdout, /^summary: seen=0 .* waiting=0 /m);
   });
+  test("a post the Scrapling page still shows is not ended as deleted", () => {
+    const q = queueRun("shown", { a: "" }, { answer: { code: 404 }, scrapling: { status: "ok", posts: [post("81", "solo", "only post")] } });
+    q.sweep();
+    assert.ok(!/degraded_terminal/.test(q.read("a")), q.read("a"));
+    assert.match(q.read("a"), /^needs_thread: true$/m);
+  });
   test("a network failure never counts as a try", () => {
     const q = queueRun("network", { a: "" }, { answer: { code: 500 } });
     for (let i = 0; i < 4; i++) q.sweep();

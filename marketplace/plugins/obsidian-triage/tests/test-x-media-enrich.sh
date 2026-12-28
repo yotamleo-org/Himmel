@@ -1243,6 +1243,18 @@ fail_gallery_dl "network is unreachable"
 run_tool "$VNN" >"$tmp/down.out" 2>&1
 assert "a night on which nothing could be fetched counts no try" absent "$(has '^media_tries:' "$VNN/Clippings/clip.md")"
 
+VEMPTY="$tmp/vault-night-empty"; make_x_vault "$VEMPTY" 836 "$IMAGE_MEDIA"
+cat > "$tmp/bin/gallery-dl" <<'STUB'
+#!/usr/bin/env bash
+dest=""
+while [ $# -gt 0 ]; do case "$1" in -D) shift; dest="$1" ;; esac; shift; done
+mkdir -p "$dest"; echo data > "$dest/1.txt"
+STUB
+chmod +x "$tmp/bin/gallery-dl"
+run_tool "$VEMPTY" >"$tmp/empty.out" 2>&1
+assert "an empty download is recorded" present "$(has '^media_last_error: no_media_content$' "$VEMPTY/Clippings/clip.md")"
+assert "and counts no try on a night that fetched nothing" absent "$(has '^media_tries:' "$VEMPTY/Clippings/clip.md")"
+
 one_bad_one_good() {
   cat > "$tmp/bin/gallery-dl" <<STUB
 #!/usr/bin/env bash
