@@ -26,7 +26,7 @@ bad=""
 doctor() {
     echo "\$ himmel-doctor.sh --only $1"
     bash scripts/himmel-doctor.sh --only "$1" --no-color --root "$PWD" > "$w/out" 2>&1
-    sed 's/^/  /' "$w/out"
+    sed -e "s|$w|<scratch>|g" -e "s|$PWD|<checkout>|g" -e 's/^/  /' "$w/out"
 }
 
 echo "== no pipeline job installed, old status files and an old note"
