@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: jira move copies every comment of a source with more than one page of them, and a move that cannot read them all is refused before anything is written (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/)
+# evidence: jira move copies every comment of a source with more than one page of them, and a move that cannot read them all is refused before anything is written (https://github.com/yotamleo-org/Himmel/)
 # verify: fix
 # mutate: scripts/jira/src/commands/move.ts::throw new Error(`read ${totalComments} of
 # tools: bun
