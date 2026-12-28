@@ -23,12 +23,13 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { open, readdir, readFile, readlink, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { deserialize, serialize } from "node:v8";
 import { Database } from "bun:sqlite";
 import { agentState, initialView, reduceInto, type View } from "../agui-web/src/reducer.ts";
 import type { T3Counts, T3Node, T3Role, T3Tree } from "../agui-web/src/fleet-model.ts";
 import { readActiveChief } from "../shift.ts";
 import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type CloudRoute } from "./fleet-cloud.ts";
-import { createJournalMapper, SUITE } from "./journal-mapper.ts";
+import { createJournalMapper, journalIds, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
 import { backendModelOf, codexStartOf, costRowOf, evalRowOf, laneOf, readCodexBank, W, type CodexBank, type CostRow, type EvalRow, type Lane, type LaneFrom } from "./lane.ts";
 import { registerConfigRoot, resolveJournals } from "./sse.ts";
@@ -987,7 +988,26 @@ function keptArgs(args: string): string {
 
 type Folded = { view: View; tally: Tally | null; rounds: number[] };
 type FoldFile = { st: TailState; lines: Line[]; last: { ts: number } };
-type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; replayLimit: number; lean: boolean; held: number };
+function reader() {
+  const ids = { ...journalIds(), usage: new Set<string>() };
+  return { ids, mapper: createJournalMapper({}, ids) };
+}
+type FoldState = ReturnType<typeof reader> & {
+  files: Map<string, FoldFile>; order: number; maxTs: number; view: View; rounds: number[];
+  tally: Tally; replayLimit: number; lean: boolean; held: number;
+  packed?: { view: Uint8Array; ids: Uint8Array };
+};
+const SCAN_BATCH = 8 * 1024 * 1024;
+let scanned = 0;
+function accountScan(bytes: number) {
+  scanned += bytes;
+  if (scanned >= SCAN_BATCH) {
+    scanned = 0;
+    Bun.gc(true);
+  }
+}
+const pack = (value: unknown) => Bun.deflateSync(serialize(value), { level: 1 });
+const unpack = (data: Uint8Array) => deserialize(Buffer.from(Bun.inflateSync(data)));
 const folds = new Map<string, FoldState>();
 export const foldStats = { bytes: 0, rebuilds: 0, resets: 0, rereads: 0, held: 0 };
 function feed(f: FoldState, text: string): void {
@@ -1006,7 +1026,7 @@ function feed(f: FoldState, text: string): void {
     f.view.entries.length = 0;
     f.held += EVENT_BYTES + CHAR_BYTES * ((kept as { delta?: { length: number } }).delta?.length ?? 0);
   }
-  tallyAdd(f.tally, f.seen, text);
+  tallyAdd(f.tally, f.ids.usage, text);
 }
 const ownCopy = (v: View): View => ({
   ...v, texts: { ...v.texts }, tools: { ...v.tools }, failures: [...v.failures],
@@ -1014,7 +1034,8 @@ const ownCopy = (v: View): View => ({
 });
 function rebuild(f: FoldState): void {
   foldStats.rebuilds++;
-  f.mapper = createJournalMapper(); f.view = initialView(); f.rounds = []; f.tally = emptyTally(); f.seen = new Set(); f.maxTs = -Infinity; f.held = 0;
+  Object.assign(f, reader());
+  f.packed = undefined; f.view = initialView(); f.rounds = []; f.tally = emptyTally(); f.maxTs = -Infinity; f.held = 0;
   let order = 0;
   const all: Line[] = [];
   for (const file of f.files.values()) { file.lines = file.lines.map((l) => ({ ...l, order: order++ })); all.push(...file.lines); }
@@ -1058,13 +1079,14 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
   if (seam === realTail) seam = scanTail();
   const { paths } = await sessionFiles(journal);
   const f: FoldState = folds.get(journal)
-    ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), replayLimit, lean: false, held: 0 };
+    ?? { files: new Map(), order: 0, maxTs: -Infinity, ...reader(), view: initialView(), rounds: [], tally: emptyTally(), replayLimit, lean: false, held: 0 };
   let regress = false;
   for (const p of [...f.files.keys()]) if (!paths.includes(p)) { f.files.delete(p); regress = true; }
   const again = () => { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit, RAW_LIMIT); };
   type Head = { path: string; file: FoldFile; lines: Line[]; i: number; more: boolean };
   const take = (h: Head, got: TailRead) => {
     foldStats.bytes += got.bytes;
+    accountScan(got.bytes);
     h.more = got.more; h.i = 0;
     h.lines = stampLines(got.lines, h.file.last, () => f.order++);
     if (!f.lean && linesHeld(f) > Math.min(limit, f.replayLimit)) dropReplay(f);
@@ -1099,6 +1121,11 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
       rebuild(f);
     }
     else {
+      if (f.packed) {
+        f.view = unpack(f.packed.view);
+        Object.assign(f.ids, unpack(f.packed.ids));
+        f.packed = undefined;
+      }
       for (;;) {
         let next: Head | undefined;
         for (const h of heads) if (h.i < h.lines.length && (!next || h.lines[h.i].ts < next.lines[next.i].ts)) next = h;
@@ -1111,7 +1138,17 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLi
   }
   folds.set(journal, f);
   shed(limit);
-  return { view: ownCopy(f.view), tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
+  let view: View;
+  if (f.packed) {
+    accountScan(f.held);
+    view = unpack(f.packed.view);
+  } else if (f.lean || f.held >= PIECE_BYTES) {
+    view = f.view;
+    f.packed = { view: pack(view), ids: pack(f.ids) };
+    f.view = initialView();
+    Object.assign(f.ids, journalIds(), { usage: new Set<string>() });
+  } else view = ownCopy(f.view);
+  return { view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 

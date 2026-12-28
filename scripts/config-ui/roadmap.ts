@@ -110,7 +110,7 @@ function readMirror(dir: string, project: string): M[] {
 
 type MirrorEntry = { stamp: string; head: string; parsed: Parsed | null };
 const mirrorCache = new Map<string, MirrorEntry>();
-function mirrorEntry(file: string, project: string): MirrorEntry {
+export function mirrorEntry(file: string, project: string): MirrorEntry {
   const s = statSync(file, { bigint: true });
   const stamp = `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}`, id = `${project}\u0000${file}`;
   const hit = mirrorCache.get(id);

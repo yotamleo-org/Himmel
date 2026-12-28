@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMirror, readPromises } from "../status-jira";
+import { mirrorEntry } from "../roadmap";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -51,6 +52,17 @@ test("reads that overlap are one read, and other work runs in between", async ()
   done = true;
   expect(a).toBe(b);
   expect(turns).toBeGreaterThan(1);
+});
+
+test("Status shares the Roadmap parse without exposing the body or changing its title", async () => {
+  const dir = scratch();
+  put(dir, 1, "Original");
+  const key = "PROJ-1", entry = mirrorEntry(join(dir, key + ".md"), "PROJ");
+  const status = (await createMirror(dir, "PROJ", () => "hidden").read()).issues.get(key)!;
+  expect(status.title).toBe("hidden");
+  expect("body" in status).toBe(false);
+  expect(status.fv).toBe(entry.parsed!.fv);
+  expect(entry.parsed!.title).toBe("Original");
 });
 
 test("a file that breaks is counted and keeps its last good parse", async () => {

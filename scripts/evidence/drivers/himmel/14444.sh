@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/agui/fleet.ts::if (seam === realTail) seam = scanTail();
+# mutate: scripts/config-ui/agui/fleet.ts::Bun.gc(true);
 # tools: bun
-# evidence: On Linux the server counts 72,000 tool turns in two Fleet answers, reads 180 MB of journals once, peaks below 300 MB and rests below 200 MB two seconds later (https://bun.com/docs/api/http).
-# not-shown: The Status and Roadmap pages, live data and concurrent clients are outside these two requests (https://bun.com/docs).
+# evidence: Fleet visits on Linux count the full journals, read no unchanged bytes and stay below 300 MB peak and 200 MB after two seconds (https://bun.com/docs/api/http).
+# not-shown: Only generated sessions, Jira files and ledger events are read. The live service and concurrent clients are outside this run (https://bun.com/docs).
 set -u
 umask 077
 work="${TMPDIR:?}/fleet-tools-$$"
@@ -11,53 +11,101 @@ mkdir "$work" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 cat > "$work/visit.ts" <<'TS' || exit 1
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+const home = process.env.HOME!, script = join(home, "fleet.sh");
+const tools = process.argv[2] === "tools";
+if (process.argv[3] === "make") {
+  if (tools) {
+    const project = join(home, ".claude/projects/p"), sessions = join(home, ".claude/sessions");
+    for (const d of [project, sessions]) mkdirSync(d, { recursive: true });
+    const command = "git diff --stat -- scripts/config-ui/tests/" + "x".repeat(86);
+    const lines = Array.from({ length: 1200 }, (_, i) => {
+      const timestamp = new Date(1700000000000 + i).toISOString(), id = "t" + i;
+      const use = JSON.stringify({ type: "assistant", timestamp, message: { id: "msg" + i, role: "assistant",
+        usage: { input_tokens: 2, output_tokens: 1 }, content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+      const result = JSON.stringify({ type: "user", timestamp, message: { role: "user",
+        content: [{ type: "tool_result", tool_use_id: id, content: "" }] } });
+      const pad = "x".repeat(2500 - use.length - result.length - 2);
+      return use + "\n" + result.replace('"content":""', '"content":"' + pad + '"') + "\n";
+    }).join("");
+    if (lines.length !== 3_000_000) throw new Error("unexpected journal size");
+    const rows = Array.from({ length: 60 }, (_, i) => {
+      const sessionId = `1a000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`, pid = String(30000 + i);
+      writeFileSync(join(sessions, pid + ".json"), JSON.stringify({ sessionId, status: "busy" }));
+      writeFileSync(join(project, sessionId + ".jsonl"), lines);
+      return { pid, name: "worker" + i, doc: "", model: "opus", status: "" };
+    });
+    writeFileSync(script, `#!/bin/sh\necho hit >> "$HOME/refreshes"\necho '${JSON.stringify({ census: "ok", sessions: rows })}'\n`);
+  } else {
+    const journals = join(home, ".claude/projects/p"), sessions = join(home, ".claude/sessions");
+    const state = join(home, "state"), jira = join(state, "jira-mirror/PROJ");
+    for (const p of [journals, sessions, jira]) mkdirSync(p, { recursive: true });
+    for (let i = 1; i < 4563; i++) mkdirSync(join(home, ".claude/projects", `other-project-${i}`));
+    const timestamp = new Date().toISOString();
+    const row = (message: { role: string; [key: string]: unknown }) => JSON.stringify({ type: message.role, timestamp, message }) + "\n";
+    const block = row({ role: "user", content: "é漢".repeat(3200) }).repeat(64);
+    const rows = Array.from({ length: 40 }, (_, i) => {
+      const n = i + 1, sessionId = `1a000000-0000-4000-8000-${String(n).padStart(12, "0")}`, pid = String(30000 + n);
+      writeFileSync(join(sessions, pid + ".json"), JSON.stringify({ sessionId, status: "busy" }));
+      const file = join(journals, sessionId + ".jsonl");
+      const blocks = n === 1 ? 279 : n <= 5 ? 35 : 14;
+      for (let b = 0; b < blocks; b++) appendFileSync(file, block);
+      appendFileSync(file, row({ id: "msg", role: "assistant", content: [{ type: "text", text: "hello" }], usage: { input_tokens: 2, output_tokens: 1 } }));
+      return { pid, name: "worker" + n, doc: "", model: "opus", status: "" };
+    });
+    writeFileSync(join(home, "fleet.sh"), `#!/bin/sh\necho hit >> "$HOME/refreshes"\necho '${JSON.stringify({ census: "ok", sessions: rows })}'\n`);
+    const ts = new Date(Date.now() - 86_400_000).toISOString();
+    for (let i = 1; i <= 14_400; i++) {
+      const key = `PROJ-${i}`;
+      writeFileSync(join(jira, key + ".md"), `---\nkey: "${key}"\nstatusCategory: "Done"\nstatus: "Done"\nfixVersions: ["v1.1.3"]\nupdated: "${ts}"\n---\n# ${key}: A generated title for the status page ${i}\n${"漢".repeat(1940)}`);
+    }
+    writeFileSync(join(state, "status-events.jsonl"), Array.from({ length: 85_000 }, (_, i) =>
+      JSON.stringify({ key: "PROJ-" + (i % 14_400), event: "pr-open", ts, pr: "#" + i, pad: "x".repeat(112) })).join("\n"));
+  }
+  process.exit(0);
+}
+
 const { startServer } = await import(resolve("scripts/config-ui/server.ts"));
 const { foldStats } = await import(resolve("scripts/config-ui/agui/fleet.ts"));
-const root = process.argv[2], script = join(root, "fleet.sh"), tick = join(root, "refreshes");
-const project = join(root, ".claude/projects/p"), sessions = join(root, ".claude/sessions");
-for (const d of [project, sessions]) mkdirSync(d, { recursive: true });
-const command = "git diff --stat -- scripts/config-ui/tests/" + "x".repeat(86);
-const lines = Array.from({ length: 1200 }, (_, i) => {
-  const timestamp = new Date(1700000000000 + i).toISOString(), id = "t" + i;
-  const use = JSON.stringify({ type: "assistant", timestamp, message: { id: "msg" + i, role: "assistant",
-    usage: { input_tokens: 2, output_tokens: 1 }, content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
-  const result = JSON.stringify({ type: "user", timestamp, message: { role: "user",
-    content: [{ type: "tool_result", tool_use_id: id, content: "" }] } });
-  const pad = "x".repeat(2500 - use.length - result.length - 2);
-  return use + "\n" + result.replace('"content":""', '"content":"' + pad + '"') + "\n";
-}).join("");
-if (lines.length !== 3_000_000) throw new Error("unexpected journal size");
-const rows = Array.from({ length: 60 }, (_, i) => {
-  const sessionId = `1a000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`, pid = String(30000 + i);
-  writeFileSync(join(sessions, pid + ".json"), JSON.stringify({ sessionId, status: "busy" }));
-  writeFileSync(join(project, sessionId + ".jsonl"), lines);
-  return { pid, name: "worker" + i, doc: "", model: "opus", status: "" };
-});
-writeFileSync(script, `#!/bin/sh\necho hit >> "$HOME/refreshes"\necho '${JSON.stringify({ census: "ok", sessions: rows })}'\n`);
-const s = startServer({ port: 0, readOnly: true, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 0, projectRoot: root });
+const s = startServer({ port: 0, readOnly: true, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 0, projectRoot: home,
+  env: { ...process.env, JIRA_PROJECT_KEY: "PROJ" } });
 try {
-  for (let i = 0; i < 2; i++) {
+  const pages = tools ? [] : ["status", "status?part=needs", "status?part=closed", "status?part=chain",
+    "status?part=ticket&t=PROJ-1", "shift", "phase-stats", "roadmap"];
+  let expected = tools ? 180_000_000 : 936_292_144;
+  for (const path of ["agui/fleet", ...pages, "agui/fleet"]) {
     const before = foldStats.bytes;
-    const r = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": s.token } });
-    const body = await r.json();
-    if (!r.ok || body.sessions.length !== 60 || body.sessions.some(x => x.usage?.calls !== 1200 || x.usage.input !== 2400 || x.usage.output !== 1200))
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/${path}`, { headers: { "X-Himmel-Token": s.token } });
+    if (!r.ok) throw new Error(`${path} returned ${r.status}`);
+    if (path !== "agui/fleet") { await r.text(); continue; }
+    const { sessions } = await r.json(), calls = tools ? 1200 : 1;
+    if (sessions.length !== (tools ? 60 : 40) ||
+      sessions.some(x => x.usage?.calls !== calls || x.usage.input !== calls * 2 || x.usage.output !== calls))
       throw new Error("incomplete Fleet answer");
-    if (foldStats.bytes - before !== (i === 0 ? 180_000_000 : 0)) throw new Error("wrong journal byte count");
+    if (foldStats.bytes - before !== expected) throw new Error("wrong journal byte count");
+    expected = 0;
   }
-  if (readFileSync(tick, "utf8") !== "hit\nhit\n") throw new Error("expected two censuses");
+  if (readFileSync(join(home, "refreshes"), "utf8") !== "hit\nhit\n") throw new Error("expected two censuses");
   await Bun.sleep(2000);
-  const rest = process.memoryUsage().rss, peak = process.resourceUsage().maxRSS * 1024;
+  const rest = process.memoryUsage().rss;
+  const peak = Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync("/proc/self/status", "utf8"))?.[1]) * 1024;
   if (!(peak > 0 && rest > 0)) throw new Error("missing RSS");
-  console.log("Both answers include 72,000 calls. The second census read no new journal bytes.");
-  console.log("Peak and resting RSS in bytes", peak, rest);
+  console.log(tools ? "60 sessions, 72,000 calls" : "40 sessions and Status", "unchanged refresh read zero bytes, peak and resting RSS", peak, rest);
   if (peak >= 300_000_000 || rest >= 200_000_000) {
     console.log("EVIDENCE-CLAIM fails: Fleet exceeded the memory bound");
     process.exitCode = 1;
-  } else console.log("EVIDENCE-CLAIM holds");
+  }
 } finally { s.stop(); }
 TS
 export HIMMEL_SECRETS_KEYRING=off
 export CONFIG_UI_ORPHAN_LOOPS="/usr/bin/true"
-HOME="$work" CLAUDE_SESSIONS_PROC="$work/proc" bun "$work/visit.ts" "$work"
+export CONFIG_UI_GITHUB_REPO="acme/widgets" CONFIG_UI_GH="/usr/bin/false"
+export CLAUDE_SESSIONS_PROC="$work/proc"
+for visit in large tools; do
+    export HOME="$work/$visit"
+    export TICKET_STATUS_STATE_DIR="$HOME/state" HIMMEL_JIRA_MIRROR="$HOME/state/jira-mirror/PROJ"
+    bun "$work/visit.ts" "$visit" make || exit 1
+    bun "$work/visit.ts" "$visit" || exit 1
+done
+echo "EVIDENCE-CLAIM holds"
