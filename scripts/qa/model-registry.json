@@ -921,7 +921,7 @@
         }
       ],
       "synced": {
-        "commit": "966d350ab0faa8f1d397e9930cf474934abe1ac6",
+        "commit": "1e5a3e0fc325c6c92ddb1d263bff01418de0b145",
         "blobs": [
           {
             "path": "scripts/state/observe.sh",
@@ -933,14 +933,14 @@
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": "deadfb5845218d880c392c030c5059c23857a64d"
+            "blob": "e568c81c9907e34c1cdd2aff446bda4546a1c675"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": "f6d7a18b1234e53addbb2af37d0c7c82f74dec0b"
+            "blob": "763355156d3622b093fc743de1b63de60d855d73"
           }
         ],
-        "note": "re-matched to the code at 966d350ab0fa"
+        "note": "re-matched to the code at 1e5a3e0fc325"
       },
       "replay": [
         {
