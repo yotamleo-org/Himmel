@@ -139,6 +139,11 @@ jobs:
           sudo install -m 755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
           /usr/local/bin/shfmt --version
           echo "HIMMEL_REQUIRE_SHFMT=1" >> "$GITHUB_ENV"
+      - name: Install fish (for remote-setup guide syntax checks)
+        run: |
+          brew install fish
+          command -v fish
+          fish --version
       # SUITE_TIER_MODE=all: the whole corpus, extended tier included -- the
       # coverage the nightly's macOS legs had.
       # A `suites` dispatch: the input reaches the shell through SUITES (never
@@ -240,6 +245,11 @@ jobs:
           sudo install -m 755 "$RUNNER_TEMP/shfmt" /usr/local/bin/shfmt
           /usr/local/bin/shfmt --version
           echo "HIMMEL_REQUIRE_SHFMT=1" >> "$GITHUB_ENV"
+      - name: Install fish (for remote-setup guide syntax checks)
+        run: |
+          brew install fish
+          command -v fish
+          fish --version
       # The suite path reaches the shell through SUITE (never interpolated into
       # the script); `plan` already checked it is a plain repo-relative path.
       - name: Run the suite
