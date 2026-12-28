@@ -25,13 +25,30 @@ dupes=$(jq -r '[.sites[].id, .data_sources[].id] | group_by(.) | map(select(leng
 if [ -n "$dupes" ]; then bad "duplicate ids: $dupes"; else ok; fi
 
 STR='def s: if type == "string" and test("\\S") then . else "" end;'
+# shellcheck disable=SC2016
+HAS_KEY='
+def step($seg): ($seg | capture("^(?<n>[^\\[]+)(?<f>\\[(?<k>[^=\\]]*)(=(?<v>[^\\]]*))?\\])?$")) as $p
+  | select(type == "object" and has($p.n)) | .[$p.n]
+  | if $p.f == null then . else .[]? | select($p.k == "" or .[$p.k] == $p.v) end;
+if $k | test("[.\\[]") then
+  [reduce ($k | split("."))[] as $seg ([.]; [.[] | step($seg)])] | .[0] | length > 0
+else [.. | objects | select(has($k))] | length > 0 end'
 nds=$(jq '.data_sources | length' "$INV")
 j=0
 while [ "$j" -lt "$nds" ]; do
   id=$(jq -r "$STR .data_sources[$j].id | s" "$INV")
   path=$(jq -r "$STR .data_sources[$j].path | s" "$INV")
   j=$((j + 1))
-  if [ -n "$id" ] && [ -n "$path" ] && [ -f "$ROOT/$path" ]; then ok; else bad "data source #$j ($id): '$path' is not a file"; fi
+  if [ -z "$id" ] || [ -z "$path" ] || [ ! -f "$ROOT/$path" ]; then bad "data source #$j ($id): '$path' is not a file"; continue; fi
+  key=$(jq -r "$STR .data_sources[$((j - 1))].key | s" "$INV")
+  case "$path" in
+    *.json)
+      while IFS= read -r part; do
+        if jq -e --arg k "$part" "$HAS_KEY" "$ROOT/$path" >/dev/null 2>&1; then ok; else bad "data source $id: key '$part' is not in $path"; fi
+      done <<< "${key//, /$'\n'}"
+      ;;
+    *) if grep -qv -e '^#' -e '^[[:space:]]*$' "$ROOT/$path"; then ok; else bad "data source $id: $path holds no row"; fi ;;
+  esac
 done
 
 n=$(jq '.sites | length' "$INV")
@@ -86,6 +103,7 @@ if [ "$#" -eq 0 ]; then
     if out=$(bash "$0" "$tmp/inv.json" 2>&1); then bad "$1: the suite passed"; return; fi
     case "$out" in *"$3"*) ok ;; *) bad "$1: [$3] not in the output" ;; esac
   }
+  rejects "a data source key missing from its file fails" '(.data_sources[] | select(.id == "routing-alias") | .key) = "no_such_key"' "data source routing-alias: key 'no_such_key'"
   rejects "a site with no guide key fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | del(.guide)]' "site floor-opus5-literal: has no guide key"
   rejects "a guide of a family the row does not list fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .guide = "fable 5.2"]' "site floor-opus5-literal: guide names a family"
   rejects "a malformed guide version fails" '.sites = [.sites[] | select(.id == "floor-opus5-literal") | .guide = "opus 5.x"]' "site floor-opus5-literal: guide is not null"

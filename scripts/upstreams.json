@@ -32,6 +32,163 @@
     { "fork_repo": "yotamleo/claude-obsidian", "hold-reason": "env-literal-ok: fork identity registry; de-forked: upstream absorbed our carried delta at v2.2.0 and marketplace.json pins AgriciDaniel/claude-obsidian directly; the fork is a retired archive, not consumed" },
     { "fork_repo": "yotamleo/claude-squad", "hold-reason": "env-literal-ok: fork identity registry; fork archived and the cs integration removed; nothing consumes it" }
   ],
+  "model_wording": {
+    "_comment": "Read by scripts/check-plugin-drift.sh --model-wording. A model id in one of the registries that known_ids does not hold, or a page whose sha256 changed, lists the wording sites of that family. Add the id, or set the new sha256, only after those sites are re-checked.",
+    "registries": [
+      "scripts/lanes/lanes.json",
+      "scripts/cr/critics.json",
+      "scripts/lanes/routing-table.json",
+      "scripts/lanes/lib/model-prices.tsv"
+    ],
+    "known_ids": [
+      "claude-fable-5",
+      "claude-fable-5-1",
+      "claude-fable-5-2",
+      "claude-haiku-4-5",
+      "claude-haiku-5-5",
+      "claude-opus-4-7",
+      "claude-opus-4-8",
+      "claude-opus-5",
+      "claude-opus-5-5",
+      "claude-opus-5-6",
+      "claude-sonnet-4-6",
+      "claude-sonnet-5",
+      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
+      "gemini-2.5-flash-lite",
+      "gemini-3-flash-preview",
+      "gemini-3.1-flash-lite",
+      "gemini-3.1-pro",
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
+      "gemini-4-argon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-api",
+      "gemini-helium",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "gemini-pro-orchestrator-neon",
+      "gpt-5-mini",
+      "gpt-5-nano",
+      "gpt-5.4-mini",
+      "gpt-5.4-nano",
+      "gpt-5.6-luna",
+      "gpt-5.6-sol",
+      "gpt-5.6-terra",
+      "gpt-6-astra",
+      "gpt-6-luna",
+      "gpt-6-sol",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+      "gpt-6.3-astra"
+    ],
+    "pages": [
+      {
+        "name": "anthropic-guide-fable-5",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5.md",
+        "families": [
+          "fable"
+        ],
+        "sha256": "bf6f1f064f93174a772cb51b2b3a8e5531481b8cb3fb60ed889bb27a4019a9a7"
+      },
+      {
+        "name": "anthropic-guide-fable-5-1",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1.md",
+        "families": [
+          "fable"
+        ],
+        "sha256": "ed0bc816c65ebfc63f548c4187b9ea9c7f8d544ae1a405809f4d1832158479cf"
+      },
+      {
+        "name": "anthropic-guide-fable-5-2",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md",
+        "families": [
+          "fable"
+        ],
+        "sha256": "a97a5b3a806705fac3333113896f7b3dde010559592e3f6f6918984f599c7efa"
+      },
+      {
+        "name": "anthropic-guide-opus-5",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5.md",
+        "families": [
+          "opus"
+        ],
+        "sha256": "f3ddf555839b3947b4466c7ff3dd01f3098b23dabd614801e1c6b9654b2b1f97"
+      },
+      {
+        "name": "anthropic-guide-opus-5-5",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5.md",
+        "families": [
+          "opus"
+        ],
+        "sha256": "2bd50e24b24c17b09398bafdcbc70ab598ebd2141c455bf3a5ae93c004d0773b"
+      },
+      {
+        "name": "anthropic-guide-opus-5-6",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6.md",
+        "families": [
+          "opus"
+        ],
+        "sha256": "e349f6122f531ecf8caa9e2c028fd4c0cb2c532014037e3fc132ce91697f72b5"
+      },
+      {
+        "name": "anthropic-guide-sonnet-5-6",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6.md",
+        "families": [
+          "sonnet"
+        ],
+        "sha256": "1ad53669fa8a66748dc6d2ef135be4ede5a2853777112c42ab92cfd379c3985d"
+      },
+      {
+        "name": "anthropic-guide-haiku-5-5",
+        "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md",
+        "families": [
+          "haiku"
+        ],
+        "sha256": "e2289d1d7fd6e21259148c1173f1e8468d5cd1b174b4bc147ad3f1c2a4492f50"
+      },
+      {
+        "name": "anthropic-model-list",
+        "url": "https://platform.claude.com/docs/en/models/overview.md",
+        "families": [
+          "haiku",
+          "sonnet",
+          "opus",
+          "fable"
+        ],
+        "sha256": "1eb4d520c2aee253ca3a435bf01e12d55302697659980238385c2e110e6e439b"
+      },
+      {
+        "name": "openai-guide-latest-model",
+        "url": "https://developers.openai.com/api/docs/guides/latest-model.md",
+        "families": [
+          "gpt"
+        ],
+        "sha256": "a48c75fc37493033c36fad902bbbaf249e618638607bf10e95785b25bd9df709"
+      },
+      {
+        "name": "openai-guide-gpt-5",
+        "url": "https://developers.openai.com/cookbook/examples/gpt-5/gpt-5_prompting_guide.md",
+        "families": [
+          "gpt"
+        ],
+        "sha256": "310df0b8a239b4ee65d620d82877a24cf8a4f3338b542e9d33d37264c0bb3d13"
+      },
+      {
+        "name": "openai-model-list",
+        "url": "https://developers.openai.com/api/docs/models.md",
+        "families": [
+          "gpt"
+        ],
+        "sha256": "4e9e8bba22b758fd2dcea5983ecebf7592f79319e822d722c96904619fd175e1"
+      }
+    ]
+  },
   "entries": [
     {
       "name": "claude-obsidian",

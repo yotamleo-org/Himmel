@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: '41 6 * * *'   # nightly, UTC (offset from ci.yml's 17 7)
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the issue actions and change no issue
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,7 +49,7 @@ jobs:
           # still reach exit 0; a real API failure on a remaining entry still
           # trips exit 3, unchanged. The forks block (holds and pinned
           # branches) is carried over as is.
-          jq '{entries: [.entries[] | select(.mode != "checkout" and .mode != "probe")], forks: (.forks // [])}' \
+          jq '{entries: [.entries[] | select(.mode != "checkout" and .mode != "probe")], forks: (.forks // []), model_wording: (.model_wording // error("no model_wording block"))}' \
             scripts/upstreams.json > fork-drift-ci-upstreams.json
           # The guard's exit code IS the signal (0 current / 2 drift / 3
           # incomplete); capture it without letting `set -e` abort the job.
@@ -53,11 +58,14 @@ jobs:
             bash scripts/check-plugin-drift.sh 2>&1 | tee drift-report.txt
           rc=${PIPESTATUS[0]}
           set -e
+          if grep -q 'skipping (fail-open)' drift-report.txt; then rc=3; fi
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
 
       - name: Upsert / clear consolidated drift issue
         env:
           GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          DRY_RUN_LOOKUP: live
         run: bash scripts/ci/fork-drift-issue.sh "${{ steps.guard.outputs.rc }}" drift-report.txt
 
       - name: Job summary

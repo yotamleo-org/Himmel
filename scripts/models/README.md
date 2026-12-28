@@ -54,20 +54,50 @@ per-family compaction ceiling, a price, or a tier-to-model map.
 - a row has no `guide` key, the value is malformed, its family is not one of the
   row's `families`, or a non-null `guide` has a source that does not mention prompting
   (whether a source is a prompting guide is for the reviewer to judge);
-- `restates` names no data source, or a data source path is not a file. So an
-edit to an anchored line fails CI until its row is checked and updated.
+- `restates` names no data source, or a data source path is not a file;
+- a data source's `key` is not in its JSON file, or its table holds no row.
+
+So an edit that changes the anchored words fails CI until the row is updated. Check
+the row yourself when you edit another part of the line.
 
 ## Edges
 
-- 16 site lines are also kept, word for word, in the `ALLOW` list of
-  `scripts/docs/test-docs-dropped-terms.sh`, which the stale-model scan owns. They are
-  in `afk-mode.md`, `running-a-chief.md`, `operator-conventions.md`,
-  `retask-channel.md` and `lane-calibration.md`. A change to one of those
-  lines must update both lists.
+- Many site lines are also kept, word for word, in the `ALLOW` list of
+  `scripts/docs/test-docs-dropped-terms.sh`, which the stale-model scan owns. Before
+  you change a site line, search that list for it and update both.
 - The ALLOW list is never edited from here.
-- The drift tracking of the guide pages (`scripts/upstreams.json`), the
-  registry-change drift rule and the lint for unregistered claims come in
-  later slices. They wait on the stale-model scan's current-models helper.
+
+## Unlisted sentences
+
+`bash scripts/models/check-wording-sites.sh` fails on a sentence that names a
+model version, states a behaviour and has no row. Add a `sites[]` row. When the
+sentence states no behaviour, add a `not_claims[]` row instead, with `file`,
+`anchor` and `why`. A `not_claims[]` row whose line is gone fails too.
+
+The check reads Markdown only: `docs/`, `scripts/`, the agent, command and skill
+folders, and each `CLAUDE.md`. Add a row by hand for a claim in code, in the root
+README or on the site. It reads one line at a time and looks for set phrases. It does not see a
+claim that names no version, or one that wraps over two lines. It reads tracked
+files only, so `git add` a new page before a local run.
+
+## Drift
+
+`bash scripts/check-plugin-drift.sh --model-wording` reads the `model_wording` block
+of `scripts/upstreams.json`; it needs no GitHub login and files nothing. The full run
+includes it, but checks nothing at all when `gh` is not signed in. It prints one finding, with every site of the family,
+for each of these:
+
+- a model id in `lanes.json`, `critics.json`, `routing-table.json` or
+  `model-prices.tsv` that `known_ids` does not hold;
+- a tracked guide or model-list page whose sha256 changed, or that is gone or moved.
+
+A page that did not answer reads `UNCHECKED`. Re-check the listed sites, then add the
+id to `known_ids` or set the new sha256.
+
+A PR that adds a model id to one of these lists adds it to `known_ids` too, after a
+re-check of the listed sites: `test-check-wording-sites.sh` fails until then. Only
+Claude (haiku, sonnet, opus, fable), `gpt-<number>` and `gemini-` ids are recognised; a
+new model line needs a change to the pattern in the script.
 
 ## Prompt targets
 
