@@ -2,7 +2,7 @@
 # billed-exempt: every grader binary is /bin/false and the query tool is never reached; no model is called
 # evidence: Six script tools now refuse, skip or stop in cases they did not before: the fleet reaper, the judge folder helper, the calibration runner, the route tool, the repository scan and the rtk upgrader (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/codex/reap-mcp-fleet.sh::[ "$_rd_start" -ge "$_rd_started" ] 2>/dev/null || continue
+# mutate: scripts/judge-dir.sh::TZ=UTC0 LC_ALL=C ps -o lstart=
 # not-shown: the tweet enricher, which needs an installed package, the process listing of a real Mac, and a real package install (https://man7.org)
 set -u
 
