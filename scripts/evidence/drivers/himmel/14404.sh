@@ -12,6 +12,13 @@ src="marketplace/plugins/pstack/skills/statechart/scripts/test/cli.test.ts"
 [ -f "$src" ] || fail "cli.test.ts is absent."
 command -v node >/dev/null 2>&1 || fail "node is missing."
 
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing."
+pin="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["files"]["skills/statechart/scripts/test/cli.test.ts"].get("vendored", ""))' marketplace/plugins/pstack/vendor-hashes.json)" || fail "cannot read the vendored file list."
+[ -n "$pin" ] || fail "the vendored file list records no sum for the test."
+tree="$(sha256sum "$src")" || fail "cannot sum the test."
+[ "${tree%% *}" = "$pin" ] || fail "the vendored file list records another sum for the test."
+echo "The vendored file list records the sum of the test as it is."
+
 w="$(mktemp -d "${TMPDIR:?}/ev-scan.XXXXXX")" || fail "no scratch folder." # prim-ok: standalone driver in sandbox
 trap 'rm -rf "$w"' EXIT
 
@@ -34,21 +41,15 @@ TS
 };
 try {
   const got = reached("parent");
-  console.log(`2. The scan answered ${got}.`);
+  console.log(`The scan answered ${got}.`);
   process.exitCode = got === false ? 0 : 1;
 } catch (error) {
-  console.log(`2. The scan threw: ${(error as NodeJS.ErrnoException).code ?? "error"}.`);
+  console.log(`The scan threw: ${(error as NodeJS.ErrnoException).code ?? "error"}.`);
   process.exitCode = 1;
 }
 TS
 } > "$w/run.ts"
 
-echo "1. A draft folder vanishes while the test scans for the chart."
+echo "A draft folder vanishes while the test scans for the chart."
 timeout 30 node "$w/run.ts" || fail "the scan did not answer not yet."
-command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing."
-pin="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["files"]["skills/statechart/scripts/test/cli.test.ts"].get("vendored", ""))' marketplace/plugins/pstack/vendor-hashes.json)" || fail "cannot read the vendored file list."
-[ -n "$pin" ] || fail "the vendored file list records no sum for the test."
-tree="$(sha256sum "$src")" || fail "cannot sum the test."
-[ "${tree%% *}" = "$pin" ] || fail "the vendored file list records another sum for the test."
-echo "3. The vendored file list records the sum of the test as it is."
 echo "EVIDENCE-CLAIM holds"

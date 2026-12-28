@@ -12,6 +12,13 @@ src="marketplace/plugins/pstack/skills/statechart/scripts/test/cli.test.ts"
 [ -f "$src" ] || fail "cli.test.ts is absent."
 command -v node >/dev/null 2>&1 || fail "node is missing."
 
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing."
+pin="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["files"]["skills/statechart/scripts/test/cli.test.ts"].get("vendored", ""))' marketplace/plugins/pstack/vendor-hashes.json)" || fail "cannot read the vendored file list."
+[ -n "$pin" ] || fail "the vendored file list records no sum for the test."
+tree="$(sha256sum "$src")" || fail "cannot sum the test."
+[ "${tree%% *}" = "$pin" ] || fail "the vendored file list records another sum for the test."
+echo "The vendored file list records the sum of the test as it is."
+
 w="$(mktemp -d "${TMPDIR:?}/ev-pid.XXXXXX")" || fail "no scratch folder." # prim-ok: standalone driver in sandbox
 trap 'rm -rf "$w"' EXIT
 
@@ -47,7 +54,7 @@ JS
   console.log(got === child.pid ? "2. The wait ended with the number of the running stand-in." : `2. The wait ended with ${got}, not the number of the running stand-in.`);
   process.exitCode = got === child.pid ? 0 : 1;
 } catch (error) {
-  console.log(`2. The number could not be read: ${error.code ?? error.message}.`);
+  console.log(`The number could not be read: ${error.code ?? error.message}.`);
   process.exitCode = 1;
 } finally {
   child.kill("SIGKILL");
@@ -55,13 +62,7 @@ JS
 JS
 } > "$w/run.mjs"
 
-echo "1. The stand-in creates its number file empty and writes the number one second later."
+echo "The stand-in creates its number file empty and writes the number one second later."
 mkdir "$w/fakes" || fail "cannot build the scratch folder."
 timeout 30 node "$w/run.mjs" "$w/fakes" || fail "the test's wait did not get the process number."
-command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing."
-pin="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["files"]["skills/statechart/scripts/test/cli.test.ts"].get("vendored", ""))' marketplace/plugins/pstack/vendor-hashes.json)" || fail "cannot read the vendored file list."
-[ -n "$pin" ] || fail "the vendored file list records no sum for the test."
-tree="$(sha256sum "$src")" || fail "cannot sum the test."
-[ "${tree%% *}" = "$pin" ] || fail "the vendored file list records another sum for the test."
-echo "3. The vendored file list records the sum of the test as it is."
 echo "EVIDENCE-CLAIM holds"
