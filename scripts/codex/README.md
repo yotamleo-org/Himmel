@@ -6,6 +6,13 @@ User-global install for the **Codex** side of himmel:
 the Claude `~/.claude/settings.json` wiring in `setup.sh`, it needs an installer
 rather than a hand edit. This is that installer.
 
+## Roles in T3 Code
+
+Plain Codex and the T3 roles share one sign-in. Run `bash scripts/codex/codex-profiles.sh --apply`
+to copy all role skills into the shared Codex home. Plain Codex keeps those skills off.
+Each role enables its own copies at launch by their absolute `SKILL.md` paths. Run `bash scripts/codex/codex-profiles.sh --remove` to
+remove the managed skills and config block. See [Codex profiles](../../docs/internals/codex-profiles.md).
+
 ## What it does
 
 Drives the `codex` CLI (`codex plugin marketplace add` / `codex plugin add`) —

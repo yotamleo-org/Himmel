@@ -442,6 +442,11 @@ deadline of that restart wait: an integer from 0 to 149 replaces it, anything
 else is ignored, so it can never lengthen the wait. A suite sets it to 0 to
 reach the deadline at the first check.
 
+Before its CI wait, `merge-on-green.sh` makes one call
+`check-ci.sh --no-wait --settle 15` (`CHECK_CI_SETTLE` plus 10 when that is larger); only a pending answer (exit 7), a merge
+state GitHub still blocks (exit 6) or an answer it could not read (exit 2, and
+only while the PR is still open at the same head) starts the wait. `MERGE_ON_GREEN_CI_LOOK=0` skips that call and brings the wait alone back.
+
 The trap when you inject one: a no-op sleep does not just skip a wait, it turns
 a wall-clock-budgeted loop into a spin. Where the loop exits on data that is a
 pure win (two real minutes become none); where it exits on the BUDGET the wall

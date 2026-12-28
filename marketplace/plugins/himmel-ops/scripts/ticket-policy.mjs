@@ -238,6 +238,15 @@ function diag(rule, field, severity, message) {
   return { rule, field, severity, message };
 }
 
+const SIGN_IN = /\bclaude\s+(?:auth\s+login|setup-token|\/login|login)\b|(?<![\w./:-])\/login\b|\b(?:sign|log)(?:s|ed|ing|ged|ging)?[ -]?in(?:to)?\b/i;
+const TEST_MACHINE = /\b(?:test\s+(?:machine|box|host|server)e?s?|vms?|(?<!\bas\s+(?:a\s+)?)guests?|rented(?:\s+test)?\s+machines?|sandbox(?:es)?)\b/i;
+
+function signInSentence(blocks) {
+  const lines = (blocks ?? []).flatMap((b) => String(b.text).split('\n'));
+  if (!lines.some((l) => TEST_MACHINE.test(l))) return undefined;
+  return lines.flatMap((l) => l.split(/(?<=[.!?])\s+/)).find((sentence) => SIGN_IN.test(sentence))?.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
+}
+
 /**
  * Validates a ticket body against the ticket standard.
  * input: { format: 'markdown', body: string } | { format: 'adf', body: unknown }
@@ -268,6 +277,11 @@ export function validateTicketBody(input, context = {}) {
     }
     if (LIST_SECTIONS.has(s) && !content.some((b) => b.kind === 'list' && !isPlaceholder(b.text)))
       out.push(diag('body.list.required', field, severity, `"## ${s}" has no bullet or numbered line beyond the placeholder`));
+  }
+  for (const s of ['Plan', 'DoD', 'Proof']) {
+    const sentence = signInSentence(found.get(s));
+    if (sentence)
+      out.push(diag('machine.signin', `body.${s}`, 'warning', `"## ${s}" may ask for a sign-in on a test machine: "${sentence}". A model there runs through OpenRouter (scripts/claude-openrouter), never a Claude sign-in`));
   }
   if (isBug(context.issueType) && !oneVerdict(reproLines(found.get('Proof'))))
     out.push(diag('proof.repro', 'body.Repro', severity, `a Bug says in "## Proof" whether it was reproduced: add one line ${REPRO_FORMS}`));

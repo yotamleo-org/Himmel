@@ -554,6 +554,24 @@ POOL
     cat > "$SCR/tk8-pool13.old" <<'POOL'
     launch="${doc%/*}/launch-$label.sh"
 POOL
+    cat > "$SCR/tk8-pool14.new" <<'POOL'
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
+POOL
+    cat > "$SCR/tk8-pool14.old" <<'POOL'
+`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+POOL
+    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool15.new"
+    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool15.old"
+    cat > "$SCR/tk8-pool16.new" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
+POOL
+    cat > "$SCR/tk8-pool16.old" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+POOL
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool17.new"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool17.old"
 }
 tk8_unpool() {
     python3 -I -c '
@@ -564,6 +582,9 @@ for n in map(str, range(1, 14)):
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
     new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
+for n in map(str, range(14, 18)):
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
 ' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg"

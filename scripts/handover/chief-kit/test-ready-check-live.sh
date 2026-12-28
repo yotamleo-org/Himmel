@@ -41,10 +41,20 @@ check "26 live: one ledger row, not-required" "$(jq -r '.verdict' "$C26_LEDGER" 
 : > "$GH_LOG"
 rc=0; out="$(STUB_GH_124='--json author' run 2>&1)" || rc=$?
 check "11402 F1 check 26, the author: taken from the snapshot, never read again" "$rc $(grep -c -e '--json author' "$GH_LOG")" "0 0"
+c26_no_own_read() {
+    local label="$1" b_rc=0 o_rc=0
+    export STUB_AUTHOR=app/dependabot STUB_FILES=package.json
+    run >/dev/null 2>&1 || b_rc=$?
+    rm -f "$GH_LOG.124"
+    : > "$GH_LOG"
+    STUB_GH_124='^T=15 ' run >/dev/null 2>&1 || o_rc=$?
+    check "13869 $label: no read of its own, same exit code" "$([ -e "$GH_LOG.124" ] && echo made || echo none) $o_rc" "none $b_rc"
+    check "13869 $label: the file list is read once" "$(grep -c '^api --paginate repos/[^ ]*/pulls/[0-9]*/files ' "$GH_LOG")" "1"
+    unset STUB_AUTHOR STUB_FILES
+    rm -rf "$tmp/quota"
+}
 printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
-export STUB_AUTHOR=app/dependabot STUB_FILES=package.json
-opt_read "check 26, the renamed files of a Dependabot PR" '^T=15 .*previous_filename' same
-unset STUB_AUTHOR STUB_FILES
+c26_no_own_read "check 26, a Dependabot PR"
 
 git -C "$REPO" checkout -q -b c26-runtime
 mkdir -p "$REPO/data"
@@ -78,9 +88,7 @@ rc=0; out="$(run)" || rc=$?
 contains "26c enforce: a missing gate-mode FAILs the same PR" "$out" "[FAIL] 26. no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"
 contains "26c enforce: and READY-CHECK FAIL" "$out" "READY-CHECK FAIL"
 check "26c enforce: exit 1" "$rc" "1"
-export STUB_AUTHOR=app/dependabot STUB_FILES=package.json
-opt_read "check 26 enforced, the renamed files of a Dependabot PR" '^T=15 .*previous_filename' 2
-unset STUB_AUTHOR STUB_FILES
+c26_no_own_read "check 26 enforced, a Dependabot PR"
 rm -f "$C26_LEDGER"
 rc=0; out="$(run)" || rc=$?
 check "26c enforce: the ledger row is fail" "$(jq -r '.verdict' "$C26_LEDGER" | tr '\n' ' ')" "fail "

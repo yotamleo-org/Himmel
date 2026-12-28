@@ -3819,6 +3819,62 @@ forges integrity state (repoints the local `origin/main`, writes its pin record,
 deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
 That is the same-uid residual the maintainer self-edit already had.
 
+### `guard-t3-route.sh` — two workers share a worktree only with files apart
+
+When a T3 thread is started in an existing worktree (`t3_thread_launch` with
+`workspaceStrategy.type` `existing_worktree`, also through `tool_call`), the guard
+runs `scripts/lib/t3-start-check.py worktree`. If another worker is at work there,
+the start goes on only when both name their files and the files are apart.
+
+A worker is at work while a run of it or of one of its helpers there is preparing,
+starting, running, waiting or queued (not held), or while a background task, command, tool or
+helper of it is running. A watch on a pull request does not count. A settled worker
+with such work in progress is at work too. Archived threads always count as finished:
+whoever archives a worker to free the worktree archives its running helpers too.
+
+A worker starts its own helpers in its worktree freely. The start is compared with
+the other workers at work there, and uncommitted changes are not asked about.
+
+**Name the files.** Both workers put a line in their first message:
+
+```text
+> **Writes:** scripts/a.sh docs/internals/
+```
+
+It holds only files and folders, separated by spaces or commas, a new folder at the
+top with a final `/`, a new file at the top without a dot written as `./name`. A path
+outside the worktree is compared like any other. A folder covers what is in it. A glob stands for
+the folder before it: `scripts/*.sh` covers `scripts/`, `*.md` the whole worktree. Any
+other word refuses the start and is named, also a word in brackets. A worker that
+changes nothing writes `> **Writes:** none named`. A second line counts only when it
+starts with `> `.
+
+The lines of a worker's helpers there that are at work count as well. A helper without
+a line adds nothing. For uncommitted changes of an idle worker, the lines of its
+helpers count that are neither settled nor archived.
+
+If the message has no such line, the line of the one brief it names counts. The
+message names the brief by an absolute path under the handover root that ends in
+`.md`, and only a brief with a `Writes` line counts. Two such briefs count as none.
+
+**Take over uncommitted changes.** If nobody is at work but the worktree holds
+uncommitted changes, only the idle worker with the latest update is asked about: it
+counts as at work. Commit the changes, or take them over with the line that the
+refusal prints, which has the thread id of that worker:
+
+```text
+> **Replaces:** <thread id>
+```
+
+If only settled or archived workers are left, the start goes on. If the worktree holds
+uncommitted changes, an `additionalContext` line names the thread of the worker who last
+used it.
+
+Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
+records it with the reason `worktree-in-use`. When the check has a fault, the start
+goes on, one line on stderr says what failed and the ledger gets an `unchecked` row.
+Spec: `scripts/hooks/test-guard-t3-route.sh`.
+
 ### `require-quiet-run.sh` — bare test-suite bounce
 
 Fires on Bash. Denies a bare `bash`/`sh`/direct invocation of a repo shell

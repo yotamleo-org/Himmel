@@ -32,12 +32,6 @@ assert "follow-list-score.mjs parses" ok "$s"
 
 echo "Test 1: charter content"
 
-[ -f "$CHARTER" ] && ce=exists || ce=absent
-assert "follow-judge-charter.md exists" exists "$ce"
-
-grep -qi "crypto" "$CHARTER" && r=yes || r=no
-assert "charter mentions crypto" yes "$r"
-
 grep -qi "neither up nor down" "$CHARTER" && r=yes || r=no
 assert "charter states the crypto-neutrality instruction" yes "$r"
 

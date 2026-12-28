@@ -1517,6 +1517,30 @@ go_noop_carry() (
     [ -z "$sup" ] || printf '%s' "$sup"
 )
 
+go_merge_only() (
+    _go_scrub >/dev/null || return 1
+    export GIT_NO_REPLACE_OBJECTS=1
+    local at="$3" line gm_tree main base ours theirs f
+    local -a p names=(--name-only --no-renames --no-relative --ignore-submodules=none)
+    [ "$2" != "$3" ] || return 1
+    main=$'\n'$(git -C "$1" rev-list --first-parent refs/remotes/origin/main 2>/dev/null)$'\n' || return 1
+    while [ "$at" != "$2" ]; do
+        line=$(git -C "$1" rev-list --parents -n 1 "$at" 2>/dev/null) || return 1
+        read -r -a p <<< "$line"
+        [ "${#p[@]}" -eq 3 ] || return 1
+        [[ $main == *$'\n'"${p[2]}"$'\n'* ]] || return 1
+        gm_tree=$(git -C "$1" merge-tree --write-tree "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
+        [ "$gm_tree" = "$(git -C "$1" rev-parse "$at^{tree}" 2>/dev/null)" ] || return 1
+        base=$(git -C "$1" merge-base "${p[1]}" "${p[2]}" 2>/dev/null) || return 1
+        ours=$(git -C "$1" diff "${names[@]}" "$base" "${p[1]}" 2>/dev/null) || return 1
+        theirs=$(git -C "$1" log --first-parent --diff-merges=first-parent "${names[@]}" --format= "$base..${p[2]}" 2>/dev/null) || return 1
+        while IFS= read -r f; do
+            [ -z "$f" ] || [[ $'\n'"$theirs"$'\n' != *$'\n'"$f"$'\n'* ]] || return 1
+        done <<< "$ours"
+        at=${p[1]}
+    done
+)
+
 go_carry_gate() {
     go_trust_verdict "$1" "$3" "$5" "$7" "$4" "${8:-}" "$6" || return 1
 }
