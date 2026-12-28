@@ -160,7 +160,10 @@ const line = proofLine(issues.get('PROJ-1'));
 console.log(line);
 if (line !== 'Proof runs in: microvm · needs a model call') process.exit(1);
 EOF
-EV_UI="$root/scripts/config-ui" EV_DIR="$base" bun "$base/status.ts" \
-    || { echo "EVIDENCE-CLAIM fails: the Status page did not read or word the proof lines"; exit 1; }
+out="$(EV_UI="$root/scripts/config-ui" EV_DIR="$base" bun "$base/status.ts" 2>&1)"
+rc=$?
+out="${out//"$base"/<scratch>}"
+printf '%s\n' "${out//"$root"/<repo>}" | grep -E '^(Proof |[A-Za-z]*Error:|error:)' | cut -c1-240
+[ "$rc" -eq 0 ] || { echo "EVIDENCE-CLAIM fails: the Status page did not read or word the proof lines"; exit 1; }
 
 echo "EVIDENCE-CLAIM holds"
