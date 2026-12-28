@@ -100,13 +100,17 @@ if [ "$place" = boat ]; then
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
     instabox usage --json </dev/null | jq -se 'def money: type == "number" and . >= 0;
+        def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
+        def spent: .costUSD + ([.starts.extraMonthUSD - rated, 0] | max);
+        def left: .creditsUSD - ([spent - ([.allowanceUSD, .costUSD] | max), 0] | max);
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
-            and (.starts.extraMonthUSD | money)
-            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD - .starts.extraMonthUSD > 2
+            and (.starts.extraMonthUSD | money) and (rated | money) and (.overageUSD | money)
+            and .overageUSD - (.creditsUsedUSD // 0) < 0.01
+            and ([.allowanceUSD - spent, 0] | max) + left > 2
             and (. as $m | .starts | .extraStarts as $e | .enforced == true
                 and ($e == "fail" and .nextStartUSD == 0
                     or $e == "pay" and (.nextStartUSD | money)
-                        and $m.creditsUSD - ([$m.costUSD + .extraMonthUSD - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
+                        and ($m | left) - .nextStartUSD > 2
                         and ((has("extraDayCapUSD") | not)
                             or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
                                 and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' >/dev/null || refuse "no-sandbox-available"
