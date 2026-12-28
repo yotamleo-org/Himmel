@@ -22,7 +22,7 @@ export function openReadOnly(Database, file, wait = 2000) {
   const readOnly = () => probed(new Database(file, bun ? { readonly: true } : { readOnly: true }), wait);
   try { return readOnly(); } catch (e) {
     if (!cantOpen(e) || !existsSync(file)) throw e;
-    // Apple's SQLite, which bun uses on macOS, cannot open a WAL database read-only without its -wal and -shm files: https://sqlite.org/wal.html#read_only_databases
+    // https://sqlite.org/wal.html#read_only_databases - Apple's SQLite, which bun uses on macOS, cannot open a WAL database read-only without its -wal and -shm files
     const rw = pathToFileURL(file);
     rw.searchParams.set('mode', 'rw');
     const primer = bun ? new Database(file, { readwrite: true }) : new Database(rw);
