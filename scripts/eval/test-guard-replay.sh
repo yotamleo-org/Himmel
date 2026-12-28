@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Promise: without this suite the replay corpus could copy a secret, land in a repository, print a real command or miss a loosened guard.
+# shellcheck disable=SC2016
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TOOL="$HERE/guard-replay.mjs"
+command -v node >/dev/null 2>&1 || { echo "SKIP test-guard-replay: node not on PATH"; exit 0; }
+TMP="$(. "$HERE/../lib/himmel-tmp.sh" && himmel_tmp_mkdir guard-replay-test)" || { echo "test-guard-replay: no scratch dir" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+PASS=0; FAIL=0
+pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
+check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+
+unset HIMMEL_REPO CLAUDE_CONFIG_DIR RUN_HOOK_CHAIN_RUN_LOG RUN_HOOK_CHAIN_SKIP_LOG
+export HOME="$TMP/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+REPO="$TMP/repo"; OUT="$TMP/corpus"; CLAUDE="$TMP/claude"
+mkdir -p "$HOME" "$REPO/scripts/hooks" "$CLAUDE/projects/p"
+cd "$REPO" || exit 1
+git init -q -b main . && git config user.name made-up && git config user.email made-up@invalid
+printf '%s\n' '#!/usr/bin/env bash' 'if grep -q forbidden-word; then echo refused >&2; exit 2; fi' 'exit 0' >scripts/hooks/word-guard.sh
+git add -A && git commit -qm seed
+
+FAKE_KEY="sk-ant-$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4)"
+FLAG_PAIR="someone:madeup$(printf pass)"
+FLAG_PAIR="$FLAG_PAIR" FAKE_KEY="$FAKE_KEY" REPO="$REPO" CLAUDE="$CLAUDE" LOG="$TMP/hook-runs.jsonl" node -e '
+const fs = require("node:fs");
+const { REPO, CLAUDE, LOG, FAKE_KEY, FLAG_PAIR } = process.env;
+const calls = [
+  ["t1", "deny", "echo forbidden-word " + REPO + "/a", REPO],
+  ["t2", "deny", "echo forbidden-word\necho " + FAKE_KEY, REPO],
+  ["t3", "deny", "curl -u " + FLAG_PAIR + " https://example.invalid", REPO],
+  ["t4", "allow", "ls made-up-dir", REPO + "/.claude/worktrees/gone"],
+  ["t5", "allow", "echo " + FAKE_KEY, REPO],
+  ["t6", "deny", null, REPO],
+];
+const row = (id, outcome) => JSON.stringify({ ts: "2026-12-20T10:00:00.000Z", v: 1, origin: "production", event: "PreToolUse", session: "s1", callId: id, tool: "Bash",
+  members: [{ member: "word-guard.sh", occurrence: 1, outcome }] });
+fs.writeFileSync(LOG, calls.map(([id, o]) => row(id, o)).join("\n") + "\n");
+fs.writeFileSync(CLAUDE + "/projects/p/s1.jsonl", calls.filter((c) => c[2] !== null).map(([id, , command, cwd]) =>
+  JSON.stringify({ type: "assistant", cwd, message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } })).join("\n") + "\n");
+'
+build() { node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/hook-runs.jsonl" --now 2026-12-21T00:00:00Z "$@"; }
+
+SAID="$(build --out "$OUT" 2>&1)"; RC=$?
+check "build exits 0" '[ "$RC" -eq 0 ]'
+check "a row with a key or a flag password is not copied" '! grep -rqE "sk-ant-|madeuppass" "$OUT"'
+check "the left-out rows are counted" 'grep -q "refused calls 4: without transcript 1, left out for secrets 2" <<<"$SAID" && grep -q "allowed sample 1: left out for secrets 1" <<<"$SAID"'
+check "the refused call is in its guard file with the checkout as a token" '[ "$(wc -l <"$OUT/word-guard.sh.jsonl")" -eq 1 ] && grep -q "forbidden-word @PRIMARY@/a" "$OUT/word-guard.sh.jsonl"'
+check "a call from a removed worktree replays in a worktree" 'grep -q "\"cwd\":\"worktree\"" "$OUT/allowed.jsonl"'
+check "the build prints no command" '! grep -qE "forbidden-word |made-up-dir|example.invalid" <<<"$SAID"'
+check "only the owner reads the corpus" '[ -z "$(find "$OUT" -perm /077)" ]'
+
+build --out "$REPO/corpus" >/dev/null 2>&1; RC=$?
+check "a corpus inside a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corpus" ]'
+ln -s "$REPO" "$TMP/link"
+build --out "$TMP/link/corpus" >/dev/null 2>&1; RC=$?
+check "a link into a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corpus" ]'
+
+SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main 2>&1)"; RC=$?
+check "no changed guard replays nothing" '[ "$RC" -eq 0 ] && grep -q "no guard changed" <<<"$SAID"'
+
+git switch -qc loosen
+printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >scripts/hooks/word-guard.sh
+git commit -qam loosen
+if bash "$HERE/../lib/sandbox-run.sh" -- true >/dev/null 2>&1; then
+    SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main 2>&1)"; RC=$?
+    check "a loosened guard is reported" '[ "$RC" -eq 1 ] && grep -q "REGRESSION idx=0 family=refused" <<<"$SAID"'
+    check "the replay prints no command" '! grep -qE "forbidden-word |made-up-dir" <<<"$SAID"'
+    check "the lot files are removed" '[ ! -e "$OUT/lots" ]'
+else
+    echo "SKIP replay rows: no sandbox on this host"
+fi
+
+[ "$FAIL" -eq 0 ] || printf 'last run exit %s:\n%s\n' "$RC" "$SAID"
+echo "test-guard-replay: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

@@ -1,0 +1,285 @@
+#!/usr/bin/env node
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, setPriority } from 'node:os';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chainLogPaths } from './worker-digest/chain-incidents.mjs';
+import { eachLine, findTranscripts } from './worker-digest/tool-health.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DIFF = join(HERE, 'guard-corpus', 'diff');
+const SCANNER = join(HERE, '..', 'evidence', 'secret-scan.mjs');
+const GUARD = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.sh$/;
+const FLAG_SECRET = /(?:^|\s)(?:-u|--user)[\s=]+["']?[^\s"':]+:[^\s"']+|--(?:password|passwd|token|api-key)[\s=]+["']?[^\s"'-]/;
+const SCAN_BATCH = 2000;
+const USAGE = `usage:
+  guard-replay.mjs build [--repo DIR] [--out DIR] [--days N] [--allowed N] [--claude-dir DIR] [--log FILE]... [--now ISO]
+  guard-replay.mjs run   [--repo DIR] [--out DIR] [--base REF] [--head REF] [--guard NAME.sh]... [--limit N] [--jobs N]
+exit: 0 clean, 1 a guard got looser, 2 setup or usage error, 3 nothing to read or an inconclusive replay`;
+
+class Usage extends Error {}
+
+function parseArgs(argv) {
+  const [command, ...rest] = argv;
+  const known = { build: ['repo', 'out', 'days', 'allowed', 'claude-dir', 'log', 'now'], run: ['repo', 'out', 'base', 'head', 'guard', 'limit', 'jobs'] };
+  if (!Object.hasOwn(known, command ?? '')) throw new Usage(USAGE);
+  const opt = { command, log: [], guard: [] };
+  for (let i = 0; i < rest.length; i += 2) {
+    const name = rest[i].replace(/^--/, ''), value = rest[i + 1];
+    if (!rest[i].startsWith('--') || !known[command].includes(name)) throw new Usage(`unknown argument: ${rest[i]}`);
+    if (value === undefined) throw new Usage(`${rest[i]} needs a value`);
+    if (Array.isArray(opt[name])) opt[name].push(value); else opt[name] = value;
+  }
+  for (const name of ['days', 'allowed', 'limit', 'jobs']) {
+    if (opt[name] === undefined) continue;
+    if (!/^[1-9][0-9]*$/.test(opt[name])) throw new Usage(`--${name} must be a positive integer`);
+    opt[name] = Number(opt[name]);
+  }
+  return opt;
+}
+
+const git = (repo, ...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+
+const inside = (path, root) => path === root || path.startsWith(root + sep);
+
+function realTarget(path) {
+  let at = resolve(path);
+  const tail = [];
+  while (!existsSync(at)) { tail.unshift(at.slice(dirname(at).length + 1)); at = dirname(at); }
+  return join(realpathSync(at), ...tail);
+}
+
+function repoRoots(repo) {
+  return git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+}
+
+const callHash = (id) => createHash('sha256').update(id).digest('hex');
+const byHash = (a, b) => (a[1].hash < b[1].hash ? -1 : 1);
+
+function readCalls(files, { firstDay, lastDay, allowedCap }) {
+  const denied = new Map(), allowed = new Map();
+  let readable = 0;
+  const prune = (cap) => {
+    const keep = [...allowed].sort(byHash).slice(0, cap);
+    allowed.clear();
+    for (const [id, call] of keep) allowed.set(id, call);
+  };
+  const take = (line) => {
+    const day = /^\{"ts":"(\d{4}-\d\d-\d\d)/.exec(line)?.[1];
+    if (!day || day < firstDay || day > lastDay) return;
+    let row; try { row = JSON.parse(line); } catch { return; }
+    if (row.origin !== 'production' || row.event !== 'PreToolUse' || typeof row.callId !== 'string' || typeof row.session !== 'string' || !Array.isArray(row.members)) return;
+    const members = row.members.filter((m) => m?.outcome === 'deny' && GUARD.test(m.member ?? '')).map((m) => m.member);
+    if (members.length) {
+      const call = denied.get(row.callId) ?? { session: row.session, members: new Set() };
+      for (const m of members) call.members.add(m);
+      denied.set(row.callId, call);
+      return;
+    }
+    allowed.set(row.callId, { session: row.session, hash: callHash(row.callId) });
+    if (allowed.size > allowedCap * 16) prune(allowedCap * 8);
+  };
+  for (const file of files) {
+    try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  }
+  for (const id of denied.keys()) allowed.delete(id);
+  prune(allowedCap * 2);
+  return { denied, allowed, readable };
+}
+
+function readInputs(sessions, wanted, claudeDir) {
+  const found = new Map();
+  for (const files of findTranscripts([...sessions], claudeDir).values()) {
+    for (const file of files) {
+      eachLine(file, (line) => {
+        if (!line.includes('"tool_use"')) return;
+        let entry; try { entry = JSON.parse(line); } catch { return; }
+        if (!Array.isArray(entry?.message?.content)) return;
+        for (const block of entry.message.content) {
+          if (block?.type !== 'tool_use' || !wanted.has(block.id) || !block.input || typeof block.input !== 'object') continue;
+          found.set(block.id, { tool: block.name, input: block.input, cwd: typeof entry.cwd === 'string' ? entry.cwd : '' });
+        }
+      });
+    }
+  }
+  return found;
+}
+
+function stringsOf(value, out = []) {
+  if (typeof value === 'string') out.push(value);
+  else if (value && typeof value === 'object') for (const v of Object.values(value)) stringsOf(v, out);
+  return out;
+}
+
+export function secretIds(calls) {
+  const bad = new Set(), ids = [...calls.keys()];
+  for (let at = 0; at < ids.length; at += SCAN_BATCH) {
+    const owner = [], lines = [];
+    for (const id of ids.slice(at, at + SCAN_BATCH)) {
+      for (const text of stringsOf(calls.get(id).input)) {
+        if (FLAG_SECRET.test(text)) bad.add(id);
+        for (const line of text.replaceAll('\0', ' ').split('\n')) { lines.push(line); owner.push(id); }
+      }
+    }
+    const scan = spawnSync('sh', ['-c', 'cat | "$0" "$1" --no-entropy --only-view 1 /dev/stdin', process.execPath, SCANNER], { input: lines.join('\n'), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    if (scan.status !== 0 && scan.status !== 1) throw new Error(`the secret scan failed (exit ${scan.status}); no corpus written`);
+    const hits = scan.stdout.split('\n').filter(Boolean);
+    if (scan.status === 1 && !hits.length) throw new Error('the secret scan named no row; no corpus written');
+    for (const hit of hits) {
+      const id = owner[Number(/:(\d+)$/.exec(hit)?.[1]) - 1];
+      if (id === undefined) throw new Error('the secret scan answered outside the rows; no corpus written');
+      bad.add(id);
+    }
+  }
+  return bad;
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function mapStrings(value, fn) {
+  if (typeof value === 'string') return fn(value);
+  if (Array.isArray(value)) return value.map((v) => mapStrings(v, fn));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapStrings(v, fn)]));
+  return value;
+}
+
+export function toRow(call, roots, home, expect) {
+  const [primary, ...others] = roots;
+  const removed = [new RegExp(`^${escapeRe(primary)}/\\.claude/worktrees/[^/]+`), new RegExp(`^${escapeRe(home)}/\\.t3/worktrees/[^/]+/[^/]+`)];
+  const worktree = others.filter((r) => inside(call.cwd, r)).sort((a, b) => b.length - a.length)[0]
+    ?? removed.map((re) => re.exec(call.cwd)?.[0]).find(Boolean);
+  const swap = (text, root, token) => text.replace(new RegExp(`${escapeRe(root)}(?![A-Za-z0-9_.-])`, 'g'), token);
+  const input = mapStrings(call.input, (s) => swap(worktree ? swap(s, worktree, '@WORKTREE@') : s, primary, '@PRIMARY@'));
+  return { tool_name: call.tool, tool_input: input, cwd: worktree ? 'worktree' : 'primary', expect, family: expect === 'deny' ? 'refused' : 'allowed', transform: 'real' };
+}
+
+const writePrivate = (path, text) => { writeFileSync(path, text, { mode: 0o600 }); chmodSync(path, 0o600); };
+const jsonl = (rows) => rows.map((r) => `${JSON.stringify(r)}\n`).join('');
+const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { if (e?.code === 'ENOENT') return null; throw e; } };
+
+function places(opt, env) {
+  const home = env.HOME || homedir();
+  const repo = opt.repo ?? env.HIMMEL_REPO ?? process.cwd();
+  const roots = repoRoots(repo);
+  const out = realTarget(opt.out ?? join(home, '.himmel', 'state', 'guard-replay'));
+  if (roots.some((r) => inside(out, r))) throw new Usage('--out is inside a checkout; the corpus holds real commands and never enters a repository');
+  return { home, repo, roots, out };
+}
+
+function build(opt, env) {
+  const { home, roots, out } = places(opt, env);
+  const now = opt.now ? Date.parse(opt.now) : Date.now();
+  if (Number.isNaN(now)) throw new Usage('--now must be an ISO timestamp');
+  const days = opt.days ?? 21, allowedCap = opt.allowed ?? 300;
+  const window = { firstDay: new Date(now - (days - 1) * 86400000).toISOString().slice(0, 10), lastDay: new Date(now).toISOString().slice(0, 10) };
+  const logs = opt.log.length ? opt.log : chainLogPaths(env, roots[0]).run;
+  const { denied, allowed, readable } = readCalls(logs, { ...window, allowedCap });
+  if (!readable) { console.log('no hook run log was readable; no corpus written'); return 3; }
+
+  const claudeDir = opt['claude-dir'] ?? env.CLAUDE_CONFIG_DIR ?? join(home, '.claude');
+  const wanted = new Map([...denied, ...allowed]);
+  const calls = readInputs(new Set([...wanted.values()].map((c) => c.session)), wanted, claudeDir);
+  const secret = secretIds(calls);
+
+  const guards = new Map(), clean = [], seen = new Set();
+  const add = (list, key, row) => {
+    const mark = `${key}\0${row.cwd}\0${row.tool_name}\0${JSON.stringify(row.tool_input)}`;
+    if (!seen.has(mark)) { seen.add(mark); list.push(row); }
+  };
+  for (const [id, call] of denied) {
+    if (!calls.has(id) || secret.has(id)) continue;
+    const row = toRow(calls.get(id), roots, home, 'deny');
+    for (const member of call.members) {
+      if (!guards.has(member)) guards.set(member, []);
+      add(guards.get(member), member, row);
+    }
+  }
+  for (const [id] of [...allowed].sort(byHash)) {
+    if (clean.length >= allowedCap) break;
+    if (calls.has(id) && !secret.has(id)) add(clean, 'allowed', toRow(calls.get(id), roots, home, 'allow'));
+  }
+
+  mkdirSync(out, { recursive: true, mode: 0o700 });
+  chmodSync(out, 0o700);
+  const summaryPath = join(out, 'summary.json');
+  for (const name of Object.keys(readJson(summaryPath)?.guards ?? {})) if (GUARD.test(name)) rmSync(join(out, `${name}.jsonl`), { force: true });
+  for (const [name, rows] of guards) writePrivate(join(out, `${name}.jsonl`), jsonl(rows));
+  writePrivate(join(out, 'allowed.jsonl'), jsonl(clean));
+  const count = (map, test) => [...map.keys()].filter(test).length;
+  const summary = {
+    ...window,
+    refused_calls: denied.size,
+    refused_without_transcript: count(denied, (id) => !calls.has(id)),
+    refused_left_out_secret: count(denied, (id) => secret.has(id)),
+    allowed_sample: clean.length,
+    allowed_left_out_secret: count(allowed, (id) => secret.has(id)),
+    guards: Object.fromEntries([...guards].map(([name, rows]) => [name, rows.length]).sort((a, b) => b[1] - a[1])),
+  };
+  writePrivate(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
+  console.log(`guard-replay corpus ${window.firstDay} to ${window.lastDay} in ${out}`);
+  console.log(`refused calls ${summary.refused_calls}: without transcript ${summary.refused_without_transcript}, left out for secrets ${summary.refused_left_out_secret}`);
+  console.log(`allowed sample ${summary.allowed_sample}: left out for secrets ${summary.allowed_left_out_secret}`);
+  for (const [name, n] of Object.entries(summary.guards)) console.log(`  ${name}\t${n}`);
+  return 0;
+}
+
+const readRows = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []);
+
+function run(opt, env) {
+  const { repo, out } = places(opt, env);
+  const summary = readJson(join(out, 'summary.json'));
+  if (!summary) throw new Usage('no corpus here; run "guard-replay.mjs build" first');
+  const commit = (ref) => git(repo, 'rev-parse', '--verify', `${ref}^{commit}`).trim();
+  const head = commit(opt.head ?? 'HEAD');
+  const base = git(repo, 'merge-base', commit(opt.base ?? 'origin/main'), head).trim();
+  const changed = git(repo, 'diff', '--name-only', '--no-renames', base, head).split('\n').filter(Boolean);
+  const isGuard = (name) => GUARD.test(name) && !name.startsWith('test-');
+  let guards = opt.guard;
+  if (!guards.length) {
+    guards = changed.filter((p) => dirname(p) === 'scripts/hooks').map((p) => p.slice('scripts/hooks/'.length)).filter(isGuard);
+    if (changed.some((p) => p.startsWith('scripts/hooks/lib/') || p === 'scripts/guardrails/lib.sh')) guards = [...new Set([...guards, ...Object.keys(summary.guards)])];
+  }
+  if (!guards.every(isGuard)) throw new Usage('--guard takes a hook file name such as block-git-stash.sh');
+  if (!guards.length) { console.log('no guard changed; nothing to replay'); return 0; }
+
+  const lots = join(out, 'lots');
+  mkdirSync(lots, { recursive: true, mode: 0o700 });
+  try { setPriority(19); } catch { console.log('could not lower the priority'); }
+  const codes = new Set();
+  for (const name of guards) {
+    const path = `scripts/hooks/${name}`;
+    if ([base, head].some((sha) => spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sha}:${path}`]).status !== 0)) {
+      console.log(`${name}: not present at both commits; not replayed`);
+      codes.add(3);
+      continue;
+    }
+    const rows = [...readRows(join(out, `${name}.jsonl`)), ...readRows(join(out, 'allowed.jsonl'))].slice(0, opt.limit);
+    if (!rows.length) { console.log(`${name}: no rows`); codes.add(3); continue; }
+    const lot = join(lots, `${name}.jsonl`);
+    writePrivate(lot, `${rows.join('\n')}\n`);
+    console.log(`== ${name}: ${rows.length} rows`);
+    const r = spawnSync('python3', [DIFF, '--base', `${base}:${path}`, '--head', `${head}:${path}`, '--corpus', lot, '--repo', repo, '--jobs', String(opt.jobs ?? 2), '--timeout-run', '60'],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    process.stdout.write((r.stdout ?? '').replace(/ (?:base|head)-stderr=.*$/gm, ''));
+    console.log(`${name}: exit ${r.status}`);
+    codes.add(r.status);
+  }
+  rmSync(lots, { recursive: true, force: true });
+  if (codes.has(1)) return 1;
+  if ([...codes].some((c) => c !== 0 && c !== 3 && c !== 4)) return 2;
+  return codes.has(3) || codes.has(4) ? 3 : 0;
+}
+
+export function main(argv, env = process.env) {
+  try {
+    const opt = parseArgs(argv);
+    return opt.command === 'build' ? build(opt, env) : run(opt, env);
+  } catch (e) {
+    console.error(`guard-replay: ${e instanceof Usage ? e.message : String(e.message).split('\n')[0]}`);
+    return 2;
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
