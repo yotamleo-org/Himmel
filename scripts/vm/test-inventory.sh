@@ -168,6 +168,8 @@ for pm in dpkg-query pacman; do
         pass "T7d $pm: a failing package list fails the inventory"
     else fail_case "T7d $pm rc=$rc: $out"; fi
 done
+if [ "$HAVE_FIND_PRINTF" = 0 ]; then echo "SKIP T14, T16, T17, T19: find lacks -printf on this platform (inventory.sh runs on a GNU guest)"
+else
 pm_inv none "t$$-p-none"; rc=$?
 out=$(cat "$WORK/inv-t$$-p-none.out")
 if [ "$rc" -eq 0 ] && ! grep -q 'required collection failed: packages' <<< "$out"; then
@@ -192,6 +194,7 @@ pm_inv game "t$$-p-game"; rc=$?
 if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "/tmp/inv-t$$-p-game/pkgs.txt"; then
     pass "T17 a pacman that lists nothing does not displace dpkg-query"
 else fail_case "T17 rc=$rc: $(cat "$WORK/inv-t$$-p-game.out")"; fi
+fi
 arch_stub() {
     mkdir -p "$WORK/pm/$1"
     {
