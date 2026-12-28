@@ -3678,12 +3678,17 @@ _bwimc_check_interp_body() {
             t2=$(_bwimc_unq "${toks[$cidx]}")
             case "$t2" in
                 -|--) cidx=$((cidx+1)); break ;;
+                [-+]*[!A-Za-z0-9_=./-]*) break ;;
                 [-+]*) t=$t2 ;;
                 ''|*[!a-z0-9_]*) break ;;
                 *) case "$t" in *[oO]*) ;; *) break ;; esac ;;
             esac
             cidx=$((cidx+1))
         done
+        if [ "$cidx" -gt "$((i+1))" ]; then
+            _bwimc_check_interp_body "sh -c ${toks[$((i+1))]}" shc
+            _bwimc_ib_q=0; _bwimc_ib_raw=""
+        fi
         if [ "$cidx" -ge 0 ] && [ "$cidx" -lt "$n" ]; then
             body=$(_bwimc_unq "${toks[$cidx]}")
             _bwimc_ib_note_quote "${toks[$cidx]}"

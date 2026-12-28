@@ -1011,6 +1011,12 @@ for _o11884 in "bash -c -e" "bash -c --" "sh -c -x -e" "bash -c +e" "bash -c -o 
     check_both "11884 ctl $_o11884 'echo hi' allows" allow \
         "$(_j11798 "$_o11884 'echo hi'" "$FIX/wt")"
 done
+for _o11884 in "bash -c '-x; touch $FIX/primary/f' x" "bash -c '+x; echo x > $FIX/primary/f' x" "sh -c '- touch $FIX/primary/f' > log" "bash -c --rcfile=/a/b.c 'touch $FIX/primary/f'" \
+    "bash -c -e '-x; touch $FIX/primary/f' x" "bash -c --rcfile=$FIX/primary/touch 'echo hi'"; do
+    check_both "11884 ${_o11884//"$FIX"/<fixture>} denies" block "$(_j11798 "$_o11884" "$FIX/wt")"
+done
+check_both "11884 ctl bash -c '-x; touch <wt>/f' x allows" allow \
+    "$(_j11798 "bash -c '-x; touch $FIX/wt/f' x" "$FIX/wt")"
 check_both "11884 ctl bash -c 'touch <primary>/f' denies" block \
     "$(_j11798 "bash -c 'touch $FIX/primary/f'" "$FIX/wt")"
 check_both "11884 ctl bash -c 'echo hi' -e 'touch <primary>/f' allows (the later words are arguments)" allow \
