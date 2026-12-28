@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Usage: pr-check-prepublish.sh check --title-file FILE --body-file FILE [--base BRANCH] [--tests github|boat | --trial google|boat-google|boat]
+# For this call, --tests boat sends shell, JS, fast and documented jobs due here to Boat alone. GitHub keeps its jobs.
+# It and --trial boat require PREPUBLISH_LEFT_OUT=boat in both configs. A trial never certifies a change.
 
 set -uo pipefail
 die() { echo "prepublish: $*" >&2; exit 2; }
@@ -45,6 +48,14 @@ case "$net_timeout" in ""|*[!0-9]*|0*) net_timeout=30 ;; esac
 # shellcheck disable=SC1091
 . "$anchor/lib/prim.sh" || exit 2
 tmp=$(tmpdir) || die "no scratch directory"
+check_from=0 phase_from=0 phase="" timings=()
+start_phase() {
+    local now=$SECONDS
+    if [ -n "$phase" ]; then
+        timings+=("$((now - phase_from))s $phase")
+    fi
+    phase=$1 phase_from=$now
+}
 ns_pids=()
 # shellcheck disable=SC2329
 stop_workers() {
@@ -66,6 +77,10 @@ cleanup() {
     rm -rf "$tmp"
     if [ "$checking" = 1 ] && [ "$failed" != 0 ] && [ -n "${cert:-}" ]; then rm -f "$cert"; fi
     if [ "$locked" = 1 ]; then bash "$lock" release . "$branch"; fi
+    if [ "$checking" = 1 ]; then
+        start_phase ""
+        printf 'TIMES %s\n' "${timings[@]}" "$((SECONDS - check_from))s total"
+    fi
 }
 trap cleanup EXIT
 fail() { if [ "$1" = evidence ]; then evidence_failed=1; fi; printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; failed=1; hard=1; }
@@ -243,7 +258,7 @@ reuse() {
 }
 
 station_runner() {
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
         env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@"
 }
 offbox_batch() {
@@ -567,6 +582,11 @@ away() {
     case "$rc" in
         0) ;;
         4)
+            if [ "$way" = boat ]; then
+                suites_why="a fenced path may not go to Boat" suites_fix="nothing was run here instead"
+                order=none
+                return 1
+            fi
             [ "$trial" = 0 ] || { suites_why="a fenced path, so there is nothing to try"; order=none; return 1; }
             order="" here_reason="fenced path"
             : > "$tmp/station" && : > "$tmp/left" || return 1
@@ -727,21 +747,25 @@ ran_last() {
 suites() {
     local impact=$anchor/cr/impacted-suites.sh log=$cert.suites record=$common/fast-local/$tip.tsv bad=0 fast_bad
     [ ! -L "$log" ] || return 1
+    start_phase impact-list
     bash "$impact" "$mb..$tip" > "$tmp/impacted" || return 1
     bash "$impact" --plan "$mb..$tip" > "$tmp/plan" || return 1
     awk '$1=="LOCAL" {print $2}' "$tmp/plan" > "$tmp/local" || return 1
     awk '$1=="CI" {print $2}' "$tmp/plan" > "$tmp/ci" || return 1
     suite_count=$(awk 'END {print NR}' "$tmp/impacted") || return 1
     : > "$tmp/passed" && : > "$tmp/failed" && : > "$tmp/skipped" && : > "$tmp/fl" && : > "$tmp/before" && : > "$tmp/where" && : > "$tmp/station" && : > "$tmp/left" || return 1
+    start_phase reuse
     [ "$trial" = 1 ] || reuse || return 1
     if grep -Eq '^impacted-suites: plan .* [1-9][0-9]* fast-local$' "$tmp/plan"; then fast_place=wanted; fi
     if [ -n "$order" ]; then
+        start_phase test-machines
         away || bad=1
         [ "$fast_place" != wanted ] || order=none
         [ "$order" != none ] && [ "$suite_deferred" = 0 ] || return 1
         [ -z "$order" ] || : > "$tmp/local" || return 1
     fi
     [ "$trial" = 0 ] || record=$common/$store/.fast/$tip.tsv
+    start_phase fast-local
     case "$fast_place" in
         wanted | here) if ! bash "$impact" --fast-local "$mb..$tip"; then bad=1 fast_place=""; fi ;;
     esac
@@ -749,14 +773,18 @@ suites() {
         awk -F '\t' 'NF==6 && $1 ~ /(^|\/)test-[^\/]+\.sh$/ {print $1 "\t" $2}' "$record" > "$tmp/fl" || return 1
     fi
     fast_bad=$bad
+    start_phase offbox
     if [ -n "$way" ] || offbox_batch "$tmp/local"; then
+        start_phase shell-suites
         shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
     else
         bad=1
     fi
     if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
     [ "$suite_deferred" = 0 ] || return 1
+    start_phase nonshell-suites
     nonshell_batch "$tmp/local" || bad=1
+    start_phase suite-results
     awk -F '\t' 'FILENAME==ARGV[1] {fl[$1]=$2;next}
         FILENAME==ARGV[2] {failed[$0];next}
         FILENAME==ARGV[3] {passed[$0];next}
@@ -991,9 +1019,11 @@ check_github() {
     if [ -s "$tmp/ev-required" ]; then evidence_status=owed; fi
     docs_status=skip
     suites_why="the suite row was not recorded" suites_fix="read the refusal above"
+    start_phase secret-scan
     scan_range
     [ "$failed" = 0 ] || finish
     for step in evidence documented-commands suites fast-local; do skip "$step" "left to github"; done
+    start_phase github-suites
     if suites_github; then return; fi
     if [ "$suite_deferred" = 1 ] && [ ! -s "$tmp/failed" ] && [ "$hard" = 0 ]; then
         defer suites "$suites_why" "$suites_fix"
@@ -1002,15 +1032,21 @@ check_github() {
     fi
 }
 check() {
+    check_from=$SECONDS
+    start_phase setup
     local title="" body="" pr_base="" core_default="" default_commit="" base_commit=""
-    local docs_status=0 evidence_status=skip suite_count=0
+    local docs_status=0 evidence_status=skip suite_count=0 tests="" consent
     while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "missing argument"
         case "$1" in
             --title-file) title=$2 ;;
             --body-file) body=$2 ;; --base) pr_base=$2 ;;
-            --tests) [ "$2" = github ] || die "--tests takes github"; tests_github=1 ;;
-            --trial) case "$2" in google|boat-google) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google or boat-google" ;; esac ;;
+            --tests)
+                [ -z "$tests" ] || [ "$tests" = "$2" ] || die "conflicting --tests options"
+                case "$2" in github|boat) tests=$2 ;; *) die "--tests takes github or boat" ;; esac ;;
+            --trial)
+                [ "$trial" = 0 ] || die "supply --trial only once"
+                case "$2" in google|boat-google|boat) order=$2 trial=1 store=cr-prepublish-trial ;; *) die "--trial takes google, boat-google or boat" ;; esac ;;
             --google-hostkey) hostkey=(--google-hostkey "$2") ;;
             --mutate) die "--mutate is retired: put '# mutate: <path>::<text>' (or '# mutate: <path>:<line>') in the driver header" ;;
             *) die "unknown argument $1" ;;
@@ -1019,10 +1055,16 @@ check() {
     done
     [ -f "$title" ] && [ -f "$body" ] || die "supply --title-file and --body-file"
     [ "$trial" = 1 ] || [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey goes only with --trial"
-    [ "$((trial + tests_github))" -lt 2 ] || die "--trial and --tests do not go together"
+    [ "$trial" = 0 ] || [ -z "$tests" ] || die "--trial and --tests do not go together"
+    case "$tests" in github) tests_github=1 ;; boat) order=boat ;; esac
+    if [ "$order" = boat ]; then
+        [ "${#hostkey[@]}" = 0 ] || die "--google-hostkey does not go with Boat"
+        consent=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || die "cannot read Boat consent"
+        [ "$consent" = boat ] || die "Boat needs PREPUBLISH_LEFT_OUT=boat in both the active config and the account config"
+    fi
     if [ "$trial" = 1 ]; then
         echo "TRIAL $order: this check counts for nothing"
-    elif [ "$tests_github" = 0 ]; then
+    elif [ -z "$tests" ]; then
         order=$(bash "$anchor/cr/pr-check-offbox.sh" place)
         case "$order" in google|boat-google) ;; *) order="" ;; esac
     fi
@@ -1032,6 +1074,7 @@ check() {
     locked=1
     record_path
     checking=1
+    start_phase fetch
     # shellcheck disable=SC1091
     . "$anchor/lib/portable-timeout.sh" || die "missing timeout helper"
     local -a fetch_args=(origin "$db")
@@ -1062,7 +1105,9 @@ check() {
     mkdir -p "${cert%/*}" || die "no record directory"
     cp -- "$title" "$tmp/title" || die "unreadable title"
     cp -- "$body" "$tmp/body" || die "unreadable body"
+    start_phase core
     core_step
+    start_phase body
     if bash scripts/ci/check-pr-body-local.sh "$tmp/title" "$tmp/body"; then
         pass body
     else
@@ -1072,20 +1117,27 @@ check() {
         gh_yes=$(tests_github_refusal "$base" "$mb" "$tip" "$branch") || fail tests-github "$gh_yes" "run check without --tests"
         [ "$failed" = 0 ] || finish
     fi
+    start_phase evidence-decision
     evidence_decide
+    start_phase range-gates
     ranges cheap
     [ "$failed" = 0 ] || finish
     if [ "$tests_github" = 1 ]; then
         check_github
+        start_phase shellcheck
         ranges slow
+        start_phase review
         review
+        start_phase model-replay
         replay_step
         if [ "$failed" = 0 ]; then
+            start_phase certificate
             clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
             write_certificate
         fi
         finish
     fi
+    start_phase evidence
     if [ "$trial" = 1 ]; then skip evidence trial
     elif [ -z "$way" ]; then evidence_steps
     elif [ -s "$tmp/ev-required" ]; then
@@ -1093,6 +1145,7 @@ check() {
         skip evidence "owed: the recording is asked for before the merge"
     fi
     [ "$failed" = 0 ] || finish
+    start_phase documented-commands
     if ! grep -Eq '^(docs/|[.]claude/commands/|scripts/hooks/|scripts/cr/README[.]md$)|(^|/)SKILL[.]md$' "$tmp/changed"; then
         docs_status=skip
         skip documented-commands no-docs-skills-hooks
@@ -1114,15 +1167,20 @@ check() {
     else
         fail suites "$suites_why" "$suites_fix"
     fi
+    start_phase model-replay
     if [ "$trial" = 1 ]; then skip model-replay trial
     elif [ -n "$way" ]; then :
     elif [ "$failed" = 0 ]; then model_replay; else skip model-replay earlier-failure; fi
     skip coderabbit github-app
+    start_phase shellcheck
     ranges slow
+    start_phase review
     if [ "$trial" = 1 ]; then skip review trial; else review; fi
+    start_phase install-check
     install_recipe
-    if [ "$trial" = 0 ] && [ -n "$way" ]; then replay_step; fi
+    if [ "$trial" = 0 ] && [ -n "$way" ]; then start_phase model-replay; replay_step; fi
     if [ "$failed" = 0 ]; then
+        start_phase certificate
         clean && [ "$(git merge-base "$base" "$tip")" = "$mb" ] || die "review inputs moved"
         write_certificate
     fi

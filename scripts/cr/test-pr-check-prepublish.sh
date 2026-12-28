@@ -131,6 +131,7 @@ cat > scripts/ci/run-shell-tests.sh <<'RUN'
 if [ "$1" = --print-jobs ]; then echo 2; exit; fi
 echo "runner $*" >> "$LOG"
 echo "wait=${SUITE_LOCK_WAIT:-unset}" >> "$LOG"
+echo "final=${SUITE_FINAL_CHECK:-unset}" >> "$LOG"
 if [ -n "${LOCKED:-}" ]; then echo "runner-rc $LOCKED" >> "$LOG"; echo "LOCK-WAIT EXPIRED after ${SUITE_LOCK_WAIT}s — run NOT executed"; exit "$LOCKED"; fi
 echo "replace=${GIT_NO_REPLACE_OBJECTS:-unset}" >> "$LOG"
 broke=0
@@ -186,6 +187,7 @@ case "$1" in
         if [ -n "${REMOTE:-}" ]; then echo 'CI scripts/sample/test-remote.sh'; fi
         if [ -n "${FAST:-}" ]; then echo 'LOCAL-FAST scripts/sample/test-fast.sh'; fi
         echo "impacted-suites: plan 3 impacted, 1 local, 1 to CI, $([ -n "${FAST:-}" ] && echo 1 || echo 0) fast-local" ;;
+    --fast-local-gate) exit 1 ;;
     --fast-local)
         echo "$*" >> "$LOG"
         common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -439,6 +441,8 @@ ox_case_offbox_pass_takes_no_slot() {
     OX_LIST="ok ok2"
     ox_hold
     ox_check 0
+    grep -E '^TIMES [0-9]+s shell-suites$' "$C/out" || ox_fail "missing shell suite time"
+    grep -E '^TIMES [0-9]+s total$' "$C/out" || ox_fail "missing total time"
     ox_station
     ox_receipts ok=0 ok2=0
     [ "$(grep '^\[OFFBOX\]' "$C/out")" = "$(printf '[OFFBOX] scripts/t/test-%s.sh\n' ok ok2)" ] || ox_fail "the [OFFBOX] lines"
@@ -1398,9 +1402,14 @@ echo 'exit 8' >> scripts/sample/test-extra.sh
 commit work
 BROKEN=1 check 1
 has 'FAIL suites:'
+grep -Eq '^TIMES +[0-9]+s total$' <<< "$out" || fail "failed check lost its timing table: $out"
 has 'SKIP coderabbit github-app'
 has 'SKIP evidence evidence: not required'
 check 0
+for phase in setup fetch impact-list shell-suites review certificate total; do
+    grep -Eq "^TIMES +[0-9]+s $phase$" <<< "$out" || fail "missing time for $phase: $out"
+done
+grep -qx 'final=1' "$LOG" || fail "the shell batch was not marked as the final check"
 grep -q '^--check .* --record --branch topic --head ' "$LOG"
 grep -q 'runner .*--skip-extra scripts/sample/test-mapped.sh' "$LOG"
 grep -q '^wait=600$' "$LOG" || fail "the runner does not queue 600s for the suite lock by default"
@@ -1474,10 +1483,26 @@ cp "$tmp/review.keep" "$review_stub"
 [ ! -e "$cert" ] || fail "recheck: an interrupted second check of the same head left the old certificate"
 run 1 verify --branch topic --tip "$(git rev-parse HEAD)"
 has missing-certificate
+printf '%s\n' ': > "$LOG.in-review"' 'for ((i = 0; i < 300; i++)); do [ ! -e "$LOG.in-review" ] && exit 0; sleep 0.1; done' 'exit 1' > "$review_stub"
+mkfifo "$tmp/pipe"
+perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV' "$BASH" "$tool" check --title-file "$title" --body-file "$body" > "$tmp/pipe" 2>&1 &
+piped=$!
+exec 9< "$tmp/pipe"
+for ((i = 0; i < 600; i++)); do [ ! -e "$LOG.in-review" ] || break; sleep 0.1; done
+[ -e "$LOG.in-review" ] || fail "closed pipe: the check never reached the review"
+[ -d .git/himmel-prepublish/topic.lock ] || fail "closed pipe: the check holds no branch lock"
+exec 9<&-
+rm -f "$LOG.in-review"
+rc=0
+wait "$piped" || rc=$?
+cp "$tmp/review.keep" "$review_stub"
+[ "$rc" = 141 ] || fail "closed pipe: rc=$rc, the check did not die on the pipe"
+[ ! -e .git/himmel-prepublish/topic.lock ] || fail "closed pipe: a closed output pipe left the branch lock"
 echo defer >> scripts/sample/code
 commit defer
 : > "$LOG"
 LOCKED=5 check 75
+grep -Eq '^TIMES +[0-9]+s shell-suites$' <<< "$out" || fail "deferred suite wait was not timed"
 has 'DEFER suites: suite slots busy after 600s'
 has 'not a pass'
 [ ! -e "$cert" ] || fail "a deferred suite run left a certificate"
@@ -2032,7 +2057,7 @@ fi
     echo '^scripts/trustlisted/' > scripts/ci/ci-trust-paths.txt
     echo '^scripts/corefile/' > scripts/ci/ci-trust-paths-core.txt
     echo '^scripts/pathfile/' > scripts/ci/core-paths.txt
-    registry='{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"sha256":[{"path":"scripts/qa/models/m.tla","sha256":"0"}],"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
+    registry='{"tlc":{"version":"1.8.0","sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/model/covered.sh"}]},"sha256":[{"path":"scripts/qa/models/m.tla","sha256":"0"}],"replay":[{"cmd":["bash","scripts/sample/test-mapped.sh"]}]}]}'
     mkdir -p scripts/qa/models && echo old > scripts/qa/models/m.tla
     owed='ran owed model-replay m: the merge waits for the run on Boat'
     printf 'scripts/sample/test-mapped.sh\t^scripts/model/covered\\.sh$\n' > scripts/ci/tree-invariant-suites.txt
@@ -2689,6 +2714,9 @@ PLACE
         for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/Dockerfile; do
             mkdir -p "$pg/${f%/*}" && cp "$root/$f" "$pg/$f" || return 1
         done
+        swap "$pg/scripts/qa/qa-model-replay.mjs" 'const a = process.argv.slice(2);' "const a = process.argv.slice(2);
+if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + '/m', { recursive: true }); writeFileSync(out + '/m/M.tla', 'made-up model'); process.exit(0); }" &&
+            cp "$root/.gitleaks.toml" "$pg/" || return 1
         build_answer && cp "$root/scripts/cr/"pr-check-offbox{,.guest,-keeper,-nonshell}.sh "$pg/scripts/cr/" && cp -R "$root/scripts/vm/boat" "$pg/scripts/vm/" &&
             cp "$root/scripts/vm/google/google-pool.sh" "$pg/scripts/vm/google/google-pool.sh.real" || return 1
         for pool in google/google boat/boat; do cp "$WORK/pool" "$pg/scripts/vm/$pool-pool.sh" && cp "$WORK/answer" "$pg/scripts/vm/$pool-pool.sh.answer" || return 1; done
@@ -2711,10 +2739,79 @@ PLACE
     lp_no() { wb_check; wb_refused suites "no pass from a test machine: $far" && [[ "$out" == *"$1"* ]] && rs_still && lp_no_google; }
     lp_setup
     wb_row "LP the real client is set up beside stand-ins for the two pools"
+    lp_boat() {
+        wb_run check --title-file "$title" --body-file "$body" "$@"
+        lp_no_google && awk '/^(ran |sent |record |replay |doccmd|--fast-local [^ ]+$)/ {exit 1}' "$LOG"
+    }
+    lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
+        UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"SKIP model-replay no-registered-model"* ]] &&
+        grep -Eq '^TIMES +[0-9]+s test-machines$' <<< "$out" &&
+        grep -Fxq "ran boat $near" "$wcert" && grep -Fxq 'ran boat scripts/unit/local.test.mjs' "$wcert" &&
+        grep -Fxq 'ran boat scripts/sample/test-fast.sh' "$wcert" && grep -Fxq 'ran boat documented-commands' "$wcert" &&
+        grep -Fxq 'step evidence owed' "$wcert" && grep -Fxq "ran github $far" "$wcert" && pg_verified
+    wb_row "Boat sends the shell, Node, fast and documented jobs, leaves evidence owed and verifies the certificate"
+    lp_owed() {
+        local before=''
+        [ "$1" = 1 ] || before=$'\n'
+        printf '%s0 1 no answer\n' "$before" > "$HOME/stub/boat.does" && lp_boat --tests boat && wb_certified && [[ "$out" == *'SKIP model-replay owed: m'* ]] &&
+            grep -Fxq 'ran owed model-replay m: the merge waits for the run on Boat' "$wcert" && [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = "$1" ]
+    }
+    lp_change boat-model scripts/model/covered.sh && lp_owed 2
+    wb_row "Boat asks Boat for the model run of a covered change and writes it as owed without an answer"
+    lp_held() {
+        local gaps
+        gaps=$(. "$root/scripts/lib/tests-github.sh" && tests_github_replay_gaps ".git/qa-replay/$head.json" \
+            "$(git rev-parse origin/main:scripts/qa/model-registry.json)" "$(git merge-base origin/main HEAD)" "$head" m) &&
+            [[ "$gaps" == m$'\t'"$1"$'\t'* ]]
+    }
+    pg_verified && grep -q '^ran owed model-replay m:' "$wcert" && lp_held missing && grep -Fv ' model-replay ' "$wcert" > "$tmp/unowed" && cp "$tmp/unowed" "$wcert" &&
+        pg_unverified 'REFUSED model-replay: the certificate and main'
+    wb_row "Boat: a head that owes the model run is still refused at the merge, and verify refuses it without the owed line"
+    lp_replay() {
+        local key mb
+        key=$(git rev-parse origin/main:scripts/qa/model-registry.json) && mb=$(git merge-base origin/main HEAD) && mkdir -p .git/qa-replay &&
+            jq -n --arg key "$key" --arg base "$mb" --arg head "$head" --arg verdict "$1" --arg id "${2:-m}" \
+                '{v:1, $key, $base, $head, $verdict, models:[{$id, $verdict, reason:"fixture", bundle:"bundle.json", infra:null, started:true}]}' > ".git/qa-replay/$head.json"
+    }
+    : > "$HOME/stub/boat.calls" && lp_replay CONFIRMED && lp_owed 1
+    wb_row "Boat asks Boat again over a kept CONFIRMED replay"
+    lp_held confirmed && pg_verified
+    wb_row "Boat: a kept CONFIRMED with no newer result is still refused at the merge"
+    : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED other && lp_owed 1
+    wb_row "Boat does not take a replay for another model"
+    : > "$HOME/stub/boat.calls" && lp_replay CLEAR-BOUNDED && lp_boat --tests boat && wb_certified && [[ "$out" == *'[REUSED] model replay'*"PASS model-replay"* ]] &&
+        grep -Fxq 'ran here model-replay m' "$wcert" && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat reuses a complete clear replay at exactly this head"
+    lp_change boat-trial && lp_boat --trial boat && [ "$rc" = 9 ] && [ ! -e "$wcert" ] && lp_sent "$near" &&
+        grep -Fxq 'TRIAL boat' .git/cr-prepublish-trial/topic
+    wb_row "Boat trial counts for nothing"
+    lp_change boat-off && lp_set '"PREPUBLISH_OFFBOX":"boat"' && lp_boat --tests boat && [ "$rc" = 2 ] && [[ "$out" == *PREPUBLISH_LEFT_OUT* ]] &&
+        lp_boat --trial boat && [ "$rc" = 2 ] && [[ "$out" == *PREPUBLISH_LEFT_OUT* ]] && [ ! -s "$HOME/stub/boat.calls" ] && [ ! -e "$wcert" ]
+    wb_row "Boat needs consent for both the trial and the check"
+    lp_change boat-options && lp_boat --tests boat --trial google && [ "$rc" = 2 ] && lp_boat --tests github --tests boat && [ "$rc" = 2 ] &&
+        lp_boat --trial boat --google-hostkey unused && [ "$rc" = 2 ] &&
+        lp_boat --trial boat --trial google && [ "$rc" = 2 ] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat refuses conflicting options"
+    lp_change boat-read && printf '%s\n' 'echo boat' 'exit 1' > "$pg/scripts/cr/pr-check-offbox.sh" &&
+        lp_boat --tests boat && [ "$rc" = 2 ] && [[ "$out" == *"cannot read Boat consent"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat refuses a failed consent lookup even if it printed boat"
+    git -C "$pg" restore scripts/cr/pr-check-offbox.sh || exit 1
+    lp_change boat-busy && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&
+        lp_boat --tests boat && [ "$rc" = 75 ] && [[ "$out" == *"no free machine"* ]] && [ ! -e "$wcert" ]
+    wb_row "Boat busy defers without starting tests here"
+    lp_change boat-down && echo '0 125 no answer' > "$HOME/stub/boat.does" &&
+        lp_boat --tests boat && wb_refused suites "no result from a test machine"
+    wb_row "Boat missing answer refuses without starting tests here"
+    lp_change boat-fenced docs/page scripts/sample/one.pem && lp_boat --tests boat && wb_refused suites "fenced path" && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat fenced change refuses without starting tests here"
+    lp_change boat-listed && echo 70001 > "$HOME/.himmel/state/never-boat" && lp_boat --tests boat && wb_refused suites "no result from a test machine" &&
+        [[ "$out" == *"this change may not go to Boat"* ]] && [ ! -s "$HOME/stub/boat.calls" ]
+    wb_row "Boat barred ticket refuses without starting tests here"
+    echo '70002 70003' > "$HOME/.himmel/state/never-boat"
     export GH_LEAVES=$far
     lp_change lp1 && grep -q "^skip"$'\t'"$far"$'\t'"skipped off-Linux only" "$pg/scripts/ci/suite-reasons.tsv" && lp_ok && pg_verified
     wb_row "LP1 the setting on, no protected file: only the suite GitHub leaves out goes to Boat, and verify accepts the certificate"
-    wb_check && wb_certified && lp_sent "$far" && pg_verified
+    wb_run check --title-file "$title" --body-file "$body" --tests github --tests github && wb_certified && lp_sent "$far" && pg_verified
     wb_row "LP5 a second check at the same version sends nothing"
     lp_change lp1b "$listed" && sy_yes lp1b "$head" topic - && lp_ok && pg_verified
     wb_row "LP1 the same with a protected file and a judge's yes"
