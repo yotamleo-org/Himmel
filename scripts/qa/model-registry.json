@@ -98,7 +98,7 @@
       "sha256": [
         {
           "path": "scripts/qa/models/SuccessionTally.tla",
-          "sha256": "c729ab68dc965be6ca58c214a6180c1884478eb6fd180e2aa76c3d5e0af07cb1"
+          "sha256": "2c97c903b651e790038c8b6ba2d70bf9da75cc82f4a9633da1ae9e285e780dd7"
         },
         {
           "path": "scripts/qa/models/SuccessionTally.cfg",
@@ -264,7 +264,7 @@
       "sha256": [
         {
           "path": "scripts/qa/models/CiLease.tla",
-          "sha256": "53d4a78d34cf80c8d43101c68097bf7fefbdfc527582a442768ae35dc4343966"
+          "sha256": "08d66918db604109c7b4243a49b8784c58b84895533a792add8ad56458c3c5d4"
         },
         {
           "path": "scripts/qa/models/CiLease.cfg",
@@ -1009,82 +1009,95 @@
     },
     {
       "id": "merge-and-go-gates",
-      "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
-      "config": "specs/designs/HIMMEL_10444_merge_and_go_gates.cfg",
+      "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+      "config": "specs/models/merge-and-go-gates/design.cfg",
       "sha256": [
         {
-          "path": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
-          "sha256": "18dd1b8046c02de17e090940983a2286f43632dc10493a35e9c20caefe0c2226"
+          "path": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+          "sha256": "c7e9b17da78a265d10c75e8ad128ea8b99b4ec1ad8b895aa0629fa3c40c3ba3c"
         },
         {
-          "path": "specs/designs/HIMMEL_10444_merge_and_go_gates.cfg",
-          "sha256": "36f69c43467f057df027763d47df87a21f0dc9244d05a90c89a239819b0e82a4"
+          "path": "specs/models/merge-and-go-gates/design.cfg",
+          "sha256": "c496311e2f887e17d3b012338aee516200966955f93eb6e2ad5b166d1f563cd5"
         },
         {
-          "path": "specs/designs/*-10444-model-controls/red-I1-pending-fails.cfg",
-          "sha256": "60ee68e1a10352170d65de1a8a5098963fc803a52109be727795c49d1bf729e8"
+          "path": "specs/models/merge-and-go-gates/red-I1-pending-fails.cfg",
+          "sha256": "84dba50e5f6f1a99b202be1570bec91501a9ca0af6d66a579248a82cb4cb1887"
         },
         {
-          "path": "specs/designs/*-10444-model-controls/red-I2-go-time-only.cfg",
-          "sha256": "44d82934e3fefaf67e88bab6760d1adbd44e195faef6e81d56797af39062097f"
+          "path": "specs/models/merge-and-go-gates/red-I2-go-time-only.cfg",
+          "sha256": "c50aa104287953822f8d5bd5ef4f1f887d18c959ced57fc5370c69044f23bcad"
         },
         {
-          "path": "specs/designs/*-10444-model-controls/red-I3-supersede-all.cfg",
-          "sha256": "cb9aacb341f4edd6619319d23431380842f13b70328987e8b044d10d89c8ee2b"
+          "path": "specs/models/merge-and-go-gates/red-I3-supersede-all.cfg",
+          "sha256": "62d3feb99083796d38b7d154f20d6f0507b6d5de78157c8daac55861c5f59b15"
         },
         {
-          "path": "specs/designs/*-10444-model-controls/red-I4-no-supersede.cfg",
-          "sha256": "bb666c380890625746b7a1ad2427aae9d9d12c6407732daa413cc664a30c9cdb"
+          "path": "specs/models/merge-and-go-gates/red-I4-no-supersede.cfg",
+          "sha256": "0f2cecb3b7a44b4a0c459374639579a355adddd495ede1cd9002e7217366723a"
+        },
+        {
+          "path": "specs/models/merge-and-go-gates/red-I5-merge-ignores-nogo.cfg",
+          "sha256": "37e42ccf21d03d8fa1068ae805b3d3dcc1bc490ccbc22280ee9f57b2dcc91595"
         }
       ],
       "expect": "holds",
       "violates": [],
       "controls": [
         {
-          "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
-          "config": "specs/designs/*-10444-model-controls/red-I1-pending-fails.cfg"
+          "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+          "config": "specs/models/merge-and-go-gates/red-I1-pending-fails.cfg"
         },
         {
-          "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
-          "config": "specs/designs/*-10444-model-controls/red-I2-go-time-only.cfg"
+          "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+          "config": "specs/models/merge-and-go-gates/red-I2-go-time-only.cfg"
         },
         {
-          "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
-          "config": "specs/designs/*-10444-model-controls/red-I3-supersede-all.cfg"
+          "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+          "config": "specs/models/merge-and-go-gates/red-I3-supersede-all.cfg"
         },
         {
-          "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
-          "config": "specs/designs/*-10444-model-controls/red-I4-no-supersede.cfg"
+          "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+          "config": "specs/models/merge-and-go-gates/red-I4-no-supersede.cfg"
+        },
+        {
+          "spec": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
+          "config": "specs/models/merge-and-go-gates/red-I5-merge-ignores-nogo.cfg"
         }
       ],
       "synced": {
-        "commit": "2625a02bc427ac479cf352855498521eb6a592f4",
+        "commit": "1aff0e6820b5e30cf220a31cfc7d3905133ae49a",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/go.sh",
-            "blob": "76b03c34a0cf2207fc54c3ef5cb6c274e185f6d6"
+            "blob": "2eaff08e5eb7bc73ae9b3d5241b3d018ec60105e"
           },
           {
             "path": "scripts/handover/chief-kit/write-verdict.sh",
-            "blob": "c0fb49006d5a9a178c8db0e3e4835e03cadbcfb8"
+            "blob": "133982c28b8a139383ab103082c016e00e0f9ae6"
           },
           {
             "path": "scripts/handover/merge-on-green.sh",
-            "blob": "cc69efa0cdab29c2a4fc50353a521a2336304493"
+            "blob": "3ced8c527acdb6a36555eece27f32c908f2b4763"
           },
           {
             "path": "scripts/handover/chief-kit/auto-go.sh",
-            "blob": "83e01ac5ac22af770d33cab0a5ae1280a831b117"
+            "blob": "2981f913ce6a3f2cb639450291232ac9ba4a8714"
           },
           {
             "path": "scripts/handover/chief-kit/ready-check.sh",
-            "blob": "e14c71c8603bf0c783fe4a1ef5e6d9780123b637"
+            "blob": "1d6a4d61525c9fe31193768e048587a834ac62e9"
           },
           {
             "path": "scripts/check-ci.sh",
-            "blob": "1eb89f7b4151a1b068c23028d6f422607e044f3c"
+            "blob": "a2f399c4e1d7b8ba0d6abbb8cec2c1ff0b4672fa"
+          },
+          {
+            "path": "scripts/lib/go-gate.sh",
+            "blob": "2cb27306fccd7ea86b6d2b670ddfbea0c4936f4a"
           }
-        ]
+        ],
+        "note": "re-matched by hand to the code at 1aff0e6820b5; such a model stays on our own machines. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out"
       },
       "replay": [
         {
@@ -1796,6 +1809,10 @@
     {
       "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
       "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
+    },
+    {
+      "spec": "specs/designs/HIMMEL_10444_merge_and_go_gates.tla",
+      "reason": "the order of events before it was re-matched; replaced by specs/models/merge-and-go-gates/MergeAndGoGates.tla"
     }
   ]
 }
