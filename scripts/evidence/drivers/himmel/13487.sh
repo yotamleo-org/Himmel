@@ -12,7 +12,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13487.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/u/.claude" "$w/cache" "$w/record" || exit 2
 printf '%s\n' '{"enabledPlugins":{"keep@demo":true,"old@demo":false}}' > "$w/template.json"
-printf '%s\n' '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"claude-plugins-pluginSet":{"enabled":true}}}}}' > "$w/cache/state.json"
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({schemaVersion:1,harness:"claude",targets:{user:{items:{"claude-plugins-pluginSet":{enabled:true}}}}}) + "\n")' "$w/cache/state.json" || exit 2
 
 (
     export HOME="$w/u" HIMMEL_PROVENANCE_DIR="$w/record" HIMMEL_PROVENANCE_NOW=2000-01-01T00:00:00Z
