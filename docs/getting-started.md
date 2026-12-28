@@ -265,7 +265,8 @@ as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
 bridge state stay unless you add `--purge-state`. If you committed the install, commit the
 removal too, on a branch as in step 8. To keep the committed himmel files instead, run
-`git restore .`, which also throws away your other uncommitted edits. The worktree from step 9 keeps its
+`git status` first, then `git restore <file> …` naming only the himmel files it lists; anything you
+name loses its uncommitted edits. The worktree from step 9 keeps its
 own copy of the install. To remove it, run `git worktree remove --force
 .claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
 

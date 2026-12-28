@@ -96,7 +96,7 @@ A computer that already has himmel for every project (`user` scope, in
 |---|---|---|
 | Your install answers | `~/.claude/himmel/install-profile.json` (in `$HIMMELCTL_CACHE_DIR` instead, if you set it) | the installer, or `--from-profile` to replay them |
 | Hooks and the status line | `.claude/settings.json` (the status line in `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | [`himmelctl scope set`](../migrating.md#change-scope) |
-| Which plugins are on | the project's `.claude/settings.json`; `~/.claude/settings.json` for a machine-wide install | `claude plugin install … --scope project`, `himmelctl profile …` |
+| Which plugins are on | the project's `.claude/settings.json` (`himmel-guard`: `.claude/settings.local.json`); `~/.claude/settings.json` for a machine-wide install | `claude plugin install … --scope project`, `himmelctl profile …` |
 | Commit rules | `~/.himmel/himmel.conf` | the tracker questions, `himmelctl config set commit.tracker`, or edit the file |
 | Vault, scheduled jobs, Telegram | `~/.himmel/config.json` | the installer, again |
 | Secrets | a file only you can read (mode 0600), never the answers file | the installer's secrets step, run from a plain terminal |

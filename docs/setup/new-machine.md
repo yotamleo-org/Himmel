@@ -772,7 +772,7 @@ RTK is a token-saving CLI proxy that wraps common commands.
 # or download binary from releases
 cargo install rtk
 
-# Verify (must show rtk, NOT reachingforthejack/rtk)
+# Verify: must show rtk, NOT reachingforthejack/rtk
 rtk --version
 rtk gain
 ```
@@ -968,8 +968,10 @@ himmel for every project it also installs the plugins and wires the statusline,
 > builds them (step `[3/9]`, Jira + Bitbucket CLIs). If you skip setup, build by hand:
 > ```bash
 > cd ~/himmel
-> cd scripts/jira && npm install && npm run build && cd ../..   # or: bun install && bun run build
-> node scripts/jira/dist/index.js list                          # verify
+> # with bun instead of npm: bun install && bun run build
+> cd scripts/jira && npm install && npm run build && cd ../..
+> # verify
+> node scripts/jira/dist/index.js list
 > # same shape for the Bitbucket CLI: cd scripts/bitbucket && npm install && npm run build
 > ```
 > (Needs Node 18+ with npm, OR bun; see [§1](#1-required-environment).)
@@ -983,8 +985,10 @@ See [`updating.md`](updating.md).
 ```bash
 # your own project: change this path
 cd ~/path/to/your-project
-node ~/himmel/scripts/himmelctl/bin.js status [--items a,b] [--json]
+node ~/himmel/scripts/himmelctl/bin.js status
 ```
+
+Options: `--items a,b`, `--json`.
 
 Diffs desired state (the manifest at `scripts/install/manifest.json`, crossed
 with your recorded install state) against actual state (live probes),
@@ -1042,8 +1046,10 @@ regardless of cwd.
 ```bash
 # your own project: change this path
 cd ~/path/to/your-project
-node ~/himmel/scripts/himmelctl/bin.js ensure [--profile core|luna|all] [--items a,b] [--prune] [--yes] [--dry-run]
+node ~/himmel/scripts/himmelctl/bin.js ensure
 ```
+
+Options: `--profile core|luna|all`, `--items a,b`, `--prune`, `--yes`, `--dry-run`.
 
 Three steps: a `status`-shaped pre-check read, driving whatever it reports red/degraded
 through the existing install primitives (`adopt.sh`/`setup.sh`/the `wire-*.sh` libs/
@@ -1138,11 +1144,11 @@ computer do not run the `global` mode:
 
 ```bash
 cd ~/himmel
-# global (default): protect all your repos; inside himmel the user-level copies
-# run through guardrail-skip-in-himmel.js (one cheap node spawn, no double bash).
+# global, the default: protect all your repos. Inside himmel the user-level copies
+# run through guardrail-skip-in-himmel.js, one cheap node spawn, no double bash.
 # add --yes to skip the prompt
 bash scripts/setup-hooks.sh --guardrail-mode global
-# project: drop the user-level block (himmel-only protection; single native spawn).
+# project: drop the user-level block, so himmel only is protected by a single native spawn.
 bash scripts/setup-hooks.sh --guardrail-mode project
 ```
 
@@ -1155,7 +1161,7 @@ re-run setup with `--fill-env` to be prompted with inline help for each field:
 
 ```bash
 cd ~/himmel
-# Fill in Jira token (or run setup with --fill-env for guided prompts)
+# Fill in Jira token, or run setup with --fill-env for guided prompts
 # set JIRA_API_TOKEN=
 vi .env
 
@@ -1163,6 +1169,10 @@ vi .env
 node scripts/jira/dist/index.js list
 pre-commit run --all-files
 ```
+
+The Jira line needs Jira set up; skip it otherwise. On a fresh `main`
+checkout `pre-commit` reports some hooks as failed (the worktree-isolation hook
+always does on `main`); that does not mean the install failed.
 
 ### Adopter config file — `~/.himmel/config.json`
 
@@ -1219,7 +1229,7 @@ never propagates to a clone; a checkout without it stays protected.
 
 ```bash
 # Single-writer opt-out for block-edit-on-main: ignore the marker
-# globally (once), then drop one in each single-writer repo.
+# globally once, then drop one in each single-writer repo: change the paths to yours.
 EX="$(git config --global core.excludesfile)"
 [ -z "$EX" ] && EX="$HOME/.config/git/ignore" && mkdir -p "$(dirname "$EX")" && git config --global core.excludesfile "$EX"
 grep -qxF ".single-writer" "$EX" 2>/dev/null || printf '.single-writer\n' >> "$EX"
@@ -1339,31 +1349,31 @@ indexed too.
 ```bash
 cd ~/himmel
 # 1. Install the qmd CLI: clone the fork, build it with bun, then symlink it
-#    onto the bun-global @tobilu/qmd path —
-#    scripts/lib/qmd-bin.sh is the single chokepoint (also used by adopt.sh/
-#    setup.sh); repo/ref/clone-dir are overridable via QMD_FORK_REPO /
-#    QMD_FORK_REF / QMD_FORK_DIR. Idempotent — re-run to update.
+#    onto the bun-global @tobilu/qmd path.
+#    The script scripts/lib/qmd-bin.sh is the one place for this, also used by adopt.sh
+#    and setup.sh. Repo, ref and clone dir are overridable via QMD_FORK_REPO,
+#    QMD_FORK_REF and QMD_FORK_DIR. Idempotent, so re-run to update.
 bash scripts/lib/qmd-bin.sh install
 
-# 2. Pull the embedding + rerank models. WARNING: ~2.1 GB download — Ctrl-C-safe
-#    (re-run resumes); run once. Semantic search needs these.
+# 2. Pull the embedding and rerank models. WARNING: about 2.1 GB download. Ctrl-C-safe:
+#    a re-run resumes. Run once. Semantic search needs these.
 qmd pull
 
-# 3. Register collections (idempotent; skip ones you don't have).
+# 3. Register collections. Idempotent, so skip ones you do not have.
 qmd collection add ~/himmel                 --name himmel
 # your luna vault
 qmd collection add ~/Documents/luna         --name luna
 
 # 3b. Optional: choose the embed model BEFORE the first embed. gemma is the
-#     default; Qwen3-Embedding-0.6B retrieves better but needs a build-capable
-#     host (GPU) to embed a corpus. See docs/internals/qmd-embed-model.md.
+#     default. Qwen3-Embedding-0.6B retrieves better but needs a build-capable
+#     GPU host to embed a corpus. See docs/internals/qmd-embed-model.md.
 bash scripts/luna/qmd-embed-model.sh capability
 # only on a build-capable host
 bash scripts/luna/qmd-embed-model.sh set qwen
 
-# 4. Index + embed. `qmd update` ingests new/changed docs (fast); `qmd embed`
-#    builds the vector embeddings — CPU-intensive on a big vault (the luna vault
-#    can take tens of minutes on first embed; subsequent runs are incremental).
+# 4. Index and embed. qmd update ingests new and changed docs, which is fast. qmd embed
+#    builds the vector embeddings, CPU-intensive on a big vault. The luna vault
+#    can take tens of minutes on first embed, and later runs are incremental.
 qmd update
 qmd embed
 
@@ -1389,7 +1399,7 @@ Notes:
 > Canonical layout (after the layout fix): the vault lives at `~/Documents/luna`, flat, not double-nested. If your machine has `~/Documents/luna/luna` from a pre-fix clone, `scripts/machine-setup/ubuntu.sh` includes a migration step that flattens it.
 
 ```bash
-# Clone (or restore from backup) — flat path, NOT ~/Documents/luna/luna
+# Clone or restore from backup, to a flat path, NOT Documents/luna/luna
 git clone <luna-remote> ~/Documents/luna
 
 # Install pre-commit hooks

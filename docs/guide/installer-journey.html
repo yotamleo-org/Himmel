@@ -191,7 +191,7 @@
 <span class="d"># 2. clone himmel once, then run the installer from the repo you want it in</span>
 <span class="in">$ git clone https://github.com/yotamleo-org/Himmel ~/himmel</span>
 <span class="in">$ cd ~/path/to/your-project</span>
-<span class="in">$ node ~/himmel/scripts/himmelctl/bin.js install --scope project</span>
+<span class="in">$ node ~/himmel/scripts/himmelctl/bin.js install</span>
 <span class="d"># no Node yet? run this instead: it installs Node and starts the installer</span>
 <span class="in">$ bash ~/himmel/scripts/himmelctl/bootstrap.sh</span></pre></div>
         <div class="means">
@@ -220,7 +220,7 @@
 <span>  2) user — this install's config lives at ~/.claude/ — applies once, to every project you open (only on a computer that already has himmel for every project)</span>
 <span class="in">&gt; project</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>Two options; Enter keeps the value from --scope.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>Two options; press Enter for project.</li></ul></div>
           <div><h3>What it does</h3><ul><li>project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.</li></ul></div>
         </div>
       </details>
@@ -559,7 +559,7 @@
     // source: scripts/himmelctl/bin.js HARD_GATE_TOOLS; docs/getting-started.md §1; docs/setup/new-machine.md
     { id: 'pre', short: 'Prerequisites', sub: 'tools + one command', kind: 'info',
       intro: 'himmel runs on top of Claude Code, so Claude Code comes first. The installer then checks a handful of tools before it asks anything, and stops with an install hint if one is missing.',
-      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install --scope project'], ['d', '# no Node yet? run this instead: it installs Node and starts the installer'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
+      term: function () { return [['d', '# 1. Claude Code itself (Linux/macOS)'], ['in', '$ curl -fsSL https://claude.ai/install.sh | bash'], ['d', '# 2. clone himmel once, then run the installer from the repo you want it in'], ['in', '$ git clone https://github.com/yotamleo-org/Himmel ~/himmel'], ['in', '$ cd ~/path/to/your-project'], ['in', '$ node ~/himmel/scripts/himmelctl/bin.js install'], ['d', '# no Node yet? run this instead: it installs Node and starts the installer'], ['in', '$ bash ~/himmel/scripts/himmelctl/bootstrap.sh']]; },
       means: function () { return { see: ['A hard check for bash, git, jq and python3, plus npm or bun (npm is the one it recommends).', 'A missing tool stops the run before the first question, with the command to install it.'], does: ['Nothing yet. No question has been answered, and nothing on your machine has changed.'] }; } },
     { id: 'profile', short: 'Profile', sub: 'how much to set up', kind: 'ask',
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.',
@@ -572,7 +572,7 @@
     { id: 'scope', short: 'Scope', sub: 'only on an existing machine-wide install', kind: 'ask',
       intro: 'A new install is for one project and this question is not asked. It appears only on a computer that already has himmel for every project.',
       term: function () { return menu('scope', ['project', 'user'], 'project', help.scope).concat(answer('project')); },
-      means: function () { return { see: ['Two options; Enter keeps the value from --scope.'], does: ['project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.'] }; } },
+      means: function () { return { see: ['Two options; press Enter for project.'], does: ['project wires this repo only. user wires your user-level Claude Code config, so every project you open gets the harness.'] }; } },
     // source: bin.js askQuestions() step 3 + the existing-vault STAMPED gate
     { id: 'vault', short: 'Companion vault', sub: 'with or without notes', kind: 'ask',
       intro: 'A companion vault is an Obsidian folder for notes, clips and daily entries. Choose none to skip setting one up. You can still tell himmel about a personal or medical vault.',

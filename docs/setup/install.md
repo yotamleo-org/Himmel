@@ -38,8 +38,7 @@ worktree-prune steps; `bun` is needed only for the optional extras (companion
 vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` from your
 project. It installs Node; on a Mac it does that with `brew install node bun`, so Homebrew
-must be there first. It then starts the install wizard in that folder, so do not run the
-install again.
+must be there first. It then starts the install wizard in that folder, so do not run the install again. Without a terminal, for example when an assistant runs it, the wizard cannot ask and himmel is not installed: then run the command under [Install](#install).
 
 **On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
 and `bun` if you want them. A new Mac leaves three things for you to do:
