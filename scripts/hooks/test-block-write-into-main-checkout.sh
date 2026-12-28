@@ -1150,7 +1150,7 @@ for c in 'tar --extrac -f /outside/x.tar' 'tar --ge -f /outside/x.tar' 'cpio --e
     "unzip \"\${ZIP:-/outside/x.zip}\"" 'unzip /outside/a:-b.zip' "tar -xf /outside/x.tar \"\${M:-Overview}\"" \
     'cpio -f -o -id' 'tar -xf /outside/x.tar --mo --to-stdo' 'unzip /outside/x.zip a -l' \
     'cpio --rename-batch-file -- -id' 'cpio -f --owner -id' 'cpio -f -D /outside -id' \
-    'cpio -f --message --dir=/outside -id'; do
+    'cpio -f --message --dir=/outside -id' 'tar -xf /outside/x.tar -s/a/O/'; do
     _n14369=$((_n14369+1))
     check_both "14369 d$_n14369 $c from the primary denies" block "$(_j11798 "$c" "$FIX/primary")"
     check_both "14369 s$_n14369 $c from a folder outside any repo allows" allow "$(_j11798 "$c" "$FIX")"
@@ -1163,7 +1163,8 @@ for c in "find . | cpio -pdm $FIX/primary/sub" "cpio -o -O $FIX/primary/x.cpio" 
     "tar -xf /outside/x.tar a:-f -C $FIX/primary" "find . | cpio -pd $FIX/primary/x:-y" \
     "cpio -pd -D $FIX/wt \"$FIX/primary/sub\"" "tar -xf /outside/x.tar -C $FIX/wt --one-top-level=\"$FIX/primary/sub\"" \
     "tar -xf /outside/x.tar --cd $FIX/primary" "find . | cpio -pd $FIX/primary/sub --block-size 512" \
-    "unzip /outside/x.zip a -qd $FIX/primary/sub"; do
+    "unzip /outside/x.zip a -qd $FIX/primary/sub" "tar -tf /outside/x.tar --index-file=$FIX/primary/x.lst" \
+    "cpio -o -D $FIX/primary -O x.cpio"; do
     check_both "14369 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
 done
 for c in 'tar -xf /outside/x.tar --to-stdo' "tar -xf /outside/x.tar --one-top-level=$FIX/scratch11888/o" \

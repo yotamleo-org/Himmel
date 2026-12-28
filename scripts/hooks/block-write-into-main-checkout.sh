@@ -2100,8 +2100,8 @@ _bwimc_long_opt() {
 }
 
 _bwimc_read_opts() {
-    local prog="$1" dialect="${2:-}" n=${#_bwimc_toks[@]} i=1 t c k rest name val has end=0 hold=0 neg ro=""
-    _bwimc_x=0; _bwimc_out=0; _bwimc_pass=0; _bwimc_dirs=(); _bwimc_files=(); _bwimc_top=""; _bwimc_dest=""; _bwimc_opnds=0; _bwimc_names=()
+    local prog="$1" dialect="${2:-}" n=${#_bwimc_toks[@]} i=1 t c k rest name val has end=0 hold=0 idx=0 neg ro=""
+    _bwimc_x=0; _bwimc_out=0; _bwimc_pass=0; _bwimc_dirs=(); _bwimc_files=(); _bwimc_index=();_bwimc_top=""; _bwimc_dest=""; _bwimc_opnds=0; _bwimc_names=()
     while [ "$i" -lt "$n" ]; do
         t="${_bwimc_toks[$i]}"
         if _bwimc_redirect_op_of "$t"; then
@@ -2111,6 +2111,7 @@ _bwimc_read_opts() {
         if [ "$((end | hold))" = 1 ]; then
             hold=0
             [ "$end" = 0 ] || _bwimc_names+=("$t")
+            [ "$idx" = 0 ] || _bwimc_index+=("$t"); idx=0
             i=$((i+1)); continue
         fi
         if [ "$t" = "--" ] && [ "$prog" != unzip ]; then
@@ -2152,7 +2153,7 @@ _bwimc_read_opts() {
                             use-compress-program:2:val format:2:val strip-components:3:val \
                             exclude-ignore:9:val exclude-ignore-recursive:15:val exclude-tag:9:val \
                             exclude-tag-all:13:val exclude-tag-under:13:val add-file:2:val blocking-factor:6:val \
-                            checkpoint-action:11:val group-map:6:val hole-detection:2:val index-file:3:val \
+                            checkpoint-action:11:val group-map:6:val hole-detection:2:val index-file:3:index \
                             info-script:3:val new-volume-script:4:val level:2:val listed-incremental:5:val \
                             no-quote-chars:4:val owner-map:6:val pax-option:2:val quote-chars:5:val \
                             quoting-style:5:val record-size:4:val rmt-command:2:val rsh-command:2:val \
@@ -2173,6 +2174,7 @@ _bwimc_read_opts() {
                     out) _bwimc_out=1 ;;
                     ro) ro=1 ;;
                     val) [ "$has" = 1 ] || hold=1 ;;
+                    index) if [ "$has" = 0 ]; then hold=1; idx=1; elif [ -n "$val" ]; then _bwimc_index+=("$val"); fi ;;
                     gval) [ "$has" = 1 ] || [ "$dialect" != gnu ] || hold=1 ;;
                     bval) [ "$has" = 1 ] || [ "$dialect" != bsd ] || hold=1 ;;
                     top) _bwimc_top="$val" ;;
@@ -2191,6 +2193,7 @@ _bwimc_read_opts() {
                     case "$prog:$c" in
                         tar:x|cpio:i) _bwimc_x=1 ;;
                         tar:O|cpio:t) ro=1 ;;
+                        tar:s) if [ "$dialect" = bsd ]; then [ "$k" -lt "${#t}" ] || hold=1; break; fi ;;
                         cpio:o) _bwimc_out=1 ;;
                         cpio:p) _bwimc_pass=1 ;;
                         cpio:f) if [ "$dialect" = bsd ]; then [ "$k" -lt "${#t}" ] || hold=1; break; fi ;;
@@ -5987,6 +5990,9 @@ while IFS= read -r _bwimc_clause; do
         while IFS= read -r _bwimc_t; do _bwimc_toks+=("$_bwimc_t"); done < <(_bwimc_tokenize "$_bwimc_clause_sp")
         for _bwimc_dia in gnu bsd; do
             _bwimc_read_opts tar "$_bwimc_dia"
+            for _bwimc_t in ${_bwimc_index[@]+"${_bwimc_index[@]}"}; do
+                _bwimc_check_extract_cwd "$_bwimc_t"
+            done
             [ "$_bwimc_x" = 1 ] || continue
             _bwimc_explicit_dirs=${#_bwimc_dirs[@]}
             if [ -n "$_bwimc_top" ] && [ "$_bwimc_so" = 0 ]; then _bwimc_dirs+=("$_bwimc_top"); _bwimc_explicit_dirs=1; fi
@@ -6022,6 +6028,8 @@ while IFS= read -r _bwimc_clause; do
             if [ "$_bwimc_out" = 1 ]; then
                 for _bwimc_t in ${_bwimc_files[@]+"${_bwimc_files[@]}"}; do
                     _bwimc_check_extract_cwd "$_bwimc_t"
+                    _bwimc_unqv "$_bwimc_t"
+                    [[ -z $_bwimc_dest || $_BWIMC_UNQ == /* || $_bwimc_t == '~'* || $_bwimc_t == '$'* ]] || _bwimc_check_extract_cwd "$_bwimc_dest/$_bwimc_t"
                 done
             fi
             if [ "$_bwimc_x" = 1 ] && [ "$_bwimc_so" = 0 ]; then
