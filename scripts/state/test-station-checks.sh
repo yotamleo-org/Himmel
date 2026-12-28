@@ -30,6 +30,10 @@ printf '%s\t%s\t%s\n' "\$2" "\$4" "\${text#Station check: }" >>"$TMP/sent"
 EOF
 git -C "$TMP" init -q
 git -C "$TMP" remote add origin git@github.com:o/r.git
+[ -z "${STATION_TEST_FIXTURE_ONLY:-}" ] || exit 0
+git -C "$TMP" init -q "$TMP/caller"
+STATION_TEST_FIXTURE_ONLY=1 GIT_DIR="$TMP/caller/.git" bash "$0" >/dev/null 2>&1
+check "a caller's GIT_DIR is not written by the suite" '[ -z "$(git -C "$TMP/caller" config --get remote.origin.url)" ]'
 printf '{"v":1,"chiefs":{"old":{"nwo":"o/r","mode":"t3","state":"active","primary":false,"threadId":"thread-old"},"now":{"nwo":"O/R","mode":"t3","state":"active","primary":true,"threadId":"thread-now"}}}\n' >"$TMP/chiefs.json"
 cat >"$STUB/gh" <<EOF
 #!/usr/bin/env bash
