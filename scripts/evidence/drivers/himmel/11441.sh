@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# verify: fix
 # evidence: A plugin that Claude Code loads from a folder is compared by that folder's version: a stale install record no longer reads as behind, and a folder that really is older still does.
 # not-shown: the operator's own station and a real Claude Code plugin load
 # mutate: scripts/himmel-update.sh::[ -z "$fv" ] || iv="$fv" ;;
