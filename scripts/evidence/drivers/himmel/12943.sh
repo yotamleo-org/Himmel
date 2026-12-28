@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the CR critic launcher skips an unknown provider with exit 5 naming it instead of routing it to hermes, and the panel --check reports a row with no launcher dead without running hermes
+# evidence: himmelctl no longer offers Hermes: with an old saved profile, status, ensure and config set of the retired names exit 0 printing nothing, and status and --with-hermes name no Hermes and run none; the review launchers still skip an unknown provider
 # verify: fix
-# mutate: scripts/cr/critic-first-pass.sh::unknown provider '$provider' - no launcher for it
+# mutate: scripts/himmelctl/bin.js::args.items = args.items.filter((id) => RETIRED_ITEM_IDS.indexOf(id) === -1);
 set -u
 # not-shown: a live codex, claude or gemini launch and the floor-alert label (suites in https://github.com/yotamleo-org/Himmel scripts/cr cover them)
 
