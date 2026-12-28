@@ -22,7 +22,7 @@ mkdir -p "$HOME/.himmel"
 export HIMMEL_CONFIG_DIR="$HOME/.himmel"
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
-    HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM
+    HIMMEL_WORKTREE_CEILING HIMMEL_WORKTREE_ALARM DOCTORCAD_WORKTREE_PRUNE
 
 cfg() { printf '%s\n' "$1" > "$HOME/.himmel/config.json"; }
 nocfg() { rm -f "$HOME/.himmel/config.json"; }
@@ -203,6 +203,21 @@ out=$( ( . "$HELPER"; wtc_live_count "$REPO" ) )
 check "sourcing exposes wtc_live_count" 3 "$out"
 
 check "an unknown verb is a usage error" 2 "$(cli bogus >/dev/null 2>&1; echo $?)"
+
+nocfg
+check "prune is allowed with no config and no env" 0 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
+check "env off stops the prune" 1 "$(DOCTORCAD_WORKTREE_PRUNE=off cli prune-allowed >/dev/null 2>&1; echo $?)"
+cfg '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}'
+check "config off stops the prune" 1 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
+check "env on cannot lift a config off" 1 "$(DOCTORCAD_WORKTREE_PRUNE=on cli prune-allowed >/dev/null 2>&1; echo $?)"
+cfg '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"on"}}'
+check "a config value other than off allows the prune" 0 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
+cfg '{not json'
+check "an unparseable config stops the prune" 1 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
+nocfg
+ln -s "$HOME/no-such-config.json" "$HOME/.himmel/config.json"
+check "a dangling config link stops the prune" 1 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
+nocfg
 
 CREATORS="scripts/_new-worktree.sh
 scripts/telegram/dispatch-lane.sh
