@@ -2,9 +2,8 @@
 # test-headed-arm-worker-env.sh - headed-arm-worker.sh reads and writes the
 # worker-session names.
 #
-#   W1. HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff turns the guard on and
-#       reaches the worker.
-#   W2. a set mode reaches the worker; a junk mode refuses the launch.
+#   W1. an older size mode variable reaches no worker.
+#   W2. --context-guard is refused.
 #   W3. WORKER_SESSION_LANE picks the lane.
 #   W4. caller-preset WORKER_SESSION_PROFILE_* / _ID / _CLAUDE_BIN tokens are
 #       stripped (a sibling's values never reach the worker).
@@ -48,14 +47,11 @@ not_contains() {
 dry() { bash "$SCRIPT" --dry-run --no-profile "$@" PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1; }
 
 rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)" || rc=$?
-check "W1 mode set: exit 0" "$rc" "0"
-contains "W1 the mode reaches the worker" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-
-out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact dry)"
-contains "W2 a set mode reaches the worker" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=junk dry)" || rc=$?
-check "W2 a junk new mode refuses the launch (exit 2)" "$rc" "2"
-contains "W2 the refusal names the mode variable" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE"
+check "W1 an older size mode in the launching shell: exit 0" "$rc" "0"
+not_contains "W1 no size mode reaches the worker" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
+rc=0; out="$(dry --context-guard compact)" || rc=$?
+check "W2 --context-guard refuses the launch (exit 2)" "$rc" "2"
+contains "W2 the refusal says it was removed" "$out" "--context-guard was removed"
 
 
 out="$(HEADED_ARM_LAUNCHER_ENV='WORKER_SESSION_PROFILE_SETTINGS=/tmp/stale-s WORKER_SESSION_PROFILE_PREFACE=/tmp/stale-p WORKER_SESSION_PROFILE_MCP_CONFIG=/tmp/stale-m WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 WORKER_SESSION_ID=stale-id WORKER_SESSION_CLAUDE_BIN=/tmp/stale-bin KEEP_ME=1' \
@@ -66,21 +62,13 @@ done
 contains "W4 an unrelated caller token is kept" "$out" "KEEP_ME=1"
 
 out="$(dry)"
-contains "W5 the autocompact ceiling reaches the worker" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
+not_contains "W5 no size ceiling reaches the worker" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT"
 out="$(dry --lane deepseek)"
 contains "W5 the lane reaches the worker" "$out" "WORKER_SESSION_LANE=deepseek"
 
-base="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
-marked="$(HIMMEL_WORKER=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
+base="$(dry)"
+marked="$(HIMMEL_WORKER=1 dry)"
 check "W6 HIMMEL_WORKER=1 changes nothing in the launch report" "$marked" "$base"
-
-out="$(unset UNGUARDED_LAUNCH_OK; HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
-contains "W9515 a worker's inherited mode is scrubbed: the child launches with the guard off" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
-not_contains "W9515 ... and the inherited mode does not reach the child" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry)"
-contains "W9515 a chief launch (no worker marker) still passes its chosen mode through" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-out="$(unset UNGUARDED_LAUNCH_OK; HIMMEL_CONSOLE_LEG=1 HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff dry --context-guard compact)"
-contains "W9515 a worker's explicit --context-guard still applies" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/hal-worker-env.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 T="$(cd "$T" && pwd)" || exit 1
@@ -96,9 +84,6 @@ contains "W7 --profile worker-vm names the VM refusal" "$out" "refusing a worker
 mkdir -p "$T/newrepo"
 out="$(WORKER_SESSION_REPO="$T/newrepo" dry)"
 contains "W8 WORKER_SESSION_REPO alone picks the repo" "$out" "HEADED_ARM_REPO=$T/newrepo"
-rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=300000 dry)" || rc=$?
-check "W8 WORKER_SESSION_AUTOCOMPACT_AB is validated (exit 2)" "$rc" "2"
-contains "W8 the validation sees the value" "$out" "got: 300000"
 
 mkdir -p "$T/repo9"
 printf '# PROJ-9999 consult brief\n' >"$T/consult.md"
@@ -121,58 +106,12 @@ fx10() { printf '%s\n' '---' 'description: fixture brief' '---' '> **Prior art:*
 fx10 >"$T/doc10.md"
 fx10 '> **Tier:** opus — design: multi-step design' >"$T/opus-doc10.md"
 dry10() { bash "$SCRIPT" --dry-run "${@:4}" --profile "$1" PROJ-9999-worker "$2" /tmp/nosig 99999999999 /tmp/worker.log "$3" 2>&1; }
-out="$(dry10 worker-impl "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 impl on Sonnet exports the profile share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-out="$(dry10 worker-eval "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 eval on Sonnet exports the profile share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-out="$(dry10 worker-docs "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 control: docs on Sonnet keeps the 200000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
-contains "W10 control: docs on Sonnet exports no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-out="$(dry10 worker-impl "$T/opus-doc10.md" claude-opus-5-5)"
-contains "W10 impl on Opus takes the 400000 ceiling (decision 844)" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000"
-contains "W10 impl on Opus exports the profile share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-contains "W10 impl on Opus turns the compaction guard on" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-{ cat "$T/opus-doc10.md"; printf 'Test VM: ubuntu_new\n'; } >"$T/opus-vm-doc10.md"
-for prof10 in worker-docs worker-bus worker-vm worker-e2e; do
-    out="$(dry10 "$prof10" "$T/opus-vm-doc10.md" claude-opus-5-5)"
-    contains "W10 $prof10 on Opus takes the 400000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000"
-    contains "W10 $prof10 on Opus compacts" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-done
-out="$(dry10 worker-eval "$T/opus-doc10.md" claude-opus-5-5)"
-contains "W10 eval on Opus compacts" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-out="$(dry10 worker-impl "$T/opus-doc10.md" claude-opus-5-5 --lane deepseek)"
-contains "W10 control: impl on Opus on a non-native lane keeps the 200000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
-contains "W10 control: impl on Opus on a non-native lane exports no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-out="$(dry10 worker-impl "$T/doc10.md" claude-sonnet-5-5 --lane deepseek)"
-contains "W10 control: impl on a non-native lane keeps the 200000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
-contains "W10 control: impl on a non-native lane exports no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-out="$(dry10 worker-impl "$T/doc10.md" claude-sonnet-4-6)"
-contains "W10 control: impl on an older Sonnet exports no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-fx10 '> **Context:** 1m — operator-ruling: PROJ-8825 fixture 1m worker' >"$T/onem-doc10.md"
-out="$(WORKER_SESSION_CONTEXT=1m dry10 worker-impl "$T/onem-doc10.md" claude-sonnet-5-5)"
-contains "W10 control: impl on Sonnet with a sanctioned 1m override resolves auto, not the 400000 ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=auto"
-contains "W10 control: impl on Sonnet with a sanctioned 1m override exports no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-out="$(HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50 dry10 worker-impl "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 a share set in the launching shell is scrubbed: the profile's wins" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-out="$(HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50 dry10 worker-docs "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 control: a launching-shell share does not reach a profile without one" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-out="$(HEADED_ARM_LAUNCHER_ENV='HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50 KEEP_ME=1' dry10 worker-impl "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 a stale launcher share token is replaced by the profile share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-not_contains "W10 the stale launcher share token is gone" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50"
-out="$(HEADED_ARM_LAUNCHER_ENV='HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50 KEEP_ME=1' dry10 worker-docs "$T/doc10.md" claude-sonnet-5-5)"
-contains "W10 control: a stale launcher share token does not reach a profile without one" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-not_contains "W10 control: the stale launcher share token is removed for a profile without one" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50"
-for bad10 in 0 101 73.5 '"73"'; do
-    printf '%s\n' '{"floor":["qmd@himmel"],"catalog":["qmd@himmel"],"profiles":{"operator":null,' \
-        "\"worker-impl\":{\"enable\":[],\"contextBudget\":50000,\"contextMode\":\"standard\",\"autocompact\":200000,\"sonnetAutocompact\":850000,\"sonnetContextGuard\":\"handoff\",\"sonnetContextShare\":$bad10}}}" >"$T/bad-share.json"
-    rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$T/bad-share.json" dry10 worker-impl "$T/doc10.md" claude-sonnet-5-5)" || rc=$?
-    check "W10 sonnetContextShare $bad10 refuses the launch (exit 2)" "$rc" "2"
-    contains "W10 the refusal names sonnetContextShare" "$out" "sonnetContextShare"
-    printf '%s\n' '{"floor":["qmd@himmel"],"catalog":["qmd@himmel"],"profiles":{"operator":null,' \
-        "\"worker-impl\":{\"enable\":[],\"contextBudget\":50000,\"contextMode\":\"standard\",\"autocompact\":200000,\"opusAutocompact\":850000,\"opusContextGuard\":\"handoff\",\"opusContextShare\":$bad10}}}" >"$T/bad-opus-share.json"
-    rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$T/bad-opus-share.json" dry10 worker-impl "$T/opus-doc10.md" claude-opus-5-5)" || rc=$?
-    check "W10 opusContextShare $bad10 refuses the launch (exit 2)" "$rc" "2"
-    contains "W10 the refusal names opusContextShare" "$out" "opusContextShare"
+for row10 in "$T/doc10.md:claude-sonnet-5-5" "$T/opus-doc10.md:claude-opus-5-5"; do
+    d10="${row10%:*}" m10="${row10##*:}"
+    rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_SHARE=50 dry10 worker-impl "$d10" "$m10")" || rc=$?
+    check "W10 $m10 launches" "$rc" "0"
+    not_contains "W10 $m10 gets no size mode or share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_"
+    not_contains "W10 $m10 gets no size ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT"
 done
 
 fx10 >"$T/PROJ-9377-N5-case-2026-11-02.md"

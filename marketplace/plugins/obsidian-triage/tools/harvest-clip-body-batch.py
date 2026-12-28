@@ -69,6 +69,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+from render_data import strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -307,10 +308,18 @@ FETCH_MIN_WORDS = 20
 BOT_CHECK_MAX_WORDS = 80
 
 
-def unusable_fetch_reason(text: str) -> str | None:
+def _trim_blank_lines(md: str) -> str:
+    return re.sub(r"\A(?:[ \t]*\n)+", "", md).rstrip() + "\n"
+
+
+def unusable_fetch_reason(text: str, cut: bool = True) -> str | None:
+    fetched = len(text)
+    text = strip_render_data(text) if cut else text
     words = sum(1 for _ in itertools.islice(re.finditer(r"\w+", text), BOT_CHECK_MAX_WORDS + 1))
     if words <= BOT_CHECK_MAX_WORDS and _BOT_CHECK_RE.search(re.sub(r"\s+", " ", text)):
         return "fetched text is a bot-check or error notice"
+    if words <= BOT_CHECK_MAX_WORDS and fetched - len(text) > len(text):
+        return f"fetched text is mostly page rendering data ({words} words of text)"
     if words < FETCH_MIN_WORDS:
         return f"fetched text has too few words ({words})"
     return None
@@ -323,7 +332,7 @@ def junk_fetch_section(fm: dict, body: str):
     if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
         return None
     m = _HARVESTED_SECTION_RE.search(body)
-    return m if m and unusable_fetch_reason(m.group(1)) else None
+    return m if m and unusable_fetch_reason(m.group(1), cut=False) else None
 
 
 def _source_text(body: str) -> str:
@@ -1006,7 +1015,7 @@ class JinaReaderClient:
         md = text[idx + len(marker):] if idx >= 0 else text
         if not md.strip():
             raise RuntimeError("jina returned empty markdown")
-        return md.strip() + "\n"
+        return _trim_blank_lines(md)
 
 
 def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
@@ -1176,10 +1185,10 @@ class LocalHeadlessClient:
         status = getattr(page, "status", 200)
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
-        md = to_markdown(page).strip()
-        if not md:
+        md = to_markdown(page)
+        if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
-        return md + "\n"
+        return _trim_blank_lines(md)
 
 
 class FirecrawlClient:
@@ -1964,6 +1973,7 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             reason = unusable_fetch_reason(md)
             if reason:
                 raise RuntimeError(reason)
+            md = strip_render_data(md)
         except FirecrawlUnavailable as e:
             if park is not None:
                 park(path, e.reason)

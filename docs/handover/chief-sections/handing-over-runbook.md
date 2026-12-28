@@ -4,7 +4,7 @@ Read on demand from [`../running-a-chief.md`](../running-a-chief.md): read when 
 
 ## Handing over
 
-Chiefs hand over at **45 % context fill, 90 k input tokens in one turn, or 400 turns / 120 M cumulative cache-read**, whichever comes first. Watch the single-turn input limit yourself because `chief-budget.sh` checks context fill, turn count and cumulative cache reads.
+Chiefs hand over at **400 turns or 120 M cumulative cache-read** (`chief-budget.sh`), whichever comes first. Context fill never forces a hand-over: a session compacts at its provider's own summary point.
 
 ```bash
 /chief next --arm --doc <this chief's own doc> --bucket <its bucket> --prefix <its prefix> --model <its model>
