@@ -210,7 +210,7 @@ mk run.stuck; aged 180 "$DK/run.stuck"
 pile; alert "4. an entry that cannot be removed counts as left" true 1
 fresh; mk run.1
 out="$(TMP_REAP_PILE_MAX=5k reap --apply)"; check "4. a limit that is no number: apply rc 0" "$?" 0
-check "4. ... no shell error" "$(printf '%s\n' "$out" | grep -c 5k)" 0
+check "4. ... no shell error" "$(printf '%s\n' "$out" | grep -cE 'tmp-reap\.sh: line [0-9]+:')" 0
 check "4. ... and the status is written" "$(jq -r .left "$TMP_REAP_STATUS_FILE")" 1
 
 echo

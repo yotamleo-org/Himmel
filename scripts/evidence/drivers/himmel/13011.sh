@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier.
-# verify: feature
-# mutate: scripts/himmel/go-phase.mjs::const wrapped = wanted.has(
+# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
+# verify: fix
+# mutate: scripts/hooks/block-himmel-config-writes.sh::phase_home_made_up "$made" ||
 # billed-exempt: local Go tests with the standard library only
 # not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git.
 set -u
@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
-for tool in go node git; do
+for tool in go node git jq; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
 w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -106,5 +106,28 @@ if (JSON.stringify([...(item.properties.tier?.enum ?? [])].sort()) !== JSON.stri
 if (!valid(guard)) throw new Error("a complete guard is refused");
 if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
 ') || fail "the registry schema does not hold the guard tiers"
+
+echo "== the write guard refuses calls that place, change or switch the program"
+sandbox=$(cd "$sandbox" && pwd -P) || fail "no sandbox path"
+made="$sandbox/home"
+dot=.
+phase="$made/${dot}himmel/phase"
+mkdir -p "$phase" "$sandbox/own" || fail "no made-up home"
+guard() {
+    local want=$1 label=$2 payload=$3 rc
+    printf '%s' "$payload" | HOME="$made" bash scripts/hooks/block-himmel-config-writes.sh >/dev/null 2>&1
+    rc=$?
+    echo "   $label: exit $rc"
+    [ "$rc" = "$want" ] || fail "$label: exit $rc, not $want"
+}
+shell_call() { jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
+prog=scripts/himmel/phase-program.sh
+guard 2 "Write into the folder" "$(jq -nc --arg p "$phase/himmel" '{tool_name:"Write",tool_input:{file_path:$p}}')"
+guard 2 "redirect into the folder" "$(shell_call "echo x > $phase/live")"
+guard 2 "copy into the folder" "$(shell_call "cp built $phase/himmel")"
+guard 2 "off on the real home" "$(shell_call "bash $prog off")"
+guard 0 "read the record" "$(shell_call "cat $phase/placed")"
+guard 0 "state" "$(shell_call "bash $prog state")"
+guard 0 "on in a test's own home" "$(shell_call "HOME=$sandbox/own bash $prog on built 0000")"
 
 echo "EVIDENCE-CLAIM holds"

@@ -350,6 +350,19 @@ runner_for() {
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
+        scripts/api-lane/*/*|scripts/cr/*/*|scripts/graphify/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/alibaba/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
+            echo "impacted-suites.sh: --runner: no CI job runs a test below a sub-folder: '${path}' — refusing to guess" >&2
+            return 2 ;;
+        scripts/api-lane/*.test.mjs|scripts/cr/*.test.mjs|scripts/graphify/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
+            printf 'node --test %q\n' "$path" ;;
+        scripts/alibaba/*.test.ts|scripts/handover/chief-kit/*.test.ts)
+            printf 'bun test ./%q --dots\n' "$path" ;;
+        marketplace/plugins/claude-hud/tests/*.test.js)
+            rel="${path#marketplace/plugins/claude-hud/}"
+            printf 'cd marketplace/plugins/claude-hud && npm run build && node --test %q\n' "$rel" ;;
+        marketplace/plugins/pstack/skills/statechart/scripts/test/*.test.ts)
+            rel="${path#marketplace/plugins/pstack/skills/statechart/scripts/}"
+            printf 'cd marketplace/plugins/pstack/skills/statechart/scripts && node --test --disable-warning=ExperimentalWarning %q\n' "$rel" ;;
         *)
             echo "impacted-suites.sh: --runner has no CI-runner mapping for '${path}' — refusing to guess" >&2
             return 2 ;;
@@ -375,6 +388,11 @@ himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
 luna-mcp|node-test|node-luna-mcp.jsonl
 readiness-adapter|node-test|node-readiness-adapter.jsonl
+other-api|node-test|node-other-api.jsonl
+other-bun|bun-test|bun-other.xml
+other-judge|node-test|node-other-judge.jsonl
+other-claude-hud|node-test|node-other-hud.jsonl
+other-statechart|node-test|node-other-statechart.jsonl
 EOF
 }
 
@@ -2208,9 +2226,9 @@ fast_local_class() {
         esac
         why='filtering the candidate suites'
         git show "$mb:scripts/ci/suite-durations.tsv" > "$dir/durations" || exit 2
-        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || exit 2
+        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/scripts/ci/suite-tiers.tsv" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
-        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/tiers" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
+        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
         LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
         LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
