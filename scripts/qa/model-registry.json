@@ -900,7 +900,7 @@
       "sha256": [
         {
           "path": "scripts/qa/models/DbStateIngest.tla",
-          "sha256": "9ba6a2cc20bb54913dcd0b5f0fbafa30491e34e9a85540ba91406834ba00412b"
+          "sha256": "3686d7d394287ce405cb3f6bb027bdcd9456cb492574f27929f91152316b2c1d"
         },
         {
           "path": "scripts/qa/models/DbStateIngest.cfg",
@@ -913,6 +913,10 @@
         {
           "path": "scripts/qa/models/DbStateIngest-lo.cfg",
           "sha256": "d050865f1e9ff67b758620ceaa761407a1cc414dd2f87d53133e44d1dfbf19af"
+        },
+        {
+          "path": "scripts/qa/models/DbStateIngest-ge.cfg",
+          "sha256": "ef0e7a50a9bd21997602693f2f2f02ad882559b15198fa39a6849fcf843dc9a5"
         }
       ],
       "expect": "holds",
@@ -925,6 +929,10 @@
         {
           "spec": "scripts/qa/models/DbStateIngest.tla",
           "config": "scripts/qa/models/DbStateIngest-lo.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/DbStateIngest.tla",
+          "config": "scripts/qa/models/DbStateIngest-ge.cfg"
         }
       ],
       "synced": {
