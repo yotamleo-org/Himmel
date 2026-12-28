@@ -186,6 +186,7 @@ may_use() {
 admit_start() {
     local limits units reason fits wallet
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
+    ! boat_closed || { echo closed; return 4; }
     units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
         '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
@@ -770,13 +771,44 @@ tidy() {
     reap_pass quiet
     [ "$?" != 2 ] || die 2 "$MALFORMED"
 }
-ensure_watcher() {
+launch_watcher() {
+    (trap '' HUP; trap - TERM; exec "$@" "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+}
+claim_watcher() {
     local pid
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
+    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 3 ;; esac
+    printf '%s\n' "$$" >"$POOL/watcher.pid"
+}
+watcher_runs() {
+    local pid args
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || return 1
+    case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+    args="$(ps -ww -p "$pid" -o args= 2>/dev/null)" || return 1
+    case "$args " in *" reap --watch --pool $POOL_NAME "*) return 0 ;; esac
+    return 1
+}
+ensure_watcher() {
+    local pid claim=0
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
-    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
-    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 0 ;; esac
-    (trap '' HUP; exec "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+    with_lock "$POOL/watcher.lock" claim_watcher || claim=$?
+    [ "$claim" != 3 ] || return 0
+    [ "$claim" = 0 ] || ! watcher_runs || return 0
+    [ "$claim" = 0 ] || log "cannot claim the pool's watcher (status $claim)"
+    if [ "$claim" = 0 ] && command -v systemd-run >/dev/null 2>&1; then
+        rm -f "$POOL/watcher.up"
+        launch_watcher systemd-run --user --scope --quiet --collect --
+        pid=$!
+        for _ in $(seq 100); do
+            kill -0 "$pid" 2>/dev/null && [ "$(cat "$POOL/watcher.up" 2>/dev/null)" != "$pid" ] || break
+            sleep 0.1
+        done
+        if [ "$(cat "$POOL/watcher.up" 2>/dev/null)" = "$pid" ]; then disown "$pid" 2>/dev/null; return 0; fi
+        kill "$pid" 2>/dev/null
+    fi
+    log "the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool $POOL_NAME"
+    launch_watcher
     printf '%s\n' "$!" >"$POOL/watcher.pid"
     disown "$!" 2>/dev/null || true
 }
@@ -786,6 +818,7 @@ INSTA_ID=""
 SEND_TREE=""
 SPOILED=0
 SCRATCH=""
+WATCHABLE=0
 settle() {
     if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
@@ -798,6 +831,7 @@ on_exit() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
+    if [ "$WATCHABLE" = 1 ] && state_read | jq -e '.sandboxes | length > 0' >/dev/null; then ensure_watcher; fi
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
 }
@@ -838,6 +872,7 @@ cmd_acquire() {
     fi
     may_use
     setup
+    WATCHABLE=1
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
@@ -846,7 +881,6 @@ cmd_acquire() {
         case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
     done
     printf '%s\n' "$ids"
-    ensure_watcher
 }
 
 boat_allows() {
@@ -1061,6 +1095,7 @@ cmd_run() {
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
     setup
+    WATCHABLE=1
     [ -z "$PAYLOAD" ] || stage_payload
     if [ "$PLACED" = 1 ] && [ "$PLACES" != instabox ] && ! boat_allows; then
         [[ "$PLACES" == *instabox* ]] || exit 125
@@ -1125,7 +1160,6 @@ cmd_run() {
     [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
     settle "$LEASE_ID" "$WT"
-    ensure_watcher
     exit "$rc"
 }
 
@@ -1164,6 +1198,7 @@ cmd_fanout() {
     worktree_root
     may_use
     setup
+    WATCHABLE=1
     [ "$PLACED" = 0 ] || boat_allows || exit 125
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
@@ -1212,7 +1247,6 @@ cmd_fanout() {
         esac
         i=$((i + 1))
     done <"$SCRATCH/suites"
-    ensure_watcher
     exit "$worst"
 }
 
@@ -1257,6 +1291,7 @@ cmd_reap() {
         exit "$rc"
     fi
     printf '%s\n' "$$" >"$POOL/watcher.pid"
+    printf '%s\n' "$$" >"$POOL/watcher.up"
     while :; do
         reap_pass quiet
         [ "$?" != 2 ] || die 2 "$MALFORMED"

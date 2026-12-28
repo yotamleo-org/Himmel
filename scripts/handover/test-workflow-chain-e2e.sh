@@ -281,7 +281,7 @@ harness_row "$F0" "e: merge-on-green.sh refuses a worker with no --go (exit 17)"
 no_merge "e: the worker without --go made no merge call"
 contains "e: the refusal is audited as a missing --go flag" "$(cat "$LAST_AUDIT" 2>/dev/null)" "phase=chief-go-flag" # read-sink-ok: the suite's own scratch audit log
 F0=$FAIL
-worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
+MOG_ANCHOR_SETUP=mog_judge_setup MOG_JUDGE_RECORD="$VFILE" worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
 harness_row "$F0" "happy: merge-on-green.sh merges over go.sh's GO (exit 0)"
 contains "happy: the merge call pins the certified head" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--match-head-commit $SHA"
 contains "happy: the merge is a squash" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--squash"

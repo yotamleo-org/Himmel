@@ -394,23 +394,6 @@ or `false` denies all 15 cells):
 
 For a change that a registered model covers, `scripts/cr/pr-check-offbox.sh` also sends Boat, never Google, the covering models' files that are kept in the private state repo (corpus `handover-state`): only the files that main's registry names, each only with its registered sum and after a clean secret scan.
 
-## Reviewed outside the matrix: the research path's Reddit lane
-
-`scripts/web/research/research_path.py` fetches two hosts,
-`www.reddit.com` (Scrapling, keyless) and `arctic-shift.photon-reddit.com`
-(plain GET, keyless). They carry no row here: the matrix keys corpus content
-leaving the machine, and this lane sends none. **Boundary:** the only text sent
-is the research query the operator typed, URL-encoded into a search URL, plus
-public thread ids and permalinks read back from Reddit's own results. Text taken
-from a vault or corpus (luna, salus, handover state) is never sent. The code
-enforces consistency, not provenance: `reddit_rung()` is built with one query
-and raises on any other, the two fetchers refuse any URL outside their own
-https host, and the browser may load Reddit-owned hosts only (a final URL off
-`www.reddit.com` is refused). That the bound query is the operator's own is the
-caller's contract: a caller that feeds the path from notes must still pass the
-operator's typed query. Widening the lane to a third host or a derived query is a matrix
-review, not a code edit.
-
 ## Invariants (enforced by the test)
 
 - `default` is `deny`; `salus` × cloud is a **hard** deny via the `salus`

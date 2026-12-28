@@ -190,6 +190,7 @@ rm -f "$SS_STATE"
 out="$(SS_GH="$W/gh-broken" bash "$SCRIPT" --pr 7 2>&1)"
 contains "11 gh failure named" "$out" "STATION=failed:gh-pr-view"
 check "11 gh failure persisted for tick" "$(cat "$SS_STATE")" "BEHIND:unverified"
+rm -f "$HOME/.himmel/state/config-ui-restart-owed"
 
 SS_VAULT="$W/no-such-vault" run "$W/ver-current" templates/luna-second-brain/scripts/foo.sh
 lacks "12 unresolved vault: template not applied" "$calls" "--only luna_template"
@@ -533,7 +534,7 @@ mkbypass update-inactive "    inactive: the unit is enabled but not running; sta
 mkbypass update-notenabled "    not-enabled: bypass daemon is off, turn it on from your shell: himmelctl bypass on" 0
 mkbypass update-restarted "    restarted" 0
 run_ghfail() {
-    : > "$SS_CALLS"; rm -f "$SS_STATE"; export SS_T_VERSIONS="$W/ver-current"
+    : > "$SS_CALLS"; rm -f "$SS_STATE" "$HOME/.himmel/state/config-ui-restart-owed"; export SS_T_VERSIONS="$W/ver-current"
     out="$(SS_GH="$W/gh-broken" bash "$SCRIPT" --pr 5 2>&1)"; rc=$?; calls="$(cat "$SS_CALLS" 2>/dev/null)"
 }
 first_sync() { printf '%s\n' "$out" | sed -n 1p | grep -cE '^SYNC start=[0-9TZ:-]+ pr=none$'; }
@@ -563,6 +564,7 @@ SS_UPDATE="$W/update-inactive" run_ghfail
 check "R1b inactive: the marker joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,bypass_daemon-inactive"
 SS_UPDATE="$W/update-failbypass" run_ghfail
 check "R1b failed: the marker joins the state" "$(cat "$SS_STATE")" "BEHIND:unverified,bypass_daemon-failed"
+rm -f "$HOME/.himmel/state/config-ui-restart-owed"
 
 SS_UPDATE="$W/update-failbypass" run "$W/ver-current" docs/x.md
 contains "R2a a failing step reports its rc" "$out" "STEP bypass_daemon rc=1"
@@ -1011,5 +1013,216 @@ rm -rf "$HIMMEL_USAGE_STORE"
 
 REAL_REG="$HERE/../../lib/state-health-registry.tsv"
 check "47 the shipped registry names the usage store" "$(awk -F'\t' '$1=="usage" && $2=="active" && $5 ~ /usage\/build-checkpoint.json$/' "$REAL_REG" | wc -l | tr -d ' ')" 1
+
+rm -f "$CUI_MARK"
+U="$W/ui-primary"
+git init -q "$U"
+ugit() { git -C "$U" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+ucommit() { echo x >> "$U/$1"; ugit add -A; ugit commit -qm "$1"; }
+uahead() { ucommit "$1"; ugit rev-parse HEAD; ugit reset -q --hard HEAD~1; }
+mkdir -p "$U/scripts/config-ui"
+ucommit scripts/config-ui/a
+CUI_OWED="$HOME/.himmel/state/config-ui-restart-owed"
+cat > "$W/update-ui" <<'EOF2'
+#!/usr/bin/env bash
+echo "update $*" >> "$SS_CALLS"
+if [ "$1" = "--versions" ]; then cat "$SS_T_VERSIONS"; exit 0; fi
+if [ "$1 $2" = "--only config_ui" ]; then
+    [ -z "${SS_T_UIFAIL:-}" ] || exit 1
+    git -C "$SS_PRIMARY" rev-parse HEAD >> "$SS_UIBUILDS"
+    [ -z "${SS_T_PROBE:-}" ] || { flock -n "$SS_STATE.lock" true; echo "rc=$?" > "$SS_T_PROBE"; }
+    rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
+fi
+exit 0
+EOF2
+cat > "$W/gh-ui" <<'EOF2'
+#!/usr/bin/env bash
+[ -z "${SS_T_GHDOWN:-}" ] || exit 1
+if [ "$1" = api ]; then
+    case "$2" in *'path=scripts/config-ui&'*) ;; *) exit 1 ;; esac
+    [ -z "${SS_T_NEWEST:-}" ] || { echo "$SS_T_NEWEST"; exit 0; }
+    git -C "$(git -C "$SS_PRIMARY" remote get-url origin)" log -1 --format=%H main -- scripts/config-ui
+    exit
+fi
+echo "PR-MERGE ${SS_T_BASE:-main} ${SS_T_OID:-}"
+echo "${SS_T_PATH:-scripts/config-ui/server.ts}"
+EOF2
+chmod +x "$W/update-ui" "$W/gh-ui"
+export SS_UIBUILDS="$W/ui-builds"
+ui() {
+    : > "$SS_CALLS"; export SS_T_VERSIONS="$W/ver-current"
+    out="$(SS_PRIMARY="$U" SS_UPDATE="$W/update-ui" SS_GH="$W/gh-ui" bash "$SCRIPT" "$@" 2>&1)"
+}
+ui_pulse() { : > "$W/files"; ui --files "$W/files"; }
+ui_reset() { rm -f "$CUI_MARK" "$CUI_OWED" "$HOME/.himmel/state/config-ui-built-tree" "$SS_STATE"; : > "$SS_UIBUILDS"; }
+builds() { wc -l < "$SS_UIBUILDS" | tr -d ' '; }
+mark() { if [ -e "$CUI_OWED" ]; then echo yes; else echo no; fi; }
+
+ui_reset
+oid="$(uahead one)"
+SS_T_OID="$oid" ui --pr 20
+check "59 sync before the pull: no rebuild of the old code" "$(builds)" 0
+check "59 the mark is set" "$(mark)" yes
+check "59 the failed-build mark, which the hourly rebuild acts on, stays unset" "$([ -e "$CUI_MARK" ] && echo yes || echo no)" no
+contains "59 a line says a restart is owed" "$out" "SKIP config_ui merge-not-in-checkout"
+check "59 the state is not ok" "$(cat "$SS_STATE")" "BEHIND:config_ui-waiting"
+ui_pulse
+check "60 still not pulled: still no rebuild" "$(builds) $(mark)" "0 yes"
+SS_T_PATH=docs/x.md SS_T_OID="$(ugit rev-parse HEAD)" ui --pr 21
+check "60 another PR that is here does not release it" "$(builds) $(mark)" "0 yes"
+ugit merge -q --ff-only "$oid"
+ui_pulse
+check "61 the later sync makes up for it: one restart, on the merged code" "$(cat "$SS_UIBUILDS")" "$oid"
+check "61 the mark is gone and the state ok" "$(mark) $(cat "$SS_STATE")" "no ok"
+ui_pulse
+check "61 exactly once" "$(builds)" 1
+
+ui_reset
+SS_T_OID="$oid" ui --pr 22
+check "62 sync after the pull: exactly one restart, no mark" "$(builds) $(mark) $(cat "$SS_STATE")" "1 no ok"
+
+ui_reset
+SS_T_OID="" ui --pr 23
+check "63 merge commit not known: no restart, the mark" "$(builds) $(mark)" "0 yes"
+contains "63 a plain line" "$out" "SKIP config_ui merge-commit-not-known"
+check "63 never a success" "$(cat "$SS_STATE")" "BEHIND:config_ui-waiting"
+ui_pulse
+check "63 still not named: still waiting" "$(builds) $(mark)" "0 yes"
+SS_T_OID="$oid" ui_pulse
+check "63 named and here: one restart, mark gone" "$(builds) $(mark) $(cat "$SS_STATE")" "1 no ok"
+
+ui_reset
+SS_T_GHDOWN=1 ui --pr 24
+check "64 GitHub does not answer: no restart, the mark" "$(builds) $(mark)" "0 yes"
+contains "64 a plain line" "$out" "SKIP config_ui merge-commit-not-known"
+contains "64 and still names the failure" "$out" "STATION=failed:gh-pr-view"
+oid2="$(uahead two)"
+SS_T_OID="$oid2" ui_pulse
+check "64 answered but not pulled: waiting" "$(builds) $(mark)" "0 yes"
+ugit merge -q --ff-only "$oid2"
+SS_T_OID="$oid2" ui_pulse
+check "64 pulled: one restart, mark gone" "$(builds) $(mark) $(cat "$SS_STATE")" "1 no ok"
+
+ui_reset
+SS_T_PATH=docs/x.md SS_T_OID="$(uahead three)" ui --pr 25
+check "65 control, a merge off the page before the pull: nothing happens" "$(builds) $(mark) $(cat "$SS_STATE")" "0 no ok"
+
+ui_reset
+SS_T_BASE=release/1 SS_T_OID="$(uahead four)" ui --pr 26
+check "66 a merge into another branch owes nothing here" "$(builds) $(mark) $(cat "$SS_STATE")" "0 no ok"
+
+dead=0000000000000000000000000000000000000000
+ui_reset
+printf '%s\n' "$dead" "$(ugit rev-parse HEAD)" > "$CUI_OWED"
+ui_pulse
+check "67 a commit never found holds back no other line" "$(builds) $(cat "$CUI_OWED")" "1 $dead"
+check "67 and stays visible" "$(cat "$SS_STATE")" "BEHIND:config_ui-waiting"
+SS_T_OID="$(ugit rev-parse HEAD)" ui --pr 27
+check "67 nor a later merge that is here" "$(builds)" 2
+
+ui_reset
+oid5="$(uahead scripts/config-ui/a)"
+SS_T_OID="$oid5" ui --pr 28
+ugit merge -q --ff-only "$oid5"
+ugit rev-parse HEAD:scripts/config-ui > "$HOME/.himmel/state/config-ui-built-tree"
+ui_pulse
+check "68 the hourly rebuild got there first: no second restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 no ok"
+
+ui_reset
+ugit rev-parse HEAD > "$CUI_OWED"
+SS_T_UIFAIL=1 ui_pulse
+check "69 a failed rebuild keeps the line" "$(mark) $(cat "$SS_STATE")" "yes BEHIND:config_ui-failed"
+ui_pulse
+check "69 the next sync makes up for it" "$(builds) $(mark) $(cat "$SS_STATE")" "1 no ok"
+
+ui_reset
+SS_T_GHDOWN=1 ui --pr 29
+SS_T_PATH=docs/x.md SS_T_OID="$(ugit rev-parse HEAD)" ui_pulse
+check "70 an unread PR that turns out to be off the page: no restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 no ok"
+
+ui_reset
+mkdir -p "$CUI_OWED"
+SS_T_GHDOWN=1 ui --pr 30
+contains "71 a list that cannot be written is said so" "$out" "SKIP config_ui mark-not-written"
+rmdir "$CUI_OWED"
+
+ui_files() { printf '%s\n' scripts/config-ui/a > "$W/files"; ui --files "$W/files"; }
+ui_reset
+oid6="$(uahead scripts/config-ui/a)"
+ugit update-ref refs/remotes/origin/main "$oid6"
+ui_files
+check "72 changed paths before the pull: no restart, the mark" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
+ugit merge -q --ff-only "$oid6"
+SS_T_OID="$oid6" ui --pr 31
+ugit rev-parse HEAD:scripts/config-ui > "$HOME/.himmel/state/config-ui-built-tree"
+ui_files
+check "73 changed paths after the merge was built: no second restart" "$(builds) $(mark) $(cat "$SS_STATE")" "1 no ok"
+SS_T_OID="$oid6" ui --pr 31
+check "74 the same merge named again after the build: no restart" "$(builds)" 1
+
+ui_reset
+ugit rev-parse HEAD > "$CUI_OWED"
+chmod 000 "$CUI_OWED"
+if [ ! -r "$CUI_OWED" ]; then
+    ui_pulse
+    check "75 a list that cannot be read is kept and said" "$(mark) $(cat "$SS_STATE")" "yes BEHIND:config_ui-waiting"
+fi
+chmod 600 "$CUI_OWED"
+
+ui_reset
+ugit rev-parse HEAD:scripts/config-ui > "$HOME/.himmel/state/config-ui-built-tree"
+oid7="$(uahead scripts/config-ui/a)"
+ugit update-ref refs/heads/upstream "$oid7"
+git init -q --bare "$W/ui-origin"
+ugit remote add origin "$W/ui-origin"
+git -C "$W/ui-origin" fetch -q "$U" refs/heads/upstream:refs/heads/main
+ugit update-ref refs/remotes/origin/main "$oid6"
+ui_files
+check "76 stale origin/main cannot dismiss an unseen merge" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
+ugit merge -q --ff-only "$oid7"
+ui_pulse
+check "76 the next pulse builds the merged checkout" "$(cat "$SS_UIBUILDS") $(mark) $(cat "$SS_STATE")" "$oid7 no ok"
+
+ui_reset
+ugit update-ref refs/remotes/origin/main "$oid7"
+mkdir "$CUI_OWED"
+check "77 setup: the list path is a directory" "$([ -d "$CUI_OWED" ] && echo yes || echo no)" yes
+ui_files
+check "77 an unwritable list cannot suppress a ready build" "$(cat "$SS_UIBUILDS") $(cat "$SS_STATE")" "$oid7 ok"
+rmdir "$CUI_OWED"
+
+ui_reset
+ucommit scripts/config-ui/a
+oid8="$(ugit rev-parse HEAD)"
+ucommit unrelated
+git -C "$W/ui-origin" fetch -q "$U" HEAD:refs/heads/main
+ugit reset -q --hard "$oid8"
+ui_files
+check "78 an unrelated commit behind the page merge does not delay the restart" "$(cat "$SS_UIBUILDS") $(mark) $(cat "$SS_STATE")" "$oid8 no ok"
+
+ui_reset
+SS_T_NEWEST=null ui_files
+check "79 an answer that names no commit keeps the notification" "$(builds) $(cat "$CUI_OWED" 2>/dev/null) $(cat "$SS_STATE")" "0 files BEHIND:config_ui-waiting"
+
+ui_reset
+SS_T_PROBE="$W/ui-probe" ui_files
+check "80 no second sync can add to the list between its read and its rewrite" "$(cat "$W/ui-probe" 2>/dev/null)" "rc=1"
+
+ui_reset
+oid9="$(uahead scripts/config-ui/a)"
+mkdir "$CUI_OWED"
+SS_T_OID="$oid9" ui --pr 32
+rmdir "$CUI_OWED"
+ugit merge -q --ff-only "$oid9"
+git -C "$W/ui-origin" fetch -q "$U" +HEAD:refs/heads/main
+ui_pulse
+check "81 a restart whose list could not be written is still made up" "$(cat "$SS_UIBUILDS") $(cat "$SS_STATE")" "$oid9 ok"
+
+ui_reset
+ugit remote rename origin upstream
+oid10="$(uahead scripts/config-ui/a)"
+SS_T_NEWEST="$oid10" ui_files
+check "82 a remote with another name is asked before any restart" "$(builds) $(mark) $(cat "$SS_STATE")" "0 yes BEHIND:config_ui-waiting"
+ugit remote rename upstream origin
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -245,7 +245,7 @@ scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
 scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
 scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:144
-scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:995
+scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:1029
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
@@ -265,6 +265,7 @@ scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-c
 scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
 scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
