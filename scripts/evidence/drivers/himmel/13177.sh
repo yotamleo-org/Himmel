@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: With more untried clips than the limit, one nightly X media run takes both the newest and the oldest; a thread sweep takes only clips waiting for a thread and sends a deleted post to a terminal state.
+# evidence: With more untried clips than the limit, one nightly X media run takes both the newest and the oldest; the nightly queue check counts the clip that waits, and a thread sweep takes only that clip and sends a deleted post to a terminal state.
 # not-shown: the live queue falling over three nights, which needs the merge and a re-armed station; the js-yaml check of the written note, a stand-in here (https://github.com/nodeca/js-yaml)
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::cands = _reserve_oldest(cands, args.limit)
@@ -33,7 +33,11 @@ mkdir -p "$tmp/tools/node_modules/js-yaml" || fail "no scratch for the tools"
 cp -R "$tools/lib" "$tools"/*.mjs "$tmp/tools/" || fail "no copy of the tools"
 printf '{"name":"js-yaml","type":"module","main":"index.js"}\n' > "$tmp/tools/node_modules/js-yaml/package.json"
 printf 'export function load() {}\n' > "$tmp/tools/node_modules/js-yaml/index.js"
-echo "2. x-thread-backfill.mjs --needs-thread --apply, the endpoint answering 404"
+echo "2. enrich-queue-alert.sh over the one clip that waits for a thread"
+out="$(HIMMEL_STATE_DIR="$tmp/state" bash scripts/luna/enrich-queue-alert.sh "$tmp/thread" 2>&1)"
+printf '   %s\n' "$out"
+grep -q '1 pending (thread 1, media 0)' <<<"$out" || fail "the queue check did not count the waiting clip"
+echo "3. x-thread-backfill.mjs --needs-thread --apply, the endpoint answering 404"
 out="$(LUNA_STATE_DIR="$tmp/state" FXT_THREAD_FIXTURE="$tmp/gone.json" FXT_SCRAPLING_FIXTURE="$tmp/scrapling.json" \
     node "$tmp/tools/x-thread-backfill.mjs" --vault "$tmp/thread" --apply --needs-thread 2>/dev/null)"
 printf '%s\n' "$out" | grep '^summary:'
