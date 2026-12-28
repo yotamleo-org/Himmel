@@ -115,3 +115,24 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a locked telemetry store does not hold up the freshness check", () => {
+  const parent = process.env.HIMMEL_TMP_ROOT || join(userInfo().homedir, "himmel_tmp", "telemetry-tests");
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const root = realpathSync(mkdtempSync(join(realpathSync(parent), "t3-telemetry-lock-")));
+  const env = { HOME: join(root, "home"), HIMMEL_TMP_ROOT: root, HIMMEL_TELEMETRY_DB_DIR: join(root, "telemetry") };
+  mkdirSync(env.HOME);
+  mkdirSync(env.HIMMEL_TELEMETRY_DB_DIR, { mode: 0o700 });
+  const file = join(env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db");
+  const writer = new Database(file);
+  try {
+    chmodSync(file, 0o600);
+    writer.exec("CREATE TABLE t(a); BEGIN EXCLUSIVE");
+    const started = performance.now();
+    expect(readFreshToolRows(env, Database)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+  } finally {
+    writer.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

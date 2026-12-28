@@ -85,6 +85,15 @@ test("node:sqlite: a first open that cannot open is retried and the rows are rea
   db.close();
 });
 
+test("a locked database is not waited for when the caller asks for no wait", () => {
+  const file = join(scratch(), "locked.db"), writer = new Database(file);
+  writer.exec("CREATE TABLE t(a); BEGIN EXCLUSIVE");
+  const started = performance.now();
+  (openReadOnly(Database, file, 0) as Database).close();
+  expect(performance.now() - started).toBeLessThan(1000);
+  writer.close();
+});
+
 test("reads stay right while a writer keeps starting, writing and stopping", async () => {
   const file = oneRow();
   const writer = spawn("node", ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", `import { DatabaseSync } from "node:sqlite";

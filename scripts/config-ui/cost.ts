@@ -8,7 +8,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { StringDecoder } from "node:string_decoder";
 import { basename, dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
-import { openReadOnly } from "../state/open-readonly.mjs";
+import { mayExist, openReadOnly } from "../state/open-readonly.mjs";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
 import { readPhaseCostTelemetry, uiReadsTelemetry } from "../telemetry/read.mjs";
 
@@ -734,8 +734,8 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
     : { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS };
   let t3: T3Section = buildT3Section(turns, base.day ?? day, phaseSessions);
   const t3Db = t3File(env);
-  if (!turns && t3Db && existsSync(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
-  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && (turns === null ? (!!t3Db && existsSync(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
+  if (!turns && t3Db && mayExist(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
+  const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
   return {
     ...base, t3, route, fable,
     ...(copied ? { tooHigh: TOO_HIGH } : {}),

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
@@ -35,7 +35,7 @@ const T3_SQL = `
   INSERT INTO orchestration_v2_projection_turn_items VALUES ('i1', 't-review', 'pt', 'command_execution', 'completed', '${DAY}T10:00:00.000Z', '{}');`;
 const RTK_SQL = "CREATE TABLE hook_decisions (timestamp, session_id, tool_use_id, raw_cmd, decision, rewritten_cmd); INSERT INTO hook_decisions VALUES ('t', 's', 'a', 'rtk ls', 'allow', NULL);";
 
-type Kind = "closed" | "open" | "broken" | "missing";
+type Kind = "closed" | "open" | "broken" | "missing" | "shut";
 async function world(kind: Kind) {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "closed-pages-"));
   undo.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -58,6 +58,10 @@ async function world(kind: Kind) {
       undo.push(() => writer.close());
     }
   }
+  if (kind === "shut") {
+    chmodSync(dirname(src.store), 0o000);
+    undo.push(() => chmodSync(dirname(src.store), 0o700));
+  }
   const env: Record<string, string | undefined> = {
     PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off",
     HIMMEL_CONFIG_DIR: join(dir, "conf"), CLAUDE_CONFIG_DIR: join(dir, "cfg"), HIMMEL_USAGE_STORE: usage, HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...state.env, ...src.env,
@@ -65,7 +69,7 @@ async function world(kind: Kind) {
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env });
   undo.push(() => s.stop());
   const get = async (path: string) => (await fetch(`http://127.0.0.1:${s.port}${path}`, { headers: { "x-himmel-token": TOKEN } })).json() as Promise<any>;
-  const before = kind === "missing" ? [] : files.map(hash);
+  const before = kind === "missing" || kind === "shut" ? [] : files.map(hash);
   const status = await get("/api/status"), cost = await get("/api/cost");
   const tools: any = await buildToolHealth({ env, repoRoot: join(import.meta.dir, "../../.."), query: "", now: Date.parse(`${DAY}T12:00:00Z`) });
   const seen = {
@@ -97,6 +101,13 @@ test("databases that are not there: every page says missing, none says error, an
   expect(renderCost(w.cost, { open: [] })).not.toContain(UNREADABLE);
   expect(w.tools).not.toContain(UNREADABLE);
   expect(w.files.filter((f) => existsSync(f))).toEqual([]);
+});
+
+test.if(process.getuid?.() !== 0)("a T3 store in a folder that may not be entered: cost and tool health say error", async () => {
+  const w = await world("shut");
+  expect(w.seen).toMatchObject({ cost: "error", tools: "error" });
+  expect(renderCost(w.cost, { open: [] })).toContain(UNREADABLE);
+  expect(w.tools).toContain(UNREADABLE);
 });
 
 function stateDb() {
