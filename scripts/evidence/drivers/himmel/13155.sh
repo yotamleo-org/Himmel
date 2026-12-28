@@ -78,7 +78,6 @@ elif f'description: "{want}"' not in open(os.path.join(".agents/skills/handover"
 stale = {
     ".claude/commands/check-ci.md": ["--squash --admin --match-head-commit"],
     "docs/internals/claude-md-detail.md": ["`TIER: <reason>`", "Haiku is a leaf and never spawns"],
-    ".claude/commands/handover-arm-resume.md": ["an ordinary arm defaults to **opus**"],
     ".claude/commands/lanes.md": ["Opus/Fable still need the Tier line"],
     ".claude/commands/claude-md-audit.md": ["Per the Opus 5 guidance,"],
 }

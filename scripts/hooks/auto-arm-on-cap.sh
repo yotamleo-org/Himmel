@@ -285,7 +285,19 @@ if { [ -r "$_lift_lib" ] && . "$_lift_lib"; } 2>/dev/null && usage_lift_valid "$
     if [ "${USAGE_LIFT_STANDING:-}" = true ] && [ -z "${CADENCE_USAGE_MAX_PCT:-}" ]; then FH_THRESHOLD=100; fi
 fi
 py_armor - "$CACHE_PATH" "$THRESHOLD" "$FH_THRESHOLD" "$SD_THRESHOLD" <<'PY' >"$py_out" 2>"$py_err"
-import json, sys, time
+import datetime, json, sys, time
+
+
+def reset_key(value):
+    try:
+        try:
+            epoch = float(value)
+        except (TypeError, ValueError):
+            epoch = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        return str(int(round(epoch / 60.0)) * 60)
+    except (ValueError, OverflowError):
+        return value
+
 
 try:
     threshold = float(sys.argv[2])
@@ -346,7 +358,7 @@ for w in ("five_hour", "seven_day"):
     if best is None or u > best[0]:
         resets = o.get("resets_at")
         if resets:
-            display, key = resets, resets
+            display, key = resets, reset_key(resets)
         else:
             bucket = int(now // WINDOW_LEN[w])
             display, key = "unknown", f"bucket{bucket}"

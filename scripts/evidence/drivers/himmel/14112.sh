@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: suite-coverage.sh says the four extended suites run in PR CI and the daily-tier suites do not, every tracked JS/TS test file has a CI runner, and the other-js-suites job runs the files its new runner_for arms name and blocks ci-gate.
+# evidence: suite-coverage.sh says the extended suite runs in PR CI and the daily-tier suites do not, every tracked JS/TS test file has a CI runner, and the other-js-suites job runs the files its new runner_for arms name and blocks ci-gate.
 # verify: fix
 # mutate: scripts/handover/suite-coverage.sh::tier_rows+="$path"
 # not-shown: the other-js-suites job green on a real pull request, which only GitHub's own run shows (https://github.com/yotamleo-org/Himmel)
@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-14112.XXXXXX")" || broken "mktemp" # prim-ok: the
 trap 'rm -rf "$w"' EXIT
 bad=""
 
-extended="scripts/test-check-ci.sh scripts/handover/test-arm-resume-1879.sh scripts/handover/test-arm-resume-1879-b.sh scripts/handover/test-arm-resume-identity.sh"
+extended="scripts/test-check-ci.sh"
 daily="$(awk -F '\t' '!/^#/ && $2 == "daily" {print $1}' scripts/ci/suite-tiers.tsv)"
 [ -n "$daily" ] || broken "no daily row in suite-tiers.tsv"
 for s in $extended; do

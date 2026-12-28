@@ -218,6 +218,21 @@ else
     fail=$((fail+1))
 fi
 
+echo "Test 5c: one reset written three ways is one window"
+S="$TMP/s5c"; mkdir -p "$S"
+C="$TMP/c5c.json"
+cat > "$C" <<EOF
+{"five_hour":{"utilization":95,"resets_at":1781098200},"seven_day":{"utilization":14,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"$ACCT"}
+EOF
+run_hook "$S" "$C"
+assert_rc "reset as an epoch blocks once" 2 $?
+for form in "2026-06-10T13:30:00+00:00" "2026-06-10T13:29:59.812345+00:00"; do
+    rm -f "$S/auto-arm-last-check"
+    write_cache "$C" 95 14 "$form"
+    run_hook "$S" "$C"
+    assert_rc "the same reset as $form passes" 0 $?
+done
+
 echo "Test 6: stale cache — quiet no-op on the FIRST observation (below escalation count)"
 S="$TMP/s6"; mkdir -p "$S"
 C="$TMP/c6.json"; write_cache "$C" 95 14
