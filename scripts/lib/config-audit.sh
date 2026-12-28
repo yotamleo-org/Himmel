@@ -377,7 +377,12 @@ function week() {
     if (!r) { say(`${day}  ${prev ? "no passes" : "no history"}`); continue; }
     say(`${day}  first ${clock(r.first)}  last ${clock(r.last)}  runs ${r.runs}  failed ${r.failed}  alerts ${r.alerts}  rereads ${r.rereads}`);
     gap(prev, r.first);
-    gaps.push(...r.gaps);
+    for (const pair of r.gaps) {
+      if (Array.isArray(pair) && pair.length === 2
+          && pair.every((t) => typeof t === "string" && t >= r.first && t <= r.last)) {
+        gap(pair[0], pair[1]);
+      }
+    }
     prev = r.last;
   }
   gap(prev, at);

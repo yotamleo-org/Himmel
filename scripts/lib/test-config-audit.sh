@@ -778,7 +778,7 @@ jq -c '.ts = "2026-03-01T12:02:00Z"' "$S10_STATE/alerts.jsonl" > "$TMP/alerts.da
 later=$(tail -n 1 "$TMP/alerts.dated" | jq -c '.ts = "2026-03-02T00:06:00Z"')
 printf '%s\n' "$later" >> "$TMP/alerts.dated"
 cp "$TMP/alerts.dated" "$S10_STATE/alerts.jsonl"
-before=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)
+before=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl") || fail "20h cannot checksum the original records"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:05:00Z st week 2>&1); rc=$?
 eq "20h week exits 0" 0 "$rc"
 has "20h week prints the day counts" "2026-03-01  first 12:00:00Z  last 12:03:00Z  runs 4  failed 0  alerts 1" "$out"
@@ -790,7 +790,8 @@ has "20h the retired key alert is listed apart" "alerts naming only TELEGRAM_GRO
 has "20h the other alert is counted, the one after the printed end is not" "other alerts: 1" "$out"
 has "20h the mixed alert names the missing policy key" "lost keys: policy.HIMMEL_FLEET_CAP" "$out"
 lacks "20h week prints no value" "$CANARY" "$out"
-eq "20h week writes nothing" "$before" "$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)"
+after=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl") || fail "20h cannot checksum the records after week"
+eq "20h week writes nothing" "$before" "$after"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T01:00:00Z st week 2>&1)
 has "20h a watcher that stopped shows as a gap up to now" "gap 2026-03-02T00:00:00Z to 2026-03-02T01:00:00Z (60 min)" "$out"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-09T00:10:01Z st week 2>&1)
@@ -800,6 +801,12 @@ out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:10:01Z st week 2>&1)
 has "20h an extra second over ten minutes is visible" "gap 2026-03-02T00:00:00Z to 2026-03-02T00:10:01Z (10 min 1 s)" "$out"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-03T01:00:00Z st week 2>&1)
 has "20h an incomplete day row cannot hide the week" "2026-03-03  no passes" "$out"
+jq -c '.gaps += [null]' "$DAYS" > "$TMP/invalid-gap" || fail "20h cannot build the damaged record"
+cp "$TMP/invalid-gap" "$DAYS" || fail "20h cannot install the damaged record"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-03T01:00:00Z st week 2>&1); rc=$?
+eq "20h a malformed gap cannot stop the report" 0 "$rc"
+has "20h a malformed gap does not hide a valid day" "2026-03-01  first 12:00:00Z" "$out"
+has "20h a malformed gap does not count" "gaps over ten minutes: 2" "$out"
 
 new_station; put_station "$V1"
 at 2026-03-01T00:00:00Z
