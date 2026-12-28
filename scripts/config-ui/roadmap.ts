@@ -78,9 +78,11 @@ function verKey(v: string): [number, number, string] {
 const verCmp = (a: string, b: string) => { const x = verKey(a), y = verKey(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
 
 const word = (s: string | undefined) => { const v = json<unknown>(s, ""); return typeof v === "string" ? v : ""; };
+const detached = (s: string) => Buffer.from(s).toString();
 export function parseIssue(text: string, project: string): Parsed | null {
   const parts = text.split("---");
   if (parts.length < 3) return null;
+  parts[1] = detached(parts[1]);
   const fm: Record<string, string> = {};
   for (const l of parts[1].split("\n")) { const i = l.indexOf(":"); if (i > 0 && !l.startsWith(" ")) fm[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
   const key = keyNum(unq(fm.key));
@@ -89,7 +91,7 @@ export function parseIssue(text: string, project: string): Parsed | null {
   const category = json<unknown>(fm.statusCategory, fm.statusCategory ?? "");
   const blockedBy = json<unknown>(/^\s+blocked_by:\s*(\[.*\])\s*$/m.exec(parts[1])?.[1], []);
   return { k: key.n, p: project, blockedBy: Array.isArray(blockedBy) ? blockedBy.map(String) : [], sn: word(fm.status), cat: typeof category === "string" ? category.trim() : "", res: word(fm.resolution), fv: json<string[]>(fm.fixVersions, []).map(String), labels: json<string[]>(fm.labels, []).map(String),
-    sector: word(fm.sector).trim(), upd: unq(fm.updated), title: /^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? "", body,
+    sector: word(fm.sector).trim(), upd: unq(fm.updated), title: detached(/^# [A-Z][A-Z0-9]*-\d+:\s*(.*)$/m.exec(body)?.[1] ?? ""), body,
     type: word(fm.type), priority: word(fm.priority), parent: word(fm.parent) || null, created: unq(fm.created) };
 }
 
@@ -114,7 +116,9 @@ function mirrorEntry(file: string, project: string): MirrorEntry {
   const hit = mirrorCache.get(id);
   if (hit?.stamp === stamp) return hit;
   const raw = readFileSync(file, "utf8");
-  const made = { stamp, head: raw.split("\n---")[0], parsed: parseIssue(raw, project) };
+  const parsed = parseIssue(raw, project);
+  if (parsed) parsed.body = detached((parsed.body.match(/\[worker-sync\] [^\n]*/g) ?? []).join("\n"));
+  const made = { stamp, head: detached(raw.split("\n---")[0]), parsed };
   mirrorCache.set(id, made);
   return made;
 }

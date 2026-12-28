@@ -156,19 +156,29 @@ function stageAssets(repo, assetsHome, scratch) {
   if (!fs.lstatSync(registryFile, { throwIfNoEntry: false })) return { sha256: sha256(''), pins: 0, plugins: 0 };
   const registry = repoJson(repo, 'scripts/t3/antigravity-profiles.json');
   const catalog = repoJson(repo, 'scripts/lanes/plugin-profiles.json');
+  const codexFile = 'scripts/codex/codex-profiles.json';
+  const profiles = fs.existsSync(path.join(repo, codexFile))
+    ? Object.values(repoJson(repo, codexFile).profiles).map((profile) => profile.fromAgy ? registry.profiles[profile.fromAgy] : profile)
+    : PROFILES.map((name) => registry.profiles[name]);
   const digest = createHash('sha256');
   const cache = mkdir(path.join(home, '.himmel/cache/agy-skills'));
   const pins = new Set();
   const plugins = new Set();
-  for (const name of PROFILES) {
-    const profile = registry.profiles[name] ?? {};
+  for (const profile of profiles.filter(Boolean)) {
     for (const pin of [...(profile.pinnedSkills ?? []), ...(profile.rootPinnedSkills ?? [])]) {
       const dir = `${path.basename(pin.repo, '.git')}@${pin.commit}`;
       if (!/^[A-Za-z0-9._-]+@[0-9a-f]{40}$/.test(dir)) fail('BAD_PIN', 'a pin is not a repository name and a full commit id');
       pins.add(dir);
     }
     for (const from of profile.fromProfiles ?? []) {
-      for (const id of catalog.profiles[from]?.enable ?? []) if (!(profile.excludePlugins ?? []).includes(id)) plugins.add(id);
+      const source = catalog.profiles[from];
+      const base = profile.resolve === 'role'
+        ? (catalog.base ?? []).filter((id) => !source?.drop?.includes(id))
+        : [];
+      const floor = profile.resolve === 'role' ? catalog.floor ?? [] : [];
+      for (const id of [...base, ...(source?.enable ?? []), ...floor]) {
+        if (!(profile.excludePlugins ?? []).includes(id)) plugins.add(id);
+      }
     }
   }
   for (const pin of [...pins].sort()) {
@@ -580,34 +590,54 @@ async function generate(ctx) {
   const { config, env } = ctx;
   const bash = (script, ...rest) => ['bash', path.join(config.repo, script), ...rest];
   const codex = (...rest) => bash('scripts/codex/codex-profiles.sh', ...rest);
-  const apply = codex('--apply', '--profile', 'design', '--profile', 'creative');
+  const apply = codex('--apply');
   const root = path.join(env.HOME, '.himmel/codex-profiles');
+  const shared = path.join(env.CODEX_HOME, 'skills/himmel-roles');
+  const configFile = path.join(env.CODEX_HOME, 'config.toml');
+  const installedDigest = () => sha256(JSON.stringify([
+    ...[root, shared].map((dir) => fs.existsSync(dir) ? treeSha(dir) : null),
+    fileSha(configFile),
+  ]));
   const first = await run(apply, { env });
   if (first.code !== 0) {
     if (/not fetched/.test(first.err)) blocked('MISSING_PIN', last(first.err));
     fail('GENERATOR', `codex-profiles --apply rc ${first.code}: ${last(first.err)}`);
   }
-  const digest = treeSha(root);
+  const digest = installedDigest();
   const second = await must(apply, { env }, 'GENERATOR');
-  if (/^(WROTE|LINKED|REMOVED)/m.test(second) || treeSha(root) !== digest) fail('NOT_IDEMPOTENT', 'a second codex-profiles apply changed the homes');
+  if (/^(WROTE|LINKED|REMOVED)/m.test(second) || installedDigest() !== digest) fail('NOT_IDEMPOTENT', 'a second codex-profiles apply changed the installation');
   const instances = {};
   for (const profile of PROFILES) {
     const id = `codex_${profile}`;
     const checked = await must(codex('--check', '--profile', profile), { env }, 'PROFILE_CHECK');
     if (checked.trim().split('\n')[0] !== `OK ${id}`) fail('PROFILE_CHECK', last(checked));
     const instance = JSON.parse(await must(codex('--instance', profile), { env }, 'PROFILE_CHECK'));
-    const home = path.join(root, profile);
-    const shadow = path.join(ctx.base, 'userdata/providers/codex', id, 'shadow');
-    if (instance.homePath !== home || instance.shadowHomePath !== shadow) fail('WRONG_HOME', `${id} points elsewhere`);
-    if (/dangerously|bypass|--yolo/i.test(instance.launchArgs)) fail('LAUNCH_ARGS', `${id} carries a bypass flag`);
-    if (!fs.realpathSync(home).startsWith(`${config.scratch}/`)) fail('WRONG_HOME', 'the home leaves scratch');
-    for (const dir of [home, path.join(home, 'skills')]) {
-      for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-        const entry = path.join(dir, name);
-        if (fs.lstatSync(entry).isSymbolicLink() && !fs.realpathSync(entry).startsWith(`${config.scratch}/`)) {
-          fail('LINK_ESCAPE', `${name} links out of scratch`);
+    if (typeof instance.launchArgs !== 'string' || /dangerously|bypass|--yolo/i.test(instance.launchArgs)) {
+      fail('LAUNCH_ARGS', `${id} has invalid launchArgs`);
+    }
+    if ('homePath' in instance || 'shadowHomePath' in instance) {
+      const home = path.join(root, profile);
+      const shadow = path.join(ctx.base, 'userdata/providers/codex', id, 'shadow');
+      if (instance.homePath !== home || ('shadowHomePath' in instance && instance.shadowHomePath !== shadow)) {
+        fail('WRONG_HOME', `${id} points elsewhere`);
+      }
+      if (!fs.realpathSync(home).startsWith(`${config.scratch}/`)) fail('WRONG_HOME', 'the home leaves scratch');
+      for (const dir of [home, path.join(home, 'skills')]) {
+        for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+          const entry = path.join(dir, name);
+          if (fs.lstatSync(entry).isSymbolicLink() && !fs.realpathSync(entry).startsWith(`${config.scratch}/`)) {
+            fail('LINK_ESCAPE', `${name} links out of scratch`);
+          }
         }
       }
+    } else if (!fs.existsSync(shared) || fs.realpathSync(shared) !== shared) {
+      fail('WRONG_HOME', `${id} has no shared role skill directory in scratch`);
+    } else {
+      const body = /(?:^| )-c 'skills\.config=\[([^']*)\]'(?: |$)/.exec(instance.launchArgs)?.[1] ?? '';
+      const skills = [...body.matchAll(/\{path=("(?:[^"\\]|\\.)*"),enabled=true\}/g)].map((match) => JSON.parse(match[1]));
+      const installed = (file) => fs.existsSync(file) && fs.lstatSync(file).isFile()
+        && fs.realpathSync(file).startsWith(`${shared}/`);
+      if (!skills.length || !skills.every(installed)) fail('WRONG_HOME', `${id} names a skill outside the shared role skill directory`);
     }
     instances[id] = instance;
   }

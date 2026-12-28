@@ -7,7 +7,7 @@
 # selector: names check-platforms-tested.sh check-security-reviewed.sh
 # selector: names check-ci.sh pr-check.md review-round.sh clear-review-marker.sh
 # selector: names check-cr-marker-on-pr-create.sh review-merge-gate.sh ci-green-gate.sh
-# selector: names go-gate.sh ready-check.sh go.sh merge-on-green.sh chief.sh relay-batch.sh
+# selector: names go-gate.sh ready-check.sh go.sh merge-on-green.sh chief.sh relay-batch.sh chief-budget.sh
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
 set -uo pipefail
 

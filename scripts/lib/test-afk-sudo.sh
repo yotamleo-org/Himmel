@@ -1809,7 +1809,7 @@ assert_eq "the facts message is sent as HTML" "HTML" "$(tg notice sendMessage pa
 assert_eq "the facts message goes to the operator" "$OP" "$(tg notice sendMessage chat_id)"
 assert_eq "a short request attaches nothing" "" "$(tg notice sendDocument document)"
 new_root factsbin; cfg "$ALL" true
-cp /usr/bin/true "$R/tbin"
+printf '\177ELF\0\0\0' > "$R/tbin"; chmod +x "$R/tbin"
 out=$(rr 0 -- "$R/tbin")
 assert_contains "a user-writable binary argv[0] is marked NOT SHOWN, user-writable" "⚠️ <b>NOT SHOWN, user-writable</b>" "$(tg notice sendMessage text | grep '^\[0\]')"
 new_root factscwd; cfg "$ALL" true
