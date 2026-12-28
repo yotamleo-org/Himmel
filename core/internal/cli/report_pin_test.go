@@ -113,30 +113,32 @@ func TestReportPinFile(t *testing.T) {
 	p.write(p.pin, whole)
 	p.want("an entry after the call has no pin", p.run("PostToolUse", p.trial.index("PostToolUse", check("one"))), 0, "ran one.sh", "allow")
 
+	row := strings.SplitAfter(whole, "\n")
 	for label, body := range map[string]string{
 		"empty":               "",
 		"a comment":           "# pin\n" + whole,
-		"no program line":     strings.SplitAfterN(whole, "\n", 2)[1],
-		"no wrapper line":     strings.SplitAfter(whole, "\n")[0] + strings.SplitAfter(whole, "\n")[2],
-		"a blank line":        strings.Replace(whole, "PHASE_PIN_ENTRY", "\nPHASE_PIN_ENTRY", 1),
+		"no shell line":       strings.Join(row[1:], ""),
+		"no program line":     row[0] + strings.Join(row[2:], ""),
+		"no wrapper line":     row[0] + row[1] + row[3],
+		"a blank line":        strings.Replace(whole, "export PHASE_PIN_ENTRY", "\nexport PHASE_PIN_ENTRY", 1),
 		"a blank line at end": whole + "\n",
 		"two spaces":          strings.Replace(whole, "'chain ", "'chain  ", 1),
 		"double quotes":       strings.ReplaceAll(whole, "'", `"`),
 		"a quoted digest":     strings.Replace(whole, "WRAPPER="+digest(t, p.wrapper), `WRAPPER="`+digest(t, p.wrapper)+`"`, 1),
-		"an export":           strings.Replace(whole, "PHASE_PIN_ENTRY", "export PHASE_PIN_ENTRY", 1),
+		"a value unexported":  strings.Replace(whole, "export PHASE_PIN_ENTRY", "PHASE_PIN_ENTRY", 1),
 		"63 digits":           strings.Replace(whole, digest(t, p.index), digest(t, p.index)[1:], 1),
 		"two dots in a name":  strings.Replace(whole, "'chain ", "'a.b.chain ", 1),
 		"a dot first":         strings.Replace(whole, "'chain ", "'.chain ", 1),
 		"a dot last":          strings.Replace(whole, "'chain ", "'chain. ", 1),
-		"the old form": fmt.Sprintf("PHASE_PIN_PROGRAM=%064d\nPHASE_PIN_INDEX=%s\nPHASE_PIN_CHECKS=%s\nPHASE_PIN_WRAPPER=%s\n", 0,
+		"the old form": fmt.Sprintf("# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=%064d\nexport PHASE_PIN_INDEX=%s\nexport PHASE_PIN_CHECKS=%s\nexport PHASE_PIN_WRAPPER=%s\n", 0,
 			digest(t, p.index), digest(t, p.list), digest(t, p.wrapper)),
-		"another order":        strings.SplitAfter(whole, "\n")[1] + strings.SplitAfter(whole, "\n")[0] + strings.SplitAfter(whole, "\n")[2],
+		"another order":        row[0] + row[2] + row[1] + row[3],
 		"capitals":             strings.Replace(whole, digest(t, p.index), strings.ToUpper(digest(t, p.index)), 1),
 		"a short digest":       strings.Replace(whole, "PROGRAM=0", "PROGRAM=", 1),
 		"one line too many":    whole + "PHASE_PIN_MORE=1\n",
 		"no newline at end":    strings.TrimSuffix(whole, "\n"),
 		"carriage returns":     strings.ReplaceAll(whole, "\n", "\r\n"),
-		"a line written twice": strings.SplitAfter(whole, "\n")[0] + whole,
+		"a line written twice": row[0] + row[1] + strings.Join(row[1:], ""),
 	} {
 		p.write(p.pin, body)
 		p.record()
