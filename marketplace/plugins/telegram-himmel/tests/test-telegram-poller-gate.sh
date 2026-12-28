@@ -17,7 +17,7 @@ if [ ! -d "$HERE/node_modules" ]; then
     . "$HERE/../../../scripts/lib/tests/suite-refuse.sh"
     printf '%s\n' "$out" | tail -n 20
     # shellcheck disable=SC2329
-    fetch_was_reachable() { ! grep -qE 'ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ENETUNREACH|cannot write files to cache directory.*EROFS' <<<"$out" || grep -q 'frozen' <<<"$out"; }
+    fetch_was_reachable() { ! grep -qE 'ConnectionRefused|ConnectionClosed|FailedToOpenSocket|DNSResolveFailed|ENOTFOUND|EAI_AGAIN|ENETUNREACH|cannot write files to cache directory.*EROFS' <<<"$out" || grep -q 'frozen' <<<"$out"; }
     if suite_lacks "whole suite: needs the plugin's packages, which bun install fetches from the network" fetch_was_reachable; then exit 0; fi
     echo "FAIL: bun install of the plugin deps failed"
     exit 1
