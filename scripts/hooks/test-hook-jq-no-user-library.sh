@@ -244,8 +244,8 @@ scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
 scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
 scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
-scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:143
-scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:978
+scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:144
+scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:995
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24

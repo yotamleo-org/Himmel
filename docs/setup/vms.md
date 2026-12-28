@@ -156,7 +156,7 @@ only lower the pool's own limits. The InstaBox entry takes these fields.
 InstaBox when that is listed and takes it, and is refused otherwise. With a
 `never` there, `acquire` is refused.
 
-A commit counts as published when the `origin` repository, asked at that moment
+A commit counts as published when the `origin` repository on github.com, asked at that moment
 without a login, has it; a local note of an earlier fetch does not count. With
 `unpublished` forbidden, Boat also refuses a worktree with a file marked
 `assume-unchanged` or `skip-worktree`. Internal work is what has `INTERNAL` in a
@@ -180,7 +180,9 @@ overage, a free next start and room in each included start window. With them on,
 the prepaid credit must cover the next start and what is not yet rated beyond
 the allowance, a daily limit on extra starts must have room, and so must any
 maximum a start window names. It does not read the spending cap. It counts the whole
-workspace. It never changes these settings.
+workspace. Two computers that start at the same moment can both pass that count.
+It never changes these settings. Of each output stream of a run it brings back at
+most the last 16 MiB.
 
 The branch or commit must name a ticket. The pool checks
 `~/.himmel/state/never-boat` and runs the same `insta_may` function as

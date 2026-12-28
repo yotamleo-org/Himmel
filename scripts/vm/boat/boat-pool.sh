@@ -33,6 +33,7 @@ die() { local rc="$1"; shift; log "$*"; exit "$rc"; }
 refusal="$(boat_env_refusal)" && die 2 "refused environment variable $refusal"
 [ "$#" -eq 0 ] || ! boat_key_shaped "$@" || die 2 "refused key-shaped argument"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_NO_REPLACE_OBJECTS=1
 SEND_HEAD=""
 
 TEST=0
@@ -656,13 +657,20 @@ tree_remote() {
     out="$(boat_cli exec "$id" --json --timeout 300 -- sh -c 'PATH=/usr/bin:/bin exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null)" || return 1
     jq -ej 'select(.exitCode == 0 and .stdoutTruncated == false) | .stdout' <<<"$out" 2>/dev/null
 }
+as_committed() (
+    objects=$(git -C "$1" rev-parse --path-format=absolute --git-path objects) && dir="$2" || return 1
+    shift 2
+    export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+    [ -d "$dir" ] || git init -q --bare --template= "$dir" || return 1
+    git --git-dir="$dir" -c core.attributesFile=/dev/null "$@"
+)
 send_files() {
     local id="$1" wt="$2" list="$3" w="$SCRATCH/sync.$1" st
     [ -s "$list" ] || return 0
     mkdir -p "$list.stage" || return 1
     if [ -n "$SEND_HEAD" ]; then
-        GIT_INDEX_FILE="$list.index" git -C "$wt" read-tree "$SEND_HEAD" &&
-            GIT_INDEX_FILE="$list.index" git -C "$wt" checkout-index --prefix="$list.stage/" -z --stdin <"$list" ||
+        as_committed "$wt" "$list.git" --work-tree="$list.stage" read-tree "$SEND_HEAD" &&
+            as_committed "$wt" "$list.git" --work-tree="$list.stage" checkout-index -f --prefix="$list.stage/" -z --stdin <"$list" ||
             { log "cannot stage the committed files"; return 1; }
     else
         tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
@@ -843,8 +851,6 @@ cmd_acquire() {
 
 boat_allows() {
     local repo="${WT:-.}" never head base branch texts changes
-    local GIT_NO_REPLACE_OBJECTS=1
-    export GIT_NO_REPLACE_OBJECTS
     never="$(bash "$PLACES_READER" entry boat | jq -r '.never // [] | .[]')" || { log "boat refused: its vm.places entry cannot be read"; return 1; }
     [ -n "$never" ] || return 0
     head="$(git -C "$repo" rev-parse --verify HEAD)" || { log "boat refused: cannot tell what this run sends"; return 1; }
@@ -854,6 +860,8 @@ boat_allows() {
         else
             [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head
         fi && published_head "$repo" "$head" || { log "boat refused: vm.places keeps unpublished commits off Boat"; return 1; }
+        [ -z "$SEND_HEAD" ] || [ "$SEND_HEAD" = "$head" ] ||
+            { log "boat refused: the head changed while the run was being prepared"; return 1; }
         [ -z "$WT" ] || SEND_HEAD=$head
     fi
     if grep -qx internal <<<"$never"; then
@@ -884,12 +892,9 @@ POLICY
 }
 
 instabox_scan_tree() (
-    local objects
-    objects=$(git -C "$repo" rev-parse --path-format=absolute --git-path objects) || return 1
-    mkdir "$SCRATCH/tree" && git init -q --bare --template= "$SCRATCH/scan.git" || return 1
-    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
-        -c core.symlinks=false read-tree --reset -u "$head" || return 1
-    [ -z "$SEND_TREE" ] || GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" git --git-dir="$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
+    mkdir "$SCRATCH/tree" || return 1
+    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false read-tree --reset -u "$head" || return 1
+    [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
         -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
     [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
     cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
@@ -911,23 +916,37 @@ nothing_hidden() {
     list="$(git -C "$1" ls-files -v)" && ! grep -q '^[a-zS] ' <<<"$list"
 }
 
-public_refs() (
+public_url() {
+    local from
     from="$(git -C "$1" remote get-url origin)" || return 1
     case "$from" in
         git@github.com:*) from="https://github.com/${from#git@github.com:}" ;;
         ssh://git@github.com/*) from="https://github.com/${from#ssh://git@github.com/}" ;;
     esac
-    [[ "$from" =~ ^https://[^/@]+/ ]] && cd "$SCRATCH" || return 1
+    [[ "$from" =~ ^https://github\.com/ ]] && printf '%s\n' "$from"
+}
+
+public_refs() (
+    from="$(public_url "$1")" && cd "$SCRATCH" || return 1
     env -i PATH="$PATH" HOME="$SCRATCH" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CEILING_DIRECTORIES="${SCRATCH%/*}" \
         GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git ls-remote "$from" 2>/dev/null
 )
 
-published_head() {
-    local refs known left
-    refs="$(public_refs "$1")" || return 1
-    known="$(cut -f 1 <<<"$refs" | git -C "$1" cat-file --batch-check='%(objectname) %(objecttype)' |
+published_by() {
+    local known left
+    known="$(cut -f 1 <<<"$3" | git -C "$1" cat-file --batch-check='%(objectname) %(objecttype)' |
         sed -nE 's/^([0-9a-f]{40}) (commit|tag)$/^\1/p')" && [ -n "$known" ] || return 1
     left="$(printf '%s\n' "$2" "$known" | git -C "$1" rev-list --stdin -n 1)" && [ -z "$left" ]
+}
+
+published_head() {
+    local refs url heads
+    refs="$(public_refs "$1")" || return 1
+    ! published_by "$1" "$2" "$refs" || return 0
+    url="$(public_url "$1")" &&
+        heads="$(awk '$2 ~ /^refs\/heads\// { print $1 }' <<<"$refs" | git -C "$1" cat-file --batch-check)" && [[ "$heads" == *" missing"* ]] &&
+        GIT_TERMINAL_PROMPT=0 git -C "$1" fetch -q --no-tags --no-write-fetch-head "$url" 'refs/heads/*' >/dev/null 2>&1 &&
+        published_by "$1" "$2" "$refs"
 }
 
 payload_is_head() {
@@ -952,8 +971,6 @@ instabox_payload() {
 
 instabox_eligible() {
     local repo="${WT:-.}" origin texts barred branch changes aliases main
-    local GIT_NO_REPLACE_OBJECTS=1
-    export GIT_NO_REPLACE_OBJECTS
     [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
     head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) &&
         branch=$(git -C "$repo" symbolic-ref --short HEAD) || { log "instabox refused: cannot identify the branch"; return 1; }
@@ -1025,12 +1042,13 @@ offer_instabox() {
     INSTA_PENDING=$machine
     with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
     rc=$?
-    INSTA_PENDING=""
     case "$rc" in
         0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
-        1) return 1 ;;
-        *) die 125 "instabox start unclear for $machine; no retry" ;;
+        1) ;;
+        *) INSTA_PENDING=""; die 125 "instabox start unclear for $machine; no retry" ;;
     esac
+    INSTA_PENDING=""
+    [ "$rc" = 0 ] || return 1
     log "started instabox-$machine (slot $INSTA_ID)"
 }
 
@@ -1096,7 +1114,10 @@ cmd_run() {
             head=$(git -C "$WT" rev-parse HEAD)
             [ "$head" = "$before" ] && nothing_hidden "$WT" &&
                 changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] || head=unknown
-        else head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null); fi
+        else
+            head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)
+            payload_is_head 2>/dev/null || head=unknown
+        fi
         [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
     fi
     remote "$LEASE_ID" "$@"

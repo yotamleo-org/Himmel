@@ -2250,12 +2250,12 @@ POLICY
     run --pool first -- true
     check "a changed worktree on Boat: no commit is named" said "commit=unknown"
     git -C "$WT" checkout -q -- a.txt
-    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
     check "a payload of this head on Boat: its commit is named" said "commit=$unpublished exit=0"
     cp "$CASE/payload/tree.pack" "$CASE/tree.kept"
     echo changed >>"$CASE/payload/tree.pack"
-    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    (cd "$WT" && payload --pool first -- bash test-canon-path.sh && exit "$rc")
     rc=$?
     check "a payload that is not the head it names: no commit is named" said "commit=unknown"
     cp "$CASE/tree.kept" "$CASE/payload/tree.pack"

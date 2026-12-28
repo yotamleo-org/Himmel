@@ -86,7 +86,7 @@ CHECKOUT
 }
 
 instabox_run() {
-    local dest="$1" job answer rc
+    local dest="$1" job answer rc cut truncated=false
     shift
     job=$(instabox_cli exec "$INSTA_ID" --background --json --cwd "$dest" -- sh -c \
         'exec "$@" >../stdout 2>../stderr' sh "$@" </dev/null | jq -er '.jobId | strings | select(test("^[A-Za-z0-9_-]+$"))') || return 125
@@ -94,11 +94,18 @@ instabox_run() {
     rc=$?
     [ "$rc" != 124 ] || jq -e --arg job "$job" '.jobId == $job and .exitCode == 124' <<<"$answer" >/dev/null || return 124
     jq -e --arg job "$job" --argjson rc "$rc" '.jobId == $job and .exitCode == $rc' <<<"$answer" >/dev/null || return 125
+    cut=$(instabox_cli exec "$INSTA_ID" --stdin --timeout 300 -- sh -s -- "$dest" 16777216 <<'CUT'
+cd "$1/.." && for f in stdout stderr; do
+    [ "$(wc -c <"$f")" -le "$2" ] || { tail -c "$2" "$f" >"$f.cut" && mv "$f.cut" "$f" && echo "cut:$f"; } || exit 1
+done
+CUT
+    ) || return 125
+    [[ "$cut" != *cut:* ]] || { truncated=true; log "output cut to the last 16 MiB"; }
     instabox_cli pull "$INSTA_ID" "$dest/../stdout" "$SCRATCH/stdout" </dev/null >/dev/null &&
         instabox_cli pull "$INSTA_ID" "$dest/../stderr" "$SCRATCH/stderr" </dev/null >/dev/null || return 125
     if [ -n "$PAYLOAD" ]; then
-        jq -cn --argjson exitCode "$rc" --rawfile stdout "$SCRATCH/stdout" --rawfile stderr "$SCRATCH/stderr" \
-            '{stdout:$stdout,stderr:$stderr,exitCode:$exitCode,stdoutTruncated:false}' || return 125
+        jq -cn --argjson exitCode "$rc" --argjson truncated "$truncated" --rawfile stdout "$SCRATCH/stdout" --rawfile stderr "$SCRATCH/stderr" \
+            '{stdout:$stdout,stderr:$stderr,exitCode:$exitCode,stdoutTruncated:$truncated}' || return 125
     else
         cat "$SCRATCH/stdout" && cat "$SCRATCH/stderr" >&2 || return 125
     fi
