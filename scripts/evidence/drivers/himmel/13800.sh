@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: check-live-caller.sh uses plain-word fixed-string pre-filtering, check-marketplace-source-hermetic.sh reads each clean directory marketplace once, and worker-graph.sh reads built_at_commit from the last 4 KB of graph.json with full-file fallback.
+# verify: fix
 # not-shown: full repository 12-script wall-clock benchmark on a warm 100 MB graph (fixture uses synthetic repo, marketplace, and 10 KB padded graphs)
 # mutate: scripts/check-marketplace-source-hermetic.sh::do [ "$d" != "$src_dir" ] || continue 2; done
 set -u
