@@ -75,6 +75,9 @@ on:
 permissions:
   contents: read
 
+env:
+  HIMMEL_JS_JOBS_RUN: '1'
+
 # A newer run cancels the run it supersedes -- on
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
 # 25-40 min. Two DISJOINT groups (a workflow has one top-level block):
@@ -1284,6 +1287,9 @@ jobs:
           base="origin/$DEFAULT_BRANCH"
           if [ "$EVENT" = pull_request ]; then base="HEAD^1"; fi
           python3 marketplace/plugins/himmel-ops/skills/docs-reviewer/docs_remarks.py scope --base "$base" --head HEAD
+      - name: no unlisted test file starts twice in one run
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check-double-start.py
 
   node-suites:
     needs: plan
