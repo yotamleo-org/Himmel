@@ -546,7 +546,7 @@ in `.env` or the launching shell):
 
 | Knob | Default | Meaning |
 |---|---|---|
-| `CHECK_CI_CACHE` | `1` | `0` = no cache: gh's own `--watch` and one gh call per probe (the pre-cache behaviour) |
+| `CHECK_CI_CACHE` | `1` | `0` = no cache: gh's own `--watch` and two gh calls per probe (one finds non-gating rows) |
 | `CHECK_CI_CACHE_DIR` | `$HOME/.himmel/state/ci-cache` | shared cache dir; point every caller at one dir (per user) |
 | `CHECK_CI_CACHE_TTL` | `120` | seconds a snapshot serves poll-grade reads |
 | `CHECK_CI_DECIDE_TTL` | `5` | max age of the snapshot a terminal verdict (green/red confirm, required-check gate) may rest on |
