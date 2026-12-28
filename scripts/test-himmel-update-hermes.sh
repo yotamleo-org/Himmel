@@ -842,6 +842,11 @@ check "stale drift-fix cadence is named" "drift-fix-cadence runners are STALE" "
 check "stale drift-fix cadence gets a re-arm hint" "bash scripts/upstreams/drift-fix-cadence.sh arm --force" "$out"
 out=$(drift_env report_cadence_stale apply 2>&1)
 check "drift-fix re-armed with its own times and model" "upstreams/drift-fix-cadence arm --force --time 06:15 --resync-time 08:09 --model opus" "$(cat "$rr/arm.log")"
+printf '#!/bin/sh\necho "# 15 06 * * * /x/d.sh # HIMMEL-DriftFix"\necho "09 08 * * * /x/r.sh # HIMMEL-ForkResync"\n' > "$tmp/rr-crons/crontab-drift"
+: > "$rr/arm.log"
+out=$(drift_env report_cadence_stale apply 2>&1)
+check "a commented drift-fix row leaves the stale runner for manual review" "drift-fix-cadence runners are STALE" "$out"
+if [ ! -s "$rr/arm.log" ]; then echo "ok: a disabled drift-fix stays off"; else echo "FAIL: drift-fix was re-armed despite the commented row"; fail=1; fi
 printf '#!/bin/sh\necho "15 06 * * * /x/d.sh # HIMMEL-DriftFix"\n' > "$tmp/rr-crons/crontab-drift"
 : > "$rr/arm.log"
 out=$(drift_env report_cadence_stale apply 2>&1)

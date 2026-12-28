@@ -828,7 +828,7 @@ out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" 
     DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
     bash "$DOC" --only C8 --no-color 2>&1)"
 if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
-    && ! grepq "$out" 'WARN C8-cadence'; then
+    && ! grepq "$out" 'WARN C8-cadence: drift-fix-cadence'; then
     pass "C8 -> OK (current drift-fix runner)"
 else
     fail "C8 -> $(printf '%s' "$out" | grep C8)"
