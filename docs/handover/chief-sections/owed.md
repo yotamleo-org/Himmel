@@ -378,7 +378,7 @@ service sends a digest item and closes it after a Telegram delivery receipt. Str
 mode is off, so send each digest item yourself. Save the row text to a file with an
 editor, never paste it into the command, because the shell runs backticks and `$(...)`
 in typed text. Then run
-`test -s "<text file>" && grep -q '[^[:space:]]' "<text file>" && bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`,
+`test -s "<text file>" && grep -q '[^[:space:]]' "<text file>" && bun "<repo>/scripts/telegram/chief-route.ts" reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`,
 where `<chief>` is the chief's session name (its inbox file `consoles/<name>.md`). If an empty or whitespace-only send already consumed `--owed <id>` with no receipt, retry the send with a fresh `--owed` value such as `<id>-r1`; `<id>` in the close below stays the row's own id.
 It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
 `DELIVERED` bullet in the chief doc. Then run

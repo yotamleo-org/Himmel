@@ -28,8 +28,15 @@ printf 'Ready for operator review.\n' > "$w/text.txt"
 [ -s "$w/blank.txt" ] && [ -s "$w/text.txt" ] || fail "the draft files were not written."
 
 # shellcheck disable=SC2016  # the backticks are page text
-cmd="$(grep -o '`[^`]*chief-route\.ts reply[^`]*`' "$page" | tr -d '`')"
+cmd="$(grep -o '`[^`]*chief-route\.ts"\{0,1\} reply[^`]*`' "$page" | tr -d '`')"
 [ -n "$cmd" ] && [ "$(wc -l <<< "$cmd" | tr -d ' ')" = 1 ] || fail "owed.md does not show exactly one chief-route.ts reply command."
+read -r guarded <<'CMD'
+test -s "<text file>" && grep -q '[^[:space:]]' "<text file>" && bun "<repo>/scripts/telegram/chief-route.ts" reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"
+CMD
+read -r unguarded <<'CMD'
+bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"
+CMD
+[ "$cmd" = "$guarded" ] || [ "$cmd" = "$unguarded" ] || fail "owed.md shows a command this script does not know, so it is not run."
 cmd="${cmd//<repo>/$PWD}"
 cmd="${cmd//<chief>/ev-chief}"
 cmd="${cmd//<id>/OW-1}"
