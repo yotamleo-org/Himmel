@@ -1160,20 +1160,20 @@ items)` (60 at this writing), not wired into CI or a pre-commit hook.
 
 `scripts/himmelctl/lib/secrets-manifest.json` (design
 A14/A15) is the single source for both `himmelctl install`'s secrets walk and
-`.env.example`'s generated secrets block (13 entries in its `secrets` list) —
+`.env.example`'s generated secrets block (11 entries in its `secrets` list) —
 descriptive metadata only, per A8.2 — never a value, never a real credential.
 Per entry: `name`/`storage`/`obtain`/`probe`/`required`/`feature`, plus two
 optional fields so a verdict lands on the right credential —
 `sources` (the `fetch-health` source ids this credential feeds, so a
 *configured* source is genuinely probed rather than assumed) and `pairedWith`
 (so a half-configured pair reports `unconfigured` naming its sibling instead
-of blaming the wrong one). 3 of the 13 entries carry `sources`, 3 carry
+of blaming the wrong one). 3 of the 11 entries carry `sources`, 5 carry
 `pairedWith`. `feature` is a closed enum —
 `core|vault|cadence|bridge|whisper|lane:codex|lane:hermes`
 (`scripts/himmelctl/lib/adopter-profile.js`'s `FEATURE_IDS`, mirrored in
 `scripts/lib/gen-secrets-doc.mjs`) — naming which recorded wizard selection
-the secret belongs to: 7 entries are `vault`, the four Jira entries are
-`core`, `TELEGRAM_BOT_TOKEN` is `bridge`, `WHISPER_MODEL` is `whisper`. The wizard's secrets walk scopes
+the secret belongs to: 5 entries are `vault`, the two Jira entries are
+`core`, the three Telegram entries are `bridge`, `WHISPER_MODEL` is `whisper`. The wizard's secrets walk scopes
 itself to the recorded profile's active features (an unselected feature's
 secrets are skipped, with one honest line naming how many and why); the
 TRACKED `.env.example` block stays the full union for every adopter, only
