@@ -22,18 +22,18 @@ notes=""
 session() {
     local name="$1" mode="$2" list="$3" cfg="$4" folder="$5" s="$w/$1" start="" payload=""
     start="$s/fixture-user/$folder"
-    mkdir -p "$s/vault" "$start" "$s/fixture-user/proj/.claude" "$s/fixture-user/.claude" "$s/fixture-user/.himmel"
+    mkdir -p "$s/vault" "$start" "$s/fixture-user/proj/.claude" "$s/fixture-user/.claude" "$s/conf"
     case "$list" in
         absolute) jq -cn --arg p "$s/fixture-user/proj" '{opt_in:[$p]}' >"$s/fixture-user/.claude/luna-vaults.json" ;;
         tilde) printf '%s\n' '{"opt_in":["~/proj"]}' >"$s/fixture-user/.claude/luna-vaults.json" ;;
     esac
     [ "$cfg" = "-" ] || printf '%s\n' "$cfg" >"$s/fixture-user/proj/.claude/end-session-wiki.json"
-    [ "$mode" != "-" ] || printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' >"$s/fixture-user/.himmel/himmel.conf"
+    [ "$mode" != "-" ] || printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' >"$s/conf/himmel.conf"
     payload="$(jq -cn --arg t "$w/transcript.jsonl" --arg c "$start" --arg i "$name" '{transcript_path:$t,cwd:$c,session_id:$i,reason:"other",hook_event_name:"SessionEnd"}')"
     if [ "$mode" = "-" ]; then
-        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI -u HIMMEL_CONFIG_DIR OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
+        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR="$s/conf"OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
     else
-        printf '%s' "$payload" | env -u HIMMEL_CONFIG_DIR CLAUDE_END_SESSION_WIKI="$mode" OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
+        printf '%s' "$payload" | env HIMMEL_CONFIG_DIR="$s/conf" CLAUDE_END_SESSION_WIKI="$mode"OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
     fi
     notes="$(find "$s/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 }
