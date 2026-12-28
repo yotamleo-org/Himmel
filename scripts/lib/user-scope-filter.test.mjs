@@ -160,3 +160,14 @@ test('group V is hidden in a hook command, and ordinary text stays readable', ()
   assert.equal(readable(rows), '');
   for (const plain of ['the bearer "token" header', "basic 'configuration' of it"]) assert.equal(filter.redact(plain), plain);
 });
+
+test('an arrow behind a dashed name is hidden in a hook command', () => {
+  const rows = [
+    ...['client-secret', 'x-api-key', 'db-password'].flatMap((name) => ['send ' + name + ' => ' + MADE_14243 + ' end', name + ' => "' + MADE_14243 + '"']),
+    ...['client_secret', 'client-secret', 'token'].map((name) => 'send ' + name + ' => \\"' + MADE_14243 + '\\" end'),
+    'client-secret => token=>"' + MADE_14243 + '" end', "client-secret => 'input_tokens => '" + MADE_14243 + "' end",
+    'client-secret => \\"x-api-key=>\'' + MADE_14243 + "'", '--api_key-2 => secret-key=>"' + MADE_14243,
+  ].map((text) => [text, MADE_14243]);
+  assert.equal(readable(rows), '');
+  for (const plain of ['run the check => done', 'count => 12345']) assert.equal(filter.redact(plain), plain);
+});

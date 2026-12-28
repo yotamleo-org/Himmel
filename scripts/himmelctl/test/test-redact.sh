@@ -322,13 +322,18 @@ const VOICED_PLAIN = ['the bearer "token" header', 'use basic "authentication" h
 JOBS.W = ['token', 'API_TOKEN', 'authToken', 'reset_token'].flatMap((name) => ['{"' + name + '": 73918264}', '{"' + name + '": 73918264, "model": 7}'].map((text) => [text, '73918264']));
 const COUNT_PLAIN = ['input_tokens', 'cache_read_input_tokens', 'max_tokens', 'usedTokens', 'tokens_mean', 'token_count'].map((name) => '{"' + name + '": 73918264, "model": 7}');
 JOBS.X = ['x-api-key="AUTH_TOKEN": ', 'x-api-key="AUTH_TOKEN"=', "x-api-key='AUTH_TOKEN': ", 'secret-key: "DB_PASSWORD": ', 'token => "AUTH_TOKEN": ', 'secret-key="x-api-key": '].map((lead) => [lead + MADE + ' end', MADE]);
-for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W', 'X']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
+const DIGITS_FIRST = '73' + 'zq9K'.repeat(3);
+JOBS.AA = ['API_TOKENS-old: ', 'api_tokens => ', 'usedTokens-2: '].flatMap((lead) => [lead + DIGITS_FIRST + ' end', lead + '"' + DIGITS_FIRST + '" end', lead + DIGITS_FIRST].map((text) => [text, DIGITS_FIRST]));
+JOBS.AB = ['password => "abcd.' + MADE + '"', "password => 'abcd(" + MADE + "'", 'api_token => "abcd.' + MADE + '" end'].map((text) => [text, MADE]);
+JOBS.AC = ['secret-key="' + MADE + '": unauthorized', "token-value: '" + MADE + "'=0", 'x-api-key="' + MADE + '": no', 'secret-key="' + PHRASES[0] + '": no'].map((text) => [text, text.includes(MADE) ? MADE : PHRASES[0]]);
+for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'AA', 'AB', 'AC']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
 row('group Y: the later lines of a quoted value stay hidden', () => { for (const tail of [' end', ', more', ']']) hides(redact('PASSWORD="abcd first\nzq9Ksecond words\nx-api-key="' + tail), 'zq9Ksecond'); });
 row('group Q: ordinary text stays readable',() => { for (const text of TAIL_PLAIN) eq(redact(text), text); });
 row('group R: ordinary text stays readable', () => { for (const text of WIDE_PLAIN) eq(redact(text), text); });
 row('group S: ordinary text stays readable', () => { for (const text of TWICE_PLAIN) eq(redact(text), text); });
 row('group V: ordinary text stays readable', () => { for (const text of VOICED_PLAIN.slice(0, 3)) eq(redact(text), text); });
 row('group V, second part: a quoted name stays', () => { if (!redact(VOICED_PLAIN[3]).endsWith('"OAUTH2_API_KEY_OF_THE_STATION": x')) throw new Error(redact(VOICED_PLAIN[3])); });
+row('group AA: ordinary text stays readable', () => { for (const text of ['API_TOKENS-old: 12345 end', 'max_tokens => 4096', 'usedTokens-2: 12345, then more', 'token => tokens.length', '{"tokens": 12345}']) eq(redact(text), text); });
 row('group W: ordinary text stays readable', () => { for (const text of COUNT_PLAIN) eq(redact(text), text); });
 
 row('keys row 1', () => hides(redact('mcp__x__' + KEY), KEY));

@@ -68,7 +68,7 @@ const PLAIN_END = /-(?:count|budget|limit|type|expiry|name|id|file|scan|check|sy
 const COUNTS = /tokens|token_?(?:count|budget|limit|usage|used|total)/i;
 const KEYLIKE = /^(?=[^\s"'\\/.:,;]*[0-9])(?=[^\s"'\\/.:,;]*[A-Za-z])[^\s"'\\/.:,;]{12,}(?![^\s"'\\,;)\]}.:])/;
 const CODE = /^[A-Za-z_][A-Za-z_]*[.(]/;
-const kept = (lead, value) => (PLAIN_END.test(lead) && !KEYLIKE.test(value)) || (COUNTS.test(lead) && /^[\d.]+(?![A-Za-z])/.test(value)) || (/=>\s*\\*["']?$/.test(lead) && CODE.test(value));
+const kept = (lead, value) => (PLAIN_END.test(lead) && !KEYLIKE.test(value)) || (COUNTS.test(lead) && /^[\d.]+(?=$|[\s"'\\;)\]}]|,(?![^\s"'\\,;)\]}]*[A-Za-z]))/.test(value)) || (/=>\s*$/.test(lead) && CODE.test(value));
 const TAILED_OPENS = new RegExp(`${TAILED}\\\\*["']`, 'g');
 const TAILED_SCHEME = new RegExp(`(${TAILED})${SCHEME}[^\\S\\r\\n]+(?!${NAME}|${PROSE})${BARE_PART}{4,}`, 'g');
 const TAILED_BARE = new RegExp(`(${TAILED})(?!(?<!--[\\w-]{0,80}=)${WORD})(${BARE_PART}{4,}(?:[,;)](?!${NEXT})${BARE_PART}+)*)`, 'g');
@@ -81,8 +81,18 @@ const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, op
   if (value.length < 4 || ONE_WORD.test(value) || value.includes('‹') || (COUNTS.test(lead) && /^[\d.]+$/.test(value))) return item;
   return open ? open + REDACTED + close : REDACTED;
 });
-const NAMED_NEXT = { '"': /[^"\r\n]*"\s*[=:]/y, "'": /[^'\r\n]*'\s*[=:]/y };
-const named = (all, at) => { const re = NAMED_NEXT[all[at - 1]]; re.lastIndex = at; return re.test(all); };
+const NAMED_NEXT = { '"': /[^"\r\n]*(?="\s*[=:])/y, "'": /[^'\r\n]*(?='\s*[=:])/y };
+const SECRET_WORD = /token|secret|passw(?:or)?d|api[_-]?key|cookie|credential/i;
+const named = (all, at) => {
+  const re = NAMED_NEXT[all[at - 1]];
+  re.lastIndex = at;
+  if (!re.test(all)) return false;
+  let end = re.lastIndex;
+  while (all[end - 1] === '\\') end--;
+  let from = end;
+  while (/[\w-]/.test(all[from - 1] || '')) from--;
+  return SECRET_WORD.test(all.slice(from, end));
+};
 const marks = (s) => s.replace(TAILED_OPENS, (m, at, all) => (named(all, at + m.length) || kept(m, all.slice(at + m.length, at + m.length + 200)) ? m : m + OPEN));
 const SIGNED = new RegExp(`(${REDACTED}\\s+\\\\*(["']))(?=[^"'\\s\\\\]{16})[^0-9"'\\s\\\\]*(?:[0-9]+[^0-9"'\\s\\\\]+){2}[0-9]+[^0-9"'\\s\\\\][^"'\\s\\\\]*(?=\\\\*\\2\\s*[:=])`, 'g');
 const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;

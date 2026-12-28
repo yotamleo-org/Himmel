@@ -69,7 +69,7 @@ function invokesApproved(command, repoRoot) {
 }
 
 const MORE = "\uFDD0";
-const PART = "[^\\s\"')\uFDD0]";
+const PART = "[^\\s\"')\uFDD0\uFDD4]";
 const SETTING = "(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w*$/.]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])";
 const REST = new RegExp(`${MORE}(\\s+)(?!${SETTING})(?=${PART}{12}|(?=${PART}{4})${PART}*(?:[0-9+/~*]|[a-z][A-Z]))${PART}+`, "g");
 const REST_LATE = new RegExp(`(?<![A-Za-z])((?:[Bb]earer|BEARER|[Bb]asic|BASIC)\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16})${PART}+`, "g");
@@ -90,7 +90,8 @@ const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, op
   return open ? open + "***" + close : "***";
 });
 const ARROW = "\uFDD3";
-const mask = (_m, name, value) => name + "***" + (value === ">" ? ARROW : "") + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
+const FLAGGED = "\uFDD4";
+const mask = (_m, name, value) => name + "***" + (value === ">" ? ARROW : "") + (value === "=***" + ARROW ? FLAGGED : "") + (/(?:Bearer|Basic|\uFDD0)$/i.test(value) ? MORE : "");
 
 function redact(text) {
   return String(text)
@@ -109,7 +110,9 @@ function redact(text) {
     .replace(REST_WIDE, "$1***")
     .replace(KEPT, "$1***")
     .replace(VOICED, "$1***")
-    .replace(/(=\*{3}\uFDD3\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')\uFDD3]+)/g, "$1***")
+    .replace(/(=\*{3}\uFDD3\s*)(\\+["'](?![^"'\r\n]*\uFDD3)(?:(?!\\+["'])[^"'\r\n])*|"(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')\uFDD3]+)/g, "$1***")
+    .replace(/(\uFDD4\s*)(\\+["'](?:(?!\\+["'])[^"'\r\n])*|"(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')\uFDD3\uFDD4]+)/g, "$1***")
+    .split(FLAGGED).join("")
     .split(MORE).join("")
     .split(ARROW).join("");
 }
