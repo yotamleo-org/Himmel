@@ -2834,7 +2834,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     lp_change lp2h && { GH_LEAVES=$hop PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
     wb_row "LP2 the suite is on main's skip list, so no machine runs it: refused and named, and Boat is not asked"
     lp_asis() { [ "$(cat "$HOME/stub/sent/jobs")" = "js"$'\t'"$critic"$'\t'sh ] && lp_no_google; }
-    lp_change lp2a && { GH_LEAVES=$critic PAR_LIST=$critic wb_check; wb_certified && lp_asis && grep -Fxq "ran boat $critic" "$wcert"; } && pg_verified
+    lp_change lp2a && { GH_LEAVES=$critic PAR_LIST=$critic wb_check; wb_certified && lp_asis && grep -Fxq "ran boat $critic" "$wcert"; } && GH_LEAVES=$critic PAR_LIST=$critic pg_verified
     wb_row "LP2 a suite on the skip list without a decision number goes to Boat as it is, and its pass counts"
     lp_change lp2ar && echo 'code() { echo 7; }' > "$HOME/stub/boat.edit" && { GH_LEAVES=$critic PAR_LIST=$critic wb_check; wb_refused suites "no pass from a test machine: $critic"; } && lp_asis
     wb_row "LP2 such a suite that exits red at Boat: refused and named"
