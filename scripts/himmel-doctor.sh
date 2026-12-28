@@ -2104,9 +2104,22 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_station_delivery() {
+    local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
+    [ -s "$mark" ] || [ -d "$mark" ] || return 0
+    if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
+        [ -e "$mark" ] || return 0
+        why="the undelivered station finding mark cannot be read ($mark)"
+    fi
+    why="$(printf '%s' "$why" | tr -d '\r')"
+    [ -n "$why" ] || return 0
+    emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
+}
+
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
+    _c33_station_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -6408,6 +6421,7 @@ run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
