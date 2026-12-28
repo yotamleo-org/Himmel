@@ -157,11 +157,12 @@ row "a refused run is red and prints no amount" '[ "$rc" -ne 0 ] && grep -qx /cr
 
 mkdir -p "$WORK/tree/scripts/ci" "$WORK/tree/scripts/lib" "$WORK/tree/scripts/verify"
 cp "$JOB" "$WORK/tree/scripts/ci/" && cp "$ROOT/scripts/lib/prim.sh" "$WORK/tree/scripts/lib/"
-printf '%s\n' 'echo '\''{"cases":[{"family":"f","id":"c","pass":false,"detail":"cost $1,234.56\n::warning::x"}]}'\'' > "$5"; exit 1' > "$WORK/tree/scripts/verify/openrouter-slim-runner.sh"
+printf '%s\n' 'echo '\''{"cases":[{"family":"f","id":"c","pass":false,"detail":"cost $1,234.56\n::warning::x ##[add-mask]y"}]}'\'' > "$5"; exit 1' > "$WORK/tree/scripts/verify/openrouter-slim-runner.sh"
 OPENROUTER_TEST_API_KEY="$FAKE" bash "$WORK/tree/scripts/ci/model-nightly.sh" > "$WORK/out" 2>&1
 rc=$?
 row "no amount is printed from a failed case's detail" '[ "$rc" -eq 1 ] && grep -q "^failed: f c: " "$WORK/out" && no_amounts && ! grep -q ",234" "$WORK/out"'
 row "a failed case's detail starts no line of its own" '! grep -q "^::" "$WORK/out"'
+row "a failed case's detail carries no bracket command" 'grep -q "add-mask" "$WORK/out" && ! grep -qF "##[" "$WORK/out"'
 
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed." >&2; exit 1; fi
