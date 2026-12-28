@@ -211,7 +211,7 @@ esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
     program "$login/mount" 'echo "$2 $3" >>"$HOME/.machine/binds"'
-    program "$login/useradd"'name=${!#} machine="$HOME/.machine"
+    program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
