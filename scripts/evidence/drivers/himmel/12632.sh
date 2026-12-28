@@ -22,7 +22,11 @@ lib = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lib)
 pid = int(sys.argv[2])
 
-if lib.subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True).returncode != 0:
+try:
+    has_boot = lib.subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True).returncode == 0
+except OSError:
+    has_boot = False
+if not has_boot:
     lib.boot_time = lambda: 1700000000
 
 
@@ -58,7 +62,11 @@ import sys
 spec = importlib.util.spec_from_file_location("fleet_runtime", sys.argv[1])
 lib = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lib)
-if lib.subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True).returncode != 0:
+try:
+    has_boot = lib.subprocess.run(["sysctl", "-n", "kern.boottime"], capture_output=True).returncode == 0
+except OSError:
+    has_boot = False
+if not has_boot:
     lib.boot_time = lambda: 1700000000
 owner = {"host": lib.socket.gethostname(), "boot": lib.boot_id(), "pid": int(sys.argv[2]), "start": "Thu_Jan_1_00:00:00_1970"}
 sys.exit(0 if lib.process_state(owner) == "dead" else 1)
