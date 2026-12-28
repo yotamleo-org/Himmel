@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the recording takes a refactoring driver that holds on both commits, and refuses one that hides its check on Before or prints other output there (https://github.com/yotamleo-org/Himmel)
+# evidence: the recording takes a refactoring driver that holds on both commits, and refuses one whose check fails on Before or whose output differs there (https://github.com/yotamleo-org/Himmel)
 # verify: fix
-# mutate: scripts/evidence/record.sh::{ [ "$side" != mutant ] && [ "$drv_class" != refactor ]; } || side_env=after
+# mutate: scripts/evidence/record.sh::drv_class="$(printf
 # not-shown: the sandbox, the PR title check, the final check and the proof; the driver records unsandboxed sides of a fixture repository with a stand-in browser and encoder (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2015,SC2016
 set -u
@@ -18,7 +18,7 @@ export GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 export EVIDENCE_RUN_DIR="$w/run" EVIDENCE_CHROMIUM="$w/bin/chromium" EVIDENCE_FFMPEG="$w/bin/ffmpeg"
-mkdir -p "$w/bin" "$w/repo" || fail "no fixture directory"
+mkdir -p "$w/bin" "$w/repo" "$w/run/gh" || fail "no fixture directory"
 printf '#!/usr/bin/env bash\nfor a; do case "$a" in --screenshot=*) printf png > "${a#--screenshot=}" ;; esac; done\n' > "$w/bin/chromium"
 printf '#!/usr/bin/env bash\nfor a; do last="$a"; done\nprintf mp4 > "$last"\n' > "$w/bin/ffmpeg"
 chmod +x "$w/bin/chromium" "$w/bin/ffmpeg"
@@ -41,7 +41,7 @@ commit_driver() {
 record() {
     local ref="$head"
     [ "$1" != before ] || ref="$base"
-    out="$(bash scripts/evidence/record.sh --mode pr --ticket TEST-1 --side "$1" --ref "$ref" --driver-ref "$head" --pr 7 --slug fixture-org/fixture-repo --out "$w/$2/$1" --pin-ref HEAD --no-sandbox 2>&1)"
+    out="$(bash scripts/evidence/record.sh --mode pr --ticket TEST-1 --side "$1" --ref "$ref" --driver-ref "$head" --pr 7 --slug fixture-org/fixture-repo --out "$w/$2/$1" --pin-ref HEAD --no-sandbox --test-gh "$w/run/gh" 2>&1)"
 }
 
 commit_driver 'echo "EVIDENCE-CLAIM holds"' v2
@@ -49,11 +49,11 @@ record before good || fail "a refactoring that holds on Before is refused: $(pri
 record after good || fail "the After side of a refactoring is refused"
 echo "recorded: a refactoring that holds on both commits"
 
-commit_driver 'if [ "$EVIDENCE_SIDE" != before ] && [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old"; exit 1; fi
+commit_driver 'if [ "$(cat app.txt)" = v1 ]; then echo "EVIDENCE-CLAIM fails: old"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"' v3
-if record before hidden; then fail "a check skipped on Before is recorded"; fi
-case "$out" in *"EVIDENCE-REFUSED claim-mismatch side=before exit=1"*) ;; *) fail "the skipped check is refused for another reason" ;; esac
-echo "refused: a check that is skipped on Before"
+if record before hidden; then fail "a refactoring whose check fails on Before is recorded"; fi
+case "$out" in *"EVIDENCE-REFUSED claim-mismatch side=before exit=1"*) ;; *) fail "a refactoring whose check fails on Before is refused for another reason" ;; esac
+echo "refused: a refactoring whose check fails on Before"
 
 commit_driver 'cat app.txt; echo "EVIDENCE-CLAIM holds"' v4
 record before changed && record after changed || fail "the sides of the changed output are not recorded"

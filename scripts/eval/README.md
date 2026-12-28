@@ -19,7 +19,6 @@ A new count that reads recorded sessions asks [`scripts/lib/session_pick.py`](..
 | `chief-wake-classes.py` | the chief wake mix for one date from session JSONLs: wakes, requests and eq per class (operator, relay-only, escalate) and per wake kind, priced with `handover-cost.py` (the chief-split plan's method); `--exclude` drops live chiefs | `CLASS` and `KIND` rows on stdout (no ledger row) |
 | `lone-comm-count.py` | report-only count of the turns whose only tool call is one comm tool (an `append-results.sh` bullet, a `SendMessage`, an himmel-bus send) per session JSONL, by marker class; GO, NO-GO, token-quoting, SUCCESSION and RETASK rows are counted apart as safety, never batchable; files as arguments, or `--dir D --hours N` | a TSV per session, `CLASS` rows and a `TOTAL` line on stdout (no ledger row) |
 | `compaction-handoff/compaction-defects.py` | the defects in the N turns after each compaction vs a control window, cost-eq per turn on both sides, and a ceiling replay | JSON or a table on stdout (no ledger row) |
-| `compaction-handoff/ab.py` + `ab_tasks.py` | a bounded, billed A/B of the 200k compaction loop, a 450k ceiling with compaction and a 450k ceiling with a hand-off on three generated tasks: hidden check, blind judge, defects, cost-eq and wall time per run; `sweep` is resumable under a cost ceiling and a bank preflight before every cell (`HIMMEL_BILLED_OK=1`) | `summary.json` and `judge.json` per run, a table and a recommended arm per profile from `score` (no ledger row) |
 | `weekly-rollup.py` | velocity, cost and health per ISO week and per stable version, with the change against the previous row; `review` prints the three version-review lines ([`docs/release/version-review.md`](../../docs/release/version-review.md)) | `~/.himmel/state/rollup/weekly.jsonl` (`WEEKLY_ROLLUP_FILE`; ledger row `weekly-rollup`) |
 | `review-page.py` | the reviewers in plain words: how often the critics' findings key-match labelled target defects and how often they block labelled-clean changes (automated proxies, not verified accuracy; a trend only between rows of one known `scorer_sha256`), how often a bug gets past a judge's GO, the trend since the last run, and each feedback change with its re-measured result; `--reviewers-json` and `--reviewers-only` give the [code-reviewer report](#the-code-reviewer-report) | one Markdown page on stdout or `--out`; report v1 JSON or its prose on stdout (no ledger row) |
 | `deferred-outcome.py` | what became of each deferred CR-ledger finding: its follow-up ticket in the Jira mirror is done (fixed later), open, or closed Won't Do (disproved), overall and per critic | ledger row `deferred-outcome` |
@@ -771,6 +770,30 @@ Partial/inconclusive digests preserve observations but cannot certify complete
 denominators either.
 A `since` cutoff uses day cohorts; a partial first UTC day has unknown
 call denominators because daily data cannot certify an intraday shift rate.
+
+A tool call copied into a forked session (its assistant journal line carries
+`forkedFrom` naming another session) is skipped by `worker-digest.ts`, so the
+fork counts it neither as a call nor as a failure. Limits: a copied call
+without that `forkedFrom` mark still counts again, and if the parent session
+was never digested its copied calls are counted nowhere.
+
+Digest v4 marks this change. Rows recorded before it stay as they are, with
+the copied calls in them (of what was listed from 15 to 25 December 2026,
+about 16 % of the failures and 25 % of the calls were copies); only
+`backfill --refresh` corrects them. Rates from before and after the change are
+not comparable: while the chosen days hold both, the Tool health page says "mixed
+definition versions, not a certified comparison", and the daily record of a
+day that holds both is `partial`.
+
+The report counts a failed call once when two sessions hold the same
+tool-call id in the same class, in rows already written too: failures, errors,
+denials, class counts, guard refusals and the Bash command table. Calls outside
+that table, and the failure and error rates, keep every booking; where copies
+were left out, the Tool health page shows them beside the count the rate is made
+from (`12 (+6 copied)`). A blocked report is no failure and is not reduced. The
+recovery rate counts each failed call once. Limit: a row written before keeps at most five ids per
+session, agent and class (refusals and Bash calls keep more), so copies beyond
+those still count.
 
 The config-ui Tool health page and chief board share this reader. The
 page shows 7/30-day trends, top classes and session/tool-call-id drill-down,

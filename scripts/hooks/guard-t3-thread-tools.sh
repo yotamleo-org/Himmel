@@ -109,6 +109,22 @@ if [ "${tool#"$p"}" = tool_call ]; then
     t3_tool_call_unwrap "$p" || refuse "$tool (rule bad-tool-call)" "$T3_UNWRAP_WHY" bad-tool-call
 fi
 
+if [ "${tool#"$p"}" = request_secret ] && [ -n "${T3CODE_THREAD_ID:-}" ] \
+    && ! jq -e '.tool_input | type == "object" and (.value | type == "string" and length > 0)' <<<"$input" >/dev/null 2>&1; then
+    lib="${BASH_SOURCE[0]%/*}/t3-maintainer-lib.sh"
+    # shellcheck source=scripts/hooks/t3-maintainer-lib.sh
+    # shellcheck disable=SC1091
+    if { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then
+        parent=$(t3m_child_parent "$T3CODE_THREAD_ID")
+        case $? in
+            0) refuse "$tool (rule child-secret-card)" "This is a child thread: nobody watches it, so a secret card waits unseen. Send your parent thread $parent one message with t3_thread_send saying what is needed and for what; the chief opens the card. Then end the turn; the answer wakes you." child-secret-card ;;
+            2) t3m_log_unknown guard-t3-thread-tools ;;
+        esac
+    else
+        echo "guard-t3-thread-tools: t3-maintainer-lib.sh missing; the child secret-card check did not run" >&2
+    fi
+fi
+
 case "${tool#"$p"}" in
     pull_request_create)
         refuse "$tool (rule t3-pr-route)" "T3's pull_request_create pushes this thread's branch and opens its PR in one call, so himmel's

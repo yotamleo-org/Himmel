@@ -15,6 +15,19 @@ import { renderReport, reportBar } from "/report.js";
 import { applyTheme, barControls, fleetDot, healthDot, landingPage, navLinks, openArea, parseLanding, railMarkup, scrollLinks, storedTheme, themeStorage, toggleTheme } from "/nav.js";
 
 const $ = (s) => document.querySelector(s);
+const plainFetch = typeof window === "undefined" ? null : window.fetch;
+if (plainFetch) window.fetch = async (...args) => {
+  const r = await plainFetch(...args);
+  if (r && r.status === 503) r.clone().json().then((j) => showNotReady(j && j.error), () => {});
+  return r;
+};
+function showNotReady(text) {
+  if (typeof text !== "string" || !text.startsWith("not ready yet") || $("#not-ready")) return;
+  const el = document.createElement("div");
+  el.id = "not-ready"; el.className = "nodata"; el.textContent = text;
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 const themeStore = themeStorage();
 let theme = applyTheme(document.documentElement, storedTheme(themeStore));
 let layers, layersGen = 0;
@@ -414,7 +427,11 @@ async function refreshFeed() {
     const r = await fetch("/api/feed", { headers: { "X-Himmel-Token": token } });
     if (r.status !== 200) return;
     const f = await r.json();
-    if (gen === feedGen && feed && f.generatedAt !== feed.generatedAt) { feed = f; paint(); if (currentPage.id === "health") loadProjects(); }
+    if (gen !== feedGen || !feed) return;
+    const fresh = f.generatedAt !== feed.generatedAt, health = currentPage.id === "health";
+    if (fresh) feed = f;
+    if (fresh || health) paint();
+    if (fresh && health) loadProjects();
   } catch (_) { }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshFeed(); });

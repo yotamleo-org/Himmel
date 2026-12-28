@@ -48,6 +48,7 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+        args: [--max-archive-depth=2]
 
   - repo: local
     hooks:
@@ -68,10 +69,12 @@ repos:
 
       - id: template-himmel-plugins
         name: settings-template plugin/marketplace consistency (@himmel plugins enabled, every enabledPlugins marketplace registered)
-        entry: bash scripts/hooks/check-template-himmel-plugins.sh
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/hooks/check-template-himmel-plugins.sh --staged --
         language: system
         always_run: true
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
+        files: ^(marketplace/\.claude-plugin/marketplace\.json|docs/setup/settings-template\.json|scripts/hooks/check-template-himmel-plugins\.sh)$
 
       - id: flag-registry-lint
         name: every *_OK/*_BYPASS flag a hook reads has an entry in bypass-flags.json
@@ -103,11 +106,12 @@ repos:
 
       - id: plugin-version-bump-required
         name: a plugin change bumps that plugin's version (a bump alone is refused)
-        entry: bash scripts/check-plugin-drift.sh --bump-required
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/check-plugin-drift.sh --bump-required --staged --
         language: system
-        files: ^marketplace/plugins/
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
         always_run: true
+        files: ^(marketplace/\.claude-plugin/marketplace\.json|scripts/check-plugin-drift\.sh)$
 
       - id: doc-guard
         name: command/skill added requires catalog update (himmel-dev only)
@@ -118,10 +122,11 @@ repos:
 
       - id: cr-best-effort
         name: CodeRabbit is best effort - no tracked text schedules or waits on it
-        entry: bash scripts/hooks/check-cr-best-effort.sh
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/hooks/check-cr-best-effort.sh --staged --
         language: system
         files: ^(docs/.*\.md|\.claude/commands/.*\.md|\.agents/skills/.*\.md|scripts/.*\.(sh|md)|CLAUDE\.md|README\.md|\.pre-commit-config\.yaml)$
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
 
       - id: docs-decision-records
         name: docs page or script readme must be a user document or a docs/decisions record
@@ -237,10 +242,12 @@ repos:
 
       - id: no-removal-ratchet-in-ci
         name: a removal ratchet is a one-shot helper under scripts/one-shot/, never a suite, hook or CI step (himmel-dev only)
-        entry: bash scripts/ci/check-removal-ratchets.sh
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/ci/check-removal-ratchets.sh --staged --
         language: system
         always_run: true
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
+        files: ^scripts/ci/(suite-tiers\.tsv|check-removal-ratchets\.sh)$
 
       - id: guardrail-matrices
         name: guardrail matrix invariants (egress)
@@ -312,9 +319,11 @@ repos:
       - id: hud-drift
         name: vendored claude-hud drift guard (himmel-dev only)
         language: system
-        entry: bash scripts/statusline/check-hud-drift.sh
-        pass_filenames: false
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/statusline/check-hud-drift.sh --staged --
+        pass_filenames: true
+        require_serial: true
         always_run: true
+        files: ^(scripts/statusline/check-hud-drift\.sh|marketplace/plugins/claude-hud/VENDORED\.md)$
         stages: [pre-commit]
 
       - id: merged-branch-check
@@ -630,9 +639,11 @@ repos:
       - id: uv-lock-integrity
         name: uv lock integrity (python)
         language: system
-        entry: bash scripts/hooks/check-uv-lock.sh
-        pass_filenames: false
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/hooks/check-uv-lock.sh --staged --
+        pass_filenames: true
+        require_serial: true
         always_run: true
+        files: '(^|/)(pyproject\.toml|uv\.lock)$|^scripts/hooks/check-uv-lock\.sh$'
         stages: [pre-commit]
 
       - id: pip-hashes
@@ -746,10 +757,12 @@ repos:
 
       - id: check-rule-tags
         name: rule tags - every rule line is tagged and every enforced tag names a table row
-        entry: bash scripts/lint/check-rule-tags.sh
+        entry: bash scripts/hooks/precommit-staged-gate.sh bash scripts/lint/check-rule-tags.sh --staged --
         language: system
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
         always_run: true
+        files: ^(CLAUDE\.md|docs/handover/(worker-preface(-native)?|chief-template)\.md|\.claude/settings\.json|marketplace/plugins/himmel-ops/hooks/hooks\.json|\.pre-commit-config\.yaml|scripts/lint/(check-rule-tags|list-enforced-rules)\.sh)$
         stages: [pre-commit]
 
       - id: commands-catalog-drift
