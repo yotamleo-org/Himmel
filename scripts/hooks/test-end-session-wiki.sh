@@ -1162,6 +1162,15 @@ check_mode() {
             mv "$sb/proj" "$sb/home/proj"
             ln -s "$sb/home/proj" "$sb/proj"
             list='{"opt_in":["~/"]}' ;;
+        noloader)
+            mkdir -p "$sb/copy"
+            cp -R "$(dirname "$HOOK")" "$sb/copy/hooks"
+            cp -R "$(dirname "$HOOK")/../lib" "$sb/copy/lib"
+            rm "$sb/copy/lib/load-dotenv.sh"
+            list='-' ;;
+        confdir)
+            mkdir -p "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
         subrepo)
             git -C "$sb/proj" init -q
             list="$(jq -cn --arg p "$project/sub" '{opt_in:[$p]}')" ;;
@@ -1179,6 +1188,7 @@ check_mode() {
     if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
     (
         if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
+        if [ -d "$sb/copy" ]; then HOOK="$sb/copy/hooks/end-session-wiki.sh"; fi
         RUN_PROJECT="$sb/$start" run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
     )
     actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
@@ -1214,6 +1224,9 @@ check_mode "opt-in captures a listed subfolder of a repository" opt-in subrepo -
 check_mode "a veto at the repository root holds for a listed subfolder" opt-in subrepo '{"enabled":false}' "" proj/sub proj/sub
 check_mode "opt-in reads a line with a closing slash" opt-in slash - vault
 check_mode "opt-in selects nothing from a bare ~/ line" opt-in homebare - ""
+check_mode "a config loader that is missing captures nothing" - noloader - ""
+check_mode "the process env still counts without the config loader" 1 noloader - vault
+check_mode "a settings file that cannot be read captures nothing" - confdir - ""
 check_mode "1 keeps the default capture" 1 - - vault
 check_mode "an unknown value captures nothing" opt-inn - - ""
 

@@ -177,10 +177,25 @@ for dep in jq git; do
     fi
 done
 
-esw_loader="${BASH_SOURCE[0]%/*}/../lib/load-dotenv.sh"
-# shellcheck source=../lib/load-dotenv.sh
-if [ -r "$esw_loader" ] && . "$esw_loader"; then
-    load_dotenv --root "${BASH_SOURCE[0]%/*}/../.." CLAUDE_END_SESSION_WIKI || true
+if [ -z "${CLAUDE_END_SESSION_WIKI:-}" ]; then
+    esw_loader="${BASH_SOURCE[0]%/*}/../lib/load-dotenv.sh"
+    esw_unread="$esw_loader"
+    # shellcheck source=../lib/load-dotenv.sh
+    if [ -r "$esw_loader" ] && . "$esw_loader" && load_dotenv --root "${BASH_SOURCE[0]%/*}/../.." CLAUDE_END_SESSION_WIKI; then
+        esw_unread=""
+        esw_conf="${HIMMEL_CONFIG_DIR:-$HOME/.himmel}"
+        if [ -d "$esw_conf" ] && [ ! -x "$esw_conf" ]; then esw_unread="$esw_conf"; fi
+        for esw_file in "$esw_conf/himmel.conf.local" "$esw_conf/himmel.conf" "$(_himmel_profile_conf)" "${BASH_SOURCE[0]%/*}/../../.env"; do
+            [ ! -e "$esw_file" ] || { [ -f "$esw_file" ] && [ -r "$esw_file" ]; } || esw_unread="$esw_file"
+        done
+    fi
+    if [ -n "$esw_unread" ]; then
+        unknown="nothing captured: the capture setting could not be read from $esw_unread"
+        log_msg "skipped: $unknown"
+        echo "end-session-wiki: $unknown" >&2
+        HOOK_OK=1
+        exit 0
+    fi
 fi
 
 OPT_IN=0

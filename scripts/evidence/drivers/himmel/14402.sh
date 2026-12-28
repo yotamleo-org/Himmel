@@ -35,13 +35,14 @@ session() {
     else
         printf '%s' "$payload" | env HIMMEL_CONFIG_DIR="$s/conf" CLAUDE_END_SESSION_WIKI="$mode" OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
     fi
+    rc=$?
     notes="$(find "$s/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 }
 
 bad=""
 expect() {
-    echo "$1 -> $notes note(s) (expected $2)"
-    [ "$notes" = "$2" ] || bad="$bad [$1]"
+    echo "$1 -> $notes note(s), exit $rc (expected $2, exit 0)"
+    [ "$notes" = "$2" ] && [ "$rc" = 0 ] || bad="$bad [$1]"
 }
 
 session sub opt-in absolute - proj/sub && expect "started in a subfolder of a listed project" 1
