@@ -240,7 +240,8 @@
             "path": "scripts/hooks/stop-chief-idle-guard.sh",
             "blob": "50ff3baa02342cdfb7a40076a69109645b091958"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -416,7 +417,8 @@
             "path": "marketplace/plugins/himmel-bus/lib/edges.mjs",
             "blob": "a99e972220aaeeb98024b2e2a138e2ece652435c"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -510,7 +512,8 @@
             "path": "scripts/handover/chief-kit/inbox-audit.sh",
             "blob": "ccfe4fb647a4e6b37d5280a81b164b554e700fcc"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -594,7 +597,8 @@
             "path": "marketplace/plugins/himmel-bus/lib/edges.mjs",
             "blob": "a99e972220aaeeb98024b2e2a138e2ece652435c"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -678,7 +682,8 @@
             "path": "marketplace/plugins/himmel-bus/lib/edges.mjs",
             "blob": "a99e972220aaeeb98024b2e2a138e2ece652435c"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -852,7 +857,8 @@
             "path": "scripts/handover/chief-kit/headed-arm-worker.sh",
             "blob": "2a58dda798d7efecbe74aae8be9686059e081e42"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -1014,7 +1020,7 @@
       "sha256": [
         {
           "path": "specs/models/merge-and-go-gates/MergeAndGoGates.tla",
-          "sha256": "c7e9b17da78a265d10c75e8ad128ea8b99b4ec1ad8b895aa0629fa3c40c3ba3c"
+          "sha256": "38340eea7e87ba916b34e079c4a9c06cb30fa847216577ceea28e78e90ef5d03"
         },
         {
           "path": "specs/models/merge-and-go-gates/design.cfg",
@@ -1097,7 +1103,7 @@
             "blob": "2cb27306fccd7ea86b6d2b670ddfbea0c4936f4a"
           }
         ],
-        "note": "re-matched by hand to the code at 1aff0e6820b5; such a model stays on our own machines. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out"
+        "note": "re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out"
       },
       "replay": [
         {
@@ -1309,7 +1315,8 @@
             "path": "scripts/handover/chief-kit/gen-briefs.py",
             "blob": "358c7d28a4411e427062a1a9f7b7bef5fc23beeb"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
@@ -1496,7 +1503,8 @@
             "path": "scripts/handover/chief-kit/launch-confirm.sh",
             "blob": "c8ef476ed2b9cd268bb60bc607f15db044079105"
           }
-        ]
+        ],
+        "note": "its code moved again with #8404 (dbccc4df10) and it is not matched since"
       },
       "replay": [
         {
