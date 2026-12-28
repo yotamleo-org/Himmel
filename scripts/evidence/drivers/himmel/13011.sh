@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/hooks/block-merged-pr-commit.sh::case "$raw_cmd" in *commit*) ;; *) exit 0 ;; esac
 # billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
-# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer, a live session with the installed plugins and Windows.
+# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -135,8 +135,8 @@ tree=$PWD
 mkdir -p "$w/shim" "$w/user/.claude/plugins" "$w/proj/.claude" "$w/wired/.claude" || { echo "setup: no scratch directory"; exit 2; }
 for tool in jq tr grep sed cat cut head tail dirname basename git awk uname date wc; do
     real=$(command -v "$tool") || continue
-    printf '#!/bin/sh\necho %s >>"%s/log"\nexec %s "$@"\n' "$tool" "$w" "$real" >"$w/shim/$tool"
-    chmod +x "$w/shim/$tool"
+    printf '#!/bin/sh\necho %s >>"%s/log"\nexec %s "$@"\n' "$tool" "$w" "$real" >"$w/shim/$tool" || exit 2
+    chmod +x "$w/shim/$tool" || exit 2
 done
 
 printf '{"plugins":{"himmel-ops@himmel":[{"scope":"user"}]}}\n' >"$w/user/.claude/plugins/installed_plugins.json"
@@ -156,7 +156,7 @@ answer() {
     payload=$(jq -cn --arg c "$command" --arg d "$w/$project" '{session_id:"ev",hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
     : >"$w/log"
     (cd "$w/$project" && printf '%s' "$payload" |
-        HOME="$w/user" CLAUDE_PROJECT_DIR="$w/$project" PATH="$w/shim:$PATH" bash "$@" >/dev/null 2>&1)
+        HOME="$w/user" CLAUDE_PROJECT_DIR="$w/$project" PATH="$w/shim:$PATH" env -u CLAUDE_CONFIG_DIR bash "$@" >/dev/null 2>&1)
     rc=$?
     starts=$(wc -l <"$w/log")
 }
