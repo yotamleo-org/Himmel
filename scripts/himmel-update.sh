@@ -1360,7 +1360,7 @@ run_env_migration() {
                 printf '%s\n' "$out" | sed 's/^/    /'
             else
                 printf '%s\n' "$out" | grep -F 'WARN the quote opened' | sed 's/^/    /'
-                echo "    backup cleanup owed: $owed file(s) still hold secret lines — when ready: bash scripts/setup/migrate-env.sh -y"
+                printf '    backup cleanup owed: %s file(s) still hold secret lines — when ready: bash %q -y\n' "$owed" "$script"
             fi
             return 0 ;;
         0:*"nothing to move"*)

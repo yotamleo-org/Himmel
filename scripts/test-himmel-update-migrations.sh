@@ -507,7 +507,8 @@ lacks_out() { if grep -Eq -- "$2" <<< "$out"; then assert_fail "$1 — must not 
 
 env_case owed --check
 has_out 'env: an owed cleanup alone reads up-to-date' 'env_migration +up-to-date'
-has_out 'env: the owed cleanup is one line naming the command' 'backup cleanup owed: 2 file\(s\).*bash scripts/setup/migrate-env\.sh -y'
+has_out 'env: the owed cleanup is one line naming the command' 'backup cleanup owed: 2 file\(s\).*bash .*/scripts/setup/migrate-env\.sh -y'
+if grep -Fq -- "bash $(printf '%q' "$ROOT/scripts/setup/migrate-env.sh") -y" <<< "$out"; then assert_pass 'env: the command names this checkout in full'; else assert_fail "env: the command names this checkout in full (output: $out)"; fi
 lacks_out 'env: no warnings or plan for an owed cleanup' 'WARN config backup|scrub only|dry run'
 env_case owed --check -v
 has_out 'env: -v prints the full plan' 'WARN config backup X'
