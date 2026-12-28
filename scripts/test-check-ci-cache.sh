@@ -58,6 +58,7 @@ export GH_READ_ENV_ROOT="$ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GH_BUDGET_FLOOR CHECK_CI_API_FLOOR
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci-cache.sh. State dir: $GHC_DIR.
 #   clock       fake epoch seconds (the sleep seam advances it)
 #   head        the PR head sha `gh pr view --json headRefOid` prints (default sha1)
