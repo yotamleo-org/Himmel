@@ -22,6 +22,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/testlib-kp-fixtures.sh"
 SUT="${GEN_BRIEFS:-$HERE/gen-briefs.py}"
 
+[ "${BASH_SOURCE[0]}" = "$0" ] && GB_PART=a
 gb_part() { [ "${GB_PART:-a}" = "$1" ]; }
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
