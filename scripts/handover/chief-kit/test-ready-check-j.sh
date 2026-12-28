@@ -24,6 +24,7 @@ rc_test_side=$(rc_commit -m "test: a side row" -p "$rc_main0" "$(printf '100755 
 rc_tests_tree=$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_test_side")
 rc_tests=$(rc_commit -m "test: one more row" -p "$rc_reviewed" "$rc_tests_tree")
 rc_onto_main "$rc_main"
+export STUB_OR_BASE_SHA="$rc_main"
 SHA="$rc_merge"
 carry_row() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"}\n' "$1" "$SHA" "$rc_reviewed"; }
 { printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/"$kp"-100-thing; } > "$LEDGER"
@@ -44,6 +45,29 @@ rc=0; out="$(run)" || rc=$?
 check "13392 carry-row over a test-only commit: exit 1" "$rc" "1"
 contains "13392 carry-row over a test-only commit: check 4 fails" "$out" "[FAIL] 4."
 contains "13392 ...and names the way on" "$out" "is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
+SHA="$rc_merge"
+{ printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}\n' "$rc_reviewed"; carry_row feat/"$kp"-100-thing; } > "$LEDGER"
+rc_trunk=$(rc_commit -m "chore: trunk moves on" -p "$rc_main0" "$rc_main0^{tree}")
+rc_next=$(rc_commit -m "chore: main moves again" -p "$rc_main" "$rc_main^{tree}")
+rc_origin_head() { git -C "$REPO" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$1"; }
+rc_base_row() {
+    rc=0; out="$(run)" || rc=$?
+    contains "14127 base $1: check 4 answers" "$out" "[$2] 4."
+    [ "$2" = PASS ] || contains "14127 base $1: ...and names the base" "$out" "is not in the base GitHub names for this pull request"
+}
+rc_onto_main "$rc_main0"
+git -C "$REPO" update-ref refs/remotes/origin/side "$rc_main"
+rc_origin_head side
+STUB_OR_BASE_SHA="$rc_main0" rc_base_row 1 FAIL
+rc_onto_main "$rc_main"
+rc_origin_head main
+STUB_OR_BASE_SHA="$rc_main0" rc_base_row 2 FAIL
+git -C "$REPO" symbolic-ref -d refs/remotes/origin/HEAD
+STUB_OR_BASE_SHA="$rc_trunk" rc_base_row 3 FAIL
+STUB_OR_BASE_FAIL=1 rc_base_row 4 FAIL
+STUB_OR_BASE_SHA="$rc_next" rc_base_row 5 PASS
+git -C "$REPO" update-ref -d refs/remotes/origin/side
+unset STUB_OR_BASE_SHA
 SHA="$rc_reviewed"
 rc_onto_main "$rc_main0"
 seed_ledger_ok

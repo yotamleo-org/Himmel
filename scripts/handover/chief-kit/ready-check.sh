@@ -1454,11 +1454,18 @@ else
                         | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                     | $rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                         and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not) and mine) | .head' 2>/dev/null) || item4_anc=""
-                item4_seen=$item4_anc item4_anc=""
+                item4_seen=$item4_anc item4_anc="" item4_base=""
+                if [ -n "$item4_seen" ]; then
+                    item4_base=$("$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null | cut -f2)  # swallow-ok: an unread base carries no review below
+                fi
                 while IFS= read -r item4_h; do
                     [ -n "$item4_h" ] || continue
-                    if bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" >/dev/null 2>&1; then
-                        item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                    if item4_main=$(bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" 2>/dev/null); then  # swallow-ok: rc is the answer, a refusal carries no review
+                        if [[ "$item4_base" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$item4_main" "$item4_base" 2>/dev/null; then
+                            item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                        else
+                            cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: the main commit ${item4_main:0:8} is not in the base GitHub names for this pull request (or that base could not be read, or git fetch origin is owed) - run /pr-check at this head"
+                        fi
                     else
                         cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: ${SHA:0:8} is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
                     fi
