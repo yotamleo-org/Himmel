@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the fleet runtime judges a live process, a reused pid and an exited pid from ps alone when /proc is unavailable, and never reads a failed lookup as an exited process; the wrap step's detached drain starts.
+# evidence: the fleet runtime judges a live process, a reused pid and an exited pid from ps alone when /proc is unavailable, and never reads a failed lookup as an exited process; the wrap step's detached drain starts; close-sweep.sh still does not count a live pid gone when the lookup fails or signalling it is not permitted.
 # verify: fix
 # mutate: scripts/lib/fleet_runtime.py:112
 # not-shown: stock macOS itself (BSD ps, sysctl boot identity and bash 3.2 are not exercised by this Linux run), the session scans that still refuse to prove absence off-Linux because they would need another process's environment, and the sibling suites of this macOS port that stay for the next slice
@@ -79,4 +79,34 @@ printf '#!/usr/bin/env bash\necho "drained $*" >> "%s/drain.out"\n' "$w" > "$w/d
 detach_drain "$w/drain.sh" "$w/sweep.log" || fail "the drain does not start"
 for _ in $(seq 1 50); do [ -s "$w/drain.out" ] && break; sleep 0.1; done
 grep -qx 'drained --drain' "$w/drain.out" 2>/dev/null || fail "the detached drain never ran"
+
+(
+    sweep="$root/scripts/handover/chief-kit/close-sweep.sh"
+    unset CLAUDE_SESSIONS_PROC
+    export PROC_ROOT=/proc
+    # shellcheck source=scripts/lib/proc-query.sh
+    . "$root/scripts/lib/proc-query.sh" || fail "cannot load proc-query.sh"
+    proc_has_procfs() { return 1; }
+    ! proc_has_procfs || fail "the portable path is not forced"
+    eval "$(sed -n -e '/^proc_start_time() /p' -e '/^pid_gone() {/,/^}/p' "$sweep")"
+    [ "$(type -t pid_gone)" = function ] || fail "cannot read pid_gone from close-sweep.sh"
+
+    sleep 30 & live=$!
+    trap 'kill "$live" 2>/dev/null' EXIT
+    want="$(proc_start "$live")" || fail "the helper cannot read a live pid"
+
+    ! pid_gone "$live" "$want" || fail "a live pid with its own start time is counted gone"
+    pid_gone "$live" "not-its-start" || fail "a reused pid is not counted gone"
+    ps() { return 1; }
+    ! ps || fail "the failing ps is not in place"
+    ! pid_gone "$live" "$want" || fail "a live pid is counted gone when the lookup fails"
+    sleep 0 & dead=$!; wait "$dead"
+    pid_gone "$dead" "$want" || fail "an absent pid is not counted gone when the lookup fails"
+    kill() { [ "$1" = -0 ] && [ "$2" = "$live" ] && { echo "kill: ($2) - $says" >&2; return "$rc"; }; command kill "$@"; }
+    says="Operation not permitted" rc=1
+    ! kill -0 "$live" 2>/dev/null || fail "the refusing kill is not in place"
+    ! pid_gone "$live" "$want" || fail "a live pid this user may not signal is counted gone"
+    says="No such process" rc=0
+    ! pid_gone "$live" "$want" || fail "a live pid is counted gone though signalling it succeeded"
+) || exit 1
 echo "EVIDENCE-CLAIM holds"

@@ -124,7 +124,7 @@ def boot_id():
         out = subprocess.run(['sysctl', '-n', 'kern.bootsessionuuid'], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         out = ''
-    return out or 'boot-%d' % boot_time()
+    return out.lower() or 'boot-%d' % boot_time()
 
 
 def uptime_ticks():
@@ -153,11 +153,15 @@ def parent_argv():
     return os.fsencode(_ps(os.getppid(), 'args')).split()
 
 
-def named_claude_pids(name):
-    """Pids of live `claude -n <name>` from the ps table, or None when the table cannot be read. Only the command line is
-    read here, never another process's environment, so a match is a candidate and cannot be narrowed to one doc."""
+def named_claude_pids(name, deadline):
+    """Pids of live `claude -n <name>` from the ps table, or None when the table cannot be read before the deadline. Only
+    the command line is read here, never another process's environment, so a match is a candidate and cannot be narrowed
+    to one doc."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
     try:
-        out = subprocess.run(['ps', '-axww', '-o', 'pid=,state=,args='], capture_output=True, text=True, timeout=20,
+        out = subprocess.run(['ps', '-axww', '-o', 'pid=,state=,args='], capture_output=True, text=True, timeout=min(20, left),
                              env=dict(os.environ, LC_ALL='C'))
     except (OSError, subprocess.SubprocessError):
         return None
@@ -524,7 +528,7 @@ def named_session_alive(name, doc, deadline):
     if not name:
         return False
     if not has_procfs():
-        found = named_claude_pids(name)
+        found = named_claude_pids(name, deadline)
         return found is None or bool(found)
     for path in Path('/proc').iterdir():
         if time.monotonic() >= deadline:
@@ -736,7 +740,7 @@ def session_scan(record, deadline):
     if owner['boot'] != local['boot']:
         return (None, True) if past_boot_of_matched_host(owner['boot']) else (None, False)
     if not has_procfs():
-        found = named_claude_pids(record['name'])
+        found = named_claude_pids(record['name'], deadline)
         return None, found == []
     absent = True
     for path in Path('/proc').iterdir():

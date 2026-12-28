@@ -3503,12 +3503,22 @@ class PortableProcessQueries(unittest.TestCase):
         table = ' 4242 S /opt/bin/claude -n alpha --x\n 4243 Z claude -n alpha\n 4244 S node claude -n alpha\n'
         done = subprocess.CompletedProcess([], 0, table, '')
         with mock.patch.object(self.lib.subprocess, 'run', return_value=done):
-            self.assertEqual(self.lib.named_claude_pids('alpha'), [4242])
-            self.assertEqual(self.lib.named_claude_pids('beta'), [])
+            self.assertEqual(self.lib.named_claude_pids('alpha', time.monotonic() + 5), [4242])
+            self.assertEqual(self.lib.named_claude_pids('beta', time.monotonic() + 5), [])
             self.assertTrue(self.lib.named_session_alive('alpha', '/doc', time.monotonic() + 5))
             self.assertFalse(self.lib.named_session_alive('beta', '/doc', time.monotonic() + 5))
         with mock.patch.object(self.lib.subprocess, 'run', side_effect=OSError('no ps')):
             self.assertTrue(self.lib.named_session_alive('beta', '/doc', time.monotonic() + 5))
+
+    def test_the_boot_id_is_one_the_boot_record_accepts(self):
+        done = subprocess.CompletedProcess([], 0, '1A2B3C4D-0000-4000-8000-ABCDEF012345\n', '')
+        with mock.patch.object(self.lib.subprocess, 'run', return_value=done):
+            self.assertTrue(self.lib.BOOT_ID.fullmatch(self.lib.boot_id()))
+
+    def test_without_proc_a_session_scan_with_no_time_left_starts_no_ps(self):
+        with mock.patch.object(self.lib.subprocess, 'run') as run:
+            self.assertIsNone(self.lib.named_claude_pids('alpha', time.monotonic() - 1))
+            run.assert_not_called()
 
     def test_without_proc_an_unreadable_environment_scan_never_reports_complete(self):
         record = dict(name='n', doc='/d', attempt_id='a')
