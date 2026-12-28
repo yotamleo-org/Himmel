@@ -13,8 +13,8 @@ import { SECTORS } from './sector.js';
 const MAX_NAME = 60;
 
 const load = createRequire(import.meta.url);
-const settings = load('../../../himmelctl/lib/luna-config.js') as { update: (change: (doc: Config) => void, opts: { reason: string; file: string }) => unknown };
-const { shellQuote } = load('../../../himmelctl/lib/helpers.js') as { shellQuote: (value: string) => string };
+const settings = () => load('../../../himmelctl/lib/luna-config.js') as { update: (change: (doc: Config) => void, opts: { reason: string; file: string }) => unknown };
+const shellQuote = (value: string) => (load('../../../himmelctl/lib/helpers.js') as { shellQuote: (value: string) => string }).shellQuote(value);
 
 function configPath(): string {
   return join(process.env.HOME || homedir(), '.himmel', 'config.json');
@@ -75,7 +75,7 @@ function edit(command: string, change: (areas: string[]) => string[]): string[] 
   readConfig();
   let next: string[] = [];
   try {
-    settings.update((doc) => {
+    settings().update((doc) => {
       next = change(areasOf(checked(doc)).areas);
       doc.jira = { ...doc.jira, sectorAreas: next };
     }, { reason: 'jira sector areas', file: configPath() });
