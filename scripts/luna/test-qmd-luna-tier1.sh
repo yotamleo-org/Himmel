@@ -23,6 +23,11 @@ mkdir -p "$VAULT/Clippings"
 cat > "$TMP/qmd" <<EOF
 #!/usr/bin/env bash
 echo "\$* nice=\$(nice)" >> "$CALLS"
+if [ -n "\${CHECK_REFRESH_LOCK:-}" ]; then
+    rc=0
+    flock -n "\$CHECK_REFRESH_LOCK" true || rc=\$?
+    [ "\$rc" = 1 ] || echo "overlap rc=\$rc" >> "$CALLS"
+fi
 [ -f "$TMP/fail" ] && exit 3
 [ -f "$TMP/slow" ] && sleep 2
 exit 0
@@ -160,6 +165,27 @@ echo 2147483646 > "$LOCK/pid"
 run tier1 >/dev/null
 check "a dead reindex owner does not block the tier" "$(calls | tr -d ' ')" 1
 rm -rf "$LOCK"
+
+echo "- both tiers and the daily reindex share a lock before the PID is visible"
+refresh_lock="$HOME/.claude/qmd-cadence/qmd-reindex.log.refresh.lock"
+exec 5>>"$refresh_lock"
+flock -n 5 || exit 1
+rm -f "$CALLS"
+bash "$SCRIPT" enqueue "$VAULT/Clippings/race.md" --state-dir "$STATE"
+out=$(run tier1 5>&-; run tier2 5>&-)
+check "exclusive reindex lock stops both tiers with no PID" "$(printf '%s\n' "$out" | grep -c 'daily reindex is running')" 2
+check "no qmd call inside daily refresh" "$([ -f "$CALLS" ] && echo called || echo none)" none
+check "daily lock leaves queue intact" "$(cat "$STATE/qmd-dirty-paths.queue")" "$VAULT/Clippings/race.md"
+exec 5>&-
+rm -f "$CALLS"
+CHECK_REFRESH_LOCK="$refresh_lock" run tier1 >/dev/null
+CHECK_REFRESH_LOCK="$refresh_lock" run tier2 >/dev/null
+check "both tiers run once after release" "$(calls | tr -d ' ')" 2
+check "neither tier admits a daily writer during qmd" "$(grep -c overlap "$CALLS")" 0
+rm -f "$refresh_lock"; mkdir "$refresh_lock"
+rc=0; run tier2 >/dev/null 2>&1 || rc=$?
+check "broken refresh lock stops the tier" "$rc" 2
+rmdir "$refresh_lock"
 
 echo "- a refused egress gate stops both tiers before qmd"
 rm -f "$CALLS"

@@ -376,6 +376,11 @@ printf 'collections:\n  salus:\n    path: %s\n' "$sal_dir/notes" > "$sal_dir/hom
 cat > "$sal_dir/reindex-stub.sh" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$STUB_CALLS"
+if [ -n "${CHECK_REFRESH_LOCK:-}" ]; then
+    rc=0
+    flock -s -n "$CHECK_REFRESH_LOCK" true || rc=$?
+    [ "$rc" = 1 ] || echo "overlap rc=$rc" >> "$STUB_CALLS"
+fi
 case " $* " in
     *" --index salus "*) exit "${STUB_SALUS_RC:-0}" ;;
     *" --index gmail "*) exit "${STUB_GMAIL_RC:-0}" ;;
@@ -394,8 +399,9 @@ fire_salus() {
     env -u QMD_CONFIG_DIR -u XDG_CONFIG_HOME HOME="$1" STUB_CALLS="$sal_dir/calls" \
         STUB_MAIN_RC="$2" STUB_SALUS_RC="$3" sh "$sal_dir/run.sh" >/dev/null 2>&1
 }
-got_rc=0; fire_salus "$sal_dir/home-salus" 0 0 || got_rc=$?
+got_rc=0; CHECK_REFRESH_LOCK="$sal_dir/run.log.refresh.lock" PATH="$PATH:$SCRIPT_DIR/../lib/flock-fallback" fire_salus "$sal_dir/home-salus" 0 0 || got_rc=$?
 calls_out=$(cat "$sal_dir/calls")
+assert_not_contains "daily runner excludes both daytime tiers throughout reindex" "overlap" "$calls_out"
 assert_rc "salus.yml present: runner exits 0" 0 "$got_rc"
 assert_contains "salus.yml present: the salus index is refreshed" "--index salus" "$calls_out"
 assert_contains "salus.yml present: the default index is still refreshed" "--qmd-bin" "$(grep -v -- '--index salus' <<<"$calls_out" || true)"
@@ -409,6 +415,14 @@ assert_rc "a failed salus refresh fails the runner" 6 "$got_rc"
 got_rc=0; fire_salus "$sal_dir/home-salus" 5 0 || got_rc=$?
 assert_rc "a failed default refresh keeps its rc and still tries salus" 5 "$got_rc"
 assert_contains "the default failing does not skip salus" "--index salus" "$(cat "$sal_dir/calls")"
+
+mkdir "$sal_dir/badlock"
+printf '#!/bin/sh\nexit 65\n' > "$sal_dir/badlock/flock"
+chmod +x "$sal_dir/badlock/flock"
+got_rc=0; PATH="$sal_dir/badlock:$PATH" fire_salus "$sal_dir/home-salus" 0 0 || got_rc=$?
+assert_rc "broken daily refresh lock stops the reindex" 75 "$got_rc"
+assert_contains "runner reports the lock exit" "lock call exit 65" "$(cat "$sal_dir/run.log")"
+assert_rc "no index is refreshed without the lock" 0 "$(wc -l < "$sal_dir/calls" | tr -d ' ')"
 
 echo "TEST: generated cron runner refreshes the gmail index when gmail.yml exists"
 gm_gmail_yml=$'collections:\n  gmail:\n    path: /gmail-notes\n'

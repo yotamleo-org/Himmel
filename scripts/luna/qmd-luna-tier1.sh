@@ -49,12 +49,6 @@ qmd_run() {
     if [ -n "$QMD_JS" ]; then "$QMD_BIN" "$QMD_JS" "$@"; else "$QMD_BIN" "$@"; fi
 }
 
-reindex_running() {
-    local pid
-    pid=$(cat "${QMD_CADENCE_BAT_DIR:-$HOME/.claude/qmd-cadence}/qmd-reindex.log.lock/pid" 2>/dev/null) || return 1
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
-}
-
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S.%3NZ; }
 
 watermark_field() {
@@ -87,8 +81,8 @@ write_watermark() {
     return "$wrc"
 }
 
-take_lock() {
-    local fd="$1" name="$2" rc=0
+lock_tier() {
+    local fd="$1" name="$2" rc=0 dir="${QMD_CADENCE_BAT_DIR:-$HOME/.claude/qmd-cadence}" pid
     command -v flock >/dev/null 2>&1 || { echo "ERR qmd-luna-tier1: flock is not installed" >&2; return 2; }
     if [ "$fd" = 8 ]; then
         exec 8>"$STATE_DIR/$name.lock" || { echo "ERR qmd-luna-tier1: cannot open $STATE_DIR/$name.lock" >&2; return 2; }
@@ -97,15 +91,20 @@ take_lock() {
     fi
     flock -n "$fd" || rc=$? # prim-ok: a non-blocking skip, with_lock would wait for the holder
     [ "$rc" -le 1 ] || { echo "ERR qmd-luna-tier1: cannot take $STATE_DIR/$name.lock (lock call exit $rc)" >&2; return 2; }
-    return "$rc"
+    [ "$rc" -eq 0 ] || { echo "$name: another run holds the lock"; exit 0; }
+    mkdir -p "$dir" || return 2
+    exec 6>>"$dir/qmd-reindex.log.refresh.lock" || return 2
+    flock -s -n 6 || rc=$? # prim-ok: both tiers can run, the daily writer takes this lock exclusively
+    [ "$rc" -le 1 ] || { echo "ERR $name: cannot take $dir/qmd-reindex.log.refresh.lock (lock call exit $rc)" >&2; return 2; }
+    pid=$(cat "$dir/qmd-reindex.log.lock/pid" 2>/dev/null) || pid=""
+    if [ "$rc" -eq 1 ] || { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }; then
+        echo "$name: the daily reindex is running"
+        exit 0
+    fi
 }
 
 tier1() {
-    local lrc=0
-    take_lock 9 qmd-luna-tier1 || lrc=$?
-    [ "$lrc" -ne 2 ] || return 2
-    [ "$lrc" -eq 0 ] || { echo "qmd-luna-tier1: another run holds the lock"; return 0; }
-    ! reindex_running || { echo "qmd-luna-tier1: the daily reindex is running"; return 0; }
+    lock_tier 9 qmd-luna-tier1 || return 2
 
     local t_start taken queued newer prev_wm prev_epoch rc stranded
     t_start=$(date +%s.%N)
@@ -152,16 +151,12 @@ tier1() {
 
 tier2() {
     local lrc=0
-    take_lock 8 qmd-luna-tier2 || lrc=$?
-    [ "$lrc" -ne 2 ] || return 2
-    [ "$lrc" -eq 0 ] || { echo "qmd-luna-tier2: another run holds the lock"; return 0; }
-    ! reindex_running || { echo "qmd-luna-tier2: the daily reindex is running"; return 0; }
+    lock_tier 8 qmd-luna-tier2 || return 2
     local rc=0 tmp
     local cmd=("$QMD_BIN")
     [ -z "$QMD_JS" ] || cmd+=("$QMD_JS")
     _qmd_egress_ok embed -c "$COLLECTION" || return $?
     nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" >/dev/null 2>&1 || rc=$?
-    lrc=0
     lock_watermark || lrc=$?
     [ "$lrc" -ne 2 ] || return 2
     if [ "$lrc" -eq 0 ] && [ -f "$WATERMARK" ]; then

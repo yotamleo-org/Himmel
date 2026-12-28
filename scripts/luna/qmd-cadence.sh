@@ -461,7 +461,14 @@ emit_runner() {
     printf '    echo "[fired $(date '\''+%%Y-%%m-%%d %%H:%%M:%%S'\'')]"\n'
     printf '    cd %s || exit 1\n' "$q_himmel"
     cadence_posix_worker_start "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" qmd-reindex HIMMEL-Qmd-Reindex
-    printf '    _rc=0; %s || _rc=$?\n' "$payload"
+    printf '    lock_refresh() {\n'
+    printf '        PATH="$PATH":%s/scripts/lib/flock-fallback flock -w 180 6 && return 0\n' "$q_himmel"
+    printf '        _l=$?\n'
+    printf '        if [ "$_l" = 1 ]; then echo "qmd-reindex: timed out waiting for $log.refresh.lock" >&2\n'
+    printf '        else echo "qmd-reindex: cannot take $log.refresh.lock (lock call exit $_l)" >&2; fi\n'
+    printf '        exit 75\n'
+    printf '    }\n'
+    printf '    _rc=0; ( lock_refresh; %s ) 6>>"$log.refresh.lock" || _rc=$?\n' "$payload"
     cadence_posix_worker_end "$(printf '%q' "$HIMMEL_ROOT/scripts/lib/flow-run-ledger.sh")" \
         "$(printf '%q' "$HIMMEL_ROOT/scripts/luna/cadence-alert.sh")" qmd-reindex
     printf '    if [ "$_rc" = 0 ]; then bash %q write qmd-reindex 0 ok || true; else bash %q write qmd-reindex "$_rc" failed "rc-$_rc" || true; fi\n' \
