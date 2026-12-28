@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # billed-exempt: hermetic hook-probe driver; feeds literal hook JSON to guard scripts and never starts claude, codex or a model
 # evidence: In a T3 child thread a question window and a secret card are refused and the refusal names the parent thread; a top-level thread and a fork may still ask.
+# verify: fix
 # not-shown: a live T3 window in any harness; Codex, whose hooks get no thread id from T3, so neither refusal works there yet; plan approval
 # mutate: scripts/hooks/t3-maintainer-lib.sh::elif .relationshipToParent == "subagent"
 set -u

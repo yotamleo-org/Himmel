@@ -80,7 +80,7 @@ check "old path: no marker + AskUserQuestion -> allow" allow \
 
 echo "== T3 child thread -> deny, naming the parent =="
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not on PATH"; printf '\n%d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]; exit; }
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/askq.XXXXXX")" || exit 1
+TMP="$(mktemp -d "${TMPDIR:-$HOME}/askq.XXXXXX")" || exit 1
 LOCKER=""
 trap '[ -z "$LOCKER" ] || kill "$LOCKER" 2>/dev/null; rm -rf "$TMP"' EXIT
 DB="$TMP/state.sqlite"
