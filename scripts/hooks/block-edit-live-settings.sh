@@ -2025,6 +2025,72 @@ _ansi_words_inert() {
     [ "$ok" = 1 ] && [ "$seen" = 1 ]
 }
 
+_ansi_only_pattern_ends() (
+    local LC_ALL=C m=$'\002' q="'" a b t r w rest n have=0 k=0 s=0 sg=-1 st='' next='' pat=0 piped=0 hit
+    a="\$$q" b="$m$q"
+    case "$1" in *"$m"*) return 1 ;; esac
+    r=${1//"$a"/}
+    n=$(( (${#1} - ${#r}) / 2 ))
+    t=${1//"$a"/$b}
+    st_tokenize "$t" && [ "$ST_ANSIC$ST_HEREDOC$ST_SUBST" = 000 ] || return 1
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        case "${ST_SEP[s]}" in ';' | '&&' | '||' | '|' | nl | '') ;; *) return 1 ;; esac
+        s=$((s + 1))
+    done
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_S[k]}" != "$sg" ]; then
+            piped=0 s=$sg
+            while [ "$s" -lt "${ST_S[k]}" ]; do
+                [ "$s" -lt 0 ] || [ "${ST_SEP[s]}" != '|' ] || piped=1
+                s=$((s + 1))
+            done
+            sg=${ST_S[k]} st=start next='' pat=0
+        fi
+        w=${ST_W[k]} hit=0
+        if [ -n "${ST_RO[k]}" ]; then
+            case "${ST_RO[k]}:$w" in
+                '<:'* | [0-9]'<:'* | '<<<:'* | *:/dev/null | *'>&:'[12]) ;;
+                *) return 1 ;;
+            esac
+        else
+            case "$st" in
+                start)
+                    case "$piped:$w" in
+                        *:grep | *:egrep | *:fgrep | *:rg) st=args ;;
+                        *:nice) st='nice' ;;
+                        0:git) st=git ;;
+                        0:* | 1:head | 1:tail | 1:wc | 1:cat) st=no ;;
+                        *) return 1 ;;
+                    esac ;;
+                nice) if [ "$w" = -n ]; then st=niceval; elif [ "$piped" = 0 ]; then st=no; else return 1; fi ;;
+                niceval) st=start ;;
+                git) if [ "$w" = grep ]; then st=args; else st=no; fi ;;
+                args)
+                    case "$next:$w" in
+                        pat:*) hit=1 next='' ;;
+                        val:*) next='' ;;
+                        :--pre* | :--hostname-bin* | :--op* | :-O* | :-[!-]*O*) return 1 ;;
+                        :-e | :--regexp | :-[!-]*e) next=pat pat=1 ;;
+                        :--regexp=*) hit=1 pat=1 ;;
+                        :-f) next='val' pat=1 ;;
+                        :-m | :-A | :-B | :-C | :-g | :-t | :--glob | :--iglob | :--type) next='val' ;;
+                        :-*) ;;
+                        *) if [ "$pat" = 0 ]; then hit=1 pat=1; fi ;;
+                    esac ;;
+            esac
+        fi
+        if [ -z "${ST_RO[k]}" ] && [ "$hit" = 1 ] && [ "${ST_X[k]}" = 0 ]; then
+            rest=${w%"$m"}
+            case "$rest" in
+                "$w" | *"$m"*) ;;
+                *) have=$((have + 1)) ;;
+            esac
+        fi
+        k=$((k + 1))
+    done
+    [ "$n" -gt 0 ] && [ "$have" = "$n" ]
+)
+
 _py_heredoc_body() {
     local LC_ALL=C nl=$'\n' c=$1 first rest last body delim
     local rfirst='^(python[0-9.]*)([[:space:]]+-[IBuEsSOq]+)*([[:space:]]+-)?[[:space:]]*<<[[:space:]]*(\x27([A-Za-z_][A-Za-z0-9_]*)\x27|"([A-Za-z_][A-Za-z0-9_]*)")[[:space:]]*$'
@@ -3954,15 +4020,49 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 if [ "$hd_rc" -eq 2 ]; then
                     SHFMT_NOTE=1
                 elif [ "$hd_rc" -eq 0 ]; then
-                    hd_text=$(printf '%s' "$hd_pos" | jq -r '
+                    hd_quoted=false
+                    hd_bare="<<([^-[:blank:]'\"\\\\]|(-|-?[[:blank:]]+)[^[:blank:]'\"\\\\])"
+                    [[ $cmd =~ $hd_bare ]] || hd_quoted=true
+                    hd_text=$(printf '%s' "$hd_pos" | jq --argjson quoted "$hd_quoted" -r '
+                        def body_ok: .text != null and (.text | contains("\\") | not);
+                        def plain: .opaque == null and (.via | length) == 0 and (.assigns | length) == 0;
+                        def gitsub:
+                            if .prog == "git" and .argv[0].raw == "git" and all(.argv[]; .t == "lit" and (.g | not))
+                            then .argv[1].raw else null end;
+                        def reads($f):
+                            gitsub == "commit" and ([.argv[].v] as $a
+                                | any(range($a | length); $a[.] == "-F" and $a[. + 1] == $f)
+                                    and ([$a[] | select(test("^(-[A-Za-z]*F|--fi)"))] | length) == 1);
+                        def msg_writer:
+                            .prog == "cat" and [.argv[].raw] == ["cat"] and (.redirs | length) == 2
+                            and any(.redirs[]; .hdoc and body_ok)
+                            and any(.redirs[]; .op == ">" and .fd == null and .w.t == "lit" and (.w.g | not)
+                                and (.w.v | test("\\.(txt|md|msg)$"))
+                                and (.w.v | test("(^|/)\\.git/|^/(dev|proc)/") | not));
+                        def beside:
+                            (.redirs | length) == 0
+                            and (((.prog == "cd" or .prog == "chmod") and .argv[0].raw == .prog)
+                                or ((gitsub | IN("add", "commit", "log", "rev-parse", "status"))
+                                    and all(.argv[]; .v | startswith("--ou") | not)));
+                        def commit_message:
+                            . as $all
+                            | [.[] | select(any(.redirs[]?; .hdoc == true))] as $h
+                            | $quoted and ($h | length) == 1 and all(.[]; plain)
+                                and ($h[0]
+                                    | if gitsub == "commit"
+                                        then reads("-") and (.redirs | length) == 1 and (.redirs[0] | body_ok and .fd == null)
+                                        elif msg_writer then (.redirs[] | select(.hdoc != true) | .w.v) as $f
+                                            | any($all[]; reads($f))
+                                        else false end)
+                                and all(.[]; any(.redirs[]?; .hdoc == true) or beside);
                         if length > 0
-                            and all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and .opaque == null
-                                and (.via | length) == 0 and (.assigns | length) == 0
-                                and all(.redirs[]?;
-                                    if .hdoc == true then .text != null and (.text | contains("\\") | not)
-                                    else (.op == ">" or .op == ">>") and .w.t == "lit"
-                                        and (.w.raw | test("^/(dev|proc)/") | not) end))
-                            and any(.[]; any(.redirs[]?; .hdoc == true))
+                            and ((all(.[]; ((.prog == "cat" and .argv[0].raw == "cat") or (.prog == "tee" and .argv[0].raw == "tee")) and plain
+                                    and all(.redirs[]?;
+                                        if .hdoc == true then body_ok
+                                        else (.op == ">" or .op == ">>") and .w.t == "lit"
+                                            and (.w.raw | test("^/(dev|proc)/") | not) end))
+                                  and any(.[]; any(.redirs[]?; .hdoc == true)))
+                                or commit_message)
                         then [.[] | ([.argv[].raw]
                             + [.redirs[] | select(.hdoc != true) | ((.fd // "") | tostring) + .op + " " + (.w.raw // "")])
                             | join(" ")] | join(" ; ")
@@ -4393,6 +4493,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                     elif [ "$TOK_ANSIC" = 1 ] && [ "$cmd_j" = "$cmd" ] \
                         && ! _ansi_in_param_brace "$cmd" && _tok_no_shell_ok \
                         && _ansi_words_inert "$cmd_j"; then
+                        :
+                    elif [ "$TOK" = 1 ] && [ "$cmd_j" = "$cmd" ] \
+                        && ! _ansi_in_param_brace "$cmd" \
+                        && _ansi_only_pattern_ends "$cmd"; then
                         :
                     else
                         ansi_c=1; mentions_settings=1
