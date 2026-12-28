@@ -221,7 +221,7 @@ rc_real=$?
 HOME="$HOMEX" env -u RETRIEVAL_EVAL_QMD_CMD -u HIMMEL_OPENROUTER_OK python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-noor" --arms vec-rerank --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/noor.txt" 2>&1
 eq "a paid qmd arm without HIMMEL_OPENROUTER_OK is refused before any call" "2 1 0" "$? $(grep -c 'HIMMEL_OPENROUTER_OK' "$W/noor.txt") $([ -e "$W/out-noor/results.jsonl" ] && echo 1 || echo 0)"
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"route","arguments":{"query":"queue lock"}}}' \
-    | env -u RETRIEVAL_EVAL_QMD_CMD -u HIMMEL_OPENROUTER_OK python3 -I "$AB" route-server --kind vec-rerank --repo "$R" > "$W/noor-route.txt" 2>&1
+    | env -u RETRIEVAL_EVAL_QMD_CMD -u HIMMEL_OPENROUTER_OK QMD_URL=http://127.0.0.1:9 HOME="$HOMEX" python3 -I "$AB" route-server --kind vec-rerank --repo "$R" > "$W/noor-route.txt" 2>&1
 eq "the route tool sends no paid qmd query on one of the two confirmations" "1 True" "$(grep -c 'HIMMEL_OPENROUTER_OK' "$W/noor-route.txt") $(python3 -I -c 'import json,sys; m = json.loads(open(sys.argv[1]).read().splitlines()[-1]); print(m["id"] == 1 and m["result"]["isError"])' "$W/noor-route.txt")"
 eq "the four realistic arms are accepted and the run completes" "0" "$rc_real"
 rt() { awk -F'\t' -v a="$1" -v c="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $1==a{print $h[c]}' "$W/out-real/table.tsv"; }

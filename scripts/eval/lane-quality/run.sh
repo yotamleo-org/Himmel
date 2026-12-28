@@ -26,6 +26,7 @@ Usage:
   run.sh table <run-dir>...
   run.sh pair <run-dir-a> <run-dir-b>   (one task set on two base commits: one paired row per task)
   run.sh calibration <run-dir>... [--judge2-model <model>] [--judge2-effort <level>]
+             [--auto-graders] [--subject <model>]...
              [--judge2-lane <lane>] [--judge1-model <model>] [--judge1-effort <level>]
              [--judge1-lane <lane>] [--tiebreak-model <model>] [--tiebreak-effort <level>]
              [--tiebreak-lane <lane>] [--sample <file>] [--cap-factor <f>]

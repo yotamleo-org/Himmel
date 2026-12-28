@@ -204,6 +204,9 @@ printf '%s' "$(cat "$tmpdir/gh.json" | sed 's#repos/x/evil#repos/o/r#g')" > "$tm
 out4="$(REPO_SCAN_GH_FIXTURE="$tmpdir/gh-cli.json" node "$LIB" o/r 2>/dev/null)"
 assert "CLI flagged repo -> exit 0 (advisory)" 0 "$?"
 grep -q '"kind": *"prompt-injection"' <<<"$out4" && r=yes || r=no; assert "CLI prints findings JSON" yes "$r"
+linked="$(REPO_SCAN_GH_FIXTURE="$tmpdir/gh-cli.json" node --preserve-symlinks-main "$tmpdir/scan-link.mjs" o/r 2>/dev/null)"
+assert "CLI through a preserved link exits 0" 0 "$?"
+grep -q '"kind": *"prompt-injection"' <<<"$linked" && r=yes || r=no; assert "preserved link prints findings JSON" yes "$r"
 
 echo "Test 5: luna-ingest Phase 1.6 wiring"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"

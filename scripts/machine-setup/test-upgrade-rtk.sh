@@ -315,7 +315,7 @@ fi
 reset_fixture
 rm -f "$TMP_ROOT/sudo-invoked"
 out=$(env PATH="$BIN_DIR:$PATH" RTK_UPGRADE_PLATFORM=linux RTK_BIN_OWNER=dpkg RTK_APT_TARGET="$RTK_FIXTURE" \
-      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM=0000 \
+      RTK_INSTALL_DIR="$INSTALL_DIR" RTK_LATEST_TAG=v0.44.0 DEB_SUM="$(printf '%064d' 0)" \
       bash "$UPGRADE" 2>&1); rc=$?
 assert_rc "dpkg branch, .deb not matching checksums.txt -> rc 4" 4 "$rc"
 if [ ! -e "$TMP_ROOT/sudo-invoked" ]; then

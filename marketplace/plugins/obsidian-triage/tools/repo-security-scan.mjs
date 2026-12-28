@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TOOLS_DIR = dirname(fileURLToPath(import.meta.url));
+const MODULE_PATH = realpathSync(fileURLToPath(import.meta.url));
+const TOOLS_DIR = dirname(MODULE_PATH);
 const SCREENER = join(TOOLS_DIR, "harvest-clip-body-batch.py");
 
 const MAX_FILES = 12;
@@ -227,7 +228,7 @@ export function makeGhFn({ fixture = process.env.REPO_SCAN_GH_FIXTURE } = {}) {
   };
 }
 
-if (process.argv[1] && existsSync(process.argv[1]) && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+if (process.argv[1] && existsSync(process.argv[1]) && MODULE_PATH === realpathSync(process.argv[1])) {
   const target = process.argv[2];
   if (!target || !REPO_RE.test(target)) {
     console.error("Usage: repo-security-scan.mjs <owner>/<repo>");
