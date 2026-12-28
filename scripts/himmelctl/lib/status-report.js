@@ -8,7 +8,12 @@ const stateLib = require('./state.js');
 const probesLib = require('./probes.js');
 const lunaConfig = require('./luna-config.js');
 const adopterProfileLib = require('./adopter-profile.js');
-const { which } = require('./helpers.js');
+const { which, optInFlags } = require('./helpers.js');
+
+const OPT_IN_ITEM_FLAGS = {
+  'qmd-binary': '--with-qmd', 'qmd-index': '--with-qmd', 'qmd-himmel-collection': '--with-qmd', 'qmd-daemon': '--with-qmd',
+  'jira-cli-dist-build': '--with-jira',
+};
 
 function repoRoot() {
   return process.env.HIMMELCTL_REPO_ROOT || path.resolve(__dirname, '..', '..', '..');
@@ -249,6 +254,16 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       severity = 'n/a';
       detail = `${probe.detail} — optional for a starter install (install bun, then re-run himmelctl ensure, to set up qmd search)`;
     }
+    if (item.id === 'wiring-statusline' && probe.ownStatusLine) {
+      severity = 'n/a';
+      detail = `${probe.detail} — your own status line, left alone`;
+    }
+    const optIn = OPT_IN_ITEM_FLAGS[item.id];
+    if (optIn && scope === 'project' && severity !== 'green' && severity !== 'n/a'
+        && !optInFlags(answers, { repoRoot: repoRoot(), scope }).includes(optIn)) {
+      severity = 'n/a';
+      detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
+    }
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';
       else if (severity === 'red') severity = 'degraded';
@@ -276,4 +291,18 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
   return { schemaVersion: 1, target: targetKey, items: results, summary };
 }
 
-module.exports = { statusReport, expandHome, launchGuardVerdict, projectRows };
+function installedProjectsReport({ manifest, answers, itemIds, projects }) {
+  probesLib.setLegacyUserSettings(false);
+  const report = statusReport({ manifest, scope: 'project', targetPath: repoRoot(), answers, itemIds: [] });
+  for (const project of projects) {
+    if (!fs.existsSync(project.path)) continue;
+    const ids = project.items.filter((id) => !itemIds || itemIds.includes(id));
+    const one = statusReport({ manifest, scope: 'project', targetPath: project.path, answers, itemIds: ids });
+    report.items.push(...one.items.map((row) => Object.assign(row, { project: project.path })));
+    for (const key of Object.keys(report.summary)) report.summary[key] += one.summary[key];
+  }
+  return report;
+}
+
+module.exports = {
+  installedProjectsReport, statusReport, expandHome, launchGuardVerdict, projectRows };

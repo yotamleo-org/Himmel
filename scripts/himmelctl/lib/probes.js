@@ -213,6 +213,8 @@ const STATUSLINE_GUARDED_RE = /^\[ -f "([^"]+)" \] && exec (\S+) "([^"]+)" \|\| 
 
 const HIMMEL_STATUSLINE_RE = /[\\/](marketplace[\\/]plugins[\\/]claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline[\\/]bin[\\/]statusline|where-are-we[\\/]statusline)\.sh)$/;
 
+const ANY_HIMMEL_STATUSLINE_RE = /claude-hud[\\/]dist[\\/]index\.js|scripts[\\/](statusline|where-are-we)[\\/]/;
+
 function isOtherHimmelStatusLine(script, ctx) {
   if (!HIMMEL_STATUSLINE_RE.test(script)) return false;
   const current = path.join(ctx.repoRoot, 'marketplace', 'plugins', 'claude-hud', 'dist', 'index.js');
@@ -618,7 +620,10 @@ function probeSettingsKey(item, ctx) {
     const where = layerFor(keys[0]).path;
     if (item.probe.verifyScript) {
       const problem = verifyStatusLineCommand(getVal(item.probe.key), ctx);
-      if (problem) return { actual: 'degraded', detail: `${where}: ${problem}` };
+      if (problem) {
+        const ownStatusLine = !ANY_HIMMEL_STATUSLINE_RE.test(String(getVal(item.probe.key)));
+        return { actual: 'degraded', detail: `${where}: ${problem}`, ownStatusLine };
+      }
     }
     if (item.probe.verifyPluginSet) {
       const merged = {};

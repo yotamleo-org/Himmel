@@ -3951,11 +3951,15 @@ async function cmdStatus(args) {
   const scope = cachedAnswers.scope;
   const baseTargetPath = scope === 'user' ? repoRoot() : path.resolve(process.cwd());
 
-  const report = statusReportLib.statusReport({
-    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items,
-  });
   const here = path.resolve(process.cwd());
-  report.givenScope = stateLib.listTargets({ forDir: here }).length > 0;
+  const givenHere = stateLib.listTargets({ forDir: here }).length > 0;
+  const judgeInstalls = scope === 'project' && !cachedAnswers.devOverlay && !givenHere
+    && projectTargetIsHimmelCheckout() && !stateLib.load().targets[here];
+
+  const report = judgeInstalls
+    ? statusReportLib.installedProjectsReport({ manifest, answers: cachedAnswers, itemIds: args.items, projects: stateLib.listTargets() })
+    : statusReportLib.statusReport({ manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items });
+  report.givenScope = givenHere;
 
   if (args.json) {
     process.stdout.write(JSON.stringify(report) + '\n');
@@ -3967,7 +3971,7 @@ async function cmdStatus(args) {
     const byGroup = groupOrder[a.severity] - groupOrder[b.severity];
     return byGroup !== 0 ? byGroup : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
-  for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.detail}`);
+  for (const r of printed) console.log(`${r.severity}  ${r.id}  ${r.project ? `${r.project}: ` : ''}${r.detail}`);
   if (!report.givenScope) console.log(`not a given scope: ${here}`);
   const notSetUp = report.items.filter((r) => r.desired === true && r.severity === 'n/a').length;
   console.log(`${report.summary.red} red, ${report.summary.degraded} degraded, ${report.summary.green} green, ${report.summary.na} n/a${notSetUp > 0 ? ` (${notSetUp} of them desired but not set up: see the n/a rows above)` : ''}`);
