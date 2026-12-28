@@ -8,7 +8,7 @@ FAILS=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1"; FAILS=$((FAILS + 1)); }
 
-WS="$(mktemp -d -t graphify-seed-config.XXXXXX)"
+WS="$(mktemp -d -t graphify-seed-config.XXXXXX)" || exit 1
 export HIMMEL_ROUTE_LEDGER="$WS/route-ledger.jsonl"
 trap 'rm -rf "$WS"' EXIT
 

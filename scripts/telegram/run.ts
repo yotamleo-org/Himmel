@@ -353,7 +353,7 @@ export function detectContentFilter(output: string): boolean { return FILTER_SEN
 
 export { killTree };
 
-export type RunObserver = { onSpawn?: (pid: number) => void; onChunk?: (chunk: string) => void };
+export type RunObserver = { cancelReason?: () => string | undefined; onSpawn?: (pid: number) => void; onChunk?: (chunk: string) => void };
 
 async function drain(stream: ReadableStream<Uint8Array>, onChunk?: (s: string) => void): Promise<string> {
   const decoder = new TextDecoder();
@@ -435,6 +435,8 @@ export type BridgeSpawn = { session: string; chat: number | null; routed: boolea
 export async function runSession(prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: RunObserver, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn): Promise<{ code: number; capped: boolean; blocked: boolean; timedOut: boolean; pid: number; tail?: string; bridgeSpawn?: BridgeSpawn }> {
   const caller = callerModel(modelOverride);
   const route = await askRoute(caller);
+  const cancelled = observe?.cancelReason?.();
+  if (cancelled) return { code: 0, capped: false, blocked: false, timedOut: false, pid: 0, tail: cancelled, bridgeSpawn };
   if (!caller && !route) {
     process.stderr.write(`${NO_MODEL}\n`);
     return { code: 1, capped: false, blocked: false, timedOut: false, pid: 0, tail: NO_MODEL, bridgeSpawn };

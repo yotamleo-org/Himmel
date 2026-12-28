@@ -7,7 +7,7 @@ set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $(printf '%s' "$1" | tr '\n' ' ')"; exit 1; }
 
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE HIMMEL_LANE_POLICY_PATH
 w="$(mktemp -d "${HOME:?}/ev-11708.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
 

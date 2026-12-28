@@ -469,6 +469,13 @@ test("runSession writes the launch record and passes --session-id to claude", as
   process.env.STUB_ARGV_OUT = argvOut;
   try {
     const { runSession } = await import("./run");
+    const before = existsSync(ASKS) ? asks().length : 0;
+    const stopped = await runSession("hello", dir, undefined, undefined, undefined, undefined, {
+      cancelReason: () => existsSync(ASKS) && asks().length > before ? "stopped by operator" : undefined,
+    });
+    expect(stopped.pid).toBe(0);
+    expect(existsSync(argvOut)).toBe(false);
+    expect(existsSync(join(cache, "launch-logs"))).toBe(false);
     const r = await runSession("hello", dir);
     expect(r.code).toBe(0);
     const argv = readFileSync(argvOut, "utf8").split("\n");

@@ -188,6 +188,36 @@ test("operator stop landing during pre-spawn setup also drops lines queued since
   expect((await peekPending(r, "ACME-7")).count).toBe(0);
 });
 
+test("a stop during routing settles the session before launch", async () => {
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
+  await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+  let reason: string | undefined;
+  await makeRunFn(r, "/repo", async (...args) => {
+    appendFileSync(join(sd, "stop"), "42");
+    reason = args[6]?.cancelReason?.();
+    return { code: 0, capped: false, pid: 0 };
+  }, 5000)("ACME-7");
+  expect(reason).toBe("stopped by operator");
+  expect((await peekPending(r, "ACME-7")).count).toBe(0);
+});
+
+test("a lock during routing leaves the message queued", async () => {
+  const r = root(); const sd = sessionDir(r, "ACME-7");
+  await ensureSession(r, "ACME-7");
+  await writeMeta(r, "ACME-7", freshMeta(-50));
+  await appendLine(join(sd, "inbox.jsonl"), JSON.stringify({ text: "go", operator: true }));
+  let reason: string | undefined;
+  await makeRunFn(r, "/repo", async (...args) => {
+    writeFileSync(join(r, "lockdown"), "locked\n");
+    reason = args[6]?.cancelReason?.();
+    return { code: 0, capped: false, pid: 0 };
+  }, 5000)("ACME-7");
+  expect(reason).toBe("locked, reset at the station");
+  expect((await peekPending(r, "ACME-7")).count).toBe(1);
+});
+
 test("operator stop on an already-failed ticket session is consumed and cannot eat the retry", async () => {
   const r = root(); const sd = sessionDir(r, "ACME-7");
   await ensureSession(r, "ACME-7");
