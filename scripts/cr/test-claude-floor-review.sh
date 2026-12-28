@@ -174,25 +174,31 @@ writer() {
     ( cd "$R" && bash "$REPO/scripts/cr/ledger-append.sh" lineage --branch feat/acme-9-x --kind-of model \
         --family "$1" --model "$2" --source "t3:$2" --actor launcher ) >/dev/null 2>&1 || bad "lineage row $1 $2 did not append"
 }
-mk_repo 8c; writer openai gpt-6.2-sol; row codex unavailable quota
+mk_repo 8h; writer openai gpt-6.2-sol; row codex unavailable quota
 set_policy 0 claude-only
 run_sut
-check "8c requirement off, a gpt writer and codex out -> the stand-in runs" 0 "$RC"
-mk_repo 8d; writer anthropic claude-opus-5-5; row codex unavailable quota; row claude ok; row coderabbit ok
+check "8h requirement off, a gpt writer and codex out -> the stand-in runs" 0 "$RC"
+mk_repo 8i; writer anthropic claude-opus-5-5; row codex unavailable quota; row claude ok; row coderabbit ok
 run_sut
-check "8d requirement off, a claude writer beside a CodeRabbit ok row -> the stand-in runs" 0 "$RC"
-mk_repo 8e; writer anthropic claude-opus-5-5; row claude ok
+check "8i requirement off, a claude writer beside a CodeRabbit ok row -> the stand-in runs" 0 "$RC"
+mk_repo 8j; writer anthropic claude-opus-5-5; row claude ok
 run_sut
-check "8e requirement off, a Claude-only install -> exit 3" 3 "$RC"
-check "8e claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
-mk_repo 8f; writer openai gpt-6.2-sol; row codex unavailable quota
+check "8j requirement off, a Claude-only install -> exit 3" 3 "$RC"
+check "8j claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+mk_repo 8k; writer openai gpt-6.2-sol; row codex unavailable quota
 jq -n '{version:1,policy:{CR_FLOOR_FALLBACK:"claude-only",CR_IMPL_FAMILY_SINCE:"2020-01-01"}}' > "$HOME/.himmel/config.json"
 run_sut
-check "8f requirement off with the date set -> exit 3" 3 "$RC"
+check "8k requirement off with the date set -> exit 3" 3 "$RC"
 set_policy 1 claude-only
-mk_repo 8g; row coderabbit ok; row codex unavailable quota
+mk_repo 8l; row coderabbit ok; row codex unavailable quota
 run_sut
-check "8g a CodeRabbit ok row does not keep the stand-in back" 0 "$RC"
+check "8l a CodeRabbit ok row does not keep the stand-in back" 0 "$RC"
+mk_repo 8m; row codex ok; row codex unavailable record-failed; row codex unavailable quota
+run_sut
+check "8m a withdrawn review then codex out -> the stand-in runs" 0 "$RC"
+mk_repo 8n; row codex ok; row codex unavailable quota
+run_sut
+check "8n a standing review then codex out -> exit 3" 3 "$RC"
 mk_repo 8c; row codex unavailable quota
 set_policy 1 off
 CR_FLOOR_FALLBACK=claude-only run_sut

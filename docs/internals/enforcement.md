@@ -1500,15 +1500,18 @@ Spec: `scripts/cr/test-ledger-amend-auth.sh`, plus the authenticated-adjudicatio
 By default (`CR_IMPL_FAMILY_SINCE` unset) both the review gate
 (`clear-review-marker.sh`) and the merge gate (`review-merge-gate.sh`) read the
 recorded writer: the verified signed lineage rows and the older
-`cr-impl-family/<branch>` record. Where Claude wrote anything, alone or beside
+`cr-impl-family/<branch>` record. They do so on a branch with a signed writer
+row, where that record only adds a writer; on a branch with the record alone the
+review gate keeps its earlier check and the merge gate asks nothing. Where Claude wrote anything, alone or beside
 another family, there must be one answered review at the reviewed head from a
 family that is not Claude (on a mixed branch the judge's reading is the Claude
 one; the gates do not look for its paper). Where Claude did not write, every
 writer family needs a reader of another family (`writerReview` in
 `scripts/lib/model-family.cjs`). The reviewer's family is its
 `responding_model`, else its slug; CodeRabbit names no model and does not count,
-nor do floor rows and `codex-adv`; a review withdrawn by `record-failed` does
-not count. Three things excuse an unread writer family: a declared single
+nor do `codex-floor`, `gemini-floor` and `codex-adv` rows; a `claude-floor` row
+counts only with its verified artifact at that head; a review withdrawn by
+`record-failed` does not count. Three things excuse an unread writer family: a declared single
 family; a Claude-only install (`CR_REQUIRE_CROSS_MODEL` off, only Claude wrote,
 no other family answered or failed at the head); and the accepted Claude floor
 (`CR_FLOOR_FALLBACK=claude-only`, a verified floor artifact, and every

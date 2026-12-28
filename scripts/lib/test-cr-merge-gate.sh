@@ -1087,7 +1087,6 @@ rg G-key-unset-legacy-holds 1
 has "$TMP/out-G-key-unset-legacy-holds" '^HOLD: codex \(hard\) is unavailable' "G key unset: codex holds as today"
 hasnt "$TMP/out-G-key-unset-legacy-holds" 'cross-family' "G key unset: no family text"
 unset CRITICS_JSON GH_STUB_MODE
-cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"best-effort"},{"slug":"gemini","model":"gemini-4-carbon","provider":"test","mode":"best-effort"},{"slug":"claude","model":"claude-opus-5-5","provider":"test","mode":"best-effort"},{"slug":"std","model":"m","provider":"test","mode":"hard"}]}'
 export CRITICS_JSON="$TMP/w.json" GH_STUB_MODE=clean
 W_HOLD='^HOLD: writer family'
 w_case() {
@@ -1142,6 +1141,8 @@ has "$TMP/out-Wf3-two-writers-claude-only-holds" "$W_HOLD 'anthropic' .*run /pr-
 led "$W_CODEX" '{"kind":"lineage","branch":"feat/x","kind_of":"model","family":"openai","model":"gpt-6.2-sol","source":"t3:forged","actor":"launcher","lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"}'
 rg Wh-unsigned-row-holds 1
 has "$TMP/out-Wh-unsigned-row-holds" 'signature does not verify: source=t3:forged model=gpt-6.2-sol' "Wh the hold names the row"
+led "$W_CODEX" '{"kind": "lineage", "branch": "feat/x", "kind_of": "model", "family": "openai", "model": "gpt-6.2-sol", "source": "t3:spaced", "actor": "launcher", "lineage_mac": "0000000000000000000000000000000000000000000000000000000000000000"}'
+rg Wh2-spaced-row-is-read 1
 mkdir -p "$TMP/repo/.git/cr-impl-family/feat"; printf 'gpt\n' > "$TMP/repo/.git/cr-impl-family/feat/x"
 w_case gemini-4-neon "$W_CODEX"
 rg Wk-record-file-adds-a-writer-holds 1
@@ -1224,6 +1225,23 @@ w_case gpt-6.2-sol "$W_FLOOR" "$W_SPENT" "$W_FIND"
 rg Wg5-open-floor-finding-holds 1
 w_case gpt-6.2-sol "$W_SPENT"
 rg Wg6-no-floor-row-holds 1
+GH_STUB_HEAD=$MF_T; mf_record "$MF_R"
+w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
+rg Wg8-carried-stand-in-go 0
+mv "$w_art" "$w_art.kept"
+w_tip="$TMP/repo/.git/cr-floor/$MF_T.json"
+w_tbase=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_T")
+w_thash=$(git -C "$TMP/repo" diff --no-color --no-ext-diff "$w_tbase...$MF_T" | git -C "$TMP/repo" hash-object --stdin)
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
+  "$MF_T" "$w_tbase" "$w_thash" > "$w_tip"
+if (cd "$TMP/repo" && node "$SCRIPT_DIR/../cr/claude-floor.mjs" sign "$w_tip" "$TMP/floor-row.json" > "$w_tip.signed"); then
+  mv "$w_tip.signed" "$w_tip"
+else
+  fail=$((fail+1)); echo "FAIL tip floor artifact sign"
+fi
+rg Wg9-artifact-of-another-head-holds 1
+rm -f "$w_tip"; mv "$w_art.kept" "$w_art"
+GH_STUB_HEAD=$MF_R
 w_case "" "$W_FLOOR" "$W_SPENT"
 rg Wg7-no-writer-row-stand-in-holds 1
 has "$TMP/out-Wg7-no-writer-row-stand-in-holds" '^HOLD: codex \(hard\) is unavailable' "Wg7 codex holds as today"

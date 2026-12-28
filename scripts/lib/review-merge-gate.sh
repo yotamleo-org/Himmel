@@ -268,6 +268,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
+    if (slug === "claude-floor" && rows.length) out.push("@floor-head\t" + head);
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
@@ -432,13 +433,13 @@ _crg_policy() {
 _crg_writer() {
     local owner="$1" name="$2" num="$3" head="$4" mode="$5" common ledger grc=0 branch out line writers missing standin readers way broken=""
     local _CRG_CARRY="" _CRG_WRITER_BRANCH="" _CRG_REQUIRE_CROSS=1 _CRG_FALLBACK="" _CRG_FLOOR_READ=0 _CRG_EMPTY_PANEL="$6"
-    local policy states carry h
+    local policy states h
     _CRG_WRITER_HOLD=""; _CRG_STANDIN=""
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
     ledger="$common/cr-critic-scores.jsonl"
     if [ "$mode" = writer ]; then
         [ -e "$ledger" ] || return 0
-        grep -q '"kind":"lineage"' "$ledger" 2>/dev/null || grc=$?
+        grep -qE '"kind"[[:space:]]*:[[:space:]]*"lineage"' "$ledger" 2>/dev/null || grc=$?
         [ "$grc" -ne 1 ] || return 0
     fi
     branch=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName 2>/dev/null </dev/null) \
@@ -454,12 +455,8 @@ _crg_writer() {
     if [ "$_CRG_FALLBACK" = claude-only ]; then
         states=$(_crg_critic_states "$head" claude-floor) || states=""
         if printf '%s\n' "$states" | awk -F'\t' '$1 == "claude-floor" && $2 == "pass" { f = 1 } END { exit !f }'; then
-            carry=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')
-            for h in "$head" $carry; do
-                bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$h" --family claude >/dev/null 2>&1 </dev/null || continue
-                _CRG_FLOOR_READ=1
-                break
-            done
+            h=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@floor-head" { print $2; exit }')
+            bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$h" --family claude >/dev/null 2>&1 </dev/null && _CRG_FLOOR_READ=1
         fi
     fi
     _CRG_WRITER_BRANCH="$branch"

@@ -93,7 +93,7 @@ ledger="${CR_LEDGER:-$git_dir/cr-critic-scores.jsonl}"
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh" || die "cannot load scripts/lib/load-dotenv.sh" 1
 if ! declare -F load_policy >/dev/null 2>&1 \
     || ! load_policy --root "$(_load_dotenv_primary_for "$REPO_ROOT")" CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK CR_IMPL_FAMILY_SINCE; then
-    die "could not read CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK from ~/.himmel/config.json or .env" 3
+    die "could not read CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK/CR_IMPL_FAMILY_SINCE from ~/.himmel/config.json or .env" 3
 fi
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
 sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
@@ -126,11 +126,15 @@ unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" 
       const writer = mf.writerReview({ rows, branch: e.BRANCH, head: e.FULL_SHA, recordFile: e.RECORD, avail, requireCross: false });
       if (!writer.applies || !writer.missing.length) { console.log("NOT-ASKED"); process.exit(0); }
   }
-  const crossOk = avail.some((o) => {
+  const cross = new Set();
+  for (const o of avail) {
       const m = (typeof o.model === "string" ? o.model : "").trim().toLowerCase();
-      return m && !["claude", "claude-floor", "codex-adv", "coderabbit"].includes(m) && String(o.status).trim().toLowerCase() === "ok";
-  });
-  if (crossOk) { console.log("NOT-NEEDED a non-Claude critic already responded at this head"); process.exit(0); }
+      if (!m || ["claude", "claude-floor", "codex-adv", "coderabbit"].includes(m)) continue;
+      const status = String(o.status).trim().toLowerCase();
+      if (status === "ok") cross.add(m);
+      else if (status === "unavailable" && String(o.reason).trim().toLowerCase() === "record-failed") cross.delete(m);
+  }
+  if (cross.size) { console.log("NOT-NEEDED a non-Claude critic already responded at this head"); process.exit(0); }
   let empty = false;
   try { const p = JSON.parse(fs.readFileSync(e.CRITICS, "utf8")).panel; empty = Array.isArray(p) && p.length === 0; } catch (_) {}
   const { out, bad } = mf.lanesOut(avail, empty);
