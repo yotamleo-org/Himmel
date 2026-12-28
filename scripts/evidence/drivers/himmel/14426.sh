@@ -67,7 +67,12 @@ changed=(
     scripts/lib/test-ticket-status.sh
     scripts/vm/test-try-install.sh
 )
-tree="$(lint "${changed[@]}")"
+for f in "${changed[@]}"; do
+    [ -f "$f" ] || bad="$bad missing-${f##*/}"
+done
+tree="$(lint "${changed[@]}")"; tree_rc=$?
+[ "$tree_rc" -le 1 ] || bad="$bad changed-exit-$tree_rc"
+grep -q '^shell-lint: ' <<< "$tree" || bad="$bad changed-unfinished"
 found="$(grep -c 'copied-program' <<< "$tree")"
 echo "changed test files read: ${#changed[@]}, copied-program findings: $found"
 [ "$found" -eq 0 ] || bad="$bad changed-files-$found"
