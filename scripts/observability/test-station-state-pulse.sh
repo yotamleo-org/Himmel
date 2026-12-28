@@ -750,6 +750,12 @@ check "35 a finding that was not delivered does not use up the day" "$rc:$([ -e 
 limit="$(sed -n 's/^RUN_LIMIT=.*:-\([0-9]*\)}"$/\1/p' "$SCRIPT")"
 check "35 the daily checks end inside the service timeout" "$([ "${limit:-9999}" -lt "${unit_to:-0}" ] && echo yes || echo no)" yes
 
+fresh; PULSE_DRIFT='' PULSE_PR_OWNERS='' HIMMEL_JIRA_MIRROR="$W/nocopy" run_pulse
+check "53 with no Jira copy and no T3 store the daily checks are no failure" "$rc" 0
+contains "53 the drift check says why it was skipped" "$(cat "$H/ticket_drift.json" 2>/dev/null)" "skipped:no-copy"
+contains "53 and so does the owner check" "$(cat "$H/pr_owners.json" 2>/dev/null)" "skipped:no-t3-store"
+lacks "53 and nothing is sent" "$calls" "alert fail"
+
 mkdir -p "$W/rbin" "$W/ghroot" "$W/t3" "$HOME/.himmel/state/cp"; : > "$W/ghroot/.env"; : > "$W/remote"
 cat > "$W/rbin/gh" <<'EOF'
 #!/usr/bin/env bash

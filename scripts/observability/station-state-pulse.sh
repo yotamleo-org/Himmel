@@ -369,9 +369,11 @@ step_branch_list() {
     step_run branch_list 60 "${list[@]}" collect --background --repo "$repo"
 }
 
+jira_copy_dir() { (. "$HERE/../lib/jira-project.sh" && cd "$1" && jira_mirror_dir 2>/dev/null); }
+
 jira_copy_age() {
-    local repo="$1" dir at
-    dir="$(. "$HERE/../lib/jira-project.sh" && cd "$repo" && jira_mirror_dir 2>/dev/null)"
+    local dir at
+    dir="$(jira_copy_dir "$1")"
     at="$(jq -r '.lastSync | sub("\\.[0-9]+"; "") | fromdateiso8601' "$dir/.cursor.json" 2>/dev/null)"
     case "$at" in ''|*[!0-9]*) echo "Jira copy: age unknown" ;; *) echo "Jira copy: $((($(date +%s) - at) / 3600)) h old" ;; esac
 }
@@ -433,6 +435,7 @@ step_ticket_drift() {
     drift=(bash "$repo/scripts/handover/chief-kit/status-drift.sh")
     [ -z "${PULSE_DRIFT:-}" ] || drift=("$PULSE_DRIFT")
     daily_due "$id" || return 0
+    if [ -z "${PULSE_DRIFT:-}" ] && [ ! -f "$(jira_copy_dir "$repo")/.cursor.json" ]; then step_skip "$id" "no-copy"; return 0; fi
     daily_fits "$id" "$secs" || return 0
     file="$(drift_file "$repo")" || { daily_unknown "$id" "no folder to save the list in"; return 0; }
     out="$("$TO" "$secs" "${drift[@]}" 2>>"$LOG" </dev/null)"; rc=$?
@@ -455,6 +458,7 @@ step_pr_owners() {
     owners=(bash "$repo/scripts/handover/chief-kit/pr-owner-check.sh" --repo "$repo")
     [ -z "${PULSE_PR_OWNERS:-}" ] || owners=("$PULSE_PR_OWNERS")
     daily_due "$id" || return 0
+    if [ -z "${PULSE_PR_OWNERS:-}" ] && [ ! -f "${T3_USERDATA:-${T3CODE_HOME:-${HOME:-}/.t3}/userdata}/statev2.sqlite" ]; then step_skip "$id" "no-t3-store"; return 0; fi
     daily_fits "$id" "$secs" || return 0
     out="$("$TO" "$secs" "${owners[@]}" 2>>"$LOG" </dev/null)"; rc=$?
     age="$(jira_copy_age "$repo")"

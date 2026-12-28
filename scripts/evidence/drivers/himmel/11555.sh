@@ -33,7 +33,7 @@ run() {
     HOME="$w/home" EV_SENT="$w/sent" HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" \
     PULSE_REPO="$repo" PULSE_STATE_DIR="$w/state" PULSE_DOCTOR="$w/doctor" PULSE_SEND="$w/send" \
     PULSE_GIT="$w/noop" PULSE_SYNC="$w/noop" PULSE_OWED="$w/noop" PULSE_SWEEP="$w/noop" PULSE_USAGE="$w/noop" \
-    PULSE_CHIEF_LOAD="$w/noop" PULSE_FOCUS="$w/noop" PULSE_BOARD="$w/noop" PULSE_ALERT="$w/noop" \
+    PULSE_CHIEF_LOAD="$w/noop" PULSE_BRANCHES="$w/noop" PULSE_BOARD="$w/noop" PULSE_ALERT="$w/noop" \
     bash "$pulse" run > "$w/out" 2>&1
 }
 

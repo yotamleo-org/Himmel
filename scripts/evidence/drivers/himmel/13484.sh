@@ -62,7 +62,7 @@ PY
 
 PATH="$w/bin:$PATH" GH_REPO=acme/app GH_READ_ENV_ROOT="$w/ghroot" \
     PULSE_SYNC="$w/quiet" PULSE_OWED="$w/quiet" PULSE_SWEEP="$w/quiet" PULSE_USAGE="$w/quiet" PULSE_CHIEF_LOAD="$w/quiet" \
-    PULSE_FOCUS="$w/quiet" PULSE_BOARD="$w/quiet" PULSE_BRANCHES="$w/quiet" PULSE_ALERT="$w/alert" PULSE_GIT="$w/git" PULSE_DRIFT="$w/drift" \
+    PULSE_BOARD="$w/quiet" PULSE_BRANCHES="$w/quiet" PULSE_ALERT="$w/alert" PULSE_GIT="$w/git" PULSE_DRIFT="$w/drift" \
     bash "$PULSE" run > "$w/out" 2>&1
 
 D="$PULSE_STATE_DIR/daily"
