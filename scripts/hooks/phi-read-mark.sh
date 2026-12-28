@@ -12,8 +12,8 @@
 #   Read file_path, NotebookRead notebook_path, Grep path, Glob path and the part
 #   of an absolute Glob pattern before its first wildcard (Grep and Glob with no
 #   path: the cwd).
-#   Bash and Monitor command: every word that starts with "/" in either of two
-#   splits of the text: on unquoted, unescaped blanks and shell punctuation, quotes
+#   Bash and Monitor command: every word that starts with "/", or names a cwd or "~/" entry, folder or wildcard match,
+#   in either of two splits of the text: on unquoted, unescaped blanks and shell punctuation, quotes
 #   and backslashes honoured as a shell reads them; and on every blank, quote and
 #   shell punctuation character. Both run on the text as given and with every
 #   backslash-newline removed. A command holding $'...' or $"..." quoting marks.
@@ -49,6 +49,23 @@ cwd=$(str '.cwd // ""')
 case "$cwd" in /*) ;; *) cwd=$PWD ;; esac
 paths=()
 add() { case "$1" in "") ;; /*) paths+=("$1") ;; *) paths+=("$cwd/$1") ;; esac; }
+relative() {
+    local root="$cwd" rest="$1" p f
+    case "$1" in \~/*) root=${HOME:-} rest=${1#??} ;; esac
+    rest=${rest#"${rest%%[!/]*}"}
+    p="$root/$rest"
+    if [ -e "$p" ] || [ -L "$p" ]; then add "$p"
+    else case "$1" in */*) if [ -d "${p%/*}" ]; then add "$p"; fi ;; esac
+    fi
+    case "$rest" in
+        *[*?[]*)
+            while IFS= read -r f; do add "$f"; done < <(cd -P "$root" 2>/dev/null && compgen -G "$rest" | while IFS= read -r f; do
+                f="$root/$f"
+                if [ -L "$f" ] || [ -d "$f" ]; then printf '%s\n' "$f"; else printf '%s\n' "${f%/*}"; fi
+            done | LC_ALL=C sort -u)
+            ;;
+    esac
+}
 case "$tool" in
     Read) add "$(str '.tool_input.file_path // ""')" ;;
     NotebookRead) add "$(str '.tool_input.notebook_path // ""')" ;;
@@ -86,6 +103,10 @@ case "$tool" in
         while IFS= read -r w; do
             case "$w" in /*) add "$w" ;; esac
         done <<<"$words"
+        while IFS= read -r w; do
+            case "$w" in /* | "") ;; *) relative "$w" ;; esac
+        done <<<"$words"
+        if grep -qxE -e '(.*/)?(rm|mv|unlink|shred)|-delete' <<<"$words"; then add "$cwd"; fi
         ;;
 esac
 [ "${#paths[@]}" -gt 0 ] || exit 0
