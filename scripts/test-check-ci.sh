@@ -995,6 +995,11 @@ fake_nap() {
     echo "$1" >> "$FAKE_NAPS"
     SECONDS=$((SECONDS + ${FAKE_NAP_STEP:-$1}))
 }
+shared_watch_nap() {
+    if [ -n "${wpid:-}" ] && [ "$SECONDS" -eq 0 ]; then wait "$wpid"; return 0; fi
+    rec-real-sleep "$1"
+    SECONDS=$((SECONDS + $1))
+}
 EOF
 chmod +x "$STUBDIR/arg-sleep" "$STUBDIR/rec-sleep" "$STUBDIR/rec-real-sleep" || { echo "FATAL: chmod on sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/counting-sleep" || { echo "FATAL: chmod on counting-sleep stub failed"; exit 1; }
@@ -2066,10 +2071,11 @@ rm -f "$STUBDIR/completed-naturally"
 : > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
 SETTLE_OVERRIDE=1
-SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
-REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 3
+SLEEP_CMD_OVERRIDE=shared_watch_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 3
 assert_rc 2 "4131-b settle + slow round 2 hits the deadline with pending, rc 2"
 assert_err_has "DEADLINE-PENDING" "4131-b the verdict names the deadline-with-pending"
+[ "$(cat "$STUBDIR/watch")" -ge 2 ] || fail "4131-b second watch" "the slow round never started"
 rec_sleep_stats
 if [ -e "$STUBDIR/completed-naturally" ]; then
     fail "4131-b shared deadline" "the slow second watch completed naturally"
@@ -2964,7 +2970,9 @@ case "$(blocked_names)" in branch-*.unknown\ ) pass "T4-a the PR is unread: mark
 
 rm -rf "$STUBDIR/quota"; : > "$STUBDIR/sleep.log"
 BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE=out-far; SLEEP_CMD_OVERRIDE="$STUBDIR/rec-sleep"
+ln -s "$STUBDIR/rec-sleep" "$STUBDIR/sleep" || { echo "FATAL: could not install the preflight sleep recorder"; exit 1; }
 REC_SLEEP_LOG="$STUBDIR/sleep.log" run_in_repo "$SLASH_REPO" cr-completed --max-wait 30
+rm -f "$STUBDIR/sleep"
 assert_rc 2 "T4-b a preflight refusal with the reset past --max-wait is exit 2"
 check_eq "T4-b preflight refusal with reset past --max-wait records no sleep" "0" "$(wc -l < "$STUBDIR/sleep.log" | tr -d ' ')"
 assert_err_has "QUOTA-PAUSE github graphql" "T4-b the preflight stop prints the QUOTA-PAUSE line"
