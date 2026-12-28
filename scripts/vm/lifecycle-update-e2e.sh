@@ -58,6 +58,7 @@ if [ "$DISPOSABLE" = 1 ]; then
     . "$REPO_ROOT/scripts/vm/lib/vm-clone.sh"
     GUEST_USER=himmel-lc CLONE_NAME=this-machine SNAPSHOT=none
     if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then fail "--disposable-machine needs passwordless sudo"; fi
+    sudo -n env -i PATH=/usr/local/bin:/usr/bin:/bin sh -c 'command -v node' >/dev/null 2>&1 || fail "--disposable-machine needs node in /usr/local/bin or /usr/bin"
     ! id -u "$GUEST_USER" >/dev/null 2>&1 || fail "the user $GUEST_USER already exists: this machine is not fresh"
 else
     # shellcheck source=../lib/vm-mode.sh
@@ -240,7 +241,7 @@ for scope in project user; do
     gstep "install-$scope" "cd $GHOME/proj && $GENV node $SRC/scripts/himmelctl/bin.js install --scope $scope$from >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
 done
 gstep invB "bash $WORKDIR/inventory.sh B"
-gstep ledger-B "L=\${HIMMEL_PROVENANCE_DIR:-$GHOME/.himmel}/provenance.jsonl; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"
+gstep ledger-B "L=\${HIMMEL_PROVENANCE_DIR:-$GHOME/.himmel}/provenance.jsonl; [ ! -f \$L ] || cp \$L $WORKDIR/ledger-B.jsonl || exit 1; { crontab -l >$WORKDIR/crontab-B.txt 2>/dev/null; true; }"
 capture_cmd() {
     echo "cd $SRC && $GENV bash scripts/himmel-doctor.sh --no-color >$WORKDIR/doctor-$1.txt 2>&1; cd / && $GENV bash -lc 'himmelctl status' >$WORKDIR/status-$1.txt 2>&1; echo \$? >$WORKDIR/status-$1.rc; true"
 }

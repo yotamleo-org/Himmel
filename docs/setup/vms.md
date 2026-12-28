@@ -63,7 +63,8 @@ are in the header comment of its script.
   clone, or `--disposable-machine` (below), and is never run from CI. With
   `--disposable-machine` it uses no VM: it makes the user `himmel-lc`, with
   passwordless sudo, on the machine it runs on and uses that user as the guest.
-  Use that flag only on a machine you throw away afterwards.
+  Use that flag only on a machine you throw away afterwards. The machine needs
+  `node` in `/usr/local/bin` or `/usr/bin`.
 
 The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.

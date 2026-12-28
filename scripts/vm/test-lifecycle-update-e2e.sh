@@ -597,6 +597,7 @@ cat >"$FAKEBIN/sudo" <<'EOF'
 #!/usr/bin/env bash
 printf 'SUDO %s\n' "$*" >> "$FAKE_LOG"
 [ "${1:-}" = -n ] && shift
+case "$*" in *'command -v node'*) [ -z "${FAKE_NO_NODE:-}" ]; exit ;; esac
 case "${1:-}" in
   -u) for last in "$@"; do :; done; exec "$(dirname "$0")/ssh" "${last#*$'\n'}" ;;
   tee) cat >/dev/null ;;
@@ -618,6 +619,14 @@ if ! grep -qE '^(VBOX|PY) ' "$LOG"; then pass "D1: no VirtualBox call"; else fai
 if grep -q '^SUDO -n useradd -m -d [^ ]*/himmel-lc ' "$LOG"; then pass "D1: the guest is a new user"; else fail_case "D1: no useradd"; dump; fi
 FAKE_USER_EXISTS=1 run_lc HEAD --disposable-machine
 if [ "$RC" -eq 2 ] && ! grep -qE 'useradd|^SSH ' "$LOG" && grep -qF 'this machine is not fresh' <<<"$OUT"; then pass "D2: a machine that already has the guest user is refused before any step"; else fail_case "D2: existing guest user (rc=$RC)"; dump; fi
+FAKE_NO_NODE=1 run_lc HEAD --disposable-machine
+if [ "$RC" -eq 2 ] && ! grep -qE 'useradd|^SSH ' "$LOG" && grep -qF 'needs node' <<<"$OUT"; then pass "D3: a machine without node is refused before the user is made"; else fail_case "D3: no node (rc=$RC)"; dump; fi
+run_lc HEAD
+cmd=$(sed -n 's/^SSH \(.*ledger-B\.jsonl.*\)$/\1/p' "$LOG")
+mkdir -p "$LCW/prov" "$LCW/badcp"; : >"$LCW/prov/provenance.jsonl"
+printf '#!/bin/sh\nexit 1\n' >"$LCW/badcp/cp"; printf '#!/bin/sh\nexit 0\n' >"$LCW/badcp/crontab"
+chmod +x "$LCW/badcp/cp" "$LCW/badcp/crontab"
+if [ -n "$cmd" ] && ! HIMMEL_PROVENANCE_DIR="$LCW/prov" PATH="$LCW/badcp:$PATH" bash -c "$cmd" >/dev/null 2>&1; then pass "D4: a ledger copy that fails fails the ledger-B step"; else fail_case "D4: a failed ledger copy"; dump; fi
 
 echo
 echo "RESULT: $FAILED failed"
