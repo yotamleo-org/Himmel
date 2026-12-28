@@ -101,7 +101,7 @@ PATH="$core_bin:$rest_path" exec bash "$adopt" "\$@"
 STUB
 chmod +x "$fixture/scripts/adopt.sh" "$fixture/scripts/setup.sh" || fail "chmod failed"
 s2="$work/s2"; new_repo "$s2"
-( cd "$s2" && HIMMELCTL_REPO_ROOT="$fixture" node "$wizard" install --scope project </dev/null ) > "$work/install-s2.log" 2>&1 \
+( cd "$s2" && HIMMELCTL_REPO_ROOT="$fixture" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install-s2.log" 2>&1 \
   || { cat "$work/install-s2.log" >&2; fail "b: himmelctl install --scope project failed"; }
 grep -q 'given projects: skipping' "$work/install-s2.log" || fail "b: the adopt under install had node, so it does not isolate bin.js's add-target"
 out=$(projects_json "$s2")

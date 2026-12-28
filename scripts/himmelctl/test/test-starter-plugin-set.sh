@@ -92,7 +92,7 @@ user_file="$CLAUDE_CONFIG_DIR/settings.json"
 
 P1="$work/starter"; new_repo "$P1"
 user_before=$(sha "$user_file")
-( cd "$P1" && "${noclaude[@]}" node "$wizard" install --scope project </dev/null ) > "$work/install.log" 2>&1 \
+( cd "$P1" && "${noclaude[@]}" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install.log" 2>&1 \
   || { cat "$work/install.log" >&2; die "himmelctl install --scope project in $P1 failed"; }
 grep -q 'Reconciling enabledPlugins' "$work/install.log" && pass "starter: the floor reconcile ran" || fail "starter: the floor reconcile ran"
 got=$(enabled "$P1/.claude/settings.json")

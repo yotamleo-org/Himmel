@@ -71,7 +71,7 @@ new_repo() {
   mkdir -p "$1" && git -C "$1" init -q && git -C "$1" commit -q --allow-empty -m init || die "repo $1"
 }
 install_into() {
-  ( cd "$1" && "${noclaude[@]}" node "$wizard" install --scope project </dev/null ) > "$work/install.log" 2>&1 \
+  ( cd "$1" && "${noclaude[@]}" node "$wizard" install --scope project --without-search </dev/null ) > "$work/install.log" 2>&1 \
     || { cat "$work/install.log" >&2; die "himmelctl install --scope project in $1 failed"; }
 }
 conf="$HOME/.himmel/himmel.conf"

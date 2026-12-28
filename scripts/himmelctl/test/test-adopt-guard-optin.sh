@@ -156,6 +156,12 @@ grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "--scope p
 mkdir -p "$work/wh-old.cache"; grep -v '"qmd"' "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" > "$work/wh-old.cache/install-profile.json"
 out=$(run_wiz "$work/wh-old" 0 --scope project </dev/null) || fail "earlier install: exited non-zero: $out"
 grepq "$out" -F -- '--with-qmd' && fail "a re-run on an earlier install added local search: $out"
+for s in project user; do
+  out=$(run_wiz "$work/wh-$s" 0 --scope "$s" </dev/null) || fail "--scope $s: exited non-zero: $out"
+  grepq "$out" -E 'derived:.*adopt\.sh.* --with-qmd --with-bun' || fail "--scope $s: local search not derived: $out"
+  out=$(run_wiz "$work/wh-$s-no" 0 --scope "$s" --without-search </dev/null) || fail "--scope $s --without-search: exited non-zero: $out"
+  grepq "$out" -F -- '--with-qmd' && fail "--scope $s --without-search: derived --with-qmd: $out"
+done
 echo "ok: a new starter install sets up local search unless the user says no"
 profile_json operator true project '' "$work/p-op.json"
 out=$(run_wiz "$work/wh-op" 0 --from-profile "$(winpath "$work/p-op.json")" </dev/null) || fail "operator profile: exited non-zero: $out"
