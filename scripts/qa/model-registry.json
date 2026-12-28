@@ -1103,7 +1103,7 @@
             "blob": "2cb27306fccd7ea86b6d2b670ddfbea0c4936f4a"
           }
         ],
-        "note": "re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out"
+        "note": "re-matched by hand to the code at 1aff0e6820b5. One rule does not hold with three judges, on the safe side (a GO is refused); a new head is the way out. Its code moved again with #8575, #8591 and #8620 and it is not matched since"
       },
       "replay": [
         {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: six models of the registry are matched to the code they stand for, so the audit no longer calls them stale; the audit and the health check still report a model whose code moved, and the replay step of the prepublish check still fails a broken modelled script, passes a harmless edit and starts no Java for a change that no model covers
+# evidence: five models of the registry are matched to the code they stand for, so the audit no longer calls them stale; the audit and the health check still report a model whose code moved, and the replay step of the prepublish check still fails a broken modelled script, passes a harmless edit and starts no Java for a change that no model covers
 # verify: feature
 # mutate: scripts/qa/model-registry.json::"path": "scripts/state/observe.sh",
-# not-shown: that the six models hold (a real TLC run, https://github.com/tlaplus/tlaplus; a stand-in java answers here), the other models, the rest of the prepublish check and of the health check, and macOS
+# not-shown: that the five models hold (a real TLC run, https://github.com/tlaplus/tlaplus; a stand-in java answers here), the other models, the rest of the prepublish check and of the health check, and macOS
 set -u
 
 ROOT="${EVIDENCE_REPO:-$PWD}"
@@ -97,12 +97,12 @@ said=$(
 case "$said" in 'INFO|TLA+ models: 1 stale '*) ;; *) no "the health check does not count the model" ;; esac
 echo "the health check counts it: INFO"
 
-six='state-db-ingest api-credit-ledger queue-lock-release ci-lease succession-relay merge-and-go-gates'
+five='state-db-ingest api-credit-ledger queue-lock-release ci-lease succession-relay'
 mkdir -p "$work/tree" "$work/empty" || setup "no folder for the sources"
 qa=$ROOT/scripts/qa
 # shellcheck disable=SC2086 # the ids are one word each
 jq -r '.models[] | select(.id as $id | $ARGS.positional | index($id)) | .synced.blobs[].path | strings' \
-    "$qa/model-registry.json" --args $six > "$work/sources" || setup "the registry cannot be read"
+    "$qa/model-registry.json" --args $five > "$work/sources" || setup "the registry cannot be read"
 while read -r path; do
     [ -f "$ROOT/$path" ] || continue
     mkdir -p "$work/tree/$(dirname "$path")" || setup "no folder for a source"
@@ -114,7 +114,7 @@ git -C "$work/tree" -c user.name=ev -c user.email=ev -c core.hooksPath=/dev/null
     || setup "the sources were not committed"
 seen=$(node "$qa/qa-model-replay.mjs" audit --repo "$work/tree" --bucket "$work/empty" 2>> "$work/step.err")
 grep -q '^qa-model-replay: ' <<< "$seen" || setup "the audit of the real registry did not run"
-for id in $six; do
+for id in $five; do
     jq -e --arg id "$id" 'any(.models[]; .id == $id)' "$qa/model-registry.json" >/dev/null || no "$id has no row"
     ! grep -q "^stale $id: " <<< "$seen" || no "$id is not matched to its code"
     echo "$id: matched to its code"
