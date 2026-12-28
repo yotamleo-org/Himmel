@@ -894,26 +894,45 @@
     },
     {
       "id": "state-db-ingest",
-      "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
-      "config": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.cfg",
+      "spec": "scripts/qa/models/DbStateIngest.tla",
+      "config": "scripts/qa/models/DbStateIngest.cfg",
       "sha256": [
         {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
-          "sha256": "77a16a6dc1b798c50d95428dad03593b28679acf0d9e4f3f0d728eb6da20ece7"
+          "path": "scripts/qa/models/DbStateIngest.tla",
+          "sha256": "5f593400a593310ecd863ee787a67fe8784ae56873a95aa6b821233bfa186264"
         },
         {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.cfg",
-          "sha256": "dead84c8476e6a08f68c655275499b69c1c6706bd106bc39a8aa6207e5694fdb"
+          "path": "scripts/qa/models/DbStateIngest.cfg",
+          "sha256": "09cf70836a3fb03fdf8d260dd6ad691da4698bd4e920368bf19d75da38e98c98"
+        },
+        {
+          "path": "scripts/qa/models/DbStateIngest-noguard.cfg",
+          "sha256": "0be491aa1795d168923be438c08fab66caddfba9cb530a39c838308a8f3cda1e"
+        },
+        {
+          "path": "scripts/qa/models/DbStateIngest-lo.cfg",
+          "sha256": "d050865f1e9ff67b758620ceaa761407a1cc414dd2f87d53133e44d1dfbf19af"
         }
       ],
-      "expect": "witness",
-      "violates": [
-        "NoStaleIngest"
+      "expect": "holds",
+      "violates": [],
+      "controls": [
+        {
+          "spec": "scripts/qa/models/DbStateIngest.tla",
+          "config": "scripts/qa/models/DbStateIngest-noguard.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/DbStateIngest.tla",
+          "config": "scripts/qa/models/DbStateIngest-lo.cfg"
+        }
       ],
-      "controls": [],
       "synced": {
         "commit": "c24be77d7352ae3b9e550fbc9ab463e3e2696b97",
         "blobs": [
+          {
+            "path": "scripts/state/observe.sh",
+            "blob": null
+          },
           {
             "path": "scripts/state/ingest.mjs",
             "blob": null
@@ -925,10 +944,6 @@
           {
             "path": "scripts/state/reducers.mjs",
             "blob": null
-          },
-          {
-            "path": "scripts/handover/chief-kit/tick.sh",
-            "blob": "1929a31e04eb548731f9ea512e04680cf9633099"
           }
         ]
       },
@@ -1681,6 +1696,10 @@
     }
   ],
   "not_registered": [
+    {
+      "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
+      "reason": "design-time model, superseded by scripts/qa/models/DbStateIngest.tla"
+    },
     {
       "spec": "model-check/pr-4144-*.d7hw6U/inputs/*.tla",
       "reason": "earlier draft of queue-lock-lifecycle"
