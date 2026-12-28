@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: check-ci.sh --no-wait reads the checks once and answers at once with no sleep, exit 7 for a pending check, 0 for green, and still refuses a red check or a moved PR head (https://github.com/yotamleo-org/Himmel).
+# evidence: check-ci.sh --no-wait reads the checks once and answers at once with no sleep, exit 7 for a pending check, 0 for green, and with an explicit --settle looks a second time after it, where a check that turned red still refuses (https://github.com/yotamleo-org/Himmel).
 # verify: feature
-# mutate: scripts/check-ci.sh::[ -z "$pend" ] || _no_wait_pending "$pend"
+# mutate: scripts/check-ci.sh::    [ "$SETTLE_FLAG" -eq 1 ] || SETTLE=0
 # not-shown: the --max-wait spent inside a --grace window exit, which scripts/test-check-ci.sh cases GB-a to GB-c cover (https://github.com/yotamleo-org/Himmel)
-# not-shown: the T3 v2 merge callers of --no-wait, which land in the second slice of this ticket (https://github.com/yotamleo-org/Himmel)
+# not-shown: merge-on-green.sh making that call and waiting only on exit 2, 6, 7 or 64, which scripts/handover/test-merge-on-green-b.sh rows 12948-a to 12948-o cover (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -41,7 +41,7 @@ ci() {
         GH_STUB_STATUSCTX=none GH_STUB_RUNS=none GH_STUB_CHECKS="$rows" GH_STUB_MERGE_STATE=CLEAN GH_STUB_MERGE_HEAD=sha1 \
         HIMMEL_CONSOLE_LEG=0 MERGE_BLOCK_ALERT_DIR="$w/alert-sentinels" MERGE_BLOCK_ALERT_CMD="$w/alert-sender" \
         TELEGRAM_ACCESS_PATH="$w/access.json" HIMMEL_TEST_FIXTURE=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$w/chief-bridge" \
-        CHECK_CI_POLL_INTERVAL=0 CHECK_CI_SETTLE=0 CHECK_CI_SLEEP_CMD="$w/sleep" CHECK_CI_PROBE_INTERVAL=1 \
+        CHECK_CI_POLL_INTERVAL=0 CHECK_CI_SETTLE="${EV_SETTLE:-0}" CHECK_CI_SLEEP_CMD="$w/sleep" CHECK_CI_PROBE_INTERVAL=1 \
         GH_BUDGET_PREFLIGHT=0 GH_BUDGET_JITTER_MAX=0 HIMMEL_QUOTA_DIR="$w/quota" CR_APP=1 \
         bash scripts/check-ci.sh "$@" > "$w/out" 2> "$w/err"
     rc=$?
@@ -71,6 +71,17 @@ echo "4. control: a PR head that moves during the run still refuses"
 ci "pass:unit-tests" moving --no-wait
 echo "exit=$rc sleeps=$sleeps"
 [ "$rc" -eq 2 ] || fail "a moved head did not exit 2 (exit $rc)"
+
+echo "5. with an explicit --settle 5 the call waits once, 5 s, and a check that turns red meanwhile exits 1"
+ci "turnfail:shard-1" stable --no-wait --settle 5
+echo "exit=$rc sleeps=$(cat "$w/sleepcount")"
+[ "$rc" -eq 1 ] || fail "a check that turned red during the settle did not exit 1 (exit $rc)"
+[ "$(cat "$w/sleepcount")" = "sleep 5" ] || fail "the only wait was not the 5 s settle"
+
+echo "6. without --settle, a configured settle is still not waited under --no-wait"
+EV_SETTLE=5 ci "pass:unit-tests" stable --no-wait
+echo "exit=$rc sleeps=$sleeps"
+[ "$rc" -eq 0 ] && [ "$sleeps" -eq 0 ] || fail "--no-wait without --settle waited (exit $rc, sleeps $sleeps)"
 
 echo "EVIDENCE-CLAIM holds"
 exit 0

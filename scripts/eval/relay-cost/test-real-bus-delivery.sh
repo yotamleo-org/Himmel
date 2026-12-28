@@ -107,7 +107,7 @@ printf '# chief\n\n## Live state\n\nworkers: %sW1:AA-N9001-0a1b2c3d:lock:1%s\n\n
 printf '{"schema":1,"workers":[{"doc":"%s","label":"W1","lane":"native"}]}\n' "$w/recvC.md" > "$w/con.fleet.json"
 printf '#!/usr/bin/env bash\nprintf "1\\trecvC\\topus\\t200000\\n"\n' > "$w/census.sh"
 printf '#!/usr/bin/env bash\nexit 3\n' > "$w/none.sh"
-export RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$BUS" RELAY_BATCH_T3_WAITING="$w/none.sh" RELAY_BATCH_T3_CTX="$w/none.sh"
+export RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$BUS" RELAY_BATCH_T3_WAITING="$w/none.sh"
 
 HIMMEL_BUS_NAME=con as con bash "$RB" "$w/con.md" --successor con2 > "$w/out.txt" 2>&1
 check "relay-batch.sh exits 0" "0" "$?"
