@@ -130,17 +130,27 @@ export type TailState = { ino: number; offset: number; partial: Buffer[]; queue?
 export type TailRead = { lines: string[]; reset: boolean; bytes: number; more: boolean };
 const PIECE_BYTES = 256 * 1024;
 export type TailSeam = (path: string, from: number) => Promise<{ ino: number; size: number; chunk: Buffer } | null>;
-export const realTail: TailSeam = async (path, from) => {
+async function readPiece(path: string, from: number, buffer?: Buffer) {
   let fh;
   try {
     fh = await open(path, "r");
     const s = await fh.stat();
     if (s.size <= from) return { ino: s.ino, size: s.size, chunk: Buffer.alloc(0) };
-    const chunk = Buffer.alloc(Math.min(s.size - from, PIECE_BYTES));
-    const { bytesRead } = await fh.read(chunk, 0, chunk.length, from);
+    const length = Math.min(s.size - from, PIECE_BYTES);
+    const chunk = buffer ?? Buffer.alloc(length);
+    const { bytesRead } = await fh.read(chunk, 0, length, from);
     return { ino: s.ino, size: s.size, chunk: chunk.subarray(0, bytesRead) };
   } catch { return null; } finally { await fh?.close().catch(() => {}); }
-};
+}
+export const realTail: TailSeam = readPiece;
+function scanTail(): TailSeam {
+  let buffer: Buffer | undefined;
+  return async (path, from) => {
+    const read = await readPiece(path, from, buffer);
+    if (read?.chunk.length === PIECE_BYTES) buffer = read.chunk;
+    return read;
+  };
+}
 export const newTail = (): TailState => ({ ino: -1, offset: 0, partial: [] });
 export function tailRead(path: string, st: TailState, seam: TailSeam = realTail): Promise<TailRead | null> {
   const run = (st.queue ?? Promise.resolve()).then(() => tailReadOnce(path, st, seam));
@@ -163,10 +173,11 @@ async function tailReadOnce(path: string, st: TailState, seam: TailSeam): Promis
     if (bytes) st.partial.push(Buffer.from(r.chunk));
     return { lines: [], reset, bytes, more };
   }
-  const complete = r.chunk.subarray(0, cut);
-  const buf = st.partial.length ? Buffer.concat([...st.partial, complete]) : complete;
+  const first = st.partial.length ? r.chunk.indexOf(10) : -1;
+  const lines = first < cut ? r.chunk.toString("utf8", first + 1, cut).split("\n") : [];
+  if (first >= 0) lines.unshift(Buffer.concat([...st.partial, r.chunk.subarray(0, first)]).toString("utf8"));
   st.partial = cut + 1 < bytes ? [Buffer.from(r.chunk.subarray(cut + 1))] : [];
-  return { lines: buf.toString("utf8").split("\n").filter((t) => t.trim()), reset, bytes, more };
+  return { lines: lines.filter((t) => t.trim()), reset, bytes, more };
 }
 
 const num = (s: string | undefined) => (s && /^\d+$/.test(s) ? Number(s) : 0);
@@ -987,7 +998,11 @@ function feed(f: FoldState, text: string): void {
     if (e.type === "TEXT_MESSAGE_CONTENT") kept = { ...e, delta: "" };
     if (e.type === "TOOL_CALL_RESULT") kept = { ...e, content: "" };
     if (e.type === "TOOL_CALL_ARGS") kept = { ...e, delta: keptArgs(e.delta) };
-    f.view = reduceInto(f.view, kept as never);
+    if (e.type === "RUN_FINISHED" || e.type === "RUN_ERROR") {
+      const texts = f.view.texts;
+      f.view = reduceInto({ ...f.view, texts: {} }, kept as never);
+      f.view.texts = texts;
+    } else f.view = reduceInto(f.view, kept as never);
     f.view.entries.length = 0;
     f.held += EVENT_BYTES + CHAR_BYTES * ((kept as { delta?: { length: number } }).delta?.length ?? 0);
   }
@@ -1040,6 +1055,7 @@ export function fold(journal: string, seam: TailSeam = realTail, limit = FOLD_LI
   return run;
 }
 async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLimit = REPLAY_LIMIT): Promise<Folded> {
+  if (seam === realTail) seam = scanTail();
   const { paths } = await sessionFiles(journal);
   const f: FoldState = folds.get(journal)
     ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), replayLimit, lean: false, held: 0 };
