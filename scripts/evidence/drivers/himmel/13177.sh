@@ -33,6 +33,6 @@ echo "2. x-thread-backfill.mjs --needs-thread --apply, the endpoint answering 40
 out="$(LUNA_STATE_DIR="$tmp/state" FXT_THREAD_FIXTURE="$tmp/gone.json" FXT_SCRAPLING_FIXTURE="$tmp/scrapling.json" \
     node "$tools/x-thread-backfill.mjs" --vault "$tmp/thread" --apply --needs-thread 2>/dev/null)"
 printf '%s\n' "$out" | grep '^summary:'
-printf '%s\n' "$out" | grep -q '^summary: seen=1 ' || fail "the sweep did not take only the waiting clip"
+grep -q '^summary: seen=1 ' <<<"$out" ||fail "the sweep did not take only the waiting clip"
 grep -q '^terminal_reason: source_gone$' "$tmp/thread/Clippings/waiting.md" || fail "the deleted post is not terminal"
 echo "EVIDENCE-CLAIM holds"
