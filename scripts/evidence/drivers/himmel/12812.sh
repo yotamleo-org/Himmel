@@ -19,6 +19,11 @@ printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 src="$PWD"
+if [ ! -e "$src/.git" ]; then
+    { git -C "$src" init -q -b main && git -C "$src" add -A \
+        && git -C "$src" -c user.name=test -c user.email=test -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm tree \
+        && git -C "$src" update-ref refs/remotes/origin/main HEAD; } || setup_error "tree without .git"
+fi
 repo="$base/fixture"
 mkdir -p "$repo/scripts" || setup_error fixture
 cp -R scripts/{lib,lanes,models,cr,api-lane,handover,guardrails,hooks,ledger,chokepoints.json,judge-dir.sh} "$repo/scripts/" || setup_error copy
