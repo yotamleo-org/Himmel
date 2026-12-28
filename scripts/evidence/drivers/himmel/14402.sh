@@ -31,9 +31,9 @@ session() {
     [ "$mode" != "-" ] || printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' >"$s/conf/himmel.conf"
     payload="$(jq -cn --arg t "$w/transcript.jsonl" --arg c "$start" --arg i "$name" '{transcript_path:$t,cwd:$c,session_id:$i,reason:"other",hook_event_name:"SessionEnd"}')"
     if [ "$mode" = "-" ]; then
-        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR="$s/conf"OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
+        printf '%s' "$payload" | env -u CLAUDE_END_SESSION_WIKI HIMMEL_CONFIG_DIR="$s/conf" OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
     else
-        printf '%s' "$payload" | env HIMMEL_CONFIG_DIR="$s/conf" CLAUDE_END_SESSION_WIKI="$mode"OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
+        printf '%s' "$payload" | env HIMMEL_CONFIG_DIR="$s/conf" CLAUDE_END_SESSION_WIKI="$mode" OSTYPE=linux-gnu OS="" HOME="$s/fixture-user" LUNA_VAULT_PATH="$s/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$start" bash "$hook"
     fi
     notes="$(find "$s/vault" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
 }
