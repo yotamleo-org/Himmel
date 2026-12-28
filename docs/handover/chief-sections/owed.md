@@ -17,6 +17,13 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   starting with the key (a branch or tag named like the key does not count, and an annotated tag's
   own id is not a commit id); copy the sha from `git log`, never type one from memory. A ticket key
   or decision id is not checked.
+- **A close that claims a merge says so.** `bash <kit>/owe.sh close --bucket <dir> --id <id> --key <sha> --merged`
+  is refused (exit 2) unless the key is a commit reachable from `origin/main` of the checkout that holds
+  `owe.sh`: a commit only on a local or abandoned branch, a ticket key or a decision id does not count.
+  Run `git fetch origin` first (add `--unshallow` in a shallow checkout), and pass the sha the merge put on `main` (a squash merge has its own).
+  A single-branch checkout that tracks another branch needs `git fetch origin refs/heads/main:refs/remotes/origin/main`;
+  only the operator, or a session that is not a worker working from a linked worktree, can run that form.
+  A later `correct` of that row is not checked against `origin/main`.
 - **A wrong close key is corrected, never edited.** `bash <kit>/owe.sh correct --bucket <dir> --id <id> --field key --value <key|sha|decision id> --reason "<one line>"`
   appends one `correct` row for a row that is already closed (exit 1 if it is open or unknown); the
   close row is untouched, the new key follows the same commit check, and `list --all` shows the
@@ -35,8 +42,14 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   waits on a live result names the owed row id, and its check reads `PROOF <row-id>` on the ticket**
   (`jira comments <KEY>`), never free text such as "passed" or a result worded another way. Asked
   "did X run", search `PROOF <row-id>` first.
+- **An overtaken proof row closes with its ruling.** A proof that a chief's ruling made pointless is neither a pass nor a
+  failure: `bash <kit>/owe.sh close --bucket <dir> --id <oN> --key <KEY> --chief <who ruled> --proof-result OVERTAKEN --ruling "<one line>"`
+  (`--ticket <KEY>` when the row has no key; no `--proof-artifact`). Only a chief rules a row overtaken. The close posts
+  `PROOF <row-id> OVERTAKEN <YYYY-MM-DD> ruled-by=<who>: <ruling>` on the ticket and writes `proof_result`, `ruling` and
+  `ruled_by` into the ledger's close line. It counts as neither PASS nor FAIL and opens no `proof-failed-on-done` row.
+  A plan or spec gate that waits for a `PASS` is not satisfied by it. It closes open rows only.
 - **A proof row has one rule.** A proof row is `kind proof` with no `action`, or `kind step` with `actor proof`
-  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact`, or the key
+  (`proof_wake.py is-proof-row`, the one copy). Its close needs `--proof-result` and `--proof-artifact` (or the OVERTAKEN form above), or the key
   `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
   chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
   newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of
@@ -101,7 +114,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
   an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
   `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
-  printed only: it never wakes the chief. A staged row gets a weekly `proof-staged` notice and, for an operator or Mac need, an
+  printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes
+  seven days later for the same need, or at once when the row needs something else. For an operator or Mac need it also gets one
   `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
 - **A merge's proof is judged at the wrap.** `proof_wake.py check` (the `WRAPPED` append in `append-results.sh`, exit 12 or 13, and the
   read-only wrap gate in `wrap-subtree-check.sh`) passes a proof row the merge owns when it ran, holds a live wake of any kind but `now` with a reason
@@ -277,6 +291,49 @@ ledger under the row's identity, with the draining chief's name on the row. A ro
 another live bucket has claimed is that chief's; a row already in the ledger only gets its
 claim, so re-spooling a PR is safe. Rows never leave the spool on their own.
 
+Before the merge call, `merge-on-green.sh` refuses (exit 26) a partial merge whose owed lines
+cannot be recorded: a line holding a unit separator (the ledger refuses it on every drain) or
+a due date that is not `YYYY-MM-DD`, a spool or status log it cannot write right now
+(`owed-events.py spool --probe` writes nothing), owed lines whose identities cannot be
+computed (`spool --identities`), a pre-merge row that did not land, or a missing owed-line
+helper in the anchor's `ticket-status.sh`. Nothing has merged then. The pre-merge row keeps the
+number of owed lines (`owed_n`) and the identity of each (`owed_ids`), or the identity of the
+`unread` row when the lines could not be read.
+When the spool write fails after the merge, the run ends with exit 29, not 0: the PR merged,
+its owed lines are not in the spool. Re-run the same command on this station, with the same
+state dir: a re-run of a merged PR reads the key and contract from its own pre-merge row, and
+`spool --if-absent` writes only the rows the spool lacks. The audit line
+`OWE-RECONCILED ... owe=<none|spooled:<n>|present|unread>` says what it did, and a further
+re-run finds `present`. `unread` means the owed-line reader failed while the spool was
+writable; a re-run of such a merge writes the `unread` row if it is absent, and the lines it
+can read beside it.
+
+After the write, the re-run looks up every identity the merge recorded
+(`owed-events.py spool --missing`). When all of them are in the spool it ends with 0, also when
+the body now shows fewer lines or its owed lines cannot be read. When one is missing it ends
+with 29 (`OWE-RECONCILE-MISSING`) and says how many: someone changed or removed that line
+before it was written. Its text is not stored, so read it in the edit history of the PR body
+and add the step by hand. Later re-runs of that PR still end with 29, and nothing waits for
+them. When the lines cannot be read and one is missing, the re-run also writes one `unread` row.
+A line that was only edited after the merge is written as a new step beside the old one.
+
+A re-run also ends with 29 when it cannot read the status log or the PR body, when the look-up
+fails, when the recorded identities do not fit the count, when the anchor lacks a helper it
+needs, and when the ledger cannot record a line. A pre-merge row that a later `not-merged` row
+of the same repository, key, PR and head follows is left out: that attempt did not merge. When the only
+pre-merge row with owed lines for this PR number and head names another repository, the re-run
+asks GitHub for that name (`gh api repos/<name> --jq .full_name`). The present name back means
+the repository was renamed after the merge: 29, and the message names both. Its own name back,
+with its pull request of this number at the same head, means another repository: the row is left
+alone. No answer, a third name, or another head: 29, and the message says the name could not be
+checked. A row that counted no owed line and holds identities ends
+with 29 too. A state folder that is a file, or a link without a target
+anywhere on the way to the status log, counts as a status log it cannot read; a state folder
+that does not exist yet does not. A pre-merge row of an older version holds no identities: then
+lines that cannot be read end with 29, and so does a body that shows fewer owed lines than the
+row counted, or none where the row says `remainder=owed` (`OWE-RECONCILE-SHORT`). Two runs at
+the same time can leave duplicate spool rows, which the drain ignores.
+
 A spool line the drain cannot read or add prints
 `ACTION owed-spool-bad=<line numbers>` (`=file` when the spool itself cannot be read or
 locked). `owed-events.py spool --check --spool <spool>` lists the bad lines. Rebuild a lost
@@ -290,9 +347,11 @@ Tick projects keyed non-proof step dates and readiness reminders into the same o
 A step expires after its accepted UTC by-date; missing/invalid evidence emits
 `ACTION owed-invalid=<source ids>` and never means Done. Keyless ticket filing debt
 keeps its existing four-hour clock. A live readiness decision `d` emits
-`# readiness-clock <JSON {version,key,stamp,since,age_s}>`; each elapsed 24-hour
-interval creates a distinct chief reminder, with one operator digest item per
-unchanged ruling. These reminders have no dispatch or hold effect.
+`# readiness-clock <JSON {version,key,stamp,since,age_s}>`. A tick that sees a
+decision 24 hours old or older writes one chief reminder for the current 24-hour
+interval. A second tick in that interval adds nothing. An interval with no tick
+gets no reminder later. Each unchanged ruling has one operator digest item. These
+reminders have no dispatch or hold effect.
 
 A past-due step, a step with a missing or invalid date and a ready proof row
 get no row of their own (no `step-due`, `step-due-invalid` or `proof-wake`
@@ -312,7 +371,16 @@ Readiness and operator reminders are still notification rows: `kind=ruling`,
 `source_id`, `capability` and `wake`; their normal identity prevents reopening after
 acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
 `ACTION readiness-d24h=<ids>` and one `ACTION operator-digest=<ids>` input. Only these
-`action=notify` rows are closed as received. The operator delivery service closes digest
-ids only after delivery; this unit does not send messages. Pending/acknowledged state
+`action=notify` rows are closed as received. [The event waiter](waiter.md) says how to
+close a chief notice. A notice also closes when its source row closes: the next tick closes
+it with the key `source-closed:<source id>`. The tick sends no message. In stream mode the waiter's delivery
+service sends a digest item and closes it after a Telegram delivery receipt. Stream
+mode is off, so send each digest item yourself. Save the row text to a file with an
+editor, never paste it into the command, because the shell runs backticks and `$(...)`
+in typed text. Then run
+`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`.
+It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
+`DELIVERED` bullet in the chief doc. Then run
+`owe.sh close --bucket "<dir of this doc>" --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
 survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
 introduced.

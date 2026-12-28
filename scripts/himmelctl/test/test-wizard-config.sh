@@ -614,6 +614,23 @@ run_cfg_q6 set tracker.teamMode maybe
 grep -qE '^HIMMEL_TRACKER_TEAM_MODE=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ6: a refused set leaves himmel.conf as it was"
 echo "ok: caseQ6 tracker.teamMode set/get round-trips HIMMEL_TRACKER_TEAM_MODE and refuses other values"
 
+run_cfg_q6 get status.operatorView
+[ "$CFG_RC" -eq 0 ] && [ "$CFG_OUT" = off ] || fail "caseQ7: an unset status.operatorView reads off (got rc=$CFG_RC: $CFG_OUT)"
+run_cfg_q6 set status.operatorView on
+[ "$CFG_RC" -eq 0 ] || fail "caseQ7: set status.operatorView on should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=on$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: himmel.conf should carry HIMMEL_STATUS_OPERATOR_VIEW=on (got: $(cat "$_hQ6/.himmel/himmel.conf" 2>&1))"
+run_cfg_q6 get status.operatorView
+[ "$CFG_OUT" = on ] || fail "caseQ7: status.operatorView reads back on (got: $CFG_OUT)"
+run_cfg_q6 set status.operatorView off
+grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: himmel.conf should carry HIMMEL_STATUS_OPERATOR_VIEW=off"
+run_cfg_q6 set status.operatorView maybe
+[ "$CFG_RC" -eq 2 ] || fail "caseQ7: a value other than on/off is refused with rc 2 (got rc=$CFG_RC): $CFG_OUT"
+grep -qE '^HIMMEL_STATUS_OPERATOR_VIEW=off$' "$_hQ6/.himmel/himmel.conf" || fail "caseQ7: a refused set leaves himmel.conf as it was"
+run_cfg_q6 reset status.operatorView
+[ "$CFG_RC" -eq 0 ] || fail "caseQ7: reset status.operatorView should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q 'HIMMEL_STATUS_OPERATOR_VIEW' "$_hQ6/.himmel/himmel.conf" && fail "caseQ7: reset takes the key out of himmel.conf"
+echo "ok: caseQ7 status.operatorView set/get/reset round-trips HIMMEL_STATUS_OPERATOR_VIEW and refuses other values"
+
 fxR="$work/fixtureR"; build_fixture "$fxR"
 _hR="$work/home-R-$$-$RANDOM"; mkdir -p "$_hR"
 confR="$_hR/.himmel/himmel.conf"
@@ -751,5 +768,21 @@ run_cfg_s live-test-ok.json - set jira.testProject HTEST
 grepq "$CFG_OUT" -F 'npm --prefix scripts/jira run build' || fail "caseS: an absent verb should name the build command (got: $CFG_OUT)"
 [ -e "$confS" ] && fail "caseS: an absent verb must write nothing (got: $(cat "$confS"))"
 echo "ok: caseS jira.testProject validates through the verb, writes the owning file, verifies after, and refuses without a verb"
+
+CFG_HOME="$work/homeT"
+jsonT="$CFG_HOME.himmelctl-cache/luna-config.json"
+run_cfg "$fxA" set station.heal off
+[ "$CFG_RC" -eq 0 ] || fail "caseT: set station.heal off should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+grep -q '"heal": "off"' "$jsonT" || fail "caseT: config.json should hold heal off (got: $(cat "$jsonT" 2>&1))"
+run_cfg "$fxA" get station.heal
+grepq "$CFG_OUT" -F 'off' || fail "caseT: get should read off (got: $CFG_OUT)"
+run_cfg "$fxA" set station.heal maybe
+[ "$CFG_RC" -eq 2 ] || fail "caseT: a value other than on or off should exit 2 (got rc=$CFG_RC): $CFG_OUT"
+grepq "$CFG_OUT" -F 'must be one of [on, off]' || fail "caseT: the refusal should name the two values (got: $CFG_OUT)"
+grep -q '"heal": "off"' "$jsonT" || fail "caseT: a refused value must not be written"
+run_cfg "$fxA" reset station.heal
+[ "$CFG_RC" -eq 0 ] || fail "caseT: reset should exit 0 (got rc=$CFG_RC): $CFG_OUT"
+jq -e '(has("station") | not) or (.station | type == "object" and (has("heal") | not))' "$jsonT" >/dev/null || fail "caseT: after reset config.json should be readable with no heal leaf (got: $(cat "$jsonT" 2>&1))"
+echo "ok: caseT station.heal is set, read, refused and reset"
 
 echo "PASS"

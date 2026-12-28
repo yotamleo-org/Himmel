@@ -20,12 +20,30 @@ fi
 suite="$1"; shift
 # shellcheck source=scripts/lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || exit 1
+# shellcheck source=scripts/lib/portable-timeout.sh
+. "$ROOT/scripts/lib/portable-timeout.sh" || exit 1
 logs=$(tmpdir) || exit 1
 trap 'rm -rf "$logs"' EXIT
 jobs=${BUN_TEST_JOBS:-4}
 case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
 [ "$jobs" -le 8 ] || jobs=8
 [ "$jobs" -ge 1 ] || jobs=1
+limit=360
+total=650
+[ "$suite" != scripts/telegram ] || { limit=600; total=840; }
+case "${BUN_TEST_LIMIT_S:-}" in
+  ''|0*|*[!0-9]*) ;;
+  *) limit=$BUN_TEST_LIMIT_S
+     [ $((limit * 2)) -le "$total" ] || total=$((limit * 2)) ;;
+esac
+case "${BUN_TEST_TOTAL_S:-}" in ''|0*|*[!0-9]*) ;; *) total=$BUN_TEST_TOTAL_S ;; esac
+cat > "$logs/trace.ts" <<'TS'
+import { beforeEach } from "bun:test";
+import { writeFileSync } from "node:fs";
+const to = process.env.BUN_TEST_TRACE;
+let last = "";
+beforeEach(() => { if (to && Bun.main !== last) writeFileSync(to, (last = Bun.main)); });
+TS
 nb=1
 dir="" outfile="" junit=0 eligible=1
 flags=()
@@ -84,16 +102,30 @@ else
   done
 fi
 run_bucket() {
-  local i="$1" a="$2" l rc
+  local i="$1" a="$2" l rc began=$SECONDS lim file said
   local args=()
+  lim=$((total - SECONDS + started))
+  [ "$lim" -le "$limit" ] || lim=$limit
+  [ "$lim" -ge 1 ] || lim=1
+  export BUN_TEST_TRACE="$logs/$i.$a.file"
   rm -f "$logs/$i.xml"
   while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
     rc=${PIPESTATUS[0]}
   else
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- bun test ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
     rc=$?
+  fi
+  if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - began)) -ge "$lim" ]; then
+    file="none (no test had started)"
+    [ ! -s "$logs/$i.$a.file" ] || file=$(<"$logs/$i.$a.file")
+    said="[TIMEOUT] $suite — attempt $a: a bun process reached the $lim s limit and was stopped; last test file started: ${file#"$PWD"/}"
+    if [ "$nb" -eq 1 ]; then
+      printf '\n%s\n' "$said" | tee -a "$logs/$i.$a.log"
+    else
+      printf '\n%s\n' "$said" >> "$logs/$i.$a.log"
+    fi
   fi
   if [ "$rc" -eq 0 ] && ! grep -Eq 'Ran [0-9]+ tests? across [0-9]+ files?' "$logs/$i.$a.log"; then
     printf 'attempt %s: bun exited 0 without a "Ran N tests" line, counted as a failure\n' "$a" >&2
@@ -158,6 +190,7 @@ finish() {
 }
 buckets=()
 for i in $(seq 1 "$nb"); do buckets+=("$i"); done
+started=$SECONDS
 run_round 1 "${buckets[@]}"
 failed=()
 first_rc=0
@@ -209,7 +242,7 @@ if [ -z "$repo" ] && [ -r "$ROOT/scripts/lib/flake-repo-id.sh" ]; then
   repo=$(_flake_repo_id "$ROOT")
 fi
 sha=$(git -C "$ROOT" rev-parse HEAD)
-cases=$(awk '/\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {print substr(file,1,300); print substr($0,1,300); if (++n == 3) exit}' "$logs/1.log")
+cases=$(awk '/^\[TIMEOUT\]/ {hung=hung substr($0,1,300) "\n"; next} /\.test\.[cm]?[jt]sx?:/ {file=$0} /\(fail\)|^[[:space:]]*(not ok|FAIL|\[FAIL\])/ {if (++n <= 3) rows=rows substr(file,1,300) "\n" substr($0,1,300) "\n"} END {printf "%s%s", hung, rows}' "$logs/1.log")
 if [ -n "$ledger" ] && [ -n "$repo" ] && [ ! -L "$ledger" ]; then
   if ! { mkdir -p "$(dirname "$ledger")" && jq -cn \
       --arg host "$(hostname)" --arg suite "$suite" --arg repo "$repo" \

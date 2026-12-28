@@ -20,6 +20,9 @@
 #                                        and the remedy
 
 CLAUDE_MIN_VERSION="${CLAUDE_MIN_VERSION:-2.1.280}"
+CHAIN_MIN_CLAUDE="2.1.295"
+CHAIN_MIN_CODEX="0.173.0"
+CHAIN_SCRIPTS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null && pwd)"
 
 claude_version_bare() {
     printf '%s\n' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1 || true
@@ -70,6 +73,45 @@ claude_floor_check() {
         1) return 0 ;;
         *) return 2 ;;
     esac
+}
+
+chain_floor_check() {
+    local min="$CHAIN_MIN_CLAUDE" bin="${2:-$1}" out rc=0
+    [ "$1" != codex ] || min="$CHAIN_MIN_CODEX"
+    CHAIN_FLOOR_SEEN=""
+    command -v "$bin" >/dev/null 2>&1 || return 3
+    out="$("$bin" --version 2>/dev/null)" || true
+    CHAIN_FLOOR_SEEN="$(claude_version_bare "$out")"
+    [ -n "$CHAIN_FLOOR_SEEN" ] || return 2
+    claude_version_lt "$CHAIN_FLOOR_SEEN" "$min" || rc=$?
+    case "$rc" in
+        0) return 1 ;;
+        1) return 0 ;;
+        *) return 2 ;;
+    esac
+}
+
+chain_floor_message() {
+    local name="Claude Code" min="$CHAIN_MIN_CLAUDE" again="${2:-update again}"
+    [ "$1" != codex ] || { name=Codex min="$CHAIN_MIN_CODEX"; }
+    if [ -z "$CHAIN_FLOOR_SEEN" ]; then
+        printf 'The version of %s cannot be read, and himmel-ops needs %s or newer. Run: %s --version. Repair or reinstall it, then %s.\n' "$name" "$min" "$1" "$again"
+        return 0
+    fi
+    printf '%s %s is too old for himmel-ops, which needs %s or newer: an older one runs a shell command even when its guards crash. Run: bash %q --only clis, then %s.\n' \
+        "$name" "$CHAIN_FLOOR_SEEN" "$min" "$CHAIN_SCRIPTS_DIR/himmel-update.sh" "$again"
+}
+
+chain_floor_install_gate() {
+    local who="$1" dry="$2" rc=0
+    chain_floor_check claude || rc=$?
+    case "$rc" in 1|2) ;; *) return 0 ;; esac
+    if [ "$dry" = "1" ]; then
+        echo "WARN $who: $(chain_floor_message claude "run the same install command again") (dry run: continuing)" >&2
+        return 0
+    fi
+    echo "ERROR: $who changed nothing. $(chain_floor_message claude "run the same install command again")" >&2
+    return 1
 }
 
 claude_floor_gate() {

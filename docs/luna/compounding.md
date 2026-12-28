@@ -131,8 +131,9 @@ different source. **Periodically distil the auto-memory into the vault:**
 
 1. **Mine** each topic file for the *durable* learning it carries (the
    reusable gotcha or decision), as distinct from ephemeral status (PR numbers,
-   "merged", ticket state, dates). Status is already recoverable from your issue
-   tracker, git history, and the session captures in `sessions/`.
+   "merged", ticket state, dates). Finished work is already recoverable from your
+   issue tracker, git history and the session captures in `sessions/`; work that
+   is still open first gets a home in a ticket or a file.
 2. **Land** that learning where it propagates. First classify it (the
    propagation review: memory and the vault are operator-side only, no other
    user ever sees them): an **operator-specific** learning goes to a vault

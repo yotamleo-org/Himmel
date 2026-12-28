@@ -206,6 +206,11 @@ env that moves it). `--apply` links that path to the bare `antigravity` home's t
 - a stale or dangling link is repaired (`ln -sfn`); a token path that is a directory is refused (rc 2);
 - a symlinked bare home, bare `antigravity-acp` or bare token is not shared (`NOLOGIN`), and with no
   bare login at all it prints `NOLOGIN` and rc stays 0: log in once on the bare instance, then re-run;
+- once per `--apply` run it also links the default agy CLI login,
+  `~/.gemini/antigravity-acp/antigravity-oauth-token`, to the same bare token when the CLI
+  has nothing at that path (plain `ln -s`; a link to nothing is kept and named; `LOGIN-LINKED`, `LOGIN-OK` on a rerun, `LOGIN-KEPT` for
+  a login the CLI already has, `NOLOGIN agy-cli` with no bare login), so `agy usage --json`,
+  which the quota probe runs, reads the same account; the bytes are never read or printed;
 - `--check` fails (`login not shared`) only when the bare login exists and the profile has neither the
   link nor its own token, so a station that never logged in is not blocked. This applies to every
   `--check` caller, with the flag on or off.
@@ -424,6 +429,23 @@ when a harness is not set up, `OK` when its shared skills links are present and 
 existing target, or `~/.agents/skills` is absent with no link), and `WARN` when a set-up home lacks a
 skills link, holds a dangling own or `KEPT` foreign link, misses an explicit registry target, holds a
 `NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check` exits with any status other than 0 or 1).
+
+The same row also checks the optional working-principles block (`adopt.sh --with-user-rules`) in
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`. Its lines start with `rules:`.
+It asks the installer's own functions in dry-run mode, writes nothing and prints no line of a rules file.
+
+| State | Row |
+|---|---|
+| every set-up home has the block | `OK` |
+| no harness home is set up | `INFO` |
+| the block was chosen and a set-up home lacks it | `WARN` naming the file, with a command that adds only the block |
+| a set-up home lacks it and no install record says it was chosen | `INFO` |
+| the installer leaves the file alone: principles written by hand, a changed block, a link, a read-only or unreadable file | `INFO` saying what is there |
+
+The block counts as chosen when the install record (`~/.himmel/provenance.jsonl`) holds an `insert` row for it
+after the last uninstall. A block without such a row does not count, and neither does a row for one of the two
+former texts: the installer once added the block without asking. The named command adds only the block.
+`adopt.sh --scope user --with-user-rules` adds it too, but also wires the user-scope hooks and plugins.
 
 ## Smoke
 

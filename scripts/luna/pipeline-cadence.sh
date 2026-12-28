@@ -3,7 +3,7 @@
 # cadence.
 #
 # The luna vault's runbooks table gives only loose guidance
-# (/synthesize-clips = "after a clip batch", /obsidian-health = "after
+# (/synthesize-clips = "after a clip batch", vault-lint = "after
 # big ingests") — but nothing was scheduled; every run was operator-
 # remembered. The pipeline is idempotent at every stage by design
 # (markers: harvested_at, processed, synthesis dedup window, _done/
@@ -17,7 +17,7 @@
 #       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
 #   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
 #       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
-#   HIMMEL-Pipeline-Health      daily   (default 04:00, model: routed)
+#   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
 #       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
 #
 # Three more steps make no model call and run inside those runners, each bounded
@@ -42,9 +42,8 @@
 # cheap enough to run nightly once pinned to a cheap model, so cross-clip
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
-# health DAILY at 04:00 (the weekly cadence meant vault
-# drift was only visible once a week, and the cheap routed model makes nightly
-# affordable); machine assumed awake. Every worker
+# health WEEKLY on Sunday at 04:00 (the finding count barely moves week to
+# week; --health-day daily runs it every night); machine assumed awake. Every worker
 # launches with an explicit --model from route.mjs (draft for harvest/synth,
 # extract for health) so the cadence never inherits the operator's saved
 # default (the scarcest tier) — the cheap pins are what make the higher
@@ -163,7 +162,7 @@ X_MEDIA_LIMIT=10
 X_MEDIA_DONE_LINE="X-MEDIA-ENRICH done:"
 X_MEDIA_ALERT_KEY="pipeline-harvest-x-media"
 SYNTH_PROMPT="Run /synthesize-clips to completion, then run /archive-clips. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means both skills ran to completion and wrote their own output. When archive-clips reports clips as (stuck) in the inbox, those are structural backlog that triage owns and re-running cannot clear: report the stuck count and still print the marker. Withhold the marker when a step itself failed or aborted (a non-zero exit, a crash, a refused write) or the worker was blocked, parked, or bailed early; do not withhold it only because stuck clips remain. $COMPLETION_INSTRUCTIONS"
-HEALTH_PROMPT="Use the Skill tool to run the obsidian-triage:vault-lint skill (not /obsidian-health) against this vault to completion. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. $COMPLETION_INSTRUCTIONS"
+HEALTH_PROMPT="Use the Skill tool to run the obsidian-triage:vault-lint skill (not /obsidian-health) against this vault to completion. This is the scheduled pipeline cadence run - fully autonomous, no user prompts; report results and exit. $COMPLETION_INSTRUCTIONS"
 
 usage() {
     cat <<'EOF'
@@ -173,7 +172,7 @@ Arm the OS scheduler with the recurring clip-pipeline cadence:
 daily no-LLM source fetch-health probes,
 daily /harvest-clips (+ /triage-clips and
 /ig-media-enrich chained after in the same session), daily
-/synthesize-clips (+ /archive-clips chained after) and daily
+/synthesize-clips (+ /archive-clips chained after) and weekly
 vault-lint (obsidian-triage:vault-lint), run against the
 luna vault as interactive bounded claude sessions. Each worker launches
 with an explicit cheap --model pin so the cadence never

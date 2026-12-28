@@ -2,6 +2,8 @@
 
 himmel's evals: each one measures one thing and writes its own output.
 
+A new count that reads recorded sessions asks [`scripts/lib/session_pick.py`](../lib/session_pick.py) which ones it may open, and opens no other.
+
 | Eval | Measures | Own output |
 |---|---|---|
 | `lane-quality/` | a lane or model on fixed tasks: acceptance, scope, judge scores, cost | `runs.jsonl` per sweep |
@@ -262,12 +264,12 @@ Two opt-in flags measure the cache the way a user meets it:
   `warm.tsv` show the difference. The run removes the session transcripts it created
   under the claude config dir.
 
-The full run is billed (about 300 sessions on Sonnet 5.5) and by hand:
+The full run is billed (about 300 sessions on Sonnet 5.6) and by hand:
 
 ```bash
 HIMMEL_BILLED_OK=1 python3 scripts/eval/retrieval-eval/answer-ab.py run \
   --questions scripts/eval/retrieval-eval/questions.jsonl --out DIR --repo . \
-  --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-5 \
+  --arms vanilla,fused-cached,bm25-rerank,vec-rerank --model claude-sonnet-5-6 \
   --pool 75 --n 75 --max-usd 32
 ```
 
@@ -770,6 +772,30 @@ denominators either.
 A `since` cutoff uses day cohorts; a partial first UTC day has unknown
 call denominators because daily data cannot certify an intraday shift rate.
 
+A tool call copied into a forked session (its assistant journal line carries
+`forkedFrom` naming another session) is skipped by `worker-digest.ts`, so the
+fork counts it neither as a call nor as a failure. Limits: a copied call
+without that `forkedFrom` mark still counts again, and if the parent session
+was never digested its copied calls are counted nowhere.
+
+Digest v4 marks this change. Rows recorded before it stay as they are, with
+the copied calls in them (of what was listed from 15 to 25 December 2026,
+about 16 % of the failures and 25 % of the calls were copies); only
+`backfill --refresh` corrects them. Rates from before and after the change are
+not comparable: while the chosen days hold both, the Tool health page says "mixed
+definition versions, not a certified comparison", and the daily record of a
+day that holds both is `partial`.
+
+The report counts a failed call once when two sessions hold the same
+tool-call id in the same class, in rows already written too: failures, errors,
+denials, class counts, guard refusals and the Bash command table. Calls outside
+that table, and the failure and error rates, keep every booking; where copies
+were left out, the Tool health page shows them beside the count the rate is made
+from (`12 (+6 copied)`). A blocked report is no failure and is not reduced. The
+recovery rate counts each failed call once. Limit: a row written before keeps at most five ids per
+session, agent and class (refusals and Bash calls keep more), so copies beyond
+those still count.
+
 The config-ui Tool health page and chief board share this reader. The
 page shows 7/30-day trends, top classes and session/tool-call-id drill-down,
 plus per-lane comparisons and deltas relative to native. All rate math stays
@@ -871,6 +897,25 @@ session already digested is skipped. The whole pass is cut at 1800 s
 `.salus` marker on an ancestor, or a root in `~/.config/claude-glm/phi-roots`
 or `egress-denylist`). Every ledger and the state directory take a flag, so a
 trial backfill can write to scratch copies.
+
+The router counts a worker as one session, however it was started. It closes no
+ticket. `failure_router.py closable` (and the live review's "Can close" section)
+lists the open tickets whose failure has had no row for 14 days while other rows
+kept arriving and, for a named test suite, whose newest main CI or daily timing
+run is green.
+
+There is one ticket per cause, and a new one only when at least three workers hit
+it in 14 days. For a guard's refusals only workers that never got past one count:
+the digest marks a row `stopped` when a refused call was never followed by a
+successful call with the same aim (the script or first command word, or the
+file). One run files at most 10 new tickets, the largest first. An existing
+ticket of the same kind, open or closed, or an open one naming the guard or
+script, gets the new rows instead; a closed one goes back to the backlog, except a guard refusal
+(comment only) and a ticket ended as won't do (nothing).
+
+Until the file `~/.himmel/state/failure-routes.go` exists
+(`$HIMMEL_FAILURE_ROUTES_GO`), a live run writes nothing to Jira: it writes the
+list of what it would do to `failure-routes.json.plan.md` and tells the chief.
 
 ## pdd_share: the proof-first share of merged PRs
 

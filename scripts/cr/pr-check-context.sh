@@ -529,7 +529,7 @@ gitd() { git --no-replace-objects -c core.fsmonitor=false -c core.untrackedCache
 cr_guarded="scripts/cr scripts/lib scripts/api-lane scripts/ledger scripts/peer-bridge/untaint.sh scripts/guardrails/lib.sh scripts/guardrails/phi-egress-lib.sh scripts/check-ci.sh scripts/ci/check-pr-body-local.sh scripts/handover/resolve-active-item.sh
 scripts/ci/home-canary.sh scripts/ci/run-shell-tests.sh scripts/ci/live-witness.sh scripts/ci/suite-ledger.sh scripts/ci/impacted-selection.sh scripts/handover/fleet-slice-exec.sh scripts/verify/llm-health-budget.mjs scripts/lanes/model-price.mjs scripts/lanes/lib/model-prices.tsv
 scripts/eval/cr-ledger/cr_ledger_eval.py scripts/eval/lib/eval_runs.py
-scripts/handover/resolve-active-item-report.sh
+scripts/handover/resolve-active-item-report.sh scripts/handover/chief-kit/cr-disposition.sh
 scripts/handover/append-cr-findings.sh scripts/handover/append-cr-bugs.sh scripts/handover/bug.sh
 scripts/handover/merge-on-green.sh scripts/handover/queue-lock.sh
 scripts/lanes/lib/claude-sessions.sh scripts/telegram/chief-census.sh
@@ -552,6 +552,11 @@ scripts/telegram/chief-heartbeat-watch.ts
 scripts/telegram/router.ts scripts/telegram/auto-action.ts scripts/telegram/telegram-api.ts scripts/telegram/session-status.ts
 scripts/telegram/log-timestamp.ts scripts/telegram/gate.ts scripts/telegram/afk-sudo-route.ts scripts/telegram/run.ts scripts/telegram/routes.ts scripts/telegram/reply-chat.ts scripts/telegram/profiles.ts scripts/telegram/profiles.json
 scripts/jira/src/release/pinned.ts scripts/jira/src/release/verbatim.ts scripts/jira/src/release/fence-ancestry.ts scripts/jira/src/env-file.ts scripts/jira/src/handover-root.ts scripts/jira/src/release/paths.ts scripts/jira/src/release/sign-lint.ts scripts/jira/src/release/engine-core.ts scripts/jira/src/release/signer.ts scripts/jira/src/release/spec-sign.ts
+scripts/jira/src/release/admits.ts scripts/jira/src/release/core.ts scripts/jira/src/release/filing-rules.ts scripts/jira/src/release/judge-input.ts scripts/jira/src/release/ledger.ts scripts/jira/src/release/lines.ts scripts/jira/src/release/operator-acts.ts scripts/jira/src/release/operator-work.ts scripts/jira/src/release/pin-seal.ts scripts/jira/src/release/reducer.ts scripts/jira/src/release/types.ts scripts/jira/src/release/version-writes.ts
+scripts/jira/src/commands/admissions-ledger.ts scripts/jira/src/live-test-guard.ts scripts/jira/src/mirror-cursor.ts
+scripts/jira/src/release/pinned.js scripts/jira/src/release/verbatim.js scripts/jira/src/release/fence-ancestry.js scripts/jira/src/env-file.js scripts/jira/src/handover-root.js scripts/jira/src/release/paths.js scripts/jira/src/release/sign-lint.js scripts/jira/src/release/engine-core.js scripts/jira/src/release/signer.js
+scripts/jira/src/release/spec-sign.js scripts/jira/src/release/admits.js scripts/jira/src/release/core.js scripts/jira/src/release/filing-rules.js scripts/jira/src/release/judge-input.js scripts/jira/src/release/ledger.js scripts/jira/src/release/lines.js scripts/jira/src/release/operator-acts.js scripts/jira/src/release/operator-work.js
+scripts/jira/src/release/pin-seal.js scripts/jira/src/release/reducer.js scripts/jira/src/release/types.js scripts/jira/src/release/version-writes.js scripts/jira/src/commands/admissions-ledger.js scripts/jira/src/live-test-guard.js scripts/jira/src/mirror-cursor.js
 scripts/telegram/triage.ts scripts/telegram/transcribe.ts
 scripts/telegram/huge-diff-guard.ts
 scripts/telegram/lane-args.ts scripts/telegram/phi-egress-guard.ts scripts/telegram/round-guard.ts
@@ -571,7 +576,7 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/ci/check-pr-body-local.sh'
     ':(top)scripts/ci/home-canary.sh' ':(top)scripts/ci/run-shell-tests.sh' ':(top)scripts/ci/live-witness.sh' ':(top)scripts/ci/suite-ledger.sh' ':(top)scripts/ci/impacted-selection.sh' ':(top)scripts/handover/fleet-slice-exec.sh' ':(top)scripts/verify/llm-health-budget.mjs' ':(top)scripts/lanes/model-price.mjs' ':(top)scripts/lanes/lib/model-prices.tsv'
     ':(top)scripts/handover/resolve-active-item.sh'
-    ':(top)scripts/handover/resolve-active-item-report.sh'
+    ':(top)scripts/handover/resolve-active-item-report.sh' ':(top)scripts/handover/chief-kit/cr-disposition.sh'
     ':(top)scripts/handover/append-cr-findings.sh' ':(top)scripts/handover/append-cr-bugs.sh' ':(top)scripts/handover/bug.sh'
     ':(top)scripts/handover/merge-on-green.sh' ':(top)scripts/handover/queue-lock.sh'
     ':(top)scripts/lanes/lib/claude-sessions.sh' ':(top)scripts/telegram/chief-census.sh'
@@ -608,6 +613,20 @@ cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/' ':(top)scripts/api-lane/'
     ':(top)scripts/jira/src/release/engine-core.ts'
     ':(top)scripts/jira/src/release/signer.ts'
     ':(top)scripts/jira/src/release/spec-sign.ts'
+    ':(top)scripts/jira/src/release/admits.ts' ':(top)scripts/jira/src/release/core.ts' ':(top)scripts/jira/src/release/filing-rules.ts'
+    ':(top)scripts/jira/src/release/judge-input.ts' ':(top)scripts/jira/src/release/ledger.ts' ':(top)scripts/jira/src/release/lines.ts'
+    ':(top)scripts/jira/src/release/operator-acts.ts' ':(top)scripts/jira/src/release/operator-work.ts' ':(top)scripts/jira/src/release/pin-seal.ts'
+    ':(top)scripts/jira/src/release/reducer.ts' ':(top)scripts/jira/src/release/types.ts' ':(top)scripts/jira/src/release/version-writes.ts'
+    ':(top)scripts/jira/src/commands/admissions-ledger.ts' ':(top)scripts/jira/src/live-test-guard.ts' ':(top)scripts/jira/src/mirror-cursor.ts'
+    ':(top)scripts/jira/src/release/pinned.js' ':(top)scripts/jira/src/release/verbatim.js' ':(top)scripts/jira/src/release/fence-ancestry.js'
+    ':(top)scripts/jira/src/env-file.js' ':(top)scripts/jira/src/handover-root.js' ':(top)scripts/jira/src/release/paths.js'
+    ':(top)scripts/jira/src/release/sign-lint.js' ':(top)scripts/jira/src/release/engine-core.js' ':(top)scripts/jira/src/release/signer.js'
+    ':(top)scripts/jira/src/release/spec-sign.js' ':(top)scripts/jira/src/release/admits.js' ':(top)scripts/jira/src/release/core.js'
+    ':(top)scripts/jira/src/release/filing-rules.js' ':(top)scripts/jira/src/release/judge-input.js' ':(top)scripts/jira/src/release/ledger.js'
+    ':(top)scripts/jira/src/release/lines.js' ':(top)scripts/jira/src/release/operator-acts.js' ':(top)scripts/jira/src/release/operator-work.js'
+    ':(top)scripts/jira/src/release/pin-seal.js' ':(top)scripts/jira/src/release/reducer.js' ':(top)scripts/jira/src/release/types.js'
+    ':(top)scripts/jira/src/release/version-writes.js' ':(top)scripts/jira/src/commands/admissions-ledger.js' ':(top)scripts/jira/src/live-test-guard.js'
+    ':(top)scripts/jira/src/mirror-cursor.js'
     ':(top)scripts/telegram/transcribe.ts'
     ':(top)scripts/telegram/huge-diff-guard.ts' ':(top)scripts/telegram/lane-args.ts'
     ':(top)scripts/telegram/phi-egress-guard.ts' ':(top)scripts/telegram/round-guard.ts'

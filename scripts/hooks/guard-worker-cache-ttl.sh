@@ -115,17 +115,40 @@ case "$running" in ''|*[!0-9]*) exit 0 ;; esac
 
 reported="$(jq -R -r '
     fromjson? // empty
-    | select(.type == "assistant")
-    | .message.content? | arrays | .[]
-    | select(.type == "tool_use")
-    | if .name == "Bash" then
-          (.input.command // "" | strings
-           | if test("append-results\\.sh\\s+\\S+\\s+[\"\\x27]?\\s*(READY|FINDING|BLOCKED)\\b") then "M" else "T" end)
-      elif .name == "SendMessage" and ((.input.to // "") | strings | test("(chief|console)$"; "i")) then
-          (.input.message // "" | strings
-           | if test("^\\s*(READY|FINDING|BLOCKED)\\b") then "M" else "T" end)
-      else "T" end
-' "$transcript" 2>/dev/null | tail -n 4 | grep -c '^M$')" || true  # swallow-ok: no marker counts 0 and falls through to the refusal
+    | .toolUseResult? as $res
+    | .type as $type
+    # append-results.sh where a command starts, not where it is only named
+    | "(^|[;&|\\n(])\\s*([A-Za-z_]\\w*=\\S*\\s+)*((bash|sh)\\s+)?[^\\s;&|]*append-results\\.sh" as $call
+    | .message.content? | arrays | .[] | objects
+    | if $type == "assistant" and .type == "tool_use" then
+          "U " + (.id // "-" | tostring) + " "
+          + (if .name == "Bash" then
+                 (.input.command // "" | strings
+                  | if test($call + "\\s+\\S+\\s+[\"\\x27]?\\s*(READY|FINDING|BLOCKED)\\b") then "B" + ([scan($call)] | length | tostring) else "T" end)
+             elif .name == "SendMessage" and ((.input.to // "") | strings | test("(^|-)(chief|console)$"; "i")) then
+                 (.input.message // "" | strings
+                  | if test("^\\s*(READY|FINDING|BLOCKED)\\b") then "S" else "T" end)
+             else "T" end)
+      elif $type == "user" and .type == "tool_result" then
+          ([.content | strings, (arrays | .[] | objects | .text | strings)] | join("\n") | [scan("(^|\\n)append-results: appended to ")] | length) as $got
+          | "R " + (.tool_use_id // "-" | tostring) + " "
+          + (if .is_error == true or ([$res | objects | .success] | any(. == false)) then "failed"
+             elif $got > 0 then "appended"
+             else "ok" end) + " " + ($got | tostring)
+      else empty end
+' "$transcript" 2>/dev/null | awk '
+    $1 == "U" { n++; id[n] = $2; kind[n] = $3 }
+    $1 == "R" { r[$2] = $3; got[$2] = $4 }
+    END {
+        c = 0
+        for (i = (n > 4 ? n - 3 : 1); i <= n; i++) {
+            # one command with several bullets needs a receipt for each
+            if (kind[i] ~ /^B/ && r[id[i]] == "appended" && got[id[i]] + 0 >= substr(kind[i], 2) + 0) c++
+            if (kind[i] == "S" && (r[id[i]] == "ok" || r[id[i]] == "appended")) c++
+        }
+        print c
+    }
+')" || true  # swallow-ok: no delivered report counts 0 and falls through to the refusal
 [ "${reported:-0}" = "0" ] || exit 0
 
 bound="${HIMMEL_WORKER_SESSION_CACHE_KEEPALIVE_SECS:-3000}"
