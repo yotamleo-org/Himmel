@@ -80,6 +80,7 @@ function claudeMode(event, command, name) {
   if (!REFUSING_EVENTS.has(event) || SWALLOWED.test(command)) return 'open';
   const condition = ownWords(command, name).match(/--fail-closed-when "([^"]+)"/);
   if (condition) return `closed-when:${condition[1]}`;
+  if (command.includes(' --each ')) return 'open';
   return command.includes(' --chain ') && !command.includes(' --lifecycle ') ? 'closed' : 'open';
 }
 

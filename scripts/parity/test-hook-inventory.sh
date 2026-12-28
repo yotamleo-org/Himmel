@@ -191,6 +191,10 @@ if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -qF 'FAIL: 5 rows fail the pri
 
 fresh; swap .claude/settings.json '/hooks/demo-b.sh\""' '/hooks/demo-b.sh\" || true"'
 public_red "a chain whose failure is swallowed fails open" "wrong fail mode: demo-b (PreToolUse, Bash) is open, the list says closed"
+fresh; swap .claude/settings.json '"PreToolUse": [' '"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "node /hooks/run-hook-with-bash.js --chain --entry-timeout-s=180 --each \"/hooks/demo-g.sh\" --optional \"/hooks/demo-h.sh\" --optional --fail-closed-when \"X=1\" \"/hooks/demo-i.sh\""}]}, '
+printf 'demo-%s\tPreToolUse\tWrite\t%s\n' g open h open i closed-when:X=1 >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+run
+if [ "$rc" -eq 0 ]; then ok "a member of an --each chain fails open unless it says otherwise"; else bad "a member of an --each chain fails open unless it says otherwise"; fi
 fresh; swap marketplace/plugins/demo/hooks/hooks.json '--optional' '--chain'
 public_red "a stop chain fails closed" "wrong fail mode: demo-c (Stop, *) is closed, the list says open"
 fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "prompt", "prompt": "demo"}, '
