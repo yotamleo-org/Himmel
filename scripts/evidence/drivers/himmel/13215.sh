@@ -86,11 +86,13 @@ seen=$(node "$work/repo/scripts/qa/qa-model-replay.mjs" audit 2>> "$work/step.er
 printf '%s\n' "$seen" | grep -qx 'stale thing: thing.sh' || no "the audit does not name the model whose code moved"
 echo "a model whose code moved: the audit names it"
 said=$(
+    # shellcheck disable=SC2034 # the row under test reads it
     REPO_ROOT=$work/repo
     # shellcheck disable=SC2329 # the row under test calls this
     emit() { printf '%s|%s' "$1" "$3"; }
     # shellcheck disable=SC1091
-    . "$REPO_ROOT/scripts/lib/doctor-statechart-checks.sh" && statechart_check_models
+    lib=$work/repo/scripts/lib
+    . "$lib/doctor-statechart-checks.sh" && statechart_check_models
 ) 2>> "$work/step.err"
 case "$said" in 'INFO|TLA+ models: 1 stale '*) ;; *) no "the health check does not count the model" ;; esac
 echo "the health check counts it: INFO"
