@@ -223,7 +223,7 @@ test('SC7 unknown kind is refused and leaves nothing', () => {
   assert.equal(count(db, 'SELECT count(*) c FROM events'), before);
 });
 
-const OWNED = ['event_kinds', 'events', 'merges', 'slices', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'rows'];
+const OWNED = ['event_kinds', 'events', 'merges', 'slices', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'rows', 'config_files'];
 const dump = (db, t) => db.prepare(`SELECT * FROM ${t} ORDER BY 1,2,3`).all().map((r) => JSON.stringify(r));
 function buildAllKinds(db) {
   const at = (h, m = 0) => `2026-12-01T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00.000Z`;
@@ -288,15 +288,20 @@ function buildAllKinds(db) {
     tx.append(ev('slice.added', 'PROJ-1', { ticket: 'PROJ-1', slice: 'S1', spec: 'first' }, { ts: at(22, 1) }));
     tx.append(ev('merge.recorded', 'PROJ-1', { repo: 'o/n', number: 7, ticket: 'PROJ-1', sha: 'a'.repeat(40), contract: 'no', remaining: 'the other half of it', slice: 'S1' }, { ts: at(22, 2) }));
     tx.append(ev('merge.recorded', 'PROJ-2', { repo: 'o/n', number: 9, ticket: 'PROJ-2', sha: 'b'.repeat(40), contract: 'yes' }, { ts: at(22, 3) }));
+    const subject = 'file:/c/config.json';
+    const file = { path: '/c/config.json', file: 'config.json' };
+    tx.append(ev('config.write', subject, { ...file, action: 'write', sha_after: 'b'.repeat(64), backup: '/c/b1' }));
+    const drift = tx.append(ev('config.drift', subject, { ...file, reason: 'unrecorded' }));
+    tx.append(ev('config.ack', subject, { ...file, drift: drift.id }));
     tx.cache('INSERT INTO pr_seen(repo,number,last_seen) VALUES (?,?,?)', ['o/n', 7, T0]);
     tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',2,'t',1)");
   }, { fence: { generation: 2, run: 'run-2' } });
 }
-test('SC8 all 36 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
+test('SC8 all 39 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
   const src = opened();
   buildAllKinds(src.db);
   const kinds = new Set(rows(src.db, 'SELECT DISTINCT kind FROM events').map((r) => r.kind));
-  assert.deepEqual([...kinds].sort(), [...KINDS].sort());
+  assert.deepEqual([...kinds].sort(), [...KINDS, 'config.write', 'config.drift', 'config.ack'].sort());
   const dstRoot = newRoot();
   const dst = M.openWriter(dstRoot.dbPath, { create: true });
   dst.exec('BEGIN');

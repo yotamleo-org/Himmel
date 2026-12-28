@@ -554,7 +554,7 @@ git -C "$PRIM" -c user.name=t -c user.email=t@example.invalid commit -q --allow-
 git -C "$PRIM" worktree add -q "$WT" 2>/dev/null
 git -C "$S12/luna" init -q 2>/dev/null || git init -q "$S12/luna"
 mkdir -p "$WT/scripts/lib" "$WT/scripts/himmelctl/lib"
-cp "$HERE/load-dotenv.sh" "$HERE/prim.sh" "$HERE/canon-path.sh" "$HERE/chokepoint-seam-guard.sh" "$HERE/himmel-secrets" "$CA" "$WT/scripts/lib/"
+cp "$HERE/load-dotenv.sh" "$HERE/prim.sh" "$HERE/canon-path.sh" "$HERE/chokepoint-seam-guard.sh" "$HERE/himmel-secrets" "$HERE/dir-lock.mjs" "$CA" "$WT/scripts/lib/"
 cp "$REPO/scripts/himmelctl/lib/config-keys.json" "$REPO/scripts/himmelctl/lib/secrets-manifest.json" "$WT/scripts/himmelctl/lib/"
 OTHER="$S12/other"
 git init -q "$OTHER"

@@ -629,7 +629,7 @@ function validateChange(p, before, after, changed, quiet) {
   }
 }
 
-function writeAtomic(p, doc, existed) {
+function writeAtomic(p, doc, existed, beforeRename = () => {}) {
   const tmp = `${p}.tmp-${process.pid}`;
   const text = JSON.stringify(doc, null, 2) + '\n';
   let tmpRemovalRefused = false;
@@ -650,6 +650,7 @@ function writeAtomic(p, doc, existed) {
     if (!tmpRemovalRefused) removeTempBestEffort(tmp);
     throw new Error(`luna-config: refusing to save ${p} — write to ${tmp} failed: ${err.message}`);
   }
+  beforeRename(tmp);
   try {
     fs.renameSync(tmp, p);
   } catch (err) {
@@ -696,11 +697,13 @@ function writeLocked(p, mutator, script) {
     console.error(`luna-config: WARN: writing ${p} without an audit backup: ${err.message}`);
   }
   if (existed) backupExisting(p);
-  writeAtomic(p, next, existed);
+  const action = existed ? 'write' : 'create';
+  let recorded = '';
+  writeAtomic(p, next, existed, (tmp) => { if (path.basename(p) === 'config.json') recorded = configAudit().stagedStrict(backupId, p, tmp, action, script); });
 
   let audited = false;
   if (backupId) {
-    const row = configAudit().postStrict(p, script, backupId, existed ? 'write' : 'create');
+    const row = configAudit().postStrict(p, script, backupId, action, recorded);
     audited = row.ok;
     if (!row.ok) {
       const level = guarded.length > 0 ? 'ERROR' : 'WARN';

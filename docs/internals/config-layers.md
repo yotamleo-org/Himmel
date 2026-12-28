@@ -211,6 +211,26 @@ config loud and recoverable:
   every live chief inbox, naming the file, the lost keys and the newest backup
   that holds them. `config-audit.sh accept` takes the live set as healthy after a
   deliberate hand edit.
+- **The events.** While the state database is enabled, every write also leaves a
+  `config.write` event with the checksums before and after, the key names and the
+  backup. `himmelctl` and the restore record it before the rename, the other
+  writers right after it. The watcher compares each file's checksum with the last
+  event. A change without an event becomes one `config.drift` event and one alert
+  (a hand edit, or a write made while the database could not record it);
+  a write that was recorded and never arrived is marked `write-not-applied`. A file
+  the watcher meets for the first time is recorded as `first-seen`, without an
+  alert. `accept` writes `config.ack` for the files of its own set; a changed file
+  of another checkout stays open until `accept --file <path>`, or until its folder is
+  gone. An event holds key
+  names and checksums, never a value: a name out of `.env` or `himmel.conf` is
+  written only when himmel's own files name it, and as `?` otherwise. A write goes
+  on when the database is absent, disabled, locked or broken, and says so in one
+  line. A watcher pass that could not record a change does not count as a pass, and
+  two passes never run at the same time. Three doctor rows read this:
+  C74-config-missing fails while a watched file is gone, C74-config-drift warns
+  until the operator accepts, and C74-config-watch warns when the watcher's last
+  complete pass is over 5 minutes old and the database is in use. A pass that
+  cannot take its lock is skipped and says so.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
   The operator restores from Telegram with `/config restore <id> <code>`
   (`scripts/telegram/README.md`). The code is a TOTP from a separate seed,

@@ -8,7 +8,7 @@
 # keyboard could put it back.
 #
 #   config-audit.sh pre <file> [--script NAME]       back up the full set; prints the backup id
-#   config-audit.sh post <id> <file> <action> [--script NAME] [--pid N]
+#   config-audit.sh post <id> <file> <action> [--script NAME] [--pid N] [--staged done|tried]
 #                                                    append the audit row; keep N backups
 #   config-audit.sh list                             the newest 10 backups of both groups, newest first,
 #                                                    with a key-name diff (restore by id reaches older ones)
@@ -108,6 +108,10 @@ _CA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 _ca_usage() {
     sed -n 's/^#   config-audit.sh/config-audit.sh/p' "${BASH_SOURCE[0]}" >&2
+    printf '%s\n' "config-audit.sh staged <id> <file> <new file|-> <action> [--script NAME] [--pid N]   record the write as an event before its rename; prints done or tried, the word post takes after --staged" \
+        "config-audit.sh drift   read-only (the doctor): DB, PASS, MISSING and DRIFT rows" \
+        "config-audit.sh accept --file PATH   take one changed file that this set does not hold, such as the .env of another checkout; watch.json is unchanged" \
+        "accept exits 1 with result=incomplete when the state database could not record it, a file cannot be read or a himmel write is under way" >&2
     exit 2
 }
 
@@ -135,6 +139,7 @@ const mkdir = (d) => { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); };
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 const clean = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, "?");
 const say = (line) => console.log(clean(line));
+const quoted = (p) => /^[A-Za-z0-9_\/.+@%:=,-]+$/.test(p) ? p : "\x27" + p.replace(/\x27/g, "\x27\\\x27\x27") + "\x27";
 
 // Key names of one file, with a per-key value digest kept in memory only.
 // JSON: dotted leaf paths through objects (an array is a leaf). null = unparseable.
@@ -172,6 +177,16 @@ function diff(before, after) {
     keys_removed: [...b.keys()].filter((k) => !a.has(k)).sort(),
     keys_changed: [...a.keys()].filter((k) => b.has(k) && b.get(k) !== a.get(k)).sort(),
   };
+}
+let known = null;
+function knownNames() {
+  if (!known) known = new Set(E.CA_NAMES.split("\n").flatMap((f) => (read(f) || Buffer.alloc(0)).toString("utf8").match(/\b[A-Z][A-Z0-9_]{2,63}\b/g) || []));
+  return known;
+}
+function eventNames(name, d) {
+  const show = (k) => name.endsWith(".json") ? k.replace(/\s+/g, "_") : knownNames().has(k) ? k : "?";
+  const list = (l) => [...new Set(l.map(show))].join(" ") || undefined;
+  return { added: list(d.keys_added), removed: list(d.keys_removed), changed: list(d.keys_changed) };
 }
 // A path through its links; an absent file through the links of its directory.
 const real = (p) => {
@@ -226,6 +241,30 @@ function appendRow(file, row) {
   mkdir(STATE);
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
   try { fs.appendFileSync(fd, JSON.stringify(row) + "\n"); } finally { fs.closeSync(fd); }
+}
+
+function stateDb(op, input) {
+  // No database file means never enabled. Say so before the library loads: an older Node has no node:sqlite, and a .git above the home fails its checks.
+  const dir = process.env.HIMMEL_STATE_DB_DIR || path.join(require("os").userInfo().homedir, ".himmel", "state", "db");
+  try { fs.lstatSync(path.join(dir, "himmel-state.db")); } catch (e) { if (e.code === "ENOENT") return { status: "absent" }; }
+  const r = require("child_process").spawnSync(process.execPath, ["--no-warnings", E.CA_STATE_LIB, op],
+    { input: JSON.stringify(Object.assign({ station: E.CA_STATION }, input)), encoding: "utf8", maxBuffer: Infinity, timeout: 8000, killSignal: "SIGKILL" });
+  if (r.error && r.error.code === "ETIMEDOUT") return { status: "locked" };
+  try { return JSON.parse(r.stdout); } catch { return { status: fs.existsSync(E.CA_STATE_LIB) ? "broken" : "absent" }; }
+}
+const noState = (r) => r.status === "absent" || r.status === "disabled";
+const stateSays = (r, what) => clean(`the state database is ${r.status}${r.why ? ` (${r.why})` : ""}; no event was recorded for ${what}`);
+function stateWrite(target, before, after, w, op = "write") {
+  const set = nameOf(target), name = set || "extra/" + path.basename(target);
+  const names = eventNames(name, diff(keys(name, before), keys(name, after)));
+  const r = stateDb(op, Object.assign({ path: set ? path.resolve(SET[set]) : real(target), file: name, action: w.action, script: w.script,
+    pid: Number(w.pid) || null, late: w.late, backup: ID.test(w.id || "") ? path.join(BACK, w.id) : null, sha_before: sha(before), sha_after: sha(after) }, names));
+  if (r.status !== "ok" && op === "write" && (w.late || noState(r))) console.error("config-audit: " + stateSays(r, name));
+  return r.status === "ok" || noState(r) ? "done" : "tried";
+}
+function staged(id, target, next, action, script, pid) {
+  if (!inScope(target)) return "done";
+  return stateWrite(target, read(target), next === "-" ? null : fs.readFileSync(next), { id, action, script, pid });
 }
 
 function pre(target, script) {
@@ -335,7 +374,7 @@ function snapshot() {
     if (!p) continue;
     const b = read(p);
     const k = keys(n, b);
-    snap[n] = { path: p, present: b !== null, size: b === null ? 0 : b.length, keys: k === null ? null : [...k.keys()].sort(),
+    snap[n] = { path: p, present: b !== null, size: b === null ? 0 : b.length, sha256: sha(b), keys: k === null ? null : [...k.keys()].sort(),
       digests: k === null ? null : Object.fromEntries([...k.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1))) };
     if (n === ".env" && isCache(p)) snap[n].cache = true;
   }
@@ -350,7 +389,7 @@ function saveWatch(snap) {
   fs.renameSync(tmp, WATCH);
 }
 
-function post(id, target, action, script, pid) {
+function post(id, target, action, script, pid, how) {
   if (!inScope(target)) return;
   const name = nameOf(target) || "extra/" + path.basename(target);
   const backup = ID.test(id || "") ? path.join(BACK, id) : null;
@@ -367,6 +406,7 @@ function post(id, target, action, script, pid) {
     const w = loadWatch();
     if (w) { w[name] = snapshot()[name]; saveWatch(w); }
   }
+  if (how !== "done") stateWrite(target, before, after, { id, action, script, pid, late: true });
 }
 
 // What is wrong with the live set against the snapshot.
@@ -501,7 +541,7 @@ function withKey(n, live, copy, key) {
 const inexact = (v) => typeof v === "number" ? !Number.isFinite(v) || Object.is(v, -0) || (Number.isInteger(v) && !Number.isSafeInteger(v))
   : Boolean(v && typeof v === "object" && Object.values(v).some(inexact));
 
-function restore(id, key, file, yes) {
+function restore(id, key, file, yes, undo, script, pid) {
   const x = manifests().find((m) => m.id === id);
   const stop = (line) => { say(line); process.exit(1); };
   if (!ID.test(id) || !x) stop(`result=no-backup id=${id}`);
@@ -551,9 +591,13 @@ function restore(id, key, file, yes) {
     const tmp = real + ".config-restore.tmp-" + process.pid;
     writeFile600(tmp, b);
     fs.chmodSync(tmp, mode);
+    const w = { id: undo, action: "restore", script, pid }, how = stateWrite(p, live, b, w);
+    console.log("event " + how);
     const latest = read(p);
     if (latest === null ? live !== null : live === null || !latest.equals(live)) {
       fs.rmSync(tmp, { force: true });
+      if (how === "done" && stateWrite(p, live, b, w, "withdraw") !== "done")
+        console.error(`config-audit: the event of this restore could not be taken back, so the next watch may report ${n} as changed; after a look, run config-audit.sh accept`);
       stop(`result=live-changed id=${id} file=${n} (it changed after the plan was made; it is left as it is, run the restore again)`);
     }
     fs.renameSync(tmp, real);
@@ -599,16 +643,81 @@ function scrub(dry, drop, secrets) {
   }
 }
 
-function rereadAgrees(snap, ps) {
+let waited = false;
+function reread() {
   const ms = /^[0-9]{1,5}$/.test(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "") ? parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS, 10) : 2000;
-  if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  if (ms && !waited) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  waited = true;
+  return snapshot();
+}
+function rereadAgrees(snap, ps) {
   const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
-  return sig(problems(snap, snapshot()).filter(isLoss)) === sig(ps);
+  return sig(problems(snap, reread()).filter(isLoss)) === sig(ps);
 }
 
-function watch(readOnly) {
-  const live = snapshot();
-  const snap = loadWatch();
+const lossesOf = (snap, live) => (snap ? problems(snap, live).filter(isLoss) : []);
+function observed(snap, live) {
+  const losses = lossesOf(snap, live), lost = new Set(losses.map((p) => path.resolve(p.path)));
+  const rows = Object.entries(live).map(([n, is]) => {
+    const file = path.resolve(is.path), was = snap && snap[n] && path.resolve(snap[n].path) === file ? snap[n] : null;
+    const d = was && was.digests ? diff(new Map(Object.entries(was.digests)), new Map(Object.entries(is.digests || {}))) : diff();
+    return Object.assign({ path: file, file: n, sha: is.sha256, seen: was ? was.sha256 : null, loss: lost.has(file) }, eventNames(n, d));
+  });
+  for (const p of losses) if (!rows.some((r) => r.path === path.resolve(p.path))) rows.push({ path: path.resolve(p.path), file: p.file, sha: null, loss: true });
+  return rows;
+}
+const ALERTED_DRIFT = path.join(STATE, "alerted-drift"), LAST_PASS = path.join(STATE, "last-pass");
+const mark = (file, text) => { try { mkdir(STATE); fs.writeFileSync(file, text + "\n", { mode: 0o600 }); } catch { /* the next pass writes it */ } };
+const driftText = (d) => d.path + (d.reason === "write-not-applied" ? " was about to be changed by a himmel writer, and that change never arrived"
+  : (d.sha ? " changed" : " was removed") + ", and no himmel write of it is on record")
+  + ["added", "removed", "changed"].filter((k) => d[k]).map((k) => ` (${k}: ${d[k].length > 300 ? d[k].slice(0, 300) + "..." : d[k]})`).join("");
+let lossTold = false;
+function recordDrift(live, snap) {
+  const first = observed(snap, live);
+  let r = stateDb("compare", { files: first });
+  if (r.status === "ok" && r.differ.length) {
+    const at = new Map(r.differ.map((d) => [d.path, d.event]));
+    const files = observed(snap, reread()).filter((f) => at.has(f.path) && first.some((x) => x.path === f.path && x.sha === f.sha))
+      .map((f) => Object.assign(f, { event: at.get(f.path) }));
+    if (files.length) r = stateDb("drift", { files });
+  }
+  if (r.status !== "ok") { if (!noState(r)) console.log("STATE\t" + stateSays(r, "this pass")); return false; }
+  let told = 0;
+  try {
+    const m = /^drift:([0-9]+)@(.*)$/.exec(fs.readFileSync(ALERTED_DRIFT, "utf8").trim());
+    if (m && m[2] === r.db && Number(m[1]) <= r.head) told = Number(m[1]);
+  } catch {}
+  const fresh = r.open.filter((d) => d.id > told);
+  if (!fresh.length) return true;
+  const fp = "drift:" + fresh[fresh.length - 1].id + "@" + r.db, covered = new Set(lossTold ? first.filter((f) => f.loss).map((f) => f.path) : []);
+  const tell = fresh.filter((d) => !covered.has(d.path));
+  const textOf = (l) => "⚠️ himmel station config: " + l.map(driftText).join("; ") + ". List: /config backups. Restore: /config restore <id> <code>";
+  if (lossTold) {
+    const allCovered = [...covered].every((p) => fresh.some((d) => d.path === p));
+    console.log((allCovered ? "UNTOLD-ALL" : "UNTOLD") + "\t" + fp + "\t" + clean(textOf(fresh)));
+  }
+  if (!tell.length) { console.log("COVERED\t" + fp); return true; }
+  const text = textOf(tell);
+  appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), drift: tell.map((d) => d.id), text });
+  console.log("ALERT\t" + fp + "\t" + clean(text));
+  return true;
+}
+function driftRows() {
+  const live = snapshot(), gone = new Map(lossesOf(loadWatch(), live).filter((p) => p.kind === "deleted").map((p) => [path.resolve(p.path), p.file]));
+  const absent = new Map(Object.entries(live).filter(([, x]) => !x.present).map(([n, x]) => [path.resolve(x.path), n]));
+  const r = stateDb("view", { absent: [...absent.keys()] });
+  for (const p of r.missing || []) gone.set(p, absent.get(p));
+  let age = NaN;
+  try { age = Math.max(0, Math.round((Date.now() - Date.parse(fs.readFileSync(LAST_PASS, "utf8").trim())) / 1000)); } catch {}
+  const last = new Map((r.open || []).map((d) => [d.path, d]));
+  for (const d of last.values()) {
+    if (d.file === ".env" && !d.sha && fs.existsSync(path.dirname(d.path)) && !fs.existsSync(d.path)) gone.set(d.path, d.file);
+  }
+  return [`DB\t${r.status}`, `PASS\t${Number.isFinite(age) ? age : "-"}`, ...[...gone].map(([p, n]) => `MISSING\t${n}\t${clean(p)}`),
+    ...[...last.values()].map((d) => `DRIFT\t${d.id}\t${d.reason}\t${d.ts}\t${d.file}\t${clean(d.path)}`)];
+}
+
+function watch(readOnly, live = snapshot(), snap = loadWatch()) {
   if (!snap) { if (!readOnly) { saveWatch(live); keepHealthy(); } return []; }
   const all = problems(snap, live), ps = all.filter(isLoss);
   if (readOnly) return all;
@@ -626,6 +735,7 @@ function watch(readOnly) {
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
   if (was === fp) return [];
   if (!rereadAgrees(snap, ps)) return [];
+  lossTold = true;
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   console.log("ALERT\t" + fp + "\t" + clean(text));
   return ps;
@@ -665,7 +775,8 @@ async function lock(verb, target, pid, timeout) {
   try {
     lib.acquireDirLock(file, { waitMs: Number(timeout || 10) * 1000, crashAfterS: 30, holderPid: holder });
   } catch (e) {
-    if (e.code !== "DIRLOCK") throw e;
+    // No lock folder means nobody holds it: the folder above refused the new one.
+    if (e.code !== "DIRLOCK" || !fs.existsSync(file)) throw e;
     console.error(`config-audit: ${target} is locked by another writer`);
     process.exit(75);
   }
@@ -677,16 +788,28 @@ try {
     console.error(`config-audit: ${verb} failed: ${e && e.code ? e.code : "error"}`);
     process.exit(1);
   });
-  else if (verb === "post") post(argv[0], argv[1], argv[2], opt("--script", ""), opt("--pid", ""));
+  else if (verb === "post") post(argv[0], argv[1], argv[2], opt("--script", ""), opt("--pid", ""), opt("--staged", ""));
+  else if (verb === "staged") console.log(staged(argv[0], argv[1], argv[2], argv[3], opt("--script", ""), opt("--pid", "")));
+  else if (verb === "drift") console.log(driftRows().join("\n"));
   else if (verb === "list") list();
-  else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes");
+  else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes", argv[4], opt("--script", ""), opt("--pid", ""));
   else if (verb === "scrub") { const dry = argv[0] === "--dry-run", a = dry ? argv.slice(1) : argv; scrub(dry, a[0] || "", a[1] || ""); }
-  else if (verb === "watch") watch(false);
+  else if (verb === "watch") {
+    const live = snapshot(), snap = loadWatch();
+    watch(false, live, snap);
+    if (recordDrift(live, snap)) mark(LAST_PASS, new Date().toISOString());
+  }
   else if (verb === "denied") appendRow(path.join(STATE, "audit.jsonl"), {
     ts: now(), pid: Number(opt("--pid", "")) || null, session: E.CLAUDE_SESSION_ID || E.CLAUDE_CODE_SESSION_ID || "",
     script: opt("--script", ""), file: real(argv[0]), action: argv[1], denied: true });
+  else if (verb === "accept" && argv[0] === "--file") {
+    const p = path.resolve(argv[1]), r = stateDb("accept", { path: p });
+    console.log(r.status !== "ok" ? "result=refused: " + stateSays(r, "this accept") : r.acked ? "result=accepted"
+      : "result=refused: " + (r.unreadable ? `${clean(p)} cannot be read` : r.missed ? `a himmel write of ${clean(p)} is under way; run it again in a minute` : `no open change of ${clean(p)} is on record`));
+    if (!r.acked) process.exit(1);
+  }
   else if (verb === "accept") {
-    const live = snapshot(), w = loadWatch(), S = w && w[".env"];
+    const head = stateDb("view", { absent: [] }).head, live = snapshot(), w = loadWatch(), S = w && w[".env"];
     if (!SET[".env"]) { console.log("result=refused: no .env path resolved; run it from the himmel checkout or set HIMMEL_REPO to it; watch.json is unchanged"); process.exit(1); }
     if (S && S.present && !sameEnv(live[".env"], S) && !cacheGone(S)) {
       const L = SET[".env"];
@@ -702,7 +825,18 @@ try {
         process.exit(1);
       }
     }
-    saveWatch(live); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {} console.log("result=accepted"); }
+    saveWatch(live); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {}
+    const files = Object.entries(live).map(([n, x]) => ({ path: path.resolve(x.path), file: n, sha: x.sha256 }));
+    if (cacheGone(S) && !sameEnv(live[".env"], S)) files.push({ path: path.resolve(S.path), file: ".env" });
+    const r = stateDb("accept", { files, head });
+    if (r.status !== "ok") console.error("config-audit: " + stateSays(r, "this accept"));
+    if (r.missed || r.unreadable || (r.status !== "ok" && !noState(r))) {
+      console.log("result=incomplete: the key names are accepted, but " + (r.unreadable ? `${clean(r.unreadable)} cannot be read` : r.missed ? "a himmel write came in between" : "the change stays open in the state database") + "; run accept again" + (r.missed ? " in a minute" : ""));
+      process.exit(1);
+    }
+    console.log("result=accepted");
+    for (const p of r.left || []) say(`still open: ${p}, which this set does not hold; to take it too: config-audit.sh accept --file ${quoted(p)}`);
+  }
   else if (verb === "check") {
     const found = watch(true);
     for (const p of found.filter(isLoss)) { p.backup = goodBackup(p); console.log(`LOSS\t${p.file}\t${p.kind}\t${clean(p.lost.join(",")) || "-"}\t${p.backup || "-"}\t${p.path}`); }
@@ -724,7 +858,11 @@ _ca_node() {
     CA_STATE="${HIMMEL_CONFIG_AUDIT_DIR:-$dir/state/config-audit}" CA_ENV="$envf" \
         CA_ENV_CACHE="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/.env" \
         CA_CONF="$dir/himmel.conf" CA_LOCAL="$dir/himmel.conf.local" CA_JSON="$dir/config.json" \
+        CA_STATION="$dir" CA_STATE_LIB="$_CA_DIR/../state/config-audit-events.mjs" \
         CA_DIRLOCK="$_CA_DIR/dir-lock.mjs" CA_SCOPE="$_CA_DIR/env-copy-scope.cjs" \
+        CA_NAMES="$_CA_DIR/load-dotenv.sh
+$_CA_DIR/himmel-secrets
+$_CA_DIR/../../.env.example" \
         CA_NOTE_FD="${_CA_NOTE_FD:-2}" node -e "$_CA_JS" "$@"
 }
 
@@ -766,27 +904,56 @@ _ca_alert() {
 }
 
 _ca_watch() {
-    local out line fp text state rc=0
-    out="$(_ca_node watch)" || return 1
+    local state rc=0
     state="${HIMMEL_CONFIG_AUDIT_DIR:-$(_himmel_config_dir)/state/config-audit}"
+    _ca_node lock "$state/watch" "$$" 2>/dev/null || rc=$?
+    if [ "$rc" -eq 75 ]; then
+        echo "config-audit: another watch is still running, so this pass is skipped" >&2
+        return 0
+    fi
+    if [ "$rc" -ne 0 ]; then
+        echo "config-audit: this pass is skipped, because its lock under $state/locks cannot be made" >&2
+        return 1
+    fi
+    _ca_watch_pass "$state" || rc=$?
+    _ca_node unlock "$state/watch" "$$" 2>/dev/null || true
+    return "$rc"
+}
+
+_ca_watch_pass() {
+    local out line fp text state="$1" rc=0 seen_file said="" untold=0 loss_fp=""
+    out="$(_ca_node watch)" || return 1
     while IFS= read -r line; do
         case "$line" in
             ALERT*) ;;
+            UNTOLD*) [ "$untold" -eq 1 ] || continue ;;
             WARN*) echo "config-audit: WARN: $(printf '%s' "$line" | cut -f2-)" >&2; rc=4; continue ;;
             INFO*) echo "config-audit: $(printf '%s' "$line" | cut -f2-)" >&2; continue ;;
+            COVERED*) [ "$untold" -eq 1 ] || printf '%s\n' "$(printf '%s' "$line" | cut -f2)" > "$state/alerted-drift"; continue ;;
+            STATE*) said="$(printf '%s' "$line" | cut -f2-)"; continue ;;
             *) continue ;;
         esac
         fp="$(printf '%s' "$line" | cut -f2)"
         text="$(printf '%s' "$line" | cut -f3-)"
+        case "$fp" in
+            drift:*)
+                seen_file=alerted-drift
+                case "$line" in ALERT*) [ "$untold" -eq 0 ] || continue ;; esac
+                ;;
+            *) seen_file=alerted; loss_fp="$fp" ;;
+        esac
         echo "config-audit: $text" >&2
         if _ca_alert "$text"; then
-            printf '%s\n' "$fp" > "$state/alerted"
+            printf '%s\n' "$fp" > "$state/$seen_file"
+            case "$line" in UNTOLD-ALL*) printf '%s\n' "$loss_fp" > "$state/alerted" ;; esac
         else
+            untold=1
             echo "config-audit: the alert reached no sink; the next run retries" >&2
         fi
     done <<EOF
 $out
 EOF
+    [ -z "$said" ] || echo "config-audit: $said" >&2
     return "$rc"
 }
 
@@ -821,16 +988,16 @@ _ca_map_forward() {
 }
 
 _ca_restore() {
-    local id="$1" script="$2" key="$3" file="$4" yes="$5" out rc n f bid
+    local id="$1" script="$2" key="$3" file="$4" yes="$5" out rc n f bid how=""
     case "$id" in [0-9]*T[0-9]*Z-*) ;; *) echo "result=no-backup id=$id"; return 1 ;; esac
     bid="$(_ca_node pre "$(_himmel_config_dir)/config.json" --script "$script")" \
         || { echo "result=no-undo-backup id=$id (the live set could not be backed up; nothing was written)"; return 1; }
-    out="$(_ca_node restore "$id" "$key" "$file" "$yes")"; rc=$?
-    printf '%s\n' "$out" | grep -v '^restored '
+    out="$(_ca_node restore "$id" "$key" "$file" "$yes" "$bid" --script "$script" --pid "$$")"; rc=$?
+    printf '%s\n' "$out" | grep -v -e '^restored ' -e '^event '
     while IFS= read -r n; do
-        case "$n" in "restored "*) ;; *) continue ;; esac
+        case "$n" in "event "*) how="${n#event }"; continue ;; "restored "*) ;; *) continue ;; esac
         f="${n#restored * }"
-        _ca_node post "$bid" "$f" restore --script "$script" --pid "$$" || echo "config-audit: WARN: no audit row for $f" >&2
+        _ca_node post "$bid" "$f" restore --script "$script" --pid "$$" --staged "$how" || echo "config-audit: WARN: no audit row for $f" >&2
         case "$n" in "restored .env "*)
             if [ -z "$key$file" ]; then _ca_map_forward
             else echo "restore: migrate-env.sh was not run, because it writes other files and keys; a behaviour or gate key put back into .env stays there"
@@ -843,7 +1010,7 @@ EOF
 }
 
 config_audit_main() {
-    local verb="${1:-}" script="" pid="$PPID" a
+    local verb="${1:-}" script="" pid="$PPID" staged="" a
     [ -n "$verb" ] || _ca_usage
     shift
     command -v node >/dev/null 2>&1 || { echo "config-audit: node is not on PATH" >&2; return 1; }
@@ -853,13 +1020,16 @@ config_audit_main() {
         case "$a" in
             --script) script="${1:-}"; shift ;;
             --pid) pid="${1:-}"; shift ;;
+            --staged) staged="${1:-}"; shift ;;
             *) rest+=("$a") ;;
         esac
     done
     set -- ${rest[@]+"${rest[@]}"}
     case "$verb" in
         pre) [ "$#" -eq 1 ] || _ca_usage; _ca_node pre "$1" --script "$script" ;;
-        post) [ "$#" -eq 3 ] || _ca_usage; _ca_node post "$1" "$2" "$3" --script "$script" --pid "$pid" ;;
+        post) [ "$#" -eq 3 ] || _ca_usage; _ca_node post "$1" "$2" "$3" --script "$script" --pid "$pid" --staged "$staged" ;;
+        staged) [ "$#" -eq 4 ] || _ca_usage; _ca_node staged "$1" "$2" "$3" "$4" --script "$script" --pid "$pid" ;;
+        drift) [ "$#" -eq 0 ] || _ca_usage; _ca_node drift ;;
         list) _ca_node list ;;
         lock) { [ "$#" -eq 1 ] || { [ "$#" -eq 3 ] && [ "$2" = --timeout ]; }; } || _ca_usage
             _ca_node lock "$1" "$pid" "${3:-}" ;;
@@ -880,7 +1050,7 @@ config_audit_main() {
             [ -n "$rid" ] || _ca_usage
             _ca_restore "$rid" "${script:-config-audit restore}" "$rkey" "$rfile" "$ryes" ;;
         watch) _ca_watch ;;
-        accept) [ "$#" -eq 0 ] || [ "$*" = --live ] || _ca_usage; _ca_node accept "$@" ;;
+        accept) [ "$#" -eq 0 ] || [ "$*" = --live ] || { [ "$#" -eq 2 ] && [ "$1" = --file ] && [ -n "$2" ]; } || _ca_usage; _ca_node accept "$@" ;;
         denied) [ "$#" -eq 2 ] || _ca_usage; _ca_node denied "$1" "$2" --script "$script" --pid "$pid" ;;
         check) local out; out="$(_ca_node check)" || return 1; [ -z "$out" ] && return 0; printf '%s\n' "$out"
             case "$out" in LOSS*|*"
