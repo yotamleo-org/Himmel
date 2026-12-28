@@ -25,7 +25,7 @@ ask() {
     LUNA_CONFIG_ROUTE_MJS="$w/route.mjs" EV_LIB="$lib" EV_W="$w" EV_MODEL="$1" node -e '
 const { runProbe } = require(process.env.EV_LIB);
 const w = process.env.EV_W;
-const env = { HOME: w, WHISPER_DIR: w + "/models", PATH: w + "/empty", ["HIMMEL_" + "LUNA_CONFIG_PATH"]: w + "/config.json", WHISPER_MODEL: process.env.EV_MODEL };
+const env = { HOME: w, WHISPER_DIR: w + "/models", PATH: w + "/empty", HIMMEL_LUNA_CONFIG_PATH: w + "/config.json", WHISPER_MODEL: process.env.EV_MODEL };
 const r = runProbe({ id: "whisper-transcription", probe: { type: "cmd:whisper_ready" } },
   { repoRoot: w, targetPath: w, scope: "user", platform: "linux", env: env });
 console.log(r.actual + " " + String(r.detail).split("/").pop());

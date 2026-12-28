@@ -1507,8 +1507,13 @@ rr_old() {
 rr_count() { grep -c '^## Retrieval Routing' "$1" 2>/dev/null; }
 T="$TMP/t71-tmpl"; V="$TMP/t71-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"; rr_old "$V/_CLAUDE.md"
-run_upgrade --yes >/dev/null 2>&1; rc=$?
+dry=$(run_upgrade --dry-run 2>&1)
+out=$(run_upgrade --yes 2>&1); rc=$?
 assert_eq "T71 base-less upgrade rc" "0" "$rc"
+case "$dry|$out" in
+    *"_CLAUDE.md (only the Retrieval Routing section will be added"*"other template changes will not be merged"*"|"*"NOTE: only the Retrieval Routing section was added"*"other template changes were not merged"*) pass "T71 both the plan and the note name the only addition" ;;
+    *) fail "T71 both the plan and the note name the only addition" "$dry | $out" ;;
+esac
 assert_eq "T71 base-less vault receives the Retrieval Routing section" "1" "$(rr_count "$V/_CLAUDE.md")"
 case "$(cat "$V/_CLAUDE.md")" in *route-body-2*) pass "T71 the section body arrived" ;; *) fail "T71 the section body arrived" "body missing" ;; esac
 assert_eq "T71 the vault's own title line survives" "# My Own Vault Title" "$(head -n 1 "$V/_CLAUDE.md")"

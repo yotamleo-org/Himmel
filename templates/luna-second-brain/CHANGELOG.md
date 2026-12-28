@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.162] — 2026-12-28
+
+### Fixed
+- When a vault has no merge base, the upgrade plan and closing note now tell you if the only addition to your manual is the Retrieval Routing section.
+
 ## [0.4.161] — 2026-12-28
 
 ### Fixed

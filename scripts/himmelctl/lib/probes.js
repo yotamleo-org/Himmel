@@ -158,17 +158,6 @@ function scopeConfigPathToCtx(ctx, fn) {
   }
 }
 
-function loadConfigIfPresent(ctx) {
-  return scopeConfigPathToCtx(ctx, () => {
-    if (!fs.existsSync(lunaConfig.configPath())) return { config: null };
-    try {
-      return { config: lunaConfig.load() };
-    } catch (e) {
-      return { configError: e };
-    }
-  });
-}
-
 function resolveBridgeEnvFilePath(item, ctx) {
   const env = ctx.env || process.env;
   if (nonEmpty(env.TELEGRAM_ENV)) return { path: expandHomeForCtx(env.TELEGRAM_ENV, ctx) };

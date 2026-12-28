@@ -662,6 +662,7 @@ PY
 
 claude_threeway() {
     local execute="$1"
+    CLAUDE_ROUTING_ADDED=0
     local ours="$VAULT_DIR/_CLAUDE.md"
     local theirs="$TEMPLATE_DIR/_CLAUDE.md"
     local base_dir="$VAULT_DIR/.vault-template.base"
@@ -687,6 +688,7 @@ claude_threeway() {
         && grep -q '^## Retrieval Routing' "$theirs" && migrated="$(mktemp -t luna-upgrade.XXXXXX)" \
         && migrate_routing_section "$ours" "$theirs" "$migrated"; then
         ours_in="$migrated"
+        CLAUDE_ROUTING_ADDED=1
     fi
     if ! git --version >/dev/null 2>&1; then
         CLAUDE_MERGE_RESULT="error"
@@ -710,6 +712,7 @@ claude_threeway() {
                     || echo "  WARN: could not record that Retrieval Routing is there (a later run may add it again)" >&2
                 [ "$CLAUDE_MERGE_RESULT" = "nobase" ] || advance_base
             else
+                CLAUDE_ROUTING_ADDED=0
                 WRITE_FAILURES=$((WRITE_FAILURES+1))
             fi
         fi
@@ -942,7 +945,13 @@ process() {
     case "$CLAUDE_MERGE_RESULT" in
         copied)   plan_row WRITE-NEW _CLAUDE.md; n_threeway=$((n_threeway+1)) ;;
         clean)    plan_row MERGE-3WAY _CLAUDE.md " (clean — merged)"; n_threeway=$((n_threeway+1)) ;;
-        nobase)   plan_row MERGE-3WAY _CLAUDE.md " (NOT merged — no merge base, your text is kept; new template: $TEMPLATE_DIR/_CLAUDE.md)"; n_threeway=$((n_threeway+1)) ;;
+        nobase)
+            if [ "$CLAUDE_ROUTING_ADDED" = 1 ]; then
+                plan_row MERGE-3WAY _CLAUDE.md " (only the Retrieval Routing section will be added. Without a merge base, other template changes will not be merged. See $TEMPLATE_DIR/_CLAUDE.md)"
+            else
+                plan_row MERGE-3WAY _CLAUDE.md " (NOT merged — no merge base, your text is kept; new template: $TEMPLATE_DIR/_CLAUDE.md)"
+            fi
+            n_threeway=$((n_threeway+1)) ;;
         conflict) plan_row MERGE-3WAY _CLAUDE.md " (CONFLICT — original kept, see _CLAUDE.md.template-merge)"; n_threeway=$((n_threeway+1)) ;;
         error)    plan_row MERGE-3WAY _CLAUDE.md " (ERROR — git merge-file failed, original kept)"; n_threeway=$((n_threeway+1)) ;;
     esac
@@ -1022,7 +1031,11 @@ fi
 
 if [ "$CLAUDE_MERGE_RESULT" = "nobase" ]; then
     echo ""
-    echo "NOTE: the template changes could not be merged into your _CLAUDE.md: this vault has no merge base."
+    if [ "$CLAUDE_ROUTING_ADDED" = 1 ]; then
+        echo "NOTE: only the Retrieval Routing section was added to _CLAUDE.md. Without a merge base, other template changes were not merged."
+    else
+        echo "NOTE: the template changes could not be merged into your _CLAUDE.md: this vault has no merge base."
+    fi
     echo "  Your text is kept. The new template is: $TEMPLATE_DIR/_CLAUDE.md"
     echo "  Keep the changes you want, then create $VAULT_DIR/.vault-template.base if it is missing."
     echo "  For later upgrades, copy $TEMPLATE_DIR/_CLAUDE.md to $VAULT_DIR/.vault-template.base/_CLAUDE.md"
