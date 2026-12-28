@@ -76,11 +76,21 @@ program
   .allowUnknownOption(false)
   .allowExcessArguments()
   .action(async (tag: string, opts, command) => {
-    const dashIdx = process.argv.indexOf('--');
+    const dashIdx = process.argv.indexOf('--', 2);
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
 
+    for (let i = 2; i < dashIdx; i++) {
+      const arg = process.argv[i];
+      if (!program.options.some((option) => option.required && option.long === arg)) continue;
+      i++;
+      if (i === dashIdx) {
+        console.error(`himmel-run: ${arg} needs a value. For a literal -- use ${arg}=--`);
+        return process.exit(2);
+      }
+    }
+
     if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
-      console.error('himmel-run: only the tag and options may stand before the first --. For a literal -- value use --option=--');
+      console.error('himmel-run: only the tag and options may stand before the first --');
       return process.exit(2);
     }
 

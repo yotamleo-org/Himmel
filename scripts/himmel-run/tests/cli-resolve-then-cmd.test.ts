@@ -130,6 +130,11 @@ describe('the command line', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ redactRegex: ['--'], cmd: ['true'] }));
   });
 
+  it('accepts a regex operand that looks like a wrapper option', async () => {
+    const { run } = await cli('tag', '--summary-regex', '--redact-regex', '--', 'true');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ summaryRegex: '--redact-regex', cmd: ['true'] }));
+  });
+
   it('replays a run without a wrapped command', async () => {
     const { run, inspect, exits } = await cli('tag', '--inspect', 'r');
     expect(inspect).toHaveBeenCalledWith('tag', 'r');
@@ -138,6 +143,9 @@ describe('the command line', () => {
   });
 
   it.each([
+    ['a missing regex before a plain command', ['tag', '--redact-regex', '--', 'true']],
+    ['a missing retry list before a plain command', ['tag', '--retry-on', '--', 'true']],
+    ['a missing inspection id before a plain command', ['tag', '--inspect', '--', 'true']],
     ['an option value that is --', ['tag', '--redact-regex', '--', '--', 'true']],
     ['a stray argument before such a value', ['tag', 'echo', '--redact-regex', '--', '--', 'true']],
     ['a stray argument before inspection', ['tag', 'typo', '--inspect', 'r']],
