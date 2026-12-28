@@ -27,7 +27,7 @@ STORE_TABLE = re.compile(
     rb"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`\[]?"
     rb"(?:orchestration_\w+|projection_\w+|threads?|thread_\w+|sessions?|messages?|logs)\b", re.I)
 MARKS = re.compile(
-    rb'"(?:sessionId|session_id|parentUuid|leafUuid|snapshot|message|role|payload|payload_json|item|itemId|threadId|thread_id)"')
+    rb'"(?:sessionId|session_id|parentUuid|leafUuid|snapshot|message|role|payload|payload_json|item|itemId|threadId|thread_id|step_index)"')
 TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|["{}\[\],]', re.S)
 RECORD = re.compile(rb'\{ ?"')
 JUNK = b"\xef\xbb\xbf \t\r\n"
@@ -94,11 +94,15 @@ def t3(row):
     return isinstance(row.get("thread"), dict) and "threadId" in row["thread"] and "items" in row
 
 
+def antigravity(row):
+    return isinstance(row.get("step_index"), (int, float)) and isinstance(row.get("created_at"), str)
+
+
 def shaped(value):
     rows = value if isinstance(value, list) else [value]
     if isinstance(value, dict) and isinstance(value.get("items"), list):
         rows = rows + value["items"]
-    return any(isinstance(row, dict) and (claude(row) or codex(row) or t3(row)) for row in rows)
+    return any(isinstance(row, dict) and (claude(row) or codex(row) or t3(row) or antigravity(row)) for row in rows)
 
 
 def recorded(head):
