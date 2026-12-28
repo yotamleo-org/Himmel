@@ -272,7 +272,7 @@ additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
 `hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it schedules a resume and writes a snapshot
+lone PostToolUse guardrail) needs this: it writes a snapshot
 during execution, then exits 2 only to feed its "write a handover now" message
 to the model.
 
