@@ -294,10 +294,12 @@ the replay comparison above.
 
 #### Waking the launcher of a top-level T3 thread
 
-A thread opened with `t3_thread_launch` wakes its launcher at its end only when the launch sets
-`notifyOnCompletion: true`. Without it the thread ends in silence. The wake is a notice with the thread's link and
-how it ended, also when it failed; it carries no result. T3 sends it once. Seen live on T3 `0.1.18-nightly.20261223.6701`,
-2026-12-24:
+For a ticket with its own worktree and pull request, use `t3_thread_launch` with `workspaceStrategy` and
+`notifyOnCompletion: true`. For a critic, judge or lookup, use `delegate_task`.
+
+The launch notice comes once, after the first run and its delegated work end. Later runs of the same thread
+send no notice. A restart can lose the notice, and T3 stops waiting after 24 hours.
+These were the results on T3 `0.1.18-nightly.20261223.6701` on 24 December 2026.
 
 | Start | What the starter gets |
 |---|---|
@@ -305,10 +307,19 @@ how it ended, also when it failed; it carries no result. T3 sends it once. Seen 
 | `t3_thread_launch` without it | nothing (watched for 11 minutes) |
 | `delegate_task` | a notice with the child's last answer |
 
-- **Set `notifyOnCompletion: true` on every top-level launch whose result you wait for.**
-- **The brief, and every later message with work for that thread, still ends with "report to the launching thread with
-  `t3_thread_send`, never end silently".** The notice comes once, holds no result, and can be lost.
-- **Wait for the notice or the report; do not read the thread to see whether it is done.** The coordinator's capped
+- Set `notifyOnCompletion: true` on every top-level launch whose result you wait for. A relay needs no notice.
+- Always read the report. The notice tells you how the first run ended, even on failure. Only the report
+  tells you what the worker finished. End the brief and each later assignment with “Report to the launching
+  thread with `t3_thread_send` and `mode: "steer"`. Never end silently.” Send that report even when
+  `worker-pr-open.sh --notify-ready` has queued a line.
+- On each wake, use `t3_thread_list` once to check the threads you launched that were still running.
+  Read a thread only if it ended and you have no report.
+- For a later assignment, keep an independent wake in place until the report arrives. If none is due,
+  use `t3_thread_wait` for that run before ending your turn. If it ends in silence, read the thread.
+  If the wait times out and no other wake is due, report the outstanding thread and run to the main
+  chief as blocked so that someone still owns the check.
+- Coordinators leave `notifyOnCompletion` off. The notice lacks the event id they need. Send a
+  [queued fresh event](../../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes). The coordinator's capped
   `freshSession: true` sweep stays on for a lost one and takes the state from `t3_thread_list`. A threadless
   tracking row, such as a pending adoption row, counts for neither the empty-work test nor the thread checks.
 - A message to a delegated child before its first report replaces that report:

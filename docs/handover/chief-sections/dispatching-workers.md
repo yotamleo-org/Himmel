@@ -370,6 +370,10 @@ Only the hard-call row of this table stays on `general-purpose`. A spec or plan 
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
 
+**The reader's family.** Before you write the brief of a thread, helper, critic or judge,
+read the guide of the model that will read it: the table in
+[`prompting-by-family.md`](../../internals/prompting-by-family.md#writing-a-brief).
+
 **The route line (decision 1618).** An untyped or `general-purpose` helper's prompt
 opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and
 effort (pass the effort on the call where the Agent tool offers it): `research` and

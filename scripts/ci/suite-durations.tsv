@@ -563,6 +563,7 @@ scripts/handover/chief-kit/test-tick-holds.sh	10
 scripts/handover/chief-kit/test-tick-nolive.sh	34
 scripts/handover/chief-kit/test-tick-pool-stale.sh	136
 scripts/handover/chief-kit/test-tick-rmqueue.sh	328
+scripts/handover/chief-kit/test-tick-rmrun-seen.sh	64
 scripts/handover/chief-kit/test-tick-vmspend.sh	10
 scripts/handover/chief-kit/test-tick.sh	236
 scripts/handover/chief-kit/test-tracker.sh	19
@@ -1176,7 +1177,6 @@ scripts/test-adopt-sequences-b.sh	372
 scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
-scripts/test-adopt-wizard.sh	298
 scripts/test-adopt.sh	382
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-rest.sh	7
@@ -1579,6 +1579,7 @@ scripts/eval/lane-quality/test-disjoint-graders.sh	15
 scripts/eval/lane-quality/test-stage.sh	15
 scripts/eval/review-panel/test-disjoint-subject.sh	19
 scripts/evidence/test-compose.sh	159
+scripts/evidence/test-proofs-join.sh	1
 scripts/evidence/test-prove.sh	20
 scripts/evidence/test-record.sh	25
 scripts/evidence/test-render.sh	11

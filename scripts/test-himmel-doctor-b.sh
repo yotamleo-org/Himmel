@@ -2718,5 +2718,147 @@ else
 fi
 rm -rf "$t"
 
+echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="
+t="$(mktemp -d -t c151.XXXXXX)" || { echo "FATAL: C151 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/old" "$t/new" "$t/gone" "$t/none" "$t/home/.config/qmd" "$t/empty"
+printf 'made-up-value-8126\n' > "$t/home/.config/qmd/http-token"; chmod 600 "$t/home/.config/qmd/http-token"
+c151_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
+printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c151_url" > "$t/old/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
+c151_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C151 --no-color 2>&1; }
+out="$(c151_run old home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 an entry that takes a variable is a WARN naming the installer"
+else
+    fail "C151 old entry -> $out"
+fi
+out="$(c151_run new home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
+    pass "C151 control: the helper with a token file is OK, and the value is not printed"
+else
+    fail "C151 control -> $out"
+fi
+out="$(c151_run new empty)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'Claude Code session with the qmd plugin once'; then
+    pass "C151 the helper with no token file is a WARN naming the step"
+else
+    fail "C151 no token -> $out"
+fi
+out="$(c151_run gone home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 a helper script that is not there is a WARN naming the installer"
+else
+    fail "C151 missing script -> $out"
+fi
+out="$(c151_run none home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 with no qmd entry there is nothing to warn about"
+else
+    fail "C151 no entry -> $out"
+fi
+mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
+sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
+out="$(c151_run comment home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin'; then
+    pass "C151 a table header with a comment is still the qmd entry"
+else
+    fail "C151 commented header -> $out"
+fi
+printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
+    pass "C151 runs the script the entry names, so a broken one is a WARN"
+else
+    fail "C151 broken script elsewhere -> $out"
+fi
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own header table is not called unsigned"
+else
+    fail "C151 header table -> $out"
+fi
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers on one line is not called unsigned"
+else
+    fail "C151 inline headers -> $out"
+fi
+printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 an empty sign-in header is a WARN"
+else
+    fail "C151 empty header -> $out"
+fi
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers helper is not called unsigned"
+else
+    fail "C151 own helper -> $out"
+fi
+mkdir -p "$t/bare"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C151 --no-color 2>&1)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 still checks with --root at a project that has no scripts"
+else
+    fail "C151 bare root -> $out"
+fi
+rm -rf "$t"
+
+echo "== C152: the hourly clean-up of the temp folder =="
+t="$(mktemp -d -t c152.XXXXXX)" || { echo "FATAL: C152 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/bin" "$t/home" "$t/claude" "$t/bare/scripts"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' '[ "$1" = -l ] || exit 9' '[ -z "${C152_DENY:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }' \
+    '[ -f "$C152_TAB" ] || { echo "crontab: no crontab for u" >&2; exit 1; }' 'cat "$C152_TAB"' > "$t/bin/crontab"
+chmod +x "$t/bin/crontab"
+ln -s "$REPO_ROOT/scripts/lib" "$t/bare/scripts/lib"
+c152_env() { env PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_TMP_ROOT="$t/tmp" CLAUDE_DIR="$t/claude" C152_TAB="$t/tab" "$@"; }
+c152_run() { c152_env bash "$DOC" --only C152 --no-color "$@" 2>&1; }
+row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run | sed -n 's/^DRY tmp-reap-cadence: would install the cron row: //p')"
+[ -n "$row" ] || fail "C152 setup: arm --dry-run printed no cron row"
+printf '%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
+printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts\/gone-c152.sh}" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
+spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
+printf '%s\n' "${row//$REPO_ROOT\/scripts\/tmp-reap.sh/$spaced}" > "$t/tab"
+grepq "$(cat "$t/tab")" -F 'my\ disk/tmp-reap.sh' || fail "C152 setup: the row holds no path with a space"
+out="$(c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 a path with a space -> not checked, never OK"; else fail "C152 spaced -> $out"; fi
+cat > "$t/bin/other-crontab" <<EOF
+#!/bin/sh
+[ "\$1" = -l ] || exit 9
+cat "$t/alt"
+EOF
+chmod +x "$t/bin/other-crontab"
+cp "$t/tab" "$t/alt"
+printf '%s\n' "$row" > "$t/tab"
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/bin/other-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked'; then pass "C152 the space check reads the crontab program the status read"; else fail "C152 override -> $out"; fi
+printf '#%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'commented out' && grepq "$out" -F 'tmp-reap-cadence.sh disarm && bash' && ! grepq "$out" 'OK   C152'; then pass "C152 a commented-out line -> WARN, disarm then arm"; else fail "C152 commented -> $out"; fi
+printf '0 0 * * * true\n' > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab' && grepq "$out" -F 'tmp-reap-cadence.sh arm' && ! grepq "$out" 'OK   C152'; then pass "C152 no line -> WARN with the remedy"; else fail "C152 missing -> $out"; fi
+rm -f "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab'; then pass "C152 no crontab at all -> WARN"; else fail "C152 empty -> $out"; fi
+out="$(C152_DENY=1 c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 an unreadable crontab -> not checked, never OK"; else fail "C152 unreadable -> $out"; fi
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/no-such-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: no crontab program' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 no crontab program -> no warning"; else fail "C152 no program -> $out"; fi
+out="$(c152_run --root "$t/bare")"
+if grepq "$out" 'OK   C152-tmp-reap' && grepq "$out" -F 'not found (skipped)'; then pass "C152 the script is not in the checkout -> skipped"; else fail "C152 no script -> $out"; fi
+rm -rf "$t"
+
 rm -rf "${c40_t:-}"
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

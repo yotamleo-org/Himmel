@@ -32,6 +32,13 @@ test('dropped glm lane never resolves, even with ZAI_API_KEY set', () => {
 test('retired glm-subagent wrapper lane is absent from the registry', () => {
   assert.ok(!REG.lanes.some((l) => l.id === 'glm-subagent'));
 });
+test('paid Codex lane describes the default panel model and effort', () => {
+  const panel = JSON.parse(readFileSync(join(TEST_DIR, '../../cr/critics.json'), 'utf8')).panel;
+  const critic = panel.find(member => member.slug === 'codex');
+  const lane = resolveLanes(REG, ctx({ env: { CR_PROFILE: 'paid' } })).find(l => l.id === 'codex');
+  assert.ok(lane.bestFor.includes(`${critic.model} at effort ${critic.effort}`), lane.bestFor);
+});
+
 test('codex lane keys off CR_PROFILE=paid', () => {
   assert.ok(resolveLanes(REG, ctx({ env: { CR_PROFILE: 'free,paid' } })).some((l) => l.id === 'codex'));
   assert.ok(!resolveLanes(REG, ctx({ env: { CR_PROFILE: 'free' } })).some((l) => l.id === 'codex'));

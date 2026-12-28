@@ -1799,7 +1799,7 @@
       "sources": [
         {
           "file": "scripts/cr/panel-first-pass.sh",
-          "anchor": "ABORT - the three-round /pr-check cap refused another round"
+          "anchor": "ABORT - review-round.sh refused the round on"
         }
       ],
       "path": {
