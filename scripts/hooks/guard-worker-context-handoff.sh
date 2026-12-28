@@ -29,8 +29,6 @@
 # structured hookSpecificOutput.permissionDecision on stdout —
 # same idiom as guard-worker-wakeup.sh).
 set -uo pipefail
-if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-worker-context-handoff.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 [ -n "${HIMMEL_CONSOLE_NAME:-}" ] || exit 0
 [ "${HIMMEL_WORKER_RESTORE_GATE:-}" = "1" ] || exit 0
@@ -99,11 +97,11 @@ is_handoff_call() {
         SendMessage|ListAgents|ToolSearch|TaskStop) HANDOFF_CALL=allow ;;
         mcp__himmel-bus__read|mcp__plugin_himmel-bus_himmel-bus__read|ReadNotifications|FetchInboxMessage) HANDOFF_CALL=allow ;;
         Write|Edit|MultiEdit)
-            path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+            path=$(printf '%s' "$input" | HOME=/dev/null jq -r '.tool_input.file_path // empty' 2>/dev/null)
             case "$path" in *-RESUME.md) HANDOFF_CALL=allow ;; esac
             ;;
         Bash)
-            cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
+            cmd=$(printf '%s' "$input" | HOME=/dev/null jq -r '.tool_input.command // empty' 2>/dev/null)
             if is_bare_command "$cmd"; then
                 if is_handoff_script_call "$cmd"; then
                     HANDOFF_CALL=allow
@@ -130,7 +128,7 @@ find_doc() {
     local first="" first_text="" spaced
     doc=""
     [ -r "$transcript" ] || return 0
-    first=$(head -n 400 "$transcript" 2>/dev/null | jq -rc '
+    first=$(head -n 400 "$transcript" 2>/dev/null | HOME=/dev/null jq -rc '
         select(.type == "user" and (.isMeta | not))
         | [.timestamp // "", (.message.content
             | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end)]
@@ -176,7 +174,7 @@ def covered($p; $uses; $res):
 
 gate_deny() {
     local reason
-    reason=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason='"worker restore gate: read both restore files first"' # swallow-ok: the deny still lands, with a fixed reason
+    reason=$(printf '%s' "$1" | HOME=/dev/null jq -Rs . 2>/dev/null) || reason='"worker restore gate: read both restore files first"' # swallow-ok: the deny still lands, with a fixed reason
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
     printf '%s\n' "$1" >&2
     exit 2
@@ -184,7 +182,7 @@ gate_deny() {
 
 restore_gate() {
     local tr offs o off row filter filter2 gate_out state l1 c k p n why append_abs bypass head_note
-    tr=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null) # swallow-ok: no path is the logged fail-open just below
+    tr=$(printf '%s' "$input" | HOME=/dev/null jq -r '.transcript_path // empty' 2>/dev/null) # swallow-ok: no path is the logged fail-open just below
     if [ -z "$tr" ] || [ ! -f "$tr" ] || [ ! -r "$tr" ]; then
         printf 'guard-worker-context-handoff: restore gate passing - no readable transcript_path (fail-open)\n' >&2
         gate_log "no readable transcript_path"
@@ -194,7 +192,7 @@ restore_gate() {
     off=""
     for o in $offs; do
         row=$(tail -c +"$((o + 1))" "$tr" | head -n 1)
-        if printf '%s' "$row" | jq -e 'type == "object" and .type == "system" and .subtype == "compact_boundary" and .isSidechain == false' >/dev/null 2>&1; then
+        if printf '%s' "$row" | HOME=/dev/null jq -e 'type == "object" and .type == "system" and .subtype == "compact_boundary" and .isSidechain == false' >/dev/null 2>&1; then
             off=$o
             break
         fi
@@ -205,7 +203,7 @@ restore_gate() {
         ''|*'"'*|*\\*|*[[:cntrl:]]*) ;;
         *) filter="${HIMMEL_WORKER_RESTORE_DIR}/" filter2="${HIMMEL_WORKER_RESTORE_DIR}/" ;;
     esac
-    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" -e "$filter2" | jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
+    gate_out=$(tail -c +"$((off + 1))" "$tr" | tail -n +2 | grep -F -e 'HIMMEL-RESTORE v1 n=' -e "$filter" -e "$filter2" | HOME=/dev/null jq -nRr "$GATE_JQ" 2>/dev/null) # swallow-ok: an empty answer is read as shut
     IFS=$'\037' read -r state l1 c k <<EOF
 $gate_out
 EOF
@@ -215,7 +213,7 @@ EOF
     is_handoff_call
     [ "$HANDOFF_CALL" = allow ] && exit 0
     if [ "$state" = shut ] && [ "$tool" = Read ]; then
-        p=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null) # swallow-ok: no path matches neither file, so the Read stays denied
+        p=$(printf '%s' "$input" | HOME=/dev/null jq -r '.tool_input.file_path // empty' 2>/dev/null) # swallow-ok: no path matches neither file, so the Read stays denied
         if [ -n "$p" ] && { [ "$p" = "$c" ] || [ "$p" = "$k" ]; }; then exit 0; fi
     fi
     bypass="Bypass: WORKER_RESTORE_GATE_OK=1 in the launching shell."
@@ -243,14 +241,14 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 input=$(cat)
-if printf '%s' "$input" | jq -e '(.agent_id | type) == "string" and .agent_id != ""' >/dev/null 2>&1; then
+if printf '%s' "$input" | HOME=/dev/null jq -e '(.agent_id | type) == "string" and .agent_id != ""' >/dev/null 2>&1; then
     exit 0
 fi
-event=$(printf '%s' "$input" | jq -r '.hook_event_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
+event=$(printf '%s' "$input" | HOME=/dev/null jq -r '.hook_event_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
 case "$event" in
     PreCompact|PostToolUse|PostToolUseFailure) exit 0 ;;
 esac
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
+tool=$(printf '%s' "$input" | HOME=/dev/null jq -r '.tool_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
 [ -n "$tool" ] || warn_allow "no tool_name in hook input"
 restore_gate
 exit 0
