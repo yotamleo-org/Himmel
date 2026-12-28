@@ -1902,6 +1902,7 @@ printf '%s' '{"panel":[{"slug":"localoverlay","model":"fake/local","provider":"t
 mkdir -p "$HOME/.claude/himmel"
 printf '%s' '{"panel":[{"slug":"stationdecoy","model":"fake/station","provider":"test","tier":"free","effort":"medium"}]}' > "$HOME/.claude/himmel/critics.local.json" || { echo "FAIL - O0: could not write station overlay"; exit 1; }
 stderr_l="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
+check "O0: panel completed with the station file present" "$?" "0"
 check "O0: a station critics.local.json outside the suite's cache dir is not read" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: stationdecoy')" "0"
 check "O0: the panel ran and read the suite's own overlay with the station file present" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: localoverlay')" "1"
 rm -f "$HOME/.claude/himmel/critics.local.json"

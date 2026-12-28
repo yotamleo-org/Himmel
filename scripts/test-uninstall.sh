@@ -1109,11 +1109,12 @@ fi
 OBS_TMP="$TMP/obs-inherit"
 OBS_DECOY="$TMP/obs-decoy/observability.json"
 mkdir -p "$OBS_TMP/other-home" "$TMP/obs-decoy"
-printf '{}\n' > "$OBS_DECOY"
+printf '{}\n' > "$OBS_DECOY" || { echo "FAIL could not write observability decoy"; exit 1; }
 # shellcheck disable=SC2016  # the child shell expands these itself
 out=$(HIMMEL_OBSERVABILITY_CONFIG="$OBS_DECOY" CLI="$CLI" TMP="$OBS_TMP" bash -c '
     set -uo pipefail
-    . "$(dirname "$CLI")/tests/testlib-uninstall.sh" >/dev/null
+    . "$(dirname "$CLI")/tests/testlib-uninstall.sh" >/dev/null || exit 1
+    [ -z "${HIMMEL_OBSERVABILITY_CONFIG+x}" ] || { echo "FAIL inherited observability override still set"; exit 1; }
     HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/other-home" PATH="$HBIN" \
         bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1' 2>&1); rc=$?
 assert_rc "uninstall with an inherited observability path completes" 0 "$rc"
