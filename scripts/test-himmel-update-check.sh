@@ -153,6 +153,7 @@ out=$(HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace.json" \
       HIMMEL_INSTALLED_PLUGINS_JSON="$PFIX/installed-all.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || true
 assert_contains "all-installed: clean message" "all 3 @himmel plugins installed" "$out"
+assert_contains "all-installed: says versions were not compared" "Versions not compared here" "$out"
 
 echo "Test 5: rewire_statusline → migrates only existing himmel statusLine wiring"
 REAL_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
