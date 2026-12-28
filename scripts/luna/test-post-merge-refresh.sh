@@ -120,8 +120,41 @@ STUB
 #!/bin/sh
 echo "$*" >> "$PMR_CASE/alerts.log"
 STUB
+    cat > "$C/bin/cadence" <<'STUB'
+#!/usr/bin/env bash
+c="$PMR_CASE"
+echo "cadence $* ledger=${GRAPH_CADENCE_LEDGER_ROOT:-unset}" >> "$c/calls.log"
+case "$(cat "$c/cadence.mode" 2>/dev/null)" in
+  fail) echo "graph-cadence: ERR boom"; exit 3 ;;
+  locked) echo "graph-cadence: WARN the live graph was NOT published to graph-data"; exit 0 ;;
+  nothing) echo "graph-cadence: skipping the rebuild"; exit 0 ;;
+  noref) echo "publish-graph-channel: published graph-data 0 (built at 0)"; exit 0 ;;
+esac
+p="$c/primary"
+blob=$(git -C "$p" rev-parse HEAD | git -C "$p" hash-object -w --stdin)
+tree=$(printf '100644 blob %s\tbuilt_at_commit\n' "$blob" | git -C "$p" mktree)
+tip=$(git -c user.name=t -c user.email=t@t -C "$p" commit-tree "$tree" -m "data $RANDOM")
+if git -C "$p" remote get-url origin >/dev/null 2>&1; then
+    git -C "$c/origin.git" update-ref -d refs/heads/graph-data
+    git -c core.hooksPath=/dev/null -C "$p" push -q origin "$tip:refs/heads/graph-data"
+else
+    git -C "$p" update-ref refs/remotes/origin/graph-data "$tip"
+fi
+echo "publish-graph-channel: published graph-data $tip (built at $(git -C "$p" rev-parse HEAD))"
+STUB
+    cat > "$C/bin/status" <<'STUB'
+#!/usr/bin/env bash
+echo "graph-data: stub"
+exit "$(cat "$PMR_CASE/status.rc" 2>/dev/null || echo 0)"
+STUB
+    cat > "$C/bin/reindex" <<'STUB'
+#!/usr/bin/env bash
+echo "reindex $*" >> "$PMR_CASE/calls.log"
+exit "$(cat "$PMR_CASE/reindex.rc" 2>/dev/null || echo 0)"
+STUB
     chmod +x "$C/bin/qmd" "$C/bin/ast" "$C/bin/alert"
     : > "$C/alerts.log"
+    : > "$C/crontab"
 }
 
 cm() {
@@ -149,7 +182,8 @@ tick() {
         PMR_NOW="$NOW" PMR_LOAD=0 PMR_ALERT="$C/bin/alert" PMR_REINDEX_LOCK="$C/reindex.lock" \
         PMR_LAG="$C/bin/lag.py" QMD_CONFIG_DIR="$C/cfg" INDEX_PATH="$C/cache/index.sqlite" \
         PMR_REINDEX="$SCRIPT_DIR/qmd-reindex.sh" QMD_REINDEX_BUSY_WAIT_SECS=0 \
-        HIMMEL_FLOW_RUNS_LEDGER="$C/flow.jsonl" "$@" \
+        HIMMEL_FLOW_RUNS_LEDGER="$C/flow.jsonl" PMR_CRONTAB="cat $C/crontab" \
+        PMR_GRAPH_CADENCE="$C/bin/cadence" PMR_GRAPH_STATUS="$C/bin/status" PMR_PEER_HOOK="$C/bin/peer" "$@" \
         bash -c 'PMR_ARMED_PID=$$; export PMR_ARMED_PID; bash "$@"; rc=$?; exit "$rc"' runner "$TICK_BIN" --halves "$halves" 2>&1)
     TICK_RC=$?
 }
@@ -520,7 +554,7 @@ row_stamp_untouched() {
 }
 
 row_no_merge_path_caller() {
-    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/(12695|13781)\.sh$|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/station-ops/bypass-flag-tiers\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
+    local allow='^(scripts/luna/(post-merge-refresh\.sh|test-post-merge-refresh\.sh|graphmap-cadence\.sh|test-graphmap-cadence\.sh|keyword-lag\.py|test-keyword-lag\.sh)|scripts/evidence/drivers/himmel/(12695|13781|14332)\.sh$|scripts/lib/(observability-registry|test-observability-registry)\.sh|scripts/observability/(ledgers\.json|registry\.d/40-state\.json)|scripts/ci/suite-durations\.tsv|scripts/station-ops/bypass-flag-tiers\.tsv|scripts/ci/fixtures/ledger-drift-2026-11-25/|scripts/eval/lane-quality/tasks/[^/]+/(fixture/prompt\.md|task\.json)$|scripts/eval/prose-ablation/marks/[^/]+\.tsv$|docs/)'
     local hits
     hits=$(git -C "$REPO_ROOT" grep -l -e 'post-merge-refresh' -e 'PostMergeRefresh' 2>/dev/null | grep -Ev "$allow" || true)
     local doctor='scripts/lib/doctor-luna-checks.sh' rest
@@ -1022,7 +1056,369 @@ row_red_control_watermark_advances_on_failure() {
     else fail "red_control: the mutant held the watermark, so the hold check proves nothing"; fi
 }
 
-for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_count_for_neither \
+arm() { printf '%s\n' "* * * * * /x/job.sh # $1" >> "$C/crontab"; }
+mt() { python3 -I -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$1" "$2"; }
+mk_peer() {
+    cat > "$C/bin/peer" <<'STUB'
+#!/usr/bin/env bash
+echo "peer $*" >> "$PMR_CASE/calls.log"
+exit "$(cat "$PMR_CASE/peer.rc" 2>/dev/null || echo 0)"
+STUB
+    chmod +x "$C/bin/peer"
+}
+origin_merge() {
+    local c
+    c=$(GIT_AUTHOR_DATE="@$1 +0000" GIT_COMMITTER_DATE="@$1 +0000" g -C "$C/primary" commit-tree "HEAD^{tree}" -p HEAD -m origin)
+    git -C "$C/primary" update-ref refs/remotes/origin/main "$c"
+}
+
+mk_tip() {
+    local blob tree
+    blob=$(printf '%s\n' "$1" | git -C "$C/primary" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tbuilt_at_commit\n' "$blob" | git -C "$C/primary" mktree)
+    g -C "$C/primary" commit-tree "$tree" -m data
+}
+
+row_merge_publishes_graph() {
+    mkcase publish; seed_both; cm $((BASE+100)) src/a.sh
+    printf '#off# * * * * * /x/job.sh # HIMMEL-GraphPublish-Himmel\n' > "$C/crontab"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "merge_publishes_graph: a commented publish row publishes nothing" 0 "$(ncalls cadence)"
+    arm HIMMEL-GraphPublish-Himmel
+    NOW=$((BASE+1300)); tick graph
+    assert_eq "merge_publishes_graph: the merge's graph is published once, with no semantic flag" \
+        "cadence --flow-name post-merge-publish ledger=$C/state" "$(grep '^cadence' "$C/calls.log")"
+    NOW=$((BASE+1600)); tick graph
+    assert_eq "merge_publishes_graph: not again without a merge" 1 "$(ncalls cadence)"
+    g -C "$C/primary" update-ref refs/remotes/origin/graph-data "$(g -C "$C/primary" commit-tree 'HEAD^{tree}' -m other)"
+    NOW=$((BASE+1900)); tick graph
+    assert_eq "merge_publishes_graph: another publisher's tip is judged again" 2 "$(ncalls cadence)"
+    cm $((BASE+2000)) src/b.sh
+    NOW=$((BASE+3000)); tick graph
+    assert_eq "merge_publishes_graph: the next merge is published" 3 "$(ncalls cadence)"
+}
+
+row_publish_failure_holds_nothing_else() {
+    mkcase pubfail; seed_both; cm $((BASE+100)) docs/a.md
+    arm HIMMEL-GraphPublish-Himmel; printf 'fail' > "$C/cadence.mode"
+    NOW=$((BASE+1000)); tick both
+    assert_contains "publish_failure_holds_nothing_else: the failure is logged" "publish fail rc=3" "$TICK_OUT"
+    assert_eq "publish_failure_holds_nothing_else: the search and graph halves still ran" "$(head_sha) $(head_sha)" "$(sha_of qmd) $(sha_of graph)"
+    NOW=$((BASE+1060)); tick both
+    assert_eq "publish_failure_holds_nothing_else: no retry inside the backoff" 1 "$(ncalls cadence)"
+    NOW=$((BASE+1300)); tick both
+    NOW=$((BASE+1900)); tick both
+    assert_eq "publish_failure_holds_nothing_else: the third failure alerts" 1 "$(nalerts 'fail post-merge-publish')"
+    printf 'ok' > "$C/cadence.mode"
+    NOW=$((BASE+3200)); tick both
+    assert_contains "publish_failure_holds_nothing_else: a success clears it" "clear post-merge-publish" "$(cat "$C/alerts.log")"
+}
+
+row_publish_nothing_sent_is_judged() {
+    mkcase pubnone; seed_both; cm $((BASE+100)) src/a.sh
+    arm HIMMEL-GraphPublish-Himmel; printf 'locked' > "$C/cadence.mode"
+    NOW=$((BASE+1000)); tick graph
+    NOW=$((BASE+1060)); tick graph
+    assert_eq "publish_nothing_sent_is_judged: a held promote lock is tried again on the next tick" 2 "$(ncalls cadence)"
+    printf 'nothing' > "$C/cadence.mode"; printf '4' > "$C/status.rc"
+    NOW=$((BASE+1100)); tick graph
+    assert_contains "publish_nothing_sent_is_judged: nothing sent while the branch is behind is a failure" "publish fail rc=4" "$TICK_OUT"
+    printf '0' > "$C/status.rc"
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$(mk_tip "$LAST")"
+    NOW=$((BASE+1500)); tick graph
+    assert_contains "publish_nothing_sent_is_judged: nothing sent to a current branch is done" "publish ok" "$TICK_OUT"
+}
+
+row_peer_gets_the_published_graph() {
+    mkcase peer; seed_both; cm $((BASE+100)) src/a.sh
+    arm HIMMEL-GraphPublish-Himmel; mk_peer; printf '1' > "$C/peer.rc"
+    local first="$LAST"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "peer_gets_the_published_graph: the hook is handed the published build commit" "peer $LAST" "$(grep '^peer' "$C/calls.log")"
+    assert_contains "peer_gets_the_published_graph: its failure is logged" "peer fail rc=1" "$TICK_OUT"
+    printf '0' > "$C/peer.rc"
+    NOW=$((BASE+1300)); tick graph
+    assert_eq "peer_gets_the_published_graph: a failed fetch is retried" 2 "$(ncalls peer)"
+    NOW=$((BASE+1600)); tick graph
+    assert_eq "peer_gets_the_published_graph: a delivered graph is not fetched again" 2 "$(ncalls peer)"
+    cm $((BASE+1700)) src/b.sh; printf 'fail' > "$C/cadence.mode"
+    rm -f "$C/state/peer.done"
+    NOW=$((BASE+2000)); tick graph
+    assert_contains "peer_gets_the_published_graph: the second publish did fail" "publish fail rc=3" "$TICK_OUT"
+    assert_eq "peer_gets_the_published_graph: a failed publish does not hold the earlier graph back" 3 "$(ncalls peer)"
+    assert_eq "peer_gets_the_published_graph: it is the earlier build that is handed over" "peer $first" "$(grep '^peer' "$C/calls.log" | tail -n 1)"
+}
+
+row_changed_pages_reach_the_index() {
+    mkcase pages; seed_both
+    mkdir -p "$C/vault/.git" "$C/jira"
+    printf '  luna:\n    path: %s\n  jira-himmel:\n    path: %s\n' "$C/vault" "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/vault/note.md"; : > "$C/cache/refresh-stamp"; mt "$C/cache/refresh-stamp" 2000000000
+    NOW=$((BASE+1000)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "changed_pages_reach_the_index: nothing runs unless the search refresh is armed" 0 "$(ncalls reindex)"
+    arm HIMMEL-Qmd-Reindex
+    mt "$C/cache/refresh-stamp" 1000000000
+    NOW=$((BASE+1300)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "changed_pages_reach_the_index: a page newer than the index is taken in" "reindex --qmd-bin $C/bin/qmd --no-cleanup" "$(grep '^reindex' "$C/calls.log")"
+    assert_eq "changed_pages_reach_the_index: the refresh lock is given back" absent "$([ -e "$C/reindex.lock" ] && echo present || echo absent)"
+    NOW=$((BASE+1600)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "changed_pages_reach_the_index: not again while nothing changes" 1 "$(ncalls reindex)"
+    sleep 1; : > "$C/vault/.git/x.md"
+    NOW=$((BASE+1900)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "changed_pages_reach_the_index: a hidden folder starts nothing" 1 "$(ncalls reindex)"
+    : > "$C/jira/T-1.md"
+    NOW=$((BASE+2200)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "changed_pages_reach_the_index: a new ticket page is taken in" 2 "$(ncalls reindex)"
+}
+
+row_stale_graph_alarms() {
+    mkcase stalegraph; seed_both; mk_peer; arm HIMMEL-GraphPublish-Himmel
+    local tip; tip=$(mk_tip "$W0")
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$tip"
+    printf '%s %s %s\n' "$W0" "$tip" "$W0" > "$C/state/publish.done"; cp "$C/state/publish.done" "$C/state/peer.done"
+    origin_merge $((BASE+100))
+    printf '99999999999' > "$C/state/publish.retry"; printf '99999999999' > "$C/state/peer.retry"
+    NOW=$((BASE+3000)); tick graph
+    assert_eq "stale_graph_alarms: a young merge is not stale" 0 "$(nalerts 'fail post-merge-stale')"
+    NOW=$((BASE+7400)); tick graph
+    assert_eq "stale_graph_alarms: the local graph" 1 "$(nalerts 'fail post-merge-stale-graph ')"
+    assert_eq "stale_graph_alarms: the published graph" 1 "$(nalerts 'fail post-merge-stale-published ')"
+    assert_eq "stale_graph_alarms: the other computer's graph" 1 "$(nalerts 'fail post-merge-stale-peer ')"
+    git -C "$C/primary" update-ref refs/remotes/origin/main "$W0"
+    : > "$C/alerts.log"
+    NOW=$((BASE+7700)); tick graph
+    assert_contains "stale_graph_alarms: cleared once nothing is owed" "clear post-merge-stale-published" "$(cat "$C/alerts.log")"
+}
+
+row_stale_pages_alarm() {
+    mkcase stalepages; seed_both
+    mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    arm HIMMEL-Qmd-Reindex; arm 'HIMMEL-JiraMirror (note)'
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    : > "$C/jira/T-1.md"; mt "$C/jira/T-1.md" $((BASE+10))
+    : > "$C/jira/.cursor.json"; mt "$C/jira/.cursor.json" "$BASE"
+    printf '1' > "$C/reindex.rc"
+    NOW=$((BASE+7000)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "stale_pages_alarm: nothing is stale under two hours" 0 "$(nalerts 'fail post-merge-stale')"
+    NOW=$((BASE+7300)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "stale_pages_alarm: the search index" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    assert_eq "stale_pages_alarm: the Jira copy" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+}
+
+row_failed_step_is_not_done() {
+    mkcase faildone; seed_both; mkdir -p "$C/jira"
+    printf '  jira-himmel:\n    path: %s\n' "$C/jira" >> "$C/cfg/index.yml"
+    : > "$C/jira/T-1.md"; arm HIMMEL-Qmd-Reindex; printf '1' > "$C/reindex.rc"
+    NOW=$((BASE+1000)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "failed_step_is_not_done: a failed first refresh leaves no done mark" absent "$([ -e "$C/state/pages.ok" ] && echo present || echo absent)"
+    NOW=$((BASE+1300)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "failed_step_is_not_done: and it is tried again" 2 "$(ncalls reindex)"
+    arm HIMMEL-GraphPublish-Himmel; printf 'noref' > "$C/cadence.mode"
+    NOW=$((BASE+1400)); tick graph
+    assert_contains "failed_step_is_not_done: a publish that leaves no readable graph fails" "publish fail rc=1" "$TICK_OUT"
+    assert_eq "failed_step_is_not_done: and records nothing" absent "$([ -e "$C/state/publish.done" ] && echo present || echo absent)"
+    mk_peer; printf '%s %s %s\n' "$W0" "$(mk_tip '')" "$W0" > "$C/state/publish.done"
+    NOW=$((BASE+1500)); tick graph
+    assert_eq "failed_step_is_not_done: the hook is not run without a build commit" 0 "$(ncalls peer)"
+    assert_contains "failed_step_is_not_done: the peer step did run and failed" "peer fail rc=1" "$TICK_OUT"
+    assert_eq "failed_step_is_not_done: and nothing counts as delivered" absent "$([ -e "$C/state/peer.done" ] && echo present || echo absent)"
+}
+
+row_failed_read_is_not_empty() {
+    mkcase failread; seed_both
+    printf '#!/bin/sh\necho "crontab: permission denied" >&2\nexit 1\n' > "$C/bin/crontab-broken"
+    chmod +x "$C/bin/crontab-broken"
+    NOW=$((BASE+1000)); tick graph PMR_CRONTAB="$C/bin/crontab-broken"
+    assert_eq "failed_read_is_not_empty: an unreadable crontab fails the tick" 1 "$TICK_RC"
+    assert_eq "failed_read_is_not_empty: so the runner's tick alert is not cleared" 0 "$(nalerts 'clear post-merge-tick')"
+    arm HIMMEL-Qmd-Reindex
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" "$BASE"
+    rm "$C/cfg/index.yml"
+    NOW=$((BASE+1300)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_contains "failed_read_is_not_empty: an unreadable collection list is not 'no pages'" "pages fail" "$TICK_OUT"
+    NOW=$((BASE+9000)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "failed_read_is_not_empty: the search alarm is raised after two hours" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    arm HIMMEL-GraphPublish-Himmel; printf 'fail' > "$C/cadence.mode"
+    NOW=$((BASE+10000)); tick graph
+    assert_eq "failed_read_is_not_empty: a graph never published is not called current" 0 "$(nalerts 'clear post-merge-stale-published')"
+    NOW=$((BASE+17300)); tick graph
+    assert_eq "failed_read_is_not_empty: and alarms after two hours" 1 "$(nalerts 'fail post-merge-stale-published ')"
+}
+
+row_one_lock_after_the_graph() {
+    mkcase afterlock; seed_both; cm $((BASE+100)) src/a.sh
+    arm HIMMEL-GraphPublish-Himmel
+    mkdir -p "$C/state/after.lock"
+    printf '%s\n' "$(livepid)" > "$C/state/after.lock/pid"; printf '%s\n' "$BASE" > "$C/state/after.lock/acquired"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "one_lock_after_the_graph: another tick's lock keeps the publish out" 0 "$(ncalls cadence)"
+    assert_eq "one_lock_after_the_graph: the graph half still ran" "$(head_sha)" "$(sha_of graph)"
+    NOW=$((BASE+1900)); tick graph
+    assert_eq "one_lock_after_the_graph: a lock held over 30 minutes alerts" 1 "$(nalerts 'fail post-merge-after')"
+    printf '%s\n' "$(deadpid)" > "$C/state/after.lock/pid"
+    NOW=$((BASE+2200)); tick graph
+    NOW=$((BASE+2500)); tick graph
+    assert_eq "one_lock_after_the_graph: a gone tick's lock is removed and the next tick publishes" 1 "$(ncalls cadence)"
+    assert_eq "one_lock_after_the_graph: the lock is given back" absent "$([ -e "$C/state/after.lock" ] && echo present || echo absent)"
+}
+
+row_age_is_of_the_published_graph() {
+    mkcase ofpub; seed_both
+    g init -q --bare "$C/origin.git"
+    git -C "$C/primary" remote add origin "$C/origin.git"
+    cm $((BASE+100)) src/a.sh
+    g -C "$C/primary" push -q origin main
+    mkdir -p "$C/primary/graphify-out"
+    printf '{"nodes":[],"built_at_commit":"%s"}\n' "$LAST" > "$C/primary/graphify-out/graph.json"
+    local tip; tip=$(mk_tip "$W0")
+    g -C "$C/primary" push -q origin "$tip:refs/heads/graph-data"
+    git -C "$C/primary" update-ref -d refs/remotes/origin/graph-data
+    arm HIMMEL-GraphPublish-Himmel; printf 'nothing' > "$C/cadence.mode"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "age_is_of_the_published_graph: the published branch is fetched" "$tip" "$(git -C "$C/primary" rev-parse -q --verify refs/remotes/origin/graph-data || echo none)"
+    NOW=$((BASE+1300)); tick graph
+    NOW=$((BASE+7400)); tick graph
+    assert_eq "age_is_of_the_published_graph: an older published build is stale although the local graph is current" 1 "$(nalerts 'fail post-merge-stale-published ')"
+}
+
+row_crontab_not_read_fails_the_tick() {
+    mkcase cronread; seed_both
+    NOW=$((BASE+1000)); tick graph PMR_CRONTAB="$C/bin/no-such-crontab -l"
+    assert_eq "crontab_not_read: a missing crontab program fails the tick" 1 "$TICK_RC"
+    printf '#!/bin/sh\nexit 1\n' > "$C/bin/crontab-mute"; chmod +x "$C/bin/crontab-mute"
+    NOW=$((BASE+1300)); tick graph PMR_CRONTAB="$C/bin/crontab-mute"
+    assert_eq "crontab_not_read: exit 1 without a word fails the tick" 1 "$TICK_RC"
+    printf '#!/bin/sh\necho "no crontab for x" >&2\nexit 1\n' > "$C/bin/crontab-none"; chmod +x "$C/bin/crontab-none"
+    NOW=$((BASE+1600)); tick graph PMR_CRONTAB="$C/bin/crontab-none"
+    assert_eq "crontab_not_read: an empty table is read" 0 "$TICK_RC"
+}
+
+with_origin() {
+    g init -q --bare "$C/origin.git"
+    git -C "$C/primary" remote add origin "$C/origin.git"
+    g -C "$C/primary" push -q origin main
+}
+
+row_deleted_published_branch_is_published_again() {
+    mkcase delpub; seed_both; with_origin; arm HIMMEL-GraphPublish-Himmel
+    local tip; tip=$(mk_tip "$W0")
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$tip"
+    printf '%s %s %s\n' "$W0" "$tip" "$W0" > "$C/state/publish.done"
+    NOW=$((BASE+2000)); tick graph
+    NOW=$((BASE+2300)); tick graph
+    assert_eq "deleted_published_branch: the graph is published again" 1 "$(ncalls cadence)"
+}
+
+row_publish_reads_the_new_tip() {
+    mkcase newtip; seed_both; with_origin; arm HIMMEL-GraphPublish-Himmel
+    git -C "$C/primary" config remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
+    local old; old=$(mk_tip "$W0")
+    g -C "$C/primary" push -q origin "$old:refs/heads/graph-data"
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$old"
+    printf '%s\n' "$((BASE+1000))" > "$C/state/watch.fetch"
+    cm $((BASE+100)) src/a.sh
+    NOW=$((BASE+1000)); tick graph
+    local sent; sent=$(git -C "$C/origin.git" rev-parse refs/heads/graph-data)
+    assert_contains "publish_reads_the_new_tip: the record names what was just sent" " $sent " "$(cat "$C/state/publish.done" 2>/dev/null)"
+}
+
+row_moving_build_name_is_not_current() {
+    mkcase movingbac; seed_both; arm HIMMEL-GraphPublish-Himmel; printf 'fail' > "$C/cadence.mode"
+    git -C "$C/primary" update-ref refs/remotes/origin/graph-data "$(mk_tip HEAD)"
+    NOW=$((BASE+1000)); tick graph
+    NOW=$((BASE+8300)); tick graph
+    assert_eq "moving_build_name: a build named HEAD is unreadable, not current" 1 "$(nalerts 'fail post-merge-stale-published ')"
+}
+
+row_lost_origin_is_a_failed_fetch() {
+    mkcase noorigin; seed_both
+    printf '%s\n' "$BASE" > "$C/state/watch.fetch"
+    local t
+    for t in 2000 2400 3100; do NOW=$((BASE+t)); tick graph; done
+    assert_eq "lost_origin: three failed fetches alert" 1 "$(nalerts 'fail post-merge-fetch')"
+}
+
+row_cut_off_collection_list_is_unreadable() {
+    mkcase cutlist; seed_both; arm HIMMEL-Qmd-Reindex; arm HIMMEL-JiraMirror
+    printf 'collections:\n  him' > "$C/cfg/index.yml"
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" 2000000000
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "cut_off_list: no alarm is cleared" 0 "$(( $(nalerts 'clear post-merge-stale-search') + $(nalerts 'clear post-merge-stale-jira') ))"
+    NOW=$((BASE+8300)); tick graph
+    assert_eq "cut_off_list: the search alarm" 1 "$(nalerts 'fail post-merge-stale-search ')"
+    assert_eq "cut_off_list: the Jira alarm" 1 "$(nalerts 'fail post-merge-stale-jira ')"
+}
+
+row_readable_list_clears_the_pages_alarm() {
+    mkcase pagesback; seed_both; arm HIMMEL-Qmd-Reindex
+    : > "$C/state/pages.ok"; mt "$C/state/pages.ok" 2000000000
+    mv "$C/cfg/index.yml" "$C/cfg/index.saved"
+    local t
+    for t in 1000 1300 1900; do NOW=$((BASE+t)); tick both PMR_REINDEX="$C/bin/reindex"; done
+    assert_eq "pages_back: an unreadable list alerts" 1 "$(nalerts 'fail post-merge-pages')"
+    mv "$C/cfg/index.saved" "$C/cfg/index.yml"
+    NOW=$((BASE+3200)); tick both PMR_REINDEX="$C/bin/reindex"
+    assert_eq "pages_back: read again with nothing owed clears it" 1 "$(nalerts 'clear post-merge-pages')"
+}
+
+dead_after_lock() {
+    mkdir -p "$C/state/after.lock"
+    printf '%s\n' "$(deadpid)" > "$C/state/after.lock/pid"; printf '%s\n' "$BASE" > "$C/state/after.lock/acquired"
+}
+
+row_one_cleaner_takes_a_dead_lock() {
+    mkcase takeover; seed_both; dead_after_lock
+    mkdir "$C/state/after.lock.takeover"; mt "$C/state/after.lock.takeover" $((BASE+990))
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "one_cleaner: another cleaner's dead lock is left to it" present "$([ -e "$C/state/after.lock" ] && echo present || echo absent)"
+    NOW=$((BASE+3000)); tick graph
+    assert_eq "one_cleaner: a takeover left behind alerts" 1 "$(nalerts 'fail post-merge-after')"
+    mkcase unstamped; seed_both; mkdir -p "$C/state/after.lock"; mt "$C/state/after.lock" $((BASE+990))
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "one_cleaner: a lock that names no pid yet is left" present "$([ -e "$C/state/after.lock" ] && echo present || echo absent)"
+}
+
+row_dead_lock_that_stays_is_a_failure() {
+    mkcase stuck; seed_both; dead_after_lock
+    : > "$C/state/after.lock/extra"
+    NOW=$((BASE+1000)); tick graph
+    assert_eq "dead_lock_stays: the tick fails" 1 "$TICK_RC"
+    assert_eq "dead_lock_stays: it alerts" 1 "$(nalerts 'fail post-merge-after')"
+    assert_not_contains "dead_lock_stays: nothing is reported removed" "removed the lock" "$TICK_OUT"
+}
+
+row_vanished_lock_raises_no_alarm() {
+    mkcase vanished; seed_both; dead_after_lock
+    mkdir -p "$C/fakebin"
+    cat > "$C/fakebin/mkdir" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do
+    case "$a" in */after.lock.takeover) rm -rf "${a%.takeover}" ;; esac
+done
+PATH="${PATH#*:}" exec mkdir "$@"
+STUB
+    chmod +x "$C/fakebin/mkdir"
+    NOW=$((BASE+1000)); tick graph PATH="$C/fakebin:$PATH"
+    assert_contains "vanished_lock: the lock went away under the takeover" "skip=unstamped-lock" "$TICK_OUT"
+    assert_eq "vanished_lock: a lock that is gone raises no alarm" 0 "$(nalerts 'fail post-merge-after')"
+}
+
+row_never_published_remote_fetches_clean() {
+    mkcase neverpub; seed_both; with_origin
+    NOW=$((BASE+2000)); tick graph
+    assert_contains "never_published: the fetch is clean" "fetch ok" "$TICK_OUT"
+    assert_eq "never_published: no fetch failure is counted" absent "$([ -e "$C/state/fetch.fails" ] && echo present || echo absent)"
+}
+
+for row in crontab_not_read_fails_the_tick deleted_published_branch_is_published_again publish_reads_the_new_tip \
+    moving_build_name_is_not_current lost_origin_is_a_failed_fetch cut_off_collection_list_is_unreadable \
+    readable_list_clears_the_pages_alarm one_cleaner_takes_a_dead_lock dead_lock_that_stays_is_a_failure \
+    vanished_lock_raises_no_alarm never_published_remote_fetches_clean \
+    merge_publishes_graph publish_failure_holds_nothing_else publish_nothing_sent_is_judged \
+    peer_gets_the_published_graph changed_pages_reach_the_index stale_graph_alarms stale_pages_alarm \
+    failed_step_is_not_done failed_read_is_not_empty one_lock_after_the_graph age_is_of_the_published_graph \
+    quiet_window_holds max_wait_fires burst_fires_once ignored_merges_count_for_neither \
     delayed_pull_fires_once failed_refresh_keeps_watermark tree_moved_during_run \
     unchanged_graph_still_settles range_with_nothing_moves_watermark seeds_without_running \
     non_ancestor_runs_once dead_lock_refuses_loud live_lock_skips lock_past_30_min_alerts_once \
@@ -1041,6 +1437,7 @@ for row in quiet_window_holds max_wait_fires burst_fires_once ignored_merges_cou
     graph_fail_holds_only_graph diff_scopes_the_paths missing_or_foreign_watermark_runs_whole legacy_watermark_is_read \
     cap_wraps_each_half flock_held_skips failed_lock_call_is_error red_control_watermark_advances_on_failure; do
     echo "-- $row"
+    declare -F "row_$row" >/dev/null || { fail "no such row: $row"; continue; }
     "row_$row"
 done
 

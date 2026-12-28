@@ -822,13 +822,14 @@ _runner_flag_value() {
 }
 
 _pipeline_rearm_args() {
-    local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" old_synth_default=03:00 synth_default_moved_in_format=31 d fh hv sy he hdow hm sm lm vault feed prom act ig
+    local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" d fh hv sy he hdow
+    local hm sm lm vault feed prom act ig
     fh=$(_cron_entry_time "$bin" HIMMEL-Pipeline-FetchHealth) || return 1
     hv=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Harvest) || return 1
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
     he=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Health) || return 1
     [ "${fh#* }" = "*" ] && [ "${hv#* }" = "*" ] && [ "${sy#* }" = "*" ] || return 1
-    if [ "${sy% *}" = "$old_synth_default" ] && [ "$(cadence_runner_stamp "$dir")" -lt "$synth_default_moved_in_format" ]; then sy="03:05 *"; fi
+    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 32 ]; then sy="03:05 *"; fi
     hdow="${he#* }"
     case "$hdow" in
         '*') d=DAILY ;; 0|7) d=SUN ;; 1) d=MON ;; 2) d=TUE ;; 3) d=WED ;; 4) d=THU ;; 5) d=FRI ;; 6) d=SAT ;;
@@ -866,6 +867,19 @@ _cadence_rearm_args() {
     esac
 }
 
+_cadence_paused() {
+    local bin tag
+    case "$1" in
+        pipeline-cadence) bin="${PIPELINE_CRONTAB:-crontab}"; tag=HIMMEL-Pipeline- ;;
+        qmd-cadence) bin="${QMD_CADENCE_CRONTAB:-crontab}"; tag=HIMMEL-Qmd- ;;
+        upstream-watch-cadence) bin="${UPSTREAMWATCH_CRONTAB:-crontab}"; tag=HIMMEL-UpstreamWatch ;;
+        graph-choices-cadence) bin="${GRAPH_CHOICES_CRONTAB:-crontab}"; tag=HIMMEL-GraphChoices ;;
+        steering-cull-cadence) bin="${STEERING_CULL_CRONTAB:-crontab}"; tag=HIMMEL-SteeringCull ;;
+        *) return 1 ;;
+    esac
+    "$bin" -l 2>/dev/null | grep -F -- "# $tag" | grep '^[[:space:]]*#' >/dev/null
+}
+
 report_cadence_stale() {
     local mode="${1:-check}" label bat_dir script flags rearm ver uh arm_root out arm_rc steer a
     local -a args
@@ -898,6 +912,7 @@ report_cadence_stale() {
         echo "==> $label runners are STALE (format v$ver < v$CADENCE_RUNNER_FORMAT_VERSION)"
         echo "    Armed before a runner-format change — re-arm to pick up the new format:"
         echo "        $rearm"
+        ! _cadence_paused "$label" || echo "    This job is paused on purpose in the crontab. The command above would switch it on."
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|scripts/luna/pipeline-cadence.sh|--force
 graphmap-cadence|${GRAPHMAP_BAT_DIR:-$uh/.claude/graphmap-cadence}|scripts/luna/graphmap-cadence.sh|--rewrite-armed
@@ -1630,6 +1645,7 @@ STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
 STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
@@ -1953,6 +1969,71 @@ update_luna_mcp() {
     fi
     STATUS_luna_mcp="failed"; DETAIL_luna_mcp="rebuilt but systemctl --user try-restart $unit failed — restart it by hand"
     return 1
+}
+
+update_cgroup_watch() {
+    local mode="$1" name unit dir="$ROOT/scripts/station-ops" files file at started changed state would="" restarted="" bad=""
+    local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" gitdir common command_line delay="${HIMMEL_CGROUP_CONFIRM_SECS:-3}"
+    command -v systemctl >/dev/null 2>&1 || return 0
+    [ -f "$units/himmel-cgroup-warden.service" ] || [ -f "$units/himmel-cgroup-sampler.service" ] || return 0
+    if ! gitdir=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) ||
+       ! common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+       [ -z "$gitdir" ] || [ -z "$common" ]; then
+        STATUS_cgroup_watch="failed"; DETAIL_cgroup_watch="cannot verify the primary checkout"
+        return 1
+    fi
+    [ "$gitdir" = "$common" ] || return 0
+    for name in warden sampler; do
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        [ "$name" != warden ] || files="cgroup-warden.ts $files"
+        grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
+        state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+        case "$state" in
+            inactive|deactivating|unknown) continue ;;
+            active|failed|activating) ;;
+            *) bad="$bad $unit (cannot read service state)"; continue ;;
+        esac
+        command_line=$(systemctl --user show "$unit" -p ExecStart --value 2>/dev/null) || command_line=""
+        case "$command_line" in
+            "") bad="$bad $unit (cannot read service command)"; continue ;;
+            *"argv[]=/usr/bin/env bun $dir/cgroup-$name.ts ;"*) ;;
+            *) continue ;;
+        esac
+        if [ "$state" != active ]; then bad="$bad $unit (not active: $state)"; continue; fi
+        started=$(busctl --user get-property org.freedesktop.systemd1 \
+            "/org/freedesktop/systemd1/unit/himmel_2dcgroup_2d${name}_2eservice" \
+            org.freedesktop.systemd1.Service ExecMainStartTimestamp 2>/dev/null) || started=""
+        started=${started#t }
+        case "$started" in ''|0|*[!0-9]*) bad="$bad $unit (start time not read)"; continue ;; esac
+        changed=0
+        for file in $files; do
+            at=$(date -r "$dir/$file" +%s%6N 2>/dev/null) || { bad="$bad $unit ($file time not read)"; continue 2; }
+            [ "$at" -le "$changed" ] || changed=$at
+        done
+        [ "$changed" -gt "$started" ] || continue
+        if [ "$mode" = "check" ]; then would="$would $unit"; continue; fi
+        case "$delay" in *[!0-9]*) bad="$bad $unit (invalid confirmation delay)"; continue ;; esac
+        if ! systemctl --user try-restart "$unit" >/dev/null 2>&1; then
+            bad="$bad $unit (restart refused)"; continue
+        fi
+        sleep "$delay" || { bad="$bad $unit (confirmation interrupted)"; continue; }
+        state=$(systemctl --user is-active "$unit" 2>/dev/null) || state=""
+        if [ "$state" = "active" ]; then restarted="$restarted $unit"; else bad="$bad $unit (not active after the restart)"; fi
+    done
+    [ -n "$would$restarted$bad" ] || return 0
+    echo ""; echo "==> memory watcher"
+    if [ -n "$bad" ]; then
+        STATUS_cgroup_watch="failed"; DETAIL_cgroup_watch="${bad# } — see: journalctl --user -u <unit>${restarted:+; restarted:$restarted}${would:+; would restart:$would}"
+        echo "    failed: $DETAIL_cgroup_watch"
+        return 1
+    fi
+    if [ -n "$would" ]; then
+        STATUS_cgroup_watch="skipped"; DETAIL_cgroup_watch="check mode — would restart${would} (its code changed)"
+    else
+        STATUS_cgroup_watch="updated"; DETAIL_cgroup_watch="its code changed; restarted$restarted"
+    fi
+    echo "    $DETAIL_cgroup_watch"
+    return 0
 }
 
 update_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -2394,6 +2475,9 @@ EOF
     if [ -n "$STATUS_bypass_daemon" ]; then # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         printf '    %-14s %-14s %s\n' "bypass_daemon" "$STATUS_bypass_daemon" "$DETAIL_bypass_daemon" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     fi
+    if [ -n "$STATUS_cgroup_watch" ]; then
+        printf '    %-14s %-14s %s\n' "cgroup_watch" "$STATUS_cgroup_watch" "$DETAIL_cgroup_watch"
+    fi
     if [ -n "$STATUS_telegram" ]; then
         printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
     fi
@@ -2738,7 +2822,7 @@ sync_graph() {
     local max="${HIMMEL_UPDATE_GRAPH_MAX_BEHIND:-$GRAPH_MAX_BEHIND}"
     local out="$ROOT/graphify-out" cfg="$HOME/.himmel/config.json"
     local host_re='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
-    local ls_out ls_rc=0 fetched bac gbac behind short stage="" lock f snap seeded
+    local ls_out ls_rc=0 fetched bac gbac short stage="" lock f snap seeded
     local -a snap_paths
     echo "==> graph-data fetch (the published himmel graph)"
     case "$max" in ''|*[!0-9]*) max=$GRAPH_MAX_BEHIND ;; esac
@@ -2786,11 +2870,17 @@ sync_graph() {
     bac=$(git -C "$ROOT" show "$fetched:built_at_commit" 2>/dev/null | head -n 1) || bac=""
     [[ "$bac" =~ ^[0-9a-fA-F]{7,40}$ ]] || { _graph_ast_only "graph-data has no valid built_at_commit"; return 0; }
     short="${bac:0:12}"
-    git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null \
-        || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD"; return 0; }
-    behind=$(git -C "$ROOT" rev-list --count "$bac..HEAD" 2>/dev/null) || behind=""
-    case "$behind" in ''|*[!0-9]*) _graph_ast_only "could not count the commits since $short"; return 0 ;; esac
-    [ "$behind" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $behind commits behind HEAD (limit $max)"; return 0; }
+    local apart rel="behind HEAD" range="$bac..HEAD"
+    if ! git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null; then
+        rel="ahead of HEAD"; range="HEAD..$bac"
+        { git -C "$ROOT" fetch --quiet --no-tags "$remote" +refs/heads/main:refs/himmel/graph-main 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor "$bac" refs/himmel/graph-main 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor HEAD "$bac" 2>/dev/null; } \
+            || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD nor a newer commit of $remote main"; return 0; }
+    fi
+    apart=$(git -C "$ROOT" rev-list --count "$range" 2>/dev/null) || apart=""
+    case "$apart" in ''|*[!0-9]*) _graph_ast_only "could not count the commits between HEAD and $short"; return 0 ;; esac
+    [ "$apart" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $apart commits $rel (limit $max)"; return 0; }
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
@@ -2836,8 +2926,8 @@ sync_graph() {
         rm -rf "$snap"
     fi
     if [ "$seeded" -eq 1 ]; then
-        echo "    installed the graph built at $short ($behind commits behind HEAD); the local semantic pass is skipped"
-        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $behind behind; semantic pass skipped"
+        echo "    installed the graph built at $short ($apart commits $rel); the local semantic pass is skipped"
+        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $apart $rel; semantic pass skipped"
     else
         echo "    installed the graph built at $short, but could not mark the semantic pass skipped (semantic-update.sh --seed-manifest failed)" >&2
         STATUS_graph="updated"; DETAIL_graph="installed graph built at $short; semantic pass NOT marked skipped"
@@ -3788,7 +3878,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes cgroup_watch' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
                       luna_template graphify graph marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -4105,7 +4195,7 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" # t13b-ok: step names only, starts nothing
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart bypass_daemon cgroup_watch telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" # t13b-ok: step names only, starts nothing
 UPD_SKIP_MORE="codex luna_mcp"
 
 if [ -n "$upd_skip_given" ]; then
@@ -4221,6 +4311,7 @@ if [ "${1:-}" = "--only" ]; then
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
         bypass_daemon) update_bypass_daemon force || only_rc=1 ;; # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        cgroup_watch)  update_cgroup_watch apply || only_rc=1 ;;
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
@@ -4303,6 +4394,7 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step config_ui update_config_ui check || true
     step statechart update_statechart_renderer check || true
     step bypass_daemon update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    step cgroup_watch update_cgroup_watch check || true
     step telegram update_telegram_bridge check || true
     step qmd_fork update_qmd_fork check || true
     step hermes run_hermes_step check || true
@@ -4476,6 +4568,7 @@ step config_ui update_config_ui apply || true
 step statechart update_statechart_renderer apply || true
 step luna_mcp update_luna_mcp || true
 step bypass_daemon update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+step cgroup_watch update_cgroup_watch apply || chain_rc=1
 step telegram update_telegram_bridge apply || true
 step marketplaces sync_marketplaces
 install_missing_himmel_plugins apply
@@ -4491,6 +4584,7 @@ step toolchain report_toolchain apply
 step tools sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
+[ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 step drift report_drift apply

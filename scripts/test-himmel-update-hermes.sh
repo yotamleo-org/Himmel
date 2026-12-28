@@ -775,6 +775,11 @@ check "stale armed pipeline cadence is re-armed (one line)" "pipeline-cadence ru
 check "pipeline re-armed with its own non-default settings, zero-padded 08/09 intact" \
   "luna/pipeline-cadence arm --force --fetch-health-time 01:45 --harvest-time 09:00 --synth-time 08:08 --health-day WED --health-time 09:30 --harvest-model m-harvest --synth-model m-synth --health-model m-health --feed-cap 3 --promote-limit 9 --actions-limit 4 --ig-limit 7 --vault /v/my-vault" "$(cat "$rr/arm.log")"
 if [ "$(wc -l < "$rr/arm.log")" -eq 1 ]; then echo "ok: unarmed graphmap/qmd/others were not armed"; else echo "FAIL: apply armed an unarmed cadence"; cat "$rr/arm.log"; fail=1; fi
+sed '/ # HIMMEL-Pipeline-/s/^/#2520# /' "$tmp/rr-crons/crontab" > "$tmp/rr-crons/paused"; chmod +x "$tmp/rr-crons/paused"
+: > "$rr/arm.log"
+out=$(PIPELINE_CRONTAB="$tmp/rr-crons/paused" rr_env report_cadence_stale apply 2>&1)
+check "stale job warns before reactivating a paused schedule" "paused on purpose in the crontab" "$out"
+if [ -s "$rr/arm.log" ]; then echo "FAIL: a paused cadence was re-armed"; fail=1; fi
 synth_rearm() {
   local f
   for f in harvest synthesize health; do
@@ -784,8 +789,8 @@ synth_rearm() {
   chmod +x "$tmp/rr-crons/crontab-synth"
   PIPELINE_CRONTAB="$tmp/rr-crons/crontab-synth" _pipeline_rearm_args "$rrp" | grep -A1 -x -- --synth-time | tail -1
 }
-check "03:00 chosen after the default moved is kept" "^03:00$" "$(synth_rearm 31 '00 03')"
-check "synthesize still at the old 03:00 default moves to 03:05" "^03:05$" "$(synth_rearm 30 '00 03')"
+check "03:00 chosen after the default moved is kept" "^03:00$" "$(synth_rearm 32 '00 03')"
+check "synthesize still at the old 03:00 default moves to 03:05" "^03:05$" "$(synth_rearm 31 '00 03')"
 check "synthesize at an operator-chosen 03:45 is kept" "^03:45$" "$(synth_rearm 30 '45 03')"
 mkdir -p "$tmp/rr-qmd" "$tmp/rr-up" "$tmp/rr-gc"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: 1\n' > "$tmp/rr-qmd/qmd-reindex.sh"
