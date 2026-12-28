@@ -76,12 +76,11 @@ done
 if [ "$missing_rc" -eq 0 ]; then ok "all next-session templates declare resume_cwd:"; else ko "$missing_rc next-session templates missing resume_cwd:"; fi
 
 TASK_NEXT="$ROOT/marketplace/plugins/handover/templates/task-next-session.md"
-if grep -qF '45% context fill OR 90,000 input tokens this turn, whichever comes first' "$TASK_NEXT" \
-   && grep -qF 'scripts/context-fill.sh --warn-at 45' "$TASK_NEXT" \
-   && grep -qF 'scripts/context-fill.sh --warn-at 90000' "$TASK_NEXT"; then
-  ok "task-next-session template carries the 45%/90,000 worker handover policy"
+if grep -qF 'Nothing hands over, compacts or restarts a session for its context fill' "$TASK_NEXT" \
+   && grep -qF 'scripts/context-fill.sh --warn-at 45' "$TASK_NEXT"; then
+  ok "task-next-session template carries the summary-page reminder"
 else
-  ko "task-next-session template is missing the 45%/90,000 worker handover policy"
+  ko "task-next-session template is missing the summary-page reminder"
 fi
 
 echo "Total: pass=$pass fail=$fail"
