@@ -70,16 +70,16 @@ done
 url="http://127.0.0.1:$(cat "$w/port")"
 
 fetch() {
-    local start=$SECONDS rc=0
+    local rc=0
     git init -q "$w/$1" || return 2
     env ${settings[@]+"${settings[@]}"} timeout 100 git -C "$w/$1" fetch "$url/$2" >"$w/$1.out" 2>&1 || rc=$?
-    echo "$rc $((SECONDS - start))" >"$w/$1.rc"
+    echo "$rc" >"$w/$1.rc"
 }
 
 fetch ok ok.git
-read -r rc secs <"$w/ok.rc" || setup "no result from the answering server"
-echo "server that answers: exit $rc after $secs s"
+read -r rc <"$w/ok.rc" || setup "no result from the answering server"
 [ "$rc" -eq 0 ] || fail "a fetch from a server that answers failed: $(cat "$w/ok.out")"
+echo "server that answers: fetched"
 
 fetch silent silent &
 one=$!
@@ -87,11 +87,11 @@ fetch midway midway &
 two=$!
 wait "$one" "$two"
 for case in silent midway; do
-    read -r rc secs <"$w/$case.rc" || setup "no result for $case"
-    echo "$case server: exit $rc after $secs s: $(tail -1 "$w/$case.out")"
+    read -r rc <"$w/$case.rc" || setup "no result for $case"
     [ "$rc" -ne 124 ] || fail "the fetch from the $case server was still waiting after 100 s"
     [ "$rc" -ne 0 ] || fail "the fetch from the $case server succeeded"
-    grep -qi 'too slow' "$w/$case.out" || fail "the fetch from the $case server did not end as too slow"
+    grep -qi 'too slow' "$w/$case.out" || fail "the fetch from the $case server did not end as too slow: $(cat "$w/$case.out")"
+    echo "$case server: the fetch ended by itself, too slow"
 done
 
 echo "EVIDENCE-CLAIM holds"
