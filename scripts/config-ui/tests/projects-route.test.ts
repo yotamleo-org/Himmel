@@ -22,6 +22,8 @@ function give(home: string, paths: string[]) {
   writeFileSync(join(home, ".claude", "himmel", "state.json"), JSON.stringify({ targets: {}, given: Object.fromEntries(paths.map((p) => [p, {}])) }));
 }
 
+const put = (dir: string, name: string, rows: unknown) => saveFeed({ HOME: join(dir, "home") }, name, JSON.stringify({ checkout: join(dir, name), rows }), join(dir, name));
+
 function boot(extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "projects-route-"));
   const home = join(dir, "home"), root = join(dir, "root"), here = join(dir, "himmel");
@@ -29,18 +31,15 @@ function boot(extraEnv: Record<string, string> = {}) {
   mkdirSync(join(home, ".claude", "handover"), { recursive: true });
   writeFileSync(join(home, ".claude", "handover", "registry.json"), JSON.stringify({ repos: { unlisted: { path: join(dir, "unlisted") } } }));
   give(home, [here, join(dir, "luna"), join(dir, "salus")]);
-  const feeds = join(home, ".himmel", "state", "config-ui", "feeds");
-  mkdirSync(feeds, { recursive: true });
-  const cache = (name: string, rows: object[]) => saveFeed({ HOME: home }, name, JSON.stringify({ rows }), join(dir, name));
-  cache("himmel", [shared, row("mine", "warn", "project"), row("fine", "ok", "project")]);
-  cache("luna", [shared, row("lunabad", "fail", "project", { by: "configure", tile: "tracker" })]);
+  put(dir, "himmel", [shared, row("mine", "warn", "project"), row("fine", "ok", "project")]);
+  put(dir, "luna", [shared, row("lunabad", "fail", "project", { by: "configure", tile: "tracker" })]);
   stubKeychain(home);
   const s = startServer({ onIdle: () => {},
     port: 0, token: TOKEN, projectRoot: here,
     env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1", ...extraEnv, HOME: home },
   });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
-  return Object.assign(s, { feeds, dir });
+  return Object.assign(s, { dir });
 }
 const get = (port: number, path: string, headers: Record<string, string> = { "X-Himmel-Token": TOKEN }) => fetch(`http://127.0.0.1:${port}${path}`, { headers });
 
@@ -76,9 +75,9 @@ test("a project nobody ran a check in is not checked, never guessed", async () =
 });
 
 test("a malformed cache marks that project not checked and never fails the list", async () => {
-  const { port, feeds, dir } = boot();
-  writeFileSync(join(feeds, "luna.json"), JSON.stringify({ checkout: join(dir, "luna"), rows: {} }));
-  writeFileSync(join(feeds, "salus.json"), JSON.stringify({ checkout: join(dir, "salus"), rows: [null, 3, row("ok", "warn", "project")] }));
+  const { port, dir } = boot();
+  put(dir, "luna", {});
+  put(dir, "salus", [null, 3, row("ok", "warn", "project")]);
   const res = await get(port, "/api/projects");
   expect(res.status).toBe(200);
   const by = Object.fromEntries((await res.json()).projects.map((p: { name: string }) => [p.name, p]));
@@ -118,16 +117,16 @@ test("a cached feed saved before a value was stored is masked when it is served"
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(kdir);
   k.put("FIRECRAWL_API_KEY", kr);
-  const { port, feeds, dir } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" });
-  writeFileSync(join(feeds, "luna.json"), JSON.stringify({ checkout: join(dir, "luna"), rows: [row("lunabad", "fail", "project")].map((r) => ({ ...r, installed: { detail: `d ${kr}` } })) }));
+  const { port, dir } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" });
+  put(dir, "luna", [{ ...row("lunabad", "fail", "project"), installed: { detail: `d ${kr}` } }]);
   const text = await (await get(port, "/api/feed?project=luna")).text();
   expect(text).toContain("lunabad");
   expect(text).not.toContain(kr);
 });
 
 test("the keyring mode switch's value is not a redaction literal", async () => {
-  const { port, feeds, dir } = boot({ HIMMEL_SECRETS_KEYRING: "off" });
-  writeFileSync(join(feeds, "luna.json"), JSON.stringify({ checkout: join(dir, "luna"), rows: [{ ...row("flag", "ok", "project"), installed: { detail: "48 off" } }] }));
+  const { port, dir } = boot({ HIMMEL_SECRETS_KEYRING: "off" });
+  put(dir, "luna", [{ ...row("flag", "ok", "project"), installed: { detail: "48 off" } }]);
   const text = await (await get(port, "/api/feed?project=luna")).text();
   expect(text).toContain("48 off");
 });
@@ -138,8 +137,8 @@ test("/api/projects masks a cached feed's detail and remedy with the keyring's s
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(kdir);
   k.put("FIRECRAWL_API_KEY", kr);
-  const { port, feeds, dir } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" });
-  writeFileSync(join(feeds, "luna.json"), JSON.stringify({ checkout: join(dir, "luna"), rows: [{ ...row("lunabad", "fail", "project"), installed: { detail: `d ${kr}` }, fix: { by: "operator", remedy: `run ${kr}` } }] }));
+  const { port, dir } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" });
+  put(dir, "luna", [{ ...row("lunabad", "fail", "project"), installed: { detail: `d ${kr}` }, fix: { by: "operator", remedy: `run ${kr}` } }]);
   const text = await (await get(port, "/api/projects")).text();
   expect(text).toContain("lunabad");
   expect(text).not.toContain(kr);
@@ -149,10 +148,10 @@ test("8922: a 40-character project name is shown whole in /api/projects, its fee
   const kr = "kr-only-" + "q7x2".repeat(2);
   const long = "projectAlpha7Beta9Gamma3Delta1Omega5xyza";
   expect(long.length).toBe(40);
-  const { port, feeds, dir } = boot({ HIMMEL_SECRETS_KEYRING: "off", FIRECRAWL_API_KEY: kr });
+  const { port, dir } = boot({ HIMMEL_SECRETS_KEYRING: "off", FIRECRAWL_API_KEY: kr });
   const st = join(dir, "home", ".claude", "himmel", "state.json");
   give(join(dir, "home"), [...Object.keys(JSON.parse(readFileSync(st, "utf8")).given), join(dir, long)]);
-  writeFileSync(join(feeds, `${long}.json`), JSON.stringify({ checkout: join(dir, long), rows: [{ ...row("longbad", "fail", "project"), installed: { detail: `d ${kr}` } }] }));
+  put(dir, long, [{ ...row("longbad", "fail", "project"), installed: { detail: `d ${kr}` } }]);
   const j = await (await get(port, "/api/projects")).json();
   const p = j.projects.find((x: { name: string }) => x.name === long);
   expect(p).toBeDefined();
@@ -198,6 +197,8 @@ test("a same-name project never reads the feed another checkout saved", () => {
   mkdirSync(join(dir, ".himmel", "state", "config-ui", "feeds"), { recursive: true });
   writeFileSync(join(dir, ".himmel", "state", "config-ui", "feeds", "luna.json"), JSON.stringify({ rows: [] }));
   expect(loadFeed(env, [{ name: "luna", path: "/any/luna" }], "luna")).toBeNull();
+  writeFileSync(join(dir, ".himmel", "state", "config-ui", "feeds", "salus.json"), JSON.stringify({ checkout: "/old/salus", rows: [] }));
+  expect(loadFeed(env, [{ name: "salus", path: "/old/salus" }], "salus")).not.toBeNull();
   saveFeed(env, "himmel", JSON.stringify({ rows: [] }), "/gone/himmel");
   expect(loadFeed(env, [{ name: "himmel", path: "/gone/himmel" }], "himmel")).not.toBeNull();
   expect(loadFeed(env, [{ name: "himmel", path: "/kept/himmel" }], "himmel")).toBeNull();
