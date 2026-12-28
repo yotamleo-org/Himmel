@@ -37,6 +37,26 @@ contains "green: check 4 passes" "$out" "[PASS] 4."
 contains "green: check 5 passes" "$out" "[PASS] 5."
 contains "green: check 6 passes" "$out" "[PASS] 6."
 contains "green: names the diff read as the chief's job" "$out" "stays the chief's own judgement"
+check "13869 green: one reading of the file list" "$(grep -c '^api --paginate repos/[^ ]*/pulls/77/files ' "$GH_LOG")" "1"
+
+reset_stubs
+STUB_HEAD_AFTER=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+: > "$GH_LOG"
+rc=0; out="$(run)" || rc=$?
+check "13869 head moves during the reading: exit 1" "$rc" "1"
+contains "13869 head moves during the reading: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+
+reset_stubs
+STUB_FILES_PARTIAL=1
+rc=0; out="$(run)" || rc=$?
+check "13869 the reading fails halfway: exit 1" "$rc" "1"
+contains "13869 the reading fails halfway: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+
+reset_stubs
+STUB_FILES="$GREEN_FILES"$'\nzz-last.md' STUB_FILES_SHORT=1
+rc=0; out="$(run)" || rc=$?
+check "13869 the listing comes back short: exit 1" "$rc" "1"
+contains "13869 the listing comes back short: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
 
 reset_stubs
 STUB_SNAPSHOT_FAIL=1
