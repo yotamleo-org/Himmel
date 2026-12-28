@@ -2127,8 +2127,9 @@ _bwimc_read_opts() {
                     case "$c" in
                         -) neg=1; continue ;;
                         [lvtpczZh])
-                            [ "$_bwimc_opnds" = 0 ] || continue
-                            if [ "$neg" = 1 ]; then ro=""; else ro="$ro$c"; fi ;;
+                            if [ "$_bwimc_opnds" = 0 ]; then
+                                if [ "$neg" = 1 ]; then ro=""; else ro="$ro$c"; fi
+                            fi ;;
                         d|P|I|O)
                             [ "$neg" = 0 ] || break
                             [ "$c" = d ] || [ "$_bwimc_opnds" = 0 ] || continue
@@ -2142,6 +2143,7 @@ _bwimc_read_opts() {
                             fi
                             break ;;
                     esac
+                    neg=0
                 done ;;
             tar:--?*|cpio:--?*)
                 name="${t#--}"; has=0; val=""
@@ -2186,7 +2188,8 @@ _bwimc_read_opts() {
                         if [ -n "$val" ]; then
                             if [ "$_BWIMC_LONG" = file ]; then _bwimc_files+=("$val")
                             else _bwimc_dirs+=("$val"); _bwimc_dest="$val"; fi
-                        fi ;;
+                        fi
+                        if [ "$prog:$_BWIMC_LONG" = tar:dir ] && [ "$name" != directory ]; then _bwimc_early=1; fi ;;
                 esac ;;
             tar:--*|cpio:--*) : ;;
             tar:-?*|cpio:-?*)
