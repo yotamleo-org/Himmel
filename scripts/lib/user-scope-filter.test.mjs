@@ -35,3 +35,102 @@ test('a dot-prefixed entry that holds a SKILL.md, or links to one, is still flag
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('keys are hidden in a hook command', () => {
+  const key = 'AK' + 'IA' + 'Z7Q2'.repeat(4);
+  const token = 'gh' + 'p_' + 'abcdefghij'.repeat(4).slice(0, 36);
+  const other = 'gh' + 'p_7' + 'abcdefghij'.repeat(2);
+  for (const value of ['mcp__x__' + key, 'n_' + key, '7' + key, 'n' + key, 'n_' + token, '7' + token, 'n_' + other, '7' + other]) {
+    assert.equal(filter.redact('run ' + value).includes(value.slice(-12)), false, value.slice(0, 3));
+  }
+  for (const plain of ['highp_fragmentShaderUniforms', 'my_pk_columns_in_the_table', 'the task-list-of-every-thing', 'SLOVAKIAREPUBLICANDNEIGHBOURS', 'my_github_pat_rotation_check_for_all_workers']) {
+    assert.equal(filter.redact(plain), plain);
+  }
+});
+
+test('the added step hides its rows in a hook command, and the next setting too', () => {
+  const KEY = 'AKIA' + 'Z7Q2'.repeat(4);
+  const LET = 'abcdefghij'.repeat(2);
+  const MADE = 'zq9K'.repeat(4);
+  const RUN = 'Q7x2'.repeat(8);
+  const WORDS = ['Bearer', 'Basic', 'bearer', 'BASIC'];
+  const LONG = [MADE, LET, MADE + '==', MADE + '+' + MADE, MADE + '/' + MADE, RUN, RUN + '+' + MADE, RUN + '/' + MADE, RUN + '=' + MADE, KEY + '+' + MADE, 'ab.cd.ef.gh.ij+' + RUN + '+' + MADE];
+  const SHORT = ['a7Kq', 'zq9Kf3', 'aBcDeFgH', 'zq9+f3m'];
+  const shows = (out, value) => Array.from({ length: value.length - 3 }, (_, i) => value.slice(i, i + 4)).find((piece) => out.includes(piece));
+  const SPELLED = [];
+  for (const word of WORDS) for (const before of ['', 'n_', '7', 'http_']) {
+    for (const value of LONG) for (const lead of ['scheme=', 'AUTH_TOKEN=', 'API_PASSWORD: ', 'client_secret = ']) SPELLED.push([lead + before + word + ' ' + value + ' end', value]);
+    for (const value of SHORT) for (const lead of ['AUTH_TOKEN=', 'API_PASSWORD: ']) SPELLED.push([lead + before + word + ' ' + value, value]);
+  }
+  const NEXT = [];
+  for (const gap of [' ', '\n']) for (const sep of ['=', ': ', ' = ']) for (const name of ['CLIENT_SECRET', 'client_secret', 'OAUTH2_API_KEY']) NEXT.push(['AUTH_TOKEN_KIND=client_secret_basic' + gap + name + sep + MADE, name + sep]);
+  const open = (first) => SPELLED.flatMap(([text, value], i) => (text.startsWith('scheme=') !== first && shows(filter.redact(text), value) ? [i] : [])).join(' ');
+  assert.deepEqual({ first: open(true), second: open(false) }, { first: '', second: '' });
+  for (const word of WORDS) assert.equal(shows(filter.redact('run --token n_' + word + ' ' + MADE), MADE), undefined, 'flag');
+  for (const [i, [text, name]] of NEXT.entries()) {
+    const out = filter.redact(text);
+    assert.equal(shows(out, MADE), undefined, 'next ' + i);
+    assert.ok(out.includes(name), 'next ' + i + ' keeps its name');
+  }
+  for (const plain of ['curl --with http_basic authentication page', 'the standardbearer communications team']) assert.equal(filter.redact(plain), plain);
+});
+
+test('groups G to I are hidden in a hook command', () => {
+  const MADE = 'zq9K'.repeat(4);
+  const RUN = 'Q7x2'.repeat(8);
+  const WORDS = ['Bearer', 'Basic', 'bearer', 'BASIC'];
+  const shows = (out, value) => Array.from({ length: value.length - 3 }, (_, i) => value.slice(i, i + 4)).find((piece) => out.includes(piece));
+  const SMALL = ['abcdefgh', 'ABCDEFGH', 'abcd==', 'Abcdefgh', 'abcd-efgh', 'abcdefghijk'];
+  const LETTERS = ['abcdefghijklm', 'ABCDEFGHIJKL==', 'Abcdefghijklmno'];
+  const MIXED = ['bEaReR', 'bAsIc'];
+  const GROUPS = {
+    G: WORDS.flatMap((word) => ['', 'n_', '7', 'http_'].flatMap((before) => ['AUTH_TOKEN=', 'API_PASSWORD: '].flatMap((lead) => SMALL.flatMap((value) => ['', '; run', ' -H x'].map((end) => [lead + before + word + ' ' + value + end, value]))))),
+    H: WORDS.flatMap((word) => ['n_', '7', 'http_'].flatMap((before) => LETTERS.map((value) => ['scheme=' + before + word + ' ' + value + ' end', value]))),
+    I: MIXED.flatMap((word) => ['', 'n_', '7'].flatMap((before) => [MADE, RUN + '+' + MADE].map((value) => ['scheme=' + before + word + ' ' + value + ' end', value]))),
+  };
+  const left = (group) => GROUPS[group].flatMap(([text, value], i) => (shows(filter.redact(text), value) ? [i] : [])).join(' ');
+  assert.deepEqual({ G: left('G'), H: left('H'), I: left('I') }, { G: '', H: '', I: '' });
+});
+
+test('group N is hidden in a hook command, and the name of a next setting stays readable', () => {
+  for (const word of ['Bearer', 'Basic', 'bearer', 'BASIC']) for (const lead of ['AUTH_TOKEN=', 'API_PASSWORD: ']) for (const name of ['abc=', 'user_name=']) {
+    for (const before of ['', 'n_']) assert.equal(filter.redact(lead + before + word + ' ' + name + 'mnoprstu' + ' end').includes('rstu'), false, before + name);
+    assert.ok(filter.redact(lead + 'n_' + word + ' ' + name + 'mnoprstu' + ' end').includes(' ' + name), name);
+  }
+});
+
+test('group N: a row behind another one stays hidden in a hook command', () => {
+  const MADE = 'zq9K'.repeat(4);
+  for (const name of ['abc=', 'user_name=']) assert.equal(filter.redact('AUTH_TOKEN=n_Basic ' + name + 'n_bEaReR ' + MADE + ' end').includes(MADE.slice(-6)), false, name);
+});
+
+test('group O is hidden in a hook command, and ordinary words stay readable', () => {
+  const MADE = 'zq9K'.repeat(4);
+  for (const lead of ['x-api-key: ', '--x-api-key=', '--api-key ', 'curl -H "x-api-key: ']) assert.equal(filter.redact(lead + MADE + '" end').includes(MADE.slice(-6)), false, lead);
+  assert.equal(filter.redact('the api-key is missing'), 'the api-key is missing');
+});
+
+test('ordinary text and the name of a next setting stay readable in a hook command', () => {
+  const ORDINARY = [
+    ['auth_token: http_bearer', ' token is missing'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' is not supported here'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' HOSTNAME: seven'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' port = seven'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' HOSTNAME=seven'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' ready to go'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' dir=./pages/next_one'],
+    ['AUTH_TOKEN_KIND=client_secret_basic', ' DIR=../pages/next_one'],
+  ];
+  const WORDY = ['http_basic authentication', 'http_basic authorization of a page', 'an http_bearer relationship'];
+  for (const [lead, rest] of [...ORDINARY, ['AUTH_TOKEN_KIND=http_basic', ' bash /x/run.sh'], ['AUTH_TOKEN_KIND=http_basic', ' node']]) assert.ok(filter.redact(lead + rest).endsWith(rest), rest);
+  for (const plain of WORDY) assert.equal(filter.redact(plain), plain);
+});
+
+test('group P is hidden in a hook command, and ordinary text stays readable', () => {
+  const MADE = 'zq9K'.repeat(4);
+  for (const word of ['Bearer', 'n_Bearer', 'basic', 'BASIC']) for (const lead of ['run --token ', 'run --api-key ', 'run --api-key=', 'AUTH_TOKEN=']) for (const q of ["'", '"', '\\"']) {
+    for (const value of [MADE, 'abcdefgh']) assert.equal(filter.redact(lead + word + ' ' + q + value + q + ' end').includes(value.slice(-6)), false, lead + word + ' ' + q);
+  }
+  for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
+  assert.equal(filter.redact('AUTH_TOKEN=n_Bearer "DB_PASSWORD": ' + MADE), 'AUTH_TOKEN=*** "DB_PASSWORD": ***');
+});

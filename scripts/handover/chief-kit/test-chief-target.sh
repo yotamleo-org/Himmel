@@ -2,16 +2,21 @@
 # shellcheck disable=SC2015  # `check && ok || bad`: ok() always returns 0, so bad() never runs after a pass
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-CT="$HERE/chief-target.sh"
 . "$HERE/../../lib/flock.sh" || exit 1
+. "$HERE/../../lib/portable-timeout.sh" || exit 1
+. "$HERE/../../lib/prim.sh" || exit 1
 T="$(mktemp -d -t chief-target-test.XXXXXX)" || exit 1
 HOLDERS=""
 cleanup() { for p in $HOLDERS; do kill "$p" 2>/dev/null; done; rm -rf "$T"; }
 trap cleanup EXIT
-PASS=0; FAIL=0
+mkdir -p "$T/repo/scripts/handover" && git init -q "$T/repo" || exit 1
+cp -R "$HERE" "$T/repo/scripts/handover/chief-kit" && cp -R "$HERE/../../lib" "$T/repo/scripts/lib" || exit 1
+CT="$T/repo/scripts/handover/chief-kit/chief-target.sh"
+PASS=0; FAIL=0; SKIP=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
-export CP_STATE_DIR="$T/cp"
+export CP_STATE_DIR="$T/cp" HOME="$T/home" HIMMEL_STATE_DIR="$T/state" HANDOVER_DIR="$T/handovers"
+mkdir -p "$HOME" "$HANDOVER_DIR"
 F="$CP_STATE_DIR/chief-target.json"
 unset HIMMEL_CP_TOKEN_FILE CHIEF_CTL_ROLE_OK
 export CHIEF_TARGET_NOW=1000000
@@ -257,5 +262,179 @@ for bad_epoch in '1; echo x' '010'; do
     cmp -s "$F" "$T/before.json" && ok "the refusal leaves the file byte-unchanged" || bad "file changed on a corrupt floor"
 done
 
-echo "pass=$PASS fail=$FAIL"
+mkdir -p "$T/co/scripts/handover/chief-kit" && git init -q "$T/co" && git -C "$T/co" remote add origin https://github.com/Acme/App.git || exit 1
+cp -R "$HERE/../../lib" "$T/co/scripts/lib" && cp "$CT" "$T/co/scripts/handover/chief-kit/chief-target.sh" || exit 1
+printf 'import time\ntime.sleep(300)\n' > "$T/co/scripts/handover/chief-kit/branch-owners.py"
+PCT="$T/co/scripts/handover/chief-kit/chief-target.sh"
+cat > "$T/rec.sh" <<READER
+#!/bin/sh
+sleep "\${RECORD_SLEEP:-0}"
+cat "$T/record.json"
+exit "\${RECORD_RC:-0}"
+READER
+export CHIEF_TARGET_THREAD_LIST="sh $T/rec.sh" CP_STATE_DIR="$T/cp-pass" CHIEF_TARGET_NOW=1000000
+unset CHIEF_TARGET_RECORD_TIMEOUT RECORD_SLEEP RECORD_RC
+F="$CP_STATE_DIR/chief-target.json"
+mkdir -p "$CP_STATE_DIR"
+DOC="$T/next-chief.md"; : > "$DOC"
+entry() { printf '{"nwo":"acme/app","mode":"t3","state":"active","doc":"/d/%s.md","manifest":null,"epoch":%s,"registered_at":"x","registered_epoch":1,"press":"chief","primary":%s,"threadId":"%s"}' "$1" "$2" "$3" "$4"; }
+seed() { printf '{"v":1,"chiefs":{"old":%s,"older":%s}}\n' "$(entry old 3 true thr-old)" "$(entry older 1 false thr-older)" > "$F"; }
+record() {
+    printf '{"threads":[{"threadId":"thr-new","state":"running","launchedFrom":"thr-old","parentThreadId":null,"delegated":false,"settled":false,"turnRan":true,"queued":false}],"owned":[]}' \
+        | jq -c "${1:-.}" > "$T/record.json"
+}
+pass_on() { bash "$PCT" pass-on --chief "${1:-new}" --thread "${2:-thr-new}" --doc "${3:-$DOC}" --from "${4:-old}" >"$T/out" 2>"$T/err"; }
+primaries() { field '[.chiefs | to_entries[] | select(.value.primary == true and .value.state == "active") | .key] | join(",")'; }
+refused() {
+    local reason="$1" rc=0; shift
+    cp "$F" "$T/before.json"
+    pass_on "$@" || rc=$?
+    [ "$rc" -eq 1 ] && grep -qF -- "$reason" "$T/err" && cmp -s "$F" "$T/before.json"
+}
+why() { printf '     (stderr: %s)\n' "$(cat "$T/err")"; }
+
+seed; record
+before="$(primaries)"; rc=0; pass_on || rc=$?
+if [ "$rc" = 0 ] && [ "$before" = old ] && [ "$(primaries)" = new ] && [ "$(field '.chiefs | has("old")')" = false ] \
+    && [ "$(field '.epochs.old')" = 3 ] && [ "$(field '.chiefs.older.threadId')" = thr-older ] \
+    && [ "$(field '.chiefs.new | [.threadId, .doc, .state, .mode, .nwo, .epoch] | join(" ")')" = "thr-new $DOC active t3 acme/app 1" ] \
+    && [ "$(grep -c . "$T/out")" = 1 ] && grep -q '^passed on old -> new ' "$T/out"; then
+    ok "12592 one primary before and after"
+else bad "12592 one primary before and after $(why)"; fi
+
+for row in \
+    'launched by somebody else|.threads[0].launchedFrom = "thr-other"|was not launched by the thread of the primary chief' \
+    'delegated|.threads[0].parentThreadId = "thr-old" | .threads[0].delegated = true|is a delegated or forked thread' \
+    'settled|.threads[0].settled = true | .threads[0].state = "settled"|is settled' \
+    'unknown|.threads = []|is unknown to T3' \
+    'no turn ran|.threads[0].turnRan = false|no turn of thread thr-new was completed or is running' \
+    'only queued|.threads[0].turnRan = false | .threads[0].queued = true|only waits in the queue' \
+    'latest turn failed|.threads[0].state = "blocked"|failed, is blocked' \
+    'a state T3 adds later|.threads[0].state = "unknown"|a state this script does not know'; do
+    label="${row%%|*}"; rest="${row#*|}"; reason="${rest##*|}"; filter="${rest%|*}"
+    seed; record "$filter"
+    if refused "$reason"; then ok "12592 refused: $label"; else bad "12592 refused: $label $(why)"; fi
+done
+seed; record
+if refused "is the primary chief's own" new thr-old; then ok "12592 refused: the caller's own"; else bad "12592 refused: the caller's own $(why)"; fi
+all=1
+for field_gone in launchedFrom parentThreadId settled turnRan state; do
+    seed; record "del(.threads[0].$field_gone)"
+    refused "nothing written" || { all=0; echo "     accepted without $field_gone"; }
+done
+[ "$all" = 1 ] && ok "12592 refused: a field T3 does not show" || bad "12592 refused: a field T3 does not show"
+
+name="12592 an id or a thread already on the list, or no or two primary entries: refused"
+all=1; record
+seed; refused "is already on the list" older || { all=0; why; }
+seed; refused "is already on the list" old || { all=0; why; }
+seed; refused "already has an active entry" new thr-older || { all=0; why; }
+seed; jq -c '.chiefs.old.primary = false' "$F" > "$T/x.json" && cp "$T/x.json" "$F"; refused "no active primary T3 chief" || { all=0; why; }
+seed; jq -c '.chiefs.older.primary = true' "$F" > "$T/x.json" && cp "$T/x.json" "$F"; refused "more than one active primary" || { all=0; why; }
+seed; jq -c '.chiefs.older.primary = true | .chiefs.older.mode = "native-waiter"' "$F" > "$T/x.json" && cp "$T/x.json" "$F"; refused "is marked primary beside old" || { all=0; why; }
+[ "$all" = 1 ] && ok "$name" || bad "$name"
+
+name="12592 unreadable list, record, lock or document: refused, nothing written"
+all=1; record
+seed; printf 'garbage' > "$F"; refused "unreadable or unparsable" || { all=0; why; }
+seed; RECORD_RC=4 refused "record of thread thr-new cannot be read" || { all=0; why; }
+seed; printf 'garbage' > "$T/record.json"; refused "record of thread thr-new cannot be read" || { all=0; why; }
+record; seed; rm -f "$CP_STATE_DIR/chief-target.lock"; mkdir "$CP_STATE_DIR/chief-target.lock"
+refused "cannot be opened" || { all=0; why; }
+rmdir "$CP_STATE_DIR/chief-target.lock"
+seed; refused "cannot be read" new thr-new "$T/no-such-doc.md" || { all=0; why; }
+seed; CHIEF_TARGET_RECORD_TIMEOUT=1 RECORD_SLEEP=4 refused "T3 did not answer within 1 s" || { all=0; why; }
+[ "$all" = 1 ] && ok "$name" || bad "$name"
+
+seed; record; rc=0; RECORD_SLEEP=35 pass_on || rc=$?
+if [ "$rc" = 0 ] && [ "$(primaries)" = new ]; then ok "12592 pass-on accepts a record that answers after 35 s"; else bad "12592 pass-on accepts a record that answers after 35 s $(why)"; fi
+
+name="12592 a kill between check and write leaves one primary"
+mkdir -p "$T/shim"
+cat > "$T/shim/mv" <<'MOVE'
+#!/bin/sh
+[ "$KILL_AT" = before ] || /bin/mv "$@"
+kill -9 0
+MOVE
+chmod +x "$T/shim/mv"
+if command -v setsid >/dev/null 2>&1; then
+    all=1
+    for at in before after; do
+        seed; record
+        KILL_AT="$at" PATH="$T/shim:$PATH" setsid -w bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err"
+        now_primary="$(primaries)"
+        case "$at:$now_primary" in before:old|after:new) ;; *) all=0; echo "     killed $at the move: primary is '$now_primary'" ;; esac
+    done
+    [ "$all" = 1 ] && ok "$name" || bad "$name"
+else SKIP=$((SKIP+1)); echo "SKIP $name: this computer has no setsid"; fi
+
+seed; record; rc=0
+timeout -k 2 20 bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err" || rc=$?
+if [ "$rc" = 0 ] && [ "$(grep -c . "$T/out")" = 1 ]; then ok "12592 pass-on ends although the report would hang"; else bad "12592 pass-on ends although the report would hang (rc=$rc) $(why)"; fi
+
+name="14134 the primary chief is replaced while the call waits: refused, nothing written"
+seed; record '.threads[0].launchedFrom = "thr-other"'
+hold_list() { : > "$T/held"; while [ -e "$T/go" ]; do sleep 0.1; done; }
+: > "$T/go"; rc=0
+with_lock "$CP_STATE_DIR/chief-target.lock" hold_list & HOLD_PID=$!; HOLDERS="$HOLDERS $HOLD_PID"
+while [ ! -e "$T/held" ] && kill -0 "$HOLD_PID" 2>/dev/null; do sleep 0.1; done
+pass_on & CALL_PID=$!; HOLDERS="$HOLDERS $CALL_PID"
+sleep 2
+waiting=1; kill -0 "$CALL_PID" 2>/dev/null || waiting=0
+printf '{"v":1,"chiefs":{"other":%s}}\n' "$(entry other 5 true thr-other)" > "$F"; cp "$F" "$T/before.json"
+rm -f "$T/go"; wait "$HOLD_PID"; wait "$CALL_PID" || rc=$?
+if [ "$waiting" = 1 ] && [ "$rc" = 1 ] && grep -qF "the primary chief is other, not old; nothing written" "$T/err" && cmp -s "$F" "$T/before.json"; then ok "$name"
+else bad "$name (waiting=$waiting rc=$rc) $(why)"; fi
+
+record; seed; cp "$F" "$T/before.json"; rc=0
+bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" >"$T/out" 2>"$T/err" || rc=$?
+if [ "$rc" = 2 ] && grep -qF "pass-on needs --from <your own chief id>" "$T/err" && cmp -s "$F" "$T/before.json"; then ok "14134 refused: no --from"; else bad "14134 refused: no --from (rc=$rc) $(why)"; fi
+seed
+if refused "the primary chief is old, not older; nothing written" new thr-new "$DOC" older; then ok "14134 refused: --from names another chief"; else bad "14134 refused: --from names another chief $(why)"; fi
+
+SPACED="$T/a checkout"
+mkdir -p "$SPACED/scripts/handover/chief-kit" "$SPACED/scripts/t3" && git init -q "$SPACED" && git -C "$SPACED" remote add origin https://github.com/acme/app.git || exit 1
+cp -R "$T/co/scripts/lib" "$SPACED/scripts/lib" && cp "$PCT" "$SPACED/scripts/handover/chief-kit/" && cp "$T/rec.sh" "$SPACED/scripts/t3/thread-list.sh" || exit 1
+spaced() { env -u CHIEF_TARGET_THREAD_LIST bash "$SPACED/scripts/handover/chief-kit/chief-target.sh" "$@" >"$T/out" 2>"$T/err"; }
+seed; record; rc=0
+spaced pass-on --chief new --thread thr-new --doc "$DOC" --from old || rc=$?
+if [ "$rc" = 0 ] && [ "$(primaries)" = new ]; then ok "14134 pass-on from a checkout whose path holds a space"; else bad "14134 pass-on from a checkout whose path holds a space (rc=$rc) $(why)"; fi
+seed; rc=0
+spaced register --chief lib --nwo acme/lib --mode t3 --thread thr-new || rc=$?
+if [ "$rc" = 0 ] && [ "$(field '.chiefs.lib.state')" = active ]; then ok "14134 register from a checkout whose path holds a space"; else bad "14134 register from a checkout whose path holds a space (rc=$rc) $(why)"; fi
+
+name="14134 a lookup that hangs ends without a timeout command, and register goes through"
+BOUND="$(command -v timeout)"
+mkdir "$T/bare" || exit 1
+IFS=: read -r -a dirs <<< "$PATH"
+for dir in "${dirs[@]}"; do
+    case "$dir" in */lib/shims) ;; /*) [ ! -d "$dir" ] || ln -s "$dir"/* "$T/bare/" 2>/dev/null ;; esac
+done
+rm -f "$T/bare/timeout" "$T/bare/gtimeout"
+seed; record; cp "$F" "$T/before.json"; rc=0
+CHIEF_TARGET_RECORD_TIMEOUT=2 RECORD_SLEEP=60 "$BOUND" -k 2 30 env PATH="$T/bare" bash "$PCT" pass-on --chief new --thread thr-new --doc "$DOC" --from old >"$T/out" 2>"$T/err" || rc=$?
+said="$(cat "$T/err")"; same=0; cmp -s "$F" "$T/before.json" && same=1; reg=0
+"$BOUND" -k 2 30 env PATH="$T/bare" bash "$PCT" register --chief lib --nwo acme/lib --mode t3 --thread thr-new >"$T/out" 2>"$T/err" || reg=$?
+if [ "$rc" = 1 ] && [ "$same" = 1 ] && [ "$reg" = 0 ] && case "$said" in *"T3 did not answer within 2 s"*) true ;; *) false ;; esac; then ok "$name"
+else bad "$name (rc=$rc same=$same register=$reg: $said)"; fi
+
+mkdir -p "$T/co/scripts/t3" && cp "$HERE/../../t3/thread-list.sh" "$T/co/scripts/t3/" || exit 1
+for run in cancelled rolled_back; do
+    mkdir -p "$T/t3-$run" && python3 -I - "$T/t3-$run/statev2.sqlite" "$run" <<'PY' || exit 1
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, deleted_at TEXT, archived_at TEXT, payload_json TEXT)")
+c.execute("CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT)")
+c.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('thr-new', NULL, NULL, ?)",
+          (json.dumps({"settledOverride": None, "launchedFrom": {"threadId": "thr-old"}, "lineage": {"parentThreadId": None}}),))
+c.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('thr-new', 1, ?, ?)", (sys.argv[2], json.dumps({"startedAt": "x"})))
+c.commit()
+PY
+    seed
+    if T3_USERDATA="$T/t3-$run" CHIEF_TARGET_THREAD_LIST="" refused "no turn of thread thr-new was completed or is running" && [ "$(primaries)" = old ]; then
+        ok "14134 refused: the successor's only turn was $run"
+    else bad "14134 refused: the successor's only turn was $run $(why)"; fi
+done
+
+echo "pass=$PASS fail=$FAIL skip=$SKIP"
 [ "$FAIL" -eq 0 ]

@@ -53,7 +53,11 @@ case "$verb" in
                 *) usage ;;
             esac
         done
-        if [ -n "$given" ]; then path="$given"; else path="$(record_path)" || exit 2; fi
+        if [ -n "$given" ]; then path="$given"; else path="$(record_path)" || { [ "$verb" = export-json ] || exit 2; path=""; }; fi
+        if [ "$verb" = export-json ] && [ "${#rest[@]}" -eq 0 ] && [ ! -e "$path" ]; then
+            echo '{"overlay": null, "placements": {}, "plan": {"buckets": []}, "rev": 0, "state": "absent", "tracks": []}'
+            exit 0
+        fi
         exec python3 -I "$HERE/fill_order.py" "$verb" --path "$path" ${rest[@]+"${rest[@]}"}
         ;;
     propose|apply)

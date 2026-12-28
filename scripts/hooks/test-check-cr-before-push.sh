@@ -2312,13 +2312,14 @@ git -C "$REPO" config user.email fixture
 export HIMMEL_REPO="$REPO"
 mkdir -p "$REPO/scripts/"{cr,lib,ci,testing,handover/chief-kit}
 cp "$SCRIPT_DIR/../cr/pr-check-prepublish.sh" "$REPO/scripts/cr/"
-cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim}.sh "$REPO/scripts/lib/"
+cp "$SCRIPT_DIR/../lib/"{review-default-base,git-clean,prim,tests-github}.sh "$REPO/scripts/lib/"
 for dep in cr/critic-panel.sh ci/run-shell-tests.sh handover/chief-kit/ready-check.sh lib/ticket-status.sh cr/impacted-suites.sh; do
     echo 'touch .git/forbidden; exit 1' > "$REPO/scripts/$dep"
 done
 echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
 printf '%s\n' 'shift 3' 'exec "$@"' > "$REPO/scripts/lib/cgroup-run.sh"
 while IFS= read -r dep; do
+    [ ! -e "$REPO/scripts/$dep" ] || continue
     mkdir -p "$REPO/scripts/${dep%/*}"
     echo 'exit 0' > "$REPO/scripts/$dep"
 done < <(awk '/^(tree|base) / {print $2;for(i=4;i<=NF;i++)print $i}' "$REPO/scripts/cr/pr-check-prepublish.sh")
