@@ -16,7 +16,7 @@ cat > "$PIPELINE_CRONTAB" <<'SH'
 cat "$CRON_OUT"
 SH
 chmod +x "$PIPELINE_CRONTAB"
-printf -- '---\ndate_clipped: 2026-01-01\nneeds_thread: true\n---\nbody\n' > "$LUNA_VAULT_PATH/Clippings/a.md"
+printf -- '---\ndate_clipped: 2026-01-01\nneeds_thread: true\n---\nbody\n' > "${LUNA_VAULT_PATH}/Clippings/a.md"
 for job in pipeline-harvest pipeline-synthesize; do
     printf '{"job": "%s", "last_run_ts": %s, "last_success_ts": %s, "exit_code": 0, "status": "ok", "error_code": ""}\n' \
         "$job" "$((now - 500000))" "$((now - 500000))" > "$HIMMEL_JOBS_DIR/$job.json"
@@ -39,7 +39,7 @@ grep -q "^INFO C136-.*not switched on here" "$w/out" || bad="$bad queue-not-info
 
 echo "== a job installed, its runner writes no status"
 printf '00 02 * * * x # HIMMEL-Pipeline-Harvest\n' > "$CRON_OUT"
-printf 'echo nothing\n' > "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
+printf 'echo nothing\n' > "${PIPELINE_BAT_DIR}/pipeline-harvest.sh"
 doctor C134
 grep -q "^FAIL C134-.*pipeline-harvest is installed but its runner writes no status" "$w/out" || bad="$bad silent-runner-unnamed"
 doctor C136
