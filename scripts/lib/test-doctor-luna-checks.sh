@@ -75,6 +75,21 @@ CRON_RC=2; printf 'crontab: permission denied\n' > "$CRON_OUT"
 contains "7 with an unreadable crontab a missing status is not called installed" "$(doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
 : > "$CRON_OUT"; CRON_RC=0
 contains "7 on a platform pipeline-cadence cannot arm nothing is claimed about installing" "$(OSTYPE=msys doctor C134)" "INFO C134-luna-job-heartbeats: no jobs/pipeline-harvest.json yet"
+job pipeline-harvest "$(hours 1)" "$(hours 1)" 0 ok
+installed; runner pipeline-harvest
+out=$(doctor C134)
+contains "7 a job that is not installed beside one that is says so" "$out" "INFO C134-luna-job-heartbeats: pipeline-synthesize is not switched on here"
+lacks "7 and it is no FAIL" "$out" "FAIL C134-luna-job-heartbeats: pipeline-synthesize"
+rm -f "$PIPELINE_BAT_DIR"/*.sh
+printf '# 00 02 * * * x/pipeline-harvest.sh # HIMMEL-Pipeline-Harvest\n' > "$CRON_OUT"
+contains "7 a crontab line that is commented out is no installed job" "$(doctor C134)" "not switched on here: no pipeline job"
+job pipeline-harvest "$(hours 1)" "$(hours 140)" 0 ok
+: > "$CRON_OUT"; CRON_RC=1
+contains "7 a crontab look that fails without a word is not taken as nothing there" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 140h ago"
+installed
+printf '# bash /r/scripts/lib/job-status.sh write pipeline-harvest 0 ok\n' > "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
+contains "7 a commented-out status write is no status write" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed but its runner writes no status"
+rm -f "$PIPELINE_BAT_DIR"/*.sh "$HIMMEL_JOBS_DIR"/pipeline-*.json
 installed
 
 rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"

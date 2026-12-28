@@ -14,14 +14,23 @@ _luna_job_missing() {
 
 _luna_pipeline_dir() { printf '%s' "${PIPELINE_BAT_DIR:-${HOME:-}/.claude/pipeline-cadence}"; }
 
+_luna_uncommented() {
+    awk -v want="$1" '!/^[[:space:]]*#/ && index($0, want) { found = 1 } END { exit !found }'
+}
+
 _luna_pipeline_installed() {
-    local tab rc f
+    local tab rc f tag=''
+    case "${1:-}" in pipeline-harvest) tag=Harvest ;; pipeline-synthesize) tag=Synthesize ;; esac
     case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 2 ;; esac
-    for f in "$(_luna_pipeline_dir)"/pipeline-*.sh; do [ ! -f "$f" ] || return 0; done
+    if [ -n "${1:-}" ]; then
+        [ ! -f "$(_luna_pipeline_dir)/$1.sh" ] || return 0
+    else
+        for f in "$(_luna_pipeline_dir)"/pipeline-*.sh; do [ ! -f "$f" ] || return 0; done
+    fi
     tab=$(LC_ALL=C "${PIPELINE_CRONTAB:-crontab}" -l 2>&1); rc=$?
     case "$rc:$tab" in
-        0:*HIMMEL-Pipeline-*) return 0 ;;
-        0:*|1:|1:*[Nn]o\ crontab*) return 1 ;;
+        0:*) printf '%s\n' "$tab" | _luna_uncommented "HIMMEL-Pipeline-$tag" || return 1 ;;
+        1:*[Nn]o\ crontab*) return 1 ;;
         *) return 2 ;;
     esac
 }
@@ -33,8 +42,10 @@ luna_check_heartbeats() {
     command -v jq >/dev/null 2>&1 || { emit INFO C134-luna-job-heartbeats "jq missing — job status files not read"; return; }
     now=$(_luna_now)
     for job in pipeline-harvest pipeline-synthesize; do
+        here=0; _luna_pipeline_installed "$job" || here=$?
+        [ "$here" != 1 ] || { emit INFO C134-luna-job-heartbeats "$job is not switched on here: no runner and no crontab entry for it" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; continue; }
         f="$(_luna_pipeline_dir)/$job.sh"
-        if [ -f "$f" ] && ! grep -qF "job-status.sh write $job " "$f"; then
+        if [ -f "$f" ] && ! _luna_uncommented "job-status.sh write $job " < "$f"; then
             emit FAIL C134-luna-job-heartbeats "$job is installed but its runner writes no status, so there is no real run on record" "$arm --force   # rewrites the runner with the status write"
             continue
         fi
