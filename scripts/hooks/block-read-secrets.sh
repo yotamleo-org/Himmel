@@ -1476,10 +1476,10 @@ g4_scan() {
             if [ "$kflag" = 1 ]; then hit=1; note="sops decrypts a secret file"; fi ;;
         age|rage) if [ "$kflag" = 1 ]; then hit=1; note="$cmd -d decrypts a secret file"; fi ;;
         himmel-secrets)
-            case "$a1" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
+            case "$a1" in get|put|import-env|export-env|restore) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
         bash|sh|zsh|dash|ksh)
             if [ "${a1##*/}" = himmel-secrets ]; then
-                case "$a2" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a2 handles a secret value" ;; esac
+                case "$a2" in get|put|import-env|export-env|restore) hit=1; note="himmel-secrets $a2 handles a secret value" ;; esac
             fi ;;
     esac
     if [ "$xt" = 1 ]; then
