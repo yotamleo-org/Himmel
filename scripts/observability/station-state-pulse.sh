@@ -240,6 +240,10 @@ step_spool() {
     if [ -z "$key" ]; then step_done owe_spool 1 "cannot look up the project key with scripts/lib/jira-project.sh"; return 0; fi
     root="$(cd "$repo" 2>/dev/null && { . scripts/lib/load-dotenv.sh && load_dotenv --root "$PWD" HANDOVER_DIR && . scripts/lib/handover-path.sh && handover_root; } 2>/dev/null)" || root=""
     if [ -z "$root" ]; then step_done owe_spool 1 "cannot look up the handover folder with scripts/lib/handover-path.sh"; return 0; fi
+    case "$(canon_path "$bucket")/" in
+        "$(canon_path "$root")"/*) ;;
+        *) step_done owe_spool 1 "the chief folder $bucket is not inside the handover folder $root"; return 0 ;;
+    esac
     out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date +%s)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
         --spool "$STATE_DIR/owe-spool.jsonl" --project "$key" --chief "$stem" --handover-root "$root" --repo "$repo" 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then

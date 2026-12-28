@@ -675,14 +675,12 @@ fresh; echo aaa > "$PULSE_STATE_DIR/state-pulse-head"; echo "BEHIND:plugins" > "
 contains "50 a heal with no chief doc is a skip with its reason" "$(cat "$H/station_heal.json" 2>/dev/null)" '"note":"skipped:no-chief-doc"'
 mv "$W/chief-target.kept" "$PULSE_STATE_DIR/cp/chief-target.json"
 
-mkdir -p "$W/nd/scripts/lib"
-echo 'jira_project_key() { echo ACME; }' > "$W/nd/scripts/lib/jira-project.sh"
-cat > "$W/nd/scripts/lib/handover-path.sh" <<'SH'
-handover_root() { echo "$HANDOVER_DIR"; }
-SH
-echo 'load_dotenv() { return 1; }' > "$W/nd/scripts/lib/load-dotenv.sh"
-fresh; out="$(PULSE_REPO="$W/nd" bash "$SCRIPT" run 2>&1)"; calls="$(cat "$PULSE_CALLS")"
-contains "51 a failed settings load is not covered by the default folder" "$(cat "$H/owe_spool.json" 2>/dev/null)" "cannot look up the handover folder"
+mkdir -p "$W/nd/scripts/lib" "$W/nd/handovers" "$W/nd-home/.himmel"
+git init -q "$W/nd"
+cp "$REPO_ROOT/scripts/lib/load-dotenv.sh" "$REPO_ROOT/scripts/lib/handover-path.sh" "$REPO_ROOT/scripts/lib/jira-project.sh" "$W/nd/scripts/lib/"
+ln -s "$W/nd-home/no-such-settings" "$W/nd-home/.himmel/himmel.conf"
+fresh; out="$(unset HANDOVER_DIR; HOME="$W/nd-home" PULSE_REPO="$W/nd" bash "$SCRIPT" run 2>&1)"; calls="$(cat "$PULSE_CALLS")"
+contains "51 a lost settings file is not covered by the default folder" "$(cat "$H/owe_spool.json" 2>/dev/null)" "is not inside the handover folder"
 lacks "51 and reads no owed events" "$calls" "owed "
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
