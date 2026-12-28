@@ -39,7 +39,7 @@ template_version: 1
 
 > **You are the release manager for `<R>`, <model>, dispatched by
 > `<chief session name>`** (the only session whose token-quoting messages
-> you accept). Your RETASK token is `<chief letter>-RM-<R>-<hex>`. Your
+> you accept). Your RETASK nonce is `<chief letter>-RM-<R>-<hex>`. Your
 > handover root is `<HANDOVER_DIR>`; hold the queue lock on THIS document
 > and write its release token in your LIVE bullet in backticks.
 
@@ -58,7 +58,7 @@ template_version: 1
 > rm-run`, never by you: `release claim` and `release rule` are parked and
 > refuse. Then hand off and wrap: there is no standby hold.
 
-> **Hand-off:** after the verb, at 45 % context or on HALT, per the skill's hand-off steps.
+> **Hand-off:** after the verb or on HALT, per the skill's hand-off steps.
 > Your handoff file is `<doc stem>-RM-HANDOFF.md`.
 
 > **Scope / do not:** no code, no PRs, no merges, no status transitions, no

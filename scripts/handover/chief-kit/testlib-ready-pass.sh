@@ -62,7 +62,7 @@ case "$*" in
         printf '^scripts/ci/\n^scripts/lib/\n'; exit 0 ;;
     "api repos/"*"/pulls/"*"/files --paginate"*) printf '%s\t\n' "${READY_STUB_TRUST_FILE:-scripts/x.sh}"; exit 0 ;;
     "api repos/"*"/pulls/"*"changed_files"*) printf '%s|1\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
-    *"--json headRefOid,mergeStateStatus"*) printf '%s CLEAN\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
+    *"--json headRefOid,mergeStateStatus"*) printf '%s %s\n' "${READY_STUB_HEAD:-}" "${READY_STUB_MSS:-CLEAN}"; exit 0 ;;
     *"--json statusCheckRollup"*) printf '%s' '[{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]'; exit 0 ;;
     *"--json commits"*)
         [ -z "${READY_STUB_COMMITS:-}" ] || { printf '%s' "$READY_STUB_COMMITS" | jq -c '[.[] | {messageHeadline, messageBody}]'; exit 0; }
@@ -83,10 +83,10 @@ case "$*" in
         printf '%s\n' "$*" >> "${READY_STUB_SENTINEL_LOG:-/dev/null}"; echo "ready-pass gh: unanswered owner-review read: $*" >&2; exit 1 ;;
     'api repos/'*'/pulls/'*) printf '%s\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
     *':pullRequest(number:'*)
-        jq -n --arg h "${READY_STUB_HEAD:-}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
+        jq -n --arg h "${READY_STUB_HEAD:-}" --arg mss "${READY_STUB_MSS:-CLEAN}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
             --arg body "$(printf '%b' "${READY_STUB_SUMMARY-$DEFAULT_SUMMARY}${READY_STUB_BODY-$DEFAULT_BODY}")" '
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
-            {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
+            {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:$mss,reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},
                 body:$body,
                 commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix(x): [@@KP@@-1] t (#1)",messageBody:"Platforms tested: linux\nSecurity reviewed: manual",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},
                 reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}},
@@ -101,6 +101,7 @@ case "$*" in
     "api repos/"*"/commits/"*"/statuses"*) printf '[]\n'; exit 0 ;;
     *"commits(first:100)"*) exit 0 ;;
     *"api graphql"*) printf '0 false null\n'; exit 0 ;;
+    *"api --paginate"*"/files"*'{filename'*) printf '{"filename":"scripts/x.sh","status":"modified"}\n'; exit 0 ;;
     *"api --paginate"*"/files"*'select(.status'*) exit 0 ;;
     *"api --paginate"*"/files"*) printf 'scripts/x.sh\n'; exit 0 ;;
 esac
@@ -150,6 +151,25 @@ ready_pass_origin() {
     git -C "$repo" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
 }
 
+ready_pass_merge_main() {
+    local repo="$1" gd mtip blob tree
+    gd=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir) || return 1
+    mtip=$(git -C "$repo" rev-parse --verify refs/remotes/origin/main) || return 1
+    blob=$(printf '%s\n' "$mtip" | git -C "$repo" hash-object -w --stdin) || return 1
+    rm -f "$gd/ready-pass-index"
+    GIT_INDEX_FILE="$gd/ready-pass-index" git -C "$repo" read-tree "$mtip" || return 1
+    GIT_INDEX_FILE="$gd/ready-pass-index" git -C "$repo" update-index --add --cacheinfo "100644,$blob,docs/main-${mtip:0:12}.md" || return 1
+    tree=$(GIT_INDEX_FILE="$gd/ready-pass-index" git -C "$repo" write-tree) || return 1
+    rm -f "$gd/ready-pass-index"
+    mtip=$(git -C "$repo" -c user.name=t -c user.email=t@example.com commit-tree -p "$mtip" -m "chore: main moves on" "$tree") || return 1
+    git -C "$repo" update-ref refs/remotes/origin/main "$mtip" || return 1
+    case "$(git -C "$repo" remote get-url origin)" in
+        */ready-pass-origin.git) git -C "$repo" push -q origin "$mtip:refs/heads/main" || return 1 ;;
+    esac
+    git -C "$repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false merge -q --no-ff --no-edit "$mtip" >/dev/null || return 1
+    git -C "$repo" rev-parse HEAD
+}
+
 ready_pass_repo() {
     local repo="$1" label="${2:-head}" base blob rows tree key=HIMMEL
     ready_pass_origin "$repo" || return 1
@@ -160,3 +180,20 @@ ready_pass_repo() {
     GIT_AUTHOR_DATE="@1 +0000" GIT_COMMITTER_DATE="@1 +0000" git -C "$repo" -c user.name=t -c user.email=t@example.com \
         commit-tree -p "$base" -m "feat(x): [$key-1] ready-pass $label" "$tree"
 }
+
+ready_pass_commit() {
+    local repo="$1" parent="$2" path="$3" blob idx tree
+    idx="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/ready-pass.idx" || return 1
+    GIT_INDEX_FILE="$idx" git -C "$repo" read-tree "$parent" || return 1
+    if [ "$#" -ge 4 ]; then
+        blob=$(printf '%s\n' "$4" | git -C "$repo" hash-object -w --stdin) || return 1
+        GIT_INDEX_FILE="$idx" git -C "$repo" update-index --add --cacheinfo "100644,$blob,$path" || return 1
+    else
+        GIT_INDEX_FILE="$idx" git -C "$repo" update-index --force-remove "$path" || return 1
+    fi
+    tree=$(GIT_INDEX_FILE="$idx" git -C "$repo" write-tree) || return 1
+    git -C "$repo" -c user.name=t -c user.email=t@example.com commit-tree -p "$parent" -m "feat(x): [$KP-1] change $path" "$tree"
+}
+# shellcheck disable=SC2034  # read by the suites that source this fixture
+READY_PASS_PROOF=scripts/evidence/drivers/himmel/1.sh
+ready_pass_proof() { ready_pass_commit "$1" "$2" "$READY_PASS_PROOF" "$(printf '#!/usr/bin/env bash\n# verify: %s' "$3")"; }

@@ -29,11 +29,12 @@ mkdir -p "$leak_home/.himmel/state/holds"
 printf '2026-01-01T00:00:00Z\tdeny\tseed\t'"$KP"'-1\t'"$KP"'-2\n' > "$leak_home/.himmel/state/holds/events.log"
 cp "$leak_home/.himmel/state/holds/events.log" "$leak_home/events.before"
 export HOME="$leak_home"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
 fi
-export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore" TMPDIR="$W" HIMMEL_WORKTREE_LOG_DIR="$W/worktree-logs"
 mkdir -p "$W/leak-mirror/HIMMEL"
 printf '%s\n' '# chief' > "$W/handover/leak-chief.md"
 NEXT_DISPATCH_MIRROR="$W/leak-mirror/HIMMEL" TOKEN='' bash "$SUT" --doc "$W/handover/leak-chief.md" > /dev/null 2>&1
@@ -43,6 +44,34 @@ else
     fail '(9565) a tick run over the stub forge wrote into the real holds log or register'
 fi
 rm -rf "$leak_home"
+effort_launcher_cases() (
+    local tag lf b out doc="$KP-901-N901-effort"
+    printf 'launch\tlaunch-x\ncloud-brief\tbriefs-x\narchive\tarchive-x\n' > "$W/effort-remap.tsv"
+    for tag in default remapped; do
+        lf=launch
+        [ "$tag" = default ] || { lf=launch-x; export HANDOVER_LAYOUT_TABLE="$W/effort-remap.tsv"; }
+        b="$W/effort-$tag"; mkdir -p "$b/$lf"
+        printf '# chief\n' > "$b/chief.md"
+        printf '# worker\n- 10:00 LIVE effort=high\n' > "$b/$doc.md"
+        printf 'export WORKER_SESSION_EFFORT=low\n' > "$b/$lf/launch-N901.sh"
+        out="$(HANDOVER_DIR="$b" bash "$SUT" --workers "$b/$doc.md")"
+        contains "$tag: effort mismatch reads $lf/launch-<label>.sh" "$out" 'effort=MISMATCH:N901'
+        printf 'export WORKER_SESSION_EFFORT=high\n' > "$b/$lf/launch-N901.sh"
+        printf 'export WORKER_SESSION_EFFORT=low\n' > "$b/launch-N901.sh"
+        out="$(HANDOVER_DIR="$b" bash "$SUT" --workers "$b/$doc.md")"
+        not_contains "$tag: the $lf/ launcher wins over a legacy top-level one" "$out" 'effort=MISMATCH'
+        rm -f "$b/$lf/launch-N901.sh"
+        out="$(HANDOVER_DIR="$b" bash "$SUT" --workers "$b/$doc.md")"
+        contains "$tag: without a $lf/ launcher the legacy top-level one is read" "$out" 'effort=MISMATCH:N901'
+    done
+    [ "$fails" -eq 0 ]
+)
+if ! effort_launcher_cases; then fails=$((fails + 1)); fi
+if [ "${1:-}" = --launcher-effort-only ]; then
+    printf '\n%d failure(s)\n' "$fails"
+    [ "$fails" -eq 0 ]; exit $?
+fi
+
 idle_held_cases() (
     local stamp out fresh idle1 idle2 idle3 rc wakes
     export WORKERS=$KP-111-legN61
@@ -906,10 +935,10 @@ profile_out="$(PATH="$W/bin-profile:$PATH" bash "$SUT" --workers "$KP-333-foo-le
 contains 'a --profile worker is counted in procs=' "$profile_out" 'procs=1'
 contains 'a --profile worker is bucketed in models=' "$profile_out" 'models=sonnet:1'
 
-mkcmdline 106 claude --model claude-sonnet-5 --autocompact auto -n $KP-111-legN61 work
+mkcmdline 106 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-111-legN61-worker work
 mk_pgrep_x "$W/bin-drift" 106
-drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
-contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61'
+drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61-worker")"
+contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61-worker'
 
 mkcmdline 107 claude --model claude-sonnet-5 --autocompact auto \
     -n HIMMEL-nextleg-2026-09-13Z-chief \

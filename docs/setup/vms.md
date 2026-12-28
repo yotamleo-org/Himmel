@@ -55,8 +55,18 @@ are in the header comment of its script.
 - **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
   sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
   init-message probe, which is why it needs `--billed`.
+- **Update lifecycle.** `bash scripts/vm/lifecycle-update-e2e.sh <ref> [--update-budget <secs>] [--purge-state]`
+  installs, runs `himmel-update.sh` twice with six sanity probes in between (the
+  second run must be idempotent and finish inside its budget, 180 s by default),
+  then uninstalls and checks for residue. A failed verdict is recorded and the run
+  keeps going; the `RESULT:` line names every reason. It needs a local VirtualBox
+  clone, or `--disposable-machine` (below), and is never run from CI. With
+  `--disposable-machine` it uses no VM: it makes the user `himmel-lc`, with
+  passwordless sudo, on the machine it runs on and uses that user as the guest.
+  Use that flag only on a machine you throw away afterwards. The machine needs
+  `node` in `/usr/local/bin` or `/usr/bin`.
 
-The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
+The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
 
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
@@ -101,6 +111,63 @@ is **not a defect**.
 pre-commit / PR CI: LLM-in-the-loop, VM-dependent, and billing-consuming means
 it must never block a merge. Requires the `ubuntu_new` VM up with an authenticated
 `claude`.
+
+### Try an install change for real, while building
+
+Run this in your worktree. Nothing has to be committed or pushed:
+
+```bash
+bash scripts/vm/try-install.sh --billed
+```
+
+It copies the worktree to a Boat sandbox and installs it there in six cases side
+by side: for the whole account and for one project, each with a current Claude
+Code, one below the minimum and one that gives no version. Each case installs
+twice, the second time with the current version. It is red when a first run that
+stops has changed something, when the second run fails or leaves himmel-ops out,
+and when it leaves the project uncommitted. Nothing signs in, and nothing is
+installed on your computer. The plugin list is shortened, and third-party
+marketplaces are not tried.
+
+It needs the same set-up as `scripts/vm/boat/boat-pool.sh`; `--billed` is your
+consent to the run. The sandbox stays warm for ten minutes, so the next try starts
+faster, and is then deleted. Name cases to run only those, for example
+`project-old`. A full run is remembered for the install files it saw, and the
+check before a PR says whether the head's install files were tried.
+
+### Your own limits on Boat
+
+Boat reports your plan's limits. How much of them himmel may use is written in
+`~/.himmel/vm/boat-limits.json`, one entry per plan key as Boat names it. The
+numbers here are made up:
+
+```json
+{"your-plan-key": {"share": 0.6, "day_share": 0.8, "active": 3, "usd_hour": 0.25}}
+```
+
+- `share`: the part of each of Boat's start limits (per minute, hour and day) you
+  use. Above 0, at most 1.
+- `minute_share`, `hour_share`, `day_share`: optional, replace `share` for that
+  window.
+- `active`: how many sandboxes run at once, a whole number from 1.
+- `usd_hour`: dollars per hour of a default-size sandbox (a small one counts
+  half). `boat-run.sh` needs it for its dollar budgets and starts nothing without
+  it.
+
+A file that exists, and its folder, must be yours, not writable by group or
+others, and not a link. Where the file is read, an entry that is unusable starts
+nothing and the message names the file. Without an entry, a plan approved by an
+`oc6` record gets half of Boat's limits and one sandbox at a time in the warm
+pool; a single run of any other plan starts nothing. The warm pool reads the file
+for `oc6` plans only.
+
+By default a start is admitted only while Boat's extra starts are on `fail` and
+the next start is free. To pay extra starts from a prepaid wallet instead, the
+newest `oc1` record says `"extra_starts": "wallet"`, `"auto_topup": "off"` and
+`"wallet_dollars"`, your balance at most. A start is then admitted while Boat
+reports the mode `wallet`, extra starts on the invoice are off, the balance is not
+above the recorded one and the next start's price is not above the balance; a paid
+start counts against Boat's limits with wallet.
 
 ### Security-posture audit
 

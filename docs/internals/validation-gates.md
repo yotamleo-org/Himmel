@@ -388,6 +388,18 @@ on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on.
 
 A suite the PR changed (it is on the PR's file list) needs the local proof or a
 ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
+One kind of change is tested by GitHub after the review: item 12 answers `TRUST-PATH: no`, and no changed
+path, old or new, is named by main's `ci-trust-paths.txt`, `ci-trust-paths-core.txt` or `core-paths.txt`.
+There an exact `ran 0` line of the green run at the head proves the changed suite. A CI
+`skip` line or a tier does not.
+A change is covered by a registered model when main's registry names a changed path as a source of the model
+or as one of its own files under `scripts/`. It is merged only with a kept model run for this head, merge base
+and main's registry in which TLC ran every covering model and no answer is `CONFIRMED`
+([`blackbox-qa.md`](blackbox-qa.md#in-the-prepublish-check)): `the model run of <sha7> has no result that counts: ...`.
+A ruled skip of a suite does not stand in for it.
+A suite that a registered model replays, when the model covers a changed source, is
+proven by an exact `ran 0` line, a local PASS or a ruled SKIP. A CI `skip` line or a tier does not prove it:
+`<p> (the model <model> replays it for a changed source and run <id> has no ran-0 row for it)`.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head
@@ -455,8 +467,8 @@ so the sub-step never fails item 19 for now; only a flip to enforce, a separate 
 turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
 (`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
 the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
-the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead of the go.sh
-line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+`ADVICE: interaction with main (<why>) - no step before the merge; optional: <command>` ahead
+of the go.sh line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
 and cannot remove one.
 
 Merge paths reach the gate through `scripts/lib/interaction-call.sh`, which wraps it with a
@@ -520,14 +532,27 @@ extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the
 that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
+The final check runs the `run` rows of the branch's `scripts/ci/final-check-scans.txt` every time, and a
+red scan or one without a pass stops it. With `--tests github` they run on a rented machine, if the change
+may go to one that is set (`PREPUBLISH_LEFT_OUT` on `boat`, else `PREPUBLISH_OFFBOX` on `google` or
+`boat-google`; `PREPUBLISH_OFFBOX` on `boat` alone sets none for this); otherwise a note says so and they
+are left to GitHub.
+
+A red suite outside the impacted set gets an `unselected` row. When the final check did not run a shell
+suite that took under 20 seconds and it is no `run` row of `scripts/ci/final-check-scans.txt`,
+`ci-fail-record.sh` prints `add to the list: <suite>`; it changes no list.
 
 `check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
 `macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
 verdict, so a red macOS run never holds a merge branch protection allows. They print under a
 `not gating` heading before the verdict line. The match is the exact prefix
 `macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
-required Linux check still fails the gate. The `CHECK_CI_CACHE=0` legacy path follows
-`gh pr checks --watch` and applies no non-gating list, so it still counts these runs. Other non-gating contexts stay the exact names in
+required Linux check still fails the gate. A `macos-cadence` check can't be made a required
+check: the filter drops its row, so the gate reads it as never reported. The path without the cache (`CHECK_CI_CACHE=0`,
+or a cache that cannot start) applies the same filter to what `gh pr checks` reports. There the
+watch is restarted once without `--fail-fast` when all of these hold: it exited 1, a non-gating
+row is red, no gating check reads as failed, and a gating check is still unsettled or none has
+reported (`--except-context` watches without the flag from the start). Other non-gating contexts stay the exact names in
 `scripts/lib/non-gating-contexts.txt`. Proof: Check 25 driver `drivers/himmel/11713.sh`.
 
 Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`
@@ -547,7 +572,7 @@ changed. The costs and rates were measured over the 663 PRs merged from
 | G1 `/pr-check` panel, codex included | the increment since the last counted round | 0.27 min median, 0.60 p90 | 63% of rounds record a finding | the increment only ([Review rounds](#review-rounds)) |
 | G2 targeted suites, local, sandboxed | the suites the delta reaches, run before the push when a fix changes a test | the suites' own run time; the rest go to CI | 24 of 33 sampled shard failures are suites the final diff names; shards are 62% of first CI failures | only the suites the delta reaches; item 19 carries an unchanged suite's PASS from an ancestor |
 | G3 CodeRabbit | the PR head | none of ours; the first thread comes a median 23 min after open | 14% of PRs get a thread | its own incremental review |
-| G4 judge on the diff | the delta since the judged head, prior findings, the coverage section | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a `none` delta after a GO (`delta-class.sh`, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `trust` or a failed read |
+| G4 judge on the diff | the whole change at the head (`git diff origin/main...<head>`), prior findings, the coverage section; after an earlier verdict also what is new since it. The GO counts for that head only | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a clean merge of main after a GO (`delta-class.sh` prints `none` and `review-round.sh clean-merge-forward` proves the merge, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `none`, `trust` or a failed read |
 | G5 full CI | the head's tree | 17.9 min median, plus about 2 min queue | about 36% of runs have a failed job | always (the floor) |
 | G6 record check, `ready-check.sh --only 7 <pr>` | the PR body, commits and ticket | seconds | 5% of NO-GO bodies name only record items | always |
 | G7 GO | G4 (or no judge required), G5 green, ready-check at the exact head | 14 min median from READY to merge | n/a | always: a GO binds one head |
@@ -565,7 +590,9 @@ the PR's stale CI run (§7).
 later round reviews only the increment since the head the last counted round ran on (`review-round.sh start` prints
 it; the whole PR rides along as context). The increment's class decides what the round costs:
 
-- **carried**: a clean merge of the base into the reviewed head. No panel, nothing counted.
+- **carried**: a clean merge of the remote default branch into the reviewed head, proved by comparing the head's tree
+  with git's own merge of the two. No panel, nothing counted. It is the only head that counts as reviewed without a
+  round or a judge GO of its own.
 - **free** (`tests`, `comments`, `merge-resolution`, `fix`): the panel runs, nothing is counted. A free increment is
   at most 80 diff lines, a PR gets at most five, and past the cap the round blocks only on Critical or escape-class
   findings. `tests` is test paths only; `comments` is comment or blank lines only (a `#` line inside a heredoc counts
@@ -575,11 +602,16 @@ it; the whole PR rides along as context). The increment's class decides what the
   at the reviewed head, or a judge NO-GO), as `postcap-fixed` (also reached through free rounds), after a red CI, or
   on a judge or chief grant.
 
-A round whose panel aborted before it ran is given back (`abort`). A round whose panel exited 0 or 1 is given back by
+A round whose panel aborted before it ran is given back (`abort`). A round whose panel exited 0 or 1, or 7 on the rtk retry of a branch, is given back by
 panel-first-pass (`abort --unanswered`) when the round spent a counter step, a non-Claude critic that this run's panel
 reported failed has an `unavailable` row with a provider-failure reason written during the round, and no critic has an
 ok or finding row at the head. At most three rounds are given back per outage; the fourth counts. A same-head re-run
-that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before. A refusal past the cap (exit 8)
+that writes no fresh `unavailable` row counts. Panel exits 2, 5 and 6 settle as before.
+
+A round past the cap that was not given back and got no outside answer at its head (for example, only the Claude floor
+answered) can be started again at that head, as a free round only. Fix why the outside critic failed first: each try
+uses one of the five free rounds. Start again before committing anything else. When the increment is no longer free,
+or the five are used, the start is refused. A refusal past the cap (exit 8)
 names the rethink first: split the
 PR or narrow the change, then ask the chief for a judge NO-GO or a grant. Detail: `scripts/cr/pr-check-ref/30-step3-panel.md`.
 

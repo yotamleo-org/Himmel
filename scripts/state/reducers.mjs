@@ -1,5 +1,5 @@
 
-const EXIT = { containment: 2, 'schema-too-new': 3, 'migration-pending': 3 };
+const EXIT = { containment: 2, 'schema-too-new': 3, 'migration-pending': 3, 'row-conflict': 4, 'rows-not-ready': 9 };
 
 export class StateDbError extends Error {
   constructor(code, message) {
@@ -15,9 +15,9 @@ export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_s
 
 
 const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'malformed', 'lock_seen', 'record_present', 'is_draft', 'is_fork',
-  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to']);
+  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
-const OBJS = new Set(['witness']);
+const OBJS = new Set(['witness', 'data', 'log']);
 const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
@@ -60,10 +60,36 @@ export const BODY_SPECS = {
   'shadow.gap-open': spec('scope! why! since! until witness'),
   'shadow.gap-close': spec('scope! witness'),
   'shadow.clock-start': spec('generation'),
+  'row.open': spec('id! type! level data! state log'),
+  'row.claim': spec('id! prev! state!'),
+  'row.set': spec('id! prev! state! data log'),
+  'row.close': spec('id! prev! state! data'),
 };
 
+const CLAIM_MS = 20 * 60 * 1000;
+const claimEnd = (ts) => new Date(Date.parse(ts) + CLAIM_MS).toISOString();
+
+function changeRow(tx, row) {
+  const b = row.body;
+  const cur = tx.get('SELECT type, state, owner, claim_until, body, event_id FROM rows WHERE id=?', [b.id]);
+  if (!cur) throw new StateDbError('row-conflict', `no row ${b.id}`);
+  if (cur.event_id !== b.prev) throw new StateDbError('row-conflict', `row ${b.id} is ${cur.state}${cur.owner ? `, held by ${cur.owner}` : ''}; it changed after event ${b.prev}`);
+  let { owner, claim_until: until } = cur;
+  if (row.kind === 'row.claim') { owner = row.actor; until = claimEnd(row.ts); }
+  else if (row.kind === 'row.close') until = null;
+  else if (b.state === 'open') { owner = null; until = null; }
+  else if (owner === row.actor && until !== null) until = claimEnd(row.ts);
+  const data = { ...b.data };
+  if (cur.type === 'line' && data.owner !== undefined) {
+    owner = data.owner;
+    delete data.owner;
+  }
+  tx.run('UPDATE rows SET state=?, owner=?, claim_until=?, changed=?, body=?, event_id=? WHERE id=?',
+    [b.state, owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...data })), row.id, b.id]);
+}
+
 const CTRL = /[\u0000-\u001f\u007f]/g;
-function clean(v, key, kind) {
+export function clean(v, key, kind) {
   if (v === null || typeof v === 'boolean') return v;
   if (typeof v === 'string') {
     const s = v.replace(CTRL, '');
@@ -345,4 +371,15 @@ export const reducers = {
     setMeta(tx, 'clock_start', row.ts);
     setClean(tx, row.ts);
   },
+  'row.open'(tx, row) {
+    const b = row.body;
+    const data = { ...b.data };
+    const owner = b.type === 'line' ? data.owner : null;
+    if (b.type === 'line') delete data.owner;
+    tx.run('INSERT INTO rows(type,id,state,owner,level,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      [b.type, b.id, b.state ?? 'open', owner ?? null, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(data)), row.id]);
+  },
+  'row.claim': changeRow,
+  'row.set': changeRow,
+  'row.close': changeRow,
 };

@@ -8,7 +8,7 @@
 # selector: names write-verdict.sh verdict-go.sh go.sh merge-on-green.sh
 # selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh worker-event.sh
 # selector: names residual-lines.sh wrap-merged.sh close-wrapped-worker.sh succession-tracker.sh
-# selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh
+# selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh chief-budget.sh
 # Platform guard: bash 3.2+, jq, awk, grep.
 set -u
 

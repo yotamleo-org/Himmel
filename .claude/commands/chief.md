@@ -1,5 +1,5 @@
 ---
-description: Himmel checkout; start or hand over a chief.
+description: Himmel checkout; start or hand over a chief. Use when asked to run or hand over a chief session.
 argument-hint: new|next [--bucket <slug>] [--name <slug>] [--arm] [--dry-run] [--doc <path>] [--model <m>] [--project <dir>]
 ---
 
@@ -23,15 +23,15 @@ bash scripts/handover/chief/chief.sh $ARGUMENTS
   overwrites.
 - `/chief next` — from a running chief, write the successor stub (letter
   bumped, pointed at this chief and its HANDOFF) plus this chief's
-  `-HANDOFF.md` skeleton. Run it at 45 % context fill or after 90 k input
-  tokens in one turn.
+  `-HANDOFF.md` skeleton. Run it on the turn or cache-read budget
+  (`chief-budget.sh`), never for context fill.
 - `--arm` — also arm the session headed via `scripts/handover/headed-arm.sh`,
   on a signal file plus a deadline; prints the arm log path. Launches with
   1m context with `--autocompact auto` by default.
 - `--context 1m|standard` — on `new` or `next`, override the default and
   environment choice. `--context standard` (or `CHIEF_CONTEXT=standard`
-  in the launching shell) opts down to `--autocompact 200000`.
-  Non-chief arms keep their standard default.
+  in the launching shell) opts down to the standard context. Both pass
+  `--autocompact auto`. Non-chief arms keep their standard default.
 - `--dry-run` — print what it would write, prefixed `would-`, and touch nothing.
 - `--project <dir>` — a repo other than this himmel checkout: bucket/prefix
   derive from it instead of himmel's own repo basename/`JIRA_PROJECT_KEY`, and

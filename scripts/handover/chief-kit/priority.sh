@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 # priority.sh — the operator's fill order: one append-only record the dispatcher, the tick and the chief read.
-#
-#   priority.sh path
-#   priority.sh show [--line] [--keys] [--fill-order PATH]
-#   priority.sh propose --from CANDIDATE.json
-#   priority.sh apply --from CANDIDATE.json --confirm HEX --words-file F --yes-file F --decision N [--doc CHIEF_DOC] [--by SESSION]
-#
-# `path` is the only code that builds the record's path: <handover root>/<user slug>/himmel/specs/priority/fill-order.jsonl,
-# HIMMEL_FILL_ORDER overriding it. A reader takes the path from a chief doc's `fill-order:` line, a flag, or this `path`.
-# fill_order.py is the only parser: `propose` prints the read-back and a 12-hex code, writes nothing; `apply` appends the
-# revision with the operator's words, his yes and a decision number, then commits the record in its state repo.
-# Exit: 0 ok; 1 invalid candidate or ticket snapshot; 2 usage; 3 the code does not match; 4 the line landed but the commit or doc step failed;
-# 5 the record is stale or unreadable.
-# PLATFORM GUARD: the chief kit is Linux-only.
+# Usage: priority.sh path|show|export-json|check-tracks|propose|apply; a wrong call prints the arguments.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -53,7 +41,11 @@ case "$verb" in
                 *) usage ;;
             esac
         done
-        if [ -n "$given" ]; then path="$given"; else path="$(record_path)" || exit 2; fi
+        if [ -n "$given" ]; then path="$given"; else path="$(record_path)" || { [ "$verb" = export-json ] || exit 2; path=""; }; fi
+        if [ "$verb" = export-json ] && [ "${#rest[@]}" -eq 0 ] && [ ! -e "$path" ]; then
+            echo '{"overlay": null, "placements": {}, "plan": {"buckets": []}, "rev": 0, "state": "absent", "tracks": []}'
+            exit 0
+        fi
         exec python3 -I "$HERE/fill_order.py" "$verb" --path "$path" ${rest[@]+"${rest[@]}"}
         ;;
     propose|apply)

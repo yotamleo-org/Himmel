@@ -5,10 +5,10 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
+import { reducers as defaultReducers, StateDbError, CACHE_TABLES, META_EVENT_KEYS, validateBody, clean, PROOF_TARGETS, GO_STEPS, sortKeys } from './reducers.mjs';
 
 export { StateDbError, CACHE_TABLES, META_EVENT_KEYS };
-export const SCHEMA_MAX = 1;
+export const SCHEMA_MAX = 2;
 export const SCHEMA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema');
 export const SHADOW_DURABLE_FIELDS = ['state', 'generation', 'clock_start', 'clean_since', 'roster_confirmed', 'roster_dirty', 'open', 'gaps', 'roster'];
 export const SHADOW_LIVE_FIELDS = ['clean_days', 'active', 'pairs', 'pending', 'pending_losses', 'departures', 'holds_off'];
@@ -23,6 +23,7 @@ const BUDGET_RE = /^[1-9]\d*,[1-9]\d*$/;
 const O = fs.constants;
 
 export const hooks = {
+  checkout: () => path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
   fstat: (fd) => fs.fstatSync(fd),
   lstat: (p) => fs.lstatSync(p),
   home: () => os.userInfo().homedir,
@@ -183,17 +184,15 @@ export function openChecked(p, maxBytes) {
 
 function checkDbFiles(dbPath) {
   for (const suffix of ['', '-wal', '-shm']) {
-    let fd;
-    try { fd = fs.openSync(dbPath + suffix, O.O_RDONLY | O.O_NOFOLLOW | O.O_NONBLOCK); } catch (e) {
+    let st;
+    try { st = hooks.lstat(dbPath + suffix); } catch (e) {
       if (e.code === 'ENOENT') { if (suffix === '') return false; continue; }
       throw contain(`${dbPath + suffix}: ${e.code}`);
     }
-    try {
-      const st = hooks.fstat(fd);
-      if (!st.isFile()) throw contain(`${dbPath + suffix} is not a regular file`);
-      if (st.uid !== hooks.uid()) throw contain(`${dbPath + suffix} is not owned by the uid`);
-      if ((st.mode & 0o777) !== 0o600) throw contain(`${dbPath + suffix} is not mode 0600`);
-    } finally { fs.closeSync(fd); }
+    if (st.isSymbolicLink()) throw contain(`${dbPath + suffix}: ELOOP`);
+    if (!st.isFile()) throw contain(`${dbPath + suffix} is not a regular file`);
+    if (st.uid !== hooks.uid()) throw contain(`${dbPath + suffix} is not owned by the uid`);
+    if ((st.mode & 0o777) !== 0o600) throw contain(`${dbPath + suffix} is not mode 0600`);
   }
   return true;
 }
@@ -317,7 +316,8 @@ function readMigrations(dir) {
     if (!m) return null;
     const sql = fs.readFileSync(path.join(dir, f), 'utf8');
     const min = sql.split('\n', 10).join('\n').match(/^--\s*writer_min_version:\s*(\d+)/m);
-    return { n: Number(m[1]), file: f, sql, min: min ? Number(min[1]) : 1 };
+    const additive = /^--\s*additive:\s*1\b/m.test(sql.split('\n', 10).join('\n'));
+    return { n: Number(m[1]), file: f, sql, min: min ? Number(min[1]) : 1, additive };
   }).filter(Boolean).sort((a, b) => a.n - b.n);
 }
 
@@ -366,7 +366,7 @@ const argsOf = (p) => (p === undefined ? [] : Array.isArray(p) ? p : [p]);
 const plain = (r) => (r ? { ...r } : undefined);
 const CACHE_WRITE = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"?(\w+)"?/i;
 
-function makeTx(db, registry) {
+function makeTx(db, registry, narrow = null) {
   const ids = [];
   const life = { closed: false, poisoned: false };
   let savepoints = 0;
@@ -389,6 +389,7 @@ function makeTx(db, registry) {
     all(sql, p) { live(); return readOnly(() => rtx.all(sql, p), sql); },
     cache(sql, p) {
       live();
+      if (narrow) throw new StateDbError('cache-only', 'this transaction writes no cache');
       const m = CACHE_WRITE.exec(sql);
       if (!m || !CACHE_TABLES.includes(m[1]) || /;\s*\S/.test(sql)) throw new StateDbError('cache-only', 'tx.cache writes cache tables only');
       return rtx.run(sql, p);
@@ -407,6 +408,11 @@ function makeTx(db, registry) {
     append(event) {
       live();
       if (!event || typeof event !== 'object') throw new StateDbError('bad-call', 'tx.append needs an event');
+      if (narrow) {
+        if (String(event.kind).startsWith('row.')) {
+          if (narrow.schema < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+        } else if (event.kind !== 'pr.go_step') throw new StateDbError('bad-call', `${event.kind} is not written this way`);
+      }
       const reducer = registry[event.kind];
       if (typeof reducer !== 'function' || !db.prepare('SELECT 1 x FROM event_kinds WHERE kind=?').get(event.kind)) throw new StateDbError('unknown-kind', `unknown kind ${event.kind}`);
       for (const k of ['subject', 'actor', 'actor_role', 'trust']) if (typeof event[k] !== 'string' || !event[k]) throw new StateDbError('bad-body', `event.${k} is required`);
@@ -452,15 +458,15 @@ function readState(db) {
 function gateSchema(state, dir) {
   if (Number(state.meta.writer_min_version ?? 1) > SCHEMA_MAX) throw new StateDbError('schema-too-new', `writer_min_version ${state.meta.writer_min_version} is above ${SCHEMA_MAX}`);
   const cur = Number(state.meta.schema_version ?? 0);
-  if (listMigrations(dir).some((f) => f.n > cur)) throw new StateDbError('migration-pending', 'a schema migration is pending');
+  if (listMigrations(dir).some((f) => f.n > cur && !f.additive)) throw new StateDbError('migration-pending', 'a schema migration is pending');
 }
 
 function badFence(fence) {
   return !fence || !Number.isSafeInteger(fence.generation) || typeof fence.run !== 'string' || !fence.run;
 }
 
-export function transact(db, build, { lifecycle = false, fence, reducers = defaultReducers, schemaDir = SCHEMA_DIR } = {}) {
-  if (!lifecycle && badFence(fence)) throw new StateDbError('bad-call', 'a routine transaction needs fence {generation, run}');
+export function transact(db, build, { lifecycle = false, rows = false, fence, reducers = defaultReducers, schemaDir = SCHEMA_DIR } = {}) {
+  if (!lifecycle && !rows && badFence(fence)) throw new StateDbError('bad-call', 'a routine transaction needs fence {generation, run}');
   seam('before-begin');
   const t0 = performance.now();
   db.exec('BEGIN IMMEDIATE');
@@ -468,7 +474,8 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
   try {
     seam('after-begin');
     const state = readState(db);
-    if (lifecycle) {
+    if (lifecycle || rows) {
+      if (rows && state.meta.enabled !== '1') throw new StateDbError('disabled', 'state is disabled');
       if (Number(state.meta.writer_min_version ?? 1) > SCHEMA_MAX) throw new StateDbError('schema-too-new', `writer_min_version ${state.meta.writer_min_version} is above ${SCHEMA_MAX}`);
     } else {
       gateSchema(state, schemaDir);
@@ -483,7 +490,7 @@ export function transact(db, build, { lifecycle = false, fence, reducers = defau
       ('pr.go_step', 1, 'state', 'GO pipeline step reached by one PR head')`);
     if (!state.meta.proof_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('proof_kind_registered','1')");
     if (!state.meta.go_step_kind_registered) db.exec("INSERT OR IGNORE INTO meta(key,value) VALUES ('go_step_kind_registered','1')");
-    const { tx, ids, life } = makeTx(db, reducers);
+    const { tx, ids, life } = makeTx(db, reducers, rows ? { schema: Number(state.meta.schema_version ?? 0) } : null);
     let out;
     try { out = build(tx); } finally { life.closed = true; }
     if (out && typeof out.then === 'function') out.then(undefined, () => {});
@@ -563,6 +570,167 @@ function readGoSteps(db, ticket, number) {
   }).sort((a, b) => a.ticket < b.ticket ? -1 : a.ticket > b.ticket ? 1 : a.pr - b.pr);
 }
 
+export const rowKey = (b) => `row-${b.id}-${b.prev}-${b.state}`;
+
+export function listRows(db, { type = null, id = null } = {}) {
+  return db.prepare('SELECT * FROM rows WHERE (? IS NULL OR type=?) AND (? IS NULL OR id=?) ORDER BY opened, event_id')
+    .all(type, type, id, id).map((r) => ({ ...r, body: JSON.parse(r.body) }));
+}
+
+const WAITING = ['open', 'claimed'];
+
+function scan(check, tx, id) {
+  if (typeof check(tx, id)?.then === 'function') throw new StateDbError('bad-call', 'the secret check of a row write must finish before the write does');
+}
+
+export function writeRow(db, op, { actor, role, id, prev, type, level, data = {} }, { check } = {}) {
+  ({ actor, data } = clean({ actor, data }, 'data', 'row'));
+  if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
+  if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
+  if (typeof check !== 'function') throw new StateDbError('bad-call', 'a row write needs its secret check');
+  const who = { actor, actor_role: role, trust: role === 'cron' ? 'exec' : 'claim', source: 'row' };
+  let out;
+  transact(db, (tx) => {
+    if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+    const append = (kind, body) => {
+      const r = tx.append({ ...who, kind, subject: body.id, body, source_key: rowKey(kind === 'row.open' ? { id: body.id, prev: 0, state: 'open' } : body) });
+      if (r.duplicate) throw new StateDbError('row-conflict', `row ${body.id} already had this change`);
+      scan(check, tx, r.id);
+      return r;
+    };
+    if (op === 'open') {
+      if (type === 'line') throw new StateDbError('bad-call', 'a line is written with row line');
+      if (!/^[a-z]+$/.test(type ?? '') || !data.text) throw new StateDbError('bad-call', 'open needs a type and a text');
+      const same = tx.get("SELECT id FROM rows WHERE type=? AND state IN ('open','claimed') AND json_extract(body,'$.asker') IS ? AND json_extract(body,'$.text')=?",
+        [type, actor, data.text]);
+      if (same) { out = { id: same.id, existing: true }; return; }
+      const rowId = `${type[0]}-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
+      append('row.open', { id: rowId, type, level, data: { ...data, asker: actor } });
+      out = { id: rowId };
+      return;
+    }
+    const cur = tx.get('SELECT * FROM rows WHERE id=?', [id ?? null]);
+    if (!cur) throw new StateDbError('row-conflict', `no row ${id}`);
+    const refuse = (why) => { throw new StateDbError('row-conflict', `row ${id} is ${why}`); };
+    if (cur.type === 'line') throw new StateDbError('bad-call', 'a line is written with row line');
+    if (prev !== undefined && prev !== cur.event_id) refuse(`${cur.state}; it changed after event ${prev}`);
+    const old = JSON.parse(cur.body);
+    const held = cur.state === 'claimed' && cur.owner !== actor && Date.parse(cur.claim_until) > Date.parse(now());
+    const change = (kind, state, extra) => {
+      const r = append(kind, { id, prev: cur.event_id, state, ...(extra ? { data: extra } : {}) });
+      out = { id, state, event_id: r.id };
+    };
+    if (op === 'claim') {
+      if (!WAITING.includes(cur.state)) refuse(cur.state);
+      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);
+      change('row.claim', 'claimed');
+    } else if (op === 'release') {
+      if (cur.state === 'open') { out = { id, state: 'open' }; return; }
+      if (cur.state !== 'claimed') refuse(cur.state);
+      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);
+      change('row.set', 'open');
+    } else if (op === 'answer') {
+      if (!data.answer) throw new StateDbError('bad-call', 'answer needs a text');
+      if (!WAITING.includes(cur.state)) {
+        if (old.answer === data.answer && old.answered_by === actor) { out = { id, state: cur.state, existing: true }; return; }
+        refuse(`already ${cur.state} by ${old.answered_by}`);
+      }
+      if (held) refuse(`held by ${cur.owner} until ${cur.claim_until}`);
+      change('row.set', 'answered', { answer: data.answer, answered_by: actor });
+    } else if (op === 'miss' || op === 'deliver') {
+      if (cur.state !== 'answered') refuse(cur.state);
+      if (op === 'deliver') change('row.close', 'delivered');
+      else change('row.set', 'answered', { tries: (old.tries ?? 0) + 1 });
+    } else throw new StateDbError('bad-call', `unknown row op ${op}`);
+  }, { rows: true });
+  return out;
+}
+
+const PLACES = ['front', 'behind', 'parked', 'dropped'];
+const FRONT_MAX = 5;
+const LINE_KEYS = ['what', 'place', 'rank', 'owner', 'sentence', 'tickets', 'branch', 'why', 'reverses'];
+const SHOWN = ['what', 'rank', 'tickets', 'sentence', 'sentence_at', 'branch'];
+
+export function writeLine(db, { actor, role, id, back, data: input = {} }, { check } = {}) {
+  if (typeof actor !== 'string' || !actor) throw new StateDbError('bad-call', 'a row write needs an actor');
+  if (!['worker', 'chief', 'cron'].includes(role)) throw new StateDbError('bad-call', 'role must be worker, chief or cron');
+  if (typeof check !== 'function') throw new StateDbError('bad-call', 'a row write needs its secret check');
+  const who = { actor, actor_role: role, trust: role === 'cron' ? 'exec' : 'claim', source: 'row' };
+  const put = (tx, data) => {
+    const unknown = Object.keys(data).filter((k) => !LINE_KEYS.includes(k));
+    if (unknown.length) throw new StateDbError('bad-call', `a line has no ${unknown.join(', ')}`);
+    const { why, reverses, rank, place, ...fields } = data;
+    if (!why) throw new StateDbError('bad-call', 'a line change needs why');
+    if (place !== undefined && !PLACES.includes(place)) throw new StateDbError('bad-call', `place must be one of ${PLACES.join(', ')}`);
+    if (rank !== undefined && !/^[1-9][0-9]{0,3}$/.test(rank)) throw new StateDbError('bad-call', 'rank must be a number from 1');
+    if (id === undefined && !(fields.what && place && fields.owner)) throw new StateDbError('bad-call', 'a new line needs what, place and owner');
+    if (['what', 'owner'].some((k) => fields[k] === '')) throw new StateDbError('bad-call', 'what and owner cannot be emptied');
+    const lines = new Map(tx.all("SELECT * FROM rows WHERE type='line'").map((r) => [r.id, { ...JSON.parse(r.body), place: r.state, owner: r.owner, event_id: r.event_id }]));
+    if (id !== undefined && !lines.has(id)) throw new StateDbError('row-conflict', `no line ${id}`);
+    const write = tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n;
+    const target = id ?? `l-${write}`;
+    const old = lines.get(target);
+    const to = place ?? old.place;
+    const order = Object.fromEntries(PLACES.map((p) => [p, [...lines].filter(([, l]) => l.place === p).sort((a, b) => a[1].rank - b[1].rank).map(([k]) => k)]));
+    const at = old ? order[old.place].indexOf(target) : -1;
+    if (old) order[old.place].splice(at, 1);
+    const front = order.front.map((k) => `${k} ${lines.get(k).what}`).join('; ');
+    if (back !== undefined) {
+      if (!order.front.includes(back)) throw new StateDbError('row-conflict', `${back} is not another line in front: ${front}`);
+      order.front.splice(order.front.indexOf(back), 1);
+      order.behind.unshift(back);
+    }
+    if (to === 'front' && old?.place !== 'front' && order.front.length >= FRONT_MAX) {
+      throw new StateDbError('row-conflict', `${FRONT_MAX} lines are in front, name the one that steps back: ${front}`);
+    }
+    let index = order[to].length;
+    if (rank !== undefined) index = Math.min(Number(rank) - 1, index);
+    else if (old?.place === to) index = at;
+    order[to].splice(index, 0, target);
+    const ts = now();
+    const next = new Map();
+    for (const p of PLACES) order[p].forEach((k, i) => next.set(k, { ...lines.get(k), place: p, rank: i + 1 }));
+    Object.assign(next.get(target), fields, fields.sentence === undefined || fields.sentence === old?.sentence ? {} : { sentence_at: ts });
+    const view = (l) => l && Object.fromEntries(['place', 'owner', ...SHOWN].filter((k) => l[k] !== undefined).map((k) => [k, l[k]]));
+    const changed = [...next].filter(([k, l]) => JSON.stringify(view(l)) !== JSON.stringify(view(lines.get(k))));
+    if (!changed.length) return { id: target, place: to, rank: old.rank, existing: true };
+    changed.sort(([a], [b]) => (a === target ? -1 : b === target ? 1 : 0));
+    for (const [k, l] of changed) {
+      const before = lines.get(k);
+      const log = { write, why, ...(reverses ? { reverses } : {}), ...(before ? { before: view(before) } : {}) };
+      const { place: state, ...rest } = view(l);
+      const body = before ? { id: k, prev: before.event_id, state, data: rest, log } : { id: k, type: 'line', state, data: rest, log };
+      const kind = before ? 'row.set' : 'row.open';
+      const r = tx.append({ ...who, kind, subject: k, body, source_key: rowKey(before ? body : { id: k, prev: 0, state: 'open' }) });
+      if (r.duplicate) throw new StateDbError('row-conflict', `line ${k} already had this change`);
+      if (k === changed[0][0]) scan(check, tx, r.id);
+    }
+    const mine = next.get(target);
+    return { id: target, place: mine.place, rank: mine.rank, event_id: write };
+  };
+  let out;
+  transact(db, (tx) => {
+    if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+    if (!Array.isArray(input)) { out = put(tx, input); return; }
+    if (!input.length || id !== undefined || back !== undefined) throw new StateDbError('bad-call', 'import needs new lines');
+    if (tx.get("SELECT 1 FROM rows WHERE type='line' LIMIT 1")) throw new StateDbError('row-conflict', 'there are lines already; import-lines runs once');
+    out = input.map((data) => put(tx, data));
+  }, { rows: true });
+  return out;
+}
+
+export function rowLog(db, { type = null, id = null } = {}) {
+  const writes = new Map();
+  for (const e of db.prepare("SELECT ts, actor, actor_role, body FROM events WHERE kind IN ('row.open','row.set') AND json_extract(body,'$.log') IS NOT NULL ORDER BY id").all()) {
+    const b = JSON.parse(e.body);
+    const { write, why, reverses, before = null } = b.log;
+    if (!writes.has(write)) writes.set(write, { event_id: write, ts: e.ts, actor: e.actor, role: e.actor_role, why, ...(reverses ? { reverses } : {}), changes: [] });
+    writes.get(write).changes.push({ id: b.id, before, after: { ...before, ...b.data, place: b.state } });
+  }
+  const kind = db.prepare('SELECT type FROM rows WHERE id=?');
+  return [...writes.values()].filter((w) => (id === null || w.changes.some((c) => c.id === id)) && (type === null || w.changes.some((c) => kind.get(c.id)?.type === type)));
+}
+
 function leaseTx(db, fn, schemaDir = SCHEMA_DIR) {
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -618,20 +786,40 @@ export function replayRows(ddb, { version, writerMin, rows }, { dir = SCHEMA_DIR
     const setMeta = ddb.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
     setMeta.run('schema_version', String(version));
     setMeta.run('writer_min_version', writerMin);
-    const rtx = {
-      get: (sql, p) => plain(ddb.prepare(sql).get(...argsOf(p))),
-      all: (sql, p) => ddb.prepare(sql).all(...argsOf(p)).map(plain),
-      run: (sql, p) => ddb.prepare(sql).run(...argsOf(p)),
-    };
-    const ins = ddb.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-    for (const r of rows) {
-      ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
-      const reducer = reducers[r.kind];
-      if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);
-      reducer(rtx, { ...r, body: JSON.parse(r.body) });
-    }
+    replayEvents(ddb, rows, reducers);
     ddb.exec('COMMIT');
   } catch (e) { if (began) rollback(ddb); throw wrap(e); }
+}
+
+function replayEvents(db, rows, reducers) {
+  const { rtx } = makeTx(db, reducers);
+  const ins = db.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  for (const r of rows) {
+    ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
+    const reducer = reducers[r.kind];
+    if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);
+    reducer(rtx, { ...r, body: JSON.parse(r.body) });
+  }
+}
+
+export function replayAfterBackup(db, rows) {
+  const applied = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const t of CACHE_TABLES) db.exec(`DELETE FROM ${t}`);
+    const at = rows.findIndex(r => r.kind === 'state.migrate');
+    if (at >= 0) {
+      replayEvents(db, rows.slice(0, at), defaultReducers);
+      const migration = listMigrations(SCHEMA_DIR).find(f => f.file === '002-rows.sql');
+      db.exec(migration.sql);
+      db.exec("UPDATE meta SET value='2' WHERE key='schema_version'");
+      db.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(writerMinFor(2));
+      applied.push(migration.file);
+    }
+    replayEvents(db, rows.slice(Math.max(0, at)), defaultReducers);
+    db.exec('COMMIT');
+    return applied;
+  } catch (e) { rollback(db); throw wrap(e); }
 }
 
 export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {

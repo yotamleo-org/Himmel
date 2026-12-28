@@ -68,6 +68,439 @@ function kill_after() {
     st = (soft(l) && !hard(l)) ? 1 : 0
 }
 
+function scan_prim_ok(s, start_q, require_code,   n, i, c, q, p, endp, saw_code) {
+    n = length(s)
+    q = start_q
+    saw_code = (require_code ? 0 : 1)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "$'") {
+            if (c == "\\") { i++; continue }
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                endp = scan_cmdsub(s, i, n)
+                if (substr(s, endp, 1) == ")") { i = endp; continue }
+            }
+            if (c == "`") {
+                endp = scan_backtick(s, i, n)
+                if (substr(s, endp, 1) == "`") { i = endp; continue }
+            }
+            if (c == "\"") q = ""
+        } else {
+            if (c == "\\") { saw_code = 1; i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { saw_code = 1; q = "$'"; i++; continue }
+            if (c == "'" || c == "\"") { saw_code = 1; q = c; continue }
+            if (c == "#") {
+                p = (i == 1) ? "" : substr(s, i - 1, 1)
+                if (i == 1 || p ~ /[[:space:];&|()]/) {
+                    if (saw_code && substr(s, i) ~ /(^|[[:space:]])# prim-ok:[[:space:]]*[^[:space:]]/) return "OK"
+                    return ""
+                }
+            }
+            if (c !~ /[[:space:]]/) saw_code = 1
+        }
+    }
+    return q
+}
+
+function has_prim_ok(s,   r) {
+    r = scan_prim_ok(s, "", 0)
+    if (r == "OK") return 1
+    if (r == "'" || r == "\"") return (scan_prim_ok(s, r, 1) == "OK")
+    if (r == "" && match(s, /^[[:space:]]*['"]/)) return (scan_prim_ok(s, substr(s, RLENGTH, 1), 1) == "OK")
+    return 0
+}
+
+function scan_cmdsub(s, start, n,   i, c, depth, q, bq, case_d, word, wstart, in_pat, base_d) {
+    depth = 1
+    q = ""
+    bq = 0
+    case_d = 0
+    for (i = start + 2; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "$'") {
+            if (c == "\\") { i++; continue }
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") { i = scan_cmdsub(s, i, n); continue }
+            if (c == "\"") q = ""
+        } else if (bq) {
+            if (c == "\\") { i++; continue }
+            if (c == "`") bq = 0
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; i++; continue }
+            if (c == "'" || c == "\"") { q = c; continue }
+            if (c == "`") { bq = 1; continue }
+            if (c == ";" && substr(s, i + 1, 1) == ";") {
+                if (case_d > 0 && depth == base_d[case_d]) in_pat[case_d] = 1
+                i++
+                continue
+            }
+            if (c == ";" && substr(s, i + 1, 1) == "&") {
+                if (case_d > 0 && depth == base_d[case_d]) in_pat[case_d] = 1
+                i++
+                continue
+            }
+            if (c ~ /[A-Za-z_]/ && (i == start + 2 || substr(s, i - 1, 1) ~ /[ \t;|&(){}]/)) {
+                wstart = i
+                while (i <= n && substr(s, i, 1) ~ /[A-Za-z0-9_]/) i++
+                word = substr(s, wstart, i - wstart)
+                if (i > n || substr(s, i, 1) ~ /[ \t;|&(){}<>]/) {
+                    if (word == "case") {
+                        case_d++
+                        base_d[case_d] = depth
+                        in_pat[case_d] = 0
+                    } else if (word == "in" && case_d > 0 && depth == base_d[case_d] && !in_pat[case_d]) {
+                        in_pat[case_d] = 1
+                    } else if (word == "esac" && case_d > 0 && depth == base_d[case_d]) {
+                        case_d--
+                    }
+                }
+                i--
+                continue
+            }
+            if (c == "(") {
+                if (case_d > 0 && depth == base_d[case_d] && in_pat[case_d] && (i == start + 2 || substr(s, i - 1, 1) != "$")) {
+                    continue
+                }
+                depth++
+            } else if (c == ")") {
+                if (case_d > 0 && depth == base_d[case_d] && in_pat[case_d]) {
+                    in_pat[case_d] = 0
+                    continue
+                }
+                depth--
+                if (depth == 0) return i
+            }
+        }
+    }
+    scan_open = 1
+    return n
+}
+
+function scan_param_exp(s, start, n,   i, c, depth, q) {
+    depth = 1
+    q = ""
+    for (i = start + 2; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "$'") {
+            if (c == "\\") { i++; continue }
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") { i = scan_cmdsub(s, i, n); continue }
+            if (c == "\"") q = ""
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; i++; continue }
+            if (c == "'" || c == "\"") { q = c; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") { i = scan_cmdsub(s, i, n); continue }
+            if (c == "`") { i = scan_backtick(s, i, n); continue }
+            if (c == "$" && substr(s, i + 1, 1) == "{") { depth++; i++; continue }
+            if (c == "}") {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+    }
+    scan_open = 1
+    return n
+}
+
+function extract_param_subs(s, start, endp,   i, c, q, sub_end, inner, res, cleaned) {
+    q = ""
+    res = ""
+    for (i = start + 2; i < endp; i++) {
+        c = substr(s, i, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+        } else if (q == "$'") {
+            if (c == "\\") { i++; continue }
+            if (c == "'") q = ""
+        } else if (q == "\"") {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                sub_end = scan_cmdsub(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == ")") ? substr(s, i + 2, sub_end - i - 2) : substr(s, i + 2, sub_end - i - 1)
+                cleaned = "$(" strip_prim_messages(inner) (substr(s, sub_end, 1) == ")" ? ")" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+            if (c == "`") {
+                sub_end = scan_backtick(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == "`") ? substr(s, i + 1, sub_end - i - 1) : substr(s, i + 1, sub_end - i)
+                cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, sub_end, 1) == "`" ? "`" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+            if (c == "\"") q = ""
+        } else {
+            if (c == "\\") { i++; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "'") { q = "$'"; i++; continue }
+            if (c == "'" || c == "\"") { q = c; continue }
+            if (c == "$" && substr(s, i + 1, 1) == "(") {
+                sub_end = scan_cmdsub(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == ")") ? substr(s, i + 2, sub_end - i - 2) : substr(s, i + 2, sub_end - i - 1)
+                cleaned = "$(" strip_prim_messages(inner) (substr(s, sub_end, 1) == ")" ? ")" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+            if (c == "`") {
+                sub_end = scan_backtick(s, i, endp - 1)
+                inner = (substr(s, sub_end, 1) == "`") ? substr(s, i + 1, sub_end - i - 1) : substr(s, i + 1, sub_end - i)
+                cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, sub_end, 1) == "`" ? "`" : "")
+                res = res " " cleaned
+                i = sub_end
+                continue
+            }
+        }
+    }
+    return res
+}
+
+function unescape_backtick(s) {
+    gsub(/\\`/, "`", s)
+    return s
+}
+
+function scan_backtick(s, start, n,   i, c) {
+    for (i = start + 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\\") { i++; continue }
+        if (c == "`") return i
+    }
+    scan_open = 1
+    return n
+}
+
+function strip_prim_messages(s,   n, i, out, cmd_pos, in_msg, c, nxt, j, tok, keep, raw, endp, inner, cleaned) {
+    n = length(s)
+    out = ""
+    cmd_pos = 1
+    in_msg = 0
+    i = 1
+    while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == " " || c == "\t") {
+            out = out c
+            i++
+            continue
+        }
+        if (c == "#") {
+            out = out substr(s, i)
+            break
+        }
+        if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{" || c == "}") {
+            out = out c
+            if (c == ";" || c == "|" || c == "&" || c == "(" || c == ")" || c == "{") cmd_pos = 1
+            else cmd_pos = 0
+            in_msg = 0
+            i++
+            continue
+        }
+        if (c == ">" || c == "<" || (c ~ /[0-9]/ && substr(s, i) ~ /^[0-9]+[><]/)) {
+            j = i
+            while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            while (j <= n && substr(s, j, 1) ~ /[><&-]/) j++
+            if (j - i >= 2 && (substr(s, j - 2, 2) == ">&" || substr(s, j - 2, 2) == "<&")) {
+                while (j <= n && substr(s, j, 1) ~ /[0-9]/) j++
+            }
+            out = out substr(s, i, j - i)
+            if (substr(s, j - 1, 1) ~ /[><]/) {
+                while (j <= n && substr(s, j, 1) ~ /[ \t]/) { out = out substr(s, j, 1); j++ }
+                while (j <= n) {
+                    c = substr(s, j, 1)
+                    if (c ~ /[ \t;|&(){}<>#]/) break
+                    if (c == "\\") { out = out substr(s, j, 2); j += 2; continue }
+                    if (c == "$" && substr(s, j + 1, 1) == "'") {
+                        out = out "$'"; j += 2
+                        while (j <= n) {
+                            nxt = substr(s, j, 1)
+                            if (nxt == "\\") { out = out substr(s, j, 2); j += 2; continue }
+                            out = out nxt; j++
+                            if (nxt == "'") break
+                        }
+                        continue
+                    }
+                    if (c == "$" && substr(s, j + 1, 1) == "{") {
+                        endp = scan_param_exp(s, j, n)
+                        out = out substr(s, j, endp - j + 1)
+                        j = endp + 1
+                        continue
+                    }
+                    if (c == "'") {
+                        out = out c; j++
+                        while (j <= n && substr(s, j, 1) != "'") { out = out substr(s, j, 1); j++ }
+                        if (j <= n) { out = out "'"; j++ }
+                        continue
+                    }
+                    if (c == "\"") {
+                        out = out c; j++
+                        while (j <= n && substr(s, j, 1) != "\"") {
+                            if (substr(s, j, 1) == "\\") { out = out substr(s, j, 2); j += 2; continue }
+                            out = out substr(s, j, 1); j++
+                        }
+                        if (j <= n) { out = out "\""; j++ }
+                        continue
+                    }
+                    out = out c; j++
+                }
+            }
+            i = j
+            continue
+        }
+        tok = ""
+        keep = ""
+        raw = 0
+        j = i
+        while (j <= n) {
+            c = substr(s, j, 1)
+            if (c ~ /[ \t;|&(){}<>]/) break
+            if (c == "\\") {
+                tok = tok substr(s, j, 2)
+                j += 2
+                continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "'") {
+                tok = tok "$'"
+                j += 2
+                nxt = ""
+                while (j <= n) {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") {
+                        tok = tok substr(s, j, 2)
+                        j += 2
+                        continue
+                    }
+                    tok = tok nxt
+                    j++
+                    if (nxt == "'") break
+                }
+                if (nxt != "'") raw = 1
+                continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "{") {
+                scan_open = 0
+                endp = scan_param_exp(s, j, n)
+                if (scan_open) raw = 1
+                tok = tok substr(s, j, endp - j + 1)
+                keep = keep extract_param_subs(s, j, endp)
+                j = endp + 1
+                continue
+            }
+            if (c == "'") {
+                tok = tok c
+                j++
+                while (j <= n && substr(s, j, 1) != "'") {
+                    tok = tok substr(s, j, 1)
+                    j++
+                }
+                if (j <= n) { tok = tok "'"; j++ }
+                else raw = 1
+                continue
+            }
+            if (c == "\"") {
+                tok = tok c
+                j++
+                while (j <= n && substr(s, j, 1) != "\"") {
+                    nxt = substr(s, j, 1)
+                    if (nxt == "\\") {
+                        tok = tok substr(s, j, 2)
+                        j += 2
+                        continue
+                    }
+                    if (nxt == "$" && substr(s, j + 1, 1) == "(") {
+                        scan_open = 0
+                        endp = scan_cmdsub(s, j, n)
+                        if (scan_open) raw = 1
+                        inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
+                        cleaned = "$(" strip_prim_messages(inner) (substr(s, endp, 1) == ")" ? ")" : "")
+                        tok = tok cleaned
+                        keep = keep " " cleaned
+                        j = endp + 1
+                        continue
+                    }
+                    if (nxt == "`") {
+                        scan_open = 0
+                        endp = scan_backtick(s, j, n)
+                        if (scan_open) raw = 1
+                        inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
+                        cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, endp, 1) == "`" ? "`" : "")
+                        tok = tok cleaned
+                        keep = keep " " cleaned
+                        j = endp + 1
+                        continue
+                    }
+                    tok = tok nxt
+                    j++
+                }
+                if (j <= n) { tok = tok "\""; j++ }
+                else raw = 1
+                continue
+            }
+            if (c == "$" && substr(s, j + 1, 1) == "(") {
+                scan_open = 0
+                endp = scan_cmdsub(s, j, n)
+                if (scan_open) raw = 1
+                inner = (substr(s, endp, 1) == ")") ? substr(s, j + 2, endp - j - 2) : substr(s, j + 2, endp - j - 1)
+                cleaned = "$(" strip_prim_messages(inner) (substr(s, endp, 1) == ")" ? ")" : "")
+                tok = tok cleaned
+                keep = keep " " cleaned
+                j = endp + 1
+                continue
+            }
+            if (c == "`") {
+                scan_open = 0
+                endp = scan_backtick(s, j, n)
+                if (scan_open) raw = 1
+                inner = (substr(s, endp, 1) == "`") ? substr(s, j + 1, endp - j - 1) : substr(s, j + 1, endp - j)
+                cleaned = "`" strip_prim_messages(unescape_backtick(inner)) (substr(s, endp, 1) == "`" ? "`" : "")
+                tok = tok cleaned
+                keep = keep " " cleaned
+                j = endp + 1
+                continue
+            }
+            tok = tok c
+            j++
+        }
+        if (in_msg) {
+            out = out (raw ? substr(s, i, j - i) : (keep != "" ? keep : " "))
+            i = j
+            continue
+        }
+        i = j
+        if (cmd_pos) {
+            if (tok == "echo" || tok == "printf") {
+                in_msg = 1
+                cmd_pos = 0
+                out = out " "
+            } else if (tok == "if" || tok == "then" || tok == "elif" || tok == "else" || tok == "while" || tok == "until" || tok == "do" || tok == "!" || tok ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+                out = out tok
+                cmd_pos = 1
+            } else {
+                out = out tok
+                cmd_pos = 0
+            }
+        } else {
+            out = out tok
+        }
+    }
+    return out
+}
+
 FNR == 1 {
     for (v in tracked) delete tracked[v]
     st = 0
@@ -75,6 +508,7 @@ FNR == 1 {
     prev = ""
     primitives = FILENAME !~ /\/(prim\.sh|canon-path\.sh|test-[^\/]*|tests\/.*|fixtures\/.*)$/
     advisory = FILENAME !~ /scripts\/lint\/(test-)?shell-lint\.sh$/
+    testfile = FILENAME ~ /(^|\/)(test(lib)?-[^\/]*|tests\/.*)$/ && FILENAME !~ /(^|\/)fixtures\//
 }
 {
     previous = prev
@@ -86,11 +520,11 @@ FNR == 1 {
     if ($0 ~ ENVIRON["BASH32"]) finding("bash32", FNR, $0)
     if ($0 ~ ENVIRON["ECHO_FLAG"]) finding("echo-e", FNR, $0)
     if ($0 ~ ENVIRON["GNU_FLAG_PAT"] && $0 !~ /stat[[:space:]]+-f|date[[:space:]]+-[vrj]/ && $0 !~ /gnu-ok/ && previous !~ /gnu-ok/) finding("gnu-flag", FNR, $0)
-    code = $0
-    gsub(ENVIRON["PRIM_MESSAGE"], " ", code)
-    while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
+    code = strip_prim_messages($0)
+    if (ENVIRON["PRIM_PROBE"] != "") while (sub(ENVIRON["PRIM_PROBE"], " ", code)) {}
     if (code ~ ENVIRON["MKTEMP_NOARG"]) finding("mktemp", FNR, $0)
-    if (primitives && $0 !~ /# prim-ok:[[:space:]]*[^[:space:]]/ && previous !~ /# prim-ok:[[:space:]]*[^[:space:]]/) {
+    if (testfile && $0 ~ ENVIRON["COPIED_PROGRAM"]) finding("copied-program", FNR, $0)
+    if (primitives && !has_prim_ok($0) && !has_prim_ok(previous)) {
         if (code ~ ENVIRON["PRIM_TMPDIR"]) finding("prim-tmpdir", FNR, $0)
         if (code ~ ENVIRON["PRIM_LOCK"]) finding("prim-lock", FNR, $0)
         if (code ~ ENVIRON["PRIM_ATOMIC"]) finding("prim-atomic", FNR, $0)

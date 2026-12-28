@@ -356,8 +356,16 @@ fails the check when:
 - a suite was left unrun.
 
 The main cron sweep (`ci.yml` has no push-to-main trigger),
-a `workflow_dispatch` and the nightly schedule keep the full sweep. When a main
-sweep is red, the aggregator records
+a `workflow_dispatch` and the nightly schedule run the full sweep minus the
+suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
+those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
+on `main` off GitHub and reports a red, a missing result and a suite with no
+result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
+suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
+and the time on each row. The chief's tick also reports a daily job that stands
+still: in a watched repo that holds the list, its `cadence=` field reads
+`daily-suites:…:MISSED` when that file is missing or was last written more than
+36 hours ago. When a main sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.
@@ -373,7 +381,8 @@ on a trust-path diff, a path no group names, a base without the gates file or
 any selector error, or an invalid regex in the list. `secret-scan` is not
 gated (a secret can land in any file). Only path-pure jobs are gated; a job
 whose suites glob or run files no gate group can enumerate (`lint`,
-`bun-suites`, `claude-startup`, `lanes-and-trust-suites`) is ungated and runs on
+`bun-suites`, `claude-startup`, `lanes-and-trust-suites`,
+`hook-lib-suites`, `observability-and-himmelctl-suites`, `other-js-suites`) is ungated and runs on
 every PR (trust judges j2543e, j2543g), pinned by test-pr-plan.sh A8. Gated
 non-matrix jobs (`git-env-scrub`, ...) skip at job level, which reports
 `skipped`. The matrix required job `node-suites` and `security-scan` always
@@ -398,12 +407,12 @@ aggregator's manifest verification is unchanged.
 On a pull request the plan also sizes the matrix.
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
-median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 20 when unset) whose
+median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 32 when unset) whose
 slowest shard stays under max(90 s, the makespan at that cap). The shard total
 reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
 `--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
 at the cap. If the plan job times out or leaves no output, a pull request runs
-all 20 shards of 20. Nightly, main-sweep and manual runs have no plan and keep
+all 32 shards of 32. Nightly, main-sweep and manual runs have no plan and keep
 8 shards. The two fallback counts are spelled at three sites in `ci.yml` (the
 matrix list, the run step and the aggregator's `SHARD_TOTAL`);
 `scripts/ci/test-plan-shards.sh` PS28 keeps them equal. Each shard runs through
@@ -489,7 +498,7 @@ Suites that fail under the runner are quarantined on `SKIP_LIST` with a ticket I
 The exception is a `scripts/testing/` suite: a `scripts/testing/` `SKIP_LIST` entry is not a quarantine,
 it joins the set the ci-quick claude-startup group runs, and a new one with no recorder step there turns
 CI red. Quarantine a `scripts/testing/` suite with a `quarantine` row in `scripts/ci/suite-tiers.tsv` instead.
-The CI and merge flow, including when to quarantine and when main-red holds the fleet, is in [`ci-merge-flow.md`](ci-merge-flow.md).
+The CI and merge flow, including when to quarantine and what a red main means, is in [`ci-merge-flow.md`](ci-merge-flow.md).
 
 **A `SKIP_LIST` suite is "uncovered", never "CI verifies".** CI does
 not run it, so a PR or handover that cites CI as its evidence is citing nothing.
@@ -498,11 +507,11 @@ claude-startup group runs it on every PR through `scripts/ci/claude-startup-row.
 `suite-coverage.sh` says so. Every other `SKIP_LIST` suite is still uncovered.
 Look it up instead of recalling it: `bash scripts/handover/suite-coverage.sh
 <suite>...` parses `run-shell-tests.sh` (SKIP_LIST, the `extended` tier table and
-the per-suite cap function) and answers per suite — runs in PR CI / nightly only
-(extended tier) / runs in PR CI (ci-quick claude-startup group) / not run in CI
+the per-suite cap function) and `suite-tiers.tsv`, and answers per suite — runs in PR CI /
+runs in PR CI (extended tier) / not in PR CI (tier daily) / not in PR CI for certain (tier quarantine: only when the runner's selection reaches it) / runs in PR CI (ci-quick claude-startup group) / not run in CI
 (SKIP_LIST) / superseded by its `--only` wrappers
 (e.g. `test-arm-resume.sh` → `test-arm-resume-fast.sh` per PR and
-`test-arm-resume-1879.sh` nightly at a 1700 s cap). Nothing in that answer is
+`test-arm-resume-1879.sh` at a 1700 s cap). Nothing in that answer is
 hand-copied, so it cannot drift from the runner.
 
 ## Shard assignment — the duration ledger
@@ -750,6 +759,12 @@ only the hermetic `scripts/vm/test-provenance-roundtrip-dry.sh` and
 and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
 scheduled-crontab checks.
+
+`scripts/vm/lifecycle-update-e2e.sh <ref>` extends the round trip with two
+`himmel-update.sh` runs and sanity probes between install and uninstall. It is
+kept out of CI like the round trip, and its hermetic suite is
+`scripts/vm/test-lifecycle-update-e2e.sh`. On a rented machine that is thrown
+away afterwards it runs with `--disposable-machine` instead of a VirtualBox clone.
 
 ## A session on a test VM
 

@@ -7,6 +7,7 @@ SUT="$HERE/model-check-report.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/model-check-report-test.XXXXXX")" || exit 1
 WORK="$(cd "$WORK" && pwd -P)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_QUOTA_DIR="$WORK/quota"
 fails=0
 check() {
     if [ "$2" = "$3" ]; then printf 'PASS: %s\n' "$1";

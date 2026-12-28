@@ -64,6 +64,7 @@ marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh	pending	-
 marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh	pending	-	-
 marketplace/plugins/himmel-ops/hooks/suggest-missing-path.sh	pending	-	-
 scripts/cr/impacted-suites.sh	pending	-	-
+scripts/cr/pr-check-offbox.sh	static:needs-live-state	-	-
 scripts/cr/pr-check-prepublish.sh	static:needs-live-state	-	-
 scripts/cr/review-round.sh	pending	-	-
 scripts/guardrails/lesson-write-fence.sh	pending	-	-
@@ -120,6 +121,7 @@ scripts/hooks/check-oxlint-hardening.sh	pending	-	-
 scripts/hooks/check-template-himmel-plugins.sh	pending	-	-
 scripts/hooks/check-template-version.sh	pending	-	-
 scripts/hooks/check-write-hold.sh	pending	-	-
+scripts/hooks/chief-compact-reinject.sh	pending	-	-
 scripts/hooks/claudex-inbox-hook.sh	pending	-	-
 scripts/hooks/detect-dirty-primary.sh	pending	-	-
 scripts/hooks/detect-token-in-output.sh	pending	-	-
@@ -204,9 +206,6 @@ scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/pr-poll-own-comment.sh	pending	-	-
-scripts/lib/provenance-identity.sh	pending	-	-
-scripts/lib/provenance.sh	pending	-	-
-scripts/lib/qmd-bin.sh	pending	-	-
 scripts/lib/release-check.sh	pending	-	-
 scripts/lib/review-merge-gate.sh	pending	-	-
 scripts/lib/session-name.sh	pending	-	-
@@ -217,6 +216,8 @@ scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
+scripts/vm/boat/boat-pool.sh	pending	-	-
+scripts/vm/try-install.sh	pre-bash	pool	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
 
@@ -233,6 +234,11 @@ scripts/cr/pr-check-prepublish.sh	run	scripts/hooks/check-cr-marker-on-pr-create
 scripts/lib/cgroup-run.sh	run	scripts/cr/pr-check-prepublish.sh:100
 scripts/ci/run-shell-tests.sh	text	scripts/cr/pr-check-prepublish.sh:161
 scripts/testing/test-documented-commands.sh	text	scripts/cr/pr-check-prepublish.sh:370
+scripts/cr/pr-check-offbox.sh	run	scripts/cr/pr-check-prepublish.sh:748
+scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
+scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
+scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
+scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
@@ -252,7 +258,10 @@ scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-c
 scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
+scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
+scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true
@@ -874,7 +883,7 @@ run_once() {
     (
         set -m
         cd "$d/proj" || exit 1
-        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" \
+        env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" TRY_INSTALL_POOL="$d/pool" \
             "$BASH_BIN" "${argv[@]}" <"$payfile" >"$RO_OUT" 2>"$RO_ERR" &
         pid=$!
         (sleep "$WATCHDOG"; : > "$d/killed"; kill -9 -- "-$pid" 2>/dev/null) &
@@ -904,6 +913,7 @@ hostile_home() {
 CANARY='def HOSTILE_JQ_CANARY: ;'
 
 setup_shape() { printf '{"type":"api-request-shape","shape":{"tools":[{"name":"Bash"}]}}\n' > "$1/shape.jsonl"; }
+setup_pool() { printf '%s\n' "echo '{\"type\":\"stdout\",\"data\":\"refused\\n\"}'" 'exit 2' > "$2/pool"; }
 
 sites_each() {
     local sp sr ss sa

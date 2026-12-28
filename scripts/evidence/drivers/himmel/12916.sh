@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A script that only mentions a changed file inside a prose message assignment no longer drags its suites into the impacted selection, while a script that sources or executes that file through a variable still does, and a repeated listing is read from a checked memo.
 # not-shown: the CI base-sourced copy in impacted-selection.sh, --plan/--check/--record output and the 1,156-suite reverse closure of the real repository
-# mutate: scripts/cr/impacted-suites.sh:1044
+# mutate: scripts/cr/impacted-suites.sh::varsrc="$work/varsrc"
 # shellcheck disable=SC2016  # fixture bodies are single-quoted on purpose: their $vars must stay literal
 set -uo pipefail
 
@@ -21,9 +21,9 @@ printf '%s\n' 'local a=1 lib="$d/tools/targ.sh"' '. "$lib"' > "$repo/scripts/lib
 printf 'bash "$d/lib/real.sh"\n' > "$repo/scripts/test-real.sh"
 git -C "$repo" init -q -b main || setup_error init
 git -C "$repo" add -A >/dev/null || setup_error add
-git -C "$repo" -c user.name=test -c user.email=test -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qm base || setup_error commit
+git -C "$repo" -c user.name=test -c user.email=test -c commit.gpgsign=false commit -qm base || setup_error commit
 printf '# changed\n' >> "$repo/scripts/tools/targ.sh"
-git -C "$repo" -c user.name=test -c user.email=test -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -qam change || setup_error commit2
+git -C "$repo" -c user.name=test -c user.email=test -c commit.gpgsign=false commit -qam change || setup_error commit2
 cd "$repo" || setup_error cd
 range="$(git rev-parse HEAD~1)..$(git rev-parse HEAD)"
 

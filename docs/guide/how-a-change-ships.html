@@ -103,9 +103,9 @@
       <details class="gnd" id="gn-plan" data-t="plan">
         <summary><span class="gnd-n">Plan &amp; hand out</span><span class="reach r-clone">from your himmel clone</span></summary>
         <div class="gbody">
-          <p class="gwhat">The chief, a long-running session you talk to, turns tickets into work. Tickets that touch different files start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Which release a ticket belongs to is the release manager's ruling, not the chief's.</p>
+          <p class="gwhat">The chief, a long-running session you talk to, turns tickets into work. Ready tickets start together as a parallel wave; a ticket that needs another one merged first waits in a dependency chain. Which release a ticket belongs to is the release manager's ruling, not the chief's.</p>
           <h3 class="gl-h"><b>2</b> The loop inside this step</h3>
-          <ol class="inner"><li>Pick the next ticket</li><li>Check it collides with no running worker</li><li>Write the brief and the worktree</li><li>Start the worker</li></ol>
+          <ol class="inner"><li>Pick the next ticket</li><li>See which files it shares with running workers</li><li>Write the brief and the worktree</li><li>Start the worker</li></ol>
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Starting a worker</h4>
           <ol class="chain">
@@ -261,7 +261,7 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Handing over the chief</h4>
           <ol class="chain">
-            <li class="ck" data-k="fill" data-src="scripts/handover/chief/chief.sh:955"><span class="cq">Is the chief's context 45 % full?</span><span class="cby">the chief start <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-allow">Hand over</span><span class="cnext">It starts its successor and writes a handoff note.</span></li>
+            <li class="ck" data-k="budget" data-src="scripts/handover/chief-kit/chief-budget.sh:33"><span class="cq">Is the chief's turn or cache budget spent?</span><span class="cby">the chief budget check <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-allow">Hand over</span><span class="cnext">It starts its successor and writes a handoff note.</span></li>
             <li class="ck" data-k="busy" data-src="scripts/handover/chief/chief.sh:2026"><span class="cq">Something of its own still running?</span><span class="cby">the chief start <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-refuse">Refuse</span><span class="cnext">It stops its own tasks first.</span></li>
             <li class="ck end" data-k="ok" data-src="scripts/handover/chief-kit/relay-batch.sh:382"><span class="cq">Is the relay delivered to every running worker? (the relay counts each worker it reached or printed a message for)</span><span class="cby">the relay <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-allow">Allow</span><span class="cnext">The old chief sends any printed message, then wraps; the new chief carries on from step 1.</span></li>
           </ol>

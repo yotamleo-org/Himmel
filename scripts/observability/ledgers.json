@@ -643,9 +643,30 @@
       "authoritative": true
     },
     {
+      "id": "phase-today",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/today.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
       "id": "flow-runs",
       "class": "telemetry",
-      "bound": "unbounded",
+      "bound": "max_bytes:10485760",
       "default_path": "~/.himmel/flow-runs.jsonl",
       "override_env": "HIMMEL_FLOW_RUNS_LEDGER",
       "writer": "scripts/telegram/flow-run-ledger.ts",
@@ -654,8 +675,13 @@
         "scripts/observability/ledger-prune.sh"
       ],
       "format": "jsonl",
-      "rotation": "none; unpaired start rows pruned on demand by ledger-prune.sh",
-      "retention": "unbounded",
+      "rotation": "none",
+      "writer_rotation": {
+        "threshold_bytes": 10485760,
+        "backups": 1
+      },
+      "manual_pruning": "unpaired start rows pruned on demand by ledger-prune.sh",
+      "retention": "current file and one backup",
       "schema_version": 1,
       "envelope": [
         "v",
@@ -688,7 +714,7 @@
     {
       "id": "session-runs",
       "class": "telemetry",
-      "bound": "unbounded",
+      "bound": "max_bytes:10485760",
       "default_path": "~/.himmel/session-runs.jsonl",
       "override_env": "HIMMEL_SESSION_RUNS_LEDGER",
       "writer": "scripts/observability/session-run-ledger.ts",
@@ -697,8 +723,12 @@
       ],
       "format": "jsonl",
       "rotation": "none",
-      "retention": "unbounded",
-      "schema_version": 1,
+      "writer_rotation": {
+        "threshold_bytes": 10485760,
+        "backups": 1
+      },
+      "retention": "current file and one backup",
+      "schema_version": 2,
       "envelope": [
         "v",
         "host",
@@ -896,7 +926,8 @@
         "source",
         "kind"
       ],
-      "grandfathered": false
+      "grandfathered": false,
+      "_note": "kind is fail, round or unselected. An unselected row is a red suite outside the impacted set, with secs and left_out; no reader counts it."
     },
     {
       "id": "qmd-embed-usage",
@@ -1133,6 +1164,76 @@
       ],
       "grandfathered": false,
       "_note": "One row a minute while the operator's sampler service runs: boot id, PSI, memory counters per cgroup with its inode, and T3 scope counts. A changed boot id or inode is missing data, never zero."
+    },
+    {
+      "id": "phase-answered",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/answered.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [
+        "scripts/himmel/phase-program.sh"
+      ],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "phase-fallback",
+      "class": "telemetry",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/log/fallback.log",
+      "override_env": "",
+      "writer": "scripts/himmel/phase-entry.sh",
+      "readers": [
+        "scripts/himmel/phase-program.sh"
+      ],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
+      "id": "config-watch-days",
+      "class": "state",
+      "bound": "days:60",
+      "default_path": "~/.himmel/state/config-audit/watch-days.jsonl",
+      "override_env": "HIMMEL_CONFIG_AUDIT_DIR",
+      "writer": "scripts/lib/config-audit.sh",
+      "readers": [
+        "scripts/lib/config-audit.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "one row per UTC day, rewritten by each watch pass",
+      "retention": "60 days",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "Shows that the watcher ran: first and last pass, passes, failed passes, alerts, second reads and gaps over ten minutes. No key names or values. config-audit.sh week prints it."
     },
     {
       "id": "tool-call-census",

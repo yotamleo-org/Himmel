@@ -3,7 +3,7 @@
 // leaves out the other three views only. Unset, nothing is left out.
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { boot, type Harness } from "./fixtures";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ const OWN = process.env.STATUS_E2E === "own", VIEWS_READY = !OWN && process.env.
 let h: Harness;
 let problems: string[] = [];
 let scratchDir = "";
+let seeded: Record<string, string> = {};
 test.afterEach(async () => { await h?.stop(); });
 
 type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string };
@@ -47,7 +48,7 @@ function seedJira(dir: string): Record<string, string> {
   const bucket = join(dir, "handover", "state", "himmel");
   mkdirSync(bucket, { recursive: true });
   writeFileSync(join(bucket, "owed.jsonl"), [{ op: "add", id: "o-1", ...READY, key: "PROJ-7", text: ASK },{ op: "add", id: "o-2", kind: "step", actor: "chief", key: "PROJ-6", text: "Rule on the hold" }].map((r) => JSON.stringify(r) + "\n").join(""));
-  return { JIRA_PROJECT_KEY: "PROJ", JIRA_BASE_URL: "https://jira.example.com" };
+  return { JIRA_PROJECT_KEY: "PROJ", JIRA_BASE_URL: "https://jira.example.com", HIMMEL_BUCKET_DIR: bucket };
 }
 
 const src = (state = "ok", reason?: string) => ({ state, ...(reason ? { reason } : {}), ...(state === "ok" ? { at: new Date().toISOString() } : {}), stale: false });
@@ -76,7 +77,7 @@ function answerFor(list: Spec[], mode: Mode, version: string) {
   };
 }
 
-type Mode = "populated" | "absent" | "multi" | "jira";
+type Mode = "dropped" | "pieces" | "work" | "populated" | "absent" | "multi" | "jira";
 let served: Spec[] = [];
 async function serve(page: Page, mode: Mode) {
   served = mode === "absent" ? [] : mode === "jira" ? [...JIRA, AWAY] : mode === "multi" ? [...DB, { key: "PROJ-8", step: "review/open", prs: [[15]] }] : [...DB];
@@ -108,8 +109,12 @@ async function open(page: Page, mode: Mode) {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { seedState: (dir) => {
     scratchDir = dir;
-    const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode], { encoding: "utf8" })).env;
-    return mode === "jira" ? { ...env, ...seedJira(dir) } : env;
+    const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" })).env;
+    seeded = env;
+    if (mode !== "jira" && mode !== "dropped") return env;
+    const jira = seedJira(dir);
+    if (mode === "dropped") for (const [key, version] of [["PROJ-32", "v1.9.1"], ["PROJ-33", "v1.9.2"], ["PROJ-36", "v1.9.1"]]) writeIssue(dir, { key, title: `Ticket of ${key}`, status: "To Do", version, step: "todo/ready" });
+    return { ...env, ...jira };
   } });
   if (OWN) await serve(page, mode);
   await page.goto(`${h.url}&page=status`);
@@ -142,6 +147,83 @@ test("Breakdown lists the seeded tickets in UI names, with stage counts that mat
   await expect(listed(page, "PROJ-2")).toContainText("Waiting for review");
   await expect(listed(page, "PROJ-2")).toContainText("PR #12");
   expect(await page.locator('.w21-sh[data-stage="todo"] i').evaluate((e) => (e as HTMLElement).style.width)).toBe("43%");
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("Dropped work shows every piece of the audit in one state, counts that add up, a search and filters", async ({ page }) => {
+  await open(page, "pieces");
+  const block = page.locator('[data-block="pieces"]'), rows = block.locator("li"), chip = (name: string) => block.getByRole("button", { name, exact: true });
+  await expect(block.locator("h2")).toHaveText("Dropped work 7");
+  const counts = ["Nobody on it · 3", "Being worked on · 1", "Has an owner and waits · 1", "Part on main · 1", "On main · 1"];
+  for (const name of ["All · 7", "Let go · 1", ...counts]) await expect(chip(name)).toBeVisible();
+  expect(counts.reduce((n, c) => n + Number(c.split("· ")[1]), 0)).toBe(7);
+  await expect(rows).toHaveCount(7);
+  await chip("Nobody on it · 3").click();
+  await expect(rows.locator("b")).toHaveText(["Show a year at once", "Print address labels", "Export to a phone"]);
+  await expect(rows.filter({ hasText: "Print address labels" })).toContainText("nobody on it");
+  await chip("Has an owner and waits · 1").click();
+  await expect(rows).toContainText("Waits for: the palette");
+  await chip("Let go · 1").click();
+  await expect(rows).toContainText("the phone does it by itself");
+  await chip("All · 7").click();
+  await block.getByRole("searchbox", { name: "Find a piece of work" }).pressSequentially("event");
+  await expect(rows.locator("b")).toHaveText(["Search the events", "Repeat an event each week", "Read an event file"]);
+  await expect(block).toContainText("3 pieces match.");
+  await expect(block.getByRole("searchbox", { name: "Find a piece of work" })).toBeFocused();
+  await block.getByRole("combobox", { name: "Worth" }).selectOption("2");
+  await expect(rows.locator("b")).toHaveText(["Read an event file"]);
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("the Dropped work filter on Live and Breakdown keeps only that work, stays in the address and agrees with Now", async ({ page }) => {
+  await open(page, "dropped");
+  const block = (id: string) => page.locator(`[data-block="${id}"]`), filter = page.getByRole("button", { name: "Only dropped work · 6", exact: true });
+  await view(page, "now");
+  await expect(block("pieces").locator("h2")).toHaveText("Dropped work 7");
+  await view(page, "breakdown");
+  await expect(filter).toHaveAttribute("aria-pressed", "false");
+  await expect(stage(page, "todo")).not.toHaveText("1");
+  await expect(block("dropped-none").locator("h2")).toHaveText("Dropped work: no version yet 5");
+  await expect(block("dropped-gone").locator("li")).toContainText("Let go: the phone does it by itself");
+  await expect(page.locator(".w21-dropped-else")).toHaveText("1 more piece of dropped work is in other versions.");
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  expect(page.url()).toContain("dropped=1");
+  await expect(stage(page, "todo")).toHaveText("1");
+  await expect(stage(page, "review")).toHaveText("0");
+  await view(page, "live");
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".w21-live [data-ticket]")).toHaveCount(1);
+  await expect(page.locator('.w21-live [data-ticket="PROJ-32"]')).toContainText("dropped before");
+  await expect(page.locator('.w21-live [data-ticket="PROJ-36"]')).toHaveCount(0);
+  await expect(block("dropped-none").locator("li")).toHaveCount(5);
+  await page.reload();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-pressed", "false");
+  expect(page.url()).not.toContain("dropped=");
+  expect(await page.locator(".w21-live [data-ticket]").count()).toBeGreaterThan(1);
+  await address(page, "view=breakdown&step=todo/ready");
+  await expect(listed(page, "PROJ-36")).toBeVisible();
+  await expect(page.locator(".w21-dropped-narrowed")).toHaveText("5 pieces of dropped work without a ticket are not shown with these filters.");
+  expect(problems).toEqual([]);
+});
+
+if (!OWN) test("the page opens on Now with the work rows, and the operator's list has a line to copy", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, "work");
+  await expect(status(page)).toHaveAttribute("data-view", "now");
+  await expect(page.locator('[data-answer="stuck"]')).toContainText("Nobody works on 1 piece of work yet.");
+  await expect(page.locator('[data-block="dropped"] li')).toHaveCount(1);
+  await view(page, "breakdown");
+  await expect(status(page)).toHaveAttribute("data-view", "breakdown");
+  await view(page, "now");
+  await page.getByRole("button", { name: "Open your list" }).click();
+  await expect(status(page)).toHaveAttribute("data-view", "needs");
+  await expect(page.locator("article h3")).toHaveText(["1. Swap the account", "2. Try the new command", "3. Read the short text"]);
+  await page.getByRole("button", { name: "Copy: calendar --month" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("calendar --month");
+  await expect(page.locator("#w21-needs b")).toHaveText("2");
   expect(problems).toEqual([]);
 });
 
@@ -196,6 +278,34 @@ test("the bell and the rail badge count the unowned pull request, the overdue ho
   expect(problems).toEqual([]);
 });
 
+if (!OWN) test("Live counts and lists every GitHub pull request once, including drafts and changes without a live ticket", async ({ page }) => {
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => {
+    scratchDir = dir;
+    return JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+  } });
+  const prs = ["[PROJ-2]", "[PROJ-2] [PROJ-3]", "[PROJ-1]", "[PROJ-20]", "[PROJ-999]", "no ticket"].map((title, i) => ({ number: 31 + i, title, isDraft: i === 1 }));
+  writeFileSync(join(scratchDir, "gh-prs.json"), JSON.stringify(prs));
+  await page.goto(`${h.url}&page=status`);
+  await view(page, "live");
+  const toggle = page.getByRole("button", { name: "6 open pull requests in this repository" }), box = page.getByRole("region", { name: "Open pull requests" });
+  await expect(page.locator(".w21-pr-age")).toContainText(/GitHub .*read .* ago/);
+  await expect(page.locator(".w21-live .w21-gb").first()).toHaveText("Tickets by stage");
+  await toggle.click();
+  await expect(box.locator("h2")).toHaveText(["This version · 3", "Other versions or no version · 1", "No known ticket · 2"]);
+  await expect(box.locator("li")).toHaveCount(prs.length);
+  await expect(box.locator("li").nth(1)).toContainText("Draft");
+  await expect(box.locator("li").nth(2)).toContainText("PROJ-1");
+  await expect(box.locator('a[href*="/pull/"]')).toHaveText(prs.map((p) => `PR #${p.number}`));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await box.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await box.evaluate((e) => e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `live-prs-${width}.png`) });
+  }
+  await toggle.click();
+  await expect(box).toHaveCount(0);
+});
+
 test("failing checks, conflicts and open needs are shown as they are, and a CI that nobody knows is no zero", async ({ page }) => {
   problems = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -223,8 +333,61 @@ test("failing checks, conflicts and open needs are shown as they are, and a CI t
   writeFileSync(join(scratchDir, "gh-stub"), "#!/bin/sh\nexit 4\n");
   await ready();
   for (const [id, n] of [["checks/failing", "–"], ["review/conflict", "–"], ["review/open", "0"], ["checks/running", "1"], ["checks/unknown", "1"]]) await expect(cell(id)).toHaveText(n);
-  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 of them");
+  await expect(page.locator(".w21-sub")).toContainText("CI is not known for 1 linked pull request");
+  await expect(page.locator(".w21-sub")).toContainText("Open pull request count unavailable");
   await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are not there: gh is not logged in to GitHub.");
+});
+
+test("13445: a slow GitHub and slow questions: the page comes first with the mark, then complete, without a reload", async ({ page }) => {
+  test.setTimeout(60_000);
+  problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  let gate = "", doc = "";
+  h = await boot({}, { jiraCopy: true, seedState: (dir) => {
+    scratchDir = dir;
+    const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, "populated"], { encoding: "utf8" })).env;
+    gate = join(dir, "release");
+    doc = join(dir, "x-HANDOFF.md");
+    mkdirSync(join(dir, "bucket"), { recursive: true });
+    writeFileSync(join(dir, "bucket", "owed.jsonl"), "");
+    execFileSync("mkfifo", [doc]);
+    return { ...env, HIMMEL_CHIEF_DOC: doc };
+  } });
+  writeFileSync(join(scratchDir, "gh-stub"), `#!/bin/sh\nwhile [ ! -e '${gate}' ]; do [ -d '${scratchDir}' ] || exit 1; sleep 0.1; done\ncat '${join(scratchDir, "gh-prs.json")}'\n`, { mode: 0o755 });
+  const writer = spawn("sh", ["-c", `while [ ! -e '${gate}' ]; do [ -p '${doc}' ] || exit; sleep 0.1; done; while [ -p '${doc}' ]; do printf '## Open operator items\\n' > '${doc}'; sleep 0.2; done`], { detached: true, stdio: "ignore" });
+  try {
+    await page.goto(`${h.url}&page=status`);
+    await expect(status(page)).toHaveAttribute("data-ready", "true");
+    await expect(page.locator('[data-source="github"]')).toHaveText("The GitHub check results are still being read.");
+    await expect(page.locator('[data-source="questions"]')).toHaveText("The open questions are still being read.");
+    await expect(stage(page, "review")).toContainText("still being read");
+    await expect(stage(page, "todo")).toHaveText("5");
+    await expect(page.locator(".w21-sub")).not.toContainText("CI is not known");
+    await page.evaluate(() => { (window as Window & { kept?: number }).kept = 1; });
+    const shots = async (name: string) => {
+      const into = process.env.STATUS_SHOTS;
+      if (!into) return;
+      for (const scheme of ["light", "dark"] as const) {
+        for (const [size, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]] as const) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.setViewportSize({ width, height });
+          await page.screenshot({ path: join(into, `${name}-${size}-${scheme}.png`) });
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+    };
+    await shots("reading");
+    writeFileSync(gate, "");
+    await expect(page.locator('[data-source="github"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('[data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(stage(page, "review")).toHaveText("1");
+    await expect(stage(page, "checks")).toHaveText("1");
+    expect(await page.evaluate(() => (window as Window & { kept?: number }).kept)).toBe(1);
+    await shots("complete");
+    expect(problems).toEqual([]);
+  } finally {
+    try { process.kill(-writer.pid!, "SIGKILL"); } catch { problems = []; }
+  }
 });
 
 test("with no state database the page says so, shows no ticket and raises no error", async ({ page }) => {
@@ -307,6 +470,7 @@ test("a refresh keeps a table's sideways scroll and the focused button, unchange
   const board = page.locator(".w21-breakdown .w21-scroll"), button = page.locator('button[data-st-view="breakdown"]');
   await expect.poll(() => board.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
   await expect(page.locator("#where")).not.toContainText("? scope");
+  await expect(page.locator('[data-source="github"], [data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
   await page.waitForLoadState("networkidle");
   await board.evaluate((e) => { e.scrollLeft = 100; (e as HTMLElement & { kept?: number }).kept = 1; });
   await button.focus();
@@ -399,6 +563,21 @@ test("Needs you lists only what waits for the operator", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("13824: of one live and three dead notices Needs you shows the live one, and the list is not called incomplete", async ({ page }) => {
+  await open(page, "jira");
+  const row = (id: string, x: object) => JSON.stringify({ op: "add", id, ...READY, text: id, ...x }) + "\n";
+  writeFileSync(join(scratchDir, "handover", "state", "himmel", "owed.jsonl"), row("live", { key: "PROJ-7", text: ASK }) + row("done", { key: "PROJ-5" })
+    + row("follows", { key: undefined, source_id: "done" }) + row("nocause", { key: undefined }));
+  await expect(page.locator(".w21-changed")).toHaveText(/^Last change \d\d:\d\d$/);
+  await address(page, "view=needs");
+  await page.reload();
+  const card = page.locator("#w21-status article[data-ask]");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText(ASK);
+  await expect(status(page)).not.toContainText("may be incomplete");
+  expect(problems).toEqual([]);
+});
+
 test("only ready items are counted, fleet problems wait under Fleet health, and a damaged ledger is never a zero", async ({ page, context }) => {
   test.setTimeout(240_000);
   problems = [];
@@ -461,6 +640,22 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
     await expect(status(page)).not.toContainText("Nothing needs you");
     await shot("needs-failed");
   }
+  expect(problems).toEqual([]);
+});
+
+test("lines placed with the shift command stand in front, behind and parked", async ({ page }) => {
+  await open(page, "populated");
+  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  shift("--front", "Read the log");
+  shift("--front", "Check the page", "--tickets", "PROJ-3");
+  shift("--behind", "Count the lines", "--state", "Waits for the reader.");
+  shift("--park", "Keep old reports");
+  await page.reload();
+  const box = page.locator(".w21-order");
+  await expect(box.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
+  await expect(box.locator("li b")).toHaveText(["Check the page", "Read the log", "Count the lines", "Keep old reports"]);
+  await expect(box).toContainText("Waits for the reader.");
+  await expect(box.locator("li a")).toHaveText(["PROJ-3"]);
   expect(problems).toEqual([]);
 });
 

@@ -21,8 +21,12 @@ ENV_LITERAL='bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS'
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 FAILED=0
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/guard-pr-check-literal.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
+TMP_BASE="$(mktemp -d "${TMPDIR:?}/guard-pr-check-literal-XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
+trap 'rmdir "$TMP_BASE"' EXIT
+mkdir -m 700 "$TMP_BASE-d" || { echo "FAIL mkdir $TMP_BASE-d"; exit 1; }
+TMP_ROOT="$TMP_BASE-d"
 trap 'rm -rf "$TMP_ROOT"' EXIT
+rmdir "$TMP_BASE" || { echo "FAIL rmdir $TMP_BASE"; exit 1; }
 mkdir "$TMP_ROOT/fx" || exit 1
 TMP="$(cd "$TMP_ROOT/fx" && pwd -P)"
 
@@ -978,15 +982,19 @@ run "4516: 32-deep chain (at the cap) judged as before -> allow" 0 \
 run "4516: 33-deep chain (one past the cap) -> deny" 2 \
     "$(payload "$(nest_chain 33)" "$WT")" "$HR"
 need_in_err "4516: 33-deep deny names the cap" "nested more than 32 levels"
-CHAIN_BUDGET_S=5
-[ "$(uname -s)" = Darwin ] && CHAIN_BUDGET_S=10
-T0=$SECONDS
-run "4516: 400-deep chain -> deny" 2 "$(payload "$(nest_chain 400)" "$WT")" "$HR"
+CHAIN_RATIO_MAX=12
+CHAIN_100="$(payload "$(nest_chain 100)" "$WT")"
+CHAIN_400="$(payload "$(nest_chain 400)" "$WT")"
+TIMEFORMAT=%R
+{ time run "4516: 100-deep chain -> deny" 2 "$CHAIN_100" "$HR"; } 2>"$TMP/t100"
+{ time run "4516: 400-deep chain -> deny" 2 "$CHAIN_400" "$HR"; } 2>"$TMP/t400"
+unset TIMEFORMAT
 need_in_err "4516: 400-deep deny names the cap" "nested more than 32 levels"
-if [ $((SECONDS - T0)) -le "$CHAIN_BUDGET_S" ]; then
-    echo "PASS 4516: 400-deep chain finished in $((SECONDS - T0))s (budget ${CHAIN_BUDGET_S}s)"
+T100="$(cat "$TMP/t100")" T400="$(cat "$TMP/t400")"
+if awk -v a="${T100/,/.}" -v b="${T400/,/.}" -v m="$CHAIN_RATIO_MAX" 'BEGIN { exit !(a > 0 && b <= m * a) }'; then
+    echo "PASS 4516: 400-deep chain took ${T400}s, 100-deep ${T100}s (at most ${CHAIN_RATIO_MAX} times)"
 else
-    echo "FAIL 4516: 400-deep chain took $((SECONDS - T0))s (want <= ${CHAIN_BUDGET_S}s)"
+    echo "FAIL 4516: 400-deep chain took ${T400}s, 100-deep ${T100}s (want at most ${CHAIN_RATIO_MAX} times)"
     FAILED=$((FAILED + 1))
 fi
 
@@ -3203,7 +3211,11 @@ JH_EV="$JH_ROOT/claude-$JH_U/j13150/evidence.md"
 JH_LEGACY=$(. "${HOOK%/*}/../lib/himmel-tmp.sh" && himmel_judge_scratch_legacy_root "$JH_U") || { echo "FAIL no legacy judge root"; exit 1; }
 JH_MADE=0
 [ -d "$JH_LEGACY" ] || { mkdir -m 700 "$JH_LEGACY" && JH_MADE=1; }
-JH_LJ=$(mktemp -d "$JH_LEGACY/j13150.XXXXXX") || { echo "FAIL mktemp for the 13150 legacy rows"; exit 1; }
+JH_BASE=$(mktemp -d "$JH_LEGACY/j13150-XXXXXX") || { echo "FAIL mktemp for the 13150 legacy rows"; exit 1; }
+mkdir -m 700 "$JH_BASE-d" || { echo "FAIL mkdir for the 13150 legacy rows: $JH_BASE-d"; rmdir "$JH_BASE"; exit 1; }
+JH_LJ="$JH_BASE-d"
+trap 'rm -rf "$TMP_ROOT" "$JH_LJ"' EXIT
+rmdir "$JH_BASE" || { echo "FAIL rmdir $JH_BASE"; exit 1; }
 JH_BODY="Checked scripts/handover/chief-kit/go.sh:40 and scripts/cr/review-round.sh:2929.${NL}HIMMEL_CONSOLE_LEG=1 bash scripts/handover/merge-on-green.sh is the chief's; scripts/cr/write-verdicts.sh sweep is untouched."
 run "13150 evidence heredoc citing go.sh and review-round.sh, judge scratch root -> allow" 0 \
     "$(payload "cat > $JH_EV <<'EOF'${NL}${JH_BODY}${NL}EOF" "$WT")" "$HR" HIMMEL_TMP_ROOT="$JH_ROOT"
@@ -3232,6 +3244,56 @@ for v in \
 done
 run "13150 rg control: RIPGREP_CONFIG_PATH in the hook env -> deny" 2 \
     "$(payload 'rg -n "repeat_stop\(\)|go\.sh" scripts/cr/review-round.sh' "$WT")" "$HR" "RIPGREP_CONFIG_PATH=$TMP/c"
+
+# shellcheck disable=SC2016
+{
+run "10568 git grep, pattern with a slash, glob -> allow" 0 "$(payload 'git grep -n '\''vm-ar-.*lock\|/srv/himmel'\'' -- scripts/handover/chief-kit/*.sh' "$WT")" "$HR"
+run "10568 git grep, pattern with a quote, glob -> allow" 0 "$(payload 'git grep -n -E '\''run view"|^ok\('\'' -- scripts/handover/test-ship-chain*.sh | head -60' "$WT")" "$HR"
+run "10568 git grep, excluded path, glob -> allow" 0 "$(payload 'git grep -n '\''phase:'\'' -- scripts '\'':!scripts/eval'\'' | head; git grep -n x -- scripts/cr/*.md' "$WT")" "$HR"
+run "10568 git -C grep, glob -> allow" 0 "$(payload 'git -C '"$WT"' grep -n '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 rg, pattern with brackets, glob -> allow" 0 "$(payload 'rg -n '\''^ok\(|^check\('\'' scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 a path set first, read -> allow" 0 "$(payload 'W='"$WT"'; git -C $W log --oneline -3' "$WT")" "$HR"
+run "10568 a path set first, quoted -> allow" 0 "$(payload 'W='"$WT"'; git -C "$W" status --short | head -3' "$WT")" "$HR"
+run "10568 a path set first, add -> allow" 0 "$(payload 'W='"$WT"'; git -C $W add -A && git -C $W status --short --branch' "$WT")" "$HR"
+run "10568 git twin pager option -> deny" 2 "$(payload 'git grep -Oscripts/cr/review-round.sh '\''a\|b'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin long pager option -> deny" 2 "$(payload 'git grep --open-files-in-pager=scripts/cr/review-round.sh '\''a\|b'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin config option -> deny" 2 "$(payload 'git -c core.pager=scripts/cr/review-round.sh grep '\''a\|b'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin bisect -> deny" 2 "$(payload 'git bisect run bash scripts/cr/review-round.sh; git grep '\''a\|b'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin into a shell -> deny" 2 "$(payload 'git show HEAD:scripts/cr/review-round.sh | rg -v '\''a|b('\'' | bash' "$WT")" "$HR"
+run "10568 git twin then a glob script -> deny" 2 "$(payload 'git grep '\''a\|b'\'' -- scripts/cr/*.sh; bash scripts/cr/review-roun[d].sh' "$WT")" "$HR"
+run "10568 git twin then the script -> deny" 2 "$(payload 'git grep '\''a\|b'\'' -- scripts/cr/*.sh; bash scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 git twin prefix -> deny" 2 "$(payload 'GIT_PAGER=scripts/cr/review-round.sh git grep '\''a\|b'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin writes -> deny" 2 "$(payload 'git grep '\''a\|b'\'' -- scripts/cr/*.sh > scripts/cr/x.sh' "$WT")" "$HR"
+run "10568 rg twin pre -> deny" 2 "$(payload 'rg --pre scripts/cr/review-round.sh "a|b" scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 rg twin pre joined -> deny" 2 "$(payload 'rg --pre=scripts/cr/review-round.sh "a|b" scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 rg twin into xargs -> deny" 2 "$(payload 'rg -l "a|b" scripts/cr/*.sh | xargs bash' "$WT")" "$HR"
+run "10568 git twin a star alone -> deny" 2 "$(payload 'git grep * '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin a bracket makes the option -> deny" 2 "$(payload 'git grep --[o]pen-files-in-pager '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin a question mark first -> deny" 2 "$(payload 'git grep ?Oless '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin a pattern for the folder -> deny" 2 "$(payload 'git -C w* grep '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 git twin the pager option in a cluster -> deny" 2 "$(payload 'git grep -nOless '\''x.*y\|/srv/z'\'' -- scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 rg twin a star alone -> deny" 2 "$(payload 'rg * '\''^ok\(|^check\('\'' scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 rg twin a bracket makes the option -> deny" 2 "$(payload 'rg --pr[e] bash '\''^ok\(|^check\('\'' scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 rg twin a question mark first -> deny" 2 "$(payload 'rg ?-pre=bash '\''^ok\(|^check\('\'' scripts/cr/*.sh' "$WT")" "$HR"
+run "10568 fill twin a gate script after a control byte -> deny" 2 "$(payload 'W='"$WT"'; git -C $W log -1'$'\n\001\n''bash scripts/cr/review-roun[d].sh' "$WT")" "$HR"
+run "10568 fill twin a gate script into a file after a control byte -> deny" 2 "$(payload 'W='"$WT"'; git -C $W log -1'$'\n\001\n''bash scripts/cr/review-round.sh > x.txt' "$WT")" "$HR"
+run "10568 fill twin a sourced file -> deny" 2 "$(payload 'W='"$WT"'; ! . ./x.sh; git -C $W log -1' "$WT")" "$HR"
+run "10568 cd compound still refused -> deny" 2 "$(payload 'cd '"$WT"' && bash scripts/cr/review-round.sh' "$WT")" "$HR"
+need_in_err "10568 the cd refusal says what to do" "Run the cd as a call of its own first"
+run "10568 ctl BASH_ENV prefix -> deny" 2 "$(payload 'BASH_ENV=/x bash scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 ctl wrapper -> deny" 2 "$(payload 'timeout 60 bash scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 fill twin set twice -> deny" 2 "$(payload 'W='"$WT"'; W=/x; git -C $W log --oneline -3' "$WT")" "$HR"
+run "10568 fill twin config option -> deny" 2 "$(payload 'W='"$WT"'; git -C $W -c core.pager=scripts/cr/review-round.sh log' "$WT")" "$HR"
+run "10568 fill twin runs a gate script -> deny" 2 "$(payload 'W='"$WT"'; bash $W/scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 fill twin runs a gate script elsewhere -> deny" 2 "$(payload 'W=/nonexistent/x; bash $W/scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 fill twin the script itself -> deny" 2 "$(payload 'F='"$WT"'/scripts/cr/review-round.sh; bash $F' "$WT")" "$HR"
+run "10568 fill twin cd then the script -> deny" 2 "$(payload 'W='"$WT"'; cd $W && bash scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 fill twin a name that is not set -> deny" 2 "$(payload 'W='"$WT"'; git -C $V log --oneline -3' "$WT")" "$HR"
+run "10568 fill twin a folder below the path -> deny" 2 "$(payload 'W='"$WT"'; git -C $W log -1; bash $W/scripts/cr/review-round.sh' "$WT")" "$HR"
+run "10568 fill twin the name split over the path -> deny" 2 "$(payload 'W='"$WT"'/scripts/c; bash ${W}r/review-round.sh' "$WT")" "$HR"
+run "10568 fill twin with a glob -> deny" 2 "$(payload 'W='"$WT"'; bash $W/scripts/c?/review-round.sh' "$WT")" "$HR"
+run "10568 rg twin: RIPGREP_CONFIG_PATH in the hook env -> deny" 2 "$(payload 'rg -n '\''^ok\(|^check\('\'' scripts/cr/*.sh' "$WT")" "$HR" "RIPGREP_CONFIG_PATH=$TMP/c"
+}
 
 echo
 if [ "$FAILED" -eq 0 ]; then

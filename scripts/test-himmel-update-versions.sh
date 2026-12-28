@@ -146,7 +146,7 @@ cat > "$TMP/shim/codex" <<'EOF'
 echo "codex-cli ${STUB_CODEX_INSTALLED:-0.163.0}"
 EOF
 chmod +x "$TMP/shim/npm" "$TMP/shim/codex"
-export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex"
+export PATH="$TMP/shim:$PATH" CODEX_BIN="$TMP/shim/codex" CLAUDE_BIN="$TMP/not-installed"
 
 echo "Test 1: --help / -h print usage, exit 0, run nothing"
 make_mock_clone; commit_scaffold
@@ -301,6 +301,39 @@ out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"project","projectPath":"/x"
 assert_contains "plugins: older user install behind a current project pin -> behind" "^ *plugins  *behind .*alpha(1\\.0\\.0->2\\.0\\.0)" "$out"
 out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"project","projectPath":"/x","version":"1.0.0"}]}}') || true
 assert_contains "plugins: no user install -> falls back to the first entry" "^ *plugins  *behind .*alpha(1\\.0\\.0->2\\.0\\.0)" "$out"
+
+dir_row() {
+    mkdir -p "$TMP/mp/.claude-plugin" "$TMP/mp/plugins/alpha/.claude-plugin"
+    printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+    printf '{"name":"alpha","version":"%s"}\n' "$1" > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+    jq -n --arg dir "$TMP/mp" '{himmel:{source:{source:"directory",path:$dir}}}' > "$TMP/known_marketplaces.json"
+    pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}'
+}
+out=$(dir_row "2.0.0") || true
+assert_contains "plugins: folder-loaded plugin, stale install record, current folder -> current" "^ *plugins  *current  *1/1 installed" "$out"
+out=$(dir_row "1.5.0") || true
+assert_contains "plugins: folder-loaded plugin, older folder -> behind" "^ *plugins  *behind .*alpha(1\\.5\\.0->2\\.0\\.0)" "$out"
+printf '{"name":"alpha"}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+rc=0
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || rc=$?
+assert_eq "plugins: folder without a version -> rc 3" "3" "$rc"
+assert_contains "plugins: stale record cannot stand in for a missing folder version" "^ *plugins  *unknown .*alpha" "$out"
+printf '{"name":"himmel","plugins":[{"name":"alpha","source":"./plugins/alpha","version":"2.0.0"}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"1.0.0"}]}}') || true
+assert_contains "plugins: folder-loaded plugin, version only in the folder's marketplace entry -> current" "^ *plugins  *current  *1/1 installed" "$out"
+printf '{"name":"alpha","version":2}\n' > "$TMP/mp/plugins/alpha/.claude-plugin/plugin.json"
+printf '{"plugins":[{"name":"alpha","source":"./plugins/alpha","version":2}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || true
+assert_contains "plugins: non-string folder versions -> unknown" "^ *plugins  *unknown .*alpha" "$out"
+printf '{"plugins":[{"name":"alpha","source":{"source":"github","repo":"example/alpha"}}]}\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || true
+assert_contains "plugins: external source in a directory uses installed version" "^ *plugins  *current  *1/1 installed" "$out"
+printf '{ not json\n' > "$TMP/mp/.claude-plugin/marketplace.json"
+rc=0
+out=$(pin_row '{"plugins":{"alpha@himmel":[{"scope":"user","version":"2.0.0"}]}}') || rc=$?
+assert_eq "plugins: unreadable directory marketplace -> rc 3" "3" "$rc"
+assert_contains "plugins: unreadable directory marketplace -> unknown" "^ *plugins  *unknown .*alpha" "$out"
+rm -rf "$TMP/mp" "$TMP/known_marketplaces.json"
 
 printf '{"plugins":{"alpha@himmel":[{}]}}\n' > "$TMP/installed-noiv.json"
 rc=0

@@ -50,7 +50,6 @@ cat > "$CODEX_STUB" <<EOF
 echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
-printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
 printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
@@ -134,7 +133,7 @@ if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --backgrou
 run_dispatch --worktree "$WT" do-the-task
 assert_rc 0 "default dispatch exits 0" "default rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=272000 do-the-task") pass "$CRITIC_MODEL pin + row effort $CRITIC_EFFORT + sandbox pin injected" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" do-the-task") pass "$CRITIC_MODEL pin + row effort $CRITIC_EFFORT + sandbox pin injected" ;;
   *) fail "codex args: $(cat "$TMP/codex.args")" ;;
 esac
 case "$(ledger_start_model)" in
@@ -151,7 +150,7 @@ esac
 run_dispatch --worktree "$WT" --model qwen-plus do-it
 assert_rc 0 "caller model dispatch exits 0" "caller-model rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --sandbox workspace-write -c model_context_window=272000 --model qwen-plus do-it") pass "caller model preserved, sandbox still pinned" ;;
+  "exec --sandbox workspace-write --model qwen-plus do-it") pass "caller model preserved, sandbox still pinned" ;;
   *) fail "caller-model codex args: $(cat "$TMP/codex.args")" ;;
 esac
 case "$OUT" in *WARN*) fail "plain caller model unexpectedly warns: $OUT";; *) pass "plain caller model does not warn";; esac
@@ -186,12 +185,12 @@ export CODEX_CRITICS_FILE="$TMP/critics.json"
 run_dispatch --worktree "$WT" do-it
 assert_rc 0 "alternate critic registry accepted" "critic drift rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="low" -c model_context_window=272000 do-it') pass "dispatch default follows changed critic model and effort" ;;
+  'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="low" do-it') pass "dispatch default follows changed critic model and effort" ;;
   *) fail "critic drift argv: $(cat "$TMP/codex.args")" ;;
 esac
 run_dispatch --worktree "$WT" --model explicit-model do-it
 case "$(cat "$TMP/codex.args")" in
-  'exec --sandbox workspace-write -c model_context_window=272000 --model explicit-model do-it') pass "explicit model wins over critic registry" ;;
+  'exec --sandbox workspace-write --model explicit-model do-it') pass "explicit model wins over critic registry" ;;
   *) fail "override argv: $(cat "$TMP/codex.args")" ;;
 esac
 for invalid_registry in 'not json' '{"panel":[]}' '{"panel":[{"slug":"codex","model":"","effort":"high"}]}' \
@@ -216,27 +215,27 @@ case "$OUT" in *"codex row has no usable effort"*) pass "row without effort refu
 run_dispatch --worktree "$WT" --reasoning-effort medium do-it
 assert_rc 0 "caller effort does not need the row's effort" "caller effort, effortless row rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="medium" -c model_context_window=272000 do-it') pass "caller effort pinned beside the row model" ;;
+  'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="medium" do-it') pass "caller effort pinned beside the row model" ;;
   *) fail "caller effort, effortless row argv: $(cat "$TMP/codex.args")" ;;
 esac
 printf '%s\n' '{"panel":[{"slug":"codex","model":"fixture-next","effort":"xhigh"}]}' > "$TMP/critics.json"
 run_dispatch --worktree "$WT" --reasoning-effort low do-it
 assert_rc 0 "caller effort over a row effort exits 0" "caller effort over row rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="low" -c model_context_window=272000 do-it') pass "caller effort wins over the row effort" ;;
+  'exec --model fixture-next --sandbox workspace-write -c model_reasoning_effort="low" do-it') pass "caller effort wins over the row effort" ;;
   *) fail "caller effort over row argv: $(cat "$TMP/codex.args")" ;;
 esac
 run_dispatch --worktree "$WT" --model explicit-model do-it
 assert_rc 0 "caller model with a row effort exits 0" "caller model, row effort rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  'exec --sandbox workspace-write -c model_context_window=272000 --model explicit-model do-it') pass "caller model gets no row effort" ;;
+  'exec --sandbox workspace-write --model explicit-model do-it') pass "caller model gets no row effort" ;;
   *) fail "caller model, row effort argv: $(cat "$TMP/codex.args")" ;;
 esac
 export CODEX_CRITICS_FILE="$TMP/missing-critics.json"
 run_dispatch --worktree "$WT" do-it
 assert_rc 0 "unreadable registry uses fallback" "missing registry rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  'exec --model gpt-6.2-sol --sandbox workspace-write -c model_context_window=272000 do-it') pass "unreadable registry uses named fallback model" ;;
+  'exec --model gpt-6.2-sol --sandbox workspace-write do-it') pass "unreadable registry uses named fallback model" ;;
   *) fail "fallback argv: $(cat "$TMP/codex.args")" ;;
 esac
 unset CODEX_CRITICS_FILE
@@ -264,21 +263,21 @@ done
 run_dispatch --worktree "$WT" --sandbox workspace-write do-it
 assert_rc 0 "--sandbox workspace-write allowed" "sandbox-ok rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=272000 --sandbox workspace-write do-it") pass "workspace-write passed through with pin" ;;
+  "exec --model $CRITIC_MODEL -c model_reasoning_effort=\"$CRITIC_EFFORT\" --sandbox workspace-write do-it") pass "workspace-write passed through with pin" ;;
   *) fail "sandbox-ok codex args: $(cat "$TMP/codex.args")" ;;
 esac
 : > "$LOG"
 run_dispatch --worktree "$WT" -sworkspace-write do-it
 assert_rc 0 "-sworkspace-write (attached) allowed" "s-attach rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=272000 -sworkspace-write do-it") pass "-s attached registers have_sandbox (no injected --sandbox)" ;;
+  "exec --model $CRITIC_MODEL -c model_reasoning_effort=\"$CRITIC_EFFORT\" -sworkspace-write do-it") pass "-s attached registers have_sandbox (no injected --sandbox)" ;;
   *) fail "s-attach codex args: $(cat "$TMP/codex.args")" ;;
 esac
 : > "$LOG"
 run_dispatch --worktree "$WT" -mqwen-plus do-it
 assert_rc 0 "-mqwen-plus (attached) allowed" "m-attach rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --sandbox workspace-write -c model_context_window=272000 -mqwen-plus do-it") pass "-m attached registers have_model (no injected pin)" ;;
+  "exec --sandbox workspace-write -mqwen-plus do-it") pass "-m attached registers have_model (no injected pin)" ;;
   *) fail "m-attach codex args: $(cat "$TMP/codex.args")" ;;
 esac
 
@@ -286,14 +285,14 @@ esac
 run_dispatch --worktree "$WT" --model=qwen-plus do-it
 assert_rc 0 "--model= equals form exits 0" "model-eq rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --sandbox workspace-write -c model_context_window=272000 --model=qwen-plus do-it") pass "--model= form preserved, sandbox still pinned" ;;
+  "exec --sandbox workspace-write --model=qwen-plus do-it") pass "--model= form preserved, sandbox still pinned" ;;
   *) fail "model-eq codex args: $(cat "$TMP/codex.args")" ;;
 esac
 : > "$LOG"
 run_dispatch --worktree "$WT" -m qwen-plus do-it
 assert_rc 0 "-m short form exits 0" "m-short rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --sandbox workspace-write -c model_context_window=272000 -m qwen-plus do-it") pass "-m form preserved, sandbox still pinned" ;;
+  "exec --sandbox workspace-write -m qwen-plus do-it") pass "-m form preserved, sandbox still pinned" ;;
   *) fail "m-short codex args: $(cat "$TMP/codex.args")" ;;
 esac
 
@@ -398,7 +397,6 @@ cat > "$CODEX_STUB" <<EOF
 echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
-printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
 printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
@@ -445,7 +443,7 @@ esac
 run_dispatch --worktree "$WT" --reasoning-effort high do-it
 assert_rc 0 "--reasoning-effort two-word form exits 0" "reff-two rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"high\" -c model_context_window=272000 do-it") pass "--reasoning-effort translated to -c override, stripped from passthrough" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"high\" do-it") pass "--reasoning-effort translated to -c override, stripped from passthrough" ;;
   *) fail "reff-two codex args: $(cat "$TMP/codex.args")" ;;
 esac
 
@@ -453,7 +451,7 @@ esac
 run_dispatch --worktree "$WT" --reasoning-effort=xhigh do-it
 assert_rc 0 "--reasoning-effort= equals form exits 0" "reff-eq rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"xhigh\" -c model_context_window=272000 do-it") pass "--reasoning-effort= translated to -c override" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"xhigh\" do-it") pass "--reasoning-effort= translated to -c override" ;;
   *) fail "reff-eq codex args: $(cat "$TMP/codex.args")" ;;
 esac
 
@@ -477,7 +475,7 @@ if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --reasonin
 : > "$LOG"
 run_dispatch --worktree "$WT" do-it
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=272000 do-it") pass "no --reasoning-effort -> the row effort is the -c override" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" do-it") pass "no --reasoning-effort -> the row effort is the -c override" ;;
   *) fail "no-reff codex args: $(cat "$TMP/codex.args")" ;;
 esac
 
@@ -490,7 +488,7 @@ if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite raw -c alo
 run_dispatch --worktree "$WT" --reasoning-effort medium
 assert_rc 0 "--reasoning-effort as sole arg exits 0 (empty positional rebuild)" "reff-only rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"medium\" -c model_context_window=272000") pass "empty-args rebuild after stripping the only two tokens" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"medium\"") pass "empty-args rebuild after stripping the only two tokens" ;;
   *) fail "reff-only codex args: $(cat "$TMP/codex.args")" ;;
 esac
 
@@ -500,35 +498,17 @@ assert_rc 2 "trailing --reasoning-effort with no value refused" "trailing-reff r
 if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite trailing bare --reasoning-effort"; else pass "codex not invoked on trailing bare --reasoning-effort"; fi
 
 : > "$LOG"
-CODEX_CONTEXT_WINDOW=900000 run_dispatch --worktree "$WT" do-it
-assert_rc 0 "ambient CODEX_CONTEXT_WINDOW run exits 0" "ctx-ambient rc=$RC out=$OUT"
-if [ "$(cat "$TMP/codex.ctx")" = "272000" ]; then pass "unstated tier pins 272000 over an ambient 900000"; else fail "ctx-ambient env: $(cat "$TMP/codex.ctx")"; fi
+run_dispatch --worktree "$WT" do-it
+assert_rc 0 "plain run exits 0" "ctx-plain rc=$RC out=$OUT"
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=272000 do-it") pass "unstated tier still pins the 272000 -c override" ;;
-  *) fail "ctx-ambient codex args: $(cat "$TMP/codex.args")" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" do-it") pass "a dispatch sets no context window" ;;
+  *) fail "ctx-plain codex args: $(cat "$TMP/codex.args")" ;;
 esac
-for pair in 272k:272000 353k:353000 900k:900000; do
-  : > "$LOG"
-  run_dispatch --worktree "$WT" --context-tier "${pair%%:*}" do-it
-  assert_rc 0 "--context-tier ${pair%%:*} exits 0" "ctx-${pair%%:*} rc=$RC out=$OUT"
-  if [ "$(cat "$TMP/codex.ctx")" = "${pair##*:}" ]; then pass "--context-tier ${pair%%:*} exports ${pair##*:}"; else fail "ctx env ${pair%%:*}: $(cat "$TMP/codex.ctx")"; fi
-  case "$(cat "$TMP/codex.args")" in
-    "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=${pair##*:} do-it") pass "--context-tier ${pair%%:*} becomes the trusted -c override, stripped from passthrough" ;;
-    *) fail "ctx codex args ${pair%%:*}: $(cat "$TMP/codex.args")" ;;
-  esac
-done
-: > "$LOG"
-run_dispatch --worktree "$WT" --context-tier=353k do-it
-if [ "$(cat "$TMP/codex.ctx")" = "353000" ]; then pass "--context-tier=353k equals form"; else fail "ctx-eq env: $(cat "$TMP/codex.ctx")"; fi
 if [ "$(cat "$TMP/codex.marker")" = "1" ]; then pass "the dispatcher sets its marker for the codex child"; else fail "dispatch marker: $(cat "$TMP/codex.marker")"; fi
 : > "$LOG"
-run_dispatch --worktree "$WT" --context-tier 1m do-it
-assert_rc 2 "--context-tier 1m refused" "ctx-bad rc=$RC out=$OUT"
-case "$OUT" in *'--context-tier must be one of 272k|353k|900k (got "1m")'*) pass "bad tier names the closed enum" ;; *) fail "ctx-bad out: $OUT" ;; esac
-if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite bad --context-tier"; else pass "codex not invoked on bad --context-tier"; fi
-: > "$LOG"
-run_dispatch --worktree "$WT" do-it --context-tier
-assert_rc 2 "trailing bare --context-tier refused" "ctx-trailing rc=$RC out=$OUT"
+run_dispatch --worktree "$WT" --context-tier 353k do-it
+assert_rc 2 "--context-tier is refused" "ctx-gone rc=$RC out=$OUT"
+if grep -q codex "$LOG" 2>/dev/null; then fail "codex invoked despite --context-tier"; else pass "codex not invoked on --context-tier"; fi
 
 LANE_TIMEOUT="$(node -e '
 const l = require(process.argv[1]).lanes.find(x => x.id === "codex-exec");
@@ -732,7 +712,7 @@ else
   fail "explicit stdin brief lost or changed"
 fi
 case "$(cat "$TMP/codex.args")" in
-  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" -c model_context_window=272000 do-it") pass "wrapper strips --stdin-brief from codex argv" ;;
+  "exec --model $CRITIC_MODEL --sandbox workspace-write -c model_reasoning_effort=\"$CRITIC_EFFORT\" do-it") pass "wrapper strips --stdin-brief from codex argv" ;;
   *) fail "stdin-brief codex args: $(cat "$TMP/codex.args")" ;;
 esac
 run_stdin_dispatch "$TMP/brief.txt"
@@ -1745,6 +1725,32 @@ assert_rc 2 "20w two vendor triples refuse" "rc=$RC out=$OUT"
 if f3_exec_called; then fail "20w codex exec was called with two vendor triples"; else pass "20w codex exec never ran"; fi
 
 f3_new
+mkdir -p "$ROW_DIR/real/bin" "$ROW_DIR/link"
+# shellcheck disable=SC2016
+{
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$0" >> "%s"\n' "$ROW_DIR/started"
+  sed 1d "$F3"
+} > "$ROW_DIR/real/bin/codex"
+chmod +x "$ROW_DIR/real/bin/codex"
+ln -s ../real/bin/codex "$ROW_DIR/link/codex"
+F3_BIN="$ROW_DIR/link/codex" f3_run -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20vv a review through a linked program runs" "rc=$RC out=$OUT"
+REAL="$(cd -P "$ROW_DIR/real/bin" && pwd -P)"
+assert_eq "20vv every probe call and the review start the real program" "$REAL/codex" "$(sort -u "$ROW_DIR/started" 2>/dev/null)"
+if f3_exec_called; then pass "20vv the review ran"; else fail "20vv no exec call"; fi
+if grep -qxF -- "\"$REAL\" = \"read\"" "$F3_LOG.config" 2>/dev/null; then pass "20vv the grant is the real program's folder"; else fail "20vv config: $(cat "$F3_LOG.config" 2>&1)"; fi
+assert_eq "20vv exactly one absolute-path read grant" "1" "$(grep -cE '^"/.*" = "read"$' "$F3_LOG.config" 2>/dev/null)"
+
+mkdir -p "$ROW_DIR/shim"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "%s"\nexec "%s" "$@"\n' "$ROW_DIR/shimmed" "$ROW_DIR/link/codex" > "$ROW_DIR/shim/codex-exec-shim.sh"
+chmod +x "$ROW_DIR/shim/codex-exec-shim.sh"
+ln -s codex-exec-shim.sh "$ROW_DIR/shim/codex"
+F3_BIN=codex f3_run PATH="$ROW_DIR/shim:$ROW_DIR/link:$PATH" -- --review-scratch "$SCR" --stdin-brief
+assert_rc 0 "20vw a review through our own wrapper runs" "rc=$RC out=$OUT"
+if grep -qxF exec "$ROW_DIR/shimmed"; then pass "20vw the wrapper launches the review"; else fail "20vw the wrapper skipped exec: $OUT"; fi
+
+f3_new
 f3_run F3_PROBE_LEAK=1 -- --review-scratch "$SCR" --stdin-brief
 assert_rc 2 "20x the probe refuses when the sentinel is readable" "rc=$RC out=$OUT"
 case "$OUT" in *"the review sandbox probe failed (sentinel) - refusing"*) pass "20x the refusal names the sentinel step" ;; *) fail "20x refusal text: $OUT" ;; esac
@@ -1883,6 +1889,100 @@ if [ "$RC" -eq 2 ] && case "$OUT" in *"probe failed (version) - refusing"*) true
 f3_new
 f3_run -- --review-scratch "$SCR" --stdin-brief
 if [ "$RC" -eq 0 ] && [ -e "$F3_LOG.cwd" ] && [ -z "$(cat "$F3_LOG.cwd")" ]; then pass "21e the control file is gone before codex exec starts"; else fail "21e passing case: rc=$RC cwd=[$(cat "$F3_LOG.cwd" 2>&1)]"; fi
+
+echo "--- 22: one stop signal, and two in a row"
+mkdir -p "$TMP/stops"
+cat > "$TMP/stops/codex" <<'EOF'
+#!/usr/bin/env bash
+echo $$ > "$STOP_ROW/pid"
+exec sleep 60
+EOF
+cat > "$TMP/stops/hold.sh" <<'EOF'
+trap() {
+  if [ -z "$1" ] && [ -e "$STOP_ROW/arm" ] && [ ! -e "$STOP_ROW/held" ]; then
+    : > "$STOP_ROW/held"
+    while [ ! -e "$STOP_ROW/sent" ]; do sleep 0.05; done
+  fi
+  builtin trap "$@"
+}
+EOF
+chmod +x "$TMP/stops/codex"
+cat > "$TMP/stops/run.js" <<'EOF'
+const { spawn } = require("child_process");
+const fs = require("fs"), path = require("path");
+const [root, dispatch, wt, reap] = process.argv.slice(2);
+const CODE = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
+const nap = ms => new Promise(done => setTimeout(done, ms));
+const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
+const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const send = (row, signal) => { try { process.kill(row.child.pid, signal); } catch {} };
+const rows = [];
+for (const signal of Object.keys(CODE)) rows.push({ name: `one ${signal}`, signal }, { name: `held ${signal}`, signal, held: true });
+for (const gap of [0, 10, 20, 30, 40, 50, 60, 80, 100, 130, 160, 200, 300, 500, 1000, 2000]) rows.push({ name: "gaps", signal: "SIGTERM", gap });
+rows.forEach((row, i) => {
+  row.dir = path.join(root, `row${i}`);
+  fs.mkdirSync(row.dir);
+  const out = fs.openSync(path.join(row.dir, "out"), "w");
+  row.child = spawn("bash", [dispatch, "--worktree", wt, "--model", "qwen-plus", "do-it"], {
+    detached: true, stdio: ["ignore", out, out],
+    env: { ...process.env, STOP_ROW: row.dir, CODEX_EXEC_TIMEOUT: "60", CODEX_BIN: path.join(root, "codex"), CODEX_JOBS_DIR: path.join(row.dir, "jobs"),
+      CODEX_REAP_HELPER: reap, HIMMEL_FLOW_RUNS_LEDGER: path.join(row.dir, "ledger"), ...(row.held ? { BASH_ENV: path.join(root, "hold.sh") } : {}) },
+  });
+  row.child.on("exit", (code, signal) => { row.rc = signal || code; });
+});
+(async () => {
+  await until(() => rows.every(row => row.rc !== undefined || (read(path.join(row.dir, "pid")) && entries(path.join(row.dir, "jobs")))), 30000);
+  await nap(100);
+  for (const row of rows) {
+    row.pid = Number(read(path.join(row.dir, "pid")));
+    if (row.held) fs.writeFileSync(path.join(row.dir, "arm"), "");
+    send(row, row.signal);
+    if (row.gap === undefined) continue;
+    const end = process.hrtime.bigint() + BigInt(row.gap * 1000);
+    while (process.hrtime.bigint() < end);
+    send(row, row.signal);
+  }
+  for (const row of rows.filter(row => row.held)) {
+    row.reached = await until(() => fs.existsSync(path.join(row.dir, "held")), 15000);
+    send(row, row.signal);
+    fs.writeFileSync(path.join(row.dir, "sent"), "");
+  }
+  await until(() => rows.every(row => row.rc !== undefined), 30000);
+  const groups = {};
+  for (const row of rows) {
+    const jobs = path.join(row.dir, "jobs"), bad = [];
+    if (!row.pid) bad.push("codex never started");
+    else if (alive(row.pid)) { bad.push("codex alive"); process.kill(row.pid, "SIGKILL"); }
+    if (row.held && !row.reached) bad.push("never held");
+    if (entries(jobs)) bad.push("live job entry");
+    if (!entries(path.join(jobs, "failed"))) bad.push("no failed job entry");
+    if (!read(path.join(row.dir, "ledger")).includes('"ev":"end"')) bad.push("no end row");
+    if (row.rc !== CODE[row.signal]) bad.push(`exit ${row.rc}`);
+    if (row.rc === undefined) try { process.kill(-row.child.pid, "SIGKILL"); } catch {}
+    const group = groups[row.name] ||= { all: 0, bad: [] };
+    group.all++;
+    if (bad.length) group.bad.push((row.gap === undefined ? "" : `${row.gap} us: `) + bad.join(", "));
+  }
+  for (const [name, { all, bad }] of Object.entries(groups)) console.log(`${name}|${bad.length} of ${all}|${bad.join("; ")}`);
+})();
+EOF
+T0="$(now_ms)"
+node "$TMP/stops/run.js" "$TMP/stops" "$DISPATCH" "$WT" "$REAP_STUB" > "$TMP/stops/result" 2>&1 || true
+echo "  (22 took $(( $(now_ms) - T0 )) ms)"
+for row in 'one SIGTERM' 'one SIGINT' 'one SIGHUP' 'held SIGTERM' 'held SIGINT' 'held SIGHUP' gaps; do
+  got="$(grep "^$row|" "$TMP/stops/result" || true)"
+  case "$row" in
+    one*) what="22a ${row#one } once: codex ends, the job entry closes, the exit code is kept" ;;
+    held*) what="22b ${row#held } again before the clean-up has begun: codex ends, the job entry closes, the exit code is kept" ;;
+    *) what="22c SIGTERM twice, 0 to 2 ms apart: codex ends and the job entry closes every time" ;;
+  esac
+  case "$got" in
+    "$row|0 of "*) pass "$what" ;;
+    *) fail "$what - lost ${got:-no result: $(cat "$TMP/stops/result")}" ;;
+  esac
+done
 
 echo
 if [ "$fails" -ne 0 ]; then

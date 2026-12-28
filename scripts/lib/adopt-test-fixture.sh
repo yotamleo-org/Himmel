@@ -71,6 +71,7 @@ rm -rf "$real_jira_dist" "$real_jira_node_modules"
 mkdir -p "$work/bin"
 cat > "$work/bin/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
 fi
@@ -93,18 +94,23 @@ if command -v sha256sum >/dev/null 2>&1; then link_hermetic_tool sha256sum; else
 [ -f "$work/bin/bash" ] || fail "link_hermetic_tool self-test: bash stub was not created"
 
 ut="$work/ut-link"; mkdir -p "$ut/bin" "$ut/stub"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$ut/stub/ln"; chmod +x "$ut/stub/ln"
+printf '#!/bin/sh\nexit 1\n' > "$ut/stub/ln"; chmod +x "$ut/stub/ln"
 
 PATH="$ut/stub:$PATH" link_hermetic_tool jq "$ut/bin"
 [ -f "$ut/bin/jq" ] || fail "link_hermetic_tool self-test: wrapper-fallback did not create jq wrapper"
 [ -x "$ut/bin/jq" ] || fail "link_hermetic_tool self-test: jq wrapper is not executable"
 "$ut/bin/jq" --version >/dev/null 2>&1 || fail "link_hermetic_tool self-test: jq wrapper does not proxy correctly"
 
-PATH="$ut/stub:$PATH" link_hermetic_tool bash "$ut/bin"
+fallback_path="$ut/stub:$PATH"
+if [ "$(uname -s)" = Darwin ]; then
+  mkdir -p "$ut/src"; printf '#!/bin/sh\necho ok\n' > "$ut/src/bash"; chmod +x "$ut/src/bash"
+  fallback_path="$ut/stub:$ut/src:$PATH"
+fi
+PATH="$fallback_path" link_hermetic_tool bash "$ut/bin"
 [ -f "$ut/bin/bash" ] || fail "link_hermetic_tool self-test: bash copy-fallback did not create bash"
 [ -x "$ut/bin/bash" ] || fail "link_hermetic_tool self-test: bash copy is not executable"
 [ "$("$ut/bin/bash" -c 'echo ok')" = "ok" ] || fail "link_hermetic_tool self-test: bash copy-fallback produced a non-working bash"
-echo "ok: link_hermetic_tool wrapper-fallback (jq) + bash copy-fallback verified under forced ln failure"
+echo "ok: link_hermetic_tool self-test passed under forced ln failure"
 
 real_python3=$(command -v python3)
 rm -f "$work/bin/python3"

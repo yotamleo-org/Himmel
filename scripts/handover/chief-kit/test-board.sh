@@ -19,6 +19,7 @@ fi
 W="$(mktemp -d "${TMPDIR:-/tmp}/board-test.XXXXXX")" || exit 1
 W="$(cd "$W" && pwd)" || exit 1
 trap 'rm -rf "$W"' EXIT
+export HIMMEL_QUOTA_DIR="$W/quota"
 # shellcheck disable=SC1091
 { . "$HERE/../../lib/testlib-config-isolation.sh" && isolate_himmel_config "$W"; } || { echo "FAIL - config isolation unavailable" >&2; exit 1; }
 fails=0
@@ -723,6 +724,23 @@ jtxt="$(cat "$W/n5-board.json" 2>/dev/null)"
 jcheck '--json: a BLOCKED worker need reads clear the BLOCKED worker' 'M.needs_you.some((n) => n.worker === "N7" && n.action === "clear the BLOCKED worker")'
 jcheck '--json: a still-open WRAPPED worker need reads close the worker window' 'M.needs_you.some((n) => n.worker === "N5" && n.action === "close the worker window")'
 jcheck '--json: the health line counts workers, never the pre-rename word' '/workers? need you/.test(M.cards.health.recommendation) && !/\bleg/.test(M.cards.health.recommendation)'
+
+printf '# chief\n' > "$W/chief-wk.md"
+printf '[]\n' > "$W/open-none.json"
+for wk in 99 100; do
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "TICK 12:34 hb=skip usage=5h8/wk%s/codex=? fleet=9/15 gql=4321/13:00" "board-fp=deadbeefdeadbeef"\n' "$wk" > "$W/bin/tick-stub-wk"
+    chmod +x "$W/bin/tick-stub-wk"
+    env -u LANE_FUNDED_MAX_PCT PATH="$W/bin:$PATH" BOARD_TICK="$W/bin/tick-stub-wk" BOARD_SESSIONS="$W/bin/sessions-empty.sh" \
+        GH_OPEN="$W/open-none.json" GH_MERGED="$W/merged.json" GH_EPIC="$W/epic.json" GH_VIEW="$W/view" \
+        node "$SUT" --doc "$W/chief-wk.md" --repo "$W/repo" --json "$W/wk-board.json" >/dev/null 2>"$W/stderr.log"
+    jtxt="$(cat "$W/wk-board.json" 2>/dev/null)"
+    if [ "$wk" = 99 ]; then
+        jcheck '--json: a 99% week does not hold dispatches' '!M.cards.health.recommendation.includes("hold new dispatches")'
+    else
+        jcheck '--json: a full week holds dispatches' 'M.cards.health.recommendation === "weekly budget at 100 %: hold new dispatches"'
+    fi
+    rm -f "$W/wk-board.json"
+done
 
 TX="$W/tx"
 mkdir -p "$TX"

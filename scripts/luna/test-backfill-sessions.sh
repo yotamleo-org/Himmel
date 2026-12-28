@@ -2611,6 +2611,121 @@ else
 fi
 
 echo ""
+echo "Case 51: the old Hermes options are silent and inert"
+
+SB="$TMP_ROOT/case51"
+V51="$SB/vault"; R51="$SB/repo"; P51="$SB/projects"
+mkdir -p "$V51" "$P51" "$SB/home"
+mk_repo "$R51" "$V51"
+mk_tx "$P51" "$R51" fixture-normal.jsonl fresh-001
+event51='{"hook_event_name":"on_session_finalize","session_id":"old-001","profile":"agent"}'
+for form in "--source hermes" "--hermes-finalize --hermes-profile agent"; do
+    rc51=0
+    # shellcheck disable=SC2086  # the form is a flag list
+    out51="$(printf '%s\n' "$event51" | HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
+        --state-file "$SB/state.json" --vault-registry /dev/null $form 2>&1)" || rc51=$?
+    if [ "$rc51" = 0 ] && [ -z "$out51" ] && [ ! -e "$SB/state.json" ] && [ ! -d "$V51/sessions" ]; then
+        pass "retired: ${form%% *} exits 0, silent, writes nothing"
+    else
+        fail "retired: ${form%% *} (rc=$rc51)" "$out51"
+    fi
+done
+plain51="$(HOME="$SB/home" bash "$BACKFILL" --dry-run --all --projects-dir "$P51" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
+assert_contains "retired: the plain run counts the Claude session" "backfill[claude]: new=1 " "$plain51"
+for form in "--hermes-dir $SB/home/store" "--hermes-profile agent"; do
+    # shellcheck disable=SC2086  # the form is a flag list
+    out51="$(HOME="$SB/home" bash "$BACKFILL" $form --dry-run --all --projects-dir "$P51" \
+        --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
+    if [ "$out51" = "$plain51" ]; then
+        pass "retired: ${form%% *} changes nothing"
+    else
+        fail "retired: ${form%% *} changes the result" "$out51"
+    fi
+done
+run51() {
+    HOME="$SB/home" bash "$BACKFILL" --all --projects-dir "$P51" \
+        --state-file "$SB/state.json" --vault-registry /dev/null "$@" 2>&1
+}
+for flag in --hermes-dir --hermes-profile; do
+    out51="$(run51 --dry-run "$flag")" || true
+    assert_contains "retired: $flag without a value changes nothing" "$plain51" "$out51"
+    out51="$(run51 --dry-run "$flag" "")" || true
+    assert_contains "retired: $flag with an empty value changes nothing" "$plain51" "$out51"
+done
+out51="$(run51 --hermes-dir --dry-run)" || true
+if [ "$out51" = "$plain51" ] && [ ! -e "$SB/state.json" ] && [ ! -d "$V51/sessions" ]; then
+    pass "retired: --hermes-dir keeps a following --dry-run, writes nothing"
+else
+    fail "retired: --hermes-dir swallows --dry-run" "$out51"
+fi
+out51="$(HOME="$SB/home" bash "$BACKFILL" --source claude,hermes --all --projects-dir "$P51" \
+    --state-file "$SB/state.json" --vault-registry /dev/null 2>&1)"
+assert_contains "retired: claude,hermes still captures Claude" "backfill[claude]: new=1 " "$out51"
+assert_not_contains "retired: claude,hermes prints nothing about hermes" "hermes" "$out51"
+
+echo ""
+echo "Case 52: reheal/recrystallize walk the project folders once"
+
+SB="$TMP_ROOT/case52"
+VAULT52="$SB/vault"; P52="$SB/projects"
+mkdir -p "$VAULT52/sessions" "$P52" "$SB/home"
+for i in $(seq 1 50); do mkdir -p "$P52/proj-$i"; done
+: > "$SB/sids"
+for i in $(seq 1 200); do
+    sid="walk-$i"
+    printf '%s\n' "$sid" >> "$SB/sids"
+    printf -- '---\nsession_id: %s\n---\n' "$sid" > "$VAULT52/sessions/$i.md"
+    cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/proj-$((i % 50 + 1))/$sid.jsonl"
+done
+mkdir -p "$P52/a" "$P52/a-b"
+for d in proj-1 proj-10 proj-2; do cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/$d/walk-twice.jsonl"; done
+for d in a a-b; do cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/$d/walk-prefix.jsonl"; done
+cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/proj-3/.walk-hidden.jsonl"
+printf '%s\n' walk-twice walk-prefix .walk-hidden walk-absent >> "$SB/sids"
+
+{
+    # shellcheck disable=SC2016  # the probe script expands these, not this suite
+    printf '%s\n' 'PROJECTS_DIR="$1"; TRANSCRIPT_INDEX="$2"; CNT_INDEX_MISS=0; CNT_FOLDER_WALKS=0'
+    awk '/^(_build_transcript_index|_find_transcript)\(\)/{f=1} f{print} f&&/^}/{f=0}' "$BACKFILL"
+    cat <<'PROBE'
+old_glob() {
+    local d
+    for d in "$PROJECTS_DIR"/*/; do
+        [ -f "${d}$1.jsonl" ] && { printf '%s' "${d}$1.jsonl"; return 0; }
+    done
+    return 1
+}
+_build_transcript_index
+diffs=0
+while IFS= read -r sid; do
+    TRANSCRIPT_PATH=""
+    _find_transcript "$sid"
+    [ "$TRANSCRIPT_PATH" = "$(old_glob "$sid")" ] || diffs=$((diffs + 1))
+done
+printf 'diffs=%d misses=%d\n' "$diffs" "$CNT_INDEX_MISS"
+PROBE
+} > "$SB/probe.sh"
+probe52="$("$BASH" "$SB/probe.sh" "$P52" "$SB/index" < "$SB/sids" 2>&1)"
+assert_contains "index: every lookup matches the old glob, only hidden+absent miss" "diffs=0 misses=2" "$probe52"
+
+run52() {
+    HOME="$SB/home" CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
+        CRYSTALLIZE_PID_DIR="$SB/pids" bash "$BACKFILL" --recrystallize --dry-run \
+        --projects-dir "$P52" --luna-vault-path "$VAULT52" \
+        --state-file "$SB/state.json" --vault-registry /dev/null 2>&1
+}
+out52="$(run52)"
+assert_contains "walk: 200 notes counted" "recrystallize: crystallized=200 skipped=0" "$out52"
+assert_contains "walk: one folder walk, no miss" "recrystallize: folder-walks=1 index-miss=0" "$out52"
+assert_contains "walk: progress line before the first note" "recrystallize: scanned 0/200" "$out52"
+
+printf -- '---\nsession_id: walk-absent\n---\n' > "$VAULT52/sessions/absent.md"
+out52b="$(run52)"
+assert_contains "miss: counted, with its one fallback walk" "recrystallize: folder-walks=2 index-miss=1" "$out52b"
+assert_contains "miss: the note is still skipped" "recrystallize: crystallized=200 skipped=1" "$out52b"
+
+echo ""
 echo "===================================="
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
 echo "===================================="

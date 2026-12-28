@@ -1,37 +1,53 @@
 #!/usr/bin/env bash
-# evidence: The track check names an open ticket of a version that no fill-order track covers and exits 1.
-# verify: fix
-# mutate: scripts/handover/chief-kit/fill_order.py::print('no track:
-# not-shown: the live record and Jira mirror, or a scheduled caller of the check (https://www.atlassian.com/software/jira)
-set -uo pipefail
+# evidence: lines.mjs, run by Node (https://nodejs.org/api/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line in front is refused unless it names the one that steps back, a parked line leaves the front, and the order of an earlier time can be read back
+# not-shown: the lines on the Status page (the status suites and the Playwright suite, https://playwright.dev, show those), the live state database, and a dispatcher that takes its order from the lines, which does not exist yet
+# verify: feature
+# mutate: scripts/state/lines.mjs::data.rank = '1';
+set -u
+umask 077
 
-cd "${EVIDENCE_REPO:-.}" || exit 2
-kit=scripts/handover/chief-kit
-[ -f "$kit/fill_order.py" ] || exit 2
-if ! python3 -I - "$kit" <<'PY'
-import json, os, pathlib, subprocess, sys, tempfile
-sys.path.insert(0, sys.argv[1])
-import fill_order
-record = dict(plan={'buckets': []}, overlay=None, tracks=[
-    dict(id='cost', title='Cost', kind='parallel', labels=['cost'])])
-record.update(rev=1, prev='', at='2026-12-21', by='fixture', words='place all', yes='yes',
-              decision=1, confirm=fill_order.confirm_code(0, record))
-with tempfile.TemporaryDirectory() as tmp:
-    tmp = pathlib.Path(tmp)
-    path = tmp / 'record'
-    path.write_text(json.dumps(record) + '\n')
-    for key, label in (('ACME-1', 'cost'), ('ACME-2', 'other')):
-        (tmp / (key + '.md')).write_text(
-            '---\nstatusCategory: "To Do"\nfixVersions: ["v1"]\nlabels: ["%s"]\n---\n' % label)
-    result = subprocess.run([sys.executable, '-I', fill_order.__file__, 'check-tracks', '--path', path,
-                             '--version', 'v1'], capture_output=True, text=True,
-                            env=dict(os.environ, HOLDS_MIRROR=str(tmp)))
-    print(result.returncode, result.stdout.strip())
-    assert result.returncode == 1
-    assert result.stdout.startswith('no track: ACME-2\n')
-PY
-then
-    echo 'EVIDENCE-CLAIM fails: the check did not report the ticket with no track'
-    exit 1
-fi
-echo 'EVIDENCE-CLAIM holds'
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+[ -f scripts/state/lines.mjs ] || fail "no order of work lines at this ref"
+command -v node >/dev/null 2>&1 || fail "no node"
+w="$(mktemp -d "${TMPDIR:?}/ev-13085.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
+mkdir "$w/home" || fail "no scratch directory"
+export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state"
+node scripts/state/himmel-state.mjs enable >/dev/null || fail "no state database"
+
+order() { node scripts/state/lines.mjs "$@"; }
+front() { order shift --front "$1" --by chief --why asked --owner lead "${@:2}"; }
+
+for what in a b c d e; do front "$what" >/dev/null || fail "line $what was not taken"; done
+if front f >/dev/null 2>&1; then fail "a sixth line went in front with nobody stepping back"; fi
+last="$(order at 2100-01-01 | sed -n 's/^  [0-9]*\. \(l-[0-9]*\) a$/\1/p')"
+[ -n "$last" ] || fail "the first line is not to be found"
+front f --back "$last" >/dev/null || fail "line f was not taken"
+before="$(order log | tail -n 1 | cut -d' ' -f1)"
+moved="$(order at 2100-01-01 | sed -n 's/^  [0-9]*\. \(l-[0-9]*\) f$/\1/p')"
+sleep 1
+now="$(order shift --park "$moved" --by chief --why later)" || fail "line f was not parked"
+now="$(printf '%s\n' "$now" | sed 's/l-[0-9]* //')"
+earlier="$(order at "$before" | sed 's/l-[0-9]* //')" || fail "the earlier order cannot be read"
+printf 'now\n%s\nearlier\n%s\n' "$now" "$earlier"
+[ "$now" = "front:
+  1. e
+  2. d
+  3. c
+  4. b
+behind:
+  1. a
+parked:
+  1. f" ] || fail "the order after the shifts is not what was asked for"
+[ "$earlier" = "front:
+  1. f
+  2. e
+  3. d
+  4. c
+  5. b
+behind:
+  1. a" ] || fail "the earlier order is not the one that stood then"
+echo "EVIDENCE-CLAIM holds"
