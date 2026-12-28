@@ -955,7 +955,10 @@ case "$GH_STUB_MODE" in
         if [ "$is_watch" -eq 1 ]; then
             w=$(cat "$GH_STUB_WATCH" 2>/dev/null); w=${w:-0}
             echo $((w+1)) > "$GH_STUB_WATCH"
-            if [ "$w" -ge 1 ]; then sleep 8; fi
+            if [ "$w" -ge 1 ]; then
+                sleep 8
+                touch "$(dirname "$0")/completed-naturally"
+            fi
             echo "All checks were successful"; exit 0
         fi
         exit 8 ;;
@@ -1007,11 +1010,13 @@ rec_sleep_stats() {
         case "$line" in
             ''|*[!0-9]*) REC_SLEEP_BAD=1 ;;
             *)
+                line=$((10#$line))
                 REC_SLEEP_SUM=$((REC_SLEEP_SUM + line))
                 [ "$line" -gt "$REC_SLEEP_MAX" ] && REC_SLEEP_MAX=$line
                 ;;
         esac
     done < "$STUBDIR/sleep.log"
+    [ -n "$REC_SLEEP_LINES" ] || REC_SLEEP_BAD=1
 }
 
 cat > "$STUBDIR/alert-sender" <<'EOF'
@@ -1929,19 +1934,16 @@ assert_err_has "watch cap reached (" "98 cap message printed on the red path too
 assert_err_has "checks FAILED" "98 red_exit fires after the bounded watch"
 
 : > "$STUBDIR/sleep.log"
-REC_SLEEP_LOG="$STUBDIR/sleep.log" "$STUBDIR/rec-real-sleep" 0
-rec_zero=$(cat "$STUBDIR/sleep.log" 2>/dev/null)
-: > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=50
 SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
-REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 4
+REC_SLEEP_LOG="$STUBDIR/sleep.log" run_in_repo "$PWD" blocking-cap-pending --max-wait 4
 assert_rc 2 "99 cap still fires with a POLL larger than --max-wait"
 assert_err_has "watch cap reached (" "99 cap message printed despite the large poll"
 rec_sleep_stats
-if [ "$rec_zero" = "0" ] && [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_MAX" -le 4 ]; then
+if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_MAX" -gt 0 ] && [ "$REC_SLEEP_SUM" -le 4 ]; then
     pass "99 max-wait does not overshoot by a full POLL interval"
 else
-    fail "99 max-wait does not overshoot by a full POLL interval" "rec_zero=${rec_zero:-<empty>} max=${REC_SLEEP_MAX}s waits=[${REC_SLEEP_LINES}] want <=4s (POLL=50s)"
+    fail "99 max-wait does not overshoot by a full POLL interval" "sum=${REC_SLEEP_SUM}s waits=[${REC_SLEEP_LINES}] want 1..4s (POLL=50s)"
 fi
 
 run blocking-cr-substring --max-wait 4
@@ -2025,6 +2027,7 @@ for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 2
     [ -e "$STUBDIR/term-trap-ready" ] && break
     sleep 0.1
 done
+[ -e "$STUBDIR/term-trap-ready" ] || fail "106 TERM trap readiness" "wrapper did not arm its trap before the timeout"
 kill "$no_sidecar_wpid" 2>/dev/null
 no_sidecar_leaked=0
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
@@ -2059,26 +2062,34 @@ fi
 assert_err_has "still pending (unit-tests)" "2907-b the exit-2 line names the pending job"
 assert_err_has "DEADLINE-PENDING" "2907-b the exit-2 line names a deadline-with-pending, not an error"
 
+rm -f "$STUBDIR/completed-naturally"
 : > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
-SETTLE_OVERRIDE=3
+SETTLE_OVERRIDE=1
 SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
 REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 3
 assert_rc 2 "4131-b settle + slow round 2 hits the deadline with pending, rc 2"
 assert_err_has "DEADLINE-PENDING" "4131-b the verdict names the deadline-with-pending"
 rec_sleep_stats
+if [ -e "$STUBDIR/completed-naturally" ]; then
+    fail "4131-b shared deadline" "the slow second watch completed naturally"
+fi
 if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_SUM" -le 3 ]; then
     pass "4131-b settle and round 2 share the --max-wait deadline"
 else
     fail "4131-b settle and round 2 share the --max-wait deadline" "sum=${REC_SLEEP_SUM}s waits=[${REC_SLEEP_LINES}] want <=3s for --max-wait 3"
 fi
 
+rm -f "$STUBDIR/completed-naturally"
 : > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
 SLEEP_CMD_OVERRIDE="$STUBDIR/rec-real-sleep"
 REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 2
 assert_rc 2 "4131-c deadline mid-extension rc 2"
 rec_sleep_stats
+if [ -e "$STUBDIR/completed-naturally" ]; then
+    fail "4131-c shared deadline" "a bounded watch completed naturally"
+fi
 if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_SUM" -le 2 ]; then
     pass "4131-c --max-wait bounds cap + extension together"
 else
