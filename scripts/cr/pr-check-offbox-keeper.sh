@@ -132,10 +132,9 @@ run="$test_home/himmel-offbox/run"
 co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"
 plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.UTF-8 "$@"; }
-system_nodes=(/usr/local/bin/node /usr/bin/node) over=()
-for program in "${system_nodes[@]}"; do [ ! -e "$program" ] || over+=("$program"); done
-enter=(sudo -n -H -u "$user")
-[ "${#over[@]}" = 0 ] || enter=(sudo -n unshare --mount --propagation private -- bash -c 'node=$1; shift; while [ "$1" != -- ]; do mount --bind "$node" "$1" || exit 90; shift; done; shift; exec "$@"' _ "$kept/node/bin/node" "${over[@]}" -- "${enter[@]}")
+system_bin=/usr/local/bin
+sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot set up the folder of the programs"
+enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" sudo -n -H -u "$user")
 as_test() {
     "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"

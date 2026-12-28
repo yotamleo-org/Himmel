@@ -210,7 +210,7 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-    program "$login/mount" 'echo "$2 $3" >>"$HOME/.machine/binds"'
+    program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; ls "${front%%:*}" >"$HOME/.machine/front"'
     program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
@@ -385,7 +385,7 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
-    swap "$keeper" 'system_nodes=(/usr/local/bin/node /usr/bin/node)' 'system_nodes=("$HOME/.machine/system-node")'
+    swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -2032,14 +2032,11 @@ case_setup_git() {
     check "setup-git: control: a machine without settings counts" ran_at google
     check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
     mv "$M1/installed" "$CASE/installed"
-    check "setup-git: a machine without a node of its own has nothing put over it" test ! -e "$M1/binds"
-    : >"$M1/system-node"
-    ask google
-    check "setup-git: the run's node is put over the machine's own for the jobs" grep -q "/node/bin/node $M1/system-node\$" "$M1/binds"
-    check "setup-git: and the machine's file is untouched" test ! -s "$M1/system-node"
+    check "setup-git: the run's programs are put over the system's folder for the jobs" grep -q "front:$M1/system-bin $M1/system-bin\$" "$M1/mounts"
+    check "setup-git: the run's node is among them" grep -qx node "$M1/front"
+    check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
+    check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
     check "setup-git: the tool list names python and python3 by themselves" grep -q ' python python3 rsync ' "$HERE/pr-check-offbox-keeper.sh"
-    rm -f "$M1/system-node"
-    check "setup-git: pre-commit is among the run's programs" grep -q '  ./bin/pre-commit$' "$CASE/installed"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do
         rm -rf "$M1/git-settings" "$M1/new-home" "$M1/ran" && mkdir -p "$M1/new-home/.config/git" && : >"$M1/git-settings" && : >"$M1/new-home/more" || exit 1
