@@ -1583,6 +1583,11 @@ ln -s "$m10k_dir/cfg/config-audit/backups" "$m10k_dir/many/b" || exit 1
 m10k_in "a pattern in the folder part that also reaches a protected folder" "$m10k_dir" "cat $m10k_dir/many/*/*.md" 2
 m10k_state="$m10k_dir/.himmel/state"
 m10k_folder "$m10k_state/jira-mirror/K" n
+m10k_folder "$m10k_dir/.ssh" n
+: > "$m10k_dir/.ssh/id.pub" || exit 1
+ln -s "$m10k_dir/.ssh" "$m10k_state/jira-mirror/L" || exit 1
+m10k_in "linked directory, private files" "$m10k_dir" "cat $m10k_state/jira-mirror/L/*.md" 2
+m10k_in "linked directory, public file" "$m10k_dir" "cat $m10k_state/jira-mirror/L/id.pub" 0
 m10k_folder "$m10k_state/jira-mirror-old" n
 m10k_folder "$m10k_dir/.himmel/secrets" n
 read -r m10k_rc _ _ m10k_path <<<"$(m10k_count "cat $m10k_state/jira-mirror/K/*.md")"

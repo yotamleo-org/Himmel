@@ -2,7 +2,7 @@
 # evidence: both copies of the command check use grep for three searches and name it when it ends with an error; their ordinary answers stay the same
 # verify: fix
 # not-shown: the four other changed searches, which the two suites cover
-# not-shown: macOS, which has its own runs (https://www.gnu.org/software/bash/), and a live Claude Code session
+# not-shown: macOS and a live Claude Code session (https://code.claude.com/docs/en/hooks)
 # mutate: scripts/hooks/block-destructive-commands.sh::deny "grep ended with code $rc while searching"
 set -u
 

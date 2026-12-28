@@ -263,7 +263,7 @@ _fp_plain_file() {
         d=$d/ c=$c/
         d=${d/\/.himmel\/state\/jira-mirror\///} c=${c/\/.himmel\/state\/jira-mirror\///}
         case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
-        case "$c" in *config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$c" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -390,7 +390,12 @@ g4_secret_path() {
         case "$c" in */config-audit|*/config-audit/backups|*/config-audit/backups/*|*/.himmel/secrets|*/.himmel/secrets/*) return 0 ;; esac
         case "$c" in */.himmel/peer-bridge|*/.himmel/peer-bridge/*|*/.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*) return 0 ;; esac
         case "$c" in */.himmel/cr-floor-key|*/.himmel/cr-floor-key/*) return 0 ;; esac
-        _tolower_ascii "$c"; floor_key_dir_path "$_TOLOWER_OUT" && return 0
+        _tolower_ascii "$c"
+        case "$_TOLOWER_OUT" in
+            */.ssh/*)
+                case "${_TOLOWER_OUT##*/}" in *.pub|known_hosts|known_hosts.old|config|authorized_keys) ;; *) return 0 ;; esac ;;
+        esac
+        floor_key_dir_path "$_TOLOWER_OUT" && return 0
         _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
         cloud_cred_path "$_TOLOWER_OUT" && return 0
     fi

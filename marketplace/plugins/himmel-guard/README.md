@@ -37,7 +37,8 @@ With no clone, declare the marketplace in `extraKnownMarketplaces` with a
 ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
 himmel has not run this form live).
 
-Needs `bash` and `jq` on the machine. A missing `jq` or a malformed payload
+Needs `bash`, `grep` and `jq` on the machine. The command guard refuses a call
+if a required search fails. A missing `jq` or a malformed payload
 fails closed (the call is denied). The docker guard also needs `shfmt`; without
 it, a command that names docker or podman is refused. The infrastructure guard
 needs `shfmt` to read a `$(...)` or backtick in a heredoc command; without it,
