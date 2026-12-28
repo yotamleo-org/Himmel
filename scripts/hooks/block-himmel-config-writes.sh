@@ -263,7 +263,7 @@ names_phase() {
     return 1
 }
 phase_by_parts() {
-    local t w before re1 re2 re3='(^|[;&|[:space:]])cd[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
+    local t w before re1 re2 IFS=$' \t\n' re3='(^|[;&|[:space:]])cd[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
     local removes='(^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$)'
     before='([^a-z0-9_./|-]|([^l]|[^e]l|[^m]el|[^m]mel|[^i]mmel|[^h]immel|[^/]himmel)/)'
     re1='^.*\.himmel(/|.*'"$before"')phase([^a-z0-9_-]|$)'
@@ -272,11 +272,13 @@ phase_by_parts() {
         case "$t" in *.himmel*) ;; *) continue ;; esac
         [[ "$t" =~ $re1 || "$t" =~ $re2 ]] && return 0
         set -f
-        for w in ${t//[;&|<>()]/ }; do
+        IFS=$' \t\n;&|<>()'
+        for w in $t; do
             case "$w" in *.himmel/*) w="${w##*.himmel/}"; w="${w%/}"
                 case "$w" in */*) ;; *[a-z]*) if glob_is_phase "$w"; then set +f; return 0; fi ;; esac ;;
             esac
         done
+        IFS=$' \t\n'
         set +f
         [[ "$t" =~ $re3 ]] || continue
         set -f
@@ -293,7 +295,8 @@ phase_above_glob() {
     local w part prev IFS=$' \t\n' re='\.[^/[:space:]]*[*?[{][^/[:space:]]*/'
     [[ "$1" =~ $re ]] || return 1
     set -f
-    for w in ${1//[;&|<>()=]/ }; do
+    IFS=$' \t\n;&|<>()='
+    for w in $1; do
         case "$w" in [~./\$]*) ;; *) continue ;; esac
         prev=""
         IFS=/
@@ -315,11 +318,10 @@ phase_reads_only() {
     local t u seg nl=$'\n' literal='<<|(^|[[:space:];&|()<>])#'
     case "$1" in *'`'*|*\$\(*|*\<\(*|*\\*) return 1 ;; esac
     case "$1" in *\'*|*\"*) if [[ "$1" =~ $literal ]]; then return 1; fi ;; esac
-    t=$(printf '%s' "${1//$nl/;}" | sed -E -e "s/'[^']*'|\"[^\"]*\"/q/g" -e 's@[0-9]*>&[0-9]@@g' -e 's@[0-9&]*> */dev/null@@g') || return 1
-    u=${1//[\"\']/}
+    t=$(printf '%s' "$1" | tr '\n' ';' | sed -E -e "s/'[^']*'|\"[^\"]*\"/q/g" -e 's@[0-9]*>&[0-9]@@g' -e 's@[0-9&]*> */dev/null@@g' -e "s/[;&|]/\\$nl/g") || return 1
+    u=$(printf '%s' "$1" | tr -d "\"'") || return 1
     case "$u" in *--output*|*-delete*|*-exec*|*-ok*|*-fprint*|*-fls*) return 1 ;; esac
     case "$t" in *'>'*) return 1 ;; esac
-    t="${t//[;&|]/$nl}"
     set -f
     while IFS= read -r seg; do
         # shellcheck disable=SC2086 # intentional word split, globbing off via set -f

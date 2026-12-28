@@ -161,9 +161,8 @@ want_flat "ends in a brace" 'x ${a}' 'x ${GU}'
 many='true'
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do many="$many"' ${x}'; done
 for _ in 1 2 3 4 5 6 7 8 9 10 11; do many="$many $many"; done
-printf '%s' "$many" >"$T/many"
 start=$SECONDS
-bash -c '. "$1" || exit 1; _gu_flatten_params "$(cat "$2")"; [ "${#GU_FLAT}" -gt "$(wc -c <"$2")" ]' _ "$HERE/lib/guard-unwrap.sh" "$T/many" \
+printf '%s' "$many" | bash -c '. "$1" || exit 1; s=$(cat); _gu_flatten_params "$s"; [ "${#GU_FLAT}" -gt "${#s}" ]' _ "$HERE/lib/guard-unwrap.sh" \
   || no "flatten many expansions: not flattened"
 if [ $((SECONDS - start)) -lt 15 ]; then ok; else no "flatten many expansions: took $((SECONDS - start))s"; fi
 
