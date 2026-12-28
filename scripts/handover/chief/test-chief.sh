@@ -2098,6 +2098,10 @@ doc_whole() { wc -c "$1" | awk '{ print $1 }'; }
 section_of() { awk -v h="## $2" '$0 == h { f = 1; next } f && /^## / { exit } f' "$1"; }
 seg_of() { printf '%s\n' "$1" | sed -n 's/^queue: //p' | tr '|' '\n' | grep -F -- "$2" | head -n 1 | sed 's/^ *//; s/ *$//'; }
 
+sample120() { printf 'See %s/next.md\n## Current direction\nWork\n## Queue\n%s/open.md\n' "$tmp" "$tmp" | doc_outside -; }
+check "120 the same document measures the same under a longer temporary root" \
+    "$(sample120)" "$(tmp="$tmp/longer-fixture-root" sample120)"
+
 out120="$(chief new --bucket b120)"
 docA120="$root/tester/b120/DEMO-nextleg-${today}A-chief.md"
 docB120="$root/tester/b120/DEMO-nextleg-${today}B-chief.md"
