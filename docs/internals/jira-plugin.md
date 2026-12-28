@@ -423,7 +423,7 @@ Sector check and no Sector field sent (a stray `--sector` on `create` warns and
 is ignored; `edit --sector` and `edit-batch` refuse). Set, the options come live
 from the field's contexts (`GET /field/<id>/context`, then `.../option`; cached
 five minutes), not from a list in code. `jira sector setup [--dry-run] [--yes]
-[--sectors "A,B,C"]` explains what a sector is, proposes a default nine, creates
+[--sectors "A,B,C"]` explains what a sector is, proposes your area list (nine defaults until you change it with `jira sector areas list|add|remove|rename`), creates
 the single-select field with its options, adds it to the default screen and
 prints the `jira.sectorField` config.json snippet (it never writes the file;
 config.json writes are operator-only); `--opt-out` prints the `none` snippet. With no
