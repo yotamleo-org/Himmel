@@ -375,8 +375,11 @@ chmod +x "$cg9247/gh"
 cg_row() {
     printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$(date -u -d "$4 ago" +%Y-%m-%dT%H:%M:%SZ)" "$5" > "$cg9247/$1.row"  # gnu-ok: Linux-only kit
 }
+cg_daily="$cg9247/home/.himmel/state/daily-suites.tsv"
+mkdir -p "${cg_daily%/*}"
 cg_seed() {
     rm -f "$cg9247"/*.row "$cg9247/calls" "$cg9247/cache"
+    touch "$cg_daily"
     cg_row ci.yml completed success '3 hours' 101
     cg_row ledger-drift.yml completed success '20 hours' 102
     cg_row fork-drift.yml completed success '5 hours' 103
@@ -385,7 +388,7 @@ cg_seed() {
     cg_row macos-cadence.yml completed failure '2 days' 106
     cg_row snyk-weekly.yml completed failure '3 days' 107
 }
-cg_tick() { CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" "$@" 2>/dev/null; }
+cg_tick() { HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" "$@" 2>/dev/null; }
 cadence_of() { sed -nE 's/.* cadence=([^ ]*).*/\1/p'; }
 cg_seed
 cg_line="$(cg_tick | cadence_of)"
@@ -415,8 +418,20 @@ same 'an unreadable gh reads cadence=?' "$(printf '%s\n' "$cg_bad" | cadence_of)
 contains 'a tick with gh unreadable still prints its line' "$cg_bad" 'TICK '
 printf '%s\n' '#!/bin/sh' 'echo "not a run row"' > "$cg9247/gh-junk"
 chmod +x "$cg9247/gh-junk"
+cg_seed
+contains 'a fresh daily result file carries no flag' "$(cg_tick | cadence_of)" ',daily-suites:written:0m:'
+not_contains 'a fresh daily result file is not MISSED' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" 'MISSED'
+touch -d '37 hours ago' "$cg_daily"
+contains 'a daily result file older than 36 hours reads MISSED' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" ':37h:'
+contains 'the old daily result file is flagged' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" ':MISSED'
+rm -f "$cg_daily" "$cg9247/cache"
+contains 'a missing daily result file reads MISSED' "$(cg_tick | cadence_of)" ',daily-suites:missing:?:1:MISSED'
 rm -f "$cg9247/cache"
-not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
+same 'the daily MISSED is told while gh cannot be read' "$(CG_FAIL=1 cg_tick | cadence_of)" 'daily-suites:missing:?:1:MISSED,?'
+contains 'the daily MISSED has a cause line' "$(HOME="$cg9247/home" bash "$HERE/ci-cadence.sh" cause daily-suites 1 MISSED)" 'the daily job has written no result file'
+touch "$cg_daily"
+rm -f "$cg9247/cache"
+not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
 rm -rf "$cg9247"
 
 sr="$W/station9247"
