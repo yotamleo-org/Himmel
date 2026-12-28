@@ -21,6 +21,11 @@ checks SQLite integrity, the schema, event history and durable tables against
 a replay of the full export. If the heads disagree, check for active writers
 and repeat the export before trying again.
 
+Once the work list has been cut over to the database, also keep a private copy
+of `chief-order.json` from the state directory with the recovery point. The
+database copy does not hold it. After a restore, put it back with mode `0600`
+before a rollback; without it every rollback is refused.
+
 For a later recovery point, save the new final event ID and hash independently
 after a successful export and zero-difference `rebuild`. A copy alone cannot
 recover later events. If the last known head is missing, keep writers stopped.

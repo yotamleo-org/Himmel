@@ -78,6 +78,17 @@ test("a broken file after rollback hides only the order until the file is repair
   expect(readDbFacts(env).rows).toEqual(before.rows);
 });
 
+test("a cutover that stopped before its source row hides only the order", () => {
+  const { env } = seed();
+  const before = readDbFacts(env);
+  writeFileSync(join(env.HIMMEL_STATE_DB_DIR, "chief-order.json"), "{}", { mode: 0o600 });
+  const facts = readDbFacts(env);
+  expect(facts.orderUnread).toBe(true);
+  expect(facts.tickets).toEqual(before.tickets);
+  expect(facts.prs).toEqual(before.prs);
+  expect(facts.holds).toEqual(before.holds);
+});
+
 test("the open work rows come with their owner, and a database without the rows table has none", () => {
   const f = readDbFacts(seed({ work: true }).env), of = (type: string) => f.rows.filter((r) => r.type === type).map((r) => [r.body.text, r.state]);
   expect(of("work")).toEqual([["Draw the month faster", "running"], ["Import events from a phone", "waiting"], ["Print the calendar", "open"], ["Mail the weekly report", "running"], ["Cheaper checks", "running"]]);

@@ -314,6 +314,14 @@ test('legacy non-line ownership stays in the body through claim and replay', () 
   assert.match(s.ok('rebuild', ledger), /zero differences/);
 });
 
+test('L5 an import of many lines carries one time, so no moment shows a part of it', () => {
+  const s = sandbox();
+  s.rowOk('line', { actor: 'chief-t', role: 'chief', data: Array.from({ length: 40 }, (_, i) => ({ what: `thing ${i}`, place: 'front', owner: 'lead', why: 'import' })) });
+  const log = JSON.parse(s.ok('row', 'log', JSON.stringify({ type: 'line' })));
+  assert.equal(log.length, 40);
+  assert.equal(new Set(log.map((w) => w.ts)).size, 1);
+});
+
 test('L4 lines export and rebuild with zero differences', () => {
   const s = sandbox();
   const a = s.rowOk('line', line({ what: 'one', place: 'front', owner: 'lead', tickets: 'PROJ-1,PROJ-2' })).id;

@@ -25,7 +25,7 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
   try {
     order = root && pilotLines(db, root, onFile);
   } catch (e) {
-    if (!db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state='file'").all().length) throw e;
+    if (db.prepare("SELECT 1 FROM rows WHERE type='chieforder' AND state<>'file'").all().length) throw e;
     order = [];
   }
   if (!order) return { rows };

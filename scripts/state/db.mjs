@@ -685,7 +685,6 @@ export function writeLine(db, { actor, role, id, back, data: input = {} }, { che
     if (rank !== undefined) index = Math.min(Number(rank) - 1, index);
     else if (old?.place === to) index = at;
     order[to].splice(index, 0, target);
-    const ts = now();
     const next = new Map();
     for (const p of PLACES) order[p].forEach((k, i) => next.set(k, { ...lines.get(k), place: p, rank: i + 1 }));
     Object.assign(next.get(target), fields, fields.sentence === undefined || fields.sentence === old?.sentence ? {} : { sentence_at: ts });
@@ -699,16 +698,17 @@ export function writeLine(db, { actor, role, id, back, data: input = {} }, { che
       const { place: state, ...rest } = view(l);
       const body = before ? { id: k, prev: before.event_id, state, data: rest, log } : { id: k, type: 'line', state, data: rest, log };
       const kind = before ? 'row.set' : 'row.open';
-      const r = tx.append({ ...who, kind, subject: k, body, source_key: rowKey(before ? body : { id: k, prev: 0, state: 'open' }) });
+      const r = tx.append({ ...who, ts, kind, subject: k, body, source_key: rowKey(before ? body : { id: k, prev: 0, state: 'open' }) });
       if (r.duplicate) throw new StateDbError('row-conflict', `line ${k} already had this change`);
       if (k === changed[0][0]) scan(check, tx, r.id);
     }
     const mine = next.get(target);
     return { id: target, place: mine.place, rank: mine.rank, event_id: write };
   };
-  let out;
+  let out, ts;
   transact(db, (tx) => {
     if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) throw new StateDbError('rows-not-ready', 'rows need schema 2; send it as a message');
+    ts = now();
     const source = tx.get("SELECT state FROM rows WHERE type='chieforder'");
     const file = tx.get("SELECT file FROM pragma_database_list WHERE name='main'").file;
     if (!source && file && fs.existsSync(path.join(path.dirname(file), 'chief-order.json'))) throw new StateDbError('row-conflict', 'unfinished cutover or missing order source');
