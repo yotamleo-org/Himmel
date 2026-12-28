@@ -22,7 +22,7 @@
     },
     "codex": {
       "emit": true,
-      "version": "0.178.0",
+      "version": "0.180.0",
       "sweepModel": "gpt-6-luna",
       "lane": "codex-t3",
       "wiringFiles": [

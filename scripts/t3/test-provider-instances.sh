@@ -52,22 +52,31 @@ cat > "$T/codex-stub.sh" <<'STUB'
 [ -z "${CSTUB_LOG:-}" ] || echo "$*" >> "$CSTUB_LOG"
 case "$1" in
   --apply) [ -z "${CSTUB_APPLY_RC:-}" ] || { echo "apply-broke" >&2; exit "$CSTUB_APPLY_RC"; }
-    [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/$3/fresh"; echo "WROTE $CSTUB_ROOT/$3"; exit 0 ;;
+    [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/fresh"; echo "WROTE $CSTUB_ROOT"; exit 0 ;;
   --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
   --check)
+    if [ "$#" = 1 ]; then
+      if [ -n "${CSTUB_EXTRA:-}" ] && [ ! -e "$CSTUB_ROOT/fresh" ]; then
+        echo "NOT OK codex_design; installed; shared skill folder or config block differs"
+        exit 1
+      fi
+      exit 0
+    fi
     if [ "$3" = "${CSTUB_BAD:-}" ]; then echo "bad-$3" >&2; exit 2; fi
     if [ -n "${CSTUB_STALE:-}" ]; then
-      [ -e "$CSTUB_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }
-      echo "NOT OK codex_$3; skill a differs"; exit 1
+      [ -e "$CSTUB_ROOT/fresh" ] && { echo "OK codex_$3"; exit 0; }
+      if [ -d "$CSTUB_ROOT" ]; then echo "NOT OK codex_$3; installed; skill a differs"
+      else echo "NOT OK codex_$3; shared skill folder missing"; fi
+      exit 1
     fi
     if [ -n "${CSTUB_ERR:-}" ]; then echo "$CSTUB_ERR" >&2; fi
     if [ "${CSTUB_OUT+set}" = set ]; then printf '%s' "$CSTUB_OUT"; [ -z "$CSTUB_OUT" ] || echo
     elif [ "${CSTUB_RC:-0}" = 0 ]; then echo "OK codex_$3"
-    else echo "NOT OK codex_$3; home missing"; fi
+    else echo "NOT OK codex_$3; shared skill folder missing"; fi
     exit "${CSTUB_RC:-0}" ;;
   --instance)
     [ -z "${CSTUB_INST_RC:-}" ] || exit "$CSTUB_INST_RC"
-    printf '{"homePath":"%s/%s","launchArgs":"-c x=1"}\n' "${CSTUB_ROOT:-/h/.himmel/codex-profiles}" "$2"; exit 0 ;;
+    echo '{"launchArgs":"-c x=1"}'; exit 0 ;;
   --purposes) [ -n "${CSTUB_PURPOSES_RC:-}" ] && exit "$CSTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${CSTUB_PURPOSES:-$e}"; exit 0 ;;
 esac
 exit 2
@@ -1061,9 +1070,24 @@ fresh_as
 out="$(codex_run CSTUB_LIST=design)"; rc=$?
 expect_eq "CX1 an OK codex profile: rc 0" "$rc" 0
 expect_eq "CX1 codex_design is added with the codex driver" "$(jq -c '.providerInstances.codex_design | {driver, enabled, displayName}' "$AS")" '{"driver":"codex","enabled":true,"displayName":"Codex (design)"}'
-expect_eq "CX1 its config is the profile's homePath and launchArgs" "$(jq -c '.providerInstances.codex_design.config' "$AS")" '{"homePath":"/h/.himmel/codex-profiles/design","launchArgs":"-c x=1"}'
 expect_eq "CX1 the built-in codex gets no entry" "$(jq -r '.providerInstances | has("codex")' "$AS")" false
 expect_ok "CX1 codex_design is on the narrow list" grep -qx codex_design <<<"$out"
+expect_eq "CX1 a shared Codex instance carries only launchArgs" "$(jq -c '.providerInstances.codex_design.config' "$AS")" '{"launchArgs":"-c x=1"}'
+expect_eq "CX1 worker mark comes from the Codex id" "$(env_of "$AS" codex_design HIMMEL_CONSOLE_LEG)" t3
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","enabled":false,"config":{"launchArgs":"-c old=1","binaryPath":"/custom"}}}}'
+expect_ok "CX1 refreshes an existing shared instance" codex_run CSTUB_LIST=design
+expect_eq "CX1 refresh keeps the toggle and other config" "$(jq -c '.providerInstances.codex_design | {enabled,config}' "$AS")" '{"enabled":false,"config":{"launchArgs":"-c x=1","binaryPath":"/custom"}}'
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--sandbox read-only"}}}}'
+expect_ok "CX1 apply with operator sandbox" codex_run CSTUB_LIST=design
+expect_ok "CX1 a role refresh retains the read-only sandbox" grep -Fq -- "--sandbox read-only" <<<"$(launch_args "$AS" codex_design)"
+expect_eq "CX1 a protected role still gets fresh launch arguments" "$(launch_args "$AS" codex_design)" "-c x=1 --sandbox read-only"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--ask-for-approval on-request -c old=1"}}}}'
+expect_ok "CX1 apply with operator approval policy" codex_run CSTUB_LIST=design
+expect_ok "CX1 second apply with operator approval policy" codex_run CSTUB_LIST=design
+expect_eq "CX1 operator approval is kept exactly once" "$(launch_args "$AS" codex_design)" "-c x=1 --ask-for-approval on-request"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"-sread-only -aon-request --model local"}}}}'
+expect_ok "CX1 apply with joined options" codex_run CSTUB_LIST=design
+expect_eq "CX1 joined sandbox and approval options and model stay" "$(launch_args "$AS" codex_design)" "-c x=1 -sread-only -aon-request --model local"
 fresh_as
 out="$(codex_run CSTUB_LIST="design creative")"; rc=$?
 expect_eq "CX2 two profiles are both added" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
@@ -1071,13 +1095,21 @@ fresh_as
 out="$(codex_run CSTUB_LIST=design CSTUB_RC=1)"; rc=$?
 expect_eq "CX3 a NOT OK check: rc 0" "$rc" 0
 expect_eq "CX3 a NOT OK check adds nothing" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
-expect_ok "CX3 stderr says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
-fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","enabled":true,"config":{"homePath":"/mine"}}}}'
+expect_ok "CX3 stderr says how to apply" grep -q "codex-profiles.sh --apply" <<<"$out"
+legacy_config='{"homePath":"/mine","shadowHomePath":"/shadow","launchArgs":"-c model=fixture","extra":{"value":true}}'
+legacy_settings='{"providerInstances":{"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":'"$legacy_config"'}}}'
+fresh_as "$legacy_settings"
 out="$(codex_run CSTUB_LIST=design CSTUB_RC=1)"
-expect_ok "CX3 a stale existing instance is named" grep -q "codex_design: home is stale" <<<"$out"
+expect_ok "CX3 a legacy instance is named" grep -q "codex_design.*old form" <<<"$out"
 expect_eq "CX3 and kept" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
-out="$(codex_run CSTUB_LIST=design CSTUB_RC=0)"
-expect_eq "CX4 an existing codex_design is never edited, even when OK" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+fresh_as "$legacy_settings"
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=0 'CSTUB_PURPOSES={"design":"UI review"}')"
+expect_eq "CX4 the home of an existing codex_design stays, even when OK" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+expect_eq "CX4 the legacy config stays" "$(jq -c '.providerInstances.codex_design.config' "$AS")" "$legacy_config"
+expect_eq "CX4 the legacy worker gets its mark" "$(env_of "$AS" codex_design HIMMEL_CONSOLE_LEG)" t3
+expect_eq "CX4 the legacy worker gets its TMPDIR" "$(env_of "$AS" codex_design TMPDIR)" "$TD/session.t3-codex_design"
+expect_eq "CX4 the legacy worker gets its label" "$(jq -r '.providerInstances.codex_design.displayName' "$AS")" 'Codex (design — UI review)'
+expect_ok "CX4 the legacy Codex entry is reported" grep -q 'codex_design.*old form' <<<"$out"
 fresh_as
 codex_run CSTUB_LIST=design CSTUB_RC=2 CSTUB_ERR=boom >/dev/null; rc=$?
 expect_eq "CX5 a check that ends rc 2: rc 2" "$rc" 2
@@ -1134,37 +1166,43 @@ applies() { grep -c '^--apply' "$CL" 2>/dev/null | tr -d ' '; }
 stale_homes
 out="$(stale_run)"; rc=$?
 expect_eq "CXR1 stale installed homes on --apply: rc 0" "$rc" 0
-expect_eq "CXR1 each home is refreshed once, by profile" "$(grep '^--apply' "$CL" | sort | tr '\n' ' ')" "--apply --profile creative --apply --profile design "
+expect_eq "CXR1 the shared skills are refreshed once" "$(grep '^--apply' "$CL" | sort | tr '\n' ' ')" "--apply "
 expect_eq "CXR1 and re-checked after the refresh" "$(grep -c '^--check --profile design' "$CL" | tr -d ' ')" 2
-expect_ok "CXR1 the refresh is named" grep -q "codex_design: home refreshed" <<<"$out"
-expect_fail "CXR1 no stale warning is left" grep -q "home is stale" <<<"$out"
+expect_ok "CXR1 the refresh is named" grep -q "refreshed shared Codex role skills" <<<"$out"
+expect_fail "CXR1 no stale warning is left" grep -q "role skills are still stale after refresh" <<<"$out"
 expect_eq "CXR1 the converged homes get their instances" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
 stale_homes; cp "$AS" "$T/cx.orig"
 out="$(env T3_PI_PROFILES=alpha PI_STUB=2 CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" bash "$GEN" --dry-run --settings-file "$AS" 2>&1)"; rc=$?
 expect_eq "CXR2 --dry-run: rc 0" "$rc" 0
 expect_eq "CXR2 --dry-run never applies a home" "$(applies)" 0
-expect_fail "CXR2 and touches no home" test -e "$CR/design/fresh"
+expect_fail "CXR2 and touches no home" test -e "$CR/fresh"
 expect_ok "CXR2 and settings are untouched" cmp -s "$AS" "$T/cx.orig"
-expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
-stale_homes; rm -rf "$CR/creative"
+expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply" <<<"$out"
+stale_homes
+out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1)"
+expect_eq "a retired skill alone triggers a shared refresh" "$(applies)" 1
+stale_homes
+out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1 CSTUB_APPLY_RC=2)"
+expect_ok "a failed shared refresh reaches the updater even when each role matches" grep -q 'role skills are still stale after refresh' <<<"$out"
+stale_homes; rm -rf "$CR"
 out="$(stale_run)"
-expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 1
-expect_ok "CXR3 and keeps the not-ready line" grep -q "codex_creative skipped, home not ready" <<<"$out"
+expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 0
+expect_ok "CXR3 and keeps the not-ready line" grep -q "codex_creative skipped.*shared skill folder missing" <<<"$out"
 stale_homes
 out="$(stale_run CSTUB_STUCK=1)"; rc=$?
 expect_eq "CXR4 a home still NOT OK after the refresh: rc 0" "$rc" 0
-expect_ok "CXR4 it is named as still stale, with the reason" grep -q "codex_design: home is still stale after refresh.*skill a differs" <<<"$out"
+expect_ok "CXR4 it is named as still stale, with the reason" grep -q "codex_design: role skills are still stale after refresh.*skill a differs" <<<"$out"
 expect_eq "CXR4 and gets no instance" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
 stale_homes
 out="$(stale_run CSTUB_APPLY_RC=2)"; rc=$?
 expect_eq "CXR5 a failing refresh: rc 0" "$rc" 0
 expect_ok "CXR5 its error is shown" grep -q "apply-broke" <<<"$out"
-expect_ok "CXR5 it is named as still stale" grep -q "codex_design: home is still stale after refresh" <<<"$out"
+expect_ok "CXR5 it is named as still stale" grep -q "codex_design: role skills are still stale after refresh" <<<"$out"
 for ch in "$HOME/.t3/userdata/providers/codex/codex_design/shadow" "$CR/design"; do
     stale_homes
     out="$(stale_run CODEX_HOME="$ch" T3CODE_HOME="$HOME/.t3")"
     expect_eq "CXR6 CODEX_HOME=${ch#"$T/"}: no refresh from a Codex thread's own home" "$(applies)" 0
-    expect_ok "CXR6 it says how to apply" grep -q "codex_design: home is stale, run:" <<<"$out"
+    expect_ok "CXR6 it says how to apply" grep -q "codex_design skipped.*run:" <<<"$out"
 done
 
 stale_homes
@@ -1178,6 +1216,35 @@ expect_ok "CXR8 it names the lookup" grep -q "codex_design: --instance failed" <
 stale_homes; rm -f "$T/cx-link"; ln -s "$CR" "$T/cx-link"
 out="$(stale_run CSTUB_ROOT="$T/cx-link" CODEX_HOME="$(cd "$CR/design" && pwd -P)")"
 expect_eq "CXR9 a symlinked profile root still guards the thread's physical home" "$(applies)" 0
+
+mkdir -p "$T/codex-input/a" "$T/codex-input/b"
+printf -- '---\nname: retired-skill\ndescription: Optional skill.\n---\n' > "$T/codex-input/b/SKILL.md"
+printf -- '---\nname: proof-skill\ndescription: Fixture skill.\n---\n' > "$T/codex-input/a/SKILL.md"
+CXREPO="$T/cxrepo"; CXHOME="$T/cx-home"
+mkdir -p "$CXHOME"
+mk_repo "$CXREPO" || { bad "cannot build the Codex fixture checkout"; exit 1; }
+printf '%s\n' '{"profiles":{"design":{"fromAgy":"design"}}}' > "$CXREPO/scripts/codex/codex-profiles.json"
+printf 'case "$1" in --purposes) echo "{}" ;; --resolve) for f in "%s"/*; do dirname "$f" | tr "\\n" "\\t"; basename "$f"; done ;; esac\n' "$T/codex-input" > "$CXREPO/scripts/t3/antigravity-profiles.sh"
+cp "$T/resolver2.sh" "$CXREPO/scripts/lanes/profile-settings.sh"
+commit_repo "$CXREPO" || { bad "cannot commit the Codex fixture checkout"; exit 1; }
+cx_write() { env HOME="$CXHOME" CODEX_HOME="$CXHOME/.codex" bash "$CXREPO/scripts/t3/provider-instances.sh" --apply --settings-file "$AS" --only codex_design; }
+CXSKILL="$CXHOME/.codex/skills/himmel-roles/a/SKILL.md"
+fresh_as
+expect_ok "CX-real provider leaves an uninstalled home alone" cx_write
+expect_fail "CX-real no Codex home is created" test -e "$CXHOME/.codex"
+expect_ok "CX-real apply runs the installer" env HOME="$CXHOME" CODEX_HOME="$CXHOME/.codex" bash "$CXREPO/scripts/codex/codex-profiles.sh" --apply
+printf 'stale edit\n' >> "$CXSKILL"
+expect_ok "CX-real provider refreshes the installed skill" cx_write
+expect_ok "CX-real the copied skill matches its source" cmp -s "$T/codex-input/a/SKILL.md" "$CXSKILL"
+expect_ok "CX-real entry activates the installed copy by path without a home" jq -e '
+    .providerInstances.codex_design.config | keys == ["launchArgs"] and (.launchArgs | contains("/skills/himmel-roles/a/SKILL.md\",enabled=true"))
+' "$AS"
+
+expect_ok "CX-real the optional skill was installed" test -d "$CXHOME/.codex/skills/himmel-roles/b"
+mv "$T/codex-input/b" "$T/retired-input"
+expect_ok "CX-real a refresh after a skill is retired" cx_write
+expect_fail "CX-real the retired directory is gone" test -e "$CXHOME/.codex/skills/himmel-roles/b"
+expect_fail "CX-real the retired path is gone from config" grep -Fq '/himmel-roles/b/' "$CXHOME/.codex/config.toml"
 
 only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha PI_STUB=1 "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
 pi_keys() { jq -c '.providerInstances | keys' "$AS"; }
@@ -1237,7 +1304,7 @@ expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" c
 expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 
-STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"homePath":"/mine"}}}}'
+STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"binaryPath":"/mine"}}}}'
 fresh_as "$STALE"
 real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 refresh of stale labels: rc 0" "$rc" 0
@@ -1245,7 +1312,7 @@ expect_eq "P7 a stale purpose label is refreshed" "$(name_of "$AS" claudeAgent_d
 expect_eq "P7 a bare claude label is refreshed" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
 expect_eq "P7 a bare antigravity label is refreshed" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 a bare codex label is refreshed" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
-expect_eq "P7 the refresh keeps the codex config" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+expect_eq "P7 the refresh keeps the codex binary path" "$(jq -r '.providerInstances.codex_design.config.binaryPath' "$AS")" /mine
 cp "$AS" "$T/p7.after1"
 real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null
 expect_ok "P7 a second apply is byte-identical" cmp -s "$AS" "$T/p7.after1"
@@ -1612,7 +1679,11 @@ wx_applies() { grep -c '^--apply' "$T/wx-calls" 2>/dev/null | tr -d ' '; }
 w_fresh working; t3_start || bad "Wx owner lock"
 wx_run working@codex_design
 expect_eq "Wx a working session of the profile: its home is not refreshed" "$(wx_applies)" 0
-w_says "Wx" "codex_design: the home refresh waits, because a session of it works"
+w_says "Wx" "codex_design: the role skills refresh waits, because a session uses the shared Codex home"
+wx_run working@codex_creative
+expect_eq "Wx another Codex role also holds the shared skills" "$(wx_applies)" 0
+wx_run working@codex
+expect_eq "Wx plain Codex also holds the shared skills" "$(wx_applies)" 0
 wx_run working@claudeAgent
 expect_eq "Wx control: a working Claude session does not stop the refresh" "$(wx_applies)" 1
 
@@ -1621,10 +1692,14 @@ wy_busy() {
     ( eval "$(sed -n '/^codex_home_busy() {/,/^}/p' "$SGEN")"
       eval 'read_working() { UNREAD=""; BUSY="{\"working\":1,\"unnamed\":0,\"instances\":{\"mine\":1}}"; }'
       eval 'FILE="$1"'
-      if codex_home_busy design "$wy/home"; then echo busy; else echo idle; fi )
+      if codex_home_busy "$wy/home"; then echo busy; else echo idle; fi )
 }
 wy_home() { jq -cn --arg h "$1" '{providerInstances:{mine:{driver:"codex",config:{homePath:$h}}}}' > "$wy/settings.json"; wy_busy "$wy/settings.json"; }
 expect_eq "Wy settings that cannot be read while asking count as busy" "$(wy_busy "$wy/absent.json")" busy
+printf '%s\n' '{"providerInstances":{"mine":{"driver":"codex"}}}' > "$wy/settings.json"
+expect_eq "Wy a custom Codex instance with no separate home shares the skills" "$(wy_busy "$wy/settings.json")" busy
+printf '%s\n' '{"providerInstances":{"mine":{"driver":"other"}}}' > "$wy/settings.json"
+expect_eq "Wy a known different provider does not hold Codex" "$(wy_busy "$wy/settings.json")" idle
 expect_eq "Wy the same home written through a link" "$(wy_home "$wy/link")" busy
 expect_eq "Wy the same home written with a closing slash" "$(wy_home "$wy/home/")" busy
 expect_eq "Wy control: another home" "$(wy_home "$wy/other")" idle

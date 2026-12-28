@@ -67,7 +67,8 @@ test_adopt_merge_gate() (
       scripts/lib/timeout-bin.sh scripts/lib/handover-path.sh scripts/lib/load-dotenv.sh \
       scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh \
       scripts/lib/forge-bitbucket.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
-      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json; do
+      scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json \
+      scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs; do
     [ -f "$target/$f" ] || fail "core/project did not copy $f"
     cmp -s "$repo_root/$f" "$target/$f" || fail "adopted trust dependency differs: $f"
   done
@@ -235,9 +236,9 @@ STUB
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1
   jq -se '[.[] | select(.kind == "json-elem" and .unit == "/hooks/PreToolUse" and .op == "insert")] | length == 4 and all(.[]; .container_created == true)' "$ledger/provenance.jsonl" >/dev/null \
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
-  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 122' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected 120 portable file rows plus the trust policy and Claude-only overlay seeds"
-  echo "ok: all four hooks record fresh-container ownership for uninstall; all 122 file rows recorded"
+  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 124' "$ledger/provenance.jsonl" >/dev/null \
+    || fail "expected 122 portable file rows plus the trust policy and Claude-only overlay seeds"
+  echo "ok: all four hooks record fresh-container ownership for uninstall; all 124 file rows recorded"
 )
 
 mkdir -p "$work/merge-gate-foreign-worktree"

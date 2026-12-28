@@ -188,7 +188,15 @@ check_metadata() {
                 elif $e.key == "recommendation" then (["CLOSE","KEEP","unknown"] | index($e.value)) != null
                 elif $e.key == "binding" then (["matched","unknown","mismatch"] | index($e.value)) != null
                 elif (["evidence_hash","requirements_digest","original_requirements_digest","decision_hash"] | index($e.key)) then ($e.value | type == "string" and test("^[0-9a-f]{64}$"))
-                else false end))' >/dev/null 2>&1 || { echo "owe: refused metadata field or value" >&2; exit 2; }
+                elif $e.key == "ticket" then ($e.value | type == "string" and test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$"))
+                elif $e.key == "head" then ($e.value |
+                  if type == "string" then test("^[0-9a-f]{7,40}$")
+                  else type == "object" and keys == ["path","sha256"] and (.path | type == "string" and test("^/"))
+                    and (.sha256 | type == "string" and test("^[0-9a-f]{64}$")) end)
+                elif $e.key == "waits_for" then ($e.value | type == "string" and test("^(merged:[A-Z][A-Z0-9]*-[0-9]+|(ended|word):[^[:space:]]+)$"))
+                elif $e.key == "taker" then ($e.value | type == "string" and test("^$|^(thread|mcp):[^[:space:]]+$|^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))
+                else false end)
+                and ([has("ticket","head","waits_for","taker")] | (any | not) or (all and $kind == "step")))' >/dev/null 2>&1 || { echo "owe: refused metadata field or value" >&2; exit 2; }
 }
 check_op_route() {
     local route_ops actor field line words i k cand after cfg ops enable cfgv op

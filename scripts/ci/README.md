@@ -114,6 +114,21 @@ graduation is a bug to track, not a permanent skip.
 
 ---
 
+## Each test file starts once per run, except the listed ones
+
+`ci.yml` has jobs that run JS test files themselves. It sets
+`HIMMEL_JS_JOBS_RUN=1`, and then the shell shards skip the suites listed in
+`run-by-js-job.txt`, which only start such a file. A suite that checks more than
+that stays, and leaves the one start out on the same setting. Without the
+setting (a test machine, your machine, the macOS run) everything runs as before.
+
+`check-double-start.py`, a step of the `lint` job, fails when one run would
+start a test file twice and names every starter, or when a suite leaves out a
+start that no job runs on every event. A wanted second start is a row of
+`double-start-allow.txt` with its reason.
+
+---
+
 ## SUITE_REQUIRE_TOOL — capability-conditional suites
 
 A suite whose only blocker is a host TOOL (not a VM, not credentials) belongs
@@ -190,7 +205,7 @@ row in `scripts/ci/suite-tiers.tsv`. The two suites with a `.` row in
 | `scripts/handover/test-workflow-chain-e2e.sh` | `flow`, `.` row | ticket to merge |
 | `scripts/testing/test-flow-commit-push.sh` | `flow`, `.` row | commit and push checks |
 | `scripts/config-ui/tests/test-status-page-flow.sh` | `flow` | the Status page server's answers from a state folder |
-| `scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh` | `local` | install, doctor and uninstall chained |
+| `scripts/test-adopt-sequences.sh` and its parts `-b` and `-d` to `-l` | `local` | install, doctor and uninstall chained |
 | `scripts/test-adopt-sequences-c.sh` | `local` | install against the Claude Code version floor |
 | `scripts/test-adopt-hooks-gates.sh` | `local` | commit and push through the hooks `adopt.sh` installs |
 | `scripts/hooks/test-check-commit-msg-precommit.sh` | `pr` | commit-message check through `pre-commit` |

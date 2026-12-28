@@ -227,6 +227,16 @@ It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaw
 
 It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2. A committed driver runs from its copy in the HEAD clone; an uncommitted or untracked driver file runs in the live checkout.
 
+### A merged driver moves into its path
+
+A driver proves a claim for an open pull request. After merge, check which cases the end-to-end suite covers before retiring the driver. Each row in `scripts/ci/path-faults.tsv` names a path, its suite, the line to blank and the expected failure text.
+
+- Add the driver's `# mutate:` line as a row and verify that the suite detects the fault. Keep the driver until its other cases and controls also have coverage.
+- A new change adds its step to a path instead of keeping a driver, wherever a path already runs the changed file.
+- A driver whose claim no path runs stays.
+
+This changes nothing before the merge: an open pull request still records its own driver, and the check that asks for a proof is the same.
+
 ### The E2E-first driver bar
 
 A driver proves a claim by running the real thing end to end: the real script on a fixture, the real suite, the real CLI. A driver that stubs the unit under test and asserts on the stub proves nothing, because it holds whatever the code does. Stub only what the sandbox cannot reach (network, credentials, a live service) and name that in `# not-shown:`.
