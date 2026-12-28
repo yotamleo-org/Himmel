@@ -567,10 +567,9 @@
     "worker-impl": {
       "purpose": "Code builds, bugfixes & test suites",
       "gateAllow": true,
-      "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "Lever 1, audited (2026-10-20, 1376 worker sessions over 14 days). A headed worker re-pays its whole fixed context on every API call of a session that runs for hours, so its budget is the legacy worker target (35000), not the lane-worker default (45000); the calibration audit retains this unmet target because the merged PR bodies cannot attribute three workers to this profile. Do NOT \"dedupe\" this into lane-impl: a lane worker and a headed worker are different callers, and headed-arm-worker.sh --profile names this one. Plugins = the floor (handover, himmel-ops: its hooks are guards, its skills are used; qmd) plus base's lean-skills (minerva's stages name its skills). nativeDrop turns lean-skills off on the native lane only: native workers invoked it 4 times in 7 days, the since-retired claudex lane made 284 of its 534 Skill calls to it, and worker-docs (where spec workers launch) keeps it on every lane. The i-have-adhd plugin is dropped from every profile and from the marketplace; the chief carries himmel's own reply-style brief instead. role-requires.mjs names himmel-ops for the worker family: a role with no required plugin gets no skillOverrides and lists 7.4k more first-turn tokens. mcpServers: --strict-mcp-config strips every MCP server not named here, plugin-bundled ones included; qmd is the one MCP server workers call (10 of 1376 sessions). context7 is left out: a worker fetching library docs uses the ctx7 CLI (the find-docs skill) through Bash, which needs no MCP server. MEASURED: dropping the user-level servers saved only 2.5k of first-turn context (73.0k to 70.5k); most of the floor is built-in tool schemas and skill/agent listings. Sibling profile worker-upstream was DROPPED: /drift-fix, /fork-resync and /upstream-file are repo-local .claude/commands/*.md, so it would be a second name for this manifest. worker-docs is back: it is the 200000 docs loop with no guard. An A/B arm needs the plain 200000 ceiling, so on a Sonnet 5.5 launch it runs here, never on worker-impl or worker-eval.",
+      "_comment": "Lever 1, audited (2026-10-20, 1376 worker sessions over 14 days). A headed worker re-pays its whole fixed context on every API call of a session that runs for hours, so its budget is the legacy worker target (35000), not the lane-worker default (45000); the calibration audit retains this unmet target because the merged PR bodies cannot attribute three workers to this profile. Do NOT \"dedupe\" this into lane-impl: a lane worker and a headed worker are different callers, and headed-arm-worker.sh --profile names this one. Plugins = the floor (handover, himmel-ops: its hooks are guards, its skills are used; qmd) plus base's lean-skills (minerva's stages name its skills). No nativeDrop (decision 2923): a builder keeps lean-skills on every lane for the test-first and debugging skills. The i-have-adhd plugin is dropped from every profile and from the marketplace; the chief carries himmel's own reply-style brief instead. role-requires.mjs names himmel-ops for the worker family: a role with no required plugin gets no skillOverrides and lists 7.4k more first-turn tokens. mcpServers: --strict-mcp-config strips every MCP server not named here, plugin-bundled ones included; qmd is the one MCP server workers call (10 of 1376 sessions). context7 is left out: a worker fetching library docs uses the ctx7 CLI (the find-docs skill) through Bash, which needs no MCP server. MEASURED: dropping the user-level servers saved only 2.5k of first-turn context (73.0k to 70.5k); most of the floor is built-in tool schemas and skill/agent listings. Sibling profile worker-upstream was DROPPED: /drift-fix, /fork-resync and /upstream-file are repo-local .claude/commands/*.md, so it would be a second name for this manifest. worker-docs is back: it is the 200000 docs loop with no guard. An A/B arm needs the plain 200000 ceiling, so on a Sonnet 5.5 launch it runs here, never on worker-impl or worker-eval.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
@@ -590,7 +589,6 @@
     "maintainer-hooks": {
       "purpose": "maintainer-hooks, operator only",
       "gateAllow": true,
-      "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
       "_comment": "worker-impl for a hook-fixing worker. Same fields as worker-impl; the one difference is the settings env the resolver writes for this name on the native lane only (MAINTAINER_ENV in plugin-profiles.mjs): the hook-edit marker and the hook-integrity bypass, so the session running on that file needs no bypass-queue request. The env is never written by hand here, and the name cannot be composed in a profile list. profile-settings.sh refuses it unless the operator passes --allow-maintainer outside a Claude session, so a doc's profile line cannot relaunch it and only provider-instances.sh --maintainer-hooks gives T3 an instance of it. Any process that can run the resolver on this name or start claude on its settings file still gets the grant.",
@@ -612,7 +610,7 @@
       "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "worker-impl for eval workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: eval runs an 850000 ceiling plus compaction on Sonnet. Same plugins, drops and MCP servers as worker-impl; see its _comment.",
+      "_comment": "worker-impl for eval workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: eval runs an 850000 ceiling plus compaction on Sonnet. Same plugins and MCP servers as worker-impl, but lean-skills stays off on the native lane so eval arms keep their baseline; see its _comment.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
@@ -630,7 +628,7 @@
       "gateAllow": true,
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
-      "_comment": "worker-impl for docs workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: docs stays at the 200000 loop on every model. Same plugins, drops and MCP servers as worker-impl except nativeDrop: worker-docs keeps lean-skills on every lane, because spec and design workers launch on it; see worker-impl's _comment.",
+      "_comment": "worker-impl for docs workers, so the operator's per-profile context ruling (2026-10-30) has a name to attach to: docs stays at the 200000 loop on every model. Same plugins and MCP servers as worker-impl; see worker-impl's _comment.",
       "enable": [],
       "mcpServers": ["qmd", "himmel-bus"],
       "contextBudget": 55000,
@@ -643,7 +641,6 @@
     "worker-bus": {
       "purpose": "Himmel-bus integration builds",
       "gateAllow": true,
-      "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
       "_comment": "The first profile on the himmel-bus MCP server; a later change put every headed worker profile on it, so this is now the same manifest as worker-impl, kept as a name existing briefs pass. himmel-bus in mcpServers is what makes headed-arm-worker.sh register the worker on the bus and bind its claude pid. A later change adds the himmel-bus tool allow entries via mcpAllow.",
@@ -660,7 +657,6 @@
     "worker-vm": {
       "purpose": "Test-VM & infrastructure verification builds",
       "gateAllow": true,
-      "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
       "vmLaunch": true,
@@ -677,7 +673,6 @@
     "worker-e2e": {
       "purpose": "Headless browser & E2E verification builds",
       "gateAllow": true,
-      "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
       "_comment": "Headed e2e worker: worker-impl plus ONE Playwright MCP server, so a worker can drive a browser (the himmelctl config-UI checklist). The server comes from mcpCatalog.playwright (pinned @playwright/mcp, npm registry only, never @latest) and rides --mcp-config under --strict-mcp-config; the playwright@claude-plugins-official plugin is deliberately NOT enabled, because it ships nothing but that same MCP server (no skills, commands or agents) and under strict mode its copy is stripped anyway, so enabling it would add nothing or a second server. Tools therefore appear as mcp__playwright__*, not mcp__plugin_playwright_playwright__*. Context cost: the playwright tool schemas add an estimated 3-5k first-turn tokens over worker-impl (code-ui's own estimate, unmeasured here), hence the 40000 budget vs worker-impl's 35000. Use it only for workers that drive a browser; every other worker stays on worker-impl.",
@@ -697,7 +692,6 @@
     "worker-gcp": {
       "purpose": "GCP live microVM & cloud-worker verification builds",
       "gateAllow": true,
-      "nativeDrop": ["lean-skills@himmel"],
       "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback"],
       "disableWorkflows": true,
       "_comment": "worker-impl for a worker that builds or fixes a microVM proof script and must run it live on GCP inside its build stage. Same fields as worker-impl; the profile carries no env and no billed opt-in. The operator sets GCLOUD and GCP_WORKER_PROJECT (non-bypass names) in the instance environment; the billed opt-in is the --billed flag on the script (poc.sh, adopt-plugins-e2e.sh), never a *_OK variable, which provider-instances.sh refuses and guard-t3-thread-tools.sh denies as a delegate target.",

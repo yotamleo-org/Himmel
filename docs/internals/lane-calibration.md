@@ -88,14 +88,14 @@ cost is joined later from the session transcript, not written at launch.
 
 `worker-impl` is the profile a worker gets from
 `headed-arm-worker.sh --profile worker-impl`. **The worker profiles are thin on purpose:** `worker-impl`
-is the floor plus base `lean-skills` (dropped on the native lane), with a tool deny list, workflows
+is the floor plus base `lean-skills` (kept on every lane, for the test-first skills), with a tool deny list, workflows
 off and an MCP allowlist (`qmd`, `himmel-bus`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
 74.3k first-turn floor is tool and MCP schemas, ~9k the base system prompt), so
 a profile by skill set would either resolve to `bare` and
 lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval`
-shares `worker-impl`'s plugin selection and exists to carry a different context setting;
-`worker-docs` carries one too, and also keeps `lean-skills` on every lane, where
-`worker-impl` drops it on the native lane (see **Per-profile ceilings** below). All
+exists to carry a different context setting and drops `lean-skills` on the native lane
+so eval arms keep their baseline;
+`worker-docs` carries a different context setting too (see **Per-profile ceilings** below). All
 three carry the configured `contextBudget: 55000` target, **not a
 measured attainable floor**. The context-budget audit below retains it for lack of
 three attributable workers; measure a real worker with `scripts/lanes/worker-burn.sh`.
