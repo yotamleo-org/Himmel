@@ -1390,7 +1390,7 @@ case "$HANDOVER_DIR" in "$tmp"/*) echo "ok - 11785-E1 sandbox: the handover root
 gofresh
 jq -n --arg h "$SHA" '{qid: "je77a", ticket: "'"${KP}"'-1", pr: 77, head: $h, question: "Is PR 77 ready to merge?",
     reason: "the E1 end-to-end row", prior: "ticket ${KP}-1 read", tier: {category: "operator-ruling", reason: "a fixture"}}' > "$tmp/e1spec.json"
-E1OUT=$(python3 "$HERE/gen-judge-brief.py" "$tmp/e1spec.json" --chief HIMMEL-nextleg-2026-10-31Z-test-chief --dispatch-json 2>"$tmp/e1.err"); E1RC=$?
+E1OUT=$(cd "$READY_REPO" && python3 "$HERE/gen-judge-brief.py" "$tmp/e1spec.json" --chief HIMMEL-nextleg-2026-10-31Z-test-chief --dispatch-json 2>"$tmp/e1.err"); E1RC=$?
 check    "11785-E1 the generator dispatches" "$E1RC:$(printf '%s' "$E1OUT" | jq -r .subagent_type 2>/dev/null)" "0:judge-ro"
 check    "11785-E1 the generator wrote the marker" "$([ -f "$PDIR/77.$SHA.je77a" ] && echo yes || echo no)" "yes"
 cp "$PDIR/77.$SHA.je77a" "$tmp/e1marker"

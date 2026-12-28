@@ -83,9 +83,9 @@
 #       it ran first has open hits: no round was started. Close the hits and
 #       record the pass (the message names both commands), then re-run.
 #   9 - that preflight could not be run or recorded: no round was started.
-#   8 - review-round.sh refused another round: the three-round cap, or,
-#       with --full, an outside PR past its three full rounds (the
-#       maintainer-takeover line). Nothing was reviewed.
+#   8 - review-round.sh refused another round: the three-round cap, the real-use
+#       check (a `real-use:` line: write review-packet.md), or, with --full, an
+#       outside PR past its three full rounds (takeover line). Nothing was reviewed.
 #   7 - input-pin failure. Causes, all ABORT: (a) the
 #       --head this script was given names no commit in this repo, detected
 #       here before any git command consumes it, or (checked out) the step 0 head record names
@@ -512,13 +512,13 @@ else
         review_round="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" start --branch "$BRANCH" --head "$HEAD_SHA" --base-sha "$db_sha" ${rr_full[@]+"${rr_full[@]}"})"
         round_rc=$?
     fi
-    full_takeover="panel-first-pass ABORT - outside PR past its three full rounds: hand it to a maintainer takeover. Nothing was reviewed."
+    full_takeover="panel-first-pass ABORT - outside PR past its three full rounds: hand it to a maintainer takeover. Nothing was reviewed. A real-use: line above instead means write review-packet.md."
     if [ "$round_rc" -eq 8 ] && [ "$FULL" -eq 1 ]; then
         echo "$full_takeover" >&2
         exit 8
     fi
     if [ "$round_rc" -eq 8 ]; then
-        echo "panel-first-pass ABORT - the three-round /pr-check cap refused another round on $BRANCH (see the reason above). Nothing was reviewed." >&2
+        echo "panel-first-pass ABORT - review-round.sh refused the round on $BRANCH: the three-round cap or the real-use check (see the reason above). Nothing was reviewed." >&2
         exit 8
     fi
     if [ "$round_rc" -ne 0 ]; then
