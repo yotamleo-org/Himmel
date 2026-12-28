@@ -2,7 +2,7 @@
 # test-himmel-update-clis.sh — himmel-update.sh reports and upgrades the agent
 # CLIs and says so in the chain-status table:
 #   --only clis       codex (upgraded through its install method) + claude (report only)
-#   --only toolchain  bun is report-only: an off-pin bun names its owner and the pinned-install remedy
+#   --only toolchain  bun is report-only: an off-pin bun of an unrecognised install is left alone and named
 #   --only plugins    a missing @himmel plugin gets a table row + its install line
 #
 # Every binary is a STUB on a private PATH, and the npm stub is the only thing
@@ -348,25 +348,27 @@ rm -f "$STUBS/pacman"
 echo "bun: report only — a version off the .bun-version pin is never self-upgraded"
 reset_state
 run_only toolchain
-if has 'bun 1\.2\.3 differs from the \.bun-version pin \(1\.4\.4\) — NOT self-upgrading' \
-    && has 'fix: bash scripts/machine-setup/ubuntu\.sh' && has '^    bun +skipped' \
-    && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
-    assert_pass "off-pin bun is reported with the pinned-installer remedy, a skipped row and no bun upgrade"
+if has 'bun 1\.2\.3 is behind its pin 1\.4\.4 and is left alone: Himmel does not recognise how it was installed\.' \
+    && has '^    bun +skipped' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
+    assert_pass "bun behind its pin in an unknown folder is left alone, with a skipped row and no bun upgrade"
 else
-    assert_fail "off-pin bun → NOT self-upgrading + remedy + skipped row, no upgrade run: $OUT"
+    assert_fail "bun behind its pin → left to its own tool + skipped row, no upgrade run: $OUT"
 fi
 
 cat > "$STUBS/pacman" <<'EOF'
 #!/bin/sh
-[ "$1" = "-Qo" ] && { echo "$2 is owned by bun 1.2.3-1"; exit 0; }
-exit 1
+case "$1" in
+    -Qo) exit 0 ;;
+    -Qoq) echo bun-bin ;;
+    *) exit 1 ;;
+esac
 EOF
 chmod +x "$STUBS/pacman"
 run_only toolchain
-if has 'fix: sudo pacman -Syu bun' && has 'owned by pacman' && ! has 'bun\.sh/install' && [ ! -f "$STATE/bun.log" ]; then
-    assert_pass "pacman-owned bun names the exact pacman command and never self-upgrades"
+if has 'left alone: pacman owns it' && ! has 'sudo pacman' && [ ! -f "$STATE/bun.log" ]; then
+    assert_pass "pacman-owned bun is left alone and named, with no sudo command and no upgrade"
 else
-    assert_fail "pacman-owned bun → 'fix: sudo pacman -Syu bun', no upgrade: $OUT"
+    assert_fail "pacman-owned bun → left alone, no command, no upgrade: $OUT"
 fi
 rm -f "$STUBS/pacman"
 
@@ -381,7 +383,7 @@ esac
 EOF
 chmod +x "$HOME/.bun/bin/bun"
 run_only toolchain
-if has 'bun 1\.4\.4 matches the \.bun-version pin' && [ ! -f "$STATE/bun.log" ] && has '^    bun +up-to-date'; then
+if has 'bun 1\.4\.4 is not behind the \.bun-version pin 1\.4\.4'&& [ ! -f "$STATE/bun.log" ] && has '^    bun +up-to-date'; then
     assert_pass "the user Bun wins over PATH; at the pin it is up-to-date and its updater never runs"
 else
     assert_fail "preferred user Bun at the pin → current row, no upgrade: $OUT"
