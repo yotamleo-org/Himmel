@@ -268,16 +268,18 @@ if [ -n "$adopt_to" ]; then
     [ -z "$adopted" ] || bullet="- ${stamp} bus-adopt: ${adopted//->/→}${via:+ [via $via]}"$'\n'"$bullet"
 fi
 
-scan="$(mktemp "${TMPDIR:-/tmp}/append-results-XXXXXX")" || scan=""
-if [ -n "$scan" ]; then
-    printf '%s\n' "$bullet" > "$scan"
-    verdict="$(bash "$(dirname "${BASH_SOURCE[0]}")/bucket-gitleaks.sh" "$scan")"
-    vrc=$?
-    rm -f "$scan"
-    if [ "$vrc" -eq 1 ]; then
-        echo "append-results: $verdict - refusing; reword the bullet (break the key=value shape, drop the secret-like value) and re-run" >&2
-        exit 7
-    fi
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/himmel-tmp.sh" || { echo "append-results: cannot load himmel-tmp.sh - nothing written" >&2; exit 13; }
+scan_dir="$(himmel_tmp_mkdir append-results-scan)" || { echo "append-results: cannot make a temp dir for the secret scan; check HIMMEL_TMP_ROOT - nothing written" >&2; exit 13; }
+scan="$scan_dir/bullet"
+printf '%s\n' "$bullet" > "$scan" || { rm -f "$scan"; rmdir "$scan_dir"; echo "append-results: cannot write the file for the secret scan - nothing written" >&2; exit 13; }
+verdict="$(bash "$(dirname "${BASH_SOURCE[0]}")/bucket-gitleaks.sh" "$scan")"
+vrc=$?
+rm -f "$scan"
+rmdir "$scan_dir"
+if [ "$vrc" -eq 1 ]; then
+    echo "append-results: $verdict - refusing; reword the bullet (break the key=value shape, drop the secret-like value) and re-run" >&2
+    exit 7
 fi
 
 proof_re='^(LIVE-)?PROOF ([A-Za-z][A-Za-z0-9]*-[0-9]+) (o[1-9][0-9]*) (PASS|FAIL) ([0-9]{4}-[0-9]{2}-[0-9]{2}) ([A-Za-z0-9._/:#@=+,%~-]+)( .*)?$'

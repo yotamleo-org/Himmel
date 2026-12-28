@@ -174,10 +174,17 @@ if command -v gitleaks >/dev/null 2>&1; then
     cp "$d10" "$tmp/d10.before"
     key="AKIA""Z4X7Q2M3KDLPW3NB"
     mkdir -p "$tmp/gzname"
-    # shellcheck disable=SC2016  # $1 and $@ expand in the stub, not here
-    printf '#!/bin/sh\ncase "$1" in */append-results?XXXXXX) f="${1%%XXXXXX}gzgKkc"; : > "$f"; echo "$f" ;; *) exec "%s" "$@" ;; esac\n' "$(command -v mktemp)" > "$tmp/gzname/mktemp"
+    real_mktemp="$(command -v mktemp)"
+    cat > "$tmp/gzname/mktemp" <<SH
+#!/bin/sh
+case "\$1 \$2" in
+    "-d "*/append-results-scan.XXXXXX) d="\${2%XXXXXX}gzgKkc"; mkdir "\$d" && echo "\$d" ;;
+    */append-results-XXXXXX" ") f="\${1%XXXXXX}gzgKkc"; : > "\$f"; echo "\$f" ;;
+    *) exec "$real_mktemp" "\$@" ;;
+esac
+SH
     chmod +x "$tmp/gzname/mktemp"
-    rc=0; err="$(TMPDIR="$tmp/gzname" PATH="$tmp/gzname:$PATH" bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
+    rc=0; err="$(HIMMEL_TMP_ROOT="$tmp/gzname/root" TMPDIR="$tmp/gzname" PATH="$tmp/gzname:$PATH" bash "$SCRIPT" "$d10" "FINDING aws_access_key_id = $key" 2>&1 >/dev/null)" || rc=$?
     check "10: a secret-shaped bullet is refused rc 7" "$rc" 7
     contains "10: the refusal carries the reword hint" "$err" "reword the bullet"
     case "$err" in *"$key"*) echo "FAIL - 10: the refusal echoes the secret"; fails=$((fails+1)) ;; *) echo "ok - 10: the refusal never echoes the secret" ;; esac
@@ -191,6 +198,10 @@ d10b="$tmp/d10b.md"
 printf '# worker\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d10b"
 rc=0; PATH="$tmp/badgl:$PATH" bash "$SCRIPT" "$d10b" "READY unscanned" >/dev/null 2>&1 || rc=$?
 check "10: an unusable gitleaks still appends rc 0" "$rc" 0
+cp "$d10b" "$tmp/d10b.before"
+rc=0; HIMMEL_TMP_ROOT="not/absolute" bash "$SCRIPT" "$d10b" "READY no scan folder" >/dev/null 2>&1 || rc=$?
+check "10: no folder for the scan file refuses rc 13" "$rc" 13
+cmp -s "$d10b" "$tmp/d10b.before" && echo "ok - 10: refused doc unchanged without a scan folder" || { echo "FAIL - 10: doc changed without a scan"; fails=$((fails+1)); }
 
 d11="$tmp/$KP-9-N2-fixture-2026-10-21.md"
 printf '# worker\n\nYour RETASK token is X-2.\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE up\n' > "$d11"
