@@ -100,13 +100,17 @@ if [ "$place" = boat ]; then
     delete=(bash "$ROOT/scripts/vm/boat/boat-pool.sh" drain --pool "$pool")
 else
     instabox usage --json </dev/null | jq -se 'def money: type == "number" and . >= 0;
+        def rated: if has("extraStartsUSD") then .extraStartsUSD elif .starts.extraMonthUSD == 0 then 0 else null end;
+        def spent: .costUSD + ([.starts.extraMonthUSD - rated, 0] | max);
+        def left: .creditsUSD - ([spent - ([.allowanceUSD, .costUSD] | max), 0] | max);
         length == 1 and (.[0].cost | (.allowanceUSD | money) and (.creditsUSD | money) and (.costUSD | money)
-            and (.starts.extraMonthUSD | money)
-            and .overageUSD == 0 and .allowanceUSD + .creditsUSD - .costUSD - .starts.extraMonthUSD > 2
+            and (.starts.extraMonthUSD | money) and (rated | money) and (.overageUSD | money)
+            and .overageUSD - (.creditsUsedUSD // 0) < 0.005
+            and ([.allowanceUSD - spent, 0] | max) + left > 2
             and (. as $m | .starts | .extraStarts as $e | .enforced == true
                 and ($e == "fail" and .nextStartUSD == 0
                     or $e == "pay" and (.nextStartUSD | money)
-                        and $m.creditsUSD - ([$m.costUSD + .extraMonthUSD - $m.allowanceUSD, 0] | max) - .nextStartUSD > 2
+                        and ($m | left) - .nextStartUSD > 2
                         and ((has("extraDayCapUSD") | not)
                             or (.extraDayUSD | type == "number") and (.extraDayCapUSD | type == "number")
                                 and .extraDayUSD + .nextStartUSD <= .extraDayCapUSD))))' >/dev/null || refuse "no-sandbox-available"
@@ -129,6 +133,9 @@ trap 'exit 143' TERM
 pins="$ROOT/scripts/vm/ci-runner/check25-tools.sh"
 gl_version="$(sed -n 's/^GITLEAKS_VERSION=//p' "$pins")" && [[ $gl_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
     gl_sha="$(sed -n 's/^GITLEAKS_SHA256=//p' "$pins")" && [[ $gl_sha =~ ^[0-9a-f]{64}$ ]] || refuse "scanner-pin-unreadable"
+image="$ROOT/.github/ci-image/Dockerfile"
+sf_version="$(sed -n 's/^ARG SHFMT_VERSION=//p' "$image")" && [[ $sf_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+    sf_sha="$(sed -n 's/^ARG SHFMT_SHA256=//p' "$image")" && [[ $sf_sha =~ ^[0-9a-f]{64}$ ]] || refuse "tool-pin-unreadable shfmt"
 packages=""
 [ "$place" = boat ] || packages="! mountpoint -q /proc/sys/kernel/random/boot_id || sudo umount /proc/sys/kernel/random/boot_id
 sudo apt-get -qq update >/dev/null
@@ -141,6 +148,9 @@ curl -fsSL -o $BOX/tool/gitleaks.tgz https://github.com/gitleaks/gitleaks/releas
 echo '$gl_sha  $BOX/tool/gitleaks.tgz' | sha256sum -c --quiet
 tar -xzf $BOX/tool/gitleaks.tgz -C $BOX/tool gitleaks
 sudo install -m 0755 $BOX/tool/gitleaks /usr/local/bin/gitleaks
+curl -fsSL -o $BOX/tool/shfmt https://github.com/mvdan/sh/releases/download/v$sf_version/shfmt_v${sf_version}_linux_amd64
+echo '$sf_sha  $BOX/tool/shfmt' | sha256sum -c --quiet
+sudo install -m 0755 $BOX/tool/shfmt /usr/local/bin/shfmt
 git init -q $BOX/repo
 cd $BOX/repo
 git remote add origin https://github.com/$slug
@@ -149,6 +159,49 @@ if [ -f ../in/pin.bundle ]; then git fetch -q ../in/pin.bundle refs/himmel-recor
 git checkout -q --detach $main
 git update-ref refs/remotes/origin/main $main
 mkdir -p ../out"
+IFS= read -r -d '' go_setup <<'SH' || true
+use='(^|[^A-Za-z0-9_./-])go (-C |build|env|fmt|generate|get|install|list|mod|run|test|tool|version|vet)|(command -v|type -P|which) go($|[^A-Za-z0-9_-])|check-go-'
+names="$(git diff --name-only $base...$head)"
+code="$(git show $head:$driver 2>/dev/null | grep -v '^[[:space:]]*#' || true)"
+if grep -qE '(\.go|(^|/)go\.(mod|sum))$|^(core|controlplane)/' <<<"$names" || grep -qE "$use" <<<"$code"; then
+    v="$(for ref in $base $head; do git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.mod$' | grep -vE 'testdata|fixtures' || true; } | while read -r f; do git show "$ref:$f"; done; done | sed -n 's/^go \([0-9][0-9.]*\)[[:space:]]*$/\1/p' | sort -V | tail -n 1)"
+    if [ -n "$v" ]; then
+        [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v="$v.0"
+        name="go$v.linux-amd64.tar.gz"
+        curl -fsSL --retry 3 -o ../tool/go.json 'https://go.dev/dl/?mode=json&include=all'
+        sum="$(jq -r --arg n "$name" '[.[].files[] | select(.filename == $n) | .sha256][0] // ""' ../tool/go.json)"
+        [[ $sum =~ ^[0-9a-f]{64}$ ]]
+        curl -fsSL --retry 3 -o "../tool/$name" "https://go.dev/dl/$name"
+        echo "$sum  ../tool/$name" | sha256sum -c --quiet
+        sudo rm -rf /usr/local/go /opt/offbox-go
+        sudo mkdir -p /opt/offbox-go/mod
+        sudo tar -xzf "../tool/$name" --no-same-owner -C /usr/local
+        { sed '/^GOTOOLCHAIN=/d' /usr/local/go/go.env; printf '\nGOMODCACHE=/opt/offbox-go/mod\nGOTOOLCHAIN=local\n'; } >../tool/go.env
+        sudo cp ../tool/go.env /usr/local/go/go.env
+        sudo ln -sfn /usr/local/go/bin/go /usr/local/bin/go
+        sudo ln -sfn /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+        found="$(cd / && go env GOVERSION || true) with GOTOOLCHAIN $(cd / && go env GOTOOLCHAIN || true)"
+        [ "$found" = "go$v with GOTOOLCHAIN local" ] || { echo "go-setup: wanted go$v with GOTOOLCHAIN local, found $found at $(command -v go || true)" >&2; exit 1; }
+        for ref in $base $head; do
+            for f in $(git ls-tree -r --name-only $ref | { grep -E '(^|/)go\.sum$' | grep -vE 'testdata|fixtures' || true; }); do
+                d="$PWD/../tool/gomod"
+                sudo rm -rf "$d"
+                mkdir "$d"
+                git show "$ref:$f" >"$d/go.sum"
+                git show "$ref:${f%.sum}.mod" >"$d/go.mod"
+                cp "$d/go.sum" "$d/go.sum.before"
+                (cd "$d" && sudo env HOME="$d" GOFLAGS=-mod=mod /usr/local/bin/go mod download && cmp go.sum go.sum.before)
+                sudo rm -rf "$d"
+            done
+        done
+        go version
+    fi
+fi
+SH
+driver="$(printf '%s' "$ticket" | tr '[:upper:]' '[:lower:]')"
+setup="$setup
+base=$base head=$head driver=scripts/evidence/drivers/${driver%-*}/${driver##*-}.sh
+$go_setup"
 if [ "$place" = boat ]; then
     push() { boat push "$id" "$out/stage" --to "$BOX/in"; }
     run_on() { boat exec "$id" --json --timeout 600 -- bash -c "$1"; }
@@ -167,7 +220,11 @@ else
     fetch() { instabox pull "$id" "$BOX/out" "$out/fetch"; }
 fi
 push </dev/null >"$out/push.log" 2>&1 || refuse "sandbox-failed push"
-run_on "$setup" </dev/null >"$out/setup.json" 2>"$out/setup.err" && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || refuse "sandbox-failed setup"
+run_on "$setup" </dev/null >"$out/setup.json" 2>"$out/setup.err" && [ "$(jq -r .exitCode "$out/setup.json" 2>/dev/null)" = 0 ] || {
+    jq -r '.stderr // empty' "$out/setup.json" 2>/dev/null | grep '^go-setup: ' >&2
+    refuse "sandbox-failed setup"
+}
+jq -r '.stdout // empty' "$out/setup.json" 2>/dev/null | grep '^go version ' >&2
 
 run_on "$script" </dev/null >"$out/exec.json" 2>"$out/exec.err" || say "the recording command did not end well; asking $service"
 reason="$(jq -r '.stderr // empty' "$out/exec.json" 2>/dev/null | sed -n 's/^EVIDENCE-REFUSED \(tool-[a-z-]* [a-z0-9]*\)$/\1/p' | sed -n 1p)"
