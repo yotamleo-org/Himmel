@@ -14,8 +14,8 @@ it from likelihood and user impact (never the reviewer's label), or one in the
 version's priority pool. Every other finding is deferred in the ledger with
 `review-round.sh defer` at once, with no new commit and no new `/pr-check` round,
 and no round is granted for a Suggestion. Polish is fixed inside a commit the round
-already needs, bundled into a plain area ticket, or dropped, and is never listed
-item by item in the PR body (a count line is fine). One exception: below round 4,
+already needs, or left in the ledger without a ticket, and is never listed item by
+item in the PR body (a count line is fine). One exception: below round 4,
 `defer` refuses (exit 2) on a change that touches a CI trust path, so there the
 Suggestions are fixed in a round. Name this rule in worker briefs.
 
