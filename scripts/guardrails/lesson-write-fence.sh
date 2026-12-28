@@ -141,10 +141,10 @@
 #             substring scan is coarse - a target path built by STRING
 #             CONCATENATION inside the eval never appears as a literal
 #             substring and is not caught (same class of gap as `git
-#             apply`/`patch`'s diff-body target); a handful of allow-listed
-#             readers also accept their OWN rarely-used write flag (`sort -o
-#             FILE`, GNU `awk -i inplace`) - invisible to operand scanning
-#             once the verb itself is exempt.
+#             apply`/`patch`'s diff-body target). A reader with a writing option
+#             (`sort -o`, `awk -i`, `yq -i`) or a second `uniq` file is a
+#             candidate again. A pipe into a shell is inline eval when the
+#             protected path stands anywhere in the same command line.
 #          d. Everything else (`_operand_targets`): EVERY non-redirect
 #             operand of a non-exempt verb is a write-target candidate,
 #             scanned uniformly - no more per-verb source/target carve-outs
@@ -242,11 +242,10 @@
 #     (`'scripts/' + 'hooks/' + name`) never appears as one literal
 #     substring and is not caught - same class of gap as the inline-eval
 #     residual immediately above.
-#   - a handful of allow-listed readers accept their OWN rarely-used write
-#     flag (`sort -o FILE`, GNU `awk -i inplace`, `awk`'s internal
-#     `> file` inside a program string): invisible to operand scanning once
-#     the verb itself is exempt (see `4.c`). A REAL shell redirect wrapped
-#     around any of these (`awk '...' file > scripts/hooks/a.sh`) is still
+#   - `awk`'s internal `> file` inside a program string is invisible to
+#     operand scanning once the verb is exempt (see `4.c`). A REAL shell
+#     redirect wrapped
+#     around it (`awk'...' file > scripts/hooks/a.sh`) is still
 #     caught by the position/verb-independent redirect scan (`4.a`).
 #   - wrapper / quoting displacement: `_clause_head_idx` (`4.b`) now handles
 #     the common wrappers (`exec`/`command`/`builtin`/`nohup`/`time`/`nice`/
@@ -789,7 +788,7 @@ _normalize_scan_text() {
 _interpreter_is_read_only() {
     local verb="$1"; shift
     local -a tok=("$@")
-    local n=${#tok[@]} i=1 t_lc
+    local n=${#tok[@]} i=1 t_lc script=0
     while [ "$i" -lt "$n" ]; do
         t_lc="$(_lc "${tok[$i]}")"
         case "$verb" in
@@ -798,7 +797,18 @@ _interpreter_is_read_only() {
             python|python3)
                 case "$t_lc" in -c) return 1 ;; esac ;;
             bash|sh)
-                case "$t_lc" in -c) return 1 ;; esac ;;
+                case "$t_lc" in -c) return 1 ;; '<<'*) [ "$script" = 1 ] || return 1 ;; esac
+                case "$t_lc" in
+                    --rcfile|--init-file) i=$((i+1)) ;;
+                    --*) ;;
+                    -*c*) [ "$script" = 1 ] || return 1 ;;
+                    -*s*) [ "$script" = 1 ] || script=2; case "$t_lc" in *o) i=$((i+1)) ;; esac ;;
+                    -*o|+*o) i=$((i+1)) ;;
+                    -*|+*) ;;
+                    *'>'|*'<') i=$((i+1)) ;;
+                    *'>'*|*'<'*) ;;
+                    *) [ "$script" = 2 ] || script=1 ;;
+                esac ;;
             pwsh)
                 case "$t_lc" in -command|-c|-encodedcommand) return 1 ;; esac ;;
         esac
@@ -923,8 +933,36 @@ _verb_is_read_only() {
     local n=${#tok[@]} i t_lc
 
     case "$verb" in
-        cat|bat|tac|nl|less|more|head|tail|grep|egrep|fgrep|rg|ripgrep|ag|ls|dir|tree|wc|diff|cmp|comm|stat|file|md5sum|sha1sum|sha256sum|shasum|cksum|awk|cut|sort|uniq|od|xxd|hexdump|column|jq|yq|echo|printf|true|:|test|\[|get-content|gc|type|get-childitem|gci|select-string|sls|measure-object|write-output|write-host|format-*)
+        cat|bat|tac|nl|less|more|head|tail|grep|egrep|fgrep|rg|ripgrep|ag|ls|dir|tree|wc|diff|cmp|comm|stat|file|md5sum|sha1sum|sha256sum|shasum|cksum|cut|od|xxd|hexdump|column|jq|echo|printf|true|:|test|\[|get-content|gc|type|get-childitem|gci|select-string|sls|measure-object|write-output|write-host|format-*)
             return 0 ;;
+        sort)
+            for t_lc in "${tok[@]:1}"; do
+                case "$t_lc" in --o*) return 1 ;; --*) ;; -*o*) return 1 ;; esac
+            done
+            return 0 ;;
+        awk)
+            for t_lc in "${tok[@]:1}"; do
+                case "$t_lc" in -i*|--inc*) return 1 ;; esac
+            done
+            return 0 ;;
+        yq)
+            for t_lc in "${tok[@]:1}"; do
+                t_lc="${t_lc%%=*}"
+                case "$t_lc" in --inplace*|--in-place*) return 1 ;; --*) ;; -*i*) return 1 ;; esac
+            done
+            return 0 ;;
+        uniq)
+            i=1
+            local operands=0
+            while [ "$i" -lt "$n" ]; do
+                case "${tok[$i]}" in
+                    -f|-s|-w|--skip-fields|--skip-chars|--check-chars|*'>'|*'<') i=$((i+1)) ;;
+                    -?*|*'>'*|*'<'*) ;;
+                    *) operands=$((operands+1)) ;;
+                esac
+                i=$((i+1))
+            done
+            [ "$operands" -lt 2 ] ;;
         sed)
             i=0
             while [ "$i" -lt "$n" ]; do
@@ -1065,10 +1103,60 @@ _check_git_hook_routing() {
     deny "git hook-routing config (core.hooksPath/include.path/includeif) can disable or reroute every pre-commit/pre-push gate (fail-closed): $clause"
 }
 
+_pipes_into_shell() {
+    local src="$1" rest="" seg word quoted flags
+    case "$src" in *'|'*) ;; *) return 1 ;; esac
+    local re="^([^\"'\\\\]*)(\\\\.|'[^']*'|\"(\\\\.|[^\"\\\\])*\")(.*)\$"
+    # shellcheck disable=SC2016
+    case "$src" in *'$('*|*'`'*) re="^([^'\\\\]*)(\\\\.|'[^']*')(.*)\$" ;; esac
+    while [[ "$src" =~ $re ]]; do
+        quoted="${BASH_REMATCH[2]}"
+        rest="$rest${BASH_REMATCH[1]}${quoted//|/_}"
+        src="${BASH_REMATCH[${#BASH_REMATCH[@]}-1]}"
+    done
+    rest="$rest$src"
+    rest="${rest//||/;}"
+    case "$rest" in *'|'*) ;; *) return 1 ;; esac
+    rest="${rest#*|}|"
+    while [ -n "$rest" ]; do
+        seg="${rest%%|*}"
+        rest="${rest#*|}"
+        seg="${seg#&}"
+        seg="${seg#"${seg%%[![:space:]]*}"}"
+        seg="${seg%%[;&\)\`$'\n']*}"
+        # shellcheck disable=SC2086 # intentional word split for tokenisation
+        set -- $seg
+        case "${1:-}" in bash|sh|*/bash|*/sh) shift ;; *) continue ;; esac
+        word=""
+        flags=""
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --rcfile|--init-file) shift ;;
+                --*) ;;
+                -*|+*)
+                    case "$1" in -*) flags="$flags$1" ;; esac
+                    case "$1" in *[oO]) shift ;; esac ;;
+                *'>'*|*'<'*) break ;;
+                *) word="$1"; break ;;
+            esac
+            shift || break
+        done
+        case "$flags" in
+            *n*) case "$flags" in *i*) return 0 ;; esac; continue ;;
+            *s*) return 0 ;;
+        esac
+        [ -n "$word" ] || return 0
+    done
+    return 1
+}
+
 MAX_EVAL_SECONDS=8
 evaluate_command() {
     local cmd="$1" cwd="$2" tmp clause
     SECONDS=0
+    if _pipes_into_shell "$cmd" && _clause_has_enforcement_signal "$cmd"; then
+        _deny_inline_eval "$cmd"
+    fi
     tmp="$cmd"
     tmp="${tmp//>|/> }"
     tmp="${tmp//>&/> }"
