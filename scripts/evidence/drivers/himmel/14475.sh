@@ -26,7 +26,7 @@ export HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
 export CLAUDE_CODE_SESSION_ID="sess-bind"
 unset HIMMEL_BUCKET_DIR HIMMEL_REPO HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_RELAY
 mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$w/bin" || fail "no scratch folders"
-printf 'made-up-key-%052d\n' 0 >"$HOME/.config/himmel/go-hmac.key"
+printf '%064d\n' 7 >"$HOME/.config/himmel/go-hmac.key"
 head="$(printf '%040d' 1)"
 cat >"$w/bin/gh" <<'SH'
 #!/usr/bin/env bash
