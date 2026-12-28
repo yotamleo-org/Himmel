@@ -2055,13 +2055,13 @@ _suite_case_result() {
       }
       previous = line
       sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
-      sub(/ skip [0-9]+ fail /, " fail ", line)
+      sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
+      sub(/ [0-9]+ skip(ped)? /, " ", line)
       if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
           match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
-          match(line, /(^| )[0-9]+ passed$/)) {
+          match(line, /^(results? )?[0-9]+ passed$/)) {
         tally = substr(line, RSTART, RLENGTH)
-        if (tally ~ /[1-9]/) result = ""
-        else if (result !~ /^skip /) result = "none"
+        result = tally ~ /[1-9]/ ? "" : "none"
       }
     }
     END { print result }
@@ -3206,8 +3206,8 @@ _suite_account() {
   if [ "$rc" -eq 0 ]; then
     cases=$(_suite_case_result "$log") || { echo "run-shell-tests.sh: cannot read the case counts for $suite" >&2; exit 2; }
   fi
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [[ "$cases" == "skip "* ]] || _log_has_new_skip_line "$first_log" "$log"; }; then
-    printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [ -n "$cases" ] || _log_has_new_skip_line "$first_log" "$log"; }; then
+    printf '[RETRY-SKIP] %s retry skipped cases or ran none; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
       capped=1
