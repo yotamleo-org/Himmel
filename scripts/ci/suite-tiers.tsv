@@ -424,6 +424,8 @@ scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, n
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
 scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gen-briefs.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-b.sh	pr	catch:2887
+scripts/handover/chief-kit/test-gen-briefs-c.sh	pr	catch:2887
 scripts/handover/chief-kit/test-gen-judge-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-gh-read.sh	pr	trust-path
 scripts/handover/chief-kit/test-go.sh	pr	trust-path

@@ -15,6 +15,8 @@ scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.git
 scripts/lint/test-check-rule-tags.sh	^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|\.pre-commit-config\.yaml|scripts/lint/list-enforced-rules\.sh)$
 scripts/lint/test-check-swallowed-errors.sh	^(scripts/(hooks|cr|handover|ci)/.*\.sh|scripts/lint/swallowed-errors-baseline\.txt)$
 scripts/handover/chief-kit/test-gen-briefs.sh	^(docs/handover/|scripts/handover/chief-kit/)
+scripts/handover/chief-kit/test-gen-briefs-b.sh	^(docs/handover/|scripts/handover/chief-kit/)
+scripts/handover/chief-kit/test-gen-briefs-c.sh	^(docs/handover/|scripts/handover/chief-kit/)
 scripts/handover/chief-kit/test-next-dispatchable.sh	^(scripts/handover/chief-kit/fixtures/queue-lines/|(scripts/handover/chief-kit/go\.sh|scripts/handover/chief-kit/headed-arm-worker\.sh|scripts/handover/chief-kit/next-dispatchable\.sh|scripts/handover/chief/chief\.sh|scripts/handover/headed-arm\.sh|scripts/handover/queue-lock\.sh|scripts/hooks/stop-chief-idle-guard\.sh|scripts/lib/fleet_runtime\.py|scripts/lib/go-gate\.sh)$)
 scripts/hooks/bench-hook-stack.test.mjs	^scripts/hooks/[^/]+$	added
 scripts/hooks/test-hook-jq-no-user-library.sh	^scripts/hooks/[^/]+$	added

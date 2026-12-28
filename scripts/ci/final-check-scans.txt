@@ -54,6 +54,8 @@ scripts/handover/chief-kit/test-append-results.sh	long	48	over 5 seconds
 scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
 scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
 scripts/handover/chief-kit/test-gen-briefs.sh	long	650	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs-b.sh	long	200	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs-c.sh	long	200	over 5 seconds
 scripts/handover/chief-kit/test-gh-read.sh	long	34	over 5 seconds
 scripts/handover/chief-kit/test-go.sh	long	441	over 5 seconds
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	long	63	over 5 seconds
