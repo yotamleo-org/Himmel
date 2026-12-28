@@ -29,7 +29,6 @@ scripts/eval/compaction-trigger-report.py	B007	1
 scripts/eval/compaction-trigger-report.py	B905	1
 scripts/eval/conflicts/conflicts.py	B904	1
 scripts/eval/deferred-outcome.py	B905	1
-scripts/eval/fold-vs-keep/fvk.py	B905	1
 scripts/eval/handover-cost.py	B904	2
 scripts/eval/handover-cost.py	B905	1
 scripts/eval/judge-accuracy/judge_accuracy.py	B904	1
@@ -62,7 +61,6 @@ scripts/eval/retrieval-eval/stale-sessions.py	B904	2
 scripts/eval/review-page.py	B905	1
 scripts/eval/review-panel/replay.py	B006	1
 scripts/eval/review-panel/score.py	B904	2
-scripts/eval/review-panel/score.py	B905	1
 scripts/eval/review-panel/score.py	F401	1
 scripts/eval/scrape-bench/render.py	B023	5
 scripts/eval/session-retro.py	B904	1
@@ -70,7 +68,6 @@ scripts/eval/worker-digest/failure_router.py	B905	1
 scripts/eval/worker-digest/slow_tests.py	B904	3
 scripts/evidence/verify.py	B904	3
 scripts/evidence/verify.py	F841	1
-scripts/evidence/visual-digest-demo.py	B905	1
 scripts/handover/chief-kit/branch-owners.py	B904	4
 scripts/handover/chief-kit/branch-owners.py	B905	3
 scripts/handover/chief-kit/chain-graph.py	B023	1
