@@ -25,7 +25,9 @@ its subagent children too.
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
   the thread. A title must match one thread exactly: several matches (rc 3) are
-  listed and nothing is sent; none is rc 4.
+  listed and nothing is sent; none is rc 4. To a thread that is still working,
+  send with `t3_thread_send` and `mode: "steer"` instead: it is read at once
+  ([rules](../../internals/t3-tool-call-rules.md#messages-to-a-working-thread)).
 - **A chief-role thread never opens its own PR.** T3 links any PR a thread
   creates, even a plain `gh pr create`, and settles that thread when the PR
   merges. Hand the PR open to a worker child thread, or unlink it right after
@@ -179,7 +181,8 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
   question (`LIVE QUESTION`), BLOCKED or FINDING still wakes you as usual.
 - **Reply with `t3-send.sh`.** Answer a thread with
-  `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId. It is information
+  `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId; a thread that is still
+  working gets `t3_thread_send` with `mode: "steer"`. It is information
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
   this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
   `t3` READY is escalated by auto-go, never merged).
@@ -282,6 +285,8 @@ and compacts in place. The tool forms are in
   delegated workers relay a terminal result or status change with `t3_thread_send`, `mode: "queue"` and
   `freshContext: true`. The brief starts with a stable event id, then gives the absolute state-file path and
   the current generation. Operator and recovery requests reach the coordinator the same way, through you.
+  `queue` is right only here, where each event is meant to start a new turn with a fresh context; any other
+  message to a working thread carries `mode: "steer"`.
   The full-context `scripts/t3/t3-send.sh` wake above is for the other chief roles.
 - **The chief owns delegation.** The coordinator creates no T3 delegate or PR watch and carries no background
   work across turns. You own any durable T3 delegation and its automatic completion notice. You relay the
@@ -323,10 +328,12 @@ the replay comparison above.
 
 #### Waking the launcher of a top-level T3 thread
 
-A thread opened with `t3_thread_launch` wakes its launcher at its end only when the launch sets
-`notifyOnCompletion: true`. Without it the thread ends in silence. The wake is a notice with the thread's link and
-how it ended, also when it failed; it carries no result. T3 sends it once. Seen live on T3 `0.1.18-nightly.20261223.6701`,
-2026-12-24:
+For a ticket with its own worktree and pull request, use `t3_thread_launch` with `workspaceStrategy` and
+`notifyOnCompletion: true`. For a critic, judge or lookup, use `delegate_task`.
+
+The launch notice comes once, after the first run and its delegated work end. Later runs of the same thread
+send no notice. A restart can lose the notice, and T3 stops waiting after 24 hours.
+These were the results on T3 `0.1.18-nightly.20261223.6701` on 24 December 2026.
 
 | Start | What the starter gets |
 |---|---|
@@ -334,10 +341,19 @@ how it ended, also when it failed; it carries no result. T3 sends it once. Seen 
 | `t3_thread_launch` without it | nothing (watched for 11 minutes) |
 | `delegate_task` | a notice with the child's last answer |
 
-- **Set `notifyOnCompletion: true` on every top-level launch whose result you wait for.**
-- **The brief, and every later message with work for that thread, still ends with "report to the launching thread with
-  `t3_thread_send`, never end silently".** The notice comes once, holds no result, and can be lost.
-- **Wait for the notice or the report; do not read the thread to see whether it is done.** The coordinator's capped
+- Set `notifyOnCompletion: true` on every top-level launch whose result you wait for. A relay needs no notice.
+- Always read the report. The notice tells you how the first run ended, even on failure. Only the report
+  tells you what the worker finished. End the brief and each later assignment with “Report to the launching
+  thread with `t3_thread_send` and `mode: "steer"`. Never end silently.” Send that report even when
+  `worker-pr-open.sh --notify-ready` has queued a line.
+- On each wake, use `t3_thread_list` once to check the threads you launched that were still running.
+  Read a thread only if it ended and you have no report.
+- For a later assignment, keep an independent wake in place until the report arrives. If none is due,
+  use `t3_thread_wait` for that run before ending your turn. If it ends in silence, read the thread.
+  If the wait times out and no other wake is due, report the outstanding thread and run to the main
+  chief as blocked so that someone still owns the check.
+- Coordinators leave `notifyOnCompletion` off. The notice lacks the event id they need. Send a
+  [queued fresh event](../../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes). The coordinator's capped
   `freshSession: true` sweep stays on for a lost one and takes the state from `t3_thread_list`. A threadless
   tracking row, such as a pending adoption row, counts for neither the empty-work test nor the thread checks.
 - A message to a delegated child before its first report replaces that report:

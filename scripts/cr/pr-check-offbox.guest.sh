@@ -31,6 +31,10 @@ case "$mode" in
     setup) [ -n "$anchor" ] ;;
     *) false ;;
 esac && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] || die "meta is not whole"
+if [ "$mode" = setup ]; then
+    export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.attributesFile GIT_CONFIG_VALUE_1=/dev/null
+fi
 run="$root/run"
 mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
 co="$run/himmel" result="$run/result" locks="$run/locks"
@@ -73,6 +77,11 @@ if [ "$mode" = setup ]; then
     install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
     git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
     git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || die "the station's main commit is not public"
+    if grep -q $'^java\t' "$payload/pins"; then
+        { git cat-file -e "$anchor^{commit}" 2>/dev/null || git fetch -q "$mirror" "$anchor"; } || die "cannot fetch the station's main commit into the checkout"
+        mkdir "$run/java" "$run/tla" && tar -xzf "$root/dl/java" --no-same-owner -C "$run/java" --strip-components=1 &&
+            install -m 644 "$root/dl/tlc" "$run/tla/tla2tools.jar" || die "cannot unpack Java and TLC"
+    fi
     git clone -q --no-checkout "$mirror" "$run/anchor" && git -C "$run/anchor" checkout -q --detach "$anchor" && git -C "$run/anchor" remote set-url origin "$url" || die "cannot check out the station's main commit"
     printf '%s\n' "$before"
     exit 0

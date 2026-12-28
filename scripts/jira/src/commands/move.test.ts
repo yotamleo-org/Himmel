@@ -465,6 +465,17 @@ describe('K9: jira move and the keep record on its source', () => {
     expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
   });
 
+  it('a Runs ticket without evidence moves and its source closes', async () => {
+    const answer = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation((async (method: string, path: string, body?: never) =>
+      path === '/issue/ACME-2?fields=description'
+        ? { fields: { description: markdownToAdf('Runs: the audit') } }
+        : answer(method as never, path, body)) as never);
+    await moveK9();
+    expect(posts('/issue/ACME-2/transitions')).toHaveLength(1);
+    expect(exits()).toEqual([]);
+  });
+
   describe('I15: an unfulfilled source close refuses before the create while a deferral points at the source', () => {
     const deferTicket = (dir: string) => {
       mkdirSync(dir, { recursive: true });
