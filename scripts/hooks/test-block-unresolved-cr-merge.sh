@@ -166,7 +166,7 @@ case "$1 $2" in
   "api repos/o/r/pulls/42/files"*)
     [ "${GH_STUB_TRUST:-}" = files-fail ] && exit 1
     printf '%s\t%s\n' "${GH_STUB_TRUST_FILE:-README.md}" "${GH_STUB_TRUST_PREV:-}" ;;
-  "api repos/o/r/pulls/42/reviews"*|"api repos/x/y/pulls/42/reviews"*|"api repos/zz-fixture/home-only/pulls/42/reviews"*)
+  "api repos/o/r/pulls/42/reviews"*|"api repos/x/y/pulls/42/reviews"*|"api repos/yotamleo-org/Himmel/pulls/42/reviews"*|"api repos/zz-fixture/home-only/pulls/42/reviews"*)
     case "$GH_STUB_MODE" in
       cr-ci-api-error|body-api-error) exit 1 ;;
     esac
@@ -204,8 +204,9 @@ cp_crgate_deps() {
   for _d in coderabbit-signal coderabbit-body-findings coderabbit-available review-ledger-evidence review-merge-gate nwo timeout-bin critics-config resolve-node; do
     cp "$SCRIPT_DIR/../lib/$_d.sh" "$1/"
   done
-  mkdir -p "$1/../cr"
+  mkdir -p "$1/../cr" "$1/../handover"
   cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$1/../cr/"
+  cp "$SCRIPT_DIR/../handover/merge-on-green.sh" "$1/../handover/"
 }
 
 pass=0; fail=0
@@ -852,6 +853,13 @@ else
     fail=$((fail+1)); echo "FAIL setup: cannot enter the checkout"
 fi
 rm -f "$HOME/.himmel/config.json"
+
+local own=yotamleo-org/Himmel
+GH_STUB_NWO="$own" GH_STUB_PR_NWO="$own" HIMMEL_REPO="$TMP/harness-bare" t himmel-by-name-no-go-script-refuses 2 Bash "$PINNED"
+err_has himmel-by-name-no-go-script-refuses "no chief GO"
+harness_checkout "$TMP/harness-former" https://user@github.com/yotamleo/himmel.git
+GH_STUB_NWO="$own" GH_STUB_PR_NWO="$own" HIMMEL_REPO="$TMP/harness-former" t himmel-by-name-former-origin-refuses 2 Bash "$PINNED"
+err_has himmel-by-name-former-origin-refuses "no chief GO"
 
 sed -n '/^for_himmel() {$/,/^}$/p' "$HOOK" > "$TMP/rule-hook"
 sed -n '/^for_himmel() {$/,/^}$/p' "$SCRIPT_DIR/../handover/merge-on-green.sh" > "$TMP/rule-chokepoint"

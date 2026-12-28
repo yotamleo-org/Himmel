@@ -447,6 +447,12 @@ if [ "$(printf '%s' "$go_typed" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s'
 fi
 go_nwo=$go_canon
 
+HIMMEL_PUBLIC_ORIGIN_NWO=$(sed -n 's/^HIMMEL_PUBLIC_ORIGIN_NWO="\([^"]*\)"$/\1/p' "$SCRIPT_DIR/../handover/merge-on-green.sh")
+if [ -z "$HIMMEL_PUBLIC_ORIGIN_NWO" ]; then
+    echo "block-unresolved-cr-merge: cannot read Himmel's own repository name from scripts/handover/merge-on-green.sh — refusing (GATE INTEGRITY)." >&2
+    exit 2
+fi
+
 for_himmel() {
     local url host path want
     himmel_why=""
