@@ -2558,8 +2558,9 @@ fi
 case "$1" in left-out) echo "${MR_LEFT-boat}"; exit 0 ;; place) echo "${MR_PLACE:-}"; exit 0 ;; run) ;; *) exit 3 ;; esac
 case "$*" in "run --mode all "*) ;; *) exit 3 ;; esac
 while [ $# -gt 1 ]; do case "$1" in --out) to=$2 ;; --jobs-file) jobs=$2 ;; --order) order=$2 ;; --base) base=$2 ;; --head) head=$2 ;; esac; shift; done
+[ "$order" != boat ] || [ "${MR_LEFT-boat}" = boat ] || exit 3
 echo "sent $order $(cut -f 2 "$jobs" | tr '\n' ' ')" >> "$LOG"
-[ -z "${MR_RC:-}" ] || { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
+[ -z "${MR_RC:-}" ]|| { echo "OFFBOX none: ${MR_WHY:-made-up reason}" >&2; exit "$MR_RC"; }
 mkdir "$to" && mkdir -p "$to/logs" "$to/replay/m" && echo boat > "$to/place" && : > "$to/logs/batch.log" && echo made > "$to/replay/m/bundle.json" || exit 9
 cut -f 2 "$jobs" | while read -r name; do
     if [ "$name" = "${MR_RED:-}" ]; then printf '%s\tfail\t1\t1\t-\n' "$name"; else printf '%s\tpass\t0\t1\t-\n' "$name"; fi
@@ -2617,6 +2618,8 @@ BOAT
     wb_row "WS2 a red scan refuses the certificate and is named"
     ws_new && MR_LEFT=off wb_anchored check --tests github && wb_certified && mr_sent 0 && [[ "$out" == *'NOTE scans: not run before the push, no rented machine is set'* ]]
     wb_row "WS3 no rented machine is set: a note, no start, certified"
+    ws_new && MR_LEFT=off MR_PLACE=boat wb_anchored check --tests github && wb_certified && mr_sent 0 && [[ "$out" == *'NOTE scans: not run before the push, no rented machine is set'* ]]
+    wb_row "WS7 the whole-check setting on Boat without the left-out consent sets no machine: a note, no start, certified"
     ws_new && MR_RC=4 wb_anchored check --tests github && wb_certified && mr_sent 1 && [[ "$out" == *'NOTE scans: not run before the push, a path of this change may not be sent'* ]]
     wb_row "WS4 a change that may not be sent: a note, certified"
     ws_new && { MR_RC=75 wb_anchored check --tests github; [ "$rc" != 0 ]; } && mr_sent 1 && [ ! -e "$wcert" ] && [[ "$out" == *'FAIL suites: no result from a test machine'* ]]

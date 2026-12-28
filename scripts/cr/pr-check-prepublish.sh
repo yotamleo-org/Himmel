@@ -1055,6 +1055,7 @@ scan_github() {
     scan_list || return 1
     [ -s "$tmp/scans" ] || return 0
     order=$(bash "$anchor/cr/pr-check-offbox.sh" place) || return 1
+    case "$order" in google | boat-google) ;; *) order="" ;; esac
     left=$(bash "$anchor/cr/pr-check-offbox.sh" left-out) || return 1
     [ "$left" != boat ] || order=boat
     if [ -z "$order" ]; then
