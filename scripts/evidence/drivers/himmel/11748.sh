@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Enabling the Telegram bridge on a Mac lints the rendered launchd plist with plutil before it is written or bootstrapped, and a plist that fails the lint is never installed or loaded; the Linux systemd path is untouched.
 # not-shown: a real launchctl bootstrap into the operator's login session and a real plutil, which need the Mac station
-# mutate: scripts/himmelctl/lib/bridge-persistence.js:303
+# mutate: scripts/himmelctl/lib/bridge-persistence.js::const lint = lintPlist(tmp);
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
