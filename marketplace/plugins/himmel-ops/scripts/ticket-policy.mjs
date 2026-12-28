@@ -238,14 +238,13 @@ function diag(rule, field, severity, message) {
   return { rule, field, severity, message };
 }
 
-const SIGN_IN = /\bclaude\s+(?:auth\s+login|setup-token|\/login|login)\b|\b(?:sign(?:s|ed|ing)?|log(?:s|ged|ging)?)[ -]?in\s+(?:to|into)\s+claude\b|\b(?:needs?|requires?|waits? for|after|once)\s+(?:(?:a|an|the|its(?:\s+own)?)\s+)?claude\s+(?:sign|log)[ -]?in\b/i;
-const TEST_MACHINE = /\b(?:test\s+(?:machine|box)e?s?|vms?|guests?|rented(?:\s+test)?\s+machines?|sandbox(?:es)?)\b/i;
-const NOT_ASKED = /\b(?:no|never|not|without|station|fault)\b|\brefus\w*|\breject\w*|n't\b/i;
+const SIGN_IN = /\bclaude\s+(?:auth\s+login|setup-token|\/login|login)\b|\b(?:sign|log)(?:s|ed|ing|ged|ging)?[ -]?in(?:to)?\b/i;
+const TEST_MACHINE = /\b(?:test\s+(?:machine|box|host)e?s?|vms?|guests?|rented(?:\s+test)?\s+machines?|sandbox(?:es)?)\b/i;
 
-function asksForSignIn(blocks) {
+function signInSentence(blocks) {
   const lines = (blocks ?? []).flatMap((b) => String(b.text).split('\n'));
-  if (!lines.some((l) => TEST_MACHINE.test(l))) return false;
-  return lines.some((l) => l.split(/[.;!?](?:\s|$)/).some((clause) => SIGN_IN.test(clause) && !NOT_ASKED.test(clause)));
+  if (!lines.some((l) => TEST_MACHINE.test(l))) return undefined;
+  return lines.flatMap((l) => l.split(/(?<=[.;!?])\s+/)).find((sentence) => SIGN_IN.test(sentence))?.trim();
 }
 
 /**
@@ -280,8 +279,9 @@ export function validateTicketBody(input, context = {}) {
       out.push(diag('body.list.required', field, severity, `"## ${s}" has no bullet or numbered line beyond the placeholder`));
   }
   for (const s of ['Plan', 'DoD', 'Proof']) {
-    if (asksForSignIn(found.get(s)))
-      out.push(diag('machine.signin', `body.${s}`, severity, `"## ${s}" asks for a Claude sign-in on a test machine: run the model there through OpenRouter (scripts/claude-openrouter), never a Claude sign-in`));
+    const sentence = signInSentence(found.get(s));
+    if (sentence)
+      out.push(diag('machine.signin', `body.${s}`, 'warning', `"## ${s}" may ask for a sign-in on a test machine: "${sentence}". A model there runs through OpenRouter (scripts/claude-openrouter), never a Claude sign-in`));
   }
   if (isBug(context.issueType) && !oneVerdict(reproLines(found.get('Proof'))))
     out.push(diag('proof.repro', 'body.Repro', severity, `a Bug says in "## Proof" whether it was reproduced: add one line ${REPRO_FORMS}`));
@@ -308,7 +308,6 @@ export function validateTicketBody(input, context = {}) {
 export function shortName(d) {
   const s = d.field.replace(/^body\./, '');
   if (d.rule === 'proof.repro') return `Repro: (in Proof, ${REPRO_FORMS})`;
-  if (d.rule === 'machine.signin') return `${s} (asks for a Claude sign-in on a test machine)`;
   if (d.rule === 'metric.required') return 'Metric (name the stability-scorecard metric this ticket moves)';
   if (d.rule === 'edges.required') return `Edges: (${d.message})`;
   if (d.rule === 'labels.mismatch') return `Labels (${d.message})`;

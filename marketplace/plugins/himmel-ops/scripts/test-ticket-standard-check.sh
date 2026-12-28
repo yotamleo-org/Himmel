@@ -446,29 +446,38 @@ signin(){
   printf '## %s\n%s\n' "$1" "$2" >>"$f"
   run Task "$f" "$q" --sector X
 }
-refused_signin(){
-  signin "$2" "$3"
-  check "$1: exits 1" "$rc" 1
-  has "$1: names the sign-in" "$out" "Claude sign-in on a test machine"
-}
-passed_signin(){
+warned(){
   signin "$2" "$3"
   check "$1: exits 0" "$rc" 0
+  has "$1: warns and quotes the sentence" "$out" "may ask for a sign-in on a test machine: \"$4"
+}
+quiet(){
+  signin "$2" "$3"
+  check "$1: exits 0" "$rc" 0
+  hasnt "$1: no warning" "$out" "may ask for a sign-in"
 }
 # shellcheck disable=SC2016
 {
-refused_signin "S1 a sign-in command for a test VM" Proof 'Run `claude auth login` on the test VM, then the suite.'
-refused_signin "S2 signing in to Claude on a guest" DoD '- Sign in to Claude on the guest and run the suite.'
-refused_signin "S3 a Plan that needs a login on a rented machine" Plan '1. The proof needs a Claude login on the rented machine.'
-refused_signin "S4 a sign-in command in a code block" Proof $'On a fresh VM:\n\n```bash\nclaude setup-token\n```'
-passed_signin "S5 a draft that says no sign-in" Proof 'One session on a test VM with no Claude sign-in.'
-passed_signin "S6 a fault report about a login" DoD '- The maintenance run reports a Claude login on a test machine as a fault.'
-passed_signin "S7 a rule against the command" DoD '- No message says to run claude auth login on a test machine.'
-passed_signin "S8 a sign-in on the station" Proof 'The operator runs claude auth login on the station.'
-passed_signin "S9 an ordinary draft outside these sections" 'Agent detail' 'Today a test VM asks you to run claude auth login.'
+warned "S1 a sign-in command for a test VM" Proof 'Run `claude auth login` on the test VM, then the suite.' 'Run'
+warned "S2 signing in to Claude on a guest" DoD '- Sign in to Claude on the guest and run the suite.' 'Sign in to Claude'
+warned "S3 a sign-in command in a code block" Proof $'On a fresh VM:\n\n```bash\nclaude setup-token\n```' 'claude setup-token'
+quiet "S4 a sign-in with no test machine" Proof 'The operator runs claude auth login on the station.'
+quiet "S5 a section outside Plan, DoD and Proof" 'Agent detail' 'Today a test VM asks you to run claude auth login.'
+warned "S6 a sign-in on a laptop beside a suite on a VM" Proof 'Sign in on your laptop. Run the suite on a test VM.' 'Sign in on your laptop.'
+warned "S7 a negation elsewhere in the sentence" Proof 'Run claude auth login on the test VM, then verify the suite does not hang.' 'Run claude auth login'
+warned "S8 an old sign-in being described" Proof 'The test VM previously ran claude auth login at startup. Verify it now uses OpenRouter.' 'The test VM previously ran'
+f="$td/s-split.md"
+mkdraft "$f" Plan Proof
+printf '## Plan\n1. Run the suite on a fresh test VM.\n## Proof\nSign in to Claude there before running it.\n' >>"$f"
+run Task "$f" "$q" --sector X
+check "S9 the machine named in Plan, the sign-in in Proof: exits 0" "$rc" 0
+hasnt "S9 the machine named in Plan, the sign-in in Proof: no warning" "$out" "may ask for a sign-in"
+warned "S10 sign into" Proof 'Sign into Claude on the test VM' 'Sign into Claude'
+warned "S11 a test host" Proof 'On the test host, run claude auth login' 'On the test host'
 }
 signin Proof 'Sign in to Claude on the test VM.'
 run Epic "$td/s-Proof.md" "$q" --sector X
-check "S10 an Epic only warns" "$rc" 0
+check "S12 an Epic exits 0" "$rc" 0
+has "S12 an Epic warns" "$out" "may ask for a sign-in on a test machine"
 
 [ "$fails" -eq 0 ] && { echo "PASS"; exit 0; } || { echo "FAILED: $fails"; exit 1; }
