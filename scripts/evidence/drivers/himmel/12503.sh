@@ -30,6 +30,7 @@ for day in 1 2 3 4; do
     HOME="$W/home" FAILREV_RUNNER_DIR="$W/runner" FAILURE_REVIEW_PREFLIGHT="$W/preflight" \
         CADENCE_ALERT_FILE="$W/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$W/sent" CADENCE_ALERT_STREAK_DIR="$W/streak" \
         CADENCE_ALERT_SEND_CMD=true CADENCE_ALERT_SEND_FAILED_MARK="$W/send-failed" \
+        FAILURE_REVIEW_SLOW_TESTS=true \
         bash scripts/eval/worker-digest/failure-review-cadence.sh run >>"$log" 2>&1
 done
 days="$(cat "$W"/runner/failure-review-cadence.log* | sed -n 's/^\[day \([0-9]\)\]$/\1/p' | sort -u | tr '\n' ' ')"

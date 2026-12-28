@@ -58,7 +58,8 @@ lines = open(ci_yml).read().split("\n")
 CHEAP = {"plan", "ci-quick", "secret-scan", "bwk-awk-mktemp-gate", "unchecked-mktemp-range",
          "commit-lint", "jira-cli-smoke", "claude-startup", "guardrail-matrices",
          "doc-invariants", "lint", "honesty-broken-run", "plugin-version-bump", "bun-suites-result", "ci-gate"}
-HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "bun-suites",
+HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "hook-lib-suites",
+         "observability-and-himmelctl-suites", "bun-suites",
          "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 EXEMPT = {"guard-corpus-full"}
 PR_ONLY = {"plan", "honesty-broken-run", "plugin-version-bump"}  # their base condition already names pull_request

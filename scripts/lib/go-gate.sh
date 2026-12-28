@@ -187,7 +187,7 @@ go_gate() {
 _go_gate_nogo() (
     LC_ALL=C
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
-    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR"
+    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR" ng_nwo=""
     refuse() {
         printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
         exit 2
@@ -219,10 +219,11 @@ _go_gate_nogo() (
             || refuse "$nwo is not the origin of $ng_anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
         scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
         at="${cwd_repo:-$ng_anchor}"
+        ng_nwo=$nwo
     fi
     [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
     rc=0
-    why=$(go_head_nogo "$root/$scope/verdicts" "$pr" "$at" "$sha" "$scope") || rc=$?
+    why=$(go_nogo_pair "$root" "$scope" "$pr" "$at" "$sha" "$ng_anchor" "$ng_nwo") || rc=$?
     case "$rc" in
         0) return 0 ;;
         1) printf 'PR #%s at %s: %s — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round.\n' "$pr" "$sha" "$why"
@@ -492,10 +493,14 @@ go_verdict_scope() (
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
-    local LC_ALL=C allow_audit=0
+    local LC_ALL=C allow_audit=0 brec=""
     if [ "${1:-}" = "--allow-audit" ]; then
         allow_audit=1
         shift
+    elif [ "${1:-}" = "--branch-record" ]; then
+        brec="${2:-}"
+        [ -n "$brec" ] || { printf 'no branch was given, so no branch verdict can be matched.\n'; return 2; }
+        shift 2
     fi
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
     local route_result
@@ -524,8 +529,10 @@ go_trust_verdict() {
     fi
     case "$pr" in
         ''|0*|*[!0-9]*)
-            printf 'no PR number was given (got '"'"'%s'"'"'), so no verdict can be matched to a PR.\n' "$pr"
-            return 2 ;;
+            if [ -z "$brec" ]; then
+                printf 'no PR number was given (got '"'"'%s'"'"'), so no verdict can be matched to a PR.\n' "$pr"
+                return 2
+            fi ;;
     esac
     for f in "$root/$scope/verdicts/$qid"/*.md; do
         [ -f "$f" ] || continue
@@ -557,14 +564,17 @@ go_trust_verdict() {
         fi
         vpr=$(printf '%s' "$snap" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }' \
             | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p')
-        if [ -z "$vpr" ]; then
+        if [ -n "$brec" ]; then
+            header=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || return 2
+            if grep -q '^pr: ' <<< "$header" || ! grep -qxF "branch: $brec" <<< "$header"; then continue; fi
+        elif [ -z "$vpr" ]; then
             if [ -n "$(printf '%s' "$snap" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; if (index($0, "branch: ") == 1) { print; exit } }')" ]; then
                 continue
             fi
             printf 'the verdict in %s names no PR (no pr: line after the verdict line) — the judge rewrites it with write-verdict.sh --pr %s.\n' "$f" "$pr"
             return 2
         fi
-        if [ "$vpr" != "$pr" ]; then
+        if [ -z "$brec" ] && [ "$vpr" != "$pr" ]; then
             printf 'the verdict in %s names PR #%s, not PR #%s.\n' "$f" "$vpr" "$pr"
             return 2
         fi
@@ -582,7 +592,7 @@ go_trust_verdict() {
             carry=1
             continue
         fi
-        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid" "" "$checkout"); then
+        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid" "" "$checkout" "" "${8:-}"); then
             printf '%s\n' "$route_result"
             return 2
         fi
@@ -594,7 +604,7 @@ go_trust_verdict() {
             printf 'a derivative carry requires an authoritative checkout.\n'
             return 2
         fi
-        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" || return 3
+        go_noop_carry "$root/$scope/verdicts" "$qid" "$pr" "$checkout" "$sha" "$root" "$anchor" "$nwo" "" "${8:-}" || return 3
         return 0
     fi
     printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
@@ -603,7 +613,7 @@ go_trust_verdict() {
 
 go_verdict_line() {
     local l
-    l=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; exit }' "$1" 2>/dev/null) || return 2
+    l=$(awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ { p = 1; next } p && NF { print; d = 1 }' "$1" 2>/dev/null) || return 2
     printf '%s\n' "$l"
 }
 
@@ -655,14 +665,14 @@ go_noop_chain() {
 
 go_written_at() {
     local t
-    t=$(awk '{ sub(/\r$/, "") } /^## Verdict[[:space:]]*$/ { exit } /^written-at: / { print substr($0, 13); exit }' "$1" 2>/dev/null) || return 2
+    t=$(awk 'd { next } { sub(/\r$/, "") } /^## Verdict[[:space:]]*$/ { d = 1; next } /^written-at: / { print substr($0, 13); d = 1 }' "$1" 2>/dev/null) || return 2
     [[ $t =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && printf '%s\n' "$t"
     return 0
 }
 
 go_header_lines() {
     local h
-    h=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) exit; p = 3; next } p == 3 { if (!NF) exit; print }' "$1" 2>/dev/null) || return 2
+    h=$(awk 'd { next } { gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) d = 1; p = 3; next } p == 3 { if (!NF) { d = 1; next } print }' "$1" 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
@@ -725,7 +735,7 @@ go_judge_pending() {
             [ -f "$f" ] || continue
             go_verdict_snapshot "$f" || continue
             hl=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || continue
-            ! grep -qx 'delta: no-op' <<< "$hl" || continue
+            case $'\n'"$hl"$'\n' in *$'\n''delta: no-op'$'\n'*|*$'\n''bound-from: '*) continue ;; esac
             grep -qxF "pr: $pr" <<< "$hl" || continue
             vl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin) || continue
             [[ $vl =~ $re ]] || continue
@@ -738,6 +748,190 @@ go_judge_pending() {
         [ "$answered" -eq 1 ] || printf '%s %s %s %s\n' "$mq" "$mat" "$((now - 10#$mep))" "$mspec"
     done
     return 0
+}
+
+_go_scrub() {
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" 2>/dev/null && git_env_scrub && return 0
+    printf 'cannot load scripts/lib/git-clean.sh, so no commit order can be read\n'
+    return 2
+}
+
+_go_real_go_at() {
+    _go_newest_real_go "$1" "$2" "$3" "$4" || { printf '%s\n' "$GO_NRG_OUT"; return 2; }
+    [ -n "$GO_NRG_OUT" ] || return 1
+    case $'\n'"${GO_NRG_SNAP//$'\r'/}" in
+        *$'\n''delta: no-op'*|*$'\n''bound-from: '*|*$'\n''delta-scope: '*|*$'\n''delta-from: '*)
+            printf 'cannot tell whether the GO of %s for head %s is a judged one\n' "${1##*/}" "${2:0:8}"
+            return 2 ;;
+    esac
+    return 0
+}
+
+_go_no_scope() {
+    local r f l s own=0 bad=0; r=$(go_noop_chain "$1" "$2" "$3") || bad=1; r=${r##*$'\n'}
+    for f in "$1/$2"/*.md; do
+        [ -f "$f" ] || continue
+        go_verdict_snapshot "$f" && l=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin) || return 1
+        s=0; case $'\n'"$GO_VERDICT_SNAP" in *$'\n''delta-scope: '*|*$'\n''delta-from: '*) s=1 ;; esac
+        case "$l" in
+            *" for head \`$3\`"*) [ "$s" -eq 0 ] && l=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || return 1; case $'\n'"$l"$'\n' in *$'\n''delta: no-op'$'\n'*) ;; *$'\n''pr: '*) own=1 ;; esac ;;
+            *" for head \`${r%% *}\`"*) [ "$s" -eq 0 ] || bad=1 ;; esac
+    done
+    [ "$own" -eq 1 ] || [ "$bad" -eq 0 ]
+}
+
+_go_copy() { local q; if ! { t=$(mktemp -d -t go-copy.XXXXXX 2>/dev/null) && trap 'rm -rf "$t"' EXIT && mkdir -p "$t/$2/verdicts" && ln -s "${1%/*}/specs" "$t/$2/specs"; }; then printf 'cannot set up a private copy of the verdicts\n'; return 2; fi  # prim-ok: a sourced lib, and its callers do not load prim.sh
+    while IFS= read -r q; do [ -z "$q" ] || cp -RL "$1/$q" "$t/$2/verdicts/" 2>/dev/null || { printf 'cannot copy the verdicts of %s\n' "$q"; return 2; }; done <<< "$3"; }
+_go_same() { diff -r "$1" "$2" >/dev/null 2>&1 || { printf 'the verdicts of %s changed while they were read\n' "${1##*/}"; return 2; }; }
+go_covering_go() (
+    _go_scrub || return 2
+    local LC_ALL=C v="$1/$2/verdicts" q z qids heads rc
+    qids=$(go_pr_qids "$v" "$3" "$6") || { printf '%s\n' "$qids"; return 2; }
+    local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        heads=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?'$'\r''?$/\1/p' "$v/$q"/*.md 2>/dev/null | sort -u)
+        while IFS= read -r z; do
+            [ -n "$z" ] || continue
+            [ "$z" != "$5" ] || continue
+            git_clean -C "$4" merge-base --is-ancestor "$5" "$z" 2>/dev/null || continue
+            [ "$z" = "$6" ] || git_clean -C "$4" merge-base --is-ancestor "$z" "$6" 2>/dev/null || continue
+            go_trust_verdict "$1" "$q" "$z" "$7" "$3" "${9:-}" "$4" "$(go_protected_word "$4" "$7" "$6")" >/dev/null || continue
+            _go_no_scope "$v" "$q" "$z" || continue
+            if [ "$8" = real ]; then
+                rc=0; _go_real_go_at "$v/$q" "$z" "$2" "$3" || rc=$?
+                [ "$rc" -ne 2 ] || return 2
+                [ "$rc" -eq 0 ] || continue
+            fi
+            _go_same "$live/$q" "$v/$q"; return
+        done <<< "$heads"
+    done <<< "$qids"
+    return 1
+)
+
+go_head_go() (
+    _go_scrub || return 2
+    local LC_ALL=C v="$1/$2/verdicts" q qids rc
+    qids=$(go_pr_qids "$v" "$3" "$5") || { printf '%s\n' "$qids"; return 2; }
+    local t live=$v; _go_copy "$v" "$2" "$qids" || return 2; set -- "$t" "${@:2}"; v="$1/$2/verdicts"
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        go_trust_verdict "$1" "$q" "$5" "$6" "$3" "${8:-}" "$4" >/dev/null || continue
+        _go_no_scope "$v" "$q" "$5" || continue
+        if [ "$7" = real ]; then
+            rc=0; _go_real_go_at "$v/$q" "$5" "$2" "$3" || rc=$?
+            [ "$rc" -ne 2 ] || return 2
+            [ "$rc" -eq 0 ] || continue
+        fi
+        _go_same "$live/$q" "$v/$q"; return
+    done <<< "$qids"
+    return 1
+)
+
+go_judge_pending_holds() (
+    _go_scrub || return 2
+    local LC_ALL=C m h l x rc why out="" seen=" "
+    why=$(go_judge_pending "$1/$2" "$3" "$5" "$7") || { printf '%s\n' "$why"; return 2; }
+    for m in "$1/$2/judge-pending/$3".*; do
+        [ -e "$m" ] || [ -L "$m" ] || continue
+        h=${m##*/}; h=${h#"$3".}; h=${h%%.*}
+        case "$seen" in *" $h "*) continue ;; esac
+        seen="$seen$h "
+        why=$(go_judge_pending "$1/$2" "$3" "$h" "$7") || { printf '%s\n' "$why"; return 2; }
+        while IFS= read -r l; do
+            [ -n "$l" ] || continue
+            if [ "$h" = "$5" ]; then printf '%s %s\n' "$h" "$l"; return 1; fi
+            out="$out$h $l"$'\n'
+        done <<< "$why"
+    done
+    [ -n "$out" ] || return 0
+    rc=0; why=$(go_head_go "$1" "$2" "$3" "$4" "$5" "$6" real) || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    [ "$rc" -eq 1 ] || { printf '%s\n' "$why"; return 2; }
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        x=${l%% *}
+        rc=0; why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" real) || rc=$?
+        case "$rc" in
+            0) ;;
+            1) printf '%s\n' "$l"; return 1 ;;
+            *) printf '%s\n' "$why"; return 2 ;;
+        esac
+    done <<< "$out"
+    return 0
+)
+
+go_earlier_nogo() (
+    _go_scrub || return 2
+    local LC_ALL=C v="$1/$2/verdicts" q qids recs l x rc frc why hl hrc=9
+    qids=$(go_pr_qids "$v" "$3" "$5") || { printf '%s\n' "$qids"; return 2; }
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        recs=$(go_nogo_records "$v/$q" "$3") || { printf '%s\n' "$recs"; return 2; }
+        while IFS= read -r l; do
+            x=${l##* }
+            [ -n "$x" ] && [ "$x" != "$5" ] || continue
+            frc=0; hl=$(go_header_lines "${l% *}") && { grep -qxF -e "pr: $3" <<< "$hl" || frc=$?; } || frc=2
+            case "$frc" in
+                0) ;;
+                1) continue ;;
+                *) printf 'cannot read the verdict %s\n' "${l% *}"; return 2 ;;
+            esac
+            rc=0; git_clean -C "$4" merge-base --is-ancestor "$5" "$x" 2>/dev/null || rc=$?
+            case "$rc" in
+                0) printf 'verdict %s holds a NO-GO for head %s of PR %s, after the judged head %s\n' "$q" "${x:0:8}" "$3" "${5:0:8}"; return 1 ;;
+                1) ;;
+                *) printf 'cannot tell whether the NO-GO of %s for head %s comes after %s (git exit %s in %s)\n' "$q" "${x:0:8}" "${5:0:8}" "$rc" "$4"; return 2 ;;
+            esac
+            if [ "$hrc" -eq 9 ]; then
+                hrc=0; why=$(go_head_go "$1" "$2" "$3" "$4" "$5" "$6" any "${7:-}") || hrc=$?
+                [ "$hrc" -ne 2 ] || { printf '%s\n' "$why"; return 2; }
+            fi
+            [ "$hrc" -ne 0 ] || continue
+            rc=0; why=$(go_covering_go "$1" "$2" "$3" "$4" "$x" "$5" "$6" any "${7:-}") || rc=$?
+            case "$rc" in
+                0) ;;
+                1) printf 'verdict %s holds a NO-GO for the earlier head %s of PR %s, and no judge GO at a later head covers it\n' "$q" "${x:0:8}" "$3"; return 1 ;;
+                *) printf '%s\n' "$why"; return 2 ;;
+            esac
+        done <<< "$recs"
+    done <<< "$qids"
+    return 0
+)
+
+_go_pr_records() {
+    local LC_ALL=C q qids f out=""
+    qids=$(go_pr_qids "$1" "$2" "$3") || { printf '%s\n' "$qids"; return 2; }
+    while IFS= read -r q; do
+        [ -n "$q" ] || continue
+        for f in "$1/$q"/*.md; do
+            [ -e "$f" ] || continue
+            go_verdict_snapshot "$f" || { printf 'cannot read the verdict %s\n' "$f"; return 2; }
+            out="$out$f"$'\n'"$GO_VERDICT_SNAP"$'\n'
+        done
+    done <<< "$qids"
+    printf '%s.' "$out"
+}
+
+go_nogo_pair() {
+    local LC_ALL=C v="$1/$2/verdicts" was now why rc n=0
+    was=$(_go_pr_records "$v" "$3" "$5") || { printf '%s\n' "$was"; return 2; }
+    while [ "$n" -lt 3 ]; do
+        rc=0
+        why=$(go_earlier_nogo "$@") || rc=$?
+        [ "$rc" -ne 0 ] || why=$(go_head_nogo "$v" "$3" "$4" "$5" "$2") || rc=$?
+        [ "$rc" -eq 0 ] || { printf '%s\n' "$why"; return "$rc"; }
+        now=$(_go_pr_records "$v" "$3" "$5") || { printf '%s\n' "$now"; return 2; }
+        if [ "$now" = "$was" ]; then
+            [ -z "$why" ] || printf '%s\n' "$why"
+            return 0
+        fi
+        was=$now n=$((n + 1))
+    done
+    printf 'the verdicts of PR %s kept changing while they were read\n' "$3"
+    return 2
 }
 
 go_verdict_route_id() {
@@ -754,11 +948,41 @@ go_verdict_route_id() {
 go_legacy_native_claude_declared() {
     case "$1" in t3:*) return 1 ;; esac
     case "$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in claude-?*) ;; *) return 1 ;; esac
-    ! grep -q '^provider:' <<< "$3"
+    [[ $'\n'$3 != *$'\n''provider:'* ]]
+}
+
+go_change_protected() (
+    local LC_ALL=C dir="${1:-$2}" lib own pol="" names="" mb core own_slug dir_slug
+    lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 0
+    # shellcheck source=scripts/lib/git-clean.sh
+    . "$(dirname "${BASH_SOURCE[0]}")/git-clean.sh" || exit 0
+    own=$(cd "$lib/../.." && pwd -P) || exit 0
+    own_slug=$(go_origin_slug "$own" --qualified) || exit 0
+    dir_slug=$(go_origin_slug "$dir" --qualified) || exit 0
+    [ -n "$own_slug" ] && [ "$own_slug" = "$dir_slug" ] || exit 0
+    pol=$(go_trust_policy "$dir") || exit 0
+    trap 'rm -f "$pol" "$names"' EXIT
+    mb=$(git_clean -C "$dir" merge-base refs/remotes/origin/main "$3" 2>/dev/null) || exit 0
+    names=$(mktemp -t go-change.XXXXXX) || exit 0
+    git_clean -C "$dir" diff -z --name-only --no-renames "$mb" "$3" -- > "$names" 2>/dev/null || exit 0
+    [ -s "$names" ] || exit 0
+    core=$(git_clean -C "$dir" show refs/remotes/origin/main:scripts/ci/core-paths.txt 2>/dev/null) || exit 0
+    core=$(grep -vE '^[[:space:]]*(#|$)' <<< "$core")
+    [ -n "$core" ] || exit 0
+    printf '%s\n' "$core" '^scripts/guardrails/' '(^|/)hooks/' >> "$pol" || exit 0
+    grep -zqE -f "$pol" "$names"
+    [ "$?" -ne 1 ] || exit 1
+    exit 0
+)
+
+go_protected_word() {
+    local rc=0
+    if [ "${4:-}" != protected ]; then go_change_protected "$1" "$2" "$3" || rc=$?; [ "$rc" -eq 1 ] && return 0; fi
+    printf protected
 }
 
 go_check_verdict_route() {
-    local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out
+    local route header session vrepo origin bound vmodel vprovider veffort vbranch vpr delta_j delta_why delta_out protected=""
     local -a vargs
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if grep -qE '^delta: no-op[[:space:]]*$' <<< "$1"; then
@@ -802,6 +1026,10 @@ go_check_verdict_route() {
     [ -z "$veffort" ] || vargs+=(--effort "$veffort")
     [ -z "$vpr" ] || vargs+=(--pr "$vpr")
     bound=$(sed -n 's/^bound-from: //p' <<< "$header")
+    if [ "${7:-}" = branch-disposition ] && [ -z "$vpr" ]; then
+        vargs+=(--branch-disposition true --base "${9:-}")
+        [ -n "$bound" ] || bound=${8:-}
+    fi
     [ -z "$bound" ] || vargs+=(--bound-from "$bound")
     vrepo=$(sed -n 's/^repo: //p' <<< "$header")
     origin=$(go_origin_slug "${6:-$2}" --qualified) || origin=""
@@ -809,9 +1037,11 @@ go_check_verdict_route() {
         vargs+=(--repo "$origin")
     fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
+    protected=$(go_protected_word "${6:-}" "$2" "$3" "${8:-}")
+    [ -z "$protected" ] || vargs+=(--trust-change true)
     delta_why=""
     if [ -n "${6:-}" ] && [ "${7:-}" != full-floor ]; then
-        if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}"); then
+        if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}" "$protected"); then
             vargs+=(--delta-verified "$delta_j")
         else
             delta_why=$delta_j
@@ -854,7 +1084,7 @@ go_trust_policy() (
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_delta_anchor_ok() (
-    local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}"
+    local LC_ALL=C snap="$1" anchor="$2" ghead="$3" checkout="${4:-}" amode="${5:-}" inherited="${6:-}"
     local lib own route ask j q pr origin_own origin_co root scope qdir pol="" f rsnap rname rl rword rhead rhdr rpr rroute rwhy dc depth ok=0 deep=0
     local -a vfiles=()
     local sdir="" nsnap=0
@@ -914,7 +1144,7 @@ go_delta_anchor_ok() (
         rpr=$(printf '%s\n' "$rhdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)
         [ -n "$pr" ] && [ "$rpr" = "$pr" ] || continue
         rroute=$(go_verdict_route_id "$rsnap") && [ "$rroute" != none ] || continue
-        if ! rwhy=$(GO_DELTA_DEPTH=$((depth + 1)) go_check_verdict_route "$rsnap" "$anchor" "$j" "$q" "$amode" "$checkout" 2>&1); then
+        if ! rwhy=$(GO_DELTA_DEPTH=$((depth + 1)) go_check_verdict_route "$rsnap" "$anchor" "$j" "$q" "$amode" "$checkout" "" "$inherited" 2>&1); then
             case "$rwhy" in *'anchor recursion past 8'*) deep=1 ;; esac
             continue
         fi
@@ -1195,6 +1425,8 @@ go_noop_carry() (
     fi
     chain=$(go_noop_chain "$1" "$2" "$5") || { printf '%s\n' "$chain"; return 2; }
     cscope=$(go_verdict_scope "$7" "${8:-}") || return 2
+    local inherited
+    inherited=$(go_protected_word "$4" "$7" "$5" "${10:-}")
     [ "$1" = "$6/$cscope/verdicts" ] || { printf 'the derivative carry verdict scope does not match\n'; return 2; }
     while IFS= read -r line; do
         [ -n "$line" ] || continue
@@ -1242,7 +1474,7 @@ go_noop_carry() (
         printf 'the GO of %s at %s rests on %s, where %s holds no real (judged, not no-op) GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
-    if ! go_trust_verdict "$6" "$2" "$root" "$7" "$3" "${8:-}" "$4" >/dev/null; then
+    if ! go_trust_verdict "$6" "$2" "$root" "$7" "$3" "${8:-}" "$4" "$inherited" >/dev/null; then
         printf 'the GO of %s at %s rests on %s, where the verdicts of %s do not hold a valid GO\n' "$2" "${5:0:8}" "${root:0:8}" "$2"
         return 1
     fi
@@ -1284,7 +1516,8 @@ go_cf_manifest() {
 go_cf_noop_root() (
     local LC_ALL=C root="$1" cf_qd="$2" pr="$3" cf_br="$4" checkout="$5" ghead="$6" anchor="$7"
     local scope vdir qdir m0 m1 pol="" chain rhead nname nsha snap hdr rl line name sha cname csha why cout crc
-    local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj
+    local passes=0 pname="" psha="" reasons="" cand=0 sess route cbr cpr cj inherited=""
+    inherited=$(go_protected_word "$checkout" "$anchor" "$ghead")
     case "$cf_qd" in go-pr-*|lane-pr*|dsk[0-9]*) printf 'a reserved qid cannot carry a no-op: %s\n' "$cf_qd"; return 1 ;; esac
     if ! scope=$(go_verdict_scope "$anchor" ""); then
         printf 'cannot resolve the verdict scope\n'
@@ -1352,7 +1585,7 @@ go_cf_noop_root() (
         elif [ "$cpr" != "$pr" ]; then why='root names another PR'
         elif ! go_verdict_mac_ok_text "$snap" "$scope" "$cf_qd" "$cname"; then why='root carries no valid mac'
         else
-            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout"); then
+            if why=$(go_check_verdict_route "$snap" "$anchor" "$rhead" "$cf_qd" cross-family "$checkout" "" "$inherited"); then
                 why=""
             else
                 why="root fails the cross-family check: ${why:-the route verifier refused without a reason}"
