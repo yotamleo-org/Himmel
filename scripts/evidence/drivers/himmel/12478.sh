@@ -15,7 +15,7 @@ echo "the manifest row for pr-check"
 jq -e '.rows | map(select(.name == "pr-check" and .antigravity == true)) | length == 1' scripts/agents-md/skills-manifest.json >/dev/null 2>&1 || bad="$bad [manifest-keeps-it-from-antigravity]"
 echo "the list of skills Antigravity leaves out"
 jq -e '.exclude | index("pr-check") == null' .agents/skills.json >/dev/null 2>&1 || bad="$bad [still-excluded]"
-echo "the skill's own description"
+echo "the description line of the skill"
 dir=.agents/skills/pr-check
 grep -q '^description: .*Antigravity' "$dir/SKILL.md" ||bad="$bad [skill-not-for-antigravity]"
 
