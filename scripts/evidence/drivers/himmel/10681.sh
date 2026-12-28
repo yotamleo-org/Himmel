@@ -22,14 +22,17 @@ fi
 echo "   parses"
 
 echo "2. each fish install step installs fish and checks it is on PATH"
-n=0
+jobs=" "
 while IFS= read -r start; do
-  n=$((n + 1))
   block="$(tail -n +"$start" "$wf" | sed -n '1,6p')"
-  printf '%s\n' "$block" | grep -q 'brew install fish' || fail "install step at line $start does not brew install fish"
-  printf '%s\n' "$block" | grep -q 'command -v fish' || fail "install step at line $start does not check command -v fish"
-done < <(grep -n 'name: Install fish (for remote-setup guide syntax checks)' "$wf" | cut -d: -f1)
-echo "   $n install steps"
-[ "$n" -ge 2 ] || fail "fewer than two fish install steps (the shell and suite jobs both need one)"
+  printf '%s\n' "$block" | grep -qE '^ +brew install fish$' || fail "install step at line $start does not brew install fish"
+  printf '%s\n' "$block" | grep -qE '^ +command -v fish$' || fail "install step at line $start does not check command -v fish"
+  job="$(sed -n "1,${start}s/^  \([a-z_-]*\):\$/\1/p" "$wf" | tail -n 1)"
+  jobs="$jobs$job "
+done < <(grep -n '^ *- name: Install fish (for remote-setup guide syntax checks)' "$wf" | cut -d: -f1)
+echo "   install steps in jobs:$jobs"
+for job in shell suite; do
+  case "$jobs" in *" $job "*) ;; *) fail "job $job has no fish install step" ;; esac
+done
 
 echo "EVIDENCE-CLAIM holds"
