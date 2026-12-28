@@ -151,10 +151,10 @@ asked() {
   ( cd "$work/adopter" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
       CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=1 "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1 )
 }
-questions() { grep -c '^? ' <<<"$1"; }
+questions() { grep -oE '(^|> )\? ' <<<"$1" | wc -l; }
 
 out=$(asked "$work/short") || fail "new computer, plain install: $out"
-[ "$(questions "$out")" -eq 6 ] || fail "new computer: want 6 questions, got $(questions "$out"): $(grep '^? ' <<<"$out")"
+[ "$(questions "$out")" -eq 6 ] || fail "new computer: want 6 questions, got $(questions "$out"): $out"
 for q in '? profile' '? vault' '? do you keep a personal/medical vault' '? walk through secrets' '? write these commit rules' '? enable himmel-guard'; do
   grep -qF "$q" <<<"$out" || fail "new computer: the real choice '$q' was not asked"
 done
