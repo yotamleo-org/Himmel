@@ -22,8 +22,8 @@ echo "exit $rc"
 cat "$w/out"
 echo "2. files in the current folder:"
 (cd "$w/cwd" && find . -type f | sort)
-echo "3. files under the home folder:"
-(cd "$w/home" && find . -type f -name '*.jsonl' | sort)
+echo "3. number of queued files under the home folder:"
+(cd "$w/home" && find . -type f -name '*.jsonl' | wc -l)
 [ "$rc" -eq 0 ] || fail "the sender did not end well"
 [ -z "$(find "$w/cwd" -mindepth 1)" ] || fail "the sender wrote into the current folder"
 box="$(find "$w/home" -type f -name outbox.jsonl -path '*__chat__*' -size +0)"
