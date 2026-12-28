@@ -2964,7 +2964,10 @@ _guard_suite() {
 }
 _guard_hold() {
   _gs_suite+=("$suite") _gs_rel+=("$relpath") _gs_key+=("$suite_key") _gs_mf+=("${mf_rel:-}")
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ]; then _gs_was+=(""); else _gs_was+=(red) _gs_red="$suite"; fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ]; then _gs_was+=(""); else
+    _gs_was+=(red)
+    _gs_red="$suite"
+  fi
 }
 _guard_settle() {
   [ "$_guard_pending" -eq 1 ] || return 0

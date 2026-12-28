@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with the checkout guard, a suite that writes into the checkout gets no pass and the checkout is put back before the next suite, which keeps its own result; a failed result beside a suite that wrote and cleaned up after itself is not run again into a pass.
 # verify: fix
-# mutate: scripts/ci/run-shell-tests.sh::[ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ] || _gs_red="$suite"
+# mutate: scripts/ci/run-shell-tests.sh::_gs_red="$suite"
 # not-shown: the rented machine itself and the JavaScript tests there, which scripts/cr/test-pr-check-offbox.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a package that cannot be built on the machine, which scripts/cr/test-pr-check-offbox.sh covers (https://github.com/yotamleo-org/Himmel)
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal

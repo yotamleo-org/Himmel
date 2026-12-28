@@ -2351,7 +2351,7 @@ case_js_writes() {
     jobs_are ok cleans.test.mjs reads.test.mjs
     ask google
     check "js-writes: a test red beside a writer that cleans up after itself stays red" says reads.test.mjs red 1
-    write "$T/once.test.mjs"'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
+    write "$T/once.test.mjs" 'import { existsSync, writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { const seen = process.env.HIMMEL_TMP_ROOT + "/once"; if (existsSync(seen)) return; writeFileSync(seen, ""); writeFileSync("stray.txt", "left"); });'
     jobs_are ok once.test.mjs
     ask google
     check "js-writes: a write no test repeats alone voids the part" says ok red 125 "the checkout there was not the head's tree: a write no test repeated alone"
