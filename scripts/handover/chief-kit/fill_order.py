@@ -14,12 +14,13 @@ Library: load(path, done) returns an Order (rev, rank, parked, overlay, plan, wa
 Optional tracks are a nonempty ordered array of {id, title, kind: ordered|parallel,
 rank?: nonnegative integer, keys?: [...], epics?: [...], sectors?: [...],
 labels?: [...], default?: true}. Rank is for display, independent of bucket rank.
-CLI: show, propose, apply, export-json [--tickets-json FILE]. Supply an array
+CLI: show, propose, apply, check-tracks --version V, export-json [--tickets-json FILE]. Supply an array
 of {key, epic?, sector?, labels?: [...]} for the desired open-ticket snapshot.
 Placements map keys to track IDs or null for uncovered tickets.
 
-Exit: 0 ok; 1 invalid candidate or ticket snapshot; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
-(commit, doc); 5 the record is stale or unreadable.
+Exit: 0 ok; 1 invalid candidate or ticket snapshot, or an open ticket with no track; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
+(commit, doc); 5 the record is stale or unreadable,
+or the mirror cannot be read or has no ticket of the version.
 """
 import argparse
 import datetime
@@ -489,6 +490,53 @@ def cmd_export(args, done):
     return 0
 
 
+def mirror_tickets(directory, version):
+    """(tagged, tickets): how many mirrored tickets carry the version, and the open ones in export-json's ticket shape."""
+    tagged, tickets = 0, []
+    for name in sorted(os.listdir(directory)):
+        if not (name.endswith('.md') and KEY_RE.fullmatch(name[:-len('.md')])):
+            continue
+        with open(os.path.join(directory, name), encoding='utf-8') as fh:
+            head, end, _ = fh.read().partition('\n---\n')
+        rows = dict(row.split(': ', 1) for row in head.split('\n') if ': ' in row and not row.startswith(' '))
+        missing = [k for k in ('statusCategory', 'fixVersions') if k not in rows]
+        if missing or not end:
+            raise ValueError('%s has no %s line' % (name, missing[0] if missing else 'closing ---'))
+        front = {k: json.loads(rows.get(k, 'null')) for k in ('statusCategory', 'fixVersions', 'parent', 'sector', 'labels')}
+        if not isinstance(front['fixVersions'], list):
+            raise ValueError('%s: fixVersions is not a list' % name)
+        if version in front['fixVersions']:
+            tagged += 1
+            if front['statusCategory'] != 'Done':
+                tickets.append({'key': name[:-len('.md')], 'epic': front['parent'], 'sector': front['sector'],
+                                'labels': front['labels'] or []})
+    return tagged, tickets
+
+
+def cmd_check_tracks(args, done):
+    order = load(args.path, done)
+    if order.state != 'ok':
+        die(5, 'the record %s is %s (%s), so no ticket was checked' % (args.path, order.state, order.warn or 'no record'))
+    project = os.environ.get('JIRA_PROJECT_KEY', '')
+    if not project and not os.environ.get('HOLDS_MIRROR'):
+        die(2, 'set JIRA_PROJECT_KEY to name the mirror to check')
+    directory = mirror_dir(project)
+    try:
+        tagged, tickets = mirror_tickets(directory, args.version)
+        placements = resolve_tracks(order, tickets)
+    except (OSError, ValueError, TypeError) as e:
+        die(5, 'the mirror %s cannot be read: %s' % (directory, e))
+    if not tagged:
+        die(5, 'no ticket in %s carries %s, so nothing was checked' % (directory, args.version))
+    missing = sorted((k for k, track in placements.items() if track is None), key=lambda k: int(k.rsplit('-', 1)[1]))
+    if missing:
+        print('no track: %s' % ' '.join(missing))
+        print('%d of %d open %s tickets have no track in r%d' % (len(missing), len(tickets), args.version, order.rev))
+        return 1
+    print('%d open %s tickets, all on a track (r%d)' % (len(tickets), args.version, order.rev))
+    return 0
+
+
 def cmd_show(args, done):
     o = load(args.path, done)
     if args.line:
@@ -647,6 +695,9 @@ def main(argv):
     e = sub.add_parser('export-json')
     e.add_argument('--path', required=True)
     e.add_argument('--tickets-json')
+    c = sub.add_parser('check-tracks')
+    c.add_argument('--path', required=True)
+    c.add_argument('--version', required=True)
     s = sub.add_parser('show')
     s.add_argument('--path', required=True)
     s.add_argument('--line', action='store_true')
@@ -666,7 +717,7 @@ def main(argv):
     args = ap.parse_args(argv)
     import holds  # noqa: E402  the caller's done rule for the CLI is the mirror's
     done = holds.mirror_done
-    return {'export-json': cmd_export, 'show': cmd_show, 'propose': cmd_propose, 'apply': cmd_apply}[args.verb](args, done)
+    return {'export-json': cmd_export, 'check-tracks': cmd_check_tracks, 'show': cmd_show, 'propose': cmd_propose, 'apply': cmd_apply}[args.verb](args, done)
 
 
 if __name__ == '__main__':

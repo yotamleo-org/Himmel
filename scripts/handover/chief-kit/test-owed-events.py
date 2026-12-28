@@ -2,6 +2,7 @@
 """Distinct accepted due clocks and durable acknowledgements, scratch only."""
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import io
 import json
@@ -178,10 +179,196 @@ class SpoolDrain(unittest.TestCase):
     def steps(self, bucket):
         return [r for r in self.ledger(bucket) if r['kind'] == 'step']
 
-    def put(self, lines, key=KP + '-10441', pr=5614, unread=False):
+    def put(self, lines, key=KP + '-10441', pr=5614, unread=False, if_absent=False, repo='owner/repo'):
         args = ['python3', '-I', str(self.tool), 'spool', '--spool', str(self.spool), '--key', key, '--pr', str(pr),
-                '--repo', 'owner/repo'] + (['--unread'] if unread else [])
+                '--repo', repo] + (['--unread'] if unread else []) + (['--if-absent'] if if_absent else [])
         return subprocess.run(args, input=''.join(line + '\n' for line in lines), text=True, capture_output=True)
+
+    def probe(self, *extra, wait='10'):
+        return subprocess.run(['python3', '-I', str(self.tool), 'spool', '--probe', '--spool', str(self.spool), *extra],
+                              text=True, capture_output=True, env={**os.environ, 'OWE_SPOOL_LOCK_WAIT': wait})
+
+    def identity(self, who, due, text, key=KP + '-10441', pr=5614):
+        return hashlib.sha256(('%s\n%d\n%s\n%s\n%s\n' % (key, pr, who, due, text)).encode()).hexdigest()
+
+    def test_10361_S1_probe_of_an_absent_spool_in_a_writable_dir_creates_nothing(self):
+        r = self.probe()
+        self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        self.assertFalse(self.spool.parent.exists())
+
+    def test_10361_S2_probe_refuses_a_directory_a_held_lock_and_an_unwritable_ancestor(self):
+        self.spool.mkdir(parents=True)
+        self.assertEqual(self.probe().returncode, 4)
+        self.spool.rmdir()
+        self.spool.write_text('')
+        with open(self.spool) as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            r = self.probe(wait='0.2')
+        self.assertEqual(r.returncode, 4, r.stderr)
+        self.assertEqual(self.probe().returncode, 0)
+        self.spool.unlink()
+        if os.geteuid() != 0:
+            self.spool.parent.chmod(0o500)
+            self.addCleanup(self.spool.parent.chmod, 0o700)
+            self.assertEqual(self.probe().returncode, 4)
+            self.assertFalse(self.spool.exists())
+
+    def test_10361_S3_if_absent_with_every_row_held_appends_nothing(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        before = self.spool.read_bytes()
+        r = self.put(self.two_lines(), if_absent=True)
+        self.assertEqual((r.returncode, r.stdout), (6, ''), r.stderr)
+        self.assertEqual(self.spool.read_bytes(), before)
+
+    def test_10361_S4_if_absent_completes_a_batch_cut_mid_write_and_prints_the_count(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        first, second = self.spool.read_text().splitlines()
+        self.spool.write_text(first + '\n' + second[:40])
+        r = self.put(self.two_lines(), if_absent=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '1'), r.stderr)
+        rows = [json.loads(line) for line in self.spool.read_text().splitlines() if line.startswith('{"kind":"owed"') and line.endswith('}')]
+        self.assertEqual([x['who'] for x in rows], ['proof', 'operator'])
+
+    def test_10361_S5_if_absent_with_an_unread_row_held_appends_nothing(self):
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        r = self.put([], unread=True, if_absent=True)
+        self.assertEqual(r.returncode, 6, r.stderr)
+        self.assertEqual(len(self.spooled()), 1)
+
+    def test_10361_S6_a_claim_row_alone_does_not_hold_an_owed_row(self):
+        text = 'the live proof: owed → proof by 2026-11-16'
+        self.spool.parent.mkdir(parents=True)
+        self.claim(self.identity('proof', '2026-11-16', text), self.a)
+        r = self.put(self.two_lines()[:1], if_absent=True)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '1'), r.stderr)
+        self.assertEqual([x['kind'] for x in self.spooled()], ['claim', 'owed'])
+
+    def test_10361_S7_probe_refuses_a_status_log_that_is_a_directory(self):
+        log = self.spool.parent / 'status-events.jsonl'
+        log.mkdir(parents=True)
+        r = self.probe('--status-log', str(log))
+        self.assertEqual(r.returncode, 4, r.stderr)
+        log.rmdir()
+        self.assertEqual(self.probe('--status-log', str(log)).returncode, 0)
+        self.assertFalse(log.exists())
+        log.write_text('')
+        self.assertEqual(self.probe('--status-log', str(log)).returncode, 0)
+        self.assertEqual(log.read_text(), '')
+
+    def test_10361_S9_the_same_key_pr_and_text_in_two_repos_are_two_rows(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        r = self.put(self.two_lines(), if_absent=True, repo='other/repo')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '2'), r.stderr)
+        self.assertEqual([x['repo'] for x in self.spooled()], ['owner/repo'] * 2 + ['other/repo'] * 2)
+        self.assertEqual(self.put(self.two_lines(), if_absent=True, repo='other/repo').returncode, 6)
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        r = self.put([], unread=True, if_absent=True, repo='other/repo')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, '1'), r.stderr)
+
+    def test_10361_S8_probe_refuses_a_status_log_that_is_a_fifo_without_blocking(self):
+        log = self.spool.parent / 'status-events.jsonl'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(log)
+        r = subprocess.run(['python3', '-I', str(self.tool), 'spool', '--probe', '--spool', str(self.spool), '--status-log', str(log)],
+                           text=True, capture_output=True, timeout=20)
+        self.assertEqual(r.returncode, 4, r.stderr)
+
+    def call(self, *args, lines=()):
+        return subprocess.run(['python3', '-I', str(self.tool), 'spool', *args], input=''.join(line + '\n' for line in lines),
+                              text=True, capture_output=True, timeout=20)
+
+    def missing(self, *ids, repo='owner/repo'):
+        return self.call('--missing', ','.join(ids), '--spool', str(self.spool), '--repo', repo)
+
+    def test_10361_I1_identities_are_the_ones_the_write_stores_in_the_order_of_the_lines(self):
+        lines = self.two_lines()
+        ask = ['--identities', '--key', KP + '-10441', '--pr', '5614']
+        self.assertEqual(self.put(lines).returncode, 0)
+        stored = [row['identity'] for row in self.spooled()]
+        self.spool.unlink()
+        self.spool.parent.rmdir()
+        r = self.call(*ask, lines=lines)
+        self.assertEqual((r.returncode, r.stdout.split()), (0, stored), r.stderr)
+        r = self.call(*ask, lines=[lines[1], lines[0], lines[1]])
+        self.assertEqual((r.returncode, r.stdout.split()), (0, [stored[1], stored[0], stored[1]]), r.stderr)
+        unread = self.call(*ask, '--unread')
+        self.assertFalse(self.spool.parent.exists())
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        self.assertEqual((unread.returncode, unread.stdout.split()), (0, [self.spooled()[0]['identity']]), unread.stderr)
+
+    def test_10361_I2_identities_refuse_a_line_they_cannot_take_and_wrong_use(self):
+        keyed = ['--identities', '--key', KP + '-1', '--pr', '9']
+        r = self.call(*keyed, lines=self.two_lines()[:1] + ['proof\t2026-11-16\tno text'])
+        self.assertEqual((r.returncode, r.stdout), (2, ''), r.stderr)
+        r = subprocess.run(['python3', '-I', str(self.tool), 'spool', *keyed], input=b'proof\t2026-11-16\task\t\xff\n', capture_output=True)
+        self.assertEqual((r.returncode, r.stdout), (2, b''), r.stderr)
+        for args in (keyed[:3], keyed[:1] + keyed[3:], keyed + ['--spool', str(self.spool)], keyed + ['--repo', 'o/r'], keyed + ['--if-absent'],
+                     keyed + ['--probe'], keyed + ['--check'], keyed + ['--drop', '1'], keyed + ['--missing', 'a' * 64]):
+            r = self.call(*args, lines=self.two_lines())
+            self.assertEqual((r.returncode, r.stdout), (2, ''), args)
+
+    def test_10361_I3_the_lines_are_read_as_utf_8_whatever_the_locale(self):
+        env = {**os.environ, 'LC_ALL': 'C', 'PYTHONIOENCODING': 'latin-1'}
+        args = ['python3', str(self.tool), 'spool', '--identities', '--key', KP + '-1', '--pr', '9']
+        bad = subprocess.run(args, input=b'proof\t2026-11-16\task\t\xff\n', capture_output=True, env=env, timeout=20)
+        self.assertEqual((bad.returncode, bad.stdout), (2, b''), bad.stderr)
+        text = 'the live proof: owed \u2192 proof'
+        good = subprocess.run(args, input=('proof\t2026-11-16\task\t' + text + '\n').encode(), capture_output=True, env=env, timeout=20)
+        self.assertEqual((good.returncode, good.stdout.decode().split()),
+                         (0, [self.identity('proof', '2026-11-16', text, key=KP + '-1', pr=9)]), good.stderr)
+
+    def test_10361_M1_missing_prints_each_identity_no_owed_or_unread_row_of_this_repo_holds(self):
+        self.assertEqual(self.put(self.two_lines()).returncode, 0)
+        self.assertEqual(self.put([], unread=True).returncode, 0)
+        held = [row['identity'] for row in self.spooled()]
+        self.claim('c' * 64, self.a)
+        with open(self.spool, 'a') as f:
+            f.write(json.dumps({'kind': 'owed', 'identity': 'd' * 64, 'repo': 'owner/repo'}) + '\n')
+        before = self.spool.read_bytes()
+        r = self.missing(*held)
+        self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+        r = self.missing('c' * 64, held[0], 'd' * 64, 'c' * 64)
+        self.assertEqual((r.returncode, r.stdout.split()), (7, ['c' * 64, 'd' * 64, 'c' * 64]), r.stderr)
+        r = self.missing(*held, repo='other/repo')
+        self.assertEqual((r.returncode, r.stdout.split()), (7, held), r.stderr)
+        self.assertEqual(self.spool.read_bytes(), before)
+
+    def test_10361_M2_missing_without_a_spool_file_names_every_identity_and_creates_nothing(self):
+        r = self.missing('a' * 64, 'b' * 64)
+        self.assertEqual((r.returncode, r.stdout.split()), (7, ['a' * 64, 'b' * 64]), r.stderr)
+        self.assertFalse(self.spool.parent.exists())
+
+    def test_10361_M3_missing_says_4_when_the_spool_cannot_be_locked_or_read(self):
+        self.spool.mkdir(parents=True)
+        r = self.missing('a' * 64)
+        self.assertEqual((r.returncode, r.stdout), (4, ''), r.stderr)
+        self.spool.rmdir()
+        os.mkfifo(self.spool)
+        r = self.missing('a' * 64)
+        self.assertEqual((r.returncode, r.stdout), (4, ''), r.stderr)
+        self.spool.unlink()
+        self.spool.write_text('')
+        with open(self.spool) as held, mock.patch.dict(os.environ, OWE_SPOOL_LOCK_WAIT='0.2'):
+            fcntl.flock(held, fcntl.LOCK_EX)
+            r = self.missing('a' * 64)
+        self.assertEqual((r.returncode, r.stdout), (4, ''), r.stderr)
+
+    def test_10361_M4_missing_refuses_wrong_use(self):
+        ids, spool, repo = ['--missing', 'a' * 64], ['--spool', str(self.spool)], ['--repo', 'owner/repo']
+        for bad in ('', 'a' * 63, 'A' * 64, 'a' * 64 + ',', 'a' * 64 + '\n'):
+            r = self.call('--missing', bad, *spool, *repo)
+            self.assertEqual((r.returncode, r.stdout), (2, ''), repr(bad))
+        for args in (ids + spool, ids + repo, ids + spool + ['--repo', ''], *(ids + spool + repo + extra for extra in (
+                ['--key', KP + '-1'], ['--pr', '9'], ['--unread'], ['--if-absent'], ['--probe'], ['--drop', '1'], ['--check']))):
+            r = self.call(*args)
+            self.assertEqual((r.returncode, r.stdout), (2, ''), args)
+
+    def test_10361_probe_is_a_call_of_its_own(self):
+        for extra in (['--key', KP + '-1'], ['--pr', '9'], ['--repo', 'o/r'], ['--repo', ''], ['--key', ''], ['--check'], ['--if-absent'], ['--unread']):
+            r = self.probe(*extra)
+            self.assertEqual(r.returncode, 2, extra)
+        r = subprocess.run(['python3', '-I', str(self.tool), 'spool', '--spool', str(self.spool), '--if-absent', '--check'], text=True, capture_output=True)
+        self.assertEqual(r.returncode, 2)
 
     def drain(self, bucket=None, root=None, project='HIMMEL', chief='chief-a', now=None, tool=None, env=None):
         args = ['python3', '-I', str(tool or self.tool), '--bucket', str(bucket or self.a), '--now', str(now or self.now),
@@ -430,7 +617,7 @@ class SpoolDrain(unittest.TestCase):
             real(fd, bytes(data)[:7])
             raise OSError(28, 'No space left on device')
         argv = ['spool', '--spool', str(self.spool), '--key', KP + '-10441', '--pr', '5615', '--repo', 'owner/repo']
-        with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')), \
+        with mock.patch('os.write', short), mock.patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO((self.two_lines()[1] + '\n').encode()))), \
                 mock.patch.object(sys, 'stderr', io.StringIO()):
             rc = mod.main(argv)
         self.assertEqual(rc, 4)
@@ -491,7 +678,7 @@ class SpoolDrain(unittest.TestCase):
         replacement = self.spool.with_name('replacement')
         replacement.write_bytes(self.spool.read_bytes())
         with open(self.spool, 'rb') as held, mock.patch.object(mod, 'spool_lock', lock), \
-                mock.patch.object(sys, 'stdin', io.StringIO(self.two_lines()[1] + '\n')):
+                mock.patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO((self.two_lines()[1] + '\n').encode()))):
             fcntl.flock(held, fcntl.LOCK_EX)
             worker = threading.Thread(target=lambda: result.update(rc=mod.main(argv)))
             worker.start()
@@ -584,22 +771,108 @@ class ProofNotices(unittest.TestCase):
         self.assertEqual(len(self.notices('proof-wake-expired')), 1)
         self.assertEqual(second['pending'].count(rows[0]['id']), 1)
 
-    def test_staged_notice_weekly(self):
+    def close(self, rid, key='seen'):
+        self.owe('close', '--id', rid, '--key', key)
+
+    def open_notices(self, event):
+        return [r for r in self.notices(event) if not r['closed']]
+
+    def test_staged_notice_is_one_open_row_across_weeks_and_returns_a_week_after_it_was_acknowledged(self):
         vm = self.proof_row('run it on a fresh test VM')
-        self.proof_row('ask Goomal to run it on the Mac station')
+        mac = self.proof_row('ask Goomal to run it on the Mac station')
         self.run_events()
-        self.assertEqual(sorted(r['text'].split(': ')[0] for r in self.notices('proof-staged')), [KP + '-10210'] * 2)
-        self.assertEqual(len(self.notices('proof-staged')), 2)
+        self.assertEqual(sorted(r['source_id'] for r in self.notices('proof-staged')), [vm, mac])
         digest = self.notices('operator-digest')
-        self.assertEqual(len(digest), 1, 'a Mac need also gets an operator-digest item, a VM need does not')
-        self.assertIn('Mac station', digest[0]['text'])
-        self.run_events(now=self.now + 3600)
-        self.assertEqual(len(self.notices('proof-staged')), 2, 'the same week: no new notice')
-        self.run_events(now=self.now + 8 * 86400)
-        self.assertEqual(len(self.notices('proof-staged')), 4, 'one notice per row per ISO week while the row is open')
+        self.assertEqual([r['source_id'] for r in digest], [mac], 'a Mac need also gets an operator-digest item, a VM need does not')
+        self.assertEqual(digest[0]['text'], 'Needs you: ' + KP + '-10210 waits on a Mac: ask Goomal to run it on the Mac station.')
+        self.assertEqual(self.run_events(now=self.now + 8 * 86400)['operator_digest'], [digest[0]['id']])
+        self.assertEqual((len(self.notices('proof-staged')), len(self.notices('operator-digest'))), (2, 1), 'another ISO week adds no copy')
+        self.close(digest[0]['id'], 'telegram-msg-7')
+        for row in self.notices('proof-staged'):
+            self.close(row['id'])
         self.owe('close', '--id', vm, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1', now=self.now)
         self.run_events(now=self.now + 16 * 86400)
-        self.assertEqual(len(self.notices('proof-staged')), 5, 'only the still-open row is noticed')
+        self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'the chief is reminded of the open row only')
+        self.assertEqual(self.open_notices('operator-digest'), [], 'a delivered ask is not sent again')
+
+    def test_an_ask_that_is_a_question_keeps_its_own_end_mark(self):
+        self.proof_row('can you run it on the Mac station?')
+        self.run_events()
+        self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('Mac station?'))
+
+    def test_a_question_cut_for_length_keeps_its_end_mark(self):
+        self.proof_row('can you run it on the Mac station ' + 'and check the output ' * 15 + 'today?')
+        self.run_events()
+        self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('…?'))
+
+    def weekly(self, event, source, text, actor):
+        return self.owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', os.urandom(32).hex(),
+                        '--metadata', json.dumps(dict(actor=actor, action='notify', event=event, source_id=source)))
+
+    def test_weekly_copies_written_before_are_folded_into_one_plain_ask(self):
+        mac = self.proof_row('run it on the Mac station')
+        old = [self.weekly('operator-digest', mac, 'bypass wording', 'operator') for _ in range(2)]
+        staged = [self.weekly('proof-staged', mac, 'waits', 'chief') for _ in range(2)]
+        out = self.run_events()
+        self.assertEqual([r['id'] for r in self.open_notices('proof-staged')], staged[1:])
+        asks = self.open_notices('operator-digest')
+        self.assertEqual([r['id'] for r in asks], out['operator_digest'])
+        self.assertEqual(len(asks), 1)
+        self.assertNotIn(asks[0]['id'], old)
+        self.assertTrue(asks[0]['text'].startswith('Needs you: '))
+
+    def test_an_ask_acknowledged_under_the_old_identity_is_not_raised_again(self):
+        mac = self.proof_row('run it on the Mac station')
+        self.close(self.weekly('operator-digest', mac, 'old', 'operator'))
+        self.assertEqual((self.run_events()['operator_digest'], self.open_notices('operator-digest')), ([], []))
+
+    def test_closing_one_weekly_copy_does_not_drop_an_ask_still_waiting(self):
+        mac = self.proof_row('run it on the Mac station')
+        copies = [self.weekly('operator-digest', mac, 'old', 'operator') for _ in range(2)]
+        self.close(copies[0], 'duplicate')
+        self.assertEqual(len(self.run_events()['operator_digest']), 1)
+
+    def test_a_notice_that_outlived_its_closed_source_is_closed(self):
+        mac = self.proof_row('run it on the Mac station')
+        self.close_proof(mac)
+        stale = self.weekly('operator-digest', mac, 'stale', 'operator')
+        other = self.weekly('operator-digest', KP + '-1', 'a readiness ask', 'operator')
+        out = self.run_events()
+        self.assertEqual([r['id'] for r in self.open_notices('operator-digest')], [other])
+        self.assertNotIn(stale, out['operator_digest'])
+
+    def test_staged_notice_closed_in_a_later_week_is_not_re_raised_within_seven_days(self):
+        mac = self.proof_row('ask Goomal to run it on the Mac station')
+        self.run_events()
+        first = self.notices('proof-staged')[0]['id']
+        w2 = self.now + 8 * 86400
+        self.run_events(now=w2)
+        self.owe('close', '--id', first, '--key', 'seen', now=w2)
+        self.run_events(now=w2 + 3600)
+        self.assertEqual(self.open_notices('proof-staged'), [], 'closing in W2 must not re-raise immediately on the next tick')
+        self.run_events(now=w2 + 7 * 86400 - 1)
+        self.assertEqual(self.open_notices('proof-staged'), [], 'still suppressed one second before the seven-day cutoff')
+        self.run_events(now=w2 + 7 * 86400)
+        self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'returns once 7 days have passed since close')
+
+    def test_staged_notice_with_changed_need_is_raised_within_seven_days(self):
+        rid = self.proof_row('ask Goomal to run it on the Mac station')
+        self.run_events()
+        first = self.notices('proof-staged')[0]['id']
+        self.owe('close', '--id', first, '--key', 'seen', now=self.now)
+        ledger = self.b / 'owed.jsonl'
+        lines = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+        for rec in lines:
+            if rec.get('op') == 'add' and rec.get('id') == rid:
+                rec['text'] = 'run it with a GitHub token'
+        ledger.write_text(''.join(json.dumps(rec) + '\n' for rec in lines))
+        self.run_events(now=self.now + 3600)
+        opened = self.open_notices('proof-staged')
+        self.assertEqual([r['source_id'] for r in opened], [rid], 'a changed need must raise a new notice immediately')
+        self.assertIn('gh-token', opened[0]['text'])
+
+    def close_proof(self, rid):
+        self.owe('close', '--id', rid, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
 
 
 if __name__ == '__main__':

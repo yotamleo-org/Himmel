@@ -1,0 +1,11 @@
+{
+  "own-account": "Only your own account can do it.",
+  "agents-refused": "Agents are not allowed to run it.",
+  "guard": "It relaxes a guard.",
+  "rule": "It changes a standing rule.",
+  "root": "It needs your password or a protected file.",
+  "protected-branch": "It moves a protected branch.",
+  "paid": "It costs more than the approved limit.",
+  "design": "You asked to see this design.",
+  "your-decision": "You kept this decision for yourself."
+}

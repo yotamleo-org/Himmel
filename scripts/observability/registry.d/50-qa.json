@@ -1,0 +1,27 @@
+{
+  "ledgers": [
+    {
+      "id": "qa-ledger",
+      "class": "audit",
+      "bound": "unbounded",
+      "default_path": "~/.himmel/qa-ledger.jsonl",
+      "override_env": "HIMMEL_QA_LEDGER",
+      "writer": "scripts/qa/qa-ledger.mjs",
+      "readers": [
+        "scripts/qa/qa-scorecard.mjs"
+      ],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded; private to the station (mode 0600)",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    }
+  ]
+}

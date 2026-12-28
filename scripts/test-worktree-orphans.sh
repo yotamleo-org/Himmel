@@ -56,7 +56,7 @@ cd "$TMP_ROOT" || exit 1
 export HOME="$TMP_ROOT/home"
 export FRG_CHECK_HOME=1
 mkdir -p "$HOME"
-unset T3CODE_HOME
+unset T3CODE_HOME T3_USERDATA
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
 REPO="$TMP_ROOT/repo"
@@ -230,7 +230,8 @@ WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
-old_ts=$(date -d '30 days ago' +%Y%m%d%H%M 2>/dev/null || date -v-30d +%Y%m%d%H%M) || { echo "setup: no date form for 30 days ago" >&2; exit 1; }
+age_ts() { date -d "$1" +%Y%m%d%H%M 2>/dev/null || date -v"$2" +%Y%m%d%H%M; } # gnu-ok: BSD date -v is the fallback
+old_ts=$(age_ts '30 days ago' '-30d') || { echo "setup: no date form for 30 days ago" >&2; exit 1; }
 touch -t "$old_ts" "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md" || { echo "setup: touch -t failed" >&2; exit 1; }
 
 out=$(run_wt prune --orphans)
@@ -292,6 +293,7 @@ printf 'changed\n' >> "$WT_PARK_MOD/README"
 WT_PARK_DOC=$(mk_wt parkdoc fix/park-doc 1) || exit 1
 WT_PARK_DOC2=$(mk_wt parkdoc2 fix/park-doc-2 1) || exit 1
 push_branch fix/park-doc-2
+push_branch fix/park-doc
 printf -- '---\nresume_cwd: %s/elsewhere\n---\n\nbranch fix/park-doc\n' "$TMP_ROOT" > "$HANDOVER_ROOT/worker-live.md"
 HANDOVER_DIR="$HANDOVER_ROOT" bash "$SCRIPT_DIR/handover/queue-lock.sh" acquire "$HANDOVER_ROOT/worker-live.md" "orphans-test-$$" >/dev/null 2>&1 \
     || { echo "setup: queue-lock acquire failed" >&2; exit 1; }
@@ -448,7 +450,8 @@ out=$(run_wt prune)
 printf '%s\t111\t2\told reason\n' "/unvisited/tree" > "$STUCK_TSV"
 mk_wt b11a feat/b11a 1 > /dev/null || exit 1
 WT_B11B=$(mk_wt b11b feat/b11b 1) || exit 1
-touch -d '2 hours ago' "$REPO/.git/worktrees/b11a/logs/HEAD" "$REPO/.git/worktrees/b11b/logs/HEAD"
+ts_2h=$(age_ts '2 hours ago' '-2H') || { echo "setup: no date form for 2 hours ago" >&2; exit 1; }
+touch -t "$ts_2h" "$REPO/.git/worktrees/b11a/logs/HEAD" "$REPO/.git/worktrees/b11b/logs/HEAD"
 listed_before=$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
 live_before=$(printf '%s\n' "$listed_before" | grep -c .)
 out=$(run_wt prune --time-budget 0)
@@ -509,6 +512,18 @@ push_to() { git -C "$1" push -q origin "$2" >/dev/null 2>&1 || { echo "setup: pu
 row_has() { grep -E -q -- "$2" <<<"$1"; }
 RA=$(mk_fix_repo repoA) || exit 1
 mkdir -p "$HOME/.t3/worktrees/proj"
+t3_table() {
+    mkdir -p "$1" && python3 -I - "$1/statev2.sqlite" "${@:2}" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE IF NOT EXISTS orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, path in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t15-%d" % n, json.dumps({"worktreePath": path})))
+con.commit()
+PY
+}
+t3_table "$HOME/.t3/userdata" || exit 1
+t3_table "$TMP_ROOT/t3alt/userdata" || exit 1
 WT_T3=$(mkw "$RA" t3m feat/t3m 1 "$HOME/.t3/worktrees/proj/t3m") || exit 1
 out=$(RUN_REPO="$RA" run_wt prune)
 [ "$(uname -s)" = Darwin ] || expect "11433b R2: a T3 tree merged at its tip is pruned" "$out" is_gone "$WT_T3"
@@ -518,6 +533,38 @@ out=$(RUN_REPO="$RA" run_wt prune --only "$WT_T3O")
 WT_T3B=$(mkw "$RA" t3n feat/t3n 1 "$TMP_ROOT/t3alt/worktrees/proj/t3n") || exit 1
 out=$(T3CODE_HOME="$TMP_ROOT/t3alt" RUN_REPO="$RA" run_wt prune)
 [ "$(uname -s)" = Darwin ] || expect "11433b2 R2b: a merged tree under T3CODE_HOME/worktrees is pruned" "$out" is_gone "$WT_T3B"
+RL=$(mk_fix_repo repoL) || exit 1
+LH="$TMP_ROOT/linkhome"
+mkdir -p "$LH/.t3" "$TMP_ROOT/t3disk/proj" "$TMP_ROOT/t3linkcode" "$TMP_ROOT/t3codedisk/proj"
+ln -s "$TMP_ROOT/t3disk" "$LH/.t3/worktrees"
+ln -s "$TMP_ROOT/t3codedisk" "$TMP_ROOT/t3linkcode/worktrees"
+mkw "$RL" t3l fix/t3l 1 "$TMP_ROOT/t3disk/proj/t3l" >/dev/null || exit 1
+mkw "$RL" t3c fix/t3c 1 "$TMP_ROOT/t3codedisk/proj/t3c" >/dev/null || exit 1
+mkw "$RL" nott3 fix/nott3 1 "$TMP_ROOT/out-nott3" >/dev/null || exit 1
+mkw "$RL" t3s fix/t3s 1 "$TMP_ROOT/t3disk/proj/t3s" >/dev/null || exit 1
+ln -s "$TMP_ROOT/t3disk" "$TMP_ROOT/t3alias"
+printf '%s/proj/t3s/.git\n' "$TMP_ROOT/t3alias" > "$(git -C "$TMP_ROOT/t3disk/proj/t3s" rev-parse --absolute-git-dir)/gitdir"
+mkdir -p "$TMP_ROOT/t3otherdisk"
+mkw "$RL" t3p fix/t3p 1 "$TMP_ROOT/t3otherdisk/t3p" >/dev/null || exit 1
+ln -s "$TMP_ROOT/t3otherdisk" "$TMP_ROOT/t3disk/projlink"
+printf '%s/projlink/t3p/.git\n' "$TMP_ROOT/t3disk" > "$(git -C "$TMP_ROOT/t3otherdisk/t3p" rev-parse --absolute-git-dir)/gitdir"
+mkw "$RL" t3q fix/t3q 1 "$TMP_ROOT/t3otherdisk/t3q" >/dev/null || exit 1
+printf '%s/projlink/t3q/.git\n' "$TMP_ROOT/t3alias" > "$(git -C "$TMP_ROOT/t3otherdisk/t3q" rev-parse --absolute-git-dir)/gitdir"
+mkw "$RL" t3r fix/t3r 1 "$TMP_ROOT/t3otherdisk/t3r" >/dev/null || exit 1
+mkw "$RL" t3k fix/t3k 1 "$TMP_ROOT/t3codeother/t3k" >/dev/null || exit 1
+ln -s "$TMP_ROOT/t3codeother" "$TMP_ROOT/t3codedisk/projlink"
+mkw "$RL" t3w fix/t3w 1 "$TMP_ROOT/t3single" >/dev/null || exit 1
+ln -s "$TMP_ROOT/t3single" "$TMP_ROOT/t3disk/treelink"
+out=$(HOME="$LH" T3CODE_HOME="$TMP_ROOT/t3linkcode" RUN_REPO="$RL" run_wt prune)
+expect "11433b6: a T3 tree listed through a second link to the root is a T3 worktree" "$out" row_has "$out" "fix/t3s .*T3 worktree"
+expect "11433b7: a T3 tree under a project folder linked out of the root stays a T3 worktree" "$out" row_has "$out" "fix/t3p .*T3 worktree"
+expect "11433b8: the same tree listed through a second link to the root is a T3 worktree" "$out" row_has "$out" "fix/t3q .*T3 worktree"
+expect "13265a: a T3 tree listed by the real path of a linked project folder is a T3 worktree" "$out" row_has "$out" "fix/t3r .*T3 worktree"
+expect "13265b: the same under T3CODE_HOME/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3k .*T3 worktree"
+expect "13265c: a tree that a link in ~/.t3/worktrees names directly is a T3 worktree" "$out" row_has "$out" "fix/t3w .*T3 worktree"
+expect "11433b3: a T3 tree listed by the real path of a linked ~/.t3/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3l .*T3 worktree"
+expect "11433b4: a T3 tree listed by the real path of a linked T3CODE_HOME/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3c .*T3 worktree"
+expect_not "11433b5 control: a tree outside every T3 root is not a T3 worktree" "$out" row_has "$out" "nott3.*T3 worktree"
 WT_O_SUP=$(mkw "$RA" osup fix/o-sup 0 "$TMP_ROOT/out-sup") || exit 1
 WT_O_DET=$(mkw_detached "$RA" odet "$TMP_ROOT/out-det") || exit 1
 WT_O_PARK=$(mkw "$RA" opark fix/o-park 1 "$TMP_ROOT/out-park") || exit 1
@@ -682,7 +729,8 @@ git -C "$REPO2" remote add origin https://github.com/owner/repo.git
 HUSK="$REPO2/.claude/worktrees/husk"
 mkdir -p "$HUSK"
 printf 'x\n' > "$HUSK/leftover.txt"
-touch -d '3 days ago' "$HUSK/leftover.txt" "$HUSK"
+ts_3d=$(age_ts '3 days ago' '-3d') || { echo "setup: no date form for 3 days ago" >&2; exit 1; }
+touch -t "$ts_3d" "$HUSK/leftover.txt" "$HUSK"
 mkdir -p "$REPO2/.git/sweep-health"
 printf '%s\t111\t2\told reason\n' "$HUSK" > "$REPO2/.git/sweep-health/stuck.tsv"
 out=$(RUN_REPO="$REPO2" run_wt prune --time-budget 0)
@@ -691,6 +739,21 @@ expect "11: the stray husk was left in place" "$out" is_dir "$HUSK"
 expect "11: the husk's prior stuck row survives" "$out" grepq "$(cat "$REPO2/.git/sweep-health/stuck.tsv" 2>/dev/null)" -F "$HUSK"
 out=$(RUN_REPO="$REPO2" run_wt prune)
 expect "11: without a budget the same husk is swept" "$out" is_gone "$HUSK"
+HUSK_CODEX="$REPO2/.claude/worktrees/husk-codex"
+HUSK_NM="$REPO2/.claude/worktrees/husk-nm"
+mkdir -p "$HUSK_CODEX/.codex" "$HUSK_NM/node_modules/p"
+printf 'x\n' > "$HUSK_CODEX/.codex/config.toml"
+printf 'x\n' > "$HUSK_NM/node_modules/p/f"
+find "$HUSK_CODEX" "$HUSK_NM" -exec touch -t "$ts_3d" {} +
+out=$(RUN_REPO="$REPO2" run_wt prune)
+ts_2d=$(age_ts '2 days ago' '-2d') || { echo "setup: no date form for 2 days ago" >&2; exit 1; }
+touch -t "$ts_2d" "$REPO2/.git/stray-quarantine/"husk-codex.*.himmel-quarantined-at "$REPO2/.git/stray-quarantine/"husk-nm.*.himmel-quarantined-at
+out=$(RUN_REPO="$REPO2" run_wt prune)
+HUSK_Q="$REPO2/.git/stray-quarantine"
+q_codex=$(find "$HUSK_Q" -path '*husk-codex.*/.codex/config.toml')
+q_nm=$(find "$HUSK_Q" -path '*husk-nm.*/node_modules/p/f')
+expect "11: a quarantined husk holding .codex/config.toml is not deleted" "$out" test -n "$q_codex"
+expect "11: a quarantined husk holding node_modules only is deleted beside it" "$out" test -z "$q_nm" -a ! -e "$HUSK_NM"
 printf '# nwo=owner/repo\n# scope=branch feat/x\n# complete rows=0\n' > "$TMP_ROOT/branch-scoped.snap"
 out=$(RUN_REPO="$REPO2" run_wt prune --pr-cache "$TMP_ROOT/branch-scoped.snap")
 expect "11: a branch-scoped PR list is refused on a plain prune" "$out" grepq "$out" -F "worktree: --pr-cache: needs --only"
@@ -700,6 +763,519 @@ expect "11: a non-numeric time budget is refused" "$out" rc_is "$out" 2
 out=$(run_wt prune --pr-cache "$TMP_ROOT/missing-snapshot")
 expect "11: a plain prune takes a --pr-cache and refuses an unreadable one" "$out" grepq "$out" -F "worktree: --pr-cache: cannot read"
 
+echo "CASE 15: 13521 keep rules on a plain prune: T3 owner and ignored user files"
+printf 'own-notes/\n.superpowers/\n' >> "$REPO/.git/info/exclude"
+K_IGN=$(mk_wt k15ign feat/k15ign 1) || exit 1
+mkdir -p "$K_IGN/own-notes"; echo n > "$K_IGN/own-notes/n"
+K_SUP=$(mk_wt k15sup feat/k15sup 1) || exit 1
+mkdir -p "$K_SUP/.superpowers"; echo n > "$K_SUP/.superpowers/plan.md"
+K_OWN=$(mk_wt k15own feat/k15own 1) || exit 1
+K_DET=$(mk_detached k15det) || exit 1
+K_FREE=$(mk_wt k15free feat/k15free 1) || exit 1
+K_LAND=$(mk_wt k15land land/k15 1) || exit 1
+printf 'k15land\n' > "$REPO/k15land.txt"
+{ git -C "$REPO" add k15land.txt && git -C "$REPO" commit -q -m "landed k15"; } || exit 1
+push_branch main
+t3_table "$TMP_ROOT/t3ud" "$K_OWN" "$K_DET" "$K_LAND" || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3ud" run_wt prune --include-landed)
+STUCK15="$REPO/.git/sweep-health/stuck.tsv"
+expect "15: ignored user files keep a merged tree" "$out" is_file "$K_IGN/own-notes/n"
+expect "15: an ignored .superpowers folder keeps a merged tree" "$out" is_file "$K_SUP/.superpowers/plan.md"
+expect "15: a thread's merged tree stays" "$out" is_dir "$K_OWN"
+expect "15: a thread's detached tree stays" "$out" is_dir "$K_DET"
+expect "15: a landed tree with a thread stays" "$out" grepq "$out" -E "k15land.*keep-rule: owned by T3 thread t15-2"
+expect "15: the thread is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t15-0"
+expect "15: a merged tree with no thread is removed" "$out" is_gone "$K_FREE"
+expect "15: a tree kept for its files is in the stuck list" "$out" grepq "$(cat "$STUCK15" 2>/dev/null)" -F "k15ign"
+expect_not "15: a tree kept for its thread is not" "$out" grepq "$(cat "$STUCK15" 2>/dev/null)" -F "k15own"
+mkdir -p "$TMP_ROOT/t3bad"; echo "not a database" > "$TMP_ROOT/t3bad/statev2.sqlite"
+K_UNR=$(mk_wt k15unr feat/k15unr 1) || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3bad" run_wt prune)
+expect "15: T3 not readable keeps" "$out" is_dir "$K_UNR"
+expect "15: and says so" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
+RO=$(mk_fix_repo repoO) || exit 1
+for odd in number:7 true:true relative:'"nowhere/tree"'; do
+    name="${odd%%:*}"
+    K_ODD=$(mkw "$RO" "odd-$name" "feat/odd-$name" 1) || exit 1
+    t3_table "$TMP_ROOT/t3odd-$name" "$RO" || exit 1
+    python3 -I - "$TMP_ROOT/t3odd-$name/statev2.sqlite" "${odd#*:}" <<'PY' || exit 1
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-odd',NULL,NULL,?)", ('{"worktreePath": %s}' % sys.argv[2],))
+con.commit()
+PY
+    out=$(T3_USERDATA="$TMP_ROOT/t3odd-$name" RUN_REPO="$RO" run_wt prune)
+    expect "15: a folder entry that is a $name value keeps every tree, beside a good record" "$out" is_dir "$K_ODD"
+    expect "15: and says the threads cannot be read ($name)" "$out" grepq "$out" -F "keep-rule: the T3 threads cannot be read"
+done
+TAKE_DIR="$TMP_ROOT/take-bin"
+mkdir -p "$TAKE_DIR"
+cat > "$TAKE_DIR/git" <<'SHIM'
+#!/usr/bin/env bash
+case " $* " in
+    *"$TAKE_ON"*)
+        if [ ! -e "$TAKE_DONE" ]; then
+            : > "$TAKE_DONE"
+            python3 -I - "$TAKE_DB" "$TAKE_WT" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t-late',NULL,NULL,?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+        fi ;;
+esac
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$TAKE_DIR/git"
+if [ "$(uname -s)" != Darwin ]; then
+    RD=$(mk_fix_repo repoD) || exit 1
+    WT_P2M=$(mkw "$RD" p2m feat/p2m 1) || exit 1
+    ( exit 0 ) & P2_DEAD=$!
+    wait "$P2_DEAD"
+    git -C "$RD" worktree lock --reason "claude agent x (pid $P2_DEAD)" "$WT_P2M" || exit 1
+    P2_GD=$(git -C "$WT_P2M" rev-parse --absolute-git-dir)
+    t3_table "$TMP_ROOT/t3take-m" || exit 1
+    P2_CALL=" -C $WT_P2M ls-files --others --ignored "
+    out=$(T3_USERDATA="$TMP_ROOT/t3take-m" TAKE_ON="$P2_CALL" TAKE_DB="$TMP_ROOT/t3take-m/statev2.sqlite" TAKE_WT="$WT_P2M" TAKE_DONE="$TMP_ROOT/take-m" REAL_GIT="$(command -v git)" RACE_PATH="$TAKE_DIR" RUN_REPO="$RD" run_wt prune)
+    expect "15: P2 merged: the thread arrived during the prune" "$out" test -e "$TMP_ROOT/take-m"
+    expect "15: P2 merged: a thread that takes the tree before the removal keeps it" "$out" is_dir "$WT_P2M"
+    expect "15: P2 merged: and is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t-late"
+    expect "15: P2 merged: the lock is held again" "$out" test -e "$P2_GD/locked"
+    expect "15: P2 merged: no claimed lock file is left" "$out" test -z "$(find "$P2_GD" -maxdepth 1 -name 'locked.prune-*' 2>/dev/null)"
+fi
+RE=$(mk_fix_repo repoE) || exit 1
+WT_P2D=$(mkw_detached "$RE" p2d) || exit 1
+t3_table "$TMP_ROOT/t3take-d" || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3take-d" TAKE_ON=" for-each-ref --contains $(git -C "$WT_P2D" rev-parse HEAD) " TAKE_DB="$TMP_ROOT/t3take-d/statev2.sqlite" TAKE_WT="$WT_P2D" TAKE_DONE="$TMP_ROOT/take-d" REAL_GIT="$(command -v git)" RACE_PATH="$TAKE_DIR" RUN_REPO="$RE" run_wt prune)
+expect "15: P2 detached: the thread arrived during the prune" "$out" test -e "$TMP_ROOT/take-d"
+expect "15: P2 detached: a thread that takes the tree before the removal keeps it" "$out" is_dir "$WT_P2D"
+expect "15: P2 detached: and is named" "$out" grepq "$out" -F "keep-rule: owned by T3 thread t-late"
+LAST_DIR="$TMP_ROOT/last-read-bin"
+mkdir -p "$LAST_DIR"
+cat > "$LAST_DIR/python3" <<'SHIM'
+#!/usr/bin/env bash
+case " $* " in
+    *statev2.sqlite*)
+        : > "$READS/$$"
+        "$REAL_PY" "$@"; rc=$?
+        set -- "$READS"/*
+        if [ "$#" -eq 2 ]; then echo secret > "$WRITE_WT/.env" && : > "$WRITE_DONE"; fi
+        exit "$rc" ;;
+esac
+exec "$REAL_PY" "$@"
+SHIM
+chmod +x "$LAST_DIR/python3"
+t3_table "$TMP_ROOT/t3last" || exit 1
+count_files() { set -- "$1"/*; echo "$#"; }
+for shape in detached parked superseded; do
+    mkdir -p "$TMP_ROOT/reads-$shape" || exit 1
+    RW=$(mk_fix_repo "repoW$shape") || exit 1
+    case "$shape" in
+        detached) WT_W=$(mkw_detached "$RW" w) || exit 1 ;;
+        parked) WT_W=$(mkw "$RW" w fix/w 1) || exit 1; push_to "$RW" fix/w ;;
+        superseded) WT_W=$(mkw "$RW" w fix/w 0) || exit 1 ;;
+    esac
+    out=$(T3_USERDATA="$TMP_ROOT/t3last" READS="$TMP_ROOT/reads-$shape" WRITE_WT="$WT_W" WRITE_DONE="$TMP_ROOT/wrote-$shape" REAL_PY="$(command -v python3)" CLEAN_SUPERSEDED_MIN_AGE_SECS=0 RACE_PATH="$LAST_DIR" RUN_REPO="$RW" run_wt prune)
+    expect "15: $shape: the file arrived during the second owner read" "$out" test -e "$TMP_ROOT/wrote-$shape"
+    expect "15: $shape: no owner read came after it" "$out" test "$(count_files "$TMP_ROOT/reads-$shape")" -eq 2
+    expect "15: $shape: a file written during the last owner read stays" "$out" is_file "$WT_W/.env"
+    expect "15: $shape: and the change is said" "$out" grepq "$out" -F "changed during prune"
+done
+t3_table "$TMP_ROOT/t3codex" || exit 1
+RX=$(mk_fix_repo repoX) || exit 1
+printf '.codex/\n' >> "$RX/.git/info/exclude"
+WT_XM=$(mkw "$RX" xm feat/xm 1) || exit 1
+WT_XD=$(mkw_detached "$RX" xd) || exit 1
+WT_XF=$(mkw "$RX" xf feat/xf 1) || exit 1
+mkdir -p "$WT_XM/.codex" "$WT_XD/.codex"
+WT_XT=$(mkw "$RX" xt feat/xt 0) || exit 1
+mkdir -p "$WT_XT/.codex"; echo ours > "$WT_XT/.codex/config.toml"
+{ git -C "$WT_XT" add -f .codex/config.toml && git -C "$WT_XT" commit -q -m xt; } || exit 1
+echo mine > "$WT_XM/.codex/config.toml"
+echo mine > "$WT_XD/.codex/config.toml"
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RX" run_wt prune)
+expect "15: an ignored .codex/config.toml keeps a merged tree" "$out" is_file "$WT_XM/.codex/config.toml"
+expect "15: and the merged tree's folder is named" "$out" grepq "$out" -E "feat/xm.*ignored files that may be user data, first: \.codex/"
+expect "15: an ignored .codex/config.toml keeps a detached tree" "$out" is_file "$WT_XD/.codex/config.toml"
+expect "15: a tree without one is removed beside them" "$out" is_gone "$WT_XF"
+expect "15: a tree whose .codex holds only tracked files is removed" "$out" is_gone "$WT_XT"
+RY=$(mk_fix_repo repoY) || exit 1
+printf '*\n' >> "$RY/.git/info/exclude"
+WT_YM=$(mkw "$RY" ym feat/ym 0) || exit 1
+mkdir -p "$WT_YM/.codex"; echo mine > "$WT_YM/.codex/notes"
+printf 'ym\n' > "$WT_YM/ym.txt"
+{ git -C "$WT_YM" add -f ym.txt && git -C "$WT_YM" commit -q -m ym; } || exit 1
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RY" run_wt prune)
+expect "15: a .codex folder ignored as a whole keeps a merged tree" "$out" is_file "$WT_YM/.codex/notes"
+expect "15: and it is named as the folder" "$out" grepq "$out" -E "feat/ym.*first: \.codex/$"
+RU=$(mk_fix_repo repoU) || exit 1
+WT_UM=$(mkw "$RU" um feat/um 1) || exit 1
+WT_UD=$(mkw_detached "$RU" ud) || exit 1
+WT_UA=$(mkw "$RU" ua feat/ua 1) || exit 1
+WT_UN=$(mkw "$RU" un feat/un 0) || exit 1
+mkdir -p "$WT_UM/.codex" "$WT_UD/.codex" "$WT_UN/pkg"
+echo mine > "$WT_UM/.codex/config.toml"
+echo mine > "$WT_UD/.codex/config.toml"
+echo mine > "$WT_UA/AGENTS.md"
+echo ours > "$WT_UN/pkg/kept.txt"
+{ git -C "$WT_UN" add pkg/kept.txt && git -C "$WT_UN" commit -q -m un; } || exit 1
+echo mine > "$WT_UN/pkg/AGENTS.md"
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RU" run_wt prune)
+expect "15: an untracked .codex/config.toml keeps a merged tree" "$out" is_file "$WT_UM/.codex/config.toml"
+expect "15: an untracked .codex/config.toml keeps a detached tree" "$out" is_file "$WT_UD/.codex/config.toml"
+expect "15: an untracked AGENTS.md keeps a merged tree" "$out" is_file "$WT_UA/AGENTS.md"
+expect "15: and AGENTS.md is named" "$out" grepq "$out" -E "feat/ua .*not known strays.*AGENTS\.md"
+expect "15: a nested AGENTS.md keeps a merged tree" "$out" is_file "$WT_UN/pkg/AGENTS.md"
+expect "15: and the nested AGENTS.md is named" "$out" grepq "$out" -E "feat/un .*not known strays.*pkg/AGENTS\.md"
+RV=$(mk_fix_repo repoV) || exit 1
+printf 'AGENTS.md\n' >> "$RV/.git/info/exclude"
+WT_VA=$(mkw "$RV" va feat/va 1) || exit 1
+echo mine > "$WT_VA/AGENTS.md"
+out=$(T3_USERDATA="$TMP_ROOT/t3codex" RUN_REPO="$RV" run_wt prune)
+expect "15: an ignored AGENTS.md keeps a merged tree" "$out" is_file "$WT_VA/AGENTS.md"
+expect "15: and it is named as ignored" "$out" grepq "$out" -E "feat/va.*ignored files that may be user data, first: AGENTS\.md"
+RS=$(mk_fix_repo repoS) || exit 1
+s_tree() {
+    local path="$1" kind="$2" n="$1-$2"
+    case "$path" in
+        merged) mkw "$RS" "$n" "feat/$n" 1 ;;
+        landed)
+            mkw "$RS" "$n" "land/$n" 1 >/dev/null || return 1
+            printf '%s\n' "$n" > "$RS/$n.txt"
+            { git -C "$RS" add "$n.txt" && git -C "$RS" commit -q -m "landed $n"; } || return 1
+            printf '%s\n' "$RS/.claude/worktrees/$n" ;;
+        detached) mkw_detached "$RS" "$n" ;;
+        parked)
+            mkw "$RS" "$n" "park/$n" 1 >/dev/null || return 1
+            push_to "$RS" "park/$n"
+            printf '%s\n' "$RS/.claude/worktrees/$n" ;;
+        superseded) mkw "$RS" "$n" "fix/$n" 0 ;;
+    esac
+}
+S_TREES=()
+for path in landed merged detached parked superseded; do
+    for kind in changed notes unreadable clean; do
+        wt=$(s_tree "$path" "$kind") || exit 1
+        case "$kind" in
+            changed) echo changed >> "$wt/README" ;;
+            notes) echo mine > "$wt/notes.txt" ;;
+            unreadable)
+                echo "gitdir: $TMP_ROOT/no-such-gitdir" > "$wt/.git"
+                ! git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || { echo "setup: git still reads $wt" >&2; exit 1; } ;;
+        esac
+        S_TREES+=("$wt")
+    done
+done
+push_to "$RS" main
+S_DET=$(mkw_detached "$RS" lone-detached) || exit 1
+echo lone > "$S_DET/lone.txt"
+{ git -C "$S_DET" add lone.txt && git -C "$S_DET" commit -q -m lone; } || exit 1
+S_BR=$(mkw "$RS" lone-branch keep/lone 1) || exit 1
+mkdir -p "$TMP_ROOT/t3settled"
+python3 -I - "$TMP_ROOT/t3settled/statev2.sqlite" "${S_TREES[@]}" "$S_DET" "$S_BR" <<'PY' || exit 1
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+for n, path in enumerate(sys.argv[2:]):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,NULL,?)", ("t-s%d" % n, json.dumps({"worktreePath": path, "settledOverride": "settled"})))
+con.commit()
+PY
+out=$(T3_USERDATA="$TMP_ROOT/t3settled" CLEAN_SUPERSEDED_MIN_AGE_SECS=0 RUN_REPO="$RS" run_wt prune --include-landed)
+W_S="$RS/.claude/worktrees"
+for path in merged landed detached parked superseded; do
+    expect "15: settled $path: a changed tracked file stays" "$out" grepq "$(cat "$W_S/$path-changed/README" 2>/dev/null)" -F changed
+    expect "15: settled $path: untracked notes stay" "$out" is_file "$W_S/$path-notes/notes.txt"
+    expect "15: settled $path: a tree git cannot read stays" "$out" is_file "$W_S/$path-unreadable/README"
+    expect "15: settled $path: a clean tree goes" "$out" is_gone "$W_S/$path-clean"
+done
+expect "15: settled: a detached commit on no remote stays" "$out" is_file "$S_DET/lone.txt"
+expect "15: settled: a branch commit on no remote stays" "$out" is_dir "$S_BR"
+
+echo "CASE 16: two prunes never run or remove at once"
+# shellcheck source=scripts/lib/flock.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/flock.sh" || exit 1
+REAL_FLOCK=$(type -P flock || printf '%s' "$SCRIPT_DIR/lib/flock-fallback/flock")
+export REAL_FLOCK
+hold_lock() {
+    mkdir -p "$(dirname "$1")"
+    rm -f "$TMP_ROOT/held" "$TMP_ROOT/release"
+    (
+        exec 5>"$1"
+        himmel_flock -n 5 || exit 1
+        : >"$TMP_ROOT/held"
+        i=0
+        while [ ! -e "$TMP_ROOT/release" ] && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+    ) &
+    HOLDER=$!
+    local n=0
+    while [ ! -e "$TMP_ROOT/held" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+    [ -e "$TMP_ROOT/held" ] || { echo "setup: lock holder never held $1" >&2; exit 1; }
+}
+drop_lock() { : >"$TMP_ROOT/release"; wait "$HOLDER" 2>/dev/null; }
+tree_lock() {
+    local p
+    p=$(cd "$1" && pwd -P) || return 1
+    printf '%s-%s.lock' "$(basename "$p" | sed -E 's/[^A-Za-z0-9._-]/-/g')" "$(printf '%s' "$p" | cksum | tr ' ' '-')"
+}
+
+SHIM3="$TMP_ROOT/race3-bin"
+mkdir -p "$SHIM3"
+cat > "$SHIM3/git" <<'SHIM'
+#!/usr/bin/env bash
+for last in "$@"; do :; done
+case "${S3_MODE:-}:$*" in
+    second:*" worktree remove "*)
+        if [ ! -e "$S3_DONE" ]; then
+            : > "$S3_DONE"
+            (cd "$S3_REPO" && bash "$S3_SH" prune) > "$S3_OUT" 2>&1
+            echo "rc=$?" >> "$S3_OUT"
+        fi ;;
+    probe:*" worktree remove "*)
+        lock="$S3_REPO/.git/himmel-worktree-prune.d/$(basename "$last")-$(printf '%s' "$last" | cksum | tr ' ' '-').lock"
+        state=free
+        if [ -e "$lock" ] && ! "$REAL_FLOCK" -n "$lock" true; then state=held; fi
+        echo "$(basename "$last")=$state" >> "$S3_OUT" ;;
+    released:*" worktree add "*)
+        state=free
+        "$REAL_FLOCK" -n "$S3_REPO/.git/himmel-worktree-prune.lock" true || state=held
+        echo "$state" > "$S3_OUT" ;;
+    tip:*" update-ref $S3_REF "*)
+        if [ ! -e "$S3_DONE" ]; then
+            : > "$S3_DONE"
+            "$REAL_GIT" "$@"; rc=$?
+            "$REAL_GIT" -C "$S3_WT" commit -q --allow-empty -m race >/dev/null 2>&1
+            exit "$rc"
+        fi ;;
+esac
+exec "$REAL_GIT" "$@"
+SHIM
+cat > "$SHIM3/flock" <<'SHIM'
+#!/usr/bin/env bash
+[ -z "${FL_RC:-}" ] || exit "$FL_RC"
+if [ -n "${FL_ON:-}" ] && [ "$*" = "$FL_ON" ] && [ ! -e "$FL_DONE" ]; then
+    if [ -n "${FL_HOLD_WT:-}" ]; then
+        (cd "$FL_HOLD_WT" && exec sleep 30) >/dev/null 2>&1 5>&- 6>&- 8>&- &
+        echo "$!" > "$FL_DONE"
+        sleep 1
+    else
+        [ -z "${FL_IGN_WT:-}" ] || echo kept > "$FL_IGN_WT/.env"
+        [ -z "${FL_HEAD_WT:-}" ] || { git -C "$FL_HEAD_WT" checkout -q --detach && git -C "$FL_HEAD_WT" commit -q --allow-empty --no-verify -m detached-work; } 5>&- 6>&- 8>&-
+        echo 0 > "$FL_DONE"
+    fi
+fi
+exec "$REAL_FLOCK" "$@"
+SHIM
+chmod +x "$SHIM3/git" "$SHIM3/flock"
+s3() {
+    S3_REPO="$RK" S3_SH="$WORKTREE_SH" S3_OUT="$TMP_ROOT/s3.out" S3_DONE="$TMP_ROOT/s3.done" \
+        REAL_GIT="$(command -v git)" RACE_PATH="$SHIM3" RUN_REPO="$RK" run_wt "$@"
+}
+s3_reset() { rm -f "$TMP_ROOT/s3.out" "$TMP_ROOT/s3.done" "$TMP_ROOT/fl.done"; }
+
+RK=$(mk_fix_repo repoK) || exit 1
+ln -s "$SCRIPT_DIR" "$RK/scripts"
+echo "scripts" >> "$RK/.git/info/exclude"
+FLEET_LOCK="$RK/.git/himmel-worktree-prune.lock"
+WT_Q=$(mkw "$RK" q1 feat/q1 1) || exit 1
+
+s3_reset
+hold_lock "$FLEET_LOCK"
+out=$(RUN_REPO="$RK" run_wt prune)
+expect "11433q R16: a prune beside a held lock says it is skipped" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+expect "11433q R16: it exits 0" "$out" rc_is "$out" 0
+expect "11433q R16: it removes nothing" "$out" is_dir "$WT_Q"
+expect_not "11433q R16: it prints no summary" "$out" grepq "$out" -F "prune summary"
+out=$(RUN_REPO="$RK" run_wt prune --dry-run)
+expect "11433q control: a dry run takes no lock and still plans" "$out" grepq "$out" -F "would prune feat/q1"
+out=$(RUN_REPO="$RK" run_wt prune --lock-wait 1)
+expect "11433q: --lock-wait gives up after its wait" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+out=$(RUN_REPO="$RK" run_wt prune --dry-run --lock-wait 99999999999999999999)
+expect "11433q: --lock-wait past the shell's integer range is refused" "$out" rc_is "$out" 2
+out=$(RUN_REPO="$RK" run_wt new fix/q3)
+expect "11433q3 R16c: new skips the prune beside a held lock" "$out" grepq "$out" -F "another prune holds the lock — skipped"
+expect "11433q3 R16c: new still creates the tree" "$out" is_dir "$RK/.claude/worktrees/fix+q3"
+expect "11433q3 R16c: new exits 0" "$out" rc_is "$out" 0
+expect "11433q3 R16c: new removed nothing" "$out" is_dir "$WT_Q"
+(sleep 2; : >"$TMP_ROOT/release") &
+out=$(RUN_REPO="$RK" run_wt prune --lock-wait 60)
+wait
+expect "11433q: --lock-wait runs once the lock frees" "$out" is_gone "$WT_Q"
+drop_lock
+
+s3_reset
+out=$(s3 new fix/q4)
+expect "11433q3: a prune that held the lock lets the tree be created" "$out" is_dir "$RK/.claude/worktrees/fix+q4"
+s3_reset
+out=$(S3_MODE=released s3 new fix/q5)
+expect "11433q3: new releases the lock before it creates" "$out" test "$(cat "$TMP_ROOT/s3.out" 2>/dev/null)" = free
+git -C "$RK" worktree remove --force "$RK/.claude/worktrees/fix+q3" >/dev/null 2>&1
+git -C "$RK" worktree remove --force "$RK/.claude/worktrees/fix+q4" >/dev/null 2>&1
+git -C "$RK" worktree remove --force "$RK/.claude/worktrees/fix+q5" >/dev/null 2>&1
+
+out=$(RUN_REPO="$RK" run_wt prune --lock-wait abc)
+expect "11433q: a non-numeric --lock-wait is refused" "$out" rc_is "$out" 2
+expect "11433q: the refusal names --lock-wait" "$out" grepq "$out" -F -- "--lock-wait: needs whole seconds"
+out=$(RUN_REPO="$RK" run_wt prune --only fix/nothing --lock-wait 1)
+expect "11433q: --lock-wait with --only is refused" "$out" grepq "$out" -F -- "--lock-wait belongs to a fleet prune"
+expect "11433q: that refusal exits 2" "$out" rc_is "$out" 2
+
+s3_reset
+WT_Q2=$(mkw "$RK" q2 feat/q2 1) || exit 1
+out=$(S3_MODE=second s3 prune)
+second=$(cat "$TMP_ROOT/s3.out" 2>/dev/null)
+expect "11433q R16: a second prune started mid-sweep is skipped" "$second" grepq "$second" -F "another prune holds the lock — skipped"
+expect "11433q R16: the second prune exits 0" "$second" grepq "$second" -x "rc=0"
+expect_not "11433q R16: the second prune sweeps nothing" "$second" grepq "$second" -F "prune summary"
+expect "11433q R16: the first prune finishes its removal" "$out" is_gone "$WT_Q2"
+expect "11433q R16: nothing is FAILED" "$out" grepq "$out" -F "1 pruned, 0 partial, 0 skipped, 0 failed"
+
+s3_reset
+hold_lock "$FLEET_LOCK"
+kill -9 "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null
+sleep 0.5
+WT_Q6=$(mkw "$RK" q6 feat/q6 1) || exit 1
+out=$(RUN_REPO="$RK" run_wt prune)
+expect "11433q control: a lock whose owner was killed does not block" "$out" is_gone "$WT_Q6"
+
+s3_reset
+mkw "$RK" am feat/am 1 >/dev/null || exit 1
+mkw "$RK" as fix/as 0 >/dev/null || exit 1
+mkw "$RK" ap fix/ap 1 >/dev/null || exit 1
+push_to "$RK" fix/ap
+mkw_detached "$RK" ad >/dev/null || exit 1
+out=$(S3_MODE=probe CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
+probes=$(sort "$TMP_ROOT/s3.out" 2>/dev/null | tr '\n' ' ')
+expect "11433s: all four arms hold the tree lock across their removal" "$probes $out" test "$probes" = "ad=held am=held ap=held as=held "
+
+s3_reset
+for t in bm bs bp bd; do
+    case "$t" in
+        bm) mkw "$RK" bm feat/bm 1 >/dev/null || exit 1 ;;
+        bs) mkw "$RK" bs fix/bs 0 >/dev/null || exit 1 ;;
+        bp) mkw "$RK" bp fix/bp 1 >/dev/null || exit 1; push_to "$RK" fix/bp ;;
+        bd) mkw_detached "$RK" bd >/dev/null || exit 1 ;;
+    esac
+    hold_lock "$RK/.git/himmel-worktree-prune.d/$(tree_lock "$RK/.claude/worktrees/$t")"
+    out=$(CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
+    expect "11433s2 $t: a busy tree lock keeps the tree" "$out" is_dir "$RK/.claude/worktrees/$t"
+    expect "11433s2 $t: it says another prune is removing it" "$out" grepq "$out" -F "in use: another prune is removing this tree — kept ($RK/.claude/worktrees/$t)"
+    expect "11433s2 $t: it is class=live" "$out" grepq "$out" -E "class=live path=$RK/.claude/worktrees/$t"
+    expect "11433s2 $t: nothing is FAILED" "$out" grepq "$out" -F " 0 failed"
+    drop_lock
+    out=$(CLEAN_SUPERSEDED_MIN_AGE_SECS=0 s3 prune)
+    expect "11433s2 $t control: with the lock free the same tree goes" "$out" is_gone "$RK/.claude/worktrees/$t"
+done
+
+s3_reset
+WT_K1=$(mkw "$RK" k1 feat/k1 1) || exit 1
+hold_lock "$RK/.git/himmel-worktree-prune.d/$(tree_lock "$WT_K1")"
+(
+    n=0
+    while [ ! -e "$TMP_ROOT/fl.done" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+    rm -f "$WT_K1/.git"
+    : >"$TMP_ROOT/release"
+) &
+out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_K1")
+wait
+expect "11433s3: a registered tree that lost its .git link is reported GUTTED" "$out" grepq "$out" -F "GUTTED"
+expect_not "11433s3: it is not reported as unregistered" "$out" grepq "$out" -F "is not a registered worktree"
+expect "11433s3: it is counted failed" "$out" grepq "$out" -F "0 pruned, 0 partial, 0 skipped, 1 failed"
+git -C "$RK" worktree remove --force "$WT_K1" >/dev/null 2>&1 || { rm -rf "$WT_K1"; git -C "$RK" worktree prune; }
+
+s3_reset
+WT_FH=$(mkw "$RK" fh feat/fh 1) || exit 1
+echo '{}' > "$WT_FH/package-lock.json"
+out=$(FL_ON="-n 6" FL_DONE="$TMP_ROOT/fl.done" FL_HOLD_WT="$WT_FH" s3 prune)
+expect "11433s4: a process that enters before the forced remove keeps the tree" "$out" is_dir "$WT_FH"
+expect "11433s4: the late hold is reported" "$out" grepq "$out" -F "feat/fh gained a hold during prune"
+[ ! -s "$TMP_ROOT/fl.done" ] || kill "$(cat "$TMP_ROOT/fl.done")" 2>/dev/null
+git -C "$RK" worktree remove --force "$WT_FH" >/dev/null 2>&1
+
+s3_reset
+WT_TM=$(mkw "$RK" tm fix/tm 1) || exit 1
+push_to "$RK" fix/tm
+out=$(S3_MODE=tip S3_REF=refs/checkpoints/tm-reclaim S3_WT="$WT_TM" s3 prune --only "$WT_TM" --only-allow-unmerged)
+expect "11433t: the race fired" "$out" test -e "$TMP_ROOT/s3.done"
+expect "11433t: a branch that moves after its checkpoint keeps the tree" "$out" is_dir "$WT_TM"
+expect "11433t: the branch keeps the new commit" "$out" test "$(git -C "$RK" log -1 --format=%s fix/tm 2>/dev/null)" = race
+expect "11433t: the move is reported" "$out" grepq "$out" -F "fix/tm moved during prune"
+
+for t in lm ld; do
+    for who in entered nobody; do
+        s3_reset
+        n="$t-$who"
+        case "$t" in
+            lm) WT_L=$(mkw "$RK" "$n" "feat/$n" 1) || exit 1; said="feat/$n gained a hold during prune" ;;
+            ld) WT_L=$(mkw_detached "$RK" "$n") || exit 1; echo '{}' > "$WT_L/package-lock.json"; said="is held (in use by a live process) — skipped" ;;
+        esac
+        if [ "$who" = entered ]; then
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_HOLD_WT="$WT_L" s3 prune --only "$WT_L")
+            pid=$(cat "$TMP_ROOT/fl.done" 2>/dev/null)
+            [ "$pid" -gt 0 ] 2>/dev/null || pid=''
+            expect "11433u $t: a process that enters during the lock wait keeps the tree" "$out" is_dir "$WT_L"
+            expect "11433u $t: the process was recorded" "$out" test -n "$pid"
+            [ -z "$pid" ] || expect "11433u $t: the process is still alive" "$out" kill -0 "$pid"
+            expect "11433u $t: the hold is reported" "$out" grepq "$out" -F "$said"
+            [ -z "$pid" ] || kill "$pid" 2>/dev/null
+            git -C "$RK" worktree remove --force "$WT_L" >/dev/null 2>&1
+        else
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_L")
+            expect "11433u $t control: the lock wait happened" "$out" test -e "$TMP_ROOT/fl.done"
+            expect "11433u $t control: with nobody in the tree it goes" "$out" is_gone "$WT_L"
+        fi
+    done
+done
+
+for t in wd wm; do
+    [ "$t" = wd ] || [ "$(uname -s)" != Darwin ] || continue
+    for who in written nothing; do
+        s3_reset
+        n="$t-$who"
+        case "$t" in
+            wd) WT_I=$(mkw_detached "$RK" "$n") || exit 1 ;;
+            wm) WT_I=$(mkw "$RK" "$n" "feat/$n" 1 "$HOME/.t3/worktrees/proj/$n") || exit 1 ;;
+        esac
+        if [ "$who" = written ]; then
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_IGN_WT="$WT_I" s3 prune --only "$WT_I")
+            expect "11433w $t: an ignored file written during the lock wait survives" "$out" is_file "$WT_I/.env"
+            expect "11433w $t: the reason is reported" "$out" grepq "$out" -F "gained ignored files that may be user data during prune"
+            git -C "$RK" worktree remove --force "$WT_I" >/dev/null 2>&1
+        else
+            out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" s3 prune --only "$WT_I")
+            expect "11433w $t control: with nothing written it goes" "$out" is_gone "$WT_I"
+        fi
+    done
+done
+
+s3_reset
+WT_D=$(mkw "$RK" head-moved feat/head-moved 1) || exit 1
+out=$(FL_ON="-w 30 6" FL_DONE="$TMP_ROOT/fl.done" FL_HEAD_WT="$WT_D" s3 prune --only "$WT_D")
+expect "11433x: a commit made on a detached HEAD during the lock wait keeps the tree" "$out" test "$(git -C "$WT_D" log -1 --format=%s 2>/dev/null)" = detached-work
+expect "11433x: the move is reported" "$out" grepq "$out" -F "feat/head-moved moved during prune"
+git -C "$RK" worktree remove --force "$WT_D" >/dev/null 2>&1
+
+s3_reset
+WT_P1=$(mkw "$RK" col+x fix/col1 1) || exit 1
+WT_P2=$(mkw "$RK" col-x fix/col2 1) || exit 1
+push_to "$RK" fix/col1
+push_to "$RK" fix/col2
+for t in "$WT_P1" "$WT_P2"; do out=$(RUN_REPO="$RK" run_wt prune --only "$t" --only-allow-unmerged); done
+locks=("$RK/.git/himmel-worktree-prune.d"/col-x*.lock)
+expect "11433y: trees whose names differ only by + and - get a lock each" "$out" test "${#locks[@]}" = 2
+
+for mode in fleet only; do
+    s3_reset
+    WT_X=$(mkw "$RK" "x-$mode" "feat/x-$mode" 1) || exit 1
+    args=(prune)
+    [ "$mode" = fleet ] || args=(prune --only "$WT_X")
+    out=$(FL_RC=71 s3 "${args[@]}")
+    expect "11433v $mode: a flock that exits 71 does not stop the prune" "$out" is_gone "$WT_X"
+    expect "11433v $mode: one WARN names the code" "$out" test "$(grep -c "WARN clean-garden: the lock tool exited 71" <<<"$out")" = 1
+    expect_not "11433v $mode: no other prune is claimed" "$out" grepq "$out" -F "another prune"
+done
+
+expect_not "17: portability: suite uses portable touch -t instead of GNU relative timestamps" "" grep -qE 'touch[[:space:]]+-d' "$SCRIPT_DIR/test-worktree-orphans.sh"
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

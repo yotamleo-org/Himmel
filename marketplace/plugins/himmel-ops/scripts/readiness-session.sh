@@ -9,7 +9,7 @@
 #   startup              SessionStart hook (hook JSON on stdin). Silent no-op for any session that has no attempt
 #                        directory. Otherwise: the ACTUAL startup session id (hook JSON session_id, and
 #                        CLAUDE_CODE_SESSION_ID when set) must equal the minted scope, and the payload's transcript_path
-#                        must be this session's own existing <session id>.jsonl; the transport is read through
+#                        must be shaped as this session's own <session id>.jsonl (verify requires the file); the transport is read through
 #                        a private-file check; the lease is adopted with QUEUE_LOCK_SESSION_SCOPE set explicitly to
 #                        that scope and that transcript is recorded as the lease's liveness marker (no ambient session
 #                        id or config directory is consulted); the same-scope token file, .doc sidecar, CURRENT holder
@@ -86,12 +86,15 @@ _rs_hook_read() {
     RS_HOOK_SID="" RS_HOOK_TR=""
     raw="$(head -c 65536)" || return 1
     RS_HOOK_SID="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .session_id // empty' 2>/dev/null)"  # swallow-ok: an unparsable payload reads as no session id and the hook is a no-op
-    RS_HOOK_TR="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string")' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
+    RS_HOOK_TR="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string" and (contains("\n") | not))' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
 }
-_rs_transcript_ok() {
+_rs_transcript_shape_ok() {
     case "$1" in /*) ;; *) return 1 ;; esac
-    case "$1" in *$'\n'*) return 1 ;; esac
-    [ "${1##*/}" = "$2.jsonl" ] && [ -f "$1" ] && [ ! -L "$1" ]
+    case "$1" in *$'\n'*|*/../*) return 1 ;; esac
+    [ "${1##*/}" = "$2.jsonl" ] && [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; } || return 1
+    local p="${1%/*}"
+    while [ -n "$p" ] && [ ! -e "$p" ] && [ ! -L "$p" ]; do p="${p%/*}"; done
+    [ -z "$p" ] || [ -d "$p" ]
 }
 
 _rs_ql_bound() {
@@ -137,6 +140,7 @@ _rs_queue_env() {
 }
 
 _rs_registration_ok() {
+    local need="${1:-file}"
     (
         _rs_queue_env
         # shellcheck source=/dev/null
@@ -163,7 +167,8 @@ _rs_registration_ok() {
         lv_host="$(sed -n 's/^host=//p' "$lv" | head -n 1)"
         lv_tr="$(sed -n 's/^transcript=//p' "$lv" | head -n 1)"
         { [ -n "$lv_host" ] && [ "$lv_host" = "$(_ql_hostname)" ]; } || exit 1
-        _rs_transcript_ok "$lv_tr" "$RS_SCOPE" || exit 1
+        _rs_transcript_shape_ok "$lv_tr" "$RS_SCOPE" || exit 1
+        [ "$need" = shape ] || [ -f "$lv_tr" ] || exit 1
     ) >/dev/null 2>&1
 }
 
@@ -221,7 +226,8 @@ cmd_startup() {
     fi
     _rs_load "$dir" "$sid" || { _rs_refuse "$RS_WHY"; exit 0; }
     if _rs_verify "$dir"; then exit 0; fi
-    _rs_transcript_ok "$RS_HOOK_TR" "$sid" || { _rs_refuse "no-transcript"; exit 0; }
+    if [ ! -e "$dir/lease-token" ] && _rs_confirmation_ok "$dir" && _rs_registration_ok shape; then exit 0; fi
+    _rs_transcript_shape_ok "$RS_HOOK_TR" "$sid" || { _rs_refuse "no-transcript"; exit 0; }
     tok="$(_rs_transport_token "$dir")" || { _rs_refuse "no-transport"; exit 0; }
     if ! (
         _rs_queue_env
@@ -234,7 +240,7 @@ cmd_startup() {
         _rs_refuse "adopt-refused"
         exit 0
     fi
-    _rs_registration_ok || { _rs_refuse "adopted-registration-unverified"; exit 0; }
+    _rs_registration_ok shape || { _rs_refuse "adopted-registration-unverified"; exit 0; }
     pub="$(mktemp "$dir/.confirmation.XXXXXX")" || { _rs_refuse "confirmation-not-published"; exit 0; }
     if ! jq -cn --arg att "$RS_ATTEMPT_ID" --arg doc "$RS_DOC" --arg ver "$RS_VERSION" --arg sid "$sid" \
         '{schema:"readiness-attempt-v1",attempt_id:$att,doc:$doc,version:$ver,session_scope:$sid,startup_session_id:$sid,adopted:true}' > "$pub" 2>/dev/null \

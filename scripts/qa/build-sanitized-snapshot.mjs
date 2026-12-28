@@ -36,7 +36,7 @@ function writeDb(world, dir) {
         for (const t of world.tickets) tx.append(ev('ticket.record', t.key, { key: t.key, state: t.state, record_present: t.present, doc: t.doc }));
         for (const h of world.holds) tx.append(ev('ticket.held', h.ticket, { ticket: h.ticket, kind: h.kind, reason: 'sandbox hold', owner: 'chief', set_at: h.set, review_by: h.review, review_synthetic: 0 }));
         for (const p of world.prs) {
-          tx.append(ev('pr.seen', `${REPO_NAME}#${p.number}`, { repo: REPO_NAME, number: p.number, branch: p.branch, author: 'agent', is_draft: p.draft ? 1 : 0, is_fork: 0, created_at: p.created }));
+          tx.append(ev('pr.seen', `${REPO_NAME}#${p.number}`, { repo: REPO_NAME, number: p.number, branch: p.branch, author: 'qasynthauthor', is_draft: p.draft ? 1 : 0, is_fork: 0, created_at: p.created }));
           if (p.state === 'gone') tx.append(ev('pr.gone', `${REPO_NAME}#${p.number}`, { repo: REPO_NAME, number: p.number }));
         }
         const ended = new Date(Date.parse(world.now) - world.ingestAgeMs).toISOString();

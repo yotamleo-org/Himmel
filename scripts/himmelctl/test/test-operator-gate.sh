@@ -73,7 +73,7 @@ chain 65; has "a chain over 64 hops refuses" "cannot walk" "$(under "$FX")"
 
 has "requireTty refuses a pipe" "not a terminal" "$(under "$CLEAN" '{"requireTty":true}' </dev/null)"
 if command -v python3 >/dev/null 2>&1; then
-    out=$(HIMMELCTL_OPERATOR_PROC="$CLEAN" python3 -I -c 'import pty,sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)' \
+    out=$(HIMMELCTL_OPERATOR_PROC="$CLEAN" python3 -I "$HERE/pty-run.py" 120 \
         node -e "$JS" "$GATE" '{"requireTty":true}' </dev/null 2>/dev/null | tr -d '\r')
     eq "the clean fixture in a pty is admitted with requireTty" ok "$out"
 else
@@ -154,7 +154,7 @@ cli() {
 marked() { out=$(cli "$MARKED" node "$BIN" config "$@"); rc=$?; }
 last() { printf '%s\n' "$out" | tail -n 1; }
 at_pty() {
-    out=$(cli "$CLEAN" python3 -I -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    out=$(cli "$CLEAN" python3 -I "$HERE/pty-run.py" 120 \
         node "$BIN" config "$@"); rc=$?
     out=${out//$'\r'/}
 }
@@ -261,7 +261,7 @@ fs.renameSync = (a, b) => {
   if (b === process.env.NOPOST_CFG) fs.chmodSync(path.join(process.env.HIMMEL_CONFIG_AUDIT_DIR, 'audit.jsonl'), 0o444);
 };
 JS
-    out=$(cli "$CLEAN" env NOPOST_CFG="$CFG" python3 -I -c 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    out=$(cli "$CLEAN" env NOPOST_CFG="$CFG" python3 -I "$HERE/pty-run.py" 120 \
         node -r "$tmp/nopost.js" "$BIN" config set policy.limits.fleetCap 2); rc=$?
     eq "(k) a failed audit row exits 4" 4 "$rc"
     has "(k) naming the backup" "committed but unaudited, backup " "$out"

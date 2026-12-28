@@ -10,9 +10,9 @@ Legacy keyed rows without either surface as notices only. Proof rows never enter
 The original row ID is the notification input. Only proof-launch.sh builds briefs
 and arms workers, so observing a proof never creates another obligation.
 A wake that ran out of its window unfired gets one `proof-wake-expired` notice, a failed reader one
-`proof-wake-read-failed` notice a day, and an open row held back by a staging need a `proof-staged` notice each ISO
-week (plus an operator-digest item for an operator or Mac need). --repo is the checkout whose origin/main the event
-wakes read; without it only now, date and load wakes are read here.
+`proof-wake-read-failed` notice a day, a row held by a staging need one open `proof-staged` notice (again seven days
+after its ack, for the same need) and, for an operator or Mac need, one operator-digest row with the plain-words ask. A notice closes
+with its source. --repo is the checkout whose origin/main the event wakes read; without it only now, date and load wakes are read.
 
 The `spool` verb writes the owed lines of a partial merge to the station spool, one
 JSON row per line, every access under an exclusive flock. A run given --spool,
@@ -20,11 +20,22 @@ JSON row per line, every access under an exclusive flock. A run given --spool,
 project's spooled rows into the bucket's ledger, claiming each row before adding it.
   owed-events.py spool --spool <file> --key <KEY> --pr <n> --repo <owner/name> [--unread]
       stdin: who<TAB>due<TAB>ask<TAB>text lines (pr_remainder.py --owed-lines)
+      --if-absent appends only the rows the spool does not already hold (a valid owed or unread row of the same
+      identity), prints how many it appended, and exits 6 when it appended none
+  owed-events.py spool --probe --spool <file> [--status-log <file>]
+      writes nothing: exit 0 when the spool (and the status log) could be written now, 4 when not
+  owed-events.py spool --identities --key <KEY> --pr <n> [--unread]
+      stdin: the same lines as a write; prints the identity each line gets, one per line in their order (one for
+      --unread), and opens no spool
+  owed-events.py spool --missing <id>[,<id>...] --spool <file> --repo <owner/name>
+      writes nothing; prints each given identity that no valid owed or unread row of that repository holds, one per
+      line: exit 0 when none is missing, 7 when one is (also without a spool file)
   owed-events.py drain --bucket <dir> --spool <file> --project <KEY> --handover-root <dir> [--chief <name>]
                            drains the project's spooled rows into the bucket's ledger and prints {"spool_bad": [...]}
   owed-events.py spool --check --spool <file>      prints the line numbers that do not parse
   owed-events.py spool --drop <line>[,<line>...] --spool <file>
-Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written.
+Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written, 6 --if-absent found every row already held,
+7 --missing found an identity the spool does not hold.
 OWE_SPOOL_LOCK_WAIT (seconds, default 10) bounds every wait for the spool lock.
 """
 import argparse
@@ -35,6 +46,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -49,6 +61,10 @@ UNREAD_TEXT = 'the owed lines of this partial merge could not be read: read the 
 
 def utc_stamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def iso_week(epoch):
+    return '%d-W%02d' % datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).date().isocalendar()[:2]
 
 
 def spool_lock(fd):
@@ -191,23 +207,105 @@ def spool_edit(opt, drop):
         os.close(fd)
 
 
+def writable_here(path, append):
+    if os.path.lexists(path):
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return False
+        fd = os.open(path, (os.O_WRONLY | os.O_APPEND if append else os.O_RDWR) | os.O_NONBLOCK)
+        os.close(fd)
+        return True
+    near = os.path.dirname(os.path.abspath(path))
+    while not os.path.lexists(near):
+        near = os.path.dirname(near)
+    return os.path.isdir(near) and os.access(near, os.W_OK | os.X_OK)
+
+
+def spool_probe(opt):
+    try:
+        if os.path.lexists(opt.spool):
+            fd = spool_lock_current(opt.spool, os.O_RDWR)
+            os.close(fd)
+        elif not writable_here(opt.spool, False):
+            raise OSError('cannot create it: its directory is not writable')
+        if opt.status_log and not writable_here(opt.status_log, True):
+            raise OSError('cannot create it: its directory is not writable')
+    except (OSError, TimeoutError) as exc:
+        print('owed-events spool: probe: ' + str(exc), file=sys.stderr)
+        return 4
+    return 0
+
+
+def spool_held(fd, repo):
+    held = set()
+    for _, line in spool_lines(spool_read(fd)):
+        row = spool_row(line) if line.strip() else None
+        if row is not None and row['kind'] in ('owed', 'unread') and row['repo'] == repo:
+            held.add(row['identity'])
+    return held
+
+
+def spool_missing(opt):
+    held = set()
+    try:
+        fd = spool_lock_current(opt.spool, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            held = spool_held(fd, opt.repo)
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        print('owed-events spool: ' + opt.spool + ': ' + str(exc), file=sys.stderr)
+        return 4
+    missing = [identity for identity in opt.missing.split(',') if identity not in held]
+    for identity in missing:
+        print(identity)
+    return 7 if missing else 0
+
+
 def spool_main(argv):
     parser = argparse.ArgumentParser(prog='owed-events.py spool')
-    parser.add_argument('--spool', required=True)
+    parser.add_argument('--spool')
     parser.add_argument('--key')
     parser.add_argument('--pr', type=int)
     parser.add_argument('--repo')
     parser.add_argument('--unread', action='store_true')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--drop')
+    parser.add_argument('--probe', action='store_true')
+    parser.add_argument('--status-log')
+    parser.add_argument('--if-absent', action='store_true')
+    parser.add_argument('--identities', action='store_true')
+    parser.add_argument('--missing')
     opt = parser.parse_args(argv)
+    if opt.status_log and not opt.probe:
+        parser.error('--status-log goes with --probe')
+    if opt.identities:
+        if opt.spool is not None or opt.repo is not None or opt.probe or opt.check or opt.drop is not None or opt.if_absent or opt.missing is not None:
+            parser.error('--identities is a call of its own')
+        if not opt.key or opt.pr is None:
+            parser.error('--identities needs --key and --pr')
+    elif opt.spool is None:
+        parser.error('spool needs --spool')
+    if opt.missing is not None:
+        if opt.key is not None or opt.pr is not None or opt.unread or opt.probe or opt.check or opt.drop is not None or opt.if_absent:
+            parser.error('--missing is a call of its own')
+        if not opt.repo or not re.fullmatch(r'[0-9a-f]{64}(,[0-9a-f]{64})*', opt.missing):
+            parser.error('--missing takes identities of 64 hexadecimal characters like <id> or <id>,<id>, and needs --repo')
+        return spool_missing(opt)
+    if opt.probe:
+        if opt.key is not None or opt.pr is not None or opt.repo is not None or opt.check or opt.drop is not None or opt.if_absent or opt.unread:
+            parser.error('--probe is a call of its own')
+        return spool_probe(opt)
+    if opt.if_absent and (opt.check or opt.drop is not None):
+        parser.error('--if-absent goes with a write, not --check or --drop')
     if opt.check or opt.drop is not None:
         if opt.check and opt.drop is not None:
             parser.error('--check and --drop are separate calls')
         if opt.drop is not None and not re.fullmatch(r'[1-9][0-9]*(,[1-9][0-9]*)*', opt.drop):
             parser.error('--drop takes line numbers like 2 or 2,4')
         return spool_edit(opt, {int(n) for n in opt.drop.split(',')} if opt.drop else set())
-    if not opt.key or opt.pr is None or not opt.repo:
+    if not opt.identities and (not opt.key or opt.pr is None or not opt.repo):
         parser.error('spool needs --key, --pr and --repo')
     ts = utc_stamp()
     rows = []
@@ -215,7 +313,11 @@ def spool_main(argv):
         identity = hashlib.sha256(('unread\n%s\n%d\n' % (opt.key, opt.pr)).encode()).hexdigest()
         rows.append(dict(kind='unread', schema=1, ts=ts, key=opt.key, pr=opt.pr, repo=opt.repo, identity=identity))
     else:
-        for line in sys.stdin.read().split('\n'):
+        try:
+            lines = sys.stdin.buffer.read().decode('utf-8')
+        except UnicodeError:
+            parser.error('an owed line is not valid UTF-8')
+        for line in lines.split('\n'):
             if not line.strip():
                 continue
             fields = line.split('\t', 3)
@@ -227,8 +329,12 @@ def spool_main(argv):
                             capability='read-only proof worker' if who == 'proof' else who)
             rows.append(dict(kind='owed', schema=1, ts=ts, key=opt.key, pr=opt.pr, repo=opt.repo, who=who, due=due,
                              ask=ask, text=text, identity=identity, metadata=metadata))
-    if not rows:
+    if opt.identities:
+        for row in rows:
+            print(row['identity'])
         return 0
+    if not rows:
+        return 6 if opt.if_absent else 0
     try:
         os.makedirs(os.path.dirname(os.path.abspath(opt.spool)), exist_ok=True)
         fd = spool_lock_current(opt.spool, os.O_RDWR | os.O_CREAT)
@@ -236,7 +342,14 @@ def spool_main(argv):
         print('owed-events spool: ' + opt.spool + ': ' + str(exc), file=sys.stderr)
         return 4
     try:
+        if opt.if_absent:
+            held = spool_held(fd, opt.repo)
+            rows = [r for r in rows if r['identity'] not in held]
+            if not rows:
+                return 6
         spool_append(fd, b''.join(spool_line(r) for r in rows))
+        if opt.if_absent:
+            print(len(rows))
     except OSError as exc:
         print('owed-events spool: ' + opt.spool + ': ' + str(exc), file=sys.stderr)
         return 4
@@ -312,11 +425,13 @@ def drain(owe, bucket, spool, project, chief, handover_root, key=None, pr=None, 
     return bad
 
 
-def owe_runner(bucket):
+def owe_runner(bucket, now=None):
+    env = {**os.environ, 'OWE_NOW_EPOCH': str(now)} if now is not None else None
+
     def owe(*args, metadata=None):
         p = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', bucket],
                            input=json.dumps(metadata) if metadata is not None else None,
-                           text=True, capture_output=True)
+                           text=True, capture_output=True, env=env)
         if p.returncode:
             raise ValueError('owed events: ' + p.stderr.strip())
         return p.stdout.strip()
@@ -346,24 +461,84 @@ def drain_main(argv):
     return 1 if bad else 0
 
 
+NEED_WORDS = {
+    'mac': 'a Mac',
+    'gh-token': 'a GitHub token',
+    'guest-credential': 'a login only you have',
+    'read-secrets': 'a secret only you can read',
+    'bypass-launch': 'a launch you approve',
+    'go-code': 'your go code',
+    'throwaway-repo': 'a throwaway repository',
+}
+ASK_MAX = 240
+
+
+def ask_text(row, need=None):
+    key, text = row.get('key', ''), row['text']
+    dates = re.findall(r'\bby (\d{4}-\d{2}-\d{2})\b', text)
+    due = row.get('due') or (dates[0] if len(dates) == 1 else '')
+    if key:
+        text = re.sub(r'^\s*' + re.escape(key) + r'\b(?:\s+PR #\d+)?\s*:?\s*', '', text)
+    text = re.sub(r'\s*\bowed\s*(?:→|->)\s*(?:operator|proof|chief|worker)\b', '', text)
+    text = re.sub(r'\s*\((?:row )?o[1-9]\d*(?:, ?o[1-9]\d*)*\)', '', text)
+    if due:
+        text = re.sub(r'\s*\bby ' + re.escape(due) + r'\b', '', text)
+    text = ' '.join(text.split()).strip(' :;,.') or 'an action only you can take'
+    if len(text) > ASK_MAX:
+        end = text[-1] if text[-1] in '?!' else ''
+        text = text[:ASK_MAX].rsplit(' ', 1)[0].rstrip(' :;,.') + '…' + end
+    waits = 'waits on ' + NEED_WORDS.get(need, 'you') if need else ''
+    head = ' '.join(part for part in (key, waits) if part)
+    return 'Needs you: ' + (head + ': ' if head else '') + text + ('' if text[-1] in '?!' else '.') + (' Due ' + due + '.' if due else '')
+
+
 def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, chief=None, handover_root=None, repo=None):
     import proof_wake
     is_proof_row = proof_wake.is_proof_row
 
-    owe = owe_runner(bucket)
+    owe = owe_runner(bucket, now)
 
     spool_bad = drain(owe, bucket, spool, project, chief, handover_root)
     rows = json.loads(owe('list', '--all', '--json'))
     by_identity = {r.get('identity'): r for r in rows if r.get('identity')}
     out = dict(stale_ids=[], stale_ticket_ids=[], stale_step_ids=[], invalid_ids=[], reminders=[], operator_digest=[], pending=[], summary='',
                spool_bad=spool_bad)
+
+    def retire(row, key):
+        try:
+            owe('close', '--id', row['id'], '--key', key)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return
+        row['closed'] = True
+
+    closed_ids = {r['id'] for r in rows if r['closed']}
+    closed_epoch = {}
+    ledger_path = Path(bucket) / 'owed.jsonl'
+    if ledger_path.is_file():
+        with ledger_path.open(encoding='utf-8') as fh:
+            for raw in fh:
+                if not raw.strip():
+                    continue
+                rec = json.loads(raw)
+                if rec.get('op') == 'close' and rec.get('ref') and isinstance(rec.get('epoch'), (int, float)):
+                    closed_epoch[rec['ref']] = max(closed_epoch.get(rec['ref'], 0), rec['epoch'])
+    for row in rows:
+        if row.get('action') == 'notify' and not row['closed'] and row.get('source_id') in closed_ids:
+            retire(row, 'source-closed:' + row['source_id'])
     opened = [r for r in rows if not r['closed']]
     if opened:
         age = max(0, now - min(r['epoch'] for r in opened)) // 60
         out['summary'] = str(len(opened)) + ':' + (str(age // 60) + 'h' if age >= 60 else str(age) + 'm')
 
+    def identity_of(event, parts):
+        return hashlib.sha256(json.dumps([event, *parts], separators=(',', ':')).encode()).hexdigest()
+
+    def notices(event, source):
+        return [r for r in rows if r.get('action') == 'notify' and r.get('event') == event and r.get('source_id') == source]
+
     def notify(event, source, actor, text, identity_parts):
-        identity = hashlib.sha256(json.dumps([event, *identity_parts], separators=(',', ':')).encode()).hexdigest()
+        identity = identity_of(event, identity_parts)
         previous = by_identity.get(identity)
         if previous:
             return None if previous['closed'] else previous['id']
@@ -372,13 +547,39 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         return owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', identity,
                    '--metadata-stdin', metadata=metadata)
 
+    def notify_staged(row, need, text):
+        all_staged = notices('proof-staged', row['id'])
+        waiting = [r for r in all_staged if not r['closed']]
+        if not waiting:
+            if any(r['closed']
+                   and r.get('identity') == identity_of('proof-staged', [row['id'], need, iso_week(r.get('epoch', 0))])
+                   and now - closed_epoch.get(r['id'], r.get('epoch', 0)) < 7 * 86400
+                   for r in all_staged):
+                return None
+            return notify('proof-staged', row['id'], 'chief', text, [row['id'], need, week])
+        for older in waiting[:-1]:
+            retire(older, 'replaced-by:' + waiting[-1]['id'])
+        return waiting[-1]['id']
+
+    def digest(source, text, parts, earlier):
+        parts = [*parts, 'ask']
+        current = by_identity.get(identity_of('operator-digest', parts))
+        waiting = [r for r in earlier if not r['closed'] and r is not current]
+        if not current and earlier and not waiting:
+            return
+        item = notify('operator-digest', source, 'operator', text, parts)
+        for older in waiting:
+            retire(older, 'replaced-by:' + (item or current['id']))
+        if item:
+            out['operator_digest'].append(item)
+
     def say(item):
         if item:
             out['pending'].append(item)
         return item
 
     today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
-    week = '%d-W%02d' % today.isocalendar()[:2]
+    week = iso_week(now)
     groups, failed = proof_wake.fired(rows, repo, now)
     fired_ids = {r["id"] for g in groups for r in g["rows"]}
     launchable_ids = {r["id"] for g in groups for r in g["rows"] if not r["staged"]}
@@ -390,11 +591,9 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
                    % (row.get('key', ''), wake['kind'], wake.get('arg', ''), row['id'], wake['expires'], row['text']), [row['id']]))
     for row, need, who in proof_wake.staged(rows):
         text = '%s: %s waits on a %s need (%s); it is not launched: %s' % (row.get('key', ''), row['id'], need, who, row['text'])
-        say(notify('proof-staged', row['id'], 'chief', text, [row['id'], need, week]))
+        say(notify_staged(row, need, text))
         if who in ('operator', 'mac'):
-            item = notify('operator-digest', row['id'], 'operator', text, [row['id'], need, week])
-            if item:
-                out['operator_digest'].append(item)
+            digest(row['id'], ask_text(row, need), [row['id']], notices('operator-digest', row['id']))
     for row in opened:
         if is_proof_row(row):
             if proof_wake.launchable(row):
@@ -422,9 +621,7 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         if row['id'] not in out['pending']:
             out['pending'].append(row['id'])
         if row.get('actor') == 'operator':
-            item = notify('operator-digest', row['id'], 'operator', row['key'] + ': ' + row['text'], [row['id'], due])
-            if item:
-                out['operator_digest'].append(item)
+            digest(row['id'], ask_text(row), [row['id']], notices('operator-digest', row['id']))
     for row in readiness:
         age = row['age_s']
         if not isinstance(age, int) or age < 86400:
@@ -435,9 +632,11 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         if item:
             out['reminders'].append(item)
             out['pending'].append(item)
-        item = notify('operator-digest', row['key'], 'operator', text, identity)
-        if item:
-            out['operator_digest'].append(item)
+        days = age // 86400
+        ask = 'Needs you: %s has waited %d day%s for a chief to decide whether it is ready to build. Decide it, or tell the chief to.' \
+            % (row['key'], days, '' if days == 1 else 's')
+        earlier = by_identity.get(identity_of('operator-digest', identity))
+        digest(row['key'], ask, identity, [earlier] if earlier else [])
     return out
 
 

@@ -73,7 +73,8 @@ if [ -n "$MANAGED" ]; then
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
         BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
         HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME \
-        HIMMEL_PROFILE_SETTINGS_DIR BYPASSD_RESTART_WAIT
+        HIMMEL_PROFILE_SETTINGS_DIR BYPASSD_RESTART_WAIT \
+        RESOLVE_NODE_PROBE_DIRS RESOLVE_NODE_NVM_ROOT FNM_DIR
     set +o posix
     if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
 fi
@@ -92,11 +93,26 @@ fi
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
 LIB_REL=scripts/hooks/t3-maintainer-lib.sh
+READER_REL=scripts/lib/supported-models.cjs NODE_REL=scripts/lib/resolve-node.sh
 SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh)
 WATCHED=("$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}" scripts/lib/portable-timeout.sh)
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
+SM_JS='const M = require("module"), f = process.argv[1];
+const m = new M(f); m._compile(process.env.SM_SRC, f);
+if (process.argv[2] === "path") { console.log(m.exports.REPO_RELATIVE_PATH); process.exit(0); }
+const r = m.exports.list({ file: "/dev/stdin" });
+if (!r.ok) process.exit(1);
+for (const e of r.models) if (!e.lanes && ["haiku", "sonnet", "opus"].includes(e.family) && e.id.startsWith("claude-")) console.log(e.id);'
+NODE='' SM_SRC='' MODELS_REL=''
+NODE_SRC=$(gitd cat-file blob "HEAD:$NODE_REL" 2>/dev/null) && eval "$NODE_SRC" && NODE=$(resolve_node)
+sm_reader() { SM_SRC="$SM_SRC" env -u NODE_OPTIONS -u NODE_PATH "$NODE" -e "$SM_JS" "$REPO/$READER_REL" "$@" 2>/dev/null; }
+if [ -n "$NODE" ] && SM_SRC=$(gitd cat-file blob "HEAD:$READER_REL" 2>/dev/null); then MODELS_REL=$(sm_reader path </dev/null); fi
+for p in "$READER_REL" "$NODE_REL" "$MODELS_REL"; do
+    [ -z "$p" ] || ! gitd cat-file -e "HEAD:$p" 2>/dev/null || WATCHED+=("$p")
+done
 code_ids() {
     local out p ids
     [ -n "$1" ] || return 1
@@ -164,10 +180,10 @@ LOG="$Q/daemon.log" # t13b-ok: the queue log file name the bucket and chief docs
 GG=$(jq -r '.telegram.chats["go-grants"] // empty | select(.state == "reply") | .id | tostring' "${HIMMEL_CONFIG_DIR:-$HOMEDIR/.himmel}/config.json" 2>/dev/null)
 [[ "$GG" =~ ^-[1-9][0-9]{0,15}$ ]] && [ "$(jq -r --arg g "$GG" '.groups[$g].mode // empty' "$ACCESS" 2>/dev/null)" = reply ] || GG=''
 
-[ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 dirty_watched() {
     local p
     for p in "${WATCHED[@]}"; do
+        [ "$p" != "$MODELS_REL" ] || continue
         gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || { echo "$p has uncommitted changes in $REPO: commit or restore it, then start again"; return 0; }
     done
     return 1
@@ -179,6 +195,12 @@ IFS=/ read -ra L_IDS <<<"$LOADED"
 L_SELF=${L_IDS[0]} L_TIERS=${L_IDS[1]} L_REG=${L_IDS[2]} L_LIB=${L_IDS[3]#-}
 L_SS=()
 for p in "${L_IDS[@]:4:${#SS_RELS[@]}}"; do L_SS+=("${p#-}"); done
+MODEL_IDS=''
+if [ -n "$MODELS_REL" ] && SM_SRC=$(gitd cat-file blob "$HEAD_SHA:$READER_REL" 2>/dev/null); then
+    MODEL_IDS=$(gitd cat-file blob "$HEAD_SHA:$MODELS_REL" 2>/dev/null | sm_reader ids) || MODEL_IDS=''
+fi
+[ -n "$MODEL_IDS" ] || [ -n "$CHECK" ] || echo "bypass-launchd: no model list (node, or $READER_REL or the model list at HEAD, unusable): every model will be refused" >&2
+model_ok() { [[ "$model" =~ ^claude-(haiku|sonnet|opus)-[0-9][a-z0-9.-]*$ ]] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
 [ -n "$REG_NAMES" ] || die "cannot read $REG_REL at HEAD: no flags"
@@ -650,7 +672,7 @@ check_t3_maintainer_launch() {
     if bad=$(t3_bad_key " kind ticket brief model effort branch chief recommend blocks decision "); then REASON="malformed: $bad"; return 1; fi
     [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]] || why+="${why:+, }request-id"
     t3_ticket_ok || why+="${why:+, }ticket"
-    [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || why+="${why:+, }model"
+    model_ok || why+="${why:+, }model"
     [[ "$effort" =~ ^(low|medium|high|xhigh)$ ]] || why+="${why:+, }effort"
     [[ "$branch" =~ ^[a-z0-9][a-z0-9._/-]{0,80}$ ]] && gitd check-ref-format "refs/heads/$branch" 2>/dev/null || why+="${why:+, }branch"
     [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
@@ -811,7 +833,7 @@ check_request() {
     base=$(basename "$brief" .md)
     [[ "$brief" == "$BUCKET/$base.md" && ! -L "$brief" && -f "$brief" ]] || why+="${why:+, }brief-path"
     [[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-[A-Z]{1,2}[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] || why+="${why:+, }brief-name"
-    [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || why+="${why:+, }model"
+    model_ok || why+="${why:+, }model"
     [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
     [[ -z "$effort" || "$effort" =~ ^(low|medium|high|xhigh)$ ]] || why+="${why:+, }effort"
     [[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || why+="${why:+, }api_account"

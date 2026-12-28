@@ -13,8 +13,8 @@
 #                 exclude-newer = "<N> days", N >= 3.
 #   3. labels     every updates entry sets labels: [].
 #
-# Buffer caveat: npm reads min-release-age from 11.10 on. CI runs node 22 (npm 10),
-# which ignores it, so on CI the guard is check-lockfile-release-age.mjs, not .npmrc.
+# CI also checks lockfile ages with check-lockfile-release-age.mjs,
+# independently of the installed npm version and its .npmrc support.
 #
 # Usage:
 #   check-manifest-coverage.sh [repo-root]    # default: the checkout this lives in

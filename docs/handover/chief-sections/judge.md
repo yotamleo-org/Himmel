@@ -28,6 +28,40 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   guards give the read-only lane to that line, to `Read, Bash, Write` and
   `Read, Bash`, and to the same lines with `Grep, Glob` after `Read`. You write the file by hand only when the judge's reply reports a
   refused write.
+- **A judge says whether GitHub may test a change to protected files**: with
+  `--tests-by-github` on a GO, `write-verdict.sh` signs `tests-by-github: yes` into the
+  record's header. `pr-check-prepublish.sh check --tests github` then takes the change at
+  exactly that head, before the full suite list has run elsewhere. "Protected" is a changed
+  path, old or new name, on `scripts/ci/ci-trust-paths.txt`, `ci-trust-paths-core.txt` or
+  `core-paths.txt` of `origin/main`. The chief puts the question into the brief, and the
+  judge passes the option only when both hold:
+  - the change is no INTERNAL repair, whether or not its ticket carries that mark;
+  - it changes nothing that chooses, runs or counts GitHub's tests: `.github/workflows/`,
+    `scripts/ci/`, `scripts/cr/impacted-suites.sh`, `scripts/handover/suite-coverage.sh`,
+    `scripts/check-ci.sh`.
+
+  In doubt the judge leaves it out: the change then runs its whole list first, as before.
+  The option needs `--route-id`; a new head needs a new GO.
+  Run the jobs due here on Boat alone with
+  `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
+  This requires `PREPUBLISH_LEFT_OUT=boat` in both the active and account configurations
+  and stops without running tests here if Boat cannot take the change.
+- **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
+  for each test that no machine runs signs `suite-skip: <test>` into the header. The last
+  check then takes the test as a skip, never as a pass, and the pull request's text says
+  `Ruled skip: <test>`. Only the tests in the table of `scripts/lib/tests-github.sh` can be
+  signed. The judge signs a line only when all of these hold:
+  - the decision named in the table is in force for this change, with its own terms;
+  - no run of the test at this version is known to be red; a red one goes to the chief;
+  - where the decision asks for it, the change doesn't touch what the test tests; in doubt
+    it does;
+  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
+    rented machine.
+
+  The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
+  <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
+  before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
+  before the merge.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -58,11 +92,16 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   and depth >= 2 files to ICE with no fixVersion. Pass `--residual-of <PR ticket key>`
   (to `write-verdict.sh` or `verdict-go.sh`) on EVERY verdict whose residual lines
   cite tickets; an unlabelled parent is depth 0, so its residuals stamp depth 1.
-- **Lock/succession model-check evidence is optional, never a replacement judge**:
-  before judging a PR touching `queue-lock.sh` or
-  `chief-kit/succession-tracker.sh`, the chief assigns an isolated worker or
+- **Model-check evidence is optional, never a replacement judge**:
+  before judging a PR touching a source of a model in
+  `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
-  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <queue-lock|succession-tracker> <absolute-model.tla> <absolute-view.mjs>`.
+  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
+  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
+  it. `queue-lock` and `succession-tracker` still report without a replay.
+  `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
   needed for fidelity review, not the compiler execution transcript. Keep
@@ -98,7 +137,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   no path of origin/main's trust list and no file under a hooks/ directory (operator ruling, 2026-11-28).
   A trust-path or hooks judge, a trust delta, a judge whose diff cannot be read, a finding delta and a spec
   carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
-  design question) run at high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  design question) run at high. For a T3 or API judge the approval check accepts medium for the first verdict
+  of a change classed non-trust whose diff it can read and that touches no trust-list, core, guardrail or
+  hooks file, and for a finding re-judge of such a change; everything else, and every lane verdict, needs
+  high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
   or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
   high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier
@@ -172,13 +214,18 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
   with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
   flips its own NO-GO). It works only when that NO-GO was written with `--cause ci`,
-  `--cause outside-code` or `--cause authority`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  `--cause outside-code`, `--cause authority` or `--cause thin-question` (the judge lacked material to rule); a `defect`
+  NO-GO, or one with no cause, stands until a new head, and the
   generator refuses the key. For an `authority` NO-GO (its only blocker was a ruling the operator has since given), the
   spec also carries `ruling`: the decision id, as a whole number, of a row `rulings-in-force.jsonl` holds; the generator
   renders it as `--ruling <id>` and the GO's evidence says why that ruling settles the blocker. A `ruling` with no
   authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
+- **No judge without a real use**: `gen-judge-brief.py` refuses a head whose packet (`review-packet.md` in the root
+  of the branch's worktree, or the file the spec's `packet` key names) names no real use at that head, or no run line
+  for a changed test. Rules: `scripts/cr/real-use.py`. A run that shows only test suites is not a real use. A branch
+  cut before the rule reached main is not held to it.
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
   `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> [<head>] --chief <your session>`
   (`<head>` may be a short sha of 7 to 39 hex characters, which must be a prefix of the PR's live
@@ -201,6 +248,24 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
   `run_in_background: false`; diagnostics on stderr). A branch with no PR yet (past the review-round cap) takes
   `branch` + `head` in the spec instead of `pr`: the judge's write line is a branch GO (`--branch`, no `--pr`).
+  Once the PR is open from that branch at that head, `write-verdict.sh <qid> GO <head> --bind --pr <n>` ties that
+  GO to it, for an API judge and for a T3 judge; a launch without `pr=` counts only there. It needs exactly one
+  judge under the route number. A second judge asked for in the same way at the same head gets the same number, and
+  then neither GO counts, so `launch-record.sh` refuses the second T3 record. When a second one is needed, ask the router with `--phase re-judge`: that gives another number;
+  launch it with `--pr` once the PR is open. A T3 judge launched without `pr=` counts only when it was asked with
+  `--phase first` and `--delta-class trust` or `non-trust`, both written out: a judge that reads the whole branch at a
+  new head is a first ask. The chief who launches a T3 judge asks the router by hand, so that chief writes both:
+  `node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class trust --head <sha> --record` (`non-trust`
+  when the diff touches no trust path and no hook). When a word was missing, ask again with both words and every other
+  option of the first ask, such as `--exclude-family`, and write the launch of the same judge thread under the new
+  route number; if that judge has read the whole branch, it signs again under a new qid, and `--bind` names that qid.
+  The writer refuses the old qid, because its GO holds the old route number. A T3 judge always signs with
+  `--thread-id`, `--provider` and `--route-id`.
+  A judge that read only a part says so on a line of its evidence that starts with `delta-scope:`,
+  `delta-from:`, `delta-judged:`, `bound-from:` or `reviewed-head:`. Capitals, spaces or tabs around the name and
+  carriage returns change nothing, and no GO with such a line binds. A T3 branch GO signs the repository it is
+  for as `origin:`. One without that line, signed before the line existed, does not bind for a judge instance of the
+  routing table: the same judge signs it again.
   Pass that object unchanged as the Agent
   call: do not rebuild the model or copy marker lines yourself. Its `model` is the alias
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
@@ -211,8 +276,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
   prints the object, and a rerun re-marks the head, which holds it until the rerun's own
   verdict. When the marker cannot be written it prints nothing and exits 1. A pending judge
-  holds the automatic GO at its head (`ESCALATE auto-go 5 judge-pending`); its verdict at that
-  head clears it, and one still open at 60 min is `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
+  holds the automatic GO at its head and at every other head of the PR (`ESCALATE auto-go 5
+  judge-pending`). At its own head only its verdict there clears it; at another head, a real judge
+  GO at the current head, or between the two, clears it too. One still open at 60 min is
+  `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes

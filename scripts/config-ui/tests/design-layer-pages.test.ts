@@ -149,7 +149,7 @@ test("Spend per shift opens with the shift timeline and the chief chart, each se
   expect(spend).toContain('<td class="cseg" colspan="144" title="night: 10-26 20:00 to 10-27 08:00">night</td><td class="cseg" colspan="144" title="day: 10-27 08:00 to 10-27 20:00">day</td>');
   expect(spend).toMatch(/<span class="rp-tll">chiefs<\/span>/);
   expect(spend).toContain('<td class="cseg gap" colspan="3"></td><td class="cseg" colspan="8" title="HA: 00:35 to 01:16">HA</td>');
-  expect(spend).toContain('<td class="cseg" colspan="132" title="HK: 09:00 to open">HK</td>');
+  expect(spend).toContain('<td class="cseg" colspan="132" title="HK: 09:00 to 20:00">HK</td>');
   expect(spend).toContain('<div class="chain-axis"><span>20</span><span>02</span><span>08</span><span>14</span><span>20</span></div>');
   expect(spend.indexOf('class="rp-tl"')).toBeLessThan(spend.indexOf("<table"));
   expect(spend).not.toContain("style=");
@@ -191,11 +191,11 @@ test("a real report, whose shifts closed before its own day, still draws the shi
   expect(spend).toContain("<span>20</span><span>02</span><span>08</span><span>14</span><span>20</span>");
 });
 
-test("every Chiefs row of the window is drawn, a chief on two shifts twice, none hidden behind a chief that runs to open", () => {
+test("every Chiefs row of the window is drawn, a chief on two shifts twice, none hidden behind a chief that runs to the close", () => {
   const spend = real71();
   expect(spend.match(/<td class="cseg"[^>]*title="HIMMEL-nextleg-[^"]*"/g)).toHaveLength(10);
-  expect(spend).toContain(`title="${PK}: 20:00 to open (approx)">PK</td>`);
-  expect(spend).toContain(`title="${PK}: 08:00 to open (approx)">PK</td>`);
+  expect(spend).toContain(`title="${PK}: 20:00 to 08:00 (approx)">PK</td>`);
+  expect(spend).toContain(`title="${PK}: 08:00 to 20:00 (approx)">PK</td>`);
   expect(spend).toContain('title="HIMMEL-nextleg-2026-11-03PM-roadmap-chief: 20:02 to 20:55">PM</td>');
   expect((spend.match(/>QD<\/td>/g) || []).length).toBe(2);
   expect((spend.match(/<span class="rp-tll">chiefs<\/span>/g) || []).length).toBe(1);
@@ -212,7 +212,8 @@ const OLD71 = REAL71
 
 test("an older shift and its chiefs are named on the page as in the tables, not on the chart", () => {
   const spend = real71(OLD71);
-  expect(spend).toContain('<p class="sub rp-tlcap">11-03 20:00 to 11-04 20:00, the 24 h that end when the last shift closed. 1 earlier shift and 2 chiefs are in the tables below, not on this chart.</p>');
+  expect(spend).toContain('<p class="sub rp-tlcap">11-03 20:00 to 11-04 20:00, the 24 h that end when the last shift closed. 1 earlier shift and 2 chiefs are in the tables, not on this chart.</p>');
+  expect(spend).not.toContain("in the tables below");
   expect(spend).not.toContain("OLD1");
   expect(spend).toContain("2 shifts: ");
 });
@@ -228,7 +229,7 @@ test("the Chiefs Length is the minutes across midnight, and says when the span i
   const html = realPage(gen);
   expect(html).toContain("<td>23:50 to 00:10</td><td>20 min</td>");
   expect(html).toContain("<td>05:45 to 06:18 (approx)</td><td>33 min (approx)</td>");
-  expect(html).toContain("<td>20:00 to open (approx)</td><td>open (approx)</td>");
+  expect(html).toContain("<td>20:00 to 08:00 (approx)</td><td>720 min (approx)</td>");
 });
 
 test("a report written on 1 January dates the December shifts in the year before", () => {
@@ -249,7 +250,7 @@ test("the Chiefs table adds the length of each span after the span", () => {
   const chiefs = html.slice(html.indexOf("Chiefs</h2>"), html.indexOf("Spend per shift</h2>"));
   expect(chiefs).toMatch(/<th>Chief<\/th><th>Span<\/th><th>Length<\/th><th>PRs merged<\/th><th>Shift<\/th>/);
   expect(chiefs).toMatch(/<td>00:35 to 01:16<\/td><td>41 min<\/td><td>8<\/td>/);
-  expect(chiefs).toMatch(/<td>09:00 to open<\/td><td>open<\/td>/);
+  expect(chiefs).toMatch(/<td>09:00 to 20:00<\/td><td>660 min<\/td>/);
   expect(chiefs).toContain('<div class="tw"><table class="data wide">');
 });
 

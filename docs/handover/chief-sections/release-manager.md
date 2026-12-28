@@ -44,6 +44,14 @@ release is declared (`jira release state <R>` prints a status other than
   needs none), or hands the exact `--decision --words` line back to you, because
   the subagent fence refuses a command that carries both options. A worker's request that the
   RM refuses comes back to you as a refusal.
+- **A bridge filing gets the operator's words from you.** `release state` counts
+  them as `words_pending`. Run `jira release operator bridge-words <R>` (`--max`,
+  default 3; `--dry-run`) within 2 hours of the filing, with the RM lease free. It
+  checks each named update against the poller's log, records the words (no
+  placement) and comments them on the ticket. A `BRIDGE-WORDS-REFUSED` line (exit
+  3) leaves that filing as it was; record it by hand if the words are real. The
+  verb refuses every filing until the bridge's live proof has passed and
+  `scripts/telegram/bridge-envelope-epoch.txt` is 1.
 - **A ruled-away ask wakes you once.** A refused ask is a key whose latest
   receipted ruling, on a request from the backlog into a version, left it outside
   that version (`BACKLOG`, or `KEEP` on such a REVERSION); a demotion is never one.
@@ -191,7 +199,15 @@ release is declared (`jira release state <R>` prints a status other than
   the last `TICK_RMRUN_MIN_SECS` seconds (default 600), it launches one detached
   `jira release rm-run <R>` for the `release:` line of the chief's doc
   (`,run` on the field marks the launch; the log is `tick-rm-run.log` in the
-  tick state dir). `rm-queue=off` means a declared release has no usable doc line,
+  tick state dir; it fills when a run ends). A launched `rm-run` or `repair` run that exits non-zero is
+  reported once, as `WARN release rm-run failed: ...` or
+  `WARN release repair <R> failed: ...` (every release folder is read), by the
+  next `tick.sh` you run yourself; past the newest 3 (per release for repairs,
+  in all for `rm-run`) they are only counted. The waiter's and the board's ticks leave them for you,
+  and no wake announces them. A run whose output cannot be copied into that log
+  keeps its `*.out.*` file even after exit 0. Individual warnings name the
+  retained files. The count of older failures omits their paths.
+  `rm-queue=off` means a declared release has no usable doc line,
   or the state read failed or returned non-OK; repair the wiring/read, not the lease.
   `rm-queue=?` means the tick's deadline cut the state read: it says nothing about
   the wiring, so retry on the next tick.
@@ -260,7 +276,7 @@ release is declared (`jira release state <R>` prints a status other than
   to its process: a pid counts as live only while it shows the recorded process
   identity; the tick retries it on a
   backoff from `TICK_RMRUN_MIN_SECS`, capped at 6 h, and `repair-run.log` holds its
-  stderr; it shows before any review too, but nothing launches without the marker),
+  stderr once it has ended; it shows before any review too, but nothing launches without the marker),
   `unavailable` (the tick wanted to launch and no launch attempt could be recorded:
   the CLI is absent, refused it or a run is alive), `unread` (no record can be read
   even through the CLI). Before each detached start the tick asks the CLI to record the

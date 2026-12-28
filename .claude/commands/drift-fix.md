@@ -1,5 +1,5 @@
 ---
-description: Bump drifted upstream pins via a PR.
+description: Bump drifted upstream pins via a PR. Use when the drift cadence reports a pin behind upstream.
 argument-hint: [--dry-run]
 ---
 
@@ -227,7 +227,7 @@ chore(HIMMEL-<N>): bump <name> pin <old> -> <new> (fork-drift #<issue>)
 <one paragraph: which upstream release, what the guard said, that
 apply-drift-bump.sh applied both halves mechanically>
 
-Platforms tested: linux
+Platforms tested: <linux or macos, where the suites below ran>
 Security reviewed: <token>
 ```
 
@@ -247,6 +247,9 @@ CR-marker hook HARD-blocks `gh pr create` until it is. Then open the PR
 referencing the ticket.
 
 ## 9. Land on main
+
+A run whose prompt says to stop at the open PR (the nightly cadence) does not
+merge: report `landed: <PR url> awaiting merge` and stop.
 
 **The repo rule is ≥1 approval before merge, and this cadence does not get an
 exemption for being automated.** An unattended runbook that says "watch CI, then

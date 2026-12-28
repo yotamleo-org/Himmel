@@ -60,6 +60,8 @@ if ! grep -qF 'path_under_any() {' "$_extracted_path_under_any"; then
 fi
 # shellcheck disable=SC1090
 . "$_extracted_path_under_any"
+# shellcheck source=../guardrails/phi-egress-lib.sh
+. "$REPO_ROOT/scripts/guardrails/phi-egress-lib.sh"
 
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }

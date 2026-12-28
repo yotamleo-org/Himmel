@@ -20,7 +20,7 @@ async function open(page: Page) {
   h = await boot();
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
-    return route.fulfill({ json: part === "chain" ? null : part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, asks: model.asks } : model });
+    return route.fulfill({ json: part === "chain" ? null : part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model });
   });
   await page.goto(`${h.url}&page=status`);
 }

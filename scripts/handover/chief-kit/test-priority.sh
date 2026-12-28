@@ -88,6 +88,13 @@ has "an unknown verb is named in the usage text" "$nv" "usage: priority.sh"
 absent="$(bash "$SUT" show 2>&1)"; check "show: an absent record exits 0" "0" "$?"
 has "show: an absent record says so" "$absent" "no fill-order record at $REC"
 check "show --line: an absent record prints nothing" "" "$(bash "$SUT" show --line)"
+echo '[]' > "$WORK/no-tickets.json"
+none="$(bash "$SUT" export-json 2>&1)"; check "export-json: an absent record exits 0" "0" "$?"
+check "export-json: an absent record is an empty order, the same as the parser's own" "$(bash "$SUT" export-json --tickets-json "$WORK/no-tickets.json")" "$none"
+has "export-json: an absent record is called absent" "$none" '"state": "absent"'
+noroot="$(env -u HIMMEL_FILL_ORDER HANDOVER_DIR="$WORK/no-such-root" bash "$SUT" export-json 2>/dev/null)"; check "export-json: no handover root exits 0" "0" "$?"
+check "export-json: no handover root is an empty order too" "$none" "$noroot"
+env -u HIMMEL_FILL_ORDER HANDOVER_DIR="$WORK/no-such-root" bash "$SUT" show >/dev/null 2>&1; check "show: no handover root stays a usage error (rc 2)" "2" "$?"
 
 out1="$(propose c1)"; check "propose: a valid candidate exits 0 against an absent record" "0" "$?"
 code1="$(printf '%s\n' "$out1" | sed -n 's/^confirm=//p')"
@@ -333,6 +340,41 @@ for row in 'duplicate ticket ACME-2@@[{"key":"ACME-2"},{"key":"ACME-2"}]' 'must 
     check "tracks: malformed snapshot $snap prints no placements" "" "$out"
     has "tracks: malformed snapshot $snap is refused by the validator" "$(cat "$WORK/bad-err")" "${row%%@@*}"
 done
+
+TM="$WORK/track-mirror"; mkdir -p "$TM"
+mkticket() {
+    printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\nfixVersions: %s\nlabels: %s\nparent: %s\nsector: %s\n---\n\nfixVersions: ["v9"]\n' \
+        "$1" "$2" "$3" "$4" "$5" "$6" > "$TM/ACME-$1.md"
+}
+printf '%s' '{"plan":{"buckets":[]},"overlay":null,"tracks":[{"id":"main","title":"Main","kind":"ordered","keys":["ACME-1"],"epics":["ACME-99"],"sectors":["core"],"labels":["cost"]}]}' > "$WORK/strict.json"
+export HIMMEL_FILL_ORDER="$SR/strict.jsonl"
+apply strict "$(code_of strict)" 1933; check "check-tracks: fixture record applied" 0 "$?"
+check_tracks() { HOLDS_MIRROR="$TM" bash "$SUT" check-tracks --fill-order "$HIMMEL_FILL_ORDER" "$@" 2>&1; }
+mkticket 1 "To Do" '["v1"]' '[]' null null
+mkticket 2 "In Progress" '["v1"]' '[]' '"ACME-99"' null
+mkticket 3 "To Do" '["v1"]' '[]' null '"core"'
+mkticket 4 "To Do" '["v1"]' '["cost"]' null null
+mkticket 5 "Done" '["v1"]' '[]' null null
+mkticket 6 "To Do" '["v2"]' '[]' null null
+out="$(check_tracks --version v1)"; check "check-tracks: every open ticket placed" 0 "$?"
+has "check-tracks: counts the open tickets" "$out" "4 open v1 tickets, all on a track"
+mkticket 7 "To Do" '["v1"]' '["other"]' null null
+out="$(check_tracks --version v1)"; check "check-tracks: an open ticket with no track fails" 1 "$?"
+has "check-tracks: names the ticket" "$out" "no track: ACME-7"
+lacks "check-tracks: a done ticket is not owed a track" "$out" "ACME-5"
+lacks "check-tracks: another version is out of scope" "$out" "ACME-6"
+out="$(check_tracks --version v3)"; check "check-tracks: a version no ticket carries is no pass" 5 "$?"
+printf 'no frontmatter\n' > "$TM/ACME-8.md"
+check_tracks --version v1 >/dev/null; check "check-tracks: an unreadable mirror file is no pass" 5 "$?"
+rm "$TM/ACME-7.md"
+printf -- '---\nstatusCategory: "To Do"\nfixVersions: ["v1"]\nlabels: ["cost"]\n' > "$TM/ACME-8.md"
+check_tracks --version v1 >/dev/null; check "check-tracks: a truncated mirror file is no pass" 5 "$?"
+mkticket 8 "To Do" '"v10"' '["cost"]' null null
+check_tracks --version v1 >/dev/null; check "check-tracks: a version field that is not a list is no pass" 5 "$?"
+rm "$TM/ACME-8.md"
+HIMMEL_FILL_ORDER="$SR/none.jsonl" check_tracks --version v1 >/dev/null; check "check-tracks: no record is no pass" 5 "$?"
+check_tracks >/dev/null; check "check-tracks: a version is required" 2 "$?"
+export HIMMEL_FILL_ORDER="$REC"
 
 allowed="scripts/handover/chief-kit/priority.sh
 scripts/handover/chief-kit/fill_order.py

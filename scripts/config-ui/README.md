@@ -19,8 +19,9 @@ every request (about two minutes on the station, most of it the doctor).
   and never on a timer. The page asks again when you come back to Config or the
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
-  the newest one at once and refreshes it behind the scenes after 30 s. An
-  action drops it: the next feed waits for a report started after the action.
+  the newest one at once and refreshes it behind the scenes after 15 min.
+  An action or a change to the review gate, roles, graph choices, fleet cap or
+  VM settings drops it. The next request waits for a new report.
 
 ## Health page (`#/health`)
 
@@ -131,7 +132,7 @@ a document fallback reads the assigned worker's title, not sibling mentions. Led
 
 ## Shift page (`#/shift`)
 
-First in the rail's Chief group, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
+First under Telemetry. A shift is the whole fleet between cuts, never one
 chief's run: every bucket (the voice chief too) counts. `GET /api/shift` (token-gated, GET only; `?id=<opened>` picks a
 closed shift) polls `shift.ts`, which is the one writer of `shifts.jsonl` (`$HANDOVER_DIR/shifts.jsonl`, or `SHIFTS_FILE`),
 under a lock and idempotent on the shift id. The page shows Chiefs (span and PR credit), Waiting on you (links out; nothing

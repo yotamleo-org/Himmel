@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: worktree.sh prune removes a merged T3 thread worktree and a stale-locked worktree whose merged PR head is its exact tip, and keeps a stale-locked worktree whose PR head differs.
-# mutate: scripts/worktree.sh:699
+# mutate: scripts/worktree.sh::mv "$LOCK_FILE" "$LOCK_CLAIM" 2>/dev/null || return 1
 set -u
 # not-shown: the live GitHub PR list and the real ~/.t3/worktrees, replaced by a scratch repo and a stub gh (https://cli.github.com/manual/gh_api)
 
@@ -13,6 +13,14 @@ w="$(mktemp -d "${TMPDIR:?}/ev-11645.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 export HOME="$w/home"
 mkdir -p "$HOME" "$w/bin"
+unset T3_USERDATA T3CODE_HOME
+mkdir -p "$HOME/.t3/userdata" || fail "made-up T3 folder"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" <<'PY' || fail "made-up T3 table"
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, archived_at TEXT, deleted_at TEXT, payload_json TEXT)")
+con.commit()
+PY
 
 repo="$w/repo"
 git init -q --initial-branch=main "$repo" || fail "git init"

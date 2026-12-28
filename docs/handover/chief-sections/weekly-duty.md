@@ -11,11 +11,12 @@ does not replace this.
   or updated more than 8 days ago). A stale `cadence` is a skipped duty; a stale
   `restructure seen` beside a fresh `cadence` only means the last detector run had
   nothing to file. A chief on a quiet board still runs the duty once a week.
-- **Run the detector first, then the cadence, then the conflicts line**, from the
-  primary checkout, each as one bare command:
+- **Run the detector first, then the cadence, then the conflicts and dependency
+  lines**, from the primary checkout, each as one bare command:
   `bash scripts/cr/class-recurrence.sh --days 14` then
   `bash scripts/cr/standards-cadence.sh --since 7d` then
-  `python3 -I scripts/eval/conflicts/conflicts.py week --days 7`.
+  `python3 -I scripts/eval/conflicts/conflicts.py week --days 7` then
+  `python3 -I scripts/eval/deps/deps.py week --days 7`.
   `class-recurrence.sh` files or folds `restructure-class-*` tickets;
   `standards-cadence.sh` writes `<handover-root>/cr-tune/proposals-YYYY-MM-DD.md`;
   `conflicts.py week` prints two lines (the count line and `harm:`), computed from
@@ -34,8 +35,18 @@ does not replace this.
   `bug-origin: #<pr> trigger:merge-skew`, which puts the PR on the `harm:` line
   for as long as its conflicts ledger row is inside the `--days` window; when the
   red had another cause, do nothing.
+- **The dependency lines.** `deps.py week` prints the count line (`deps 7d:`: how long
+  work waited and on whom, what a GO refused, what was overridden, what merged out of
+  order, what was found late, the false blocks) and a `fail:` line. No count in
+  either holds, refuses or wakes anything.
+- **A `fail:` line other than `none` is one look per item:** a missed dependency
+  (`found-late`) gets its link (`jira link <KEY> --blocked-by <B>`); a
+  `false-block` gets its link removed or flipped, and the `LIVE` bullet says so,
+  since a removed link drops out of the counts; an `out-of-order` merge gets one
+  line on how its GO was written (by hand before the predecessor check, by an
+  override, or past a check that failed to see it).
 - **Record the result** as one `LIVE` bullet: the classes filed or folded, the
-  proposals file path, and the two conflicts lines verbatim. At the second weekly
+  proposals file path, and the two conflicts lines and two dependency lines verbatim. At the second weekly
   conflicts line after S4 (the merge-on-green writer) merged, run the design's
   14-day review (the no-file-holds design's Revisit rule, in the state repo bucket
   under `specs/designs/`).

@@ -43,6 +43,21 @@ reject 'Code changes need nonempty RED -> GREEN proof'
 proof='RED -> GREEN: the missing section failed before the patch and passed after it.'
 printf '%s%s\n- Review output: deferred -> %s-2\n\n%s\n' "$summary" "$coverage" "$JIRA_PROJECT_KEY" "$proof" > body || exit 1
 check || exit 1
+cp "$here/fixtures/pr-body-ready.md" body || exit 1
+check || exit 1
+printf '%s%s\n- Remaining: the live proof\n\n%s\n' "$summary" "$coverage" "$proof" > body || exit 1
+reject 'Invalid Ticket coverage line: - Remaining: the live proof'
+printf '%s%s\n- Run the live proof: owed → chief by 2099-01-01\n\n%s\n' "$summary" "$coverage" "$proof" > body || exit 1
+reject 'Invalid Ticket coverage line: - Run the live proof: owed → chief by 2099-01-01'
+printf '%s%s\n- No marker here\n\n%s\n' "$summary" "$coverage" "$proof" > body || exit 1
+reject 'Invalid Ticket coverage line: - No marker here'
+awk '/^<who /{print "Workers and operators can read what this pull request changes for them."; next}
+    /^## Local verification/{print "- Check local body: done\n"} {print}' "$here/../../.github/pull_request_template.md" > body || exit 1
+reject 'Code changes need nonempty RED -> GREEN proof'
+[ "$(python3 -I "$here/../lib/pr_remainder.py" "$JIRA_PROJECT_KEY-1" < body)" = none ] || { echo "the comment in the PR template reads as a remainder" >&2; exit 1; }
+printf '\n%s\n' "$proof" >> body || exit 1
+check || exit 1
+printf '%s%s\n- Review output: deferred -> %s-2\n\n%s\n' "$summary" "$coverage" "$JIRA_PROJECT_KEY" "$proof" > body || exit 1
 printf '## DoD\n- Check local body\n- Review output\n' > ticket || exit 1
 check --ticket-file ticket || exit 1
 printf '%s\n' '- Cover deleted paths' >> ticket || exit 1

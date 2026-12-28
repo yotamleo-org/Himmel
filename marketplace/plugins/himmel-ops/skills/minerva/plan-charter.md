@@ -1,5 +1,6 @@
-Red-team this implementation plan. You are adversarial. Check ONLY these
-dimensions and return findings as a list (or "PLAN CLEAN" if none):
+Red-team this implementation plan. You are adversarial. Cover these
+dimensions, report anything else that would make the build fail, and return
+findings as a list (or "PLAN CLEAN" if none):
 1. Unordered or missing dependencies between tasks/steps.
 2. Untestable / unverifiable steps (no clear done-check).
 3. Missing verification at the end of a task.
@@ -18,6 +19,10 @@ dimensions and return findings as a list (or "PLAN CLEAN" if none):
    an Interfaces block per task), or the plan fails Proportion (it is longer
    than the code it describes). An empty Review Focus passes when the plan says
    the author checked and found no uncovered case.
+9. Unregistered model: the spec adds or edits a TLA+ model, or changes a file a
+   registered model describes, and no task updates `scripts/qa/model-registry.json`
+   and runs `sync` (a `witness` model cannot pass it: write its `synced` values
+   by hand). Skip this in a repo without that file.
 For each finding: the task/step + the problem + a concrete fix.
 
 **Finding format.** Open each finding with one heading line in exactly this

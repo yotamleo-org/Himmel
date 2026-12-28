@@ -12,6 +12,7 @@ unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAU
   CLAUDE_ACCOUNT_CONFIG CLAUDE_CONFIG_DIR CADENCE_USAGE_BURST_CAP
 export HIMMEL_FLEET_SLOTS="$W/fleet-slots" HIMMEL_FLEET_CAP=4 CADENCE_USAGE_LANE=native
 export CADENCE_USAGE_MAX_PCT=85 CADENCE_USAGE_MAX_AGE=600
+export GEMINI_QUOTA_AGY="$W/no-agy" GEMINI_QUOTA_STATE_FILE="$W/gq-state-default"
 
 NO_FLEET="$W/no-fleet-ps.sh"; printf '%s\n' '#!/usr/bin/env bash' 'true' > "$NO_FLEET"; chmod +x "$NO_FLEET"
 export CADENCE_USAGE_STATUS_CMD="$NO_FLEET"
@@ -989,7 +990,7 @@ check "CADENCE_USAGE_LANE=claudex with CADENCE_USAGE_STATUS_CMD parks on the cod
 _agy_pay() {
   printf '{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":%s,"reset_time":"2026-11-30T20:10:26Z"}]}]}}}' "$1" "$1" > "$W/agy-usage.json"
   # shellcheck disable=SC2016  # the stub body is written literally
-  printf '#!/bin/sh\n[ "$1" = -p ] && [ "$2" = /usage ] && [ "$3" = --output-format ] && [ "$4" = json ] || exit 64\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
+  printf '#!/bin/sh\n[ "$1" = usage ] && [ "$2" = --json ] || exit 64\ncat "%s"\n' "$W/agy-usage.json" > "$W/agy-stub"; chmod +x "$W/agy-stub"
 }
 for _agy_pair in "0:SKIPPED-BANK" "0.9:PROCEED"; do
   _agy_pay "${_agy_pair%%:*}"
@@ -1336,5 +1337,11 @@ check "13097: a stale cache PROCEEDs on a fresh under-cap T3 Code reading" PROCE
 check "13097: a T3 Code reading of an exhausted five_hour is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 100 40 120)"
 check "13097: a T3 Code reading of an exhausted seven_day is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 30 100 120)"
 check "13097: a T3 Code reading past the age limit stays BANK-STALE" BANK-STALE "$(t3_verdict 30 40 3600)"
+
+printf '%s\n' '#!/usr/bin/env bash' 'echo "WARN usage-cache-producer: usage fetch failed (claude-usage-probe: spawn failed: EPERM); keeping previous cache" >&2' > "$W/producer-warns.sh"
+printf '%s' "$(stamp_account "$(fx 10 20 "$(date +%s)" "")")" > "$W/warn.json"
+CADENCE_USAGE_CACHE="$W/warn.json" CADENCE_USAGE_PRODUCER="$W/producer-warns.sh" CADENCE_USAGE_LEDGER="$W/ledger.jsonl" FLEET_PS_CMD="$NO_FLEET" \
+  bash "$SUT" </dev/null >/dev/null 2>"$W/warn.err"
+check "13036: the usage probe's failure reason reaches the preflight's stderr" "1" "$(grep -c 'spawn failed: EPERM' "$W/warn.err")"
 
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]

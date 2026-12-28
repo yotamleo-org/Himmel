@@ -209,6 +209,21 @@ def salus_marked(root):
 PHI_LIST_NAMES = ("phi-roots", "egress-denylist")
 
 
+def _phi_dir_provable(path):
+    """The shared resolver's proof; Path.exists is False on EACCES."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "guardrails"))
+    from phi_list_paths import phi_dir_provable
+    return phi_dir_provable(path)
+
+
+def _present_unless_enoent(path):
+    try:
+        os.lstat(path)
+    except OSError as err:
+        return not isinstance(err, FileNotFoundError)
+    return True
+
+
 def _is_under(p, root):
     """Windows-safe containment: case-normalized resolved-path comparison."""
     try:
@@ -235,7 +250,9 @@ def classify_vault(vault):
                or (Path.home() / ".config" / "claude-glm"))
     for name in PHI_LIST_NAMES:
         lf = cfg / name
-        if lf.exists():
+        if not _phi_dir_provable(str(cfg)):
+            return "", f"unreadable guard config {name} (fail closed)"
+        if _present_unless_enoent(lf):
             if not lf.is_file():
                 return "", f"unreadable guard config {name} (fail closed)"
             try:

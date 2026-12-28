@@ -14,7 +14,7 @@ const parts = (day) => { const d = new Date(`${day}T12:00:00Z`); return { wd: DA
 const longDay = (day) => { const p = parts(day); return `${p.wd} ${p.d} ${p.mo}`; };
 const shortDay = (day) => { const p = parts(day); return `${p.wd.slice(0, 3)} ${p.d} ${p.mo.slice(0, 3)}`; };
 
-const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
+const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>").replace(/Backlog: on (?:the Board|Status)/, 'Backlog: on <a href="#/status">Status</a>');
 const cell = (s) => (/^not available/.test(s) ? `<span class="dim">${esc(s)}</span>` : inline(s));
 
 const minutes = (hm) => { const m = /^(\d\d):(\d\d)$/.exec(hm || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
@@ -48,19 +48,42 @@ const items = (s) => (s ? s.blocks.filter((b) => b.t === "ul").flatMap((b) => b.
 const text = (s) => (s ? s.blocks.filter((b) => b.t === "p").map((b) => b.text).join(" ") : "");
 const num = (re, str) => { const m = re.exec(str || ""); return m ? m[1] : null; };
 
-function tiles(sections) {
-  const shipped = find(sections, /What shipped/), waits = find(sections, /What waits/), spent = find(sections, /What it spent/), next = find(sections, /What runs next/);
+function writtenText(view) {
+  if (!view.writtenAt || !Number.isFinite(view.ageMin)) return "";
+  const h = Math.floor(view.ageMin / 60);
+  const ago = view.ageMin < 60 ? `${view.ageMin} min` : h < 48 ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.floor(h / 24)} days`;
+  return `written ${h < 24 ? "" : `${shortDay(view.writtenAt.slice(0, 10))} `}${view.writtenAt.slice(11, 16)}, ${ago} ago`;
+}
+function shippedTile(sections, view, soFar) {
+  const said = num(/(\d+)\*{0,2} PRs merged/, text(find(sections, /What shipped/))), written = writtenText(view);
+  const shifts = soFar && soFar.day === view.day ? soFar.shifts : [], live = shifts.reduce((a, s) => a + s.shipped, 0);
+  if (shifts.length && live > Number(said || 0)) return [String(live), `PRs in ${shifts.length} shift${shifts.length === 1 ? "" : "s"} closed today, live${said ? ` · the report said ${said}` : ""}`];
+  return [said || "?", `PRs merged to main${written ? ` · ${written}` : ""}`];
+}
+function spentTile(spent) {
+  const cost = /Cost at list prices[^:]*: (at least )?\*\*\$([\d.]+)\*\* on (\d{4}-\d\d-\d\d)/.exec(items(spent).join("\n"));
+  if (cost) return [`$${Math.round(Number(cost[2])).toLocaleString("en-US")}${cost[1] ? "+" : ""}`, `at list prices, ${shortDay(cost[3])}`];
+  const bank = num(/\+([\d.]+)\*\* points/, items(spent).join("\n"));
+  return bank ? [bank, "weekly usage points"] : ["n/a", "no figure in this report"];
+}
+
+function tiles(sections, view, soFar) {
+  const waits = find(sections, /What waits/), spent = find(sections, /What it spent/), next = find(sections, /What runs next/);
   const wi = items(waits);
   const openLine = wi.find((i) => /open PR/i.test(i)) || "";
   const gos = num(/\*\*(\d+)\*\* worker\(s\) awaiting/, wi.join("\n")), qs = num(/\*\*(\d+)\*\* worker question/, wi.join("\n"));
-  const waitN = gos === null && qs === null ? "?" : String(Number(gos || 0) + Number(qs || 0));
+  const owed = /(at least )?\*\*(\d+)\*\* item\(s\) need you/.exec(wi.join("\n"));
+  const noWorkers = gos === null && qs === null, asks = Number(gos || 0) + Number(qs || 0);
+  const unread = wi.some((i) => /^Items that need you: not available/.test(i)), mine = owed ? Number(owed[2]) : 0;
+  const waitN = (noWorkers && !mine) || (unread && !asks) ? "?" : `${Math.max(asks, mine)}${unread || noWorkers || (owed && owed[1]) || (asks && mine) ? "+" : ""}`;
+  const waitText = [owed && `${owed[1] || ""}${owed[2]} need you`, !(noWorkers && owed) && `${gos || 0} GO · ${qs || 0} question`].filter(Boolean).join(" · ");
   const t = (g, ic, label, n, val) => `<div class="tile ${g}${n === "0" ? " zero" : ""}"><span class="ic" aria-hidden="true">${ic}</span><span class="tname">${esc(label)}</span><span class="num">${esc(n)}</span><span class="tval">${esc(val)}</span></div>`;
-  const bank = num(/\+([\d.]+)\*\* points/, items(spent).join("\n"));
-  return `<div class="tiles t5">${[
-    t("g-ship", "✓", "What shipped", num(/(\d+)\*{0,2} PRs merged/, text(shipped)) || "?", "PRs merged to main"),
-    t("g-wait", "!", "Waits on you", waitN, `${gos || 0} GO · ${qs || 0} question`),
+  const [shipN, shipText] = shippedTile(sections, view, soFar), [spentN, spentText] = spentTile(spent), written = writtenText(view);
+  return `${written ? `<p class="sub" id="written">Report ${esc(written)}</p>` : ""}<div class="tiles t5">${[
+    t("g-ship", "✓", "What shipped", shipN, shipText),
+    t("g-wait", "!", "Waits on you", waitN, waitText),
     t("g-wait", "⇄", "Open PRs", num(/\*\*(\d+)\*\* open PR/, openLine) || "?", "to review or merge"),
-    t("g-carry", "$", "What it spent", bank || "n/a", bank ? "weekly usage points" : "no figure in this report"),
+    t("g-carry", "$", "What it spent", spentN, spentText),
     t("g-run", "▶", "What runs next", num(/\*\*(\d+)\*\* In-Progress/, items(next).join("\n")) || "n/a", "tickets in flight"),
   ].join("")}</div>`;
 }
@@ -100,6 +123,11 @@ const lane = (label, segs, aria) => {
 };
 const cellOf = (m) => Math.round(Math.min(Math.max(m, 0), 1440) / UNIT);
 const clock = (m) => String(Math.floor((((m % 1440) + 1440) % 1440) / 60)).padStart(2, "0");
+const hhmm = (m) => `${clock(m)}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`;
+const closeSpans = (sections, shifts) => sections.map((s) => (/Chiefs/.test(s.title) ? { ...s, blocks: s.blocks.map((b) => (b.t !== "table" ? b : { ...b, rows: b.rows.map((r) => {
+  const sh = shifts.find((x) => x.key === r[3]);
+  return sh ? [r[0], (r[1] || "").replace(/^(\d\d:\d\d) to open/, `$1 to ${hhmm(sh.close)}`), ...r.slice(2)] : r;
+}) })) } : s));
 const tag = (name) => (/\d{4}-\d\d-\d\d([A-Za-z]+)-/.exec(name) || [])[1] || name;
 function timeline(sections, day, shifts) {
   const ch = tableIn(sections, /Chiefs/);
@@ -129,7 +157,7 @@ function timeline(sections, day, shifts) {
   const chiefLanes = lanes.map((l, i) => lane(i ? "" : "chiefs", l.segs, i ? null : say(segs.length, "chief", segs.map((c) => c.title)))).join("");
   const later = shifts.length - inWin.length, off = (ch ? ch.rows.length : 0) - segs.length;
   const left = [later && `${later} earlier shift${later === 1 ? "" : "s"}`, off && `${off} chief${off === 1 ? "" : "s"}`].filter(Boolean);
-  const cap = `${win}, the 24 h that end when the last shift closed.${left.length ? ` ${left.join(" and ")} ${later + off === 1 ? "is" : "are"} in the tables below, not on this chart.` : ""}`;
+  const cap = `${win}, the 24 h that end when the last shift closed.${left.length ? ` ${left.join(" and ")} ${later + off === 1 ? "is" : "are"} in the tables, not on this chart.` : ""}`;
   return `<div class="rp-tl" role="group" aria-label="${esc(`Shifts and chiefs from ${win}`)}"><p class="sub rp-tlcap">${esc(cap)}</p>${lane("shifts", bands, say(inWin.length, "shift", inWin.map((s) => `${s.name} ${s.span}`)))}${chiefLanes}${axis}</div>`;
 }
 
@@ -176,18 +204,18 @@ export function renderReport(list, view, ui) {
   }
   const barText = view.bar.length ? `<div class="sub rp-bar">${view.bar.map((l) => `<div>${inline(l)}</div>`).join("")}</div>` : "";
   const notes = view.notes.length ? `<div class="nodata" role="status" id="degraded"><b>Some inputs were not available for this report:</b><ul class="rp-list">${view.notes.map((n) => `<li>${inline(n)}</li>`).join("")}</ul></div>` : "";
-  const tl = find(view.sections, /^TL;DR/);
+  const shifts = shiftsOf(view.sections, view.day), sections = closeSpans(view.sections, shifts);
+  const tl = find(sections, /^TL;DR/);
   const strip = tl ? `<section id="tldr" class="sec rp-tldr" aria-labelledby="h-tldr"><h2 id="h-tldr">${esc(tl.title)}</h2>${tl.blocks.map((b) => blockHtml(b)).join("") || none("nothing in this section")}</section>` : "";
-  const shifts = shiftsOf(view.sections, view.day);
-  const panels = view.sections.map((s, i) => {
+  const panels = sections.map((s, i) => {
     if (s === tl) return "";
     const waits = /What waits/.test(s.title);
     const spend = /Spend per shift/.test(s.title), chiefs = /Chiefs/.test(s.title);
     const blocks = waits ? s.blocks.map((b) => (b.t === "ul" ? { ...b, items: b.items.filter((x) => !/open PR/i.test(x)) } : b)) : s.blocks;
     const open = waits ? items(s).filter((x) => /open PR/i.test(x)) : [];
     const own = open.length ? sec(`open-prs-${i}`, "g-wait", "Open PRs", `<ul class="rp-list">${open.map((x) => `<li>${inline(x)}</li>`).join("")}</ul>`) : "";
-    const body = (spend ? timeline(view.sections, view.day, shifts) : "") + blocks.map((b) => blockHtml(b, { wide: spend || chiefs, chiefs, shifts })).join("");
+    const body = (spend ? timeline(sections, view.day, shifts) : "") + blocks.map((b) => blockHtml(b, { wide: spend || chiefs, chiefs, shifts })).join("");
     return sec(`s-${i}`, group(s.title) + (/Failure review/.test(s.title) ? " fr" : ""), s.title, body || none("nothing in this section")) + own;
   }).join("");
-  return pg(`${head}${bar}${barText}${notes}${tiles(view.sections)}${strip}${panels}`);
+  return pg(`${head}${bar}${barText}${notes}${tiles(sections, view, list.today === view.day ? list.soFar : null)}${strip}${panels}`);
 }

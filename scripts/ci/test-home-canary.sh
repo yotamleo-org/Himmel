@@ -19,7 +19,8 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 SCRATCH="$(mktemp -d)" || { echo "FAIL - cannot allocate scratch dir" >&2; exit 1; }
 : "${SCRATCH:?}"
-trap 'rm -rf "$SCRATCH"' EXIT
+reader_pid=""
+trap '[ -z "$reader_pid" ] || kill "$reader_pid" 2>/dev/null; rm -rf "$SCRATCH"' EXIT
 mkdir -p "$SCRATCH/tmp" "$SCRATCH/fx" || exit 1
 
 mkfx() {
@@ -78,6 +79,41 @@ if [ "$(stat -c %X "$probe" 2>/dev/null || stat -f %a "$probe")" != 0 ]; then
   [ "$RC" -ne 0 ] && ok "silent read of .env fails the canary (atime tracked here)" || bad "silent read passed"
 else
   echo "ok - SKIP silent read: this filesystem does not track atime (the touch -a row above covers the check)"
+fi
+
+if [ "$(stat -c %X "$probe" 2>/dev/null || stat -f %a "$probe")" != 0 ]; then
+  mkdir -p "$SCRATCH/gapbin"
+  REAL_CAT="$(command -v cat)"
+  cat > "$SCRATCH/gapbin/cat" <<EOF
+#!/usr/bin/env bash
+case "\${1:-}" in
+  */atime-probe) "$REAL_CAT" "\${1%/*}/home/.env" >/dev/null && : > "$SCRATCH/gap-fired" ;;
+esac
+exec "$REAL_CAT" "\$@"
+EOF
+  chmod +x "$SCRATCH/gapbin/cat"
+  status="$SCRATCH/status-gap"
+  OUT="$(PATH="$SCRATCH/gapbin:$PATH" HOME_CANARY_STATUS_FILE="$status" TMPDIR="$SCRATCH/tmp" bash "$CANARY" --runner "$SCRATCH/fx/silent-read.sh" 2>&1)"; RC=$?
+  { [ -e "$SCRATCH/gap-fired" ] && [ "$RC" -eq 1 ] && grep -q 'honeytoken .env was read' <<< "$OUT" && grep -qx 'env_read=1' "$status"; } \
+    && ok "a read while the atime probe runs does not hide a later read" || bad "a read during the atime probe hid the runner's read (rc=$RC): $OUT"
+
+  mkdir -p "$SCRATCH/loop-tmp"
+  : > "$SCRATCH/passes"
+  mkfx wait-two-passes 'n=$(wc -l < "'"$SCRATCH"'/passes"); i=0; while [ "$(wc -l < "'"$SCRATCH"'/passes")" -lt "$((n + 2))" ] && [ "$i" -lt 600 ]; do sleep 0.05; i=$((i + 1)); done'
+  ( while :; do
+      find "$SCRATCH/loop-tmp" -name .env -type f -exec cat {} + >/dev/null 2>&1
+      echo >> "$SCRATCH/passes"
+      sleep 0.02
+    done ) & reader_pid=$!
+  seen=0
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    OUT="$(TMPDIR="$SCRATCH/loop-tmp" bash "$CANARY" --runner "$SCRATCH/fx/wait-two-passes.sh" 2>&1)"; RC=$?
+    if [ "$RC" -eq 1 ] && grep -q 'honeytoken .env was read' <<< "$OUT"; then seen=$((seen + 1)); fi
+  done
+  kill "$reader_pid"; wait "$reader_pid" 2>/dev/null; reader_pid=""
+  [ "$seen" -eq 20 ] && ok "a reader running since before the canary is caught in 20 of 20 runs" || bad "a reader running since before the canary was caught in $seen of 20 runs: $OUT"
+else
+  echo "ok - SKIP read before the runner: this filesystem does not track atime, so no read of .env can be seen"
 fi
 
 mkfx red 'echo boom; exit 1'

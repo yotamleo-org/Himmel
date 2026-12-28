@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # test-boat-pool.sh — offline self-test for boat-pool.sh against a fake boat CLI.
 # Promise: a warm sandbox is reused without a start, no secret path is pushed, an idle sandbox is deleted, and a refused start or a malformed state stops the pool.
-# shellcheck disable=SC2015,SC2016
+# Three suites run it: this file alone has every row but the paid100 groups; its -paid100-a and -paid100-b files ask for those.
+# shellcheck disable=SC2012,SC2015,SC2016
 set -uo pipefail
+umask 022
+case "${1:-}" in
+    "") groups="" ;;
+    paid100-a) groups="yeses answers" ;;
+    paid100-b) groups="limits day waits" ;;
+    *) echo "unknown part: $1" >&2; exit 2 ;;
+esac
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,7 +19,7 @@ POOL_SH="$HERE/boat-pool.sh"
 # shellcheck source=../../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
 WORK="$(himmel_tmp_mkdir boat-pool-test)" || exit 1
-trap 'rm -rf "$WORK"' EXIT
+trap 'chmod -R u+rwx "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tmp"
 
 FAILED=0
@@ -27,6 +35,7 @@ check() {
 }
 rc_is() { [ "$rc" -eq "$1" ]; }
 said() { grep -qF -- "$1" "$CASE/err"; }
+not_said() { ! grep -qF -- "$1" "$CASE/err"; }
 printed() { grep -qF -- "$1" "$CASE/out"; }
 calls() { grep -c -- "^$1" "$F/calls.log" 2>/dev/null; }
 calls_are() { [ "$(calls "$1")" = "$2" ]; }
@@ -35,6 +44,7 @@ state() { jq -r "$1" "$CASE/pool/default/pool.json"; }
 state_is() { [ "$(state "$1")" = "$2" ]; }
 pushed() { grep -qE -- " $1\$" "$F/pushed.log"; }
 not_pushed() { ! grep -qE -- "$1" "$F/pushed.log"; }
+sent() { sed -n 's/^bx_fake[0-9]* //p' "$F/pushed.log" | grep -vx keep | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'; }
 clock() { echo "$1" >"$CASE/clock"; }
 fake() { jq -c "$1" "$F/limits.json" >"$F/limits.tmp" && mv "$F/limits.tmp" "$F/limits.json"; }
 
@@ -105,6 +115,7 @@ held_ends() {
 }
 gone() { [ ! -d "$F/sandboxes/$1" ] && grep -qx "delete $1" "$F/ended.log"; }
 
+if [ -z "$groups" ]; then
 echo "== refusals before any CLI call =="
 new_case refuse
 pool run --worktree "$WT" -- true
@@ -135,6 +146,14 @@ check "none of the refusals reached the CLI" no_calls
 run -- true
 check "a gate date with a UTC offset is read on this host" rc_is 0
 
+echo "== the synced checkout is at rest =="
+new_case rest
+git config -f "$CASE/home/.gitconfig" trace2.normalTarget "$CASE/git-trace"
+run -- cat a.txt
+check "the sync commit is made" grep -q "start git .*commit" "$CASE/git-trace"
+check "the sync commit starts no clean-up beside the command" bash -c '! grep -qE "maintenance run|gc --auto" "$0"' "$CASE/git-trace"
+fi
+
 core() {
     echo "== scale-up, warm reuse and the secret fence ($SHELL_UNDER_TEST) =="
     new_case "core-$1"
@@ -163,7 +182,7 @@ core() {
     check "second run: the new content" printed gamma
     check "second run: reused" said "reused bx_fake1 (0 starts)"
     check "second run: still one start" calls_are new 1
-    check "second run: only the changed file is pushed" test "$(cat "$F/pushed.log")" = "bx_fake1 a.txt"
+    check "second run: only the changed file is pushed" test "$(sent)" = "a.txt"
     run -- sh -c 'exit 7'
     check "the remote exit code is returned" rc_is 7
     check "three runs, one start" calls_are new 1
@@ -171,12 +190,12 @@ core() {
     run -- sh -c 'echo tampered >a.txt'
     run -- sh -c 'cat a.txt'
     check "a file the last run changed remotely is synced back" printed gamma
-    check "a remote change forces a whole sync" said "changed since its last sync"
+    check "a remote change is repaired by sending that file only" said "synced 1 changed"
     run -- sh -c 'echo committed >a.txt && git -c user.name=t -c user.email=t@localhost commit -qam remote && test -z "$(git status --porcelain)"'
     check "the remote commit leaves a clean checkout" rc_is 0
     run -- sh -c 'cat a.txt'
     check "a change the last run committed remotely is synced back" printed gamma
-    check "a remote commit forces a whole sync" said "changed since its last sync"
+    check "a remote commit is repaired by sending that file only" said "synced 1 changed"
     chmod +x "$WT/a.txt"
     run -- sh -c 'test -x a.txt'
     check "an executable bit set without a content change reaches the sandbox" rc_is 0
@@ -198,6 +217,7 @@ core() {
     run --type default -- true
     check "another sandbox type is never served by a warm small sandbox" calls_are new $((starts + 1))
 }
+if [ -z "$groups" ]; then
 core default
 
 echo "== admission fails closed =="
@@ -242,7 +262,7 @@ check "a missing counter: refused" said "missing-counter"
 fake '.activeSandboxes = 0 | .trialComputeUsedSeconds = 89000'
 pool acquire --billed
 check "no included compute left: refused" said "included-hours"
-fake '.trialComputeUsedSeconds = 0 | .sandboxPlanKey = "box_20"'
+fake '.trialComputeUsedSeconds = 0 | .sandboxPlanKey = "plan_mid"'
 pool acquire --billed
 check "another plan than the config names: refused" said "plan-mismatch"
 fake '.sandboxPlanKey = "trial"'
@@ -276,6 +296,51 @@ jq --argjson pid "$$" --argjson t "$T0" '.sandboxes[0].busy = {pid: $pid, since:
 run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
+
+echo "== extra starts from the wallet =="
+new_case wallet
+jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+cp "$F/limits.json" "$F/limits.good"
+n=0
+while IFS='|' read -r row change; do
+    n=$((n + 1))
+    cp "$F/limits.good" "$F/limits.json"
+    fake "$change"
+    pool acquire --billed --pool "w$n"
+    check "wallet: $row: it starts" rc_is 0
+done <<'ROWS'
+a free start|.
+a free start with an empty wallet|.wallet.balanceDollars = 0
+a paid start past the day of the plan|.nextStartDollars = 0.5 | .starts.day.used = 200
+ROWS
+: >"$F/calls.log"
+while IFS='|' read -r row change text; do
+    n=$((n + 1))
+    cp "$F/limits.good" "$F/limits.json"
+    fake "$change"
+    pool acquire --billed --pool "w$n"
+    check "wallet: $row: exit 4" rc_is 4
+    check "wallet: $row: named" said "admission refused: $text"
+done <<'ROWS'
+the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
+no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
+the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
+a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
+no balance|del(.wallet)|missing-counter
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
+a price above the balance|.nextStartDollars = 6|wallet-empty
+no price|del(.nextStartDollars)|next-start-paid
+no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
+the day of a free start is full|.starts.day.used = 160|remote-window-day
+the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
+ROWS
+check "wallet: all rows were read" test "$n" = 14
+check "wallet: a refusal sends no start" calls_are new 0
+cp "$F/limits.good" "$F/limits.json"
+jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+pool acquire --billed --pool topup
+check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
 
 echo "== idle sandboxes are deleted =="
 new_case reap
@@ -407,6 +472,38 @@ check "a list response of another shape: drain exits 6" rc_is 6
 check "a list response of another shape: named" said "cannot list the pool's sandboxes"
 rm "$F/list-garbage"
 
+echo "== failed pool updates =="
+new_case update
+run -- true
+check "seed a warm sandbox" rc_is 0
+cp "$CASE/pool/default/pool.json" "$CASE/before" || exit 1
+ln -s "$(command -v jq)" "$CASE/bin/real-jq" || exit 1
+cat >"$CASE/bin/jq" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == -cse && $FAULT == read ]]; then kill -TERM "$$"; fi
+if [[ $1 == -ce && $2 == '.state | select('* ]]; then
+    case "$FAULT" in
+        interrupted) kill -TERM "$$" ;;
+        invalid) exec real-jq "$@" <<<'{"state":{"version":0}}' ;;
+        empty) exit 0 ;;
+    esac
+fi
+exec real-jq "$@"
+SH
+chmod +x "$CASE/bin/jq"
+PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=read" pool status
+check "interrupted read: exits 2" rc_is 2
+check "interrupted read: does not recommend a drain" not_said "drain"
+for fault in interrupted invalid empty; do
+    cp "$CASE/before" "$CASE/pool/default/pool.json" || exit 1
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=$fault" pool reap
+    check "$fault update: exits 2" rc_is 2
+    check "$fault update: reports the unchanged file" said "pool state unchanged"
+    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/default/pool.json"
+    pool status --json
+    check "$fault update: status works without a drain" rc_is 0
+done
+
 echo "== races and failed syncs =="
 new_case race
 printf '#!/usr/bin/env bash\njq %s %s >%s.tmp && mv %s.tmp %s\n' "'.sandboxes |= map(select(.state != \"starting\"))'" \
@@ -457,6 +554,210 @@ run -- true
 check "a checkout that cannot be recorded: exit 125" rc_is 125
 check "a checkout that cannot be recorded: named" said "cannot record the synced checkout"
 check "a checkout that cannot be recorded: both sandboxes deleted" test "$(grep -c '^delete ' "$F/ended.log")" = 2
+fi
+
+tree_of() (
+    cd "$F/sandboxes/$1/root/home/user/himmel-wt" && find . -path ./.git -prune -o -print | sort | while IFS= read -r p; do
+        if [ -L "$p" ]; then printf 'l %s %s\n' "$p" "$(readlink "$p")"
+        elif [ -d "$p" ]; then printf 'd %s %s\n' "$p" "$(ls -ld "$p" | cut -c1-10)"
+        else printf 'f %s %s %s\n' "$p" "$(ls -ld "$p" | cut -c1-10)" "$(cksum <"$p")"; fi
+    done
+)
+same_as_full() {
+    local got
+    got="$(tree_of bx_fake1)"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    LOG=full- other -- true
+    [ "$rc" = 0 ] && grep -qF 'synced 11 changed' "$CASE/full-err" && [ -n "$got" ] && [ "$got" = "$(tree_of bx_fake1)" ]
+}
+two_trees() {
+    new_case "$1"
+    ln -s a.txt "$WT/link"
+    mkdir -p "$WT/sub dir"
+    echo spaced >"$WT/sub dir/a file"
+    echo dashed >"$WT/-dash"
+    echo umlaut >"$WT/ümlaut.txt"
+    WT2="$CASE/wt2"
+    cp -R "$WT" "$WT2"
+}
+other() { pool run --billed --worktree "$WT2" "$@"; }
+box_dir() { printf '%s/sandboxes/bx_fake1/root/home/user/himmel-wt' "$F"; }
+wrap_boat() {
+    mv "$CASE/bin/boat" "$CASE/bin/boat.real"
+    cat >"$CASE/bin/boat"
+    chmod +x "$CASE/bin/boat"
+}
+
+differences() {
+    echo "== another worktree on a warm sandbox ($SHELL_UNDER_TEST) =="
+    two_trees "diff-$1"
+    echo changed >"$WT2/a.txt"
+    chmod +x "$WT2/b.txt"
+    rm "$WT2/link" && ln -s b.txt "$WT2/link"
+    echo more >"$WT2/-new file"
+    rm "$WT2/sub dir/a file"
+    run -- true
+    : >"$F/pushed.log"
+    other -- sh -c 'cat a.txt && test -x b.txt && test "$(readlink link)" = b.txt && test ! -e "sub dir" && cat ./-dash ümlaut.txt'
+    check "other-worktree: exit 0" rc_is 0
+    check "a changed file: the new content" printed changed
+    check "only the files that differ are sent" test "$(sent)" = "-new file a.txt"
+    check "the log line shows the difference" said "synced 3 changed"
+    check "no full copy" not_said "copying the whole checkout"
+    check "the checkout equals a full copy" same_as_full
+
+    two_trees "left-$1"
+    run -- sh -c 'echo x >planted.log && echo x >untracked && mkdir -p empty/deeper locked && echo x >locked/f && chmod 000 locked &&
+        chmod +x a.txt && chmod 600 b.txt && ln -sf b.txt link && rm ./-dash && mkdir ./-dash && ln -s /etc stray &&
+        mkdir -p .git/hooks && echo "exit 1" >.git/hooks/pre-commit && chmod +x .git/hooks/pre-commit && git config core.planted yes &&
+        git update-index --assume-unchanged "sub dir/a file" && echo tampered >"sub dir/a file" && echo x >../outside &&
+        mkdir -p ../himmel-wt-ctl-left/locked && echo x >../himmel-wt-ctl-left/keep && chmod 000 ../himmel-wt-ctl-left/locked'
+    check "planted: the first run made its leftovers" rc_is 0
+    : >"$F/pushed.log"
+    other -- sh -c 'test ! -e planted.log || exit 11; test ! -e untracked || exit 12; test ! -e empty || exit 13; test ! -e locked || exit 14
+        test ! -x a.txt || exit 15; test "$(readlink link)" = a.txt || exit 16; test -f ./-dash || exit 17; test ! -L stray || exit 18
+        test ! -e .git/hooks/pre-commit || exit 19; test -z "$(git config --get core.planted)" || exit 20
+        grep -qx spaced "sub dir/a file" || exit 21; ! git ls-files -v | grep -q "^h" || exit 22; test -z "$(git status --porcelain)"'
+    check "a planted ignored file, untracked file, empty folder, mode, link, hook, config line and hidden file are all gone" rc_is 0
+    check "planted: only the repaired files are sent" test "$(sent)" = "-dash sub dir/a file"
+    check "planted: no full copy" not_said "copying the whole checkout"
+    check "a control folder an earlier run left is gone after a warm copy" test ! -e "$(box_dir)-ctl-left"
+    check "a file outside the checkout stays, as after a full copy" test -f "$(box_dir)/../outside"
+    check "planted: the checkout equals a full copy" same_as_full
+    check "a full copy keeps the file outside the checkout too" test -f "$(box_dir)/../outside"
+
+    two_trees "writer-$1"
+    run -- sh -c 'exec 9>>b.txt; p=$(cd .. && pwd); (n=0; while [ ! -e "$p/go" ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; echo late >&9 && : >"$p/wrote") >/dev/null 2>&1 &'
+    other -- sh -c ': >../go; n=0; while [ ! -e ../wrote ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; test -e ../wrote && cat b.txt'
+    check "a writer the last run left open: it wrote" rc_is 0
+    check "a writer the last run left open: it cannot change this checkout" test "$(cat "$CASE/out")" = beta
+
+    two_trees "outward-$1"
+    run -- sh -c 'mv "sub dir" ../moved && ln -s ../moved "sub dir" && chmod 755 "../moved/a file" && chmod 755 b.txt && ln b.txt ../held &&
+        mkdir ../himmel-wt.old && echo x >../himmel-wt.old/mine && echo x >z.log && chmod 000 z.log'
+    check "links that lead outside: planted" rc_is 0
+    other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
+    check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
+    check "a file nobody can read: no full copy" not_said "copying the whole checkout"
+
+    two_trees "halfway-$1"
+    run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    other -- sh -c 'test ! -e ../.pool-old-half'
+    check "a full copy removes the old checkout a failed rebuild left" rc_is 0
+
+    two_trees "envelope-$1"
+    run -- true
+    : >"$F/always-json"
+    echo changed >"$WT2/a.txt"
+    other -- sh -c "ls -d '$CASE'/pool/default/scratch.*/sync.*.stage && cat a.txt"
+    check "the staged files are still there while the command runs, and the answer is read" rc_is 0
+    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/default/scratch.* 2>/dev/null' "$CASE"
+    check "an answer in the envelope of the real CLI: exit 0" rc_is 0
+    check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
+
+    two_trees "linked-root-$1"
+    run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
+    other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'
+    check "a checkout folder turned into a link: a full copy" said "copying the whole checkout"
+    check "a checkout folder turned into a link: the run passes" rc_is 0
+}
+swapped_folders() {
+    local nth
+    echo "== a folder swapped for a link during the cleanup ($SHELL_UNDER_TEST) =="
+    for nth in 1 2; do
+        new_case "swapped-$nth-$1"
+        mkdir -p "$CASE/box/tree/victim" "$CASE/box/ctl" "$CASE/outside"
+        echo mine >"$CASE/outside/mine"
+        chmod 755 "$CASE/outside"
+        : >"$CASE/box/ctl/keep"
+        sed -n "/^IFS= read -r -d '' TREE_PY <<'PY'/,/^PY$/p" "$POOL_SH" | sed '1d;$d' >"$CASE/tree.py"
+        cat >"$CASE/swap.py" <<'PY'
+import glob, os, shutil, sys, tempfile
+
+source, root, outside, nth = sys.argv[1:]
+seen = [0]
+
+def hooked(real):
+    def call(path, *args, **kwargs):
+        out = real(path, *args, **kwargs)
+        if os.path.basename(os.fsencode(path) if not isinstance(path, int) else b"") == b"victim":
+            seen[0] += 1
+            if seen[0] == int(nth):
+                for found in glob.glob(os.path.dirname(root) + "/.pool-old-*/tree/victim"):
+                    os.rename(found, root + ".moved")
+                    os.symlink(outside, found)
+                    open(root + ".swapped", "w").close()
+        return out
+    return call
+
+os.stat, os.lstat = hooked(os.stat), hooked(os.lstat)
+sys.argv = ["-c", "prune", root, os.path.dirname(root) + "/ctl"]
+exec(compile(open(source).read(), source, "exec"), {})
+PY
+        python3 -I "$CASE/swap.py" "$CASE/tree.py" "$CASE/box/tree" "$CASE/outside" "$nth" >/dev/null 2>&1
+        check "swap at look $nth: it was made" test -e "$CASE/box/tree.swapped"
+        check "swap at look $nth: nothing outside is deleted" test -f "$CASE/outside/mine"
+        check "swap at look $nth: no mode outside is changed" test "$(ls -ld "$CASE/outside" | cut -c1-10)" = drwxr-xr-x
+    done
+
+    two_trees "unrun-$1"
+    run -- true
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" != prune ] || exit 1; done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    other -- sh -c 'for p in ../himmel-wt-ctl-*; do test ! -e "$p" || exit 41; done'
+    check "a remote step that never runs: the full copy runs" said "copying the whole checkout"
+    check "a remote step that never runs: its control folder is gone" rc_is 0
+}
+compare_faults() {
+    local step fault
+    echo "== a compare that fails means a full copy ($SHELL_UNDER_TEST) =="
+    for step in prune walk; do
+        for fault in fail timeout empty nonsense cut truncated; do
+            two_trees "fault-$step-$fault-$1"
+            run -- sh -c 'echo x >planted.log'
+            wrap_boat <<SH
+#!/usr/bin/env bash
+hit=0
+for a in "\$@"; do [ "\$a" != $step ] || hit=1; done
+[ "\$1" = exec ] && [ "\$hit" = 1 ] || exec "$CASE/bin/boat.real" "\$@"
+: >"$F/faulted"
+out="\$("$CASE/bin/boat.real" "\$@")"
+case $fault in
+    fail) printf '%s\n' "\$out"; exit 1 ;;
+    timeout) exit 124 ;;
+    empty) exit 0 ;;
+    nonsense) echo 'service moved' ;;
+    cut) printf '%s' "\${out%?}" ;;
+    truncated) jq -c '.stdoutTruncated = true' <<<"\$out" ;;
+esac
+SH
+            other -- sh -c 'test ! -e planted.log && cat a.txt'
+            check "compare $step $fault: it was injected" test -e "$F/faulted"
+            check "compare $step $fault: the full copy runs" said "copying the whole checkout"
+            check "compare $step $fault: the run passes on the full copy" rc_is 0
+        done
+    done
+
+    two_trees "unlike-$1"
+    run -- true
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" != walk ] || echo x >"$(box_dir)/late.log"; done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    other -- sh -c 'test ! -e late.log'
+    check "a difference the compare finds: named" said "differs from a full copy"
+    check "a difference the compare finds: the full copy runs" rc_is 0
+}
+if [ -z "$groups" ]; then
+differences default
+compare_faults default
+swapped_folders default
+fi
 
 payloads() {
     local code
@@ -579,11 +880,1068 @@ payloads() {
     held_ends
     check "expired-lease-is-reaped: the late holder leaves the new sandbox alone" state_is '.sandboxes[0] | [.id, .state] | tostring' '["bx_fake2","warm"]'
 }
-payloads default
+[ -n "$groups" ] || payloads default
 
-if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
+not_called() {
+    [ -e "$F/calls.log" ] || return 0
+    grep -qE -- "^($1)( |\$)" "$F/calls.log"
+    [ "$?" = 1 ]
+}
+if [ -z "$groups" ]; then
+new_case call-log
+check "call log: none yet: nothing was called" not_called new
+echo 'extend bx_fake1' >"$F/calls.log"
+check "call log: another call is no start" not_called new
+rm "$F/calls.log"
+mkdir "$F/calls.log"
+check "call log: one that cannot be read proves nothing" test "$(not_called new 2>/dev/null && echo proved)" = ""
+fi
+yes_for() {
+    local file="$1" kind="$2" plan="$3" date="$4" extra="${5-}"
+    [ -n "$extra" ] || extra='{}'
+    jq -cn --arg g "$kind" --arg p "$plan" --arg d "$date" --arg a "$ACCT" --argjson x "$extra" \
+        '{gate: $g, decision: "yes", account_id: $a, plan: $p, date: $d, recorded_by: "operator"} + $x' >"$CASE/evidence/gates/$file.json"
+}
+record() { jq -c "$2" "$CASE/evidence/gates/$1.json" >"$CASE/record.tmp" && mv "$CASE/record.tmp" "$CASE/evidence/gates/$1.json"; }
+no_for() {
+    yes_for "no-$1" "$1" "${2:-paid100}" 2026-12-20T10:00:00Z
+    record "no-$1" '.decision = "no"'
+}
+use_plan() { jq -cn --arg a "$ACCT" --arg p "$1" '{account_id: $a, plan: $p}' >"$CASE/state/config.json"; }
+yes100() {
+    case "$1" in
+        go-live | oc4 | oc5) yes_for "y-$1" "$1" paid100 2026-12-19T09:00:30Z ;;
+        oc6) yes_for y-oc6 oc6 paid100 2026-12-19T10:00:00Z "$(jq -cn --arg s "plan_${2:-A}" '{price_dollars: 7, plan_key: $s, asked_at: "2026-12-19T09:30:00Z", quote_ref: "note#1"}')" ;;
+        oc1) yes_for y-oc1 oc1 paid100 2026-12-19T11:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 0}' ;;
+    esac
+}
+paid_limits() {
+    jq -cn --arg k "$1" --argjson d "$2" --argjson h "$3" '{canStart: true, billingStatus: "active", nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 500,
+        sandboxPlanKey: $k, sandboxPlanDollars: $d, keepGoing: {mode: "fail"}, startLimitsWithWallet: null, wallet: {balanceDollars: 0},
+        subscriptionCurrentPeriodEnd: "2027-01-20T00:00:00Z", planIncluded: {vmHoursRemaining: $h, periodEnd: "2027-01-20T00:00:00Z"},
+        starts: {minute: {limit: 40, used: 0}, hour: {limit: 400, used: 0}, day: {limit: 1000, used: 0}}}' >"$F/limits.json"
+    cp "$F/limits.json" "$F/limits.good"
+}
+paid100_config() {
+    local g
+    use_plan paid100
+    for g in go-live oc4 oc5 oc6 oc1; do yes100 "$g" "${1:-A}"; done
+    paid_limits "plan_${1:-A}" 7 100
+    own_limits
+}
+own_limits() { echo '{"plan_A":{"share":0.25,"active":7},"plan_B":{"share":0.5,"active":11},"plan_C":{"share":0.75,"day_share":0.997,"active":25}}' >"$CASE/boat-limits.json"; }
+paid100_case() { new_case "$1"; paid100_config "${2:-A}"; }
+paid20_case() {
+    new_case "$1"
+    use_plan paid20
+    gate oc1p oc1 paid20 yes
+    gate oc3 oc3 paid20 yes 2026-12-20T09:00:00Z
+    record oc3 '.plan_key = "plan_mid" | .price_dollars = 3'
+    paid_limits plan_mid 3 100
+}
+good_limits() { cp "$F/limits.good" "$F/limits.json"; }
+granted_are() { [ "$(jq -c 'map(.id)' "$CASE/granted.json" 2>/dev/null)" = "$1" ]; }
+grant_at() { jq -cn --arg i "$1" --argjson t "$2" '[{id: $i, at: $t}]' >"$CASE/granted.json"; }
+own_pool() { local name="$1"; shift; pool acquire --billed --pool "$name" "$@"; }
+refused() {
+    check "$1: acquire exits 4" rc_is 4
+    check "$1: its text" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: $2"
+}
+hook() {
+    { echo '#!/usr/bin/env bash'; cat; } >"$F/$1"
+    chmod +x "$F/$1"
+}
+edit_state() { jq "$1" "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"; }
+write_no() { printf 'mv "%s" "%s" 2>/dev/null\n' "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json"; }
+prepared_no() { no_for oc6 && mv "$CASE/evidence/gates/no-oc6.json" "$CASE/no.json"; }
+
+after_the_yeses() {
+    eval "real_$(declare -f boat_start_gates_missing)"
+    # shellcheck disable=SC2329
+    boat_start_gates_missing() {
+        local rc=0
+        real_boat_start_gates_missing "$@" || rc=$?
+        later_records
+        return "$rc"
+    }
+}
+set_a_during_the_grant() {
+    # shellcheck disable=SC2329
+    later_records() {
+        record y-oc6 '.plan_key = "plan_A" | .date = "2026-12-19T11:30:00Z"'
+        record y-oc1 '.date = "2026-12-19T11:45:00Z"'
+    }
+    after_the_yeses
+}
+newer_oc6_during_the_grant() {
+    # shellcheck disable=SC2329
+    later_records() { record y-oc6 '.date = "2026-12-19T11:30:00Z"'; }
+    after_the_yeses
+}
+newer_oc6_gone_during_the_check() {
+    eval "real_$(declare -f boat_start_gates_missing)"
+    # shellcheck disable=SC2329
+    boat_start_gates_missing() {
+        local rc=0
+        mv "$CASE/evidence/gates/z-oc6.json" "$CASE/z-oc6.json"
+        real_boat_start_gates_missing "$@" || rc=$?
+        mv "$CASE/z-oc6.json" "$CASE/evidence/gates/z-oc6.json"
+        return "$rc"
+    }
+}
+new_plan_at_the_match() {
+    eval "real_$(declare -f boat_plan_fits)"
+    # shellcheck disable=SC2329
+    boat_plan_fits() {
+        record y-oc6 '.plan_key = "plan_B" | .date = "2026-12-19T11:30:00Z"'
+        real_boat_plan_fits "$@"
+    }
+}
+withdrawn_at_the_match() {
+    eval "real_$(declare -f boat_plan_fits)"
+    # shellcheck disable=SC2329
+    boat_plan_fits() {
+        rm "$CASE/evidence/gates/y-oc6.json"
+        real_boat_plan_fits "$@"
+    }
+}
+grant_now() (
+    . "$HERE/lib/boat-gates.sh" && . "$HERE/lib/boat-ledger.sh" || exit 1
+    export BOAT_GATES_DIR="$CASE/evidence/gates" BOAT_STATE="$CASE/state" BOAT_ACCOUNT="$ACCT" BOAT_NOW="$T0"
+    "$1"
+    boat_grant start "$(cat "$F/limits.json")" 3600 slot-1
+)
+paid100_yeses() {
+    local g change row n
+    echo "== paid100: the five yeses =="
+    paid100_case b1
+    run -- sh -c 'cat a.txt'
+    check "b1: five yeses and the right plan: exit 0" rc_is 0
+    check "b1: it ran on a machine of its own" said "started bx_fake1"
+    check "b1: no start is left recorded" granted_are '[]'
+
+    paid100_case b2
+    for g in go-live oc4 oc5 oc6 oc1; do
+        for change in missing no malformed; do
+            case "$change" in
+                missing) rm "$CASE/evidence/gates/y-$g.json" ;;
+                no) record "y-$g" '.decision = "no"' ;;
+                malformed) record "y-$g" '.decision = "perhaps"' ;;
+            esac
+            run -- true
+            check "b2: $g $change: exit 2" rc_is 2
+            check "b2: $g $change: named" said "gate $g is not yes"
+            yes100 "$g"
+        done
+    done
+    rm "$CASE/evidence/gates/y-oc6.json" "$CASE/evidence/gates/y-oc1.json"
+    run -- true
+    check "b2: oc6 is asked before oc1" said "gate oc6 is not yes"
+    check "b2: Boat got no call" no_calls
+
+    for n in start reuse; do
+        paid100_case "b2-wait-$n"
+        pool acquire --billed
+        case "$n" in
+            start) edit_state ".sandboxes[0] |= (.idle_ttl = 50 | .busy = {pid: $$, since: $T0, until: ($T0 + 200)})" ;;
+            reuse) edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 200)}" ;;
+        esac
+        prepared_no
+        (for _ in $(seq 1200); do
+            if [ "$(cat "$CASE/clock")" -gt "$((T0 + 10))" ] 2>/dev/null; then mv "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json"; exit; fi
+            sleep 0.02
+        done) &
+        run --max-sandboxes 1 --wait-secs 1000 -- true
+        wait
+        check "b2: a no while the run waits, then a $n: exit 2" rc_is 2
+        check "b2: a no while the run waits, then a $n: named" said "gate oc6 is not yes"
+        check "b2: a no while the run waits, then a $n: it did wait" test "$(cat "$CASE/clock")" -ge $((T0 + 200))
+        check "b2: a no while the run waits, then a $n: no new start" calls_are new 1
+        check "b2: a no while the run waits, then a $n: no extension" not_called extend
+        check "b2: a no while the run waits, then a $n: the machine is deleted" gone bx_fake1
+        check "b2: a no while the run waits, then a $n: no place is left" state_is '.sandboxes | length' 0
+    done
+
+    paid100_case b2-evict
+    pool acquire --billed --type default
+    fake '.activeSandboxes = 1'
+    no_for oc6
+    mv "$CASE/evidence/gates/no-oc6.json" "$CASE/no.json"
+    printf '%s\n' '#!/usr/bin/env bash' "$(write_no)" 'exec "$(dirname "$0")/mktemp.real" "$@"' >"$CASE/bin/mktemp"
+    ln -s "$(command -v mktemp)" "$CASE/bin/mktemp.real"
+    chmod +x "$CASE/bin/mktemp"
+    PATH="$CASE/bin:$PATH" run --max-sandboxes 1 -- true
+    check "b2: a no before an idle machine is exchanged: exit 2" rc_is 2
+    check "b2: a no before an idle machine is exchanged: named" said "gate oc6 is not yes"
+    check "b2: a no before an idle machine is exchanged: it is kept" state_is '.sandboxes[0].state' warm
+
+    for g in go-live oc4 oc5; do
+        for n in start extension exchange; do
+            paid100_case "b2-answer-$g-$n"
+            case "$n" in
+                extension) pool acquire --billed ;;
+                exchange) pool acquire --billed --type default ;;
+            esac
+            : >"$F/calls.log"
+            no_for "$g"
+            mv "$CASE/evidence/gates/no-$g.json" "$CASE/no.json"
+            wrap_boat <<SH
+#!/usr/bin/env bash
+[ "\$1" != limits ] || mv "$CASE/no.json" "$CASE/evidence/gates/no-$g.json"
+exec "$CASE/bin/boat.real" "\$@"
+SH
+            run --max-sandboxes 1 -- true
+            row="b2: a no to $g while Boat answers, $n"
+            check "$row: exit 2" rc_is 2
+            check "$row: named" said "gate $g is not yes"
+            check "$row: Boat was asked once" calls_are limits 1
+            check "$row: no start and no extension" not_called 'new|extend'
+            case "$n" in
+                start) check "$row: no place is left" state_is '.sandboxes | length' 0 ;;
+                extension) check "$row: the machine is deleted" gone bx_fake1 ;;
+                exchange) check "$row: the idle machine is kept" state_is '.sandboxes[0] | [.id, .state] | tostring' '["bx_fake1","warm"]' ;;
+            esac
+        done
+    done
+
+    paid100_case b2-run
+    prepared_no
+    write_no | hook on-new
+    run -- true
+    check "b2: a no while the machine is made: exit 2" rc_is 2
+    check "b2: a no while the machine is made: named" said "gate oc6 is not yes"
+    check "b2: a no while the machine is made: no extension" not_called extend
+    check "b2: a no while the machine is made: deleted" gone bx_fake1
+
+    paid100_case b2-fanout
+    printf '%s\n' scripts/t/test-ok.sh scripts/t/test-ok2.sh >"$CASE/suites"
+    prepared_no
+    write_no | hook on-new
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 2
+    check "b2: a no while a fanout starts: exit 125" rc_is 125
+    check "b2: a no while a fanout starts: named" said "gate oc6 is not yes"
+    check "b2: a no while a fanout starts: no second start" calls_are new 1
+    check "b2: a no while a fanout starts: no extension" not_called extend
+    check "b2: a no while a fanout starts: the machine is deleted" gone bx_fake1
+
+    paid100_case b2-suites
+    printf '%s\n' scripts/t/test-ok.sh scripts/t/test-ok2.sh >"$CASE/suites"
+    prepared_no
+    { printf 'tail -n 1 "%s" | grep -q test-ok.sh || exit 0\n' "$F/calls.log"; write_no; } | hook on-exec
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --max-sandboxes 1
+    check "b2: a no between two suites: exit 125" rc_is 125
+    check "b2: a no between two suites: the first ran" printed "[PASS] scripts/t/test-ok.sh"
+    check "b2: a no between two suites: the second did not" printed "[ERROR] scripts/t/test-ok2.sh"
+    check "b2: a no between two suites: named" said "gate oc6 is not yes"
+    check "b2: a no between two suites: the machine is deleted" gone bx_fake1
+
+    paid100_case b3
+    for g in go-live oc4 oc5; do
+        rm "$CASE/evidence/gates/y-$g.json"
+        run -- true
+        check "b3: $g only for both: refused" said "gate $g is not yes"
+        yes100 "$g"
+        no_for "$g" both
+        run -- true
+        check "b3: a later no to $g for both: refused" said "gate $g is not yes"
+        rm "$CASE/evidence/gates/no-$g.json"
+    done
+    yes_for y-oc6 oc6 both 2026-12-19T10:00:00Z '{"price_dollars": 7, "plan_key": "plan_A", "asked_at": "2026-12-19T09:30:00Z", "quote_ref": "note#1"}'
+    run -- true
+    check "b3: oc6 for both: refused" said "gate oc6 is not yes"
+    check "b3: Boat got no call" no_calls
+
+    paid100_case b4
+    while IFS='|' read -r row change; do
+        record y-oc6 "$change"
+        run -- true
+        check "b4: $row: exit 2" rc_is 2
+        check "b4: $row: named" said "gate oc6 is not yes"
+        yes100 oc6
+    done <<'ROWS'
+no price|del(.price_dollars)
+no asked_at|del(.asked_at)
+asked after the yes|.asked_at = "2026-12-19T10:30:00Z"
+asked at the same moment|.asked_at = .date
+no quote_ref|del(.quote_ref)
+a blank quote_ref|.quote_ref = " "
+a quote_ref of tabs|.quote_ref = "\t\t"
+a quote_ref of line ends|.quote_ref = "\n\r\n"
+no plan key|del(.plan_key)
+an empty plan key|.plan_key = ""
+ROWS
+    check "b4: Boat got no call" no_calls
+
+    paid100_case b5
+    while IFS='|' read -r row change; do
+        record y-oc1 "$change"
+        run -- true
+        check "b5: $row: exit 2" rc_is 2
+        check "b5: $row: named" said "gate oc1 is not yes"
+        yes100 oc1
+    done <<'ROWS'
+older than oc6|.date = "2026-12-19T09:59:59Z"
+another way for extra starts|.extra_starts = "continue"
+no extra starts|del(.extra_starts)
+top-up on|.auto_topup = "on"
+no balance|del(.wallet_dollars)
+a word as the balance|.wallet_dollars = "none"
+a balance below zero|.wallet_dollars = -0.01
+ROWS
+    check "b5: Boat got no call" no_calls
+
+    paid100_case b5-grant
+    record y-oc6 '.plan_key = "plan_B" | .date = "2026-12-19T11:30:00Z"'
+    row="$(grant_now :)"
+    change=$?
+    check "b5: a new oc6 right before the grant: it asks for a new oc1" test "$row" = "gate oc1 is not yes"
+    check "b5: a new oc6 right before the grant: a gate's status" test "$change" = 5
+    check "b5: a new oc6 right before the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-set B
+    row="$(grant_now set_a_during_the_grant)"
+    change=$?
+    check "b5: the set changes during the grant: said" test "$row" = "gate oc6 changed during the grant"
+    check "b5: the set changes during the grant: a gate's status" test "$change" = 5
+    check "b5: the set changes during the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-newer
+    row="$(grant_now newer_oc6_during_the_grant)"
+    change=$?
+    check "b5: a newer oc6 of the same set during the grant: said" test "$row" = "gate oc6 changed during the grant"
+    check "b5: a newer oc6 of the same set during the grant: a gate's status" test "$change" = 5
+    check "b5: a newer oc6 of the same set during the grant: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-match
+    paid_limits plan_B 7 100
+    row="$(grant_now new_plan_at_the_match)"
+    change=$?
+    check "b5: the approval changes before the plan is matched: the one reading refuses" test "$row" = "plan-mismatch plan_B"
+    check "b5: the approval changes before the plan is matched: a refusal's status" test "$change" = 4
+    check "b5: the approval changes before the plan is matched: no start is recorded" test ! -e "$CASE/granted.json"
+    check "b5: the approval changes before the plan is matched: it did change" test "$(jq -r .plan_key "$CASE/evidence/gates/y-oc6.json")" = plan_B
+
+    paid100_case b5-late
+    row="$(grant_now withdrawn_at_the_match)"
+    change=$?
+    check "b5: an oc6 withdrawn after it was compared: said" test "$row" = "gate oc6 changed during the grant"
+    check "b5: an oc6 withdrawn after it was compared: a gate's status" test "$change" = 5
+    check "b5: an oc6 withdrawn after it was compared: no start is recorded" test ! -e "$CASE/granted.json"
+
+    paid100_case b5-withdrawn
+    rm "$CASE/evidence/gates/y-oc6.json"
+    row="$(grant_now :)"
+    change=$?
+    check "b5: an oc6 withdrawn right before the grant: said" test "$row" = "gate oc6 is not yes"
+    check "b5: an oc6 withdrawn right before the grant: a gate's status" test "$change" = 5
+
+    paid100_case b5-back
+    jq -c '.plan_key = "plan_B" | .date = "2026-12-19T11:30:00Z"' "$CASE/evidence/gates/y-oc6.json" >"$CASE/evidence/gates/z-oc6.json"
+    row="$(grant_now newer_oc6_gone_during_the_check)"
+    change=$?
+    check "b5: a newer oc6 gone during the check and back: said" test "$row" = "gate oc1 is not yes"
+    check "b5: a newer oc6 gone during the check and back: a gate's status" test "$change" = 5
+    check "b5: a newer oc6 gone during the check and back: no start is recorded" test ! -e "$CASE/granted.json"
+}
+
+paid100_answers() {
+    local row change text field n=0
+    echo "== paid100: what must fit at Boat =="
+    paid100_case b6
+    while IFS='|' read -r row change text; do
+        n=$((n + 1))
+        fake "$change"
+        own_pool "p$n"
+        refused "b6: $row" "plan-mismatch $text"
+        good_limits
+    done <<'ROWS'
+another key|.sandboxPlanKey = "plan_other"|plan_other
+the price of another plan|.sandboxPlanDollars = 8|plan_A
+no key|del(.sandboxPlanKey)|unreadable
+odd characters|.sandboxPlanKey = "box 100;x"|unreadable
+ROWS
+    check "b6: no start was sent" not_called new
+    use_plan paid500
+    run -- true
+    check "b6: an unknown plan in the settings: exit 2" rc_is 2
+    check "b6: an unknown plan in the settings: named" said "unknown plan: paid500"
+
+    paid100_case b7
+    n=0
+    while IFS='|' read -r row change text field; do
+        n=$((n + 1))
+        fake "$change"
+        own_pool "s$n"
+        refused "b7: $row at a start" "$text"
+        [ -z "$field" ] || check "b7: $row at a start: the field is named" said "Boat's limits lack $field"
+        good_limits
+        pool acquire --billed
+        : >"$F/calls.log"
+        fake "$change"
+        run -- true
+        if [ "$text" = next-start-paid ]; then
+            check "b7: $row at an extension: it goes on" rc_is 0
+        else
+            check "b7: $row at an extension: exit 125" rc_is 125
+            check "b7: $row at an extension: its text" said "boat-pool: admission refused: $text"
+            check "b7: $row at an extension: none is sent" not_called 'extend|new'
+            check "b7: $row at an extension: the machine is deleted" gone "bx_fake$(cat "$F/count")"
+        fi
+        good_limits
+    done <<'ROWS'
+Boat cannot start|.canStart = false|account-cannot-start
+the plan is not paid|.billingStatus = "past_due"|account-cannot-start
+a team account|.teamId = "team_1"|account-cannot-start
+extra starts on the wallet|.keepGoing.mode = "wallet"|extra-starts-not-fail
+a limit with the wallet|.startLimitsWithWallet = {"day": 9}|wallet-ceiling
+another balance|.wallet.balanceDollars = 15|wallet-changed
+the included hours end too soon|.planIncluded.periodEnd = "2026-12-20T12:49:59Z"|period-rollover
+the paid month ends too soon|.subscriptionCurrentPeriodEnd = "2026-12-20T12:49:59Z"|period-rollover
+no balance|del(.wallet.balanceDollars)|missing-counter|wallet.balanceDollars
+no wallet|del(.wallet)|missing-counter|wallet.balanceDollars
+no machine counter|del(.activeSandboxes)|missing-counter|activeSandboxes
+no hours|del(.planIncluded.vmHoursRemaining)|missing-counter|planIncluded.vmHoursRemaining
+a word as the hours|.planIncluded.vmHoursRemaining = "many"|missing-counter|planIncluded.vmHoursRemaining
+no day counter|del(.starts.day.used)|missing-counter|starts.day.used
+no end of the hours|del(.planIncluded.periodEnd)|missing-counter|planIncluded.periodEnd
+no end of the month|.subscriptionCurrentPeriodEnd = "soon"|missing-counter|subscriptionCurrentPeriodEnd
+a paid next start|.nextStartDollars = 0.03|next-start-paid
+ROWS
+    check "b7: all rows were read" test "$n" = 17
+
+    paid100_case b7-failed
+    pool acquire --billed --type default
+    : >"$F/calls.log"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+"$CASE/bin/boat.real" "\$@" || exit
+[ "\$1" != limits ] || exit 1
+SH
+    own_pool p
+    refused "b7: an answer whose command failed at a start" limits-unreadable
+    run --max-sandboxes 1 -- true
+    check "b7: an answer whose command failed at an exchange: exit 125" rc_is 125
+    check "b7: an answer whose command failed at an exchange: the idle machine is kept" said "admission refused: limits-unreadable; idle bx_fake1 is kept"
+    run --type default -- true
+    check "b7: an answer whose command failed at an extension: exit 125" rc_is 125
+    check "b7: an answer whose command failed at an extension: its text" said "boat-pool: admission refused: limits-unreadable"
+    check "b7: an answer whose command failed: no start and no extension" not_called 'new|extend'
+
+    paid100_case b7-balance
+    fake '.wallet.balanceDollars = 15'
+    own_pool s
+    refused "b7: the balance changed" wallet-changed
+    yes_for y-oc1b oc1 paid100 2026-12-20T09:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 15}'
+    own_pool s
+    check "b7: a new oc1 with that balance: it starts" rc_is 0
+
+    paid100_case b7-wallet
+    record y-oc1 '.extra_starts = "wallet" | .wallet_dollars = 8'
+    fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+    cp "$F/limits.json" "$F/limits.good"
+    own_pool free
+    check "b7: the wallet record, a free start" rc_is 0
+    fake '.nextStartDollars = 0.5 | .starts.day.used = 1000'
+    cp "$F/limits.json" "$F/limits.good"
+    own_pool paid
+    check "b7: the wallet record, a paid start past the day of the plan" rc_is 0
+    n=0
+    while IFS='|' read -r row change text; do
+        n=$((n + 1))
+        fake "$change"
+        own_pool "w$n"
+        refused "b7: wallet: $row" "$text"
+        good_limits
+    done <<'ROWS'
+the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
+the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
+an empty wallet|.wallet.balanceDollars = 0|wallet-empty
+a price above the balance|.nextStartDollars = 6|wallet-empty
+a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
+no balance|del(.wallet.balanceDollars)|missing-counter
+no price|del(.nextStartDollars)|next-start-paid
+no limits with the wallet|del(.startLimitsWithWallet)|missing-counter
+the day with the wallet is full|.starts.day.used = 1500|remote-window-day
+ROWS
+    check "b7: wallet: all rows were read" test "$n" = 9
+    pool acquire --billed
+    fake '.wallet.balanceDollars = 0'
+    run -- true
+    check "b7: an empty wallet at an extension, which starts nothing: it goes on" rc_is 0
+    good_limits
+    fake '.keepGoing.enabled = true'
+    run -- true
+    check "b7: the invoice at an extension: named" said "boat-pool: admission refused: extra-starts-not-wallet"
+
+    paid100_case b7-record
+    echo '[{"id":' >"$CASE/granted.json"
+    own_pool s
+    refused "b7: a broken record of granted starts" missing-counter
+    : >"$CASE/granted.json"
+    own_pool s
+    refused "b7: an empty record of granted starts" missing-counter
+    rm "$CASE/granted.json"
+    mkdir "$CASE/granted.json.tmp"
+    own_pool s
+    refused "b7: a record that cannot be written" missing-counter
+    check "b7: no start was sent" not_called new
+}
+
+paid100_limits() {
+    local set row change text at below i=0 n=0
+    echo "== paid100: limits and hours =="
+    for set in A B C; do
+        paid100_case "b8-$set" "$set"
+        while read -r row text at; do
+            [ "$row" = "$set" ] || continue
+            below=$((at - 1))
+            case "$text" in active-cap) change='.activeSandboxes' ;; *) change=".starts.${text##*-}.used" ;; esac
+            fake "$change = $at"
+            own_pool "p$at"
+            refused "b8: set $set, $text at $at" "$text"
+            fake "$change = $below | .planIncluded.vmHoursRemaining = 200"
+            own_pool "p$at"
+            check "b8: set $set, $text at $below: it starts" rc_is 0
+            good_limits
+        done <<'ROWS'
+A active-cap 7
+A remote-window-minute 10
+A remote-window-hour 100
+A remote-window-day 250
+B active-cap 11
+B remote-window-minute 20
+B remote-window-hour 200
+B remote-window-day 500
+C active-cap 25
+C remote-window-minute 30
+C remote-window-hour 300
+C remote-window-day 997
+ROWS
+    done
+    paid100_case b8-own B
+    fake '.maxActiveSandboxes = 3 | .activeSandboxes = 3'
+    own_pool own
+    refused "b8: Boat's own machine limit" active-cap
+    good_limits
+    fake '.starts.minute = {limit: 10, used: 5}'
+    own_pool own
+    refused "b8: set B's own share of Boat's window" remote-window-minute
+    paid100_case b8-share C
+    fake '.starts.minute = {limit: 20, used: 15}'
+    own_pool own
+    refused "b8: set C's own share of Boat's window" remote-window-minute
+    fake '.starts.minute = {limit: 20, used: 14}'
+    own_pool own
+    check "b8: set C, one below that: it starts" rc_is 0
+
+    local bad
+    for bad in missing '{"plan_A":{"share":1,"active":25}}'; do
+        i=$((i + 1))
+        paid100_case "b8-default-$i" C
+        if [ "$bad" = missing ]; then rm "$CASE/boat-limits.json"; else echo "$bad" >"$CASE/boat-limits.json"; fi
+        fake '.starts.minute.used = 20'
+        own_pool own
+        refused "b8: own limits $bad: half of Boat's window" remote-window-minute
+        check "b8: own limits $bad: it says so" said "using the careful default"
+        fake '.starts.minute.used = 19 | .activeSandboxes = 1'
+        own_pool own
+        refused "b8: own limits $bad: one machine at once" active-cap
+        fake '.activeSandboxes = 0'
+        own_pool own
+        check "b8: own limits $bad: below both, it starts" rc_is 0
+    done
+
+    paid100_case b8-bad C
+    while IFS='|' read -r row bad; do
+        echo "$bad" >"$CASE/boat-limits.json"
+        own_pool own
+        check "b8: own limits, $row: exit 2" rc_is 2
+        check "b8: own limits, $row: the file is named" said "own-limits: $CASE/boat-limits.json cannot be used for plan_C"
+    done <<'ROWS'
+not JSON|not json
+an empty file|
+not an object|[]
+a share above one|{"plan_C":{"share":2,"active":25}}
+a share of zero|{"plan_C":{"share":0,"active":25}}
+a share as a word|{"plan_C":{"share":"0.5","active":25}}
+a window share below zero|{"plan_C":{"share":0.75,"day_share":-1,"active":25}}
+an empty window share|{"plan_C":{"share":0.75,"hour_share":null,"active":25}}
+no machine count|{"plan_C":{"share":0.75}}
+half a machine|{"plan_C":{"share":0.75,"active":2.5}}
+no machines|{"plan_C":{"share":0.75,"active":0}}
+ROWS
+    own_limits
+    chmod g+w "$CASE/boat-limits.json"
+    own_pool own
+    check "b8: own limits others may write: exit 2" rc_is 2
+    check "b8: own limits others may write: the file is named" said "own-limits: $CASE/boat-limits.json or its folder is not yours alone"
+    for row in "a link" "a dead link" "that cannot be read" "in a folder others may write"; do
+        rm -f "$CASE/boat-limits.json"
+        own_limits
+        case "$row" in
+            "a link") mv "$CASE/boat-limits.json" "$CASE/linked.json" && ln -s "$CASE/linked.json" "$CASE/boat-limits.json" ;;
+            "a dead link") rm "$CASE/boat-limits.json" && ln -s "$CASE/nowhere.json" "$CASE/boat-limits.json" ;;
+            "that cannot be read") chmod 000 "$CASE/boat-limits.json" ;;
+            *) chmod g+w "$CASE" ;;
+        esac
+        if [ "$row" = "that cannot be read" ] && [ -r "$CASE/boat-limits.json" ]; then
+            echo "  [SKIP] b8: own limits $row: this user reads every file"
+            continue
+        fi
+        own_pool own
+        check "b8: own limits $row: exit 2" rc_is 2
+        check "b8: own limits $row: the file is named" said "own-limits: $CASE/boat-limits.json or its folder is not yours alone"
+        chmod g-w "$CASE"
+    done
+    check "b8: unusable own limits: no start" not_called new
+
+    paid100_case b8-other
+    fake '.activeSandboxes = 6'
+    grant_at r1-golden-0 "$T0"
+    own_pool p
+    refused "b8: a single run's open start counts" active-cap
+    good_limits
+    fake '.starts.minute.used = 9'
+    own_pool p
+    refused "b8: a single run's open start counts in the window" remote-window-minute
+    good_limits
+    fake '.activeSandboxes = 6'
+    clock $((T0 + 840))
+    own_pool p
+    refused "b8: the record of an ended program after 14 minutes" active-cap
+    clock $((T0 + 900))
+    own_pool p
+    check "b8: the record of an ended program after 15 minutes: it starts" rc_is 0
+    check "b8: that record is gone" granted_are '[]'
+
+    paid100_case b8-eight
+    fake '.activeSandboxes = 6'
+    hook on-new <<SH
+for _ in \$(seq 1200); do [ "\$(ls "$CASE"/rc.* 2>/dev/null | wc -l)" -lt 7 ] || break; sleep 0.05; done
+SH
+    for i in 1 2 3 4 5 6 7 8; do (LOG="e$i-"; own_pool "e$i"; echo "$rc" >"$CASE/rc.$i") & done
+    wait
+    check "b8: eight starts with room for one: one starts" test "$(cat "$CASE"/rc.* | grep -cx 0)" = 1
+    check "b8: eight starts with room for one: one is sent" calls_are new 1
+    check "b8: eight starts with room for one: seven end with active-cap" test "$(grep -lF 'admission refused: active-cap' "$CASE"/e*-err | wc -l)" -eq 7
+
+    paid100_case b8-ends
+    hook on-new <<SH
+(exec 8>"$CASE/boat-account-$ACCT.lock"; flock 8; : >"$CASE/held"; for _ in \$(seq 400); do [ ! -e "$CASE/free" ] || break; sleep 0.05; done) >/dev/null 2>&1 &
+for _ in \$(seq 200); do [ ! -e "$CASE/held" ] || break; sleep 0.05; done
+SH
+    (own_pool p; exit "$rc") &
+    n=$!
+    for _ in $(seq 400); do [ "$(jq -r '.sandboxes[0].state' "$CASE/pool/p/pool.json" 2>/dev/null)" != warm ] || break; sleep 0.05; done
+    sleep 1
+    check "b8: a start ends while the lock is held: its record is still there" test "$(jq length "$CASE/granted.json")" = 1
+    jq -c --argjson t "$T0" '. + [{id: "other", at: $t}]' "$CASE/granted.json" >"$CASE/g" && mv "$CASE/g" "$CASE/granted.json"
+    : >"$CASE/free"
+    wait "$n"
+    rc=$?
+    check "b8: a start ends while another is granted: exit 0" rc_is 0
+    check "b8: a start ends while another is granted: only the other record is left" granted_are '["other"]'
+
+    paid100_case b8-failed
+    echo refused >"$F/fail-new"
+    own_pool p
+    check "b8: a start Boat refuses: exit 4" rc_is 4
+    check "b8: a start Boat refuses: no record is left" granted_are '[]'
+
+    paid100_case b9
+    pool acquire --billed
+    fake '.activeSandboxes = 7 | .planIncluded.vmHoursRemaining = 24'
+    run -- true
+    check "b9: seven machines and 24 hours at an extension: it goes on" rc_is 0
+    fake '.planIncluded.vmHoursRemaining = 23.98'
+    : >"$F/calls.log"
+    run -- true
+    check "b9: a minute less at an extension: exit 125" rc_is 125
+    check "b9: a minute less at an extension: named" said "boat-pool: admission refused: included-hours"
+    check "b9: a minute less at an extension: no second try" not_called 'extend|new'
+    check "b9: a minute less at an extension: the machine is deleted" gone bx_fake1
+    fake '.activeSandboxes = 6'
+    own_pool p
+    refused "b9: six machines and a minute less than 24 hours at a start" included-hours
+    fake '.planIncluded.vmHoursRemaining = 24'
+    own_pool p
+    check "b9: six machines and 24 hours at a start: it starts" rc_is 0
+
+    paid100_case b9-between
+    pool acquire --billed
+    fake '.activeSandboxes = 1 | .planIncluded.vmHoursRemaining = 6'
+    grant_at other "$T0"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+"$CASE/bin/boat.real" "\$@" || exit
+[ "\$1" = limits ] && [ ! -e "$CASE/ready" ] || exit 0
+: >"$CASE/ready"
+echo '[]' >"$CASE/granted.json"
+jq -c '.activeSandboxes = 2' "$F/limits.json" >"$F/limits.tmp" && mv "$F/limits.tmp" "$F/limits.json"
+SH
+    run -- true
+    check "b9: another machine gets ready while Boat answers: exit 125" rc_is 125
+    check "b9: another machine gets ready while Boat answers: named" said "boat-pool: admission refused: included-hours"
+    check "b9: another machine gets ready while Boat answers: no extension" not_called extend
+
+    paid100_case b9-two
+    fake '.planIncluded.vmHoursRemaining = 8'
+    hook on-new <<SH
+for _ in \$(seq 600); do [ "\$(ls "$CASE"/rc.* 2>/dev/null | wc -l)" -lt 1 ] || break; sleep 0.05; done
+SH
+    for i in 1 2; do (LOG="t$i-"; own_pool "t$i"; echo "$rc" >"$CASE/rc.$i") & done
+    wait
+    check "b9: hours for one of two starts: one starts" test "$(cat "$CASE"/rc.* | grep -cx 0)" = 1
+    check "b9: hours for one of two starts: one is sent" calls_are new 1
+
+    paid100_case b9-longest
+    run --timeout 7200 --idle-ttl-secs 1801 -- true
+    check "b9: a call above 3 hours: exit 2" rc_is 2
+    check "b9: a call above 3 hours: named" said "the call allows more than 3 hours"
+    check "b9: a call above 3 hours: Boat got no call" no_calls
+    run --timeout 7200 --idle-ttl-secs 1800 -- true
+    check "b9: a call of 3 hours: it runs" rc_is 0
+
+    paid100_case b10
+    pool acquire --billed --type default
+    fake '.keepGoing.mode = "wallet"'
+    run -- true
+    check "b10: a refused start: exit 125" rc_is 125
+    check "b10: a refused start: its place is given back" state_is '.sandboxes | length' 1
+    check "b10: a refused start: the day's count is as before" state_is '.starts | length' 1
+    check "b10: a refused start: no second try" test "$(grep -c 'admission refused' "$CASE/err")" = 1
+
+    paid100_case b10-exchange
+    pool acquire --billed --count 6
+    pool acquire --billed --type default
+    edit_state ".sandboxes |= map(if .type == \"small\" then .busy = {pid: $$, since: $T0, until: ($T0 + 5000)} else . end)"
+    fake '.activeSandboxes = 7 | .planIncluded.vmHoursRemaining = 23'
+    run --type small -- true
+    check "b10: a refused exchange: exit 125" rc_is 125
+    check "b10: a refused exchange: the idle machine is kept" said "admission refused: included-hours; idle bx_fake7 is kept"
+    check "b10: a refused exchange: nothing is deleted" test ! -e "$F/ended.log"
+    fake '.planIncluded.vmHoursRemaining = 24'
+    wrap_boat <<SH
+#!/usr/bin/env bash
+"$CASE/bin/boat.real" "\$@"
+rc=\$?
+[ "\$1" != delete ] || { jq -c '.activeSandboxes -= 1' "$F/limits.json" >"$F/limits.tmp" && mv "$F/limits.tmp" "$F/limits.json"; }
+exit "\$rc"
+SH
+    hook on-new <<SH
+jq -c '.activeSandboxes += 1' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+SH
+    run --type small -- true
+    check "b10: seven machines, one of them idle and of another kind: exit 0" rc_is 0
+    check "b10: it is exchanged" gone bx_fake7
+    check "b10: no record is left" granted_are '[]'
+    check "b10: the pool stays at its own seven" state_is '.sandboxes | length' 7
+    edit_state ".sandboxes |= map(.busy = {pid: $$, since: $T0, until: ($T0 + 5000)})"
+    run --max-sandboxes 12 -- true
+    check "b10: a full pool at its own seven: its text" said "every sandbox is busy and the pool is full"
+}
+
+paid100_day() {
+    local g tool
+    echo "== paid100: the upgrade day and a slow Boat =="
+    paid20_case b12
+    run -- true
+    check "b12: before the day it runs" rc_is 0
+    pool drain
+    : >"$F/calls.log"
+    paid_limits plan_A 7 100
+    own_pool p
+    refused "b12: after the upgrade" plan-mismatch
+    use_plan paid100
+    for g in go-live oc4 oc5 oc6 oc1; do
+        own_pool p
+        check "b12: before the yes to $g: refused" said "gate $g is not yes"
+        yes100 "$g"
+    done
+    check "b12: up to here no start" not_called new
+    paid_limits plan_other 7 100
+    own_pool p
+    refused "b12: another key" "plan-mismatch plan_other"
+    check "b12: another key: no start" not_called new
+    paid_limits plan_A 7 100
+    own_pool p
+    check "b12: all five yeses: it starts" rc_is 0
+    pool drain --pool p
+    : >"$F/calls.log"
+    paid_limits plan_new 11 100
+    own_pool p
+    refused "b12: a plan nobody recorded" "plan-mismatch plan_new"
+    check "b12: a plan nobody recorded: no start" not_called new
+    record y-oc6 '.plan_key = "plan_new" | .price_dollars = 11 | .date = "2026-12-19T11:30:00Z"'
+    record y-oc1 '.date = "2026-12-19T11:45:00Z"'
+    own_pool p
+    check "b12: the plan the new yes names: it starts" rc_is 0
+    check "b12: the plan the new yes names: one start is sent" calls_are new 1
+    check "b12: a plan without own settings: it says so" said "using the careful default"
+
+    paid100_case b13-hang
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = limits ] && [ -e "$CASE/hang" ]; then
+    [ "\$(cat "$CASE/hang")" != once ] || rm "$CASE/hang"
+    sleep 90
+fi
+if [ "\$1" = limits ] && [ -e "$CASE/garbage" ]; then rm "$CASE/garbage"; echo 'not json'; exit 0; fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    echo always >"$CASE/hang"
+    SECONDS=0
+    own_pool p
+    check "b13: Boat's answer hangs: it ends in time" test "$SECONDS" -le 40
+    refused "b13: Boat's answer hangs" limits-unreadable
+    check "b13: Boat's answer hangs: the lock is free again" flock -n "$CASE/boat-account-$ACCT.lock" true
+    check "b13: Boat's answer hangs: no place is left" test "$(jq '.sandboxes | length' "$CASE/pool/p/pool.json")" = 0
+    rm "$CASE/hang"
+    pool acquire --billed
+    echo once >"$CASE/hang"
+    SECONDS=0
+    run -- true
+    check "b13: the first answer hangs at an extension: the job goes on" rc_is 0
+    check "b13: the first answer hangs at an extension: it ends in time" test "$SECONDS" -le 60
+    : >"$CASE/garbage"
+    run -- true
+    check "b13: the first answer cannot be read at an extension: the job goes on" rc_is 0
+    check "b13: it was read" test ! -e "$CASE/garbage"
+    fake '.activeSandboxes = 1 | .planIncluded.vmHoursRemaining = 6'
+    grant_at other $((T0 - 880))
+    run -- true
+    check "b13: a start is being made at an extension: the job goes on" rc_is 0
+    check "b13: a start is being made at an extension: it waited" test "$(cat "$CASE/clock")" -ge $((T0 + 20))
+    clock "$T0"
+    grant_at other "$T0"
+    run -- true
+    check "b13: a start that takes longer than a minute: exit 125" rc_is 125
+    check "b13: a start that takes longer than a minute: named" said "admission refused: included-hours"
+    check "b13: a start that takes longer than a minute: it asked for a minute" test "$(cat "$CASE/clock")" = $((T0 + 60))
+
+    paid100_case b13-flock
+    pool acquire --billed
+    : >"$F/calls.log"
+    mkdir "$CASE/tools"
+    while IFS= read -r tool; do ln -s "$tool"/* "$CASE/tools/" 2>/dev/null; done < <(tr ':' '\n' <<<"$PATH")
+    rm -f "$CASE/tools/flock" "$CASE/pool/default/lock"
+    PATH="$CASE/tools" run -- true
+    check "b13: no flock: exit 2" rc_is 2
+    check "b13: no flock: named" said "paid100 needs flock, so it works on Linux only"
+    check "b13: no flock: Boat got no call" no_calls
+    PATH="$CASE/tools" pool drain
+    check "b13: no flock: drain still works" gone bx_fake1
+}
+
+in_case() { CASE="$WORK/$1" F="$WORK/$1/fake" WT="$WORK/$1/wt"; }
+hold_account() {
+    (
+        exec 8>"$CASE/boat-account-$ACCT.lock"
+        flock 8
+        : >"$CASE/held"
+        end=$((SECONDS + $1))
+        until [ -e "$CASE/free" ] || [ "$SECONDS" -ge "$end" ]; do sleep 0.2 8>&-; done
+    ) >/dev/null 2>&1 &
+    for _ in $(seq 200); do [ ! -e "$CASE/held" ] || break; sleep 0.05; done
+}
+timed() {
+    local name="$1"
+    shift
+    (
+        LOG="$name-"
+        SECONDS=0
+        "$@"
+        echo "$SECONDS" >"$CASE/$name.secs"
+        echo "$rc" >"$CASE/$name.rc"
+    ) &
+}
+ended() { [ "$(cat "$CASE/$1.rc")" = "$2" ]; }
+took() { [ "$(cat "$CASE/$1.secs")" -ge "$2" ] && [ "$(cat "$CASE/$1.secs")" -le "$3" ]; }
+last_line() { [ "$(tail -n 1 "$CASE/$1-err")" = "boat-pool: $2" ]; }
+real_month() {
+    fake ".planIncluded.periodEnd = \"$1\" | .subscriptionCurrentPeriodEnd = \"$1\""
+}
+left_by_one() { jq -c '[[.sandboxes[].id], .starts]' "$CASE/pool/one/pool.json"; cat "$CASE/granted.json"; }
+shape() { jq -c '[paths | map(if type == "number" then 0 else . end)] | unique' "$CASE/$1-out"; }
+lines() { sed 's/[0-9][0-9.]*/N/g' "$CASE/$1-out"; }
+
+paid100_waits() {
+    local EXTRA_ENV="" month before
+    echo "== paid100: the wait at the account's lock =="
+    month="$(jq -rn 'now + 20 * 86400 | todate')"
+
+    EXTRA_ENV="HIMMEL_BOAT_CLOCK="
+    paid100_case d1
+    real_month "$month"
+    own_pool one --type default
+    own_pool three --type default
+    own_pool look
+    jq --argjson p "$$" --argjson t "$(date +%s)" '.sandboxes[0].busy = {pid: $p, since: $t, until: ($t + 40)}' "$CASE/pool/three/pool.json" >"$CASE/three" &&
+        mv "$CASE/three" "$CASE/pool/three/pool.json"
+    (LOG=free-json-; pool status --json --pool look)
+    (LOG=free-text-; pool status --pool look)
+    before="$(left_by_one)"
+    hold_account 300
+    timed one run --pool one --wait-secs 40 -- true
+    timed two run --pool two -- true
+    timed three run --pool three --max-sandboxes 1 --wait-secs 60 -- true
+    timed json pool status --json --pool look
+    timed text pool status --pool look
+
+    paid100_case d1-count
+    real_month "$month"
+    hook on-new <<SH
+(exec 8>"$CASE/boat-account-$ACCT.lock"; flock 8; : >"$CASE/again"; for _ in \$(seq 1200); do [ ! -e "$CASE/free" ] || break; sleep 0.2 8>&-; done) >/dev/null 2>&1 &
+for _ in \$(seq 200); do [ ! -e "$CASE/again" ] || break; sleep 0.05; done
+SH
+    hold_account 60
+    timed four own_pool default --count 2 --wait-secs 80
+    EXTRA_ENV=""
+
+    paid100_case b13-lock
+    hold_account 40
+    timed start run --wait-secs 120 -- true
+
+    paid100_case b13-lock-no
+    prepared_no
+    hold_account 40
+    timed start run --wait-secs 120 -- true
+    (for _ in $(seq 150); do ! state_is '.sandboxes | length' 1 2>/dev/null || break; sleep 0.2; done; sleep 5; mv "$CASE/no.json" "$CASE/evidence/gates/no-oc6.json") &
+
+    paid100_case b13-lock-slow
+    hook on-new <<SH
+: >"$CASE/at-new"
+for _ in \$(seq 1200); do [ ! -e "$CASE/go" ] || break; sleep 0.05; done
+SH
+    hold_account 15
+    timed start run --wait-secs 600 -- true
+    sleep 5
+    clock $((T0 + 590))
+    for _ in $(seq 1200); do [ ! -e "$CASE/at-new" ] || break; sleep 0.05; done
+    clock $((T0 + 1390))
+    (LOG=reap-; pool reap)
+    : >"$CASE/go"
+
+    in_case d1
+    for _ in $(seq 1200); do [ ! -e "$CASE/three.rc" ] || [ ! -e "$CASE/one.rc" ] || break; sleep 0.2; done
+    echo "d1: measured seconds: --wait-secs 40: $(cat "$CASE/one.secs"), without the option: $(cat "$CASE/two.secs"), --wait-secs 60: $(cat "$CASE/three.secs")"
+    check "d1: --wait-secs 40: exit 125" ended one 125
+    check "d1: --wait-secs 40: it ends after 40 to 85 seconds" took one 40 85
+    check "d1: without the option: exit 125" ended two 125
+    check "d1: without the option: one try of 30 seconds" took two 25 55
+    check "d1: --wait-secs 60, the first 40 for a place: exit 125" ended three 125
+    check "d1: --wait-secs 60, the first 40 for a place: it ends after 60 to 95 seconds" took three 60 95
+    check "d2: the lock is held: status --json answers" ended json 0
+    check "d2: the lock is held: status --json answers at once" took json 0 10
+    check "d2: the lock is held: the same fields" test "$(shape json)" = "$(shape free-json)"
+    check "d2: the lock is held: status answers" ended text 0
+    check "d2: the lock is held: status answers at once" took text 0 10
+    check "d2: the lock is held: the same lines" test "$(lines text)" = "$(lines free-text)"
+    check "d3: its last line" last_line one "admission refused: active-cap"
+    check "d3: the line before says how long" grep -qxE "boat-pool: the account's lock stayed busy for [4-7][0-9] seconds" "$CASE/one-err"
+    check "d3: no start was sent" calls_are new 3
+    check "d3: places, the day's count and the granted starts are as before" test "$(left_by_one)" = "$before"
+    : >"$CASE/free"
+    EXTRA_ENV="HIMMEL_BOAT_CLOCK="
+    run --pool one --wait-secs 40 -- true
+    EXTRA_ENV=""
+    check "d3: the lock is free: the same call starts" rc_is 0
+    check "d3: the lock is free: one machine" calls_are new 4
+
+    in_case b13-lock
+    for _ in $(seq 600); do [ ! -e "$CASE/start.rc" ] || break; sleep 0.2; done
+    check "b13: the lock is held for 40 seconds: the start goes through" ended start 0
+    check "b13: the lock is held for 40 seconds: it waited" test "$(cat "$CASE/start.secs")" -ge 35
+    in_case b13-lock-no
+    for _ in $(seq 600); do [ ! -e "$CASE/start.rc" ] || break; sleep 0.2; done
+    check "b13: a no while it waits at the lock: exit 2" ended start 2
+    check "b13: a no while it waits at the lock: named" last_line start "gate oc6 is not yes"
+    check "b13: a no while it waits at the lock: no start is sent" not_called new
+    check "b13: a no while it waits at the lock: no place is left" state_is '.sandboxes | length' 0
+    in_case b13-lock-slow
+    for _ in $(seq 600); do [ ! -e "$CASE/start.rc" ] || break; sleep 0.2; done
+    check "b13: nearly 10 minutes at the lock, then a slow start: it goes through" ended start 0
+    check "b13: nearly 10 minutes at the lock, then a slow start: it keeps its place" state_is '[.sandboxes[].id] | tostring' '["bx_fake1"]'
+    check "b13: nearly 10 minutes at the lock, then a slow start: one start" calls_are new 1
+
+    in_case d1-count
+    for _ in $(seq 900); do [ ! -e "$CASE/four.rc" ] || break; sleep 0.2; done
+    : >"$CASE/free"
+    echo "d1: measured seconds: --count 2 --wait-secs 80: $(cat "$CASE/four.secs")"
+    check "d1: --count 2 --wait-secs 80: exit 4" ended four 4
+    check "d1: --count 2 --wait-secs 80: one machine started" calls_are new 1
+    check "d1: --count 2 --wait-secs 80: the second start is refused" last_line four "admission refused: active-cap"
+    check "d1: --count 2 --wait-secs 80: it ends after 110 to 160 seconds" took four 110 160
+    wait
+}
+
+paid20_rows() {
+    echo "== paid20 stays as it is =="
+    paid20_case c1
+    pool acquire --billed --max-sandboxes 1
+    check "c1: a start: its whole line" grep -qxE 'boat-pool: started bx_fake1 \(slot s[0-9]+-[0-9]+-[0-9]+\)' "$CASE/err"
+    run --max-sandboxes 1 -- true
+    check "c1: reuse: exit 0" rc_is 0
+    check "c1: reuse: its whole line" grep -qx 'boat-pool: reused bx_fake1 (0 starts)' "$CASE/err"
+    pool status --json
+    check "c1: the fields of status" test "$(jq -c '[keys, (.remote | keys), .remote.vm_hours_remaining]' "$CASE/out")" = '[["burn","max","pool","remote","sandboxes","starts_budget","starts_last_day"],["extra_starts","starts_day_limit","starts_day_used","vm_hours_remaining"],100]'
+    edit_state ".sandboxes[0].busy = {pid: $$, since: $T0, until: ($T0 + 5000)}"
+    run --max-sandboxes 1 -- true
+    check "c1: full: exit 125" rc_is 125
+    check "c1: full: its whole line" test "$(tail -n 1 "$CASE/err")" = "boat-pool: every sandbox is busy and the pool is full"
+    fake '.planIncluded.vmHoursRemaining = 0.1'
+    run -- true
+    check "c1: too few hours: exit 125" rc_is 125
+    check "c1: too few hours: its whole line" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: included-hours"
+    fake '.planIncluded.vmHoursRemaining = 100 | .sandboxPlanKey = "plan_A"'
+    run -- true
+    check "c1: another key: its whole line" test "$(tail -n 1 "$CASE/err")" = "boat-pool: admission refused: plan-mismatch"
+    check "c1: no record of granted starts" test ! -e "$CASE/granted.json"
+
+    paid20_case c0
+    record oc3 'del(.plan_key)'
+    pool acquire --billed
+    check "c0: a paid20 yes that names no plan: exit 4" rc_is 4
+    check "c0: a paid20 yes that names no plan: named" said "plan-mismatch"
+    check "c0: a paid20 yes that names no plan: no start" not_called new
+
+    paid20_case c3
+    record oc1p '.plan_key = "plan_big" | .price_dollars = 11'
+    paid_limits plan_big 11 100
+    pool acquire --billed
+    check "c3: an account record naming another plan than the yes: exit 4" rc_is 4
+    check "c3: an account record naming another plan than the yes: named" said "plan-mismatch"
+    check "c3: an account record naming another plan than the yes: no start" not_called new
+
+    paid20_case c2
+    fake '.planIncluded.vmHoursRemaining = 0.5'
+    pool acquire --billed --type default
+    refused "c2: a default machine counts whole" included-hours
+    pool acquire --billed --type small
+    check "c2: a small machine counts half" rc_is 0
+}
+
+if [ -z "$groups" ]; then
+    paid20_rows
+elif command -v flock >/dev/null 2>&1; then
+    for group in $groups; do
+        ("paid100_$group"; echo END) >"$WORK/$group.rows" 2>&1 &
+    done
+    wait
+    for group in $groups; do
+        grep -vx END "$WORK/$group.rows"
+        CASES=$((CASES + $(grep -cE '^(PASS|FAIL) ' "$WORK/$group.rows")))
+        FAILED=$((FAILED + $(grep -c '^FAIL ' "$WORK/$group.rows")))
+        check "paid100: the rows of $group ran to their end" grep -qx END "$WORK/$group.rows"
+    done
+else
+    echo "  [SKIP] paid100 rows: no flock here"
+fi
+
+if [ -z "$groups" ] && [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
     SHELL_UNDER_TEST=/bin/bash
     core bash3
+    differences bash3
     payloads bash3
 fi
 

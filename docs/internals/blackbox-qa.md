@@ -6,11 +6,11 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live workflow.** Active when Slice 2 wires it into `pr-check-prepublish.sh`, `model-check-report.sh` and the worker and Minerva pages. Until then a chief or worker runs it by hand | Exit 1 is a confirmed defect |
+| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source, and `model-check-report.sh` for a registered model id, unless the tests go elsewhere ([below](#in-the-prepublish-check)) | `CONFIRMED` fails the prepublish check. A covered change without a run that counts is not merged |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
-This slice adds the commands and changes no gate. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
+Only the replay can fail a check. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
 
 ## Which check a change needs
 
@@ -44,8 +44,29 @@ node scripts/qa/qa-verdict.mjs <bundle.json> [--json]    # 0 valid, 1 refused, 2
 | `MODEL-ONLY` | A model witness that real code does not show, or that was not replayed | 0 |
 | `INCONCLUSIVE` | A reason | 0 |
 | `OUT` | Nothing in the change is covered | 0 |
+| `NOT-REPRODUCED` | The command, the expected behaviour and the symptom, two finished runs from a clean checkout without the symptom, the full commit and a hashed log for each run. It names no root cause | 0 |
 
-A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure.
+A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure. The suites of a model that cannot run are still replayed, and a break that only the head shows is `CONFIRMED` on that evidence alone.
+
+A run that writes more than 16 MiB of log is stopped with its process group. It is an infrastructure fault, never a product failure, even when the captured part holds failure lines or a model witness.
+
+## Reproduce first
+
+Before a fix starts, run the reported failure on unpatched code.
+
+```bash
+node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
+```
+
+The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. Windows line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
+
+| Exit | Verdict | What the worker does |
+|---|---|---|
+| 0 | `PREEXISTING`, with `base` and `head` both that commit | The bug is real there and a fix may start. The root cause is not diagnosed |
+| 1 | `NOT-REPRODUCED` | Stop and write no fix |
+| 2 | `INCONCLUSIVE`, or an error | Flaky, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
+
+A command that fails for a reason other than the symptom, such as a wrong path given to it, still counts as finished and ends as `NOT-REPRODUCED`. The verdict then says so, and its logs must be read before it is accepted. Exit 126 or 127, or a kill, is `INCONCLUSIVE`.
 
 ## Model replay
 
@@ -65,16 +86,45 @@ node scripts/qa/qa-model-replay.mjs sync --model <id> --note <what was re-read>
 For each model whose sources changed, the runner:
 
 1. checks the model files against their registered hashes;
-2. runs TLC, on the head's copy of any model kept in this repository, with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models also go through that report script, and the two answers must agree;
+2. runs TLC, when Java, the jar and the registered model files are there, on the head's copy of any model kept in this repository, with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models also go through that report script, and the two answers must agree;
 3. runs the registered suites on a private checkout of the head. A failure is run again, and the same assertion must break. Then it runs on the base with the head's tests, helpers and fixtures. The runner knows those by name (`test`, `testlib`, `fixture`, `testdata`, `mock`, `stub`, `assert`), so a changed helper with another name stays old on the base. Each run gets its own checkout, dependencies, home and scratch directory.
 
 The suites are code from the pull request. Where `bwrap` works, they run without network and see only the system directories, the tools on `PATH` and the repository's git objects, all read-only, plus their own run directory. Where it does not (macOS, or a machine that forbids user namespaces), they run with the caller's own access, as any suite run does, and `bounds` in the bundle says `NOT sandboxed`. Do not replay a change you do not trust there.
 
-`npm ci` runs in a sandbox of the same kind, before the suite. It has network, because it fetches packages, and only its own run directory is writable, with an empty npm cache in it. Install scripts and git dependencies are off, the checkout's own `.npmrc` is removed first, and no user or global npm configuration is read. A package that needs a git dependency or a private registry cannot be replayed and gives `INCONCLUSIVE`. Without `bwrap` the npm settings still apply, but nothing contains the install.
+`npm ci` runs in a sandbox of the same kind, before the suite, with no network of its own. Its one way out is a proxy outside the sandbox that tunnels only to `registry.npmjs.org` on port 443 and refuses a name that resolves to a private or loopback address. Only its own run directory is writable, with an empty npm cache in it. Install scripts and git dependencies are off, the checkout's own `.npmrc` is removed first, and no user or global npm configuration is read. A package that needs a git dependency, another host or a private registry cannot be replayed and gives `INCONCLUSIVE`, and so does an install that leaves `node_modules` as anything but a plain directory. Without `bwrap` the npm settings still apply, but nothing contains the install.
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
 
+### In the prepublish check
+
+A model covers a change when a changed path, old or new name, is a source it is matched to (`synced.blobs`) or one of its own files under `scripts/`, in main's registry.
+
+With `check --tests github`, and with `PREPUBLISH_OFFBOX` on `google` or `boat-google`, no replay is started on your computer. The run of a covered change goes to Boat, when `PREPUBLISH_LEFT_OUT` is on `boat`: in the start that carries the suites GitHub leaves out, else in a start of its own. The model files of the covering models that are kept in the state repo are sent there after a secret scan and deleted from the machine afterwards. The files kept in this repository are taken from main's commit, so a change cannot alter the model that judges it; the result names every such file that the change alters or deletes. The machine runs the replay only when it can box it off from the network.
+
+A kept result that counts is used again and starts nothing. A `v 3` certificate for a covered change has one line:
+
+| Line | Meaning |
+|---|---|
+| `ran boat model-replay <models>` | a result that counts is kept, from a run on Boat |
+| `ran here model-replay <models>` | a result that counts is kept, from a run on this computer |
+| `ran owed model-replay <models>: the merge waits for the run on Boat` | none is kept; the check printed `SKIP model-replay owed: <models>: <reason>` |
+
+Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, a time limit reached before TLC started, or an answer without a known verdict means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
+
+Otherwise the check runs the replay on your computer after the suites pass, with the registry of the primary checkout, the model files of this repository from main's commit, and 900 seconds for all models together (`--budget-s`). Its kept result counts at point 19 like one from Boat.
+
+| Result | Printed | Blocks |
+|---|---|---|
+| `CONFIRMED` | `FAIL model-replay` with the evidence path | yes |
+| every model `CLEAR-BOUNDED` | `PASS model-replay` | no |
+| anything else, a timeout or a crash | `NOTE model-replay: not a pass` with the reason | no |
+| no registered source touched | `SKIP model-replay no-registered-model` | no |
+
+The result stays in the repository's common git folder as `qa-replay/<head>.json`, with its evidence beside it, for 30 days. A second check of the same head, merge base and registry uses it again, unless it was `CONFIRMED` or a run hit an infrastructure fault. The judge brief names each model and its verdict from that file.
+
 ### The registry
+
+Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
 
 `scripts/qa/model-registry.json` holds 25 checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. `SpendLedger.tla` is new and lives in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
@@ -83,6 +133,30 @@ What to expect today:
 - **Most models are behind the code.** Every model except `api-credit-ledger` was last matched to older source, so a model that holds gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
 - **Eleven checks have a known witness.** They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
 - **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
+
+### Registering a model
+
+Do this in the pull request that adds or changes the model. The gate reads the registry of the primary checkout, so a new entry guards the pull requests after it. Run it on your own change by hand with `--registry scripts/qa/model-registry.json`.
+
+1. Put a new `.tla` and its `.cfg` files in `scripts/qa/models/`. Models already in the state repo stay there.
+2. Add the entry:
+
+| Field | What to write |
+|---|---|
+| `id` | A short name, lower case with hyphens |
+| `spec`, `config` | The model and the config that states the rule |
+| `sha256` | A list of `{"path", "sha256"}`, one for every model and config file the entry names |
+| `expect` | `holds`, or `witness` when the model shows a known open fault |
+| `violates` | The rule names a `witness` breaks, else `[]` |
+| `controls` | At least one `{"spec", "config"}` with a planted fault that must break. Without one the model cannot pass |
+| `replay` | At least one `{"cmd": [...]}` that drives the real code through the modelled steps and prints a failed assertion when the rule breaks |
+| `synced` | `{"commit", "blobs", "note"}`. `blobs` is a list of `{"path", "blob"}`: name each source file the model describes, no more, because every change to one of them runs the model. For a new entry write `git rev-parse HEAD:<path>` as the blob (commit a new source file first); `sync` replaces it |
+
+3. Commit, then run `sync --model <id> --note <what was re-read>`. It runs the model, the controls and the suites, and records the source versions only when all pass. Commit the registry it rewrote. A `witness` model cannot pass `sync`: write its `synced` values by hand and say so in `note`.
+
+`audit` looks for unregistered models in the state repo only, not in `scripts/qa/models/`. A draft, copy or chart there goes under `not_registered` with a reason.
+
+When you change a file a model describes, read the model against the new code, change it if the steps differ, then run `sync`. Until the entry is on main, the gate reports a changed model file as `model-mismatch`, and still runs the suites.
 
 ## The sandbox station
 
@@ -100,18 +174,35 @@ The leak scan reads every file, file name and database cell for home paths, emai
 
 ## Running the shadow trial
 
-1. Run the selector on the pull request. For Q1 or Q3, brief a checker that did not write the change. Give it the ticket's promise and the running surface, not the diff's own explanation.
-2. The checker writes a bundle for each finding, or one `CLEAR-BOUNDED` bundle.
-3. Record it, then rule it. Rerun the command before a `confirmed` ruling. A checker cannot rule on its own finding.
+1. Run the selector on the pull request. For Q1 or Q3, brief a checker that did not write the change. Give it the ticket's promise and the running surface, not the diff's own explanation. For Q1, build a sandbox station as above, start the surface with the environment the command prints, and read the expected counts from `truth.json`.
+2. The checker writes a bundle for each finding, or one `CLEAR-BOUNDED` bundle, then checks it with `node scripts/qa/qa-verdict.mjs <bundle.json>`.
+3. Record it, then rule it, from a shell **without** the snapshot's environment: that environment moves the home folder, and the ledger with it. Rerun the command before a `confirmed` ruling. A checker cannot rule on its own finding.
 
-```bash
-node scripts/qa/qa-ledger.mjs run --ledger <file> --bundle <bundle.json> --by <checker>
-node scripts/qa/qa-ledger.mjs ruling --ledger <file> --root <id> --disposition confirmed --caught-by none --by <chief> --note <why>
-node scripts/qa/qa-ledger.mjs cost --ledger <file> --label <wave or audit> --tokens <n> --vm-hours <n> --root <id> --source <where the numbers come from>
-node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]    # 1 when the breaker trips
+A `CLEAR-BOUNDED` bundle is one JSON file. The files it names sit beside it:
+
+```json
+{
+  "v": 1, "kind": "qa-verdict", "run_id": "shadow-7-clear", "ts": "2026-12-23T10:05:00Z", "phase": "shadow",
+  "pr": 7, "base": null, "head": "<40-hex head>", "level": "Q1", "verdict": "CLEAR-BOUNDED",
+  "reason": "the page counts equal the truth file", "bounds": "the status counts on one synthetic snapshot",
+  "repro": { "cmd": "<what was run>" },
+  "control": { "cmd": "<a check that must pass>", "observed": "<what it showed>", "passed": true },
+  "artifacts": [{ "path": "seen.txt", "sha256": "<sha256 of seen.txt>" }],
+  "timing": { "started": "2026-12-23T10:00:00Z", "ended": "2026-12-23T10:05:00Z", "wall_s": 300 },
+  "cost": { "usd": null, "tokens": null, "vm_hours": null }
+}
 ```
 
-`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. Keep the ledger outside the repository. Each row names the machine that wrote it, like the other station ledgers, so do not publish the file. It has no default path until Slice 2 registers it.
+A `CONFIRMED` bundle drops `bounds` and adds `root`, `oracle`, `class` (`live-truth`, `no-caller`, `seam`, `environment` or `ordering`), `base_run` (`pass` needs a full `base` commit), `repro.expected`, `repro.actual` and two `repro.runs` of `{"outcome": "breach"}`.
+
+```bash
+node scripts/qa/qa-ledger.mjs run --bundle <bundle.json> --by <checker>
+node scripts/qa/qa-ledger.mjs ruling --root <id> --disposition confirmed --caught-by none --by <chief> --note <why>
+node scripts/qa/qa-ledger.mjs cost --label <wave or audit> --tokens <n> --vm-hours <n> [--root <id>] --source <where the numbers come from>
+node scripts/qa/qa-scorecard.mjs [--since <utc time>] [--json]    # 1 when the breaker trips
+```
+
+`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. The ledger is `~/.himmel/qa-ledger.jsonl`, mode 0600. `HIMMEL_QA_LEDGER` names another file, and `--ledger <file>` wins over both. Keep it outside the repository. Each row names the machine that wrote it, like the other station ledgers, so do not publish the file.
 
 ### How the score is kept honest
 
@@ -132,6 +223,4 @@ node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]  
 
 ## Left for Slice 2
 
-- Wire the replay into the prepublish check, the model-check report and the worker and Minerva pages.
-- Register the ledger in `scripts/observability/ledgers.json` and give it a default path.
 - Re-read and `sync` the models that are behind the code.

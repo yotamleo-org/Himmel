@@ -88,8 +88,6 @@ chmod 600 "$FAKE_HOME/.env"
 atime_of() { stat -c %X "$1" 2>/dev/null || stat -f %a "$1"; }
 age() { TZ=UTC touch -m -t 197001010016.40 "$1" && TZ=UTC touch -a -t 197001010000.00 "$1"; }
 
-age "$FAKE_HOME/.env" || { echo "home-canary: cannot age the honeytoken .env" >&2; exit 2; }
-
 probe="$SANDBOX/atime-probe"
 { : > "$probe" && age "$probe" && cat "$probe" > /dev/null; } || { echo "home-canary: cannot create the atime probe" >&2; exit 2; }
 probe_atime="$(atime_of "$probe")"
@@ -104,7 +102,8 @@ if [ "$probe_atime" = 0 ]; then
 else
   ATIME_TRACKED=1
 fi
-env_atime_before="$(atime_of "$FAKE_HOME/.env")"
+age "$FAKE_HOME/.env" || { echo "home-canary: cannot age the honeytoken .env" >&2; exit 2; }
+env_atime_before=0
 
 USER_BASE="${PYTHONUSERBASE:-}"
 if [ -z "$USER_BASE" ] && command -v python3 >/dev/null 2>&1; then

@@ -8,7 +8,6 @@ import { spawnSync } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
 
 export const WEB_VERIFIABLE_KINDS = new Set(["course", "role", "product", "tool", "url"]);
 
@@ -32,10 +31,6 @@ const QMD_TIMEOUT_MS = 20000;
 
 export const CLI_DEFAULT_BUDGET = 20;
 const CLI_DEFAULT_TIMEOUT_MS = 30000;
-
-export const HERMES_DEFAULT_BUDGET = 15;
-const HERMES_DEFAULT_TIMEOUT_MS = 60000;
-export const HERMES_DEFAULT_TOOLSET = "web";
 
 const STOPWORDS = new Set([
   "http", "https", "www", "com", "org", "net", "the", "and", "for", "with",
@@ -570,40 +565,6 @@ export function makeCliWebFn(env = process.env) {
   };
 }
 
-/**
- * Build a hermes-backed `webFn(query) -> {found,url,title,snippet}` via the
- * repo's multi-provider chokepoint scripts/hermes/invoke.sh. Returns null unless
- * FOLLOW_WEB_HERMES is truthy (default OFF — an unconfigured run never fans
- * hermes calls). The default `todo` toolset has NO network, so the run passes a
- * web-search toolset (FOLLOW_WEB_HERMES_TOOLSET, default "web"). Budget-capped;
- * any spawn/parse failure resolves to `{found:false}` (never throws).
- */
-export function makeHermesWebFn(env = process.env) {
-  if (!env.FOLLOW_WEB_HERMES) return null;
-  const scriptPath = fileURLToPath(new URL("../../../../../scripts/hermes/invoke.sh", import.meta.url));
-  const bashBin = createRequire(import.meta.url)("../../../../../scripts/hooks/run-hook-with-bash.js").resolveBash();
-  if (!bashBin) return null;
-  const toolset = (env.FOLLOW_WEB_HERMES_TOOLSET || "").trim() || HERMES_DEFAULT_TOOLSET;
-  const model = (env.FOLLOW_WEB_HERMES_MODEL || "").trim();
-  let remaining = parseInt(env.FOLLOW_WEB_HERMES_BUDGET || "", 10) || HERMES_DEFAULT_BUDGET;
-  const timeout = parseInt(env.FOLLOW_WEB_HERMES_TIMEOUT_MS || "", 10) || HERMES_DEFAULT_TIMEOUT_MS;
-
-  return function hermesWebFn(query) {
-    if (remaining <= 0) return { found: false };
-    remaining -= 1;
-    const args = [scriptPath, "--toolsets", toolset];
-    if (model) args.push("--model", model);
-    args.push(webFactCheckPrompt(query));
-    try {
-      const res = spawnSync(bashBin, args, { encoding: "utf8", timeout, maxBuffer: 8 * 1024 * 1024 });
-      if (res.error || res.status !== 0 || !res.stdout) return { found: false };
-      return parseWebFactStdout(res.stdout);
-    } catch {
-      return { found: false };
-    }
-  };
-}
-
 function readFixtureEnv(name, env) {
   const raw = env[name];
   if (raw == null || raw === "") return null;
@@ -648,9 +609,8 @@ function scrapeDenyList(env) {
  *   else -> chainWebFns of the enabled backends, tried in order:
  *     1. qmd    (FREE local vault BM25)     — gated on FOLLOW_WEB_QMD
  *     2. cli    (external prompt-in/JSON CLI) — gated on FOLLOW_WEB_CLI
- *     3. hermes (multi-provider agent)       — gated on FOLLOW_WEB_HERMES
- *     4. deepseek (OPT-IN, PRC-hosted)       — gated on FOLLOW_WEB_DEEPSEEK=1 + DEEPSEEK_API_KEY
- *     5. firecrawl (metered, LAST)           — gated on FIRECRAWL_API_KEY
+ *     3. deepseek (OPT-IN, PRC-hosted)       — gated on FOLLOW_WEB_DEEPSEEK=1 + DEEPSEEK_API_KEY
+ *     4. firecrawl (metered, LAST)           — gated on FIRECRAWL_API_KEY
  *   Each backend is independently budget-capped; the chain returns the first
  *   `{found:true}` and only reaches firecrawl when the free rungs miss.
  *   If NO backend is enabled -> null (web rung OFF; verifyWebClaims no-ops).
@@ -673,16 +633,12 @@ export function makeWebFn(env = process.env, { vaultRoot } = {}) {
     console.error("follow-web: search unavailable: firecrawl is denied by HARVEST_SCRAPE_DENY");
   }
 
-  const hermesDenied = denied.includes("all");
-  if (hermesDenied && (env.FOLLOW_WEB_HERMES || "").trim()) {
-    console.error("follow-web: search unavailable: the hermes rung is denied by HARVEST_SCRAPE_DENY=all");
-  }
+  const allDenied = denied.includes("all");
 
   const chain = [
     makeQmdWebFn(env),
     makeCliWebFn(env),
-    hermesDenied ? null : makeHermesWebFn(env),
-    hermesDenied ? null : makeDeepseekWebFn(env, { vaultRoot }),
+    allDenied ? null : makeDeepseekWebFn(env, { vaultRoot }),
     fcDenied ? null : makeFirecrawlWebFn({ apiKey, baseUrl, budget: fcBudget, maxCredits }),
   ].filter(Boolean);
 

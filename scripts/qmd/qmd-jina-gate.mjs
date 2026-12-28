@@ -3,7 +3,7 @@
 // Every remote role (`openai:` URI off loopback; remote when EITHER the config or QMD_EMBED_MODEL, QMD_RERANK_MODEL, QMD_GENERATE_MODEL names one; base URL config-first via QMD_OPENAI_BASE_URL) x every collection must be allowed by the shared egress-matrix-eval.mjs for <corpus> x <provider> x <purpose> via qmd-collection-corpus.json; an unmapped collection is denied, and a PINNED provider accepts only its pinned model per role.
 // A collection is also refused when its path overlaps a PHI root (equal, inside or containing: the graphify fence lists phi-roots and egress-denylist under CLAUDE_GLM_CONFIG_DIR, a `.salus` marker at the path or an ancestor, every salus collection in the sibling index configs). `--provider` checks nothing: it prints the provider this gate resolves for the base URL (openrouter, jina, local, openai-unconfigured, openai-unparseable, <host>-insecure-<scheme>, <host>-unrecognised) and exits 0, so a caller that sends a key reads the host the same way.
 import { execFileSync } from "node:child_process";
-import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -238,16 +238,32 @@ for (const [role, purpose] of Object.entries(PURPOSE)) {
   }
 }
 
+function present(f) {
+  try { lstatSync(f); return true; } catch (e) { return e?.code !== "ENOENT"; }
+}
+function dirProvable(d) {
+  while (!present(d)) {
+    if (dirname(d) === d) return true;
+    d = dirname(d);
+  }
+  try {
+    if (!statSync(d).isDirectory()) return false;
+    accessSync(d, constants.X_OK);
+    return true;
+  } catch { return false; }
+}
+
 const pathRefusals = [];
 if (remoteRoles > 0) {
   const roots = [];
   const cfgDir = process.env.CLAUDE_GLM_CONFIG_DIR || join(homedir(), ".config", "claude-glm");
-  if (existsSync(cfgDir)) {
-    try { accessSync(cfgDir, constants.R_OK | constants.X_OK); } catch { pathRefusals.push(`cannot read the claude-glm config dir ${cfgDir} (the PHI root lists cannot be proven absent)`); }
-  }
+  try {
+    if (!dirProvable(cfgDir)) throw new Error("unprovable");
+    if (existsSync(cfgDir)) accessSync(cfgDir, constants.R_OK | constants.X_OK);
+  } catch { pathRefusals.push(`cannot read the claude-glm config dir ${cfgDir} (the PHI root lists cannot be proven absent)`); }
   for (const name of ["phi-roots", "egress-denylist"]) {
     const f = join(cfgDir, name);
-    if (!existsSync(f)) continue;
+    if (!present(f)) continue;
     try {
       accessSync(f, constants.R_OK);
       for (let l of readFileSync(f, "utf8").split("\n")) {

@@ -61,7 +61,7 @@ export interface RulingRow {
   mac?: string;
 }
 
-export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer' | 'repin' | 'repin-review' | 'allowance' | 'allowance-top-up';
+export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'words' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer' | 'repin' | 'repin-review' | 'allowance' | 'allowance-top-up';
 
 export type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
 import type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
@@ -78,6 +78,7 @@ export interface GoProof {
 
 export interface OperatorRow {
   go?: GoProof;
+  line?: { update: number; message_id: number; ts: string; reply_to?: string };
   id: string;
   kind: OperatorKind;
   ts: string;
@@ -196,3 +197,6 @@ export interface IssueSnap {
   labels?: string[];
   resolved?: string | null;
 }
+
+/** Order of two record times as times: below 0 when a is earlier. A time without milliseconds is the start of its second. */
+export const byTime = (a: string, b: string): number => Date.parse(a) - Date.parse(b);

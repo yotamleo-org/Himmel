@@ -25,12 +25,12 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 
 | Switch | What it writes | Takes effect |
 |---|---|---|
-| Plugin set, a plugin | the plugin's enabled state at user scope, through `himmelctl profile`, which runs `claude plugin enable` or `disable` | next Claude launch |
-| Review by a second model | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
-| Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | next Claude launch |
+| Plugin set, a plugin | the plugin's enabled state at user scope, through `himmelctl profile`, which runs `claude plugin enable` or `disable` | the next Claude Code session (Claude Code only) |
+| Models and tools for handed-out work | the local lane overlay `lanes.local.json`, through `himmelctl config set lanes.<id>` | next time work is handed to a lane |
+| Auto-ship steps | `HIMMEL_INITIATIVE` in `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file sets the key), through `himmelctl config set initiative.<step>` | the next Claude Code or Codex session |
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
 | Commit rules (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
-| Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | next Claude launch |
+| Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | the next command or session that reads it |
 | Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
 | Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing, and a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
@@ -69,9 +69,9 @@ reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both 
 
 The Project scope tile has Setup choices: the handover root and the luna vault path, each prefilled from
 `~/.himmel/himmel.conf` (or marked `not set` with the default that applies) and changed through a dry run you
-confirm. The vault path must be a folder that exists. The Git host (GitHub or Bitbucket) is shown as detected,
+confirm. The vault path must be a folder that exists. The Git host (GitHub, Bitbucket, local git or none) is shown as detected,
 read-only: set `FORGE` or `git config himmel.forge` in the terminal. The plugin set and the Auto-ship steps are shown on the same tile,
-not repeated; Review by a second model is on the Review tile.
+not repeated; Models and tools for handed-out work is on the Review tile.
 
 The Check this install strip (shown while no tile is open) runs the doctor (`scripts/himmel-doctor.sh --json`, its read-only
 checks; never `--fix`) and shows the setup checks only (the `SETUP_CHECKS` list in `scripts/config-ui/public/setup.js`:
@@ -93,7 +93,7 @@ seam (`scripts/lib/tracker.sh`), with the same token gate, lock and audit. With 
 both pages say no tracker is configured rather than showing an empty board.
 
 Session switches and Your install answers are shown, never written:
-session switches are set when you start Claude.
+session switches are set when you start your agent.
 
 Every write below is a `POST` behind the per-launch token or a login session, a same-origin check and a JSON-only body.
 The one exception is the Shift page's `GET /api/shift` poll, which records shift state and appends a closed shift to
@@ -153,12 +153,11 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are
-  always there. On the right, the bell counts the notifications you have not resolved, **Needs you**
-  counts the questions that wait for you and opens them on the Status page, and **View settings**
-  holds the display choices of the Status page. The counts are read again every minute while the
-  tab is visible.
-- **Pages**: `#/shift` (the Shift page, first under Telemetry, with a badge counting
-  the rows that wait on you: a shift is the whole fleet between cuts, never one chief's run. It
+  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  the Status page, the bell counts those you have not marked as seen, and **View settings**
+  holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
+  read, never zero. The counts are read again every minute while the tab is visible.
+- **Pages**: `#/shift` (the Shift page, first under Telemetry: a shift is the whole fleet between cuts, never one chief's run. It
   shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
   Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
   closes at the last queue-lock release once nothing was held for 60 minutes, or at the 08:00 and
@@ -207,10 +206,11 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   own state database (`$T3CODE_HOME` or `~/.t3`, `userdata/statev2.sqlite`, opened read-only): the
   token counts T3 Code stores for each turn, priced from `scripts/lanes/lib/model-prices.tsv`, so there is
   no second collector and no second price list. A turn with no model or no price row shows its tokens
-  and no dollars, a provider that reports no usage shows neither, usage T3 Code keeps for subagents apart
-  is not added, and days are UTC. T3's Claude sessions write the transcripts the phase table already
+  and no dollars, a provider that reports no usage shows neither, usage T3 Code keeps for helpers apart
+  is added and priced at the turn's own model, and days are this machine's local days. T3's Claude sessions write the transcripts the phase table already
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
-  added a second time. With no T3 Code store the card is absent. The page only reads:
+  added a second time. A second line gives the full T3 total, which includes those Claude dollars, so
+  don't add it to the phase table. With no T3 Code store the card is absent. The page only reads:
   `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every
   soak and shadow-to-primary rollout with its target, how long it has been clean, its errors and
   differences, its state (`running`, `errored`, `ready-to-flip` or `promoted`) and the exact next step.
@@ -263,13 +263,49 @@ The Status page (`#/status`, first in the bar) shows one version at a time and w
 (`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
 the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
 merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
-it conflicts; without it the page says "CI not known" instead of a zero. Four views draw the same data: **Breakdown**
+it conflicts; without it the page says "CI not known" instead of a zero.
+
+Where the state database holds work rows, the page opens on **Now**. It answers three questions in sentences: what is
+going on, what needs you, and what is stuck or dropped. Below that are the lists: work that nobody has or whose owner
+has been silent for over three hours, what makes the work itself faster, what runs, what waits, and what was merged
+today. What a row waits for, what comes next and its ticket are behind **More**. Each list says when its source was last
+written, and says so plainly when that is long ago. An answer whose list is missing or was not read says that, not that
+there is nothing. The rows come from the files that the state feed copies ([cadences.md](cadences.md)). Without work
+rows the page opens on Breakdown.
+
+Where an audit of unshipped work was read, **Now** ends with **Dropped work**: the pieces of the audit that were worth
+something, by state: nobody on it, being worked on, has an owner and waits, part on main, on main, or let go. **All**
+leaves the let-go pieces out. The pieces of one ticket count once; a ticket whose pieces have different states stands
+under each of those states and once under **All**. **Live** and **Breakdown** have a **Dropped work** filter.
+A piece gets its state only from the rows whose `piece` field names it as `<audit folder>#<first column>` (several are
+joined by ` + `). A piece without such a row has nobody on it, and a name beside it changes nothing. It is **on main**
+when its row is `done` and names a pull request or commit in `where`, `next`, `changed` or `waits`; **let go** when its
+row is `letgo` and gives a reason; **part on main** when its row has `"main": "part"`. Of several rows an open one wins
+over a closed one: while an open row names a piece, a closed row's `"main": "part"` does not count. The list has a search and filters. Each audit is named with the date its folder name starts with and how
+long ago that was. While a piece has nobody on it, the answer about what is stuck does not say that every piece of work
+has somebody.
+
+Four views draw the tickets: **Breakdown**
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
 of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
-line under the heading gives the age of the Jira copy. The bell lists what needs a look, such as an open pull request
-that no ticket, thread or bot has. **Needs you** holds one line for each ticket that waits for you: the open rows of
-the owed ledger and the questions of the Shift page. With no Jira copy the page falls back to the state database, and
+line under the heading gives the age of the Jira copy. The page does not wait for `gh` or for the open questions:
+when neither has a recent answer it shows the rest, says which of the two is still being read, puts a dash on every
+number that depends on it, and asks again after two seconds.
+
+**Needs you** (`#/status?view=needs`) shows your own list where the state database holds it: every point in its order,
+with its number, under its heading, and each line to run with a **Copy** button. A line whose end is
+missing, that has hidden characters or that holds a masked secret gets none, and says why. The bar counts only the points under a heading that
+starts with "Now". Without that list it holds one card for each item that is ready for you: an operator row of the owed
+ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
+else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the
+ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
+title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
+holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+be read the page says so and keeps the last good cards.
+
+With no Jira copy the page falls back to the state database, and
 with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
 /api/status?part=chain` answers `null` when it has none.
 

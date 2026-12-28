@@ -42,8 +42,7 @@ trap cleanup EXIT
 cat > "${STUBS}/date" << 'EOF'
 #!/usr/bin/env bash
 args="$*"
-if   printf '%s' "$args" | grep -q '%s%3N';               then echo "1750416000000"
-elif printf '%s' "$args" | grep -qE '^\-u \-d .* \+%s$'; then echo "1750408800"
+if   printf '%s' "$args" | grep -qE '^\-u \-d .* \+%s$'; then echo "1750408800"
 elif printf '%s' "$args" | grep -q '%s';                  then echo "1750416000"
 elif printf '%s' "$args" | grep -q '%Y-%m-%dT%H:%M:%SZ';  then echo "2026-06-20T08:00:00Z"
 elif printf '%s' "$args" | grep -q '%Y-%m-%d';            then echo "2026-06-20"
@@ -84,7 +83,6 @@ printf '%s' "$PAYLOAD" | \
     env PATH="${STUBS}:${PATH}" \
         OSTYPE="linux-gnu" OS="" \
         LUNA_VAULT_PATH="${SB}/vault" \
-        OBSIDIAN_API_KEY="" \
         CLAUDE_PROJECT_DIR="${SB}/proj" \
     bash "$HOOK"
 
@@ -107,7 +105,6 @@ printf '%s' "$PAYLOAD" | \
     env PATH="${STUBS}:${PATH}" \
         OSTYPE="linux-gnu" OS="" \
         LUNA_VAULT_PATH="${SB2}/vault" \
-        OBSIDIAN_API_KEY="" \
         CLAUDE_PROJECT_DIR="${SB2}/proj" \
     bash "$HOOK"
 

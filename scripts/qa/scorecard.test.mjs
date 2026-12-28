@@ -54,6 +54,12 @@ test('the breaker trips on two false root causes inside 20 pull requests and not
   assert.equal(score([...between, alert(1, 'a'), alert(5, 'a'), rule('a', 'false')], EMPTY).breaker.tripped, false);
 });
 
+test('a finished NOT-REPRODUCED run is conclusive and earns no credit', () => {
+  const rows = [clear(1), { ...clear(2), verdict: 'NOT-REPRODUCED' }];
+  const { live } = score(rows, EMPTY);
+  assert.deepEqual([live.conclusive.n, live.conclusive.of, live.alert_roots, live.confirmed], [2, 2, 0, []]);
+});
+
 test('one leak or isolation breach trips the breaker, in a benchmark run too', () => {
   assert.equal(score([run({ leak: true })], EMPTY).advice, 'TRIPPED');
   assert.equal(score([run({ isolation_breach: true, phase: 'benchmark', case_id: 'x' })], EMPTY).advice, 'TRIPPED');

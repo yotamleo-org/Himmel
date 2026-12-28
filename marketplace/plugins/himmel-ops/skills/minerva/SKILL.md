@@ -162,6 +162,17 @@ It also carries, for the terminal lint:
   section, wherever that section sits. A spec that only mentions one in passing
   pays a single `none (grep: <pattern>)` row.
 
+**A design with a formal model, in a repo that has `scripts/qa/model-registry.json`.**
+When the spec adds or edits a TLA+ model, or changes a file that a registered model
+describes (`node scripts/qa/qa-select.mjs --files <path>...` prints a `model:` rule), it names
+the model and says what changes in it. The registry entry is part of the design:
+the source files the model describes, the real-code suites that replay it, at least
+one planted fault that must break it, and whether it `holds` or keeps a known
+`witness`. The plan carries one task that writes that entry and runs `sync` (a
+`witness` model cannot pass it: write its `synced` values by hand). The
+fields and steps are in `docs/internals/blackbox-qa.md`, "Registering a model".
+Do not add a model only to satisfy this.
+
 **Research and cite checks go to a Sonnet helper that returns a cite table.**
 Every lookup the spec rests on, meaning a cited path, line, symbol, flag, ticket
 or decision (does it exist, and does it say what the spec claims), and the grep
@@ -586,8 +597,8 @@ For read-only diagnosis, run
 Its JSON grants no signing authority and repairs no coverage. The signing
 checkout needs current Bun (the repo's `.bun-version`) and compatible Jira
 source/built dist plus verifier dependencies. Retain that recording checkout
-while signatures depend on it: file bytes, ledger, manifest, decision mtime or
-decision filename selection drift can stale them. Carry each residual into the build
+while signatures depend on it: file bytes, ledger, manifest or decision filename
+selection drift can stale them; a changed file time alone does not. Carry each residual into the build
 brief and give each kind-scoped id its own Ticket coverage disposition.
 
 **At the cap.** Once a critic has had round 5, whatever its verdict, the files it

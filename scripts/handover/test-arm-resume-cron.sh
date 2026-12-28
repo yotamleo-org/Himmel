@@ -252,6 +252,8 @@ assert_not_contains "a-percent: RED CONTROL -- entry never carries an unescaped 
 
 NOCLAUDE="$TMP/noclaude"; mkdir -p "$NOCLAUDE"
 cp "$MACBIN/at" "$MACBIN/atq" "$MACBIN/crontab" "$MACBIN/powershell" "$NOCLAUDE/"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v node)" > "$NOCLAUDE/node"
+chmod +x "$NOCLAUDE/node"
 _stripped=""
 _oldifs=$IFS; IFS=:
 for _d in $PATH; do
@@ -694,6 +696,105 @@ sed 's/if \[ -r \$q_cs_wrap \]; then/if true; then/g' "$TMP/cs-mut/scripts/hando
 if cmp -s "$ARM" "$TMP/cs-mut/scripts/handover/arm-resume.sh"; then echo "FAIL CS3 mutation (ii) changed nothing"; FAILED=$((FAILED + 1)); fi
 cs_tree_fire mut "$TMP/cs-mut"
 assert_eq "CS3 mutation (ii): without the [ -r ] guard the deleted-wrapper row goes RED (claude never runs)" "0" "$(cs_runs)"
+
+TCC="$TMP/tcc"; mkdir -p "$TCC"
+TCC_FLAG="$TMP/tcc-deny-write"; rm -f "$TCC_FLAG"
+cat > "$TCC/crontab" <<CRONEOF
+#!/bin/sh
+case "\$1" in
+  -l) if [ -s "$CRON_STORE" ]; then cat "$CRON_STORE"; exit 0; else exit 1; fi ;;
+  -)  if [ -e "$TCC_FLAG" ]; then cat >/dev/null; echo "crontab: Operation not permitted" >&2; exit 1; fi; cat > "$CRON_STORE" ;;
+  *)  exit 0 ;;
+esac
+CRONEOF
+chmod +x "$TCC/crontab"
+: > "$CRON_STORE"; rm -f "$TMP/claude-invoked"
+TCC_RUNNERS="$TMP/tcc-arm-runners"
+HO_T=$(make_handover)
+tcc_arm() {
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 env PATH="$TCC:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none ARM_RUNNER_DIR="$TCC_RUNNERS" bash "$ARM" --time "$(future_time)" --handover "$HO_T" >/dev/null 2>&1
+}
+tcc_fire() { env PATH="$TCC:$PATH" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$TCC_RUNNERS/$TCC_TASK.sh" 2>&1; }
+tcc_runs() { if [ -f "$TMP/claude-invoked" ]; then grep -c STUB-CLAUDE-INVOKED "$TMP/claude-invoked"; else echo 0; fi; }
+tcc_arm
+assert_rc "t: PRECONDITION the arm succeeds" 0 "$?"
+TCC_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+touch "$TCC_FLAG"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP t: running as root, a read-only dir does not stop the marker"
+else
+    chmod 555 "$TCC_RUNNERS"
+    tcc_fire >/dev/null
+    chmod 700 "$TCC_RUNNERS"
+    assert_eq "t: no launch when the entry can be neither removed nor marked" "0" "$(tcc_runs)"
+fi
+tcc_out=$(tcc_fire)
+assert_eq "t: the first fire launches even when the entry cannot be removed" "1" "$(tcc_runs)"
+assert_contains "t: the failed removal is reported" "could not remove" "$tcc_out"
+assert_contains "t: the failed removal is recorded in the arm log" "could not remove" "$(cat "$ARM_RESUME_LOG_DIR/$TCC_TASK.log" 2>/dev/null)"
+tcc_out=$(tcc_fire)
+assert_rc "t: the refused re-launch exits 0" 0 "$?"
+assert_eq "t: the next day's fire does not launch again" "1" "$(tcc_runs)"
+assert_contains "t: the refused re-launch says why" "already fired" "$tcc_out"
+rm -f "$TCC_FLAG"
+: > "$CRON_STORE"
+tcc_arm
+assert_rc "t: PRECONDITION the same handover re-arms" 0 "$?"
+tcc_fire >/dev/null
+assert_eq "t: a re-arm launches again" "2" "$(tcc_runs)"
+
+DAYBIN="$TMP/daybin"; mkdir -p "$DAYBIN"
+FAKE_NOW="$TMP/fake-now"
+cat > "$DAYBIN/date" <<DATEEOF
+#!/bin/sh
+if [ "\$*" = "+%s" ] && [ -s "$FAKE_NOW" ]; then cat "$FAKE_NOW"; else exec "$(command -v date)" "\$@"; fi
+DATEEOF
+chmod +x "$DAYBIN/date"
+SLOT_AHEAD="$TMP/usage-3d.json"
+RESET_3D=$(( ($(date +%s) + 259200) / 60 * 60 ))
+python3 - "$SLOT_AHEAD" "$RESET_3D" "$ACCT" <<'PY'
+import datetime as d, json, sys
+iso = lambda t: d.datetime.fromtimestamp(t, d.timezone.utc).isoformat()
+reset = int(sys.argv[2])
+json.dump({"five_hour": {"utilization": 0.0, "resets_at": iso(reset - 259200 + 7200)},
+           "seven_day": {"utilization": 100.0, "resets_at": iso(reset)}, "account": sys.argv[3]}, open(sys.argv[1], "w"))
+PY
+day_arm() {
+    local rdir="$TMP/arm-runners-$1" ho line; shift
+    : > "$CRON_STORE"; rm -f "$TMP/claude-invoked" "$FAKE_NOW"
+    ho=$(make_handover)
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$rdir" RESUME_SLOT_CACHE="$SLOT_AHEAD" SLOT_MAX_AGE=0 \
+        env TZ=UTC0 PATH="$DAYBIN:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none bash "$ARM" --handover "$ho" "$@" >"$TMP/day-arm.out" 2>&1
+    line=$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)
+    DAY_RUNNER="$rdir/$(task_name_from_entry "$line").sh"
+    DAY_AT=$(printf '%s\n' "$line" | awk '{ print ($2 * 60 + $1) * 60 }')
+}
+day_fire() { printf '%s\n' "$1" > "$FAKE_NOW"; /bin/sh "$DAY_RUNNER" >/dev/null 2>&1; assert_rc "u: the runner exits 0 ($2)" 0 "$?"; }
+day_entries() { grep -cF '# HIMMEL-Resume-' "$CRON_STORE" || true; }
+
+day_arm ahead --time smart --long-gap --force
+assert_eq "u: PRECONDITION a start planned three days ahead is installed" "1" "$(day_entries)"
+assert_eq "u: PRECONDITION the entry holds the planned minute" "$(( RESET_3D % 86400 ))" "$DAY_AT"
+day_early() {
+    day_fire "$1" "$2"
+    assert_eq "u: no launch $2" "0" "$(tcc_runs)"
+    assert_eq "u: the entry stays $2" "1" "$(day_entries)"
+}
+day_early "$((RESET_3D - 172800))" "two days early"
+day_early "$((RESET_3D - 86400))" "one day early"
+day_early "$((RESET_3D - 82800))" "one day early across a spring change"
+day_fire "$RESET_3D" "the planned minute"
+assert_eq "u: it launches on the planned day" "1" "$(tcc_runs)"
+assert_eq "u: and the entry removes itself" "0" "$(day_entries)"
+day_arm spring --time smart --long-gap --force
+day_fire "$((RESET_3D - 3600))" "an hour early"
+assert_eq "u: a tick an hour before the planned moment launches, as across a spring change" "1" "$(tcc_runs)"
+SOON_AT=$(( ($(date +%s) + 1800) / 60 * 60 ))
+day_arm soon --time "$(printf '%02d:%02d' "$(( SOON_AT % 86400 / 3600 ))" "$(( SOON_AT % 3600 / 60 ))")"
+assert_eq "u: PRECONDITION the entry holds the minute asked for" "$(( SOON_AT % 86400 ))" "$DAY_AT"
+day_fire "$SOON_AT" "a start within the day"
+assert_eq "u: a start planned within the next day launches at its time" "1" "$(tcc_runs)"
+rm -f "$FAKE_NOW"
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

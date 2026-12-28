@@ -966,6 +966,8 @@ else
   check_timeout_2267 "/repo/scripts/ci/test-suite-concurrency.sh" "1500"
   check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
+  check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool-b.sh" "1250"
   check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
@@ -973,6 +975,8 @@ else
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-i.sh" "2700"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-k.sh" "2700"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"
@@ -1055,6 +1059,9 @@ else
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences-b.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-b.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-b.sh" "1200"
+  check_os_timeout_2267 Linux "scripts/test-adopt-sequences-c.sh" "600"
+  check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-c.sh" "1200"
+  check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-c.sh" "1200"
   check_os_timeout_2267 Linux "scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Linux "/repo/scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Darwin "scripts/test-adopt-features.sh" "2400"
@@ -1921,8 +1928,7 @@ fi
 
 ci23="$repo23/.github/workflows/ci.yml"
 dep_ln=$(grep -n 'run: bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh' "$ci23" | cut -d: -f1)
-# shellcheck disable=SC2016 # the ${{ }} is literal workflow text, not a shell expansion
-shard_ln=$(grep -n 'run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || 8 }} \.$' "$ci23" | cut -d: -f1)
+shard_ln=$(grep -nFx "      - run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }} ." "$ci23" | cut -d: -f1)
 if [ -n "$dep_ln" ] && [ -n "$shard_ln" ] && [ "$dep_ln" -lt "$shard_ln" ]; then
   pass "23f: ci.yml installs the tool deps before the shard run, and the shard run passes root ."
 else
@@ -2539,6 +2545,16 @@ hl_suite() {
     cat <<'PRE'
 ev_() { printf '%s %s %s\n' "$(date +%s.%N)" "$who" "$1" >> "$ev"; }
 wait_() { local i; for ((i = 0; i < 300; i++)); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+held_() {
+  local i
+  for ((i = 0; i < 300; i++)); do
+    if grep -rqs --exclude=.env 'WAITING: host suite lock' "$@"; then ev_ end; return 0; fi
+    sleep 0.1
+  done
+  ev_ no-WAITING-line-in-30s
+  ev_ end
+  return 1
+}
 probe_() { "$flock_" -E 75 -n "$1" "$2" true; echo $?; }
 kids_() { local c; for c in $(pgrep -P "$1"); do echo "$c"; kids_ "$c"; done; }
 fd8_() {
@@ -2570,6 +2586,7 @@ hl_ran() { hl_saw "$1" start && hl_saw "$1" end; }
 hl_probe() { "$hl_flock" -E 75 -n "$1" "$2" true; echo $?; }
 hl_dump() { printf 'ev: %s | ' "$(tr '\n' ';' < "$ev")"; tail -n 6 "$sbX"/*.out 2>/dev/null | tr '\n' ' '; }
 hl_body='ev_ start; sleep 2; ev_ end'
+hl_held='ev_ start; held_ "$sb/locks_b.out" "$sb/t" "$sb/tmproot"'
 
 if [ -z "$hl_flock" ]; then
   echo "  SKIP (no flock): Cases 40, 40a, 40b, 40d, 42-46"
@@ -2579,8 +2596,8 @@ else
     hl_second=alone
     [ "$hl_first" = normal ] || hl_second=normal
     hl_new || { fail "40: mktemp"; continue; }
-    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
-    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
+    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_held"
+    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_held"
     printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
     [ "$(hl_probe -x "$hp.rw" 2>/dev/null)" = 0 ] || fail "40: the lock is not free before the run"
     hl_run locks/a "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
@@ -2598,9 +2615,9 @@ else
   for hl_first in R W; do
     hl_new || { fail "40j: mktemp"; continue; }
     for hl_w in r1 r2; do
-      hl_suite "$sbX/two/test-$hl_w.sh" "$hl_w" 'ev_ start; : > "$sb/up.$who"; wait_ "$sb/up.r1"; wait_ "$sb/up.r2"; sleep 2; ev_ end'
+      hl_suite "$sbX/two/test-$hl_w.sh" "$hl_w" 'ev_ start; : > "$sb/up.$who"; wait_ "$sb/up.r1"; wait_ "$sb/up.r2"; held_ "$sb/locks_b.out" "$sb/t" "$sb/tmproot"'
     done
-    hl_suite "$sbX/alone/test-alone.sh" w "$hl_body"
+    hl_suite "$sbX/alone/test-alone.sh" w "$hl_held"
     printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
     if [ "$hl_first" = R ]; then
       hl_run locks/a "$sbX/two" SUITE_JOBS=2 SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
@@ -2693,6 +2710,7 @@ else
 
     : > "$ev"
     mkdir -p "$sbX/tb"
+    hl_suite "$sbX/alone/test-alone.sh" alone "${hl_marker%%sleep 2;*}"'held_ "$sb/tb"'
     hl_real copy a/scan "$sbX/alone" "$sbX/pwdb" & pid_a=$!
     hl_wait 'hl_saw alone start'
     cd "$sbX" && env -u SUITE_HOST_LOCK -u HIMMEL_SUITE_HOST_LOCK_HELD -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u SUITE_SLOTS \
@@ -3211,6 +3229,286 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
   else
     fail "46: mktemp"
   fi
+fi
+
+echo "== Cases 47-50: --print-jobs, [RED-SKIP] and [NOT-STARTED] =="
+pj_new() {
+  pj=$(mktemp -d "$SUITE_LOCK_SANDBOX/pj.XXXXXX") || { fail "$1: mktemp"; return 1; }
+  mkdir -p "$pj/tree/scripts/t" "$pj/bin" "$pj/peak" "$pj/home" || { fail "$1: mkdir"; return 1; }
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$pj/tree/scripts/"
+  cat >> "$pj/tree/scripts/lib/suite-bwrap.sh" <<'SHEOF'
+suite_bwrap_decide() { echo bwrap; }
+suite_bwrap_prepare_tmp() { [ ! -e "${PJ_NO_PREPARE:-/nonexistent}" ]; }
+suite_bwrap_argv() { SUITE_BWRAP_ARGV=(env); }
+SHEOF
+  # shellcheck disable=SC2016  # the shim body expands when it runs
+  printf '#!/usr/bin/env bash\nif [ "$*" = _NPROCESSORS_ONLN ]; then echo "$PJ_CPUS"; else exec %s "$@"; fi\n' "$(command -v getconf)" > "$pj/bin/getconf"
+  chmod +x "$pj/bin/getconf"
+}
+pj_peers() {
+  local _n
+  for _n in 1 2 3 4 5; do
+    cat > "$pj/tree/scripts/t/test-peer$_n.sh" <<SHEOF
+#!/usr/bin/env bash
+: > "$pj/peak/run.$_n"
+for _i in 1 2 3 4 5 6 7 8 9 10; do set -- "$pj/peak"/run.*; echo "\$#" >> "$pj/peak/seen"; sleep 0.2; done
+rm -f "$pj/peak/run.$_n"
+SHEOF
+  done
+}
+pj_run() {
+  (cd "$pj/tree" && env -u SUITE_JOBS -u SUITE_SANDBOX -u SUITE_PARALLEL_DENY -u SUITE_LOCK_WAIT -u SUITE_TIMEOUT -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME \
+    HOME="$pj/home" PATH="$pj/bin:$PATH" PJ_CPUS="${pj_cpus:-4}" HIMMEL_SUITE_SEMAPHORE_DIR="$pj/sem" SUITE_SLOTS=1 "$@")
+}
+pj_runner=scripts/ci/run-shell-tests.sh
+
+if pj_new 47; then
+  pj_peers
+  pj_case() {
+    local _label="$1" _want="$2" _said _rc _peak _run
+    shift 2
+    _said=$(pj_run "$@" bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); _rc=$?
+    rm -f "$pj/peak/seen"
+    pj_run "$@" bash "$pj_runner" scripts/t > "$pj/out" 2>&1; _run=$?
+    _peak=$(sort -n "$pj/peak/seen" 2>/dev/null | tail -n 1)
+    if [ "$_rc/$_run" = 0/0 ] && [ "$_said" = "$_want" ] && [ "$_peak" = "$_want" ]; then
+      pass "47: --print-jobs says $_want and a real run peaks at $_want ($_label)"
+    else
+      fail "47: $_label: want $_want, said '$_said' (rc=$_rc), peak '$_peak' (rc=$_run); out: $(tail -n 5 "$pj/out")"
+    fi
+  }
+  pj_cpus=4 pj_case "4 CPUs" 1 env
+  pj_cpus=8 pj_case "8 CPUs" 2 env
+  pj_cpus=16 pj_case "16 CPUs" 4 env
+  pj_cpus=4 pj_case "SUITE_JOBS=3" 3 env SUITE_JOBS=3
+  rm -f "$pj/tree/scripts/ci/parallel-deny.txt"
+  pj_cpus=4 pj_case "SUITE_JOBS=3 without the deny list" 1 env SUITE_JOBS=3
+  rm -rf "$pj"
+fi
+
+if pj_new 48; then
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$pj/tree/scripts/t/test-one.sh"
+  mkdir -p "$pj/scan.lock" "$pj/sem/slot-1"
+  printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "${HOSTNAME:-$(hostname)}" "$(date +%s)" > "$pj/scan.lock/owner"
+  printf 'pid=%s\nidentity=\nlabel=held\nstarted=%s\n' "$$" "$(date +%s)" > "$pj/sem/slot-1/owner"
+  pj_run SUITE_LOCK_DIR="$pj/scan.lock" bash "$pj_runner" scripts/t > "$pj/out" 2>&1; pj_scan_rc=$?
+  pj_run HIMMEL_SUITE_SLOTS=1 bash "$pj_runner" scripts/t >> "$pj/out" 2>&1; pj_slot_rc=$?
+  pj_said=$(pj_run SUITE_LOCK_DIR="$pj/scan.lock" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=2 bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); pj_rc=$?
+  if [ "$pj_scan_rc/$pj_slot_rc" = 2/75 ] && [ "$pj_rc/$pj_said" = 0/1 ]; then
+    pass "48: --print-jobs answers while the scan lock and every slot are held"
+  else
+    fail "48: control rc=$pj_scan_rc/$pj_slot_rc (want 2/75), --print-jobs rc=$pj_rc said '$pj_said'; out: $(tail -n 8 "$pj/out")"
+  fi
+  rm -rf "$pj"
+fi
+
+if pj_new 49; then
+  printf '#!/usr/bin/env bash\n[ -e %q ] || { : > %q; echo "SKIP x"; }\nexit 7\n' "$pj/once" "$pj/once" > "$pj/tree/scripts/t/test-skipred.sh"
+  printf '#!/usr/bin/env bash\nexit 7\n' > "$pj/tree/scripts/t/test-plainred.sh"
+  out49=$(pj_run bash "$pj_runner" scripts/t 2>&1); rc49=$?
+  if [ "$rc49" -eq 1 ] && [ "$(grep -c '^\[FAIL\] scripts/t/test-skipred.sh (rc=7' <<< "$out49")" = 1 ] \
+     && [ "$(grep '^\[RED-SKIP\]' <<< "$out49")" = '[RED-SKIP] scripts/t/test-skipred.sh' ]; then
+    pass "49: a red whose first attempt alone printed SKIP gets one [RED-SKIP] line, a plain red gets none"
+  else
+    fail "49: rc=$rc49 out: $out49"
+  fi
+  rm -rf "$pj"
+fi
+
+if pj_new 50; then
+  printf '#!/usr/bin/env bash\n: > %q\nexit 1\n' "$pj/started" > "$pj/tree/scripts/t/test-one.sh"
+  : > "$pj/no-prepare"
+  out50=$(pj_run PJ_NO_PREPARE="$pj/no-prepare" bash "$pj_runner" scripts/t 2>&1); rc50=$?
+  pj_started=no; [ ! -e "$pj/started" ] || pj_started=yes
+  out50b=$(pj_run bash "$pj_runner" scripts/t 2>&1); rc50b=$?
+  if [ "$rc50/$pj_started" = 1/no ] && [ "$(grep -cxF '[NOT-STARTED] scripts/t/test-one.sh' <<< "$out50")" = 2 ]; then
+    pass "50a: a suite whose sandbox cannot be prepared prints [NOT-STARTED] for each attempt and never starts"
+  else
+    fail "50a: rc=$rc50 started=$pj_started out: $out50"
+  fi
+  if [ "$rc50b" -eq 1 ] && [ -e "$pj/started" ] && ! grepq "$out50b" -F '[NOT-STARTED]'; then
+    pass "50b: a suite that really exits 1 prints no [NOT-STARTED]"
+  else
+    fail "50b: rc=$rc50b out: $out50b"
+  fi
+  rm -rf "$pj"
+fi
+
+echo "== Cases 51-52: SUITE_TIER_MODE=flow =="
+if pj_new 51; then
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/flow-ran" > "$pj/tree/scripts/t/test-flow.sh"
+  printf '#!/usr/bin/env bash\n: > %q\n' "$pj/pr-ran" > "$pj/tree/scripts/t/test-pr.sh"
+  printf 'scripts/t/test-flow.sh\tflow\tflow:x\n' > "$pj/tiers.tsv"
+  out51=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" scripts/t 2>&1); rc51=$?
+  if [ "$rc51" -eq 0 ] && [ -e "$pj/flow-ran" ] && [ ! -e "$pj/pr-ran" ]; then
+    pass "51: flow mode runs the flow suite and skips the pr suite"
+  else
+    fail "51: rc=$rc51 out: $out51"
+  fi
+  out51b=$(pj_run SUITE_TIER_MODE=flow SUITE_TIERS_TSV="$pj/no-such-tiers" bash "$pj_runner" scripts/t 2>&1); rc51b=$?
+  if [ "$rc51b" -eq 2 ] && grepq "$out51b" 'could not read'; then
+    pass "51b: flow mode with an unreadable tier file is refused, not green on nothing"
+  else
+    fail "51b: rc=$rc51b out: $out51b"
+  fi
+  for m51 in all pr impacted daily; do
+    out52=$(pj_run SUITE_TIER_MODE="$m51" SUITE_TIERS_TSV="$pj/tiers.tsv" bash "$pj_runner" --list scripts/t 2>&1); rc52=$?
+    n52=$(grep -c '^\[RUN \] scripts/t/test-' <<< "$out52")
+    want52=2; [ "$m51" != daily ] || want52=0
+    if [ "$rc52" -eq 0 ] && [ "$n52" -eq "$want52" ]; then
+      pass "52: mode $m51 treats a flow suite like a pr suite ($n52 of 2 listed to run)"
+    else
+      fail "52: mode $m51: rc=$rc52, $n52 listed to run, want $want52; out: $out52"
+    fi
+  done
+  rm -rf "$pj"
+fi
+
+path_without() {
+  local farm="$1" dir
+  mkdir -p "$farm" || return 1
+  local IFS=:
+  for dir in $PATH; do
+    case "$dir" in /*) ln -s "$dir"/* "$farm/" 2>/dev/null ;; esac
+  done
+  rm -f "${farm:?}/$2"
+}
+
+echo "== Cases 53-54: the flow suites never pass without their tools, and the flow suite is always listed =="
+if pj_new 53; then
+  src53=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
+  for t53 in pre-commit git; do
+    path_without "$pj/no-$t53" "$t53" || fail "53: could not build the PATH without $t53"
+    for s53 in scripts/testing/test-flow-commit-push.sh scripts/hooks/test-check-commit-msg-precommit.sh scripts/hooks/test-fork-precommit-core.sh; do
+      out53=$(cd "$src53" && env HOME="$pj/home" PATH="$pj/no-$t53" bash "$s53" 2>&1); rc53=$?
+      if [ "$rc53" -ne 0 ] && grep -qE "(missing tool: $t53|FAIL: $t53 not installed)" <<< "$out53"; then
+        pass "53: $s53 without $t53 exits $rc53 and names it"
+      else
+        fail "53: $s53 without $t53: rc=$rc53 out: $out53"
+      fi
+    done
+  done
+
+  mkdir -p "$pj/tree/scripts/cr" "$pj/tree/scripts/testing" "$pj/tree/docs"
+  cp "$src53/scripts/cr/impacted-suites.sh" "$src53/scripts/cr/anchor-handoff.sh" "$pj/tree/scripts/cr/"
+  cp "$src53/scripts/testing/test-flow-commit-push.sh" "$pj/tree/scripts/testing/"
+  printf '# doc\n' > "$pj/tree/docs/note.md"
+  { git -C "$pj/tree" init -q && git -C "$pj/tree" config user.email t@e && git -C "$pj/tree" config user.name t &&
+    git -C "$pj/tree" add -A && git -C "$pj/tree" commit -q -m "chore: base"; } || fail "54: fixture repository"
+  printf 'more\n' >> "$pj/tree/docs/note.md"
+  git -C "$pj/tree" commit -q -am "docs: note" || fail "54: fixture docs commit"
+  out54=$(pj_run env PATH="$pj/no-pre-commit" bash "$pj_runner" --list --impacted HEAD~1..HEAD scripts 2>&1); rc54=$?
+  if [ "$rc54" -eq 0 ] && grep -qE '^\[RUN \] scripts/testing/test-flow-commit-push\.sh' <<< "$out54"; then
+    pass "54: a docs-only selection on a host without pre-commit still lists the flow suite to run"
+  else
+    fail "54: rc=$rc54 out: $out54"
+  fi
+  rm -rf "$pj"
+fi
+
+echo "== Case 55: a stopped run leaves no suite behind =="
+if [ -r "/proc/$$/winpid" ]; then
+  echo "  SKIP  55: the runner does not stop a suite tree on Git Bash, whose ps has no -o"
+else
+st_wait() { local _i; for ((_i = 0; _i < 150; _i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+st_alive() { local _s; _s=$(ps -o stat= -p "$1" 2>/dev/null) || return 1; case "$_s" in ''|*Z*) return 1 ;; esac; }
+st_gone() { local _f; for _f in "$pj"/pid.*; do ! st_alive "$(cat "$_f")" || return 1; done; }
+st_case() {
+  local _jobs="$1" _sig="$2" _want="$3" _child="$4" _rc=not-ready _pid _run _f _foreign _live=""
+  pj_new "55 $_jobs/$_sig" || return
+  cat > "$pj/tree/scripts/t/test-long.sh" <<SHEOF
+#!/usr/bin/env bash
+echo \$\$ > "$pj/pid.test"
+sleep 600 & echo \$! > "$pj/pid.group"
+if [ "$_child" = own ]; then set -m; sleep 600 & echo \$! > "$pj/pid.own"; set +m; fi
+if [ "$_child" = stubborn ]; then
+  bash -c 'trap "" TERM; echo \$\$ > "\$0"; exec sleep 600' "$pj/pid.stubborn" &
+  while [ ! -s "$pj/pid.stubborn" ]; do sleep 0.1; done
+fi
+: > "$pj/ready"
+wait
+SHEOF
+  bash -c 'exec -a "$0" sleep 600' "$pj/tree/scripts/t/test-long.sh" &
+  _foreign=$!
+  set -m
+  # shellcheck disable=SC2016  # expands in the runner's own shell
+  pj_run SUITE_JOBS="$_jobs" SUITE_TIMEOUT="$st_cap" SUITE_LOCK_DIR="$pj/lock" bash -c 'echo $$ > "$0"; exec bash "$@"' "$pj/runner.pid" "$pj_runner" scripts/t > "$pj/out" 2>&1 &
+  _pid=$!
+  set +m
+  if st_wait '[ -e "$pj/ready" ]'; then
+    _run=$(cat "$pj/runner.pid")
+    if [ "$_sig" = none ]; then
+      kill "$(cat "$pj/pid.group")" 2>/dev/null
+    else
+      kill -s "$_sig" "$_run" 2>/dev/null
+      [ "$_child" != stubborn ] || { sleep 0.5; kill -s "$_sig" "$_run" 2>/dev/null; }
+    fi
+    st_wait '! st_alive "$_run"' || kill -KILL "$_run" 2>/dev/null
+    wait "$_pid" 2>/dev/null; _rc=$?
+    st_wait 'st_gone' || for _f in "$pj"/pid.*; do
+      ! st_alive "$(cat "$_f")" || _live="$_live ${_f##*.}"
+    done
+  else
+    [ ! -s "$pj/runner.pid" ] || kill -TERM "$(cat "$pj/runner.pid")" 2>/dev/null
+    st_wait '! st_alive "$_pid"' || kill -KILL "$_pid" 2>/dev/null
+    wait "$_pid" 2>/dev/null
+  fi
+  ! pgrep -f -x "sleep $st_cap" >/dev/null || _live="$_live watchdog"
+  if [ "$_rc" = "$_want" ] && [ -z "$_live" ] && [ ! -e "$pj/lock" ] && st_alive "$_foreign" \
+    && [ -z "$(find "$pj/sem" -name 'slot-*' 2>/dev/null)" ]; then
+    pass "55: jobs=$_jobs signal=$_sig -> rc $_want, nothing of the suite lives, lock and slot free, foreign process alive"
+  else
+    fail "55: jobs=$_jobs signal=$_sig rc=$_rc (want $_want) live:$_live sem=$(find "$pj/sem" 2>/dev/null | tr '\n' ' ') out: $(tail -n 8 "$pj/out")"
+  fi
+  for _f in "$pj"/pid.*; do [ ! -e "$_f" ] || kill -KILL "$(cat "$_f")" 2>/dev/null; done
+  kill -KILL "$_foreign" 2>/dev/null
+  for _f in $(ps -e -o pid=,command= | awk -v c="$st_cap" '$2 == "sleep" && $3 == c { print $1 }'); do kill "$_f" 2>/dev/null; done
+  rm -rf "$pj"
+}
+st_cap=$((100000 + $$))
+st_int=130
+# shellcheck disable=SC2016  # expands in the runner's bash
+[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] || st_int=129
+st_case 1 TERM 143 own
+st_case 1 INT "$st_int" own
+st_case 1 HUP 129 own
+st_case 1 none 0 group
+st_case 1 TERM 143 stubborn
+st_case 2 TERM 143 group
+st_reuse=$(
+  # shellcheck source=../lib/proc-tree.sh
+  # shellcheck disable=SC1091
+  . "$RST_FIXTURE_DIR/../lib/proc-tree.sh"
+  eval "$(sed -n '/^_suite_ours() {/,/^trap /{/^trap /!p;}' "$RUNNER")"
+  set -m
+  sleep 600 & _p=$!
+  set +m
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an earlier process' watch_pid=$_p watch_ident='posix:an earlier process'
+  _suite_stop
+  st_alive "$_p" && printf 'kept '
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_ident=$(proc_tree_process_identity "$_p") watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$_p"' && printf 'stopped'
+  kill "$_p" 2>/dev/null
+  _f=$(mktemp "$SUITE_LOCK_SANDBOX/orphan.XXXXXX") || exit 1
+  set -m
+  bash -c 'sleep 600 >/dev/null 2>&1 & echo $! > "$0"' "$_f" & _p=$!
+  set +m
+  wait "$_p"
+  # shellcheck disable=SC2034  # read by the functions just evaluated
+  suite_pid=$_p suite_ident='posix:an exited suite' watch_pid=''
+  _suite_stop
+  st_wait '! st_alive "$(cat "$_f")"' && printf ' orphan'
+  kill "$(cat "$_f")" 2>/dev/null
+  rm -f "$_f"
+)
+if [ "$st_reuse" = 'kept stopped orphan' ]; then
+  pass "55: a reused number is left alone, the recorded process and an exited suite's child are stopped"
+else
+  fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
+fi
 fi
 
 rst_tally

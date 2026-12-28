@@ -20,6 +20,8 @@ WORKER-FAILURES ROW (v 1) -- closed-list categories, plus on a denied row one re
   count, identical_retry, recovered, first_ts, last_ts
   tool_call_ids  at most five tool-call ids
   final_red   suite rows only
+  stopped     denied rows of the main agent only, optional: true when at least one of the refused calls was never
+              followed by a successful call with the same aim in that session
   refusal_line  denied rows only, optional: the guard's already-redacted first refusal line from the
               hook-chain log (the first refused call that has one), at most 240 code points on one line,
               or null when none was recorded; older rows lack the key
@@ -65,7 +67,8 @@ is not read again for it; a salus-rooted or cwd-less one gets no such file and i
 and "budget spent" checks come before any read: a spent budget defers a session without opening its journal (a
 --refresh of a session already recorded ok is not budgeted and reads as before).
 
-OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal, refused row, or a
+OUTCOME. backfill prints settled= (sessions with an ok digest), failed= (unreadable journal (one deleted since
+the listing is skipped, not counted), refused row, or a
 digest that came back inconclusive: no bun, crash, timeout, bad JSON) and live=/deferred=. It exits 1 when failed
 is above zero, else 3 when the budget deferred any session, else 0. A failed digest never writes an ok marker, so
 the next run digests that session again. A partial digest is neither settled nor failed.
@@ -175,7 +178,7 @@ def validate(row):
     """List of problems; empty = a valid v1 worker-failures row."""
     if not isinstance(row, dict):
         return ["row is not an object"]
-    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause"})
+    extra = sorted(set(row) - set(KEYS) - {"final_red", "refusal_line", "meta", "cause", "stopped"})
     p = ["unknown key %s" % k for k in extra] + ["missing %s" % k for k in KEYS if k not in row]
     if p:
         return p
@@ -227,6 +230,8 @@ def validate(row):
         p.append("tool_call_ids must be at most five ids")
     if "final_red" in row and (row["failure"] != "suite" or not isinstance(row["final_red"], bool)):
         p.append("final_red is a boolean on suite rows only")
+    if "stopped" in row and (row["failure"] != "denied" or not isinstance(row["stopped"], bool)):
+        p.append("stopped is a boolean on denied rows only")
     if "cause" in row and row["cause"] != "cgroup-oom":
         p.append("cause is cgroup-oom when present")
     if "refusal_line" in row:
@@ -556,6 +561,8 @@ def build_rows(digest, who):
              "tool_call_ids": f.get("tool_call_ids")}
         if "final_red" in f:
             r["final_red"] = f["final_red"]
+        if "stopped" in f:
+            r["stopped"] = f["stopped"]
         if "refusal_line" in f:
             r["refusal_line"] = f["refusal_line"]
         first, last = r["first_ts"], r["last_ts"]
@@ -1012,9 +1019,19 @@ def _backfill(a):
         if isinstance(ts, (int, float)):
             covered = ts if covered is None else max(covered, ts)
 
-    def fresh_digest(path, sid):
-        upto = journal_last_ts(path)
+    def fresh_digest(path, sid, upto):
         return dict(run_digest(path, sid, a.denials_ledger), covered_ts=upto)
+
+    def gone(path, digest):
+        if digest.get("status") != "inconclusive":
+            return False
+        try:
+            os.stat(path)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            pass
+        return False
 
     def spent():
         return stop_at is not None and time.monotonic() > stop_at
@@ -1045,6 +1062,8 @@ def _backfill(a):
                 if not salus_rooted(head[2], roots):
                     _save_head(cache, key, head)
             title, ts, cwd = head
+        except FileNotFoundError:
+            continue
         except OSError as err:
             failed += 1
             print("backfill: %s unreadable: %s" % (session, err.strerror), file=sys.stderr)
@@ -1067,7 +1086,18 @@ def _backfill(a):
         if not done_ok and spent():
             deferred += 1
             continue
-        if not done_ok and journal_last_ts(j) > live_cut:
+        refreshing = done_ok and getattr(a, "refresh", False)
+        last = None
+        if not done_ok or refreshing:
+            try:
+                last = journal_last_ts(j)
+            except FileNotFoundError:
+                continue
+            except OSError as err:
+                failed += 1
+                print("backfill: %s unreadable: %s" % (session, err.strerror), file=sys.stderr)
+                continue
+        if not done_ok and last > live_cut:
             live += 1
             continue
         if not done_ok and spent():
@@ -1075,15 +1105,17 @@ def _backfill(a):
             continue
         health = saved.get("tool_health") if done_ok else None
         no_profile = isinstance(health, list) and bool(health) and not any(isinstance(r, dict) and r.get("profile") not in (None, "unknown") for r in health)
-        if done_ok and getattr(a, "refresh", False):
-            if journal_last_ts(j) > live_cut:
+        if refreshing:
+            if last > live_cut:
                 live += 1
                 continue
             who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                    "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                    "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
             try:
-                digest = fresh_digest(j, session)
+                digest = fresh_digest(j, session, last)
+                if gone(j, digest):
+                    continue
                 word = refresh(digest, who, a.failures_ledger, a.eval_ledger, index)
             except ValueError as err:
                 failed += 1
@@ -1102,8 +1134,16 @@ def _backfill(a):
         who = {"leg": m.group(2) if m else None, "ticket": m.group(1) if m else None, "console": None, "pr": None,
                "doc": None, "lane": None, "state_dir": a.state_dir, "backfill": True,
                "launch_name": title if title and LAUNCH_NAME.match(title) else None, "kind": session_kind(title)}
+        if done_ok:
+            stamp = dict(who, session=session)
+            if launch_profile(stamp) is None and launch_lane(saved, stamp) == "unknown":
+                done += 1
+                settle(saved)
+                continue
         try:
-            digest = saved if done_ok else fresh_digest(j, session)
+            digest = saved if done_ok else fresh_digest(j, session, last)
+            if not done_ok and gone(j, digest):
+                continue
             f, e = record(digest, who, a.failures_ledger, a.eval_ledger)
         except ValueError as err:
             failed += 1

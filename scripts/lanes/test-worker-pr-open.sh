@@ -47,6 +47,7 @@ unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_DOC HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMM
 
 BARE="$TMP_ROOT/origin.git"
 git init -q --bare "$BARE"
+git -C "$BARE" symbolic-ref HEAD refs/heads/main
 REPO="$TMP_ROOT/repo"
 git init -q -b main "$REPO" 2>/dev/null || { git init -q "$REPO"; git -C "$REPO" checkout -q -b main; }
 git -C "$REPO" config user.email t@t.t
@@ -283,6 +284,17 @@ inv_args=("$TITLE_FILE" "$BODY_FILE")
 assert_eq "the utility invocation is exactly two args" "2" "${#inv_args[@]}"
 invocation_line="bash $SUT $TITLE_FILE $BODY_FILE"
 not_contains "the utility invocation line carries no body text" "$invocation_line" "$BODY_MARKER"
+
+echo "TEST: create path prints row.sh ready hint on stderr while keeping stdout unchanged"
+: > "$ARGV_LOG"
+unset STUB_OPEN_PR 2>/dev/null || true
+out_rr=$(run_sut "$TITLE_FILE" "$BODY_FILE" 2>"$TMP_ROOT/rr.err"); rc_rr=$?
+err_rr=$(cat "$TMP_ROOT/rr.err")
+assert_eq "row-ready hint: create exits 0" "0" "$rc_rr"
+assert_eq "row-ready hint: stdout is byte-for-byte unchanged" \
+    "PR 9 https://github.com/owner/repo/pull/9 $HEAD_SHA" "$out_rr"
+contains "row-ready hint: stderr names row.sh ready 9" "$err_rr" "row.sh ready 9"
+contains "row-ready hint: stderr names exit 9 fallback" "$err_rr" "at exit 9 send READY as a message"
 
 echo "TEST: update path (existing open PR)"
 : > "$ARGV_LOG"
@@ -643,6 +655,56 @@ STUB_OPEN_PR=42 REVIEW_ROW=0 run_sut "$TITLE_FILE" "$BODY_FILE" >/dev/null 2>&1;
 assert_eq "update path without a record still exits 0" "0" "$rc_r4"
 contains "update path edits the PR" "$(cat "$ARGV_LOG")" "pr edit 42"
 
+echo "TEST: in a repo whose opens need a certificate, an update gets the body check the certificate holds"
+BR_BODY="$TMP_ROOT/body-rules.txt"
+BR_RED='RED → GREEN: the new row failed before the change and passes after it'
+BR_REF="$REPO/.git/refs/remotes/origin/main"
+BR_MAIN=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
+BR_BLOB=$(echo certified | git -C "$REPO" hash-object -w --stdin) || exit 1
+BR_TREE=$(export GIT_INDEX_FILE="$TMP_ROOT/br-index"
+    git -C "$REPO" read-tree "$BR_MAIN" &&
+        git -C "$REPO" update-index --add --cacheinfo "100644,$BR_BLOB,scripts/cr/pr-check-prepublish.sh" &&
+        git -C "$REPO" write-tree) || exit 1
+BR_CERTIFIED=$(git -C "$REPO" commit-tree -p "$BR_MAIN" -m certified "$BR_TREE") || exit 1
+git -C "$REPO" update-ref refs/remotes/origin/main "$BR_CERTIFIED" || exit 1
+body_update() {
+    printf '%s## Ticket coverage\n%s\n\n%s\n' "$SUMMARY" "$1" "$2" > "$BR_BODY" || exit 1
+    : > "$ARGV_LOG"
+    err_br=$(STUB_OPEN_PR=42 run_sut "$TITLE_FILE" "$BR_BODY" 2>&1 >/dev/null); rc_br=$?
+}
+body_refused() {
+    assert_eq "$1: the update is refused (rc=1)" "1" "$rc_br"
+    contains "$1: the refusal names the fault" "$err_br" "$2"
+    contains "$1: the refusal lists the rules" "$err_br" "Remaining: is a line of its own"
+    not_contains "$1: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
+}
+body_update '- the ask: done' "$BR_RED"
+assert_eq "a sound body: the update succeeds" "0" "$rc_br"
+contains "a sound body: the PR is edited" "$(cat "$ARGV_LOG")" "pr edit 42"
+body_update $'- the ask: done\n- the other ask' "$BR_RED"
+body_refused "no marker" "Invalid Ticket coverage line: - the other ask"
+body_update $'- the ask: done\n- Remaining: the live proof' "$BR_RED"
+body_refused "bulleted Remaining" "Invalid Ticket coverage line: - Remaining: the live proof"
+body_update $'- the ask: done\n- the live proof: owed → chief by 2099-01-01' "$BR_RED"
+body_refused "owed in the list" "Invalid Ticket coverage line: - the live proof: owed → chief by 2099-01-01"
+body_update '- the ask: done' ''
+body_refused "no RED line" "Code changes need nonempty RED -> GREEN proof"
+BR_ANCHOR="$HIMMEL_REPO"
+for BR_VALUE in "" "$TMP_ROOT"; do
+    if [ -n "$BR_VALUE" ]; then export HIMMEL_REPO="$BR_VALUE"; BR_NAME="HIMMEL_REPO without the check"; else unset HIMMEL_REPO; BR_NAME="HIMMEL_REPO unset"; fi
+    body_update '- the ask: done' "$BR_RED"
+    assert_eq "$BR_NAME, a sound body: the update succeeds" "0" "$rc_br"
+    body_update '- the other ask' "$BR_RED"
+    body_refused "$BR_NAME, no marker" "Invalid Ticket coverage line: - the other ask"
+done
+export HIMMEL_REPO="$BR_ANCHOR"
+echo broken > "$BR_REF"
+body_update '- the ask: done' "$BR_RED"
+assert_eq "an unanswered question about the repo refuses the update" "1" "$rc_br"
+contains "an unanswered question about the repo: the refusal says so" "$err_br" "cannot tell whether this repo certifies PR bodies (exit 2)"
+not_contains "an unanswered question about the repo: the PR is not edited" "$(cat "$ARGV_LOG")" "pr edit"
+echo "$BR_MAIN" > "$BR_REF"
+
 echo "TEST: an open on a registered adopter repo needs no /pr-check record; any other repo still does"
 : > "$ARGV_LOG"
 reset_ledger
@@ -872,6 +934,7 @@ chmod +x "$TMP_ROOT/bin/gh-fail"
 H_BARE="$TMP_ROOT/h-origin.git"
 H_REPO="$TMP_ROOT/h-repo"
 git init -q --bare "$H_BARE"
+git -C "$H_BARE" symbolic-ref HEAD refs/heads/main
 git init -q -b main "$H_REPO" 2>/dev/null || { git init -q "$H_REPO"; git -C "$H_REPO" checkout -q -b main; }
 git -C "$H_REPO" config user.email t@t.t
 git -C "$H_REPO" config user.name test
@@ -1306,6 +1369,205 @@ env -u T3_DELEGATED_CHILD -u T3_PARENT_THREAD_ID -u HIMMEL_CHIEF_THREAD_ID \
 assert_eq "invalid chief thread exits 2" "2" "$rc_bad"
 bash "$SUT" "$TMP_ROOT/nr-title" "$TMP_ROOT/nr-body" --chief-thread >/dev/null 2>&1; rc_arg=$?
 assert_eq "--chief-thread without a value is a usage error" "1" "$rc_arg"
+
+echo "TEST: core: the open refuses a core change with no signed spec"
+CB="$TMP_ROOT/c-origin.git"
+C="$TMP_ROOT/c-repo"
+CH="$TMP_ROOT/c-himmel"
+CLOG="$TMP_ROOT/c-jira.log"
+CM="$HOME/.himmel/state/jira-mirror/ACME"
+mkdir -p "$CH/scripts/jira/dist" "$CH/scripts/cr" "$CM"
+cp "$HERE/../tests/core-spec-cli-stub.js" "$CH/scripts/jira/dist/index.js"
+# shellcheck disable=SC2016
+echo 'case "$1" in active|verify) exit 0 ;; esac' >"$CH/scripts/cr/pr-check-prepublish.sh"
+git init -q --bare "$CB"
+git -C "$CB" symbolic-ref HEAD refs/heads/main
+git init -q "$C"
+git -C "$C" checkout -q -b main 2>/dev/null || true
+git -C "$C" config user.email t@t.t
+git -C "$C" config user.name test
+git -C "$C" remote add origin "$CB"
+cput() { mkdir -p "$C/$(dirname "$1")"; echo "$2" >> "$C/$1"; git -C "$C" add -A; git -C "$C" commit -qm "c $1"; }
+mkdir -p "$C/scripts/ci"
+printf '^core/\n' > "$C/scripts/ci/core-paths.txt"
+cput core/loop.sh base
+cput core/doomed.sh base
+git -C "$C" push -q origin main
+git -C "$C" checkout -q -b stack
+cput core/parent.sh parent
+git -C "$C" push -q origin stack
+git -C "$C" checkout -q -b feat/acme-3031-child
+cput note.txt child
+git -C "$C" push -q -u origin feat/acme-3031-child
+git -C "$C" checkout -q -b feat/acme-3031-core main
+cput core/loop.sh change
+git -C "$C" push -q -u origin feat/acme-3031-core
+git -C "$C" checkout -q -b feat/acme-3031-plain main
+cput note.txt plain
+git -C "$C" push -q -u origin feat/acme-3031-plain
+
+cstate() { printf '%s\n' "$1" > "$CM/ACME-3031.gate"; }
+copen() {
+    : > "$ARGV_LOG"
+    : > "$CLOG"
+    printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$C" rev-parse HEAD)" > "$C/.git/cr-critic-scores.jsonl"
+    c_out=$(cd "$C" && FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$(git rev-parse HEAD)" \
+        JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="${C_ANCHOR:-$CH}" LOG="$CLOG" \
+        bash "${C_SUT:-$SUT}" "$TITLE_FILE" "$BODY_FILE" "$@" 2>&1)
+    c_rc=$?
+}
+copens() {
+    assert_eq "$1 (rc=0)" "0" "$c_rc"
+    contains "$1: pr create ran" "$(cat "$ARGV_LOG")" "pr create"
+}
+crefused() {
+    assert_eq "$1 (rc=1)" "1" "$c_rc"
+    not_contains "$1: no pr create" "$(cat "$ARGV_LOG")" "pr create"
+}
+
+git -C "$C" checkout -q feat/acme-3031-core
+cstate OK; copen
+copens "core: SPEC ok opens"
+cstate SPEC-STALE; copen
+crefused "core: a spec that went stale after check refuses the open"
+contains "core: stale: names the line" "$c_out" "core spec gate: FAIL ACME-3031 core/loop.sh has no signed spec (SPEC-STALE)"
+contains "core: stale: names spec-check" "$c_out" "release spec-check --mirror $CM ACME-3031"
+contains "core: stale: supersedes the record" "$c_out" "--supersedes"
+cstate NO-SPEC; copen
+crefused "core: NO-SPEC refuses the open"
+contains "core: NO-SPEC: names the line" "$c_out" "core spec gate: FAIL ACME-3031 core/loop.sh has no signed spec (NO-SPEC)"
+contains "core: NO-SPEC: who must sign" "$c_out" "release signer-check --mirror $CM"
+contains "core: NO-SPEC: the chief's form" "$c_out" "--decision <n> --verbatim-file"
+contains "core: NO-SPEC: the operator's form" "$c_out" '--decision <n> --signer operator --words'
+not_contains "core: NO-SPEC: no review-only route" "$c_out" "spec-review <release>"
+
+cstate BYPASS-NEEDS-SPEC; copen
+crefused "core: BYPASS-NEEDS-SPEC refuses"
+contains "core: BYPASS-NEEDS-SPEC: the review route" "$c_out" "release sign-check --route spec-review"
+contains "core: BYPASS-NEEDS-SPEC: the record" "$c_out" "release operator spec-review <release>"
+for answer in BYPASS-OPERATOR SPEC-NEEDS-OPERATOR; do
+    cstate "$answer"; copen
+    crefused "core: $answer refuses"
+    contains "core: $answer: supersedes the spec's ID" "$c_out" "--signer operator --words \"<words that name every key>\" --supersedes O-1"
+    not_contains "core: $answer: no review route" "$c_out" "spec-review"
+    not_contains "core: $answer: no chief form" "$c_out" "--verbatim-file"
+done
+for answer in BYPASS-SIGNER SPEC-SIGNER-UNKNOWN; do
+    cstate "$answer"; copen
+    crefused "core: $answer refuses"
+    contains "core: $answer: signer-check" "$c_out" "release signer-check --mirror $CM ACME-3031"
+    not_contains "core: $answer: no signing command" "$c_out" "release operator"
+done
+cstate UNKNOWN; copen
+crefused "core: UNKNOWN refuses"
+contains "core: UNKNOWN: names the mirror command" "$c_out" "jira mirror --root $CM"
+not_contains "core: UNKNOWN: no signing command" "$c_out" "release operator"
+cstate OK
+CORE_FAULT=wrong-key; export CORE_FAULT; copen
+crefused "core: another key's answer refuses"
+contains "core: another key's answer: the cause" "$c_out" "answered: NOT-CORE ZZZ-9"
+CORE_FAULT=ok-nonzero; copen
+crefused "core: SPEC ok with a nonzero exit refuses"
+contains "core: SPEC ok nonzero: the cause" "$c_out" "exited 1: SPEC ok"
+unset CORE_FAULT
+mv "$CH/scripts/jira/dist/index.js" "$TMP_ROOT/c-cli.js"; copen
+crefused "core: a missing CLI refuses"
+contains "core: missing CLI: names the file" "$c_out" "no jira CLI at $CH/scripts/jira/dist/index.js"
+contains "core: missing CLI: names the build" "$c_out" "npm run build"
+mv "$TMP_ROOT/c-cli.js" "$CH/scripts/jira/dist/index.js"
+cp -R "$HERE/.." "$TMP_ROOT/c-tree"
+C_SUT="$TMP_ROOT/c-tree/lanes/worker-pr-open.sh"
+printf 'core_spec_lines() { echo "FAIL one-reader-mark"; }\n' >> "$TMP_ROOT/c-tree/lib/core-spec-gate.sh"
+copen
+crefused "core: one reader"
+contains "core: one reader: the mark" "$c_out" "core spec gate: FAIL one-reader-mark"
+rm "$TMP_ROOT/c-tree/lib/core-spec-gate.sh"; copen
+crefused "core: a missing library refuses"
+contains "core: missing library: the cause" "$c_out" "cannot load"
+unset C_SUT
+
+cstate NO-SPEC
+: > "$ARGV_LOG"
+STUB_OPEN_PR=42; export STUB_OPEN_PR; copen
+unset STUB_OPEN_PR
+assert_eq "core: an open PR's body update is not gated" "0" "$c_rc"
+assert_eq "core: the update asks no core question" "" "$(cat "$CLOG")"
+
+git -C "$C" checkout -q feat/acme-3031-plain
+copen
+copens "core: NOT-CORE opens"
+git -C "$C" checkout -q feat/acme-3031-core
+cstate BYPASS; copen
+copens "core: BYPASS opens"
+cstate 'NO-SPEC label'
+git -C "$C" checkout -q feat/acme-3031-plain
+copen
+crefused "core: a ticket that is core by label only is refused"
+
+git -C "$C" checkout -q feat/acme-3031-child
+cstate NO-SPEC
+copen --base stack
+copens "core: the PR base decides"
+contains "core: the PR base decides: only the child's path" "$(cat "$CLOG")" "--paths note.txt "
+copen
+crefused "core: the same branch against the default base is refused"
+
+C2="$TMP_ROOT/c-other"
+git clone -q "$CB" "$C2"
+git -C "$C2" config user.email t@t.t
+git -C "$C2" config user.name test
+git -C "$C2" checkout -q stack
+git -C "$C2" reset -q --hard origin/main
+git -C "$C2" push -q -f origin stack
+copen --base stack
+crefused "core: a rewritten base is read fresh"
+contains "core: rewritten base: the parent path is judged" "$(cat "$CLOG")" "core/parent.sh"
+
+git -C "$C2" checkout -q main
+printf '^note\n' >> "$C2/scripts/ci/core-paths.txt"
+git -C "$C2" commit -qam 'wider list'
+git -C "$C2" push -q origin main
+git -C "$C" config remote.origin.fetch '+refs/heads/feat/*:refs/remotes/origin/feat/*'
+git -C "$C" checkout -q feat/acme-3031-plain
+copen
+crefused "core: a list that changed on origin decides, with a narrow refspec"
+git -C "$C" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+
+git -C "$C" config --add remote.origin.fetch '+refs/heads/main:refs/heads/main'
+git -C "$C" worktree add -q "$TMP_ROOT/c-main" main
+main_before=$(git -C "$C" rev-parse main)
+cstate OK; copen
+copens "core: a refspec that maps local heads moves none"
+assert_eq "core: local main did not move" "$main_before" "$(git -C "$C" rev-parse main)"
+git -C "$C" config --unset remote.origin.fetch 'refs/heads/main$'
+
+git -C "$C2" push -q origin origin/main:refs/heads/release/v2
+git -C "$CB" symbolic-ref HEAD refs/heads/release/v2
+copen
+crefused "core: a changed default branch refuses the open"
+contains "core: changed default: the fetch" "$c_out" "git fetch --refmap= origin +refs/heads/release/v2:refs/remotes/origin/release/v2"
+contains "core: changed default: set-head" "$c_out" "git remote set-head origin -a"
+git -C "$C" fetch -q origin
+git -C "$C" remote set-head origin -a >/dev/null
+copen --base main
+copens "core: a default branch with a slash in its name works"
+git -C "$CB" symbolic-ref HEAD refs/heads/main
+git -C "$C" remote set-head origin -a >/dev/null
+
+git -C "$C" remote set-url origin "$TMP_ROOT/c-gone.git"
+copen
+crefused "core: an unreadable remote refuses the open"
+contains "core: unreadable remote: says what was not read" "$c_out" "could not measure the change against origin/main"
+git -C "$C" remote set-url origin "$CB"
+
+git -C "$C" checkout -q feat/acme-3031-core
+mkdir -p "$C/sub"
+cstate NO-SPEC
+range=$(cd "$C/sub" && git -c diff.relative=true rev-parse HEAD >/dev/null && git config diff.relative true && LOG="$CLOG" HIMMEL_REPO="$CH" JIRA_PROJECT_KEY=ACME \
+    bash -c '. "$1"; core_spec_gate_range "[ACME-3031] x" origin/main origin/main' _ "$HERE/../lib/core-spec-gate.sh")
+contains "core: a subfolder with diff.relative is judged whole" "$range" "FAIL ACME-3031 core/loop.sh"
+git -C "$C" config --unset diff.relative
+
 
 echo
 echo "===================================="

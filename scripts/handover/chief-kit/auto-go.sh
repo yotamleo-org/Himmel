@@ -17,8 +17,8 @@
 #   2. live head: the PR is OPEN, headRefOid == <head>, and its base is the default branch
 #   3. the completion contract, then ready-go.sh <pr> <head> prints READY-GO PASS (ready-check: head,
 #      CI, threads, CR-ledger ok row, trailers, ticket ids, coverage). The contract is the brief's
-#      `Completes ticket:` line, the PR body's `completes-ticket:` line and the PR body's remainder
-#      (scripts/lib/pr_remainder.py for the title's [KEY]: a `Remaining:` or `owed ->` line is a
+#      `Completes ticket:` line above `## Results` (any no wins), the PR body's `completes-ticket:` line and the PR body's remainder
+#      (scripts/lib/pr_remainder.py for the title's [KEY]: a `Remaining:` or `owed ->` line, or a list under `## Remaining`, is a
 #      remainder), judged in this order, the first match wins:
 #        - a body naming both yes and no, a body yes with a brief that says no or has no line, an
 #          unreadable remainder (no [KEY], no reader answer, an unreadable body) and a body yes
@@ -30,7 +30,7 @@
 #   4. no hold: no key in the PR title carries held, operator-gated, operator-decision, operator or
 #      operator-present (read live from Jira); the chief doc's `## Live state` has no `merge-hold:`
 #      line naming the PR, a title key or `all`; the worker's brief has no `> **Merge:** chief`
-#   5. the judge requirement. A judge is required for a trust-path hit (ready-go's `TRUST: hit`), for
+#   5. the judge requirement. A judge is required for a trust-path hit (ready-go's `TRUST: hit`), a refactoring proof (no GO carries), for
 #      a brief that asks for one (the gen-briefs judge line, "the chief runs an opus judge before
 #      GO") and for a docs PR (every changed file under docs/ or a *.md file; decision 286).
 #      Then one verdict qid under verdicts/ must rule `**GO** for head <head>` for this PR
@@ -51,12 +51,12 @@
 #      an ancestor of it; any git answer but yes leaves it standing. The refusal names the newest
 #      standing NO-GO's qid and head.
 #      Anything else needs no verdict (an ordinary GO).
-#      Before those paths split, a --dry-run included, a judge dispatched for this head with no
-#      verdict yet refuses: an open judge-pending marker (go-gate.sh's go_judge_pending, written by
-#      gen-judge-brief.py --dispatch-json, answered only by that qid's verdict at this head written
-#      in a later second) gives `judge-pending:`, stale-suffixed after GO_JUDGE_PENDING_STALE_SECS.
-#      The GO act reads the markers again under the exact-head lock and once more after go.sh, before
-#      any send: an open or unreadable marker there deletes the GO file (escalate 5; 9 if it stays)
+#      Before those paths split, a --dry-run included, a judge dispatched for this head or another head of the PR with no verdict
+#      yet refuses: an open judge-pending marker (go-gate.sh's go_judge_pending_holds, written by gen-judge-brief.py
+#      --dispatch-json) gives `judge-pending:`, stale-suffixed after GO_JUDGE_PENDING_STALE_SECS. A marker at this head is answered
+#      only by that qid's verdict here, written in a later second. A marker at another head is answered by that qid's verdict there,
+#      or by a real signed GO at this head or between the two. The GO act reads the markers again under the exact-head lock and once
+#      more after go.sh, before any send: an open or unreadable marker there deletes the GO file (escalate 5; 9 if it stays)
 #   6. cr-disposition.sh check is clean
 #   7. the chain plan: with --graph that lists the PR, chain-plan-core.sh --go-check <pr> must print
 #      GO-CHECK OK; no graph, or one without the PR, records `pred-at-go` and passes (go.sh reads the
@@ -150,7 +150,7 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH_BIN="${GH_CMD:-$GH_READ_BIN}"
 
-unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_judge_pending go_pr_hold 2>/dev/null || true
+unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_judge_pending go_pr_hold go_header_lines go_covering_go go_head_go go_judge_pending_holds go_earlier_nogo _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
@@ -158,7 +158,10 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
         || ! declare -F go_trust_verdict >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
         || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
-        || ! declare -F go_judge_pending >/dev/null 2>&1 || ! declare -F go_pr_hold >/dev/null 2>&1; then
+        || ! declare -F go_judge_pending >/dev/null 2>&1 || ! declare -F go_pr_hold >/dev/null 2>&1 \
+        || ! declare -F go_header_lines >/dev/null 2>&1 \
+        || ! declare -F go_covering_go >/dev/null 2>&1 || ! declare -F go_head_go >/dev/null 2>&1 \
+        || ! declare -F go_judge_pending_holds >/dev/null 2>&1 || ! declare -F go_earlier_nogo >/dev/null 2>&1; then
     echo "auto-go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker check must fail closed)" >&2
     exit 1
 fi
@@ -286,12 +289,12 @@ fi
 [ "$PR_BASE" = "$DEFAULT_BRANCH" ] || fail 2 "PR $PR is based on $PR_BASE, not the default branch $DEFAULT_BRANCH"
 add_check 2 pass
 
-CONTRACT=no; BRIEF=none
-BRIEF_YES_RC=0; BRIEF_NO_RC=0
-grep -qE '^> \*\*Completes ticket:\*\* yes([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_YES_RC=$?
-grep -qE '^> \*\*Completes ticket:\*\* no([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_NO_RC=$?
-[ "$BRIEF_YES_RC" -ne 0 ] || { CONTRACT=yes; BRIEF=yes; }
-[ "$BRIEF" = yes ] || [ "$BRIEF_NO_RC" -ne 0 ] || BRIEF=no
+BRIEF=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_DOC" |
+    sort |
+    head -n 1)
+CONTRACT=no
+[ -n "$BRIEF" ] || BRIEF=none
+[ "$BRIEF" != yes ] || CONTRACT=yes
 BODY_VALS=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | awk '
     /^[ \t]{0,3}(```|~~~)/ {
         s = $0; sub(/^[ \t]+/, "", s); c = substr(s, 1, 1); n = 0
@@ -398,9 +401,28 @@ if [ -z "$NEED" ]; then
         *) fail 5 "cannot classify PR $PR's changed files (grep exit $NONDOCS_RC)" ;;
     esac
 fi
+RPROOF=$(printf '%s\n' "$RG" | grep '^REFACTOR-PROOF:') || RPROOF=""
+RP_NO=0
+[ "$RPROOF" != "REFACTOR-PROOF: no" ] || RP_NO=1
+[ "$RP_NO" -eq 1 ] || [ -n "$NEED" ] || NEED="a refactoring proof, or none could be ruled out (ready-check did not say REFACTOR-PROOF: no)"
 VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
+other_pending_check() {
+    local o orc=0 xh pq pat page stale="" clears=""
+    o=$(go_judge_pending_holds "$ROOT" "$SCOPE" "$PR" "$ANCHOR" "$SHA" "$ANCHOR" "$(date +%s)") || orc=$?
+    [ "$orc" -ne 0 ] || return 0
+    if [ "$orc" -ne 1 ]; then
+        [ "$1" != third ] || withdraw_go "cannot read the judge-pending markers (GO withdrawn, nothing sent): $o" "judge-pending markers unreadable"
+        fail 5 "cannot read the judge-pending markers: $o"
+    fi
+    read -r xh pq pat page _ <<< "$o"
+    [ "$1" != third ] || withdraw_go "judge-pending: GO withdrawn, nothing sent: judge $pq was marked for head ${xh:0:8} while the GO was being written" "judge $pq marked for head ${xh:0:8}"
+    [ "$1" != second ] || fail 5 "judge-pending: judge $pq was marked for head ${xh:0:8} after check 5; no GO written"
+    [ "$page" -lt "$GO_JUDGE_PENDING_STALE_SECS" ] || stale="; stale past 60 min"
+    [ "$xh" = "$SHA" ] || clears=" or a judge GO at ${SHA:0:8}"
+    fail 5 "judge-pending: judge $pq was dispatched for head ${xh:0:8} at $pat and has no verdict yet$stale; its verdict there$clears clears it"
+}
 pending_check() {
     local p prc=0 pq pat page stale=""
     p=$(go_judge_pending "$ROOT/$SCOPE" "$PR" "$SHA" "$(date +%s)") || prc=$?
@@ -408,7 +430,7 @@ pending_check() {
         [ "$1" != third ] || withdraw_go "cannot read the judge-pending markers (GO withdrawn, nothing sent): $p" "judge-pending markers unreadable"
         fail 5 "cannot read the judge-pending markers: $p"
     fi
-    [ -n "$p" ] || return 0
+    [ -n "$p" ] || { other_pending_check "$1"; return 0; }
     read -r pq pat page _ <<< "$(printf '%s\n' "$p" | sort -k3,3nr | head -n 1)"
     [ "$1" != third ] || withdraw_go "judge-pending: GO withdrawn, nothing sent: judge $pq was marked for head ${SHA:0:8} while the GO was being written" "judge $pq marked for head ${SHA:0:8}"
     [ "$1" != second ] || fail 5 "judge-pending: judge $pq was marked for head ${SHA:0:8} after check 5; no GO written"
@@ -447,9 +469,9 @@ may_carry() {
 }
 is_anc() { git -C "$ANCHOR" merge-base --is-ancestor "$1" "$2" 2>/dev/null; }
 standing_nogo() {
-    local q f l nh gh isrc cr=$'\r' i j n=0 g=0 cleared k stand_n=0 maxi
-    local -a NQ NH GQ GH SQ SH
-    NQ=(); NH=(); GQ=(); GH=(); SQ=(); SH=()
+    local q f l nh gh isrc cr=$'\r' i j n=0 cleared k stand_n=0 maxi hl frc crc why
+    local -a NQ NH SQ SH
+    NQ=(); NH=(); SQ=(); SH=()
     STANDING=""
     while IFS= read -r q; do
         [ -n "$q" ] || continue
@@ -464,13 +486,15 @@ standing_nogo() {
             nh=$(printf '%s\n' "$l" | sed -nE 's/^\*\*NO-GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')
             # shellcheck disable=SC2016  # as above
             gh=$(printf '%s\n' "$l" | sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p')
-            if [ "$isrc" -eq 0 ]; then
-                if [ -n "$nh" ]; then NQ[n]="$q"; NH[n]="$nh"; n=$((n + 1))
-                elif [ -n "$gh" ]; then GQ[g]="$q"; GH[g]="$gh"; g=$((g + 1))
-                else fail 5 "the verdict $f names PR $PR but its verdict line is neither a GO nor a NO-GO for a full head, so a NO-GO in it cannot be ruled out"
-                fi
-            elif [ "$nh" = "$SHA" ]; then
-                NQ[n]="$q"; NH[n]="$nh"; n=$((n + 1))
+            if [ -n "$nh" ]; then
+                frc=0
+                [ "$nh" = "$SHA" ] || { hl=$(go_header_lines "$f") && { grep -qxF -e "pr: $PR" <<< "$hl" || frc=$?; } || frc=2; }
+                case "$frc" in
+                    0) NQ[n]="$q"; NH[n]="$nh"; n=$((n + 1)) ;;
+                    1) ;;
+                    *) fail 5 "cannot read the verdict $f" ;;
+                esac
+            elif [ -z "$gh" ]; then fail 5 "the verdict $f names PR $PR but its verdict line is neither a GO nor a NO-GO for a full head, so a NO-GO in it cannot be ruled out"
             fi
         done
     done <<< "$QIDS"
@@ -478,16 +502,9 @@ standing_nogo() {
     while [ "$i" -lt "$n" ]; do
         cleared=0
         if [ "${NH[$i]}" != "$SHA" ]; then
-            j=0
-            while [ "$j" -lt "$g" ] && [ "$cleared" -eq 0 ]; do
-                if [ "${GH[$j]}" != "${NH[$i]}" ] && is_anc "${NH[$i]}" "${GH[$j]}" \
-                        && { [ "${GH[$j]}" = "$SHA" ] || is_anc "${GH[$j]}" "$SHA"; } \
-                        && go_trust_verdict "$ROOT" "${GQ[$j]}" "${GH[$j]}" "$ANCHOR" "$PR" "" "$ANCHOR" >/dev/null \
-                        && { real_go "${GQ[$j]}" "${GH[$j]}" || may_carry "${GQ[$j]}" "${GH[$j]}"; }; then
-                    cleared=1
-                fi
-                j=$((j + 1))
-            done
+            crc=0; why=$(go_covering_go "$ROOT" "$SCOPE" "$PR" "$ANCHOR" "${NH[$i]}" "$SHA" "$ANCHOR" any) || crc=$?
+            [ "$crc" -le 1 ] || fail 5 "$why"
+            [ "$crc" -ne 0 ] || cleared=1
         fi
         if [ "$cleared" -eq 0 ]; then SQ[stand_n]="${NQ[$i]}"; SH[stand_n]="${NH[$i]}"; stand_n=$((stand_n + 1)); fi
         i=$((i + 1))
@@ -521,7 +538,7 @@ else
         if VOUT=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "" "$ANCHOR"); then
             if real_go "$q" "$SHA"; then
                 REALQ="$REALQ$q"$'\n'
-            elif may_carry "$q" "$SHA"; then
+            elif [ "$RP_NO" -eq 1 ] && may_carry "$q" "$SHA"; then
                 NOOPQ="$NOOPQ$q"$'\n'
             else
                 LAST_WHY="$NOGO_WHY"
@@ -538,7 +555,7 @@ else
         GO_QID=$(printf '%s' "$NOOPQ" | head -n 1)
         [ -z "$GO_QID" ] || A_DELTA=none
     fi
-    if [ -z "$GO_QID" ]; then
+    if [ -z "$GO_QID" ] && [ "$RP_NO" -eq 1 ]; then
         while IFS= read -r q; do
             [ -n "$q" ] || continue
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text

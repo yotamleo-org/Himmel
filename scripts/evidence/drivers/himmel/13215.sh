@@ -1,121 +1,78 @@
 #!/usr/bin/env bash
-# verify: fix
-# mutate: scripts/qa/qa-install-proxy.mjs::if (req.url !== `
-# evidence: the model replay stops a run at its log limit and calls it an infrastructure fault, the boxed install reaches neither this machine's loopback nor an abstract socket and its proxy tunnels only to the npm registry, and a node_modules link left by an install is refused
-# not-shown: the 16 MiB default limit (this sandbox caps a file at 10 MiB, https://man7.org/linux/man-pages/man2/setrlimit.2.html), a real npm ci against the public registry (https://registry.npmjs.org/, no network here), a real TLC run (https://github.com/tlaplus/tlaplus), and macOS, where there is no bwrap (https://github.com/containers/bubblewrap)
+# evidence: the model replay step of the prepublish check fails a change that breaks a modelled script on real code, also when no model checker is there, passes a harmless edit of it, says "not a pass" when the model cannot run, and starts no Java for a change that no model covers
+# verify: feature
+# mutate: scripts/cr/pr-check-prepublish.sh::            CONFIRMED) fail model-replay
+# not-shown: the rest of the prepublish check, a real TLC run (https://github.com/tlaplus/tlaplus; a stand-in java answers here), and macOS
 set -u
 
-fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+ROOT="${EVIDENCE_REPO:-$PWD}"
+no() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+setup() { echo "setup: $1"; exit 2; }
+command -v node >/dev/null 2>&1 || setup "no node"
+command -v jq >/dev/null 2>&1 || setup "no jq"
+work="$(mktemp -d "${TMPDIR:?}/ev-13215.XXXXXX")" || setup "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$work"' EXIT
+for f in ns_note ns_traps replay_run model_replay; do sed -n "/^$f() {\$/,/^}\$/p" "$ROOT/scripts/cr/pr-check-prepublish.sh"; done > "$work/step.sh"
+sed -n '/^note() /p' "$ROOT/scripts/cr/pr-check-prepublish.sh" >> "$work/step.sh"
+grep -q '^model_replay() {$' "$work/step.sh" || no "the prepublish check has no model replay step"
 
-cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/qa/qa-replay-side.mjs ] || fail "no replay runner at this ref"
-command -v node >/dev/null 2>&1 || fail "no node"
-command -v bwrap >/dev/null 2>&1 || fail "no bwrap"
-repo="$PWD"
-w="$(mktemp -d "${TMPDIR:?}/ev-13215.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
-chmod 700 "$w"
-
-cat >"$w/check.mjs" <<'JS'
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { createConnection, createServer } from 'node:net';
-import { join, relative } from 'node:path';
-
-const [repo, w] = process.argv.slice(2);
-const load = (p) => import(join(repo, p));
-const { put, repoWith } = await load('scripts/qa/qa-fixtures.mjs');
-const { replayer, sandbox } = await load('scripts/qa/qa-replay-side.mjs');
-const bad = [];
-const check = (name, ok, got) => {
-  console.log(`   ${ok ? 'ok  ' : 'FAIL'} ${name}: ${got}`);
-  if (!ok) bad.push(name);
-};
-process["env"]["HIMMEL_SUITE_SEMAPHORE_DIR"] = join(w, 'slots');
-
-async function once(name, files, step) {
-  const dir = join(w, name);
-  const work = join(dir, 'work');
-  mkdirSync(work, { recursive: true });
-  const [head] = repoWith(join(dir, 'repo'), [files]);
-  const [got] = await replayer({ repo: join(dir, 'repo'), base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [step] });
-  return got;
-}
-
-console.log('1. a command that writes 4 MB of log under a 1 MiB limit');
-const { cleanEnv, runBounded } = await load('scripts/qa/qa-lib.mjs');
-const { classifyReplay } = await load('scripts/qa/qa-replay-side.mjs');
-const log = join(w, 'noisy.log');
-const ran = await runBounded(['bash', '-c', 'echo "FAIL early"; head -c 4000000 /dev/zero; exit 1'], { cwd: w, env: cleanEnv(), timeoutS: 60, log, logLimit: 1024 * 1024 });
-const noisy = classifyReplay(ran, /^FAIL/);
-const size = statSync(log).size;
-check('the log stays at the limit', size <= 1024 * 1024, `${size} bytes`);
-check('the run is an infrastructure fault', noisy.outcome === 'error' && /log limit/.test(noisy.lines.join()), `${noisy.outcome}: ${noisy.lines.join()}`);
-
-const listen = async (address) => {
-  const server = createServer((c) => c.end());
-  await new Promise((ok) => server.listen(address, ok));
-  return server;
-};
-const local = await listen({ port: 0, host: '127.0.0.1' });
-const abstract = `ev-13215-${process.pid}`;
-const hidden = await listen(`\0${abstract}`);
-const fake = put(w, 'net-bin/npm', `#!/usr/bin/env node
-const net = require('node:net');
-const reach = (name, opts) => new Promise((done) => {
-  const c = net.connect(opts, () => { console.log(name + ' REACHED'); c.destroy(); });
-  c.on('error', (e) => console.log(name + ' ' + e.code));
-  c.on('close', done);
-});
-(async () => {
-  await reach('loopback', { host: '127.0.0.1', port: ${local.address().port} });
-  await reach('abstract', { path: '\\0${abstract}' });
-  process.exit(1);
-})();
-`);
-const link = put(w, 'link-bin/npm', "#!/usr/bin/env node\nrequire('node:fs').symlinkSync('..', require('node:path').join(process.argv[4], 'node_modules'));\n");
-chmodSync(fake, 0o755);
-chmodSync(link, 0o755);
-const path = process["env"].PATH;
-process["env"].HOME = join(w, 'home');
-mkdirSync(process["env"].HOME);
-
-console.log('2. what the boxed install reaches');
-process["env"].PATH = `${join(w, 'net-bin')}:${path}`;
-check('the sandbox runs here', sandbox({ writable: [], readable: [] }) !== null, 'bwrap');
-const install = await once('net', { 'x': 'x' }, { cmd: ['true'], npm: true });
-const said = install.runs[0].log ? readFileSync(install.runs[0].log, 'utf8').trim() : install.lines.join();
-check('neither this machine nor its abstract socket', /loopback ECONNREFUSED/.test(said) && /abstract ECONNREFUSED/.test(said), said.replaceAll('\n', ', '));
-local.close();
-hidden.close();
-
-console.log('3. what the proxy tunnels to');
-if (!existsSync(join(repo, 'scripts/qa/qa-install-proxy.mjs'))) check('a registry-only proxy', false, 'there is none at this ref');
-else {
-  const { serveProxy } = await load('scripts/qa/qa-install-proxy.mjs');
-  const registry = await listen({ port: 0, host: '127.0.0.1' });
-  const dir = join(w, 'proxy');
-  mkdirSync(dir);
-  const proxy = await serveProxy(dir, { dial: () => createConnection(registry.address().port, '127.0.0.1') });
-  for (const [target, want] of [['registry.npmjs.org:443', '200'], ['example.org:443', '403'], ['localhost:443', '403'], ['registry.npmjs.org:80', '403']]) {
-    const answer = await new Promise((done) => {
-      let got = '';
-      const c = createConnection(relative(process.cwd(), proxy.socket), () => c.write(`CONNECT ${target} HTTP/1.1\r\n\r\n`));
-      c.on('data', (d) => { got += d; if (got.includes('\r\n\r\n')) c.destroy(); });
-      c.on('close', () => done(got.split(' ')[1]));
-    });
-    check(target, answer === want, `answered ${answer}`);
-  }
-  proxy.close();
-  registry.close();
-}
-
-console.log('4. an install that leaves node_modules as a link');
-process["env"].PATH = `${join(w, 'link-bin')}:${path}`;
-const linked = await once('link', { 'x': 'x' }, { cmd: ['true'], npm: true });
-check('refused before the suite', linked.outcome === 'error' && /not a plain directory/.test(linked.lines.join()), `${linked.outcome}: ${linked.lines.join()}`);
-
-if (bad.length > 0) console.log(`EVIDENCE-CLAIM fails: ${bad.join('; ')}`);
-else console.log('EVIDENCE-CLAIM holds');
-process.exit(bad.length > 0 ? 1 : 0);
+cat > "$work/world.mjs" <<'JS'
+import { chmodSync, cpSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+const [root, dir] = process.argv.slice(2);
+const { put, repoWith, station } = await import(join(root, 'scripts/qa/qa-fixtures.mjs'));
+const { blobOf } = await import(join(root, 'scripts/qa/qa-lib.mjs'));
+const repo = join(dir, 'repo');
+const good = { 'thing.sh': 'echo held\n', 'test-thing.sh': 'test "$(bash thing.sh)" = held || { echo "FAIL the lock is lost"; exit 1; }\n', 'readme': 'a\n' };
+const shas = repoWith(repo, [good, { readme: 'b\n' }, { 'thing.sh': 'echo held # same\n' }, { 'thing.sh': 'echo lost\n' }]);
+const s = station(dir, { blob: blobOf(repo, shas[2], 'thing.sh') });
+for (const d of ['scripts/qa', 'scripts/lib', 'scripts/state']) cpSync(join(root, d), join(dir, 'anchor', d), { recursive: true });
+rmSync(join(dir, 'anchor/scripts/qa/model-registry.json'));
+cpSync(s.registry, join(dir, 'anchor/scripts/qa/model-registry.json'));
+put(dir, 'bin/java-seen', `#!/bin/sh\necho java >> '${dir}/java.log'\nexec '${dir}/bin/java' "$@"\n`);
+chmodSync(join(dir, 'bin/java-seen'), 0o755);
+put(dir, 'shas', `${shas.join('\n')}\n`);
 JS
-node "$w/check.mjs" "$repo" "$w"
+node "$work/world.mjs" "$ROOT" "$work" || setup "the demo repository was not built"
+{ read -r base; read -r docs; read -r same; read -r broken; } < "$work/shas"
+mkdir -p "$work/state/user/himmel" || setup "no state folder"
+cp -R "$work/bucket/." "$work/state/user/himmel/" || setup "no state folder"
+export HANDOVER_DIR="$work/state" USER_SLUG=user JAVA="$work/bin/java-seen" TLA2TOOLS="$work/tla2tools.jar" HIMMEL_SUITE_SEMAPHORE_DIR="$work/slots"
+
+step() (
+    cd "$work/repo" || exit 2
+    # shellcheck disable=SC2034 # the step under test reads these
+    anchor=$work/anchor/scripts common=$work/repo/.git mb=$1 tip=$2 tmp=$work/tmp.$3 ns_pids=()
+    mkdir "$tmp"
+    # shellcheck disable=SC2329 # the step under test calls these
+    {
+    fail() { printf 'FAIL %s: %s -> %s\n' "$1" "$2" "$3"; }
+    pass() { printf 'PASS %s\n' "$1"; }
+    skip() { printf 'SKIP %s %s\n' "$1" "$2"; }
+    }
+    # shellcheck disable=SC1091
+    . "$ROOT/scripts/lib/portable-timeout.sh"
+    # shellcheck disable=SC1091
+    . "$ROOT/scripts/lib/prim.sh"
+    # shellcheck disable=SC1091
+    . "$work/step.sh"
+    model_replay
+)
+show() { printf '%s: %s\n' "$1" "${out%% -> *}"; }
+: > "$work/java.log"
+out=$(step "$base" "$docs" 1); show "a change no model covers"
+[ "$out" = 'SKIP model-replay no-registered-model' ] || no "an uncovered change was not skipped"
+[ ! -s "$work/java.log" ] || no "an uncovered change started Java"
+out=$(step "$docs" "$same" 2); show "a harmless edit"
+[ "$out" = 'PASS model-replay' ] || no "a harmless edit did not pass"
+[ -s "$work/java.log" ] || no "the harmless edit started no Java, so the check above proves nothing"
+out=$(step "$same" "$broken" 3); show "a broken script"
+case "$out" in 'FAIL model-replay: thing: bash test-thing.sh breaks twice on head and the base run is pass'*) ;; *) no "a broken script did not fail the step" ;; esac
+[ -f "$(jq -r '.models[0].bundle' "$work/repo/.git/qa-replay/$broken.json")" ] || no "the evidence was not kept"
+export TLA2TOOLS="$work/none.jar"
+rm -rf "$work/repo/.git/qa-replay"
+out=$(step "$docs" "$same" 4); out=${out%%; run *}; show "no model checker, harmless edit"
+case "$out" in 'NOTE model-replay: not a pass, not a product failure: INCONCLUSIVE thing: '*) ;; *) no "a missing model checker was not reported as open" ;; esac
+out=$(step "$same" "$broken" 5); show "no model checker, broken script"
+case "$out" in 'FAIL model-replay: thing: '*) ;; *) no "a broken script passed because the model checker is missing" ;; esac
+echo "EVIDENCE-CLAIM holds"

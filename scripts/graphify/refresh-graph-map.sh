@@ -248,7 +248,11 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
       d="${d%/*}"
     done
     for cfg in "$HOME/.config/claude-glm/phi-roots" "$HOME/.config/claude-glm/egress-denylist"; do
-      [ -e "$cfg" ] || continue
+      if ! _guard_phi_dir_provable "${cfg%/*}"; then
+        PHI_POLICY_UNREADABLE="$cfg"
+        return 1
+      fi
+      [ -e "$cfg" ] || [ -L "$cfg" ] || continue
       if ! _guard_file_readable "$cfg"; then
         PHI_POLICY_UNREADABLE="$cfg"
         return 1
@@ -271,7 +275,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     exit 2
   fi
   if [ -n "$PHI_POLICY_UNREADABLE" ]; then
-    echo "refresh-graph-map: a PHI root list under $HOME/.config/claude-glm exists but is not readable (fail-closed)" >&2
+    echo "refresh-graph-map: a PHI root list under $HOME/.config/claude-glm is not readable, or its folder cannot be proven (fail-closed)" >&2
     exit 2
   fi
   unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
@@ -2091,16 +2095,12 @@ case "$REPORT" in
   /*|[A-Za-z]:[/\\]*) REPORT_ABS="$REPORT" ;;
   *) REPORT_ABS="$PWD/$REPORT" ;;
 esac
-SRC_GRAPH_REL="$GRAPHIFY_OUT_NAME/graph.json"
-case "$SRC_GRAPH_REL" in
-  /*|[A-Za-z]:[/\\]*) SOURCE_GRAPH_ABS="$SRC_GRAPH_REL" ;;
-  *) SOURCE_GRAPH_ABS="$PWD/$SRC_GRAPH_REL" ;;
-esac
+SOURCE_GRAPH="$GRAPHIFY_OUT_NAME/graph.json"
 if [ -n "$MAPS_ID" ]; then
   ( cd "$MAPS_DIR" && _verify_fs_id "maps-dir" "." "$MAPS_ID" \
       && node "$REPO_ROOT/scripts/graphify/publish-graph-map.mjs" \
            --report "$REPORT_ABS" --out "./$SLUG.md" --title "$TITLE" --slug "$SLUG" \
-           ${CORPUS_TAG:+--corpus "$CORPUS_TAG"} --source-graph "$SOURCE_GRAPH_ABS" ) \
+           ${CORPUS_TAG:+--corpus "$CORPUS_TAG"} --source-graph "$SOURCE_GRAPH" ) \
     || { echo "refresh-graph-map: publish failed or refused (see output above)" >&2; exit 1; }
 elif [ -n "$MAPS_PARENT_ID" ]; then
   MAPS_LEAF="${MAPS_DIR##*/}"
@@ -2115,7 +2115,7 @@ elif [ -n "$MAPS_PARENT_ID" ]; then
       && [ -z "$(ls -A . 2>/dev/null)" ] \
       && node "$REPO_ROOT/scripts/graphify/publish-graph-map.mjs" \
            --report "$REPORT_ABS" --out "./$SLUG.md" --title "$TITLE" --slug "$SLUG" \
-           ${CORPUS_TAG:+--corpus "$CORPUS_TAG"} --source-graph "$SOURCE_GRAPH_ABS" ) \
+           ${CORPUS_TAG:+--corpus "$CORPUS_TAG"} --source-graph "$SOURCE_GRAPH" ) \
     || { echo "refresh-graph-map: publish failed or refused -- maps-dir did not exist at preflight and could not be safely created (see output above)" >&2; exit 1; }
 else
   node "$REPO_ROOT/scripts/graphify/publish-graph-map.mjs" \
