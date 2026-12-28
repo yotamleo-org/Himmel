@@ -370,7 +370,7 @@ esac'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
-    swap "$keeper" 'scratch="/var/lib/himmel-scratch-' 'scratch="$HOME/.machine/scratch-'
+    swap "$keeper" 'scratch="${test_home%/*}/himmel-scratch-' 'scratch="$HOME/.machine/scratch-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -2189,6 +2189,7 @@ case_shell_isolation() {
     write "$T/test-scratch.sh" 'account=${HOME%/himmel-offbox/run/home}
 dir=$(cd "$TMPDIR" && pwd -P) || exit 1
 case "$dir/" in "$account"/*) exit 1 ;; esac
+[ "$HOME" = "$account" ] || exit 1
 : >"$dir/probe"'
     write "$T/test-slot.sh" '[ -n "${HIMMEL_SUITE_SLOT_HELD:-}" ] && [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR+x}" ]'
     jobs_are scratch slot

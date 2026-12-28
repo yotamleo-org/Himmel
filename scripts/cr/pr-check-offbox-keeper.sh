@@ -71,7 +71,7 @@ done <packages
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
-scratch="/var/lib/himmel-scratch-$user"
+scratch=""
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
@@ -123,7 +123,7 @@ last=20000
 uid=$((last + 1))
 printf '%s\n' "$uid" >"$HOME/.offbox-uid" && [ -z "$(getent passwd "$uid")" ] || unfit "the number $uid for the new user is taken"
 sudo -n useradd -m -U -u "$uid" -s /bin/bash "$user" </dev/null >/dev/null || unfit "cannot make the user of this run"
-test_home=$(getent passwd "$user" | cut -d: -f6)
+test_home=$(getent passwd "$user" | cut -d: -f6) scratch="${test_home%/*}/himmel-scratch-$user"
 [ -n "$test_home" ] || unfit "the user of this run has no home"
 [ "$(id -G "$user" | wc -w)" = 1 ] || unfit "the user of this run is in another group"
 ! sudo -n -u "$user" sudo -n true </dev/null >/dev/null 2>&1 || unfit "the user of this run has sudo"
@@ -377,7 +377,7 @@ batch() {
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
-    job "$jobs" "$kind" "$name" env TMPDIR="$scratch" HIMMEL_TMP_ROOT="$scratch" \
+    job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$scratch" HIMMEL_TMP_ROOT="$scratch" \
         SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
