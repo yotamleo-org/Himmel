@@ -28,8 +28,8 @@ for f in .github/workflows/*.yml; do
     [ "$name" != CI ] || continue
     n=$((n + 1))
     rm -f "$w/mark"
-    PATH="$w/bin:$PATH" NAME="$name" MARK="$w/mark" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 > /dev/null 2>&1
-    if [ -s "$w/mark" ]; then echo "   $name: issue opened"; else echo "   $name: nobody told"; silent="$silent $name"; fi
+    said=$(PATH="$w/bin:$PATH" NAME="$name" MARK="$w/mark" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 2>&1)
+    if [ -s "$w/mark" ]; then echo "   $name: issue opened"; else echo "   $name: nobody told (${said##*--})"; silent="$silent $name"; fi
 done
 [ "$n" -gt 0 ] || fail "no scheduled workflow found"
 [ -z "$silent" ] || fail "some red runs tell nobody"
