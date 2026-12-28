@@ -4,7 +4,7 @@
 // Nothing here runs a doctor: a project nobody opened yet is "not checked", never guessed.
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -84,12 +84,13 @@ export function boardProjects(env: Env, narrow?: string[]): JiraProject[] {
 }
 
 const cacheFile = (env: Env, name: string) => join(feedsDir(env), `${name}.json`);
-const judges = (name: string, repo: unknown) => typeof repo !== "string" || !repo || name === repo || name.startsWith(`${repo}.`);
+const himmelTree = (path?: string) => !!path && existsSync(join(path, "scripts", "hooks", "wire-hook-bash.mjs"));
+const judges = (name: string, path: string | undefined, repo: unknown) => typeof repo !== "string" || !repo || name === repo || name.startsWith(`${repo}.`) || (repo === "himmel" && himmelTree(path));
 export function saveFeed(env: Env, name: string, body: string, checkout?: string): void {
   if (!NAME.test(name)) return;
   try {
     const feed = JSON.parse(body);
-    if (Array.isArray(feed.rows)) body = JSON.stringify({ ...feed, checkout, rows:feed.rows.filter((r: { repo?: unknown } | null) => !r || judges(name, r.repo)) });
+    if (Array.isArray(feed.rows)) body = JSON.stringify({ ...feed, checkout, rows:feed.rows.filter((r: { repo?: unknown } | null) => !r || judges(name, checkout, r.repo)) });
   } catch { }
   try {
     mkdirSync(feedsDir(env), { recursive: true });
@@ -122,7 +123,7 @@ export function summarize(p: Project, current: boolean, cached: { body: string; 
     rows = parsed.filter((r) => r && typeof r === "object") as Slim[];
   } catch { return unchecked; }
   const bad = rows.filter((r) => r.health === "fail" || r.health === "warn");
-  const mine = bad.filter((r) => r.scope !== "shared" && judges(p.name, r.repo)), shared = bad.filter((r) => r.scope === "shared");
+  const mine = bad.filter((r) => r.scope !== "shared" && judges(p.name, p.path, r.repo)), shared = bad.filter((r) => r.scope === "shared");
   const slim = (r: Slim): Slim => ({ id: r.id, health: r.health, scope: r.scope, bundle: r.bundle, installed: { detail: r.installed?.detail ?? "" }, fix: { by: r.fix?.by, tile: r.fix?.tile, remedy: r.fix?.remedy } });
   return { ...base, checkedAt: cached.at, counts: { project: count(mine), shared: count(shared) }, broken: mine.map(slim), notes: shared.filter((r) => r.bundle === "search").map(slim) };
 }

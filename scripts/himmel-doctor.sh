@@ -154,6 +154,34 @@ emit() {
     if [ "$sev" != OK ]; then printf -- '- **%s** %s: %s\n  - → %s\n' "$sev" "$id" "$msg" "$remedy" >> "$BODY"; fi
 }
 
+check_c1_guardrail() {
+    [ -f "$SETTINGS" ] || return 0
+    local gb="$REPO_ROOT/scripts/hooks/guardrail-block.mjs"
+    [ -f "$gb" ] || return 0
+    local node_bin
+    node_bin="$(resolve_node 2>/dev/null)" || return 0
+    local js
+    js="$(CLAUDE_USER_SETTINGS="$SETTINGS" "$node_bin" "$gb" status --json 2>/dev/null)" || {
+        emit WARN C1-guardrail "guardrail-block status --json failed" "run: node scripts/hooks/guardrail-block.mjs status --json"
+        return 0
+    }
+    local mode
+    mode="$(printf '%s' "$js" | jq -r '.mode')"
+    if [ "$mode" != global ]; then
+        emit OK C1-guardrail "no user-level guardrail block (mode=$mode)"
+        return 0
+    fi
+    local stale
+    stale="$(printf '%s' "$js" | jq -r '[.hooks[] | select(.present and (.nodeResolves|not)) | .basename] | join(", ")')"
+    if [ -n "$stale" ]; then
+        local stale_node
+        stale_node="$(printf '%s' "$js" | jq -r '[.hooks[] | select(.present and (.nodeResolves|not)) | .nodePath] | .[0] // empty')"
+        emit FAIL C1-guardrail "user-level guardrail hooks point at a missing node ($stale; nodePath=$stale_node) — every tool call errors and the guardrails fail OPEN" "himmel no longer installs these hooks: correct that node path in $SETTINGS, or remove the hooks"
+        return 0
+    fi
+    emit OK C1-guardrail "user-level guardrail block node path resolves"
+}
+
 check_c3() {
     local v=""
     for c in "${LUNA_VAULT_PATH:-}" "${HOME:-}/Documents/luna" "${HOME:-}/luna"; do
@@ -6243,6 +6271,7 @@ check_c152_tmp_reap_cadence() {
 
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
+run_check C1 check_c1_guardrail
 run_check C3 check_c3
 run_check C4 check_c4
 run_check C5 check_c5

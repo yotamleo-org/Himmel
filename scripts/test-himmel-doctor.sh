@@ -117,6 +117,13 @@ fi
 
 rm -rf "$t"
 
+echo "== C1-guardrail: an existing machine-wide guard on a missing node -> FAIL, --fix leaves it =="
+t="$(mktemp -d -t himmel-doctor-c1.XXXXXX)" || exit 1
+write_guardrail_settings "$t/claude" "$t/gone/node"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C1 --fix --no-color 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C1-guardrail' && grepq "$out" -F "$t/gone/node" && grep -qF "$t/gone/node" "$t/claude/settings.json"; then pass "guardrail stale node -> FAIL, settings untouched"; else fail "guardrail stale node -> rc=$rc; $(printf '%s' "$out" | grep C1-guardrail)"; fi
+rm -rf "$t"
+
 c3_run() {
     DOCTOR_MCP_PLUGINS_GLOB="$1/none/*.mcp.json" CLAUDE_DIR="$1/claude" HOME="$1/home" bash "$DOC" --only C3 --no-color 2>&1
 }

@@ -202,3 +202,16 @@ test("a same-name project never reads the feed another checkout saved", () => {
   expect(loadFeed(env, [{ name: "himmel", path: "/gone/himmel" }], "himmel")).not.toBeNull();
   expect(loadFeed(env, [{ name: "himmel", path: "/kept/himmel" }], "himmel")).toBeNull();
 });
+
+test("a himmel checkout under another folder name keeps the himmel-only findings", () => {
+  const dir = mkdtempSync(join(tmpdir(), "projects-tree-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { HOME: dir }, tree = join(dir, "Himmel-copy"), other = join(dir, "other");
+  for (const d of [join(tree, "scripts", "hooks"), other]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(tree, "scripts", "hooks", "wire-hook-bash.mjs"), "");
+  const body = JSON.stringify({ rows: [{ ...row("doctor:C33-x", "fail", "project"), repo: "himmel" }] });
+  for (const [name, path, kept] of [["Himmel-copy", tree, 1], ["other", other, 0]] as const) {
+    saveFeed(env, name, body, path);
+    expect(JSON.parse(loadFeed(env, [{ name, path }], name)!.body).rows.length).toBe(kept);
+  }
+});

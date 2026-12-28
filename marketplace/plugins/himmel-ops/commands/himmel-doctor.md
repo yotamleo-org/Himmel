@@ -2,9 +2,9 @@
 description: Diagnose the health of a himmel install. Use when hooks, lanes or plugins misbehave.
 ---
 
-Run `himmel-doctor` to surface the field problems that bite himmel installs. Each check (`C2-obsidian` through `C42-sweep-health`) prints its finding and remedy; the ids and what each looks for are in `scripts/himmel-doctor.sh`. The C7 merged-PR worktree scan is read-only and points to `/clean`; the C42 alarm lines come from `bash scripts/worktree.sh prune --health`. Install detail for the tool-presence gaps: `docs/setup/new-machine.md`.
+Run `himmel-doctor` to surface the field problems that bite himmel installs. Each check (`C1-guardrail` through `C42-sweep-health`) prints its finding and remedy; the ids and what each looks for are in `scripts/himmel-doctor.sh`. The C7 merged-PR worktree scan is read-only and points to `/clean`; the C42 alarm lines come from `bash scripts/worktree.sh prune --health`. Install detail for the tool-presence gaps: `docs/setup/new-machine.md`.
 
-It is read-only EXCEPT `--fix`. The old `C1-node` and `C1-guardrail` checks are retired; the remaining check ids were deliberately NOT renumbered.
+It is read-only EXCEPT `--fix`. The old `C1-node` check is retired; `C1-guardrail` only reports on a machine-wide guard block that is already there; the remaining check ids were deliberately NOT renumbered.
 
 This command runs from **any directory** — resolve the himmel checkout the same
 way `/himmel-ops:himmel-update` does, then run the doctor:
