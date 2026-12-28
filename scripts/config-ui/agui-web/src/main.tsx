@@ -8,6 +8,20 @@ import { isRagEvalHash } from "./rag-eval-model";
 import { Shell } from "./Shell";
 import { consoleFromHash, fleetToken, sourceFromLocation } from "./stream";
 
+const plainFetch = typeof window === "undefined" ? null : window.fetch;
+if (plainFetch) window.fetch = (async (...args: Parameters<typeof fetch>) => {
+  const r = await plainFetch(...args);
+  if (r.status === 503) r.clone().json().then((j) => showNotReady(j?.error), () => {});
+  return r;
+}) as typeof fetch;
+function showNotReady(text: unknown) {
+  if (typeof text !== "string" || !text.startsWith("not ready yet") || document.getElementById("not-ready")) return;
+  const el = document.createElement("div");
+  el.id = "not-ready"; el.className = "run-error"; el.textContent = text;
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
+
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
