@@ -3673,7 +3673,7 @@ and narrowing parts), messages to old threads, chief titles,
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
-  schedules are not judged.
+  schedules are not judged. Threads on a linked computer are not judged by these rules.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3739,6 +3739,34 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or the hook's `session_id` joins to a maintainer thread) a launch, delegate
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
+
+**Threads on a linked computer.** When the registered chief calls `t3_thread_send` with
+another computer in `environmentId` and a maintainer instance exists here, the guard
+asks that computer about the call's own `threadId` and `targetThreadId`, over SSH and at
+every call. Any other caller is denied under `linked-chief-only` without a connection;
+the other thread tools are denied. It sends `t3-maintainer-lib.sh` with the thread id on
+standard input; the other side looks the thread up in its own T3 database and settings
+and answers with one line: its environment id, the thread id and `worker`, `maintainer`
+or `unknown`. Himmel need not be installed there; `/bin/bash` must exist, and `python3`
+and `jq` in `/usr/bin`, `/bin` or `/usr/local/bin`. Only `worker` passes. The operator
+vouches for a computer by listing it: its answer is taken as given. `maintainer` is
+denied under `maintainer-thread`, for the chief too; `unknown`, an answer that does not
+fit, an error from ssh and no answer within 3 seconds are denied under
+`thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
+session there must read the same T3 data folder as the T3 service: where the service sets
+`T3CODE_HOME` only for itself, set it for SSH sessions too. The SSH
+name comes from `~/.himmel/config.json`, one entry per computer:
+`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH host alias
+must start with an ASCII letter or digit. The remaining characters may be ASCII letters,
+digits, `.`, `_` or `-`. SSH must know the host key and log in with a key without prompting.
+Without an entry the call is denied and no connection is made.
+The other thread tools are `t3_queue`, `t3_pending_request`, `t3_thread_update`,
+`t3_thread_organize`, `t3_thread_transfer`, `t3_thread_configure` and
+`link_pull_request`; settling and archiving a thread there pass as they do here. Where
+no maintainer instance exists, nothing is asked and every caller passes. This computer's
+own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A thread
+id inside another object, such as `delegatedFrom`, and a schedule are judged by this
+computer's own state.
 
 **Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
@@ -3822,6 +3850,62 @@ included, keep the bypass. The set acts only on a failed check: a session that
 forges integrity state (repoints the local `origin/main`, writes its pin record,
 deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
 That is the same-uid residual the maintainer self-edit already had.
+
+### `guard-t3-route.sh` — two workers share a worktree only with files apart
+
+When a T3 thread is started in an existing worktree (`t3_thread_launch` with
+`workspaceStrategy.type` `existing_worktree`, also through `tool_call`), the guard
+runs `scripts/lib/t3-start-check.py worktree`. If another worker is at work there,
+the start goes on only when both name their files and the files are apart.
+
+A worker is at work while a run of it or of one of its helpers there is preparing,
+starting, running, waiting or queued (not held), or while a background task, command, tool or
+helper of it is running. A watch on a pull request does not count. A settled worker
+with such work in progress is at work too. Archived threads always count as finished:
+whoever archives a worker to free the worktree archives its running helpers too.
+
+A worker starts its own helpers in its worktree freely. The start is compared with
+the other workers at work there, and uncommitted changes are not asked about.
+
+**Name the files.** Both workers put a line in their first message:
+
+```text
+> **Writes:** scripts/a.sh docs/internals/
+```
+
+It holds only files and folders, separated by spaces or commas, a new folder at the
+top with a final `/`, a new file at the top without a dot written as `./name`. A path
+outside the worktree is compared like any other. A folder covers what is in it. A glob stands for
+the folder before it: `scripts/*.sh` covers `scripts/`, `*.md` the whole worktree. Any
+other word refuses the start and is named, also a word in brackets. A worker that
+changes nothing writes `> **Writes:** none named`. A second line counts only when it
+starts with `> `.
+
+The lines of a worker's helpers there that are at work count as well. A helper without
+a line adds nothing. For uncommitted changes of an idle worker, the lines of its
+helpers count that are neither settled nor archived.
+
+If the message has no such line, the line of the one brief it names counts. The
+message names the brief by an absolute path under the handover root that ends in
+`.md`, and only a brief with a `Writes` line counts. Two such briefs count as none.
+
+**Take over uncommitted changes.** If nobody is at work but the worktree holds
+uncommitted changes, only the idle worker with the latest update is asked about: it
+counts as at work. Commit the changes, or take them over with the line that the
+refusal prints, which has the thread id of that worker:
+
+```text
+> **Replaces:** <thread id>
+```
+
+If only settled or archived workers are left, the start goes on. If the worktree holds
+uncommitted changes, an `additionalContext` line names the thread of the worker who last
+used it.
+
+Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
+records it with the reason `worktree-in-use`. When the check has a fault, the start
+goes on, one line on stderr says what failed and the ledger gets an `unchecked` row.
+Spec: `scripts/hooks/test-guard-t3-route.sh`.
 
 ### `require-quiet-run.sh` — bare test-suite bounce
 
@@ -3994,6 +4078,8 @@ called from `scripts/handover/pr-merge.sh` (the GitHub forge; Bitbucket below) b
 mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
+
+The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal names `go.sh` and `merge-on-green.sh`. A pull request of another repository needs a GO only from a chief-spawned worker.
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 

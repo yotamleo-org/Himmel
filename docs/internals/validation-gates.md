@@ -543,14 +543,27 @@ extra-round rate. `scripts/check-ci.sh` writes those rows the moment it sees the
 that goes green on a re-run still leaves its row. Item 19 writes the same rows, keyed alike, for a shell suite
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
+The final check runs the `run` rows of the branch's `scripts/ci/final-check-scans.txt` every time, and a
+red scan or one without a pass stops it. With `--tests github` they run on a rented machine, if the change
+may go to one that is set (`PREPUBLISH_LEFT_OUT` on `boat`, else `PREPUBLISH_OFFBOX` on `google` or
+`boat-google`; `PREPUBLISH_OFFBOX` on `boat` alone sets none for this); otherwise a note says so and they
+are left to GitHub.
+
+A red suite outside the impacted set gets an `unselected` row. When the final check did not run a shell
+suite that took under 20 seconds and it is no `run` row of `scripts/ci/final-check-scans.txt`,
+`ci-fail-record.sh` prints `add to the list: <suite>`; it changes no list.
 
 `check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
 `macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
 verdict, so a red macOS run never holds a merge branch protection allows. They print under a
 `not gating` heading before the verdict line. The match is the exact prefix
 `macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
-required Linux check still fails the gate. The `CHECK_CI_CACHE=0` legacy path follows
-`gh pr checks --watch` and applies no non-gating list, so it still counts these runs. Other non-gating contexts stay the exact names in
+required Linux check still fails the gate. A `macos-cadence` check can't be made a required
+check: the filter drops its row, so the gate reads it as never reported. The path without the cache (`CHECK_CI_CACHE=0`,
+or a cache that cannot start) applies the same filter to what `gh pr checks` reports. There the
+watch is restarted once without `--fail-fast` when all of these hold: it exited 1, a non-gating
+row is red, no gating check reads as failed, and a gating check is still unsettled or none has
+reported (`--except-context` watches without the flag from the start). Other non-gating contexts stay the exact names in
 `scripts/lib/non-gating-contexts.txt`. Proof: Check 25 driver `drivers/himmel/11713.sh`.
 
 Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`

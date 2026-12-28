@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -308,8 +308,9 @@ test('the question carries the ceilings rows under a Claude chain, withheld unde
   const ledger = join(f.dir, 'ceilings.tsv');
   writeFileSync(ledger, `id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\t${secret}\ta CRLF report\t\topen\t2026-11-08\t\t\n`);
   const claude = join(f.dir, 'claude');
-  writeFileSync(claude, readFileSync(spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim()), { mode: 0o755 });
-  if (process.platform === 'darwin') assert.equal(spawnSync('codesign', ['-s', '-', '--force', claude]).status, 0, 'a copied system binary needs an ad-hoc signature to run');
+  const bash = spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim();
+  if (process.platform === 'darwin') symlinkSync(bash, claude);
+  else writeFileSync(claude, readFileSync(bash), { mode: 0o755 });
   const args = f.args.map((a) => (a === HEAD ? head : a));
   const run = (extra) => spawnSync(claude, ['-c', 'bash "$0" "$@"; rc=$?; exit $rc', BRIDGE, ...args],
     { cwd: repo, env: { ...f.env, CLAUDECODE: '1', HIMMEL_REPO: repo, HIMMEL_CEILINGS_LEDGER: ledger, STUB_OUT: result(go(head)), ...extra }, encoding: 'utf8' });

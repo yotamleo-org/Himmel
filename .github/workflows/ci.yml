@@ -75,6 +75,9 @@ on:
 permissions:
   contents: read
 
+env:
+  HIMMEL_JS_JOBS_RUN: '1'
+
 # A newer run cancels the run it supersedes -- on
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
 # 25-40 min. Two DISJOINT groups (a workflow has one top-level block):
@@ -1284,6 +1287,9 @@ jobs:
           base="origin/$DEFAULT_BRANCH"
           if [ "$EVENT" = pull_request ]; then base="HEAD^1"; fi
           python3 marketplace/plugins/himmel-ops/skills/docs-reviewer/docs_remarks.py scope --base "$base" --head HEAD
+      - name: no unlisted test file starts twice in one run
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check-double-start.py
 
   node-suites:
     needs: plan
@@ -2393,6 +2399,7 @@ jobs:
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
+          SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           # Keep-floor delegates only suites covered by this matrix and its manifest verifier.
           KEEP_FLOOR_GROUP2: names
           KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt
@@ -2545,6 +2552,7 @@ jobs:
         env:
           IMPACTED_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || '' }}
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
+          SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           # Shards the plan left out because they had no suite. Empty
           # off a pull_request (every shard runs), where the plan job is skipped.

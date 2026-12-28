@@ -32,7 +32,6 @@ and for the practice climb on the
 - **Scheduled jobs:** none picked. The installer still lists any job your
   other answers allow, unticked.
 - **Telegram bridge:** `off`. It is not asked without a vault.
-- **Voice-note model:** `small`. It is asked only when the bridge is on.
 
 ### `luna`
 
@@ -47,7 +46,6 @@ Starter plus a second brain, a notes vault. Use it for Level 2 and up on the
   notes pipeline, the search index and the map jobs; you tick the ones you
   want.
 - **Telegram bridge:** `off`, and asked, because you have a vault.
-- **Voice-note model:** `small`. It is asked when you turn the bridge on.
 
 ### `custom`
 
@@ -59,7 +57,6 @@ fills in only the installer's plain defaults:
 - **Always-on machine:** `no`.
 - **Scheduled jobs:** none picked.
 - **Telegram bridge:** `off`. It is not asked without a vault.
-- **Voice-note model:** `small`. It is asked only when the bridge is on.
 
 ### `operator`, the full stack (contributors)
 
@@ -75,7 +72,6 @@ only when you run it with `--contribute` from a git clone of himmel.
 - **Scheduled jobs:** `pipeline`, `qmd` and `graphmap` picked: the notes
   pipeline, the search index and the map.
 - **Telegram bridge:** `on`.
-- **Voice-note model:** `large-v3-turbo`.
 
 Every answer is a setting you can change later. The
 [Settings page](../../configuration.md#change-one-setting) lists each one
