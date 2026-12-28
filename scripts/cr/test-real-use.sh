@@ -282,7 +282,7 @@ start feat/s
 assert_eq "$rc" 0 "substance: a round starts on a good packet ($out)"
 ask
 assert_eq "$rc" 0 "substance: a real command whose effect is in the log goes through ($out)"
-for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'python3 -m pytest tests' 'x-tool -h' 'x-tool -h --head abc'; do
+for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'python3 -m pytest tests' 'x-tool -h' 'x-tool -h --head abc' 'CI=1 npm test' 'env A=b pytest'; do
     use "$c" 'printed the new line'
     ask
     assert_eq "$rc" 1 "substance: '$c' is refused"
@@ -350,6 +350,12 @@ printf '%s\n' "$short" >> "$tmp/s.log"
 use 'bash scripts/x.sh' "$short"
 ask
 assert_eq "$rc" 1 "substance: a short head line is no effect"
+
+branch feat/doccode main docs/build.sh
+printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
+out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/doccode 2>&1)"; rc=$?
+assert_eq "$rc" 1 "substance: a script under docs is no text"
+assert_eq "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$ledger")" 0o600 "ledger: only its owner reads it"
 
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'

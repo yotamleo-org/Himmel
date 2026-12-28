@@ -27,7 +27,7 @@ FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s(?:\s*(?:,|\+|
                         r'(?=`?\s*(?:$|[:;,(]|(?-i:[A-Z][A-Z0-9]+-[1-9])))' % (WORD, WORD), re.I)
 TICKET = re.compile(r'\b[A-Z][A-Z0-9]+-[1-9]\d*\b')
 HELP = re.compile(r'(?<!\S)--help(?![\w-])|(?<!\S)-h(?=`?$|\s+-)')
-WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt)$|^docs/'),
+WAIVER_COVERS = {'text-only': re.compile(r'\.(md|txt|png|jpe?g|gif|svg)$'),
                  'tests-only': re.compile(r'(^|/)(testdata|fixtures|tests?)/|(^|/)(test[-_][^/]*|[^/]*(_test\.go|\.test\.\w+))$')}
 SUITE_RUNNER = re.compile(r'^(?:(?:python3?\s+(?:-I\s+)?-m\s+)?(?:pytest|unittest)|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
 SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
@@ -114,7 +114,7 @@ def holds_substance(commit):
 
 
 def is_suite(command):
-    command = command.strip('` ')
+    command = re.sub(r'^(?:(?:env|nice(?:\s+-n\s*\d+)?|\w+=\S*)\s+)+', '', command.strip('` '))
     if SUITE_RUNNER.match(command):
         return True
     m = SCRIPT.match(command)
@@ -220,7 +220,7 @@ def record(head, branch, text, lines, faults):
     same = ('head', 'packet', 'verdict')
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'a+', encoding='utf-8') as f:
+        with open(path, 'a+', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
             f.seek(0)
             if any(all('"%s": "%s"' % (k, row[k]) in old for k in same) for old in f):
                 return
