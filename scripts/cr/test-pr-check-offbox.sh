@@ -187,6 +187,7 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
+    [ "$1" != unshare ] || exec "$@"
     case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
@@ -198,7 +199,6 @@ if [ -z "$user" ]; then
     for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
         (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
     done >"$machine/installed"
-    readlink "$machine/node-link" >"$machine/node-link-at-run"
     [ -e "$machine/break-off" ] || exit "$code"
     [ ! -e "${!#}" ] || : >"$machine/broken-off"
     kill -TERM "$PPID"
@@ -209,7 +209,9 @@ case "$*" in
     "test -w /var/run/docker.sock") [ -e "$machine/has-docker" ]; exit ;;
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
-    program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
+    program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+    program "$login/mount" 'echo "$2 $3" >>"$HOME/.machine/binds"'
+    program "$login/useradd"'name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
@@ -383,7 +385,7 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
-    swap "$keeper" 'node_link=/usr/local/bin/node' 'node_link="$HOME/.machine/node-link"'
+    swap "$keeper" 'system_nodes=(/usr/local/bin/node /usr/bin/node)' 'system_nodes=("$HOME/.machine/system-node")'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -2030,8 +2032,13 @@ case_setup_git() {
     check "setup-git: control: a machine without settings counts" ran_at google
     check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
     mv "$M1/installed" "$CASE/installed"
-    check "setup-git: the run's node stands where a clean sandbox looks first" grep -q '/node/bin/node$' "$M1/node-link-at-run"
-    check "setup-git: and is gone after the run" test ! -L "$M1/node-link"
+    check "setup-git: a machine without a node of its own has nothing put over it" test ! -e "$M1/binds"
+    : >"$M1/system-node"
+    ask google
+    check "setup-git: the run's node is put over the machine's own for the jobs" grep -q "/node/bin/node $M1/system-node\$" "$M1/binds"
+    check "setup-git: and the machine's file is untouched" test ! -s "$M1/system-node"
+    check "setup-git: the tool list names python and python3 by themselves" grep -q ' python python3 rsync ' "$HERE/pr-check-offbox-keeper.sh"
+    rm -f "$M1/system-node"
     check "setup-git: pre-commit is among the run's programs" grep -q '  ./bin/pre-commit$' "$CASE/installed"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do
