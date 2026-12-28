@@ -12,14 +12,34 @@ _luna_job_missing() {
     emit INFO "$1" "no jobs/$2.json yet — the runner has not been re-armed with job-status writes" "$3"
 }
 
+_luna_pipeline_dir() { printf '%s' "${PIPELINE_BAT_DIR:-${HOME:-}/.claude/pipeline-cadence}"; }
+
+_luna_pipeline_installed() {
+    local tab rc f
+    case "${OSTYPE:-}" in linux*|Linux*|darwin*|Darwin*) ;; *) return 0 ;; esac
+    for f in "$(_luna_pipeline_dir)"/pipeline-*.sh; do [ ! -f "$f" ] || return 0; done
+    tab=$(LC_ALL=C "${PIPELINE_CRONTAB:-crontab}" -l 2>&1); rc=$?
+    case "$rc:$tab" in
+        0:*HIMMEL-Pipeline-*) return 0 ;;
+        0:*|1:|1:*[Nn]o\ crontab*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 luna_check_heartbeats() {
-    command -v jq >/dev/null 2>&1 || { emit INFO C134-luna-job-heartbeats "jq missing — job status files not read"; return; }
     local now job f rc status err ok_ts age arm="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh arm"
+    _luna_pipeline_installed || { emit INFO C134-luna-job-heartbeats "not switched on here: no pipeline job is installed on this computer, so there is no real run on record" "$arm   # only if this computer should run the nightly jobs"; return; }
+    command -v jq >/dev/null 2>&1 || { emit INFO C134-luna-job-heartbeats "jq missing — job status files not read"; return; }
     now=$(_luna_now)
     for job in pipeline-harvest pipeline-synthesize; do
+        f="$(_luna_pipeline_dir)/$job.sh"
+        if [ -f "$f" ] && ! grep -qF "job-status.sh write $job " "$f"; then
+            emit FAIL C134-luna-job-heartbeats "$job is installed but its runner writes no status, so there is no real run on record" "$arm --force   # rewrites the runner with the status write"
+            continue
+        fi
         f="$(_luna_jobs_dir)/$job.json"
         if [ ! -f "$f" ]; then
-            _luna_job_missing C134-luna-job-heartbeats "$job" "$arm   # regenerates the runner with the status write"
+            emit FAIL C134-luna-job-heartbeats "$job is installed but has no run on record" "tail -n 40 ~/.claude/pipeline-cadence/$job.log"
             continue
         fi
         rc=$(_luna_job_field "$f" exit_code); status=$(_luna_job_field "$f" status)
@@ -104,6 +124,7 @@ _luna_pct95() { sort -n | awk '{ a[NR] = $1 } END { if (NR) { i = int(NR * 0.95 
 luna_check_enrichment_sla() {
     local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f stamp ts age oldest=0 p95 snap prev_paths cur_paths prev_drain drain_ts snap_new
     [ -d "$vault/Clippings" ] || { emit OK C136-luna-enrichment-sla "no vault Clippings directory at $vault — nothing to scan"; return; }
+    _luna_pipeline_installed || { emit INFO C136-luna-enrichment-sla "not switched on here: no pipeline job is installed on this computer, so this copy's queue is not drained here" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; return; }
     now=$(_luna_now)
     rows=$(_luna_pending_scan "$vault")
     while IFS=$'\t' read -r f stamp; do

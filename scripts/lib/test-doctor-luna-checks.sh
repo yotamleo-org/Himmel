@@ -28,9 +28,21 @@ contains "1 a failed run keeps the previous success time" "$(jq -r '"\(.exit_cod
 job_status_write 'bad/name' 0 ok
 contains "1 an unsafe job name writes nothing" "$(find "$HIMMEL_JOBS_DIR" -mindepth 1 | sed 's#.*/##' | sort | tr '\n' ' ')" "demo.json "
 
+export OSTYPE=linux-gnu PIPELINE_BAT_DIR="$W/bat" PIPELINE_CRONTAB="$W/crontab" CRON_OUT="$W/cron.out" CRON_RC=0
+mkdir -p "$PIPELINE_BAT_DIR"
+cat > "$PIPELINE_CRONTAB" <<'SH'
+#!/bin/sh
+cat "$CRON_OUT"
+exit "$CRON_RC"
+SH
+chmod +x "$PIPELINE_CRONTAB"
+installed() { printf '00 02 * * * x/pipeline-harvest.sh # HIMMEL-Pipeline-Harvest\n' > "$CRON_OUT"; CRON_RC=0; }
+runner() { printf 'bash /r/scripts/lib/job-status.sh write %s 0 ok\n' "$1" > "$PIPELINE_BAT_DIR/$1.sh"; }
+
 rm -f "$HIMMEL_JOBS_DIR"/*.json
-out=$(doctor C134)
-contains "2 no status file is INFO, not FAIL" "$out" "INFO C134-luna-job-heartbeats"
+installed
+contains "2 an installed job with no status file is FAIL" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed but has no run on record"
+runner pipeline-harvest; runner pipeline-synthesize
 job pipeline-harvest "$(hours 1)" "$(hours 1)" 0 ok
 job pipeline-synthesize "$(hours 1)" "$(hours 1)" 0 ok
 contains "2 fresh heartbeats are OK" "$(doctor C134)" "OK   C134-luna-job-heartbeats: pipeline-harvest last succeeded 1h ago"
@@ -40,6 +52,25 @@ job pipeline-harvest "$(hours 1)" "$(hours 40)" 0 skipped bank-at-threshold
 contains "2 RED control: a last success 40h ago must FAIL" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 40h ago"
 job pipeline-synthesize "$(hours 1)" "$(hours 1)" 2 failed rc-2
 contains "2 a non-zero exit is FAIL even when recent" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-synthesize last run exited 2"
+
+job pipeline-harvest "$(hours 1)" "$(hours 1)" 0 ok
+printf 'echo no status line here\n' > "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
+contains "7 an installed runner that writes no status says so, whatever an old file says" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed but its runner writes no status"
+: > "$CRON_OUT"
+contains "7 a runner with no crontab entry is still installed" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed"
+rm -f "$PIPELINE_BAT_DIR"/*.sh
+job pipeline-harvest "$(hours 1)" "$(hours 140)" 0 ok
+job pipeline-synthesize "$(hours 1)" "$(hours 140)" 0 ok
+out=$(doctor C134)
+contains "7 no pipeline job installed is INFO, even beside old status files" "$out" "INFO C134-luna-job-heartbeats: not switched on here"
+lacks "7 and it shows no hours" "$out" "140h"
+CRON_RC=1; printf 'no crontab for someone\n' > "$CRON_OUT"
+contains "7 a user with no crontab has no job installed" "$(doctor C134)" "not switched on here"
+CRON_RC=2; printf 'crontab: permission denied\n' > "$CRON_OUT"
+contains "7 a crontab that cannot be read never turns the FAIL off" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 140h ago"
+installed
+contains "7 an installed job with an old status stays FAIL" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 140h ago"
+rm -f "$HIMMEL_JOBS_DIR"/pipeline-*.json
 
 rm -f "$HIMMEL_JOBS_DIR/clip-relevance.json"
 contains "3 no clip-relevance file is INFO" "$(doctor C135)" "INFO C135-luna-clip-relevance"
@@ -79,6 +110,9 @@ clip e 10 "evidence_pending: true"
 contains "4 an active note older than 6h lifts p95 to WARN" "$(doctor C136)" "WARN C136-luna-enrichment-sla"
 clip f 30 "needs_thread: true"
 contains "4 RED control: an active note older than 24h must FAIL" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
+: > "$CRON_OUT"; CRON_RC=0
+contains "7 with no pipeline job installed the queue of this copy is INFO" "$(doctor C136)" "INFO C136-luna-enrichment-sla: not switched on here"
+installed
 rm -f "$LUNA_VAULT_PATH/Clippings/f.md"
 
 epoch_vault="$W/epoch-vault"; mkdir -p "$epoch_vault/Clippings"
