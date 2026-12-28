@@ -14,7 +14,7 @@ sut="$root/scripts/handover/chief-kit/open-resume-notes.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-11360.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-b="$w/bucket"
+b="$w/b"
 m="$w/mirror"
 mkdir -p "$b" "$m" || fail "no fixture directories"
 note() { echo '# note' > "$b/$1" && touch -d 2026-11-20T10:00:00Z "$b/$1"; }
@@ -41,17 +41,18 @@ lister() {
     rc=$?
     out="${out//$w/W}"
     printf '%s\n' "$out"
+    echo "== end"
     [ "$rc" = 0 ] || fail "$label: exit $rc"
     [ "$out" = "$4" ] || fail "$label: unexpected output"
 }
 
 t=$'\t'
 key="DEMO-1"
-note_path="W/bucket/$key-x-RESUME.md"
+note_path="W/b/$key-x-RESUME.md"
 at="2026-11-20T10:00:00Z"
 row="NOTE$t$key$t$note_path$t$at"
 row+="${t}status=In Progress"
-row+="${t}orig=W/bucket/$key-x.md"
+row+="${t}orig=W/b/$key-x.md"
 trailer="# open-notes: complete n=1 unverified=0 merge_hidden=1"
 trailer+=" mirror_cursor_age_min=60"
 lister "all phases" "$b" "$m" "$row
