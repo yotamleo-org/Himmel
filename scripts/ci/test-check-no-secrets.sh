@@ -187,8 +187,11 @@ rm -rf "$dir_p"
 REAL_MODEL="$(cd "$(dirname "$0")/../.." && pwd)/.github/workflows/model-nightly.yml"
 model_line="          OPENROUTER_TEST_API_KEY: ${piece1}secrets.OPENROUTER_TEST_API_KEY }}"
 
+# shellcheck source=../lib/prim.sh
+. "$(dirname "$0")/../lib/prim.sh" || exit 1
+
 echo "== Case Q: the real model-nightly.yml =="
-dir_q=$(mktemp -d "${TMPDIR:-/tmp}/no-secrets.XXXXXX") || exit 1
+dir_q=$(tmpdir) || exit 1
 cp "$REAL_MODEL" "$dir_q/model-nightly.yml" || fail "the fixture copy failed"
 bash "$GUARD" "$dir_q" >/dev/null 2>&1
 rc=$?
@@ -196,7 +199,7 @@ if [ "$rc" -eq 0 ]; then pass "model-nightly.yml OPENROUTER_TEST_API_KEY line ->
 rm -rf "$dir_q"
 
 echo "== Case R: the same line in another workflow =="
-dir_r=$(mktemp -d "${TMPDIR:-/tmp}/no-secrets.XXXXXX") || exit 1
+dir_r=$(tmpdir) || exit 1
 printf 'name: X\non: [push]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    env:\n%s\n' "$model_line" > "$dir_r/other.yml"
 bash "$GUARD" "$dir_r" >/dev/null 2>&1
 rc=$?
