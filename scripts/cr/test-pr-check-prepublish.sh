@@ -1159,7 +1159,7 @@ filter="del(.jobs[] | select(.kind == \"commands\"))"' > "$S/google.edit"
     ox_check 1
     ox_says 'not finished at google: scripts/t/test-ok2.sh'
     ox_says 'not finished at google: documented-commands'
-    gx_receipts 'test-ok.sh 0 google' 'good.test.mjs 0 google'
+    gx_receipts 'test-ok.sh 0 google' 'test-ok2.sh 124 google' 'good.test.mjs 0 google'
     ox_cert no
     gx_here
     ox_new "$CASE_NAME-2" && gx google || ox_fail set-up
