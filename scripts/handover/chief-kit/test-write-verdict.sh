@@ -1076,8 +1076,9 @@ paper30() {
         [ -z "$3" ] || printf 'written-at: %s\n' "$3"
         # shellcheck disable=SC2016
         printf '\n## Verdict\n\n**%s** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody of %s\n' "$4" "$SHA_A" "$2"
-    } > "$f"
-    sig=$(. "$REPO/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$1" "$2" < "$f")
+    } > "$tmp/paper30.body"
+    cp "$tmp/paper30.body" "$f"
+    sig=$(. "$REPO/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$1" "$2" < "$tmp/paper30.body")
     printf 'mac: %s\n' "$sig" >> "$f"
 }
 bound30() { grep '^bound-from: ' "$scope_dir/$1/bind-pr9845-$SHA_A.md" 2>/dev/null; }
