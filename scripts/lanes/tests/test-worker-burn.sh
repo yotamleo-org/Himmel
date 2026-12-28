@@ -143,13 +143,17 @@ mkdir -p "$TMP/nommap"
 cat > "$TMP/nommap/python3" <<'SH'
 #!/usr/bin/env bash
 exec "$REAL_PY" -I -c "import mmap
-def refuse(*a, **k): raise OSError
+def refuse(*a, **k):
+    open('$MARK', 'w').close()
+    raise OSError
 mmap.mmap = refuse
 $3" "$4" "$5"
 SH
 chmod +x "$TMP/nommap/python3"
 REAL_PY="$(command -v python3)"
-out_nommap=$(REAL_PY="$REAL_PY" PATH="$TMP/nommap:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1)
+rm -f "$TMP/nommap.hit"
+out_nommap=$(MARK="$TMP/nommap.hit" REAL_PY="$REAL_PY" PATH="$TMP/nommap:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1)
+eq "the refused map was reached" "$([ -e "$TMP/nommap.hit" ] && echo yes || echo no)" "yes"
 has "a file system that refuses mmap still resolves the session name" "$out_nommap" "older-name.jsonl: calls=4"
 
 echo "---"
