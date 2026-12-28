@@ -107,7 +107,7 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
     READY="$(bash "$HERE/ready-check.sh" --observe "$PR" "$HEAD_SHA" 2>&1 < /dev/null)"
     READY_RC=$?
     [ "$READY_RC" -le 1 ] || die "ready-check could not read PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
-    JUDGED_RE='^\[FAIL\] (4|16|18|22)[a-z]?\.'
+    JUDGED_RE='^\[FAIL\] ((4|16|18|22)[a-z]?\.|1\. .*mergeStateStatus=BLOCKED )'
     GAPS="$(printf '%s\n' "$READY" | grep '^\[FAIL\]' | grep -vE "$JUDGED_RE")"
     [ -z "$GAPS" ] || die "PR $PR at $HEAD_SHA is not ready for a judge; close each of these first:
 $GAPS"
