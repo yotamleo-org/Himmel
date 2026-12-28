@@ -212,7 +212,10 @@ func TestReportPinFileWithMoreEntries(t *testing.T) {
 		pin(head + lines)
 		neither(label, "another form")
 	}
-	sums := func(line string) string { return line[strings.Index(line, " "):] }
+	sums := func(line string) string {
+		value := line[strings.Index(line, "'"):]
+		return value[strings.Index(value, " "):]
+	}
 	pin(head + strings.Replace(a, sums(a), sums(b), 1) + strings.Replace(b, sums(b), sums(a), 1))
 	neither("two entries with their sums swapped", "differs from the pin file")
 	pin(head + a)
