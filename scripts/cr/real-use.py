@@ -3,7 +3,7 @@
 the feature at this head and a run line for every test file the change adds or alters. The real use
 is no help call and no test suite, its log shows the quoted effect, and a waiver is a fixed word.
 Every packet judged leaves one row in ~/.himmel/state/real-use.jsonl; a ledger that cannot be written
-is noted and never changes the verdict.
+is noted and never changes the verdict. At 1000000 bytes the ledger is renamed to .1, one generation.
 
   real-use.py --head <40 hex> [--packet <file>] [--branch <name>]     run inside the reviewed repo
 
@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -227,18 +228,20 @@ def waiver_faults(lines, base, head):
 def record(head, branch, text, lines, faults):
     waived = [line for line in lines or [] if NONE.match(line)]
     fixed = [m.group(1).lower() for m in map(FIXED_NONE.match, waived) if m]
-    row = {'head': head, 'branch': branch or '', 'packet': hashlib.sha256(text.encode()).hexdigest(),
+    row = {'v': 1, 'host': socket.gethostname(), 'source': 'real-use', 'kind': 'packet', 'head': head,'branch': branch or '', 'packet': hashlib.sha256(text.encode()).hexdigest(),
            'verdict': 'refused' if faults else 'accepted', 'waived': bool(waived),
            'waiver': fixed[0] if fixed else '', 'faults': faults}
     path = os.path.join(os.path.expanduser('~'), '.himmel', 'state', 'real-use.jsonl')
     same = ('head', 'packet', 'verdict')
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) >= 1000000:
+            os.replace(path, path + '.1')
         with open(path, 'a+', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
             f.seek(0)
             if any(all('"%s": "%s"' % (k, row[k]) in old for k in same) for old in f):
                 return
-            f.write(json.dumps(dict(time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **row)) + '\n')
+            f.write(json.dumps(dict(ts=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **row)) + '\n')
     except OSError as e:
         note('no ledger row written: %s' % e)
 

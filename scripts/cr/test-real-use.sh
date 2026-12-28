@@ -356,6 +356,11 @@ printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
 out="$(cd "$repo" && python3 -I "$fx/scripts/cr/real-use.py" --head "$(h)" --branch feat/doccode 2>&1)"; rc=$?
 assert_eq "$rc" 1 "substance: a script under docs is no text"
 assert_eq "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$ledger")" 0o600 "ledger: only its owner reads it"
+assert_has "$(tail -n 1 "$ledger")" '"source": "real-use", "kind": "packet"' "ledger: a row carries the envelope"
+head -c 1000000 /dev/zero > "$ledger"
+ask
+assert_eq "$(wc -c < "$ledger.1" | tr -d ' ')" 1000000 "ledger: a full file is moved aside"
+assert_eq "$(grep -c . "$ledger")" 1 "ledger: and the new one starts with this row"
 
 git -C "$repo" checkout -q feat/s
 printf 'run of %s\ndeployed %s to the demo host\n' "$(h)" "$(h)" > "$tmp/s.log"
