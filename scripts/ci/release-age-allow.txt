@@ -6,13 +6,3 @@
 # entry is ignored with a WARN and the young entry fails again. Remove the line once the
 # release is 3 days old.
 # Blank lines and # comments are ignored.
-@ag-ui/client@1.0.8  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-@ag-ui/core@1.0.8  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-@ag-ui/encoder@1.0.8  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-@ag-ui/proto@1.0.8  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-@ungap/structured-clone@1.4.1  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-eventsource-parser@3.1.2  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-grammy@1.48.1  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-i18next@27.2.17  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-lru-cache@11.6.8  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26
-vite@8.4.6  until=2026-12-29  operator lifts the 72 h buffer for the full update of 2026-12-26

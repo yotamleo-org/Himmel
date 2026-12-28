@@ -16,12 +16,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.6.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "commander": "^15.1.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "typescript": "^7.1.2",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
 }
