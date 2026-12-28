@@ -177,7 +177,6 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
-    case "$*" in "install -d -m 700 -o offbox-"*" $machine/scratch-"*) exec mkdir -m 700 "${!#}" ;; esac
     case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
@@ -370,7 +369,6 @@ esac'
     swap "$keeper" 'PATH=/usr/local/sbin:' "PATH=$WORK/stand-ins/login:/usr/local/sbin:"
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
-    swap "$keeper" 'scratch="/var/lib/himmel-scratch-' 'scratch="$HOME/.machine/scratch-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
@@ -1907,7 +1905,7 @@ case_programs_apart() {
 }
 own_git() {
     program "$M1/tools/git" 'machine="'"$M1"'"
-case "$HOME" in
+case "$HOME${HIMMEL_TMP_ROOT:+/batch}" in
     "$machine"/users/*/*) ;;
     "$machine"/users/* | */measure)
         case "$* ${GIT_ATTR_NOSYSTEM:-}" in *" ls-tree "* | *" 1") ;; *) echo "$*" >>"$machine/attributes-of-the-machine" ;; esac
@@ -2247,16 +2245,17 @@ case_next_machine() {
 }
 case_shell_isolation() {
     real_places
-    write "$T/test-scratch.sh" 'account=${HOME%/himmel-offbox/run/home}
+    write "$T/test-scratch.sh" 'root=$(cd "$HOME/himmel_tmp" && pwd -P) || exit 1
 dir=$(cd "$TMPDIR" && pwd -P) || exit 1
-case "$dir/" in "$account"/*) exit 1 ;; esac
+case "$dir/" in "$root"/run.*) ;; *) exit 1 ;; esac
+[ "$HOME" = "${HOME%/himmel-offbox/run/home}" ] || exit 1
 : >"$dir/probe"'
     write "$T/test-slot.sh" '[ -n "${HIMMEL_SUITE_SLOT_HELD:-}" ] && [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR+x}" ]'
     jobs_are scratch slot
     left_out_on
     ask boat
     check "shell-isolation: the run counts" ran_at boat
-    check "shell-isolation: writable scratch outside the account home" says scratch pass 0
+    check "shell-isolation: writable scratch in the account home's own scratch root" says scratch pass 0
     check "shell-isolation: the runner holds a slot without passing a semaphore override to nested runners" says slot pass 0
     check "shell-isolation: the machine is clean" clean_machine "$MB"
 }
@@ -2275,6 +2274,7 @@ case_js_setup() {
 import { accessSync } from "node:fs";
 test("Bitbucket and scratch", () => {
     accessSync("scripts/bitbucket/built.log");
+    accessSync(`${process.env.HIMMEL_REPO}/scripts/bitbucket/built.log`);
     if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
 });'
     cat >"$WT/$ready" <<'READY'
