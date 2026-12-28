@@ -59,16 +59,17 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
     let rc;
     child.on("exit", (code, sig) => { rc = sig || code; });
     const held = await until(() => fs.existsSync(path.join(dir, "held")) || rc !== undefined, 15000) && rc === undefined;
-    try { process.kill(child.pid, "SIGTERM"); } catch {}
+    let sent = false;
+    try { sent = process.kill(child.pid, "SIGTERM"); } catch {}
     fs.writeFileSync(path.join(dir, "sent"), "");
-    await until(() => rc !== undefined, 30000);
+    const stopped = await until(() => rc !== undefined, 8000);
     const pid = Number(read(path.join(dir, "pid")));
     const running = pid > 0 && alive(pid);
     if (running) process.kill(pid, "SIGKILL");
     try { process.kill(-child.pid, "SIGKILL"); } catch {}
     const open = fs.readdirSync(jobs).filter(name => name.endsWith(".json")).length;
     console.log(`Stopped at the ${moment} moment: held ${held ? "yes" : "no"}, exit ${rc}, Codex stub ${running ? "running" : "ended"}, jobs open ${open}`);
-    if (!held || rc !== 143 || running || open || (moment === "late" && !fs.existsSync(path.join(dir, "reaped")))) failed++;
+    if (!held || !sent || !stopped || rc !== 143 || running || open || (moment === "late" && !fs.existsSync(path.join(dir, "reaped")))) failed++;
   }
   console.log(failed ? `EVIDENCE-CLAIM fails: ${failed} of 2 stopped lanes did not end cleanly` : "EVIDENCE-CLAIM holds");
   process.exit(failed ? 1 : 0);
