@@ -21,6 +21,7 @@ test("the Fleet server stays under 300 MB while reading large journals and count
       return { pid, name: "worker" + n, doc: "", model: "opus", status: "" };
     });
     writeFileSync(join(home, "fleet.sh"), `#!/bin/sh\necho '${JSON.stringify({ census: "ok", sessions: rows })}'\n`);
+    const ballast = Buffer.alloc(400_000_000, 1);
     const run = Bun.spawnSync([process.execPath, join(import.meta.dir, "fixtures/fleet-memory.ts")], {
       timeout: 30_000,
       env: { ...stubKeyring(dir).env, HOME: home, CLAUDE_SESSIONS_PROC: join(dir, "proc"), CONFIG_UI_ORPHAN_LOOPS: "/usr/bin/true" },
@@ -28,6 +29,7 @@ test("the Fleet server stays under 300 MB while reading large journals and count
     if (run.exitedDueToTimeout) throw new Error("Fleet memory fixture timed out after 30 seconds");
     if (run.exitCode !== 0) throw new Error(run.stderr.toString());
     const { calls, peak } = JSON.parse(run.stdout.toString());
+    console.log(`Fleet server peak ${peak} bytes beside a parent holding ${ballast.length}`);
     expect(calls).toEqual([1, 1, 1, 1]);
     expect(peak).toBeGreaterThan(0);
     expect(peak).toBeLessThan(300_000_000);
