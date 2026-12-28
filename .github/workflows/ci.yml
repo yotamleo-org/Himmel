@@ -154,11 +154,11 @@ jobs:
           cat "$tools/plan.out"
           grep -E '^(mode|run_[a-z_]+)=[a-z]+$' "$tools/plan.out" >> "$GITHUB_OUTPUT" || true
       # How many shell-unit shards (at most
-      # vars.CI_MAX_SHARDS, 20 unset) the selection needs, sized off the duration
+      # vars.CI_MAX_SHARDS, 32 unset) the selection needs, sized off the duration
       # ledger. Asked once, here, under
       # the SAME selection env the shards' run step gets, so a small selection
       # takes few runners and a shard with nothing to run never takes one. An
-      # empty output (this step failed) means all 20 start, see shell-unit-shard.
+      # empty output (this step failed) means all 32 start, see shell-unit-shard.
       - id: shards
         name: Which shell-unit shards have work?
         env:
@@ -169,7 +169,7 @@ jobs:
         run: |
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
-          bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-20}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
+          bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
 
@@ -224,7 +224,7 @@ jobs:
       jira-cli-smoke: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke__npm.outcome) && contains(fromJSON('["success","skipped"]'), steps.jira-cli-smoke.outcome) && 'pass' || 'fail' }}
       guardrail-matrices: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.guardrail-matrices.outcome) && 'pass' || 'fail' }}
       claude-startup: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__bun-path.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__cli.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__userns.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__mock-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt-image.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt-cache.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__apt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__consult.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__hook-smoke.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__shfmt.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__live-turn.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw.outcome) && contains(fromJSON('["success","skipped"]'), steps.claude-startup__raw-clean.outcome) && 'pass' || 'fail' }}
-      doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__guard.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__tooling-catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-timing.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
+      doc-invariants: ${{ steps.finished.outcome == 'success' && steps.checkout.outcome == 'success' && contains(fromJSON('["success","skipped"]'), steps.setup-node.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-writers.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__dev.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__guard.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__self.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__desc-cap.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__positional.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__secrets-doc.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__tooling-catalog.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__llms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__terms.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__version-timing.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__hermetic.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__docs-links.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__stage.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__agents-md.outcome) && contains(fromJSON('["success","skipped"]'), steps.doc-invariants__lanes.outcome) && 'pass' || 'fail' }}
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -453,6 +453,13 @@ jobs:
         run: rm -rf claude-startup-raw
       # doc-invariants goes LAST: it touches .himmel-dev and its staging step
       # leaves HEAD on an unborn orphan branch.
+      - id: doc-invariants__version-writers
+        name: Every Fix Version writer under scripts/ is listed
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        timeout-minutes: 10
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci/version-writers-step.sh
       - id: doc-invariants__dev
         name: Enable the himmel-dev gates in this checkout
         if: ${{ !cancelled() }}
@@ -976,6 +983,37 @@ jobs:
             fi
           done
           bash "$gate/check-new-comments.sh" --range "$base"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: github.event_name == 'pull_request'
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - name: Go comment gate (PR range)
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git rev-parse -q --verify HEAD^2 > /dev/null || ! base="$(git rev-parse -q --verify 'HEAD^1^{commit}')"; then
+            echo "Go comment gate: checkout is not a merge commit, cannot evaluate" >&2
+            exit 1
+          fi
+          gate="$RUNNER_TEMP/base-go-comment-gate/scripts"
+          mkdir -p "$gate/lint/gohygiene" "$gate/lib"
+          if ! git cat-file -e "$base:scripts/lint/check-go-hygiene.sh" 2>/dev/null; then
+            echo "Go comment gate: the gate is absent at base $base, nothing to judge with"
+            exit 0
+          fi
+          git show "$base:scripts/lint/check-go-hygiene.sh" > "$gate/lint/check-go-hygiene.sh"
+          if ! grep -qF -e '--range)' "$gate/lint/check-go-hygiene.sh"; then
+            echo "Go comment gate: the gate at base $base has no range mode, nothing to judge with"
+            exit 0
+          fi
+          files="$(git ls-tree -r --name-only "$base" -- scripts/lint/gohygiene)"
+          for f in scripts/lib/prim.sh $files; do
+            if ! git show "$base:$f" > "$gate/${f#scripts/}" || [ ! -s "$gate/${f#scripts/}" ]; then
+              echo "Go comment gate: $f absent at base $base, cannot evaluate" >&2
+              exit 1
+            fi
+          done
+          bash "$gate/lint/check-go-hygiene.sh" --range "$base"
       # The hardcoded-env-values lint, same two shapes: the PR range from the BASE
       # copy of the script and its allowlist (a PR cannot widen the allowlist that
       # judges it), then the whole tree at the tip from this checkout on every
@@ -1487,24 +1525,208 @@ jobs:
       # first for the same vacuous-glob reason as the trust step above.
       - run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
       - run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
-      # A glob, not a file list, so a NEW observability .test.mjs
-      # runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
-      - run: ls scripts/op-env-parity.test.mjs scripts/observability/*.test.mjs scripts/observability/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/observability -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-observability.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/op-env-parity.test.mjs "scripts/observability/*.test.mjs" "scripts/observability/tests/*.test.mjs"
-      # The himmelctl node:test suites (bot-role disjointness, the macOS bridge LaunchAgent). A glob so a
-      # NEW one runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
-      - run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
-      # The scripts/hooks + scripts/lib node:test suites (the security gates'
-      # own suites). Pre-commit runs them as the fast local gate; this is the
-      # authoritative check a bypassed or skipped local hook cannot dodge.
-      - run: HOOK_LIB_TEST_REPORT_DIR="$RUNNER_TEMP/js-suite-report/hook-lib" bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/hook-lib-suites -- bash scripts/hooks/check-hook-lib-suites.sh
       - name: JS suite manifest
         if: ${{ !cancelled() }}
-        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-lanes-and-trust-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-trust.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-observability.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/hooks.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/lib.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-lanes-and-trust-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-trust.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-lanes-and-trust-suites
+          path: js-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+  hook-lib-suites:
+    name: hook-lib-suites
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 15
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !job.container.id }}
+        with:
+          node-version: '26.13.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !job.container.id }}
+        with:
+          bun-version-file: .bun-version
+      - name: JS suite report dir
+        run: mkdir -p "$RUNNER_TEMP/js-suite-report"
+      # The scripts/hooks + scripts/lib node:test suites (the security gates'
+      # own suites). Pre-commit runs them as the fast local gate; this is the
+      # authoritative check a bypassed or skipped local hook cannot dodge.
+      - run: HOOK_LIB_TEST_REPORT_DIR="$RUNNER_TEMP/js-suite-report/hook-lib" bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label hook-lib-suites/hook-lib-suites -- bash scripts/hooks/check-hook-lib-suites.sh
+      - name: JS suite manifest
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-hook-lib-suites.txt --report node "$RUNNER_TEMP/js-suite-report/hook-lib/hooks.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/hook-lib/lib.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: Upload JS suite manifest
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-suite-manifest-hook-lib-suites
+          path: js-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+  observability-and-himmelctl-suites:
+    name: observability-and-himmelctl-suites
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') && (vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95') || '' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 15
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !job.container.id }}
+        with:
+          node-version: '26.13.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !job.container.id }}
+        with:
+          bun-version-file: .bun-version
+      - name: JS suite report dir
+        run: mkdir -p "$RUNNER_TEMP/js-suite-report"
+      # A glob, not a file list, so a NEW observability .test.mjs
+      # runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
+      - run: ls scripts/op-env-parity.test.mjs scripts/observability/*.test.mjs scripts/observability/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/observability -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-observability.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/op-env-parity.test.mjs "scripts/observability/*.test.mjs" "scripts/observability/tests/*.test.mjs"
+      # The himmelctl node:test suites (bot-role disjointness, the macOS bridge LaunchAgent). A glob so a
+      # NEW one runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
+      - run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
+      - name: JS suite manifest
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-observability-and-himmelctl-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-observability.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: Upload JS suite manifest
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-suite-manifest-observability-and-himmelctl-suites
+          path: js-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+  other-js-suites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [api, judge, plugins]
+    env:
+      HIMMEL_REPO: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Report dir and a commit identity
+        run: |
+          mkdir -p "$RUNNER_TEMP/js-suite-report"
+          git config user.name ci
+          git config user.email ci@localhost
+      - name: bubblewrap with unprivileged user namespaces
+        if: matrix.pkg == 'judge'
+        timeout-minutes: 13
+        run: |
+          bash .github/scripts/apt-install.sh bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
+      - name: Pinned gitleaks for the state suites
+        if: matrix.pkg == 'judge'
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      - name: Pinned TLA+ checker on Java 21
+        if: matrix.pkg != 'api'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl -fsSL --retry 3 -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          echo "$sum  $jar" | sha256sum -c -
+          "$JAVA_HOME_21_X64/bin/java" -version
+          echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
+          echo "JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
+      - if: ${{ !cancelled() && matrix.pkg == 'api' }}
+        run: ls scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/api -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs
+      - if: ${{ !cancelled() && matrix.pkg == 'api' }}
+        run: ls ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/bun -- bun test ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-other.xml"
+      - if: ${{ !cancelled() && matrix.pkg == 'judge' }}
+        run: ls scripts/api-lane/j*.test.mjs scripts/qa/*.test.mjs scripts/state/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/judge -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-judge.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/j*.test.mjs scripts/qa/*.test.mjs scripts/state/tests/*.test.mjs
+      - name: claude-hud and statechart packages
+        if: matrix.pkg == 'plugins'
+        timeout-minutes: 5
+        run: |
+          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd marketplace/plugins/pstack/skills/statechart/scripts && npm ci --ignore-scripts --no-audit --no-fund)
+      - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
+        working-directory: marketplace/plugins/claude-hud
+        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
+      - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
+        working-directory: marketplace/plugins/pstack/skills/statechart/scripts
+        run: ls test/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/statechart -- node --test --disable-warning=ExperimentalWarning --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" --test-reporter=spec --test-reporter-destination=stdout test/*.test.ts
+      - name: JS suite manifest
+        if: ${{ !cancelled() }}
+        run: |
+          case "${{ matrix.pkg }}" in
+            api) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" . --report bun "$RUNNER_TEMP/js-suite-report/bun-other.xml" .) ;;
+            judge) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-judge.jsonl" .) ;;
+            *) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" .) ;;
+          esac
+          node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-other-js-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: Upload JS suite manifest
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-suite-manifest-other-js-suites-${{ matrix.pkg }}
           path: js-suite-manifest/
           if-no-files-found: ignore
           retention-days: 14
@@ -1755,6 +1977,8 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: packed files (gz with plain text only)
+        run: python3 -I scripts/ci/check-packed-files.py
       # gitleaks: pinned to the SAME version as the pre-commit hook
       # (.pre-commit-config.yaml → gitleaks rev v8.30.1) and reuses .gitleaks.toml,
       # so a secret the local hook catches is caught here too. `dir` scans the
@@ -1771,14 +1995,13 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner
+          /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
       # The image bakes the same pinned, sha-verified release (test-ci-image.sh).
       - name: gitleaks secret scan (CI image)
         if: ${{ job.container.id }}
         run: |
           gitleaks version
-          gitleaks dir . --config .gitleaks.toml --redact --no-banner
-
+          gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
       # Lockfile integrity (npm + bun) — pre-commit `lockfile-integrity`.
       # npm path is `npm ci --dry-run` (no install needed); bun path is
       # `bun install --frozen-lockfile --dry-run` (setup-bun above provides bun).
@@ -1832,7 +2055,7 @@ jobs:
     # The plan job (pull_request only) lists the shards that have a
     # suite; an empty list skips the whole job, so a docs-only PR starts no shard.
     # Fail-open like every gated job: on a pull_request a plan that failed, timed
-    # out or printed no list starts all 20; cron and dispatch have none and start 8.
+    # out or printed no list starts all 32; cron and dispatch have none and start 8.
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
     strategy:
@@ -1840,12 +2063,10 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         # shard: [1..N] fans run-shell-tests.sh across N runners.
-        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 20 unset,
-        # 20 being where a full pr-mode selection's longest shard is its
-        # longest suite);
+        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset);
         # without a plan (push, schedule, dispatch) N stays 8: those runs gate no
         # PR, and a list sized from the variable cannot be written as an expression.
-        # A pull_request whose plan left no output takes 20, the usual cap. The
+        # A pull_request whose plan left no output takes 32, the usual cap. The
         # fallbacks here, in the run step's `/N` and in the aggregator's SHARD_TOTAL
         # spell the same pair of numbers — GitHub Actions has no way to derive one from the other
         # (strategy.job-total counts os×shard, not shard alone), so a change to
@@ -1858,7 +2079,7 @@ jobs:
         # replaying measured durations predicts 9.9m at 8 but 10.7m at 12, so
         # more shards isn't monotonically better — a duration-aware split is
         # the real fix (follow-up).
-        shard: ${{ fromJSON(needs.plan.outputs.shards || (github.event_name == 'pull_request' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || '[1,2,3,4,5,6,7,8]')) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards || (github.event_name == 'pull_request' && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]' || '[1,2,3,4,5,6,7,8]')) }}
     # A same-repo pull_request opened by an operator account runs on
     # the himmel-vm self-hosted runner while the kill switch (repo variable
     # HIMMEL_VM_RUNNER, set by vm-runner.sh on/off) is 'on'; everything else — a
@@ -2160,7 +2381,7 @@ jobs:
       # fails when the token reaches the output or the file is read (the PR 2883
       # shape). The shard has the tools, so a suite failure is a shard failure
       # (the runner's exit is not downgraded). The bound sits under the job cap of 60.
-      - run: bash scripts/ci/home-canary.sh --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }} .
+      - run: bash scripts/ci/home-canary.sh --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }} .
         env:
           HOME_CANARY_REQUIRE_ATIME: "1"
           HOME_CANARY_TIMEOUT: "3300"
@@ -2324,7 +2545,7 @@ jobs:
           # off a pull_request (every shard runs), where the plan job is skipped.
           ABSENT_SHARDS: ${{ needs.plan.result == 'success' && needs.plan.outputs.absent_shards || '' }}
           # The N the shards ran as, the same expression as their run step.
-          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }}
+          SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }}
         run: |
           bash scripts/ci/impacted-selection.sh "$IMPACTED_BASE" HEAD > shard-selection.txt
           head -n 2 shard-selection.txt
@@ -2419,7 +2640,7 @@ jobs:
         run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, leak-classes, lint, node-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2428,7 +2649,7 @@ jobs:
       - name: Every required job succeeded and no other job failed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites leak-classes lint node-suites secret-scan security-scan shell-unit unchecked-mktemp-range
+          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit unchecked-mktemp-range
           OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
         run: |
           rc=0

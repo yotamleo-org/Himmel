@@ -116,26 +116,15 @@
 #     (`xargs nice|sudo|env|timeout 5|command|nohup|time grep -n '.env' < opts`),
 #     `/usr/bin/xargs grep ...`, `xargs stdbuf -o0 grep ...` (the child pass
 #     does not see xargs), zsh's `grep -n '.env' =(true) -e TOKEN` (a mid-command
-#     paren carries no mark), a brace expansion that builds the option
-#     (`grep -n '.env' {-,}e TOKEN`), `?e` or `[-]e` reaching a planted file
-#     named -e that the hook's own glob cannot see (after a cd, or planted by
-#     the same command; one already in the hook's cwd expands to -e and is
-#     refused), a shell function or an alias named grep that adds a fixed -e,
-#     and GREP_OPTIONS on a grep that honours it.
+#     paren carries no mark), and `?e` or `[-]e` reaching a planted file
+#     named -e that the hook's own glob cannot see (after a cd, or by the
+#     same command).
 #     A nested shell body (bash -c, eval) is one quoted word there,
-#     and guard_unwrap reads it again from its own words. A quoted string that
-#     another program runs or reads is one word too, and nothing reads it
-#     again. Main refused some of these only because its plain split cut the
-#     string at a `;`, `|` or parenthesis and left a reader beside a secret;
-#     they are allowed now, an accepted and ticketed gap: a read after
-#     the first command of an ssh, su -c or watch body (`watch 'cat .env'`
-#     always was allowed, `watch 'date; cat .env'` was refused), a body piped
-#     or fed by a here-string to a shell (`echo 'id; cat .env' | bash`,
-#     `bash <<< '...'`), `node -e` and `python3 -c` scripts that shell out,
-#     and awk `system()` and `getline` (`getline < file` reads the file), a
-#     body held in a variable and run by eval (`C='echo a; cat .env'; eval
-#     "$C"`), and a body run by a shell the unwrap does not know (`fish -c`,
-#     `rbash -c`, `csh -c`, `tcsh -c`; `bash -c` is refused). The
+#     and guard_unwrap reads it again from its own words. rs_body_pass reads
+#     the string that ssh, su, runuser, watch, rbash, fish, csh and tcsh run,
+#     the text echo or printf pipes into a shell or a here-string feeds it, and
+#     the string literals of python, node or awk code that shells out. A body
+#     held in a variable and run by eval is not read. `bash -c` is refused. The
 #     tracing check reads a quoted multi-word argument as data unless a
 #     shell word (set, shopt, eval, bash, SHELLOPTS, ...) shares its text
 #     (g4_text_traces): a Jira JQL or a chat reply that names the option or
@@ -442,20 +431,93 @@ rs_clause_word() {
     RS_CW=$pre"'${w//$sq/$sq$bs$sq$sq}'"
 }
 
-rs_segment_clauses() {
-    local s k op line out='' nl=$'\n' bt=0
+rs_plain_split() {
+    REPLY=$(sed -e 's/[;|&()`]/\
+/g' -e 's/</ < /g' -e 's/>/ > /g' <<<"$1")
+}
+
+rs_write_target() {
+    local s=$1 h=$2 n core
     local -a idx
+    case "${ST_RO[h]}" in
+        '<>') return 1 ;;
+        *'>'*) return 0 ;;
+        ?*) return 1 ;;
+    esac
+    read -r -a idx <<<"${GU_SW[s]:-}"
+    n=${#idx[@]} core=${GU_CORE[s]:-0}
+    [ "$n" -ge 2 ] && [ "$core" -lt "$n" ] && [ "${idx[n - 1]}" = "$h" ] || return 1
+    case "${ST_W[idx[core]]##*/}:${ST_W[idx[n - 2]]}" in
+        curl:-o | curl:--output | wget:-O | wget:--output-document) return 0 ;;
+    esac
+    return 1
+}
+
+# shellcheck disable=SC2016 # literal $( and ` bytes
+rs_logical_segments() {
+    local s=0 sp=0 owner='' head='' h k t sep bq='`'
+    local -a idx kind own hd
+    RS_LS=() RS_OPEN=() RS_DROP=()
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        RS_LS[s]=${owner:-$s}
+        if [ -n "$owner" ] && [ -n "$head" ]; then
+            read -r -a idx <<<"${GU_SW[s]:-}"
+            if [ "${#idx[@]}" -gt 0 ]; then
+                t=${ST_W[idx[0]]}
+                if [ "$head" = '>' ]; then
+                    RS_DROP[s]=${idx[0]}
+                else
+                    case "$t" in
+                        '' | /*) ;;
+                        *) if [[ $cmd == *")$t"* || $cmd == *"$bq$t"* ]]; then RS_DROP[s]=${idx[0]}; fi ;;
+                    esac
+                fi
+            fi
+        fi
+        owner='' head='' sep=${ST_SEP[s]:-}
+        case "$sep" in
+            '$('|'<('|'>('|'`')
+                if [ "$sep" = "$bq" ] && [ "$sp" -gt 0 ] && [ "${kind[sp - 1]}" = "$bq" ]; then
+                    sp=$((sp - 1)); owner=${own[sp]}; head=${hd[sp]}
+                else
+                    h=-1
+                    for k in ${GU_SW[s]:-} ${GU_SR[s]:-}; do [ "$k" -le "$h" ] || h=$k; done
+                    t=''
+                    [ "$h" -lt 0 ] || t=${ST_W[h]}
+                    if [ -n "$t" ]; then
+                        [[ $cmd == *"$t\$("* || $cmd == *"$t$bq"* ]] || t=''
+                    elif [ "$h" -ge 0 ] && rs_write_target "$s" "$h"; then
+                        t='>'
+                    fi
+                    kind[sp]=$sep; own[sp]=${RS_LS[s]}; hd[sp]=$t; sp=$((sp + 1))
+                    if [ "$sep" = "$bq" ]; then RS_OPEN[s]=$bq; else RS_OPEN[s]='$('; fi
+                fi ;;
+            '(') kind[sp]=group; own[sp]=''; hd[sp]=''; sp=$((sp + 1)) ;;
+            ')')
+                if [ "$sp" -gt 0 ]; then
+                    sp=$((sp - 1))
+                    if [ "${kind[sp]}" != group ]; then owner=${own[sp]}; head=${hd[sp]}; fi
+                fi ;;
+        esac
+        s=$((s + 1))
+    done
+}
+
+rs_segment_clauses() {
+    local s o k op line joined out='' nl=$'\n'
+    local -a idx whole more
     [ "${GU_TOKENIZED:-0}" = 1 ] || return 1
     [ "${ST_HEREDOC:-0}" = 0 ] || return 1
     [ "${ST_COMMENT:-0}" = 0 ] || return 1
     [ "${GU_FLATTENED:-0}" = 0 ] || return 1
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
-        line=''
+        line='' joined=''
         read -r -a idx <<<"${GU_SW[s]:-}"
         for k in "${idx[@]+"${idx[@]}"}"; do
             rs_clause_word "$k"
             line=$line${line:+ }$RS_CW
+            [ "$k" = "${RS_DROP[s]:-}" ] || joined=$joined${joined:+ }$RS_CW
         done
         for k in ${GU_SR[s]:-}; do
             op=${ST_RO[k]}
@@ -463,15 +525,23 @@ rs_segment_clauses() {
             op=${op//>/ > }
             rs_clause_word "$k"
             line=$line${line:+ }$op$RS_CW
+            joined=$joined${joined:+ }$op$RS_CW
         done
-        # shellcheck disable=SC2016 # literal $( and ` bytes
-        case "${ST_SEP[s]:-}" in
-            '$('|'<('|'>(') line=$line${line:+ }'$(' ;;
-            '`') if [ "$bt" = 0 ]; then line=$line${line:+ }'`'; bt=1; else bt=0; fi ;;
-        esac
+        if [ -n "${RS_OPEN[s]:-}" ]; then
+            line=$line${line:+ }${RS_OPEN[s]}
+            joined=$joined${joined:+ }${RS_OPEN[s]}
+        fi
         out=$out$line$nl
+        o=${RS_LS[s]}
+        if [ "$o" = "$s" ]; then
+            whole[s]=$line
+        else
+            whole[o]=${whole[o]}${joined:+ }$joined
+            more[o]=1
+        fi
         s=$((s + 1))
     done
+    for o in ${more[@]+"${!more[@]}"}; do out=$out${whole[o]}$nl; done
     RS_SEG_CLAUSES=${out%"$nl"}
 }
 
@@ -483,10 +553,63 @@ is_quoted_pattern_tok() {
     return 1
 }
 
+rs_ast_brace_option() {
+    local pos lib
+    if [ -z "${RS_BRACE_OPT:-}" ]; then
+        RS_BRACE_OPT=0
+        case "${BASH_SOURCE[0]}" in
+            */*) lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh ;;
+            *) lib=../lib/bash-ast.sh ;;
+        esac
+        # shellcheck source=../lib/bash-ast.sh
+        if { [ -r "$lib" ] && . "$lib"; } 2>/dev/null && pos=$(bash_ast_positions "$cmd" 2>/dev/null); then # swallow-ok: every failure closes the slot
+            printf '%s' "$pos" | jq -e 'any(.[] | .argv[] | select(.t == "lit" and (.raw | contains("{"))) | .v;
+                test("^(--(reg|file($|=)|expression|source)|-([ef]|[^-].*[ef]))")) | not' >/dev/null 2>&1 || RS_BRACE_OPT=1
+        else
+            RS_BRACE_OPT=1
+        fi
+    fi
+    [ "$RS_BRACE_OPT" = 1 ]
+}
+
+rs_grep_options() {
+    local k=0 s line
+    local -a idx
+    RS_GREP_OPTS=0 RS_GREP_CLAUSES=''
+    [ -z "${GREP_OPTIONS:-}" ] || RS_GREP_OPTS=1
+    [ "${GU_TOKENIZED:-0}" = 1 ] || return 0
+    while [ "$k" -lt "$ST_N" ]; do
+        case "${ST_W[k]}" in *GREP_OPTIONS*) RS_GREP_OPTS=1 ;; esac
+        k=$((k + 1))
+    done
+    [ "$RS_GREP_OPTS" = 1 ] || return 0
+    s=0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        k=${GU_CORE[s]:-0}
+        if [ "$k" -lt "${#idx[@]}" ]; then
+            case "${ST_W[idx[k]]##*/}" in
+                grep | egrep | fgrep)
+                    line=''
+                    for k in "${idx[@]:k}"; do
+                        rs_clause_word "$k"
+                        line=$line${line:+ }$RS_CW
+                    done
+                    RS_GREP_CLAUSES=$RS_GREP_CLAUSES$'\n'$line ;;
+            esac
+        fi
+        s=$((s + 1))
+    done
+}
+
 rs_pattern_from_option() {
     local i=$ti t
+    if [ "$grep_cmd" = 1 ] && [ "${RS_GREP_OPTS:-0}" = 1 ]; then return 0; fi
     while [ "$i" -lt "${#toks[@]}" ]; do
         t=${toks[i]//[\'\"\\]/}
+        case "$t" in
+            *'{'*) if is_secret_path "$tok" && rs_ast_brace_option; then return 0; fi ;;
+        esac
         case "$t" in
             *'$'* | *'`'*) return 0 ;;
             --reg* | --file | --file=* | --expression* | --source*) return 0 ;;
@@ -1023,6 +1146,33 @@ g4_segments() {
         fi
         s=$((s + 1))
     done
+    local o
+    o=0
+    while [ "$o" -lt "$ST_NSEG" ]; do
+        if [ "${RS_LS[o]}" = "$o" ] && [ "${GU_LOOKUP[o]:-0}" = 0 ]; then
+            g4w=(); g4g=(); g4k=(); g4hs=()
+            n=0 s=$o
+            while [ "$s" -lt "$ST_NSEG" ]; do
+                if [ "${RS_LS[s]}" = "$o" ]; then
+                    [ "$s" = "$o" ] || n=1
+                    for k in ${GU_SW[s]:-}; do
+                        [ "$k" != "${RS_DROP[s]:-}" ] || continue
+                        g4w[${#g4w[@]}]="${ST_W[k]}"
+                        g4g[${#g4g[@]}]="${ST_G[k]:-0}"
+                        g4k[${#g4k[@]}]=$k
+                    done
+                    k=0
+                    while [ "$k" -lt "${#hs[@]}" ]; do
+                        if [ "${ST_S[hs[k]]}" = "$s" ]; then g4hs[${#g4hs[@]}]="${ST_W[hs[k]]}"; fi
+                        k=$((k + 1))
+                    done
+                fi
+                s=$((s + 1))
+            done
+            [ "$n" = 0 ] || g4_scan
+        fi
+        o=$((o + 1))
+    done
 }
 
 G4_SD_HINT='Check one setting with: printenv NAME (a non-credential name, e.g. printenv DISPLAY); list the secret names the keyring holds with: himmel-secrets status (names only, no values)'
@@ -1339,6 +1489,57 @@ g4_scan() {
     return 0
 }
 
+rs_g4_plain() {
+    local line
+    rs_plain_split "$1"
+    while IFS= read -r line; do
+        [ -z "$line" ] || g4_clause "$line"
+    done <<<"$REPLY"
+}
+
+rs_hash_in_substitution_word() (
+    st_tokenize "$1" || exit 0
+    unset GU_SW GU_SR
+    rs_logical_segments
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ "${ST_Q[k]}" = 0 ] && [[ ${ST_W[k]} == __rs_hash__* ]]; then
+            s=${ST_S[k]}
+            [ "${RS_LS[s]}" = "$s" ] || exit 0
+        fi
+        k=$((k + 1))
+    done
+    exit 1
+)
+
+# shellcheck disable=SC2016 # a literal ${GU}
+rs_g4_plain_pass() {
+    local re='\$\{[^}]*\}' rest=$cmd base='' span pre post closer
+    if [ "${GU_FLATTENED:-0}" = 1 ]; then
+        while [[ $rest =~ $re ]]; do
+            span=${BASH_REMATCH[0]}
+            base=$base${rest%%"$span"*}'${GU}'
+            rest=${rest#*"$span"}
+            span=${span#??}
+            rs_g4_plain "${span%\}}"
+        done
+    fi
+    [ "${ST_COMMENT:-0}" = 1 ] || return 0
+    rest=$base$rest base=''
+    while [[ $rest == *[\)\`]'#'* ]]; do
+        pre=${rest%%[\)\`]'#'*}
+        closer=${rest:${#pre}:1}
+        post=${rest:${#pre} + 2}
+        if rs_hash_in_substitution_word "$base$pre${closer}__rs_hash__$post"; then
+            rs_g4_plain "#${post%%$'\n'*}"
+            base=$base$pre${closer}_
+        else
+            base=$base$pre$closer'#'
+        fi
+        rest=$post
+    done
+}
+
 interp_env_dump() {
     local t="$1" k
     if [[ $t =~ /proc/[^/[:space:]]+/environ ]]; then return 0; fi
@@ -1569,6 +1770,7 @@ scan_clause() {
         fi
         if [ "$expect_pattern_val" = "1" ]; then
             expect_pattern_val=0
+            if [ "${RS_SHADOW_CMD:-0}" = 1 ] && is_secret_path "$tok"; then secret_after=1; fi
         elif [ "$expect_file_val" = "1" ]; then
             expect_file_val=0
             is_secret_path "$tok" && secret_after=1
@@ -1579,7 +1781,7 @@ scan_clause() {
             expect_file_val=1
             is_secret_path "$tok" && secret_after=1
         elif [ "$pattern_cmd" = "1" ] && [ "$this_at_pos0" = "1" ] && [ "$wrap" != xargs ] \
-            && is_quoted_pattern_tok "$tok" && ! rs_pattern_from_option; then
+            && [ "${RS_SHADOW_CMD:-0}" = 0 ] && is_quoted_pattern_tok "$tok" && ! rs_pattern_from_option; then
             :
         elif [ "$jq_skip" = 1 ]; then
             :
@@ -1646,6 +1848,389 @@ scan_clause() {
         scan_clause "$body" $((depth + 1))
     fi
     return 0
+}
+
+RS_SSH_VALUE_OPTS='BbcDEeFIiJLlmOoPpQRSWw'
+RS_T_PY='os.system os.popen os.exec os.spawn subprocess pty.spawn commands.'
+RS_T_JS='child_process execSync exec( execFile spawn'
+RS_T_AWK='system getline |'
+
+rs_shadow_cmd() {
+    local s=0 k
+    local -a idx nx
+    RS_SHADOW_CMD=0
+    [ "${GU_TOKENIZED:-0}" = 1 ] || return 0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        k=${GU_CORE[s]:-0}
+        if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "$k" -lt "${#idx[@]}" ]; then
+            case "${ST_W[idx[k]]}" in
+                alias | eval | source | . | function) RS_SHADOW_CMD=1 ;;
+            esac
+        fi
+        if [ "${ST_SEP[s]:-}" = '(' ] && [ "${ST_SEP[s + 1]:-}" = ')' ] && [ "${#idx[@]}" -gt 0 ]; then
+            read -r -a nx <<<"${GU_SW[s + 1]:-}"
+            [ "${#nx[@]}" -gt 0 ] || RS_SHADOW_CMD=1
+        fi
+        s=$((s + 1))
+    done
+}
+
+rs_body_add() {
+    [ -n "$1" ] || return 0
+    RS_B[${#RS_B[@]}]=$1
+    RS_BR[${#RS_BR[@]}]=${2:-0}
+}
+
+rs_join_from() {
+    local i=$1
+    REPLY=''
+    while [ "$i" -lt "${#RS_A[@]}" ]; do
+        REPLY=$REPLY${REPLY:+ }${RS_A[i]}
+        i=$((i + 1))
+    done
+}
+
+rs_ssh_options() {
+    local a j c
+    while [ "$RS_I" -lt "${#RS_A[@]}" ]; do
+        a=${RS_A[RS_I]}
+        case "$a" in
+            --) RS_I=$((RS_I + 1)); RS_DD=1; return 0 ;;
+            -?*) ;;
+            *) return 0 ;;
+        esac
+        j=1
+        while [ "$j" -lt "${#a}" ]; do
+            c=${a:j:1}
+            case "$RS_SSH_VALUE_OPTS" in
+                *"$c"*)
+                    [ "$((j + 1))" -lt "${#a}" ] || RS_I=$((RS_I + 1))
+                    break ;;
+            esac
+            j=$((j + 1))
+        done
+        RS_I=$((RS_I + 1))
+    done
+}
+
+rs_body_ssh() {
+    RS_I=1 RS_DD=0
+    rs_ssh_options
+    RS_I=$((RS_I + 1))
+    [ "$RS_DD" = 1 ] || rs_ssh_options
+    rs_join_from "$RS_I"
+    rs_body_add "$REPLY" 1
+}
+
+rs_body_su() {
+    local i=1 a j c
+    while [ "$i" -lt "${#RS_A[@]}" ]; do
+        a=${RS_A[i]}
+        case "$a" in
+            -c | --command | --session-command) i=$((i + 1)); rs_body_add "${RS_A[i]:-}" ;;
+            --command=* | --session-command=*) rs_body_add "${a#*=}" ;;
+            --*) ;;
+            -?*)
+                j=1
+                while [ "$j" -lt "${#a}" ]; do
+                    c=${a:j:1}
+                    case "$c" in
+                        c)
+                            if [ "$((j + 1))" -lt "${#a}" ]; then rs_body_add "${a:j + 1}"
+                            else i=$((i + 1)); rs_body_add "${RS_A[i]:-}"; fi
+                            break ;;
+                        s | g | G | w)
+                            [ "$((j + 1))" -lt "${#a}" ] || i=$((i + 1))
+                            break ;;
+                    esac
+                    j=$((j + 1))
+                done ;;
+        esac
+        i=$((i + 1))
+    done
+}
+
+rs_body_watch() {
+    local i=1 a j c
+    while [ "$i" -lt "${#RS_A[@]}" ]; do
+        a=${RS_A[i]}
+        case "$a" in
+            --) i=$((i + 1)); break ;;
+            --exec) return 0 ;;
+            --interval | --equexit | --shotsdir) i=$((i + 1)) ;;
+            --*) ;;
+            -?*)
+                j=1
+                while [ "$j" -lt "${#a}" ]; do
+                    c=${a:j:1}
+                    case "$c" in
+                        x) return 0 ;;
+                        n | q | s)
+                            [ "$((j + 1))" -lt "${#a}" ] || i=$((i + 1))
+                            break ;;
+                    esac
+                    j=$((j + 1))
+                done ;;
+            *) break ;;
+        esac
+        i=$((i + 1))
+    done
+    rs_join_from "$i"
+    rs_body_add "$REPLY"
+}
+
+rs_body_unlisted_shell() {
+    local i=1
+    while [ "$i" -lt "${#RS_A[@]}" ]; do
+        case "${RS_A[i]}" in
+            --command=*) rs_body_add "${RS_A[i]#*=}" ;;
+            --command) rs_body_add "${RS_A[i + 1]:-}" ;;
+            --*) ;;
+            -*c*) rs_body_add "${RS_A[i + 1]:-}" ;;
+        esac
+        i=$((i + 1))
+    done
+}
+
+rs_reads_stdin() {
+    local i=1 a l nval has_s=0
+    while [ "$i" -lt "${#RS_A[@]}" ]; do
+        a=${RS_A[i]}
+        case "$a" in
+            -- | -) i=$((i + 1)); break ;;
+            --rcfile | --init-file) i=$((i + 2)) ;;
+            --*) i=$((i + 1)) ;;
+            [-+]?*)
+                l=${a:1}
+                case "$l" in *c*) return 1 ;; esac
+                case "$a" in -*s*) has_s=1 ;; esac
+                nval=${l//[!oO]/}
+                i=$((i + 1 + ${#nval})) ;;
+            *) break ;;
+        esac
+    done
+    [ "$has_s" = 1 ] || [ "$i" -ge "${#RS_A[@]}" ]
+}
+
+rs_body_piped() {
+    local s=$1 p t=0 k i=0 out=''
+    local -a w idx
+    w=()
+    [ "$s" -gt 0 ] || return 0
+    case "${ST_SEP[s - 1]:-}" in '|' | '|&') ;; *) return 0 ;; esac
+    p=${RS_LS[s - 1]}
+    while [ "$t" -lt "$s" ]; do
+        if [ "${RS_LS[t]}" = "$p" ]; then
+            read -r -a idx <<<"${GU_SW[t]:-}"
+            k=0
+            [ "$t" != "$p" ] || k=${GU_CORE[p]:-0}
+            while [ "$k" -lt "${#idx[@]}" ]; do
+                w[${#w[@]}]=${ST_W[idx[k]]}
+                k=$((k + 1))
+            done
+        fi
+        t=$((t + 1))
+    done
+    [ "${#w[@]}" -gt 0 ] || return 0
+    case "${w[0]##*/}" in
+        echo)
+            i=1
+            while [ "$i" -lt "${#w[@]}" ]; do
+                case "${w[i]}" in -n | -e | -E) i=$((i + 1)) ;; *) break ;; esac
+            done
+            while [ "$i" -lt "${#w[@]}" ]; do
+                out=$out${out:+ }${w[i]}
+                i=$((i + 1))
+            done ;;
+        printf)
+            i=1
+            case "${w[1]:-}" in -v*) return 0 ;; --) i=2 ;; esac
+            while [ "$i" -lt "${#w[@]}" ]; do
+                out=$out${out:+$'\n'}${w[i]}
+                i=$((i + 1))
+            done ;;
+    esac
+    rs_body_add "$out"
+}
+
+rs_body_shell() {
+    local s=$1 k
+    rs_reads_stdin || return 0
+    rs_body_piped "$s"
+    for k in ${GU_SR[s]:-}; do
+        case "${ST_RO[k]}" in '<<<' | '0<<<') rs_body_add "${ST_W[k]}" ;; esac
+    done
+}
+
+rs_code_word() {
+    local lang=$1 i=1 a file=0 found=0
+    RS_CODE=()
+    while [ "$i" -lt "${#RS_A[@]}" ]; do
+        a=${RS_A[i]}
+        case "$lang:$a" in
+            py:--*) ;;
+            py:-m* | py:-) return 0 ;;
+            py:-[WX]) i=$((i + 1)) ;;
+            py:-*c*)
+                a=${a#*c}
+                if [ -z "$a" ]; then i=$((i + 1)); a=${RS_A[i]:-}; fi
+                RS_CODE[0]=$a; return 0 ;;
+            js:--eval=* | js:--print=*) RS_CODE[${#RS_CODE[@]}]=${a#*=} ;;
+            js:--eval | js:--print | js:-e | js:-p | js:-pe) i=$((i + 1)); RS_CODE[${#RS_CODE[@]}]=${RS_A[i]:-} ;;
+            awk:-e | awk:--source) i=$((i + 1)); RS_CODE[${#RS_CODE[@]}]=${RS_A[i]:-}; found=1 ;;
+            awk:--source=*) RS_CODE[${#RS_CODE[@]}]=${a#*=}; found=1 ;;
+            awk:-f | awk:--file) file=1; i=$((i + 1)) ;;
+            awk:-f?* | awk:--file=*) file=1 ;;
+            awk:-[FvW]) i=$((i + 1)) ;;
+            *:-*) ;;
+            awk:*)
+                [ "$found" = 1 ] || [ "$file" = 1 ] || RS_CODE[0]=$a
+                return 0 ;;
+            *) return 0 ;;
+        esac
+        i=$((i + 1))
+    done
+}
+
+# shellcheck disable=SC1003 # literal quote and backslash bytes
+rs_literals() {
+    local lang=$1 rest=$2 quotes pre q lit chunk c all='' n=0 i j
+    local -a lits
+    case "$lang" in
+        py) quotes=\'\" ;;
+        js) quotes=\'\"\` ;;
+        *) quotes=\" ;;
+    esac
+    while [[ $rest == *["$quotes"]* ]]; do
+        pre=${rest%%["$quotes"]*}
+        q=${rest:${#pre}:1}
+        rest=${rest:${#pre} + 1}
+        lit=''
+        while :; do
+            chunk=${rest%%["$q"\\]*}
+            lit=$lit$chunk
+            c=${rest:${#chunk}:1}
+            rest=${rest:${#chunk} + 1}
+            [ "$c" = '\' ] || break
+            c=${rest:0:1}
+            rest=${rest:1}
+            case "$c" in n) c=$'\n' ;; t) c=$'\t' ;; esac
+            lit=$lit$c
+        done
+        pre=${pre%"${pre##*[![:space:]]}"}
+        if [ "$lang" = awk ] && [[ $pre == *'<' ]] && [[ $RS_CODE_NOW == *getline* ]] && is_secret_path "$lit"; then
+            block=1
+        fi
+        lits[n]=$lit
+        n=$((n + 1))
+        all=$all${all:+ }$lit
+        case "$lit" in
+            set | export | declare | typeset | readonly) ;;
+            env) [[ $pre == *'(' || $pre == *'([' ]] && rs_body_add "$lit" ;;
+            *) rs_body_add "$lit" ;;
+        esac
+    done
+    [ "$n" -gt 1 ] || return 0
+    rs_body_add "$all"
+    i=1
+    while [ "$i" -lt "$((n - 1))" ]; do
+        if is_reader_cmd "${lits[i]##*/}"; then
+            all=${lits[i]} j=$((i + 1))
+            while [ "$j" -lt "$n" ]; do
+                all="$all ${lits[j]}"
+                j=$((j + 1))
+            done
+            rs_body_add "$all"
+        fi
+        i=$((i + 1))
+    done
+}
+
+rs_body_code() {
+    local lang=$1 words code t hit
+    local -a RS_CODE list
+    case "$lang" in py) words=$RS_T_PY ;; js) words=$RS_T_JS ;; *) words=$RS_T_AWK ;; esac
+    read -r -a list <<<"$words"
+    rs_code_word "$lang"
+    for code in ${RS_CODE[@]+"${RS_CODE[@]}"}; do
+        hit=0
+        for t in "${list[@]}"; do
+            case "$code" in *"$t"*) hit=1 ;; esac
+        done
+        [ "$hit" = 1 ] || continue
+        RS_CODE_NOW=$code
+        rs_literals "$lang" "$code"
+    done
+}
+
+rs_body_glob() {
+    local w reader=0 nc
+    set -f
+    # shellcheck disable=SC2086 # intentional word split
+    for w in $1; do
+        if [ "$reader" = 0 ]; then
+            case "$w" in
+                [A-Za-z_]*=* | -* | sudo | doas | env | time | nice | command | nohup | timeout | [0-9]*) continue ;;
+            esac
+            is_reader_cmd "${w##*/}" || break
+            reader=1
+            continue
+        fi
+        case "$w" in
+            *[\'\"\{]* | '*' | */'*') continue ;;
+            *[*?[]*) ;;
+            *) continue ;;
+        esac
+        nc=$(shopt -p nocasematch || true) # swallow-ok: shopt -p exits 1 when the option is off and still prints it
+        shopt -s nocasematch
+        if rs_glob_could_be_secret "$w"; then block=1; fi
+        eval "$nc"
+    done
+    set +f
+}
+
+rs_body_pass() {
+    local s=0 k i b line used=${RS_SEG_USED:-0}
+    local -a idx RS_A RS_B RS_BR
+    RS_A=() RS_B=() RS_BR=()
+    [ "${GU_TOKENIZED:-0}" = 1 ] || return 0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        k=${GU_CORE[s]:-0}
+        if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "$k" -lt "${#idx[@]}" ]; then
+            RS_A=()
+            while [ "$k" -lt "${#idx[@]}" ]; do
+                RS_A[${#RS_A[@]}]=${ST_W[idx[k]]}
+                k=$((k + 1))
+            done
+            b=${RS_A[0]##*/}
+            case "$b" in
+                ssh) rs_body_ssh ;;
+                su | runuser) rs_body_su ;;
+                watch) rs_body_watch ;;
+                rbash | fish | csh | tcsh) rs_body_unlisted_shell ;;
+                python | python[23] | python3.*) rs_body_code py ;;
+                node | nodejs) rs_body_code js ;;
+                awk | gawk | mawk | nawk) rs_body_code awk ;;
+                *) case "$GU_SHELLS" in *" $b "*) rs_body_shell "$s" ;; esac ;;
+            esac
+        fi
+        s=$((s + 1))
+    done
+    i=0
+    while [ "$i" -lt "${#RS_B[@]}" ]; do
+        rs_plain_split "${RS_B[i]}"
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            RS_SEG_USED=0
+            scan_clause "$line" 1
+            g4_clause "$line"
+            if [ "${RS_BR[i]}" = 1 ] || [ "${GU_CWD_UNKNOWN:-0}" = 1 ]; then rs_body_glob "$line"; fi
+        done <<<"$REPLY"
+        i=$((i + 1))
+    done
+    RS_SEG_USED=$used
 }
 
 case "$tool" in
@@ -1737,21 +2322,26 @@ case "$tool" in
         fi
 
         RS_SEG_USED=0
+        if [ "${GU_TOKENIZED:-0}" = 1 ]; then rs_logical_segments; fi
         if rs_segment_clauses; then
             RS_SEG_USED=1
             normalized=$RS_SEG_CLAUSES
         else
-            normalized=$(sed -e 's/[;|&()`]/\
-/g' -e 's/</ < /g' -e 's/>/ > /g' <<<"$cmd")
+            rs_plain_split "$cmd"
+            normalized=$REPLY
         fi
         block=0
+        RS_BRACE_OPT=''
         RS_JQ_PROG_SAFE=1
         rs_jq_re='(^|[^A-Za-z0-9_.-])(xargs|parallel|find)($|[^A-Za-z0-9_.-])'
         if [ "${GUARD_UNWRAP_DEPTH:-0}" != 0 ] || [[ $cmd =~ $rs_jq_re ]]; then RS_JQ_PROG_SAFE=0; fi
         glued_tok=""
         g4_note=""
         g4_interp=0
-        if [ "${GU_TOKENIZED:-0}" = 1 ]; then g4_segments; fi
+        if [ "${GU_TOKENIZED:-0}" = 1 ]; then g4_segments; rs_g4_plain_pass; fi
+        rs_grep_options
+        normalized=$normalized$RS_GREP_CLAUSES
+        rs_shadow_cmd
         rs_base=() rs_skip_on=0 rs_ci=0
         if [ -n "$rs_in" ] && [ "${GUARD_EXPANSION_DEPTH:-0}" != 0 ] \
             && { [ "${rs_in:0:1}" != 1 ] || [ "${GU_TOKENIZED:-0}" = 1 ]; }; then
@@ -1767,6 +2357,7 @@ case "$tool" in
         done <<EOF
 $normalized
 EOF
+        rs_body_pass
         if [ "$g4_interp" = 1 ] && rs_interp_text "$cmd" && interp_env_dump "$REPLY"; then
             block=1; g4_note="an interpreter prints the whole environment or reads /proc/*/environ"
         fi
