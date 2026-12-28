@@ -109,7 +109,7 @@ test("a step row with actor proof is an owed proof, as close-facts.sh says", () 
 
 const HEAD = "a".repeat(40), OLD = "b".repeat(40);
 const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
-const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), ...x });
+const db = (x: Partial<DbFacts> = {}): DbFacts => ({ enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [], ...x });
 const dbPr = (number: number, ticket: string | null, x = {}) => ({ repo: "example/repo", number, ticket, branch: "", author: "human", head: HEAD, draft: false, ...x });
 const node = (title: string, x: Partial<T3Node> = {}): T3Node => ({ threadId: `t-${title}`, parent: null, title, role: "builder", state: "running", instance: null, model: null, createdAt: 5, updatedAt: null, ticket: /[A-Z]+-\d+/.exec(title)?.[0] ?? null, prs: [], ...x });
 const world = (issues: Partial<Issue>[], x: Partial<Facts> = {}): Facts => ({

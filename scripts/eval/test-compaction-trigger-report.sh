@@ -105,12 +105,12 @@ cp "$st" "$tmp/projects/p/$U1.jsonl"; cp "$ba" "$tmp/projects/p/$U2.jsonl"
 sed 's/claude-opus-5-5/claude-sonnet-5-5/' "$id" > "$tmp/projects/p/$U3.jsonl"
 sed "s/fx-n1-steady/fx-n5-headless/" "$st" > "$tmp/projects/p/$U4.jsonl"
 rec() { printf 'headed-arm-worker: profile=worker-impl lane=native model=%s role=worker session=%s%s launched=2026-11-07T10:00:00Z%s\n' "$1" "$2" "${3:+ session_id=$3}" "${4:+ $4}" >> "$tmp/logs/$2.log"; }
-rec opus fx-n1-steady "$U1"
+rec opus fx-n1-steady "$U1" autocompact=400000
 rec opus fx-n2-batch "$U2" autocompact=200000
-rec sonnet fx-n3-idle "$U3"
+rec sonnet fx-n3-idle "$U3" autocompact=400000
 rec opus fx-n4-nosid ""
 printf 'headed-arm: headless=1 pid=1 session-id=%s short-id=x name=fx-n5-headless launched=2026-11-07T10:00:00Z\n' "$U4" > "$tmp/logs/fx-n5-headless.log"
-rec opus fx-n5-headless ""
+rec opus fx-n5-headless "" autocompact=400000
 python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 400000 --model opus > "$tmp/join.json" 2>"$tmp/join.err"; rc=$?
 check "durable-record: exit 0" 0 "$rc"
 check "durable-record: the opus launches at the ceiling are read by session_id (a headless line's session-id too)" "fx-n1-steady,fx-n5-headless" "$(jq -r '[.workers[].session] | sort | join(",")' "$tmp/join.json")"
@@ -119,10 +119,13 @@ python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --
 check "sonnet-cohort: --model sonnet reads the sonnet launch" fx-n3-idle "$(jq -r '[.workers[].session] | join(",")' "$tmp/son.json")"
 python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 400000 --model all > "$tmp/all.json" 2>/dev/null
 check "sonnet-cohort: --model all reads all three" "fx-n1-steady,fx-n3-idle,fx-n5-headless" "$(jq -r '[.workers[].session] | sort | join(",")' "$tmp/all.json")"
-check "record-keys: the sessions without an autocompact= key used the profile's ceiling" 3 "$(jq '.summary.cohort.fallback_ceiling' "$tmp/all.json")"
 python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 200000 --model all > "$tmp/key.json" 2>/dev/null
-check "record-keys: an autocompact= key wins over the profile" fx-n2-batch "$(jq -r '[.workers[].session] | join(",")' "$tmp/key.json")"
-check "record-keys: and is not a fallback" 0 "$(jq '.summary.cohort.fallback_ceiling' "$tmp/key.json")"
+check "record-keys: the autocompact= key picks the cohort" fx-n2-batch "$(jq -r '[.workers[].session] | join(",")' "$tmp/key.json")"
+U7=bbbbbbbb-0000-4000-8000-000000000007
+sed "s/fx-n1-steady/fx-n7-nokey/" "$st" > "$tmp/projects/p/$U7.jsonl"
+rec opus fx-n7-nokey "$U7"
+python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 400000 --model all > "$tmp/nokey.json" 2>/dev/null
+check "record-keys: a launch with no autocompact= key is in no cohort" "fx-n1-steady,fx-n3-idle,fx-n5-headless" "$(jq -r '[.workers[].session] | sort | join(",")' "$tmp/nokey.json")"
 U5=bbbbbbbb-0000-4000-8000-000000000005; U6=bbbbbbbb-0000-4000-8000-000000000006
 sed "s/fx-n1-steady/fx-n6-low/" "$st" > "$tmp/projects/p/$U5.jsonl"; sed "s/fx-n1-steady/fx-n6-high/" "$st" > "$tmp/projects/p/$U6.jsonl"
 mkdir -p "$tmp/logs2"

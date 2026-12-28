@@ -554,6 +554,24 @@ POOL
     cat > "$SCR/tk8-pool13.old" <<'POOL'
     launch="${doc%/*}/launch-$label.sh"
 POOL
+    cat > "$SCR/tk8-pool14.new" <<'POOL'
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
+POOL
+    cat > "$SCR/tk8-pool14.old" <<'POOL'
+`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+POOL
+    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool15.new"
+    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool15.old"
+    cat > "$SCR/tk8-pool16.new" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
+POOL
+    cat > "$SCR/tk8-pool16.old" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+POOL
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool17.new"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool17.old"
 }
 tk8_unpool() {
     python3 -I -c '
@@ -564,6 +582,9 @@ for n in map(str, range(1, 14)):
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
     new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
+for n in map(str, range(14, 18)):
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
 ' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg"
@@ -714,8 +735,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer and the blackbox sandbox builder with its suite aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite and the merge suite that builds an imported list aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi

@@ -198,26 +198,27 @@ rgit add -A && rgit commit -qm seed
 printf 'c\n' > "$READY_REPO/docs/c.md"
 rgit add -A && rgit commit -qm base
 JUDGED=$(rgit rev-parse HEAD)
+rgit update-ref refs/remotes/origin/main "$JUDGED^"
+ready_pass_origin "$READY_REPO" "$JUDGED^"
 rgit update-ref refs/remotes/origin/main "$JUDGED"
-ready_pass_origin "$READY_REPO" "$JUDGED"
 SHA=$(ready_pass_repo "$READY_REPO") || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
 SHA2=$(ready_pass_repo "$READY_REPO" 2) || { echo "FAIL: ready_pass_repo" >&2; exit 1; }
+rgit update-ref refs/remotes/origin/main "$JUDGED^"
 export READY_STUB_HEAD="$SHA" READY_STUB_BRANCH=b
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
+NDOC=$(ready_pass_merge_main "$READY_REPO") || { echo "FAIL: ready_pass_merge_main" >&2; exit 1; }
+rgit checkout -q -b plain "$JUDGED"
 printf 'more\n' >> "$READY_REPO/docs/c.md"; rgit add -A && rgit commit -qm docs
-NDOC=$(rgit rev-parse HEAD)
+NPLAIN=$(rgit rev-parse HEAD)
+rgit checkout -q -
 rgit checkout -q -b trust "$JUDGED"
 printf 'y\n' >> "$READY_REPO/scripts/ci/x.sh"; rgit add -A && rgit commit -qm trust
 NTRUST=$(rgit rev-parse HEAD)
 rgit checkout -q -
 rgit checkout -q -b docs2 "$NDOC"
-printf 'again\n' >> "$READY_REPO/docs/c.md"; rgit add -A && rgit commit -qm docs2
-NDOC2=$(rgit rev-parse HEAD)
+NDOC2=$(ready_pass_merge_main "$READY_REPO")
 CH=()
-for chi in 3 4 5 6 7 8 9 10; do
-    printf 'c%s\n' "$chi" >> "$READY_REPO/docs/c.md"; rgit add -A && rgit commit -qm "docs$chi"
-    CH+=("$(rgit rev-parse HEAD)")
-done
+for _ in 3 4 5 6 7 8 9 10; do CH+=("$(ready_pass_merge_main "$READY_REPO")"); done
 rgit checkout -q -
 RB=$(rgit symbolic-ref --short HEAD)
 rgit checkout -q -b psib "$JUDGED"
@@ -230,34 +231,36 @@ while :; do
     [[ "$J3" > "$JUDGED" ]] && break
     j3n=$((j3n + 1))
 done
-printf 'c\n' >> "$READY_REPO/docs/j3.md"; rgit add -A && rgit commit -qm j3c; J3C=$(rgit rev-parse HEAD)
-hbn=0
+J3C=$(ready_pass_merge_main "$READY_REPO")
 while :; do
     rgit checkout -q -B hbh "$JUDGED"
-    printf 'hb %s\n' "$hbn" > "$READY_REPO/docs/hb.md"; rgit add -A && rgit commit -qm "hb $hbn"; HB=$(rgit rev-parse HEAD)
+    HB=$(ready_pass_merge_main "$READY_REPO")
     [[ "$HB" < "$JUDGED" ]] && break
-    hbn=$((hbn + 1))
 done
-printf 'c\n' >> "$READY_REPO/docs/hb.md"; rgit add -A && rgit commit -qm hbn; HBN=$(rgit rev-parse HEAD)
+HBN=$(ready_pass_merge_main "$READY_REPO")
 rgit checkout -q "$RB"
+MAINTIP=$(rgit rev-parse refs/remotes/origin/main)
 R13=$(ready_pass_proof "$READY_REPO" "$JUDGED" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
 F13=$(ready_pass_proof "$READY_REPO" "$JUDGED" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
 U13=$(ready_pass_commit "$READY_REPO" "$R13" scripts/x.sh x) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
-V13=$(ready_pass_commit "$READY_REPO" "$U13" docs/v13.md v) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+M13=$(ready_pass_commit "$READY_REPO" "$R13" docs/m13.md m) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+V13=$(ready_pass_commit "$READY_REPO" "$U13" docs/m13.md m) || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+V13=$(rgit commit-tree -p "$U13" -p "$M13" -m "merge main" "$V13^{tree}") || { echo "FAIL: commit-tree V13" >&2; exit 1; }
 D13=$(ready_pass_commit "$READY_REPO" "$R13" "$READY_PASS_PROOF") || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
 for h13 in "$R13" "$F13" "$V13" "$D13"; do rgit update-ref "refs/heads/p13-$h13" "$h13"; done
 SIDE="$tmp/side"
 git clone -q "$READY_REPO" "$SIDE"
 sgit() { git -C "$SIDE" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
 sgit checkout -q -b asib "$NDOC"; printf 'a\n' > "$SIDE/docs/a.md"; sgit add -A && sgit commit -qm asib; ASIB=$(sgit rev-parse HEAD)
-sgit checkout -q -b aside "$NDOC2"; printf 'b\n' > "$SIDE/docs/b.md"; sgit add -A && sgit commit -qm aside; ASIDE=$(sgit rev-parse HEAD)
+sgit update-ref refs/remotes/origin/main "$MAINTIP"
+sgit checkout -q -b aside "$NDOC2"; ASIDE=$(ready_pass_merge_main "$SIDE")
 git -C "$ANCHOR" fetch -q "$READY_REPO" '+refs/heads/*:refs/ready/*'
 git -C "$ANCHOR" fetch -q "$SIDE" '+refs/heads/*:refs/side/*'
 rgit update-ref refs/fx11956/sha "$SHA"
 git -C "$ANCHOR" fetch -q "$READY_REPO" refs/fx11956/sha:refs/fx11956/sha
-git -C "$ANCHOR" update-ref refs/remotes/origin/main "$JUDGED"
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$(sgit rev-parse refs/remotes/origin/main)"
 ln -s "$LEDGER" "$(git -C "$ANCHOR" rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
-ready_pass_ledger "$READY_REPO" "$SHA" "$SHA2" "$JUDGED" "$NDOC" "$NTRUST" "$NDOC2" "${CH[@]}" "$PSIB" "$PX" "$J3" "$J3C" "$HB" "$HBN" "$ASIB" "$ASIDE" "$R13" "$F13" "$U13" "$V13" "$D13"
+ready_pass_ledger "$READY_REPO" "$SHA" "$SHA2" "$JUDGED" "$NDOC" "$NPLAIN" "$NTRUST" "$NDOC2" "${CH[@]}" "$PSIB" "$PX" "$J3" "$J3C" "$HB" "$HBN" "$ASIB" "$ASIDE" "$R13" "$F13" "$U13" "$V13" "$D13"
 cp "$LEDGER" "$tmp/ledger.base"
 
 CHIEF="$tmp/chief.md"
@@ -566,9 +569,12 @@ check    "A1b ordinary: the GO file exists" "$(gofile)" "yes"
 contains "A1b ordinary: the GO file binds the head" "$(cat "$GOF" 2>/dev/null)" "head=$SHA"
 contains "A1b ordinary: the GO file is signed" "$(cat "$GOF" 2>/dev/null)" "mac="
 duplicate_sends=$(wc -l < "$tmp/busdir/sends")
+first_out="$OUT"; first_rows=$(audit_rows)
 run 77 "$SHA"
 check "duplicate exact-head READY: exit 0 from recorded GO" "$RC" "0"
 check "duplicate exact-head READY: no second bus send" "$(wc -l < "$tmp/busdir/sends")" "$duplicate_sends"
+check "duplicate exact-head READY: replay the same receipt" "$OUT" "$first_out"
+check "duplicate exact-head READY: no second audit entry" "$(audit_rows)" "$first_rows"
 lacks    "A1b ordinary: a plain GO carries no trust-reviewed line" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed="
 check    "A1b ordinary: bus message goes to the worker's live session" "$(bust)" "$KP-1-N1-feature-2026-10-31"
 BODY=$(cat "$tmp/busdir/body" 2>/dev/null)
@@ -584,6 +590,41 @@ check    "A1b ordinary: audit checks 1-6 and 8 pass" "$(q '[.checks[] | select(.
 check    "A1b ordinary: the signed GO record names auto-go and script" "$(grep -l -x 'model: auto-go' "$VDIR"/go-pr-77/*.md 2>/dev/null | xargs grep -l -x 'effort: script' 2>/dev/null | wc -l | tr -d ' ')" "1"
 gofresh; write_fixtures native "" '> **Completes ticket:** yes'; run 77 "$SHA"
 contains "A1b completes-ticket yes adds --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
+
+gofresh
+export REAL_FLOCK
+REAL_FLOCK="$(type -P flock || echo "$HERE/../../lib/flock-fallback/flock")"
+export MEET="$tmp/meet"
+mkdir "$MEET"
+cat > "$MEET/flock" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = 8 ] || exec "$REAL_FLOCK" "$@"
+await_file() {
+    for ((i=0; i<600; i++)); do [ -f "$MEET/$1" ] && return 0; sleep 0.1; done
+    exit 2
+}
+if [ "$USER_SLUG" = u ]; then
+    "$REAL_FLOCK" 8 || exit 2
+    touch "$MEET/held"
+    await_file tried
+else
+    await_file held
+    "$REAL_FLOCK" -n 8
+    echo $? > "$MEET/tried"
+    exec "$REAL_FLOCK" 8
+fi
+STUB
+chmod +x "$MEET/flock"
+before_sends=$(wc -l < "$tmp/busdir/sends")
+PATH="$MEET:$PATH" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" > "$tmp/first" 2>&1 & first=$!
+PATH="$MEET:$PATH" USER_SLUG=u2 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" > "$tmp/second" 2>&1 & second=$!
+wait "$first"; first_rc=$?
+wait "$second"; second_rc=$?
+check "two scopes: the second caller finds the lock held" "$(cat "$MEET/tried")" "1"
+check "two scopes: one approval and one refusal" "$first_rc,$second_rc" "0,10"
+contains "two scopes: delivery needs reconciliation" "$(cat "$tmp/second")" "ESCALATE auto-go 9 "
+check "two scopes: one send" "$(( $(wc -l < "$tmp/busdir/sends") - before_sends ))" "1"
+check "two scopes: the GO file exists" "$(gofile)" "yes"
 
 export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
 BODY_REST=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
@@ -724,11 +765,16 @@ gofresh; run13 "$F13"
 check    "13383 a fix proof needs no verdict" "$RC" "0"
 rgit push -qf origin "$R13:refs/heads/main"
 gofresh; run13 "$U13";  esc "13383 runtime code with an unchanged refactoring script" 5
+rgit push -qf origin "$M13:refs/heads/main"
+AMAIN=$(git -C "$ANCHOR" rev-parse refs/remotes/origin/main)
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$M13"
+check    "13383 setup: the later head is a clean merge of main" "$(bash -c '. "$1"; go_clean_main_merge "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$ANCHOR" "$U13" "$V13")" "$M13"
 gofresh; verdict q1 "**GO** for head \`$U13\`."; run13 "$V13";  esc "13383 a judge's GO at an earlier head is not carried for a refactoring" 5
 check    "13383 ...and no no-op record is written" "$([ -e "$VDIR/q1/delta-noop-$V13.md" ] && echo yes || echo no)" "no"
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$AMAIN"
 gofresh; run13 "$D13"
 check    "13383 a removed refactoring script needs no verdict" "$RC" "0"
-rgit push -qf origin "$JUDGED:refs/heads/main"
+rgit push -qf origin "$MAINTIP:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run --dry-run 77 "$NDOC"
@@ -747,6 +793,10 @@ check    "A1b a refused judge scratch root writes no no-op record" "$([ -e "$VDI
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NTRUST READY_STUB_HEAD=$NTRUST run 77 "$NTRUST";  esc "A1b a trust-path delta is not carried" 5
 check    "A1b a trust-path delta writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NTRUST.md" ] && echo yes || echo no)" "no"
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."
+STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NPLAIN READY_STUB_HEAD=$NPLAIN run 77 "$NPLAIN";  esc "13392 V9 a commit after the judge's GO that is no merge of main" 5
+check    "13392 V9 ...writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NPLAIN.md" ] && echo yes || echo no)" "no"
+contains "13392 V9 ...and says a judge must rule on this head" "$OUT" "so a judge must rule on ${NPLAIN:0:8} itself"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for head \`$NDOC\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC";  esc "A1b a NO-GO at the head beats a carried GO" 5
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for head \`$JUDGED\`."
@@ -772,7 +822,7 @@ noop() {
     local nvf="$VDIR/qj/delta-noop-$1.md" nmac
     mkdir -p "$VDIR/qj"
     # shellcheck disable=SC2016  # the backticks are literal text in the verdict file
-    printf '# VERDICT qj - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: auto-go\neffort: script\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n\nevidence\n' "$1" "$1" "${3:-77}" "$2" > "$nvf"
+    printf '# VERDICT qj - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: %s\nmodel: auto-go\neffort: script\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\ndelta-main: %s\n\nevidence\n' "$1" "$1" "${3:-77}" "$2" "$(git -C "$ANCHOR" merge-base "$1" refs/remotes/origin/main)" > "$nvf"
     # shellcheck disable=SC2094  # the mac is computed from $nvf's body before it is appended to
     # read-sink-ok: $nvf is a verdict file this test just wrote under its own temp dir
     nmac="$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4"' _ "$HERE/../../lib/go-gate.sh" "$VSCOPE" qj "delta-noop-$1" < "$nvf")" || return 1
@@ -836,6 +886,17 @@ rm -rf "$HANDOVER_DIR/.locks"
 verdict qn "**NO-GO** for head \`$NDOC\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC2 READY_STUB_HEAD=$NDOC2 run 77 "$NDOC2"
 contains "A1b retry over a left no-op record: ESCALATE auto-go 5" "$OUT" "ESCALATE auto-go 5 "
+rgit push -qf origin "$M13:refs/heads/main"
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$M13"
+gofresh; verdict qj "**GO** for head \`$U13\`."; noop "$V13" "$U13"
+run13 "$V13";  esc "13383 a refactoring with only a carry record at its head" 5
+contains "13383 ...and says that no judge ruled on this head" "$OUT" "no judge verdict rules GO for head $V13"
+gofresh; verdict qj "**GO** for head \`$U13\`."; noop "$V13" "$U13"; verdict qk "**GO** for head \`$V13\`."
+run13 "$V13"
+check    "13383 a carry record listed before a judge's GO at the same head: exit 0" "$RC" "0"
+contains "13383 a carry record listed before a judge's GO at the same head: the GO is trust-reviewed" "$(cat "$HANDOVER_DIR/.locks/go/77.$V13" 2>/dev/null)" "trust-reviewed=qk"
+git -C "$ANCHOR" update-ref refs/remotes/origin/main "$AMAIN"
+rgit push -qf origin "$MAINTIP:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 fi
 hrun() { STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$1 READY_STUB_HEAD=$1 run 77 "$1"; }
 sent() {
@@ -1099,7 +1160,7 @@ gofresh; verdict qn "**NO-GO** for head \`$JUDGED\`."; verdict qg "**GO** for he
 rgit push -qf origin "$JUDGED^:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 orun "$JUDGED"
 esc      "11022 a force-push back to the NO-GO head" 5
-rgit push -qf origin "$JUDGED:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
+rgit push -qf origin "$MAINTIP:refs/heads/main" && rgit fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
 gofresh; verdict qn "**NO-GO** for head \`$JUDGED\`."; verdict qg "**GO** for head \`$NDOC\`."
 orun "$PSIB"
 esc      "11022 a head that descends the NO-GO head but not the GO head" 5
