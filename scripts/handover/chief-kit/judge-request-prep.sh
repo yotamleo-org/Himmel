@@ -113,7 +113,9 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
     ci_only_pending() {
         case "$1" in
             '[FAIL] 2. statusCheckRollup: no checks reported yet'*) return 0 ;;
-            '[FAIL] 2. statusCheckRollup: not-green — '*) ! grep -oE '=[^=,]*(, |$)' <<<"$1" | grep -qvE '^=(PENDING|EXPECTED|(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)/(null)?)(, )?$' ;;
+            '[FAIL] 2. statusCheckRollup: not-green — '*)
+                states=$(grep -oE '=[^=,]*(, |$)' <<<"$1")
+                ! grep -qvE '^=(PENDING|EXPECTED|(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)/(null)?)(, )?$' <<<"$states" ;;
             *) return 1 ;;
         esac
     }
