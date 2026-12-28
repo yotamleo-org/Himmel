@@ -194,13 +194,14 @@ renew_list() {
         s = name[i]; c = nv[s]
         if (c < 3) { printf "ledger-drift: renew too-few %s values=%d\n", s, c; continue }
         for (x = 1; x <= c; x++) { v = val[s, x]; j = x - 1; while (j >= 1 && a[j] > v) { a[j + 1] = a[j]; j-- }; a[j + 1] = v }
-        med = (c % 2) ? a[(c + 1) / 2] : int((a[c / 2] + a[c / 2 + 1] + 1) / 2)
+        raw = (c % 2) ? a[(c + 1) / 2] : (a[c / 2] + a[c / 2 + 1]) / 2
+        med = int(raw + 0.5)
         limit = (s == "scripts/eval/review-panel/test-review-panel.sh") ? 1350 : 900
         target = (med > limit) ? limit : med
         was = (s in old) ? old[s] : "none"
         change = 1
         if (s in old) {
-          d = med - old[s]; if (d < 0) d = -d
+          d = raw - old[s]; if (d < 0) d = -d
           change = (d * 4 > old[s] && d > 15 && target != old[s])
         }
         if (change && (s in kept)) {

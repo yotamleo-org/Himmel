@@ -435,6 +435,14 @@ if [ "$(row_of "$RN/bounds.tsv" scripts/x/test-low.sh)" = 74 ] && [ "$(row_of "$
 else
   fail "LD17: downwards: out: $out"
 fi
+printf 'scripts/x/test-half.sh\t62\n' > "$RN/half-ledger.tsv"
+rn_logs "$RN/half" scripts/x/test-half.sh 77 77 78 78
+out=$(renew "$RN/half.tsv" "$RN/half" "$RN/half-ledger.tsv"); rc=$?
+if [ "$rc" -eq 0 ] && [ "$(row_of "$RN/half.tsv" scripts/x/test-half.sh)" = 62 ]; then
+  pass "LD17: a median exactly 25% off keeps the row before rounding (77.5 against 62)"
+else
+  fail "LD17: half second at the bound: rc=$rc out: $out"
+fi
 
 awk '/^cat .*FIXEOF.$/ { f = 1; next } f && /^FIXEOF$/ { exit } f' "$RST_FIXTURE_DIR/test-run-shell-tests-ledger-fresh.sh" > "$RN/table.tsv"
 [ "$(rows_in "$RN/table.tsv")" -gt 100 ] || fail "LD18: the Case 22w table was not read"
