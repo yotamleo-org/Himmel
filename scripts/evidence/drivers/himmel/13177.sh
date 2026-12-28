@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: With more untried clips than the limit, one nightly X media run takes both the newest and the oldest; a thread sweep takes only clips waiting for a thread and sends a deleted post to a terminal state.
-# not-shown: the live queue falling over three nights, which needs the merge and a re-armed station
+# not-shown: the live queue falling over three nights, which needs the merge and a re-armed station; the js-yaml check of the written note, a stand-in here (https://github.com/nodeca/js-yaml)
 # verify: fix
 # mutate: marketplace/plugins/obsidian-triage/tools/x-media-fetch.py::cands = _reserve_oldest(cands, args.limit)
 set -u
@@ -29,9 +29,13 @@ printf -- '---\nsource: https://x.com/solo/status/81\nneeds_thread: true\n---\no
 printf -- '---\nsource: https://x.com/solo/status/82\n---\nnot waiting\n' > "$tmp/thread/Clippings/done.md"
 printf '{"code": 404}' > "$tmp/gone.json"
 printf '{"status": "error"}' > "$tmp/scrapling.json"
+mkdir -p "$tmp/tools/node_modules/js-yaml" || fail "no scratch for the tools"
+cp -R "$tools/lib" "$tools"/*.mjs "$tmp/tools/" || fail "no copy of the tools"
+printf '{"name":"js-yaml","type":"module","main":"index.js"}\n' > "$tmp/tools/node_modules/js-yaml/package.json"
+printf 'export function load() {}\n' > "$tmp/tools/node_modules/js-yaml/index.js"
 echo "2. x-thread-backfill.mjs --needs-thread --apply, the endpoint answering 404"
 out="$(LUNA_STATE_DIR="$tmp/state" FXT_THREAD_FIXTURE="$tmp/gone.json" FXT_SCRAPLING_FIXTURE="$tmp/scrapling.json" \
-    node "$tools/x-thread-backfill.mjs" --vault "$tmp/thread" --apply --needs-thread 2>/dev/null)"
+    node "$tmp/tools/x-thread-backfill.mjs" --vault "$tmp/thread" --apply --needs-thread 2>/dev/null)"
 printf '%s\n' "$out" | grep '^summary:'
 grep -q '^summary: seen=1 ' <<<"$out" ||fail "the sweep did not take only the waiting clip"
 grep -q '^terminal_reason: source_gone$' "$tmp/thread/Clippings/waiting.md" || fail "the deleted post is not terminal"
