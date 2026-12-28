@@ -74,8 +74,11 @@ model version, states a behaviour and has no row. Add a `sites[]` row. When the
 sentence states no behaviour, add a `not_claims[]` row instead, with `file`,
 `anchor` and `why`. A `not_claims[]` row whose line is gone fails too.
 
-The check reads Markdown only: `docs/`, `scripts/`, the agent, command and skill
-folders, and each `CLAUDE.md`. Add a row by hand for a claim in code, in the root
+The check reads Markdown in `docs/`, `scripts/`, `.claude/agents/` and
+`.claude/commands/`. Under `marketplace/plugins/<plugin>/` it reads
+`skills/`, `agents/` and `commands/`. It also reads each `CLAUDE.md`.
+It skips directories named `test`, `tests`, `fixture` or `fixtures` and the
+generated `docs/tooling-catalog.md`. Add a row by hand for a claim in code, in the root
 README or on the site. It reads one line at a time and looks for set phrases. It does not see a
 claim that names no version, or one that wraps over two lines. It reads tracked
 files only, so `git add` a new page before a local run.
@@ -91,7 +94,9 @@ for each of these:
   `model-prices.tsv` that `known_ids` does not hold;
 - a tracked guide or model-list page whose sha256 changed, or that is gone or moved.
 
-A page that did not answer reads `UNCHECKED`. Re-check the listed sites, then add the
+Use letters, numbers, dots, underscores or hyphens in a guide name so the issue
+can track it across runs. A page that did not answer reads `UNCHECKED`.
+Re-check the listed sites, then add the
 id to `known_ids` or set the new sha256.
 
 A PR that adds a model id to one of these lists adds it to `known_ids` too, after a

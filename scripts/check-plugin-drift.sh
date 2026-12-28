@@ -278,17 +278,16 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError):
     print('  model-wording: ? registry or wording inventory unreadable — UNCHECKED')
     sys.exit(3)
 
-def strings(node):
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for key, value in node.items():
-            yield key
-            if key not in ('slug', 'provider'):
-                yield from strings(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from strings(value)
+def model_values(registry):
+    for lane in registry.get('lanes', []):
+        if 'profileDefaultModel' in lane:
+            yield lane['profileDefaultModel']
+        for model in lane.get('models', []):
+            yield model['id']
+    for critic in registry.get('panel', []) + registry.get('standby', []) + [registry.get('claude_floor', {})]:
+        if 'model' in critic:
+            yield critic['model']
+    yield from registry.get('alias', {}).values()
 
 def model_id(text):
     name = re.sub(r'\[1m\]$', '', text.strip().rsplit('/', 1)[-1])
@@ -311,8 +310,10 @@ for rel in registries:
             if rel.endswith('.tsv'):
                 words = [l.split('\t')[0] for l in fh if l.strip() and not l.startswith('#')]
             else:
-                words = list(strings(json.load(fh)))
-    except (OSError, ValueError):
+                words = list(model_values(json.load(fh)))
+                if not all(isinstance(word, str) for word in words):
+                    raise ValueError('invalid model id')
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         print(f'  {rel}: ? model list unreadable — UNCHECKED')
         incomplete = True
         continue
@@ -339,7 +340,8 @@ def fetch(url):
             return True, b''
         if res.returncode or status.startswith('3'):
             return False, b''
-        if not res.stdout.lower().startswith('text/markdown'):
+        media_type = res.stdout.rsplit(' ', 1)[0].split(';', 1)[0].strip().lower()
+        if media_type not in ('text/markdown', 'text/plain'):
             return True, b''
         try:
             with open(body_path, 'rb') as fh:

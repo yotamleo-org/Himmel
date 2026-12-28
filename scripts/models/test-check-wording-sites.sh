@@ -87,6 +87,11 @@ rc_is "unchanged registries and pages" "$rc" 0
 lacks "unchanged registries and pages" "$out" "DRIFT"
 has "unchanged registries and pages" "$out" "CURRENT"
 
+selector=$(awk -F '\t' '$1 == "scripts/models/test-check-wording-sites.sh" { print $2 }' "$ROOT/scripts/ci/tree-invariant-suites.txt")
+while IFS= read -r registry; do
+  if [ -n "$selector" ] && grep -Eq "$selector" <<< "$registry"; then ok; else bad "CI skips $registry"; fi
+done < <(jq -r '.model_wording.registries[]' "$ROOT/scripts/upstreams.json")
+
 new_in() {
   fresh
   target="$tmp/root/$2"
@@ -119,9 +124,17 @@ out=$(drift); rc=$?
 rc_is "a critic slug and provider are not model ids" "$rc" 0
 
 fresh
-target="$tmp/root/scripts/lanes/routing-table.json"; edit '.alias.opus = "claude-opus-9-9"'
+target="$tmp/root/scripts/lanes/routing-table.json"
+edit '.agent_types["gemini-reviewer"] = "research"' || bad "routing label: fixture not written"
+out=$(drift); rc=$?
+rc_is "a routing label is not a model id" "$rc" 0
+
+fresh
+edit '.alias.opus = "claude-opus-9-9"' || bad "two lists: alias fixture not written"
 printf 'claude-opus-9-9\t1\t2\t3\t4\t5\n' >> "$tmp/root/scripts/lanes/lib/model-prices.tsv"
 out=$(drift)
+has "one id in two lists" "$out" "scripts/lanes/routing-table.json"
+has "one id in two lists" "$out" "scripts/lanes/lib/model-prices.tsv"
 if [ "$(findings "$out")" -eq 1 ]; then ok; else bad "one id in two lists is one change: $(findings "$out") findings"; fi
 
 fresh
@@ -178,6 +191,14 @@ rm "$tmp/pages/opus.md.code"
 printf 'Text/Markdown; charset=utf-8' > "$tmp/pages/opus.md.type" || bad "capitals: fixture not written"
 out=$(drift); rc=$?
 rc_is "a media type in capitals" "$rc" 0
+printf 'text/plain; charset=utf-8' > "$tmp/pages/opus.md.type"
+out=$(drift); rc=$?
+rc_is "unchanged Markdown served as plain text" "$rc" 0
+printf 'opus guide v2\n' > "$tmp/pages/opus.md"
+out=$(drift); rc=$?
+rc_is "changed Markdown served as plain text" "$rc" 2
+has "changed plain text still checks the hash" "$out" "opus-guide: DRIFT    (page changed"
+printf 'opus guide v1\n' > "$tmp/pages/opus.md"
 rm "$tmp/pages/opus.md.type"
 
 printf 'not json\n' > "$tmp/root/scripts/lanes/lanes.json"
@@ -198,6 +219,7 @@ cp "$tmp/reg.keep" "$tmp/reg.json"
 
 if jq -e --slurpfile inv "$INV" '([$inv[0].sites[].families[]] | unique) as $fam | .model_wording.pages
   | length > 0 and (map(.name) | length == (unique | length))
+    and all(.[]; .name | test("^[A-Za-z0-9._-]+$"))
     and all(.[]; (.url | startswith("https://")) and (.sha256 | test("^[0-9a-f]{64}$")) and (.families | length > 0) and (.families - $fam == []))' \
   "$ROOT/scripts/upstreams.json" >/dev/null; then ok; else bad "the real page list: empty, or a row with a bad name, address, sha256 or family"; fi
 
