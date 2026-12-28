@@ -1906,7 +1906,7 @@ test('worker family keeps the floor, and drops lean-skills on native only on wor
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);
     assert.equal(p['lean-skills@himmel'], name !== 'worker-eval', `${name}: lean-skills on native for every worker but the eval arm`);
     assert.equal(resolveProfile(REG, name, { installed: [], lane: 'openrouter' }).enabledPlugins['lean-skills@himmel'], true, `${name}: openrouter keeps lean-skills`);
-    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-docs' ? ['himmel-ops@himmel', 'lean-skills@himmel'] : ['himmel-ops@himmel'], `${name}: requires the floor plugin whose skills workers call`);
+    assert.deepEqual(ROLE_REQUIRES[name], name === 'worker-eval' ? ['himmel-ops@himmel'] : ['himmel-ops@himmel', 'lean-skills@himmel'], `${name}: requires the plugins whose skills workers call`);
   }
   const chief = resolveProfile(REG, 'chief', { installed: [] }).enabledPlugins;
   assert.equal(chief['lean-skills@himmel'], false, 'chief drops lean-skills@himmel');
