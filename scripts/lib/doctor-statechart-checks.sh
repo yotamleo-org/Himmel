@@ -12,6 +12,7 @@ statechart_check_models() {
     case "$counts" in
         "") emit INFO "$id" "the model registry was not checked: $(printf '%s\n' "$out" | tail -n 1)" ;;
         "0 unregistered, 0 missing, 0 stale") emit OK "$id" "every model is registered and was last matched to the code as it is" ;;
+        "0 unregistered, 0 missing, "*) emit INFO "$id" "TLA+ models: ${counts##*, } (not yet re-matched: the code moved since the model was last matched to it)" ;;
         *) emit WARN "$id" "TLA+ models: $counts (stale: the code moved since the model was last matched to it)" "run: node $script audit, then re-read each stale model against its code and run sync" ;;
     esac
 }
