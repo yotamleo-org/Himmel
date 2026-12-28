@@ -732,8 +732,6 @@ recorded included. An ask on settings or `.github/`
     **A T3 failure wave wakes you once** (`WAKE t3-failed` for one failure, `WAKE t3-failed-batch` for two or more; the wave timing, repeat suppression and the `CHIEF_WAIT_T3_FAIL` helper seam are in the `chief-wait.sh` header).
     The line formats, the once-per-run rule, the repeat suppression (`repeats_suppressed=<k>`) and `HIMMEL_T3_FAIL_WAVE_OFF` are in that header too. Your action: read each named thread (`t3 thread show <id> --messages 10`) and decide whether to resume it, wait for the reset, or report the outage.
 
-    `WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>` names an unsettled fleet thread over its context limit. Check the named thread before sending more work. The reminder repeats after 900 seconds by default. A provider-thread change starts a fresh reminder interval. If the read times out or fails, `WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>` reports the failed read. The handover-root `.context-defaults-off` switch disables these wakes.
-
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
     `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`
     means no turn is coming from that worker: the tick lists `wakerstate=<worker>:capped`

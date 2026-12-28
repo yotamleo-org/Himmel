@@ -18,7 +18,8 @@ mkdir -p "$TMPBASE"
 # shellcheck disable=SC2064
 trap 'rm -rf "$TMPBASE"' EXIT
 
-export HOME="$TMPBASE/home"
+export HOME="$TMPBASE/home" TMPDIR="$TMPBASE" HIMMEL_WORKTREE_LOG_DIR="$TMPBASE/worktree-logs"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 mkdir -p "$HOME"
 export XDG_CONFIG_HOME="$HOME/.config"
 export GIT_CONFIG_NOSYSTEM=1

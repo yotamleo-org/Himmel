@@ -35,4 +35,7 @@ if (mismatch) {
   if (mismatch.severity === 'error') result.valid = false;
 }
 if (opt.json) process.stdout.write(JSON.stringify(result) + '\n');
-else process.stdout.write(result.diagnostics.map(shortName).join(', ') + '\n');
+else {
+  process.stdout.write(result.diagnostics.filter((d) => d.rule !== 'machine.signin').map(shortName).join(', ') + '\n');
+  for (const d of result.diagnostics) if (d.rule === 'machine.signin') process.stdout.write(d.message + '\n');
+}

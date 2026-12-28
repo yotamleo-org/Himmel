@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the memory truth check reports a note line that again holds a line the correction ledger records as wrong, by names and numbers only, and stays quiet on the corrected line.
 # not-shown: the real memory store and the real correction ledger, which a synthetic store and ledger stand in for
-# mutate: scripts/memory/check-memory-truth.sh:186
+# mutate: scripts/memory/check-memory-truth.sh::K) printf 'known-wrong
 set -uo pipefail
 umask 077
 
