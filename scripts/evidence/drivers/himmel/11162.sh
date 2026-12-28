@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: doctor C100 reads the manifest of the newest live fleet attempt, not the first listed attempt whose manifest exists, and a python3 that errors is reported with its own error text, not a bare "python3 failed".
 # verify: fix
-# mutate: scripts/himmel-doctor.sh:2046
+# mutate: scripts/himmel-doctor.sh::records.reverse()
 set -u
 # not-shown: a real fleet runtime ack, since a stub prints a clean answer and records the --manifest it was asked about; the error comes from a python3 shim (https://docs.python.org/3/using/cmdline.html#cmdoption-I)
 
@@ -15,7 +15,7 @@ old="$w/root/u/r/old.fleet.json"
 new="$w/root/u/r/new.fleet.json"
 printf '{}\n' > "$old"
 printf '{}\n' > "$new"
-printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","phase":"launched","began_ticks":100,"manifest":"%s"},"a2":{"attempt_id":"a2","phase":"launched","began_ticks":900,"manifest":"%s"}}}\n' "$old" "$new" > "$w/root/u/r/fleet-control.json"
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","phase":"launched","began_ticks":900,"manifest":"%s"},"a2":{"attempt_id":"a2","phase":"launched","began_ticks":100,"manifest":"%s"}}}\n' "$old" "$new" > "$w/root/u/r/fleet-control.json"
 printf '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[]}' > "$w/answer.json"
 cat > "$w/ack" <<'STUB'
 #!/usr/bin/env bash

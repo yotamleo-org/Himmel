@@ -1890,14 +1890,13 @@ try:
         control = json.load(stream)
     attempts = control.get('attempts') or {}
     manifest = ''
-    newest = None
-    for index, record in enumerate(attempts.values() if isinstance(attempts, dict) else []):
+    records = list(attempts.values()) if isinstance(attempts, dict) else []
+    records.reverse()
+    for record in records:
         path = record.get('manifest') if isinstance(record, dict) else None
         if isinstance(path, str) and os.path.isfile(path):
-            ticks = record.get('began_ticks')
-            order = (ticks if isinstance(ticks, (int, float)) and not isinstance(ticks, bool) else -1, index)
-            if newest is None or order > newest:
-                newest, manifest = order, path
+            manifest = path
+            break
     if not manifest:
         listed = sorted(glob.glob(os.path.join(os.path.dirname(anchor), '*.fleet.json')))
         manifest = listed[0] if len(listed) == 1 else ''
@@ -1906,6 +1905,7 @@ except (OSError, ValueError, AttributeError) as error:
     print('BAD\t' + str(error).replace('\n', ' '))
 PY
 )" || picked="$(c100_python_error "$picked")"
+        picked="${picked##*$'\n'}"
         kind="${picked%%$'\t'*}"; manifest="${picked#*$'\t'}"
         case "$kind" in
             SKIP) continue ;;
