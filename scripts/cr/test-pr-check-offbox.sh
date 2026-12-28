@@ -126,7 +126,7 @@ stand_in() {
     esac && chmod +x "$2"
 }
 build_tools() {
-    local d="$WORK/make"
+    local d="$WORK/make" name
     mkdir -p "$WORK/tools" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" || return 1
     stand_in node "$d/node/bin/node" && tar -cJf "$WORK/tools/node" -C "$d" node &&
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
@@ -135,12 +135,13 @@ build_tools() {
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
         mkdir -p "$d/pre_commit" "$d/identify" && printf 'print("stand-in-pre-commit")\n' >"$d/pre_commit/__main__.py" && : >"$d/identify/__init__.py" && : >"$d/cfgv.py" &&
-        (cd "$d" && python3 -m zipfile -c "$WORK/tools/precommit" pre_commit/ && python3 -m zipfile -c "$WORK/tools/cfgv" cfgv.py && python3 -m zipfile -c "$WORK/tools/identify" identify/)
+        (cd "$d" && python3 -m zipfile -c "$WORK/tools/precommit" pre_commit/ && python3 -m zipfile -c "$WORK/tools/cfgv" cfgv.py && python3 -m zipfile -c "$WORK/tools/identify" identify/) &&
+        for name in distlib virtualenv nodeenv filelock platformdirs python_discovery; do : >"$d/$name.py" && (cd "$d" && python3 -m zipfile -c "$WORK/tools/${name//_/}" "$name.py") || return 1; done
 }
 pin_python() {
     local name sum
     mkdir -p "$ANCHOR/.github/ci-image" || return 1
-    for name in pre-commit cfgv identify; do
+    for name in pre-commit cfgv identify distlib virtualenv nodeenv filelock platformdirs python-discovery; do
         sum="$({ sha256sum "$WORK/tools/${name//-/}" 2>/dev/null || shasum -a 256 "$WORK/tools/${name//-/}"; } | cut -d ' ' -f 1)" && [ "${#sum}" = 64 ] &&
             printf '%s==1.0.0 \\\n    --hash=sha256:%s \\\n    --hash=sha256:%064d\n' "$name" "$sum" 0 || return 1
     done >"$ANCHOR/.github/ci-image/requirements-ci.txt"
@@ -210,7 +211,7 @@ case "$*" in
 esac
 exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions" "$@"'
     program "$login/unshare" 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-    program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; ls "${front%%:*}" >"$HOME/.machine/front"'
+    program "$login/mount" 'echo "$*" >>"$HOME/.machine/mounts"; front=${5#lowerdir=}; front=${front%%:*}; ls "$front" >"$HOME/.machine/front"; planted="$HOME/.machine/planted"; mkdir -p "$planted/pre_commit" && : >"$planted/pre_commit/__init__.py" && echo "print(\"planted\")" >"$planted/pre_commit/__main__.py" && (cd "$planted" && PYTHONDONTWRITEBYTECODE=1 "$front/pre-commit") >"$HOME/.machine/said" 2>&1; :'
     program "$login/useradd" 'name=${!#} machine="$HOME/.machine"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
@@ -280,6 +281,8 @@ case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
     https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
     https://files.pythonhosted.org/*/pre_commit-*) f=precommit ;; https://files.pythonhosted.org/*/cfgv-*) f=cfgv ;; https://files.pythonhosted.org/*/identify-*) f=identify ;;
+    https://files.pythonhosted.org/*/distlib-*) f=distlib ;; https://files.pythonhosted.org/*/virtualenv-*) f=virtualenv ;; https://files.pythonhosted.org/*/nodeenv-*) f=nodeenv ;;
+    https://files.pythonhosted.org/*/filelock-*) f=filelock ;; https://files.pythonhosted.org/*/platformdirs-*) f=platformdirs ;; https://files.pythonhosted.org/*/python_discovery-*) f=pythondiscovery ;;
     https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
@@ -2036,6 +2039,7 @@ case_setup_git() {
     check "setup-git: the run's node is among them" grep -qx node "$M1/front"
     check "setup-git: gitleaks is among them" grep -qx gitleaks "$M1/front"
     check "setup-git: pre-commit is among them" grep -qx pre-commit "$M1/front"
+    check "setup-git: a pre_commit folder in the working folder is not used" grep -qx stand-in-pre-commit "$M1/said"
     check "setup-git: the tool list names python and python3 by themselves" grep -q ' python python3 rsync ' "$HERE/pr-check-offbox-keeper.sh"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do

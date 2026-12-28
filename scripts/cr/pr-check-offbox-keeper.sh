@@ -133,7 +133,7 @@ co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"
 plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.UTF-8 "$@"; }
 system_bin=/usr/local/bin
-enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" sudo -n -H -u "$user")
+enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" "$(command -v sudo)" -n -H -u "$user")
 as_test() {
     "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
