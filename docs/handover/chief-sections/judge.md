@@ -133,9 +133,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `--repo <own-slug>` the record lands in a different bucket than the one the
   own-repo gates read, so they report no signed judge GO although the file
   exists; `--repo` is only for an adopted repo's PR. When a gate says a verdict
-  is missing, check first which bucket it reads. Never put `delta-from:` or
-  `delta-scope:` lines in hand-written verdict evidence: `go.sh --trust-reviewed`
-  refuses them (exit 5). Rewrite under the same qid.
+  is missing, check first which bucket it reads. A judge that ruled on the whole
+  pull request leaves `delta-from:` and `delta-scope:` lines out of hand-written
+  verdict evidence: `go.sh --trust-reviewed` refuses a record that has them (exit
+  5), so one written so by mistake is rewritten under the same qid. A judge that
+  read only a part must write them, and `go.sh` then refuses that record as merge
+  trust.
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,

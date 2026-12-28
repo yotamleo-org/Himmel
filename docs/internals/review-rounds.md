@@ -56,9 +56,9 @@ A chief's message alone does not let a worker clear the marker at a new head (ex
 14, no critic responded). Either a signed judge GO rules on that exact head, or the
 chief grants a round in the same turn (below) and the worker then runs one scoped
 delta `/pr-check`. After the cap the default ruling is to ship the reviewed head and
-defer the finding, unless the delta fixes a CI red. The default does not cover an
-in-scope Critical or Important finding or one in the version's priority pool: those
-are fixed.
+defer the finding, unless the delta fixes a CI red. Which findings are still fixed
+after the cap stands in step 6 of `/pr-check`
+([`50-step5-decision.md`](../../scripts/cr/pr-check-ref/50-step5-decision.md)).
 
 ## Guard and hook PRs
 
