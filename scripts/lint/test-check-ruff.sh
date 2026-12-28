@@ -10,7 +10,10 @@ mkdir -p "$repo/scripts/lint"
 git -C "$repo" init -q || exit 1
 repo=$(cd "$repo" && pwd -P)
 stub=$tmp/ruff
-printf '#!/bin/sh\ncat "%s/findings.json"\nexit "%s"\n' "$tmp" "\${STUB_RC:-0}" > "$stub"
+unset STUB_RC
+mkdir "$repo/build" && : > "$repo/a.py" && : > "$repo/build/kept.py" || exit 1
+git -C "$repo" add a.py build/kept.py || exit 1
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\ncat "%s/findings.json"\nexit "%s"\n' "$tmp" "$tmp" "\${STUB_RC:-0}" > "$stub"
 chmod +x "$stub"
 
 findings() {
@@ -51,5 +54,40 @@ STUB_RC=2 run "a ruff that fails is not a pass" 2 "did not run"
 findings b.py:B006 a.py:F401 b.py:B006 > "$tmp/findings.json"
 (cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline) || fail=1
 run "a written baseline passes" 0 "nothing above"
+
+if grep -qx 'build/kept.py' "$tmp/args"; then
+    echo "ok   a tracked file in a folder ruff skips by itself is named to it"
+else
+    echo "FAIL a tracked file in a folder ruff skips by itself is named to it"
+    fail=1
+fi
+
+: > "$repo/scripts/lint/ruff-baseline.tsv"
+findings a.py:F401 > "$tmp/findings.json"
+run "an empty baseline still names a finding" 1 "NEW  a.py F401"
+baseline a.py F401 1x
+run "a count that is no number is red" 2 "BAD"
+printf 'a.py\tF401\t1\na.py\tF401\t9\n' > "$repo/scripts/lint/ruff-baseline.tsv"
+run "a line listed twice is red" 2 "BAD"
+
+baseline a.py F401 2
+cp "$repo/scripts/lint/ruff-baseline.tsv" "$tmp/kept.tsv"
+unwritten() {
+    if [ "$rc" -ne 0 ] && cmp -s "$repo/scripts/lint/ruff-baseline.tsv" "$tmp/kept.tsv"; then
+        echo "ok   $1"
+    else
+        echo "FAIL $1: rc=$rc"
+        fail=1
+    fi
+}
+(cd "$repo" && trap '' XFSZ && ulimit -f 0 && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline >/dev/null 2>&1)
+rc=$?
+unwritten "a baseline that cannot be written stays as it was"
+mkdir "$tmp/bin" || exit 1
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/sort"
+chmod +x "$tmp/bin/sort"
+(cd "$repo" && PATH="$tmp/bin:$PATH" RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline >/dev/null 2>&1)
+rc=$?
+unwritten "findings that cannot be counted write no baseline"
 
 exit "$fail"
