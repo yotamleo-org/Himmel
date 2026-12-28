@@ -18,11 +18,14 @@ fail() { echo "  FAIL: $1"; [ $# -lt 2 ] || printf '    %s\n' "$2"; FAIL=$((FAIL
 # shellcheck source=lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/himmel-tmp.sh" || exit 1
-ROOT=$(himmel_tmp_mkdir frg) || exit 1
-OUTSIDE=$(himmel_tmp_mkdir frg-out) || exit 1
-ROOT=$(realpath "$ROOT") || exit 1
-OUTSIDE=$(realpath "$OUTSIDE") || exit 1
-trap 'rm -rf "$ROOT" "$OUTSIDE"' EXIT
+root_dir=$(himmel_tmp_mkdir frg) || exit 1
+outside_dir=""
+trap 'rm -rf "$root_dir" "$outside_dir"' EXIT
+outside_dir=$(himmel_tmp_mkdir frg-out) || exit 1
+ROOT=$(realpath "$root_dir") || exit 1
+OUTSIDE=$(realpath "$outside_dir") || exit 1
+export HOME="$ROOT/home" TMPDIR="$ROOT" HIMMEL_WORKTREE_LOG_DIR="$ROOT/worktree-logs"; mkdir -p "$HOME" || exit 1
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 cd "$ROOT" || exit 1
 
 STUB="$ROOT/worktree-stub.sh"
