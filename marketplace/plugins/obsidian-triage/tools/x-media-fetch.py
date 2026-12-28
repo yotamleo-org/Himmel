@@ -95,6 +95,11 @@ PROBE_DELAY_S = (0 if os.environ.get("X_MEDIA_NO_SLEEP")
                  else float(os.environ.get("X_MEDIA_REPROBE_DELAY_S") or 1))
 DEFAULT_LIMIT = 10
 OLDEST_SHARE = 0.5
+MAX_TRIES = 3
+MEDIA_FETCH_REV = "1"
+CLIP_ERRORS = ("scrapling:no_media", "no_media_content")
+NETWORK_ERRORS = ("scrapling:download_error", "scrapling:download_timeout")
+RECURRING_ERRORS = ("scrapling:login_wall",)
 RECOVERY_SPENT_S = 5
 SLIDE_CAP = 20
 ARTICLE_SLIDE_CAP = 60
@@ -142,7 +147,7 @@ VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm"}
 MEDIA_KEYS = ["media_enriched_at", "media_enrichment_status", "media_last_error",
               "media_probe_at", "media_probe_result", "media_video_duration_s",
               "media_transcript_source", "media_transcript_coverage",
-              "media_probe_rev"]
+              "media_probe_rev", "media_tries", "media_blocked_rev"]
 PRESERVE_KEYS = set(MEDIA_KEYS[3:])
 HARVEST_FLAG_KEYS = ["harvest_flag", "harvest_flag_detail"]
 
@@ -270,23 +275,41 @@ def _source_gone(fm: dict) -> bool:
             and str(fm.get("terminal_reason", "")).strip().strip('"') == "source_gone")
 
 
-def mark_source_gone(fm_raw: str) -> str:
-    """The post is confirmed deleted: a terminal state, out of the pending queue."""
+def _value(fm: dict, key: str) -> str:
+    return str(fm.get(key, "")).strip().strip('"')
+
+
+def _ended(fm: dict) -> bool:
+    return _source_gone(fm) or _value(fm, "media_enrichment_status") == "unavailable"
+
+
+def _held(fm: dict) -> bool:
+    """The last failure comes again until MEDIA_FETCH_REV moves."""
+    return (_value(fm, "media_last_error") in RECURRING_ERRORS
+            and _value(fm, "media_blocked_rev") == MEDIA_FETCH_REV)
+
+
+def mark_terminal(fm_raw: str, reason: str) -> str:
     lines = [ln for ln in fm_raw.rstrip("\n").split("\n")
              if not ln.startswith(("enrichment_state:", "terminal_reason:"))]
     return "\n".join(lines + ["enrichment_state: degraded_terminal",
-                              "terminal_reason: source_gone"])
+                              f"terminal_reason: {reason}"])
+
+
+def mark_source_gone(fm_raw: str) -> str:
+    """The post is confirmed deleted: a terminal state, out of the pending queue."""
+    return mark_terminal(fm_raw, "source_gone")
 
 
 def _reserve_oldest(cands: list, limit: int) -> list:
-    """Put the oldest untried clips into a limited run, alternating with the queue
+    """Put the oldest waiting clips, tried before or not, into a limited run,
+    alternating with the queue
     head so a run cut by its budget has reached both ends. cands rows are
     (path, x, probe, tried, date_clipped, helper_miss) in queue order."""
     if limit <= 0 or len(cands) <= limit:
         return cands
     reserved = int(limit * OLDEST_SHARE)
-    oldest = sorted((c for c in cands if not c[3]),
-                    key=lambda c: c[4] or "9999")[:reserved]
+    oldest = sorted(cands, key=lambda c: c[4] or "9999")[:reserved]
     taken = {c[0] for c in oldest}
     rest = [c for c in cands if c[0] not in taken]
     head = rest[:limit - len(oldest)]
@@ -1422,6 +1445,45 @@ def _splice_crawled(body: str, section: str) -> str:
     return body.rstrip("\n") + "\n\n" + section + "\n"
 
 
+def _count_try(path: Path, error: str, network_up: bool):
+    """Record one failed night on a clip; the last one gives it an end state.
+    A failure the network could have caused counts only when the same run
+    fetched another clip in full."""
+    recurring = error in RECURRING_ERRORS and network_up
+    counted = error in CLIP_ERRORS or (network_up and (
+        error in NETWORK_ERRORS or error.startswith("partial_media:")))
+    if not (counted or recurring):
+        return
+    text, has_crlf = read_clip(path)
+    fm, fm_raw, body, present = parse_frontmatter(text)
+    if not present:
+        return
+    if recurring:
+        markers = {"media_blocked_rev": MEDIA_FETCH_REV}
+    else:
+        try:
+            tries = int(_value(fm, "media_tries") or 0) + 1
+        except ValueError:
+            tries = 1
+        markers = {"media_tries": tries}
+        if tries >= MAX_TRIES:
+            markers["media_enrichment_status"] = "unavailable"
+    new_fm_raw = upsert_media_markers(fm_raw, markers)
+    given_up = markers.get("media_enrichment_status") == "unavailable"
+    if given_up:
+        new_fm_raw = drop_x_media_pending(new_fm_raw)
+        if _value(fm, "needs_thread").lower() != "true":
+            new_fm_raw = mark_terminal(new_fm_raw, "media_unavailable")
+    write_clip(path, f"---\n{new_fm_raw}\n---\n{body}", has_crlf)
+    disk_fm, _, disk_body, disk_present = parse_frontmatter(read_clip(path)[0])
+    if not (disk_present and disk_body == body
+            and all(k in disk_fm for k in markers)):
+        write_clip(path, text, has_crlf)
+        print(f"x {path.name}: try count REVERTED", file=sys.stderr)
+    elif given_up:
+        print(f"x {path.name}: given up after {MAX_TRIES} tries ({error})")
+
+
 def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
                   has_crlf: bool, status: str = "ok", last_error: str = "null",
                   enriched: bool = True, extra: dict = None) -> bool:
@@ -1496,7 +1558,7 @@ def is_selected(fm: dict, fm_raw: str, body: str):
     predicate: it carries no media_enriched_at and its original twimg refs
     remain, so it is retried until it fully enriches or the media is gone."""
     x = is_x_source(fm.get("source", ""))
-    if not x or _source_gone(fm):
+    if not x or _ended(fm):
         return None
     if already_media_enriched(fm_raw):
         return None
@@ -1511,7 +1573,7 @@ def is_probe_candidate(fm: dict, fm_raw: str, body: str):
     Once stamped it is never probed again, except a clip stamped "gone" that is
     still flagged pending: one more call makes it terminal."""
     x = is_x_source(fm.get("source", ""))
-    if (not x or _source_gone(fm) or already_media_enriched(fm_raw)
+    if (not x or _ended(fm) or already_media_enriched(fm_raw)
             or _has_twimg_media(body)):
         return None
     left_pending = (fm.get("media_probe_result") == "gone"
@@ -1776,6 +1838,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
     partial = 0
     failed = 0
     n_selected = 0
+    misses = []
     py = scrapling_python()
     scrapling = py if py and scrapling_permitted(args.vault, "https://x.com/") else None
     for p, x in clip_queue.tracking(selected, lambda c: c[0]):
@@ -1814,6 +1877,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                                  status=status, error=error, permanent=permanent):
                     if permanent:
                         drop_kept_segments(x)
+                    misses.append((p, error))
                     print(f"x {relpath}: {status} ({error})")
                 else:
                     print(f"marker write REVERTED - failure NOT recorded for "
@@ -1899,6 +1963,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                                             if expected_videos else None)):
                     print(f"marker write REVERTED - failure NOT recorded for "
                           f"{relpath}", file=sys.stderr)
+                misses.append((p, "no_media_content"))
                 print(f"x {relpath}: no transcript/slides")
                 failed += 1
                 continue
@@ -1933,6 +1998,7 @@ def enrich_batch(args, selected, matched_total, remaining, run):
                           f"{len(transcripts)}/{expected_videos} transcripts; "
                           f"{descriptor})")
                     finish_enrichment(args, p, slug, videos, transcripts)
+                    misses.append((p, "partial_media:" + descriptor))
                     partial += 1
                 else:
                     _cleanup_orphan_media(media_dir, slide_embeds,
@@ -1954,6 +2020,9 @@ def enrich_batch(args, selected, matched_total, remaining, run):
             print(f"FAIL {relpath}: unexpected: {e}", file=sys.stderr)
             failed += 1
             continue
+    for p, error in misses:
+        with clip_queue.tracked(p):
+            _count_try(p, error, network_up=enriched > 0)
     if run["probed"]:
         print(f"x-media-fetch: probed {run['probed']}, {n_selected} selected")
     print(f"\nx-media-fetch: {n_selected} selected, {enriched} enriched, "
@@ -2239,6 +2308,8 @@ def main():
             continue
         fm, fm_raw, body, present = parse_frontmatter(text)
         if not present or (args.backfill_articles and not _is_article(fm)):
+            continue
+        if args.limit > 0 and _held(fm):
             continue
         x = is_selected(fm, fm_raw, body)
         probe = False

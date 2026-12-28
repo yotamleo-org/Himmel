@@ -460,7 +460,7 @@ assert_contains "harvest runner passes --include-evidence to /ig-media-enrich" "
 assert_contains "harvest runner names --include-evidence on the step sentence too" "step uses --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner fail-opens ig-media-enrich" "must not abort" "$harvest_sh_plain"
 assert_contains "harvest runner fail-opens x-media-enrich" "it must not abort or fail the harvest+triage worker" "$harvest_sh_plain"
-assert_contains "harvest runner holds the nightly X media limit of 30" "/x-media-enrich --limit 30 --include-evidence" "$harvest_sh_plain"
+assert_contains "harvest runner holds the default nightly X media limit of 10" "/x-media-enrich --limit 10 --include-evidence" "$harvest_sh_plain"
 assert_contains "harvest runner holds one bounded thread step" "x-thread-backfill.mjs --vault $VAULT --needs-thread --apply --limit 40 --budget-s 300" "$harvest_sh_plain"
 assert_contains "harvest runner counts the enrichment queue" "enrich-queue-alert.sh" "$harvest_sh_plain"
 assert_contains "harvest x-media-enrich call passes the 600000 ms Bash tool timeout" "timeout parameter set to 600000" "$harvest_sh_plain"
@@ -824,6 +824,10 @@ fi
 out=$(run_cron arm --vault "$VAULT" --force --ig-limit 0 --harvest-model opus 2>&1)
 harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
 assert_contains "cron --ig-limit 0 reaches harvest runner" "/ig-media-enrich --limit 0" "${harvest_sh//\\/}"
+
+out=$(run_cron arm --vault "$VAULT" --force --x-media-limit 16 --harvest-model opus 2>&1)
+harvest_sh=$(cat "$CRON_DIR/pipeline-harvest.sh" 2>/dev/null || echo MISSING)
+assert_contains "cron --x-media-limit reaches the harvest runner" "/x-media-enrich --limit 16 --include-evidence" "${harvest_sh//\\/}"
 
 echo "TEST: cron dry-run disarm prints DRY tail, touches nothing"
 out=$(run_cron disarm --dry-run)
@@ -1498,7 +1502,7 @@ assert_contains "--feed-cap reaches the feed pull" "feeds lock=free --vault $NT_
 nt_fire synthesize
 assert_contains "--promote-limit reaches the promotion" "--apply --limit 7 --no-telegram-digest" "$(cat "$NT_REC")"
 assert_contains "--actions-limit reaches the action apply" "actions lock=held --vault $NT_VAULT --apply --limit 9" "$(cat "$NT_REC")"
-for _flag in --feed-cap --promote-limit --actions-limit; do
+for _flag in --feed-cap --promote-limit --actions-limit --x-media-limit; do
     for _bad in 0 -1 many 1.5 ""; do
         rc=0; env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$TMP_ROOT/nt-bad" \
             bash "$SCRIPT" arm --vault "$NT_VAULT" "$_flag" "$_bad" >/dev/null 2>&1 || rc=$?

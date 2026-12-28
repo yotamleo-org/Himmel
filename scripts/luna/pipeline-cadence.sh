@@ -72,7 +72,7 @@
 #       [--harvest-time HH:MM] [--ig-limit N] [--synth-time HH:MM]
 #       [--health-time HH:MM] [--harvest-model M] [--synth-model M]
 #       [--health-model M] [--feed-cap N] [--promote-limit N]
-#       [--actions-limit N] [--vault PATH] [--force] [--dry-run]
+#       [--actions-limit N] [--x-media-limit N] [--vault PATH] [--force] [--dry-run]
 #   bash scripts/luna/pipeline-cadence.sh status
 #   bash scripts/luna/pipeline-cadence.sh disarm
 #
@@ -160,7 +160,7 @@ DAILY_CHAIN="/harvest-clips + /triage-clips + /ig-media-enrich + /x-media-enrich
 WORKER_SESSION_DONE_MARKER="PIPELINE-WORKER-DONE"
 COMPLETION_INSTRUCTIONS="Run every command in the foreground. Never background a command or wait for a notification. Only if this cadence worker genuinely completed all of its work, print exactly PIPELINE-WORKER-DONE as the final line of your output, on its own line with no prefix, suffix, or punctuation. If it was blocked, parked, or bailed early, do not print the marker."
 HARVEST_PROMPT=""
-X_MEDIA_LIMIT=30
+X_MEDIA_LIMIT=10
 X_MEDIA_DONE_LINE="X-MEDIA-ENRICH done:"
 X_MEDIA_ALERT_KEY="pipeline-harvest-x-media"
 SYNTH_PROMPT="Run /synthesize-clips to completion, then run /archive-clips. This is the scheduled daily pipeline cadence run - fully autonomous, no user prompts; report results and exit. For this worker, all of its work means both skills ran to completion and wrote their own output. When archive-clips reports clips as (stuck) in the inbox, those are structural backlog that triage owns and re-running cannot clear: report the stuck count and still print the marker. Withhold the marker when a step itself failed or aborted (a non-zero exit, a crash, a refused write) or the worker was blocked, parked, or bailed early; do not withhold it only because stuck clips remain. $COMPLETION_INSTRUCTIONS"
@@ -205,6 +205,7 @@ Flags (arm only, except --dry-run):
   --health-model <m>     claude --model for the health worker (default: route.mjs, kind extract)
   --feed-cap <N>         New clips per feed per night, pulled before the harvest
                          (default 2)
+  --x-media-limit <N>    Nightly /x-media-enrich --limit N (default 10)
   --promote-limit <N>    Subject pages created or extended per night after the
                          synthesis (default 5)
   --actions-limit <N>    Daily-note fold/archive actions applied per night
@@ -242,6 +243,8 @@ while [ $# -gt 0 ]; do
         --harvest-time=*) HARVEST_TIME="${1#--harvest-time=}"; shift ;;
         --ig-limit)      IG_LIMIT="${2:-}"; shift 2 ;;
         --ig-limit=*)    IG_LIMIT="${1#--ig-limit=}"; shift ;;
+        --x-media-limit)   X_MEDIA_LIMIT="${2:-}"; shift 2 ;;
+        --x-media-limit=*) X_MEDIA_LIMIT="${1#--x-media-limit=}"; shift ;;
         --synth-day|--synth-day=*)
             echo "ERR pipeline-cadence: --synth-day is no longer supported — synthesize is daily now; use --synth-time to set the time" >&2
             exit 1 ;;
@@ -468,7 +471,7 @@ validate_arm_inputs() {
         exit 1
     fi
     local _lim
-    for _lim in "--feed-cap:$FEED_CAP" "--promote-limit:$PROMOTE_LIMIT" "--actions-limit:$ACTIONS_LIMIT"; do
+    for _lim in "--feed-cap:$FEED_CAP" "--promote-limit:$PROMOTE_LIMIT" "--actions-limit:$ACTIONS_LIMIT" "--x-media-limit:$X_MEDIA_LIMIT"; do
         if ! [[ "${_lim#*:}" =~ ^[1-9][0-9]*$ ]]; then
             echo "ERR pipeline-cadence: ${_lim%%:*} must be a positive integer, got: ${_lim#*:}" >&2
             exit 1
