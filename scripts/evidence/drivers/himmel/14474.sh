@@ -29,8 +29,11 @@ unset HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDG
 export HOME="$h" PATH="$w/bin:$PATH" HANDOVER_DIR="$records" USER_SLUG=tuser HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_REPO="$r"
 unset CLAUDE_CODE_SESSION_ID CLAUDECODE
 export CR_FLOOR_KEY_DIR="$w/keys" MERGE_BLOCK_ALERT_CMD="true"
-export CR_REQUIRE_CROSS_MODEL="1"
-export CR_FLOOR_FALLBACK="claude-only"
+export HIMMEL_POLICY_FOLLOWS_HOME="1"
+. "$tree/scripts/lib/load-dotenv.sh" || fail "load-dotenv"
+cfg_dir="$(_himmel_policy_dir)" || fail "policy dir"
+mkdir -p "$cfg_dir" || fail "policy home"
+printf '%s\n' '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1","CR_FLOOR_FALLBACK":"claude-only"}}' > "$cfg_dir/config.json"
 export CR_LEDGER="$r/.git/cr-critic-scores.jsonl"
 export GIT_CONFIG_GLOBAL="$w/gitconfig" GIT_CONFIG_NOSYSTEM="1"
 
@@ -54,6 +57,8 @@ step git remote add origin "$o"
 step git push -q origin main
 step git fetch -q origin
 step git checkout -qb feat/x
+advance "first round"
+first="$(git rev-parse HEAD)"
 advance reviewed
 reviewed="$(git rev-parse HEAD)"
 advance "fix after the last round"
@@ -76,7 +81,9 @@ refused() {
 mkdir -p .git/cr-review-rounds/feat .git/cr-floor
 printf '3\n' > .git/cr-review-rounds/feat/x.round
 printf '%s\n' "$reviewed" > .git/cr-review-rounds/feat/x.head
+printf '%s\n' "$first" > .git/cr-review-rounds/feat/x.head.prev
 {
+    printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok"}\n' "$first"
     printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"claude-floor","status":"ok"}\n' "$reviewed"
     printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"unavailable","reason":"quota"}\n' "$reviewed"
     printf '{"kind":"finding","branch":"feat/x","head":"%s","model":"claude-floor","finding_id":"claude-floor-1","severity":"imp","file":"a.txt","line":2,"verdict":"fixed"}\n' "$reviewed"
