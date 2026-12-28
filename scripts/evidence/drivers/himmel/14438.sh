@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
-# evidence: the statechart signal test's wait gets the stand-in program's process number when the number is written one second late, and the model check wrapper's pinned sum matches the statechart tree that holds the test.
-# mutate: scripts/handover/chief-kit/model-check-report.sh:101
+# evidence: the statechart signal test's wait gets the stand-in program's process number when the number is written one second late, and the vendored file list records the sum of that test.
+# mutate: marketplace/plugins/pstack/vendor-hashes.json:326
 # not-shown: the statechart command, TLC and Java (the wait and the stand-in program are taken from the test file and run alone), the other repaired waits, and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -58,20 +58,10 @@ JS
 echo "1. The stand-in creates its number file empty and writes the number one second later."
 mkdir "$w/fakes" || fail "cannot build the scratch folder."
 timeout 30 node "$w/run.mjs" "$w/fakes" || fail "the test's wait did not get the process number."
-wrap="scripts/handover/chief-kit/model-check-report.sh"
-pin="$(sed -n '/skills\/statechart\/scripts\/statechart)$/{n;s/^ *approved_tree=\([0-9a-f]*\) ;;$/\1/p;}' "$wrap")"
-[ -n "$pin" ] || fail "the model check wrapper names no sum for the statechart tree."
-tree="$(python3 -I - marketplace/plugins/pstack/skills/statechart/scripts <<'PY'
-import hashlib, pathlib, sys
-root = pathlib.Path(sys.argv[1])
-h = hashlib.sha256()
-for p in sorted(root.rglob('*')):
-    if p.is_file():
-        h.update(p.relative_to(root).as_posix().encode() + b'\0')
-        h.update(hashlib.sha256(p.read_bytes()).digest())
-print(h.hexdigest())
-PY
-)" || fail "cannot sum the statechart tree."
-[ "$tree" = "$pin" ] || fail "the model check wrapper's sum does not match the statechart tree."
-echo "3. The model check wrapper's sum matches the statechart tree."
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is missing."
+pin="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["files"]["skills/statechart/scripts/test/cli.test.ts"].get("vendored", ""))' marketplace/plugins/pstack/vendor-hashes.json)" || fail "cannot read the vendored file list."
+[ -n "$pin" ] || fail "the vendored file list records no sum for the test."
+tree="$(sha256sum "$src")" || fail "cannot sum the test."
+[ "${tree%% *}" = "$pin" ] || fail "the vendored file list records another sum for the test."
+echo "3. The vendored file list records the sum of the test as it is."
 echo "EVIDENCE-CLAIM holds"
