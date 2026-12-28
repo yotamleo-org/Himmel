@@ -8,9 +8,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TOOLS_DIR="$(cd "$SCRIPT_DIR/../tools" && pwd)"
 
-# shellcheck source=../../../../scripts/lib/suite-refuse.sh
+# shellcheck source=../../../../scripts/lib/tests/suite-refuse.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/../../../../scripts/lib/suite-refuse.sh"
+. "$SCRIPT_DIR/../../../../scripts/lib/tests/suite-refuse.sh"
 if suite_lacks "whole suite: the scan needs the js-yaml package, which tools/ensure-deps.sh installs from the network" test -f "$TOOLS_DIR/node_modules/js-yaml/package.json"; then exit 0; fi
 
 bash "$TOOLS_DIR/ensure-deps.sh" || { echo "ensure-deps.sh failed; cannot run" >&2; exit 1; }

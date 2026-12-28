@@ -12,9 +12,9 @@ if [ ! -d "$HERE/node_modules" ]; then
   trap 'rm -rf "$SERVER_DIR"' EXIT
   cp "$HERE/server.ts" "$HERE/package.json" "$HERE/bun.lock" "$SERVER_DIR/"
   if ! out="$( cd "$SERVER_DIR" && bun install --frozen-lockfile --no-summary 2>&1 )"; then
-    # shellcheck source=../../../../scripts/lib/suite-refuse.sh
+    # shellcheck source=../../../../scripts/lib/tests/suite-refuse.sh
     # shellcheck disable=SC1091
-    . "$HERE/../../../scripts/lib/suite-refuse.sh"
+    . "$HERE/../../../scripts/lib/tests/suite-refuse.sh"
     printf '%s\n' "$out" | tail -n 20
     # shellcheck disable=SC2329
     fetch_was_reachable() { ! grep -qE 'ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ENOTFOUND|EAI_AGAIN|ENETUNREACH|cannot write files to cache directory.*EROFS' <<<"$out" || grep -q 'frozen' <<<"$out"; }

@@ -14,9 +14,9 @@ GATE="$SCRIPT_DIR/check-oxlint-hardening.sh"
 # shellcheck source=../lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/canon-path.sh"
-# shellcheck source=../lib/suite-refuse.sh
+# shellcheck source=../lib/tests/suite-refuse.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/suite-refuse.sh"
+. "$SCRIPT_DIR/../lib/tests/suite-refuse.sh"
 
 BASH_ABS=$(command -v bash)
 case "$BASH_ABS" in

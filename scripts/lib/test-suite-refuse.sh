@@ -6,8 +6,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-.}/suite-refuse-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 unset GITHUB_ACTIONS
-# shellcheck source=suite-refuse.sh
-. "$HERE/suite-refuse.sh" || { echo "FAIL: cannot load suite-refuse.sh"; exit 1; }
+# shellcheck source=tests/suite-refuse.sh
+. "$HERE/tests/suite-refuse.sh" || { echo "FAIL: cannot load suite-refuse.sh"; exit 1; }
 
 fails=0
 eq() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$3]!=[$2]"; fails=$((fails + 1)); fi; }

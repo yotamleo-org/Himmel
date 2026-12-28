@@ -78,6 +78,7 @@ listed="$work/listed"; new_repo "$listed"
 mkdir -p "$work/bin" || fail "b: cannot create the stub bin"
 cat > "$work/bin/claude" <<STUB || fail "b: cannot write the claude stub"
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' $(printf '%q' "$repo_root/docs/setup/settings-template.json") || exit 1
 fi

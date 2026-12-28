@@ -39,9 +39,9 @@ check() {
 # shellcheck source=lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$HERE/lib/fixture-tempdir.sh"
-# shellcheck source=lib/suite-refuse.sh
+# shellcheck source=lib/tests/suite-refuse.sh
 # shellcheck disable=SC1091
-. "$HERE/lib/suite-refuse.sh"
+. "$HERE/lib/tests/suite-refuse.sh"
 
 FIXTURE_LIST=$(mktemp "${TMPDIR:-/tmp}/himmel-fixture-list.XXXXXX") || exit 1
 _d=''

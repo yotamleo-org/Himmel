@@ -12,9 +12,9 @@ tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 export LUNA_STATE_DIR="$tmpdir/luna-state"
 
-# shellcheck source=../../../../scripts/lib/suite-refuse.sh
+# shellcheck source=../../../../scripts/lib/tests/suite-refuse.sh
 # shellcheck disable=SC1091
-. "$SCRIPT_DIR/../../../../scripts/lib/suite-refuse.sh"
+. "$SCRIPT_DIR/../../../../scripts/lib/tests/suite-refuse.sh"
 no_yaml=0
 if suite_lacks "rows 'written clip frontmatter is valid YAML' and 'adversarial sender round-trips through YAML': needs the js-yaml package, which tools/ensure-deps.sh installs from the network" test -f "$TOOLS_DIR/node_modules/js-yaml/package.json"; then no_yaml=1; fi
 
