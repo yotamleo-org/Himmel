@@ -350,6 +350,26 @@ out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE
 if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else fail "C33 unrecorded -> $(printf '%s' "$out" | grep C33-graph)"; fi
 rm -rf "$t"
 
+echo "== C33: an undelivered station finding -> WARN naming why; no mark -> silent =="
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 station: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home/.himmel/state/station-checks"; write_settings "$t/claude" "$WRAPPER"
+printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks/undelivered"
+out="$(env -u STATION_CHECK_STATE_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+mkdir "$t/elsewhere"; printf 'elsewhere-mark-why\n' > "$t/elsewhere/undelivered"
+out3="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/elsewhere" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out3" 'WARN C33-alert-delivery: elsewhere-mark-why'; then pass "C33 station mark is read from STATION_CHECK_STATE_DIR"; else fail "C33 station dir -> $(printf '%s' "$out3" | grep C33)"; fi
+rm -f "$t/home/.himmel/state/station-checks/undelivered"
+out2="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && grepq "$out2" 'C33-graph-stale' && ! grepq "$out2" -F 'station-mark-why'; then
+    pass "C33 undelivered station finding -> WARN, gone with the mark"
+else
+    fail "C33 station -> $(printf '%s' "$out$out2" | grep C33)"
+fi
+mkdir "$t/home/.himmel/state/station-checks/undelivered"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: the undelivered station finding mark cannot be read'; then pass "C33 unreadable station mark -> WARN"; else fail "C33 unreadable mark -> $(printf '%s' "$out" | grep C33)"; fi
+rm -rf "$t"
+
 echo "== C33: handover root resolvable but no ledger file -> OK, never WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ledger: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover"; write_settings "$t/claude" "$WRAPPER"
@@ -1531,6 +1551,7 @@ while [ $# -gt 0 ]; do
     case "$1" in -m) m="$2"; shift ;; -d) d="$2"; shift ;; -w) w="$2"; shift ;; -K) k=$(cat) ;; --noproxy) np="$2"; shift ;; -g|--globoff) gl=yes ;; esac
     shift
 done
+[ -n "$k" ] || cat > /dev/null
 mode="${C40_MODE:-ok}"
 case "$k" in *"Authorization: Bearer tok-for-the-test-only"*) hdr_auth=yes ;; *) hdr_auth=no ;; esac
 case "$d" in *'"method":"initialize"'*) hdr_call=init ;; *) hdr_call=vec ;; esac
@@ -1632,7 +1653,7 @@ c40_run() {
 }
 c40_precond() {
     local got rc
-    got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x)"; rc=$?
+    got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x </dev/null)"; rc=$?
     : > "$c40_t/log"
     case "$1" in
         down) [ "$rc" -eq 7 ] && [ -z "$got" ] ;;
