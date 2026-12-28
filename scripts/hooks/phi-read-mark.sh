@@ -62,7 +62,7 @@ relative() {
             while IFS= read -r f; do add "$f"; done < <(cd -P "$root" 2>/dev/null && compgen -G "$rest" | while IFS= read -r f; do
                 f="$root/$f"
                 if [ -L "$f" ] || [ -d "$f" ]; then printf '%s\n' "$f"; else printf '%s\n' "${f%/*}"; fi
-            done | LC_ALL=C sort -u)
+            done | awk '!seen[$0]++ { print; if (++n > 256) exit }')
             ;;
     esac
 }
