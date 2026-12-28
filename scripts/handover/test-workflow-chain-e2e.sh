@@ -102,6 +102,7 @@ printf '{"key":"%s","fields":{"status":{"name":"To Do"},"labels":[]}}\n' "$2"
 STUB
 chmod +x "$SC/jira-bin/jira-get"
 export OWN_KEY="$KP-1" READY_PASS_JIRA_NEXT="$SC/jira-bin/jira-get"
+unset READY_STUB_MSS
 export READY_STUB_HEAD="$SHA" READY_STUB_NWO=owner/repo READY_STUB_BRANCH="$BRANCH" READY_STUB_GQL_BRANCH="$BRANCH"
 export READY_STUB_COMMITS
 export READY_STUB_TITLE="feat(x): [$KP-1] chain fixture"
@@ -235,6 +236,7 @@ refused "b: a NO-GO verdict does not satisfy --trust-reviewed" "$B_NOGO_RC"
 no_file "no refusal wrote a GO file for the certified head" "$GO_FILE"
 check "d: ready-check.sh fails a proof that names an unregistered browser journey" "$J_RC_RC" "1"
 contains "d: the refusal names the journey check" "$J_RC_OUT" "[FAIL] 25e."
+contains "d: the refusal names the unregistered journey" "$J_RC_OUT" "unknown browser journey nosuch"
 check "target: ready-check.sh refuses --target given twice (exit 2)" "$T_RC_RC" "2"
 contains "target: the refusal says why" "$T_RC_OUT" "--target is given once"
 find "$HANDOVER_DIR/u" -type d -name chain-nogo -exec rm -rf {} +

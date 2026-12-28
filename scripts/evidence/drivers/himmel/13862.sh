@@ -3,7 +3,8 @@
 # verify: fix
 # mutate: scripts/handover/test-workflow-chain-e2e.sh::READY_STUB_MSS=DIRTY bg F_GO
 # not-shown: only the two faults named here are planted, the other list rows and the suite's run on a pull request only show after the merge (https://github.com/yotamleo-org/Himmel)
-set -u
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -15,8 +16,13 @@ list=scripts/ci/path-faults.tsv
 w="$(mktemp -d "${TMPDIR:?}/ev-13862.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 
-awk -F '\t' '$1 == "ticket-to-merge" && (index($3, "[FAIL] 7. ticket coverage") || index($3, "(want CLEAN)")) { print $3 "\t" $4 }' "$list" > "$w/rows" || fail "cannot read the fault list"
-[ "$(grep -c . "$w/rows")" -eq 2 ] || fail "the list does not hold exactly one row each for checks 1 and 7"
+awk -F '\t' '$1 == "ticket-to-merge" && (index($3, "[FAIL] 7. ticket coverage") || index($3, "(want CLEAN)")) {
+        if (!$4) empty = 1
+        seen[index($3, "(want CLEAN)") ? "one" : "seven"]++
+        print $3 "\t" $4
+    }
+    END { if (empty || seen["one"] != 1 || seen["seven"] != 1) exit 1 }' "$list" > "$w/rows" ||
+    fail "the list does not hold exactly one row with a failure text each for checks 1 and 7"
 
 g=(git -c user.name=ev -c user.email=fixture -c commit.gpgsign=false -c core.hooksPath=/dev/null)
 mkdir "$w/base" || fail "scratch tree"

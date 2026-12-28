@@ -2,7 +2,7 @@
 # evidence: the ticket-to-merge chain suite is in the flow tier, passes as it is, and goes red with its own text for two of the planted faults that scripts/ci/path-faults.tsv does not mark as not caught.
 # verify: fix
 # mutate: scripts/ci/path-faults.tsv::gate=check-ci:0 prune=
-# not-shown: only the first and last caught faults in the list are planted here, the two marked not caught (ready-check.sh checks 1 and 7) stay open, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
+# not-shown: only the first and last caught faults in the list are planted here, ready-check.sh checks 1 and 7 are planted by 13862.sh, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
