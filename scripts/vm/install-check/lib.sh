@@ -3,6 +3,7 @@ MODEL=anthropic/claude-haiku-5.5
 H=$HOME/himmel P=$HOME/himmel-trial T=$HOME/trial
 TAG=""
 MODE=${MODE:-standin}
+case $MODE in real | standin) ;; *) echo "unknown mode: $MODE"; exit 2 ;; esac
 export PAGER=cat GIT_PAGER=cat
 export PATH="$HOME/.local/bin:$PATH:/opt/insta-offbox/node/bin:/opt/offbox/node/bin:$HOME/.bun/bin:/opt/homebrew/bin"
 step() { echo; echo "=== $*"; }
@@ -17,7 +18,7 @@ absent() { [ ! -e "$1" ]; }
 
 throwaway_machine_only() {
     local f
-    for f in "$H" "$P" "$HOME/.himmel" "$HOME/.claude/settings.json"; do
+    for f in "$H" "$P" "$T" "$HOME/.himmel" "$HOME/.claude/settings.json"; do
         [ ! -e "$f" ] || { echo "$f exists: not a throwaway machine, nothing was done"; exit 125; }
     done
     mkdir -p "$T"
@@ -25,6 +26,7 @@ throwaway_machine_only() {
 
 need_claude() {
     command -v claude >/dev/null || { curl -fsSL https://claude.ai/install.sh | bash >"$T/claude-install.log" 2>&1; }
+    command -v claude >/dev/null || { echo "claude could not be installed"; exit 125; }
 }
 
 users_project() {
@@ -138,6 +140,7 @@ EOF
     standin_pid=$!
     trap 'kill $standin_pid 2>/dev/null' EXIT
     sleep 2
+    kill -0 "$standin_pid" 2>/dev/null || { cat "$T/standin.log"; echo "the scripted model did not start"; exit 125; }
     MODEL=claude-standin-1
 }
 
@@ -156,9 +159,12 @@ ask() {
     (cd "$d" && export "${route[@]}" ANTHROPIC_MODEL=$MODEL ANTHROPIC_DEFAULT_OPUS_MODEL=$MODEL ANTHROPIC_DEFAULT_SONNET_MODEL=$MODEL \
         ANTHROPIC_DEFAULT_HAIKU_MODEL=$MODEL CLAUDE_CODE_SUBAGENT_MODEL=$MODEL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 &&
         limit 300 claude -p "$q" --output-format stream-json --verbose --max-budget-usd 0.3 "$@" </dev/null >"$T/$TAG$l.jsonl" 2>"$T/$TAG$l.err")
-    echo "claude rc=$?"
+    local rc=$?
+    echo "claude rc=$rc"
     python3 -I "$T/read.py" "$T/$TAG$l.jsonl" | tee "$T/$TAG$l.txt"
     head -c 600 "$T/$TAG$l.err"
+    [ "$rc" = 0 ] && grep -q ' is_error=False ' "$T/$TAG$l.txt"
+    check $? "$TAG$l: the session ran to its own end without an error"
 }
 
 ask_rules() {

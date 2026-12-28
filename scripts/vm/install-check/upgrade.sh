@@ -48,7 +48,7 @@ ask_rules
 ask_secret
 ! said secret tool_result "newer-main hook"; check $? "before- the hook is the installed one"
 ask_setting
-said setting tool_result not-set; check $? "before- the new setting is not there yet"
+grep -qx 'tool_result error=False not-set' "$T/before-setting.txt"; check $? "before- the new setting is not there yet"
 ask_skill
 TAG=""
 
@@ -119,7 +119,7 @@ ask_rules
 ask_secret
 said secret tool_result "newer-main hook"; check $? "after- the changed hook is the one that answers"
 ask_setting
-said setting tool_result "on"; check $? "after- the session has the new setting"
+grep -qx 'tool_result error=False on' "$T/after-setting.txt"; check $? "after- the session has the new setting"
 ask_skill
 TAG=""
 
@@ -132,7 +132,13 @@ cd "$P" && limit 900 node "$H/scripts/himmelctl/bin.js" uninstall --yes </dev/nu
 rc=$?
 grep -E 'reverted|skipped|NEEDS YOU|changed since|INCOMPLETE|NOT touched|Uninstall complete' "$T/uninstall.log" | cut -c1-200 | head -20
 check "$rc" "uninstall ran to its end (rc $rc)"
-! grep -q "block-read-secrets\|block-edit-on-main" "$P/.claude/settings.json" "$P/.claude/settings.local.json" 2>/dev/null; check $? "no hook of himmel is left in the project's settings"
+left=0
+for f in "$P/.claude/settings.json" "$P/.claude/settings.local.json"; do
+    [ -e "$f" ] || continue
+    grep -qE 'block-read-secrets|block-edit-on-main' "$f"
+    [ $? = 1 ] || left=1
+done
+check "$left" "no hook of himmel is left in the project's settings"
 
 step "left behind: the project"
 git -C "$P" status --porcelain --ignored | awk '{ n[$1]++ } END { for (k in n) print "  git status " k ": " n[k] " files" }'
@@ -144,6 +150,7 @@ comm -13 "$T/home.before" "$T/home.removed" | folders
 for f in "$HOME/.local/bin/himmel" "$HOME/.local/bin/himmelctl"; do absent "$f"; check $? "launcher ${f##*/} is gone"; done
 step "left behind: the user's settings"
 jq -cS . "$HOME/.claude/settings.json"
+same "$(jq -cS . "$T/settings.before")" "$(jq -cS . "$HOME/.claude/settings.json")"; check $? "(e) uninstall left the user's settings.json as it was"
 
 step "end"
 total_cost
