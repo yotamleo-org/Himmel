@@ -1497,6 +1497,28 @@ Spec: `scripts/cr/test-ledger-amend-auth.sh`, plus the authenticated-adjudicatio
 
 ### Cross-family review and signed lineage
 
+By default (`CR_IMPL_FAMILY_SINCE` unset) both the review gate
+(`clear-review-marker.sh`) and the merge gate (`review-merge-gate.sh`) read the
+recorded writer: the verified signed lineage rows and the older
+`cr-impl-family/<branch>` record. Where Claude wrote anything, alone or beside
+another family, there must be one answered review at the reviewed head from a
+family that is not Claude (on a mixed branch the judge's reading is the Claude
+one; the gates do not look for its paper). Where Claude did not write, every
+writer family needs a reader of another family (`writerReview` in
+`scripts/lib/model-family.cjs`). The reviewer's family is its
+`responding_model`, else its slug; CodeRabbit names no model and does not count,
+nor do floor rows and `codex-adv`; a review withdrawn by `record-failed` does
+not count. Three things excuse an unread writer family: a declared single
+family; a Claude-only install (`CR_REQUIRE_CROSS_MODEL` off, only Claude wrote,
+no other family answered or failed at the head); and the accepted Claude floor
+(`CR_FLOOR_FALLBACK=claude-only`, a verified floor artifact, and every
+non-Claude lane at the head out of quota or rate limited), which the gates log
+as `via=claude-floor same_model=1 context_free=1 exhausted=<lanes>`. In family
+mode the merge gate takes that floor for an all-Claude writer set, as the review
+gate does. A branch with no record behaves as before. A row that does not verify, or names no
+known family, holds both gates,
+and the gate names it.
+
 `CR_IMPL_FAMILY_SINCE` is an operator policy date in `YYYY-MM-DD` format,
 interpreted at midnight UTC. The gate uses legacy mode while the key is unset.
 With a valid date, it uses family mode on a branch with any lineage row or

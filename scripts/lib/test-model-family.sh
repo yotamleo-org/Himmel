@@ -10,7 +10,7 @@ printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key" || exit 1
 node - "$LIB" <<'JS' || exit 1
 const assert = require("node:assert/strict");
 const dir = process.argv[2];
-const { familyOf, sourceState, authors, mode, accepted, floorEligible } = require(dir + "/model-family.cjs");
+const { familyOf, sourceState, authors, mode, accepted, floorEligible, writerReview } = require(dir + "/model-family.cjs");
 const { signLineage } = require(dir + "/../cr/ledger-amend-auth.js");
 const names = [
   ["anthropic", "claude", "claude-floor", "claude-opus-5-5", " Opus[1m] ", "claude-opus-5[1m]", "sonnet", "haiku", "fable", "anthropic/claude-opus-5-5"],
@@ -51,7 +51,34 @@ assert.deepEqual(mode({ branch, rows: [gemini] }), { mode: "legacy", reason: "" 
 assert.deepEqual(mode({ key: "2026-02-30", branch, rows: [gemini] }), { mode: "uncomputable", reason: "cutover-key-invalid" });
 assert.deepEqual(mode({ key: "2026-01-01", branch, rows: [forgedVoid] }), { mode: "family", reason: "" });
 assert.deepEqual(mode({ key: "2026-01-01", branch, rows: [] }), { mode: "uncomputable", reason: "cut-date-unknown" });
-console.log("M1–M18 family, lineage, mode and acceptance");
+const review = (rows, ...responders) => writerReview({ rows, branch, responders });
+const codex = { model: "codex", responding_model: "gpt-6.2-sol" };
+const claude = { model: "claude", responding_model: "claude-opus-5-5" };
+const claudeRow = row("claude-opus-5-5", "anthropic", "t3:two");
+assert.deepEqual(review([gpt], codex).missing, ["openai"], "W1 same family only");
+assert.deepEqual(review([gpt], { model: "codex" }).missing, ["openai"], "W2 the slug decides without a responding model");
+assert.deepEqual(review([gpt], codex, claude).missing, [], "W3 another family answers");
+assert.deepEqual(review([gpt], { model: "coderabbit" }).missing, ["openai"], "W4 coderabbit names no model");
+for (const model of ["codex-adv", "claude-floor", "gemini-floor", "codex-floor"])
+  assert.deepEqual(review([gpt], { model }).missing, ["openai"], "W5 " + model + " is no review");
+assert.deepEqual(review([claudeRow, gpt], claude, codex).missing, [], "W6 two writers, one review of each family");
+assert.deepEqual(review([claudeRow, gpt], codex).missing, [], "W7 two writers, one Codex reading is enough");
+assert.deepEqual(review([claudeRow, gpt], claude).missing, ["anthropic"], "W7b two writers, Claude alone is not");
+const forgedRow = { ...gpt, lineage_mac: "0".repeat(64) };
+assert.deepEqual(review([forgedRow], codex).writers, [], "W8 an unverified row records nothing");
+assert.deepEqual(review([forgedRow], codex).broken, ["signature does not verify: source=t3:one model=gpt-6.2-sol"]);
+assert.deepEqual(review([unknown], codex).writers, [], "W9 an unknown family records nothing");
+assert.deepEqual(review([unknown], codex).broken, ["writer family unknown: source=t3:one model=auto"]);
+const solo = (extra) => writerReview({ rows: [claudeRow], branch, responders: [claude], requireCross: false, ...extra }).missing;
+assert.deepEqual(solo({}), [], "W10 a Claude-only install passes on the Claude review");
+assert.deepEqual(solo({ requireCross: true }), ["anthropic"], "W11 not with the requirement on");
+assert.deepEqual(solo({ lanes: [{ model: "codex", status: "unavailable", reason: "timeout" }] }), ["anthropic"],
+  "W12 not when another family's lane was tried");
+const lanes = (...l) => writerReview({ rows: [claudeRow], branch, responders: [], lanes: l }).lanesOut;
+const spent = { model: "codex", status: "unavailable", reason: "quota-long" };
+assert.equal(lanes(spent, { model: "claude", status: "ok" }), "codex(reason=quota-long)", "W13 lanes out are named");
+assert.equal(lanes(spent, { model: "gemini-api", status: "unavailable", reason: "timeout" }), "", "W14 one other failure");
+console.log("M1–M18 family, lineage, mode and acceptance; W1–W14 recorded-writer rule");
 JS
 
 module="$LIB/model-family.cjs"

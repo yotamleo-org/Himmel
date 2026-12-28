@@ -120,6 +120,59 @@ function accepted(row, families, slot, { head } = {}) {
   return family !== null && !families.includes(family);
 }
 
+const NOT_A_REVIEW = new Set(["codex-adv", "claude-floor", "gemini-floor", "codex-floor"]);
+const OUT_REASONS = new Set(["quota", "quota-5h", "quota-long", "rate-limit"]);
+
+function lanesOut(lanes) {
+  const other = lanes.filter(lane => familyOf(lane.model) !== "anthropic");
+  const out = other.every(lane => lane.status === "unavailable" &&
+    (OUT_REASONS.has(lane.reason) || (lane.model === "coderabbit" && lane.reason === "vacuous")));
+  return out ? other.map(lane => lane.model + "(reason=" + lane.reason + ")").sort().join(" ") : "";
+}
+
+function writerReview({ rows, branch, recordFile, responders, lanes = [], requireCross = true }) {
+  const active = activeLineage(rows, branch);
+  const writers = new Set();
+  const broken = [];
+  const name = row => "source=" + row.source + " model=" + row.model;
+  for (const { row, verified } of active) {
+    if (!verified) broken.push("signature does not verify: " + name(row));
+    else if (row.kind_of === "model" && row.family !== "unknown") writers.add(row.family);
+  }
+  for (const [, row] of latestBySource(active)) {
+    if (row.kind_of === "model" && row.family === "unknown") broken.push("writer family unknown: " + name(row));
+  }
+  let fileWriter = "";
+  if (recordFile) {
+    try {
+      const text = fs.readFileSync(recordFile, "utf8").replace(/\s/g, "").toLowerCase();
+      if (!text) throw new Error("empty writer record " + recordFile);
+      fileWriter = familyOf(text) ?? text;
+      writers.add(fileWriter);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  const answered = responders.map(r => {
+    const model = typeof r.model === "string" ? r.model.trim().toLowerCase() : "";
+    return !model || NOT_A_REVIEW.has(model) ? null : familyOf(r.responding_model) ?? familyOf(model);
+  }).filter(family => family !== null);
+  const families = [...writers].sort();
+  const claudeOnlyInstall = !requireCross && !fileWriter && floorEligible(families) && answered.includes("anthropic") &&
+    lanes.every(lane => lane.model === "coderabbit" || familyOf(lane.model) === "anthropic");
+  const unread = families.includes("anthropic")
+    ? (answered.some(family => family !== "anthropic") ? [] : ["anthropic"])
+    : families.filter(writer => !answered.some(family => family !== writer));
+  return {
+    writers: families,
+    readers: [...new Set(answered)].sort(),
+    missing: claudeOnlyInstall ? [] : unread,
+    lanesOut: lanesOut(lanes),
+    fileWriter,
+    broken: [...new Set(broken)],
+  };
+}
+
 function readLedger(file) {
   try {
     return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => {
@@ -177,5 +230,5 @@ function gitCheckBranch(branch) {
   }
 }
 
-module.exports = { familyOf, sourceState, authors, mode, floorEligible, accepted };
+module.exports = { familyOf, sourceState, authors, mode, floorEligible, accepted, writerReview };
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

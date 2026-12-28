@@ -139,6 +139,13 @@ and state.
 
 ### Cross-family review
 
+When a branch records who wrote it, a reviewer of another model family must have
+read it, or the review and merge gates hold the head. Where Claude wrote, alone
+or with another model, one Codex review is enough: run `/pr-check`. A branch only
+GPT wrote needs a Claude reading. A declared single family and a Claude-only
+install are excused, and so is a signed Claude floor review while every other
+lane is out of quota.
+
 The operator can set `CR_IMPL_FAMILY_SINCE` to a `YYYY-MM-DD` date in UTC.
 With the key unset, the gate runs in legacy mode. With the key set, a branch
 with lineage or whose merge-base with the remote default branch is dated on or

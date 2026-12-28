@@ -80,6 +80,8 @@ build_repo_template() {
         || { echo "FAIL: cp review-round.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$(dirname "$CLEAR")/ledger-amend-auth.js" "$REPO_TEMPLATE/scripts/cr/ledger-amend-auth.js" \
         || { echo "FAIL: cp ledger-amend-auth.js into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    cp "$SCRIPT_DIR/../lib/model-family.cjs" "$REPO_TEMPLATE/scripts/lib/model-family.cjs" \
+        || { echo "FAIL: cp model-family.cjs into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$LOCK_LIB" "$REPO_TEMPLATE/scripts/lib/shared-branch-lock.sh" \
         || { echo "FAIL: cp shared-branch-lock.sh into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
     cp "$DEFAULT_BASE_LIB" "$REPO_TEMPLATE/scripts/lib/review-default-base.sh" \
@@ -5007,6 +5009,58 @@ write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" sug 'scripts/cr/x.sh:42 already guards it')"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
+rm -rf "$tmp"
+
+writer_case() {
+    local name="$1" want="$2" text="$3" author
+    family_repo "" || exit 1
+    write_ledger "$tmp" "${@:5}"
+    for author in $4; do family_stamp "t3:$author" "$author"; done
+    if [ "$want" = 0 ]; then family_clears "$tmp" "$name" "$text"; else family_refuses "$tmp" "$name" "$text"; fi
+}
+sha_slot() { family_slot "$1" "$2"; }
+sha=$TEMPLATE_SHA
+writer_case "Wa gpt writer, codex only" 14 "writer family 'openai'" gpt-6.2-sol "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
+writer_case "Wb gpt writer, codex and claude" 0 "CR clean" gpt-6.2-sol "$(sha_slot codex gpt-6.2-sol)" "$(sha_slot claude claude-opus-5-5)"; rm -rf "$tmp"
+writer_case "Wc claude writer, codex" 0 "CR clean" claude-opus-5-5 "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
+writer_case "Wd no record, codex" 0 "CR clean" "" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
+writer_case "Wm claude-only install, requirement off" 0 "CR clean" claude-opus-5-5 "$(sha_slot claude claude-opus-5-5)"; rm -rf "$tmp"
+writer_case "We gemini writer, gemini only" 14 "writer family 'google'" gemini-4-neon "$(sha_slot gemini gemini-4-carbon)"; rm -rf "$tmp"
+writer_case "We2 gemini writer, codex" 0 "CR clean" gemini-4-neon "$(sha_slot gemini gemini-4-carbon)" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
+writer_case "Wf claude and gpt writers, one review of each" 0 "CR clean" "claude-opus-5-5 gpt-6.2-sol" "$(sha_slot claude claude-opus-5-5)" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
+writer_case "Wf2 claude and gpt writers, codex only" 0 "CR clean" "claude-opus-5-5 gpt-6.2-sol" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
+writer_case "Wf3 claude and gpt writers, claude only" 14 "writer family 'anthropic'" "claude-opus-5-5 gpt-6.2-sol" "$(sha_slot claude claude-opus-5-5)"; rm -rf "$tmp"
+writer_case "Wj a review withdrawn by record-failed does not count" 14 "writer family 'openai'" gpt-6.2-sol "$(sha_slot codex gpt-6.2-sol)" "$(sha_slot claude claude-opus-5-5)" "$(avail_reason "$sha" claude unavailable record-failed)"; rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:fixture gpt-6.2-sol
+sed -E 's/"lineage_mac":"[0-9a-f]{64}"/"lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"/' \
+    "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
+family_refuses "$tmp" "Wh unsigned gpt row, codex" "signature does not verify: source=t3:fixture model=gpt-6.2-sol"
+rm -rf "$tmp"
+
+for required in 1 ""; do
+    for author in claude-opus-5-5 gpt-6.2-sol; do
+        family_repo "" "$required" claude-only || exit 1
+        write_floor_artifact "$tmp" "$sha"
+        write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+        family_stamp t3:x "$author"
+        if [ "$author" = claude-opus-5-5 ]; then
+            family_clears "$tmp" "Wg claude writer on the accepted floor (flag=${required:-unset})" "CR clean"
+        else
+            family_clears "$tmp" "Wg2 gpt writer on the accepted floor (flag=${required:-unset})" "CR clean"
+        fi
+        rm -rf "$tmp"
+    done
+done
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+HOME="$tmp/home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage --branch feat/x --kind-of model \
+    --family anthropic --model claude-opus-5-5 --source t3:fixture --actor launcher >/dev/null 2>&1 || fail "Wg3 lineage row"
+single_clear "$tmp" 0 "Wg3 declared single family with a signed claude writer row -> exit 0"
 rm -rf "$tmp"
 
 echo
