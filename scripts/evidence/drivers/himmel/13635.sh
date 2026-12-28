@@ -8,7 +8,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 root="${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}"
-w="$(mktemp -d "${TMPDIR:?}/ev-13635.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+# shellcheck source=../../../lib/prim.sh
+. "$root/scripts/lib/prim.sh" || { echo "setup: no shared library"; exit 2; }
+w="$(tmpdir)" || { echo "setup: no scratch directory"; exit 2; }
 trap 'rm -rf "$w"' EXIT
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/test-pass.sh" || { echo "setup: write failed"; exit 2; }
 printf '#!/usr/bin/env bash\necho "SKIP: NO VERDICT: the parser"\n' > "$w/test-left-out.sh" || { echo "setup: write failed"; exit 2; }
