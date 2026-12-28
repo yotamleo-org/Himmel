@@ -7,4 +7,4 @@ if [ "$(uname -s)" != Linux ]; then
   exit 0
 fi
 command -v gitleaks >/dev/null 2>&1 || { echo "SKIP - gitleaks is not installed"; exit 0; }
-exec node --test "$REPO/scripts/state/tests/rows.test.mjs"
+exec node --test "$REPO/scripts/state/tests/rows.test.mjs" "$REPO/scripts/state/tests/lines.test.mjs"
