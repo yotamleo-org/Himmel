@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# evidence: with a made-up verdict folder and a stub in place of gh, the real writer signs two branch GOs of one judge at one head and then ties the newest one to the pull request; with a NO-GO of that judge beside them it ties nothing
+# verify: fix
+# not-shown: a live pull request and the gate that reads the bound paper at a merge
+# mutate: scripts/handover/chief-kit/write-verdict.sh::bno=${bf##*/}
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+writer="$PWD/scripts/handover/chief-kit/write-verdict.sh"
+[ -f "$writer" ] || fail "no verdict writer at this ref"
+
+w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+export HOME="$w/home" USER_SLUG=tuser HANDOVER_DIR="$w/root"
+export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
+export HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv" CLAUDE_CODE_SESSION_ID=sess-bind
+unset HIMMEL_BUCKET_DIR HIMMEL_REPO HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_RELAY
+mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$w/bin" || fail "no scratch folders"
+printf 'made-up-key-%052d\n' 0 >"$HOME/.config/himmel/go-hmac.key"
+head="$(printf '%040d' 1)"
+cat >"$w/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+    "pr view 7 "*) printf '{"state":"OPEN","headRefOid":"%040d","headRefName":"fix/x","baseRefName":"main","isCrossRepository":false}\n' 1 ;;
+    *) exit 1 ;;
+esac
+SH
+chmod +x "$w/bin/gh" || fail "no stub"
+export PATH="$w/bin:$PATH"
+printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the change\n' >"$w/evidence.md"
+
+sign() { bash "$writer" "$1" "$2" "$head" --judge "$3" --branch fix/x --evidence-file "$w/evidence.md" 2>&1; }
+tie() { bash "$writer" "$1" GO "$head" --bind --pr 7 2>&1; }
+bound() { find "$HANDOVER_DIR" -name "bind-pr7-$head.md" -path "*/$1/*"; }
+
+echo "1. one judge signs a GO, then signs a second GO for the same head"
+sign twice GO judge || fail "the first GO was not signed"
+sleep 2
+sign twice GO judge-2 || fail "the second GO was not signed"
+echo "2. tie the approval to pull request 7"
+tie twice
+rc=$?
+echo "   exit $rc"
+[ "$rc" -eq 0 ] || fail "two signed GOs of one judge blocked the pull request"
+f="$(bound twice)"
+[ -n "$f" ] || fail "no bound record"
+grep '^bound-from: ' "$f"
+grep -qx 'bound-from: twice/judge-2.md' "$f" || fail "the older paper was tied"
+
+echo "3. the same, with a NO-GO of that judge beside the two GOs"
+sign veto GO judge || fail "the first GO was not signed"
+sleep 2
+sign veto NO-GO judge-3 || fail "the NO-GO was not signed"
+sleep 2
+sign veto GO judge-2 || fail "the second GO was not signed"
+tie veto
+rc=$?
+echo "   exit $rc"
+[ "$rc" -eq 2 ] || fail "a judge with a NO-GO at that head still tied"
+[ -z "$(bound veto)" ] || fail "a bound record was written beside a NO-GO"
+
+echo "EVIDENCE-CLAIM holds"

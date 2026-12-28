@@ -1068,6 +1068,47 @@ src30 q30h 1 "reviewed-head: $SHA_B"
 check "30: a signed source carrying a reviewed-head line is refused rc 2" "$(bind30 q30h)" 2
 check "30: ...and nothing is written (reviewed-head source)" "$([ -e "$scope_dir/q30h/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
 
+paper30() {
+    local f="$scope_dir/$1/$2.md" sig
+    mkdir -p "$scope_dir/$1"
+    {
+        printf '# VERDICT %s - %s\n\nwriter-session: s\n' "$1" "$2"
+        [ -z "$3" ] || printf 'written-at: %s\n' "$3"
+        # shellcheck disable=SC2016
+        printf '\n## Verdict\n\n**%s** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody of %s\n' "$4" "$SHA_A" "$2"
+    } > "$f"
+    sig=$(. "$REPO/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$1" "$2" < "$f")
+    printf 'mac: %s\n' "$sig" >> "$f"
+}
+bound30() { grep '^bound-from: ' "$scope_dir/$1/bind-pr9845-$SHA_A.md" 2>/dev/null; }
+wrote30() { [ -e "$scope_dir/$1/bind-pr9845-$SHA_A.md" ] && echo yes || echo no; }
+paper30 q30two judge 2026-10-08T00:00:00Z GO
+paper30 q30two judge-2 2026-10-08T01:00:00Z GO
+check "30: two signed branch GOs of one judge bind rc 0" "$(bind30 q30two)" 0
+check "30: ...from the newer one" "$(bound30 q30two)" "bound-from: q30two/judge-2.md"
+paper30 q30old judge 2026-10-08T01:00:00Z GO
+paper30 q30old judge-2 2026-10-08T00:00:00Z GO
+check "30: the newest is told by written-at, not by the file name, rc 0" "$(bind30 q30old)" 0
+check "30: ...from the file written later" "$(bound30 q30old)" "bound-from: q30old/judge.md"
+paper30 q30veto judge 2026-10-08T00:00:00Z GO
+paper30 q30veto judge-2 2026-10-08T01:00:00Z GO
+paper30 q30veto judge-3 2026-10-08T00:30:00Z NO-GO
+check "30: two GOs and a NO-GO of that judge at the head are refused rc 2" "$(bind30 q30veto)" 2
+check "30: ...and nothing is written (NO-GO among them)" "$(wrote30 q30veto)" no
+paper30 q30tie judge 2026-10-08T00:00:00Z GO
+paper30 q30tie judge-2 2026-10-08T00:00:00Z GO
+check "30: two GOs written at the same time are refused rc 2" "$(bind30 q30tie)" 2
+check "30: ...and nothing is written (same time)" "$(wrote30 q30tie)" no
+paper30 q30undated judge 2026-10-08T00:00:00Z GO
+paper30 q30undated judge-2 "" GO
+check "30: a second GO with no written-at is refused rc 2" "$(bind30 q30undated)" 2
+check "30: ...and nothing is written (no time)" "$(wrote30 q30undated)" no
+paper30 q30forged judge 2026-10-08T00:00:00Z GO
+paper30 q30forged judge-2 2026-10-08T01:00:00Z GO
+printf 'added after signing\n' >> "$scope_dir/q30forged/judge-2.md"
+check "30: a newer GO with a broken mac still refuses the bind rc 6" "$(bind30 q30forged)" 6
+check "30: ...and nothing is written (broken mac)" "$(wrote30 q30forged)" no
+
 nowhere31="$tmp/nowhere31"; mkdir -p "$nowhere31" || { echo "FAIL: 31 setup" >&2; exit 1; }
 nwo31=$(. "$REPO/scripts/lib/go-gate.sh" && go_origin_slug "$REPO" --qualified) || exit 1
 : > "$tmp/gh31.log"
