@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# evidence: a red scheduled run of every workflow but CI, which has its own reporter, gets a ci-red issue from workflow-red-issue.sh.
+# not-shown: GitHub itself, stood in for by a gh stub; the workflow_run trigger, which the workflow suite compares with the list.
+# mutate: scripts/ci/workflow-red-list.txt::proofs-nightly
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+w=$(mktemp -d "${TMPDIR:-.}/red.XXXXXX") || fail "no sandbox"  # prim-ok: the driver runs alone in the sandbox
+trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/bin" || fail "cannot make folders"
+
+cat > "$w/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "api repos/o/r/actions/runs/900") printf '%s\tschedule\tmain\tabc\tfailure\tU\n' "$NAME" ;;
+  "issue create") echo opened >> "$MARK" ;;
+esac
+SH
+chmod +x "$w/bin/gh"
+
+silent="" n=0
+for f in .github/workflows/*.yml; do
+    grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
+    name=$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1)
+    name=${name#\"} name=${name%\"}
+    [ "$name" != CI ] || continue
+    n=$((n + 1))
+    rm -f "$w/mark"
+    PATH="$w/bin:$PATH" NAME="$name" MARK="$w/mark" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 > /dev/null 2>&1
+    if [ -s "$w/mark" ]; then echo "   $name: issue opened"; else echo "   $name: nobody told"; silent="$silent $name"; fi
+done
+[ "$n" -gt 0 ] || fail "no scheduled workflow found"
+[ -z "$silent" ] || fail "some red runs tell nobody"
+echo "EVIDENCE-CLAIM holds"
