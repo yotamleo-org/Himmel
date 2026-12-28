@@ -17,7 +17,7 @@ chmod +x "$w/test-pass.sh" "$w/test-left-out.sh" || { echo "setup: chmod failed"
 out="$(cd "$root" && HIMMEL_TMP_ROOT="${HOME:?}/himmel_tmp" SUITE_LOCK=0 bash scripts/ci/run-shell-tests.sh "$w" 2>&1)"; rc=$?
 echo "runner exit $rc"
 printf '%s\n' "$out" | grep -q '^ PASS: ' || { printf '%s\n' "$out" | tail -n 5; echo "setup: the runner ran no suite"; exit 2; }
-printf '%s\n' "$out" | grep -E 'NO VERDICT|^ PASS:|^OK:'
+printf '%s\n' "$out" | grep -E '^ NO VERDICT:|^ PASS:|^OK:'
 printf '%s\n' "$out" | grep -q '^ NO VERDICT: 1 ' || fail "the suite that left something out is not listed as no verdict"
 printf '%s\n' "$out" | grep -q '^ PASS: 1$' || fail "the suite that left something out is counted as passed"
 [ "$rc" -eq 0 ] || fail "no verdict turned the run red"
