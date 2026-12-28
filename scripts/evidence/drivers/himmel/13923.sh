@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the retired modes of the two eval programs, the scorecard and the context table are refused as unknown, and the kept ones still answer.
+# not-shown: the separate Linux and macOS caller inventory and any private commands outside the repository
 # verify: fix
 # mutate: scripts/eval/retrieval-eval/retrieval-eval.py::raise Usage("name a subcommand
 set -u
