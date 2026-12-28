@@ -243,7 +243,7 @@ for d in vanilla uninstalled; do
     : >"$INV/inv-$d/etc.sha"
     : >"$INV/inv-$d/sys.meta"
     : >"$INV/inv-$d/tmp.meta"
-    printf '## packages\nbash 5.2-1\n' >"$INV/inv-$d/pkgs.txt"
+    printf '## dpkg\nbash 5.2-1\n' >"$INV/inv-$d/pkgs.txt"
 done
 check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
 printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
@@ -289,7 +289,7 @@ mk_inv3() {
         : >"$INV3/inv-$d/etc.sha"
         : >"$INV3/inv-$d/sys.meta"
         : >"$INV3/inv-$d/tmp.meta"
-        printf '## packages\nbash 5.2-1\n' >"$INV3/inv-$d/pkgs.txt"
+        printf '## dpkg\nbash 5.2-1\n' >"$INV3/inv-$d/pkgs.txt"
     done
 }
 mk_inv3

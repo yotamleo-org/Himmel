@@ -249,8 +249,8 @@ else fail_case "T9 rc=$rc: $out"; fi
 
 mkfix vanilla; mkfix uninstalled
 : > "$WORK/invs/inv-vanilla/home.meta"; : > "$WORK/invs/inv-uninstalled/home.meta"
-printf '%s\n' '## dpkg' 'bash 5.2-1' > "$WORK/invs/inv-vanilla/pkgs.txt"
-printf '%s\n' '## dpkg' 'bash 5.2-1' > "$WORK/invs/inv-uninstalled/pkgs.txt"
+printf '%s\n' '## global node_modules' 'bash 5.2-1' > "$WORK/invs/inv-vanilla/pkgs.txt"
+printf '%s\n' '## global node_modules' 'bash 5.2-1' > "$WORK/invs/inv-uninstalled/pkgs.txt"
 out=$(INVDIFF_BASE="$WORK/invs" python3 "$DIFF" vanilla uninstalled 2>&1); rc=$?
 err=$(python3 -I "$REPO_ROOT/scripts/verify/t3-inv-offenders.py" "$WORK/invs" "" "" <<< "$out" 2>&1 >/dev/null); orc=$?
 if [ "$rc" -eq 0 ] && [ "$orc" -eq 4 ] && grep -q 'no package section in vanilla, uninstalled' <<< "$err"; then

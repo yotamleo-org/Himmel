@@ -53,7 +53,7 @@ for m in $pm; do
 done
 [ -z "$pm" ] || [ -s "$out/pkgs.list" ] || need packages
 {
-  echo "## packages"; cat "$out/pkgs.list"
+  echo "## dpkg"; cat "$out/pkgs.list"
   echo "## global node_modules"; ls -1 /usr/lib/node_modules /usr/local/lib/node_modules 2>&1
   echo "## user crontab"; cat /var/spool/cron/crontabs/"$(id -un)" 2>&1
   echo "## at queue"; sudo ls -1 /var/spool/at /var/spool/cron/atjobs 2>&1

@@ -42,7 +42,7 @@ def packages(label):
             for line in fh:
                 line = line.rstrip("\n")
                 if line.startswith("## "):
-                    inside = line == "## packages"
+                    inside = line == "## dpkg"
                     seen = seen or inside
                 elif inside and line:
                     name, _, version = line.partition(" ")
