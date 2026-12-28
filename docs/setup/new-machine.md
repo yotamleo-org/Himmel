@@ -390,7 +390,8 @@ bash ~/github/himmel/scripts/himmel-doctor.sh
 Run both from your project. You should see `himmelctl status` end with `0 red, 0 degraded`, and all other rows green. Rows marked `n/a` are
 optional pieces you did not select. You should see `himmel-doctor` end with `0 FAIL`. On a lean
 install it also prints a few warnings. A keyring warning is expected, only over SSH: the
-Keychain is locked there.
+Keychain is locked there. `C152-tmp-reap` warns until the hourly temp clean-up is in your
+crontab; the warning prints the command that adds it.
 
 **Differences from the Linux steps.**
 

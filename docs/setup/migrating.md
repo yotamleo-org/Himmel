@@ -149,20 +149,25 @@ read the plan.
 
 ## Rollback
 
-Back up one file before you start: **`.claude/settings.json`**: the project's,
-at project scope, or `~/.claude/settings.json` at user scope. It is what the
-tool-call hook wiring lives in, so restoring it undoes that wiring at that
-scope in one step. It is not the whole rollback story, and the paragraph after
-the snippet is precise about where it stops.
+Back up the settings files before you start: at project scope the project's
+**`.claude/settings.json`** and **`.claude/settings.local.json`** (the second
+holds the guard and session-start hooks), at user scope
+`~/.claude/settings.json`. They are what the tool-call hook wiring lives in, so
+restoring them undoes that wiring at that scope. It is not the whole rollback
+story, and the paragraph after the snippet is precise about where it stops.
 
 ```bash
 # project scope
 cp .claude/settings.json .claude/settings.json.bak
+cp .claude/settings.local.json .claude/settings.local.json.bak
 # user scope
 cp ~/.claude/settings.json ~/.claude/settings.json.bak
 ```
 
-Be honest about what that does and does not cover. Restoring the file removes
+A file that does not exist yet cannot be copied; to roll back, delete the one
+the install creates.
+
+Be honest about what that does and does not cover. Restoring a file removes
 the wiring for the hooks that file declares, so the **tool-call** hooks at that
 scope stop firing, immediately. Everything else survives it. The **git** gates
 do not live in that file: they are `.git/hooks/` scripts, and a commit or a push
