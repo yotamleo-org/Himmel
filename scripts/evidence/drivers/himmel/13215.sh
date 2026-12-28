@@ -110,7 +110,7 @@ while read -r path; do
 done < "$work/sources"
 git -C "$work/tree" init -q || setup "no repository for the sources"
 git -C "$work/tree" add -A -f || setup "the sources were not added"
-git -C "$work/tree" -c user.name=ev -c user.email=ev@example.invalid -c core.hooksPath=/dev/null commit -qm sources \
+git -C "$work/tree" -c user.name=ev -c user.email=ev -c core.hooksPath=/dev/null commit -qm sources \
     || setup "the sources were not committed"
 seen=$(node "$qa/qa-model-replay.mjs" audit --repo "$work/tree" --bucket "$work/empty" 2>> "$work/step.err")
 grep -q '^qa-model-replay: ' <<< "$seen" || setup "the audit of the real registry did not run"
