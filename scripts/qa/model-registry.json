@@ -92,32 +92,52 @@
     },
     {
       "id": "succession-relay",
-      "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
-      "config": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.cfg",
+      "spec": "scripts/qa/models/SuccessionTally.tla",
+      "config": "scripts/qa/models/SuccessionTally.cfg",
       "sha256": [
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.tla",
-          "sha256": "f11b026e4eff0994f38c719ba0423109c855f68d538c241886d49675eccb8fd2"
+          "path": "scripts/qa/models/SuccessionTally.tla",
+          "sha256": "411fcd678d1495552516c65a03aae8a76006d230b60b8faec18b3b7a23b09238"
         },
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.gHkBzk/inputs/Succession.cfg",
-          "sha256": "68d747b7da0713b107e55132b5633875c5b1daba17c7bb76314cb3122fa8eb91"
+          "path": "scripts/qa/models/SuccessionTally.cfg",
+          "sha256": "7fe3a5977d2f66384696fd423253816477062ded6bed7049848937f34ca017a2"
         },
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
-          "sha256": "f11b026e4eff0994f38c719ba0423109c855f68d538c241886d49675eccb8fd2"
+          "path": "scripts/qa/models/SuccessionTally-relayed.cfg",
+          "sha256": "fc4ea82e45e49cb3f0fb4c959c09dc015b8ab1317c6b437195e9daa4ed889de5"
         },
         {
-          "path": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.cfg",
-          "sha256": "3d4531084558887f447efac5456b45fc82061e5ae6538b8ad2354894e4ae6744"
+          "path": "scripts/qa/models/SuccessionTally-lock.cfg",
+          "sha256": "2cd0d321c9cda9e2358f7903e07d5cc2f91900db9db90c54dd3af5ee4af435f9"
+        },
+        {
+          "path": "scripts/qa/models/SuccessionTally-newest.cfg",
+          "sha256": "1ce7d4f23a617f3dcf710d9e53733df9cd6f56a2d4f86d8ca0cb0142d3b4ef98"
+        },
+        {
+          "path": "scripts/qa/models/SuccessionTally-empty.cfg",
+          "sha256": "f9d10167d29b8a08de3dfcf8c29e8290c89965ee8b5ac89ee9102b981ec487d6"
         }
       ],
       "expect": "holds",
       "violates": [],
       "controls": [
         {
-          "spec": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.tla",
-          "config": "model-check/pr-4233-25b930b619c5df43a51e2a6daebede5a54d76e2b-succession-tracker.BKvYok/inputs/Succession.cfg"
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-relayed.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-lock.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-newest.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/SuccessionTally.tla",
+          "config": "scripts/qa/models/SuccessionTally-empty.cfg"
         }
       ],
       "synced": {
@@ -125,7 +145,19 @@
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/succession-tracker.sh",
-            "blob": "4ff3a05f44d98ab3f16a22ea319b16fbeab9e369"
+            "blob": "be64faf88ddb1f59e889652fec67cc8a6ff698ef"
+          },
+          {
+            "path": "scripts/lib/worker-successor.sh",
+            "blob": "4b670c3d2033405e670dc8af2a6e7743748f604a"
+          },
+          {
+            "path": "scripts/lib/worker-tail-status.sh",
+            "blob": "3d1d95355846d5f064515d21f279e24a8e47837a"
+          },
+          {
+            "path": "scripts/lib/succession-bullet.sh",
+            "blob": "874173b87bb371c68b015f901518a4df6f891f2c"
           }
         ]
       },
@@ -1714,6 +1746,10 @@
     {
       "spec": "model-check/protocol-ci-lease-control-*/inputs/*.tla",
       "reason": "its planted control; replaced by CiLease.tla"
+    },
+    {
+      "spec": "model-check/pr-4233-*-succession-tracker.*/inputs/*.tla",
+      "reason": "the tally before it knew closed, replaced and relaunched workers; replaced by scripts/qa/models/SuccessionTally.tla"
     }
   ]
 }
