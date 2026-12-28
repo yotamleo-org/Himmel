@@ -56,7 +56,6 @@ repo() {
     local dir=$1
     git init -q -b main "$dir" || return 1
     git -C "$dir" config user.name t && git -C "$dir" config user.email t@localhost || return 1
-    git -C "$dir" config core.hooksPath /dev/null || return 1
     git -C "$dir" add -A && git -C "$dir" commit -qm base --allow-empty || return 1
     git -C "$dir" checkout -qb feat || return 1
     echo change > "$dir/a.txt"

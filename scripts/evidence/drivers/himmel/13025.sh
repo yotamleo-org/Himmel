@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: adding code to worker-impl keeps all eleven tool denials and leaves workflows disabled.
 # verify: fix
-# mutate: scripts/lanes/plugin-profiles.mjs::const deny = new Set(resolved.flatMap((r) => r.permissions?.deny ?? []));
+# mutate: scripts/lanes/plugin-profiles.mjs::const deny = new Set(resolved.flatMap(
 set -uo pipefail
 # not-shown: other combinations and conflicting grants (resolver tests cover them), and deny precedence in a live session (https://code.claude.com/docs/en/permissions)
 

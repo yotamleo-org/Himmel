@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: himmel ships no i-have-adhd plugin: it is gone from the marketplace, the profile registry (so the telegram bridge no longer enables it), the install manifest settings template, the upstream pin registry and the update and install scripts, while the telegram profile keeps obsidian-triage and a chief still launches with himmel's own reply-style brief.
-# mutate: scripts/lanes/plugin-profiles.json::"_comment": "Wired ONLY at the bridge dispatch::+2
+# mutate: scripts/lanes/plugin-profiles.json::"telegram": {::+5
 # not-shown: a real session start on a machine that had the plugin installed, and the live operator settings, which the change never touches
 set -u
 
