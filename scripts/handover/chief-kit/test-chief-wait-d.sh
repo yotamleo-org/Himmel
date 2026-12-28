@@ -78,35 +78,10 @@ tick_line() {
 }
 reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
-wait_hb() {
-    n=0
-    while [ "$n" -lt 50 ]; do
-        grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0
-        sleep 0.1; n=$((n + 1))
-    done
-    return 1
-}
-wait_exit() {
-    n=0
-    while [ "$n" -lt 80 ]; do
-        if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
-        sleep 0.1; n=$((n + 1))
-    done
-    rc=running
-}
+# shellcheck source=testlib-waiter.sh
+. "$HERE/testlib-waiter.sh"
+rc=""
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() {
-    local inbox="$1" out="$2"; shift 2
-    bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
-    WPID=$!
-}
-stop_waiter() {
-    kill "$1" 2>/dev/null
-    local n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-    kill -KILL "$1" 2>/dev/null
-    wait "$1" 2>/dev/null
-}
 
 cat > "$STUB/ql.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -136,7 +111,7 @@ start "$I" "$WORK/w2.out" --workers "N1.md"
 wait_hb "$I" || fail "(w2) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 tracker_line ok
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(w2) a tracker move to ok alone does not wake" "running" "$rc"
 check "(w2) the saved key still moved to tracker=ok" "yes" "$(grep -q 'tracker=ok' "$I.wait.state" && echo yes)"
 stop_waiter "$WPID"
@@ -145,7 +120,7 @@ reset_stub
 I="$(new_inbox w3)"
 start "$I" "$WORK/w3.out" --workers "N1.md"
 wait_hb "$I" || fail "(w3) no baseline heartbeat"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(w3) a tick line with no tracker= field is still a valid sample" "running" "$rc"
 stop_waiter "$WPID"
 
@@ -182,11 +157,11 @@ start "$I" "$WORK/x2.out" --workers "N1.md"
 wait_hb "$I" || fail "(x2) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 vault_line STALL:2h,90
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(x2) a STALL age/count change alone does not wake" "running" "$rc"
 tick_line "N1:FRESH" "ok"
 vault_line ok
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(x2) a vault move back to ok alone does not wake" "running" "$rc"
 check "(x2) the saved key still moved to vault=ok" "yes" "$(grep -q 'vault=ok' "$I.wait.state" && echo yes)"
 stop_waiter "$WPID"
@@ -208,7 +183,7 @@ start "$I" "$WORK/x4.out" --workers "N1.md"
 wait_hb "$I" || fail "(x4) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 vault_line unknown
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(x4) a vault move to unknown does not wake" "running" "$rc"
 stop_waiter "$WPID"
 
@@ -216,7 +191,7 @@ reset_stub
 I="$(new_inbox x5)"
 start "$I" "$WORK/x5.out" --workers "N1.md"
 wait_hb "$I" || fail "(x5) no baseline heartbeat"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(x5) a tick line with no vault= field is still a valid sample" "running" "$rc"
 stop_waiter "$WPID"
 
@@ -240,11 +215,11 @@ start "$I" "$WORK/y2.out" --workers "N1.md"
 wait_hb "$I" || fail "(y2) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 cloud_line STALL:ACME-4686
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(y2) a STALL ticket-list change alone does not wake" "running" "$rc"
 tick_line "N1:FRESH" "ok"
 cloud_line ok
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(y2) a cloud move back to ok alone does not wake" "running" "$rc"
 check "(y2) the saved key still moved to cloud=ok" "yes" "$(grep -q 'cloud=ok' "$I.wait.state" && echo yes)"
 stop_waiter "$WPID"
@@ -256,7 +231,7 @@ start "$I" "$WORK/y3.out" --workers "N1.md"
 wait_hb "$I" || fail "(y3) no baseline heartbeat"
 tick_line "N1:FRESH" "ok"
 cloud_line skip
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(y3) a cloud move to skip does not wake" "running" "$rc"
 stop_waiter "$WPID"
 
@@ -264,18 +239,18 @@ reset_stub
 I="$(new_inbox y4)"
 start "$I" "$WORK/y4.out" --workers "N1.md"
 wait_hb "$I" || fail "(y4) no baseline heartbeat"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(y4) a tick line with no cloud= field is still a valid sample" "running" "$rc"
 stop_waiter "$WPID"
 
 reset_stub
 mkdir -p "$WORK/sec/.himmel" "$WORK/sec/consoles"
 printf 'SECRET-HMAC-KEY\n' > "$WORK/sec/.himmel/go-hmac.key"
-timeout -k 5 5 bash "$WAIT" "$WORK/sec/.himmel/go-hmac.key" --workers "N1.md" > "$WORK/sec.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 5 "$WORK/sec.out" "$WORK/sec/.himmel/go-hmac.key" --workers "N1.md"
 check "(sec) a secret-shaped inbox path is refused" "2" "$rc"
 check "(sec) the refused secret is never printed" "0" "$(grep -c SECRET "$WORK/sec.out")"
 ln -s "$WORK/sec/.himmel/go-hmac.key" "$WORK/sec/consoles/c.md"
-timeout -k 5 5 bash "$WAIT" "$WORK/sec/consoles/c.md" --workers "N1.md" > "$WORK/sec-ln.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 5 "$WORK/sec-ln.out" "$WORK/sec/consoles/c.md" --workers "N1.md"
 check "(sec) a consoles/ symlink onto a secret is refused" "2" "$rc"
 check "(sec) the symlinked secret is never printed" "0" "$(grep -c SECRET "$WORK/sec-ln.out")"
 I="$(new_inbox sec-swap)"
@@ -361,7 +336,7 @@ printf -- '- 10:05 READY 2566 %s GREEN\n' "$HA" >> "$RL"
 ready_tick "N1:READY" "N1:READY#2"
 start "$I" "$WORK/rdy-same.out" --doc "$RD" --workers-from "$RM"
 wait_hb "$I" || fail "(rdy) no re-arm heartbeat"
-sleep 3
+wait_quiet "$WPID"
 check "(rdy) the same (PR, head) twice is one wake" "" "$(cat "$WORK/rdy-same.out")"
 check "(rdy) and is not re-checked" "" "$(cat "$STUB/rc.calls" 2>/dev/null)"
 printf '[FAIL] 7. ticket coverage: no section\nTRUST-PATH: yes\nREADY-CHECK FAIL\n' > "$STUB/rc.out"; echo 1 > "$STUB/rc.rc"
@@ -479,7 +454,7 @@ wait_exit "$WPID"
 check "(wr2) a ready-mismatch ALERT wakes the chief" "WAKE ready-mismatch 2/27,nogo=0/27,ALERT,partial" "$(head -n 1 "$WORK/wr2.out")"
 wr_stop
 start "$I" "$WORK/wr3.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(wr3) a re-arm on the same heads and the same ALERT wakes nothing" "running|" "$rc|$(cat "$WORK/wr3.out")"
 wr_tick "$WL3:LIVE,$WL1:READY,$WL2:READY" "$WL1:READY#2,$WL2:READY#1" "3/28,nogo=0/28,ALERT"
 wait_exit "$WPID"
@@ -495,7 +470,7 @@ start "$I2" "$WORK/wr6.out" --doc "$WD" --workers-from "$WM"
 wait_hb "$I2" || fail "(wr6) no re-arm heartbeat"
 printf -- '- 22:54 READY 5666 %s GREEN\n' "$WH1" >> "$WD1"
 wr_tick "$WL3:LIVE,$WL1:READY,$WL2:READY" "$WL1:READY#3,$WL2:READY#1"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(wr6) a repeat READY of a woken head wakes nothing" "running|" "$rc|$(grep '^WAKE ' "$WORK/wr6.out")"
 check "(wr6) and is still handed to worker-event once" "$(printf 'READY 5666 %s GREEN %s' "$WH1" "$WL1")" "$(cat "$STUB/we.calls" 2>/dev/null)"
 stop_waiter "$WPID"
@@ -512,7 +487,7 @@ wait_exit "$WPID"
 check "(wr7) a BLOCKED present at the baseline wakes the chief" "0|WAKE worker-blocked N7" "$rc|$(grep '^WAKE ' "$WORK/wr7.out")"
 wr_stop
 start "$I" "$WORK/wr8.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(wr8) and only once" "running|" "$rc|$(cat "$WORK/wr8.out")"
 wr_tick "N7:FINDING" "N7:FINDING#1"; mv "$STUB/tick.line" "$STUB/tick.next"; wr_tick "N7:BLOCKED" "N7:BLOCKED#1"
 printf -- '- 20:00 RESOLVED — ruling received\n- 20:10 FINDING — a question\n' > "$STUB/tick.add"
@@ -522,7 +497,7 @@ wait_exit "$WPID"
 check "(wr9) a new FINDING wakes as a tick change" "WAKE tick changed=tails,acts usage=PROCEED" "$(head -n 1 "$WORK/wr8.out")"
 wr_stop
 start "$I" "$WORK/wr10.out" --doc "$WD" --workers-from "$WM"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(wr10) and a re-arm does not wake for it again" "running|" "$rc|$(cat "$WORK/wr10.out")"
 stop_waiter "$WPID"
 cat > "$STUB/we-refuse.sh" <<'EOF'
@@ -601,7 +576,7 @@ cd_tick() {
     tick_line "N1:FRESH" "ok"
     sed -i "s/ denials=none/ cadence=$1 denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
-cd_alive() { sleep 3; if kill -0 "$WPID" 2>/dev/null; then echo running; else echo exited; fi; }
+cd_alive() { alive_after_looks "$WPID"; }
 reset_stub
 cd_base='ci:success:3h:101,macos-cadence:failure:2d:106:RED'
 cd_tick "$cd_base"

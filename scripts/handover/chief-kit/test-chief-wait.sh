@@ -81,45 +81,11 @@ tick_line() {
 }
 reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
-load_scale() {
-    awk -v n="$(nproc)" '{ s = $1 / n; if (s < 1) s = 1; if (s > 8) s = 8; printf "%.2f", s }' /proc/loadavg 2>/dev/null || echo 1  # gnu-ok: Linux-only kit
-}
-scaled() { awk -v v="$1" -v s="$(load_scale)" 'BEGIN { printf "%.1f", v * s }'; }
-scaled_n() { awk -v v="$1" -v s="$(load_scale)" 'BEGIN { printf "%d", v * s }'; }
 
-wait_hb() {
-    n=0
-    while [ "$n" -lt 600 ]; do
-        grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0
-        kill -0 "$WPID" 2>/dev/null || { grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null; return; }
-        sleep 0.1; n=$((n + 1))
-    done
-    return 1
-}
-wait_exit() { wait_exit_for "$1" 80; }
-wait_exit_for() {
-    local max_tenths
-    max_tenths="$(scaled_n "$2")"
-    n=0
-    while [ "$n" -lt "$max_tenths" ]; do
-        if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
-        sleep 0.1; n=$((n + 1))
-    done
-    rc=running
-}
+# shellcheck source=testlib-waiter.sh
+. "$HERE/testlib-waiter.sh"
+rc="" begun=0
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() {
-    local inbox="$1" out="$2"; shift 2
-    bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
-    WPID=$!
-}
-stop_waiter() {
-    kill "$1" 2>/dev/null
-    local n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-    kill -KILL "$1" 2>/dev/null
-    wait "$1" 2>/dev/null
-}
 
 ws_fleet() {
     mkdir -p "$WORK/$1/consoles"; I="$WORK/$1/consoles/c.md"; : > "$I"
@@ -148,10 +114,9 @@ ws_acts() { grep -c . "$STUB/silent-act.log" 2>/dev/null || true; }
 reset_stub
 
 tl_line() {
-    local inbox="$1" n=0 max; shift
-    max="$(scaled_n 80)"
+    local inbox="$1" t0=$SECONDS; shift
     CHIEF_WAIT_INTERVAL=3600 start "$inbox" "$WORK/tl.out" "$@"
-    while [ "$n" -lt "$max" ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+    while [ $((SECONDS - t0)) -lt "$HANG_SEC" ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; done
     stop_waiter "$WPID"
     head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true  # swallow-ok: no log file is the RED reading, shown by the row's check
 }
@@ -241,7 +206,7 @@ wait_exit "$WPID"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 check "(ws1m) a nudged worker's wake line carries no next command" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' next: ')"
 check "(ws1m) nor last words" "0" "$(head -n1 "$WORK/ws1m.out" | grep -c ' last=')"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws2.out" "$I" --doc "$WD" --workers-from "$WM"
 check "(ws2) a re-arm on an unchanged silent worker keeps waiting" "124" "$rc"
 check "(ws2) and prints no worker-silent line" "0" "$(grep -c 'worker-silent' "$WORK/ws2.out")"
 check "(ws2) and pages nothing more" "1" "$(ws_pages)"
@@ -260,7 +225,7 @@ wait_exit "$WPID"
 check "(ws2d) a helper that exits non-zero wakes the chief with a WAKE line" "WAKE worker-silent N1 signal=capped-waker" "$(head -n1 "$WORK/ws2d.out" | cut -d' ' -f1-4)"
 check "(ws2d) and names the failure under it" "SILENT-ACT N1 helper-failed rc=2" "$(sed -n 2p "$WORK/ws2d.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws2e.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws2e.out" "$I" --doc "$WD" --workers-from "$WM"
 check "(ws2e) the same failure is named once per doc write: a re-arm keeps waiting" "124" "$rc"
 rm -f "$STUB/silent-act.rc"
 touch -d "90 minutes ago" "$WL"  # gnu-ok: Linux-only kit
@@ -274,21 +239,21 @@ reset_stub
 ws_acts_before="$(ws_acts)"
 ws_fleet ws3 "1 minute ago"
 ws_tick "N1:capped"
-CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws3.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws3.out" "$I" --doc "$WD" --workers-from "$WM"
 check "(ws3) a fresh bullet inside the bound keeps waiting" "124" "$rc"
 check "(ws3) and prints no worker-silent wake" "0" "$(grep -c 'worker-silent' "$WORK/ws3.out")"
 check "(ws3) and sends no alert" "0" "$(ws_pages)"
 reset_stub
 ws_fleet ws4 "2 hours ago"
 ws_tick
-CHIEF_WAIT_WORKER_SILENT_MIN=30 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_WORKER_SILENT_MIN=30 arm 3 "$WORK/ws4.out" "$I" --doc "$WD" --workers-from "$WM"
 check "(ws4) a quiet doc with no capped waker keeps waiting" "124" "$rc"
 check "(ws4) and prints no worker-silent wake" "0" "$(grep -c 'worker-silent' "$WORK/ws4.out")"
 check "(ws3, ws4) a worker kept out of the silent set never reaches the acting helper" "$ws_acts_before" "$(ws_acts)"
 reset_stub
 ws_fleet ws5 "20 minutes ago"
 ws_tick "N1:capped"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WD" --workers-from "$WM" > "$WORK/ws5a.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/ws5a.out" "$I" --doc "$WD" --workers-from "$WM"
 check "(ws5) 20 quiet minutes are inside the default bound" "0" "$(grep -c 'worker-silent' "$WORK/ws5a.out")"
 CHIEF_WAIT_WORKER_SILENT_MIN=10 start "$I" "$WORK/ws5b.out" --doc "$WD" --workers-from "$WM"
 wait_exit "$WPID"
@@ -395,7 +360,7 @@ wait_exit "$WPID"
 check "(wt-ceiling) reaching the alarm ends the wait" "0" "$rc"
 check "(wt-ceiling) the wake names the ceiling" "WAKE tick changed=wt-ceiling usage=PROCEED" "$(head -n1 "$WORK/wt-ceiling.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/wt-ceiling-rearm.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 3 "$WORK/wt-ceiling-rearm.out" "$I" --workers "N1.md"
 check "(wt-ceiling) an unchanged alarm keeps waiting" "124" "$rc"
 check "(wt-ceiling) an unchanged alarm does not re-wake" "" "$(cat "$WORK/wt-ceiling-rearm.out")"
 reset_stub
@@ -407,7 +372,7 @@ wait_exit "$WPID"
 check "(cap) a version crossing the soft cap ends the wait" "0" "$rc"
 check "(cap) the wake names the cap field" "WAKE tick changed=residual-cap usage=PROCEED" "$(head -n1 "$WORK/cap-field.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/cap-field-rearm.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 3 "$WORK/cap-field-rearm.out" "$I" --workers "N1.md"
 check "(cap) an unchanged cap keeps waiting" "124" "$rc"
 check "(cap) an unchanged cap does not re-wake" "" "$(cat "$WORK/cap-field-rearm.out")"
 start "$I" "$WORK/cap-field-move.out" --workers "N1.md"
@@ -420,7 +385,7 @@ if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 start "$I" "$WORK/cap-field-gone.out" --workers "N1.md"
 wait_hb "$I" || fail "(cap) no cleared heartbeat"
 sed -i 's/ residual-cap=v1.1.3:17//' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(cap) a cap that goes away keeps waiting" "running" "$rc"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 reset_stub
@@ -429,10 +394,10 @@ I="$(new_inbox cap-cut)"
 start "$I" "$WORK/cap-cut.out" --workers "N1.md"
 wait_hb "$I" || fail "(cap) no saved-cap heartbeat"
 sed -i 's/ residual-cap=v1.1.3:16/ residual-cap=?/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(cap) residual-cap=? (a cut read) keeps the saved cap and wakes nothing" "running" "$rc"
 sed -i 's/ residual-cap=?/ residual-cap=v1.1.3:16/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(cap2) the saved cap returning after residual-cap=? is no change (no wake)" "running" "$rc"
 sed -i 's/ residual-cap=v1.1.3:16/ residual-cap=v1.1.3:17/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 wait_exit "$WPID"
@@ -454,14 +419,14 @@ check "(open) both fields moving at once wake as both" "WAKE tick changed=residu
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 sed -i 's/ open=v1.1.3:42/ open=?/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 start "$I" "$WORK/cap-open-cut.out" --workers "N1.md"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(open) open=? (a cut read) keeps the saved count and wakes nothing" "running" "$rc"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 sed -i 's/ residual-cap=v1.1.3:17 open=?/ residual-cap=v1.1.3:17 open=v1.1.3:42/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/cap-open-same.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 3 "$WORK/cap-open-same.out" "$I" --workers "N1.md"
 check "(open) the saved count returning is no change" "124" "$rc"
 sed -i 's/residual-cap=/cap=/' "$I.wait.state"  # gnu-ok: Linux-only kit
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/cap-open-migrate.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 3 "$WORK/cap-open-migrate.out" "$I" --workers "N1.md"
 check "(open) a key saved under the old cap= name is no change under residual-cap=" "124" "$rc"
 check "(open) and prints no wake" "" "$(cat "$WORK/cap-open-migrate.out")"
 reset_stub
@@ -473,13 +438,13 @@ wait_exit "$WPID"
 check "(hreg) a new hreg value ends the wait" "0" "$rc"
 check "(hreg) the wake names hreg" "WAKE tick changed=hreg usage=PROCEED" "$(head -n1 "$WORK/hreg.out")"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/hreg-rearm.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit
+arm 3 "$WORK/hreg-rearm.out" "$I" --workers "N1.md"
 check "(hreg) two identical ticks (the same value on a re-arm) keep waiting" "124" "$rc"
 check "(hreg) ... and wake nothing" "" "$(cat "$WORK/hreg-rearm.out")"
 start "$I" "$WORK/hreg-move.out" --workers "N1.md"
 wait_hb "$I" || fail "(hreg) no re-armed heartbeat"
 sed -i 's/ hreg=1\/0\/0/ hreg=?/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(hreg) hreg=? (a failed read) keeps the saved value and wakes nothing" "running" "$rc"
 sed -i 's/ hreg=?/ hreg=1\/2\/0/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 wait_exit "$WPID"
@@ -513,7 +478,7 @@ check "(hask) the exit reason is logged" "yes" "$(grep -q 'exit=wake-hold-ask' "
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 HOME="$HA_HOME" start "$I" "$WORK/hask2.out" --workers "N1.md"
 wait_hb "$I" || fail "(hask) no re-armed heartbeat"
-sleep 3
+wait_quiet "$WPID"
 check "(hask) a re-armed waiter neither wakes nor pages again for the same ask" "running|0" "$(kill -0 "$WPID" 2>/dev/null && echo running)|$(ha_pages)"
 stop_waiter "$WPID"
 rm -f "$STUB/pages"
@@ -531,11 +496,14 @@ stuck_run() {
     rm -f "$STUB/pagek"
     I="${I_SEED:-$(new_inbox "$c")}"
     bash "$WAIT" "$I" "$@" > "$WORK/$c.out" 2>"$WORK/$c.err" &
-    WPID=$!
+    WPID=$!; watch_log "$I"
     if ! wait_hb "$I" && kill -0 "$WPID" 2>/dev/null; then fail "($c) no baseline heartbeat"; fi
-    local max; max="$(scaled_n 40)"
-    n=0; while [ ! -s "$STUB/pagek" ] && kill -0 "$WPID" 2>/dev/null && [ "$n" -lt "$max" ]; do sleep 0.1; n=$((n + 1)); done
-    sleep "$(scaled 1.5)"
+    local t0=$SECONDS
+    while [ ! -s "$STUB/pagek" ] && kill -0 "$WPID" 2>/dev/null && [ $((SECONDS - t0)) -lt "$HANG_SEC" ]; do
+        count_looks "$WLOG"; [ "$begun" -lt "$LOOKS_QUIET" ] || break
+        sleep 0.1
+    done
+    await_looks "$WPID" 2 || fail "($c) the waiter hung"
     stop_waiter "$WPID"
 }
 hask_wake() { grep '^WAKE ' "$WORK/$1.out" 2>/dev/null | cut -d' ' -f1-3 | paste -sd, -; }
@@ -793,10 +761,10 @@ I="$(new_inbox vmismatch-quiet)"
 start "$I" "$WORK/vmismatch-quiet.out" --workers "N1.md"
 wait_hb "$I" || fail "(vmismatch) no baseline heartbeat"
 sed -i 's/ denials=none/ vmismatch=? denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(vmismatch) a failed audit read (?) keeps waiting" "running" "$rc"
 sed -i 's/ vmismatch=?/ vmismatch=0/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(vmismatch) a clean count (0) keeps waiting" "running" "$rc"
 sed -i 's/ vmismatch=0/ vmismatch=2/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 wait_exit "$WPID"
@@ -806,7 +774,7 @@ if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 start "$I" "$WORK/vmismatch-blip.out" --workers "N1.md"
 wait_hb "$I" || fail "(vmismatch) no re-armed heartbeat"
 sed -i 's/ vmismatch=2/ vmismatch=?/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(vmismatch) a failed read after a positive count keeps waiting" "running" "$rc"
 if [ "$rc" = running ]; then stop_waiter "$WPID"; fi
 if [ "${1:-}" = --worktree-ceiling-only ]; then
@@ -869,7 +837,7 @@ check "(10901-2) once named, the next wake carries no worker-blocked line" \
     "0|1|0" "$rc|$(grep -c '^WAKE doctor' "$WORK/mw4.out")|$(grep -c '^WAKE worker-blocked' "$WORK/mw4.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 start "$I" "$WORK/mw5.out" --workers-from "$MM"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(10901-2) and a quiet re-arm wakes nothing" "running|" "$rc|$(cat "$WORK/mw5.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 MO="$WORK/mw/ACME-10257-BL1a-owed-2026-11-23.md"; MR="${MO%.md}-RESUME.md"
@@ -887,7 +855,7 @@ check "(10901-3) a markerless RESUME row whose original holds a newer marker nam
     "1" "$(grep -cx "WAKE worker-doc-missing $MRL $MR writes=$MO" "$WORK/mw6.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 start "$I" "$WORK/mw7.out" --workers-from "$MM"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(10901-3) each path wakes once" "running|" "$rc|$(cat "$WORK/mw7.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 MQ="$WORK/mw/ACME-10747-BN3b-t3-lanes-2026-11-23.md"; MQL=ACME-10747-BN3b-t3-lanes-2026-11-23
@@ -902,7 +870,7 @@ wait_exit "$WPID"
 check "(10901-4) a LIVE bullet carrying PUSH-REQUEST wakes worker-request" "0|WAKE worker-request $MQL" "$rc|$(grep '^WAKE ' "$WORK/mw8.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 start "$I" "$WORK/mw9.out" --workers-from "$MM"
-wait_exit "$WPID"
+wait_quiet "$WPID"
 check "(10901-4) once per bullet" "running|" "$rc|$(cat "$WORK/mw9.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 printf '# worker\n\n## Results\n- 19:30 FINDING — lanes question\n- 19:35 RESOLVED — ruling received\n' > "$MQ"
@@ -924,7 +892,7 @@ dr_tick() {
     tick_line "N1:FRESH" "ok"
     sed -i "s/ denials=none/ drift=$1 denials=none/" "$STUB/tick.line"  # gnu-ok: Linux-only kit
 }
-dr_alive() { sleep 3; if kill -0 "$WPID" 2>/dev/null; then echo running; else echo exited; fi; }
+dr_alive() { alive_after_looks "$WPID"; }
 export TICK_STATE_DIR="$WORK/dr-state"; mkdir -p "$TICK_STATE_DIR"
 cat > "$STUB/gh-heads.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -1040,7 +1008,7 @@ rm -rf "$TICK_STATE_DIR"; mkdir -p "$TICK_STATE_DIR"
 I="$(new_inbox dr10)"
 : > "$STUB/gh.hang"
 start "$I" "$WORK/dr10.out"
-wait_exit_for "$WPID" 400
+wait_exit "$WPID"
 check "(dr10) an open-PR read that hangs past its 20 s bound still wakes" "0|WAKE drift-actionable 2" "$rc|$(head -n1 "$WORK/dr10.out")"
 [ "$rc" = running ] && stop_waiter "$WPID"
 rm -f "$STUB/gh.hang" "$STUB/gh.heads"

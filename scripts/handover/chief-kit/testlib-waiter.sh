@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034
+LOOKS_QUIET=4
+LOOKS_WAKE=12
+HANG_SEC=120
+
+watch_log() { WLOG="$1.wait.ticklog"; }
+
+start() {
+    local inbox="$1" out="$2"; shift 2
+    watch_log "$inbox"
+    bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
+    WPID=$!
+}
+
+stop_waiter() {
+    kill "$1" 2>/dev/null
+    local t0=$SECONDS
+    while kill -0 "$1" 2>/dev/null && [ $((SECONDS - t0)) -lt 60 ]; do sleep 0.1; done
+    kill -KILL "$1" 2>/dev/null
+    wait "$1" 2>/dev/null
+}
+
+count_looks() {
+    begun=0
+    [ ! -f "$1" ] || while read -r _; do begun=$((begun + 1)); done < "$1"
+}
+
+await_looks() {
+    local t0=$SECONDS before
+    count_looks "$WLOG"; before=$begun
+    while kill -0 "$1" 2>/dev/null; do
+        count_looks "$WLOG"
+        [ $((begun - before)) -lt "$2" ] || return 0
+        [ $((SECONDS - t0)) -lt "$HANG_SEC" ] || return 1
+        sleep 0.1
+    done
+}
+
+wait_exit() {
+    if ! await_looks "$1" "${2:-$LOOKS_WAKE}"; then rc=hung
+    elif kill -0 "$1" 2>/dev/null; then rc=running
+    else wait "$1"; rc=$?; fi
+}
+wait_quiet() { wait_exit "$1" "$LOOKS_QUIET"; }
+
+alive_after_looks() {
+    if ! await_looks "$1" "$LOOKS_QUIET"; then echo hung
+    elif kill -0 "$1" 2>/dev/null; then echo running
+    else echo exited; fi
+}
+
+wait_beat() {
+    local t0=$SECONDS
+    while ! grep -qE "pid=$WPID $2" "$1.wait" 2>/dev/null; do
+        if ! kill -0 "$WPID" 2>/dev/null || [ $((SECONDS - t0)) -ge "$HANG_SEC" ]; then
+            grep -qE "pid=$WPID $2" "$1.wait" 2>/dev/null
+            return
+        fi
+        sleep 0.1
+    done
+}
+wait_hb() { wait_beat "$1" 'key=[0-9a-f]'; }
+
+arm() {
+    local least="$1" out="$2" t0=$SECONDS before pid got
+    shift 2
+    count_looks "$1.wait.ticklog"; before=$begun
+    bash "$WAIT" "$@" > "$out" 2>/dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        count_looks "$1.wait.ticklog"
+        if [ $((SECONDS - t0)) -gt "$least" ] && [ $((begun - before)) -ge "$LOOKS_QUIET" ]; then
+            stop_waiter "$pid"; got=$?
+            if [ "$got" -ge 128 ]; then rc=124; else rc=$got; fi
+            return
+        fi
+        if [ $((SECONDS - t0)) -ge "$HANG_SEC" ]; then stop_waiter "$pid"; rc=hung; return; fi
+        sleep 0.1
+    done
+    wait "$pid"; rc=$?
+}
