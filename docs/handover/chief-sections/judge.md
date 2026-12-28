@@ -218,6 +218,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
+- **No judge without a real use**: `gen-judge-brief.py` refuses a head whose packet (`review-packet.md` in the root
+  of the branch's worktree, or the file the spec's `packet` key names) names no real use at that head, or no run line
+  for a changed test. Rules: `scripts/cr/real-use.py`. A run that shows only test suites is not a real use. A branch
+  cut before the rule reached main is not held to it.
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
   `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> [<head>] --chief <your session>`
   (`<head>` may be a short sha of 7 to 39 hex characters, which must be a prefix of the PR's live

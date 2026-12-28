@@ -86,7 +86,8 @@ its Step 5 merge block, the Step 6 and quick-reference rows) and cleans up
 worktrees under `.worktrees/`/`worktrees/`. Our rules land work by pull request
 only and keep worktrees in `.claude/worktrees/`. The local-merge option and its
 block and its "merged-result failure" rationalization row are removed, the menu
-is two options (PR, keep), and the cleanup path is `.claude/worktrees/`. A
+is two options (PR, keep), and the cleanup path is `.claude/worktrees/`. Step 6
+lists ignored files and removes through `scripts/clean.sh` where the repo has it. A
 re-vendor copies upstream over it: redo all of it.
 
 deviation=skills/using-git-worktrees/SKILL.md marker=.claude/worktrees/
@@ -161,9 +162,9 @@ target. Drop it when upstream does the same. A re-vendor copies upstream over it
 
 deviation=skills/finishing-a-development-branch/SKILL.md marker=--ignored
 
-Deviation: upstream removes a worktree without listing its ignored files. Step 2 and
-Step 6 now list every ignored entry and keep the worktree unless it is released.
-Both listings pass `-uall`, because `status.showUntrackedFiles=no` would
+Deviation: upstream removes a worktree without listing its ignored files. Step 2 now
+lists every ignored entry and keeps the worktree unless it is released; Step 6
+lists them again, as the row above says. Both listings show every file, because `status.showUntrackedFiles=no` would
 otherwise leave them empty. A re-vendor copies upstream over it: redo it.
 
 The grilling completion line also takes "every fact looked up" from

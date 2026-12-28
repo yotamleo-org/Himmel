@@ -301,7 +301,16 @@ step_of() {
 }
 unquote() { sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"; }
 nodecond="!(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false')"
-for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites node-suites; do
+other=$(job_block other-js-suites)
+parts=$(sed -n 's/^        pkg: \[\(.*\)\]$/\1/p' <<< "$other" | tr ',' ' ')
+for pair in api:api bun:api judge:judge claude-hud:plugins statechart:plugins; do
+  part=${pair#*:}
+  step=$(step_of other-js-suites "--label other-js-suites/${pair%:*} --")
+  if [[ " $parts " == *" $part "* ]] && grep -qF "matrix.pkg == '$part'" <<< "$step"; then
+    ok "W1 other-js-suites: ${pair%:*} runs in the $part matrix entry"
+  else bad "W1 other-js-suites: ${pair%:*} needs the $part matrix entry and condition"; fi
+done
+for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites node-suites other-js-suites; do
   blk=$(job_block "$job")
   if grep -qF 'mkdir -p "$RUNNER_TEMP/js-suite-report"' <<< "$blk"; then ok "W1 $job: has the report-dir mkdir step"
   else bad "W1 $job: no mkdir -p \"\$RUNNER_TEMP/js-suite-report\" step"; fi
@@ -367,7 +376,7 @@ for kv in "-p:$pc" "-name:$nc"; do
   else bad "W2 ${fr_f##*/}: no ${kv%%:*} \"\$<var>\" read of the glob ${kv#*:}"; fi
 done
 w2_n=0
-for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites node-suites; do
+for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites bun-suites node-suites other-js-suites; do
   ustep=$(step_of "$job" 'name: js-suite-manifest-' | sed 's/\${{ matrix\.pkg }}/x/g')
   art_x=$(sed -nE 's/^[[:space:]]+name: (js-suite-manifest-[^[:space:]]+)$/\1/p' <<< "$ustep" | head -n 1)
   out=$(step_of "$job" 'scripts/ci/js-suite-manifest.mjs' | sed 's/\${{ matrix\.pkg }}/x/g' | grep -oE -- '--out [^ ]+' | head -n 1 | sed 's/^--out //')
@@ -382,7 +391,7 @@ for job in lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-su
       *) bad "W2 $job: artifact $art does not name its job as js-suite-manifest-${job}[-\${{ matrix.pkg }}]" ;; esac
   else bad "W2 $job: artifact [$art] / --out [$out] do not match the readers' globs [$pa] [$na] or each other"; fi
 done
-[ "$w2_n" = 5 ] || bad "W2: $w2_n of 5 JS jobs checked"
+[ "$w2_n" = 6 ] || bad "W2: $w2_n of 6 JS jobs checked"
 
 if python3 -I - "$CI_YML" "$T" "$ROOT/scripts/ci/fixtures/js-suite-manifest/expected-suites.json" <<'PY'
 import collections, json, os, re, subprocess, sys
@@ -603,6 +612,16 @@ trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/ci-trust-paths.txt")
 if grep -qE -f <(printf '%s\n' "$trust_re") <<< "scripts/hooks/check-hook-lib-suites.sh"; then
   ok "W3: scripts/hooks/check-hook-lib-suites.sh matches scripts/ci/ci-trust-paths.txt"
 else bad "W3: scripts/hooks/check-hook-lib-suites.sh matches no pattern of scripts/ci/ci-trust-paths.txt"; fi
+
+unrun="$(
+    eval "$(sed -n '/^runner_for() {$/,/^}$/p' "$ROOT/scripts/cr/impacted-suites.sh")"
+    git -C "$ROOT" ls-files -z '*.test.ts' '*.test.js' '*.test.mjs' '*.test.cjs' '*.test.tsx' '*.test.jsx' '*.test.mts' '*.test.cts' '*.spec.ts' '*.spec.js' '*.spec.mjs' '*.spec.cjs' '*.spec.tsx' '*.spec.jsx' '*.spec.mts' '*.spec.cts' > "$T/js-tests" && [ -s "$T/js-tests" ] || echo "the file list is empty"
+    while IFS= read -r -d '' f; do
+        case "$f" in scripts/telemetry/tests/*/*) ;; scripts/telemetry/tests/*.test.mjs) continue ;; esac
+        runner_for "$f" >/dev/null 2>&1 || printf ' %s' "$f"
+    done < "$T/js-tests"
+)"
+if [ -z "$unrun" ]; then ok "W4: every tracked JS/TS test file has a CI runner"; else bad "W4: JS/TS test files no CI job runs (add a job and its runner_for arm):$unrun"; fi
 
 if [ "$fails" -eq 0 ]; then echo "test-js-suite-manifest: all rows passed"; exit 0; fi
 echo "test-js-suite-manifest: $fails row(s) FAILED" >&2
