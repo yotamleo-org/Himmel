@@ -52,6 +52,12 @@ for c in hermes systemctl claude codex npm bun uv uvx sudo crontab curl wget gh 
     printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "%s"\nexit 0\n' "$c" "$calls" > "$bin/$c"
     chmod +x "$bin/$c"
 done
+cat > "$bin/claude" <<EOF
+#!/bin/sh
+printf 'claude %s\n' "\$*" >> "$calls"
+[ "\$1" != --version ] || echo "9.9.9 (Claude Code)"
+exit 0
+EOF
 cat > "$bin/systemctl" <<EOF
 #!/bin/sh
 printf 'systemctl %s\n' "\$*" >> "$calls"
@@ -125,6 +131,7 @@ for mode in --check --versions "" "--only hermes"; do
     # shellcheck disable=SC2086
     out="$(run bash scripts/himmel-update.sh $mode)" || rc=$?
     echo "himmel-update ${mode:-(full update)}: exit $rc"
+    [ -n "$mode" ] || [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "the full update did not exit 0"; }
     case "$mode" in
         --versions)
             grep -q 'ecosystem versions' <<< "$out" || fail "--versions printed no version table" ;;
@@ -152,7 +159,9 @@ EOF
 chmod +x "$h/ctl"
 for mode in --check ""; do
     # shellcheck disable=SC2086
-    out="$(run env HIMMEL_DRIFT_CTL="$h/ctl" bash scripts/himmel-update.sh $mode)" || :
+    rc=0
+    out="$(run env HIMMEL_DRIFT_CTL="$h/ctl" bash scripts/himmel-update.sh $mode)" || rc=$?
+    [ "$rc" -eq 0 ] || { printf '%s\n' "$out"; fail "${mode:-full update} with a drift row did not exit 0"; }
     grep -q 'luna-sources' <<< "$out" || fail "${mode:-full update}: the other red drift row is lost"
     ! grep -i 'hermes' <<< "$out" || fail "${mode:-full update}: a hermes drift row is printed"
 done
