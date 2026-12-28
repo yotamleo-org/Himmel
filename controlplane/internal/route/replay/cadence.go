@@ -11,10 +11,6 @@ import (
 	"strings"
 )
 
-// The legacy projection of today's bank-preflight decision, computed from the
-// fields a cadence ledger row (or a parity snapshot) carries. It is the
-// offline reference decider: nothing here reads live state.
-
 const (
 	maxPct   = 100.0
 	maxAge   = 600
