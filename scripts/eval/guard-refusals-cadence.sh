@@ -32,6 +32,7 @@ guarded() {
     local rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" "$1" "${HOME:-}/.claude" || rc=$?
     [ "$rc" -ne 77 ] || exit 77
+    [ "$rc" -eq 0 ] || fail "test-run-guard could not be asked (exit $rc); nothing was changed" 2
 }
 
 sub="${1:-}"; [ $# -gt 0 ] && shift
@@ -54,8 +55,8 @@ case "$sub" in
         [[ "$day" =~ ^[0-6]$ ]] || fail "--day must be 0-6, got: $day"
         root="$(primary)" || fail "cannot resolve the primary checkout" 2
         node_bin="$(command -v node)" || fail "node not on PATH" 2
-        ENTRY="${time#*:} ${time%:*} * * $day \"$node_bin\" \"$root/scripts/eval/guard-replay.mjs\" weekly --repo \"$root\" >\"$LOG\" 2>&1 # $TASK_NAME"
-        case "$node_bin$root$LOG" in *%*|*\"*|*\$*|*\`*) fail "a path with %, a quote, a dollar sign or a backtick cannot go into a crontab line" ;; esac
+        ENTRY="${time#*:} ${time%:*} * * $day ${RUN_HOOK_CHAIN_RUN_LOG:+RUN_HOOK_CHAIN_RUN_LOG=\"$RUN_HOOK_CHAIN_RUN_LOG\" }\"$node_bin\" \"$root/scripts/eval/guard-replay.mjs\" weekly --repo \"$root\" >\"$LOG\" 2>&1 # $TASK_NAME"
+        case "$node_bin$root$LOG${RUN_HOOK_CHAIN_RUN_LOG:-}" in *%*|*\"*|*\$*|*\`*|*\\*|*$'\n'*) fail "a path with %, a quote, a dollar sign, a backtick, a backslash or a newline cannot go into a crontab line" ;; esac
         if [ "$dry" -eq 1 ]; then echo "DRY guard-refusals-cadence: would install: $ENTRY"; exit 0; fi
         read_tab
         guarded guard-refusals-arm

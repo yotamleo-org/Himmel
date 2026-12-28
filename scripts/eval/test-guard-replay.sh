@@ -28,9 +28,9 @@ git add -A && git commit -qm seed
 
 FAKE_KEY="sk-ant-$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4)"
 FLAG_PAIR="someone:madeup$(printf pass)"
-FLAG_PAIR="$FLAG_PAIR" FAKE_KEY="$FAKE_KEY" REPO="$REPO" CLAUDE="$CLAUDE" LOG="$TMP/hook-runs.jsonl" node -e '
+FLAG_PAIR="$FLAG_PAIR" FAKE_KEY="$FAKE_KEY" SPACED_PAIR="some user:madeup$(printf pass)" REPO="$REPO" CLAUDE="$CLAUDE" LOG="$TMP/hook-runs.jsonl" node -e '
 const fs = require("node:fs");
-const { REPO, CLAUDE, LOG, FAKE_KEY, FLAG_PAIR } = process.env;
+const { REPO, CLAUDE, LOG, FAKE_KEY, FLAG_PAIR, SPACED_PAIR } = process.env;
 const calls = [
   ["t1", "deny", "echo forbidden-word " + REPO + "/a", REPO],
   ["t2", "deny", "echo forbidden-word\necho " + FAKE_KEY, REPO],
@@ -40,6 +40,7 @@ const calls = [
   ["t6", "deny", null, REPO],
   ["t7", "deny", "echo plain-call", REPO + "/" + FAKE_KEY],
   ["t8", "allow", "ls elsewhere-dir", REPO + "-elsewhere"],
+  ["t9", "deny", "curl -u \"" + SPACED_PAIR + "\" https://example.invalid", REPO],
 ];
 const row = (id, outcome) => JSON.stringify({ ts: "2026-12-20T10:00:00.000Z", v: 1, origin: "production", event: "PreToolUse", session: "s1", callId: id, tool: "Bash",
   members: [{ member: "word-guard.sh", occurrence: 1, outcome }] });
@@ -52,7 +53,7 @@ build() { node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/h
 SAID="$(build --out "$OUT" 2>&1)"; RC=$?
 check "build exits 0" '[ "$RC" -eq 0 ]'
 check "a row with a key or a flag password is not copied" 'grep -rqE "sk-ant-|madeuppass" "$OUT"; [ $? -eq 1 ]'
-check "the left-out rows are counted" 'grep -q "refused calls 5: without transcript 1, left out for secrets 3" <<<"$SAID" && grep -q "allowed sample 2: left out for secrets 1" <<<"$SAID"'
+check "the left-out rows are counted" 'grep -q "refused calls 6: without transcript 1, left out for secrets 4" <<<"$SAID" && grep -q "allowed sample 2: left out for secrets 1" <<<"$SAID"'
 check "the refused call is in its guard file with the checkout as a token" '[ "$(wc -l <"$OUT/word-guard.sh.jsonl")" -eq 1 ] && grep -q "forbidden-word @PRIMARY@/a" "$OUT/word-guard.sh.jsonl"'
 check "a call from a removed worktree replays in a worktree" 'grep -q "\"cwd\":\"worktree\"" "$OUT/allowed.jsonl"'
 check "a call from outside the checkouts is counted" 'grep -q "replayed from the primary root): 1$" <<<"$SAID"'
@@ -117,9 +118,10 @@ SAID="$(node "$TOOL" weekly --repo "$REPO" --log "$TMP/shape-runs.jsonl" --now 2
 check "a guard with its own ceiling is not warned about under it" '[ "$RC" -eq 0 ] && grep -q "someone" <<<"$SAID" && ! grep -q "OVER\|warning" <<<"$SAID"'
 
 row_at() { printf '{"ts":"%s","origin":"production","event":"PreToolUse","session":"w","callId":"w","members":[{"member":"word-guard.sh","outcome":"%s"}]}\n' "$1" "$2"; }
-{ row_at 2026-12-14T01:00:00.000Z deny; row_at 2026-12-13T23:00:00.000Z deny; } >"$TMP/window-runs.jsonl"
+{ row_at 2026-12-14T01:00:00.000Z deny; row_at 2026-12-13T23:00:00.000Z deny; row_at 2026-12-20T00:00:00.000Z allow | sed 's/word-guard/quiet-guard/'; } >"$TMP/window-runs.jsonl"
 SAID="$(node "$TOOL" weekly --repo "$REPO" --log "$TMP/window-runs.jsonl" --now 2026-12-21T00:00:00Z 2>&1)"; RC=$?
 check "a row 167 hours old counts and one 169 hours old does not" '[ "$RC" -eq 0 ] && grep -qF "word-guard.sh"$'\''\t1\t1\t'\'' <<<"$SAID"'
+check "a guard with no refusal is listed" 'grep -qF "quiet-guard.sh"$'\''\t0\t1\t0.0\t'\'' <<<"$SAID"'
 printf '%s\t%s\t%s\n' guard owner refusals_per_1000_runs '*' chief '' >"$TMP/empty-ceiling.tsv"
 node "$TOOL" weekly --repo "$REPO" --log "$TMP/window-runs.jsonl" --ceilings "$TMP/empty-ceiling.tsv" >/dev/null 2>&1; RC=$?
 check "an empty ceiling is refused" '[ "$RC" -eq 2 ]'
@@ -133,6 +135,12 @@ SAID="$(bash "$CADENCE" arm --dry-run 2>&1)"; RC=$?
 check "a dry arm installs nothing" '[ "$RC" -eq 0 ] && grep -q "weekly --repo" <<<"$SAID" && ! grep -q GuardRefusals "$TMP/tab"'
 HOME="$TMP/do\$llar" bash "$CADENCE" arm --dry-run >/dev/null 2>&1; RC=$?
 check "a path the shell of cron would expand is refused" '[ "$RC" -eq 1 ]'
+SAID="$(RUN_HOOK_CHAIN_RUN_LOG="$TMP/other-runs.jsonl" bash "$CADENCE" arm --dry-run 2>&1)"; RC=$?
+check "the run log override goes into the entry" '[ "$RC" -eq 0 ] && grep -qF "RUN_HOOK_CHAIN_RUN_LOG=\"$TMP/other-runs.jsonl\"" <<<"$SAID"'
+mkdir -p "$TMP/noask/eval" "$TMP/noask/lib" && cp "$CADENCE" "$TMP/noask/eval/" && cp "$HERE/../lib/crontab-locked-rmw.sh" "$HERE/../lib/prim.sh" "$TMP/noask/lib/"
+echo "0 8 * * 1 made-up # HIMMEL-GuardRefusals" >>"$TMP/tab"
+bash "$TMP/noask/eval/guard-refusals-cadence.sh" disarm >/dev/null 2>&1; RC=$?
+check "without test-run-guard the crontab is left alone" '[ "$RC" -eq 2 ] && grep -q GuardRefusals "$TMP/tab"'
 SAID="$(bash "$CADENCE" arm 2>&1 && bash "$CADENCE" arm 2>&1 && bash "$CADENCE" status 2>&1)"; RC=$?
 check "arming twice leaves one entry and the other job" '[ "$RC" -eq 0 ] && grep -q "^ARMED" <<<"$SAID" && [ "$(grep -c GuardRefusals "$TMP/tab")" -eq 1 ] && grep -q other-job "$TMP/tab"'
 bash "$CADENCE" disarm >/dev/null 2>&1; RC=$?
@@ -151,13 +159,14 @@ check "a corpus inside another checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "
 mkdir -p "$TMP/broken/.git"
 build --out "$TMP/broken/corpus" >/dev/null 2>&1; RC=$?
 check "a folder under a .git that git does not accept is refused" '[ "$RC" -eq 2 ] && [ ! -e "$TMP/broken/corpus" ]'
-mkdir "$TMP/shared" && chmod 750 "$TMP/shared"
-build --out "$TMP/shared" >/dev/null 2>&1; RC=$?
-check "a folder that was there before keeps its mode" '[ "$RC" -eq 0 ] && [ -n "$(find "$TMP/shared" -maxdepth 0 -perm 750)" ]'
-echo untouched >"$TMP/victim"
-ln -sf "$TMP/victim" "$OUT/allowed.jsonl"
-build --out "$OUT" >/dev/null 2>&1; RC=$?
-check "a link among the corpus files is replaced, not followed" '[ "$RC" -eq 0 ] && [ "$(cat "$TMP/victim")" = untouched ] && [ ! -L "$OUT/allowed.jsonl" ]'
+mkdir "$TMP/shared" && echo untouched >"$TMP/shared/allowed.jsonl"
+SAID="$(build --out "$TMP/shared" 2>&1)"; RC=$?
+check "an --out folder that already exists stops the build untouched" '[ "$RC" -eq 2 ] && grep -q "already exists" <<<"$SAID" && [ "$(cat "$TMP/shared/allowed.jsonl")" = untouched ] && [ "$(find "$TMP/shared" -type f | wc -l)" -eq 1 ]'
+mkdir -p "$TMP/fresh" && ln -s "$TMP" "$TMP/fresh/way-out"
+SAID="$(python3 -I -B -c 'import importlib.machinery as m, importlib.util as u, sys
+loader = m.SourceFileLoader("gcd", sys.argv[1]); mod = u.module_from_spec(u.spec_from_loader("gcd", loader)); loader.exec_module(mod)
+print(mod._stays_inside(sys.argv[2], "way-out/x"), mod._stays_inside(sys.argv[2], "deep/er"))' "$HERE/guard-corpus/diff" "$TMP/fresh" 2>&1)"; RC=$?
+check "a replay path that leaves its fresh folder through a link is not replayable" '[ "$SAID" = "False True" ]'
 mkdir "$TMP/bin"
 printf '%s\n' '#!/bin/sh' 'cat >/dev/null' 'echo "[]"' 'exit 7' >"$TMP/bin/gitleaks"
 chmod +x "$TMP/bin/gitleaks"

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, setPriority } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DIFF = join(HERE, 'guard-corpus', 'diff');
 const SCANNER = join(HERE, '..', 'evidence', 'secret-scan.mjs');
 const GUARD = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.sh$/;
-const FLAG_SECRET = /(?:^|\s)(?:-u|--user)[\s=]+["']?[^\s"':]+:[^\s"']+|--(?:password|passwd|token|api-key)[\s=]+["']?[^\s"'-]/;
+const FLAG_SECRET = /(?:^|\s)(?:-u|--user)[\s=]*\$?(?:"[^"]*"|'[^']*'|\\[\s\S]|[^\s"':\\])*(?:"[^"]*:|'[^']*:|:)|--(?:password|passwd|token|api-key)[\s=]+["']?[^\s"'-]/;
 const SCAN_BATCH = 2000;
 const USAGE = `usage:
   guard-replay.mjs build [--repo DIR] [--out DIR] [--days N] [--allowed N] [--claude-dir DIR] [--log FILE]... [--now ISO]
@@ -180,13 +180,7 @@ export function toRow(call, roots, home, expect) {
   return { tool_name: call.tool, tool_input: input, cwd: worktree ? 'worktree' : 'primary', ...(subdir && { subdir }), expect, family: expect === 'deny' ? 'refused' : 'allowed', transform: 'real' };
 }
 
-function writePrivate(path, text) {
-  const fresh = `${path}.${process.pid}.tmp`;
-  rmSync(fresh, { force: true });
-  writeFileSync(fresh, text, { mode: 0o600, flag: 'wx' });
-  chmodSync(fresh, 0o600);
-  renameSync(fresh, path);
-}
+const writePrivate = (path, text) => writeFileSync(path, text, { mode: 0o600, flag: 'wx' });
 const jsonl = (rows) => rows.map((r) => `${JSON.stringify(r)}\n`).join('');
 const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { if (e?.code === 'ENOENT') return null; throw e; } };
 
@@ -247,9 +241,8 @@ function build(opt, env) {
     if (calls.has(id) && !secret.has(id)) add(clean, 'allowed', toRow(calls.get(id), roots, home, 'allow'), calls.get(id).cwd);
   }
 
-  mkdirSync(out, { recursive: true, mode: 0o700 });
-  const summaryPath = join(out, 'summary.json');
-  const earlier = Object.keys(readJson(summaryPath)?.guards ?? {});
+  mkdirSync(dirname(out), { recursive: true, mode: 0o700 });
+  try { mkdirSync(out, { mode: 0o700 }); } catch (e) { if (e?.code !== 'EEXIST') throw e; throw new Usage(`${out} already exists; build writes only a new folder, so remove it or name another with --out`); }
   for (const [name, rows] of guards) writePrivate(join(out, `${name}.jsonl`), jsonl(rows));
   writePrivate(join(out, 'allowed.jsonl'), jsonl(clean));
   const count = (map, test) => [...map.keys()].filter(test).length;
@@ -264,8 +257,7 @@ function build(opt, env) {
     rows_outside_checkouts: outside,
     guards: Object.fromEntries([...guards].map(([name, rows]) => [name, rows.length]).sort((a, b) => b[1] - a[1])),
   };
-  writePrivate(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
-  for (const name of earlier) if (GUARD.test(name) && !guards.has(name)) rmSync(join(out, `${name}.jsonl`), { force: true });
+  writePrivate(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
   console.log(`guard-replay corpus ${window.firstDay} to ${window.lastDay} in ${out}`);
   console.log(`refused calls ${summary.refused_calls}: without transcript ${summary.refused_without_transcript}, left out for secrets ${summary.refused_left_out_secret}`);
   console.log(`allowed sample ${summary.allowed_sample}: left out for secrets ${summary.allowed_left_out_secret}`);
@@ -313,7 +305,7 @@ function weekly(opt, env) {
   console.log(`guard refusals ${firstDay} to ${lastDay}`);
   console.log('guard\trefusals\truns\tper 1000\tceiling\towner\t');
   let over = 0;
-  for (const [guard, c] of [...counts].filter(([, c]) => c.refusals).sort((a, b) => b[1].refusals - a[1].refusals)) {
+  for (const [guard, c] of [...counts].sort((a, b) => b[1].refusals - a[1].refusals)) {
     const { owner, ceiling } = ceilings.get(guard) ?? ceilings.get('*');
     const rate = (c.refusals * 1000) / c.runs;
     if (rate > ceiling) over++;
@@ -325,6 +317,7 @@ function weekly(opt, env) {
 
 const VERDICT_LINES = [
   /^guard-corpus diff: \d+ rows$/,
+  /^ {2}not replayable: \d+$/,
   /^ {2}(?:base-deny\/head-allow \(REGRESSION\)|newly-denied|rc not in \{0,2\}|TIMEOUT RISK \(>= [\d.]+s\)): \d+$/,
   /^ {2}(?:deny|allow)-expected rows: \d+ \([a-z :;\d]+\)$/,
   /^ {4}(?:REGRESSION|NEWLY-DENIED|DENY-MISSED|OVER-DENY|TIMEOUT-RISK|ODD-RC) idx=\d+(?: (?:family|transform|base|head|rb|rh|tb|th)=[A-Za-z0-9.]+)*/,
@@ -394,6 +387,7 @@ function run(opt, env) {
   if (!guards.length) { console.log('no guard changed; nothing to replay'); return 0; }
 
   const lots = mkdtempSync(join(out, 'lots-'));
+  process.on('exit', () => rmSync(lots, { recursive: true, force: true }));
   try { setPriority(19); } catch { console.log('could not lower the priority'); }
   const codes = new Set();
   for (const name of guards) {
@@ -423,7 +417,6 @@ function run(opt, env) {
     console.log(`${name}: exit ${r.status}`);
     codes.add(r.status);
   }
-  rmSync(lots, { recursive: true, force: true });
   if (codes.has(1)) return 1;
   if ([...codes].some((c) => c !== 0 && c !== 3 && c !== 4)) return 2;
   return codes.has(3) || codes.has(4) ? 3 : 0;
@@ -434,7 +427,7 @@ export function main(argv, env = process.env) {
     const opt = parseArgs(argv);
     return { build, run, shapes, weekly }[opt.command](opt, env);
   } catch (e) {
-    console.error(`guard-replay: ${e instanceof Usage ? e.message : String(e.message).split('\n')[0]}`);
+    console.error(`guard-replay: ${e instanceof Usage ? e.message : e instanceof SyntaxError ? 'a file holds text that is not JSON' : String(e.message).split('\n')[0]}`);
     return 2;
   }
 }
