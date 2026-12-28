@@ -3106,6 +3106,12 @@ if grepq "$out" -F 'OK   C128-agent-faults' && grepq "$out" -F 'no agent faults'
 { c128_row $((c128_now - 100)) env; c128_row $((c128_now - 200)) env; c128_row $((c128_now - 300)) credential; c128_row $((c128_now - 90000)) guard-fp; } > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
+{ c128_row "$c128_now" hook-crash; c128_row "$c128_now" hook-timeout; c128_row "$c128_now" env; c128_row $((c128_now - 90000)) hook-timeout; } > "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'hook-crash=1, hook-timeout=1'; then pass "C128 two recent hook failures are counted without warning"; else fail "C128 below threshold -> $out"; fi
+c128_row "$c128_now" hook-crash >> "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'WARN C128-agent-faults' && grepq "$out" -F '3 hook crashes or timeouts' && grepq "$out" -F 'hook-crash=2, hook-timeout=1'; then pass "C128 third recent hook failure warns"; else fail "C128 threshold -> $out"; fi
 c128_row $((c128_now - 90000)) env > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'OK   C128-agent-faults'; then pass "C128 only rows older than 24h -> OK"; else fail "C128 old rows -> $(printf '%s' "$out" | head -4)"; fi
