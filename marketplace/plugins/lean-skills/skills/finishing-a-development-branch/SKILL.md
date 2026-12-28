@@ -74,7 +74,7 @@ persisted `--project-dir` brainstorm session) counts alongside the
 `git status` listing above and stops cleanup until your human partner
 decides (see Step 6).
 
-`git worktree remove` also deletes every ignored file without refusing. List
+Removing a worktree also deletes every ignored file without refusing. List
 them all:
 
 ```bash
