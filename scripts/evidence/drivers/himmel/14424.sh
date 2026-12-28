@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a packet whose real use is a help call, a test suite, an effect missing from the log or a free-word waiver is refused; one that started the feature goes through.
-# verify: feature
+# verify: fix
 # mutate: scripts/cr/real-use.py::faults += command_faults(commands)
 # not-shown: a live judge subagent (https://docs.claude.com/en/docs/claude-code/sub-agents) or a real review panel; the check itself is started, no model is asked
 set -uo pipefail
