@@ -2033,7 +2033,7 @@ unset SUITE_STOP_ON_FAIL
 checkout_guard="${SUITE_CHECKOUT_GUARD:-}"
 unset SUITE_CHECKOUT_GUARD
 _guard_on=0 _guard_wrote=0 _guard_pending=0 _guard_seen=$'\n'
-_gs_suite=() _gs_rel=() _gs_key=() _gs_mf=()
+_gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_red=""
 stopped=0
 stopped_suites=""
 skipped_ran=0
@@ -2964,6 +2964,7 @@ _guard_suite() {
 }
 _guard_hold() {
   _gs_suite+=("$suite") _gs_rel+=("$relpath") _gs_key+=("$suite_key") _gs_mf+=("${mf_rel:-}")
+  [ "$rc" -eq 0 ] && [ "$_attempt" -eq 1 ] || _gs_red="$suite"
 }
 _guard_settle() {
   [ "$_guard_pending" -eq 1 ] || return 0
@@ -2971,6 +2972,10 @@ _guard_settle() {
   local _s="$suite" _r="$relpath" _k="$suite_key" _m="${mf_rel:-}" _a="${suite_alone:-0}" _i _wave _p
   _wave=$(_guard check) || [ $? -eq 1 ] || {
     echo "run-shell-tests.sh: the checkout cannot be read after the suites that ran at once — refusing to run more suites" >&2
+    exit 2
+  }
+  [ -n "$_wave" ] || [ -z "$_gs_red" ] || {
+    echo "run-shell-tests.sh: no write is left to name a writer, and the first result of $_gs_red was red or a second try — refusing to run more suites" >&2
     exit 2
   }
   _guard_put_back "the suites that ran at once"
@@ -2999,7 +3004,7 @@ _guard_settle() {
       exit 2
     }
   done <<< "$_wave"
-  _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=()
+  _gs_suite=() _gs_rel=() _gs_key=() _gs_mf=() _gs_red=""
   suite="$_s" relpath="$_r" suite_key="$_k" mf_rel="$_m" suite_alone="$_a"
 }
 _suite_attempts() {

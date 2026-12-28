@@ -472,7 +472,7 @@ js_clean="" js_wrote=""
 ! guard check >/dev/null || js_clean=1
 wave "$js_jobs"
 if [ -n "$js_clean" ] && ! js_wrote=$(guard check); then
-    guard restore >/dev/null || : >"$own/broken"
+    { guard restore >/dev/null && [ -n "$js_wrote" ]; } || : >"$own/broken"
 fi
 if [ -n "$js_wrote" ] && [ -s "$own/js" ] && [ ! -e "$own/broken" ]; then
     echo "offbox-guest: a test wrote into the checkout, so these tests run again one at a time" >&2
