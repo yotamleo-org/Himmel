@@ -993,7 +993,7 @@ phase_home_made_up() {
 
 check_phase_program() {
     # shellcheck disable=SC2016
-    local t u seg w made seen verb opt prev was shl csh far whole nl=$'\n' sub='$(' tick='`'
+    local t u seg w made seen verb opt prev was shl csh syn chk far whole nl=$'\n' sub='$(' tick='`'
     local name="" re='(^|^.*[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(=|[[:space:]]+in[[:space:]]+)([^[:space:];&|()]*/)?phase-program\.sh([^A-Za-z0-9_.-]|$)'
     case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
     t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
@@ -1021,10 +1021,10 @@ check_phase_program() {
     set -f
     for far in 0 1; do
     while IFS= read -r seg; do
-        made="" seen=0 verb="" opt=0 prev="" shl=0 csh=0
+        made="" seen=0 verb="" opt=0 prev="" shl=0 csh=0 syn=0
         for w in $seg; do
             if [ "$seen" = 1 ]; then verb="$w"; break; fi
-            was="$prev" prev="$w"
+            was="$prev" prev="$w" chk="$syn" syn=0
             if [ -n "$name" ]; then case "$w" in "\$$name"|"\${$name}") w=phase-program.sh ;; esac; fi
             case "$w" in
                 HOME=*)
@@ -1038,12 +1038,12 @@ check_phase_program() {
                 -*c) csh="$shl" opt=0 shl=0; continue ;;
                 *=*|[0-9]*|-|--|+) opt=0; continue ;;
                 +*/*) ;;
-                -n) case "${was##*/}" in bash|sh|zsh|dash|ksh) break ;; esac; opt=1; continue ;;
+                -n) case "${was##*/}" in bash|sh|zsh|dash|ksh) syn=1 ;; esac; opt=1; continue ;;
                 -*|+*) opt=1; continue ;;
             esac
             fold_to "${w##*/}"
             case "$FOLDED" in
-                phase-program.sh) seen=1 ;;
+                phase-program.sh) [ "$chk" = 0 ] || break; seen=1 ;;
                 bash|sh|zsh|dash|ksh) shl=1 ;;
                 source|.|eval|exec|command|env|nohup|setsid|time|sudo|nice|ionice|timeout|stdbuf|xargs|rtk|proxy|bypass|run|then|else|do|if|while|elif|until|chrt|taskset|trap|coproc|builtin|doas|'!'|'{') ;;
                 *) [ "$RAW_FRAGMENT" = 1 ] || [ "$opt" = 1 ] || [ "$far" = 1 ] || break ;;

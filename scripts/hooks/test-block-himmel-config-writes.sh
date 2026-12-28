@@ -186,6 +186,8 @@ bash_case "14266 the switch command, call 8 -> block" block "flock $T/lock bash 
 bash_case "14266 the switch command, call 9 -> block" block "find . -maxdepth 0 -exec bash $PROG off \\;"
 bash_case "14266 the switch command, call 10 -> block" block "bash scripts/quiet-run.sh bash $PROG off"
 bash_case "14266 a syntax check of the program -> allow" allow "bash -n $PROG"
+bash_case "14266 a syntax check taken back, call 1 -> block" block "bash -n +n $PROG off"
+bash_case "14266 a syntax check taken back, call 2 -> block" block "bash -n -i $PROG off"
 bash_case "14266 a message that names the switch -> allow" allow "git commit -m \"note: $PROG off\""
 bash_case "14266 a search for the switch words -> allow" allow "grep -n \"phase-program.sh off\" notes.txt"
 bash_case "14266 adding the program file -> allow" allow "git add $PROG"
