@@ -2055,8 +2055,10 @@ _suite_case_result() {
       }
       previous = line
       sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
-      sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
-      sub(/ [0-9]+ skip(ped)? /, " ", line)
+      if (line ~ /(^| )[0-9]+ (passed|pass|ok) [0-9]+ skip(ped)? /)
+        sub(/ [0-9]+ skip(ped)? /, " ", line)
+      else
+        sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
       if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
           match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
           match(line, /^(results? )?[0-9]+ passed$/)) {
