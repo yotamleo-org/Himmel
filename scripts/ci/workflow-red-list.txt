@@ -12,6 +12,7 @@
 # `# not-listed: <name> -- <why>` (test-workflow-red-workflow.sh refuses one
 # that has neither).
 # not-listed: CI -- main-sweep-red.yml owns main-red
+# not-listed: budget-watch -- it files its own issue and is kept apart from ci-red
 CI (os:macos cadence)
 os-verify
 Docs check
@@ -20,7 +21,6 @@ Release
 timing-daily
 main-tree-checks
 model-nightly
-budget-watch
 CI image
 fork-drift
 ledger-drift
