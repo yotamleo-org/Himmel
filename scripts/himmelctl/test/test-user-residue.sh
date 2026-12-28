@@ -175,4 +175,35 @@ got=$(unwire_gate '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"0"}}')
 [ "$got" = '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"0"}}' ] || fail "i: a value himmel never wires is the user's: $got"
 ok "i: the HUD gate is torn down without a himmel statusLine"
 
+mk="$work/mk"
+mk_shared="$mk/.claude/settings.json"
+mk_local="$mk/.claude/settings.local.json"
+mk_wt_shared="$work/mk-wt/.claude/settings.json"
+mkdir -p "$mk/.claude" || fail "j: cannot create $mk"
+git -C "$mk" init -q || fail "j: git init failed"
+mk_entry='{"extraKnownMarketplaces":{"himmel":{"source":{"source":"github","repo":"example/himmel"}}}}'
+printf '%s\n' "$mk_entry" > "$mk_shared"
+git -C "$mk" add . || fail "j: git add failed"
+git -C "$mk" commit -q -m entry || fail "j: commit failed"
+git clone -q --bare "$mk" "$work/mk.git" || fail "j: bare clone failed"
+git -C "$mk" remote add origin "$work/mk.git" || fail "j: remote add failed"
+git -C "$mk" fetch -q origin || fail "j: fetch failed"
+git -C "$mk" worktree add -q -b mk-wt "$work/mk-wt" || fail "j: worktree add failed"
+printf '%s\n' "$mk_entry" > "$mk_local"
+mk_rows() { list_rows "$(jq -nc --arg r "$repo_root" --arg p "$mk" '{repoRoot: $r, itemIds: [], projectPath: $p}')"; }
+rows=$(mk_rows) || fail "j: list mode failed: $rows"
+got=$(jq -r '.[] | "\(.kind):\(.key):\(.station)=\(.where)"' <<< "$rows" | sort)
+want=$(printf 'marketplace:himmel:true=%s\n' "$mk_shared" "$mk_local" "origin/main:.claude/settings.json" "$mk_wt_shared" | sort)
+[ "$got" = "$want" ] || fail "j: want one marketplace row per file carrying the entry, got: $got"
+ok "j: a project's himmel marketplace entry is listed once per location"
+
+for body in '{"extraKnownMarketplaces":{"other":{"source":{"source":"github","repo":"example/other"}}}}' '{}'; do
+  for f in "$mk_shared" "$mk_local" "$mk_wt_shared"; do printf '%s\n' "$body" > "$f"; done
+  git -C "$mk" commit -q -am changed || fail "k: commit failed"
+  git -C "$mk" push -q origin main || fail "k: push to the fixture remote failed"
+  rows=$(mk_rows) || fail "k: list mode failed: $rows"
+  [ "$(jq length <<< "$rows")" = 0 ] || fail "k: rows for $body: $rows"
+done
+ok "k: another marketplace key, or none, lists nothing"
+
 echo "PASS: test-user-residue.sh"
