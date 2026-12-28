@@ -8,6 +8,7 @@ set -uo pipefail
 KP=HIMMEL
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 unset FB_DELETE FB_SETNUM
+[ "${BASH_SOURCE[0]}" = "$0" ] && RR_PART=a
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
