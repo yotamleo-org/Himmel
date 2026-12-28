@@ -3223,7 +3223,7 @@ _suite_account() {
   if [ "$rc" -eq 0 ] && [[ "$cases" == "skip "* ]]; then
     skip=$((skip + 1))
     printf '[SKIP] %s — ran no case: %s\n' "$suite" "${cases#skip }"
-    manifest_add "skip ${mf_rel:-}"
+    manifest_add "none ${mf_rel:-}"
     rm -f "$log"
     return
   fi

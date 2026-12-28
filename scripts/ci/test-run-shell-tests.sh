@@ -125,7 +125,7 @@ if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 1' && grepq "$out" -x ' FAIL: 14' &&
    grepq "$out" -F "[SKIP] $counts/test-footer.sh — ran no case: jq not on PATH" &&
    grepq "$out" -F "[PASS] $counts/test-some.sh " &&
    grep -qx 'test-some.sh' "$counts/logs/skip-passes.txt" &&
-   grep -q '^skip .*test-away\.sh$' "$counts/manifest" && grep -q '^skip .*test-footer\.sh$' "$counts/manifest" && [ "$skip_rc" = 1 ]; then
+   grep -q '^none .*test-away\.sh$' "$counts/manifest" && grep -q '^none .*test-footer\.sh$' "$counts/manifest" && [ "$skip_rc" = 1 ]; then
   pass "1b: only a partial skip can pass, and a whole skip has no success receipt"
 else
   fail "1b: wrong counts or skip accounting (rc=$rc): $out"

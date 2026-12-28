@@ -145,12 +145,12 @@ while [ "$k" -le "$shards" ]; do
     echo "FAIL: shard$k: want 'shard $k/$shards', found '${got_shard:-no shard line}'"
     bad=1
   fi
-  ws_m=$(sed -n -E -e 's/^ran [^ ]* //p' -e 's/^(skip|unrun|notfound) //p' "$m" | grep -E '[[:space:]]' || true)
+  ws_m=$(sed -n -E -e 's/^ran [^ ]* //p' -e 's/^(none|skip|unrun|notfound) //p' "$m" | grep -E '[[:space:]]' || true)
   if [ -n "$ws_m" ]; then
     while IFS= read -r l; do echo "FAIL: shard$k: suite path contains whitespace ($l)"; done <<< "$ws_m"
     bad=1
   fi
-  bodies="${bodies}$(grep -E '^(ran|skip|unrun|notfound) ' "$m" | sed "s/^/$k /")"$'\n'
+  bodies="${bodies}$(grep -E '^(ran|none|skip|unrun|notfound) ' "$m" | sed "s/^/$k /")"$'\n'
   k=$((k + 1))
 done
 
@@ -173,6 +173,7 @@ acct=$( { grep '^suite ' "$selection" | sed 's/^suite /sel /'
   $1 == "quar"  { quar[$2] = 1; next }
   NF < 3 { next }
   $2 == "ran"      { runs[$4]++; if ($3 == "0") nran++; else if ($4 in quar) printf "NOTE: %s ran on shard%s with rc %s, quarantined in suite-tiers.tsv (uncovered)\n", $4, $1, $3; else printf "FAIL: %s ran on shard%s with rc %s\n", $4, $1, $3; next }
+  $2 == "none"     { runs[$3]++; printf "NOTE: %s started on shard%s but ran no case (uncovered)\n", $3, $1; next }
   $2 == "unrun"    { printf "FAIL: %s was assigned to shard%s but left unrun\n", $3, $1; next }
   $2 == "skip"     { skipped[$3] = 1; next }
   $2 == "notfound" { missing[$3] = 1; next }
