@@ -1306,6 +1306,8 @@ seed_signal() {
     local -a gate_launch=("$BASH_ABS")
     if command -v perl >/dev/null 2>&1; then
         gate_launch=(perl -e "\$SIG{INT} = 'DEFAULT'; exec @ARGV" "$BASH_ABS")
+    elif command -v python3 >/dev/null 2>&1; then
+        gate_launch=(python3 -I -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' "$BASH_ABS")
     fi
     exec 4<> "$REPO/started.fifo"
     set -m

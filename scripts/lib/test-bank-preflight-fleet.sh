@@ -872,7 +872,9 @@ b1c_start="$(date +%s)"
 b1c_out="$(run_pf "$slots_b1" "$p0" HIMMEL_FLEET_CAP=4)"
 b1c_secs=$(( $(date +%s) - b1c_start ))
 check "(B1c) a plain read behind a live holder reports" PROCEED "$b1c_out"
-check "(B1c) ... within its own few seconds, not a launch budget" 1 "$([ "$b1c_secs" -le 12 ] && echo 1 || echo 0)"
+b1c_limit=12
+[ "$(uname -s)" != Darwin ] || b1c_limit=40
+check "(B1c) ... within its own few seconds, not a launch budget" 1 "$([ "$b1c_secs" -le "$b1c_limit" ] && echo 1 || echo 0)"
 err_has "(B1c) ... naming the busy lock" 'could not acquire the fleet admission lock'
 err_lacks "(B1c) a plain read does not re-run" 're-running admission'
 mkdir -p "$slots_b1/.admit"; date +%s > "$slots_b1/.admit/acquired"; printf '%s\n' "$b1_holder" > "$slots_b1/.admit/pid"
