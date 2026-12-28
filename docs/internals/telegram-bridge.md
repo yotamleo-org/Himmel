@@ -216,6 +216,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The cache-health scheduled worker reported a failure. |
 | `cadence:qmd-quality` | monitor | `scripts/eval/qmd-quality/qmd-quality-cadence.sh` | The qmd-quality scheduled worker reported a failure. |
 | `cadence:ledger-drift` | monitor | `scripts/handover/chief-kit/ci-cadence.sh` | The ledger-drift scheduled worker reported a failure. |
+| `cadence:daily-suites` | monitor | `scripts/ci/daily-suites.sh` | A suite of the daily run is red or gave no result. |
+| `cadence:daily-suites-missed` | monitor | `scripts/ci/daily-suites.sh` | A day passed without a result for a suite of the daily run. |
 | `cadence:station-pulse` | monitor | `scripts/observability/station-state-pulse.sh` | The station state pulse reported a failure. |
 | `cadence:state-ledger` | monitor | `scripts/state/state-ledger.sh` | The hourly state database backup or export reported a failure. |
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |
@@ -290,8 +292,8 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 
 | Group | Chat | Kinds |
 |---|---|---|
-| `dm` | the chat the line was addressed to | `chief-reply` |
-| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `config-audit`, `chief-status`, `afk-grant-expired` |
+| `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
+| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired` |
 | `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |

@@ -72,7 +72,7 @@ boat_cli() {
 account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
 need_cli() { [ -n "$BOAT_BIN" ] && [ -x "$BOAT_BIN" ] || die 2 "no boat CLI on PATH"; }
 
-MALFORMED="the pool state is malformed; nothing is started or dispatched until drain clears it"
+MALFORMED="cannot read or update the pool state"
 DEST=/home/user/himmel-wt # env-literal-ok: the home of the user inside a boat sandbox, not a station path
 PAYLOAD_DEST=/home/user/himmel-payload # env-literal-ok: as above
 STATE_OK='type == "object" and .version == 1 and (.sandboxes | type) == "array" and (.starts | type) == "array"
@@ -89,15 +89,24 @@ STATE_OK='type == "object" and .version == 1 and (.sandboxes | type) == "array" 
 state_read() {
     local f="$POOL/pool.json" s
     if [ ! -e "$f" ]; then printf '%s\n' '{"version":1,"sandboxes":[],"starts":[]}'; return 0; fi
-    s="$(jq -cse "select(length == 1) | .[0] | select($STATE_OK)" "$f" 2>/dev/null)" && [ -n "$s" ] || return 2
+    s="$(jq -cse "select(length == 1) | .[0] | select($STATE_OK)" "$f" 2>/dev/null)" && [ -n "$s" ] || {
+        case $? in
+            4|5) log "the pool state is malformed; nothing is started or dispatched until drain clears it" ;;
+        esac
+        return 2
+    }
     printf '%s\n' "$s"
 }
 tx_body() {
-    local prog="$1" s r
+    local prog="$1" s r next
     shift
     s="$(state_read)" || return 2
     r="$(jq -cn --argjson s "$s" "$@" "\$s | $prog")" || return 2
-    jq -ce ".state | select($STATE_OK)" <<<"$r" | atomic_write "$POOL/pool.json" || return 2
+    next="$(jq -ce ".state | select($STATE_OK)" <<<"$r")" && [ -n "$next" ] || {
+        log "update refused; pool state unchanged"
+        return 2
+    }
+    atomic_write "$POOL/pool.json" <<<"$next" || return 2
     jq -c .out <<<"$r"
 }
 tx() { with_lock "$POOL/lock" tx_body "$@"; }
@@ -147,22 +156,26 @@ may_use() {
 }
 
 admit_start() {
-    local limits units reason fits
+    local limits units reason fits wallet
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
     units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
         '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
-    reason="$(jq -rn --argjson l "$limits" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) '
+    wallet="$(boat_wallet_record "$PLAN")"
+    reason="$(jq -rn --argjson l "$limits" --argjson wallet "$wallet" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) "$BOAT_WALLET_JQ"'
         def num: type == "number";
         [   (if $l.canStart == true and ($l | has("teamId") | not) then empty else "account-cannot-start" end),
             (if $fits == "" then empty else $fits end),
-            (if $l.keepGoing.mode == "fail" then empty else "extra-starts-not-fail" end),
-            (if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
+            (if $wallet != null then wallet_refusal($l; $wallet; true) else
+                (if $l.keepGoing.mode == "fail" then empty else "extra-starts-not-fail" end),
+                (if $l.nextStartDollars == 0 then empty else "next-start-paid" end)
+             end),
             (if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num)
                 then (if $l.activeSandboxes < $l.maxActiveSandboxes then empty else "active-cap" end) else "missing-counter" end),
             (("minute", "hour", "day") as $k | $l.starts[$k] as $w
-                | if ($w.limit | num) and ($w.used | num)
-                    then (if $w.used + 1 <= ($w.limit * 0.8 | floor) then empty else "remote-window-" + $k end) else "missing-counter" end),
+                | start_limit($l; $k; $wallet) as $limit
+                | if ($limit | num) and ($w.used | num)
+                    then (if $w.used + 1 <= ($limit * 0.8 | floor) then empty else "remote-window-" + $k end) else "missing-counter" end),
             ((if $plan == "trial"
                 then (if ($l.trialComputeUsedSeconds | num) and ($l.trialComputeCapSeconds | num)
                     then ($l.trialComputeCapSeconds - $l.trialComputeUsedSeconds) / 3600 else null end)

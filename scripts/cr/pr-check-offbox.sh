@@ -262,9 +262,19 @@ judge_js() {
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
+        function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
+        BEGIN {
+            # Match the Node build command in impacted-suites.sh.
+            if (index(own, "/marketplace/plugins/luna-mcp/tests/") == 1 && own ~ /[.]test[.]ts$/) {
+                built = own
+                sub("/tests/", "/dist/tests/", built)
+                sub(/[.]ts$/, ".js", built)
+            }
+        }
+        { gsub(/\033\[[0-9;]*m/, "") }
         /^(ℹ|#) fail [1-9]/ || /^ *[1-9][0-9]* fail$/ || (/^ *Tests +/ && /[1-9][0-9]* failed/) { failed = 1 }
         /^(ℹ|#) skipped [1-9]/ || /^ *[1-9][0-9]* skip$/ || (/^ *Tests +/ && /[1-9][0-9]* skipped/) { skipped = 1 }
-        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && substr($0, length($0) - length(own) + 1) == own { ended++ }
+        sign == "node" && index($0, "OFFBOX-NODE ended ") == 1 && (ends(own) || ends(built)) { ended++ }
         sign == "bun" && /^Ran [1-9][0-9]* tests? across 1 file[.]/ { ended++ }
         sign == "vitest" && /^ *Tests +/ && /[1-9][0-9]* passed/ {
             sum = 0
@@ -304,6 +314,35 @@ judge_other() {
     else row "$2" pass 0 - ""
     fi
 }
+replay_answer() {
+    local file
+    jq -e '(.replay | type) == "object" and (.replay.answer | type) == "string" and (.replay.error | type) == "string" and (.replay.files | type) == "object" and all(.replay.files[]; type == "string")' "$answer" >/dev/null 2>&1 ||
+        { why="the replay sent no result"; return 1; }
+    jq -j .replay.answer "$answer" | unpack && cp "$tmp/raw" "$tmp/replay.json" || { why="the answer of the replay is not readable"; return 1; }
+    [ -s "$tmp/replay.json" ] || { why="the replay has no answer: $(jq -r .replay.error "$answer" | plain)"; return 1; }
+    jq -e --arg head "$(sent_value commit)" --arg base "$(sent_value base)" '.v == 1 and .head == $head and .base == $base and (.models | type) == "array" and (.models | length) > 0 and
+        all(.models[]; (.id | type) == "string" and (.id | test("^[A-Za-z0-9][A-Za-z0-9._-]*$")) and (.verdict | type) == "string")' "$tmp/replay.json" >/dev/null 2>&1 ||
+        { why="the answer of the replay is malformed or for another version"; return 1; }
+    jq -e --slurpfile said "$tmp/replay.json" '[$said[0].models[].id] as $ids | all(.replay.files | keys[];
+        (contains("\n") | not) and test("^[A-Za-z0-9][A-Za-z0-9._-]*/(bundle[.]json|[0-9]+-[A-Za-z0-9._-]+)$") and (split("/")[0] | IN($ids[])))' "$answer" >/dev/null 2>&1 ||
+        { why="the answer of the replay names a file outside its folder"; return 1; }
+    mkdir "$to/replay" || { why="cannot write the answer of the replay"; return 1; }
+    jq -r '.replay.files | keys[]' "$answer" >"$tmp/replay.names" || { why="cannot read the files of the replay"; return 1; }
+    while IFS= read -r file; do
+        mkdir -p "$to/replay/${file%/*}" && jq -j --arg f "$file" '.replay.files[$f]' "$answer" | unpack && atomic_write "$to/replay/$file" <"$tmp/raw" ||
+            { why="a file of the replay is not readable"; return 1; }
+    done <"$tmp/replay.names"
+    jq -c --arg anchor "${anchor:-}" '.anchor = $anchor' "$tmp/replay.json" >"$tmp/replay.stamped" &&
+        atomic_write "$to/replay.json" <"$tmp/replay.stamped" || { why="cannot write the answer of the replay"; return 1; }
+}
+judge_replay() {
+    local why=""
+    if replay_answer; then row "$1" pass 0 - ""
+    else
+        rm -rf "${to:?}/replay" "${to:?}/replay.json"
+        row "$1" red 125 - "$why"
+    fi
+}
 judge_answer() {
     local kind name sign moved=""
     to=$1
@@ -320,6 +359,7 @@ judge_answer() {
             case "$kind" in
                 js) judge_js "$name" "$sign" ;;
                 fast | commands) judge_other "$kind" "$name" ;;
+                replay) judge_replay "$name" ;;
             esac
         done <"$sent/jobs"
     } | awk -F '\t' -v OFS='\t' -v moved="$moved" 'moved != "" { $2 = "red"; $3 = 125; $5 = moved } { print }' >"$to/verdicts" || { why="cannot judge the result"; return 1; }
@@ -359,7 +399,8 @@ if [ "$mode" = batch ]; then
     [ -s "$tmp/list" ] || refuse "no suite may leave the station for this head"
 else
     cut -f 2 "$jobs_file" >"$tmp/list" || refuse "cannot read the jobs"
-    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^(shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    [ -s "$jobs_file" ] && [ -z "$(tail -c 1 "$jobs_file")" ] && ! grep -qvE $'^((shell|js|fast|commands)\t[A-Za-z0-9._/@+-]+|replay\tmodel-replay)$' "$jobs_file" && [ -z "$(sort "$jobs_file" | uniq -d)" ] || refuse "the jobs are malformed"
+    ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 
 declare -F recorded_session >/dev/null || refuse "cannot check for recorded sessions"
@@ -473,9 +514,28 @@ sign_of() {
         *) echo node ;;
     esac
 }
+replay_pins() {
+    local tlc
+    tlc=$(jq -r '.tlc.version + " " + .tlc.sha256' "$HIMMEL_REPO/scripts/qa/model-registry.json") || return 1
+    printf '%s\t%s\t%s\t%s\n' \
+        java 21.0.13.1 "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz" 18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0 \
+        tlc "${tlc% *}" "https://github.com/tlaplus/tlaplus/releases/download/v${tlc% *}/tla2tools.jar" "${tlc#* }"
+}
+replay_why=""
+replay_files() {
+    local file said
+    said=$(node "$HIMMEL_REPO/scripts/qa/qa-model-replay.mjs" inputs --base "$base" --head "$head" --out "$tmp/models" 2>&1 </dev/null) ||
+        { replay_why=$(printf '%s' "$said" | sed -n '$s/^qa-model-replay[.]mjs: //;$p' | plain); return 1; }
+    find "$tmp/models" -type f -print0 >"$tmp/models.list" || { replay_why="the model files cannot be listed"; return 1; }
+    while IFS= read -r -d '' file; do
+        said=$(bash "$HIMMEL_REPO/scripts/handover/chief-kit/bucket-gitleaks.sh" --config "$HIMMEL_REPO/.gitleaks.toml" "$file" </dev/null) ||
+            { replay_why=$(printf '%s: %s' "${file#"$tmp/models/"}" "$said" | plain); return 1; }
+    done <"$tmp/models.list"
+    tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
+}
 write_payload() {
-    local kind name
-    more_pins >>"$tmp/payload/pins" && [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 6 ] || refuse "cannot read the tool pins"
+    local kind name pins=6
+    more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
         [ "$kind" != shell ] || ! grep -qxF -- "$name" "$tmp/tier-daily" || kind=daily
@@ -490,6 +550,16 @@ write_payload() {
         awk '$1 == "" || $1 ~ /^#/ { next } $1 !~ /^[A-Za-z0-9._*\/-]*\/[A-Za-z0-9._*-]+[.]sh$/ { exit 1 } { print $1 }' "$tmp/deny" >"$tmp/payload/deny" ||
             refuse "the list of SUITE_PARALLEL_DENY holds something other than paths of suites"
     fi
+    if grep -q $'^replay\t' "$tmp/payload/jobs"; then
+        if replay_files; then
+            replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
+            pins=8
+        else
+            awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
+            [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"
+        fi
+    fi
+    [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = "$pins" ] || refuse "cannot read the tool pins"
     mkdir "$out/sent" && cp "$tmp/payload/jobs" "$out/sent/jobs" || refuse "cannot write the result"
     sent="$out/sent"
 }
@@ -522,7 +592,7 @@ take_answer() {
     answer_counts
 }
 ask() {
-    local until=$2 secs=4200 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
+    local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
     local -a pool
     place=$1 why=""
     if [ "$place" = boat ]; then
@@ -532,8 +602,9 @@ ask() {
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
+    [ ! -f "$tmp/payload/models.tar" ] || budget=1980
     nonce=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n') && [ "${#nonce}" = 32 ] &&
-        printf '%s=%s\n' nonce "$nonce" head "$head" tree "$tree" base "$base" commit "$commit" place "$place" jobs "$jobs" js_jobs "$js_jobs" limit "$((secs - 200))" budget 3000 >"$tmp/payload/meta" &&
+        printf '%s=%s\n' nonce "$nonce" head "$head" tree "$tree" base "$base" commit "$commit" place "$place" jobs "$jobs" js_jobs "$js_jobs" limit "$((secs - 200))" budget "$budget" >"$tmp/payload/meta" &&
         printf '%s' "$caps" >>"$tmp/payload/meta" && cp "$tmp/payload/meta" "$sent/meta" || refuse "cannot write the payload"
     while :; do
         : >"$tmp/stdout" && : >"$tmp/stderr" || refuse "cannot write the output"
@@ -585,7 +656,8 @@ if [ "$mode" = all ]; then
     done
     [ -n "$place" ] || refuse "no result from a test machine ($told${no_boat:+${told:+; }boat: $no_boat})"
     refusal=75
-    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
+    printf '%s\n' "$place" >"$out/place" && judge_answer "$out" && { [ -z "$replay_why" ] || row model-replay red 125 - "$replay_why" >>"$out/verdicts"; } &&
+        cp "$out/verdicts" "$tmp/verdicts" || refuse "${why:-cannot write the verdicts}"
     reason=finished
     exit 0
 fi
