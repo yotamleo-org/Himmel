@@ -458,6 +458,16 @@ if [ "$rc_l" -ne 0 ] && grep -q "STILL WIRED.*relocated" <<<"$out_l" && has_key 
 else
     bad "a linked wired home was passed over (rc=$rc_l out=$out_l)"
 fi
+rm -f "$NL/t3/userdata/providers/antigravity/relocated"
+mkdir -p "$NL/broken/config"
+printf 'not json\n' > "$NL/broken/config/hooks.json"
+ln -s "$NL/broken" "$NL/t3/userdata/providers/antigravity/unreadable"
+out_u="$(HOME="$NL/home" T3CODE_HOME="$NL/t3" HIMMEL_CONFIG_DIR="$NL/fresh" bash "$INSTALLER" --disable-global 2>&1)"; rc_u=$?
+if [ "$rc_u" -ne 0 ] && grep -q "cannot read .*unreadable/config/hooks.json" <<<"$out_u"; then
+    ok "a linked home whose hooks file cannot be read is named and the opt-out does not report success"
+else
+    bad "a linked unreadable home was passed over (rc=$rc_u out=$out_u)"
+fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

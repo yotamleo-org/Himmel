@@ -252,8 +252,14 @@ if [ "$DISABLE" -eq 1 ]; then
             [ -d "$hdir" ] || continue
             ! is_profile_home "$hdir" || continue
             if [ -L "$AGY_PROVIDERS_DIR" ] || [ -L "$hdir" ]; then
+                [ -f "$hdir/config/hooks.json" ] || continue
+                if ! jq -e 'type == "object"' "$hdir/config/hooks.json" >/dev/null 2>&1; then
+                    printf 'install-antigravity-backstop: cannot read %s (reached through a link); its %s key may still be there\n' "$hdir/config/hooks.json" "$BACKSTOP_KEY" >&2
+                    rc=1
+                    continue
+                fi
                 has_backstop "$hdir/config/hooks.json" || continue
-                printf 'STILL WIRED : %s (reached through a link, not touched); remove its %s key by hand\n' "$hdir/config/hooks.json" "$BACKSTOP_KEY"
+                printf 'STILL WIRED : %s (reached through a link, not touched); remove the link, or remove the %s key by hand unless this is a Himmel profile home, which needs it\n' "$hdir/config/hooks.json" "$BACKSTOP_KEY"
                 rc=1
                 continue
             fi
