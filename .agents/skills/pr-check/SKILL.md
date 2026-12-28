@@ -1,11 +1,11 @@
 ---
 name: pr-check
-description: Panel-only CR gate for Codex — run the critic panel, clear the review marker when clean. /pr-check.
+description: Panel-only CR gate for Codex and Antigravity — run the critic panel, clear the review marker when clean. /pr-check.
 ---
 
-# pr-check (Codex panel-only subset)
+# pr-check (Codex and Antigravity panel-only subset)
 
-This is the Codex subset of himmel's `/pr-check`: the cross-model **shell critic
+This is the Codex and Antigravity subset of himmel's `/pr-check`: the cross-model **shell critic
 panel** plus CR-marker handling. It does not dispatch the Claude
 `pr-review-toolkit` reviewer agents, and there is no separate adjudication
 pass: step 4 records a verdict for every finding. (Codex native `/review`

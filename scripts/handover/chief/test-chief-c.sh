@@ -624,7 +624,7 @@ cfg11266="$tmp/cfg11266"; mkdir -p "$cfg11266/projects/p"
     printf '{"type":"assistant","timestamp":"2026-01-01T02:00:00Z","message":{"id":"m5","usage":{"input_tokens":10,"cache_read_input_tokens":299990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"handing over"}]}}\n'
 } > "$cfg11266/projects/p/$sid11266.jsonl"
 mkdir -p "$HIMMELCTL_CACHE_DIR/launch-logs"
-printf 'headed-arm: role=chief session=DEMO-nextleg-%sA-chief context=standard source=explicit autocompact=0 launched=x lane=native\n' "$today" > "$HIMMELCTL_CACHE_DIR/launch-logs/DEMO-nextleg-${today}A-chief.log"
+printf 'headed-arm: role=chief session=DEMO-nextleg-%sA-chief context=standard source=explicit autocompact=200000 launched=x lane=native\n' "$today" > "$HIMMELCTL_CACHE_DIR/launch-logs/DEMO-nextleg-${today}A-chief.log"
 rc11266=0
 CLAUDE_CONFIG_DIR="$cfg11266" CLAUDE_CODE_SESSION_ID="$sid11266" chief next --bucket load11266 --doc "$A11266" --reason operator-asked >/dev/null 2>"$tmp/11266.err" || rc11266=$?
 check "11266 next with a fixture transcript exits 0" "$rc11266" "0"
@@ -647,6 +647,13 @@ CLAUDE_CONFIG_DIR="$cfg11266" CLAUDE_CODE_SESSION_ID="$sid11266" chief next --bu
 check "11266 a second next for the same shift is refused" "$rc11266b" "1"
 check "11266 a refused second next for the same shift appends no second row" "$(wc -l < "$L11266" 2>/dev/null | tr -d ' ')" "1"
 HANDOVER_DIR="$root" bash "$QL" release "$A11266" "$tok11266" >/dev/null 2>&1
+
+toka11266="$(token_of "$(chief new --bucket loadauto11266)")"
+Aa11266="$root/tester/loadauto11266/DEMO-nextleg-${today}A-chief.md"
+printf 'headed-arm: role=chief session=DEMO-nextleg-%sA-chief context=standard source=explicit autocompact=auto launched=x lane=native\n' "$today" >> "$HIMMELCTL_CACHE_DIR/launch-logs/DEMO-nextleg-${today}A-chief.log"
+chief next --bucket loadauto11266 --doc "$Aa11266" >/dev/null 2>&1
+check "11266 a standard launch at the provider's point records its window" "$(jq -r '.ctx_window' "$root/tester/loadauto11266/chief-load.jsonl" 2>/dev/null)" "400000"
+HANDOVER_DIR="$root" bash "$QL" release "$Aa11266" "$toka11266" >/dev/null 2>&1
 
 tokf11266="$(token_of "$(chief new --bucket loadfail11266)")"
 Af11266="$root/tester/loadfail11266/DEMO-nextleg-${today}A-chief.md"
@@ -688,14 +695,14 @@ if [ -n "${FM10728_PAUSE:-}" ] && [ "$1" = remove ] && [ "$2" = "$FM10728_PAUSE_
 fi
 bash "$0.real" "$@"; rc=$?
 [ -z "${FM10728_LOG:-}" ] || state after "$1" "$2"
-if [ -n "${FM10728_NEWER:-}" ] && [ "$1" = remove ]; then bash "$0.real" add "$2" "$FM10728_NEWER" --lane native --arm 400k >/dev/null 2>&1; fi
+if [ -n "${FM10728_NEWER:-}" ] && [ "$1" = remove ]; then bash "$0.real" add "$2" "$FM10728_NEWER" --lane native --notice failed >/dev/null 2>&1; fi
 exit "$rc"
 STUB
 mk10877 mv10728
 B10728="$root/tester/mv10728dst/DEMO-nextleg-${today}B-chief.md"
 late10728="$W10877/DEMO-30-N30-late.md"
 printf '%s\n' '# worker' '## Results' > "$late10728"
-printf '#!/usr/bin/env bash\nbash "%s" add "%s" "%s" --lane native --pending >/dev/null 2>&1\nbash "%s" add "%s" "%s" --lane unknown --arm 200k >/dev/null 2>&1\necho "== STUB action-zero"\n' \
+printf '#!/usr/bin/env bash\nbash "%s" add "%s" "%s" --lane native --pending >/dev/null 2>&1\nbash "%s" add "%s" "%s" --lane unknown --notice sent >/dev/null 2>&1\necho "== STUB action-zero"\n' \
     "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" "${A10877%.md}.fleet.json" "$late10728" \
     "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" "${A10877%.md}.fleet.json" "$W10877/DEMO-1-N1-worker.md" > "$tmp/az10728.sh"
 rc10728=0
@@ -707,7 +714,7 @@ check "10728 the outgoing manifest lists no carried worker, and keeps the row th
 check "10728 the outgoing rows are removed while the successor's manifest does not exist yet" \
     "$(grep -m 1 "^before remove ${A10877%.md}.fleet.json " "$tmp/fm10728.log" 2>/dev/null | grep -c ' succ=no ')" "1"
 check "10728 no recorded instant holds a worker in both manifests" "$(grep -vc ' both=0$' "$tmp/fm10728.log" 2>/dev/null)" "0"
-check "10728 a row updated while next runs is published as updated" "$(jq -r '.workers[] | select(.label == "N1") | .arm' "${B10728%.md}.fleet.json" 2>/dev/null)" "200k"
+check "10728 a row updated while next runs is published as updated" "$(jq -r '.workers[] | select(.label == "N1") | .t3_notice' "${B10728%.md}.fleet.json" 2>/dev/null)" "sent"
 rel10877
 mk10877 again10728
 G10728="$root/tester/again10728dst/DEMO-nextleg-${today}B-chief.md"
@@ -746,7 +753,7 @@ rel10877
 mk10877 newer10728
 mkdir -p "$root/tester/newer10728dst/DEMO-nextleg-${today}B-chief.fleet.json"
 FM10728_NEWER="$W10877/DEMO-1-N1-worker.md" chief next --bucket newer10728dst --doc "$A10877" >/dev/null 2>"$tmp/newer10728.err"
-check "10728 a restore keeps a row written since the removal" "$(jq -r '[.workers[] | select(.label == "N1") | .arm // "-"] | join(",")' "${A10877%.md}.fleet.json")" "400k"
+check "10728 a restore keeps a row written since the removal" "$(jq -r '[.workers[] | select(.label == "N1") | .t3_notice // "-"] | join(",")' "${A10877%.md}.fleet.json")" "failed"
 check "10728 a restore still puts the other rows back" "$(jq -r '[.workers[].label] | sort | join(",")' "${A10877%.md}.fleet.json")" "N1,N2,N3,N4,N5,N9"
 rel10877
 mk10877 twice10728

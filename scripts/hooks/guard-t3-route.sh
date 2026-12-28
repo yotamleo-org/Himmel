@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # guard-t3-route.sh — PreToolUse hook: T3 launch route check (worktree ceiling only on Agent/spawn_agent).
-# A launch off its route or incomplete needs a REASON: line; KEEP, provider feasibility and the ceiling never lift.
+# A launch off its route or incomplete needs a REASON: line; KEEP, provider feasibility, the ceiling and a worktree in use never lift.
 # Bypass: ROUTE_GUARD_OK=1 in the launching shell. Exit codes: 0 allow; 2 deny.
 set -uo pipefail
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-t3-route.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
@@ -115,11 +115,69 @@ worktree_ceiling_denial() {
     emit_deny_and_exit
 }
 
+run_bounded() {
+    local limit="$1" outf errf pid dog
+    shift
+    bounded_out=""; bounded_err=""; bounded_rc=1
+    outf=$(mktemp -t guard-t3-route.XXXXXX) || return 1
+    errf=$(mktemp -t guard-t3-route.XXXXXX) || { rm -f "$outf"; return 1; }
+    "$@" <&0 >"$outf" 2>"$errf" &
+    pid=$!
+    ( i=0; while [ "$i" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung child
+    dog=$!
+    wait "$pid" 2>/dev/null; bounded_rc=$?
+    kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"  # swallow-ok: an unreadable answer is read as no answer
+    return 0
+}
+
+handover_dir() {
+    (
+        cd "$repo" || exit 1
+        # shellcheck source=scripts/lib/load-dotenv.sh
+        [ -n "${HANDOVER_DIR:-}" ] || { . "$repo/scripts/lib/load-dotenv.sh" && load_dotenv HANDOVER_DIR; }
+        # shellcheck source=scripts/lib/handover-path.sh
+        . "$repo/scripts/lib/handover-path.sh" && handover_root
+    ) 2>/dev/null
+}
+
+worktree_note=""
+worktree_in_use_denial() {
+    local wt_path="" db root msg
+    [ "${tool##*__}" = t3_thread_launch ] || return 0
+    wt_path=$(printf '%s' "$input" | jq -r '.tool_input | objects | .workspaceStrategy | objects | select(.type == "existing_worktree") | .worktreePath | strings')
+    [ -n "$wt_path" ] || return 0
+    db="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/statev2.sqlite"
+    msg="worktree check: python3 is missing; install it"
+    if command -v python3 >/dev/null 2>&1; then
+        root=$(handover_dir) || root=""
+        run_bounded 50 python3 -I "$repo/scripts/lib/t3-start-check.py" worktree --db "$db" --worktree "$wt_path" \
+            --session "$session_id" --handover-root "$root" \
+            < <(printf '%s' "$input" | jq -r '.tool_input | objects | .message | strings')
+        case "$bounded_rc:$bounded_out" in
+            0:*) worktree_note=$bounded_out; return 0 ;;
+            1:?*)
+                denials="- $bounded_out"$'\n'
+                over='Neither a REASON line nor ROUTE_GUARD_OK lifts this.'
+                record_launch refused "${tool_use_id:-none}:1" "" "" "" "" "" worktree-in-use
+                flush_launches
+                emit_deny_and_exit
+                ;;
+            3:?*) msg=$bounded_out ;;
+            124:* | 137:* | 143:*) msg="worktree check: no answer within 5 s" ;;
+            *) msg="worktree check: scripts/lib/t3-start-check.py gives no answer; restore it in this checkout" ;;
+        esac
+    fi
+    warn "$msg; allowed"
+    record_launch unchecked "${tool_use_id:-none}:1" "" "" "" "" "" worktree-in-use-unchecked
+}
+
 if [ "$native_subagent" = 1 ]; then
     worktree_ceiling_denial
     exit 0
 fi
 worktree_ceiling_denial
+worktree_in_use_denial
 
 drivers='{}'
 if [ -f "$t3_settings" ] && [ -r "$t3_settings" ] && [ ! -L "$t3_settings" ]; then
@@ -224,22 +282,6 @@ kind_known() {
     case "$rc:$bounded_err" in 1:"route: no row for "*) return 1 ;; esac
     case "$rc" in 124 | 137 | 143) return 3 ;; esac
     return 2
-}
-
-run_bounded() {
-    local limit="$1" outf errf pid dog
-    shift
-    bounded_out=""; bounded_err=""; bounded_rc=1
-    outf=$(mktemp -t guard-t3-route.XXXXXX) || return 1
-    errf=$(mktemp -t guard-t3-route.XXXXXX) || { rm -f "$outf"; return 1; }
-    "$@" <&0 >"$outf" 2>"$errf" &
-    pid=$!
-    ( i=0; while [ "$i" -lt "$limit" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung child
-    dog=$!
-    wait "$pid" 2>/dev/null; bounded_rc=$?
-    kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
-    bounded_out=$(cat "$outf" 2>/dev/null); bounded_err=$(cat "$errf" 2>/dev/null); rm -f "$outf" "$errf"  # swallow-ok: an unreadable answer is read as no answer
-    return 0
 }
 
 run_router() {
@@ -536,5 +578,6 @@ $launches
 EOF
 
 flush_launches
-[ -n "$denials" ] || exit 0
-emit_deny_and_exit
+[ -z "$denials" ] || emit_deny_and_exit
+[ -z "$worktree_note" ] || jq -nc --arg note "$worktree_note" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $note}}'
+exit 0

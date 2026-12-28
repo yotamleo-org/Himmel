@@ -107,7 +107,7 @@ EOF
 }
 write_t3_settings
 
-unset HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER CHIEF_CTL_ROLE_OK T3_THREAD_TOOLS_OK T3M_DB HIMMEL_HOOK_INTEGRITY_BYPASS_OK CP_STATE_DIR HIMMEL_CP_TOKEN_FILE
+unset HIMMEL_MAINTAINER_ACTION HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_SIGNER CHIEF_CTL_ROLE_OK T3CODE_THREAD_ID T3_THREAD_TOOLS_OK T3M_DB HIMMEL_HOOK_INTEGRITY_BYPASS_OK CP_STATE_DIR HIMMEL_CP_TOKEN_FILE
 DB="$T3CODE_HOME/userdata/statev2.sqlite"
 cat > "$TMP/mkdb.py" <<'EOF'
 import json, sqlite3, sys
@@ -1571,6 +1571,35 @@ run "T-L1b: with the lib unreadable a non-T3 MCP call exits 0" 0 - '{"tool_name"
 run "T-L1c: with the lib unreadable a direct allowed T3 call keeps its verdict" 0 - "$(tc t3_thread_read '{"threadId":"T-maint"}')"
 run "T-L1c: with the lib unreadable a direct pull_request_merge keeps its t3-pr-route refusal" 2 't3-pr-route' "$(tc pull_request_merge '{"pullRequestUrl":"https://x/pull/1"}')"
 HOOK="$HOOK_REAL"
+
+cat > "$TMP/lineage.py" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT)")
+for t, rel, parent in (("child", "subagent", "T-parent"), ("fork", "fork", "T-parent"), ("top", None, None)):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?)", (t, "i", json.dumps({"lineage": {"relationshipToParent": rel, "parentThreadId": parent}})))
+con.commit()
+PY
+python3 -I "$TMP/lineage.py" "$TMP/lineage.sqlite" || { echo "FAIL: lineage fixture DB"; FAIL=$((FAIL+1)); }
+SEC='"label":"l","reason":"r"'
+SLOG="$TMP/secret-rows.jsonl"
+secret() {     local name="$1" want="$2" g="$3" tool="$4" in="$5" tid="$6"; shift 6
+    run "$name" "$want" "$g" '{"tool_name":"'"$tool"'","tool_input":'"$in"'}' T3M_DB="$TMP/lineage.sqlite" T3CODE_THREAD_ID="$tid" HIMMEL_GUARD_REFUSALS_LOG="$SLOG" "$@"
+}
+for p in "$T" "$C" "$D"; do
+    secret "SEC: ${p}request_secret in a child: refused, naming the parent" 2 'parent thread T-parent' "${p}request_secret" "{$SEC}" child
+done
+secret "SEC: an empty value still opens a card: refused" 2 'child-secret-card' "${T}request_secret" "{$SEC,\"value\":\"\"}" child
+secret "SEC: a non-empty value opens no card: allowed" 0 - "${T}request_secret" "{$SEC,\"value\":\"x\"}" child
+secret "SEC: a top-level thread: allowed" 0 - "${T}request_secret" "{$SEC}" top
+secret "SEC: a fork: allowed" 0 - "${T}request_secret" "{$SEC}" fork
+run "SEC: no thread id: allowed" 0 - '{"tool_name":"'$T'request_secret","tool_input":{'"$SEC"'}}' T3M_DB="$TMP/lineage.sqlite"
+rm -f "$SLOG"
+secret "SEC: unknown thread: allowed (fail-open)" 0 - "${T}request_secret" "{$SEC}" nobody
+secret "SEC: missing database: allowed (fail-open)" 0 - "${T}request_secret" "{$SEC}" child T3M_DB="$TMP/absent.sqlite"
+N=$((N+1))
+if [ "$(grep -c '"kind":"lookup-unknown"' "$SLOG" 2>/dev/null)" = 2 ]; then echo "ok   SEC: each lookup with no answer left one row"
+else echo "FAIL SEC: lookup rows: $(cat "$SLOG" 2>/dev/null)"; FAIL=$((FAIL+1)); fi
 
 OLDHOME="$TMP/oldhome"
 ODB="$TMP/old.sqlite"
