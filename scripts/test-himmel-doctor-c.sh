@@ -2737,6 +2737,7 @@ exec "$c100_real_py" "\$@"
 STUB
 printf '{"family":"f","attempts":{}}\n' > "$c100_t/root/u/r/fleet-control.json"
 : > "$c100_t/args"
+rm -f "$c100_t/root/u/r/chief.fleet.json"
 out="$(PATH="$c100_t/shim:$PATH" C100_ARGS_OUT="$c100_t/args" c100_run)"
 if ! grepq "$out" 'WARN C100' && [ ! -s "$c100_t/args" ]; then pass "C100 a warning from a python3 that succeeds changes nothing for an empty fleet"; else fail "C100 warning on success -> $(printf '%s' "$out" | head -4)"; fi
 
