@@ -11,15 +11,17 @@ more round with `scripts/handover/chief-kit/grant-round.sh`, on a signed
 directed by `/pr-check` step 3.0. A follow-up round and a fix commit happen
 only for a finding in the current priority: Critical or Important as you re-derive
 it from likelihood and user impact (never the reviewer's label), or one in the
-version's priority pool. Every other finding is deferred in the ledger with
-`review-round.sh defer` at once, with no new commit and no new `/pr-check` round,
-and no round is granted for a Suggestion. Polish is fixed inside a commit the round
-already needs, or left in the ledger without a ticket, and is never listed item by
-item in the PR body (a count line is fine). One exception: below round 4,
-`defer` refuses (exit 2) on a change that touches a CI trust path, so there the
-Suggestions are fixed in a round. Name this rule in worker briefs.
+version's priority pool. Every other finding is deferred in the ledger, with
+`review-round.sh defer` when `/pr-check` step 4.9 applies, with no new commit and
+no new `/pr-check` round, and no round is granted for a Suggestion outside that
+pool. Polish is fixed inside a commit the round already needs, or left in the
+ledger without a ticket, and is never listed item by item in the PR body (a count
+line is fine). One exception: below round 4, `defer` refuses (exit 2) on a change
+that touches a CI trust path, so there the Suggestions are fixed in a round. Name
+this rule in worker briefs.
 
-- A post-cap delta that is trivial or judge-verified merges without an extra round.
+- A post-cap delta needs no extra round when a signed judge GO rules on that exact
+  head ([Past the cap](#past-the-cap)).
 - A Critical or Important finding past the cap is never ignored: it needs a
   disposition before the GO ([`judge.md`](../handover/chief-sections/judge.md)).
 - Before spending a paid row, rule in advance on each possible outcome of the next
@@ -31,9 +33,9 @@ A finding every round is the baseline of an LLM review, not evidence that the co
 is still bad. Before spending rounds, check the diff against the recorded lessons
 and coding standards. When a finding is a known class, fix the standard, the critic
 or the CodeRabbit config, not only this PR. Keep a loop going only for a finding that
-the rule above sends to a round, and that is new or still reproduces. A finding class that keeps recurring gets one
-restructure ticket that removes the class. Each residual deferred after the cap gets
-one triage (a version or the backlog).
+the rule above sends to a round, and that is new or still reproduces. A finding class
+that keeps recurring gets one restructure ticket that removes the class. Each residual
+deferred after the cap gets one triage (a version or the backlog).
 
 Signs that the rounds have converged:
 
