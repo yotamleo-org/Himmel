@@ -44,8 +44,9 @@ console.log(`fleet rows, sent the earlier ETag: ${again.status}`);
 if (again.status !== 304) problems.push(`an unchanged poll answered ${again.status} for the fleet rows, not 304`);
 
 const edges = await get("/api/agui/fleet-edges");
-console.log(`edges route: ${edges.status}`);
-if (edges.status === 200) problems.push("the edges route still answers");
+const edgesText = (await edges.text()).slice(0, 40);
+console.log(`edges route: ${edges.status} ${edgesText}`);
+if (edges.status !== 400 || edgesText !== "bad run id") problems.push(`the edges route answered ${edges.status}, not as a missing route`);
 
 s.stop();
 if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.exit(1); }
