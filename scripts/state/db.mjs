@@ -693,20 +693,40 @@ export function replayRows(ddb, { version, writerMin, rows }, { dir = SCHEMA_DIR
     const setMeta = ddb.prepare('INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
     setMeta.run('schema_version', String(version));
     setMeta.run('writer_min_version', writerMin);
-    const rtx = {
-      get: (sql, p) => plain(ddb.prepare(sql).get(...argsOf(p))),
-      all: (sql, p) => ddb.prepare(sql).all(...argsOf(p)).map(plain),
-      run: (sql, p) => ddb.prepare(sql).run(...argsOf(p)),
-    };
-    const ins = ddb.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-    for (const r of rows) {
-      ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
-      const reducer = reducers[r.kind];
-      if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);
-      reducer(rtx, { ...r, body: JSON.parse(r.body) });
-    }
+    replayEvents(ddb, rows, reducers);
     ddb.exec('COMMIT');
   } catch (e) { if (began) rollback(ddb); throw wrap(e); }
+}
+
+function replayEvents(db, rows, reducers) {
+  const { rtx } = makeTx(db, reducers);
+  const ins = db.prepare('INSERT INTO events(id,ts,kind,subject,actor,actor_role,trust,source,source_key,writer_head,pid,host,body,prev,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  for (const r of rows) {
+    ins.run(r.id, r.ts, r.kind, r.subject, r.actor, r.actor_role, r.trust, r.source, r.source_key, r.writer_head, r.pid, r.host, r.body, r.prev, r.hash);
+    const reducer = reducers[r.kind];
+    if (typeof reducer !== 'function') throw new StateDbError('unknown-kind', `no reducer for ${r.kind}`);
+    reducer(rtx, { ...r, body: JSON.parse(r.body) });
+  }
+}
+
+export function replayAfterBackup(db, rows) {
+  const applied = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const t of CACHE_TABLES) db.exec(`DELETE FROM ${t}`);
+    const at = rows.findIndex(r => r.kind === 'state.migrate');
+    if (at >= 0) {
+      replayEvents(db, rows.slice(0, at), defaultReducers);
+      const migration = listMigrations(SCHEMA_DIR).find(f => f.file === '002-rows.sql');
+      db.exec(migration.sql);
+      db.exec("UPDATE meta SET value='2' WHERE key='schema_version'");
+      db.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(writerMinFor(2));
+      applied.push(migration.file);
+    }
+    replayEvents(db, rows.slice(Math.max(0, at)), defaultReducers);
+    db.exec('COMMIT');
+    return applied;
+  } catch (e) { rollback(db); throw wrap(e); }
 }
 
 export function replay(src, dst, { dir = SCHEMA_DIR, reducers = defaultReducers } = {}) {

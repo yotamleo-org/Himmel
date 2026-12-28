@@ -31,6 +31,14 @@
 # false PASS, so that case fails closed (exit 1) with a named diagnostic.
 # Inputs env-overridable for testing. bash 3.2-safe.
 set -euo pipefail
+# git-env-ok: --staged reads the commit's own index through the GIT_INDEX_FILE pre-commit sets
+if [ "${1:-}" = "--staged" ]; then
+    shift
+    if _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \
+        && [ -n "$_staged_names" ] && ! grep -Eq '^"|^(marketplace/\.claude-plugin/marketplace\.json$|docs/setup/settings-template\.json$|scripts/hooks/check-template-himmel-plugins\.sh$)' <<< "$_staged_names"; then
+        exit 0
+    fi
+fi
 
 MARKET_JSON="${HIMMEL_MARKETPLACE_JSON:-marketplace/.claude-plugin/marketplace.json}"
 TEMPLATE_JSON="${HIMMEL_SETTINGS_TEMPLATE:-docs/setup/settings-template.json}"

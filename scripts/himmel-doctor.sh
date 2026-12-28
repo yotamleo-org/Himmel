@@ -129,7 +129,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -414,6 +414,24 @@ EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
     fi
+    cadence_model_names "$uh"
+}
+
+cadence_model_names() {
+    local uh="$1" node_bin out
+    if ! node_bin="$(resolve_node 2>/dev/null)"; then
+        emit INFO C8-cadence "model names not checked: node not found"
+        return 0
+    fi
+    out="$("$node_bin" "$REPO_ROOT/scripts/models/named-models.cjs" \
+        "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
+    case "$out" in
+        WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
+        INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
+        OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
+        *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
+    esac
 }
 
 install_answer() {
@@ -4589,12 +4607,13 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0 compared
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
+        compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
             if [ "$scope" = user ]; then
@@ -4607,6 +4626,8 @@ check_c79_plugin_cache_drift() {
                 continue
             fi
             n=$((n + 1))
+            case "$compared" in *$'\n'"$path"$'\n'*) continue ;; esac
+            compared="$compared$path"$'\n'
             if ! out="$(plugin_cache_drift "$tree" "$path")"; then
                 drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
                 continue
@@ -5356,6 +5377,36 @@ check_c105_memory_truth() {
     esac
 }
 
+check_c150_proofs_night() {
+    local id=C150-proofs-night gh_bin="${HIMMEL_DOCTOR_GH:-gh}" age hours fork to=""
+    if [ ! -f "$REPO_ROOT/.github/workflows/proofs-nightly.yml" ]; then
+        emit INFO "$id" "check not run: this checkout has no proofs-nightly workflow"
+        return 0
+    fi
+    command -v timeout >/dev/null 2>&1 && to="timeout 20"
+    if ! age="$(cd "$REPO_ROOT" && $to "$gh_bin" run list --workflow proofs-nightly.yml --branch main --status success --limit 1 --json updatedAt --jq '.[0].updatedAt // empty | (now - fromdate) | floor' 2>/dev/null)"; then
+        emit INFO "$id" "not checked: gh could not list the proofs-nightly runs" "gh auth status"
+        return 0
+    fi
+    case "$age" in
+        ''|*[!0-9]*)
+            if ! fork="$(cd "$REPO_ROOT" && $to "$gh_bin" repo view --json isFork --jq .isFork 2>/dev/null)"; then
+                emit INFO "$id" "could not determine whether this repository is a fork"
+            elif [ "$fork" = true ]; then
+                emit INFO "$id" "the nightly run of the old proofs has not run in this fork"
+            else
+                emit WARN "$id" "the nightly run of the old proofs has never succeeded on main" "gh workflow run proofs-nightly.yml, then read its list"
+            fi ;;
+        *)
+            hours=$((10#$age / 3600))
+            if [ "$age" -gt 108000 ]; then
+                emit WARN "$id" "the nightly run of the old proofs last succeeded $hours hours ago" "gh run list --workflow proofs-nightly.yml; then: gh workflow run proofs-nightly.yml"
+            else
+                emit OK "$id" "the nightly run of the old proofs succeeded $hours hours ago"
+            fi ;;
+    esac
+}
+
 check_c139_memory_structure() {
     local script="$SELF_DIR/memory/audit-memory-capture.sh" out rc kinds="" spec n why fix skipped
     if [ ! -f "$script" ]; then
@@ -6018,6 +6069,12 @@ EOF
 
 check_c123_harness_sources() {
     _c123_rules
+    local facts remedy_facts="Review the station facts and run bash scripts/station-facts.sh --install"
+    if [ -f "$REPO_ROOT/scripts/lib/station-facts-block.sh" ]; then
+        facts=$(bash "$REPO_ROOT/scripts/lib/station-facts-block.sh" --doctor 2>&1) ||
+            remedy_facts="Repair the reported file first. Compare any edited block with its last known good copy."
+        [ -z "$facts" ] || emit WARN C123-harness-sources "$facts" "$remedy_facts"
+    fi
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
     local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
     if [ ! -f "$prog" ]; then
@@ -6157,6 +6214,62 @@ check_c148_codex_hook_trust() {
     [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
 }
 
+check_c151_codex_qmd_signin() {
+    local id=C151-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" keys have script file fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
+    # shellcheck source=scripts/lib/codex-qmd-signin.sh
+    . "$SELF_DIR/lib/codex-qmd-signin.sh"
+    keys="$(codex_qmd_keys "$cfg")"
+    grep -qx url <<< "$keys" || { emit INFO "$id" "no qmd server entry in $cfg -- nothing to sign in to"; return 0; }
+    have="$(codex_qmd_helper "$cfg")"
+    if grep -qx bearer_token_env_var <<< "$keys"; then
+        emit WARN "$id" "Codex can sign in to the qmd server only if the variable named in its entry reaches it, and a T3 Code started from the desktop does not pass it on" "$fix"
+    elif [ -z "$have" ]; then
+        if grep -qE '^((env_)?http_headers($|\.)|http_headers_helper$)' <<< "$keys"; then
+            emit INFO "$id" "the qmd entry in $cfg signs in its own way -- not checked"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: its entry in $cfg sends no sign-in" "$fix"
+        fi
+    else
+        script="${have%%$'\n'*}"
+        file="${have#"$script"}"; file="${file#$'\n'}"
+        [ -n "$file" ] || file="$(codex_qmd_token_file_default)"
+        if [ ! -f "$script" ]; then
+            emit WARN "$id" "Codex cannot sign in to the qmd server: the headers script in its entry is gone ($script)" "$fix"
+        elif codex_qmd_can_sign "$script" "$file"; then
+            emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: no sign-in from $script with $file (token missing, its mode is not 600, or the script fails)" \
+                "start a Claude Code session with the qmd plugin once, so that the qmd server writes the token file"
+        fi
+    fi
+}
+
+check_c152_tmp_reap_cadence() {
+    local id=C152-tmp-reap script="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0 dead fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/tmp-reap-cadence.sh") arm"
+    [ -f "$script" ] || { emit OK C152-tmp-reap "scripts/luna/tmp-reap-cadence.sh not found (skipped)"; return; }
+    command -v "${TMP_REAP_CADENCE_CRONTAB:-crontab}" >/dev/null 2>&1 \
+        || { emit INFO C152-tmp-reap "no crontab program -- the hourly temp clean-up is not checked"; return; }
+    out="$(bash "$script" status 2>/dev/null)" || rc=$?
+    case "$rc:$out" in
+        "0:paused"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is commented out in the crontab, so it does not run (himmel-update leaves it that way)" "${fix% arm} disarm && $fix" ;;
+        "0:not armed"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is not in the crontab (if you disarmed it on purpose, the next full himmel-update arms it again)" "$fix" ;;
+        0:ARMED*)
+            dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
+            if [ -n "$dead" ]; then
+                emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+            elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
+                emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
+            else
+                emit OK C152-tmp-reap "the hourly clean-up of the temp folder is in the crontab"
+            fi ;;
+        *) emit INFO "$id" "not checked: tmp-reap-cadence.sh status could not read the crontab (exit $rc)" "bash scripts/luna/tmp-reap-cadence.sh status" ;;
+    esac
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6285,6 +6398,9 @@ run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
 run_check C149 check_c149_history_copy_schedule
+run_check C150 check_c150_proofs_night
+run_check C151 check_c151_codex_qmd_signin
+run_check C152 check_c152_tmp_reap_cadence
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
