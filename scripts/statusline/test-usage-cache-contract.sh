@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contract test: usage-cache-producer.sh -> all FOUR shipped cap-guard
+# Contract test: usage-cache-producer.sh -> both shipped cap-guard
 # consumers.
 # shellcheck disable=SC2034  # vars used inside eval'd test body strings
 # shellcheck disable=SC2016  # single-quoted test body strings intentionally contain $
@@ -204,13 +204,10 @@ run_test "(5) composer-DRIVEN cache satisfies the full cap-guard contract (real 
   [ -f "$W/cache.json" ] || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$W/cache.json")" = "55.5" ] || exit 1;
   [ "$(jq -r ".seven_day.utilization" "$W/cache.json")" = "22.2" ] || exit 1;
-  bash "$CAP_RESET" --cache "$W/cache.json" --max-age 0 | grep -Eq "^([01][0-9]|2[0-3]):[0-5][0-9]$" || exit 1;
   S="$W/state"; mkdir -p "$S"; H="$W/handovers"; mkdir -p "$H";
   run_arm_hook "$S" "$W/cache.json" "$W/arm.log" "$H" "$W/stderr.log";
   grep -q "utilization is null" "$W/stderr.log" && exit 1;
   grep -q "MALFUNCTION" "$W/stderr.log" && exit 1;
-  bash "$RESUME_SLOT" --cache "$W/cache.json" --max-age 0 2>"$W/rs.err" >/dev/null || exit 1;
-  grep -q "schema mismatch" "$W/rs.err" && exit 1;
   exit 0;
 '
 

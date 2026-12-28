@@ -113,7 +113,7 @@ done
 gone "I1 ~/.agents/skills/find-skills is gone" "$H/.agents/skills/find-skills"
 check "I1 the lock holds no find-skills entry" "$(jq -r '.skills | has("find-skills")' "$H/.agents/.skill-lock.json")" false
 has "I1 output names a removed rule" "removed Bash(kill:*) from $H/.claude/settings.json" "$OUT"
-has "I1 output counts before and after" "before 35 after 20 allow rules: $H/.claude/settings.json" "$OUT"
+has "I1 output counts before and after" "before 34 after 19 allow rules: $H/.claude/settings.json" "$OUT"
 has "I1 output names the C122 check" "bash $P/scripts/himmel-doctor.sh --only C122" "$OUT"
 has "I1 output names the C123 check" "bash $P/scripts/himmel-doctor.sh --only C123" "$OUT"
 want="$(jq -S --argjson t "$TARGETS_JSON" '.permissions.allow -= $t' "$T/claude-before.json")"

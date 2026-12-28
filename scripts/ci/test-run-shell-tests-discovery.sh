@@ -108,7 +108,7 @@ else
   fail "2260/18a: sentinel present — the SKIP_LISTed suite ran under a full scan; output: $out18a"
 fi
 if grepq "$skipline18a" -F "$sb18/scripts/hermes/test-invoke.sh" \
-   && grepq "$skipline18a" -F 'superseded by its two --only wrappers'; then
+   && grepq "$skipline18a" -F 'needs the hermes runtime'; then
   pass "2260/18a: full scan — loud [SKIP] line names the suite AND carries its ledger reason"
 else
   fail "2260/18a: expected a [SKIP] line naming the suite with its reason, got: '$skipline18a'"
@@ -353,7 +353,7 @@ else
   fail "2260/18i: --skip-extra suffix-matched a nested suite (rc=$rc18i); output: $out18i"
 fi
 rm -f "$sb18/ran-control"
-out18i2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" --skip-extra test-2260-control.sh 2>&1)
+out18i2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/hermes" --skip-extra test-2260-control.sh 2>&1)
 if [ ! -e "$sb18/ran-control" ] && grepq "$out18i2" -F 'skipped via --skip-extra'; then
   pass "2260/18i: --skip-extra still skips the suite whose scan-root-relative path IS the entry"
 else
@@ -387,7 +387,7 @@ rm -f "$sb18/scripts/test-cap-collide.sh" "$sb18/scripts/nested/test-cap-collide
 echo "== Case 18f: a glob in a suite table is matched literally, not expanded =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary"
 out18f=$(SUITE_REQUIRE_TOOL='*  himmel-absent-tool-2260  # glob probe' \
-         env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" 2>&1)
+         env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/hermes" 2>&1)
 rc18f=$?
 if [ "$rc18f" -eq 0 ] && [ -e "$sb18/ran-control" ] \
    && ! grepq "$out18f" -F 'himmel-absent-tool-2260'; then
@@ -398,7 +398,7 @@ fi
 
 echo "== Case 18f2: a glob in --skip-extra is matched literally =="
 rm -f "$sb18/ran-skiplisted" "$sb18/ran-control" "$sb18/ran-boundary"
-out18f2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/handover" --skip-extra '*' 2>&1)
+out18f2=$(env -u SUITE_TIER_MODE bash "$RUNNER" "$sb18/scripts/hermes" --skip-extra '*' 2>&1)
 rc18f2=$?
 if [ "$rc18f2" -eq 0 ] \
    && [ -e "$sb18/ran-control" ] \
