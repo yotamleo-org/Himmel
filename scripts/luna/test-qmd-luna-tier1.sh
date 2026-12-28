@@ -13,6 +13,8 @@ calls() { wc -l < "$CALLS"; } # read-sink-ok: CALLS is the fake qmd log inside t
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "got '$2' want '$3'"; fi; }
 
 export HOME="$TMP/home" HIMMEL_PROVENANCE_DIR="$TMP/provenance"
+unset QMD_CADENCE_BAT_DIR QMD_MAINTENANCE_MARKER INDEX_PATH
+export XDG_CACHE_HOME="$TMP/cron cache"
 mkdir -p "$HOME" "$TMP/cronbin"
 for tool in bash node; do ln -s "$(command -v "$tool")" "$TMP/cronbin/$tool"; done
 export PATH="$TMP/cronbin:$PATH"
@@ -140,10 +142,10 @@ check "queue kept" "$(cat "$STATE3/qmd-dirty-paths.queue")" "$VAULT/Clippings/ke
 
 echo "- print-cron prints the two schedules and arms nothing"
 cron=$(run print-cron)
-check "tier-1 every 2 minutes" "$(printf '%s\n' "$cron" | grep -c '^\*/2 \* \* \* \* bash .*qmd-luna-tier1.sh tier1 ')" 1
+check "tier-1 every 2 minutes off the hour" "$(printf '%s\n' "$cron" | grep -c '^1-59/2 \* \* \* \* bash .*qmd-luna-tier1.sh tier1 ')" 1
 spaced=$(bash "$SCRIPT" print-cron --vault "$TMP/my vault" --state-dir "$STATE" --qmd-bin "$TMP/qmd")
 case "$spaced" in *'my\ vault'*) ok "paths with spaces are shell-quoted" ;; *) bad "paths with spaces are shell-quoted" "$spaced" ;; esac
-check "tier-2 line present" "$(printf '%s\n' "$cron" | grep -c 'qmd-luna-tier1.sh tier2 ')" 1
+check "tier-2 avoids the hourly boundary and default tier-1" "$(printf '%s\n' "$cron" | grep -c '^4-59/10 .*qmd-luna-tier1.sh tier2 ')" 1
 
 echo "- a live daily reindex makes both tiers skip and keeps the queue"
 rm -f "$CALLS"
@@ -165,8 +167,11 @@ bash "$SCRIPT" enqueue "$VAULT/Clippings/gated.md" --state-dir "$STATE"
 mkdir -p "$TMP/cache/qmd"; : > "$TMP/cache/qmd/.maintenance.marker"
 rc=0; XDG_CACHE_HOME="$TMP/cache" run tier1 >/dev/null 2>&1 || rc=$?
 check "tier-1 refused with rc 10" "$rc" 10
+before_gate=$(jq 'del(.tier2_last_run_ts)' "$STATE/qmd-luna-watermark.json")
+printf '%s\n' "$before_gate" > "$STATE/qmd-luna-watermark.json"
 rc=0; XDG_CACHE_HOME="$TMP/cache" run tier2 >/dev/null 2>&1 || rc=$?
 check "tier-2 refused with rc 10" "$rc" 10
+check "no tier-2 timestamp on refusal" "$(cat "$STATE/qmd-luna-watermark.json")" "$before_gate"
 check "no qmd call past the gate" "$([ -f "$CALLS" ] && echo called || echo none)" none
 check "queue kept after the refusal" "$(cat "$STATE/qmd-dirty-paths.queue")" "$VAULT/Clippings/gated.md"
 
@@ -192,21 +197,38 @@ check "dry-run arms nothing" "$(entries 1)$(entries 2)" 00
 rc=0; run arm --every-minutes 5 >/dev/null || rc=$?
 check "arm rc" "$rc" 0
 rc=0; run arm --every-minutes 5 >/dev/null || rc=$?
+check "second arm rc" "$rc" 0
 check "arming twice leaves one tier-1 entry" "$(entries 1)" 1
 check "arming twice leaves one tier-2 entry" "$(entries 2)" 1
 check "the daily reindex entry is untouched" "$(grep -c '^5 5 .*# HIMMEL-Qmd-Reindex$' "$TAB")" 1
-check "tier-1 interval taken from the flag" "$(grep -c '^\*/5 .* tier1 ' "$TAB")" 1
+check "tier-1 interval taken from the flag" "$(grep -c '^1-59/5 .* tier1 ' "$TAB")" 1
 check "qmd pinned by absolute path" "$(grep -cF -- "--qmd-bin $TMP/qmd" "$TAB")" 2
 out=$(run status)
 check "status after arm" "$(printf '%s\n' "$out" | grep -c '^ARMED ')" 2
+cp "$TAB" "$TAB.active"
+sed '/Tier1$/s/^/  # /' "$TAB.active" > "$TAB"
+out=$(run status)
+check "commented entry is paused" "$(printf '%s\n' "$out" | grep -c '^PAUSED .*Tier1')" 1
+check "only the active entry is armed" "$(printf '%s\n' "$out" | grep -c '^ARMED ')" 1
+mv "$TAB.active" "$TAB"
 rm -f "$CALLS"
 bash "$SCRIPT" enqueue "$VAULT/Clippings/fired.md" --state-dir "$STATE"
+mkdir -p "$XDG_CACHE_HOME/qmd"
+: > "$XDG_CACHE_HOME/qmd/.maintenance.marker"
+for tier in 1 2; do
+    line=$(grep "# HIMMEL-LunaQmd-Tier$tier\$" "$TAB" | cut -d' ' -f6- | sed 's/\\%/%/g')
+    rc=0; env -i HOME="$HOME" /bin/sh -c "$line" || rc=$?
+    check "armed tier $tier observes the custom cache marker" "$rc" 10
+done
+rm -f "$XDG_CACHE_HOME/qmd/.maintenance.marker"
 line=$(grep '# HIMMEL-LunaQmd-Tier1$' "$TAB" | cut -d' ' -f6- | sed 's/\\%/%/g')
 env -i HOME="$HOME" /bin/sh -c "$line"
 check "the armed tier-1 line refreshes the index from a bare cron environment" "$(calls | tr -d ' ')" 1
 for bad_every in 0 16 x 010; do
     rc=0; run arm --every-minutes "$bad_every" >/dev/null 2>&1 || rc=$?
     check "arm refuses --every-minutes $bad_every" "$rc" 1
+    rc=0; run print-cron --every-minutes "$bad_every" >/dev/null 2>&1 || rc=$?
+    check "print-cron refuses --every-minutes $bad_every" "$rc" 1
 done
 printf '#!/bin/sh\nexit 1\n' > "$TMP/qmd-broken"; chmod +x "$TMP/qmd-broken"
 rc=0; bash "$SCRIPT" arm --vault "$VAULT" --state-dir "$STATE" --qmd-bin "$TMP/qmd-broken" >/dev/null 2>&1 || rc=$?

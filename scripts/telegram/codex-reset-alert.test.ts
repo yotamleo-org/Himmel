@@ -302,6 +302,7 @@ describe("serialized by flock -n on the state lock the CLI takes once an alert i
     const r = t.guarded();
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("(lock call SIGKILL)");
+    expect(r.stderr).not.toContain("cannot take");
   });
 
   test("a lock call that cannot be started sends nothing without the lock and exits 1", () => {

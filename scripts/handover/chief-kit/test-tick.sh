@@ -365,6 +365,14 @@ STUB
     out="$(prune_tick)"
     [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
     [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'
+    printf '#!/bin/sh\ncase "$*" in *tick-ciguard-last.alerts*) exit 143 ;; esac\nexec /bin/mv "$@"\n' > "$bin/mv"
+    chmod +x "$bin/mv"
+    echo ciguard=ok > "$state/tick-ciguard-last"
+    echo 'ALERT check=1' > "$state/tick-ciguard-last.alerts"
+    out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
+    rm -f "$bin/mv"
+    not_contains 'a failed queue move is not a failed lock' "$out" 'lock-failed=ci-guardrail'
+    [ -s "$state/tick-ciguard-last.alerts" ] && pass 'failed move leaves alerts queued' || fail 'lost alerts'
     cat > "$bin/date" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = +%s ] && [ -f "$PRUNE_CLOCK" ]; then cat "$PRUNE_CLOCK"; else /bin/date "$@"; fi

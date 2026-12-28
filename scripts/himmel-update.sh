@@ -829,7 +829,6 @@ _pipeline_rearm_args() {
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
     he=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Health) || return 1
     [ "${fh#* }" = "*" ] && [ "${hv#* }" = "*" ] && [ "${sy#* }" = "*" ] || return 1
-    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 32 ]; then sy="03:05 *"; fi
     hdow="${he#* }"
     case "$hdow" in
         '*') d=DAILY ;; 0|7) d=SUN ;; 1) d=MON ;; 2) d=TUE ;; 3) d=WED ;; 4) d=THU ;; 5) d=FRI ;; 6) d=SAT ;;
@@ -843,6 +842,10 @@ _pipeline_rearm_args() {
     act=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-actions .* --limit \([0-9]*\).*/\1/p') || return 1
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
+    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 32 ]; then
+        echo "Re-arming moves synthesis from 03:00 to 03:05. If 03:00 was deliberate, re-arm afterward with --synth-time 03:00." >&2
+        sy="03:05 *"
+    fi
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
         --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --vault "$vault"

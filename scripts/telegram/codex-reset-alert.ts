@@ -145,7 +145,8 @@ function runUnderLock(env: Env, path: string): number {
     return 0;
   }
   if (!r.error && r.status !== null && r.status <= 1) return 0;
-  console.error(`codex-reset-alert: cannot take ${lock} (lock call ${code ?? r.signal ?? `exit ${r.status}`})`);
+  const failure = code === "ETIMEDOUT" ? "timed out running under" : r.signal ? "interrupted running under" : "cannot take";
+  console.error(`codex-reset-alert: ${failure} ${lock} (lock call ${code ?? r.signal ?? `exit ${r.status}`})`);
   return 1;
 }
 

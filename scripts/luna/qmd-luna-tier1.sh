@@ -159,8 +159,8 @@ tier2() {
     local rc=0 tmp
     local cmd=("$QMD_BIN")
     [ -z "$QMD_JS" ] || cmd+=("$QMD_JS")
-    { _qmd_egress_ok embed -c "$COLLECTION" \
-        && nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" >/dev/null 2>&1; } || rc=$?
+    _qmd_egress_ok embed -c "$COLLECTION" || return $?
+    nice -n 15 "${cmd[@]}" embed -c "$COLLECTION" --max-docs-per-batch "$TIER2_MAX_DOCS" --timeout "$TIER2_TIMEOUT_MIN" >/dev/null 2>&1 || rc=$?
     lrc=0
     lock_watermark || lrc=$?
     [ "$lrc" -ne 2 ] || return 2
@@ -175,13 +175,14 @@ tier2() {
 }
 
 print_cron() {
-    local self qmd_bin qmd_line
+    local self qmd_bin qmd_line minutes="1-59/$EVERY_MINUTES"
     self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qmd-luna-tier1.sh"
     qmd_bin="$(command -v "$QMD_BIN" || echo "$QMD_BIN")"
     printf -v qmd_line -- '--vault %q --state-dir %q --collection %q --qmd-bin %q' "$VAULT" "$STATE_DIR" "$COLLECTION" "$qmd_bin"
     [ -z "$QMD_JS" ] || qmd_line="$qmd_line --qmd-js $(printf '%q' "$QMD_JS")"
-    printf '*/%s * * * * bash %q tier1 %s\n' "$EVERY_MINUTES" "$self" "$qmd_line"
-    printf '*/10 * * * * bash %q tier2 %s\n' "$self" "$qmd_line"
+    [ "$EVERY_MINUTES" != 1 ] || minutes='*'
+    printf '%s * * * * bash %q tier1 %s\n' "$minutes" "$self" "$qmd_line"
+    printf '4-59/10 * * * * bash %q tier2 %s\n' "$self" "$qmd_line"
 }
 
 cron_path() {
@@ -204,6 +205,7 @@ cron_path() {
 armed_lines() {
     local path line tier=0
     path=$(printf '%q' "$(cron_path)")
+    [ -z "${XDG_CACHE_HOME:-}" ] || path="$path XDG_CACHE_HOME=$(printf '%q' "$XDG_CACHE_HOME")"
     [ -z "${QMD_CADENCE_BAT_DIR:-}" ] || path="$path QMD_CADENCE_BAT_DIR=$(printf '%q' "$QMD_CADENCE_BAT_DIR")"
     while IFS= read -r line; do
         tier=$((tier + 1))
@@ -233,11 +235,15 @@ resolve_qmd() {
         || { echo "ERR qmd-luna-tier1: '${probe[*]} collection list' failed; not arming a refresh that would fail on every tick" >&2; return 2; }
 }
 
-arm() {
+validate_interval() {
     case "$EVERY_MINUTES" in
         [1-9]|1[0-5]) ;;
         *) echo "ERR qmd-luna-tier1: --every-minutes must be 1 to 15 (doctor C137 warns at 15 minutes of lag), got '$EVERY_MINUTES'" >&2; return 1 ;;
     esac
+}
+
+arm() {
+    validate_interval || return 1
     [ -d "$VAULT" ] || { echo "ERR qmd-luna-tier1: no vault at $VAULT" >&2; return 1; }
     if ! command -v flock >/dev/null || ! command -v jq >/dev/null || ! iso 0 >/dev/null 2>&1; then
         echo "ERR qmd-luna-tier1: the refresh needs flock, jq and GNU date on PATH" >&2
@@ -245,7 +251,7 @@ arm() {
     fi
     resolve_qmd || return
     local p
-    for p in "$VAULT" "$STATE_DIR" ${QMD_JS:+"$QMD_JS"} ${QMD_CADENCE_BAT_DIR:+"$QMD_CADENCE_BAT_DIR"}; do
+    for p in "$VAULT" "$STATE_DIR" ${QMD_JS:+"$QMD_JS"} ${QMD_CADENCE_BAT_DIR:+"$QMD_CADENCE_BAT_DIR"} ${XDG_CACHE_HOME:+"$XDG_CACHE_HOME"}; do
         case "$p" in /*) ;; *) echo "ERR qmd-luna-tier1: cron starts in \$HOME, so give an absolute path, got '$p'" >&2; return 2 ;; esac
     done
     local cp cron_date cron_node
@@ -283,9 +289,11 @@ status() {
     fi
     for tier in 1 2; do
         log="$STATE_DIR/qmd-luna-tier$tier.log"
-        entry=$(printf '%s\n' "$tab" | grep -E "# ${TASK_PREFIX}Tier$tier\$" | head -n 1)
+        entry=$(printf '%s\n' "$tab" | grep -E "# ${TASK_PREFIX}Tier$tier\$" | grep -v '^[[:space:]]*#' | head -n 1)
         if [ -n "$entry" ]; then
             echo "ARMED      ${TASK_PREFIX}Tier$tier (cron: $(printf '%s' "$entry" | cut -d' ' -f1-5))"
+        elif printf '%s\n' "$tab" | grep -E "# ${TASK_PREFIX}Tier$tier\$" >/dev/null; then
+            echo "PAUSED     ${TASK_PREFIX}Tier$tier"
         else
             echo "not armed  ${TASK_PREFIX}Tier$tier"
         fi
@@ -301,7 +309,7 @@ case "$MODE" in
         . "$LIB_DIR/cadence-format.sh" || exit 2
         "$MODE" ;;
     status) status ;;
-    print-cron) print_cron ;;
+    print-cron) validate_interval && print_cron ;;
     tier1) tier1 ;;
     tier2) tier2 ;;
     enqueue)

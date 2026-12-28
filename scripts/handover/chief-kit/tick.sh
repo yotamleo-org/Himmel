@@ -5327,7 +5327,14 @@ if [ "$burn" -eq 1 ]; then
 fi
 
 ciguard_rc=1
-[ -z "$ciguard_base" ] || { flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; ciguard_rc=$?; }  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
+if [ -n "$ciguard_base" ]; then
+    (
+        exec 9>>"$ciguard_base.lock" || exit 73
+        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+    ) 2>/dev/null
+    ciguard_rc=$?
+fi
 [ "$ciguard_rc" -le 1 ] || lock_failed="${lock_failed:+$lock_failed,}ci-guardrail:$ciguard_rc"
 if [ "$ciguard_rc" -eq 0 ]; then
     ciguard_alerts="$(grep '^ALERT [a-z0-9-]*=' "$ciguard_base.alerts.$$" || true)"  # swallow-ok: an empty queue prints nothing
