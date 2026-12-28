@@ -168,11 +168,42 @@ for pm in dpkg-query pacman; do
         pass "T7d $pm: a failing package list fails the inventory"
     else fail_case "T7d $pm rc=$rc: $out"; fi
 done
-pm_inv none "t$$-p-none"
+pm_inv none "t$$-p-none"; rc=$?
 out=$(cat "$WORK/inv-t$$-p-none.out")
-if ! grep -q 'required collection failed: packages' <<< "$out"; then
+if [ "$rc" -eq 0 ] && ! grep -q 'required collection failed: packages' <<< "$out"; then
     pass "T14 with neither dpkg-query nor pacman the package list stays optional (control)"
-else fail_case "T14: $out"; fi
+else fail_case "T14 rc=$rc: $out"; fi
+
+stub arch-both pacman "bash 5.2-1"
+stub arch-both dpkg-query
+pm_inv arch-both "t$$-p-arch"; rc=$?
+if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "/tmp/inv-t$$-p-arch/pkgs.txt"; then
+    pass "T16 with both tools and a pacman database, pacman is read"
+else fail_case "T16 rc=$rc: $(cat "$WORK/inv-t$$-p-arch.out")"; fi
+stub game dpkg-query "installed bash 5.2-1"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/pm/game/pacman"; chmod +x "$WORK/pm/game/pacman"
+pm_inv game "t$$-p-game"; rc=$?
+if [ "$rc" -eq 0 ] && grep -qx 'bash 5.2-1' "/tmp/inv-t$$-p-game/pkgs.txt"; then
+    pass "T17 a pacman that lists nothing does not displace dpkg-query"
+else fail_case "T17 rc=$rc: $(cat "$WORK/inv-t$$-p-game.out")"; fi
+arch_stub() {
+    mkdir -p "$WORK/pm/$1"
+    {
+        echo '#!/bin/sh'
+        echo 'case "$*" in *binary:Package*) s=":" ;; *) s="" ;; esac'
+        shift
+        for a in "$@"; do echo "echo \"installed libc6\${s:+:$a} 2.39\""; done
+    } >"$WORK/pm/${WHICH}/dpkg-query"
+    chmod +x "$WORK/pm/${WHICH}/dpkg-query"
+}
+for WHICH in multi-both multi-one; do
+    case $WHICH in multi-both) arch_stub "$WHICH" amd64 i386 ;; *) arch_stub "$WHICH" amd64 ;; esac
+    pm_inv "$WHICH" "t$$-p-$WHICH"
+done
+out=$(pm_diff "t$$-p-multi-both" "t$$-p-multi-one"); rc=$?
+if [ "$rc" -eq 0 ] && grep -qF "removed=['libc6:i386 2.39']" <<< "$out"; then
+    pass "T18 removing one of two architectures of a package is named"
+else fail_case "T18 rc=$rc: $out"; fi
 
 mkfix() {
     mkdir -p "$WORK/invs/inv-$1"; : > "$WORK/invs/inv-$1/etc.sha"; : > "$WORK/invs/inv-$1/sys.meta"

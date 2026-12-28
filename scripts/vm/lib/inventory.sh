@@ -9,8 +9,8 @@
 # contaminating the thing it measures. This one reads files and never runs a tool.
 #
 # Exit status: 2 for a bad, empty or missing label; 1 when a REQUIRED collection (1-4: home.meta, home.sha,
-# etc.sha, sys.meta) or the MANIFEST write/readback failed — each is named on stderr and the
-# rest are still collected; else 0.
+# etc.sha, sys.meta; the packages where a package manager is found) or the MANIFEST write/readback failed —
+# each is named on stderr and the rest are still collected; else 0.
 set -u
 export LC_ALL=C
 label=${1-}
@@ -39,10 +39,12 @@ need() { echo "inventory.sh: required collection failed: $1" >&2; bad=1; }
 ) || need sys.meta
 find /tmp -xdev -mindepth 1 -not -path '/tmp/inv-*' -not -path '/tmp/rt-*' -printf '%y\t%m\t%s\t%p\t%l\n' 2>/dev/null | sort >"$out/tmp.meta"
 pm=
-if command -v dpkg-query >/dev/null 2>&1; then pm=dpkg-query; elif command -v pacman >/dev/null 2>&1; then pm=pacman; fi
+if command -v pacman >/dev/null 2>&1 && [ -n "$(pacman -Qq 2>/dev/null)" ]; then pm=pacman
+elif command -v dpkg-query >/dev/null 2>&1; then pm=dpkg-query
+elif command -v pacman >/dev/null 2>&1; then pm=pacman; fi
 : >"$out/pkgs.list"
 case $pm in
-  dpkg-query) ( set -o pipefail; dpkg-query -W -f='${db:Status-Status} ${Package} ${Version}\n' 2>"$out/pkgs.err" | sed -n '/^config-files /d; /^not-installed /d; s/^[^ ]* //p' | sort >"$out/pkgs.list" ) || need packages ;;
+  dpkg-query) ( set -o pipefail; dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' 2>"$out/pkgs.err" | sed -n '/^config-files /d; /^not-installed /d; s/^[^ ]* //p' | sort >"$out/pkgs.list" ) || need packages ;;
   pacman) ( set -o pipefail; pacman -Q 2>"$out/pkgs.err" | sort >"$out/pkgs.list" ) || need packages ;;
 esac
 [ -z "$pm" ] || [ -s "$out/pkgs.list" ] || need packages
