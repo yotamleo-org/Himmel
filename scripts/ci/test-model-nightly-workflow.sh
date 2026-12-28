@@ -46,7 +46,7 @@ violations() {
   [ "$(grep -E '^[[:space:]]+(- )?run:' <<< "$s")" = "        run: bash scripts/ci/model-nightly.sh" ] || echo "run"
 }
 
-others() { grep -rliE'model-tests|OPENROUTER_TEST_API_KEY' "$1" | grep -v '/model-nightly\.yml$'; }
+others() { grep -rliE 'model-tests|OPENROUTER_TEST_API_KEY' "$1" | grep -v '/model-nightly\.yml$'; }
 
 got="$(violations "$WF")"
 if [ -z "$got" ]; then ok "the workflow holds every rule"; else bad "workflow breaks: $got"; fi
