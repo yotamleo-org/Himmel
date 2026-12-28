@@ -34,13 +34,14 @@
       ],
       "controls": [],
       "synced": {
-        "commit": "b5c7c250cf2d6ca89a4a2b5089ef6d23633b1b8c",
+        "commit": "607df561693a9874ea9a68aa0032c38a678cdef2",
         "blobs": [
           {
             "path": "scripts/handover/queue-lock.sh",
-            "blob": "932541f0a1d6210a7381fb828cda79e85289c150"
+            "blob": "ee3702d210aa8d736e7b676a3073bdc4b639fddd"
           }
-        ]
+        ],
+        "note": "Re-read the release and takeover paths: the modelled steps are the same, so the known witness stands in the model; the suite does not drive that interleaving"
       },
       "replay": [
         {
