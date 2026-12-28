@@ -2,13 +2,17 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRATCH=$(mktemp -d) || exit 1
+SCRATCH=$(mktemp -d -t sl-cache.XXXXXX) || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
 CLAUDE_TMP="$SCRATCH/claude"
 STATUSLINE="$SCRATCH/scripts/statusline/bin/statusline.sh"
 mkdir -p "$CLAUDE_TMP" "${STATUSLINE%/*}"
 ln -s "$SCRIPT_DIR/../../lanes" "$SCRATCH/scripts/lanes"
-sed "s|/tmp/claude|$CLAUDE_TMP|g" "$SCRIPT_DIR/../bin/statusline.sh" > "$STATUSLINE"
+LIVE_CACHE=$(sed -n 's|^mkdir -p \(/[^ ]*\)$|\1|p' "$SCRIPT_DIR/../bin/statusline.sh")
+case "$LIVE_CACHE" in
+    ''|*$'\n'*) echo "ERROR: expected one cache folder in statusline.sh, got '$LIVE_CACHE'" >&2; exit 1 ;;
+esac
+sed "s|$LIVE_CACHE|$CLAUDE_TMP|g" "$SCRIPT_DIR/../bin/statusline.sh" > "$STATUSLINE"
 
 eval "$(sed -n -e '/^blue=/,/^reset=/p' -e '/^color_for_pct() {/,/^}/p' \
     -e '/^build_bar() {/,/^}/p' -e '/^iso_to_epoch() {/,/^}/p' "$STATUSLINE")"
