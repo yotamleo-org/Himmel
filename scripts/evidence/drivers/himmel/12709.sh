@@ -25,7 +25,7 @@ if [ "$verb" = "--check" ]; then
   if [ "$3" = creative ]; then echo "creative check blew up" >&2; exit 2; fi
   echo "OK codex_$3"
 fi
-if [ "$verb" = "--instance" ]; then printf '{"homePath":"/h/%s"}\n' "$2"; fi
+if [ "$verb" = "--instance" ]; then echo '{"launchArgs":""}'; fi
 STUB
 printf '#!/usr/bin/env bash\nexit 0\n' >"$r/scripts/t3/antigravity-profiles.sh"
 # shellcheck disable=SC2016
