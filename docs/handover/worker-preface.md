@@ -100,12 +100,11 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 
 ## Tests
 
-New unit suites, four kinds only: bug-fix regression, guard row, static scan, pure-function table test;
-else the layer `worker-sections/shell-and-tests.md` names.
-Failing-first, pasted, only for a bug fix, a guard row or a scan.
-`bash scripts/cr/impacted-suites.sh --plan <base>..<head>` marks each suite local or CI. Run the local ones,
-each as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`. Destructive or load commands: test VM only.
-Restore, sandbox and replay rules: same page.
+New unit suites: bug-fix regression, guard row, static scan (each failing-first, pasted) or pure-function
+table test; else its layer: `worker-sections/shell-and-tests.md` (restore, replay).
+One-off: a check only showing your change does what you wrote is run once, named in PR text, not committed.
+`bash scripts/cr/impacted-suites.sh --plan <base>..<head>` marks each local or CI; local:
+`bash scripts/quiet-run.sh suite -- bash <test-*.sh>`. Destructive or load commands: test VM only.
 
 ## Shipping
 

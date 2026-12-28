@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the honesty lint refuses a new shell test with no Tests: line and says what to add, and passes its twin that names the file under test
+# evidence: the honesty lint refuses a new shell test with no Tests: line and says what to add, and passes its twin that names the file under test; the prompt a panel reviewer gets asks whether a new test's fault could come back, for each of three model families
 # verify: feature
 # mutate: scripts/lint/honesty-canfail.mjs::if (header) report(isNew && !grace, header);
-# not-shown: the lint job on GitHub and the broken-file runs, which only print and need a sandbox inside the sandbox (https://docs.github.com/actions/reference/runners/github-hosted-runners)
+# not-shown: the lint job on GitHub and the broken-file runs, which only print and need a sandbox inside the sandbox; no model is called, so what a reviewer does with the question is not shown; the builder texts are not run; the Claude floor reviewer does not carry the question (https://docs.github.com/actions/reference/runners/github-hosted-runners)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -39,4 +39,26 @@ out="$(gate t/test-good.sh)"; rc=$?
 printf '%s\n' "$out"
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the twin that names its file was refused"
+
+echo "3. critic-first-pass.sh --print-prompt"
+asked="- Could this new test's fault come back after this PR, and would anything else catch it? If it only confirms the change it came with, it is a one-off: ask for it to be removed and its result named in the PR text."
+diff='diff --git a/foo.sh b/foo.sh
+--- a/foo.sh
++++ b/foo.sh
+@@ -1 +1,2 @@
+ line
++another line'
+
+for model in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do
+    printf '%s' "$diff" | CRITIC_KNOWN_FINDINGS=0 HIMMEL_FLOW_RUNS_LEDGER="$w/flow.jsonl" CR_LEDGER="$w/ledger.jsonl" \
+        bash scripts/cr/critic-first-pass.sh --model "$model" --print-prompt > "$w/prompt" 2> "$w/err" || fail "no prompt for $model"
+    grep -qxF -- "$asked" "$w/prompt" || fail "the prompt for $model does not ask the one-off question"
+    next="$(grep -xF -A1 -- "$asked" "$w/prompt" | tail -n 1)"
+    case "$next" in
+        "- DO NOT INVENT FINDINGS."*) ;;
+        *) fail "the rule after the question is gone from the prompt for $model" ;;
+    esac
+    echo "$model: the prompt asks the question and keeps the rule after it"
+done
+
 echo "EVIDENCE-CLAIM holds"

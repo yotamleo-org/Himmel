@@ -43,5 +43,7 @@ future upstream revision against this file):
    "Be thorough in your analysis and bold in your recommendations" (operator
    decision 730; `scripts/lint/test-audit-prompt-sentence.sh` fails without it).
    No evidence rule above it changes.
+9. The Authoring gate gains one himmel line after its four questions: a
+   one-off check is run once and named in the PR text, not committed.
 
-Apart from these eight deviations, no rule text differs from the pinned commit.
+Apart from these nine deviations, no rule text differs from the pinned commit.

@@ -211,7 +211,9 @@ template_version: 3
 >    suite is one of four kept kinds: a failing-first regression for a bug fix,
 >    a guard or security table row, a static or registry scan, or a table test
 >    on a pure decision or parse function. Any other promise goes to the layer
->    `worker-sections/shell-and-tests.md` names for it. Which
+>    `worker-sections/shell-and-tests.md` names for it.
+>    One-off: a check that only shows your change does what you just wrote is run once and named in the PR text, not committed.
+>    Which
 >    impacted suites run locally and which go to CI as `SUITE <p> = CI`:
 >    `bash scripts/cr/impacted-suites.sh --plan <base>..<head>` prints the split (a worker
 >    runs locally the suite its PR changed with its failing-first proof, plus a suite CI
