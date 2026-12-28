@@ -115,6 +115,8 @@ grep -q 'INFO C44-skill-index' <<< "$c44" || grep -q 'INFO.*qmd-index not wanted
   || fail "f: C44 on a healthy starter install is not INFO: $c44"
 ok "f: doctor C44 stays INFO"
 
+printf '#!/usr/bin/env bash\nexit 0\n' > "$core_bin/bun"
+chmod +x "$core_bin/bun" || fail "cannot make the bun stub"
 mkdir -p "$HOME/.config/qmd" || fail "cannot create the qmd config dir"
 printf 'collections:\n  himmel:\n    path: /nonexistent\n' > "$HOME/.config/qmd/index.yml"
 out=$(status_from "$repo_root") || fail "g: status failed: $out"
