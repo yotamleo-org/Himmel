@@ -827,7 +827,7 @@ sig_case() {
     if [ -n "$4" ]; then
         ticks_before=$(wc -c < "$STUB/ticks"); printf '%s\n' "$4" > "$STUB/tick.sleep"
         n=0
-        while [ "$n" -lt 100 ] && [ "$(wc -c < "$STUB/ticks")" -lt $((ticks_before + 2)) ]; do sleep 0.05; n=$((n + 1)); done
+        while [ "$n" -lt 400 ] && [ "$(wc -c < "$STUB/ticks")" -lt $((ticks_before + 2)) ]; do sleep 0.05; n=$((n + 1)); done
         [ "$(wc -c < "$STUB/ticks")" -ge $((ticks_before + 2)) ] || fail "(sig $1) the slow ticks never started"
     else
         wait_hb_state "$I" waiting || fail "(sig $1) the waiter never reached state=waiting"
@@ -846,6 +846,33 @@ sig_case idle-term TERM 3 "" 143 signal-TERM
 sig_case idle-hup HUP 3 "" 129 signal-HUP
 sig_case tick-term TERM 0.2 3 143 signal-TERM
 sig_case tick-hup HUP 0.2 3 129 signal-HUP
+
+mkdir -p "$WORK/slowdate" "$WORK/holdbin"
+printf '#!/usr/bin/env bash\nsleep 0.2\nexec %s "$@"\n' "$(command -v date)" > "$WORK/slowdate/date"
+cat > "$WORK/holdbin/awk" <<EOF
+#!/usr/bin/env bash
+case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; sleep 1 ;; esac
+exec "$(command -v awk)" "\$@"
+EOF
+chmod +x "$WORK/slowdate/date" "$WORK/holdbin/awk"
+PATH="$WORK/slowdate:$PATH" sig_case tick-term-slow-date TERM 0.2 3 143 signal-TERM
+
+reset_stub
+vmrun_line ok:2/2,busy=0
+I="$(new_inbox sig-exit)"
+PATH="$WORK/holdbin:$PATH" start "$I" "$WORK/sig-exit.out" --workers "N1.md"
+wait_hb "$I" || fail "(sig held-exit) no baseline heartbeat"
+printf 'N1 handled -\n' > "$I.wait.digest"
+tick_line "N1:FRESH" "ok"
+vmrun_line DEAD
+n=0
+while [ "$n" -lt 400 ] && [ ! -e "$WORK/holdbin/held" ]; do sleep 0.05; n=$((n + 1)); done
+[ -e "$WORK/holdbin/held" ] || fail "(sig held-exit) the wake never reached its exit step"
+kill -TERM "$WPID" 2>/dev/null
+wait_exit "$WPID" 1000
+[ "$rc" != running ] || stop_waiter "$WPID"
+check "(sig held-exit) a TERM during a wake's exit leaves the wake's note" "yes" "$(if grep -q 'state=exited exit=wake-tick' "$I.wait"; then echo yes; else tail -n 1 "$I.wait" 2>&1; fi)"
+check "(sig held-exit) and the wake's last line is still printed" "1" "$(grep -c '^absorbed since last wake' "$WORK/sig-exit.out")"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
