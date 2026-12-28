@@ -137,12 +137,14 @@ run_locked() {
     return 2
 }
 
+fmt_at() { date -d "@$1" "$2" 2>/dev/null || date -r "$1" "$2"; }
+
 since_due() {
-    local due stamp hour minute second
-    due="$("$CRONTAB_BIN" -l | awk -v t=" # $TASK_NAME" 'index($0 "\n", t "\n") { print $2 * 3600 + $1 * 60; exit }')"
+    local due hour minute second
+    due="$("$CRONTAB_BIN" -l | awk -v t=" # $TASK_NAME" '$1 !~ /^#/ && index($0 "\n", t "\n") { print $2 * 3600 + $1 * 60; exit }')"
     [[ "$due" =~ ^[0-9]+$ ]] || return 1
-    read -r stamp hour minute second <<<"$(date '+%s %H %M %S')"
-    echo $((($(now) % 86400 + 10#$hour * 3600 + 10#$minute * 60 + 10#$second - stamp % 86400 - due + 172800) % 86400))
+    read -r hour minute second <<<"$(fmt_at "$(now)" '+%H %M %S')"
+    echo $(((10#$hour * 3600 + 10#$minute * 60 + 10#$second - due + 86400) % 86400))
 }
 
 cmd_check() {
@@ -152,7 +154,10 @@ cmd_check() {
         return 2
     fi
     limit=$(($(now) - MAX_AGE))
-    if elapsed="$(since_due)"; then limit=$(($(now) - elapsed - 3600)); fi
+    if elapsed="$(since_due)"; then
+        limit=$(($(now) - elapsed))
+        [ "$(fmt_at "$(now)" +%z)" = "$(fmt_at $((limit - 3600)) +%z)" ] || limit=$((limit - 3600))
+    fi
     while IFS= read -r suite; do
         seen=""
         [ ! -f "$STATE" ] || seen="$(awk -F'\t' -v s="$suite" '$1 == s { print $3 }' "$STATE")"

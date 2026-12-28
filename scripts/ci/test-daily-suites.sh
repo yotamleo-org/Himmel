@@ -107,6 +107,21 @@ row "a result of today's run: the check is green" rc_is 0
 seen_at $((due - 86400 + 1800))
 check_at $((due - 7800))
 row "before today's run: yesterday's result counts" rc_is 0
+seen_at $((due - 1500))
+check_at $((due + 21600))
+row "a hand run shortly before today's time does not hide a missed run" rc_is 1
+seen_at $((due + 1800))
+{ printf '# 55 4 * * * "x" run --runner "r" # HIMMEL-DailySuites\n'; cat "$TABLE"; } >"$tmp/commented" && cp "$tmp/commented" "$TABLE"
+check_at $((due + 21600))
+row "a commented line is no schedule" rc_is 0
+printf '40 2 * * * "x" run --runner "r" # HIMMEL-DailySuites\n' >"$TABLE"
+check_in() { TZ='CET-1CEST,M3.5.0,M10.5.0/3' DAILY_SUITES_NOW="$1" run_job check; }
+seen_at 1711844700
+check_in 1711867200
+row "the day the clocks go forward: the hour is allowed" rc_is 0
+seen_at 1729989900
+check_in 1730014800
+row "the day the clocks go back: the hour is allowed" rc_is 0
 rm "$TABLE"
 
 printf '[PASS] scripts/a/test-one.sh (1s)\n[PASS] scripts/a/test-two.sh (1s)\n' >"$RUNNER_OUT"
