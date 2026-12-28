@@ -627,8 +627,6 @@ scripts/lib/wire-statusline.sh	mktemp	1
 scripts/lint/test-check-history-comments.sh	bash32	1
 scripts/luna-upgrade-all.sh	mktemp	11
 scripts/luna-vitals/connectors/pull-cadence.sh	errexit	1
-scripts/luna/file-clipper-tickets.sh	errexit	1
-scripts/luna/file-clipper-tickets.sh	mktemp	1
 scripts/luna/graphmap-cadence.sh	errexit	1
 scripts/luna/graphmap-cadence.sh	gnu-flag	1
 scripts/luna/pipeline-cadence.sh	errexit	1

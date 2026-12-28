@@ -1068,7 +1068,6 @@ scripts/luna/test-backfill-sessions.sh	33
 scripts/luna/test-cadence-alert.sh	1
 scripts/luna/test-crystallize-note.sh	4
 scripts/luna/test-fetch-health.sh	2
-scripts/luna/test-file-clipper-tickets.sh	1
 scripts/luna/test-graphmap-cadence.sh	79
 scripts/luna/test-qmd-cadence.sh	11
 scripts/luna/test-qmd-embed-model.sh	4
