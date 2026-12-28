@@ -32,11 +32,10 @@ jobs:
     # the script recognises the nightly and skips it) and a manual dispatch.
     # PR runs never are.
     if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'
-    # One report at a time; a newer one replaces a pending one. A cancelled run
-    # (a superseded push run has no job) reports apart, so it takes no place.
     concurrency:
-      group: main-sweep-red${{ github.event.workflow_run.conclusion == 'cancelled' && format('-{0}', github.event.workflow_run.id) || '' }}
+      group: main-sweep-red
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

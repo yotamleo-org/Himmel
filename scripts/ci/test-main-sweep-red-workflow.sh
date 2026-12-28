@@ -70,10 +70,12 @@ else
   ok "checkout is the default branch, not the swept commit"
 fi
 
-if has "^      group: main-sweep-red\\\$\{\{ github\.event\.workflow_run\.conclusion == 'cancelled' && format\('-\{0\}', github\.event\.workflow_run\.id\) \|\| '' \}\}$" && has '^      cancel-in-progress: false$' && ! has '^concurrency:'; then
-  ok "concurrency: one main-sweep-red group on the job, a cancelled run apart, cancel-in-progress false"
+queue_row="concurrency must be the job's group main-sweep-red with cancel-in-progress false and queue max"
+if issue_has '^      group: main-sweep-red$' && issue_has '^      cancel-in-progress: false$' \
+   && issue_has '^      queue: max$' && ! has '^concurrency:'; then
+  ok "concurrency: one main-sweep-red group on the job, no report cancelled or replaced"
 else
-  bad "concurrency must be the job's group main-sweep-red with cancel-in-progress false"
+  bad "$queue_row"
 fi
 
 if has 'bash scripts/ci/main-sweep-red-issue\.sh "\$\{\{ github\.event\.workflow_run\.id \}\}"'; then
@@ -193,6 +195,7 @@ if [ -z "${SELF_CONTROL:-}" ]; then
   caught "W6 no attempt condition" W2 '!/run_attempt == 1$/'
   caught "W6 present number not asked" W2 '{ sub(/[$]\(gh api "[$]run" --jq \.run_attempt\)/, "1") } 1'
   caught "W6 no needs" W4 '!/^    needs: main-sweep-red$/'
+  caught "W6 pending report replaced" "$queue_row" '!/^      queue: max$/'
   caught "W6 right at the top" "$rights_row|W5" '{ sub(/^  actions: read$/, "  actions: write") } 1'
   caught "W6 right in the issue job" W5 '{ print } /^    runs-on: / && !n++ { print "    permissions:"; print "      actions: write" }'
   caught "W6 no condition at the issue job" "$gate_row" '!/^    if: github\.event\./'

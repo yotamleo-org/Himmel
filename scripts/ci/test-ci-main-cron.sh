@@ -77,7 +77,10 @@ nightly="$(grep -c "github.event.schedule == '17 7 \* \* \*'" <<< "$stripped")"
 if [ "$nightly" -ge 3 ]; then ok "nightly gates keyed on the nightly cron ($nightly sites)"
 else bad "only $nightly nightly-cron gates (expected >= 3)"; fi
 
-gates="$(grep -E '^[[:space:]]*(- )?if:' <<< "$stripped")"
+gates="$(awk '
+  f && NF { match($0, /^ */); if (RLENGTH > ind) { print; next } f = 0 }
+  /^[[:space:]]*(- )?if:/ { print; match($0, /^[[:space:]]*(- )?/); ind = RLENGTH; f = 1 }
+' <<< "$stripped")"
 if grep -q "github.event_name == 'push'" <<< "$gates"; then bad "a gate still keys on event_name == 'push'"
 else ok "no gate keys on event_name == 'push'"; fi
 

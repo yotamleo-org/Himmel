@@ -58,13 +58,9 @@ else
 fi
 
 bun_group="$(sed -n 's/^      group:[[:space:]]*\(bun-suites-.*\)$/\1/p' "$CI_YML")"
-case "$bun_group" in
-  *"github.ref }}\${{ github.event_name == 'push' && github.run_attempt == 1 && '-push' || '' }}"*)
-    ok "bun-suites: a push run's group is not the sweep's and dispatch's" ;;
-  *) bad "bun-suites: sweep and dispatch runs on main can wait on a push run; group='$bun_group'" ;;
-esac
+bun_suffix="${bun_group##*'github.ref }}'}"
 
-if python3 - "$group" "$cancel" <<'PY'
+if python3 - "$group" "$cancel" "$bun_suffix" <<'PY'
 import re, sys
 from types import SimpleNamespace as NS
 
@@ -80,7 +76,7 @@ def ctx(event, run_id, ref="refs/heads/x", pr=None, attempt=1):
     return {"github": NS(event_name=event, run_id=run_id, ref=ref, run_attempt=attempt,
                          event=NS(action="synchronize", label=NS(name=""), pull_request=NS(number=pr)))}
 
-group, cancel = sys.argv[1], sys.argv[2]
+group, cancel, bun = sys.argv[1], sys.argv[2], sys.argv[3]
 runs = {
     "pr5-a":    ctx("pull_request", 1001, ref="refs/pull/5/merge", pr=5),
     "pr5-b":    ctx("pull_request", 1002, ref="refs/pull/5/merge", pr=5),
@@ -92,15 +88,24 @@ runs = {
     "push-a":   ctx("push", 1007, ref="refs/heads/main"),
     "push-b":   ctx("push", 1008, ref="refs/heads/main"),
     "rerun":    ctx("push", 1007, ref="refs/heads/main", attempt=2),
+    "sweep-re": ctx("schedule", 1004, ref="refs/heads/main", attempt=2),
 }
 try:
     g = {k: evaluate(group, c) for k, c in runs.items()}
     c = {k: evaluate(cancel, x) for k, x in runs.items()}
+    b = {k: evaluate(bun, x) for k, x in runs.items()}
 except Exception as e:  # a group that does not evaluate cannot be disjoint
     print(f"FAIL - group/cancel expression does not evaluate: {e!r}")
     sys.exit(1)
 
 errs = []
+# the bun-suites group of a run is its ref plus this suffix
+if b["push-a"] != b["push-b"] or b["push-a"] == b["main-a"]:
+    errs.append("bun-suites: push runs do not share a group apart from the sweep's")
+if b["main-a"] != b["dispatch"]:
+    errs.append("bun-suites: sweep and dispatch first attempts left their shared group")
+if len({b["rerun"], b["sweep-re"], b["push-a"], b["main-a"]}) != 4:
+    errs.append("bun-suites: a re-run holds a place in the push or sweep group")
 if g["pr5-a"] != g["pr5-b"]: errs.append("two runs of one PR do not share a group")
 if g["pr5-a"] == g["pr6"]: errs.append("two PRs share a group")
 if g["main-a"] == g["main-b"]: errs.append("two main cron runs share a group (one would queue behind the other)")

@@ -3,9 +3,9 @@
 # verify: feature
 # mutate: scripts/ci/main-sweep-red-issue.sh:: or .event == \"push\"
 # not-shown: a real push run and the queue GitHub keeps for the group (https://docs.github.com/actions); the expressions are read from the workflows and evaluated here
-set -u
+set -uo pipefail
 
-fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+fail(){ echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 command -v node >/dev/null 2>&1 || fail "no node"

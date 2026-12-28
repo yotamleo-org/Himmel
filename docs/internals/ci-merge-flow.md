@@ -215,7 +215,8 @@ main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 
 A push, scheduled or hand-started `ci.yml` run on main that fails or times out at its first
 attempt repeats its failed jobs once by itself (the job `rerun-once` in
-`main-sweep-red.yml`), and main counts as red until that second attempt has ended green.
+`main-sweep-red.yml`), and main counts as red until that second attempt, or a newer run on
+main, has ended green.
 
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.

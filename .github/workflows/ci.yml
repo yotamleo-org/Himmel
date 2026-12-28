@@ -1665,7 +1665,7 @@ jobs:
       packages: read
     # Each part has its own group per ref; a push run has one apart from the sweep's.
     concurrency:
-      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}${{ github.event_name == 'push' && github.run_attempt == 1 && '-push' || '' }}
+      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('-{0}', github.run_id) || github.event_name == 'push' && '-push' || '' }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -2465,7 +2465,7 @@ jobs:
       # have missed, for the selector's miss ledger.
       # One run can cover several merges, so a run on main names
       # the merges it covers: the sha of the previous completed non-PR run on
-      # main (any conclusion) up to this sha. Best effort -- an API failure or
+      # main (success or failure) up to this sha. Best effort -- an API failure or
       # no earlier run leaves `range` empty and never fails the job.
       - name: Merge range since the previous main run
         id: range
