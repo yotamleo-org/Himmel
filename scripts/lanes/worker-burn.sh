@@ -69,10 +69,14 @@ for _, path, size in sorted(files, reverse=True):
     if size < len(want):
         continue
     try:
-        with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        handle = open(path, "rb")
+    except OSError:
+        continue
+    try:
+        with handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
             hit = data.find(want) >= 0
     except (OSError, ValueError):
-        continue
+        sys.exit(1)
     if hit:
         print(path)
         break

@@ -139,6 +139,19 @@ eq "a failing python3 leaves no path behind when nothing matches" "$?" "2"
 eq "a python3 that fails still resolves the session name" "$rc_badpy" "0"
 has "a failing python3 falls back to the same newest-mtime file" "$out_badpy" "older-name.jsonl: calls=4"
 
+mkdir -p "$TMP/nommap"
+cat > "$TMP/nommap/python3" <<'SH'
+#!/usr/bin/env bash
+exec "$REAL_PY" -I -c "import mmap
+def refuse(*a, **k): raise OSError
+mmap.mmap = refuse
+$3" "$4" "$5"
+SH
+chmod +x "$TMP/nommap/python3"
+REAL_PY="$(command -v python3)"
+out_nommap=$(REAL_PY="$REAL_PY" PATH="$TMP/nommap:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1)
+has "a file system that refuses mmap still resolves the session name" "$out_nommap" "older-name.jsonl: calls=4"
+
 echo "---"
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
