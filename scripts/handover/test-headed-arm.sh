@@ -2586,8 +2586,7 @@ not_contains "guard_control_worktree_passes: no refusal" "$goutc1" "refusing to 
 GSTALE="$tmp/guard-stale-wt"
 GOLDER="$(for r in refs/remotes/origin/main refs/heads/main HEAD; do git -C "$GWT" log -2 --format=%H "$r" -- .claude/settings.json 2>/dev/null && break; done | sed -n 2p)"
 gsaid=""
-if [ -n "$GOLDER" ] && gsaid="$(git -C "$GWT" worktree add -q --detach "$GSTALE" "$GOLDER" 2>&1)"; then
-  trap 'git -C "$GWT" worktree remove --force "$GSTALE" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+if [ -n "$GOLDER" ] && gsaid="$({ git clone -q --shared --no-checkout "$GWT" "$GSTALE" && git -C "$GSTALE" checkout -q --detach "$GOLDER"; } 2>&1)"; then
   dgc2="$tmp/gc2"; mk_stub "$dgc2" 1 alive "PROJ-9026-gc2"
   goutc2="$(GREPO="$GSTALE" glaunch "$dgc2" PROJ-9026-gc2 X=1)"; grcc2=$?
   wait_record "$dgc2" || true
