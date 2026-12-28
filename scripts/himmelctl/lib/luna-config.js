@@ -9,9 +9,26 @@ const configAudit = () => require('../../lib/config-audit.cjs');
 
 const CURRENT_VERSION = 1;
 
-function configPath() {
+function configReadPath() {
   if (process.env.HIMMEL_LUNA_CONFIG_PATH) return process.env.HIMMEL_LUNA_CONFIG_PATH;
   return require('../../lib/policy-home.cjs').policyConfigPath();
+}
+
+function realDir(dir) {
+  try { return fs.realpathSync(dir); } catch (_) { return path.resolve(dir); }
+}
+
+function homeMoved(file, home) {
+  return Object.assign(new Error(`luna-config: ${file} is not handed out for writing to ${process.argv[1] || 'an inline script'}: `
+    + `HOME (${home}) is not the account home; set HIMMEL_LUNA_CONFIG_PATH to the file you mean`), { code: 'EHOMEMOVED' });
+}
+
+function configPath() {
+  const file = configReadPath();
+  const home = process.env.HOME;
+  const moved = !process.env.HIMMEL_LUNA_CONFIG_PATH && home && realDir(home) !== realDir(path.dirname(path.dirname(file)));
+  if (moved) throw homeMoved(file, home);
+  return file;
 }
 
 let sectionCache = null;
@@ -64,8 +81,6 @@ function defaultConfig() {
     },
     bridge: {
       enabled: false,
-      envPath: '~/.claude/channels/telegram/.env',
-      whisper: { cli: null, model: 'ggml-small.bin' },
     },
   };
 }
@@ -179,12 +194,13 @@ const SCHEMA = {
       type: 'object',
       fields: {
         enabled: { type: 'boolean' },
-        envPath: { type: 'string' },
+        envPath: { type: 'string', optional: true },
         whisper: {
           type: 'object',
+          optional: true,
           fields: {
-            cli: { type: 'stringOrNull' },
-            model: { type: 'string' },
+            cli: { type: 'stringOrNull', optional: true },
+            model: { type: 'string', optional: true },
             modelPath: { type: 'string', optional: true, soft: true },
           },
         },
@@ -437,7 +453,7 @@ function remember(result) {
 }
 
 function inspectFull() {
-  const p = configPath();
+  const p = configReadPath();
   if (!fs.existsSync(p)) {
     return remember({ file: p, doc: defaultConfig(), raw: null, existed: false, filled: [], unknown: [], errors: [], invalid: [] });
   }
@@ -674,7 +690,7 @@ function plan(p, mutator, quiet) {
   return { existed, prior, next, keys };
 }
 
-function preview(mutator, { file = configPath() } = {}) {
+function preview(mutator, { file = configReadPath() } = {}) {
   const { keys } = plan(file, mutator, true);
   return { changed: (keys || []).map((k) => k.join('.')) };
 }
@@ -751,5 +767,5 @@ function save(doc, { fill = false } = {}) {
 
 module.exports = {
   load, inspect, inspectFull, sections, isProtectedPath, pathSpec, preview, update, save, changedLeaves, migrate,
-  validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION,
+  validateConfig, validateVm, unknownKeys, defaultConfig, configPath, configReadPath, CURRENT_VERSION,
 };

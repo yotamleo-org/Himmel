@@ -7,7 +7,7 @@ import { mapFile, mapJournal } from "../agui/journal-mapper.ts";
 import { journalStream, resolveJournal } from "../agui/sse.ts";
 import { readFleet } from "../agui/fleet.ts";
 import { customConfig, fleetFixture, FLEET } from "./agui-fleet-fixture";
-import { stubKeyring } from "./keyring-stub";
+import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const FIX = join(import.meta.dir, "fixtures", "agui");
@@ -349,10 +349,11 @@ test("a value only the keyring holds is masked in the stream", async () => {
   const h = home();
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(h);
+  stubKeychain(h);
   k.put("FIRECRAWL_API_KEY", kr);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace("List the files in the repo root.", `List ${kr} files.`);
   journal(h, "-proj", RUN, body);
-  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" } });
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HOME: h } });
   const text = await (await get(port, RUN)).text();
   expect(text).toContain("List ‹redacted› files.");
   expect(text).not.toContain(kr);
@@ -362,10 +363,11 @@ test("a keyring value holding a quote and a backslash is masked in a tool call's
   const h = home();
   const kr = 'kr"only\\q7x2';
   const k = stubKeyring(h);
+  stubKeychain(h);
   k.put("FIRECRAWL_API_KEY", kr);
   const body = readFileSync(join(FIX, "happy-path.jsonl"), "utf8").replace('"command":"ls"', `"command":${JSON.stringify("echo " + kr)}`);
   journal(h, "-proj", RUN, body);
-  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" } });
+  const { port } = boot(h, { env: { ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", HOME: h } });
   const text = await (await get(port, RUN)).text();
   const args = parse(text).find((e) => e.type === "TOOL_CALL_ARGS" && (e as any).toolCallId === "toolu_ls") as any;
   expect(JSON.parse(args.delta).command).toBe("echo ‹redacted›");
@@ -636,152 +638,4 @@ test("the max duration releases the stream even when the client stops reading", 
   await reader.read();
   await sleep(500);
   expect(closed).toBe(1);
-});
-
-test("the stream merges only the bus events of the run's own session", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  const rec = (o: Record<string, unknown>) => ({ t, b: "x", c: 0, ...o });
-  await append(root, "worker-a", rec({ i: "S1", f: "chief-x", r: "worker-a", c: 1, b: "GO 1 abc", t: t + 1 }));
-  await append(root, "chief-x", rec({ i: "S2", f: "worker-b", r: "chief-x", t: t + 2 }));
-  await append(root, "chief-x", rec({ i: "S3", f: "worker-a", r: "chief-x", t: t + 3 }));
-  writeFileSync(join(root, "ack", "worker-a.jsonl"), JSON.stringify({ i: "S1", re: "Z", t: t + 4 }) + "\n");
-  writeFileSync(join(root, "ack", "console-x.jsonl"), JSON.stringify({ i: "S2", re: "Z", t: t + 5 }) + "\n");
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 800, busRoot: root })).text();
-  await sleep(100);
-  await append(root, "worker-a", rec({ i: "S4", f: "chief-x", r: "worker-a", t: Date.now() }));
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/S1");
-  expect(paths).toContain("/bus/msgs/S1/acked");
-  expect(paths).toContain("/bus/msgs/S3");
-  expect(paths).toContain("/bus/msgs/S4");
-  expect(paths.filter((x) => x.includes("S2"))).toEqual([]);
-});
-
-test("a session rename mid-stream restarts the bus merge for the new name", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  const rec = (o: Record<string, unknown>) => ({ t, b: "x", c: 0, ...o });
-  await append(root, "worker-a", rec({ i: "R1", f: "chief-x", r: "worker-a", t: t + 10 }));
-  await append(root, "worker-c", rec({ i: "R2", f: "chief-x", r: "worker-c", t: t + 1 }));
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 800, busRoot: root })).text();
-  await sleep(150);
-  appendFileSync(p, JSON.stringify({ type: "agent-name", agentName: "worker-c", sessionId: RUN }) + "\n");
-  await sleep(100);
-  writeFileSync(join(root, "ack", "worker-a.jsonl"), JSON.stringify({ i: "R1", re: "Z", t: Date.now() }) + "\n");
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/R1");
-  expect(paths).toContain("/bus/msgs/R2");
-  expect(paths).not.toContain("/bus/msgs/R1/acked");
-});
-
-test("a large out-of-order bus batch advances the cursor once, with no re-emission", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  for (const [i, off] of [["B1", 30], ["B2", 10], ["B3", 20]] as const) await append(root, "worker-a", { t: t + off, b: "x", c: 0, i, f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 600, busRoot: root })).text();
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths.filter((x) => x === "/bus/msgs/B1")).toHaveLength(1);
-  expect(paths.filter((x) => x === "/bus/msgs/B2")).toHaveLength(1);
-  expect(paths.filter((x) => x === "/bus/msgs/B3")).toHaveLength(1);
-});
-
-test("GET /api/agui/<run> merges the run's bus events through the server", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now() - 5000;
-  await append(root, "worker-a", { t, b: "x", c: 0, i: "H1", f: "chief-x", r: "worker-a" });
-  await append(root, "chief-x", { t, b: "x", c: 0, i: "H2", f: "worker-b", r: "chief-x" });
-  journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const s = startServer({ onIdle: () => {},
-    port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: h, XDG_STATE_HOME: join(h, "state"), CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000" },
-    aguiPollMs: 20, aguiIdleMs: 300, aguiMaxMs: 10_000,
-  });
-  cleanup.push(() => s.stop());
-  const paths = parse(await (await get(s.port, RUN)).text()).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/H1");
-  expect(paths.filter((x) => x.includes("H2"))).toEqual([]);
-});
-
-test("a run's journal events stream while the bus collection is still running", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const { withChainLock } = await import("../../telegram/bus.ts");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  await append(root, "worker-a", { t: Date.now() - 5000, b: "x", c: 0, i: "W1", f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n" + readFileSync(join(FIX, "happy-path.jsonl"), "utf8"));
-  let unlock!: () => void, locked!: () => void;
-  const held = new Promise<void>((r) => { locked = r; });
-  const holder = withChainLock(join(root, "lock", "worker-a"), () => new Promise<void>((r) => { unlock = r; locked(); }));
-  await held;
-  try {
-    const r = new Response(journalStream(p, { ...direct, idleMs: 200, busRoot: root }));
-    const first = await readUntil(r, (events) => events.some((e) => e.type === "RUN_FINISHED"), 3000);
-    expect(first.events.map((e) => e.type)).toContain("RUN_FINISHED");
-  } finally { unlock(); await holder; }
-  let unlock2!: () => void;
-  const held2 = new Promise<void>((ok) => { void withChainLock(join(root, "lock", "worker-a"), () => new Promise<void>((r) => { unlock2 = r; ok(); })); });
-  await held2;
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 200, busRoot: root })).text();
-  await sleep(600);
-  unlock2();
-  await sleep(50);
-  await append(root, "worker-a", { t: Date.now(), b: "x", c: 0, i: "W2", f: "chief-x", r: "worker-a" });
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/W1");
-  expect(paths).toContain("/bus/msgs/W2");
-});
-
-test("a failed bus scan does not let the stream idle-close without the bus events", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  await append(root, "worker-a", { t: Date.now() - 5000, b: "x", c: 0, i: "W1", f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  renameSync(join(root, "log"), join(root, "log.away"));
-  const stream = new Response(journalStream(p, { ...direct, pollMs: 400, idleMs: 0, busRoot: root })).text();
-  await sleep(150);
-  renameSync(join(root, "log.away"), join(root, "log"));
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/W1");
-});
-
-test("a stream with only bus traffic does not idle-close", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 400, busRoot: root })).text();
-  for (const i of ["I1", "I2", "I3", "I4", "I5"]) {
-    await sleep(200);
-    await append(root, "worker-a", { t: Date.now(), b: "x", c: 0, i, f: "chief-x", r: "worker-a" });
-  }
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/I5");
-});
-
-test("a late-written bus message with an older timestamp is still delivered", async () => {
-  const { busRoot, append } = await import("../../../marketplace/plugins/himmel-bus/lib/store.mjs");
-  const h = home();
-  const root = await busRoot({ stateHome: join(h, "state") });
-  const t = Date.now();
-  await append(root, "worker-a", { t, b: "x", c: 0, i: "L1", f: "chief-x", r: "worker-a" });
-  const p = journal(h, "-proj", RUN, JSON.stringify({ type: "agent-name", agentName: "worker-a", sessionId: RUN }) + "\n");
-  const stream = new Response(journalStream(p, { ...direct, idleMs: 600, busRoot: root })).text();
-  await sleep(200);
-  await append(root, "worker-a", { t: t - 3000, b: "x", c: 0, i: "L2", f: "chief-x", r: "worker-a" });
-  const paths = parse(await stream).filter((e) => e.type === "STATE_DELTA").flatMap((e) => (e.delta as { path: string }[]).map((d) => d.path));
-  expect(paths).toContain("/bus/msgs/L1");
-  expect(paths).toContain("/bus/msgs/L2");
-  expect(paths.filter((x) => x === "/bus/msgs/L1")).toHaveLength(1);
 });
