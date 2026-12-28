@@ -34,6 +34,7 @@ const at = (f) => path.join(process.cwd(), f);
     'row 6': [first + '=n_Bearer "' + made + '": done', made.slice(-6)],
     'row 7': ['use Bearer "' + made + '" now', made.slice(-6)],
     'row 8': ['{"' + first + '": 73918264}', '918264'],
+    'row 9': [other + ' => sunshine end', 'sunshine'],
   };
   const plain = ['secret-scan: clean', 'token-count: 12345', '{"input_tokens": 73918264, "model": 7}', 'the bearer "token" header'];
   const commands = ['run the check => done', 'the bearer "token" header', 'the standardbearer communications team'];
@@ -41,7 +42,7 @@ const at = (f) => path.join(process.cwd(), f);
   const redactors = [
     ['report redactor', require(at('scripts/himmelctl/lib/redact.js')).redact, Object.keys(rows), plain],
     ['page redactor', page.redact, ['row 4', 'row 6', 'row 7'], plain],
-    ['hook command filter', require(at('scripts/lib/user-scope-filter.cjs')).redact, ['row 2', 'row 3', 'row 4', 'row 7'], commands],
+    ['hook command filter', require(at('scripts/lib/user-scope-filter.cjs')).redact, ['row 2', 'row 3', 'row 4', 'row 7', 'row 9'], commands],
   ];
   let bad = 0;
   const say = (who, what, good, yes, no) => { console.log(who + ', ' + what + ': ' + (good ? yes : no)); if (!good) bad++; };

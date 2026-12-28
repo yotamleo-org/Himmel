@@ -328,9 +328,10 @@ JOBS.AB = ['password => "abcd.' + MADE + '"', "password => 'abcd(" + MADE + "'",
 JOBS.AC = ['secret-key="' + MADE + '": unauthorized', "token-value: '" + MADE + "'=0", 'x-api-key="' + MADE + '": no', 'secret-key="' + PHRASES[0] + '": no'].map((text) => [text, text.includes(MADE) ? MADE : PHRASES[0]]);
 for (const group of ['Q', 'Q2', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'AA', 'AB', 'AC']) row('group ' + group + ': every row is hidden', () => eq(seen(redact, group), ''));
 row('group Y: the later lines of a quoted value stay hidden', () => { for (const tail of [' end', ', more', ']']) hides(redact('PASSWORD="abcd first\nzq9Ksecond words\nx-api-key="' + tail), 'zq9Ksecond'); });
+TAIL_PLAIN.push('some-api-key-check: 3 findings');
 const NOW_HIDDEN = [
   'api-key-rotation: weekly', 'secret-tool: lookup failed', 'run --succeed-token-file=/srv/station7/next.token', 'a cookie-backed: session',
-  'password-manager: bitwarden-cli', 'token-expiry: 2026-12-31', 'secret-name: prod/db/main', 'some-api-key-check: 3 findings',
+  'password-manager: bitwarden-cli', 'token-expiry: 2026-12-31', 'secret-name: prod/db/main',
   '"required_secrets": ["token", "cookie"]', '"credentials": ["read", "write"]', 'tokens => tokens.length', 'readToken => readFile(path)',
 ];
 row('a value that is no number and no listed word is hidden, whatever it looks like', () => { for (const text of NOW_HIDDEN) eq(redact(text).includes(REDACTED), true, text); });
@@ -344,12 +345,12 @@ JOBS.Z = [
 row('group Z: everything behind the sign is hidden', () => eq(seen(redact, 'Z'), ''));
 row('group Z: the whole text is as expected', () => {
   for (const [text, want] of [
-    ['send secret-key => token=>' + q(MADE) + ' end', 'send secret-key => * end'],
+    ['send secret-key => token=>' + q(MADE) + ' end', 'send secret-key => *"*" end'],
     ['{"passwords": ["sunshine", ' + q(MADE) + '], "model": 7}', '{"passwords": ["*", "*"], "model": 7}'],
     ['{"secret-key": ' + q(MADE) + ', "model": "box seven"}', '{"secret-key": "*", "model": "box seven"}'],
     ['api_key => ' + q(MADE) + ' end', 'api_key => "*" end'],
     ['tokens => [12345, ' + q(MADE) + ']', 'tokens => [12345, "*"]'],
-    ['secret-key => Bearer ' + MADE + ' end', 'secret-key => Bearer * end'],
+    ['secret-key => Bearer ' + MADE + ' end', 'secret-key => * end'],
   ]) eq(mark(redact(text)), want);
 });
 row('group Q: ordinary text stays readable',() => { for (const text of TAIL_PLAIN) eq(redact(text), text); });

@@ -181,7 +181,7 @@ test('everything behind the sign of a secret name is hidden in a hook command', 
     ...['{"passwords": ["sunshine", "two"]}', 'password => sunshine'].map((text) => [text, 'sunshine']),
   ];
   assert.equal(readable(rows), '');
-  assert.equal(filter.redact('send secret-key => token=>' + q(M) + ' end'), 'send secret-key =*** *** end');
-  assert.equal(filter.redact('send api_key => ' + q(M) + ' end'), 'send api_key =*** "***" end');
+  assert.equal(filter.redact('send secret-key => token=>' + q(M) + ' end'), 'send secret-key =*** ***"***" end');
+  assert.equal(filter.redact('send api_key => ' + q(M) + ' end'), 'send api_key =*** *** end');
   for (const plain of ['run the check => done', 'count => 12345', 'list = ["' + M.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
 });

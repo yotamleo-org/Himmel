@@ -94,6 +94,144 @@ const named = (all, at) => {
   return SECRET_WORD.test(all.slice(from, end));
 };
 const marks = (s) => s.replace(TAILED_OPENS, (m, at, all) => (named(all, at + m.length) || kept(m, all.slice(at + m.length, at + m.length + 200)) ? m : m + OPEN));
+const MASK = REDACTED;
+const SIGNED_NAME = new RegExp(`(${HELD})((?:-[A-Za-z0-9_]{1,64}){0,8})\\\\*["']?[^\\S\\r\\n]*(=>|:=|={1,3}|:)`, 'g');
+const inScope = (name, tail, sign, first) => sign === '=>' || tail !== '' || first === '[' || (name.includes('-') && `"'\\`.includes(first));
+const stick = (re, s, i) => {
+  re.lastIndex = i;
+  return re.exec(s);
+};
+const GAP = /\s*/y;
+const SIGN = /\s*(?:=>|:=|={1,3}|:)/y;
+const ITEM_GAP = /[\s,]*/y;
+const QUOTE = /(\\*)(["'])/y;
+const SLASHES = /\\+/y;
+const JOINS = /(?![A-Za-z][\w.-]*[=:])[^\s"'\\,;)\]}]/y;
+const NEST = /[([{)\]}]|\\*["']|\\+|\n[^\S\n]*\n/g;
+const COUNT_NAMES = /tokens|token[_-]?(?:count|budget|limit|usage|used|total)/i;
+const PASSWORD_NAMES = /passw|pwd/i;
+const HARMLESS = /^(?:true|false|null|none|nil|undefined|yes|no|on|off|set|unset|empty|missing|required|optional|invalid|expired|denied|failed|passed|done|ok|clean|strict|ready|started|updated|nothing|unauthorized|forbidden|string|number|boolean|bearer|basic)[.!?]?$/i;
+const harmless = (name, value) => value === '' || value === MASK || (COUNT_NAMES.test(name) && /^\d+$/.test(value)) || (!PASSWORD_NAMES.test(name) && HARMLESS.test(value));
+function quoted(s, i) {
+  const [open, slashes, q] = stick(QUOTE, s, i);
+  const from = i + open.length;
+  for (let j = s.indexOf(q, from); j >= 0; j = s.indexOf(q, j + 1)) {
+    let n = 0;
+    while (j - n > from && s[j - n - 1] === '\\') n++;
+    if (slashes ? n === slashes.length : n % 2 === 0) return [from, slashes ? j - n : j, j + 1];
+  }
+  if (!/[^\s,;)\]}]/.test(s[from] || '')) return [from, from, from];
+  const line = s.indexOf('\n', from);
+  return line < 0 ? [from, s.length, s.length] : [from, line, line];
+}
+function nested(s, i) {
+  let depth = 0;
+  NEST.lastIndex = i;
+  for (let m; (m = NEST.exec(s));) {
+    const c = m[0];
+    if (c[0] === '\n') return m.index;
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) {
+      if (--depth === 0) return m.index + 1;
+    } else if (!c.endsWith('\\')) NEST.lastIndex = quoted(s, m.index)[2];
+  }
+  return s.length;
+}
+function bare(s, i, inList) {
+  let j = i;
+  while (j < s.length) {
+    const c = s[j];
+    if (c === '"' || c === "'" || c === '\\') {
+      if (!stick(QUOTE, s, j)) j += stick(SLASHES, s, j)[0].length;
+      else if (j > i && '=>:+.('.includes(s[j - 1])) j = quoted(s, j)[2];
+      else break;
+    } else if ('([{'.includes(c)) j = nested(s, j);
+    else if (/[\s)\]}]/.test(c) || ((c === ',' || c === ';') && (inList || !stick(JOINS, s, j + 1)))) break;
+    else j++;
+  }
+  return j;
+}
+function piece(s, i, inList) {
+  if (!stick(QUOTE, s, i)) {
+    const end = bare(s, i, inList);
+    return [i, end, end];
+  }
+  const found = quoted(s, i);
+  if (!/[+.\w]/.test(s[found[2]] || '')) return found;
+  const end = bare(s, found[2], inList);
+  return [i, end, end];
+}
+function readValue(s, start, name, spans) {
+  let i = start;
+  let depth = 0;
+  while (i < s.length) {
+    if (depth) {
+      const gap = stick(ITEM_GAP, s, i)[0];
+      if (/\n[^\S\n]*\n/.test(gap)) break;
+      i += gap.length;
+      if (s[i] === ']') {
+        i++;
+        if (!--depth) break;
+        continue;
+      }
+    }
+    if (s[i] === '[') {
+      depth++;
+      i++;
+      continue;
+    }
+    const [from, to, end] = piece(s, i, depth > 0);
+    if (end === i) {
+      if (!depth) break;
+      i++;
+      continue;
+    }
+    const value = s.slice(from, to);
+    if (!harmless(name, value)) spans.push([from, to]);
+    i = end;
+    const next = stick(SIGN, s, i);
+    if (next) i += next[0].length;
+    else if (!depth && !/(?:bearer|basic|=>|:|[^=]=)$/i.test(value)) break;
+    if (!depth) i += stick(GAP, s, i)[0].length;
+  }
+  return i;
+}
+function readValues(s) {
+  const spans = [];
+  let covered = 0;
+  SIGNED_NAME.lastIndex = 0;
+  for (let m; (m = SIGNED_NAME.exec(s));) {
+    const [, name, tail, sign] = m;
+    const i = SIGNED_NAME.lastIndex + stick(GAP, s, SIGNED_NAME.lastIndex)[0].length;
+    if (i >= covered && inScope(name, tail, sign, s[i])) covered = readValue(s, i, name + tail, spans);
+  }
+  return spans.map(([from, to]) => s.slice(from, to));
+}
+const WORDED = /[\w-]/;
+function hideRead(out, values) {
+  const pieces = new Map();
+  for (const value of values) {
+    for (const piece of out.includes(value) ? [value] : value.split(/[\s"'\\]+|‹redacted›/).filter((word) => !HARMLESS.test(word))) {
+      const key = piece.slice(0, 4);
+      if (piece.length >= 4) pieces.set(key, (pieces.get(key) || new Set()).add(piece));
+    }
+  }
+  if (!pieces.size) return out;
+  let text = '';
+  let done = 0;
+  for (let i = 0; i + 4 <= out.length; i++) {
+    if (i < done || WORDED.test(out[i - 1] || '')) continue;
+    let end = 0;
+    for (const piece of pieces.get(out.slice(i, i + 4)) || []) {
+      if (i + piece.length > end && out.startsWith(piece, i) && !WORDED.test(out[i + piece.length] || '')) end = i + piece.length;
+    }
+    if (end) {
+      text += out.slice(done, i) + MASK;
+      done = end;
+    }
+  }
+  return text + out.slice(done);
+}
 const SIGNED = new RegExp(`(${REDACTED}\\s+\\\\*(["']))(?=[^"'\\s\\\\]{16})[^0-9"'\\s\\\\]*(?:[0-9]+[^0-9"'\\s\\\\]+){2}[0-9]+[^0-9"'\\s\\\\][^"'\\s\\\\]*(?=\\\\*\\2\\s*[:=])`, 'g');
 const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
@@ -203,6 +341,12 @@ function hideQuoted(s) {
 }
 
 function redact(input, opts) {
+  const out = redactShapes(input, opts);
+  if (typeof input !== 'string' || (opts && opts.idKey)) return out;
+  return hideRead(out, readValues(input));
+}
+
+function redactShapes(input, opts) {
   if (typeof input !== 'string' || input === '') return input;
   let s = input;
   const literals = ((opts && opts.literals) || []).filter((v) => typeof v === 'string' && v.length >= MIN_LITERAL);
