@@ -2997,6 +2997,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         pg_unverified "$far has no ruled skip"
     wb_row "LD5 verify refuses a certificate that leaves a daily suite out of a change that touches its program"
     ld_main "$near\tdaily\tfixture\n" "$near\t^scripts/sample/prog\$\n" || exit 1
+    unset GH_LEAVES
     lp_change ld6 && lp_set '"PREPUBLISH_LEFT_OUT":"boat"' && UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && grep -Fxq "ran boat $near" "$wcert"
     wb_row "LD6 the whole list on a test machine keeps a daily suite"
     git checkout -q -f main && git revert --no-edit "$ld_from..main" > /dev/null && git push -q origin main 2> /dev/null || exit 1
