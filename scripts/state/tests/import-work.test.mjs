@@ -118,6 +118,17 @@ test('time gates use the merge minute, changed or removed wakes replace the old 
   assert.equal(at('12:01').stdout, 'waits: none\n');
 });
 
+test('a wake of now is over, and a person named without a question is a known wait', () => {
+  const s = imported([wait('L1', 'main:#42 + now'), wait('L2', 'main:#42 + person:Pat'), wait('L3', 'now')]);
+  const r = merged(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr.includes('unknown wait'), false, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^ALL L1 /);
+  assert.match(lines[1], /^PART L2 .*left: person:Pat$/);
+});
+
 test('unknown waits keep known matches visible and never produce a false all or none', () => {
   const s = imported([wait('L1', 'main:#42 + mystery:later'), wait('L2', 'date:2026-02-31 13:15'),
     wait('L3', undefined), wait('L4', 'main:#1 + '), wait('L5', 'run:' + 'x'.repeat(1030)), wait('L6', 'main:#42')]);

@@ -61,7 +61,8 @@ function event(s, { at, targets, complete }) {
     const due = minute(s.slice(5));
     if (Number.isFinite(due)) return at >= due ? 'past' : 'left';
   }
-  if (/^(row:L\d+|thread:\S+|run:\S.*|person:[^,]+,\s*\S.*)$/.test(s)) return 'left';
+  if (s === 'now') return 'past';
+  if (/^(row:L\d+|thread:\S+|(run|person):\S.*)$/.test(s)) return 'left';
   return 'unknown';
 }
 

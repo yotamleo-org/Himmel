@@ -67,8 +67,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   All four fields go together. `head` is a commit, or `{"path":"<absolute>","sha256":"<64 hex>"}` for a patch. `waits_for` is
   `merged:<KEY>`, `ended:<thread id>` or `word:<who>`. `taker` is a thread id, never a role, and empty when nobody has the
   work. `merge-on-green.sh` prints each open row waiting for a ticket in the PR title after it merges. After a merge
-  made another way, run `node scripts/state/merge-waits.mjs --bucket <dir> --pr <number> --title "<title>"`.
-  Add `--contract yes` when the first ticket is complete.
+  made another way into this repository's main, run `node scripts/state/merge-waits.mjs --bucket <dir> --pr <number> --title "<title>"`.
+  Add `--contract yes` when the first ticket is complete, and `--at "YYYY-MM-DD HH:MM"` (the merge's local time) for a late run.
   Omit `--bucket` to check the imported work list instead. The report lists any other events a row still needs.
   Close the row when somebody takes the work up.
 - **An operator row is a prepared step.** The operator sees an item only when its row is ready:
