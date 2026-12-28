@@ -58,8 +58,8 @@
 #      not run, holds no live wake of a kind in WAKE_KINDS and needs no outside actor, a proof owed line of its
 #      body with no row, or an `owed →` phrase that names no owned row id - the BLOCKING lines and the ways
 #      forward are on stderr, nothing written (proof_wake.py check)
-#  13  the same gate could not read the merge state (gh, the repo, the ledger or the spool), or the folder or
-#      file for the secret scan could not be made: send BLOCKED to your chief - nothing written
+#  13  the same gate could not read the merge state (gh, repo, ledger or spool), or prim.sh did not load, or the
+#      secret scan's folder or file could not be made: send BLOCKED to your chief - nothing written
 #
 # Platform guard: POSIX bash 3.2+, no GNU-only flags.
 set -u
