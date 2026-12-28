@@ -2051,9 +2051,10 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       try { process.kill(-child.pid, "SIGKILL"); } catch {}
       if (entries(jobs)) bad.push("live job entry");
       if (moment === "twice" && !entries(path.join(jobs, "failed"))) bad.push("no failed job entry");
-      const end = read(path.join(dir, "ledger")).trim().split("\n").map(JSON.parse).filter(row => row.ev === "end");
+      const end = read(path.join(dir, "ledger")).trim().split("\n").filter(Boolean).map(JSON.parse).filter(row => row.ev === "end");
       if (end.length !== 1 || end[0].exit_code !== CODE[signal] || end[0].outcome !== "error") bad.push("wrong end row");
       if (rc !== CODE[signal]) bad.push(`exit ${rc}`);
+      if (bad.length) bad.push(`end rows: ${JSON.stringify(end)}`);
       console.log(`${moment} ${signal}|${bad.join(", ") || "ok"}`);
     }
   }
