@@ -301,5 +301,41 @@ for l in "" LANG=C LANG=C.UTF-8; do
     allowed "13979 umlaut control: still allowed (${l:-no language})" "$out" "$rc"
 done
 
+echo "== (i) 11096: the second shell chain runs the checks Claude runs =="
+unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER
+SECOND_CHAIN="$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[1].command' "$REPO/.codex/hooks.json" | sed -n 's/.*run-hook\.sh --sandbox \([^ ]*\).*/\1/p')"
+mkdir -p "$TMP/salusvault"
+: > "$TMP/salusvault/.salus"
+: > "$TMP/salusvault/note.md"
+refuses() {
+    case "+$SECOND_CHAIN+" in
+        *"+$1+"*) ok "11096 $1 is wired";;
+        *) bad "11096 $1 is wired ($SECOND_CHAIN)";;
+    esac
+    out="$(run_fix "$1" "$2")"
+    denied_by "11096 $1 refuses through the adapter" "$out" ''
+}
+refuses guard-merge-compound.sh 'git status; bash scripts/handover/merge-on-green.sh 1 --go /x/go.md'
+refuses block-jira-compound-write.sh 'echo x && node scripts/jira/dist/index.js create --title t'
+refuses block-tail-pipe-on-gates.sh 'bash scripts/check-ci.sh | tail'
+refuses block-chokepoint-env-prefix.sh 'HIMMEL_FLEET_CAP=99 bash scripts/lib/usage-preflight.sh'
+refuses block-write-into-main-checkout.sh "echo x > $FIX/stray.txt"
+refuses guard-bus-store.sh 'bus register x --role chief'
+HIMMEL_CONSOLE_LEG=t3 refuses block-station-load-test.sh 'seq 9 | xargs -P 8 -n1 echo'
+refuses block-unbounded-tmp-walk.sh "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\""
+refuses guard-chief-ctl-role.sh 'chief-ctl ship 1'
+HIMMEL_SIGNER=1 refuses guard-rm-writes.sh 'git commit -m x'
+HIMMEL_WORKER=1 refuses block-worker-write-fence.sh 'echo x > /srv/outside.txt'
+refuses block-unresolved-cr-merge.sh 'gh pr merge 1 --squash'
+refuses block-rogue-codex-exec.sh 'codex exec --sandbox workspace-write "do the thing"'
+refuses block-graphify-egress.sh "graphify update $TMP/salusvault/note.md --backend claude"
+out="$(run_fix "$SECOND_CHAIN" 'git status')"; rc=$?
+allowed "11096 control: the second chain allows an ordinary command" "$out" "$rc"
+out="$(run_fix "$SECOND_CHAIN" 'bash scripts/check-ci.sh | tail')"
+denied_by "11096 the second chain as wired refuses" "$out" ''
+printf '#!/usr/bin/env bash\nexit 1\n' > "$LANGPROJ/scripts/hooks/crash-probe.sh"
+out="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" crash-probe.sh 2>/dev/null)"
+denied_by "11096 a check that crashes refuses the call" "$out" 'no verdict'
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
