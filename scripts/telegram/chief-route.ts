@@ -2345,10 +2345,11 @@ function closureWriterPaths(specs: string, key: string, files: string[], rows: R
   if (!editable.length) {
     throw new Error(`closure-pack: round ${round - 1} sealed no spec or plan file; use the fold or a full seal`);
   }
-  const homes = [dirs[0], dirs[3]].filter(d => editable.some(p => dirname(p) === d)), estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
+  const homes = [dirs[0], dirs[3]].filter(d => editable.some(p => dirname(p) === d)), estimateOf = (p: string) => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json"), estimateSources = new Set(editable.map(estimateOf));
   const estimatesIn = (d: string) => files.filter(p => dirname(p) === d && p.endsWith(".estimate.json"));
   if (homes.length) {
-    const inHomes = homes.map(estimatesIn), named = inHomes.flat().filter(p => estimateSources.has(basename(p)));
+    const inHomes = homes.map(estimatesIn), tied = editable.filter(p => homes.includes(dirname(p))), own = new Set(tied.map(p => join(dirname(p), estimateOf(p)))), claimed = new Set(tied.map(estimateOf));
+    const named = inHomes.flat().filter(p => own.has(p) || (!claimed.has(basename(p)) && estimateSources.has(basename(p))));
     editable.push(...(named.length ? named : inHomes.filter(found => found.length === 1).flat()));
   } else {
     const found = [dirs[0], dirs[3]].flatMap(estimatesIn);

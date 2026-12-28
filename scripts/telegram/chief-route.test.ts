@@ -4414,6 +4414,23 @@ for (const [title, matched] of [["keep each folder's lone estimate", false], ["a
   expect([...keyScope(t).editable].sort()).toEqual([a, b, ...estimates].sort());
 });
 
+test("S2-12545 an estimate named like a spec in the other design folder stays out", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const [a, b] = ["designs", "design"].map(d => {
+    mkdirSync(join(t.specs, d), { recursive: true });
+    const spec = join(t.specs, d, `${CAP_KEY}-${d}.md`); writeFileSync(spec, front(CAP_KEY, `# ${d}\n`));
+    return spec;
+  });
+  const own = s2Estimate({ a }); const stray = join(t.specs, "design", `${CAP_KEY}-designs.estimate.json`);
+  for (const p of [own, stray]) writeFileSync(p, "{}\n");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a, b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect([...keyScope(t).editable].sort()).toEqual([a, b, own].sort());
+});
+
 const s2LaggingPlan = async () => {
   const t = await roundTree(MAJOR, []);
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
