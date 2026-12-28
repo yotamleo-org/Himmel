@@ -102,8 +102,9 @@ if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail sender exited 7" ] && grep -qx 't
 touch "$T/no-settle"
 rm -f "$T/sent"
 printf '%s\n' '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' > "$T/show-after.json"
-err="$(bash "$RT" --send-real 'touch "$STUB_DIR/sent"' "$T/msg" 2>&1 >/dev/null)"; rc=$?
-if [ "$rc" = 1 ] && [[ $err == *"error: settle refused"*"thr-1 was not settled"* ]]; then ok "a failed settle is reported and fails the run";else bad "failed settle (rc=$rc err=$err)"; fi
+out="$(bash "$RT" --send-real 'touch "$STUB_DIR/sent"' "$T/msg" 2>"$T/err")"; rc=$?
+err="$(cat "$T/err")"
+if [ "$rc" = 1 ] && [ "$out" = "ROUNDTRIP fail the probe thread was not settled" ] && [[ $err == *"error: settle refused"*"thr-1 was not settled"* ]]; then ok "a failed settle is reported and is no ok"; else bad "failed settle (rc=$rc out=$out err=$err)"; fi
 rm -f "$T/no-settle"
 
 touch "$T/busy"
