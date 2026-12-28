@@ -336,10 +336,10 @@ for p in $CODEX_LIST; do
             continue
         fi
         codex_refreshed=1
-        if bash "$CODEX_SCRIPT" --apply >&2; then
+        if bash "$CODEX_SCRIPT" --apply >&2 && bash "$CODEX_SCRIPT" --check >"$WORK/refreshed" 2>&1; then
             echo "provider-instances: refreshed shared Codex role skills" >&2
         else
-            echo "provider-instances: the shared Codex role skills refresh failed" >&2
+            echo "provider-instances: codex_$p: role skills are still stale after refresh (shared installation)" >&2
         fi
         codex_out="$(bash "$CODEX_SCRIPT" --check --profile "$p" 2>"$WORK/codex.err")"; codex_rc=$?
         codex_first="${codex_out%%$'\n'*}"
@@ -348,11 +348,12 @@ for p in $CODEX_LIST; do
         codex_inst="$(bash "$CODEX_SCRIPT" --instance "$p" 2>"$WORK/codex.err")" || { cat "$WORK/codex.err" >&2; die 2 "codex_$p: --instance failed; nothing written"; }
         jq -e 'keys == ["launchArgs"] and (.launchArgs | type == "string")' <<<"$codex_inst" >/dev/null \
             || die 2 "codex_$p: invalid --instance entry; nothing written"
-        if jq -e --arg i "codex_$p" --argjson generated "$codex_inst" '
-            (.providerInstances[$i].config.launchArgs // "" | contains("read-only")) and
-            ($generated.launchArgs | contains("sandbox_mode=\"read-only\"") | not)' "$FILE" >/dev/null; then
-            echo "provider-instances: codex_$p keeps its own read-only launch arguments" >&2
-            continue
+        previous="$(jq -r --arg i "codex_$p" '.providerInstances[$i].config.launchArgs // ""' "$FILE")" || die 2 "jq failed"
+        if [ -n "$previous" ]; then
+            generated="$(jq -r '.launchArgs' <<<"$codex_inst")" || die 2 "jq failed"
+            merged="$(python3 -I "$P/scripts/codex/profile-config.py" with-policy "$generated" "$previous")" \
+                || die 2 "codex_$p: cannot preserve launch policy; nothing written"
+            codex_inst="$(jq -nc --arg a "$merged" '{launchArgs:$a}')" || die 2 "jq failed"
         fi
         CODEX_ADD="$(printf '%s' "$CODEX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --argjson inst "$codex_inst" \
             '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":$inst}')" || die 2 "jq failed"

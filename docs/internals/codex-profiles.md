@@ -44,7 +44,12 @@ managed lines from a backup before retrying. Inline `skills` settings, a symlink
 a config that changed during preparation are refused.
 
 The installer replaces the config atomically and keeps its mode and up to five timestamped
-backups beside it. A new file has mode 600. It switches the skills off before publishing the
+backups beside it. Replacing an existing file requires a filesystem supporting atomic
+exchange with Linux `renameat2` or macOS `renamex_np`. If a setting changes during publication,
+the installer stops and keeps the edit in a pending backup outside the five-file rotation.
+It restores the edit when its own replacement is still present or the removed path is still
+absent. Check the reported paths before retrying. A new file has mode 600.
+The installer switches the skills off before publishing the
 copies. A role's `launchArgs` enable its skills by those same paths when it starts.
 
 ## Read-only entries
@@ -92,7 +97,8 @@ it is not fetched; `--apply` here refuses (rc 2) and `--check` says `pinned skil
   any old role homes it finds.
 - `--instance <role>` prints JSON with just `launchArgs`. T3 splits each single-quoted
   `-c` value as one argument. The skill switch comes first, then MCP settings and any
-  read-only setting.
+  read-only setting. The provider writer preserves operator sandbox and approval options
+  after the generated arguments. A role that requires read-only keeps that restriction.
 - `--smoke` renders prompts from this repo in a disposable home. It links only the settings, hooks, rules,
   plugins, skills and `AGENTS.md` of the installed Codex home, never a sign-in or state file.
   It checks the skill paths for plain Codex and each enabled T3 entry with its launch arguments.

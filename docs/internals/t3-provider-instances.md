@@ -188,6 +188,8 @@ with exit code 0. The entry uses the `codex` driver and the `launchArgs` from
 Under `--apply`, the provider installer refreshes an existing shared skills installation
 once if it is stale and then checks it again. Initial installation is a separate operator
 step. A stale role gets no new entry. Existing shared entries get updated launch arguments.
+Operator sandbox and approval options stay in place. A registry requirement for a read-only
+sandbox takes precedence over any operator sandbox option.
 The installer reports an entry with its own or shadow home and preserves its config. Its worker
 mark, temp directory and label follow the usual rules. The worker mark uses the instance ID.
 The built-in `codex` gets no entry, and registered roles get no relay copy.

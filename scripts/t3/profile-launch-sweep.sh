@@ -148,13 +148,14 @@ static_stage() {
 }
 
 codex_rollouts() {
-    local inst="$1" n="$2" home sessions
-    home="$(jq -er --arg i "$inst" --arg shared "${CODEX_HOME:-$HOME/.codex}" '
+    local inst="$1" n="$2" home homes
+    homes="$(jq -er --arg i "$inst" --arg shared "${CODEX_HOME:-$HOME/.codex}" '
         .providerInstances[$i].config | [.homePath, .shadowHomePath] |
-        map(select(type == "string" and length > 0)) | first // $shared' "$BASE/userdata/settings.json")" || return 1
-    sessions="$home/sessions"
-    [ -d "$sessions" ] || return 0
-    find "$sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
+        map(select(type == "string" and length > 0)) | if length == 0 then $shared else unique[] end' "$BASE/userdata/settings.json")" || return 1
+    while IFS= read -r home; do
+        [ -d "$home/sessions" ] || continue
+        find "$home/sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
+    done <<<"$homes"
 }
 
 deny_in_transcript() {

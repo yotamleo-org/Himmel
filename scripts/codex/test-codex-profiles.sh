@@ -478,7 +478,7 @@ jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",enable
 out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
 expect_eq "smoke renders plain and role prompts and checks the T3 entry ($out)" "$rc" 0
 expect_ok "smoke checks the hook adapter" grep -q '^PASS auth:' <<<"$out"
-jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",config:($c | .launchArgs += " --sandbox read-only --ask-for-approval never")}}}' > "$T3CODE_HOME/userdata/settings.json"
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",config:($c | .launchArgs += " --sandbox read-only --ask-for-approval on-request")}}}' > "$T3CODE_HOME/userdata/settings.json"
 expect_ok "smoke accepts the managed arguments with operator policy" env PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
 expect_ok "smoke preserves the installed skill folder" test -f "$H/alpha/SKILL.md"
 expect_fail "smoke refuses a missing prompt skill" env STUB_HIDE=alpha PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha

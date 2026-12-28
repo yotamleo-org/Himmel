@@ -291,7 +291,7 @@ rewrite_roots() {
     shared="$(printf '%s' "$SHARED" | sed 's/[\&|]/\\&/g')"
     target="$shared/$name"
     case "$BASE_HOME" in
-        *[[:space:]]*) quote_roots='s@(^|[[:space:]])(\$\{?CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}?)(/|[[:space:]]|$)@\1"\2"\4@g' ;;
+        *[[:space:]]*) quote_roots='s@(^|[=[:space:]])(\$\{?CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}?)(/|[[:space:]]|$)@\1"\2"\4@g' ;;
     esac
     grep -rIl -e CLAUDE_PLUGIN_ROOT -e CLAUDE_SKILL_DIR "$dir" 2>/dev/null | while IFS= read -r f; do
         sed -E -e "$quote_roots" "$f" > "$WORK/quoted" || exit 2
@@ -335,12 +335,15 @@ show_status() {
 instance_matches() {
     local p="$1" args
     args="$(launch_args "$p")" || return 2
-    jq -er --arg i "codex_$p" --arg a "$args" '
+    jq -er --arg i "codex_$p" '
         .providerInstances[$i] | select(.driver == "codex" and .enabled != false) |
         .config | objects | select(.enabled != false and
-        ([.homePath, .shadowHomePath] | any(type == "string" and length > 0) | not) and
-        .launchArgs == $a) | .launchArgs
-    ' "$T3_HOME/userdata/settings.json" > "$WORK/role-$p/launchArgs" 2>/dev/null
+        ([.homePath, .shadowHomePath] | any(type == "string" and length > 0) | not)) | .launchArgs | strings
+    ' "$T3_HOME/userdata/settings.json" > "$WORK/role-$p/launchArgs" 2>/dev/null || return 1
+    local actual expected
+    actual="$(cat "$WORK/role-$p/launchArgs")" || return 2
+    expected="$(config with-policy "$args" "$actual")" || return 2
+    [ "$actual" = "$expected" ]
 }
 
 run_smoke() {
@@ -354,6 +357,16 @@ run_smoke() {
     . "$HERE/../lib/timeout-bin.sh"
     plugin="$(config plugin-enabled "$BASE_HOME" "$stamp")" || return 2
     mkdir "$home" || return 2
+    local decision
+    decision="$(jq -cn --arg path "$home/.codex/auth.json" '{hook_event_name:"PreToolUse", tool_name:"Read", tool_input:{file_path:$path}}' |
+        CLAUDE_PROJECT_DIR="$REPO_ROOT" bash "$REPO_ROOT/.codex/codex-hook-adapter.sh" block-read-secrets.sh 2>/dev/null |
+        jq -r '.hookSpecificOutput.permissionDecision // empty')"
+    if [ -f "$REPO_ROOT/scripts/hooks/block-read-secrets.sh" ] && [ "$decision" = deny ]; then
+        echo "PASS auth: the hook adapter denied the synthetic read"
+    else
+        echo "FAIL auth: the hook adapter did not deny the synthetic read"
+        return 1
+    fi
     for name in config.toml hooks.json plugins rules skills AGENTS.md AGENTS.override.md; do
         [ -e "$BASE_HOME/$name" ] || continue
         ln -s "$BASE_HOME/$name" "$home/$name" || return 2

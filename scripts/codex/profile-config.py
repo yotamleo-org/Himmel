@@ -107,6 +107,24 @@ def exchange_config(path, backup):
         raise OSError(error, os.strerror(error), path)
 
 
+def restore_edit(path, backup, staged, new, mode, delete):
+    if delete:
+        os.link(backup, path)
+        return
+    if not path.samefile(staged) or snapshot(path)[1:] != (new, mode):
+        raise ValueError(f"{path} changed again")
+    swap = backup.with_name(backup.name + ".restore")
+    os.link(backup, swap)
+    try:
+        exchange_config(path, swap)
+    except OSError:
+        cleanup_file(swap)
+        raise
+    if not swap.samefile(staged) or snapshot(swap)[1:] != (new, mode):
+        raise ValueError(f"another concurrent edit is preserved at {swap}")
+    cleanup_file(swap)
+
+
 def write_config(path, stamp, data, mode, new, delete):
     file = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".config.toml.", delete=False)
     staged = Path(file.name)
@@ -137,7 +155,14 @@ def write_config(path, stamp, data, mode, new, delete):
             displaced = ""
             previous = previous_mode = None
         if previous != data or previous_mode != mode or displaced.split(":")[:4] != stamp.split(":")[:4]:
-            raise PublicationConflict(f"{path} changed during publication. The displaced file is preserved at {backup}.")
+            message = f"{path} changed during publication. The displaced file is preserved at {backup}."
+            if displaced:
+                try:
+                    restore_edit(path, backup, staged, new, mode, delete)
+                except (OSError, ValueError) as error:
+                    raise PublicationConflict(f"{message} Could not restore automatically: {error}") from error
+                message += " The concurrent edit is live."
+            raise PublicationConflict(message)
         try:
             os.link(backup, path.with_name(f"{path.name}.bak.{now}"))
             cleanup_file(backup)
@@ -309,8 +334,34 @@ def prompt_paths(lines, resolve=False):
                 print(os.path.realpath(file) if resolve else file)
 
 
+def with_policy(generated, existing):
+    keep = []
+    args = iter(shlex.split(existing))
+    for arg in args:
+        flag, equals, value = arg.partition("=")
+        if flag not in ("--sandbox", "-s", "--ask-for-approval", "-a", "--config", "-c"):
+            continue
+        if not equals:
+            value = next(args, None)
+            if value is None:
+                raise ValueError(f"missing value for {flag}")
+        if flag in ("--config", "-c"):
+            key = value.partition("=")[0].strip()
+            if key not in ("sandbox_mode", "approval_policy"):
+                continue
+        else:
+            key = "sandbox_mode" if flag in ("--sandbox", "-s") else "approval_policy"
+        if key == "sandbox_mode" and 'sandbox_mode="read-only"' in generated:
+            continue
+        keep.extend([arg] if equals else [flag, value])
+    return " ".join([generated] + [shlex.quote(arg) for arg in keep]).strip()
+
+
 def main():
     action, *args = sys.argv[1:]
+    if action == "with-policy":
+        print(with_policy(*args))
+        return
     if action == "prompt-paths":
         return prompt_paths(sys.stdin, resolve=bool(args))
     if action == "split-args":
