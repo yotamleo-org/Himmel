@@ -198,7 +198,7 @@ if [ -z "$SCRIPTS" ]; then bad "no wired hook scripts found in settings.json / h
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   case "$rel" in
-    scripts/lib/run-node.sh|marketplace/plugins/*/hooks/run-node.sh) continue ;;
+    scripts/lib/run-node.sh|scripts/himmel/phase-entry.sh|marketplace/plugins/*/hooks/run-node.sh) continue ;;
     *.sh) ;;
     *) continue ;;
   esac
