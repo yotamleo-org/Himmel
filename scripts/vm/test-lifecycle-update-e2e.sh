@@ -362,7 +362,7 @@ lc_prep() {
         FAKE_UPDATE_1="${FAKE_UPDATE_1:-$FX/u-ok}" FAKE_UPDATE_2="${FAKE_UPDATE_2:-$FX/u-ok}"
         FAKE_BASELINE="${FAKE_BASELINE:-$FX/baseline-ok}" FAKE_SANITY="${FAKE_SANITY:-$FX/sanity-ok}"
         FAKE_IDEM="${FAKE_IDEM:-$FX/idem-none}" FAKE_RTK="${FAKE_RTK:-$FX/rtk-ok}" FAKE_ASSERT="${FAKE_ASSERT:-$FX/assert-ok}"
-        FAKE_UNINSTALL="${FAKE_UNINSTALL:-ok}" FAKE_FAIL_MATCH="${FAKE_FAIL_MATCH:-}" FAKE_UPDATE_SLEEP="${FAKE_UPDATE_SLEEP:-}"
+        FAKE_USER_EXISTS="${FAKE_USER_EXISTS:-0}" FAKE_UNINSTALL="${FAKE_UNINSTALL:-ok}" FAKE_FAIL_MATCH="${FAKE_FAIL_MATCH:-}" FAKE_UPDATE_SLEEP="${FAKE_UPDATE_SLEEP:-}"
         VBOXMANAGE_PATH="$FAKEBIN/VBoxManage" HIMMEL_VM_PYTHON="$FAKEBIN/fakepy"
         HIMMEL_LC_REPO_ROOT="$SCR" HIMMEL_VM_MODE_CONFIG="${MODECFG_USE:-$MODECFG}"
         HIMMEL_VM_AR_GUEST_USER=testuser HIMMEL_VM_AR_RAM_MB=1
@@ -585,6 +585,32 @@ else fail_case "L12 keep-going: reasons (rc=$RC reasons=$(reasons_of))"; dump; f
 if [ "$got_causes" = "$want_causes" ]; then pass "L12 keep-going: the LC-CAUSE lines are exactly the fed causes, sorted"; else fail_case "L12 keep-going: LC-CAUSE lines: '$got_causes'"; fi
 cause_pos=$(grep -n '^LC-CAUSE ' <<<"$OUT" | head -n1 | cut -d: -f1); result_pos=$(grep -n '^RESULT: ' <<<"$OUT" | cut -d: -f1)
 if [ -n "$cause_pos" ] && [ -n "$result_pos" ] && [ "$cause_pos" -lt "$result_pos" ]; then pass "L12 keep-going: the cause lines print before RESULT"; else fail_case "L12 keep-going: cause lines before RESULT"; fi
+
+cat >"$FAKEBIN/sudo" <<'EOF'
+#!/usr/bin/env bash
+printf 'SUDO %s\n' "$*" >> "$FAKE_LOG"
+[ "${1:-}" = -n ] && shift
+case "${1:-}" in
+  -u) for last in "$@"; do :; done; exec "$(dirname "$0")/ssh" "${last#*$'\n'}" ;;
+  tee) cat >/dev/null ;;
+esac
+exit 0
+EOF
+cat >"$FAKEBIN/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "$*" = '-u himmel-lc' ]; then [ "${FAKE_USER_EXISTS:-0}" = 1 ]; exit; fi
+exec /usr/bin/id "$@"
+EOF
+chmod +x "$FAKEBIN/sudo" "$FAKEBIN/id"
+
+MODECFG_USE="$LCW/mode-none.json" run_lc HEAD --disposable-machine
+check_case "D1: on a throwaway machine the run is green with vm.mode none" rc_is 0
+got=$(ssh_order "$LOG")
+if [ "$got" = "$ORDER_FULL" ]; then pass "D1: the same guest steps in the same order"; else fail_case "D1: guest step order: got '$got'"; dump; fi
+if ! grep -qE '^(VBOX|PY) ' "$LOG"; then pass "D1: no VirtualBox call"; else fail_case "D1: a VirtualBox call was made"; dump; fi
+if grep -q '^SUDO -n useradd -m -d [^ ]*/himmel-lc ' "$LOG"; then pass "D1: the guest is a new user"; else fail_case "D1: no useradd"; dump; fi
+FAKE_USER_EXISTS=1 run_lc HEAD --disposable-machine
+if [ "$RC" -eq 2 ] && ! grep -qE 'useradd|^SSH ' "$LOG" && grep -qF 'this machine is not fresh' <<<"$OUT"; then pass "D2: a machine that already has the guest user is refused before any step"; else fail_case "D2: existing guest user (rc=$RC)"; dump; fi
 
 echo
 echo "RESULT: $FAILED failed"

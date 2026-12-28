@@ -758,8 +758,9 @@ scheduled-crontab checks.
 
 `scripts/vm/lifecycle-update-e2e.sh <ref>` extends the round trip with two
 `himmel-update.sh` runs and sanity probes between install and uninstall. It is
-station-only like the round trip, and its hermetic suite is
-`scripts/vm/test-lifecycle-update-e2e.sh`.
+kept out of CI like the round trip, and its hermetic suite is
+`scripts/vm/test-lifecycle-update-e2e.sh`. On a rented machine that is thrown
+away afterwards it runs with `--disposable-machine` instead of a VirtualBox clone.
 
 ## A session on a test VM
 
