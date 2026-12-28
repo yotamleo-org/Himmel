@@ -9,7 +9,8 @@ export type MergedPr = { number: number; day: string; title: string };
 export type Session = { threadId: string; title: string; kind: "chief" | "build" | "review" | "design" | "other"; role: string; model: string | null; since: number | null };
 /** promise 0 = outside the promises */
 export type Base = { key: string; title: string; type: string; priority: string; area: string; labels: string[]; parent: string | null;
-  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[] };
+  created: string; changed: string; step: StepId; promise: number; owed: number; merged: number[];
+  dropped?: true };
 export type Ticket = Base & { jira: string; note?: string; blockedBy: string[]; prs: Pr[]; sessions: Session[]; openSubtasks: number };
 /** part=closed: { tag, tickets: Closed[] } */
 export type Closed = Base & { jira: string };
@@ -27,12 +28,13 @@ export type NotReady = { id: string; key: string | null; text: string; reason: s
 export type WorkRow = { id: string; text: string; state: "open" | "running" | "waiting"; who: string; next: string; waits: string; key: string | null; since: string | null; why?: "nobody" | "silent" };
 export type PieceState = "nobody" | "working" | "waits" | "part" | "main" | "letgo";
 /** A piece of an audit. note names the change that is on main, the reason it was let go, or why its closed row leaves it open. */
-export type Piece = { id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
+export type Piece = { ticket: string | null; version: string | null; id: string; audit: string; key: string; text: string; worth: number | null; state: PieceState; who: string; waits: string; next: string; note: string };
 /** lists: each source of the rows and when it was last written. audit is absent where none was read; missing counts its pieces that did not arrive. */
 export type Work = { lists: Record<string, string>; lost: number; unstarted: WorkRow[]; dropped: WorkRow[]; running: WorkRow[]; waiting: WorkRow[]; faster: WorkRow[]; merged: MergedPr[]; audit?: { pieces: Piece[]; missing: number } };
 /** The overlay of the fill-order record: its buckets in their order. unread = the record is there and cannot be read. */
 export type OrderState = "waits" | "being built" | "in review" | "merged";
-export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[] }[]; unread?: true };
+export type OrderPlace = "front" | "behind" | "parked";
+export type Order = { title: string; rows: { title: string; state?: OrderState; keys: string[]; place?: OrderPlace; note?: string }[]; unread?: true };
 export type StatusModel = {
   order: Order | null;
   /** null = the state database holds no work rows here. */
@@ -42,6 +44,8 @@ export type StatusModel = {
   sources: Record<SrcId, Src>;
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[]; unread?: true }[];
   counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
+  /** One row per open PR in this repository. Null until GitHub has answered. */
+  openPullRequests: (Pr & { scope: "here" | "elsewhere" | "unlinked" })[] | null;
   promises: { n: number; part: string; text: string; shown: boolean }[];
   tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
   /** How the owed ledger was read; outsideMissing marks a list whose asks outside the ledger may be incomplete, reading the parts still being read. */

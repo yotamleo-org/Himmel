@@ -43,7 +43,7 @@ export function buildRecord(rollup, { day }) {
     metrics[`tool.${t.tool}.calls`] = num(t.calls) ? t.calls : null;
     for (const k of OUTCOMES) metrics[`tool.${t.tool}.outcome.${k}`] = t.outcomes ? t.outcomes[k] : null;
     if (t.outcomes && num(t.calls) && OUTCOMES.reduce((n, k) => n + t.outcomes[k], 0) !== t.calls) problems.push(`tool ${t.tool}: outcomes do not sum to calls`);
-    metrics[`tool.${t.tool}.fail_rate`] = ratio(t.failures, t.calls);
+    metrics[`tool.${t.tool}.fail_rate`] = ratio(t.failures + (t.copied || 0), t.calls);
     if (t.denials > t.failures || (num(t.calls) && t.failures > t.calls)) problems.push(`tool ${t.tool}: denials <= failures <= calls does not hold`);
   }
   for (const [name, h] of guards) {

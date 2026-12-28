@@ -220,6 +220,47 @@ core() {
 if [ -z "$groups" ]; then
 core default
 
+echo "== the closed file =="
+new_case closed
+jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+: >"$CASE/closed"
+run -- true
+check "closed: exit 2" rc_is 2
+check "closed: named" said "gate closed is not yes"
+check "closed: no machine is made" no_calls
+rm "$CASE/closed" && mkdir "$CASE/closed"
+run -- true
+check "a closed file that cannot be read: exit 2" rc_is 2
+check "a closed file that cannot be read: no machine is made" no_calls
+rmdir "$CASE/closed" && echo "trial-run: trial-1" >"$CASE/closed"
+EXTRA_ENV="BOAT_TRIAL_NAME=trial-2" run -- true
+check "closed, a run with another name: exit 2" rc_is 2
+check "closed, a run with another name: no machine is made" no_calls
+echo other >>"$CASE/closed"
+EXTRA_ENV="BOAT_TRIAL_NAME=$(printf 'trial-2\nother')" run -- true
+check "closed, a name of two lines: exit 2" rc_is 2
+check "closed, a name of two lines: no machine is made" no_calls
+cp "$CASE/state/config.json" "$CASE/config.kept" && : >"$CASE/state/config.json"
+check "an empty config counts as closed" bash -c '. "$1" && BOAT_STATE="$2" boat_closed' _ "$HERE/lib/boat-gates.sh" "$CASE/state"
+cp "$CASE/config.kept" "$CASE/state/config.json"
+EXTRA_ENV="BOAT_TRIAL_NAME=trial-1" run -- true
+check "closed, the named trial run: exit 0" rc_is 0
+check "closed, the named trial run: one machine" calls_are new 1
+pool drain
+check "closed: drain still deletes: exit 0" rc_is 0
+check "closed: drain still deletes: gone" gone bx_fake1
+rm "$CASE/closed"
+run -- true
+check "no closed file: the start goes on" rc_is 0
+new_case closed-late
+jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+mv "$CASE/bin/boat" "$CASE/bin/boat.real"
+printf '#!/usr/bin/env bash\n[ "${1:-}" != limits ] || : >"%s"\nexec "%s" "$@"\n' "$CASE/closed" "$CASE/bin/boat.real" >"$CASE/bin/boat" && chmod +x "$CASE/bin/boat"
+pool acquire --billed
+check "closed after the run began: exit 4" rc_is 4
+check "closed after the run began: named" said "admission refused: closed"
+check "closed after the run began: no machine is made" calls_are new 0
+
 echo "== admission fails closed =="
 new_case admit
 fake '.keepGoing.mode = "wallet"'
@@ -297,6 +338,51 @@ run --max-sandboxes 1 -- true
 check "a full and busy pool: exit 125" rc_is 125
 check "a full and busy pool: named" said "every sandbox is busy and the pool is full"
 
+echo "== extra starts from the wallet =="
+new_case wallet
+jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+cp "$F/limits.json" "$F/limits.good"
+n=0
+while IFS='|' read -r row change; do
+    n=$((n + 1))
+    cp "$F/limits.good" "$F/limits.json"
+    fake "$change"
+    pool acquire --billed --pool "w$n"
+    check "wallet: $row: it starts" rc_is 0
+done <<'ROWS'
+a free start|.
+a free start with an empty wallet|.wallet.balanceDollars = 0
+a paid start past the day of the plan|.nextStartDollars = 0.5 | .starts.day.used = 200
+ROWS
+: >"$F/calls.log"
+while IFS='|' read -r row change text; do
+    n=$((n + 1))
+    cp "$F/limits.good" "$F/limits.json"
+    fake "$change"
+    pool acquire --billed --pool "w$n"
+    check "wallet: $row: exit 4" rc_is 4
+    check "wallet: $row: named" said "admission refused: $text"
+done <<'ROWS'
+the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
+no word on the invoice|del(.keepGoing.enabled)|extra-starts-not-wallet
+the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
+a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
+no balance|del(.wallet)|missing-counter
+an empty wallet and a paid start|. + {nextStartDollars: 0.5, wallet: {balanceDollars: 0}}|wallet-empty
+a price above the balance|.nextStartDollars = 6|wallet-empty
+no price|del(.nextStartDollars)|next-start-paid
+no limits with the wallet|del(.startLimitsWithWallet) + {nextStartDollars: 0.5}|missing-counter
+the day of a free start is full|.starts.day.used = 160|remote-window-day
+the day with the wallet is full|. * {nextStartDollars: 0.5, starts: {day: {used: 4800}}}|remote-window-day
+ROWS
+check "wallet: all rows were read" test "$n" = 14
+check "wallet: a refusal sends no start" calls_are new 0
+cp "$F/limits.good" "$F/limits.json"
+jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+pool acquire --billed --pool topup
+check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
+
 echo "== idle sandboxes are deleted =="
 new_case reap
 run -- true
@@ -362,6 +448,115 @@ EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
 for _ in $(seq 100); do [ -e "$CASE/pool/default/watcher.pid" ] || break; sleep 0.1; done
 check "a run starts a watcher that deletes its sandbox" grep -qx 'delete bx_fake2' "$F/ended.log"
 
+echo "== the watcher outlives the session that started it =="
+deleted_soon() {
+    for _ in $(seq 150); do grep -qx "delete $1" "$F/ended.log" 2>/dev/null && return 0; sleep 0.1; done
+    return 1
+}
+scope_stub() {
+    printf '#!/bin/sh\necho "$*" >>"%s"\n%s\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' "$CASE/scope.log" "$1" >"$CASE/bin/systemd-run"
+    chmod +x "$CASE/bin/systemd-run"
+}
+new_case scope-stub
+scope_stub :
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "scope: the watcher is started in a user scope of its own" grep -qE -- '--user --scope .* reap --watch ' "$CASE/scope.log"
+check "scope: the watcher there deletes the idle sandbox" deleted_soon bx_fake1
+new_case scope-none
+scope_stub 'exit 1'
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "no user scope: the run still passes" rc_is 0
+check "no user scope: one line names the command that ends the sandboxes" said "boat-pool.sh reap --pool default"
+check "no user scope: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
+new_case scope-slow
+scope_stub "case \"\$*\" in *' reap --watch '*) sleep 1; : >'$CASE/joined' ;; esac"
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "slow scope: the run returns only once the watcher is in it" test -e "$CASE/joined"
+check "slow scope: the watcher there deletes the idle sandbox" deleted_soon bx_fake1
+new_case scope-lost
+scope_stub 'case "$*" in *"-- true") ;; *) exit 1 ;; esac'
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+check "the scoped start fails: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+check "the scoped start fails: the old watcher deletes the idle sandbox" deleted_soon bx_fake1
+for broken in watcher.lock watcher.pid; do
+    new_case "claim-$broken"
+    scope_stub :
+    mkdir -p "$CASE/pool/default/$broken"
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+    check "$broken cannot be written: the run still passes" rc_is 0
+    check "$broken cannot be written: the run says so" said "cannot claim the pool's watcher"
+    check "$broken cannot be written: the run says how to end the sandboxes" said "boat-pool.sh reap --pool default"
+    check "$broken cannot be written: no scope is started" test ! -e "$CASE/scope.log"
+    check "$broken cannot be written: the watcher without a scope deletes the idle sandbox" deleted_soon bx_fake1
+done
+claim_with_pid_of() {
+    new_case "claim-$1"
+    shift
+    scope_stub :
+    mkdir -p "$CASE/pool/default/watcher.lock"
+    "$@" >/dev/null 2>&1 &
+    other=$!
+    echo "$other" >"$CASE/pool/default/watcher.pid"
+    check "no lock, the number is taken: its program runs" kill -0 "$other"
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run -- true
+}
+claim_with_pid_of running bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default
+check "no lock, a watcher runs: the run passes" rc_is 0
+check "no lock, a watcher runs: the run made its sandbox" test "$(state '.sandboxes[0].id')" = bx_fake1
+check "no lock, a watcher runs: no second one is started" not_said "the watcher stays in this session's scope"
+check "no lock, a watcher runs: watcher.pid still names it" grep -qx "$other" "$CASE/pool/default/watcher.pid"
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+claim_with_pid_of other-pool bash -c 'while :; do sleep 0.2; done' boat-pool.sh reap --watch --pool default2
+check "no lock, the number is another pool's watcher: a watcher deletes the idle sandbox" deleted_soon bx_fake1
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+claim_with_pid_of reused sleep 30
+check "no lock, the number is another program's: a watcher deletes the idle sandbox" deleted_soon bx_fake1
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+new_case proof-unreadable-log
+printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in */err) exit 2 ;; esac\nexec %s "$@"\n' "$(command -v grep)" >"$CASE/bin/grep"
+chmod +x "$CASE/bin/grep"
+PATH="$CASE/bin:$PATH" TMPDIR="$WORK/tmp" EVIDENCE_REPO="$REPO_ROOT" bash "$REPO_ROOT/scripts/evidence/drivers/himmel/13851.sh" >"$CASE/out" 2>"$CASE/err"
+rc=$?
+check "the proof script, the run's log cannot be read: it fails" rc_is 1
+check "the proof script, the run's log cannot be read: it says so" printed "stderr cannot be read"
+new_case stopped
+(EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" LOG=held- run -- sh -c ": >'$CASE/ready'; n=0; while [ ! -e '$CASE/go' ] && [ \$n -lt 1200 ]; do sleep 0.05; n=\$((n + 1)); done"; exit "$rc") &
+HOLD=$!
+for _ in $(seq 600); do [ ! -e "$CASE/ready" ] || break; sleep 0.05; done
+kill -TERM "$(state '.sandboxes[0].busy.pid')"
+: >"$CASE/go"
+held_ends
+check "a stopped run: exit 143" test "$HOLD_RC" = 143
+check "a stopped run: it leaves a watcher that deletes the idle sandbox" deleted_soon bx_fake1
+new_case nowatch
+scope_stub :
+PATH="$CASE/bin:$PATH" EXTRA_ENV="HIMMEL_BOAT_POOL_AUTOWATCH=1" run --no-watch -- true
+check "--no-watch: no watcher is started" test ! -e "$CASE/scope.log"
+if systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1; then
+    new_case realscope
+    unit="boat-pool-test-$$"
+    systemd-run --user --scope --quiet --collect --unit="$unit" -- env -i PATH="$PATH" HOME="$CASE/home" \
+        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+        HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$CASE/bin/boat" HIMMEL_BOAT_STATE="$CASE/state" HIMMEL_BOAT_EVIDENCE="$CASE/evidence" \
+        HIMMEL_BOAT_POOL_STATE="$CASE/pool" HIMMEL_BOAT_CLOCK="$CASE/clock" HIMMEL_BOAT_POOL_AUTOWATCH=1 \
+        sh -c '"$@"; echo $? >"$0"; exec sleep 300' "$CASE/ran" \
+        bash "$POOL_SH" run --billed --worktree "$WT" --idle-ttl-secs 86400 --interval 1 -- true >"$CASE/out" 2>"$CASE/err" &
+    session=$!
+    for _ in $(seq 600); do [ ! -s "$CASE/ran" ] || break; sleep 0.1; done
+    check "the run in the session scope ended and passed" grep -qx 0 "$CASE/ran"
+    watcher="$(cat "$CASE/pool/default/watcher.pid" 2>/dev/null)"
+    check "the session scope is stopped" systemctl --user stop "$unit.scope"
+    check "a stopped session scope leaves the watcher running" kill -0 "${watcher:-none}"
+    kill "$session" 2>/dev/null
+    wait "$session" 2>/dev/null
+    [ -z "$watcher" ] || kill "$watcher" 2>/dev/null
+else
+    echo "  [SKIP] the real scope row: no user systemd here"
+fi
+
 echo "== fanout =="
 new_case fanout
 printf '%s\n' scripts/t/test-ok.sh '# a comment' scripts/t/test-red.sh scripts/t/test-ok2.sh >"$CASE/suites"
@@ -426,6 +621,38 @@ pool drain
 check "a list response of another shape: drain exits 6" rc_is 6
 check "a list response of another shape: named" said "cannot list the pool's sandboxes"
 rm "$F/list-garbage"
+
+echo "== failed pool updates =="
+new_case update
+run -- true
+check "seed a warm sandbox" rc_is 0
+cp "$CASE/pool/default/pool.json" "$CASE/before" || exit 1
+ln -s "$(command -v jq)" "$CASE/bin/real-jq" || exit 1
+cat >"$CASE/bin/jq" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == -cse && $FAULT == read ]]; then kill -TERM "$$"; fi
+if [[ $1 == -ce && $2 == '.state | select('* ]]; then
+    case "$FAULT" in
+        interrupted) kill -TERM "$$" ;;
+        invalid) exec real-jq "$@" <<<'{"state":{"version":0}}' ;;
+        empty) exit 0 ;;
+    esac
+fi
+exec real-jq "$@"
+SH
+chmod +x "$CASE/bin/jq"
+PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=read" pool status
+check "interrupted read: exits 2" rc_is 2
+check "interrupted read: does not recommend a drain" not_said "drain"
+for fault in interrupted invalid empty; do
+    cp "$CASE/before" "$CASE/pool/default/pool.json" || exit 1
+    PATH="$CASE/bin:$PATH" EXTRA_ENV="FAULT=$fault" pool reap
+    check "$fault update: exits 2" rc_is 2
+    check "$fault update: reports the unchanged file" said "pool state unchanged"
+    check "$fault update: keeps every byte" cmp -s "$CASE/before" "$CASE/pool/default/pool.json"
+    pool status --json
+    check "$fault update: status works without a drain" rc_is 0
+done
 
 echo "== races and failed syncs =="
 new_case race
@@ -1104,7 +1331,7 @@ ROWS
         yes100 oc1
     done <<'ROWS'
 older than oc6|.date = "2026-12-19T09:59:59Z"
-extra starts on the wallet|.extra_starts = "wallet"
+another way for extra starts|.extra_starts = "continue"
 no extra starts|del(.extra_starts)
 top-up on|.auto_topup = "on"
 no balance|del(.wallet_dollars)
@@ -1257,6 +1484,44 @@ SH
     yes_for y-oc1b oc1 paid100 2026-12-20T09:00:00Z '{"extra_starts": "fail", "auto_topup": "off", "wallet_dollars": 15}'
     own_pool s
     check "b7: a new oc1 with that balance: it starts" rc_is 0
+
+    paid100_case b7-wallet
+    record y-oc1 '.extra_starts = "wallet" | .wallet_dollars = 8'
+    fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240}'
+    cp "$F/limits.json" "$F/limits.good"
+    own_pool free
+    check "b7: the wallet record, a free start" rc_is 0
+    fake '.nextStartDollars = 0.5 | .starts.day.used = 1000'
+    cp "$F/limits.json" "$F/limits.good"
+    own_pool paid
+    check "b7: the wallet record, a paid start past the day of the plan" rc_is 0
+    n=0
+    while IFS='|' read -r row change text; do
+        n=$((n + 1))
+        fake "$change"
+        own_pool "w$n"
+        refused "b7: wallet: $row" "$text"
+        good_limits
+    done <<'ROWS'
+the invoice is on|.keepGoing.enabled = true|extra-starts-not-wallet
+the provider is on fail|.keepGoing.mode = "fail"|extra-starts-not-wallet
+an empty wallet|.wallet.balanceDollars = 0|wallet-empty
+a price above the balance|.nextStartDollars = 6|wallet-empty
+a balance above the recorded one|.wallet.balanceDollars = 9|wallet-changed
+no balance|del(.wallet.balanceDollars)|missing-counter
+no price|del(.nextStartDollars)|next-start-paid
+no limits with the wallet|del(.startLimitsWithWallet)|missing-counter
+the day with the wallet is full|.starts.day.used = 1500|remote-window-day
+ROWS
+    check "b7: wallet: all rows were read" test "$n" = 9
+    pool acquire --billed
+    fake '.wallet.balanceDollars = 0'
+    run -- true
+    check "b7: an empty wallet at an extension, which starts nothing: it goes on" rc_is 0
+    good_limits
+    fake '.keepGoing.enabled = true'
+    run -- true
+    check "b7: the invoice at an extension: named" said "boat-pool: admission refused: extra-starts-not-wallet"
 
     paid100_case b7-record
     echo '[{"id":' >"$CASE/granted.json"
@@ -1829,6 +2094,21 @@ if [ -z "$groups" ] && [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSI
     differences bash3
     payloads bash3
 fi
+
+original_names() {
+    {
+        sed -n '/^is_secret_basename() {/,/^}/p' "$REPO_ROOT/scripts/guardrails/lib.sh" | grep -E '^        [^ ()]+\)$'
+        sed -n '/^g4_secret_path() {/,/^}/p' "$REPO_ROOT/scripts/hooks/block-read-secrets.sh" | grep -E '^        [^ /*()]+\) +return 0 ;;$'
+    } | sed -e 's/).*//' -e 's/^ *//' | tr '|' '\n' | sed -e 's/\[a-z\]/a/g' -e 's/\*/x/g'
+}
+fenced() { bash -c '. "$1" && secret_path "$2"' _ "$HERE/lib/boat-fence.sh" "made/up/$1"; }
+NAMES=0
+while IFS= read -r name; do
+    NAMES=$((NAMES + 1))
+    check "two shared name lists match their originals: $name" fenced "$name"
+done < <(original_names)
+check "two shared name lists match their originals: the originals were read" [ "$NAMES" -ge 25 ]
+check "two shared name lists match their originals: the example env file is still sent" eval '! fenced .env.example'
 
 echo "boat-pool: $((CASES - FAILED)) passed, $FAILED failed"
 [ "$FAILED" = 0 ]

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
 import CASES from "../../handover/chief-kit/operator-ready-cases.json";
+import LINES from "../../handover/chief-kit/ledger-line-cases.json";
 import REASONS from "../../handover/chief-kit/operator-reasons.json";
 import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
@@ -33,12 +34,53 @@ const PRS: DbFacts["prs"] = [["feat/proj-1-month", "PROJ-1"], ["fix/proj-2-impor
 const thread = (title: string, prs: number[], state: T3Node["state"] = "waiting"): T3Node => ({ threadId: title, parent: null, title, role: "builder", state, instance: null, model: null, createdAt: 1, updatedAt: null, ticket: null, prs: prs.map((number) => ({ number, url: null, open: true })) });
 const facts = (x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(TITLES.map((_, i) => [`PROJ-${i + 1}`, issue(i + 1)])), current: "v0.9.1", versions: [{ n: "v0.9.1", rel: false, date: "" }] },
-  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set() },
+  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [] },
   git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: GH, sources: SOURCES, slug: "Example/Repo", ...x,
 });
 const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model;
 const stepsOf = (m: StatusModel) => Object.fromEntries(m.tickets.flatMap((t) => t.prs.map((p) => [p.number, [p.step, p.ci]])));
 const countOf = (m: StatusModel, id: string) => m.stages.flatMap((s) => s.steps).find((s) => s.id === id)!.count;
+
+test("14315: the repository list follows GitHub across versions, duplicate tickets and a lagging database", () => {
+  const { jira, db } = facts();
+  jira!.issues.get("PROJ-3")!.sn = jira!.issues.get("PROJ-3")!.cat = "Done";
+  jira!.issues.get("PROJ-4")!.fv = [];
+  const saved = JSON.parse(readFileSync(join(FIX, "status-gh-prs.json"), "utf8"));
+  saved[1].title = "[PROJ-1] [PROJ-2] second change";
+  saved[1].headRefName = "fix/proj-1-more";
+  saved[1].isDraft = true;
+  const github = parsePrs(JSON.stringify(saved));
+  db!.prs = [PRS[0], { ...PRS[1], number: 90 }, { ...PRS[0], repo: "other/repo" }];
+  for (const database of [db, null]) {
+    const m = build({ jira, github, db: database });
+    expect(m.openPullRequests).toHaveLength(8);
+    expect(m.openPullRequests!.map((p) => [p.number, p.ticket, p.scope])).toEqual([
+      [51, "PROJ-1", "here"], [52, "PROJ-1", "here"], [53, "PROJ-3", "here"], [54, "PROJ-4", "elsewhere"],
+      [55, "PROJ-5", "here"], [56, null, "unlinked"], [57, null, "unlinked"], [58, null, "unlinked"],
+    ]);
+    expect(m.openPullRequests![1]).toMatchObject({ draft: true, step: "review/conflict" });
+    expect(m.tickets.flatMap((t) => t.prs.map((p) => p.number))).not.toContain(90);
+    expect(countOf(m, "checks/failing")).toBe(1);
+  }
+  expect(build({ github: new Map() }).openPullRequests).toEqual([]);
+  expect(build({ github: null }).openPullRequests).toBeNull();
+});
+
+test("14315: a failed GitHub refresh keeps newer database work off the last good GitHub list", () => {
+  const github = new Map([[51, GH.get(51)!]]);
+  const m = build({ github, sources: { ...SOURCES, github: { state: "error", stale: false } } });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([51]);
+  expect(stepsOf(m)[52]).toEqual(["checks/unknown", "unknown"]);
+  const current = build({ github });
+  expect(stepsOf(current)[52]).toBeUndefined();
+});
+
+test("14315: without Jira a replacement can use the ticket known from the previous PR", () => {
+  const github = parsePrs(JSON.stringify([{ number: 91, headRefName: "fix/proj-1-more" }]));
+  const m = build({ jira: null, github });
+  expect(m.openPullRequests).toMatchObject([{ number: 91, ticket: "PROJ-1" }]);
+  expect(stepsOf(m)).toEqual({ 91: ["review/open", "none"] });
+});
 
 test("failing checks and conflicts come from GitHub, not from the worker records", () => {
   const stale = { "PROJ-1": [{ pr: 51, head: HEAD, ci: "running" }], "PROJ-2": [{ pr: 52, head: HEAD, ci: "green" }] };
@@ -149,6 +191,13 @@ test("13230: a damaged line is counted, and a blank one is not", () => {
   expect(openLedger(dir).map((r) => r.id)).toEqual(["o1"]);
 });
 
+for (const { name, line } of LINES.damaged) test(`13270 damaged line: ${name}`, () => {
+  expect(readLedger(written([step("o1")], `${line}\n`))).toMatchObject({ damaged: 1, rows: [{ id: "o1" }] });
+});
+for (const { name, line } of LINES.sound) test(`13270 sound line: ${name}`, () => {
+  expect(readLedger(written([step("o1")], `${line}\n`)).damaged).toBe(0);
+});
+
 test("13230: every operator item is in exactly one group", () => {
   let seed = 13230;
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -236,6 +285,11 @@ test("GitHub that cannot be asked is absent, and one that fails is an error", as
   const asked = gh(`echo "$@" > '${join(dir, "args")}'; echo '[]'`);
   expect(await readGithub(asked, "o/n")).toEqual({ prs: new Map() });
   expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,");
+  expect(readFileSync(join(dir, "args"), "utf8")).toContain("isDraft");
+  const full = Array.from({ length: 201 }, (_, i) => ({ number: i + 1 }));
+  const duplicate = [...full.slice(0, 199), full[0]];
+  const over = await readGithub(gh(`if [ "$8" = 200 ]; then echo '${JSON.stringify(duplicate)}'; else echo '${JSON.stringify(full)}'; fi`), "o/n");
+  expect("prs" in over && over.prs.size).toBe(201);
 });
 
 test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
@@ -260,5 +314,6 @@ test("the server joins GitHub's answer, keeps the last good one when GitHub fail
   const after = await model();
   expect([after.sources.github.state, after.sources.github.reason, after.sources.github.at]).toEqual(["error", "HTTP 502: bad gateway", m.sources.github.at]);
   expect(steps(after)).toEqual(steps(m));
+  expect(after.openPullRequests).toEqual(m.openPullRequests);
   expect(after.notes.find((n) => n.id === "sources")!.refs).toEqual(["github"]);
 });

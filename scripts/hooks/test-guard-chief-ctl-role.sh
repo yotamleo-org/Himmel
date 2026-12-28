@@ -79,6 +79,15 @@ run "chief-ctl digest" allow "$W" "chief-ctl digest"
 run "chief-target confirm" allow "$W" "bash scripts/handover/chief-kit/chief-target.sh confirm --inbox /x"
 run "chief.sh wrap" allow "$W" "bash scripts/handover/chief/chief.sh wrap"
 run "grep names the script only as data" allow "$W" "git add scripts/handover/chief/chief.sh"
+mkdir -p "$TMP/badtr" && printf '#!/bin/sh\nexit 1\n' > "$TMP/badtr/tr" && chmod +x "$TMP/badtr/tr" || exit 1
+run "a failing tr does not refuse a harmless command" allow "$W" "ls" PATH="$TMP/badtr:$PATH"
+run "inherited keyword option still removes quoting" deny "$W" "chief-c''tl.sh halt" SHELLOPTS=keyword
+NOFILE=(BASH_COMPAT=50 bash -c 'trap "" XFSZ; ulimit -f 0; exec "$@"' _)
+run "no temporary file: harmless continued line" allow "$W" $'git log \\\n-1' "${NOFILE[@]}"
+run "no temporary file: continued halt" deny "$W" $'chief-ctl.sh \\\nhalt' "${NOFILE[@]}"
+mkdir -p "$TMP/swap/bin" && cp "$HOOK" "$TMP/swap/hook.sh" && awk '$0=="main()"{exit} {print}' "$HOOK" > "$TMP/swap/cut.sh" || exit 1
+printf '#!/bin/sh\nmv "%s" "%s"\nexec "%s" "$@"\n' "$TMP/swap/cut.sh" "$TMP/swap/hook.sh" "$(command -v python3)" > "$TMP/swap/bin/python3" && chmod +x "$TMP/swap/bin/python3" || exit 1
+HOOK="$TMP/swap/hook.sh" run "hook file seen cut before the end marker" deny "$W" "chief-ctl.sh halt" PATH="$TMP/swap/bin:$PATH"
 
 echo "TEST 1/3: a worker's authority verb with no proof is denied"
 run "worker chief-ctl rule" deny "$W" "chief-ctl.sh rule x a"
@@ -816,6 +825,137 @@ jq -nc --arg c "$OWN" --arg s "$W" '{tool_name:"Bash",tool_input:{command:$c},se
     env -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" bash "$HOOK" >/dev/null 2>&1 || rc=$?
 if [ "$rc" -eq 2 ]; then echo "  PASS: a helper in the own thread"; PASS=$((PASS+1)); else echo "  FAIL: a helper in the own thread (rc=$rc)"; FAIL=$((FAIL+1)); fi
 DB="$DB_OLD"
+
+echo "TEST 12592: the primary chief, and only the primary chief, passes its registration on"
+python3 -I - "$DB" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+for who in ("older", "new", "lead", "builder"):
+    con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", ("thread-" + who, "pt-" + who))
+    con.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?)",
+                ("pt-" + who, "s-" + who, json.dumps({"nativeThreadRef": {"nativeId": "native-" + who + "-session"}})))
+con.commit()
+PY
+write_chiefs() {
+    jq -n --arg sha "$TOKEN_SHA" '{v:1,chiefs:{
+        "chief-a":{nwo:"acme/widget",mode:"native-waiter",state:"active",epoch:3,inbox:"/x/inbox",token_sha256:$sha,primary:false},
+        "chief-t":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-chief",primary:true},
+        "chief-old":{nwo:"acme/widget",mode:"t3",state:"active",epoch:1,threadId:"thread-older",primary:false}}}' > "$CP/chief-target.json"
+}
+pass_is() {
+    local want="$1" reason="$2" sid="$3" cmd="$4" payload rc=0
+    shift 4
+    payload="$(jq -nc --arg c "$cmd" --arg s "$sid" --arg d "$RUN_CWD" '{tool_name:"Bash",tool_input:{command:$c},session_id:$s,cwd:$d}')"
+    printf '%s' "$payload" | env -u HIMMEL_CP_TOKEN_FILE -u CHIEF_CTL_ROLE_OK CP_STATE_DIR="$CP" GUARD_CHIEF_CTL_T3_DB="$DB" PATH="$WIDGET/stubbin:$PATH" "$@" bash "$HOOK" >/dev/null 2>"$TMP/err" || rc=$?
+    case "$want" in
+        allow) [ "$rc" -eq 0 ] ;;
+        deny) [ "$rc" -eq 2 ] && grep -qF -- "$reason" "$TMP/err" ;;
+    esac || { echo "    $sid: $cmd: rc=$rc $(cat "$TMP/err")"; return 1; }
+}
+tally() {
+    if [ "$1" = 1 ]; then echo "  PASS: $2"; PASS=$((PASS+1)); else echo "  FAIL: $2"; FAIL=$((FAIL+1)); fi
+}
+RUN_CWD="$WIDGET"
+write_chiefs
+PASSON="bash stubbin/chief-target.sh pass-on --chief c2 --thread thread-new --doc /d/c2.md --from chief-t"
+all=1
+pass_is allow "" "$C" "$PASSON" || all=0
+pass_is allow "" "$C" "chief-target.sh pass-on --chief c2 --thread thread-new --doc /d/c2.md --from chief-t" || all=0
+tally "$all" "12592 pass-on from the primary chief is allowed"
+all=1
+for who in lead builder new older; do
+    pass_is deny "only the primary chief passes its registration on" "native-$who-session" "$PASSON" || all=0
+done
+pass_is deny "only the primary chief passes its registration on" no-such-session "$PASSON" HIMMEL_CP_TOKEN_FILE="$TOKEN" || all=0
+tally "$all" "12592 pass-on from a lead, a builder, the new chief or an old chief is refused"
+all=1
+for name in CHIEF_TARGET_THREAD_LIST CP_STATE_DIR T3_SEND_BIN T3_USERDATA T3CODE_HOME T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT HOME; do
+    for spelled in "$name=/x $PASSON" "env $name=/x $PASSON" "export $name=/x; $PASSON"; do
+        pass_is deny "would choose T3's record or the list" "$C" "$spelled" || all=0
+    done
+done
+tally "$all" "12592 pass-on that sets T3's record or the list's place is refused"
+all=1
+pass_is deny "cannot be parsed" "$C" "xargs chief-target.sh pass-on" || all=0
+tally "$all" "12592 pass-on in a shape that cannot be read is refused"
+form_rows() {
+    local label="$1" cmd; shift
+    all=1
+    for cmd in "$@"; do
+        pass_is deny "cannot be parsed" "$C" "$cmd" || all=0
+        grep -qF "chief-target.sh pass-on --chief <id> --thread <threadId> --doc <path> --from <id>" "$TMP/err" || { all=0; echo "    no plain form named: $cmd"; }
+    done
+    tally "$all" "14134 $label"
+}
+for verb in register retire pass-on; do
+    form_rows "text form 1, $verb" "chief-target.sh {$verb,--chief} c2" "bash stubbin/chief-target.sh {$verb,--chief} c2 --thread thread-new" \
+        "bash -c 'chief-target.sh {$verb,--chief} c2'" "timeout 5 chief-target.sh {$verb,--chief} c2" "chief-target.sh 2>/dev/null {$verb,--chief} c2"
+    form_rows "text form 2, $verb" "bash {stubbin/chief-target.sh,$verb} --chief c2"
+    form_rows "text form 3, $verb" "chief-target.sh ${verb%?}? --chief c2" "chief-target.sh ${verb%?}* --chief c2" "chief-target.sh ${verb%?}[a-z] --chief c2"
+    form_rows "text form 4, $verb" "chief-target.sh \$V --chief c2" "chief-target.sh \`echo $verb\` --chief c2"
+    form_rows "text form 5, $verb" "chief-target.sh $verb --chief c2 {--thread,thread-new}" "bash stubbin/chief-target.sh $verb --chief c2 --{thread,doc} /d" \
+        "chief-target.sh $verb --chief c2 --doc \$D" "chief-target.sh $verb --chief c2 --doc /d/*.md"
+    form_rows "text form 6, $verb" "chief-target.sh {$verb,--chief} >/dev/null c2" "chief-target.sh {$verb,--chief}>/dev/null c2"
+    form_rows "text form 7, $verb" "chief-target.sh {$verb,} --chief c2" "bash stubbin/chief-target.sh {,$verb} --chief c2" "chief-target.sh ${verb%?}{${verb: -1},} --chief c2"
+done
+for cmd in "chief-ctl.sh ship" "chief-ctl.sh rule" "chief-ctl.sh priority" "chief-ctl.sh halt" "chief-ctl.sh answer" "chief.sh new" "chief.sh next"; do
+    prog="${cmd% *}" verb="${cmd#* }"
+    form_rows "text form 7, $cmd" "$prog {$verb,} a" "$prog {,$verb} a" "$prog ${verb%?}{${verb: -1},} a"
+    form_rows "text form 3, $cmd" "$prog ${verb%?}? a" "$prog ${verb%?}* a" "$prog ${verb%?}[a-z] a"
+    form_rows "text form 4, $cmd" "$prog \$V a" "$prog ${verb%?}\$V a"
+done
+for prog in chief-ctl.sh chief-target.sh chief.sh; do
+    form_rows "text form 6, $prog, a list that cannot be read" "$prog {\$V,}>/dev/null a" "$prog -x {\$V,} >x a" "bash stubbin/$prog {,\$V}<x a" \
+        "bash -c '$prog {\$V,}>x a'" "bash {,}>y stubbin/$prog {\$V,x}>x a" "$prog {\${E[0]},x}>x a" "eval $prog {\$V,x}>x a"
+    form_rows "text form 8, $prog" "bash {,}>/dev/null stubbin/$prog \$V a" "bash -x {,-x}>>x stubbin/$prog \"\$V\" a" "{a,b}<x stubbin/$prog \${V} a" \
+        "env {,}>&2 bash stubbin/$prog \$V a" "bash -c 'bash {,}>x stubbin/$prog \$V a'"
+    form_rows "text form 8, $prog, other words in front" "bash {1..2}>x stubbin/$prog \$V a" "bash {\$E,}>x stubbin/$prog \$V a" \
+        "bash {,} >x stubbin/$prog \$V a" "bash {fd}>x {,}>y stubbin/$prog \$V a"
+done
+form_rows "text form 6, the two other scripts" "chief-ctl.sh {ship,x}>/dev/null a" "chief-ctl.sh {-q,halt} >x a" "chief.sh {next,--arm}>x" "eval chief.sh {,new}>x a"
+all=1
+for cmd in "chief-ctl.sh {show,digest}>/dev/null" "chief-ctl.sh {,}>/dev/null digest" "chief-ctl.sh digest {a,ship}>x" \
+    "chief-target.sh {a[1,2]}>/dev/null confirm --inbox /i" "chief.sh {1..2} >x wrap" "git add stubbin/chief.sh {a,b}>x"; do
+    pass_is allow "" "$C" "$cmd" || all=0
+done
+tally "$all" "14134 text form 6, a list without such a command is allowed as before"
+form_rows "text form 8, a quoted word" "git -C '{a,b}' > /dev/null show HEAD:stubbin/chief-ctl.sh ship"
+all=1
+pass_is allow "" "$C" "bash {,}>/dev/null stubbin/chief-ctl.sh digest" || all=0
+pass_is allow "" "$C" "bash {fd}>/dev/null stubbin/chief-ctl.sh digest" || all=0
+tally "$all" "14134 text form 8, a reading verb is allowed"
+BAD="{\$E,\${F#\\$APOS}}>/dev/null"
+all=1
+pass_is deny "chief-ctl halt needs the registered chief" "$W" "$(dq_wrap "bash -c $BAD" "$(dq_wrap 'bash -c' "\$'\\x63hief-ctl.sh' halt")")" || all=0
+tally "$all" "14134 text form 9, a word that cannot be read does not end the check"
+form_rows "text form 9, a word as an option's value" "env -u '{a,b}' > /dev/null -S'chief.sh show new'"
+form_rows "text form 5, an otherwise plain call" "chief-target.sh register --chief c2 --nwo acme/widget --mode t3 --thread thread-new {--nwo,other/repo}"
+form_rows "text form 6, a later word" "chief-target.sh register --chief c2 --nwo acme/widget --mode t3 --thread thread-new {--nwo,other/repo} >/dev/null"
+form_rows "text form 1, the two other scripts" "chief-ctl.sh {rule,x} a" "chief.sh {next,--arm}"
+all=1
+pass_is allow "" "$C" "bash stubbin/chief-target.sh register --chief c2 --nwo acme/widget --mode t3 --thread thread-new --doc /d/c2.md --primary" || all=0
+pass_is allow "" "$C" "bash stubbin/chief-target.sh retire --chief c2" CHIEF_CTL_ROLE_OK=1 || all=0
+pass_is allow "" "$C" "$PASSON" || all=0
+pass_is allow "" "$C" "bash stubbin/chief-target.sh 'pass-on' --chief c2 --thread thread-new --doc /d/c2.md --from chief-t" || all=0
+pass_is allow "" "$C" "bash stubbin/chief-target.sh confirm --inbox \"\$INBOX\"" || all=0
+pass_is allow "" "$C" "git add stubbin/{chief-target.sh,chief.sh}" || all=0
+pass_is allow "" "$C" "git add stubbin/chief-target.sh docs/{a,b}.md" || all=0
+pass_is allow "" "$C" "cp stubbin/chief-target.sh \"\$T/\"" || all=0
+tally "$all" "14134 plain calls and ordinary file work are answered as before"
+
+mkdir -p "$TMP/pass/scripts/handover/chief-kit"
+mkrepo "$TMP/pass" https://github.com/acme/widget.git || exit 1
+cp -R "$SCRIPT_DIR/../lib" "$TMP/pass/scripts/lib" && cp "$SCRIPT_DIR/../handover/chief-kit/chief-target.sh" "$TMP/pass/scripts/handover/chief-kit/" || exit 1
+printf '#!/bin/sh\ncat "%s/record.json"\n' "$TMP" > "$TMP/rec.sh"
+printf '%s' '{"threads":[{"threadId":"thread-new","state":"running","launchedFrom":"thread-chief","parentThreadId":null,"delegated":false,"settled":false,"turnRan":true,"queued":false}]}' > "$TMP/record.json"
+: > "$TMP/next.md"
+all=1
+env CP_STATE_DIR="$CP" CHIEF_TARGET_THREAD_LIST="sh $TMP/rec.sh" bash "$TMP/pass/scripts/handover/chief-kit/chief-target.sh" pass-on --chief c2 --thread thread-new --doc "$TMP/next.md" --from chief-t >/dev/null 2>"$TMP/err" || { all=0; cat "$TMP/err"; }
+pass_is deny "not the thread of a chief registered" "$C" "chief-ctl.sh rule x a" || all=0
+pass_is allow "" native-new-session "chief-ctl.sh rule x a" || all=0
+tally "$all" "12592 afterwards the old thread is refused and the new one allowed"
+RUN_CWD=""
+write_registry
 
 echo
 echo "test summary: $PASS passed, $FAIL failed"
