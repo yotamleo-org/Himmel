@@ -109,19 +109,29 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
     [ "$READY_RC" -le 1 ] || die "ready-check could not read PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
     grep -qE '^READY-CHECK (PASS|FAIL)' <<<"$READY" || die "ready-check ended without a result for PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
     JUDGED_RE='^\[FAIL\] ((4|16|18|22)[a-z]?\.|1\. head='"$HEAD_SHA"' \(want '"$HEAD_SHA"'\), mergeStateStatus=BLOCKED )'
-    CI_19_RE='^\[FAIL\] 19\. suite evidence: [0-9]+ suite\(s\) proven nowhere: ([^ ,]+ \(no settled CI run \(latest [^:]*: (none|(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)/(null)?( [0-9]+)?)\)\)(, |$))+$'
+    CI_STATE=""
+    if grep -qE '^\[FAIL\] (2|19)\. ' <<<"$READY"; then
+        ROLL="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,statusCheckRollup)" || die "cannot read the checks of PR $PR, so no judge is asked"
+        CI_STATE="$(jq -r --arg head "$HEAD_SHA" '
+            if .headRefOid != $head then "moved"
+            elif (.statusCheckRollup | type) != "array" then "unread"
+            elif any(.statusCheckRollup[];
+                    ((.conclusion // "") | IN("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"))
+                    or ((.state // "") | IN("FAILURE", "ERROR"))) then "failed"
+            else "running" end' <<<"$ROLL")"
+        [ "$CI_STATE" != moved ] || die "PR $PR head moved while it was checked, so no judge is asked for $HEAD_SHA"
+    fi
     ci_only_pending() {
+        [ "$CI_STATE" = running ] || return 1
         case "$1" in
-            '[FAIL] 2. statusCheckRollup: no checks reported yet'*) return 0 ;;
-            '[FAIL] 2. statusCheckRollup: not-green — '*)
-                states=$(grep -oE '=([A-Z_]+(/(null|[A-Z_]*))?|\?)(, |$)' <<<"$1")
-                ! grep -qvE '^=(PENDING|EXPECTED|(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED)/(null)?)(, )?$' <<<"$states" ;;
+            '[FAIL] 2. statusCheckRollup: no checks reported yet'* | '[FAIL] 2. statusCheckRollup: not-green — '*) return 0 ;;
+            '[FAIL] 19. suite evidence: '*'(no settled CI run (latest '*) [[ $1 != *': unreadable'* ]] ;;
             *) return 1 ;;
         esac
     }
     CI_PENDING=0
     while IFS= read -r line; do
-        ! ci_only_pending "$line" || CI_PENDING=1
+        [[ $line != '[FAIL] 2. '* ]] || ! ci_only_pending "$line" || CI_PENDING=1
     done <<<"$READY"
     GAPS=""
     keep=0
@@ -131,7 +141,7 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
                 keep=0
                 if [[ $line =~ $JUDGED_RE ]]; then
                     printf 'judge-request-prep: open for the judgment, not blocking: %s\n' "${line#'[FAIL] '}" >&2
-                elif ci_only_pending "$line" || [[ $line =~ $CI_19_RE ]] ||
+                elif ci_only_pending "$line" ||
                     { [ "$CI_PENDING" = 1 ] && [[ $line == "[FAIL] 1. head=$HEAD_SHA (want $HEAD_SHA), mergeStateStatus=UNSTABLE "* ]]; }; then
                     printf 'judge-request-prep: open while CI runs, not blocking: %s\n' "${line#'[FAIL] '}" >&2
                 else
