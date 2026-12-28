@@ -27,10 +27,7 @@ sys.exit(3)
 EOF
 chmod +x "$w/scanner" || fail "no stand-in"
 
-echo "1. the step is in CI"
-grep -qE '^ *run: python3 -I scripts/ci/check-packed-files\.py --read-text ' .github/workflows/ci.yml || fail "CI does not give the text to the scanner"
-
-echo "2. a mark in a plain file, in a packed text and beside a NUL byte is named, the file with that byte is counted"
+echo "1. a mark in a plain file, in a packed text and beside a NUL byte is named, the file with that byte is counted"
 git init -q "$w/r" || fail "no scratch repository"
 printf 'plain words\n%s\n' "$MARK" > "$w/r/one"
 printf 'plain words\nmore words\n%s\n' "$MARK" | gzip -n > "$w/r/two.gz"
@@ -44,11 +41,11 @@ case "$out" in *"FOUND 'two.gz' line 3: made-up"*) ;; *) fail "the packed text i
 case "$out" in *"FOUND 'three.bin' line 2: made-up"*) ;; *) fail "the file with a NUL byte is not read" ;; esac
 case "$out" in *"with a NUL byte, read: 1 .bin"*) ;; *) fail "the file with a NUL byte is not counted" ;; esac
 
-echo "3. a stream that is not read to its end is no pass"
+echo "2. a stream that is not read to its end is no pass"
 (cd "$w/r" && STOPS_EARLY=1 python3 -I "$check" --read-text "$w/scanner"); rc=$?
 [ "$rc" = 2 ] || fail "a stream read in part gives rc $rc"
 
-echo "4. every tracked file of this tree is read or counted"
+echo "3. every tracked file of this tree is read or counted"
 if [ ! -e .git ]; then
   git init -q --bare "$w/tree.git" || fail "no scratch repository"
   export GIT_DIR="$w/tree.git" GIT_WORK_TREE="$repo"
@@ -60,5 +57,8 @@ echo "$out"
 read_or_counted=$(echo "$out" | sed -n 's/^check-packed-files: \([0-9]*\) text files read.*/\1/p; s/^with a NUL byte, read: //p; s/^not text, not read: //p' | awk '{ n += $1; while (match($0, /, [0-9]+ /)) { $0 = substr($0, RSTART + 2); n += $1 } } END { print n + 0 }')
 echo "   tracked: $((tracked)), read or counted: $read_or_counted"
 [ "$read_or_counted" -eq "$tracked" ] || fail "a tracked file is neither read nor counted"
+
+echo "4. the step is in CI"
+grep -qE '^ *run: python3 -I scripts/ci/check-packed-files\.py --read-text ' "$repo/.github/workflows/ci.yml" || fail "CI does not give the text to the scanner"
 
 echo "EVIDENCE-CLAIM holds"
