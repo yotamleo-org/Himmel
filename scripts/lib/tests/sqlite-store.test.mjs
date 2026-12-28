@@ -12,7 +12,7 @@ import { migrate as migrateLiveState } from '../../state/db.mjs';
 const FILES = { state: 'state-fixture.db', review: 'review-fixture.db', telemetry: 'telemetry-fixture.db' };
 const BUSY = { state: 10000, review: 5000, telemetry: 3000 };
 const AUTO_VACUUM = { state: 0, review: 2, telemetry: 2 };
-const HEAD = { state: 5, review: 2, telemetry: 9 };
+const HEAD = { state: 6, review: 2, telemetry: 9 };
 const TABLE_COUNT = { state: 40, review: 11, telemetry: 35 };
 const FLOOR = { state: '2', review: '1', telemetry: '1' };
 const NEW_TABLES = {
@@ -295,11 +295,11 @@ test('a failing migration rolls back whole; a duplicate number is refused', () =
 });
 
 test('default openers read the canonical directories only; staged files are reached by none of them', () => {
-  const canonical = { state: ['001-v1.sql', '002-rows.sql'], review: ['001-v1.sql'] };
+  const canonical = { state: ['001-v1.sql', '002-rows.sql', '003-merges-slices.sql'], review: ['001-v1.sql'] };
   for (const [schema, files] of Object.entries(canonical)) assert.deepEqual(migrations(schema).map((m) => m.file), files, schema);
   assert.deepEqual(migrations('telemetry').map((m) => m.n), [1, 2, 3, 4, 5]);
   const staged = {
-    state: ['003-obligations.sql', '004-leases.sql', '005-release-decisions.sql'],
+    state: ['004-obligations.sql', '005-leases.sql', '006-release-decisions.sql'],
     review: ['002-gate-state.sql'],
     telemetry: ['006-tool-health.sql', '007-usage-suite.sql', '008-eval-runs.sql', '009-ops-facts.sql'],
   };
@@ -321,7 +321,7 @@ test('canonical review and telemetry open at their own head; canonical state has
     for (const mode of ['create', 'write', 'read']) openStore(pathOf(dir, schema), { schema, mode }).close();
   }
   const state = openStore(pathOf(dir, 'state'), { schema: 'state', mode: 'create' });
-  assert.equal(one(state, "SELECT value FROM meta WHERE key = 'schema_version'"), '2');
+  assert.equal(one(state, "SELECT value FROM meta WHERE key = 'schema_version'"), '3');
   state.close();
   openStore(pathOf(dir, 'state'), { schema: 'state', mode: 'create' }).close();
   for (const mode of ['write', 'read']) {
@@ -353,29 +353,30 @@ test('a migration SQLite already rolled back reports its own error, not the fail
 test('state.migrate history of the canonical files is db.mjs\'s own', () => {
   const db = open(pathOf(root(), 'state'), { schema: 'state', mode: 'create' });
   const events = db.prepare("SELECT body FROM events WHERE kind = 'state.migrate' ORDER BY id").all().map((r) => JSON.parse(r.body));
-  assert.deepEqual(events.map((b) => [b.from, b.to, b.file]), [[0, 1, '001-v1.sql'], [1, 2, '002-rows.sql']]);
+  assert.deepEqual(events.map((b) => [b.from, b.to, b.file]), [[0, 1, '001-v1.sql'], [1, 2, '002-rows.sql'], [2, 3, '003-merges-slices.sql']]);
   assert.equal(meta(db).source, 'files', 'the state.migrate reducer seeds meta');
   db.close();
 });
 
 const scripts = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
-const FLOORS_2 = { schema_version: '3', writer_min_version: '2', min_reader: '2', min_writer: '2' };
+const FLOORS_2 = { schema_version: '4', writer_min_version: '2', min_reader: '2', min_writer: '2' };
 const floorsOf = (db) => Object.fromEntries(Object.keys(FLOORS_2).map((k) => [k, meta(db)[k]]));
 
-test('001 to 002 to 003 ends at floor 2 under the state runner and under openStore create', () => {
+test('001 to 004 ends at floor 2 under the state runner and under openStore create', () => {
   const chain = fixtureDir('chain', {});
   copyFileSync(scripts('state/schema/001-v1.sql'), join(chain, '001-v1.sql'));
   copyFileSync(scripts('state/schema/002-rows.sql'), join(chain, '002-rows.sql'));
-  copyFileSync(scripts('storage/schema-staged/state/003-obligations.sql'), join(chain, '003-obligations.sql'));
+  copyFileSync(scripts('state/schema/003-merges-slices.sql'), join(chain, '003-merges-slices.sql'));
+  copyFileSync(scripts('storage/schema-staged/state/004-obligations.sql'), join(chain, '004-obligations.sql'));
   const created = openStore(join(root(), 'new.db'), { schema: 'state', mode: 'create', dirs: [chain] });
   assert.deepEqual(floorsOf(created), FLOORS_2, 'openStore create');
   created.close();
 
   const live = openStore(join(root(), 'live.db'), { schema: 'state', mode: 'create' });
-  assert.deepEqual(migrateLiveState(live, { dir: chain }).applied, ['003-obligations.sql']);
+  assert.deepEqual(migrateLiveState(live, { dir: chain }).applied, ['004-obligations.sql']);
   assert.deepEqual(floorsOf(live), FLOORS_2, 'the state runner');
-  writeFileSync(join(chain, '004-low.sql'), '-- writer_min_version: 1\n-- min_reader: 1\n-- min_writer: 1\nCREATE TABLE low(x);\n');
-  assert.deepEqual(migrateLiveState(live, { dir: chain }).applied, ['004-low.sql']);
+  writeFileSync(join(chain, '005-low.sql'), '-- writer_min_version: 1\n-- min_reader: 1\n-- min_writer: 1\nCREATE TABLE low(x);\n');
+  assert.deepEqual(migrateLiveState(live, { dir: chain }).applied, ['005-low.sql']);
   assert.equal(meta(live).writer_min_version, '2', 'the state runner never lowers');
   live.close();
 });
@@ -389,13 +390,14 @@ test('a run that would lower writer_min_version refuses with FLOOR-WOULD-LOWER a
     '001-v1.sql': META_SQL,
     '002-two.sql': 'CREATE TABLE two(x);\n',
     '003-three.sql': 'CREATE TABLE three(x);\n',
-    '004-low.sql': '-- min_reader: 1\n-- min_writer: 1\nCREATE TABLE low(x);\n',
+    '004-four.sql': 'CREATE TABLE four(x);\n',
+    '005-low.sql': '-- min_reader: 1\n-- min_writer: 1\nCREATE TABLE low(x);\n',
   });
   assert.throws(() => migrate(db, 'state', [dir]), (e) => e.code === 'FLOOR-WOULD-LOWER');
   assert.equal(db.isTransaction, false);
-  assert.ok(!tables(db).includes('three') && !tables(db).includes('low'), 'the earlier pending file is not applied either');
+  assert.ok(!tables(db).includes('four') && !tables(db).includes('low'), 'the earlier pending file is not applied either');
   assert.equal(meta(db).writer_min_version, '2');
-  assert.equal(meta(db).schema_version, '2');
+  assert.equal(meta(db).schema_version, '3');
   db.close();
   assert.throws(() => openStore(file, { schema: 'state', mode: 'write', dirs: [dir] }), (e) => e.code === 'FLOOR-WOULD-LOWER');
 });

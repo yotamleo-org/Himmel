@@ -671,6 +671,73 @@ if [ "$_static_fail" -eq 0 ]; then
     pass "C7 STATIC: no destructive verbs in check_c7 body"
 fi
 
+echo "== C8: model names in timed jobs and the first judge =="
+t="$(mktemp -d)" || exit 1 # prim-ok: removed at the end of this block
+mkdir -p "$t/claude" "$t/home/.claude/x-cadence" "$t/home/.himmel/state"; write_settings "$t/claude" "$WRAPPER"
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"},{"id":"gpt-6.1-sol","family":"gpt","line":"gpt:sol","version":"6.1","status":"selectable"}]}' > "$t/sm.json"
+c8m() {
+    printf '#!/bin/sh\nrun --model %s\n' "$2" > "$t/home/.claude/x-cadence/x.sh"
+    printf '{"judge_fallback":{"order":[{"provider":"openai","model":"%s"}]}}\n' "$1" > "$t/home/.himmel/state/lane-policy.json"
+    c8m_run
+}
+c8m_run() {
+    SUPPORTED_MODELS_FILE="$t/sm.json" CLAUDE_DIR="$t/claude" HOME="$t/home" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" \
+        DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color > "$t/out" 2>&1 \
+        || { echo "doctor rc=$?"; return; }
+    cat "$t/out"
+}
+c8m_job() {
+    printf '#!/bin/sh\n%s\n' "$1" > "$t/home/.claude/x-cadence/x.sh"
+    c8m_run
+}
+out="$(c8m gpt-6.2-sol gpt-6.2-sol)"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> OK when both are current"; else fail "C8 models current -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol "'gpt-6.1-sol'")"
+if grepq "$out" 'WARN C8-cadence: models that are not current: x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> WARN on an old model in a timed job"; else fail "C8 models old job -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.1-sol gpt-6.2-sol)"
+if grepq "$out" 'WARN C8-cadence: models that are not current: the first judge names gpt-6.1-sol'; then pass "C8 models -> WARN on an old first judge"; else fail "C8 models old judge -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol "\"\$MODEL\"")"
+if grepq "$out" 'INFO C8-cadence: model names not checked: x-cadence/x.sh names no readable model'; then pass "C8 models -> not checked for a variable"; else fail "C8 models variable -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol 'gpt-6.2-sol # was --model gpt-6.1-sol')"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a comment names no model"; else fail "C8 models comment -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol "$(printf '\\\n  gpt-6.2-sol')")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> reads a continued line"; else fail "C8 models continued -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol '')"
+if grepq "$out" 'x-cadence/x.sh names no readable model'; then pass "C8 models -> not checked for an empty model"; else fail "C8 models empty -> $(printf '%s' "$out" | grep C8)"; fi
+printf '#!/bin/sh\n/opt/bin/claude -p go\n' > "$t/home/.claude/x-cadence/x.sh"
+out="$(c8m_run)"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked for the CLI default"; else fail "C8 models default -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job 'exec claude -p go')"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model'; then pass "C8 models -> sees an exec claude call"; else fail "C8 models exec -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job 'claude -p one && claude -p two --model gpt-6.2-sol')"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model'; then pass "C8 models -> judges each command of a line"; else fail "C8 models two calls -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "$(printf 'cat <<EOF\nIt%ss time\nEOF\n# run --model gpt-6.1-sol\nrun --model gpt-6.2-sol' "'")")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a heredoc body is not read"; else fail "C8 models heredoc -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "run -p 'Document the --model option' --model gpt-6.2-sol")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a prompt names no model"; else fail "C8 models prompt -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "run -p \"Today is \$(date). Explain the --model option\" --model gpt-6.2-sol")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a substitution ends at its bracket"; else fail "C8 models prompt after substitution -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "x=\"\$(run -p ')' --model gpt-6.1-sol)\"")"
+if grepq "$out" 'x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> a quoted bracket does not end a substitution"; else fail "C8 models quoted bracket -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "x=\"\$(run --model gpt-6.1-sol -p go)\"")"
+if grepq "$out" 'x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> reads a captured call"; else fail "C8 models captured -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "$(printf 'cat <<END-PROMPT\nhello\nEND-PROMPT\nrun --model gpt-6.1-sol')")"
+if grepq "$out" 'x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> reads past a hyphenated heredoc"; else fail "C8 models hyphen heredoc -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "command claude \"\$prompt\"")"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model'; then pass "C8 models -> sees a command claude call"; else fail "C8 models command -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m "gpt-6.2-sol'" gpt-6.2-sol)"
+if grepq "$out" "the first judge names gpt-6.2-sol'"; then pass "C8 models -> the policy's id is read as written"; else fail "C8 models policy id -> $(printf '%s' "$out" | grep C8)"; fi
+printf '{"judge_fallback":' > "$t/home/.himmel/state/lane-policy.json"
+out="$(c8m_run)"
+if grepq "$out" 'cannot be read (invalid JSON)' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked for a broken policy"; else fail "C8 models broken policy -> $(printf '%s' "$out" | grep C8)"; fi
+rm -f "$t/home/.himmel/state/lane-policy.json"
+out="$(c8m_run)"
+if grepq "$out" 'model names not checked: the live model policy' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked without a policy"; else fail "C8 models no policy -> $(printf '%s' "$out" | grep C8)"; fi
+rm -f "$t/sm.json"
+out="$(c8m_run)"
+if grepq "$out" 'model names not checked: the model list' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked without the model list"; else fail "C8 models no list -> $(printf '%s' "$out" | grep C8)"; fi
+rm -rf "$t"
+
 echo "== C8: no armed cadence runners -> OK C8-cadence =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
@@ -3293,7 +3360,7 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 4 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

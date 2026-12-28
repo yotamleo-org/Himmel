@@ -195,7 +195,8 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     const d = await db.read(readDb);
-    const ordered = await readOrder(), order = ordered.value;
+    const lined = d?.rows.some((r) => r.type === "line");
+    const ordered: Got<Facts["order"]> = lined ? { value: null } : await readOrder(), order = ordered.value;
     await turn();
     const s = await t3.read(readT3);
     await turn();

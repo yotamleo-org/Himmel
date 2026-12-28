@@ -247,6 +247,16 @@ test('the pieces of an audit become rows once each, without the ones let go, and
   assert.deepEqual(s.rows('piece').map((r) => r.state), ['open', 'open']);
 });
 
+test('a version column assigns a piece, and a piece without one carries none', () => {
+  const s = audited([piece('L1')], ...LINES);
+  s.put(`${AUDIT}/all.tsv`, [[...HEADER, 'version'], [...LINES[0], 'v1.2.0'], [...LINES[2], '']].map((l) => l.join('\t')).join('\n'));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', 'v1.2.0'], ['made-up branch', undefined]]);
+  s.put(`${AUDIT}/all.tsv`, [[...HEADER, 'version'], [...LINES[0], ''], [...LINES[2], '']].map((l) => l.join('\t')).join('\n'));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', ''], ['made-up branch', undefined]]);
+});
+
 test('a ledger row brings the pieces it names, and a closed one is kept with its change or its reason', () => {
   const named = `${AUDIT}#PROJ-31 + ${AUDIT}#made-up branch`;
   const s = audited([

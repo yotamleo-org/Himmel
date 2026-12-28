@@ -40,6 +40,7 @@ test("the answer joins the sources, with Jira first", async () => {
   expect(m.version).toEqual({ name: "v1.9.1", released: false });
   expect(steps(m)).toEqual({ "PROJ-2": "checks/running", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-5": "todo/part", "PROJ-6": "todo/waits", "PROJ-7": "todo/backlog", "PROJ-9": "todo/design", "PROJ-11": "agent/building" });
   expect(m.counts).toEqual({ total: 9, done: 1, dropped: 1, open: 8, owed: 2, openPrs: 2, ciUnknown: 0, elsewhere: { prs: 0, sessions: 0 } });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14]);
   expect(Object.values(m.sources).map((s) => [s.state, s.stale])).toEqual(Array(8).fill(["ok", false]));
   expect(m.promises.map((p) => [p.n, p.shown])).toEqual([[1, false], [2, true]]);
   expect(m.tickets.find((t) => t.key === "PROJ-5")).toMatchObject({ promise: 1, owed: 1, merged: [102], openSubtasks: 1, parent: "PROJ-20" });
@@ -68,6 +69,7 @@ test("without a Jira copy the page runs on the database alone", async () => {
   expect(m.sources.jira).toEqual({ state: "absent", reason: "there is no local Jira copy on this machine", stale: false });
   expect(steps(m)).toEqual({ "PROJ-1": "agent/building", "PROJ-2": "review/open", "PROJ-3": "review/open", "PROJ-4": "todo/waits", "PROJ-6": "todo/waits", "PROJ-7": "todo/ready" });
   expect(m.counts).toMatchObject({ total: 7, done: 1, openPrs: 2 });
+  expect(m.openPullRequests!.map((p) => p.number)).toEqual([12, 13, 14, 15]);
   expect(m.notes.map((n) => n.id)).toEqual(["unowned-prs", "expired-holds", "chief-decision"]);
   expect((await (await ask("?part=ticket&t=PROJ-5")).json() as { done: boolean }).done).toBe(true);
 });
@@ -339,6 +341,10 @@ test("13824: the time of the last change stays while the answer is the same", as
   expect([one.changedAt, two.changedAt]).toEqual([one.generatedAt, one.generatedAt]);
   const named = await model(`?version=${one.version!.name}`) as Changed;
   expect([named.version!.name, named.changedAt]).toEqual([one.version!.name, one.generatedAt]);
+});
+
+test("13085: a row with no ticket stays in its place with its title and no state word", async () => {
+  expect((await orderOf([["Counting is wrong", ["PROJ-2"]], ["Filed nowhere yet", []], ["Loading is slow", ["PROJ-11"]]])).rows.map((r) => [r.title, r.state])).toEqual([["Counting is wrong", "in review"], ["Filed nowhere yet", undefined], ["Loading is slow", "being built"]]);
 });
 
 test("13085: the order of work is the record's overlay, in its order, each row with the state of its tickets", async () => {

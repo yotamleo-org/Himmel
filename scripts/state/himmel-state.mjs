@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { run as ingestRun, purge, rebaseStatusLog } from './ingest.mjs';
+import { run as ingestRun, purge, rebaseStatusLog, mergeHistory, SLICE_RE } from './ingest.mjs';
 import * as S from './shadow.mjs';
 import * as L from './ledger.mjs';
 
@@ -239,29 +239,65 @@ function cmdGoStep([, op, ...args], flags) {
   return 0;
 }
 
-const ROW_USAGE = 'row list [<json>] | row open|claim|release|answer|miss|deliver <json>';
+function cmdSlice([, op, key, slice, spec, ...extra]) {
+  if (op !== 'add' || !/^[A-Z][A-Z0-9]*-[0-9]+$/i.test(key ?? '') || key.length > 1024 ||
+      !SLICE_RE.test(slice ?? '') || !spec?.trim() || spec.length > 1024 || extra.length) usage('slice add <ticket> <slice> <spec>');
+  const ticket = key.toUpperCase();
+  const { R, db } = open(false);
+  if (!db) throw new StateDbError('missing', 'no database');
+  D.transact(db, (tx) => {
+    const blocked = tx.get('SELECT why FROM v_dispatch_blocked WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (blocked) throw new StateDbError('row-conflict', blocked.why);
+    const current = tx.get('SELECT spec FROM slices WHERE ticket=? AND slice=?', [ticket, slice]);
+    if (current && current.spec !== spec) throw new StateDbError('row-conflict', 'slice already has a different spec');
+    if (current) return;
+    const { id } = tx.append({ ...OPR, kind: 'slice.added', subject: ticket, body: { ticket, slice, spec } });
+    L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
+  }, { rows: true });
+  out(`slice ${ticket} ${slice} is open`);
+  return 0;
+}
+
+function cmdImport([, op, file, flag, ...extra]) {
+  if (op !== 'merges' || !file || (flag !== undefined && flag !== '--dry-run') || extra.length) usage('import merges <file> [--dry-run]');
+  const { events, incomplete } = mergeHistory(file);
+  if (flag) out(`would consider ${events.length} merges`);
+  else {
+    const { db } = open(false);
+    if (!db) throw new StateDbError('missing', 'no database');
+    const { ids } = D.transact(db, (tx) => {
+      for (const e of events) tx.append(e);
+    }, { rows: true });
+    out(`imported ${ids.length} merge events`);
+  }
+  return incomplete ? 1 : 0;
+}
+
+const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (rest.length || !['list', 'open', 'claim', 'release', 'answer', 'miss', 'deliver'].includes(op)) usage(ROW_USAGE);
+  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
   let a;
-  try { a = JSON.parse(json ?? '{}'); } catch { usage(ROW_USAGE); }
+  try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
   if (!a || typeof a !== 'object' || Array.isArray(a)) usage(ROW_USAGE);
   const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
-  if (op === 'list') {
+  if (op === 'list' || op === 'log') {
     const { db } = openRead();
     if (!db) throw notReady();
     const m = metaOf(db);
     if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
-    process.stdout.write(JSON.stringify(D.listRows(db, a)) + '\n');
+    process.stdout.write(JSON.stringify(op === 'log' ? D.rowLog(db, { type: a.type, id: a.id }) : D.listRows(db, a)) + '\n');
     return 0;
   }
-  const values = Object.values(a.data ?? {});
-  if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
-  if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  for (const data of op === 'line' && Array.isArray(a.data) ? a.data : [a.data]) {
+    const values = Object.values(data ?? {});
+    if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
+    if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  }
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
-  try { out(JSON.stringify(D.writeRow(db, op, a, { check }))); } catch (e) {
+  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
     if (['disabled', 'migration-pending'].includes(e.code)) throw notReady();
@@ -382,12 +418,35 @@ function cmdMetrics(flags) {
   return 0;
 }
 
-function cmdBackup() {
+function cmdBackup(pos) {
+  if (pos.length > 1) {
+    if (pos[1] !== 'verified' || pos.length !== 3) usage('backup [verified <ledger-dir>]');
+    const R = D.resolveRoot();
+    refuseWorktree(R);
+    out(JSON.stringify(L.verifiedBackup(R, pos[2])));
+    return 0;
+  }
   const { R, db } = openRead();
   if (!db) return noDb();
   db.close();
   const b = L.backup(R);
   out(`backed up to ${b.file}${b.pruned ? `; pruned ${b.pruned}` : ''}`);
+  return 0;
+}
+
+function cmdRestore(pos) {
+  if (pos.length !== 4 || !/^[0-9a-f]{64}$/.test(pos[3])) usage('restore <backup-file> <ledger-dir> <saved-head-hash>');
+  refuseWorktree(D.resolveRoot());
+  const R = D.resolveRoot({ create: true });
+  const result = L.restore(R, pos[1], pos[2], pos[3]);
+  try {
+    const db = D.openReader(R.dbPath);
+    try { reconcileHint(R, db); } finally { db.close(); }
+  } catch (e) {
+    e.message = `database installed at ${R.dbPath}, check the active hint before restarting clients: ${e.message}`;
+    throw e;
+  }
+  out(JSON.stringify(result));
   return 0;
 }
 
@@ -428,6 +487,8 @@ export function main(argv) {
   switch (pos[0]) {
     case 'migrate': return cmdMigrate(pos);
     case 'row': return cmdRow(pos);
+    case 'slice': return cmdSlice(pos);
+    case 'import': return cmdImport(pos);
     case 'enable': return cmdEnable();
     case 'disable': return cmdDisable();
     case 'status': return cmdStatus(flags);
@@ -442,11 +503,12 @@ export function main(argv) {
     case 'roster': return cmdRoster(pos);
     case 'source': return cmdSource(pos);
     case 'metrics': return cmdMetrics(flags);
-    case 'backup': return cmdBackup();
+    case 'backup': return cmdBackup(pos);
+    case 'restore': return cmdRestore(pos);
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step row slice import verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 

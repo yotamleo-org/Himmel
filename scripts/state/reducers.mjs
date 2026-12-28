@@ -15,13 +15,15 @@ export const META_EVENT_KEYS = ['created', 'enabled', 'generation', 'lifecycle_s
 
 
 const INTS = new Set(['generation', 'number', 'offset', 'lock_gone_sweeps', 'malformed', 'lock_seen', 'record_present', 'is_draft', 'is_fork',
-  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level']);
+  'review_synthetic', 'status_log_generation', 'matched', 'ambiguous', 'mono', 'from', 'to', 'prev', 'level', 'drift']);
 const ARRS = new Set(['scopes', 'covers', 'flags']);
-const OBJS = new Set(['witness', 'data']);
-const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call']);
+const OBJS = new Set(['witness', 'data', 'log']);
+const BOOLS = new Set(['overflow', 'rebase', 'needs_model_call', 'repo_inferred', 'late']);
 export const PROOF_TARGETS = ['sandbox', 'container', 'microvm', 'full_vm'];
 export const GO_STEPS = ['ready', 'checklist', 'judge', 'chief', 'go-signed', 'manual-merge', 'merged'];
-const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024 };
+export const DRIFT_REASONS = ['unrecorded', 'write-not-applied', 'first-seen'];
+const SHA_FIELDS = ['sha', 'sha_before', 'sha_after', 'sha_recorded'];
+const CAPS = { reason: 500, thread: 500, raw_state: 40, doc: 1024, path: 1024, added: 8192, removed: 8192, changed: 8192 };
 const DEFAULT_CAP = 1024;
 
 const spec = (s) => {
@@ -37,6 +39,11 @@ export const BODY_SPECS = {
   'ticket.record': spec('key! state! record_present! leg doc raw_state malformed lock_seen lock_gone_sweeps'),
   'ticket.proof_meta.set': spec('needs_model_call! proof_target'),
   'pr.go_step': spec('number! head_sha! step! note'),
+  'merge.recorded': spec('repo! number! ticket! sha! contract! remaining slice repo_inferred'),
+  'slice.added': spec('ticket! slice! spec!'),
+  'config.write': spec('path! file! action! sha_before sha_after added removed changed backup script late'),
+  'config.drift': spec('path! file! reason! sha sha_recorded added removed changed'),
+  'config.ack': spec('path! file! sha drift'),
   'ticket.held': spec('ticket! kind! reason! owner! set_at! review_by! review_synthetic! on thread until_date line_sha rebase flags'),
   'ticket.hold-released': spec('ticket! reason line_sha rebase flags'),
   'pr.seen': spec('repo! number! branch! author! is_draft! is_fork! created_at! gh_state head slice'),
@@ -60,9 +67,9 @@ export const BODY_SPECS = {
   'shadow.gap-open': spec('scope! why! since! until witness'),
   'shadow.gap-close': spec('scope! witness'),
   'shadow.clock-start': spec('generation'),
-  'row.open': spec('id! type! state level data!'),
+  'row.open': spec('id! type! level data! state log'),
   'row.claim': spec('id! prev! state!'),
-  'row.set': spec('id! prev! state! data'),
+  'row.set': spec('id! prev! state! data log'),
   'row.close': spec('id! prev! state! data'),
 };
 
@@ -71,7 +78,7 @@ const claimEnd = (ts) => new Date(Date.parse(ts) + CLAIM_MS).toISOString();
 
 function changeRow(tx, row) {
   const b = row.body;
-  const cur = tx.get('SELECT state, owner, claim_until, body, event_id FROM rows WHERE id=?', [b.id]);
+  const cur = tx.get('SELECT type, state, owner, claim_until, body, event_id FROM rows WHERE id=?', [b.id]);
   if (!cur) throw new StateDbError('row-conflict', `no row ${b.id}`);
   if (cur.event_id !== b.prev) throw new StateDbError('row-conflict', `row ${b.id} is ${cur.state}${cur.owner ? `, held by ${cur.owner}` : ''}; it changed after event ${b.prev}`);
   let { owner, claim_until: until } = cur;
@@ -79,8 +86,13 @@ function changeRow(tx, row) {
   else if (row.kind === 'row.close') until = null;
   else if (b.state === 'open') { owner = null; until = null; }
   else if (owner === row.actor && until !== null) until = claimEnd(row.ts);
+  const data = { ...b.data };
+  if (cur.type === 'line' && data.owner !== undefined) {
+    owner = data.owner;
+    delete data.owner;
+  }
   tx.run('UPDATE rows SET state=?, owner=?, claim_until=?, changed=?, body=?, event_id=? WHERE id=?',
-    [b.state, owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...b.data })), row.id, b.id]);
+    [b.state, owner, until, row.ts, JSON.stringify(sortKeys({ ...JSON.parse(cur.body), ...data })), row.id, b.id]);
 }
 
 const CTRL = /[\u0000-\u001f\u007f]/g;
@@ -129,6 +141,10 @@ export function validateBody(kind, body) {
     if (!GO_STEPS.includes(body.step)) throw new StateDbError('bad-body', 'invalid go step');
     if (!(out.number > 0)) throw new StateDbError('bad-body', 'invalid pr number');
     if (!/^[0-9a-f]{40}$/.test(body.head_sha)) throw new StateDbError('bad-body', 'invalid head_sha');
+  }
+  if (kind.startsWith('config.')) {
+    for (const k of SHA_FIELDS) if (out[k] !== undefined && !/^[0-9a-f]{64}$/.test(out[k])) throw new StateDbError('bad-body', `${kind}: ${k} is not a sha256`);
+    if (kind === 'config.drift' && !DRIFT_REASONS.includes(out.reason)) throw new StateDbError('bad-body', 'invalid drift reason');
   }
   return out;
 }
@@ -201,6 +217,13 @@ function openGap(tx, row, scope, since, why, until, witness) {
   tx.run('UPDATE open_gaps SET until=?, until_mono=? WHERE scope=?', [nu ?? null, mergeWitness(cur.until_mono, witness), scope]);
 }
 
+function setConfigFile(tx, row, sha) {
+  const b = row.body;
+  tx.run(`INSERT INTO config_files(path,sha,backup,acked_event,event_id) VALUES (?,?,?,?,?)
+    ON CONFLICT(path) DO UPDATE SET sha=excluded.sha, backup=coalesce(excluded.backup, backup), acked_event=coalesce(excluded.acked_event, acked_event), event_id=excluded.event_id`,
+  [b.path, sha ?? null, b.backup ?? null, b.drift ?? null, row.id]);
+}
+
 const ticketOf = (branch) => branch.match(/[a-z][a-z0-9]*-[0-9]+/i)?.[0].toUpperCase() ?? null;
 
 function foldHolds(tx, row) {
@@ -232,7 +255,29 @@ function gapScopes(tx, b) {
 }
 
 
+export function parseRepo(s) {
+  if (typeof s !== 'string') return null;
+  const t = s.trim();
+  const m = t.match(/^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/)
+    ?? t.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+
 export const reducers = {
+  'slice.added'(tx, { id, body: b }) {
+    tx.run("INSERT INTO slices(ticket,slice,spec,state,event_id) VALUES (?,?,?,'open',?) ON CONFLICT(ticket,slice) DO NOTHING",
+      [b.ticket, b.slice, b.spec, id]);
+  },
+  'merge.recorded'(tx, { id, body: b }) {
+    const repo = parseRepo(b.repo);
+    if (!repo) throw new StateDbError('bad-body', 'invalid merge repository');
+    const inserted = tx.run('INSERT INTO merges(repo,number,ticket,slice,sha,contract,remaining,event_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(repo,number,ticket) DO NOTHING',
+      [repo, b.number, b.ticket, b.slice ?? null, b.sha, b.contract, b.remaining ?? null, id]);
+    if (!inserted.changes || !b.slice) return;
+    tx.run(`INSERT INTO slices(ticket,slice,spec,state,repo,pr,event_id) VALUES (?,?,'merge-row','merged',?,?,?)
+      ON CONFLICT(ticket,slice) DO UPDATE SET state='merged', repo=excluded.repo, pr=excluded.pr, event_id=excluded.event_id
+      WHERE slices.state != 'merged'`, [b.ticket, b.slice, repo, b.number, id]);
+  },
   'state.enable'(tx, row) {
     const b = row.body;
     setMeta(tx, 'enabled', '1');
@@ -264,6 +309,9 @@ export const reducers = {
   },
   'ticket.proof_meta.set'() {},
   'pr.go_step'() {},
+  'config.write': (tx, row) => setConfigFile(tx, row, row.body.sha_after),
+  'config.drift': (tx, row) => setConfigFile(tx, row, row.body.sha),
+  'config.ack': (tx, row) => setConfigFile(tx, row, row.body.sha),
   'ticket.held': foldHolds,
   'ticket.hold-released': foldHolds,
   'pr.seen'(tx, row) {
@@ -368,15 +416,12 @@ export const reducers = {
   },
   'row.open'(tx, row) {
     const b = row.body;
-    if (b.state !== undefined) {
-      if (b.type !== 'run' || !b.data.run_id) throw new StateDbError('bad-body', 'only imported runs have an initial state');
-      const { owner, ...fields } = b.data;
-      tx.run('INSERT INTO rows(type,id,state,owner,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?)',
-        [b.type, b.id, b.state, owner ?? null, row.ts, row.ts, JSON.stringify(sortKeys(fields)), row.id]);
-      return;
-    }
-    tx.run("INSERT INTO rows(type,id,state,level,opened,changed,body,event_id) VALUES (?,?,'open',?,?,?,?,?)",
-      [b.type, b.id, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(b.data)), row.id]);
+    if (b.state !== undefined && b.type !== 'line' && (b.type !== 'run' || !b.data.run_id)) throw new StateDbError('bad-body', 'only lines and imported runs have an initial state');
+    const data = { ...b.data };
+    const owner = b.type === 'line' || b.state !== undefined ? data.owner : null;
+    if (owner !== null) delete data.owner;
+    tx.run('INSERT INTO rows(type,id,state,owner,level,opened,changed,body,event_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      [b.type, b.id, b.state ?? 'open', owner ?? null, b.level ?? null, row.ts, row.ts, JSON.stringify(sortKeys(data)), row.id]);
   },
   'row.claim': changeRow,
   'row.set': changeRow,
