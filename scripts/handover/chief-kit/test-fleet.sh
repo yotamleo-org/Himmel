@@ -23,6 +23,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 W="$(mktemp -d "${TMPDIR:-/tmp}/fleet-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
+export HIMMEL_QUOTA_DIR="$W/quota"
 fails=0
 export TRACKER=none FORGE=none
 

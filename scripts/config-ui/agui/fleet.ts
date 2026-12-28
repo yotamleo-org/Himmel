@@ -18,9 +18,6 @@
 // backend model, a cost row and an
 // eval row (the per-lane quality measure); the fleet carries the one codex bank reading they were priced against.
 //
-// the himmel-bus traffic comes from the one collector (busEvents, metadata only): Fleet.edges counts the messages
-// per from→to pair and a row's bus counts what is waiting on it (busOf). Read-only: no store is created.
-//
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -35,9 +32,7 @@ import { cloudRoutes, consoleOf, GH_WAIT_MS, readCloudPrs, type CloudPhase, type
 import { createJournalMapper, SUITE } from "./journal-mapper.ts";
 import { byTime, sessionFiles, stampLines, type Line } from "./journal-merge.ts";
 import { backendModelOf, codexStartOf, costRowOf, evalRowOf, laneOf, readCodexBank, W, type CodexBank, type CostRow, type EvalRow, type Lane, type LaneFrom } from "./lane.ts";
-import { busRootOf, registerConfigRoot, resolveJournal } from "./sse.ts";
-import { busEvents, EXPIRY_MS } from "../../../marketplace/plugins/himmel-bus/lib/agui.mjs";
-import { loadPeers } from "../../../marketplace/plugins/himmel-bus/lib/identity.mjs";
+import { registerConfigRoot, resolveJournal } from "./sse.ts";
 
 export const RECENT_MS = 60 * 60 * 1000;
 const SCRIPT_TIMEOUT_MS = 30_000;
@@ -76,11 +71,8 @@ export type FleetRow = {
   cadence: string | null;
   lane: Lane; laneFrom: LaneFrom | null; backendModel: string | null; cost: CostRow | null; eval: EvalRow | null;
   marker: string | null; lastSeenAt: number | null; prUrl: string | null;
-  bus: BusCounts;
   description: string;
 };
-export type BusCounts = { unacked: number; undelivered: number; unbound: boolean };
-export type BusEdge = { from: string; to: string; n: number; unacked: number; lastAt: number; kinds: Record<string, number> };
 export type ProcessOrphan = { pid: number; owner: string; startedAt: number; kind: "orphan" | "wait" | "stuck" | "t3"; thread?: string | null };
 export type T3Thread = {
   threadId: string; title: string; state: "running" | "waiting" | "blocked" | "settled"; waitingOn: "thread" | "reply" | null;
@@ -91,11 +83,7 @@ export type Usage = {
   calls: number; input: number; output: number; cacheRead: number; cacheCreate: number; costEq: number | null;
   resident: number | null; ceiling: number; ceilingFrom: "autocompact" | "window"; fill: number | null;
 };
-export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; edges: BusEdge[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Tree: T3Tree | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
-export type FleetRows = Omit<Fleet, "edges">;
-export function splitFleet({ edges, ...rows }: Fleet): { rows: FleetRows; edges: BusEdge[] } {
-  return { rows, edges };
-}
+export type Fleet = { census: "ok" | "degraded" | "unavailable"; generatedAt: number; sessions: FleetRow[]; processOrphans: ProcessOrphan[] | null; t3Threads: T3Thread[] | null; t3Tree: T3Tree | null; t3Counts: T3Counts | null; banks: { codex: CodexBank | null } };
 type CensusRow = { pid: string; name: string; model: string; doc: string; status: string; autocompact?: string; startedAt?: number | null };
 type Census = { census: Fleet["census"]; sessions: CensusRow[]; cloudRoutes?: string[]; manifests?: string[]; consoleDocs?: string[] };
 
@@ -139,9 +127,9 @@ function tallyOf(lines: string[]): Tally | null {
   return t.calls ? t : null;
 }
 
-export type TailState = { ino: number; offset: number; partial: Buffer; queue?: Promise<unknown> };
+export type TailState = { ino: number; offset: number; partial: Buffer[]; queue?: Promise<void> };
 export type TailRead = { lines: string[]; reset: boolean; bytes: number; more: boolean };
-const PIECE_BYTES = 4 * 1024 * 1024;
+const PIECE_BYTES = 256 * 1024;
 export type TailSeam = (path: string, from: number) => Promise<{ ino: number; size: number; chunk: Buffer } | null>;
 export const realTail: TailSeam = async (path, from) => {
   let fh;
@@ -154,10 +142,10 @@ export const realTail: TailSeam = async (path, from) => {
     return { ino: s.ino, size: s.size, chunk: chunk.subarray(0, bytesRead) };
   } catch { return null; } finally { await fh?.close().catch(() => {}); }
 };
-export const newTail = (): TailState => ({ ino: -1, offset: 0, partial: Buffer.alloc(0) });
+export const newTail = (): TailState => ({ ino: -1, offset: 0, partial: [] });
 export function tailRead(path: string, st: TailState, seam: TailSeam = realTail): Promise<TailRead | null> {
   const run = (st.queue ?? Promise.resolve()).then(() => tailReadOnce(path, st, seam));
-  st.queue = run.catch(() => {});
+  st.queue = run.then(() => {}, () => {});
   return run;
 }
 async function tailReadOnce(path: string, st: TailState, seam: TailSeam): Promise<TailRead | null> {
@@ -165,17 +153,21 @@ async function tailReadOnce(path: string, st: TailState, seam: TailSeam): Promis
   if (!r) return null;
   let reset = false;
   if (st.ino !== -1 && (r.ino !== st.ino || r.size < st.offset)) {
-    st.offset = 0; st.partial = Buffer.alloc(0); reset = true;
+    st.offset = 0; st.partial = []; reset = true;
     r = await seam(path, 0);
     if (!r) return null;
   }
   st.ino = r.ino;
-  const buf = st.partial.length ? Buffer.concat([st.partial, r.chunk]) : r.chunk;
   st.offset += r.chunk.length;
-  const cut = buf.lastIndexOf(10);
-  st.partial = Buffer.from(cut < 0 ? buf : buf.subarray(cut + 1));
-  const lines = cut < 0 ? [] : buf.subarray(0, cut).toString("utf8").split("\n").filter((t) => t.trim());
-  return { lines, reset, bytes: r.chunk.length, more: r.chunk.length > 0 && st.offset < r.size };
+  const cut = r.chunk.lastIndexOf(10), bytes = r.chunk.length, more = bytes > 0 && st.offset < r.size;
+  if (cut < 0) {
+    if (bytes) st.partial.push(Buffer.from(r.chunk));
+    return { lines: [], reset, bytes, more };
+  }
+  const complete = r.chunk.subarray(0, cut);
+  const buf = st.partial.length ? Buffer.concat([...st.partial, complete]) : complete;
+  st.partial = cut + 1 < bytes ? [Buffer.from(r.chunk.subarray(cut + 1))] : [];
+  return { lines: buf.toString("utf8").split("\n").filter((t) => t.trim()), reset, bytes, more };
 }
 
 const num = (s: string | undefined) => (s && /^\d+$/.test(s) ? Number(s) : 0);
@@ -541,6 +533,25 @@ const jqUri = (s: string) => [...Buffer.from(s)].map((b) => (/[A-Za-z0-9\-_.~]/.
 const SESSION_MISS_MS = 60_000, SESSION_LOGS = 24, LOG_LINES_KEPT = 4000;
 const sessions = new Map<string, { at: number; thread: string | null }>();
 const logTails = new Map<string, { st: TailState; lines: string[]; trimmed: boolean }>();
+function ownershipMarkers(line: string): string {
+  const ids = line.match(/"sessionId":"[0-9A-Za-z-]+"/g) ?? [];
+  const threads = line.match(/:thread:[A-Za-z0-9%_.~-]*(?=:)/g) ?? [];
+  return [...ids, ...threads.map((t) => t + ":")].join(" ");
+}
+
+async function olderOwnership(file: string, needle: string, tail: TailSeam): Promise<string | undefined> {
+  const st = newTail();
+  for (;;) {
+    const got = await tailRead(file, st, tail);
+    if (!got) return;
+    const match = got.lines.find((l) => l.includes(needle) && l.includes(":thread:"));
+    if (match) return match;
+    if (!got.more) {
+      const last = Buffer.concat(st.partial).toString();
+      return last.includes(needle) && last.includes(":thread:") ? last : undefined;
+    }
+  }
+}
 async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]): Promise<string | null> {
   const key = `${deps.userdata}\0${sid}\0${bare.map((t) => t.id).sort().join(",")}`, hit = sessions.get(key);
   if (hit && (hit.thread || Date.now() - hit.at < SESSION_MISS_MS)) return hit.thread;
@@ -551,7 +562,7 @@ async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]):
   const needle = `"sessionId":"${sid}"`;
   for (const { n } of dated.sort((a, b) => b.at - a.at).slice(0, SESSION_LOGS)) {
     const file = join(dir, n);
-    let lines: string[];
+    let line: string | undefined;
     if (deps.fs.tail) {
       let t = logTails.get(file);
       if (!t) logTails.set(file, t = { st: newTail(), lines: [], trimmed: false });
@@ -560,20 +571,22 @@ async function sessionThread(deps: OwnedDeps, sid: string, bare: OwnedThread[]):
         got = await tailRead(file, t.st, deps.fs.tail);
         if (!got) break;
         if (got.reset) { t.lines = []; t.trimmed = false; }
-        for (const l of got.lines) if (l.includes(`"sessionId":"`) && l.includes(":thread:")) t.lines.push(l);
+        for (const l of got.lines) if (l.includes(`"sessionId":"`) && l.includes(":thread:")) t.lines.push(ownershipMarkers(l));
         if (t.lines.length > LOG_LINES_KEPT) { t.lines.splice(0, t.lines.length - LOG_LINES_KEPT); t.trimmed = true; }
       } while (got.more);
       if (!got) { logTails.delete(file); continue; }
-      lines = t.lines;
-      if (t.trimmed && !lines.some((l) => l.includes(needle))) {
-        try { lines = (await deps.fs.read(file)).split("\n"); } catch { continue; }
+      line = t.lines.find((l) => l.includes(needle));
+      if (!line && !t.trimmed) continue;
+      if (!line && t.st.offset > PIECE_BYTES) {
+        line = await olderOwnership(file, needle, deps.fs.tail);
+        if (!line) continue;
       }
-    } else {
+    }
+    if (!line) {
       let text = "";
       try { text = await deps.fs.read(file); } catch { continue; }
-      lines = text.split("\n");
+      line = text.split("\n").find((l) => l.includes(needle) && l.includes(":thread:"));
     }
-    const line = lines.find((l) => l.includes(needle) && l.includes(":thread:"));
     if (!line) continue;
     found = bare.find((t) => line.includes(`:thread:${jqUri(t.id)}:`))?.id ?? null;
     if (found) break;
@@ -707,6 +720,7 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
   const argvOf = async (pid: number): Promise<string[]> =>
     linux ? (await deps.fs.read(join(deps.proc, String(pid), "cmdline")).catch(() => "")).split("\0") : table.get(pid)?.cmd ?? [];
   const own = new Map<number, string | null>();
+  const sessionLookups = new Map<string, Promise<string | null>>();
   await mapLimit([...owned.keys()], 16, async (pid) => {
     const chain = await ancestors(pid);
     let thread: string | null = null;
@@ -722,7 +736,14 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
         sid = (await argvOf(cur)).map((a) => /^--session-id=([0-9A-Za-z-]*)$/.exec(a)?.[1] ?? "").find(Boolean) ?? "";
         if (sid) break;
       }
-      if (sid) thread = await sessionThread(deps, sid, bare);
+      if (sid) {
+        let lookup = sessionLookups.get(sid);
+        if (!lookup) {
+          lookup = sessionThread(deps, sid, bare);
+          sessionLookups.set(sid, lookup);
+        }
+        thread = await lookup;
+      }
     }
     own.set(pid, thread);
   });
@@ -829,7 +850,7 @@ async function cloudRows(logs: string[], env: Record<string, string | undefined>
       parent: await consoleOf(r), predecessor: null, agents: [], usage: null, cloud: { url: p.url, phase: p.phase },
       runtime: p.phase === "merged" || p.phase === "closed" ? null : { startedAt: r.at, endedAt: null },
       console: await consoleOf(r), live: p.phase !== "merged" && p.phase !== "closed", lock: "unknown", cadence: null, lane: "cloud", laneFrom: null, backendModel: null, cost: null, eval: null,
-      marker: null, lastSeenAt: null, prUrl: null, bus: NO_BUS, description: "",
+      marker: null, lastSeenAt: null, prUrl: null, description: "",
     };
   }));
 }
@@ -892,72 +913,6 @@ async function describe(docs: string[], script: string, env: Record<string, stri
   };
 }
 
-const NO_BUS: BusCounts = { unacked: 0, undelivered: 0, unbound: false };
-const BUS_KINDS = new Set(["ruling", "report", "proposal", "data"]);
-
-const BUS_WAIT_MS = 500;
-type BusRead = { edges: BusEdge[]; rows: Map<string, BusCounts>; until: number };
-const busCache = new Map<string, { sig: string; read: BusRead }>();
-const busRuns = new Map<string, Promise<void>>();
-async function busSig(root: string): Promise<string> {
-  const parts: string[] = [];
-  for (const dir of ["log", "ack", "cur"]) {
-    let names: string[] = [];
-    try { names = (await readdir(join(root, dir))).sort(); } catch {}
-    const stats = await mapLimit(names, 64, (f) => stat(join(root, dir, f)).then((s) => `${f}:${s.size}:${s.mtimeMs}`, () => f));
-    parts.push(stats.join(","));
-  }
-  return parts.join("|");
-}
-async function busRead(root: string): Promise<BusRead | null> {
-  type Msg = { f?: string | null; r?: string | null; t?: number; c?: number; kind?: string; delivered?: boolean; acked?: boolean; expired?: boolean };
-  const msgs = new Map<string, Msg>();
-  const now = Date.now();
-  try {
-    for await (const e of busEvents(root, { now })) {
-      const d = e.delta[0], m = /^\/bus\/msgs\/([^/]+)(?:\/(delivered|acked|expired))?$/.exec(d.path);
-      if (!m) continue;
-      const msg = msgs.get(m[1]) ?? {};
-      msgs.set(m[1], msg);
-      if (m[2]) msg[m[2] as "delivered" | "acked" | "expired"] = true;
-      else Object.assign(msg, { f: plain(d.value.f), r: plain(d.value.r), t: d.value.t, c: d.value.c, kind: d.value.kind });
-    }
-  } catch { return null; }
-  const edges = new Map<string, BusEdge>(), rows = new Map<string, BusCounts>();
-  for (const msg of msgs.values()) {
-    if (!msg.f || !msg.r || msg.t === undefined) continue;
-    const ruling = msg.c === 1 && !msg.acked && !msg.expired;
-    const edge = edges.get(`${msg.f}\0${msg.r}`) ?? { from: msg.f, to: msg.r, n: 0, unacked: 0, lastAt: 0, kinds: {} };
-    edges.set(`${msg.f}\0${msg.r}`, edge);
-    const kind = BUS_KINDS.has(msg.kind ?? "") ? msg.kind! : "data";
-    edge.n++; edge.unacked += ruling ? 1 : 0; edge.lastAt = Math.max(edge.lastAt, msg.t); edge.kinds[kind] = (edge.kinds[kind] ?? 0) + 1;
-    const row = rows.get(msg.r) ?? { ...NO_BUS };
-    rows.set(msg.r, row);
-    row.undelivered += msg.delivered || msg.acked || msg.expired ? 0 : 1; row.unacked += ruling ? 1 : 0;
-  }
-  let until = Infinity;
-  for (const msg of msgs.values()) if (msg.c === 1 && !msg.acked && !msg.expired && msg.t !== undefined) until = Math.min(until, msg.t + EXPIRY_MS);
-  return { edges: [...edges.values()], rows, until };
-}
-async function busOf(root: string, env: Record<string, string | undefined>): Promise<{ edges: BusEdge[]; of: (name: string) => BusCounts }> {
-  const sig = await busSig(root);
-  let hit = busCache.get(root);
-  if (hit?.sig !== sig || Date.now() >= (hit?.read.until ?? 0)) {
-    let run = busRuns.get(root);
-    if (!run) {
-      run = busRead(root).then((read) => { if (read) busCache.set(root, { sig, read }); else busCache.delete(root); }).finally(() => { busRuns.delete(root); });
-      busRuns.set(root, run);
-    }
-    let t: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([run, new Promise((ok) => { t = setTimeout(ok, Number(env.HIMMEL_FLEET_BUS_WAIT_MS) || BUS_WAIT_MS); })]);
-    clearTimeout(t);
-    hit = busCache.get(root);
-  }
-  const { edges, rows } = hit?.read ?? { edges: [], rows: new Map<string, BusCounts>() };
-  let peers: Record<string, { pid?: number }> = {};
-  try { peers = await loadPeers(root); } catch {}
-  return { edges, of: (name) => ({ ...(rows.get(name) ?? NO_BUS), unbound: !!peers[name] && peers[name].pid === undefined }) };
-}
 
 const RECORDED_LOCK = [/^- .*\b(?:lock|release-token)\b.*`[^`]+`/m, /release token is:\s*\n\s*```[^\n]*\n\s*[^\s`]+\s*\n\s*```/i];
 
@@ -1022,7 +977,7 @@ function keptArgs(args: string): string {
 
 type Folded = { view: View; tally: Tally | null; rounds: number[] };
 type FoldFile = { st: TailState; lines: Line[]; last: { ts: number } };
-type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; out: Folded | null; lean: boolean; held: number };
+type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; replayLimit: number; lean: boolean; held: number };
 const folds = new Map<string, FoldState>();
 export const foldStats = { bytes: 0, rebuilds: 0, resets: 0, rereads: 0, held: 0 };
 function feed(f: FoldState, text: string): void {
@@ -1034,13 +989,14 @@ function feed(f: FoldState, text: string): void {
     if (e.type === "TOOL_CALL_RESULT") kept = { ...e, content: "" };
     if (e.type === "TOOL_CALL_ARGS") kept = { ...e, delta: keptArgs(e.delta) };
     f.view = reduceInto(f.view, kept as never);
+    f.view.entries.length = 0;
     f.held += EVENT_BYTES + CHAR_BYTES * ((kept as { delta?: { length: number } }).delta?.length ?? 0);
   }
   tallyAdd(f.tally, f.seen, text);
 }
 const ownCopy = (v: View): View => ({
   ...v, texts: { ...v.texts }, tools: { ...v.tools }, failures: [...v.failures],
-  entries: v.entries.map((e) => (e.kind === "tools" ? { ...e, ids: [...e.ids] } : e)),
+  entries: [],
 });
 function rebuild(f: FoldState): void {
   foldStats.rebuilds++;
@@ -1052,18 +1008,22 @@ function rebuild(f: FoldState): void {
   all.sort(byTime);
   for (const l of all) { feed(f, l.text); f.maxTs = Math.max(f.maxTs, l.ts); }
 }
-const FOLD_LIMIT = 1024 * 1024 * 1024, CHAR_BYTES = 2, EVENT_BYTES = 240;
+const FOLD_LIMIT = 160 * 1024 * 1024, RAW_LIMIT = 80 * 1024 * 1024, REPLAY_LIMIT = 2 * 1024 * 1024, CHAR_BYTES = 2, EVENT_BYTES = 240;
 const linesHeld = (f: FoldState): number => (f.lean ? 0 : CHAR_BYTES * [...f.files.values()].reduce((n, file) => n + file.st.offset, 0));
+function dropReplay(f: FoldState): void {
+  f.lean = true;
+  for (const file of f.files.values()) file.lines = [];
+}
 function shed(limit: number): void {
+  const rawLimit = Math.min(limit, RAW_LIMIT);
   let total = 0;
   for (const f of folds.values()) total += linesHeld(f) + f.held;
-  if (total > limit) {
+  if (total > rawLimit) {
     const oldest = [...folds].sort(([, a], [, b]) => a.maxTs - b.maxTs);
     for (const [, f] of oldest) {
-      if (total <= limit) break;
+      if (total <= rawLimit) break;
       total -= linesHeld(f);
-      f.lean = true;
-      for (const file of f.files.values()) file.lines = [];
+      dropReplay(f);
     }
     for (const [journal, f] of oldest.slice(0, -1)) {
       if (total <= limit) break;
@@ -1080,18 +1040,19 @@ export function fold(journal: string, seam: TailSeam = realTail, limit = FOLD_LI
   foldQueue.set(journal, tail);
   return run;
 }
-async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise<Folded> {
+async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLimit = REPLAY_LIMIT): Promise<Folded> {
   const { paths } = await sessionFiles(journal);
   const f: FoldState = folds.get(journal)
-    ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null, lean: false, held: 0 };
+    ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), replayLimit, lean: false, held: 0 };
   let regress = false;
   for (const p of [...f.files.keys()]) if (!paths.includes(p)) { f.files.delete(p); regress = true; }
-  const again = () => { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit); };
+  const again = () => { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit, RAW_LIMIT); };
   type Head = { path: string; file: FoldFile; lines: Line[]; i: number; more: boolean };
   const take = (h: Head, got: TailRead) => {
     foldStats.bytes += got.bytes;
     h.more = got.more; h.i = 0;
     h.lines = stampLines(got.lines, h.file.last, () => f.order++);
+    if (!f.lean && linesHeld(f) > Math.min(limit, f.replayLimit)) dropReplay(f);
     if (!f.lean) h.file.lines.push(...h.lines);
   };
   const refill = async (h: Head): Promise<boolean> => {
@@ -1115,7 +1076,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
     if (!(await refill(h))) return again();
     if (h.lines.length) heads.push(h);
   }
-  if (!f.out || regress || heads.length) {
+  if (regress || heads.length) {
     if (regress || heads.some((h) => h.lines[0].ts < f.maxTs)) {
       if (f.lean) return again();
       for (const h of heads) while (h.more) { h.i = h.lines.length; if (!(await refill(h))) return again(); }
@@ -1132,11 +1093,10 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
         if (next.i >= next.lines.length && !(await refill(next))) return again();
       }
     }
-    f.out = { view: ownCopy(f.view), tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
   }
   folds.set(journal, f);
   shed(limit);
-  return f.out;
+  return { view: ownCopy(f.view), tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 
@@ -1156,7 +1116,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   const banks = { codex };
   if (census.census === "unavailable") {
     const t3 = await t3Read();
-    return { census: "unavailable", generatedAt: opts.now, sessions: [], edges: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
+    return { census: "unavailable", generatedAt: opts.now, sessions: [], processOrphans: await processOrphansOf(opts, new Set(), undefined, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
   }
   const lockOf = (file: string, doc: string): Promise<FleetRow["lock"]> => {
     if (!RECORDED_LOCK.some((re) => re.test(doc))) return Promise.resolve("unknown");
@@ -1182,7 +1142,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       }
     } catch { }
   }
-  const busP = startEarly(busOf(busRootOf(opts.env, opts.home), opts.env)), orphanListP = startEarly(orphanListOf(opts)), cloudP = startEarly(cloudRows(census.cloudRoutes ?? [], opts.env, opts.now));
+  const orphanListP = startEarly(orphanListOf(opts)), cloudP = startEarly(cloudRows(census.cloudRoutes ?? [], opts.env, opts.now));
   const archived: [string, string][] = [];
   for (const file of census.consoleDocs ?? []) {
     const name = plain(basename(file, ".md"));
@@ -1201,7 +1161,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
         subagents: { total: 0, running: 0 }, failures: 0, ...graphOf("console", doc),
         agents: [], usage: null, cloud: null, runtime: null, console: name, live: false,
         lock, cadence: null, lane: "native", laneFrom: null, backendModel: null, cost: null, eval: null,
-        marker: wrapped ? "WRAPPED" : null, lastSeenAt: s.mtimeMs, prUrl: null, bus: NO_BUS, description: "",
+        marker: wrapped ? "WRAPPED" : null, lastSeenAt: s.mtimeMs, prUrl: null, description: "",
       };
     } catch { return null; }
   }));
@@ -1259,7 +1219,7 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
       subagents: { total: subs.length, running: view ? subs.filter((id) => agentState(view!, id) === "running").length : 0 },
       failures: view?.failures.length ?? 0,
       ...graph, parent, console: role === "console" ? name : parent, live, lock, cadence: role === "interactive" ? cadenceOf(name, argv) : null,
-      lane, laneFrom, backendModel, marker: status || null, lastSeenAt: c.doc && doc ? docAt : null, prUrl: null, bus: NO_BUS, description: "",
+      lane, laneFrom, backendModel, marker: status || null, lastSeenAt: c.doc && doc ? docAt : null, prUrl: null, description: "",
       agents: subs.map((id) => ({ name: opts.redact(view!.agents[id]?.name ?? id).slice(0, 80), role: view!.agents[id]?.role ?? "subagent", state: agentState(view!, id) })),
       usage: finish(tally, { autocompact: c.autocompact ?? "", model: c.model, window: launch.CLAUDE_CODE_MAX_CONTEXT_TOKENS, priced: lane === "native" }), cloud: null,
       cost: tally ? costRowOf({ ...ids, lane, tally, codexStart: codexStartOf(launch), codexNow: null }) : null,
@@ -1285,9 +1245,8 @@ export async function readFleet(opts: { script: string; env: Record<string, stri
   for (const journal of folds.keys()) if (!seen.has(journal)) folds.delete(journal);
   const sessions = [...rows.filter((r): r is FleetRow => r !== null), ...cloud];
   const slug = await repoSlugOf(join(dirname(opts.script), "../.."), opts.env);
-  const bus = await busP;
-  for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); r.bus = bus.of(r.name); }
+  for (const r of sessions) { r.prUrl = prUrlOf(slug, r.pr); }
   const liveOwners = new Set(sessions.filter((r) => r.live && r.role !== "cloud").map((r) => r.name.replace(/[^A-Za-z0-9_.-]/g, "_")));
   const t3 = await t3Read();
-  return { census: census.census, generatedAt: opts.now, sessions, edges: bus.edges, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
+  return { census: census.census, generatedAt: opts.now, sessions, processOrphans: await processOrphansOf(opts, liveOwners, orphanListP, t3.owned), t3Threads: t3List(t3.read), t3Tree: tree, t3Counts: await t3CountsP, banks };
 }
