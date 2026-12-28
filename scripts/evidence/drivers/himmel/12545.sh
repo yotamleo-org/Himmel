@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a spec kept in specs/design/ takes a closure round: closure-pack (https://github.com/yotamleo-org/Himmel/blob/main/scripts/telegram/chief-route.ts) opens the scope with the spec and its estimate editable, the write-scope hook lets the closure writer edit both, and no other folder name is taken.
 # verify: fix
-# mutate: scripts/hooks/guard-judge-write-scope.sh:123
+# mutate: scripts/hooks/guard-judge-write-scope.sh::case "${dir##*/}" in designs|design|plans)
 # tools: bun
 # not-shown: --restore, the critic helper and the estimate kept to its spec's folder (chief-route.test.ts and test-guard-judge-write-scope.sh cover them) (https://github.com/yotamleo-org/Himmel)
 set -u
