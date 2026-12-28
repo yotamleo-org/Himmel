@@ -32,10 +32,14 @@ printf "#!/bin/sh\nexit 0\n" > "$w/reap"; chmod +x "$w/reap"
 rc=0
 STARTED="$w/started" HOME="$w/home" CODEX_HOME="$w/codex-home" CODEX_BIN="$w/link/codex" CODEX_JOBS_DIR="$w/jobs" \
     CODEX_REAP_HELPER="$w/reap" HIMMEL_FLOW_RUNS_LEDGER="$w/ledger.jsonl" \
-    bash "$ROOT/scripts/codex/dispatch-codex-exec.sh" --review-scratch "$w/scratch" --stdin-brief < /dev/null > "$w/out" 2>&1 || rc=$?
+    bash "$ROOT/scripts/codex/dispatch-codex-exec.sh" --review-scratch "$w/scratch" --stdin-brief < /dev/null > /dev/null 2>&1 || rc=$?
 echo "exit $rc"
-tail -n 8 "$w/out"
-sed "s|$w|<scratch>|" "$w/started" 2>/dev/null | sort | uniq -c
 [ "$rc" -eq 0 ] || fail "the review did not run"
-[ "$(sort -u "$w/started")" = "$w/real/bin/codex" ] || fail "something started codex through the link"
+[ -s "$w/started" ] || fail "no launches recorded"
+real=0 other=0
+while IFS= read -r program; do
+    if [ "$program" = "$w/real/bin/codex" ]; then real=$((real + 1)); else other=$((other + 1)); fi
+done < "$w/started"
+echo "real program $real, other paths $other"
+[ "$real" -gt 0 ] && [ "$other" -eq 0 ] || fail "something started codex through the link"
 echo "EVIDENCE-CLAIM holds"
