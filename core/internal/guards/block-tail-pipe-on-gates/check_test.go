@@ -290,6 +290,16 @@ func TestSameAnswerAsScript(t *testing.T) {
 	}
 }
 
+/** TestEnvBesideExpansionGetsNoAnswer: the port refuses what the script refuses. It models no expansion, so the script decides here. */
+func TestEnvBesideExpansionGetsNoAnswer(t *testing.T) {
+	w := newWorld(t)
+	for _, command := range []string{`env "$f"`, `printf "$f" env`, `echo "$(cat env)"`} {
+		if _, err := Check(w.input(row{tool: "Bash", command: command})); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("Go answers itself: %q", command)
+		}
+	}
+}
+
 func processor() time.Duration {
 	var total time.Duration
 	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {

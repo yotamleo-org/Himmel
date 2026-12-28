@@ -124,13 +124,13 @@ func (p *proof) command(cmd string, set unwrap.Settings) bool {
 		return utf8.RuneCountInString(cmd) > lengthBound
 	}
 	text := continuations.Replace(cmd)
+	bare := unquoted.Replace(text)
 	if strings.Contains(text, "$") || strings.Contains(text, "<<") {
 		nesting := strings.Count(text, "$(") + strings.Count(text, "${") + strings.Count(text, "`") + strings.Count(text, "<<")
-		if nesting > maxNesting || ansiEscape.MatchString(text) {
+		if nesting > maxNesting || ansiEscape.MatchString(text) || reaches(bare, "env") {
 			return false
 		}
 	}
-	bare := unquoted.Replace(text)
 	if gate(bare) {
 		return plainStatement.MatchString(cmd)
 	}
