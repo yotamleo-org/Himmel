@@ -1,22 +1,6 @@
 #!/usr/bin/env python3
-"""
-Ubuntu VirtualBox VM provisioner.
-
-DESKTOP GUEST ONLY: this installs guest additions, forces X11, and enables
-GDM3 auto-login — it assumes a full Ubuntu desktop guest. The rebuilt Linux
-test guest (`ubuntu_new`) is the Ubuntu 24.04 noble server cloud image
-provisioned headless via a cloud-init NoCloud seed (see docs/setup/vms.md,
-"Linux host"); this script does NOT apply to that guest and there is no
---server mode here. Do not run it against a cloud-image guest.
-
-Prerequisites:
-  - VM created in VirtualBox with NAT port forwarding: host 2222 -> guest 22
-  - .env has ubuntu_vm_user and ubuntu_vm_pass
-  - pip install paramiko python-dotenv
-
-Usage:
-  python scripts/machine-setup/ubuntu-vm-setup.py [--vm-name ubuntu_new]
-"""
+# Ubuntu VirtualBox VM provisioner for a full desktop guest; see docs/setup/vms.md.
+# Usage: python scripts/machine-setup/ubuntu-vm-setup.py --vm-name <name>
 
 import base64
 import os
@@ -90,11 +74,6 @@ NOPASSWD_CMDS = "/usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg, /usr/bin/systemc
 
 
 def nopasswd_dropin(user):
-    """Build the scoped sudoers drop-in line for `user`.
-
-    Fail-safe: refuse to emit a blanket NOPASSWD:ALL — that is exactly the
-    over-broad grant this drop-in exists to avoid.
-    """
     line = f"{user} ALL=(ALL) NOPASSWD: {NOPASSWD_CMDS}\n"
     if "NOPASSWD: ALL" in line or "NOPASSWD:ALL" in line:
         raise ValueError("refusing to build a blanket NOPASSWD:ALL drop-in")
@@ -102,12 +81,6 @@ def nopasswd_dropin(user):
 
 
 def install_nopasswd_sudoers(client, user):
-    """Install /etc/sudoers.d/90-<user>-nopasswd (scoped NOPASSWD).
-
-    Validates with `visudo -cf` on a staged temp file BEFORE installing, so a
-    malformed drop-in can never land in /etc/sudoers.d and lock out sudo.
-    Installed 0440 root:root — the canonical sudoers.d mode.
-    """
     tmp = f"/tmp/90-{user}-nopasswd"
     dest = f"/etc/sudoers.d/90-{user}-nopasswd"
     blob = base64.b64encode(nopasswd_dropin(user).encode()).decode()
@@ -123,7 +96,7 @@ def install_nopasswd_sudoers(client, user):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--vm-name", default="ubuntu_new", help="VirtualBox VM name")
+    parser.add_argument("--vm-name", required=True, help="VirtualBox VM name")
     args = parser.parse_args()
     vm = args.vm_name
 

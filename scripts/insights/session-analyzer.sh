@@ -1,25 +1,6 @@
 #!/usr/bin/env bash
-# session-analyzer.sh — Full-corpus Claude session analyzer for himmel.
-#
-# Usage: bash scripts/insights/session-analyzer.sh [OPTIONS]
-#
-# Options:
-#   --projects-dir <dir>   Override projects root (default: ~/.claude/projects)
-#   --out <path>           Write report to file instead of stdout
-#   --since <YYYY-MM-DD>   Only include sessions on or after this date
-#   --help|-h              Show this help and exit
-#
-# Session inclusion: NON-subagent transcripts only (paths with /subagents/ excluded).
-# Output: local markdown report — no network calls.
-#
-# Friction signals are reported as TWO tallies: Mentions (upper bound — the marker
-# name anywhere, conflating genuine blocks / passing-gate mentions / discussion)
-# and Genuine Blocks (the hook BLOCK exit text or a real non-zero gate result).
-# Genuine Blocks is the precision gate that keeps the friction ranking trustworthy
-# (per the Self-Evolving-Agents lens: an optimization loop without a precision gate
-# optimizes noise).
-#
-# bash 3.2-safe; shellcheck-clean; cross-platform (Git Bash / macOS / Linux).
+# session-analyzer.sh — full-corpus Claude session analyzer for himmel.
+# Usage: bash scripts/insights/session-analyzer.sh [OPTIONS]  (see --help)
 
 set -uo pipefail
 
@@ -56,7 +37,29 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { printf 'session-analyzer: --since requires a value\n' >&2; exit 1; }
             SINCE_DATE="$2"; shift 2 ;;
         --help|-h)
-            sed -n '2,/^set /{/^#/p;}' "$0" | sed 's/^# *//'
+            cat <<'HELP'
+session-analyzer.sh — Full-corpus Claude session analyzer for himmel.
+
+Usage: bash scripts/insights/session-analyzer.sh [OPTIONS]
+
+Options:
+--projects-dir <dir>   Override projects root (default: ~/.claude/projects)
+--out <path>           Write report to file instead of stdout
+--since <YYYY-MM-DD>   Only include sessions on or after this date
+--help|-h              Show this help and exit
+
+Session inclusion: NON-subagent transcripts only (paths with /subagents/ excluded).
+Output: local markdown report — no network calls.
+
+Friction signals are reported as TWO tallies: Mentions (upper bound — the marker
+name anywhere, conflating genuine blocks / passing-gate mentions / discussion)
+and Genuine Blocks (the hook BLOCK exit text or a real non-zero gate result).
+Genuine Blocks is the precision gate that keeps the friction ranking trustworthy
+(per the Self-Evolving-Agents lens: an optimization loop without a precision gate
+optimizes noise).
+
+bash 3.2-safe; shellcheck-clean; cross-platform (Git Bash / macOS / Linux).
+HELP
             exit 0
             ;;
         *)
@@ -126,7 +129,8 @@ awk '
         close(path)
     }
 ' "$TMP_JSONL_SESS" | \
-jq -r '
+jq -Rr '
+    fromjson? | objects |
     if .__FILE__ then
         "FILE:\(.__FILE__)"
     else

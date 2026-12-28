@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# test-session-analyzer.sh — Tests for scripts/insights/session-analyzer.sh.
-#
-# Usage: bash scripts/insights/test-session-analyzer.sh
-#
-# Cases covered:
-#   1. subagent-exclusion : transcripts under subagents/ are NOT counted
-#   2. session-count      : correct total count (excludes subagents)
-#   3. date-range         : min FIRST_TS → max LAST_TS in report header
-#   4. per-month buckets  : correct YYYY-MM → count breakdown
-#   5. friction-signals   : guardrail denial marker detected and reported
-#   6. --since filter     : sessions before date are excluded from count
-#   7. --out flag         : output goes to file, not stdout
-#   8. --help             : exits 0 and prints usage
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
-#
-# bash 3.2-safe; shellcheck-clean.
+# test-session-analyzer.sh — tests for session-analyzer.sh.
 
 set -uo pipefail
 
@@ -257,6 +239,21 @@ fi
 
 assert_contains "genuine-block: Top Sessions renders a genuine-block session" "s-block-push.jsonl" "$REPORT10"
 assert_not_contains "genuine-block: Top Sessions omits the mention-only session" "s-shellcheck-ment.jsonl" "$REPORT10"
+
+printf '\nCase: a broken line in one transcript\n'
+BROKEN_ROOT="$TMP_ROOT/broken"
+mkdir -p "$BROKEN_ROOT/proj-a"
+_write_jsonl "$BROKEN_ROOT/proj-a/session-1.jsonl" \
+    "2026-03-01T08:00:00Z" "2026-03-01T09:00:00Z" "/tmp/proj-a" '{"type":"assistant","message":'
+_write_jsonl "$BROKEN_ROOT/proj-a/session-2.jsonl" \
+    "2026-04-02T08:00:00Z" "2026-04-02T09:00:00Z" "/tmp/proj-a" ""
+REPORT_BROKEN="$(bash "$ANALYZER" --projects-dir "$BROKEN_ROOT" 2>&1)"
+assert_contains "broken-line: the next session is still counted" "2026-04" "$REPORT_BROKEN"
+if grepq "$REPORT_BROKEN" -E 'Sessions analyzed: *2($|[^0-9])'; then
+    pass "broken-line: both sessions are counted"
+else
+    fail "broken-line: expected 2 sessions" "$(printf '%s' "$REPORT_BROKEN" | grep -i session | head -3)"
+fi
 
 printf '\n====================================\n'
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"

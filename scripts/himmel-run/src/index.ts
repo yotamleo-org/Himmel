@@ -74,8 +74,9 @@ program
   .option('--no-cache', "don't write index entry")
   .option('--inspect <runId>', 'replay log for runId then exit')
   .allowUnknownOption(false)
-  .action(async (tag: string, opts) => {
-    const dashIdx = process.argv.lastIndexOf('--');
+  .allowExcessArguments()
+  .action(async (tag: string, opts, command) => {
+    const dashIdx = process.argv.indexOf('--');
     const wrapped = dashIdx >= 0 ? process.argv.slice(dashIdx + 1) : [];
 
     if (opts.inspect) {
@@ -90,6 +91,11 @@ program
       process.exit(2);
     }
 
+    if (command.args.length !== wrapped.length + 1 || wrapped.some((a, i) => command.args[i + 1] !== a)) {
+      console.error('himmel-run: only the tag and options may stand before the first --');
+      process.exit(2);
+    }
+
     const res = await run({
       tag,
       cmd: wrapped as [string, ...string[]],
@@ -100,7 +106,7 @@ program
       onStderrMatch: opts.onStderrMatch,
       thenCmd: resolveThenCmd(opts.thenCmd, opts.thenCmdJson),
       redactRegex: opts.redactRegex,
-      noCache: opts.noCache,
+      noCache: opts.cache === false,
     });
 
     const line = `exit=${res.exitCode} | ${res.summary} | run=${res.runId}`;

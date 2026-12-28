@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/luna-upgrade-all.sh.
-# Multi-vault luna template upgrade sweep.
-# Each case builds throwaway fixtures under a temp dir and runs the engine
-# with explicit --template-dir and --roots so nothing touches a real vault.
+# Tests for scripts/luna-upgrade-all.sh; no case touches a real vault.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
@@ -1266,6 +1263,17 @@ else
 fi
 t31_stamp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$T30_VAULT/.vault-template.json" 2>/dev/null)
 assert_eq "T31 stamp NOT advanced" "0.9.0" "$t31_stamp"
+
+tmo=$(command -v timeout || command -v gtimeout || true)
+for opt in --vault --roots --registry --template-dir --from; do
+    noval_rc=0
+    if [ -n "$tmo" ]; then
+        "$tmo" 20 bash "$ENGINE" sweep "$opt" >/dev/null 2>&1 || noval_rc=$?
+    else
+        bash "$ENGINE" sweep "$opt" >/dev/null 2>&1 || noval_rc=$?
+    fi
+    assert_eq "$opt without a value is a usage error" "2" "$noval_rc"
+done
 
 echo
 if [ "$FAILED" -eq 0 ]; then

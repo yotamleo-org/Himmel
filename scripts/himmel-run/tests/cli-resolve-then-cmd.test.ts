@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { resolveThenCmd } from '../src/index.js';
 
 describe('resolveThenCmd', () => {
@@ -84,5 +85,55 @@ describe('resolveThenCmd', () => {
   it('prefers --then-cmd-json when both are given', () => {
     const out = resolveThenCmd('legacy,format', '["json","format"]');
     expect(out).toEqual(['json', 'format']);
+  });
+});
+
+async function cli(...args: string[]) {
+  vi.resetModules();
+  const called = Promise.withResolvers<void>();
+  const run = vi.fn(async () => { called.resolve(); return { exitCode: 0, summary: 'ok', runId: 'r' }; });
+  vi.doMock('../src/run.js', () => ({ run }));
+  const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+  const argv = process.argv;
+  process.argv = ['node', entry, ...args];
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => { called.resolve(); return undefined as never; });
+  const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  try {
+    await import('../src/index.js');
+    await called.promise;
+    return { run, exits: exitSpy.mock.calls.map((c) => c[0]) };
+  } finally {
+    process.argv = argv;
+    exitSpy.mockRestore();
+    stdoutSpy.mockRestore();
+    errSpy.mockRestore();
+    vi.doUnmock('../src/run.js');
+  }
+}
+
+describe('the command line', () => {
+  it('--no-cache reaches the run as noCache', async () => {
+    const { run, exits } = await cli('tag', '--no-cache', '--', 'true');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ noCache: true }));
+    expect(exits).not.toContain(1);
+  });
+
+  it('keeps a -- that belongs to the wrapped command', async () => {
+    const { run } = await cli('tag', '--', 'git', 'diff', '--', 'x');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['git', 'diff', '--', 'x'] }));
+  });
+
+  it.each([
+    ['an option value that is --', ['tag', '--redact-regex', '--', '--', 'true']],
+    ['a stray argument before such a value', ['tag', 'echo', '--redact-regex', '--', '--', 'true']],
+  ])('refuses %s', async (_name, args) => {
+    const { exits } = await cli(...args);
+    expect(exits).toContain(2);
+  });
+
+  it('refuses a stray argument before --', async () => {
+    const { exits } = await cli('tag', 'typo', '--', 'true');
+    expect(exits).toContain(2);
   });
 });
