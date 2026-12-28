@@ -2598,7 +2598,8 @@ PLACE
 
     hop=scripts/handover/test-hop.sh critic=scripts/cr/test-hermes-critic.sh cadence=scripts/luna/test-pipeline-cadence.sh upgrade=scripts/test-luna-upgrade-vm.sh
     plain_body=$body
-    { cat "$plain_body" && printf '\nRuled skip: %s\n' "$hop" "$critic" "$cadence" "$upgrade"; } > "$wb/body"
+    jira=scripts/jira/live/jira-live.test.ts
+    { cat "$plain_body" && printf '\nRuled skip: %s\n' "$hop" "$critic" "$cadence" "$upgrade" "$jira"; } > "$wb/body"
     body=$wb/body
     rs_change() {
         local label=$1 f
@@ -2622,6 +2623,16 @@ PLACE
     rs_no() { wb_check; wb_refused suites "no pass from a test machine: $1 (no ruled skip: " && [[ "$out" == *"$2"* ]] && rs_still; }
     if [ "$part" = b ]; then
     export PG_PLACE='' PAR_LIST=$hop GH_LEAVES=$hop
+
+    rs_jira() { PAR_LIST=$jira GH_LEAVES=$jira "$@"; }
+    rs_change rs10 && rs_yes rs10 "$head" "$jira" && rs_jira wb_check && wb_certified && grep -Fxq "ran skip $jira ruled skip, decision 2912, rs10/judge" "$wcert" && rs_still
+    wb_row "RS10 the opt-in live Jira test with a judge's signed line and a line in the text: certified"
+    rs_change rs10b && rs_yes rs10b "$head" && rs_jira rs_no "$jira" "does not say in its header: suite-skip: $jira"
+    wb_row "RS10 a GO without its line: refused and named"
+    rs_change rs10c && rs_yes rs10c "$head" "$jira" && { body=$plain_body rs_jira wb_check; wb_refused suites "Ruled skip: $jira"; } && rs_still
+    wb_row "RS10 the text does not say it: refused, and the missing line is printed"
+    rs_change rs10d scripts/jira/code && rs_yes rs10d "$head" "$jira" && rs_jira rs_no "$jira" "the change touches scripts/jira/"
+    wb_row "RS10 the change touches scripts/jira/: no ruled skip, refused and named"
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
     wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"
