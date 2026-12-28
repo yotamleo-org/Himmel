@@ -109,6 +109,7 @@ export function ticketBody(g, samples, window, epic = null) {
     `- The sampled false-positive shapes pass; every deny control still refuses; the next weekly eval no longer flags \`${g.member}\`.`,
     '## Proof',
     'RED-then-GREEN rows from the guard suite, and the next weekly eval output.',
+    'Metric: guard_denials_24h',
     '## Agent detail',
     `Writes: the guard \`${g.member}\` and its paired test. Hook edit: maintainer-hooks profile.`,
     '',
@@ -145,6 +146,18 @@ export function jiraRunner(env, repoRoot) {
     cmd = process.execPath; base = [join(primary, 'scripts', 'jira', 'dist', 'index.js')];
   }
   return (args) => execFileSync(cmd, [...base, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+}
+
+function failReason(e) {
+  const lines = String(e.stderr ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const line = lines.findLast((l) => /\brefused\b/.test(l)) ?? lines.at(-1) ?? `ticket command failed (${e.signal ?? e.code ?? e.status ?? 'no error text'})`;
+  return line
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/(?:\b(?:Bearer|Basic)\s|(?:cookie|session[_-]?id|authorization|password|passwd|secret|token|api[_-]?key)["']?\s*[=:]).*/i, '<token>')
+    .replace(/\beyJ[\w-]*\.[\w-]+\.[\w-]+|\bAKIA[0-9A-Z]{16}\b/g, '<token>')
+    .replace(/\S*[/\\]\S*/g, '<path>')
+    .replace(/\b(?:gh[pousr]_|github_pat_|sk-|xox[a-z]-)\S+|[A-Za-z0-9_+=-]{32,}/g, '<token>')
+    .slice(0, 500);
 }
 
 export function findOpenTicket(jira, member, project = null) {
@@ -210,22 +223,22 @@ function main(argv, env) {
       console.log(`\nFLAGGED ${g.member}: refusals ${g.refusals}, joined ${g.joined}, reached-anyway ${pct(g.reached_anyway_rate)}, no-write-verb ${pct(g.no_write_verb_rate)}`);
       samples.forEach((s, i) => console.log(`  shape ${i + 1}: ${s}`));
       let existing = null, searchNote = '';
-      try { existing = findOpenTicket(jira, g.member, project); } catch (e) { searchNote = ` (open-ticket search failed: ${String(e.message).split('\n')[0]})`; console.log(`  FAIL ${g.member}: ${searchNote.trim()}`); failed++; if (!dry) continue; }
+      try { existing = findOpenTicket(jira, g.member, project); } catch (e) { searchNote = ` (open-ticket search failed: ${failReason(e)})`; console.log(`  FAIL ${g.member}: ${searchNote.trim()}`); failed++; if (!dry) continue; }
       const body = join(scratch, `${stem(g.member)}.md`);
       if (existing) {
         console.log(`  ${dry ? 'DRY would comment on' : 'commenting on'} ${existing}`);
         if (dry) continue;
         writeFileSync(body, commentBody(g, samples, w));
-        try { jira(['comment', existing, '--comment-file', body]); console.log(`  commented on ${existing}`); } catch (e) { console.log(`  FAIL comment on ${existing}: ${String(e.message).split('\n')[0]}`); failed++; }
+        try { jira(['comment', existing, '--comment-file', body]); console.log(`  commented on ${existing}`); } catch (e) { console.log(`  FAIL comment on ${existing}: ${failReason(e)}`); failed++; }
       } else {
         const title = `Safety & enforcement: ${stem(g.member)} refuses ${g.refusals} calls a week and is worked around`;
         console.log(`  ${dry ? 'DRY would file' : 'filing'} "${title}" ${epic ? `under ${epic}` : 'as a standalone ticket'}${searchNote}`);
         if (dry) continue;
         writeFileSync(body, ticketBody(g, samples, w, epic));
         try {
-          const out = jira(['create', '--type', 'Task', '--title', title, '--desc-file', body, ...(epic ? ['--parent', epic, '--labels', LABEL] : ['--labels', `${LABEL},standalone`]), '--sector', 'Safety & enforcement']);
+          const out = jira(['create', '--type', 'Task', '--title', title, '--desc-file', body, ...(epic ? ['--parent', epic, '--labels', LABEL] : ['--labels', `${LABEL},standalone`]), '--sector', 'Safety & enforcement', '--new-reason', `the weekly guard false-positive eval found no open ticket naming ${stem(g.member)}`]);
           console.log(`  filed ${(out.match(/[A-Z][A-Z0-9]*-\d+/) ?? ['(key not printed)'])[0]}`);
-        } catch (e) { console.log(`  FAIL create: ${String(e.message).split('\n')[0]}`); failed++; }
+        } catch (e) { console.log(`  FAIL create: ${failReason(e)}`); failed++; }
       }
     }
   } finally { rmSync(scratch, { recursive: true, force: true }); }

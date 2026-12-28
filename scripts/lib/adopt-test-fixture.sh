@@ -71,6 +71,7 @@ rm -rf "$real_jira_dist" "$real_jira_node_modules"
 mkdir -p "$work/bin"
 cat > "$work/bin/claude" <<STUB
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
 fi
