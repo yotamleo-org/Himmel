@@ -71,5 +71,6 @@ echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "on exited $rc with a regular marker file, not 0: $out"
 [ -f "$U/himmel-bypass-launchd.service" ] || fail "no unit installed with a regular marker file"
 [ ! -e "$M" ] || fail "the regular marker was not cleared after the restart"
+grep -q '^systemctl --user restart ' "$D/calls" || fail "the regular marker did not lead to a restart"
 echo "EVIDENCE-CLAIM holds"
 exit 0

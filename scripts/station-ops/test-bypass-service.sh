@@ -425,6 +425,19 @@ out=$(svc_lin on --bucket "$B"); rc=$?
 assert_eq "11123 late: an entry that appears after the install exits 2" 2 "$rc"
 assert_contains "11123 late: and names the marker path" "$(MARK)" "$out"
 assert_absent "11123 late: and does not say that nothing was changed" "Nothing was changed" "$out"
+mk pendlink
+svc_lin on --bucket "$B" >/dev/null
+printf '# edited\n' >> "$U/$UNIT"
+mkdir "$D/elsewhere"
+cat > "$BIN/mktemp" <<STUB
+#!/bin/sh
+case "\$1" in *restart-pending.*) ln -s "$D/elsewhere" "$(MARK)" ;; esac
+exec "$(command -v mktemp)" "\$@"
+STUB
+chmod +x "$BIN/mktemp"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "RED 11123 swap: a link to a directory that appears after the check is replaced, on exits 0" 0 "$rc"
+assert_eq "RED 11123 swap: and nothing is written into the directory it names" "" "$(ls -A "$D/elsewhere")"
 mk pendmac
 mkdir -p "$H/.himmel/state/bypass-service"
 printf 'victim bytes\n' > "$D/victim"

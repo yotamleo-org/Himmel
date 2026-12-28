@@ -117,7 +117,7 @@ cmd_on() {
     (marker_ok) || { rm -f "$path.new" "$CONFIG.new"; exit 2; }
     [ ! -e "$PENDING" ] || changed=1
     if [ -n "$changed" ] && [ -n "$was_active" ]; then
-        { own=$(mktemp "$PENDING.XXXXXX") && mv -f "$own" "$PENDING"; } || { rm -f "$path.new" "$CONFIG.new"; die "cannot record the pending restart in $STATE"; }
+        { own=$(mktemp "$PENDING.XXXXXX") && { mv -fT "$own" "$PENDING" 2>/dev/null || mv -fh "$own" "$PENDING"; }; } || { rm -f "$path.new" "$CONFIG.new" "$own"; die "cannot record the pending restart in $STATE"; }
     fi
     mv "$path.new" "$path" || die "cannot install the unit"
     mv "$CONFIG.new" "$CONFIG" || die "cannot save the configuration in $STATE"
