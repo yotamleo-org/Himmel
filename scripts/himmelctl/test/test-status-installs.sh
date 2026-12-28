@@ -47,7 +47,7 @@ status_from() { ( cd "$1" && node "$wizard" status --json ); }
 rows() { jq -r "$2" <<< "$1"; }
 
 mkdir -p "$HIMMELCTL_CACHE_DIR" || fail "cannot create the cache dir"
-printf '%s\n' '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","pluginSet":"lean","vault":{"mode":"none"},"handover":{"mode":"inline"}}' \
+printf '%s\n' '{"schemaVersion":2,"profile":"starter","devOverlay":false,"scope":"project","pluginSet":"lean","lanes":[],"lanesMeaningful":true,"vault":{"mode":"none"},"handover":{"mode":"inline"}}' \
   > "$HIMMELCTL_CACHE_DIR/install-profile.json"
 
 out=$(status_from "$repo_root") || fail "a: status failed: $out"
