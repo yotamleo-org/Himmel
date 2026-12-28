@@ -1776,12 +1776,64 @@ check("restore: a note deleted after a restore stays gone", not clip.exists())
 root, clip = repair_case(original)
 repair(clip)
 run = sorted((root / "state" / "clip-backups").glob("*"))[0]
-clip.rename(clip.with_name("n.md.kept-aside"))
-clip.with_name("n.md.kept-staged").write_bytes(original.encode("utf-8"))
+real_replace_keeping = mod._replace_keeping
+
+
+def killed(note_path, expect, new_text, keep):
+    note_path.rename(note_path.with_name("n.md.kept-aside"))
+    note_path.with_name("n.md.kept-staged").write_bytes(new_text.encode("utf-8"))
+    raise KeyboardInterrupt
+
+
+mod._replace_keeping = killed
+try:
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        restore(run, clip.parent.parent)
+except KeyboardInterrupt:
+    pass
+finally:
+    mod._replace_keeping = real_replace_keeping
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     restore(run, clip.parent.parent)
 check("restore: a restore stopped in the middle of a write is finished by the next one",
       clip.exists() and clip.read_bytes() == original.encode("utf-8"))
+clip.unlink()
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    restore(run, clip.parent.parent)
+check("restore: a note deleted after a finished restore stays gone", not clip.exists())
+
+
+def two_disks(src, dst):
+    if "replaced" in str(dst):
+        raise OSError("made-up other filesystem")
+    real_rename(src, dst)
+
+
+root, clip = repair_case(original)
+mod.os.replace = two_disks
+try:
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        repair(clip)
+        run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+        restore(run, clip.parent.parent)
+        clip.unlink()
+        restore(run, clip.parent.parent)
+finally:
+    mod.os.replace = real_rename
+check("restore: a deleted note stays gone when both replaced files are beside it", not clip.exists())
+
+root, clip = repair_case(original)
+repair(clip)
+cut = clip.read_bytes()
+run = sorted((root / "state" / "clip-backups").glob("*"))[0]
+(run / "Clippings").mkdir()
+(run / "files" / "n.md").rename(run / "Clippings" / "n.md")
+manifest = json.loads((run / "manifest.json").read_text())
+manifest["notes"][0]["path"] = "../Clippings/n.md"
+(run / "manifest.json").write_text(json.dumps(manifest))
+with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+    restore(run, clip.parent.parent)
+check("restore: a manifest path that steps out of the run is not read", clip.read_bytes() == cut)
 
 root, clip = repair_case(original)
 repair(clip)

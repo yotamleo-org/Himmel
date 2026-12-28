@@ -2470,17 +2470,23 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
     if Path(manifest.get("folder") or "") != clippings:
         print(f"harvest-clip-body-batch --restore: that run repaired {manifest.get('folder')}, not {clippings}; nothing written", file=sys.stderr)
         return 2
+
+    def settled(note):
+        """"done" is absent from a note only while its file may be missing."""
+        note["done"] = True
+        _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
+
     for note in manifest["notes"]:
         clip = clippings / note["path"]
-        if clip.suffix != ".md" or clip.is_symlink() or not clip.resolve().is_relative_to(clippings):
+        if ".." in Path(note["path"]).parts or clip.suffix != ".md" or clip.is_symlink() or not clip.resolve().is_relative_to(clippings):
             print(f"SKIP {note['path']} -- not a note under {clippings}; left untouched")
             left += 1
             continue
         try:
             original = (run_dir / "files" / note["path"]).read_bytes()
             if not clip.exists() and _sha(original) == note["before"]:
-                kept = {_sha(p.read_bytes()) for p in clip.parent.glob(glob.escape(clip.name) + ".kept-*")}
-                if note["before"] not in kept or (note.get("done") and note["after"] not in kept):
+                lost = [p for p in clip.parent.glob(glob.escape(clip.name) + ".kept-*") if p.read_bytes() == original]
+                if note.get("done") or not lost:
                     print(f"SKIP {note['path']} -- deleted or moved since that run; its original is in {run_dir / 'files' / note['path']}")
                     left += 1
                     continue
@@ -2494,11 +2500,14 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                     os.link(staged, clip)
                 finally:
                     staged.unlink(missing_ok=True)
+                settled(note)
                 restored += 1
                 print(f"BACK {note['path']} (it was missing)")
                 continue
             current = clip.read_bytes()
             if current == original:
+                if not dry_run:
+                    settled(note)
                 continue
             if _sha(current) != note["after"] or _sha(original) != note["before"]:
                 print(f"SKIP {note['path']} -- changed since that run; left untouched")
@@ -2508,11 +2517,16 @@ def run_restore_render_data(run_dir: Path, vault: Path, dry_run: bool = False) -
                 print(f"WOULD BACK {note['path']}")
                 continue
             with clip_queue.tracked(clip, enqueue_only=True), _clip_lock(clip, current.decode("utf-8")):
+                note.pop("done", None)
+                _atomic_write(run_dir / "manifest.json", json.dumps(manifest, indent=1))
                 held = _replace_keeping(clip, current, original.decode("utf-8"),
                                         run_dir / "replaced-by-restore" / f"{note['path']}.{time.time_ns()}")
+                settled(note)
                 if held.parent == clip.parent:
                     print(f"NOTE {note['path']} -- the replaced file stays beside the note as {held.name}")
         except (ClipChanged, ClipKept, TimeoutError, OSError) as e:
+            if not dry_run and clip.exists():
+                settled(note)
             print(f"FAIL {note['path']} -- {e}", file=sys.stderr)
             left += 1
             continue
