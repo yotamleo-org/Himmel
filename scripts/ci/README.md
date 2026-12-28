@@ -190,7 +190,7 @@ row in `scripts/ci/suite-tiers.tsv`. The two suites with a `.` row in
 | `scripts/handover/test-workflow-chain-e2e.sh` | `flow`, `.` row | ticket to merge |
 | `scripts/testing/test-flow-commit-push.sh` | `flow`, `.` row | commit and push checks |
 | `scripts/config-ui/tests/test-status-page-flow.sh` | `flow` | the Status page server's answers from a state folder |
-| `scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh` | `local` | install, doctor and uninstall chained |
+| `scripts/test-adopt-sequences.sh` and its parts `-b` and `-d` to `-l` | `local` | install, doctor and uninstall chained |
 | `scripts/test-adopt-sequences-c.sh` | `local` | install against the Claude Code version floor |
 | `scripts/test-adopt-hooks-gates.sh` | `local` | commit and push through the hooks `adopt.sh` installs |
 | `scripts/hooks/test-check-commit-msg-precommit.sh` | `pr` | commit-message check through `pre-commit` |
