@@ -19,7 +19,7 @@ import zlib
 
 WINDOW = 8192
 SQLITE = b"SQLite format 3\0"
-SEALED = (b"\x28\xb5\x2f\xfd", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07",b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7",
+SEALED = (b"\x28\xb5\x2f\xfd", b"\xfd7zXZ\0", b"BZh", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"\x04\x22\x4d\x18", b"\x37\x7f\x06\x82",b"\x37\x7f\x06\x83", b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7",
           *(bytes([first]) + b"\x2a\x4d\x18" for first in range(0x50, 0x60)))
 SELF_EXTRACTING = (b"Rar!\x1a\x07", b"7z\xbc\xaf\x27\x1c")
 STORE_NAME = re.compile(rb"(?:^|/)(?:state(?:v2|_\d+)?|logs_\d+)\.(?:sqlite3?|db)[^/]*$", re.I)
@@ -27,12 +27,13 @@ STORE_TABLE = re.compile(
     rb"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?[\"'`\[]?"
     rb"(?:orchestration_\w+|projection_\w+|threads?|thread_\w+|sessions?|messages?|logs)\b", re.I)
 MARKS = re.compile(
-    rb'"(?:sessionId|session_id|parentUuid|leafUuid|snapshot|message|role|payload|payload_json|itemId|threadId|thread_id)"')
+    rb'"(?:sessionId|session_id|parentUuid|leafUuid|snapshot|message|role|payload|payload_json|item|itemId|threadId|thread_id)"')
 TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|["{}\[\],]', re.S)
 RECORD = re.compile(rb'\{ ?"')
 JUNK = b"\xef\xbb\xbf \t\r\n"
 JSON = json.JSONDecoder(strict=False)
 CODEX_ROWS = ("session_meta", "response_item", "event_msg", "turn_context", "compacted")
+CODEX_ITEMS = ("item.started", "item.updated", "item.completed")
 CLAUDE_STREAM = ("system", "user", "assistant", "result", "stream_event")
 
 
@@ -79,6 +80,8 @@ def claude(row):
 def codex(row):
     kind = row.get("type")
     if kind in CODEX_ROWS and isinstance(row.get("payload"), dict):
+        return True
+    if kind in CODEX_ITEMS and isinstance(row.get("item"), dict) and "type" in row["item"]:
         return True
     return (kind == "thread.started" and "thread_id" in row) or (kind == "message" and "role" in row and "content" in row)
 
@@ -160,7 +163,7 @@ def holds(name, data):
     if any(mark in data for mark in SELF_EXTRACTING):
         return True
     if tar(data):
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as packed:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:", ignore_zeros=True) as packed:
             return any(holds(os.fsencode(m.name), packed.extractfile(m).read()) for m in packed if m.isfile())
     zipped = data.startswith(b"PK\x03\x04")
     if not data.startswith(SQLITE) and (zipped or zipfile.is_zipfile(io.BytesIO(data))):
