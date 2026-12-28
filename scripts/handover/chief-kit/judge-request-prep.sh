@@ -107,11 +107,41 @@ if [ "$CUR" = "$HEAD_SHA" ]; then
     READY="$(bash "$HERE/ready-check.sh" --observe "$PR" "$HEAD_SHA" 2>&1 < /dev/null)"
     READY_RC=$?
     [ "$READY_RC" -le 1 ] || die "ready-check could not read PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
+    grep -qE '^READY-CHECK (PASS|FAIL)' <<<"$READY" || die "ready-check ended without a result for PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
     JUDGED_RE='^\[FAIL\] ((4|16|18|22)[a-z]?\.|1\. .*mergeStateStatus=BLOCKED )'
-    GAPS="$(printf '%s\n' "$READY" | grep '^\[FAIL\]' | grep -vE "$JUDGED_RE")"
+    CI_19_RE='^\[FAIL\] 19\. suite evidence: [0-9]+ suite\(s\) proven nowhere: ([^ ,]+ \(no settled CI run \(latest [^:]*: (none|[A-Z_]+/null( [0-9]+)?)\)\)(, |$))+$'
+    ci_only_pending() {
+        case "$1" in
+            '[FAIL] 2. statusCheckRollup: no checks reported yet'*) return 0 ;;
+            '[FAIL] 2. statusCheckRollup: not-green — '*) ! grep -oE '=[^=,]*(, |$)' <<<"$1" | grep -qvE '^=(IN_PROGRESS|QUEUED|PENDING|WAITING|REQUESTED|EXPECTED)(, )?$' ;;
+            *) return 1 ;;
+        esac
+    }
+    CI_PENDING=0
+    while IFS= read -r line; do
+        ! ci_only_pending "$line" || CI_PENDING=1
+    done <<<"$READY"
+    GAPS=""
+    keep=0
+    while IFS= read -r line; do
+        case "$line" in
+            '[FAIL] '*)
+                keep=0
+                if [[ $line =~ $JUDGED_RE ]]; then
+                    printf 'judge-request-prep: open for the judgment, not blocking: %s\n' "${line#'[FAIL] '}" >&2
+                elif ci_only_pending "$line" || [[ $line =~ $CI_19_RE ]] ||
+                    { [ "$CI_PENDING" = 1 ] && [[ $line == "[FAIL] 1. head=$HEAD_SHA (want $HEAD_SHA), mergeStateStatus=UNSTABLE "* ]]; }; then
+                    printf 'judge-request-prep: open while CI runs, not blocking: %s\n' "${line#'[FAIL] '}" >&2
+                else
+                    keep=1
+                    GAPS="$GAPS$line"$'\n'
+                fi ;;
+            ' '*) [ "$keep" = 0 ] || GAPS="$GAPS$line"$'\n' ;;
+            *) keep=0 ;;
+        esac
+    done <<<"$READY"
     [ -z "$GAPS" ] || die "PR $PR at $HEAD_SHA is not ready for a judge; close each of these first:
 $GAPS"
-    printf '%s\n' "$READY" | grep -E "$JUDGED_RE" | sed 's/^\[FAIL\]/judge-request-prep: open for the judgment, not blocking:/' >&2
 else
     printf 'judge-request-prep: %s is not pushed, so ready-check did not run\n' "$HEAD_SHA" >&2
 fi

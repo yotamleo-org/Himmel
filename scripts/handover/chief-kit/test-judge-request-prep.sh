@@ -39,7 +39,7 @@ export PREP_REAL_BASH
 cat > "$WORK/bin/bash" <<'SH'
 #!/bin/sh
 case "${1:-}" in
-    */ready-check.sh) cat "$GH_FIXTURE_DIR/ready-$3.txt" 2>/dev/null || exit 0
+    */ready-check.sh) cat "$GH_FIXTURE_DIR/ready-$3.txt" 2>/dev/null || echo "READY-CHECK PASS"
                       grep -q '^\[FAIL\]' "$GH_FIXTURE_DIR/ready-$3.txt" && exit 1
                       exit 0 ;;
 esac
@@ -295,13 +295,23 @@ else
 fi
 
 printf '{"headRefOid":"%s","title":"feat(x): [%s-9001] open gaps"}\n' "$H1" "$KP" > "$WORK/pr-6530.json"
-printf '[FAIL] 2. statusCheckRollup: not-green — lint IN_PROGRESS\n[FAIL] 7. PR body has no Ticket coverage section\n[FAIL] 4. CR ledger: no row\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+printf '[FAIL] 2. statusCheckRollup: not-green — lint=FAILURE, unit=IN_PROGRESS\n[FAIL] 7. PR body has no Ticket coverage section\n[FAIL] 4. CR ledger: no row\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
 prep 6530 "$H1"
 eq "14375 two gaps: refused" "$rc" 1
-has "14375 two gaps: names the pending check" "$se" "[FAIL] 2. statusCheckRollup"
+has "14375 two gaps: names the red check" "$se" "[FAIL] 2. statusCheckRollup"
 has "14375 two gaps: names the paperwork gap in the same pass" "$se" "[FAIL] 7."
 lacks "14375 two gaps: a judgment item is not listed as a gap" "$se" "[FAIL] 4."
 eq "14375 two gaps: no judge input on stdout" "$so" ""
+printf '[FAIL] 1. head=%s (want %s), mergeStateStatus=UNSTABLE (want CLEAN)\n[FAIL] 2. statusCheckRollup: not-green — build (a, b)=QUEUED, unit=IN_PROGRESS\n[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: s.sh (no settled CI run (latest shell-unit (ubuntu-latest): IN_PROGRESS/null 7))\nREADY-CHECK FAIL\n' "$H1" "$H1" > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+eq "14375 only running checks: the judge is prepared" "$rc" 0
+has "14375 only running checks: and they are printed" "$se" "open while CI runs, not blocking: 2."
+printf '[FAIL] 20. conflicts resolved: 1 file has no line; add to the PR body:\n       - the-line-to-paste\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+has "14375 a gap: keeps the line that closes it" "$se" "the-line-to-paste"
+printf '[FAIL] 7. half a run\n' > "$WORK/ready-6530.txt"
+prep 6530 "$H1"
+has "14375 no result line: refused" "$se" "ended without a result"
 printf '[PASS] 2. checks\n[FAIL] 4. CR ledger: no row\n[FAIL] 1. head=x, mergeStateStatus=BLOCKED (want CLEAN)\nREADY-CHECK FAIL\n' > "$WORK/ready-6530.txt"
 prep 6530 "$H1"
 eq "14375 only a judgment item open: the judge is prepared" "$rc" 0

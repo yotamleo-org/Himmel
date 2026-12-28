@@ -233,7 +233,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `--supersedes <qid>` (repeatable), `--ruling <id>`, `--delta-class <class>` and
   `--rejudge-reason <text>`, which the generator judges)
   first runs `ready-check.sh --observe` on a pushed head and refuses while anything needing no
-  judgment is open (checks pending or red, paperwork), naming every gap at once; then it
+  judgment is open (checks red, cancelled or missing, paperwork), naming every gap at once; a
+  check that still runs or has not registered is printed as open and does not stop it; then it
   reads the worker's request bullet from the worker documents your fleet manifests name (with no
   bullet, a T3 worker or a PR outside the manifests, it judges the live head and says so on
   stderr), checks the PR is still at `<head>`, writes the spec (first free qid `[<L>]j<pr><letter>`,
