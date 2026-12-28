@@ -172,7 +172,7 @@ async function tailReadOnce(path: string, st: TailState, seam: TailSeam): Promis
   st.offset += r.chunk.length;
   const cut = r.chunk.lastIndexOf(10), bytes = r.chunk.length, more = bytes > 0 && st.offset < r.size;
   if (cut < 0) {
-    if (bytes) st.partial.push(r.chunk);
+    if (bytes) st.partial.push(Buffer.from(r.chunk));
     return { lines: [], reset, bytes, more };
   }
   const complete = r.chunk.subarray(0, cut);
@@ -1054,7 +1054,7 @@ function keptArgs(args: string): string {
 
 type Folded = { view: View; tally: Tally | null; rounds: number[] };
 type FoldFile = { st: TailState; lines: Line[]; last: { ts: number } };
-type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; out: Folded | null; lean: boolean; held: number };
+type FoldState = { files: Map<string, FoldFile>; order: number; maxTs: number; mapper: ReturnType<typeof createJournalMapper>; view: View; rounds: number[]; tally: Tally; seen: Set<string>; replayLimit: number; lean: boolean; held: number };
 const folds = new Map<string, FoldState>();
 export const foldStats = { bytes: 0, rebuilds: 0, resets: 0, rereads: 0, held: 0 };
 function feed(f: FoldState, text: string): void {
@@ -1117,19 +1117,19 @@ export function fold(journal: string, seam: TailSeam = realTail, limit = FOLD_LI
   foldQueue.set(journal, tail);
   return run;
 }
-async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise<Folded> {
+async function foldOnce(journal: string, seam: TailSeam, limit: number, replayLimit = REPLAY_LIMIT): Promise<Folded> {
   const { paths } = await sessionFiles(journal);
   const f: FoldState = folds.get(journal)
-    ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), out: null, lean: false, held: 0 };
+    ?? { files: new Map(), order: 0, maxTs: -Infinity, mapper: createJournalMapper(), view: initialView(), rounds: [], tally: emptyTally(), seen: new Set(), replayLimit, lean: false, held: 0 };
   let regress = false;
   for (const p of [...f.files.keys()]) if (!paths.includes(p)) { f.files.delete(p); regress = true; }
-  const again = () => { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit); };
+  const again = () => { foldStats.rereads++; folds.delete(journal); return foldOnce(journal, seam, limit, RAW_LIMIT); };
   type Head = { path: string; file: FoldFile; lines: Line[]; i: number; more: boolean };
   const take = (h: Head, got: TailRead) => {
     foldStats.bytes += got.bytes;
     h.more = got.more; h.i = 0;
     h.lines = stampLines(got.lines, h.file.last, () => f.order++);
-    if (!f.lean && linesHeld(f) > Math.min(limit, REPLAY_LIMIT)) dropReplay(f);
+    if (!f.lean && linesHeld(f) > Math.min(limit, f.replayLimit)) dropReplay(f);
     if (!f.lean) h.file.lines.push(...h.lines);
   };
   const refill = async (h: Head): Promise<boolean> => {
@@ -1153,7 +1153,7 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
     if (!(await refill(h))) return again();
     if (h.lines.length) heads.push(h);
   }
-  if (!f.out || regress || heads.length) {
+  if (regress || heads.length) {
     if (regress || heads.some((h) => h.lines[0].ts < f.maxTs)) {
       if (f.lean) return again();
       for (const h of heads) while (h.more) { h.i = h.lines.length; if (!(await refill(h))) return again(); }
@@ -1161,7 +1161,6 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
       rebuild(f);
     }
     else {
-      if (f.out) f.view = ownCopy(f.view);
       for (;;) {
         let next: Head | undefined;
         for (const h of heads) if (h.i < h.lines.length && (!next || h.lines[h.i].ts < next.lines[next.i].ts)) next = h;
@@ -1171,11 +1170,10 @@ async function foldOnce(journal: string, seam: TailSeam, limit: number): Promise
         if (next.i >= next.lines.length && !(await refill(next))) return again();
       }
     }
-    f.out = { view: f.view, tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
   }
   folds.set(journal, f);
   shed(limit);
-  return f.out;
+  return { view: ownCopy(f.view), tally: f.tally.calls ? { ...f.tally } : null, rounds: [...f.rounds] };
 }
 export const resetFolds = (): void => { folds.clear(); logTails.clear(); };
 

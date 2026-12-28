@@ -63,6 +63,14 @@ test("a partial trailing line waits for its newline, also across a multibyte spl
   expect((await tailRead(f, st))!.lines).toEqual(['{"k":"é"}']);
 });
 
+test("an unfinished line survives a reader reusing the same buffer", async () => {
+  const st = newTail(), chunk = Buffer.from("abc");
+  const read = async () => ({ ino: 1, size: 6, chunk });
+  expect((await tailRead("j", st, read))!.lines).toEqual([]);
+  chunk.write("de\n");
+  expect((await tailRead("j", st, read))!.lines).toEqual(["abcde"]);
+});
+
 test("fold reads only appended bytes and matches a from-scratch fold", async () => {
   const f = join(tmp("fold-"), "s.jsonl");
   writeFileSync(f, turn("m1", "2026-01-01T00:00:01Z") + turn("m2", "2026-01-01T00:00:02Z"));
@@ -145,6 +153,18 @@ const weigh = async (f: string) => {
   return { full, lean };
 };
 
+test("replacing a published tool does not change the next fold", async () => {
+  const f = join(tmp("fold-"), "j.jsonl");
+  writeFileSync(f, JSON.stringify({ type: "assistant", timestamp: stamp(1), message: {
+    role: "assistant", content: [{ type: "tool_use", id: "tool", name: "Bash", input: { command: "pwd" } }],
+  } }) + "\n");
+  const { view } = await fold(f);
+  expect(view.tools.tool.name).toBe("Bash");
+  view.tools.tool = { ...view.tools.tool, name: "changed" };
+  appendFileSync(f, said("later", 2));
+  expect((await fold(f)).view.tools.tool.name).toBe("Bash");
+});
+
 test("twenty sessions with nothing new: the second round reads no byte", async () => {
   const files = herd(20), round = () => Promise.all(files.map((f) => fold(f)));
   expect(await taken(round)).toBeGreaterThan(0);
@@ -204,6 +224,24 @@ test("after a large first read, an older subagent turn gives the same view as a 
   const result = await fold(journal);
   expect(foldStats.rereads).toBe(before + 1);
   expect(result.tally?.calls).toBe(241);
+  resetFolds();
+  expect(result).toEqual(await fold(journal));
+});
+
+test("after a late turn, replay uses spare budget instead of rereading a large journal each time", async () => {
+  const dir = tmp("late-"), journal = join(dir, "j.jsonl"), sub = join(dir, "j", "subagents");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(journal, Array.from({ length: 240 }, (_, n) => said(String(n), 10)).join(""));
+  await fold(journal);
+  const agent = join(sub, "agent-late.jsonl");
+  writeFileSync(agent, said("late", 1));
+  await fold(journal);
+  const add = said("later", 2);
+  appendFileSync(agent, add);
+  const before = foldStats.bytes;
+  const result = await fold(journal);
+  expect(foldStats.bytes - before).toBe(Buffer.byteLength(add));
+  expect(result.tally?.calls).toBe(242);
   resetFolds();
   expect(result).toEqual(await fold(journal));
 });

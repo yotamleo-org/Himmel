@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/agui/fleet.ts::if (!f.lean && linesHeld(f) > Math.min(limit, REPLAY_LIMIT)) dropReplay(f);
+# mutate: scripts/config-ui/agui/fleet.ts::if (!f.lean && linesHeld(f) > Math.min(limit, f.replayLimit)) dropReplay(f);
 # tools: bun
 # evidence: On Linux the Bun server (https://bun.com/docs/api/http) returns the final usage from all 40 journals of one generated session larger than 330 MB through GET /api/agui/fleet and stays below 300 MB peak resident memory.
 # not-shown: Idle memory, other readers, concurrent requests, a browser and the live service on a busy station are outside this single cold read (https://bun.com/docs).
@@ -53,4 +53,5 @@ try {
 } finally { s.stop(); }
 TS
 export HIMMEL_SECRETS_KEYRING=off
+export CONFIG_UI_ORPHAN_LOOPS="/usr/bin/true"
 HOME="$work" CLAUDE_SESSIONS_PROC="$work/proc" bun "$work/read.ts" "$work"
