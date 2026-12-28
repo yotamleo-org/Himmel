@@ -211,6 +211,14 @@ codex_ok_2b="$TMP/codex-ok-test2b"; make_claude_stub "$codex_ok_2b" 0
 run_2b "$claude_ok" "$codex_ok_2b"
 assert_contains "programs found: the run says updated" "himmel updated" "$out"
 assert_not_contains "programs found: nothing is reported skipped" "is NOT complete" "$out"
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex"
+printf '#!/bin/sh\necho %s\n' "'{\"working\":1,\"unnamed\":0,\"instances\":{\"codex\":1}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
+printf '#!/bin/sh\necho "stand-in installer ran"\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "codex waiting: last line names Codex and why" "Codex (a session works: codex)" "$last_2b"
+assert_not_contains "codex waiting: the run does not call itself updated" "himmel updated" "$out"
+rm -f "$CHECKOUT_DIR/scripts/t3/thread-list.sh" "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
 
 echo "Test 3: marketplace step fails -> later items not-attempted, rc non-zero"
 claude_fail="$TMP/claude-fail"; make_claude_stub "$claude_fail" 3
