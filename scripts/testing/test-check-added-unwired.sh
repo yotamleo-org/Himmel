@@ -312,15 +312,18 @@ printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-unstarted.sh\n' > "$R/s
 git init -q -b main "$R" || exit 1
 git -C "$R" config user.email t@t || exit 1
 git -C "$R" config user.name t || exit 1
+mkdir -p "$R/scripts/other" || exit 1
+printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-twin.sh\n' > "$R/scripts/other/started.sh" || exit 1
 git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
 git -C "$R" checkout -q -b feat/x || exit 1
-for n in read-by-started read-by-unstarted in-a-comment; do
+for n in read-by-started read-by-unstarted in-a-comment read-by-twin; do
   printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/hooks/lib/$n.sh"
 done
 git -C "$R" add -A && git -C "$R" commit -q -m "feat: add libraries" || exit 1
 added 0 "L1 GREEN: a library read by a script the settings start" scripts/hooks/lib/read-by-started.sh
 added 1 "L2 GUARD (passes on main too): a reader the settings do not start" scripts/hooks/lib/read-by-unstarted.sh
 added 1 "L3 GUARD (passes on main too): a started script that names it only in a comment" scripts/hooks/lib/in-a-comment.sh
+added 1 "L4 GUARD (passes on main too): an unstarted reader with a started script's file name" scripts/hooks/lib/read-by-twin.sh
 
 echo
 echo "pass=$pass fail=$fail"
