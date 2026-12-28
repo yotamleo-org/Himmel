@@ -16,7 +16,7 @@
 set -u
 KP=ACME
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
+export WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -88,37 +88,7 @@ tick_line() {
 }
 reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
-wait_hb() {
-    n=0
-    while [ "$n" -lt 50 ]; do
-        grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0
-        sleep 0.1; n=$((n + 1))
-    done
-    return 1
-}
-SAMPLES_AFTER_CHANGE=4
-NO_SAMPLE_CUTOFF_TICKS=80
-STALL_CAP_TICKS=300
-wait_exit() {
-    local want="${2:-$SAMPLES_AFTER_CHANGE}" base seen
-    base=$(wc -c < "$STUB/ticks" 2>/dev/null) || base=0
-    n=0
-    while [ "$n" -lt "$STALL_CAP_TICKS" ]; do
-        if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
-        seen=$(( $(wc -c < "$STUB/ticks" 2>/dev/null || echo 0) - base ))
-        [ "$seen" -ge "$want" ] && break
-        [ "$n" -ge "$NO_SAMPLE_CUTOFF_TICKS" ] && [ "$seen" -eq 0 ] && break
-        sleep 0.1; n=$((n + 1))
-    done
-    kill -0 "$1" 2>/dev/null || { wait "$1"; rc=$?; return; }
-    rc=running
-}
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() {
-    local inbox="$1" out="$2"; shift 2
-    bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
-    WPID=$!
-}
 
 reset_stub
 I="$(new_inbox wx)"
@@ -413,8 +383,7 @@ check "(u5542-3) a PR joining the unowned set wakes at once" "WAKE unowned-prs #
 unowned_line "none"
 start "$I" "$WORK/y4.out" --workers "N1.md"
 wait_hb "$I" || fail "(u5542-4) no baseline heartbeat"
-n=0
-while [ "$n" -lt 50 ] && [ -e "$I.wait.unowned" ]; do sleep 0.1; n=$((n + 1)); done
+wait_until test ! -e "$I.wait.unowned"
 check "(u5542-4) unowned-prs=none twice clears the marker" "" "$([ -e "$I.wait.unowned" ] && echo present)"
 unowned_line "#2575:140m"
 wait_exit "$WPID"
@@ -481,8 +450,7 @@ check "(7811-4) the re-wake names the labels" "WAKE unwatched N302+N303+N304" "$
 unwatched_line "1"
 start "$I" "$WORK/w7811e.out" --workers "N1.md"
 wait_hb "$I" || fail "(7811-5) no baseline heartbeat"
-n=0
-while [ "$n" -lt 50 ] && [ -e "$I.wait.unwatched" ]; do sleep 0.1; n=$((n + 1)); done
+wait_until test ! -e "$I.wait.unwatched"
 check "(7811-5) a tick line that drops unwatched= clears the marker" "" "$([ -e "$I.wait.unwatched" ] && echo present)"
 stop_waiter "$WPID"
 
@@ -619,8 +587,7 @@ stop_waiter "$WPID"
 reset_stub
 CD="$(pc_console pc8 0)"; I="$(new_inbox pc8)"
 CHIEF_WAIT_CLOSE="$STUB/close.sleep.sh" CHIEF_WAIT_CLOSE_TIMEOUT=1 CHIEF_WAIT_CLOSE_HANGS=2 start "$I" "$WORK/pc8.out" --doc "$CD" --workers "N1.md"
-n=0
-while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+wait_exit "$WPID"
 check "(pc8) a close that hangs every sample wakes after CHIEF_WAIT_CLOSE_HANGS in a row" "WAKE predecessor-open rc=124" "$(head -n1 "$WORK/pc8.out")"
 check "(pc8) and it is marked woke, so it wakes once" "woke:$WORK/pc8/AS.md" "$(cat "$I.wait.predecessor" 2>/dev/null)"
 stop_waiter "$WPID"
@@ -724,8 +691,7 @@ rm -rf "$SWPROC"; sw_session 401 G1; sw_session 402 G2
 I="$(new_inbox cs4)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" CHIEF_WAIT_SWEEP_MAX=1 CHIEF_WAIT_CLOSE_TIMEOUT=1 CHIEF_WAIT_CLOSE_HANGS=2 \
     start "$I" "$WORK/cs4.out" --doc "$WORK/cs4/AT.md" --workers "N1.md"
-n=0
-while [ "$n" -lt 300 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+wait_exit "$WPID"
 stop_waiter "$WPID"
 rm -f "$STUB"/sleep.*
 check "(cs4) a hung close the rotation skips for a sample keeps its streak: two hangs in a row on it still wake" "WAKE predecessor-open rc=124" "$(head -n1 "$WORK/cs4.out")"
@@ -797,14 +763,6 @@ CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT
 check "(cs9) a dated doc under its undated session name is found and closed" "$WORK/cs9/T-9-N9-task-2026-11-20.md" "$(cat "$STUB/close.calls")"
 unset CHIEF_WAIT_CLOSE CHIEF_WAIT_SWEEP_MIN CHIEF_WAIT_SWEEP_MAX
 
-wait_hb_state() {
-    n=0
-    while [ "$n" -lt 100 ]; do
-        grep -q "state=$2" "$1.wait" 2>/dev/null && return 0
-        sleep 0.05; n=$((n + 1))
-    done
-    return 1
-}
 gone_within_1s() {
     n=0
     while [ "$n" -lt 20 ]; do
@@ -813,6 +771,7 @@ gone_within_1s() {
     done
     return 1
 }
+ticks_reached() { [ "$(wc -c < "$STUB/ticks")" -ge "$1" ]; }
 sig_case() {
     local ticks_before
     reset_stub
@@ -821,11 +780,10 @@ sig_case() {
     wait_hb "$I" || fail "(sig $1) no baseline heartbeat"
     if [ -n "$4" ]; then
         ticks_before=$(wc -c < "$STUB/ticks"); printf '%s\n' "$4" > "$STUB/tick.sleep"
-        n=0
-        while [ "$n" -lt 400 ] && [ "$(wc -c < "$STUB/ticks")" -lt $((ticks_before + 2)) ]; do sleep 0.05; n=$((n + 1)); done
+        wait_until ticks_reached $((ticks_before + 2))
         [ "$(wc -c < "$STUB/ticks")" -ge $((ticks_before + 2)) ] || fail "(sig $1) the slow ticks never started"
     else
-        wait_hb_state "$I" waiting || fail "(sig $1) the waiter never reached state=waiting"
+        wait_beat "$I" '.* state=waiting' || fail "(sig $1) the waiter never reached state=waiting"
     fi
     kill "-$2" "$WPID"
     if gone_within_1s "$WPID"; then
@@ -860,8 +818,7 @@ wait_hb "$I" || fail "(sig held-exit) no baseline heartbeat"
 printf 'N1 handled -\n' > "$I.wait.digest"
 tick_line "N1:FRESH" "ok"
 vmrun_line DEAD
-n=0
-while [ "$n" -lt 400 ] && [ ! -e "$WORK/holdbin/held" ]; do sleep 0.05; n=$((n + 1)); done
+wait_until test -e "$WORK/holdbin/held"
 [ -e "$WORK/holdbin/held" ] || fail "(sig held-exit) the wake never reached its exit step"
 kill -TERM "$WPID" 2>/dev/null
 wait_exit "$WPID" 1000

@@ -81,50 +81,14 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/sweep-off.sh"
 export WAIT_SWEEP_CMD="$STUB/sweep-off.sh" WAIT_FOCUS_CMD="$STUB/sweep-off.sh"
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh"
 
+. "$HERE/testlib-waiter.sh"
 tick_line() {
     printf 'TICK 03:00 hb=%s legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
         "${3:-1m}" "$1" "${4:-#10}" "$2" "${5:-skip}" "${6:-none}" > "$STUB/tick.line"
 }
 reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm" "$STUB/tick.orphans"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
-wait_hb() {
-    n=0
-    while [ "$n" -lt 50 ]; do
-        grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0
-        sleep 0.1; n=$((n + 1))
-    done
-    return 1
-}
-SAMPLES_AFTER_CHANGE=4
-NO_SAMPLE_CUTOFF_TICKS=80
-STALL_CAP_TICKS=300
-wait_exit() {
-    local want="${2:-$SAMPLES_AFTER_CHANGE}" base seen
-    base=$(wc -c < "$STUB/ticks" 2>/dev/null) || base=0
-    n=0
-    while [ "$n" -lt "$STALL_CAP_TICKS" ]; do
-        if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
-        seen=$(( $(wc -c < "$STUB/ticks" 2>/dev/null || echo 0) - base ))
-        [ "$seen" -ge "$want" ] && break
-        [ "$n" -ge "$NO_SAMPLE_CUTOFF_TICKS" ] && [ "$seen" -eq 0 ] && break
-        sleep 0.1; n=$((n + 1))
-    done
-    kill -0 "$1" 2>/dev/null || { wait "$1"; rc=$?; return; }
-    rc=running
-}
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() {
-    local inbox="$1" out="$2"; shift 2
-    bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
-    WPID=$!
-}
-stop_waiter() {
-    kill "$1" 2>/dev/null
-    local n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-    kill -KILL "$1" 2>/dev/null
-    wait "$1" 2>/dev/null
-}
 
 
 printf '#!/usr/bin/env bash\nprintf "ARGS %%s\\n" "$*"\n' > "$STUB/dispatch.sh"
@@ -146,7 +110,7 @@ check "(su1) the exit reason is logged" "yes" "$(grep -q 'exit=wake-succession' 
 
 printf 'N1 quoted-back\nN2 missing\nINCOMPLETE 1/2 (waiting on: N2)\n' > "$STUB/su.out"
 I="$(new_inbox su2)"
-timeout -k 5 4 bash "$WAIT" "$I" --doc "$SUCD" --succession S2 --silent-min 5 --workers "N1.md" > "$WORK/su2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/su2.out" "$I" --doc "$SUCD" --succession S2 --silent-min 5 --workers "N1.md"
 check "(su2) a short tally inside the silent window stays quiet" "" "$(cat "$WORK/su2.out")"
 check "(su2) and keeps waiting (rc 124)" "124" "$rc"
 
@@ -180,7 +144,7 @@ I="$(new_inbox su5)"
 start "$I" "$WORK/su5a.out" --doc "$SUCD" --succession S2 --workers "N1.md"
 wait_exit "$WPID"
 check "(su5) first arm wakes once, rc 0" "0" "$rc"
-timeout -k 5 4 bash "$WAIT" "$I" --doc "$SUCD" --succession S2 --workers "N1.md" > "$WORK/su5b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/su5b.out" "$I" --doc "$SUCD" --succession S2 --workers "N1.md"
 check "(su5) a re-arm with the same --succession does not re-wake at once" "124" "$rc"
 check "(su5) and prints no second wake" "" "$(cat "$WORK/su5b.out")"
 unset CHIEF_WAIT_TRACKER CHIEF_WAIT_SUCCESSION_SEC
@@ -195,7 +159,7 @@ ROLD="$WORK/rol-chief.md"; : > "$ROLD"
 echo 0 > "$STUB/rol.rc"
 I="$(new_inbox rol1)"
 printf 'S2\n%s\n' "$WORK/rol-succ.md" > "$I.relay-on-live"
-timeout -k 5 4 bash "$WAIT" "$I" --doc "$ROLD" --workers "N1.md" > "$WORK/rol1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/rol1.out" "$I" --doc "$ROLD" --workers "N1.md"
 check "(rol1) a successor with no held lock yields no wake (rc 124)" "124" "$rc"
 check "(rol1) and the marker stays for the next sample" "yes" "$([ -s "$I.relay-on-live" ] && echo yes)"
 
@@ -214,7 +178,7 @@ check "(rol2) the exit reason is logged" "yes" "$(grep -q 'exit=wake-relay-on-li
 printf '#!/usr/bin/env bash\nexit 1\n' > "$STUB/rol-relay.sh"
 I="$(new_inbox rol3)"
 printf 'S2\n%s\n' "$WORK/rol-succ.md" > "$I.relay-on-live"
-timeout -k 5 4 bash "$WAIT" "$I" --doc "$ROLD" --workers "N1.md" > "$WORK/rol3.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/rol3.out" "$I" --doc "$ROLD" --workers "N1.md"
 check "(rol3) a failing relay still wakes once, rc 0" "0" "$rc"
 check "(rol3) the wake carries the relay rc" "WAKE relay-on-live successor=S2 relay-failed rc=1" "$(head -n1 "$WORK/rol3.out")"
 check "(rol3) and the marker is consumed, so nothing is resent" "no" "$([ -e "$I.relay-on-live" ] && echo yes || echo no)"
@@ -237,10 +201,10 @@ wait_exit "$WPID"
 check "(hb1) HANDOVER wakes with the budget line" "WAKE handover-budget budget turns=151 cache_read=12.0M verdict=HANDOVER" "$(head -n1 "$WORK/hb1.out")"
 check "(hb1) and the waiter exits 0" "0" "$rc"
 check "(hb1) the console is named by the doc basename and the resolved transcript is passed" "--title HB $STUB/budget.transcript" "$(head -n1 "$STUB/budget.calls")"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/hb1b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hb1b.out" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md"
 check "(hb2) the re-arm inside the same streak stays quiet" "" "$(cat "$WORK/hb1b.out")"
 printf 'budget turns=3 cache_read=0.1M verdict=OK\n' > "$STUB/budget.out"; printf '0\n' > "$STUB/budget.rc"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/hb1s.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hb1s.out" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md"
 check "(hb3s) verdict OK with no fill measured (stale snapshot) leaves the streak marker" "present:124:" "$([ -e "$I.wait.budget" ] && echo present):$rc:$(cat "$WORK/hb1s.out")"
 quiet_samples() {
     local name=$1 file=$2 count=$3 end=$((SECONDS + 120)) ticks seen now
@@ -264,10 +228,10 @@ quiet_samples hb1c "$STUB/budget.calls" 2
 check "(hb3) verdict OK with a measured fill clears the streak marker" "absent" "$([ -e "$I.wait.budget" ] && echo present || echo absent)"
 check "(hb3b) the transcript is resolved once per run, not per sample" "1:ok" "$(wc -l < "$STUB/budget.resolves" | tr -d ' '):$([ "$(wc -l < "$STUB/budget.calls")" -ge 2 ] && echo ok || echo few-samples)"
 printf '2\n' > "$STUB/budget.rc"; : > "$I.wait.budget"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/hb1d.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hb1d.out" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md"
 check "(hb4) an unreadable transcript (rc 2) neither wakes nor clears the marker" "present:" "$([ -e "$I.wait.budget" ] && echo present):$(cat "$WORK/hb1d.out")"
 rm -f "$I.wait.budget"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md" > "$WORK/hb1e.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hb1e.out" "$I" --doc "$WORK/hb1/consoles/HB.md" --workers "N1.md"
 check "(hb4b) rc 2 with no marker: no wake, no marker, the waiter ran to its timeout" "124:absent:" "$rc:$([ -e "$I.wait.budget" ] && echo present || echo absent):$(cat "$WORK/hb1e.out")"
 printf '#!/usr/bin/env bash\ncase "$*" in *--resolve*) echo /x; exit 0 ;; esac\nexec sleep 30\n' > "$STUB/budget.hang.sh"
 reset_stub; I="$(new_inbox hb6)"
@@ -288,7 +252,7 @@ while [ "$n" -lt 100 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)
 check "(hb6b) a hung --resolve is killed at CHIEF_WAIT_BUDGET_TIMEOUT: the Telegram line still wakes within 10 s" "WAKE telegram" "$(head -n1 "$WORK/hb6b.out")"
 stop_waiter "$WPID"
 printf '3\n' > "$STUB/budget.rc"; : > "$STUB/budget.calls"; I="$(new_inbox hb5)"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/hb5.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hb5.out" "$I" --workers "N1.md"
 check "(hb5) without --doc the budget is not read and nothing wakes" "0:" "$(wc -l < "$STUB/budget.calls" | tr -d ' '):$(cat "$WORK/hb5.out")"
 
 HC="HIMMEL-nextleg-2026-10-25FX-roadmap-chief"
@@ -307,11 +271,11 @@ reset_stub; I="$(new_inbox hr1)"
 start "$I" "$WORK/hr1.out" --doc "$WORK/hr1/consoles/$HC.md" --workers "N1.md"
 wait_exit "$WPID"
 check "(hr1) a marker older than 30 min with the verdict still HANDOVER wakes again, marked as a repeat" "WAKE handover-budget repeat budget turns=60 cache_read=9.0M fill=50% verdict=HANDOVER" "$(head -n1 "$WORK/hr1.out")"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hr1/consoles/$HC.md" --workers "N1.md" > "$WORK/hr1q.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hr1q.out" "$I" --doc "$WORK/hr1/consoles/$HC.md" --workers "N1.md"
 check "(hr1) the repeat renews the marker, so the next re-arm stays quiet and runs to its timeout" "quiet:124:" "$([ "$(( $(date +%s) - $(stat -c %Y "$I.wait.budget") ))" -lt 60 ] && echo quiet):$rc:$(cat "$WORK/hr1q.out")"  # gnu-ok: Linux-only kit
 reset_stub; I="$(new_inbox hr2)"
 : > "$I.wait.budget"; touch -d '5 minutes ago' "$I.wait.budget"  # gnu-ok: Linux-only kit
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hr2/consoles/$HC.md" --workers "N1.md" > "$WORK/hr2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/hr2.out" "$I" --doc "$WORK/hr2/consoles/$HC.md" --workers "N1.md"
 check "(hr2) a marker younger than 30 min stays quiet" "124:" "$rc:$(cat "$WORK/hr2.out")"
 reset_stub; I="$(new_inbox hr3)"
 : > "$I.wait.budget"; touch -d '5 minutes ago' "$I.wait.budget"  # gnu-ok: Linux-only kit
@@ -325,15 +289,15 @@ wait_exit "$WPID"
 check "(hr4) a leading-zero CHIEF_WAIT_BUDGET_REPEAT_MIN reads as decimal" "WAKE handover-budget repeat budget turns=60 cache_read=9.0M fill=50% verdict=HANDOVER" "$(head -n1 "$WORK/hr4.out")"
 reset_stub; I="$(new_inbox hr5)"
 : > "$I.wait.budget"; touch -d '5 minutes ago' "$I.wait.budget"  # gnu-ok: Linux-only kit
-CHIEF_WAIT_BUDGET_REPEAT_MIN=00 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hr5/consoles/$HC.md" --workers "N1.md" > "$WORK/hr5.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_BUDGET_REPEAT_MIN=00 arm 3 "$WORK/hr5.out" "$I" --doc "$WORK/hr5/consoles/$HC.md" --workers "N1.md"
 check "(hr5) a zero CHIEF_WAIT_BUDGET_REPEAT_MIN falls back to 30, so a fresh marker stays quiet" "124:" "$rc:$(cat "$WORK/hr5.out")"
 reset_stub; I="$(new_inbox hr6)"
 : > "$I.wait.budget"; touch -d '5 minutes ago' "$I.wait.budget"  # gnu-ok: Linux-only kit
-CHIEF_WAIT_BUDGET_REPEAT_MIN=153722867280912931 timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hr6/consoles/$HC.md" --workers "N1.md" > "$WORK/hr6.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_BUDGET_REPEAT_MIN=153722867280912931 arm 3 "$WORK/hr6.out" "$I" --doc "$WORK/hr6/consoles/$HC.md" --workers "N1.md"
 check "(hr6) an overflowing CHIEF_WAIT_BUDGET_REPEAT_MIN falls back to 30, so a fresh marker stays quiet" "124:" "$rc:$(cat "$WORK/hr6.out")"
 printf '#!/usr/bin/env bash\ncase "$*" in *--resolve*) exit 2 ;; esac\nexit 0\n' > "$STUB/budget.nores.sh"
 reset_stub; I="$(new_inbox hf1)"
-CHIEF_WAIT_BUDGET="$STUB/budget.nores.sh" timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/hf1/consoles/$HC.md" --workers "N1.md" > "$WORK/hf1.out" 2> "$WORK/hf1.err"; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+CHIEF_WAIT_BUDGET="$STUB/budget.nores.sh" ARM_ERR="$WORK/hf1.err" arm 3 "$WORK/hf1.out" "$I" --doc "$WORK/hf1/consoles/$HC.md" --workers "N1.md"
 check "(hf1) an unresolvable title says why on stderr, once per run, and wakes nothing" "1:124:" "$(grep -c "budget not measured: cannot resolve the transcript of $HC" "$WORK/hf1.err"):$rc:$(cat "$WORK/hf1.out")"
 export CHIEF_WAIT_BUDGET="$STUB/budget-off.sh"
 
@@ -370,13 +334,13 @@ wait_exit "$WPID"
 check "(sw3) a new failure signature (wake=1) wakes" "WAKE status-sweep status-sweep: keys=3 served=3 moved=0 miss=1 funnel=1 sig=get:x wake=1" "$(head -n1 "$WORK/sw3.out")"
 printf 'status-sweep: keys=3 served=3 moved=0 miss=1 funnel=1 sig=get:x wake=0\n' > "$STUB/sweep.out"
 reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw4)"; date +%s > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw4.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw4) a standing failure (wake=0) and a recent stamp: no sweep, no wake" "0:" "$(wc -l < "$STUB/sweep.calls" | tr -d ' '):$(cat "$WORK/sw4.out")"
 reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw5)"
 WAIT_SWEEP_SEC=3600 quiet_samples sw5 "$I.wait.sweep" 1
 check "(sw5) with no stamp the first sweep waits one interval: not run, stamp created" "0:present" "$(wc -l < "$STUB/sweep.calls" | tr -d ' '):$([ -s "$I.wait.sweep" ] && echo present || echo absent)"
 reset_stub; : > "$STUB/sweep.calls"; I="$(new_inbox sw6)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/sw6.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw6.out" "$I" --workers "N1.md"
 check "(sw6) without --doc the sweep does not run" "0" "$(wc -l < "$STUB/sweep.calls" | tr -d ' ')"
 printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$STUB/sweep.hang.sh"
 reset_stub; I="$(new_inbox sw7)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
@@ -395,20 +359,20 @@ wait_exit "$WPID"
 check "(sw8) a FAILED focus refresh wakes with its stage" "WAKE focus FAILED:render" "$(head -n1 "$WORK/sw8.out")"
 check "(sw8b) and the status is read for the console doc" "focus --doc $SWDOC --status" "$(head -n1 "$STUB/focus.calls")"
 echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw8c.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw8c.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw8c) the same FAILED state does not wake twice" "124:" "$rc:$(cat "$WORK/sw8c.out")"
 printf 'focus=FAILED:drift:budget\n' > "$STUB/focus.out"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw8e.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw8e.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw8e) the same failure under another stage name does not wake again" "124:" "$rc:$(cat "$WORK/sw8e.out")"
 printf 'focus=FAILED:timeout\n' > "$STUB/focus.out"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw8f.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw8f.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw8f) a stage that flips between timeout and drift:budget wakes the chief once" "124:" "$rc:$(cat "$WORK/sw8f.out")"
 printf 'focus=ok\n' > "$STUB/focus.out"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw8d.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw8d.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw8d) a focus back to ok clears the marker" "absent" "$([ -e "$I.wait.focus" ] && echo present || echo absent)"
 printf 'focus=DIRTY:9m\n' > "$STUB/focus.out"
 reset_stub; I="$(new_inbox sw9)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw9.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw9.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw9) DIRTY for under 10 minutes does not wake" "124:" "$rc:$(cat "$WORK/sw9.out")"
 printf 'focus=DIRTY:12m\n' > "$STUB/focus.out"
 reset_stub; I="$(new_inbox sw10)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
@@ -416,7 +380,7 @@ start "$I" "$WORK/sw10.out" --doc "$SWDOC" --workers "N1.md"
 wait_exit "$WPID"
 check "(sw10) DIRTY for 10 minutes or more wakes" "WAKE focus DIRTY:12m" "$(head -n1 "$WORK/sw10.out")"
 printf 'focus=DIRTY:27m\n' > "$STUB/focus.out"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/sw10b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/sw10b.out" "$I" --doc "$SWDOC" --workers "N1.md"
 check "(sw10b) the same DIRTY state, older, does not wake twice" "124:" "$rc:$(cat "$WORK/sw10b.out")"
 printf 'focus=DIRTY:unknown\n' > "$STUB/focus.out"
 reset_stub; I="$(new_inbox sw11)"; echo $(( $(date +%s) - 1000 )) > "$I.wait.sweep"
@@ -428,9 +392,9 @@ fr_run() {
     reset_stub; : > "$STUB/focus.calls"; I="$(new_inbox "$1")"; date +%s > "$I.wait.sweep"
     [ -z "${FR_PID:-}" ] || printf '%s\n' "$FR_PID" > "$I.wait.focus-pid"
     if [ "${2:-}" = --doc ]; then
-        timeout -k 5 3 bash "$WAIT" "$I" --doc "$SWDOC" --workers "N1.md" > "$WORK/$1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+        arm 3 "$WORK/$1.out" "$I" --doc "$SWDOC" --workers "N1.md"
     else
-        timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/$1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+        arm 3 "$WORK/$1.out" "$I" --workers "N1.md"
     fi
     sleep 0.3
 }
@@ -661,8 +625,7 @@ sleep 2
 check "(7849-5) doctor=? keeps the marker" "present" "$([ -e "$I.wait.doctor" ] && echo present)"
 check "(7849-5) and wakes nothing" "" "$(head -n1 "$WORK/w7849d.out")"
 doctor_line ""
-n=0
-while [ "$n" -lt 50 ] && [ -e "$I.wait.doctor" ]; do sleep 0.1; n=$((n + 1)); done
+wait_until test ! -e "$I.wait.doctor"
 check "(7849-6) a tick line with no doctor= clears the marker" "" "$([ -e "$I.wait.doctor" ] && echo present)"
 stop_waiter "$WPID"
 
@@ -716,8 +679,7 @@ wait_exit "$WPID"
 check "(12492-2) the next valid scan after a refused one does not re-wake" "running" "$rc"
 untracked_set ""
 HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/u5.out" --workers "N1.md"
-n=0
-while [ "$n" -lt 50 ] && [ -e "$I.wait.untracked" ]; do sleep 0.1; n=$((n + 1)); done
+wait_until test ! -e "$I.wait.untracked"
 check "(11087-7) a complete scan with no orphan clears the saved set" "" "$([ -e "$I.wait.untracked" ] && echo present)"
 stop_waiter "$WPID"
 

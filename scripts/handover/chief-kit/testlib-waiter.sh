@@ -63,11 +63,19 @@ wait_beat() {
 }
 wait_hb() { wait_beat "$1" 'key=[0-9a-f]'; }
 
+wait_until() {
+    local t0=$SECONDS
+    until "$@"; do
+        [ $((SECONDS - t0)) -lt "$HANG_SEC" ] || return 1
+        sleep 0.1
+    done
+}
+
 arm() {
     local least="$1" out="$2" t0=$SECONDS before pid got
     shift 2
     count_looks "$1.wait.ticklog"; before=$begun
-    setsid bash "$WAIT" "$@" > "$out" 2>/dev/null &
+    setsid bash "$WAIT" "$@" > "$out" 2>"${ARM_ERR:-/dev/null}" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         count_looks "$1.wait.ticklog"
