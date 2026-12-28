@@ -1304,10 +1304,11 @@ spec = importlib.util.spec_from_file_location("xm", tool)
 xm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(xm)
 real = xm.write_clip
-def write_then_edit(path, text, has_crlf):
-    real(path, text, has_crlf)
+def write_then_edit(path, text, has_crlf, **expect):
+    wrote = real(path, text, has_crlf, **expect)
     xm.write_clip = real
     path.write_text(path.read_text() + "typed by the user\n")
+    return wrote
 xm.write_clip = write_then_edit
 xm._count_try(clip, "no_media_content", True)
 PY
