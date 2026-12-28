@@ -34,13 +34,14 @@
       ],
       "controls": [],
       "synced": {
-        "commit": "b5c7c250cf2d6ca89a4a2b5089ef6d23633b1b8c",
+        "commit": "607df561693a9874ea9a68aa0032c38a678cdef2",
         "blobs": [
           {
             "path": "scripts/handover/queue-lock.sh",
-            "blob": "932541f0a1d6210a7381fb828cda79e85289c150"
+            "blob": "ee3702d210aa8d736e7b676a3073bdc4b639fddd"
           }
-        ]
+        ],
+        "note": "Re-read the release and takeover paths: the modelled steps are the same, so the known witness stands in the model; the suite does not drive that interleaving"
       },
       "replay": [
         {
@@ -894,43 +895,67 @@
     },
     {
       "id": "state-db-ingest",
-      "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
-      "config": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.cfg",
+      "spec": "scripts/qa/models/DbStateIngest.tla",
+      "config": "scripts/qa/models/DbStateIngest.cfg",
       "sha256": [
         {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
-          "sha256": "77a16a6dc1b798c50d95428dad03593b28679acf0d9e4f3f0d728eb6da20ece7"
+          "path": "scripts/qa/models/DbStateIngest.tla",
+          "sha256": "3686d7d394287ce405cb3f6bb027bdcd9456cb492574f27929f91152316b2c1d"
         },
         {
-          "path": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.cfg",
-          "sha256": "dead84c8476e6a08f68c655275499b69c1c6706bd106bc39a8aa6207e5694fdb"
+          "path": "scripts/qa/models/DbStateIngest.cfg",
+          "sha256": "09cf70836a3fb03fdf8d260dd6ad691da4698bd4e920368bf19d75da38e98c98"
+        },
+        {
+          "path": "scripts/qa/models/DbStateIngest-noguard.cfg",
+          "sha256": "0be491aa1795d168923be438c08fab66caddfba9cb530a39c838308a8f3cda1e"
+        },
+        {
+          "path": "scripts/qa/models/DbStateIngest-lo.cfg",
+          "sha256": "d050865f1e9ff67b758620ceaa761407a1cc414dd2f87d53133e44d1dfbf19af"
+        },
+        {
+          "path": "scripts/qa/models/DbStateIngest-ge.cfg",
+          "sha256": "ef0e7a50a9bd21997602693f2f2f02ad882559b15198fa39a6849fcf843dc9a5"
         }
       ],
-      "expect": "witness",
-      "violates": [
-        "NoStaleIngest"
+      "expect": "holds",
+      "violates": [],
+      "controls": [
+        {
+          "spec": "scripts/qa/models/DbStateIngest.tla",
+          "config": "scripts/qa/models/DbStateIngest-noguard.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/DbStateIngest.tla",
+          "config": "scripts/qa/models/DbStateIngest-lo.cfg"
+        },
+        {
+          "spec": "scripts/qa/models/DbStateIngest.tla",
+          "config": "scripts/qa/models/DbStateIngest-ge.cfg"
+        }
       ],
-      "controls": [],
       "synced": {
-        "commit": "c24be77d7352ae3b9e550fbc9ab463e3e2696b97",
+        "commit": "966d350ab0faa8f1d397e9930cf474934abe1ac6",
         "blobs": [
           {
+            "path": "scripts/state/observe.sh",
+            "blob": "1cc697a32c3a761d590abd90753f91e672f33ec9"
+          },
+          {
             "path": "scripts/state/ingest.mjs",
-            "blob": null
+            "blob": "b9544306da9a320aaa1dd02a0533e9fa73a02263"
           },
           {
             "path": "scripts/state/db.mjs",
-            "blob": null
+            "blob": "deadfb5845218d880c392c030c5059c23857a64d"
           },
           {
             "path": "scripts/state/reducers.mjs",
-            "blob": null
-          },
-          {
-            "path": "scripts/handover/chief-kit/tick.sh",
-            "blob": "1929a31e04eb548731f9ea512e04680cf9633099"
+            "blob": "f6d7a18b1234e53addbb2af37d0c7c82f74dec0b"
           }
-        ]
+        ],
+        "note": "re-matched to the code at 966d350ab0fa"
       },
       "replay": [
         {
@@ -1645,18 +1670,18 @@
         }
       ],
       "synced": {
-        "commit": "30d50d107ad1f05d58421a16d2969cc32a182d1e",
+        "commit": "e9412a9bd9d467cebca02677bacfe517a882ec72",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
-            "blob": "8e2c8ff67fdaa13b55973ef5035a566480b80ba0"
+            "blob": "20587216ca1c9499d523c21baeb9781990c243ce"
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
-            "blob": "99afc929e8b6a54c747e89908eb76443336b1225"
+            "blob": "1a8ea6ed4bc9329437ddd5a957cb22fa6d3c0fe5"
           }
         ],
-        "note": "Re-read allowance.ts: only allowance() changed (sibling release lock, unreadable rows refused); anchorLedger, the writer this model maps, is the same"
+        "note": "Re-read the diff: creditExpiry is new and read-only, readAllowance now orders rows by time; creditState and anchorLedger, the writers this model maps, are the same"
       },
       "replay": [
         {
@@ -1681,6 +1706,10 @@
     }
   ],
   "not_registered": [
+    {
+      "spec": "specs/audits/*-8503-statechart-2026-11-01/model/DbStateIngest.tla",
+      "reason": "design-time model, superseded by scripts/qa/models/DbStateIngest.tla"
+    },
     {
       "spec": "model-check/pr-4144-*.d7hw6U/inputs/*.tla",
       "reason": "earlier draft of queue-lock-lifecycle"
