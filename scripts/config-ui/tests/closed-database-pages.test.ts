@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { startServer } from "../server";
 import { closeT3Stores } from "../agui/fleet";
 import { rtkHistory } from "../rtk-history";
+import { layersOf } from "../layers";
 import { buildToolHealth } from "../tool-health-worker";
 import { renderCost } from "../public/cost.js";
 import { renderToolHealth } from "../public/tool-health.js";
@@ -58,9 +59,9 @@ async function world(kind: Kind) {
       undo.push(() => writer.close());
     }
   }
-  if (kind === "shut") {
-    chmodSync(dirname(src.store), 0o000);
-    undo.push(() => chmodSync(dirname(src.store), 0o700));
+  if (kind === "shut") for (const d of [dirname(src.store), dirname(rtk)]) {
+    chmodSync(d, 0o000);
+    undo.push(() => chmodSync(d, 0o700));
   }
   const env: Record<string, string | undefined> = {
     PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off",
@@ -75,7 +76,7 @@ async function world(kind: Kind) {
   const seen = {
     statusDb: status.sources.db.state, statusT3: status.sources.t3.state, cost: cost.t3.state, tools: tools.coverage.t3?.state, rtk: rtkHistory(env)(["a"]).state,
   };
-  return { files, before, status, cost, seen, tools: renderToolHealth({ data: { ...tools, state: "ok" } }, "") as string };
+  return { files, before, status, cost, seen, nav: layersOf(env, join(dir, "rounds")), tools: renderToolHealth({ data: tools }, "") as string };
 }
 
 for (const kind of ["closed", "open"] as const)
@@ -103,9 +104,10 @@ test("databases that are not there: every page says missing, none says error, an
   expect(w.files.filter((f) => existsSync(f))).toEqual([]);
 });
 
-test.if(process.getuid?.() !== 0)("a T3 store in a folder that may not be entered: cost and tool health say error", async () => {
+test.if(process.getuid?.() !== 0)("databases in folders that may not be entered: the pages say error and stay in the menu", async () => {
   const w = await world("shut");
-  expect(w.seen).toMatchObject({ cost: "error", tools: "error" });
+  expect(w.seen).toMatchObject({ statusT3: "error", cost: "error", tools: "error", rtk: "error" });
+  expect(w.nav).toMatchObject({ cost: true, toolhealth: true });
   expect(renderCost(w.cost, { open: [] })).toContain(UNREADABLE);
   expect(w.tools).toContain(UNREADABLE);
 });

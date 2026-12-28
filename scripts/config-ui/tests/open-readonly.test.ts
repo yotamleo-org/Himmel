@@ -71,6 +71,40 @@ test("node:sqlite: a database that vanishes before the second open is not create
   expect(existsSync(file)).toBe(false);
 });
 
+test("bun:sqlite: a database that vanishes before the second open is not created", () => {
+  const file = oneRow();
+  class Vanishing extends Database {
+    constructor(path: any, options?: any) {
+      if (options?.readonly) throw Object.assign(new Error("cannot open"), { errno: 14 });
+      rmSync(file, { force: true });
+      super(path, options);
+    }
+  }
+  expect(() => openReadOnly(Vanishing, file)).toThrow();
+  expect(existsSync(file)).toBe(false);
+});
+
+test("node:sqlite: the second open is read-only and leaves a crashed writer's database and WAL file as they were", () => {
+  const live = oneRow(), file = join(scratch(), "crashed.db");
+  const writer = new Database(live);
+  writer.exec("INSERT INTO t VALUES(2)");
+  for (const side of ["", "-wal"]) copyFileSync(live + side, file + side);
+  writer.close();
+  const before = [hash(file), hash(file + "-wal")];
+  let refused = false;
+  class FirstRefused extends DatabaseSync {
+    constructor(path: any, options?: any) {
+      if (options?.readOnly && !refused) { refused = true; throw Object.assign(new Error("cannot open"), { errcode: 14 }); }
+      super(path, options ?? {});
+    }
+  }
+  const db: any = openReadOnly(FirstRefused, file);
+  expect(db.prepare("SELECT a FROM t").all()).toEqual([{ a: 1 }, { a: 2 }]);
+  expect(() => db.exec("PRAGMA query_only=0; DELETE FROM t")).toThrow(/readonly/);
+  db.close();
+  expect([refused, hash(file), hash(file + "-wal")]).toEqual([true, ...before]);
+});
+
 test("node:sqlite: a first open that cannot open is retried and the rows are read", () => {
   const file = oneRow();
   let refused = false;
