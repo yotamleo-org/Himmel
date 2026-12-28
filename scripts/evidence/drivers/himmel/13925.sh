@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# evidence: Of three made-up recorded sessions of a plain worktree, session_pick.py names only the one that has records nowhere else. The two that a left-out folder names too, one by a record and one by a compressed copy, stay out and are counted.
-# verify: fix
-# mutate: scripts/lib/session_pick.py::names = [e.name for e in entries]
+# evidence: Of three made-up recorded sessions of a plain worktree, session_pick.py names only the one that has records nowhere else. The two that a left-out folder names too, one by a record and one by a compressed copy, stay out and are counted. A command that names a file under a .salus folder without a leading slash marks the session, and one on a plain file does not.
+# verify: feature
+# mutate: scripts/hooks/phi-read-mark.sh::local root="$cwd" rest="$1" p f
 set -uo pipefail
 for variable in "${!GIT_@}"; do unset "$variable"; done
 export GIT_CONFIG_NOSYSTEM=1
-# not-shown: The real records and lists of a station; the made-up files hold no conversation (https://docs.claude.com/en/docs/claude-code is not run).
-
+# not-shown: The real records and lists of a station; the made-up files hold no conversation (https://docs.claude.com/en/docs/claude-code is not run). The mark is shown on the hook's JSON alone, without a live agent session (https://docs.claude.com/en/docs/claude-code/hooks).
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup_error() { echo "fixture setup failed: $1" >&2; exit 2; }
 
@@ -44,4 +43,22 @@ printf '%s\n' "$report"
 case "$report" in *"unclear date: 0"*) ;; *) setup_error "the file system keeps no date of making" ;; esac
 [ "$(sed 's|.*/||' "$base/list")" = "$(id 2).jsonl" ] || fail "the list does not name exactly the session that has records nowhere else"
 case "$report" in *"also has records in a left-out folder: 2"*) ;; *) fail "the two sessions are not counted" ;; esac
+
+mark_home="$base/mark-home"
+work="$base/work"
+mkdir -p "$mark_home" "$work/private" "$work/plain" || setup_error folders
+: > "$work/private/.salus"
+: > "$work/private/note.md"
+: > "$work/plain/note.md"
+
+call() {
+    jq -cn --arg s "$1" --arg c "$work" --arg x "$2" \
+        '{session_id:$s,hook_event_name:"PostToolUse",tool_name:"Bash",cwd:$c,tool_input:{command:$x},tool_response:{}}' |
+        env HOME="$mark_home" bash scripts/hooks/phi-read-mark.sh
+}
+call plain "cat plain/note.md" || fail "the plain call was refused"
+call private "cat private/note.md" || fail "the private call was refused"
+marked() { [ -n "$(find "$mark_home" -type f -path "*/phi-taint/$1")" ]; }
+marked private || fail "a relative path under a salus folder set no mark"
+! marked plain || fail "a plain file set a mark"
 echo "EVIDENCE-CLAIM holds"
