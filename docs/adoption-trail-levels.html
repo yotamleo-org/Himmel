@@ -644,7 +644,7 @@ Open a PR from a worktree branch instead.</code></pre></div>
 <div class="lvl-body">
 <p class="outcome">A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.</p>
 <dl class="schema">
-<dt>Turn it on</dt><dd><p><code>/handover-setup</code> once in your project. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
+<dt>Turn it on</dt><dd><p><code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. Shifts while you are away: <code>/afk-shift</code>.</p></dd>
 <dt>What you get</dt><dd><ul class="comps">
 <li><details class="comp">
 <summary><span class="cn">Session handover</span></summary>
@@ -668,8 +668,8 @@ Open a PR from a worktree branch instead.</code></pre></div>
 </details></li>
 </ul></dd>
 <dt>Try it</dt><dd class="example"><p><b>End a session so the next one can pick up</b></p>
-<div class="io say"><span class="lab">Once, in a Claude session in your project</span><pre><code><span class="p">› </span>/handover-setup</code></pre></div>
-<p>Choose where notes live: a <code>handovers/</code> folder in the repo, or a separate git repo.</p>
+<div class="io cmd"><span class="lab">Once, from your project</span><pre><code><span class="p">$ </span>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code></pre></div>
+<p>This chooses where notes live: a folder in the repo, or in a separate git repo.</p>
 <div class="io say"><span class="lab">At the end of each session</span><pre><code><span class="p">› </span>/handover</code></pre></div>
 <p>It saves what you did and where you left off, and confirms the saved note. A fresh session resumes from it.</p></dd>
 <dt>You need</dt><dd><ul><li>A place for the notes: a folder in the repo or a separate git repo.</li></ul></dd>

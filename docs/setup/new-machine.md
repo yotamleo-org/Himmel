@@ -399,11 +399,12 @@ crontab; the warning prints the command that adds it.
 - The scheduler is cron. It cannot read `~/Documents`, `~/Desktop` or `~/Downloads`.
 - `scripts/setup.sh` ends with a reminder to edit `~/.bashrc`. On a Mac, edit `~/.zprofile`, as in
   step 2.
-- `scripts/machine-setup/macos.sh` is an optional helper (alpha). It installs the Homebrew
-  tools (`git`, `node`, `jq`, `python`, `bash`, `coreutils`, `shfmt`, `shellcheck`, `gitleaks`,
-  `gh`, `uv` and `bun`), wires the status line and the auto-arm hook, checks cron, then starts the install wizard.
-  The wizard needs a terminal. To run the rest of the helper without one, set `MACOS_ASSUME_YES=1`.
-  The steps above do not need it.
+- `scripts/machine-setup/macos.sh` is an optional helper (alpha). It installs the Homebrew tools
+  (`git`, `node`, `jq`, `python`, `bash`, `coreutils`, `shfmt`, `shellcheck`, `gitleaks`, `gh`,
+  `uv` and `bun`) and checks cron. On a new Mac it leaves your user settings alone and ends with
+  the commands to run in your own project. On a Mac that already has himmel for every project it
+  also wires the status line and the auto-arm hook and starts the install wizard, which needs a
+  terminal; to run the rest without one, set `MACOS_ASSUME_YES=1`. The steps above do not need it.
 
 ### Telegram bridge on a Mac
 
@@ -859,8 +860,8 @@ adopter should know about the answers:
   is executed either way (below).
 - **PHI declaration** (vault is not `none`) records only your yes/no answer at
   `luna.phi.declared`; that answer creates no PHI marker (§4d). If you also name a
-  medical vault path, himmelctl adds it to `~/.config/claude-glm/phi-roots` and,
-  when you confirm and the folder exists, creates a `.salus` file in it.
+  medical vault path, himmelctl adds it to the list of protected folders that §4d
+  names and, when you confirm and the folder exists, creates a `.salus` file in it.
 - **Telegram bridge** (vault is not `none`, default `off`): see [§8.6](#86-telegram-bridge-onboarding).
   The persistence question is asked only on Linux, where it installs a systemd `--user`
   unit plus linger; elsewhere himmelctl prints a notice to enable persistence by hand.

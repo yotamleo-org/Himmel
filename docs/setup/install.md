@@ -319,7 +319,7 @@ written tracks the tip.
   `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
 - **Handover state:** the install copies the `/handover-resume` command and
   `scripts/handover/set-handover-dir.sh`. Run
-  `bash scripts/handover/set-handover-dir.sh <folder>` in your project to choose
+  `bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project to choose
   where cross-session notes live: a folder in your vault or a separate git repo
   (recorded as `HANDOVER_DIR`), or a folder in the repo. (`/handover-setup` needs
   the `handover@himmel` plugin, which a starter install does not enable.) A

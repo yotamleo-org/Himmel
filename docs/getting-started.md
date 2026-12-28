@@ -348,11 +348,11 @@ In a himmel checkout, `/himmel-ops:pr-check` is also spelled `/pr-check`, and
 already track, `/handover` saves notes on what you did and where you left off, so the next
 session (or a teammate) resumes with full context; see below.
 
-> **Handover in your own project.** The install copies the resume and
-> storage-setup scripts, so `/handover-setup` and `/handover-resume` run here.
-> `/handover-setup` asks where notes live: a folder in your vault or a separate
-> git repo (either through `HANDOVER_DIR`), or an inline `handovers/` folder in
-> the repo. `/handover` has no default: it writes into an existing tracked item,
+> **Handover in your own project.** The install copies `/handover-resume` and
+> `scripts/handover/set-handover-dir.sh`. Run
+> `bash scripts/handover/set-handover-dir.sh <folder>`, with an existing folder,
+> to choose where notes live: a folder in your vault or a separate git repo
+> (recorded as `HANDOVER_DIR`), or a folder in the repo. `/handover` has no default: it writes into an existing tracked item,
 > and a fresh project has none. Only a himmel checkout has been shown running the
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,

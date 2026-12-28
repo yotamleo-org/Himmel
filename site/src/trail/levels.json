@@ -156,7 +156,7 @@
       "title": "Always-on",
       "summary": "Work continues while you are away, and you read one morning report.",
       "audience": "Anyone who leaves work running overnight.",
-      "turn_on": "<code>/handover-setup</code> once in your project. Shifts while you are away: <code>/afk-shift</code>.",
+      "turn_on": "<code>bash scripts/handover/set-handover-dir.sh &lt;an existing folder&gt;</code> once in your project. Shifts while you are away: <code>/afk-shift</code>.",
       "outcome": "A session that ends leaves a note the next one resumes from, and a shift while you sleep ends in one report you read over coffee.",
       "components": [
         { "id": "session-handover", "name": "Session handover", "status": "shipped", "plugin": "handover@himmel", "detail": "<p><code>/handover</code> at the end of a session saves what you did and where you left off; a fresh session resumes from it.</p>" },
@@ -168,8 +168,8 @@
       "example": {
         "title": "End a session so the next one can pick up",
         "blocks": [
-          { "kind": "say", "label": "Once, in a Claude session in your project", "text": "/handover-setup" },
-          { "kind": "p", "html": "Choose where notes live: a <code>handovers/</code> folder in the repo, or a separate git repo." },
+          { "kind": "cmd", "label": "Once, from your project", "text": "$ bash scripts/handover/set-handover-dir.sh <an existing folder>" },
+          { "kind": "p", "html": "This chooses where notes live: a folder in the repo, or in a separate git repo." },
           { "kind": "say", "label": "At the end of each session", "text": "/handover" },
           { "kind": "p", "html": "It saves what you did and where you left off, and confirms the saved note. A fresh session resumes from it." }
         ]

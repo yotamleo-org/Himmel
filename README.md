@@ -220,7 +220,7 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --yes
 No issue tracker? Set `TICKET_ID_REQUIRED=0` in `~/.himmel/himmel.conf`. A
 project install copies the `/handover-resume` command and the script that sets
 where cross-session notes live: run
-`bash scripts/handover/set-handover-dir.sh <folder>` in your project. Until you
+`bash scripts/handover/set-handover-dir.sh <an existing folder>` in your project. Until you
 do, there is no handover root. For
 real-repo adoption, Linux checksummed release tarballs, `.env`
 variables (Jira CLI, `HANDOVER_DIR`, `USER_SLUG`), upgrading, and rollback, see
