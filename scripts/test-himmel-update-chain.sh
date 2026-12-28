@@ -191,7 +191,36 @@ assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skippe
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
 assert_not_contains "clean run: no not-attempted items" "not-attempted" "$out"
 
-echo "Test 2b: a second update right after the first says current, a moved source updates again"
+echo "Test 2b: a program the station has but the run cannot find -> the last line names it"
+fake_home_2b="$TMP/fake-home-test2b"; mkdir -p "$fake_home_2b/.codex/plugins/cache" "$fake_home_2b/.claude/plugins"
+printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
+run_2b() {
+    rc=0
+    out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" HERMES_HOME="$TMP/no-hermes" \
+          CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+    last_2b=$(printf '%s\n' "$out" | tail -n 1)
+}
+run_2b "$TMP/no-such-claude" "$TMP/no-such-codex"
+assert_eq "missing programs: rc stays 0" "0" "$rc"
+assert_contains "missing programs: last line says not complete" "himmel update is NOT complete" "$last_2b"
+assert_contains "missing programs: last line names Claude and why" "Claude plugins (claude CLI not on PATH)" "$last_2b"
+assert_contains "missing programs: last line names Codex and why" "Codex (CODEX_BIN set but not executable)" "$last_2b"
+assert_not_contains "missing programs: the run does not call itself updated" "himmel updated" "$out"
+codex_ok_2b="$TMP/codex-ok-test2b"; make_claude_stub "$codex_ok_2b" 0
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "programs found: the run says updated" "himmel updated" "$out"
+assert_not_contains "programs found: nothing is reported skipped" "is NOT complete" "$out"
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$CHECKOUT_DIR/.git/info"
+printf '#!/bin/sh\necho %s\n' "'{\"working\":1,\"unnamed\":0,\"instances\":{\"codex\":1}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
+printf '#!/bin/sh\necho "stand-in installer ran"\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "codex waiting: last line names Codex and why" "Codex (a session works: codex)" "$last_2b"
+assert_not_contains "codex waiting: the run does not call itself updated" "himmel updated" "$out"
+rm -f "$CHECKOUT_DIR/scripts/t3/thread-list.sh" "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+
+echo "Test 2c: a second update right after the first says current, a moved source updates again"
 make_mock_clone
 mkdir -p "$CHECKOUT_DIR/marketplace" "$CHECKOUT_DIR/scripts/jira/src"
 printf 'one\n' > "$CHECKOUT_DIR/marketplace/plugin.txt"
@@ -201,22 +230,22 @@ printf 'scripts/jira/node_modules/\nscripts/jira/dist/\n' > "$CHECKOUT_DIR/.giti
 git -C "$CHECKOUT_DIR" add -A
 git -C "$CHECKOUT_DIR" commit --quiet -m "marketplace and jira"
 git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
-claude_2b="$TMP/claude-2b"; make_claude_stub "$claude_2b" 0
-fake_home_2b="$TMP/fake-home-test2b"; mkdir -p "$fake_home_2b" "$TMP/npm-2b"
+claude_2c="$TMP/claude-2c"; make_claude_stub "$claude_2c" 0
+fake_home_2c="$TMP/fake-home-test2c"; mkdir -p "$fake_home_2c" "$TMP/npm-2c"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\nmkdir -p node_modules dist && : > dist/index.js\n' > "$TMP/npm-2b/npm"
-chmod +x "$TMP/npm-2b/npm"
-run_2b() {
+printf '#!/bin/sh\nmkdir -p node_modules dist && : > dist/index.js\n' > "$TMP/npm-2c/npm"
+chmod +x "$TMP/npm-2c/npm"
+run_2c() {
     rc=0
-    out=$(PATH="$TMP/npm-2b:$PATH" USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$claude_2b" HERMES_HOME="$TMP/no-hermes" \
-          CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
+    out=$(PATH="$TMP/npm-2c:$PATH" USERPROFILE='' HOME="$fake_home_2c" HIMMEL_UPDATE_CLAUDE_BIN="$claude_2c" HERMES_HOME="$TMP/no-hermes" \
+          CLAUDE_USER_SETTINGS="$fake_home_2c/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2c/.claude" \
           bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 }
-run_2b
+run_2c
 assert_eq "first run: rc 0" "0" "$rc"
 assert_contains "first run: marketplace updated" "marketplace  *updated" "$out"
 assert_contains "first run: jira_cli updated" "jira_cli  *updated" "$out"
-run_2b
+run_2c
 assert_eq "second run: rc 0" "0" "$rc"
 assert_contains "second run: marketplace current" "marketplace  *current" "$out"
 assert_contains "second run: jira_cli current" "jira_cli  *current" "$out"
@@ -224,7 +253,7 @@ printf 'two\n' > "$CHECKOUT_DIR/marketplace/plugin.txt"
 printf 'two\n' > "$CHECKOUT_DIR/scripts/jira/src/index.ts"
 git -C "$CHECKOUT_DIR" commit --quiet -am "both sources move"
 git -C "$CHECKOUT_DIR" push --quiet origin HEAD 2>/dev/null
-run_2b
+run_2c
 assert_contains "moved source: marketplace updated again" "marketplace  *updated" "$out"
 assert_contains "moved source: jira_cli updated again" "jira_cli  *updated" "$out"
 

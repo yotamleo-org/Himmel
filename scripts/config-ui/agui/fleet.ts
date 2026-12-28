@@ -317,6 +317,11 @@ export const t3StoreFile = (env: Record<string, string | undefined>) => {
   const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
+export const t3StoreAbsent = (env: Record<string, string | undefined>) => {
+  const file = t3StoreFile(env);
+  if (!file) return true;
+  try { statSync(file); return false; } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT"; }
+};
 const UNSETTLED = `COALESCE(json_extract(t.payload_json, '$.settledOverride'), CASE WHEN json_extract(t.payload_json, '$.settledAt') IS NOT NULL THEN 'settled' END, '') <> 'settled'`;
 const IN_PROJECT = `(? IS NULL OR t.project_id IN (SELECT value FROM json_each(?)))`;
 const LINEAGE_QUERY = `SELECT t.thread_id AS id, t.title AS title, t.provider_instance_id AS instance, t.created_at AS createdAt, t.updated_at AS updatedAt,
@@ -701,6 +706,7 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
   const argvOf = async (pid: number): Promise<string[]> =>
     linux ? (await deps.fs.read(join(deps.proc, String(pid), "cmdline")).catch(() => "")).split("\0") : table.get(pid)?.cmd ?? [];
   const own = new Map<number, string | null>();
+  const sessionLookups = new Map<string, Promise<string | null>>();
   await mapLimit([...owned.keys()], 16, async (pid) => {
     const chain = await ancestors(pid);
     let thread: string | null = null;
@@ -716,7 +722,14 @@ export async function ownedPids(deps: OwnedDeps, threads: OwnedThread[], links: 
         sid = (await argvOf(cur)).map((a) => /^--session-id=([0-9A-Za-z-]*)$/.exec(a)?.[1] ?? "").find(Boolean) ?? "";
         if (sid) break;
       }
-      if (sid) thread = await sessionThread(deps, sid, bare);
+      if (sid) {
+        let lookup = sessionLookups.get(sid);
+        if (!lookup) {
+          lookup = sessionThread(deps, sid, bare);
+          sessionLookups.set(sid, lookup);
+        }
+        thread = await lookup;
+      }
     }
     own.set(pid, thread);
   });

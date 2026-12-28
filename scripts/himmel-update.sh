@@ -104,6 +104,9 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
+    local mp_dir="" rel fv
+    mp_dir=$(jq -r --arg m "$mp_name" '.[$m].source | select(.source == "directory") | .path // empty' \
+        "$(dirname "$installed_json")/known_marketplaces.json" 2>/dev/null | tr -d '\r' || true)
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
     local entry_q='(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0])'
     while IFS= read -r name; do
@@ -126,6 +129,18 @@ report_plugin_gap() {
                 if [ -z "$sv" ] && [ "$bad_src" = 0 ]; then
                     sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
                 fi
+                rel=""
+                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | if type == "object" then .source else . end | strings][0] // empty' \
+                    "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                case "$rel" in
+                    "") [ -z "$mp_dir" ] || bad_src=1 ;;
+                    ./*)
+                        fv=$(jq -r '.version | strings' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version | strings][0] // empty' \
+                            "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || bad_src=1
+                        iv="$fv" ;;
+                esac
                 if [ "$bad_src" = 1 ]; then
                     unknown_ver="$unknown_ver $name"
                 elif [ -z "$sv" ]; then
@@ -150,8 +165,8 @@ $declared
 EOF
 
     if [ -z "$missing" ] && [ -z "$shadowed" ]; then
-        echo "    all $total @$mp_name plugins installed from @$mp_name."
-        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed"
+        echo "    all $total @$mp_name plugins installed from @$mp_name. Versions not compared here (--versions does)."
+        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed, versions not compared"
         if [ -n "$unknown_ver" ]; then
             _ver_row plugins "$ok/$total installed" "$total declared" unknown "could not read version for:$unknown_ver${drifted:+; version drift:$drifted}"
         elif [ -n "$drifted" ]; then
@@ -434,16 +449,18 @@ update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
+    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ -n "${CODEX_BIN:-}" ]; then
         if [ ! -x "$CODEX_BIN" ]; then
             echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
+            [ ! -d "$cache" ] || upd_left "Codex" "CODEX_BIN set but not executable"
             return 0
         fi
     elif ! command -v codex >/dev/null 2>&1; then
         echo "    skip: codex CLI not on PATH — codex side not provisioned."
+        [ ! -d "$cache" ] || upd_left "Codex" "codex CLI not on PATH"
         return 0
     fi
-    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
         return 0
@@ -463,6 +480,7 @@ update_codex() {
     fi
     if ! bash "$installer"; then
         echo "    warn: codex re-provision failed (non-fatal) — run bash scripts/codex/install-himmel-codex.sh yourself." >&2
+        upd_left "Codex" "re-provision failed"
     fi
     return 0
 }
@@ -1635,6 +1653,27 @@ STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
+UPD_LEFT=""
+upd_left() { UPD_LEFT="${UPD_LEFT:+$UPD_LEFT; }$1 ($2)"; }
+
+_note_services() {
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit found="" row status detail
+    for unit in himmel-ui.service luna-mcp.service telegram-bridge.service himmel-bypass-launchd.service; do
+        [ ! -e "$dir/$unit" ] || found="${found:+$found }$unit"
+    done
+    if [ -n "$found" ] && command -v systemctl >/dev/null 2>&1 && ! systemctl --user show-environment >/dev/null 2>&1; then
+        upd_left "services $found" "no user service connection: systemctl --user does not answer"
+    fi
+    [ "$STATUS_codex_setup" != waiting ] || upd_left "Codex" "${DETAIL_codex_setup//$'\n'/ }"
+    for row in "config_ui|$STATUS_config_ui|$DETAIL_config_ui" "luna_mcp|$STATUS_luna_mcp|$DETAIL_luna_mcp" \
+        "telegram|$STATUS_telegram|$DETAIL_telegram" "bypass_daemon|$STATUS_bypass_daemon|$DETAIL_bypass_daemon"; do # t13b-ok: status names only, starts nothing
+        IFS='|' read -r unit status detail <<< "$row"
+        case "$status|$detail" in
+            failed\|*|skipped\|"npm not on PATH"*) upd_left "$unit" "$detail" ;;
+        esac
+    done
+}
+
 UPD_SKIP=""
 UPD_DRIFT_RAN=""
 skipped() { case " $UPD_SKIP " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -1711,6 +1750,8 @@ update_marketplace() {
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     if ! command -v "$claude_bin" >/dev/null 2>&1; then
         STATUS_marketplace="skipped"; DETAIL_marketplace="claude CLI not on PATH"
+        [ ! -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" ] ||
+            upd_left "Claude plugins" "claude CLI not on PATH"
         return 0
     fi
     if [ "$mode" = "check" ]; then
@@ -4036,7 +4077,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
+    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
@@ -4590,6 +4631,7 @@ step t3_providers sync_t3_providers || true
 step harness_links sync_harness_links || true
 step tmp_reap sync_tmp_reap || true
 
+_note_services
 print_status_table
 
 gap_audit_offer_safe() {
@@ -4619,9 +4661,12 @@ if [ "$chain_rc" -ne 0 ]; then
     exit 1
 fi
 
+if [ -z "$UPD_LEFT" ]; then
+    printf '\n==> himmel updated.\n'
+else
+    printf '\n==> himmel update not complete; the last line says what was skipped.\n'
+fi
 cat <<'EOF'
-
-==> himmel updated.
     - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
     - Plugins / slash commands / skills load at session start — RESTART any
       running Claude session to pick them up.
@@ -4649,3 +4694,4 @@ check_codex_hook_trust
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+[ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"
