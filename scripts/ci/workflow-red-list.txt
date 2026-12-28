@@ -19,3 +19,4 @@ Release
 timing-daily
 main-tree-checks
 model-nightly
+install-daily

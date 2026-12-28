@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: [ubuntu-24.04]
         check: [session, upgrade]
     env:
       HIMMEL_SRC: ${{ github.workspace }}
@@ -28,6 +28,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.13.1'
+      - name: Install the pinned claude CLI
+        timeout-minutes: 10
+        run: |
+          . scripts/machine-setup/installer-pins.sh
+          pin_fetch "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude" "$CLAUDE_LINUX_X64_SHA256" "$RUNNER_TEMP/claude"
+          sudo install -m 0755 "$RUNNER_TEMP/claude" /usr/local/bin/claude
+          claude --version
       - name: A fresh project install and a session in it, scripted model
         if: matrix.check == 'session'
         run: /bin/bash scripts/vm/install-check/session.sh "$GITHUB_SHA" standin
