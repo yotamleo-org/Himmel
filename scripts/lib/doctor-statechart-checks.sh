@@ -8,6 +8,10 @@ statechart_check_models() {
         return
     fi
     out=$(node "$script" audit 2>&1) || :
+    if printf '%s\n' "$out" | grep -q '^qa-model-replay: 0 model files, '; then
+        emit INFO "$id" "the TLA+ models are not kept in this state folder, so the registry was not checked"
+        return
+    fi
     counts=$(printf '%s\n' "$out" | sed -n 's/^qa-model-replay: [0-9]* model files, //p')
     case "$counts" in
         "") emit INFO "$id" "the model registry was not checked: $(printf '%s\n' "$out" | tail -n 1)" ;;
