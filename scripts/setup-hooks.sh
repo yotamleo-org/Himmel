@@ -76,7 +76,7 @@ if command -v python3 >/dev/null 2>&1; then
 elif command -v python >/dev/null 2>&1; then
   PYTHON=python
 else
-  echo "ERROR: python/python3 not found. Install Python 3.8+ first." >&2
+  echo "ERROR: python/python3 not found. Install Python 3.10+ first." >&2
   exit 1
 fi
 
@@ -92,6 +92,9 @@ fi
 $PYTHON -m pre_commit install --hook-type commit-msg
 if ! bash "$SCRIPT_DIR/hooks/install-main-ref-transaction.sh"; then
   echo "  WARNING: main-branch reference-transaction guard not installed (see above). Setup continues." >&2
+fi
+if ! bash "$SCRIPT_DIR/hooks/install-worktree-owner-hook.sh"; then
+  echo "  WARNING: worktree owner hook not installed (see above). Setup continues; new worktrees get no owner record." >&2
 fi
 
 echo "==> Done. Run '$PYTHON -m pre_commit run --all-files' to validate all hooks now."
