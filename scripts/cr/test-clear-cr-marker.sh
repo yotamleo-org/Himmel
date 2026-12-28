@@ -5094,7 +5094,7 @@ stand_in "Wg4 beside a CodeRabbit ok row" 0 "CR clean" signed "$W_BOTH" "$(avail
 stand_in "Wg5 a lane failed on a timeout" 14 "writer family 'anthropic'" signed "$W_OPUS" "$(avail_reason "$sha" gemini unavailable timeout)"
 stand_in "Wg6 no stand-in artifact" 14 "writer family 'openai'" missing "$W_GPT"
 stand_in "Wg7 unsigned stand-in" 14 "writer family 'openai'" unsigned "$W_GPT"
-stand_in "Wg8 an unsettled stand-in finding" 15 "claude-floor" signed "$W_GPT" \
+stand_in "Wg8 an unsettled stand-in finding" 15 "cf-1" signed "$W_GPT" \
     "$(printf '{"kind":"finding","head":"%s","model":"claude-floor","finding_id":"cf-1","severity":"imp","file":"a.sh","line":1,"verdict":""}' "$TEMPLATE_SHA")"
 W_FB='' stand_in "Wg9 without the fallback setting" 14 "CR_FLOOR_FALLBACK" signed "$W_OPUS"
 
