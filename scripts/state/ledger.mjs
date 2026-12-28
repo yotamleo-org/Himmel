@@ -200,15 +200,23 @@ function compare(a, b) {
   return { live: only(a, b), rebuilt: only(b, a) };
 }
 
+const RELEASED = [
+  ['001-v1.sql', '20bc1f645a2b11f2c5d1ade2a021bb805a6d38975337e93b0a4042e05c2ee962'],
+  ['002-rows.sql', '609f1755b4ee8fc05d9975f8b515060417fe7200357836dd0bf130db623f5593'],
+  ['003-merges-slices.sql', 'adc01853e3f0822426adf6a44a7c3bd05abb551b11715d421d08a3afeb688d4e'],
+];
+
 function recoveryHistory(R, dir) {
   const rows = readLedger(ledgerDir(R, dir, { write: false }));
   const migrations = rows.filter(r => r.kind === 'state.migrate');
-  const expected = ['001-v1.sql', '002-rows.sql'];
-  if (migrations.length !== expected.length || migrations[0].id !== 1 || migrations.some((r, i) => {
+  if (migrations.length < 2 || migrations.length > RELEASED.length || migrations[0].id !== 1 || migrations.some((r, i) => {
     const b = JSON.parse(r.body);
-    return b.file !== expected[i] || b.from !== i || b.to !== i + 1;
-  })) throw fail('migration-history', 'expected the migration history through 002-rows.sql');
-  return { rows, boundary: migrations[1].id, head: rows.at(-1) };
+    return b.file !== RELEASED[i][0] || b.from !== i || b.to !== i + 1;
+  })) throw fail('migration-history', 'expected the migration history 001, 002 and at most 003');
+  for (const [file, sum] of RELEASED.slice(0, migrations.length)) {
+    if (sha256(fs.readFileSync(path.join(D.SCHEMA_DIR, file), 'utf8')) !== sum) throw fail('migration-history', `${file} is not the released migration`);
+  }
+  return { rows, versionAt: id => migrations.filter(r => r.id <= id).length, head: rows.at(-1) };
 }
 
 function checkCopy(db, rows, version) {
@@ -236,7 +244,8 @@ function syncPath(file) {
 
 export function verifiedBackup(R, dir) {
   return withExportLock(R, () => {
-    const { rows, head } = recoveryHistory(R, dir);
+    const { rows, versionAt, head } = recoveryHistory(R, dir);
+    const version = versionAt(head.id);
     const dest = backupDir(R);
     const created = fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
     D.checkSourceDir(dest, R.override ? process.env.HOME : R.home);
@@ -249,9 +258,9 @@ export function verifiedBackup(R, dir) {
         if (db.prepare('SELECT hash FROM events ORDER BY id DESC LIMIT 1').get()?.hash !== head.hash) {
           throw fail('head-mismatch', 'backup and export heads differ; stop writers and export again');
         }
-        checkCopy(db, rows, 2);
+        checkCopy(db, rows, version);
       } finally { db.close(); }
-      const file = path.join(dest, `verified-002-${head.id}-${path.basename(stage).slice(-6)}.db`);
+      const file = path.join(dest, `verified-00${version}-${head.id}-${path.basename(stage).slice(-6)}.db`);
       fs.linkSync(tmp, file);
       fs.unlinkSync(tmp);
       syncPath(file);
@@ -269,7 +278,7 @@ const hasJournal = file => ['-wal', '-shm', '-journal'].some(s => fs.lstatSync(f
 export function restore(R, file, dir, hash) {
   if (D.lockIngest(R.root) !== 'ok') throw fail('busy', 'stop the feed before restoring');
   return withExportLock(R, () => {
-    const { rows, boundary, head } = recoveryHistory(R, dir);
+    const { rows, versionAt, head } = recoveryHistory(R, dir);
     if (head.hash !== hash) throw fail('head-mismatch', 'export does not reach the saved head exactly');
     const dest = D.checkSourceDir(backupDir(R), R.override ? process.env.HOME : R.home);
     const st = file === path.join(dest, path.basename(file)) && fs.lstatSync(file);
@@ -285,9 +294,9 @@ export function restore(R, file, dir, hash) {
       try {
         const n = db.prepare('SELECT max(id) AS id FROM events').get().id;
         if (!n || n > head.id) throw fail('bad-copy', 'backup is empty or ahead of the saved head');
-        checkCopy(db, rows.slice(0, n), n < boundary ? 1 : 2);
+        checkCopy(db, rows.slice(0, n), versionAt(n));
         applied = D.replayAfterBackup(db, rows.slice(n));
-        checkCopy(db, rows, 2);
+        checkCopy(db, rows, versionAt(head.id));
         if (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy) throw fail('busy', 'restore checkpoint failed');
       } finally { db.close(); }
       if (fs.existsSync(R.dbPath) || hasJournal(R.dbPath)) {

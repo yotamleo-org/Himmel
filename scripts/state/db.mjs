@@ -716,16 +716,18 @@ export function replayAfterBackup(db, rows) {
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const t of CACHE_TABLES) db.exec(`DELETE FROM ${t}`);
-    const at = rows.findIndex(r => r.kind === 'state.migrate');
-    if (at >= 0) {
-      replayEvents(db, rows.slice(0, at), defaultReducers);
-      const migration = listMigrations(SCHEMA_DIR).find(f => f.file === '002-rows.sql');
+    let from = 0;
+    for (const [at, r] of rows.entries()) {
+      if (r.kind !== 'state.migrate') continue;
+      const migration = listMigrations(SCHEMA_DIR).find(f => f.file === JSON.parse(r.body).file);
+      replayEvents(db, rows.slice(from, at), defaultReducers);
       db.exec(migration.sql);
-      db.exec("UPDATE meta SET value='2' WHERE key='schema_version'");
-      db.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(writerMinFor(2));
+      db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(migration.n));
+      db.prepare("UPDATE meta SET value=? WHERE key='writer_min_version'").run(writerMinFor(migration.n));
       applied.push(migration.file);
+      from = at;
     }
-    replayEvents(db, rows.slice(Math.max(0, at)), defaultReducers);
+    replayEvents(db, rows.slice(from), defaultReducers);
     db.exec('COMMIT');
     return applied;
   } catch (e) { rollback(db); throw wrap(e); }
