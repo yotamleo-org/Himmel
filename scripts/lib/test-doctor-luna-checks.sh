@@ -90,6 +90,11 @@ contains "7 a crontab look that fails without a word is not taken as nothing the
 installed
 printf '# bash /r/scripts/lib/job-status.sh write pipeline-harvest 0 ok\n' > "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
 contains "7 a commented-out status write is no status write" "$(doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest is installed but its runner writes no status"
+printf 'bash "/r/my checkout/scripts/lib/job-status.sh" write pipeline-harvest 0 ok\n' > "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
+lacks "7 a quoted script path is still a status write" "$(doctor C134)" "pipeline-harvest is installed but its runner writes no status"
+rm -f "$PIPELINE_BAT_DIR"/*.sh
+mkdir -p "$W/noawk" && printf '#!/bin/sh\nexit 2\n' > "$W/noawk/awk" && chmod +x "$W/noawk/awk"
+contains "7 a job list that cannot be searched is not read as nothing installed" "$(PATH="$W/noawk:$PATH" doctor C134)" "FAIL C134-luna-job-heartbeats: pipeline-harvest last succeeded 140h ago"
 rm -f "$PIPELINE_BAT_DIR"/*.sh "$HIMMEL_JOBS_DIR"/pipeline-*.json
 installed; runner pipeline-harvest
 TZ=UTC touch -t 202701150700 "$PIPELINE_BAT_DIR/pipeline-harvest.sh"
