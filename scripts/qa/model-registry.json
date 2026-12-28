@@ -234,19 +234,19 @@
         },
         {
           "path": "scripts/qa/models/CiLease.cfg",
-          "sha256": "74133cb4ac70596ac16e67f207bb4845fd52adf6cee129f4d6cc5d67afda195c"
+          "sha256": "2864af21fbd257cd663cab8d7fad3b98b27f5eb17f2ccd451c54d2d3b3a70e50"
         },
         {
           "path": "scripts/qa/models/CiLease-lapse.cfg",
-          "sha256": "4ac5804341d5f93da32b78b33801f6484f5b8db7e15e820156686495f07004e8"
+          "sha256": "4aa4e242c39711edd99cb0c1c7943fbd752113b5edce4a21230f0e7f025b3c19"
         },
         {
           "path": "scripts/qa/models/CiLease-nofence.cfg",
-          "sha256": "3abb644b7437df8ed8e29318abc7b1a623767d9cb19a16ca1d262ca70ad1b4c8"
+          "sha256": "fe79466879f4452ed7159e005544a0adf5eb2489dbed22e231852bb263b2062c"
         },
         {
           "path": "scripts/qa/models/CiLease-nativenoclaim.cfg",
-          "sha256": "4796e4901fff7bb891911333434785962ed91b51ac52f8266e28f7159d88fe6f"
+          "sha256": "6c1a7101d4755e5e83653f4df030918fff0884e6dd9fdbb3a48a9b5169e1ac7e"
         }
       ],
       "expect": "holds",
