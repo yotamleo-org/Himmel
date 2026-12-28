@@ -196,6 +196,17 @@ gate-edge	scripts/handover/merge-on-green.sh	"${_gh_view_cmd[@]}"	scripts/lib/gh
 gate-edge	scripts/handover/merge-on-green.sh	"${dd_cmd[@]}"	scripts/setup/dedupe-plugin-installs.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"${station[@]}"	scripts/handover/chief-kit/station-sync.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"${check[@]}"	scripts/handover/done-check.sh	variable or substitution in command position
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/git-clean.sh"	scripts/lib/git-clean.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/handover/done-check.sh	node "$jira_js"	scripts/jira/src/index.ts	unresolved word
+gate-edge	scripts/handover/done-check.sh	node "$root/scripts/qa/qa-model-replay.mjs"	scripts/qa/qa-model-replay.mjs	unresolved word
+gate-edge	scripts/handover/done-check.sh	bash "${BASH_SOURCE[0]}"	scripts/handover/done-check.sh	unresolved word
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/handover-path.sh	scripts/lib/handover-path.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/user-slug.sh	scripts/lib/user-slug.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/load-dotenv.sh	scripts/lib/load-dotenv.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-lib.mjs	"$@"	-	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bk_to	scripts/jira/src/index.ts	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bo_to_gh	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bo_to_ing	scripts/eval/bug-origin/bug-origin-report.py	variable or substitution in command position
