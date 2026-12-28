@@ -269,16 +269,24 @@ cat > "$T/m15.mjs" <<EOF
 import reporter from '$REPORTER';
 const files = process.argv[2] === 'odd' ? ['a%\r\nb.test.mjs'] : Array.from({ length: 2000 }, (_, i) => 'many/file-' + i + '.test.mjs');
 const events = files.map((file) => ({ type: 'test:enqueue', data: { file, name: file, nesting: 0 } }));
+process.stdout.write('');
 for await (const chunk of reporter(events)) process.stdout.write(chunk);
+process.on('exit', () => {
+  const { user, system } = process.cpuUsage();
+  process.stderr.write('cpu-ms ' + Math.round((user + system) / 1000) + '\\n');
+});
 EOF
 want='::error title=node-suite-reporter::a%25%0D%0Ab.test.mjs did not report the end of its run: it ran no node:test test, or its process ended early'
 rc=0; (cd "$REPO" && GITHUB_ACTIONS=true node "$T/m15.mjs" odd) > "$T/m15.out" 2> /dev/null || rc=$?
 if [ "$rc" = 1 ] && [ "$(cat "$T/m15.out")" = "$want" ]; then ok "M15: a percent sign and a line break in a file name stay inside the one annotation"
 else bad "M15: an odd file name: rc=$rc output: $(head -3 "$T/m15.out")"; fi
-(cd "$REPO" && GITHUB_ACTIONS=true node "$T/m15.mjs" many 2> /dev/null) | { sleep 2; cat; } > "$T/m16.out"
+(cd "$REPO" && GITHUB_ACTIONS=true node "$T/m15.mjs" many 2> "$T/m16.err") | { sleep 3; cat; } > "$T/m16.out"
 got=$(grep -c '^::error title=node-suite-reporter::many/file-[0-9]*\.test\.mjs did not report the end of its run: it ran no node:test test, or its process ended early$' "$T/m16.out")
 if [ "$got" = 2000 ]; then ok "M15: a slow reader of a full pipe still gets every annotation"
 else bad "M15: a slow reader got $got of 2000 annotations"; fi
+cpu=$(sed -n 's/^cpu-ms \([0-9]*\)$/\1/p' "$T/m16.err")
+if [ -n "$cpu" ] && [ "$cpu" -lt 1500 ]; then ok "M15: waiting for the slow reader takes little processor time"
+else bad "M15: waiting for the slow reader took [$cpu] ms of processor time"; fi
 
 m10_event() { printf '{"file":"%s","name":"t","nesting":0,"fail":%s,"kind":"test"}\n' "$REPO/pkg/dist/tests/$1" "$2"; }
 m10_good_map() { put "pkg/dist/tests/$1.test.js.map" "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../tests/$1.test.ts\"]}"; }

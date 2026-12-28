@@ -29,12 +29,14 @@ function commandData(text) {
 }
 
 function writeNow(text) {
+  const idle = new Int32Array(new SharedArrayBuffer(4));
   let left = Buffer.from(text);
   while (left.length > 0) {
     try {
       left = left.subarray(writeSync(1, left));
     } catch (error) {
       if (error.code !== 'EAGAIN') throw error;
+      Atomics.wait(idle, 0, 0, 10);
     }
   }
 }
