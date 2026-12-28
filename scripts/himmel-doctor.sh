@@ -56,6 +56,10 @@ check_c138_himmel_index_freshness() { luna_check_index_freshness; }
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/doctor-cgroup-checks.sh"
 check_c144_cgroup_thrash_and_semaphore() { cgroup_check_thrash_and_semaphore; }
+# shellcheck source=lib/doctor-history-checks.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/doctor-history-checks.sh"
+check_c149_history_copy_schedule() { history_check_copy_schedule; }
 # shellcheck source=lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh"
@@ -125,7 +129,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -410,6 +414,24 @@ EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
     fi
+    cadence_model_names "$uh"
+}
+
+cadence_model_names() {
+    local uh="$1" node_bin out
+    if ! node_bin="$(resolve_node 2>/dev/null)"; then
+        emit INFO C8-cadence "model names not checked: node not found"
+        return 0
+    fi
+    out="$("$node_bin" "$REPO_ROOT/scripts/models/named-models.cjs" \
+        "$uh/.himmel/state/lane-policy.json" "$uh/.claude" 2>/dev/null)" || out=""
+    case "$out" in
+        WARN$'\t'*) emit WARN C8-cadence "${out#*$'\t'}" \
+            "re-arm the timed job, or change the first judge at your own prompt; list the supported models: node scripts/lib/supported-models.cjs list" ;;
+        INFO$'\t'*) emit INFO C8-cadence "${out#*$'\t'}" ;;
+        OK$'\t'*) emit OK C8-cadence "${out#*$'\t'}" ;;
+        *) emit INFO C8-cadence "model names not checked: scripts/models/named-models.cjs failed" ;;
+    esac
 }
 
 install_answer() {
@@ -4567,12 +4589,13 @@ check_c79_plugin_cache_drift() {
     # shellcheck source=lib/plugin-cache-drift.sh
     # shellcheck disable=SC1090,SC1091
     . "$lib"
-    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0
+    local name src scope proj have path want tree out drift="" drifted="" behind="" n=0 compared
     while IFS=' ' read -r name src; do
         [ -n "$name" ] || continue
         tree="$REPO_ROOT/marketplace/$src"
         want="$(jq -r '.version // empty' "$tree/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
+        compared=$'\n'
         while IFS='|' read -r scope have path proj; do
             [ -n "$have" ] && [ -n "$path" ] && [ -d "$path" ] || continue
             if [ "$scope" = user ]; then
@@ -4585,6 +4608,8 @@ check_c79_plugin_cache_drift() {
                 continue
             fi
             n=$((n + 1))
+            case "$compared" in *$'\n'"$path"$'\n'*) continue ;; esac
+            compared="$compared$path"$'\n'
             if ! out="$(plugin_cache_drift "$tree" "$path")"; then
                 drifted="$drifted${drifted:+; }$name@himmel: cannot compare"
                 continue
@@ -4726,6 +4751,29 @@ check_c130_component_freshness() {
     if [ "$checked" -gt 0 ] && [ "$w0" = "$n_warn" ]; then
         emit OK C130-freshness "$checked installed component(s) are not older than their sources"
     fi
+    c130_station_heal "$state"
+}
+
+c130_station_heal() {
+    local heal since="" behind="" rest t on="himmelctl config set station.heal on"
+    heal="$(bash "$SELF_DIR/observability/station-state-pulse.sh" heal-setting 2>/dev/null)" || heal="the setting could not be asked"
+    case "$heal" in
+        on) return 0 ;;
+        off) ;;
+        *) emit WARN C130-station-heal "the station is not healed: $heal (setting station.heal)" "$on"; return 0 ;;
+    esac
+    since="$(cat "${PULSE_STATE_DIR:-${HOME:-}/.himmel/state}/station-heal-off-since" 2>/dev/null)" || since=""
+    case "$since" in
+        ''|*[!0-9]*) since=" (no pulse has skipped a heal since)" ;;
+        *) since=" since $(LC_ALL=C date -d "@$since" '+%d %b %H:%M' 2>/dev/null || LC_ALL=C date -r "$since" '+%d %b %H:%M' 2>/dev/null)" ;;
+    esac
+    rest="$(cat "$1" 2>/dev/null)" || rest=""
+    case "$rest" in
+        BEHIND:*) rest="${rest#BEHIND:}"
+            for t in ${rest//,/ }; do case "$t" in *_stale) ;; *) behind="${behind:+$behind, }$t" ;; esac; done
+            ;;
+    esac
+    emit INFO C130-station-heal "Healing the station is switched off$since (setting station.heal)${behind:+; it stays behind on: $behind}; switch it on: $on"
 }
 
 check_c80_status_drift() {
@@ -5311,6 +5359,36 @@ check_c105_memory_truth() {
     esac
 }
 
+check_c150_proofs_night() {
+    local id=C150-proofs-night gh_bin="${HIMMEL_DOCTOR_GH:-gh}" age hours fork to=""
+    if [ ! -f "$REPO_ROOT/.github/workflows/proofs-nightly.yml" ]; then
+        emit INFO "$id" "check not run: this checkout has no proofs-nightly workflow"
+        return 0
+    fi
+    command -v timeout >/dev/null 2>&1 && to="timeout 20"
+    if ! age="$(cd "$REPO_ROOT" && $to "$gh_bin" run list --workflow proofs-nightly.yml --branch main --status success --limit 1 --json updatedAt --jq '.[0].updatedAt // empty | (now - fromdate) | floor' 2>/dev/null)"; then
+        emit INFO "$id" "not checked: gh could not list the proofs-nightly runs" "gh auth status"
+        return 0
+    fi
+    case "$age" in
+        ''|*[!0-9]*)
+            if ! fork="$(cd "$REPO_ROOT" && $to "$gh_bin" repo view --json isFork --jq .isFork 2>/dev/null)"; then
+                emit INFO "$id" "could not determine whether this repository is a fork"
+            elif [ "$fork" = true ]; then
+                emit INFO "$id" "the nightly run of the old proofs has not run in this fork"
+            else
+                emit WARN "$id" "the nightly run of the old proofs has never succeeded on main" "gh workflow run proofs-nightly.yml, then read its list"
+            fi ;;
+        *)
+            hours=$((10#$age / 3600))
+            if [ "$age" -gt 108000 ]; then
+                emit WARN "$id" "the nightly run of the old proofs last succeeded $hours hours ago" "gh run list --workflow proofs-nightly.yml; then: gh workflow run proofs-nightly.yml"
+            else
+                emit OK "$id" "the nightly run of the old proofs succeeded $hours hours ago"
+            fi ;;
+    esac
+}
+
 check_c139_memory_structure() {
     local script="$SELF_DIR/memory/audit-memory-capture.sh" out rc kinds="" spec n why fix skipped
     if [ ! -f "$script" ]; then
@@ -5627,8 +5705,14 @@ check_c118_sudo_chat() {
     n=$(printf '%s\n' "$out" | sed -n 's/^result=members .*count=\([0-9][0-9]*\)$/\1/p' | head -n 1)
     if [ -z "$n" ]; then
         emit WARN C118-sudo-chat "the sudo chat's member count could not be read (${out:-no answer from the helper})" "re-install afk-sudo as root so the helper has notice-chat-members: sudo bash scripts/lib/afk-sudo/install.sh $(id -un)"
+    elif [ "$n" -eq 3 ] && [[ $out != *$'\n'* ]] && [[ $out == "result=members chat="*" operator=yes sudo_bot=yes bridge_bot=yes count=3" ]]; then
+        emit OK C118-sudo-chat "the sudo chat has 3 members (you, the sudo bot and the bridge bot)"
+    elif [ "$n" -le 2 ] && [[ $out == *" operator="* && $out != *" operator=yes "* ]]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members and Telegram does not confirm you as one of them, so who can read a nonce there is not known" "open the sudo asks group with your own account and remove everyone but yourself, the sudo bot and this station's bridge bot. If you are in it, make the sudo bot an administrator of the group, so Telegram answers for the other members"
+    elif [ "$n" -eq 2 ] && [[ $out == *" sudo_bot="* && $out != *" sudo_bot=yes "* ]]; then
+        emit FAIL C118-sudo-chat "the sudo chat $chat has 2 members and Telegram does not confirm the sudo bot as one of them" "open the sudo asks group with your own account, remove everyone but yourself, the sudo bot and this station's bridge bot, and add the sudo bot if it is missing"
     elif [ "$n" -gt 2 ]; then
-        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members: anyone there but you and the sudo bot can read a nonce" "remove every other member from the sudo asks group, the luna bot included"
+        emit FAIL C118-sudo-chat "the sudo chat $chat has $n members, not confirmed as only you, the sudo bot and this station's bridge bot: anyone else there can read a nonce" "remove every other member from the sudo asks group. For the bridge bot to stay, set bridge_bot_id in $cfg to its numeric id and re-install afk-sudo: sudo bash scripts/lib/afk-sudo/install.sh $(id -un). If this still fails, make the sudo bot an administrator of the group, so Telegram answers for the other members"
     else
         emit OK C118-sudo-chat "the sudo chat has $n members (you and the sudo bot)"
     fi
@@ -5859,7 +5943,120 @@ EOF
     emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"
 }
 
+_c123_rules_scan() (
+    local lib="$REPO_ROOT/scripts/lib" tpl="$REPO_ROOT/docs/setup/user-scope-claude-md-template.md" f ledger rc=0 file out state
+    local default_texts="add4c97c3709ed9f7f8d87b5c7cfd7c98a54c0b2f2259e1c602463d5eeb41619 df2b2294f5f52bdaf322b57e495b338d7e0349d29779824c976498c42d5f5b45"
+    command -v jq >/dev/null 2>&1 || { printf 'jq'; exit 1; }
+    for f in "$lib/canon-path.sh" "$lib/provenance.sh" "$lib/user-claude-md.sh" "$lib/unwire-user-claude-md.sh" "$REPO_ROOT/scripts/t3/harness-setup.sh" "$tpl"; do
+        [ -f "$f" ] || { printf '%s' "${f#"$REPO_ROOT/"}"; exit 1; }
+    done
+    # shellcheck source=scripts/lib/provenance.sh
+    . "$lib/provenance.sh" || { printf 'scripts/lib/provenance.sh'; exit 1; }
+    # shellcheck source=scripts/lib/user-claude-md.sh
+    . "$lib/user-claude-md.sh" || { printf 'scripts/lib/user-claude-md.sh'; exit 1; }
+    # shellcheck source=scripts/t3/harness-setup.sh
+    . "$REPO_ROOT/scripts/t3/harness-setup.sh" || { printf 'scripts/t3/harness-setup.sh'; exit 1; }
+    ledger="$(prov_ledger_path)" || ledger=""
+    if [ -z "$ledger" ]; then
+        printf 'choice\tunread\n'
+    elif [ ! -e "$ledger" ]; then
+        printf 'choice\tnone\n'
+    elif [ ! -f "$ledger" ] || [ ! -r "$ledger" ]; then
+        printf 'choice\tunread\n'
+    else
+        jq -R -s -e --arg defaults "$default_texts" '
+            [split("\n")[] | fromjson? | objects] as $rows
+            | if ($rows | length) == 0 then error("no rows") else . end
+            | ([$rows | to_entries[] | select(.value.op == "uninstall-begin") | .key] | max // -1) as $cut
+            | any($rows[$cut + 1:][]; .op == "insert" and .kind == "block" and .unit == "himmel-working-principles"
+                and ((.post.sha // "") as $sha | $sha != "" and ($defaults | contains($sha) | not)))
+        ' "$ledger" >/dev/null 2>&1 || rc=$?
+        case "$rc" in
+            0) printf 'choice\tchosen\n' ;;
+            1) printf 'choice\tnone\n' ;;
+            *) printf 'choice\tunread\n' ;;
+        esac
+    fi
+    export DRY_RUN=1
+    for file in .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md; do
+        rc=0
+        case "$file" in
+            .gemini/*) out="$(wire_user_gemini_md "$tpl" 2>&1)" || rc=$? ;;
+            *)
+                f="${file%%/*}"
+                harness_setup "${f#.}" || continue
+                out="$(wire_user_claude_md "$tpl" "$HOME/$file" 2>&1)" || rc=$? ;;
+        esac
+        [ "$rc" -eq 0 ] || out="unread"
+        case "$out" in
+            "") continue ;;
+            unread) state=unread ;;
+            "DRY: "*) state=lacks ;;
+            *"block already present"*) state=has ;;
+            *"kept the existing block"*) state=changed ;;
+            *"stated by hand"*) state=hand ;;
+            *"regular file"*) state=linked ;;
+            *"kept read-only"*) state=locked ;;
+            *"block already exists in"*) state=elsewhere ;;
+            *) state=unclear ;;
+        esac
+        printf '%s\t%s\n' "$state" "$file"
+    done
+)
+
+_c123_rules() {
+    local scan state file choice="" lacks="" has="" note="" unsure="" add="" tpl="docs/setup/user-scope-claude-md-template.md"
+    if ! scan="$(_c123_rules_scan 2>/dev/null)"; then
+        emit INFO C123-harness-sources "rules: not checked, because ${scan:-a part of this check} is missing or could not be loaded"
+        return 0
+    fi
+    while IFS=$'\t' read -r state file; do
+        [ "$state" = choice ] || file='~'"/$file"
+        case "$state" in
+            choice) choice="$file" ;;
+            lacks)
+                lacks="${lacks:+$lacks, }$file"
+                case "$file" in
+                    *GEMINI.md) add="$add && wire_user_gemini_md $tpl" ;;
+                    *) add="$add && wire_user_claude_md $tpl $file" ;;
+                esac ;;
+            has) has="${has:+$has, }$file" ;;
+            changed) has="${has:+$has, }$file"; note="${note:+$note; }the block in $file differs from the current text and is kept" ;;
+            hand) unsure=1; note="${note:+$note; }$file states the principles by hand" ;;
+            linked) unsure=1; note="${note:+$note; }$file is a link, sits in a linked folder or is not a regular file" ;;
+            locked) unsure=1; note="${note:+$note; }$file is read-only and has no block" ;;
+            elsewhere) note="${note:+$note; }the block is in ~/.gemini/AGENTS.md instead of $file" ;;
+            unread) unsure=1; note="${note:+$note; }$file could not be read" ;;
+            *) unsure=1; note="${note:+$note; }the block markers in $file are unclear" ;;
+        esac
+    done <<EOF
+$scan
+EOF
+    if [ -n "$lacks" ] && [ "$choice" = chosen ]; then
+        emit WARN C123-harness-sources "rules: the working-principles block was chosen on this computer but is missing from $lacks" \
+            "cd $(printf %q "$REPO_ROOT") && DRY_RUN=0 bash -c '. scripts/lib/provenance.sh && . scripts/lib/user-claude-md.sh$add'   # adds only the block"
+    elif [ -n "$lacks" ] && [ "$choice" = unread ]; then
+        note="the install record could not be read, so it is unknown whether the block missing from $lacks was chosen${note:+; $note}"
+    elif [ -n "$lacks" ]; then
+        note="no install record says that the optional working-principles block was chosen; ${has:+it is in $has and }not in $lacks${note:+; $note}"
+    elif [ -n "$has" ] && [ -n "$unsure" ]; then
+        note="the working-principles block is in $has; $note"
+    elif [ -n "$has" ]; then
+        emit OK C123-harness-sources "rules: no set-up home lacks the working-principles block; it is in $has"
+    elif [ -z "$note" ]; then
+        note="no harness home is set up"
+    fi
+    [ -z "$note" ] || emit INFO C123-harness-sources "rules: $note"
+}
+
 check_c123_harness_sources() {
+    _c123_rules
+    local facts remedy_facts="Review the station facts and run bash scripts/station-facts.sh --install"
+    if [ -f "$REPO_ROOT/scripts/lib/station-facts-block.sh" ]; then
+        facts=$(bash "$REPO_ROOT/scripts/lib/station-facts-block.sh" --doctor 2>&1) ||
+            remedy_facts="Repair the reported file first. Compare any edited block with its last known good copy."
+        [ -z "$facts" ] || emit WARN C123-harness-sources "$facts" "$remedy_facts"
+    fi
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
     local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
     if [ ! -f "$prog" ]; then
@@ -5999,6 +6196,62 @@ check_c148_codex_hook_trust() {
     [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
 }
 
+check_c151_codex_qmd_signin() {
+    local id=C151-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" keys have script file fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
+    # shellcheck source=scripts/lib/codex-qmd-signin.sh
+    . "$SELF_DIR/lib/codex-qmd-signin.sh"
+    keys="$(codex_qmd_keys "$cfg")"
+    grep -qx url <<< "$keys" || { emit INFO "$id" "no qmd server entry in $cfg -- nothing to sign in to"; return 0; }
+    have="$(codex_qmd_helper "$cfg")"
+    if grep -qx bearer_token_env_var <<< "$keys"; then
+        emit WARN "$id" "Codex can sign in to the qmd server only if the variable named in its entry reaches it, and a T3 Code started from the desktop does not pass it on" "$fix"
+    elif [ -z "$have" ]; then
+        if grep -qE '^((env_)?http_headers($|\.)|http_headers_helper$)' <<< "$keys"; then
+            emit INFO "$id" "the qmd entry in $cfg signs in its own way -- not checked"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: its entry in $cfg sends no sign-in" "$fix"
+        fi
+    else
+        script="${have%%$'\n'*}"
+        file="${have#"$script"}"; file="${file#$'\n'}"
+        [ -n "$file" ] || file="$(codex_qmd_token_file_default)"
+        if [ ! -f "$script" ]; then
+            emit WARN "$id" "Codex cannot sign in to the qmd server: the headers script in its entry is gone ($script)" "$fix"
+        elif codex_qmd_can_sign "$script" "$file"; then
+            emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: no sign-in from $script with $file (token missing, its mode is not 600, or the script fails)" \
+                "start a Claude Code session with the qmd plugin once, so that the qmd server writes the token file"
+        fi
+    fi
+}
+
+check_c152_tmp_reap_cadence() {
+    local id=C152-tmp-reap script="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0 dead fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/tmp-reap-cadence.sh") arm"
+    [ -f "$script" ] || { emit OK C152-tmp-reap "scripts/luna/tmp-reap-cadence.sh not found (skipped)"; return; }
+    command -v "${TMP_REAP_CADENCE_CRONTAB:-crontab}" >/dev/null 2>&1 \
+        || { emit INFO C152-tmp-reap "no crontab program -- the hourly temp clean-up is not checked"; return; }
+    out="$(bash "$script" status 2>/dev/null)" || rc=$?
+    case "$rc:$out" in
+        "0:paused"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is commented out in the crontab, so it does not run (himmel-update leaves it that way)" "${fix% arm} disarm && $fix" ;;
+        "0:not armed"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is not in the crontab (if you disarmed it on purpose, the next full himmel-update arms it again)" "$fix" ;;
+        0:ARMED*)
+            dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
+            if [ -n "$dead" ]; then
+                emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+            elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
+                emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
+            else
+                emit OK C152-tmp-reap "the hourly clean-up of the temp folder is in the crontab"
+            fi ;;
+        *) emit INFO "$id" "not checked: tmp-reap-cadence.sh status could not read the crontab (exit $rc)" "bash scripts/luna/tmp-reap-cadence.sh status" ;;
+    esac
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6126,6 +6379,10 @@ run_check C144 check_c144_cgroup_thrash_and_semaphore
 run_check C146 check_c146_cronie_compat
 run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
+run_check C149 check_c149_history_copy_schedule
+run_check C150 check_c150_proofs_night
+run_check C151 check_c151_codex_qmd_signin
+run_check C152 check_c152_tmp_reap_cadence
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

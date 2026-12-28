@@ -90,8 +90,8 @@ capture note and flag for triage — never guess a clinical route.
 Answer a health follow-up **grounded in the vault**.
 
 1. Retrieve: `Grep`/`Read` across the vault; use `qmd` (the vault's own collection)
-   and the localhost `obsidian-vault` MCP **when available** (both are allowlisted
-   by the egress floor) — but they are optional; file reads are the substrate.
+   **when available** (it is allowlisted by the egress floor) — but it is optional;
+   file reads are the substrate.
    Good entry points: `STATUS.md` / `_STATUS.md`, `_skin-photo-archive.md`,
    `_derm-visit-prep-*`, `30-Entities/condition-*`, `10-Labs/panel-*`.
 2. Answer **grounded** — cite the vault file path(s) the answer rests on.

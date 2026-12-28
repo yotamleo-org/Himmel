@@ -127,7 +127,7 @@ FACTS = [
      ["the usage check says the budget is spent", "A stale or unknown bank reading does not stop the launch", "(opus, fable)"],
      ["does not say PROCEED", "The chief waits for your ruling", "SKIPPED-BANK"]),
     ("an unreadable reviewer holds only in an armed clone", "scripts/lib/review-merge-gate.sh",
-     ["- failing open\" >&2; }", "armed clone an unreadable CR ledger holds every hard or required critic"],
+     ["- failing open\" >&2; }", "this clone is armed, so a reviewer that cannot be read holds"],
      ["where an unreadable review ledger holds every required reviewer and a failed CodeRabbit read holds a required CodeRabbit review"],
      ["but a required reviewer it cannot read holds the merge", "does a required reviewer it cannot read hold the merge"]),
     ("three full review rounds, then one delta round", "scripts/cr/review-round.sh",

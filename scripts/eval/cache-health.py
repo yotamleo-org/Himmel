@@ -6,7 +6,7 @@ metrics JSON plus a rolling history under <state-dir>, and notifies only on a
 real threshold crossing.
 
 <state-dir>/cache.json keeps each transcript's parsed numbers, keyed on its
-device, inode, size and mtime, so only new or changed files are read. It holds
+inode, size and mtime, so only new or changed files are read. It holds
 the files of the current window only, and is discarded whole when this script
 changes. A missing or unreadable cache means a full read, and a malformed entry
 means a read of that file. report and --dry-run read it, never write.
@@ -143,22 +143,23 @@ def cached(row, stamp):
 
     def num(v):
         return (type(v) is int and 0 <= v < 10**18) or (type(v) is float and math.isfinite(v) and 0 <= v < 1e18)
-    if not (isinstance(row, list) and len(row) == 8 and row[:4] == stamp):
+    if not (isinstance(row, list) and len(row) == 7 and row[:3] == stamp):
         return None
-    title, role, turns, comps = row[4:]
+    title, role, turns, comps = row[3:]
     ok = ((title is None or (isinstance(title, str) and "\x00" not in title)) and role in ROLES
           and isinstance(turns, list) and isinstance(comps, list)
           and all(map(when, comps))
           and all(isinstance(t, list) and len(t) == 5 and when(t[0]) and all(map(num, t[1:]))
                   for t in turns))
-    return row[4:] if ok else None
+    return row[3:] if ok else None
 
 
 def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
     r0 = now - recent_h * 3600
     b0 = r0 - baseline_d * 86400
     def walk_err(e):
-        raise e
+        if not isinstance(e, FileNotFoundError) or e.filename == root:
+            raise e
     files = []
     for dp, _, fns in os.walk(root, onerror=walk_err):
         for fn in fns:
@@ -169,7 +170,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
                 except FileNotFoundError:
                     continue
                 if st.st_mtime >= b0:
-                    files.append((p, [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]))
+                    files.append((p, [st.st_ino, st.st_size, st.st_mtime_ns]))
     rec = defaultdict(list)
     base = defaultdict(list)
     sess_n = defaultdict(set)
@@ -184,7 +185,7 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
             if not parsed:
                 continue
             read_n += 1
-            read_bytes += stamp[2]
+            read_bytes += stamp[1]
         rows[p] = stamp + list(parsed)
         title, role, turns, comps = parsed
         mine = [t for t in turns if t[0] and t[0] >= r0]

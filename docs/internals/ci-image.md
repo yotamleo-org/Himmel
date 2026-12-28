@@ -55,7 +55,8 @@ sha256), pre-commit 4.7.0, shellcheck-py 0.11.0.1 first on PATH. A `runner` user
 
 ## How ci.yml uses it
 
-Seven Linux jobs run in the image: `ci-quick`, `lint`, `lanes-and-trust-suites`,
+Nine Linux jobs run in the image: `ci-quick`, `lint`, `lanes-and-trust-suites`,
+`hook-lib-suites`, `observability-and-himmelctl-suites`,
 `bun-suites`, `security-scan`, `shell-unit-shard` and `guard-corpus-full`. Each has a
 block-form `container:` whose image is
 

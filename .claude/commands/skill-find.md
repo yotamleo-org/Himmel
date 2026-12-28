@@ -1,5 +1,5 @@
 ---
-description: Find the right skill or agent.
+description: Find the right skill or agent. Use when unsure which skill or agent fits a task.
 argument-hint: <intent text> [--namespace <plugin>] [--limit N]
 ---
 

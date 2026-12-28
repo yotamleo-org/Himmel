@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { homeGrants, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
+import { homeGrants, keptFleet, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
 
 const G = 1024 ** 3;
 const M = 1024 ** 2;
@@ -232,6 +232,81 @@ describe("cgroup warden", () => {
     });
   }
 
+  const asking = (b: ReturnType<typeof box>, answer: () => unknown = () => FLEET) => {
+    const t = { now: 0, asked: 0 };
+    const fleet = keptFleet(async () => { t.asked++; return answer(); }, join(b.dir, "cg"), () => t.now);
+    const at = async (now: number) => {
+      t.now = now;
+      await tick({ ...b.o, fleet });
+      return t.asked;
+    };
+    return { at };
+  };
+  const scopes = (...units: string[]) => ({ homes: { aa: units } });
+
+  test("14316: an hour of five-second checks asks for a stable fleet sixty times", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-c1.scope")));
+    let asks = 0;
+    for (let ms = 0; ms < 3_600_000; ms += 5_000) asks = await at(ms);
+    expect(asks).toBe(60);
+  });
+
+  test("the fleet answer is kept for a minute at most while every scope is known", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-c1.scope")));
+    expect([await at(0), await at(5_000), await at(55_000), await at(60_000), await at(65_000)]).toEqual([1, 1, 1, 2, 2]);
+  });
+
+  for (const [name, answer] of [["a failed answer", null], ["an empty answer", { t3Tree: { nodes: [] }, t3Threads: [] }]] as const) {
+    test(`${name} is never kept`, async () => {
+      const { at } = asking(box(scopes("t3code-claude-b1.scope")), () => answer);
+      expect([await at(0), await at(5_000), await at(10_000)]).toEqual([1, 2, 3]);
+    });
+  }
+
+  test("a new heavy process in a new scope is asked about, classed and capped on the first pass that sees it", async () => {
+    const b = box(scopes("t3code-claude-c1.scope"));
+    let answer: unknown = { ...FLEET, t3Threads: FLEET.t3Threads.filter((t: { pids: number[] }) => !t.pids.includes(1301)) };
+    const { at } = asking(b, () => answer);
+    await at(0);
+    const dir = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice", "t3code-claude-b1.scope");
+    mkdirSync(dir);
+    for (const [f, v] of [["memory.current", G], ["memory.swap.current", 0], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(dir, f), `${v}\n`);
+    writeFileSync(join(dir, "cgroup.procs"), "1301\n1302\n");
+    b.o.systemctl = (args) => { b.calls.push(args); return true; };
+    b.calls.length = 0;
+    answer = FLEET;
+    expect(await at(5_000)).toBe(2);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual(WORKER);
+  });
+
+  test("a scope the answer does not know is asked about every pass while it is new, then once a minute", async () => {
+    const { at } = asking(box(scopes("t3code-claude-b1.scope", "t3code-claude-none.scope")));
+    expect([await at(0), await at(5_000), await at(30_000), await at(35_000), await at(40_000), await at(95_000)]).toEqual([1, 2, 3, 3, 3, 4]);
+  });
+
+  test("a process the kept answer knows as shared, moved into a worker's scope, lifts the cap without a new ask", async () => {
+    const b = box(scopes("t3code-claude-b1.scope", "t3code-codex-sh.scope"));
+    const { at } = asking(b);
+    await at(0);
+    const agents = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+    writeFileSync(join(agents, "t3code-claude-b1.scope", "cgroup.procs"), "1301\n1302\n1801\n");
+    b.calls.length = 0;
+    expect(await at(5_000)).toBe(1);
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryMax).toBe("infinity");
+  });
+
+  test("a new process in a scope that can hold several threads is asked about at once, in any other known scope it is not", async () => {
+    const b = box(scopes("t3code-claude-b1.scope", "t3code-codex-sh.scope"));
+    const t3Threads = [{ threadId: "fx-builder", pids: [1301, 1302] }, { threadId: "fx-shared-a", pids: [1801, 1802] }];
+    const { at } = asking(b, () => ({ t3Tree: FLEET.t3Tree, t3Threads }));
+    const agents = join(b.dir, "cg", "app.slice", "app-t3code.slice", "app-t3code-agents.slice", "app-t3code-agents-aa.slice");
+    await at(0);
+    writeFileSync(join(agents, "t3code-claude-b1.scope", "cgroup.procs"), "1301\n1302\n1303\n");
+    expect(await at(5_000)).toBe(1);
+    writeFileSync(join(agents, "t3code-codex-sh.scope", "cgroup.procs"), "1801\n1802\n1803\n");
+    expect(await at(10_000)).toBe(2);
+  });
+
   test("an absent registry is an empty one", async () => {
     const b = box({ chiefs: null });
     await tick(b.o);
@@ -278,6 +353,43 @@ describe("cgroup warden", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ unit: "t3code-claude-b1.scope", source: "journal", class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1", ts: "2026-12-14T10:00:00.000Z" });
   });
+
+  for (const [name, answer] of [["slow", async () => FLEET], ["failed", async () => null]] as const) {
+    test(`a kill shortly before the start is recorded once, also after a ${name} Fleet answer and a journal that failed first`, async () => {
+      const b = box();
+      const realNow = Date.now;
+      let wall = Date.parse("2026-12-24T10:00:00Z"), journalUp = false;
+      const kill = { unit: "t3code-claude-b1.scope", ts: wall - 8_000 };
+      const o: Options = {
+        ...b.o, state: {},
+        fleet: async () => { wall += 4_000; return answer(); },
+        journal: (since) => (journalUp ? [kill].filter((e) => e.ts >= since) : null),
+      };
+      try {
+        Date.now = () => wall;
+        await tick(o);
+        journalUp = true;
+        for (let i = 0; i < 3; i++) { wall += 5_000; await tick(o); }
+      } finally {
+        Date.now = realNow;
+      }
+      expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:52.000Z"]);
+    });
+
+    test(`a kill shortly before the start is recorded in the first pass, also after a ${name} Fleet answer`, async () => {
+      const b = box();
+      const realNow = Date.now;
+      let wall = Date.parse("2026-12-24T10:00:00Z");
+      const kill = { unit: "t3code-claude-b1.scope", ts: wall - 8_000 };
+      try {
+        Date.now = () => wall;
+        await tick({ ...b.o, state: {}, fleet: async () => { wall += 4_000; return answer(); }, journal: (since) => [kill].filter((e) => e.ts >= since) });
+      } finally {
+        Date.now = realNow;
+      }
+      expect(b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom").map((r) => r.ts)).toEqual(["2026-12-24T09:59:52.000Z"]);
+    });
+  }
 
   test("a capped worker scope that becomes shared is uncapped, one whose threads are not seen keeps its caps", async () => {
     const b = box();
