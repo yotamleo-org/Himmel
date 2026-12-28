@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: the pstack README section on setup-statechart.sh --check names every item that --check reports (java, jar, env, pele) and plugin.json matches docs/tooling-catalog.md.
-# mutate: marketplace/plugins/pstack/.claude-plugin/plugin.json::"version": "0.2.3"
+# mutate: marketplace/plugins/pstack/.claude-plugin/plugin.json::"version": "0.2.4"
 # not-shown: real Java, TLC jar and Pele installations (a stub java binary stands in so setup-statechart.sh --check emits its java line), and any host other than Linux (https://github.com/yotamleo-org/Himmel)
 set -u
 

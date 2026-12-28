@@ -323,7 +323,7 @@
     },
     "skills/statechart/scripts/test/cli.test.ts": {
       "upstream": "7201a0eece44078a27f85880e2118c69bbfa072fbb9770af1db64442f03970a7",
-      "vendored": "cd79fc14af91b6884b2c380ac2b29f506cd7ff89987faff96636c163a515c99c",
+      "vendored": "1f0dcbc80300d95193fbc532fd73d5efbb888cfb75e0abf41ac0e4eb89206ae1",
       "upstreamExecutable": false,
       "executable": false
     },
