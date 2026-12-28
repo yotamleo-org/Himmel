@@ -843,6 +843,23 @@ assert r["counts"]["ambiguous"] == 1 and r["critical_defect_recall"] is None, r
 r = report([dict(s, calibration_status="uncalibrated", action="keep_blocking"),
             dict(s, ts="02", predicted_action="unscored", action="keep_unscored")], [f])
 assert r["actions_by_prediction"]["unscored"]["action"] == {"keep_unscored": 1}, r
+for duplicate in (dict(f, verdict="disproved"), dict(f, severity="crit")):
+    for rows in ([f, duplicate], [duplicate, f]):
+        r = report([s], rows)
+        assert r["counts"]["ambiguous"] == 1 and r["counts"]["joined"] == 0, r
+r = report([dict(s, predicted_action="demote"), dict(s, finding_id="two", severity="crit")],
+           [crit, dict(f, file="y"), dict(crit, finding_id="two"), dict(a, set={"severity":"sug"})])
+assert r["critical_defect_recall"] is None and r["suggestions"]["severity_unknown"] == 1, r
+short = dict(later, target_head=A[:12])
+r = report([s], [f, short])
+assert r["counts"]["fp"] == 1, r
+r = report([s], [f, dict(f, head=B), short])
+assert r["counts"]["ambiguous"] == 1 and r["counts"]["joined"] == 0, r
+r = report([s, dict(s, action="keep", annotation="none")], [f, f])
+assert r["counts"]["tp"] == 1 and r["actions_by_prediction"]["keep"] == {
+    "action":{"keep":1}, "annotation":{"none":1}}, r
+r = report([dict(s, calibration_status="uncalibrated")], [f, dict(f, verdict="disproved")])
+assert r["counts"]["excluded_uncalibrated"] == 1 and r["counts"]["ambiguous"] == 0, r
 c = report([], [])["counts"]
 assert all(c[k] == 0 for k in ("input_rows", "shadow_rows", "excluded_unkeyed", "superseded_rows",
            "excluded_unscored", "excluded_uncalibrated", "unmatched_in_ledger", "unresolved_verdict",

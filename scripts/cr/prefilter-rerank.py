@@ -484,34 +484,52 @@ def _amend_key(branch, head, r):
     )
 
 
+def _head_matches(head, heads):
+    if not re.fullmatch(r"[a-f0-9]{7,39}", head):
+        return [head]
+    start = bisect.bisect_left(heads, head)
+    end = bisect.bisect_right(heads, head.ljust(40, "f"))
+    return heads[start:end] or [head]
+
+
 def load_ledger_verdicts(ledger_path):
     rows = _read_jsonl(ledger_path)
-    amends = collections.defaultdict(list)
-    instances = collections.defaultdict(dict)
+    instances = collections.defaultdict(set)
     for r in rows:
-        if r.get("kind") == "amend" and isinstance(r.get("set"), dict):
-            key = _amend_key("", r.get("target_head") or r.get("head"), r)
-            amends[key].append(r)
-        elif r.get("kind") == "finding":
+        if r.get("kind") == "finding":
             key = _amend_key(r.get("branch"), r.get("head"), r)
             identity = (r.get("file"), r.get("line"), r.get("fingerprint"), r.get("model"))
-            instances[key][identity] = r
+            instances[key].add((identity, r.get("verdict") or "", _severity(r.get("severity"))))
+
+    heads = sorted({key[1] for key in instances if re.fullmatch(r"[a-f0-9]{40}", key[1])})
+    amends = collections.defaultdict(list)
+    for r in rows:
+        if r.get("kind") == "amend" and isinstance(r.get("set"), dict):
+            matches = _head_matches(_head_key(r.get("target_head") or r.get("head")), heads)
+            for head in matches:
+                amends[_amend_key("", head, r)].append((r, len(matches) > 1))
 
     outcomes = collections.defaultdict(set)
     ambiguous = set()
     for (branch, head, fid, artifact, perspective), findings in instances.items():
         key = (head, fid)
         changes = {}
-        for amend in sorted(amends.get(("", head, fid, artifact, perspective), ()),
-                            key=lambda r: str(r.get("ts") or "")):
-            if not amend.get("branch") or amend["branch"] == branch:
+        candidates = amends.get(("", head, fid, artifact, perspective), ())
+        for amend, uncertain in sorted(candidates, key=lambda pair: str(pair[0].get("ts") or "")):
+            if amend.get("branch") and amend["branch"] != branch:
+                continue
+            if uncertain or len(findings) > 1:
+                ambiguous.add(key)
+                for _, verdict, severity in findings:
+                    outcomes[key].add((verdict, severity))
+                    if "severity" in amend["set"]:
+                        outcomes[key].add((verdict, _severity(amend["set"]["severity"])))
+            else:
                 changes.update(amend["set"])
-        if len(findings) > 1 and changes:
-            ambiguous.add(key)
-        for row in findings.values():
-            verdict = changes.get("verdict", row.get("verdict")) or ""
-            severity = _severity(changes.get("severity", row.get("severity")))
-            outcomes[key].add((verdict, severity))
+        for _, verdict, severity in findings:
+            if "severity" in changes:
+                severity = _severity(changes["severity"])
+            outcomes[key].add((changes.get("verdict", verdict) or "", severity))
 
     found = {}
     for key, values in outcomes.items():
@@ -520,18 +538,7 @@ def load_ledger_verdicts(ledger_path):
             "ambiguous": key in ambiguous or len(values) > 1,
             "severities": {sev for _, sev in values if sev},
         }
-    return found
-
-
-def _resolve_head(head, heads):
-    if not re.fullmatch(r"[a-f0-9]{7,39}", head):
-        return head, False
-    i = bisect.bisect_left(heads, head)
-    if i == len(heads) or not heads[i].startswith(head):
-        return head, False
-    if i + 1 < len(heads) and heads[i + 1].startswith(head):
-        return head, True
-    return heads[i], False
+    return found, heads
 
 
 def _ratio(num, den, scale=1.0, digits=4):
@@ -543,7 +550,9 @@ def _usable(r):
 
 
 def _agreed_value(rows, field):
-    values = {r.get(field) or "unknown" for r in rows}
+    values = {r[field] for r in rows if r.get(field)}
+    if not values:
+        return "unknown"
     return values.pop() if len(values) == 1 else "ambiguous"
 
 
@@ -571,9 +580,8 @@ def _suggestion_report(table, not_suggestion, severity_unknown):
 
 
 def eval_shadow(shadow_path, ledger_path):
-    verdicts = load_ledger_verdicts(ledger_path)
+    verdicts, heads = load_ledger_verdicts(ledger_path)
     groups = collections.defaultdict(list)
-    heads = sorted({head for head, _ in verdicts if len(head) == 40})
     ambiguous_heads = set()
     c = collections.Counter(input_rows=0, excluded_unkeyed=0, superseded_rows=0, shadow_rows=0,
                             excluded_uncalibrated=0, excluded_unscored=0, unmatched_in_ledger=0,
@@ -583,8 +591,11 @@ def eval_shadow(shadow_path, ledger_path):
         if not _head_key(r.get("head")) or r.get("finding_id") is None:
             c["excluded_unkeyed"] += 1
             continue
-        head, ambiguous = _resolve_head(_head_key(r.get("head")), heads)
-        if ambiguous:
+        head = _head_key(r.get("head"))
+        matches = _head_matches(head, heads)
+        if len(matches) == 1:
+            head = matches[0]
+        else:
             ambiguous_heads.add(head)
         groups[(head, r.get("finding_id"))].append(r)
     table = collections.defaultdict(collections.Counter)
