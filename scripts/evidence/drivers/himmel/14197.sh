@@ -130,7 +130,7 @@ grep -Fq "the change touches $hop" <<< "$out" || { tail -n 5 <<< "$out"; fail to
 git -C "$repo" checkout -q -B topic origin/main || fail setup-live-branch
 { echo 'exit 0 # changed' >> "$repo/$subject" && git -C "$repo" commit -qam "fix: live subject" && head=$(git -C "$repo" rev-parse HEAD); } || fail setup-live-change
 printf 'sample\n\nRuled skip: %s\n' "$live" > "$case_dir/body"
-SY_OPTION=--tests-by-github SY_SKIP=$live sy_sign live GO "$head" topic - || fail live-go-with-the-line-not-written
+SY_OPTION=--tests-by-github SY_SKIP=$live sy_sign live GO "$head" topic - 2> "$case_dir/live-writer" || fail live-go-with-the-line-not-written
 ask
 echo "the opt-in live Jira test, a GO with the line and a line in the text: exit $rc, certificate $given"
 [ "$rc:$given" = 0:yes ] || { tail -n 5 <<< "$out"; fail live-test-skip-not-certified; }
