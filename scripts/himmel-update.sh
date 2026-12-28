@@ -3143,8 +3143,8 @@ _record_installed_plugins() {
                 --field 'cli_scope="user"' --field "preexisted=$pre" --field "marketplace=$(jq -nc --arg v "$mp_name" '$v')" \
                 --field 'project_path=""' --writer himmel-update.sh ${ids[@]+"${ids[@]}"} || bad=1
         done
-        prov_end ok && exit "$bad"
-    ) || echo "    warn: could not record the new plugins for uninstall; it will leave them installed." >&2
+        prov_end "$([ "$bad" = 0 ] && echo ok || echo partial)" && exit "$bad"
+    ) || echo "    warn: could not record every new plugin for uninstall; it will leave the unrecorded ones installed." >&2
 }
 
 install_missing_himmel_plugins() {
@@ -3235,8 +3235,9 @@ EOF
         fi
     fi
     local declared="" done_specs=()
-    if [ -n "$before" ]; then
-        declared=$(jq -r '.enabledPlugins // {} | keys[]' "$before" 2>/dev/null | tr -d '\r' || true)
+    if [ -n "$before" ] && ! declared=$(jq -r '.enabledPlugins // {} | keys[]' "$before" 2>/dev/null | tr -d '\r'); then
+        declared="$specs"
+        echo "    warn: could not read $settings as it was before the install; claiming none of these plugins as himmel's, so uninstall will leave them." >&2
     fi
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue

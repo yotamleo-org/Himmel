@@ -856,9 +856,22 @@ assert_contains "(14389) an installed plugin is recorded as himmel's" "p-one@him
 assert_contains "(14389) a plugin the user had declared stays theirs" "p-two@himmel=keep preexisted" "$verdicts"
 printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/elsewhere/marketplace"}}}' > "$EN_HOME/.claude/plugins/known_marketplaces.json"
 assert_contains "(14389) a marketplace the user repointed is left alone" "p-one@himmel=keep user-modified" "$(record_verdicts)"
+record_home unread
+# shellcheck disable=SC2016
+HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$record_lib"
+mkdir -p "$TMP/jq-unread"
+cat > "$TMP/jq-unread/jq" <<EOF
+#!/bin/sh
+case "\$*" in *'// {} | keys[]'*) exit 1 ;; esac
+exec $(command -v jq) "\$@"
+EOF
+chmod +x "$TMP/jq-unread/jq"
+out_rec=$(PATH="$TMP/jq-unread:$PATH" enable_run "$TMP/stub-ok")
+assert_contains "(14389) with the earlier settings unread no plugin is claimed" "p-one@himmel=keep preexisted" "$(record_verdicts)"
+assert_contains "(14389) and the run says so" "claiming none of these plugins" "$out_rec"
 record_home unrecorded
 out_rec=$(enable_run "$TMP/stub-ok")
-assert_contains "(14389) a machine with no install record still installs" "claude plugin install p-one@himmel" "$out_rec"
+assert_contains "(14389) a machine with no install record still installs" "p-one@himmel" "$(jq -c '.plugins | keys' "$EN_HOME/.claude/plugins/installed_plugins.json")"
 if [ ! -e "$EN_HOME/.himmel/provenance.jsonl" ]; then assert_pass "(14389) and no record is started there"; else assert_fail "(14389) a record appeared: $(cat "$EN_HOME/.himmel/provenance.jsonl")"; fi
 
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
