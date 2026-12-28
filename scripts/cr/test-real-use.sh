@@ -262,5 +262,48 @@ start feat/old-merged
 assert_eq "$rc" 0 "round: an older branch that merged main goes on ($out)"
 assert_has "$out" "cut before" "round: and says why"
 
+ledger="$HOME/.himmel/state/real-use.jsonl"
+assert_eq "$([ -s "$ledger" ] && echo rows)" rows "ledger: judged packets left rows"
+
+git -C "$repo" checkout -q main
+printf 'FIXED_WAIVERS\n' > "$repo/scripts/cr/real-use.py"
+git -C "$repo" commit -q -am substance
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+branch feat/s main docs/s.md
+printf 'run of %s\nthe tool printed the new line\n' "$(h)" > "$tmp/s.log"
+use() {
+    printf '## real use\nmachine: m\ncommand: %s\nlog: %s\neffect: it printed it.\nseen: %s\n' "$1" "$tmp/s.log" "$2" > "$repo/review-packet.md"
+}
+use 'bash scripts/x.sh' 'printed the new line'
+start feat/s
+assert_eq "$rc" 0 "substance: a real command whose effect is in the log goes through ($out)"
+for c in 'bash scripts/x.sh --help' 'bash scripts/test-x.sh' 'node --test tests/a.test.mjs' 'x-tool -h'; do
+    use "$c" 'printed the new line'
+    start feat/s
+    assert_eq "$rc" 8 "substance: '$c' is refused"
+    assert_has "$out" "start the feature itself" "substance: '$c' names the change to make"
+done
+use 'bash scripts/x.sh' 'printed something else'
+start feat/s
+assert_eq "$rc" 8 "substance: an effect the log does not show is refused"
+assert_has "$out" "does not show" "substance: and says so"
+use 'bash scripts/x.sh' ''
+start feat/s
+assert_eq "$rc" 8 "substance: no seen line is refused"
+printf '## real use\nmachine: m\ncommand: c\nrun: run-42\nhead: %s\neffect: e\nseen: printed the new line\n' "$(h)" > "$repo/review-packet.md"
+start feat/s
+assert_eq "$rc" 8 "substance: a run id with no log is refused"
+printf 'real use: none, because the change is text only\n' > "$repo/review-packet.md"
+start feat/s
+assert_eq "$rc" 8 "substance: a waiver in free words is refused"
+assert_has "$out" "tests-only, text-only, after-merge" "substance: and lists the fixed words"
+printf 'real use: none, because text-only\n' > "$repo/review-packet.md"
+before="$(grep -c . "$ledger")"
+start feat/s
+assert_eq "$rc" 0 "substance: a fixed waiver word goes through ($out)"
+judge feat/s 20
+assert_eq "$(($(grep -c . "$ledger") - before))" 1 "ledger: one row for one packet at one head"
+assert_has "$(tail -n 1 "$ledger")" '"waiver": "text-only"' "ledger: the row names the waiver word"
+
 [ "$fails" = 0 ] || { printf '%s failed\n' "$fails" >&2; exit 1; }
 printf 'all passed\n'

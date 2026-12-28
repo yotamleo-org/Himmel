@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """real-use.py - a review round and a judge start only when the change's packet names a real use of
-the feature at this head and a run line for every test file the change adds or alters. It judges
-presence only: the sections are there, the log exists, the head is named.
+the feature at this head and a run line for every test file the change adds or alters. The real use
+is no help call and no test suite, its log shows the quoted effect, and a waiver is a fixed word.
+Every packet judged leaves one row in ~/.himmel/state/real-use.jsonl.
 
   real-use.py --head <40 hex> [--packet <file>] [--branch <name>]     run inside the reviewed repo
 
@@ -9,16 +10,24 @@ The packet is review-packet.md in the root of the worktree that has the branch, 
 Exit: 0 go on; 1 refused; 2 usage.
 """
 import argparse
+import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 PACKET = 'review-packet.md'
 MARKER = 'scripts/cr/real-use.py'
+FIXED_WAIVERS = ('tests-only', 'text-only', 'after-merge')
+FIXED_NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+(%s)(?![\w-])' % '|'.join(FIXED_WAIVERS), re.I)
+HELP = re.compile(r'(?<!\S)--help(?![\w-])|(?<!\S)-h`?$')
+SUITE_RUNNER = re.compile(r'^(?:pytest|node\s+--test|(?:bun|go|npm|pnpm)\s+(?:run\s+)?test|(?:npx\s+)?vitest)(?![\w-])')
+SCRIPT = re.compile(r'^(?:(?:\w+=\S*|nice(?:\s+-n\s*\d+)?)\s+)*(?:(?:bash|sh|node|bun|python3?)(?:\s+-\w+)*\s+)?(\S+)')
 TEST_FILE = re.compile(r'(^test-.*\.(sh|py|js|mjs|cjs)$)|(^test_.*\.(py|sh)$)|(_test\.go$)|(\.test\.(ts|tsx|js|mjs|cjs)$)')
 HEADER = re.compile(r'^\s*(#+\s*)?(test runs|real use)\b\s*(:)?\s*(.*)$', re.I)
-FIELD = re.compile(r'^\s*(?:[-*]\s*)?(machine|command|log|run|head|effect)\s*:\s*(.*)$', re.I)
+FIELD = re.compile(r'^\s*(?:[-*]\s*)?(machine|command|log|run|head|effect|seen)\s*:\s*(.*)$', re.I)
 NONE = re.compile(r'^\s*(?:[-*]\s*)?none\s*,\s*because\s+\w', re.I)
 FORM = """Write %s:
     ## test runs
@@ -26,10 +35,11 @@ FORM = """Write %s:
     ## real use
     machine: a rented or separate test machine
     command: <what a person or the system starts>
-    log: <path of a log that contains the head>   (or run: <run id>, with head: <12+ hex>)
+    log: <path of a log that contains the head>
     effect: <one sentence>
-    (or: real use: none, because <reason>)
-A run that shows only test suites is not a real use: start the feature itself."""
+    seen: <10+ characters copied from the log that show the effect>
+    (or: real use: none, because <tests-only|text-only|after-merge>)
+A help call or a test suite is not a real use: start the feature itself."""
 
 
 GIT_REDIRECTS = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
@@ -92,17 +102,50 @@ def names_head(text, head):
     return any(head.startswith(h) for h in re.findall(r'[0-9a-f]{12,40}', text.lower()))
 
 
-def real_use_faults(lines, head, folder):
+def holds_substance(commit):
+    rc, body = git('cat-file', 'blob', '%s:%s' % (commit, MARKER))
+    return rc == 0 and 'FIXED_WAIVERS' in body
+
+
+def is_suite(command):
+    command = command.strip('` ')
+    if SUITE_RUNNER.match(command):
+        return True
+    m = SCRIPT.match(command)
+    return bool(m and TEST_FILE.search(os.path.basename(m.group(1).strip('`,;'))))
+
+
+def command_faults(commands):
+    faults = []
+    for command in commands:
+        if HELP.search(command):
+            faults.append('real use: "command: %s" is a help call: start the feature itself' % command)
+        elif is_suite(command):
+            faults.append('real use: "command: %s" runs a test suite: start the feature itself' % command)
+    return faults
+
+
+def real_use_faults(lines, head, folder, substance):
     if lines is None:
         return ['there is no "real use" section']
     if any(NONE.match(line) for line in lines):
+        if substance and not any(FIXED_NONE.match(line) for line in lines):
+            return ['real use: "none, because" takes one of: %s' % ', '.join(FIXED_WAIVERS)]
         return []
-    fields = {}
+    fields, commands = {}, []
     for line in lines:
         m = FIELD.match(line)
         if m and m.group(2).strip('` '):
             fields[m.group(1).lower()] = m.group(2).strip('` ')
+            if m.group(1).lower() == 'command':
+                commands.append(m.group(2).strip('` '))
     faults = ['real use: no "%s:"' % k for k in ('machine', 'command', 'effect') if k not in fields]
+    seen = fields.get('seen', '')
+    if substance:
+        faults += command_faults(commands)
+        if len(seen) < 10 or re.fullmatch(r'[0-9a-f]+', seen):
+            faults.append('real use: no "seen:" line with 10+ characters of the log that show the effect')
+            seen = ''
     run = fields.get('run', '')
     log = fields.get('log') or (run if '/' in run and '://' not in run else '')
     if log:
@@ -116,6 +159,10 @@ def real_use_faults(lines, head, folder):
             faults.append('real use: the log %s is missing or empty' % log)
         elif not names_head(body, head):
             faults.append('real use: the log %s does not name the head %s' % (log, head[:12]))
+        if substance and seen and seen not in body:
+            faults.append('real use: the log %s does not show "seen: %s"' % (log, seen))
+    elif substance:
+        faults.append('real use: no "log:" to find the effect in')
     elif not run:
         faults.append('real use: no "log:" or "run:"')
     elif not names_head(fields.get('head', ''), head):
@@ -137,6 +184,25 @@ def test_run_faults(lines, tests):
                    and re.search(r'\b[0-9a-f]{8,64}\b', line) for line in lines or []):
             faults.append('test runs: no line with colour and log sum for %s' % test)
     return faults
+
+
+def record(head, branch, text, lines, faults):
+    waived = [line for line in lines or [] if NONE.match(line)]
+    fixed = [m.group(1).lower() for m in map(FIXED_NONE.match, waived) if m]
+    row = {'head': head, 'branch': branch or '', 'packet': hashlib.sha256(text.encode()).hexdigest(),
+           'verdict': 'refused' if faults else 'accepted', 'waived': bool(waived),
+           'waiver': fixed[0] if fixed else '', 'faults': faults}
+    path = os.path.join(os.path.expanduser('~'), '.himmel', 'state', 'real-use.jsonl')
+    same = ('head', 'packet', 'verdict')
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'a+', encoding='utf-8') as f:
+            f.seek(0)
+            if any(all('"%s": "%s"' % (k, row[k]) in old for k in same) for old in f):
+                return
+            f.write(json.dumps(dict(time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **row)) + '\n')
+    except OSError as e:
+        note('no ledger row written: %s' % e)
 
 
 def main():
@@ -177,8 +243,10 @@ def main():
     except OSError:
         text = ''
     found = sections(text)
-    faults = real_use_faults(found.get('real use'), head, os.path.dirname(os.path.abspath(path))) \
+    substance = git('cat-file', '-e', first + '^')[0] == 0 and holds_substance(first + '^')
+    faults = real_use_faults(found.get('real use'), head, os.path.dirname(os.path.abspath(path)), substance) \
         + test_run_faults(found.get('test runs'), tests)
+    record(head, a.branch, text, found.get('real use'), faults)
     if not faults:
         return 0
     note('REFUSED at %s, no review round and no judge:' % head[:12])
