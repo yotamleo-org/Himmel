@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a red scheduled run of every workflow but CI and budget-watch, which the list names as not listed, gets a ci-red issue from workflow-red-issue.sh.
-# not-shown: GitHub itself, stood in for by a gh stub; the workflow_run trigger, which the workflow suite compares with the list.
+# not-shown: GitHub itself, stood in for by a gh stub; the workflow_run trigger, which the workflow suite compares with the list; a planted fault, which is not possible because the change is a list and a workflow.
 # verify: fix
-# mutate: scripts/ci/workflow-red-issue.sh::[ "$l" = "$WF" ] && listed=1
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
