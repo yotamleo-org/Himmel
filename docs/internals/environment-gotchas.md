@@ -1029,7 +1029,7 @@ content.
 
 `scripts/worktree.sh` (and `_new-worktree.sh`) installs only the Jira
 CLI's deps into a new worktree. Every other node package a suite depends on
-(`scripts/bitbucket`, `scripts/ci-orchestrator`,
+(`scripts/bitbucket`,
 `marketplace/plugins/obsidian-triage/tools`, vitest under `scripts/jira`)
 starts empty, so its suites SKIP, or FAIL with a verdict that looks
 pre-existing. It happened three times in one shift (a structural fix is

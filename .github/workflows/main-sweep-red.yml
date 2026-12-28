@@ -6,10 +6,9 @@ name: Main Sweep Red
 # and close it only after a later sweep ran and passed every job it recorded
 # (scripts/ci/main-sweep-red-issue.sh).
 #
-# Why a workflow_run reporter and not a step inside ci.yml: a step there needs a
-# `needs:` edge on every CI job (brittle: ci-orchestrator's CODE_MATRIX_JOBS
-# lockstep, and a new job silently dropping out of the report), and it would
-# mean a `main-sweep` job on every PR/nightly run. workflow_run sees the whole
+# A step inside ci.yml would need a `needs:` edge on every CI job. A new job
+# could silently drop out of the report. It would also add a `main-sweep`
+# job to every PR and nightly run. workflow_run sees the whole
 # run's conclusion and job list from outside, adds no required context to any
 # PR, and never gates a merge.
 #

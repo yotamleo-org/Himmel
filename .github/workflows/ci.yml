@@ -1293,7 +1293,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pkg: [jira, bitbucket, himmel-run, ci-orchestrator]
+        pkg: [jira, bitbucket, himmel-run]
         # The two plugin packages live under plugins/, not scripts/.
         # `include` keeps the scripts/* context names (`node-suites (jira)`) that
         # branch protection may require, and adds one per plugin.

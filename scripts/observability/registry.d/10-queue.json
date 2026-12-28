@@ -33,25 +33,6 @@
       "grandfathered": false
     },
     {
-      "id": "ci-queue",
-      "class": "queue",
-      "bound": "unbounded",
-      "default_path": "~/.himmel/ci-queue.jsonl",
-      "override_env": "HIMMEL_CI_QUEUE_LEDGER",
-      "writer": "scripts/ci-orchestrator/src/ledger.ts",
-      "readers": [
-        "scripts/lib/ci-queue-ledger-path.sh"
-      ],
-      "format": "jsonl",
-      "rotation": "none",
-      "retention": "unbounded",
-      "schema_version": 1,
-      "envelope": [
-        "ts"
-      ],
-      "grandfathered": true
-    },
-    {
       "id": "firecrawl-parked",
       "class": "queue",
       "bound": "unbounded",

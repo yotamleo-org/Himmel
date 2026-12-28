@@ -85,8 +85,6 @@ scripts/check-ci.sh	mktemp	1
 scripts/check-marketplace-source-hermetic.sh	errexit	1
 scripts/check-marketplace-source-hermetic.sh	mktemp	2
 scripts/check-plugin-drift.sh	mktemp	2
-scripts/ci-orchestrator/tests/fixtures/ci-queue/atomicity-probe.sh	errexit	1
-scripts/ci-orchestrator/tests/fixtures/ci-queue/atomicity-probe.sh	mktemp	1
 scripts/ci/check-claude-md-budget.sh	errexit	1
 scripts/ci/check-commit-range.sh	mktemp	1
 scripts/ci/check-host-file-read-sinks.sh	gnu-flag	1

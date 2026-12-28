@@ -47,8 +47,6 @@ plugins/himmel-jira/package-lock.json
 plugins/himmel-jira/package.json
 scripts/bitbucket/package-lock.json
 scripts/bitbucket/package.json
-scripts/ci-orchestrator/package-lock.json
-scripts/ci-orchestrator/package.json
 scripts/config-ui/agui-web/bun.lock
 scripts/config-ui/agui-web/package.json
 scripts/config-ui/tests/e2e/bun.lock

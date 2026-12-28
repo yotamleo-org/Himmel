@@ -327,9 +327,6 @@ runner_for() {
         scripts/himmel-run/*.test.ts)
             rel="${path#scripts/himmel-run/}"
             printf 'cd scripts/himmel-run && node_modules/.bin/vitest run %q\n' "$rel" ;;
-        scripts/ci-orchestrator/*.test.ts)
-            rel="${path#scripts/ci-orchestrator/}"
-            printf 'cd scripts/ci-orchestrator && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/luna-vitals/*.test.mjs|scripts/luna-vitals/*.test.js|scripts/luna-vitals/*.test.ts)
             rel="${path#scripts/luna-vitals/}"
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;

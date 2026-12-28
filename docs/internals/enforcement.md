@@ -6042,7 +6042,7 @@ plus ONE worker. Stdlib-only node; no new dependency runs on every session end.
 | `status` | report-only census: what is pending, and what the log recorded as run, deduped, expired or abandoned. Never mutates. |
 
 Layout, under `$HIMMEL_STOP_QUEUE_DIR` (default `~/.himmel/stop-queue`, the same
-convention as the ci-queue / flow-run ledgers — deliberately NOT in the repo, so
+convention as the flow-run ledgers — deliberately NOT in the repo, so
 the queue outlives a worktree pruned mid-drain):
 
 ```text

@@ -24,11 +24,6 @@ scripts/lanes/tests/profile-matrix.test.mjs	^(scripts/lanes/(profile-matrix\.(mj
 scripts/lint/test-check-state-db-writes.sh	^scripts/lint/check-state-db-writes\.sh$
 scripts/handover/test-workflow-chain-e2e.sh	.
 scripts/testing/test-flow-commit-push.sh	.
-scripts/ci-orchestrator/tests/client.test.ts	^(scripts/ci-orchestrator/src/client\.ts|scripts/ci-orchestrator/src/lease\.ts|scripts/ci-orchestrator/src/ledger\.ts|scripts/ci-orchestrator/src/scheduler\.ts|scripts/ci-orchestrator/src/server\.ts)$
-scripts/ci-orchestrator/tests/lease.test.ts	^(scripts/ci-orchestrator/src/client\.ts|scripts/ci-orchestrator/src/lease\.ts|scripts/ci-orchestrator/src/ledger\.ts|scripts/ci-orchestrator/src/scheduler\.ts|scripts/ci-orchestrator/src/server\.ts)$
-scripts/ci-orchestrator/tests/ledger.test.ts	^(scripts/ci-orchestrator/src/client\.ts|scripts/ci-orchestrator/src/lease\.ts|scripts/ci-orchestrator/src/ledger\.ts|scripts/ci-orchestrator/src/scheduler\.ts|scripts/ci-orchestrator/src/server\.ts)$
-scripts/ci-orchestrator/tests/scheduler.test.ts	^(scripts/ci-orchestrator/src/client\.ts|scripts/ci-orchestrator/src/lease\.ts|scripts/ci-orchestrator/src/ledger\.ts|scripts/ci-orchestrator/src/scheduler\.ts|scripts/ci-orchestrator/src/server\.ts)$
-scripts/ci-orchestrator/tests/server.test.ts	^(scripts/ci-orchestrator/src/client\.ts|scripts/ci-orchestrator/src/lease\.ts|scripts/ci-orchestrator/src/ledger\.ts|scripts/ci-orchestrator/src/scheduler\.ts|scripts/ci-orchestrator/src/server\.ts)$
 scripts/handover/chief-kit/test-append-results.sh	^(marketplace/plugins/himmel-bus/lib/deliver\.mjs|marketplace/plugins/himmel-bus/lib/edges\.mjs|marketplace/plugins/himmel-bus/lib/identity\.mjs|scripts/handover/chief-kit/append-results\.sh|scripts/handover/chief-kit/inbox-send\.sh|scripts/handover/chief-kit/relay-batch\.sh|scripts/hooks/claudex-inbox-hook\.sh|scripts/lib/claudex-inbox\.sh)$
 scripts/handover/chief-kit/test-fleet-fill.sh	^(scripts/handover/chief-kit/fill_plan\.py|scripts/handover/chief-kit/fill_pool\.py|scripts/handover/chief-kit/fleet-fill\.sh)$
 scripts/handover/chief-kit/test-go.sh	^(scripts/check-ci\.sh|scripts/handover/chief-kit/auto-go\.sh|scripts/handover/chief-kit/go\.sh|scripts/handover/chief-kit/ready-check\.sh|scripts/handover/chief-kit/write-verdict\.sh|scripts/handover/merge-on-green\.sh)$
