@@ -13,6 +13,7 @@
 #   B. emission: at + crontab carry the helper for a registered name and are
 #      byte-identical otherwise; the WSL branch is untouched either way.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -104,7 +105,7 @@ if [ $((t1 - t0)) -le 10 ]; then ok "A4 hung rebind killed inside the bound ($((
 has "A4 hung rebind: timeout WARN" "timed out" "$(cat "$TMP/log")"
 
 if [ -r /proc/self/stat ]; then
-    cp "$(command -v bash)" "$TMP/claude"
+    stand_in_program "$(command -v bash)" "$TMP/claude"
     "$TMP/claude" -c 'sleep 8; :' -n HIM-9 &
     oldpid=$!
     sleep 1

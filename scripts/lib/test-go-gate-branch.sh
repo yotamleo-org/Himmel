@@ -208,4 +208,4 @@ gone_after_count() (
 many "$tmp/two" 2
 refuses gone_after_count
 echo 'branch veto imported once and verified'
-node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"

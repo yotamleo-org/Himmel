@@ -111,7 +111,7 @@
 #   3  refused: an operator read-back is owed on the chief inbox (reply-readback.sh gate: an open
 #      READ-BACK-OWED mark, or a CHIEF_NAME whose inbox cannot be resolved); confirm it, then re-run
 #   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
-#   5  refused: --trust-reviewed <qid> has no GO verdict for <head>
+#   5  refused: --trust-reviewed <qid> has no GO verdict for <head> (none carried over clean merges of main)
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
 #   7  refused: --repo PR is not OPEN at <head>, MERGEABLE and on the adapter's GO base
 #      (pin_branch when the row has one, else himmel_branch; an adopted repo: its default branch),
@@ -334,7 +334,7 @@ unset -f go_pr_hold _go_pr_hold go_judge_pending go_judge_pending_holds 2>/dev/n
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -347,7 +347,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-
         || ! declare -F go_adapter_entry >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1 \
         || ! declare -F go_adopted_entry >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
-        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
+        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 || ! declare -F go_merge_only >/dev/null 2>&1 \
         || ! declare -F go_supersede_from_snap >/dev/null 2>&1 || ! declare -F go_supersede_of >/dev/null 2>&1 || ! declare -F go_newest_real_go >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_header_lines >/dev/null 2>&1 \
@@ -581,22 +581,6 @@ elif [ "$FORK_SET" -eq 1 ]; then
     GITDIR=${_gfc_has:-${_gfc_first:-$PWD}}
 fi
 
-if [ "$TRUST_SET" -eq 1 ]; then
-    trust_rc=0
-    REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$GITDIR") || trust_rc=$?
-    if [ "$trust_rc" -ne 0 ]; then
-        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
-        [ "$trust_rc" -ne 3 ] || exit 10
-        exit 5
-    fi
-fi
-
-# a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
-# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
-# the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
-# vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
-# in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
-# or any read error refuses: it needs a real judge.
 _go_header_field() { sed -n "s/^$1: //p" <<< "$2" | head -n 1; }
 _go_bound_header() {
     local header
@@ -618,6 +602,60 @@ _go_strong_snapshot() {
     case "$cls" in deep|top) ;; *) return 1 ;; esac
     go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor "$(go_protected_word "$GITDIR" "$ANCHOR" "$SHA")" </dev/null >/dev/null 2>&1
 }
+_go_evidence_dir() {
+    local s
+    . "$HERE/../../lib/himmel-tmp.sh" || return 1
+    s=$(himmel_judge_scratch_root) && [ -n "$s" ] || return 1
+    [ -d "$s" ] || { (umask 077; mkdir -p "${s%/*}") && { { mkdir -m 700 "$s" && chmod g-s "$s"; } || [ -d "$s" ]; }; } 2>/dev/null || return 1
+    mktemp -d "$s/$1.XXXXXX" # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
+}
+
+_go_carry_merge() {
+    local scope f line judged evd out
+    scope=$(go_verdict_scope "$ANCHOR" "") || return 0
+    ! grep -qrF "for head \`$SHA\`" "$ROOT/$scope/verdicts/$TRUST" 2>/dev/null || return 0 # swallow-ok: an unreadable or absent directory is refused by go_trust_verdict below
+    for f in "$ROOT/$scope/verdicts/$TRUST"/*.md; do
+        [ -f "$f" ] || continue
+        line=$(go_verdict_line "$f") || return 0
+        # shellcheck disable=SC2016
+        judged=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p' <<< "$line")
+        [ -n "$judged" ] || continue
+        go_merge_only "$GITDIR" "$judged" "$SHA" || continue
+        { go_verdict_snapshot "$f" && _go_strong_snapshot "$GO_VERDICT_SNAP" "$judged" "$TRUST"; } || continue
+        if ! evd=$(_go_evidence_dir go-carry); then
+            echo "go: no automatic carry: the judge scratch root was refused or unwritable (set HIMMEL_TMP_ROOT to a disk directory)" >&2
+            return 0
+        fi
+        if printf 'only clean merges of main separate %s from %s, so the GO of %s carries.\n' "$judged" "$SHA" "$TRUST" > "$evd/evidence.md" \
+            && out=$(cd "$GITDIR" && bash "$HERE/write-verdict.sh" "$TRUST" GO "$SHA" --pr "$PR" --delta-noop "$judged" --evidence-file "$evd/evidence.md" --model go-carry --effort script 2>&1); then
+            rm -rf "$evd"
+            return 0
+        fi
+        rm -rf "$evd"
+        echo "go: no automatic carry from ${judged:0:8}: ${out:-cannot write the evidence}" >&2
+    done
+}
+
+if [ "$TRUST_SET" -eq 1 ] && [ "$FIX_SET" -eq 0 ] && [ -z "$VREPO" ]; then
+    _go_carry_merge
+fi
+
+if [ "$TRUST_SET" -eq 1 ]; then
+    trust_rc=0
+    REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$GITDIR") || trust_rc=$?
+    if [ "$trust_rc" -ne 0 ]; then
+        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
+        [ "$trust_rc" -ne 3 ] || exit 10
+        exit 5
+    fi
+fi
+
+# a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
+# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
+# the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
+# vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
+# in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
+# or any read error refuses: it needs a real judge.
 if [ "$TRUST_SET" -eq 1 ]; then
     REAL=0 NOOP=0 REAL_STRONG=0
     if ! NSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
