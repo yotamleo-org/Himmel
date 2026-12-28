@@ -68,5 +68,24 @@ rm "$work/imp"
 record "short:3"
 if row short 'true'; then no "a red was recorded though the selection could not be read"; fi
 
+printf '%s\n' scripts/t/test-impacted.sh > "$work/imp"
+mkdir -p "$work/repo/.git/cr-prepublish-google/fix"
+printf '%s scripts/t/test-away.sh 0 google\n' "$head" > "$work/repo/.git/cr-prepublish-google/fix/topic"
+record "away:3"
+row away '.left_out == false' || no "a suite a test machine ran counts as left out: $out"
+if says away; then no "a suite a test machine ran is named"; fi
+
+rm -r "$work/repo/.git/cr-prepublish-google"
+mkdir -p "$work/repo/scripts/ci"
+printf 'scripts/t/test-athead.sh\trun\t1\n' > "$work/repo/scripts/ci/final-check-scans.txt"
+git -C "$work/repo" add scripts/ci/final-check-scans.txt || no "the list was not added"
+git -C "$work/repo" -c user.name=t -c user.email=t@localhost -c core.hooksPath=/dev/null commit -qm list || no "no commit for the list at the head"
+head=$(git -C "$work/repo" rev-parse HEAD) || no "no head for the list"
+mkdir -p "$work/repo/.git/cr-prepublish/fix"
+printf '%s scripts/t/test-ran.sh 0\n' "$head" > "$work/repo/.git/cr-prepublish/fix/topic.suites"
+record "athead:3 listed:3"
+if says athead; then no "a scan listed at the head is named: $out"; fi
+says listed || no "a scan the list at the head lacks is not named: $out"
+
 [ "$bad" = 0 ] && echo "PASS ci-fail-record"
 exit "$bad"

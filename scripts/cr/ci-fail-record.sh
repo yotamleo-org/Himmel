@@ -63,9 +63,13 @@ if [ $# -gt 0 ]; then
     common=$(git rev-parse --git-common-dir 2>/dev/null) || common=""  # swallow-ok: advisory; no record means nothing is named
     : > "$d/ran" && : > "$d/add" || exit 0
     if [ -n "$common" ]; then
-        awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
-        find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + >> "$d/ran" 2>/dev/null  # swallow-ok: advisory
+        {
+            awk -F '\t' 'NF == 6 && ($2 == "pass" || $2 == "fail") {print $1}' "$common/fast-local/$head.tsv" 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish" -type f -path '*.suites' -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+            find "$common/cr-prepublish-google" -type f -exec awk -v h="$head" '$1 == h {print $2}' {} + 2>/dev/null  # swallow-ok: advisory
+        } >> "$d/ran"
     fi
+    git show "$head:scripts/ci/final-check-scans.txt" > "$d/list" 2>/dev/null || cp "$here/../ci/final-check-scans.txt" "$d/list" 2>/dev/null || : > "$d/list"  # swallow-ok: advisory; an empty list names the suite
     for run in "$@"; do
         rd 15 api "repos/$nwo/actions/runs/$run" --jq .head_sha > "$d/hs" 2>/dev/null || continue
         [ "$(tr -d '[:space:]' < "$d/hs")" = "$head" ] || continue
@@ -95,7 +99,7 @@ if [ $# -gt 0 ]; then
             case "$s" in
                 *.sh)
                     if [ "$left" = true ] && [ "$secs" != null ] && [ "$secs" -lt 20 ] &&
-                        ! awk -F '\t' -v s="$s" '$1 == s && $2 == "run" {found = 1} END {exit !found}' "$here/../ci/final-check-scans.txt" 2>/dev/null; then  # swallow-ok: an unreadable list names the suite
+                        ! awk -F '\t' -v s="$s" '$1 == s && $2 == "run" {found = 1} END {exit !found}' "$d/list" 2>/dev/null; then  # swallow-ok: an unreadable list names the suite
                         printf '%s\n' "$s" >> "$d/add"
                     fi ;;
             esac
