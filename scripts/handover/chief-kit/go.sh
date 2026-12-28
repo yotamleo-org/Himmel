@@ -617,8 +617,8 @@ _go_carry_merge() {
         # shellcheck disable=SC2016
         judged=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p' <<< "$line")
         [ -n "$judged" ] || continue
-        { go_verdict_snapshot "$f" && _go_strong_snapshot "$GO_VERDICT_SNAP" "$judged" "$TRUST"; } || continue
         go_merge_only "$GITDIR" "$judged" "$SHA" || continue
+        { go_verdict_snapshot "$f" && _go_strong_snapshot "$GO_VERDICT_SNAP" "$judged" "$TRUST"; } || continue
         if ! evd=$(_go_evidence_dir go-carry); then
             echo "go: no automatic carry: the judge scratch root was refused or unwritable (set HIMMEL_TMP_ROOT to a disk directory)" >&2
             return 0
