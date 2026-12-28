@@ -23,13 +23,15 @@ printf '%s\n' '{"kind":"avail","head":"abc123","model":"codex","status":"ok"}' \
 cat >"$w/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-    "pr view "*) echo '{"number":42,"headRefOid":"abc123","reviewDecision":"","url":"https://github.com/o/r/pull/42"}' ;;
+    "pr view "*) echo '{"number":42,"headRefOid":"abc123","changedFiles":1,"reviewDecision":"","url":"https://github.com/o/r/pull/42"}' ;;
     "api graphql "*"reviews(last:"*) echo '{"data":{"repository":{"pullRequest":{"reviews":{"totalCount":0,"nodes":[]}}}}}' ;;
     "api graphql "*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' ;;
     *"/check-runs"*) echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
     *"/statuses"*) echo '[{"context":"CodeRabbit","state":"success","description":"Review completed","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]' ;;
     *"/pulls/42/reviews"*) echo '[]' ;;
-    *"/contents/scripts/ci/ci-trust-paths.txt"*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+    *"/contents/scripts/ci/ci-trust-paths.txt"*) printf '# trust paths\n^scripts/ci/\n' ;;
+    *"/pulls/42/files"*) printf 'README.md\t\n' ;;
+    "api repos/o/r/pulls/42 "*) echo 'abc123|1' ;;
     *"/contents/.claude/settings.json"*) echo '{}' ;;
     "repo view"*defaultBranchRef*) printf 'main' ;;
     "repo view"*"json url"*) printf 'https://github.com/o/r' ;;
@@ -49,7 +51,7 @@ run() {
             HANDOVER_DIR="$w/records" CRITICS_BASE_JSON="$repo/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$w/no-overlay.json" \
             bash "$w/harness/scripts/hooks/block-unresolved-cr-merge.sh") >"$w/out" 2>&1 || rc=$?
     echo "$label: exit $rc"
-    [ "$rc" = "$want" ] || bad="$bad $label"
+    [ "$rc" = "$want" ] || { bad="$bad $label"; grep -o 'block-[a-z-]*: .*' "$w/out" | sed "s|$w|W|g; s|$repo|R|g" | cut -c1-200; }
 }
 run himmel-no-approval 2
 grep -q 'merge-on-green.sh 42 --go' "$w/out" || bad="$bad refusal-names-no-commands"
