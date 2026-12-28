@@ -2817,7 +2817,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         lp_set '"PREPUBLISH_LEFT_OUT":"boat"'
     }
     lp_set() { echo "{\"policy\":{$1}}" > "$HOME/.himmel/config.json"; }
-    lp_sent() { [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && [ "$(cat "$HOME/stub/sent/jobs")" = "shell"$'\t'"$1" ] && lp_no_google; }
+    lp_sent() { [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && [ "$(cat "$HOME/stub/sent/jobs")" = "${2:-shell}"$'\t'"$1" ] && lp_no_google; }
     lp_no_google() { [ ! -s "$HOME/stub/google.calls" ] && [ ! -e "$HOME/stub/google.status" ]; }
     lp_ok() { wb_check; wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && grep -Fxq "SUITE $far = PASS" "$LOG.verdicts" && rs_still; }
     lp_no() { wb_check; wb_refused suites "no pass from a test machine: $far" && [[ "$out" == *"$1"* ]] && rs_still && lp_no_google; }
@@ -2980,13 +2980,14 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         [ ! -s "$HOME/stub/boat.calls" ] && grep -Fxq "ran skip $far left to the daily job on GitHub" "$wcert" &&
             grep -Fxq "SUITE $far = SKIP left to the daily job on GitHub" "$LOG.verdicts" && [[ "$out" == *"DAILY $far: left to the daily job on GitHub"* ]]
     }
+    ld_sent() { wb_check; wb_certified && lp_sent "$far" daily && grep -Fxq "ran boat $far" "$wcert" && grep -Fxq "ran github $near" "$wcert" && rs_still; }
     export REMOTE=1 GH_LEAVES=$far
     ld_main "$far\tdaily\tfixture\n" "$far\t^scripts/sample/prog\$\n" || exit 1
     lp_change ld1 && wb_check && wb_certified && ld_left && rs_still && pg_verified
     wb_row "LD1 a daily suite, and the change touches neither it nor its program: no test machine is asked, the output names it, and verify accepts it"
-    lp_change ld2 scripts/sample/prog && lp_ok && pg_verified
+    lp_change ld2 scripts/sample/prog && ld_sent && pg_verified
     wb_row "LD2 the change touches the tested program: the daily suite goes to Boat"
-    lp_change ld3 "$far" && lp_ok && pg_verified
+    lp_change ld3 "$far" && ld_sent && pg_verified
     wb_row "LD3 the change touches the daily suite: it goes to Boat"
     lp_change ld4 && lp_here "$head" 1 && { wb_check; lp_failed_here; } && [ ! -s "$HOME/stub/boat.calls" ]
     wb_row "LD4 a daily suite that failed here at this version is not left out"
