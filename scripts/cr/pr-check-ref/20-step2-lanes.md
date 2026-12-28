@@ -31,7 +31,7 @@
 
 2.7. **Doc-freshness advisory — advisory, NEVER blocks.** When the `advise` worker of `HIMMEL_DOC_FRESHNESS` is on, print changelog-scoped doc-drift findings over the diff base. This does NOT gate the marker — `doc-guard` already enforced `block` rows at pre-push.
 
-   **The advisory lives in `scripts/cr/doc-freshness-advisory.sh`:** it reads `HIMMEL_DOC_FRESHNESS` from the primary checkout's `.env` itself and **always exits 0**, a missing lib, an inactive worker or a `df_detect` failure degrading to silence (`scripts/cr/doc-freshness-advisory.sh:11-24,45-62`).
+   **The advisory lives in `scripts/cr/doc-freshness-advisory.sh`:** it reads `HIMMEL_DOC_FRESHNESS` from the primary checkout's `.env` itself and **always exits 0**, a missing lib, an inactive worker or a `df_detect` failure degrading to silence.
    ```bash
    bash "<himmel_dir>/scripts/cr/doc-freshness-advisory.sh"
    ```

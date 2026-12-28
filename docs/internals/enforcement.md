@@ -75,7 +75,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   bogus lock drift), uv-lock-integrity, pip-hashes
   (requirements*.txt must use --generate-hashes).
 - **Guardrail + fail-open-shape lints (pre-commit):** guardrail-matrices
-  (egress + voice-policy invariants), fail-open-lint
+  (egress invariants), fail-open-lint
   (fails-open-on-unknown shape lint).
 - **Oxlint ratchets (pre-commit):** oxlint-complexity-ratchet (no NEW
   function above the audited max),
@@ -798,7 +798,7 @@ own hooks keep their entries.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
-  once more, then tell the chief: `guard-identical-denied-retry` stops the third try. Claude Code says
+  once more, then tell the chief. `guard-identical-denied-retry` does not count such a refusal. Claude Code says
   `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
   configured to block continuation on failure.`; himmel cannot set these texts.
 - **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
@@ -827,8 +827,9 @@ own hooks keep their entries.
   `run-node.sh` reads the options up to the first path to decide whether it
   refuses.
 - `bash-guard-chain.test.mjs` runs every guard's refusing and passing case both
-  ways, names a guard that is missing from the chain, and runs a table of every way a
-  guard can end against one entry of its own, read as Claude Code and as Codex.
+  ways and names a guard that is missing from the chain. It, `bash-guard-chain-table.test.mjs`
+  and `bash-guard-chain-table-held.test.mjs` run a table of every way a guard can end
+  against one entry of its own, read as Claude Code and as Codex; run all three.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
@@ -1442,8 +1443,8 @@ then authenticated only by its trusted bundle signature.
 **Stations.** `scripts/lib/station-id.cjs` names a station: `.station.id` in
 `~/.himmel/config.json`, else the short host name. `ledger-append.sh` stamps it
 on every row it creates, and on signed lineage. A lineage row with a malformed
-id does not verify; one without the field still does. The `judge-go` and
-`evidence` rows stay unstamped and local.
+id does not verify; one without the field still does. The `judge-go` rows
+stay unstamped and local.
 
 **Floor stamps.** A new floor stamp is v3: the signature also covers
 `station_id`. A foreign station's stamp verifies only against
@@ -5152,9 +5153,21 @@ checkout workers branch from having pulled the merge. Spec:
 > arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
 > member cannot carry `--fail-closed-when`.
 
-### `block-worker-askuserquestion.sh` — chief-spawned worker AskUserQuestion deny
+### `block-worker-askuserquestion.sh` — question-window deny for workers and T3 child threads
 
-Fires on `AskUserQuestion`, keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
+Fires on `AskUserQuestion`. A T3 child thread (`lineage.relationshipToParent`
+is `subagent`, looked up by `T3CODE_THREAD_ID`) is refused and told the parent
+thread to message. The lookup reads T3's `statev2.sqlite` read-only; when it
+gives no answer (no database, locked, unknown thread, broken JSON, no `python3`)
+the call is allowed and one `lookup-unknown` row goes to the guard-refusals log.
+A child that also has `HIMMEL_CONSOLE_LEG=1` gets the worker text below instead.
+The hook also knows Codex's `request_user_input` and `request_user_input_async`,
+but `.codex/hooks.json` does not send them to it yet. `request_secret` from a
+child is refused by `guard-t3-thread-tools.sh` (rule `child-secret-card`).
+Neither refusal works in a Codex child yet: T3 gives the thread id to Codex's
+shell commands only, not to its hooks, so both hooks allow there without a log row.
+
+The worker case is keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
 chief's launcher, `scripts/handover/chief-kit/headed-arm-worker.sh`).
 A worker launched headed by a chief runs in a window nobody
 answers — two workers parked on this call in 2026-09-10, one for 77 minutes.
@@ -5285,82 +5298,20 @@ the tree. The URL is not logged, since it can carry a token. Suites:
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the project-lane shim).
 
 
-### `guard-worker-context-handoff.sh` — chief-spawned worker context hand-off
+### `guard-worker-context-handoff.sh` — chief-spawned worker restore gate
 
 Fires on every tool (`*`), keyed on `HIMMEL_CONSOLE_LEG=1` plus a non-empty
 `HIMMEL_CONSOLE_NAME` (both from `headed-arm-worker.sh`); anything else exits 0
 with no output, and so does a call from the worker's in-process subagents (a
 non-empty string `agent_id`), which inherit the worker's env and transcript.
-Reads fill with `scripts/context-fill.sh --percent` on the hook's
-`transcript_path`, and the window from the same claude-hud snapshot.
-
-**Off by default.** With no `HIMMEL_WORKER_SESSION_CONTEXT_MODE`
-(or `none`) the hook exits 0 with no output for PreToolUse and PreCompact at any
-fill; `headed-arm-worker.sh --context-guard compact|handoff` turns it on, and so does a
-native-lane Sonnet 5.6 launch on a profile with `sonnetContextGuard` (`worker-impl` and
-`worker-eval` compact, at 400000) or a native-lane Opus 5.6 launch on a profile
-with `opusContextGuard` (every `worker-*` profile compacts, at
-400000 with the deny at 280000 tokens). One
-reference: [`worker-context-guard.md`](worker-context-guard.md).
-
-**Threshold — 75 % of the autocompact ceiling, not of the window (70 % by default on the profiles above).** The ceiling
-is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when numeric (it outranks the flag), else
-`HIMMEL_WORKER_SESSION_AUTOCOMPACT` (the launcher's resolved `--autocompact`; unset = the
-200000 pin, `auto` = the window, junk = the window with a warning), clamped to
-the window; threshold % = ceil(share × ceiling / window), share =
-`HIMMEL_WORKER_SESSION_CONTEXT_SHARE` (1-100, else 75). An opus worker pinned at 200000
-reports a 1000000-token window, so the ceiling is 20 % fill and a flat 75 % of
-the window never fired; it now fires at 15 % (150k). Headroom: compactions were
-observed from 157k of 200k, so 75 % leaves 7k tokens for the
-checkpoint; 85 % would let a compaction fire first, and the first build's 65 %
-stopped every opus worker at 13 %. No window in the snapshot → 75 % of the fill.
-
-**Two modes, `HIMMEL_WORKER_SESSION_CONTEXT_MODE`,** set by the chief at launch
-(`headed-arm-worker.sh --context-guard`, which validates it and propagates it only
-when set) and read only from the hook process's env, so a worker cannot flip it
-in-session.
-
-- `compact`: unlocked by the newest CHECKPOINT Results bullet: `CHECKPOINT
-  <full sha> pushed` whose sha equals `git rev-parse HEAD` and `@{u}` in the
-  call's `cwd`, or `CHECKPOINT <full sha> clean` whose sha is HEAD while the
-  tree is clean and HEAD equals `@{u}` or is in `origin/main`. The session then
-  compacts at its ceiling and carries on.
-- `handoff`: unlocked by a `*-RESUME.md` beside the worker doc that carries the
-  doc's worker id (`N1364`, `N1364b` …) and was modified after the session's first
-  turn.
-
-Past the threshold it denies every call except the hand-off ones — a
-Write/Edit/MultiEdit of a `*-RESUME.md`, `SendMessage`, `ListAgents`,
-`ToolSearch`, `TaskStop`, a bare `bash …/append-results.sh`,
-`queue-lock.sh release`, `wrap-subtree-check.sh` or `context-fill.sh`, a bare
-`git [-C <dir>] add|commit|push|status|rev-parse` and a bare `cd [<dir>]` (no
-`&&`, `||`, `$(` or newline) — until the mode's unlock holds or the worker doc
-(the `.md` path in the transcript's first `load <brief> and continue` turn)
-ends on a `WRAPPED` marker. A last `BLOCKED` frees only those hand-off calls
-plus Read, Grep and Glob. The deny names the mode, the fill, the
-threshold and its basis, the exact unlock steps (compact: commit, push,
-rev-parse, the CHECKPOINT bullet; handoff: the RESUME path with the next id
-letter, the chief and the marker command), the one-line commit form (`-m`
-paragraphs plus `--trailer`) and the BLOCKED route.
-
-**PreCompact.** Also wired as a PreCompact hook: past the threshold an `auto`
-compaction is refused (`{"decision":"block"}`, exit 2) until a CHECKPOINT or
-RESUME unlock holds or the last marker is `WRAPPED`, so WIP is pushed before context is summarised; a `manual`
-compaction is always allowed. What the harness does after a refused
-auto-compaction is undocumented. Codex has no
-PreCompact event. Fails open with one stderr line when fill
-is UNKNOWN/STALE, the transcript or worker doc cannot be found, or the input does
-not parse — a false block strands a worker nobody watches.
-Bypass: `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
-`WORKER_SESSION_CONTEXT_HANDOFF_OK=1`) in the launching shell. Wired in
-`.claude/settings.json` (PreToolUse and PreCompact) and `.codex/hooks.json`
-(PreToolUse only; Codex transcripts carry no claude-hud snapshot, so there it
-fails open).
+It reads no context fill and refuses nothing for a session's size: a session
+compacts at its provider's own summary point. Wired in `.claude/settings.json`
+and `.codex/hooks.json` (PreToolUse). One reference:
+[`worker-context-guard.md`](worker-context-guard.md).
 
 **The restore gate.** A worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`
 (set by `headed-arm-worker.sh` for a brief worker in this checkout with a chief
-name) is gated after every compaction, before the mode check and whatever the
-mode: until the rows after the newest compaction boundary hold a non-refused
+name) is gated after every compaction: until the rows after the newest compaction boundary hold a non-refused
 `HIMMEL-RESTORE v1` hook row and error-free Reads covering every line of the
 two files it names, only the hand-off calls and a Read of those two files
 pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,

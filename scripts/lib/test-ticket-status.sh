@@ -818,6 +818,7 @@ printf '{"fields":{"status":{"name":"In Progress"},"issuetype":{"name":"Task"}}}
 EOF
 cat > "$tmp/qbin/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 printf '%s\n' "$*" >> "$QGH_LOG"
 printf '%s %s %s\n' "${GH_TOKEN:-main}" "$1" "$2" >> "$QGH_LOG.tok"
 if [ -n "${GH_TOKEN:-}" ] && [ -n "${QGH_READ_RL:-}" ]; then echo 'GraphQL: API rate limit already exceeded for user ID 2.' >&2; exit 1; fi
@@ -892,6 +893,7 @@ check "9479 T11: and no read went out" "$(wc -l < "$tmp/qgh.log" | tr -d ' ')" 0
 check "9479 T11 RED control: with no read token configured the derive reads on main, as today" "$(qderive "$tmp/q-rok")" "In Progress///D5"
 check "9479 T11 RED control: the PR list goes out on main" "$(grep -c '^main pr list$' "$tmp/qgh.log.tok")" 1
 
+export HIMMEL_QUOTA_DIR="$tmp/quota-mr"
 mkdir -p "$tmp/mrbin"
 cat > "$tmp/mrbin/gh" <<'EOF'
 #!/usr/bin/env bash

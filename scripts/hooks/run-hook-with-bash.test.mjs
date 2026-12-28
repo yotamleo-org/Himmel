@@ -2236,11 +2236,11 @@ function closureSize(file, root) {
   return found;
 }
 
-const CLOSURE_OK = ['guard-worker-context-handoff.sh', 'auto-arm-on-cap.sh'];
+const CLOSURE_OK = ['auto-arm-on-cap.sh'];
 const lockers = (members, root) =>
   members.filter((m) => !CLOSURE_OK.some((n) => m.endsWith(`/${n}`)) && closureSize(m, root) > 0);
 
-test('report pass: R13 — only the context guard and the watchdog source anything on the report tools', async () => {
+test('report pass: R13 — only the watchdog sources anything on the report tools', async () => {
   const fs = require('node:fs');
   const bench = await import('./bench-hook-stack.mjs');
   const root = join(HERE, '..', '..');
@@ -2253,7 +2253,7 @@ test('report pass: R13 — only the context guard and the watchdog source anythi
     assert.ok(member, `${name} found among ${members.join(', ')}`);
     return closureSize(member, root);
   };
-  assert.ok(sizeOf('guard-worker-context-handoff.sh') > 0);
+  assert.equal(sizeOf('guard-worker-context-handoff.sh'), 0);
   assert.ok(sizeOf('auto-arm-on-cap.sh') > 0);
   assert.equal(sizeOf('guard-readiness-tools.sh'), 0);
   assert.deepEqual(lockers(members, root), []);
