@@ -3524,9 +3524,13 @@ check_eq "NW-m no sleep at all" "" "$(settles)"
 SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; HEAD_OVERRIDE=moving
 run except-ctx --no-wait --settle 5
 assert_rc 2 "NW-q a head that moves between the two looks refuses"
-SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; THREADS_OVERRIDE=1
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; THREADS_OVERRIDE=latethread
 run except-ctx --no-wait --settle 5
-assert_rc 3 "NW-r a thread open after the settle refuses"
+assert_rc 3 "NW-r a thread that lands during the settle refuses"
+check_eq "NW-r the one wait was the settle" 5 "$(settles)"
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE=ratelimit
+run cr-completed --no-wait
+assert_rc 7 "NW-s transiently unreadable required-check producers are pending (7) under --no-wait, never 5"
 MERGE_STATE_OVERRIDE=UNKNOWN
 run except-ctx --no-wait
 assert_rc 7 "NW-n a merge state GitHub has not computed yet is pending (7) under --no-wait"
@@ -3540,5 +3544,5 @@ rm -rf "$STUBDIR/quota"
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 370 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 370"; exit 1; fi
+if [ "$COUNT" -ne 372 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 372"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

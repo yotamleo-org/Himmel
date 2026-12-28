@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/check-ci.sh::    [ "$SETTLE_FLAG" -eq 1 ] || SETTLE=0
 # not-shown: the --max-wait spent inside a --grace window exit, which scripts/test-check-ci.sh cases GB-a to GB-c cover (https://github.com/yotamleo-org/Himmel)
-# not-shown: merge-on-green.sh making that call and waiting only on exit 2, 6 or 7, which scripts/handover/test-merge-on-green-b.sh rows 12948-a to 12948-i cover (https://github.com/yotamleo-org/Himmel)
+# not-shown: merge-on-green.sh making that call and waiting only on exit 2, 6 or 7, which scripts/handover/test-merge-on-green-b.sh rows 12948-a to 12948-n cover (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

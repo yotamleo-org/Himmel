@@ -547,6 +547,18 @@ NOCACHE_NOREQ=1 NOCACHE_EXCEPT=codeowner-review-gate nocache "19o cache off, no 
 nocache "19p cache off, green required check beside a pending macos-cadence" off 0 'pass\tunit-tests' 'pending\tmacos-cadence / summary'
 
 new_case
+printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/w0" 42 --no-wait
+printf 'fail\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/w1" 42 --no-wait --settle 5
+if [ "$(cat "$CASE_DIR/w1.rc")" -eq 1 ]; then pass "19q cache on: the first reading of a settled look is fresh, not the cached green"; else fail "19q first reading" "rc=$(cat "$CASE_DIR/w1.rc") err=$(cat "$CASE_DIR/w1.err")"; fi
+new_case
+printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
+printf 'fail\tunit-tests\n' > "$CASE_DIR/rows.2"
+run_ci "$CASE_DIR/w2" 42 --no-wait --settle 5
+if [ "$(cat "$CASE_DIR/w2.rc")" -eq 1 ] && [ "$(fetches)" -ge 2 ]; then pass "19r cache on: the second reading is fetched again after the settle"; else fail "19r second reading" "rc=$(cat "$CASE_DIR/w2.rc") fetches=$(fetches) err=$(cat "$CASE_DIR/w2.err")"; fi
+
+new_case
 : > "$CASE_DIR/main_spent"; : > "$CASE_DIR/toks.log"
 got=$(GH_READ_ENV_ROOT="$ROOT/ghr-root" bash -c '. "$1"; cic_init "" && cic_get 60; echo "rc=$? rows=$(printf "%s" "$CIC_ROWS" | tr "\n\t" ",_")"' _ "$LIB" 2>/dev/null)
 if [ "$got" = "rc=0 rows=pending_unit-tests,pass_lint" ]; then pass "14 main token spent: the snapshot reads through the read token"; else fail "14 spent main" "got [$got] err=[$CIC_ERR]"; fi

@@ -443,7 +443,7 @@ else is ignored, so it can never lengthen the wait. A suite sets it to 0 to
 reach the deadline at the first check.
 
 Before its CI wait, `merge-on-green.sh` makes one call
-`check-ci.sh --no-wait --settle 5`; only a pending answer (exit 7), a merge
+`check-ci.sh --no-wait --settle 15` (`CHECK_CI_SETTLE` plus 10 when that is larger); only a pending answer (exit 7), a merge
 state GitHub still blocks (exit 6) or an answer it could not read (exit 2, and
 only while the PR is still open at the same head) starts the wait. `MERGE_ON_GREEN_CI_LOOK=0` skips that call and brings the wait alone back.
 

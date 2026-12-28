@@ -1152,8 +1152,13 @@ ci_rc=7
 if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
     ci_rc=0
     look_start=$SECONDS
+    look_settle=${CHECK_CI_SETTLE:-5}
+    case "$look_settle" in
+        *[!0-9]*) ;;
+        *) look_settle=$((10#$look_settle + 10)); [ "$look_settle" -ge 15 ] || look_settle=15 ;;
+    esac
     CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 \
-        bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle 5 || ci_rc=$?
+        bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle "$look_settle" || ci_rc=$?
     echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
     case "$ci_rc" in
         6) ci_rc=7 ;;
