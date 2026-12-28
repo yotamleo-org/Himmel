@@ -8,7 +8,7 @@
 //        --test-reporter-destination=<file> \
 //        --test-reporter=spec --test-reporter-destination=stdout <globs>
 
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 
 function line(event, entryFile) {
   const d = event.data;
@@ -47,13 +47,21 @@ export default async function* nodeSuiteReporter(source) {
     if (event.type === 'test:enqueue' && d.nesting === 0 && resolve(d.name) === file) started.add(file);
   }
   for (const result of pending) yield line(result);
+  const refused = [];
   if (started.size === 0) {
     process.exitCode = 1;
     console.error('node-suite-reporter: no test file reported its start');
+    refused.push('no test file reported its start');
   }
   for (const file of started) {
     if (finished.has(file)) continue;
     process.exitCode = 1;
     console.error(`node-suite-reporter: ${file} did not report the end of its run`);
+    refused.push(`${relative(process.cwd(), file)} did not report the end of its run: it ran no node:test test, or its process ended early`);
+  }
+  if (refused.length > 0 && process.env.GITHUB_ACTIONS === 'true') {
+    process.once('exit', () => {
+      for (const why of refused) console.log(`::error title=node-suite-reporter::${why}`);
+    });
   }
 }

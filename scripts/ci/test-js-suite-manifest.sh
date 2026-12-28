@@ -250,6 +250,20 @@ m13 '1:inside' "a file without its end record fails the run (2)" inside
 m13 '1:hook' "a file without its end record fails the run (3)" hook
 m13 '1:inside' "one of several files without its end record fails the run and is the one named" whole inside skipped
 
+put ends/plain.test.mjs "console.log('ok');"
+m14() {
+  local actions="$1"
+  (cd "$REPO" && GITHUB_ACTIONS="$actions" node --test --test-reporter="$REPORTER" --test-reporter-destination="$T/m14.jsonl" \
+     --test-reporter=spec --test-reporter-destination=stdout ends/whole.test.mjs ends/plain.test.mjs) > "$T/m14.log" 2>&1
+}
+want='::error title=node-suite-reporter::ends/plain.test.mjs did not report the end of its run: it ran no node:test test, or its process ended early'
+rc=0; m14 true || rc=$?
+if [ "$rc" = 1 ] && [ "$(tail -n 1 "$T/m14.log")" = "$want" ]; then ok "M14: on GitHub the last line names the file and why the run is red"
+else bad "M14: on GitHub: rc=$rc last line: $(tail -n 1 "$T/m14.log")"; fi
+rc=0; m14 '' || rc=$?
+if [ "$rc" = 1 ] && ! grep -q '^::error' "$T/m14.log"; then ok "M14: outside GitHub no annotation line is printed"
+else bad "M14: outside GitHub: rc=$rc"; fi
+
 m10_event() { printf '{"file":"%s","name":"t","nesting":0,"fail":%s,"kind":"test"}\n' "$REPO/pkg/dist/tests/$1" "$2"; }
 m10_good_map() { put "pkg/dist/tests/$1.test.js.map" "{\"version\":3,\"sourceRoot\":\"\",\"sources\":[\"../../tests/$1.test.ts\"]}"; }
 m10_rc0() {
