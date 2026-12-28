@@ -123,12 +123,12 @@ ended "G11 a guard that gives no answer runs no suite" 2
 says "G11 the stop says why" "gave no answer"
 
 repo cleans
-suite a-cleans-up 'echo x > "$R/suites/stray"; : > "$E/wrote"; for _ in $(seq 100); do [ -e "$E/b" ] && break; sleep 0.1; done; sleep 8; rm -f "$R/suites/stray"'
-suite b-fails-beside 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done; rc=0; [ ! -e "$R/suites/stray" ] || rc=1; : > "$E/b"; exit "$rc"'
+suite a-fails-beside 'for _ in $(seq 100); do [ -e "$E/wrote" ] && break; sleep 0.1; done; rc=0; [ ! -e "$R/suites/stray" ] || rc=1; : > "$E/failed"; exit "$rc"'
+suite b-cleans-up 'echo x > "$R/suites/stray"; : > "$E/wrote"; for _ in $(seq 100); do [ -e "$E/failed" ] && break; sleep 0.1; done; sleep 8; rm -f "$R/suites/stray"'
 commit
 run 3 "$GUARD"
 ended "G12 a red result beside a writer that cleans up after itself is not run away" 2
-says "G12 the stop names the suite" "suites/test-b-fails-beside.sh was red or a second try"
+says "G12 the stop names the suite" "suites/test-a-fails-beside.sh was red or a second try"
 
 repo off
 suite a-writes "$writes"
