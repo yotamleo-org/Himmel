@@ -206,7 +206,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   hold; `merge-on-green.sh` asks again at the merge (exit 17). A record with no `delta-main:` line is from
   before this rule and no longer carries. A no-op never stands in for the critics: `review-round.sh judge-go`
   refuses it. "is not a clean merge of main" on a head that is one means `origin/main` here is old: run
-  `git fetch origin`.
+  `git fetch origin`. When only conflict-free merges of `origin/main` separate a head from the judged one,
+  main changed none of the branch's files and the judged GO is from a strong-class judge,
+  `go.sh --trust-reviewed` writes the no-op itself. The judged record's `repeat-ruling:`, pushback and
+  deferral lines do not count at that head.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
   `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and
