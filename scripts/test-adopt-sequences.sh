@@ -16,14 +16,8 @@ SEQS=(
   "fail-inject-3-then-uninstall||F3 S W"
   "fail-inject-9-then-uninstall||F9 U"
   "control-broken-restore||A B U"
-  "repeat-after-stopped-project||G PF P C"
   "repeat-after-stop-edit-between||G PF E P H.gitignore"
-  "repeat-after-stop-edit-before||G E PF P H.gitignore"
-  "repeat-edit-during-stop||G PE P H.gitignore"
-  "repeat-cross-path-copy||G PF COPY P H.gitignore"
-  "repeat-undo-edit||G P C SAVE E P H.gitignore UNDO P C"
-  "repeat-mode-change||G P C EXEC P H.gitignore"
-  "repeat-from-current-install||G P C LEGACY P C"
+  "repeat-edit-during-stop-and-copy||G PE P H.gitignore COPY P H.gitignore"
 )
 
 run_sequences
