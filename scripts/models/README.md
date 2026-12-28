@@ -72,7 +72,9 @@ the row yourself when you edit another part of the line.
 `bash scripts/models/check-wording-sites.sh` fails on a sentence that names a
 model version, states a behaviour and has no row. Add a `sites[]` row. When the
 sentence states no behaviour, add a `not_claims[]` row instead, with `file`,
-`anchor` and `why`. A `not_claims[]` row whose line is gone fails too.
+`anchor`, `why` and `line_sha256`. Hash the full UTF-8 line without its closing
+newline. Any edit to that line requires a fresh review, even if the anchor
+still matches. If it now makes a claim, move it to `sites[]`.
 
 The check reads Markdown in `docs/`, `scripts/`, `.claude/agents/` and
 `.claude/commands/`. Under `marketplace/plugins/<plugin>/` it reads

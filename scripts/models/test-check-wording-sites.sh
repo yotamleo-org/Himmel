@@ -88,15 +88,15 @@ lacks "unchanged registries and pages" "$out" "DRIFT"
 has "unchanged registries and pages" "$out" "CURRENT"
 
 selector=$(awk -F '\t' '$1 == "scripts/models/test-check-wording-sites.sh" { print $2 }' "$ROOT/scripts/ci/tree-invariant-suites.txt")
+registries=$(jq -er '.model_wording.registries[]' "$ROOT/scripts/upstreams.json") || exit 1
 while IFS= read -r registry; do
   if [ -n "$selector" ] && grep -Eq "$selector" <<< "$registry"; then ok; else bad "CI skips $registry"; fi
-done < <(jq -r '.model_wording.registries[]' "$ROOT/scripts/upstreams.json"
-  printf '%s\n' scripts/models/check-wording-sites.sh scripts/lib/current-models.sh)
+done < <(printf '%s\n' "$registries" scripts/models/check-wording-sites.sh scripts/lib/current-models.sh scripts/models/test-check-wording-sites.sh)
 inventory_selector=$(awk -F '\t' '$1 == "scripts/models/test-wording-sites.sh" { print $2 }' "$ROOT/scripts/ci/tree-invariant-suites.txt")
+sources=$(jq -er '.data_sources[].path, .sites[].file' "$INV") || exit 1
 while IFS= read -r source; do
   if [ -n "$inventory_selector" ] && grep -Eq "$inventory_selector" <<< "$source"; then ok; else bad "CI skips inventory validation for $source"; fi
-done < <(printf '%s\n' scripts/models/wording-sites.json
-  jq -r '.data_sources[].path, .sites[].file' "$INV" | sort -u)
+done < <(printf '%s\n' scripts/models/wording-sites.json scripts/models/test-wording-sites.sh "$sources" | sort -u)
 
 new_in() {
   fresh
@@ -118,6 +118,8 @@ new_in "a new id in routing-table.json" scripts/lanes/routing-table.json claude-
   'edit ".alias.fable = \"claude-fable-9\""'
 new_in "a version-first Claude id" scripts/lanes/routing-table.json claude-3-haiku-20240307 haiku \
   'edit ".alias.haiku = \"claude-3-haiku-20240307\""'
+new_in "a latest Claude alias" scripts/lanes/routing-table.json claude-3-5-haiku-latest haiku \
+  'edit ".alias.haiku = \"claude-3-5-haiku-latest\""'
 # shellcheck disable=SC2016
 new_in "a new id in model-prices.tsv" scripts/lanes/lib/model-prices.tsv gemini-9-neon gemini \
   'printf "gemini-9-neon\t1\t2\t3\t4\t5\n" >> "$target"'
@@ -225,6 +227,10 @@ fresh; cp "$tmp/reg.json" "$tmp/reg.keep"
 printf 'not json\n' > "$tmp/reg.json"
 out=$(drift); rc=$?
 rc_is "an unreadable registry" "$rc" 3
+if ! jq '.model_wording.pages = [null]' "$tmp/reg.keep" > "$tmp/reg.json"; then bad "bad page fixture"; fi
+out=$(drift); rc=$?
+rc_is "a malformed page entry" "$rc" 3
+has "a malformed page entry" "$out" "UNCHECKED"
 printf '{"entries":[]}\n' > "$tmp/reg.json"
 out=$(drift); rc=$?
 rc_is "a registry without the block" "$rc" 0
@@ -252,18 +258,29 @@ has "a new behaviour sentence" "$out" "docs/page.md:4"
 jq --arg a "$claim" '.sites = [{id: "s1", file: "docs/page.md", anchor: $a}]' "$tmp/inv.json" > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/inv.json"
 out=$(lint); rc=$?
 rc_is "a registered sentence" "$rc" 0
+printf '%s Sonnet 5.6 is slower than Haiku 5.5.\n' "$claim" > "$lint_root/docs/page.md"
+out=$(lint); rc=$?
+rc_is "a sentence appended to a registered line" "$rc" 1
+has "a sentence appended to a registered line" "$out" "Sonnet 5.6 is slower"
 printf '**%s** Sonnet 5.6 is slower than Haiku 5.5.\n' "$claim" > "$lint_root/docs/page.md"
 out=$(lint); rc=$?
 rc_is "a claim following a registered bold sentence" "$rc" 1
 has "the next claim is reported" "$out" "Sonnet 5.6 is slower"
 printf '%s\n' "$claim" > "$lint_root/docs/page.md"
-jq --arg a "$claim" '.sites = [] | .not_claims = [{file: "docs/page.md", anchor: $a, why: "fixture"}]' "$tmp/inv.json" > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/inv.json"
+jq --arg digest "$(printf '%s' "$claim" | sha /dev/stdin)" '.sites = [] | .not_claims = [{file: "docs/page.md", anchor: "Opus 5.6", line_sha256: $digest, why: "fixture"}]' "$tmp/inv.json" > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/inv.json"
 out=$(lint); rc=$?
 rc_is "a sentence listed as not a claim" "$rc" 0
+printf 'Opus 5.6 tends to pad a report by default and it overthinks routine reviews.\n' > "$lint_root/docs/page.md"
+out=$(lint); rc=$?
+rc_is "an exemption no longer applies after an edit in the same sentence" "$rc" 1
+has "the added claim is shown" "$out" "overthinks routine reviews"
+printf 'Opus 5.6, e.g. in reviews, tends to pad reports.\n' > "$lint_root/docs/page.md"
+out=$(bash "$LINT" --root "$lint_root" --inventory "$tmp/inv.json" 2>&1)
+has "an abbreviation does not split a claim" "$out" "unlisted model-behaviour sentence"
 printf '# Page\n\n%s Sonnet 5.6 is slower than Haiku 5.5.\n' "$claim" > "$lint_root/docs/page.md"
 out=$(lint); rc=$?
 rc_is "a sentence appended to a listed line" "$rc" 1
-has "a sentence appended to a listed line" "$out" "Sonnet 5.6 is slower"
+has "a sentence appended to a listed line invalidates the exemption" "$out" "not_claims"
 printf '| Opus 5.6 | Tends to pad reports |\n' > "$lint_root/docs/page.md"
 printf '{"data_sources":[],"sites":[],"not_claims":[]}\n' > "$tmp/inv.new" && cp "$tmp/inv.new" "$tmp/table.json"
 out=$(bash "$LINT" --root "$lint_root" --inventory "$tmp/table.json" 2>&1); rc=$?

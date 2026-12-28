@@ -20,7 +20,7 @@ cat > "$w/bin/curl" <<'SH'
 out=''
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 cat "$STUB_PAGE" > "$out"
-printf 'text/markdown'
+printf 'text/markdown 200'
 SH
 chmod +x "$w/bin/curl"
 printf 'guide v1\n' > "$w/page"

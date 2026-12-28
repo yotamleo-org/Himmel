@@ -261,7 +261,7 @@ check_model_wording() {
 import concurrent.futures, hashlib, json, os, re, subprocess, sys, tempfile
 
 reg_path, root = sys.argv[1], sys.argv[2]
-ID = re.compile(r'claude-(haiku|sonnet|opus|fable)(?:-\d+)+|claude-(?:\d+-)+(haiku|sonnet|opus|fable)(?:-\d+)?'
+ID = re.compile(r'claude-(?:(haiku|sonnet|opus|fable)(?:-\d+)+|(?:\d+-)+(haiku|sonnet|opus|fable)(?:-\d+)?)(?:-latest)?'
                 r'|(gpt)-\d+[a-z]*(?:\.\d+)?(?:-[a-z0-9]+)*|(gemini)-[a-z0-9.-]+')
 
 try:
@@ -273,6 +273,12 @@ try:
         print('  model-wording: not configured in this registry')
         sys.exit(0)
     known, registries, pages = set(conf['known_ids']), conf['registries'], conf['pages']
+    if not isinstance(pages, list) or not all(
+        isinstance(page, dict) and isinstance(page.get('url'), str) and page['url'].startswith('https://')
+        and isinstance(page.get('families'), list) and all(isinstance(f, str) for f in page['families'])
+        for page in pages
+    ):
+        raise ValueError('invalid guide entry')
     with open(os.path.join(root, 'scripts/models/wording-sites.json'), encoding='utf-8') as fh:
         sites = [(s['id'], s['file'], s['families']) for s in json.load(fh)['sites']]
 except (OSError, ValueError, KeyError, TypeError, AttributeError):

@@ -19,7 +19,7 @@ done
 . "$ROOT/scripts/lib/current-models.sh" || exit 2
 
 python3 - "$tree" "$inv" "$(current_models_family_regex)" <<'PY'
-import json, os, re, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 
 root, inv_path, families = sys.argv[1:4]
 MODEL = re.compile(families + r'|Gemini[ -][0-9]+(\.[0-9]+)?|gemini-(helium|[0-9])')
@@ -43,11 +43,12 @@ try:
     listed = {}
     for row in inv['sites']:
         listed.setdefault(row['file'], []).append(row['anchor'])
-    exempt = [(r['file'], r['anchor'], r['why']) for r in inv.get('not_claims', [])]
+    exempt = [(r['file'], r['anchor'], r['why'], r['line_sha256']) for r in inv.get('not_claims', [])]
 except (OSError, ValueError, KeyError, TypeError) as err:
     die(f'cannot read the inventory {inv_path}: {err!r}')
-for name, anchor, why in exempt:
-    listed.setdefault(name, []).append(anchor)
+
+def matches(line, anchor, digest):
+    return anchor in line and hashlib.sha256(line.encode()).hexdigest() == digest
 
 if os.path.exists(os.path.join(root, '.git')):
     res = subprocess.run(['git', '-C', root, 'ls-files', '-z'], capture_output=True, text=True)
@@ -70,10 +71,15 @@ for name in files:
     with open(path, encoding='utf-8', errors='replace') as fh:
         lines = fh.read().split('\n')
     seen[name] = lines
+    exceptions = [(a, digest) for file, a, _, digest in exempt if file == name]
     for number, line in enumerate(lines, 1):
         covered = [(at, at + len(a)) for a in listed.get(name, []) for at in [line.find(a)] if at >= 0]
+        for anchor, digest in exceptions:
+            if matches(line, anchor, digest):
+                at = line.index(anchor)
+                covered.append((at, at + len(anchor)))
         end = 0
-        for sentence in re.split(r'(?<=[.!?])[*_`~]*\s+', line):
+        for sentence in re.split(r'(?<!e\.g\.)(?<!i\.e\.)(?<=[.!?])[*_`~]*\s+', line):
             start = line.index(sentence, end)
             end = start + len(sentence)
             if any(start < b and a < end for a, b in covered):
@@ -82,8 +88,8 @@ for name in files:
                 print(f'{name}:{number}: unlisted model-behaviour sentence: {sentence}')
                 bad += 1
                 break
-for name, anchor, why in exempt:
-    if not (anchor and why and any(anchor in line for line in seen.get(name, []))):
+for name, anchor, why, digest in exempt:
+    if not (anchor and why and any(matches(line, anchor, digest) for line in seen.get(name, []))):
         print(f'not_claims: stale or incomplete row for {name}: {anchor}')
         bad += 1
 if bad:

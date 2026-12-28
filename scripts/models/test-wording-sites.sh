@@ -31,7 +31,8 @@ def step($seg): ($seg | capture("^(?<n>[^\\[]+)(?<f>\\[(?<k>[^=\\]]*)(=(?<v>[^\\
   | select(type == "object" and has($p.n)) | .[$p.n]
   | if $p.f == null then . else .[]? | select($p.k == "" or .[$p.k] == $p.v) end;
 if $k | test("[.\\[]") then
-  [reduce ($k | split("."))[] as $seg ([.]; [.[] | step($seg)])] | .[0] | length > 0
+  [$k | scan("[^.\\[\\]]+(?:\\[[^\\]]*\\])?")] as $parts
+  | ($parts | join(".")) == $k and ((reduce $parts[] as $seg ([.]; [.[] | step($seg)])) | length > 0)
 else [.. | objects | select(has($k))] | length > 0 end'
 nds=$(jq '.data_sources | length' "$INV")
 j=0
@@ -93,6 +94,11 @@ while [ "$i" -lt "$n" ]; do
 done
 
 if [ "$#" -eq 0 ]; then
+  if jq -e --arg k 'models[id=gpt-6.3-astra].family' "$HAS_KEY" <<< '{"models":[{"id":"gpt-6.3-astra","family":"gpt"}]}' >/dev/null; then
+    ok
+  else
+    bad "a dot inside a model id must stay inside the filter"
+  fi
   # shellcheck source=scripts/lib/himmel-tmp.sh
   . "$ROOT/scripts/lib/himmel-tmp.sh" || exit 1
   tmp=$(himmel_tmp_mkdir wording-sites-test) || exit 1
