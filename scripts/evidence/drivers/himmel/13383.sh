@@ -18,7 +18,7 @@ export GIT_CONFIG_GLOBAL="$n" GIT_CONFIG_SYSTEM="$n"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 export EVIDENCE_RUN_DIR="$w/run" EVIDENCE_CHROMIUM="$w/bin/chromium" EVIDENCE_FFMPEG="$w/bin/ffmpeg"
-mkdir -p "$w/bin" "$w/repo" || fail "no fixture directory"
+mkdir -p "$w/bin" "$w/repo" "$w/run/gh" || fail "no fixture directory"
 printf '#!/usr/bin/env bash\nfor a; do case "$a" in --screenshot=*) printf png > "${a#--screenshot=}" ;; esac; done\n' > "$w/bin/chromium"
 printf '#!/usr/bin/env bash\nfor a; do last="$a"; done\nprintf mp4 > "$last"\n' > "$w/bin/ffmpeg"
 chmod +x "$w/bin/chromium" "$w/bin/ffmpeg"
@@ -41,7 +41,7 @@ commit_driver() {
 record() {
     local ref="$head"
     [ "$1" != before ] || ref="$base"
-    out="$(bash scripts/evidence/record.sh --mode pr --ticket TEST-1 --side "$1" --ref "$ref" --driver-ref "$head" --pr 7 --slug fixture-org/fixture-repo --out "$w/$2/$1" --pin-ref HEAD --no-sandbox 2>&1)"
+    out="$(bash scripts/evidence/record.sh --mode pr --ticket TEST-1 --side "$1" --ref "$ref" --driver-ref "$head" --pr 7 --slug fixture-org/fixture-repo --out "$w/$2/$1" --pin-ref HEAD --no-sandbox --test-gh "$w/run/gh" 2>&1)"
 }
 
 commit_driver 'echo "EVIDENCE-CLAIM holds"' v2
