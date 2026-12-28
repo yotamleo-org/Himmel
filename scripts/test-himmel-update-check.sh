@@ -1223,7 +1223,7 @@ else
 fi
 # shellcheck source=scripts/lib/sha256-bin.sh
 # shellcheck disable=SC1091
-AGY_PROF="$AGY_T3/userdata/providers/antigravity/$(. "$REAL_ROOT/scripts/lib/sha256-bin.sh"; printf %s antigravity_worker | sha256_hex)/config"
+AGY_PROF="$AGY_T3/userdata/providers/antigravity/$(. "$REAL_ROOT/scripts/lib/sha256-bin.sh"; printf %s antigravity_worker | sha256_hex -)/config"
 mkdir -p "$AGY_PROF"
 printf '{"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command"}]}}\n' > "$AGY_PROF/hooks.json"
 agy_run apply >/dev/null
