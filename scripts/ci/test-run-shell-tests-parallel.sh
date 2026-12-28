@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-run-shell-tests-parallel.sh: run-shell-tests.sh runs SUITE_JOBS suites at once, deny-listed ones alone.
+# test-run-shell-tests-parallel.sh: run-shell-tests.sh runs up to SUITE_JOBS suites at once, deny-listed ones alone.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

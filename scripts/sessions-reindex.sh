@@ -2,7 +2,7 @@
 # sessions-reindex.sh: index the vault session notes and create missing repo hub notes (--help).
 set -uo pipefail
 
-VAULT="${HOME}/Documents/luna"
+unset VAULT
 while [ $# -gt 0 ]; do
     case "$1" in
         --vault) VAULT="$2"; shift 2 ;;
@@ -11,7 +11,7 @@ while [ $# -gt 0 ]; do
 sessions-reindex.sh: connect auto-captured session notes into the vault graph.
 Regenerates <vault>/sessions/_index.md, grouped by month, and creates each missing
 <vault>/sessions/<repo>.md hub note, unless a note of that name already exists
-elsewhere in the vault. Existing notes are left untouched. Idempotent.
+elsewhere in the vault. Existing hub notes are left untouched. Idempotent.
 A session note is a *.md under sessions/ with `type: session` in its frontmatter;
 names starting with "_" are skipped.
 
@@ -21,6 +21,7 @@ EOF
         *) echo "unknown arg: $1" >&2; exit 2 ;;
     esac
 done
+VAULT="${VAULT-${HOME}/Documents/luna}"
 # shellcheck disable=SC2088  # the "~" patterns are literal case-pattern matches, not expansions
 case "$VAULT" in
     "~")    VAULT="$HOME" ;;

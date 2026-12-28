@@ -21,7 +21,7 @@ Usage: base-history-gate.sh [--base <ref>] [--tip <ref>]
   --tip   the branch tip to judge (default: HEAD)
 The judged range is merge-base(base, tip)..tip, so a branch behind its base is not charged
 with the base's own newer commits.
-Exit: 0 clean (or the gate script is absent from the base ref: nothing to mirror)
+Exit: 0 for help, a clean result or no gate script on the base ref
       1 findings, printed as path:line: <reason>: <text>, then the way out
       2 cannot evaluate: a ref does not resolve, the base lacks the classifier or the list, git failed
 EOF

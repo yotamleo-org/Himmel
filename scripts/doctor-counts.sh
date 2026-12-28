@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # doctor-counts.sh: the one writer of the statusline's doctor counts file (sourced, bash 3.2-safe).
-# Returns non-zero on any failure; callers treat that as best-effort.
+# doctor_counts_write <state-dir> <fail> <warn> returns non-zero on failure.
 # shellcheck source=lib/prim.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/lib/prim.sh" || return 1

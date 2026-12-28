@@ -14,7 +14,7 @@ Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
   vm.mode none exits 3 (SKIP) before any ssh.
   Windows: bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 <key>
 
-Exit: 0 all assertions passed; 1 an assertion failed; 3 VM unreachable or skipped.
+Exit: 0 for help or all assertions passed, 1 for a failed assertion, 3 for an unreachable or skipped VM.
 EOF
     exit 0 ;;
 esac

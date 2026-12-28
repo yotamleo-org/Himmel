@@ -7,7 +7,7 @@ case "${1:-}" in
     cat <<'HELP'
 Usage: bash scripts/ci/test-snyk-weekly-workflow.sh
 Env:   SNYK_WEEKLY_YML  workflow under test (default: .github/workflows/snyk-weekly.yml).
-Exit:  0 all cases passed; 1 at least one failed.
+Exit:  0 for help or all cases passed, 1 if at least one failed.
 HELP
     exit 0 ;;
 esac

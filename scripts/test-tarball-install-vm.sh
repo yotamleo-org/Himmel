@@ -14,7 +14,7 @@ Usage: bash scripts/test-tarball-install-vm.sh [user@host] [port] [identity]
   $HOME/.ssh/id_ed25519, unless ~/.himmel/config.json sets vm.mode remote.
   vm.mode none exits 3 (SKIP) before any ssh.
 
-Exit: 0 converged; 1 an assertion failed; 3 VM unreachable or skipped.
+Exit: 0 for help or convergence, 1 for a failed assertion, 3 for an unreachable or skipped VM.
 EOF
     exit 0 ;;
 esac

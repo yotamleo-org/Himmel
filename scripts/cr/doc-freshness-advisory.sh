@@ -10,6 +10,8 @@ cat <<'EOF'
 Usage:
   bash scripts/cr/doc-freshness-advisory.sh
 
+Relative calls, including --help, use the version in the anchor checkout.
+
 Stdout contract - same three shapes the fence printed, ASCII only:
   Doc-freshness (advisory) - mapped sources changed without their docs:
     - <src> -> update <doc>
