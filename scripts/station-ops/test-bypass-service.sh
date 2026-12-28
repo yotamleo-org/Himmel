@@ -379,6 +379,54 @@ out=$(env -u CLAUDECODE BYPASSD_SERVICE_OS=Darwin HOME="$H" PATH=/usr/bin:/bin b
 assert_eq "RED m1: no config record on a host with no service manager: exit 0" 0 "$rc"
 assert_contains "RED m1: and names the one command, no manager probe" "himmelctl bypass on" "$out"
 
+echo "== a symlink or non-regular entry at restart-pending is refused, never followed =="
+svc_lin() { svc env BYPASSD_SERVICE_OS=Linux bash "$R/$OPS/bypass-service.sh" "$@"; }
+MARK() { printf '%s' "$H/.himmel/state/bypass-service/restart-pending"; }
+mk pendsym
+svc_lin on --bucket "$B" >/dev/null
+printf '# edited\n' >> "$U/$UNIT"
+UNIT_SUM=$(cksum < "$U/$UNIT")
+printf 'victim bytes\n' > "$D/victim"
+VICTIM_SUM=$(cksum < "$D/victim")
+ln -s "$D/victim" "$(MARK)"
+: > "$D/calls"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "RED 11123: an on with a symlink at restart-pending exits 2" 2 "$rc"
+assert_contains "RED 11123: and names the marker path" "$(MARK)" "$out"
+assert_eq "RED 11123: the symlink target keeps its exact bytes" "$VICTIM_SUM" "$(cksum < "$D/victim")"
+assert_eq "RED 11123: the symlink is left in place, not removed" yes "$([ -L "$(MARK)" ] && echo yes || echo no)"
+assert_eq "RED 11123: the installed unit is not touched" "$UNIT_SUM" "$(cksum < "$U/$UNIT")"
+assert_absent "RED 11123: nothing is restarted or reloaded" "systemctl --user" "$(calls)"
+mk pendsym2
+mkdir -p "$H/.himmel/state/bypass-service"
+ln -s "$D/nowhere" "$(MARK)"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "RED 11123: a dangling symlink at restart-pending also exits 2" 2 "$rc"
+assert_eq "RED 11123: and installs no unit" no "$([ -e "$U/$UNIT" ] && echo yes || echo no)"
+assert_eq "RED 11123: and creates nothing at the dangling target" no "$([ -e "$D/nowhere" ] && echo yes || echo no)"
+mk pendsym3
+mkdir -p "$(MARK)"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "RED 11123: a directory at restart-pending exits 2" 2 "$rc"
+assert_eq "RED 11123: and installs no unit" no "$([ -e "$U/$UNIT" ] && echo yes || echo no)"
+mk pendreg
+svc_lin on --bucket "$B" >/dev/null
+printf '# edited\n' >> "$U/$UNIT"
+printf 'old\n' > "$(MARK)"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "11123 control: a regular marker file still lets on exit 0" 0 "$rc"
+assert_eq "11123 control: and the marker is cleared after the restart" no "$([ -e "$(MARK)" ] && echo yes || echo no)"
+assert_eq "11123 control: and the unit is installed" yes "$([ -f "$U/$UNIT" ] && echo yes || echo no)"
+mk pendmac
+mkdir -p "$H/.himmel/state/bypass-service"
+printf 'victim bytes\n' > "$D/victim"
+ln -s "$D/victim" "$(MARK)"
+out=$(env -u CLAUDECODE BYPASSD_SERVICE_OS=Darwin HOME="$H" PATH="$BIN:$PATH" STUB_DIR="$D" bash "$R/$OPS/bypass-service.sh" on --bucket "$B" 2>&1); rc=$?
+assert_eq "RED 11123: a macOS on with a symlink at restart-pending exits 2" 2 "$rc"
+assert_eq "RED 11123: and installs no LaunchAgent" no "$([ -e "$H/Library/LaunchAgents/$PLIST" ] && echo yes || echo no)"
+assert_eq "RED 11123: and leaves the symlink and its target in place" "victim bytes" "$([ -L "$(MARK)" ] && cat "$D/victim")"
+assert_absent "RED 11123: and never calls launchctl bootstrap" "bootstrap" "$(calls)"
+
 echo
 echo "bypass-service: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

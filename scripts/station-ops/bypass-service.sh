@@ -34,6 +34,7 @@ die() { echo "bypass-service: $*" >&2; exit 2; }
 refuse_claude() { [ -z "${CLAUDECODE:-}" ] || die "refusing to $1 from inside a Claude session; the operator runs it from their own shell"; }
 darwin() { [ "$OS" = Darwin ]; }
 installed_path() { if darwin; then echo "$AGENT_DIR/$PLIST"; else echo "$UNIT_DIR/$UNIT"; fi; }
+marker_ok() { { [ ! -L "$PENDING" ] && { [ ! -e "$PENDING" ] || [ -f "$PENDING" ]; }; } || die "refusing: $PENDING is a symlink or not a regular file; the operator inspects and removes it by hand. Nothing was changed."; }
 conf_get() { sed -n "s/^$1=//p" "$CONFIG" 2>/dev/null | head -n 1; }
 
 render() {
@@ -89,6 +90,7 @@ bucket_arg() {
 cmd_on() {
     refuse_claude "turn the bypass daemon on" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     need_manager
+    marker_ok
     local bucket repo pin_hd="" path q out live own was_active="" changed=1
     bucket=$(bucket_arg "$@") || exit $?
     repo=$REPO; q="$bucket/bypass-queue"
@@ -112,6 +114,7 @@ cmd_on() {
     if [ -f "$path" ] && cmp -s "$path" "$path.new"; then changed=""; fi
     { printf 'bucket=%s\nrepo=%s\n' "$bucket" "$repo"; [ -z "$pin_hd" ] || printf 'handover_dir=%s\n' "$pin_hd"; [ "${HIMMEL_WORKER_SESSION_TABS:-}" = 0 ] || printf 'worker_tabs=1\n'; } >"$CONFIG.new" || { rm -f "$path.new"; die "cannot save the configuration in $STATE"; }
     if [ ! -f "$CONFIG" ] || ! cmp -s "$CONFIG" "$CONFIG.new"; then changed=1; fi
+    marker_ok
     [ ! -e "$PENDING" ] || changed=1
     if [ -n "$changed" ] && [ -n "$was_active" ]; then : >"$PENDING" || { rm -f "$path.new" "$CONFIG.new"; die "cannot record the pending restart in $STATE"; }; fi
     mv "$path.new" "$path" || die "cannot install the unit"
@@ -121,14 +124,14 @@ cmd_on() {
         mkdir -p "$HOME/.himmel"
         launchctl bootout "gui/$UID_N/$LABEL" >/dev/null 2>&1
         launchctl bootstrap "gui/$UID_N" "$path" || die "launchctl bootstrap failed for $path" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
-        rm -f "$PENDING"
+        marker_ok; rm -f "$PENDING"
         echo "bypass daemon: on ($LABEL loaded; it starts at your login)" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         return 0
     fi
     sctl daemon-reload || die "systemctl --user daemon-reload failed" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     sctl enable --now "$UNIT" || die "systemctl --user enable --now $UNIT failed" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     if [ -n "$was_active" ] && [ -n "$changed" ]; then sctl restart "$UNIT" || die "systemctl --user restart $UNIT failed"; fi
-    rm -f "$PENDING"
+    marker_ok; rm -f "$PENDING"
     if ! loginctl enable-linger "$(id -un)" 2>/dev/null; then
         echo "WARNING: lingering is not enabled, so the daemon starts at your next login, not at boot. Run once: loginctl enable-linger $(id -un)" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
     fi
