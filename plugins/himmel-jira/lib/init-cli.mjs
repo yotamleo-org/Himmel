@@ -61,8 +61,12 @@ if (args.discover) {
     process.exit(2);
   }
   try {
-    const res = await runInit({ projects });
-    console.log(res.summary || 'OK');
+    const res = await runInit({ envOverride: args['env-path'], projects });
+    if (res.needsPrompt) {
+      console.error(`init: still missing ${res.missing.join(' ')}; add to ${res.envFile} or with --write-env, then re-run`);
+      process.exit(1);
+    }
+    console.log(res.summary);
     process.exit(0);
   } catch (e) {
     console.error(`init: ${e.message}`);
