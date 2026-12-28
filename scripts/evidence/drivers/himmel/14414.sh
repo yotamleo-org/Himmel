@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the nightly test history is written when GitHub answers 502 to a page of 100 jobs, and a run it still cannot fetch leaves a saved table that says so, with exit 4.
 # not-shown: GitHub itself, stood in for by a gh stub; the call cap, the rate limit and the workflow steps.
+# verify: fix
 # mutate: scripts/measurements/standing-table.py::per_page=50&filter=all
 set -u
 
