@@ -3334,7 +3334,7 @@ class KeyHeld(unittest.TestCase):
     @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
     def test_a_dead_owner_with_no_session_record_is_held_by_a_live_claude(self):
         claude = self.bucket / 'claude'
-        shutil.copy(shutil.which('bash'), claude)
+        (os.symlink if sys.platform == 'darwin' else shutil.copy)(shutil.which('bash'), claude)
         gone = subprocess.Popen([sys.executable, '-c', 'pass'])
         ghost = dict(self.fr.identity(os.getpid()), pid=gone.pid)
         gone.wait()

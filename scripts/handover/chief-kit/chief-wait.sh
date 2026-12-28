@@ -78,7 +78,7 @@
 #                               its version, each with its reason, under `# rows left in <version>`;
 #                               the wake line carries
 #                               dispatchable=<n> keys=<KEY>,..., the count and keys of
-#                               the rows tick.sh --pool-dispositions calls dispatchable
+#                               the rows tick.sh --pool-dispositions calls dispatchable and unparked
 #                               (LOCAL, CLOUD, RESUME, DESIGN rows and a series' tickets; also on a
 #                               pool-unresolved wake; a pool that lists a row keeps
 #                               this wake even when every key carries a
@@ -2094,7 +2094,7 @@ underfill_block() {
             { print }')"
     fi
     if [ -n "$short" ] || [ -n "$listed" ]; then
-        dkeys="$({ printf '%s\n' "$pool_dispatch"; printf '%s\n' "$back_dispatch"; } | sed '/^$/d' | sort -u)"
+        dkeys="$({ printf '%s\n' "$pool_dispatch"; printf '%s\n' "$back_dispatch"; } | sed '/^$/d' | sort -u | grep -vxF -f <(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-parked //p'))"  # swallow-ok: every key parked leaves no line, which counts 0
         count="$(printf '%s\n' "$dkeys" | grep -c . || true)"  # swallow-ok: grep -c prints 0 and exits 1 on no key
         [ "$count" = 0 ] || dkeys="$(printf '%s\n' "$dkeys" | paste -sd, -)"
         [ "$count" != 0 ] || [ -z "$back_failed" ] || count=""

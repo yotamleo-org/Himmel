@@ -28,7 +28,7 @@ mkdir -p "$w/base/marketplace/plugins/himmel-ops/scripts"
 cp marketplace/plugins/himmel-ops/scripts/ticket-policy*.mjs "$w/base/marketplace/plugins/himmel-ops/scripts/"
 cp .pre-commit-config.yaml "$w/base/"
 cd "$w/base" || exit 2
-rm -f scripts/cr/coderabbit-local.mjs
+rm -f scripts/cr/coderabbit-local.mjs scripts/ci/final-check-scans.txt
 find scripts -type f \( -name 'test-*.sh' -o -name '*.test.*' \) -delete
 suite=scripts/setup/test-dedupe-plugin-installs.sh
 printf '%s\n' '#!/usr/bin/env bash' 'jq -ne "[1] + [2] == [1,2]"' > "$suite"
