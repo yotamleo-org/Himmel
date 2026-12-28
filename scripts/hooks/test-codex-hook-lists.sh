@@ -56,7 +56,7 @@ optional = {'handover', 'luna-correlate'}
 for name in sorted(plugins):
     folder = f'marketplace/plugins/{name}'
     rel = f'{folder}/hooks/hooks.json'
-    if name not in optional or (root / rel).exists():
+    if name not in optional or (root / rel).exists() or (root / rel).is_symlink():
         lists[name] = rel
     manifest = f'{folder}/.claude-plugin/plugin.json'
     try:
@@ -77,16 +77,23 @@ for rel in ('.codex/config.toml', 'scripts/codex/codex-requirements.toml'):
 
 alone = set()
 try:
-    row = re.search(r'^[ \t]*((?:\*:[\w.-]+\.sh\s*\|\s*)*\*:[\w.-]+\.sh)\s*\)\s*;;', read(adapter), re.M)
-    if not row:
+    arms = re.findall(r'^[ \t]*((?:\*:[\w.-]+\.sh\s*\|\s*)*\*:[\w.-]+\.sh)\s*\)\s*;;', read(adapter), re.M)
+    if not arms:
         raise ValueError('standalone checks not found')
-    alone = {part.strip()[2:] for part in row[1].split('|')}
+    alone = {part.strip()[2:] for arm in arms for part in arm.split('|')}
 except (OSError, ValueError) as error:
     unreadable(adapter, error)
 
 def inspect(command, rel):
     if not isinstance(command, str) or not command.strip():
         raise ValueError('missing command')
+    # shlex preserves escaped newlines. The shell joins lines before splitting words.
+    def join_lines(match):
+        if match[0].startswith("'"):
+            return match[0]
+        return re.sub(r'\\(.)', lambda m: '' if m[1] == '\n' else m[0], match[0], flags=re.S)
+
+    command = re.sub(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.""", join_lines, command, flags=re.S)
     lexer = shlex.shlex(command, posix=True, punctuation_chars='();&|<>\n')
     lexer.whitespace_split = True
     lexer.commenters = ''
@@ -207,9 +214,12 @@ only_problem_in_copy none "a table name in a TOML string is text" "fs.writeFileS
 only_problem_in_copy UNREADABLE "a command entry needs a command" "add('project', 'PreToolUse', undefined)"
 only_problem_in_copy UNREADABLE "a matcher must be text" "change(list('project'), doc => { doc.hooks.PreToolUse = [{matcher:123,hooks:[]}]; })"
 only_problem_in_copy none "an optional plugin can supply a list" "const f = at(list('handover')); fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.writeFileSync(f, JSON.stringify({hooks:{}}))"
+only_problem_in_copy UNREADABLE "a supplied optional list is read" "fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.writeFileSync(at(list('handover')), '{')"
+only_problem_in_copy UNREADABLE "a broken optional link is unreadable" "const f = at(list('handover')); fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.rmSync(f, {force:true}); fs.symlinkSync('missing.json', f)"
 only_problem_in_copy none "unselected plugins are ignored" "const f = at('scripts/codex/himmel-plugin-set.conf'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\\blean-skills\\b/g, '')); fs.rmSync(at(list('lean-skills')), {force:true})"
 
 only_problem_in_copy none "spaces between case patterns are accepted" "const f = at('.codex/codex-hook-adapter.sh'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('.sh|*:', '.sh | *:'))"
+only_problem_in_copy NOT-ALONE "a second case arm is read" "const f = at('.codex/codex-hook-adapter.sh'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('.sh|*:', '.sh) ;;\\n    *:')); add('project', 'PreToolUse', 'run-hook.sh guard-worker-context-handoff.sh+other.sh')"
 for name in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
   only_problem_in_copy NOT-ALONE "$name in a login shell is read" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh $name+block-read-secrets.sh'\")"
   only_problem_in_copy NOT-ALONE "$name in a shell command is read" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --sandbox $name+block-read-secrets.sh'\")"
@@ -221,6 +231,7 @@ done
 
 only_problem_in_copy none "--permission-request without --lifecycle passes" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
 only_problem_in_copy BOTH-FLAGS "--permission-request with --lifecycle is refused" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle --sandbox --permission-request a.sh')"
+only_problem_in_copy BOTH-FLAGS "a continued command keeps both flags" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle ' + String.fromCharCode(92, 10) + ' --permission-request a.sh')"
 only_problem_in_copy BOTH-FLAGS "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
 only_problem_in_copy none "separate commands have independent flags" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --lifecycle a.sh; run-hook.sh --permission-request b.sh'\")"
 
