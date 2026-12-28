@@ -179,7 +179,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 #!/bin/sh
 case "\$1 \$2" in
     "-d "*/append-results-scan.XXXXXX) d="\${2%XXXXXX}gzgKkc"; mkdir "\$d" && echo "\$d" ;;
-    */append-results-XXXXXX" ") f="\${1%XXXXXX}gzgKkc"; : > "\$f"; echo "\$f" ;;
+    */append-results?XXXXXX" ") f="\${1%XXXXXX}gzgKkc"; : > "\$f"; echo "\$f" ;;
     *) exec "$real_mktemp" "\$@" ;;
 esac
 SH
@@ -274,7 +274,7 @@ check "12: a worker with no bus identity runs no re-adopt" "$(cat "$tmp/bus.log"
 anc13="$tmp/anchor13"
 mkdir -p "$anc13/scripts/handover/chief-kit" "$anc13/scripts/lib" "$anc13/marketplace/plugins/himmel-bus/bin"
 for f13 in append-results.sh bucket-gitleaks.sh worker-doc-lock.sh; do cp "$HERE/$f13" "$anc13/scripts/handover/chief-kit/$f13"; done
-cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$HERE/../../lib/himmel-tmp.sh" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 cp -r "$HERE/../../lib/flock-fallback" "$anc13/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 # shellcheck disable=SC2016  # $2 expands in the stub, not here
 printf '#!/bin/sh\necho "adopted: legx chief CON-A-chief -> $2"\n' > "$anc13/marketplace/plugins/himmel-bus/bin/bus"
@@ -318,7 +318,7 @@ WORKER_SESSION_JIRA_STATUS=0 bash "$SCRIPT" "$d14b" "LIVE fixture" >/dev/null 2>
 check "14: with a Chief Rulings section after Results the bullet lands at its end, in doc order" "$(sed -n '9,10p' "$d14b" | sed 's/^- [0-9:]* //' | tr '\n' '|')" "ruling|LIVE fixture|"
 
 mkdir -p "$tmp/sep/co/scripts/lib" "$tmp/sep/meta"
-cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
+cp "$HERE/../../lib/git-clean.sh" "$HERE/../../lib/jira-cli-path.sh" "$HERE/../../lib/flock.sh" "$HERE/../../lib/himmel-tmp.sh" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 cp -r "$HERE/../../lib/flock-fallback" "$tmp/sep/co/scripts/lib/" || { echo "FAIL: fixture setup (cp)" >&2; exit 1; }
 git init -q --separate-git-dir "$tmp/sep/meta/gitdir" "$tmp/sep/co"
 check "14: the separate-git-dir fixture was built" "$([ -f "$tmp/sep/co/.git" ] && [ -d "$tmp/sep/meta/gitdir" ] && echo built)" built
