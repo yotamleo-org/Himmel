@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Every hook list Codex loads from this repository stays free of three kinds of
-# entry; a list that is missing or cannot be read fails the suite.
+# Promise: A missing, unreadable or incompatible Codex hook list fails the check
+# before an unsupported entry can reach a session.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
