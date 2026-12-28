@@ -788,7 +788,7 @@ if command -v timeout >/dev/null 2>&1; then
     eq "T11: the log says how the owner was found" "merge-block-alert: route=owner chief=ownerchief (branch $BR, fleet manifest ownerchief, by ticket key)" "$(grep 'route=' "$CASE/err")"
 
     n=0
-    for pair in "ACME-1192 $BR" "ACME-11927 fix/acme-1192-demo" "ACME-11927 fix/xacme-11927-demo" "ACME-11927 fix/no-key-here" "ACME-11927 fix/acme-500-demo"; do
+    for pair in "ACME-1192 $BR" "ACME-11927 fix/acme-1192-demo" "ACME-11927 fix/xacme-11927-demo" "ACME-11927 fix/no-key-here" "ACME-11927 fix/acme-500-demo" "ACME-11927 fix/acme-11927abc"; do
         n=$((n + 1)); new_case "o12-$n"; two_chiefs "$CASE"
         t3_brief "$CASE" ownerchief "${pair%% *}"
         MBA_STUB_BRANCH="${pair#* }" run_alert "$CASE" octo/demo 42 $H "$RV"
@@ -820,8 +820,19 @@ if command -v timeout >/dev/null 2>&1; then
     printf -- '---\nresume_cwd: /x/elsewhere\n---\n' >> "$CASE/handovers/ACME-11927-N1-t3-demo-2026-12-24.md"
     MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
     eq "T16: a brief that names another folder is never matched by ticket key" "1 0" "$(chief_lines "$CASE" opsdesk) $(chief_lines "$CASE" ownerchief)"
+
+    new_case o17; two_chiefs "$CASE"
+    t3_brief "$CASE" ownerchief ACME-11927
+    MBA_STUB_BRANCH=release-2026/fix/acme-11927-route run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T17: an earlier key-like part of the branch does not hide the ticket key" "1 0" "$(chief_lines "$CASE" ownerchief) $(chief_lines "$CASE" opsdesk)"
+
+    new_case o18; two_chiefs "$CASE"
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    sed -i.bak 's/"lane":"native"/"lane":""/' "$CASE/handovers/ownerchief.fleet.json"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T18: a row with an empty lane still matches by its folder" "1 0" "$(chief_lines "$CASE" ownerchief) $(chief_lines "$CASE" opsdesk)"
 else
-    echo "  SKIP: R7-R13b, R17, T1-T16 need GNU timeout"
+    echo "  SKIP: R7-R13b, R17, T1-T18 need GNU timeout"
 fi
 
 FBDIR="$TMP/fallback-lib"; mkdir -p "$FBDIR"
