@@ -43,6 +43,11 @@ it, a command that names docker or podman is refused. The infrastructure guard
 needs `shfmt` to read a `$(...)` or backtick in a heredoc command; without it,
 such a command is refused.
 
+From version 0.1.22, the plugin refuses the call when a check can't answer. To
+turn the plugin off, type `/plugin disable himmel-guard@himmel` in Claude Code
+and then `/reload-plugins`, or run `claude plugin disable himmel-guard@himmel`
+in a terminal in the project's folder and start Claude Code again.
+
 ## Optional: how to turn it on
 
 The himmel install puts this plugin on disk and leaves it disabled. To turn it

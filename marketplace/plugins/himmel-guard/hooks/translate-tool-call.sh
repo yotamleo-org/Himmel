@@ -1,6 +1,47 @@
 #!/usr/bin/env bash
 # translate-tool-call.sh <guard.sh>: runs <guard.sh> on the hook payload in Claude's shape.
+SECONDS=0
 set -u
+
+verdict=2 limit=8 group='' watcher=''
+trap 'exit "$verdict"' EXIT
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
+check=''
+[ "$#" -eq 0 ] || check=${!#}
+[ "$check" != --himmel-skip ] || check=''
+check=${check##*/}
+check=${check%.sh}
+
+refuse() {
+    echo "himmel-guard: ${check:-a check (none was named)} could not answer ($1), so this call was not run. Try it once more. If it keeps happening, the user can turn the plugin off: type /plugin disable himmel-guard@himmel in Claude Code and then /reload-plugins, or run claude plugin disable himmel-guard@himmel in a terminal in the project's folder and start Claude Code again." >&2
+    exit 2
+}
+
+end_groups() {
+    [ -z "$group" ] || kill -KILL -- "-$group" 2>/dev/null
+    [ -z "$watcher" ] || kill -KILL -- "-$watcher" 2>/dev/null
+}
+trap 'end_groups; refuse "its wrapper was interrupted"' HUP INT TERM
+
+run_check() {
+    local rc=0 left=$((limit - SECONDS))
+    [ "$left" -gt 0 ] || refuse "stopped after $limit seconds"
+    set -m
+    { printf '%s' "$1" | bash "$guard"; } &
+    group=$!
+    (sleep "$left"; kill -KILL -- "-$group") </dev/null >/dev/null 2>&1 &
+    watcher=$!
+    set +m
+    wait "$group" 2>/dev/null || rc=$?
+    { end_groups; wait "$watcher"; } 2>/dev/null
+    case "$rc" in
+        0 | 2)
+            verdict=$rc
+            exit "$rc" ;;
+        137) [ "$SECONDS" -lt "$limit" ] || refuse "stopped after $limit seconds" ;;
+    esac
+    refuse "it ended with code $rc"
+}
 
 wired_by_project() {
     local tool
@@ -23,50 +64,37 @@ himmel_ops_active() {
         "${files[@]}" >/dev/null 2>&1
 }
 
-input=$(cat && printf x) || {
-    echo "translate-tool-call: could not read the hook payload; refusing the tool call" >&2
-    exit 2
-}
+input=$(cat && printf x) || refuse "the hook payload could not be read"
 input=${input%x}
 
 if [ "${1:-}" = --himmel-skip ]; then
     shift
     name=${1##*/}
     if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
-        if wired_by_project "$name" "$input"; then exit 0; fi
+        if wired_by_project "$name" "$input"; then verdict=0; exit 0; fi
         scope=out
         if himmel_ops_active; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
         case "$scope" in
             himmel | adopted)
                 case "$name" in
                     block-docker-privesc.sh | block-infra-destroy.sh)
-                        if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/$name" ]; then exit 0; fi ;;
-                    *) exit 0 ;;
+                        if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/$name" ]; then verdict=0; exit 0; fi ;;
+                    *) verdict=0; exit 0 ;;
                 esac ;;
         esac
     fi
 fi
 
 guard=${1:-}
-if [ -z "$guard" ]; then
-    echo "translate-tool-call: missing guard path" >&2
-    exit 2
-fi
+[ -n "$guard" ] || refuse "no check was named"
 table="$(cd "$(dirname "$0")" && pwd)/lib/harness-tool-map.json"
 
-if ! command -v jq >/dev/null 2>&1; then
-    echo "translate-tool-call: jq not found; refusing the tool call" >&2
-    exit 2
-fi
+command -v jq >/dev/null 2>&1 || refuse "jq is not installed. Install it, or turn the plugin off"
 
 kind=$(printf '%s' "$input" | jq -rs 'if length == 1 and (.[0] | type) == "object" and (.[0].tool_name | type) == "string" then "tool" else "other" end' 2>/dev/null) || kind=other
-if [ "$kind" != tool ]; then
-    printf '%s' "$input" | bash "$guard"
-    exit $?
-fi
+[ "$kind" = tool ] || run_check "$input"
 if [ "$(printf '%s' "$input" | jq -r '.toolInputTruncated == true and .hook_event_name != "PostToolUse" and .hook_event_name != "PostToolUseFailure"')" != false ]; then
-    echo "translate-tool-call: the harness marked this tool input truncated, so no guard can judge all of it; refusing the tool call" >&2
-    exit 2
+    refuse "the harness cut the tool input short, so no check can judge all of it"
 fi
 
 shape='type == "object"
@@ -80,8 +108,7 @@ shape='type == "object"
         and ((has("empty") | not) or ((.empty | type) == "array" and all(.empty[]; type == "string")))
         and ((has("keys") | not) or ((.keys | type) == "object" and all(.keys[]; type == "string"))))'
 if ! { tbl=$(cat "$table" 2>/dev/null) && printf '%s' "$tbl" | jq -se "length == 1 and (.[0] | $shape)" >/dev/null 2>&1; }; then
-    echo "translate-tool-call: harness tool table $table is missing, unreadable or malformed; refusing the tool call" >&2
-    exit 2
+    refuse "its tool table $table is missing, unreadable or malformed"
 fi
 
 out=$(printf '%s' "$input" | jq -c --argjson t "$tbl" '
@@ -117,14 +144,7 @@ out=$(printf '%s' "$input" | jq -c --argjson t "$tbl" '
          then .tool_input = .tool_input.tool_input else . end)
         | .tool_name = "mcp__" + $n
         | mapevent
-    else null end') || {
-    echo "translate-tool-call: the tool call could not be translated (see jq's error above); refusing it" >&2
-    exit 2
-}
+    else null end') || refuse "the tool call could not be translated, see jq's error above"
 
-if [ "$out" = null ]; then
-    printf '%s' "$input" | bash "$guard"
-else
-    printf '%s\n' "$out" | bash "$guard"
-fi
-exit $?
+[ "$out" != null ] || run_check "$input"
+run_check "$out"$'\n'
