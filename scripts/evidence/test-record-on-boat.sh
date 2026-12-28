@@ -315,12 +315,16 @@ grep -q 'umount /proc/sys/kernel/random/boot_id' "$SUITE/setup" && grep -q 'bubb
     && pass "14032 I setup readies the sandbox and the command names the service" || bad "14032 I setup"
 reset; PLACE=instabox; printf 'on' > "$SUITE/extra"; refused_before "14032 I a start that would cost is refused" no-sandbox-available
 money() { printf '{"cost":{"allowanceUSD":2,"costUSD":5,"creditsUSD":%s,"overageUSD":%s,"starts":{"enforced":true,"extraStarts":"%s"%s%s}}}\n' "$1" "${5:-0}" "$2" "$3" "${4-,\"extraMonthUSD\":0}" > "$SUITE/usage"; }
-reset; PLACE=instabox; money 7 pay ',"nextStartUSD":1'; run
+reset; PLACE=instabox; money 4 pay ',"nextStartUSD":1'; run
 [ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a paid start the credit covers is used" || bad "14032 I paid start (rc=$RC; got: $(head3))"
-reset; PLACE=instabox; money 6 pay ',"nextStartUSD":1'; refused_before "14032 I a paid start the credit does not cover is refused" no-sandbox-available
-reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ',"extraMonthUSD":5'; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
+reset; PLACE=instabox; money 3 pay ',"nextStartUSD":1'; refused_before "14032 I a paid start the credit does not cover is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ''; refused_before "14032 I a month of paid starts that cannot be read is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 pay ',"nextStartUSD":1' ',"extraMonthUSD":0' 1; refused_before "14032 I a start is refused while overage is due" no-sandbox-available
+used_up() { printf '{"cost":{"allowanceUSD":5,"costUSD":20,"creditsUSD":9,"creditsUsedUSD":%s,"overageUSD":15,"extraStartsUSD":16,"starts":{"enforced":true,"extraStarts":"pay","nextStartUSD":0,"extraMonthUSD":%s}}}\n' "$1" "$2" > "$SUITE/usage"; }
+reset; PLACE=instabox; used_up 15 18; run
+[ "$RC" -eq 0 ] && grep -q '^create ' "$SUITE/insta" && pass "14032 I a used-up allowance with prepaid credit left starts" || bad "14032 I used-up allowance (rc=$RC; got: $(head3))"
+reset; PLACE=instabox; used_up 14 18; refused_before "14032 I overage the credit has not paid is refused" no-sandbox-available
+reset; PLACE=instabox; used_up 15 23; refused_before "14032 I paid starts already bought use up the credit" no-sandbox-available
 reset; PLACE=instabox; money 9 pay ''; refused_before "14032 I a paid start without a price is refused" no-sandbox-available
 reset; PLACE=instabox; money 9 fail ',"nextStartUSD":1'; refused_before "14032 I a priced start is refused where extra starts fail" no-sandbox-available
 mkdir -p "$FIX/scripts/lib"
