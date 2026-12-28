@@ -1157,6 +1157,14 @@ check_mode() {
             ln -s "$sb/home/proj" "$sb/proj"
             list='{"opt_in":["/elsewhere","~/proj"]}' ;;
         relative) list="$(jq -cn --arg p "$project" '{opt_in:[$p,"proj"]}')" ;;
+        slash) list="$(jq -cn --arg p "$project/" '{opt_in:[$p]}')" ;;
+        homebare)
+            mv "$sb/proj" "$sb/home/proj"
+            ln -s "$sb/home/proj" "$sb/proj"
+            list='{"opt_in":["~/"]}' ;;
+        subrepo)
+            git -C "$sb/proj" init -q
+            list="$(jq -cn --arg p "$project/sub" '{opt_in:[$p]}')" ;;
         conf)
             mkdir -p "$sb/home/.himmel"
             printf 'CLAUDE_END_SESSION_WIKI=opt-in\n' > "$sb/home/.himmel/himmel.conf"
@@ -1202,6 +1210,10 @@ check_mode "opt-in reads a ~/ line beside other lines" opt-in tilde - vault
 check_mode "opt-in rejects a relative entry even with a match" opt-in relative - ""
 check_mode "opt-in from himmel.conf alone leaves an unlisted project out" - conf - ""
 check_mode "the process env wins over himmel.conf" 1 conf - vault
+check_mode "opt-in captures a listed subfolder of a repository" opt-in subrepo - vault proj/sub proj/sub
+check_mode "a veto at the repository root holds for a listed subfolder" opt-in subrepo '{"enabled":false}' "" proj/sub proj/sub
+check_mode "opt-in reads a line with a closing slash" opt-in slash - vault
+check_mode "opt-in selects nothing from a bare ~/ line" opt-in homebare - ""
 check_mode "1 keeps the default capture" 1 - - vault
 check_mode "an unknown value captures nothing" opt-inn - - ""
 

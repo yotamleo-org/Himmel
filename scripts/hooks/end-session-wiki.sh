@@ -201,6 +201,7 @@ if [ -n "${CLAUDE_END_SESSION_WIKI:-}" ]; then
                 jq -rs --arg project "$project" --arg home "$PWD" '
                     if length != 1 or (.[0].opt_in | type) != "array" then "no opt_in list"
                     else .[0].opt_in
+                        | map(if type == "string" and test("[^~/]/+$") then sub("/+$"; "") else . end)
                         | map(if type == "string" and startswith("~/") then $home + .[1:] else . end)
                         | if all(.[]; type == "string" and startswith("/")) | not
                           then "an opt_in entry is not an absolute or ~/ path"
@@ -231,6 +232,11 @@ fi
 if [ "$OPT_IN" = "1" ]; then
     dir="$(CDPATH='' cd -P -- "$PROJECT_DIR" && pwd)"
     found=""
+    stop="$OPT_IN_ROOT"
+    top="$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null)"
+    if [ -n "$top" ]; then
+        case "$stop/" in "$top"/*) stop="$top" ;; esac
+    fi
     while [ -n "$dir" ]; do
         candidate="$dir/.claude/end-session-wiki.json"
         if [ -r "$candidate" ]; then
@@ -240,7 +246,7 @@ if [ "$OPT_IN" = "1" ]; then
                 break
             fi
         fi
-        [ "$dir" = "$OPT_IN_ROOT" ] && break
+        [ "$dir" = "$stop" ] && break
         dir="${dir%/*}"
     done
     [ -z "$found" ] || CONFIG_PATH="$found"
