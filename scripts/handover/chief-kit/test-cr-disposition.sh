@@ -14,6 +14,7 @@
 # Platform guard: POSIX bash 3.2+.
 KP=HIMMEL
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GOSH="$HERE/go.sh"
@@ -113,7 +114,7 @@ rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD"
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "2: record from a chief worker -> exit 3" "$rc" "3"
 AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
-cp "$(command -v bash)" "$AGYW/bin/agy"
+stand_in_program "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell

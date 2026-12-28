@@ -22,7 +22,7 @@ trap 'rm -rf "$fx"' EXIT
 if ! node -e '
 const src = require("fs").readFileSync(process.argv[1], "utf8");
 const out = {};
-for (const name of ["PROFILE_PRESETS", "PROFILE_HELP", "WHISPER_MODEL_FILENAMES"]) {
+for (const name of ["PROFILE_PRESETS", "PROFILE_HELP"]) {
   const m = src.match(new RegExp("^const " + name + " = (\\{[\\s\\S]*?\\n\\});", "m"));
   if (!m) { console.error("no " + name + " in bin.js"); process.exit(1); }
   out[name] = new Function("return " + m[1])();
@@ -69,9 +69,8 @@ if case == "profiles":
         print("page profiles %s differ from PROFILE_HELP keys %s" % (sorted(headings), sorted(helps)))
 
 elif case == "seeds":
-    model_key = {v: k for k, v in code["WHISPER_MODEL_FILENAMES"].items()}
     fields = [("Notes vault", "vaultMode"), ("Session notes", "handoverMode"), ("Always-on machine", "alwaysOn"),
-              ("Scheduled jobs", "cadenceIds"), ("Telegram bridge", "bridge"), ("Voice-note model", "whisperModel")]
+              ("Scheduled jobs", "cadenceIds"), ("Telegram bridge", "bridge")]
     for name, preset in presets.items():
         body = headings.get(name)
         if body is None:
@@ -90,8 +89,6 @@ elif case == "seeds":
                 if set(ticks) != set(want):
                     print("%s: %s seeds %s, the bullet says %s" % (name, label, sorted(want), sorted(ticks)))
                 continue
-            if key == "whisperModel":
-                want = model_key.get(want, want)
             if not ticks or ticks[0] != want:
                 print("%s: %s seeds %s, the bullet says %s" % (name, label, want, ticks[0] if ticks else "nothing"))
 

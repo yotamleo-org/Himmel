@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034,SC2181,SC2030,SC2031,SC1090,SC2088 # rows hand check() single-quoted conditions, read payload variables by indirection, test subshell results with $?, and name ~ in labels
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HOOKS/guard-t3-thread-tools.sh"
@@ -727,10 +728,10 @@ AGYT="$TMP/agy-chain"
 AGY_WORKER_HEX=ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32
 AGY_CHIEF_HEX=1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae
 mkdir -p "$AGYT/bin" "$AGYT/home/$AGY_WORKER_HEX" "$AGYT/home/$AGY_CHIEF_HEX"
-cp "$(command -v bash)" "$AGYT/bin/agy"
-cp "$(command -v bash)" "$AGYT/bin/t3code"
-cp "$(command -v bash)" "$AGYT/bin/claude"
-cp "$(command -v bash)" "$AGYT/bin/codex"
+stand_in_program "$(command -v bash)" "$AGYT/bin/agy"
+stand_in_program "$(command -v bash)" "$AGYT/bin/t3code"
+stand_in_program "$(command -v bash)" "$AGYT/bin/claude"
+stand_in_program "$(command -v bash)" "$AGYT/bin/codex"
 AGY_LIVE=0
 [ "$(uname)" = Linux ] && [ -r /proc/self/status ] && command -v setsid >/dev/null 2>&1 && AGY_LIVE=1
 run_as() {
