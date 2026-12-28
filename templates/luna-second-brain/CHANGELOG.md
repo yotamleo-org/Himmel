@@ -8,6 +8,12 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.160] — 2026-12-28
+
+### Fixed
+- Fresh vault setup saves the original `_CLAUDE.md` for later upgrades only if the copy matches the template. Concurrent setup runs use separate temporary files.
+- An upgrade tells you when it could not merge template changes into `_CLAUDE.md` because the vault had no common version. Later upgrades respect a deleted Retrieval Routing section.
+
 ## [0.4.158] — 2026-12-24
 
 ### Changed

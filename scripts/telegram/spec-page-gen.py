@@ -28,6 +28,7 @@ LIGHT = "--ink:#1c2430;--mute:#4a5563;--blue:#2457a6;--grey:#c3c9d1;--red:#a33a2
 TABLE_SEP = re.compile(r"^\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 DRAFT_LINE = re.compile(r"^\s*status\s*:|not for signature", re.I)
 FENCE_SVG, FENCE_END = "```svg", "```"
+FENCE_OPEN = re.compile(r"```[^`]*$")
 SVG_TAGS = {"svg", "g", "defs", "marker", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc"}
 
 
@@ -57,22 +58,29 @@ def svg_problem(src):
     return None
 
 
+def fence_end(lines, i):
+    """The index of the line closing the fence opened at lines[i], or len(lines)."""
+    svg = lines[i] == FENCE_SVG
+    i += 1
+    while i < len(lines) and not (lines[i] == FENCE_END if svg else re.fullmatch(r"`{3,}\s*", lines[i])):
+        i += 1
+    return i
+
+
 def diagram_check(body, first):
     lines, i, section, found = body.split("\n"), 0, "", 0
     while i < len(lines):
         if lines[i].startswith("## "):
             section = lines[i][3:].strip()
-        if lines[i] == FENCE_SVG:
-            start = i
-            i += 1
-            while i < len(lines) and lines[i] != FENCE_END:
-                i += 1
-            if i == len(lines):
-                return first + start, "the svg fence is never closed"
-            why = svg_problem("\n".join(lines[start + 1:i]))
-            if why:
-                return first + start, f"the svg fence {why}"
-            found += section == "Diagrams"
+        if FENCE_OPEN.match(lines[i]):
+            start, i = i, fence_end(lines, i)
+            if lines[start] == FENCE_SVG:
+                if i == len(lines):
+                    return first + start, "the svg fence is never closed"
+                why = svg_problem("\n".join(lines[start + 1:i]))
+                if why:
+                    return first + start, f"the svg fence {why}"
+                found += section == "Diagrams"
         i += 1
     return None if found else (None, "has no svg fence under ## Diagrams; a page carries a diagram")
 
@@ -113,8 +121,9 @@ def render(text):
                 block = []
                 i += 1
                 while i < len(lines) and not lines[i].startswith("## "):
-                    block.append(lines[i])
-                    i += 1
+                    end = fence_end(lines, i) if FENCE_OPEN.match(lines[i]) else i
+                    block += lines[i:end + 1]
+                    i = end + 1
                 content = [x for x in block if x.strip()]
                 if content and all(x.startswith("- ") for x in content):
                     lis = "".join(f'<li class="{"decision" if x.startswith("**A", 2) else "fact"}">{inline(x[2:])}</li>' for x in content)
@@ -129,14 +138,11 @@ def render(text):
             level = len(ln) - len(ln.lstrip("#"))
             out.append(f"<h{level}>{inline(ln[level + 1:].strip())}</h{level}>")
             i += 1
-        elif ln == FENCE_SVG:
-            i += 1
-            fig = []
-            while i < len(lines) and lines[i] != FENCE_END:
-                fig.append(lines[i])
-                i += 1
-            i += 1
-            out.append("<figure>" + "\n".join(fig) + "</figure>")
+        elif FENCE_OPEN.match(ln):
+            end = fence_end(lines, i)
+            src = "\n".join(lines[i + 1:end])
+            i = end + 1
+            out.append(f"<figure>{src}</figure>" if ln == FENCE_SVG else f"<pre><code>{html.escape(src, quote=False)}</code></pre>")
         elif ln.startswith("|") and i + 1 < len(lines) and TABLE_SEP.match(lines[i + 1]):
             head = split_row(ln)
             i += 2
@@ -160,7 +166,7 @@ def render(text):
         else:
             para = [ln]
             i += 1
-            while i < len(lines) and lines[i].strip() and lines[i] != FENCE_SVG and not re.match(r"(#|\||- |\d+\. )", lines[i]):
+            while i < len(lines) and lines[i].strip() and not FENCE_OPEN.match(lines[i]) and not re.match(r"(#|\||- |\d+\. )", lines[i]):
                 para.append(lines[i])
                 i += 1
             if re.match(r"I\d ", para[0]):
@@ -176,10 +182,11 @@ body{{font:14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:
 h1{{font-size:21px;line-height:1.25;margin:6px 0 8px}} h2{{font-size:15.5px;margin:18px 0 6px;border-bottom:1px solid var(--grey);padding-bottom:2px}}
 p{{margin:6px 0;overflow-wrap:anywhere}} .card{{border:2px solid var(--blue);border-radius:8px;padding:2px 14px;margin:10px 0;background:var(--card)}} .card h2{{border:0;color:var(--blue);margin:8px 0 2px}} li.decision{{border-left:3px solid var(--red);padding-left:6px;list-style:none;margin-left:-6px}} ul,ol{{margin:6px 0;padding-left:20px}} li{{margin:3px 0}}
 code{{font:12.5px ui-monospace,Menlo,monospace;background:var(--code);padding:0 3px;border-radius:3px;overflow-wrap:anywhere}}
+pre{{font:12.5px ui-monospace,Menlo,monospace;background:var(--code);margin:8px 0;padding:6px 10px;border-radius:6px;overflow-x:auto}} pre code{{padding:0;background:none;overflow-wrap:normal}}
 table{{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}} th,td{{border:1px solid var(--grey);padding:3px 7px;text-align:left;vertical-align:top}} th{{background:var(--th)}}
 figure{{margin:10px 0}} svg{{width:100%;height:auto;display:block}} figcaption{{font-size:12.5px;color:var(--mute);margin-top:3px}}
 .meta{{font-size:12.5px;color:var(--mute)}}
-@media print{{:root{{{LIGHT};color-scheme:light}} body{{font-size:10px;line-height:1.25;margin:0;max-width:none}} h1{{font-size:14px}} h2{{font-size:11px;margin:6px 0 2px}} p{{margin:4px 0}} li{{margin:2px 0}} table{{font-size:9px;margin:5px 0}} th,td{{padding:1px 5px}} code{{font-size:9px}} figure{{margin:4px 0;break-inside:avoid}} figcaption{{font-size:8.5px}} svg{{max-height:100px}} @page{{margin:9mm}}}}
+@media print{{:root{{{LIGHT};color-scheme:light}} body{{font-size:10px;line-height:1.25;margin:0;max-width:none}} h1{{font-size:14px}} h2{{font-size:11px;margin:6px 0 2px}} p{{margin:4px 0}} li{{margin:2px 0}} table{{font-size:9px;margin:5px 0}} th,td{{padding:1px 5px}} code{{font-size:9px}} pre{{font-size:9px;margin:5px 0;white-space:pre-wrap}} pre code{{overflow-wrap:anywhere}} figure{{margin:4px 0;break-inside:avoid}} figcaption{{font-size:8.5px}} svg{{max-height:100px}} @page{{margin:9mm}}}}
 """
 
 

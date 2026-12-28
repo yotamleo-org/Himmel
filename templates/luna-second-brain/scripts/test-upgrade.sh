@@ -1520,6 +1520,10 @@ stamp_vault "$V" "0.3.6"
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: a second run adds no second copy" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: a second run changes nothing" "$t71_once" "$(find "$V" -type f ! -name .vault-template.json -exec "${SHA256[@]}" {} \; | sort)"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71 an upgrade after the owner deleted the section rc" "0" "$rc"
+assert_eq "T71 a section the owner deleted stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71b-tmpl"; V="$TMP/t71b-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V"; stamp_vault "$V" "0.3.6"
 printf '# My Own Vault Title\n\n## Retrieval Routing — my wording\n\nmine-only\n\n## Vault Identity\n\nidentity-body\n' > "$V/_CLAUDE.md"
@@ -1527,6 +1531,10 @@ t71b_before=$(sha_of "$V/_CLAUDE.md")
 run_upgrade --yes >/dev/null 2>&1
 assert_eq "T71 control: an existing section is not duplicated" "1" "$(rr_count "$V/_CLAUDE.md")"
 assert_eq "T71 control: an existing section leaves _CLAUDE.md untouched" "$t71b_before" "$(sha_of "$V/_CLAUDE.md")"
+rr_old "$V/_CLAUDE.md"; printf '\nline-newer\n' >> "$T/_CLAUDE.md"; stamp_vault "$V" "0.3.6"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T71b upgrade after the owner deleted their own section rc" "0" "$rc"
+assert_eq "T71b a section the vault had before its first upgrade stays deleted" "0" "$(rr_count "$V/_CLAUDE.md")"
 T="$TMP/t71c-tmpl"; V="$TMP/t71c-vault"; make_template "$T" "1.0.0"; rr_tmpl "$T/_CLAUDE.md"
 mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.3.6"
 rr_old "$V/_CLAUDE.md"; rr_old "$V/.vault-template.base/_CLAUDE.md"
@@ -1758,6 +1766,106 @@ cp "$TMP/t84-a.md" "$T/docs/guide.md"; ver "$T" 1.1.0; t84_git commit -qam rever
 run_upgrade --yes >/dev/null 2>&1; rc=$?
 assert_eq "T84 with the template back at the installed content, a different copy needs a reconcile" "3" "$rc"
 assert_eq "T84 a possible deliberate roll back is left alone" "$(sha_of_str '# template doc b')" "$(sha_of "$V/docs/guide.md")"
+
+setup_fixture() {
+    V="$TMP/$1-vault"; mkdir -p "$V/scripts/lib" "$V/scripts/hooks" "$TMP/$1-bin" "$TMP/$1-home"
+    cp "$HERE/setup.sh" "$V/scripts/setup.sh"
+    printf '#!/usr/bin/env bash\necho t85\n' > "$V/scripts/lib/check-user-slug.sh"
+    printf 'handover_mode() { echo local; }\nhandover_root_ensure() { echo none; }\n' > "$V/scripts/lib/handover-path.sh"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$V/scripts/hooks/install-nostash-hooks.sh"
+    printf '#!/bin/sh\nexit 0\n' > "$TMP/$1-bin/pre-commit"; chmod +x "$TMP/$1-bin/pre-commit"
+    cp "$HERE/../_CLAUDE.md" "$V/_CLAUDE.md"
+}
+setup_run() {
+    (cd "$V" && HOME="$TMP/$1-home" PATH="$TMP/$1-bin:$PATH" GIT_CEILING_DIRECTORIES="$TMP" \
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t \
+        GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bash scripts/setup.sh >/dev/null 2>&1)
+}
+for variant in copy init; do
+    setup_fixture "t85-$variant"
+    [ "$variant" = init ] && git init -q "$V"
+    setup_run "t85-$variant"; rc=$?
+    assert_eq "T85-$variant setup rc" "0" "$rc"
+    assert_eq "T85-$variant fresh setup records the _CLAUDE.md base" "$(sha_of "$V/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+done
+setup_fixture t85-used; git init -q "$V"
+git -C "$V" -c user.email=t@t -c user.name=t commit -q --allow-empty -m used
+setup_run t85-used; rc=$?
+assert_eq "T85 control: setup on a vault with history rc" "0" "$rc"
+assert_eq "T85 control: setup on a vault with history records no base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+for variant in copy init; do
+    setup_fixture "t85-edited-$variant"; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+    [ "$variant" = init ] && git init -q "$V"
+    t85_mine=$(sha_of "$V/_CLAUDE.md")
+    setup_run "t85-edited-$variant"; rc=$?
+    assert_eq "T85-edited-$variant setup rc" "0" "$rc"
+    assert_eq "T85-edited-$variant setup records no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+    T="$TMP/t85-edited-$variant-tmpl"; make_template "$T" "9.0.0"; stamp_vault "$V" "0.1.0"
+    { cat "$HERE/../_CLAUDE.md"; printf '\nNEW-TEMPLATE-LINE\n'; } > "$T/_CLAUDE.md"
+    out=$(run_upgrade --yes 2>&1); rc=$?
+    assert_eq "T85-edited-$variant upgrade rc" "0" "$rc"
+    assert_eq "T85-edited-$variant an edit made before setup survives the upgrade" "$t85_mine" "$(sha_of "$V/_CLAUDE.md")"
+    case "$out" in *"could not be merged into your _CLAUDE.md"*) pass "T85-edited-$variant the run says the changes were not merged" ;; *) fail "T85-edited-$variant the run says the changes were not merged" "got: $out" ;; esac
+done
+
+setup_fixture t85-raced
+printf '#!/bin/sh\ncase "$*" in *.vault-template.base/_CLAUDE.md*) printf "RACED-EDIT\\n" >> _CLAUDE.md ;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$TMP/t85-raced-bin/cp"
+chmod +x "$TMP/t85-raced-bin/cp"
+setup_run t85-raced; rc=$?
+assert_eq "T85-raced setup rc" "0" "$rc"
+assert_eq "T85-raced the save happened" "1" "$(grep -c RACED-EDIT "$V/_CLAUDE.md")"
+assert_eq "T85-raced a save during setup never becomes the base" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-cut; printf '\nMY-EARLY-EDIT\n' >> "$V/_CLAUDE.md"
+cat > "$TMP/t85-cut-bin/cp" <<CUT
+#!/bin/sh
+"$(command -v cp)" "\$@"
+case "\$*" in *.vault-template.base/_CLAUDE.md*) kill -9 "\$PPID" ;; esac
+CUT
+chmod +x "$TMP/t85-cut-bin/cp"
+setup_run t85-cut; rc=$?
+assert_eq "T85-cut setup was killed at the copy" "137" "$rc"
+assert_eq "T85-cut a killed setup leaves no base from an edited _CLAUDE.md" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+setup_fixture t85-overlap
+cat > "$TMP/t85-overlap-bin/mv" <<OVERLAP
+#!/bin/sh
+case "\$*" in *.vault-template.base/_CLAUDE.md) printf 'OTHER-RUN-EDIT\n' >> _CLAUDE.md; cp _CLAUDE.md .vault-template.base/_CLAUDE.md.new ;; esac
+exec "$(command -v mv)" "\$@"
+OVERLAP
+chmod +x "$TMP/t85-overlap-bin/mv"
+setup_run t85-overlap; rc=$?
+assert_eq "T85-overlap setup rc" "0" "$rc"
+assert_eq "T85-overlap the other run happened" "1" "$(grep -c OTHER-RUN-EDIT "$V/_CLAUDE.md")"
+assert_eq "T85-overlap another run's copy never becomes the base" "$(sha_of "$HERE/../_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+nb_old() { printf '# Operating Manual\n\nline-a\n\nremoved-line\n\nline-b\n\nline-c\n'; }
+nb_new() { printf '# Operating Manual\n\nline-a\n\nline-b\n\nline-c\n'; }
+T="$TMP/t86-tmpl"; V="$TMP/t86-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
+t86_mine=$(sha_of "$V/_CLAUDE.md")
+dry=$(run_upgrade --dry-run 2>&1)
+case "$dry" in *"MERGE-3WAY"*"_CLAUDE.md (NOT merged"*"$T/_CLAUDE.md"*) pass "T86 the plan says the template changes were not merged" ;; *) fail "T86 the plan says the template changes were not merged" "got: $dry" ;; esac
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T86 base-less upgrade rc" "0" "$rc"
+assert_eq "T86 the vault's _CLAUDE.md is kept" "$t86_mine" "$(sha_of "$V/_CLAUDE.md")"
+case "$out" in *"could not be merged into your _CLAUDE.md"*"$T/_CLAUDE.md"*) pass "T86 the run says so and names the new template" ;; *) fail "T86 the run says so and names the new template" "got: $out" ;; esac
+assert_eq "T86 no base is recorded" "MISSING" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+
+T="$TMP/t87-tmpl"; V="$TMP/t87-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_new > "$V/_CLAUDE.md"
+out=$(run_upgrade --yes 2>&1); rc=$?
+assert_eq "T87 base-less identical upgrade rc" "0" "$rc"
+assert_eq "T87 an identical _CLAUDE.md records the base" "$(sha_of "$T/_CLAUDE.md")" "$(sha_of "$V/.vault-template.base/_CLAUDE.md")"
+case "$out" in *"could not be merged"*) fail "T87 no unmerged notice" "got: $out" ;; *) pass "T87 no unmerged notice" ;; esac
+
+T="$TMP/t88-tmpl"; V="$TMP/t88-vault"; make_template "$T" "1.0.0"; mkdir -p "$V/.vault-template.base"; stamp_vault "$V" "0.1.0"
+nb_new > "$T/_CLAUDE.md"; nb_old > "$V/.vault-template.base/_CLAUDE.md"; { nb_old; printf '\nMY-OWN-LINE\n'; } > "$V/_CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T88 control: upgrade with a base rc" "0" "$rc"
+assert_eq "T88 control: the removed line goes" "0" "$(grep -c '^removed-line$' "$V/_CLAUDE.md")"
+assert_eq "T88 control: the adopter's line stays" "1" "$(grep -c '^MY-OWN-LINE$' "$V/_CLAUDE.md")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

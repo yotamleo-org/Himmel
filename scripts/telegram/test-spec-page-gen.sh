@@ -210,6 +210,58 @@ page="$(cat "$T/diag.html" 2>/dev/null)"
 has "q: the page carries the same meta byte for byte" "$CSP" "$page"
 has "q: the meta is the element right after the charset meta in the head" "<head><meta charset=\"utf-8\">$CSP" "$page"
 
+echo "== code fences =="
+cat > "$T/pre.py" <<'EOF'
+import sys
+from html.parser import HTMLParser
+pres, inside = [], False
+class P(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        global inside
+        if tag == "pre": inside = True; pres.append("")
+    def handle_endtag(self, tag):
+        global inside
+        if tag == "pre": inside = False
+    def handle_data(self, data):
+        if inside: pres[-1] += data
+P().feed(open(sys.argv[1], encoding="utf-8").read())
+sys.stdout.write(f"{len(pres)}\n" + "\n--\n".join(pres))
+EOF
+pre_is() {
+  printf '%s\n%s' "$3" "$4" > "$T/pre.want"
+  python3 -I "$T/pre.py" "$2" > "$T/pre.got" 2>&1
+  cmp -s "$T/pre.want" "$T/pre.got" && pass "$1" || fail "$1" "$(cat "$T/pre.got")"
+}
+SH_BODY='map   a -> `b`
+echo "<x> &amp;" **n**'
+printf '# Fence\n\nBefore the fence.\n```sh\n%s\n```\nBelow the fence.\n%s' "$SH_BODY" "$DSECT" > "$T/fence.md"
+gen "$T/fence.md" "$T/fence.html" >/dev/null
+pre_is "r: a sh fence is one pre holding the body byte for byte" "$T/fence.html" 1 "$SH_BODY"
+page="$(cat "$T/fence.html" 2>/dev/null)"
+has "r: the body sits in a code element" "<pre><code>map   a" "$page"
+lacks "r: the language word is not on the page" "sh" "$(sed -n '/^<body>/,$p' "$T/fence.html" 2>/dev/null)"
+has "r: the paragraph stops in front of the fence" "<p>Before the fence.</p>" "$page"
+MD_BODY='## not a heading
+- not a list'
+printf '# Fence\n\n## At a glance\n\n```\n%s\n```\n\n## Diagrams\n\n- item\n```text\n%s\n```\n\n```svg\n%s\n```\n' "$MD_BODY" "$MD_BODY" "$DIAG" > "$T/fencemd.md"
+out="$(gen "$T/fencemd.md" "$T/fencemd.html")"; rc=$?
+[ "$rc" -eq 0 ] && pass "s: a ## line inside a fence does not end the Diagrams section" || fail "s: a ## line inside a fence does not end the Diagrams section" "$out"
+pre_is "s: markdown inside a fence stays literal, in the card too" "$T/fencemd.html" 2 "$MD_BODY
+--
+$MD_BODY"
+lacks "s: no heading is made from a fenced line" "<h2>not a heading" "$(cat "$T/fencemd.html" 2>/dev/null)"
+printf '# Fence\n%s\n```sh\none\n\n## two' "$DSECT" > "$T/open.md"
+gen "$T/open.md" "$T/open.html" >/dev/null
+printf -v OPEN_BODY 'one\n\n## two'
+pre_is "t: an unclosed fence keeps everything to the end" "$T/open.html" 1 "$OPEN_BODY"
+printf '# Fence\n\n## Diagrams\n\n```text\n```svg\n%s\n```\n' "$DIAG" > "$T/nested.md"
+out="$(gen "$T/nested.md" "$T/nested.html")"; rc=$?
+[ "$rc" -ne 0 ] && [ ! -e "$T/nested.html" ] && pass "u: an svg line inside another fence is not the diagram" || fail "u: an svg line inside another fence is not the diagram" "$out"
+printf '# Fence\n\n```sh\none\n````\nafter\n%s' "$DSECT" > "$T/long.md"
+out="$(gen "$T/long.md" "$T/long.html")"; rc=$?
+[ "$rc" -eq 0 ] && pass "v: a longer run of backticks closes a fence" || fail "v: a longer run of backticks closes a fence" "$out"
+pre_is "v: the text after it is not in the block" "$T/long.html" 1 "one"
+
 echo
 printf 'passed=%d failed=%d\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
