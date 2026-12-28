@@ -46,8 +46,9 @@ led_units() {
     jq -rs --arg k "$1" '[.[] | select(.kind == $k and .op == "register" and (.unit // "") != "")]
         | group_by(.unit) | .[] | "\(.[0].unit)\t\(.[0].preexisted)"' "$L" 2>/dev/null
 }
+OURS_PLUGINS=$(jq -sc '[.[] | select(.kind == "plugin" and .op == "register" and .preexisted == false) | .unit]' "$L" 2>/dev/null) || OURS_PLUGINS='[]'
 NODFLT='(if type == "object" then with_entries(select(.key as $x | ($f | has($x) | not) or .value != $f[$x])) else . end
-            | if type == "object" and (.declinedPlugins | type) == "array" then .declinedPlugins |= map(select(tostring | endswith("@himmel") | not)) else . end
+            | if type == "object" and (.declinedPlugins | type) == "array" then .declinedPlugins |= map(select(. as $n | ($n | tostring | endswith("@himmel") | not) and ('"${OURS_PLUGINS:-[]}"' | index($n) | not))) else . end
             | if type == "object" and .declinedPlugins == [] then del(.declinedPlugins) else . end)'
 json_delta() {
     local empty_obj='{}'

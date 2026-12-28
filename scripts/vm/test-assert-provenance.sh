@@ -290,6 +290,10 @@ has "claude.json neg: a changed user key fails, naming it" 'CHECK identity ident
 cj_world '.declinedPlugins = ["x@himmel","y@himmel"]'
 run_assert core 0
 has "claude.json: the himmel plugins the CLI records as declined -> PASS" 'CHECK identity identity PASS claude-json-restored '
+cj_world '.declinedPlugins = ["q@other"]'
+printf '%s\n' '{"kind":"plugin","op":"register","unit":"q@other","preexisted":false,"cli_scope":"user"}' >>"$LB/ledger-B.jsonl"
+run_assert core 0
+has "claude.json: a plugin himmel installed, recorded as declined -> PASS" 'CHECK identity identity PASS claude-json-restored '
 cj_world '.declinedPlugins = ["x@himmel","z@other"]'
 run_assert core 0
 has "claude.json neg: a declined plugin of another marketplace fails, naming it" 'CHECK identity identity FAIL claude-json-restored — .* at: declinedPlugins\.0=null->"z@other"$'
