@@ -2037,9 +2037,9 @@ _suite_case_result() {
       gsub(/\033\[[0-9;]*m/, "")
       sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
       if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
-      if (/^SKIP all([ :]|$)/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
+      if (/^SKIP all($|:| +(—|-)( |$))/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
         reason = $0
-        sub(/^SKIP all[ :]*(— |- )?/, "", reason)
+        sub(/^SKIP all[ :]*(—|-)? */, "", reason)
         if (sub(/^.*SKIPPED (—|-) 0 cases ran */, "", reason) && reason ~ /^\(.*\)$/)
           reason = substr(reason, 2, length(reason) - 2)
         result = length(reason) ? "skip " reason : "none"
@@ -2049,8 +2049,10 @@ _suite_case_result() {
       gsub(/[[:space:],;:=]+/, " ", line)
       sub(/^ +/, "", line)
       sub(/[. ]+$/, "", line)
-      if (line ~ /^skip [0-9]+$/ && previous ~ /^pass [0-9]+$/) next
-      if (line ~ /^fail [0-9]+$/ && previous ~ /^pass [0-9]+$/) line = previous " " line
+      if (previous ~ /^pass(ed|es)? [0-9]+$/) {
+        if (line ~ /^skip(ped)? [0-9]+$/) next
+        if (line ~ /^fail(ed|s)? [0-9]+$/) line = previous " " line
+      }
       previous = line
       sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
       sub(/ skip [0-9]+ fail /, " fail ", line)
@@ -3220,7 +3222,7 @@ _suite_account() {
     return
   fi
   if [ "$cases" = none ]; then
-    rc=1
+    [ "$rc" -ne 0 ] || rc=1
     printf '\nran no case\n' >> "$log"
   fi
   ran=$((ran + 1))

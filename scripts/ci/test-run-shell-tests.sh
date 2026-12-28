@@ -108,12 +108,15 @@ printf '%s\n' 'echo "test-footer.sh: SKIPPED — 0 cases ran (jq not on PATH)"' 
 printf '%s\n' 'trap "echo cleaned" EXIT' 'echo "Results: 0 passed, 0 failed"' > "$counts/test-cleanup.sh"
 printf '%s\n' 'echo "SKIP optional tool"; echo "Results: 0 passed, 0 failed"' > "$counts/test-optional.sh"
 printf '%s\n' 'echo "SKIP all"' > "$counts/test-bare.sh"
-printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "SKIP optional tool"; echo "Results: 10 / 11 passed, 0 failed, 1 skipped"' > "$counts/test-some.sh"
+printf '%s\n' 'echo "SKIP all — "' > "$counts/test-dash.sh"
+printf '%s\n' 'echo "Passed: 0"; echo "Failed: 0"' > "$counts/test-long.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "Results: 10 / 11 passed, 0 failed, 1 skipped"; echo "SKIP all network cases"' > "$counts/test-some.sh"
+printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "SKIP optional tool"; echo "0 passed, 0 failed"' > "$counts/test-retry.sh"
 out=$(HIMMEL_SUITE_LEDGER="$counts/runs" SUITE_MANIFEST="$counts/manifest" FAIL_LOG_DIR="$counts/logs" bash "$RUNNER" "$counts" 2>&1)
 rc=$?
 grep -E 'test-(away|footer)\.sh' "$counts/runs"
 skip_rc=$?
-if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 1' && grepq "$out" -x ' FAIL: 7' && grepq "$out" -x ' SKIP: 2' &&
+if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 1' && grepq "$out" -x ' FAIL: 10' && grepq "$out" -x ' SKIP: 2' &&
    grepq "$out" -F "[SKIP] $counts/test-away.sh — ran no case: pre-commit not on PATH" &&
    grepq "$out" -F "[SKIP] $counts/test-footer.sh — ran no case: jq not on PATH" &&
    grepq "$out" -F "[PASS] $counts/test-some.sh " &&
@@ -123,7 +126,13 @@ if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 1' && grepq "$out" -x ' FAIL: 7' && 
 else
   fail "1b: wrong counts or skip accounting (rc=$rc): $out"
 fi
-for form in none fields lines triple cleanup optional bare; do
+if grepq "$out" -F "[FAIL] $counts/test-retry.sh (rc=7," &&
+   grep -q '^ran 7 .*test-retry\.sh$' "$counts/manifest" && grep -q 'test-retry\.sh.*"rc":7,' "$counts/runs"; then
+  pass "1b: a skipped retry with zero cases preserves the first failure"
+else
+  fail "1b: the retry lost the original exit code: $out"
+fi
+for form in none fields lines triple cleanup optional bare dash long; do
   if grepq "$out" -F "[FAIL] $counts/test-$form.sh (rc=1," &&
      grep -q '^ran 1 .*test-'"$form"'\.sh$' "$counts/manifest" &&
      grep -q "test-$form\.sh.*\"rc\":1," "$counts/runs" &&
