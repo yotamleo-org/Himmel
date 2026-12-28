@@ -209,7 +209,10 @@ lc_s1() {
     if [ $# -gt 1 ]; then
         # shellcheck disable=SC2086,SC2046 # the allow lists are space-separated ids
         reg=$(doctor_regressions "$work/doctor-base.txt" "$work/doctor-u1.txt" $DOCTOR_ARTEFACT_ALLOW $(lc_ids "${LC_DOCTOR_WORSE_ALLOW[@]}") | tr '\n' ';')
-        [ -z "$reg" ] || { echo "doctor regressed base to u1: $reg"; return 1; }
+        if [ -n "$reg" ]; then
+            echo "doctor regressed base to u1: $reg$(for id in $(printf '%s' "$reg" | tr ';' '\n' | awk '{print $2}'); do grep -m1 -F " $id:" "$work/doctor-u1.txt" | tr '\n' ' '; done)"
+            return 1
+        fi
     fi
     echo "capture(s) valid; no FAIL row beyond the allow list; no regression beyond the allow list"
 }
@@ -223,14 +226,15 @@ lc_s2a() {
     echo "wired block-read-secrets denies the forbidden read (rc 2) and allows the control (rc 0)"
 }
 lc_s2b() {
-    local work="$1" found ip cmd d a en="" f
+    local work="$1" found ip cmd d a en="" f where=""
     found=$(lc_find_plugin_guard himmel-guard@himmel block-destructive-commands.sh Bash) || { echo "himmel-guard@himmel is not installed with a block-destructive-commands hook for Bash"; return 1; }
     ip=${found%%$'\t'*}; cmd=${found#*$'\t'}
     for f in "$HOME/proj/.claude/settings.local.json" "$HOME/proj/.claude/settings.json" "$HOME/.claude/settings.json"; do
         [ -z "$en" ] && [ -f "$f" ] || continue
         en=$(jq -r --arg k himmel-guard@himmel '(.enabledPlugins // {}) | if has($k) then .[$k] | tostring else empty end' "$f" 2>/dev/null)
+        [ -z "$en" ] || where="~${f#"$HOME"}"
     done
-    [ "$en" != false ] || { echo "himmel-guard@himmel is installed but disabled (enabled=false)"; return 1; }
+    [ "$en" != false ] || { echo "himmel-guard@himmel is installed but disabled (enabled=false in $where)"; return 1; }
     printf '%s' '{"tool_name":"Bash","tool_input":{"command":"mkfs.ext4 /dev/sda1"}}' >"$work/s2b-deny.json"
     printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' >"$work/s2b-allow.json"
     d=$(lc_probe_rc "$cmd" "$work/s2b-deny.json" "CLAUDE_PLUGIN_ROOT=$ip"); a=$(lc_probe_rc "$cmd" "$work/s2b-allow.json" "CLAUDE_PLUGIN_ROOT=$ip")
