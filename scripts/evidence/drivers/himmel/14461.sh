@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a hook library read by a script that the hook settings start counts as used; a reader they do not start, or a name in a comment only, leaves it unused
 # verify: fix
-# mutate: scripts/testing/check-added-unwired.sh::grep -qE -- "$(bn_re "${r##*/}")" <<<"$wiring_text" && lc_names
+# mutate: scripts/testing/check-added-unwired.sh::grep -qE -- "$(bn_re "$r")" <<<"$wiring_text" && lc_names
 # not-shown: a real push through pre-commit and the ready check on a real pull request
 # not-shown: macOS
 set -u

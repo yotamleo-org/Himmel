@@ -233,7 +233,7 @@ judge() {
       while IFS= read -r r; do
         [ -n "$r" ] || continue
         { lc_code_file "$r" && ! lc_test_file "$r" && ! lc_never_caller "$r" "$p" && ! is_pending "$r"; } || continue
-        grep -qE -- "$(bn_re "${r##*/}")" <<<"$wiring_text" && lc_names "$r" "$pat" && return 0
+        grep -qE -- "$(bn_re "$r")" <<<"$wiring_text" && lc_names "$r" "$pat" && return 0
       done < "$tmp/refs"
       echo "no wired hook (or live hook library) in scripts/hooks names it, and no wired script elsewhere" ;;
     skill)
