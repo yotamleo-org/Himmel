@@ -2979,7 +2979,7 @@ else
       while IFS= read -r _rel; do
         case "$_rel" in ''|/*|..|../*|*/..|*/../*) continue ;; esac
         remove_if_empty "$_proj/$_rel"
-      done < <(jq -r --arg root "$_proj/" 'select(((.path // "") | startswith($root)) and .row == "adopter-scripts") | .made_dirs[]?' \
+      done < <(jq -r --arg root "$_proj/" 'select(((.path // "") | startswith($root)) and .manifest_row == "adopter-scripts") | .made_dirs[]?' \
         "$(prov_ledger_path)" 2>/dev/null | LC_ALL=C sort -ur)
     fi
   fi
