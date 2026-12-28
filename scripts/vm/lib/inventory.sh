@@ -39,14 +39,17 @@ need() { echo "inventory.sh: required collection failed: $1" >&2; bad=1; }
 ) || need sys.meta
 find /tmp -xdev -mindepth 1 -not -path '/tmp/inv-*' -not -path '/tmp/rt-*' -printf '%y\t%m\t%s\t%p\t%l\n' 2>/dev/null | sort >"$out/tmp.meta"
 pm=
-if command -v pacman >/dev/null 2>&1 && [ -n "$(pacman -Qq 2>/dev/null)" ]; then pm=pacman
-elif command -v dpkg-query >/dev/null 2>&1; then pm=dpkg-query
-elif command -v pacman >/dev/null 2>&1; then pm=pacman; fi
+command -v dpkg-query >/dev/null 2>&1 && pm=dpkg-query
+if command -v pacman >/dev/null 2>&1; then
+  if [ -n "$(pacman -Qq 2>/dev/null)" ]; then pm="$pm pacman"; elif [ -z "$pm" ]; then pm=pacman; fi
+fi
 : >"$out/pkgs.list"
-case $pm in
-  dpkg-query) ( set -o pipefail; dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' 2>"$out/pkgs.err" | sed -n '/^config-files /d; /^not-installed /d; s/^[^ ]* //p' | sort >"$out/pkgs.list" ) || need packages ;;
-  pacman) ( set -o pipefail; pacman -Q 2>"$out/pkgs.err" | sort >"$out/pkgs.list" ) || need packages ;;
-esac
+for m in $pm; do
+  case $m in
+    dpkg-query) ( set -o pipefail; dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' 2>>"$out/pkgs.err" | sed -n '/^config-files /d; /^not-installed /d; s/^[^ ]* //p' | sort >>"$out/pkgs.list" ) || need packages ;;
+    pacman) ( set -o pipefail; pacman -Q 2>>"$out/pkgs.err" | sort >>"$out/pkgs.list" ) || need packages ;;
+  esac
+done
 [ -z "$pm" ] || [ -s "$out/pkgs.list" ] || need packages
 {
   echo "## packages"; cat "$out/pkgs.list"
