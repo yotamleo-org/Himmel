@@ -40,13 +40,13 @@ violations() {
     && [ "$(grep -c 'permissions:' <<< "$s")" -eq 1 ] || echo "permissions"
   grep -qE '^    timeout-minutes: [0-9]+$' <<< "$s" || echo "timeout"
   [ "$(grep -c 'uses:' <<< "$s")" -eq 1 ] && grep -qE 'uses: actions/checkout@[0-9a-f]{40}$' <<< "$s" \
-    && grep -qx '          persist-credentials: false' <<< "$s" && ! grep -qE '^[[:space:]]+ref:' <<< "$s" || echo "checkout"
+    && grep -qx '          persist-credentials: false' <<< "$s" && ! grep -qE '^[[:space:]]+(ref|repository):' <<< "$s" || echo "checkout"
   [ "$(grep -c 'secrets' <<< "$s")" -eq 1 ] \
     && grep -qxF '          OPENROUTER_TEST_API_KEY: ${{ secrets.OPENROUTER_TEST_API_KEY }}' <<< "$s" || echo "secret"
   [ "$(grep -E '^[[:space:]]+(- )?run:' <<< "$s")" = "        run: bash scripts/ci/model-nightly.sh" ] || echo "run"
 }
 
-others() { grep -rlE 'model-tests|OPENROUTER_TEST_API_KEY' "$1" | grep -v '/model-nightly\.yml$'; }
+others() { grep -rliE'model-tests|OPENROUTER_TEST_API_KEY' "$1" | grep -v '/model-nightly\.yml$'; }
 
 got="$(violations "$WF")"
 if [ -z "$got" ]; then ok "the workflow holds every rule"; else bad "workflow breaks: $got"; fi
@@ -71,12 +71,14 @@ mutant permissions 's/^  contents: read$/  contents: write/' "a write token"
 mutant timeout '/timeout-minutes:/d' "the time limit dropped"
 mutant checkout 's/@[0-9a-f]\{40\}.*$/@v7/' "an unpinned action"
 mutant checkout 's/^          persist-credentials: false$/          ref: ${{ github.head_ref }}/' "a checkout of another ref"
+mutant checkout 's|^          persist-credentials: false$|&\
+          repository: someone/else|' "a checkout of another repository"
 mutant run 's|run: bash scripts/ci/model-nightly.sh|run: bash scripts/ci/model-nightly.sh "$OPENROUTER_TEST_API_KEY"|' "the key as an argument"
 mutant one-job 's/^jobs:$/&\
   extra:/' "a second job"
 
 mkdir -p "$WORK/wf" && cp "$WF" "$WORK/wf/"
-printf 'jobs:\n  j:\n    environment: model-tests\n' > "$WORK/wf/other.yml"
+printf 'jobs:\n  j:\n    environment: Model-Tests\n' > "$WORK/wf/other.yml"
 if [ -n "$(others "$WORK/wf")" ]; then ok "caught: a second workflow using the environment"; else bad "not caught: a second workflow using the environment"; fi
 
 if grep -qxF 'model-nightly' "$ROOT/scripts/ci/workflow-red-list.txt" \
@@ -129,7 +131,8 @@ trial() {
   env -u STUB_BAD -u STUB_CREDIT STUB_KEY="$FAKE" "$@" node "$WORK/stub.js" "$WORK/port" "$WORK/requests.log" &
   STUB_PID=$!
   while [ ! -s "$WORK/port" ] && [ "$i" -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
-  env -u HIMMEL_BILLED_OK HOME="$WORK/home" HIMMEL_VERIFY_DIR="$WORK/home/verify" \
+  [ -s "$WORK/port" ] || { bad "the stand-in server did not start"; exit 1; }
+  env -u HIMMEL_BILLED_OK -u OPENROUTER_MIN_CREDIT_USD HOME="$WORK/home" HIMMEL_VERIFY_DIR="$WORK/home/verify" \
     HIMMEL_SLIM_UPSTREAM="http://127.0.0.1:$(cat "$WORK/port")" OPENROUTER_TEST_API_KEY="$key" \
     bash "$JOB" > "$WORK/out" 2>&1
   rc=$?
@@ -146,7 +149,7 @@ trial ""
 row "no key: red, says so, nothing called" '[ "$rc" -eq 1 ] && grep -q "no key set" "$WORK/out" && [ ! -s "$WORK/requests.log" ]'
 
 trial "$FAKE" STUB_BAD=1
-row "wrong replies: red, each failed case named" '[ "$rc" -eq 1 ] && grep -q "^failed: gemini native-tool-call: " "$WORK/out"'
+row "wrong replies: red, each failed case named" '[ "$rc" -eq 1 ] && [ "$(grep -c "^failed: " "$WORK/out")" -eq 24 ]'
 row "no amount is printed on a red run" no_amounts
 
 trial "$FAKE" STUB_CREDIT=0.1234
@@ -154,10 +157,11 @@ row "a refused run is red and prints no amount" '[ "$rc" -ne 0 ] && grep -qx /cr
 
 mkdir -p "$WORK/tree/scripts/ci" "$WORK/tree/scripts/lib" "$WORK/tree/scripts/verify"
 cp "$JOB" "$WORK/tree/scripts/ci/" && cp "$ROOT/scripts/lib/prim.sh" "$WORK/tree/scripts/lib/"
-printf '%s\n' 'echo '\''{"cases":[{"family":"f","id":"c","pass":false,"detail":"cost $1.23"}]}'\'' > "$5"; exit 1' > "$WORK/tree/scripts/verify/openrouter-slim-runner.sh"
+printf '%s\n' 'echo '\''{"cases":[{"family":"f","id":"c","pass":false,"detail":"cost $1,234.56\n::warning::x"}]}'\'' > "$5"; exit 1' > "$WORK/tree/scripts/verify/openrouter-slim-runner.sh"
 OPENROUTER_TEST_API_KEY="$FAKE" bash "$WORK/tree/scripts/ci/model-nightly.sh" > "$WORK/out" 2>&1
 rc=$?
-row "no amount is printed from a failed case's detail" '[ "$rc" -eq 1 ] && grep -q "^failed: f c: " "$WORK/out" && no_amounts'
+row "no amount is printed from a failed case's detail" '[ "$rc" -eq 1 ] && grep -q "^failed: f c: " "$WORK/out" && no_amounts && ! grep -q ",234" "$WORK/out"'
+row "a failed case's detail starts no line of its own" '! grep -q "^::" "$WORK/out"'
 
 echo
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed." >&2; exit 1; fi
