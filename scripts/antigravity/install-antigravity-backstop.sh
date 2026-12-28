@@ -202,11 +202,13 @@ AGY_PROVIDERS_DIR="$T3_HOME/userdata/providers/antigravity"
 rc=0
 
 lock_global() {
-    [ "$DRY_RUN" -eq 0 ] && [ -d "$CONF_DIR" ] || return 0
+    [ "$DRY_RUN" -eq 0 ] || return 0
     # shellcheck source=../lib/flock.sh
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/flock.sh" || return 1
     [ -n "$HIMMEL_FLOCK_BIN" ] || return 0
+    # shellcheck disable=SC2174 # only the leaf config dir needs 0700
+    [ -d "$CONF_DIR" ] || mkdir -p -m 700 "$CONF_DIR" || return 1
     exec 9>>"$CONF_DIR/agy-global-backstop.lock" && himmel_flock 9
 }
 
@@ -244,11 +246,17 @@ if [ "$DISABLE" -eq 1 ]; then
     load_profile_homes || exit 1
     lock_global || exit 1
     remove_target "$HOME/.gemini/config/hooks.json" || rc=1
-    if [ -d "$AGY_PROVIDERS_DIR" ] && [ ! -L "$AGY_PROVIDERS_DIR" ]; then
+    if [ -d "$AGY_PROVIDERS_DIR" ]; then
         shopt -s nullglob
         for hdir in "$AGY_PROVIDERS_DIR"/*; do
-            [ -d "$hdir" ] && [ ! -L "$hdir" ] || continue
+            [ -d "$hdir" ] || continue
             ! is_profile_home "$hdir" || continue
+            if [ -L "$AGY_PROVIDERS_DIR" ] || [ -L "$hdir" ]; then
+                has_backstop "$hdir/config/hooks.json" || continue
+                printf 'STILL WIRED : %s (reached through a link, not touched); remove its %s key by hand\n' "$hdir/config/hooks.json" "$BACKSTOP_KEY"
+                rc=1
+                continue
+            fi
             remove_target "$hdir/config/hooks.json" || rc=1
         done
         shopt -u nullglob
@@ -277,7 +285,7 @@ if [ "$ENABLE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
     # shellcheck disable=SC2174 # only the leaf config dir needs 0700
     mkdir -p -m 700 "$CONF_DIR" && lock_global && : > "$MARKER" || exit 1
     printf 'CHANGED     : %s\n' "$MARKER"
-elif [ "$GLOBAL" -eq 1 ] || [ -f "$MARKER" ] || has_backstop "$HOME/.gemini/config/hooks.json"; then
+elif [ "$GLOBAL" -eq 1 ] || { [ "${#HOMES[@]}" -eq 0 ] && { [ -f "$MARKER" ] || has_backstop "$HOME/.gemini/config/hooks.json"; }; }; then
     lock_global || exit 1
 fi
 if [ "${#HOMES[@]}" -eq 0 ] && { { [ -f "$MARKER" ] && [ ! -L "$MARKER" ]; } || has_backstop "$HOME/.gemini/config/hooks.json"; }; then GLOBAL=1; fi

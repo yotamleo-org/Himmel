@@ -424,5 +424,40 @@ else
     bad "--home took a flag as a directory (rc=$rc_a)"
 fi
 
+echo "== 17. --home takes no global lock =="
+NL="$TMP/nolock"
+mkdir -p "$NL/conf/agy-global-backstop.lock" "$NL/home" "$NL/one"
+: > "$NL/conf/agy-global-backstop"
+HOME="$NL/home" T3CODE_HOME="$NL/t3" HIMMEL_CONFIG_DIR="$NL/conf" bash "$INSTALLER" --home "$NL/one" >/dev/null 2>&1; rc_h=$?
+if [ "$rc_h" -eq 0 ] && has_key "$NL/one/config/hooks.json"; then
+    ok "--home on an opted-in computer needs no global lock"
+else
+    bad "--home depended on the global lock (rc=$rc_h)"
+fi
+
+echo "== 18. a global run locks even before the config folder exists =="
+if [ -n "$HIMMEL_FLOCK_BIN" ]; then
+    for flag in --global --disable-global; do
+        rm -rf "$NL/fresh"
+        HOME="$NL/home" T3CODE_HOME="$NL/t3" HIMMEL_CONFIG_DIR="$NL/fresh" bash "$INSTALLER" "$flag" >/dev/null 2>&1; rc_f=$?
+        if [ "$rc_f" -eq 0 ] && [ -f "$NL/fresh/agy-global-backstop.lock" ]; then
+            ok "$flag takes the lock with no config folder yet"
+        else
+            bad "$flag ran unlocked (rc=$rc_f)"
+        fi
+    done
+fi
+
+echo "== 19. --disable-global names a wired home it reaches only through a link =="
+mkdir -p "$NL/t3/userdata/providers/antigravity" "$NL/moved/config"
+printf '{"himmel-antigravity-backstop":{}}\n' > "$NL/moved/config/hooks.json"
+ln -s "$NL/moved" "$NL/t3/userdata/providers/antigravity/relocated"
+out_l="$(HOME="$NL/home" T3CODE_HOME="$NL/t3" HIMMEL_CONFIG_DIR="$NL/fresh" bash "$INSTALLER" --disable-global 2>&1)"; rc_l=$?
+if [ "$rc_l" -ne 0 ] && grep -q "STILL WIRED.*relocated" <<<"$out_l" && has_key "$NL/moved/config/hooks.json"; then
+    ok "a linked home that stays wired is named and the opt-out does not report success"
+else
+    bad "a linked wired home was passed over (rc=$rc_l out=$out_l)"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
