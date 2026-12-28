@@ -7,16 +7,20 @@ with a bare header (as `gzip -n` writes it) and at most MAX_TEXT_BYTES of text. 
 other packed form it knows is named and refused, and so is a gz whose contents are packed,
 start like a program or document, or have a first line over FIRST_LINE_BYTES.
 
-With `--read-text <gitleaks>` it instead gives the text of every other tracked file to
-that scanner, as streams without file names, and prints file, line and rule of a find.
+With `--read-text <gitleaks>` it instead gives the text of every tracked file, unpacked
+where the file is an accepted gz, to that scanner as streams without file names, and
+prints file, line and rule of a find.
 The scanner cuts a stream at a blank line, or anywhere when none comes within 25,000 bytes,
-so the text goes in as pieces under that size, and the pieces of a long line overlap.
+so the text goes in as pieces under that size, and each piece overlaps the one before by
+at least OVERLAP_BYTES: a value up to that length is whole in one of them.
 Each stream ends with a made-up value, and only its find proves that all of it was read.
-A file with a NUL byte is no text: it is counted by its ending. Of a go.sum line that is
-exactly module, version and checksum, the checksum is left out.
+A file with NUL bytes is read with a space for each of them, and counted by its ending.
+A refused packed file and a link are not read, only counted.
+Of a go.sum line that is exactly module, version and checksum, the checksum is left out.
 
-Exit: 0 every file passes; 1 a file is refused or has a find; 2 the file list cannot be
-read, or a stream was not read to its end.
+Exit: 0 every file passes; 1 a file is refused, or with --read-text has a find; 2 the file
+list or a file cannot be read, or a stream was not read to its end, or the arguments are
+wrong. --read-text refuses no file.
 """
 import bisect
 import collections
@@ -51,8 +55,8 @@ MARKS_INSIDE = ((128, b"DICM"), (32769, b"CD001"))
 FIRST_LINE_BYTES = 25_000
 
 STREAM_BYTES = 8 * 1024 * 1024
-PIECE_BYTES = 10_000
-OVERLAP_BYTES = 4_000
+PIECE_BYTES = 24_000
+OVERLAP_BYTES = 10_000
 FOUND = 3
 GO_SUM_LINE = re.compile(rb"^(\S+ \S+) h1:[A-Za-z0-9+/]{43}=$", re.MULTILINE)
 END_MARK = b"1234567890:" + b"Ab1_-" * 7 + b"\n"
@@ -120,12 +124,12 @@ def refusal(name, data):
 
 
 def pieces(text):
-    """(line, piece) pairs of at most 2 * PIECE_BYTES, cut after a line end where there is one."""
+    """(line, piece) pairs of at most PIECE_BYTES, cut and begun at a line where there is one."""
     at, line = 0, 1
-    while len(text) > at + 2 * PIECE_BYTES:
-        end = text.find(b"\n", at + PIECE_BYTES, at + 2 * PIECE_BYTES) + 1
-        after = end or at + 2 * PIECE_BYTES - OVERLAP_BYTES
-        yield line, text[at:end or at + 2 * PIECE_BYTES]
+    while len(text) > at + PIECE_BYTES:
+        end = text.rfind(b"\n", at + PIECE_BYTES // 2, at + PIECE_BYTES) + 1 or at + PIECE_BYTES
+        after = text.rfind(b"\n", at, end - OVERLAP_BYTES) + 1 or end - OVERLAP_BYTES
+        yield line, text[at:end]
         line += text.count(b"\n", at, after)
         at = after
     yield line, text[at:]
@@ -157,19 +161,31 @@ def finds_in(scanner, files):
     return sorted(places)
 
 
+def by_ending(counter):
+    return ", ".join(f"{n} {ascii(kind)[1:-1]}" for kind, n in sorted(counter.items())) or "none"
+
+
 def read_text(scanner, entries):
-    streams, size, count, other = [[]], 0, 0, collections.Counter()
+    streams, size, count = [[]], 0, 0
+    with_nul, other = collections.Counter(), collections.Counter()
     for meta, path in entries:
         if not meta.startswith("100"):
             other["link"] += 1
             continue
         with open(path, "rb") as f:
             data = f.read()
-        if forms_of_name(path) or form_of_bytes(data):
+        packed = forms_of_name(path) or form_of_bytes(data)
+        if packed and not refusal(path, data):
+            data, packed = zlib.decompress(data, 31), None
+        ending = os.path.splitext(path)[1] or "no ending"
+        if packed:
+            other[ending] += 1
             continue
         if b"\0" in data:
-            other[os.path.splitext(path)[1] or "no ending"] += 1
-            continue
+            with_nul[ending] += 1
+            data = data.replace(b"\0", b" ")
+        else:
+            count += 1
         if path.rsplit("/", 1)[-1] == "go.sum":
             data = GO_SUM_LINE.sub(rb"\1", data)
         if size + len(data) > STREAM_BYTES and streams[-1]:
@@ -177,17 +193,13 @@ def read_text(scanner, entries):
             size = 0
         streams[-1].append((path, data))
         size += len(data)
-        count += 1
-    try:
-        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-            finds = [find for part in pool.map(lambda files: finds_in(scanner, files), streams) for find in part]
-    except (OSError, ValueError) as e:
-        print(f"check-packed-files: the text was not read: {e}", file=sys.stderr)
-        return 2
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        finds = [find for part in pool.map(lambda files: finds_in(scanner, files), streams) for find in part]
     for path, line, rule in finds:
         print(f"FOUND {path!r} line {line}: {rule}")
     print(f"check-packed-files: {count} text files read in {len(streams)} streams, {len(finds)} finds")
-    print("not text, not read:", ", ".join(f"{n} {kind}" for kind, n in sorted(other.items())) or "none")
+    print("with a NUL byte, read:", by_ending(with_nul))
+    print("not text, not read:", by_ending(other))
     return 1 if finds else 0
 
 
@@ -198,7 +210,11 @@ def main():
         print("check-packed-files: cannot list the tracked files", file=sys.stderr)
         return 2
     if sys.argv[1:2] == ["--read-text"] and len(sys.argv) == 3:
-        return read_text(sys.argv[2], entries)
+        try:
+            return read_text(sys.argv[2], entries)
+        except (OSError, ValueError) as e:
+            print(f"check-packed-files: the text was not read: {e}", file=sys.stderr)
+            return 2
     if sys.argv[1:]:
         print("usage: check-packed-files.py [--read-text <gitleaks>]", file=sys.stderr)
         return 2

@@ -336,12 +336,34 @@ if [ -n "$have_scanner" ]; then
   python3 -I -c 'open("'"$d"'/k.txt", "w").write("words\n" * 2000000)' && git -C "$d" add -A || exit 1
   text_check 1 "two streams, before the cut" "FOUND 'a-first.txt' line 3: "
   text_check 1 "two streams, after the cut" "FOUND 'z-last.txt' line 4: "
-  text_check 1 "two streams" "streams, 3 finds"
+  text_check 1 "two streams and the long file" "in 3 streams, 3 finds"
 
   new_repo "$tmp/dense"
   awk -v v="$made_up" 'BEGIN { for (i = 0; i < 20000; i++) print "value " v }' > "$d/a.txt"
   git -C "$d" add -A || exit 1
   text_check 1 "no value is cut in two" "streams, 20000 finds"
+  half="$(python3 -I -c 'import random
+random.seed(13811)
+print("".join(random.choice("BCDFGHJKLMNPQRSTVWXZ") + random.choice("23456789") for _ in range(18)))')"
+  awk -v v="$half" 'BEGIN { for (i = 0; i < 5000; i++) printf "api_key =\n    %s\n", v }' > "$d/a.txt"
+  text_check 1 "no pair of lines is cut in two" "streams, 5000 finds"
+  python3 -I -c 'import base64, random
+random.seed(13811)
+name = "PRIV" + "ATE KEY-----"
+for _ in range(40):
+    print("-----BEGIN " + name, base64.encodebytes(random.getrandbits(56000).to_bytes(7000, "big")).decode() + "-----END " + name, sep="\n")' > "$d/a.txt"
+  text_check 1 "no block of 9,500 bytes is cut in two" "streams, 40 finds"
+
+  new_repo "$tmp/packed"
+  for path in node_modules/a.gz vendor/bundle/a.gz; do
+    mkdir -p "$d/${path%/*}"
+    python3 -I "$tmp/pack.py" "$d/$path" "value $made_up" line-fits gz || exit 1
+  done
+  python3 -I "$tmp/pack.py" "$d/b.zip" "plain words" zip || exit 1
+  git -C "$d" add -Af . || exit 1
+  text_check 1 "a gz the scan alone leaves out, 1" "FOUND 'node_modules/a.gz' line 2: "
+  text_check 1 "a gz the scan alone leaves out, 2" "FOUND 'vendor/bundle/a.gz' line 2: "
+  text_check 1 "a refused packed file is counted" "not text, not read: 1 .zip"
 
   sum="$(printf 'A%.0s' {1..20})$(printf 'b7%.0s' {1..11})c="
   new_repo "$tmp/sums"
@@ -359,10 +381,23 @@ if [ -n "$have_scanner" ]; then
   new_repo "$tmp/other"
   printf 'a\0b' > "$d/a.png"; printf 'a\0b' > "$d/b.png"; printf 'a\0b' > "$d/c"; ln -s c "$d/link"
   git -C "$d" add -A || exit 1
-  text_check 0 "what is not text is counted" "not text, not read: 2 .png, 1 link, 1 no ending"
+  text_check 0 "files with a NUL byte are counted" "with a NUL byte, read: 2 .png, 1 no ending"
+  text_check 0 "a link is counted" "not text, not read: 1 link"
+  mkdir -p "$d/vendor/bundle"
+  printf 'a\0b\n\0\nvalue %s\n' "$made_up" > "$d/vendor/bundle/a.txt"
+  printf 'a\0value %s\0b' "$made_up" > "$d/z.bin"
+  git -C "$d" add -Af . || exit 1
+  text_check 1 "a text with NUL bytes is read" "FOUND 'vendor/bundle/a.txt' line 3: "
+  text_check 1 "a value between two NUL bytes is read" "FOUND 'z.bin' line 1: "
+  new_repo "$tmp/ending"
+  printf 'a\0b' > "$d/x.a"$'\n'"::error::b"
+  git -C "$d" add -A || exit 1
+  text_check 0 "a line break in an ending stays on its line" '1 .a\n::error::b'
+  rm "$d/x.a"$'\n'"::error::b"
+  text_check 2 "a tracked file is missing" "the text was not read: "
   d="$root"
   text_check 0 "every tracked file" ", 0 finds"
-  tail -n 2 "$tmp/out"
+  tail -n 3 "$tmp/out"
 fi
 
 echo "-- names and contents that fit stay green --"
