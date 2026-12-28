@@ -13,7 +13,7 @@ HS="$tree/scripts/lib/himmel-secrets"
 [ -f "$HS" ] || fail "no himmel-secrets at this ref"
 
 unset NODE_ENV HIMMEL_TEST_FIXTURE HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS CLAUDECODE
-TMP="$(env -u TMPDIR mktemp -d 2>/dev/null || mktemp -d "${TMPDIR:?}/ev-13871.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
+TMP="$(env -u TMPDIR mktemp -d -t ev-13871.XXXXXX 2>/dev/null || mktemp -d "${TMPDIR:?}/ev-13871.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$TMP"' EXIT
 # shellcheck source=scripts/lib/fixtures/security-stub.sh
 . "$tree/scripts/lib/fixtures/security-stub.sh" || fail "no stand-in"
