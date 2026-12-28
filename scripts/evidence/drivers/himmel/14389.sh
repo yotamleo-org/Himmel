@@ -41,7 +41,7 @@ cat > "$w/claude" <<'EOF'
 case "$*" in "plugin install "*) ;; *) exit 0 ;; esac
 s="$HOME/.claude/settings.json"
 r="$HOME/.claude/plugins/installed_plugins.json"
-jq --arg k "$3" '.plugins[$k] = [{scope:"user",installPath:"/x/1.0.0",version:"1.0.0"}]' "$r" > "$r.new" && mv "$r.new" "$r"
+jq --arg k "$3" '.plugins[$k] = [{scope:"user",installPath:"/x/1.0.0",version:"1.0.0"}]' "$r" > "$r.new" && mv "$r.new" "$r" || exit 1
 jq --arg k "$3" '.enabledPlugins[$k] = true' "$s" > "$s.new" && mv "$s.new" "$s"
 EOF
 chmod +x "$w/claude"

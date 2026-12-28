@@ -3120,9 +3120,7 @@ _strip_install_enables() {
 }
 
 _record_installed_plugins() {
-    local settings="$1" mp_name="$2" declared="$3"
-    shift 3
-    [ $# -gt 0 ] || return 0
+    local settings="$1" mp_name="$2" pre="$3" spec="$4"
     (
         # shellcheck source=lib/provenance.sh
         . "$ROOT/scripts/lib/provenance.sh" && ledger=$(prov_ledger_path) || exit 1
@@ -3131,20 +3129,16 @@ _record_installed_plugins() {
         . "$ROOT/scripts/lib/provenance-identity.sh" || exit 1
         prov_begin --writer himmel-update.sh || exit 1
         bad=0
-        for spec in "$@"; do
-            pre=false
-            if grep -Fxq -- "$spec" <<<"$declared" && ! prov_ledger_registered_ours plugin "$spec"; then pre=true; fi
-            unit=$(jq -nc --arg u "$spec" --arg m "$mp_name" '{unit:$u, fields:{cli_scope:"user", marketplace:$m, project_path:""}}')
-            token=$(prov_identity_live plugin "$unit" 2>/dev/null) || token=""
-            case "$token" in *[!0-9a-f]*) token="" ;; esac
-            ids=()
-            [ "${#token}" -ne 64 ] || ids=(--post-text "$token" --field identity_v=1)
-            prov_record register plugin "$settings" --unit "$spec" --scope user --class code --row plugins \
-                --field 'cli_scope="user"' --field "preexisted=$pre" --field "marketplace=$(jq -nc --arg v "$mp_name" '$v')" \
-                --field 'project_path=""' --writer himmel-update.sh ${ids[@]+"${ids[@]}"} || bad=1
-        done
+        unit=$(jq -nc --arg u "$spec" --arg m "$mp_name" '{unit:$u, fields:{cli_scope:"user", marketplace:$m, project_path:""}}')
+        token=$(prov_identity_live plugin "$unit" 2>/dev/null) || token=""
+        case "$token" in *[!0-9a-f]*) token="" ;; esac
+        ids=()
+        [ "${#token}" -ne 64 ] || ids=(--post-text "$token" --field identity_v=1)
+        prov_record register plugin "$settings" --unit "$spec" --scope user --class code --row plugins \
+            --field 'cli_scope="user"' --field "preexisted=$pre" --field "marketplace=$(jq -nc --arg v "$mp_name" '$v')" \
+            --field 'project_path=""' --writer himmel-update.sh ${ids[@]+"${ids[@]}"} || bad=1
         prov_end "$([ "$bad" = 0 ] && echo ok || echo partial)" && exit "$bad"
-    ) || echo "    warn: could not record every new plugin for uninstall; it will leave the unrecorded ones installed." >&2
+    ) || echo "    warn: could not record $spec for uninstall; it will leave it installed unless an earlier install recorded it as himmel's." >&2
 }
 
 install_missing_himmel_plugins() {
@@ -3234,23 +3228,27 @@ EOF
             return 0
         fi
     fi
-    local declared="" done_specs=()
-    if [ -n "$before" ] && ! declared=$(jq -r '.enabledPlugins // {} | keys[]' "$before" 2>/dev/null | tr -d '\r'); then
-        declared="$specs"
-        echo "    warn: could not read $settings as it was before the install; claiming none of these plugins as himmel's, so uninstall will leave them." >&2
-    fi
+    local pre not_declared
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        echo "    ==> claude plugin install $spec"
-        if "$claude_bin" plugin install "$spec" </dev/null; then
-            done_specs+=("$spec")
-        else
-            failed="$failed $spec"
+        pre=false
+        if [ -f "$settings" ]; then
+            not_declared=0
+            jq -e --arg k "$spec" '(.enabledPlugins // {}) | has($k)' "$settings" >/dev/null 2>&1 || not_declared=$?
+            if [ "$not_declared" -ne 1 ]; then pre=true; fi
+            if [ "$not_declared" -gt 1 ]; then
+                echo "    warn: could not read $settings before installing $spec; not claiming it as himmel's, so uninstall will leave it unless an earlier install recorded it as himmel's." >&2
+            fi
         fi
+        echo "    ==> claude plugin install $spec"
+        if ! "$claude_bin" plugin install "$spec" </dev/null; then
+            failed="$failed $spec"
+            continue
+        fi
+        _record_installed_plugins "$settings" "$mp_name" "$pre" "$spec" </dev/null
     done <<EOF
 $specs
 EOF
-    _record_installed_plugins "$settings" "$mp_name" "$declared" ${done_specs[@]+"${done_specs[@]}"}
     if [ "$strip" != "[]" ]; then
         _strip_install_enables "$settings" "$before" "$journal"
     elif [ -n "$before" ]; then

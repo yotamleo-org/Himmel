@@ -837,7 +837,6 @@ echo "Test: (14389) a plugin the update installs is one the uninstall removes"
 record_lib="$(dirname "$SCRIPT")/lib"
 record_home() {
     enable_home "$1"
-    printf '%s\n' '{"theme":"dark","enabledPlugins":{"p-two@himmel":true}}' > "$EN_HOME/.claude/settings.json"
     printf '%s\n' '{"himmel":{"source":{"source":"directory","path":"/x/marketplace"}}}' > "$EN_HOME/.claude/plugins/known_marketplaces.json"
 }
 record_verdicts() {
@@ -850,7 +849,11 @@ record_verdicts() {
 record_home recorded
 # shellcheck disable=SC2016
 HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$record_lib"
-out_rec=$(enable_run "$TMP/stub-ok")
+IFS= read -r declare_p_two <<'EOF'
+[ "$3" != p-one@himmel ] || { jq '.enabledPlugins["p-two@himmel"] = true' "$s" > "$s.new" && mv "$s.new" "$s"; }
+EOF
+make_enabling_stub "$TMP/stub-user-declares-p-two" "$declare_p_two"
+out_rec=$(enable_run "$TMP/stub-user-declares-p-two")
 verdicts=$(record_verdicts)
 assert_contains "(14389) an installed plugin is recorded as himmel's" "p-one@himmel=remove ours" "$verdicts"
 assert_contains "(14389) a plugin the user had declared stays theirs" "p-two@himmel=keep preexisted" "$verdicts"
@@ -859,16 +862,10 @@ assert_contains "(14389) a marketplace the user repointed is left alone" "p-one@
 record_home unread
 # shellcheck disable=SC2016
 HOME="$EN_HOME" bash -c '. "$1/provenance.sh" && prov_record register marketplace "$HOME/.claude/settings.json" --unit himmel --scope user --class code --row marketplaces --field preexisted=false --writer test' _ "$record_lib"
-mkdir -p "$TMP/jq-unread"
-cat > "$TMP/jq-unread/jq" <<EOF
-#!/bin/sh
-case "\$*" in *'// {} | keys[]'*) exit 1 ;; esac
-exec $(command -v jq) "\$@"
-EOF
-chmod +x "$TMP/jq-unread/jq"
-out_rec=$(PATH="$TMP/jq-unread:$PATH" enable_run "$TMP/stub-ok")
-assert_contains "(14389) with the earlier settings unread no plugin is claimed" "p-one@himmel=keep preexisted" "$(record_verdicts)"
-assert_contains "(14389) and the run says so" "claiming none of these plugins" "$out_rec"
+: > "$EN_HOME/.claude/settings.json"
+out_rec=$(enable_run "$TMP/stub-ok")
+assert_contains "(14389) with an empty settings file no plugin is claimed" "p-one@himmel=keep preexisted" "$(record_verdicts)"
+assert_contains "(14389) and the run says so" "not claiming it as himmel's" "$out_rec"
 record_home unrecorded
 out_rec=$(enable_run "$TMP/stub-ok")
 assert_contains "(14389) a machine with no install record still installs" "p-one@himmel" "$(jq -c '.plugins | keys' "$EN_HOME/.claude/plugins/installed_plugins.json")"
