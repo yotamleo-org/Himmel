@@ -114,7 +114,8 @@ _crg_critic_states() {
     RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" \
     RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" \
     RG_WRITER_BRANCH="${_CRG_WRITER_BRANCH:-}" RG_WRITER_RECORD="$common/cr-impl-family/${_CRG_WRITER_BRANCH:-}" \
-    RG_REQUIRE_CROSS="${_CRG_REQUIRE_CROSS:-1}" "$node" -e '
+    RG_REQUIRE_CROSS="${_CRG_REQUIRE_CROSS:-1}" RG_FLOOR_READ="${_CRG_FLOOR_READ:-0}" RG_FALLBACK="${_CRG_FALLBACK:-}" \
+    RG_EMPTY_PANEL="${_CRG_EMPTY_PANEL:-0}" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
 const slotSlugs = (e.RG_SLOT || "").split(" ").filter(Boolean);
@@ -186,34 +187,21 @@ if (e.RG_WRITER_BRANCH) {
     const own = atTip.some((o) => !CARRIED.test(String(o.detail || "")));
     const carry = row ? row[1] : (own ? "" : e.RG_CARRY);
     const heads = [e.RG_HEAD].concat(carry ? [resolve(carry) || carry] : []);
-    const answers = new Map(), lanes = new Map();
-    let floorHead = "";
-    for (const head of [...heads].reverse()) {
-        for (const o of recs) {
-            if (o.kind !== "avail" || !at(o, head) || CARRIED.test(String(o.detail || ""))) continue;
-            const m = (typeof o.model === "string" ? o.model : "").trim().toLowerCase();
-            lanes.set(m, { model: m, status: o.status, reason: o.reason });
-            if (o.status === "ok") {
-                if (!answers.has(m)) answers.set(m, []);
-                answers.get(m).push({ model: m, responding_model: o.responding_model });
-                if (m === "claude-floor") floorHead = head;
-            } else if (o.status === "unavailable" && o.reason === "record-failed") {
-                answers.delete(m);
-                if (m === "claude-floor") floorHead = "";
-            }
-        }
-    }
+    const avail = [];
+    for (const head of [...heads].reverse()) for (const o of recs) if (o.kind === "avail" && at(o, head)) avail.push(o);
     let w;
     try {
-        w = require(e.RG_MF).writerReview({ rows: recs, branch: e.RG_WRITER_BRANCH,
-            recordFile: e.RG_WRITER_RECORD, responders: [...answers.values()].flat(),
-            lanes: [...lanes.values()], requireCross: e.RG_REQUIRE_CROSS !== "0" });
+        w = require(e.RG_MF).writerReview({ rows: recs, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
+            recordFile: e.RG_WRITER_RECORD, avail, floorRead: e.RG_FLOOR_READ === "1",
+            fallback: e.RG_FALLBACK === "claude-only", requireCross: e.RG_REQUIRE_CROSS !== "0",
+            emptyPanel: e.RG_EMPTY_PANEL === "1" });
     } catch (err) {
         process.stdout.write("degraded\tthe writer record cannot be read: " + String(err.message).replace(/[\t\n]/g, " ") + "\n");
         process.exit(0);
     }
     for (const line of w.broken) process.stdout.write("@broken\t" + line.replace(/[\t\n]/g, " ") + "\n");
-    process.stdout.write(["@writer", w.writers.join(","), w.missing.join(","), w.lanesOut, floorHead, w.readers.join(",")].join("\t") + "\n");
+    process.stdout.write(["@writer", w.writers.join(","), w.missing.join(","), w.standIn, w.readers.join(","), w.way]
+        .map((v) => v.replace(/[\t\n|]/g, " ")).join("\t") + "\n");
     process.exit(0);
 }
 if (malformed > 0) {
@@ -440,12 +428,13 @@ _crg_policy() {
 }
 
 _crg_writer() {
-    local owner="$1" name="$2" num="$3" head="$4" common ledger grc=0 branch out line writers missing lanes_out floor_head readers policy way broken=""
-    local _CRG_CARRY="" _CRG_WRITER_BRANCH="" _CRG_REQUIRE_CROSS=1
-    _CRG_WRITER_HOLD=""; _CRG_WRITER_FLOOR=""
+    local owner="$1" name="$2" num="$3" head="$4" mode="$5" common ledger grc=0 branch out line writers missing standin readers way broken=""
+    local _CRG_CARRY="" _CRG_WRITER_BRANCH="" _CRG_REQUIRE_CROSS=1 _CRG_FALLBACK="" _CRG_FLOOR_READ=0 _CRG_EMPTY_PANEL="$6"
+    local policy states carry h
+    _CRG_WRITER_HOLD=""; _CRG_STANDIN=""
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
     ledger="$common/cr-critic-scores.jsonl"
-    if [ ! -d "$common/cr-impl-family" ]; then
+    if [ "$mode" = writer ]; then
         [ -e "$ledger" ] || return 0
         grep -q '"kind":"lineage"' "$ledger" 2>/dev/null || grc=$?
         [ "$grc" -ne 1 ] || return 0
@@ -457,9 +446,21 @@ _crg_writer() {
         return 0
     fi
     _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head")
-    _CRG_WRITER_BRANCH="$branch"
     policy=$(_crg_policy) || policy="1|"
     _CRG_REQUIRE_CROSS=${policy%%|*}
+    _CRG_FALLBACK=${policy#*|}
+    if [ "$_CRG_FALLBACK" = claude-only ]; then
+        states=$(_crg_critic_states "$head" claude-floor) || states=""
+        if printf '%s\n' "$states" | awk -F'\t' '$1 == "claude-floor" && $2 == "pass" { f = 1 } END { exit !f }'; then
+            carry=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')
+            for h in "$head" $carry; do
+                bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$h" --family claude >/dev/null 2>&1 </dev/null || continue
+                _CRG_FLOOR_READ=1
+                break
+            done
+        fi
+    fi
+    _CRG_WRITER_BRANCH="$branch"
     out=$(_crg_critic_states "$head") || out=$'degraded\tledger reader failed'
     case "$out" in
         degraded$'\t'*|'')
@@ -469,22 +470,17 @@ _crg_writer() {
     while IFS= read -r line; do
         case "$line" in
             "@broken"$'\t'*) broken="${line#*$'\t'}" ;;
-            "@writer"$'\t'*) IFS='|' read -r _ writers missing lanes_out floor_head readers <<<"${line//$'\t'/|}" ;;
+            "@writer"$'\t'*) IFS='|' read -r _ writers missing standin readers way <<<"${line//$'\t'/|}" ;;
         esac
     done <<<"$out"
-    if [ "${policy#*|}" = claude-only ] && [ -n "${lanes_out:-}" ] && [ -n "${floor_head:-}" ] \
-        && bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$floor_head" --family claude >/dev/null 2>&1 </dev/null; then
-        _CRG_WRITER_FLOOR="via=claude-floor same_model=1 context_free=1 exhausted=$lanes_out head=$floor_head"
-    fi
+    _CRG_STANDIN="${standin:-}"
+    [ "$mode" = writer ] || return 0
     if [ -n "$broken" ]; then
         _CRG_WRITER_HOLD="HOLD: the writer record of PR #$num does not verify or names no known family ($broken) - record the writer again with set-impl-family.sh or --void it, then re-run."
-    elif [ -n "${missing:-}" ] && [ -n "$_CRG_WRITER_FLOOR" ]; then
-        echo "cr-reviewer-gate: writer family '$missing' of PR #$num passes on the Claude stand-in ($_CRG_WRITER_FLOOR) - NOT cross-model review." >&2
     elif [ -n "${missing:-}" ]; then
-        way="a Claude critic reading at this head is needed, then re-run"
-        [ "$missing" != anthropic ] || way="run /pr-check on the branch: Codex reads it"
         _CRG_WRITER_HOLD="HOLD: writer family '$missing' is recorded for PR #$num (recorded writers: $writers; readers at head $head: ${readers:-none}) and no reader of another family answered - $way."
     fi
+    [ -n "${writers:-}" ] || _CRG_STANDIN=""
     return 0
 }
 
@@ -622,7 +618,7 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
+    local standin=0 empty_panel=0 table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
@@ -665,11 +661,12 @@ _crg_eval() {
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
     fi
+    [ "$(printf '%s' "$cfg" | jq -r '.panel | length' 2>/dev/null)" != 0 ] || empty_panel=1
     if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ "${_CRG_FAM:-}" = anthropic ]; then
-        _crg_writer "$owner" "$name" "$num" "$head"
-        if [ -n "${_CRG_WRITER_FLOOR:-}" ] && [ -z "$_CRG_WRITER_HOLD" ]; then
-            fam_pass=1; floor_hard=1
-            note="${note}NOTE: ON THE CLAUDE STAND-IN for head $head of PR #$num ($_CRG_WRITER_FLOOR) — NOT cross-model review."$'\n'
+        _crg_writer "$owner" "$name" "$num" "$head" floor "$empty_panel"
+        if [ -n "${_CRG_STANDIN:-}" ]; then
+            fam_pass=1; floor_hard=1; standin=1
+            note="${note}NOTE: ON THE CLAUDE STAND-IN for head $head of PR #$num (via=claude-floor same_model=1 context_free=1 exhausted=$_CRG_STANDIN) — NOT cross-model review."$'\n'
         fi
     fi
     if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ -z "${_CRG_FAM_HOLD:-}" ] && _crg_single_floor "$head"; then
@@ -698,6 +695,14 @@ _crg_eval() {
         [ "$fam_pass" = 1 ] || [ -n "$fam_hold" ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
 
+    if [ "${_CRG_UNSET:-0}" = 1 ] && [ "$floor_hard" -eq 0 ]; then
+        _crg_writer "$owner" "$name" "$num" "$head" writer "$empty_panel"
+        [ -z "$_CRG_WRITER_HOLD" ] || hold="$hold$_CRG_WRITER_HOLD"$'\n'
+        if [ -n "${_CRG_STANDIN:-}" ]; then
+            floor_hard=1; standin=1
+            note="${note}NOTE: ON THE CLAUDE STAND-IN for head $head of PR #$num (via=claude-floor same_model=1 context_free=1 exhausted=$_CRG_STANDIN) — NOT cross-model review."$'\n'
+        fi
+    fi
     while IFS=$'\t' read -r slug mode req prov; do
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then
@@ -744,6 +749,9 @@ _crg_eval() {
                 *) [ "$sf_uncut" = 1 ] && [ "$mode" = hard ] && case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
             esac
         fi
+        if [ "$standin" = 1 ] && [ "$mode" = hard ] && [ "$prov" != github-app ] && [ "$state" = unavailable ]; then
+            case "$detail" in quota|quota-5h|quota-long|rate-limit) state=failed-over; detail="" ;; esac
+        fi
         case "$state" in absent|not-selected|failed-over) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
         table="$table$slug"$'\t'"$mode"$'\t'"$prov"$'\t'"$state"$'\t'"$detail"$'\n'
     done <<<"$fam_rows"
@@ -758,10 +766,6 @@ _crg_eval() {
     case "$table" in *$'\t'to-read$'\t'*) _crg_coderabbit "$owner" "$name" "$num" "$head" ;; esac
     [ -n "${_CRG_CR_DEG:-}" ] && deg="${deg:+$deg; }$_CRG_CR_DEG"
     [ -z "$fam_hold" ] || hold="$hold$fam_hold"$'\n'
-    if [ "${_CRG_UNSET:-0}" = 1 ] && [ "$floor_hard" -eq 0 ]; then
-        _crg_writer "$owner" "$name" "$num" "$head"
-        [ -z "$_CRG_WRITER_HOLD" ] || hold="$hold$_CRG_WRITER_HOLD"$'\n'
-    fi
 
     while IFS=$'\t' read -r slug mode prov state detail; do
         [ -n "$slug" ] || continue

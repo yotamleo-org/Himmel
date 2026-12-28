@@ -1512,10 +1512,14 @@ not count. Three things excuse an unread writer family: a declared single
 family; a Claude-only install (`CR_REQUIRE_CROSS_MODEL` off, only Claude wrote,
 no other family answered or failed at the head); and the accepted Claude floor
 (`CR_FLOOR_FALLBACK=claude-only`, a verified floor artifact, and every
-non-Claude lane at the head out of quota or rate limited), which the gates log
-as `via=claude-floor same_model=1 context_free=1 exhausted=<lanes>`. In family
-mode the merge gate takes that floor for an all-Claude writer set, as the review
-gate does. A branch with no record behaves as before. A row that does not verify, or names no
+non-Claude lane at the head out of quota or rate limited, or an empty panel),
+which the gates log as
+`via=claude-floor same_model=1 context_free=1 exhausted=<lanes>`.
+`claude-floor-review.sh` also runs with `CR_REQUIRE_CROSS_MODEL` off when a
+writer record still lacks its reading. At the merge the accepted floor stands in
+for a `hard` row that is out of quota or rate limited: with the date unset only
+on a branch with a writer record, in family mode only for an all-Claude writer
+set. A branch with no record behaves as before. A row that does not verify, or names no
 known family, holds both gates,
 and the gate names it.
 

@@ -168,6 +168,31 @@ set_policy 0 claude-only
 run_sut
 check "8b no cross-model requirement -> exit 3" 3 "$RC"
 check "8b claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+
+mkdir -p "$HOME/.config/himmel"; printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+writer() {
+    ( cd "$R" && bash "$REPO/scripts/cr/ledger-append.sh" lineage --branch feat/acme-9-x --kind-of model \
+        --family "$1" --model "$2" --source "t3:$2" --actor launcher ) >/dev/null 2>&1 || bad "lineage row $1 $2 did not append"
+}
+mk_repo 8c; writer openai gpt-6.2-sol; row codex unavailable quota
+set_policy 0 claude-only
+run_sut
+check "8c requirement off, a gpt writer and codex out -> the stand-in runs" 0 "$RC"
+mk_repo 8d; writer anthropic claude-opus-5-5; row codex unavailable quota; row claude ok; row coderabbit ok
+run_sut
+check "8d requirement off, a claude writer beside a CodeRabbit ok row -> the stand-in runs" 0 "$RC"
+mk_repo 8e; writer anthropic claude-opus-5-5; row claude ok
+run_sut
+check "8e requirement off, a Claude-only install -> exit 3" 3 "$RC"
+check "8e claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
+mk_repo 8f; writer openai gpt-6.2-sol; row codex unavailable quota
+jq -n '{version:1,policy:{CR_FLOOR_FALLBACK:"claude-only",CR_IMPL_FAMILY_SINCE:"2020-01-01"}}' > "$HOME/.himmel/config.json"
+run_sut
+check "8f requirement off with the date set -> exit 3" 3 "$RC"
+set_policy 1 claude-only
+mk_repo 8g; row coderabbit ok; row codex unavailable quota
+run_sut
+check "8g a CodeRabbit ok row does not keep the stand-in back" 0 "$RC"
 mk_repo 8c; row codex unavailable quota
 set_policy 1 off
 CR_FLOOR_FALLBACK=claude-only run_sut

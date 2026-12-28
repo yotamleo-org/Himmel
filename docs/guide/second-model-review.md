@@ -47,8 +47,10 @@ there is:
 
    A timeout, a rate limit or the total panel deadline never runs it: the next
    round retries.
-   It is the same model family as the author, so it never counts as
-   cross-model evidence, and the merge still holds on the `hard` codex row.
+   It is the same model family as Claude, so it never counts as cross-model
+   evidence, and on its own the merge still holds on the `hard` codex row. Only
+   the signed context-free floor review can stand in for that row (see
+   [Cross-family review](#cross-family-review)).
 4. Claude through the API lane runs only in the eval work, never as a default
    reviewer.
 
@@ -143,8 +145,10 @@ When a branch records who wrote it, a reviewer of another model family must have
 read it, or the review and merge gates hold the head. Where Claude wrote, alone
 or with another model, one Codex review is enough: run `/pr-check`. A branch only
 GPT wrote needs a Claude reading. A declared single family and a Claude-only
-install are excused, and so is a signed Claude floor review while every other
-lane is out of quota.
+install are excused. So is a branch with a signed Claude floor review while
+every other lane is out of quota or rate limited and
+`CR_FLOOR_FALLBACK=claude-only` is set: both gates pass it, the merge gate takes
+it in place of the `hard` review, and each logs that it was not cross-model.
 
 The operator can set `CR_IMPL_FAMILY_SINCE` to a `YYYY-MM-DD` date in UTC.
 With the key unset, the gate runs in legacy mode. With the key set, a branch

@@ -3797,9 +3797,13 @@ for legacy_slot in codex coderabbit; do
     legacy_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
     HOME="$legacy_home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage \
         --branch feat/x --kind-of model --family google --model gemini-4-neon --source t3:fixture --actor launcher >/dev/null || exit 1
-    HOME="$legacy_home" run_clear "$tmp" 0 "C4 legacy $legacy_slot, with lineage" --dry-run
+    legacy_want=0
+    [ "$legacy_slot" != coderabbit ] || legacy_want=14
+    HOME="$legacy_home" run_clear "$tmp" "$legacy_want" "C4 legacy $legacy_slot, with lineage" --dry-run
     stamped_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
-    if [ "$stamped_clear" = "$legacy_clear" ]; then
+    if [ "$legacy_slot" = coderabbit ]; then
+        case "$stamped_clear" in *"writer family 'google'"*) pass ;; *) fail "C4 $legacy_slot: the refusal names the writer family" ;; esac
+    elif [ "$stamped_clear" = "$legacy_clear" ]; then
         pass
     else
         fail "C4 changed the key-unset gate output for $legacy_slot"
@@ -3888,9 +3892,13 @@ for slot in codex coderabbit; do
     family_repo "" || exit 1
     write_ledger "$tmp" "$(avail_reason "$sha" "$slot" ok)"
     family_stamp t3:fixture gemini-4-neon
-    family_clear "$tmp" 0 "C4 key unset, google lineage, $slot-only head"
-    if marker_exists "$tmp"; then fail "C4 $slot-only head: marker should be gone"; else pass; fi
-    golden_check "C4 $slot-only head" "$(golden_for "$slot")"
+    if [ "$slot" = coderabbit ]; then
+        family_refuses "$tmp" "C4 key unset, google lineage, $slot-only head" "writer family 'google'"
+    else
+        family_clear "$tmp" 0 "C4 key unset, google lineage, $slot-only head"
+        if marker_exists "$tmp"; then fail "C4 $slot-only head: marker should be gone"; else pass; fi
+        golden_check "C4 $slot-only head" "$(golden_for "$slot")"
+    fi
     rm -rf "$tmp"
 done
 
@@ -5013,54 +5021,85 @@ rm -rf "$tmp"
 
 writer_case() {
     local name="$1" want="$2" text="$3" author
-    family_repo "" || exit 1
+    family_repo "" "${W_REQ:-}" "${W_FB:-}" || exit 1
     write_ledger "$tmp" "${@:5}"
     for author in $4; do family_stamp "t3:$author" "$author"; done
     if [ "$want" = 0 ]; then family_clears "$tmp" "$name" "$text"; else family_refuses "$tmp" "$name" "$text"; fi
 }
 sha_slot() { family_slot "$1" "$2"; }
 sha=$TEMPLATE_SHA
-writer_case "Wa gpt writer, codex only" 14 "writer family 'openai'" gpt-6.2-sol "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
-writer_case "Wb gpt writer, codex and claude" 0 "CR clean" gpt-6.2-sol "$(sha_slot codex gpt-6.2-sol)" "$(sha_slot claude claude-opus-5-5)"; rm -rf "$tmp"
-writer_case "Wc claude writer, codex" 0 "CR clean" claude-opus-5-5 "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
-writer_case "Wd no record, codex" 0 "CR clean" "" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
-writer_case "Wm claude-only install, requirement off" 0 "CR clean" claude-opus-5-5 "$(sha_slot claude claude-opus-5-5)"; rm -rf "$tmp"
-writer_case "We gemini writer, gemini only" 14 "writer family 'google'" gemini-4-neon "$(sha_slot gemini gemini-4-carbon)"; rm -rf "$tmp"
-writer_case "We2 gemini writer, codex" 0 "CR clean" gemini-4-neon "$(sha_slot gemini gemini-4-carbon)" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
-writer_case "Wf claude and gpt writers, one review of each" 0 "CR clean" "claude-opus-5-5 gpt-6.2-sol" "$(sha_slot claude claude-opus-5-5)" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
-writer_case "Wf2 claude and gpt writers, codex only" 0 "CR clean" "claude-opus-5-5 gpt-6.2-sol" "$(sha_slot codex gpt-6.2-sol)"; rm -rf "$tmp"
-writer_case "Wf3 claude and gpt writers, claude only" 14 "writer family 'anthropic'" "claude-opus-5-5 gpt-6.2-sol" "$(sha_slot claude claude-opus-5-5)"; rm -rf "$tmp"
-writer_case "Wj a review withdrawn by record-failed does not count" 14 "writer family 'openai'" gpt-6.2-sol "$(sha_slot codex gpt-6.2-sol)" "$(sha_slot claude claude-opus-5-5)" "$(avail_reason "$sha" claude unavailable record-failed)"; rm -rf "$tmp"
+W_GPT=gpt-6.2-sol W_OPUS=claude-opus-5-5 W_BOTH="claude-opus-5-5 gpt-6.2-sol"
+W_C="$(sha_slot codex gpt-6.2-sol)" W_A="$(sha_slot claude claude-opus-5-5)" W_G="$(sha_slot gemini gemini-4-carbon)"
+writer_case "Wa gpt writer, codex only" 14 "writer family 'openai'" "$W_GPT" "$W_C"; rm -rf "$tmp"
+writer_case "Wb gpt writer, codex and claude" 0 "CR clean" "$W_GPT" "$W_C" "$W_A"; rm -rf "$tmp"
+writer_case "Wc claude writer, codex" 0 "CR clean" "$W_OPUS" "$W_C"; rm -rf "$tmp"
+writer_case "Wd no record, codex" 0 "CR clean" "" "$W_C"; rm -rf "$tmp"
+writer_case "We gemini writer, gemini only" 14 "writer family 'google'" gemini-4-neon "$W_G"; rm -rf "$tmp"
+writer_case "We2 gemini writer, codex" 0 "CR clean" gemini-4-neon "$W_G" "$W_C"; rm -rf "$tmp"
+writer_case "Wf2 claude and gpt writers, codex only" 0 "CR clean" "$W_BOTH" "$W_C"; rm -rf "$tmp"
+writer_case "Wf3 claude and gpt writers, claude only" 14 "writer family 'anthropic'" "$W_BOTH" "$W_A"; rm -rf "$tmp"
+W_REQ=1 writer_case "Wi1 claude writer, claude only, requirement on" 14 "no non-Claude" "$W_OPUS" "$W_A"; rm -rf "$tmp"
+writer_case "Wj a review withdrawn by record-failed does not count" 14 "writer family 'openai'" "$W_GPT" "$W_C" "$W_A" "$(avail_reason "$sha" claude unavailable record-failed)"; rm -rf "$tmp"
+writer_case "Wm claude-only install, requirement off" 0 "CR clean" "$W_OPUS" "$W_A"; rm -rf "$tmp"
+writer_case "Wm2 a skip row and CodeRabbit are no answer" 0 "CR clean" "$W_OPUS" "$W_A" "$(avail_reason "$sha" codex unavailable critic-skipped)" "$(avail_reason "$sha" coderabbit ok)"; rm -rf "$tmp"
+writer_case "Wm3 a codex timeout is an answer" 14 "writer family 'anthropic'" "$W_OPUS" "$W_A" "$(avail_reason "$sha" codex unavailable timeout)"; rm -rf "$tmp"
+writer_case "Wn unknown writer model" 14 "impl-family-unverified" auto "$W_C"; rm -rf "$tmp"
 
 family_repo "" || exit 1
-write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+write_ledger "$tmp" "$W_C"
+family_stamp t3:fixture gpt-6.2-sol
+family_void t3:fixture gpt-6.2-sol
+family_clears "$tmp" "Wv a voided writer is no writer" "CR clean"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_ledger "$tmp" "$W_C"
 family_stamp t3:fixture gpt-6.2-sol
 sed -E 's/"lineage_mac":"[0-9a-f]{64}"/"lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"/' \
     "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
 family_refuses "$tmp" "Wh unsigned gpt row, codex" "signature does not verify: source=t3:fixture model=gpt-6.2-sol"
 rm -rf "$tmp"
 
+family_repo "" || exit 1
+mkdir -p "$tmp/.git/cr-impl-family/feat"; printf 'codex\n' > "$tmp/.git/cr-impl-family/feat/x"
+write_ledger "$tmp" "$W_C"
+family_stamp t3:a claude-opus-5-5
+family_stamp t3:b gpt-6.2-sol
+family_clears "$tmp" "Wk two writers, record file codex, codex reading" "CR clean"
+rm -rf "$tmp"
+
+stand_in() {
+    local name="$1" want="$2" text="$3" art="$4" author
+    family_repo "" "${W_REQ:-}" "${W_FB-claude-only}" || exit 1
+    case "$art" in
+        signed) write_floor_artifact "$tmp" "$sha" ;;
+        unsigned) write_floor_artifact "$tmp" "$sha" "" unsigned ;;
+    esac
+    write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)" "${@:6}"
+    for author in $5; do family_stamp "t3:$author" "$author"; done
+    if [ "$want" = 0 ]; then family_clears "$tmp" "$name" "$text"; else family_refuses "$tmp" "$name" "$text"; fi
+    rm -rf "$tmp"
+}
 for required in 1 ""; do
-    for author in claude-opus-5-5 gpt-6.2-sol; do
-        family_repo "" "$required" claude-only || exit 1
-        write_floor_artifact "$tmp" "$sha"
-        write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
-        family_stamp t3:x "$author"
-        if [ "$author" = claude-opus-5-5 ]; then
-            family_clears "$tmp" "Wg claude writer on the accepted floor (flag=${required:-unset})" "CR clean"
-        else
-            family_clears "$tmp" "Wg2 gpt writer on the accepted floor (flag=${required:-unset})" "CR clean"
-        fi
-        rm -rf "$tmp"
-    done
+    W_REQ=$required stand_in "Wg claude writer on the stand-in (flag=${required:-unset})" 0 "CR clean" signed "$W_OPUS"
+    W_REQ=$required stand_in "Wg2 gpt writer on the stand-in (flag=${required:-unset})" 0 "CR clean" signed "$W_GPT"
+    W_REQ=$required stand_in "Wg3 both writers on the stand-in (flag=${required:-unset})" 0 "codex(reason=quota-5h)" signed "$W_BOTH"
 done
+stand_in "Wg4 beside a CodeRabbit ok row" 0 "CR clean" signed "$W_BOTH" "$(avail_reason "$sha" coderabbit ok)"
+stand_in "Wg5 a lane failed on a timeout" 14 "writer family 'anthropic'" signed "$W_OPUS" "$(avail_reason "$sha" gemini unavailable timeout)"
+stand_in "Wg6 no stand-in artifact" 14 "writer family 'openai'" missing "$W_GPT"
+stand_in "Wg7 unsigned stand-in" 14 "writer family 'openai'" unsigned "$W_GPT"
+stand_in "Wg8 an unsettled stand-in finding" 14 "claude-floor" signed "$W_GPT" \
+    "$(printf '{"kind":"finding","head":"%s","model":"claude-floor","finding_id":"cf-1","severity":"imp","file":"a.sh","line":1,"verdict":""}' "$TEMPLATE_SHA")"
+W_FB='' stand_in "Wg9 without the fallback setting" 14 "CR_FLOOR_FALLBACK" signed "$W_OPUS"
 
 single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+printf '%064d\n' 1 > "$tmp/home/.config/himmel/go-hmac.key"
 single_artifact "$tmp" "$sha" claude-floor claude
 write_ledger "$tmp" "$(single_row claude-floor)"
 HOME="$tmp/home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage --branch feat/x --kind-of model \
-    --family anthropic --model claude-opus-5-5 --source t3:fixture --actor launcher >/dev/null 2>&1 || fail "Wg3 lineage row"
-single_clear "$tmp" 0 "Wg3 declared single family with a signed claude writer row -> exit 0"
+    --family openai --model gpt-6.2-sol --source t3:fixture --actor launcher >/dev/null 2>&1 || fail "Ws lineage row"
+single_clear "$tmp" 0 "Ws declared single family with a gpt writer row -> exit 0"
 rm -rf "$tmp"
 
 echo

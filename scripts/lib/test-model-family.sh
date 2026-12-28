@@ -10,7 +10,7 @@ printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key" || exit 1
 node - "$LIB" <<'JS' || exit 1
 const assert = require("node:assert/strict");
 const dir = process.argv[2];
-const { familyOf, sourceState, authors, mode, accepted, floorEligible, writerReview } = require(dir + "/model-family.cjs");
+const { familyOf, sourceState, authors, mode, accepted, floorEligible, lanesOut, writerReview } = require(dir + "/model-family.cjs");
 const { signLineage } = require(dir + "/../cr/ledger-amend-auth.js");
 const names = [
   ["anthropic", "claude", "claude-floor", "claude-opus-5-5", " Opus[1m] ", "claude-opus-5[1m]", "sonnet", "haiku", "fable", "anthropic/claude-opus-5-5"],
@@ -51,34 +51,46 @@ assert.deepEqual(mode({ branch, rows: [gemini] }), { mode: "legacy", reason: "" 
 assert.deepEqual(mode({ key: "2026-02-30", branch, rows: [gemini] }), { mode: "uncomputable", reason: "cutover-key-invalid" });
 assert.deepEqual(mode({ key: "2026-01-01", branch, rows: [forgedVoid] }), { mode: "family", reason: "" });
 assert.deepEqual(mode({ key: "2026-01-01", branch, rows: [] }), { mode: "uncomputable", reason: "cut-date-unknown" });
-const review = (rows, ...responders) => writerReview({ rows, branch, responders });
-const codex = { model: "codex", responding_model: "gpt-6.2-sol" };
-const claude = { model: "claude", responding_model: "claude-opus-5-5" };
+const ok = (model, responding_model, extra) => ({ kind: "avail", model, status: "ok", responding_model, ...extra });
+const un = (model, reason) => ({ kind: "avail", model, status: "unavailable", reason });
+const codex = ok("codex", "gpt-6.2-sol");
+const claude = ok("claude", "claude-opus-5-5");
 const claudeRow = row("claude-opus-5-5", "anthropic", "t3:two");
-assert.deepEqual(review([gpt], codex).missing, ["openai"], "W1 same family only");
-assert.deepEqual(review([gpt], { model: "codex" }).missing, ["openai"], "W2 the slug decides without a responding model");
-assert.deepEqual(review([gpt], codex, claude).missing, [], "W3 another family answers");
-assert.deepEqual(review([gpt], { model: "coderabbit" }).missing, ["openai"], "W4 coderabbit names no model");
+const review = (rows, avail, extra) => writerReview({ rows, branch, avail, ...extra });
+const missing = (rows, ...avail) => review(rows, avail).missing;
+assert.deepEqual(missing([gpt], codex), ["openai"], "W1 same family only");
+assert.deepEqual(missing([gpt], ok("codex")), ["openai"], "W2 the slug decides without a responding model");
+assert.deepEqual(missing([gpt], codex, claude), [], "W3 another family answers");
+assert.deepEqual(missing([gpt], ok("coderabbit", "claude-opus-5-5")), ["openai"], "W4 coderabbit names no model");
 for (const model of ["codex-adv", "claude-floor", "gemini-floor", "codex-floor"])
-  assert.deepEqual(review([gpt], { model }).missing, ["openai"], "W5 " + model + " is no review");
-assert.deepEqual(review([claudeRow, gpt], claude, codex).missing, [], "W6 two writers, one review of each family");
-assert.deepEqual(review([claudeRow, gpt], codex).missing, [], "W7 two writers, one Codex reading is enough");
-assert.deepEqual(review([claudeRow, gpt], claude).missing, ["anthropic"], "W7b two writers, Claude alone is not");
+  assert.deepEqual(missing([gpt], ok(model)), ["openai"], "W5 " + model + " is no reading unsigned");
+assert.deepEqual(review([gpt], [ok("claude-floor")], { floorRead: true }).missing, [], "W5b a signed floor is a Claude reading");
+assert.deepEqual(missing([claudeRow, gpt], codex), [], "W6 two writers, one Codex reading is enough");
+assert.deepEqual(missing([claudeRow, gpt], claude), ["anthropic"], "W7 two writers, Claude alone is not");
+assert.deepEqual(missing([gpt], codex, claude, un("claude", "record-failed")), ["openai"], "W8 a withdrawn reading");
+const carried = ok("claude", "claude-opus-5-5", { detail: "trivial-descendant of reviewed head abc1234 (carried by clear-cr-marker)" });
+assert.deepEqual(missing([gpt], codex, carried), ["openai"], "W9 a carried row is no reading");
 const forgedRow = { ...gpt, lineage_mac: "0".repeat(64) };
-assert.deepEqual(review([forgedRow], codex).writers, [], "W8 an unverified row records nothing");
-assert.deepEqual(review([forgedRow], codex).broken, ["signature does not verify: source=t3:one model=gpt-6.2-sol"]);
-assert.deepEqual(review([unknown], codex).writers, [], "W9 an unknown family records nothing");
-assert.deepEqual(review([unknown], codex).broken, ["writer family unknown: source=t3:one model=auto"]);
-const solo = (extra) => writerReview({ rows: [claudeRow], branch, responders: [claude], requireCross: false, ...extra }).missing;
-assert.deepEqual(solo({}), [], "W10 a Claude-only install passes on the Claude review");
-assert.deepEqual(solo({ requireCross: true }), ["anthropic"], "W11 not with the requirement on");
-assert.deepEqual(solo({ lanes: [{ model: "codex", status: "unavailable", reason: "timeout" }] }), ["anthropic"],
-  "W12 not when another family's lane was tried");
-const lanes = (...l) => writerReview({ rows: [claudeRow], branch, responders: [], lanes: l }).lanesOut;
-const spent = { model: "codex", status: "unavailable", reason: "quota-long" };
-assert.equal(lanes(spent, { model: "claude", status: "ok" }), "codex(reason=quota-long)", "W13 lanes out are named");
-assert.equal(lanes(spent, { model: "gemini-api", status: "unavailable", reason: "timeout" }), "", "W14 one other failure");
-console.log("M1–M18 family, lineage, mode and acceptance; W1–W14 recorded-writer rule");
+assert.deepEqual(review([forgedRow], [codex]).broken, ["signature does not verify: source=t3:one model=gpt-6.2-sol"]);
+assert.deepEqual(review([unknown], [codex]).broken, ["writer family unknown: source=t3:one model=auto"]);
+assert.equal(review([], [codex]).applies, false, "W10 no writer row, no rule");
+const solo = (avail, extra) => review([claudeRow], [claude, ...avail], { requireCross: false, ...extra }).missing;
+assert.deepEqual(solo([]), [], "W11 a Claude-only install passes on the Claude review");
+assert.deepEqual(solo([un("codex", "critic-skipped"), ok("coderabbit")]), [], "W12 a skip row and CodeRabbit are no answer");
+assert.deepEqual(solo([], { requireCross: true }), ["anthropic"], "W13 not with the requirement on");
+assert.deepEqual(solo([un("codex", "timeout")]), ["anthropic"], "W14 not when another family answered in any way");
+const spent = un("codex", "quota-long");
+assert.deepEqual(lanesOut([spent, ok("claude"), ok("coderabbit")]), { out: ["codex(reason=quota-long)"], bad: [] }, "W15 lanes out");
+assert.deepEqual(lanesOut([spent, un("gemini-api", "timeout")]).bad, ["gemini-api(status=unavailable,reason=timeout)"], "W16 one other failure");
+assert.deepEqual(lanesOut([]), { out: [], bad: [] }, "W17 silence is not out");
+assert.deepEqual(lanesOut([], true).out, ["empty-panel"], "W18 an empty panel is");
+const floor = (extra, ...avail) => review([claudeRow, gpt], [spent, ok("claude-floor"), ...avail], { floorRead: true, fallback: true, ...extra });
+assert.equal(floor({}).standIn, "codex(reason=quota-long)", "W19 the stand-in names the lanes");
+assert.deepEqual(floor({}).missing, [], "W19 and reads every writer");
+assert.deepEqual(floor({ fallback: false }).missing, ["anthropic"], "W20 not without the setting");
+assert.equal(floor({}, un("gemini-api", "timeout")).standIn, "", "W21 not beside another failure");
+assert.equal(floor({ floorRead: false }).standIn, "", "W22 not unsigned");
+console.log("M1–M18 family, lineage, mode and acceptance; W1–W22 recorded-writer rule");
 JS
 
 module="$LIB/model-family.cjs"

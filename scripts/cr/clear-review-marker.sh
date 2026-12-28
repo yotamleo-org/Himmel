@@ -607,9 +607,14 @@ if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$br
         exit 14
     fi
 fi
+writer_floor_signed=0
+if [ -z "$family_key" ] && grep -q '"claude-floor"' "$ledger" 2>/dev/null \
+    && bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$review_head" --family claude >/dev/null 2>&1; then
+    writer_floor_signed=1
+fi
 # shellcheck disable=SC2016  # $-refs below are JS inside a single-quoted node script, not shell
 verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
-    FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" REQUIRE_CROSS="${require_cross_model:-0}" node -e '
+    FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" REQUIRE_CROSS="${require_cross_model:-0}" FLOOR_SIGNED="$writer_floor_signed" FLOOR_FALLBACK="$cr_floor_fallback" node -e '
   const fs = require("fs"), e = process.env;
   const lines = fs.existsSync(e.LEDGER)
       ? fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean) : [];
@@ -643,7 +648,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       }
   }
   const familyAnswers = new Map();
-  const writerAnswers = new Map();
+  const headAvail = [];
   // A ledger head is EVIDENCE — it must name the certified commit, not merely
   // look like it. Prefix equality (the shipped form) accepted any record whose
   // head shared the tip first 7 chars, so a record for a DIFFERENT commit with a
@@ -867,6 +872,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       }
       if (o.kind === "avail" && /^trivial-descendant of reviewed head [0-9a-f]+ \(carried by clear-cr-marker\)$/.test(String(o.detail || ""))) continue;
       if (o.kind === "avail") {
+          headAvail.push(o);
           // critic-panel.sh records avail unavailable
           // reason=certify-refused before exiting 6 (it refused to certify
           // this run). Any such row at this head holds the gate closed, under
@@ -888,7 +894,6 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               o.reason.trim().toLowerCase() === "record-failed") {
               const t = okTally.get(model);
               familyAnswers.delete(model);
-              writerAnswers.delete(model);
               if (t) {
                   responders -= t.n; nonClaudeResponders -= t.nc; otherFamilyResponders -= t.of;
                   okTally.delete(model);
@@ -908,8 +913,6 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
                       familyAnswers.set(model, familyOwner.familyOf(o.responding_model));
                   else familyAnswers.delete(model);
               }
-              if (!writerAnswers.has(model)) writerAnswers.set(model, []);
-              writerAnswers.get(model).push({ model, responding_model: o.responding_model });
               responders++;
               const tally = okTally.get(model) || { n: 0, nc: 0, of: 0 };
               tally.n++; okTally.set(model, tally);
@@ -1177,52 +1180,28 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       if (!covered) missingSweep.push(v.id + "@" + v.head + "(" + v.verdict + ")" +
           (faults.length ? ":" + faults.join(";") : ""));
   }
-  // CR_FLOOR_FALLBACK=claude-only eligibility. Verified-exhaustion
-  // classes mirror failure-classify.sh quota/rate-limit buckets -
-  // a bare "quota" is also accepted for a caller not yet on the finer
-  // quota-5h/quota-long split. Any OTHER reason (config, timeout, an
-  // unclassified rc, auth, ...) - or NO reason at all - stays refused: a
-  // failing lane is usually OUR OWN config and must be diagnosed, not routed
-  // around. That asymmetry is the entire point of this knob. Silence (zero
-  // non-claude avail rows at this head) is never eligible either - a lane that
-  // never even attempted is not "verified exhausted".
-  // A VACUOUS CodeRabbit pass (a success status with no review
-  // behind it - the rate-limited / zero-review-object shapes check-ci reports)
-  // is exhausted too, for model coderabbit ONLY: on any other lane "vacuous"
-  // is not a classification failure-classify.sh emits. Twin of
-  // claude-floor-review.sh eligible_lanes() - keep the two in step.
-  const EXHAUSTION_REASONS = new Set(["quota", "quota-5h", "quota-long", "rate-limit"]);
-  const isExhausted = (m, r) => r.status === "unavailable" &&
-      (EXHAUSTION_REASONS.has(r.reason) || (m === "coderabbit" && r.reason === "vacuous"));
-  const nonClaudeAvailModels = [...availByModel.keys()];
-  const exhaustedLanes = [], nonExhaustedLanes = [];
-  for (const m of nonClaudeAvailModels) {
-      const r = availByModel.get(m);
-      if (isExhausted(m, r)) {
-          exhaustedLanes.push(m + "(reason=" + r.reason + ")");
-      } else {
-          nonExhaustedLanes.push(m + "(status=" + (r.status || "?") + ",reason=" + (r.reason || "none") + ")");
+  let exhaustedLanes = [], nonExhaustedLanes = [];
+  if (floorOk) {
+      try {
+          const lanes = require(e.FAMILY_DIR + "/../lib/model-family.cjs").lanesOut(
+              [...availByModel].map(([model, r]) => ({ model, status: r.status, reason: r.reason })), e.PANEL_EMPTY === "1");
+          exhaustedLanes = lanes.out;
+          nonExhaustedLanes = lanes.bad;
+      } catch {
+          familyError = "family-module";
       }
   }
-  // The empty panel is its own explicit unlock - critics.json
-  // lists no panel critic at all (PANEL_EMPTY=1, read by the shell below), so
-  // no non-Claude lane can ever record a row and silence IS the whole roster.
-  // A non-empty or unreadable roster keeps "silence != exhaustion".
-  const emptyPanel = e.PANEL_EMPTY === "1" && nonClaudeAvailModels.length === 0;
-  if (emptyPanel) exhaustedLanes.push("empty-panel");
-  const floorFallbackEligible = floorOk && (nonClaudeAvailModels.length > 0 || emptyPanel) &&
+  const floorFallbackEligible = floorOk && exhaustedLanes.length > 0 &&
       nonExhaustedLanes.length === 0 && blocking.length === 0;
   let writer;
   if (!e.FAMILY_KEY) {
       const rows = lines.map(line => { try { return JSON.parse(line); } catch { return null; } });
-      let recorded = rows.some(row => row && row.kind === "lineage" && row.branch === e.BRANCH);
-      try { fs.lstatSync(e.FAMILY_RECORD); recorded = true; } catch {}
-      if (recorded) {
+      if (rows.some(row => row && row.kind === "lineage" && row.branch === e.BRANCH)) {
           try {
               writer = require(e.FAMILY_DIR + "/../lib/model-family.cjs").writerReview({ rows,
-                  branch: e.BRANCH, recordFile: e.FAMILY_RECORD, responders: [...writerAnswers.values()].flat(),
-                  lanes: [...availByModel].map(([model, r]) => ({ model, status: r.status, reason: r.reason })),
-                  requireCross: e.REQUIRE_CROSS !== "0" });
+                  branch: e.BRANCH, head: e.FULL_SHA, recordFile: e.FAMILY_RECORD, avail: headAvail,
+                  floorRead: floorOk && e.FLOOR_SIGNED === "1", fallback: e.FLOOR_FALLBACK === "claude-only",
+                  requireCross: e.REQUIRE_CROSS !== "0", emptyPanel: e.PANEL_EMPTY === "1" });
           } catch {
               familyError = "family-module";
           }
@@ -1232,10 +1211,12 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       familyMode, familyError, familyAuthors: authorSet?.families.join(",") || "none",
       familyFloor: authorSet && familyOwner.floorEligible(authorSet.families),
       familyResponder: familyAnswers.values().next().value || "",
+      writerApplies: writer?.applies ? 1 : 0,
       writerFamilies: writer ? writer.writers.join(",") : "",
+      writerReaders: writer ? writer.readers.join(",") : "",
       writerMissing: writer ? writer.missing.join(",") : "",
-      writerFileOnly: writer && writer.writers.join(",") === writer.fileWriter ? writer.fileWriter : "",
-      writerFloor: writer && !writer.fileWriter ? 1 : 0,
+      writerStandin: writer?.applies ? writer.standIn : "",
+      writerWay: writer ? writer.way : "",
       writerBroken: writer ? writer.broken.join("; ") : "" }));
 ' 2>/dev/null)
 if [ -z "$verdict" ]; then
@@ -1253,7 +1234,7 @@ if [ -n "$check_sweeps" ]; then
 fi
 _cr_fields_verdict() {
     local _rec _n
-    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder writer_families writer_missing writer_file_only writer_floor writer_broken; do
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder writer_applies writer_families writer_readers writer_missing writer_standin writer_way writer_broken; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -1277,10 +1258,12 @@ family_error:()=>j.familyError,
 family_authors:()=>j.familyAuthors,
 family_floor:()=>String(j.familyFloor?1:0),
 family_responder:()=>j.familyResponder,
+writer_applies:()=>String(j.writerApplies?1:0),
 writer_families:()=>j.writerFamilies,
+writer_readers:()=>j.writerReaders,
 writer_missing:()=>j.writerMissing,
-writer_file_only:()=>j.writerFileOnly,
-writer_floor:()=>String(j.writerFloor?1:0),
+writer_standin:()=>j.writerStandin,
+writer_way:()=>j.writerWay,
 writer_broken:()=>j.writerBroken,
 exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" "),
 floor_ok_models:()=>(j.floorOkModels||[]).join(" ")};
@@ -1307,10 +1290,12 @@ family_mode=$F_family_mode
 family_author_families=$F_family_authors
 family_floor_eligible=$F_family_floor
 family_responder=$F_family_responder
+writer_applies=$F_writer_applies
 writer_families=$F_writer_families
+writer_readers=$F_writer_readers
 writer_missing=$F_writer_missing
-writer_file_only=$F_writer_file_only
-writer_floor=$F_writer_floor
+writer_standin=$F_writer_standin
+writer_way=$F_writer_way
 writer_broken=$F_writer_broken
 if [ -n "$F_family_error" ]; then
     echo "clear-cr-marker: reason=$F_family_error — refusing to certify review for $branch. Ask the chief to record --model, --author none or --void through set-impl-family.sh, or sweep the T3 thread." >&2
@@ -1409,6 +1394,12 @@ floor_gap() {
     floor_missed=1
 }
 
+writer_review_off() {
+    local cfg
+    cfg=$(bash -c '. "$1/../lib/critics-config.sh" && critics_config_resolve "$1"' critics-config "$SCRIPT_DIR" 2>/dev/null) || return 1
+    grep -q '"review": *"no_code_review"' <<<"$cfg"
+}
+
 review_floors() {
 if [ "$certify_refused" != "0" ] && [ "$certify_refused" != "1" ]; then
     echo "clear-cr-marker: could not read the panel certify-refused flag from the ledger verdict — refusing (an unknown refusal state is not a clean one). Inspect $ledger." >&2
@@ -1456,8 +1447,7 @@ if [ "$sf_mode" = declared ]; then
         clear_basis=" via=${sf_family}-floor same_model=1"
     fi
 elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
-   { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; } ||
-   { [ -n "$writer_missing" ] && [ "$writer_floor" = 1 ] && [ "$cr_floor_fallback" = claude-only ] && [ "${floor_fallback_eligible:-0}" = 1 ]; }; then
+   { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
     floor_provenance_why=""
     family_gap=0
     if [ "$family_mode" = family ]; then
@@ -1492,24 +1482,22 @@ elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
 fi
 
 case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;; esac
-if [ -z "$family_key" ] && [ "$declared_single" != 1 ] && [ -n "$writer_broken" ]; then
+if [ "$declared_single" != 1 ] && [ -n "$writer_broken" ] && ! writer_review_off; then
     echo "clear-cr-marker: reason=impl-family-unverified — the writer record of $branch does not verify or names no known family ($writer_broken); record the writer again with set-impl-family.sh or --void it." >&2
     audit "REFUSED reason=impl-family-unverified branch=$branch sha=$tip"
-    exit 14
+    floor_gap
 fi
-if [ -z "$family_key" ] && [ "$declared_single" != 1 ] && [ -n "$writer_missing" ] \
-    && ! { [ "$cleared_via_floor" = 1 ] && [ "$writer_floor" = 1 ]; }; then
-    if [ -n "$writer_file_only" ]; then
-        echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
-    else
-        writer_way="a Claude critic reading at this head is needed, then re-run"
-        [ "$writer_missing" != anthropic ] || writer_way="run /pr-check on the branch: Codex reads it"
-        echo "clear-cr-marker: writer family '$writer_missing' is recorded for $branch (recorded writers: $writer_families) and no reader of another family answered at ${tip:0:8} — $writer_way." >&2
-    fi
+if [ "$declared_single" != 1 ] && [ -n "$writer_missing" ] && ! writer_review_off; then
+    echo "clear-cr-marker: writer family '$writer_missing' is recorded for $branch (recorded writers: $writer_families; readers at head ${review_head:0:8}: ${writer_readers:-none}) and no reader of another family answered - $writer_way." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$writer_missing responders=$responders"
-    exit 14
+    floor_gap
+elif [ "$declared_single" != 1 ] && [ -n "$writer_standin" ] && [ "$cleared_via_floor" != 1 ]; then
+    echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude stand-in at ${review_head:0:8} (unlocked by: $writer_standin). NOT cross-model review." >&2
+    audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=$writer_standin responders=$responders same_model=1 context_free=1"
+    cleared_via_floor=1
+    clear_basis=" via=claude-floor same_model=1 context_free=1 exhausted=$writer_standin"
 fi
-if [ -n "$family_key" ] && [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
+if [ "${writer_applies:-0}" != 1 ] && [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     floor_gap

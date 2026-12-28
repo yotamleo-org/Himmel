@@ -92,7 +92,7 @@ ledger="${CR_LEDGER:-$git_dir/cr-critic-scores.jsonl}"
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/load-dotenv.sh" || die "cannot load scripts/lib/load-dotenv.sh" 1
 if ! declare -F load_policy >/dev/null 2>&1 \
-    || ! load_policy --root "$(_load_dotenv_primary_for "$REPO_ROOT")" CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK; then
+    || ! load_policy --root "$(_load_dotenv_primary_for "$REPO_ROOT")" CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK CR_IMPL_FAMILY_SINCE; then
     die "could not read CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK from ~/.himmel/config.json or .env" 3
 fi
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
@@ -104,43 +104,41 @@ fi
 if [ "$sf_mode" = declared ]; then
     unlocked="OK single-family-declared"
 else
+require_cross=0
 case "$(norm "${CR_REQUIRE_CROSS_MODEL:-}")" in
-    1|true|on|yes) ;;
-    *) die "not eligible: CR_REQUIRE_CROSS_MODEL is not set, so the gate needs no floor. Nothing spent." 3 ;;
+    1|true|on|yes) require_cross=1 ;;
 esac
-[ "$(norm "${CR_FLOOR_FALLBACK:-}")" = claude-only ] \
+not_asked="not eligible: CR_REQUIRE_CROSS_MODEL is not set, so the gate needs no floor. Nothing spent."
+fallback="$(norm "${CR_FLOOR_FALLBACK:-}")"
+[ "$require_cross" = 1 ] || { [ "$fallback" = claude-only ] && [ -z "$(norm "${CR_IMPL_FAMILY_SINCE:-}")" ]; } || die "$not_asked" 3
+[ "$fallback" = claude-only ] \
     || die "not eligible: CR_FLOOR_FALLBACK is not claude-only, so the gate would refuse a floor row. Nothing spent." 3
 
 # shellcheck disable=SC2016  # JS inside single quotes
-unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" node -e '
+unlocked=$(LEDGER="$ledger" FULL_SHA="$head" CRITICS="$SCRIPT_DIR/critics.json" MF="$REPO_ROOT/scripts/lib/model-family.cjs" \
+    BRANCH="$branch" RECORD="$git_dir/cr-impl-family/$branch" REQUIRE="$require_cross" node -e '
   const fs = require("fs"), e = process.env;
-  const lines = fs.existsSync(e.LEDGER) ? fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean) : [];
-  const lanes = new Map(); let crossOk = false;
-  for (const l of lines) {
-      let o; try { o = JSON.parse(l); } catch (_) { continue; }
-      if (o.kind !== "avail" || typeof o.head !== "string" || o.head.length < 7 || !e.FULL_SHA.startsWith(o.head)) continue;
+  const mf = require(e.MF);
+  const rows = (fs.existsSync(e.LEDGER) ? fs.readFileSync(e.LEDGER, "utf8").split("\n") : [])
+      .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter(Boolean);
+  const avail = rows.filter((o) => o.kind === "avail" && typeof o.head === "string" && o.head.length >= 7 && e.FULL_SHA.startsWith(o.head));
+  if (e.REQUIRE !== "1") {
+      const writer = mf.writerReview({ rows, branch: e.BRANCH, head: e.FULL_SHA, recordFile: e.RECORD, avail, requireCross: false });
+      if (!writer.applies || !writer.missing.length) { console.log("NOT-ASKED"); process.exit(0); }
+  }
+  const crossOk = avail.some((o) => {
       const m = (typeof o.model === "string" ? o.model : "").trim().toLowerCase();
-      if (!m || m === "claude" || m === "claude-floor" || m === "codex-adv") continue;
-      const st = (typeof o.status === "string" ? o.status : "").trim().toLowerCase();
-      if (st === "ok") crossOk = true;
-      lanes.set(m, { st, r: (typeof o.reason === "string" ? o.reason : "").trim().toLowerCase() });
-  }
+      return m && !["claude", "claude-floor", "codex-adv", "coderabbit"].includes(m) && String(o.status).trim().toLowerCase() === "ok";
+  });
   if (crossOk) { console.log("NOT-NEEDED a non-Claude critic already responded at this head"); process.exit(0); }
-  const EX = new Set(["quota", "quota-5h", "quota-long", "rate-limit"]);
-  const out = [], bad = [];
-  for (const [m, r] of lanes) {
-      if (r.st === "unavailable" && (EX.has(r.r) || (m === "coderabbit" && r.r === "vacuous"))) out.push(m + "(reason=" + r.r + ")");
-      else bad.push(m + "(status=" + (r.st || "?") + ",reason=" + (r.r || "none") + ")");
-  }
+  let empty = false;
+  try { const p = JSON.parse(fs.readFileSync(e.CRITICS, "utf8")).panel; empty = Array.isArray(p) && p.length === 0; } catch (_) {}
+  const { out, bad } = mf.lanesOut(avail, empty);
   if (bad.length) { console.log("REFUSE lane(s) not exhausted: " + bad.join(" ")); process.exit(0); }
-  if (!lanes.size) {
-      let empty = false;
-      try { const p = JSON.parse(fs.readFileSync(e.CRITICS, "utf8")).panel; empty = Array.isArray(p) && p.length === 0; } catch (_) {}
-      if (!empty) { console.log("REFUSE no non-Claude lane recorded a row at this head (silence is not exhaustion)"); process.exit(0); }
-      out.push("empty-panel");
-  }
+  if (!out.length) { console.log("REFUSE no non-Claude lane recorded a row at this head (silence is not exhaustion)"); process.exit(0); }
   console.log("OK " + out.join(" "));
 ' 2>/dev/null)
+[ "$unlocked" != NOT-ASKED ] || die "$not_asked" 3
 fi
 case "$unlocked" in
     OK\ *) unlocked="${unlocked#OK }" ;;
