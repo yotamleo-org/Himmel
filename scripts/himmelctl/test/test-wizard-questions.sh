@@ -147,8 +147,6 @@ grepq "$outOp" -F '? cadences — recurring scheduled jobs to arm now [pipeline,
   || fail "case2(operator): should seed cadences default=pipeline,qmd,graphmap, offering the requires:'none' rows too (got: $outOp)"
 grepq "$outOp" -F '? configure the telegram bridge (voice/text ingestion)? [off|on] (default: on)' \
   || fail "case2(operator): should seed bridge default=on (got: $outOp)"
-grepq "$outOp" -F '? whisper model [tiny|base|small|medium|large-v3|large-v3-turbo|custom] (default: large-v3-turbo)' \
-  || fail "case2(operator): should seed whisper model default=large-v3-turbo (got: $outOp)"
 adopter_profile_lib_w="$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")"
 bridge_persist_artifact=$("$node_bin" -e "process.stdout.write(require('$adopter_profile_lib_w').bridgePersistenceArtifact() || '')")
 _needles=('? vault path' '? handover path' '? lanes' \
@@ -156,8 +154,7 @@ _needles=('? vault path' '? handover path' '? lanes' \
           'Protected Health Information' \
           "personal/medical vault this machine's agents must never send" \
           'walk through secrets' \
-          'configure the telegram bridge' '? bridge .env path' \
-          '? whisper CLI path' '? whisper model [')
+          'configure the telegram bridge')
 if [ -n "$bridge_persist_artifact" ]; then
   _needles+=('install bridge persistence now')
 fi
@@ -538,53 +535,22 @@ grepq "$ask_enum_body" '\[0-9\]' \
   && fail "case10: askEnum() must NOT accept a bare numeric index — that would let a digit silently satisfy a consent/PHI prompt (got: $ask_enum_body)"
 echo "ok: case10 PHI/consent prompts are untouched by the numbered-menu conversion, and askEnum() itself accepts no bare digit"
 
-whisper_case_input() {
-  printf 'custom\n\ndefault-template\n\n\nnone\n\n\nnone\n\n\n\non\n\n\n%s\n' "$1"
-  if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi
-  printf '\n'
-}
 
 stub12="$work/case12"; mkdir -p "$stub12"
 c12path=$(build_path "$stub12" bash jq python3 npm -- )
 h12="$work/h12"; mkdir -p "$h12"
 set +e
 out12=$(PATH="$c12path" HOME="$h12" USERPROFILE="$(winpath "$h12")" HIMMELCTL_CACHE_DIR="$(winpath "$h12.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h12.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(whisper_case_input 6)"); rc12=$?
+      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(printf 'custom\n\ndefault-template\n\n\nnone\n\n\nnone\n\n\n\non\n\n')"); rc12=$?
 set -e
-[ "$rc12" -eq 0 ] || fail "case12: numbered-pick run should succeed (got rc=$rc12): $out12"
-grepq "$out12" -F '"whisperModel": "ggml-large-v3-turbo.bin"' \
-  || fail "case12: picking option 6 (large-v3-turbo) should record the bare filename ggml-large-v3-turbo.bin (got: $out12)"
-grepq "$out12" -F '"whisperModel": "large-v3-turbo"' \
-  && fail "case12: must never record the bare short name instead of the ggml-*.bin filename (got: $out12)"
-echo "ok: case12 selecting a numbered whisper-model option records the bare filename"
-
-stub13="$work/case13"; mkdir -p "$stub13"
-c13path=$(build_path "$stub13" bash jq python3 npm -- )
-h13="$work/h13"; mkdir -p "$h13"
-set +e
-out13=$(PATH="$c13path" HOME="$h13" USERPROFILE="$(winpath "$h13")" HIMMELCTL_CACHE_DIR="$(winpath "$h13.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h13.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(whisper_case_input custom my-finetune.bin)"); rc13=$?
-set -e
-[ "$rc13" -eq 0 ] || fail "case13: custom-branch run should succeed (got rc=$rc13): $out13"
-grepq "$out13" -F '? whisper model filename (default: ggml-small.bin)' \
-  || fail "case13: picking 'custom' should fall through to the free-text prompt (got: $out13)"
-grepq "$out13" -F '"whisperModel": "my-finetune.bin"' \
-  || fail "case13: the custom branch should record whatever arbitrary filename was typed (got: $out13)"
-echo "ok: case13 the 'custom' menu entry still accepts an arbitrary filename"
-
-stub14="$work/case14"; mkdir -p "$stub14"
-c14path=$(build_path "$stub14" bash jq python3 npm -- )
-h14="$work/h14"; mkdir -p "$h14"
-set +e
-out14=$(PATH="$c14path" HOME="$h14" USERPROFILE="$(winpath "$h14")" HIMMELCTL_CACHE_DIR="$(winpath "$h14.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h14.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
-      "$node_bin" "$wizard" install --dry-run 2>&1 <<< "$(whisper_case_input '')"); rc14=$?
-set -e
-[ "$rc14" -eq 0 ] || fail "case14: default-accept run should succeed (got rc=$rc14): $out14"
-grepq "$out14" -F '? whisper model [tiny|base|small|medium|large-v3|large-v3-turbo|custom] (default: small)' \
-  || fail "case14: profile=custom should show the plain default=small, unlike operator's seeded large-v3-turbo (got: $out14)"
-grepq "$out14" -F '"whisperModel": "ggml-small.bin"' \
-  || fail "case14: pressing Enter should record the default bare filename ggml-small.bin (got: $out14)"
-echo "ok: case14 pressing Enter accepts the whisper-model default; non-operator presets are unchanged"
+[ "$rc12" -eq 0 ] || fail "case12: bridge=on run should succeed (got rc=$rc12): $out12"
+for _gone in '? bridge .env path' '? whisper CLI path' '? whisper model' '"envPath"' '"whisperCli"' '"whisperModel"'; do
+  grepq "$out12" -F "$_gone" \
+    && fail "case12: bridge=on must not ask for or record '$_gone' — the bridge does not use it (got: $out12)"
+done
+grepq "$out12" -F 'DRY: bridge config -> enabled=true' \
+  || fail "case12: the run should have turned the bridge on (got: $out12)"
+echo "ok: case12 bridge=on asks for no .env path, speech program or model"
 
 GW="$work/gw"; mkdir -p "$GW/stubs" "$GW/repos/acme/.git" "$GW/repos/My Project/.git" "$GW/repos/plain"
 printf '#!/bin/sh\nexit 0\n' > "$GW/stubs/graphify"
