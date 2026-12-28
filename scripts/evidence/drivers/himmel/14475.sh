@@ -14,9 +14,13 @@ writer="$PWD/scripts/handover/chief-kit/write-verdict.sh"
 
 w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w/home" USER_SLUG=tuser HANDOVER_DIR="$w/root"
-export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high
-export HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv" CLAUDE_CODE_SESSION_ID=sess-bind
+export HOME="$w/home"
+export USER_SLUG="tuser"
+export HANDOVER_DIR="$w/root"
+export HIMMEL_VERDICT_MODEL="claude-opus-5-5"
+export HIMMEL_VERDICT_EFFORT="high"
+export HIMMEL_CEILINGS_LEDGER="$w/ceilings.tsv"
+export CLAUDE_CODE_SESSION_ID="sess-bind"
 unset HIMMEL_BUCKET_DIR HIMMEL_REPO HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_JUDGE_QID HIMMEL_CONSOLE_RELAY
 mkdir -p "$HOME/.config/himmel" "$HANDOVER_DIR" "$w/bin" || fail "no scratch folders"
 printf 'made-up-key-%052d\n' 0 >"$HOME/.config/himmel/go-hmac.key"
