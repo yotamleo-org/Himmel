@@ -129,9 +129,13 @@ eq "non-python3 fallback resolves session name cleanly" "$rc_nopy" "0"
 has "non-python3 fallback picks same newest-mtime file" "$out_nopy" "older-name.jsonl: calls=4"
 
 mkdir -p "$TMP/badpy"
-printf '#!/bin/sh\nexit 1\n' > "$TMP/badpy/python3"
+printf '#!/bin/sh\necho "%s"\necho hit >> "%s"\nexit 1\n' "$FIXTURE" "$TMP/badpy.hits" > "$TMP/badpy/python3"
 chmod +x "$TMP/badpy/python3"
+rm -f "$TMP/badpy.hits"
 out_badpy=$(PATH="$TMP/badpy:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" leg-burn-fixture-legN000 2>&1); rc_badpy=$?
+eq "the failing python3 is the one that ran" "$(grep -c hit "$TMP/badpy.hits" 2>/dev/null)" "1"
+PATH="$TMP/badpy:$PATH" WORKER_SESSION_BURN_PROJECTS_DIR="$TMP/mproj" bash "$BURN" no-such-session >/dev/null 2>&1
+eq "a failing python3 leaves no path behind when nothing matches" "$?" "2"
 eq "a python3 that fails still resolves the session name" "$rc_badpy" "0"
 has "a failing python3 falls back to the same newest-mtime file" "$out_badpy" "older-name.jsonl: calls=4"
 
