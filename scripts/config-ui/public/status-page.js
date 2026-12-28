@@ -2,7 +2,7 @@
 import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { ticketPage, ticketTop } from "./status-ticket.js";
-import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
+import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { nowView, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
@@ -11,6 +11,7 @@ import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
+const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
@@ -72,7 +73,7 @@ function recall(host, was, moved) {
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
-  let running = null, reads = 0, left = null, again = null;
+  let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, notes: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
@@ -127,7 +128,7 @@ export function statusPage(page) {
     return box;
   }
   function countLine(m) {
-    const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
+    const filtered = (ui.view === "breakdown" || (ui.view === "live" && has(ui.dropped))) && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
     if (!filtered) {
       const live = (s) => s.unread ? m.tickets.filter((t) => stageOf(t.step) === s.id).length : liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
       return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", many(k.open, "open ticket")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${many(k.ciUnknown, "linked pull request")}`)] : [])] };
@@ -213,6 +214,7 @@ export function statusPage(page) {
   function draw(moved = false) {
     if (!host) return;
     const was = remember(host);
+    drawnOn = today();
     unfloat();
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
@@ -224,7 +226,7 @@ export function statusPage(page) {
   }
   function redrawAges() {
     if (shownModel?.work && ui.view === "now" && !has(ui.t)) return draw();
-    if (shownModel && ui.view === "needs" && !has(ui.t)) return host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now()));
+    if (shownModel && ui.view === "needs" && !has(ui.t)) return drawnOn === today() ? host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now())) : draw();
     host?.querySelector(".w21-pr-age")?.replaceWith(prAge(shownModel));
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
@@ -308,7 +310,10 @@ export function statusPage(page) {
     if (gen !== reads) return;
     if (r?.status === 400 && !known) {
       unknown = `There is no version ${v}. `;
-      return draw();
+      draw();
+      const needs = await loadNeeds(page.token);
+      if (gen === reads) page.onNeeds?.(needs);
+      return;
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) {
