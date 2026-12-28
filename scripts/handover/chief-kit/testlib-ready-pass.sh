@@ -56,7 +56,7 @@ while [ -n "${HIMMEL_JIRA_MIRROR:-}" ] && [[ "$t" =~ \[([A-Za-z][A-Za-z0-9]*-[0-
 done
 case "${READY_STUB_DEPENDABOT:-0}:$*" in
     1:"pr view "*"--json author "*) echo app/dependabot; exit 0 ;;
-    1:*"api --paginate"*"/files --jq .[].filename") echo package.json; exit 0 ;;
+    1:*"api --paginate"*"/files --jq .[] | {filename"*) printf '{"filename":"package.json","status":"modified"}\n'; exit 0 ;;
     1:*"api --paginate"*"/files --jq "*) exit 0 ;;
 esac
 case "$*" in
