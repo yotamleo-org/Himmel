@@ -696,7 +696,7 @@ kt() { (cd "$REPO" && printf 'fake-kt-new' | env -u CLAUDECODE "$@" 2>&1; echo "
 # read-sink-ok: KSTUB_STORE is the suite's own stub file under its mktemp dir
 kt_held() { grep -c "^service=$1 key=TEST_HS_KT scope=user	$2\$" "$KSTUB_STORE"; }
 kt_log="$TMP/kt-log"; : >"$kt_log"
-kt_seed() { cat "$KSTUB_LOG" >>"$kt_log" 2>/dev/null; kreset;printf 'service=himmel key=TEST_HS_KT scope=user\t%s\n' "${1-fake-kt-old}" >"$KSTUB_STORE"; }
+kt_seed() { case "$KSTUB_LOG" in "$TMP"/*) cat "$KSTUB_LOG" >>"$kt_log" 2>/dev/null ;; esac; kreset;printf 'service=himmel key=TEST_HS_KT scope=user\t%s\n' "${1-fake-kt-old}" >"$KSTUB_STORE"; }
 kt_lines() { printf '%s' "$1" | tr '\n' '|'; }
 kt_all=""
 
