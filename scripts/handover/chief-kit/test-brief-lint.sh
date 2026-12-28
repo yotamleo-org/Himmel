@@ -1676,7 +1676,10 @@ g_refused() {
     else bad "$label (rc=$lint_rc): $err"; fi
 }
 g_passed() {
-    if [ "$lint_rc" -eq 0 ] && ! grep -Fq 'guard-lib' <<< "$err"; then ok "$1"; else bad "$1 (rc=$lint_rc): $err"; fi
+    if [ "$lint_rc" -eq 0 ] && [ "$(grep -F 'guard-lib' <<< "$err" | cut -d= -f1)" = 'brief-lint: guard-lib ok root' ]; then ok "$1"; else bad "$1 (rc=$lint_rc): $err"; fi
+}
+g_skipped() {
+    if [ "$lint_rc" -eq 0 ] && [[ "$(grep -F 'guard-lib' <<< "$err")" == "brief-lint: guard-lib skipped=$2 "* ]]; then ok "$1"; else bad "$1 (rc=$lint_rc): $err"; fi
 }
 g_err3() {
     if [ "$lint_rc" -eq 3 ] && grep -Fq -- "$2" <<< "$err"; then ok "$1"; else bad "$1 (rc=$lint_rc): $err"; fi
@@ -1696,7 +1699,7 @@ mk_g g5 'scripts/lib/'; lint_g '' "$tmp/g5.md"; g_refused "G5 a tree holding a c
 mkdir -p "$CW_G/scripts/other"; mk_g g6 'scripts/other/'; lint_g '' "$tmp/g6.md"; g_passed "G6 a tree with no closure file passes"
 lint_g '' --core-only "$tmp/g1.md"; g_refused "G7 --core-only does not clear it" "$tmp/g1.md" 'scripts/lib/g-lib.sh'
 lint_g 1 --core-only "$tmp/g1.md"; [ "$lint_rc" -eq 0 ] && ok "G7.ctl --core-only with the bypass passes" || bad "G7.ctl (rc=$lint_rc): $err"
-lint_g '' --judge "$tmp/g1.md"; g_passed "G8 a judge brief is not held to it"
+lint_g '' --judge "$tmp/g1.md"; g_skipped "G8 a judge brief is not held to it, and says so" judge
 
 CW_REAL="$tmp/cwd-real"; mk_wt "$CW_REAL" || exit 1
 mkdir -p "$CW_REAL/.claude" "$CW_REAL/scripts/handover/chief-kit" "$CW_REAL/marketplace/plugins/himmel-ops"
@@ -1830,6 +1833,21 @@ CW_G26="$tmp/cwd-g26"; mk_gw "$CW_G26" || exit 1
 rm -f "$CW_G26/scripts/hooks/guard-g.sh"; ln -s guard-g.sh "$CW_G26/scripts/hooks/guard-g.sh"
 mk_g g26 'scripts/lib/g-lib.sh' "$CW_G26"; lint_g '' "$tmp/g26.md"; g_err3 "G26 a member that cannot be statted (a symlink loop) refuses, never read as missing" 'ELOOP'
 grep -F 'ELOOP' <<< "$err" | grep -Fq 'guard-g.sh' && ok "G26b and names the looping member" || bad "G26b the refusal does not name guard-g.sh: $err"
+
+mk_raw g27 '# a T3 brief' '> **Writes:** scripts/lib/g-lib.sh'
+lint_g '' --core-only "$tmp/g27.md"; g_skipped "G27a no resume_cwd and no --guard-root is a printed skip" no-checkout
+lint_g '' --core-only --guard-root "$CW_G" "$tmp/g27.md"; g_refused "G27b --guard-root is the checkout read when the brief has no resume_cwd" "$tmp/g27.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+lint_g 1 --core-only --guard-root "$CW_G" "$tmp/g27.md"
+{ [ "$lint_rc" -eq 0 ] && [ "$(grep -Fc 'guard-lib' <<< "$err")" -eq 1 ] && grep -Fq 'guard-lib bypass=hook-integrity' <<< "$err"; } && ok "G27c the bypass passes it, in one line" || bad "G27c (rc=$lint_rc): $err"
+lint_g '' --core-only --guard-root "$tmp/no-such-dir" "$tmp/g27.md"; g_skipped "G27d a --guard-root that is no directory is a printed skip" no-checkout
+mk_raw g27e '---' "resume_cwd: $tmp/no-such-dir" '---' '# a T3 brief' '> **Writes:** scripts/lib/g-lib.sh'
+lint_g '' --core-only --guard-root "$CW_G" "$tmp/g27e.md"; g_refused "G27e an unusable resume_cwd falls back to --guard-root" "$tmp/g27e.md" 'scripts/lib/g-lib.sh'
+mkdir -p "$tmp/plain27"; mk_raw g27f '---' "resume_cwd: $tmp/plain27" '---' '# a brief' '> **Writes:** scripts/lib/g-lib.sh'
+lint_g '' --core-only --guard-root "$CW_G" "$tmp/g27f.md"; g_passed "G27f a usable resume_cwd wins over --guard-root"
+mk_raw g28a '# a T3 brief'; lint_g '' --core-only --guard-root "$CW_G" "$tmp/g28a.md"; g_skipped "G28a no Writes line is a printed skip" no-writes-line
+mk_raw g28b '# a T3 brief' '> **Writes:** none named'; lint_g '' --core-only --guard-root "$CW_G" "$tmp/g28b.md"; g_skipped "G28b a Writes line with no path is a printed skip" no-writes-path
+rc=0; bash "$LINT" --guard-root >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && ok "G28c --guard-root with no value is a usage error" || bad "G28c rc=$rc"
 
 NONODE="$tmp/nonode-bin"; mkdir -p "$NONODE"
 for t in bash sh python3 git dirname basename awk tr sed grep cat wc head tail sort mktemp rm mkdir env readlink uname date cut find id; do
