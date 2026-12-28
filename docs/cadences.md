@@ -90,9 +90,12 @@ entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 minutes (`run-checks`, `scripts/state/station-checks.sh`): red main, stuck pull
 requests, VirtualBox machines with no owner and Google machines running 45
 minutes or more. It only reads, and it deletes, stops, merges and closes
-nothing. Each finding goes once to the live chief (`chief_first_alert`; until
-that function is in `scripts/lib/merge-block-alert.sh`, findings are logged and
-kept), again only when it changes or comes back. A check that cannot be read
+nothing. Each finding goes once to the running chief's T3 thread (the active
+primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
+only when it changes or comes back, and a second message says when it is over.
+What cannot be sent is kept, tried again, and shown by `himmel-doctor`;
+a finding that clears before it could be sent is only logged. A
+check that cannot be read
 three times in a row is a finding of its own. The Google check needs
 `GCP_WORKER_PROJECT` set in the shell that runs `arm`, and it cannot tell a
 machine in use from a forgotten one, so it names every long-running machine with
@@ -100,7 +103,8 @@ its age and labels. It also reads the CI runner project (`GCP_RUNNERS_PROJECT`,
 default `himmel-ci`, through `GCP_RUNNERS_SA`) as a check of its own. The
 red-main postmortem looks at no more than 3 commits of a red range.
 `arm` installs all three entries; a station armed before the
-third one needs `arm --force`.
+third one needs `arm --force`. A job whose crontab line is commented out is
+paused: `arm` leaves it alone and `status` says `paused`.
 It takes `run`, `run-hourly`, `run-checks`,
 `arm [--every-min 1-59] [--doc PATH] [--force] [--dry-run]`, `status` and
 `disarm`. It replaced the station's one-day `himmel-state-soak-8523` timer.

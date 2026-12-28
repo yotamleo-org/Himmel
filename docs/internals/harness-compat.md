@@ -131,7 +131,7 @@ to any path you can write to. It runs three checks:
 
 `claude-replay` covers PreToolUse only — that is where the guardrails
 live, and it is the one event whose payload can be synthesised without side
-effects (a Stop/SessionEnd replay would drive `speak-reply` and the wiki writer
+effects (a Stop/SessionEnd replay would drive the wiki writer
 against a fabricated session). The other Claude events are still exercised:
 `claude-print` is a real session, so SessionStart, PostToolUse, Stop and
 SessionEnd all fire there and any banner is caught by the same scan.
@@ -441,9 +441,8 @@ input-only, so a hook there must never emit a decision envelope.
 
 Nothing about the relay is Codex-specific — it is the same
 `scripts/hooks/telegram-session-end.sh` Claude's `SessionEnd` runs, reached
-through the same enqueue seam. Two members stay exempt, both by choice, both
-recorded in that file's `CLAUDE_END_ONLY` table: `speak-reply.sh` (cosmetic TTS,
-gated off) and `session-run-hook.ts` (the session-runs census is Claude-scoped,
+through the same enqueue seam. One member stays exempt, by choice,
+recorded in that file's `CLAUDE_END_ONLY` table: `session-run-hook.ts` (the session-runs census is Claude-scoped,
 and the adapter resolves `scripts/hooks/<name>.sh` only — a `bun` `.ts`
 entrypoint has no adapter shape).
 
@@ -566,7 +565,7 @@ himmel project 24, enabled plugins 26 across superpowers / security-guidance /
 himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
 the only non-zero being `block-edit-on-main` rc=2 on a synthetic primary-checkout
 Edit (= the guard working); 24 skipped as side-effecting (Stop/SessionEnd/
-Notification, telegram, speak-reply, end-session-wiki, CR triggers, shadow-ledger,
+Notification, telegram, end-session-wiki, CR triggers, shadow-ledger,
 session-run-hook). hermes has no hook runner of this kind — its `pre_tool_call`
 hook, `parity_guard.py` (timeout 10), costs ~125ms per call.
 
@@ -590,7 +589,6 @@ What is wired now, and what is deliberately not:
 | `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
 | `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
 | `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
-| `speak-reply.sh` | NA by choice | cosmetic TTS, gated off by default |
 | `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |
 
 Three details that are not guessable:
@@ -716,8 +714,8 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 `block-tail-pipe-on-gates`,
 `block-chokepoint-env-prefix`, `guard-memory-capture`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
-needs the tool-name audit above first), `graphify` hook-guards and
-`speak-reply` (Claude-specific tooling), `qmd-staleness-notice` /
+needs the tool-name audit above first), `graphify` hook-guards
+(Claude-specific tooling), `qmd-staleness-notice` /
 `graphify-freshness-advisory` (warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
@@ -933,7 +931,7 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | clean | `.claude/commands/clean.md` | yes | yes | manual-only |
 | clean-garden | `.claude/commands/clean_garden.md` | yes | yes |  |
 | clip-relevance-weekly | `.claude/commands/clip-relevance-weekly.md` | yes | no | an operator job; manual-only |
-| context-hop | `.claude/commands/context-hop.md` | no | no | claude-only (claude-session): relaunches a Claude Code session near its context limit; manual-only |
+| context-hop | `.claude/commands/context-hop.md` | no | no | claude-only (claude-session): relaunches a Claude Code session with its state kept; manual-only |
 | cr-learnings-refresh | `.claude/commands/cr-learnings-refresh.md` | yes | no | an operator job; manual-only |
 | cr-scores | `.claude/commands/cr-scores.md` | yes | yes |  |
 | cr-tune | `.claude/commands/cr-tune.md` | yes | no | an operator job; manual-only |
