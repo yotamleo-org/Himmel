@@ -1,6 +1,19 @@
 package maincheckout
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+/** leftToScript: no answer in Go is right for a command that may run an archive program. */
+func leftToScript(c testCase, got string) bool {
+	var call struct {
+		Input struct {
+			Command string `json:"command"`
+		} `json:"tool_input"`
+	}
+	return got == noAnswer && json.Unmarshal([]byte(c.In), &call) == nil && mayUnpack(call.Input.Command)
+}
 
 /** TestArchiveProgramsAreLeftToScript: no spelling of an archive program gets an answer in Go. */
 func TestArchiveProgramsAreLeftToScript(t *testing.T) {

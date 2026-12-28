@@ -131,7 +131,7 @@ func FuzzSameAnswerAsScript(f *testing.F) {
 		if want == tooSlow {
 			t.Skip(want)
 		}
-		if got != want && !fromFence(want) {
+		if got != want && !fromFence(want) && !leftToScript(c, got) {
 			t.Errorf("mode %s, env %v\ninput  %s\nscript %s\nport   %s", c.Modes, c.Env, c.In, clip(want, 900), clip(got, 900))
 		}
 	})
