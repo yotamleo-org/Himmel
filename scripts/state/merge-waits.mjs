@@ -67,10 +67,11 @@ function event(s, { at, targets, complete }) {
 }
 
 function report(rows, merged) {
-  let matches = 0, unknown = 0;
+  let matches = 0, unknown = 0, unread = 0;
   for (const { id, body, owner, state } of rows) {
     const ledger = body.src?.startsWith('ledger:');
     const label = ledger ? body.src.slice(7) : id;
+    if (!body.wakes && body.src?.startsWith('order:') && (body.waits || state === 'waiting')) unread++;
     if (!body.wakes && !(ledger && (body.waits || state === 'waiting'))) continue;
     const hits = [], left = [], partial = [];
     const wakes = body.wakes || '';
@@ -93,6 +94,7 @@ function report(rows, merged) {
     console.log(fields.filter(Boolean).join(' | '));
   }
   if (!matches && !unknown) console.log('waits: none');
+  if (unread) console.log(`${unread} ${unread === 1 ? 'row of the order list waits' : 'rows of the order list wait'} without a machine-readable event`);
   return unknown ? 1 : 0;
 }
 

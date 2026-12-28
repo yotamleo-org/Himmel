@@ -129,6 +129,17 @@ test('a wake of now is over, and a person named without a question is a known wa
   assert.match(lines[1], /^PART L2 .*left: person:Pat$/);
 });
 
+test('rows of the order list that wait without a wake are counted beside none', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md' }),
+    'order.md': '### Behind\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| One | 1 | ready | waits for line 1 |\n| Two | 2 | ready | waits |\n| Three | 3 | signed | beside |\n' });
+  s.cli('enable');
+  const run = s.run();
+  assert.equal(run.status, 0, run.stderr);
+  const r = merged(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'waits: none\n2 rows of the order list wait without a machine-readable event\n');
+});
+
 test('unknown waits keep known matches visible and never produce a false all or none', () => {
   const s = imported([wait('L1', 'main:#42 + mystery:later'), wait('L2', 'date:2026-02-31 13:15'),
     wait('L3', undefined), wait('L4', 'main:#1 + '), wait('L5', 'run:' + 'x'.repeat(1030)), wait('L6', 'main:#42')]);
