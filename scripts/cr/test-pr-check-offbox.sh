@@ -37,7 +37,7 @@ js_file() { printf '%s\n' "${@:2}" >"$WORK/tree/$T/$1"; }
 build_tree() {
     mkdir -p "$WORK/tree/$T" && cp -R "$REPO/scripts/ci" "$REPO/scripts/lib" "$WORK/tree/scripts/" || return 1
     find "$WORK/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + || return 1
-    suite ok 'exit 0'
+    suite ok '[ -z "${SUITE_ROTATE:-}" ]'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
     suite unlisted 'exit 0'
@@ -198,6 +198,7 @@ if [ -z "$user" ]; then
     for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
         (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
     done >"$machine/installed"
+    readlink "$machine/node-link" >"$machine/node-link-at-run"
     [ -e "$machine/break-off" ] || exit "$code"
     [ ! -e "${!#}" ] || : >"$machine/broken-off"
     kill -TERM "$PPID"
@@ -382,6 +383,7 @@ esac'
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
+    swap "$keeper" 'node_link=/usr/local/bin/node' 'node_link="$HOME/.machine/node-link"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -2028,6 +2030,8 @@ case_setup_git() {
     check "setup-git: control: a machine without settings counts" ran_at google
     check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
     mv "$M1/installed" "$CASE/installed"
+    check "setup-git: the run's node stands where a clean sandbox looks first" grep -q '/node/bin/node$' "$M1/node-link-at-run"
+    check "setup-git: and is gone after the run" test ! -L "$M1/node-link"
     check "setup-git: pre-commit is among the run's programs" grep -q '  ./bin/pre-commit$' "$CASE/installed"
     mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
     for which in system home hooks attributes all; do

@@ -71,6 +71,7 @@ done <packages
 
 user="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')" uid="" test_home="" clock=""
 linger="/var/lib/systemd/linger/$user" kept="/var/lib/$user" spool=/var/spool/cron
+node_link=/usr/local/bin/node linked=""
 shared=()
 for folder in /tmp /var/tmp /dev/shm /run/lock /var/crash /var/spool/cron; do [ ! -d "$folder" ] || shared+=("$folder"); done
 no_process() { pgrep -u "$uid" >/dev/null; [ "$?" = 1 ]; }
@@ -82,6 +83,7 @@ no_file() {
 gone() { no_user && no_process && [ ! -e "$test_home" ] && [ ! -e "$linger" ] && [ ! -e "$kept" ] && no_file "${shared[@]}"; }
 clean_up() {
     [ -n "$test_home" ] || return 0
+    [ -z "$linked" ] || sudo -n rm -f "$node_link" || return 1
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sudo -n pkill -KILL -u "$uid" >/dev/null 2>&1
         sudo -n find "${shared[@]}" -xdev -uid "$uid" -delete >/dev/null 2>&1
@@ -285,6 +287,8 @@ if ! cmp -s "$own/sources" "$own/copy"; then
     die "the folder of the programs is refused: its copy differs from the source at ${differs%%$'\t'*}"
 fi
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
+{ [ ! -e "$node_link" ] && [ ! -L "$node_link" ] && sudo -n ln -s "$kept/node/bin/node" "$node_link"; } || unfit "the run's node cannot stand at $node_link"
+linked=1
 sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
 
@@ -377,7 +381,7 @@ batch() {
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
     job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
-        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
+        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
         SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
         HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
 bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0
