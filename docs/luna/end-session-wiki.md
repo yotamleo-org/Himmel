@@ -164,7 +164,7 @@ Set `CLAUDE_END_SESSION_WIKI=opt-in` in your shell profile or the `env` block of
 }
 ```
 
-Only exact physical paths match. Remove a path to stop capturing that project. A missing, empty or malformed list captures nothing. A repo can still disable capture with `"enabled": false`. Setting it to `true` cannot add the repo to your list. Vault selection stays the same. `/end-session-wiki-setup` shows the path and leaves the list for you to edit.
+Only exact physical paths match, and the session's own folder must be that project or lie below it. In this mode Antigravity sessions are captured only from the listed Himmel checkout. Remove a path to stop capturing that project. A missing, empty or malformed list captures nothing. A repo can still disable capture with `"enabled": false`. Setting it to `true` cannot add the repo to your list. Vault selection stays the same. `/end-session-wiki-setup` shows the path and leaves the list for you to edit.
 
 ### Repo config (persistent, per-repo)
 

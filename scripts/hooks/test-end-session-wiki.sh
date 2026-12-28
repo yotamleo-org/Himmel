@@ -58,7 +58,7 @@ run_hook() {
     local sb="$1"
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"%s"}' \
-        "$sb/transcript.jsonl" "$sb/proj" "${2:-SessionEnd}")
+        "$sb/transcript.jsonl" "${3:-$sb/proj}" "${2:-SessionEnd}")
     printf '%s' "$payload" | \
         env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
             LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" \
@@ -1141,9 +1141,9 @@ else
 fi
 
 check_mode() {
-    local label="$1" mode="$2" list="$3" config="$4" expected="$5" sb project actual
+    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" sb project actual
     sb="$(make_sandbox)"
-    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other"
+    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at"
     project="$(cd "$sb/proj" && pwd -P)"
     case "$list" in
         chosen) list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
@@ -1158,7 +1158,7 @@ check_mode() {
     if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
     (
         if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
-        run_hook "$sb" >/dev/null
+        run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
     )
     actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
     if [ "$actual" = "$expected" ]; then pass "$label"; else fail "$label: expected [$expected], got [$actual]"; fi
@@ -1176,7 +1176,10 @@ check_mode "opt-in captures in the configured vault" opt-in chosen vault other
 check_mode "OPT-IN uses the physical project path" OPT-IN alias - vault
 for mode in opt_in optin "opt in"; do
     check_mode "$mode spelling leaves an unlisted project out" "$mode" '{"opt_in":["/elsewhere"]}' - ""
+    check_mode "$mode spelling captures a chosen project" "$mode" chosen - vault
 done
+check_mode "opt-in leaves out a session outside the chosen project" opt-in chosen - "" proj-copy
+check_mode "opt-in captures a session below the chosen project" opt-in chosen - vault proj/sub
 check_mode "1 keeps the default capture" 1 - - vault
 check_mode "an unknown value captures nothing" opt-inn - - ""
 
