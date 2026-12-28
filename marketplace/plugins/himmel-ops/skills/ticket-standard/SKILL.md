@@ -96,6 +96,7 @@ ticket is still filed); an Epic or Subtask is not checked.
 | Hygiene | the check that would have caught it, shown green |
 
 A check that cannot fail is not proof.
+One-off: a check that only shows your change does what you just wrote is run once and named in the PR text, not committed.
 
 A POC is valid only at ticket time: the PR still owes the end-to-end run.
 
