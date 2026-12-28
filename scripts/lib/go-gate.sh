@@ -495,10 +495,14 @@ go_verdict_scope() (
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
-    local LC_ALL=C allow_audit=0
+    local LC_ALL=C allow_audit=0 brec=""
     if [ "${1:-}" = "--allow-audit" ]; then
         allow_audit=1
         shift
+    elif [ "${1:-}" = "--branch-record" ]; then
+        brec="${2:-}"
+        [ -n "$brec" ] || { printf 'no branch was given, so no branch verdict can be matched.\n'; return 2; }
+        shift 2
     fi
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" checkout="${7:-}" f line word head go=0 carry=0 scope vpr vrepo name snap header
     local route_result
@@ -527,8 +531,10 @@ go_trust_verdict() {
     fi
     case "$pr" in
         ''|0*|*[!0-9]*)
-            printf 'no PR number was given (got '"'"'%s'"'"'), so no verdict can be matched to a PR.\n' "$pr"
-            return 2 ;;
+            if [ -z "$brec" ]; then
+                printf 'no PR number was given (got '"'"'%s'"'"'), so no verdict can be matched to a PR.\n' "$pr"
+                return 2
+            fi ;;
     esac
     for f in "$root/$scope/verdicts/$qid"/*.md; do
         [ -f "$f" ] || continue
@@ -560,14 +566,17 @@ go_trust_verdict() {
         fi
         vpr=$(printf '%s' "$snap" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }' \
             | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p')
-        if [ -z "$vpr" ]; then
+        if [ -n "$brec" ]; then
+            header=$(printf '%s' "$snap" | go_header_lines /dev/stdin) || return 2
+            if grep -q '^pr: ' <<< "$header" || ! grep -qxF "branch: $brec" <<< "$header"; then continue; fi
+        elif [ -z "$vpr" ]; then
             if [ -n "$(printf '%s' "$snap" | tr -d '\r' | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR >= n { if (!NF) exit; if (index($0, "branch: ") == 1) { print; exit } }')" ]; then
                 continue
             fi
             printf 'the verdict in %s names no PR (no pr: line after the verdict line) — the judge rewrites it with write-verdict.sh --pr %s.\n' "$f" "$pr"
             return 2
         fi
-        if [ "$vpr" != "$pr" ]; then
+        if [ -z "$brec" ] && [ "$vpr" != "$pr" ]; then
             printf 'the verdict in %s names PR #%s, not PR #%s.\n' "$f" "$vpr" "$pr"
             return 2
         fi

@@ -1098,5 +1098,49 @@ check_both "11798 ctl bash -c 'TIMEFORMAT=x; echo hi > primary/f' denies" block 
     "$(_j11798 "bash -c 'TIMEFORMAT=x; echo hi > $FIX/primary/f'" "$FIX/wt")"
 
 
+echo "== an extract with no destination writes into the cwd =="
+_n11888=0
+for c in 'tar -xzf /outside/x.tgz' 'tar xf /outside/x.tar' 'tar --extract --file /outside/x.tar' \
+    'bsdtar -xf /outside/x.tar' 'cat /outside/x.tgz | tar -xz' \
+    'cpio -id' 'cpio -idmv < /outside/x.cpio' 'cpio -i -F /outside/x.cpio' 'cpio --extract' \
+    'cat /outside/x.cpio | cpio -id' \
+    'unzip /outside/x.zip' 'unzip -o -q /outside/x.zip' 'unzip -P pw /outside/x.zip' "bash -c 'unzip /outside/x.zip'"; do
+    _n11888=$((_n11888+1))
+    check_both "11888 d$_n11888 $c from the primary denies" block "$(_j11798 "$c" "$FIX/primary")"
+    check_both "11888 w$_n11888 $c from a worktree allows" allow "$(_j11798 "$c" "$FIX/wt")"
+    check_both "11888 s$_n11888 $c from a folder outside any repo allows" allow "$(_j11798 "$c" "$FIX")"
+done
+for c in 'tar -xzf /outside/x.tgz' 'cpio -id' 'unzip /outside/x.zip'; do
+    check_both "11888 cd <primary> && $c from a worktree denies" block \
+        "$(_j11798 "cd $FIX/primary && $c" "$FIX/wt")"
+done
+mkdir -p "$FIX/scratch11888"
+for c in 'tar xzf a.tgz' 'unzip a.zip' 'cpio -id < a.cpio'; do
+    check_both "11888 cd scratch && $c from the primary allows" allow \
+        "$(_j11798 "cd $FIX/scratch11888 && $c" "$FIX/primary")"
+done
+check_both "11888 cd back to the primary before tar denies" block \
+    "$(_j11798 "cd $FIX/scratch11888 && cd $FIX/primary && tar xzf a.tgz" "$FIX/primary")"
+check_both "11888 relative write after tar in scratch from the primary denies" block \
+    "$(_j11798 "cd $FIX/scratch11888 && tar xzf a.tgz && echo x > f" "$FIX/primary")"
+for c in "tar -xzf /outside/x.tgz -C $FIX/wt" "cpio -id -D $FIX/wt" "unzip /outside/x.zip -d $FIX/wt" \
+    'tar -tf /outside/x.tar' 'tar -xOf /outside/x.tar a' 'tar --to-stdout -xf /outside/x.tar' \
+    'cpio -t' 'cpio -it < /outside/x.cpio' 'unzip -l /outside/x.zip' 'unzip -p /outside/x.zip a' 'unzip -v'; do
+    check_both "11888 ctl $c from the primary allows" allow "$(_j11798 "$c" "$FIX/primary")"
+done
+for c in 'unzip /outside/x.zip -d .' 'unzip /outside/x.zip -d sub' 'cpio -id -D .'; do
+    check_both "11888 $c from the primary denies" block "$(_j11798 "$c" "$FIX/primary")"
+done
+for c in "unzip /outside/x.zip -d $FIX/primary/sub" "cpio -id --directory=$FIX/primary"; do
+    check_both "11888 $c from a worktree denies" block "$(_j11798 "$c" "$FIX/wt")"
+done
+for c in 'unzip a.zip -d sub' 'cpio -id -D sub'; do
+    check_both "11888 cd scratch && $c from the primary allows" allow \
+        "$(_j11798 "cd $FIX/scratch11888 && $c" "$FIX/primary")"
+done
+# shellcheck disable=SC2016
+check_both '11888 unzip -d "$dir" from the primary allows' allow \
+    "$(_j11798 'unzip /outside/x.zip -d "$dir"' "$FIX/primary")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

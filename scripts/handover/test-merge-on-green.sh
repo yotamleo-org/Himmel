@@ -3348,11 +3348,11 @@ MOG_ANCHOR_URL=git@github.com:owner/repo.git STUB_NWO=other/repo STUB_TRUST_LIST
 rm -rf "$TP_ROOT"
 
 RC5_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-gogate.XXXXXX")
-head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC5_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
+    fail "RC-5 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
 elif ! grep -q '^chief_worker()' "$RC5_TRUNC_GOGATE"; then
-    fail "RC-5 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
+    fail "RC-5 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC5_PRE_SHA=6749462a6c22911d748b8a39254fbd86bdf14ece
     rc5_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc127-pre.XXXXXX")
@@ -3417,11 +3417,11 @@ fi
 rm -f "$RC5_TRUNC_GOGATE"
 
 RC67_TRUNC_GOGATE=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-gogate.XXXXXX")
-head -n 29 "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
+sed '/^}/q' "$SCRIPT_DIR/../lib/go-gate.sh" > "$RC67_TRUNC_GOGATE"
 if grep -q '^go_gate()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh header grew past line 29 — the truncated copy still defines go_gate, so this control no longer exercises a missing-symbol source"
+    fail "RC-6/RC-7 setup: the cut at go-gate.sh's first closing brace still defines go_gate, so this control no longer exercises a missing-symbol source"
 elif ! grep -q '^chief_worker()' "$RC67_TRUNC_GOGATE"; then
-    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() no longer fits in the first 29 lines — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
+    fail "RC-6/RC-7 setup: go-gate.sh's chief_worker() is not before its first closing brace — the truncated copy would fail the new chief_worker lib-missing check instead of exercising the go_gate missing-symbol source this control targets"
 else
     RC67_PRE_SHA=6fe4ad205612f59c71c8354ff9f5981c5d23bb5f
     rc67_pre_mutant=$(mktemp "${TMPDIR:-/tmp}/mog-3142-rc67-pre.XXXXXX")

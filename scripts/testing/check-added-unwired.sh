@@ -172,6 +172,9 @@ hook_allow=$(show scripts/testing/unwired-hooks-allowlist.txt | awk -F'|' '$1 !~
 
 runner="$tmp/run-shell-tests.sh"
 show scripts/ci/run-shell-tests.sh > "$runner"
+if exists scripts/ci/suite-tiers.tsv; then
+  show scripts/ci/suite-tiers.tsv > "$tmp/suite-tiers.tsv" || exit 2
+fi
 
 judge() {
   local p="$1" k="$2" b="${1##*/}" d plug sa
@@ -186,8 +189,12 @@ judge() {
           case "$p" in scripts/*|templates/*|marketplace/*|packaging/*) ;; *) workflow_runs "$p" && return 0; echo "outside the runner's scan roots, so run-shell-tests.sh never finds it"; return 0 ;; esac
           [ -s "$runner" ] || { echo "cannot read scripts/ci/run-shell-tests.sh at $ref"; return 0; }
           crc=0; cov=$(bash "$HERE/../handover/suite-coverage.sh" --runner "$runner" --root "$top" "$p" 2>&1) || crc=$?
-          { [ "$crc" -eq 0 ] && printf '%s\n' "$cov" | grep -qE 'runs in PR CI|nightly only|superseded by'; } \
-            || echo "run-shell-tests.sh skips it (SKIP_LIST) or cannot classify it (suite-coverage.sh rc=$crc: ${cov%%$'\n'*})" ;;
+          if [ "$crc" -eq 0 ]; then
+            case "$cov" in
+              "$p: runs in PR CI ("*|"$p: superseded by "*|"$p: not in PR CI (tier daily:"*|"$p: not in PR CI for certain (tier quarantine:"*) return 0 ;;
+            esac
+          fi
+          echo "run-shell-tests.sh skips it (SKIP_LIST) or cannot classify it (suite-coverage.sh rc=$crc: ${cov%%$'\n'*})" ;;
         *)
           git grep -lIE -e "$(bn_re "$b")" "$ref" -- . ':(exclude)handovers' 2>/dev/null | sed "s#^$ref:##" | grep -vxF "$p" > "$tmp/refs" || true
           while IFS= read -r r; do

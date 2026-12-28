@@ -1561,6 +1561,158 @@ check "archive: a corrupt archive generation fails weekly-rollup's usage read cl
 head -c 20 "$ac" > "$ac.t"; mv "$ac.t" "$ac"
 ar_rc=0; arread "$AS" --ticket ACME-OLD >/dev/null 2>&1 || ar_rc=$?
 check "archive: a truncated archive generation fails usage-read closed" "yes" "$([ "$ar_rc" -ne 0 ] && echo yes || echo no)"
+
+IX="$ROOT/ix"; IXP="$IX/projects/slug"; IXA="$IX/ixa"; IXB="$IX/ixb"
+mkdir -p "$IXP" "$IX/home" "$IX/bin" "$IX/agents" "$IX/handovers"
+for t in grep jq cat tail head sed awk; do
+  { printf "#!/bin/sh\nREAL='%s'\nREADS='%s'\n" "$(command -v "$t")" "$IX/reads"
+    cat <<'G'
+for a in "$@"; do case "$a" in */ix/ixa/records.jsonl) echo read >> "$READS" ;; esac; done
+exec "$REAL" "$@"
+G
+  } > "$IX/bin/$t"; chmod +x "$IX/bin/$t"
+done
+IX1=aaaaaaaa-1212-4111-8111-000000000001; IX2=aaaaaaaa-1212-4111-8111-000000000002
+IX3=aaaaaaaa-1212-4111-8111-000000000003
+ixsess() { { echo '{"type":"custom-title","customTitle":"'"$2"'"}'; arow "$1" 2026-11-04T10:00:00.000Z "$1" "$OP" 10 1 100 0 0; } > "$IXP/$1.jsonl"; }
+ixturn() { arow "$1" "2026-11-04T10:$2:00.000Z" "$1-$2" "$OP" 10 1 100 0 0 >> "$IXP/$1.jsonl"; }
+ixrun() {
+  local st="$1"; shift
+  HOME="$IX/home" TZ=UTC HIMMELCTL_CACHE_DIR="$IX/cache" HIMMEL_ROUTE_LEDGER="$IX/none.jsonl" HIMMEL_AGENTS_DIR="$IX/agents" \
+    bash "$COMPUTE" --projects "$IX/projects" --ledger "$WL" --store "$st" --handover-dir "$IX/handovers" "$@" >/dev/null 2>"$IX/err"
+}
+ixforget() {
+  rm -f "$1.record-stamp" "$1/route-call-state.json"
+  [ ! -f "$1/build-checkpoint.json" ] || { jq 'del(.digests)' "$1/build-checkpoint.json" > "$IX/ck.tmp" && cp "$IX/ck.tmp" "$1/build-checkpoint.json"; }
+}
+ixsame() { cmp -s "$IXA/records.jsonl" "$IXB/records.jsonl" && echo same || echo differ; }
+ixstep() {
+  local ra=0 rb=0
+  ixforget "$IXB"; ixrun "$IXB" "$@" || rb=$?
+  : > "$IX/reads"; PATH="$IX/bin:$PATH" ixrun "$IXA" "$@" || ra=$?
+  echo "$ra/$rb/$(ixsame)"
+}
+ixread() { [ -s "$IX/reads" ] && echo read || echo unread; }
+ixn() { jq -s --arg t "$1" '[.[] | select(.ticket == $t)] | length' "$IXA/records.jsonl"; }
+ixr() { jq -s --arg s "$1" '[.[] | select(.kind == "route-call" and .session == $s)] | length' "$IXA/records.jsonl"; }
+ixsaved() {
+  local want got
+  want="$(jq -cSn '[inputs] | [ (reduce (.[] | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)), (reduce (.[] | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))) ]' "$IXA/records.jsonl")"
+  got="$({ jq -c '.digests' "$IXA/build-checkpoint.json"; cat "$IXA/route-call-state.json" 2>/dev/null || echo null; } | jq -cSs .)"
+  [ "$want" = "$got" ] && echo yes || echo no
+}
+ixsess "$IX1" ACME-9951-N1-a; ixsess "$IX2" ACME-9952-N2-b
+check "saved state: a first run exits 0 and equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: the checkpoint and the route-call state hold what a full read of the file gives" "yes" "$(ixsaved)"
+ixh="$(cksum < "$IXA/records.jsonl")"
+check "saved state: a run with nothing new equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: a run with nothing new does not read the record file" "unread" "$(ixread)"
+check "saved state: a run with nothing new appends nothing (control)" "$ixh" "$(cksum < "$IXA/records.jsonl")"
+ixturn "$IX1" 01; ixsess "$IX3" ACME-9953-N3-c
+check "saved state: a changed ticket and a new session equal a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: a normal run with new rows does not read the record file" "unread" "$(ixread)"
+check "saved state: the changed ticket is appended once (control)" "2" "$(ixn ACME-9951)"
+check "saved state: the new route-call row is appended once (control)" "1/1" "$(ixr "$IX3")/$(ixr "$IX1")"
+check "saved state: after those appends the saved state still matches the file" "yes" "$(ixsaved)"
+
+rm -f "$IXA/route-call-state.json"; ixturn "$IX1" 02
+check "saved state: a missing route-call state gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: a missing route-call state is read from the file again (control)" "read" "$(ixread)"
+check "saved state: and is saved again" "yes" "$(ixsaved)"
+jq 'del(.digests)' "$IXA/build-checkpoint.json" > "$IX/ck.tmp"; cp "$IX/ck.tmp" "$IXA/build-checkpoint.json"; ixturn "$IX1" 03
+check "saved state: missing digests give a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: missing digests are read from the file again (control)" "read" "$(ixread)"
+echo 'not json' > "$IXA/route-call-state.json"; ixturn "$IX1" 04
+check "saved state: a damaged route-call state gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: a damaged route-call state is read from the file again (control)" "read" "$(ixread)"
+check "saved state: and the damaged state is replaced" "yes" "$(ixsaved)"
+jq '.digests = "x"' "$IXA/build-checkpoint.json" > "$IX/ck.tmp"; cp "$IX/ck.tmp" "$IXA/build-checkpoint.json"; ixturn "$IX1" 05
+check "saved state: damaged digests give a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+: > "$IXA.record-stamp"; ixturn "$IX1" 06
+check "saved state: a damaged file stamp gives a full-read run's figures (control)" "0/0/same" "$(ixstep)"
+check "saved state: a damaged file stamp is read from the file again (control)" "read" "$(ixread)"
+check "saved state: the run after a repair does not read the record file" "0/0/same/unread" "$(ixstep)/$(ixread)"
+echo '{}' > "$IXA/route-call-state.json"
+check "saved state: a valid but emptied map is rebuilt before the next append" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
+
+for b in rows:1 checkpoint:1; do
+  if [ "$b" = rows:1 ]; then ixturn "$IX2" 16; else ixturn "$IX2" 17; fi
+  ixsess "$IX3" "ACME-9953-N3-c-${b%%:*}"
+  ixforget "$IXB"; ixrun "$IXB"
+  ixpf="$IX/pause-${b%%:*}"; : > "$ixpf"
+  HOME="$IX/home" TZ=UTC HIMMELCTL_CACHE_DIR="$IX/cache" HIMMEL_ROUTE_LEDGER="$IX/none.jsonl" HIMMEL_AGENTS_DIR="$IX/agents" \
+    exec_gated_in_background "$IXA" "$b" "$ixpf" bash "$COMPUTE" --projects "$IX/projects" --ledger "$WL" --store "$IXA" --handover-dir "$IX/handovers" >/dev/null 2>&1 & ixpid=$!
+  i=0; while [ ! -e "$ixpf.reached" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
+  kill -9 "$ixpid" 2>/dev/null || true; wait "$ixpid" 2>/dev/null || true
+  rm -f "$ixpf" "$IXA/.lock/pid"; rmdir "$IXA/.lock" 2>/dev/null || true
+  ixstaged="$([ -e "$ixpf.reached" ] && [ -d "$IXA/.commit" ] && echo staged || echo none)"
+  ixrc=0; ixrun "$IXA" || ixrc=$?
+  check "saved state: a run stopped after piece $b and resumed equals an uninterrupted run (control)" "staged/0/same" "$ixstaged/$ixrc/$(ixsame)"
+  check "saved state: after the resume of $b the saved state matches the file" "yes" "$(ixsaved)"
+  check "saved state: the run after the resume of $b does not read the record file" "0/0/same/unread" "$(ixstep)/$(ixread)"
+done
+
+ixturn "$IX1" 07
+check "saved state: a run with another --since equals a full-read run (control)" "0/0/same" "$(ixstep --since 2026-11-01T00:00:00Z)"
+check "saved state: another --since starts the checkpoint afresh and keeps the saved state" "yes/unread" "$(ixsaved)/$(ixread)"
+check "saved state: back without --since equals a full-read run and reads nothing" "0/0/same/unread" "$(ixstep)/$(ixread)"
+
+ixdrop() {
+  jq -cn --arg s "$IX1" '[inputs] as $a | ([$a | to_entries[] | select(.value.ticket == "ACME-9951") | .key] | last) as $t
+    | $a | to_entries[] | select(.key != $t and (.value.kind != "route-call" or .value.session != $s)) | .value' "$1/records.jsonl" > "$IX/new.jsonl"
+  mv "$IX/new.jsonl" "$1/records.jsonl"
+}
+ixturn "$IX1" 08; ixdrop "$IXA"; ixdrop "$IXB"
+check "saved state: a replaced file that lost rows is appended to as a full read says (control)" "0/0/same" "$(ixstep)"
+check "saved state: the replaced file is read in full (control)" "read" "$(ixread)"
+check "saved state: the run after it does not read the record file" "0/0/same/unread" "$(ixstep)/$(ixread)"
+ixswap() { sed 's/"digest":"./"digest":"Z/g' "$1/records.jsonl" > "$IX/new.jsonl"; mv "$IX/new.jsonl" "$1/records.jsonl"; }
+ixz="$(wc -c < "$IXA/records.jsonl" | tr -d ' ')"; ixn0="$(ixn ACME-9952)"
+ixswap "$IXA"; ixswap "$IXB"
+check "saved state: the same-size replacement keeps the size (control)" "$ixz" "$(wc -c < "$IXA/records.jsonl" | tr -d ' ')"
+check "saved state: a same-size replacement equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: a same-size replacement is noticed and the ticket appended again (control)" "$((ixn0 + 1))" "$(ixn ACME-9952)"
+
+ixswap "$IXB"
+FAULT=replace PATH="$ROOT/fault:$PATH" ixrun "$IXA"
+check "saved state: a replacement during commit forces a rebuild" "0/0/same/read/yes" "$(ixstep)/$(ixread)/$(ixsaved)"
+ixturn "$IX2" 23
+ixrc=0; FAULT=rename PATH="$ROOT/fault:$PATH" ixrun "$IXA" || ixrc=$?
+check "saved state: a failed digest rename stops the commit and a retry appends once" "1/0/0/same/yes" "$ixrc/$(ixstep)/$(ixsaved)"
+
+ixc=0; arcompact "$IXA" >/dev/null 2>&1 || ixc=$?; arcompact "$IXB" >/dev/null 2>&1 || ixc=$?
+ixh="$(cksum < "$IXA/records.jsonl")"
+check "saved state: after a real compaction the run equals a full-read run and appends nothing (control)" "0/0/0/same/$ixh" "$ixc/$(ixstep)/$(cksum < "$IXA/records.jsonl")"
+check "saved state: a compacted file is read in full again (control)" "read" "$(ixread)"
+
+ixforeign() {
+  jq -c --arg s "$IX1" 'select(.kind == "route-call" and .session == $s)' "$1/records.jsonl" | tail -n 1 | jq -c '.effective_model = "foreign"' > "$IX/foreign.jsonl"
+  printf '{"schema":1,"ticket":"ACME-9952","digest":"foreign"}\n' >> "$IX/foreign.jsonl"
+  cat "$IX/foreign.jsonl" >> "$1/records.jsonl"
+}
+ixn0="$(ixn ACME-9952)"; ixr0="$(ixr "$IX1")"
+ixforeign "$IXA"; ixforeign "$IXB"; echo '{"type":"system"}' >> "$IXP/$IX1.jsonl"
+check "saved state: a foreign append between two runs equals a full-read run (control)" "0/0/same" "$(ixstep)"
+check "saved state: after it our ticket and route-call rows are appended again (control)" "$((ixn0 + 2))/$((ixr0 + 2))" "$(ixn ACME-9952)/$(ixr "$IX1")"
+check "saved state: after the foreign append the saved state matches the file" "yes" "$(ixsaved)"
+
+IX4=aaaaaaaa-1212-4111-8111-000000000004; IXH="$IXP/$IX4/subagents"
+ixhelp() { arow "$IX4" 2026-11-04T10:00:02.000Z "$1" "$OP" 10 1 100 0 0 > "$IXH/agent-$1.jsonl"; }
+ixkept() { jq -s --arg s "agent-$1" '[.[] | select(.kind == "phase-cost" and .session == $s)] | last | .calls' "$IXA/records.jsonl"; }
+mkdir -p "$IXH" "$IX/gone"; ixsess "$IX4" ACME-9954-N4-d; ixhelp ixd; ixhelp ixm
+check "saved state: a session with two helpers equals a full-read run (control)" "0/0/same" "$(ixstep)"
+rm "$IXH/agent-ixd.jsonl"; ixturn "$IX4" 20
+check "saved state: a deleted file keeps its calls and the run does not read the record file" "0/0/same/unread/1" \
+  "$(ixstep)/$(ixread)/$(ixkept ixd)"
+printf '#!/bin/sh\ncase "$*" in *"window-pass.mjs window "*) rm -f "%s" ;; esac\nexec "%s" "$@"\n' \
+  "$IXH/agent-ixm.jsonl" "$(command -v node)" > "$IX/gone/node"; chmod +x "$IX/gone/node"
+cp -p "$IXH/agent-ixm.jsonl" "$IX/held"; ixturn "$IX4" 21
+ixforget "$IXB"; ixrb=0; PATH="$IX/gone:$PATH" ixrun "$IXB" || ixrb=$?
+ixgb="$([ -e "$IXH/agent-ixm.jsonl" ] && echo there || echo gone)"; cp -p "$IX/held" "$IXH/agent-ixm.jsonl"
+: > "$IX/reads"; ixra=0; PATH="$IX/gone:$IX/bin:$PATH" ixrun "$IXA" || ixra=$?
+ixga="$([ -e "$IXH/agent-ixm.jsonl" ] && echo there || echo gone)"
+check "saved state: a file deleted during the run keeps its calls and the record file stays unread" "0/0/gone/gone/same/unread/1" \
+  "$ixra/$ixrb/$ixgb/$ixga/$(ixsame)/$(ixread)/$(ixkept ixm)"
 }
 
 sec_copied_calls() {
@@ -1656,6 +1808,20 @@ check "deleted file: the session's own file is deleted and a helper goes on: the
 df_all="$(m1rows "$DF/store" | jq -cS . | sort)"
 rm -r "$DF/projects/moved"; m1run "$DF/store" "$DF/projects"
 check "deleted file: a session deleted as a whole keeps its rows" "$df_all" "$(m1rows "$DF/store" | jq -cS . | sort)"
+DF="$M1/rop"; DFP="$DF/projects/slug"
+m1lg_write "$DF" a
+mkdir -p "$DF/old/store" "$DF/new/store"
+m1run "$DF/old/store" "$DF/projects"
+arow "$LAT" 2026-11-04T10:00:20.000Z ro1 "$OP" 1000 100 5000 0 0 >> "$DFP/$LAT.jsonl"
+m1touch "$DF/projects"
+chmod a-w "$DF/old" "$DF/new"
+ro_old=0; FAULT=denied PATH="$ROOT/fault:$PATH" m1run "$DF/old/store" "$DF/projects" || ro_old=$?
+ro_new=0; FAULT=denied PATH="$ROOT/fault:$PATH" m1run "$DF/new/store" "$DF/projects" || ro_new=$?
+check "saved state: the unwritable parent prevents stamp installation even as root" "absent" \
+  "$([ -e "$DF/new/store.record-stamp" ] && echo installed || echo absent)"
+chmod u+w "$DF/old" "$DF/new"
+check "saved state: a folder above the store that cannot be written stops no run, with an old stamp or none" "0/4 0/4" \
+  "$ro_old/$(m1totals "$DF/old/store" | cut -d/ -f1) $ro_new/$(m1totals "$DF/new/store" | cut -d/ -f1)"
 DF="$M1/dfs"; DFP="$DF/projects/slug"
 m1lg_write "$DF" a
 arow "$LAT" 2026-11-04T10:00:09.000Z sh1 "$OP" 500000 50000 1000000 0 0 > "$DFP/$LAT/subagents/agent-ls.jsonl"
@@ -1758,6 +1924,20 @@ interrupted() {
 trap 'interrupted 129' HUP
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
+
+mkdir "$ROOT/fault"
+{ printf "#!/bin/sh\nREAL='%s'\n" "$(command -v mv)"
+  cat <<'G'
+case "$FAULT:$2" in
+  rename:*/ck-new.json) exit 1 ;;
+  replace:*/build-checkpoint.json)
+    f="${2%/*}/records.jsonl"
+    sed 's/"digest":"./"digest":"Z/g' "$f" > "$f.swap" && "$REAL" "$f.swap" "$f" || exit 1 ;;
+  denied:*.record-stamp) exit 1 ;;
+esac
+exec "$REAL" "$@"
+G
+} > "$ROOT/fault/mv"; chmod +x "$ROOT/fault/mv"
 
 section phase-state sec_phase_state
 section ci-minutes sec_ci_minutes

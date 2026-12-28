@@ -798,7 +798,7 @@ own hooks keep their entries.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
-  once more, then tell the chief: `guard-identical-denied-retry` stops the third try. Claude Code says
+  once more, then tell the chief. `guard-identical-denied-retry` does not count such a refusal. Claude Code says
   `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
   configured to block continuation on failure.`; himmel cannot set these texts.
 - **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
@@ -827,8 +827,9 @@ own hooks keep their entries.
   `run-node.sh` reads the options up to the first path to decide whether it
   refuses.
 - `bash-guard-chain.test.mjs` runs every guard's refusing and passing case both
-  ways, names a guard that is missing from the chain, and runs a table of every way a
-  guard can end against one entry of its own, read as Claude Code and as Codex.
+  ways and names a guard that is missing from the chain. It, `bash-guard-chain-table.test.mjs`
+  and `bash-guard-chain-table-held.test.mjs` run a table of every way a guard can end
+  against one entry of its own, read as Claude Code and as Codex; run all three.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
@@ -2929,6 +2930,27 @@ read the calling agent's id from the Bash tool's start-up environment, which
 Claude Code does not set today; the hook is then deleted. Bypass:
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell). Spec:
 `scripts/hooks/test-block-subagent-release-operator.sh`.
+
+It also denies a subagent `chief-target.sh pass-on`: only the main session of the
+primary chief hands its registration on. The same plain reads stay allowed.
+A direct call of `chief-target.sh` whose command word is not typed out is denied too,
+because the hook cannot tell whether it is a `pass-on`.
+
+### `chief-target.sh pass-on` — the chief hands its registration on
+
+`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+puts the new chief's entry in as primary and takes the outgoing chief's own entry
+out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
+proven by its T3 thread, and not with a setting that would choose T3's record or
+the list the script reads. `register`, `retire` and `pass-on` must be typed out in
+full; a variable, a wildcard or a brace list in a direct call is answered with
+"cannot be parsed". The script itself refuses when the registered primary
+chief is not the one `--from` names, and checks that T3 shows the new thread
+as launched by the primary chief's thread, not delegated or forked, not settled,
+with a turn that is running, waiting or completed and a latest turn that did not
+fail; it reads that one thread's record (`thread-list.sh --record`), for at most
+90 seconds. Anything it cannot read is a refusal and nothing is written. A chief
+that ended without passing on needs the operator's `register`.
 
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 
@@ -5131,9 +5153,21 @@ checkout workers branch from having pulled the merge. Spec:
 > arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
 > member cannot carry `--fail-closed-when`.
 
-### `block-worker-askuserquestion.sh` — chief-spawned worker AskUserQuestion deny
+### `block-worker-askuserquestion.sh` — question-window deny for workers and T3 child threads
 
-Fires on `AskUserQuestion`, keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
+Fires on `AskUserQuestion`. A T3 child thread (`lineage.relationshipToParent`
+is `subagent`, looked up by `T3CODE_THREAD_ID`) is refused and told the parent
+thread to message. The lookup reads T3's `statev2.sqlite` read-only; when it
+gives no answer (no database, locked, unknown thread, broken JSON, no `python3`)
+the call is allowed and one `lookup-unknown` row goes to the guard-refusals log.
+A child that also has `HIMMEL_CONSOLE_LEG=1` gets the worker text below instead.
+The hook also knows Codex's `request_user_input` and `request_user_input_async`,
+but `.codex/hooks.json` does not send them to it yet. `request_secret` from a
+child is refused by `guard-t3-thread-tools.sh` (rule `child-secret-card`).
+Neither refusal works in a Codex child yet: T3 gives the thread id to Codex's
+shell commands only, not to its hooks, so both hooks allow there without a log row.
+
+The worker case is keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
 chief's launcher, `scripts/handover/chief-kit/headed-arm-worker.sh`).
 A worker launched headed by a chief runs in a window nobody
 answers — two workers parked on this call in 2026-09-10, one for 77 minutes.
