@@ -126,6 +126,10 @@ try {
     q.sweep();
     assert.ok(!/degraded_terminal/.test(q.read("a")), q.read("a"));
     assert.match(q.read("a"), /^needs_thread: true$/m);
+    assert.match(q.read("a"), /^thread_tries: 1$/m);
+    q.sweep();
+    q.sweep();
+    assert.match(q.read("a"), /^terminal_reason: thread_unreadable$/m);
   });
   test("a network failure never counts as a try", () => {
     const q = queueRun("network", { a: "" }, { answer: { code: 500 } });

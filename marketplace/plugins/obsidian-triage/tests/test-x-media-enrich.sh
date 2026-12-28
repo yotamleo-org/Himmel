@@ -1163,6 +1163,9 @@ assert "a 2-clip run takes the newest and the oldest" "e-newest a-oldest " "$pla
 run_tool "$VOL" --dry-run --limit 4 >"$tmp/oldest4.out" 2>"$tmp/oldest4.err"
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest4.out" | tr '\n' ' ')"
 assert "a 4-clip run alternates the two ends, half each" "e-newest a-oldest d-new b-older " "$plans"
+run_tool "$VOL" --dry-run --limit 1 >"$tmp/oldest1.out" 2>"$tmp/oldest1.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/oldest1.out" | tr '\n' ' ')"
+assert "a 1-clip run takes the oldest, so it does not wait for ever" "a-oldest " "$plans"
 
 cp -r "$TOOLS_DIR" "$tmp/zero-share"
 sed 's/^OLDEST_SHARE = 0.5$/OLDEST_SHARE = 0/' "$TOOL" > "$tmp/zero-share/x-media-fetch.py"
@@ -1290,6 +1293,25 @@ for row in a-tried:841:2026-01-01 b-new:842:2026-11-02 c-newer:843:2026-11-03; d
     "$name" "$id" "$date" "$extra" "$name" "$VIDEO_MEDIA" > "$VO3/Clippings/$name.md"
 done
 assert "the oldest waiting clip gets its place also when it failed before" "c-newer a-tried " "$(plan_of "$VO3" --limit 2)"
+
+VE="$tmp/vault-edited"; mkdir -p "$VE"
+printf -- '---\nmedia_last_error: no_media_content\nx_media_pending: true\n---\nbody\n' > "$VE/clip.md"
+PYTHONUTF8=1 uv run --python 3.12 python - "$TOOL" "$VE/clip.md" >"$tmp/edited.out" 2>&1 <<'PY'
+import importlib.util, pathlib, sys
+tool, clip = sys.argv[1], pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(pathlib.Path(tool).parent))
+spec = importlib.util.spec_from_file_location("xm", tool)
+xm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(xm)
+real = xm.write_clip
+def write_then_edit(path, text, has_crlf):
+    real(path, text, has_crlf)
+    xm.write_clip = real
+    path.write_text(path.read_text() + "typed by the user\n")
+xm.write_clip = write_then_edit
+xm._count_try(clip, "no_media_content", True)
+PY
+assert "a note edited while the try is counted keeps the edit" present "$(has '^typed by the user$' "$VE/clip.md")"
 
 echo "Test 24: X_MEDIA_BUDGET_S - no clip starts once the budget is spent"
 cat > "$tmp/bin/gallery-dl" <<'STUB'

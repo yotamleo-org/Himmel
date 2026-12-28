@@ -308,7 +308,7 @@ def _reserve_oldest(cands: list, limit: int) -> list:
     (path, x, probe, tried, date_clipped, helper_miss) in queue order."""
     if limit <= 0 or len(cands) <= limit:
         return cands
-    reserved = int(limit * OLDEST_SHARE)
+    reserved = int(limit * OLDEST_SHARE + 0.5)
     oldest = sorted(cands, key=lambda c: c[4] or "9999")[:reserved]
     taken = {c[0] for c in oldest}
     rest = [c for c in cands if c[0] not in taken]
@@ -1476,12 +1476,17 @@ def _count_try(path: Path, error: str, network_up: bool):
         new_fm_raw = drop_x_media_pending(new_fm_raw)
         if _value(fm, "needs_thread").lower() != "true":
             new_fm_raw = mark_terminal(new_fm_raw, "media_unavailable")
-    write_clip(path, f"---\n{new_fm_raw}\n---\n{body}", has_crlf)
-    disk_fm, _, disk_body, disk_present = parse_frontmatter(read_clip(path)[0])
+    written = f"---\n{new_fm_raw}\n---\n{body}"
+    write_clip(path, written, has_crlf)
+    disk = read_clip(path)[0]
+    disk_fm, _, disk_body, disk_present = parse_frontmatter(disk)
     if not (disk_present and disk_body == body
             and all((k in disk_fm) == (v is not None) for k, v in markers.items())):
-        write_clip(path, text, has_crlf)
-        print(f"x {path.name}: try count REVERTED", file=sys.stderr)
+        if disk == written:
+            write_clip(path, text, has_crlf)
+            print(f"x {path.name}: try count REVERTED", file=sys.stderr)
+        else:
+            print(f"x {path.name}: changed while the try was counted, left as it is", file=sys.stderr)
     elif given_up:
         print(f"x {path.name}: given up after {MAX_TRIES} tries ({error})")
 

@@ -96,9 +96,10 @@ _luna_pending_scan() {
                 /^pending_stages: *\[ *[^] ]/ { p = 1 }
                 /^pending_stages: *$/ { inps = 1; next }
                 /^terminal_reason: *"?thread_unreadable/ { unread = 1 }
-                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; next }
+                /^evidence_pending: *true|^pending_stages:.*evidence/ { ev = 1 }
+                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; if (/evidence/) ev = 1; next }
                 /^[^ ]/ { inps = 0 }
-                END { if (dead && unread && me) { dead = 0; th = 0 }
+                END { if (dead && unread && (me || ev)) { dead = 0; th = 0 }
                       if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") "-\t" (t != "" ? t : d) }' "$f"
         done
 }
