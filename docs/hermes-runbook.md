@@ -232,7 +232,7 @@ HERMES_PY="$HOME/.hermes/hermes-agent/venv/bin/python" \
 
 Tests: `bash scripts/cr/test-hermes-critic.sh` is fully stubbed (`HERMES_PY` for
 the default route, a `claude` shim on `PATH` for `--route claude`), so it never
-spends the subscription usage budget. It is in the `run-shell-tests.sh` SKIP_LIST; run it directly.
+spends the subscription usage budget. `run-shell-tests.sh` runs it; on a pull request only when the change reaches it.
 
 ## `himmel_agent` SOUL markers (559)
 
