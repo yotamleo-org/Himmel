@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # Install himmel's pre-push CR marker gate into a FOREIGN git repo (an
-# adopter's repo, or a throwaway clone for an upstream PR). Unlike
-# scripts/hooks/install-cr-pre-push-legacy.sh (which writes pre-push.legacy,
-# a pre-commit migration slot a foreign repo never chains, and self-locates
-# the gate from the TARGET's own primary worktree — absent in a foreign
-# clone, so it fails closed on every push), this writes the REAL pre-push
-# slot with an absolute himmel gate path baked in at install time.
-#
-# Usage: install-cr-gate.sh --target <path> [--remove] [--status] [--force] [-h|--help]
+# adopter's repo, or a throwaway clone for an upstream PR).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

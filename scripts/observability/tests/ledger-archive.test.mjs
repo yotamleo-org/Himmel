@@ -515,6 +515,33 @@ test('run-encoded manifest fits 64 KiB for 2M lines, inline and fragmented', t =
   }
 });
 
+for (const side of ['sender', 'receiver']) {
+  test(`a late wake-up of the zstd ${side} loses no bytes`, t => {
+    const f = fixture(t);
+    const expected = seed(f.path, 40_000, n => ({ n }));
+    compactLedger({ ...f, policyOverride: () => false });
+    const { wait, notify } = Atomics;
+    const sleep = () => wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    let late = 0;
+    t.after(() => { Atomics.wait = wait; });
+    Atomics.wait = (control, index, value, timeout) => {
+      if (index !== 0) return wait(control, index, value, timeout);
+      if (side === 'receiver' && !late && !Atomics.load(control, 0)) { late++; return 'ok'; }
+      const woke = wait(control, index, value, timeout);
+      if (side === 'sender' && !late && Atomics.load(control, 0) > 0) {
+        sleep();
+        late += notify(control, 0);
+        if (late) sleep();
+      }
+      return woke;
+    };
+    const hash = createHash('sha256');
+    for (const entry of readLogicalLedger(f)) hash.update(entry.raw);
+    assert.ok(late > 0, `no late wake-up reached the ${side}`);
+    assert.equal(hash.digest('hex'), expected);
+  });
+}
+
 test('streaming retention matches v1 for 700 MiB usage and 1M eval rows on a 256 MiB heap', t => {
   assert.equal(typeof engine.snapshotLedger, 'function');
   const base = spawnSync('git', ['show', '0757fa00af:scripts/observability/compact-ledgers.mjs'], { encoding: 'utf8' });

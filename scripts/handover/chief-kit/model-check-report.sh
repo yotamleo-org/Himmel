@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Worker-run evidence for a PR that changes a modelled source; never a GO or a substitute for review.
 # Prepared models and the pinned upstream /statechart compiler stay outside this repo.
-# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 off: Java absent, or a model id where the tests of this computer go elsewhere.
+# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 off: Java absent, or a model id where no test may start on this computer or its tests go elsewhere.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -59,6 +59,9 @@ touches_source() {
     grep -qxF -- "$source_path" <<< "$changed" || error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
 }
 if [ -n "$model_id" ]; then
+    open_way='the suites of the change run with pr-check-prepublish.sh check --tests github'
+    here="$(bash "$HERE/../../cr/pr-check-offbox.sh" tests-here)" || error "not run; cannot tell whether a test may start on this computer: repair the settings named above, or $open_way"
+    [ -z "$here" ] || { echo "model-check-report: not run; a model id runs the suites of the change, and no test may start on this computer (PREPUBLISH_TESTS_HERE is $here): $open_way" >&2; exit 3; }
     place="$(bash "$HERE/../../cr/pr-check-offbox.sh" place)" || error 'cannot read where the tests of this computer run'
     case "$place" in
         ''|boat) ;;
