@@ -159,6 +159,9 @@ test('doctor C153 warns when the registry and the code or the state repo have dr
   const dir = scratch(t);
   const doctor = (handover) => spawnSync('bash', [join(HERE, '..', 'himmel-doctor.sh'), '--only', 'C153', '--no-color'], { encoding: 'utf8', env: { ...cleanEnv(), HOME: join(dir, 'home'), HANDOVER_DIR: handover, USER_SLUG: 'u' } });
   put(dir, 'state/u/himmel/keep', '');
+  const without = doctor(join(dir, 'state'));
+  assert.match(without.stdout, /INFO C153-model-registry: the TLA\+ models are not kept in this state folder/, without.stdout + without.stderr);
+  put(dir, 'state/u/himmel/specs/extra/Extra.tla', '---- MODULE Extra ----\n====\n');
   const drifted = doctor(join(dir, 'state'));
   assert.match(drifted.stdout, /WARN C153-model-registry: .*missing.*stale/, drifted.stdout + drifted.stderr);
   const none = doctor(join(dir, 'no-state'));
@@ -168,14 +171,15 @@ test('doctor C153 warns when the registry and the code or the state repo have dr
 test('doctor C153 is OK when all match, INFO with the count while some are unmatched, INFO without node', (t) => {
   const dir = scratch(t);
   mkdirSync(join(dir, 'empty'));
-  const row = (counts, path = process.env.PATH) => {
-    put(dir, 'scripts/qa/qa-model-replay.mjs', `console.log('qa-model-replay: 3 model files, ${counts}');\n`);
+  const row = (counts, path = process.env.PATH, files = 3) => {
+    put(dir, 'scripts/qa/qa-model-replay.mjs', `console.log('qa-model-replay: ${files} model files, ${counts}');\n`);
     const r = spawnSync('/bin/bash', ['-c', 'emit() { printf "%s %s: %s\\n" "$1" "$2" "$3"; }; . "$1"; statechart_check_models', 'bash', join(HERE, '..', 'lib', 'doctor-statechart-checks.sh')], { encoding: 'utf8', env: { ...cleanEnv(), PATH: path, REPO_ROOT: dir } });
     return r.stdout + r.stderr;
   };
   assert.match(row('0 unregistered, 0 missing, 0 stale'), /^OK C153-model-registry: every model is registered/);
   assert.match(row('0 unregistered, 0 missing, 2 stale'), /^INFO C153-model-registry: TLA\+ models: 2 stale /);
   assert.match(row('1 unregistered, 0 missing, 2 stale'), /^WARN C153-model-registry: /);
+  assert.match(row('0 unregistered, 79 missing, 25 stale', process.env.PATH, 0), /^INFO C153-model-registry: the TLA\+ models are not kept in this state folder/);
   assert.match(row('0 unregistered, 0 missing, 0 stale', join(dir, 'empty')), /^INFO C153-model-registry: .*node or qa-model-replay\.mjs is missing/);
 });
 
