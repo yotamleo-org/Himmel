@@ -55,7 +55,7 @@ case "$sub" in
         root="$(primary)" || fail "cannot resolve the primary checkout" 2
         node_bin="$(command -v node)" || fail "node not on PATH" 2
         ENTRY="${time#*:} ${time%:*} * * $day \"$node_bin\" \"$root/scripts/eval/guard-replay.mjs\" weekly --repo \"$root\" >\"$LOG\" 2>&1 # $TASK_NAME"
-        case "$node_bin$root$LOG" in *%*|*\"*) fail "a path with % or a quote cannot go into a crontab line" ;; esac
+        case "$node_bin$root$LOG" in *%*|*\"*|*\$*|*\`*) fail "a path with %, a quote, a dollar sign or a backtick cannot go into a crontab line" ;; esac
         if [ "$dry" -eq 1 ]; then echo "DRY guard-refusals-cadence: would install: $ENTRY"; exit 0; fi
         read_tab
         guarded guard-refusals-arm

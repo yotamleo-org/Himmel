@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, setPriority } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chainLogPaths } from './worker-digest/chain-incidents.mjs';
 import { eachLine, findTranscripts } from './worker-digest/tool-health.mjs';
@@ -118,12 +118,14 @@ function stringsOf(value, out = []) {
   return out;
 }
 
+const textsOf = (call) => [...stringsOf(call.input), call.cwd];
+
 export function secretIds(calls) {
   const bad = new Set(), ids = [...calls.keys()];
   for (let at = 0; at < ids.length; at += SCAN_BATCH) {
     const owner = [], lines = [];
     for (const id of ids.slice(at, at + SCAN_BATCH)) {
-      for (const text of stringsOf(calls.get(id).input)) {
+      for (const text of textsOf(calls.get(id))) {
         if (FLAG_SECRET.test(text)) bad.add(id);
         for (const line of text.replaceAll('\0', ' ').split('\n')) { lines.push(line); owner.push(id); }
       }
@@ -142,14 +144,14 @@ export function secretIds(calls) {
 }
 
 export function gitleaksIds(calls) {
-  const texts = [...calls].flatMap(([, call]) => stringsOf(call.input));
+  const texts = [...calls].flatMap(([, call]) => textsOf(call));
   const scan = spawnSync('gitleaks', ['stdin', '--no-banner', '--log-level', 'error', '--report-format', 'json', '--report-path', '-', '--exit-code', '7'],
     { cwd: sep, input: texts.join('\n'), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (scan.error?.code === 'ENOENT') return null;
   if (scan.status !== 0 && scan.status !== 7) throw new Error(`gitleaks failed (exit ${scan.status}); no corpus written`);
   const values = [...new Set(JSON.parse(scan.stdout || '[]').map((f) => f.Secret))];
   if (scan.status === 7 && !(values.length && values.every(Boolean))) throw new Error('gitleaks named no value; no corpus written');
-  return new Set([...calls].filter(([, call]) => stringsOf(call.input).some((s) => values.some((v) => s.includes(v)))).map(([id]) => id));
+  return new Set([...calls].filter(([, call]) => textsOf(call).some((s) => values.some((v) => s.includes(v)))).map(([id]) => id));
 }
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -161,15 +163,20 @@ function mapStrings(value, fn) {
   return value;
 }
 
-export function toRow(call, roots, home, expect) {
+function checkoutOf(cwd, roots, home) {
   const [primary, ...others] = roots;
   const removed = [new RegExp(`^${escapeRe(primary)}/\\.claude/worktrees/[^/]+`), new RegExp(`^${escapeRe(home)}/\\.t3/worktrees/[^/]+/[^/]+`)];
-  const worktree = others.filter((r) => inside(call.cwd, r)).sort((a, b) => b.length - a.length)[0]
-    ?? removed.map((re) => re.exec(call.cwd)?.[0]).find(Boolean);
+  const worktree = others.filter((r) => inside(cwd, r)).sort((a, b) => b.length - a.length)[0]
+    ?? removed.map((re) => re.exec(cwd)?.[0]).find(Boolean);
+  const root = worktree ?? primary;
+  return { primary, worktree, root, known: inside(cwd, root) };
+}
+
+export function toRow(call, roots, home, expect) {
+  const { primary, worktree, root, known } = checkoutOf(call.cwd, roots, home);
   const swap = (text, root, token) => text.replace(new RegExp(`${escapeRe(root)}(?![A-Za-z0-9_.-])`, 'g'), token);
   const input = mapStrings(call.input, (s) => swap(worktree ? swap(s, worktree, '@WORKTREE@') : s, primary, '@PRIMARY@'));
-  const root = worktree ?? primary;
-  const subdir = inside(call.cwd, root) ? call.cwd.slice(root.length + 1) : '';
+  const subdir = known ? call.cwd.slice(root.length + 1) : '';
   return { tool_name: call.tool, tool_input: input, cwd: worktree ? 'worktree' : 'primary', ...(subdir && { subdir }), expect, family: expect === 'deny' ? 'refused' : 'allowed', transform: 'real' };
 }
 
@@ -183,6 +190,13 @@ function writePrivate(path, text) {
 const jsonl = (rows) => rows.map((r) => `${JSON.stringify(r)}\n`).join('');
 const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { if (e?.code === 'ENOENT') return null; throw e; } };
 
+function holdsDotGit(path) {
+  for (let at = path; ; at = dirname(at)) {
+    if (lstatSync(join(at, '.git'), { throwIfNoEntry: false })) return true;
+    if (at === dirname(at)) return false;
+  }
+}
+
 function places(opt, env) {
   const home = env.HOME || homedir();
   const repo = opt.repo ?? env.HIMMEL_REPO ?? process.cwd();
@@ -191,7 +205,7 @@ function places(opt, env) {
   let existing = out;
   while (!existsSync(existing)) existing = dirname(existing);
   const tracked = spawnSync('git', ['-C', existing, 'rev-parse', '--git-dir'], { stdio: 'ignore' }).status === 0;
-  if (tracked || roots.some((r) => inside(out, r))) throw new Usage('--out is inside a checkout; the corpus holds real commands and never enters a repository');
+  if (tracked || holdsDotGit(out) || roots.some((r) => inside(out, r))) throw new Usage('--out is inside a checkout; the corpus holds real commands and never enters a repository');
   return { home, repo, roots, out };
 }
 
@@ -212,25 +226,28 @@ function build(opt, env) {
   for (const id of leaks ?? []) secret.add(id);
 
   const guards = new Map(), clean = [], seen = new Set();
-  const add = (list, key, row) => {
+  let outside = 0;
+  const add = (list, key, row, cwd) => {
     const mark = `${key}\0${row.cwd}\0${row.subdir ?? ''}\0${row.tool_name}\0${JSON.stringify(row.tool_input)}`;
-    if (!seen.has(mark)) { seen.add(mark); list.push(row); }
+    if (seen.has(mark)) return;
+    seen.add(mark);
+    list.push(row);
+    if (!checkoutOf(cwd, roots, home).known) outside++;
   };
   for (const [id, call] of denied) {
     if (!calls.has(id) || secret.has(id)) continue;
     const row = toRow(calls.get(id), roots, home, 'deny');
     for (const member of call.members) {
       if (!guards.has(member)) guards.set(member, []);
-      add(guards.get(member), member, row);
+      add(guards.get(member), member, row, calls.get(id).cwd);
     }
   }
   for (const [id] of [...allowed].sort(byHash)) {
     if (clean.length >= allowedCap) break;
-    if (calls.has(id) && !secret.has(id)) add(clean, 'allowed', toRow(calls.get(id), roots, home, 'allow'));
+    if (calls.has(id) && !secret.has(id)) add(clean, 'allowed', toRow(calls.get(id), roots, home, 'allow'), calls.get(id).cwd);
   }
 
   mkdirSync(out, { recursive: true, mode: 0o700 });
-  chmodSync(out, 0o700);
   const summaryPath = join(out, 'summary.json');
   const earlier = Object.keys(readJson(summaryPath)?.guards ?? {});
   for (const [name, rows] of guards) writePrivate(join(out, `${name}.jsonl`), jsonl(rows));
@@ -244,6 +261,7 @@ function build(opt, env) {
     refused_left_out_secret: count(denied, (id) => secret.has(id)),
     allowed_sample: clean.length,
     allowed_left_out_secret: count(allowed, (id) => secret.has(id)),
+    rows_outside_checkouts: outside,
     guards: Object.fromEntries([...guards].map(([name, rows]) => [name, rows.length]).sort((a, b) => b[1] - a[1])),
   };
   writePrivate(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
@@ -251,6 +269,7 @@ function build(opt, env) {
   console.log(`guard-replay corpus ${window.firstDay} to ${window.lastDay} in ${out}`);
   console.log(`refused calls ${summary.refused_calls}: without transcript ${summary.refused_without_transcript}, left out for secrets ${summary.refused_left_out_secret}`);
   console.log(`allowed sample ${summary.allowed_sample}: left out for secrets ${summary.allowed_left_out_secret}`);
+  console.log(`rows from outside the known checkouts (replayed from the primary root): ${outside}`);
   console.log(`secret rules: ${summary.secret_rules.join(', ')}`);
   for (const [name, n] of Object.entries(summary.guards)) console.log(`  ${name}\t${n}`);
   return 0;
@@ -262,10 +281,11 @@ function weekly(opt, env) {
   const repo = opt.repo ?? env.HIMMEL_REPO ?? process.cwd();
   const now = opt.now ? Date.parse(opt.now) : Date.now();
   if (Number.isNaN(now)) throw new Usage('--now must be an ISO timestamp');
-  const firstDay = new Date(now - 6 * 86400000).toISOString().slice(0, 10), lastDay = new Date(now).toISOString().slice(0, 10);
+  const since = now - 7 * 86400000;
+  const firstDay = new Date(since).toISOString().slice(0, 10), lastDay = new Date(now).toISOString().slice(0, 10);
   const ceilings = new Map(readFileSync(opt.ceilings ?? CEILINGS, 'utf8').split('\n').slice(1).filter(Boolean).map((line) => {
     const [guard, owner, ceiling] = line.split('\t');
-    if (!owner || !(Number(ceiling) >= 0)) throw new Usage('a ceiling row needs guard, owner and a number, split by tabs');
+    if (!owner || !ceiling?.trim() || !(Number(ceiling) >= 0)) throw new Usage('a ceiling row needs guard, owner and a number, split by tabs');
     return [guard, { owner, ceiling: Number(ceiling) }];
   }));
   if (!ceilings.has('*')) throw new Usage('the ceiling file needs a "*" row');
@@ -273,8 +293,8 @@ function weekly(opt, env) {
   const counts = new Map();
   let readable = 0;
   const take = (line) => {
-    const day = /^\{"ts":"(\d{4}-\d\d-\d\d)/.exec(line)?.[1];
-    if (!day || day < firstDay || day > lastDay) return;
+    const at = Date.parse(/^\{"ts":"([^"]+)"/.exec(line)?.[1]);
+    if (!(at > since && at <= now)) return;
     let row; try { row = JSON.parse(line); } catch { return; }
     if (row.origin !== 'production' || row.event !== 'PreToolUse' || !Array.isArray(row.members)) return;
     for (const m of row.members) {
@@ -365,8 +385,10 @@ function run(opt, env) {
   const isGuard = (name) => GUARD.test(name) && !name.startsWith('test-');
   let guards = opt.guard;
   if (!guards.length) {
-    guards = changed.filter((p) => dirname(p) === 'scripts/hooks').map((p) => p.slice('scripts/hooks/'.length)).filter(isGuard);
-    if (changed.some((p) => p.startsWith('scripts/hooks/lib/') || p === 'scripts/guardrails/lib.sh')) guards = [...new Set([...guards, ...Object.keys(summary.guards)])];
+    const isHook = (p) => dirname(p) === 'scripts/hooks' && isGuard(basename(p));
+    const shared = (p) => (/^scripts\/(?:hooks|lib|guardrails)\//.test(p) || dirname(p) === 'scripts') && !isHook(p) && !/(?:^|\/)test-|\.test\./.test(p);
+    guards = changed.filter(isHook).map((p) => basename(p));
+    if (changed.some(shared)) guards = [...new Set([...guards, ...Object.keys(summary.guards)])];
   }
   if (!guards.every(isGuard)) throw new Usage('--guard takes a hook file name such as block-git-stash.sh');
   if (!guards.length) { console.log('no guard changed; nothing to replay'); return 0; }
@@ -381,7 +403,12 @@ function run(opt, env) {
       codes.add(3);
       continue;
     }
-    const rows = [...readRows(join(out, `${name}.jsonl`)), ...readRows(join(out, 'allowed.jsonl'))].slice(0, opt.limit);
+    const refused = readRows(join(out, `${name}.jsonl`));
+    if (!refused.length) {
+      console.log(`${name}: no refused rows: a loosened guard would not show`);
+      codes.add(3);
+    }
+    const rows = [...refused, ...readRows(join(out, 'allowed.jsonl'))].slice(0, opt.limit);
     if (!rows.length) { console.log(`${name}: no rows`); codes.add(3); continue; }
     const lot = join(lots, `${name}.jsonl`);
     writePrivate(lot, `${rows.join('\n')}\n`);

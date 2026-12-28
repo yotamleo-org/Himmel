@@ -20,6 +20,10 @@ mkdir -p "$HOME" "$REPO/scripts/hooks" "$CLAUDE/projects/p"
 cd "$REPO" || exit 1
 git init -q -b main . && git config user.name made-up && git config user.email made-up@invalid
 printf '%s\n' '#!/usr/bin/env bash' 'if grep -q forbidden-word; then echo refused >&2; exit 2; fi' 'exit 0' >scripts/hooks/word-guard.sh
+mkdir -p scripts/lib
+echo banned-term >scripts/lib/word
+printf '%s\n' '#!/usr/bin/env bash' 'if grep -qF "$(cat "${0%/*}/../lib/word")"; then exit 2; fi' 'exit 0' >scripts/hooks/list-guard.sh
+printf '%s\n' '#!/usr/bin/env bash' 'if [ "${PWD##*/}" = hooks ]; then exit 2; fi' 'exit 0' >scripts/hooks/dir-guard.sh
 git add -A && git commit -qm seed
 
 FAKE_KEY="sk-ant-$(printf 'a%.0s' 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4)"
@@ -34,6 +38,8 @@ const calls = [
   ["t4", "allow", "ls made-up-dir", REPO + "/.claude/worktrees/gone"],
   ["t5", "allow", "echo " + FAKE_KEY, REPO],
   ["t6", "deny", null, REPO],
+  ["t7", "deny", "echo plain-call", REPO + "/" + FAKE_KEY],
+  ["t8", "allow", "ls elsewhere-dir", REPO + "-elsewhere"],
 ];
 const row = (id, outcome) => JSON.stringify({ ts: "2026-12-20T10:00:00.000Z", v: 1, origin: "production", event: "PreToolUse", session: "s1", callId: id, tool: "Bash",
   members: [{ member: "word-guard.sh", occurrence: 1, outcome }] });
@@ -46,14 +52,15 @@ build() { node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/h
 SAID="$(build --out "$OUT" 2>&1)"; RC=$?
 check "build exits 0" '[ "$RC" -eq 0 ]'
 check "a row with a key or a flag password is not copied" 'grep -rqE "sk-ant-|madeuppass" "$OUT"; [ $? -eq 1 ]'
-check "the left-out rows are counted" 'grep -q "refused calls 4: without transcript 1, left out for secrets 2" <<<"$SAID" && grep -q "allowed sample 1: left out for secrets 1" <<<"$SAID"'
+check "the left-out rows are counted" 'grep -q "refused calls 5: without transcript 1, left out for secrets 3" <<<"$SAID" && grep -q "allowed sample 2: left out for secrets 1" <<<"$SAID"'
 check "the refused call is in its guard file with the checkout as a token" '[ "$(wc -l <"$OUT/word-guard.sh.jsonl")" -eq 1 ] && grep -q "forbidden-word @PRIMARY@/a" "$OUT/word-guard.sh.jsonl"'
 check "a call from a removed worktree replays in a worktree" 'grep -q "\"cwd\":\"worktree\"" "$OUT/allowed.jsonl"'
+check "a call from outside the checkouts is counted" 'grep -q "replayed from the primary root): 1$" <<<"$SAID"'
 check "the build prints no command" '! grep -qE "forbidden-word |made-up-dir|example.invalid" <<<"$SAID"'
-check "only the owner reads the corpus" '[ -z "$(find "$OUT" -perm /077)" ]'
+check "only the owner reads the corpus" '[ -z "$(find "$OUT" \( -perm -g+r -o -perm -g+w -o -perm -g+x -o -perm -o+r -o -perm -o+w -o -perm -o+x \))" ]'
 
 if command -v gitleaks >/dev/null 2>&1; then
-    ODD="q7Zk2Xv9Lm4Pd8Rt1Wc6Hn3Bs5Jf0Gy"
+    ODD="$(printf 'q%sZ' 7k2Xv9 Lm4Pd8 Rt1Wc6 Hn3Bs5 Jf0Gy)"
     printf '%s\n' "{\"ts\":\"2026-12-20T10:00:00.000Z\",\"v\":1,\"origin\":\"production\",\"event\":\"PreToolUse\",\"session\":\"s2\",\"callId\":\"g1\",\"members\":[{\"member\":\"word-guard.sh\",\"outcome\":\"deny\"}]}" >"$TMP/leak-runs.jsonl"
     printf '%s\n' "{\"cwd\":\"$REPO\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"g1\",\"name\":\"Bash\",\"input\":{\"command\":\"oldtoken='$ODD'\"}}]}}" >"$CLAUDE/projects/p/s2.jsonl"
     SAID="$(node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/leak-runs.jsonl" --now 2026-12-21T00:00:00Z --out "$TMP/leak" 2>&1)"; RC=$?
@@ -109,6 +116,14 @@ printf '%s\t%s\t%s\n' guard owner refusals_per_1000_runs '*' chief 5 word-guard.
 SAID="$(node "$TOOL" weekly --repo "$REPO" --log "$TMP/shape-runs.jsonl" --now 2026-12-21T00:00:00Z --ceilings "$TMP/ceilings.tsv" 2>&1)"; RC=$?
 check "a guard with its own ceiling is not warned about under it" '[ "$RC" -eq 0 ] && grep -q "someone" <<<"$SAID" && ! grep -q "OVER\|warning" <<<"$SAID"'
 
+row_at() { printf '{"ts":"%s","origin":"production","event":"PreToolUse","session":"w","callId":"w","members":[{"member":"word-guard.sh","outcome":"%s"}]}\n' "$1" "$2"; }
+{ row_at 2026-12-14T01:00:00.000Z deny; row_at 2026-12-13T23:00:00.000Z deny; } >"$TMP/window-runs.jsonl"
+SAID="$(node "$TOOL" weekly --repo "$REPO" --log "$TMP/window-runs.jsonl" --now 2026-12-21T00:00:00Z 2>&1)"; RC=$?
+check "a row 167 hours old counts and one 169 hours old does not" '[ "$RC" -eq 0 ] && grep -qF "word-guard.sh"$'\''\t1\t1\t'\'' <<<"$SAID"'
+printf '%s\t%s\t%s\n' guard owner refusals_per_1000_runs '*' chief '' >"$TMP/empty-ceiling.tsv"
+node "$TOOL" weekly --repo "$REPO" --log "$TMP/window-runs.jsonl" --ceilings "$TMP/empty-ceiling.tsv" >/dev/null 2>&1; RC=$?
+check "an empty ceiling is refused" '[ "$RC" -eq 2 ]'
+
 CADENCE="$HERE/guard-refusals-cadence.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'f="${0%/*}/tab"' 'case "$1" in -l) cat "$f" 2>/dev/null ;; *) cat "${1/#-/\/dev\/stdin}" >"$f" ;; esac' >"$TMP/crontab"
 chmod +x "$TMP/crontab"
@@ -116,6 +131,8 @@ echo "0 1 * * * other-job" >"$TMP/tab"
 export GUARDREF_CRONTAB="$TMP/crontab"
 SAID="$(bash "$CADENCE" arm --dry-run 2>&1)"; RC=$?
 check "a dry arm installs nothing" '[ "$RC" -eq 0 ] && grep -q "weekly --repo" <<<"$SAID" && ! grep -q GuardRefusals "$TMP/tab"'
+HOME="$TMP/do\$llar" bash "$CADENCE" arm --dry-run >/dev/null 2>&1; RC=$?
+check "a path the shell of cron would expand is refused" '[ "$RC" -eq 1 ]'
 SAID="$(bash "$CADENCE" arm 2>&1 && bash "$CADENCE" arm 2>&1 && bash "$CADENCE" status 2>&1)"; RC=$?
 check "arming twice leaves one entry and the other job" '[ "$RC" -eq 0 ] && grep -q "^ARMED" <<<"$SAID" && [ "$(grep -c GuardRefusals "$TMP/tab")" -eq 1 ] && grep -q other-job "$TMP/tab"'
 bash "$CADENCE" disarm >/dev/null 2>&1; RC=$?
@@ -131,6 +148,12 @@ check "a link into a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corp
 mkdir -p "$TMP/other" && git -C "$TMP/other" init -q
 build --out "$TMP/other/corpus" >/dev/null 2>&1; RC=$?
 check "a corpus inside another checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$TMP/other/corpus" ]'
+mkdir -p "$TMP/broken/.git"
+build --out "$TMP/broken/corpus" >/dev/null 2>&1; RC=$?
+check "a folder under a .git that git does not accept is refused" '[ "$RC" -eq 2 ] && [ ! -e "$TMP/broken/corpus" ]'
+mkdir "$TMP/shared" && chmod 750 "$TMP/shared"
+build --out "$TMP/shared" >/dev/null 2>&1; RC=$?
+check "a folder that was there before keeps its mode" '[ "$RC" -eq 0 ] && [ -n "$(find "$TMP/shared" -maxdepth 0 -perm 750)" ]'
 echo untouched >"$TMP/victim"
 ln -sf "$TMP/victim" "$OUT/allowed.jsonl"
 build --out "$OUT" >/dev/null 2>&1; RC=$?
@@ -144,6 +167,13 @@ check "a scanner that reports a find but names none stops the build" '[ "$RC" -e
 SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main 2>&1)"; RC=$?
 check "no changed guard replays nothing" '[ "$RC" -eq 0 ] && grep -q "no guard changed" <<<"$SAID"'
 
+one_row() {
+    printf '{"ts":"2026-12-20T10:00:00.000Z","origin":"production","event":"PreToolUse","session":"%s","callId":"%s","members":[{"member":"%s","outcome":"deny"}]}\n' "$1" "$1" "$2" >"$TMP/$1-runs.jsonl"
+    printf '{"cwd":"%s","message":{"content":[{"type":"tool_use","id":"%s","name":"Bash","input":{"command":"%s"}}]}}\n' "$3" "$1" "$4" >"$CLAUDE/projects/p/$1.jsonl"
+    node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/$1-runs.jsonl" --now 2026-12-21T00:00:00Z --out "$TMP/$1" >/dev/null 2>&1
+}
+one_row listed list-guard.sh "$REPO" "echo banned-term"
+one_row dirred dir-guard.sh "$REPO/scripts/hooks" "echo made-up"
 git switch -qc loosen
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >scripts/hooks/word-guard.sh
 git commit -qam loosen
@@ -157,6 +187,18 @@ if command -v bwrap >/dev/null 2>&1 || command -v sandbox-exec >/dev/null 2>&1; 
     check "a folder that was there before survives a replay" '[ -f "$OUT/lots/mine" ]'
     SAID="$(node "$TOOL" run --repo "$REPO" --out "$SHAPED" --base main 2>&1)"; RC=$?
     check "every shape is replayed and reported as loosened" '[ "$RC" -eq 1 ] && [ "$(grep -c "REGRESSION idx=" <<<"$SAID")" -eq 17 ]'
+    SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main --guard list-guard.sh 2>&1)"; RC=$?
+    check "a guard without refused rows is inconclusive" '[ "$RC" -eq 3 ] && grep -q "list-guard.sh: no refused rows" <<<"$SAID"'
+    git switch -q main && git switch -qc shared-lib
+    echo other-term >scripts/lib/word
+    git commit -qam shared-lib
+    SAID="$(node "$TOOL" run --repo "$REPO" --out "$TMP/listed" --base main 2>&1)"; RC=$?
+    check "a loosened shared library replays every guard in the corpus" '[ "$RC" -eq 1 ] && grep -q "REGRESSION idx=0 family=refused" <<<"$SAID"'
+    git switch -q main && git switch -qc subdir
+    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >scripts/hooks/dir-guard.sh
+    git commit -qam subdir
+    SAID="$(node "$TOOL" run --repo "$REPO" --out "$TMP/dirred" --base main 2>&1)"; RC=$?
+    check "a call from a subdirectory is replayed there" '[ "$RC" -eq 1 ] && grep -q "REGRESSION idx=0 family=refused" <<<"$SAID"'
 else
     echo "SKIP replay rows: no sandbox on this host"
 fi
