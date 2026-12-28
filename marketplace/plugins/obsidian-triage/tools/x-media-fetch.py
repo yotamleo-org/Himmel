@@ -308,7 +308,7 @@ def _reserve_oldest(cands: list, limit: int) -> list:
     (path, x, probe, tried, date_clipped, helper_miss) in queue order."""
     if limit <= 0 or len(cands) <= limit:
         return cands
-    reserved = int(limit * OLDEST_SHARE + 0.5)
+    reserved = int(limit * OLDEST_SHARE) or int(limit * OLDEST_SHARE + 0.5)
     oldest = sorted(cands, key=lambda c: c[4] or "9999")[:reserved]
     taken = {c[0] for c in oldest}
     rest = [c for c in cands if c[0] not in taken]
