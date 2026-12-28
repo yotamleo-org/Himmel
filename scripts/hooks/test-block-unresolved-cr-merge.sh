@@ -79,10 +79,11 @@ case "$1 $2" in
     # lookup-only faults (the CR/CI reads stay healthy).
     case "${GH_STUB_PRVIEW:-}" in
       fail) exit 1 ;;
+      nourl) echo '{"number":42,"headRefOid":"abc123","reviewDecision":""}'; exit 0 ;;
       numfail) case "${3:-}" in *[!0-9]*) ;; *) exit 1 ;; esac ;;
       hang) sleep 30; exit 1 ;;
     esac
-    echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
+    echo '{"number":42,"headRefOid":"abc123","baseRefName":"'"${GH_STUB_BASE-main}"'","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
     case "${GH_STUB_THREADS:-}" in
       fail) exit 1 ;;
@@ -153,7 +154,7 @@ case "$1 $2" in
   "api repos/o/r/pulls/42/files"*)
     [ "${GH_STUB_TRUST:-}" = files-fail ] && exit 1
     printf '%s\t%s\n' "${GH_STUB_TRUST_FILE:-README.md}" "${GH_STUB_TRUST_PREV:-}" ;;
-  "api repos/o/r/pulls/42/reviews"*)
+  "api repos/o/r/pulls/42/reviews"*|"api repos/x/y/pulls/42/reviews"*|"api repos/zz-fixture/home-only/pulls/42/reviews"*)
     case "$GH_STUB_MODE" in
       cr-ci-api-error|body-api-error) exit 1 ;;
     esac
@@ -315,6 +316,36 @@ GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=ci-green t own-fork-home-file-r
 HIMMEL_POLICY_FOLLOWS_HOME='' GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=ci-green t own-fork-home-file-ignored-without-seam 2 Bash "gh pr merge 42 --squash -R zz-fixture/home-only $OWN_PIN"
 forks_json "x/ y"
 GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-inner-space-entry-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+forks_json "x/y"
+fork_row() { GH_STUB_PR_NWO=x/y GH_STUB_MODE="$1" GH_STUB_FORK_MODE=ci-green t "$2" "$3" Bash "$4"; }
+fork_row unresolved own-fork-open-finding-short-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-open-finding-short-refuses "unresolved CodeRabbit"
+fork_row unresolved own-fork-open-finding-host-refuses 2 "gh pr merge 42 --squash -R github.com/X/Y $OWN_PIN"
+err_has own-fork-open-finding-host-refuses "unresolved CodeRabbit"
+fork_row unresolved own-fork-open-finding-long-repo-refuses 2 "gh --repo x/y pr merge 42 --squash $OWN_PIN"
+err_has own-fork-open-finding-long-repo-refuses "unresolved CodeRabbit"
+fork_row unresolved own-fork-open-finding-url-refuses 2 "gh pr merge 42 --squash -R https://github.com/x/y $OWN_PIN"
+err_has own-fork-open-finding-url-refuses "unresolved CodeRabbit"
+PAYLOAD_CWD="$TMP/other" fork_row unresolved own-fork-open-finding-cwd-refuses 2 "gh pr merge 42 --squash $OWN_PIN"
+err_has own-fork-open-finding-cwd-refuses "unresolved CodeRabbit"
+GH_STUB_NWO=x/y fork_row unresolved own-fork-open-finding-gh-default-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-open-finding-gh-default-refuses "unresolved CodeRabbit"
+GH_STUB_PRVIEW=nourl fork_row ci-green own-fork-no-address-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-address-refuses "cannot read the address of PR #42"
+fork_row ci-green own-fork-finished-reviews-allows 0 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+if grep -q "^api graphql" "$TMP/calls-own-fork-finished-reviews-allows.log"; then pass=$((pass+1)); echo "ok   own-fork-finished-reviews-were-read"; else fail=$((fail+1)); echo "FAIL own-fork-finished-reviews-were-read"; fi
+GH_STUB_NWO=x/y fork_row ci-green own-fork-gh-default-finished-allows 0 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+GH_STUB_CRSTATUS=absent fork_row ci-green own-fork-no-coderabbit-status-allows 0 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+cp "$CRIT_LEDGER" "$CRIT_LEDGER.keep"
+printf '%s\n' '{"kind":"avail","head":"def456","model":"codex","status":"ok"}' > "$CRIT_LEDGER"
+fork_row ci-green own-fork-no-review-record-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-review-record-refuses "codex (hard) is not-yet-run"
+rm -f "$CRIT_LEDGER"
+fork_row ci-green own-fork-no-review-ledger-refuses 2 "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-review-ledger-refuses "codex (hard) cannot be read"
+mv "$CRIT_LEDGER.keep" "$CRIT_LEDGER"
+GH_STUB_MODE=unresolved t project-named-open-finding-refuses 2 Bash "gh pr merge 42 --squash -R o/r $OWN_PIN"
+err_has project-named-open-finding-refuses "unresolved CodeRabbit"
 rm -f "$HOME/.himmel/config.json"
 }
 
@@ -1451,6 +1482,113 @@ fi
 rm -f "$ROOT_B/.locks/go/42.abc123"
 }
 
+g_interaction() {
+MAIN_HOOK="$HOOK"
+HK="$TMP/hk-anchor"
+HKPIN="gh pr merge 42 --squash --match-head-commit abc123"
+HKLOG="$TMP/hk-helper.log"
+: > "$HKLOG"
+mkdir -p "$HK/scripts/handover/chief-kit"
+cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
+cp_crgate_deps "$HK/scripts/lib"
+: > "$HK/scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\necho called >> "%s"\n' "$HKLOG" > "$HK/scripts/handover/chief-kit/current-base-interaction.sh"
+git -C "$HK" init -q
+git -C "$HK" remote add origin https://github.com/o/r.git
+git -C "$HK" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base
+git -C "$HK" update-ref refs/remotes/origin/main HEAD
+git -C "$HK" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+hk_phase() { sed -i.bak "s/^INTERACTION_GATE=.*/INTERACTION_GATE=$1/" "$HK/scripts/lib/interaction-gate.sh"; rm -f "$HK/scripts/lib/interaction-gate.sh.bak"; }
+hk_err_has() {
+    if grep -q -- "$2" "$TMP/err-$1"; then pass=$((pass+1)); echo "ok   $1-names-$2"; else fail=$((fail+1)); echo "FAIL $1: stderr lacks '$2': $(cat "$TMP/err-$1")"; fi
+}
+hk_err_lacks() {
+    if grep -q -- "$2" "$TMP/err-$1"; then fail=$((fail+1)); echo "FAIL $1: stderr has '$2': $(cat "$TMP/err-$1")"; else pass=$((pass+1)); echo "ok   $1-omits-$2"; fi
+}
+
+hk_phase enforce
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK1-enforce-denies-raw-himmel-main-merge 2 Bash "$HKPIN"
+hk_err_has HK1-enforce-denies-raw-himmel-main-merge "scripts/handover/merge-on-green.sh"
+hk_err_has HK1-enforce-denies-raw-himmel-main-merge "current-base interaction gate"
+hk_phase shadow
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK2-shadow-allows-with-a-note 0 Bash "$HKPIN"
+hk_err_has HK2-shadow-allows-with-a-note "shadow"
+hk_err_has HK2-shadow-allows-with-a-note "merge-on-green.sh"
+
+hk_phase enforce
+HIMMEL_REPO="$HK" GH_STUB_BASE=release GH_STUB_MODE=clean t HK3-enforce-non-default-base-allows 0 Bash "$HKPIN"
+hk_err_lacks HK3-enforce-non-default-base-allows "current-base interaction gate"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK3-enforce-other-repo-bound-by-existing-gate 2 Bash "gh pr merge 42 --squash -R x/y --match-head-commit abc123"
+hk_err_has HK3-enforce-other-repo-bound-by-existing-gate "project repo"
+
+HK_AD="$TMP/hk-adopted"
+mkdir -p "$HK_AD/scripts/hooks" "$HK_AD/scripts/cr"
+cp -R "$SCRIPT_DIR/lib" "$HK_AD/scripts/hooks/lib"
+cp "$SCRIPT_DIR/block-unresolved-cr-merge.sh" "$HK_AD/scripts/hooks/"
+cp -R "$SCRIPT_DIR/../lib" "$HK_AD/scripts/lib"
+cp_crgate_deps "$HK_AD/scripts/lib"
+rm -f "$HK_AD/scripts/lib/interaction-call.sh"
+git -C "$HK_AD" init -q
+git -C "$HK_AD" remote add origin https://github.com/o/r.git
+HOOK="$HK_AD/scripts/hooks/block-unresolved-cr-merge.sh"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-denies-on-a-harness-anchor 2 Bash "$HKPIN"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "merge-on-green.sh"
+hk_err_has HK4-library-unreadable-denies-on-a-harness-anchor "library cannot be loaded"
+git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-when-the-pr-repo-differs-from-the-anchor-origin 0 Bash "$HKPIN"
+git -C "$HK" remote set-url origin https://github.com/o/r.git
+mv "$HK/scripts/handover/chief-kit/go.sh" "$HK/scripts/handover/chief-kit/go.sh.off"
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK4-library-unreadable-allows-on-a-non-harness-anchor 0 Bash "$HKPIN"
+mv "$HK/scripts/handover/chief-kit/go.sh.off" "$HK/scripts/handover/chief-kit/go.sh"
+GH_STUB_MODE=clean t HK4-adopted-anchor-without-the-library-and-go-allows 0 Bash "$HKPIN"
+HOOK="$MAIN_HOOK"
+
+hk_phase enforce
+HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-enforce-unreadable-base-denies 2 Bash "$HKPIN"
+hk_err_has HK5-enforce-unreadable-base-denies "merge-on-green.sh"
+hk_phase shadow
+HIMMEL_REPO="$HK" GH_STUB_BASE="" GH_STUB_MODE=clean t HK5-shadow-unreadable-base-notes-and-allows 0 Bash "$HKPIN"
+hk_err_has HK5-shadow-unreadable-base-notes-and-allows "shadow"
+
+hk_phase bogus
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-a-yes-target-denies 2 Bash "$HKPIN"
+hk_err_has HK7-malformed-phase-with-a-yes-target-denies "merge-on-green.sh"
+git -C "$HK" remote set-url origin https://github.com/h/elsewhere.git
+HIMMEL_REPO="$HK" GH_STUB_MODE=clean t HK7-malformed-phase-with-another-repo-allows 0 Bash "$HKPIN"
+git -C "$HK" remote set-url origin https://github.com/o/r.git
+hk_phase enforce
+if [ ! -s "$HKLOG" ]; then pass=$((pass+1)); echo "ok   HK6-the-helper-is-never-run"; else fail=$((fail+1)); echo "FAIL HK6-the-helper-was-run: $(cat "$HKLOG")"; fi
+
+hk8_out=$(HIMMEL_HOOK_INTEGRITY_DIR="$TMP/hk8-pins" node -e '
+const fs = require("fs"), path = require("path");
+fs.mkdirSync(process.argv[2]);
+const [root, copy] = process.argv.slice(1, 3).map((p) => fs.realpathSync(p));
+const integrity = require(path.join(root, "scripts/hooks/hook-integrity.js"));
+const hook = "scripts/hooks/block-unresolved-cr-merge.sh", pins = {}, queue = [hook];
+while (queue.length) {
+  const rel = queue.shift(), from = path.join(root, rel), to = path.join(copy, rel);
+  if (pins[rel]) continue;
+  pins[rel] = integrity.gitBlobSha1(fs.readFileSync(from));
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  for (const lib of integrity.sourcedClosure(from, root).libs) queue.push(path.relative(root, lib));
+}
+fs.mkdirSync(process.env.HIMMEL_HOOK_INTEGRITY_DIR);
+fs.writeFileSync(integrity.integrityRecordPath("hk8"), JSON.stringify({ pins }));
+process.env.CLAUDE_PROJECT_DIR = copy;
+const verdict = () => { const v = integrity.verifyProjectHookIntegrity(path.join(copy, hook), "hk8"); return v.ok ? "ok" : "refused " + v.relPath; };
+const before = verdict();
+const planted = path.join(copy, "scripts/lib/interaction-call.sh");
+fs.writeFileSync(planted, fs.readFileSync(planted, "utf8") + "planted=1\n");
+console.log(before + ", then " + verdict());
+' "$SCRIPT_DIR/../.." "$TMP/hk8-copy" 2>&1)
+if [ "$hk8_out" = "ok, then refused scripts/lib/interaction-call.sh" ]; then
+    pass=$((pass+1)); echo "ok   HK8-a-planted-change-to-the-interaction-library-is-refused"
+else
+    fail=$((fail+1)); echo "FAIL HK8-a-planted-change-to-the-interaction-library-is-refused: $hk8_out"
+fi
+}
+
 g_bitbucket() {
 if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     if CR_MERGE_GATE_OK=1 ARMAUTOMERGE=1 HIMMEL_1495_SELF=1 bash "$SCRIPT_DIR/test-block-unresolved-cr-merge.sh" >"$TMP/armed.log" 2>&1; then
@@ -1507,6 +1645,7 @@ lane detector plain_command &
 lane red_control missing_lib bitbucket &
 lane review_state agy &
 lane worker_go no_timeout &
+lane interaction &
 lane trust_path &
 lane trust_read harness &
 wait
