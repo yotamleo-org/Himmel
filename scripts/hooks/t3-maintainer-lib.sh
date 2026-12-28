@@ -536,7 +536,7 @@ t3m_answer() {
 
 # shellcheck disable=SC2016 # a Python program, not shell
 _t3m_linked_py='
-import os, re, select, signal, subprocess, sys, threading, time
+import os, re, select, signal, subprocess, sys, tempfile, time
 ssh, name, lib, env = sys.argv[1:5]
 end = time.monotonic() + 3
 options = ("BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes",
@@ -545,19 +545,14 @@ remote = "/bin/sh -c \x27IFS= read -r id && exec /bin/bash --noprofile --norc -s
 command = [ssh] + [word for option in options for word in ("-o", option)] + [name, remote]
 with open(lib, "rb") as fh:
     text = fh.read() + b"\nunset T3M_DB\nt3m_answer \"$1\" </dev/null\n"
-def feed(pipe, data):
-    try:
-        while data:
-            data = data[pipe.write(data):]
-        pipe.close()
-    except OSError:
-        pass
 def stop(p):
     os.killpg(p.pid, signal.SIGKILL)
     p.wait()
 for thread in sys.argv[5:]:
-    p = subprocess.Popen(command, bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
-    threading.Thread(target=feed, args=(p.stdin, thread.encode() + b"\n" + text), daemon=True).start()
+    with tempfile.TemporaryFile() as script:
+        script.write(thread.encode() + b"\n" + text)
+        script.seek(0)
+        p = subprocess.Popen(command, bufsize=0, stdin=script, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     out, chunk = b"", b"-"
     while chunk and len(out) <= 4096:
         if not select.select([p.stdout], [], [], max(0, end - time.monotonic()))[0]:
