@@ -43,9 +43,10 @@ step() {
 
 echo "1. only a cleanup is owed"
 out="$(step owed)"
-printf '%s\n' "$out"
+printf '%s\n' "${out//"$co"/<checkout>}"
 case "$out" in *"env_migration  up-to-date"*) ;; *) fail "an owed cleanup did not read up-to-date" ;; esac
 case "$out" in *"backup cleanup owed: 2 file(s)"*) ;; *) fail "the cleanup line is missing" ;; esac
+case "$out" in *"bash $co/scripts/setup/migrate-env.sh -y"*) ;; *) fail "the command does not name the checkout in full" ;; esac
 case "$out" in *"WARN config backup"*) fail "the warning list was printed" ;; esac
 
 echo "2. an owned key still has to move"
