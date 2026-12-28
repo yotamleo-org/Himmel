@@ -16,6 +16,7 @@ if ! command -v python3 >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; the
 fi
 W="$(mktemp -d "${TMPDIR:-/tmp}/chain-graph-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
+export HIMMEL_QUOTA_DIR="$W/quota"
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }

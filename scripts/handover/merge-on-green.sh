@@ -1148,7 +1148,24 @@ CR_STATE=${CR_STATE:-unknown}
 
 CI_DEADLINE_ROUNDS=3
 ci_round=0
-while :; do
+ci_rc=7
+if [ "${MERGE_ON_GREEN_CI_LOOK:-1}" != 0 ]; then
+    ci_rc=0
+    look_start=$SECONDS
+    look_settle=${CHECK_CI_SETTLE:-5}
+    case "$look_settle" in
+        *[!0-9]*) ;;
+        *) look_settle=$((10#$look_settle + 10)); [ "$look_settle" -ge 15 ] || look_settle=15 ;;
+    esac
+    CHECK_CI_DISTINCT_DEADLINE=1 MERGE_WATCH_POST_GO=1 \
+        bash "$CHECK_CI" ${selector:+"$selector"} --no-wait --settle "$look_settle" || ci_rc=$?
+    echo "merge-on-green: the one check-ci look took $((SECONDS - look_start))s (exit $ci_rc)" >&2
+    case "$ci_rc" in
+        6|64) ci_rc=7 ;;
+        2) [ "$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"')" != "OPEN $sha" ] || ci_rc=7 ;;
+    esac
+fi
+while [ "$ci_rc" -eq 7 ]; do
     ci_round=$((ci_round + 1))
     ci_rc=0
     if [ -n "$selector" ]; then
@@ -1346,6 +1363,19 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     go_trust="$go_reason"
+    if [ -n "$go_trust" ]; then
+        carry_repo=""
+        [ -z "$pr_repo_root" ] || _go_in_harness "$pr_repo_root" "$himmel_repo" || carry_repo="$nwo"
+        carry_base=""
+        if [ -e "$go_root/$nogo_scope/verdicts/$go_trust/delta-noop-$sha.md" ]; then
+            carry_base=$("$GH_READ_BIN" pr view "$pr_num" --repo "$nwo" --json baseRefOid --jq '.baseRefOid' 2>/dev/null) || carry_base=""  # swallow-ok: an unread base is refused by go_carry_gate
+        fi
+        if ! carry_why=$(go_carry_gate "$go_root" "$nogo_scope" "$go_trust" "$pr_num" "$sha" "$nogo_git" "$himmel_repo" "$carry_repo" "$carry_base"); then
+            echo "merge-on-green: PR #$pr_num at $sha: the GO rests on a carry record that does not hold: $carry_why — ask your chief for a judge at this head and a fresh GO." >&2
+            audit "REFUSED reason=policy-refused phase=chief-go-carry repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
+            exit 17
+        fi
+    fi
     if ! GO_CONTRACT=$(go_gate_contract "$pr_num" "$sha" "$go_root" "$nwo"); then
         echo "merge-on-green: PR #$pr_num at $sha: the GO file ($go_file) contract cannot be verified — the chief re-runs go.sh $pr_num $sha." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-contract repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
@@ -2964,6 +2994,30 @@ _merge_pre_row() {
         "${@:4}" ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
 }
 
+_done_check() {
+    local script="$himmel_repo/scripts/handover/done-check.sh" log="${HOME:-}/.himmel/state/done-check.out" check=()
+    [ "$nwo" = "$HIMMEL_PUBLIC_ORIGIN_NWO" ] || return 0
+    if [ -n "${MOG_DONE_CHECK:-}" ]; then
+        check=("$MOG_DONE_CHECK")
+    elif [ -f "$script" ]; then
+        check=(bash "$script")
+    else
+        echo "merge-on-green: check not done: the done check of $1 PR #$2 could not be started" >&2
+        return 0
+    fi
+    mkdir -p "${log%/*}" 2>/dev/null || true  # swallow-ok: the redirect below reports an unusable log dir
+    if command -v setsid >/dev/null 2>&1; then
+        local scope=()
+        if timeout 5 systemd-run --user --scope --quiet --collect true >/dev/null 2>&1 </dev/null; then
+            scope=(systemd-run --user --scope --quiet --collect --slice=app.slice --)
+        fi
+        setsid ${scope[@]+"${scope[@]}"} "${check[@]}" "$1" "$2" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+    else
+        "${check[@]}" "$1" "$2" >>"$log" 2>&1 </dev/null 7>&- 8>&- &
+    fi
+    return 0
+}
+
 jira_auto_transition_on_merge() {
     local result stage="" first repo remaining_text
     repo=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
@@ -2999,6 +3053,7 @@ jira_auto_transition_on_merge() {
             ${MERGE_ROW_REMAINDER:+remainder="$MERGE_ROW_REMAINDER"} ${MERGE_ROW_OWED:+owed="$MERGE_ROW_OWED" owed_due="$MERGE_ROW_OWED_DUE"}
     fi
     exec 8>&-
+    [ "$result" != moved ] || _done_check "$_MERGE_KEY" "$2"
     if [ "${MERGE_ROW_CONTRACT:-}" = no ] && [ -n "${partial_key:-}" ] && [ -n "${partial_body:-}" ]; then
         _merge_owe_spool "$partial_key" "$2" "$1"
     fi
