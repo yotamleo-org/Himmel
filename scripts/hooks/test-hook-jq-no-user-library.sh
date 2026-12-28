@@ -149,7 +149,7 @@ scripts/hooks/guard-t3-route.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-t3-thread-tools.sh	session-start	-	-
 scripts/hooks/guard-worker-cache-ttl.sh	static:needs-live-state	-	-
 scripts/hooks/guard-worker-context-handoff.sh	static:needs-live-state	-	-
-scripts/hooks/guard-worker-milestone-message.sh	static:needs-live-state	-	-
+scripts/hooks/guard-worker-milestone-message.sh	pending	-	-
 scripts/hooks/guard-worker-wakeup.sh	static:needs-live-state	-	-
 scripts/hooks/inject-initiative.sh	static:needs-live-state	-	-
 scripts/hooks/inject-search-tools-note.sh	post-bash-shape	shape	-
