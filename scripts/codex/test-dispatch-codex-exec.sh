@@ -1909,7 +1909,7 @@ const CODE = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
 const nap = ms => new Promise(done => setTimeout(done, ms));
 const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
 const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
-const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch (e) { if (e.code === "ENOENT") return 0; throw e; } };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const send = (row, signal) => { try { process.kill(row.child.pid, signal); } catch {} };
 const rows = [];
@@ -2019,7 +2019,7 @@ const nap = ms => new Promise(done => setTimeout(done, ms));
 const until = async (check, ms) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await nap(10); return check(); };
 const read = file => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch { return 0; } };
+const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).length; } catch (e) { if (e.code === "ENOENT") return 0; throw e; } };
 (async () => {
   for (const [moment, codex, hold] of [["before", "codex", "before.sh"], ["early", "codex", "early.sh"], ["late", "codex-ends", "late.sh"], ["twice", "codex", "twice.sh"]]) {
     for (const signal of Object.keys(CODE)) {
@@ -2044,12 +2044,14 @@ const entries = dir => { try { return fs.readdirSync(dir).filter(name => name.en
       if (!await until(() => rc !== undefined, 30000)) bad.push("launcher still running");
       const pid = Number(read(path.join(dir, "pid")));
       if (moment === "before" && pid) bad.push("codex started");
+      if (moment !== "before" && (!Number.isSafeInteger(pid) || pid <= 1)) bad.push("no valid codex pid");
       if (moment === "late" && !fs.existsSync(path.join(dir, "reaped"))) bad.push("cleanup interrupted");
-      if (pid && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
+      if (pid > 1 && alive(pid)) { bad.push("codex alive"); process.kill(pid, "SIGKILL"); }
       try { process.kill(-child.pid, "SIGKILL"); } catch {}
       if (entries(jobs)) bad.push("live job entry");
       if (moment === "twice" && !entries(path.join(jobs, "failed"))) bad.push("no failed job entry");
-      if (!read(path.join(dir, "ledger")).includes('"ev":"end"')) bad.push("no end row");
+      const end = read(path.join(dir, "ledger")).trim().split("\n").map(JSON.parse).filter(row => row.ev === "end");
+      if (end.length !== 1 || end[0].exit_code !== CODE[signal] || end[0].outcome !== "error") bad.push("wrong end row");
       if (rc !== CODE[signal]) bad.push(`exit ${rc}`);
       console.log(`${moment} ${signal}|${bad.join(", ") || "ok"}`);
     }

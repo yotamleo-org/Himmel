@@ -64,12 +64,15 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
     fs.writeFileSync(path.join(dir, "sent"), "");
     const stopped = await until(() => rc !== undefined, 8000);
     const pid = Number(read(path.join(dir, "pid")));
-    const running = pid > 0 && alive(pid);
+    const started = Number.isSafeInteger(pid) && pid > 1;
+    const running = started && alive(pid);
     if (running) process.kill(pid, "SIGKILL");
     try { process.kill(-child.pid, "SIGKILL"); } catch {}
     const open = fs.readdirSync(jobs).filter(name => name.endsWith(".json")).length;
     console.log(`Stopped at the ${moment} moment: held ${held ? "yes" : "no"}, exit ${rc}, Codex stub ${running ? "running" : "ended"}, jobs open ${open}`);
-    if (!held || !sent || !stopped || rc !== 143 || running || open || (moment === "late" && !fs.existsSync(path.join(dir, "reaped")))) failed++;
+    const end = read(path.join(dir, "ledger")).trim().split("\n").filter(Boolean).map(JSON.parse).filter(row => row.ev === "end");
+    if (!held || !sent || !stopped || rc !== 143 || !started || running || open || end.length !== 1 || end[0].exit_code !== rc ||
+        (moment === "late" && !fs.existsSync(path.join(dir, "reaped")))) failed++;
   }
   console.log(failed ? `EVIDENCE-CLAIM fails: ${failed} of 2 stopped lanes did not end cleanly` : "EVIDENCE-CLAIM holds");
   process.exit(failed ? 1 : 0);
