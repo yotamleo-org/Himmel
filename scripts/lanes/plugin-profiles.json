@@ -702,8 +702,7 @@
       "drop": ["lean-skills@himmel"],
       "mcpServers": [],
       "contextBudget": 35000,
-      "contextMode": "standard",
-      "autocompact": 200000
+      "contextMode": "standard"
     },
     "readiness": {
       "purpose": "Restricted readiness probe",
