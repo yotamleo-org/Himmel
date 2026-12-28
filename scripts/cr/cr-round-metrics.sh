@@ -1,31 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/cr-round-metrics.sh — review-round and repeat-finding baseline
-# Usage: cr-round-metrics.sh [--days N | --since ISO] [--now ISO-8601] [--known <known-findings.json>]
-#                            [--groups <file of branch<TAB>group>] [--split-at ISO,ISO] [--per-branch]
-#                            [--critic-split [--launches <launches.jsonl>]] [--slices F] [--results F]
-#                            [--escapes-prs F [--escapes-mirror D]] [--coderabbit-bundle F [--pr-files F]]
-#        cr-round-metrics.sh --check-slices [--pr-title T] [--slices F]
-# Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl),
-# read-only and repeatable. Prints one JSON line, then one `cr-round-metrics:` summary line.
-#
-# Same ledger semantics as cr-scores.sh: a finding row's verdict is empty until a later
-# `amend` record sets it, so verdicts are amend-merged keyed on (target_head, finding_id,
-# artifact, perspective). A "PR" is a ledger branch; its rounds are the highest `round`
-# stamped on its finding rows (distinct heads when no row carries a round). The review
-# cap is three rounds (review-round.sh), so a cap hit is a branch that reached a fourth round or later.
-# A finding is a REPEAT when its class already appeared on an earlier branch (by first
-# finding ts, history before the window counts); a class repeating inside one branch is
-# the fix-and-re-review loop and is not counted.
-#
-# --critic-split compares branches where the Claude critic ran (a ledger `attempt` row for
-# model claude with status ok) against the rest, and joins the critic's per-call cost from
-# api-lane launches.jsonl rows of kind critic. A launch row with branch and head joins the
-# attempt of that branch and head by key; a row without them (older rows) joins only when
-# the timestamps (both written at call end) are within 60s; a branch with no joined launch reports cost unjoined, never a zero. Default launches
-# file: the api-lane state dir's launches file under ~/.himmel (absent = cost unjoined; an
-# explicit --launches must load). A reader only: claude-api.sh and the release judge (liveJudge in
-# scripts/jira/src/commands/release.ts, kind judge rows) write that ledger.
-#
+# cr-round-metrics.sh: review-round and repeat-finding baseline from the critic ledger.
 set -uo pipefail
 # git-env-ok: the only git call is `rev-parse --git-common-dir` to locate the ledger; a caller's GIT_DIR is the intended repo
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
@@ -76,6 +50,36 @@ while [ $# -gt 0 ]; do
     --pr-files) need $# --pr-files; PR_FILES="$2"; shift 2;;
     --core-paths) need $# --core-paths; CORE_PATHS="$2"; shift 2;;
     --trust-paths) need $# --trust-paths; TRUST_PATHS="$2"; shift 2;;
+    -h|--help)
+cat <<'EOF'
+Usage: cr-round-metrics.sh [--days N | --since ISO] [--now ISO-8601] [--known <known-findings.json>]
+                           [--groups <file of branch<TAB>group>] [--split-at ISO,ISO] [--per-branch]
+                           [--critic-split [--launches <launches.jsonl>]] [--slices F] [--results F]
+                           [--escapes-prs F [--escapes-mirror D]] [--coderabbit-bundle F [--pr-files F]]
+                           [--core-paths F] [--trust-paths F]
+       cr-round-metrics.sh --check-slices [--pr-title T] [--slices F]
+Reads CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl),
+read-only and repeatable. Prints one JSON line, then one `cr-round-metrics:` summary line.
+
+Same ledger semantics as cr-scores.sh: a finding row's verdict is empty until a later
+`amend` record sets it, so verdicts are amend-merged keyed on (target_head, finding_id,
+artifact, perspective). A "PR" is a ledger branch; its rounds are the highest `round`
+stamped on its finding rows (distinct heads when no row carries a round). The review
+cap is three rounds (review-round.sh), so a cap hit is a branch that reached a fourth round or later.
+A finding is a REPEAT when its class already appeared on an earlier branch (by first
+finding ts, history before the window counts); a class repeating inside one branch is
+the fix-and-re-review loop and is not counted.
+
+--critic-split compares branches where the Claude critic ran (a ledger `attempt` row for
+model claude with status ok) against the rest, and joins the critic's per-call cost from
+api-lane launches.jsonl rows of kind critic. A launch row with branch and head joins the
+attempt of that branch and head by key; a row without them (older rows) joins only when
+the timestamps (both written at call end) are within 60s; a branch with no joined launch reports cost unjoined, never a zero. Default launches
+file: the api-lane state dir's launches file under ~/.himmel (absent = cost unjoined; an
+explicit --launches must load). A reader only: the api lane and the release judge (liveJudge in
+scripts/jira/src/commands/release.ts, kind judge rows) write that ledger.
+EOF
+      exit 0 ;;
     *) echo "cr-round-metrics.sh: unknown option $1">&2; exit 2;;
   esac
 done

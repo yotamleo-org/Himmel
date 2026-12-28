@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
+# test-anchor-handoff.sh: suite for anchor-handoff.sh.
 # selector: tree-scan
-# Tests for scripts/cr/anchor-handoff.sh: a gate writer entered
-# by a RELATIVE path from a non-anchor tree runs the anchor's copy; an
-# absolute entry runs the local copy; the relative door fails closed.
-# T1-T10, T9b, T9c exercise scripts/cr/*.sh (depth 2 under the repo root).
-# T11-T13 exercise a depth-3 entry (scripts/handover/chief-kit/*.sh)
-# to prove the git-rev-parse-based root resolution is depth-agnostic.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -1,31 +1,23 @@
 #!/usr/bin/env bash
-# sessions-reindex.sh - connect auto-captured session notes into the vault graph.
-#
-# The end-session-wiki hook files a note per Claude session under
-# <vault>/sessions/YYYY/MM/ but does NOT maintain an index, so each note is an
-# orphan (no inbound links) and its `[[<repo>]]` preamble link dangles until a
-# hub note exists. This script (lean-invoke; run on demand or on the
-# pipeline-cadence) fixes both, idempotently:
-#
-#   1. Regenerates <vault>/sessions/_index.md linking every session note,
-#      grouped by month (gives each note an inbound link -> not an orphan).
-#   2. Ensures a hub note <vault>/sessions/<repo>.md exists for each distinct
-#      `repo:` value (resolves the `[[<repo>]]` links). Existing hubs are left
-#      untouched - only missing ones are created, and never when a note of that
-#      basename already resolves elsewhere in the vault.
-#
-# A "session note" is any *.md under sessions/ with `type: session` in
-# frontmatter; index/hub notes (type: backfill-index / repo-hub, or any
-# basename starting with "_") are skipped.
-#
-# Usage: sessions-reindex.sh [--vault <path>]   (default: ~/Documents/luna)
+# sessions-reindex.sh: index the vault session notes and create missing repo hub notes (--help).
 set -uo pipefail
 
 VAULT="${HOME}/Documents/luna"
 while [ $# -gt 0 ]; do
     case "$1" in
         --vault) VAULT="$2"; shift 2 ;;
-        -h|--help) sed -n '2,/^set /p' "$0" | sed '$d'; exit 0 ;;
+        -h|--help)
+            cat <<'EOF'
+sessions-reindex.sh: connect auto-captured session notes into the vault graph.
+Regenerates <vault>/sessions/_index.md, grouped by month, and creates each missing
+<vault>/sessions/<repo>.md hub note, unless a note of that name already exists
+elsewhere in the vault. Existing notes are left untouched. Idempotent.
+A session note is a *.md under sessions/ with `type: session` in its frontmatter;
+names starting with "_" are skipped.
+
+Usage: sessions-reindex.sh [--vault <path>]   (default: ~/Documents/luna)
+EOF
+            exit 0 ;;
         *) echo "unknown arg: $1" >&2; exit 2 ;;
     esac
 done

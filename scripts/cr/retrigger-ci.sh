@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Closing and reopening fires a pull_request `reopened` event, which ci.yml runs on.
-#
-# Usage: retrigger-ci.sh <pr-number>
-# Exit:  0 re-triggered, or the head already has a run; 1 close/reopen failed; 2 cannot evaluate; 64 usage
+# retrigger-ci.sh: closes and reopens a PR so ci.yml runs on a head that has no run.
 set -uo pipefail
 
 case "${1:-}" in
+    -h|--help)
+cat <<'EOF'
+Usage: retrigger-ci.sh <pr-number>
+Exit:  0 re-triggered, or the head already has a run; 1 close/reopen failed; 2 cannot evaluate; 64 usage
+
+Closing and reopening fires a pull_request `reopened` event, which ci.yml runs on.
+EOF
+      exit 0 ;;
     ''|*[!0-9]*) echo "usage: retrigger-ci.sh <pr-number>" >&2; exit 64 ;;
 esac
 pr=$1

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016  # single-quoted `$…` is deliberate throughout: these
-# printf lines EMIT shell source into the GH_CMD stub files, so the expansions
-# must survive verbatim and be evaluated when the stub runs, not when it is written.
-# test-orphan-branches.sh — self-contained tests for orphan_branch_scan.
+# shellcheck disable=SC2016
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

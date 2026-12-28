@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for check-marketplace-source-hermetic.sh. Drives the guard with
-# fixture settings-template.json files via its env-override seam.
-#
+# Smoke test for check-marketplace-source-hermetic.sh.
 # Platform guard: pure jq + POSIX shell, bash 3.2+.
 set -euo pipefail
 HERE="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

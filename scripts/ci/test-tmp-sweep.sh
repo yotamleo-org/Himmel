@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# Suite for scripts/ci/tmp-sweep.sh.
-#
-# Pins OUR contract only — the age guard, the prefix allow-list, dry-run vs
-# apply, symlink safety, and the temp-path guard. It does not re-prove find(1).
-#
-# The fixture root sits UNDER the real temp dir so its own path satisfies the
-# "looks like a temp dir" guard; the one case that must NOT satisfy that guard
-# builds its fixture outside it.
-#
-# Usage: bash scripts/ci/test-tmp-sweep.sh
-#
-# Exit codes:
-#   0 — all cases passed
-#   1 — at least one case failed
+# test-tmp-sweep.sh: suite for tmp-sweep.sh.
 set -uo pipefail
 
 SWEEP="$(cd "$(dirname "$0")" && pwd)/tmp-sweep.sh"

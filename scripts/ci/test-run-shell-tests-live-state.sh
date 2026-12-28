@@ -1,42 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # fixture suite bodies are single-quoted on purpose: their $vars must stay literal
-# scripts/ci/test-run-shell-tests-live-state.sh — the runner keeps a suite off
-# the operator's live state and fails a suite that writes into it.
-#
-#   L1. Live-state env (HIMMEL_CONSOLE_*, HIMMEL_INBOX*, HANDOVER_DIR,
-#       CLAUDE_CONFIG_DIR, CODEX_HOME) the caller has points at the runner's
-#       sentinels; a write
-#       into one fails that suite and names the variable, and the caller's own
-#       paths are never reached.
-#   L2. A crontab/at/atq/atrm call reaches the runner's recording shim, never
-#       the next one on PATH, and fails the suite with the call named.
-#   L3. A process the suite leaves running in its group fails the suite and is
-#       terminated.
-#   L4. A dirty sentinel is reset, so the next suite is not blamed; a suite
-#       that points the variable at its own file is not flagged.
-#   L5. Sentinels or scheduler shims that cannot be set up abort the run
-#       before any suite.
-#   L6. A suite that removes the scheduler shims fails, and the next suite
-#       meets recreated shims.
-#   L7. Sentinels that cannot be reset after a suite abort the run, naming
-#       that suite, before a later suite runs.
-#   L8. Under the default hard-fail list a listed suite still fails on a leak,
-#       and any other suite gets a [LIVE-STATE] WARN and passes. L1-L7 run
-#       with every suite hard (SUITE_LIVE_HARD='*').
-#   L9. An unlisted suite's scheduler call is recorded and then reaches the
-#       next scheduler on PATH; a hard-fail suite's call is refused.
-#  L10. A dir sentinel replaces only a value the caller has: with none the
-#       var stays unset and a suite's HOME fixture is read; with one the
-#       suite sees the sentinel, never the caller's value.
-#  L11. A shim forwards only for the runner that installed it: a nested
-#       runner's unlisted suite under a hard outer suite reaches no scheduler,
-#       and the two shims never exec each other in a loop.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-live-state.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-live-state.sh: run-shell-tests.sh keeps suites off the operator's live state.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

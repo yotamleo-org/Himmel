@@ -1,80 +1,5 @@
 #!/usr/bin/env bash
-# merge-public-on-green.sh — sanctioned auto-merge chokepoint for the PUBLIC
-# repo, invoked ONLY by the Telegram bridge's SHA-bound /mergepub command.
-#
-# Pairs with scripts/handover/merge-on-green.sh (the
-# PRIVATE chokepoint) but is a DELIBERATELY SEPARATE script: merge-on-green.sh's
-# private-only guard is a safety boundary, and a flag that inverts a safety
-# boundary is the failure mode this design explicitly avoids — no shared
-# "which repo class" switch. This script instead PINS to one public repo.
-#
-# Authorization model: the operator sends a typed,
-# non-forwarded `/mergepub <pr> <sha12>` from Telegram; the TRUSTED BRIDGE
-# (scripts/telegram/router.ts -> auto-action.ts -> auto-action.sh) — never a
-# Claude agent — parses it and invokes this script directly with the PR number
-# and the operator-approved head SHA. There is no separate opt-in env var (cf.
-# merge-on-green.sh's ARMAUTOMERGE): the authorization IS the bridge's own
-# TELEGRAM_AUTO_ACTIONS allow-list + operator-identity check, already enforced
-# before this script is ever invoked. No allow-rule for this script (or a
-# public `gh pr merge`) is added anywhere — no prefix rule
-# reaches it either, so an agent's run goes to the classifier, and gate 0 below
-# refuses it on sight.
-#
-# Usage: merge-public-on-green.sh <pr> <sha> [--dry-run]
-#   pr         PR number (required)
-#   sha        operator-approved head SHA, >=12 hex chars (required; the ready
-#              report emits it — copy-paste, so a long value costs nothing)
-#   --dry-run  run every gate, print the intended merge, then STOP (no merge)
-#
-# Exit codes:
-#   0   merged (or --dry-run passed every gate)
-#   1   bad usage (missing/malformed args)
-#   10  cannot resolve the PR's repo, or it is not the pinned public repo
-#   11  required tool missing (gh / git)
-#   12  PR is not OPEN (closed/merged/not found), incl. at the pre-merge
-#       re-verify — refused
-#   13  cannot resolve PR metadata (auth/network) — refused
-#   14  PR base is not the repo's default branch — initial gate OR the
-#       immediately-pre-merge re-verify (retarget-race lesson,
-#       ported verbatim: a base can be changed without moving the head, so
-#       `--match-head-commit` alone would not catch a mid-wait retarget)
-#   15  head SHA mismatch — the operator-supplied SHA does not prefix-match
-#       the PR's actual head (headRefOid), at the initial read OR the
-#       pre-merge re-verify — "head moved", never merge
-#   16  check-ci gate not green (CI red / unresolved threads / changes
-#       requested / body findings) — the ONLY pass is exit 0
-#   17  audit sink not writable, or the MERGING record could not be written
-#       — an unauditable merge must not proceed
-#   18  merge failed (gh error, incl. a --match-head-commit head-moved abort
-#       caught at the actual merge call, or an accepted merge that never
-#       confirmed MERGED)
-#   19  refused: invoked from inside a Claude Code session (CLAUDECODE set)
-#       — defense-in-depth; the bridge spawns this script's env WITHOUT that
-#       marker, so this can only fire on an agent-initiated call
-#
-# Environment:
-#   CR_PUBLIC_REPO             Pinned public repo, owner/name. Default
-#                               yotamleo-org/Himmel.
-#   MERGE_PUBLIC_ON_GREEN_LOG   Audit-log path override. Default:
-#                               "$(git rev-parse --git-dir)/merge-public-on-green.log".
-#
-# GATE INTEGRITY: `gh` and `check-ci.sh` are NOT environment-overridable — a
-# contaminated/inherited launching environment must not be able to swap the
-# merge gate or the SHA pin for a permissive stand-in (same rationale as
-# merge-on-green.sh). Tests run a COPY of the script tree with a stub `gh`
-# FIRST on PATH — never a caller-settable override.
-#
-# Accepted env seams (both require control of the BRIDGE's launching env, which
-# is already game-over — named here for honesty, per the gate review):
-#   * PATH itself resolves `gh` (line: `GH="gh"` + `command -v`). "gh is not
-#     overridable" holds only modulo PATH — auto-action.sh strips the bot token
-#     from the child env but inherits PATH; a hardened child PATH is a follow-up.
-#   * CR_PUBLIC_REPO redirects the WHOLE chokepoint to any repo the operator's
-#     credential can admin-merge; every gate then applies to THAT repo — so
-#     "pinned" means "pinned per the bridge's env", not "hardcoded".
-#     MERGE_PUBLIC_ON_GREEN_LOG
-#     can only VOID the audit (e.g. /dev/null) or append arbitrarily — it can
-#     never weaken a merge gate (unwritable -> exit 17).
+# merge-public-on-green.sh: SHA-bound merge of a PUBLIC repo PR, run only by the Telegram bridge (--help).
 set -uo pipefail
 
 if [ -n "${CLAUDECODE:-}" ]; then
@@ -94,7 +19,39 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help)
-            sed -n '2,/^set -uo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
+            cat <<'EOF'
+merge-public-on-green.sh: the sanctioned auto-merge for the PUBLIC repo, run only by
+the Telegram bridge's /mergepub command. It refuses inside a Claude Code session.
+
+Usage: merge-public-on-green.sh <pr> <sha> [--dry-run]
+  pr         PR number (required)
+  sha        operator-approved head SHA, >=12 hex chars (required)
+  --dry-run  run every gate, print the intended merge, then stop (no merge)
+
+Exit codes:
+  0   merged (or --dry-run passed every gate)
+  1   bad usage (missing/malformed args)
+  10  cannot resolve the PR's repo, or it is not the pinned public repo
+  11  required tool missing (gh / git)
+  12  PR is not OPEN (closed/merged/not found), incl. at the pre-merge re-verify
+  13  cannot resolve PR metadata (auth/network)
+  14  PR base is not the repo's default branch, at the first or pre-merge check
+  15  head SHA mismatch ("head moved"), at the first or pre-merge check
+  16  check-ci gate not green (only its exit 0 passes)
+  17  audit sink not writable, or the MERGING record could not be written
+  18  merge failed, or an accepted merge never confirmed MERGED
+  19  refused: invoked from inside a Claude Code session (CLAUDECODE set)
+
+GATE INTEGRITY: `gh` and `check-ci.sh` are not environment-overridable.
+`gh` still resolves from PATH.
+
+Environment:
+  CR_PUBLIC_REPO             pinned public repo, owner/name
+                             (default: the himmel public repo)
+  MERGE_PUBLIC_ON_GREEN_LOG  audit-log path (default:
+                             <git dir>/merge-public-on-green.log)
+EOF
+            printf '\nPinned repo for this run: %s\n' "$REPO"
             exit 0 ;;
         -*) echo "merge-public-on-green: unknown option: $1" >&2; exit 1 ;;
         *)

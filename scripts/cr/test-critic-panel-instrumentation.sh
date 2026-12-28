@@ -1,34 +1,5 @@
 #!/usr/bin/env bash
-# scripts/cr/test-critic-panel-instrumentation.sh -- instrumentation
-# + auto-carry.
-#
-# Two things this ticket adds on top of the existing panel/ledger mechanism
-# (extended, not duplicated — see ledger-append.sh's `attempt` kind and
-# critic-panel.sh's _queue_attempt):
-#
-#   1. INSTRUMENT: every invocation ATTEMPT (the primary try + each fallback
-#      candidate) gets its own `attempt` ledger row — model, status
-#      (ok|timeout|error), attempt number, MEASURED duration_secs. Unlike
-#      `avail` (one authoritative row per head+model), attempt rows are never
-#      deduped, so a retried member's full timing history survives for
-#      peak-window correlation, not just the final
-#      verdict.
-#   2. AUTO-CARRY: a critic that times out with no retry configured must not
-#      silently vanish from the merged review. The panel already proceeds on
-#      the surviving critics (>=1 responded -> exit 0, findings emitted) —
-#      what was missing is that the merged STDOUT itself (a PR comment, a gate
-#      log) carried no sign of the drop; only stderr's panel-availability
-#      lines did. This suite proves the merged output now surfaces an
-#      explicit "N of M critics did not respond" note + the unavailable
-#      critic's reason/duration, and that a CLEAN run (all responded) shows
-#      no such note.
-#
-# Stubs exit 124 directly to simulate a timeout outcome (rc=124/137 is all
-# process_member inspects) rather than actually hanging + waiting on a REAL
-# `timeout` kill — faster and avoids the documented Git-Bash
-# timeout-does-not-reap-grandchildren trap other suites here work around with
-# `exec sleep N`.
-# Bash 3.2-safe.
+# test-critic-panel-instrumentation.sh: suite for per-attempt ledger rows and the dropped-critic note.
 set -uo pipefail
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }

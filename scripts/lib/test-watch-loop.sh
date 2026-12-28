@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# scripts/lib/test-watch-loop.sh -- tests for scripts/lib/watch-loop.sh
-#
-# Usage: bash scripts/lib/test-watch-loop.sh
 set -uo pipefail
 
 LIB_DIR="$(cd "$(dirname "$0")" && pwd)"

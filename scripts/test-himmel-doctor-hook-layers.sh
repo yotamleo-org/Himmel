@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
+# test-himmel-doctor-hook-layers.sh: each guard hook runs once per call (doctor C81).
 # shellcheck disable=SC2015,SC2016  # A && B || C is the pass/fail idiom; the planted hooks.json keeps a literal ${CLAUDE_PLUGIN_ROOT}
-# test-himmel-doctor-hook-layers.sh — each guard hook runs once per call.
-#   1. doctor C81-hook-layers WARNs when one hook script is wired from two layers
-#      (user settings, project settings, an enabled plugin) and stays OK for a skip-aware
-#      user entry (guardrail-skip-in-himmel.js) or a skip-aware plugin entry.
-#   2. himmelctl still wires the trio at user scope when the user layer has no trio, even if
-#      the project layer wires it; the probe reads a self-skipping user entry as present.
-#   3. the himmel-guard plugin command exits 0 without running when the project layer wires
-#      block-destructive-commands, and still runs it otherwise.
-# Every fixture lives under a temp dir; the real HOME and settings are never read.
-# Run: bash scripts/test-himmel-doctor-hook-layers.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOC="$ROOT/scripts/himmel-doctor.sh"

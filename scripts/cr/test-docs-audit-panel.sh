@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for scripts/cr/docs-audit-panel.sh.
-#
-# Hermetic: builds a throwaway "toolroot" fixture (mirroring the real
-# scripts/cr, scripts/lib, scripts/guardrails layout so the SUT's
-# SCRIPT_DIR/HIMMEL_ROOT derivation resolves inside the fixture) plus a
-# throwaway git repo the SUT's own git commands run against. The real
-# critic-panel.sh is NEVER on disk under the fixture's HIMMEL_ROOT - a stub
-# takes its place, so the (paid, real-money) critic panel can never be
-# invoked no matter what the SUT does. PATH is stripped of rtk's install dir
-# for every SUT invocation, so the SUT's `command -v rtk` fails unless a row
-# puts the STUB rtk (below) on PATH on purpose: only T3f and T7d do, so the
-# real rtk is never run and can never write its own cache/log files outside
-# this fixture.
+# test-docs-audit-panel.sh: suite for docs-audit-panel.sh; the paid critic panel is stubbed.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUT_SRC="$DIR/docs-audit-panel.sh"

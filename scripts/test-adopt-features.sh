@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# test-adopt-features.sh — the native git-gate placement scenarios of the adopt.sh smoke tests.
-# The adopt.sh smoke tests live in several suites so
-# each stays well under the runner's per-suite time cap. Same fixture
-# (scripts/lib/adopt-test-fixture.sh): stubs `claude` on PATH, throwaway temp
-# dirs, a fake HOME.
-#
-# Covers the native git-gate placement scenarios: foreign, backed-up and symlinked
-# hooks, the hooksPath refusals and the worktree default. The chained-hook,
-# plugin-failure, provenance and wizard scenarios moved out so
-# no shard is bounded by this one suite.
+# test-adopt-features.sh: the native git-gate placement scenarios of the adopt.sh smoke tests.
 
 # shellcheck disable=SC2154 # the fixture, sourced below, assigns work/adopt/pchome and the rest
 set -euo pipefail

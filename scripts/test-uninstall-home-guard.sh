@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# The suite's own HOME-isolation preflight (the
-# real-home-under-$TMP check + the live-operator-marker check, run before the
-# hermetic PATH is built) must HARD-ABORT the suite when either check fails —
-# not just log a FAIL and fall through to the wet uninstall.sh rows below it.
-# A soft fail there is the exact hazard this ticket exists to close: the
-# suite's only independent protection would report a problem and then run
-# the wet removals anyway.
-#
-# Static inspection only (per the ticket's harness-safety note) — this never
-# invokes uninstall.sh and never runs a wet row.
+# Static check: the uninstall suite's HOME-isolation preflight must hard-abort, never fall through.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

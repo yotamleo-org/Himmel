@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # Platform guard: bash + jq only.
-# test-provenance-identity.sh -- tests for scripts/lib/provenance-identity.sh
-# the live-identity reader for register-kind units. A stub
-# `qmd` first on PATH stands in for the registrar; BUN_INSTALL points at a
-# directory with no qmd.js so qmd_cmd always falls back to it. Scratch HOME,
-# nothing real is read or written.
 set -u
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,9 +107,9 @@ check "job, 2+ matching lines -> UNREADABLE (never guess which one)" "$(prov_ide
 unset CRONTAB_STUB_MODE CRONTAB_STUB_TABLE
 rm -f "$td/bin/crontab"
 
-mkt_dir="$td/mkt-cfg/plugins"; mkdir -p "$mkt_dir"
-printf '{"weird":{"source":"just-a-string"}}\n' > "$mkt_dir/known_marketplaces.json"
 PROV_CFG_DIR="$td/mkt-cfg"
+mkt_dir="$PROV_CFG_DIR/plugins"; mkdir -p "$mkt_dir"
+printf '{"weird":{"source":"just-a-string"}}\n' > "$mkt_dir/known_marketplaces.json"
 check "marketplace, a non-object .source -> UNREADABLE, not a crash" \
     "$(prov_identity_live marketplace '{"unit":"weird"}')" "UNREADABLE"
 unset PROV_CFG_DIR

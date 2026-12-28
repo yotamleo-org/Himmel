@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-macos-cadence-workflow.sh -- pins the shape of
-# .github/workflows/macos-cadence.yml, the lower-frequency os:macos workflow.
-# Text assertions over the workflow with comments stripped (a comment cannot
-# satisfy a policy check). No network, no PyYAML.
+# test-macos-cadence-workflow.sh: pins the shape of macos-cadence.yml.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

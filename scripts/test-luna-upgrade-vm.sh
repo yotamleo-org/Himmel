@@ -1,51 +1,23 @@
 #!/usr/bin/env bash
-# test-luna-upgrade-vm.sh -- host-driven, CROSS-OS VM e2e for the luna-second-
-# brain upgrade roundtrip (Linux + Windows). Copies the shipped templates/luna-second-brain/ tree to a clean
-# Ubuntu OR Windows VM over ssh (key auth) and, on the VM:
-#   A. runs the shipped hermetic engine suite (scripts/test-upgrade.sh) against
-#      the REAL template -- proves the T1..Tn cases pass on the VM, not just the
-#      host.
-#   B. runs a REAL scaffold -> rollback -> upgrade ROUNDTRIP with the real
-#      template: scaffold a fresh vault, plant user content, diverge a
-#      template-owned file, roll the version stamp back, then
-#      --check / --dry-run / --yes and assert the engine refreshes owned files,
-#      preserves user content, stamps the new version, and is idempotent.
-#
-# This is the upgrade-path counterpart to test-install-symmetry-vm.sh: that
-# proves install/uninstall on a fresh VM; this proves the /luna-upgrade ENGINE
-# (templates/luna-second-brain/scripts/upgrade.sh, the deterministic core the
-# skill orchestrates) on a fresh VM. No claude / no LLM call -- deterministic.
-#
-# Cross-OS notes: the guest is detected via `echo %OS%`
-# (Windows_NT on cmd.exe, the Windows OpenSSH default shell; literal "%OS%" on a
-# POSIX guest). On Windows the engine runs under Git Bash; staging streams a
-# plain tar over ssh stdin and the remote body is fed via stdin with vars
-# PREPENDED (cmd.exe does not honor POSIX `VAR=x cmd` env-prefixes). The engine's
-# real deps are a WORKING python + git + sha256sum -- NOT node (never invoked).
-# On Windows `python3` is the Microsoft Store stub (on PATH but emits no stdout),
-# so a working python is resolved by probing stdout, not `command -v`. A
-# bootstrap-floor Linux VM lacking python3 gets a best-effort `sudo apt-get`
-# install.
-#
-# Usage:
-#   bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
-#   defaults: vm.mode's VM (scripts/lib/vm-mode.sh) -- localhost 2222
-#   $HOME/.ssh/id_ed25519 unless ~/.himmel/config.json sets vm.mode remote;
-#   vm.mode none exits 3 (SKIP) before any ssh
-#   Windows:  bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 <key>
-#
-# Exit codes: 0 = all assertions passed; 1 = an assertion failed; 3 = the VM was
-# unreachable (key auth), or vm.mode=none (SKIP) -- not a code failure, re-run when
-# the VM is provisioned.
-#
-# bash 3.2-safe (macOS ships 3.2): no mapfile, no associative arrays.
-#
-# No `set -e` (matches test-install-symmetry-vm.sh): the remote body is a
-# fails-counter test harness that must run ALL assertions, not bail on the first
-# — so it deliberately does not use -e either. The final `ssh` carries the remote
-# body's exit code, which is captured into `rc` and propagated via `exit "$rc"`,
-# so a remote failure still fails this script.
+# test-luna-upgrade-vm.sh: host-driven Linux/Windows VM test of the luna upgrade roundtrip (--help).
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+test-luna-upgrade-vm.sh: on a Linux or Windows VM, run the luna template's upgrade
+suite, then a real scaffold, rollback and upgrade roundtrip. No LLM call.
+
+Usage: bash scripts/test-luna-upgrade-vm.sh [user@host] [port] [identity]
+  defaults: the vm.mode VM (scripts/lib/vm-mode.sh): localhost 2222 and
+  $HOME/.ssh/id_ed25519, unless ~/.himmel/config.json sets vm.mode remote.
+  vm.mode none exits 3 (SKIP) before any ssh.
+  Windows: bash scripts/test-luna-upgrade-vm.sh <winuser>@localhost 2223 <key>
+
+Exit: 0 all assertions passed; 1 an assertion failed; 3 VM unreachable or skipped.
+EOF
+    exit 0 ;;
+esac
 
 # shellcheck source=lib/vm-mode.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib/vm-mode.sh"

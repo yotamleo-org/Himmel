@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-macos-cadence-matrix.sh -- a `suites` dispatch of
-# .github/workflows/macos-cadence.yml fans out as one job per suite (a plan job
-# splits the input, a `suite` matrix runs one --only-list call per job, each job
-# uploads its own failed-log artifact), the summary stays red when any of them
-# is red, and an empty input keeps the eight-shard `shell` path. Parses it via
-# scripts/lib/testlib-yaml-to-json.sh and RUNS the plan job's script. No network.
+# test-macos-cadence-matrix.sh: a macos-cadence.yml `suites` dispatch runs one job per suite.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

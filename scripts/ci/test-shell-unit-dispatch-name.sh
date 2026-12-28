@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-shell-unit-dispatch-name.sh -- regression suite for
-# A manual `workflow_dispatch` run of ci.yml must never produce a
-# check-run named like the PR's own required `shell-unit (ubuntu-latest)`
-# check. Before the fix, the `shell-unit` aggregating job had no `name:`
-# override, so GitHub derived the check-run name purely from the job id +
-# matrix value -- identical for every trigger event. A dispatch on a PR branch
-# posted that same-named check at the PR head (then failing on the macOS gate,
-# the normal state), shadowing the PR's own green pull_request-triggered run.
-# The all-OS dispatch input is gone, so a dispatch can no longer
-# reach the macOS gate at all; this suite keeps the name-collision guard, which
-# is independent of that. Pure text + evaluated-expression
-# assertions over the workflow file; no network.
-#
-# Usage: bash scripts/ci/test-shell-unit-dispatch-name.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-shell-unit-dispatch-name.sh: a dispatched run never posts the PR's required shell-unit check name.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

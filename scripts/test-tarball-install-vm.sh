@@ -1,29 +1,23 @@
 #!/usr/bin/env bash
-# test-tarball-install-vm.sh -- host-driven fresh-guest acceptance for the
-# checksummed release tarball. Builds the
-# tarball + a git bundle of THIS worktree's HEAD, ships them to a guest, and runs
-# scripts/release/tarball-vs-clone.sh there: install via the README's tarball
-# steps AND via a clone of the same commit, then assert the two END STATES
-# CONVERGE (ADR Q3) -- not merely that both installs exited 0.
-#
-# STATUS: RUN ON A GUEST, GREEN. At 0aacaa42 on a guest restored from
-# suite-ready-v4 this exits 0 -- "clone and tarball installs CONVERGED" (314 snapshot
-# lines identical after path normalization); the vm_guest_assert_clean false positive
-# that used to gate it is fixed. Its hermetic halves are tested
-# (scripts/release/test-tarball-vs-clone.sh: the convergence assertion against a
-# stub himmelctl, with a divergent RED control; this driver's fail-soft path).
-#
-# Guest needs: bash, git, node+npm, jq, python3, sha256sum, tar.
-#
-# Usage:
-#   bash scripts/test-tarball-install-vm.sh [user@host] [port] [identity]
-#   defaults: vm.mode's VM (scripts/lib/vm-mode.sh) -- localhost 2222
-#   $HOME/.ssh/id_ed25519 unless ~/.himmel/config.json sets vm.mode remote;
-#   vm.mode none exits 3 (SKIP) before any ssh
-#
-# Exit: 0 = converged | 1 = an assertion failed | 3 = the VM was unreachable,
-# or vm.mode=none (SKIP) (not a code failure -- re-run once the VM is up).
+# test-tarball-install-vm.sh: fresh-guest acceptance of the release tarball against a clone (--help).
 set -uo pipefail
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'EOF'
+test-tarball-install-vm.sh: ship this worktree's HEAD to a fresh guest, install from
+the release tarball and from a clone, and assert both end states converge.
+Guest needs: bash, git, node+npm, jq, python3, sha256sum, tar.
+
+Usage: bash scripts/test-tarball-install-vm.sh [user@host] [port] [identity]
+  defaults: the vm.mode VM (scripts/lib/vm-mode.sh): localhost 2222 and
+  $HOME/.ssh/id_ed25519, unless ~/.himmel/config.json sets vm.mode remote.
+  vm.mode none exits 3 (SKIP) before any ssh.
+
+Exit: 0 converged; 1 an assertion failed; 3 VM unreachable or skipped.
+EOF
+    exit 0 ;;
+esac
 
 # shellcheck source=lib/vm-mode.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib/vm-mode.sh"

@@ -1,45 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-run-shell-tests-parallel.sh — run-shell-tests.sh runs up to
-# SUITE_JOBS suites at once, and a suite on the parallel deny-list alone.
-#
-#   P1. Two isolated suites overlap in time under SUITE_JOBS=2.
-#   P2. A deny-listed suite starts only after every running suite finished,
-#       and nothing starts beside it.
-#   P3. A real shard's duration profile (copied from a CI log, scaled down)
-#       runs four suites at once under SUITE_JOBS=4.
-#   P4. With no SUITE_JOBS outside CI the runner stays serial.
-#   P5. A failing suite's rc, [FAIL] line and log tail survive a parallel run.
-#   P6. Under SUITE_STOP_ON_FAIL, a failure collected while draining the lanes
-#       for a deny-listed suite stops that suite from running.
-#   P7. A run budget that expires while the runner waits for a free lane keeps
-#       the waiting suite from starting.
-#   P8. The deny-list matches a suite however the scan root is spelled (a
-#       symlink to the suites' directory).
-#   P9. A runner terminated mid-run leaves no parallel suite running.
-#  P10. A lane that dies without a result stops the run with rc 2.
-#  P11. A hard-listed suite that writes a live-state sentinel in one lane
-#       fails with [LIVE-STATE]; the clean suite in the other lane passes.
-#  P12. An unreadable deny-list runs a parallel run one suite at a time.
-#  P13. With no SUITE_JOBS, GitHub Actions uses the CPU count (2 or 4)
-#       capped at 4, and a runner inside a suite (HIMMEL_TEST_FIXTURE=1)
-#       stays serial.
-#  P14. A deny-list whose last line has no final newline still keeps that
-#       entry's suite alone.
-#  P15. A TERM that reaches a lane before its first suite signals no
-#       process group id the lane inherited.
-#  P16. A lane result file without its completion marker reads as no result
-#       (rc 2), however much of it was written.
-#  P17. A lane worker killed with SIGKILL leaves no running suite or
-#       watchdog group and no per-suite temp root or attempt log.
-#  P18. The bash 3.2 polling fallback (SUITE_LANE_WAIT=poll) still reaps
-#       finished lanes and drains for a deny-listed suite.
-#
-# Each fixture suite records how many fixture suites were running when it
-# started, so overlap is read from the suites themselves, not from timing.
-#
-# Usage: bash scripts/ci/test-run-shell-tests-parallel.sh
-#
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# test-run-shell-tests-parallel.sh: run-shell-tests.sh runs SUITE_JOBS suites at once, deny-listed ones alone.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# scripts/ci/test-timing-daily.sh -- scripts/ci/timing-daily.sh runs the daily-tier suites,
-# reads CAP-ALERT lines and names the cap rows it would change.
-#
-# Platform guard: bash-only, like every suite in this family; Linux/macOS.
-# Usage: bash scripts/ci/test-timing-daily.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
 # shellcheck disable=SC2016 # fixtures are literal shell text
+# test-timing-daily.sh: suite for timing-daily.sh, the daily-tier timing run.
 set -uo pipefail
 
 # shellcheck source=run-shell-tests-fixture.sh

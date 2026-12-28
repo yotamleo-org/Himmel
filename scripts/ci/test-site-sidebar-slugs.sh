@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/test-site-sidebar-slugs.sh -- static suite for the docs site sidebar
-# Every `slug: '<x>'` (or double-quoted) in site/astro.config.mjs must resolve to a page the site
-# builds: an entry of site/allowlist.txt (slug derived as slugOf() in
-# site/src/plugins/remark-docs.mjs does) whose docs/ file exists, or the
-# generated `index`. A sidebar slug with no built page is a live 404 link.
-# Mutation controls prove the check fails on a fake slug and a missing doc; no network.
-#
-# Usage: bash scripts/ci/test-site-sidebar-slugs.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed.
+# test-site-sidebar-slugs.sh: every docs-site sidebar slug resolves to a built page.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
