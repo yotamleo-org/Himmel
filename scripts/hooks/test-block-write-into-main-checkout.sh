@@ -1153,7 +1153,7 @@ for c in 'tar --extrac -f /outside/x.tar' 'tar --ge -f /outside/x.tar' 'cpio --e
     'cpio -f --message --dir=/outside -id' 'tar -xf /outside/x.tar -s/a/O/' \
     'tar -xf /outside/x.tar m --dir=/outside' 'tar -xf /outside/x.tar -T /outside/l --dir=/outside' \
     'tar -xf /outside/x.tar --add-file=m --dir=/outside' 'tar -xf /outside/x.tar -K m --dir=/outside' \
-    'tar -xf /outside/x.tar --cd /outside'; do
+    'tar -xf /outside/x.tar --cd /outside' 'unzip --xl /outside/x.zip' 'unzip --el /outside/x.zip'; do
     _n14369=$((_n14369+1))
     check_both "14369 d$_n14369 $c from the primary denies" block "$(_j11798 "$c" "$FIX/primary")"
     check_both "14369 s$_n14369 $c from a folder outside any repo allows" allow "$(_j11798 "$c" "$FIX")"
