@@ -5,6 +5,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)" || exit 1
 command -v node >/dev/null 2>&1 || { echo "FAIL - node is missing"; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "FAIL - python3 is missing"; exit 1; }
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
@@ -20,7 +21,10 @@ from pathlib import Path
 try:
     import tomllib
 except ImportError:
-    import tomli as tomllib
+    try:
+        import tomli as tomllib
+    except ImportError:
+        sys.exit('Python 3.11+ or a system installation of tomli is required to read TOML')
 
 root = Path(sys.argv[1])
 plugin_set = 'scripts/codex/himmel-plugin-set.conf'
@@ -48,10 +52,11 @@ except (OSError, ValueError) as error:
     unreadable(plugin_set, error)
 
 lists = {'project': '.codex/hooks.json'}
+optional = {'handover', 'luna-correlate'}
 for name in sorted(plugins):
     folder = f'marketplace/plugins/{name}'
     rel = f'{folder}/hooks/hooks.json'
-    if name not in ('handover', 'luna-correlate') or (root / rel).exists():
+    if name not in optional or (root / rel).exists():
         lists[name] = rel
     manifest = f'{folder}/.claude-plugin/plugin.json'
     try:
@@ -72,25 +77,39 @@ for rel in ('.codex/config.toml', 'scripts/codex/codex-requirements.toml'):
 
 alone = set()
 try:
-    row = re.search(r'^[ \t]*((?:\*:[\w.-]+\.sh[ \t]*\|[ \t]*)*\*:[\w.-]+\.sh)[ \t]*\)[ \t]*;;', read(adapter), re.M)
+    row = re.search(r'^[ \t]*((?:\*:[\w.-]+\.sh\s*\|\s*)*\*:[\w.-]+\.sh)\s*\)\s*;;', read(adapter), re.M)
     if not row:
         raise ValueError('standalone checks not found')
     alone = {part.strip()[2:] for part in row[1].split('|')}
 except (OSError, ValueError) as error:
     unreadable(adapter, error)
 
-def shell_words(command):
+def inspect(command, rel):
     if not isinstance(command, str) or not command.strip():
         raise ValueError('missing command')
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(command, posix=True, punctuation_chars='();&|<>\n')
     lexer.whitespace_split = True
     lexer.commenters = ''
-    return list(lexer)
+    lexer.whitespace = ' \t\r'
+    words = []
+    for token in lexer:
+        if re.fullmatch(r'[;&|()\n]+', token):
+            inspect_words(words, rel)
+            words = []
+        else:
+            words.append(token)
+    inspect_words(words, rel)
 
-def inspect(command, rel):
-    words = shell_words(command)
-    if len(words) >= 3 and words[0].split('/')[-1] in ('sh', 'bash') and words[1] == '-c':
-        words.extend(shell_words(words[2]))
+def inspect_words(words, rel):
+    for pos, word in enumerate(words):
+        if word.split('/')[-1] in ('sh', 'bash', 'zsh', 'dash', 'ksh'):
+            for idx in range(pos + 1, len(words) - 1):
+                if not words[idx].startswith('-'):
+                    break
+                if re.fullmatch(r'-[a-zA-Z]*c[a-zA-Z]*', words[idx]):
+                    inspect(words[idx + 1], rel)
+                    words[idx + 1] = ''
+                    break
     if '--permission-request' in words and '--lifecycle' in words:
         problems.append(f'BOTH-FLAGS {rel}: incompatible event flags')
     for word in words:
@@ -110,6 +129,8 @@ for rel in lists.values():
             if not isinstance(blocks, list):
                 raise ValueError('expected a list of matchers')
             for block in blocks:
+                if not isinstance(block, dict) or not isinstance(block.get('matcher', ''), str):
+                    raise ValueError('expected a matcher string')
                 if not isinstance(block['hooks'], list):
                     raise ValueError('expected a list of hooks')
                 for hook in block['hooks']:
@@ -124,7 +145,8 @@ if problems:
     print(*problems, sep='\n')
     sys.exit(1)
 if len(sys.argv) > 2:
-    print(*lists, sep='\n')
+    for name in lists:
+        print(name, 'none' if name in optional else 'UNREADABLE')
 else:
     print(f'{len(lists)} lists, {count} entries')
 PY
@@ -171,9 +193,9 @@ only_problem_in_copy() {
 
 only_problem_in_copy none "an unchanged copy passes" ''
 python3 -I "$T/lists.py" "$ROOT" --names > "$T/names" || exit 1
-while IFS= read -r p; do
+while read -r p missing; do
   only_problem_in_copy PERMISSION-ENTRY "a permission request in the list of $p is refused" "add('$p', 'PermissionRequest', 'true')"
-  only_problem_in_copy UNREADABLE "a missing list of $p is refused" "fs.rmSync(at(list('$p')))"
+  only_problem_in_copy "$missing" "a missing list of $p gives $missing" "fs.rmSync(at(list('$p')))"
 done < "$T/names"
 only_problem_in_copy UNREADABLE "a list that is not JSON is refused" "fs.writeFileSync(at(list('himmel-ops')), '{')"
 only_problem_in_copy UNREADABLE "a list without a hooks object is refused" "fs.writeFileSync(at(list('himmel-ops')), '{}')"
@@ -183,10 +205,13 @@ only_problem_in_copy UNREADABLE "a hook list in the project's config.toml is ref
 only_problem_in_copy UNREADABLE "a quoted TOML table name is read" "fs.writeFileSync(at('.codex/config.toml'), '[[\"hooks\".PermissionRequest]]')"
 only_problem_in_copy none "a table name in a TOML string is text" "fs.writeFileSync(at('.codex/config.toml'), 'note = \"\"\"\\n[[hooks.PreToolUse]]\\n\"\"\"')"
 only_problem_in_copy UNREADABLE "a command entry needs a command" "add('project', 'PreToolUse', undefined)"
+only_problem_in_copy UNREADABLE "a matcher must be text" "change(list('project'), doc => { doc.hooks.PreToolUse = [{matcher:123,hooks:[]}]; })"
+only_problem_in_copy none "an optional plugin can supply a list" "const f = at(list('handover')); fs.mkdirSync(at('marketplace/plugins/handover/hooks'), {recursive:true}); fs.writeFileSync(f, JSON.stringify({hooks:{}}))"
 only_problem_in_copy none "unselected plugins are ignored" "const f = at('scripts/codex/himmel-plugin-set.conf'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\\blean-skills\\b/g, '')); fs.rmSync(at(list('lean-skills')), {force:true})"
 
 only_problem_in_copy none "spaces between case patterns are accepted" "const f = at('.codex/codex-hook-adapter.sh'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('.sh|*:', '.sh | *:'))"
 for name in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
+  only_problem_in_copy NOT-ALONE "$name in a login shell is read" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh $name+block-read-secrets.sh'\")"
   only_problem_in_copy NOT-ALONE "$name in a shell command is read" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --sandbox $name+block-read-secrets.sh'\")"
   only_problem_in_copy NOT-ALONE "$name in a quoted argument is read" "add('project', 'PreToolUse', 'run-hook.sh --sandbox \"$name\"+block-read-secrets.sh')"
   only_problem_in_copy none "$name alone in an entry passes" "add('project', 'PreToolUse', 'run-hook.sh --sandbox $name')"
@@ -196,6 +221,8 @@ done
 
 only_problem_in_copy none "--permission-request without --lifecycle passes" "add('project', 'PreToolUse', 'run-hook.sh --permission-request a.sh')"
 only_problem_in_copy BOTH-FLAGS "--permission-request with --lifecycle is refused" "add('project', 'PreToolUse', 'run-hook.sh --lifecycle --sandbox --permission-request a.sh')"
+only_problem_in_copy BOTH-FLAGS "a login shell receives the same check" "add('project', 'PreToolUse', \"bash -lc 'run-hook.sh --lifecycle --permission-request a.sh'\")"
+only_problem_in_copy none "separate commands have independent flags" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --lifecycle a.sh; run-hook.sh --permission-request b.sh'\")"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
