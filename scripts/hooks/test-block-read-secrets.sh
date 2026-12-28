@@ -1499,7 +1499,7 @@ m10k_build_counting_shim() {
     ln -s "${HOOK%/*}/../harnesses" "$m10k_dir/shim/harnesses" || exit 1
     sed 's/^is_secret_basename() {/_m10k_isb() {/' "${HOOK%/*}/../guardrails/lib.sh" > "$m10k_dir/shim/guardrails/lib.sh" || exit 1
     # shellcheck disable=SC2016 # the shim function bodies are literal text, expanded when the shim runs
-    printf '\nguard_canon_path() { echo c >> "%s/calls"; _guard_canon_path_impl "${1:-}" 1; }\nis_secret_basename() { echo b >> "%s/calls"; _m10k_isb "$@"; }\nis_secret_path() { echo p >> "%s/calls"; _m10k_isp "$@"; }\n' "$m10k_dir" "$m10k_dir" "$m10k_dir" >> "$m10k_dir/shim/guardrails/lib.sh" || exit 1
+    printf '\nguard_canon_path() { echo c >> "%s/calls"; _guard_canon_path_impl "${1:-}" 1; }\nis_secret_basename() { echo b >> "%s/calls"; _m10k_isb "$@"; }\nis_secret_path() { echo "p ${1##*/}" >> "%s/calls"; _m10k_isp "$@"; }\n' "$m10k_dir" "$m10k_dir" "$m10k_dir" >> "$m10k_dir/shim/guardrails/lib.sh" || exit 1
 }
 m10k_count() {
     local rc=0
@@ -1517,7 +1517,6 @@ if [ "${m10k_canon:-0}" -gt 0 ]; then
 else
     echo "FAIL 8990 control: the shim counted no canonicalisation, so the 8990 bound cannot fail"; FAILED=$((FAILED + 1))
 fi
-m10k_path_per_name=(2 3 1)
 m10k_cmds=(
     "grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h sector"
     "date; grep -lE '^fixVersions:.*\"v1\\.1\\.3\"' $m10k_dir/HIMMEL/HIMMEL-*.md | xargs grep -h status"
@@ -1531,15 +1530,81 @@ for m10k_cmd in "${m10k_cmds[@]}"; do
     assert_rc "8990 reader over a 10000-name mirror glob, shape $m10k_n, allows through the real chain" 0 "$m10k_rc"
     read -r m10k_rc m10k_canon m10k_base m10k_path <<<"$(m10k_count "$m10k_cmd")"
     assert_rc "8990 shape $m10k_n allows through the counting shim" 0 "$m10k_rc"
-    m10k_floor=$(( ${m10k_path_per_name[m10k_n - 1]} * 10000 ))
     echo "     8990 shape $m10k_n calls: canonicalise=$m10k_canon basename=$m10k_base path=$m10k_path"
-    if [ "${m10k_path:-0}" -ge "$m10k_floor" ] && [ "$m10k_path" -le $((m10k_floor + 100)) ] &&
+    if [ "${m10k_path:-0}" -gt 0 ] && [ "$m10k_path" -le 100 ] &&
         [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
-        echo "PASS 8990 shape $m10k_n does no canonicalisation or basename check per matched name"
+        echo "PASS 8990 shape $m10k_n does no canonicalisation, basename check or full path check per matched name"
     else
-        echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
+        echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound 1 to 100)"; FAILED=$((FAILED + 1))
     fi
 done
+mkdir -p "$m10k_dir/cfg/config-audit/backups" && : > "$m10k_dir/cfg/config-audit/backups/n.md" || exit 1
+m10k_special() {
+    local label="$1" name="$2" want="$3" rc
+    read -r rc _ <<<"$(m10k_count "grep -h sector $m10k_dir/HIMMEL/*.md")"
+    assert_rc "13490 $label among 10000 plain names" "$want" "$rc"
+    if grep -qxF -- "p $name" "$m10k_dir/calls"; then
+        echo "PASS 13490 $label among 10000 plain names gets the full path check"
+    else
+        echo "FAIL 13490 $label among 10000 plain names never reached the full path check"; FAILED=$((FAILED + 1))
+    fi
+    rm -f "$m10k_dir/HIMMEL/$name"
+}
+: > "$m10k_dir/HIMMEL/HIMMEL-x.env.md" || exit 1
+m10k_special "a secret-shaped name" "HIMMEL-x.env.md" 0
+ln -s "$m10k_dir/cfg/config-audit/backups/n.md" "$m10k_dir/HIMMEL/HIMMEL-link.md" || exit 1
+m10k_special "a link into a protected folder" "HIMMEL-link.md" 2
+: > "$m10k_dir/HIMMEL/HIMMEL-a+b.md" || exit 1
+m10k_special "a name with an unusual character" "HIMMEL-a+b.md" 0
+m10k_folder() {
+    mkdir -p "$1" || exit 1
+    local i=0
+    while [ "$i" -lt 70 ]; do : > "$1/$2$i.md" || exit 1; i=$((i + 1)); done
+}
+m10k_in() {
+    local label="$1" dir="$2" cmd="$3" want="$4" rc=0
+    (unset CR_FLOOR_KEY_DIR; cd "$dir" && printf '%s' "$(j_bash "$cmd")" | bash "$HOOK" >/dev/null 2>&1) || rc=$?
+    assert_rc "13490 $label" "$want" "$rc"
+}
+m10k_folder "$m10k_dir/value" u
+for m10k_name in 1 cat zz.pem; do : > "$m10k_dir/value/$m10k_name" || exit 1; done
+m10k_in "a wrapper whose value and command are file names" "$m10k_dir/value" "timeout *" 2
+m10k_folder "$m10k_dir/args" u
+for m10k_name in -a b.md cat zz.pem; do : > "$m10k_dir/args/$m10k_name" || exit 1; done
+m10k_in "an option value among the plain names, before the command" "$m10k_dir/args" "xargs *" 2
+m10k_folder "$m10k_dir/two" u
+for m10k_name in -k l.md m.md tail zz.pem; do : > "$m10k_dir/two/$m10k_name" || exit 1; done
+m10k_in "two plain names before the command" "$m10k_dir/two" "timeout *" 2
+m10k_folder "$m10k_dir/pattern" u
+for m10k_name in -e f.md zz.pem; do : > "$m10k_dir/pattern/$m10k_name" || exit 1; done
+m10k_in "an option value among the plain names, after the command" "$m10k_dir/pattern" "grep *" 2
+m10k_folder "$m10k_dir/many/a" u
+ln -s "$m10k_dir/cfg/config-audit/backups" "$m10k_dir/many/b" || exit 1
+m10k_in "a pattern in the folder part that also reaches a protected folder" "$m10k_dir" "cat $m10k_dir/many/*/*.md" 2
+m10k_state="$m10k_dir/.himmel/state"
+m10k_folder "$m10k_state/jira-mirror/K" n
+m10k_folder "$m10k_state/jira-mirror-old" n
+m10k_folder "$m10k_dir/.himmel/secrets" n
+read -r m10k_rc _ _ m10k_path <<<"$(m10k_count "cat $m10k_state/jira-mirror/K/*.md")"
+assert_rc "13490 the ticket mirror stays readable" 0 "$m10k_rc"
+if [ "${m10k_path:-0}" -gt 0 ] && [ "$m10k_path" -lt 70 ]; then
+    echo "PASS 13490 the ticket mirror takes the short way ($m10k_path)"
+else
+    echo "FAIL 13490 the ticket mirror takes the long way (${m10k_path:-unread})"; FAILED=$((FAILED + 1))
+fi
+read -r m10k_rc _ _ m10k_path <<<"$(m10k_count "cat $m10k_state/jira-mirror-old/*.md")"
+assert_rc "13490 a folder beside the ticket mirror stays readable" 0 "$m10k_rc"
+if [ "${m10k_path:-0}" -ge 70 ]; then
+    echo "PASS 13490 a folder beside the ticket mirror keeps the long way ($m10k_path)"
+else
+    echo "FAIL 13490 a folder beside the ticket mirror takes the short way (${m10k_path:-unread})"; FAILED=$((FAILED + 1))
+fi
+m10k_in "a way up from the ticket mirror to a protected folder" "$m10k_dir" "cat $m10k_state/jira-mirror/../../secrets/*.md" 2
+m10k_folder "$m10k_dir/tok" n
+rm -f "$m10k_dir/shim/harnesses" && cp -R "${HOOK%/*}/../harnesses" "$m10k_dir/shim/harnesses" || exit 1
+jq '.token_paths += ["~/tok/n42.md"]' "${HOOK%/*}/../harnesses/codex.json" > "$m10k_dir/shim/harnesses/codex.json" || exit 1
+read -r m10k_rc _ <<<"$(m10k_count "cat $m10k_dir/tok/*.md")"
+assert_rc "13490 a login file named by a harness, among plain names" 2 "$m10k_rc"
 : > "$m10k_dir/HIMMEL/credentials.json" || exit 1
 for m10k_cmd in "cat $m10k_dir/HIMMEL/*" "grep -h sector $m10k_dir/HIMMEL/*"; do
     m10k_err=$(printf '%s' "$(j_bash "$m10k_cmd")" | bash "$HOOK" 2>&1 >/dev/null)

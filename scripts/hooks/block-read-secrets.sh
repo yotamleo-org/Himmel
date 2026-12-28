@@ -245,7 +245,8 @@ _fp_plain_file() {
     local t="$1" b d nc=0 hit=0
     case "$t" in
         /*) ;;
-        *) return 1 ;;
+        '~'*|-*) return 1 ;;
+        *) case "$PWD" in /*) t="$PWD/$t" ;; *) return 1 ;; esac ;;
     esac
     case "$t" in
         *[\'\"\\]*|*/) return 1 ;;
@@ -259,6 +260,8 @@ _fp_plain_file() {
         c="$_CP_OUT"; _FP_CANON="$c"
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
+        d=$d/ c=$c/
+        d=${d/\/.himmel\/state\/jira-mirror\///} c=${c/\/.himmel\/state\/jira-mirror\///}
         case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         case "$c" in *config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
@@ -877,6 +880,30 @@ rs_ast_prove() {
     return 0
 }
 
+rs_fold_plain_files() {
+    local m run=0
+    local -a keep
+    [ -z "${CR_FLOOR_KEY_DIR:-}" ] || return 0
+    case "$raw" in
+        */*) case "${raw%/*}" in *'*'*|*'?'*|*'['*|*'{'*) return 0 ;; esac ;;
+    esac
+    keep=()
+    for m in "${g[@]}"; do
+        case "${m##*/}" in
+            -*|*[!a-zA-Z0-9._-]*) ;;
+            *.md|*.txt|*.log|*.jsonl)
+                if _fp_plain_file "$m"; then
+                    run=$((run + 1))
+                    [ "$run" -gt 4 ] || keep+=("$m")
+                    continue
+                fi ;;
+        esac
+        run=0
+        keep+=("$m")
+    done
+    g=("${keep[@]}")
+}
+
 rs_tokens() {
     local raw q='' tq c pre rest off=0 g glob=1 tqv
     RS_TOKS=()
@@ -920,6 +947,7 @@ rs_tokens() {
             # shellcheck disable=SC2206 # the glob is the point
             g=($raw)
             set -f
+            [ "${#g[@]}" -le 64 ] || rs_fold_plain_files
             RS_TOKS+=("${g[@]}")
         fi
     done
