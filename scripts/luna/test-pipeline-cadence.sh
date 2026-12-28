@@ -783,9 +783,9 @@ harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
 synth_line=$(printf '%s\n' "$out"   | grep 'HIMMEL-Pipeline-Synthesize')
 health_line=$(printf '%s\n' "$out"  | grep 'HIMMEL-Pipeline-Health')
 assert_contains "cron harvest status line armed"      "ARMED"           "$harvest_line"
-assert_contains "cron harvest status shows model pin" "[model: stub-draft-model]" "$harvest_line"
-assert_contains "cron synth status shows model pin"   "[model: stub-draft-model]" "$synth_line"
-assert_contains "cron health status shows model pin"  "[model: stub-extract-model]"  "$health_line"
+assert_contains "cron harvest status shows model pin" "[model: stub-harvest-model]" "$harvest_line"
+assert_contains "cron synth status shows model pin"   "[model: stub-synthesize-model]" "$synth_line"
+assert_contains "cron health status shows model pin"  "[model: stub-health-model]"  "$health_line"
 
 echo "TEST: status_log shows 'rotated' when .log absent but .log.prev present"
 printf 'prev run output\n' > "$CRON_DIR/pipeline-synthesize.log.prev"
@@ -808,7 +808,7 @@ synth_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Synthesize')
 assert_contains "cron synth runner-missing shows [runner missing]" "[runner missing]" "$synth_line"
 assert_not_contains "cron synth runner-missing has no [model:] suffix" "[model:" "$synth_line"
 harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
-assert_contains "cron harvest still pinned while synth runner missing" "[model: stub-draft-model]" "$harvest_line"
+assert_contains "cron harvest still pinned while synth runner missing" "[model: stub-harvest-model]" "$harvest_line"
 mv "$CRON_DIR/pipeline-synthesize.sh.bak" "$CRON_DIR/pipeline-synthesize.sh"
 
 echo "TEST: cron re-arm without --force blocked (rc 3)"
@@ -1095,7 +1095,7 @@ fi
 recdata=$(cat "$REC" 2>/dev/null || echo MISSING)
 assert_contains "claude invoked with --model + --permission-mode + --settings injection" "argc=7" "$recdata"
 assert_contains "model flag passed to claude" "arg=--model" "$recdata"
-assert_contains "model value (stub-draft-model) passed to claude" "arg=stub-draft-model" "$recdata"
+assert_contains "model value (stub-synthesize-model) passed to claude" "arg=stub-synthesize-model" "$recdata"
 assert_contains "settings flag passed to claude" "arg=--settings" "$recdata"
 assert_contains "settings fragment path passed to claude" "cadence-settings.json" "$recdata"
 assert_contains "chained prompt intact as a SINGLE argv" \

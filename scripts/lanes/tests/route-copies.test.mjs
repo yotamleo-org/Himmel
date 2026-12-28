@@ -125,7 +125,6 @@ const HELD_IN_ANOTHER_SUITE = {
   'which models need a reason, chief-duty-sweep.sh': ['scripts/handover/chief-kit/test-chief-duty-sweep.sh'],
   'effort names and alias to full id, run.ts': ['scripts/telegram/run.test.ts'],
   'work type to tier map': ['scripts/lanes/tests/fanout-plan.test.mjs'],
-  'the retired claudex lane': ['scripts/lanes/tests/no-claudex-lane.test.mjs'],
   'the reviewer overlay adopt.sh writes': ['scripts/test-adopt.sh'],
 };
 test('the facts held by another suite name suites that exist', () => {
