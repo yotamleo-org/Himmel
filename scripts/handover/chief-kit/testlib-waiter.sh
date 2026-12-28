@@ -14,10 +14,10 @@ start() {
 }
 
 stop_waiter() {
-    kill "$1" 2>/dev/null
-    local t0=$SECONDS
+    local to=${2:-$1} t0=$SECONDS
+    kill -- "$to" 2>/dev/null
     while kill -0 "$1" 2>/dev/null && [ $((SECONDS - t0)) -lt 60 ]; do sleep 0.1; done
-    kill -KILL "$1" 2>/dev/null
+    kill -KILL -- "$to" 2>/dev/null
     wait "$1" 2>/dev/null
 }
 
@@ -38,7 +38,8 @@ await_looks() {
 }
 
 wait_exit() {
-    if ! await_looks "$1" "${2:-$LOOKS_WAKE}"; then rc=hung
+    if ! await_looks "$1" "${2:-$LOOKS_WAKE}"; then
+        rc=hung; stop_waiter "$1"; fail "a waiter neither ended nor looked for ${HANG_SEC}s"
     elif kill -0 "$1" 2>/dev/null; then rc=running
     else wait "$1"; rc=$?; fi
 }
@@ -66,16 +67,18 @@ arm() {
     local least="$1" out="$2" t0=$SECONDS before pid got
     shift 2
     count_looks "$1.wait.ticklog"; before=$begun
-    bash "$WAIT" "$@" > "$out" 2>/dev/null &
+    setsid bash "$WAIT" "$@" > "$out" 2>/dev/null &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         count_looks "$1.wait.ticklog"
         if [ $((SECONDS - t0)) -gt "$least" ] && [ $((begun - before)) -ge "$LOOKS_QUIET" ]; then
-            stop_waiter "$pid"; got=$?
-            if [ "$got" -ge 128 ]; then rc=124; else rc=$got; fi
+            stop_waiter "$pid" "-$pid"; got=$?
+            if [ "$got" -ge 128 ] && [ "$got" -ne 137 ]; then rc=124; else rc=$got; fi
             return
         fi
-        if [ $((SECONDS - t0)) -ge "$HANG_SEC" ]; then stop_waiter "$pid"; rc=hung; return; fi
+        if [ $((SECONDS - t0)) -ge "$HANG_SEC" ]; then
+            stop_waiter "$pid" "-$pid"; rc=hung; fail "a waiter neither ended nor looked for ${HANG_SEC}s"; return
+        fi
         sleep 0.1
     done
     wait "$pid"; rc=$?

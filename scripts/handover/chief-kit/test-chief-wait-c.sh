@@ -643,6 +643,10 @@ while kill -0 "$P1" 2>/dev/null && kill -0 "$P2" 2>/dev/null && [ $((SECONDS - t
 alive=0
 kill -0 "$P1" 2>/dev/null && alive=$((alive + 1))
 kill -0 "$P2" 2>/dev/null && alive=$((alive + 1))
+if [ "$alive" = 1 ]; then
+    if kill -0 "$P1" 2>/dev/null; then WPID=$P1; else WPID=$P2; fi
+    wait_hb "$I" && kill -0 "$WPID" 2>/dev/null || alive=0
+fi
 check "(p) exactly one of two simultaneous waiters is still running" "1" "$alive"
 stop_waiter "$P1"; stop_waiter "$P2"
 }

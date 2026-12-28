@@ -588,12 +588,14 @@ stuck_run() {
     local c="$1"; shift
     rm -f "$STUB/pagek"
     I="${I_SEED:-$(new_inbox "$c")}"
+    watch_log "$I"; count_looks "$WLOG"
+    local before=$begun
     bash "$WAIT" "$I" "$@" > "$WORK/$c.out" 2>"$WORK/$c.err" &
-    WPID=$!; watch_log "$I"
+    WPID=$!
     if ! wait_hb "$I" && kill -0 "$WPID" 2>/dev/null; then fail "($c) no baseline heartbeat"; fi
     local t0=$SECONDS
     while [ ! -s "$STUB/pagek" ] && kill -0 "$WPID" 2>/dev/null && [ $((SECONDS - t0)) -lt "$HANG_SEC" ]; do
-        count_looks "$WLOG"; [ "$begun" -lt "$LOOKS_QUIET" ] || break
+        count_looks "$WLOG"; [ $((begun - before)) -lt "$LOOKS_QUIET" ] || break
         sleep 0.1
     done
     await_looks "$WPID" 2 || fail "($c) the waiter hung"

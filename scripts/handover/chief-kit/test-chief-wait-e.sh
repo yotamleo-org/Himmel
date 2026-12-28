@@ -251,7 +251,7 @@ quiet_samples() {
     until [ "$(wc -c < "$STUB/ticks")" -ge "$((ticks + 3))" ] && [ -s "$file" ] && [ "$(wc -l < "$file")" -ge "$count" ]; do
         now=$(wc -c < "$STUB/ticks")
         if [ "$now" -gt "$seen" ]; then seen=$now; end=$((SECONDS + 120)); fi
-        if [ "$SECONDS" -ge "$end" ] || ! kill -0 "$WPID" 2>/dev/null; then fail "($name) missing observation or stalled samples"; break; fi
+        if [ "$SECONDS" -ge "$end" ] || [ "$now" -ge "$((ticks + 30))" ] || ! kill -0 "$WPID" 2>/dev/null; then fail "($name) missing observation or stalled samples"; break; fi
         sleep 0.1
     done
     kill -ALRM "$WPID" 2>/dev/null
