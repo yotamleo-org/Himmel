@@ -18,7 +18,7 @@ export HIMMEL_TMP_ROOT=$case_dir/tmp HOME=$case_dir/home
 home=$case_dir/himmel
 repo=$case_dir/repo
 cert=$repo/.git/cr-prepublish/topic
-hop=scripts/handover/test-hop.sh
+hop=scripts/test-install-symmetry-vm.sh
 sample=scripts/test-sample.sh
 mkdir -p "$home/scripts" "$HOME" "$case_dir/bin" || fail setup-folders
 cp -R scripts/cr scripts/guardrails scripts/lib scripts/lanes scripts/handover scripts/hooks scripts/judge-dir.sh scripts/chokepoints.json "$home/scripts/" || fail setup-programs

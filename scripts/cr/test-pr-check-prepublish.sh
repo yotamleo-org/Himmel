@@ -2605,7 +2605,7 @@ PLACE
         local label=$1 f
         shift
         wb_new || return 1
-        for f in scripts/sample/code "$@"; do echo "echo $label" >> "$f" || return 1; done
+        for f in scripts/sample/code "$@"; do mkdir -p "$(dirname "$f")" && echo "echo $label" >> "$f" || return 1; done
         commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
     }
     rs_yes() {
