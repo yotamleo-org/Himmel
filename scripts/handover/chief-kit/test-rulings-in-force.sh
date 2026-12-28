@@ -832,13 +832,6 @@ pr dispose --bucket "$PN" --ref "$rn" --line 'on a bucket with no ledger' >/dev/
 same "find --ticket and closed-keys: a bucket with dispositions and no numbered ledger" \
     "$(pr find --bucket "$PN" --ticket "${kk}-9001" | cut -d ' ' -f 1,3)/$(pr closed-keys --bucket "$PN" --mirror "$PM" 2>&1)" \
     "$rn in-force/closed-keys: 1 of 1 disposition keys Done, written to specs/decisions/closed-keys.txt"
-rk=0; rbad=""
-while IFS=$'\t' read -r tref tkind tkey; do
-    got="$(bash "$SUT" ref-key "$tref" 2>/dev/null)"; grc=$?
-    if [ "$tkind" = ref ]; then [ "$got/$grc" = "$tkey/0" ] || rbad="$rbad $tref"; else [ "$got/$grc" = "/1" ] || rbad="$rbad $tref"; fi
-    rk=$((rk + 1))
-done < "$HERE/fixtures/ruling-refs.tsv"
-same "ref-key: every line of the shared fixture list gives its key, and no key for a non-ref" "$rk/${rbad:-none}" "21/none"
 
 acct() { python3 -I -c '
 import re, sys
@@ -1040,71 +1033,20 @@ knr 968 "968 ${kk}-7494 (Plan 4) into v1.1.3 (confirms 967 reading)"
 knr 1361 '1 yes 2 yes (CX/CY 866 signatures and deferrals kept; fleet-fill: re-split, one more state-machine round, 1357 sector mapping); fleet fill must support the coming state db and gets an HTML review page'
 printf '%s\n' '# Standing rules: sources and doc check' '' '## Per rule' '' '| Rule | Draft | Decisions | Dates | Tickets named |' '|---|---|---|---|---|' \
     "| 1 | 1 | 8007, 963 | 2026-11-10 to 2026-11-20 | ${kk}-9007 |" '' 'Decisions 8010 TO 8012 were folded by readers into the research paper; decisions 100 to 9000 were read once.' > "$KN/specs/standing-rules.sources.md"
-kprop="$(bash "$SUT" kinds --bucket "$KN" --propose)"; rc=$?
-same "kinds --propose: disposition for a signing row, a line opening with a key, a bare number its file names as a key, a copy of 1499, a copy of 968 past its own id, a line past its own id and colon, and an id inside a cited range wider than 50; rule for no key, a copy of 1605, a sources-cited id, an id inside a cited range (TO), the end of a wide cited range, a first key the file does not name, a bare number its file names only bare (706), a copy of 967 (its own id first) and of 1361 (option numbers), and a bare number whose full key the file names only inside a longer word" \
-    "$rc/$(printf '%s\n' "$kprop" | grep -v '^#' | cut -f 1-3 | tr '\t' ' ')" "0/967 rule -
-968 disposition ${kk}-7494
-1361 rule -
-8001 disposition ${kk}-9001
-8002 disposition ${kk}-9002
-8003 disposition ${kk}-9355
-8004 disposition ${kk}-11506
-8005 rule -
-8006 rule -
-8007 rule -
-8009 rule -
-8011 rule -
-8013 rule -
-8040 rule -
-8050 disposition ${kk}-9050
-8060 disposition ${kk}-9060
-9000 rule -"
-same "kinds --propose: every row carries a reason and its whole ledger line" \
-    "$(printf '%s\n' "$kprop" | grep -v '^#' | awk -F '\t' 'NF == 5 && $4 != ""' | wc -l | tr -d ' ')/$(printf '%s\n' "$kprop" | awk -F '\t' -v l='Operator 11-28: every audit fix-now item is critical and launched now, the rest folds into v1.1.3; one-ticket approvals live on the ticket; no new cost audit until audit items 1 to 5 merge' '$1 == "8006" && $5 == l' | wc -l | tr -d ' ')" "17/1"
-printf '%s\n' "$kprop" > "$W/kinds.tsv"
-{ printf '# confirmed-by: HIMMEL-nextleg-2026-11-28FZ-test-chief\n'; cat "$W/kinds.tsv"; } > "$W/kinds-ok.tsv"
-sed 's/every chief restates the rulings it acts on/every chief restates the rulings/' "$W/kinds-ok.tsv" > "$W/kinds-stale.tsv"
-awk -F '\t' -v k="${kk}-9007" 'BEGIN { OFS = "\t" } $1 == "8007" { $2 = "disposition"; $3 = k } { print }' "$W/kinds-ok.tsv" > "$W/kinds-cited.tsv"
-awk -F '\t' -v k="${kk}-9999" 'BEGIN { OFS = "\t" } $1 == "8002" { $3 = k } { print }' "$W/kinds-ok.tsv" > "$W/kinds-unnamed.tsv"
-kap() { bash "$SUT" kinds --bucket "$KN" --apply "$1" 2>&1; echo "rc=$?"; }
-kl0="$(cksum < "$KND/rulings-in-force.jsonl")"
-kbad() { awk -F '\t' -v id="$1" -v k="$2" -v t="$3" 'BEGIN { OFS = "\t" } $1 == id { $2 = k; $3 = t } { print }' "$W/kinds-ok.tsv" > "$W/kinds-$4.tsv"; }
-kbad 8005 approval - kind; kbad 8001 disposition 9001 key; kbad 8005 disposition - dash
-kbad 968 disposition "${kk}-7494,${kk}-968" own; kbad 1361 disposition "${kk}-1" option; kbad 1361 disposition "${kk}-2" option2
-awk -F '\t' '{ print } $1 == "8005" { print }' "$W/kinds-ok.tsv" > "$W/kinds-twice.tsv"
-awk '{ print } END { print "7777\trule\t-\tx\ty" }' "$W/kinds-ok.tsv" > "$W/kinds-unknown.tsv"
-kg() { bash "$SUT" kinds --bucket "$KN" --apply "$W/kinds-$1.tsv" 2>&1 | grep -c -F -e "$2"; }
-krc() { for t in kind key dash own option option2 twice unknown; do bash "$SUT" kinds --bucket "$KN" --apply "$W/kinds-$t.tsv" >/dev/null 2>&1; printf '%s' "$?"; done; }
-same "kinds --apply: refuses a bad kind, a bad key, a disposition with no ticket, a ruling's own number or an option number as its ticket, a duplicate id and an unknown id; exit 1 each, nothing written" \
-    "$(kg kind 'needs kind rule or disposition')/$(kg key 'needs kind rule or disposition')/$(kg dash 'disposition 8005 names no ticket')/$(kg own "names neither the key nor the number of ${kk}-968")/$(kg option "names neither the key nor the number of ${kk}-1")/$(kg option2 "names neither the key nor the number of ${kk}-2")/$(kg twice '8005 is listed twice')/$(kg unknown '7777 has no ledger row')/$(krc)/$(cksum < "$KND/rulings-in-force.jsonl")" "1/1/1/1/1/1/1/1/11111111/$kl0"
-KD3="$W/kinds-done"; cp -R "$KN" "$KD3"
-bash "$SUT" record --bucket "$KD3" --id 8005 --status "done" >/dev/null 2>&1
-kd3="$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")"
-same "kinds --apply: a ruling done since the proposal is refused, and nothing is written" \
-    "$(bash "$SUT" kinds --bucket "$KD3" --apply "$W/kinds-ok.tsv" 2>&1 | grep -c '8005 is done since the proposal')/$(bash "$SUT" kinds --bucket "$KD3" --apply "$W/kinds-ok.tsv" >/dev/null 2>&1; echo $?)/$([ "$kd3" = "$(cksum < "$KD3/specs/decisions/rulings-in-force.jsonl")" ] && echo unchanged)" "1/1/unchanged"
-same "kinds --apply: refuses a table without # confirmed-by, a stale line, a disposition for a sources-cited id and a ticket the file does not name; writes nothing" \
-    "$(kap "$W/kinds.tsv" | tail -n 1)/$(kap "$W/kinds-stale.tsv" | grep -c 'no longer matches')/$(kap "$W/kinds-cited.tsv" | grep -c 'standing-rules.sources.md')/$(kap "$W/kinds-unnamed.tsv" | grep -c "names neither the key nor the number of ${kk}-9999")/$(cksum < "$KND/rulings-in-force.jsonl")" "rc=1/1/1/1/$kl0"
-same "kinds --apply: prints the count of each kind, then appends one row per id" \
-    "$(kap "$W/kinds-ok.tsv")/$(( $(wc -l < "$KND/rulings-in-force.jsonl") ))" "kinds: 10 rule, 7 disposition
-kinds: appended 17 rows (confirmed by HIMMEL-nextleg-2026-11-28FZ-test-chief)
-rc=0/35"
-kl1="$(cksum < "$KND/rulings-in-force.jsonl")"
-same "kinds --apply: the same table again is refused, every row already of a kind, and writes nothing" \
-    "$(kap "$W/kinds-ok.tsv" | grep -c 'already of kind')/$([ "$kl1" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "17/unchanged"
 KB3="$W/kinds-bare"; mkdir -p "$KB3/specs/decisions"
 printf '%s\n' '2026 update 9356 was signed at r10 and 7 more rows' 'Option 1 yes and 2 yes.' > "$KB3/specs/decisions/verbatim-decision-8070-x.txt"
 kb3() { bash "$SUT" record --bucket "$KB3" --id 8070 --status in-force --date 2026-11-28 --line 'a placement' --path specs/decisions/verbatim-decision-8070-x.txt --kind disposition --tickets "$1" >/dev/null 2>&1; echo $?; }
 same "record: a bare number of three digits or more names its ticket wherever it sits; a one- or two-digit one never does" \
     "$(kb3 "${kk}-2")/$(kb3 "${kk}-7")/$(kb3 "${kk}-9356")" "1/1/0"
-same "kinds --apply: the rows keep their ids and lines and carry their kind; a proposal lists none left" \
-    "$(bash "$SUT" find --bucket "$KN" --ticket "${kk}-9355" | cut -d ' ' -f 1,3)/$(bash "$SUT" find --bucket "$KN" 8006 | cut -d ' ' -f 1-3)/$(bash "$SUT" kinds --bucket "$KN" --propose | grep -vc '^#')" "8003 in-force/8006 2026-11-28 in-force/0"
 kl2="$(cksum < "$KND/rulings-in-force.jsonl")"
 same "record: --kind disposition for an id the sources file cites is refused, exit 1, nothing written" \
     "$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" 2>&1 >/dev/null | grep -c 'standing-rules.sources.md')/$(bash "$SUT" record --bucket "$KN" --id 8007 --status in-force --kind disposition --tickets "${kk}-9007" >/dev/null 2>&1; echo $?)/$([ "$kl2" = "$(cksum < "$KND/rulings-in-force.jsonl")" ] && echo unchanged)" "1/1/unchanged"
 KU2="$W/kinds-unreadable"; mkdir -p "$KU2/specs/standing-rules.sources.md"; cp -R "$KND" "$KU2/specs/"
 KU3="$W/kinds-dangling"; mkdir -p "$KU3/specs"; cp -R "$KND" "$KU3/specs/"; ln -s "$W/no-such-sources.md" "$KU3/specs/standing-rules.sources.md"
-same "kinds and record: a sources path that exists and cannot be read exits 3, a dangling link too" \
-    "$(bash "$SUT" kinds --bucket "$KU2" --propose >/dev/null 2>&1; echo $?)/$(bash "$SUT" record --bucket "$KU2" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)/$(bash "$SUT" kinds --bucket "$KU3" --propose >/dev/null 2>&1; echo $?)" "3/3/3"
+same "record: a sources path that exists and cannot be read exits 3, a dangling link too" \
+    "$(bash "$SUT" record --bucket "$KU2" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)/$(bash "$SUT" record --bucket "$KU3" --id 8011 --status in-force --kind disposition --tickets "${kk}-9011" >/dev/null 2>&1; echo $?)" "3/3"
+same "deleted verbs: kinds, workarounds and ref-key are refused as usage, exit 2, and the usage text no longer lists them" \
+    "$(bash "$SUT" kinds --bucket "$KN" --propose >/dev/null 2>&1; echo $?)/$(bash "$SUT" workarounds --bucket "$KN" >/dev/null 2>&1; echo $?)/$(bash "$SUT" ref-key "${kk}-9001-2026-11-28-FJ" >/dev/null 2>&1; echo $?)/$(bash "$SUT" 2>&1 | grep -c -E 'kinds|workarounds|ref-key')" "2/2/2/0"
 
 WK="$W/workarounds"; WKD="$WK/specs/decisions"; mkdir -p "$WKD"
 for n in 2001 2002 2003 2004 2005 2006 2007; do printf 'Decision %s.\n' "$n" > "$WKD/verbatim-decision-$n-x.txt"; done
@@ -1116,14 +1058,6 @@ wrec 2004 in-force 2026-11-10 'a temporary override of the sweep, no fix named'
 wrec 2005 in-force 2026-11-27 'workaround kept; fix: none, the gate is meant to stay'
 wrec 2006 'superseded-by 2007' 2026-11-27 'a workaround that a later ruling replaced'
 wrec 2007 in-force 2026-11-27 'plain rule that took the place of the older one'
-same "workarounds: each flagged ruling in force is listed with its fix, a superseded or unmarked one is not, and a count ends it" \
-    "$(kr workarounds --bucket "$WK"; echo "rc=$?")" "2001 NOFIX run the gate by hand for now, the broken check is not repaired
-2002 FIX ${kk}-9001 skip the broken gate as a workaround until ${kk}-9001 fixes it
-2004 NOFIX a temporary override of the sweep, no fix named
-2005 FIX field workaround kept; fix: none, the gate is meant to stay
-workarounds: 4 flagged, 2 without a fix ticket
-rc=0"
-same "workarounds: a bucket with no flagged ruling prints nothing" "$(kr workarounds --bucket "$KC"; echo "rc=$?")" "rc=0"
 same "report: a new workaround ruling with no fix ticket is WORKAROUND; a fixed, a field-fixed and an old one are not" \
     "$(kr report --bucket "$WK" | grep -E '^(WORKAROUND |report: )')" "WORKAROUND 2001
 report: 1 problem"
