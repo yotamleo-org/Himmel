@@ -170,6 +170,10 @@ eq "(a) a marked process cannot set a guard" 3 "$rc"
 has "(a) the refusal names the marker" "env marker CODEX_THREAD_ID" "$out"
 eq "(a) and writes nothing" "$before" "$(bytes)"
 
+marked set policy.PREPUBLISH_TESTS_HERE on
+eq "(a) a marked process cannot say whether tests may start here" 3 "$rc"
+eq "(a) and writes nothing" "$before" "$(bytes)"
+
 at_pty set policy.guards.guard-worker-wakeup off
 eq "(b) the operator can set it" 0 "$rc"
 marked get policy.guards.guard-worker-wakeup
