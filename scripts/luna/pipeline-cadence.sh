@@ -277,6 +277,7 @@ done
 SUBAGENT_CAPS_ENV=()
 if [ "$DRY_RUN" = 1 ] || [ "$SUBCMD" = status ] || [ "$SUBCMD" = disarm ]; then export SUBAGENT_CAPS_LAZY=1; fi
 _caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
+[ "$SUBCMD" != arm ] || unset TMPDIR CLAUDE_CODE_TMPDIR
 # shellcheck source=../lib/subagent-caps.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
@@ -558,7 +559,12 @@ cron_existing() {
 }
 
 runner_path_snapshot() {
-    local path="$1" node_dir="$2" full="$1"
+    local path="" node_dir="$2" entry full
+    local IFS=:
+    for entry in $1; do
+        case "$entry" in */.claude/rm-guard/*|*/.claude/plugins/cache/*) ;; *) path="$path${path:+:}$entry" ;; esac
+    done
+    full="$path"
     if [ -n "$node_dir" ]; then
         case ":$path:" in
             *":$node_dir:"*) ;;

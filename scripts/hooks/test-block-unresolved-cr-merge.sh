@@ -18,6 +18,14 @@ HOOK="$SCRIPT_DIR/block-unresolved-cr-merge.sh"
 ALL_TMP="$(mktemp -d)" || exit 1
 trap 'rm -rf "$ALL_TMP"' EXIT
 
+harness_checkout() {
+mkdir -p "$1/scripts/handover/chief-kit"
+ln -s "$SCRIPT_DIR/../lib" "$1/scripts/lib"
+: > "$1/scripts/handover/chief-kit/go.sh"
+git init -q "$1"
+[ -z "$2" ] || git -C "$1" remote add origin "$2"
+}
+
 new_fixture() {
 TMP="$1"; mkdir -p "$TMP"
 export HOME="$TMP/home"; mkdir -p "$HOME"
@@ -37,6 +45,8 @@ CRIT_LEDGER="$TMP/repo/.git/cr-critic-scores.jsonl"
 printf '%s\n' '{"kind":"avail","head":"abc123","model":"codex","status":"ok"}' \
     '{"kind":"avail","head":"abc123","model":"claude","status":"ok"}' > "$CRIT_LEDGER"
 cd "$TMP/repo" || { echo "FATAL: cannot cd to the test repo"; exit 1; }
+harness_checkout "$TMP/harness-other" https://github.com/h/himmel.git
+export HIMMEL_REPO="$TMP/harness-other"
 
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
@@ -120,6 +130,7 @@ case "$1 $2" in
     case "${GH_STUB_CRSTATUS:-}" in
       skipped) echo '[{"context":"CodeRabbit","state":"success","description":"Review skipped","created_at":"2026-07-16T19:10:05Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]'; exit 0 ;;
       absent) echo '[]'; exit 0 ;;
+      paused) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
     esac
     case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
@@ -193,7 +204,7 @@ cp_crgate_deps() {
     cp "$SCRIPT_DIR/../lib/$_d.sh" "$1/"
   done
   mkdir -p "$1/../cr"
-  cp "$SCRIPT_DIR/../cr/critics.json" "$1/../cr/"
+  cp "$SCRIPT_DIR/../cr/critics.json" "$SCRIPT_DIR/../cr/ledger-amend-auth.js" "$1/../cr/"
 }
 
 pass=0; fail=0
@@ -359,6 +370,8 @@ cat "$TMP/out-armed-no-critic-ledger-holds" "$TMP/err-armed-no-critic-ledger-hol
 GH_STUB_MODE=error      t api-error-lookup-fails-closed  2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=cr-ci-api-error t cr-ci-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "could not read what it needs" "$TMP/err-cr-ci-api-error-fails-closed" || { echo "FAIL cr-ci-api-error-fails-closed: no read-failure diagnostic"; fail=$((fail+1)); }
+GH_STUB_CRSTATUS=paused GH_STUB_MODE=clean t cr-status-quota-pause-blocks 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
+err_has cr-status-quota-pause-blocks "paused to save quota"
 GH_STUB_MODE=ci-api-error t ci-checkruns-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
 grep -q "ci-green-gate: degraded (check-runs page 1 query failed)" "$TMP/err-ci-checkruns-api-error-fails-closed" || { echo "FAIL ci-checkruns-api-error-fails-closed: not the CI check-runs read failure"; fail=$((fail+1)); }
 GH_STUB_MODE=threads-api-error t review-threads-api-error-fails-closed 2 Bash "gh pr merge 42 --squash --match-head-commit abc123"
@@ -763,6 +776,92 @@ grep -qi "mac" "$TMP/err-worker-v1-mac-blocks" || { echo "FAIL worker-v1-mac-blo
 rm -f "$GOROOT/.locks/go/42.abc123"
 }
 
+g_himmel_go() {
+go_fixture
+export HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean
+MERGE="gh pr merge 42 --squash"
+PINNED="$MERGE --match-head-commit abc123"
+OTHER="$HIMMEL_REPO"
+HIMMEL="$TMP/harness-himmel"
+harness_checkout "$HIMMEL" https://github.com/o/r.git
+valid_go() { printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"; }
+drop_go() { rm -f "$GOROOT/.locks/go/42.abc123"; }
+
+HIMMEL_REPO="$HIMMEL" t himmel-session-no-go-refuses 2 Bash "$PINNED"
+HIMMEL_REPO="$HIMMEL" t himmel-session-merge-program-call-allows 0 Bash "bash scripts/handover/merge-on-green.sh 42 --go $GOROOT/.locks/go/42.abc123"
+err_has himmel-session-no-go-refuses "no chief GO"
+err_has himmel-session-no-go-refuses "go.sh --contract yes|no 42 abc123"
+err_has himmel-session-no-go-refuses "merge-on-green.sh 42 --go <GO file>"
+err_lacks himmel-session-no-go-refuses "chief-spawned worker"
+HIMMEL_REPO="$HIMMEL" t himmel-session-no-go-named-repo-refuses 2 Bash "$PINNED -R o/r"
+err_has himmel-session-no-go-named-repo-refuses "no chief GO"
+HIMMEL_CONSOLE_LEG=0 HIMMEL_REPO="$HIMMEL" t himmel-session-falsy-marker-no-go-refuses 2 Bash "$PINNED"
+HIMMEL_CONSOLE_LEG=1 HIMMEL_REPO="$HIMMEL" t himmel-worker-no-go-refuses 2 Bash "$PINNED"
+err_has himmel-worker-no-go-refuses "chief-spawned worker"
+CR_MERGE_GATE_OK=1 CI_MERGE_GATE_OK=1 HIMMEL_REPO="$HIMMEL" t himmel-session-other-bypasses-no-go-refuses 2 Bash "$PINNED"
+err_has himmel-session-other-bypasses-no-go-refuses "no chief GO"
+
+valid_go
+HIMMEL_REPO="$HIMMEL" t himmel-session-valid-go-allows 0 Bash "$PINNED"
+HIMMEL_REPO="$HIMMEL" t himmel-session-valid-go-no-pin-refuses 2 Bash "$MERGE"
+err_has himmel-session-valid-go-no-pin-refuses "must pin"
+HIMMEL_REPO="$HIMMEL" t himmel-session-valid-go-wrong-pin-refuses 2 Bash "$MERGE --match-head-commit def456"
+err_has himmel-session-valid-go-wrong-pin-refuses "does not match"
+printf 'pr=42\nhead=abc123\nby=me\nat=now\n' > "$GOROOT/.locks/go/42.abc123"
+HIMMEL_REPO="$HIMMEL" t himmel-session-go-without-mac-refuses 2 Bash "$PINNED"
+err_has himmel-session-go-without-mac-refuses "mac"
+printf 'pr=42\nhead=OLDSHA\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
+HIMMEL_REPO="$HIMMEL" t himmel-session-go-of-another-head-refuses 2 Bash "$PINNED"
+drop_go
+
+local n=0 url
+for url in git@github.com:O/R.git ssh://git@github.com/o/r https://github.com/o/r/ "" /srv/mirror/r.git; do
+    n=$((n+1))
+    harness_checkout "$TMP/harness-url-$n" "$url"
+    HIMMEL_REPO="$TMP/harness-url-$n" t "himmel-origin-form-$n-no-go-refuses" 2 Bash "$PINNED"
+    err_has "himmel-origin-form-$n-no-go-refuses" "no chief GO"
+done
+
+HIMMEL_REPO="$OTHER" t other-repository-no-go-allows 0 Bash "$PINNED"
+harness_checkout "$TMP/harness-bare" ""
+rm -f "$TMP/harness-bare/scripts/handover/chief-kit/go.sh"
+HIMMEL_REPO="$TMP/harness-bare" t anchor-without-go-script-allows 0 Bash "$PINNED"
+HIMMEL_REPO="$OTHER" t other-repository-no-pin-still-refuses 2 Bash "$MERGE"
+err_lacks other-repository-no-pin-still-refuses "chief GO"
+
+harness_checkout "$TMP/clone" https://github.com/o/r.git
+git -C "$TMP/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+git -C "$TMP/clone" worktree add -q "$TMP/clone-tree" -b side
+PAYLOAD_CWD="$TMP/clone" t himmel-checkout-no-go-refuses 2 Bash "$PINNED"
+err_has himmel-checkout-no-go-refuses "no chief GO"
+PAYLOAD_CWD="$TMP/clone-tree" t himmel-worktree-no-go-refuses 2 Bash "$PINNED"
+err_has himmel-worktree-no-go-refuses "no chief GO"
+valid_go
+PAYLOAD_CWD="$TMP/clone-tree" t himmel-worktree-valid-go-allows 0 Bash "$PINNED"
+drop_go
+
+mkdir -p "$HOME/.himmel"
+printf '{"policy":{"HIMMEL_MERGE_OWN_FORKS":"x/y"}}' > "$HOME/.himmel/config.json"
+if cd "$TMP/clone"; then
+    PAYLOAD_CWD="$TMP/clone" t himmel-checkout-named-repo-no-go-refuses 2 Bash "$PINNED -R o/r"
+    err_has himmel-checkout-named-repo-no-go-refuses "no chief GO"
+    PAYLOAD_CWD="$TMP/clone" GH_STUB_PR_NWO=x/y t own-fork-from-himmel-checkout-no-go-allows 0 Bash "$PINNED -R x/y"
+    cd "$TMP/repo" || exit 1
+else
+    fail=$((fail+1)); echo "FAIL setup: cannot enter the checkout"
+fi
+rm -f "$HOME/.himmel/config.json"
+
+sed -n '/^for_himmel() {$/,/^}$/p' "$HOOK" > "$TMP/rule-hook"
+sed -n '/^for_himmel() {$/,/^}$/p' "$SCRIPT_DIR/../handover/merge-on-green.sh" > "$TMP/rule-chokepoint"
+if [ -s "$TMP/rule-chokepoint" ] && cmp -s "$TMP/rule-hook" "$TMP/rule-chokepoint"; then
+    pass=$((pass+1)); echo "ok   himmel-rule-equals-the-chokepoints-rule"
+else
+    fail=$((fail+1)); echo "FAIL himmel-rule-equals-the-chokepoints-rule"
+fi
+unset HANDOVER_DIR GH_STUB_MODE
+}
+
 g_agy() {
 go_fixture
 AGYW="$TMP/agy-chain"; mkdir -p "$AGYW"
@@ -971,7 +1070,7 @@ payload Bash "gh pr merge 42 --squash --match-head-commit abc123" > "$RESOLVE_RO
 cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-gen1.sh" \
     "$RESOLVE_ROOT_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 RESOLVE_ROOT_PRE_OUT="$TMP/resolve-root-pre-out"; RESOLVE_ROOT_PRE_ERR="$TMP/resolve-root-pre-err"
-( unset HANDOVER_DIR; cd "$RESOLVE_ROOT_ANCHOR" && \
+( unset HANDOVER_DIR HIMMEL_REPO; cd "$RESOLVE_ROOT_ANCHOR" && \
     HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-resolve-root-pre.log" \
     bash scripts/hooks/block-unresolved-cr-merge.sh < "$RESOLVE_ROOT_PAYLOAD" \
     > "$RESOLVE_ROOT_PRE_OUT" 2>"$RESOLVE_ROOT_PRE_ERR" )
@@ -985,7 +1084,7 @@ fi
 
 cp "$HOOK" "$RESOLVE_ROOT_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 RESOLVE_ROOT_POST_OUT="$TMP/resolve-root-post-out"; RESOLVE_ROOT_POST_ERR="$TMP/resolve-root-post-err"
-( unset HANDOVER_DIR; cd "$RESOLVE_ROOT_ANCHOR" && \
+( unset HANDOVER_DIR HIMMEL_REPO; cd "$RESOLVE_ROOT_ANCHOR" && \
     HIMMEL_CONSOLE_LEG=1 GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-resolve-root-post.log" \
     bash scripts/hooks/block-unresolved-cr-merge.sh < "$RESOLVE_ROOT_PAYLOAD" \
     > "$RESOLVE_ROOT_POST_OUT" 2>"$RESOLVE_ROOT_POST_ERR" )
@@ -1336,6 +1435,7 @@ fi
 }
 
 trust_fixture() {
+unset HIMMEL_REPO
 go_fixture
 TRUST_ANCHOR="$TMP/trust-anchor"
 mkdir -p "$TRUST_ANCHOR/scripts/hooks"
@@ -1488,6 +1588,9 @@ HK="$TMP/hk-anchor"
 HKPIN="gh pr merge 42 --squash --match-head-commit abc123"
 HKLOG="$TMP/hk-helper.log"
 : > "$HKLOG"
+go_fixture
+export HANDOVER_DIR="$GOROOT"
+printf 'pr=42\nhead=abc123\nby=test\nat=now\nmac=%s\n' "$GO_MAC_42" > "$GOROOT/.locks/go/42.abc123"
 mkdir -p "$HK/scripts/handover/chief-kit"
 cp -R "$SCRIPT_DIR/../lib" "$HK/scripts/lib"
 cp_crgate_deps "$HK/scripts/lib"
@@ -1646,6 +1749,7 @@ lane red_control missing_lib bitbucket &
 lane review_state agy &
 lane worker_go no_timeout &
 lane interaction &
+lane himmel_go &
 lane trust_path &
 lane trust_read harness &
 wait

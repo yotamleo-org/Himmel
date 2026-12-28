@@ -6,6 +6,32 @@
 set -uo pipefail
 umask 077
 GH="${GH_CMD:-gh}"
+files_of() (
+    nwo=$1 pr=$2 head=$3
+    q='"\(.head.sha)|\(.changed_files)"'
+    command -v jq >/dev/null 2>&1 || exit 1
+    meta=$("$GH" api "repos/$nwo/pulls/$pr" --jq "$q" 2>/dev/null) || exit 1
+    [ "${meta%%|*}" = "$head" ] || exit 1
+    count=${meta#*|}
+    case "$count" in ''|*[!0-9]*) exit 1 ;; esac
+    files=$("$GH" api --paginate "repos/$nwo/pulls/$pr/files" \
+        --jq '.[] | {filename, previous_filename, status, patch} | @json' 2>/dev/null) || exit 1
+    names=$(printf '%s' "$files" | jq -r '.filename') || exit 1
+    listed=0
+    if [ -n "$names" ]; then
+        [ "$(printf '%s\n' "$names" | wc -l | tr -d ' ')" -lt 3000 ] || exit 1
+        listed=$(printf '%s\n' "$names" | LC_ALL=C sort -u | wc -l | tr -d ' ')
+    fi
+    [ "$listed" -eq "$count" ] || exit 1
+    meta=$("$GH" api "repos/$nwo/pulls/$pr" --jq "$q" 2>/dev/null) || exit 1
+    [ "${meta%%|*}" = "$head" ] || exit 1
+    [ -z "$files" ] || printf '%s\n' "$files"
+)
+if [ "${1:-}" = --files ]; then
+    [ "$#" -eq 4 ] || exit 1
+    files_of "$2" "$3" "$4"
+    exit
+fi
 nwo="${1:-}"; ttl="${2:-}"; shift 2 2>/dev/null || exit 1
 case "$nwo" in ''|*[!A-Za-z0-9._/-]*|*/*/*|/*|*/) exit 1 ;; */*) ;; *) exit 1 ;; esac
 case "$ttl" in ''|*[!0-9]*) exit 1 ;; esac

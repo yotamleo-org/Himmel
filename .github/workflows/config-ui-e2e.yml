@@ -48,6 +48,16 @@ jobs:
       # The cache holds browsers, not the runner's OS libraries: install deps even on a hit.
       - name: Provision Chromium and system dependencies
         run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Pinned gitleaks for the browser tests that write rows
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Run browser tests
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/report.json
