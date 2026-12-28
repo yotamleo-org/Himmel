@@ -827,7 +827,10 @@ seeds the default answer at each later question, it never skips one), the scope
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
-shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
+shows the derived plan. On a new computer a plain `install` asks only the profile,
+the vault, the personal or medical vault, the secrets walk, the commit rules and the
+guard plugin; everything else takes its default and is listed at the end, and
+`install --ask-all` asks it all. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:
 

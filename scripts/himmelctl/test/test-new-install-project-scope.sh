@@ -143,3 +143,32 @@ rc=0; out=$(HIMMELCTL_REPO_ROOT="$work/fakeroot" ctl_in "$work/sset" "$work/adop
 [[ "$out" != *'nothing to converge'* && "$out" == *'jira-cli-dist-build'* ]] \
   || fail "ensure --items on a missing part must not report success: rc=$rc: $out"
 echo "ok: a part named to ensure is converged, chosen or not"
+
+mkdir -p "$work/short/.claude" "$work/seen/.claude/himmel"
+cp "$repo_root/docs/setup/profiles/adopter-project.install-profile.json" "$work/seen/.claude/himmel/install-profile.json"
+asked() {
+  local home="$1"; shift
+  ( cd "$work/adopter" && HOME="$home" USERPROFILE="$home" HIMMELCTL_CACHE_DIR="$home/.claude/himmel" \
+      CLAUDE_CONFIG_DIR="$home/.claude" HIMMELCTL_INTERACTIVE=1 "$node_bin" "$wizard" install --dry-run "$@" </dev/null 2>&1 )
+}
+questions() { grep -c '^? ' <<<"$1"; }
+
+out=$(asked "$work/short") || fail "new computer, plain install: $out"
+[ "$(questions "$out")" -eq 6 ] || fail "new computer: want 6 questions, got $(questions "$out"): $(grep '^? ' <<<"$out")"
+for q in '? profile' '? vault' '? do you keep a personal/medical vault' '? walk through secrets' '? write these commit rules' '? enable himmel-guard'; do
+  grep -qF "$q" <<<"$out" || fail "new computer: the real choice '$q' was not asked"
+done
+grep -q 'left at the default (.*handover, lanes, always-on' <<<"$out" || fail "new computer: the defaults are not listed: $out"
+grep -q 'install --ask-all' <<<"$out" || fail "new computer: no command to be asked everything: $out"
+echo "ok: a new computer is asked six questions and told what was defaulted"
+
+out=$(asked "$work/short" --ask-all) || fail "--ask-all: $out"
+[ "$(questions "$out")" -gt 40 ] || fail "--ask-all: want every question, got $(questions "$out")"
+grep -q 'left at the default' <<<"$out" && fail "--ask-all: nothing is defaulted unasked"
+echo "ok: --ask-all asks everything"
+
+out=$(asked "$work/seen") || fail "installed before: $out"
+[ "$(questions "$out")" -gt 40 ] || fail "installed before: want every question, got $(questions "$out")"
+out=$(HIMMEL_USER_SCOPE_INSTALL=1 asked "$work/short") || fail "user-scope computer: $out"
+[ "$(questions "$out")" -gt 40 ] || fail "user-scope computer: want every question, got $(questions "$out")"
+echo "ok: a computer that already has himmel is asked as before"
