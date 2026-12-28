@@ -18,7 +18,7 @@ echo "console.log('ok');" > plain.test.mjs
 rc=0
 GITHUB_ACTIONS=true node --test --test-reporter="$reporter" --test-reporter-destination=report.jsonl \
     --test-reporter=spec --test-reporter-destination=stdout whole.test.mjs plain.test.mjs > out 2>&1 || rc=$?
-last="$(tail -n 1 out | sed -E 's/duration_ms [0-9.]+/duration_ms N/')"
+last="$(tail -n 1 out | sed -E -e "s#$(pwd -P)/##" -e 's/duration_ms [0-9.]+/duration_ms N/')"
 
 echo "A run with whole.test.mjs and plain.test.mjs, which never imports node:test"
 echo "exit $rc"
