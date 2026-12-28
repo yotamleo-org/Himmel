@@ -57,6 +57,7 @@ async function withRepo(fn) {
   const git = gitIn(dir);
   try {
     git('init', '-q', '-b', 'main');
+    git('config', 'maintenance.auto', 'false');
     git('commit', '-q', '--allow-empty', '-m', 'init');
     await fn({ dir, git, write: (name, content) => writeFile(path.join(dir, name), content) });
   } finally {

@@ -16,7 +16,7 @@ fork_repo:            https://github.com/yotamleo/claude-hud   # public fork
 upstream_repo:        https://github.com/jarrodwatts/claude-hud
 pinned_commit:        83e98cf0806d137ea94133ea4945821ede9ee420  # v0.14.1, 6 commits past cf95a32
 pinned_upstream_tree: e5d6f038055d8a3fe05bbdc2ac3c3a4de0321907  # git tree of pinned_commit (provenance)
-vendored_tree_hash:   48b4f408b3ee5d55977720ec1afca889efea6a40632258c0a99a54b6a30054a9  # sha256 over VENDORED.manifest
+vendored_tree_hash:   f0734d1658b731c64ff46bbb8fed3c6f51565aaf3ffc07393339af35d36cc042  # sha256 over VENDORED.manifest
 vendored_at:          2026-10-31
 ```
 
@@ -72,7 +72,8 @@ protected: editing it without bumping the pin trips the guard.
   A hit starts no git program; any unreadable or corrupt file runs git as before. It is
   skipped when `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or
   `GIT_CEILING_DIRECTORIES` is set. Tests:
-  `tests/git-cache.test.js`.
+  `tests/git-cache.test.js`. Its test repositories set `maintenance.auto=false`, so git
+  starts no background maintenance that could outlive a test's clean-up.
 
 - **Display config:** `config/himmel-config.json` sets
   `display.showEffortLevel: true` and `display.contextValue: "both"` so the
