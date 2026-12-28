@@ -104,6 +104,9 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
+    local mp_dir="" rel fv
+    mp_dir=$(jq -r --arg m "$mp_name" '.[$m].source | select(.source == "directory") | .path // empty' \
+        "$(dirname "$installed_json")/known_marketplaces.json" 2>/dev/null | tr -d '\r' || true)
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
     local entry_q='(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0])'
     while IFS= read -r name; do
@@ -126,6 +129,18 @@ report_plugin_gap() {
                 if [ -z "$sv" ] && [ "$bad_src" = 0 ]; then
                     sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
                 fi
+                rel=""
+                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | if type == "object" then .source else . end | strings][0] // empty' \
+                    "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                case "$rel" in
+                    "") [ -z "$mp_dir" ] || bad_src=1 ;;
+                    ./*)
+                        fv=$(jq -r '.version | strings' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version | strings][0] // empty' \
+                            "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || bad_src=1
+                        iv="$fv" ;;
+                esac
                 if [ "$bad_src" = 1 ]; then
                     unknown_ver="$unknown_ver $name"
                 elif [ -z "$sv" ]; then
@@ -150,8 +165,8 @@ $declared
 EOF
 
     if [ -z "$missing" ] && [ -z "$shadowed" ]; then
-        echo "    all $total @$mp_name plugins installed from @$mp_name."
-        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed"
+        echo "    all $total @$mp_name plugins installed from @$mp_name. Versions not compared here (--versions does)."
+        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed, versions not compared"
         if [ -n "$unknown_ver" ]; then
             _ver_row plugins "$ok/$total installed" "$total declared" unknown "could not read version for:$unknown_ver${drifted:+; version drift:$drifted}"
         elif [ -n "$drifted" ]; then
@@ -434,16 +449,18 @@ update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
+    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ -n "${CODEX_BIN:-}" ]; then
         if [ ! -x "$CODEX_BIN" ]; then
             echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
+            [ ! -d "$cache" ] || upd_left "Codex" "CODEX_BIN set but not executable"
             return 0
         fi
     elif ! command -v codex >/dev/null 2>&1; then
         echo "    skip: codex CLI not on PATH — codex side not provisioned."
+        [ ! -d "$cache" ] || upd_left "Codex" "codex CLI not on PATH"
         return 0
     fi
-    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
         return 0
@@ -463,6 +480,7 @@ update_codex() {
     fi
     if ! bash "$installer"; then
         echo "    warn: codex re-provision failed (non-fatal) — run bash scripts/codex/install-himmel-codex.sh yourself." >&2
+        upd_left "Codex" "re-provision failed"
     fi
     return 0
 }
@@ -823,7 +841,7 @@ _runner_flag_value() {
 
 _pipeline_rearm_args() {
     local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" d fh hv sy he hdow
-    local hm sm lm vault feed prom act ig
+    local hm sm lm vault feed prom act ig xm
     fh=$(_cron_entry_time "$bin" HIMMEL-Pipeline-FetchHealth) || return 1
     hv=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Harvest) || return 1
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
@@ -841,10 +859,11 @@ _pipeline_rearm_args() {
     prom=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-promote .* --limit \([0-9]*\).*/\1/p') || return 1
     act=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-actions .* --limit \([0-9]*\).*/\1/p') || return 1
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
+    xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
-        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --vault "$vault"
+        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --x-media-limit "$xm" --vault "$vault"
 }
 
 _time_only_rearm_args() {
@@ -854,11 +873,21 @@ _time_only_rearm_args() {
     printf '%s\n' --force --time "${e% *}"
 }
 
+_driftfix_rearm_args() {
+    local bin="${DRIFTFIX_CRONTAB:-crontab}" d r m
+    d=$(_cron_entry_time "$bin" HIMMEL-DriftFix) || return 1
+    r=$(_cron_entry_time "$bin" HIMMEL-ForkResync) || return 1
+    [ "${d#* }" = "*" ] && [ "${r#* }" = "*" ] || return 1
+    m=$(_runner_flag_value "$1/drift-fix.sh" 's/.* --model \([^ ]*\) .*/\1/p') || return 1
+    printf '%s\n' --force --time "${d% *}" --resync-time "${r% *}" --model "$m"
+}
+
 _cadence_rearm_args() {
     local label="$1" bat_dir="$2" flags="$3" f
     case "$label" in
         steering-cull-cadence) _steering_cull_rearm_args "$bat_dir" ;;
         pipeline-cadence) _pipeline_rearm_args "$bat_dir" ;;
+        drift-fix-cadence) _driftfix_rearm_args "$bat_dir" ;;
         qmd-cadence) _time_only_rearm_args "${QMD_CADENCE_CRONTAB:-crontab}" HIMMEL-Qmd-Reindex ;;
         upstream-watch-cadence) _time_only_rearm_args "${UPSTREAMWATCH_CRONTAB:-crontab}" HIMMEL-UpstreamWatch ;;
         graph-choices-cadence) _time_only_rearm_args "${GRAPH_CHOICES_CRONTAB:-crontab}" HIMMEL-GraphChoices ;;
@@ -905,6 +934,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cad
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|scripts/graphify/graph-choices-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|scripts/upstreams/drift-fix-cadence.sh|--force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     return 0
 }
@@ -1350,12 +1380,26 @@ run_env_migration() {
     echo ""
     echo "==> .env migration"
     out=$(bash "$script" --dry-run --env "$envfile" 2>&1) || rc=$?
+    local full=0 owed
+    if [ "$UPD_FULL" = 1 ] || [ "$UPD_VERBOSE" = 1 ]; then full=1; fi
     case "$rc:$out" in
+        0:*"scrub only: "*)
+            owed=${out#*"scrub only: "}; owed=${owed%% *}
+            STATUS_env_migration="up-to-date"; DETAIL_env_migration="nothing to move; backup cleanup owed"
+            if [ "$full" = 1 ]; then
+                printf '%s\n' "$out" | sed 's/^/    /'
+            else
+                printf '%s\n' "$out" | grep -F 'WARN the quote opened' | sed 's/^/    /'
+                printf '    backup cleanup owed: %s file(s) still hold secret lines — when ready: bash %q -y\n' "$owed" "$script"
+            fi
+            return 0 ;;
         0:*"nothing to move"*)
             case "$out" in
                 *"WARN no keyring backend"*)
                     STATUS_env_migration="incomplete"; DETAIL_env_migration="no unlocked keyring: secrets not moved to a keyring; see the WARN above" ;;
-                *) STATUS_env_migration="up-to-date" ;;
+                *)
+                    STATUS_env_migration="up-to-date"
+                    [ "$full" = 1 ] || out=$(printf '%s\n' "$out" | grep -F 'WARN the quote opened') || return 0 ;;
             esac ;;
         0:*"dry run: nothing written"*)
             STATUS_env_migration="pending"; DETAIL_env_migration="apply: bash scripts/setup/migrate-env.sh -y" ;;
@@ -1459,13 +1503,13 @@ sync_t3_providers() {
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
-        [05]:*"home is still stale after refresh"*)
-            STATUS_t3_providers="failed"; DETAIL_t3_providers="a Codex profile home is still stale; see the report above"
+        [05]:*"role skills are still stale after refresh"*)
+            STATUS_t3_providers="failed"; DETAIL_t3_providers="the shared Codex role skills are still stale; see the report above"
             return 1 ;;
-        [05]:*"the home refresh waits, because "*)
-            STATUS_t3_providers="waiting"; DETAIL_t3_providers="a Codex profile home is not refreshed; see the report above" ;;
-        0:*": home refreshed"*"(no change)"*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed stale Codex profile homes" ;;
+        [05]:*"the role skills refresh waits, because "*)
+            STATUS_t3_providers="waiting"; DETAIL_t3_providers="shared Codex role skills are not refreshed; see the report above" ;;
+        0:*"refreshed shared Codex role skills"*"(no change)"*)
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed the shared Codex role skills" ;;
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
@@ -1635,6 +1679,27 @@ STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
 
+UPD_LEFT=""
+upd_left() { UPD_LEFT="${UPD_LEFT:+$UPD_LEFT; }$1 ($2)"; }
+
+_note_services() {
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit found="" row status detail
+    for unit in himmel-ui.service luna-mcp.service telegram-bridge.service himmel-bypass-launchd.service; do
+        [ ! -e "$dir/$unit" ] || found="${found:+$found }$unit"
+    done
+    if [ -n "$found" ] && command -v systemctl >/dev/null 2>&1 && ! systemctl --user show-environment >/dev/null 2>&1; then
+        upd_left "services $found" "no user service connection: systemctl --user does not answer"
+    fi
+    [ "$STATUS_codex_setup" != waiting ] || upd_left "Codex" "${DETAIL_codex_setup//$'\n'/ }"
+    for row in "config_ui|$STATUS_config_ui|$DETAIL_config_ui" "luna_mcp|$STATUS_luna_mcp|$DETAIL_luna_mcp" \
+        "telegram|$STATUS_telegram|$DETAIL_telegram" "bypass_daemon|$STATUS_bypass_daemon|$DETAIL_bypass_daemon"; do # t13b-ok: status names only, starts nothing
+        IFS='|' read -r unit status detail <<< "$row"
+        case "$status|$detail" in
+            failed\|*|skipped\|"npm not on PATH"*) upd_left "$unit" "$detail" ;;
+        esac
+    done
+}
+
 UPD_SKIP=""
 UPD_DRIFT_RAN=""
 skipped() { case " $UPD_SKIP " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -1711,6 +1776,8 @@ update_marketplace() {
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     if ! command -v "$claude_bin" >/dev/null 2>&1; then
         STATUS_marketplace="skipped"; DETAIL_marketplace="claude CLI not on PATH"
+        [ ! -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" ] ||
+            upd_left "Claude plugins" "claude CLI not on PATH"
         return 0
     fi
     if [ "$mode" = "check" ]; then
@@ -4024,7 +4091,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
+    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
@@ -4578,6 +4645,7 @@ step t3_providers sync_t3_providers || true
 step harness_links sync_harness_links || true
 step tmp_reap sync_tmp_reap || true
 
+_note_services
 print_status_table
 
 gap_audit_offer_safe() {
@@ -4607,9 +4675,12 @@ if [ "$chain_rc" -ne 0 ]; then
     exit 1
 fi
 
+if [ -z "$UPD_LEFT" ]; then
+    printf '\n==> himmel updated.\n'
+else
+    printf '\n==> himmel update not complete; the last line says what was skipped.\n'
+fi
 cat <<'EOF'
-
-==> himmel updated.
     - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
     - Plugins / slash commands / skills load at session start — RESTART any
       running Claude session to pick them up.
@@ -4637,3 +4708,4 @@ check_codex_hook_trust
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+[ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

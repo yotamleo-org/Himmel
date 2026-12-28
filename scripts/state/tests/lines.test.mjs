@@ -27,7 +27,9 @@ function sandbox() {
   const ok = (...args) => { const r = lines(...args); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const rows = (op) => JSON.parse(node('himmel-state.mjs', 'row', op, '{"type":"line"}').stdout);
   const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'lead');
-  env.HIMMEL_FILL_ORDER = path.join(root, 'fill-order.jsonl');
+  env.HANDOVER_DIR = path.join(root, 'handovers');
+  env.USER_SLUG = 't';
+  fs.mkdirSync(env.HANDOVER_DIR);
   return { lines, ok, rows, add, env, root, node };
 }
 const front = (s) => s.rows('list').filter((r) => r.state === 'front').sort((a, b) => a.body.rank - b.body.rank).map((r) => r.body.what);
@@ -74,7 +76,11 @@ function fill(s, second = 'second') {
   const buckets = ['first', second].map((title, i) => ({ id: 'group-' + i, title, waves: [['PROJ-' + (i + 1)]] }));
   const candidate = { overlay: { buckets, kind: 'pivot', opened: '2026-12-01', title: 'work' }, plan: { buckets: [] } };
   const confirm = createHash('sha256').update('0\n' + JSON.stringify(candidate)).digest('hex').slice(0, 12);
-  fs.writeFileSync(s.env.HIMMEL_FILL_ORDER, JSON.stringify({ ...candidate, rev: 1, prev: '', confirm, at: '2026-12-01', by: 't', decision: 1, words: 'order', yes: 'yes' }) + '\n');
+  const asked = spawnSync('bash', [path.join(STATE, '../handover/chief-kit/priority.sh'), 'path'], { env: s.env, encoding: 'utf8' });
+  assert.equal(asked.status, 0, asked.stderr);
+  const record = asked.stdout.trim();
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record,JSON.stringify({ ...candidate, rev: 1, prev: '', confirm, at: '2026-12-01', by: 't', decision: 1, words: 'order', yes: 'yes' }) + '\n');
 }
 
 test('a refused second bucket rolls back the first line and its history, and names the omitted buckets', () => {
