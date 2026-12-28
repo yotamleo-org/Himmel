@@ -97,6 +97,19 @@ test("12586: a registry root outside every scope brings its descendants, found t
   expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual([...BASE_OWNED, [520, "thr-b"], [521, "thr-b"]].sort((a, b) => (a[0] as number) - (b[0] as number)));
 });
 
+test("13327: a worker and its child share one search for a session outside the provider log tail", async () => {
+  const h = host((w) => {
+    w.logs["events.chief.log"] += '{"sessionId":"other","key":"x:thread:other:y"}\n'.repeat(4_001);
+  });
+  let reads = 0;
+  const fs = { ...realFs, read: async (path: string) => {
+    if (path.endsWith("/events.chief.log")) reads++;
+    return realFs.read(path);
+  } };
+  expect(pairs(await ownedPids(deps(h, { fs }), live(h.w)))).toEqual(BASE_OWNED);
+  expect(reads).toBe(1);
+});
+
 test("13327: a session named only at the end of a long provider log finds its thread at the first look", async () => {
   const h = host((w) => {
     const [name, line] = Object.entries(w.logs)[0], late = "sess-late-1";
