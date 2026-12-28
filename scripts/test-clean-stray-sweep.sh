@@ -32,7 +32,7 @@ fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FA
 . "$SCRIPT_DIR/lib/prim.sh" || exit 1
 TMP_ROOT=$(tmpdir) || { echo "setup: cannot make the fixture root" >&2; exit 1; }
 TMP_ROOT_UNIX="$TMP_ROOT"
-TMP_ROOT=$(canon_path "$TMP_ROOT")
+TMP_ROOT=$(canon_path "$TMP_ROOT") || exit 1
 export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
 mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
 unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON

@@ -612,33 +612,75 @@ else
 fi
 
 cleanup_without_home() {
-    local f name rc
+    local f
     for f in "$@"; do
-        # shellcheck disable=SC2016
-        grep -Eq '^ *[A-Z_]+="\$SCRIPT_DIR/worktree\.sh"|^[^#]*bash "[^"]*/worktree\.sh" prune' "$f"
-        rc=$?
-        if [ "$rc" -gt 1 ]; then printf '%s (not read)\n' "${f##*/}"; continue; fi
-        [ "$rc" -eq 0 ] || continue
-        for name in HOME TMPDIR HIMMEL_WORKTREE_LOG_DIR; do
-            grep -Eq "^[^#]*export ([^#]* )?$name=" "$f" || printf '%s: %s\n' "${f##*/}" "$name"
-        done
+        awk -v file="${f##*/}" '
+            BEGIN {
+                split("HOME TMPDIR HIMMEL_WORKTREE_LOG_DIR T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON", key)
+            }
+            /^[[:space:]]*(#|echo |printf )/ { next }
+            /^[[:space:]]*[A-Z_]+="\$SCRIPT_DIR\/worktree\.sh"/ {
+                script = $1
+                sub(/=.*/, "", script)
+            }
+            /bash "[^"]*\/worktree\.sh" prune/ ||
+            (script && (index($0, "\"$" script "\" prune") || index($0, "\"$" script "\" \"$@\""))) {
+                called = 1
+                exit
+            }
+            $1 == "export" || $1 == "unset" {
+                for (i = 2; i <= NF; i++) {
+                    if ($i ~ /^#/) break
+                    if ($1 == "unset") cleared[$i] = 1
+                    else if (split($i, pair, "=") > 1) exported[pair[1]] = 1
+                }
+            }
+            END {
+                if (script || called)
+                    for (i = 1; i <= 7; i++)
+                        if (!(i <= 3 ? exported[key[i]] : cleared[key[i]]))
+                            print file ": " key[i]
+            }
+        ' "$f" || printf '%s (not read)\n' "${f##*/}"
     done
 }
 hm_dir="$TMPDIR_ROOT/own-home"
 mkdir -p "$hm_dir"
-# shellcheck disable=SC2016
-hm_call='CLEAN_GARDEN="$SCRIPT_DIR/worktree.sh"'
-printf '%s\n' "$hm_call" > "$hm_dir/test-forgets.sh"
-printf 'echo "bash scripts/worktree.sh prune"\n' > "$hm_dir/test-mentions.sh"
-# shellcheck disable=SC2016
-printf 'export HOME="$T/home"\n%s\n' "$hm_call" > "$hm_dir/test-no-log-folder.sh"
-# shellcheck disable=SC2016
-printf 'export T3CODE_HOME="$T/t3" HIMMEL_WORKTREE_LOG_DIR="$T/logs"\nbash "$S/%s" prune\n' worktree.sh > "$hm_dir/test-other-home.sh"
-# shellcheck disable=SC2016
-printf 'export HOME="$T/home" TMPDIR="$T/tmp" HIMMEL_WORKTREE_LOG_DIR="$T/logs"\n%s\n' "$hm_call" > "$hm_dir/test-remembers.sh"
+hm_call="bash \"\$S/worktree.sh\" prune"
+hm_paths="export HOME=\"\$T/home\" TMPDIR=\"\$T/tmp\" HIMMEL_WORKTREE_LOG_DIR=\"\$T/logs\""
+hm_unset='unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON'
+printf '%s\n' "$hm_unset" "$hm_call" > "$hm_dir/test-forgets.sh"
+printf '%s\n' "$hm_paths" "$hm_call" > "$hm_dir/test-inherits.sh"
+printf '%s\n' "$hm_unset" "$hm_call" "$hm_paths" > "$hm_dir/test-late.sh"
+printf "echo '%s'\n" "$hm_call" > "$hm_dir/test-mentions.sh"
+printf '%s\n' "$hm_unset" "export HOME=\"\$T/home\"" "$hm_call" > "$hm_dir/test-no-log-folder.sh"
+printf '%s\n' "$hm_unset" "export T3CODE_HOME=\"\$T/t3\" HIMMEL_WORKTREE_LOG_DIR=\"\$T/logs\"" "$hm_call" > "$hm_dir/test-other-home.sh"
+printf '%s\n' "$hm_paths" "$hm_unset" "$hm_call" > "$hm_dir/test-remembers.sh"
+printf '%s\n' "WT=\"\$SCRIPT_DIR/worktree.sh\"" "$hm_unset" "bash \"\$WT\" prune" "$hm_paths" > "$hm_dir/test-variable.sh"
 hm_out=$(cleanup_without_home "$hm_dir"/test-*.sh "$hm_dir/test-absent.sh" 2>/dev/null)
-if [ "$hm_out" = "$(printf '%s\n' 'test-forgets.sh: HOME' 'test-forgets.sh: TMPDIR' 'test-forgets.sh: HIMMEL_WORKTREE_LOG_DIR' 'test-no-log-folder.sh: TMPDIR' 'test-no-log-folder.sh: HIMMEL_WORKTREE_LOG_DIR' 'test-other-home.sh: HOME' 'test-other-home.sh: TMPDIR' 'test-absent.sh (not read)')" ]; then
-    pass "HOME: the check names the made-up tests without a home, temp folder or log folder, and one it cannot read"
+hm_expected=$(cat <<'EOF'
+test-forgets.sh: HOME
+test-forgets.sh: TMPDIR
+test-forgets.sh: HIMMEL_WORKTREE_LOG_DIR
+test-inherits.sh: T3CODE_HOME
+test-inherits.sh: T3_USERDATA
+test-inherits.sh: CLAUDE_CONFIG_DIR
+test-inherits.sh: HIMMEL_INSTALLED_PLUGINS_JSON
+test-late.sh: HOME
+test-late.sh: TMPDIR
+test-late.sh: HIMMEL_WORKTREE_LOG_DIR
+test-no-log-folder.sh: TMPDIR
+test-no-log-folder.sh: HIMMEL_WORKTREE_LOG_DIR
+test-other-home.sh: HOME
+test-other-home.sh: TMPDIR
+test-variable.sh: HOME
+test-variable.sh: TMPDIR
+test-variable.sh: HIMMEL_WORKTREE_LOG_DIR
+test-absent.sh (not read)
+EOF
+)
+if [ "$hm_out" = "$hm_expected" ]; then
+    pass "HOME: the check names missing or late setup and inherited paths, and ignores a printed command"
 else
     fail "HOME: the check named: $hm_out"
 fi
