@@ -33,7 +33,7 @@ const PRS: DbFacts["prs"] = [["feat/proj-1-month", "PROJ-1"], ["fix/proj-2-impor
 const thread = (title: string, prs: number[], state: T3Node["state"] = "waiting"): T3Node => ({ threadId: title, parent: null, title, role: "builder", state, instance: null, model: null, createdAt: 1, updatedAt: null, ticket: null, prs: prs.map((number) => ({ number, url: null, open: true })) });
 const facts = (x: Partial<Facts> = {}): Facts => ({
   jira: { issues: new Map(TITLES.map((_, i) => [`PROJ-${i + 1}`, issue(i + 1)])), current: "v0.9.1", versions: [{ n: "v0.9.1", rel: false, date: "" }] },
-  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set() },
+  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows: [] },
   git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: GH, sources: SOURCES, slug: "Example/Repo", ...x,
 });
 const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model;
