@@ -11,17 +11,18 @@ w=$(mktemp -d "${TMPDIR:-.}/red.XXXXXX") || fail "no sandbox"  # prim-ok: the dr
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" || fail "cannot make folders"
 
-cat > "$w/bin/gh" <<'SH'
+cat > "$w/bin/gh" <<'SH' || fail "cannot write the gh stub"
 #!/usr/bin/env bash
 case "$1 $2" in
   "api repos/o/r/actions/runs/900") printf '%s\tschedule\tmain\tabc\tfailure\tU\n' "$NAME" ;;
   "issue create") echo opened >> "$OPENED" ;;
 esac
 SH
-chmod +x "$w/bin/gh"
+chmod +x "$w/bin/gh" || fail "cannot start the gh stub"
 
 silent="" n=0
-for f in .github/workflows/*.yml; do
+for f in .github/workflows/*.yml .github/workflows/*.yaml; do
+    [ -f "$f" ] || continue
     grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
     name=$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1)
     name=${name#\"} name=${name%\"}

@@ -53,19 +53,28 @@ ci_name="$(sed -n 's/^name:[[:space:]]*//p' "$WFDIR/ci.yml" | head -n 1)"
 if grep -Fxq "$ci_name" <<< "$listed"; then bad "CI must stay out of the list (main-sweep-red.yml owns it)"; else ok "CI is not tracked here (main-red keeps it)"; fi
 
 unaccounted() {
-  local f name
-  for f in "$1"/*.yml "$1"/*.yaml; do
-    [ -f "$f" ] || continue
-    grep -Eq '^[[:space:]]*-[[:space:]]*cron:' "$f" || continue
-    name="$(sed -n 's/^name:[[:space:]]*//p' "$f" | head -n 1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/')"
-    if [ -z "$name" ]; then echo "${f##*/} (no name:)"; continue; fi
-    grep -Fxq -- "$name" "$2" && continue
-    awk -v p="# not-listed: $name -- " 'index($0, p) == 1 && length($0) > length(p) { f = 1 } END { exit !f }' "$2" && continue
-    echo "$name"
-  done
+  python3 -I - "$1" "$2" <<'PY'
+import glob, os, sys, yaml
+with open(sys.argv[2], encoding="utf-8") as h:
+    lines = h.read().splitlines()
+listed = {l for l in lines if l and not l.startswith("#")}
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "*.yml")) + glob.glob(os.path.join(sys.argv[1], "*.yaml"))):
+    with open(path, encoding="utf-8") as h:
+        doc = yaml.safe_load(h)
+    on = doc.get("on", doc.get(True))
+    if "schedule" not in ([on] if isinstance(on, str) else on):
+        continue
+    name = str(doc.get("name") or "")
+    mark = "# not-listed: %s -- " % name
+    if not name:
+        print("%s (no name:)" % os.path.basename(path))
+    elif name not in listed and not any(l.startswith(mark) and l[len(mark):].strip() for l in lines):
+        print(name)
+PY
 }
-missing="$(unaccounted "$WFDIR" "$LIST")"
-if [ -z "$missing" ]; then
+if ! missing="$(unaccounted "$WFDIR" "$LIST")"; then
+  bad "the scheduled workflows could not be read (python3 with yaml is required)"
+elif [ -z "$missing" ]; then
   ok "every scheduled workflow is listed or named as not listed with a reason"
 else
   bad "scheduled workflows neither listed nor named with a reason in workflow-red-list.txt: $missing"
@@ -76,12 +85,21 @@ fi
 TMP="$(himmel_tmp_mkdir workflow-red)" || { echo "FAIL - no disk temp root" >&2; exit 1; }
 if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then echo "FAIL - no temp dir" >&2; exit 1; fi
 trap 'rm -rf "$TMP"' EXIT
-printf 'name: planted-nightly\non:\n  schedule:\n    - cron: "1 1 * * *"\n' > "$TMP/planted.yml"
-printf '# not-listed: planted-nightly -- \n' > "$TMP/no-reason.txt"
+mkdir -p "$TMP/block" "$TMP/flow" "$TMP/broken" || { echo "FAIL - no control dirs" >&2; exit 1; }
+printf 'name: planted-nightly\non:\n  schedule:\n    - cron: "1 1 * * *"\n' > "$TMP/block/planted.yml"
+printf "name: 'planted-nightly' # nightly\non: {schedule: [{cron: '1 1 * * *'}]}\n" > "$TMP/flow/planted.yaml"
+printf 'name: [\n' > "$TMP/broken/planted.yml"
+printf '# not-listed: planted-nightly --  \n' > "$TMP/no-reason.txt"
 printf '# not-listed: planted-nightly -- it files its own issue\n' > "$TMP/reason.txt"
-if [ "$(unaccounted "$TMP" "$LIST")" = planted-nightly ] && [ "$(unaccounted "$TMP" "$TMP/no-reason.txt")" = planted-nightly ] \
-   && [ -z "$(unaccounted "$TMP" "$TMP/reason.txt")" ]; then
-  ok "control: a planted scheduled workflow is refused until it is listed or given a reason"
+control=1
+for d in "$TMP/block" "$TMP/flow"; do
+  [ "$(unaccounted "$d" "$LIST")" = planted-nightly ] || control=0
+  [ "$(unaccounted "$d" "$TMP/no-reason.txt")" = planted-nightly ] || control=0
+  [ -z "$(unaccounted "$d" "$TMP/reason.txt")" ] || control=0
+done
+if unaccounted "$TMP/broken" "$LIST" > /dev/null 2>&1; then control=0; fi
+if [ "$control" -eq 1 ]; then
+  ok "control: a planted scheduled workflow, block or flow style, is refused until listed or given a reason; an unreadable one fails"
 else
   bad "control: the planted scheduled workflow was not judged as expected"
 fi
