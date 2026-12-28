@@ -238,13 +238,13 @@ function diag(rule, field, severity, message) {
   return { rule, field, severity, message };
 }
 
-const SIGN_IN = /\bclaude\s+(?:auth\s+login|setup-token|\/login|login)\b|\b(?:sign|log)(?:s|ed|ing|ged|ging)?[ -]?in(?:to)?\b/i;
-const TEST_MACHINE = /\b(?:test\s+(?:machine|box|host)e?s?|vms?|guests?|rented(?:\s+test)?\s+machines?|sandbox(?:es)?)\b/i;
+const SIGN_IN = /\bclaude\s+(?:auth\s+login|setup-token|\/login|login)\b|(?<![\w./:-])\/login\b|\b(?:sign|log)(?:s|ed|ing|ged|ging)?[ -]?in(?:to)?\b/i;
+const TEST_MACHINE = /\b(?:test\s+(?:machine|box|host|server)e?s?|vms?|(?<!\bas\s+(?:a\s+)?)guests?|rented(?:\s+test)?\s+machines?|sandbox(?:es)?)\b/i;
 
 function signInSentence(blocks) {
   const lines = (blocks ?? []).flatMap((b) => String(b.text).split('\n'));
   if (!lines.some((l) => TEST_MACHINE.test(l))) return undefined;
-  return lines.flatMap((l) => l.split(/(?<=[.;!?])\s+/)).find((sentence) => SIGN_IN.test(sentence))?.trim();
+  return lines.flatMap((l) => l.split(/(?<=[.!?])\s+/)).find((sentence) => SIGN_IN.test(sentence))?.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
 }
 
 /**

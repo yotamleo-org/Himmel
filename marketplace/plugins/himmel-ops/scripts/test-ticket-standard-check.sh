@@ -474,6 +474,12 @@ check "S9 the machine named in Plan, the sign-in in Proof: exits 0" "$rc" 0
 hasnt "S9 the machine named in Plan, the sign-in in Proof: no warning" "$out" "may ask for a sign-in"
 warned "S10 sign into" Proof 'Sign into Claude on the test VM' 'Sign into Claude'
 warned "S11 a test host" Proof 'On the test host, run claude auth login' 'On the test host'
+warned "S13 a bare /login on a test VM" Proof 'On the test VM, enter `/login` in Claude Code.' 'On the test VM'
+warned "S14 a test server" Proof 'On the test server, run claude auth login' 'On the test server'
+quiet "S15 a guest account is no test machine" Proof 'Log in as a guest on your laptop.'
+warned "S16 clauses joined by a semicolon are quoted whole" Proof 'Run claude auth login; then start the suite on the test VM.' 'Run claude auth login; then start the suite on the test VM.'
+warned "S17 a sentence with control characters" Proof $'Run claude auth login \e[2K on the test VM.' 'Run claude auth login'
+hasnt "S17 no control character reaches the output" "$out" $'\e'
 }
 signin Proof 'Sign in to Claude on the test VM.'
 run Epic "$td/s-Proof.md" "$q" --sector X
