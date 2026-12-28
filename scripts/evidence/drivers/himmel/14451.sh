@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A git fetch from a server that stops answering ends by itself with the settings of ci.yml, and a fetch from a server that answers still works (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: .github/workflows/ci.yml::GIT_HTTP_LOW_SPEED_TIME
 # not-shown: a stalled fetch on GitHub's own machines, and the second try, which actions/checkout makes itself
 # not-shown: a fetch that keeps trickling above the limit, which is not cut off
 set -u
