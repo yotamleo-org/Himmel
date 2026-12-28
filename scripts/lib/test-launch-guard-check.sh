@@ -76,6 +76,7 @@ build_hermetic_bin "$core_bin" bash git jq python3 grep sed cat cp mv rm ln mkdi
 mkdir -p "$node_dir" && ln -s "$NODE" "$node_dir/node" || fail "fixture: link node"
 cat > "$core_bin/claude" <<STUB
 #!/usr/bin/env bash
+if [ "\$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; fi
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$W/docs/setup/settings-template.json"
 fi
