@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # rerun-drivers.sh - bounded batch re-verification of merged proof drivers against the current HEAD.
-#   rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]
+#   rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
@@ -11,9 +11,9 @@ have_git=1
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || { have_git=0; ROOT="${HERE%/scripts/evidence}"; }
 [ -d "$ROOT/scripts/evidence" ] || { echo "rerun-drivers: cannot find the checkout" >&2; exit 2; }
 
-usage() { echo "usage: rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]" >&2; exit 2; }
+usage() { echo "usage: rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only] [--shard <i>/<n>]" >&2; exit 2; }
 
-dir="$ROOT/scripts/evidence/drivers/himmel" one="" limit=0 tmo=120 report="" report_only=0
+dir="$ROOT/scripts/evidence/drivers/himmel" one="" limit=0 tmo=120 report="" report_only=0 shard=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dir) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
@@ -22,6 +22,7 @@ while [ $# -gt 0 ]; do
         --timeout) [ $# -ge 2 ] || usage; tmo="$2"; shift 2 ;;
         --report) [ $# -ge 2 ] || usage; report="$2"; shift 2 ;;
         --report-only) report_only=1; shift ;;
+        --shard) [ -n "${2:-}" ] || usage; shard="$2"; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -29,6 +30,12 @@ case "$limit" in ''|*[!0-9]*) usage ;; esac
 case "$tmo" in ''|*[!0-9]*) usage ;; esac
 limit=$((10#$limit)) tmo=$((10#$tmo))
 [ "$tmo" -gt 0 ] || usage
+of=1
+if [ -n "$shard" ]; then
+    [[ $shard =~ ^([1-9][0-9]?)/([1-9][0-9]?)$ ]] || usage
+    shard=${BASH_REMATCH[1]} of=${BASH_REMATCH[2]}
+    [ "$shard" -le "$of" ] || usage
+fi
 
 if [ -n "$one" ]; then
     [ -f "$one" ] || { echo "rerun-drivers: no such driver: $one" >&2; exit 2; }
@@ -40,6 +47,14 @@ else
 fi
 [ "${#drivers[@]}" -gt 0 ] || { echo "rerun-drivers: no drivers found" >&2; exit 2; }
 [ "$limit" -eq 0 ] || [ "${#drivers[@]}" -le "$limit" ] || drivers=("${drivers[@]:0:$limit}")
+if [ -n "$shard" ]; then
+    part=()
+    for i in "${!drivers[@]}"; do
+        [ $((i % of)) -ne $((shard - 1)) ] || part+=("${drivers[$i]}")
+    done
+    [ "${#part[@]}" -gt 0 ] || { echo "rerun-drivers: no drivers in this part" >&2; exit 2; }
+    drivers=("${part[@]}")
+fi
 
 TIMEOUT=""
 for t in timeout gtimeout; do TIMEOUT="$(command -v "$t" 2>/dev/null)" && break; TIMEOUT=""; done
@@ -89,15 +104,17 @@ for drv in "${drivers[@]}"; do
     if ! grep -q '^# evidence:' "$drv_abs" 2>/dev/null; then
         emit "$name" skipped "no # evidence: header"; c_skipped=$((c_skipped + 1)); continue
     fi
-    target="$(sed -n 's/^# mutate:[[:space:]]*//p' "$drv_abs" | head -n1 | tr -d '\r')"
-    if [ -n "$target" ] && [ ! -r "$HERE/mutate-resolve.awk" ]; then echo "rerun-drivers: cannot open $HERE/mutate-resolve.awk" >&2; exit 2; fi
-    if [ -n "$target" ] && ! target_ok "$target"; then
-        emit "$name" obsolete-target "$target"; c_obsolete=$((c_obsolete + 1)); continue
-    fi
+    targets="$(sed -n 's/^# mutate:[[:space:]]*//p' "$drv_abs" | tr -d '\r')" || exit 2
+    if [ -n "$targets" ] && [ ! -r "$HERE/mutate-resolve.awk" ]; then echo "rerun-drivers: cannot open $HERE/mutate-resolve.awk" >&2; exit 2; fi
+    while IFS= read -r target; do
+        if [ -n "$target" ] && ! target_ok "$target"; then
+            emit "$name" obsolete-target "$target"; c_obsolete=$((c_obsolete + 1)); continue 2
+        fi
+    done <<< "$targets"
     wd="$scratch/run.$n"
     mkdir -p "$wd/tmp" "$wd/home"
     out="$wd/out"
-    (cd "$clone" && env TMPDIR="$wd/tmp" HOME="$wd/home" EVIDENCE_REPO="$clone" EVIDENCE_SIDE=after \
+    (cd "$clone" && env -u EVIDENCE_SIDE TMPDIR="$wd/tmp" HOME="$wd/home" EVIDENCE_REPO="$clone" \
         GIT_CONFIG_GLOBAL="$wd/home/.gitconfig" GIT_AUTHOR_NAME=rerun GIT_AUTHOR_EMAIL=rerun@invalid GIT_COMMITTER_NAME=rerun GIT_COMMITTER_EMAIL=rerun@invalid \
         "$TIMEOUT" -k 5 "$tmo" bash "$drv_abs" > "$out" 2>&1 < /dev/null)
     rc=$?

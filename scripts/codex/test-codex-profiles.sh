@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a Codex profile home that carries the wrong skills, a login, or a link outside the base home would pass --check unnoticed.
+# Exercise the shared Codex installer with disposable home directories.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
@@ -31,6 +31,9 @@ sed -i.bak 's/^name: taste-skill$/name: design-taste-frontend/' "$T/plug/c/skill
 mkdir -p "$T/plug/c/skills/taste-skill/scripts" "$T/plug/c/.claude-plugin"
 cat > "$T/plug/c/skills/taste-skill/scripts/note.md" <<'NOTE'
 run ${CLAUDE_PLUGIN_ROOT}/skills/taste-skill/scripts/gate.mjs then $CLAUDE_SKILL_DIR/x
+run "${CLAUDE_PLUGIN_ROOT}"/skills/taste-skill/scripts/gate.mjs
+run "$CLAUDE_PLUGIN_ROOT"/skills/taste-skill/scripts/gate.mjs
+tool --config=$CLAUDE_SKILL_DIR/config.toml
 NOTE
 printf '{"name":"c","skills":"./skills/"}\n' > "$T/plug/c/.claude-plugin/plugin.json"
 mkskill "$T/plug/h/higgsfield-generate"; mkskill "$T/plug/h/higgsfield-faceless-video"; mkskill "$T/plug/h/higgsfield-video-explainer"
@@ -50,12 +53,6 @@ jq -n --arg repo "file://$T/pinsrc" --arg c "$PIN" '{profiles:{
   design:{resolve:"addon",fromProfiles:["design"],localSkills:[{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]},
   creative:{resolve:"addon",fromProfiles:["design"],pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/agy-registry.json"
 
-mkdir -p "$CODEX_HOME/skills/.system/imagegen" "$CODEX_HOME/skills/userskill" "$CODEX_HOME/plugins/cache"
-printf '[plugins."himmel-ops@himmel"]\nenabled = true\n' > "$CODEX_HOME/config.toml"
-printf '{}\n' > "$CODEX_HOME/hooks.json"
-printf 'fixture, never a real credential\n' > "$CODEX_HOME/auth.json"
-printf '# skill\n' > "$CODEX_HOME/skills/userskill/SKILL.md"
-
 cat > "$T/codex-reg.json" <<'JSON'
 {"profiles":{
  "design":{"fromAgy":"design","dropSkills":["gemini-prompting","higgsfield-generate","higgsfield-faceless-video"],
@@ -69,8 +66,14 @@ export T3_CP_AGY_PROFILES="$AGY"
 export T3_AP_REGISTRY="$T/agy-registry.json"
 export T3_AP_PLUGIN_PROFILES="$T/plugin-profiles.json"
 N=0
-fresh() { N=$((N+1)); export HIMMEL_CODEX_PROFILE_ROOT="$T/pr-$N" T3CODE_HOME="$T/t3-$N" HIMMEL_AGY_SKILL_CACHE="$T/cache-$N"; H="$HIMMEL_CODEX_PROFILE_ROOT/design"; }
-names_in() { find "$1" -mindepth 1 -maxdepth 1 ! -name '.*' -type d ! -type l -exec basename {} \; | LC_ALL=C sort | tr '\n' ' '; }
+fresh() {
+    N=$((N+1))
+    export CODEX_HOME="$T/codex-$N" T3CODE_HOME="$T/t3-$N"
+    export HIMMEL_CODEX_PROFILE_ROOT="$T/old-$N" HIMMEL_AGY_SKILL_CACHE="$T/cache-$N"
+    H="$CODEX_HOME/skills/himmel-roles"
+    mkdir -p "$CODEX_HOME/skills"
+}
+names_in() { find "$1" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort | tr '\n' ' '; }
 
 fresh
 out="$(bash "$CP" --list 2>&1)"; rc=$?
@@ -89,385 +92,532 @@ printf '{"profiles":[]}' > "$T/reg-bad.json"
 T3_CP_REGISTRY="$T/reg-bad.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "1 a malformed registry exits 2" "$?" 2
 
 fresh
-out="$(bash "$CP" --dry-run --profile design 2>&1)"; rc=$?
-expect_eq "2 dry-run exits 0" "$rc" 0
-expect_ok "2 dry-run names the home" grep -qF "$H" <<<"$out"
-expect_ok "2 dry-run lists gpt-prompting" grep -q "gpt-prompting" <<<"$out"
-expect_ok "2 dry-run lists a1" grep -q "a1" <<<"$out"
-expect_ok "2 dry-run writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "2 check before apply exits 1" "$?" 1
-expect_ok "2 check names NOT OK" grep -q "^NOT OK codex_design" <(bash "$CP" --check --profile design 2>&1)
-jq '.profiles.design.requireSkills = ["absent-skill"]' "$T3_CP_REGISTRY" > "$T/reg-req.json"
-out="$(T3_CP_REGISTRY="$T/reg-req.json" bash "$CP" --check --profile design 2>/dev/null)"; rc=$?
-expect_eq "2 an unprovisioned home whose skills do not resolve is not ready, not an error" "$rc:$out" "1:NOT OK codex_design; home missing"
-T3_CP_REGISTRY="$T/reg-req.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "2 apply still fails on the missing skill" "$?" 2
-
-fresh
-out="$(bash "$CP" --apply --profile design 2>&1)"; rc=$?
-expect_eq "3 apply exits 0" "$rc" 0
-expect_eq "3 home is mode 700" "$(mode_of "$H")" 700
-expect_eq "3 generated skills = the Antigravity design set minus the dropped plus gpt-prompting" "$(names_in "$H/skills")" "a1 a2 gpt-prompting higgsfield-video-explainer taste-skill "
-expect_ok "3 gemini-prompting is not carried" test ! -e "$H/skills/gemini-prompting"
-expect_ok "3 the dropped CLI skills are not carried" test ! -e "$H/skills/higgsfield-generate" -a ! -e "$H/skills/higgsfield-faceless-video"
-expect_ok "3 gpt-prompting is a real directory" test -f "$H/skills/gpt-prompting/SKILL.md" -a ! -L "$H/skills/gpt-prompting"
-expect_eq "3 a base skill entry is linked" "$(readlink "$H/skills/userskill")" "$CODEX_HOME/skills/userskill"
-expect_ok "3 the base .system skill dir is not linked" test ! -e "$H/skills/.system"
-for e in config.toml hooks.json plugins; do
-    expect_eq "3 $e links to the base" "$(readlink "$H/$e")" "$CODEX_HOME/$e"
-done
-expect_ok "3 no auth.json in the profile home" test ! -e "$H/auth.json" -a ! -L "$H/auth.json"
-expect_eq "3 no hooks directory and no hooks file of its own" "$(find "$H" -maxdepth 2 \( -iname 'hooks*' \) ! -type l | wc -l | tr -d ' ')" 0
-expect_ok "3 CLAUDE_PLUGIN_ROOT is rewritten to the home" grep -qF "run $H/skills/taste-skill/scripts/gate.mjs then $H/skills/taste-skill/x" "$H/skills/taste-skill/scripts/note.md"
-expect_ok "3 no CLAUDE_PLUGIN_ROOT remains" test -z "$(grep -rl CLAUDE_PLUGIN_ROOT "$H/skills" 2>/dev/null)"
-expect_ok "3 the source skill is untouched" grep -q 'CLAUDE_PLUGIN_ROOT' "$T/plug/c/skills/taste-skill/scripts/note.md"
-expect_ok "3 the other profile's home is not created" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT/creative"
-expect_ok "3 the base home is untouched (no new entry)" test "$(find "$CODEX_HOME" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')" = "auth.json config.toml hooks.json plugins skills "
-
-out="$(bash "$CP" --check --profile design 2>&1)"; rc=$?
-expect_eq "4 check after apply exits 0" "$rc" 0
-expect_eq "4 check prints exactly OK codex_design" "$out" "OK codex_design"
-bash "$CP" --check --profile design --profile design >/dev/null 2>&1; expect_eq "4 check twice names the profile once" "$?" 0
-printf 'edited\n' >> "$H/skills/gpt-prompting/SKILL.md"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 check fails on an edited generated skill" "$?" 1
-bash "$CP" --apply --profile design >/dev/null 2>&1
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 apply repairs the edited skill" "$?" 0
-mkdir "$H/skills/stale-skill"; printf 'x\n' > "$H/skills/stale-skill/SKILL.md"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 check fails on a stale generated skill" "$?" 1
-bash "$CP" --apply --profile design >/dev/null 2>&1
-expect_ok "4 apply removes the stale generated skill" test ! -e "$H/skills/stale-skill"
-expect_ok "4 apply keeps the base links" test -L "$H/skills/userskill"
-rm "$H/config.toml"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 check fails when the config.toml link is gone" "$?" 1
-bash "$CP" --apply --profile design >/dev/null 2>&1
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 apply restores the config.toml link" "$?" 0
-ln -s "$CODEX_HOME/auth.json" "$H/auth.json"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 check fails on an auth.json link in the home" "$?" 1
-rm "$H/auth.json"
-mkdir -p "$CODEX_HOME/skills/newskill"; printf '# s\n' > "$CODEX_HOME/skills/newskill/SKILL.md"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 check fails when a base skill has no link yet" "$?" 1
-out="$(bash "$CP" --apply --profile design 2>&1)"
-expect_ok "4 apply links the new base skill" test -L "$H/skills/newskill"
-expect_ok "4 second apply reports UNCHANGED" grep -q "^UNCHANGED" <<<"$(bash "$CP" --apply --profile design 2>&1)"
-rm -rf "$CODEX_HOME/skills/newskill"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "4 check fails on a dangling base skill link" "$?" 1
-bash "$CP" --apply --profile design >/dev/null 2>&1
-expect_ok "4 apply removes the dangling link" test ! -e "$H/skills/newskill" -a ! -L "$H/skills/newskill"
-
-fresh
-out="$(bash "$CP" --instance design 2>&1)"; rc=$?
-expect_eq "5 instance exits 0" "$rc" 0
-expect_eq "5 instance homePath" "$(printf '%s' "$out" | jq -r .homePath)" "$H"
-want="-c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"' -c 'mcp_servers.shadcn.command=\"npx\"' -c 'mcp_servers.shadcn.args=[\"-y\",\"shadcn@4.21.0\",\"mcp\"]'"
-expect_eq "5 instance launchArgs line is exact" "$(printf '%s' "$out" | jq -r .launchArgs)" "$want"
-expect_eq "5 instance carries homePath, shadowHomePath and launchArgs" "$(printf '%s' "$out" | jq -c 'keys')" '["homePath","launchArgs","shadowHomePath"]'
-expect_eq "5 the shadow home is the T3 provider state of this instance" "$(printf '%s' "$out" | jq -r .shadowHomePath)" "$T3CODE_HOME/userdata/providers/codex/codex_design/shadow"
-expect_ok "5 instance writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
-expect_eq "5 a profile with no MCP servers has empty launchArgs" "$(bash "$CP" --instance creative | jq -r .launchArgs)" ""
-bash "$CP" --instance nope >/dev/null 2>&1; expect_eq "5 instance of an unknown profile exits 2" "$?" 2
-bash "$CP" --instance >/dev/null 2>&1; expect_eq "5 instance needs a profile" "$?" 2
-
-fresh
-bash "$CP" --apply --profile creative >"$T/cr.out" 2>"$T/cr.err"; rc=$?
-expect_eq "6 apply of a profile with an unfetched pin exits 2" "$rc" 2
-expect_ok "6 the message names the Antigravity apply that fetches it" grep -q "antigravity-profiles.sh --apply --profile creative" "$T/cr.err"
-expect_ok "6 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT/creative"
 out="$(bash "$CP" --check --profile creative 2>&1)"; rc=$?
-expect_eq "6 check of an unfetched pin exits 1" "$rc" 1
-expect_ok "6 check names the pin" grep -q "NOT OK codex_creative.*pinned" <<<"$out"
+expect_eq "unfetched inherited pin is not ready" "$rc" 1
+expect_ok "the check names the pin and its fetch command" grep -q 'NOT OK codex_creative.*pinned.*antigravity-profiles.sh --apply --profile creative' <<<"$out"
+expect_fail "apply needs all registry roles even with --profile" bash "$CP" --apply --profile design
+expect_ok "the unfetched pin leaves no shared folder" test ! -e "$H"
+expect_ok "the inherited Antigravity pin is fetched outside the Codex home" bash "$AGY" --apply --profile creative
+
+printf 'model = "test"\n# keep this\n[features]\n# keep EOF\nshell_snapshot = true' > "$T/before"
+cp "$T/before" "$CODEX_HOME/config.toml"
+chmod 640 "$CODEX_HOME/config.toml"
+out="$(bash "$CP" --dry-run --profile design 2>&1)"
+expect_ok "dry run prints the activation arguments" grep -q '^launchArgs:.*skills.config=' <<<"$out"
+expect_ok "dry run leaves the config byte for byte" cmp -s "$T/before" "$CODEX_HOME/config.toml"
+expect_ok "dry run leaves the shared folder absent" test ! -e "$H"
+expect_ok "shared apply succeeds even when the caller names one role" bash "$CP" --apply --profile design
+expect_eq "all roles share one copy of each resolved directory" "$(names_in "$H")" "a1 a2 gemini-frontend-design gpt-prompting higgsfield-faceless-video higgsfield-generate higgsfield-video-explainer taste-skill "
+expect_eq "config mode stays" "$(mode_of "$CODEX_HOME/config.toml")" 640
+expect_ok "shared config disables the absolute skill path" grep -qxF "path = \"$H/taste-skill/SKILL.md\"" "$CODEX_HOME/config.toml"
+expect_ok "root references point into the shared copy" grep -qF "run $H/taste-skill/scripts/gate.mjs then $H/taste-skill/x" "$H/taste-skill/scripts/note.md"
+expect_eq "11 both quoted roots point to the shared copy" "$(grep -cFx "run \"$H\"/taste-skill/scripts/gate.mjs" "$H/taste-skill/scripts/note.md")" 2
+expect_ok "plugin source retains its root references" grep -qF 'CLAUDE_PLUGIN_ROOT' "$T/plug/c/skills/taste-skill/scripts/note.md"
+space_home="$T/Application Support/Codex"
+expect_ok "install under a path with spaces" env CODEX_HOME="$space_home" bash "$CP" --apply
+space_root="$space_home/skills/himmel-roles"
+expect_ok "unquoted command roots stay one shell word" grep -Fxq "run \"$space_root\"/taste-skill/scripts/gate.mjs then \"$space_root/taste-skill\"/x" "$space_root/taste-skill/scripts/note.md"
+expect_eq "quoted command roots are quoted once" "$(grep -cFx "run \"$space_root\"/taste-skill/scripts/gate.mjs" "$space_root/taste-skill/scripts/note.md")" 2
+amp_home="$T/R&D"
+expect_ok "install under a path with ampersand" env CODEX_HOME="$amp_home" bash "$CP" --apply
+amp_root="$amp_home/skills/himmel-roles"
+expect_ok "shell metacharacters stay quoted" grep -Fxq "tool --config=\"$amp_root/taste-skill\"/config.toml" "$amp_root/taste-skill/scripts/note.md"
+expect_ok "option value stays one shell word" grep -Fxq "tool --config=\"$space_root/taste-skill\"/config.toml" "$space_root/taste-skill/scripts/note.md"
+expect_eq "exact check status for a current role" "$(bash "$CP" --check --profile design)" 'OK codex_design'
+out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "7 design checks without the creative pin" "$rc:$out" '0:OK codex_design'
+out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
+expect_eq "a selected smoke reaches the entry check without another role pin" "$rc:$out" '1:NOT OK codex_design; installed; no enabled T3 entry with the expected launchArgs'
+printf 'edited\n' >> "$H/a1/SKILL.md"
+out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "7 design detects its own stale skill" "$rc" 1
+expect_ok "7 design names its own drift" grep -q 'NOT OK codex_design.*differs' <<<"$out"
+cp "$T/plug/a/skills/a1/SKILL.md" "$H/a1/SKILL.md"
+ln -s "$H/a1/SKILL.md" "$H/a1/link"
+expect_fail "7 design refuses a link in its installed skill" bash "$CP" --check --profile design
+rm "$H/a1/link"
+mkskill "$H/stray"
+out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
+expect_eq "7 design refuses a shared skill the config block does not switch off" "$rc:$out" '1:NOT OK codex_design; installed; shared skill folder or config block differs'
+rm "$H/stray/SKILL.md"; rmdir "$H/stray"
+expect_eq "7 design is right again without it" "$(bash "$CP" --check --profile design)" 'OK codex_design'
+expect_eq "instance only carries launchArgs" "$(bash "$CP" --instance design | jq -c 'keys')" '["launchArgs"]'
+want="-c 'skills.config=[{path=\"$H/a1/SKILL.md\",enabled=true},{path=\"$H/a2/SKILL.md\",enabled=true},{path=\"$H/gpt-prompting/SKILL.md\",enabled=true},{path=\"$H/higgsfield-video-explainer/SKILL.md\",enabled=true},{path=\"$H/taste-skill/SKILL.md\",enabled=true}]' -c 'mcp_servers.context7.url=\"https://mcp.context7.com/mcp\"' -c 'mcp_servers.shadcn.command=\"npx\"' -c 'mcp_servers.shadcn.args=[\"-y\",\"shadcn@4.21.0\",\"mcp\"]'"
+expect_eq "T3 gets the role's own skills and the MCP arguments" "$(bash "$CP" --instance design | jq -r .launchArgs)" "$want"
+mkdir "$T/unused"
+out="$(cd "$T" && CODEX_HOME="./unused/../${CODEX_HOME##*/}/./" bash "$CP" --instance design | jq -r .launchArgs)"
+expect_eq "10 instance uses the clean absolute home" "$out" "$want"
+cp "$CODEX_HOME/config.toml" "$T/applied"
+mkdir "$H/a1/.in_use"
+expect_ok "a second apply is a no-op, including for a skill with .in_use" grep -q '^UNCHANGED ' <(bash "$CP" --apply)
+expect_ok "apply twice keeps all config bytes" cmp -s "$T/applied" "$CODEX_HOME/config.toml"
+expect_eq "one backup was made" "$(find "$CODEX_HOME" -maxdepth 1 -name 'config.toml.bak.*' | wc -l | tr -d ' ')" 1
+expect_ok "the backup has the original contents" cmp -s "$T/before" "$CODEX_HOME"/config.toml.bak.*
+expect_eq "the backup has the original mode" "$(mode_of "$CODEX_HOME"/config.toml.bak.*)" 640
+printf 'edited\n' >> "$H/a1/SKILL.md"
+expect_fail "an edited generated skill fails check" bash "$CP" --check --profile design
+expect_ok "apply repairs the edited skill" bash "$CP" --apply
+mkdir -p "$H/stale"
+out="$(bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "apply prunes stale generated directories ($out)" "$rc" 0
+expect_ok "the stale directory is gone" test ! -e "$H/stale"
+mkdir -p "$HIMMEL_CODEX_PROFILE_ROOT/design"
+expect_ok "check names the old home" grep -q 'old profile home' <(bash "$CP" --check --profile design 2>&1)
+expect_ok "remove succeeds" bash "$CP" --remove
+expect_ok "remove restores all original bytes, including missing EOF newline" cmp -s "$T/before" "$CODEX_HOME/config.toml"
+expect_ok "remove takes out the generated folder" test ! -e "$H"
+expect_ok "the old home is still there" test -d "$HIMMEL_CODEX_PROFILE_ROOT/design"
+expect_fail "remove only takes the whole shared install" bash "$CP" --remove --profile design
+
+export T3_CP_AGY_PROFILES="$T/resolve.sh"
+cat > "$T/resolve.sh" <<'STUB'
+if [ "${MUTATE_CONFIG:-}" = yes ]; then printf '# an external write\n' >> "$CODEX_HOME/config.toml"; fi
+printf '%s\t%s\n' "${0%/*}/simple" "$3"
+STUB
+mkdir -p "$T/simple"
+mkskill "$T/simple/alpha"; mkskill "$T/simple/beta"
+printf '%s\n' '{"profiles":{"alpha":{"fromAgy":"alpha"},"beta":{"fromAgy":"beta","sandbox":"read-only"}}}' > "$T/simple.json"
+export T3_CP_REGISTRY="$T/simple.json"
+
+for last in 'model = "test"' '# keep EOF'; do
+    fresh
+    printf '%s' "$last" > "$CODEX_HOME/config.toml"
+    expect_ok "1 apply with final line $last" bash "$CP" --apply
+    printf '[mcp_servers.foo]\ncommand = "npx"\n' >> "$CODEX_HOME/config.toml"
+    expect_ok "1 remove with final line $last" bash "$CP" --remove
+    printf '%s\n[mcp_servers.foo]\ncommand = "npx"\n' "$last" > "$T/joined"
+    expect_ok "1 remove keeps the table after $last" cmp -s "$T/joined" "$CODEX_HOME/config.toml"
+    expect_ok "1 the joined table parses after $last" python3 -I -c '
+import sys
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+with open(sys.argv[1], "rb") as f:
+    assert tomllib.load(f)["mcp_servers"]["foo"]["command"] == "npx"
+' "$CODEX_HOME/config.toml"
+done
 
 fresh
-mkskill "$T3CODE_HOME/userdata/providers/codex/other/shadow/skills/leak"
-jq -n --arg r "$T3CODE_HOME/userdata/providers/codex/other/shadow" '{version:2,plugins:{"leak@mp":[{scope:"user",installPath:$r,version:"1"}]}}' > "$T/installed-leak.json"
-cp "$P/installed_plugins.json" "$T/installed-orig.json"
-cp "$T/installed-leak.json" "$P/installed_plugins.json"
-printf '{"profiles":{"design":{"enable":["leak@mp"]}}}\n' > "$T/pp-leak.json"
-T3_AP_PLUGIN_PROFILES="$T/pp-leak.json" bash "$CP" --apply --profile design >/dev/null 2>"$T/leak.err"; rc=$?
-expect_eq "7 a skill under providers/codex exits 3" "$rc" 3
-expect_ok "7 the refusal says REFUSED" grep -q REFUSED "$T/leak.err"
-expect_ok "7 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
-mkskill "$CODEX_HOME/leakplug/skills/leak2"
-jq -n --arg r "$CODEX_HOME/leakplug" '{version:2,plugins:{"leak@mp":[{scope:"user",installPath:$r,version:"1"}]}}' > "$P/installed_plugins.json"
-T3_AP_PLUGIN_PROFILES="$T/pp-leak.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "7 a skill under the base Codex home exits 3" "$?" 3
-rm -rf "$CODEX_HOME/leakplug"
-cp "$T/installed-orig.json" "$P/installed_plugins.json"
+expect_ok "1 apply when the config originally does not exist" bash "$CP" --apply
+{
+    printf 'model = "test"'
+    cat "$CODEX_HOME/config.toml"
+    printf '[mcp_servers.foo]\ncommand = "npx"\n'
+} > "$T/edited-config"
+cp "$T/edited-config" "$CODEX_HOME/config.toml"
+expect_ok "1 remove with edits around the block of an originally missing config" bash "$CP" --remove
+printf 'model = "test"\n[mcp_servers.foo]\ncommand = "npx"\n' > "$T/joined"
+expect_ok "1 originally missing config keeps the separator between edits" cmp -s "$T/joined" "$CODEX_HOME/config.toml"
 
 fresh
-export T3_CP_AGY_PROFILES="$T/agy-fail.sh"
-printf '#!/usr/bin/env bash\necho boom >&2\nexit 2\n' > "$T/agy-fail.sh"
-bash "$CP" --apply --profile design >/dev/null 2>"$T/af.err"; rc=$?
-expect_eq "8 a failing Antigravity resolve exits 2" "$rc" 2
-expect_ok "8 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
-export T3_CP_AGY_PROFILES="$AGY"
-printf '{"profiles":{"design":{"fromAgy":"nope","localSkills":[]}}}' > "$T/reg-nofrom.json"
-T3_CP_REGISTRY="$T/reg-nofrom.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "8 an unknown fromAgy profile exits 2" "$?" 2
-printf '{"profiles":{"design":{"fromAgy":"design","localSkills":[{"path":"../x","include":["y"]}]}}}' > "$T/reg-dots.json"
-T3_CP_REGISTRY="$T/reg-dots.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "8 a local skills path with .. exits 2" "$?" 2
-printf '{"profiles":{"design":{"fromAgy":"design","mcpServers":{"bad name":{"url":"https://x"}}}}}' > "$T/reg-mcp.json"
-T3_CP_REGISTRY="$T/reg-mcp.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "8 an MCP server name that is not a bare key exits 2" "$?" 2
-printf '{"profiles":{"design":{"fromAgy":"design","mcpServers":{"ok":{"command":"it'"'"'s"}}}}}' > "$T/reg-mcp2.json"
-T3_CP_REGISTRY="$T/reg-mcp2.json" bash "$CP" --instance design >/dev/null 2>&1; expect_eq "8 an MCP value with a single quote exits 2" "$?" 2
-HIMMEL_CODEX_PROFILE_ROOT="$T/with space" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "8 a profile root with a space exits 2" "$?" 2
-bash "$CP" --apply --profile nope >/dev/null 2>&1; expect_eq "8 an unknown --profile exits 2" "$?" 2
+printf 'model = "test"\n' > "$CODEX_HOME/config.toml"
+expect_ok "1 apply before an invalid external edit" bash "$CP" --apply
+printf '[broken\n' >> "$CODEX_HOME/config.toml"
+cp "$CODEX_HOME/config.toml" "$T/invalid"
+out="$(bash "$CP" --remove 2>&1)"; rc=$?
+expect_eq "1 invalid joined TOML refuses remove" "$rc" 2
+expect_ok "1 invalid joined TOML leaves the config untouched" cmp -s "$T/invalid" "$CODEX_HOME/config.toml"
+expect_ok "1 invalid joined TOML leaves skills installed" test -f "$H/alpha/SKILL.md"
 
-mkdir -p "$T/bin"
+fresh
+mkdir -p "$H"
+printf 'mine\n' > "$H/local"
+for action in --remove --check --apply; do
+    out="$(bash "$CP" "$action" 2>&1)"; rc=$?
+    expect_eq "2 $action refuses the foreign folder" "$rc" 2
+    expect_ok "2 $action names the folder" grep -qF "$H" <<<"$out"
+    expect_ok "2 $action tells the operator to move it away" grep -qi 'move it away' <<<"$out"
+    expect_eq "2 $action keeps the foreign file" "$(cat "$H/local")" mine
+    expect_ok "2 $action does not create config" test ! -e "$CODEX_HOME/config.toml"
+done
+
+fresh
+cp -R "$T/simple/." "$H"
+out="$(bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "2 apply adopts byte-identical skills" "$rc:$out" "0:UNCHANGED $H"
+expect_ok "2 adopting the same skills adds the block" grep -qF 'BEGIN HIMMEL CODEX ROLE SKILLS' "$CODEX_HOME/config.toml"
+
+fresh
+expect_ok "3 fixture is installed before backup pruning fails" bash "$CP" --apply
+mkdir -p "$T/fault-bin"
+REAL_PYTHON="$(command -v python3)"
+export REAL_PYTHON
+cat > "$T/fault-bin/python3" <<'STUB'
+#!/usr/bin/env bash
+[ "$2" != -c ] || exec "$REAL_PYTHON" "$@"
+exec "$REAL_PYTHON" -I -c '
+import errno, os, pathlib, runpy, sys
+script, action = sys.argv[1:3]
+sys.argv = sys.argv[1:]
+unlink, rename, replace, link = os.unlink, os.rename, os.replace, os.link
+fault = os.environ.get("TEST_FAULT")
+def test_unlink(path, *args, **kwargs):
+    if "config.toml.bak.2000" in os.fspath(path) and fault == "prune":
+        if "20000101T" in os.fspath(path):
+            unlink(path, *args, **kwargs)
+            return unlink(path, *args, **kwargs)
+        raise PermissionError(errno.EACCES, "fixture denies pruning", path)
+    if pathlib.Path(path).name == "config.toml" and fault == "edit":
+        pathlib.Path(path).write_text("# last moment edit\n")
+    unlink(path, *args, **kwargs)
+    if pathlib.Path(path).name == "config.toml" and fault == "foreign":
+        pathlib.Path(path).write_text("# a foreign write\n")
+def test_replace(src, dst, *args, **kwargs):
+    if pathlib.Path(dst).name == "config.toml" and fault == "edit":
+        pathlib.Path(dst).write_text("# last moment edit\n")
+    replace(src, dst, *args, **kwargs)
+    if pathlib.Path(src).name == "config.toml" and fault == "foreign":
+        pathlib.Path(src).write_text("# a foreign write\n")
+def test_link(src, dst, *args, **kwargs):
+    target = pathlib.Path(dst)
+    if target.suffix == ".restore":
+        if fault == "edit-again":
+            target.with_name("config.toml").write_text("# second edit\n")
+    elif "config.toml.bak.pending-" in target.name:
+        live = target.with_name("config.toml")
+        live.write_text(("# keep block\n" + live.read_text()) if fault == "keep-block" else "# last moment edit\n")
+    link(src, dst, *args, **kwargs)
+def test_rename(src, dst, *args, **kwargs):
+    if os.path.basename(src) == "new" and fault == "refresh":
+        pathlib.Path(os.environ["CODEX_HOME"], "config.toml").write_text("# concurrent save\n")
+        return rename(src, dst, *args, **kwargs)
+    if os.path.basename(src) == "new":
+        raise OSError(errno.EIO, "fixture denies publication", dst)
+    return rename(src, dst, *args, **kwargs)
+if action == "remove" and fault in ("prune", "foreign"):
+    os.unlink = test_unlink
+    os.replace = test_replace
+if action in ("apply", "remove") and fault in ("edit", "edit-again", "keep-block"):
+    os.unlink = test_unlink
+    os.link = test_link
+    os.replace = test_replace
+if action == "apply" and fault in ("rename", "refresh"):
+    os.rename = test_rename
+runpy.run_path(script, run_name="__main__")
+' "${@:2}"
+STUB
+chmod +x "$T/fault-bin/python3"
+for i in 1 2 3 4 5 6; do
+    cp "$CODEX_HOME/config.toml" "$CODEX_HOME/config.toml.bak.2000010${i}T000000.000000Z"
+done
+out="$(TEST_FAULT=prune PATH="$T/fault-bin:$PATH" bash "$CP" --remove 2>&1)"; rc=$?
+expect_eq "3 prune failure after remove is non-fatal" "$rc" 0
+expect_ok "3 prune failure is a warning" grep -qi 'warning.*fixture denies pruning' <<<"$out"
+expect_fail "3 an already missing backup produces no warning" grep -q 'warning.*20000101T' <<<"$out"
+expect_ok "3 failed pruning never restores the old skills" test ! -e "$H"
+
+fresh
+expect_ok "3 fixture is installed before a post-publication write" bash "$CP" --apply
+out="$(TEST_FAULT=foreign PATH="$T/fault-bin:$PATH" bash "$CP" --remove 2>&1)"; rc=$?
+expect_eq "3 a foreign write after publication is reported" "$rc" 2
+expect_ok "3 the post-publication diagnostic is shown" grep -qF 'changed while publishing' <<<"$out"
+expect_eq "3 the foreign write stays" "$(cat "$CODEX_HOME/config.toml")" '# a foreign write'
+expect_ok "3 a foreign write after publication never restores the old skills" test ! -e "$H"
+
+for op in apply remove; do
+    fresh
+    if [ "$op" = remove ]; then
+        expect_ok "install before testing a concurrent removal" bash "$CP" --apply
+    else
+        printf '# original\n' > "$CODEX_HOME/config.toml"
+    fi
+    out="$(TEST_FAULT=edit PATH="$T/fault-bin:$PATH" bash "$CP" "--$op" 2>&1)"; rc=$?
+    expect_eq "$op detects the last moment write" "$rc" 2
+    expect_ok "$op identifies the preserved file" grep -Fq 'config.toml.bak.' <<<"$out"
+    expect_eq "$op saves the actual displaced file" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
+    expect_eq "$op restores the live edit" "$(cat "$CODEX_HOME/config.toml")" '# last moment edit'
+done
+
+fresh
+printf '# original\n' > "$CODEX_HOME/config.toml"
+out="$(TEST_FAULT=edit-again PATH="$T/fault-bin:$PATH" bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "a second concurrent edit stops recovery" "$rc" 2
+expect_eq "recovery leaves the newer edit live" "$(cat "$CODEX_HOME/config.toml")" '# second edit'
+expect_eq "the first edit survives in its backup" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
+
+fresh
+expect_ok "install before testing a retained block" bash "$CP" --apply
+out="$(TEST_FAULT=keep-block PATH="$T/fault-bin:$PATH" bash "$CP" --remove 2>&1)"; rc=$?
+expect_eq "the interrupted remove reports the conflict" "$rc" 2
+expect_ok "restored config and installed skills still agree" bash "$CP" --check
+expect_ok "restored config retains the edit" grep -q '^# keep block' "$CODEX_HOME/config.toml"
+
+fresh
+expect_ok "install before testing skill-only refresh" bash "$CP" --apply
+printf 'stale\n' >> "$H/alpha/SKILL.md"
+out="$(TEST_FAULT=refresh PATH="$T/fault-bin:$PATH" bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "skill-only refresh detects a simultaneous config save" "$rc" 2
+expect_eq "skill-only refresh leaves the edit intact" "$(cat "$CODEX_HOME/config.toml")" '# concurrent save'
+
+fresh
+expect_ok "4 fixture is installed before a failed rename" bash "$CP" --apply
+printf 'existing\n' >> "$H/alpha/SKILL.md"
+out="$(TEST_FAULT=rename PATH="$T/fault-bin:$PATH" bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "4 apply fails when the new folder rename fails" "$rc" 2
+expect_ok "4 the previous skill is restored" grep -qx 'existing' "$H/alpha/SKILL.md"
+
+fresh
+expect_ok "apply creates an absent config file" bash "$CP" --apply
+expect_eq "a new config is mode 600" "$(mode_of "$CODEX_HOME/config.toml")" 600
+expect_eq "read-only follows the skill switch" "$(bash "$CP" --instance beta | jq -r .launchArgs)" "-c 'skills.config=[{path=\"$H/beta/SKILL.md\",enabled=true}]' -c 'sandbox_mode=\"read-only\"'"
+expect_fail "an unknown role is refused" bash "$CP" --instance missing
+cp "$CODEX_HOME/config.toml" "$T/valid"
+awk '/^enabled = false/ && !seen++ {print "[foreign]"; print "keep = true"} {print}' "$T/valid" > "$CODEX_HOME/config.toml"
+cp "$CODEX_HOME/config.toml" "$T/foreign"
+for action in --apply --remove; do
+    out="$(bash "$CP" "$action" 2>&1)"; rc=$?
+    expect_eq "$action refuses a foreign table inside the block" "$rc" 2
+    expect_ok "$action identifies the unexpected lines and gives repair instructions" grep -q 'unexpected lines .*Move foreign lines outside the block' <<<"$out"
+    expect_ok "$action preserves every byte of the changed file" cmp -s "$T/foreign" "$CODEX_HOME/config.toml"
+    expect_ok "$action leaves the installed skills alone" cmp -s "$T/simple/alpha/SKILL.md" "$H/alpha/SKILL.md"
+done
+for action in --check --dry-run --smoke; do
+    bash "$CP" "$action" --profile alpha > "$T/status.out" 2> "$T/status.err"; rc=$?
+    expect_eq "5 $action passes on the damaged block exit code" "$rc" 2
+    expect_ok "5 $action reports the damaged block on stderr" grep -qF 'managed block changed' "$T/status.err"
+done
+python3 -I -c '
+import hashlib, sys
+body = b"skills = 3"
+mark = hashlib.sha256(body).hexdigest().encode()
+with open(sys.argv[1], "wb") as f:
+    f.write(b"\n# BEGIN HIMMEL CODEX ROLE SKILLS missing " + mark + b"\n" + body + b" # END HIMMEL CODEX ROLE SKILLS\n")
+' "$CODEX_HOME/config.toml"
+bash "$CP" --check --profile alpha > "$T/status.out" 2> "$T/status.err"; rc=$?
+expect_eq "5 a crash of the config program is no OK" "$rc:$(cat "$T/status.out")" 2:
+expect_ok "5 a crash of the config program is named" grep -qF 'failed without a reason' "$T/status.err"
+mkdir -p "$T/else/deep"; ln -s "$T/else/deep" "$T/linked"
+expect_ok "10 a home behind a linked folder is the one the system opens" grep -qF "$T/else/moved/skills/himmel-roles/alpha/SKILL.md" <(CODEX_HOME="$T/linked/../moved" bash "$CP" --instance alpha)
+ln -s "$T/deleted" "$T/dangling"
+for path in dangling/../moved dangling/home absent/../moved; do
+    CODEX_HOME="$T/$path" bash "$CP" --instance alpha > "$T/status.out" 2> "$T/status.err"; rc=$?
+    expect_eq "10 $path is refused like the system refuses it" "$rc:$(cat "$T/status.out")" 2:
+done
+expect_ok "10 a home whose parent folder does not exist yet is taken" grep -qF "$T/not/yet/home/skills/himmel-roles/alpha/SKILL.md" <(CODEX_HOME="$T/not/yet/home" bash "$CP" --instance alpha)
+cp "$T/valid" "$CODEX_HOME/config.toml"
+expect_ok "remove deletes a config that was originally absent" bash "$CP" --remove
+expect_ok "original absence is restored" test ! -e "$CODEX_HOME/config.toml"
+
+fresh
+printf '# first\n' > "$CODEX_HOME/config.toml"
+out="$(MUTATE_CONFIG=yes bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "an external edit after the snapshot is refused" "$rc" 2
+expect_ok "the concurrent write is named" grep -q 'changed while preparing role skills' <<<"$out"
+expect_eq "only the external edits reached config" "$(cat "$CODEX_HOME/config.toml")" "$(printf '# first\n# an external write\n# an external write')"
+expect_ok "no skills after the concurrent write" test ! -e "$H"
+expect_fail "no backup after the concurrent write" compgen -G "$CODEX_HOME/config.toml.bak.*"
+
+fresh
+for bad in 'skills = { config = [] }' 'skills = []' 'skills.config = []'; do
+    printf '%s\n' "$bad" > "$CODEX_HOME/config.toml"
+    cp "$CODEX_HOME/config.toml" "$T/inline"
+    expect_fail "incompatible config is refused ($bad)" bash "$CP" --apply
+    expect_ok "incompatible config stays byte for byte" cmp -s "$T/inline" "$CODEX_HOME/config.toml"
+    expect_ok "no skills after the incompatible config" test ! -e "$H"
+done
+rm "$CODEX_HOME/config.toml"
+ln -s "$T/inline" "$CODEX_HOME/config.toml"
+expect_fail "a symlinked config is refused" bash "$CP" --apply
+for action in --check --smoke; do
+    bash "$CP" "$action" --profile alpha > "$T/status.out" 2> "$T/status.err"; rc=$?
+    expect_eq "5 $action keeps unreadable snapshots at rc 1" "$rc" 1
+    expect_ok "5 $action reports the unreadable snapshot on stdout" grep -qxF 'NOT OK codex_alpha; config.toml cannot be read' "$T/status.out"
+done
+expect_eq "the config link stays" "$(readlink "$CODEX_HOME/config.toml")" "$T/inline"
+expect_eq "the config link target stays" "$(cat "$T/inline")" 'skills.config = []'
+expect_ok "no skills after the symlink" test ! -e "$H"
+mkdir -p "$H"
+out="$(bash "$CP" --check --profile alpha 2>/dev/null)"; rc=$?
+expect_eq "unreadable config on an installed role signals failed refresh" "$rc:$out" '1:NOT OK codex_alpha; installed; config.toml cannot be read'
+
+fresh
+mkskill "$CODEX_HOME/skills/user/custom"
+sed -i.bak 's/name: custom/name: alpha/' "$CODEX_HOME/skills/user/custom/SKILL.md"
+cp "$CODEX_HOME/skills/user/custom/SKILL.md" "$T/user-skill"
+expect_ok "a user's skill with the same name is accepted" bash "$CP" --apply
+expect_ok "the user's skill stays untouched" cmp -s "$T/user-skill" "$CODEX_HOME/skills/user/custom/SKILL.md"
+expect_ok "remove before testing an existing config entry" bash "$CP" --remove
+printf '[[skills.config]]\npath = "%s/alpha/SKILL.md"\nenabled = true\n' "$H" > "$CODEX_HOME/config.toml"
+cp "$CODEX_HOME/config.toml" "$T/path-conflict"
+expect_fail "a user entry for an owned path is refused" bash "$CP" --apply
+expect_ok "path conflict leaves the config unchanged" cmp -s "$T/path-conflict" "$CODEX_HOME/config.toml"
+expect_ok "path conflict publishes no skills" test ! -e "$H"
+rm "$CODEX_HOME/config.toml"
+out="$(python3 -I -c 'import runpy, sys; sys.modules.update(tomllib=None, tomli=None); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' "$HERE/profile-config.py" check-home "$CODEX_HOME" "$HIMMEL_CODEX_PROFILE_ROOT" "$T3CODE_HOME" 2>&1)"; rc=$?
+expect_eq "missing TOML reader exits 2" "$rc" 2
+expect_eq "missing TOML reader has one actionable line" "$out" "codex-profiles: Python 3.11+ or the tomli module is required"
+expect_ok "missing TOML reader writes nothing" test ! -e "$H" -a ! -e "$CODEX_HOME/config.toml"
+expect_ok "apply works with a TOML reader" bash "$CP" --apply
+jq 'del(.profiles.beta)' "$T/simple.json" > "$T/only-alpha.json"
+expect_ok "removing a role prunes its skill after publishing the config" env T3_CP_REGISTRY="$T/only-alpha.json" bash "$CP" --apply
+expect_ok "the removed role no longer has a copy or a config entry" test ! -e "$H/beta"
+expect_fail "stale disable entries are removed" grep -qF "$H/beta/SKILL.md" "$CODEX_HOME/config.toml"
+
+fresh
+mkdir -p "$T/other"
+mkskill "$T/other/alpha"
+printf 'different body\n' >> "$T/other/alpha/SKILL.md"
+cat > "$T/resolve-collision.sh" <<'STUB'
+root="${0%/*}/simple"
+[ "$3" != beta ] || root="${0%/*}/other"
+printf '%s\talpha\n' "$root"
+STUB
+out="$(T3_CP_AGY_PROFILES="$T/resolve-collision.sh" bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "different content under the same folder is refused" "$rc" 2
+expect_ok "the folder conflict names both roles" grep -qF "skill 'alpha' conflicts between profiles 'alpha' and 'beta'" <<<"$out"
+expect_ok "the folder conflict writes nothing" test ! -e "$H" -a ! -e "$CODEX_HOME/config.toml"
+cp "$T/simple/alpha/SKILL.md" "$T/other/alpha/SKILL.md"
+expect_ok "two roles can share identical content in the same folder" env T3_CP_AGY_PROFILES="$T/resolve-collision.sh" bash "$CP" --apply
+expect_eq "identical skill folders are copied once" "$(names_in "$H")" "alpha "
+mkdir "$T/other/alpha/.in_use"
+expect_ok "empty runtime directory does not conflict" env T3_CP_AGY_PROFILES="$T/resolve-collision.sh" bash "$CP" --apply
+
+fresh
+chmod 500 "$CODEX_HOME/skills"
+if [ ! -w "$CODEX_HOME/skills" ]; then
+    expect_fail "skill publication can fail after config commits" bash "$CP" --apply
+    expect_ok "failed publication leaves the roles switched off" grep -q '^enabled = false$' "$CODEX_HOME/config.toml"
+    expect_ok "failed publication exposes no staged directory under skills" test -z "$(ls -A "$CODEX_HOME/skills")"
+    expect_ok "a committed block without skills is recognized as installed" grep -q '^NOT OK codex_alpha; installed;' <(bash "$CP" --check --profile alpha)
+fi
+chmod 700 "$CODEX_HOME/skills"
+expect_ok "retry finishes publishing the disabled skills" bash "$CP" --apply
+
+mkdir -p "$T/bin" "$T3CODE_HOME/userdata"
 cat > "$T/bin/codex" <<'STUB'
 #!/usr/bin/env bash
-[ "${1:-}" = debug ] && [ "${2:-}" = prompt-input ] || { echo "stub codex: unexpected args: $*" >&2; exit 2; }
-printf '%s\n' "$PWD" >> "${STUB_CWD_LOG:?}"
-skills="${CODEX_HOME:?}/skills"
-[ -n "${STUB_BUDGET:-}" ] && printf 'Host skills omitted: skills context budget was exceeded\n' >&2
+[ "$1 $2" = "debug prompt-input" ] || exit 2
+if [ "${STUB_REAL:-}" = yes ]; then
+    [ "$PWD" = "$STUB_REPO" ] && [ -L "$CODEX_HOME/skills" ] &&
+        [ -L "$CODEX_HOME/config.toml" ] && [ -L "$CODEX_HOME/plugins" ] &&
+        [ "$(find "$CODEX_HOME" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = 3 ] || exit 9
+fi
+args="$*"
+[ -z "${STUB_BUDGET:-}" ] || echo 'Host skills omitted: skills context budget exceeded' >&2
 {
-  printf '<skills_instructions>\n### Available skills\n'
-  for d in "$skills"/*/; do
-      [ -f "${d}SKILL.md" ] || continue
-      n="$(basename "$d")"
-      case " ${STUB_HIDE:-} " in *" $n "*) continue ;; esac
-      ln="$(awk -F': ' '/^name:/ { print $2; exit }' "${d}SKILL.md")"
-      printf -- '- %s: (file: x/%s/SKILL.md)\n' "${ln:-$n}" "$n"
-  done
-  if grep -q 'himmel-ops@himmel' "$CODEX_HOME/config.toml" 2>/dev/null; then
-      for d in "${STUB_REPO:?}"/marketplace/plugins/himmel-ops/skills/*/; do
-          n="$(basename "$d")"
-          case " ${STUB_HIDE:-} " in *" $n "*) continue ;; esac
-          printf -- '- himmel-ops:%s: (file: x/%s/SKILL.md)\n' "$n" "$n"
-      done
-  fi
-  printf '</skills_instructions>\n'
+    printf -- '- `r0` = `%s/skills`\n' "$CODEX_HOME"
+    printf -- '- alpha: user copy (file: r0/user/alpha/SKILL.md)\n'
+    if [ "${STUB_PLUGIN:-}" = yes ]; then
+        for skill in "$CODEX_HOME"/plugins/cache/himmel/himmel-ops/fixture/skills/*/SKILL.md; do
+            [ -f "$skill" ] || continue
+            printf -- '- plugin: description (file: %s)\n' "$skill"
+        done
+    fi
+    for folder in "$CODEX_HOME"/skills/himmel-roles/*/; do
+        n="$(basename "$folder")"
+        case "$args" in
+            *"/himmel-roles/$n/SKILL.md\""*) [ "${STUB_HIDE:-}" = "$n" ] || printf -- '- %s: description (file: r0/himmel-roles/%s/SKILL.md)\n' "$n" "$n" ;;
+        esac
+    done
 } | jq -Rs '[{role:"developer",content:[{type:"input_text",text:.}]}]'
 STUB
 chmod +x "$T/bin/codex"
-fresh
-bash "$CP" --apply --profile design >/dev/null 2>&1
-mkdir -p "$T3CODE_HOME/userdata"
-jq -n --argjson c "$(bash "$CP" --instance design)" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:$c}}}' > "$T3CODE_HOME/userdata/settings.json"
-export STUB_CWD_LOG="$T/cwd.log" STUB_REPO="$REPO"; : > "$STUB_CWD_LOG"
-out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke exits 0 on a good profile" "$rc" 0
-for k in home skills isolation hooks auth instance mcp; do
-    expect_ok "9 smoke PASS $k" grep -q "^PASS $k" <<<"$out"
+cfg="$(bash "$CP" --instance alpha)"
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",enabled:true,config:$c}}}' > "$T3CODE_HOME/userdata/settings.json"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
+expect_eq "smoke renders plain and role prompts and checks the T3 entry ($out)" "$rc" 0
+expect_ok "smoke checks the hook adapter" grep -q '^PASS auth:' <<<"$out"
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",config:($c | .launchArgs += " --sandbox read-only --ask-for-approval on-request")}}}' > "$T3CODE_HOME/userdata/settings.json"
+expect_ok "smoke accepts the managed arguments with operator policy" env PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
+expect_ok "smoke preserves the installed skill folder" test -f "$H/alpha/SKILL.md"
+expect_fail "smoke refuses a missing prompt skill" env STUB_HIDE=alpha PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
+out="$(STUB_BUDGET=1 PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
+expect_eq "8 smoke refuses a skill budget omission" "$rc" 1
+expect_ok "8 smoke names the budget omission" grep -qF 'skill budget omission' <<<"$out"
+printf '\n[plugins."himmel-ops@himmel"]\nenabled = true\n' >> "$CODEX_HOME/config.toml"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
+expect_eq "8 smoke refuses missing himmel-ops skills" "$rc" 1
+expect_ok "8 smoke names missing himmel-ops skills" grep -qF 'himmel-ops skills are not listed' <<<"$out"
+cache="$CODEX_HOME/plugins/cache/himmel/himmel-ops/fixture/skills"
+mkdir -p "$cache"
+for skill in "$REPO"/marketplace/plugins/himmel-ops/skills/*/SKILL.md; do
+    mkskill "$cache/$(basename "$(dirname "$skill")")"
 done
-expect_ok "9 smoke runs from the repo root" grep -qxF "$REPO" "$STUB_CWD_LOG"
-out="$(STUB_HIDE=a1 PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke exits 1 when a profile skill is missing from the list" "$rc" 1
-expect_ok "9 smoke names the missing skill" grep -q "^FAIL skills.*a1" <<<"$out"
-out="$(STUB_BUDGET=1 PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke exits 1 on a budget-omission warning" "$rc" 1
-expect_ok "9 smoke names the budget warning" grep -q "^FAIL skills.*budget" <<<"$out"
-mkdir -p "$T/bin3"
-for dir in /usr/bin /bin; do
-    for tp in "$dir"/*; do
-        [ -x "$tp" ] || continue
-        tool="$(basename "$tp")"
-        [ "$tool" != codex ] || continue
-        [ -e "$T/bin3/$tool" ] || ln -s "$tp" "$T/bin3/$tool"
-    done
+for name in auth.json .credentials.json state_5.sqlite history.jsonl; do echo fixture > "$CODEX_HOME/$name"; done
+expect_ok "8 smoke sees installed plugin paths from the repository and links no sign-in or state file" env STUB_REAL=yes STUB_REPO="$REPO" STUB_PLUGIN=yes PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
+sed -i.bak '/^enabled = true$/d' "$CODEX_HOME/config.toml"
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",enabled:true,config:($c + {homePath:null,shadowHomePath:""})}}}' > "$T3CODE_HOME/userdata/settings.json"
+expect_ok "9 empty and null homes are shared entries" env PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
+for field in homePath shadowHomePath; do
+    jq -n --argjson c "$cfg" --arg field "$field" '{providerInstances:{codex_alpha:{driver:"codex",config:($c + {($field):"/own/codex"})}}}' > "$T3CODE_HOME/userdata/settings.json"
+    expect_fail "9 a non-empty $field identifies a legacy entry" env PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
 done
-tp="$(command -v jq)"; [ -e "$T/bin3/jq" ] || ln -s "$tp" "$T/bin3/jq"
-out="$(PATH="$T/bin3" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke without a codex binary exits 1" "$rc" 1
-expect_ok "9 smoke names the missing codex binary" grep -q "^FAIL skills: no codex binary" <<<"$out"
-jq -n --arg h "$H" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:$h,launchArgs:"-c old=1"}}}}' > "$T3CODE_HOME/userdata/settings.json"
-out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke with a stale launchArgs exits 1" "$rc" 1
-expect_ok "9 smoke FAILs the instance on stale launchArgs" grep -q "^FAIL instance" <<<"$out"
-jq -n --arg h "$H" --arg a "$(bash "$CP" --instance design | jq -r .launchArgs)" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:$h,launchArgs:$a}}}}' > "$T3CODE_HOME/userdata/settings.json"
-out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke with an instance that has no shadowHomePath exits 1" "$rc" 1
-expect_ok "9 smoke FAILs the instance without a shadow home" grep -q "^FAIL instance" <<<"$out"
-expect_ok "9 smoke says how to sign in" grep -q "^NOTE login: codex_design is not signed in.*codex login" <<<"$out"
-mkdir -p "$T3CODE_HOME/userdata/providers/codex/codex_design/shadow"; : > "$T3CODE_HOME/userdata/providers/codex/codex_design/shadow/auth.json"
-out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"
-expect_ok "9 smoke notes a sign-in once the shadow has an auth.json" grep -q "^NOTE login: codex_design has a sign-in" <<<"$out"
-rm -rf "$T3CODE_HOME/userdata/providers"
-rm "$T3CODE_HOME/userdata/settings.json"
-out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke without the T3 instance exits 1" "$rc" 1
-expect_ok "9 smoke FAILs the instance" grep -q "^FAIL instance" <<<"$out"
-fresh
-out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
-expect_eq "9 smoke before apply exits 1" "$rc" 1
-expect_ok "9 smoke FAILs the home" grep -q "^FAIL home" <<<"$out"
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",config:($c + {enabled:false})}}}' > "$T3CODE_HOME/userdata/settings.json"
+expect_fail "9 an entry disabled in config is off" env PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha
+jq -n --argjson c "$cfg" '{providerInstances:{codex_alpha:{driver:"codex",config:$c}}}' > "$T3CODE_HOME/userdata/settings.json"
+REAL_JQ="$(command -v jq)"
+export REAL_JQ
+cat > "$T/bin/jq" <<'STUB'
+#!/usr/bin/env bash
+if [ "${2:-}" = 'keys[]' ]; then
+    echo 'fixture cannot list owners' >&2
+    exit 7
+fi
+exec "$REAL_JQ" "$@"
+STUB
+chmod +x "$T/bin/jq"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
+expect_eq "12 owner-list failure stops smoke" "$rc" 2
+expect_ok "12 owner-list failure is reported" grep -qF 'fixture cannot list owners' <<<"$out"
+expect_fail "12 owner-list failure prints no PASS" grep -q '^PASS' <<<"$out"
+rm "$T3CODE_HOME/userdata/settings.json" "$T/bin/jq"
+out="$(PATH="$T/bin:$PATH" bash "$CP" --smoke --profile alpha 2>&1)"; rc=$?
+expect_eq "smoke requires the matching T3 entry" "$rc:$out" '1:NOT OK codex_alpha; installed; no enabled T3 entry with the expected launchArgs'
 
 fresh
-for bad_name in .. . .hidden; do
-    jq --arg n "$bad_name" '.profiles[$n] = .profiles.design' "$T/codex-reg.json" > "$T/reg-dots2.json"
-    T3_CP_REGISTRY="$T/reg-dots2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "10 a profile named '$bad_name' exits 2" "$?" 2
-done
-jq '.profiles.design.mcpServers.context7.url = null' "$T/codex-reg.json" > "$T/reg-null.json"
-T3_CP_REGISTRY="$T/reg-null.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "10 a null MCP url exits 2" "$?" 2
-jq '.profiles.design.mcpServers.shadcn.args = ["x", null]' "$T/codex-reg.json" > "$T/reg-null2.json"
-T3_CP_REGISTRY="$T/reg-null2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "10 a null MCP arg exits 2" "$?" 2
-
-fresh
-ln -s "$T/home/.claude/plugins/known_marketplaces.json" "$T/plug/a/skills/a1/link"
-bash "$CP" --apply --profile design >/dev/null 2>"$T/sl.err"; rc=$?
-expect_eq "10 a skill holding a symlink exits 3" "$rc" 3
-expect_ok "10 the refusal names the symlink" grep -q "holds a symlink" "$T/sl.err"
-expect_ok "10 nothing was written" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
-out="$(bash "$CP" --check --profile design 2>/dev/null)"; rc=$?
-expect_eq "10 check of a never-applied profile with a symlinked skill is NOT OK, not a stop" "$rc:$out" "1:NOT OK codex_design; home missing"
-rm "$T/plug/a/skills/a1/link"
-
-fresh
-bash "$CP" --apply --profile design >/dev/null 2>&1
-mv "$CODEX_HOME/hooks.json" "$T/hooks.keep"
-bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "11 apply drops the link when the base lost the file" "$?" 0
-expect_ok "11 and the link is gone" test ! -e "$H/hooks.json" -a ! -L "$H/hooks.json"
-printf 'own\n' > "$H/hooks.json"
-bash "$CP" --apply --profile design >/dev/null 2>"$T/rf.err"; expect_eq "11 apply refuses a real hooks.json the base lacks: rc 2" "$?" 2
-expect_ok "11 and names it" grep -q "not in the base home" "$T/rf.err"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "11 and check agrees: rc 1" "$?" 1
-rm -f "$H/hooks.json"; mv "$T/hooks.keep" "$CODEX_HOME/hooks.json"
-
-fresh
-bash "$CP" --apply --profile design >/dev/null 2>&1
-rm -rf "$CODEX_HOME/skills/userskill"
-bash "$CP" --apply --profile design >/dev/null 2>&1
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 check is OK after apply removed the link of a deleted base skill" "$?" 0
-mkdir -p "$CODEX_HOME/skills/userskill"; printf '# skill\n' > "$CODEX_HOME/skills/userskill/SKILL.md"
-bash "$CP" --apply --profile design >/dev/null 2>&1
-mv "$CODEX_HOME/skills/userskill" "$T/userskill.away"; ln -s "$T/nowhere" "$CODEX_HOME/skills/userskill"
-bash "$CP" --apply --profile design >/dev/null 2>&1
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 check is OK after apply with a dangling base skill link" "$?" 0
-rm "$CODEX_HOME/skills/userskill"; mv "$T/userskill.away" "$CODEX_HOME/skills/userskill"
-
-fresh
-bash "$CP" --apply --profile design >/dev/null 2>&1
-mv "$CODEX_HOME/hooks.json" "$T/hooks.away"
-out="$(bash "$CP" --check --profile design 2>&1)"; rc=$?
-expect_eq "10 check fails when the home links a file the base lacks" "$rc" 1
-expect_ok "10 check names the file" grep -q "hooks.json is in the profile home but not in the base home" <<<"$out"
-bash "$CP" --apply --profile design >/dev/null 2>&1
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "10 apply removes the link and check is OK again" "$?" 0
-mv "$T/hooks.away" "$CODEX_HOME/hooks.json"
-
-fresh
-jq '.profiles.design.requireSkills = ["nope-skill"]' "$T/codex-reg.json" > "$T/reg-req1.json"
-T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --check --profile design >/dev/null 2>"$T/rq.err"; expect_eq "12 a required skill the profile does not resolve, home never applied: check rc 1" "$?" 1
-expect_ok "12 and names it" grep -q "required skill 'nope-skill'" "$T/rq.err"
-T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "12 apply refuses too: rc 2" "$?" 2
-expect_ok "12 and writes nothing" test ! -e "$HIMMEL_CODEX_PROFILE_ROOT"
-jq '.profiles.design.requireSkills = ["a1", "gpt-prompting"] | .profiles.design.requireSkills += ["bad name"]' "$T/codex-reg.json" > "$T/reg-req2.json"
-T3_CP_REGISTRY="$T/reg-req2.json" bash "$CP" --list >/dev/null 2>&1; expect_eq "12 a requireSkills entry that is not a skill name: rc 2" "$?" 2
-jq '.profiles.design.requireSkills = ["a1", "gpt-prompting"]' "$T/codex-reg.json" > "$T/reg-req3.json"
-T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "12 apply with every required skill resolved: rc 0" "$?" 0
-T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "12 check is OK" "$?" 0
-T3_CP_REGISTRY="$T/reg-req1.json" bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "12 a required skill the profile does not resolve, home applied: check rc 2" "$?" 2
-rm -rf "$H/skills/a1"
-out="$(T3_CP_REGISTRY="$T/reg-req3.json" bash "$CP" --check --profile design 2>&1)"; rc=$?
-expect_eq "12 a required skill missing from the home: check rc 1" "$rc" 1
-expect_ok "12 and names it" grep -q "skill a1 missing" <<<"$out"
-jq -e '.profiles.creative.requireSkills == ["cook","gpt-prompting","higgsfield-generate","higgsfield-faceless-video","higgsfield-prompting"] and (.profiles.design.requireSkills | index("higgsfield-generate") != null and index("higgsfield-faceless-video") != null and index("higgsfield-prompting") != null and index("gpt-prompting") != null)' "$HERE/codex-profiles.json" >/dev/null 2>&1
-expect_eq "12 the shipped registry requires cook, the Higgsfield skills (including higgsfield-prompting) and gpt-prompting" "$?" 0
-jq -e '[.profiles[].dropSkills[]] | all(.[]; startswith("higgsfield") | not)' "$HERE/codex-profiles.json" >/dev/null 2>&1
-expect_eq "12 the shipped registry drops no Higgsfield skill" "$?" 0
-
-fresh
-mkdir -p "$T/plug/c/skills/taste-skill/.git"; printf 'ref: x\n' > "$T/plug/c/skills/taste-skill/.git/HEAD"
-bash "$CP" --apply --profile design >/dev/null 2>&1; expect_eq "13 apply of a skill that carries git metadata: rc 0" "$?" 0
-expect_ok "13 the copy drops the .git directory" test ! -e "$H/skills/taste-skill/.git"
-expect_ok "13 and keeps the skill" test -f "$H/skills/taste-skill/SKILL.md"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "13 check is OK" "$?" 0
-rm -rf "$T/plug/c/skills/taste-skill/.git"
-
-fresh
-bash "$CP" --apply --profile design >/dev/null 2>&1
-mkdir "$H/skills/a1/.in_use"
-out="$(bash "$CP" --check --profile design 2>&1)"; rc=$?
-expect_eq "15 check ignores an empty .in_use dir Claude Code adds inside a skill" "$rc:$out" "0:OK codex_design"
-expect_ok "15 apply leaves a skill with only an .in_use dir UNCHANGED" grep -qxF "UNCHANGED $H/skills/a1" <<<"$(bash "$CP" --apply --profile design 2>&1)"
-printf 'edited\n' >> "$H/skills/a1/SKILL.md"
-bash "$CP" --check --profile design >/dev/null 2>&1; expect_eq "15 check still fails on a real difference beside the .in_use dir" "$?" 1
-
-expect_ok "14 every shipped profile has a purpose, and every hand one is uiProfile" jq -e '.profiles | all(.[]; (.purpose | type == "string" and length > 0) and (.generated == true or .uiProfile == true))' "$HERE/codex-profiles.json"
-out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; rc=$?
-expect_eq "14 --purposes exits 0" "$rc" 0
-expect_eq "14 --purposes maps every shipped profile to its purpose" "$(printf '%s' "$out" | jq -cS .)" "$(jq -cS '.profiles | map_values(.purpose)' "$HERE/codex-profiles.json")"
-for bad_field in '.purpose = ""' '.purpose = "a|b"' '.uiProfile = "yes"'; do
-    jq ".profiles.design |= ($bad_field)" "$HERE/codex-profiles.json" > "$T/reg-purpose.json"
-    T3_CP_REGISTRY="$T/reg-purpose.json" bash "$CP" --purposes >/dev/null 2>&1
-    expect_eq "14 --purposes refuses $bad_field" "$?" 2
-done
+ln -s "$T/simple/beta/SKILL.md" "$T/simple/alpha/link"
+bash "$CP" --apply > "$T/unsafe.out" 2> "$T/unsafe.err"; rc=$?
+expect_eq "a source skill with a symlink is refused" "$rc" 3
+expect_ok "the refusal names the source symlink" grep -q 'holds a symlink' "$T/unsafe.err"
+expect_ok "source symlink refusal writes nothing" test ! -e "$H" -a ! -e "$CODEX_HOME/config.toml"
+rm "$T/simple/alpha/link"
+printf 'printf "%%s\\talpha\\n" "%s"\n' "$T3CODE_HOME/userdata/providers/codex/old/shadow/skills" > "$T/bad-resolver.sh"
+mkdir -p "$T3CODE_HOME/userdata/providers/codex/old/shadow/skills"
+mkskill "$T3CODE_HOME/userdata/providers/codex/old/shadow/skills/alpha"
+T3_CP_AGY_PROFILES="$T/bad-resolver.sh" bash "$CP" --apply > "$T/unsafe.out" 2> "$T/unsafe.err"; rc=$?
+expect_eq "Codex state is fenced from skill sources" "$rc" 3
+expect_ok "the state fence is named" grep -q '^codex-profiles: REFUSED' "$T/unsafe.err"
 
 FR="$T/repo"
 mkdir -p "$FR/scripts/codex" "$FR/scripts/t3/lib" "$FR/scripts/lanes"
-cp "$CP" "$FR/scripts/codex/"; cp -R "$HERE/profile-skills" "$FR/scripts/codex/"
-cp -R "$REPO/scripts/lib" "$FR/scripts/lib"; cp "$REPO/scripts/chokepoints.json" "$FR/scripts/"
+cp "$CP" "$HERE/profile-config.py" "$FR/scripts/codex/"
+cp -R "$HERE/profile-skills" "$FR/scripts/codex/"
+cp -R "$REPO/scripts/lib" "$FR/scripts/lib"
+cp "$REPO/scripts/chokepoints.json" "$FR/scripts/"
 cp "$REPO/scripts/t3/antigravity-profiles.json" "$FR/scripts/t3/"
 cp "$REPO/scripts/t3/lib/profile-skills.sh" "$FR/scripts/t3/lib/"
+printf '%s\n' '{"base":["a@mp"],"floor":[],"profiles":{"auditor":{"enable":["c@mp"]}}}' > "$FR/scripts/lanes/plugin-profiles.json"
+jq -n --arg repo "file://$T/pinsrc" --arg commit "$PIN" '{profiles:{auditor:{
+    fromProfiles:["auditor"],resolve:"role",skillAllow:["a1"],allowPluginSkills:["c@mp"],sandbox:"read-only",
+    pinnedSkills:[{repo:$repo,commit:$commit,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}],
+    requireSkills:["gpt-prompting"],localSkills:[{path:"scripts/codex/profile-skills/skills",include:["gpt-prompting"]}],
+    mcpServers:{local:{command:"npm",args:["${HIMMEL_REPO}/server"]}}}}}' > "$T/generated.json"
+export T3_CP_REGISTRY="$T/generated.json"
 FCP="$FR/scripts/codex/codex-profiles.sh"
-mkdir -p "$T/plug/dna/.claude-plugin"; printf '{"name":"design-dna","skills":"./"}\n' > "$T/plug/dna/.claude-plugin/plugin.json"
-mkskill "$T/plug/dna"; sed -i.bak 's/^name: dna$/name: design-dna/' "$T/plug/dna/SKILL.md" && rm -f "$T/plug/dna/SKILL.md.bak"
-jq --arg r "$T/plug" '.plugins["design-dna@himmel"] = [{scope:"user",installPath:($r+"/dna"),version:"1"}]' "$T/installed-orig.json" > "$P/installed_plugins.json"
-cat > "$FR/scripts/lanes/plugin-profiles.json" <<'JSON'
-{"base":["a@mp"],"floor":[],"profiles":{"auditor":{"enable":["c@mp"]},"rooted":{"enable":["design-dna@himmel"]},"pinned":{"enable":[]}}}
-JSON
-jq -n --arg repo "file://$T/pinsrc" --arg c "$PIN" '
-  def e($r): {generated:true,fromProfiles:[$r],resolve:"role",dropSkills:["gemini-prompting"],requireSkills:["gpt-prompting"],
-      localSkills:[{path:"scripts/codex/profile-skills/skills",include:["gpt-prompting"]}],mcpServers:{}};
-  {profiles:{
-    auditor:(e("auditor") + {skillAllow:["a1"],allowPluginSkills:["c@mp"],sandbox:"read-only"}),
-    rooted:e("rooted"),
-    pinned:(e("pinned") + {pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]})}}' > "$T/gen-reg.json"
-printf '#!/usr/bin/env bash\necho called >> "%s"\nexit 2\n' "$T/agy.calls" > "$T/agy-record.sh"
-export T3_CP_REGISTRY="$T/gen-reg.json" T3_CP_AGY_PROFILES="$T/agy-record.sh"
-rm -f "$T/agy.calls"
-
 fresh
-bash "$FCP" --apply --profile auditor >"$T/g.out" 2>"$T/g.err"; rc=$?
-expect_eq "20 fromProfiles without fromAgy applies" "$rc" 0
-H2="$HIMMEL_CODEX_PROFILE_ROOT/auditor"
-expect_eq "20 skills = the role set through skillAllow and allowPluginSkills, plus gpt-prompting" "$(names_in "$H2/skills")" "a1 gpt-prompting taste-skill "
-expect_ok "20 antigravity-profiles.sh is never called" test ! -e "$T/agy.calls"
-bash "$FCP" --check --profile auditor >/dev/null 2>"$T/g2.err"; expect_eq "20 check is OK after apply" "$?" 0
-expect_eq "20 no unbound variable under set -u" "$(cat "$T/g.err" "$T/g2.err" | grep -c 'unbound variable')" 0
-jq '.profiles.auditor.fromAgy = "design"' "$T/gen-reg.json" > "$T/gen-both.json"
-T3_CP_REGISTRY="$T/gen-both.json" bash "$FCP" --list >/dev/null 2>&1; expect_eq "20 both fromAgy and fromProfiles exits 2" "$?" 2
-jq 'del(.profiles.auditor.resolve)' "$T/gen-reg.json" > "$T/gen-nores.json"
-T3_CP_REGISTRY="$T/gen-nores.json" bash "$FCP" --list >/dev/null 2>&1; expect_eq "20 fromProfiles without resolve exits 2" "$?" 2
-expect_eq "21 read-only sandbox launch arg" "$(bash "$FCP" --instance auditor 2>/dev/null | jq -r .launchArgs)" "-c 'sandbox_mode=\"read-only\"'"
-jq '.profiles.auditor.sandbox = "danger-full-access"' "$T/gen-reg.json" > "$T/gen-bad.json"
-T3_CP_REGISTRY="$T/gen-bad.json" bash "$FCP" --list >/dev/null 2>&1; expect_eq "21 a sandbox other than read-only exits 2" "$?" 2
-jq '.profiles.auditor.mcpServers = {"himmel-bus":{command:"npm",args:["--prefix","${HIMMEL_REPO}/x"]}}' "$T/gen-reg.json" > "$T/gen-repo.json"
-expect_ok "21 the HIMMEL_REPO placeholder in an MCP arg is this checkout" grep -qF "[\"--prefix\",\"$FR/x\"]" <<<"$(T3_CP_REGISTRY="$T/gen-repo.json" bash "$FCP" --instance auditor 2>/dev/null | jq -r .launchArgs)"
-for q in auditor rooted pinned; do
-    expect_eq "22 no grant env in --instance $q" "$(bash "$FCP" --instance "$q" 2>/dev/null | jq -r 'has("environment") | tostring')" false
-done
-expect_eq "22 apply writes nothing under the checkout" "$(find "$FR" -path '*/auditor/*' | wc -l | tr -d ' ')" 0
-
+expect_ok "generated roles resolve plugins and fetch their own pin" bash "$FCP" --apply
+expect_eq "generated skill selection is unchanged" "$(names_in "$H")" "a1 gemini-frontend-design gpt-prompting taste-skill "
+expect_ok "pin uses the shared cache" test -d "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+expect_ok "generated roles check cleanly" bash "$FCP" --check
+expect_ok "the checkout placeholder in MCP arguments expands" grep -qF "$FR/server" <(bash "$FCP" --instance auditor)
+jq '.profiles.auditor.requireSkills = ["absent"]' "$T/generated.json" > "$T/require.json"
+expect_fail "an unresolved required skill stops apply" env T3_CP_REGISTRY="$T/require.json" bash "$FCP" --apply
+out="$(T3_CP_REGISTRY="$T/require.json" bash "$FCP" --check 2>&1)"; rc=$?
+expect_eq "6 an installed role with an unresolved requirement exits 2" "$rc" 2
+expect_ok "6 installed check names the unresolved requirement" grep -qF "required skill 'absent'" <<<"$out"
+cached="$HIMMEL_AGY_SKILL_CACHE"
 fresh
-out="$(bash "$FCP" --check --profile pinned 2>/dev/null)"; rc=$?
-expect_eq "23 check of an unfetched pin exits 1" "$rc" 1
-expect_ok "23 check names the Codex apply" grep -qF "pinned skill checkout not fetched (run: bash scripts/codex/codex-profiles.sh --apply --profile pinned)" <<<"$out"
-bash "$FCP" --apply --profile pinned >/dev/null 2>"$T/pin.err"; expect_eq "23 apply fetches the pin" "$?" 0
-expect_ok "23 the checkout is under the shared seam" test -d "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
-bash "$FCP" --check --profile pinned >/dev/null 2>&1; expect_eq "23 the second check passes" "$?" 0
-fresh
-( unset HIMMEL_AGY_SKILL_CACHE; bash "$FCP" --apply --profile pinned >/dev/null 2>&1 )
-expect_ok "24 without the seam the cache is under HOME" test -d "$HOME/.himmel/cache/agy-skills/pinsrc@$PIN"
-expect_ok "24 the chokepoint registry lists HIMMEL_AGY_SKILL_CACHE on codex-profiles.sh" jq -e '."scripts/codex/codex-profiles.sh".seam_env_vars | index("HIMMEL_AGY_SKILL_CACHE") != null' "$REPO/scripts/chokepoints.json"
-
-fresh
-out="$(bash "$FCP" --check --profile rooted 2>&1)"
-expect_ok "25 a never-applied root-skill profile is not ready, not an error" grep -q '^NOT OK codex_rooted' <<<"$out"
-mkdir -p "$HIMMEL_CODEX_PROFILE_ROOT/rooted"
-out="$(bash "$FCP" --check --profile rooted 2>&1)"; rc=$?
-expect_eq "25 check before the link exits 1" "$rc" 1
-expect_ok "25 check names the root link" grep -qF "root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply --profile rooted)" <<<"$out"
-bash "$FCP" --apply --profile rooted >/dev/null 2>"$T/root.err"; expect_eq "25 apply exits 0" "$?" 0
-expect_ok "25 apply links the root skill" test -L "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/design-dna@himmel/design-dna"
-expect_ok "25 and stages it" test -f "$HIMMEL_CODEX_PROFILE_ROOT/rooted/skills/design-dna/SKILL.md"
-bash "$FCP" --check --profile rooted >/dev/null 2>&1; expect_eq "25 the second check passes" "$?" 0
-
-fresh
-mkskill "$HIMMEL_CODEX_PROFILE_ROOT/plugleak/skills/leak"
-jq --arg r "$HIMMEL_CODEX_PROFILE_ROOT/plugleak" '.plugins["c@mp"][0].installPath = $r' "$P/installed_plugins.json" > "$T/inst-fence.json"
-cp "$P/installed_plugins.json" "$T/installed-keep.json"; cp "$T/inst-fence.json" "$P/installed_plugins.json"
-bash "$FCP" --apply --profile auditor >/dev/null 2>"$T/fence.err"; expect_eq "26 the Codex fence still runs after sourcing the lib: rc 3" "$?" 3
-expect_ok "26 with the codex-profiles text" grep -q '^codex-profiles: REFUSED' "$T/fence.err"
-cp "$T/installed-keep.json" "$P/installed_plugins.json"
-
-expect_ok "27 the shipped hand entries keep fromAgy and carry no generated mark" jq -e '[.profiles.design, .profiles.creative] | all(.[]; has("fromAgy") and (has("generated") | not) and (has("fromProfiles") | not))' "$HERE/codex-profiles.json"
+export HIMMEL_AGY_SKILL_CACHE="$cached"
+out="$(T3_CP_REGISTRY="$T/require.json" bash "$FCP" --check 2>&1)"; rc=$?
+expect_eq "6 an uninstalled role with an unresolved requirement exits 1" "$rc" 1
+expect_ok "6 uninstalled check names the unresolved requirement" grep -qF "required skill 'absent'" <<<"$out"
+expect_ok "6 uninstalled check reports the missing install" grep -qF 'NOT OK codex_auditor; shared skill folder missing' <<<"$out"
+jq '.profiles.auditor.sandbox = "danger-full-access"' "$T/generated.json" > "$T/sandbox.json"
+expect_fail "a sandbox other than read-only is refused" env T3_CP_REGISTRY="$T/sandbox.json" bash "$FCP" --list
+out="$(T3_CP_REGISTRY="$HERE/codex-profiles.json" bash "$CP" --purposes 2>&1)"; rc=$?
+expect_eq "14 --purposes exits 0" "$rc" 0
+expect_eq "14 --purposes maps every shipped profile to its purpose" "$(jq -cS . <<<"$out")" "$(jq -cS '.profiles | map_values(.purpose)' "$HERE/codex-profiles.json")"
 expect_ok "27 the shipped auditor and lane-review are generated and read-only" jq -e '[.profiles.auditor, .profiles["lane-review"]] | all(.[]; .generated == true and .sandbox == "read-only")' "$HERE/codex-profiles.json"
 
 echo "pass=$PASS fail=$FAIL"

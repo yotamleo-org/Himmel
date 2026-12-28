@@ -350,6 +350,26 @@ out="$(env -u HANDOVER_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" HIMMELCTL_CACHE
 if grepq "$out" 'WARN C33-graph-stale'; then pass "C33 unrecorded -> WARN"; else fail "C33 unrecorded -> $(printf '%s' "$out" | grep C33-graph)"; fi
 rm -rf "$t"
 
+echo "== C33: an undelivered station finding -> WARN naming why; no mark -> silent =="
+t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 station: mktemp -d failed"; exit 1; }
+mkdir -p "$t/claude" "$t/home/.himmel/state/station-checks"; write_settings "$t/claude" "$WRAPPER"
+printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks/undelivered"
+out="$(env -u STATION_CHECK_STATE_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+mkdir "$t/elsewhere"; printf 'elsewhere-mark-why\n' > "$t/elsewhere/undelivered"
+out3="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/elsewhere" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out3" 'WARN C33-alert-delivery: elsewhere-mark-why'; then pass "C33 station mark is read from STATION_CHECK_STATE_DIR"; else fail "C33 station dir -> $(printf '%s' "$out3" | grep C33)"; fi
+rm -f "$t/home/.himmel/state/station-checks/undelivered"
+out2="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && grepq "$out2" 'C33-graph-stale' && ! grepq "$out2" -F 'station-mark-why'; then
+    pass "C33 undelivered station finding -> WARN, gone with the mark"
+else
+    fail "C33 station -> $(printf '%s' "$out$out2" | grep C33)"
+fi
+mkdir "$t/home/.himmel/state/station-checks/undelivered"
+out="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out" 'WARN C33-alert-delivery: the undelivered station finding mark cannot be read'; then pass "C33 unreadable station mark -> WARN"; else fail "C33 unreadable mark -> $(printf '%s' "$out" | grep C33)"; fi
+rm -rf "$t"
+
 echo "== C33: handover root resolvable but no ledger file -> OK, never WARN =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c33.XXXXXX")" || { fail "C33 no-ledger: mktemp -d failed"; exit 1; }
 mkdir -p "$t/claude" "$t/handover"; write_settings "$t/claude" "$WRAPPER"
@@ -1279,6 +1299,37 @@ rm -rf "$c79_t"
 c79_paths() { c79_tree="$c79_t/repo/marketplace/plugins/p1"; c79_cachedir="$c79_t/claude/plugins/cache/himmel/p1/1.0.0"; }
 c79_run() { CLAUDE_DIR="$c79_t/claude" HOME="$c79_t/home" bash "$DOC" --only C79 --no-color --root "$c79_t/repo" 2>&1; }
 
+echo "== C79 (14316): many installs of one cache folder are compared once, and a second folder is still compared =="
+c79_setup "$c79_main"; c79_paths
+cp -R "$c79_cachedir" "$c79_t/second"
+printf '%s\n' "$c79_cache" > "$c79_t/second/hooks/hooks.json"
+mkdir -p "$c79_t/proj" "$c79_t/bin"
+c79_real_cmp="$(command -v cmp)"
+printf '#!/bin/sh\necho x >> "%s/cmps"\nexec "%s" "$@"\n' "$c79_t" "$c79_real_cmp" > "$c79_t/bin/cmp"
+chmod +x "$c79_t/bin/cmp"
+c79_rows() {
+    local i=0
+    printf '{"version":2,"plugins":{"p1@himmel":[{"scope":"user","installPath":"%s","version":"1.0.0"}' "$c79_cachedir"
+    while [ "$i" -lt 20 ]; do printf ',{"scope":"project","projectPath":"%s/proj","installPath":"%s","version":"1.0.0"}' "$c79_t" "$1"; i=$((i + 1)); done
+    printf ']}}\n'
+}
+c79_rows "$c79_cachedir" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(PATH="$c79_t/bin:$PATH" c79_run)"
+c79_once="$(wc -l < "$c79_t/cmps" | tr -d ' ')"
+if [ "$c79_once" = 2 ] && grepq "$out" -F '21 installed @himmel plugin cache(s) match'; then
+    pass "C79 (14316) 21 installs of one folder with two files -> two file compares, all 21 counted"
+else
+    fail "C79 (14316) one folder -> $c79_once file compares, $(printf '%s' "$out" | grep -A1 C79)"
+fi
+c79_rows "$c79_t/second" > "$c79_t/claude/plugins/installed_plugins.json"
+out="$(c79_run)"
+if [ "$(printf '%s\n' "$out" | grep -o 'p1@himmel 1.0.0: hooks/hooks.json' | wc -l | tr -d ' ')" = 1 ]; then
+    pass "C79 (14316) a second, drifted folder is compared too and named once"
+else
+    fail "C79 (14316) second folder -> $(printf '%s' "$out" | grep -A1 C79)"
+fi
+rm -rf "$c79_t"
+
 echo "== C79 (11344-e1): an agents/ drift -> WARN naming the file =="
 c79_setup "$c79_main"; c79_paths
 mkdir -p "$c79_tree/agents" "$c79_cachedir/agents"
@@ -1418,6 +1469,7 @@ while [ $# -gt 0 ]; do
     case "$1" in -m) m="$2"; shift ;; -d) d="$2"; shift ;; -w) w="$2"; shift ;; -K) k=$(cat) ;; --noproxy) np="$2"; shift ;; -g|--globoff) gl=yes ;; esac
     shift
 done
+[ -n "$k" ] || cat > /dev/null
 mode="${C40_MODE:-ok}"
 case "$k" in *"Authorization: Bearer tok-for-the-test-only"*) hdr_auth=yes ;; *) hdr_auth=no ;; esac
 case "$d" in *'"method":"initialize"'*) hdr_call=init ;; *) hdr_call=vec ;; esac
@@ -1519,7 +1571,7 @@ c40_run() {
 }
 c40_precond() {
     local got rc
-    got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x)"; rc=$?
+    got="$(C40_MODE="$1" C40_LOG="$c40_t/log" "$c40_t/curl" -s -m 3 -d '{"method":"initialize"}' http://x </dev/null)"; rc=$?
     : > "$c40_t/log"
     case "$1" in
         down) [ "$rc" -eq 7 ] && [ -z "$got" ] ;;
@@ -2685,6 +2737,148 @@ if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && 
 else
     fail "C148 no codex -> rc=$rc $out"
 fi
+rm -rf "$t"
+
+echo "== C151: the doctor says when Codex cannot sign in to the qmd server =="
+t="$(mktemp -d -t c151.XXXXXX)" || { echo "FATAL: C151 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/old" "$t/new" "$t/gone" "$t/none" "$t/home/.config/qmd" "$t/empty"
+printf 'made-up-value-8126\n' > "$t/home/.config/qmd/http-token"; chmod 600 "$t/home/.config/qmd/http-token"
+c151_url='[mcp_servers.qmd]\nurl = "http://localhost:8181/mcp"\n'
+printf '%bbearer_token_env_var = "QMD_HTTP_TOKEN"\n' "$c151_url" > "$t/old/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/new/config.toml"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/gone/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/gone/config.toml"
+c151_run() { env -u XDG_CONFIG_HOME -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE HOME="$t/$2" CODEX_HOME="$t/$1" bash "$DOC" --root "$REPO_ROOT" --only C151 --no-color 2>&1; }
+out="$(c151_run old home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 an entry that takes a variable is a WARN naming the installer"
+else
+    fail "C151 old entry -> $out"
+fi
+out="$(c151_run new home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin' && ! grepq "$out" -F 'made-up-value-8126'; then
+    pass "C151 control: the helper with a token file is OK, and the value is not printed"
+else
+    fail "C151 control -> $out"
+fi
+out="$(c151_run new empty)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'Claude Code session with the qmd plugin once'; then
+    pass "C151 the helper with no token file is a WARN naming the step"
+else
+    fail "C151 no token -> $out"
+fi
+out="$(c151_run gone home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F 'install-himmel-codex.sh'; then
+    pass "C151 a helper script that is not there is a WARN naming the installer"
+else
+    fail "C151 missing script -> $out"
+fi
+out="$(c151_run none home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 with no qmd entry there is nothing to warn about"
+else
+    fail "C151 no entry -> $out"
+fi
+mkdir -p "$t/comment" "$t/other" "$t/static" "$t/broken/marketplace/plugins/qmd/scripts"
+sed 's/^\[mcp_servers\.qmd\]$/& # mine/' "$t/new/config.toml" > "$t/comment/config.toml"
+out="$(c151_run comment home)"
+if grepq "$out" 'OK   C151-codex-qmd-signin'; then
+    pass "C151 a table header with a comment is still the qmd entry"
+else
+    fail "C151 commented header -> $out"
+fi
+printf '#!/bin/sh\necho "{}"\n' > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+printf '%bhttp_headers_helper = %s\n' "$c151_url" "'bash \"$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh\"'" > "$t/other/config.toml"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin' && grepq "$out" -F "no sign-in from $t/broken/" && grepq "$out" -F 'or the script fails'; then
+    pass "C151 runs the script the entry names, so a broken one is a WARN"
+else
+    fail "C151 broken script elsewhere -> $out"
+fi
+printf '%b\n[mcp_servers.qmd.http_headers]\nX-Own = "1"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own header table is not called unsigned"
+else
+    fail "C151 header table -> $out"
+fi
+printf '%benv_http_headers = { Authorization = "TOKEN_VAR" }\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers on one line is not called unsigned"
+else
+    fail "C151 inline headers -> $out"
+fi
+printf '#!/bin/sh\necho %s\n' "'{\"Authorization\":\"\"}'" > "$t/broken/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+out="$(c151_run other home)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 an empty sign-in header is a WARN"
+else
+    fail "C151 empty header -> $out"
+fi
+printf '%bhttp_headers_helper = "my-own-helper"\n' "$c151_url" > "$t/static/config.toml"
+out="$(c151_run static home)"
+if grepq "$out" 'INFO C151-codex-qmd-signin' && ! grepq "$out" 'WARN C151'; then
+    pass "C151 an entry with its own headers helper is not called unsigned"
+else
+    fail "C151 own helper -> $out"
+fi
+mkdir -p "$t/bare"
+out="$(HOME="$t/home" CODEX_HOME="$t/old" bash "$DOC" --root "$t/bare" --only C151 --no-color 2>&1)"
+if grepq "$out" 'WARN C151-codex-qmd-signin'; then
+    pass "C151 still checks with --root at a project that has no scripts"
+else
+    fail "C151 bare root -> $out"
+fi
+rm -rf "$t"
+
+echo "== C152: the hourly clean-up of the temp folder =="
+t="$(mktemp -d -t c152.XXXXXX)" || { echo "FATAL: C152 setup mktemp failed" >&2; exit 1; }
+mkdir -p "$t/bin" "$t/home" "$t/claude" "$t/bare/scripts"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/bin/sh' '[ "$1" = -l ] || exit 9' '[ -z "${C152_DENY:-}" ] || { echo "crontab: permission denied" >&2; exit 1; }' \
+    '[ -f "$C152_TAB" ] || { echo "crontab: no crontab for u" >&2; exit 1; }' 'cat "$C152_TAB"' > "$t/bin/crontab"
+chmod +x "$t/bin/crontab"
+ln -s "$REPO_ROOT/scripts/lib" "$t/bare/scripts/lib"
+c152_env() { env PATH="$t/bin:$PATH" HOME="$t/home" HIMMEL_TMP_ROOT="$t/tmp" CLAUDE_DIR="$t/claude" C152_TAB="$t/tab" "$@"; }
+c152_run() { c152_env bash "$DOC" --only C152 --no-color "$@" 2>&1; }
+row="$(c152_env bash "$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" arm --dry-run | sed -n 's/^DRY tmp-reap-cadence: would install the cron row: //p')"
+[ -n "$row" ] || fail "C152 setup: arm --dry-run printed no cron row"
+printf '%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'OK   C152-tmp-reap' && ! grepq "$out" 'WARN C152'; then pass "C152 the line is there -> OK"; else fail "C152 present -> $out"; fi
+printf '%s\n' "${row//scripts\/tmp-reap.sh/scripts\/gone-c152.sh}" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'no longer exists' && grepq "$out" -F 'gone-c152.sh' && grepq "$out" -F 'tmp-reap-cadence.sh arm'; then pass "C152 a line running a gone script -> WARN with the remedy"; else fail "C152 dead -> $out"; fi
+spaced="$(printf '%q' "$t/my disk/tmp-reap.sh")"
+printf '%s\n' "${row//$REPO_ROOT\/scripts\/tmp-reap.sh/$spaced}" > "$t/tab"
+grepq "$(cat "$t/tab")" -F 'my\ disk/tmp-reap.sh' || fail "C152 setup: the row holds no path with a space"
+out="$(c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 a path with a space -> not checked, never OK"; else fail "C152 spaced -> $out"; fi
+cat > "$t/bin/other-crontab" <<EOF
+#!/bin/sh
+[ "\$1" = -l ] || exit 9
+cat "$t/alt"
+EOF
+chmod +x "$t/bin/other-crontab"
+cp "$t/tab" "$t/alt"
+printf '%s\n' "$row" > "$t/tab"
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/bin/other-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap' && grepq "$out" -F 'is not checked'; then pass "C152 the space check reads the crontab program the status read"; else fail "C152 override -> $out"; fi
+printf '#%s\n' "$row" > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'commented out' && grepq "$out" -F 'tmp-reap-cadence.sh disarm && bash' && ! grepq "$out" 'OK   C152'; then pass "C152 a commented-out line -> WARN, disarm then arm"; else fail "C152 commented -> $out"; fi
+printf '0 0 * * * true\n' > "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab' && grepq "$out" -F 'tmp-reap-cadence.sh arm' && ! grepq "$out" 'OK   C152'; then pass "C152 no line -> WARN with the remedy"; else fail "C152 missing -> $out"; fi
+rm -f "$t/tab"
+out="$(c152_run)"
+if grepq "$out" 'WARN C152-tmp-reap' && grepq "$out" -F 'not in the crontab'; then pass "C152 no crontab at all -> WARN"; else fail "C152 empty -> $out"; fi
+out="$(C152_DENY=1 c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: not checked' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 an unreadable crontab -> not checked, never OK"; else fail "C152 unreadable -> $out"; fi
+out="$(TMP_REAP_CADENCE_CRONTAB="$t/no-such-crontab" c152_run)"
+if grepq "$out" 'INFO C152-tmp-reap: no crontab program' && ! grepq "$out" -E '(OK  |WARN) C152'; then pass "C152 no crontab program -> no warning"; else fail "C152 no program -> $out"; fi
+out="$(c152_run --root "$t/bare")"
+if grepq "$out" 'OK   C152-tmp-reap' && grepq "$out" -F 'not found (skipped)'; then pass "C152 the script is not in the checkout -> skipped"; else fail "C152 no script -> $out"; fi
 rm -rf "$t"
 
 rm -rf "${c40_t:-}"

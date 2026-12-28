@@ -486,8 +486,14 @@ if [ -z "$CLASS_FILTER" ] || [ "$CLASS_FILTER" = "LANDED-ELSEWHERE" ]; then
         echo "  Drop commands:"
         while IFS=$'\t' read -r c b ahead age aged ev wt; do
             [ "$c" = "LANDED-ELSEWHERE" ] || continue
-            [ -n "$wt" ] && printf '    git worktree remove %q\n' "$wt"
-            printf '    git branch -D %q\n' "$b"
+            if [ -n "$wt" ]; then
+                printf '    git -C %q status --short --ignored --untracked-files=all\n' "$wt"
+                printf '    # Save any files you need. Run cleanup from the parent checkout. Stop on failure.\n'
+                printf '    # Refused because the branch was never pushed? Push it, then run cleanup again.\n'
+                printf '    # bash scripts/clean.sh --only %q --only-allow-unmerged\n' "$wt"
+            else
+                printf '    git branch -D %q\n' "$b"
+            fi
         done < "$rows_file"
         echo
     fi

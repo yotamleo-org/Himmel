@@ -510,7 +510,7 @@ transcript of what the steps printed: do not paste it anywhere without reading i
 
 #### Service refresh and restarts
 
-The update refreshes three services itself, so there is no manual follow-up:
+The update refreshes four services itself, so there is no manual follow-up:
 
 - **afk-sudo root helper** (`--only afk_helper`). When the files under
   `/usr/local/libexec/himmel` differ from the checkout, a full update at a
@@ -522,6 +522,14 @@ The update refreshes three services itself, so there is no manual follow-up:
 - **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
   service manager whenever its script changed, as before; a failed restart is
   a red `failed` row.
+- **memory watcher** (`--only cgroup_watch`). From the primary checkout, the
+  updater restarts a running `himmel-cgroup-warden.service` or
+  `himmel-cgroup-sampler.service` if its script or a dependency is newer than
+  the service. It reads the effective command from systemd and the precise start
+  time through `busctl`. A failed unit stays flagged until it recovers.
+  The updater checks a restarted unit again after three seconds
+  (`HIMMEL_CGROUP_CONFIRM_SECS`). A stopped or missing unit, or one installed
+  from another checkout, is left alone. `--check` previews the restart.
 - **telegram bridge** (`--only telegram`). When the pull changed
   `scripts/telegram/**` or `marketplace/plugins/telegram-himmel/**`, a running
   `telegram-bridge.service` (user unit) is restarted and checked to still be
@@ -539,6 +547,10 @@ moves himmel's own `.env` items: the keys `.env.example` names (commented or
 not) and the behaviour and gate-policy keys. Any other key belongs to another
 tool and stays where it is. An update `--check` previews the step and
 `--only env_migration` runs it alone.
+
+With no key to move the step reads `up-to-date` and prints no plan. When backup files still
+hold secret lines it prints one `backup cleanup owed` line naming the command; the update
+never runs that cleanup. `-v` or `--only env_migration` prints the full plan and warnings.
 
 The step is `scripts/setup/migrate-env.sh`;
 `bash ~/himmel/scripts/setup/migrate-env.sh --dry-run` prints the plan
@@ -850,7 +862,7 @@ unconditional rather than drift-driven:
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last

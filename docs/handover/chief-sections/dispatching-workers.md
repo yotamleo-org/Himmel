@@ -370,6 +370,10 @@ Only the hard-call row of this table stays on `general-purpose`. A spec or plan 
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
 
+**The reader's family.** Before you write the brief of a thread, helper, critic or judge,
+read the guide of the model that will read it: the table in
+[`prompting-by-family.md`](../../internals/prompting-by-family.md#writing-a-brief).
+
 **The route line (decision 1618).** An untyped or `general-purpose` helper's prompt
 opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's model and
 effort (pass the effort on the call where the Agent tool offers it): `research` and
@@ -499,34 +503,17 @@ pasted into the brief. Detail:
   path such as `src/main.py`, `Makefile` or `LICENSE` keeps
   `worker-impl`. `worker-eval` is only an explicit `"profile"` key in the workers
   JSON.
-- On the native lane, a standard-context launch of a model in the Sonnet 5.0
-  to 5.9 range (`headed-arm-worker.sh` matches the id by prefix, so the plain,
-  unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
-  (`worker-impl` and `worker-eval`: `400000`) and the profile's
-  `sonnetContextGuard` as its default context guard (both: compaction). A
-  standard-context launch of an Opus 5.6 model on the
-  native lane takes `opusAutocompact` (every `worker-*` profile: `400000`),
-  `opusContextGuard` (compaction) and `opusContextShare`
-  (`70`, a deny at 280000 tokens). If the handover root cannot resolve or
-  `.context-defaults-off` exists there, the fallback is 850000 with share 87.
-  Launch Opus workers **without**
-  `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
-  `--context-guard` (including `none`) wins over that default. A profile with
-  `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.6).
+- The launch passes `--autocompact auto`, the provider's own summary point. No
+  profile, flag or switch sets a compaction size, and nothing of ours stops or
+  restarts a worker for its context fill. A profile with `contextMode` `1m` runs
+  at `1m`; no committed profile declares it.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
   (`worker-impl` lacks the `lean-skills` planning skills on the native lane); a build or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
-  refused: it needs the brief's reasoned Context line as well, and then resolves
-  `auto` with no profile guard, so it drops the Sonnet or Opus ceiling
+  refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
-- On a launch that takes a Sonnet ceiling (native lane, a model in the Sonnet
-  5.0 to 5.9 range, `worker-impl` or `worker-eval`), `ab_arm` is refused by the
-  wrapper and up front by `gen-briefs`, so run the A/B arm on a profile without
-  one, for example `worker-docs`. The wrapper also refuses it on a 1m context. On
-  an Opus 5.6 launch the A/B arm skips the Opus fields and runs at its own ceiling.
 
 **Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
 a profiled worker's system prompt starts with a repo map: the files of
