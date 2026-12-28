@@ -379,7 +379,7 @@ mode is off, so send each digest item yourself. Save the row text to a file with
 editor, never paste it into the command, because the shell runs backticks and `$(...)`
 in typed text. Then run
 `test -s "<text file>" && grep -q '[^[:space:]]' "<text file>" && bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"`,
-where `<chief>` is the chief's session name (its inbox file `consoles/<name>.md`). If an empty or whitespace-only send already consumed `--owed <id>` with no receipt, retry under a fresh `--owed` id.
+where `<chief>` is the chief's session name (its inbox file `consoles/<name>.md`). If an empty or whitespace-only send already consumed `--owed <id>` with no receipt, retry the send with a fresh `--owed` value such as `<id>-r1`; `<id>` in the close below stays the row's own id.
 It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
 `DELIVERED` bullet in the chief doc. Then run
 `bash <kit>/owe.sh close --bucket "<dir of this doc>" --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
