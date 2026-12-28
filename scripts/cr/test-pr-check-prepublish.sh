@@ -1825,7 +1825,7 @@ mkdir -p "$pa/anchor/scripts/cr" "$pa/anchor/scripts/ci" "$pa/anchor/scripts/han
 cp -R "$HIMMEL_REPO/scripts/lib" "$pa/anchor/scripts/"
 cp -R "$HIMMEL_REPO/marketplace" "$pa/anchor/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$root/scripts/cr/anchor-handoff.sh" "$root/scripts/cr/ledger-append.sh" "$pa/anchor/scripts/cr/"
-cp "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh" "$pa/anchor/scripts/cr/"
+cp "$HIMMEL_REPO/scripts/cr/clear-review-marker.sh" "$root/scripts/cr/pr-check-offbox.sh" "$pa/anchor/scripts/cr/"
 cp "$root/scripts/cr/impacted-suites.sh" "$pa/anchor/scripts/cr/impacted-suites.real.sh"
 cp "$root/scripts/ci/suite-ledger.sh" "$pa/anchor/scripts/ci/"
 printf '\n' > "$pa/anchor/scripts/ci/tree-invariant-suites.txt"

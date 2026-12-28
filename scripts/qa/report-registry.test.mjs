@@ -45,7 +45,7 @@ mkdir -p "$out" && printf '# Model\\n\\n## Rules that hold\\nSafe\\n' > "$out/re
   const script = put(dir, 'report.sh', readFileSync(SCRIPT, 'utf8')
     .replace(/^HERE=.*$/m, () => `HERE='${join(REPO, 'scripts/handover/chief-kit')}'`)
     .replace(/^REPO=.*$/m, () => `REPO='${repo}'`)
-    .replace('"$HERE/../../cr/pr-check-offbox.sh"', () => `'${join(bin, 'offbox')}'`)
+    .replaceAll('"$HERE/../../cr/pr-check-offbox.sh"',() => `'${join(bin, 'offbox')}'`)
     .replace('bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6', treeDigest(join(dir, 'compiler'))));
   put(dir, 'view.mjs', 'export const title = "fixture";\n');
   put(dir, 'Model.tla', '---- MODULE Model ----\n====\n');
