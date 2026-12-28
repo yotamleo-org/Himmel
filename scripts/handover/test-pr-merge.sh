@@ -19,6 +19,7 @@ printf 'himmel_github_token_vm2=%s\n' "$READTOK" > "$TT_BASE/ttroot/.env"
 : > "$TT_BASE/emptyroot/.env"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 export GH_READ_ENV_ROOT="$TT_BASE/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$TT_BASE/himmelcfg"
+export HIMMEL_QUOTA_DIR="$TT_BASE/quota"
 
 mkdir -p "$TT_BASE/handover"
 export HANDOVER_DIR="$TT_BASE/handover" HIMMEL_TEST=1 INTERACTION_TEST_CONFIRM_GAP=0.1

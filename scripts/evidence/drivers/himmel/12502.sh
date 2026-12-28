@@ -13,7 +13,7 @@ src="$PWD"
 w="$(mktemp -d "${HOME:?}/ev-12502.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, and the checkout guard exempts temp paths
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/tmp"
-commit() { git -C "$1" add -A && git -C "$1" -c user.name=ev -c user.email=ev -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm "$2"; }
+commit() { git -C "$1" add -A && git -C "$1" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -qm "$2"; }
 
 echo "MCP fallback: the escalation policy decides before the send"
 mkdir -p "$w/t3home/userdata"
