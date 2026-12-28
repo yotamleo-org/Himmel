@@ -17,7 +17,7 @@ PREFACE = re.compile(
     r"^> predecessor's learnings (?:are )?in \*\*(?:(?P<digest>[^*]+-DIGEST\.md)"
     r"\*\* and the full HANDOFF \*\*)?(?P<handoff>[^*]+-HANDOFF\.md)\*\* (?:and )?win where they$"
 )
-TITLE = re.compile(r"# .+ — CHIEF — successor to (.+\.md) \(fill signal .+\)")
+TITLE = re.compile(r"# .+ — CHIEF — successor to (.+?\.md)(?: \(fill signal .+\))?")
 ID = re.compile(r"o[1-9][0-9]*")
 ROW = re.compile(r"- (o[1-9][0-9]*) (?:ticket|proof|ruling|step), owed since \S+ by .+?: .+")
 OPEN = re.compile(r"Open rows of (.+/owed\.jsonl); close each with a key, sha or decision id \(chief-sections/owed\.md\):")
@@ -53,7 +53,7 @@ def predecessor(doc, allow_first=False):
             preface.append(line.rstrip("\n"))
     refs = [line for line in preface if line.startswith("> predecessor's learnings")]
     if (allow_first and refs == ["> predecessor's learnings in **none** win where they"]
-            and re.fullmatch(r"# .+ — CHIEF — successor to none — [^(]+ \(fill signal .+\)", preface[0])):
+            and re.fullmatch(r"# .+ — CHIEF — successor to none — [^(]+?(?: \(fill signal .+\))?", preface[0])):
         return None
     match = PREFACE.fullmatch(refs[0]) if len(refs) == 1 else None
     title = TITLE.fullmatch(preface[0]) if preface else None
