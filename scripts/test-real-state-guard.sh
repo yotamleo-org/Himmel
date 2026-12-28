@@ -620,7 +620,7 @@ printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
 chmod +x "$TMP/cpgrep"
-watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
 cat >"$TMP/route-run.sh" <<'EOF'
 #!/usr/bin/env bash
 # read-sink-ok: $1 is the lib under test, named by this suite and never outside input

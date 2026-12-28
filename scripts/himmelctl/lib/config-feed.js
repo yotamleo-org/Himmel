@@ -383,8 +383,6 @@ const PRESENCE_SOURCES = {
   FIRECRAWL_API_KEY: { kind: 'process-env' },
   FIRECRAWL_BASE_URL: { kind: 'process-env' },
   GEMINI_API_KEY: { kind: 'process-env' },
-  PERPLEXITY_API_KEY: { kind: 'process-env' },
-  XAI_API_KEY: { kind: 'process-env' },
   JIRA_API_TOKEN: { kind: 'repo-env' },
   JIRA_BASE_URL: { kind: 'config' },
   JIRA_EMAIL: { kind: 'config' },
