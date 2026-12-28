@@ -1136,7 +1136,7 @@ the statusline segment):
 | Knob | Default | Set in | Effect |
 |---|---|---|---|
 | `LUNA_VAULT_PATH` | `~/Documents/luna` | env (`~/.claude/settings.json` `env` block, or your shell profile) | which vault the luna tooling targets. `/end-session-wiki-setup` and `scripts/adopt.sh` persist it via `scripts/lib/wire-luna-vault.sh`. Exception: `/himmel-ops:himmel-update`'s luna-template step (`scripts/himmel-update.sh`) also reads it from `himmel.conf` (legacy: `.env`) — every other reader needs a live-env value |
-| `CLAUDE_END_SESSION_WIKI` | unset | env | `0` disables the SessionEnd vault capture hook |
+| `CLAUDE_END_SESSION_WIKI` | unset | env | `0` disables the SessionEnd vault capture hook; `opt-in` captures listed projects only; an unknown value captures nothing |
 | `PERPLEXITY_API_KEY` | blank = feature off | `.env` | backs `/research`, `/research-deep` — **not adopted** (2026-07-29, no active subscription; see `docs/tooling-catalog.md`) |
 | `XAI_API_KEY` | blank = feature off | `.env` | backs `/x-read`, `/x-pulse`, `/youtube` — **not adopted** (2026-07-29, no active subscription; see `docs/tooling-catalog.md`) |
 | `DASHSCOPE_API_KEY` | blank = feature off | `.env` | the Alibaba Model Studio key; the hermes `alibaba-coding-plan` provider reads it after `ALIBABA_CODING_PLAN_API_KEY` ([hermes-runbook.md](hermes-runbook.md#provider-hermes-built-in)) |
