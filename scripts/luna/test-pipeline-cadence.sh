@@ -54,6 +54,7 @@
 #   C14. Dry-run disarm with armed entries prints DRY tail, touches
 #        nothing.
 set -euo pipefail
+unset STUB_EFFORT
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -624,6 +625,8 @@ assert_contains "the synth runner carries the routed effort" "--model stub-synth
 assert_contains "the health runner carries the routed effort" "--model stub-health-model --effort stub-effort --permission-mode" "$out"
 assert_contains "a dry run asks" "ask --kind pipeline-health --no-lanes" "$(cat "$ROUTE_ASK_LOG")"
 assert_not_contains "a dry run records no ask" "--record" "$(cat "$ROUTE_ASK_LOG")"
+out=$(STUB_EFFORT='two words' run_cron arm --vault "$VAULT" --dry-run --force 2>&1)
+assert_contains "effort stays one argument in the generated runner" '--effort two\ words --permission-mode' "$out"
 
 echo "TEST: the real rows give the models the workers used before the rows, and no effort"
 alias_id() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).alias[process.argv[2]])' "$SCRIPT_DIR/../lanes/routing-table.json" "$1"; }

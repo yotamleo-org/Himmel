@@ -737,14 +737,15 @@ echo "ok: caseN a failed staged-rename during backup collision cleanup leaves no
 export HIMMEL_ROUTE_LEDGER="$work/route-ledger.jsonl"
 route_ask() { "$node_bin" "$repo_root/scripts/lanes/route.mjs" ask --kind "$1" --no-lanes; }
 want_harvest=$(route_ask pipeline-harvest | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
+want_synthesize=$(route_ask pipeline-synthesize | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
 want_health=$(route_ask pipeline-health | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
-[ -n "$want_harvest" ] && [ -n "$want_health" ] || fail "caseR: the router named no pipeline model to compare with"
+[ -n "$want_harvest" ] && [ -n "$want_synthesize" ] && [ -n "$want_health" ] || fail "caseR: the router named no pipeline model to compare with"
 
 outR1=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR1.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
 console.log(JSON.stringify(m));
 ")
-[ "$outR1" = "{\"harvest\":\"$want_harvest\",\"synthesize\":\"$want_harvest\",\"health\":\"$want_health\"}" ] \
+[ "$outR1" = "{\"harvest\":\"$want_harvest\",\"synthesize\":\"$want_synthesize\",\"health\":\"$want_health\"}" ] \
   || fail "caseR1: the default cadence models are not the router's pipeline models (got: $outR1)"
 echo "ok: caseR1 the default cadence models are the router's answer for the pipeline workers"
 

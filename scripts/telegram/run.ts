@@ -392,18 +392,20 @@ export function laneEffort(model: string, registry: LaneRegistry = loadLanes(), 
   return tier?.effort && effortLevels(table).has(tier.effort) ? tier.effort : undefined;
 }
 
-export function askRoute(caller?: string): Route | null {
+export async function askRoute(caller?: string): Promise<Route | null> {
   const router = process.env.TELEGRAM_ROUTE_MJS || join(REPO_ROOT, "scripts", "lanes", "route.mjs");
   try {
-    const r = spawnSync(["node", router, "ask", "--kind", ROUTE_KIND, "--no-lanes", "--record", ...(caller ? ["--caller-model", caller] : [])],
-      { stdout: "pipe", stderr: "inherit", env: process.env, timeout: ROUTE_TIMEOUT_MS });
-    const route = r.exitCode === 0 ? JSON.parse(r.stdout.toString()) : null;
+    const r = spawn(["node", router, "ask", "--kind", ROUTE_KIND, "--no-lanes", "--record", ...(caller ? ["--caller-model", caller] : [])],
+      { stdin: "ignore", stdout: "pipe", stderr: "inherit", env: process.env, timeout: ROUTE_TIMEOUT_MS });
+    const [stdout, code] = await Promise.all([drain(r.stdout), r.exited]);
+    const route = code === 0 ? JSON.parse(stdout) : null;
     return typeof route?.model === "string" && route.model ? route : null;
   } catch { return null; }
 }
 const cliEffort = (effort?: string | null): string | undefined => effort && effortLevels().has(effort) ? effort : undefined;
 
-export function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun, route: Route | null = askRoute(callerModel(modelOverride))) {
+export async function spawnSpec(prompt: string, permissionMode?: PermissionMode, _lane?: undefined, modelOverride?: string, settings?: string, extraEnv?: Record<string, string>, mcpConfig?: string, registry?: LaneRegistry, bridge?: BridgeRun, route?: Route | null) {
+  if (route === undefined) route = await askRoute(callerModel(modelOverride));
   const pins = tierPins();
   const named = modelOverride === undefined ? undefined : (Object.hasOwn(pins, modelOverride) ? pins[modelOverride] : modelOverride);
   const model = callerModel(named) ?? route?.model;
@@ -430,12 +432,12 @@ export type BridgeSpawn = { session: string; chat: number | null; routed: boolea
 
 export async function runSession(prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: RunObserver, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn): Promise<{ code: number; capped: boolean; blocked: boolean; timedOut: boolean; pid: number; tail?: string; bridgeSpawn?: BridgeSpawn }> {
   const caller = callerModel(modelOverride);
-  const route = askRoute(caller);
+  const route = await askRoute(caller);
   if (!caller && !route) {
     process.stderr.write(`${NO_MODEL}\n`);
     return { code: 1, capped: false, blocked: false, timedOut: false, pid: 0, tail: NO_MODEL, bridgeSpawn };
   }
-  const spec = spawnSpec(prompt, permissionMode, lane, modelOverride, settings, extraEnv, mcpConfig, undefined, bridgeSpawn ? { spawn: bridgeSpawn, cwd } : undefined, route);
+  const spec = await spawnSpec(prompt, permissionMode, lane, modelOverride, settings, extraEnv, mcpConfig, undefined, bridgeSpawn ? { spawn: bridgeSpawn, cwd } : undefined, route);
   const sid = randomUUID();
   writeLaunchRecord(sid, spec.cmd[2], undefined, spec.routeId, spec.effort);
   const cmd = withSessionId(spec.cmd, sid);

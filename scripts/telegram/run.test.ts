@@ -148,45 +148,57 @@ test("buildRunArgs puts --model before the prompt in BOTH spawn branches", () =>
   }
 });
 const modelOf = (s: { cmd: string[] }) => s.cmd[s.cmd.indexOf("--model") + 1];
-test("spawnSpec honours the TELEGRAM_CLAUDE_MODEL env override in BOTH branches, trimmed, and the ask carries it", () => {
+test("spawnSpec honours the TELEGRAM_CLAUDE_MODEL env override in BOTH branches, trimmed, and the ask carries it", async () => {
   process.env.TELEGRAM_CLAUDE_MODEL = " sonnet ";
-  for (const s of [spawnSpec("go", "bypassPermissions"), spawnSpec("go")]) {
+  for (const s of [await spawnSpec("go", "bypassPermissions"), await spawnSpec("go")]) {
     expect(modelOf(s)).toBe("sonnet");
     expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record --caller-model sonnet");
   }
 });
-test("spawnSpec takes the router's model and effort when TELEGRAM_CLAUDE_MODEL is blank or unset", () => {
+test("spawnSpec takes the router's model and effort when TELEGRAM_CLAUDE_MODEL is blank or unset", async () => {
   for (const blank of ["   ", undefined]) {
     if (blank === undefined) delete process.env.TELEGRAM_CLAUDE_MODEL; else process.env.TELEGRAM_CLAUDE_MODEL = blank;
-    const s = spawnSpec("go");
+    const s = await spawnSpec("go");
     expect(modelOf(s)).toBe(ROUTED_MODEL);
     expect(s.env.CLAUDE_CODE_EFFORT_LEVEL).toBe("medium");
     expect([s.routeId, s.effort]).toEqual([ROUTED.route_id, "medium"]);
     expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record");
   }
 });
-test("the real row answers what the bridge ran before the row: Opus at medium, and the ledger names the row", () => {
+test("the real row answers what the bridge ran before the row: Opus at medium, and the ledger names the row", async () => {
   const home = scratch("tg-route-home-");
   const fresh = { TELEGRAM_ROUTE_MJS: undefined, HOME: home, HIMMEL_CONFIG_DIR: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", HIMMEL_LANE_POLICY_PATH: join(home, "no-lane-policy.json") };
   const saved = Object.fromEntries(Object.keys(fresh).map((k) => [k, process.env[k]]));
   const put = (vars: Record<string, string | undefined>) => { for (const [k, v] of Object.entries(vars)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } };
   put(fresh);
   try {
-    const r = askRoute();
+    const r = await askRoute();
     expect([r?.model, r?.effort_sent]).toEqual([ROUTED_MODEL, "medium"]);
     expect(r?.route_id).toMatch(/^[0-9a-f]{12}$/);
-    const named = spawnSpec("p", undefined, undefined, "haiku");
+    const named = await spawnSpec("p", undefined, undefined, "haiku");
     expect(modelOf(named)).toBe(ROUTING_TABLE.alias.haiku);
     expect(named.routeId).toBeUndefined();
     const rows = readFileSync(process.env.HIMMEL_ROUTE_LEDGER as string, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(rows.map((l) => l.rule)).toEqual(["O8", "O8"]);
   } finally { put(saved); }
 });
-test("a router that gives no model refuses a spawn nobody named a model for, and a caller's model still runs", () => {
+test("the poller can process another event while the router answers a caller override", async () => {
+  const slow = join(routeDir, "route-slow.mjs");
+  writeFileSync(slow, 'setTimeout(() => console.log(JSON.stringify({model: "sonnet"})), 100);\n');
+  process.env.TELEGRAM_ROUTE_MJS = slow;
+  let processed = false;
+  const timer = setTimeout(() => { processed = true; }, 0);
+  try {
+    const route = await askRoute("sonnet");
+    expect(processed).toBe(true);
+    expect(route?.model).toBe("sonnet");
+  } finally { clearTimeout(timer); }
+});
+test("a router that gives no model refuses a spawn nobody named a model for, and a caller's model still runs", async () => {
   process.env.TELEGRAM_ROUTE_MJS = ROUTE_FAIL;
-  expect(askRoute()).toBeNull();
-  expect(() => spawnSpec("p")).toThrow(/route\.mjs gave no model for kind telegram-run/);
-  const s = spawnSpec("p", undefined, undefined, "haiku");
+  expect(await askRoute()).toBeNull();
+  await expect(spawnSpec("p")).rejects.toThrow(/route\.mjs gave no model for kind telegram-run/);
+  const s = await spawnSpec("p", undefined, undefined, "haiku");
   expect(modelOf(s)).toBe(ROUTING_TABLE.alias.haiku);
   expect(s.env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("haiku"));
   expect(s.routeId).toBeUndefined();
@@ -217,9 +229,9 @@ test("buildPrompt sanctions non-destructive Jira ticket ops (followup — lifts 
   expect(p).toMatch(/do NOT use [`']?move/i);
   expect(p).toContain("project-create");
 });
-test("spawnSpec: modelOverride wins and ignores TELEGRAM_CLAUDE_MODEL", () => {
+test("spawnSpec: modelOverride wins and ignores TELEGRAM_CLAUDE_MODEL", async () => {
   process.env.TELEGRAM_CLAUDE_MODEL = "claude-raw-anthropic-id";
-  expect(spawnSpec("hi", undefined, undefined, "opus").cmd).toEqual(["claude", "--model", ROUTED_MODEL, "hi"]);
+  expect((await spawnSpec("hi", undefined, undefined, "opus")).cmd).toEqual(["claude", "--model", ROUTED_MODEL, "hi"]);
   expect(asks().at(-1)).toBe("ask --kind telegram-run --no-lanes --record --caller-model opus");
 });
 
@@ -293,15 +305,15 @@ test("sessionEnv still strips TELEGRAM_OWN_POLLER when extraEnv is present", () 
     expect("TELEGRAM_OWN_POLLER" in sessionEnv({ GGS_ROLE: "readonly" })).toBe(false);
   } finally { delete process.env.TELEGRAM_OWN_POLLER; }
 });
-test("spawnSpec leaves a model that is not a tier alias alone", () => {
+test("spawnSpec leaves a model that is not a tier alias alone", async () => {
   const model = (s: { cmd: string[] }) => s.cmd[s.cmd.indexOf("--model") + 1];
-  expect(model(spawnSpec("p", undefined, undefined, "constructor"))).toBe("constructor");
+  expect(model(await spawnSpec("p", undefined, undefined, "constructor"))).toBe("constructor");
 });
 
 const ROUTING_TABLE = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8"));
-test("every tier alias the router table names is pinned to the table's id, and nothing else is", () => {
-  const model = (m: string) => { const s = spawnSpec("p", undefined, undefined, m); return s.cmd[s.cmd.indexOf("--model") + 1]; };
-  for (const [alias, id] of Object.entries(ROUTING_TABLE.alias)) expect(model(alias)).toBe(id);
+test("every tier alias the router table names is pinned to the table's id, and nothing else is", async () => {
+  const model = async (m: string) => { const s = await spawnSpec("p", undefined, undefined, m); return s.cmd[s.cmd.indexOf("--model") + 1]; };
+  for (const [alias, id] of Object.entries(ROUTING_TABLE.alias)) expect(await model(alias)).toBe(id);
   expect(Object.keys(tierPins(ROUTING_TABLE))).toEqual(Object.keys(ROUTING_TABLE.alias));
 });
 test("the tier pins follow the table handed in, so no model id is copied into run.ts", () => {
@@ -333,28 +345,28 @@ const restoreEffort = () => {
   if (AMBIENT_EFFORT === undefined) delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
   else process.env.CLAUDE_CODE_EFFORT_LEVEL = AMBIENT_EFFORT;
 };
-test("spawnSpec carries the lane's effort for a native dispatch", () => {
+test("spawnSpec carries the lane's effort for a native dispatch", async () => {
   try {
     delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
-    expect(spawnSpec("p").env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("opus"));
-    expect(spawnSpec("p", undefined, undefined, "haiku").env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("haiku"));
+    expect((await spawnSpec("p")).env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("opus"));
+    expect((await spawnSpec("p", undefined, undefined, "haiku")).env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("haiku"));
     process.env.CLAUDE_CODE_EFFORT_LEVEL = "max";
-    expect(spawnSpec("p").env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("opus"));
+    expect((await spawnSpec("p")).env.CLAUDE_CODE_EFFORT_LEVEL).toBe(tierEffort("opus"));
   } finally { restoreEffort(); }
 });
-test("spawnSpec leaves the ambient effort alone when the lane sets none (control)", () => {
+test("spawnSpec leaves the ambient effort alone when the lane sets none (control)", async () => {
   const noEffort = { lanes: [{ id: "opus", class: "claude-tier" }] };
   const noRouted = { model: ROUTED_MODEL, effort_sent: null };
   try {
     process.env.CLAUDE_CODE_EFFORT_LEVEL = "high";
-    expect(spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort, undefined, noRouted).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
-    expect(spawnSpec("p", undefined, undefined, "some-other-model").env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
+    expect((await spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort, undefined, noRouted)).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
+    expect((await spawnSpec("p", undefined, undefined, "some-other-model")).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("high");
     delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
-    expect("CLAUDE_CODE_EFFORT_LEVEL" in spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort, undefined, noRouted).env).toBe(false);
+    expect("CLAUDE_CODE_EFFORT_LEVEL" in (await spawnSpec("p", undefined, undefined, undefined, undefined, undefined, undefined, noEffort, undefined, noRouted)).env).toBe(false);
   } finally { restoreEffort(); }
 });
-test("spawnSpec: a route's extraEnv effort wins over the lane's", () => {
-  expect(spawnSpec("p", undefined, undefined, undefined, undefined, { CLAUDE_CODE_EFFORT_LEVEL: "low" }).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("low");
+test("spawnSpec: a route's extraEnv effort wins over the lane's", async () => {
+  expect((await spawnSpec("p", undefined, undefined, undefined, undefined, { CLAUDE_CODE_EFFORT_LEVEL: "low" })).env.CLAUDE_CODE_EFFORT_LEVEL).toBe("low");
 });
 test("laneEffort ignores a non-tier lane and a prose effort value", () => {
   expect(laneEffort("some-other-model", REAL_LANES)).toBeUndefined();
@@ -502,8 +514,8 @@ test("runSession receives the BridgeSpawn argument and passes it through untouch
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test("buildRunArgs and spawnSpec argv are unchanged: the session id is added at spawn only", () => {
-  expect(spawnSpec("p").cmd).not.toContain("--session-id");
+test("buildRunArgs and spawnSpec argv are unchanged: the session id is added at spawn only", async () => {
+  expect((await spawnSpec("p")).cmd).not.toContain("--session-id");
   expect(buildRunArgs("p", undefined, MODEL).cmd).not.toContain("--session-id");
 });
 

@@ -60,7 +60,7 @@ got="$(probe "$w/route-fail.mjs")" && fail "the context probe goes on with no ro
 echo "the bridge session"
 command -v bun >/dev/null || fail "no bun"
 bridge() {
-    TELEGRAM_ROUTE_MJS="$1" HOME="$w" bun -e 'const { spawnSpec } = await import(process.argv[1]); const s = spawnSpec("p"); process.stdout.write([...s.cmd, s.env.CLAUDE_CODE_EFFORT_LEVEL, s.routeId].join(" "));' "$PWD/scripts/telegram/run.ts" 2>&1
+    TELEGRAM_CLAUDE_MODEL="" TELEGRAM_ROUTE_MJS="$1" HOME="$w" bun -e 'const { spawnSpec } = await import(process.argv[1]); const s = await spawnSpec("p"); process.stdout.write([...s.cmd, s.env.CLAUDE_CODE_EFFORT_LEVEL, s.routeId].join(" "));' "$PWD/scripts/telegram/run.ts" 2>&1
 }
 got="$(bridge "$w/route-ok.mjs")" || fail "a bridge session does not start on the routed model: $got"
 echo "$got"

@@ -3,6 +3,7 @@
 # the chief escalation line and the cron arm/disarm. Hermetic: every dependency is a stub.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
+unset STUB_EFFORT
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REAL_ROOT="$(cd "$DIR/../.." && pwd)"
