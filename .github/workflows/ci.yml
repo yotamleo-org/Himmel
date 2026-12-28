@@ -1171,7 +1171,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OXLINT_FAIL_CLOSED: '1'
-          HONESTY_BASE: ${{ github.event.pull_request.base.sha }}
+          HONESTY_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           HONESTY_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           scope=all
@@ -1337,7 +1337,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Run each changed test with its tested file broken
         env:
-          HONESTY_BASE: ${{ github.event.pull_request.base.sha }}
+          HONESTY_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           HONESTY_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node scripts/lint/honesty-canfail.mjs --run
 
