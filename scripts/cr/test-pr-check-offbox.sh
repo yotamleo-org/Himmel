@@ -2348,6 +2348,10 @@ case_js_writes() {
     jobs_are ok switches.test.mjs
     ask google
     check "js-writes: a checkout that cannot be put back voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
+    write "$T/drops.test.mjs" 'import { execFileSync } from "node:child_process"; import { writeFileSync } from "node:fs"; import { test } from "node:test"; test("one", () => { writeFileSync("stray.txt", "left"); execFileSync("git", ["update-ref", "-d", "refs/heads/offbox"]); });'
+    jobs_are ok drops.test.mjs
+    ask google
+    check "js-writes: a look that gives no answer after the wave voids the part" says ok red 125 "the checkout there was not the head's tree: it could not be put back"
 }
 case_js_setup_limit() {
     own_anchor
