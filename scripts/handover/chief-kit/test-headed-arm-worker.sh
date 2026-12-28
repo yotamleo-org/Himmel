@@ -3,7 +3,7 @@
 # shellcheck disable=SC2015,SC2154  # SC2015: A && B || C is intentional in check()/contains()/ends_with()/not_contains(), as in scripts/handover/test-headed-arm.sh; the rest: assigned in the sourced testlib
 # scripts/handover/chief-kit/test-headed-arm-worker.sh - suite for
 # headed-arm-worker.sh: the versioned WORKER launcher that
-# pins the standard --autocompact 200000 ceiling. WORKER_SESSION_CONTEXT=1m is refused:
+# pins the standard --autocompact auto. WORKER_SESSION_CONTEXT=1m is refused:
 set -uo pipefail
 unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
@@ -63,20 +63,6 @@ fleet_ab_fresh() {
 }
 fleet_ab_launch() { HIMMEL_FLEET_SLOTS="$fleet_ab_slots" FLEET_TEST_RECORD=1 fleet_launch; }
 if command -v flock >/dev/null 2>&1; then
-  fleet_ab_fresh native
-  rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=200000 fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet A/B 200k: a launch on a row the chief registered returns zero' 0 "$rc"
-  check 'fleet A/B 200k: the attempt stays launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet A/B 200k: the row records the arm' 200k "$(jq -r '.workers[0].arm' "$fleet_manifest" 2>/dev/null)"
-  fleet_ab_fresh none '> **Context:** ab-400k — operator-ruling: fixture'
-  rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=400000 fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet A/B 400k: a launch on a row the runtime registered returns zero' 0 "$rc"
-  check 'fleet A/B 400k: the attempt stays launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet A/B 400k: the row records the arm' 400k "$(jq -r '.workers[0].arm' "$fleet_manifest" 2>/dev/null)"
-  fleet_ab_fresh native
-  rc=0; out="$(fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet: a launch with no A/B variable returns zero' 0 "$rc"
-  check 'fleet: a launch with no A/B variable records no arm' false "$(jq '.workers[0] | has("arm")' "$fleet_manifest" 2>/dev/null)"
   fleet_ab_fresh claudex
   rc=0; out="$(fleet_ab_launch 2>&1)" || rc=$?
   check 'fleet: a manifest update refused after the launch exits one' 1 "$rc"
@@ -180,27 +166,11 @@ contains "dry-run default: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_
 not_contains "dry-run default: no HIMMEL_CONSOLE_RELAY without --relay" "$out" "HIMMEL_CONSOLE_RELAY"
 contains "dry-run default: scrub list names CHIEF_CONTEXT" "$out" "scrub=CHIEF_CONTEXT"
 contains "dry-run default: no chief-name source -> HIMMEL_CONSOLE_NAME absent" "$out" "HIMMEL_CONSOLE_NAME=<unset>"
-contains "dry-run default: no context mode (the guard is off)" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
-contains "dry-run default: the guard's ceiling is the 200000 pin" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
+not_contains "dry-run default: no size mode" "$out" "HIMMEL_WORKER_SESSION_CONTEXT"
+not_contains "dry-run default: no size ceiling" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT"
 rc=0; out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile --context-guard compact PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "dry-run --context-guard compact: exit 0" "$rc" "0"
-contains "dry-run --context-guard compact: propagated" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-rc=0; out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile --context-guard handoff PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-contains "dry-run --context-guard handoff: propagated" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile --context-guard none PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "dry-run --context-guard none over an env mode: exit 0" "$rc" "0"
-contains "dry-run --context-guard none: the flag wins, no mode reaches the worker" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
-rc=0; out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile --context-guard bogus PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "dry-run --context-guard bogus: refused" "$rc" "2"
-rc=0; out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile --context-guard 2>&1)" || rc=$?
-check "dry-run --context-guard with no value: refused" "$rc" "2"
-contains "usage names --context-guard and its reference doc" "$out" "docs/internals/worker-context-guard.md"
-rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "dry-run HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff: exit 0" "$rc" "0"
-contains "dry-run HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff: propagated" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-rc=0; out="$(HIMMEL_WORKER_SESSION_CONTEXT_MODE=bogus WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "dry-run HIMMEL_WORKER_SESSION_CONTEXT_MODE=bogus: refused" "$rc" "2"
-contains "dry-run HIMMEL_WORKER_SESSION_CONTEXT_MODE=bogus: names the allowed modes" "$out" "compact or handoff"
+check "dry-run --context-guard: refused" "$rc" "2"
+contains "dry-run --context-guard: says it was removed" "$out" "--context-guard was removed"
 
 rc=0; out="$(CHIEF_CONTEXT=1m WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run, ambient CHIEF_CONTEXT=1m: exit 0 (a worker is unaffected by it)" "$rc" "0"
@@ -279,12 +249,12 @@ check "not_contains reports a grep error as a failure, not as absence" "$nc_prob
 
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run WORKER_SESSION_CONTEXT=1m: refused with exit 2" "$rc" "2"
-contains "dry-run WORKER_SESSION_CONTEXT=1m: refusal names the required ceiling" "$out" "--autocompact 200000"
+contains "dry-run WORKER_SESSION_CONTEXT=1m: refusal names the refused context" "$out" "(got context=1m)"
 contains "dry-run WORKER_SESSION_CONTEXT=1m: refusal points to the standard worker setting" "$out" "unset WORKER_SESSION_CONTEXT"
 
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-fable-5-1 2>&1)" || rc=$?
 check "dry-run WORKER_SESSION_CONTEXT=1m, Fable model: refused with exit 2" "$rc" "2"
-contains "dry-run WORKER_SESSION_CONTEXT=1m, Fable model: still checks autocompact, not the model suffix" "$out" "--autocompact 200000"
+contains "dry-run WORKER_SESSION_CONTEXT=1m, Fable model: still checks the context, not the model suffix" "$out" "(got context=1m)"
 
 doc_context_none="$tmp/context-doc-none.md"
 fx_brief '# fixture brief, no Context line at all' > "$doc_context_none"
@@ -307,7 +277,7 @@ fx_brief '# fixture brief' '> **Context:** 1m — operator-ruling: PROJ-3581 san
 for d in "$doc_context_none" "$doc_context_empty" "$doc_context_bad_dash" "$doc_context_bad_mode" "$doc_context_no_marker"; do
     rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$d" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
     check "dry-run WORKER_SESSION_CONTEXT=1m, $(basename "$d"): still refused with exit 2" "$rc" "2"
-    contains "dry-run WORKER_SESSION_CONTEXT=1m, $(basename "$d"): refusal names the required ceiling" "$out" "--autocompact 200000"
+    contains "dry-run WORKER_SESSION_CONTEXT=1m, $(basename "$d"): refusal names the refused context" "$out" "(got context=1m)"
 done
 
 rc=0; out="$(WORKER_SESSION_CONTEXT=1m bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_context_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
@@ -316,38 +286,9 @@ contains "dry-run WORKER_SESSION_CONTEXT=1m, sanctioned Context line: reports co
 contains "dry-run WORKER_SESSION_CONTEXT=1m, sanctioned Context line: reports the reason" "$out" "PROJ-3581 sanctioned 1m worker test"
 contains "dry-run WORKER_SESSION_CONTEXT=1m, sanctioned Context line: exports CHIEF_CONTEXT=1m before the exec" "$out" "CHIEF_CONTEXT=1m"
 
-doc_ab_none="$tmp/ab-doc-none.md"
-fx_brief '# fixture brief, no Context line' > "$doc_ab_none"
-doc_ab_empty="$tmp/ab-doc-empty.md"
-fx_brief '# fixture brief' '> **Context:** ab-400k — operator-ruling: ' > "$doc_ab_empty"
-doc_ab_ok="$tmp/ab-doc-ok.md"
-fx_brief '# fixture brief' '> **Context:** ab-400k — operator-ruling: PROJ-5193' > "$doc_ab_ok"
-
-for d in "$doc_ab_none" "$doc_ab_empty"; do
-    rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$d" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-    check "ab arm 400000, $(basename "$d"): refused with exit 2" "$rc" "2"
-    not_contains "ab arm 400000, $(basename "$d"): no 400000 arm reported" "$out" "ab-arm=400k"
-done
-rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=300000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "ab arm 300000 (not 200000/400000): refused with exit 2" "$rc" "2"
-rc=0; out="$(WORKER_SESSION_CONTEXT=1m WORKER_SESSION_AUTOCOMPACT_AB=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "ab arm 400000 with WORKER_SESSION_CONTEXT=1m: refused with exit 2" "$rc" "2"
-rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "ab arm 400000, ruling line: accepted (exit 0)" "$rc" "0"
-contains "ab arm 400000, ruling line: reports ab-arm=400k autocompact=400000" "$out" "ab-arm=400k autocompact=400000"
-contains "ab arm 400000, ruling line: exports HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=400000"
-rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_none" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "ab arm 200000 (control), no ruling line: accepted (exit 0)" "$rc" "0"
-contains "ab arm 200000 (control): reports ab-arm=200k autocompact=200000" "$out" "ab-arm=200k autocompact=200000"
-rc=0; out="$(WORKER_SESSION_CONTEXT=1m WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_none" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "ab arm 200000 (control) with WORKER_SESSION_CONTEXT=1m: refused with exit 2" "$rc" "2"
-not_contains "ab arm 200000 with WORKER_SESSION_CONTEXT=1m: no control arm recorded" "$out" "ab-arm=200k"
-rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-check "no WORKER_SESSION_AUTOCOMPACT_AB, ruling line present: default unchanged (exit 0)" "$rc" "0"
-not_contains "no WORKER_SESSION_AUTOCOMPACT_AB: no ab arm reported" "$out" "ab-arm="
-not_contains "no WORKER_SESSION_AUTOCOMPACT_AB: no 400000 ceiling" "$out" "autocompact=400000"
-rc=0; out="$(HEADED_ARM_AB_AUTOCOMPACT=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg "$doc_ab_ok" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
-not_contains "ambient HEADED_ARM_AB_AUTOCOMPACT is not honoured" "$out" "ab-arm=400k"
+rc=0; out="$(WORKER_SESSION_AUTOCOMPACT_AB=400000 HEADED_ARM_AB_AUTOCOMPACT=400000 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
+check "an ambient size variable: exit 0" "$rc" "0"
+not_contains "an ambient size variable is not applied" "$out" "400000"
 
 d_sanctioned="$tmp/sanctioned-pair"; mkdir -p "$d_sanctioned"
 cat > "$d_sanctioned/konsole" <<'KONSOLE_STUB_EOF'
@@ -535,7 +476,7 @@ WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS=--no-profile run_worker "$d8" "$tmp/re
 wait_record "$d8" || true
 rec8="$(cat "$d8/record" 2>/dev/null || true)"
 check "full launch, default context: exit 0" "$rc" "0"
-contains "full launch, default context: --autocompact 200000" "$rec8" "--autocompact 200000"
+contains "full launch, default context: --autocompact auto" "$rec8" "--autocompact auto"
 not_contains "full launch, default context: no [1m] suffix on the model" "$rec8" "claude-sonnet-5[1m]"
 contains "full launch, native lane (default): execs claude directly" "$rec8" "claude --model"
 not_contains "full launch, native lane (default): no script(1) tty wrapper" "$rec8" "script -q -a -f"
@@ -563,24 +504,24 @@ out8profile="$(PLUGIN_PROFILES_REGISTRY="$ceiling_reg" WORKER_SESSION_CONTEXT=''
   "$PROCEED_PREFLIGHT" "$profile_manifest" 2>&1)" || rc=$?
 [ "$rc" -eq 0 ] || printf 'profile launch diagnostic: %s\n' "$out8profile"
 if command -v flock >/dev/null 2>&1; then
-  check 'fleet: real renderer preserves a spaced manifest path and profile ceiling' "$profile_doc" "$(jq -r '.workers[].doc' "$profile_manifest" 2>/dev/null)"
+  check 'fleet: real renderer preserves a spaced manifest path' "$profile_doc" "$(jq -r '.workers[].doc' "$profile_manifest" 2>/dev/null)"
 else
   echo "SKIP - fleet: real renderer spaced-manifest row (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
 wait_record "$d8profile" || true
 rec8profile="$(cat "$d8profile/record" 2>/dev/null || true)"
 if command -v flock >/dev/null 2>&1; then
-  check "profile numeric ceiling: full launch succeeds" "$rc" "0"
+  check "profile context: full launch succeeds" "$rc" "0"
 else
-  echo "SKIP - profile numeric ceiling: full launch exit (fleet add needs util-linux flock, absent here)"
+  echo "SKIP - profile context: full launch exit (fleet add needs util-linux flock, absent here)"
 fi
-contains "profile numeric ceiling: renderer carries 400000" "$rec8profile" "--autocompact 400000"
-not_contains "profile numeric ceiling: no hard-coded auto" "$rec8profile" "--autocompact auto"
-contains "profile numeric ceiling: model has 1m mode" "$rec8profile" "claude-sonnet-4-6[1m]"
+contains "profile context: renderer carries auto" "$rec8profile" "--autocompact auto"
+not_contains "profile context: an older profile size is not passed" "$rec8profile" "400000"
+contains "profile context: model has 1m mode" "$rec8profile" "claude-sonnet-4-6[1m]"
 log8profile="$(cat "$d8profile/log" 2>/dev/null || true)"
-contains "profile numeric ceiling: wrapper names profile source" "$log8profile" "headed-arm-worker: context=1m (profile design contextMode 1m)"
-contains "profile numeric ceiling: renderer names profile source" "$log8profile" "context=1m (profile design contextMode 1m); model="
-not_contains "profile numeric ceiling: not an operator ruling" "$log8profile" "operator-ruling"
+contains "profile context: wrapper names profile source" "$log8profile" "headed-arm-worker: context=1m (profile design contextMode 1m)"
+contains "profile context: renderer names profile source" "$log8profile" "context=1m (profile design contextMode 1m); model="
+not_contains "profile context: not an operator ruling" "$log8profile" "operator-ruling"
 
 sonnet_reg="$tmp/sonnet-registry.json"
 cat > "$sonnet_reg" <<'SONNET_EOF'
@@ -598,131 +539,24 @@ sonnet_launch() {
     claude-fable*) sa_doc="$sa_fable_doc" ;;
   esac
   sa_rc=0
-  PLUGIN_PROFILES_REGISTRY="${sa_reg:-$sonnet_reg}" WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS="--profile $2 ${4-}" some_doc="$sa_doc" \
+  PLUGIN_PROFILES_REGISTRY="$sonnet_reg" WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS="--profile $2 ${4-}" some_doc="$sa_doc" \
     run_worker "$d" "$tmp/repo-sa-$1" "PROJ-7667-$1" "$3" >/dev/null 2>&1 || sa_rc=$?
   wait_record "$d" || true
   sa_rec="$(cat "$d/record" 2>/dev/null || true)"
   sa_env="$(cat "$d/env-record" 2>/dev/null || true)"
 }
-sonnet_launch impl-sonnet worker-impl claude-sonnet-5-5
-check "sonnet ceiling: impl on Sonnet launches" "$sa_rc" "0"
-contains "sonnet ceiling: impl on Sonnet renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
-contains "sonnet ceiling: impl on Sonnet exports the 850000 ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
-contains "sonnet ceiling: impl on Sonnet turns the hand-off guard on" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-not_contains "sonnet ceiling: no 1m suffix" "$sa_rec" "[1m]"
-check "sonnet share: a real launch delivers exactly the profile share to the worker's env" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
-contains "sonnet share: the share rides the launcher env token list into the konsole argv" "$sa_rec" " HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73 "
-not_contains "sonnet share: no mangled share value reaches the konsole argv" "$sa_rec" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=730"
-sonnet_launch impl-opus worker-impl claude-opus-5-5
-not_contains "sonnet share: a real launch on Opus delivers no share" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE="
-check "sonnet ceiling: impl on Opus launches" "$sa_rc" "0"
-contains "sonnet ceiling: impl on Opus keeps --autocompact 200000" "$sa_rec" "--autocompact 200000"
-contains "sonnet ceiling: impl on Opus exports the 200000 ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
-not_contains "sonnet ceiling: impl on Opus sets no context guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-sonnet_launch eval-sonnet worker-eval claude-sonnet-5-5
-contains "sonnet ceiling: eval on Sonnet renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
-contains "sonnet ceiling: eval on Sonnet compacts" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-sonnet_launch eval-opus worker-eval claude-opus-5-5
-contains "sonnet ceiling: eval on Opus keeps --autocompact 200000" "$sa_rec" "--autocompact 200000"
-not_contains "sonnet ceiling: eval on Opus sets no context guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-sonnet_launch docs-sonnet worker-docs claude-sonnet-5-5
-contains "sonnet ceiling: docs on Sonnet stays at --autocompact 200000" "$sa_rec" "--autocompact 200000"
-not_contains "sonnet ceiling: docs on Sonnet sets no context guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-sonnet_launch impl-flag worker-impl claude-sonnet-5-5 "--context-guard compact"
-contains "sonnet ceiling: an explicit --context-guard wins over the profile's" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-sonnet_launch impl-none worker-impl claude-sonnet-5-5 "--context-guard none"
-not_contains "sonnet ceiling: --context-guard none turns the profile's guard off" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-unset OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS
-for sl in "or-impl:worker-impl:claude-sonnet-5-5:--lane openrouter" \
-          "or-eval:worker-eval:claude-sonnet-5-5:--lane openrouter" \
-          "ds-impl:worker-impl:claude-sonnet-5-5:--lane deepseek" \
-          "s4-impl:worker-impl:claude-sonnet-4-6:" \
-          "bare-impl:worker-impl:sonnet:"; do
-  IFS=: read -r sl_tag sl_prof sl_model sl_args <<< "$sl"
-  sonnet_launch "$sl_tag" "$sl_prof" "$sl_model" "$sl_args"
-  check "sonnet ceiling: $sl_tag launches (exit 0)" "$sa_rc" "0"
-  contains "sonnet ceiling: $sl_tag keeps --autocompact 200000" "$sa_rec" "--autocompact 200000"
-  not_contains "sonnet ceiling: $sl_tag has no 850000" "$sa_rec" "850000"
-  not_contains "sonnet ceiling: $sl_tag sets no context guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
+for sz in "opus:claude-opus-5-5:" \
+          "sonnet:claude-sonnet-5-5:" \
+          "guarded-flagless:claude-opus-5-5:--lane deepseek"; do
+  IFS=: read -r sz_tag sz_model sz_args <<< "$sz"
+  sonnet_launch "$sz_tag" worker-impl "$sz_model" "$sz_args"
+  check "size: $sz_tag launches (exit 0)" "$sa_rc" "0"
+  contains "size: $sz_tag passes --autocompact auto" "$sa_rec" "--autocompact auto"
+  not_contains "size: $sz_tag gets no 850000 from an older registry key" "$sa_rec" "850000"
+  not_contains "size: $sz_tag exports no size mode" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT"
+  not_contains "size: $sz_tag exports no size ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT"
+  not_contains "size: $sz_tag sets no compaction window" "$sa_env" "CLAUDE_CODE_AUTO_COMPACT_WINDOW="
 done
-sa_doc_1m="$tmp/sa-1m-doc.md"
-fx_brief '# fixture brief' '> **Context:** 1m — operator-ruling: fixture' > "$sa_doc_1m"
-rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$sonnet_reg" WORKER_SESSION_CONTEXT=1m WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$sa_doc_1m" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
-check "sonnet ceiling: 1m override on worker-impl: exit 0" "$rc" "0"
-contains "sonnet ceiling: 1m override drops the profile's hand-off guard" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
-rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$sonnet_reg" WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
-check "A/B arm on a Sonnet worker-impl launch: refused" "$rc" "2"
-contains "A/B arm on a Sonnet worker-impl launch: names the profile's Sonnet ceiling" "$out" "profile's Sonnet ceiling"
-not_contains "A/B arm on a Sonnet worker-impl launch: does not blame 1m" "$out" "never combines with a 1m opt-in"
-rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$sonnet_reg" WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --profile worker-docs PROJ-9999-leg "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
-check "A/B arm control on a Sonnet worker-docs launch: exit 0" "$rc" "0"
-
-opus_reg="$tmp/opus-registry.json"
-cat > "$opus_reg" <<'OPUS_EOF'
-{"floor":["qmd@himmel"],"catalog":["qmd@himmel"],"profiles":{"operator":null,
-"worker-impl":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000,"sonnetAutocompact":850000,"sonnetContextGuard":"handoff","sonnetContextShare":73,"opusAutocompact":850000,"opusContextGuard":"handoff","opusContextShare":87},
-"worker-eval":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000,"sonnetAutocompact":850000,"sonnetContextGuard":"compact","sonnetContextShare":73,"opusAutocompact":850000,"opusContextGuard":"compact","opusContextShare":87},
-"worker-docs":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000}}}
-OPUS_EOF
-sa_reg="$opus_reg"
-sonnet_launch opus-impl worker-impl claude-opus-5-5
-check "opus ceiling: impl on Opus launches" "$sa_rc" "0"
-contains "opus ceiling: impl on Opus renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
-contains "opus ceiling: impl on Opus exports the 850000 ceiling" "$sa_env" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=850000"
-contains "opus ceiling: impl on Opus turns the hand-off guard on" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff"
-check "opus ceiling: a real launch delivers exactly the profile share" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=87"
-contains "opus ceiling: the share rides the launcher env token list into the konsole argv" "$sa_rec" " HIMMEL_WORKER_SESSION_CONTEXT_SHARE=87 "
-not_contains "opus ceiling: no 1m suffix" "$sa_rec" "[1m]"
-og_env="$sa_env"
-sonnet_launch opus-eval worker-eval claude-opus-5-5
-contains "opus ceiling: eval on Opus renders --autocompact 850000" "$sa_rec" "--autocompact 850000"
-contains "opus ceiling: eval on Opus compacts" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-sonnet_launch opus-docs worker-docs claude-opus-5-5
-contains "opus ceiling: a profile without Opus fields stays at --autocompact 200000" "$sa_rec" "--autocompact 200000"
-not_contains "opus ceiling: a profile without Opus fields sets no guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-sonnet_launch opus-flag worker-impl claude-opus-5-5 "--context-guard compact"
-contains "opus ceiling: an explicit --context-guard wins over the profile's" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact"
-sonnet_launch opus-none worker-impl claude-opus-5-5 "--context-guard none"
-not_contains "opus ceiling: --context-guard none turns the profile's guard off" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-contains "opus ceiling: --context-guard none keeps the ceiling" "$sa_rec" "--autocompact 850000"
-sonnet_launch opus-sonnet worker-impl claude-sonnet-5-5
-contains "opus ceiling: Sonnet on the same profile keeps 850000" "$sa_rec" "--autocompact 850000"
-check "opus ceiling: Sonnet on the same profile keeps share 73" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
-for ol in "or-opus:claude-opus-5-5:--lane openrouter" \
-          "ds-opus:claude-opus-5-5:--lane deepseek" \
-          "o4-opus:claude-opus-4-8::1" \
-          "bare-opus:opus:" \
-          "fable-opus:claude-fable-5-1:"; do
-  IFS=: read -r ol_tag ol_model ol_args ol_ok <<< "$ol"
-  PROMPT_TARGET_OK="$ol_ok" sonnet_launch "$ol_tag" worker-impl "$ol_model" "$ol_args"
-  check "opus ceiling: $ol_tag launches (exit 0)" "$sa_rc" "0"
-  contains "opus ceiling: $ol_tag keeps --autocompact 200000" "$sa_rec" "--autocompact 200000"
-  not_contains "opus ceiling: $ol_tag has no 850000" "$sa_rec" "850000"
-  not_contains "opus ceiling: $ol_tag sets no context guard" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_MODE="
-  not_contains "opus ceiling: $ol_tag sets no share" "$sa_env" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE="
-done
-sa_reg=""
-for od in "claude-opus-5-5:native:850000:$sa_opus_doc" \
-          "claude-sonnet-5-5:native:850000:$some_doc" \
-          "claude-fable-5-1:native:200000:$sa_fable_doc" \
-          "claude-opus-5-5:openrouter:200000:$sa_opus_doc"; do
-  IFS=: read -r od_model od_lane od_want od_doc <<< "$od"
-  rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$opus_reg" WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --profile worker-impl --lane "$od_lane" opus-dry-leg "$od_doc" /tmp/nosig 99999999999 /tmp/worker.log "$od_model" 2>&1)" || rc=$?
-  check "opus ceiling dry-run: $od_model $od_lane: exit 0" "$rc" "0"
-  contains "opus ceiling dry-run: $od_model $od_lane: ceiling $od_want" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=$od_want"
-done
-sa_doc_1m_opus="$tmp/sa-1m-opus-doc.md"
-fx_brief '# fixture brief' '> **Tier:** opus — design: multi-step design' '> **Context:** 1m — operator-ruling: fixture' > "$sa_doc_1m_opus"
-rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$opus_reg" WORKER_SESSION_CONTEXT=1m WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run --profile worker-impl opus-dry-leg "$sa_doc_1m_opus" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5-5 2>&1)" || rc=$?
-check "opus ceiling: 1m override: exit 0" "$rc" "0"
-contains "opus ceiling: 1m override resolves auto" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=auto"
-contains "opus ceiling: 1m override drops the profile's guard" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
-contains "opus ceiling: 1m override drops the profile's share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
-rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$opus_reg" WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' WORKER_SESSION_AUTOCOMPACT_AB=200000 bash "$SCRIPT" --dry-run --profile worker-impl opus-dry-leg "$sa_opus_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5-5 2>&1)" || rc=$?
-check "opus ceiling: A/B control arm on Opus: exit 0" "$rc" "0"
-contains "opus ceiling: A/B control arm keeps 200000" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
-contains "opus ceiling: A/B control arm sets no guard" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
-contains "opus ceiling: A/B control arm sets no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
 
 pt_dry() {
   local pt_model="$1" pt_doc="$2"
@@ -765,56 +599,14 @@ check "prompt target: a record that cannot be read refuses the launch" "$rc" "2"
 contains "prompt target: the refusal says the record cannot be read" "$out" "pt-absent.json cannot be read"
 PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry gpt-6.2-sol "$some_doc" --no-profile --lane deepseek
 check "prompt target: --no-profile on a file-channel lane checks the lane preface" "$rc" "2"
-sa_reg="$opus_reg"
 sonnet_launch pt-opus6 worker-impl claude-opus-6
 check "prompt target: claude-opus-6 launches" "$sa_rc" "0"
 contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-sa-pt-opus6/log" 2>/dev/null || true)" "prompt-target: note: docs/handover/worker-preface.md was checked up to Opus 5.6 and this launch runs claude-opus-6 (Opus 6)."
 sonnet_launch pt-alias worker-impl opus
 check "prompt target: the alias opus launches" "$sa_rc" "0"
 contains "prompt target: the alias opus is carried" "$sa_rec" "--model opus "
-contains "prompt target: the alias opus keeps the 200000 ceiling" "$sa_rec" "--autocompact 200000"
-sa_reg=""
+contains "prompt target: the alias opus passes auto" "$sa_rec" "--autocompact auto"
 
-og_val() { printf '%s\n' "$og_env" | sed -n "s/^HIMMEL_WORKER_SESSION_$1=//p" | head -1; }
-og_cfg="$tmp/og-cfg"; og_dir="$tmp/og-handovers/u/himmel"
-mkdir -p "$og_cfg/projects/p" "$og_cfg/plugins/claude-hud/context-cache" "$og_dir"
-og_doc="$og_dir/PROJ-9482-N1-thing-2026-11-07.md"
-og_tr="$og_cfg/projects/p/sess.jsonl"
-printf -- '---\n---\n# brief\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE — fixture\n' > "$og_doc"
-jq -cn --arg t "load $og_doc and continue" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" '{type:"user",timestamp:$ts,message:{role:"user",content:$t}}' > "$og_tr"
-printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1}}}' >> "$og_tr"
-if command -v sha256sum >/dev/null 2>&1; then og_sha="$(printf '%s' "$og_tr" | sha256sum | cut -d' ' -f1)"; else og_sha="$(printf '%s' "$og_tr" | shasum -a 256 | cut -d' ' -f1)"; fi
-og_fill() {
-  printf '{"used_percentage":%s,"remaining_percentage":%s,"current_usage":{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":4248,"cache_read_input_tokens":%s},"context_window_size":1000000,"saved_at":%s000,"session_name":"HIMMEL-nextleg-2026-11-07TT-roadmap-chief"}' \
-    "$1" "$((100 - $1))" "$(($1 * 10000 - 4250))" "$(date +%s)" > "$og_cfg/plugins/claude-hud/context-cache/$og_sha.json"
-}
-og_hook="$(dirname "$SCRIPT")/../../hooks/guard-worker-context-handoff.sh"
-og_tool="$(jq -cn --arg t "$og_tr" --arg w "$tmp" '{tool_name:"Bash",tool_input:{command:"make all"},transcript_path:$t,cwd:$w}')"
-og_compact="$(jq -cn --arg t "$og_tr" --arg w "$tmp" '{hook_event_name:"PreCompact",trigger:"auto",transcript_path:$t,cwd:$w,session_id:"s"}')"
-og_run() {
-  og_rc=0
-  og_err="$(printf '%s' "$1" | env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u WORKER_SESSION_CONTEXT_HANDOFF_OK -u CONTEXT_FILL_TRANSCRIPT -u HIMMEL_WORKER \
-    -u HIMMEL_WORKER_SESSION_CONTEXT_MODE -u HIMMEL_WORKER_SESSION_AUTOCOMPACT -u HIMMEL_WORKER_SESSION_CONTEXT_SHARE \
-    HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief CLAUDE_CONFIG_DIR="$og_cfg" HANDOVER_DIR="$tmp/og-handovers" \
-    ${2:+"HIMMEL_WORKER_SESSION_CONTEXT_MODE=$2"} "HIMMEL_WORKER_SESSION_AUTOCOMPACT=$3" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$4" \
-    bash "$og_hook" 2>&1 >/dev/null)" || og_rc=$?
-}
-og_mode="$(og_val CONTEXT_MODE)"; og_ceiling="$(og_val AUTOCOMPACT)"; og_share="$(og_val CONTEXT_SHARE)"
-og_fill 73; og_run "$og_tool" "$og_mode" "$og_ceiling" "$og_share"
-check "opus guard: at 730000 an ordinary call passes" "$og_rc" "0"
-og_fill 74; og_run "$og_tool" "$og_mode" "$og_ceiling" "$og_share"
-check "opus guard: at 740000 an ordinary call is denied" "$og_rc" "2"
-contains "opus guard: the deny names the 74 % threshold" "$og_err" "threshold 74 %"
-contains "opus guard: the deny names its basis" "$og_err" "87 % of the 850000-token autocompact ceiling on a 1000000-token window"
-contains "opus guard: the deny names the hand-off" "$og_err" "mode handoff"
-og_fill 74; og_run "$og_compact" "$og_mode" "$og_ceiling" "$og_share"
-check "opus guard: an auto compaction at the threshold is refused until the hand-off" "$og_rc" "2"
-og_fill 73; og_run "$og_compact" "$og_mode" "$og_ceiling" "$og_share"
-check "opus guard: an auto compaction below the threshold passes" "$og_rc" "0"
-og_fill 74; og_run "$og_tool" "" "$og_ceiling" "$og_share"
-check "opus guard control: with no mode the same call at 740000 passes" "$og_rc" "0"
-og_fill 74; og_run "$og_tool" "$og_mode" "$og_ceiling" 88
-check "opus guard control: share 88 would land at 750000, so 740000 passes" "$og_rc" "0"
 
 d8b="$tmp/c8b"; mk_launch_stubs "$d8b" "PROJ-7777-worker"; mkdir -p "$tmp/repo8b"
 rc=0
@@ -822,7 +614,7 @@ WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS=--no-profile run_worker "$d8b" "$tmp/r
 wait_record "$d8b" || true
 rec8b="$(cat "$d8b/record" 2>/dev/null || true)"
 check "full launch, default context, pre-suffixed model: exit 0" "$rc" "0"
-contains "full launch, default context, pre-suffixed model: --autocompact 200000" "$rec8b" "--autocompact 200000"
+contains "full launch, default context, pre-suffixed model: --autocompact auto" "$rec8b" "--autocompact auto"
 not_contains "full launch, default context, pre-suffixed model: suffix stripped (headed-arm.sh's own contract)" "$rec8b" "claude-sonnet-5[1m]"
 
 d9="$tmp/c9"; mk_launch_stubs "$d9" "PROJ-8888-worker"; mkdir -p "$tmp/repo9"
@@ -886,7 +678,7 @@ mout="$(IMPL_GUARD_OK='' HEADED_ARM_WORKER_TARGET="$mutant" HEADED_ARM_WORKER_PR
   HEADED_ARM_LOCK_DIR="$d12/locks" HEADED_ARM_PROC="$d12/proc" \
   bash "$SCRIPT" --no-profile "PROJ-4444-leg" "some/doc.md" "$d12/signal-never" "$PAST" "$d12/log" "claude-sonnet-5" 2>&1)" || mrc=$?
 check "RED control: renderer without --autocompact is refused on full launch path" "$mrc" "2"
-contains "RED control: refusal names the missing resolved argv pair" "$mout" "resolved argv lacks --autocompact 200000"
+contains "RED control: refusal names the missing resolved argv pair" "$mout" "resolved argv lacks --autocompact auto"
 check "RED control: konsole was never invoked" "$(cat "$d12/record" 2>/dev/null || true)" ""
 
 d13="$tmp/c13"; mk_launch_stubs "$d13" "PROJ-6666-worker"; mkdir -p "$tmp/repo13"
@@ -1245,19 +1037,19 @@ contains "openrouter arm: namespace channel appended" "$(cat "$d_or/PROJ-9999-or
 : > "$tmp/preface.md"
 rc=0
 WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS="$tmp/settings.json" WORKER_SESSION_PROFILE_PREFACE="$tmp/preface.md" \
-  bash "$SHIM" --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg "load doc" || rc=$?
+  bash "$SHIM" --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg "load doc" || rc=$?
 shimout="$(cat "$tmp/shim-record" 2>/dev/null || true)"
 check "shim: exit 0" "$rc" "0"
 check "shim: prepends both flags and preserves the rest of argv in order" "$shimout" \
-  "--settings $tmp/settings.json --append-system-prompt-file $tmp/preface.md --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg load doc"
+  "--settings $tmp/settings.json --append-system-prompt-file $tmp/preface.md --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg load doc"
 
 rm -f "$tmp/shim-record"
 rc=0
 WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' \
-  bash "$SHIM" --model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg "load doc" || rc=$?
+  bash "$SHIM" --model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg "load doc" || rc=$?
 check "shim: no profile env -> argv byte-identical (transparent exec)" \
   "$(cat "$tmp/shim-record" 2>/dev/null || true)" \
-  "--model claude-sonnet-5 --autocompact 200000 -n PROJ-9999-leg load doc"
+  "--model claude-sonnet-5 --autocompact auto -n PROJ-9999-leg load doc"
 
 rc=0
 out="$(WORKER_SESSION_CLAUDE_BIN="$shim_rec" WORKER_SESSION_PROFILE_SETTINGS="$tmp/no-such-settings.json" bash "$SHIM" --model x 2>&1)" || rc=$?
@@ -1277,7 +1069,7 @@ rec17="$(cat "$d17/record" 2>/dev/null || true)"
 env17="$(cat "$d17/env-record" 2>/dev/null || true)"
 check "full launch --profile: exit 0" "$rc" "0"
 contains "full launch --profile: the launcher is the profile shim" "$rec17" "worker-claude-launcher.sh"
-contains "full launch --profile: the ceiling guard still holds (worker-impl on Sonnet is 400000)" "$rec17" "--autocompact 400000"
+contains "full launch --profile: --autocompact auto" "$rec17" "--autocompact auto"
 contains "full launch --profile: HIMMEL_LEAN_WORKER_SESSION=1 reaches the launched environment" "$env17" "HIMMEL_LEAN_WORKER_SESSION=1"
 contains "full launch --profile: the shim is told where the settings live" "$env17" "WORKER_SESSION_PROFILE_SETTINGS=$d17/PROJ-3333-leg.leg-settings.json"
 if [ -s "$d17/PROJ-3333-leg.leg-settings.json" ]; then
@@ -1529,73 +1321,21 @@ check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
 check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
 not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
 
-ld_root="$tmp/ld-root"; ld_cfg="$tmp/ld-cfg"
-mkdir -p "$ld_root" "$ld_cfg"
+ld_cfg="$tmp/ld-cfg"
+mkdir -p "$ld_cfg"
 ld_run() {
   ld_rc=0
-  out_ld="$(HANDOVER_DIR="$ld_root" HIMMEL_CONFIG_DIR="$1" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov "$3" "$tmp/ld-sig" 99999999999 "$tmp/ld.log" "$2" 2>&1)" || ld_rc=$?
+  out_ld="$(HIMMEL_CONFIG_DIR="$ld_cfg" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ldov some/doc.md "$tmp/ld-sig" 99999999999 "$tmp/ld.log" claude-sonnet-5-5 2>&1)" || ld_rc=$?
 }
-ld_empty="$tmp/ld-empty"; mkdir -p "$ld_empty"
-for ld_model in "claude-sonnet-5-5:some/doc.md:sonnet" "claude-opus-5-5:$sa_opus_doc:opus"; do
-  ld_m="${ld_model%%:*}"; ld_rest="${ld_model#*:}"; ld_d="${ld_rest%:*}"; ld_t="${ld_rest##*:}"
-  rm -f "$ld_root/.context-defaults-off"
-  printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
-  ld_run "$ld_empty" "$ld_m" "$ld_d"
-  check "local override $ld_t: no local file launches (exit 0)" "$ld_rc" "0"
-  contains "local override $ld_t: no local file, the committed 400000 ceiling" "$out_ld" "autocompact=400000"
-  contains "local override $ld_t: no local file, the committed share 70" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=70"
-  ld_run "$ld_cfg" "$ld_m" "$ld_d"
-  check "local override $ld_t: a local 200000 launches (exit 0)" "$ld_rc" "0"
-  contains "local override $ld_t: a local 200000 is honoured" "$out_ld" "autocompact=200000"
-  touch "$ld_root/.context-defaults-off"
-  ld_run "$ld_cfg" "$ld_m" "$ld_d"
-  check "local override $ld_t: the off switch launches (exit 0)" "$ld_rc" "0"
-  contains "local override $ld_t: the off switch still restores 850000 over a local 200000" "$out_ld" "autocompact=850000"
-  contains "local override $ld_t: the off switch restores its share" "$out_ld" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$([ "$ld_t" = opus ] && echo 87 || echo 73)"
-  printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
-  ld_run "$ld_cfg" "$ld_m" "$ld_d"
-  check "local override $ld_t: a malformed local file refuses the launch (exit 2)" "$ld_rc" "2"
-  contains "local override $ld_t: the refusal names the local file" "$out_ld" "invalid JSON"
-done
+printf '%s' '{"profiles":{"worker-impl":{"sonnetAutocompact":200000,"opusAutocompact":200000}}}' > "$ld_cfg/plugin-profiles.local.json"
+ld_run
+check "local override: an older size key launches (exit 0)" "$ld_rc" "0"
+not_contains "local override: an older size key reaches no worker env" "$out_ld" "HIMMEL_WORKER_SESSION_AUTOCOMPACT"
+printf '%s' '{ nope' > "$ld_cfg/plugin-profiles.local.json"
+ld_run
+check "local override: a malformed local file refuses the launch (exit 2)" "$ld_rc" "2"
+contains "local override: the refusal names the local file" "$out_ld" "invalid JSON"
 
-compact_root="$tmp/compact-root"
-mkdir -p "$compact_root"
-for compact_case in on off; do
-  compact_launch="$tmp/compact-$compact_case"
-  compact_name="PROJ-9999-compact-$compact_case"
-  [ "$compact_case" != off ] || touch "$compact_root/.context-defaults-off"
-  HANDOVER_DIR="$compact_root" HIMMEL_WORKER_COMPACT_DIR=/stale-hook HEADED_ARM_COMPACT_DIR=/stale-arm \
-    HEADED_ARM_LAUNCHER_ENV=HIMMEL_WORKER_COMPACT_DIR=/stale-token \
-    role_launch "$compact_launch" "$compact_name" "$himmel17g" claude-sonnet-5 \
-    --chief gate-chief --profile worker-impl --context-guard compact
-  check "checkpoint $compact_case: worker launches" "$rc" "0"
-  if [ "$rc" -ne 0 ]; then
-    cat "$compact_launch/launch.out"
-    continue
-  fi
-  compact_settings="$compact_launch/$compact_name.leg-settings.json"
-  compact_hook="$(jq -r '[.hooks.PostToolUse[]? | select(.matcher == "Bash") | .hooks[]?.command | select(contains("guard-worker-context-handoff.sh"))] | length' "$compact_settings")"
-  if ! compact_env="$(cat "$compact_launch/env-restore")" ||
-    ! grep -Fxq 'HIMMEL_WORKER_RESTORE_GATE=1' <<< "$compact_env"; then
-    check "checkpoint $compact_case: worker environment captured with restore gate" "missing" "present"
-    continue
-  fi
-  not_contains "checkpoint $compact_case: caller's binding is scrubbed" "$compact_env" "/stale-"
-  case "$compact_case" in on) compact_ceiling=400000 compact_share=70 ;; *) compact_ceiling=850000 compact_share=73 ;; esac
-  contains "checkpoint $compact_case: ceiling is $compact_ceiling (the off switch restores 850000)" "$(cat "$compact_launch/record")" "--autocompact $compact_ceiling"
-  contains "checkpoint $compact_case: guard share is $compact_share" "$(cat "$compact_launch/record")" " HIMMEL_WORKER_SESSION_CONTEXT_SHARE=$compact_share "
-  case "$compact_case" in
-    on)
-      check "checkpoint on: one Bash PostToolUse hook" "$compact_hook" "1"
-      compact_path="$(sed -n 's/^HIMMEL_WORKER_COMPACT_DIR=//p' "$compact_launch/env-restore")"
-      check "checkpoint on: private runtime directory" "$(stat -c %a "$compact_path" 2>/dev/null || stat -f %Lp "$compact_path" 2>/dev/null)" "700"
-      ;;
-    off)
-      check "checkpoint off: no PostToolUse hook" "$compact_hook" "0"
-      not_contains "checkpoint off: no request binding" "$compact_env" "HIMMEL_WORKER_COMPACT_DIR="
-      ;;
-  esac
-done
 
 check "repo-map off by default: the preface starts with the worker-preface heading" \
   "$(head -1 "$preface17b" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
