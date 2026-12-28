@@ -20,7 +20,8 @@ ask() {
     printf '{"hook_event_name":"%s"}' "$1" | env -u CLAUDE_PLUGIN_ROOT -u CLAUDE_PROJECT_DIR CLAUDE_DIR="$case_dir/claude" \
         sh "$case_dir/hooks/run-node.sh" "$case_dir/hooks/run-hook-with-bash.js" guard.sh >"$case_dir/out" 2>"$case_dir/err"
     rc=$?
-    echo "$2, $1: exit $rc: $(cat "$case_dir/err")"
+    said=$(cat "$case_dir/err")
+    echo "$2, $1: exit $rc: ${said//"$case_dir"/<scratch>}"
 }
 
 echo 'resolve_node() { return 1; }' >"$case_dir/hooks/resolve-node.sh" || fail setup-resolver
