@@ -1,3 +1,4 @@
+// Promise: Fleet counts the last turn of every large journal while the server's peak resident memory stays below 300 MB.
 import { expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
