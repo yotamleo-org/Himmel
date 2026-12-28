@@ -8,6 +8,7 @@
 //        --test-reporter-destination=<file> \
 //        --test-reporter=spec --test-reporter-destination=stdout <globs>
 
+import { writeSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
 function line(event, entryFile) {
@@ -21,6 +22,21 @@ function line(event, entryFile) {
     todo: d.todo !== undefined && d.todo !== false,
     kind: d.details && typeof d.details.type === 'string' ? d.details.type : '',
   }) + '\n';
+}
+
+function commandData(text) {
+  return text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+}
+
+function writeNow(text) {
+  let left = Buffer.from(text);
+  while (left.length > 0) {
+    try {
+      left = left.subarray(writeSync(1, left));
+    } catch (error) {
+      if (error.code !== 'EAGAIN') throw error;
+    }
+  }
 }
 
 export default async function* nodeSuiteReporter(source) {
@@ -61,7 +77,7 @@ export default async function* nodeSuiteReporter(source) {
   }
   if (refused.length > 0 && process.env.GITHUB_ACTIONS === 'true') {
     process.once('exit', () => {
-      for (const why of refused) console.log(`::error title=node-suite-reporter::${why}`);
+      for (const why of refused) writeNow(`::error title=node-suite-reporter::${commandData(why)}\n`);
     });
   }
 }

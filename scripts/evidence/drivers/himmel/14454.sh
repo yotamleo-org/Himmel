@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: On GitHub, a Node run the reporter refuses ends with a line that names the test file and why.
 # verify: fix
-# mutate: scripts/ci/node-suite-reporter.mjs::for (const why of refused) console.log(
+# mutate: scripts/ci/node-suite-reporter.mjs::for (const why of refused) writeNow(
 # not-shown: a finished GitHub run with this change (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -18,7 +18,9 @@ echo "import test from 'node:test'; test('a', () => {});" > whole.test.mjs
 echo "console.log('ok');" > plain.test.mjs
 env GITHUB_ACTIONS=true node --test --test-reporter="$reporter" --test-reporter-destination=report.jsonl \
     --test-reporter=spec --test-reporter-destination=stdout whole.test.mjs plain.test.mjs > out 2>&1 || rc=$?
-last="$(tail -n 1 out | sed -E -e "s#$(pwd -P)/##" -e 's/duration_ms [0-9.]+/duration_ms N/')"
+last="$(tail -n 1 out | sed -E 's/duration_ms [0-9.]+/duration_ms N/')"
+here="$(pwd -P)/"
+last="${last//"$here"/}"
 
 echo "A run with whole.test.mjs and plain.test.mjs, which never imports node:test"
 echo "exit $rc"
