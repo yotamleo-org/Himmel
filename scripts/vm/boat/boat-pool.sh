@@ -842,7 +842,7 @@ boat_allows() {
     head="$(git -C "$repo" rev-parse --verify HEAD)" || { log "boat refused: cannot tell what this run sends"; return 1; }
     if grep -qx unpublished <<<"$never"; then
         if [ -n "$WT" ]; then
-            changes="$(git -C "$repo" status --porcelain --untracked-files=all)" && [ -z "$changes" ]
+            changes="$(git -C "$repo" status --porcelain --untracked-files=all)" && [ -z "$changes" ] && nothing_hidden "$repo"
         else
             [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head
         fi && published_head "$repo" "$head" || { log "boat refused: vm.places keeps unpublished commits off Boat"; return 1; }
@@ -851,7 +851,7 @@ boat_allows() {
         branch="$(git -C "$repo" symbolic-ref --short HEAD)" &&
             texts="$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --)" &&
             changes="$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)')" &&
-            ! grep -qi internal <<<"$branch $texts $changes" || { log "boat refused: vm.places keeps internal changes off Boat"; return 1; }
+            ! internal_marked "$branch $texts $changes" || { log "boat refused: vm.places keeps internal changes off Boat"; return 1; }
     fi
 }
 
@@ -894,7 +894,27 @@ instabox_fenced_change() {
     return 1
 }
 
-published_head() { [ -n "$(git -C "$1" for-each-ref --contains "$2" --format='%(refname)' refs/remotes/origin)" ]; }
+internal_marked() { grep -qE '(^|[^[:alnum:]])INTERNAL([^[:alnum:]]|$)' <<<"$1"; }
+
+nothing_hidden() {
+    local list
+    list="$(git -C "$1" ls-files -v)" && ! grep -q '^[a-zS] ' <<<"$list"
+}
+
+published_head() {
+    local url refs known left
+    url="$(git -C "$1" remote get-url origin)" || return 1
+    case "$url" in
+        git@github.com:*) url="https://github.com/${url#git@github.com:}" ;;
+        ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
+    esac
+    [[ "$url" == https://* ]] || return 1
+    refs="$(cd "$SCRATCH" && env -i PATH="$PATH" HOME="$SCRATCH" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+        GIT_CEILING_DIRECTORIES="${SCRATCH%/*}" GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git ls-remote "$url" 2>/dev/null)" || return 1
+    known="$(cut -f 1 <<<"$refs" | git -C "$1" cat-file --batch-check='%(objectname) %(objecttype)' |
+        sed -nE 's/^([0-9a-f]{40}) (commit|tag)$/^\1/p')" && [ -n "$known" ] || return 1
+    left="$(printf '%s\n' "$2" "$known" | git -C "$1" rev-list --stdin -n 1)" && [ -z "$left" ]
+}
 
 payload_is_head() {
     local dir="$SCRATCH/payload" tree commit expected
@@ -917,7 +937,7 @@ instabox_payload() {
 }
 
 instabox_eligible() {
-    local repo="${WT:-.}" origin texts barred branch changes
+    local repo="${WT:-.}" origin texts barred branch changes aliases
     local GIT_NO_REPLACE_OBJECTS=1
     export GIT_NO_REPLACE_OBJECTS
     [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
@@ -939,9 +959,10 @@ instabox_eligible() {
     texts=$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
         barred=$(bash "$HERE/../google/google-pool.sh" never-boat </dev/null 2>/dev/null) && [ -n "$barred" ] ||
         { log "instabox refused: cannot check barred tickets"; return 1; }
+    aliases=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
     texts="$branch $texts"
     ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
-    if [ -z "$(git -C "$repo" for-each-ref --contains "$head" --format='%(refname)' refs/remotes/origin)" ]; then
+    if ! published_head "$repo" "$head"; then
         jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
             { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
         if [ -n "$WT" ]; then
@@ -949,10 +970,9 @@ instabox_eligible() {
                 { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
             SEND_TREE=1
         fi
-        changes=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
-        texts="$texts $changes"
+        texts="$texts $aliases"
     fi
-    if [ -z "$ticket" ] || grep -qi 'internal' <<<"$texts"; then
+    if [ -z "$ticket" ] || internal_marked "$texts $aliases"; then
         log "instabox refused: unknown ticket or internal change"; return 1
     fi
     printf '%s\n' "$texts" | tr -cs '0-9' '\n' | sed 's/^0*//' >"$SCRATCH/numbers" || return 1
@@ -1001,7 +1021,7 @@ cmd_run() {
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
     read_places
-    if [ "$PLACES" = instabox ]; then
+    if [[ "$PLACES" == instabox* ]]; then
         [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
     else may_use; fi
     setup
@@ -1012,7 +1032,7 @@ cmd_run() {
     fi
     case "$PLACES" in
         instabox) offer_instabox "$@" || exit 125 ;;
-        "instabox boat") offer_instabox "$@" || tidy ;;
+        "instabox boat") offer_instabox "$@" || { may_use && tidy; } ;;
         *) tidy ;;
     esac
     while [ -z "$INSTA_ID" ]; do

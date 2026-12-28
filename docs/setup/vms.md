@@ -156,6 +156,12 @@ only lower the pool's own limits. The InstaBox entry takes these fields.
 InstaBox when that is listed and takes it, and is refused otherwise. With a
 `never` there, `acquire` is refused.
 
+A commit counts as published when the `origin` repository, asked at that moment
+without a login, has it; a local note of an earlier fetch does not count. With
+`unpublished` forbidden, Boat also refuses a worktree with a file marked
+`assume-unchanged` or `skip-worktree`. Internal work is what has `INTERNAL` in a
+branch name or commit message.
+
 With `maxCredit` set, nothing starts once the credit used comes within the same
 reserve of it, so a refill cannot raise what the pool may spend; without it the
 pool refuses unless the service reads automatic top-up as off. The upload check
@@ -182,7 +188,8 @@ entire commit tree passes gitleaks. The scan does not use the branch's
 `.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
 clean worktree its committed tree is sent; an upload check's pack must also
 match the head and base. A published worktree head is fetched by the machine
-itself. Internal changes and changes
+itself. Internal changes (`INTERNAL` in a
+branch name or message) and changes
 that the runner flags as guard code stay off InstaBox. The snapshot must meet
 the upload check's package pins. A failed transfer, uncertain start or failed
 command never switches services.
