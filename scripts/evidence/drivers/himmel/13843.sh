@@ -2,6 +2,7 @@
 # evidence: a paid-account warning is delivered when bun is only under the user's own folder, and the health check counts a warning of the last 7 days that was not delivered.
 # verify: fix
 # mutate: scripts/api-lane/claude-api.sh::prefer_bun_on_path
+# billed-exempt: hermetic evidence driver; it only reads send_alert out of claude-api.sh and a stand-in bun records the send, so no billed call is made
 # not-shown: a real timer job, a real paid call and Telegram; a stand-in bun records the send, see https://github.com/yotamleo-org/Himmel
 # shellcheck disable=SC2016,SC2329,SC2034
 set -u
