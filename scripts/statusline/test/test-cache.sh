@@ -4,6 +4,10 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRATCH=$(mktemp -d -t sl-cache.XXXXXX) || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
+case "$SCRATCH" in
+    *[!A-Za-z0-9._/+-]*) echo "ERROR: the scratch path '$SCRATCH' would split or break the rewritten script; set TMPDIR to a plain path" >&2; exit 1 ;;
+esac
+export TMPDIR="$SCRATCH"
 CLAUDE_TMP="$SCRATCH/claude"
 STATUSLINE="$SCRATCH/scripts/statusline/bin/statusline.sh"
 mkdir -p "$CLAUDE_TMP" "${STATUSLINE%/*}"
