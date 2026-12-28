@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "../server";
 import { readLogin, writeLogin } from "../login";
-import { stubKeyring } from "./keyring-stub";
+import { KEYRING_TOOL, stubKeyring } from "./keyring-stub";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -338,6 +338,49 @@ test("a secret-tool that exits 1 with nothing printed on an empty search still m
   expect(readLogin(join(dir, "ui-login"), env)).toBeNull();
   k.put(KEY, loginLine(USER, secret()));
   expect(() => readLogin(join(dir, "ui-login"), env)).toThrow(/keyring/i);
+});
+
+test("a lookup killed before it answers is an error, and create-only stores nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-killed-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), env = { ...k.env, KSTUB_LOOKUP_FAIL: "1", KSTUB_SEARCH_KILL: "1" };
+  expect(() => writeLogin(join(dir, "ui-login"), USER, secret(), { createOnly: true, env })).toThrow(/could not be searched/);
+  expect(k.get(KEY)).toBeNull();
+});
+
+test.if(process.platform === "darwin")("a Keychain lookup that hangs times out as an error, and create-only stores nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-hang-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), env = { ...k.env, KSTUB_LOOKUP_FAIL: "1", KSTUB_SEARCH_HANG: "1" };
+  expect(() => writeLogin(join(dir, "ui-login"), USER, secret(), { createOnly: true, env })).toThrow(/could not be searched/);
+  expect(k.get(KEY)).toBeNull();
+});
+
+test("with no keyring tool on the PATH there is no keyring here, so no login", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-notool-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), bin = join(dir, "bare");
+  mkdirSync(bin);
+  for (const t of ["bash", "uname", "git"]) symlinkSync(Bun.which(t)!, join(bin, t));
+  expect(Bun.which(KEYRING_TOOL, { PATH: bin })).toBeNull();
+  expect(readLogin(join(dir, "ui-login"), { ...k.env, PATH: bin })).toBeNull();
+});
+
+test("no such item is no login, and create-only then sets the first one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-first-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), f = join(dir, "ui-login"), env = { ...k.env, HIMMEL_CONFIG_DIR: join(dir, "conf") };
+  expect(readLogin(f, env)).toBeNull();
+  writeLogin(f, USER, secret(), { createOnly: true, env });
+  expect(readLogin(f, env)?.user).toBe(USER);
+});
+
+test.if(process.platform === "darwin")("a Mac with no login keychain file has no keyring, so the tool is not asked", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ui-login-nokc-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const k = stubKeyring(dir), env = { ...k.env, HOME: join(dir, "bare"), KSTUB_SEARCH_FAIL: "1" };
+  mkdirSync(env.HOME);
+  expect(readLogin(join(dir, "ui-login"), env)).toBeNull();
 });
 
 test("a project-scoped item of the checkout the server runs in never shadows the user-scope login", () => {
