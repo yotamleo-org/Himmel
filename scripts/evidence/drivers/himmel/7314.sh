@@ -15,7 +15,7 @@ cat > "$w/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$1 $2" in
   "api repos/o/r/actions/runs/900") printf '%s\tschedule\tmain\tabc\tfailure\tU\n' "$NAME" ;;
-  "issue create") echo opened >> "$MARK" ;;
+  "issue create") echo opened >> "$OPENED" ;;
 esac
 SH
 chmod +x "$w/bin/gh"
@@ -27,9 +27,9 @@ for f in .github/workflows/*.yml; do
     name=${name#\"} name=${name%\"}
     [ "$name" != CI ] || continue
     n=$((n + 1))
-    rm -f "$w/mark"
-    said=$(PATH="$w/bin:$PATH" NAME="$name" MARK="$w/mark" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 2>&1)
-    if [ -s "$w/mark" ]; then echo "   $name: issue opened"; else echo "   $name: nobody told (${said##*--})"; silent="$silent $name"; fi
+    rm -f "$w/opened"
+    said=$(PATH="$w/bin:$PATH" NAME="$name" OPENED="$w/opened" GITHUB_REPOSITORY=o/r bash scripts/ci/workflow-red-issue.sh 900 2>&1)
+    if [ -s "$w/opened" ]; then echo "   $name: issue opened"; else echo "   $name: nobody told (${said##*workflow-red-issue: })"; silent="$silent $name"; fi
 done
 [ "$n" -gt 0 ] || fail "no scheduled workflow found"
 [ -z "$silent" ] || fail "some red runs tell nobody"
