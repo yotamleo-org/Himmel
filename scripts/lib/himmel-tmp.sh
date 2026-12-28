@@ -56,6 +56,13 @@ himmel_tmp_home_root() {
     printf '%s\n' "${home%/}/himmel_tmp"
 }
 
+himmel_tmp_system() {
+    case "$1/" in
+        /tmp/* | /var/tmp/* | /dev/shm/* | /private/tmp/* | /private/var/tmp/* | /var/folders/* | /private/var/folders/*) return 0 ;;
+    esac
+    return 1
+}
+
 himmel_suite_lock_dir() {
     local h
     h="$(himmel_tmp_home_root)" || return 1

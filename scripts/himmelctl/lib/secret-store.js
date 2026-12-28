@@ -94,8 +94,9 @@ const keyringStored = (e) => Boolean(e) && e.store === 'himmel-env' && e.validat
 function putKeyring(name, value, ctx) {
   const lib = keyringLib();
   if (!lib || !lib.keyringUnlocked(ctx.himmelRoot, ctx.env)) return false;
-  if (lib.putSecret(ctx.himmelRoot, name, value, ctx.env)) return true;
-  return refuse('the keyring is unlocked but refused the store; nothing was written');
+  const env = ctx.home ? { ...ctx.env, HOME: ctx.home } : ctx.env;
+  if (lib.putSecret(ctx.himmelRoot, name, value, env)) return true;
+  return refuse(`the keyring refused the store; nothing was written; run \`himmel-secrets put ${name}\` in a terminal to see why`);
 }
 
 function mcpHas(name, ctx) {

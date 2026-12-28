@@ -498,6 +498,10 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) SKIP_LIST="$SKIP_LIST
 $SKIP_LIST_NON_LINUX" ;;
 esac
+if [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] && [ -r "$REPO_ROOT/scripts/ci/run-by-js-job.txt" ]; then
+  SKIP_LIST="$SKIP_LIST
+$(sed -n 's|^[^#[:space:]][^[:space:]]*$|&  # a JS job of this run starts its files|p' "$REPO_ROOT/scripts/ci/run-by-js-job.txt")"
+fi
 
 SUITE_CONDITIONAL_DEFAULT=""
 SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"

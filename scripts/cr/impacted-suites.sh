@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
 scripts/ci/test-check-claude-md-budget.sh
@@ -490,6 +491,7 @@ ensure_deps() {
 
 run_suite() {
     local path="$1" cmd d
+    unset GIT_NO_REPLACE_OBJECTS
     case "$path" in
         ./*) path="${path#./}" ;;
     esac
@@ -3244,7 +3246,7 @@ fl_fast_local() {
             fl_lock_outcome=reused
             fl_summary "$work/fl.record"
             rc=0
-            fl_result_rc "$work/fl.cached" || rc=$?
+            fl_step='reading the results, the rows and summary above say why'; fl_result_rc "$work/fl.cached" || rc=$?
             rmdir "$fl_run_dir" || :
             fl_cleanup "$rc"
             trap - EXIT

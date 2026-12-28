@@ -114,7 +114,7 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	"$JIRA_CMD"	scripts/jira/src
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$tb"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$to"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15}	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/non-gating-contexts.sh"	scripts/lib/non-gating-contexts.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
@@ -240,6 +240,7 @@ gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover
 gate-edge	scripts/handover/merge-on-green.sh	bash "$script"	scripts/testing/test-unwired-hooks.sh,scripts/observability/test-ledgers-registry.sh,scripts/ci/check-host-file-read-sinks.sh,scripts/ci/check-doc-byte-budgets.sh,scripts/ci/check-claude-md-budget.sh,scripts/lint/shell-lint.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node "$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node scripts/jira/dist/index.js	scripts/jira/src/index.ts	missing or untracked target
+gate-edge	scripts/handover/merge-on-green.sh	node "$reader"	scripts/state/merge-waits.mjs	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	python3 -I "$reader"	scripts/lib/pr_remainder.py	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	python3 -I "$tool"	scripts/handover/chief-kit/owed-events.py	unresolved word
 gate-edge	scripts/handover/queue-lock.sh	"$timeout_bin"	-	variable or substitution in command position
@@ -385,6 +386,7 @@ gate-edge	scripts/lib/himmel-secrets	"$_hs_opbin"	-	variable or substitution in 
 gate-edge	scripts/lib/himmel-secrets	${!_hs_n}	-	indirect expansion
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-secrets-helpers.sh"	scripts/lib/himmel-secrets-helpers.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	${_hs_henv[@]+"${_hs_henv[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/lib/himmel-secrets-helpers.sh	node -e "$_hs_reg_js"	-	non-literal inline code
 gate-edge	scripts/lib/himmel-secrets	bash "$_hs_dir/test-run-guard"	scripts/lib/test-run-guard	unresolved word
