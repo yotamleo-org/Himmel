@@ -1069,6 +1069,7 @@ if [ -s "$TIMEOUT_FLAG" ]; then
 elif [ "$CODEX_RC" -ne 0 ]; then
     _preserve_job_file
 fi
+set -m
 STOP_PHASE=cleanup
 trap - EXIT
 _dispatch_cleanup
