@@ -292,7 +292,7 @@ tick_line "N1:FRESH" "STALE:9m" "7m" '#10' '0.00:key-limit_remaining'
 wait_quiet "$WPID"
 check "(c) heartbeat, board age or exhausted OpenRouter credit does not wake" "running" "$rc"
 stop_waiter "$WPID"
-check "(c) a TERM is logged as the exit reason" "yes" "$(grep -q 'exit=signal-TERM' "$I.wait" && echo yes)"
+check "(c) a TERM is logged as the exit reason" "yes" "$(if grep -q 'exit=signal-TERM' "$I.wait"; then echo yes; else printf '%s | %s' "$(tail -n 1 "$I.wait")" "$(tail -n 2 "$WORK/c.out.err" | tr '\n' ' ')"; fi)"
 }
 side c_c
 
