@@ -66,6 +66,7 @@ function withRecords() {
   const page = (ts: number) => `leg=x\ncount=2\nclass=SHIP-STEP\nts=${ts}\n`, claim = (key: string, x = {}) => JSON.stringify({ key, outcome: "launched", ...x });
   const files: [number, object][] = [[31, {}], [32, {}], [33, { labels: ["phase:design"] }], [34, {}], [35, {}], [36, PROG], [37, PROG], [38, { labels: ["phase:build"] }], [39, { labels: ["phase:build"] }], [40, PROG], [41, PROG], [42, PROG], [43, PROG], [44, {}]];
   for (const [n, x] of files) put(join(src.mirror, `PROJ-${n}.md`), issue(n, `Row ${n}`, x));
+  seedGithub(dirname(b.db.env.GH_CMD), [34, 35].map((n) => ghPr(n, `feat/proj-${n}-x`, `feat: [PROJ-${n}] row`)));
   addEvents(b.dir, ({ pr, hold }: any) => [
     ["ticket.held", "PROJ-31", hold("PROJ-31", "gate", "2030-01-01T00:00:00Z")], ["ticket.held", "PROJ-32", hold("PROJ-32", "file-collision", "2030-01-01T00:00:00Z")],
     ...[34, 35].map((n) => ["pr.seen", `o/n#${n}`, pr("o/n", n, `feat/proj-${n}-x`, { head: HEAD })]),
