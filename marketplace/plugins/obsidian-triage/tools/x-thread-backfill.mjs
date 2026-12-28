@@ -171,7 +171,7 @@ for (const [index, { p: clip, rel }] of queue.entries()) {
 console.log(`non-x skipped: ${skippedNonX}`);
 if (writeFailed) console.log(`write-failed: ${writeFailed}`);
 if (flagsCleared) console.log(`thread flags ${args.apply ? "cleared" : "to clear"}: ${flagsCleared}`);
-for (const w of walkErrors) console.error(`unreadable (not seen by this run): ${w}`);
+for (const w of walkErrors) console.error(`unreadable directory or clip (not seen by this run): ${w}`);
 console.log(`mode: ${args.apply ? "apply" : "dry-run"}`);
 const tail = args.needsThread ? ` terminal=${terminal} waiting=${queue.length} not-started=${notStarted}` : args.budgetS > 0 ? ` not-started=${notStarted}` : "";
 console.log(`summary: seen=${counts.seen} adds-text=${counts["adds-text"]} no-new-text=${counts["no-new-text"]} fetch-failed=${counts["fetch-failed"]}${tail}`);
