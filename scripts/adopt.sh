@@ -244,6 +244,8 @@ PORTABLE_FILES=(
   scripts/lib/himmel-tmp.sh
   scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
+  scripts/cr/ledger-amend-auth.js
+  scripts/lib/station-id.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
   scripts/cr/known-findings.sh

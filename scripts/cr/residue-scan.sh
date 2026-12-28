@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# scripts/cr/residue-scan.sh - /pr-check advisory: expired-transition residue
-# in the PR's own diff.
-#
-# Flags each ADDED line that looks like scaffolding for a one-time transition
-# (a removal, rename or migration) that would outlive the PR:
-#   a  removal-guard test: a negative assertion whose label says gone/removed/
-#      no longer/..., or whose quoted needle appears on a line this diff removes
-#   b  literal source grep: a test reading a source file and asserting a string
-#   c  transition code: legacy/deprecated/compat-shim/old-path handling
-#   d  transition gate: a deny/refuse/block row whose text says retired/dropped
-#   e  transition prose: "X was removed" / "(removed)" in a doc
-# The author drops it, keeps it with a stated reason, or records the ceiling in the
-# ceilings ledger: a line carrying `residue-keep: <reason>` is never flagged.
-#
-# ADVISORY ONLY - always exits 0. Diff-scoped, deterministic, no LLM call.
-#
 # Usage:
 #   bash scripts/cr/residue-scan.sh                  # <default-branch>...HEAD
 #   bash scripts/cr/residue-scan.sh --diff-file <f>  # a unified diff (-U0 ok)

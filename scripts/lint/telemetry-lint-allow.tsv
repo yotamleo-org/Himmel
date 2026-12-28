@@ -19,6 +19,7 @@ gate-edge	scripts/eval/escapes.py	import judge_accuracy	scripts/eval/judge-accur
 gate-edge	scripts/eval/cr-ledger/cr_ledger_eval.py	from eval_runs import bootstrap_ci	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
 gate-edge	scripts/lib/suite-bwrap.sh	. "$_SB_LIBDIR/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/suite-bwrap.sh	"$_b"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-bwrap.sh	"$_sb_bin"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-bwrap.sh	eval "_hv=\${$_nm-}"	-	eval of a fixed assignment template with a variable name
 gate-edge	scripts/lib/suite-bwrap.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-bwrap.sh	"${SUITE_BWRAP_ARGV[@]}"	-	variable or substitution in command position
@@ -113,7 +114,7 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	"$JIRA_CMD"	scripts/jira/src
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$tb"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$to"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15}	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/non-gating-contexts.sh"	scripts/lib/non-gating-contexts.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
@@ -195,6 +196,18 @@ gate-edge	scripts/handover/merge-on-green.sh	"$himmel_repo/scripts/lib/check-pr-
 gate-edge	scripts/handover/merge-on-green.sh	"${_gh_view_cmd[@]}"	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"${dd_cmd[@]}"	scripts/setup/dedupe-plugin-installs.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"${station[@]}"	scripts/handover/chief-kit/station-sync.sh	variable or substitution in command position
+gate-edge	scripts/handover/merge-on-green.sh	"${check[@]}"	scripts/handover/done-check.sh	variable or substitution in command position
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/git-clean.sh"	scripts/lib/git-clean.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/handover/done-check.sh	node "$jira_js"	scripts/jira/src/index.ts	unresolved word
+gate-edge	scripts/handover/done-check.sh	node "$root/scripts/qa/qa-model-replay.mjs"	scripts/qa/qa-model-replay.mjs	unresolved word
+gate-edge	scripts/handover/done-check.sh	bash "${BASH_SOURCE[0]}"	scripts/handover/done-check.sh	unresolved word
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/handover-path.sh	scripts/lib/handover-path.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/user-slug.sh	scripts/lib/user-slug.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/load-dotenv.sh	scripts/lib/load-dotenv.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-lib.mjs	"$@"	-	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bk_to	scripts/jira/src/index.ts	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bo_to_gh	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bo_to_ing	scripts/eval/bug-origin/bug-origin-report.py	variable or substitution in command position
@@ -227,6 +240,7 @@ gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover
 gate-edge	scripts/handover/merge-on-green.sh	bash "$script"	scripts/testing/test-unwired-hooks.sh,scripts/observability/test-ledgers-registry.sh,scripts/ci/check-host-file-read-sinks.sh,scripts/ci/check-doc-byte-budgets.sh,scripts/ci/check-claude-md-budget.sh,scripts/lint/shell-lint.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node "$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node scripts/jira/dist/index.js	scripts/jira/src/index.ts	missing or untracked target
+gate-edge	scripts/handover/merge-on-green.sh	node "$reader"	scripts/state/merge-waits.mjs	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	python3 -I "$reader"	scripts/lib/pr_remainder.py	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	python3 -I "$tool"	scripts/handover/chief-kit/owed-events.py	unresolved word
 gate-edge	scripts/handover/queue-lock.sh	"$timeout_bin"	-	variable or substitution in command position

@@ -54,6 +54,7 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const RATE_LIMIT_MS = 1000;
 const FETCH_TIMEOUT_MS = 15000;
 const FXT_BASE = "https://api.fxtwitter.com";
+const THREAD_MAX_TRIES = 3;
 export const THREAD_MAX_LINKED_REPLIES = 5;
 const SCRAPLING_PY = join(homedir(), ".himmel", "scrapling-venv", "bin", "python");
 const SCRAPLING_TIMEOUT_MS = 90000;
@@ -76,6 +77,10 @@ const FM_KEYS = [
   "harvest_flag",
   "harvest_flag_detail",
   "article_recovery",
+  "enrichment_state",
+  "terminal_reason",
+  "thread_tries",
+  "thread_checked_at",
 ];
 
 const RESET_FM_KEYS = ["processed", "triaged_at"];
@@ -342,8 +347,8 @@ async function fetchFxtThread(url) {
       headers: { Accept: "application/json", "User-Agent": "fxtwitter-enrich/1.0" },
       signal: ctrl.signal,
     });
-    if (!r.ok) return { ok: false, error: `http_${r.status}` };
-    const data = await r.json();
+    const data = r.ok ? await r.json() : await r.json().catch(() => null);
+    if (!r.ok && data?.code !== r.status) return { ok: false, error: `http_${r.status}` };
     if (data.code !== 200) {
       return { ok: false, error: `api_${data.code || "unknown"}_${data.message || ""}`.slice(0, 80) };
     }
@@ -460,7 +465,7 @@ async function fetchThreadAny(canon, rel, opts = {}) {
   console.error(`${rel} -- thread endpoint failed (${res.error}); trying Scrapling`);
   const fb = fetchThreadViaScrapling(canon);
   if (!fb.ok) console.error(`${rel} -- thread not captured: ${fb.error}`);
-  return { ...fb, via: "scrapling" };
+  return { ...fb, via: "scrapling", endpointError: res.error };
 }
 
 function isLinkBearing(post) {
@@ -1620,7 +1625,24 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   if (!canon) return { kind: "skip", chars: 0, message: `${rel} -- no canonical X url` };
 
   const res = await fetchThreadAny(canon, rel, opts);
-  if (!res.ok) return { kind: "fetch-failed", chars: 0, message: `${rel} -- ${res.error}` };
+  const failed = async (why, answered, shown = false) => {
+    const out = { kind: "fetch-failed", chars: 0, message: `${rel} -- ${why}` };
+    if (!opts.track || !apply) return out;
+    const markers = { thread_checked_at: new Date().toISOString() };
+    const gone = !shown && answered &&/^api_404(_|$)/.test(res.endpointError || res.error || "");
+    const tries = (Number.parseInt(fm.thread_tries, 10) || 0) + 1;
+    if (answered) markers.thread_tries = tries;
+    const reason = gone ? "source_gone" : answered && tries >= THREAD_MAX_TRIES ? "thread_unreadable" : null;
+    if (reason) Object.assign(markers, { enrichment_state: "degraded_terminal", terminal_reason: reason });
+    const w = await writeEnrichment({
+      clipPath, rel, text, baselineSha: sha256(text), fmRaw, body, markers,
+      section: null, statusGlyph: "v", statusMsg: "thread check recorded",
+    });
+    if (w.glyph !== "v") return { kind: "write-failed", chars: 0, message: w.message };
+    return reason ? { ...out, terminal: reason } : out;
+  };
+  const refused = () => /^api_(401|404)(_|$)/.test(res.endpointError || res.error || "");
+  if (!res.ok) return failed(res.error, refused());
 
   const id = statusIdOf(canon);
   const clipped = Array.isArray(res.thread) ? res.thread.find((p) => p && String(p.id) === id) : null;
@@ -1628,11 +1650,13 @@ async function rethreadOne(clipPath, vault, apply, opts) {
   const existing = body.match(THREAD_SECTION_RE);
   const cap = extractThreadPosts(res.thread, id, handle && handle !== "i" ? handle : "", body.replace(THREAD_SECTION_RE, ""), existing?.[0] || "");
   const continued = cap.posts.some((p) => p.mine && p.id !== id);
-  if (res.via === "scrapling" && !continued) {
-    return { kind: "fetch-failed", chars: 0, message: `${rel} -- thread not captured: the Scrapling page showed no continuation` };
-  }
   const sawClip = !!clipped || String(res.status?.id ?? "") === id;
-  const markers = continued || (sawClip && handle && handle !== "i") ? resolvedThreadMarkers(fmRaw) : {};
+  if (res.via === "scrapling" && !continued) {
+    return failed("thread not captured: the Scrapling page showed no continuation", refused(), sawClip);
+  }
+  const resolved = continued || (sawClip && handle && handle !== "i");
+  if (!resolved && opts.track) return failed("the answer does not show the clipped post", true);
+  const markers = resolved ? resolvedThreadMarkers(fmRaw) : {};
   const section = cap.extraChars > 0 ? renderThreadSection(cap.posts) : null;
   let why = "no more text in the thread";
   let adds = !!section;

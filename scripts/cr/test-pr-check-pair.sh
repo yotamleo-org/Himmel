@@ -868,6 +868,13 @@ else
     fail ".agents/skills/pr-check/SKILL.md: (xiii) step 5 lacks 'do not invoke' or 'no marker to clear' before the clear-review-marker.sh command line (do-not-invoke=${xiii_donot:-none} no-marker=${xiii_nomk:-none} clear=${xiii_clear:-none})"
 fi
 
+if sed -n '/^   - 3\.2 /,/^   - 3\.5 /p' "$CLAUDE_DRIVER" | tr '\n' ' ' | tr -s ' ' |
+    grep -Ei 'below round 4 on a CI trust path, fix Suggestions.*review-round\.sh defer. when step 4\.9 applies' >/dev/null; then
+    pass "step 3.2 names the trust-path exception before directing workers to defer"
+else
+    fail "step 3.2 must distinguish trust-path fixes below round 4 from step 4.9 deferral"
+fi
+
 if driver_out="$(bash "$ROOT/scripts/ci/check-doc-byte-budgets.sh" .claude/commands/pr-check.md 2>&1)"; then
     printf '%s\n' "$driver_out"
     pass "pr-check.md driver is within its byte budget"
