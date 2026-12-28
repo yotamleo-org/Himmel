@@ -2035,5 +2035,46 @@ assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are re
     "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
 rm -f "$LGCFG"
 
+echo "== 12. The run_command, edit_file and write_file chains run the checks Claude runs =="
+ARTIFACT_DIR="$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/antigravity-acp/brain/conv-1"
+unset HIMMEL_WORKER HIMMEL_CONSOLE_LEG HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_SIGNER HIMMEL_RELEASE_MANAGER
+cmd_pre() { make_pre run_command "$(cmd_args "$1")"; }
+file_pre() { make_pre "$1" "$(jq -cn --arg p "$2" '{Path:$p,Target:"ok",Replacement:"x",Content:"x"}')"; }
+
+XARGS_CMD='seq 9 | xargs -P 8 -n1 echo'
+assert_deny "station load test refused in a marked worker" "block-station-load-test" "$(cmd_pre "$XARGS_CMD")" HIMMEL_CONSOLE_LEG=t3
+assert_pass "control: the same command without the worker marker passes" "$(cmd_pre "$XARGS_CMD")"
+assert_deny "unbounded walk of himmel_tmp refused" "block-unbounded-tmp-walk" \
+    "$(cmd_pre "python3 -c \"import os; os.walk(os.path.expanduser('~/himmel_tmp'))\"")"
+FENCE_CMD='git config url.https://github.com/.pushInsteadOf git@github.com:'
+assert_deny "dispatched-worker write fence" "block-worker-write-fence" "$(cmd_pre "$FENCE_CMD")" HIMMEL_WORKER=1
+assert_deny "chief verb refused without chief proof" "guard-chief-ctl-role" "$(cmd_pre 'chief-ctl ship 1')"
+assert_pass "control: a chief read verb passes" "$(cmd_pre 'chief-ctl show')"
+assert_deny "issue in another project needs a search first" "guard-outside-issue-create" \
+    "$(cmd_pre "gh issue create -R pingdotgg/t3code -t 'scheduled wake is lost after restart'")"
+assert_pass "control: reading such an issue passes" "$(cmd_pre 'gh issue view 1 -R pingdotgg/t3code')"
+
+RM_FILE="$WT_REPO/release/v1/release.json"
+assert_deny "release authority file refused from run_command" "guard-rm-writes" "$(cmd_pre "echo x > $RM_FILE")"
+for t in edit_file write_file; do
+    assert_deny "release authority file refused from $t" "guard-rm-writes" "$(file_pre "$t" "$RM_FILE")"
+    assert_deny "verbatim decision file refused from $t" "guard-decision-number" \
+        "$(file_pre "$t" "$WT_REPO/specs/decisions/verbatim-d1.md")"
+    assert_deny "the holds register refused from $t" "holds register" \
+        "$(file_pre "$t" "$HOME/.himmel/state/holds/x")" \
+        HIMMEL_CONSOLE_LEG=1 HIMMEL_HOLD_KEY="$KP-1" HIMMEL_HOLD_DOC="$TMP/hold-doc.md"
+    assert_pass "control: an ordinary file from $t passes" "$(file_pre "$t" "$WT_REPO/release/v1/notes.txt")"
+done
+
+CRASH="$TMP/crash-root"
+if mk_fixture_root "$CRASH" && cp "$REPO/scripts/chokepoints.json" "$CRASH/scripts/"; then
+    assert_pass "control: the copied tree allows an ordinary command" "$(cmd_pre 'ls')" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$CRASH"
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$CRASH/scripts/hooks/guard-chief-ctl-role.sh"
+    assert_deny "a check that crashes refuses the call" "guard-chief-ctl-role" "$(cmd_pre 'ls')" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$CRASH"
+else
+    bad "the crash fixture build failed"
+fi
+rm -rf "$CRASH"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
