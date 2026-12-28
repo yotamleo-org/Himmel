@@ -2,7 +2,7 @@
 # verify: fix
 # mutate: scripts/config-ui/agui/fleet.ts::f.packed = { view: pack(view), ids: pack(f.ids) };
 # tools: bun
-# evidence: Fleet visits on Linux keep the last event and usage, read no unchanged bytes and stay below 300 MB peak and 200 MB after two seconds (https://bun.com/docs/api/http).
+# evidence: Fleet on Linux keeps the last event and usage and reads no unchanged bytes. Peaks stay below 300 MB for 40 sessions and 200 MB for 60 tool sessions. Both stay below 200 MB after two seconds (https://bun.com/docs/api/http).
 # not-shown: Only generated sessions, Jira files and ledger events are read. The live service and concurrent clients are outside this run (https://bun.com/docs).
 set -u
 umask 077
@@ -96,7 +96,7 @@ try {
   const peak = Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync("/proc/self/status", "utf8"))?.[1]) * 1024;
   if (!(peak > 0 && rest > 0)) throw new Error("missing RSS");
   console.log(tools ? "60 sessions, 72,000 calls" : "40 sessions and Status", "unchanged refresh read zero bytes, peak and resting RSS", peak, rest);
-  if (peak >= 300_000_000 || rest >= 200_000_000) {
+  if (peak >= (tools ? 200_000_000 : 300_000_000) || rest >= 200_000_000) {
     console.log("EVIDENCE-CLAIM fails: Fleet exceeded the memory bound");
     process.exitCode = 1;
   }
