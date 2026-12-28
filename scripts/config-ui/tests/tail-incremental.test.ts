@@ -290,7 +290,7 @@ test("the first build of twenty sessions has at most two transcripts open at a t
     most = Math.max(most, ++open);
     try { return await realTail(path, from); } finally { open--; }
   };
-  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000" };
+  const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc") };
   const fleet = await readFleet({ script, env, home: d, now: Date.now(), redact: (s) => s, fsx: { ...realFs, tail } });
   expect(fleet.sessions.map((s) => s.name)).toEqual(ns.map((n) => `s${n}`));
   expect(fleet.sessions.every((s) => s.usage)).toBe(true);
@@ -424,7 +424,7 @@ test("a session that ended is dropped after the next rebuild", async () => {
   writeFileSync(script, `#!/bin/sh\ncat '${census}'\n`);
   const read = (...ns: number[]) => taken(async () => {
     writeFileSync(census, JSON.stringify({ census: "ok", sessions: ns.map((n) => ({ pid: String(n), name: `s${n}`, model: "opus", doc: "", status: "" })) }));
-    const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc"), HIMMEL_FLEET_BUS_WAIT_MS: "5000" };
+    const env = { PATH: process.env.PATH, HOME: d, XDG_STATE_HOME: join(d, "state"), CLAUDE_SESSIONS_PROC: join(d, "proc") };
     expect((await readFleet({ script, env, home: d, now: Date.now(), redact: (s) => s })).sessions.map((s) => s.name)).toEqual(ns.map((n) => `s${n}`));
   });
   const size = (n: number) => Buffer.byteLength(said(`m${n}`, n));
@@ -446,7 +446,7 @@ async function station(opts: { fleetMaxAgeMs: number }) {
   writeFileSync(script, `#!/bin/sh\necho x >> '${spawns}'\necho '{"census":"ok","sessions":[]}'\n`);
   chmodSync(script, 0o755);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: dir, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: opts.fleetMaxAgeMs,
-    env: { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off", HIMMEL_FLEET_BUS_WAIT_MS: "5000" } });
+    env: { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off" } });
   cleanups.push(() => s.stop());
   const get = () => fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } }).then((r) => r.text());
   const count = () => { try { return readFileSync(spawns, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };
