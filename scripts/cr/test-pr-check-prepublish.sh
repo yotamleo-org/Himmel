@@ -693,7 +693,7 @@ ox_case_offbox_scan_base_unreadable() {
     local mb
     mb=$(git -C "$W" rev-parse origin/main) && git -C "$W" rm -q scripts/ci/final-check-scans.txt &&
         git -C "$W" -c user.name=t -c user.email=t@localhost commit -qm 'no list' || exit 1
-    ox_shim git 'if [[ "$*" == "ls-tree --full-tree '"$mb"' "* || "$*" == "cat-file -e '"$mb"':"* ]]; then exit 128; fi
+    ox_shim git 'if [[ "$*" == "ls-tree --full-tree '"$mb"' -- scripts/ci/final-check-scans.txt" || "$*" == "cat-file -e '"$mb"':scripts/ci/final-check-scans.txt" ]]; then exit 128; fi
 exec '"$(command -v git)"' "$@"'
     OX_LIST=ok
     ox_check 1
@@ -788,15 +788,15 @@ gx_own() { cp -R "$gxa" "$C/in-use" && oxa=$C/in-use || ox_fail set-up; }
 gx_boat_measured() { gx_own && swap "$oxa/scripts/cr/pr-check-offbox.sh" 'BOAT_RUN_SECS=""' 'BOAT_RUN_SECS="3000"' && gx_publish "$CASE_NAME"; }
 gx_here() {
     local got="" want=""
-    [ ! -e "$C/station" ] || got=$(sort "$C/station")
+    [ ! -e "$C/station" ] || got=$(grep -vx 'scripts/t/test-scan.sh' "$C/station" | sort)
     [ "$#" = 0 ] || want=$(printf '%s\n' "$@" | sort)
     [ "$got" = "$want" ] || ox_fail "started here: ${got:-nothing}, wanted: ${want:-nothing}"
 }
 gx_asked() { [ "$(wc -l < "$S/google.calls" | tr -d ' ') $(wc -l < "$S/boat.calls" | tr -d ' ')" = "$1 $2" ] || ox_fail "asked: $(cat "$S/google.calls" "$S/boat.calls")"; }
-gx_sent() { [ "$(cut -f 2 "$S/sent/jobs" | sort)" = "$(printf '%s\n' "$@" | sort)" ] || ox_fail "sent: $(cat "$S/sent/jobs")"; }
+gx_sent() { [ "$(cut -f 2 "$S/sent/jobs" | grep -vx 'scripts/t/test-scan.sh' | sort)" = "$(printf '%s\n' "$@" | sort)" ] || ox_fail "sent: $(cat "$S/sent/jobs")"; }
 gx_receipts() {
     local got="" want="" r
-    [ ! -e "$W/.git/cr-prepublish-google/topic" ] || got=$(sort "$W/.git/cr-prepublish-google/topic")
+    [ ! -e "$W/.git/cr-prepublish-google/topic" ] || got=$(grep -v ' scripts/t/test-scan.sh ' "$W/.git/cr-prepublish-google/topic" | sort)
     for r in "$@"; do want="$want$tip scripts/t/$r"$'\n'; done
     [ "$got" = "$(printf '%s' "$want" | sort)" ] || ox_fail "receipts: ${got:-none}"
 }
@@ -835,6 +835,7 @@ ox_case_google_green() {
     gx_here
     gx_asked 1 0
     gx_sent scripts/t/test-ok.sh scripts/t/test-ok2.sh scripts/t/good.test.mjs fast-local documented-commands
+    grep -q $'\tscripts/t/test-scan\\.sh$' "$S/sent/jobs" || ox_fail 'the listed scan did not go to the machine'
     gx_receipts 'test-ok.sh 0 google' 'test-ok2.sh 0 google' 'good.test.mjs 0 google'
     ox_receipts
     gx_ran 'google scripts/t/test-ok.sh' 'google scripts/t/test-ok2.sh' 'google scripts/t/good.test.mjs' 'google scripts/t/test-quick.sh' 'github scripts/t/test-away.sh' 'google documented-commands'
@@ -1323,7 +1324,7 @@ ox_case_skips() {
     gx google
     gx_plan daily ok
     echo 'line_of() { case "$1" in *daily*) echo "[SKIP] $1 — it runs once a day" ;; *) echo "[PASS] $1 (1s)" ;; esac; }
-manifest() { echo "skip scripts/t/test-daily.sh"; echo "ran 0 scripts/t/test-ok.sh"; }' > "$S/google.edit"
+manifest() { echo "skip scripts/t/test-daily.sh"; echo "ran 0 scripts/t/test-ok.sh"; echo "ran 0 scripts/t/test-scan.sh"; }' > "$S/google.edit"
     ox_check 0
     ox_says 'SUITE scripts/t/test-daily.sh = SKIP it runs once a day'
     gx_ran 'skip scripts/t/test-daily.sh it runs once a day' 'google scripts/t/test-ok.sh' 'skip documented-commands no-docs-skills-hooks'
