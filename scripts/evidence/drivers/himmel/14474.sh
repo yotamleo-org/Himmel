@@ -27,7 +27,8 @@ chmod +x "$w/bin/gh"
 
 unset HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_JUDGE HIMMEL_CONSOLE_JUDGE_NOVERDICT HIMMEL_CONSOLE_RELAY
 export HOME="$h" PATH="$w/bin:$PATH" HANDOVER_DIR="$records" USER_SLUG=tuser HIMMEL_TMP_ROOT="$w/disktmp" HIMMEL_REPO="$r"
-export CLAUDE_CODE_SESSION_ID="fixture-session" CR_FLOOR_KEY_DIR="$w/keys" MERGE_BLOCK_ALERT_CMD="true"
+unset CLAUDE_CODE_SESSION_ID CLAUDECODE
+export CR_FLOOR_KEY_DIR="$w/keys" MERGE_BLOCK_ALERT_CMD="true"
 export CR_REQUIRE_CROSS_MODEL="1"
 export CR_FLOOR_FALLBACK="claude-only"
 export CR_LEDGER="$r/.git/cr-critic-scores.jsonl"
@@ -36,7 +37,7 @@ export GIT_CONFIG_GLOBAL="$w/gitconfig" GIT_CONFIG_NOSYSTEM="1"
 git init -q --bare -b main "$o" || fail "fixture origin"
 git init -q -b main "$r" || fail "fixture repo"
 cp -R "$tree/scripts/cr" "$tree/scripts/lib" "$tree/scripts/lint" "$tree/scripts/handover" "$tree/scripts/guardrails" "$r/scripts/" || fail "copy the gate"
-cp "$tree/scripts/judge-dir.sh" "$r/scripts/" || fail "copy judge-dir"
+cp "$tree/scripts/judge-dir.sh" "$tree/scripts/chokepoints.json" "$r/scripts/" || fail "copy judge-dir and chokepoints"
 cd "$r" || fail "enter fixture"
 step() { "$@" || fail "fixture step: $*"; }
 advance() {
@@ -96,7 +97,7 @@ gate; refused "no GO"
 echo "2. a signed judge GO at the tip"
 ev_dir="$(bash scripts/judge-dir.sh 14474)" || fail "judge dir"
 printf 'class: other\nclass-reason: fixture\n\nthe fix at %s is right\n' "$tip" > "$ev_dir/ev.md"
-bash scripts/handover/chief-kit/write-verdict.sh jq14474 GO "$tip" --branch feat/x --base main --evidence-file "$ev_dir/ev.md" --model claude-opus-5-5 --effort high || fail "writing the verdict"
+CLAUDE_CODE_SESSION_ID="11111111-2222-3333" bash scripts/handover/chief-kit/write-verdict.sh jq14474 GO "$tip" --branch feat/x --base main --evidence-file "$ev_dir/ev.md" --model claude-opus-5-5 --effort high || fail "writing the verdict"
 bash scripts/cr/review-round.sh judge-go --branch feat/x --head "$tip" || fail "judge-go refused the signed GO"
 
 echo "3. the GO, but no reader record at the reviewed head"
