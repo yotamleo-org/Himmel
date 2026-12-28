@@ -13,10 +13,10 @@ w="$(mktemp -d "${TMPDIR:?}/ev-14454.XXXXXX")" || { echo "setup: no scratch dire
 trap 'rm -rf "$w"' EXIT
 cd "$w" || { echo "setup: no scratch directory"; exit 2; }
 
+rc=0
 echo "import test from 'node:test'; test('a', () => {});" > whole.test.mjs
 echo "console.log('ok');" > plain.test.mjs
-rc=0
-GITHUB_ACTIONS=true node --test --test-reporter="$reporter" --test-reporter-destination=report.jsonl \
+env GITHUB_ACTIONS=true node --test --test-reporter="$reporter" --test-reporter-destination=report.jsonl \
     --test-reporter=spec --test-reporter-destination=stdout whole.test.mjs plain.test.mjs > out 2>&1 || rc=$?
 last="$(tail -n 1 out | sed -E -e "s#$(pwd -P)/##" -e 's/duration_ms [0-9.]+/duration_ms N/')"
 
