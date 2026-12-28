@@ -1079,6 +1079,9 @@ fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"laun
 expect_ok "CX1 apply with operator approval policy" codex_run CSTUB_LIST=design
 expect_ok "CX1 second apply with operator approval policy" codex_run CSTUB_LIST=design
 expect_eq "CX1 operator approval is kept exactly once" "$(launch_args "$AS" codex_design)" "-c x=1 --ask-for-approval on-request"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"-sread-only -aon-request --model local"}}}}'
+expect_ok "CX1 apply with joined options" codex_run CSTUB_LIST=design
+expect_eq "CX1 joined sandbox and approval options and model stay" "$(launch_args "$AS" codex_design)" "-c x=1 -sread-only -aon-request --model local"
 fresh_as
 out="$(codex_run CSTUB_LIST="design creative")"; rc=$?
 expect_eq "CX2 two profiles are both added" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'

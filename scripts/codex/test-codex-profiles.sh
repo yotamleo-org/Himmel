@@ -118,10 +118,16 @@ expect_ok "install under a path with spaces" env CODEX_HOME="$space_home" bash "
 space_root="$space_home/skills/himmel-roles"
 expect_ok "unquoted command roots stay one shell word" grep -Fxq "run \"$space_root\"/taste-skill/scripts/gate.mjs then \"$space_root/taste-skill\"/x" "$space_root/taste-skill/scripts/note.md"
 expect_eq "quoted command roots are quoted once" "$(grep -cFx "run \"$space_root\"/taste-skill/scripts/gate.mjs" "$space_root/taste-skill/scripts/note.md")" 2
+amp_home="$T/R&D"
+expect_ok "install under a path with ampersand" env CODEX_HOME="$amp_home" bash "$CP" --apply
+amp_root="$amp_home/skills/himmel-roles"
+expect_ok "shell metacharacters stay quoted" grep -Fxq "tool --config=\"$amp_root/taste-skill\"/config.toml" "$amp_root/taste-skill/scripts/note.md"
 expect_ok "option value stays one shell word" grep -Fxq "tool --config=\"$space_root/taste-skill\"/config.toml" "$space_root/taste-skill/scripts/note.md"
 expect_eq "exact check status for a current role" "$(bash "$CP" --check --profile design)" 'OK codex_design'
 out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "7 design checks without the creative pin" "$rc:$out" '0:OK codex_design'
+out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --smoke --profile design 2>&1)"; rc=$?
+expect_eq "a selected smoke reaches the entry check without another role pin" "$rc:$out" '1:NOT OK codex_design; installed; no enabled T3 entry with the expected launchArgs'
 printf 'edited\n' >> "$H/a1/SKILL.md"
 out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "7 design detects its own stale skill" "$rc" 1
@@ -269,20 +275,24 @@ def test_link(src, dst, *args, **kwargs):
         if fault == "edit-again":
             target.with_name("config.toml").write_text("# second edit\n")
     elif "config.toml.bak.pending-" in target.name:
-        target.with_name("config.toml").write_text("# last moment edit\n")
+        live = target.with_name("config.toml")
+        live.write_text(("# keep block\n" + live.read_text()) if fault == "keep-block" else "# last moment edit\n")
     link(src, dst, *args, **kwargs)
 def test_rename(src, dst, *args, **kwargs):
+    if os.path.basename(src) == "new" and fault == "refresh":
+        pathlib.Path(os.environ["CODEX_HOME"], "config.toml").write_text("# concurrent save\n")
+        return rename(src, dst, *args, **kwargs)
     if os.path.basename(src) == "new":
         raise OSError(errno.EIO, "fixture denies publication", dst)
     return rename(src, dst, *args, **kwargs)
 if action == "remove" and fault in ("prune", "foreign"):
     os.unlink = test_unlink
     os.replace = test_replace
-if action in ("apply", "remove") and fault in ("edit", "edit-again"):
+if action in ("apply", "remove") and fault in ("edit", "edit-again", "keep-block"):
     os.unlink = test_unlink
     os.link = test_link
     os.replace = test_replace
-if action == "apply" and fault == "rename":
+if action == "apply" and fault in ("rename", "refresh"):
     os.rename = test_rename
 runpy.run_path(script, run_name="__main__")
 ' "${@:2}"
@@ -325,6 +335,20 @@ out="$(TEST_FAULT=edit-again PATH="$T/fault-bin:$PATH" bash "$CP" --apply 2>&1)"
 expect_eq "a second concurrent edit stops recovery" "$rc" 2
 expect_eq "recovery leaves the newer edit live" "$(cat "$CODEX_HOME/config.toml")" '# second edit'
 expect_eq "the first edit survives in its backup" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
+
+fresh
+expect_ok "install before testing a retained block" bash "$CP" --apply
+out="$(TEST_FAULT=keep-block PATH="$T/fault-bin:$PATH" bash "$CP" --remove 2>&1)"; rc=$?
+expect_eq "the interrupted remove reports the conflict" "$rc" 2
+expect_ok "restored config and installed skills still agree" bash "$CP" --check
+expect_ok "restored config retains the edit" grep -q '^# keep block' "$CODEX_HOME/config.toml"
+
+fresh
+expect_ok "install before testing skill-only refresh" bash "$CP" --apply
+printf 'stale\n' >> "$H/alpha/SKILL.md"
+out="$(TEST_FAULT=refresh PATH="$T/fault-bin:$PATH" bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "skill-only refresh detects a simultaneous config save" "$rc" 2
+expect_eq "skill-only refresh leaves the edit intact" "$(cat "$CODEX_HOME/config.toml")" '# concurrent save'
 
 fresh
 expect_ok "4 fixture is installed before a failed rename" bash "$CP" --apply
@@ -403,6 +427,9 @@ done
 expect_eq "the config link stays" "$(readlink "$CODEX_HOME/config.toml")" "$T/inline"
 expect_eq "the config link target stays" "$(cat "$T/inline")" 'skills.config = []'
 expect_ok "no skills after the symlink" test ! -e "$H"
+mkdir -p "$H"
+out="$(bash "$CP" --check --profile alpha 2>/dev/null)"; rc=$?
+expect_eq "unreadable config on an installed role signals failed refresh" "$rc:$out" '1:NOT OK codex_alpha; installed; config.toml cannot be read'
 
 fresh
 mkskill "$CODEX_HOME/skills/user/custom"
@@ -443,6 +470,8 @@ expect_ok "the folder conflict writes nothing" test ! -e "$H" -a ! -e "$CODEX_HO
 cp "$T/simple/alpha/SKILL.md" "$T/other/alpha/SKILL.md"
 expect_ok "two roles can share identical content in the same folder" env T3_CP_AGY_PROFILES="$T/resolve-collision.sh" bash "$CP" --apply
 expect_eq "identical skill folders are copied once" "$(names_in "$H")" "alpha "
+mkdir "$T/other/alpha/.in_use"
+expect_ok "empty runtime directory does not conflict" env T3_CP_AGY_PROFILES="$T/resolve-collision.sh" bash "$CP" --apply
 
 fresh
 chmod 500 "$CODEX_HOME/skills"
