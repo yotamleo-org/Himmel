@@ -1972,7 +1972,8 @@ _now_epoch() {
 }
 
 _resume_args_key() {
-    local a skip=0 joined=""
+    local a skip=0 joined="" from=""
+    [ "$SCOPE_ALL" = "true" ] || from="$PWD"
     for a in ${_ARGV_COPY[@]+"${_ARGV_COPY[@]}"}; do
         if [ "$skip" = 1 ]; then skip=0; continue; fi
         case "$a" in
@@ -1982,7 +1983,7 @@ _resume_args_key() {
         joined="$joined$a
 "
     done
-    _vault_hash "${LUNA_VAULT_PATH:-}|$VAULT_REGISTRY|$joined"
+    _vault_hash "${LUNA_VAULT_PATH:-}|$VAULT_REGISTRY|$from|$joined"
 }
 
 _resume_load() {

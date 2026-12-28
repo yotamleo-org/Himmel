@@ -186,5 +186,44 @@ assert_has "help names --time-box" "--time-box" "$help_out"
 assert_has "help documents exit 3" "3 partial" "$help_out"
 
 echo ""
+echo "Case 11: the same command in another repository does not pick up the saved state"
+SB="$TMP_ROOT/case11"
+STATE="$SB/state.json"
+CODEX="$SB/codex-sessions"
+mkdir -p "$SB/home" "$CODEX"
+for r in a b; do
+    mkdir -p "$SB/repo-$r/.claude" "$SB/vault-$r"
+    git -C "$SB/repo-$r" init -q
+    printf '{"enabled":true,"vault_path":"%s"}\n' "$SB/vault-$r" > "$SB/repo-$r/.claude/end-session-wiki.json"
+done
+n=0
+for r in b b a a; do
+    n=$((n + 1))
+    {
+        jq -cn --arg id "tb-codex-$n" --arg cwd "$SB/repo-$r" \
+            '{timestamp:"2026-06-20T06:00:00Z",type:"session_meta",payload:{id:$id,timestamp:"2026-06-20T06:00:00Z",originator:"codex_cli_rs",cwd:$cwd}}'
+        jq -cn '{timestamp:"2026-06-20T06:02:00Z",type:"response_item",payload:{type:"custom_tool_call",name:"exec",input:"const result = await tools.exec_command({cmd:\"git status\"});",call_id:"call_fixture"}}'
+        jq -cn '{timestamp:"2026-06-20T06:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Codex fixture reply."}],phase:"final_answer"}}'
+    } > "$CODEX/rollout-2026-06-20T06-00-00-tb-codex-$n.jsonl"
+done
+printf '0\n' > "$SB/clock"
+run_in_repo() {
+    OUT="$(cd "$SB/repo-$1" && HOME="$SB/home" STEP_CLOCK_FILE="$SB/clock" BACKFILL_NOW_CMD="$STEP_CLOCK" \
+        bash "$BACKFILL" --source codex --codex-sessions-dir "$CODEX" --state-file "$STATE" \
+        --vault-registry /dev/null --time-box "$2" 2>&1)"
+    RC=$?
+}
+vault_notes() { find "$SB/vault-$1/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' '; }
+run_in_repo a 25
+assert_eq "first repository is cut" 3 "$RC"
+run_in_repo b 1000
+assert_eq "second repository completes" 0 "$RC"
+assert_lacks "second repository starts its own run" "resumed after" "$OUT"
+assert_eq "second repository has both its notes" 2 "$(vault_notes b)"
+run_in_repo a 1000
+assert_has "first repository still resumes" "resumed after 3 session(s)" "$OUT"
+assert_eq "first repository has both its notes" 2 "$(vault_notes a)"
+
+echo ""
 printf 'Results: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
