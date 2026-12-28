@@ -194,7 +194,7 @@ function policyRows(root) {
   const rows = registry.filter((guard) => guard.tier === 'workflow').map((guard) => {
     const mode = set[guard.id] ?? guard.defaultMode;
     return listed(`guard:${guard.id}`, mode === 'enforce' ? 'on' : String(mode), `${config} policy.guards (configured value)`,
-      `from your own terminal: himmelctl config set policy.guards.${guard.id} ${mode === 'off' ? guard.defaultMode : 'off'}`);
+      mode === 'enforce' && !guard.allowedModes.includes('off') ? 'this check only enforces; there is nothing to switch' : `from your own terminal: himmelctl config set policy.guards.${guard.id} ${mode === 'off' || !guard.allowedModes.includes('off') ? guard.defaultMode : 'off'}`);
   });
   const walk = (prefix, value) => {
     if (value && typeof value === 'object' && !Array.isArray(value)) {

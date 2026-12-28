@@ -174,6 +174,7 @@ check "a guard shows its set value" is guard:block-bare-qmd-query state off
 check "a policy value is listed" is policy:HIMMEL_FLEET_CAP state 50
 check "a merge stop is listed" is merge-stop:pr-1 state off
 check "the holds marker is listed" is holds:write state off
+check "a check with no off mode is not told to switch off" is guard:require-quiet-run back "this check only enforces; there is nothing to switch"
 for id in guard:block-bare-qmd-query policy:HIMMEL_FLEET_CAP merge-stop:pr-1 holds:write ci-runner bypass-launcher; do
     sw on "$id" --yes
     check "on refuses $id" [ "$RC" -eq 3 ]
