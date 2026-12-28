@@ -1922,9 +1922,10 @@ paid20_rows() {
 }
 
 second_service() {
-    local PATH="$PATH" head why tree commit ticket=123 unpublished real_git
+    local PATH="$PATH" head why tree commit ticket=123 unpublished real_git real_tar
     new_case second
     real_git=$(command -v git)
+    real_tar=$(command -v tar)
     PATH="$CASE/bin:$PATH"
     mkdir -p "$CASE/home/.himmel/state"
     echo 98765 >"$CASE/home/.himmel/state/never-boat"
@@ -1936,10 +1937,11 @@ second_service() {
     git -C "$WT" remote set-url origin https://github.com/example/project
     head=$(git -C "$WT" rev-parse HEAD)
     git -C "$WT" update-ref refs/remotes/origin/main "$head"
-    printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then cat '$CASE/public'; exit; fi" "exec '$real_git' \"\$@\"" >"$CASE/bin/git"
+    printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = ls-remote ]; then case \$PWD in */scratch.*) cat '$CASE/public'; exit ;; esac; exit 128; fi" "exec '$real_git' \"\$@\"" >"$CASE/bin/git"
     chmod +x "$CASE/bin/git"
     publish() { printf '%s\trefs/heads/seen\n' "$(git -C "$WT" rev-parse "$1")" >>"$CASE/public"; }
     publish HEAD
+    printf '%s\tHEAD\n' "$(git -C "$WT" rev-parse HEAD)" >>"$CASE/public"
     cp "$HERE/fixtures/fake-instabox.sh" "$CASE/bin/instabox"
     printf '%s\n' '#!/usr/bin/env bash' 'if [ "$1" = stdin ]; then cat >/dev/null; fi' '[ ! -e "$HOME/scan-hit" ]' >"$CASE/bin/gitleaks"
     chmod +x "$CASE/bin/instabox" "$CASE/bin/gitleaks"
@@ -2293,9 +2295,39 @@ POLICY
     cat >"$CASE/bin/boat" <<SH
 #!/usr/bin/env bash
 [ "\$1" != extend ] || [ ! -e "$CASE/during" ] || { bash "$CASE/during"; rm "$CASE/during"; }
+[ "\$1" != push ] || ! grep -rqx dirty "\$3" || : >"$CASE/leaked"
 exec "$CASE/bin/boat.real" "\$@"
 SH
     chmod +x "$CASE/bin/boat"
+    cat >"$CASE/bin/tar" <<SH
+#!/usr/bin/env bash
+if [ -e "$CASE/swap" ] && [ "\$1 \$2" = "-C $WT" ]; then
+    echo dirty >>"$WT/a.txt"
+    "$real_tar" "\$@"
+    rc=\$?
+    git -C "$WT" checkout -q -- a.txt
+    exit "\$rc"
+fi
+exec "$real_tar" "\$@"
+SH
+    chmod +x "$CASE/bin/tar"
+    : >"$CASE/swap"
+    run --pool swapped -- true
+    check "Boat never unpublished: an edit made while the files are read: runs" rc_is 0
+    check "Boat never unpublished: an edit made while the files are read: never sent" test ! -e "$CASE/leaked"
+    rm "$CASE/swap"
+    git -C "$WT" remote set-url origin https://someone@github.com/example/project
+    run --pool first -- true
+    check "Boat never unpublished: an origin with a login in it publishes nothing" rc_is 125
+    git -C "$WT" remote set-url origin https://github.com/example/project
+    pool fanout --billed --worktree "$WT" --suites-file "$CASE/suites" --pool first
+    check "Boat never unpublished: fanout runs a published head" rc_is 0
+    places boat
+    echo "git -C '$WT' -c user.name=t -c user.email=t@t commit -q --allow-empty -m later" >"$CASE/during"
+    run --pool first -- true
+    check "a commit made while Boat was being prepared: no commit is named" said "commit=unknown"
+    git -C "$WT" update-ref HEAD HEAD~1
+    boat_never unpublished
     echo "echo dirty >>'$WT/a.txt'" >"$CASE/during"
     : >"$F/calls.log"
     run --pool first -- true
@@ -2323,6 +2355,12 @@ SH
     run --pool first -- true
     check "Boat never internal: the plain word is no marker" rc_is 0
     git -C "$WT" branch -qD internal-api
+    cp "$CASE/payload/meta" "$CASE/meta.kept"
+    printf 'head=%040d\n' 0 >"$CASE/payload/meta"
+    (cd "$WT" && payload --pool first -- bash keeper.sh && exit "$rc")
+    rc=$?
+    check "Boat never internal: a payload of another head: refused" rc_is 125
+    cp "$CASE/meta.kept" "$CASE/payload/meta"
     git -C "$WT" branch INTERNAL-boat
     run --pool first -- true
     check "Boat never internal: refused" said "internal changes off Boat"
@@ -2358,6 +2396,20 @@ SH
     check "InstaBox alone: an unpublished worktree head runs" said "commit=$unpublished exit=0"
     check "InstaBox alone: its committed tree was sent" grep -qx './a.txt' "$F/received"
     check "InstaBox alone: two starts" test "$(grep -c '^create ' "$F/second")" = 2
+    git -C "$WT" update-ref refs/remotes/origin/main HEAD
+    : >"$CASE/policy/seen"
+    run --pool alone -- true
+    check "a moved local main hides nothing from the shared policy" grep -qx a.txt "$CASE/policy/seen"
+    git -C "$WT" update-ref refs/remotes/origin/main "$head"
+    GIT_INDEX_FILE="$CASE/other.index" git -C "$WT" read-tree "$head" || exit 1
+    cp "$CASE/other.index" "$CASE/other.kept"
+    EXTRA_ENV="GIT_INDEX_FILE=$CASE/other.index"
+    run --pool alone -- true
+    EXTRA_ENV=""
+    check "a caller's index file is left alone" cmp -s "$CASE/other.index" "$CASE/other.kept"
+    : >"$F/second"
+    run --pool alone -- true
+    run --pool alone -- true
     jq '.never = ["unpublished"]' "$CASE/entry" >"$CASE/entry.new" && mv "$CASE/entry.new" "$CASE/entry" || exit 1
     places instabox
     run --pool alone -- true
