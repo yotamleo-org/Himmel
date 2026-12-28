@@ -1302,10 +1302,10 @@ tick_commit() {
 }" | atomic_write "$tick_shown_f" 2>/dev/null || true
 }
 child_stop() { [ -z "$child_pid" ] || kill "$child_pid" 2>/dev/null; return 0; }  # swallow-ok: a child that already ended needs no kill
-trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
-trap "exit_reason='signal-TERM'; child_stop; exit 143" TERM
-trap "exit_reason='signal-INT'; child_stop; exit 130" INT
-trap "exit_reason='signal-HUP'; child_stop; exit 129" HUP
+trap 'trap "" TERM INT HUP; [ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
+trap "read -r _ </dev/null; exit_reason='signal-TERM'; child_stop; exit 143" TERM
+trap "read -r _ </dev/null; exit_reason='signal-INT'; child_stop; exit 130" INT
+trap "read -r _ </dev/null; exit_reason='signal-HUP'; child_stop; exit 129" HUP
 stream_stop_point() {
     [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" = 1 ] || return 0
     if [ -e "$inbox.wait.stop" ]; then exit_reason='stream-stop'; exit 143; fi
