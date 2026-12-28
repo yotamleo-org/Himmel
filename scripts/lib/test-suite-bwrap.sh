@@ -209,6 +209,18 @@ printf '# a\n' > "$SCRATCH/h1"
 eq "overlay-header-absent" "$(_sb_has_overlay_header "$SCRATCH/h1"; echo $?)" "1"
 eq "overlay-header-found" "$(_sb_has_overlay_header "$FAKE/test-overlay.sh"; echo $?)" "0"
 
+echo "== settings file rows (pure): a hidden settings file is an empty file, not a device"
+lacks "no-settings-file-no-mask" "$A" "$FAKE/.env"
+lacks "no-settings-file-no-wrapper" "$A" "/bin/sh"
+printf 'MADE_UP=hidden-13634\n' > "$FAKE/.env"
+E=$(argv "$FAKE/test-plain.sh")
+has "settings-file-masked-by-data" "$E" "--ro-bind-data
+5
+$FAKE/.env"
+lacks "settings-file-not-a-device" "$E" "/dev/null
+$FAKE/.env"
+rm -f "$FAKE/.env"
+
 echo "== hardening rows (pure): resolver socket, credentials, .git pointer, TMPDIR, net-only denial"
 lacks "no-resolver-bind-when-net-unshared" "$A" "/run/systemd/resolve"
 lacks "no-networkmanager-bind-when-net-unshared" "$A" "/run/NetworkManager"
@@ -337,6 +349,28 @@ if [ -x /usr/bin/bwrap ] && /usr/bin/bwrap --unshare-pid --unshare-net --ro-bind
   has "root-still-shows-usr-real" "$new" "usr"
   # shellcheck disable=SC2012  # top-level names only, compared as text
   eq "root-shows-only-what-the-host-has-real" "$(comm -23 <(printf '%s\n' "$new") <(ls -A / /home | LC_ALL=C sort -u))" ""
+  inside() { local d="$1"; shift; (cd "$d" && REPO_ROOT="$d" suite_bwrap_exec "$d/test-probe.sh" -- bash -c "$@" 2>&1 | grep -v '^suite-sandbox: '); }
+  eq "missing-settings-file-stays-missing-real" "$(inside "$RR" '[ -e .env ] && echo there || echo missing')" "missing"
+  mkdir -p "$RR/conf"
+  printf 'MADE_UP=hidden-13634\n' > "$RR/.env"
+  eq "settings-file-opens-and-is-empty-real" "$(inside "$RR" 'cat .env && echo "rc=0 bytes=$(wc -c < .env | tr -d " ")"')" "rc=0 bytes=0"
+  eq "settings-file-is-a-plain-file-real" "$(inside "$RR" '[ -f .env ] && [ -r .env ] && echo plain')" "plain"
+  ln -s ../.env "$RR/conf/link"
+  eq "settings-text-hidden-everywhere-in-the-checkout-real" "$(inside "$RR" 'grep -rl hidden-13634 . /proc/1/root"$PWD"; cat conf/link; echo done')" "done"
+  eq "settings-file-refuses-every-write-real" "$(inside "$RR" 'for c in "echo x > .env" "echo x >> conf/link" "chmod 600 .env" "rm -f .env" "mv .env gone" "mv conf/link .env" "truncate -s 5 .env"; do bash -c "$c" 2>/dev/null && echo "worked: $c"; done; wc -c < .env | tr -d " "')" "0"
+  eq "empty-file-has-no-other-path-real" "$(inside "$RR" 'awk -v p="$PWD/.env" "\$5 == p { print (\$4 ~ /deleted\$/ ? \"no path\" : \$4) }" /proc/self/mountinfo')" "no path"
+  eq "settings-file-untouched-on-the-host-real" "$(cat "$RR/.env")" "MADE_UP=hidden-13634"
+  mv "$RR/.env" "$RR/conf/settings"; ln -s conf/settings "$RR/.env"
+  eq "linked-settings-file-hidden-at-both-paths-real" "$(inside "$RR" 'cat .env conf/settings && grep -rl hidden-13634 .; echo done')" "done"
+  rm "$RR/.env"; mv "$RR/conf/settings" "$RR/.env"
+  git -C "$RR" add test-probe.sh
+  git -C "$RR" -c user.name=fixture -c user.email=fixture -c commit.gpgsign=false commit -qm base
+  git -C "$RR" worktree add -q "$SCRATCH/realwt"
+  eq "main-checkout-settings-file-opens-and-is-empty-real" "$(inside "$SCRATCH/realwt" 'cat "$0/.env" && echo "bytes=$(wc -c < "$0/.env" | tr -d " ")"; grep -rl hidden-13634 "$0"; [ -e .env ] || echo none-here' "$RR")" "bytes=0
+none-here"
+  printf 'MADE_UP=hidden-13634\n' > "$SCRATCH/realwt/.env"
+  eq "both-settings-files-hidden-at-once-real" "$(inside "$SCRATCH/realwt" 'cat .env "$0/.env" && echo read; grep -rl hidden-13634 . "$0"; echo done' "$RR")" "read
+done"
 else
   skip "bwrap cannot create a namespace here"
 fi

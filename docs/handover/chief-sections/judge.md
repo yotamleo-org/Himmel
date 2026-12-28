@@ -42,6 +42,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 
   In doubt the judge leaves it out: the change then runs its whole list first, as before.
   The option needs `--route-id`; a new head needs a new GO.
+  Run the jobs due here on Boat alone with
+  `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
+  This requires `PREPUBLISH_LEFT_OUT=boat` in both the active and account configurations
+  and stops without running tests here if Boat cannot take the change.
 - **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
   for each test that no machine runs signs `suite-skip: <test>` into the header. The last
   check then takes the test as a skip, never as a pass, and the pull request's text says
@@ -93,7 +97,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
-  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
+  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
+  it. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
@@ -215,6 +222,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
+- **No judge without a real use**: `gen-judge-brief.py` refuses a head whose packet (`review-packet.md` in the root
+  of the branch's worktree, or the file the spec's `packet` key names) names no real use at that head, or no run line
+  for a changed test. Rules: `scripts/cr/real-use.py`. A run that shows only test suites is not a real use. A branch
+  cut before the rule reached main is not held to it.
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
   `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> [<head>] --chief <your session>`
   (`<head>` may be a short sha of 7 to 39 hex characters, which must be a prefix of the PR's live
