@@ -129,10 +129,11 @@ done
 
 # shellcheck disable=SC2016
 dedupe='if grep -qs '\''block-destructive-commands.sh'\'' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; '
+plugin_file='"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_/-]+\.sh"'
 only_dedupe() {
-    jq -e --arg d "$dedupe" '[.hooks | .. | strings]
-        | ([.[] | select(startswith($d))] | length) <= 1
-        and all(.[]; ltrimstr($d) | (contains("CLAUDE_PROJECT_DIR") or contains(".claude/") or contains("scripts/")) | not)' "$1" >/dev/null
+    jq -e --arg d "$dedupe" --arg shape "^bash $plugin_file( --himmel-skip| $plugin_file)*\$" '[.hooks[][].hooks[]]
+        | ([.[] | select((.command // "") | startswith($d))] | length) <= 1
+        and all(.[]; .type == "command" and (.command | ltrimstr($d) | test($shape)))' "$1" >/dev/null
 }
 if only_dedupe "$GUARD/hooks/hooks.json"; then ok "hooks.json reaches the project only for the dedupe check"; else bad "hooks.json reaches into CLAUDE_PROJECT_DIR beyond the dedupe check"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; cat \"${CLAUDE_PROJECT_DIR}/x\""' "$GUARD/hooks/hooks.json" >"$tmp/second-reach.json"
@@ -141,6 +142,8 @@ jq '.hooks.PreToolUse[1].hooks[0].command += "; cat .claude/settings.json"' "$GU
 if ! grep -q 'cat .claude/settings.json' "$tmp/relative-reach.json"; then bad "relative-reach fixture not written"; elif only_dedupe "$tmp/relative-reach.json"; then bad "a relative reach into the project is accepted"; else ok "a relative reach into the project is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./scripts/check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/script-reach.json"
 if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_dedupe "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/cwd-reach.json"
+if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_dedupe "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
 
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
