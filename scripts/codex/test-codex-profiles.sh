@@ -264,8 +264,12 @@ def test_replace(src, dst, *args, **kwargs):
     if pathlib.Path(src).name == "config.toml" and fault == "foreign":
         pathlib.Path(src).write_text("# a foreign write\n")
 def test_link(src, dst, *args, **kwargs):
-    if "config.toml.bak.pending-" in os.fspath(dst):
-        pathlib.Path(dst).with_name("config.toml").write_text("# last moment edit\n")
+    target = pathlib.Path(dst)
+    if target.suffix == ".restore":
+        if fault == "edit-again":
+            target.with_name("config.toml").write_text("# second edit\n")
+    elif "config.toml.bak.pending-" in target.name:
+        target.with_name("config.toml").write_text("# last moment edit\n")
     link(src, dst, *args, **kwargs)
 def test_rename(src, dst, *args, **kwargs):
     if os.path.basename(src) == "new":
@@ -274,7 +278,7 @@ def test_rename(src, dst, *args, **kwargs):
 if action == "remove" and fault in ("prune", "foreign"):
     os.unlink = test_unlink
     os.replace = test_replace
-if action in ("apply", "remove") and fault == "edit":
+if action in ("apply", "remove") and fault in ("edit", "edit-again"):
     os.unlink = test_unlink
     os.link = test_link
     os.replace = test_replace
@@ -314,6 +318,13 @@ for op in apply remove; do
     expect_eq "$op saves the actual displaced file" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
     expect_eq "$op restores the live edit" "$(cat "$CODEX_HOME/config.toml")" '# last moment edit'
 done
+
+fresh
+printf '# original\n' > "$CODEX_HOME/config.toml"
+out="$(TEST_FAULT=edit-again PATH="$T/fault-bin:$PATH" bash "$CP" --apply 2>&1)"; rc=$?
+expect_eq "a second concurrent edit stops recovery" "$rc" 2
+expect_eq "recovery leaves the newer edit live" "$(cat "$CODEX_HOME/config.toml")" '# second edit'
+expect_eq "the first edit survives in its backup" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
 
 fresh
 expect_ok "4 fixture is installed before a failed rename" bash "$CP" --apply
