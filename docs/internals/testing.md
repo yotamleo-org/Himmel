@@ -756,6 +756,12 @@ and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
 scheduled-crontab checks.
 
+`scripts/vm/lifecycle-update-e2e.sh <ref>` extends the round trip with two
+`himmel-update.sh` runs and sanity probes between install and uninstall. It is
+kept out of CI like the round trip, and its hermetic suite is
+`scripts/vm/test-lifecycle-update-e2e.sh`. On a rented machine that is thrown
+away afterwards it runs with `--disposable-machine` instead of a VirtualBox clone.
+
 ## A session on a test VM
 
 `scripts/vm/launch-guest.sh` starts one Claude session on a test VM. Guest

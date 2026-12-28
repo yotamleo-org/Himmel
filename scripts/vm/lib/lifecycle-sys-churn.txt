@@ -1,0 +1,3 @@
+# System paths and packages that change between inventory A and C of the lifecycle harness on their own.
+# One entry per line: an exact path, a prefix ending in /, or pkg:<name>. A # starts a comment.
+# The Task 0 POC measured zero churn in sys.meta, etc.sha and pkgs.txt over plain, purge and idle runs, so this file holds only this header.
