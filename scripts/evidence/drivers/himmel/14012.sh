@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # evidence: while the closed file named by the run config exists, the Boat pool starts no machine, the trial run named in the file still starts one, and drain still deletes it.
 # mutate: scripts/vm/boat/lib/boat-gates.sh::! boat_closed || { printf 'closed'; return 0; }
 # not-shown: the real Boat service, replaced by a made-up boat command line (https://docs.boat.dev/cli-reference.md), and the single run of boat-run.sh, which its own suite covers
