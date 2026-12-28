@@ -178,6 +178,22 @@ test("over the limit the raw lines of the sessions that changed longest ago go f
   expect(foldStats.rereads).toBe(before + 1);
 });
 
+test("after a large first read, an older subagent turn gives the same view as a cold read", async () => {
+  const dir = tmp("late-"), journal = join(dir, "j.jsonl"), sub = join(dir, "j", "subagents");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(journal, Array.from({ length: 240 }, (_, n) => said(String(n), 10)).join(""));
+  const agent = join(sub, "agent-late.jsonl");
+  writeFileSync(agent, "");
+  await fold(journal);
+  const before = foldStats.rereads;
+  appendFileSync(agent, said("late", 1));
+  const result = await fold(journal);
+  expect(foldStats.rereads).toBe(before + 1);
+  expect(result.tally?.calls).toBe(241);
+  resetFolds();
+  expect(result).toEqual(await fold(journal));
+});
+
 test("with more sessions than the limit holds, only those that changed longest ago are read again", async () => {
   const files = herd(12), { lean } = await weigh(files[11]);
   const limit = 8 * lean + 1000, round = () => Promise.all(files.toReversed().map((f) => fold(f, realTail, limit)));

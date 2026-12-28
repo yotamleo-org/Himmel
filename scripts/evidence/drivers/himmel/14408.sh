@@ -10,7 +10,7 @@ work="${TMPDIR:?}/fleet-memory-$$"
 mkdir "$work" || exit 1
 trap 'rm -rf "$work"' EXIT
 
-cat > "$work/read.ts" <<'TS'
+cat > "$work/read.ts" <<'TS' || exit 1
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 const { startServer } = await import(resolve("scripts/config-ui/server.ts"));
