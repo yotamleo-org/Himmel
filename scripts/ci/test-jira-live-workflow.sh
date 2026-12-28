@@ -172,7 +172,8 @@ trial "$url" "$MAIL" "" 0 "$green"
 row "one secret missing: red, names it, nothing ran" '[ "$rc" -eq 1 ] && grep -q "empty: JIRA_API_TOKEN$" "$WORK/out" && [ ! -e "$WORK/seen" ] && silent'
 trial "$url" "$MAIL" "$TOKEN" 0 "$green"
 row "all passed: green" '[ "$rc" -eq 0 ] && grep -qx "jira-live: passed create" "$WORK/out" && grep -qx "jira-live: PASS" "$WORK/out" && silent'
-row "the live suite alone runs, switched on, against the test project" 'grep -q "^live=1 project=HTEST conf=JIRA_TEST_PROJECT=HTEST args=run live/jira-live.test.ts " "$WORK/seen"'
+row "the live suite alone runs, switched on, against the test project" 'grep -q "^live=1 project=HTEST conf=JIRA_TEST_PROJECT=HTEST" "$WORK/seen" && grep -q " args=run live/jira-live.test.ts " "$WORK/seen"'
+row "the suite's write guard finds the address in the job's own config file" 'grep -q "^JIRA_BASE_URL=$url args=" "$WORK/seen"'
 trial "$url" "$MAIL" "$TOKEN" 1 "$red"
 row "a failed test: red, with the HTTP code and nothing else of the error" '[ "$rc" -eq 1 ] && grep -qx "jira-live: failed create (HTTP 401)" "$WORK/out" && silent'
 trial "$url" "$MAIL" "$TOKEN" 0 "$skipped"

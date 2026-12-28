@@ -24,7 +24,7 @@ fi
 . "$ROOT/scripts/lib/prim.sh" || exit 1
 out="$(tmpdir)" || exit 1
 trap 'rm -rf "$out"' EXIT
-printf 'JIRA_TEST_PROJECT=HTEST\n' > "$out/himmel.conf" || exit 1
+printf 'JIRA_TEST_PROJECT=HTEST\nJIRA_BASE_URL=%s\n' "$JIRA_BASE_URL" > "$out/himmel.conf" || exit 1
 
 cd "$ROOT/scripts/jira" || exit 1
 JIRA_LIVE_TEST=1 JIRA_LIVE_PROJECT=HTEST HIMMEL_CONFIG_DIR="$out" \
