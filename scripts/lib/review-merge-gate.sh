@@ -1,41 +1,7 @@
 #!/usr/bin/env bash
-# review-merge-gate.sh — shared predicate for the CR merge gate.
-#
 # cr_merge_gate <pr-selector> [<owner/repo>]
-#   rc 0 = allow; rc 2 = block, one-line reason on stdout.
-#   rc 3 = allow, but the SELECTOR did not resolve to a PR (gh pr view failed)
-#          — callers that extracted the selector heuristically (the PreToolUse
-#          hook) should retry once with a better-anchored selector (the cwd
-#          branch) so quoted/mis-tokenized selectors cannot dodge the gate.
-# Top-level consumers
-#          treat any non-2 rc as allow.
-# Who must pass is configuration (docs/configuration.md): every critics.json
-#   row is `mode` hard (must pass at the head), best-effort (open findings hold),
-#   or advisory (critic findings print a NOTE below advisory_precision_floor).
-#   cr_reviewer_gate shares that predicate with the release check; this gate
-#   reads its HOLD as a block, then adds CodeRabbit's outside-diff body findings.
-#   As shipped (codex hard, claude advisory, CodeRabbit best-effort), CodeRabbit's
-#   commit-status state prints a NOTE and never blocks on its own. Unresolved
-#   review threads always hold; outside-diff findings need a disposition unless
-#   coderabbit_outside_precision is below the floor. Unparseable findings hold.
-#
-#   A clone without the CodeRabbit app has the coderabbit row absent: no
-#   CodeRabbit call is made (scripts/lib/coderabbit-available.sh).
-#   A config error (a critics file that does not parse, a bad mode, no hard
-#   reviewer without "review": "no_code_review") BLOCKS: rc 2,
-#   `cr-reviewer-gate: config error: <file>: <why>` on stdout.
-#   INFRASTRUCTURE failures (gh missing, API error, no PR, parse failure) still
-#   fail OPEN (rc 0/3) with a "cr-merge-gate: degraded (...) - failing open" note
-#   — a broken query is not evidence of anything. The one exception: in an
-#   armed clone an unreadable CR ledger holds every hard or required critic,
-#   and a failed CodeRabbit read holds a hard coderabbit row.
-#   CR_MERGE_GATE_OK=1 or CR_PROFILE=none skip the gate entirely (rc 0).
-#
-# Sourceable from hooks and scripts: uses only `return`, never `exit`;
-# does not toggle set -e. bash 3.2-safe. Each `jq` command substitution is
-# made set -e-safe with a trailing `|| true` inside the subshell so that a
-# caller running `set -e` (pr-merge.sh) does not abort on a jq parse failure
-# (a parse failure is a normal fail-open input here, not a hard error).
+# rc 0 allows, rc 2 blocks with the reason on stdout. On rc 3 the selector
+# did not resolve. Retry a guessed selector once with the current branch before allowing.
 
 _cmg_degrade() { echo "cr-merge-gate: degraded ($*) - failing open" >&2; }
 
@@ -225,6 +191,8 @@ const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
 const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
 const carry = rowCarry ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
+const carried = carry ? resolve(carry) : null;
+if (carried) out.push("@carry\t" + carried);
 for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     let head = e.RG_HEAD;
     let rows = own(avail(slug, head));
@@ -486,7 +454,8 @@ _crg_family_hold() {
 }
 
 _crg_pair() {
-    local head="$1" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local head="$1" carried="${2:-}" anchor="" line="" root common origin node slot_f="" ctx_f="" got="" state why reason fams ask="$1" authors="${_CRG_PAIR_AUTHORS:-}"
+    local carry="" carry_scope="" tip_scope
     _CRG_PAIR_NOTE=""; _CRG_PAIR_HOLD=""
     if [ -n "${HIMMEL_REPO:-}" ]; then
         case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
@@ -495,16 +464,26 @@ _crg_pair() {
     fi
     root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
     printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$' || ask=0000000000000000000000000000000000000000
-    if [ -n "$anchor" ]; then
-        line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$ask" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
+    _crg_pair_scope_line() {
+        line=""
+        [ -n "$anchor" ] || return 0
+        line=$(bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$1" --default "$_CRG_PAIR_DEFAULT" 2>/dev/null) || line=""
         case "$line" in *$'\n'*) line="" ;; esac
         printf '%s\n' "$line" | grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' || line=""
-    fi
+    }
+    _crg_pair_scope_line "$ask"
     case "$line" in "single off"|"single base="*) return 0 ;; esac
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+    if [ -n "$carried" ] && [ "$ask" = "$head" ] && [[ "$line" =~ ^pair\ (blast|trust)\  ]]; then
+        carry="$carried"
+        tip_scope="$line"
+        _crg_pair_scope_line "$carry"
+        carry_scope="$line"
+        line="$tip_scope"
+    fi
     state=missing; why="anchor-unavailable"; reason="-"; fams="-,-"
     if [ -n "$line" ]; then
         state=incomplete; why="config-error"
-        common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
         origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
         node=$(_ccfg_node) || node=""
         slot_f=$(mktemp 2>/dev/null) || slot_f=""
@@ -513,7 +492,7 @@ _crg_pair() {
             && critics_config_resolve "$anchor/scripts/cr" > "$slot_f" 2>/dev/null \
             && "$node" "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$_CRG_PAIR_BRANCH" --head "$head" \
                 --slot-json "$slot_f" --families "$authors" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
-            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
+            got=$(CR_LEDGER="$common/cr-critic-scores.jsonl" "$node" "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" --carry "$carry" --carry-scope "$carry_scope" 2>/dev/null |
                 "$node" -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
                   const fam = (m) => (m && m.family) || "-";
                   process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
@@ -569,7 +548,7 @@ _crg_eval() {
     fi
     [ "$cr_row" -eq 1 ] && { cr_app_configured "$PWD" || armed=0; }
     if [ -n "${_CRG_PAIR_BRANCH:-}" ]; then
-        _crg_pair "$head"
+        _crg_pair "$head" "$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@carry" { print $2; exit }')"
         note="$_CRG_PAIR_NOTE"; hold="$_CRG_PAIR_HOLD"
     fi
     local fam_rows="$rows"
@@ -692,7 +671,7 @@ _crg_eval() {
                 fi ;;
             *)
                 if [ "$mode" = hard ]; then
-                    hold="${hold}HOLD: $slug (hard) is $disp at head $head of PR #$num — a hard reviewer must pass at the head; re-run it, or change its mode in critics.local.json (docs/configuration.md)."$'\n'
+                    hold="${hold}HOLD: $slug (hard) is $disp at head $head of PR #$num — a hard reviewer must pass at the head; re-run it, or change its mode in critics.local.json (the configuration page in docs)."$'\n'
                     [ "$state" = unavailable ] && _crg_alert "$slug" "$head" "$slug (hard) is $disp at head $head of PR #$num — it cannot review, so the PR holds until it can or its mode changes."
                 else
                     disp="relaxed(${detail:-$state})"

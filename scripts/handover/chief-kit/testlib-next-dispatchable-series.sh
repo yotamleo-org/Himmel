@@ -676,29 +676,29 @@ cat > "$WORK/pm3/mrgh" <<'EOF'
 #!/usr/bin/env bash
 # the merge-rows filter's gh seam: `pr view <n> --json state,headRefOid --jq ...`; PR 5022 answers MERGED, so only its not-merged row keeps it out
 case "$3" in
-    5020) echo "OPEN h20" ;;
-    5021) echo "MERGED h21" ;;
-    5022) echo "MERGED h22" ;;
+    5020) echo "OPEN 0000000000000000000000000000000000000020" ;;
+    5021) echo "MERGED 0000000000000000000000000000000000000021" ;;
+    5022) echo "MERGED 0000000000000000000000000000000000000022" ;;
     *) exit 1 ;;
 esac
 EOF
 chmod +x "$WORK/pm3/mrgh"
 M="$MPM"
-mk HIMMEL-91 "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR still open" "Edit scripts/lib/pm11.sh."
-mk HIMMEL-92 "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR merged on GitHub" "Edit scripts/lib/pm12.sh."
-mk HIMMEL-93 "To Do" Medium '[]' '[]' '[]' "pre-merge row retired by a not-merged row" "Edit scripts/lib/pm13.sh."
+mk "$KP-91" "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR still open" "Edit scripts/lib/pm11.sh."
+mk "$KP-92" "To Do" Medium '[]' '[]' '[]' "pre-merge row, PR merged on GitHub" "Edit scripts/lib/pm12.sh."
+mk "$KP-93" "To Do" Medium '[]' '[]' '[]' "pre-merge row retired by a not-merged row" "Edit scripts/lib/pm13.sh."
 M="$M_SAVE"
-cat > "$WORK/pm3/status-events.jsonl" <<'EOF'
-{"ts":"t","event":"merge","key":"HIMMEL-91","pr":"5020","head":"h20","contract":"yes","result":"pending","stage":"pre-merge"}
-{"ts":"t","event":"merge","key":"HIMMEL-92","pr":"5021","head":"h21","contract":"yes","result":"pending","stage":"pre-merge"}
-{"ts":"t","event":"merge","key":"HIMMEL-93","pr":"5022","head":"h22","contract":"yes","result":"pending","stage":"pre-merge"}
-{"ts":"t","event":"merge","key":"HIMMEL-93","pr":"5022","head":"h22","result":"not-merged","stage":"merge-failed"}
+cat > "$WORK/pm3/status-events.jsonl" <<EOF
+{"ts":"t","event":"merge","key":"$KP-91","pr":"5020","head":"0000000000000000000000000000000000000020","contract":"yes","result":"pending","stage":"pre-merge"}
+{"ts":"t","event":"merge","key":"$KP-92","pr":"5021","head":"0000000000000000000000000000000000000021","contract":"yes","result":"pending","stage":"pre-merge"}
+{"ts":"t","event":"merge","key":"$KP-93","pr":"5022","head":"0000000000000000000000000000000000000022","contract":"yes","result":"pending","stage":"pre-merge"}
+{"ts":"t","event":"merge","key":"$KP-93","pr":"5022","head":"0000000000000000000000000000000000000022","result":"not-merged","stage":"merge-failed"}
 EOF
 MERGE_ROWS_GH="$WORK/pm3/mrgh" NEXT_DISPATCH_MIRROR="$MPM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" require_ok pm3 bash "$SUT" --classify --top 50 --workers-dir "$WORK/pm3/workers" --workers-from "$WORK/fleet5.json" || exit 1
 pm3=$RESULT_OUT
-has "a pre-merge row whose PR is still open is not done-pending" "$pm3" "HIMMEL-91	"
-lacks "a pre-merge row whose PR GitHub reports MERGED is done-pending (a kill after the merge keeps the record)" "$pm3" "HIMMEL-92	"
-has "a pre-merge row retired by a not-merged row is not done-pending" "$pm3" "HIMMEL-93	"
+has "a pre-merge row whose PR is still open is not done-pending" "$pm3" "$KP-91${TAB}"
+lacks "a pre-merge row whose PR GitHub reports MERGED is done-pending (a kill after the merge keeps the record)" "$pm3" "$KP-92${TAB}"
+has "a pre-merge row retired by a not-merged row is not done-pending" "$pm3" "$KP-93${TAB}"
 
 PMG="$WORK/pm-git"; mkdir -p "$PMG"
 M="$MPM"
