@@ -3,6 +3,13 @@
 # pin. himmel-contributor-only (gated by .himmel-dev). Default verify: recompute the upstream-derived-subtree hash and compare to `vendored_tree_hash` in VENDORED.md (drift prints the offending paths + the pin-bump command); `--write` recomputes and records it (pin bump / first vendor). rc: 0 pass | 1 drift | 2 cannot-evaluate (fail-closed). Hash scope: every git-tracked file under the vendored dir except the himmel-owned VENDORED.md, VENDORED.manifest, .gitignore, config/**; bash 3.2-safe.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${1:-}" = "--staged" ]; then
+    shift
+    if _staged_names=$(git -c core.quotePath=false diff --cached --name-only --no-renames) \
+        && [ -n "$_staged_names" ] && ! grep -Eq '^"|^(\.himmel-dev$|scripts/guardrails/lib\.sh$|marketplace/plugins/claude-hud/|scripts/statusline/check-hud-drift\.sh$)' <<< "$_staged_names"; then
+        exit 0
+    fi
+fi
 
 HUD_REL="marketplace/plugins/claude-hud"
 OWNED_RE='^(VENDORED\.md$|VENDORED\.manifest$|\.gitignore$|config/)'

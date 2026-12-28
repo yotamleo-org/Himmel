@@ -352,6 +352,18 @@ test('a non-API child is stripped of the key and every lane selector', () => {
   assert.match(r.stdout, /^PATH=/m);
 });
 
+test('two shared name lists match their originals', () => {
+  const block = readFileSync(join(HERE, 'claude-api.sh'), 'utf8').split('exec env -u CLAUDE_CODE_OAUTH_TOKEN')[1].split('ANTHROPIC_BASE_URL=')[0];
+  const named = `-u CLAUDE_CODE_OAUTH_TOKEN ${block}`.match(/(?<=-u )(ANTHROPIC_\w+|CLAUDE_CODE_OAUTH_TOKEN)/g);
+  assert.ok(named.length >= 5, `the original list was not read: ${named}`);
+  const names = [...named, 'ANTHROPIC_ORG_A_KEY', 'ANTHROPIC_ORG_D_KEY'];
+  const env = { PATH: process.env.PATH, ANTHROPIC_BASE_URL: 'kept', ...Object.fromEntries(names.map((n) => [n, DUMMY])) };
+  const r = spawnSync('bash', [STRIP, '--', 'env'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(names.filter((n) => new RegExp(`^${n}=`, 'm').test(r.stdout)), []);
+  assert.match(r.stdout, /^ANTHROPIC_BASE_URL=kept$/m);
+});
+
 test('measure-credit reads the key from a file, refreshes the snapshot and prints only outcome and cost', () => {
   const f = fixture();
   const keyFile = join(f.dir, 'key.env');

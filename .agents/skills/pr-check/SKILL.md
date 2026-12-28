@@ -1,15 +1,15 @@
 ---
 name: pr-check
-description: Panel-only CR gate for Codex — run the critic panel, clear the review marker when clean. /pr-check.
+description: Panel-only CR gate for Codex and Antigravity — run the critic panel, clear the review marker when clean. /pr-check.
 ---
 
-# pr-check (Codex panel-only subset)
+# pr-check (Codex and Antigravity panel-only subset)
 
-This is the Codex subset of himmel's `/pr-check`: the cross-model **shell critic
+This is the Codex and Antigravity subset of himmel's `/pr-check`: the cross-model **shell critic
 panel** plus CR-marker handling. It does not dispatch the Claude
-`pr-review-toolkit` reviewer agents, and there is NO per-finding verdict /
-adjudication step. (Codex native `/review` integration is a
-follow-up.)
+`pr-review-toolkit` reviewer agents, and there is no separate adjudication
+pass: step 4 records a verdict for every finding. (Codex native `/review`
+integration is a follow-up.)
 
 ## Review floor
 
@@ -180,7 +180,7 @@ over-reports; the two Telegram config-restore files are the glob
 their exact names beside the `$mb` expansion, and the glob only over-reports):
 
     if mb=$(git merge-base HEAD origin/main 2>/dev/null); then
-        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/lanes/model-price.mjs' 'scripts/lanes/lib/model-prices.tsv' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/balance-machines.mjs' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh'
+        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/lanes/model-price.mjs' 'scripts/lanes/lib/model-prices.tsv' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/chief-kit/cr-disposition.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/balance-machines.mjs' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh'
         git diff --name-only "$mb"..HEAD -- "$@" || echo unknown
         git diff --name-only HEAD -- "$@" || echo unknown
         git ls-files --others -- "$@" || echo unknown
@@ -423,8 +423,8 @@ the bypass.
     panel_out=$(cat "$out_tmp")
     panel_avail_lines=$(grep '^panel-availability:' "$panel_tmp" || true)
     rm -f "$panel_tmp" "$out_tmp" "$rc_tmp"
-    # First stdout line is "captured diff base: <db> (<db_sha>)" — carry
-    # $db_sha forward as a literal into step 3.5. The rest is the panel's
+    # First stdout line is "captured diff base: <db> (<db_sha>)" — it is
+    # split off here and printed below. The rest is the panel's
     # merged findings block, if any -- UNTRUSTED critic-authored text, which
     # can itself contain a line that starts with "captured diff base:". The
     # `sed -n '1p'` below is load-bearing, not decorative: it hands awk ONLY
@@ -547,7 +547,7 @@ marker may be cleared only from evidence persisted by
    value YOU paste into the command text — it comes from a reviewer-supplied
    finding ID, so the shell PARSES it, and double quotes do not help: `$(…)`,
    backticks and `${…}` all still execute inside `"…"`. Only single quotes make
-   it inert, which is what step 3.5's untrusted-input posture requires.
+   it inert, which is what reviewer-authored text requires.
    `<branch>` is single-quoted for the same reason (a git ref may carry shell
    metacharacters); `<head>` (the 40-char SHA step 0 printed) and the fixed word
    sets `<crit|imp>` / `<ok|unavailable>` stay unquoted — they are constrained by
@@ -566,6 +566,9 @@ marker may be cleared only from evidence persisted by
    COUNT excludes `sug` (step 4); the disposition requirement does not. The
    Claude twin's step 4.5 loop already covers all three, and this is the loop
    that has to match it.
+
+   Verdict: `agreed` for a Critical or Important candidate (step 2);
+   `unaddressed` for a Suggestion you leave as it is.
 
    For each such finding, run and check. `--reason` is a FIXED LITERAL you
    write yourself, never reviewer text:
