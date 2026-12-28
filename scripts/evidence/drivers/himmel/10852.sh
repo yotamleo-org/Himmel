@@ -3,6 +3,7 @@
 # verify: data
 # not-shown: the real docs and scripts; the two docs and two scripts here are made up (https://github.com/yotamleo-org/Himmel)
 set -u
+unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "setup: $1" >&2; exit 2; }
