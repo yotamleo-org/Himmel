@@ -26,6 +26,14 @@ prev="" nights=0 day=""
 [ -r "$state" ] && read -r prev nights day < "$state"
 case "$prev" in ''|*[!0-9]*) prev="" nights=0 day="" ;; esac
 case "$nights" in ''|*[!0-9]*) nights=0 ;; esac
+a_clip_is_unreadable() {
+    grep -rqF --include='*.md' -e '__no_clip_holds_this__' "$vault/Clippings" 2>/dev/null
+    [ $? -gt 1 ]
+}
+if [ -n "$prev" ] && [ "$count" -lt "$prev" ] && a_clip_is_unreadable; then
+    echo "[enrich-queue] a clip could not be read, $count seen; still counted as $prev"
+    count=$prev
+fi
 if [ "$day" = "$today" ]; then
     echo "[enrich-queue] $count pending, already counted tonight"
     exit 0

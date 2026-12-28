@@ -179,8 +179,9 @@ def read_clip(path: Path):
     return (raw.replace("\r\n", "\n") if has_crlf else raw), has_crlf
 
 
-def write_clip(path: Path, text: str, has_crlf: bool):
-    """Write a clip, re-emitting CRLF when the original used it. ATOMIC:
+def write_clip(path: Path, text: str, has_crlf: bool, expect: str = None) -> bool:
+    """Write a clip, re-emitting CRLF when the original used it. With `expect`,
+    write only while the note still reads that way, else return False. ATOMIC:
     write to a temp file in the SAME directory, fsync,
     then os.replace() onto the destination - so a mid-write crash / disk-full /
     I/O error can never truncate the existing note (a bare write_text truncates
@@ -193,7 +194,11 @@ def write_clip(path: Path, text: str, has_crlf: bool):
             f.write(out)
             f.flush()
             os.fsync(f.fileno())
+        if expect is not None and read_clip(path)[0] != expect:
+            os.unlink(tmp)
+            return False
         os.replace(tmp, path)
+        return True
     except BaseException:
         try:
             os.unlink(tmp)
@@ -1477,7 +1482,9 @@ def _count_try(path: Path, error: str, network_up: bool):
         if _value(fm, "needs_thread").lower() != "true":
             new_fm_raw = mark_terminal(new_fm_raw, "media_unavailable")
     written = f"---\n{new_fm_raw}\n---\n{body}"
-    write_clip(path, written, has_crlf)
+    if not write_clip(path, written, has_crlf, expect=text):
+        print(f"x {path.name}: changed while the try was counted, not counted tonight", file=sys.stderr)
+        return
     disk = read_clip(path)[0]
     disk_fm, _, disk_body, disk_present = parse_frontmatter(disk)
     if not (disk_present and disk_body == body

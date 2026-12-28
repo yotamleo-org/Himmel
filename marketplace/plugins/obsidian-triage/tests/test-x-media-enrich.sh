@@ -1312,6 +1312,23 @@ xm.write_clip = write_then_edit
 xm._count_try(clip, "no_media_content", True)
 PY
 assert "a note edited while the try is counted keeps the edit" present "$(has '^typed by the user$' "$VE/clip.md")"
+printf -- '---\nmedia_last_error: no_media_content\nx_media_pending: true\n---\nbody\n' > "$VE/early.md"
+PYTHONUTF8=1 uv run --python 3.12 python - "$TOOL" "$VE/early.md" >"$tmp/early.out" 2>&1 <<'PY'
+import importlib.util, pathlib, sys
+tool, clip = sys.argv[1], pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(pathlib.Path(tool).parent))
+spec = importlib.util.spec_from_file_location("xm", tool)
+xm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(xm)
+real = xm.upsert_media_markers
+def edit_then_mark(fm_raw, markers):
+    clip.write_text(clip.read_text() + "typed by the user\n")
+    return real(fm_raw, markers)
+xm.upsert_media_markers = edit_then_mark
+xm._count_try(clip, "no_media_content", True)
+PY
+assert "a note edited before the try is written keeps the edit" present "$(has '^typed by the user$' "$VE/early.md")"
+assert "and no try is counted over it" absent "$(has '^media_tries:' "$VE/early.md")"
 
 echo "Test 24: X_MEDIA_BUDGET_S - no clip starts once the budget is spent"
 cat > "$tmp/bin/gallery-dl" <<'STUB'

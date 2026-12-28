@@ -176,6 +176,33 @@ try {
     const r = spawnSync(process.execPath, ["--import", pathToFileURL(clock).href, TOOL, "--vault", vault, "--budget-s", "1"], { env, encoding: "utf-8" });
     assert.match(r.stdout, /^summary: .* not-started=[1-3]$/m, r.stdout + r.stderr);
   });
+  test("a flag with a trailing comment is still swept", () => {
+    const q = queueRun("commented", {});
+    const clip = join(root, "commented", "Clippings", "a.md");
+    writeFileSync(clip, clipText("").replace("needs_thread: true\n", "needs_thread: true # clipped mid-thread\n"));
+    const r = q.sweep();
+    assert.match(r.stdout, /^summary: seen=1 /m, r.stdout + r.stderr);
+  });
+  test("the queue sweep counts reading the vault against its budget", () => {
+    const vault = join(root, "slow");
+    mkdirSync(join(vault, "Clippings"), { recursive: true });
+    for (const f of ["a", "b"]) writeFileSync(join(vault, "Clippings", `${f}.md`), clipText(""));
+    writeFileSync(join(vault, "thread.json"), JSON.stringify(alone));
+    const clock = join(vault, "clock.mjs");
+    writeFileSync(clock, `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+let t = 0;
+Date.now = () => t;
+const real = fs.readFileSync;
+fs.readFileSync = (p, ...rest) => { if (String(p).endsWith(".md")) t += 600; return real(p, ...rest); };
+syncBuiltinESMExports();
+`);
+    const env = { ...process.env, FXT_THREAD_FIXTURE: join(vault, "thread.json"), LUNA_STATE_DIR: join(vault, "state") };
+    delete env.FXT_FIXTURE;
+    delete env.FXT_THREAD_FIXTURE_DIR;
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(clock).href, TOOL, "--vault", vault, "--apply", "--needs-thread", "--budget-s", "1"], { env, encoding: "utf-8" });
+    assert.match(r.stdout, /^summary: seen=0 .* not-started=2$/m, r.stdout + r.stderr);
+  });
   console.log(`test-x-thread-backfill: ${pass} pass`);
 } finally {
   rmSync(root, { recursive: true, force: true });

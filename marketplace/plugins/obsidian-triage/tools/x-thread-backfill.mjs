@@ -134,14 +134,14 @@ function threadQueue(all) {
       continue;
     }
     if (!head) continue;
-    const field = (k) => (head[1].match(new RegExp(`^${k}:[ \\t]*"?([^"\\n]*?)"?[ \\t]*$`, "m")) || [])[1] || "";
+    const field = (k) => (head[1].match(new RegExp(`^${k}:[ \\t]*"?([^"\\n]*?)"?(?:[ \\t]+#.*)?[ \\t]*$`, "m")) || [])[1] || "";
     if (field("needs_thread") !== "true" || field("enrichment_state") === "degraded_terminal") continue;
     rows.push({ ...c, key: `${field("thread_checked_at")}\t${field("date_clipped") || "9999"}` });
   }
   return rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
-const queue = args.needsThread ? threadQueue(clips) : clips;
 const started = Date.now();
+const queue = args.needsThread ? threadQueue(clips) : clips;
 let terminal = 0;
 let notStarted = 0;
 for (const [index, { p: clip, rel }] of queue.entries()) {

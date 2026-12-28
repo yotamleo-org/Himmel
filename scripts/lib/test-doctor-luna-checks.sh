@@ -133,6 +133,15 @@ night 06
 pending two; night 07; night 08; night 09; night 10
 contains "7 a fall clears the alert, so a new standstill sends again" "$(sends)" "2"
 
+rm -rf "$W/night-dedupe" "$HIMMEL_STATE_DIR/enrich-queue-nights"
+pending one; pending two
+night 11; night 12
+sent=$(sends)
+chmod 000 "$night_vault/Clippings/two.md"
+night 13; night 14
+chmod 644 "$night_vault/Clippings/two.md"
+contains "7 a clip that cannot be read for a night is no fall" "$(sends)" "$((sent + 1))"
+
 epoch_vault="$W/epoch-vault"; mkdir -p "$epoch_vault/Clippings"
 epoch_clip() { printf -- '---\ntelegram_ts: %s\nneeds_thread: true\n---\nbody\n' "$1" > "$epoch_vault/Clippings/epoch.md"; }
 epoch_clip "$(hours 1)"
