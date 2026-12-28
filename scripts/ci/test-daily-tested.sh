@@ -21,6 +21,12 @@ refs() {
         [ ! -f "$root/$path" ] || printf '%s\n' "$path"
     done | LC_ALL=C sort -u
 }
+misses() {
+    local out rc=0
+    out=$(grep -vE -e "$1" "$2") || rc=$?
+    [ "$rc" -le 1 ] || return 1
+    printf '%s' "${out//$'\n'/ }"
+}
 refs scripts/handover/chief-kit/chief-wait.sh > "$W/chief"
 refs scripts/handover/chief-kit/tick.sh >> "$W/chief"
 refs scripts/remote-setup/remote-setup.sh > "$W/remote"
@@ -36,14 +42,18 @@ while IFS= read -r suite; do
         scripts/handover/chief-kit/*) calls=$W/chief ;;
         *) fail "name the program of $suite in this lint"; continue ;;
     esac
-    missed=$(grep -vE -e "$ere" "$calls" | tr '\n' ' ')
-    if [ -z "$missed" ]; then pass "$suite: its row matches every file its program calls"; else fail "$suite: its row misses $missed"; fi
+    if ! missed=$(misses "$ere" "$calls"); then fail "$suite: grep refuses its expression"
+    elif [ -z "$missed" ]; then pass "$suite: its row matches every file its program calls"
+    else fail "$suite: its row misses $missed"; fi
 done < "$W/daily"
+if misses '(' "$W/chief" > /dev/null 2>&1; then fail "a refused expression reads as a full match"; else pass "a refused expression fails the lint"; fi
+twice=$(awk -F '\t' '!/^#/ && $2 != "" {print $1}' "$table" | LC_ALL=C sort | uniq -d)
+if [ -z "$twice" ]; then pass "no daily suite has two rows"; else fail "two rows for $twice"; fi
 
 # shellcheck source=../lib/tests-github.sh
 . "$root/scripts/lib/tests-github.sh" || exit 1
 repo=$W/repo
-git init -q -b main "$repo" && mkdir -p "$repo/scripts/"{ci,t,prog,other} "$W/scratch" || exit 1
+git init -q -b main "$repo" && mkdir -p "$repo/scripts/"{ci,t,prog,other} "$repo/.github/workflows" "$W/scratch" || exit 1
 put() { printf '%s\n' "$2" >> "$repo/$1"; }
 save() { git -C "$repo" add -A && git -C "$repo" -c user.name=t -c user.email=t@localhost commit -qm "$1"; }
 put scripts/ci/suite-tiers.tsv $'scripts/t/test-d.sh\tdaily\tfixture'
@@ -69,6 +79,8 @@ is "a change of the suite does not" '' put scripts/t/test-d.sh x
 is "a program file moved away does not" '' git -C "$repo" mv scripts/prog/p scripts/other/p
 is "a change of the tier file leaves nothing" '' put scripts/ci/suite-tiers.tsv '#'
 is "a change of the table leaves nothing" '' put scripts/ci/daily-tested.tsv '#'
+is "a change of a workflow leaves nothing" '' put .github/workflows/w.yml x
+is "a change of the daily runner leaves nothing" '' put scripts/ci/timing-daily.sh x
 printf 'scripts/t/test-d.sh\t(\n' > "$repo/scripts/ci/daily-tested.tsv" && save broken || exit 1
 is "an expression grep refuses leaves nothing" '' put scripts/other/o x
 git -C "$repo" rm -q scripts/ci/daily-tested.tsv && save no-table || exit 1

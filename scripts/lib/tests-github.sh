@@ -75,7 +75,7 @@ tests_github_daily() {
     git show "$base:scripts/ci/daily-tested.tsv" > "$dir/tested" 2> /dev/null || return 0
     git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/daily-changed" || return 1
     rc=0
-    grep -zqxE 'scripts/ci/(suite-tiers|daily-tested)\.tsv' "$dir/daily-changed" || rc=$?
+    grep -zqE '^\.github/|^scripts/ci/((suite-tiers|daily-tested)\.tsv|timing-daily\.sh|run-shell-tests\.sh)$' "$dir/daily-changed" || rc=$?
     case "$rc" in 1) ;; 0) return 0 ;; *) return 1 ;; esac
     awk -F '\t' '$2 == "daily" {print $1}' "$dir/tiers" > "$dir/daily-tier" || return 1
     awk -F '\t' 'FILENAME==ARGV[1] {daily[$0]; next} $1 in daily && $2 != "" {print $1 "\t" $2}' "$dir/daily-tier" "$dir/tested" > "$dir/daily-rows" || return 1

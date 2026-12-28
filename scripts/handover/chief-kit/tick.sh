@@ -637,9 +637,9 @@ watch opens one while a budget row is over its limit). Absent at 0; unknown = th
 non-count. It costs one more GraphQL-bucket gh call per tick (through the read router, bounded like cired=).
 --verbose prints budget-watch issues: <n|unknown> always. Advisory: not in chief-wait's wake key.
 
-daily=red:#<n> is the open ci-red issue of the daily run (wf:timing-daily): the tier-daily suites run
-nowhere else, so it is in chief-wait's wake key. Absent when there is none; ? = the read failed, which
-keeps the last value. Read only when cired= is not 0.
+daily=red:#<n> is the open ci-red issue of the daily run (wf:timing-daily): a change that touches neither a
+tier-daily suite nor its program leaves that suite to this run, so it is in chief-wait's wake key. Absent when
+there is none; ? = the read failed, which keeps the last value. Read only when cired= is not 0.
 
 ciguard=ok|OVER:<metric>[,<metric>]|unknown is the last ci-guardrail.sh read
 (TICK_CIGUARD_PROBE seam), shown always, from a cache a detached refresh fills,
