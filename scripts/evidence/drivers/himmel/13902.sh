@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: jira move copies every comment of a source with more than one page of them, and a move that cannot read them all is refused before anything is written (https://github.com/yotamleo-org/Himmel/)
+# evidence: jira move copies every comment of a source with more than one page of them, and a move that cannot read them all is refused before anything is written (https://developer.atlassian.com/cloud/jira/platform/rest/v3/)
 # verify: fix
 # mutate: scripts/jira/src/commands/move.ts::throw new Error(`read ${totalComments} of
 # tools: bun
-# not-shown: a real Jira and its real page size, the stand-in serves 100 per page; the built dist and the commander argument parsing (https://vitest.dev/guide/)
+# not-shown: a real Jira and its real page size, the stand-in serves 100 per page; the built dist and the commander argument parsing, a stand-in takes the package's place (https://vitest.dev/guide/)
 set -uo pipefail
 
 command -v bun >/dev/null 2>&1 || { echo "setup: no bun"; exit 2; }
@@ -14,6 +14,10 @@ mkdir -p "$w/home" "$w/conf" || { echo "setup: fixture folders"; exit 2; }
 printf 'JIRA_TEST_PROJECT=DST\n' > "$w/conf/himmel.conf"
 
 cat > "$w/run.ts" <<'TS'
+const host = "127.0.0.1:9";
+Object.assign(process.env, { JIRA_BASE_URL: `http://${host}`, JIRA_ALLOW_HOST: host, JIRA_EMAIL: "u", JIRA_API_TOKEN: "t", JIRA_PROJECT_KEY: "SRC" });
+const commander = { InvalidArgumentError: class extends Error {}, Command: class {} };
+Bun.plugin({ name: "stand-in", setup: (build) => { build.module("commander", () => ({ exports: commander, loader: "object" })); } });
 const { registerMove } = await import(process.cwd() + "/scripts/jira/src/commands/move.ts");
 const total = 150, readable = Number(process.env.STUB_READABLE);
 let copied = 0, writes = 0, closed = false;
@@ -35,26 +39,26 @@ globalThis.fetch = (async (u: any, init: any = {}) => {
   if (m === "POST") return json({ id: "9" }, 201);
   return json({ issues: [], values: [], comments: [], transitions: [], fields: {} });
 }) as typeof fetch;
-process.on("exit", (code) => console.log(`RESULT exit=${code} copied=${copied} writes=${writes}`));
+process.on("exit", (code) => console.log(`RESULT copied=${copied} writes=${writes} exit=${code}`));
 let action: any;
 const program: any = new Proxy({}, { get: (_, name) => (...a: unknown[]) => { if (name === "action") action = a[0]; return program; } });
 registerMove(program);
 await action("SRC-1", { toProject: "DST", type: "Epic", labels: "standalone", targetStatus: "Done", dryRun: false });
 TS
 
+export HIMMEL_SECRETS_KEYRING=off
+
 run() {
-    env HOME="$w/home" HIMMEL_CONFIG_DIR="$w/conf" HIMMEL_SECRETS_KEYRING=off STUB_READABLE="$1" \
-        JIRA_BASE_URL=http://127.0.0.1:9 JIRA_ALLOW_HOST=127.0.0.1:9 JIRA_EMAIL=a@example.invalid \
-        JIRA_API_TOKEN=made-up JIRA_PROJECT_KEY=SRC bun "$w/run.ts" 2>&1
+    env HOME="$w/home" HIMMEL_CONFIG_DIR="$w/conf" STUB_READABLE="$1" bun --no-install "$w/run.ts" 2>&1
 }
 
 echo "1. a source with 150 comments, all readable"
 all="$(run 150)"
-printf '%s\n' "$all" | grep -E '^(Copied|RESULT|jira move)'
+printf '%s\n' "$all" | grep -E '^RESULT copied=[0-9]+ writes=[0-9]+ exit=[0-9]+$'
 echo "2. a source that reports 150 comments and hands over 100"
 short="$(run 100)"
-printf '%s\n' "$short" | grep -E '^(Copied|RESULT|jira move)'
+printf '%s\n' "$short" | grep -E '^RESULT copied=[0-9]+ writes=[0-9]+ exit=[0-9]+$'
 
-case "$all" in *"RESULT exit=0 copied=150 "*) ;; *) printf '%s\n' "$all" | tail -6; echo "EVIDENCE-CLAIM fails: not every comment was copied"; exit 1 ;; esac
-case "$short" in *"RESULT exit=2 copied=0 writes=0"*) ;; *) echo "EVIDENCE-CLAIM fails: a move with unread comments was not refused before writing"; exit 1 ;; esac
+case "$all"$'\n' in *"RESULT copied=150 writes="*" exit=0"$'\n'*) ;; *) echo "EVIDENCE-CLAIM fails: not every comment was copied"; exit 1 ;; esac
+case "$short"$'\n' in *"RESULT copied=0 writes=0 exit=2"$'\n'*) ;; *) echo "EVIDENCE-CLAIM fails: a move with unread comments was not refused before writing"; exit 1 ;; esac
 echo "EVIDENCE-CLAIM holds"
