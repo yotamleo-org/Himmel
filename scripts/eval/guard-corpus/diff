@@ -322,6 +322,10 @@ def _add_worktree(primary, sand):
     return wt
 
 
+def _inside_checkout(subdir):
+    return isinstance(subdir, str) and not os.path.isabs(subdir) and ".." not in subdir.split("/")
+
+
 def _subst(value, mapping):
     """Replace every placeholder in every string of a JSON value."""
     if isinstance(value, str):
@@ -651,6 +655,8 @@ def main(argv):
                 problem = "tool_input is not an object"
             elif tool == "Bash" and not isinstance(tin.get("command"), str):
                 problem = "missing string tool_input.command"
+            elif not _inside_checkout(row.get("subdir", "")):
+                problem = "subdir must be a relative path inside the checkout"
             elif row.get("cwd", "primary") not in ROW_CWDS:
                 problem = "cwd must be one of %s" % ", ".join(ROW_CWDS)
             elif any(k in row and not isinstance(row[k], str)
@@ -709,6 +715,9 @@ def main(argv):
                     cwd = _add_worktree(prim, sand)
                     mapping[WT_PLACEHOLDER] = cwd
                 tin = _subst(row["tool_input"], mapping)
+                if row.get("subdir"):
+                    cwd = os.path.join(cwd, row["subdir"])
+                    os.makedirs(cwd, exist_ok=True)
                 ctx = {k: row[k] for k in CONTEXT_KEYS if k in row}
                 rc, out, wall, err = run_one_hook(
                     hook, row.get("tool_name", "Bash"), tin, cwd, prim, home,

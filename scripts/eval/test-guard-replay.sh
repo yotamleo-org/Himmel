@@ -45,7 +45,7 @@ build() { node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/h
 
 SAID="$(build --out "$OUT" 2>&1)"; RC=$?
 check "build exits 0" '[ "$RC" -eq 0 ]'
-check "a row with a key or a flag password is not copied" '! grep -rqE "sk-ant-|madeuppass" "$OUT"'
+check "a row with a key or a flag password is not copied" 'grep -rqE "sk-ant-|madeuppass" "$OUT"; [ $? -eq 1 ]'
 check "the left-out rows are counted" 'grep -q "refused calls 4: without transcript 1, left out for secrets 2" <<<"$SAID" && grep -q "allowed sample 1: left out for secrets 1" <<<"$SAID"'
 check "the refused call is in its guard file with the checkout as a token" '[ "$(wc -l <"$OUT/word-guard.sh.jsonl")" -eq 1 ] && grep -q "forbidden-word @PRIMARY@/a" "$OUT/word-guard.sh.jsonl"'
 check "a call from a removed worktree replays in a worktree" 'grep -q "\"cwd\":\"worktree\"" "$OUT/allowed.jsonl"'
@@ -85,6 +85,7 @@ calls.push(["Bash", { command: "echo " + W + " " + REPO + "/.claude/worktrees/go
 calls.push(["Write", { file_path: REPO + "/made-up.txt", content: W + "\n" }, REPO]);
 calls.push(["Edit", { file_path: REPO + "/made-up.txt", old_string: "a", new_string: W }, REPO]);
 calls.push(["Read", { file_path: REPO + "/" + W }, REPO]);
+calls.push(["Bash", { command: "cat ./" + W }, REPO + "/scripts/hooks"]);
 fs.writeFileSync(LOG, calls.map((c, i) => JSON.stringify({ ts: "2026-12-20T10:00:00.000Z", v: 1, origin: "production", event: "PreToolUse", session: "s3", callId: "s" + i,
   members: [{ member: "word-guard.sh", outcome: "deny" }] })).join("\n") + "\n");
 fs.writeFileSync(CLAUDE + "/projects/p/s3.jsonl", calls.map(([name, input, cwd], i) =>
@@ -92,10 +93,11 @@ fs.writeFileSync(CLAUDE + "/projects/p/s3.jsonl", calls.map(([name, input, cwd],
 '
 SHAPED="$TMP/shaped"
 node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/shape-runs.jsonl" --now 2026-12-21T00:00:00Z --out "$SHAPED" >/dev/null 2>&1; RC=$?
-check "a row of every shape is copied" '[ "$RC" -eq 0 ] && [ "$(wc -l <"$SHAPED/word-guard.sh.jsonl")" -eq 16 ]'
+check "a row of every shape is copied" '[ "$RC" -eq 0 ] && [ "$(wc -l <"$SHAPED/word-guard.sh.jsonl")" -eq 17 ]'
+check "a call from a subdirectory keeps it" 'grep -q "\"subdir\":\"scripts/hooks\"" "$SHAPED/word-guard.sh.jsonl"'
 SAID="$(node "$TOOL" shapes --repo "$REPO" --out "$SHAPED" 2>&1)"; RC=$?
 MISSING=""
-for shape in multi-line heredoc pipe chain redirect variable substitution loop cd-first glob quoted env-prefix inline-code git over-2000-chars names-primary names-worktree tool:Write tool:Edit tool:Read cwd:worktree; do
+for shape in multi-line heredoc pipe chain redirect variable substitution loop cd-first glob quoted env-prefix inline-code git over-2000-chars names-primary names-worktree tool:Write tool:Edit tool:Read cwd:worktree cwd:subdirectory; do
     grep -qE "^  $shape"$'\t' <<<"$SAID" || MISSING="$MISSING $shape"
 done
 check "the shape counts name every class" '[ "$RC" -eq 0 ] && [ -z "$MISSING" ]'
@@ -107,6 +109,19 @@ ln -s "$REPO" "$TMP/link"
 build --out "$TMP/link/corpus" >/dev/null 2>&1; RC=$?
 check "a link into a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corpus" ]'
 
+mkdir -p "$TMP/other" && git -C "$TMP/other" init -q
+build --out "$TMP/other/corpus" >/dev/null 2>&1; RC=$?
+check "a corpus inside another checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$TMP/other/corpus" ]'
+echo untouched >"$TMP/victim"
+ln -sf "$TMP/victim" "$OUT/allowed.jsonl"
+build --out "$OUT" >/dev/null 2>&1; RC=$?
+check "a link among the corpus files is replaced, not followed" '[ "$RC" -eq 0 ] && [ "$(cat "$TMP/victim")" = untouched ] && [ ! -L "$OUT/allowed.jsonl" ]'
+mkdir "$TMP/bin"
+printf '%s\n' '#!/bin/sh' 'cat >/dev/null' 'echo "[]"' 'exit 7' >"$TMP/bin/gitleaks"
+chmod +x "$TMP/bin/gitleaks"
+PATH="$TMP/bin:$PATH" build --out "$TMP/empty-report" >/dev/null 2>&1; RC=$?
+check "a scanner that reports a find but names none stops the build" '[ "$RC" -eq 2 ] && [ ! -e "$TMP/empty-report" ]'
+
 SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main 2>&1)"; RC=$?
 check "no changed guard replays nothing" '[ "$RC" -eq 0 ] && grep -q "no guard changed" <<<"$SAID"'
 
@@ -117,9 +132,12 @@ if command -v bwrap >/dev/null 2>&1 || command -v sandbox-exec >/dev/null 2>&1; 
     SAID="$(node "$TOOL" run --repo "$REPO" --out "$OUT" --base main 2>&1)"; RC=$?
     check "a loosened guard is reported" '[ "$RC" -eq 1 ] && grep -q "REGRESSION idx=0 family=refused" <<<"$SAID"'
     check "the replay prints no command" '! grep -qE "forbidden-word |made-up-dir" <<<"$SAID"'
-    check "the lot files are removed" '[ ! -e "$OUT/lots" ]'
+    check "the lot files are removed" '[ -z "$(find "$OUT" -name "lots*")" ]'
+    mkdir "$OUT/lots" && echo keep >"$OUT/lots/mine"
+    node "$TOOL" run --repo "$REPO" --out "$OUT" --base main >/dev/null 2>&1
+    check "a folder that was there before survives a replay" '[ -f "$OUT/lots/mine" ]'
     SAID="$(node "$TOOL" run --repo "$REPO" --out "$SHAPED" --base main 2>&1)"; RC=$?
-    check "every shape is replayed and reported as loosened" '[ "$RC" -eq 1 ] && [ "$(grep -c "REGRESSION idx=" <<<"$SAID")" -eq 16 ]'
+    check "every shape is replayed and reported as loosened" '[ "$RC" -eq 1 ] && [ "$(grep -c "REGRESSION idx=" <<<"$SAID")" -eq 17 ]'
 else
     echo "SKIP replay rows: no sandbox on this host"
 fi

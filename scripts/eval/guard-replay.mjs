@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, setPriority } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +60,7 @@ const callHash = (id) => createHash('sha256').update(id).digest('hex');
 const byHash = (a, b) => (a[1].hash < b[1].hash ? -1 : 1);
 
 function readCalls(files, { firstDay, lastDay, allowedCap }) {
-  const denied = new Map(), allowed = new Map();
+  const denied = new Map(), allowed = new Map(), blocked = new Set();
   let readable = 0;
   const prune = (cap) => {
     const keep = [...allowed].sort(byHash).slice(0, cap);
@@ -72,20 +72,23 @@ function readCalls(files, { firstDay, lastDay, allowedCap }) {
     if (!day || day < firstDay || day > lastDay) return;
     let row; try { row = JSON.parse(line); } catch { return; }
     if (row.origin !== 'production' || row.event !== 'PreToolUse' || typeof row.callId !== 'string' || typeof row.session !== 'string' || !Array.isArray(row.members)) return;
-    const members = row.members.filter((m) => m?.outcome === 'deny' && GUARD.test(m.member ?? '')).map((m) => m.member);
+    const denials = row.members.filter((m) => m?.outcome === 'deny');
+    const members = denials.filter((m) => GUARD.test(m.member ?? '')).map((m) => m.member);
     if (members.length) {
       const call = denied.get(row.callId) ?? { session: row.session, members: new Set() };
       for (const m of members) call.members.add(m);
       denied.set(row.callId, call);
       return;
     }
+    if (denials.length) { blocked.add(row.callId); return; }
+    if (!row.members.some((m) => m?.outcome === 'allow')) return;
     allowed.set(row.callId, { session: row.session, hash: callHash(row.callId) });
     if (allowed.size > allowedCap * 16) prune(allowedCap * 8);
   };
   for (const file of files) {
     try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
   }
-  for (const id of denied.keys()) allowed.delete(id);
+  for (const id of [...denied.keys(), ...blocked]) allowed.delete(id);
   prune(allowedCap * 2);
   return { denied, allowed, readable };
 }
@@ -144,7 +147,7 @@ export function gitleaksIds(calls) {
   if (scan.error?.code === 'ENOENT') return null;
   if (scan.status !== 0 && scan.status !== 7) throw new Error(`gitleaks failed (exit ${scan.status}); no corpus written`);
   const values = [...new Set(JSON.parse(scan.stdout || '[]').map((f) => f.Secret))];
-  if (scan.status === 7 && !values.every(Boolean)) throw new Error('gitleaks named no value; no corpus written');
+  if (scan.status === 7 && !(values.length && values.every(Boolean))) throw new Error('gitleaks named no value; no corpus written');
   return new Set([...calls].filter(([, call]) => stringsOf(call.input).some((s) => values.some((v) => s.includes(v)))).map(([id]) => id));
 }
 
@@ -164,10 +167,18 @@ export function toRow(call, roots, home, expect) {
     ?? removed.map((re) => re.exec(call.cwd)?.[0]).find(Boolean);
   const swap = (text, root, token) => text.replace(new RegExp(`${escapeRe(root)}(?![A-Za-z0-9_.-])`, 'g'), token);
   const input = mapStrings(call.input, (s) => swap(worktree ? swap(s, worktree, '@WORKTREE@') : s, primary, '@PRIMARY@'));
-  return { tool_name: call.tool, tool_input: input, cwd: worktree ? 'worktree' : 'primary', expect, family: expect === 'deny' ? 'refused' : 'allowed', transform: 'real' };
+  const root = worktree ?? primary;
+  const subdir = inside(call.cwd, root) ? call.cwd.slice(root.length + 1) : '';
+  return { tool_name: call.tool, tool_input: input, cwd: worktree ? 'worktree' : 'primary', ...(subdir && { subdir }), expect, family: expect === 'deny' ? 'refused' : 'allowed', transform: 'real' };
 }
 
-const writePrivate = (path, text) => { writeFileSync(path, text, { mode: 0o600 }); chmodSync(path, 0o600); };
+function writePrivate(path, text) {
+  const fresh = `${path}.${process.pid}.tmp`;
+  rmSync(fresh, { force: true });
+  writeFileSync(fresh, text, { mode: 0o600, flag: 'wx' });
+  chmodSync(fresh, 0o600);
+  renameSync(fresh, path);
+}
 const jsonl = (rows) => rows.map((r) => `${JSON.stringify(r)}\n`).join('');
 const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch (e) { if (e?.code === 'ENOENT') return null; throw e; } };
 
@@ -176,7 +187,10 @@ function places(opt, env) {
   const repo = opt.repo ?? env.HIMMEL_REPO ?? process.cwd();
   const roots = repoRoots(repo);
   const out = realTarget(opt.out ?? join(home, '.himmel', 'state', 'guard-replay'));
-  if (roots.some((r) => inside(out, r))) throw new Usage('--out is inside a checkout; the corpus holds real commands and never enters a repository');
+  let existing = out;
+  while (!existsSync(existing)) existing = dirname(existing);
+  const tracked = spawnSync('git', ['-C', existing, 'rev-parse', '--git-dir'], { stdio: 'ignore' }).status === 0;
+  if (tracked || roots.some((r) => inside(out, r))) throw new Usage('--out is inside a checkout; the corpus holds real commands and never enters a repository');
   return { home, repo, roots, out };
 }
 
@@ -198,7 +212,7 @@ function build(opt, env) {
 
   const guards = new Map(), clean = [], seen = new Set();
   const add = (list, key, row) => {
-    const mark = `${key}\0${row.cwd}\0${row.tool_name}\0${JSON.stringify(row.tool_input)}`;
+    const mark = `${key}\0${row.cwd}\0${row.subdir ?? ''}\0${row.tool_name}\0${JSON.stringify(row.tool_input)}`;
     if (!seen.has(mark)) { seen.add(mark); list.push(row); }
   };
   for (const [id, call] of denied) {
@@ -217,7 +231,7 @@ function build(opt, env) {
   mkdirSync(out, { recursive: true, mode: 0o700 });
   chmodSync(out, 0o700);
   const summaryPath = join(out, 'summary.json');
-  for (const name of Object.keys(readJson(summaryPath)?.guards ?? {})) if (GUARD.test(name)) rmSync(join(out, `${name}.jsonl`), { force: true });
+  const earlier = Object.keys(readJson(summaryPath)?.guards ?? {});
   for (const [name, rows] of guards) writePrivate(join(out, `${name}.jsonl`), jsonl(rows));
   writePrivate(join(out, 'allowed.jsonl'), jsonl(clean));
   const count = (map, test) => [...map.keys()].filter(test).length;
@@ -232,6 +246,7 @@ function build(opt, env) {
     guards: Object.fromEntries([...guards].map(([name, rows]) => [name, rows.length]).sort((a, b) => b[1] - a[1])),
   };
   writePrivate(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
+  for (const name of earlier) if (GUARD.test(name) && !guards.has(name)) rmSync(join(out, `${name}.jsonl`), { force: true });
   console.log(`guard-replay corpus ${window.firstDay} to ${window.lastDay} in ${out}`);
   console.log(`refused calls ${summary.refused_calls}: without transcript ${summary.refused_without_transcript}, left out for secrets ${summary.refused_left_out_secret}`);
   console.log(`allowed sample ${summary.allowed_sample}: left out for secrets ${summary.allowed_left_out_secret}`);
@@ -239,6 +254,14 @@ function build(opt, env) {
   for (const [name, n] of Object.entries(summary.guards)) console.log(`  ${name}\t${n}`);
   return 0;
 }
+
+const VERDICT_LINES = [
+  /^guard-corpus diff: \d+ rows$/,
+  /^ {2}(?:base-deny\/head-allow \(REGRESSION\)|newly-denied|rc not in \{0,2\}|TIMEOUT RISK \(>= [\d.]+s\)): \d+$/,
+  /^ {2}(?:deny|allow)-expected rows: \d+ \([a-z :;\d]+\)$/,
+  /^ {4}(?:REGRESSION|NEWLY-DENIED|DENY-MISSED|OVER-DENY|TIMEOUT-RISK|ODD-RC) idx=\d+(?: (?:family|transform|base|head|rb|rh|tb|th)=[A-Za-z0-9.]+)*/,
+  /^VACUOUS: \d+ deny-expected row\(s\)/,
+];
 
 const readRows = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []);
 
@@ -267,7 +290,7 @@ export function shapesOf(row) {
   const bash = row.tool_name === 'Bash';
   const text = bash ? String(row.tool_input.command ?? '') : stringsOf(row.tool_input).join('\n');
   const names = bash ? Object.keys(SHAPES) : ['multi-line', 'over-2000-chars', 'names-primary', 'names-worktree'];
-  return [`tool:${TOOLS.includes(row.tool_name) ? row.tool_name : 'other'}`, `cwd:${row.cwd === 'worktree' ? 'worktree' : 'primary'}`, ...names.filter((n) => SHAPES[n].test(text))];
+  return [`tool:${TOOLS.includes(row.tool_name) ? row.tool_name : 'other'}`, `cwd:${row.cwd === 'worktree' ? 'worktree' : 'primary'}`, ...(row.subdir ? ['cwd:subdirectory'] : []), ...names.filter((n) => SHAPES[n].test(text))];
 }
 
 function shapes(opt, env) {
@@ -300,8 +323,7 @@ function run(opt, env) {
   if (!guards.every(isGuard)) throw new Usage('--guard takes a hook file name such as block-git-stash.sh');
   if (!guards.length) { console.log('no guard changed; nothing to replay'); return 0; }
 
-  const lots = join(out, 'lots');
-  mkdirSync(lots, { recursive: true, mode: 0o700 });
+  const lots = mkdtempSync(join(out, 'lots-'));
   try { setPriority(19); } catch { console.log('could not lower the priority'); }
   const codes = new Set();
   for (const name of guards) {
@@ -318,7 +340,10 @@ function run(opt, env) {
     console.log(`== ${name}: ${rows.length} rows`);
     const r = spawnSync('python3', [DIFF, '--base', `sha:${base}:${path}`, '--head', `sha:${head}:${path}`, '--corpus', lot, '--repo', repo, '--jobs', String(opt.jobs ?? 2), '--timeout-run', '60'],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    process.stdout.write((r.stdout ?? '').replace(/ (?:base|head)-stderr=.*$/gm, ''));
+    for (const line of (r.stdout ?? '').split('\n')) {
+      const verdict = VERDICT_LINES.map((re) => re.exec(line)?.[0]).find(Boolean);
+      if (verdict) console.log(verdict);
+    }
     for (const line of (r.stderr ?? '').split('\n')) if (/^guard-corpus diff: (?:setup|run) error|^guard-corpus diff: cannot/.test(line)) console.log(line);
     console.log(`${name}: exit ${r.status}`);
     codes.add(r.status);
