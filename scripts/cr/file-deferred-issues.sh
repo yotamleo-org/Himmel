@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# file-deferred-issues — check that low-severity CR text findings are in the CR ledger.
-#
+# Accepts panel Suggestions and path[:line] findings tagged NIT, LOW, SUGGESTION, IMPROVEMENT or DEFERRED.
+# The default requires a final ledger verdict for each finding. --import records missing findings.
 # Exit codes:
 #     0 — completed
 #     1 — usage / input error

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/cr/outside-security-audit.sh --pr <n> --head <40-hex sha> [--target <dir>]
-# Exit: 0 a row was written, whatever its verdict; prints `outside-audit: <verdict> <report>`.
-#       2 a usage error, a non-anchor copy, or the PR is not OPEN, not outside, or not at <head> (the fetch included).
+# Only the primary checkout runs the audit. It reads the PR diff and blobs without checking out or running the PR tree.
+# Exit: 0 a row was written (`outside-audit: <verdict> <report>`), 2 invalid arguments, wrong checkout or ineligible PR or head.
 #       6 stage 1 is incomplete at <head> (a CodeRabbit failure or error, CI, or a lint-surface path;
 #         a running, rate-limited, skipped, absent, paged or unreadable CodeRabbit is a note, as in ready-check 16h).
 #       7 no verdict: the size cap, an empty diff, a critic exit other than 0 or 4, no registry row,

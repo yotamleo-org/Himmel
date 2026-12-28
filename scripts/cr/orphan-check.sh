@@ -3,7 +3,7 @@
 #   bash scripts/cr/orphan-check.sh [--branch <branch>]
 #   --branch defaults to `git branch --show-current`.
 #
-# Output:
+# Missing prior input gives a count of zero. Without aggregate verdicts, every prior candidate counts.
 #   stdout -- exactly one line: `orphan-check: <N> unaddressed phase-A candidate(s)`
 #   stderr -- one line per orphan id (operator diagnostic).
 #

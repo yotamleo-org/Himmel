@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Usage:
-#   handover-bridge.sh --head <sha> --branch <branch> \
-#       [--notes <path>] [--bugs <path>] [--date <YYYY-MM-DD>] [--pr <n>]
+# Usage: handover-bridge.sh --head <sha> --branch <branch> [--notes <path>] [--bugs <path>] [--date <YYYY-MM-DD>] [--pr <n>]
+# Supply --notes, --bugs or both. Invalid arguments exit 2.
+# After parsing, bridge failures are reported on stderr and the command exits 0.
 set -uo pipefail
 
 head="" branch="" notes="" bugs="" date_="" pr=""

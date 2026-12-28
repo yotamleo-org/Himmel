@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-#   critic_loud_alert <class> <kind> <message...>
+# critic_loud_alert <class> <kind> <message...>
+# A CR_CRITIC_ALERT_CMD sender receives the argument notification and the variables
+# TG_REPO_NAME, TG_NOTIFICATION_TYPE, TG_KIND and TG_MESSAGE.
 
 _cra_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
