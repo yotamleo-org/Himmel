@@ -247,6 +247,10 @@ check "a changed finding that was never sent is sent, not logged as gone" '[ "$r
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; run
 : >"$TMP/stalls"; run; rc=$?
 check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 2 ] && [ "$(lost)" = 0 ]'
+reset; printf 'STALL 7 idle - head=abc\n' >"$TMP/stalls"; run
+printf 'STALL 7 idle - head=def\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
+: >"$TMP/stalls"; run
+check "a change that could not be sent still ends with an over message, without the advice" '[ "$(sent)" = 2 ] && [ "$(last)" = "This is over, the check no longer finds it: Pull request 7 is stuck: nothing has happened on it for hours." ]'
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
 STUB_STALL_RC=1 STUB_ALERT_RC=1 run; rc=$?
 check "a failed reading leaves no such line" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'

@@ -32,7 +32,11 @@ finding() {
     local id sig count=0 sent=0 first sticky="${5:-0}" row
     id="$(key_part "$1")"; sig="$(key_part "$2")"; first="$(date +%s)"
     row="$(awk -F'\t' -v id="$id" -v sig="$sig" '$1 == id && $2 == sig' "$OLD")" || { BAD=1; return 1; }
-    [ -z "$row" ] || IFS="$TAB" read -r _ _ count sent first _ _ _ <<<"$row" || { BAD=1; return 1; }
+    if [ -n "$row" ]; then
+        IFS="$TAB" read -r _ _ count sent first _ _ _ <<<"$row" || { BAD=1; return 1; }
+    elif [ -n "$(awk -F'\t' -v id="$id" '$1 == id && $4 > 0' "$OLD")" ]; then
+        sent=3
+    fi
     count=$((count + 1))
     [ "$sent" != 2 ] || sent=1
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$3" "$(clean "$4")" >>"$NEW" || { BAD=1; return 1; }
@@ -76,7 +80,7 @@ deliver() {
 }
 
 run_check() {
-    local name="$1" what="$2" reader="$3" fails=0 sends=0 id sig count sent first sticky need text
+    local name="$1" what="$2" reader="$3" fails=0 sends=0 id sig count sent first sticky need text over
     OLD="$STATE_DIR/$name.tsv"; NEW="$STATE_DIR/$name.tsv.new"; WORK="$STATE_DIR/$name.out"
     BAD=0; TRIED=""
     if ! { [ -f "$OLD" ] || : >"$OLD"; } || ! : >"$NEW"; then unsaved "$what"; return 1; fi
@@ -108,8 +112,9 @@ run_check() {
     while IFS="$TAB" read -r id sig count sent first sticky need text; do
         if [ "$sent" = 2 ] && [ "$sends" -lt "$MAX_SENDS" ]; then
             sends=$((sends + 1))
-            ! deliver "This is over, the check no longer finds it: $text" "station-check:$name:$id:$sig:$first:over" || continue
-        elif [ "$sent" = 0 ] && [ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
+            over="${text%%. *}"
+            ! deliver "This is over, the check no longer finds it: ${over%.}." "station-check:$name:$id:$sig:$first:over" || continue
+        elif { [ "$sent" = 0 ] || [ "$sent" = 3 ]; } &&[ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
             sends=$((sends + 1))
             ! deliver "$text" "station-check:$name:$id:$sig:$first" || sent=1
         fi
@@ -323,7 +328,7 @@ run_check gcp "Google machine check" read_gcp
 run_check gcp-runners "Google CI runner check" read_gcp_runners
 run_check red-why "red main postmortem" read_red_why
 
-owed="$(awk -F'\t' '$4 == 2 || ($4 == 0 && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
+owed="$(awk -F'\t' '$4 == 2 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
 why=""
 [ ! -s "$STATE_DIR/send.why" ] || why="$(cat "$STATE_DIR/send.why")"
 if [ "$owed" != 0 ]; then
