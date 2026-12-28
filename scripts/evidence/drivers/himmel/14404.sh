@@ -17,7 +17,7 @@ trap 'rm -rf "$w"' EXIT
 
 helper="$(sed -n '/^function sleepyJava(/,/^}/p' "$src" | sed 's/(fakes: string)/(fakes)/')"
 [ -n "$helper" ] || fail "the test has no sleepyJava."
-wait_lines="$(sed -n '/const child = startCommand(path.join(corpus, "DieHard")/,/child.kill("SIGKILL")/p' "$src" | sed '1d;$d' | grep -v 'const exited')"
+wait_lines="$(sed -n '/const child = startCommand(path.join(corpus, "DieHard")/,/child.kill("SIGKILL")/{p;/child.kill("SIGKILL")/q;}' "$src" | sed '1d;$d' | grep -v 'const exited')"
 IFS= read -r write <<'JS'
 fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n
 JS
