@@ -184,31 +184,16 @@ fx_fill() {
 fx_run() { rc=0; out="$(CLAUDE_CONFIG_DIR="$fxd/cfg" CONTEXT_FILL_TRANSCRIPT="$fxt" CHIEF_CACHE_READ_BUDGET_M=999 "$@" bash "$SCRIPT" 2>"$tmp/err")" || rc=$?; err="$(cat "$tmp/err")"; }
 fx_fill 50
 fx_run env
-check    "9: 50 % fill with turns and cache-read under budget rc 3" "$rc" 3
-contains "9: the line carries the fill" "$out" "fill=50%"
-contains "9: verdict HANDOVER" "$out" "verdict=HANDOVER"
+check    "9: fill alone never asks for a handover (rc 0)" "$rc" 0
+contains "9: the line carries the fill" "$out" "fill=50% verdict=OK"
 contains "9: turns stay under the turn budget" "$out" "turns=50 "
-fx_fill 44
-fx_run env
-check    "9: 44 % fill stays OK (rc 0)" "$rc" 0
-contains "9: the OK line carries the fill" "$out" "fill=44% verdict=OK"
-fx_fill 45
-fx_run env
-check    "9: 45 % is the threshold itself (rc 3)" "$rc" 3
-fx_fill 50
-fx_run env CHIEF_FILL_HANDOVER_PCT=60
-check    "9: CHIEF_FILL_HANDOVER_PCT overrides (50 % under 60 is OK, rc 0)" "$rc" 0
-fx_run env CHIEF_FILL_HANDOVER_PCT=abc
-check    "9: a bad CHIEF_FILL_HANDOVER_PCT falls back to 45 (rc 3)" "$rc" 3
-contains "9: and says so on stderr" "$err" "ignoring CHIEF_FILL_HANDOVER_PCT=abc"
-fx_run env CHIEF_FILL_HANDOVER_PCT=101
-check    "9: a CHIEF_FILL_HANDOVER_PCT above 100 falls back to 45 (rc 3)" "$rc" 3
-contains "9: and says so on stderr (above 100)" "$err" "ignoring CHIEF_FILL_HANDOVER_PCT=101"
-fx_run env CHIEF_FILL_HANDOVER_PCT=100
-check    "9: CHIEF_FILL_HANDOVER_PCT=100 is accepted (50 % under 100 is OK, rc 0)" "$rc" 0
+fx_fill 99
+fx_run env CHIEF_FILL_HANDOVER_PCT=1
+check    "9: a full context and the removed override change nothing (rc 0)" "$rc" 0
+contains "9: the OK line carries the fill" "$out" "fill=99% verdict=OK"
 fx_fill 80 4000
 fx_run env
-check    "9: a stale snapshot is an estimate, the fill rule is skipped (rc 0)" "$rc" 0
+check    "9: a stale snapshot is an estimate (rc 0)" "$rc" 0
 lacks    "9: and no fill is printed for it" "$out" "fill="
 rm -f "$fxd/cfg/plugins/claude-hud/context-cache/$fx_key.json"
 fx_run env
