@@ -18,13 +18,14 @@ const USAGE = `usage:
   guard-replay.mjs build [--repo DIR] [--out DIR] [--days N] [--allowed N] [--claude-dir DIR] [--log FILE]... [--now ISO]
   guard-replay.mjs run   [--repo DIR] [--out DIR] [--base REF] [--head REF] [--guard NAME.sh]... [--limit N] [--jobs N]
   guard-replay.mjs shapes [--repo DIR] [--out DIR]
+  guard-replay.mjs weekly [--repo DIR] [--log FILE]... [--now ISO] [--ceilings FILE]
 exit: 0 clean, 1 a guard got looser, 2 setup or usage error, 3 nothing to read or an inconclusive replay`;
 
 class Usage extends Error {}
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const known = { build: ['repo', 'out', 'days', 'allowed', 'claude-dir', 'log', 'now'], run: ['repo', 'out', 'base', 'head', 'guard', 'limit', 'jobs'], shapes: ['repo', 'out'] };
+  const known = { build: ['repo', 'out', 'days', 'allowed', 'claude-dir', 'log', 'now'], run: ['repo', 'out', 'base', 'head', 'guard', 'limit', 'jobs'], shapes: ['repo', 'out'], weekly: ['repo', 'log', 'now', 'ceilings'] };
   if (!Object.hasOwn(known, command ?? '')) throw new Usage(USAGE);
   const opt = { command, log: [], guard: [] };
   for (let i = 0; i < rest.length; i += 2) {
@@ -255,6 +256,53 @@ function build(opt, env) {
   return 0;
 }
 
+const CEILINGS = join(HERE, 'guard-ceilings.tsv');
+
+function weekly(opt, env) {
+  const repo = opt.repo ?? env.HIMMEL_REPO ?? process.cwd();
+  const now = opt.now ? Date.parse(opt.now) : Date.now();
+  if (Number.isNaN(now)) throw new Usage('--now must be an ISO timestamp');
+  const firstDay = new Date(now - 6 * 86400000).toISOString().slice(0, 10), lastDay = new Date(now).toISOString().slice(0, 10);
+  const ceilings = new Map(readFileSync(opt.ceilings ?? CEILINGS, 'utf8').split('\n').slice(1).filter(Boolean).map((line) => {
+    const [guard, owner, ceiling] = line.split('\t');
+    if (!owner || !(Number(ceiling) >= 0)) throw new Usage('a ceiling row needs guard, owner and a number, split by tabs');
+    return [guard, { owner, ceiling: Number(ceiling) }];
+  }));
+  if (!ceilings.has('*')) throw new Usage('the ceiling file needs a "*" row');
+
+  const counts = new Map();
+  let readable = 0;
+  const take = (line) => {
+    const day = /^\{"ts":"(\d{4}-\d\d-\d\d)/.exec(line)?.[1];
+    if (!day || day < firstDay || day > lastDay) return;
+    let row; try { row = JSON.parse(line); } catch { return; }
+    if (row.origin !== 'production' || row.event !== 'PreToolUse' || !Array.isArray(row.members)) return;
+    for (const m of row.members) {
+      if (!GUARD.test(m?.member ?? '') || m.outcome === 'skip') continue;
+      const c = counts.get(m.member) ?? { runs: 0, refusals: 0 };
+      c.runs++;
+      if (m.outcome === 'deny') c.refusals++;
+      counts.set(m.member, c);
+    }
+  };
+  for (const file of opt.log.length ? opt.log : chainLogPaths(env, repoRoots(repo)[0]).run) {
+    try { eachLine(file, take); readable++; } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  }
+  if (!readable) { console.log('no hook run log was readable; nothing to report'); return 3; }
+
+  console.log(`guard refusals ${firstDay} to ${lastDay}`);
+  console.log('guard\trefusals\truns\tper 1000\tceiling\towner\t');
+  let over = 0;
+  for (const [guard, c] of [...counts].filter(([, c]) => c.refusals).sort((a, b) => b[1].refusals - a[1].refusals)) {
+    const { owner, ceiling } = ceilings.get(guard) ?? ceilings.get('*');
+    const rate = (c.refusals * 1000) / c.runs;
+    if (rate > ceiling) over++;
+    console.log(`${guard}\t${c.refusals}\t${c.runs}\t${rate.toFixed(1)}\t${ceiling}\t${owner}\t${rate > ceiling ? 'OVER' : ''}`);
+  }
+  if (over) console.log(`warning: ${over} guards are over their ceiling`);
+  return 0;
+}
+
 const VERDICT_LINES = [
   /^guard-corpus diff: \d+ rows$/,
   /^ {2}(?:base-deny\/head-allow \(REGRESSION\)|newly-denied|rc not in \{0,2\}|TIMEOUT RISK \(>= [\d.]+s\)): \d+$/,
@@ -357,7 +405,7 @@ function run(opt, env) {
 export function main(argv, env = process.env) {
   try {
     const opt = parseArgs(argv);
-    return { build, run, shapes }[opt.command](opt, env);
+    return { build, run, shapes, weekly }[opt.command](opt, env);
   } catch (e) {
     console.error(`guard-replay: ${e instanceof Usage ? e.message : String(e.message).split('\n')[0]}`);
     return 2;

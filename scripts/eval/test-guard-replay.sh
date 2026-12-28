@@ -103,6 +103,25 @@ done
 check "the shape counts name every class" '[ "$RC" -eq 0 ] && [ -z "$MISSING" ]'
 check "the shape counts print no command and no path" '! grep -qE "forbidden-word|made-up|/" <<<"$SAID"'
 
+SAID="$(node "$TOOL" weekly --repo "$REPO" --log "$TMP/shape-runs.jsonl" --now 2026-12-21T00:00:00Z 2>&1)"; RC=$?
+check "the weekly table counts a guard against its ceiling and owner" '[ "$RC" -eq 0 ] && grep -qF "word-guard.sh"$'\''\t17\t17\t1000.0\t5\tchief\tOVER'\'' <<<"$SAID" && grep -q "1 guards are over their ceiling" <<<"$SAID"'
+printf '%s\t%s\t%s\n' guard owner refusals_per_1000_runs '*' chief 5 word-guard.sh someone 1000 >"$TMP/ceilings.tsv"
+SAID="$(node "$TOOL" weekly --repo "$REPO" --log "$TMP/shape-runs.jsonl" --now 2026-12-21T00:00:00Z --ceilings "$TMP/ceilings.tsv" 2>&1)"; RC=$?
+check "a guard with its own ceiling is not warned about under it" '[ "$RC" -eq 0 ] && grep -q "someone" <<<"$SAID" && ! grep -q "OVER\|warning" <<<"$SAID"'
+
+CADENCE="$HERE/guard-refusals-cadence.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'f="${0%/*}/tab"' 'case "$1" in -l) cat "$f" 2>/dev/null ;; *) cat "${1/#-/\/dev\/stdin}" >"$f" ;; esac' >"$TMP/crontab"
+chmod +x "$TMP/crontab"
+echo "0 1 * * * other-job" >"$TMP/tab"
+export GUARDREF_CRONTAB="$TMP/crontab"
+SAID="$(bash "$CADENCE" arm --dry-run 2>&1)"; RC=$?
+check "a dry arm installs nothing" '[ "$RC" -eq 0 ] && grep -q "weekly --repo" <<<"$SAID" && ! grep -q GuardRefusals "$TMP/tab"'
+SAID="$(bash "$CADENCE" arm 2>&1 && bash "$CADENCE" arm 2>&1 && bash "$CADENCE" status 2>&1)"; RC=$?
+check "arming twice leaves one entry and the other job" '[ "$RC" -eq 0 ] && grep -q "^ARMED" <<<"$SAID" && [ "$(grep -c GuardRefusals "$TMP/tab")" -eq 1 ] && grep -q other-job "$TMP/tab"'
+bash "$CADENCE" disarm >/dev/null 2>&1; RC=$?
+check "disarm removes only its entry" '[ "$RC" -eq 0 ] && ! grep -q GuardRefusals "$TMP/tab" && grep -q other-job "$TMP/tab"'
+unset GUARDREF_CRONTAB
+
 build --out "$REPO/corpus" >/dev/null 2>&1; RC=$?
 check "a corpus inside a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corpus" ]'
 ln -s "$REPO" "$TMP/link"
