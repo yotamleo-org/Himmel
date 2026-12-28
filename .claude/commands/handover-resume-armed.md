@@ -1,5 +1,5 @@
 ---
-description: Resume from the last armed session's stop point.
+description: Resume from the last armed session's stop point. Use when an armed session stopped and must continue.
 argument-hint: (no args)
 ---
 

@@ -599,6 +599,7 @@ rerun_command() {
   cmd="HIMMEL_UNINSTALL_REAL_HOME=1 bash $(printf '%q' "$SCRIPT_DIR/uninstall.sh") --yes"
   [ "$DRY_RUN" -eq 1 ] && cmd="$cmd --dry-run"
   [ "$PURGE_STATE" -eq 1 ] && cmd="$cmd --purge-state"
+  [ "$KEEP_BACKUPS" -eq 1 ] && cmd="$cmd --keep-backups"
   [ "$KEEP_TELEGRAM_STATE" -eq 1 ] && cmd="$cmd --keep-telegram-state"
   [ "$SKIP_PLUGINS" -eq 1 ] && cmd="$cmd --skip-plugins"
   [ "$SKIP_TASKS" -eq 1 ] && cmd="$cmd --skip-tasks"
@@ -865,9 +866,11 @@ real_home_phys() {
 }
 
 real_home_under() {
-  local _p _q
-  _p=$(squash_leading_slashes "$1")
-  _q=$(squash_leading_slashes "$2")
+  local _p="$1" _q="$2"
+  while [ "${_p#//}" != "$_p" ]; do _p="${_p#/}"; done
+  while [ "${_p%$'\n'}" != "$_p" ]; do _p="${_p%$'\n'}"; done
+  while [ "${_q#//}" != "$_q" ]; do _q="${_q#/}"; done
+  while [ "${_q%$'\n'}" != "$_q" ]; do _q="${_q%$'\n'}"; done
   [ "$_q" = "/" ] && return 0
   case "$_p" in "$_q"|"$_q"/*) return 0 ;; esac
   return 1
@@ -2495,6 +2498,13 @@ EOF
         echo "  kept (not in ledger): $_p — revoke it in Claude Code if you want it gone"
       fi
     else
+      if [ -f "$_p" ] && grep -qF 'HIMMEL:station-facts' "$_p"; then
+        if ! bash "$SCRIPT_DIR/lib/station-facts-block.sh" --uninstall "$_p" "$_dry"; then
+          _kept_lbl="  kept"; [ "$_dry" -eq 1 ] && _kept_lbl="DRY: would keep"
+          echo "$_kept_lbl station facts in $_p" >&2
+          echo "    To remove the block, delete the lines by hand from <!-- BEGIN HIMMEL:station-facts ... --> through <!-- END HIMMEL:station-facts -->." >&2
+        fi
+      fi
       _block_unit=""
       if [ "$LEDGER_OK" -eq 1 ]; then
         _block_unit="$(prov_read_units --path "$_p" --kind block | head -n1)"

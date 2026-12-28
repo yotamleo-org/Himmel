@@ -420,4 +420,18 @@ check "11532-cap-lock-shared: a run waits on the lock of the shared claim direct
 wait "$runner" 2>/dev/null; wait "$holder" 2>/dev/null
 check "11532-cap-lock-shared: it launches once the lock is free" "1:1" "$(claims):$(arms)"
 
+printf 'launch\tlaunch-x\ncloud-brief\tbriefs-x\narchive\tarchive-x\n' > "$WORK/remap.tsv"
+for tag in default remapped; do
+    lf=launch; af=archive
+    if [ "$tag" = remapped ]; then lf=launch-x; af=archive-x; export HANDOVER_LAYOUT_TABLE="$WORK/remap.tsv"; fi
+    scenario "9-$tag"
+    mkdir -p "$B/$lf" "$B/$af/2026-11"
+    : > "$B/$lf/launch-N00000.sh"; : > "$B/$af/2026-11/launch-N00001.sh"; : > "$B/launch-N00002.sh"
+    o1=$(woken_row now 'run the live check')
+    out="$(launch)"
+    contains "11583-$tag: a label used in $lf/, in $af/ or at the top is skipped, and the launch runs" "$out" "DUTY-RAN proof-launch $KEY N00003 rows=$o1 rc=0"
+    check "11583-$tag: the launcher it ran lies in $lf/" "yes:1" "$([ -s "$B/$lf/launch-N00003.sh" ] && echo yes || echo no):$(arms)"
+    unset HANDOVER_LAYOUT_TABLE
+done
+
 if [ "$fails" -eq 0 ]; then echo "OK"; else echo "FAILED: $fails"; exit 1; fi

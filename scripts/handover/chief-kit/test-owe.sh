@@ -348,6 +348,38 @@ check "11774 a made-up id exits 2 in the scratch checkout" "$rc" "2"
 bash "$TOWE" close --bucket "$TB" --id o3 --key abcdef1 >/dev/null 2>&1; rc=$?
 check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
+XB="$WORK/x-bucket"; mkdir -p "$XB"
+bash "$OWE" add --bucket "$XB" --chief Z --kind step --text exact >/dev/null
+git_t branch refs/remotes/origin/main "$C1" || fail "11781 fixture: no local branch named refs/remotes/origin/main"
+out="$(bash "$TOWE" close --bucket "$XB" --id o1 --key "$C1" --merged 2>&1)"; rc=$?
+check "11781 without the remote ref a local branch of its full name does not count" "$rc" "2"
+contains "11781 without the remote ref the refusal names origin/main" "$out" "not a commit reachable from origin/main"
+git_t branch -q -D refs/remotes/origin/main || fail "11781 fixture: the full-name branch stayed"
+
+git_t update-ref refs/remotes/origin/main "$C1"
+MB="$WORK/m-bucket"; mkdir -p "$MB"
+for t in off main; do bash "$OWE" add --bucket "$MB" --chief Z --kind step --text "$t" >/dev/null; done
+before="$(cat "$MB/owed.jsonl")"
+out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key 8b4a6d2e --merged 2>&1)"; rc=$?
+check "11781 a merge claim with a commit not fetched yet exits 2" "$rc" "2"
+contains "11781 a merge claim with a commit not fetched yet says to fetch" "$out" "run git fetch origin (a single-branch checkout needs the longer form in chief-sections/owed.md)"
+contains "11781 a merge claim with a commit not fetched yet asks for the full sha" "$out" "pass the full sha"
+out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged 2>&1)"; rc=$?
+check "11781 a merge claim with a commit that is not on origin/main exits 2" "$rc" "2"
+contains "11781 the refusal names origin/main" "$out" "not a commit reachable from origin/main"
+git_t branch origin/main "$C2" || fail "11781 fixture: no local branch named origin/main"
+bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged >/dev/null 2>&1; rc=$?
+check "11781 a local branch named origin/main does not stand in for it" "$rc" "2"
+bash "$TOWE" close --bucket "$MB" --id o1 --key ACME-1 --merged >/dev/null 2>&1; rc=$?
+check "11781 a merge claim with a ticket key exits 2" "$rc" "2"
+check "11781 the refused merge claims append nothing" "$(cat "$MB/owed.jsonl")" "$before"
+bash "$TOWE" close --bucket "$MB" --id o1 --key "$(printf '%s' "$C1" | cut -c1-12)" --merged >/dev/null 2>&1; rc=$?
+check "11781 control: a merge claim with a commit on origin/main closes" "$rc" "0"
+bash "$TOWE" close --bucket "$MB" --id o2 --key "$C2" >/dev/null 2>&1; rc=$?
+check "11781 control: without --merged a commit off main still closes" "$rc" "0"
+bash "$TOWE" correct --bucket "$MB" --id o2 --field key --value "$C1" --reason r --merged >/dev/null 2>&1; rc=$?
+check "11781 --merged on another command than close exits 2" "$rc" "2"
+
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
 bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
@@ -970,6 +1002,103 @@ check "13230-replace-nolock a ledger that cannot be locked exits 4" "$rc" "4"
 check "13230-replace-nolock and writes nothing" "$(cat "$XF")" "$before"
 rmdir "$XF.lock"
 race13230 13230-replace-nolock-race "$NF2" noflock
+
+J3="$WORK/jira-stub3"
+cat > "$J3" <<'STUB'
+#!/bin/sh
+echo "$1 $2" >> "$STUB_DIR/calls3.log"
+case "$1" in
+    comment)
+        if [ "$3" = --adf-file ]; then
+            text="$(jq -r '.content[].content[].text' "$4")" || exit 1
+            printf '%s\n' "$text" | sed 's/[[:blank:]]*$//' >> "$STUB_DIR/c3.$2"
+        else
+            case "$3" in "PROOF "*" OVERTAKEN "*) exit 1 ;; esac
+            printf '%s\n' "$3" >> "$STUB_DIR/c3.$2"
+        fi ;;
+    comments) cat "$STUB_DIR/c3.$2" 2>/dev/null; exit 0 ;;
+esac
+STUB
+chmod +x "$J3"
+export OWE_JIRA_CLI="$J3" OWE_NOW_EPOCH=1800000000
+OB="$WORK/over"; mkdir -p "$OB"; OF="$OB/owed.jsonl"; C3="$WORK/c3.ACME-3361"
+oadd() { local m="${2:-}"; [ -n "$m" ] || m='{}'; bash "$OWE" add --bucket "$OB" --chief Z --kind "${1:-proof}" --key ACME-3361 --text 'live proof' --metadata "$m"; }
+oclose() { bash "$OWE" close --bucket "$OB" --key ACME-3361 "$@"; }
+odated() { python3 -I "$HERE/proof_wake.py" dated --bucket "$OB" --now 1800000000; }
+oadd proof '{"source_pr":9001}' >/dev/null
+R='ruled: the _old_ route is gone (see **doc** *2*)'
+mirror ACME-3361 Done
+before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
+orefused() {
+    local want="$1"; shift
+    oclose "$@" >"$WORK/ov.out" 2>&1; rc=$?
+    grep -qF -- "$want" "$WORK/ov.out" || rc="$rc, said: $(cat "$WORK/ov.out")"
+}
+orefused 'needs --ruling' --chief Z --id o1 --proof-result OVERTAKEN
+check "13361 OVERTAKEN with no ruling text is refused for that" "$rc" "2"
+orefused 'needs --ruling' --chief Z --id o1 --proof-result OVERTAKEN --ruling ''
+check "13361 an empty ruling text is refused for that" "$rc" "2"
+orefused 'needs --ruling' --chief Z --id o1 --proof-result OVERTAKEN --ruling '   '
+check "13361 a blank ruling text is refused for that" "$rc" "2"
+orefused 'must be one line with no control character' --chief Z --id o1 --proof-result OVERTAKEN --ruling $'two\nlines'
+check "13361 a ruling with a line break is refused for that" "$rc" "2"
+orefused 'needs --chief' --id o1 --proof-result OVERTAKEN --ruling "$R"
+check "13361 OVERTAKEN with nobody named as ruling is refused for that" "$rc" "2"
+orefused 'needs --chief' --chief '' --id o1 --proof-result OVERTAKEN --ruling "$R"
+check "13361 an empty --chief is refused for that" "$rc" "2"
+orefused 'takes no --proof-artifact' --chief Z --id o1 --proof-result OVERTAKEN --ruling "$R" --proof-artifact doc:1
+check "13361 OVERTAKEN takes no proof file" "$rc" "2"
+orefused '--ruling goes only with' --chief Z --id o1 --proof-result PASS --proof-artifact doc:1 --ruling "$R"
+check "13361 PASS takes no ruling" "$rc" "2"
+check "13361 every refusal leaves the row open" "$(cat "$OF")" "$before" # read-sink-ok: the test's own scratch file
+check "13361 every refusal posts nothing" "$(cat "$C3" 2>/dev/null)" "" # read-sink-ok: the test's own scratch file
+oclose --chief Z --id o1 --proof-result OVERTAKEN --ruling "$R" >"$WORK/ov.out" 2>&1; rc=$?
+check "13361 OVERTAKEN with a ruling closes the row" "$rc" "0"
+check "13361 the ledger line holds result, text and author" "$(jq -rs '.[-1] | [.op, .ref, .proof_result, .ruling, .ruled_by] | join("|")' "$OF")" "close|o1|OVERTAKEN|$R|Z"
+check "13361 the ticket comment holds text and author verbatim" "$(cat "$C3")" "PROOF o1 OVERTAKEN 2027-01-15 ruled-by=Z: $R" # read-sink-ok: the test's own scratch file
+check "13361 on a Done ticket no proof-failed row opens" "$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0"
+check "13361 an overtaken row is not counted as run" "$(odated)" "0/0"
+oadd >/dev/null
+Q="the chief's \"no\" covers it \\ all"
+oclose --chief Z --id o2 --proof-result OVERTAKEN --ruling "$Q" >/dev/null 2>&1; rc=$?
+check "13361 a ruling with quotes and a backslash is kept as it is" "$rc|$(jq -rs '.[-1].ruling' "$OF")|$(tail -n 1 "$C3")" "0|$Q|PROOF o2 OVERTAKEN 2027-01-15 ruled-by=Z: $Q" # read-sink-ok: the test's own scratch files
+oadd >/dev/null
+LONG="$(printf 'word%.0s ' $(seq 1 1000))end"
+oclose --chief Z --id o3 --proof-result OVERTAKEN --ruling "$LONG" >/dev/null 2>&1; rc=$?
+check "13361 a very long ruling is one whole comment line" "$rc|$(tail -n 1 "$C3")" "0|PROOF o3 OVERTAKEN 2027-01-15 ruled-by=Z: $LONG" # read-sink-ok: the test's own scratch file
+oadd >/dev/null
+n="$(grep -c '^comment ' "$WORK/calls3.log")"
+printf 'PROOF o4 OVERTAKEN 2027-01-15 ruled-by=Z: ruled and more\n' >> "$C3"
+oclose --chief Z --id o4 --proof-result OVERTAKEN --ruling ruled >/dev/null 2>&1; rc=$?
+check "13361 a longer line on the ticket is not read back as this one" "$rc|$(grep -c '^comment ' "$WORK/calls3.log")" "0|$((n + 1))"
+oadd ticket >/dev/null
+before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
+orefused 'only a proof row closes as OVERTAKEN' --chief Z --id o5 --proof-result OVERTAKEN --ruling ruled
+check "13361 a row that is no proof row is not closed as OVERTAKEN" "$rc|$(cat "$OF")" "2|$before" # read-sink-ok: the test's own scratch file
+oadd proof '{"source_pr":9001}' >/dev/null
+oclose --chief Z --id o6 --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 (control) PASS closes as before" "$rc|$(jq -rs '.[-1] | has("proof_result")' "$OF")" "0|false"
+check "13361 (control) and a passed row is counted as run" "$(odated)" "0/1"
+oadd >/dev/null
+oclose --chief Z --id o7 --proof-result FAIL --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 (control) FAIL on a Done ticket still opens the proof-failed row" "$rc|$(jq -s '[.[] | select(.action == "proof-failed-on-done")] | length' "$OF")" "0|1"
+quoting="$(oadd)"; quoted="$(oadd)"
+oclose --chief Z --id "$quoting" --proof-result OVERTAKEN --ruling "as PROOF $quoted PASS 2027-01-15 doc:1 showed" >/dev/null 2>&1; rc=$?
+check "13361 the close that quotes a PASS line goes through" "$rc" "0"
+oclose --chief Z --id "$quoted" --proof-result PASS --proof-artifact doc:1 >/dev/null 2>&1; rc=$?
+check "13361 a PASS line quoted in a ruling is not read back as that row's proof" "$rc|$(tail -n 1 "$C3")" "0|PROOF $quoted PASS 2027-01-15 doc:1" # read-sink-ok: the test's own scratch file
+noart="$(oadd)"; before="$(cat "$OF")" # read-sink-ok: the test's own scratch file
+orefused 'takes no --proof-artifact' --chief Z --id "$noart" --proof-result OVERTAKEN --ruling ruled --proof-artifact ''
+check "13361 OVERTAKEN refuses an empty --proof-artifact too" "$rc|$(cat "$OF")" "2|$before" # read-sink-ok: the test's own scratch file
+blank="$(oadd)"
+oclose --chief 'Z  ' --id "$blank" --proof-result OVERTAKEN --ruling 'the route is gone  ' >/dev/null 2>&1; rc=$?
+check "13361 blanks at the end of the ruling and the ruler are cut" "$rc|$(jq -rs '.[-1] | [.ruling, .ruled_by] | join("|")' "$OF")|$(tail -n 1 "$C3")" "0|the route is gone|Z|PROOF $blank OVERTAKEN 2027-01-15 ruled-by=Z: the route is gone" # read-sink-ok: the test's own scratch files
+both="$(oadd)"
+vrow="$(oadd proof "{\"actor\":\"chief\",\"action\":\"validate-proof\",\"validation\":\"pending\",\"owed_refs\":[\"$both\"]}")"
+before="$(cat "$OF")"; said="$(cat "$C3")" # read-sink-ok: the test's own scratch files
+orefused 'a validated: key does not go with' --chief Z --id "$both" --key "validated:$vrow" --proof-result OVERTAKEN --ruling ruled
+check "13361 a validated: key with OVERTAKEN is refused before the ticket hears of it" "$rc|$(cat "$OF")|$(cat "$C3")" "2|$before|$said" # read-sink-ok: the test's own scratch files
+unset OWE_JIRA_CLI
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

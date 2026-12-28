@@ -2,7 +2,7 @@
   "protocol": "rag-pilot-r18",
   "arm_ids": ["V", "S", "Q"],
   "claude": {"version": "2.1.319", "path": "/opt/claude/claude"},
-  "answer_model": "claude-sonnet-5-5",
+  "answer_model": "claude-sonnet-5-6",
   "effort": "default",
   "permission_mode": "dontAsk",
   "output_format": "json",
@@ -48,7 +48,7 @@
     }
   },
   "schedule": {"algorithm": "six-permutation-blocks-v1", "blocks": 6, "suffix": 4},
-  "judge": {"model": "claude-sonnet-5-5", "per_arm": 5, "total": 15, "budget_usd": 0.05, "booking_usd": 0.06},
+  "judge": {"model": "claude-sonnet-5-6", "per_arm": 5, "total": 15, "budget_usd": 0.05, "booking_usd": 0.06},
   "family": "baseline-holm2",
   "cohort": {"min_common": 36, "skip_union_ceiling": 2}
 }

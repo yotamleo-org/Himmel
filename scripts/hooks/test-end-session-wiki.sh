@@ -39,6 +39,7 @@ SETSIDSHIM
     export PATH="$SETSID_SHIM_DIR:$PATH"
 fi
 
+unset CLAUDE_END_SESSION_WIKI
 FAILED=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; FAILED=1; }
@@ -58,7 +59,7 @@ run_hook() {
     local sb="$1"
     local payload
     payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"%s"}' \
-        "$sb/transcript.jsonl" "$sb/proj" "${2:-SessionEnd}")
+        "$sb/transcript.jsonl" "${3:-$sb/proj}" "${2:-SessionEnd}")
     printf '%s' "$payload" | \
         env OSTYPE="linux-gnu" OS="" HOME="$sb/home" \
             LUNA_VAULT_PATH="$sb/vault" OBSIDIAN_API_KEY="" CLAUDE_PROJECT_DIR="$sb/proj" \
@@ -67,19 +68,22 @@ run_hook() {
 }
 
 test_harness_fixture() {
-    local name="$1" fixture="$2" event="$3" reply="$4" sb note log
+    local name="$1" fixture="$2" event="$3" reply="$4" sb note log wrong
     sb="$(make_sandbox)"
     { printf '\npartial record\n'; cat "$(dirname "$HOOK")/testdata/transcripts/$fixture"; } > "$sb/transcript.jsonl"
-    if (
+    wrong="$(
         . "$(dirname "$HOOK")/../lib/session-transcript.sh"
-        parse_session_transcript "$sb/transcript.jsonl"
-        [ "$LAST_ASSISTANT" = "$reply" ] && [ "$COMMANDS" = "git status --short" ] &&
-            [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] &&
-            [ "$TRANSCRIPT_READABLE" -eq 1 ] && [ "$HAS_CONTENT" -eq 1 ]
-    ); then
+        parse_session_transcript "$sb/transcript.jsonl" >/dev/null
+        [ "$LAST_ASSISTANT" = "$reply" ] || printf ' assistant-text'
+        [ "$COMMANDS" = "git status --short" ] || printf ' shell-command'
+        [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] || printf ' start-time'
+        [ "$TRANSCRIPT_READABLE" -eq 1 ] || printf ' readable'
+        [ "$HAS_CONTENT" -eq 1 ] || printf ' has-content'
+    )" || wrong="${wrong:- parser}"
+    if [ -z "$wrong" ]; then
         pass "$name parser returns assistant text, shell command, and start time"
     else
-        fail "$name parser did not return assistant text, shell command, and start time"
+        fail "$name parser got a wrong value for:$wrong"
     fi
     run_hook "$sb" "$event" >/dev/null
     note="$(find "$sb/vault" -name '*.md' -print)"
@@ -105,6 +109,20 @@ fi
 
 test_harness_fixture Codex codex-rollout.jsonl Stop 'Codex fixture reply.'
 test_harness_fixture Antigravity antigravity-steps.jsonl Stop 'Antigravity fixture reply.'
+
+SB="$(make_sandbox)"
+{ cat "$(dirname "$HOOK")/testdata/transcripts/codex-rollout.jsonl"; printf '{"type":"response_item","payload":"made-up text"}\n%.0s' 1 2; } > "$SB/transcript.jsonl"
+PARSER_ERR="$(
+    . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+    parse_session_transcript "$SB/transcript.jsonl" 2>&1 >/dev/null
+)"
+if [ "$(grep -c '^session-transcript: Codex command extraction: jq: error' <<< "$PARSER_ERR")" -eq 1 ] &&
+    ! grep -Fq 'made-up text' <<< "$PARSER_ERR"; then
+    pass "Codex parser says once that a command could not be read, without the record's text"
+else
+    fail "Codex parser hid a failed command extraction, repeated it or printed the record: $PARSER_ERR"
+fi
+rm -rf "$SB"
 
 SB="$(make_sandbox)"
 cp "$(dirname "$HOOK")/testdata/transcripts/codex-rollout.jsonl" "$SB/transcript.jsonl"
@@ -1122,6 +1140,49 @@ if (
 else
     fail "Codex or Antigravity parser lost the final turn"
 fi
+
+check_mode() {
+    local label="$1" mode="$2" list="$3" config="$4" expected="$5" at="${6:-proj}" sb project actual
+    sb="$(make_sandbox)"
+    mkdir -p "$sb/home/.claude" "$sb/proj/.claude" "$sb/other" "$sb/$at"
+    project="$(cd "$sb/proj" && pwd -P)"
+    case "$list" in
+        chosen) list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
+        mixed) list="$(jq -cn --arg p "$project" '{opt_in:[$p,42]}')" ;;
+        alias)
+            mv "$sb/proj" "$sb/real"
+            ln -s "$sb/real" "$sb/proj"
+            list="$(jq -cn --arg p "$(cd "$sb/real" && pwd -P)" '{opt_in:[$p]}')" ;;
+    esac
+    if [ "$list" != "-" ]; then printf '%s\n' "$list" > "$sb/home/.claude/luna-vaults.json"; fi
+    if [ "$config" = vault ]; then config="$(jq -cn --arg p "$sb/other" '{vault_path:$p}')"; fi
+    if [ "$config" != "-" ]; then printf '%s\n' "$config" > "$sb/proj/.claude/end-session-wiki.json"; fi
+    (
+        if [ "$mode" = "-" ]; then unset CLAUDE_END_SESSION_WIKI; else export CLAUDE_END_SESSION_WIKI="$mode"; fi
+        run_hook "$sb" SessionEnd "$sb/$at" >/dev/null
+    )
+    actual="$(cd "$sb" && find vault other -type f -name '*.md' | cut -d/ -f1)"
+    if [ "$actual" = "$expected" ]; then pass "$label"; else fail "$label: expected [$expected], got [$actual]"; fi
+    rm -rf "$sb"
+}
+check_mode "unset captures by default" - - - vault
+check_mode "0 disables even a chosen project" 0 chosen '{"enabled":true}' ""
+check_mode "false disables even a chosen project" false chosen - ""
+check_mode "opt-in rejects a missing registry" opt-in - - ""
+check_mode "opt-in rejects a checkout choosing itself" opt-in '{"opt_in":["/elsewhere"]}' '{"enabled":true}' ""
+check_mode "opt-in rejects broken JSON" opt-in '{' - ""
+check_mode "opt-in rejects malformed entries even with a match" opt-in mixed - ""
+check_mode "opt-in respects a chosen project's veto" opt-in chosen '{"enabled":false}' ""
+check_mode "opt-in captures in the configured vault" opt-in chosen vault other
+check_mode "OPT-IN uses the physical project path" OPT-IN alias - vault
+for mode in opt_in optin "opt in"; do
+    check_mode "$mode spelling leaves an unlisted project out" "$mode" '{"opt_in":["/elsewhere"]}' - ""
+    check_mode "$mode spelling captures a chosen project" "$mode" chosen - vault
+done
+check_mode "opt-in leaves out a session outside the chosen project" opt-in chosen - "" proj-copy
+check_mode "opt-in captures a session below the chosen project" opt-in chosen - vault proj/sub
+check_mode "1 keeps the default capture" 1 - - vault
+check_mode "an unknown value captures nothing" opt-inn - - ""
 
 if [ "$FAILED" -eq 0 ]; then
     echo "ALL PASS"

@@ -31,9 +31,9 @@ check('every hand-table member names exactly one registry guard', [...new Set(ha
 const strip = ({ members, ...rest }) => rest;
 check('registry groups equal the hand-table entries, in table order, every wiring field included',
   JSON.stringify(reg.groups) === JSON.stringify(hand.map(strip)) ? [] : reg.groups.map((g, i) => JSON.stringify(g) === JSON.stringify(strip(hand[i] ?? {})) ? null : g.id).filter(Boolean).concat(hand.length !== reg.groups.length ? [`count ${reg.groups.length} vs ${hand.length}`] : []));
-const sample = (t) => t.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.\*/g, 'x');
+const sample = (t) => t.replace(/\[(.)[^\]]*\]/g, '$1').replace(/\.[*+]/g, 'x');
 const samples = (m) => (m ?? '').split('|').map(sample).filter((s, i, all) => /^[A-Za-z0-9_-]+$/.test(s) && matcherMatches(m, s) && all.indexOf(s) === i);
-const tools = [null, 'UnknownTool', 'mcp__other__tool', ...new Set(hand.flatMap((g) => samples(g.matcher)))];
+const tools = [null, 'UnknownTool', 'mcp__other__tool', 'BashOutput', 'KillBash', ...new Set(hand.flatMap((g) => samples(g.matcher)))];
 check('every regex matcher yields a sample tool name', hand.filter((g) => g.matcher && !['*', '.*'].includes(g.matcher) && samples(g.matcher).length === 0).map((g) => g.id));
 const handList = (table, event, tool) => hand.filter((g) => g.table === table && g.event === event && matcherMatches(g.matcher, tool))
   .flatMap((g) => g.members.map((m, order) => ({ guard: guardOf(m), group: g.id, table: g.table, matcher: g.matcher, order, timeoutS: g.timeoutS })));
@@ -82,11 +82,35 @@ for f in .claude/settings.json .codex/hooks.json .agents/hooks.json scripts/lib/
   marketplace/plugins/himmel-ops/hooks/hooks.json marketplace/plugins/himmel-guard/hooks/hooks.json; do
   cp "$ROOT/$f" "$TMP/hand/$f" || exit 1
 done
-out=$(parity "$TMP/hand" "$ROOT/scripts/guardrails/guards.json")
-case "$out" in
-  *FAIL*) echo "FAIL the copied hand tables do not reproduce parity"; fails=$((fails + 1)) ;;
-  *) echo "ok   the copied hand tables reproduce parity" ;;
-esac
+accepted() {
+  local name=$1 out
+  out=$(parity "$TMP/hand" "$ROOT/scripts/guardrails/guards.json")
+  case "$out" in
+    *FAIL*) ;;
+    *"ok   registry positions equal"*) echo "ok   $name"; return ;;
+  esac
+  echo "FAIL $name: $out"
+  fails=$((fails + 1))
+}
+accepted "the copied hand tables reproduce parity"
+node "$ROOT/scripts/himmel/go-phase.mjs" --list "$ROOT/scripts/himmel/phase/live" --index-dir "$TMP/index" \
+  --hooks-out "$TMP/hooks.json" --table-out "$TMP/hand/.claude/settings.json" || exit 1
+grep -q 'phase-entry\.sh' "$TMP/hand/.claude/settings.json" || exit 1
+accepted "a table with entries behind the phase launcher reproduces parity"
+claude="$TMP/hand/.claude/settings.json"
+mv "$claude" "$TMP/wrapped.json" || exit 1
+change_wrapped() {
+  jq -e '
+    . as $before
+    | (.hooks.PostToolUse[].hooks[] | select(.command | contains("phase-entry.sh\" PostToolUse record-read-clamp "))) |= ('"$1"')
+    | select(. != $before)
+  ' "$TMP/wrapped.json" > "$claude"
+}
+change_wrapped '.command |= gsub("/record-read-clamp\\.sh"; "/check-hook-file-parse.sh")' || exit 1
+refused "a changed script in a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
+change_wrapped '.timeout -= 1' || exit 1
+refused "a changed timeout on a wrapped Claude hook fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
+mv "$TMP/wrapped.json" "$claude" || exit 1
 jq '.hooks.PreToolUse[0].hooks[0].timeout = 999' "$ROOT/.codex/hooks.json" > "$TMP/hand/.codex/hooks.json" || exit 1
 refused "a hand edit to a codex timeout fails parity" "$TMP/hand" "$ROOT/scripts/guardrails/guards.json"
 

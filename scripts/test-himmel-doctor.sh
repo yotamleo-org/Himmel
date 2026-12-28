@@ -671,6 +671,73 @@ if [ "$_static_fail" -eq 0 ]; then
     pass "C7 STATIC: no destructive verbs in check_c7 body"
 fi
 
+echo "== C8: model names in timed jobs and the first judge =="
+t="$(mktemp -d)" || exit 1 # prim-ok: removed at the end of this block
+mkdir -p "$t/claude" "$t/home/.claude/x-cadence" "$t/home/.himmel/state"; write_settings "$t/claude" "$WRAPPER"
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"},{"id":"gpt-6.1-sol","family":"gpt","line":"gpt:sol","version":"6.1","status":"selectable"}]}' > "$t/sm.json"
+c8m() {
+    printf '#!/bin/sh\nrun --model %s\n' "$2" > "$t/home/.claude/x-cadence/x.sh"
+    printf '{"judge_fallback":{"order":[{"provider":"openai","model":"%s"}]}}\n' "$1" > "$t/home/.himmel/state/lane-policy.json"
+    c8m_run
+}
+c8m_run() {
+    SUPPORTED_MODELS_FILE="$t/sm.json" CLAUDE_DIR="$t/claude" HOME="$t/home" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" \
+        DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color > "$t/out" 2>&1 \
+        || { echo "doctor rc=$?"; return; }
+    cat "$t/out"
+}
+c8m_job() {
+    printf '#!/bin/sh\n%s\n' "$1" > "$t/home/.claude/x-cadence/x.sh"
+    c8m_run
+}
+out="$(c8m gpt-6.2-sol gpt-6.2-sol)"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> OK when both are current"; else fail "C8 models current -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol "'gpt-6.1-sol'")"
+if grepq "$out" 'WARN C8-cadence: models that are not current: x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> WARN on an old model in a timed job"; else fail "C8 models old job -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.1-sol gpt-6.2-sol)"
+if grepq "$out" 'WARN C8-cadence: models that are not current: the first judge names gpt-6.1-sol'; then pass "C8 models -> WARN on an old first judge"; else fail "C8 models old judge -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol "\"\$MODEL\"")"
+if grepq "$out" 'INFO C8-cadence: model names not checked: x-cadence/x.sh names no readable model'; then pass "C8 models -> not checked for a variable"; else fail "C8 models variable -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol 'gpt-6.2-sol # was --model gpt-6.1-sol')"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a comment names no model"; else fail "C8 models comment -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol "$(printf '\\\n  gpt-6.2-sol')")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> reads a continued line"; else fail "C8 models continued -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m gpt-6.2-sol '')"
+if grepq "$out" 'x-cadence/x.sh names no readable model'; then pass "C8 models -> not checked for an empty model"; else fail "C8 models empty -> $(printf '%s' "$out" | grep C8)"; fi
+printf '#!/bin/sh\n/opt/bin/claude -p go\n' > "$t/home/.claude/x-cadence/x.sh"
+out="$(c8m_run)"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked for the CLI default"; else fail "C8 models default -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job 'exec claude -p go')"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model'; then pass "C8 models -> sees an exec claude call"; else fail "C8 models exec -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job 'claude -p one && claude -p two --model gpt-6.2-sol')"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model'; then pass "C8 models -> judges each command of a line"; else fail "C8 models two calls -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "$(printf 'cat <<EOF\nIt%ss time\nEOF\n# run --model gpt-6.1-sol\nrun --model gpt-6.2-sol' "'")")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a heredoc body is not read"; else fail "C8 models heredoc -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "run -p 'Document the --model option' --model gpt-6.2-sol")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a prompt names no model"; else fail "C8 models prompt -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "run -p \"Today is \$(date). Explain the --model option\" --model gpt-6.2-sol")"
+if grepq "$out" 'OK   C8-cadence: the first judge and every timed job name a current model'; then pass "C8 models -> a substitution ends at its bracket"; else fail "C8 models prompt after substitution -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "x=\"\$(run -p ')' --model gpt-6.1-sol)\"")"
+if grepq "$out" 'x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> a quoted bracket does not end a substitution"; else fail "C8 models quoted bracket -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "x=\"\$(run --model gpt-6.1-sol -p go)\"")"
+if grepq "$out" 'x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> reads a captured call"; else fail "C8 models captured -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "$(printf 'cat <<END-PROMPT\nhello\nEND-PROMPT\nrun --model gpt-6.1-sol')")"
+if grepq "$out" 'x-cadence/x.sh names gpt-6.1-sol'; then pass "C8 models -> reads past a hyphenated heredoc"; else fail "C8 models hyphen heredoc -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m_job "command claude \"\$prompt\"")"
+if grepq "$out" 'x-cadence/x.sh calls claude with no --model'; then pass "C8 models -> sees a command claude call"; else fail "C8 models command -> $(printf '%s' "$out" | grep C8)"; fi
+out="$(c8m "gpt-6.2-sol'" gpt-6.2-sol)"
+if grepq "$out" "the first judge names gpt-6.2-sol'"; then pass "C8 models -> the policy's id is read as written"; else fail "C8 models policy id -> $(printf '%s' "$out" | grep C8)"; fi
+printf '{"judge_fallback":' > "$t/home/.himmel/state/lane-policy.json"
+out="$(c8m_run)"
+if grepq "$out" 'cannot be read (invalid JSON)' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked for a broken policy"; else fail "C8 models broken policy -> $(printf '%s' "$out" | grep C8)"; fi
+rm -f "$t/home/.himmel/state/lane-policy.json"
+out="$(c8m_run)"
+if grepq "$out" 'model names not checked: the live model policy' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked without a policy"; else fail "C8 models no policy -> $(printf '%s' "$out" | grep C8)"; fi
+rm -f "$t/sm.json"
+out="$(c8m_run)"
+if grepq "$out" 'model names not checked: the model list' && ! grepq "$out" 'name a current model'; then pass "C8 models -> not checked without the model list"; else fail "C8 models no list -> $(printf '%s' "$out" | grep C8)"; fi
+rm -rf "$t"
+
 echo "== C8: no armed cadence runners -> OK C8-cadence =="
 t="$(mktemp -d)"; mkdir -p "$t/claude"; write_settings "$t/claude" "$WRAPPER"
 out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
@@ -1878,6 +1945,53 @@ if grepq "$out" 'INFO C77-bridge-stale' && grepq "$out" -F 'unreadable' && ! gre
 else
     fail "C77 unreadable start time -> $(printf '%s' "$out" | grep -A1 C77)"
 fi
+c77_old="$(git -C "$t/repo" rev-parse HEAD)"
+printf 'y\n' >> "$t/repo/scripts/lib/a.sh"
+GIT_AUTHOR_DATE='2026-10-28T10:00:00Z' GIT_COMMITTER_DATE='2026-10-28T10:00:00Z' git -C "$t/repo" -c user.name=t -c user.email=t@t commit -q -am 'fix: newer lib change'
+fake_systemctl "$t/probe" enabled 424242 0 '@1893000000'
+mv "$t/probe/systemctl" "$t/probe/systemctl.base"
+cat > "$t/probe/systemctl" <<STUB
+case "\$*" in *ActiveEnterTimestampMonotonic*) cat "$t/mono"; exit 0 ;; esac
+exec "$t/probe/systemctl.base" "\$@"
+STUB
+chmod +x "$t/probe/systemctl"
+c77_run() { HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1; }
+echo 555 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'WARN C77-bridge-stale' && grepq "$out" -F 'fix: newer lib change'; then
+    pass "C77 -> WARN (commit older than the start, but the remembered commit lacks it)"
+else
+    fail "C77 remembered commit lacks it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+if ! grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line claims no owed restart without the marker"
+else
+    fail "C77 owed without marker -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+printf 'BEHIND:bridge_restart-waiting\n' > "$t/home/.himmel/state/station-sync.state"
+out="$(c77_run)"
+if grepq "$out" -F 'a restart is owed'; then
+    pass "C77 fix line says a restart is owed"
+else
+    fail "C77 fix line (owed) -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+rm -f "$t/home/.himmel/state/station-sync.state"
+printf '%s\n555\n' "$(git -C "$t/repo" rev-parse HEAD)" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> OK (the remembered commit has it)"
+else
+    fail "C77 remembered commit has it -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
+echo 999 > "$t/mono"
+printf '%s\n555\n' "$c77_old" > "$t/home/.himmel/state/bridge-restart.sha"
+out="$(c77_run)"
+if grepq "$out" 'OK   C77-bridge-stale' && ! grepq "$out" -F 'started by station-sync on'; then
+    pass "C77 -> time rule when the running start is not the recorded one (restarted by hand)"
+else
+    fail "C77 hand restart -> $(printf '%s' "$out" | grep -A1 C77)"
+fi
 fake_systemctl "$t/probe" notfound
 out="$(HIMMEL_DOCTOR_SYSTEMCTL="$t/probe/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color --only C77 --root "$t/repo" 2>&1)"
 if ! grepq "$out" 'WARN C77-bridge-stale' && ! grepq "$out" 'FAIL C77-bridge-stale'; then
@@ -2518,7 +2632,7 @@ rm -rf "$t"
 echo "== C105: the doctor counts memory notes that point at dead paths or closed work =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c105.XXXXXX")" || { fail "C105: mktemp -d failed"; exit 1; }
 mkdir -p "$t/mem" "$t/mirror/HIMMEL"
-c105_run() { env MEMDIR="${1-$t/mem}" MEMORY_TRUTH_REPO= MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" JIRA_PROJECT_KEY=HIMMEL CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C105 --no-color 2>&1; }
+c105_run() { env -u CLAUDE_CONFIG_DIR LUNA_VAULT_PATH="${2-$t/no-vault}" MEMDIR="${1-$t/mem}" MEMORY_TRUTH_REPO= MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" JIRA_PROJECT_KEY=HIMMEL CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C105 --no-color 2>&1; }
 printf -- '---\nname: live\n---\n\nRun scripts/himmel-doctor.sh now.\n' > "$t/mem/live.md"
 out="$(c105_run)"
 if grepq "$out" 'OK   C105-memory-truth' && ! grepq "$out" 'WARN C105'; then pass "C105 a note naming a path on main -> OK"; else fail "C105 live path -> $out"; fi
@@ -2541,6 +2655,55 @@ out="$(MEMORY_TRUTH_LEDGER="$t/ledger" c105_run "$t/mem-kw")"
 if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)'; then pass "C105 a returned corrected line (known-wrong) -> WARN counting 1, never 0"; else fail "C105 known-wrong -> $out"; fi
 out="$(c105_run "$t/no-store")"
 if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
+rm -f "$t/mem/dead.md"
+out="$(c105_run)"
+if grepq "$out" 'OK   C105-memory-truth' && ! grepq "$out" 'no-vault'; then pass "C105 a vault that is not there is left out without a word"; else fail "C105 no vault -> $out"; fi
+mkdir -p "$t/vault"; git -C "$t/vault" init -q
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 a vault with no memory folder is left out without a word"; else fail "C105 vault without a store -> $out"; fi
+c105_vault="$(cd "$t/vault" && env -u CLAUDE_CONFIG_DIR HOME="$t/home" bash -c ". \"\$1\" && memory_resolve_memdir" _ "$REPO_ROOT/scripts/lib/memory-slug.sh")"
+case "$c105_vault" in "$t"/home/*) ;; *) fail "C105: the vault fixture store is not under the scratch home: '$c105_vault'"; exit 1 ;; esac
+mkdir -p "$c105_vault"
+printf -- '---\nname: v\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\nRun \140bash scripts/himmel-doctor.sh --no-such-flag-c105\140 too.\n' > "$c105_vault/v.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F "MEMORY_TRUTH_OWN=$(cd "$t/vault" && pwd) MEMDIR=$c105_vault bash"; then pass "C105 a dead path and a dead flag in the vault's memory folder -> WARN counting 2, naming the folder"; else fail "C105 vault store -> $out"; fi
+mv "$c105_vault/v.md" "$t/v.kept"
+mkdir -p "$t/vault/scripts"
+printf 'exit 0\n' > "$t/vault/scripts/vault-only-c105.sh"
+printf -- '---\nname: own\n---\n\nRun scripts/vault-only-c105.sh now.\n' > "$c105_vault/own.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 a vault note naming a script only the vault has -> OK"; else fail "C105 vault's own script -> $out"; fi
+printf 'exit 0\n' > "$t/vault/scripts/himmel-doctor.sh"
+printf -- '---\nname: own\n---\n\nRun \140bash scripts/himmel-doctor.sh --vault-only-c105\140 now.\n' > "$c105_vault/own.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 an option of the vault's own copy of a script -> OK"; else fail "C105 vault's own option -> $out"; fi
+rm -rf "$t/vault/scripts" "$c105_vault/own.md"
+mv "$t/v.kept" "$c105_vault/v.md"
+printf -- '---\nname: dead\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\n' > "$t/mem/dead.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 3 memory note finding(s)'; then pass "C105 counts both memory folders together"; else fail "C105 both stores -> $out"; fi
+out="$(c105_run "$t/no-store" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F 'one memory folder was not checked'; then pass "C105 a missing first folder is named beside the vault's findings"; else fail "C105 one store missing -> $out"; fi
+out="$(c105_run "$c105_vault" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)'; then pass "C105 the vault folder named as the first folder is read once"; else fail "C105 same store twice -> $out"; fi
+rm -f "$t/mem/dead.md"
+mkdir -p "$t/mem-wait"
+printf -- '---\nname: w\n---\n\nWork waits on %s-9.\nBy decision 901 it is closed.\n' "$KP" > "$t/mem-wait/w.md"
+mv "$t/mirror" "$t/mirror.gone"
+out="$(MEMORY_TRUTH_RULINGS="$t/none.jsonl" c105_run "$t/mem-wait")"
+direct="$(cd "$REPO_ROOT" && env MEMDIR="$t/mem-wait" MEMORY_TRUTH_REPO="$REPO_ROOT" MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" MEMORY_TRUTH_RULINGS="$t/none.jsonl" MEMORY_TRUTH_LEDGER="$t/no-ledger" JIRA_PROJECT_KEY=HIMMEL HOME="$t/home" bash scripts/memory/check-memory-truth.sh 2>&1)"
+if grepq "$(grep -m1 '^memory-truth:' <<< "$direct")" -F 'dead-decision is not configured'; then pass "C105 the fixture prints another notice first"; else fail "C105 fixture notice -> $direct"; fi
+mv "$t/mirror.gone" "$t/mirror"
+if grepq "$out" -F 'check not run: memory-truth: Jira mirror missing or unreadable'; then pass "C105 a missing ticket mirror is named before other notices"; else fail "C105 mirror notice -> $out"; fi
+if [ "$(id -u)" -ne 0 ]; then
+    chmod 000 "$c105_vault"
+    out="$(c105_run "$t/mem" "$t/vault")"
+    chmod 700 "$c105_vault"
+    if ! grepq "$out" 'OK   C105' && grepq "$out" -F 'cannot read the memory dir'; then pass "C105 an unreadable vault folder is not OK"; else fail "C105 unreadable vault -> $out"; fi
+fi
+mkdir -p "$t/vault-nogit"
+out="$(GIT_CEILING_DIRECTORIES="$t" c105_run "$t/mem" "$t/vault-nogit")"
+if ! grepq "$out" 'OK   C105' && grepq "$out" -F "the vault's memory folder was not found"; then pass "C105 a vault whose memory folder cannot be found is not OK"; else fail "C105 vault not resolved -> $out"; fi
 rm -rf "$t"
 
 echo "== C139: the doctor checks the memory store's structure, from any start folder =="
@@ -3166,6 +3329,23 @@ if grepq "$out" 'WARN C130-station-sync: station-sync.state'; then pass "C130 a 
 touch "$t/home/ss.state"
 out="$(c130_run)"
 if grepq "$out" 'OK   C130-freshness: [0-9]* installed component' && ! grepq "$out" 'WARN C130'; then pass "C130 a fresh station-sync.state -> OK"; else fail "C130 fresh sync -> $(printf '%s' "$out" | grep C130)"; fi
+mkdir -p "$t/home/.himmel/state"; printf 'BEHIND:plugins,usage_stale\n' > "$t/home/ss.state"
+printf '{"version":1,"station":{"heal":"off"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" -F 'INFO C130-station-heal: Healing the station is switched off (no pulse has skipped a heal since) (setting station.heal); it stays behind on: plugins; switch it on: himmelctl config set station.heal on'; then pass "C130 heal off with no skip yet -> INFO saying so"; else fail "C130 heal off -> $(printf '%s' "$out" | grep C130)"; fi
+echo 1766551200 > "$t/home/.himmel/state/station-heal-off-since"
+out="$(c130_run)"
+if grepq "$out" 'INFO C130-station-heal: Healing the station is switched off since [0-9][0-9] Dec [0-9][0-9]:[0-9][0-9] '; then pass "C130 heal off -> INFO with the time it began"; else fail "C130 heal since -> $(printf '%s' "$out" | grep C130)"; fi
+printf '{"version":1,"station":{"heal":"maybe"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" 'WARN C130-station-heal: .*not on or off'; then pass "C130 an invalid station.heal -> WARN"; else fail "C130 heal invalid -> $(printf '%s' "$out" | grep C130)"; fi
+printf 'not json\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if grepq "$out" 'WARN C130-station-heal: .*cannot be read'; then pass "C130 an unreadable config -> WARN"; else fail "C130 heal unreadable -> $(printf '%s' "$out" | grep C130)"; fi
+printf '{"version":1,"station":{"heal":"on"}}\n' > "$t/home/.himmel/config.json"
+out="$(c130_run)"
+if ! grepq "$out" 'C130-station-heal'; then pass "C130 heal on -> no line"; else fail "C130 heal on -> $(printf '%s' "$out" | grep C130)"; fi
+rm -f "$t/home/.himmel/config.json" "$t/home/.himmel/state/station-heal-off-since"; printf 'ok\n' > "$t/home/ss.state"
 rm -rf "$t"
 
 echo "== C131: the state database ledger, on fixtures built by the real himmel-state =="
@@ -3229,7 +3409,7 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 2 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

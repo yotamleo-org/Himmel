@@ -4,12 +4,21 @@
       "purpose": "UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex)",
       "uiProfile": true,
       "fromAgy": "design",
-      "dropSkills": ["gemini-prompting"],
-      "requireSkills": ["gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-prompting"],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting",
+        "higgsfield-generate",
+        "higgsfield-faceless-video",
+        "higgsfield-prompting"
+      ],
       "localSkills": [
         {
           "path": "scripts/codex/profile-skills/skills",
-          "include": ["gpt-prompting"]
+          "include": [
+            "gpt-prompting"
+          ]
         }
       ],
       "mcpServers": {
@@ -18,7 +27,11 @@
         },
         "shadcn": {
           "command": "npx",
-          "args": ["-y", "shadcn@4.21.0", "mcp"]
+          "args": [
+            "-y",
+            "shadcn@4.21.0",
+            "mcp"
+          ]
         }
       }
     },
@@ -26,12 +39,22 @@
       "purpose": "Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex)",
       "uiProfile": true,
       "fromAgy": "creative",
-      "dropSkills": ["gemini-prompting"],
-      "requireSkills": ["cook", "gpt-prompting", "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-prompting"],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "cook",
+        "gpt-prompting",
+        "higgsfield-generate",
+        "higgsfield-faceless-video",
+        "higgsfield-prompting"
+      ],
       "localSkills": [
         {
           "path": "scripts/codex/profile-skills/skills",
-          "include": ["gpt-prompting"]
+          "include": [
+            "gpt-prompting"
+          ]
         }
       ],
       "mcpServers": {
@@ -40,9 +63,670 @@
         },
         "shadcn": {
           "command": "npx",
-          "args": ["-y", "shadcn@4.21.0", "mcp"]
+          "args": [
+            "-y",
+            "shadcn@4.21.0",
+            "mcp"
+          ]
         }
       }
+    },
+    "design-a11y": {
+      "generated": true,
+      "purpose": "Platform accessibility & UI polish add-on — NOT Minerva specs",
+      "fromProfiles": [
+        "design-a11y"
+      ],
+      "resolve": "addon",
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {},
+      "uiProfile": true
+    },
+    "design-reference": {
+      "generated": true,
+      "purpose": "UI reference & taste exploration add-on — NOT Minerva specs",
+      "fromProfiles": [
+        "design-reference"
+      ],
+      "resolve": "addon",
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {},
+      "uiProfile": true
+    },
+    "design-trial": {
+      "generated": true,
+      "purpose": "Experimental UI hallmark trial add-on — NOT Minerva specs",
+      "fromProfiles": [
+        "design-trial"
+      ],
+      "resolve": "addon",
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {},
+      "uiProfile": true
+    },
+    "code-ui": {
+      "generated": true,
+      "purpose": "Playwright browser MCP add-on",
+      "fromProfiles": [
+        "code-ui"
+      ],
+      "resolve": "addon",
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "playwright": {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@playwright/mcp@0.0.83",
+            "--headless"
+          ]
+        }
+      }
+    },
+    "lane-impl": {
+      "generated": true,
+      "purpose": "Dispatched lane implementation worker",
+      "fromProfiles": [
+        "lane-impl"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {}
+    },
+    "worker-impl": {
+      "generated": true,
+      "purpose": "Code builds, bugfixes & test suites",
+      "fromProfiles": [
+        "worker-impl"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "worker-eval": {
+      "generated": true,
+      "purpose": "Evaluation & benchmark runs",
+      "fromProfiles": [
+        "worker-eval"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "worker-docs": {
+      "generated": true,
+      "purpose": "Minerva software specs, implementation plans & docs",
+      "fromProfiles": [
+        "worker-docs"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "worker-bus": {
+      "generated": true,
+      "purpose": "Himmel-bus integration builds",
+      "fromProfiles": [
+        "worker-bus"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "worker-vm": {
+      "generated": true,
+      "purpose": "Test-VM & infrastructure verification builds",
+      "fromProfiles": [
+        "worker-vm"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "worker-e2e": {
+      "generated": true,
+      "purpose": "Headless browser & E2E verification builds",
+      "fromProfiles": [
+        "worker-e2e"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "playwright": {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@playwright/mcp@0.0.83",
+            "--headless"
+          ]
+        },
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "worker-gcp": {
+      "generated": true,
+      "purpose": "GCP live microVM & cloud-worker verification builds",
+      "fromProfiles": [
+        "worker-gcp"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {
+        "himmel-bus": {
+          "command": "npm",
+          "args": [
+            "--prefix",
+            "${HIMMEL_REPO}/marketplace/plugins/himmel-bus",
+            "run",
+            "--silent",
+            "start"
+          ]
+        }
+      }
+    },
+    "lane-review": {
+      "generated": true,
+      "purpose": "Code review & critic worker (read-only unproven; no shell network)",
+      "fromProfiles": [
+        "lane-review"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {},
+      "sandbox": "read-only"
+    },
+    "auditor": {
+      "generated": true,
+      "purpose": "Read-only codebase, security & graphify auditor (read-only unproven; no shell network)",
+      "fromProfiles": [
+        "auditor"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [
+        "graphify@himmel"
+      ],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {},
+      "sandbox": "read-only"
+    },
+    "lane-content": {
+      "generated": true,
+      "purpose": "Vault & content lane worker",
+      "fromProfiles": [
+        "lane-content"
+      ],
+      "resolve": "role",
+      "skillAllow": [
+        "handover",
+        "pr-check",
+        "stuck-playbook",
+        "qmd",
+        "executing-plans",
+        "test-driven-development",
+        "systematic-debugging",
+        "verification-before-completion",
+        "receiving-code-review",
+        "requesting-code-review",
+        "minerva",
+        "effort-assess",
+        "ticket-standard",
+        "grilling",
+        "brainstorming",
+        "writing-plans"
+      ],
+      "allowPluginSkills": [
+        "obsidian-triage@himmel"
+      ],
+      "dropSkills": [
+        "gemini-prompting"
+      ],
+      "requireSkills": [
+        "gpt-prompting"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": [
+            "gpt-prompting"
+          ]
+        }
+      ],
+      "mcpServers": {}
     }
   }
 }

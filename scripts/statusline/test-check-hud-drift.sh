@@ -189,6 +189,19 @@ run_test "spaced path survives offending-path report intact" '
   printf "%s" "$out" | grep -q "dist/my file.js"
 '
 
+run_test "a leading-dash file is hashed; a name with a line break is reported missing" '
+  setup_repo && cd "$R" || exit 1;
+  echo dash > "$HUD_REL/-dash.js"; git add -f "$HUD_REL"; git commit -qm dash;
+  bash "$SCRIPT" --write >/dev/null 2>&1 || exit 1;
+  grep -q -- "  -dash.js" "$HUD_REL/VENDORED.manifest" || exit 1;
+  expect_rc 0 bash "$SCRIPT" || exit 1;
+  echo nl > "$HUD_REL/a
+b.js"; git add -f "$HUD_REL";
+  out=$(bash "$SCRIPT" 2>&1); rc=$?;
+  [ "$rc" -eq 1 ] || exit 1;
+  printf "%s" "$out" | grep -q "MISSING"
+'
+
 run_test "autocrlf stability: CRLF worktree and LF worktree record the SAME pin" '
   setup_repo || exit 1; RA="$R";
   git -C "$RA" config core.autocrlf true;

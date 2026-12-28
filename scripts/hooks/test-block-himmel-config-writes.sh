@@ -49,6 +49,42 @@ file_case ".. segment resolving to the config -> block" block Write "$HOME/.himm
 file_case "another file in ~/.himmel -> allow" allow Write "$HOME/.himmel/notes.txt"
 file_case "a config.json elsewhere -> allow" allow Write "$T/other/config.json"
 
+echo "== ~/.himmel/phase, the program the phase entries ask =="
+PHASE="$HOME/.himmel/phase"
+mkdir -p "$PHASE"
+file_case "13011 Write of the program -> block" block Write "$PHASE/himmel"
+bash_case "13011 cp into the folder -> block" block "cp $T/built $PHASE"
+run "13011 apply_patch Add File in the folder -> block" block "$(jq -nc --arg c "*** Begin Patch"$'\n'"*** Add File: $PHASE/himmel"$'\n'"+x"$'\n'"*** End Patch" '{tool_name:"apply_patch",tool_input:{command:$c}}')"
+bash_case "13011 reading the record -> allow" allow "cat $PHASE/placed"
+file_case "13011 the repository's phase list -> allow" allow Write "$T/repo/scripts/himmel/phase/list"
+file_case "13011 Edit of the live list -> block" block Edit "$PHASE/live"
+bash_case "13011 redirect into the folder -> block" block "echo x > $PHASE/live"
+bash_case "13011 append into the folder -> block" block "echo x >> $PHASE/live"
+bash_case "13011 tee into the folder -> block" block "echo x | tee $PHASE/live"
+bash_case "13011 mv into the folder -> block" block "mv $T/built $PHASE/himmel"
+bash_case "13011 mv out of the folder -> block" block "mv $PHASE/himmel $T/gone"
+bash_case "13011 rm of the program -> block" block "rm -f $PHASE/himmel"
+bash_case "13011 ln into the folder -> block" block "ln -sf $T/built $PHASE/himmel"
+bash_case "13011 listing the folder -> allow" allow "ls -l $PHASE"
+bash_case "13011 writing beside the folder -> allow" allow "echo x > $HOME/.himmel/phase-notes.txt"
+
+PROG="scripts/himmel/phase-program.sh"
+bash_case "13011 on, on the real home -> block" block "bash $PROG on $T/built 0000"
+bash_case "13011 off, on the real home -> block" block "bash $PROG off"
+bash_case "13011 off, HOME written as the real one -> block" block "HOME=$HOME bash $PROG off"
+bash_case "13011 state -> allow" allow "bash $PROG state"
+bash_case "13011 count -> allow" allow "bash $PROG count"
+bash_case "13011 on, a test's own home -> allow" allow "HOME=$T/own bash $PROG on $T/built 0000"
+bash_case "14286 the switch command, call 1 -> block" block "bash -o pipefail $PROG off"
+bash_case "14286 the switch command, call 2 -> block" block "env -u X bash $PROG off"
+bash_case "14286 the switch command, call 3 -> block" block "timeout -s TERM 10 bash $PROG off"
+bash_case "14286 reading the program -> allow" allow "bash -c 'cat $PROG'"
+bash_case "14286 a list line that names the program -> allow" allow $'cat <<T\n- see '"$PROG"$' today\nT'
+{ mkdir -p "$T/linkhome" "$T/store/phase" && ln -s "$T/store" "$T/linkhome/.himmel"; } || exit 1
+HOME="$T/linkhome" file_case "14286 the phase folder, call 1 -> block" block Write "$T/store/phase/himmel"
+HOME="$T/linkhome" bash_case "14286 the phase folder, call 2 -> block" block "cp $T/built $T/store/phase/himmel"
+HOME="$T/linkhome" file_case "14286 a file beside the phase folder -> allow" allow Write "$T/store/notes.txt"
+
 echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
 file_case "7888 .himmel/L/../config.json (L symlinked elsewhere) -> block" block Write "$HOME/.himmel/L/../config.json"
@@ -521,13 +557,50 @@ big_case() {
     if [ -n "$max" ] && [ $((e - s)) -gt "$max" ]; then bad "$label - took $((e - s)) ms, bound $max ms"; return; fi
     ok "$label ($((e - s)) ms)"
 }
+yard_ms() { local s; s=$(now_ms); bash -c 'for ((i = 0; i < 100000; i++)); do s=x${i}y; s=${s#x}; done'; echo $(($(now_ms) - s)); }
+allow_ms() {
+    local s rc=0
+    s=$(now_ms)
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 60 bash "$HOOK" < "$T/now.json" >/dev/null 2>&1 || rc=$?
+    else
+        bash "$HOOK" < "$T/now.json" >/dev/null 2>&1 || rc=$?
+    fi
+    MS=$(($(now_ms) - s))
+    return "$rc"
+}
+grow_case() {
+    local label="$1" f="$2" sf="$3" tenths="$4" big="" small="" yard="" t
+    bigjson "$f" > "$T/big.json"
+    bigjson "$sf" > "$T/small.json"
+    for _ in 1 2 3; do
+        t=$(yard_ms); if [ -z "$yard" ] || [ "$t" -lt "$yard" ]; then yard=$t; fi
+        cp "$T/small.json" "$T/now.json"
+        allow_ms || { bad "$label - the small input was not allowed (rc=$?)"; return; }
+        if [ -z "$small" ] || [ "$MS" -lt "$small" ]; then small=$MS; fi
+        cp "$T/big.json" "$T/now.json"
+        allow_ms || { bad "$label - expected allow, got rc=$?"; return; }
+        if [ -z "$big" ] || [ "$MS" -lt "$big" ]; then big=$MS; fi
+    done
+    t="1000 headers ${big} ms, 125 headers ${small} ms, yardstick ${yard} ms"
+    if [ "$big" -gt $((small * 12)) ]; then bad "$label - grows faster than the input: $t; the big one may take 12 times the small one"; return; fi
+    if [ $((small * 10)) -gt $((yard * tenths)) ]; then bad "$label - slow already at the small size: $t; the small one may take $tenths tenths of the yardstick"; return; fi
+    ok "$label ($t)"
+}
 mkdir -p "$T/cwd"
 big_patch 1000 > "$T/p1000.txt"
-CAP_BOUND_MS=3000; [ "$(uname -s)" = Darwin ] && CAP_BOUND_MS=20000 # prim-ok: Darwin timing budget
-big_case "1000 benign headers (at the cap) -> allow inside the time bound" allow "$T/p1000.txt" "$CAP_BOUND_MS"
 sed 's|src/dir/file|Src/DiR/FiLe|' "$T/p1000.txt" > "$T/p1000m.txt"
-FOLD_BOUND_MS=12000; [ "$(uname -s)" = Darwin ] && FOLD_BOUND_MS=24000
-HIMMEL_GUARD_FORCE_DARWIN=1 big_case "7888 Darwin seam: 1000 benign mixed-case headers (at the cap) -> allow inside the time bound" allow "$T/p1000m.txt" "$FOLD_BOUND_MS"
+big_patch 125 > "$T/p125.txt"
+sed 's|src/dir/file|Src/DiR/FiLe|' "$T/p125.txt" > "$T/p125m.txt"
+CAP_LABEL="1000 benign headers (at the cap) -> allow inside the time bound"
+FOLD_LABEL="7888 Darwin seam: 1000 benign mixed-case headers (at the cap) -> allow inside the time bound"
+if [ "$(uname -s)" = Darwin ]; then # prim-ok: Darwin timing budget
+    big_case "$CAP_LABEL" allow "$T/p1000.txt" 20000
+    HIMMEL_GUARD_FORCE_DARWIN=1 big_case "$FOLD_LABEL" allow "$T/p1000m.txt" 24000
+else
+    grow_case "$CAP_LABEL" "$T/p1000.txt" "$T/p125.txt" 15
+    HIMMEL_GUARD_FORCE_DARWIN=1 grow_case "$FOLD_LABEL" "$T/p1000m.txt" "$T/p125m.txt" 35
+fi
 big_patch 1001 > "$T/p1001.txt"
 big_case "1001 benign headers (over the cap) -> block" block "$T/p1001.txt"
 big_patch 999 "*** Update File: $CFG" > "$T/pcfg.txt"
@@ -776,6 +849,108 @@ nojq_case "10322 no jq: a JSON payload with a station path through a symlinked d
 nojq_case "10322 no jq: control, an unrelated path through a symlinked directory -> allow" allow "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$T/station-alias/notes.txt\"}}"
 run "10322 unparseable JSON with a literal comma in the station path string -> block" block "{\"tool_input\":{\"file_path\":\"$T/a,b/himmel.conf\""
 run "10322 control: unparseable JSON with an unrelated string value -> allow" allow "{\"tool_input\":{\"file_path\":\"$T/station-alias/notes.txt\""
+
+parity_case() {
+    local label="$1" want="$2" payload="$3"
+    [ -n "$payload" ] || exit 1
+    run "with jq: $label" "$want" "$payload"
+    nojq_case "without jq: $label" "$want" "$payload"
+    run "unparseable: $label" "$want" "${payload%?}"
+}
+parity_bash() {
+    local payload
+    payload=$(jq -nc --arg c "$3" --arg d "${4:-$T}" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}') || exit 1
+    parity_case "$1" "$2" "$payload"
+}
+parity_bash "phase program" block "bash $PROG off"
+parity_bash "phase state" allow "bash $PROG state"
+parity_bash "phase test home" allow "HOME=$T/own bash $PROG on built 0000"
+parity_bash "config set" block "himmelctl config set policy.x on"
+parity_bash "config reset" block "node scripts/himmelctl/bin.js config reset features.x"
+parity_bash "config migration" block "himmelctl config migrate --yes"
+parity_bash "config verb" block "himmelctl config \$verb policy.x on"
+parity_bash "config path" block "himmel config set \$path on"
+parity_bash "config segment" block "himmelctl config list && himmelctl config set policy.x on"
+parity_bash "config spelling" block "him\"mel\"ct\\l config set POLICY.x on"
+parity_bash "config continuation" block "himmelctl config s\\${NL}et policy.x on"
+parity_bash "config character" block "\$'\\x68immelctl' config set policy.x on"
+parity_bash "config get" allow "himmelctl config get policy.x"
+parity_bash "audit accept" block "bash scripts/lib/config-audit.sh accept"
+parity_bash "audit expansion" block "bash scripts/lib/config-audit.sh \$verb"
+parity_bash "audit choices" block "bash scripts/lib/config-audit.sh {accept,list}"
+parity_bash "audit list" allow "bash scripts/lib/config-audit.sh list"
+parity_bash "restore enrollment" block "python3 scripts/telegram/config-restore.py enroll"
+parity_bash "restore function" block "_ca_restore x"
+parity_bash "lane policy selection" block "HIMMEL_LANE_POLICY_PATH=$T/other node app.js"
+parity_bash "role mapping" block "node scripts/lib/api-roles.mjs write"
+parity_bash "role check" allow "node scripts/lib/api-roles.mjs check"
+parity_bash "directory copy" block "cp -r x ~/.himmel/"
+parity_bash "cache copy" allow "cp a ~/.himmel/cache/x"
+parity_bash "directory move" block "mv ~/.himmel/state $T/backup"
+parity_bash "directory sync" block "rsync -a src/ $T/station-alias/profiles"
+parity_bash "directory install" block "install -t $T/S file"
+parity_bash "directory link" block "ln -s x ~/.himmel/state"
+parity_bash "directory removal" block "rm -rf ~/.himmel/sta*"
+parity_bash "empty directory" block "rmdir ~/.himmel"
+parity_bash "directory unlink" block "unlink $T/S"
+parity_bash "relative directory" block "cp x ." "$T/S"
+parity_bash "relative file" block "cp x alias.json"
+parity_bash "folded phase name" block "echo x > ~/.HIMMEL/PHASE/live"
+parity_bash "joined file name" block "echo x > $HOME/.hi\"mmel\"/config.json"
+parity_bash "package command" allow "brew install jq"
+parity_bash "unrelated read" allow "cat $T/notes.txt"
+parity_bash "unrelated word" allow "echo hello"
+parity_bash "unrelated directory" allow "cp x $T/backup/"
+parity_case "lexical name" block "$(jq -nc --arg p "$T/S/L/../config.json" '{tool_name:"Edit",tool_input:{file_path:$p}}')"
+export HIMMEL_CONFIG_AUDIT_ENV_FILE="$T/clone/.env"
+parity_case "station file" block "$(jq -nc --arg p "$T/clone/.env" '{tool_name:"Write",tool_input:{file_path:$p}}')"
+parity_case "station link" block "$(jq -nc --arg p "$T/clone-alias.env" '{tool_name:"Edit",tool_input:{file_path:$p}}')"
+parity_case "other project" allow "$(jq -nc --arg p "$T/other/.env" '{tool_name:"Write",tool_input:{file_path:$p}}')"
+unset HIMMEL_CONFIG_AUDIT_ENV_FILE
+relative_patch=$(jq -nc --arg d "$T" '{tool_name:"apply_patch",cwd:$d,tool_input:{command:"*** Begin Patch\n*** Update File: alias.json\n@@\n*** End Patch"}}') || exit 1
+parity_case "relative patch" block "$relative_patch"
+run "unparseable: phase text" block "{not json bash $PROG off"
+run "unparseable: directory text" block "{not json cp x $T/S"
+run "unparseable: unrelated text" allow "{not json echo hello"
+
+large_write="without jq: a 200 KB Write to an ordinary file within 30 seconds"
+if node - "$T/nojq-bin" "$HOOK" <<'JS'
+const [bin, hook] = process.argv.slice(2);
+const content = "a plain note with space and some words\n".repeat(5000);
+const result = require("node:child_process").spawnSync("bash", [hook], {
+    env: { ...process.env, PATH: bin },
+    input: JSON.stringify({ tool_name: "Write", tool_input: { file_path: "notes.txt", content } }),
+    timeout: 30000,
+    killSignal: "SIGKILL"
+});
+if (result.error) throw result.error;
+process.exit(result.status === 0 ? 0 : 1);
+JS
+then ok "$large_write"; else bad "$large_write"; fi
+
+mkdir -p "$T/field-bin" || exit 1
+cat > "$T/field-bin/jq" <<'SH' || exit 1
+#!/bin/sh
+case "$*" in
+    *utf8bytelength*) ;;
+    *"$FIELD"*) cat >/dev/null; exit 1 ;;
+esac
+exec "$REAL_JQ" "$@"
+SH
+chmod +x "$T/field-bin/jq" || exit 1
+field_case() {
+    local real
+    real=$(command -v jq) || exit 1
+    REAL_JQ="$real" FIELD="$2" PATH="$T/field-bin:$PATH" run "field: $1" "$3" "$4"
+}
+phase_call=$(jq -nc --arg c "bash $PROG off" '{tool_name:"Bash",tool_input:{command:$c}}') || exit 1
+field_case "tool" '.tool_name' block "$phase_call"
+field_case "command" '.tool_input.command' block "$phase_call"
+field_case "file" '.tool_input.file_path' block "$(jq -nc --arg p "$CFG" '{tool_name:"Write",tool_input:{file_path:$p}}')"
+field_case "patch" '.tool_input.patch' block "$relative_patch"
+field_case "cwd" '.cwd' block "$relative_patch"
+field_case "unrelated command" '.tool_input.command' allow '{"tool_name":"Bash","tool_input":{"command":"echo hello"}}'
+
 { mkdir -p "$T/cfgreal/profiles" && ln -s "$T/cfgreal" "$T/cfglink" && ln -s "$T/elsewhere/himmel.conf" "$T/cfgreal/himmel.conf"; } || { echo "FAIL: cannot build the config-dir fixtures" >&2; exit 1; }
 HIMMEL_CONFIG_DIR="$T/cfglink"; export HIMMEL_CONFIG_DIR
 bash_case "10322 a profile spelled by the physical config directory when HIMMEL_CONFIG_DIR is a symlink and himmel.conf links elsewhere -> block" block "tee $T/cfgreal/profiles/lab.conf"
@@ -998,15 +1173,25 @@ BASE_HOOKS="$T/base/scripts"
 mkdir -p "$BASE_HOOKS/hooks" "$BASE_HOOKS/lib"
 cp -R "$HOOKS/lib" "$BASE_HOOKS/hooks/"; cp "$HOOKS/../lib/config-audit.sh" "$HOOKS/../lib/load-dotenv.sh" "$BASE_HOOKS/lib/" 2>/dev/null
 sed 's/^.*policy-home\.cjs" path.*$/:/' "$HOOK" > "$BASE_HOOKS/hooks/block-himmel-config-writes.sh"
-p95_ms() {
-    local hook="$1" payload="$2" i start times="$T/times"
-    : > "$times"
+turn_ms() {
+    local times="$1" payload="$2" start
+    shift 2
+    start=${EPOCHREALTIME/[.,]/}
+    printf '%s' "$payload" | "$@" >/dev/null 2>&1
+    echo $(( (${EPOCHREALTIME/[.,]/} - start) / 1000 )) >> "$times"
+}
+p95_of() { sort -n "$1" | sed -n '48p'; }
+cost_round() {
+    local kind="$1" payload="$2" i guard base allowed
+    : > "$T/t.guard"; : > "$T/t.base"; : > "$T/t.spawn"
     for ((i = 0; i < 50; i++)); do
-        start=${EPOCHREALTIME/[.,]/}
-        printf '%s' "$payload" | bash "$hook" >/dev/null 2>&1
-        echo $(( (${EPOCHREALTIME/[.,]/} - start) / 1000 )) >> "$times"
+        turn_ms "$T/t.guard" "$payload" bash "$HOOK"
+        turn_ms "$T/t.base" "$payload" bash "$BASE_HOOKS/hooks/block-himmel-config-writes.sh"
+        [ "$kind" != edit ] || turn_ms "$T/t.spawn" "$payload" node "$HOOKS/../lib/policy-home.cjs" path
     done
-    sort -n "$times" | sed -n '48p'
+    guard=$(p95_of "$T/t.guard"); base=$(p95_of "$T/t.base")
+    if [ "$kind" = edit ]; then allowed=$(( 4 * $(p95_of "$T/t.spawn") )); else allowed=$base; fi
+    echo "$((guard - base - allowed)) $((guard - base)) $allowed"
 }
 if [ -n "${EPOCHREALTIME:-}" ]; then
     for kind in edit status cat; do
@@ -1015,8 +1200,8 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
             status) payload='{"tool_name":"Bash","tool_input":{"command":"git status"}}' ;;
             cat) payload="$(jq -nc --arg c "cat $T/cfg" '{tool_name:"Bash",tool_input:{command:$c}}')" ;;
         esac
-        added="$(for _ in 1 2 3; do echo $(( $(p95_ms "$HOOK" "$payload") - $(p95_ms "$BASE_HOOKS/hooks/block-himmel-config-writes.sh" "$payload") )); done | sort -n | sed -n '2p')"
-        if [ "$added" -le 200 ]; then ok "cost: $kind payload adds ${added} ms at p95"; else bad "cost: $kind payload adds ${added} ms at p95, over 200"; fi
+        read -r over added allowed <<< "$(for _ in 1 2 3; do cost_round "$kind" "$payload"; done | sort -n | sed -n '2p')"
+        if [ "$over" -le 0 ]; then ok "cost: $kind payload adds ${added} ms at p95, up to $allowed"; else bad "cost: $kind payload adds ${added} ms at p95, over $allowed"; fi
     done
 else
     echo "  SKIP cost timing: no EPOCHREALTIME"
