@@ -16,9 +16,8 @@ export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" GIT_CO
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR T3CODE_HOME T3_USERDATA
 export GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z
 mkdir "$HOME" "$w/lists" || setup "no scratch home"
-printf '{}\n' >"$w/lists/work-import.json"
 printf '# nwo=example/project\n# scope=all\n# complete rows=0\n' >"$w/prs"
-git init -q -b main "$w/repo" || setup "cannot start repo"
+git init -q --object-format=sha1 -b main "$w/repo" || setup "cannot start repo"
 git -C "$w/repo" config user.name worker
 git -C "$w/repo" config user.email worker@example.invalid
 git -C "$w/repo" remote add origin https://github.com/example/project.git || setup "cannot name remote"

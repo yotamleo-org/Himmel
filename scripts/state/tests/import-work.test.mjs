@@ -311,11 +311,13 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
-  git(s.lists, 'init', '-q', '-b', 'main', repo);
+  git(s.lists, 'init', '-q', '--object-format=sha1', '-b', 'main', repo);
   git(repo, 'config', 'user.email', 'worker@example.invalid');
   git(repo, 'config', 'user.name', 'worker');
   git(repo, 'remote', 'add', 'origin', 'https://github.com/example/project.git');
-  git(repo, 'commit', '-qm', 'init', '--allow-empty');
+  fs.writeFileSync(path.join(repo, 'tracked'), 'original');
+  git(repo, 'add', 'tracked');
+  git(repo, 'commit', '-qm', 'init');
   git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   const old = new Date('2020-01-01');
   const make = (name, ...args) => {
@@ -333,6 +335,8 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   make('fresh', '-b', 'fix/current');
   make('held', '--lock', '-b', 'fix/held');
   make('working', '-b', 'fix/working');
+  make('edited', '-b', 'fix/edited');
+  fs.writeFileSync(path.join(s.lists, 'edited', 'tracked'), 'recent change');
   const user = path.join(s.home, '.t3', 'userdata');
   fs.mkdirSync(user, { recursive: true });
   const owners = new DatabaseSync(path.join(user, 'statev2.sqlite'));
@@ -347,12 +351,19 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual(s.rows('piece').map((r) => r.body.key).sort(), [lost, detached].sort());
   assert.match(run().stdout, /, 0 written/);
+  assert.equal(s.run().status, 0);
+  s.put('work-import.json', '{"audits":[]}');
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('piece').map((r) => r.state), ['open', 'open']);
+  assert.deepEqual(s.rows('list').map((r) => r.state), ['open']);
   git(repo, 'worktree', 'remove', path.join(s.lists, 'lost'));
   assert.equal(run().status, 0);
   assert.equal(s.rows('piece').length, 2);
   assert.equal(s.rows('work').length, 0);
   s.put('prs', snapshot.replace('example/project', 'example/foreign'));
-  assert.equal(run().status, 1);
+  const foreign = run();
+  assert.equal(foreign.status, 1);
+  assert.match(foreign.stderr, /foreign PR cache/);
   s.put('prs', snapshot.replace('rows=2', 'rows=3'));
   assert.equal(run().status, 1);
   assert.equal(s.rows('piece').length, 2);
@@ -361,4 +372,12 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   assert.equal(run().status, 0);
   assert.deepEqual(s.rows('work').map((r) => [r.body.pieces, r.body.end, r.body.proof]), [[['worktrees#' + lost], 'done', 'commit ' + lost]]);
   assert.match(run().stdout, /, 0 written/);
+});
+
+test('worktree inventory reads its cache even without a work list configuration', () => {
+  const s = sandbox({});
+  s.cli('enable');
+  const res = s.run(s.lists, path.join(s.lists, 'missing-cache'));
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /worktree inventory unavailable/);
 });

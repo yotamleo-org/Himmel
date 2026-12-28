@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
-import { worktreeRows } from './worktree-audit.mjs';
+import { InventoryError, worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
@@ -223,7 +223,7 @@ export function apply(R, db, list, scan = L.leakCheck) {
 
 export function main(dir, repo, cache) {
   if (!dir || Boolean(repo) !== Boolean(cache)) { console.error('usage: import-work.mjs <dir> [repo pr-cache]'); return 64; }
-  if (!fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
+  if (!repo && !fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
   const notReady = () => { console.log('import-work: the state database has no rows yet; nothing was written'); return 0; };
   const R = D.resolveRoot();
   if (!fs.existsSync(R.dbPath)) return notReady();
@@ -236,7 +236,11 @@ export function main(dir, repo, cache) {
     let want;
     if (repo) {
       try { want = { rows: worktreeRows(repo, cache, have), read: [], failed: [], partial: [] }; }
-      catch { console.error('import-work: worktree inventory unavailable, previous rows preserved'); return 1; }
+      catch (e) {
+        const reason = e instanceof InventoryError ? e.message : e.code || 'command failed (exit ' + e.status + ')';
+        console.error('import-work: worktree inventory unavailable, previous rows preserved:', reason);
+        return 1;
+      }
     } else want = wanted(dir);
     const isCount = (r) => r.src === 'list:ledger';
     const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);

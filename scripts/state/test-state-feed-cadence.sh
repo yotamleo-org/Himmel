@@ -204,7 +204,8 @@ STUB_PLAN_REFRESH_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=
 check "a failing plan index refresh exits 1" '[ "$rc" = 1 ]'
 : >"$TMP/worktree.calls"; : >"$TMP/work.calls"
 STUB_WORK_RC=1 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/no-inventory.out" 2>&1; rc=$?
-check "inventory runs even with a warm cache and failure stops the prune" '[ "$rc" = 1 ] && grep -Fq " $TMP $TMP/state/wt-prs" "$TMP/work.calls" && ! grep -q "^prune" "$TMP/worktree.calls"'
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "inventory runs even with a warm cache and failure stops the prune" '[ "$rc" = 1 ] && grep -Fq " $TMP $TMP/state/wt-prs" "$TMP/work.calls" && [ "$prune_match" = 1 ]'
 STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h1.out" 2>&1; rc=$?
 check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'
 check "arm installed the hourly chores entry beside the feed" 'grep -q "^17 \* \* \* \* .*# HIMMEL-StateChores" "$TMP/tab"'
