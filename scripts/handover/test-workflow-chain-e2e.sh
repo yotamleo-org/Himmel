@@ -267,12 +267,14 @@ rm -f "$HOME/.himmel/config.json"
 echo "-- the merge guard without jq [${SECONDS}s]"
 mkdir -p "$SC/nojq"
 for t in node bash sh sed tr grep cat dirname basename readlink uname env date id mkdir mktemp rm head sleep git awk; do ln -s "$(type -P "$t")" "$SC/nojq/$t"; done
-MERGE_HOOK=$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("block-unresolved-cr-merge.sh"))' "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json")
+MERGE_HOOKS=$(jq -c '[.hooks.PreToolUse[].hooks[].command | select(contains("block-unresolved-cr-merge.sh") and (contains("--chain") | not))]' "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json")
+check "e: one hook command starts the merge guard alone" "$(jq length <<< "$MERGE_HOOKS")" "1"
+MERGE_HOOK=$(jq -r 'if length == 1 then .[0] else "exit 99" end' <<< "$MERGE_HOOKS")
 nojq() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$WT" | env -u CI_MERGE_GATE_OK -u CR_MERGE_GATE_OK PATH="$SC/nojq" RUN_NODE_EXTRA_PATH_DIRS= HIMMEL_REPO="$REPO_ROOT" CLAUDE_PROJECT_DIR="$REPO_ROOT" CLAUDE_PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops" /bin/sh -c "$MERGE_HOOK"; }
 rc_run NJ_M nojq "gh pr merge 77 --squash"
 rc_run NJ_G nojq "git status"
 check "e: the merge guard refuses a merge when jq is missing" "$NJ_M_RC" "2"
-contains "e: the refusal names jq" "$NJ_M_OUT" "jq"
+contains "e: the refusal names jq" "$NJ_M_OUT" "block-unresolved-cr-merge: jq is not on PATH"
 check "e: the merge guard still lets git status through without jq" "$NJ_G_RC" "0"
 
 echo "-- judge verdict: write-verdict.sh signs a GO [${SECONDS}s]"
