@@ -61,9 +61,11 @@ If the cache is missing or has no projects, **skip this step**: emit no Jira
 candidate list and mark every candidate `(new)` — i.e. vault-only proposals
 (a user who doesn't track this work in Jira gets no spurious ticket
 suggestions). Otherwise, for each tracked project KEY, fetch open issues (one
-literal command per project):
+literal command per project). `<himmel>` is the himmel primary checkout's
+absolute path (`$HIMMEL_REPO`); if you cannot find it, say the duplicate search
+was not run:
 ```bash
-node scripts/jira/dist/index.js list --project <KEY> --status "To Do,In Progress,Backlog" --limit 50
+node "<himmel>/scripts/jira/dist/index.js" list --jql "project = <KEY> AND statusCategory != Done" --limit 1000
 ```
 For each theme you'd propose as a ticket, compare its title against the open
 summaries across all tracked projects. If an open issue clearly already covers

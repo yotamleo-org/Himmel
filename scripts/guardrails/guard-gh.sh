@@ -101,11 +101,9 @@ EOF
     pr-push)
         if pred_check is_behind_origin_main && [ "$allow_stale" -eq 0 ]; then
             cat >&2 <<EOF
-guard-gh: WARN pr-push - branch is behind origin/main.
-Rebase or merge main first to avoid stale PR diffs. To proceed, re-issue with --allow-stale.
+guard-gh: advice pr-push - branch is behind origin/main.
+A green PR merges as it is (decision 2531); merge main in only for a conflict.
 EOF
-            emit_forward
-            exit 1
         fi
         emit_forward
         exit 0
