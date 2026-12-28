@@ -5,7 +5,12 @@
 # not inherit the API key or the lane selectors, or it would bill the API org.
 [ "${1:-}" = "--" ] && shift
 [ "$#" -gt 0 ] || { echo "usage: strip-env.sh -- <cmd> [args...]" >&2; exit 2; }
-exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN \
+org=()
+for v in $(compgen -e ANTHROPIC_ORG_); do
+  case "$v" in *_KEY) org+=(-u "$v") ;; esac
+done
+exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN ${org[@]+"${org[@]}"} \
+  -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u ANTHROPIC_FEDERATION_RULE_ID -u ANTHROPIC_ORGANIZATION_ID \
   -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT -u HIMMEL_API_KEY_ID \
   -u HIMMEL_API_CREDIT_CONFIG -u HIMMEL_API_CREDIT_SNAPSHOT -u HIMMEL_API_CREDIT_STATE \
   -u LQ_API_KEY -u LQ_API_ACCOUNT -u LQ_API_KEY_ID -u LQ_API_LANE \

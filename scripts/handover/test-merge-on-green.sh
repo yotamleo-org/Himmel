@@ -31,6 +31,7 @@ if [ -z "$MOG_SUITE_TMP" ] || [ ! -d "$MOG_SUITE_TMP" ]; then echo "FAIL: mktemp
 trap 'chmod -R u+rwX "$MOG_SUITE_TMP"; rm -rf "$MOG_SUITE_TMP"' EXIT
 export TMPDIR="$MOG_SUITE_TMP"
 export MOG_STATION_LOG="$MOG_SUITE_TMP/station.log"
+export MOG_DONE_CHECK=true
 
 MOG_VICTIM_SH="$MOG_SUITE_TMP/mog-victim.sh"
 cat >"$MOG_VICTIM_SH" <<'EOF'
@@ -1505,6 +1506,45 @@ assert_audit_has "base-modified: recorded as INDETERMINATE" "INDETERMINATE reaso
 assert_audit_lacks "base-modified: never a policy refusal" "REFUSED"
 assert_err_lacks "base-modified: no MERGE-BLOCKED alert" "MERGE-BLOCKED"
 
+dc_said="$MOG_SUITE_TMP/dc-said" dc_stub="$MOG_SUITE_TMP/dc-stub" dc_pid="$MOG_SUITE_TMP/dc-pid"
+mkdir -p "$MOG_SUITE_TMP/dc-home"
+dc_write() { printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho dc-noise\n%s\n' "$dc_said" "$1" > "$dc_stub"; chmod +x "$dc_stub"; : > "$dc_said"; }
+dc_wait() { for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$dc_said" ] && return 0; sleep 0.2; done; return 1; }
+dc_run() {
+    local code="$1" name="$2"; shift 2
+    STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
+    HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+        run_mog "$code" "$name" -- "$@"
+}
+dc_once() { if dc_wait && [ "$(grep -cx 'ACME-374 [0-9]*' "$dc_said")" = 1 ]; then pass; else fail "dc: not exactly one start with ticket and PR ($1: $(cat "$dc_said"))"; fi; }
+dc_write 'exit 1'
+dc_run 0 "dc: a check that fails leaves the merge as it was" --jira-transition
+dc_once "gh exit 0"
+if grepq "$LAST_ERR" -F dc-noise; then fail "dc: the check's output reached the merge output"; else pass; fi
+dc_write 'exit 1'
+STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED dc_run 0 "dc: the path where gh failed but the PR merged starts the check" --jira-transition
+dc_once "gh exit non-zero, merged"
+dc_write "echo \$\$ > '$dc_pid'; exec sleep 20"
+mkfifo "$MOG_SUITE_TMP/dc-pipe"
+cat "$MOG_SUITE_TMP/dc-pipe" > "$MOG_SUITE_TMP/dc-out" &
+dc_reader=$!
+MOG_STDOUT="$MOG_SUITE_TMP/dc-pipe" dc_run 0 "dc: a check that hangs does not hold the merge" --jira-transition
+dc_once "hanging"
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$dc_reader" 2>/dev/null || break; sleep 0.2; done
+if kill -0 "$dc_reader" 2>/dev/null; then fail "dc: a reader of the merge output does not get its end"; else pass; fi
+if kill -0 "$(cat "$dc_pid")" 2>/dev/null; then pass; else fail "dc: the hanging stub is not running, so the row proves nothing"; fi
+kill "$(cat "$dc_pid")" 2>/dev/null
+dc_write 'exit 0'
+dc_run 0 "dc: a bare merge closes no ticket"
+if dc_wait; then fail "dc: the check ran for a ticket the merge did not close"; else pass; fi
+STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
+HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_mog 0 "dc: a missing check script does not change the merge" -- --jira-transition
+assert_err_has "dc: a missing check script is said" "check not done: the done check of ACME-374"
+dc_write 'exit 0'
+HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_mog 0 "dc: a merge in another repository still merges" -- --jira-transition
+if dc_wait; then fail "dc: the check ran for a merge in another repository"; else pass; fi
 STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED run_mog 0 "gh rc!=0 + PR MERGED → exit 0"
 assert_state_requery "gh-rc!=0 path re-queries PR state (pinned)"
 assert_audit_has "gh-rc!=0 path records MERGED" "MERGED"

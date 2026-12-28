@@ -322,6 +322,16 @@ assert_eq "S5 import-env skips a name the manifest does not list, by line number
 assert_eq "S5 import-env skips the manifest's config keys" "1" "$(printf '%s' "$out" | grep -c 'skipped JIRA_EMAIL (config key')"
 assert_eq "S5 import-env stores the secret keys" "2" "$(grep -c '^service=himmel key=\(FIRECRAWL_API_KEY\|TELEGRAM_BOT_TOKEN\) scope=user' "$KSTUB_STORE")"
 assert_eq "S5 import-env stores no other key" "2" "$(grep -c . "$KSTUB_STORE")"
+cp "$KSTUB_STORE" "$TMP/s5-first.keep" || exit 1
+kreset
+printf 'PERPLEXITY_API_KEY=fake-p\nXAI_API_KEY=fake-x\n' >"$TMP/in-known.env"
+out=$(cd "$REPO" && "$HS" import-env "$TMP/in-known.env" 2>&1; echo "rc=$?")
+assert_eq "S5 import-env succeeds with both keys that setup does not ask for" "1" "$(printf '%s\n' "$out" | grep -c '^rc=0$')"
+for k in PERPLEXITY_API_KEY XAI_API_KEY; do
+    assert_eq "S5 import-env puts $k into the keyring" "1" "$(grep -c "^service=himmel key=$k scope=user" "$KSTUB_STORE")"
+done
+assert_eq "S5 import-env skips neither of them" "0" "$(printf '%s' "$out" | grep -c 'skipped\|not a known secret key')"
+cp "$TMP/s5-first.keep" "$KSTUB_STORE" || exit 1
 
 cp "$KSTUB_STORE" "$TMP/s5-store.keep"
 SVBIN="$TMP/sv-bin"
