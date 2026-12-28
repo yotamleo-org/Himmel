@@ -355,6 +355,9 @@ t="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/himmel-doctor-c33.XXXXXX")" || { fai
 mkdir -p "$t/claude" "$t/home/.himmel/state/station-checks"; write_settings "$t/claude" "$WRAPPER"
 printf 'station-mark-why\nsecond line\n' > "$t/home/.himmel/state/station-checks/undelivered"
 out="$(env -u STATION_CHECK_STATE_DIR CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C33 --no-color 2>&1)"
+mkdir "$t/elsewhere"; printf 'elsewhere-mark-why\n' > "$t/elsewhere/undelivered"
+out3="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/elsewhere" bash "$DOC" --only C33 --no-color 2>&1)"
+if grepq "$out3" 'WARN C33-alert-delivery: elsewhere-mark-why'; then pass "C33 station mark is read from STATION_CHECK_STATE_DIR"; else fail "C33 station dir -> $(printf '%s' "$out3" | grep C33)"; fi
 rm -f "$t/home/.himmel/state/station-checks/undelivered"
 out2="$(CLAUDE_DIR="$t/claude" HOME="$t/home" STATION_CHECK_STATE_DIR="$t/home/.himmel/state/station-checks" bash "$DOC" --only C33 --no-color 2>&1)"
 if grepq "$out" 'WARN C33-alert-delivery: station-mark-why' && grepq "$out2" 'C33-graph-stale' && ! grepq "$out2" -F 'station-mark-why'; then

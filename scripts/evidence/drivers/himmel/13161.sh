@@ -9,6 +9,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+# shellcheck source=/dev/null
+. scripts/lib/git-clean.sh && git_env_scrub
 cad="$PWD/scripts/state/state-feed-cadence.sh"
 [ -f "$cad" ] || fail "no state-feed-cadence.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13161.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib

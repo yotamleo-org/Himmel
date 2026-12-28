@@ -238,7 +238,12 @@ bash "$CAD" arm --force >"$TMP/paused.out" 2>&1; rc=$?
 check "arm --force leaves a paused job paused" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-StateChores" "$TMP/tab")" = 1 ] && grep -q "^#2520# .*# HIMMEL-StateChores" "$TMP/tab" && grep -q "HIMMEL-StateChores is paused" "$TMP/paused.out"'
 bash "$CAD" status >"$TMP/st4.out" 2>&1
 check "status says paused" 'grep -q "^paused     HIMMEL-StateChores" "$TMP/st4.out"'
-cp "$TMP/tab" "$TMP/tab.kept"; { grep -v "HIMMEL-StateChores" "$TMP/tab.kept"; echo "# HIMMEL-StateChores runs hourly"; echo "# Hourly chores use the marker # HIMMEL-StateChores"; } >"$TMP/tab"
+cp "$TMP/tab" "$TMP/tab.kept"
+sed '/# HIMMEL-StateChores/s/$/ off during maintenance/' "$TMP/tab.kept" >"$TMP/tab"; cp "$TMP/tab" "$TMP/tab.noted"
+bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
+bash "$CAD" status >"$TMP/st7.out" 2>&1
+check "a paused entry with a note after its marker stays paused" '[ "$rc" = 0 ] && grep -q "^paused     HIMMEL-StateChores" "$TMP/st7.out" && [ "$(grep -F "# HIMMEL-StateChores" "$TMP/tab")" = "$(grep -F "# HIMMEL-StateChores" "$TMP/tab.noted")" ]'
+{ grep -v "HIMMEL-StateChores" "$TMP/tab.kept"; echo "# HIMMEL-StateChores runs hourly";echo "# Hourly chores use the marker # HIMMEL-StateChores"; } >"$TMP/tab"
 bash "$CAD" status >"$TMP/st5.out" 2>&1
 check "a plain comment naming a job does not read paused" 'grep -q "^not armed  HIMMEL-StateChores" "$TMP/st5.out"'
 cp "$TMP/tab.kept" "$TMP/tab"
