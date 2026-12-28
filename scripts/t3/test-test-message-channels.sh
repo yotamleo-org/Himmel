@@ -3,6 +3,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SUITE="$HERE/test-message-channels.sh"
+. "$HERE/../lib/git-clean.sh" && git_env_scrub || exit 1
 T="$(mktemp -d -t msgch-test.XXXXXX)" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0

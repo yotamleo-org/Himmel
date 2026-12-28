@@ -12,6 +12,7 @@ BIN="${T3_SEND_BIN:-$HOME/.t3/bin/t3}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT="${T3_SEND_PROJECT:-$(cd "$HERE/../.." && pwd -P)}"
 WAIT="${T3_RT_WAIT:-30}"
+case "$WAIT" in '' | *[!0-9]*) echo "t3-roundtrip-vm: T3_RT_WAIT takes whole seconds" >&2; exit 2 ;; esac
 
 fail() { echo "ROUNDTRIP fail $1"; exit 1; }
 run_id() { jq -r '.thread.latestRunId // ""' <<<"$1"; }
