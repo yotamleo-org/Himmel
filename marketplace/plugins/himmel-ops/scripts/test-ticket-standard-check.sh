@@ -440,4 +440,35 @@ out="$(node "$pcli" --sections DoD,Proof --draft "$td/t3.md" 2>&1)"; rc=$?
 check "T3 a draft with no Proof section exits 0" "$rc" 0
 has "T3 a missing section is the empty string" "$out" '"Proof":""'
 
+signin(){
+  local f="$td/s-$1.md"
+  mkdraft "$f" "$1"
+  printf '## %s\n%s\n' "$1" "$2" >>"$f"
+  run Task "$f" "$q" --sector X
+}
+refused_signin(){
+  signin "$2" "$3"
+  check "$1: exits 1" "$rc" 1
+  has "$1: names the sign-in" "$out" "Claude sign-in on a test machine"
+}
+passed_signin(){
+  signin "$2" "$3"
+  check "$1: exits 0" "$rc" 0
+}
+# shellcheck disable=SC2016
+{
+refused_signin "S1 a sign-in command for a test VM" Proof 'Run `claude auth login` on the test VM, then the suite.'
+refused_signin "S2 signing in to Claude on a guest" DoD '- Sign in to Claude on the guest and run the suite.'
+refused_signin "S3 a Plan that needs a login on a rented machine" Plan '1. The proof needs a Claude login on the rented machine.'
+refused_signin "S4 a sign-in command in a code block" Proof $'On a fresh VM:\n\n```bash\nclaude setup-token\n```'
+passed_signin "S5 a draft that says no sign-in" Proof 'One session on a test VM with no Claude sign-in.'
+passed_signin "S6 a fault report about a login" DoD '- The maintenance run reports a Claude login on a test machine as a fault.'
+passed_signin "S7 a rule against the command" DoD '- No message says to run claude auth login on a test machine.'
+passed_signin "S8 a sign-in on the station" Proof 'The operator runs claude auth login on the station.'
+passed_signin "S9 an ordinary draft outside these sections" 'Agent detail' 'Today a test VM asks you to run claude auth login.'
+}
+signin Proof 'Sign in to Claude on the test VM.'
+run Epic "$td/s-Proof.md" "$q" --sector X
+check "S10 an Epic only warns" "$rc" 0
+
 [ "$fails" -eq 0 ] && { echo "PASS"; exit 0; } || { echo "FAILED: $fails"; exit 1; }

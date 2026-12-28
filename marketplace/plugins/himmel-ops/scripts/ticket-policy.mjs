@@ -238,6 +238,16 @@ function diag(rule, field, severity, message) {
   return { rule, field, severity, message };
 }
 
+const SIGN_IN = /\bclaude\s+(?:auth\s+login|setup-token|\/login|login)\b|\b(?:sign(?:s|ed|ing)?|log(?:s|ged|ging)?)[ -]?in\s+(?:to|into)\s+claude\b|\b(?:needs?|requires?|waits? for|after|once)\s+(?:(?:a|an|the|its(?:\s+own)?)\s+)?claude\s+(?:sign|log)[ -]?in\b/i;
+const TEST_MACHINE = /\b(?:test\s+(?:machine|box)e?s?|vms?|guests?|rented(?:\s+test)?\s+machines?|sandbox(?:es)?)\b/i;
+const NOT_ASKED = /\b(?:no|never|not|without|station|fault)\b|\brefus\w*|\breject\w*|n't\b/i;
+
+function asksForSignIn(blocks) {
+  const lines = (blocks ?? []).flatMap((b) => String(b.text).split('\n'));
+  if (!lines.some((l) => TEST_MACHINE.test(l))) return false;
+  return lines.some((l) => l.split(/[.;!?](?:\s|$)/).some((clause) => SIGN_IN.test(clause) && !NOT_ASKED.test(clause)));
+}
+
 /**
  * Validates a ticket body against the ticket standard.
  * input: { format: 'markdown', body: string } | { format: 'adf', body: unknown }
@@ -269,6 +279,10 @@ export function validateTicketBody(input, context = {}) {
     if (LIST_SECTIONS.has(s) && !content.some((b) => b.kind === 'list' && !isPlaceholder(b.text)))
       out.push(diag('body.list.required', field, severity, `"## ${s}" has no bullet or numbered line beyond the placeholder`));
   }
+  for (const s of ['Plan', 'DoD', 'Proof']) {
+    if (asksForSignIn(found.get(s)))
+      out.push(diag('machine.signin', `body.${s}`, severity, `"## ${s}" asks for a Claude sign-in on a test machine: run the model there through OpenRouter (scripts/claude-openrouter), never a Claude sign-in`));
+  }
   if (isBug(context.issueType) && !oneVerdict(reproLines(found.get('Proof'))))
     out.push(diag('proof.repro', 'body.Repro', severity, `a Bug says in "## Proof" whether it was reproduced: add one line ${REPRO_FORMS}`));
   if (needsMetric(context.labels)) {
@@ -294,6 +308,7 @@ export function validateTicketBody(input, context = {}) {
 export function shortName(d) {
   const s = d.field.replace(/^body\./, '');
   if (d.rule === 'proof.repro') return `Repro: (in Proof, ${REPRO_FORMS})`;
+  if (d.rule === 'machine.signin') return `${s} (asks for a Claude sign-in on a test machine)`;
   if (d.rule === 'metric.required') return 'Metric (name the stability-scorecard metric this ticket moves)';
   if (d.rule === 'edges.required') return `Edges: (${d.message})`;
   if (d.rule === 'labels.mismatch') return `Labels (${d.message})`;
