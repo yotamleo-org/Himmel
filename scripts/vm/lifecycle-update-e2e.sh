@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lifecycle-update-e2e.sh — the VM lifecycle acceptance harness: install, update twice, sanity probes, uninstall and residue checks on a restored clone.
-# STATION-ONLY: never run from CI. Usage: lifecycle-update-e2e.sh <branch|sha> [--update-budget <secs>] [--purge-state] (flag > HIMMEL_LC_UPDATE_BUDGET_S > default).
+# STATION-ONLY: never run from CI. Usage: lifecycle-update-e2e.sh <branch|sha> [--update-budget <secs>] [--purge-state] [--disposable-machine] (flag > HIMMEL_LC_UPDATE_BUDGET_S > default).
 # Exit: 0 green; 1 a stage verdict failed; 2 usage, refused precondition or failed harness step; 3 SKIP (vm.mode none or remote); 130 or 143 stopped by INT or TERM, after the cleanup.
 set -uo pipefail
 # shellcheck disable=SC2029 # deliberate: guest commands are built client-side.
@@ -14,7 +14,7 @@ LC_BUDGET_DEFAULT=180
 LC_HARD_DEFAULT=2400
 
 usage() {
-    echo "usage: scripts/vm/lifecycle-update-e2e.sh <branch|sha> [--update-budget <secs>] [--purge-state]" >&2
+    echo "usage: scripts/vm/lifecycle-update-e2e.sh <branch|sha> [--update-budget <secs>] [--purge-state] [--disposable-machine]" >&2
     echo "  the update-2 budget defaults to ${LC_BUDGET_DEFAULT}s: the slowest second run in the POC took 114s, times 1.5, rounded up to the next 30s" >&2
     exit 2
 }
@@ -24,10 +24,11 @@ fail() {
 }
 positive_int() { [[ "$1" =~ ^[1-9][0-9]*$ ]]; }
 
-REF="" PURGE=0 BUDGET="" BUDGET_SOURCE=""
+REF="" PURGE=0 BUDGET="" BUDGET_SOURCE="" DISPOSABLE=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --purge-state) PURGE=1; shift ;;
+        --disposable-machine) DISPOSABLE=1; shift ;;
         --update-budget)
             if [ $# -lt 2 ] || ! positive_int "$2"; then usage; fi
             BUDGET="$2" BUDGET_SOURCE=flag; shift 2 ;;
@@ -50,39 +51,55 @@ positive_int "$HARD_S" || fail "HIMMEL_LC_UPDATE_HARD_S must be a positive integ
 
 SHA=$(git -C "$LC_REPO" rev-parse --verify --quiet "$REF^{commit}") || fail "cannot resolve '$REF' to a commit in $LC_REPO"
 
-# shellcheck source=../lib/vm-mode.sh
-. "$REPO_ROOT/scripts/lib/vm-mode.sh"
-vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 1 ] && exit 3; exit "$vm_guard_rc"; }
-if [ "$VM_MODE" = remote ]; then
-    echo "SKIP: lifecycle needs a local VirtualBox clone" >&2
-    exit 3
-fi
-
-# shellcheck source=../vm/port-alloc.sh
-. "$REPO_ROOT/scripts/vm/port-alloc.sh"
-# shellcheck source=lib/vm-clone.sh
-. "$REPO_ROOT/scripts/vm/lib/vm-clone.sh"
 # shellcheck source=../lib/vm-guest-excludes.sh
 . "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh"
-vm_env_init
-# shellcheck source=vm-lock.sh
-. "$REPO_ROOT/scripts/vm/vm-lock.sh"
-
-SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
-SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
-if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
-    GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
+if [ "$DISPOSABLE" = 1 ]; then
+    # shellcheck source=lib/vm-clone.sh
+    . "$REPO_ROOT/scripts/vm/lib/vm-clone.sh"
+    GUEST_USER=himmel-lc CLONE_NAME=this-machine SNAPSHOT=none
+    if ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null; then fail "--disposable-machine needs passwordless sudo"; fi
+    ! id -u "$GUEST_USER" >/dev/null 2>&1 || fail "the user $GUEST_USER already exists: this machine is not fresh"
 else
-    GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
+    # shellcheck source=../lib/vm-mode.sh
+    . "$REPO_ROOT/scripts/lib/vm-mode.sh"
+    vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 1 ] && exit 3; exit "$vm_guard_rc"; }
+    if [ "$VM_MODE" = remote ]; then
+        echo "SKIP: lifecycle needs a local VirtualBox clone" >&2
+        exit 3
+    fi
+
+    # shellcheck source=../vm/port-alloc.sh
+    . "$REPO_ROOT/scripts/vm/port-alloc.sh"
+    # shellcheck source=lib/vm-clone.sh
+    . "$REPO_ROOT/scripts/vm/lib/vm-clone.sh"
+    vm_env_init
+    # shellcheck source=vm-lock.sh
+    . "$REPO_ROOT/scripts/vm/vm-lock.sh"
+
+    SOURCE_VM="${HIMMEL_VM_AR_SOURCE_VM:-ubuntu_new}"
+    SNAPSHOT="${HIMMEL_VM_AR_SNAPSHOT:-suite-ready-v4}"
+    if [ -n "${HIMMEL_VM_AR_GUEST_USER:-}" ]; then
+        GUEST_USER="$HIMMEL_VM_AR_GUEST_USER"
+    else
+        GUEST_USER=$("$HIMMEL_VM_PYTHON" -c '
 import json, sys
 u = json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("user")
 sys.exit(1) if not u else print(u)
 ' "$REPO_ROOT/scripts/lib/vms.json" "$SOURCE_VM" 2>/dev/null) \
-        || fail "no 'user' for '$SOURCE_VM' in scripts/lib/vms.json"
+            || fail "no 'user' for '$SOURCE_VM' in scripts/lib/vms.json"
+    fi
+    case "$GUEST_USER" in ''|*[!A-Za-z0-9._-]*) fail "invalid guest user '$GUEST_USER'" ;; esac
 fi
-case "$GUEST_USER" in ''|*[!A-Za-z0-9._-]*) fail "invalid guest user '$GUEST_USER'" ;; esac
 GHOME="/home/$GUEST_USER"
 GENV="env -i HOME=$GHOME PATH=$GHOME/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=$GHOME/.claude/himmel HIMMEL_UPDATE_INTERACTIVE=0"
+
+if [ "$DISPOSABLE" = 1 ]; then
+    vm_ssh() {
+        ( cd / && sudo -n -u "$GUEST_USER" env -i HOME="$GHOME" USER="$GUEST_USER" LOGNAME="$GUEST_USER" SHELL=/bin/bash LANG=C.UTF-8 \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash -c "cd \"\$HOME\" || exit 125
+$*" )
+    }
+fi
 
 HOST_TMP=""
 LOCKED=0
@@ -107,7 +124,7 @@ except Exception as e:
             [ "$rc" -ne 0 ] || rc=2
         fi
     fi
-    vm_slot_release
+    [ "$DISPOSABLE" = 1 ] || vm_slot_release
     [ -z "$HOST_TMP" ] || rm -rf "$HOST_TMP"
     exit "$rc"
 }
@@ -115,17 +132,24 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-vm_slot_acquire
-vm_lock_acquire_waiting "$CLONE_NAME"
-case $? in
-    0) LOCKED=1 ;;
-    5) fail "timed out waiting for the vm-lock on '$CLONE_NAME'" ;;
-    *) fail "could not acquire the vm-lock on '$CLONE_NAME'" ;;
-esac
-echo "[run] ref=$REF sha=$SHA clone=$CLONE_NAME snapshot=$SNAPSHOT budget=${BUDGET}s budget-source=$BUDGET_SOURCE purge-state=$PURGE"
-vm_clone_ensure "$SNAPSHOT"
-vm_restore "$SNAPSHOT"
-vm_boot
+if [ "$DISPOSABLE" = 1 ]; then
+    echo "[run] ref=$REF sha=$SHA clone=$CLONE_NAME snapshot=$SNAPSHOT budget=${BUDGET}s budget-source=$BUDGET_SOURCE purge-state=$PURGE"
+    sudo -n useradd -m -d "$GHOME" -s /bin/bash "$GUEST_USER" || fail "cannot make the user $GUEST_USER"
+    printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$GUEST_USER" | sudo -n tee "/etc/sudoers.d/$GUEST_USER" >/dev/null || fail "cannot give $GUEST_USER sudo"
+    sudo -n chmod 440 "/etc/sudoers.d/$GUEST_USER" || fail "cannot close the sudo rule of $GUEST_USER"
+else
+    vm_slot_acquire
+    vm_lock_acquire_waiting "$CLONE_NAME"
+    case $? in
+        0) LOCKED=1 ;;
+        5) fail "timed out waiting for the vm-lock on '$CLONE_NAME'" ;;
+        *) fail "could not acquire the vm-lock on '$CLONE_NAME'" ;;
+    esac
+    echo "[run] ref=$REF sha=$SHA clone=$CLONE_NAME snapshot=$SNAPSHOT budget=${BUDGET}s budget-source=$BUDGET_SOURCE purge-state=$PURGE"
+    vm_clone_ensure "$SNAPSHOT"
+    vm_restore "$SNAPSHOT"
+    vm_boot
+fi
 
 GUEST_TMP=$(vm_ssh "python3 -c 'import tempfile; print(tempfile.gettempdir())'" </dev/null) || fail "step guest-tmp failed"
 [[ "$GUEST_TMP" =~ ^(/[A-Za-z0-9._-]+)+$ ]] || fail "unusable guest temp folder '$GUEST_TMP'"
@@ -189,9 +213,13 @@ echo "[step] helpers"
 tar -C "$REPO_ROOT/scripts/vm/lib" -cf - seed-provenance.sh assert-provenance.sh inventory.sh invdiff.py lifecycle-guest.sh lifecycle-sys-churn.txt \
     | vm_ssh "rm -rf $WORKDIR && mkdir -p $WORKDIR && tar -C $WORKDIR -xf -" || fail "step helpers failed"
 echo "[step] stage"
-# shellcheck disable=SC2153  # PORT is set by vm_restore in the sourced vm-clone.sh
-rsync_e="ssh -i ${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519} -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes"
-vm_stage_tree "$HOST_TMP" "$STAGE" vm_ssh "$rsync_e" "$GUEST_USER@127.0.0.1" "${TOP[@]}" || fail "step stage failed"
+if [ "$DISPOSABLE" = 1 ]; then
+    tar -C "$HOST_TMP" -cf - . | vm_ssh "rm -rf $STAGE && mkdir -p $STAGE && tar -C $STAGE -xf -" || fail "step stage failed"
+else
+    # shellcheck disable=SC2153  # PORT is set by vm_restore in the sourced vm-clone.sh
+    rsync_e="ssh -i ${HIMMEL_VM_AR_SSH_KEY:-$HOME/.ssh/id_ed25519} -p $PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes"
+    vm_stage_tree "$HOST_TMP" "$STAGE" vm_ssh "$rsync_e" "$GUEST_USER@127.0.0.1" "${TOP[@]}" || fail "step stage failed"
+fi
 gcap_ok stage-origin "bash $GUEST_HELPER stage-origin $STAGE $ORIGIN $SRC $SHA"
 gstep seed "HIMMEL_RT_GUEST=1 RT_PROFILE=core RT_QMD=0 bash $WORKDIR/seed-provenance.sh"
 # shellcheck disable=SC2016
