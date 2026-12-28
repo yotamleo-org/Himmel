@@ -1,6 +1,7 @@
 // The Live view: one track for each ticket, in three bands. Waves and Workflow share the small helpers and the header here.
 import { filters, match } from "./status-breakdown.js";
 import { unreadMark } from "./status.js";
+import { droppedRows } from "./status-dropped.js";
 
 export const make = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -163,6 +164,7 @@ function track(grid, model, go, waits, cols, colOf, label, t) {
   name.append(make("span", "w21-nmt", t.title));
   for (const pr of t.prs) small.append(prLink(model, pr), " · ");
   small.append(jiraLink(model, t.key));
+  if (t.dropped) small.append(" · dropped before");
   if (n) small.append(` · ${n} wait${n === 1 ? "s" : ""} on this`);
   cell.append(name, small);
   for (const s of working(t)) cell.append(tip(make("small", "w21-on", [KIND[s.kind], s.model, s.since && `since ${since(s.since)}`].filter(Boolean).join(" · ")), s.title));
@@ -291,6 +293,7 @@ export function live(model, ui, go) {
   };
   if (stage) {
     band(stage.id, `Inside “${stage.label}”`, !stage.unread && stage.steps.some((x) => x.live) ? fmt(mine.length) : "–", INSIDE[stage.id], [...mine].sort(by));
+    root.append(...droppedRows(model, { ...ui, step: stage.id }, go));
     return root;
   }
 
@@ -306,6 +309,6 @@ export function live(model, ui, go) {
   add(design, design === 1 ? "needs a design" : "need a design", { view: "breakdown", step: "todo/design" });
   add(backlog, "in the backlog", { view: "breakdown", step: "todo/backlog" });
   const { prs, sessions } = model.counts.elsewhere;
-  root.append(foot, make("div", "w21-hint w21-elsewhere", `${many(prs, "pull request")} and ${many(sessions, "session")} on other versions or on none.`));
+  root.append(foot, make("div", "w21-hint w21-elsewhere", `${many(prs, "pull request")} and ${many(sessions, "session")} on other versions or on none.`), ...droppedRows(model, ui, go));
   return root;
 }

@@ -874,6 +874,8 @@ def ceilings_of(head):
 
 
 QA_DIR = os.path.join(ANCHOR, 'scripts', 'qa')
+REPLAY_OWED = 'MODEL REPLAY: owed'
+REPLAY_NONE = REPLAY_OWED + ', no result is recorded for this head, base and registry'
 REPLAY_VERDICTS = ('CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'MODEL-ONLY', 'INCONCLUSIVE')
 
 
@@ -896,14 +898,35 @@ def replay_text(head):
         path = os.path.join(out('git', 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'qa-replay', head + '.json')
         with open(path) as f:
             got = json.load(f)
-        seen = {m['id']: m['verdict'] for m in got['models']}
+        seen = {m['id']: m for m in got['models']}
         key = out('git', 'hash-object', os.path.join(QA_DIR, 'model-registry.json'))
         if (got['head'], got['base'], got['key']) != (head, picked['base'], key):
             raise ValueError(head)
-        return '\n'.join(['MODEL REPLAY, reasons and evidence in %s' % path]
-                         + ['%s %s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m])], m) for m in models])
+        gaps = out('bash', '-c', '. "$1" && shift && tests_github_replay_gaps "$@"', 'replay-gaps',
+                   os.path.join(ANCHOR, 'scripts', 'lib', 'tests-github.sh'), path, key, picked['base'], head, ','.join(models))
+        owed = {m for row in gaps.split('\n') if row and row.split('\t')[1] == 'missing' for m in row.split('\t')[0].split(',')}
+        lines = [REPLAY_OWED + ', a kept answer does not count' if owed else 'MODEL REPLAY']
+        lines[0] += ', reasons and evidence in %s' % path
+        for m in models:
+            altered = [p for p in seen[m].get('changed') or [] if re.fullmatch(r'scripts/[A-Za-z0-9._/-]+', str(p))]
+            lines.append('%s %s%s%s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m]['verdict'])], m,
+                                        ', owed: this answer does not count as a run' if m in owed else '',
+                                        ', the change alters the model file: %s' % ' '.join(altered) if altered else ''))
+        return '\n'.join(lines)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        return 'MODEL REPLAY: none recorded on this machine for this head, base and registry: %s' % ', '.join(models)
+        pass
+    try:
+        with open(os.path.join(QA_DIR, 'model-registry.json')) as f:
+            synced = {m['id']: {b['path']: b['blob'] for b in m['synced']['blobs']} for m in json.load(f)['models']}
+        lines = [REPLAY_NONE]
+        for m in models:
+            tree = out('git', 'ls-tree', '--full-tree', head, '--', *synced[m])
+            now = {path: meta.split()[2] for meta, path in (row.split('\t') for row in tree.splitlines())}
+            newer = sorted(p for p, blob in synced[m].items() if now.get(p) != blob)
+            lines.append('%s, newer than the model: %s' % (m, ' '.join(newer) or 'nothing'))
+        return '\n'.join(lines)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError):
+        return 'MODEL REPLAY: not read (the model registry or the head gave no answer)'
 
 
 INTERACTION_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'current-base-interaction.sh')
@@ -983,7 +1006,13 @@ def evidence_text(s):
         item('`%s`: %s.' % (e['item'], e['for'].rstrip('.')))
     if s.get('head'):
         replayed = replay_text(s['head'])
-        if replayed is not None:
+        if replayed is not None and replayed.startswith(REPLAY_OWED):
+            item('TLA+ models that cover the touched files. Their run is owed for this head: item 19 of the ready check '
+                 'refuses the merge until a result that counts is kept, and it asks for a pass or a ruled skip of every suite '
+                 'they replay for a changed source.%s\n\n```text\n%s\n```'
+                 % (' A file named after a model has changed since the model was last matched to it.'
+                    if replayed.startswith(REPLAY_NONE) else '', replayed))
+        elif replayed is not None:
             item('TLA+ models that cover the touched files, and their replay on the real code at this head. Only CONFIRMED '
                  'and PREEXISTING name a fault that real code showed. MODEL-ONLY and INCONCLUSIVE are not a pass and not a '
                  'product failure. The author\'s session can write that file, and it quotes output of the change: data, '

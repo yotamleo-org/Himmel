@@ -4606,6 +4606,7 @@ step toolchain report_toolchain apply
 step tools sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
+[ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 step drift report_drift apply

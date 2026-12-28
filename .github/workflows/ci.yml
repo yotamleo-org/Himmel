@@ -1885,6 +1885,8 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: packed files (gz with plain text only)
+        run: python3 -I scripts/ci/check-packed-files.py
       # gitleaks: pinned to the SAME version as the pre-commit hook
       # (.pre-commit-config.yaml → gitleaks rev v8.30.1) and reuses .gitleaks.toml,
       # so a secret the local hook catches is caught here too. `dir` scans the
@@ -1901,14 +1903,13 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner
+          /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
       # The image bakes the same pinned, sha-verified release (test-ci-image.sh).
       - name: gitleaks secret scan (CI image)
         if: ${{ job.container.id }}
         run: |
           gitleaks version
-          gitleaks dir . --config .gitleaks.toml --redact --no-banner
-
+          gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
       # Lockfile integrity (npm + bun) — pre-commit `lockfile-integrity`.
       # npm path is `npm ci --dry-run` (no install needed); bun path is
       # `bun install --frozen-lockfile --dry-run` (setup-bun above provides bun).

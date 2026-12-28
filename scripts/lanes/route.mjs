@@ -12,7 +12,7 @@ import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claudeCacheReadings, defaultClaudeCachePath, formatMeasured, guardState, readCodexBankCache, spentNote } from './bank-status-core.mjs';
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
-import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
+import { resolveActiveAccessPath, resolveBankTargets, buildCtx, isDormant, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
 import { main as runBalanceMachines } from './balance-machines.mjs';
 import { loadTrust } from './cloud-route.mjs';
@@ -959,7 +959,7 @@ export function collect(ask, { lanes = true, table = null, deps = {} } = {}) {
   };
   for (const rawLane of registry.lanes ?? []) {
     const l = effectiveLane(registry, rawLane);
-    const dormant = rawLane.dormant && !ctx.env?.[rawLane.dormant.optInEnv];
+    const dormant = isDormant(rawLane, ctx);
     const statusId = rawLane.id === 'antigravity-t3-design' || rawLane.id === 'antigravity-t3-creative' || rawLane.id === 'antigravity-t3-chief' ? 'antigravity-t3' : rawLane.id;
     const entry = { up: resolved.has(rawLane.id) && !dormant, bank: bankOf(statuses.get(statusId)), egress: egressOf(l, corpus, matrix) };
     if (l.models) {
