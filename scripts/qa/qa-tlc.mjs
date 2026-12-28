@@ -11,6 +11,7 @@ export function classifyTlc({ exit, timedOut, error, logLimitHit, output }) {
   if (error) return infra('tlc-error', `java did not start (${error})`);
   if (logLimitHit) return infra('tlc-error', 'TLC hit the log limit');
   if (timedOut) return infra('tlc-timeout', 'TLC ran out of time');
+  if (exit !== 0 && /java\.lang\.OutOfMemoryError|Java ran out of memory|insufficient memory for the Java Runtime/.test(output)) return infra('tlc-error', 'TLC ran out of memory');
   const violated = [...output.matchAll(/(?:Invariant|[Pp]roperty) (\S+) (?:is|was) violated/g)].map((m) => m[1]);
   const states = output.match(/([0-9,]+) distinct states found/g)?.pop()?.split(' ')[0].replaceAll(',', '') ?? null;
   if (WITNESS_EXIT.has(exit)) {
@@ -38,8 +39,8 @@ export function modelInputs(model, bucket, root) {
   const files = {};
   for (const [pattern, want] of Object.entries(model.sha256)) {
     const path = resolveInput(pattern, bucket, root);
-    if (path === null) return infra('model-absent', `${pattern} is not on this machine`);
-    if (sha256(readFileSync(path)) !== want) return infra('model-mismatch', `${pattern} is not the registered version`);
+    if (path === null) return { ...infra('model-absent', `${pattern} is not on this machine`), file: pattern };
+    if (sha256(readFileSync(path)) !== want) return { ...infra('model-mismatch', `${pattern} is not the registered version`), file: pattern };
     files[pattern] = path;
   }
   return { status: 'ready', files };
@@ -50,24 +51,24 @@ export async function runTlc({ tools, limits, spec, config, flags = [], dir, dea
   for (const f of readdirSync(dirname(spec)).filter((n) => n.endsWith('.tla'))) copyFileSync(join(dirname(spec), f), join(dir, f));
   copyFileSync(config, join(dir, 'run.cfg'));
   const left = Math.floor((deadline - Date.now()) / 1000);
-  if (left <= 0) return { ...infra('tlc-timeout', 'the total TLC budget ran out'), log: null };
+  if (left <= 0) return { ...infra('tlc-timeout', 'the total TLC budget ran out'), log: null, started: false };
   const log = join(dir, 'tlc.log');
   const cmd = [tools.java, `-Xmx${limits.heap_mb}m`, `-XX:ActiveProcessorCount=${limits.processors}`, '-cp', tools.jar, 'tlc2.TLC',
     '-workers', String(limits.workers), '-metadir', join(dir, 'meta'), '-config', 'run.cfg', ...flags, basename(spec)];
   const r = await runBounded(cmd, { cwd: dir, env: cleanEnv(), timeoutS: Math.min(limits.jvm_timeout_s, left), log });
-  return { ...classifyTlc(r), log };
+  return { ...classifyTlc(r), log, started: !r.error && (!r.timedOut || /^Starting\.\.\. /m.test(r.output)) };
 }
 
-export async function checkModel({ model, bucket, root, tools, limits, dir }) {
-  if (tools.status !== 'ready') return { ...tools, controls: [] };
+export async function checkModel({ model, bucket, root, tools, limits, dir, until = Infinity }) {
+  if (tools.status !== 'ready') return { ...tools, controls: [], started: false };
   const inputs = modelInputs(model, bucket, root);
-  if (inputs.status !== 'ready') return { ...inputs, controls: [] };
-  const deadline = Date.now() + limits.total_timeout_s * 1000;
+  if (inputs.status !== 'ready') return { ...inputs, controls: [], started: false };
+  const deadline = Math.min(Date.now() + limits.total_timeout_s * 1000, until);
   const at = (p) => inputs.files[p] ?? fail(`${model.id}: ${p} has no registered sha256`);
   const main = await runTlc({ tools, limits, spec: at(model.spec), config: at(model.config), flags: model.flags, dir: join(dir, 'main'), deadline });
   const controls = [];
   for (const [i, c] of model.controls.entries()) {
     controls.push(await runTlc({ tools, limits, spec: at(c.spec), config: at(c.config), dir: join(dir, `control-${i + 1}`), deadline }));
   }
-  return { ...main, controls };
+  return { ...main, controls, started: main.started && controls.every((c) => c.started) };
 }

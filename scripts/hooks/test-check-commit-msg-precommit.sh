@@ -28,9 +28,8 @@
 # at all). Before load-dotenv.sh stripped a trailing comment, fixing the
 # wiring alone made every machine installed from that shape un-committable.
 #
-# Skips cleanly (exit 0) where pre-commit is not installed, matching
-# test-check-cr-before-push-precommit.sh. That exit 0 looks exactly like a
-# pass to any caller reading only rc — read the `== Summary ==` block instead.
+# Exits non-zero where pre-commit or git is missing: a suite that tested nothing
+# must not read as a pass. The runner skips it by name on a host without the tool.
 # `pre-commit` can also be present but off the NON-LOGIN PATH (measured on
 # ubuntu_new: lives at /home/osboxes/.local/bin/pre-commit, rc=127 under a
 # bare ssh exec, fine under `bash -lc`) — the same shape. Drive
@@ -63,8 +62,8 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1" >&2; FAIL=$((FAIL+1)); }
 
-command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"; exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v pre-commit >/dev/null 2>&1 || { echo "FAIL: pre-commit not installed - nothing was tested" >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "FAIL: git not installed - nothing was tested" >&2; exit 1; }
 for required in "$HOOK" "$LOADER" "$CONFIG" "$ENV_EXAMPLE"; do
     [ -f "$required" ] || { echo "FAIL: missing fixture input $required" >&2; exit 1; }
 done

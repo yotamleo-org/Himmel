@@ -21,7 +21,8 @@ _capture_signal_sent=0
 _capture_signal_fault() {
   if [ "${READINESS:-0}" = 1 ] && [ -n "${_ready_acq:-}" ] && [ "${_ready_acq_rc:-1}" = 0 ] && [ "$_capture_signal_sent" = 0 ]; then
     _capture_signal_sent=1
-    kill -"${CAPTURE_SIG:-TERM}" "$BASHPID"
+    _capture_signal_self="$(exec sh -c 'echo $PPID')"
+    kill -"${CAPTURE_SIG:-TERM}" "$_capture_signal_self"
   fi
 }
 trap _capture_signal_fault DEBUG
@@ -31,7 +32,8 @@ _pid_signal_sent=0
 _pid_signal_fault() {
   if [ "${READINESS:-0}" = 1 ] && [ "$BASH_COMMAND" = 'READINESS_ACQ_PID=$!' ] && [ "$_pid_signal_sent" = 0 ]; then
     _pid_signal_sent=1
-    kill -TERM "$BASHPID"
+    _pid_signal_self="$(exec sh -c 'echo $PPID')"
+    kill -TERM "$_pid_signal_self"
   fi
 }
 trap _pid_signal_fault DEBUG
@@ -209,10 +211,30 @@ WORKER_SESSION_CLAUDE_BIN="$shim_argv" WORKER_SESSION_PROFILE_SETTINGS='' WORKER
   bash "$SHIM" --setting-sources user "load doc" || true
 check "shim: no marker, a caller --setting-sources passes through" \
   "$(cat "$tmp/shim-argv" 2>/dev/null || true)" "[--setting-sources][user][load doc]"
+pin4152="$tmp/pin4152"; mkdir -p "$pin4152/scripts/lanes" "$pin4152/standin"
+link_all_but consult-env.sh "$pin4152/scripts/lanes" "$HERE"/../../lanes/*
+ln -s "$HERE/../../lib" "$HERE/../../codex" "$pin4152/scripts/"
+cat > "$pin4152/scripts/lanes/consult-env.sh" <<PIN_ENV_EOF
+. "$HERE/../../lanes/consult-env.sh"
+eval "real_\$(declare -f consult_pin_path)"
+consult_pin_path() {
+    local p h
+    p="\$(real_consult_pin_path)"
+    h="\$(eval echo "~\$(PATH=/usr/bin:/bin; id -un)")"
+    case "\$p" in
+        "\$h/.local/bin:"*"$tmp/"*) printf '%s\n' "$pin4152/empty" ;;
+        "\$h/.local/bin:"*) printf '%s\n' "$pin4152/standin:\${p#"\$h/.local/bin:"}" ;;
+        "$tmp/"*) printf '%s\n' "\$p" ;;
+        *) printf '%s\n' "$pin4152/empty" ;;
+    esac
+}
+PIN_ENV_EOF
+printf '%s\n' '#!/bin/sh' ": > '$pin4152/standin/ran'" 'echo "0.0.0 (stand-in)"' > "$pin4152/standin/claude"
+chmod 755 "$pin4152/standin/claude"
 rc=0; out="$(unset WORKER_SESSION_CLAUDE_BIN; PATH="$fake4152/bin:$PATH" HOME="$fake4152/home" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 \
-  bash "$SHIM" --version 2>&1)" || rc=$?
-check "shim 4152: =1 outcome is the pinned claude (rc 0) or the no-pinned-claude refusal (rc 2)" \
-  "$({ [ "$rc" = 0 ] || { [ "$rc" = 2 ] && grepq "$out" -F -e "no claude on the pinned PATH"; }; } && echo ok || echo "rc=$rc")" "ok"
+  bash "$pin4152/scripts/lanes/worker-claude-launcher.sh" --version 2>&1)" || rc=$?
+check "shim 4152: =1 execs the pinned claude (a stand-in in the passwd-home slot)" \
+  "$rc $([ -e "$pin4152/standin/ran" ] && echo ran || echo not-run)" "0 ran"
 check "shim 4152: =1 never execs a claude placed early on the caller's PATH" "$([ -e "$fake4152/bin/ran" ] && echo ran || echo not-run)" "not-run"
 check "shim 4152: =1 never execs a claude in the caller's \$HOME/.local/bin" "$([ -e "$fake4152/home/.local/bin/ran" ] && echo ran || echo not-run)" "not-run"
 rm -f "$fake4152/bin/ran"
@@ -540,7 +562,7 @@ go_gate 26260 "$sha26" "\$root" "o/r"
 EOF
 chmod 755 "$gate_script26"
 rc2=0
-( cd "$worktree26" && HOME="$home26" HANDOVER_DIR="$worker_handover_dir26" bash "$gate_script26" ) >/dev/null 2>&1 || rc2=$?
+( cd "$worktree26" && HOME="$home26" USER_SLUG=u HANDOVER_DIR="$worker_handover_dir26" bash "$gate_script26" ) >/dev/null 2>&1 || rc2=$?
 check "HANDOVER_DIR e2e: go.sh wrote the GO from the chief cwd" "${go_out26##*$'\n'}" "$primary26/handovers/.locks/go/26260.$sha26"
 check "HANDOVER_DIR e2e: go_gate resolved from a linked worktree (HANDOVER_DIR only) finds the GO" "$rc2" "0"
 
@@ -601,6 +623,14 @@ contains "27f --relay: forced profile applied" "$out" "profile=chief-relay"
 rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "27f --judge alone (forces console-judge): launches" "$rc" "0"
 contains "27f --judge: forced profile applied" "$out" "profile=console-judge"
+rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5-5 2>&1)" || rc=$?
+check "27f --judge on Opus 5.5: refused with exit 2" "$rc" "2"
+contains "27f --judge on Opus 5.5: the model check refuses it" "$out" "judge-preface.md is written for Opus 5.6"
+rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
+check "27f --judge on Sonnet 5.5: refused with exit 2" "$rc" "2"
+contains "27f --judge on Sonnet 5.5: the model check refuses it" "$out" "judge-preface.md is written for Sonnet 5.6"
+rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-6 2>&1)" || rc=$?
+check "27f --judge on Sonnet 5.6: launches" "$rc" "0"
 
 # shellcheck disable=SC2086
 rc=0; out="$(WORKER_SESSION_PROFILE='' bash "$SCRIPT" --dry-run "${args27[@]}" 2>&1)" || rc=$?
@@ -676,7 +706,7 @@ contains "28e --relay launch is recorded with its forced profile" "$rec28c" " pr
 contains "28e --relay launch is recorded role=relay" "$rec28c" " role=relay "
 
 d28d="$tmp/c28d"; mk_launch_stubs "$d28d" "PROJ-3270-N5-judge"; mkdir -p "$tmp/repo28d"
-RUN_WORKER_ARGS='--judge' run_worker "$d28d" "$tmp/repo28d" "PROJ-3270-N5-judge" "claude-sonnet-5" >/dev/null 2>&1 || true
+RUN_WORKER_ARGS='--judge' run_worker "$d28d" "$tmp/repo28d" "PROJ-3270-N5-judge" "claude-sonnet-5-6" >/dev/null 2>&1 || true
 wait_record "$d28d" || true
 rec28d="$(ll_line PROJ-3270-N5-judge)"
 contains "28f --judge launch is recorded with its forced profile" "$rec28d" " profile=console-judge "
@@ -686,7 +716,7 @@ d28e="$tmp/c28e"; mk_launch_stubs "$d28e" "PROJ-3795-N1-binleak"; mkdir -p "$tmp
 rc=0
 HIMMEL_CONSOLE_JUDGE_QID=ambient-sibling HIMMEL_CONSOLE_JUDGE_DOC="$tmp/ambient-sibling-judge-1.md" \
 WORKER_SESSION_CLAUDE_BIN="$tmp/stale-claude-codex-bin" \
-  RUN_WORKER_ARGS='--judge' run_worker "$d28e" "$tmp/repo28e" "PROJ-3795-N1-binleak" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  RUN_WORKER_ARGS='--judge' run_worker "$d28e" "$tmp/repo28e" "PROJ-3795-N1-binleak" "claude-sonnet-5-6" >/dev/null 2>&1 || rc=$?
 wait_record "$d28e" || true
 env28e="$(cat "$d28e/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: exit 0" "$rc" "0"
@@ -697,7 +727,7 @@ mkdir -p "$tmp/home4608/.cache/himmel/verdicts/Q4608/scratch"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 3\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$tmp/home4608/.cache/himmel/verdicts/Q4608/scratch" > "$tmp/c4608-doc.md"
 d4608="$tmp/c4608"; mk_launch_stubs "$d4608" "PROJ-4608-N1-bind"; mkdir -p "$tmp/repo4608"
 rc=0
-some_doc="$tmp/c4608-doc.md" RUN_WORKER_ARGS="--judge" run_worker "$d4608" "$tmp/repo4608" "PROJ-4608-N1-bind" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+some_doc="$tmp/c4608-doc.md" RUN_WORKER_ARGS="--judge" run_worker "$d4608" "$tmp/repo4608" "PROJ-4608-N1-bind" "claude-sonnet-5-6" >/dev/null 2>&1 || rc=$?
 wait_record "$d4608" || true
 env4608="$(cat "$d4608/env-record" 2>/dev/null || true)"
 check "full --judge launch with a verdicts scratch resume_cwd: exit 0" "$rc" "0"
@@ -723,7 +753,7 @@ _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 d28g="$tmp/c28g"; mk_launch_stubs "$d28g" "PROJ-3795-N3-effortleak"; mkdir -p "$tmp/repo28g"
 rc=0
 CLAUDE_CODE_EFFORT_LEVEL=low HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
-  RUN_WORKER_ARGS='--judge' RUN_WORKER_WRAP=_as_claude run_worker "$d28g" "$tmp/repo28g" "PROJ-3795-N3-effortleak" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  RUN_WORKER_ARGS='--judge' RUN_WORKER_WRAP=_as_claude run_worker "$d28g" "$tmp/repo28g" "PROJ-3795-N3-effortleak" "claude-sonnet-5-6" >/dev/null 2>&1 || rc=$?
 wait_record "$d28g" || true
 env28g="$(cat "$d28g/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: exit 0" "$rc" "0"
@@ -733,7 +763,7 @@ not_contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: ambient
 d28h="$tmp/c28h"; mk_launch_stubs "$d28h" "PROJ-3795-N4-effortoverride"; mkdir -p "$tmp/repo28h"
 rc=0
 HIMMEL_CONSOLE_JUDGE_EFFORT=low \
-  RUN_WORKER_ARGS='--judge' run_worker "$d28h" "$tmp/repo28h" "PROJ-3795-N4-effortoverride" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  RUN_WORKER_ARGS='--judge' run_worker "$d28h" "$tmp/repo28h" "PROJ-3795-N4-effortoverride" "claude-sonnet-5-6" >/dev/null 2>&1 || rc=$?
 wait_record "$d28h" || true
 check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: exit 0" "$rc" "0"
 contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$(cat "$d28h/record" 2>/dev/null || true)" "--effort low"
@@ -741,7 +771,7 @@ not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the med
 d28hi="$tmp/c28hi"; mk_launch_stubs "$d28hi" "PROJ-3795-N4-effortoverridehigh"; mkdir -p "$tmp/repo28hi"
 rc=0
 HIMMEL_CONSOLE_JUDGE_EFFORT=high \
-  RUN_WORKER_ARGS='--judge' run_worker "$d28hi" "$tmp/repo28hi" "PROJ-3795-N4-effortoverridehigh" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  RUN_WORKER_ARGS='--judge' run_worker "$d28hi" "$tmp/repo28hi" "PROJ-3795-N4-effortoverridehigh" "claude-sonnet-5-6" >/dev/null 2>&1 || rc=$?
 wait_record "$d28hi" || true
 check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
 contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$(cat "$d28hi/record" 2>/dev/null || true)" "--effort high"
@@ -759,7 +789,7 @@ not_contains "full worker launch, ambient HIMMEL_CONSOLE=1: the chief marker nev
 d28i="$tmp/c28i"; mk_launch_stubs "$d28i" "PROJ-3795-N5-seamscrub"; mkdir -p "$tmp/repo28i"
 rc=0
 HEADED_ARM_WORKER_CLAUDE_BIN="$tmp/test-claude-stub" HIMMEL_CONSOLE_JUDGE_EFFORT=medium \
-  RUN_WORKER_ARGS='--judge' run_worker "$d28i" "$tmp/repo28i" "PROJ-3795-N5-seamscrub" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  RUN_WORKER_ARGS='--judge' run_worker "$d28i" "$tmp/repo28i" "PROJ-3795-N5-seamscrub" "claude-sonnet-5-6" >/dev/null 2>&1 || rc=$?
 wait_record "$d28i" || true
 env28i="$(cat "$d28i/env-record" 2>/dev/null || true)"
 check "full --judge launch, both seams set: exit 0" "$rc" "0"
@@ -1139,10 +1169,10 @@ h57_run h1z2 "$h57/wt-h1z" claude-opus-5-5
 check "57 H1 ... a relaunch at the same model appends no second row" "$(h57_rows feat/h57-h1z | wc -l | tr -d ' ')" "1"
 
 h57_wt h2
-h57_run h2j "$h57/wt-h2" claude-opus-5-5 "--judge"
+h57_run h2j "$h57/wt-h2" claude-opus-5-6 "--judge"
 check "57 H2 a judge launch is not refused" "$H57_RC" "0"
 mkdir -p "$h57/scratch/.cache/himmel/verdicts/Q57/scratch"
-h57_run h2s "$h57/scratch/.cache/himmel/verdicts/Q57/scratch" claude-opus-5-5 "--judge"
+h57_run h2s "$h57/scratch/.cache/himmel/verdicts/Q57/scratch" claude-opus-5-6 "--judge"
 check "57 H2 a verdicts scratch launch is not refused" "$H57_RC" "0"
 check "57 H2 judge and scratch launches appended nothing (a consult shares the judge's READONLY_ROLE gate)" "$(h57_rows feat/h57-h2)" ""
 

@@ -30,6 +30,29 @@ test("the rendered Fleet distinguishes unavailable, empty and populated T3 count
   expect(populated).toContain('<th scope="row">codex</th><td>2</td><td>1</td><td>3</td>');
 });
 
+test("the Fleet header ages the rows from the server's time, and from the build time without one", () => {
+  const r = Bun.spawnSync(["bun", "-e", `
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { FleetPage } from "./src/Fleet";
+    globalThis.location = { hash: "" };
+    const at = Date.now(), old = at - 40_000;
+    Date.now = () => at;
+    const render = (state) => renderToStaticMarkup(createElement(FleetPage, { token: "fixture", state }));
+    const fleet = (generatedAt) => ({ census: "ok", generatedAt, sessions: [] });
+    console.log(JSON.stringify([
+      render({ fleet: fleet(0), asOf: old, error: null }),
+      render({ fleet: fleet(0), asOf: old, error: "gone" }),
+      render({ fleet: fleet(old), error: null }),
+    ]));
+  `], { cwd: join(import.meta.dir, "../agui-web") });
+  expect(r.exitCode, r.stderr.toString()).toBe(0);
+  const [served, stopped, headerless] = JSON.parse(r.stdout.toString());
+  expect(served).toContain("updated 40s ago");
+  expect(stopped).toContain("Showing the snapshot from 40s ago.");
+  expect(headerless).toContain("updated 40s ago");
+});
+
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const BIN = join(import.meta.dir, "..", "..", "himmelctl", "bin.js");
 const TOKEN = "t".repeat(64);

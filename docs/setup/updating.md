@@ -420,7 +420,7 @@ still applies but the step reports `failed` and your changes are preserved in
 `git stash list` for manual recovery. On a clean tree it runs a
 **dependency chain, in order**, each item
 reporting `updated` / `up-to-date` / `skipped` / `failed` / `not-attempted`
-in a closing status table:
+in a closing status table (`t3_providers` can also read `waiting`, see below):
 
 1. `git pull --ff-only` (fails loudly if your branch has diverged from upstream
    or local edits block the update. Reconcile manually; updates land on the
@@ -440,7 +440,8 @@ in a closing status table:
 
 The **first genuine failure aborts the chain**: later items report
 `not-attempted`, the status table still prints, and the script exits
-non-zero. There is no rollback or atomicity: items that already succeeded
+non-zero. The hermes step is the exception: when it fails, the later steps
+still run and the update exits non-zero at the end. There is no rollback or atomicity: items that already succeeded
 before the failure are **not** undone; only the not-yet-attempted items are
 skipped.
 
@@ -509,7 +510,7 @@ transcript of what the steps printed: do not paste it anywhere without reading i
 
 #### Service refresh and restarts
 
-The update refreshes three services itself, so there is no manual follow-up:
+The update refreshes four services itself, so there is no manual follow-up:
 
 - **afk-sudo root helper** (`--only afk_helper`). When the files under
   `/usr/local/libexec/himmel` differ from the checkout, a full update at a
@@ -521,6 +522,14 @@ The update refreshes three services itself, so there is no manual follow-up:
 - **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
   service manager whenever its script changed, as before; a failed restart is
   a red `failed` row.
+- **memory watcher** (`--only cgroup_watch`). From the primary checkout, the
+  updater restarts a running `himmel-cgroup-warden.service` or
+  `himmel-cgroup-sampler.service` if its script or a dependency is newer than
+  the service. It reads the effective command from systemd and the precise start
+  time through `busctl`. A failed unit stays flagged until it recovers.
+  The updater checks a restarted unit again after three seconds
+  (`HIMMEL_CGROUP_CONFIRM_SECS`). A stopped or missing unit, or one installed
+  from another checkout, is left alone. `--check` previews the restart.
 - **telegram bridge** (`--only telegram`). When the pull changed
   `scripts/telegram/**` or `marketplace/plugins/telegram-himmel/**`, a running
   `telegram-bridge.service` (user unit) is restarted and checked to still be
@@ -849,11 +858,37 @@ unconditional rather than drift-driven:
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`, `cgroup_watch`,
 `telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
-advisory step of a full update, and skips with one line when T3 is not installed.
+advisory step of a full update, and skips with one line when T3 is not installed. A profile with a
+working T3 session keeps its old entry and the others are written. The row then reads `waiting` and names both groups,
+with the command that applies the rest now.
+
+The Codex setup waits the same way: changed hooks need an approval, and Codex
+refuses every shell command until it is given. While a Codex session works, or
+when that cannot be told, the installer does not run and the `codex_setup` row
+reads `waiting`. A Codex session started outside T3 is not seen, and the step
+says so whenever it runs the installer. Nor is a session seen that starts after
+the step has asked and before the installer is done. The pull itself does not
+wait: when it changes `.codex/hooks.json`, Codex may ask for the approval in a
+session that works in the checkout.
+
+`--skip <name>[,<name>]` leaves steps out of a full update or its `--check`
+preview, under the same names, for example `--skip hermes,env_migration`. The
+status table shows each one as `left out`. An unknown name ends with exit 2
+before anything runs. With `hermes` on the list, the installer drift step also
+leaves Hermes out and says so. `plugins` and `plugin-refresh` leave out only
+their report and refresh; plugins are still installed and updated, and each row
+says so. `drift-check` names the read-only pass of `--check`; in a full update
+the drift repair follows `drift` only. `codex` (the Codex setup, including the
+installer the drift repair runs) and `luna_mcp` (the Luna search server) work
+with `--skip` only; `--only` does not take them. Steps without a name (among them
+the plugin install and update pass) cannot be left out; the cron
+runner migration runs unless an earlier chain step failed, and a failed `hermes`
+step does not stop it. With `pull` on the list a full update still checks the
+Claude Code version, and if that check refuses it the `pull` row says `failed`.
 
 The nightly `/drift-fix` cadence runs this whole engine as its step 1A, so a
 machine that is on all day catches up without anyone asking.

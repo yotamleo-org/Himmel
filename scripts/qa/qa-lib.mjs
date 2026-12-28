@@ -73,6 +73,9 @@ export function diffPaths(repo, base, head) {
   return { base: from, head: commitOf(repo, head), changes };
 }
 
+/** What a stopped command still has to do, newest first: kill a group, remove a folder. */
+export const atStop = new Set();
+
 export async function runBounded(cmd, { cwd, env, timeoutS, log, logLimit = LOG_LIMIT }) {
   const started = Date.now();
   const sink = openSync(log, 'w', 0o600);
@@ -94,12 +97,14 @@ export async function runBounded(cmd, { cwd, env, timeoutS, log, logLimit = LOG_
     child.stdout.destroy();
     killGroup();
   });
+  atStop.add(killGroup);
   const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutS * 1000);
   const end = await new Promise((done) => {
     child.once('error', (e) => done({ exit: null, signal: null, error: e.code }));
     child.once('exit', (exit, signal) => done({ exit, signal, error: null }));
   });
   clearTimeout(timer);
+  atStop.delete(killGroup);
   if (child.pid !== undefined) killGroup();
   const stuck = setTimeout(() => child.stdout?.destroy(), 2000);
   await drained;
@@ -120,6 +125,9 @@ export async function mapLimit(items, limit, fn) {
 
 export async function cli(meta, main) {
   if (process.argv[1] === undefined || fileURLToPath(meta.url) !== process.argv[1]) return;
+  for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+    process.once(signal, () => { try { for (const f of [...atStop].reverse()) f(); } finally { process.exit(code); } });
+  }
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (e) {

@@ -280,6 +280,12 @@ test("the Shift page escapes a persisted stamp and shipped count that carry mark
   expect(idleHtml).toContain("&lt;img");
 });
 
+test("Shift dates its update from the running agents' rows when they are older than the tick", () => {
+  expect(renderShift(pageView(), {})).toContain("updated 12:00");
+  expect(renderShift(pageView({ t3At: T("2026-10-27T11:58+01:00") }), {})).toContain("updated 11:58");
+  expect(renderShift(pageView({ t3At: T("2026-10-27T12:01+01:00") }), {})).toContain("updated 12:00");
+});
+
 test("the Shift page links nowhere that does not exist yet", () => {
   expect(renderShift(pageView(), {})).not.toContain("morning-report");
 });
@@ -787,6 +793,29 @@ test("10947: the Shift list is the hand-built list: one row per HANDOFF ask with
   for (const gone of ["approve the paid seat", "old account", "paid billing", "None"]) {
     expect(html).not.toContain(gone);
     expect(boardWaiting).not.toContain(gone);
+  }
+});
+
+test("live Waiting preserves the Status order and the finding covered by an operator step", () => {
+  const ask = { id: "o1", key: "ACME-1", text: "Restore access", due: "2026-12-01", todo: "Approve access", why: "Your account", covers: [], also: ["An operator-critical finding"] };
+  const needs = { asks: [ask, { ...ask, id: "o2", key: null, text: "Renew" }], owed: { state: "ok" as const } };
+  const v = viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [], needs });
+  expect(v.waiting.map((w) => w.ticket)).toEqual(needs.asks.map((a) => a.key));
+  expect(v.waiting[0].detail).toContain(ask.also[0]);
+  expect(v.waiting[0].action).toBe(ask.todo);
+});
+
+test("Waiting shows imported actions in plain words and warns only about missing questions", () => {
+  const ask = { id: "n1", key: null, text: "Check the calendar", part: "Now", now: true, due: "", todo: "Run `calendar --month`␤then confirm", why: "", covers: [], also: [] };
+  const page = (reading: ("questions" | "github")[]) => viewOf({ now: NOW, rows: [], snap: snap(open), id: null, merged: [], boards: [],
+    needs: { asks: [ask], owed: { state: "ok", reading } } });
+  expect(renderShift(page(["github"]), {})).toContain("Run calendar --month then confirm");
+  expect(page(["github"]).owedUnread).toBeNull();
+  expect(page(["github", "questions"]).owedUnread).toContain("questions");
+  for (const command of ["`git add .`.", "git add .", "`git add .`"]) {
+    ask.todo = command;
+    expect(page([]).waiting[0].action).toBe("git add .");
+    expect(renderShift(page([]), {})).toContain("git add .</span>");
   }
 });
 

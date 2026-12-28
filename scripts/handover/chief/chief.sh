@@ -128,6 +128,9 @@ owed-row id (o<N>, printed by owe.sh add) nor the mark (closed). next also refus
 SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it, and (exit 13)
 while an open RESUME doc's ticket has no live worker, no open PR and no
 `pool-disposition: <KEY> ... wake=pr:<n>|done:<KEY>` line in the Live state.
+next writes the local branches with unshipped work and no running owner into the
+successor doc and the HANDOFF as a first task (chief-kit/branch-owners.py); that list
+never refuses a hand-over.
 
 Chiefs (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
@@ -1303,6 +1306,7 @@ $(declared_release_line)" \
         CARRIED_DIRECTION "Chain order: none yet (first console of the chain). In work: nothing. Waits on the operator: nothing." \
         MODEL "$model" \
         PROJECT "$project_doc_value"
+    rulings_inbox_paragraph "$state_dir" | put_before_direction "$doc" "words handed in"
     doc_budget_report "$doc"
 
     console_metadata "$inbox"
@@ -1534,6 +1538,14 @@ check_no_orphan_pr() {
     return 1
 }
 
+branch_list_section() {
+    local again
+    python3 "$kit/branch-owners.py" report --repo "${project_dir:-$repo}" --names "$1" && return 0
+    again="$(printf 'python3 %q report --repo %q --names %q' "$kit/branch-owners.py" "${project_dir:-$repo}" "$1")"
+    err "warning: the list of local branches could not be made: $again"
+    printf '## First task: give these branches an owner\n\nThe list could not be made. Run it again:\n\n    %s\n' "$again"
+}
+
 check_silent_workers_acted() {
     local rows
     rows="$(bash "$kit/chief-duty-sweep.sh" --silent-only --doc "$1" 2>/dev/null)" || { err "warning: the silent-worker check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
@@ -1722,6 +1734,66 @@ rulings_report_paragraph() {
     # shellcheck disable=SC2016
     printf 'Rulings record report: %s (the first 10 lines of `rulings-in-force.sh report --bucket %s`):\n' "$(printf '%s\n' "$rep" | sed -n '$s/^report: //p')" "$1"
     printf '%s\n' "$rep" | sed '$d' | sed -n '1,10p'
+}
+
+closed_above_inbox() {
+    local dir
+    for dir in "$1" "$1/specs" "$1/specs/decisions"; do [ -d "$dir" ] && [ ! -x "$dir" ] && return 0; done
+    return 1
+}
+
+rulings_inbox_paragraph() {
+    local dir real seen="" words="" n=0 head="Handed in as the operator's words, not checked yet"
+    for dir in "$@"; do
+        [ -d "$dir/specs/decisions/inbox" ] || closed_above_inbox "$dir" || continue
+        real="$(cd -P "$dir/specs/decisions/inbox" && pwd -P)" || real="$dir"
+        [ "$real" != "$seen" ] || continue
+        seen="$real"
+        add_inbox_words_from_fd8 "$dir" 8< "$dir/specs/decisions/inbox" || add_inbox_words_from_fd8 "$dir" 8<&-
+    done
+    [ "$n" -gt 0 ] || return 0
+    printf '%s: %s\n%s' "$head" "$n" "$words"
+}
+
+add_inbox_words_from_fd8() {
+    local more
+    more="$(bash "$kit/rulings-inbox.sh" list --bucket "$1")" || { err "warning: could not list the words handed in to $1"; printf '%s: unknown in %s, rulings-inbox.sh list failed\n' "$head" "$1"; return 0; }
+    [ -n "$more" ] || return 0
+    n=$((n + $(printf '%s\n' "$more" | wc -l)))
+    words="$words$(printf '%s\n' "$more" | python3 -I -c '
+import os, stat, sys
+def out(s): sys.stdout.buffer.write((s + "\n").encode("utf-8", "surrogateescape"))
+for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\n")[:-1]:
+    out(path)
+    try:
+        with open(os.open(os.path.basename(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=8), "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): raise OSError(0, "it is not a file")
+            text = f.read().decode("utf-8", "replace")
+    except OSError as e:
+        text = "could not be read: %s" % e.strerror
+    for line in text.replace("\0", "").splitlines(): out("> " + line)
+')"$'\n' || err "warning: could not print the words handed in to $1; read them with rulings-inbox.sh list"
+    return 0
+}
+
+put_before_direction() {
+    python3 -I -c '
+import os, re, sys, tempfile
+doc, words = sys.argv[1], sys.stdin.buffer.read().rstrip(b"\n")
+if not words: sys.exit()
+with open(doc, "rb") as f: mode, old = os.fstat(f.fileno()).st_mode & 0o7777, f.read()
+place = re.search(rb"^## Current direction", old, re.M)
+if not place: sys.exit()
+fd, new = tempfile.mkstemp(prefix=os.path.basename(doc) + ".", dir=os.path.dirname(doc) or ".")
+try:
+    with open(fd, "wb") as f:
+        os.fchmod(fd, mode)
+        f.write(old[:place.start()] + words + b"\n\n" + old[place.start():])
+    os.replace(new, doc)
+except BaseException:
+    os.unlink(new)
+    raise
+' "$1" || err "warning: could not write the $2 into $1"
 }
 
 compress_direction() {
@@ -3148,17 +3220,22 @@ cmd_next() {
         fi
     fi
     rm -f "$doc.must" "$doc.m" "$doc.mustfull"
-    rulings_report_paragraph "$state_dir" > "$doc.rep"
-    if [ -s "$doc.rep" ]; then
-        if awk -v rf="$doc.rep" '
-            /^## Current direction/ && !d { while ((getline l < rf) > 0) print l; print ""; d = 1 }
-            { print }' "$doc" > "$doc.r"; then
-            mv "$doc.r" "$doc" || err "warning: could not write the rulings record report into $doc"
+    rulings_inbox_paragraph "$state_dir" "$predecessor_dir" | put_before_direction "$doc" "words handed in"
+    rulings_report_paragraph "$state_dir" | put_before_direction "$doc" "rulings record report"
+    local hf_branches
+    hf_branches="$(branch_list_section "$predecessor_dir/${predecessor_stem}-BRANCHES.tsv")"
+    if [ -n "$hf_branches" ]; then
+        printf '%s\n' "$hf_branches" > "$doc.br"
+        if awk -v bf="$doc.br" '
+            /^## Current direction/ && !d { while ((getline l < bf) > 0) print l; print ""; d = 1 }
+            { print }
+            END { if (!d) { print ""; while ((getline l < bf) > 0) print l } }' "$doc" > "$doc.b"; then
+            mv "$doc.b" "$doc" || err "warning: could not write the list of local branches into $doc"
         else
-            err "warning: could not build the rulings record report for $doc"
+            err "warning: could not build the list of local branches for $doc"
         fi
     fi
-    rm -f "$doc.rep" "$doc.r"
+    rm -f "$doc.br" "$doc.b"
     carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
     doc_budget_report "$doc"
@@ -3212,7 +3289,7 @@ cmd_next() {
                 BUCKET "$bucket" \
                 KIT "$kit" \
                 LIVE_STATE "Live state: seeded into \`$successor_doc_ref\`${LS_HISTORY_REF:+; the closed workers, prior GOs and shift notes left out of that seed are kept verbatim in \`$LS_HISTORY_REF\`}"
-            [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes + hf_untracked_bytes )) -gt "$hf_budget" ] || break
+            [ "$hf_pass" -eq 1 ] && [ $(( $(wc -c < "$predecessor_handoff") + hf_wrapped_bytes + hf_inflight_bytes + hf_owed_bytes + hf_untracked_bytes + $(printf '\n%s\n' "$hf_branches" | wc -c) )) -gt "$hf_budget" ] || break
             hf_pass=2
             hf_summary="over the HANDOFF size budget — read the tail of $predecessor_doc ## Results"
             hf_lastgo="over the HANDOFF size budget — read \`last GO:\` in the Live state of \`$successor_doc_ref\`"
@@ -3222,6 +3299,7 @@ cmd_next() {
         [ -z "$hf_inflight" ] || printf '\n%s\n' "$hf_inflight" >> "$predecessor_handoff"
         [ -z "$hf_owed" ] || printf '\n%s\n' "$hf_owed" >> "$predecessor_handoff"
         [ -z "$hf_untracked" ] || printf '\n%s\n' "$hf_untracked" >> "$predecessor_handoff"
+        [ -z "$hf_branches" ] || printf '\n%s\n' "$hf_branches" >> "$predecessor_handoff"
         [ -z "$orphan_gate_note" ] || printf '\n> %s\n' "$orphan_gate_note" >> "$predecessor_handoff"
         hf_total="$(wc -c < "$predecessor_handoff" | tr -d ' ')"
         if [ "$hf_total" -gt "$hf_budget" ]; then

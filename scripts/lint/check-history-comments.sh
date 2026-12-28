@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 #
-# check-history-comments.sh — refuse NEW ticket keys in tracked text and NEW history comments in code.
+# check-history-comments.sh — refuse NEW ticket keys in tracked text, and NEW history comments and release numbers in code.
 # Agents copy the lines they read, so a ticket-citing or review-round line spreads; the
 # rule is in docs/internals/code-comments.md. Only ADDED lines are judged, so the
 # existing lines never trip it.
@@ -10,9 +10,6 @@
 # this script and decide every line; the key pattern lives only in the list's `key` row.
 #   an added line carrying a key, in any text file, is refused unless a rule row covers
 #   it; in a test file a key is data except on a comment line and in four citation shapes
-#   an added whole-line comment in a code file (the extensions are is_code() in
-#   ticket-refs.awk) that is a review-fix note, a bot-review round, "round <n>" or a
-#   judge qid (j + 4 digits + letter) is refused; docs and YAML are not judged for these
 #   an added ceiling marker (the word and a colon), in any text file outside a whole-file row, is refused: the
 #   ceiling it records belongs in the ceilings ledger (scripts/ledger/ceiling-add.sh)
 # Binary files (index blob `-text`) are skipped; the diff keeps --text so a .gitattributes
@@ -84,6 +81,21 @@ if [ "$mode" != "diff" ]; then
         || { echo "check-history-comments: git ls-files failed" >&2; exit 2; }
 fi
 
+release=""
+case "$mode" in
+    staged) spec=":VERSION" ;;
+    range)  spec="$tip:VERSION" ;;
+    diff)   spec="" ;;
+esac
+if [ "$mode" = "diff" ]; then
+    if root=$(git rev-parse --show-toplevel 2>/dev/null) && [ -r "$root/VERSION" ]; then
+        release=$(head -n 1 "$root/VERSION") || exit 2
+    fi
+elif git cat-file -e "$spec" 2>/dev/null; then
+    release=$(git show "$spec") || exit 2
+    release=${release%%$'\n'*}
+fi
+
 if [ "$count" -eq 1 ]; then
     LC_ALL=C awk -f "$classifier" -v allow="$rules" -v mode=count -v binlist="$BIN" "$DIFF" > "$DIFF.out"
     rc=$?
@@ -92,7 +104,7 @@ if [ "$count" -eq 1 ]; then
     exit 0
 fi
 
-LC_ALL=C awk -f "$classifier" -v allow="$rules" -v mode=diff -v binlist="$BIN" "$DIFF" > "$DIFF.out"
+LC_ALL=C awk -f "$classifier" -v allow="$rules" -v mode=diff -v binlist="$BIN" -v release="$release" "$DIFF" > "$DIFF.out"
 rc=$?
 if [ "$rc" -eq 1 ]; then
     cat "$DIFF.out"
@@ -100,8 +112,11 @@ if [ "$rc" -eq 1 ]; then
         echo "check-history-comments: a ponytail marker is no longer written in code or docs." >&2
         echo "  Record the ceiling with scripts/ledger/ceiling-add.sh add --file <path> --anchor <name> --ceiling <text> --trigger <text>, then delete the marker." >&2
     fi
-    if grep -v -q ': ponytail marker: ' "$DIFF.out"; then
-        echo "check-history-comments: a ticket key in added text, or a review round, CR fix or judge qid in a code comment, belongs in git and Jira." >&2
+    if grep -q ':[0-9]*: release number: ' "$DIFF.out"; then
+        echo "check-history-comments: a release number is not written into code: read VERSION, or name the thing rather than the release." >&2
+    fi
+    if grep -v -q -e ': ponytail marker: ' -e ':[0-9]*: release number: ' "$DIFF.out"; then
+        echo "check-history-comments: a ticket key in added text, or a review round, CR fix, judge qid, PR number, date or history prose in a code comment, belongs in git and Jira." >&2
         echo "  Write the reason in words; the key belongs in the commit message and PR title. A key a program reads needs a row in scripts/lint/ticket-ref-allow.tsv." >&2
     fi
     echo "  Policy: docs/internals/code-comments.md." >&2

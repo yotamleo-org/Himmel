@@ -2,11 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # Tests for cr/clear-review-marker.sh — the CR-marker clearing
 # chokepoint. The script has NO env seams for the ledger / check-ci / gh (gate
-# integrity — a caller-pointed ledger would forge the very evidence the clear
-# depends on). So each case builds a REAL temp git repo, copies the script tree
-# into it ($tmp/scripts/cr/clear-review-marker.sh + a stub $tmp/scripts/check-ci.sh)
-# and puts a stub `gh` FIRST on PATH. The ledger + marker are written at the
-# fixed paths under the temp repo's own .git, exactly as the real ones resolve.
+# integrity: a caller-pointed ledger would forge the evidence the clear reads).
 set -uo pipefail
 _TK='ACME-'
 
@@ -2229,11 +2225,11 @@ if grepq "$LAST_CLEAR_OUT" -F 'r1-imp'; then pass; else
 if grepq "$LAST_CLEAR_OUT" -F 'r1-sug'; then pass; else
     fail "the refusal must name round-1 finding r1-sug: $LAST_CLEAR_OUT"; fi
 if grepq "$LAST_CLEAR_OUT" -F "scripts/cr/review-round.sh defer --head $_tip --branch feat/x"; then pass; else
-    fail "11392 earlier-round suggestion refusal must give the tip defer command"; fi
+    fail "earlier-round suggestion refusal must give the tip defer command"; fi
 if [ "$(grep -cF 'scripts/cr/review-round.sh defer --head' <<< "$LAST_CLEAR_OUT")" -eq 1 ]; then pass; else
-    fail "11392 Important, Critical and escape rows must get no defer command"; fi
+    fail "Important, Critical and escape rows must get no defer command"; fi
 if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh amend --head' && ! grepq "$LAST_CLEAR_OUT" -F '<agreed-or-disproved>'; then pass; else
-    fail "11392 excluded rows must get guidance to record the actual verdict"; fi
+    fail "excluded rows must get guidance to record the actual verdict"; fi
 if marker_exists "$tmp"; then pass; else fail "earlier-round unadjudicated: marker must REMAIN"; fi
 rm -rf "$tmp"
 
@@ -2267,9 +2263,9 @@ _defer_rc=0
 _defer_out=$(cd "$tmp" && PATH="$tmp/bin:$PATH" GH="$tmp/bin/gh" TRACKER=local CR_DEFER_TO='' \
     bash "$tmp/scripts/cr/review-round.sh" defer --branch feat/x --head "$_tip" 2>&1) || _defer_rc=$?
 if [ "$_defer_rc" -eq 0 ] && ! marker_exists "$tmp"; then pass; else
-    fail "11392 PR 6158 replay must defer at the tip and clear the marker (rc=$_defer_rc): $_defer_out"; fi
+    fail "replay must defer at the tip and clear the marker (rc=$_defer_rc): $_defer_out"; fi
 write_marker "$tmp" "$_tip"
-run_clear "$tmp" 0 "11392 PR 6158 replay clears again without a manual amend"
+run_clear "$tmp" 0 "replay clears again without a manual amend"
 rm -rf "$tmp"
 
 make_repo || exit 1
@@ -3756,31 +3752,31 @@ mfc_case() {
 }
 for mfc_kind in next own rename pick keep; do
     mfc_case "$mfc_kind"
-    run_clear "$tmp" 0 "10578 merge-carried-cases ($mfc_kind): the marker carries the merge of main at the reviewed head -> exit 0"
-    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "10578 merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    run_clear "$tmp" 0 "merge-carried-cases ($mfc_kind): the marker carries the merge of main at the reviewed head -> exit 0"
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
     rm -rf "$tmp"
 done
 
 pre_push_unpublished() {
-    git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "13148: push main"
-    git -C "$tmp" push -qf origin "$sha:refs/heads/feat/x" >/dev/null 2>&1 || fail "13148: publish only the reviewed head"
+    git -C "$tmp" push -q origin main >/dev/null 2>&1 || fail "push main"
+    git -C "$tmp" push -qf origin "$sha:refs/heads/feat/x" >/dev/null 2>&1 || fail "publish only the reviewed head"
 }
 for mfc_kind in next own rename pick keep; do
     mfc_case "$mfc_kind"; pre_push_unpublished
-    run_clear "$tmp" 0 "13148 pre-push ($mfc_kind): an unpushed clean merge of main at the reviewed head certifies -> exit 0" --pre-push
-    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "13148 pre-push ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    run_clear "$tmp" 0 "pre-push ($mfc_kind): an unpushed clean merge of main at the reviewed head certifies -> exit 0" --pre-push
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "pre-push ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
     rm -rf "$tmp"
 done
 mfc_case clash; pre_push_unpublished
-run_clear "$tmp" 14 "13148 pre-push: a hand-resolved conflict in the merge is not carried -> exit 14" --pre-push
+run_clear "$tmp" 14 "pre-push: a hand-resolved conflict in the merge is not carried -> exit 14" --pre-push
 rm -rf "$tmp"
 mf_case 'echo b\n'; pre_push_unpublished
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 14 "13148 pre-push: a code edit on top of the clean merge is not carried -> exit 14" --pre-push
+run_clear "$tmp" 14 "pre-push: a code edit on top of the clean merge is not carried -> exit 14" --pre-push
 rm -rf "$tmp"
 mf_case; pre_push_unpublished
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
-run_clear "$tmp" 0 "13148 pre-push: the commented clean merge certifies before its push -> exit 0" --pre-push
+run_clear "$tmp" 0 "pre-push: the commented clean merge certifies before its push -> exit 0" --pre-push
 rm -rf "$tmp"
 CM_ANCHOR_SELF=
 
@@ -4075,6 +4071,39 @@ family_stamp t3:x gpt-6.2-sol
 family_stamp t3:x gemini-4-neon
 family_void t3:x gemini-4-neon
 family_refuses "$tmp" "C13 a void of the google model leaves openai" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+for d1_flag in 1 ""; do
+    family_repo 2020-01-01 "$d1_flag" || exit 1
+    write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+    family_stamp t3:antigravity gemini-4-neon
+    if [ "$d1_flag" = 1 ]; then
+        family_refuses "$tmp" "D1 antigravity-authored gemini branch, gemini critic (flag=1)" "reason=no-cross-model author=google"
+    else
+        family_clear "$tmp" 14 "D1 antigravity-authored gemini branch, gemini critic (flag unset) must not clear"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity claude-opus-5-5
+family_clears "$tmp" "D2 antigravity branch authored on a claude model clears via a gemini critic" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:codex gpt-6.2-sol
+d3_rows="$(grep -cF claude "$tmp/.git/cr-critic-scores.jsonl")"; d3_rc=$?
+if [ -s "$tmp/.git/cr-critic-scores.jsonl" ] && [ "$d3_rc" -eq 1 ] && [ "$d3_rows" = 0 ]; then pass; else fail "D3 fixture must be readable and hold no claude row"; fi
+family_clears "$tmp" "D3 codex-authored branch clears via a gemini critic with claude absent" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity gemini-4-neon
+family_stamp t3:codex gpt-6.2-sol
+family_refuses "$tmp" "D4 an antigravity google author stays a blocking author beside a codex author" "reason=no-cross-model author=google,openai"
 rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1
@@ -4508,7 +4537,7 @@ pair_merge() {
     mkdir -p "$tmp/mg"
     cat > "$tmp/mg/gh" <<'EOS'
 #!/usr/bin/env bash
-case "$*" in *headRefName*) echo '{"headRefName":"feat/x","author":{"login":"t"}}' ;; *) echo '{}' ;; esac
+case "$*" in *headRefName*) echo '{"headRefName":"feat/x","author":{"login":"t"},"baseRefOid":"'"${MG_BASE:-}"'"}' ;; *) echo '{}' ;; esac
 EOS
     chmod +x "$tmp/mg/gh"
     MERGE_RC=0
@@ -4558,6 +4587,100 @@ for qe3 in pair-fail finding-fail model-change avail-fail; do
     pair_merge_has "QE3 $qe3 merge gate" "NOTE: k=2 met (google,openai)"
     rm -rf "$tmp"
 done
+
+pair_reviewed() {
+    pair_repo "$REG_BOTH" || exit 1
+    pair_panel
+    pair_result "$1 fixture" "met -"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+}
+pair_merge_main() {
+    (
+        cd "$tmp" || exit 1
+        git checkout -q main && printf 'main moved\n' > docs/m.md && git add docs/m.md && git commit -qm moved \
+            && git push -q origin main && git update-ref refs/remotes/origin/main HEAD && git checkout -q feat/x \
+            && git merge -q --no-ff --no-edit main && git push -q origin feat/x
+    ) >/dev/null 2>&1 || { fail "pair_merge_main"; return 1; }
+    sha=$(git -C "$tmp" rev-parse HEAD)
+    MG_BASE=$(git -C "$tmp" rev-parse origin/main); export MG_BASE
+}
+pair_edit() {
+    (
+        cd "$tmp" || exit 1
+        awk 'NR == 50 { print "guard_step_50() { return 1; }"; next } { print }' scripts/hooks/guard.sh > g.tmp && mv g.tmp scripts/hooks/guard.sh \
+            && git commit -qam edit && git push -q origin feat/x
+    ) >/dev/null 2>&1 || { fail "pair_edit"; return 1; }
+    sha=$(git -C "$tmp" rev-parse HEAD)
+}
+
+pair_reviewed CM1
+pair_merge_main
+pair_merge_has "CM1 a met pair still counts on the merge gate after a clean merge of main" "NOTE: k=2 met (google,openai)"
+pair_clears "CM1 a met pair still clears after a clean merge of main" "pair=met:google,openai"
+pair_merge_has "CM1 the merge gate still counts the pair from the carry row" "NOTE: k=2 met (google,openai)"
+printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok","responding_model":"gpt-6.2-sol"}\n' "$sha" >> "$tmp/.git/cr-critic-scores.jsonl"
+pair_merge_has "CM6 a fresh review after the carry row ends the carry" "HOLD: k=2 pair not met"
+rm -rf "$tmp"
+
+pair_reviewed CM2
+pair_merge_main
+pair_edit
+pair_merge_has "CM2 the edit alone stops automatic carry" "HOLD: k=2 pair not met"
+pair_codex_only
+pair_merge_has "CM2 a real edit after the merge holds the merge" "HOLD: k=2 pair not met"
+pair_refuses "CM2 a real edit after the merge asks for two reviews again" "state=missing"
+rm -rf "$tmp"
+unset MG_BASE
+
+pair_reviewed CM3
+pair_edit
+stub_judge_go "$tmp"
+pair_clears "CM3 a judge GO after the two reviews keeps the pair" "pair=met:google,openai"
+pair_merge_has "CM3 the merge gate keeps the pair from the judge-GO carry row" "NOTE: k=2 met (google,openai)"
+rm -rf "$tmp"
+
+pair_reviewed CM4
+pair_merge_main
+printf '{"kind":"pair","branch":"feat/x","head":"%s","run":"%032d","scope":"blast","result":"incomplete","reason":"members-timeout"}\n' "$sha" 1 >> "$tmp/.git/cr-critic-scores.jsonl"
+pair_merge_has "CM4 a failed pair at the merged head is not replaced by the older one" "HOLD: k=2 pair not met"
+pair_clear 14 "CM4 the failed pair prevents marker clearance"
+pair_out_has "CM4 the refusal is that the tip has its own round with no critic" "no critic responded at"
+if marker_exists "$tmp"; then pass; else fail "CM4 the marker must remain"; fi
+rm -rf "$tmp"
+
+for late in incomplete truncated review; do
+    pair_reviewed "CM5 $late"
+    pair_merge_main
+    late_row='{"kind":"pair","branch":"feat/x","head":"'"$sha"'","result":'
+    if [ "$late" = incomplete ]; then
+        late_row=$late_row'"incomplete","reason":"members-timeout"}'
+        why=members-timeout
+    else
+        why=config-error
+    fi
+    merge_want="state incomplete: $why" clear_want="state=incomplete why=$why"
+    if [ "$late" = review ]; then
+        late_row='{"kind":"avail","branch":"feat/x","head":"'"$sha"'","model":"codex","status":"ok","responding_model":"gpt-6.2-sol"}'
+        merge_want="HOLD: k=2 pair not met" clear_want="state=missing"
+    fi
+    printf '%s\n' "$late_row" > "$tmp/.git/late-pair"
+    cat >> "$tmp/scripts/cr/critic-pair.cjs" <<'JS'
+if (require.main === module && process.argv[2] === "context") {
+  fs.appendFileSync(".git/cr-critic-scores.jsonl", fs.readFileSync(".git/late-pair"));
+}
+JS
+    late_ledger="$tmp/.git/cr-critic-scores.jsonl"
+    cp "$late_ledger" "$tmp/.git/before-pair" || exit 1
+    pair_merge_has "CM5 $late during merge" "$merge_want"
+    if [ "$MERGE_RC" = 1 ]; then pass; else fail "CM5 $late merge exit $MERGE_RC"; fi
+    if grep -Fxq "$late_row" "$late_ledger"; then pass; else fail "CM5 $late merge injection"; fi
+    cp "$tmp/.git/before-pair" "$late_ledger" || exit 1
+    pair_refuses "CM5 $late during clear" "$clear_want"
+    if grep -Fxq "$late_row" "$late_ledger"; then pass; else fail "CM5 $late clear injection"; fi
+    rm -rf "$tmp"
+done
+unset MG_BASE
 
 CM_ANCHOR_SELF=1
 ledger_hash() { git hash-object --no-filters "$tmp/.git/cr-critic-scores.jsonl"; }
