@@ -658,7 +658,7 @@ _runner_flag_value() {
 
 _pipeline_rearm_args() {
     local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" d fh hv sy he hdow
-    local hm sm lm vault feed prom act ig
+    local hm sm lm vault feed prom act ig xm
     fh=$(_cron_entry_time "$bin" HIMMEL-Pipeline-FetchHealth) || return 1
     hv=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Harvest) || return 1
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
@@ -676,10 +676,11 @@ _pipeline_rearm_args() {
     prom=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-promote .* --limit \([0-9]*\).*/\1/p') || return 1
     act=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-actions .* --limit \([0-9]*\).*/\1/p') || return 1
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
+    xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
-        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --vault "$vault"
+        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --x-media-limit "$xm" --vault "$vault"
 }
 
 _time_only_rearm_args() {
