@@ -791,6 +791,7 @@ GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d -t esw-git-stub.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
+[ "${1:-}" = "-C" ] || exit 1
 : > "$GIT_MARKER_FILE"
 sleep 2
 exit 1
@@ -883,6 +884,7 @@ GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d -t esw-git-stub24.XXXXXX) || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
+[ "${1:-}" = "-C" ] || exit 1
 : > "$GIT_MARKER_FILE"
 sleep 2
 exit 1
