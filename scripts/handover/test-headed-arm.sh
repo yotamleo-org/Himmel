@@ -2495,15 +2495,15 @@ not_contains "guard_control_worktree_passes: no refusal" "$goutc1" "refusing to 
 
 GSTALE="$tmp/guard-stale-wt"
 GOLDER="$(for r in refs/remotes/origin/main refs/heads/main HEAD; do git -C "$GWT" log -2 --format=%H "$r" -- .claude/settings.json 2>/dev/null && break; done | sed -n 2p)"
-if [ -n "$GOLDER" ] && git -C "$GWT" worktree add -q --detach "$GSTALE" "$GOLDER" >/dev/null 2>&1; then
-  trap 'git -C "$GWT" worktree remove --force "$GSTALE" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+gsaid=""
+if [ -n "$GOLDER" ] && gsaid="$({ git clone -q --shared --no-checkout "$GWT" "$GSTALE" && git -C "$GSTALE" checkout -q --detach "$GOLDER"; } 2>&1)"; then
   dgc2="$tmp/gc2"; mk_stub "$dgc2" 1 alive "PROJ-9026-gc2"
   goutc2="$(GREPO="$GSTALE" glaunch "$dgc2" PROJ-9026-gc2 X=1)"; grcc2=$?
   wait_record "$dgc2" || true
   check "guard_control_stale_worktree_passes: rc 0, konsole called" "$grcc2|$([ -s "$dgc2/record" ] && echo called || echo none)" "0|called"
   not_contains "guard_control_stale_worktree_passes: no WARN" "$goutc2" "WARN unguarded launch"
 else
-  check "guard_control_stale_worktree_passes: fixture worktree created" "no" "yes"
+  check "guard_control_stale_worktree_passes: fixture worktree created" "no, golder=${GOLDER:-none} $gsaid" "yes"
 fi
 
 dgo="$tmp/go"; mk_stub "$dgo" 1 alive "PROJ-9026-go"
