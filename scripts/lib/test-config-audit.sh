@@ -784,7 +784,8 @@ has "20h a gap inside the window is named" "gap 2026-03-01T12:03:00Z to 2026-03-
 has "20h a gap from the window start is named" "gap 2026-02-24T00:00:00Z to 2026-03-01T12:00:00Z" "$out"
 has "20h five minutes since the last pass is no gap" "gaps over ten minutes: 2" "$out"
 has "20h the retired key alert is listed apart" "alerts naming only TELEGRAM_GROUP_CHAT_ID: 1" "$out"
-has "20h the other alert is counted, the one after the printed end is not" "alerts naming only policy.HIMMEL_FLEET_CAP: 1" "$out"
+has "20h the other alert is counted, the one after the printed end is not" "other alerts: 1" "$out"
+has "20h the mixed alert names the missing policy key" "lost keys: policy.HIMMEL_FLEET_CAP" "$out"
 lacks "20h week prints no value" "$CANARY" "$out"
 eq "20h week writes nothing" "$before" "$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T01:00:00Z st week 2>&1)
