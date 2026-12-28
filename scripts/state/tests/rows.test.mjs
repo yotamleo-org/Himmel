@@ -59,6 +59,16 @@ test('Q1 an asked question is listed with the time it was opened; asked again it
   assert.ok(Date.parse(r.opened));
 });
 
+test('a revised attachment opens a new question and the same hash reuses it', () => {
+  const s = sandbox();
+  const open = (sha256) => s.rowOk('open', ask('review this?', { file: 'plan.md', sha256 }));
+  const { id } = open('a'.repeat(64));
+  const next = open('b'.repeat(64));
+  assert.notEqual(next.id, id);
+  assert.deepEqual(open('b'.repeat(64)), { id: next.id, existing: true });
+  assert.equal(s.rowOk('list', { id: next.id })[0].body.sha256, 'b'.repeat(64));
+});
+
 test('Q2 a question and an answer with a line break, asked and given again, stay one row and one answer', () => {
   const s = sandbox();
   const { id } = s.rowOk('open', ask('which\nport?'));
@@ -140,8 +150,10 @@ test('Q6 200 rows and a real head export with the real scanner and rebuild with 
   for (let i = 0; i < 200; i++) {
     const { id } = write('open', ask(`question ${i}`, { head_sha: HEAD }));
     if (i % 2) write('claim', { id, actor: 'chief-t', role: 'chief' });
-    if (i % 3 === 0) write('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: `yes ${i}` } });
-    if (i % 9 === 0) write('miss', { id, actor: 'line-pass', role: 'cron' });
+    if (i % 3 === 0) {
+      const answer = write('answer', { id, actor: 'chief-t', role: 'chief', data: { answer: `yes ${i}` } });
+      if (i % 9 === 0) write('miss', { id, actor: 'line-pass', role: 'cron', prev: answer.event_id });
+    }
     if (i % 6 === 0) write('deliver', { id, actor: 'line-pass', role: 'cron' });
   }
   db.close();
@@ -243,6 +255,174 @@ test('Q13 a change that names an older event is refused, and only one answer sta
   assert.equal(s.row('answer', { id, actor: 'other', role: 'worker', data: { answer: 'no' } }).status, 4);
   s.rowOk('deliver', { id, actor: 'line-pass', role: 'cron', prev: answered.event_id });
   assert.equal(s.row('claim', { id, actor: 'a', role: 'worker' }).status, 4);
+});
+
+test('the question commands derive level and writer, respect claims and deliver once after a failed send', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  const calls = path.join(s.root, 'calls');
+  fs.writeFileSync(send, 'cat >> "$HOME/../calls"\necho "$*" >> "$HOME/../calls"\nexit "$SEND_RC"\n');
+  const run = (actor, ...args) => spawnSync('bash', [path.join(kit, 'row.sh'), ...args], {
+    env: { ...s.env, T3_THREAD_ID: actor, LINE_PASS_SEND: send, SEND_RC: '0' }, encoding: 'utf8',
+  });
+  const first = run('asker', 'ask', 'implementation', 'which port?', 'keep it', 'test');
+  assert.equal(first.status, 0, first.stderr);
+  const { id } = JSON.parse(first.stdout);
+  const [waiting] = JSON.parse(run('other', 'waits').stdout);
+  assert.equal(waiting.body.text, 'which port?');
+  assert.equal(waiting.minutes, 0);
+  assert.equal(run('asker', 'ask', 'operator', 'x'.repeat(1001), 'no', 'test').status, 1);
+  assert.equal(run('asker', 'ask', 'operator', 'R-' + 'b'.repeat(32), 'no', 'test').status, 1);
+  assert.equal(run('asker', 'ask', '3', 'force a level', 'no', 'test').status, 2);
+  assert.equal(s.rowOk('list', { id })[0].level, 1);
+  assert.equal(run('holder', 'take', id).status, 0);
+  assert.equal(run('other', 'answer', id, 'wrong').status, 4);
+  assert.equal(run('holder', 'release', id).status, 0);
+  assert.equal(run('other', 'answer', id, 'keep it').status, 0);
+  assert.equal(JSON.parse(run('asker', 'mine').stdout)[0].body.answer, 'keep it');
+  const other = run('other', 'mine');
+  assert.equal(other.status, 0, other.stderr);
+  assert.doesNotMatch(other.stdout, /keep it/);
+  const pass = (rc) => spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], {
+    env: { ...s.env, LINE_PASS_SEND: send, SEND_RC: String(rc) }, encoding: 'utf8',
+  });
+  assert.equal(pass(1).status, 1);
+  const [pending] = s.rowOk('list', { id });
+  assert.deepEqual([pending.state, pending.body.tries], ['answered', 1]);
+  assert.equal(pass(0).status, 0);
+  assert.equal(pass(0).status, 0);
+  const notices = fs.readFileSync(calls, 'utf8');
+  assert.equal(notices.split('ANSWER ').length - 1, 2);
+  assert.match(notices, /from thread other.*not from the chief.*never widens/);
+  assert.match(notices, new RegExp('ans-' + id + ' asker -'));
+  assert.doesNotMatch(notices, /keep it/);
+  assert.equal(s.rowOk('list', { id })[0].state, 'delivered');
+  fs.mkdirSync(path.join(s.home, '.himmel/state/cp'), { recursive: true });
+  fs.writeFileSync(path.join(s.home, '.himmel/state/cp/off.rows'), '');
+  assert.equal(run('asker', 'mine').status, 9);
+  assert.equal(pass(0).status, 9);
+});
+
+test('four answer passes stop after three misses including an unclear send, and waits shows the failure', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  fs.writeFileSync(send, 'echo "$*" >> "$HOME/calls"\nif [ "$SEND_RC" = 1 ]; then echo "WRITE_STATE: unknown" >&2; fi\nexit "$SEND_RC"\n');
+  const { id } = s.rowOk('open', ask('who is waiting?'));
+  s.rowOk('answer', { id, actor: 'writer', role: 'worker', data: { answer: 'yes' } });
+  const env = { ...s.env, T3_THREAD_ID: 'writer', LINE_PASS_SEND: send };
+  const waits = () => JSON.parse(execFileSync('bash', [path.join(kit, 'row.sh'), 'waits'], { env }));
+  for (const [rc, expected] of [['6', 1], ['1', 1], ['6', 1], ['6', 0]]) {
+    const r = spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], { env: { ...env, SEND_RC: rc } });
+    if (rc === '1') assert.deepEqual(waits(), []);
+    assert.equal(r.status, expected, r.stderr.toString());
+  }
+  const calls = fs.readFileSync(path.join(s.home, 'calls'), 'utf8').trim().split('\n');
+  assert.equal(calls.length, 3);
+  for (const call of calls) assert.match(call, /^--refuse-settled --idempotency-key /);
+  assert.deepEqual(waits().map((r) => [r.id, r.delivery, r.body.tries]), [[id, 'not delivered', 3]]);
+});
+
+test('an invalid asker counts three misses without calling the sender', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  fs.writeFileSync(send, 'echo sent >> "$HOME/calls"\n');
+  const { id } = s.rowOk('open', { ...ask('who?'), actor: 'invalid address' });
+  s.rowOk('answer', { id, actor: 'writer', role: 'worker', data: { answer: 'yes' } });
+  const env = { ...s.env, T3_THREAD_ID: 'writer', LINE_PASS_SEND: send };
+  for (let i = 0; i < 3; i++) {
+    const r = spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /invalid question address/);
+  }
+  const waiting = JSON.parse(execFileSync('bash', [path.join(kit, 'row.sh'), 'waits'], { env }));
+  assert.deepEqual(waiting.map((r) => [r.id, r.delivery, r.body.tries]), [[id, 'not delivered', 3]]);
+  assert.equal(fs.existsSync(path.join(s.home, 'calls')), false);
+});
+
+test('a large unrelated history cannot block mine, waits or delivery', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const db = D.openWriter(s.dbPath);
+  try {
+    db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1200)
+      INSERT INTO rows(type,id,state,opened,changed,body,event_id)
+      SELECT 'question','old-'||i,'delivered','t','t',?,(SELECT max(id) FROM events) FROM n`)
+      .run(JSON.stringify({ asker: 'old', text: 'a'.repeat(950) }));
+  } finally { db.close(); }
+  const { id } = s.rowOk('open', ask('visible?'));
+  const run = (file, verb) => spawnSync('bash', [path.join(kit, file), verb], {
+    env: { ...s.env, T3_THREAD_ID: ASKER, LINE_PASS_SEND: '/dev/null' }, encoding: 'utf8',
+  });
+  const history = spawnSync('bash', [path.join(kit, 'row.sh'), 'mine'], {
+    env: { ...s.env, T3_THREAD_ID: 'old' }, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
+  });
+  assert.equal(history.status, 0, history.stderr);
+  assert.equal(JSON.parse(history.stdout).length, 1200);
+  for (const verb of ['waits', 'mine']) {
+    const r = run('row.sh', verb);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout).map((q) => q.id), [id]);
+  }
+  s.rowOk('answer', { id, actor: 'writer', role: 'worker', data: { answer: 'yes' } });
+  assert.equal(run('line-pass.sh', '--answers').status, 0);
+  assert.equal(s.rowOk('list', { id })[0].state, 'delivered');
+});
+
+test('a concurrent miss cannot undo a successful notice or skip the next answer, and writer names are claims', () => {
+  const s = sandbox();
+  const kit = path.resolve(STATE, '../handover/chief-kit');
+  const send = path.join(s.root, 'send');
+  const line = path.join(s.home, '.himmel/state/line');
+  fs.mkdirSync(line, { recursive: true });
+  fs.writeFileSync(path.join(line, 'chief-thread'), 'chief-t');
+  const answers = ['first?', 'second?'].map((text) => {
+    const { id } = s.rowOk('open', ask(text));
+    return s.rowOk('answer', { id, actor: 'chief-t', role: 'worker', data: { answer: 'yes' } });
+  });
+  const miss = { id: answers[0].id, prev: answers[0].event_id, actor: 'line-pass', role: 'cron' };
+  fs.writeFileSync(send, `if [ ! -e "$HOME/calls" ]; then node "$CLI" row miss '${JSON.stringify(miss)}' || exit 1; fi
+cat >> "$HOME/calls"\n`);
+  const result = spawnSync('bash', [path.join(kit, 'line-pass.sh'), '--answers'], { env: { ...s.env, CLI, LINE_PASS_SEND: send }, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(s.rowOk('list', {}).map((q) => q.state), ['delivered', 'delivered']);
+  assert.match(fs.readFileSync(path.join(s.home, 'calls'), 'utf8'), /chief-t.*unverified/);
+});
+
+test('row readers stay in the reviewed files, including indirect readers', () => {
+  const pattern = 'listRows|state/db[.]mjs|himmel-state[.]mjs|line-rows[.]mjs|(^|[/ ])row[.]sh\\b|sqlite3 .*himmel-state[.]db|questions[.]mjs|import-runs[.]mjs';
+  const allowed = new Set([
+    'scripts/config-ui/server.ts', 'scripts/config-ui/status-db.ts', 'scripts/config-ui/status-reader.ts',
+    'scripts/cr/pr-check-context.sh', 'scripts/lanes/worker-pr-open.sh', 'scripts/state/lines.mjs', 'scripts/telegram/operator-digest.ts',
+    'scripts/handover/chief-kit/line-pass.sh', 'scripts/handover/chief-kit/line-rows.mjs',
+    'scripts/handover/chief-kit/row.sh', 'scripts/himmel-doctor.sh', 'scripts/lib/go-step-record.sh', 'scripts/lib/sqlite-store.mjs',
+    'scripts/qa/build-sanitized-snapshot.mjs', 'scripts/qa/qa-leak-scan.mjs', 'scripts/qa/qa-world.mjs',
+    'scripts/state/db.mjs', 'scripts/state/himmel-state.mjs', 'scripts/state/import-runs.mjs', 'scripts/state/import-work.mjs',
+    'scripts/state/observe.sh', 'scripts/state/questions.mjs', 'scripts/state/reducers.mjs', 'scripts/state/state-feed-cadence.sh',
+    'scripts/state/state-ledger.sh', 'scripts/verify/live-target.mjs',
+  ]);
+  const reader = new RegExp(pattern + '|\\b(?:from|join)\\s+["`\\[]?rows\\b', 'i');
+  const unexpected = (dir) => execFileSync('git', ['-C', dir, 'grep', '-IilE', pattern + '|rows', '--', 'scripts', 'marketplace'], { encoding: 'utf8' })
+    .trim().split('\n').filter((file) => /\.(sh|ts|mjs|js|cjs|py)$/.test(file)
+      && !/\/(test-|tests\/|fixtures\/|evidence\/)|\.test\./.test(file) && !allowed.has(file)
+      && reader.test(fs.readFileSync(path.join(dir, file), 'utf8')));
+  const fixture = fs.mkdtempSync(path.join(SCRATCH, 'reader-'));
+  execFileSync('git', ['init', '-q', fixture]);
+  fs.mkdirSync(path.join(fixture, 'scripts'));
+  fs.writeFileSync(path.join(fixture, 'scripts/gate.mjs'), "import { listRows } from './state/db.mjs';");
+  execFileSync('git', ['-C', fixture, 'add', 'scripts/gate.mjs']);
+  assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs']);
+  for (const sql of ['select * from rows', 'SELECT * FROM\n rows']) {
+    fs.writeFileSync(path.join(fixture, 'scripts/gate.mjs'), sql);
+    assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs']);
+  }
+  fs.mkdirSync(path.join(fixture, 'scripts/state'));
+  fs.writeFileSync(path.join(fixture, 'scripts/state/peek.mjs'), "import { listRows } from './db.mjs';");
+  execFileSync('git', ['-C', fixture, 'add', 'scripts/state/peek.mjs']);
+  assert.deepEqual(unexpected(fixture), ['scripts/gate.mjs', 'scripts/state/peek.mjs']);
+  assert.deepEqual(unexpected(path.resolve(STATE, '../..')), []);
 });
 
 const line = (data, extra = {}) => ({ actor: 'chief-t', role: 'chief', data: { why: 'Yotam said so', ...data }, ...extra });

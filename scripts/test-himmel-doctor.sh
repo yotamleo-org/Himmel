@@ -809,6 +809,32 @@ else
 fi
 rm -rf "$t"
 
+echo "== C8: stale drift-fix runner -> WARN + drift-fix re-arm hint =="
+t="$(mktemp -d -t doctor-c8.XXXXXX)" || exit 1; mkdir -p "$t/claude" "$t/df"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old drift-fix\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
+if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
+    && grepq "$out" 'bash scripts/upstreams/drift-fix-cadence.sh arm --force'; then
+    pass "C8 -> WARN (stale drift-fix runner)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current drift-fix\n' "$CADENCE_VER" > "$t/df/drift-fix.sh"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+    bash "$DOC" --only C8 --no-color 2>&1)"
+if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
+    && ! grepq "$out" 'WARN C8-cadence: drift-fix-cadence'; then
+    pass "C8 -> OK (current drift-fix runner)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+rm -rf "$t"
+
 echo "== C8: pipeline-only current runner -> OK, no false nudges =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/pipeline"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current runner\n' "$CADENCE_VER" > "$t/pipeline/pipeline-harvest.sh"
@@ -2632,7 +2658,7 @@ rm -rf "$t"
 echo "== C105: the doctor counts memory notes that point at dead paths or closed work =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c105.XXXXXX")" || { fail "C105: mktemp -d failed"; exit 1; }
 mkdir -p "$t/mem" "$t/mirror/HIMMEL"
-c105_run() { env MEMDIR="${1-$t/mem}" MEMORY_TRUTH_REPO= MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" JIRA_PROJECT_KEY=HIMMEL CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C105 --no-color 2>&1; }
+c105_run() { env -u CLAUDE_CONFIG_DIR LUNA_VAULT_PATH="${2-$t/no-vault}" MEMDIR="${1-$t/mem}" MEMORY_TRUTH_REPO= MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" JIRA_PROJECT_KEY=HIMMEL CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --only C105 --no-color 2>&1; }
 printf -- '---\nname: live\n---\n\nRun scripts/himmel-doctor.sh now.\n' > "$t/mem/live.md"
 out="$(c105_run)"
 if grepq "$out" 'OK   C105-memory-truth' && ! grepq "$out" 'WARN C105'; then pass "C105 a note naming a path on main -> OK"; else fail "C105 live path -> $out"; fi
@@ -2655,6 +2681,55 @@ out="$(MEMORY_TRUTH_LEDGER="$t/ledger" c105_run "$t/mem-kw")"
 if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)'; then pass "C105 a returned corrected line (known-wrong) -> WARN counting 1, never 0"; else fail "C105 known-wrong -> $out"; fi
 out="$(c105_run "$t/no-store")"
 if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
+rm -f "$t/mem/dead.md"
+out="$(c105_run)"
+if grepq "$out" 'OK   C105-memory-truth' && ! grepq "$out" 'no-vault'; then pass "C105 a vault that is not there is left out without a word"; else fail "C105 no vault -> $out"; fi
+mkdir -p "$t/vault"; git -C "$t/vault" init -q
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 a vault with no memory folder is left out without a word"; else fail "C105 vault without a store -> $out"; fi
+c105_vault="$(cd "$t/vault" && env -u CLAUDE_CONFIG_DIR HOME="$t/home" bash -c ". \"\$1\" && memory_resolve_memdir" _ "$REPO_ROOT/scripts/lib/memory-slug.sh")"
+case "$c105_vault" in "$t"/home/*) ;; *) fail "C105: the vault fixture store is not under the scratch home: '$c105_vault'"; exit 1 ;; esac
+mkdir -p "$c105_vault"
+printf -- '---\nname: v\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\nRun \140bash scripts/himmel-doctor.sh --no-such-flag-c105\140 too.\n' > "$c105_vault/v.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F "MEMORY_TRUTH_OWN=$(cd "$t/vault" && pwd) MEMDIR=$c105_vault bash"; then pass "C105 a dead path and a dead flag in the vault's memory folder -> WARN counting 2, naming the folder"; else fail "C105 vault store -> $out"; fi
+mv "$c105_vault/v.md" "$t/v.kept"
+mkdir -p "$t/vault/scripts"
+printf 'exit 0\n' > "$t/vault/scripts/vault-only-c105.sh"
+printf -- '---\nname: own\n---\n\nRun scripts/vault-only-c105.sh now.\n' > "$c105_vault/own.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 a vault note naming a script only the vault has -> OK"; else fail "C105 vault's own script -> $out"; fi
+printf 'exit 0\n' > "$t/vault/scripts/himmel-doctor.sh"
+printf -- '---\nname: own\n---\n\nRun \140bash scripts/himmel-doctor.sh --vault-only-c105\140 now.\n' > "$c105_vault/own.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" 'OK   C105-memory-truth'; then pass "C105 an option of the vault's own copy of a script -> OK"; else fail "C105 vault's own option -> $out"; fi
+rm -rf "$t/vault/scripts" "$c105_vault/own.md"
+mv "$t/v.kept" "$c105_vault/v.md"
+printf -- '---\nname: dead\n---\n\nRun scripts/no-such-dir-c105/gone.sh now.\n' > "$t/mem/dead.md"
+out="$(c105_run "$t/mem" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 3 memory note finding(s)'; then pass "C105 counts both memory folders together"; else fail "C105 both stores -> $out"; fi
+out="$(c105_run "$t/no-store" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)' && grepq "$out" -F 'one memory folder was not checked'; then pass "C105 a missing first folder is named beside the vault's findings"; else fail "C105 one store missing -> $out"; fi
+out="$(c105_run "$c105_vault" "$t/vault")"
+if grepq "$out" -F 'WARN C105-memory-truth: 2 memory note finding(s)'; then pass "C105 the vault folder named as the first folder is read once"; else fail "C105 same store twice -> $out"; fi
+rm -f "$t/mem/dead.md"
+mkdir -p "$t/mem-wait"
+printf -- '---\nname: w\n---\n\nWork waits on %s-9.\nBy decision 901 it is closed.\n' "$KP" > "$t/mem-wait/w.md"
+mv "$t/mirror" "$t/mirror.gone"
+out="$(MEMORY_TRUTH_RULINGS="$t/none.jsonl" c105_run "$t/mem-wait")"
+direct="$(cd "$REPO_ROOT" && env MEMDIR="$t/mem-wait" MEMORY_TRUTH_REPO="$REPO_ROOT" MEMORY_TRUTH_REF=HEAD MEMORY_TRUTH_MIRROR="$t/mirror" MEMORY_TRUTH_RULINGS="$t/none.jsonl" MEMORY_TRUTH_LEDGER="$t/no-ledger" JIRA_PROJECT_KEY=HIMMEL HOME="$t/home" bash scripts/memory/check-memory-truth.sh 2>&1)"
+if grepq "$(grep -m1 '^memory-truth:' <<< "$direct")" -F 'dead-decision is not configured'; then pass "C105 the fixture prints another notice first"; else fail "C105 fixture notice -> $direct"; fi
+mv "$t/mirror.gone" "$t/mirror"
+if grepq "$out" -F 'check not run: memory-truth: Jira mirror missing or unreadable'; then pass "C105 a missing ticket mirror is named before other notices"; else fail "C105 mirror notice -> $out"; fi
+if [ "$(id -u)" -ne 0 ]; then
+    chmod 000 "$c105_vault"
+    out="$(c105_run "$t/mem" "$t/vault")"
+    chmod 700 "$c105_vault"
+    if ! grepq "$out" 'OK   C105' && grepq "$out" -F 'cannot read the memory dir'; then pass "C105 an unreadable vault folder is not OK"; else fail "C105 unreadable vault -> $out"; fi
+fi
+mkdir -p "$t/vault-nogit"
+out="$(GIT_CEILING_DIRECTORIES="$t" c105_run "$t/mem" "$t/vault-nogit")"
+if ! grepq "$out" 'OK   C105' && grepq "$out" -F "the vault's memory folder was not found"; then pass "C105 a vault whose memory folder cannot be found is not OK"; else fail "C105 vault not resolved -> $out"; fi
 rm -rf "$t"
 
 echo "== C139: the doctor checks the memory store's structure, from any start folder =="
@@ -3057,6 +3132,12 @@ if grepq "$out" -F 'OK   C128-agent-faults' && grepq "$out" -F 'no agent faults'
 { c128_row $((c128_now - 100)) env; c128_row $((c128_now - 200)) env; c128_row $((c128_now - 300)) credential; c128_row $((c128_now - 90000)) guard-fp; } > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
+{ c128_row "$c128_now" hook-crash; c128_row "$c128_now" hook-timeout; c128_row "$c128_now" env; c128_row $((c128_now - 90000)) hook-timeout; } > "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'hook-crash=1, hook-timeout=1'; then pass "C128 two recent hook failures are counted without warning"; else fail "C128 below threshold -> $out"; fi
+c128_row "$c128_now" hook-crash >> "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'WARN C128-agent-faults' && grepq "$out" -F '3 hook crashes or timeouts' && grepq "$out" -F 'hook-crash=2, hook-timeout=1'; then pass "C128 third recent hook failure warns"; else fail "C128 threshold -> $out"; fi
 c128_row $((c128_now - 90000)) env > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'OK   C128-agent-faults'; then pass "C128 only rows older than 24h -> OK"; else fail "C128 old rows -> $(printf '%s' "$out" | head -4)"; fi
@@ -3360,7 +3441,7 @@ c131_reset
 c131_cli migrate; c131_cli enable; c131_cli export "$t/bucket/state-ledger"; c131_cli backup
 rm -rf "$t/db"; c131_cli migrate; c131_cli enable
 out="$(c131_run)"
-if grepq "$out" 'FAIL C131-state-export: the export ends at event 3 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
+if grepq "$out" 'FAIL C131-state-export: the export ends at event 4 but the database holds a different event there'; then pass "C131 an export from another database -> FAIL"; else fail "C131 diverged -> $(printf '%s' "$out" | grep C131)"; fi
 rm -rf "$t"
 
 echo "== C13 stale pin and a hung heavy check are WARN, never INFO =="

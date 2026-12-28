@@ -1,4 +1,4 @@
-# Recover the state database through migration 002
+# Recover the state database through migration 003
 
 Use the primary checkout on Linux. Keep file ownership of the work list
 unchanged. Stop the feed, hourly ledger job, row and GO writers, and other
@@ -47,9 +47,10 @@ node scripts/state/himmel-state.mjs rebuild "$ledger"
 node scripts/state/himmel-state.mjs health "$ledger"
 ```
 
-The command checks the copy against the matching prefix of the export.
-It applies `002-rows.sql` at the recorded migration event only for a schema
-1 copy. It discards caches including the old lease, replays later events,
+The command checks the copy against the matching prefix of the export. It
+takes a history of `001`, `002` and at most `003`, and refuses a migration
+file that differs from the released one. It applies each later migration at
+its recorded event. It discards caches including the old lease, replays later events,
 checks the result and installs it without overwriting existing files.
 
 If the command reports that it installed the database but could not reopen

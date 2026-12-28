@@ -57,8 +57,8 @@ differ() {
 js_only() {
   local label="$1" h="$2" prog="$3" want="$4"; shift 4
   local got
-  got=$( cd "$work" && env -i PATH="$PATH" HOME="$h" "$@" bun -e "$prog" "$BC" 2>&1 )
-  if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got [$got] want [$want]"; fi
+  got=$( cd "$work" && env -i PATH="$PATH" HOME="$h" "$@" bun -e "$prog" "$BC" 2>"$work/js.err" ) || got="exit $?: $got"
+  if [ "$got" = "$want" ]; then pass "$label"; else fail "$label" "got [$got] want [$want] stderr [$(cat "$work/js.err")]"; fi
 }
 
 py_answer() {

@@ -1,0 +1,17 @@
+{
+ "cadence_missing_corpus": {
+  "BANK-UNKNOWN": [
+   "unknown-no-primary",
+   "unknown-account-mismatch"
+  ]
+ },
+ "env_stations": [
+  "bbbbbbbbbbbbbbbb"
+ ],
+ "route_missing_corpus": {
+  "E1": [
+   "route-rule-fixture-E1"
+  ]
+ },
+ "route_no_eligible_history": false
+}

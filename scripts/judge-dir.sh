@@ -67,7 +67,12 @@ fi
 
 pstart() {
     local s
-    s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+    if ! s="$(cat "/proc/$1/stat" 2>/dev/null)"; then
+        s="$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null)" || return 1
+        [ -n "$s" ] || return 1
+        printf '%s\n' "$s" | tr -s ' ' '_'
+        return
+    fi
     s="${s##*) }"
     set -f; set -- $s; set +f
     [ "$#" -ge 20 ] || return 1
@@ -76,7 +81,12 @@ pstart() {
 }
 ppid_of() {
     local s
-    s="$(cat "/proc/$1/stat" 2>/dev/null)" || return 1
+    if ! s="$(cat "/proc/$1/stat" 2>/dev/null)"; then
+        s="$(ps -o ppid= -p "$1" 2>/dev/null | tr -d '[:space:]')" || return 1
+        [ -n "$s" ] || return 1
+        echo "$s"
+        return
+    fi
     s="${s##*) }"
     set -f; set -- $s; set +f
     [ "$#" -ge 2 ] || return 1
