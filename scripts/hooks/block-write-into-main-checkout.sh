@@ -2126,6 +2126,7 @@ _bwimc_read_opts() {
                     c="${t:$k:1}"; k=$((k+1))
                     case "$c" in
                         -) neg=1; continue ;;
+                        e|x) continue ;;
                         [lvtpczZh])
                             if [ "$_bwimc_opnds" = 0 ]; then
                                 if [ "$neg" = 1 ]; then ro=""; else ro="$ro$c"; fi
