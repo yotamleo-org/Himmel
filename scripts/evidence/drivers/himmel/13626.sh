@@ -8,6 +8,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="${EVIDENCE_REPO:-$PWD}"
+. "$src/scripts/lib/timeout-bin.sh" || exit 2
+[ -n "$_TIMEOUT_BIN" ] || exit 2
 w="$(mktemp -d "${TMPDIR:?}/ev-archive.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/home" "$w/tmp" "$w/t3" || fail "no made-up home"
@@ -44,7 +46,7 @@ EOF
 for side in sender receiver; do
   d="$w/$side"
   mkdir -p "$d" || fail "no directory"
-  out="$(env HOME="$w/home" TMPDIR="$w/tmp" SQLITE_TMPDIR="$w/tmp" HIMMEL_TMP_ROOT="$w" HIMMEL_TELEMETRY_DB_DIR="$w/store" T3CODE_HOME="$w/t3" HIMMEL_LEDGER_REGISTRY="$w/registry.json" timeout 120 node "$w/read.mjs" "$src" "$d" "$side" 2>"$w/err")" || out="exit $?"
+  out="$(env HOME="$w/home" TMPDIR="$w/tmp" SQLITE_TMPDIR="$w/tmp" HIMMEL_TMP_ROOT="$w" HIMMEL_TELEMETRY_DB_DIR="$w/store" T3CODE_HOME="$w/t3" HIMMEL_LEDGER_REGISTRY="$w/registry.json" "$_TIMEOUT_BIN" 120 node "$w/read.mjs" "$src" "$d" "$side" 2>"$w/err")" || out="exit $?"
   [ "$out" = "all rows" ] || fail "a late wake-up of the $side loses or corrupts rows"
   echo "ok   a late wake-up of the $side loses nothing"
 done
