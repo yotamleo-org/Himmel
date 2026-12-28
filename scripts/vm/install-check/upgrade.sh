@@ -125,7 +125,7 @@ TAG=""
 
 step "the user's own settings after the update"
 jq -cS . "$HOME/.claude/settings.json"
-same "$(jq -cS . "$T/settings.before")" "$(jq -cS . "$HOME/.claude/settings.json")"; check $? "(e) the user's settings.json is as before the install"
+unchanged "$T/settings.before" "$HOME/.claude/settings.json"; check $? "(e) the user's settings.json is as before the install"
 
 step "uninstall"
 cd "$P" && limit 900 node "$H/scripts/himmelctl/bin.js" uninstall --yes </dev/null >"$T/uninstall.log" 2>&1
@@ -150,7 +150,7 @@ comm -13 "$T/home.before" "$T/home.removed" | folders
 for f in "$HOME/.local/bin/himmel" "$HOME/.local/bin/himmelctl"; do absent "$f"; check $? "launcher ${f##*/} is gone"; done
 step "left behind: the user's settings"
 jq -cS . "$HOME/.claude/settings.json"
-same "$(jq -cS . "$T/settings.before")" "$(jq -cS . "$HOME/.claude/settings.json")"; check $? "(e) uninstall left the user's settings.json as it was"
+unchanged "$T/settings.before" "$HOME/.claude/settings.json"; check $? "(e) uninstall left the user's settings.json as it was"
 
 step "end"
 total_cost

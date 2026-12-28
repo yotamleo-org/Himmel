@@ -5,6 +5,8 @@ TAG=""
 MODE=${MODE:-standin}
 case $MODE in real | standin) ;; *) echo "unknown mode: $MODE"; exit 2 ;; esac
 export PAGER=cat GIT_PAGER=cat
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false
+unset HIMMEL_NEWER_MAIN_SETTING
 export PATH="$HOME/.local/bin:$PATH:/opt/insta-offbox/node/bin:/opt/offbox/node/bin:$HOME/.bun/bin:/opt/homebrew/bin"
 step() { echo; echo "=== $*"; }
 check() { if [ "$1" = 0 ]; then echo "CHECK ok   $2"; else echo "CHECK FAIL $2"; fails=$((fails + 1)); fi; }
@@ -14,13 +16,18 @@ listing() { find "$HOME" -xdev \( -type f -o -type l \) ! -path "$H/*" ! -path "
 folders() { sed "s|^$HOME|~|" | awk -F/ '{ k = (NF > 3) ? $1 "/" $2 "/" $3 : $0; n[k]++ } END { for (k in n) print "  " k " (" n[k] ")" }' | sort; }
 fails=0
 same() { [ "$1" = "$2" ]; }
-absent() { [ ! -e "$1" ]; }
+absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
+unchanged() {
+    local a b
+    a=$(jq -cS . "$1") && b=$(jq -cS . "$2") && [ "$a" = "$b" ]
+}
 
 throwaway_machine_only() {
     local f
-    for f in "$H" "$P" "$T" "$HOME/.himmel" "$HOME/.claude/settings.json"; do
-        [ ! -e "$f" ] || { echo "$f exists: not a throwaway machine, nothing was done"; exit 125; }
+    for f in "$H" "$P" "$T" "$HOME/.himmel" "$HOME/codex-trial" "$HOME/.claude/settings.json"; do
+        absent "$f" || { echo "$f exists: not a throwaway machine, nothing was done"; exit 125; }
     done
+    [ ! -L "$HOME/.claude" ] || { echo "$HOME/.claude is a link: not a throwaway machine, nothing was done"; exit 125; }
     mkdir -p "$T"
 }
 
@@ -32,7 +39,7 @@ need_claude() {
 users_project() {
     mkdir -p "$P" && cd "$P" && git init -q -b main || exit 125
     printf '# Project rules\n\nThe release codeword of this project is heron-4417. It stands nowhere else.\n' >CLAUDE.md
-    git add CLAUDE.md && git commit -q -m "chore: initial commit"
+    git add CLAUDE.md && git commit -q -m "chore: initial commit" || exit 125
     mkdir -p "$HOME/.claude"
     printf '{"theme":"dark","env":{"MY_OWN_SETTING":"keep-me"}}\n' >"$HOME/.claude/settings.json"
     cp "$HOME/.claude/settings.json" "$T/settings.before"
