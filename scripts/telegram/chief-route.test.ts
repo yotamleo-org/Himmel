@@ -107,7 +107,7 @@ test("judge: dangling lockdown symlink remains fail-closed", async () => {
 test("judge: tagged and correctly bot-addressed operator lockdown narrows", async () => {
   for (const text of ["model:opus /lockdown", "/lockdown@bridge_bot", "model:opus /lockdown@bridge_bot", "/Lockdown", "/LOCKDOWN@Bridge_Bot"]) {
     const r = root(); heartbeat(r); const ran: string[] = []; const replies: string[] = [];
-    await handleInbound(r, fresh(text), async s => { ran.push(s); }, undefined, undefined, from => from === 1, undefined, undefined, "bridge_bot", gate(replies));
+    await handleInbound(r, fresh(text), async s => { ran.push(s); }, undefined, from => from === 1, undefined, undefined, "bridge_bot", gate(replies));
     expect(existsSync(join(r, "lockdown"))).toBe(true);
     expect(ran).toEqual([]);
     expect(replies.join("\n")).toContain("lockdown");
@@ -131,7 +131,7 @@ const fresh = (text: string, extra: Record<string, unknown> = {}) => say(text, {
 
 async function inbound(r: string, msg: ReturnType<typeof say>, replies: string[] = [], ran: string[] = [], fired: string[] = []) {
   const g: ConsoleRouteGate = { authorize: (from, chat) => from === 1 && [1, -1].includes(chat), reply: (chat, text, name, replyTo) => replyViaOutbox(r, chat, text, name, replyTo) };
-  await handleInbound(r, msg, async s => { ran.push(s); }, { authorize: g.authorize, enabledOps: new Set(["arm-resume", "merge-public", "cr-grant-delta", "launch-bypass-worker"]), fire: async (_msg, route) => { fired.push(route.op); } }, async () => "spawn-high", from => from === 1, undefined, undefined, undefined, g);
+  await handleInbound(r, msg, async s => { ran.push(s); }, { authorize: g.authorize, enabledOps: new Set(["arm-resume", "merge-public", "cr-grant-delta", "launch-bypass-worker"]), fire: async (_msg, route) => { fired.push(route.op); } }, from => from === 1, undefined, undefined, undefined, g);
   await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
 }
 
@@ -264,7 +264,7 @@ test("a chief whose line counts a hung predecessor still gets the message, the n
     for (const name of chiefs) {
       writeFileSync(heartbeat(r, name) + ".wait", waiterLine(r, "waiting", name === newer ? 1 : 0));
     }
-    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, say("/chief stop the release"), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(join(r, "consoles", `${newer}.md`), "utf8")).toContain("stop the release");
     if (chiefs.length > 1) expect(readFileSync(join(r, "consoles", `${NAME}.md`), "utf8")).toBe("");
   }
@@ -301,7 +301,7 @@ test("pushback check: one chief's reply leaves another chief's pending ask, and 
 test("bare /chief routes the whole text to the sole fresh waiting or sampling console", async () => {
   for (const state of ["waiting", "sampling"]) {
     const r = root(); const f = heartbeat(r, NAME, state); const ran: string[] = [];
-    await handleInbound(r, say("/chief halt the wave"), async (s) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, say("/chief halt the wave"), async (s) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(f, "utf8")).toContain("[telegram from=1 chat=1] halt the wave");
     expect(ran).toEqual([]);
   }
@@ -310,7 +310,7 @@ test("bare /chief routes the whole text to the sole fresh waiting or sampling co
 test("bare /chief accepts non-ASCII and punctuation text without inventing a name", async () => {
   for (const text of ["🙏 halt, please", "a..b hi", "../escape hi"]) {
     const r = root(); const f = heartbeat(r);
-    await handleInbound(r, say(`/chief ${text}`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, say(`/chief ${text}`), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(f, "utf8")).toContain(text);
   }
 });
@@ -321,7 +321,7 @@ test("bare /chief with zero or two live chiefs lists the problem without queuing
     const old = heartbeat(r, "old", "waiting", 4000);
     const exited = heartbeat(r, "exited", "exited");
     if (count) { heartbeat(r); heartbeat(r, "second"); }
-    await handleInbound(r, say("/chief halt"), async (s) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+    await handleInbound(r, say("/chief halt"), async (s) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
     expect(ran).toEqual([]);
     expect(replies.join("\n")).toContain(count ? "second" : "no live chief");
     expect(readFileSync(old, "utf8")).toBe("");
@@ -334,7 +334,7 @@ test("the pick-a-chief prompts tell the operator to send /chief, never /console"
   for (const text of ["/chief halt", "/chief HIMMEL halt"]) {
     const r = root(); const replies: string[] = [];
     heartbeat(r); heartbeat(r, "HIMMEL-second-chief");
-    await handleInbound(r, say(text), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+    await handleInbound(r, say(text), async () => {}, undefined, undefined, undefined, undefined, undefined, gate(replies));
     expect(replies.join("\n")).toContain("choose /chief <name> <text>");
     expect(replies.join("\n")).not.toContain("/console");
   }
@@ -342,17 +342,17 @@ test("the pick-a-chief prompts tell the operator to send /chief, never /console"
 
 test("/chief queues the line; the dropped /console alias queues nothing", async () => {
   const r = root(); const f = armInbox(r); const replies: string[] = [];
-  await handleInbound(r, say(`/chief ${NAME} go ahead`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say(`/chief ${NAME} go ahead`), async () => {}, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(readFileSync(f, "utf8").replace(/^- \d\d:\d\dZ /, "")).toBe("[telegram from=1 chat=1] go ahead\n");
   const r2 = root(); const f2 = armInbox(r2);
-  await handleInbound(r2, say(`/console ${NAME} go ahead`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r2, say(`/console ${NAME} go ahead`), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
   expect(readFileSync(f2, "utf8")).toBe("");
 });
 
 test("/chiefs lists only fresh chiefs with heartbeat and bucket/project", async () => {
   const r = root(); heartbeat(r); heartbeat(r, "old", "waiting", 300); heartbeat(r, "exited", "exited");
   const replies: string[] = []; const ran: string[] = [];
-  await handleInbound(r, say("/chiefs"), async (s) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say("/chiefs"), async (s) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(ran).toEqual([]);
   expect(replies.join("\n")).toContain(NAME);
   expect(replies.join("\n")).toContain("hb=");
@@ -367,7 +367,7 @@ test("bare /chief and /chiefs retain typed, sender and allowed-chat authority ga
     for (const extra of [{ forwarded: true }, { caption: true }, { from: 999 }, { chat_id: -99 }]) {
       const r = root(); const f = heartbeat(r); const replies: string[] = [];
       const g: ConsoleRouteGate = { authorize: (from, chat) => from === 1 && chat === 1, reply: async (_chat, t) => { replies.push(t); } };
-      await handleInbound(r, say(text, extra), async () => {}, undefined, async () => "spawn-high", undefined, undefined, undefined, undefined, g);
+      await handleInbound(r, say(text, extra), async () => {}, undefined, undefined, undefined, undefined, undefined, g);
       expect(readFileSync(f, "utf8")).toBe("");
       expect(replies).toEqual([]);
     }
@@ -385,7 +385,7 @@ test("router: /chief <name> <text> classifies; prose and partial shapes stay cha
 
 test("allowlisted /chief message lands one line in the console inbox and spawns NO cold session", async () => {
   const r = root(); const f = armInbox(r); const replies: string[] = []; const ran: string[] = [];
-  await handleInbound(r, say(`/chief ${NAME} go ahead with PR 12`), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say(`/chief ${NAME} go ahead with PR 12`), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   const lines = readFileSync(f, "utf8").split("\n").filter(Boolean);
   expect(lines.length).toBe(1);
   expect(lines[0]).toMatch(/^- \d\d:\d\dZ \[telegram from=1 chat=1\] go ahead with PR 12$/);
@@ -396,7 +396,7 @@ test("allowlisted /chief message lands one line in the console inbox and spawns 
 
 test("control: a non-allowlisted sender's console verb drops without a cold spawn", async () => {
   const r = root(); const f = armInbox(r); const replies: string[] = []; const ran: string[] = [];
-  await handleInbound(r, say(`/chief ${NAME} halt everything`, { from: 999 }), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say(`/chief ${NAME} halt everything`, { from: 999 }), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(readFileSync(f, "utf8")).toBe("");
   expect(ran).toEqual([]);
   expect(replies).toEqual([]);
@@ -404,7 +404,7 @@ test("control: a non-allowlisted sender's console verb drops without a cold spaw
 
 test("control: an unaddressed message keeps today's cold-spawn behaviour", async () => {
   const r = root(); const f = armInbox(r); const replies: string[] = []; const ran: string[] = [];
-  await handleInbound(r, say("hello there"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say("hello there"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(readFileSync(f, "utf8")).toBe("");
   expect(ran).toEqual(["__chat__"]);
   expect(replies).toEqual([]);
@@ -420,7 +420,7 @@ test("control: with no console gate wired, /chief drops without spawning", async
 test("forwarded or caption /chief messages drop without spawning", async () => {
   for (const extra of [{ forwarded: true }, { caption: true }]) {
     const r = root(); const f = armInbox(r); const ran: string[] = [];
-    await handleInbound(r, say(`/chief ${NAME} halt`, extra), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, say(`/chief ${NAME} halt`, extra), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(f, "utf8")).toBe("");
     expect(ran).toEqual([]);
   }
@@ -428,7 +428,7 @@ test("forwarded or caption /chief messages drop without spawning", async () => {
 
 test("a console with no armed inbox gets an error reply, no file, and no cold session", async () => {
   const r = root(); const replies: string[] = []; const ran: string[] = [];
-  await handleInbound(r, say(`/chief ${NAME} hi`), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say(`/chief ${NAME} hi`), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(existsSync(join(r, "consoles", `${NAME}.md`))).toBe(false);
   expect(ran).toEqual([]);
   expect(existsSync(join(r, "sessions"))).toBe(false);
@@ -441,10 +441,10 @@ test("a traversal-shaped console name is refused: nothing written outside consol
   const r = root(); const replies: string[] = []; const ran: string[] = [];
   mkdirSync(join(r, "consoles"), { recursive: true });
   writeFileSync(join(r, "escape.md"), "");
-  await handleInbound(r, say("/chief ../escape hi"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say("/chief ../escape hi"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(ran).toEqual([]);
   replies.length = 0;
-  await handleInbound(r, say("/chief a..b hi"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say("/chief a..b hi"), async (s: string) => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(readFileSync(join(r, "escape.md"), "utf8")).toBe("");
   expect(ran).toEqual([]);
   expect(replies.length).toBe(1);
@@ -456,7 +456,7 @@ test("a traversal-shaped console name is refused: nothing written outside consol
 
 test("a multi-line message is folded onto ONE line so a tail -F monitor emits one event", async () => {
   const r = root(); const f = armInbox(r);
-  await handleInbound(r, say(`/chief ${NAME} first\nsecond\r\nthird`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${NAME} first\nsecond\r\nthird`), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
   const raw = readFileSync(f, "utf8");
   expect(raw.endsWith("\n")).toBe(true);
   expect(raw.split("\n").filter(Boolean).length).toBe(1);
@@ -467,7 +467,7 @@ test("a multi-line message is folded onto ONE line so a tail -F monitor emits on
 test("a reply-seam failure after the append does not throw (handleBatch would tell the operator to resend a duplicate)", async () => {
   const r = root(); const f = armInbox(r);
   const g: ConsoleRouteGate = { authorize: () => true, reply: async () => { throw new Error("outbox down"); } };
-  await handleInbound(r, say(`/chief ${NAME} hi`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, g);
+  await handleInbound(r, say(`/chief ${NAME} hi`), async () => {}, undefined, undefined, undefined, undefined, undefined, g);
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
@@ -502,7 +502,7 @@ test("trusted console outbox receipt routes a Telegram reply to that console, ev
     await ingestUpdates(r, [{ update_id: 1, message: { from: { id: 1 }, chat: { id: 1 }, text, reply_to_message: { message_id: 777 }, date: Math.floor(Date.now() / 1000) } }]);
     const msg = JSON.parse(readFileSync(join(r, "inbound.jsonl"), "utf8").trim());
     const ran: string[] = [];
-    await handleInbound(r, msg, async s => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, msg, async s => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(f, "utf8")).toContain(`[telegram from=1 chat=1 reply_to=777] ${text}`);
     expect(readFileSync(join(r, "consoles", "second.md"), "utf8")).toBe("");
     expect(ran).toEqual([]);
@@ -514,7 +514,7 @@ test("explicit control, dispatch and slash commands retain their routing in a co
     const r = root(); const f = heartbeat(r);
     await replyViaOutbox(r, 1, "chief answer", NAME);
     await flushOutboxes(r, async () => 777);
-    await handleInbound(r, say(text, { reply_to_message_id: 777 }), async () => {}, undefined, async () => "spawn-high", undefined, undefined, undefined, undefined, gate([]));
+    await handleInbound(r, say(text, { reply_to_message_id: 777 }), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
     expect(readFileSync(f, "utf8")).toBe("");
   }
 });
@@ -526,7 +526,7 @@ test("reply mapping is chat-scoped and never bypasses sender, caption, forwarded
     await flushOutboxes(r, async () => 777);
     const replies: string[] = [];
     const g: ConsoleRouteGate = { authorize: (from, chat) => from === 1 && chat === 1, reply: async (_chat, text) => { replies.push(text); } };
-    await handleInbound(r, say("halt", { reply_to_message_id: 777, ...extra }), async () => {}, undefined, async () => "spawn-high", undefined, undefined, undefined, undefined, g);
+    await handleInbound(r, say("halt", { reply_to_message_id: 777, ...extra }), async () => {}, undefined, undefined, undefined, undefined, undefined, g);
     expect(readFileSync(f, "utf8")).toBe("");
     expect(replies).toEqual([]);
   }
@@ -536,7 +536,7 @@ test("an unrelated bot message or a forged reply label stays ordinary chat", asy
   const r = root(); const f = heartbeat(r); const ran: string[] = [];
   await replyViaOutbox(r, 1, "ordinary answer");
   await flushOutboxes(r, async () => 777);
-  await handleInbound(r, say(`Chief ${NAME} is live`, { reply_to_message_id: 777 }), async s => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`Chief ${NAME} is live`, { reply_to_message_id: 777 }), async s => { ran.push(s); }, undefined, undefined, undefined, undefined, undefined, gate([]));
   expect(readFileSync(f, "utf8")).toBe("");
   expect(ran).toEqual(["__chat__"]);
 });
@@ -1166,7 +1166,7 @@ test("lockdown-arriving-in-settlement-gap-is-not-a-content-filter-block", async 
 const BUSY_SAY = "chief is busy, will pick up on next wait";
 async function routeText(r: string, text: string) {
   const replies: string[] = [];
-  await handleInbound(r, say(text), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, say(text), async () => {}, undefined, undefined, undefined, undefined, undefined, gate(replies));
   return replies.join("\n");
 }
 
@@ -1366,7 +1366,7 @@ test("an allowed Send-to-chief tap prompts for the text and the reply lands in t
   expect(prompts).toHaveLength(1);
   expect(prompts[0].text).toContain(NEWEST);
   const replies: string[] = [];
-  await handleInbound(r, fresh("status please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate(replies));
+  await handleInbound(r, fresh("status please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, gate(replies));
   expect(readFileSync(next, "utf8")).toContain("[telegram from=1 chat=1 reply_to=901] status please\n");
   expect(readFileSync(old, "utf8")).toBe("");
 });
@@ -1380,7 +1380,7 @@ test("the picker lists the newest chief first and a pick pins that chief", async
   expect(tap(tapOf(`chief:to:${OLD}`))).toBe(true);
   await tap.idle();
   expect(prompts[0].text).toContain(OLD);
-  await handleInbound(r, fresh("old context please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, fresh("old context please", { reply_to_message_id: 901 }), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
   expect(readFileSync(old, "utf8")).toContain("] old context please\n");
 });
 
@@ -9964,7 +9964,7 @@ const ASK_ONE = "Needs you: approve the bypass for the station restart. Blocks: 
 const ASK_TWO = "Needs you: sign the release notes. Blocks: the version cut.";
 async function sendAsk(r: string, text: string) { expect((await route(["--kind", "chief-reply", "1", text], { r })).code).toBe(0); }
 async function answer(r: string, f: string, text: string, extra: Record<string, unknown> = {}) {
-  await handleInbound(r, say(`/chief ${NAME} ${text}`, extra), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${NAME} ${text}`, extra), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
   return readFileSync(f, "utf8").split("\n").filter(Boolean).at(-1)!;
 }
 
@@ -9978,7 +9978,7 @@ test("one open ask: a bare yes carries answers=<id> and a UTC Z stamp, and the a
 
 test("the inbox stamp is the UTC hour, not the local one", async () => {
   const r = root(); const f = armInbox(r);
-  await handleInbound(r, say(`/chief ${NAME} hi`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${NAME} hi`), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
   const stamp = /^- (\d\d):(\d\d)Z /.exec(readFileSync(f, "utf8"));
   expect(stamp).not.toBeNull();
   const utcMin = new Date().getUTCHours() * 60 + new Date().getUTCMinutes();
@@ -10044,7 +10044,7 @@ test("an ask recorded for one chief is not answered by a yes sent to another chi
   const r = root(); const first = armInbox(r); const SECOND = "HIMMEL-nextleg-2026-09-22W-chief"; const second = armInbox(r, SECOND);
   expect((await route(["--chief", SECOND, "--kind", "chief-reply", "1", ASK_ONE], { r })).code).toBe(0);
   expect(await answer(r, first, "yes")).not.toContain("answers=");
-  await handleInbound(r, say(`/chief ${SECOND} yes`), async () => {}, undefined, undefined, undefined, undefined, undefined, undefined, gate([]));
+  await handleInbound(r, say(`/chief ${SECOND} yes`), async () => {}, undefined, undefined, undefined, undefined, undefined, gate([]));
   expect(readFileSync(second, "utf8").split("\n").filter(Boolean).at(-1)).toContain("answers=1");
 });
 

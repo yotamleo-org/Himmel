@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# evidence: The clip scanner gives a verdict with no ~/.hermes on the machine, and follow-web builds no rung from FOLLOW_WEB_HERMES; himmel-update leaves a user's ~/.hermes byte-identical and prints nothing about it.
+# evidence: The clip scanner gives a verdict with no ~/.hermes on the machine, and follow-web builds no rung from FOLLOW_WEB_HERMES. A Telegram group message starts a run although a Hermes classifier would discard it, and a stranger still gets none. (https://core.telegram.org/bots/api#message). himmel-update leaves a user's ~/.hermes byte-identical and prints nothing about it.
 # verify: fix
 # mutate: scripts/himmel-update.sh::--only hermes" ] || exit 0
+# tools: bun
 # not-shown: the codex half of the second opinion, Python older than 3.11 (https://docs.python.org/3/library/datetime.html#datetime.UTC) and the himmelctl status read of ~/.hermes that stays until the installer drops those two items
+# not-shown: a real Telegram chat, the live bridge and a real bounded run (https://core.telegram.org/bots/api#message)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
+repo="$PWD"
 tools="$PWD/marketplace/plugins/obsidian-triage/tools"
 [ -f "$tools/second-opinion.py" ] || fail "no second-opinion tool at this ref"
 
@@ -165,4 +168,30 @@ for mode in --check ""; do
     grep -q 'luna-sources' <<< "$out" || fail "${mode:-full update}: the other red drift row is lost"
     ! grep -i 'hermes' <<< "$out" || fail "${mode:-full update}: a hermes drift row is printed"
 done
+
+check_telegram_without_classifier() {
+    local fake="$w/hermes-py" probe="$w/bridge-probe.mjs" out
+    { printf '%s\n' '#!/bin/sh' "echo called >> '$w/hermes-called'" 'echo ignore' > "$fake" && chmod +x "$fake"; } || fail "cannot make the fake hermes"
+    mkdir -p "$w/bridge" || fail "no scratch bridge"
+    cat > "$probe" <<'EOF'
+const [repo, root] = process.argv.slice(2);
+const p = await import(repo + "/scripts/telegram/poller.ts");
+const ran = [];
+const run = async (session) => { ran.push(session); };
+const allow = p.makeAllow({ allowFrom: ["5"], groups: { "-50": {} } });
+await p.ingestUpdates(root, [{ update_id: 1, message: { message_id: 1, chat: { id: 9 }, from: { id: 9 }, text: "hi" } }], allow);
+const stranger = await Bun.file(root + "/inbound.jsonl").exists();
+await p.handleInbound(root, { from: 9, chat_id: -50, text: "lol nice" }, run);
+console.log("stranger queued: " + stranger);
+console.log("group message ran: " + (ran.join() || "nothing"));
+EOF
+    out="$(HOME="$w/home" HIMMEL_CONFIG_DIR="$w/home" HERMES_PY="$fake" TELEGRAM_TRIAGE=on \
+        bun "$probe" "$repo" "$w/bridge")" || fail "the bridge probe crashed"
+    printf '%s\n' "$out" | grep -E '^(stranger queued|group message ran):'
+    printf '%s\n' "$out" | grep -qx 'stranger queued: false' || fail "a stranger's message is queued"
+    printf '%s\n' "$out" | grep -qx 'group message ran: group_-50' || fail "the group message starts no run"
+    [ ! -e "$w/hermes-called" ] || fail "the bridge asks a second model"
+}
+check_telegram_without_classifier
+
 echo "EVIDENCE-CLAIM holds"

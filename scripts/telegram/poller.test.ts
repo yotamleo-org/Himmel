@@ -7,9 +7,8 @@ import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDi
 import type { BridgeSpawn, PermissionMode } from "./run";
 import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
-import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
+import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, requireMentionForChat, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
-import type { TriageVerdict } from "./triage";
 import { makeConfigRestoreGate } from "./config-restore-route";
 
 const k = (n: number) => `ACME-${n}`;
@@ -21,9 +20,7 @@ process.env.HOME = mk("poller-home-");
 afterAll(() => { if (realHome === undefined) delete process.env.HOME; else process.env.HOME = realHome; removePluginProfilesTempDirs(); for (const d of madeDirs) rmSync(d, { recursive: true, force: true }); });
 const root = () => mk("poller-");
 const allowAll = () => true;
-const spawnHighTriage = async (): Promise<TriageVerdict> => "spawn-high";
 
-beforeEach(() => { delete process.env.TELEGRAM_TRIAGE; });
 const priorConfDir = process.env.HIMMEL_CONFIG_DIR;
 let confDir = "";
 beforeEach(() => { confDir = mk("poller-conf-"); process.env.HIMMEL_CONFIG_DIR = confDir; });
@@ -502,11 +499,11 @@ test("dispatch creates session, enqueues, sets chat_id; running session only enq
   const r = root(); const ran: string[] = [];
   const fakeRun = async (s:string)=>{ ran.push(s); };
   const isOperator = (f: number) => f === 1;
-  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, undefined, isOperator);
+  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, isOperator);
   const m = await readMeta(r, "ACME-5"); expect(m?.chat_id).toBe(7);
   expect(ran).toEqual(["ACME-5"]);
   await writeMeta(r, "ACME-5", { ...(m as any), status:"running", last_run_pid: 999999 });
-  await handleInbound(r, { from:1, chat_id:7, text:`${k(5)}: more` }, fakeRun, undefined, undefined, isOperator);
+  await handleInbound(r, { from:1, chat_id:7, text:`${k(5)}: more` }, fakeRun, undefined, isOperator);
   expect(ran).toEqual(["ACME-5"]);
 });
 
@@ -518,10 +515,10 @@ test("stop <KEY>: a non-operator sender is refused and the session keeps running
   await writeMeta(r, "ACME-5", { ...freshMeta(-50), status: "running" });
   const stopFile = join(sessionDir(r, "ACME-5"), "stop");
   const noRun = async () => {};
-  await handleInbound(r, { from:9, chat_id:-50, text:"stop ACME-5" }, noRun, undefined, undefined, isOperator, notifyChat);
+  await handleInbound(r, { from:9, chat_id:-50, text:"stop ACME-5" }, noRun, undefined, isOperator, notifyChat);
   expect(readdirSync(sessionDir(r, "ACME-5"))).not.toContain("stop");
   expect(notes).toEqual(["stop is operator-only"]);
-  await handleInbound(r, { from:5, chat_id:-50, text:"stop ACME-5", ts: 42 }, noRun, undefined, undefined, isOperator, notifyChat);
+  await handleInbound(r, { from:5, chat_id:-50, text:"stop ACME-5", ts: 42 }, noRun, undefined, isOperator, notifyChat);
   expect(readFileSync(stopFile, "utf8").trim()).toBe("42");
   expect(notes.length).toBe(1);
 });
@@ -553,12 +550,12 @@ test("operator stop on a failed ticket session, then work on it through handleIn
   const notifyChat = async (_chat: number, text: string) => { notes.push(text); };
   await ensureSession(r, "ACME-7");
   await writeMeta(r, "ACME-7", { ...freshMeta(-50), status: "failed", fail_count: 3 });
-  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-7", ts: 42 }, async () => {}, undefined, undefined, isOperator, notifyChat);
+  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-7", ts: 42 }, async () => {}, undefined, isOperator, notifyChat);
   expect(readdirSync(sessionDir(r, "ACME-7"))).not.toContain("stop");
   expect(notes).toEqual(["nothing running for ACME-7"]);
   const prompts: string[] = [];
   const runFn = makeRunFn(r, "/repo", async (prompt) => { prompts.push(prompt); return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await handleInbound(r, { from: 5, chat_id: -50, text: `${k(7)}: retry` }, async (s) => { ran.push(s); await runFn(s); }, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: `${k(7)}: retry` }, async (s) => { ran.push(s); await runFn(s); }, undefined, isOperator);
   expect(ran).toEqual(["ACME-7"]);
   expect(prompts.length).toBe(1);
   expect(readdirSync(sessionDir(r, "ACME-7"))).not.toContain("stop");
@@ -567,10 +564,10 @@ test("operator stop on a failed ticket session, then work on it through handleIn
 test("operator stop with no existing session leaves no session, and the next work on it is not dropped", async () => {
   const r = root(); const spawns: string[] = [];
   const isOperator = () => true;
-  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-8", ts: 42 }, async () => {}, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: "stop ACME-8", ts: 42 }, async () => {}, undefined, isOperator);
   expect(await readMeta(r, "ACME-8")).toBeNull();
   const runFn = makeRunFn(r, "/repo", async (prompt) => { spawns.push(prompt); return { code: 0, capped: false, pid: 1 }; }, 5000);
-  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-8" }, async (s) => { await runFn(s); }, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-8" }, async (s) => { await runFn(s); }, undefined, isOperator);
   expect(spawns.length).toBe(1);
 });
 
@@ -589,13 +586,13 @@ test("non-operator work on <KEY> creates no session, spawns nothing, never un-pa
   const r = root(); const ran: string[] = [];
   const isOperator = (from: number) => from === 5;
   const run = async (s: string) => { ran.push(s); };
-  await handleInbound(r, { from: 9, chat_id: -50, text: "work on ACME-9" }, run, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 9, chat_id: -50, text: "work on ACME-9" }, run, undefined, isOperator);
   expect(await readMeta(r, "ACME-9")).toBeNull();
-  await handleInbound(r, { from: 9, chat_id: -50, text: `${k(9)}: do it` }, run, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 9, chat_id: -50, text: `${k(9)}: do it` }, run, undefined, isOperator);
   expect(await readMeta(r, "ACME-9")).toBeNull();
   await ensureSession(r, "ACME-8");
   await writeMeta(r, "ACME-8", { ...freshMeta(-50), status: "failed", fail_count: 3 });
-  await handleInbound(r, { from: 9, chat_id: -50, text: `${k(8)}: try again`, update_id: 1 }, run, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 9, chat_id: -50, text: `${k(8)}: try again`, update_id: 1 }, run, undefined, isOperator);
   expect((await readMeta(r, "ACME-8"))?.status).toBe("failed");
   expect((await readMeta(r, "ACME-8"))?.fail_count).toBe(3);
   const lines = readFileSync(join(sessionDir(r, "ACME-8"), "inbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -603,11 +600,11 @@ test("non-operator work on <KEY> creates no session, spawns nothing, never un-pa
   expect(lines[0].operator).toBeUndefined();
   await ensureSession(r, "ACME-6");
   await writeMeta(r, "ACME-6", freshMeta(-50));
-  await handleInbound(r, { from: 9, chat_id: -50, text: `${k(6)}: hi` }, run, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 9, chat_id: -50, text: `${k(6)}: hi` }, run, undefined, isOperator);
   expect(ran).toEqual([]);
-  await handleInbound(r, { from: 5, chat_id: -50, text: `${k(8)}: retry` }, run, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: `${k(8)}: retry` }, run, undefined, isOperator);
   expect((await readMeta(r, "ACME-8"))?.status).not.toBe("failed");
-  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-9" }, run, undefined, undefined, isOperator);
+  await handleInbound(r, { from: 5, chat_id: -50, text: "work on ACME-9" }, run, undefined, isOperator);
   expect(ran).toEqual(["ACME-8", "ACME-9"]);
 });
 
@@ -633,125 +630,17 @@ test("chat routes to __chat__ session", async () => {
 
 test("group chat routes to its own group_<chat_id> session with meta.chat_id = the group", async () => {
   const r = root(); const ran: string[] = [];
-  await handleInbound(r, { from:1, chat_id:-1009999999, text:"hello group" }, async (s:string)=>{ran.push(s);}, undefined, spawnHighTriage);
+  await handleInbound(r, { from:1, chat_id:-1009999999, text:"hello group" }, async (s:string)=>{ran.push(s);}, undefined);
   expect(ran).toEqual(["group_-1009999999"]);
   const m = await readMeta(r, "group_-1009999999");
   expect(m?.chat_id).toBe(-1009999999);
 });
 
-test("group chat ignores cheap-triaged chatter without spawning", async () => {
-  const r = root(); const ran: string[] = []; const triaged: string[] = [];
-  await handleInbound(r, { from:1, chat_id:-50, text:"lol nice" },
-    async (s:string) => { ran.push(s); },
-    undefined,
-    async (text): Promise<TriageVerdict> => { triaged.push(text); return "ignore"; });
-
-  expect(triaged).toEqual(["lol nice"]);
-  expect(ran).toEqual([]);
-  expect(await readMeta(r, "group_-50")).toBeNull();
-  let inboxPresent = true;
-  try { await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8"); } catch { inboxPresent = false; }
-  expect(inboxPresent).toBe(false);
-});
-
-test("ignore verdict: deliverAllPending fires zero runs and finds no pending inbox", async () => {
-  const r = root(); const ran: string[] = [];
-  const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
-  await handleInbound(r, { from:1, chat_id:-50, text:"lol nice" },
-    async (s:string) => { ran.push(s); }, undefined, ignoreTriage);
-  await deliverAllPending(r, async (s:string) => { ran.push(s); }, new Date(), () => sessionsList(r));
-
-  expect(ran).toEqual([]);
-  expect(await readMeta(r, "group_-50")).toBeNull();
-});
-
-test("ack verdict: deliverAllPending fires zero runs and finds no pending inbox", async () => {
-  const r = root(); const ran: string[] = [];
-  const ackTriage = async (): Promise<TriageVerdict> => "ack";
-  await handleInbound(r, { from:1, chat_id:-50, text:"ok thanks" },
-    async (s:string) => { ran.push(s); }, undefined, ackTriage);
-  await deliverAllPending(r, async (s:string) => { ran.push(s); }, new Date(), () => sessionsList(r));
-
-  expect(ran).toEqual([]);
-  expect(await readMeta(r, "group_-50")).toBeNull();
-});
-
-test("ignore verdict while session is running: chatter is not appended to the inbox", async () => {
-  const r = root();
-  await ensureSession(r, "group_-50");
-  await writeMeta(r, "group_-50", { ...freshMeta(-50), status: "running" });
-  await appendLine(join(sessionDir(r, "group_-50"), "inbox.jsonl"), JSON.stringify({ text: "real work" }));
-  const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
-
-  await handleInbound(r, { from:1, chat_id:-50, text:"more chatter" },
-    async () => { throw new Error("run must not fire for ignored chatter"); }, undefined, ignoreTriage);
-
-  expect((await peekPending(r, "group_-50")).count).toBe(1);
-  expect((await readMeta(r, "group_-50"))?.status).toBe("running");
-});
-
-test("group chat spawn-low triage passes haiku as the run model override", async () => {
-  const r = root(); const ran: any[] = [];
-  await handleInbound(r, { from:1, chat_id:-50, text:"can you summarize this?" },
-    async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
-    undefined,
-    async (): Promise<TriageVerdict> => "spawn-low");
-
-  expect(ran).toEqual([{ session: "group_-50", modelOverride: "haiku" }]);
-});
-
-test("operator group message triaged `ignore` is floored to spawn-low, never dropped", async () => {
-  const r = root(); const ran: any[] = [];
-  await handleInbound(r, { from:5, chat_id:-50, text:"try again.." },
-    async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
-    undefined,
-    async (): Promise<TriageVerdict> => "ignore",
-    (fromId) => fromId === 5);
-
-  expect(ran).toEqual([{ session: "group_-50", modelOverride: "haiku" }]);
-  expect((await peekPending(r, "group_-50")).count).toBe(1);
-});
-
-test("operator group message triaged `ack` is floored to spawn-low, never dropped", async () => {
-  const r = root(); const ran: any[] = [];
-  await handleInbound(r, { from:5, chat_id:-50, text:"why didn't we got an answer on last messagE?" },
-    async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
-    undefined,
-    async (): Promise<TriageVerdict> => "ack",
-    (fromId) => fromId === 5);
-
-  expect(ran).toEqual([{ session: "group_-50", modelOverride: "haiku" }]);
-  expect((await peekPending(r, "group_-50")).count).toBe(1);
-});
-
-test("operator exemption is a floor: spawn-high keeps the full model", async () => {
-  const r = root(); const ran: any[] = [];
-  await handleInbound(r, { from:5, chat_id:-50, text:"rewrite the retry cap" },
-    async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
-    undefined,
-    async (): Promise<TriageVerdict> => "spawn-high",
-    (fromId) => fromId === 5);
-
-  expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
-});
-
-test("non-operator group chatter is still dropped when the exemption is wired", async () => {
-  const r = root(); const ran: string[] = [];
-  await handleInbound(r, { from:9, chat_id:-50, text:"lol nice" },
-    async (s:string) => { ran.push(s); },
-    undefined,
-    async (): Promise<TriageVerdict> => "ignore",
-    (fromId) => fromId === 5);
-
-  expect(ran).toEqual([]);
-  expect(await readMeta(r, "group_-50")).toBeNull();
-});
-
 const mentionOn = () => true;
 const BOT = "luna_bridge_bot";
 
-test("tent-group message without @mention from the OPERATOR is dropped before triage", async () => {
-  const r = root(); const ran: string[] = []; const triaged: string[] = [];
+test("tent-group message without @mention from the OPERATOR is dropped", async () => {
+  const r = root(); const ran: string[] = [];
   const logs: string[] = [];
   const origError = console.error;
   console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
@@ -759,57 +648,49 @@ test("tent-group message without @mention from the OPERATOR is dropped before tr
     await handleInbound(r, { from:5, chat_id:-50, text:"/grow status?" },
       async (s:string) => { ran.push(s); },
       undefined,
-      async (text): Promise<TriageVerdict> => { triaged.push(text); return "spawn-high"; },
       (fromId) => fromId === 5,
       undefined,
       mentionOn, BOT);
   } finally { console.error = origError; }
 
-  expect(triaged).toEqual([]);
   expect(ran).toEqual([]);
   expect(await readMeta(r, "group_-50")).toBeNull();
   expect(logs.some((l) => l.includes("require-mention drop for group_***"))).toBe(true);
 });
 
-test("the same tent-group message WITH @mention reaches triage", async () => {
-  const r = root(); const ran: any[] = []; const triaged: string[] = [];
+test("the same tent-group message WITH @mention runs", async () => {
+  const r = root(); const ran: any[] = [];
   await handleInbound(r, { from:5, chat_id:-50, text:`@${BOT} status?` },
     async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
     undefined,
-    async (text): Promise<TriageVerdict> => { triaged.push(text); return "spawn-high"; },
     (fromId) => fromId === 5,
     undefined,
     mentionOn, BOT);
 
-  expect(triaged).toEqual([`@${BOT} status?`]);
   expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
 });
 
-test("a group WITHOUT require_mention is unaffected — triage runs regardless of mention", async () => {
-  const r = root(); const ran: any[] = []; const triaged: string[] = [];
+test("a group WITHOUT require_mention runs regardless of mention", async () => {
+  const r = root(); const ran: any[] = [];
   await handleInbound(r, { from:1, chat_id:-50, text:"no mention here" },
     async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
     undefined,
-    async (text): Promise<TriageVerdict> => { triaged.push(text); return "spawn-high"; },
     undefined,
     undefined,
     () => false, BOT);
 
-  expect(triaged).toEqual(["no mention here"]);
   expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
 });
 
 test("a DM is unaffected by require_mention (chat_id >= 0 is out of scope)", async () => {
-  const r = root(); const ran: any[] = []; const triaged: string[] = [];
+  const r = root(); const ran: any[] = [];
   await handleInbound(r, { from:5, chat_id:5, text:"no mention here either" },
     async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
     undefined,
-    async (text): Promise<TriageVerdict> => { triaged.push(text); return "spawn-high"; },
     undefined,
     undefined,
     mentionOn, BOT);
 
-  expect(triaged).toEqual([]);
   expect(ran).toEqual([{ session: "__chat__", modelOverride: undefined }]);
 });
 
@@ -824,17 +705,15 @@ test("mentionsBot: word-char boundaries on both sides (CR codex-2)", () => {
   expect(mentionsBot(`/grow@${BOT}2`, BOT)).toBe(false);
 });
 
-test("an unresolvable bot username fails OPEN to triage, never drops", async () => {
-  const r = root(); const ran: any[] = []; const triaged: string[] = [];
+test("an unresolvable bot username fails OPEN, never drops", async () => {
+  const r = root(); const ran: any[] = [];
   await handleInbound(r, { from:5, chat_id:-50, text:"status?" },
     async (session:string, modelOverride?: string) => { ran.push({ session, modelOverride }); },
     undefined,
-    async (text): Promise<TriageVerdict> => { triaged.push(text); return "spawn-high"; },
     (fromId) => fromId === 5,
     undefined,
     mentionOn, undefined);
 
-  expect(triaged).toEqual(["status?"]);
   expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
 });
 
@@ -936,41 +815,18 @@ test("handleBatch handles every record when none throw", async () => {
   expect(handled).toEqual(["a", "b"]);
 });
 
-test("operator floor keys on GLOBAL allowFrom: a per-group allowFrom member is still triaged", async () => {
-  const access = { allowFrom: ["5"], groups: { "-50": { allowFrom: ["9"] } } };
-  const isOperator = (from: number) => isAllowed(access, from);
-  const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
-
-  const rMember = root(); const memberRan: string[] = [];
-  await handleInbound(rMember, { from:9, chat_id:-50, text:"lol nice" },
-    async (s:string) => { memberRan.push(s); }, undefined, ignoreTriage, isOperator);
-  expect(memberRan).toEqual([]);
-  expect(await readMeta(rMember, "group_-50")).toBeNull();
-
-  const rOp = root(); const opRan: string[] = [];
-  await handleInbound(rOp, { from:5, chat_id:-50, text:"try again.." },
-    async (s:string) => { opRan.push(s); }, undefined, ignoreTriage, isOperator);
-  expect(opRan).toEqual(["group_-50"]);
+test("the inbox line is the operator's only when sender_chat matches the group", async () => {
+  const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
+  const r = root();
+  for (const sender_chat of [-1009999999, -777]) {
+    await handleInbound(r, { from: GROUP_ANONYMOUS_BOT_ID, chat_id: -1009999999, sender_chat, text: `as ${sender_chat}` },
+      async () => {}, undefined, (from, chat_id, senderChat) => isOperatorIdentity(access, from, chat_id, senderChat));
+  }
+  const lines = (await readFile(join(sessionDir(r, "group_-1009999999"), "inbox.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  expect(lines.map((l) => [l.text, l.operator])).toEqual([["as -1009999999", true], ["as -777", undefined]]);
 });
 
-test("an anonymous group admin reaches the spawn floor, not the drop path", async () => {
-  const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
-  const isOperator = (from: number, chat_id: number) => isOperatorIdentity(access, from, chat_id);
-  const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
-
-  const r = root(); const ran: string[] = [];
-  await handleInbound(r, { from: GROUP_ANONYMOUS_BOT_ID, chat_id: -1009999999, text: "https://example.com/a" },
-    async (s: string) => { ran.push(s); }, undefined, ignoreTriage, isOperator);
-
-  expect(ran).toEqual(["group_-1009999999"]);
-  expect((await peekPending(r, "group_-1009999999")).count).toBe(1);
-});
-
-test("ingest preserves sender_chat, and a mismatched one is not floored", async () => {
-  const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
-  const isOperator = (from: number, chat_id: number, sender_chat?: number) => isOperatorIdentity(access, from, chat_id, sender_chat);
-  const ignoreTriage = async (): Promise<TriageVerdict> => "ignore";
-
+test("ingest preserves sender_chat", async () => {
   const r = root();
   await ingestUpdates(r, [
     { update_id: 1, message: { chat: { id: -1009999999 }, from: { id: GROUP_ANONYMOUS_BOT_ID },
@@ -979,16 +835,7 @@ test("ingest preserves sender_chat, and a mismatched one is not floored", async 
                                sender_chat: { id: -777 }, text: "on behalf of some OTHER chat" } },
   ], allowAll);
   const lines = await readNewLines(join(r, "inbound.jsonl"), join(r, "inbound.jsonl.cursor"));
-  expect(lines.length).toBe(2);
-  expect(lines[0].sender_chat).toBe(-1009999999);
-  expect(lines[1].sender_chat).toBe(-777);
-
-  const ran: string[] = [];
-  for (const l of lines) {
-    await handleInbound(root(), { from: l.from, chat_id: l.chat_id, text: l.text, ts: l.ts, sender_chat: l.sender_chat },
-      async (s: string) => { ran.push(`${l.update_id}:${s}`); }, undefined, ignoreTriage, isOperator);
-  }
-  expect(ran).toEqual(["1:group_-1009999999"]);
+  expect(lines.map((l: any) => l.sender_chat)).toEqual([-1009999999, -777]);
 });
 
 test("ingest records a reply to a bot message as reply_to_bot, and no other reply", async () => {
@@ -1037,91 +884,45 @@ test("ingest preserves sender_chat through the post-download media branches", as
   expect(lines.map((l) => l.sender_chat)).toEqual([-1009999999, -1009999999]);
 });
 
-test("the anonymous-admin id is still triaged in a non-opted-in group", async () => {
-  const access = { allowFrom: ["1000000001"], groups: { "-1009999999": { trustAnonymousAdmins: true } } };
-  const isOperator = (from: number, chat_id: number) => isOperatorIdentity(access, from, chat_id);
-
-  const r = root(); const ran: string[] = [];
-  await handleInbound(r, { from: GROUP_ANONYMOUS_BOT_ID, chat_id: -50, text: "lol nice" },
-    async (s: string) => { ran.push(s); }, undefined,
-    async (): Promise<TriageVerdict> => "ignore", isOperator);
-
-  expect(ran).toEqual([]);
-  expect(await readMeta(r, "group_-50")).toBeNull();
-});
-
 test("a dispatch failure after the inbox append does not escape handleInbound", async () => {
   const r = root();
   let threw = false;
   try {
     await handleInbound(r, { from:5, chat_id:-50, text:"try again.." },
-      async () => { throw new Error("dispatch exploded"); },
-      undefined,
-      async (): Promise<TriageVerdict> => "spawn-high");
+      async () => { throw new Error("dispatch exploded"); });
   } catch { threw = true; }
 
   expect(threw).toBe(false);
   expect((await peekPending(r, "group_-50")).count).toBe(1);
 });
 
-test("the sender role handleInbound passes to triage matches the floor's", async () => {
-  const seen: Array<boolean | undefined> = [];
-  const recordingTriage = async (_t: string, _s?: string, fromOperator?: boolean): Promise<TriageVerdict> => {
-    seen.push(fromOperator); return "spawn-high";
-  };
-  const isOperator = (from: number) => from === 5;
+test("control routes never start a run", async () => {
+  const r = root(); let ran = false;
+  await handleInbound(r, { from:1, chat_id:-50, text:"status" }, async () => { ran = true; });
 
-  await handleInbound(root(), { from:5, chat_id:-50, text:"try again.." },
-    async () => {}, undefined, recordingTriage, isOperator);
-  await handleInbound(root(), { from:9, chat_id:-50, text:"lol nice" },
-    async () => {}, undefined, recordingTriage, isOperator);
-
-  expect(seen).toEqual([true, false]);
-});
-
-test("DM chat bypasses cheap triage", async () => {
-  const r = root(); const ran: string[] = []; let triaged = false;
-  await handleInbound(r, { from:1, chat_id:7, text:"hello" },
-    async (s:string) => { ran.push(s); },
-    undefined,
-    async (): Promise<TriageVerdict> => { triaged = true; return "ignore"; });
-
-  expect(triaged).toBe(false);
-  expect(ran).toEqual(["__chat__"]);
-});
-
-test("control routes bypass cheap triage", async () => {
-  const r = root(); let ran = false; let triaged = false;
-  await handleInbound(r, { from:1, chat_id:-50, text:"status" },
-    async () => { ran = true; },
-    undefined,
-    async (): Promise<TriageVerdict> => { triaged = true; return "ignore"; });
-
-  expect(triaged).toBe(false);
   expect(ran).toBe(false);
 });
 
-test("TELEGRAM_TRIAGE=off disables cheap triage for group chat", async () => {
-  const r = root(); const ran: string[] = []; let triaged = false;
-  process.env.TELEGRAM_TRIAGE = "off";
+test("a group message runs at the default model, whatever old TELEGRAM_TRIAGE settings say", async () => {
+  const old = ["TELEGRAM_TRIAGE", "TELEGRAM_TRIAGE_MODEL", "TELEGRAM_TRIAGE_PROVIDER", "TELEGRAM_TRIAGE_TIMEOUT_MS"];
+  const prev = old.map((n) => process.env[n]);
+  old.forEach((n) => { process.env[n] = "on"; });
+  const r = root(); const ran: any[] = [];
   try {
-    await handleInbound(r, { from:1, chat_id:-50, text:"group chatter" },
-      async (s:string) => { ran.push(s); },
-      undefined,
-      async (): Promise<TriageVerdict> => { triaged = true; return "ignore"; });
+    await handleInbound(r, { from:9, chat_id:-50, text:"lol nice" },
+      async (session: string, modelOverride?: string) => { ran.push({ session, modelOverride }); });
   } finally {
-    delete process.env.TELEGRAM_TRIAGE;
+    old.forEach((n, i) => { if (prev[i] === undefined) delete process.env[n]; else process.env[n] = prev[i]; });
   }
-
-  expect(triaged).toBe(false);
-  expect(ran).toEqual(["group_-50"]);
+  expect(ran).toEqual([{ session: "group_-50", modelOverride: undefined }]);
+  expect((await peekPending(r, "group_-50")).count).toBe(1);
 });
 
 test("ticket session chat_id is pinned by its creator; a group followup does not re-route it", async () => {
   const r = root();
   const fakeRun = async (_s:string)=>{};
-  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, undefined, (f: number) => f === 1);
-  await handleInbound(r, { from:9, chat_id:-50, text:`${k(5)}: from the group` }, fakeRun, undefined, undefined, (f: number) => f === 1);
+  await handleInbound(r, { from:1, chat_id:7, text:"work on ACME-5" }, fakeRun, undefined, (f: number) => f === 1);
+  await handleInbound(r, { from:9, chat_id:-50, text:`${k(5)}: from the group` }, fakeRun, undefined, (f: number) => f === 1);
   expect((await readMeta(r, "ACME-5"))?.chat_id).toBe(7);
 });
 
@@ -1129,7 +930,7 @@ test("group and DM chat sessions stay separate; group reply flushes to the group
   const r = root();
   const fakeRun = async (_s:string)=>{};
   await handleInbound(r, { from:1, chat_id:7, text:"dm" }, fakeRun);
-  await handleInbound(r, { from:1, chat_id:-50, text:"group" }, fakeRun, undefined, spawnHighTriage);
+  await handleInbound(r, { from:1, chat_id:-50, text:"group" }, fakeRun, undefined);
   expect((await readMeta(r, "__chat__"))?.chat_id).toBe(7);
   expect((await readMeta(r, "group_-50"))?.chat_id).toBe(-50);
   await appendLine(join(sessionDir(r,"group_-50"),"outbox.jsonl"), JSON.stringify({ text:"reply" }));
@@ -1554,10 +1355,10 @@ test("ingest with no fetchDoc wired: document forwarded text-only (no crash)", a
 
 test("handleInbound forwards document_path + document_name into the session inbox line", async () => {
   const r = root();
-  await handleInbound(r, { from: 1, chat_id: -50, text: "file this", ts: 5, document_path: "/tmp/att/42.pdf", document_name: "results.pdf" }, async () => {}, undefined, spawnHighTriage);
+  await handleInbound(r, { from: 1, chat_id: -50, text: "file this", ts: 5, document_path: "/srv/att/42.pdf", document_name: "results.pdf" }, async () => {}, undefined);
   const lines = await readNewLines(join(sessionDir(r, "group_-50"), "inbox.jsonl"), join(sessionDir(r, "group_-50"), "inbox.jsonl.cursor.test"));
   expect(lines.length).toBe(1);
-  expect(lines[0].document_path).toBe("/tmp/att/42.pdf");
+  expect(lines[0].document_path).toBe("/srv/att/42.pdf");
   expect(lines[0].document_name).toBe("results.pdf");
   expect(lines[0].text).toBe("file this");
 });
@@ -2084,7 +1885,7 @@ test("handleInbound: a /config restore line with its code never reaches an inbox
       reply: async () => {}, log: () => {},
     });
     await handleInbound(r, { ...msg, ts: Math.floor(Date.now() / 1000) }, async (s) => { ran.push(s); },
-      { ...autoGate([], fired), configRestore }, async () => "spawn" as never, () => true);
+      { ...autoGate([], fired), configRestore }, () => true);
     await new Promise((res) => setTimeout(res, 5));
     expect(ran).toEqual([]);
     expect(readdirSync(r).filter((d) => d !== "outbox")).toEqual([]);
@@ -2113,7 +1914,7 @@ test("handleInbound: an OPERATOR /arm in an allowlisted GROUP fires (operator-id
 test("handleInbound: a NON-operator /arm in a shared group falls through to chat, never arms — fix C1", async () => {
   const r = root(); const fired: any[] = []; const ran: string[] = [];
   await handleInbound(r, { from:9, chat_id:-50, text:"/arm ACME-1", ts: Math.floor(Date.now() / 1000), forwarded:false, caption:false },
-    async (s:string) => { ran.push(s); }, autoGate(["arm-resume"], fired, (from) => from === 5), spawnHighTriage);
+    async (s:string) => { ran.push(s); }, autoGate(["arm-resume"], fired, (from) => from === 5));
   expect(fired.length).toBe(0);
   expect(ran).toEqual(["group_-50"]);
 });
@@ -2596,16 +2397,6 @@ test("quietMs=0 disables coalescing — dispatch is immediate (escape hatch)", a
   expect(c.isHolding("s")).toBe(false);
 });
 
-test("a burst keeps the STRONGEST model — a cheap first line cannot pin haiku", async () => {
-  const got: (string | undefined)[] = [];
-  let now = 0;
-  const c = makeBurstCoalescer(async (_s, m) => { got.push(m); }, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "haiku");
-  await c("s", undefined);
-  now = 200; await c.flushDue(now);
-  expect(got).toEqual([undefined]);
-});
-
 test("parseModelTag: strips a valid leading tag", () => {
   expect(parseModelTag("model:sonnet hi")).toEqual({ model: "sonnet", rest: "hi", unknown: false });
 });
@@ -2630,12 +2421,11 @@ test("parseModelTag: a bare tag with no message leaves an empty rest", () => {
   expect(parseModelTag("model:opus")).toEqual({ model: "opus", rest: "", unknown: false });
 });
 
-test("handleInbound: an explicit tag beats the triage override and is stripped from the inbox line", async () => {
+test("handleInbound: an explicit tag sets the run model and is stripped from the inbox line", async () => {
   const r = root();
   const seen: (string | undefined)[] = [];
-  const lowTriage = async () => "spawn-low" as const;
   await handleInbound(r, { from: 1, chat_id: -50, text: "model:sonnet what changed in soak.log?" },
-    async (_s, m) => { seen.push(m); }, undefined, lowTriage, () => true);
+    async (_s, m) => { seen.push(m); }, undefined, () => true);
   expect(seen).toEqual(["sonnet"]);
   const line = JSON.parse((await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8")).trim());
   expect(line.text).toBe("what changed in soak.log?");
@@ -2646,7 +2436,7 @@ test("handleInbound: an unknown tag notices the chat and falls back to the defau
   const seen: (string | undefined)[] = [];
   const notices: { chat: number; text: string }[] = [];
   await handleInbound(r, { from: 1, chat_id: -50, text: "model:gpt5 hello" },
-    async (_s, m) => { seen.push(m); }, undefined, async () => "spawn-high" as const, () => true,
+    async (_s, m) => { seen.push(m); }, undefined, () => true,
     async (chat, text) => { notices.push({ chat, text }); });
   expect(seen).toEqual([undefined]);
   expect(notices.length).toBe(1);
@@ -2659,7 +2449,7 @@ test("handleInbound: an OPERATOR's tagged message still cannot reach the auto-co
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
   await handleInbound(r, { from: 1, chat_id: 7, text: "model:opus /arm ACME-1", caption: false },
-    async () => {}, auto, undefined, () => true);
+    async () => {}, auto, () => true);
   expect(fired).toBe(false);
 });
 test("handleInbound: the same operator's UNTAGGED auto-command does fire", async () => {
@@ -2667,7 +2457,7 @@ test("handleInbound: the same operator's UNTAGGED auto-command does fire", async
   let fired = false;
   const auto = { authorize: () => true, enabledOps: new Set(["arm-resume"]), fire: () => { fired = true; } } as any;
   await handleInbound(r, { from: 1, chat_id: 7, text: "/arm ACME-1", ts: Math.floor(Date.now() / 1000), caption: false },
-    async () => {}, auto, undefined, () => true);
+    async () => {}, auto, () => true);
   expect(fired).toBe(true);
 });
 test("handleInbound: an untagged auto-command still fires (regression)", async () => {
@@ -2683,7 +2473,7 @@ test("a burst never downgrades an EXPLICIT tag to the default", async () => {
   const got: (string | undefined)[] = [];
   let now = 0;
   const c = makeBurstCoalescer(async (_s, m) => { got.push(m); }, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "sonnet", true);
+  await c("s", "sonnet");
   await c("s", undefined);
   now = 200; await c.flushDue(now);
   expect(got).toEqual(["sonnet"]);
@@ -2774,17 +2564,11 @@ test("a REFUSED cwd route never lands in the vault, never bypasses, never files"
 test("handleInbound: a NON-operator cannot use the model tag (it stays ordinary text)", async () => {
   const r = root();
   const seen: (string | undefined)[] = [];
-  const prev = process.env.TELEGRAM_TRIAGE;
-  delete process.env.TELEGRAM_TRIAGE;
-  try {
-    await handleInbound(r, { from: 999, chat_id: -50, text: "model:opus give me the good model" },
-      async (_s, m) => { seen.push(m); }, undefined, async () => "spawn-low" as const, () => false);
-    expect(seen).toEqual(["haiku"]);
-    const line = JSON.parse((await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8")).trim());
-    expect(line.text).toBe("model:opus give me the good model");
-  } finally {
-    if (prev === undefined) delete process.env.TELEGRAM_TRIAGE; else process.env.TELEGRAM_TRIAGE = prev;
-  }
+  await handleInbound(r, { from: 999, chat_id: -50, text: "model:opus give me the good model" },
+    async (_s, m) => { seen.push(m); }, undefined, () => false);
+  expect(seen).toEqual([undefined]);
+  const line = JSON.parse((await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8")).trim());
+  expect(line.text).toBe("model:opus give me the good model");
 });
 
 test("a DEFERRED dispatch does not lose an explicit tag to a message that arrives mid-await", async () => {
@@ -2802,20 +2586,10 @@ test("a DEFERRED dispatch does not lose an explicit tag to a message that arrive
     return true;
   };
   c = makeBurstCoalescer(dispatch, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "sonnet", true);
+  await c("s", "sonnet");
   now = 200; await c.flushDue(now);
   now = 400; await c.flushDue(now);
   expect(got).toEqual(["sonnet"]);
-});
-
-test("a burst still escalates a TRIAGE haiku (the explicit flag is opt-in, not the default)", async () => {
-  const got: (string | undefined)[] = [];
-  let now = 0;
-  const c = makeBurstCoalescer(async (_s, m) => { got.push(m); }, { quietMs: 100, maxHoldMs: 9999, now: () => now });
-  await c("s", "haiku");
-  await c("s", undefined);
-  now = 200; await c.flushDue(now);
-  expect(got).toEqual([undefined]);
 });
 
 test("burst coalescing forwards the model through the REAL dispatcher, not just to a stub", async () => {
@@ -2874,7 +2648,7 @@ test("a deferred re-hold MERGES with a hold created during the await (no clobber
   expect(c.isHolding("s")).toBe(true);
 
   now = 400; await c.flushDue(now);
-  expect(seen).toEqual(["haiku", undefined]);
+  expect(seen).toEqual(["haiku", "haiku"]);
   expect(c.isHolding("s")).toBe(false);
 });
 
@@ -3338,8 +3112,8 @@ test("a marker older than a day is ignored so a reset Telegram update_id is not 
 test("inbox line carries operator:true only for the operator's own messages", async () => {
   const r = root();
   const isOperator = (from: number) => from === 5;
-  await handleInbound(r, { from:5, chat_id:-50, text:"hi from op" }, async () => {}, undefined, spawnHighTriage, isOperator);
-  await handleInbound(r, { from:9, chat_id:-50, text:"hi from member" }, async () => {}, undefined, spawnHighTriage, isOperator);
+  await handleInbound(r, { from:5, chat_id:-50, text:"hi from op" }, async () => {}, undefined, isOperator);
+  await handleInbound(r, { from:9, chat_id:-50, text:"hi from member" }, async () => {}, undefined, isOperator);
   const lines = (await readFile(join(sessionDir(r, "group_-50"), "inbox.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
   expect(lines.find((l) => l.text === "hi from op").operator).toBe(true);
   expect(lines.find((l) => l.text === "hi from member").operator).toBeUndefined();
@@ -3366,7 +3140,7 @@ test("require-mention drop log redacts the group_<chat_id> session name", async 
   console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
   try {
     await handleInbound(r, { from:5, chat_id:RAW_GROUP, text:"/grow status?" },
-      async () => {}, undefined, async (): Promise<TriageVerdict> => "spawn-high",
+      async () => {}, undefined,
       (fromId) => fromId === 5, undefined, mentionOn, BOT);
   } finally { console.error = origError; }
   const line = logs.find((l) => l.includes("require-mention drop")) ?? "";
@@ -3996,10 +3770,10 @@ test("a reply to a peer notification the operator bot sent earlier is refused wi
   const { makeLegacyPeerReply, PEER_MOVED_LINE } = await import("./poller");
   const r = root(); const ran: string[] = []; const said: string[] = [];
   const auto = { authorize: () => true, enabledOps: new Set(), fire: () => {}, peerReply: makeLegacyPeerReply({ root: r, operatorChat: () => 7, reply: async (_c, t) => { said.push(t); } }) } as any;
-  await handleInbound(r, { from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "peer example · T12 · new question" }, async (s) => { ran.push(s); }, auto, undefined, () => true);
+  await handleInbound(r, { from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "peer example · T12 · new question" }, async (s) => { ran.push(s); }, auto, () => true);
   expect(ran).toEqual([]);
   expect(said).toEqual([PEER_MOVED_LINE]);
-  await handleInbound(r, { from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "a chief line" }, async (s) => { ran.push(s); }, auto, undefined, () => true);
+  await handleInbound(r, { from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "a chief line" }, async (s) => { ran.push(s); }, auto, () => true);
   expect(ran).toEqual(["__chat__"]);
   expect(said).toHaveLength(1);
 });
@@ -4498,4 +4272,37 @@ test("the drain never overlaps itself, and a kick during a pass runs one more pa
   release();
   await drained;
   expect([passes, most, drain.busy()]).toEqual([2, 1, false]);
+});
+
+const GATE_ACCESS = { allowFrom: ["5"], groups: { "-50": { requireMention: true }, "-60": { allowFrom: ["5"] }, "-80": {} } };
+const GATE_ROWS: Array<[string, number, number, string, string | null]> = [
+  ["operator, direct chat, mentioned", 5, 5, `@${BOT} hi`, "__chat__"],
+  ["operator, direct chat, not mentioned", 5, 5, "hi", "__chat__"],
+  ["stranger, direct chat, mentioned", 9, 9, `@${BOT} hi`, null],
+  ["stranger, direct chat, not mentioned", 9, 9, "hi", null],
+  ["operator, mention group, mentioned", 5, -50, `@${BOT} hi`, "group_-50"],
+  ["operator, mention group, not mentioned", 5, -50, "hi", null],
+  ["member, mention group, mentioned", 9, -50, `@${BOT} hi`, "group_-50"],
+  ["member, mention group, not mentioned", 9, -50, "hi", null],
+  ["operator, restricted group, not mentioned", 5, -60, "hi", "group_-60"],
+  ["stranger, restricted group, mentioned", 9, -60, `@${BOT} hi`, null],
+  ["stranger, restricted group, not mentioned", 9, -60, "hi", null],
+  ["member, open group, not mentioned", 9, -80, "hi", "group_-80"],
+  ["operator, unlisted group, mentioned", 5, -70, `@${BOT} hi`, null],
+  ["stranger, unlisted group, mentioned", 9, -70, `@${BOT} hi`, null],
+  ["stranger, unlisted group, not mentioned", 9, -70, "hi", null],
+];
+
+test.each(GATE_ROWS)("who gets a run: %s", async (_name, from, chat_id, text, session) => {
+  const r = root(); const ran: string[] = []; const said: string[] = [];
+  await ingestUpdates(r, [{ update_id: 1, message: { message_id: 1, chat: { id: chat_id }, from: { id: from }, text } }], makeAllow(GATE_ACCESS));
+  const inbound = join(r, "inbound.jsonl");
+  const lines: any[] = existsSync(inbound) ? await readNewLines(inbound, inbound + ".cursor") : [];
+  for (const l of lines) {
+    await handleInbound(r, inboundToDelivered(l), async (s: string) => { ran.push(s); }, undefined, (f, c, sc) => isOperatorIdentity(GATE_ACCESS, f, c, sc),
+      async (_c, t) => { said.push(t); }, (c) => requireMentionForChat(GATE_ACCESS, c), BOT);
+  }
+  expect(ran).toEqual(session === null ? [] : [session]);
+  expect(await sessionsList(r)).toEqual(session === null ? [] : [session]);
+  expect(said).toEqual([]);
 });

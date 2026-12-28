@@ -17,7 +17,6 @@ import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
 import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
-import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
 import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, noticeChatFromConfig, assertSudoChatNotReplyChat, helperInstalled, spawnHelper } from "./afk-sudo-route";
 import { makeConfigRestoreGate, configRestoreEnrolled, spawnConfigRestore, runConfigWatch } from "./config-restore-route";
@@ -299,8 +298,8 @@ async function appendInboxOnce(inboxFile: string, hwFile: string, line: string, 
   if (typeof id === "number") { try { await atomicWrite(hwFile, id + " " + Date.now()); } catch (e) { console.error("[poller] could not persist handled-update high-water mark: " + e); await unlink(hwFile).catch(() => {}); } }
   return true;
 }
+export type ModelOverride = "haiku" | "sonnet" | "opus";
 export type RunFn = (session: string, modelOverride?: ModelOverride) => Promise<void>;
-export type TriageFn = (text: string, sessionLabel?: string, fromOperator?: boolean) => Promise<TriageVerdict>;
 export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number) => boolean;
 
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
@@ -345,7 +344,7 @@ export function parseModelTag(text: string): { model: ModelOverride | null; rest
 
 export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 
-export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
+export type InboundRunFn = (session: string, modelOverride?: ModelOverride) => Promise<void>;
 
 export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
 export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>): Promise<void> {
@@ -468,7 +467,7 @@ async function handleMemberTicketRoute(root: string, msg: DeliveredMsg, route: E
   await appendInboxOnce(join(sessionDir(root, route.ticket), "inbox.jsonl"), join(root, "handled-update.hw"), route.text, msg, false);
 }
 
-export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, triage: TriageFn = (text, sessionLabel, fromOperator) => classifyForSpawn(text, { sessionLabel, fromOperator }), isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate): Promise<void> {
+export async function handleInbound(root: string, msg: DeliveredMsg, run: InboundRunFn, auto?: AutoGate, isOperator: OperatorFn = () => false, notifyChat?: NotifyChatFn, requireMention: RequireMentionFn = () => false, botUsername?: string | null, consoleRoute?: ConsoleRouteGate): Promise<void> {
   if (await takenBeforeRouting(root, auto, msg, consoleRoute)) return;
   const fromOperator = isOperator(msg.from, msg.chat_id, msg.sender_chat);
   const NO_TAG = { model: null as ModelOverride | null, rest: msg.text, unknown: false };
@@ -498,26 +497,6 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
     try { await notifyChat(msg.chat_id, `unknown model tag — using the default model (valid: opus, sonnet, haiku)`); }
     catch (e) { logRedacted(`[poller] unknown-model-tag notice could not be delivered for chat ${redactChatId(msg.chat_id)}: ${e}`); }
   }
-  let modelOverride: ModelOverride | undefined;
-  if (msg.chat_id < 0 && (route.kind === "chat" || route.kind === "auto") && process.env.TELEGRAM_TRIAGE !== "off") {
-    const verdict = await triage(tag.rest, session, fromOperator);
-    const operatorFloor = fromOperator && (verdict === "ignore" || verdict === "ack");
-    const floored: TriageVerdict = operatorFloor ? "spawn-low" : verdict;
-    if (operatorFloor) logRedacted(`[poller] triage ${verdict} → spawn-low (operator floor) for ${session}`);
-    switch (floored) {
-      case "ignore":
-      case "ack":
-        logRedacted(`[poller] triage ${verdict}: dropped (never enqueued) for ${session}`);
-        return;
-      case "spawn-low":
-        modelOverride = "haiku";
-        break;
-      case "spawn-high":
-        break;
-      default:
-        return ((_: never) => { throw new Error(`unhandled triage verdict: ${String(_)}`); })(floored);
-    }
-  }
   if ("ticket" in route && !fromOperator) { await handleMemberTicketRoute(root, msg, route, notifyChat); return; }
   const { created } = await ensureSession(root, session);
   let meta = await readMeta(root, session);
@@ -529,12 +508,11 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
     meta = { ...meta, status: "idle", fail_count: null };
     await writeMeta(root, session, meta);
   }
-  if (tag.model) modelOverride = tag.model;
   const line = route.kind === "followup" ? route.text : tag.rest;
   if (!(await appendInboxOnce(join(sessionDir(root, session), "inbox.jsonl"), join(root, "handled-update.hw"), line, msg, fromOperator))) { logRedacted("[poller] update " + msg.update_id + " already handled for " + session + " — replay skipped"); return; }
   if (meta.status === "idle" || meta.status === "done") {
     try {
-      await run(session, modelOverride, !!tag.model);
+      await run(session, tag.model ?? undefined);
     } catch (e) {
       logRedacted(`[poller] dispatch after enqueue failed for ${session} — message is durable, deliverAllPending will re-serve it: ${e}`);
     }
@@ -1417,7 +1395,7 @@ export function makeDispatcher(runFn: RunFn, cap: number = positiveEnvInt(proces
   return dispatch;
 }
 
-export type BurstCoalescer = ((session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>) & {
+export type BurstCoalescer = ((session: string, modelOverride?: ModelOverride) => Promise<void>) & {
   isHolding: (s: string) => boolean;
   holdingCount: () => number;
   flushDue: (nowMs: number) => Promise<void>;
@@ -1457,19 +1435,18 @@ export function makeBurstCoalescer(
   const quietMs = opts.quietMs ?? windowEnvMs(process.env.TELEGRAM_BATCH_QUIET_MS, 4000);
   const maxHoldMs = opts.maxHoldMs ?? windowEnvMs(process.env.TELEGRAM_BATCH_MAX_HOLD_MS, 30000);
   const nowFn = opts.now ?? (() => Date.now());
-  type Hold = { firstAt: number; lastAt: number; model?: ModelOverride; explicit?: boolean };
+  type Hold = { firstAt: number; lastAt: number; model?: ModelOverride };
   const holds = new Map<string, Hold>();
 
-  const request = (async (session: string, modelOverride?: ModelOverride, explicit = false): Promise<void> => {
+  const request = (async (session: string, modelOverride?: ModelOverride): Promise<void> => {
     if (quietMs <= 0) { await dispatch(session, modelOverride); return; }
     const t = nowFn();
     const cur = holds.get(session);
     if (cur) {
       cur.lastAt = t;
-      if (explicit) { cur.model = modelOverride; cur.explicit = true; }
-      else if (modelOverride === undefined && !cur.explicit) cur.model = undefined;
+      if (modelOverride) cur.model = modelOverride;
     } else {
-      holds.set(session, { firstAt: t, lastAt: t, model: modelOverride, explicit });
+      holds.set(session, { firstAt: t, lastAt: t, model: modelOverride });
     }
   }) as BurstCoalescer;
 
@@ -1489,9 +1466,7 @@ export function makeBurstCoalescer(
           } else {
             cur.firstAt = Math.min(cur.firstAt, h.firstAt);
             cur.lastAt = Math.max(cur.lastAt, h.lastAt);
-            if (cur.explicit) { }
-            else if (h.explicit) { cur.model = h.model; cur.explicit = true; }
-            else if (h.model === undefined || cur.model === undefined) cur.model = undefined;
+            cur.model ??= h.model;
           }
         }
       } catch (e) {
@@ -1960,7 +1935,7 @@ export async function main(): Promise<void> {
     const notifiedChats = new Set<number>();
     await ingestBatch(
       root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
       (i) => {
         if (notifiedChats.has(i.chat_id)) {
           logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
