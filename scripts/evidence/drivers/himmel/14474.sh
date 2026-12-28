@@ -96,7 +96,7 @@ printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1",
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$w/row.json"
 node scripts/cr/claude-floor.mjs sign "$w/art.json" "$w/row.json" > "$art" || fail "signing the reader record"
 mark "$tip"
-printf 'SWEEP [claude-floor-1@%s] class=fixture-line :: sites=a.txt:2, a.txt:1\n' "$reviewed" > "$w/sweep.txt"
+printf 'SWEEP [claude-floor-1@%s] class=fixture-line :: sites=a.txt:2, scripts/judge-dir.sh\n' "$reviewed" > "$w/sweep.txt"
 bash scripts/cr/write-verdicts.sh sweep --branch feat/x --from-file "$w/sweep.txt" || fail "writing the sweep record"
 echo "reviewed head $reviewed, tip $tip"
 
