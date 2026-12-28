@@ -120,7 +120,7 @@ mk_raw fixture_plain_ok '---' 'description: a plain fixture brief' '---' '# fixt
 run_worker() {
     local doc="$1"; shift
     HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
-        bash "$WORKER" --dry-run "$@" "$KP-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1
+        bash "$WORKER" --dry-run "$@" "$KP-9999-x" "$doc" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-6 2>&1
 }
 rc=0; out="$(run_worker "$tmp/tmpl_bad.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \

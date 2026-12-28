@@ -1,5 +1,5 @@
 ---
-description: Rebase a carried fork onto upstream.
+description: Rebase a carried fork onto upstream. Use when a forked dependency falls behind its upstream.
 argument-hint: "[name] [--dry-run]"
 ---
 
