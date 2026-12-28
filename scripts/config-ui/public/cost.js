@@ -58,10 +58,10 @@ const driftCell = (l) =>
 const pinCell = (l) =>
   l.pinDrift > 0 ? `<td class="n">${esc(tok(l.pinDrift))}</td>` : l.pinUnknown > 0 ? `<td class="n unk">unknown</td>` : l.pinned > 0 ? `<td class="n mute">no pin drift</td>` : `<td class="n mute">no pin</td>`;
 const ruleRow = (l) =>
-  `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td>` +
-  `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
+  `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td><td class="n">${esc(tok(l.launches))}</td>` +
+  `<td class="n">${pct(l.share == null ? null : l.share * 100)}</td><td class="n">${pct(l.haikuShare == null ? null : l.haikuShare * 100)}${l.flag ? ` <b class="mk over" title="more than 20% of its Haiku calls had a prompt over 100,000 tokens">over 20%</b>` : ""}</td>` +
+  `<td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
 const stepRow = (s) => `<tr><td>${esc(s.authority)}</td><td class="n">${esc(tok(s.steps))}</td><td class="n">${esc(tok(s.chiefs))}</td></tr>`;
-
 function renderRouteTables(r) {
   if (!r || r.state !== "ok") return "";
   const lines = r.lines || [];
@@ -70,7 +70,7 @@ function renderRouteTables(r) {
   if (!lines.length && !steps.length) return noRoute;
   const rules = lines.length
     ? `<h3>Asked against effective · ${esc(r.day)}</h3><div class="tw"><table class="tbl" aria-label="Asked against effective, by rule"><thead><tr><th>Rule</th>` +
-      `<th class="n">launches</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">pin drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
+      `<th class="n">launches</th><th class="n">over 100k</th><th class="n">Haiku over 100k</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">pin drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
     : "";
   const stepTable = steps.length
     ? `<h3>Steps by authority</h3><div class="tw"><table class="tbl" aria-label="Steps by authority"><thead><tr><th>Authority</th><th class="n">steps</th><th class="n">chiefs</th></tr></thead>` +
@@ -168,10 +168,10 @@ function renderCostPhases(model, view) {
   const open = new Set(view.open || []);
   const top = Math.max(0, ...model.phases.map((p) => p.share || 0));
   const models = model.models.map((m) => `${esc(m.model)} ${usd(m.usd)}`).join(" · ");
-  return `<section class="card"><div class="card-h"><h2>Cost by phase · ${esc(model.day)}</h2>` +
+  return `<section class="card"><div class="card-h"><h2>Claude cost by phase, at list prices · ${esc(model.day)}</h2>` +
     `<span class="big">${usd(model.usd)} ${mark(model.mark)}</span></div>` +
     `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : ""}${basisNote(model)}` +
-    `<div class="tw"><table class="tbl ph" aria-label="Cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
+    `<div class="tw"><table class="tbl ph" aria-label="Claude cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
     `<th class="barc"></th><th>how</th><th class="hs">made of</th></tr></thead>` +
     model.phases.map((p) => phaseBody(p, top, open.has(p.id))).join("") +
     `</table></div><p class="foot">Open a phase to see what it is made of. A part's share and bar are of its phase.</p></section>` +

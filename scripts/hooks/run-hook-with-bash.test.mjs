@@ -1025,7 +1025,6 @@ function unexpandedHangingJqRun(extraEnv = {}) {
     const env = {
       ...process.env,
       PATH: `${dir}:${process.env.PATH}`,
-      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500',
       RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'),
       ...extraEnv,
     };
@@ -1041,7 +1040,7 @@ function unexpandedHangingJqRun(extraEnv = {}) {
 }
 
 test('a block-unexpanded-file-path.sh whose jq hangs DENIES the chain instead of being skipped', () => {
-  const run = unexpandedHangingJqRun();
+  const run = unexpandedHangingJqRun({ RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' });
   assert.equal(run.result.status, 2, run.result.stderr);
   assert.match(run.result.stderr, /DENY block-unexpanded-file-path\.sh \(budget=500ms/);
   assert.equal(run.laterRan, false, 'a hung long-path guard must deny, not skip past it');

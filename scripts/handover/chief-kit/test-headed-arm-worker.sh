@@ -11,7 +11,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
 . "$HERE/tests/testlib-headed-arm-worker.sh" || { printf 'FAIL - %s (tests/testlib-headed-arm-worker.sh missing, unreadable or failing to load)\n' "$(basename "$0")"; exit 1; }
 
+sa_opus_doc="$tmp/sa-opus-doc.md"
+fx_brief '# fixture brief' '> **Tier:** opus — design: multi-step design' > "$sa_opus_doc"
 
+if [ "${1:-}" != --part-f ]; then
 mkdir -p "$tmp/fleet-fixture"
 fleet_doc="$tmp/fleet-fixture/PROJ-3748-N7-fleet.md"
 fleet_manifest="$tmp/fleet-fixture/fleet.json"
@@ -586,8 +589,6 @@ cat > "$sonnet_reg" <<'SONNET_EOF'
 "worker-eval":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000,"sonnetAutocompact":850000,"sonnetContextGuard":"compact"},
 "worker-docs":{"enable":[],"contextBudget":50000,"contextMode":"standard","autocompact":200000}}}
 SONNET_EOF
-sa_opus_doc="$tmp/sa-opus-doc.md"
-fx_brief '# fixture brief' '> **Tier:** opus — design: multi-step design' > "$sa_opus_doc"
 sa_fable_doc="$tmp/sa-fable-doc.md"
 fx_brief '# fixture brief' '> **Tier:** fable — design: multi-step design' > "$sa_fable_doc"
 sonnet_launch() {
@@ -745,8 +746,8 @@ pt_dry claude-fable-5-1 "$sa_fable_doc" --profile worker-impl
 check "prompt target: claude-fable-5-1 with the worker preface launches" "$rc" "0"
 not_contains "prompt target: claude-fable-5-1 prints nothing" "$out" "prompt-target:"
 pt_dry claude-opus-4-8 "$doc_tier_judge" --judge
-check "prompt target: a judge on claude-opus-4-8 launches" "$rc" "0"
-not_contains "prompt target: the judge preface has no row" "$out" "prompt-target:"
+check "prompt target: a judge on claude-opus-4-8 is refused" "$rc" "2"
+contains "prompt target: the refusal is the judge preface's model check" "$out" "judge-preface.md is written for Opus 5.6"
 printf '%s\n' '{"alias":{"opus":"claude-opus-5"}}' > "$tmp/pt-aliases.json"
 PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl --lane openrouter
 check "prompt target: openrouter compares OR_MODEL, not the alias" "$rc" "0"
@@ -926,6 +927,11 @@ fi
 contains "SKIPPED-BANK: log names the bank exhaustion" \
   "$(cat "$d13b/log" 2>/dev/null || true)" "bank exhausted"
 
+env8b="$(cat "$d8/env-record" 2>/dev/null || true)"
+not_contains "no --profile: launcher is unchanged (no shim)" "$rec8" "worker-claude-launcher.sh"
+not_contains "no --profile: no HIMMEL_LEAN_WORKER_SESSION in the launched environment" "$env8b" "HIMMEL_LEAN_WORKER_SESSION=1"
+else
+unset OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS
 BO_NAMES="HOME PATH TMPDIR HANDOVER_DIR HIMMEL_FLEET_SLOTS XDG_RUNTIME_DIR HIMMELCTL_CACHE_DIR HIMMEL_CONFIG_DIR JIRA_PROJECTS HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_DENIAL_ACK_DIR WORKER_SESSION_PRETRUST_HOME BRIEF_LINT_JIRA_CLI HEADED_ARM_UNAME UNGUARDED_LAUNCH_OK HEADED_ARM_WORKER_WAKER HEADED_ARM_WORKER_PROFILES PLUGIN_PROFILES_ADAPTERS"
 bo_env() {
   local -a kv=()
@@ -1662,10 +1668,6 @@ else
   echo "ok - repo-map off by default: the generator never runs with WORKER_SESSION_REPO_MAP unset"
 fi
 
-env8b="$(cat "$d8/env-record" 2>/dev/null || true)"
-not_contains "no --profile: launcher is unchanged (no shim)" "$rec8" "worker-claude-launcher.sh"
-not_contains "no --profile: no HIMMEL_LEAN_WORKER_SESSION in the launched environment" "$env8b" "HIMMEL_LEAN_WORKER_SESSION=1"
-
 noprof="$(WORKER_SESSION_PROFILE='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)"
 noprof_lines="$(printf '%s\n' "$noprof" | wc -l | tr -d '[:space:]')"
 check "no --profile: dry-run report is still exactly four lines (effort line + three)" "$noprof_lines" "4"
@@ -1920,6 +1922,8 @@ HOME='' HIMMELCTL_CACHE_DIR='' run_worker "$d28g" "$tmp/repo28g" "PROJ-3270-N7-n
 wait_record "$d28g" || true
 check "28i no resolvable cache dir: launch still exits 0" "$rc" "0"
 check "28i no resolvable cache dir: nothing written under /tmp/.claude" "$([ -e /tmp/.claude/himmel/launch-logs/PROJ-3270-N7-nohome.log ] && echo wrote || echo none)" "none"
+
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
