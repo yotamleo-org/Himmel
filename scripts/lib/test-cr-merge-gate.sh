@@ -1225,7 +1225,7 @@ w_case gpt-6.2-sol "$W_FLOOR" "$W_SPENT" "$W_FIND"
 rg Wg5-open-floor-finding-holds 1
 w_case gpt-6.2-sol "$W_SPENT"
 rg Wg6-no-floor-row-holds 1
-GH_STUB_HEAD=$MF_T; mf_record "$MF_R"
+export GH_STUB_BASE=$MF_B; GH_STUB_HEAD=$MF_T; mf_record "$MF_R"
 w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
 rg Wg8-carried-stand-in-go 0
 mv "$w_art" "$w_art.kept"
@@ -1240,8 +1240,9 @@ else
   fail=$((fail+1)); echo "FAIL tip floor artifact sign"
 fi
 rg Wg9-artifact-of-another-head-holds 1
-rm -f "$w_tip"; mv "$w_art.kept" "$w_art"
-GH_STUB_HEAD=$MF_R
+has "$TMP/out-Wg9-artifact-of-another-head-holds" '^HOLD: codex \(hard\) is unavailable' "Wg9 the row is carried and the stand-in is not"
+rm -f "$w_tip" "$TMP/repo/.git/cr-review-rounds/feat/x.head"; mv "$w_art.kept" "$w_art"
+unset GH_STUB_BASE; GH_STUB_HEAD=$MF_R
 w_case "" "$W_FLOOR" "$W_SPENT"
 rg Wg7-no-writer-row-stand-in-holds 1
 has "$TMP/out-Wg7-no-writer-row-stand-in-holds" '^HOLD: codex \(hard\) is unavailable' "Wg7 codex holds as today"
