@@ -14,6 +14,7 @@ _PAGE_MARKS = ({"props", "page", "query"}, {"props", "buildId"})
 _ELEMENT = re.compile(r"\s*<(script|style)\b[^<>]*>(?:(?!<(?:script|style)\b)[\s\S])*?</\1\s*>", re.IGNORECASE)
 _CODE_MARK = re.compile(r"(?m)^.*(?:`{3}|~{3}|</?pre\b).*$", re.IGNORECASE)
 _BREAK = re.compile(r"(\r?\n(?:[ \t\r]*\n)+)")
+_FENCE_END = re.compile(r"^ {0,3}(?:> ?)*(`{3,}|~{3,})[ \t\r]*$")
 _INDENTED = re.compile(r" {4}| {0,3}\t")
 _MARKDOWN_ESCAPE = re.compile(r"\\(.)")
 
@@ -62,19 +63,75 @@ def _is_site_dump(line):
     return {"docsConfig", "deployment"} <= set(values[0])
 
 
+_HARVESTED = re.compile(r"(?m)^## Harvested content[ \t]*\n<!-- harvest-clips [^\n]* via [^\n]* \(.*\) -->[ \t]*\n")
+_SOURCE = re.compile(r"(?m)^## Source(?:[ \t]+#+)?[ \t]*$")
+_FOOT_LINK = re.compile(r"\s*(?:\[[^\]\n]*\]\(<?((?:[^()\s>]|\([^()\s>]*\))+)>?\)|<?(https?://[^\s>]+)>?)[ \t]*(?:\n|$)")
+_COMMENTED_MARK = re.compile(r"<!--(?:(?!-->)[\s\S])*?(?:`{3}|~{3}|</?pre\b)", re.IGNORECASE)
+
+
+def _generated_foot(after, urls):
+    link = _FOOT_LINK.match(after)
+    return bool(link) and (link[1] or link[2]).rstrip("/") in {u.rstrip("/") for u in urls if u}
+
+
+def fetched_span(body, source=""):
+    """Where the fetched text of a stored note starts and ends, as
+    `(start, end, "")`. `(start, len(body), why)` when an end is not certain,
+    None when the note has no harvested section."""
+    heads = list(_HARVESTED.finditer(body))
+    if not heads:
+        return None
+    start = heads[0].end()
+    rest = body[start:]
+    urls = [source] + re.findall(r"\((https?://.*)\) -->", heads[0].group())
+    feet = [m for m in _SOURCE.finditer(rest) if not _left_open(_CODE_MARK.finditer(rest[:m.start()]))]
+    ends = [m.start() for m in feet if len(feet) == 1 and _generated_foot(rest[m.end():], urls)]
+    why = ""
+    if len(heads) > 1:
+        why = "more than one harvested heading"
+    elif _left_open(_CODE_MARK.finditer(body[:heads[0].start()])):
+        why = "a code block is open above the harvested heading"
+    elif len(ends) != 1:
+        why = "no single ## Source link to the clip's own address ends the fetched text"
+    elif _COMMENTED_MARK.search(rest[:ends[0]]):
+        why = "a code mark inside a comment"
+    return start, len(body) if why else start + ends[0], why
+
+
+def _left_open(marks):
+    """True when a code block is still open after the last mark."""
+    open_mark = ""
+    for mark in marks:
+        line = mark[0].lower()
+        if open_mark:
+            if open_mark == "</pre":
+                closed = open_mark in line
+            else:
+                end = _FENCE_END.match(line)
+                closed = bool(end) and end[1].startswith(open_mark)
+            if closed:
+                open_mark = ""
+        elif "```" in line or "~~~" in line:
+            open_mark = (re.search("`{3,}", line) or re.search("~{3,}", line))[0]
+        elif "</pre" not in line:
+            open_mark = "</pre"
+        elif "<pre" not in line:
+            return True
+    return bool(open_mark)
+
+
 def strip_render_data(text):
     """`text` without its rendering data; the same string when it holds none."""
     marks = list(_CODE_MARK.finditer(text))
-    unpaired = len(marks) == 1 or sum("```" in m[0] or "~~~" in m[0] for m in marks) % 2 == 1
-    first, last = (marks[0].start(), len(text) if unpaired else marks[-1].end()) if marks else (0, 0)
+    unclosed = _left_open(marks)
+    first, last = (marks[0].start(), len(text) if unclosed else marks[-1].end()) if marks else (0, 0)
     pieces = _BREAK.split(text)
     out, at, cut = [], 0, False
+    body_end = len(text.rstrip())
     for i in range(0, len(pieces), 2):
         part, sep = pieces[i], "".join(pieces[i + 1:i + 2])
         start, at = at, at + len(part) + len(sep)
-        line = part.strip("\r\n").rstrip()
-        dump = (line.startswith("{") and len(marks) % 2 == 0
-                and not text[start + len(part):].strip() and _is_site_dump(line))
+        dump = not unclosed and start + len(part) >= body_end and _is_site_dump(part.strip("\r\n").rstrip())
         if not (start < last and start + len(part) > first) and (dump or _is_data(part)):
             cut = True
             continue
