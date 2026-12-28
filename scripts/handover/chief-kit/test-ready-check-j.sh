@@ -65,6 +65,7 @@ STUB_OR_BASE_SHA="$rc_main0" rc_base_row 2 FAIL
 git -C "$REPO" symbolic-ref -d refs/remotes/origin/HEAD
 STUB_OR_BASE_SHA="$rc_trunk" rc_base_row 3 FAIL
 STUB_OR_BASE_FAIL=1 rc_base_row 4 FAIL
+STUB_OR_BASE_SHA=0123456789abcdef0123456789abcdef01234567 rc_base_row 6 FAIL
 STUB_OR_BASE_SHA="$rc_next" rc_base_row 5 PASS
 git -C "$REPO" update-ref -d refs/remotes/origin/side
 unset STUB_OR_BASE_SHA

@@ -2996,6 +2996,8 @@ no_merge_call "14127 base 2: no merge call"
 STUB_BASE_OID_FAIL=1 mog_base_run 17 "14127 base 3: the merge command answers 17"
 assert_err_has "14127 base 3: stderr names the base" "is not in the base GitHub names for this pull request"
 no_merge_call "14127 base 3: no merge call"
+MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_nogo_run 0 "14127 base 4: an approval at the head merges"
+assert_gh_lacks "14127 base 4: no base read without a carry record" "--json baseRefOid"
 MOG_NOGO="" mog_nogo_run 17 "13392 P2: a trust-reviewed GO whose judge has neither a GO nor a carry record at the head → exit 17"
 assert_err_has "13392 P2: stderr says why" 'rules **GO** for head'
 assert_audit_has "13392 P2: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"

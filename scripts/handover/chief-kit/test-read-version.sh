@@ -182,6 +182,7 @@ base_row 2 "$M2"
 base_row 3 "$T"
 base_row 4 ""
 base_row 5 origin/main
+base_row 7 0123456789abcdef0123456789abcdef01234567
 rg update-ref refs/remotes/origin/main "$M2"
 carry "$N_MERGE" "$M1"
 gate "$N_MERGE" "$M1"
