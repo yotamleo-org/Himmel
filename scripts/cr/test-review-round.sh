@@ -2267,7 +2267,6 @@ cn_J=$(cn_commit a.txt append j)
 cn_H1=$(cn_commit a.txt first base1)
 cn_H2=$(cn_commit a.txt first base2)
 cn_g -C "$cn_repo" checkout -q -b cn-trust "$cn_J"; cn_HT=$(cn_commit trusted/x.txt append t)
-cn_g -C "$cn_repo" checkout -q -b cn-side "$cn_J"; cn_H6=$(cn_commit a.txt first side)
 cn_g -C "$cn_repo" checkout -q feat/cn-demo
 cn_led="$cn_repo/.git/cr-critic-scores.jsonl"
 cn_x() {
@@ -2335,26 +2334,12 @@ cn_resign() {
 cn_rr() {
     CN_SHA="$1" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$1" --verdict "$2" 2>&1
 }
-cn_noop() {
-    local jd; jd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 p)" || return 1
-    printf 'no-op over %s\n' "$4" > "$jd/ev.md"
-    cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" --pr 777 --delta-noop "$3" --evidence-file "$jd/ev.md" --model claude-opus-5-5 --effort high >/dev/null
-}
-cn_cpq() {
-    cn_resign "$cn_nq1/root.md" "$1" root "${2:-}"
-    cn_resign "$cn_nq1/delta-noop-$cn_H1.md" "$1" "delta-noop-$cn_H1" "${3:-}"
-}
-cn_cf_ok() {
-    cn_out="$(cn_rr "$2" "$3")"; cn_rc=$?
-    assert_eq "$cn_rc" 8 "$1 refused (rc 8)"
-    [ -z "${4:-}" ] || assert_has "$cn_out" "$4" "$1 names its reason"
-}
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
 cn_t3v cn1 GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 root || fail "CF.N fixture: root"
 cn_nq1="$cn_HR/$cn_SC/verdicts/cn1"
-cn_noop cn1 "$cn_H1" "$cn_J" "$cn_J" || fail "CF.N fixture: no-op"
 cn_nfile="$cn_nq1/delta-noop-$cn_H1.md"
-[ -f "$cn_nfile" ] || fail "CF.N fixture: the no-op record is missing"
+cn_resign "$cn_nq1/root.md" cn1 "delta-noop-$cn_H1" "s/for head \`$cn_J\`/for head \`$cn_H1\`/;s/^(pr: 777)\$/\\1\\ndelta: no-op\\ndelta-judged: $cn_J\\ndelta-class: none\\ndelta-main: $(cn_g -C "$cn_own" rev-parse HEAD)/;/^branch: /d" \
+    || fail "CF.N fixture: no-op"
 
 cn_out="$(CF_TH_OPEN=1 cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
 assert_eq "$cn_rc" 8 "CF.N2 an open thread refuses before the no-op fork (rc 8)"
@@ -2363,35 +2348,10 @@ cn_out="$(CN_SHA="$cn_H2" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-g
 assert_eq "$cn_rc" 8 "CF.N3 a moved head refuses before the no-op fork (rc 8)"
 assert_has "$cn_out" "does not match open PR" "CF.N3 names the head reason"
 cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
-assert_eq "$cn_rc" 0 "CF.N1 a valid writer-produced no-op is admitted (rc 0: $cn_out)"
-cn_proof="$(cn_gg go_cf_noop_root "$cn_HR" cn1 777 feat/cn-demo "$cn_repo" "$cn_H1" "$cn_own")"
-read -r _ cn_p_n cn_p_rn cn_p_rs cn_p_rh cn_p_m <<< "$cn_proof"
-cn_row="$(jq -c 'select(.delta == "no-op")' "$cn_led" | tail -n 1)"
-assert_eq "$(printf '%s' "$cn_row" | jq -r '"\(.status) \(.repo) \(.pr) \(.branch) \(.head) \(.delta) \(.root_head) \(.root_source) \(.root_source_sha256) \(.manifest_sha256) \(.source) \(.source_sha256)"')" \
-    "ok acme/himmel 777 feat/cn-demo $cn_H1 no-op $cn_p_rh judge:cn1/$cn_p_rn $cn_p_rs $cn_p_m judge:cn1/delta-noop-$cn_H1 $cn_p_n" "CF.N1 the ledger row carries the envelope and the proof fields"
-assert_eq "$(printf '%s' "$cn_row" | jq -r '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")')" true "CF.N1 the row carries a timestamp"
-
-cn_resign "$cn_nfile" cn1 "delta-noop-$cn_HT" "s/for head \`$cn_H1\`/for head \`$cn_HT\`/"
-cn_out="$(cn_rr "$cn_HT" "$cn_nq1/delta-noop-$cn_HT.md")"; cn_rc=$?
-assert_eq "$cn_rc" 8 "CF.N4 a trust file in root..H refuses (rc 8)"
-assert_has "$cn_out" "classifies trust" "CF.N4 names the carry's trust reason"
-printf '{"kind":"finding","head":"%s","file":"a.txt","line":1}\n' "$cn_J" >> "$cn_led"
-cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
-assert_eq "$cn_rc" 8 "CF.N5 a finding-line overlap refuses (rc 8)"
-assert_has "$cn_out" "classifies finding" "CF.N5 names the carry's finding reason"
-grep -v '"kind":"finding"' "$cn_led" > "$cn_tmp/led.tmp" && mv "$cn_tmp/led.tmp" "$cn_led"
-cn_resign "$cn_nfile" cn1 "delta-noop-$cn_H6" "s/for head \`$cn_H1\`/for head \`$cn_H6\`/"
-cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_H6"
-cn_t3v cn6 NO-GO "$cn_H6" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 veto || fail "CF.N fixture: NO-GO at H2"
-cn_out="$(cn_rr "$cn_H6" "$cn_nq1/delta-noop-$cn_H6.md")"; cn_rc=$?
-assert_eq "$cn_rc" 8 "CF.N6 a NO-GO at H refuses (rc 8)"
-assert_has "$cn_out" "NO-GO" "CF.N6 names the NO-GO"
-cn_cpq cn7 's/^writer-session: t3:.*/writer-session: 11111111-2222-3333-4444-555555555555/'
-cn_cf_ok "CF.N7 a native root" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn7/delta-noop-$cn_H1.md" "root is not a T3 writer"
-cn_cpq cn8 '' "s/for head \`$cn_H1\`/for head \`$cn_H2\`/"
-cn_cf_ok "CF.N8 a no-op named for another head" "$cn_H2" "$cn_HR/$cn_SC/verdicts/cn8/delta-noop-$cn_H1.md" "no-op name does not match head"
-cn_cpq cn9 '' 's/^(pr: [0-9]+)$/\1\nbranch: feat\/cn-demo/'
-cn_cf_ok "CF.N9 a no-op carrying a branch line" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn9/delta-noop-$cn_H1.md" "non-canonical no-op"
+assert_eq "$cn_rc" 8 "CF.N1 a no-op record stands in for no critic (rc 8: $cn_out)"
+assert_has "$cn_out" "is a carry record, not a review" "CF.N1 names the carry record"
+assert_has "$cn_out" "have a judge rule on $cn_H1 itself" "CF.N1 names the way on"
+assert_eq "$(jq -c 'select(.delta == "no-op")' "$cn_led" | wc -l | tr -d ' ')" 0 "CF.N1 writes no ledger row"
 
 cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
 cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 anchor || fail "CF.F fixture: anchor"

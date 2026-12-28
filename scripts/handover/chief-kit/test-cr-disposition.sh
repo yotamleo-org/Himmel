@@ -493,35 +493,6 @@ chk 93 "$SHA" --trust-path yes
 check "14 R5b: the D1 lines under a second ## Verdict heading in the evidence -> exit 1" "$rc" "1"
 both_open "14 R5b"
 
-carry_tree() {
-  local idx="$tmp/carry.index" blob
-  blob=$(printf '%s\n' "$3" | git -C "$REPO" hash-object -w --stdin)
-  GIT_INDEX_FILE="$idx" git -C "$REPO" read-tree "$1"
-  GIT_INDEX_FILE="$idx" git -C "$REPO" update-index --add --cacheinfo "100644,$blob,$2"
-  GIT_INDEX_FILE="$idx" git -C "$REPO" write-tree
-}
-carry_commit() { git -C "$REPO" -c user.email=t@t -c user.name=t commit-tree -m c "$@"; }
-OLDMAIN=$(git -C "$REPO" rev-parse refs/remotes/origin/main)
-NEWMAIN=$(carry_commit -p "$SHA" "$(carry_tree "$SHA" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
-git -C "$REPO" update-ref refs/remotes/origin/main "$NEWMAIN"
-carried() {
-  t14_reset
-  verdict "$HDIR" JV7 "**GO** for head \`$SHA\`." 93 "$D1BOTH" "" e "2026-12-01T00:00:00Z"
-  verdict "$HDIR" JV7 "**GO** for head \`$1\`." 93 "" "delta-noop-$1" e "" "delta: no-op"$'\n'"delta-judged: $SHA"$'\n'"delta-class: none"
-  chk 93 "$1" --trust-path yes
-}
-carried "$(carry_commit -p "$SHA" -p "$NEWMAIN" "$NEWMAIN^{tree}")"
-check    "14 R5c: over a clean merge of main the judged record's D1 lines count -> exit 0" "$rc" "0"
-contains "14 R5c: t14-imp is cleared" "$out" "[OK] imp t14-imp@$FHEAD: follow-up:$KP-6352"
-MERGED=$(carry_commit -p "$SHA" -p "$NEWMAIN" "$NEWMAIN^{tree}")
-carried "$(carry_commit -p "$MERGED" "$MERGED^{tree}")"
-check "14 R5d: a commit of our own after the merge -> exit 1" "$rc" "1"
-both_open "14 R5d"
-carried "$(carry_commit -p "$SHA" -p "$NEWMAIN" "$(carry_tree "$NEWMAIN" extra x)")"
-check "14 R5e: a merge with a line of ours added -> exit 1" "$rc" "1"
-both_open "14 R5e"
-git -C "$REPO" update-ref refs/remotes/origin/main "$OLDMAIN"
-
 t14_reset
 for f in t14-imp t14-crit; do bash "$DISP" record 93 "$SHA" "$f@$FHEAD" fix-here --source chief >/dev/null 2>&1; done
 jv2

@@ -247,34 +247,21 @@ rs_tree() {
     GIT_INDEX_FILE="$idx" git update-index --add --cacheinfo "100644,$blob,$2"
     GIT_INDEX_FILE="$idx" git write-tree
 }
-rs_carry() {
-    local nm
-    mkbranch "$1"
-    flag3
-    state 2 "$h3"
-    record "$1" GO "$h4" "repeat-ruling: cut drop the parser"
-    nm=$(git commit-tree -p "$h4" -m main "$(rs_tree "$h4" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
-    git update-ref refs/remotes/origin/main "$nm"
-    case "$2" in
-        merge) rsn=$(git commit-tree -p "$h4" -p "$nm" -m merge "$nm^{tree}") ;;
-        added) rsn=$(git commit-tree -p "$h4" -p "$nm" -m merge "$(rs_tree "$nm" extra x)") ;;
-        own) rsn=$(git commit-tree -p "$h4" -m own "$(rs_tree "$h4" extra x)") ;;
-    esac
-    printf 'carried\n' > "$jev/noop-$1.md"
-    env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess HIMMEL_REPO="$PWD" \
-        bash "$fx/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-$1.md" \
-        >/dev/null 2>"$tmp/wv.err" || { [ "$2" = added ] && grep -q 'delta-class.sh classifies' "$tmp/wv.err"; } || fail "rs_carry $1: the no-op was not written: $(tr '\n' ' ' <"$tmp/wv.err")"
-    jgo "$rsn"
-    git update-ref refs/remotes/origin/main "$rs_oldmain"
-}
-
-rs_carry rs16 merge
-assert_eq "$rc" 0 "RS16 a ruling counts over a clean merge of main (err: ${err//$'\n'/ })"
-assert_has "$out" "rs16/delta-noop-$rsn" "RS16 the no-op is the record taken"
-rs_carry rs17 own
-assert_eq "$rc" 8 "RS17 a ruling does not count over a commit of our own (err: $err)"
-rs_carry rs18 added
-assert_eq "$rc" 8 "RS18 a ruling does not count over a merge with a line of ours added (err: $err)"
+mkbranch rs16
+flag3
+state 2 "$h3"
+record rs16 GO "$h4" "repeat-ruling: cut drop the parser"
+rs_main=$(git commit-tree -p "$h4" -m main "$(rs_tree "$h4" scripts/ci/ci-trust-paths.txt '^scripts/ci/')")
+git update-ref refs/remotes/origin/main "$rs_main"
+rsn=$(git commit-tree -p "$h4" -p "$rs_main" -m merge "$rs_main^{tree}")
+printf 'carried\n' > "$jev/noop-rs16.md"
+env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess HIMMEL_REPO="$PWD" \
+    bash "$fx/scripts/handover/chief-kit/write-verdict.sh" rs16 GO "$rsn" --pr 1 --delta-noop "$h4" --evidence-file "$jev/noop-rs16.md" \
+    >/dev/null 2>"$tmp/wv.err" || fail "RS16 fixture: the no-op was not written: $(tr '\n' ' ' <"$tmp/wv.err")"
+jgo "$rsn"
+git update-ref refs/remotes/origin/main "$rs_oldmain"
+assert_eq "$rc" 8 "RS16 a ruling of the judged head does not count at a carried head (err: $err)"
+assert_has "$err" "is a carry record, not a review" "RS16 the carried record is the one refused"
 
 classed() {
     mkbranch "$1"

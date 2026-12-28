@@ -358,9 +358,6 @@ judge_ruled() {
         text=$(printf '%s' "$snap" | tr -d '\r')
         if [ -n "$PR" ]; then
             [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
-            if [ "$name" = "delta-noop-$SHA" ] && go_carried_record "$ROOT/$scope/verdicts" "$1" "$PR" "$GATE_DIR" "$SHA" "$ROOT" "$ANCHOR" "$VREPO"; then
-                text=$(printf '%s' "$GO_NRG_SNAP" | tr -d '\r')
-            fi
         else
             line=$(printf '%s\n' "$text" | go_header_lines /dev/stdin) || continue
             if grep -q '^pr: ' <<< "$line" || ! grep -qxF "branch: $BRANCH" <<< "$line"; then continue; fi
@@ -387,12 +384,6 @@ judge_ruled() {
     keys=$(printf '%s' "$keys" | awk 'NF && !seen[$0]++')
     [ -n "$keys" ] || return 1
     printf '%s\n' "$keys"
-}
-
-carried_co() {
-    local scope
-    scope=$(go_verdict_scope "$ANCHOR" "$VREPO") || return 0
-    ! go_carried_record "$ROOT/$scope/verdicts" "$1" "$PR" "$GATE_DIR" "$SHA" "$ROOT" "$ANCHOR" "$VREPO" || printf '%s' "$GATE_DIR"
 }
 
 [ "$VERB" = ruled ] || ROWS=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PR="$PR" SHA="$SHA" AMEND_AUTH="$ANCHOR/scripts/cr/ledger-amend-auth.js" node -e '
@@ -485,7 +476,7 @@ verdict_context() {
             esac
         done
         if [ -n "$PR" ]; then
-            go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$(carried_co "$q")" >/dev/null && VC_QIDS+=("$q")
+            go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" >/dev/null && VC_QIDS+=("$q")
         else
             go_trust_verdict --branch-record "$BRANCH" "$ROOT" "$q" "$SHA" "$ANCHOR" "" "$VREPO" >/dev/null && VC_QIDS+=("$q")
         fi
@@ -577,7 +568,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
             judge:*)
                 if [ -z "$ROOT" ]; then
                     why="cannot resolve the handover root to read judge ${src#judge:}'s verdict"
-                elif ! r=$(go_trust_verdict "$ROOT" "${src#judge:}" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$(carried_co "${src#judge:}")"); then
+                elif ! r=$(go_trust_verdict "$ROOT" "${src#judge:}" "$SHA" "$ANCHOR" "$PR" "$VREPO"); then
                     why="judge ${src#judge:} has no GO verdict for this head: $r"
                 elif ! judge_ruled "${src#judge:}" "$fid@$fhead $disp"; then
                     why="judge ${src#judge:}'s GO verdict for this head does not rule '$fid@$fhead $disp'"
