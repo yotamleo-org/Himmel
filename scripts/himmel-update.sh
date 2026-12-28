@@ -3145,6 +3145,28 @@ _strip_install_enables() {
     if [ -n "$before" ]; then rm -f "$before"; fi
 }
 
+_record_installed_plugins() {
+    local settings="$1" mp_name="$2" pre="$3" spec="$4"
+    (
+        # shellcheck source=lib/provenance.sh
+        . "$ROOT/scripts/lib/provenance.sh" && ledger=$(prov_ledger_path) || exit 1
+        [ -f "$ledger" ] || exit 0
+        # shellcheck source=lib/provenance-identity.sh
+        . "$ROOT/scripts/lib/provenance-identity.sh" || exit 1
+        prov_begin --writer himmel-update.sh || exit 1
+        bad=0
+        unit=$(jq -nc --arg u "$spec" --arg m "$mp_name" '{unit:$u, fields:{cli_scope:"user", marketplace:$m, project_path:""}}')
+        token=$(prov_identity_live plugin "$unit" 2>/dev/null) || token=""
+        case "$token" in *[!0-9a-f]*) token="" ;; esac
+        ids=()
+        [ "${#token}" -ne 64 ] || ids=(--post-text "$token" --field identity_v=1)
+        prov_record register plugin "$settings" --unit "$spec" --scope user --class code --row plugins \
+            --field 'cli_scope="user"' --field "preexisted=$pre" --field "marketplace=$(jq -nc --arg v "$mp_name" '$v')" \
+            --field 'project_path=""' --writer himmel-update.sh ${ids[@]+"${ids[@]}"} || bad=1
+        prov_end "$([ "$bad" = 0 ] && echo ok || echo partial)" && exit "$bad"
+    ) || echo "    warn: could not record $spec for uninstall; it will leave it installed unless an earlier install recorded it as himmel's." >&2
+}
+
 install_missing_himmel_plugins() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
@@ -3232,10 +3254,24 @@ EOF
             return 0
         fi
     fi
+    local pre not_declared
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
+        pre=false
+        if [ -f "$settings" ]; then
+            not_declared=0
+            jq -e --arg k "$spec" '(.enabledPlugins // {}) | has($k)' "$settings" >/dev/null 2>&1 || not_declared=$?
+            if [ "$not_declared" -ne 1 ]; then pre=true; fi
+            if [ "$not_declared" -gt 1 ]; then
+                echo "    warn: could not read $settings before installing $spec; not claiming it as himmel's, so uninstall will leave it unless an earlier install recorded it as himmel's." >&2
+            fi
+        fi
         echo "    ==> claude plugin install $spec"
-        "$claude_bin" plugin install "$spec" </dev/null || failed="$failed $spec"
+        if ! "$claude_bin" plugin install "$spec" </dev/null; then
+            failed="$failed $spec"
+            continue
+        fi
+        _record_installed_plugins "$settings" "$mp_name" "$pre" "$spec" </dev/null
     done <<EOF
 $specs
 EOF
