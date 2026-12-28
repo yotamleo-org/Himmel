@@ -62,6 +62,9 @@ shell_test "$d/fx/test-j.sh" 'node --test j.test.mjs'
 printf 'fx/test-j.sh\n' >"$d/scripts/ci/run-by-js-job.txt"
 job "$d" two "      - if: github.event_name == 'schedule'" '        run: node --test fx/j.test.mjs'
 expect "a step of some events only does not cover a listed test" 1 "$d" "no job runs fx/j.test.mjs"
+sed "s/github.event_name == 'schedule'/github.event.schedule == '0 0 * * *'/" "$d/.github/workflows/ci.yml" >"$d/ci.new" &&
+    mv "$d/ci.new" "$d/.github/workflows/ci.yml"
+expect "a step of one schedule does not cover a listed test" 1 "$d" "no job runs fx/j.test.mjs"
 
 d=$(tree guarded) || exit 1
 : >"$d/fx/j.test.mjs"

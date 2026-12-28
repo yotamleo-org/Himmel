@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when one CI run of ci.yml would start a test file twice.
+"""Fail when one CI run of ci.yml would start an unlisted test file twice.
 
 A starter is a job of ci.yml that runs the file itself, a shell test the shard
 jobs run that starts a JS test file, or the shard jobs for a shell test that a
@@ -198,7 +198,7 @@ def main(argv):
             conditions = {}
             for step in job_steps(block):
                 own = [m.group(1) for m in (re.match(r"(?:      - |        )if: (.*)", x) for x in step) if m]
-                only_some_events = re.search(r"(?m)^(?:    |      - |        )if:.*github\.event_name", "\n".join(step))
+                only_some_events = re.search(r"(?m)^(?:    |      - |        )if:.*github\.event(?:_name\b|\.schedule\b)", "\n".join(step))
                 for test in job_files(root, step, files):
                     conditions.setdefault(test, []).append(own[0] if own else "")
                     if not only_some_events:

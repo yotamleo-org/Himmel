@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A CI run starts each test file once, and a second starter turns the lint step red and names both (https://github.com/yotamleo-org/Himmel).
+# evidence: A CI run starts each test file once, except the listed ones, and a second starter turns the lint step red and names both (https://github.com/yotamleo-org/Himmel).
 # verify: fix
 # mutate: scripts/ci/check-double-start.py::is started twice
 # not-shown: the workflow run on GitHub itself, whose uploaded lists show each file once and its runner seconds

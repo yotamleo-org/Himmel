@@ -114,7 +114,7 @@ graduation is a bug to track, not a permanent skip.
 
 ---
 
-## Each test file starts once per run
+## Each test file starts once per run, except the listed ones
 
 `ci.yml` has jobs that run JS test files themselves. It sets
 `HIMMEL_JS_JOBS_RUN=1`, and then the shell shards skip the suites listed in

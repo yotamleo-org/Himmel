@@ -10,7 +10,6 @@ scripts/handover/chief-kit/test-ask-question.sh
 scripts/handover/chief-kit/test-critic-policy.sh
 scripts/lib/test-api-credit-state.sh
 scripts/lib/test-user-scope-filter.sh
-scripts/observability/test-ledger-archive.sh
 scripts/qa/test-qa.sh
 scripts/state/test-import-work.sh
 scripts/state/test-state-core.sh

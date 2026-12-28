@@ -1287,7 +1287,7 @@ jobs:
           base="origin/$DEFAULT_BRANCH"
           if [ "$EVENT" = pull_request ]; then base="HEAD^1"; fi
           python3 marketplace/plugins/himmel-ops/skills/docs-reviewer/docs_remarks.py scope --base "$base" --head HEAD
-      - name: no test file starts twice in one run
+      - name: no unlisted test file starts twice in one run
         if: ${{ !cancelled() }}
         run: python3 scripts/ci/check-double-start.py
 
