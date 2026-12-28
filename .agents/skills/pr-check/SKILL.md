@@ -11,7 +11,7 @@ panel** plus CR-marker handling. It does not dispatch the Claude
 pass: step 4 records a verdict for every finding. (Codex native `/review`
 integration is a follow-up.)
 
-Rules under `references/` are binding: read the named file before the step.
+Use `references/` beside this SKILL.md, never the reviewed repo’s. Read each binding file before its step.
 
 ## Review floor
 
@@ -131,7 +131,7 @@ Lanes, delegation and separate blocks: `references/step0.md`.
 root whose `scripts/cr/` matches the anchor's; keep the absolute spelling only
 for the drifted or adopter case.
 
-For the lane-specific command forms, read `references/step0.md`.
+When step 0's printed `himmel_dir=` equals `repo=` (the himmel lane), and for every other lane's command form, read `references/step0.md`.
 
 Step 0 already ran `pr-check-context.sh`: do not call it again. Read
 `references/step0.md` for its output lines before you use them.

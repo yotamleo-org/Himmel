@@ -129,8 +129,8 @@ the himmel lane only, when the branch's own diff touches a guarded path
 (`scripts/cr/`, `scripts/lib/`, `scripts/guardrails/lib.sh`,
 `scripts/check-ci.sh`, `scripts/handover/resolve-active-item.sh` or the rest
 of `cr_guarded` in `pr-check-context.sh`) — the exact set is printed as `cr_diff_files=` in the stdout
-contract below (the same diff the himmel-lane spelling above
-runs, less `__pycache__/`) — `pr-check-context.sh` detects it,
+contract below (the guarded-path diff in step 0 of `../SKILL.md`,
+less `__pycache__/`) — `pr-check-context.sh` detects it,
 appends a `delegation` row
 to the CR ledger through the ANCHOR's own `scripts/cr/ledger-append.sh` (the
 trusted side logs the call it is about to make — a failed ledger write does
