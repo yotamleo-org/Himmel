@@ -14,78 +14,120 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 T="$(tmpdir)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
-cat > "$T/lists.js" <<'JS'
-const fs = require('fs'), path = require('path');
-const root = process.argv[2];
-const PLUGIN_SET = 'scripts/codex/himmel-plugin-set.conf';
-const ADAPTER = '.codex/codex-hook-adapter.sh';
-const PLUGINS_WITHOUT_LIST = new Set(['handover', 'luna-correlate']);
-const TOML = ['.codex/config.toml', 'scripts/codex/codex-requirements.toml'];
-const TOML_HOOK_LIST = /^[ \t]*(\[+[ \t]*hooks\b|hooks[ \t]*=[ \t]*[{[]|hooks\.)/m;
+cat > "$T/lists.py" <<'PY'
+import json, re, shlex, sys
+from pathlib import Path
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
 
-const problems = [];
-const text = (rel) => {
-  try { return fs.readFileSync(path.join(root, rel), 'utf8'); }
-  catch { problems.push(`UNREADABLE ${rel}: missing or not readable`); return null; }
-};
+root = Path(sys.argv[1])
+plugin_set = 'scripts/codex/himmel-plugin-set.conf'
+adapter = '.codex/codex-hook-adapter.sh'
+problems = []
 
-const plugins = new Set(['himmel-ops', 'himmel-guard']);
-const set = text(PLUGIN_SET);
-if (set !== null)
-  for (const key of ['default', 'all-extra']) {
-    const row = new RegExp(`^${key}:[ \\t]*(\\S.*)$`, 'm').exec(set);
-    if (row) row[1].trim().split(/\s+/).forEach((p) => plugins.add(p));
-    else problems.push(`UNREADABLE ${PLUGIN_SET}: no ${key} row`);
-  }
+def read(rel):
+    return (root / rel).read_text(encoding='utf-8')
 
-const lists = ['.codex/hooks.json'];
-for (const p of plugins) {
-  const dir = `marketplace/plugins/${p}`;
-  const list = `${dir}/hooks/hooks.json`;
-  if (!PLUGINS_WITHOUT_LIST.has(p) || fs.existsSync(path.join(root, list))) lists.push(list);
-  const manifest = text(`${dir}/.claude-plugin/plugin.json`);
-  if (manifest === null) continue;
-  try {
-    if ('hooks' in JSON.parse(manifest)) problems.push(`UNREADABLE ${dir}: its plugin.json names hooks of its own, which this suite does not read`);
-  } catch { problems.push(`UNREADABLE ${dir}: its plugin.json is not JSON`); }
-}
-for (const rel of TOML)
-  if (fs.existsSync(path.join(root, rel)) && TOML_HOOK_LIST.test(text(rel) ?? ''))
-    problems.push(`UNREADABLE ${rel}: it holds a hook list, which this suite does not read`);
+def unreadable(rel, reason):
+    problems.append(f'UNREADABLE {rel}: {reason}')
 
-const entries = [];
-for (const list of lists) {
-  const raw = text(list);
-  if (raw === null) continue;
-  try {
-    const events = JSON.parse(raw).hooks;
-    if (typeof events !== 'object' || events === null || Array.isArray(events)) throw new Error('no hooks object');
-    for (const [event, blocks] of Object.entries(events)) {
-      if (/^permission_?request$/i.test(event))
-        problems.push(`PERMISSION-ENTRY ${list}: an entry for ${event} waits for the recorded run with a real Codex`);
-      for (const block of blocks)
-        for (const hook of block.hooks) entries.push({ list, words: String(hook.command ?? '').split(/[\s'"]+/) });
-    }
-  } catch (e) { problems.push(`UNREADABLE ${list}: ${e.message}`); }
-}
+plugins = {'himmel-ops', 'himmel-guard'}
+try:
+    config = read(plugin_set)
+    for key in ('default', 'all-extra'):
+        row = re.search(rf'^{key}:[ \t]*(.+)$', config, re.M)
+        if not row:
+            raise ValueError(f'no {key} row')
+        for name in row[1].split():
+            if not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*', name):
+                raise ValueError('invalid plugin name')
+            plugins.add(name)
+except (OSError, ValueError) as error:
+    unreadable(plugin_set, error)
 
-const adapter = text(ADAPTER);
-const row = adapter === null ? null : /^[ \t]*((?:\*:[\w.-]+\.sh\|?)+)\)[ \t]*;;/m.exec(adapter);
-const alone = row ? row[1].split('|').map((s) => s.slice(2)) : [];
-if (adapter !== null && !row) problems.push(`UNREADABLE ${ADAPTER}: the checks that run alone are not found`);
-for (const { list, words } of entries)
-  for (const chain of words.map((w) => w.split('+').map((s) => s.split('/').pop()))) {
-    const name = chain.length > 1 && chain.find((s) => alone.includes(s));
-    if (name) problems.push(`NOT-ALONE ${list}: ${name} has to be the only check of its entry`);
-  }
+lists = {'project': '.codex/hooks.json'}
+for name in sorted(plugins):
+    folder = f'marketplace/plugins/{name}'
+    rel = f'{folder}/hooks/hooks.json'
+    if name not in ('handover', 'luna-correlate') or (root / rel).exists():
+        lists[name] = rel
+    manifest = f'{folder}/.claude-plugin/plugin.json'
+    try:
+        data = json.loads(read(manifest))
+        if not isinstance(data, dict) or 'hooks' in data:
+            unreadable(manifest, 'expected a plugin object without inline hooks')
+    except (OSError, ValueError) as error:
+        unreadable(manifest, error)
 
-for (const { list, words } of entries)
-  if (words.includes('--permission-request') && words.includes('--lifecycle'))
-    problems.push(`BOTH-FLAGS ${list}: --permission-request and --lifecycle exclude each other in one entry`);
+for rel in ('.codex/config.toml', 'scripts/codex/codex-requirements.toml'):
+    try:
+        if 'hooks' in tomllib.loads(read(rel)):
+            unreadable(rel, 'contains a separate hook list')
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as error:
+        unreadable(rel, error)
 
-if (problems.length) { console.log(problems.join('\n')); process.exit(1); }
-console.log(`${lists.length} lists, ${entries.length} entries, alone: ${alone.join(' ')}`);
-JS
+alone = set()
+try:
+    row = re.search(r'^[ \t]*((?:\*:[\w.-]+\.sh[ \t]*\|[ \t]*)*\*:[\w.-]+\.sh)[ \t]*\)[ \t]*;;', read(adapter), re.M)
+    if not row:
+        raise ValueError('standalone checks not found')
+    alone = {part.strip()[2:] for part in row[1].split('|')}
+except (OSError, ValueError) as error:
+    unreadable(adapter, error)
+
+def shell_words(command):
+    if not isinstance(command, str) or not command.strip():
+        raise ValueError('missing command')
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ''
+    return list(lexer)
+
+def inspect(command, rel):
+    words = shell_words(command)
+    if len(words) >= 3 and words[0].split('/')[-1] in ('sh', 'bash') and words[1] == '-c':
+        words.extend(shell_words(words[2]))
+    if '--permission-request' in words and '--lifecycle' in words:
+        problems.append(f'BOTH-FLAGS {rel}: incompatible event flags')
+    for word in words:
+        chain = word.split('+')
+        if len(chain) > 1 and alone.intersection(part.split('/')[-1] for part in chain):
+            problems.append(f'NOT-ALONE {rel}: a standalone check is in a chain')
+
+count = 0
+for rel in lists.values():
+    try:
+        events = json.loads(read(rel))['hooks']
+        if not isinstance(events, dict):
+            raise ValueError('no hooks object')
+        for event, blocks in events.items():
+            if re.fullmatch('permission_?request', event, re.I):
+                problems.append(f'PERMISSION-ENTRY {rel}: {event}')
+            if not isinstance(blocks, list):
+                raise ValueError('expected a list of matchers')
+            for block in blocks:
+                if not isinstance(block['hooks'], list):
+                    raise ValueError('expected a list of hooks')
+                for hook in block['hooks']:
+                    if hook['type'] != 'command':
+                        raise ValueError('unsupported hook type')
+                    inspect(hook['command'], rel)
+                    count += 1
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        unreadable(rel, error)
+
+if problems:
+    print(*problems, sep='\n')
+    sys.exit(1)
+if len(sys.argv) > 2:
+    print(*lists, sep='\n')
+else:
+    print(f'{len(lists)} lists, {count} entries')
+PY
 
 cat > "$T/copy.js" <<'JS'
 const fs = require('fs'), path = require('path');
@@ -112,14 +154,14 @@ JS
 
 echo "== hook lists Codex loads =="
 
-if out="$(node "$T/lists.js" "$ROOT")"; then ok "today's lists: $out"
+if out="$(python3 -I "$T/lists.py" "$ROOT")"; then ok "today's lists: $out"
 else bad "today's lists: $out"; fi
 
 only_problem_in_copy() {
   local kind="$1" label="$2" edit="$3" out rc
   rm -rf "$T/copy"
   node "$T/copy.js" "$ROOT" "$T/copy" "$edit" || { bad "$label: the copy could not be made"; return; }
-  out="$(node "$T/lists.js" "$T/copy")"; rc=$?
+  out="$(python3 -I "$T/lists.py" "$T/copy")"; rc=$?
   case "$kind:$rc:$out" in
     *$'\n'*) bad "$label (rc=$rc, more than one problem: $out)" ;;
     none:0:*|"$kind:1:$kind "*) ok "$label" ;;
@@ -128,17 +170,25 @@ only_problem_in_copy() {
 }
 
 only_problem_in_copy none "an unchanged copy passes" ''
-for p in project himmel-ops himmel-guard obsidian-triage lean-skills; do
+python3 -I "$T/lists.py" "$ROOT" --names > "$T/names" || exit 1
+while IFS= read -r p; do
   only_problem_in_copy PERMISSION-ENTRY "a permission request in the list of $p is refused" "add('$p', 'PermissionRequest', 'true')"
   only_problem_in_copy UNREADABLE "a missing list of $p is refused" "fs.rmSync(at(list('$p')))"
-done
+done < "$T/names"
 only_problem_in_copy UNREADABLE "a list that is not JSON is refused" "fs.writeFileSync(at(list('himmel-ops')), '{')"
 only_problem_in_copy UNREADABLE "a list without a hooks object is refused" "fs.writeFileSync(at(list('himmel-ops')), '{}')"
 only_problem_in_copy UNREADABLE "a missing plugin set is refused" "fs.rmSync(at('scripts/codex/himmel-plugin-set.conf'))"
 only_problem_in_copy UNREADABLE "a hook list named in a plugin's manifest is refused" "change('marketplace/plugins/himmel-ops/.claude-plugin/plugin.json', (doc) => { doc.hooks = './more.json'; })"
 only_problem_in_copy UNREADABLE "a hook list in the project's config.toml is refused" "fs.writeFileSync(at('.codex/config.toml'), '[[hooks.PermissionRequest]]')"
+only_problem_in_copy UNREADABLE "a quoted TOML table name is read" "fs.writeFileSync(at('.codex/config.toml'), '[[\"hooks\".PermissionRequest]]')"
+only_problem_in_copy none "a table name in a TOML string is text" "fs.writeFileSync(at('.codex/config.toml'), 'note = \"\"\"\\n[[hooks.PreToolUse]]\\n\"\"\"')"
+only_problem_in_copy UNREADABLE "a command entry needs a command" "add('project', 'PreToolUse', undefined)"
+only_problem_in_copy none "unselected plugins are ignored" "const f = at('scripts/codex/himmel-plugin-set.conf'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\\blean-skills\\b/g, '')); fs.rmSync(at(list('lean-skills')), {force:true})"
 
+only_problem_in_copy none "spaces between case patterns are accepted" "const f = at('.codex/codex-hook-adapter.sh'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('.sh|*:', '.sh | *:'))"
 for name in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
+  only_problem_in_copy NOT-ALONE "$name in a shell command is read" "add('project', 'PreToolUse', \"sh -c 'run-hook.sh --sandbox $name+block-read-secrets.sh'\")"
+  only_problem_in_copy NOT-ALONE "$name in a quoted argument is read" "add('project', 'PreToolUse', 'run-hook.sh --sandbox \"$name\"+block-read-secrets.sh')"
   only_problem_in_copy none "$name alone in an entry passes" "add('project', 'PreToolUse', 'run-hook.sh --sandbox $name')"
   only_problem_in_copy NOT-ALONE "$name before another check is refused" "add('project', 'PreToolUse', 'run-hook.sh --sandbox $name+block-read-secrets.sh')"
   only_problem_in_copy NOT-ALONE "$name after another check is refused" "add('himmel-ops', 'PreToolUse', 'run-hook.sh --sandbox block-read-secrets.sh+$name')"
