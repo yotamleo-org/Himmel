@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/himmel-doctor.sh::records.reverse()
 set -u
-# not-shown: a real fleet runtime ack, since a stub prints a clean answer and records the --manifest it was asked about; the error comes from a python3 shim (https://docs.python.org/3/using/cmdline.html#cmdoption-I)
+# not-shown: a real fleet runtime ack, since a stand-in at scripts/lib/fleet_runtime.py in a scratch copy of the tree prints a clean answer and records the --manifest it was asked about; the error comes from a python3 shim (https://docs.python.org/3/using/cmdline.html#cmdoption-I)
 
 w="$(mktemp -d "${TMPDIR:?}/ev-11162.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -17,12 +17,17 @@ printf '{}\n' > "$old"
 printf '{}\n' > "$new"
 printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","phase":"launched","began_ticks":900,"manifest":"%s"},"a2":{"attempt_id":"a2","phase":"launched","began_ticks":100,"manifest":"%s"}}}\n' "$old" "$new" > "$w/root/u/r/fleet-control.json"
 printf '{"managed":true,"unknown":[],"legacy_unknown":[],"launched":[]}' > "$w/answer.json"
-cat > "$w/ack" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" > "$ACK_ARGS_OUT"
-cat "$ACK_JSON"
+tree="$w/tree"
+if ! mkdir -p "$tree" || ! cp -R scripts "$tree/"; then echo "setup: no scratch copy of the tree"; exit 2; fi
+cat > "$tree/scripts/lib/fleet_runtime.py" <<'STUB'
+import os
+import sys
+
+with open(os.environ["ACK_ARGS_OUT"], "w") as out:
+    out.write(" ".join(sys.argv[1:]) + "\n")
+with open(os.environ["ACK_JSON"]) as answer:
+    sys.stdout.write(answer.read())
 STUB
-chmod 755 "$w/ack"
 real_py="$(command -v python3)" || { echo "setup: no python3"; exit 2; }
 cat > "$w/shim/python3" <<STUB
 #!/usr/bin/env bash
@@ -31,9 +36,9 @@ exec "$real_py" "\$@"
 STUB
 chmod 755 "$w/shim/python3"
 
-export HANDOVER_DIR="$w/root" "HIMMEL_DOCTOR_FLEET_ACK"="$w/ack"
+export HANDOVER_DIR="$w/root"
 export ACK_ARGS_OUT="$w/args" ACK_JSON="$w/answer.json"
-run() { bash "$doctor" --root "$PWD" --no-color --only C100 2>&1; }
+run() { bash "$tree/$doctor" --root "$tree" --no-color --only C100 2>&1; }
 plain() { sed "s|[^ ]*/ev-11162\.[^ /]*|.|g"; }
 bad=""
 
