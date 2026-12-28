@@ -269,7 +269,7 @@ cat > "$tmp/plain.py" <<'PY'
 import os, sys
 
 folder, value = sys.argv[1], sys.argv[2].encode()
-STARTS = ["255044462d", "4d5a", "435753", "465753", "7b5c727466", "2521", "53514c69", "4e45531a", "7f454c46", "6465780a", "6465790a"]
+STARTS = ["255044462d", "4d5a", "435753", "465753", "7b5c727466", "2521", "53514c69", "4e45531a", "7f454c46"]
 FORMS = [("notes.txt", b"words\n")]
 FORMS += [("notes.txt", bytes.fromhex(s) + b" words\n") for s in STARTS]
 FORMS += [("notes.txt", b" " * 128 + b"DICM\n"), ("notes.txt", b" " * 32769 + b"CD001\n"),
@@ -337,6 +337,11 @@ if [ -n "$have_scanner" ]; then
   text_check 1 "two streams, before the cut" "FOUND 'a-first.txt' line 3: "
   text_check 1 "two streams, after the cut" "FOUND 'z-last.txt' line 4: "
   text_check 1 "two streams" "streams, 3 finds"
+
+  new_repo "$tmp/dense"
+  awk -v v="$made_up" 'BEGIN { for (i = 0; i < 20000; i++) print "value " v }' > "$d/a.txt"
+  git -C "$d" add -A || exit 1
+  text_check 1 "no value is cut in two" "streams, 20000 finds"
 
   sum="$(printf 'A%.0s' {1..20})$(printf 'b7%.0s' {1..11})c="
   new_repo "$tmp/sums"

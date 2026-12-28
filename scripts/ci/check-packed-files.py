@@ -9,6 +9,8 @@ start like a program or document, or have a first line over FIRST_LINE_BYTES.
 
 With `--read-text <gitleaks>` it instead gives the text of every other tracked file to
 that scanner, as streams without file names, and prints file, line and rule of a find.
+The scanner cuts a stream at a blank line, or anywhere when none comes within 25,000 bytes,
+so the text goes in as pieces under that size, and the pieces of a long line overlap.
 Each stream ends with a made-up value, and only its find proves that all of it was read.
 A file with a NUL byte is no text: it is counted by its ending. Of a go.sum line that is
 exactly module, version and checksum, the checksum is left out.
@@ -49,6 +51,8 @@ MARKS_INSIDE = ((128, b"DICM"), (32769, b"CD001"))
 FIRST_LINE_BYTES = 25_000
 
 STREAM_BYTES = 8 * 1024 * 1024
+PIECE_BYTES = 10_000
+OVERLAP_BYTES = 4_000
 FOUND = 3
 GO_SUM_LINE = re.compile(rb"^(\S+ \S+) h1:[A-Za-z0-9+/]{43}=$", re.MULTILINE)
 END_MARK = b"1234567890:" + b"Ab1_-" * 7 + b"\n"
@@ -115,13 +119,27 @@ def refusal(name, data):
     return None
 
 
+def pieces(text):
+    """(line, piece) pairs of at most 2 * PIECE_BYTES, cut after a line end where there is one."""
+    at, line = 0, 1
+    while len(text) > at + 2 * PIECE_BYTES:
+        end = text.find(b"\n", at + PIECE_BYTES, at + 2 * PIECE_BYTES) + 1
+        after = end or at + 2 * PIECE_BYTES - OVERLAP_BYTES
+        yield line, text[at:end or at + 2 * PIECE_BYTES]
+        line += text.count(b"\n", at, after)
+        at = after
+    yield line, text[at:]
+
+
 def finds_in(scanner, files):
     """(path, line, rule) for each find in these (path, text) pairs, read as one stream."""
-    parts, starts, line = [b"\n\n"], [], 3
-    for _, text in files:
-        starts.append(line)
-        parts.append(text + b"\n\n")
-        line += text.count(b"\n") + 2
+    parts, starts, sources, line = [b"\n\n"], [], [], 3
+    for path, text in files:
+        for first, piece in pieces(text):
+            starts.append(line)
+            sources.append((path, first))
+            parts.append(piece + b"\n\n")
+            line += piece.count(b"\n") + 2
     run = subprocess.run([scanner, "stdin", "--config", ".gitleaks.toml", "--redact", "--no-banner", "--log-level", "error",
                           "--exit-code", str(FOUND), "--report-format", "json", "--report-path", "-"],
                          input=b"".join(parts) + END_MARK, capture_output=True, check=False)
@@ -130,8 +148,13 @@ def finds_in(scanner, files):
     finds = [(find["StartLine"], find["RuleID"]) for find in json.loads(run.stdout)]
     if not any(at == line for at, _ in finds):
         raise ValueError("the scanner did not read a stream to its end")
-    places = [(bisect.bisect(starts, at) - 1, at, rule) for at, rule in finds if at < line]
-    return [(files[i][0], at - starts[i] + 1, rule) for i, at, rule in places]
+    places = set()
+    for at, rule in finds:
+        if at < line:
+            i = bisect.bisect(starts, at) - 1
+            path, first = sources[i]
+            places.add((path, first + at - starts[i], rule))
+    return sorted(places)
 
 
 def read_text(scanner, entries):
