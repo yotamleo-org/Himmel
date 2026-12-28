@@ -858,7 +858,8 @@ _bwimc_flat_mask() {
     done
     _BWIMC_AF="$o"
 }
-_BWIMC_ARMVERB_RE='^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git|cpio|bsdcpio|unzip)(\.exe)?$'
+_BWIMC_ARMVERB_RE='^([^[:space:]]*/)?(sed|eval|bash|sh|zsh|dash|ksh|install|rsync|dd|cp|mv|rm|touch|truncate|tar|gtar|bsdtar|ln|git)(\.exe)?$'
+_BWIMC_ARMVERB_RE="$_BWIMC_ARMVERB_RE|^([^[:space:]]*/)?(cpio|bsdcpio|unzip)\$"
 _bwimc_sp_word() {
     _BWIMC_SPT="${_BWIMC_SPT#"${_BWIMC_SPT%%[![:space:]]*}"}"
     _BWIMC_SPW="${_BWIMC_SPT%%[[:space:]]*}"
@@ -5591,9 +5592,9 @@ while IFS= read -r _bwimc_clause; do
         _bwimc_clause_lc="${_bwimc_clause_lc:$((${#_BWIMC_SP0} - ${#_BWIMC_SP}))}"
         _bwimc_clause_sp=$(_bwimc_space_before_redirects "$_BWIMC_SP")
     fi
-    _bwimc_here_re="^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?([[:space:]]+-[abd-z]+)*[[:space:]]*<<<[[:space:]]*['\"]((tar|cpio|unzip)[A-Za-z0-9_./=:%+@, -]*)['\"][[:space:]]*$"
+    _bwimc_here_re="^[[:space:]]*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)([[:space:]]+-[abd-z]+)*[[:space:]]*<<<[[:space:]]*['\"]((tar|cpio|unzip)[A-Za-z0-9_./=:%+@, -]*)['\"][[:space:]]*$"
     if [[ "$_bwimc_clause_sp" =~ $_bwimc_here_re ]]; then
-        _bwimc_clause_sp=${BASH_REMATCH[5]}
+        _bwimc_clause_sp=${BASH_REMATCH[4]}
         _tolower_ascii "$_bwimc_clause_sp"; _bwimc_clause_lc="$_TOLOWER_OUT"
     fi
 
