@@ -396,7 +396,7 @@ record never taints them.
 | `guard:block-worker-write-fence.sh` | has | has | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-worker-write-fence.sh to the run_command chain |
 | `guard:block-write-into-main-checkout.sh` | has | has | has |
 | `guard:check-cr-marker-on-pr-create.sh` | has | has | has |
-| `guard:check-write-hold.sh` | has | structural: this guard reads a file path, and neither a shell command nor an apply_patch call carries one | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add check-write-hold.sh to the run_command chain |
+| `guard:check-write-hold.sh` | has | gap-ticketed: .codex/hooks.json: add check-write-hold.sh to the apply_patch chain, reading the targets from the patch headers | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add check-write-hold.sh to the run_command chain |
 | `guard:guard-agent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm does not refuse a blocked model or a tier override: add that check once every Antigravity model has a tier (the open Antigravity model-tier ticket) |
 | `guard:guard-bus-store.sh` | has | has | has |
 | `guard:guard-chief-ctl-role.sh` | has | has | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-chief-ctl-role.sh to the run_command chain |
@@ -437,9 +437,7 @@ record never taints them.
 Reading the gaps:
 
 - **Codex.** Most `gap-ticketed` Codex cells name the chain in `.codex/hooks.json`
-  to add the guard to; each is one edit. Of the 19 that do, 15 are Bash-chain
-  guards; Claude Code carries all 19 and Antigravity nine (for example
-  `guard-merge-compound` and `block-unresolved-cr-merge`). The exceptions are the salus egress floor, which
+  to add the guard to. The exceptions are the salus egress floor, which
   the Codex lane's salus work owns, and the capability rows (role profile,
   Minerva), which need launcher or skill work rather than a hook edit.
 - **Codex role profiles in T3.** The `codex_<profile>` instances carry a role or add-on skill set through a

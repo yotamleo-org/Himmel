@@ -312,8 +312,13 @@ refuses() {
         *"+$1+"*) ok "11096 $1 is wired";;
         *) bad "11096 $1 is wired ($SECOND_CHAIN)";;
     esac
-    out="$(run_fix "$1" "$2")"
-    denied_by "11096 $1 refuses through the adapter" "$out" ''
+    own_verdict "11096 $1 refuses through the adapter" "$(run_fix "$1" "$2")"
+}
+own_verdict() {
+    case "$2" in
+        *'no verdict'*) bad "$1 (it crashed: $2)";;
+        *) denied_by "$1" "$2" '';;
+    esac
 }
 cp "$REPO/scripts/chokepoints.json" "$FIX/scripts/"
 refuses guard-merge-compound.sh 'git status; bash scripts/handover/merge-on-green.sh 1 --go /x/go.md'
@@ -333,7 +338,7 @@ refuses block-graphify-egress.sh "graphify update $TMP/salusvault/note.md --back
 out="$(run_fix "$SECOND_CHAIN" 'git status')"; rc=$?
 allowed "11096 control: the second chain allows an ordinary command" "$out" "$rc"
 out="$(run_fix "$SECOND_CHAIN" 'bash scripts/check-ci.sh | tail')"
-denied_by "11096 the second chain as wired refuses" "$out" ''
+own_verdict "11096 the second chain as wired refuses" "$out"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$LANGPROJ/scripts/hooks/crash-probe.sh"
 out="$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PROJECT_DIR="$LANGPROJ" bash "$ADAPTER" crash-probe.sh 2>/dev/null)"
 denied_by "11096 a check that crashes refuses the call" "$out" 'no verdict'
