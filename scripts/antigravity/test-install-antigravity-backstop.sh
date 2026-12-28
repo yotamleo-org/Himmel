@@ -206,13 +206,36 @@ if [ "$rc_s" -eq 0 ] && ! grep -q '/gone/' "$VP/$PROF_HEX/config/hooks.json" \
 else
     bad "a plain run left a stale profile home (rc=$rc_s out=$out_s)"
 fi
-if [ "$(grep -c "STILL WIRED" <<<"$out_s")" -eq 1 ] && grep -qF "STILL WIRED : $VP/prof222/config/hooks.json" <<<"$out_s" \
-    && [ ! -e "$V/home/.gemini/config/hooks.json" ] && [ "$(cat "$VP/prof222/config/hooks.json")" = "$stale" ]; then
-    ok "with no ~/.gemini entry a plain run names a provider home still wired and leaves it alone"
-else
-    bad "a plain run hid or changed a provider entry (out=$out_s)"
-fi
 cp "$VP/$BARE_HEX/config/hooks.json" "$V/bare.saved"
+own='{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]},'"${stale#\{}"
+printf '%s\n' "$own" > "$VP/prof222/config/hooks.json"
+out_k="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_k=$?
+if [ "$rc_k" -eq 0 ] && ! grep -q '/gone/' "$VP/prof222/config/hooks.json" \
+    && jq -e '.["custom-user-hook"].Stop[0].command == "true" and .["himmel-antigravity-backstop"].PreToolUse[0].matcher == "*"' "$VP/prof222/config/hooks.json" >/dev/null 2>&1 \
+    && [ ! -e "$V/home/.gemini/config/hooks.json" ] && [ "$(cat "$VP/$BARE_HEX/config/hooks.json")" = "$(cat "$V/bare.saved")" ]; then
+    ok "with no ~/.gemini entry a plain run refreshes the hook a provider home already has, and writes no other"
+else
+    bad "a plain run left a provider entry stale or wrote more (rc=$rc_k out=$out_k)"
+fi
+cp "$VP/prof222/config/hooks.json" "$V/kept.saved"
+out_k2="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_k2=$?
+if [ "$rc_k2" -eq 0 ] && cmp -s "$VP/prof222/config/hooks.json" "$V/kept.saved" \
+    && grep -qF "UNCHANGED   : $VP/prof222/config/hooks.json" <<<"$out_k2"; then
+    ok "a second plain run leaves that file as the first one wrote it"
+else
+    bad "a second plain run changed or passed over the provider entry (rc=$rc_k2 out=$out_k2)"
+fi
+mkdir -p "$VP/broken333/config"
+printf 'not json\n' > "$VP/broken333/config/hooks.json"
+out_b="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_b=$?
+if [ "$rc_b" -ne 0 ] && grep -qF "cannot read $VP/broken333/config/hooks.json" <<<"$out_b" \
+    && [ "$(cat "$VP/broken333/config/hooks.json")" = "not json" ]; then
+    ok "a provider hooks file that cannot be read is named and left as it is"
+else
+    bad "an unreadable provider hooks file was passed over or written (rc=$rc_b out=$out_b)"
+fi
+rm -rf "$VP/broken333"
+printf '%s\n' "$own" > "$VP/prof222/config/hooks.json"
 printf '%s\n' "$stale" > "$V/home/.gemini/config/hooks.json"
 out_g="$(HOME="$V/home" T3CODE_HOME="$V/t3" bash "$INSTALLER" 2>&1)"; rc_g=$?
 if [ "$rc_g" -eq 0 ] && ! grep -q '/gone/' "$V/home/.gemini/config/hooks.json" "$VP/prof222/config/hooks.json" \

@@ -1232,6 +1232,18 @@ if grep -q 'antigravity-hook-adapter' "$AGY_PROF/hooks.json" && [ ! -e "$AGY_HOM
 else
     assert_fail "34b2: a stale Himmel profile home was not refreshed, or ~/.gemini was written"
 fi
+AGY_H1="$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json"
+printf '{"my-own-hook":{},"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command"}]}}\n' > "$AGY_H1"
+agy_run apply >/dev/null
+agy_first="$(cat "$AGY_H1")"
+agy_run apply >/dev/null
+if grep -q 'antigravity-hook-adapter' "$AGY_H1" && grep -q 'my-own-hook' "$AGY_H1" \
+    && [ "$(cat "$AGY_H1")" = "$agy_first" ] && [ ! -e "$AGY_HOME/.gemini" ]; then
+    assert_pass "34b3: two updates refresh a hook that is only in an account folder, and leave ~/.gemini alone"
+else
+    assert_fail "34b3: a hook only in an account folder was left stale, or more was written"
+fi
+rm -f "$AGY_H1"
 : > "$AGY_CONF/agy-global-backstop"
 agy_chk="$(agy_run check)"
 assert_contains "34c: opted in, check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"

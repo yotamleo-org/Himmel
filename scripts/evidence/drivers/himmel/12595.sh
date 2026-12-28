@@ -61,6 +61,14 @@ step "the user's own hook in the bare home" kept "$(if user_kept "$bare/config/h
 step "non-profile provider home after --disable-global" vanilla "$(yn has_key "$extra/config/hooks.json")"
 step "profile home after --disable-global" wired "$(yn has_key "$prof/config/hooks.json")"
 
+echo "a computer whose only hook is in an extra account folder, updated twice"
+printf '%s\n' '{"custom-user-hook":{"Stop":[{"type":"command","command":"true","timeout":5}]},"himmel-antigravity-backstop":{}}' >"$extra/config/hooks.json"
+bash "$inst" >"$w/folder1.out" 2>&1 || fail "the first update run exited non-zero: $(cat "$w/folder1.out")"
+bash "$inst" >"$w/folder2.out" 2>&1 || fail "the second update run exited non-zero: $(cat "$w/folder2.out")"
+step "the account folder's hook is refreshed" refreshed "$(if jq -e '.["himmel-antigravity-backstop"].PreToolUse' "$extra/config/hooks.json" >/dev/null 2>&1; then echo refreshed; else echo stale; fi)"
+step "the user's own hook in that folder" kept "$(if user_kept "$extra/config/hooks.json"; then echo kept; else echo lost; fi)"
+step "the .gemini home stays without the hook" vanilla "$(yn has_key "$HOME/.gemini/config/hooks.json")"
+
 echo "a computer that already has the .gemini entry"
 mkdir -p "$HOME/.gemini/config"
 printf '{"himmel-antigravity-backstop":{}}\n' >"$HOME/.gemini/config/hooks.json"
