@@ -104,6 +104,9 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
+    local mp_dir="" rel fv
+    mp_dir=$(jq -r --arg m "$mp_name" '.[$m].source | select(.source == "directory") | .path // empty' \
+        "$(dirname "$installed_json")/known_marketplaces.json" 2>/dev/null | tr -d '\r' || true)
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
     local entry_q='(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0])'
     while IFS= read -r name; do
@@ -126,6 +129,18 @@ report_plugin_gap() {
                 if [ -z "$sv" ] && [ "$bad_src" = 0 ]; then
                     sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
                 fi
+                rel=""
+                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | if type == "object" then .source else . end | strings][0] // empty' \
+                    "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                case "$rel" in
+                    "") [ -z "$mp_dir" ] || bad_src=1 ;;
+                    ./*)
+                        fv=$(jq -r '.version | strings' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version | strings][0] // empty' \
+                            "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || bad_src=1
+                        iv="$fv" ;;
+                esac
                 if [ "$bad_src" = 1 ]; then
                     unknown_ver="$unknown_ver $name"
                 elif [ -z "$sv" ]; then
@@ -150,8 +165,8 @@ $declared
 EOF
 
     if [ -z "$missing" ] && [ -z "$shadowed" ]; then
-        echo "    all $total @$mp_name plugins installed from @$mp_name."
-        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed"
+        echo "    all $total @$mp_name plugins installed from @$mp_name. Versions not compared here (--versions does)."
+        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed, versions not compared"
         if [ -n "$unknown_ver" ]; then
             _ver_row plugins "$ok/$total installed" "$total declared" unknown "could not read version for:$unknown_ver${drifted:+; version drift:$drifted}"
         elif [ -n "$drifted" ]; then
@@ -4569,6 +4584,7 @@ step toolchain report_toolchain apply
 step tools sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
+[ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 step drift report_drift apply
