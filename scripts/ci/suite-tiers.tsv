@@ -566,6 +566,7 @@ scripts/handover/test-librarian.sh	local	behaviour suite, new
 scripts/handover/test-merge-fork-pr.sh	pr	trust-path
 scripts/handover/test-merge-forward-check.sh	pr	trust-path
 scripts/handover/test-merge-on-green-b.sh	pr	guard
+scripts/handover/test-merge-on-green-c.sh	pr	guard
 scripts/handover/test-merge-on-green-jira-end-state.sh	pr	guard
 scripts/handover/test-merge-on-green-static-recheck.sh	pr	guard
 scripts/handover/test-merge-on-green.sh	pr	guard
