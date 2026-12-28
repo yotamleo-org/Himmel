@@ -60,7 +60,7 @@ CHEAP = {"plan", "ci-quick", "secret-scan", "bwk-awk-mktemp-gate", "unchecked-mk
          "doc-invariants", "lint", "honesty-broken-run", "plugin-version-bump", "bun-suites-result", "ci-gate"}
 HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "hook-lib-suites",
          "observability-and-himmelctl-suites", "bun-suites",
-         "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
+         "node-suites", "other-js-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 EXEMPT = {"guard-corpus-full"}
 PR_ONLY = {"plan", "honesty-broken-run", "plugin-version-bump"}  # their base condition already names pull_request
 fails = 0
@@ -354,13 +354,13 @@ else:
     ok("G12 no job skipped on a pull_request event reports a name the PR 3792 cheap or go run wrote")
 
 bad16 = [j for j in jobs if j.startswith("fail-fast-")]
-for j in ("shell-unit-shard", "bun-suites", "node-suites"):
+for j in ("shell-unit-shard", "bun-suites", "node-suites", "other-js-suites"):
     if jobs.get(j, {}).get("failfast") != "false":
         bad16.append(j + " must let sibling workers finish")
 if bad16:
     bad("G16 " + "; ".join(bad16))
 else:
-    ok("G16 no cancellation twins and all three matrices finish every worker")
+    ok("G16 no cancellation twins and all matrices finish every worker")
 
 bad17 = []
 for i, ln in enumerate(lines, 1):
