@@ -133,7 +133,6 @@ co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"
 plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.UTF-8 "$@"; }
 system_bin=/usr/local/bin
-sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot set up the folder of the programs"
 enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" sudo -n -H -u "$user")
 as_test() {
     "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
@@ -290,6 +289,7 @@ fi
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
 sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
+sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot put the programs on the system path"
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
