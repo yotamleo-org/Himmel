@@ -141,7 +141,7 @@
         }
       ],
       "synced": {
-        "commit": "25b930b619c5df43a51e2a6daebede5a54d76e2b",
+        "commit": "71193933355e46eacd51dbb5968bbfb8ac4069d9",
         "blobs": [
           {
             "path": "scripts/handover/chief-kit/succession-tracker.sh",
@@ -159,7 +159,8 @@
             "path": "scripts/lib/succession-bullet.sh",
             "blob": "874173b87bb371c68b015f901518a4df6f891f2c"
           }
-        ]
+        ],
+        "note": "re-matched to the code at 71193933355e"
       },
       "replay": [
         {
