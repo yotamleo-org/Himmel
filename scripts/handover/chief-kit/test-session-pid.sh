@@ -25,6 +25,7 @@ chmod +x "$tmp/bin/ps"
 printf '{"sessionId":"%s","procStart":"Mon Dec 16 10:00:00 2026"}\n' "$SID" > "$tmp/sessions/4242.json"
 printf '{"sessionId":"%s","procStart":"Mon Dec 16 09:00:00 2026"}\n' "$SID" > "$tmp/sessions/4243.json"
 printf '{"sessionId":"%s","procStart":"Mon Dec  7 10:00:00 2026"}\n' "$SID" > "$tmp/sessions/4245.json"
+printf '{"sessionId":"%s","procStart":"Mon Dec 16 10:00:00 2026"}\n' "$SID" > "$tmp/sessions/4244.json"
 printf '4242 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0 0\n' > "$tmp/proc/4242/stat"
 printf '{"sessionId":"%s","procStart":"777"}\n' "$SID" > "$tmp/sessions/s4242.json"
 

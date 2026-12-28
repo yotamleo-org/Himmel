@@ -7,6 +7,7 @@ No PID, elapsed-time, role or caller-supplied held flag proves an outcome.
 import argparse
 import atexit
 from contextlib import contextmanager
+import ctypes
 import fcntl
 import json
 import os
@@ -116,7 +117,7 @@ def _sysctl(name):
     """One sysctl value. OSError when it cannot be had, so a failed lookup reads as unknown, never as another boot."""
     try:
         out = subprocess.run(['sysctl', '-n', name], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
-    except subprocess.SubprocessError as error:
+    except (OSError, subprocess.SubprocessError) as error:
         raise OSError('sysctl %s unavailable: %s' % (name, error))
     if not out:
         raise OSError('sysctl %s answered nothing' % name)
@@ -155,11 +156,29 @@ def ancestors():
     return result
 
 
+def _darwin_argv(pid):
+    """The argv of a pid as a Mac's kernel holds it: after the argument count and the program path, padded to eight bytes."""
+    ctl_kern, kern_procargs2, none = 1, 49, ctypes.c_size_t(0)
+    libc = ctypes.CDLL(None, use_errno=True)
+    mib, size = (ctypes.c_int * 3)(ctl_kern, kern_procargs2, pid), ctypes.c_size_t(0)
+    failed = libc.sysctl(mib, 3, None, ctypes.byref(size), None, none)
+    buf = ctypes.create_string_buffer(size.value)
+    if failed or libc.sysctl(mib, 3, buf, ctypes.byref(size), None, none):
+        raise OSError(ctypes.get_errno(), 'sysctl cannot read the arguments of pid %s' % pid)
+    data = buf.raw[:size.value]
+    count = int.from_bytes(data[:4], sys.byteorder)
+    start = 4 + (data.index(b'\0', 4) - 3 + 7) // 8 * 8
+    return data[start:].split(b'\0')[:count]
+
+
 def parent_argv():
-    """The parent's argv. Without /proc ps joins it by spaces, so a path holding a space reads wrong and is refused."""
-    if has_procfs():
-        return Path('/proc', str(os.getppid()), 'cmdline').read_bytes().split(b'\0')
-    return os.fsencode(_ps(os.getppid(), 'args')).split()
+    """The parent's argv, one entry per argument. ps joins them by spaces, so it is never used here."""
+    if sys.platform == 'darwin':
+        return _darwin_argv(os.getppid())
+    return Path('/proc', str(os.getppid()), 'cmdline').read_bytes().split(b'\0')
+
+
+CLAUDE_PROGRAM = re.compile(r'(?:claude|[^ ]*/claude|/(?:(?! -).)*/claude)(?= |$)')
 
 
 def named_claude_pids(name, deadline):
@@ -178,10 +197,10 @@ def named_claude_pids(name, deadline):
         return None
     found = []
     for line in out.stdout.splitlines():
-        parts = line.split()
-        if len(parts) < 4 or not parts[0].isdigit() or parts[1][0] in ('Z', 'X') or parts[2].rsplit('/', 1)[-1] != 'claude':
+        parts = line.split(None, 2)
+        if len(parts) < 3 or not parts[0].isdigit() or parts[1][0] in ('Z', 'X') or not CLAUDE_PROGRAM.match(parts[2]):
             continue
-        argv = parts[2:]
+        argv = parts[2].split()
         if any(a == '-n' and i + 1 < len(argv) and argv[i + 1] == name for i, a in enumerate(argv)):
             found.append(int(parts[0]))
     return found

@@ -8,7 +8,7 @@ detach_drain() {
     if command -v setsid >/dev/null 2>&1; then
         setsid -f bash -c "$child" "$1" < /dev/null >> "$2" 2>&1
     elif command -v perl >/dev/null 2>&1; then
-        perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); exec @ARGV or exit 127' bash -c "$child" "$1" < /dev/null >> "$2" 2>&1
+        perl -MPOSIX -e 'my $p = fork; exit 127 unless defined $p; exit 0 if $p; POSIX::setsid(); exec @ARGV or exit 127' bash -c "$child" "$1" < /dev/null >> "$2" 2>&1
     else
         return 1
     fi

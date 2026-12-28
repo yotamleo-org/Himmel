@@ -2,6 +2,7 @@
 """Offline integration checks for the public fleet writer and launch gates."""
 import ast
 import collections
+import ctypes
 import importlib.util
 import json
 import os
@@ -3498,17 +3499,50 @@ class PortableProcessQueries(unittest.TestCase):
 
     def test_a_lookup_that_fails_while_the_pid_lives_is_unknown_never_dead(self):
         owner = self.lib.identity(self.child.pid)
-        with mock.patch.object(self.lib.subprocess, 'run', side_effect=OSError('no ps')):
+        real_run = subprocess.run
+
+        def run(cmd, *args, **kwargs):
+            if cmd[0] == 'ps':
+                raise OSError('no ps')
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(self.lib.subprocess, 'run', run):
             self.assertEqual(self.lib.process_state(owner), 'unknown')
+
+    def test_a_mac_parent_argv_is_the_kernels_list_so_a_space_makes_no_second_argument(self):
+        program = b'/bin/bash'
+        blob = (3).to_bytes(4, sys.byteorder) + program + b'\0' * (16 - len(program)) + b'\0x /lib/usage-preflight.sh\0a b\0HOME=/h\0'
+
+        def sysctl(mib, levels, old, size, new, new_size):
+            if old is None:
+                size._obj.value = len(blob)
+            else:
+                ctypes.memmove(old, blob, len(blob))
+            return 0
+
+        with mock.patch.object(self.lib.sys, 'platform', 'darwin'), \
+                mock.patch.object(self.lib.ctypes, 'CDLL', return_value=mock.Mock(sysctl=sysctl)):
+            self.assertEqual(self.lib.parent_argv(), [b'', b'x /lib/usage-preflight.sh', b'a b'])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'asks a Mac kernel')
+    def test_a_mac_kernel_answers_with_the_arguments_as_they_were_given(self):
+        for argv in (['', '30'], ['a b /c d', '30'], ['abcdefghi', '30']):
+            child = subprocess.Popen(argv, executable='/bin/sleep')
+            try:
+                self.assertEqual(self.lib._darwin_argv(child.pid), [a.encode() for a in argv])
+            finally:
+                child.kill()
+                child.wait()
 
     def test_ancestors_walk_up_through_ps(self):
         self.assertIn(os.getppid(), self.lib.ancestors())
 
     def test_without_proc_a_named_claude_session_is_judged_from_the_command_line_only(self):
-        table = ' 4242 S /opt/bin/claude -n alpha --x\n 4243 Z claude -n alpha\n 4244 S node claude -n alpha\n'
+        table = (' 4242 S /opt/bin/claude -n alpha --x\n 4243 Z claude -n alpha\n 4244 S node claude -n alpha\n'
+                 ' 4245 S /Users/x/My Tools/claude -n alpha\n 4246 S /bin/zsh -c /opt/bin/claude -n alpha\n')
         done = subprocess.CompletedProcess([], 0, table, '')
         with mock.patch.object(self.lib.subprocess, 'run', return_value=done):
-            self.assertEqual(self.lib.named_claude_pids('alpha', time.monotonic() + 5), [4242])
+            self.assertEqual(self.lib.named_claude_pids('alpha', time.monotonic() + 5), [4242, 4245])
             self.assertEqual(self.lib.named_claude_pids('beta', time.monotonic() + 5), [])
             self.assertTrue(self.lib.named_session_alive('alpha', '/doc', time.monotonic() + 5))
             self.assertFalse(self.lib.named_session_alive('beta', '/doc', time.monotonic() + 5))
@@ -3522,7 +3556,7 @@ class PortableProcessQueries(unittest.TestCase):
 
     def test_a_boot_lookup_that_fails_once_never_reads_a_live_pid_as_dead(self):
         real_run = subprocess.run
-        lookups = []
+        lookups, failure = [], []
 
         def run(cmd, *args, **kwargs):
             if cmd[0] != 'sysctl':
@@ -3530,15 +3564,17 @@ class PortableProcessQueries(unittest.TestCase):
             if cmd[-1] == 'kern.boottime':
                 return subprocess.CompletedProcess(cmd, 0, '{ sec = 1700000000, usec = 0 }\n', '')
             lookups.append(cmd)
-            if len(lookups) == 2:
-                raise subprocess.TimeoutExpired(cmd, 10)
+            if len(lookups) == 2 and failure:
+                raise failure[0]
             return subprocess.CompletedProcess(cmd, 0, '00000000-0000-4000-8000-000000000002\n', '')
 
         with mock.patch.object(self.lib, 'boot_id', self.real_boot_id), mock.patch.object(self.lib.subprocess, 'run', run):
             owner = self.lib.identity(self.child.pid)
-            del lookups[:]
-            self.assertEqual(self.lib.process_state(owner), 'unknown')
-            self.assertEqual(len(lookups), 2)
+            for error in (subprocess.TimeoutExpired('sysctl', 10), FileNotFoundError('sysctl')):
+                del lookups[:]
+                failure[:] = [error]
+                self.assertEqual(self.lib.process_state(owner), 'unknown', repr(error))
+                self.assertEqual(len(lookups), 2)
 
     def test_without_proc_a_session_scan_with_no_time_left_starts_no_ps(self):
         with mock.patch.object(self.lib.subprocess, 'run') as run:
