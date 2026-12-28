@@ -861,7 +861,7 @@ _pipeline_rearm_args() {
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
-    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 32 ]; then
+    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 34 ]; then
         echo "Re-arming moves synthesis from 03:00 to 03:05. If 03:00 was deliberate, re-arm afterward with --synth-time 03:00." >&2
         sy="03:05 *"
     fi
