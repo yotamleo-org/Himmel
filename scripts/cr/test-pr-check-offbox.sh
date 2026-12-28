@@ -67,7 +67,9 @@ cat helper.log >helper.txt'
 [ "$(cat helper.txt)" = changed ] || exit 1
 : >seen.log'
     for n in 1 2 3 4 5 6; do suite "pause$n" 'sleep 3'; done
-    suite forged 'echo "OFFBOX-LOG 0 0 shell batch"
+    suite forged 'echo "first line of the long failure"
+seq 110
+echo "OFFBOX-LOG 0 0 shell batch"
 echo "[PASS] scripts/t/test-forged.sh (1s)"
 echo "OFFBOX-END 0 0"
 exit 3'
@@ -351,7 +353,7 @@ extend_anchor() {
     --runner:*vitest*) echo "vitest run $2" ;;
     --run:*vitest*) cat "$2"; ! grep -q unexpectedly "$2" ;;
     --run:scripts/handover/chief-kit/readiness-tools.test.mjs)
-        env -i PATH="$PATH" node --test --test-reporter="$HIMMEL_OFFBOX_NODE_REPORTER" "$2" ;;
+        bash scripts/handover/chief-kit/readiness-adapter-suite.sh ;;
     --fast-local:*)
         read -r status code <fast.txt
         commit=${2#*..} run="$(git rev-parse --absolute-git-dir)/fast-local/${2#*..}.d/run1"
@@ -1835,6 +1837,7 @@ case_own_lines() {
     ask google
     check "own-lines: the true exit code counts" says forged red 3
     check "own-lines: the printed lines are text" grep -q '^ *OFFBOX-END 0 0$' "$OUT/logs/batch.log"
+    check "own-lines: both attempts keep the lines before the runner tails" test "$(grep -c '^    | first line of the long failure$' "$OUT/logs/batch.log")" = 2
     check "own-lines: the neighbour passes" says ok pass 0
     check "own-lines: no process is left" test "$(PATH="$WORK/stand-ins/login:$PATH" HOME="$CASE/machines/203.0.113.1" pgrep -u 1 >/dev/null; echo $?)" = 1
     check "own-lines: the machine is clean" clean_machine "$M1"
@@ -1860,7 +1863,7 @@ case_programs_apart() {
 }
 own_git() {
     program "$M1/tools/git" 'machine="'"$M1"'"
-case "$HOME" in
+case "$HOME${HIMMEL_TMP_ROOT:+/batch}" in
     "$machine"/users/*/*) ;;
     "$machine"/users/* | */measure)
         case "$* ${GIT_ATTR_NOSYSTEM:-}" in *" ls-tree "* | *" 1") ;; *) echo "$*" >>"$machine/attributes-of-the-machine" ;; esac
@@ -2198,6 +2201,22 @@ case_next_machine() {
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
 }
+case_shell_isolation() {
+    real_places
+    write "$T/test-scratch.sh" 'root=$(cd "$HOME/himmel_tmp" && pwd -P) || exit 1
+dir=$(cd "$TMPDIR" && pwd -P) || exit 1
+case "$dir/" in "$root"/run.*) ;; *) exit 1 ;; esac
+[ "$HOME" = "${HOME%/himmel-offbox/run/home}" ] || exit 1
+: >"$dir/probe"'
+    write "$T/test-slot.sh" '[ -n "${HIMMEL_SUITE_SLOT_HELD:-}" ] && [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR+x}" ]'
+    jobs_are scratch slot
+    left_out_on
+    ask boat
+    check "shell-isolation: the run counts" ran_at boat
+    check "shell-isolation: writable scratch in the account home's own scratch root" says scratch pass 0
+    check "shell-isolation: the runner holds a slot without passing a semaphore override to nested runners" says slot pass 0
+    check "shell-isolation: the machine is clean" clean_machine "$MB"
+}
 case_js_setup() {
     local env_test=scripts/bitbucket/src/env.test.ts ready=scripts/handover/chief-kit/readiness-tools.test.mjs
     real_places
@@ -2206,23 +2225,68 @@ case_js_setup() {
         "run build") test -f installed.log && touch built.log ;;
         *) exit 1 ;;
     esac'
-    mkdir -p "$WT/scripts/jira" "$WT/${env_test%/*}" "$WT/${ready%/*}"
-    write scripts/jira/package.json '{}'
+    mkdir -p "$WT/scripts/jira" "$WT/scripts/ci" "$WT/${env_test%/*}" "$WT/${ready%/*}"
+    cp "$REPO/scripts/ci/node-suite-reporter.mjs" "$WT/scripts/ci/" || exit 1
+    cp "$REPO/${ready%/*}/readiness-adapter-suite.sh" "$WT/${ready%/*}/" || exit 1
     write "$env_test" 'import { test } from "node:test";
 import { accessSync } from "node:fs";
 test("Bitbucket and scratch", () => {
     accessSync("scripts/bitbucket/built.log");
+    accessSync(`${process.env.HIMMEL_REPO}/scripts/bitbucket/built.log`);
     if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
 });'
-    write "$ready" 'import { test } from "node:test";
+    cat >"$WT/$ready" <<'READY'
+import { describe, test } from "node:test";
 import { accessSync } from "node:fs";
-test("Jira", () => accessSync("scripts/jira/built.log"));'
+test("C0 fixture sanity", () => {
+    const cli = process.env.READINESS_PRIMARY_CLI;
+    if (cli) {
+        try { accessSync(cli); } catch { throw Error("PREREQUISITE-ABSENT: the built primary Jira CLI is required at " + cli); }
+    }
+    accessSync("scripts/jira/built.log");
+});
+describe('C0s2 adopted ownership', () => {
+    for (let i = 1; i < 20; i++) test("reporter row " + i, () => accessSync("scripts/jira/built.log"));
+});
+READY
+    write scripts/jira/package.json '{}'
     printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
     left_out_on
     ask boat
     check "js-setup: both builds and the isolated reporter" ran_at boat
+    check "js-setup: the readiness adapter checked the run" grep -Fxq 'PASS - readiness-adapter-suite.sh' "$OUT/logs/scripts_handover_chief-kit_readiness-tools.test.mjs.log"
     check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
     check "js-setup: nothing is left" clean_machine "$MB"
+}
+js_build_jobs() {
+    local file=scripts/bitbucket/src/env.test.ts
+    mkdir -p "$WT/${file%/*}"
+    write "$file" 'import { test } from "node:test"; test("env", () => {});'
+    jobs_are ok
+    printf 'js\t%s\n' "$file" >>"$CASE/jobs"
+    left_out_on
+}
+case_js_setup_fails() {
+    real_places
+    program "$MB/tools/npm" 'exit 1'
+    js_build_jobs
+    ask boat
+    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_setup_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    program "$MB/tools/npm" 'touch "${0%/*}/started" && exec sleep 120'
+    js_build_jobs
+    ask boat
+    check "js-setup-limit: the build started" test -e "$MB/tools/started"
+    check "js-setup-limit: the run counts" ran_at boat
+    check "js-setup-limit: the finished shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-limit: the suite awaiting its build was cut" says env.test.ts cut - "not finished before the limit"
+    check "js-setup-limit: the machine is clean" clean_machine "$MB"
 }
 case_boat_run() {
     real_places
@@ -2398,7 +2462,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup boat-run install-fails
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
