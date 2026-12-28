@@ -82,14 +82,14 @@ fi
 
 stuck_folder() {
   own_leftovers
-  mkdir -p "$X/bin"
-  cat > "$X/bin/rmdir" <<EOF
+  mkdir -p "$X/stuck-bin"
+  cat > "$X/stuck-bin/rmdir" <<EOF
 #!/bin/sh
 case "\$*" in *himmel_tmp*) exit 1 ;; esac
 exec $(command -v rmdir) "\$@"
 EOF
-  chmod +x "$X/bin/rmdir"
-  STUB_BIN="$X/bin"
+  chmod +x "$X/stuck-bin/rmdir"
+  STUB_BIN="$X/stuck-bin"
 }
 new_case
 if install_and_uninstall stuck_folder; then
