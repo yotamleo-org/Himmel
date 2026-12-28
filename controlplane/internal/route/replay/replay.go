@@ -48,14 +48,13 @@ func Run(cfg Config) (*Report, error) {
 	if cfg.RepoRoot == "" {
 		return nil, errors.New("replay: a repo root holding the pinned programs is required")
 	}
-	engine := "engine=injected"
-	if cfg.Admitter == nil && cfg.Go == nil {
-		engine = "engine=reference (the Go route engine is not linked)"
-	}
+	admission, goOnly := "injected", "injected"
 	if cfg.Admitter == nil {
+		admission = "reference"
 		cfg.Admitter = ReferenceAdmitter{}
 	}
 	if cfg.Go == nil {
+		goOnly = "reference"
 		cfg.Go = ReferenceGo{}
 	}
 	dirs := []string{cfg.FixturesDir, cfg.CorpusDir}
@@ -162,7 +161,7 @@ func Run(cfg Config) (*Report, error) {
 		}
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "route-replay: parity=%d goonly=%d %s\n", len(fx.Parity), len(fx.GoOnly), engine)
+	fmt.Fprintf(&sb, "route-replay: parity=%d goonly=%d admission-engine=%s goonly-engine=%s\n", len(fx.Parity), len(fx.GoOnly), admission, goOnly)
 	for _, p := range rep.Parity {
 		sb.WriteString(p + "\n")
 	}

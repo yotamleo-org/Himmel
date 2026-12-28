@@ -14,6 +14,9 @@ func (legacyEcho) Admit(_ Input, legacy string) (string, string) { return legacy
 func TestRequiredAdmissionChanges(t *testing.T) {
 	cfg := baseCfg(t)
 	cfg.Pinned, cfg.Admitter = echoPinned{}, legacyEcho{}
+	if !strings.Contains(mustRun(t, cfg).Text, "admission-engine=injected goonly-engine=reference") {
+		t.Error("mixed engine report omitted the reference")
+	}
 	redWith(t, cfg, "cadence line 4: missing admission change")
 	redWith(t, cfg, "parity stale-age: missing admission change")
 }

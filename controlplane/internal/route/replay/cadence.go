@@ -102,6 +102,7 @@ type Input struct {
 }
 
 // Project is the legacy projection: today's defaults of 100 points, 600 s and burst 3.
+// The burst comparison matches the pinned awk expression a-b>c, including its rounding.
 func Project(in Input) string {
 	if in.Lane == "openrouter" {
 		if !in.OrBalance.IsNum() {
@@ -230,6 +231,9 @@ func classify(m map[string]any) cadenceRow {
 		return inc("malformed_reading")
 	}
 	r.burstGap = !r.in.BurstBase.IsNum()
+	if r.recorded == Proceed && r.burstGap && !r.in.FiveHour.IsNum() && r.in.SevenDay.V > burstCap && !r.in.Lift && Project(r.in) == Proceed {
+		return inc("burst_history_absent")
+	}
 	return r
 }
 

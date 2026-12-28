@@ -96,6 +96,7 @@ var ErrSymlink = errors.New("replay: symlinked input refused")
 
 // checkTree rejects any symlink under dir and any non-regular file.
 func checkTree(dir string) error {
+	dir = filepath.Clean(dir)
 	li, err := os.Lstat(dir)
 	if err != nil {
 		return err
@@ -301,7 +302,9 @@ func (fx *Fixtures) MissingClasses() []string {
 func (fx *Fixtures) parityCovers(verdict string, names []string) bool {
 	have := map[string]bool{}
 	for _, s := range fx.Parity {
-		have[s.Class] = s.ExpectToken == verdict && Project(s.input()) == verdict
+		if s.ExpectToken == verdict && Project(s.input()) == verdict {
+			have[s.Class] = true
+		}
 	}
 	for _, n := range names {
 		if !have[n] {

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -193,10 +194,16 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 			continue
 		}
 		agree := len(outs) == len(cands)
+		rec := tableOut{rule, class, model}
 		for _, o := range outs {
 			agree = agree && o == outs[0]
 		}
 		if !agree {
+			if !slices.Contains(outs, rec) {
+				rep.Unmatched++
+				rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: no candidate produced %+v", lines[i], rec))
+				continue
+			}
 			rep.Ambiguous++
 			continue
 		}
@@ -207,7 +214,7 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 		rep.Eligible++
 		rep.EligibleByVersion[ver]++
 		rep.EligibleByRule[rule]++
-		if rec := (tableOut{rule, class, model}); outs[0] != rec {
+		if outs[0] != rec {
 			rep.Unmatched++
 			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: recorded %+v, table-only %+v", lines[i], rec, outs[0]))
 		}

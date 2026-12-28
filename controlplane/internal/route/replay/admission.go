@@ -28,6 +28,9 @@ func (fx *Fixtures) admissionFault(in Input, legacy, tok, code string) string {
 	case code == "" && tok != legacy:
 		return fmt.Sprintf("admission %s differs from %s with no reason code", tok, legacy)
 	case code == "":
+		if want, reason := (ReferenceAdmitter{}).Admit(in, legacy); want != tok {
+			return fmt.Sprintf("missing admission change to %s for %s", want, reason)
+		}
 		return ""
 	case !fx.Deltas[code]:
 		return fmt.Sprintf("admission difference %q is not an approved reason code", code)

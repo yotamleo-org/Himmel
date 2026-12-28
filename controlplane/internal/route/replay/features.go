@@ -9,9 +9,11 @@ var parityFeature = map[string]func(Snapshot, Input) bool{
 	"proceed-basic": func(s Snapshot, in Input) bool {
 		return in.Lane == "native" && in.FiveHour.IsNum() && in.FiveHour.V < maxPct && in.SevenDay.IsNum() && in.SevenDay.V < maxPct && in.Age <= maxAge
 	},
-	"skipped-five-hour-over": func(_ Snapshot, in Input) bool { return in.FiveHour.IsNum() && in.FiveHour.V >= maxPct },
+	"skipped-five-hour-over": func(_ Snapshot, in Input) bool {
+		return in.Lane == "native" && in.FiveHour.IsNum() && in.FiveHour.V >= maxPct && Project(in) == SkippedBnk
+	},
 	"skipped-seven-day-over": func(_ Snapshot, in Input) bool {
-		return in.SevenDay.IsNum() && in.SevenDay.V >= maxPct && in.FiveHour.V < maxPct
+		return in.Lane == "native" && in.SevenDay.IsNum() && in.SevenDay.V >= maxPct && in.FiveHour.V < maxPct && Project(in) == SkippedBnk
 	},
 	"stale-age": func(_ Snapshot, in Input) bool {
 		return in.Lane == "native" && in.Age > maxAge && Project(in) == BankStale

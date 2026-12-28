@@ -1,4 +1,4 @@
-route-replay: parity=19 goonly=27 engine=reference (the Go route engine is not linked)
+route-replay: parity=19 goonly=27 admission-engine=reference goonly-engine=reference
   proceed-basic: token=PROCEED lane=native delta=- ok
   skipped-five-hour-over: token=SKIPPED-BANK lane=native delta=- ok
   skipped-seven-day-over: token=SKIPPED-BANK lane=native delta=- ok
@@ -18,13 +18,14 @@ route-replay: parity=19 goonly=27 engine=reference (the Go route engine is not l
   claudex-spent: token=SKIPPED-BANK lane=claudex delta=- ok
   claudex-unmeasurable: token=PROCEED lane=claudex delta=- ok
   darwin-platform: token=PROCEED lane=native delta=- ok
-cadence: rows=16 incomplete=5 status=pass
+cadence: rows=16 incomplete=6 status=pass
+  incomplete.burst_history_absent=1
   incomplete.fields_disagree=1
   incomplete.malformed_reading=1
   incomplete.no_account=1
   incomplete.no_reading=1
   incomplete.verdict_not_replayed=1
-  class PROCEED: eligible=5 matched=5 explained=0 unmatched=0 status=replayed
+  class PROCEED: eligible=4 matched=4 explained=0 unmatched=0 status=replayed
   class SKIPPED-BANK: eligible=4 matched=2 explained=2 unmatched=0 status=replayed
   class BANK-STALE: eligible=2 matched=2 explained=0 unmatched=0 status=replayed
   class BANK-UNKNOWN: eligible=0 matched=0 explained=0 unmatched=0 status=missing_corpus
