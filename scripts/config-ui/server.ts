@@ -1,10 +1,6 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-// P4 adds the two-step writes (spec A12-A14b): POST /api/preview runs an
-// action's dry-run and binds a single-use preview id; POST /api/run runs only
-// that bound argv under the machine-wide write lock, re-probes the row and
-// appends one audit line.
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -46,7 +42,7 @@ import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
-import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
+import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
@@ -68,7 +64,7 @@ const LOOPBACK = "127.0.0.1";
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
-const FEED_CACHE_MS = 30_000, FEED_RETRY_MS = 300_000;
+const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
@@ -104,6 +100,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
+  "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
@@ -558,7 +555,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           before: null, after: null, ...(r.audit.ok ? {} : { outcome: "error" as const }) });
       } catch { auditFailed = true; }
     }
-    if (r.status === 200) { feedRun = null; feedLast = null; feedEpoch++; invalidateLiterals(); }
+    if (r.status === 200) { dropFeed(); invalidateLiterals(); }
     return json(auditFailed ? { ...r.body, audit: "failed" } : r.body, r.status);
   }
 
@@ -606,6 +603,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let feedRun: FeedRun | null = null;
   let feedLast: { body: string; at: number } | null = null;
   let feedEpoch = 0;
+  const dropFeed = (): void => { feedRun = null; feedLast = null; feedEpoch++; };
+  const saved = (r: { status: number; body: unknown }): Response => { if (r.status === 200) dropFeed(); return json(redactOut(r.body), r.status); };
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
   function feedStart(force = false): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
@@ -861,7 +860,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return c ? feedBody(c.body) : json({ state: "not-checked", project: other }, 404);
       }
       if (req.method === "GET" && path === "/api/feed") {
-        if (new URL(req.url).searchParams.get("refresh") === "1") { feedRun = null; feedLast = null; feedEpoch++; }
+        if (new URL(req.url).searchParams.get("refresh") === "1") dropFeed();
         return feedRoute();
       }
       if (path === "/api/tool-health") {
@@ -917,7 +916,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
         const t3 = id === null ? await t3Tree() : undefined;
         const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined, t3, t3At }), redactOut));
+        const needs = id === null && snap.state.open ? await status.needs() : undefined;
+        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, needs, t3, t3At }), redactOut));
       }
       if (path === "/api/reports") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1067,19 +1067,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       let b: unknown;
       try { b = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
-      if (path === "/api/review-gate") { const g = writeGate(env, b as Record<string, unknown>); return json(redactOut(g.body), g.status); }
-      if (path === "/api/api-roles") { const r = await saveRoles(b as Record<string, unknown>, env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices") { const g = await writeGraph(b as Record<string, unknown>, env, { session }); return json(redactOut(g.body), g.status); }
+      if (path === "/api/review-gate") return saved(writeGate(env, b as Record<string, unknown>));
+      if (path === "/api/api-roles") return saved(await saveRoles(b as Record<string, unknown>, env));
+      if (path === "/api/graph-choices") return saved(await writeGraph(b as Record<string, unknown>, env, { session }));
       if (path === "/api/fleet-cap") {
         const lock = acquireLock(lockPath);
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         let c;
         try { c = writeCap(capEnvFile(), env, b as Record<string, unknown>); } finally { lock.release(); }
-        if (c.status === 200) { feedRun = null; feedLast = null; feedEpoch++; }
-        return json(redactOut(c.body), c.status);
+        return saved(c);
       }
       if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>, { session }); return json(redactOut(v.body), v.status); }
+      if (path === "/api/vm") return saved(writeVm(b as Record<string, unknown>, { session }));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
@@ -1089,7 +1088,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/preview") return previewRoute(b as Record<string, unknown>);
       let started = false;
       const res = await runRoute(b as Record<string, unknown>, () => { started = true; });
-      if (started) { feedRun = null; feedLast = null; feedEpoch++; }
+      if (started) dropFeed();
       return res;
     }
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });

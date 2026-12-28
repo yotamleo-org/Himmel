@@ -17,7 +17,7 @@ A file in a worktree that was never committed (anything `git status
 --porcelain` lists) exists nowhere else: not on any branch, not in git
 history, not recoverable. Do not delete it yourself, by any route: no
 `rm`, no `git clean`, no `git stash`, no `git checkout`/`git restore`, no
-`git worktree remove --force`. "Clean up", "remove the worktree" and
+forced worktree removal. "Clean up", "remove the worktree" and
 "delete the branch" do not cover these files. Only your human partner's
 answer about these specific files does.
 
@@ -61,7 +61,7 @@ partner decides what happens to those files (see Step 6). Tests and the
 chosen integration can still go ahead.
 
 Superpowers' own plan workspaces and persisted brainstorm sessions ignore
-themselves, so `git status` omits them and Step 6's `git worktree remove`
+themselves, so `git status` omits them and Step 6's removal
 deletes them without refusing. From the top of the worktree, check for
 surviving directories there too:
 
@@ -168,7 +168,9 @@ MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-tople
 cd "$MAIN_ROOT"
 ```
 
-Then clean up the worktree (Step 6) and force-delete the branch:
+Follow Step 6. If cleanup stops, keep the branch. If files were committed to
+the branch on the way, keep the branch and ask again. Once the worktree is
+gone, or if there was none, delete the branch:
 
 ```bash
 git branch -D <feature-branch>
@@ -190,15 +192,30 @@ folder — we own cleanup:
 Run the block below only when both Step 2 checks, re-run against
 `"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and
 `find "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`),
-print nothing (`git worktree remove` deletes `.superpowers/` without
-refusing):
+print nothing (removal deletes `.superpowers/` and other ignored files
+without refusing). Then list the ignored files:
 
 ```bash
-git worktree remove "$WORKTREE_PATH"
-git worktree prune  # Self-healing: clean up any stale registrations
+git -C "$WORKTREE_PATH" status --short --ignored --untracked-files=all
 ```
 
-**If removal is refused** (`contains modified or untracked files`), or
+If the listing fails, stop. Ask about any files worth keeping or of unknown
+value as described below. Once the files are accounted for, run these from
+the main repo root if it has Himmel's cleanup scripts. The first command
+detaches the folder at main, so the confirmed commits stay on the branch and
+no longer stop the clean-up. If either command fails, keep the branch, stop
+and report why. If the folder is already detached, first put it back with
+`git -C "$WORKTREE_PATH" switch <feature-branch>`.
+
+```bash
+git -C "$WORKTREE_PATH" switch --no-overwrite-ignore --detach origin/main
+bash scripts/clean.sh --only "$WORKTREE_PATH"
+```
+
+If the scripts are missing, ask your human partner whether to remove the
+folder without them, and do so, never forced, only on their yes.
+
+**If removal is refused** over modified or untracked files, or
 Step 2 listed files: the worktree holds files that exist nowhere else —
 uncommitted plans, notes, or scratch work. Stop cleanup here. Leave the
 worktree, its files, and its branch exactly as they are, and ask:
@@ -225,7 +242,7 @@ files as recoverable.
 Directories under `.superpowers/` are local scratch and mockups, not
 branch commits — move them into `<main repo root>`, delete them, or leave
 the worktree as it is; never commit or force-add (`git add -f`) them.
-Once both Step 2 checks print nothing, remove the worktree.
+Repeat Step 6 after resolving the listed files.
 
 **Otherwise:** The host environment owns this workspace — leave it in
 place. If your platform provides a workspace-exit tool, use it.
