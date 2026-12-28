@@ -99,6 +99,7 @@ try {
 } finally { s.stop(); }
 TS
 export HIMMEL_SECRETS_KEYRING=off
+export HANDOVER_DIR=""
 export CONFIG_UI_ORPHAN_LOOPS="/usr/bin/true"
 export CONFIG_UI_GITHUB_REPO="acme/widgets" CONFIG_UI_GH="/usr/bin/false"
 export CLAUDE_SESSIONS_PROC="$work/proc"
