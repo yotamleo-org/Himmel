@@ -1191,7 +1191,9 @@ opt-in except the cap watchdogs (rung 2), which ship enabled with the hooks:
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
    scheduled relaunch and force a handover. The one default-on rung (it ships
    with the hooks); kill with `AUTO_ARM_DISABLE=1`. In a T3 Code thread it
-   schedules nothing: T3 Code resumes the thread itself
+   schedules nothing. T3 Code resumes the thread only if you turn on
+   **Resume after usage limits**, which is off by default; while it is off,
+   nothing resumes this thread
    ([account switch](handover/chief-sections/account-switch.md)).
 3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`) — a
    scheduled task relaunches `claude` with a handover at a chosen time. Telegram `/arm` schedules nothing: it sends the

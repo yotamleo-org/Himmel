@@ -466,6 +466,7 @@ CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
 assert_rc "T3 sentinel blocks once (exit 2)" 2 $?
 assert_file "T3 sentinel starts no terminal Claude" absent "$ARM_LOG"
 assert_grep "T3 sentinel says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+assert_grep "T3 sentinel says nothing resumes while the setting is off" "while it is off, nothing resumes this thread" "$STDERR_LOG"
 rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
 assert_rc "T3 sentinel asks for no scheduled task" 1 "$rc"
 CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"

@@ -1145,6 +1145,8 @@ CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
 assert_rc "T3 trip blocks once (exit 2)" 2 $?
 assert_file "T3 trip starts no terminal Claude" absent "$ARM_LOG"
 assert_grep "T3 trip says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+assert_grep "T3 trip says nothing resumes while the setting is off" "while it is off, nothing resumes this thread" "$STDERR_LOG"
+assert_grep "T3 trip says the refused call may be sent again" "refused once; send it again" "$STDERR_LOG"
 rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
 assert_rc "T3 trip asks for no scheduled task" 1 "$rc"
 CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"

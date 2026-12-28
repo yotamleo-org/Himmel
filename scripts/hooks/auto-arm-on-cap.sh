@@ -112,9 +112,9 @@ warn() { echo "auto-arm-on-cap: $*" >&2; }
 t3_thread=0
 [ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
 t3_say_once() {
-    local rc=2
-    : 2>/dev/null > "$1" || rc=1
-    warn "$2. This is a T3 Code thread, so nothing is scheduled: T3 Code resumes it after the reset when its setting 'Resume after usage limits' is on."
+    local rc=2 again=" This call is refused once; send it again."
+    : 2>/dev/null > "$1" || { rc=1; again=""; }
+    warn "$2. This is a T3 Code thread, so nothing is scheduled: T3 Code resumes it after the reset when its setting 'Resume after usage limits' is on. It is off by default; while it is off, nothing resumes this thread.$again"
     exit "$rc"
 }
 
