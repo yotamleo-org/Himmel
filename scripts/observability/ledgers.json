@@ -926,7 +926,8 @@
         "source",
         "kind"
       ],
-      "grandfathered": false
+      "grandfathered": false,
+      "_note": "kind is fail, round or unselected. An unselected row is a red suite outside the impacted set, with secs and left_out; no reader counts it."
     },
     {
       "id": "qmd-embed-usage",
