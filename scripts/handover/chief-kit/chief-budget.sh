@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
 # chief-budget.sh - the chief's handover budget. Prints one line
 #   budget turns=<n> cache_read=<M>M [fill=<n>%] verdict=OK|HANDOVER
-# HANDOVER when turns >= CHIEF_TURN_BUDGET (default 400), cumulative
-# cache-read >= CHIEF_CACHE_READ_BUDGET_M million tokens (default 120; the old
-# names CHIEF_TURN_BUDGET and CHIEF_CACHE_READ_BUDGET_M still read), or the
-# context fill >= CHIEF_FILL_HANDOVER_PCT percent (default 45): past any, every
-# further turn re-reads the largest context for less than a fresh chief would
-# cost. The fill is context-fill.sh --percent (one formula); only a fresh
-# measurement counts - a stale, unknown or estimated fill adds no fill= field
-# and no verdict. A turn is one assistant API call, deduped by requestId
+# HANDOVER when turns >= CHIEF_TURN_BUDGET (default 400) or cumulative
+# cache-read >= CHIEF_CACHE_READ_BUDGET_M million tokens (default 120). The
+# context fill never changes the verdict: it is printed from context-fill.sh
+# --percent, and only a fresh measurement counts - a stale, unknown or
+# estimated fill adds no fill= field. A turn is one assistant API call, deduped by requestId
 # (message.id when absent); sidechain (subagent) rows are not turns.
 #
 # usage: chief-budget.sh [--title <chief session name>] [--resolve]
@@ -35,11 +32,6 @@ num_env() {
 }
 TURN_BUDGET="$(num_env CHIEF_TURN_BUDGET 400)"
 CR_BUDGET_M="$(num_env CHIEF_CACHE_READ_BUDGET_M 120)"
-FILL_PCT="$(num_env CHIEF_FILL_HANDOVER_PCT 45)"
-if [ "$FILL_PCT" -gt 100 ]; then
-  printf 'chief-budget: ignoring CHIEF_FILL_HANDOVER_PCT=%s - using 45\n' "$FILL_PCT" >&2; FILL_PCT=45
-fi
-
 title=""; resolve_only=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -107,12 +99,12 @@ cr="${counts##* }"
 m="$(awk -v c="$cr" 'BEGIN{printf "%.1f", c / 1000000}')"
 
 fill=""
-if fp="$(CONTEXT_FILL_TRANSCRIPT="$transcript" bash "$(dirname "${BASH_SOURCE[0]}")/../../context-fill.sh" --percent 2>/dev/null)"; then  # swallow-ok: a non-zero exit is an unmeasured fill, left out of the line and the verdict
+if fp="$(CONTEXT_FILL_TRANSCRIPT="$transcript" bash "$(dirname "${BASH_SOURCE[0]}")/../../context-fill.sh" --percent 2>/dev/null)"; then  # swallow-ok: a non-zero exit is an unmeasured fill, left out of the line
   case "$fp" in ''|*[!0-9]*) ;; *) fill="$((10#$fp))" ;; esac
 fi
 fill_txt=""; [ -n "$fill" ] && fill_txt="fill=${fill}% "
 
-if [ "$turns" -ge "$TURN_BUDGET" ] || [ "$cr" -ge $((CR_BUDGET_M * 1000000)) ] || { [ -n "$fill" ] && [ "$fill" -ge "$FILL_PCT" ]; }; then
+if [ "$turns" -ge "$TURN_BUDGET" ] || [ "$cr" -ge $((CR_BUDGET_M * 1000000)) ]; then
   printf 'budget turns=%s cache_read=%sM %sverdict=HANDOVER\n' "$turns" "$m" "$fill_txt"
   exit 3
 fi
