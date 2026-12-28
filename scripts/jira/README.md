@@ -17,6 +17,23 @@ npm test        # vitest
 `JIRA_PROJECT_KEY` is required at runtime (no `HIMMEL` fallback). The CLI
 auto-loads the repo-root `.env`.
 
+## Live suite
+
+`live/jira-live.test.ts` writes to a real Jira test project and reads each change
+back. `npm test` skips it. `.github/workflows/jira-live.yml` runs it every night
+from `main`, and by hand, against the project `HTEST`.
+
+The job reads three secrets from the GitHub environment `jira-live` (restrict it
+to `main`): `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`. With none set it
+says `jira-live: not set up` and stays green.
+
+For an API token with scopes, `JIRA_BASE_URL` is
+`https://api.atlassian.com/ex/jira/<cloudId>`
+(`https://<site>.atlassian.net/_edge/tenant_info` shows the id). Scopes:
+`read:jira-work`, `write:jira-work`, `manage:jira-project`, `read:jira-user`.
+The account has to administer the test project. Scopes do not limit the token to
+one project.
+
 ## Verbs
 
 `get`, `create`, `list`, `transition`, `transitions`, `comment`, `attach`,
