@@ -184,9 +184,9 @@ if [ -z "${CLAUDE_END_SESSION_WIKI:-}" ]; then
     if [ -r "$esw_loader" ] && . "$esw_loader" && load_dotenv --root "${BASH_SOURCE[0]%/*}/../.." CLAUDE_END_SESSION_WIKI; then
         esw_unread=""
         esw_conf="${HIMMEL_CONFIG_DIR:-$HOME/.himmel}"
-        if [ -d "$esw_conf" ] && [ ! -x "$esw_conf" ]; then esw_unread="$esw_conf"; fi
+        if { [ -d "$esw_conf" ] || [ -L "$esw_conf" ]; } && [ ! -x "$esw_conf" ]; then esw_unread="$esw_conf"; fi
         for esw_file in "$esw_conf/himmel.conf.local" "$esw_conf/himmel.conf" "$(_himmel_profile_conf)" "${BASH_SOURCE[0]%/*}/../../.env"; do
-            [ ! -e "$esw_file" ] || { [ -f "$esw_file" ] && [ -r "$esw_file" ]; } || esw_unread="$esw_file"
+            { [ ! -e "$esw_file" ] && [ ! -L "$esw_file" ]; } || { [ -f "$esw_file" ] && [ -r "$esw_file" ]; } || esw_unread="$esw_file"
         done
     fi
     if [ -n "$esw_unread" ]; then
@@ -255,7 +255,9 @@ if [ "$OPT_IN" = "1" ]; then
     while [ -n "$dir" ]; do
         candidate="$dir/.claude/end-session-wiki.json"
         if [ -r "$candidate" ]; then
-            [ -n "$found" ] || found="$candidate"
+            if [ -z "$found" ]; then
+                case "$dir/" in "$top"/*) found="$candidate" ;; esac
+            fi
             if jq -e '(.enabled | tostring) == "false"' "$candidate" >/dev/null 2>&1; then
                 found="$candidate"
                 break

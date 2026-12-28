@@ -1171,6 +1171,16 @@ check_mode() {
         confdir)
             mkdir -p "$sb/home/.himmel/himmel.conf"
             list='-' ;;
+        danglink)
+            mkdir -p "$sb/home/.himmel"
+            ln -s "$sb/nowhere" "$sb/home/.himmel/himmel.conf"
+            list='-' ;;
+        dangdir)
+            ln -s "$sb/nowhere" "$sb/home/.himmel"
+            list='-' ;;
+        inner)
+            git -C "$sb/proj/sub" init -q
+            list="$(jq -cn --arg p "$project" '{opt_in:[$p]}')" ;;
         subrepo)
             git -C "$sb/proj" init -q
             list="$(jq -cn --arg p "$project/sub" '{opt_in:[$p]}')" ;;
@@ -1227,6 +1237,10 @@ check_mode "opt-in selects nothing from a bare ~/ line" opt-in homebare - ""
 check_mode "a config loader that is missing captures nothing" - noloader - ""
 check_mode "the process env still counts without the config loader" 1 noloader - vault
 check_mode "a settings file that cannot be read captures nothing" - confdir - ""
+check_mode "a settings link without a target captures nothing" - danglink - ""
+check_mode "a settings folder link without a target captures nothing" - dangdir - ""
+check_mode "an inner repository keeps its own vault choice under a listed folder" opt-in inner vault vault proj/sub proj/sub
+check_mode "a veto above an inner repository still holds" opt-in inner '{"enabled":false}' "" proj/sub proj/sub
 check_mode "1 keeps the default capture" 1 - - vault
 check_mode "an unknown value captures nothing" opt-inn - - ""
 
