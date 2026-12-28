@@ -221,26 +221,15 @@ calls. The original Fable guide's grounded-progress-claims snippet is NOT duplic
 the attestation discipline (§ Auto-mode classifier) and the block-only
 criteria already cover it.
 
-**"Ample context remaining" is now checkable, not a reassurance to take on
-faith.** `bash scripts/context-fill.sh` prints this session's
-own context-window fill; `--percent` gives a bare integer. It exits 3 (STALE)
-or 4 (UNKNOWN) with an EMPTY stdout rather than guessing, so a wrap check must
-branch on the exit status. A bare `[ "$(…)" -ge 65 ]` turns a missing reading
-into a false comparison that reads exactly like "below threshold":
-
-```bash
-if fill=$(bash scripts/context-fill.sh --percent); then
-  [ "$fill" -ge 65 ] && echo "wrap: ${fill}% of the context window used"
-else
-  echo "fill is STALE or UNKNOWN — launch a successor on other evidence"
-fi
-```
+**Context fill is readable.** `bash scripts/context-fill.sh` prints this
+session's own context-window fill; `--percent` gives a bare integer. It exits 3
+(STALE) or 4 (UNKNOWN) with an EMPTY stdout rather than guessing. No wrap or
+successor is owed for any fill: a session compacts at its provider's own summary
+point, and may write its state into a page at any time.
 
 <!-- mem:a8b40056813a -->
-A chief deciding whether to launch a successor for a worker should ask the worker
-for this number instead of an estimate. It measures context-window FILL, not
-the `<total_tokens>` spend budget, which is a different, much larger
-allowance and was routinely conflated with fill before this ticket.
+The number measures context-window FILL, not the `<total_tokens>` spend budget,
+which is a different, much larger allowance.
 
 **Safety-classifier reroute is not a failure.** ~5% of Fable sessions trip
 a (trigger-happy) safety classifier and route to Opus **with a

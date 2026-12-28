@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Promise: an agent session is refused operator-only config writes; the operator at a terminal is not.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 GATE="$REPO/scripts/himmelctl/lib/operator-gate.js"
@@ -92,7 +93,7 @@ has "a real CLAUDECODE is refused with the seam unset" "env marker CLAUDECODE" \
     "$(env -i PATH="$PATH" CLAUDECODE=1 node -e 'const r = require(process.argv[1]).check({ env: process.env }); console.log(r.reasons.join("; "))' "$GATE")"
 
 if [ -r /proc/self/stat ]; then
-    cp "$(command -v bash)" "$tmp/claude"; cp "$(command -v bash)" "$tmp/plainsh"
+    stand_in_program "$(command -v bash)" "$tmp/claude"; stand_in_program "$(command -v bash)" "$tmp/plainsh"
     # shellcheck disable=SC2016 # $$, $1 and $2 expand in the copied shell
     live='echo "copy=$$"; node -e "$1" "$2" "{\"env\":{}}"; :'
     out=$("$tmp/claude" -c "$live" _ "$JS" "$GATE")
@@ -168,6 +169,10 @@ reset_cfg
 marked set policy.guards.read-clamp off
 eq "(a) a marked process cannot set a guard" 3 "$rc"
 has "(a) the refusal names the marker" "env marker CODEX_THREAD_ID" "$out"
+eq "(a) and writes nothing" "$before" "$(bytes)"
+
+marked set policy.PREPUBLISH_TESTS_HERE on
+eq "(a) a marked process cannot say whether tests may start here" 3 "$rc"
 eq "(a) and writes nothing" "$before" "$(bytes)"
 
 at_pty set policy.guards.read-clamp off
