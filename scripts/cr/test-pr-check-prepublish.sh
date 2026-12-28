@@ -2985,8 +2985,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     ld_plain() { wb_run check --title-file "$title" --body-file "$body"; }
     ld_local() { REMOTE='' PAR_LIST=$far ld_plain; }
     ld_offbox() {
-        : > "$LOG" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" "$HOME/stub/boat.edit" && lp_set "\"PREPUBLISH_OFFBOX\":\"$1\"" || return 1
-        if [ "$1" = boat ]; then ld_local; else ld_plain; fi
+        : > "$LOG" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" "$HOME/stub/boat.edit" && lp_set "\"PREPUBLISH_OFFBOX\":\"$1\"" && ld_local
     }
     ld_rows() {
         printf 'offbox\t%s\t%s\n' "$far" "$far" "$near" "$near" >> "$pg/scripts/ci/suite-reasons.tsv" &&
@@ -3004,6 +3003,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         [ "$rc" != 0 ] && [ ! -e "$wcert" ] && [ -s "$HOME/stub/boat.calls" ]
     }
     ld_cut() { ld_boat_says cut=true 'line_of() { :; }' 'manifest() { suites | sed "s/^/unrun /"; }'; }
+    ld_recorded() { grep -Eq "^$head $far [1-9]" "$wcert.suites"; }
     ld_touch() {
         lp_change "$1" && mkdir -p "${2%/*}" && echo "echo $1" >> "$2" && git add -A && git commit -q --amend --no-edit && head=$(git rev-parse HEAD)
     }
@@ -3028,11 +3028,11 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "LD13 verify judges the line in a plain check's certificate too"
     lp_change ld8 && mkdir -p .git/cr-prepublish-google && echo "$head $far 1 boat" >> .git/cr-prepublish-google/topic && ld_sent
     wb_row "LD8 a daily suite that is red in the test machines' record is not left out"
-    lp_change ld8c && ld_cut && ld_offbox boat && ld_asked
+    lp_change ld8c && REMOTE='' PAR_LIST=$far ld_cut && ld_recorded && ld_offbox boat && ld_asked
     wb_row "LD8 a daily suite cut on a test machine is not left out of a later plain check"
-    lp_change ld8f && ld_boat_says 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' && ld_offbox boat && ld_asked
+    lp_change ld8f && REMOTE='' PAR_LIST=$far ld_boat_says 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' && ld_recorded && ld_offbox boat && ld_asked
     wb_row "LD8 a daily suite red on a test machine is not left out of a later plain check"
-    lp_change ld8g && ld_cut && rm -f "$HOME/stub/boat.edit" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" && : > "$LOG" && ld_sent
+    lp_change ld8g && REMOTE='' PAR_LIST=$far ld_cut && ld_recorded && rm -f "$HOME/stub/boat.edit" && : > "$HOME/stub/boat.calls" && rm -rf "$HOME/stub/sent" && : > "$LOG" && ld_sent
     wb_row "LD8 a daily suite cut on a test machine is not left to the daily job by a later check that asks GitHub"
     for f in scripts/ci/suite-tiers.tsv scripts/ci/daily-tested.tsv .github/ld9.yml scripts/ci/timing-daily.sh scripts/ci/run-shell-tests.sh; do
         ld_touch "ld9-${f##*/}" "$f" && ld_offbox boat && ld_asked
