@@ -11,3 +11,4 @@ marketplace/plugins/himmel-bus/tests/test-lint.sh	node-suites	part of the packag
 scripts/eval/guard-corpus/test-guard-corpus.sh	guard-corpus-full	the nightly full replay
 scripts/observability/tests/ledger-archive-crash.test.mjs	scripts/observability/test-ledger-archive.sh	runs it on a 256 MiB heap, which no job sets
 scripts/observability/tests/ledger-archive.test.mjs	scripts/observability/test-ledger-archive.sh	runs it on a 256 MiB heap, which no job sets
+scripts/lanes/tests/pstack-plugin.test.mjs	marketplace/plugins/pstack/test-vendor.sh	the runner asks a ticket name of every skipped marketplace suite; this one takes seconds

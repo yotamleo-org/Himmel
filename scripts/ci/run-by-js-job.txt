@@ -2,7 +2,6 @@
 # already runs. With HIMMEL_JS_JOBS_RUN=1 (set by ci.yml) the shard jobs skip
 # them; everywhere else they run as before. check-double-start.py refuses a row
 # whose files no job runs. One path per line.
-marketplace/plugins/pstack/test-vendor.sh
 scripts/api-lane/test-claude-api.sh
 scripts/cr/test-coderabbit-local.sh
 scripts/graphify/test-semantic-batch.sh
