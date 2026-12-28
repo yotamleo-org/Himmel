@@ -21,6 +21,7 @@
 # keeps ringing until fixed. Bypass: MEMORY_CAPTURE_OK=1 in the launching shell
 # (same as the guard).
 set -uo pipefail
+
 payload="$(cat)"
 [ "${MEMORY_CAPTURE_OK:-0}" = "1" ] && exit 0
 case "$payload" in */memory/*.md*) ;; *) exit 0 ;; esac
