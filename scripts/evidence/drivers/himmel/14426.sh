@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the shell lint reports a test file that copies a system program, and is quiet on one that does not and on the changed test files.
+# evidence: the shell lint reports a test file that copies a system program and passes one that does not; the helper for tests links on macOS and copies elsewhere.
 # verify: fix
 # mutate: scripts/lint/shell-lint.sh::export COPIED_PROGRAM
-# not-shown: the crash on macOS itself, and the changed test files running on macOS
+# not-shown: the crash on macOS itself, and the changed test files running on macOS, which a stand-in name command imitates here
 # not-shown: external ShellCheck diagnostics, skipped so the driver isolates this rule
 # shellcheck disable=SC2016  # fixture bodies stay literal
 set -u
@@ -71,6 +71,25 @@ tree="$(lint "${changed[@]}")"
 found="$(grep -c 'copied-program' <<< "$tree")"
 echo "changed test files read: ${#changed[@]}, copied-program findings: $found"
 [ "$found" -eq 0 ] || bad="$bad changed-files-$found"
+
+if [ -f scripts/lib/testlib-stand-in-program.sh ]; then
+    . scripts/lib/testlib-stand-in-program.sh
+    mkdir "$work/mac" "$work/other"
+    printf '#!/bin/sh\necho Darwin\n' > "$work/mac/uname"
+    printf '#!/bin/sh\necho Linux\n' > "$work/other/uname"
+    printf '#!/bin/sh\necho ran\n' > "$work/program"
+    chmod +x "$work/mac/uname" "$work/other/uname" "$work/program"
+    PATH="$work/mac:$PATH" stand_in_program "$work/program" "$work/on-mac"
+    PATH="$work/other:$PATH" stand_in_program "$work/program" "$work/elsewhere"
+    mac_kind="file"; [ -L "$work/on-mac" ] && mac_kind="link"
+    other_kind="link"; [ -f "$work/elsewhere" ] && [ ! -L "$work/elsewhere" ] && other_kind="file"
+    echo "the helper on macOS makes a $mac_kind that says $("$work/on-mac")"
+    echo "the helper elsewhere makes a $other_kind that says $("$work/elsewhere")"
+    [ "$mac_kind" = link ] && [ "$other_kind" = file ] || bad="$bad helper-kind"
+    [ "$("$work/on-mac")" = ran ] && [ "$("$work/elsewhere")" = ran ] || bad="$bad helper-run"
+else
+    bad="$bad no-helper"
+fi
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
