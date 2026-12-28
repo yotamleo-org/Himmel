@@ -131,7 +131,7 @@ done
 dedupe='if grep -qs '\''block-destructive-commands.sh'\'' "$CLAUDE_PROJECT_DIR/.claude/settings.json"; then exit 0; fi; '
 plugin_file='"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_/-]+\.sh"'
 only_dedupe() {
-    jq -e --arg d "$dedupe" --arg shape "^bash $plugin_file( --himmel-skip| $plugin_file)*\$" '[.hooks[][].hooks[]]
+    jq -e --arg d "$dedupe" --arg shape "\Abash $plugin_file( --himmel-skip| $plugin_file)*\z" '[.hooks[][].hooks[]]
         | ([.[] | select((.command // "") | startswith($d))] | length) <= 1
         and all(.[]; .type == "command" and (.command | ltrimstr($d) | test($shape)))' "$1" >/dev/null
 }
@@ -144,6 +144,8 @@ jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./scripts/check.sh"' "$GUAR
 if ! grep -q './scripts/check.sh' "$tmp/script-reach.json"; then bad "script-reach fixture not written"; elif only_dedupe "$tmp/script-reach.json"; then bad "a relative project script is accepted"; else ok "a relative project script is refused"; fi
 jq '.hooks.PreToolUse[1].hooks[0].command += "; bash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/cwd-reach.json"
 if ! grep -q 'bash ./check.sh' "$tmp/cwd-reach.json"; then bad "cwd-reach fixture not written"; elif only_dedupe "$tmp/cwd-reach.json"; then bad "a script from the working directory is accepted"; else ok "a script from the working directory is refused"; fi
+jq '.hooks.PreToolUse[1].hooks[0].command += "\nbash ./check.sh"' "$GUARD/hooks/hooks.json" >"$tmp/line-reach.json"
+if ! grep -qF '\nbash ./check.sh' "$tmp/line-reach.json"; then bad "line-reach fixture not written"; elif only_dedupe "$tmp/line-reach.json"; then bad "a second line in a hook command is accepted"; else ok "a second line in a hook command is refused"; fi
 
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
 export HOME="$tmp/home"
