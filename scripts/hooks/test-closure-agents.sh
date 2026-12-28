@@ -82,7 +82,7 @@ says() { grep -qiF -- "$2" <<< "$1"; }
 expect "critic: a Fix names every line it changes and every other line stating the fact" says "$critic" 'each Fix names every line it changes and every other line, in the spec or the plan, that states the same fact'
 expect "critic: a Fix says how each failing row or case passes" says "$critic" 'how each failing row or case the finding names passes after it'
 expect "critic: the Fix (incomplete) form" says "$critic" 'Fix (incomplete):'
-expect "writer: reads the spec and the plan for what it changed" says "$writer" 'read the spec and the plan for each id, number or step you changed'
+expect "writer: reads the spec and the plan for what it changed" says "$writer" 'read the spec and the plan for each id, number, step, flag or path you changed'
 expect "writer: updates or names every other line" says "$writer" 'update, or name in your reply, every other line that states it'
 expect "writer: the reply names each unchanged line that still states the fact" says "$writer" 'and each unchanged line that still states the changed fact'
 expect "critic: at a closure round it reads the pack, the sealed spec and the plan only" says "$critic" 'read the pack, then search the sealed spec and plan for each changed fact and each `NAMED-CHECK`, and read no other file'
@@ -94,7 +94,7 @@ expect "recipe: any other refused seal goes to the chief" says "$skill" 'On any 
 expect "recipe: a restore rebuilds the pages" says "$skill" 'run step 4 again for each page already built'
 
 echo "== recipe text =="
-expect "recipe refuses next=signed" says "$skill" 'next=signed'
+expect "recipe refuses next=signed" says "$skill" 'Refuse the key, before anything is written, when `round-status <KEY>` reports `next=signed`'
 expect "recipe refuses Done or Won't Do" says "$skill" "reads the ticket as Done or Won't Do"
 expect "recipe states the call target" says "$skill" 'at most 10 runner calls for one kind and at most 15 for both kinds with a page'
 expect "recipe builds both packs in one call" says "$skill" "One call builds both kinds' packs"

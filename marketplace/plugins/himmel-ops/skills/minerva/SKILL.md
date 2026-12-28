@@ -368,7 +368,8 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      restore in step 5.
   4. `spec-page-gen.py` on each edited spec or plan that has a page, as Stage 2 does.
   5. One call builds both kinds' packs: `closure-pack <KEY> spec` and
-     `closure-pack <KEY> plan`, joined with `&&`. A refusal (over the budget, or any
+     `closure-pack <KEY> plan`, joined with `&&`. When only one kind is open, build
+     and dispatch for that kind alone here and in step 6. A refusal (over the budget, or any
      other file of the key changed) or a `NEEDS-DESIGN` return from the writer runs
      `closure-pack <KEY> <kind> --restore`, which puts the sealed bytes back, then the
      critic-only fold route below. After any restore, here or in step 7, run step 4
@@ -382,8 +383,8 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      per key, so it checks both kinds and then removes the record. On a refusal,
      `--restore` and stop. From here to the last seal nobody edits a file of the key.
   8. Seal every return in one call: one `critic-seal.sh` line per file that the critic's
-     pack names as sealed by the round before, none for a file it only searched,
-     joined with `&&`, as Stage 2 does. When a seal is refused over the return itself, that
+     pack names as sealed by the round before, also when the critic only searched it,
+     and none for any other file, joined with `&&`, as Stage 2 does. When a seal is refused over the return itself, that
      critic corrects it and you seal again. On any other
      refusal stop and ask the chief: seal nothing more, send no critic out again and put no
      file back.
