@@ -724,6 +724,109 @@ has "15c control: the alert names the lost key" "policy.HIMMEL_FLEET_CAP" "$(cat
 has "15c control: the alert carries the restore line" "Restore: /config restore" "$(cat "$ALERTS")"
 HIMMEL_CONFIG_AUDIT_REREAD_MS=300 st watch 2>/dev/null
 eq "15c control: the same loss does not alert twice" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+
+DAYS="$S10_STATE/watch-days.jsonl"
+at() { HIMMEL_CONFIG_AUDIT_NOW="$1" st watch 2>/dev/null; }
+day() { jq -r "select(.day == \"$1\") | $2" "$DAYS" 2>/dev/null; }
+rows() { jq -r .day "$DAYS" 2>/dev/null | wc -l | tr -d ' '; }
+
+new_station; put_station "$V1"
+at 2026-03-01T00:00:00Z; at 2026-03-01T00:01:00Z
+eq "20a a quiet pass counts in the day row" "2 0 0 0" "$(day 2026-03-01 '"\(.runs) \(.failed) \(.alerts) \(.rereads)"')"
+eq "20a the row has its first and last pass" "2026-03-01T00:00:00Z 2026-03-01T00:01:00Z" "$(day 2026-03-01 '"\(.first) \(.last)"')"
+eq "20a one row per day" 1 "$(rows)"
+at 2026-03-01T00:11:00Z
+eq "20b a ten minute step is no gap" 0 "$(day 2026-03-01 '.gaps | length')"
+at 2026-03-01T02:00:00Z
+eq "20b a longer step is a gap in the row" "2026-03-01T00:11:00Z 2026-03-01T02:00:00Z" "$(day 2026-03-01 '.gaps[] | join(" ")')"
+lacks "20c the record holds no value" "$CANARY" "$(cat "$DAYS" 2>/dev/null)"
+lacks "20c the record holds no key name" "HIMMEL_FLEET_CAP" "$(cat "$DAYS" 2>/dev/null)"
+
+mv "$S10_STATE/watch.json" "$TMP/watch.keep"; mkdir "$S10_STATE/watch.json"
+at 2026-03-01T02:01:00Z; rc=$?
+rmdir "$S10_STATE/watch.json"; mv "$TMP/watch.keep" "$S10_STATE/watch.json"
+eq "20d control: a pass that cannot save its snapshot exits 1" 1 "$rc"
+eq "20d and counts as failed, not as quiet" "5 1" "$(day 2026-03-01 '"\(.runs) \(.failed)"')"
+mv "$S10_STATE/backups" "$TMP/backups.keep"; : > "$S10_STATE/backups"
+at 2026-03-01T02:02:00Z; rc=$?
+rm -f "$S10_STATE/backups"; mv "$TMP/backups.keep" "$S10_STATE/backups"
+eq "20e control: a pass that cannot keep a healthy backup exits 4" 4 "$rc"
+eq "20e and counts as failed" "6 2" "$(day 2026-03-01 '"\(.runs) \(.failed)"')"
+
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2026-03-01T02:03:00Z
+eq "20f control: a real loss still alerts" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+eq "20f and the alert and its second read are counted" "1 1" "$(day 2026-03-01 '"\(.alerts) \(.rereads)"')"
+
+at 2026-04-29T00:00:00Z
+eq "20g control: a row 59 days old is kept" 2 "$(rows)"
+at 2026-04-30T00:00:00Z
+eq "20g a row 60 days old is dropped" 2 "$(rows)"
+
+new_station; put_station "$V1"
+at 2026-03-01T12:00:00Z; at 2026-03-01T12:01:00Z
+printf 'TELEGRAM_GROUP_CHAT_ID=-1\n' >> "$S10/.himmel/himmel.conf"
+at 2026-03-01T12:02:00Z
+put_station "$V1"
+at 2026-03-01T12:03:00Z
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2026-03-02T00:00:00Z
+jq -c '.ts = "2026-03-01T12:02:00Z"' "$S10_STATE/alerts.jsonl" > "$TMP/alerts.dated"
+later=$(tail -n 1 "$TMP/alerts.dated" | jq -c '.ts = "2026-03-02T00:06:00Z"')
+printf '%s\n' "$later" >> "$TMP/alerts.dated"
+cp "$TMP/alerts.dated" "$S10_STATE/alerts.jsonl"
+before=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:05:00Z st week 2>&1); rc=$?
+eq "20h week exits 0" 0 "$rc"
+has "20h week prints the day counts" "2026-03-01  first 12:00:00Z  last 12:03:00Z  runs 4  failed 0  alerts 1" "$out"
+has "20h a day with no pass is named" "2026-02-28  no passes" "$out"
+has "20h a gap inside the window is named" "gap 2026-03-01T12:03:00Z to 2026-03-02T00:00:00Z (717 min)" "$out"
+has "20h a gap from the window start is named" "gap 2026-02-24T00:00:00Z to 2026-03-01T12:00:00Z" "$out"
+has "20h five minutes since the last pass is no gap" "gaps over ten minutes: 2" "$out"
+has "20h the retired key alert is listed apart" "alerts naming only TELEGRAM_GROUP_CHAT_ID: 1" "$out"
+has "20h the other alert is counted, the one after the printed end is not" "alerts naming only policy.HIMMEL_FLEET_CAP: 1" "$out"
+lacks "20h week prints no value" "$CANARY" "$out"
+eq "20h week writes nothing" "$before" "$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)"
+out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T01:00:00Z st week 2>&1)
+has "20h a watcher that stopped shows as a gap up to now" "gap 2026-03-02T00:00:00Z to 2026-03-02T01:00:00Z (60 min)" "$out"
+
+new_station; put_station "$V1"
+at 2026-03-01T00:00:00Z
+mkdir "$DAYS.lock"; printf '%s\n' "$$" > "$DAYS.lock.pid"
+touch -t 202001010000 "$DAYS.lock"
+err=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-01T00:01:00Z st watch 2>&1); rc=$?
+eq "20j a pass that finds the row locked exits 0" 0 "$rc"
+has "20j and says the record was not written" "the day record was not written" "$err"
+eq "20j and does not write under the other pass" 1 "$(day 2026-03-01 '.runs')"
+true & dead=$!; wait "$dead"
+printf '%s\n' "$dead" > "$DAYS.lock.pid"
+touch "$DAYS.lock"
+at 2026-03-01T00:02:00Z
+eq "20j a lock just left by a killed pass is taken over" 2 "$(day 2026-03-01 '.runs')"
+eq "20j and released" absent "$([ -e "$DAYS.lock" ] && echo present || echo absent)"
+
+new_station; put_station "$V1"
+st watch 2>/dev/null
+rm -f "$DAYS"; mkdir "$DAYS"
+err=$(st watch 2>&1); rc=$?
+eq "20i an unwritable record leaves the exit code" 0 "$rc"
+has "20i and says so" "the day record was not written" "$err"
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+st watch 2>/dev/null; rc=$?
+eq "20i a loss with an unwritable record exits 0" 0 "$rc"
+eq "20i and still alerts" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+
+new_station; put_station "$V1"
+start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at 2001-02-03T04:05:06Z
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2001-02-03T04:06:06Z
+HIMMEL_CONFIG_AUDIT_NOW=2001-02-03T04:07:06Z st denied "$S10/.himmel/config.json" write --script probe 2>/dev/null
+real_time() { if [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ && ! "$2" < "$start" ]]; then pass "$1"; else fail "$1 — got '$2', not a time from $start on"; fi; }
+real_time "20k an alert row carries the real time" "$(jq -r .ts "$S10_STATE/alerts.jsonl" | tail -n 1)"
+real_time "20k an audit row carries the real time" "$(jq -r 'select(.denied == true) | .ts' "$S10_STATE/audit.jsonl" | tail -n 1)"
+real_time "20k a backup carries the real time" "$(cat "$S10_STATE"/backups/*/manifest.json | jq -r .ts | sort | head -n 1)"
+eq "20k the day row carries the given time" "2001-02-03T04:06:06Z" "$(day 2001-02-03 .last)"
 rm -rf "$S10"
 
 S16="$TMP/s16"
