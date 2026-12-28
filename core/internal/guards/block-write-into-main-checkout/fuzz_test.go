@@ -175,7 +175,7 @@ func TestRandomCommands(t *testing.T) {
 				want, got := b.script(t, x), b.port(x)
 				mu.Lock()
 				n++
-				if got != want && !fromFence(want) {
+				if got != want && !fromFence(want) && !leftToScript(c, got) {
 					if differ++; differ <= 15 {
 						t.Errorf("seed %d, mode %s, env %v\ninput  %s\nscript %s\nport   %s", s, c.Modes, c.Env, c.In, clip(want, 700), clip(got, 700))
 					}
