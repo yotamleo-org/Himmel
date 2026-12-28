@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: two command checks give one more way of writing a refused command the same refusal as the plain way, and keep allowing the plain reading command.
 # verify: fix
-# mutate: scripts/guardrails/lesson-write-fence.sh::--o*) return 1
+# mutate: scripts/guardrails/lesson-write-fence.sh::[ -n "$word" ] || return 0
 # not-shown: the other spellings; the two suites of these checks carry one row for each
 set -u
 
@@ -41,6 +41,7 @@ row() {
 echo "== a write to a protected script"
 row "plain write" 2 "$(writes "rm scripts/hooks/a.sh")"
 row "write through a reader's option" 2 "$(writes "sort -o scripts/hooks/a.sh /dev/null")"
+row "write handed to a shell" 2 "$(writes "echo 'rm scripts/hooks/a.sh' | bash")"
 row "plain read" 0 "$(writes "sort scripts/hooks/a.sh")"
 
 echo "== a graph run on private notes"
