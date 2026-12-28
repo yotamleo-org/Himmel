@@ -142,7 +142,7 @@ scripts/hooks/guard-outside-issue-create.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
 scripts/hooks/guard-relay-writes.sh	static:needs-live-state	-	-
-scripts/hooks/guard-retask-channel.sh	pre-agent	-	-
+scripts/hooks/guard-retask-channel.sh	static:nondeterministic	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
 scripts/hooks/guard-subagent-model.sh	pending	-	-
 scripts/hooks/guard-t3-route.sh	spy-only:pre-agent:allow-path-only	-	-
@@ -187,7 +187,7 @@ scripts/hooks/stop-chief-telegram-reply.sh	pending	-	-
 scripts/hooks/t3-maintainer-lib.sh	pending	-	-
 scripts/hooks/telegram-notification.sh	static:needs-live-state	-	-
 scripts/hooks/telegram-session-end.sh	static:needs-live-state	-	-
-scripts/hooks/trigger-cr-on-pr-create.sh	spy-only:post-bash:allow-path-only	-	-
+scripts/hooks/trigger-cr-on-pr-create.sh	spy-only:post-bash-create:allow-path-only	-	-
 scripts/hooks/trigger-cr-on-push.sh	static:needs-live-state	-	-
 scripts/lib/afk-sudo-request	pending	-	-
 scripts/lib/attest-trailers.sh	pending	-	-
@@ -277,6 +277,7 @@ pre-webfetch	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/wor
 pre-agent	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Agent","tool_input":{"description":"d","prompt":"p","subagent_type":"general-purpose"}}
 post-bash	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"","stderr":"","interrupted":false}}
 post-bash-shape	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","transcript_path":"shape.jsonl","tool_name":"Bash","tool_input":{"command":"ls"}}
+post-bash-create	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"gh pr create"},"tool_response":{"stdout":"","stderr":"","interrupted":false}}
 post-failure	{"hook_event_name":"PostToolUseFailure","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"false"},"error":"Exit code 1"}
 session-start	{"hook_event_name":"SessionStart","session_id":"s-hookjq","cwd":"/work","source":"startup"}
 session-end	{"hook_event_name":"SessionEnd","session_id":"s-hookjq","cwd":"/work","reason":"other"}
