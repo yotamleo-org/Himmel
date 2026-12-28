@@ -31,6 +31,6 @@ jobs:
       - name: A fresh project install and a session in it, scripted model
         if: matrix.check == 'session'
         run: /bin/bash scripts/vm/install-check/session.sh "$GITHUB_SHA" standin
-      - name: Install at the last release, update to this commit, uninstall
+      - name: A fresh project install of this commit, an update to a newer one, uninstall
         if: matrix.check == 'upgrade'
         run: /bin/bash scripts/vm/install-check/upgrade.sh "$GITHUB_SHA"

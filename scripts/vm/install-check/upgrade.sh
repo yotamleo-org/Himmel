@@ -41,7 +41,7 @@ echo "plugin himmel-ops: checkout $old_version, listed $(listed)"
 
 model_ready
 ask_setting() {
-    ask setting "$P" "Run exactly this command with the Bash tool and answer with its output only: printenv HIMMEL_NEWER_MAIN_SETTING || echo not-set" --allowedTools "Bash(printenv:*),Bash(echo:*)"
+    ask setting "$P" "Run exactly this command with the Bash tool and answer with its output only: printenv HIMMEL_NEWER_MAIN_SETTING || echo not-set" --allowedTools "Bash(printenv HIMMEL_NEWER_MAIN_SETTING),Bash(echo not-set)"
 }
 TAG=before-
 ask_rules
