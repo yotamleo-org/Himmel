@@ -537,7 +537,7 @@ if listed; then pass "19f cache unable to start: gh's own watch, run listed"; el
 nocache "19g cache unable to start, red required Linux check beside it" broken 1 'fail\tunit-tests' "$MAC"
 nocache "19h cache off, all green" off 0 'pass\tunit-tests'
 nocache "19i cache off, red macos-cadence with a pending required check" off 2 'pending\tunit-tests' "$MAC"
-if grep -- '--watch' "$CASE_DIR/calls.log" | grep -qv -- '--fail-fast'; then pass "19i2 the second watch drops --fail-fast"; else fail "19i2 retry watch" "$(grep -- '--watch' "$CASE_DIR/calls.log")"; fi
+if grep -- '--watch' "$CASE_DIR/calls.log" | grep -v -- '--fail-fast' >/dev/null; then pass "19i2 the second watch drops --fail-fast"; else fail "19i2 retry watch" "$(grep -- '--watch' "$CASE_DIR/calls.log")"; fi
 nocache "19j cache off, pending macos-cadence with a pending required check" off 2 'pending\tunit-tests' 'pending\tmacos-cadence / summary'
 TSV_ROWS="pass\tunit-tests\nfail\tlint\n$MAC" nocache "19l cache off, a check turning red between the two reads" off 1 'pass\tunit-tests' "$MAC"
 TSV_ERR=1 nocache "19m cache off, the filter read unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
