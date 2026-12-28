@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // ParityRequired and GoOnlyRequired are the classes each frozen set must
@@ -129,7 +130,7 @@ func treeDigest(dir string) (string, error) {
 		rel, _ := filepath.Rel(dir, p)
 		fmt.Fprintf(h, "%s\x00", rel)
 		if d.Type().IsRegular() {
-			b, err := os.ReadFile(p)
+			b, err := readIn(dir, rel)
 			if err != nil {
 				return err
 			}
@@ -150,7 +151,22 @@ func readIn(dir, rel string) ([]byte, error) {
 	if li.Mode()&fs.ModeSymlink != 0 {
 		return nil, fmt.Errorf("%w: %s", ErrSymlink, p)
 	}
-	return os.ReadFile(p)
+	if !li.Mode().IsRegular() {
+		return nil, fmt.Errorf("replay: %s is not a regular file", p)
+	}
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(li, info) {
+		return nil, fmt.Errorf("replay: input changed while opening %s", p)
+	}
+	return io.ReadAll(f)
 }
 
 func readJSON(dir, rel string, v any) error {
@@ -214,8 +230,7 @@ func sameList(a, b []string) bool {
 	return strings.Join(x, "\n") == strings.Join(y, "\n")
 }
 
-// LoadFixtures reads the frozen sets and their manifests and checks that each
-// required class is present.
+// LoadFixtures reads the frozen sets and validates their manifests. Run checks case coverage.
 func LoadFixtures(dir string) (*Fixtures, error) {
 	fx := &Fixtures{Dir: dir}
 	var err error

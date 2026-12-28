@@ -181,13 +181,18 @@ func ReplayRoute(b []byte, fx *Fixtures) (*RouteReport, error) {
 			continue
 		}
 		var outs []tableOut
-		okAll := true
 		for _, sum := range cands {
 			o, ok := tableOnly(fx.Route.Tables[sum], kind, fx.Route.Models[ver])
-			okAll = okAll && ok
-			outs = append(outs, o)
+			if ok {
+				outs = append(outs, o)
+			}
 		}
-		agree := okAll
+		if len(outs) == 0 {
+			rep.Unmatched++
+			rep.Failures = append(rep.Failures, fmt.Sprintf("route line %d: no candidate supports %s", lines[i], kind))
+			continue
+		}
+		agree := len(outs) == len(cands)
 		for _, o := range outs {
 			agree = agree && o == outs[0]
 		}

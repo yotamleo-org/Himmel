@@ -5,6 +5,7 @@
 # not-shown: the Go race tests (https://go.dev/doc/articles/race_detector), the pinned pre-cutover program runs and the report diff, which need a Go toolchain (scripts/himmel/test-route-replay.sh runs them), and macOS behaviour
 # billed-exempt: reads committed fixture files only; no model call is made
 set -u
+export LC_ALL=C
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

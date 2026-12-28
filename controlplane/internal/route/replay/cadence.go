@@ -281,7 +281,7 @@ func ReplayCadence(b []byte, fx *Fixtures, adm Admitter) (*CadenceReport, error)
 			rep.Failures = append(rep.Failures, fmt.Sprintf("cadence line %d: recorded %s, projection %s, no listed reason", lines[i], r.recorded, got))
 		}
 		tok, code := adm.Admit(r.in, got)
-		if f := fx.admissionFault(got, tok, code); f != "" {
+		if f := fx.admissionFault(r.in, got, tok, code); f != "" {
 			rep.Failures = append(rep.Failures, fmt.Sprintf("cadence line %d: %s", lines[i], f))
 		}
 		if code != "" {

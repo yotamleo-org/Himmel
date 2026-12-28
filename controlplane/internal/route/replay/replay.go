@@ -123,7 +123,7 @@ func Run(cfg Config) (*Report, error) {
 			}
 			delta := "-"
 			tok2, code := cfg.Admitter.Admit(s.input(), legacy)
-			if f := fx.admissionFault(legacy, tok2, code); f != "" {
+			if f := fx.admissionFault(s.input(), legacy, tok2, code); f != "" {
 				status = "ADMISSION-DIFFERS"
 				fail(fmt.Sprintf("parity %s: %s", s.Class, f))
 			}

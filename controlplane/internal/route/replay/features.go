@@ -25,7 +25,7 @@ var parityFeature = map[string]func(Snapshot, Input) bool{
 	"lift-on-burst":  func(_ Snapshot, in Input) bool { return weeklyBurst(in) && in.Lift },
 	"lift-off-burst": func(_ Snapshot, in Input) bool { return weeklyBurst(in) && !in.Lift },
 	"burst-ignored-with-five-hour": func(_ Snapshot, in Input) bool {
-		return in.FiveHour.IsNum() && in.BurstBase.IsNum() && in.SevenDay.V-in.BurstBase.V > burstCap
+		return in.Lane == "native" && !in.Lift && in.FiveHour.IsNum() && in.BurstBase.IsNum() && in.SevenDay.V-in.BurstBase.V > burstCap
 	},
 	"weekly-only": func(_ Snapshot, in Input) bool {
 		return in.Lane == "native" && !in.FiveHour.IsNum() && in.SevenDay.IsNum() && !in.BurstBase.IsNum() && !in.Lift

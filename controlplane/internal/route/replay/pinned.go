@@ -48,15 +48,7 @@ func VerifyPins(repoRoot string, pins map[string]string) error {
 		}
 	}
 	for _, rel := range requiredPins {
-		p := filepath.Join(repoRoot, rel)
-		li, err := os.Lstat(p)
-		if err != nil {
-			return fmt.Errorf("replay: pinned program %s: %w", rel, err)
-		}
-		if !li.Mode().IsRegular() {
-			return fmt.Errorf("%w: pinned program %s is not a regular file", ErrSymlink, rel)
-		}
-		b, err := os.ReadFile(p)
+		b, err := readIn(repoRoot, rel)
 		if err != nil {
 			return err
 		}
@@ -117,7 +109,7 @@ func NewScriptPinned(repoRoot, scratch string) (*ScriptPinned, error) {
 		if !e.Type().IsRegular() || !(strings.HasSuffix(n, ".sh") || n == "fleet_runtime.py") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "lib", n))
+		b, err := readIn(repoRoot, filepath.Join("scripts", "lib", n))
 		if err != nil {
 			return nil, err
 		}
