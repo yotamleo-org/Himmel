@@ -268,8 +268,9 @@ if [ -n "$adopt_to" ]; then
     [ -z "$adopted" ] || bullet="- ${stamp} bus-adopt: ${adopted//->/→}${via:+ [via $via]}"$'\n'"$bullet"
 fi
 
+kit="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/lib/prim.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/prim.sh" || { echo "append-results: cannot load prim.sh - nothing written" >&2; exit 13; }
+. "$kit/../../lib/prim.sh" ||{ echo "append-results: cannot load prim.sh - nothing written" >&2; exit 13; }
 scan_dir="$(tmpdir)" || { echo "append-results: cannot make a temp dir for the secret scan; check TMPDIR - nothing written" >&2; exit 13; }
 scan="$scan_dir/bullet"
 printf '%s\n' "$bullet" > "$scan" || { rm -f "$scan"; rmdir "$scan_dir"; echo "append-results: cannot write the file for the secret scan - nothing written" >&2; exit 13; }
