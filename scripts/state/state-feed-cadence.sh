@@ -146,7 +146,7 @@ check_worktree_growth() {
     count=$(git -C "$repo" worktree list --porcelain -z | {
         n=0
         while IFS= read -r -d '' field; do
-            case "$field" in "worktree "*) n=$((n + 1)) ;; esac
+            case "$field" in ("worktree "*) n=$((n + 1)) ;; esac
         done
         [ "$n" -gt 0 ] && printf '%s' "$((n - 1))"
     }) || return 1
