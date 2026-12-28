@@ -86,10 +86,11 @@ grepq "$outB" 'not valid inside the himmel checkout' \
 echo "ok: case b — a himmel-VENDORING adopter repo is not caught by the refusal (the detector is identity, not content)"
 
 cloneN="$work/n-clone"; make_clone_fixture "$cloneN"
-homeN="$work/n-home"; mkdir -p "$homeN" "$cloneN/.claude"
+homeN="$work/n-home"; mkdir -p "$homeN" "$cloneN/.claude" "$work/n-bin"
+printf '#!/bin/sh\nexit 0\n' > "$work/n-bin/claude"; chmod +x "$work/n-bin/claude"
 printf '{"source":true}\n' > "$cloneN/.claude/settings.json"
 set +e
-outN=$( cd "$cloneN" && HOME="$homeN" USERPROFILE="$(winpath "$homeN")" HIMMELCTL_CACHE_DIR="$(winpath "$homeN/himmelctl-cache")" \
+outN=$( cd "$cloneN" && PATH="$work/n-bin:$PATH" HOME="$homeN" USERPROFILE="$(winpath "$homeN")" HIMMELCTL_CACHE_DIR="$(winpath "$homeN/himmelctl-cache")" \
   HIMMEL_LUNA_CONFIG_PATH="$(winpath "$homeN/himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 HIMMEL_USER_SCOPE_INSTALL=0 \
   HIMMELCTL_REPO_ROOT="$(winpath "$cloneN")" "$node_bin" "$wizard" install --scope project </dev/null 2>&1 ); rcN=$?
 set -e
