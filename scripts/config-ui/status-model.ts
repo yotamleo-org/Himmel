@@ -173,6 +173,8 @@ const SOURCE_NAMES: Record<SrcId, string> = { jira: "the Jira copy", db: "the st
 export function buildStatus(f: Facts, version: string | null, now: number): { model: StatusModel; closed: { tag: string; tickets: Closed[] } } {
   const issues = f.jira?.issues ?? new Map<string, Issue>(), list = f.jira?.versions ?? [], db = f.db;
   const versionFor = (i: Issue) => (i.fv.length ? versionOf(i, list) : NO_VERSION);
+  const asIs = (s: string) => s, plain = f.plain ?? asIs, today = localDay(now);
+  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now);
   const totals = new Map([...list.map((v) => v.n), NO_VERSION].map((n) => [n, { total: 0, done: 0 }]));
   const keysOf = new Map<string, string[]>(), openChildren = new Map<string, number>();
   for (const [key, i] of issues) {
@@ -190,6 +192,12 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const dbTickets = new Map((db?.tickets ?? []).map((t) => [t.key, t]));
   if (!f.jira) for (const p of db?.prs ?? []) if (p.ticket && !dbTickets.has(p.ticket)) dbTickets.set(p.ticket, { key: p.ticket, state: "none", malformed: false });
   const known = (key: string) => (f.jira ? issues.has(key) : dbTickets.has(key));
+  for (const p of work?.audit?.pieces ?? []) {
+    if (p.ticket && !known(p.ticket)) p.ticket = null;
+    const i = p.ticket ? issues.get(p.ticket) : undefined;
+    p.version = !f.jira ? null : i ? versionFor(i) ?? i.fv.at(-1)! : p.version && totals.has(p.version) ? p.version : NO_VERSION;
+  }
+  const marked = new Set((work?.audit?.pieces ?? []).filter((p) => p.state !== "letgo").map((p) => p.ticket));
   const prs = openPrs(f, known), sessions = runningSessions(f, prs, known);
   const prsOf = new Map<string, Pr[]>(), holdsOf = new Map<string, string[]>(), owedOf = new Map<string, number>();
   for (const p of prs) if (p.ticket) push(prsOf, p.ticket, p);
@@ -198,7 +206,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
 
   const base = (key: string, step: StepId, i?: Issue): Base => ({
     key, title: i?.title || key, type: i?.type ?? "", priority: i?.priority ?? "", area: i?.sector ?? "", labels: i?.labels ?? [], parent: i?.parent ?? null,
-    created: i?.created ?? "", changed: i?.upd ?? "", step, promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
+    created: i?.created ?? "", changed: i?.upd ?? "", step, ...(marked.has(key) ? { dropped: true as const } : {}), promise: f.promises?.of.get(key) ?? 0, owed: owedOf.get(key) ?? 0, merged: (f.git?.get(key) ?? []).map((m) => m.number),
   });
   const tickets: Ticket[] = [], closed: Closed[] = [];
   const add = (b: Base, jira: string, rest: Pick<Ticket, "blockedBy" | "openSubtasks">, note?: string) => {
@@ -273,8 +281,6 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
   const isShut = (k: string) => (f.jira ? issues.has(k) && !isOpenKey(k) : isClosed.has(k)), owing = liveRows(f.owed ?? [], isShut);
-  const asIs = (s: string) => s, plain = f.plain ?? asIs, today = localDay(now);
-  const work = workOf(db?.rows ?? [], (f.recent ?? []).filter((p) => p.day === today).map((p) => ({ ...p, title: plain(p.title) })), plain, now);
   const found = operatorItems(owing.rows, f.questions ?? null, (key) => issues.get(key)?.title);
   const needs = work?.lists.needs ? { ready: needsOf(db!.rows, f.redact ?? asIs, plain), notReady: [...found.notReady, ...found.ready.map((a) => ({ id: a.id, key: a.key, text: a.text, reason: "not on the list" }))] } : found;
   const ledger = f.sources.owed, owed: StatusModel["owed"] = work?.lists.needs ? { state: f.sources.db.state === "error" ? "failed" : "ok", ...(f.sources.db.reason ? { reason: f.sources.db.reason } : {}) } : {
