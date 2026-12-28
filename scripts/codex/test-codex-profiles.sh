@@ -112,6 +112,11 @@ expect_ok "shared config disables the absolute skill path" grep -qxF "path = \"$
 expect_ok "root references point into the shared copy" grep -qF "run $H/taste-skill/scripts/gate.mjs then $H/taste-skill/x" "$H/taste-skill/scripts/note.md"
 expect_eq "11 both quoted roots point to the shared copy" "$(grep -cFx "run \"$H\"/taste-skill/scripts/gate.mjs" "$H/taste-skill/scripts/note.md")" 2
 expect_ok "plugin source retains its root references" grep -qF 'CLAUDE_PLUGIN_ROOT' "$T/plug/c/skills/taste-skill/scripts/note.md"
+space_home="$T/Application Support/Codex"
+expect_ok "install under a path with spaces" env CODEX_HOME="$space_home" bash "$CP" --apply
+space_root="$space_home/skills/himmel-roles"
+expect_ok "unquoted command roots stay one shell word" grep -Fxq "run \"$space_root\"/taste-skill/scripts/gate.mjs then \"$space_root/taste-skill\"/x" "$space_root/taste-skill/scripts/note.md"
+expect_eq "quoted command roots are quoted once" "$(grep -cFx "run \"$space_root\"/taste-skill/scripts/gate.mjs" "$space_root/taste-skill/scripts/note.md")" 2
 expect_eq "exact check status for a current role" "$(bash "$CP" --check --profile design)" 'OK codex_design'
 out="$(HIMMEL_AGY_SKILL_CACHE="$T/missing-cache" bash "$CP" --check --profile design 2>&1)"; rc=$?
 expect_eq "7 design checks without the creative pin" "$rc:$out" '0:OK codex_design'
@@ -237,7 +242,7 @@ exec "$REAL_PYTHON" -I -c '
 import errno, os, pathlib, runpy, sys
 script, action = sys.argv[1:3]
 sys.argv = sys.argv[1:]
-unlink, rename = os.unlink, os.rename
+unlink, rename, replace, link = os.unlink, os.rename, os.replace, os.link
 fault = os.environ.get("TEST_FAULT")
 def test_unlink(path, *args, **kwargs):
     if "config.toml.bak.2000" in os.fspath(path) and fault == "prune":
@@ -245,15 +250,32 @@ def test_unlink(path, *args, **kwargs):
             unlink(path, *args, **kwargs)
             return unlink(path, *args, **kwargs)
         raise PermissionError(errno.EACCES, "fixture denies pruning", path)
+    if pathlib.Path(path).name == "config.toml" and fault == "edit":
+        pathlib.Path(path).write_text("# last moment edit\n")
     unlink(path, *args, **kwargs)
     if pathlib.Path(path).name == "config.toml" and fault == "foreign":
         pathlib.Path(path).write_text("# a foreign write\n")
+def test_replace(src, dst, *args, **kwargs):
+    if pathlib.Path(dst).name == "config.toml" and fault == "edit":
+        pathlib.Path(dst).write_text("# last moment edit\n")
+    replace(src, dst, *args, **kwargs)
+    if pathlib.Path(src).name == "config.toml" and fault == "foreign":
+        pathlib.Path(src).write_text("# a foreign write\n")
+def test_link(src, dst, *args, **kwargs):
+    if "config.toml.bak.pending-" in os.fspath(dst):
+        pathlib.Path(dst).with_name("config.toml").write_text("# last moment edit\n")
+    link(src, dst, *args, **kwargs)
 def test_rename(src, dst, *args, **kwargs):
     if os.path.basename(src) == "new":
         raise OSError(errno.EIO, "fixture denies publication", dst)
     return rename(src, dst, *args, **kwargs)
 if action == "remove" and fault in ("prune", "foreign"):
     os.unlink = test_unlink
+    os.replace = test_replace
+if action in ("apply", "remove") and fault == "edit":
+    os.unlink = test_unlink
+    os.link = test_link
+    os.replace = test_replace
 if action == "apply" and fault == "rename":
     os.rename = test_rename
 runpy.run_path(script, run_name="__main__")
@@ -276,6 +298,19 @@ expect_eq "3 a foreign write after publication is reported" "$rc" 2
 expect_ok "3 the post-publication diagnostic is shown" grep -qF 'changed while publishing' <<<"$out"
 expect_eq "3 the foreign write stays" "$(cat "$CODEX_HOME/config.toml")" '# a foreign write'
 expect_ok "3 a foreign write after publication never restores the old skills" test ! -e "$H"
+
+for op in apply remove; do
+    fresh
+    if [ "$op" = remove ]; then
+        expect_ok "install before testing a concurrent removal" bash "$CP" --apply
+    else
+        printf '# original\n' > "$CODEX_HOME/config.toml"
+    fi
+    out="$(TEST_FAULT=edit PATH="$T/fault-bin:$PATH" bash "$CP" "--$op" 2>&1)"; rc=$?
+    expect_eq "$op detects the last moment write" "$rc" 2
+    expect_ok "$op identifies the preserved file" grep -Fq 'config.toml.bak.' <<<"$out"
+    expect_eq "$op saves the actual displaced file" "$(cat "$CODEX_HOME"/config.toml.bak.*)" '# last moment edit'
+done
 
 fresh
 expect_ok "4 fixture is installed before a failed rename" bash "$CP" --apply

@@ -55,6 +55,13 @@ case "$1" in
     [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/fresh"; echo "WROTE $CSTUB_ROOT"; exit 0 ;;
   --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
   --check)
+    if [ "$#" = 1 ]; then
+      if [ -n "${CSTUB_EXTRA:-}" ] && [ ! -e "$CSTUB_ROOT/fresh" ]; then
+        echo "NOT OK codex_design; installed; shared skill folder or config block differs"
+        exit 1
+      fi
+      exit 0
+    fi
     if [ "$3" = "${CSTUB_BAD:-}" ]; then echo "bad-$3" >&2; exit 2; fi
     if [ -n "${CSTUB_STALE:-}" ]; then
       [ -e "$CSTUB_ROOT/fresh" ] && { echo "OK codex_$3"; exit 0; }
@@ -1064,6 +1071,9 @@ expect_eq "CX1 worker mark comes from the Codex id" "$(env_of "$AS" codex_design
 fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","enabled":false,"config":{"launchArgs":"-c old=1","binaryPath":"/custom"}}}}'
 expect_ok "CX1 refreshes an existing shared instance" codex_run CSTUB_LIST=design
 expect_eq "CX1 refresh keeps the toggle and other config" "$(jq -c '.providerInstances.codex_design | {enabled,config}' "$AS")" '{"enabled":false,"config":{"launchArgs":"-c x=1","binaryPath":"/custom"}}'
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--sandbox read-only"}}}}'
+expect_ok "CX1 apply with operator sandbox" codex_run CSTUB_LIST=design
+expect_ok "CX1 a role refresh retains the read-only sandbox" grep -Fq -- "--sandbox read-only" <<<"$(launch_args "$AS" codex_design)"
 fresh_as
 out="$(codex_run CSTUB_LIST="design creative")"; rc=$?
 expect_eq "CX2 two profiles are both added" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
@@ -1154,6 +1164,9 @@ expect_eq "CXR2 --dry-run never applies a home" "$(applies)" 0
 expect_fail "CXR2 and touches no home" test -e "$CR/fresh"
 expect_ok "CXR2 and settings are untouched" cmp -s "$AS" "$T/cx.orig"
 expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply" <<<"$out"
+stale_homes
+out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1)"
+expect_eq "a retired skill alone triggers a shared refresh" "$(applies)" 1
 stale_homes; rm -rf "$CR"
 out="$(stale_run)"
 expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 0
@@ -1187,13 +1200,14 @@ stale_homes; rm -f "$T/cx-link"; ln -s "$CR" "$T/cx-link"
 out="$(stale_run CSTUB_ROOT="$T/cx-link" CODEX_HOME="$(cd "$CR/design" && pwd -P)")"
 expect_eq "CXR9 a symlinked profile root still guards the thread's physical home" "$(applies)" 0
 
-mkdir -p "$T/codex-input/a"
+mkdir -p "$T/codex-input/a" "$T/codex-input/b"
+printf -- '---\nname: retired-skill\ndescription: Optional skill.\n---\n' > "$T/codex-input/b/SKILL.md"
 printf -- '---\nname: proof-skill\ndescription: Fixture skill.\n---\n' > "$T/codex-input/a/SKILL.md"
 CXREPO="$T/cxrepo"; CXHOME="$T/cx-home"
 mkdir -p "$CXHOME"
 mk_repo "$CXREPO" || { bad "cannot build the Codex fixture checkout"; exit 1; }
 printf '%s\n' '{"profiles":{"design":{"fromAgy":"design"}}}' > "$CXREPO/scripts/codex/codex-profiles.json"
-printf 'case "$1" in --purposes) echo "{}" ;; --resolve) printf "%%s\\ta\\n" "%s" ;; esac\n' "$T/codex-input" > "$CXREPO/scripts/t3/antigravity-profiles.sh"
+printf 'case "$1" in --purposes) echo "{}" ;; --resolve) for f in "%s"/*; do dirname "$f" | tr "\\n" "\\t"; basename "$f"; done ;; esac\n' "$T/codex-input" > "$CXREPO/scripts/t3/antigravity-profiles.sh"
 cp "$T/resolver2.sh" "$CXREPO/scripts/lanes/profile-settings.sh"
 commit_repo "$CXREPO" || { bad "cannot commit the Codex fixture checkout"; exit 1; }
 cx_write() { env HOME="$CXHOME" bash "$CXREPO/scripts/t3/provider-instances.sh" --apply --settings-file "$AS" --only codex_design; }
@@ -1208,6 +1222,12 @@ expect_ok "CX-real the copied skill matches its source" cmp -s "$T/codex-input/a
 expect_ok "CX-real entry activates the installed copy by path without a home" jq -e '
     .providerInstances.codex_design.config | keys == ["launchArgs"] and (.launchArgs | contains("/skills/himmel-roles/a/SKILL.md\",enabled=true"))
 ' "$AS"
+
+expect_ok "CX-real the optional skill was installed" test -d "$CXHOME/.codex/skills/himmel-roles/b"
+mv "$T/codex-input/b" "$T/retired-input"
+expect_ok "CX-real a refresh after a skill is retired" cx_write
+expect_fail "CX-real the retired directory is gone" test -e "$CXHOME/.codex/skills/himmel-roles/b"
+expect_fail "CX-real the retired path is gone from config" grep -Fq '/himmel-roles/b/' "$CXHOME/.codex/config.toml"
 
 only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha PI_STUB=1 "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
 pi_keys() { jq -c '.providerInstances | keys' "$AS"; }
@@ -1700,6 +1720,8 @@ wy_home() { jq -cn --arg h "$1" '{providerInstances:{mine:{driver:"codex",config
 expect_eq "Wy settings that cannot be read while asking count as busy" "$(wy_busy "$wy/absent.json")" busy
 printf '%s\n' '{"providerInstances":{"mine":{"driver":"codex"}}}' > "$wy/settings.json"
 expect_eq "Wy a custom Codex instance with no separate home shares the skills" "$(wy_busy "$wy/settings.json")" busy
+printf '%s\n' '{"providerInstances":{"mine":{"driver":"other"}}}' > "$wy/settings.json"
+expect_eq "Wy a known different provider does not hold Codex" "$(wy_busy "$wy/settings.json")" idle
 expect_eq "Wy the same home written through a link" "$(wy_home "$wy/link")" busy
 expect_eq "Wy the same home written with a closing slash" "$(wy_home "$wy/home/")" busy
 expect_eq "Wy control: another home" "$(wy_home "$wy/other")" idle

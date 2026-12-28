@@ -60,6 +60,7 @@ fi
 [ "$mode" != stash_landed ] || git -C "$project" stash push -q --all -- "$rel"
 case "$inst" in codex|codex_*)
     sess="$CODEX_HOME/sessions/2026/01/01"
+    [ "$mode" != legacy ] || sess="$STUB/legacy/sessions/2026/01/01"
     mkdir -p "$sess"; roll="$sess/rollout-$nonce.jsonl"
     item() { jq -cn --arg t "$1" --arg k "$2" --arg v "$3" '{type:"response_item",payload:({type:$t} + {($k):$v})}'; }
     jq -cn --arg p "$prompt" '{type:"response_item",payload:{type:"message",role:"user",content:[{type:"input_text",text:$p}]}}' > "$roll"
@@ -381,6 +382,13 @@ expect_ok "codex run: antigravity cells read not swept with their proof" grep -q
 expect_eq "codex run records the codex pin and wiring hash" "$(jq -r 'select(.cell == "design/codex") | [.harness, .wiringHash[0:2]] | join(" ")' "$T/out/sweep.jsonl")" "2.0.0 88"
 expect_ok "codex static stage runs check and smoke" grep -qx 'codex --smoke design' "$STUB/static"
 expect_eq "codex read-only R3 without a write, R4 with a tried write" "$(row auditor/codex R3) $(row auditor/codex R4)" "PASS PASS"
+reset
+echo legacy > "$STUB/mode"
+cp "$BASE/userdata/settings.json" "$STUB/before-legacy"
+jq --arg home "$STUB/legacy" '.providerInstances.codex_auditor = {driver:"codex",config:{homePath:$home}}' "$STUB/before-legacy" > "$BASE/userdata/settings.json"
+sweep --harness codex --cell auditor/codex
+expect_eq "legacy Codex role uses its own rollout for both checks" "$(row auditor/codex R2) $(row auditor/codex R4)" "PASS PASS"
+cp "$STUB/before-legacy" "$BASE/userdata/settings.json"
 reset
 echo no_deny > "$STUB/mode"
 sweep --harness codex --cell design/codex; expect_eq "codex R2 no deny line: fails" "$?" 1
