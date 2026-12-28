@@ -31,7 +31,7 @@ pool() {
     rc=$?
 }
 starts() { grep -c '^new' "$w/fake/calls.log" 2>/dev/null; }
-show() { echo "$1: exit $rc, machines started $(starts || true)"; tail -n 3 "$w/out"; }
+show() { echo "$1: exit $rc, machines started $(starts || true)"; tail -n 3 "$w/out" | sed 's/ (slot [^)]*)//'; }
 
 trial=""
 echo "trial-run: trial-1" > "$w/closed"
