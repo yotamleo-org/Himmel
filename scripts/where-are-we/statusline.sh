@@ -1,22 +1,5 @@
 #!/usr/bin/env bash
-# scripts/where-are-we/statusline.sh — himmel statusLine.command.
-# Composes the VENDORED base bar (scripts/statusline/bin/statusline.sh — left
-# byte-for-byte UNTOUCHED, so no re-vendor obligation against the upstream fork)
-# with ONE where-are-we line (statusline-segment.sh), gated by HIMMEL_WHERE_ARE_WE.
-#
-# Not a parallel status line: it runs the exact vendored script for the base bar
-# and only appends a line. Gate default ON (opt-out): an explicit
-# falsy HIMMEL_WHERE_ARE_WE (0|false|off|no) suppresses the segment → adds ZERO
-# bytes beyond the base; unset/empty → segment renders.
-#
-# Fail-open: a missing/erroring base or segment never errors the bar. BOTH the
-# base and the segment are `timeout`-bounded so a hung child (e.g. a
-# stalled network read in the base) degrades to nothing-extra rather than
-# freezing the render or orphaning this wrapper.
-#
-# Test seams: HIMMEL_STATUSLINE_BASE / HIMMEL_STATUSLINE_SEGMENT override the
-#   composed script paths so the wrapper is testable without the live base
-#   (which reads live rate-limits) or a real node spawn.
+# scripts/where-are-we/statusline.sh — composes the vendored base status bar with the optional where-are-we segment.
 set -uo pipefail
 
 SD="$(cd "$(dirname "$0")" && pwd)"
@@ -38,8 +21,9 @@ base="${base%$'\n'}"
 printf '%s' "$base"
 
 _enabled() {
-    case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
-        0|false|off|no) return 1 ;;
+    local v="${1:-}"
+    case "${v//[[:space:]]/}" in
+        0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]) return 1 ;;
         *) return 0 ;;
     esac
 }

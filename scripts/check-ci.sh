@@ -241,7 +241,7 @@ exit codes: 0 = checks green + all blocking review threads resolved
                 plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason fixed|followup|rejected, then re-run.
                 An unreadable read is 2.
             --max-wait below --settle is a usage error (64).
-            --no-wait: one fresh read, zero sleeps; pending is 7, never 5.
+            --no-wait: one fresh read, zero sleeps; pending is 7, never 5. With an explicit --settle above 0 and a green first read: one settle and a second fresh read.
 env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely (repos without CodeRabbit)
      CR_APP=1|0 forces that same read on/off, overriding the automatic probe (see scripts/lib/coderabbit-available.sh)
      CHECK_CI_SLEEP_CMD replaces the command every wall-clock wait runs (default sleep; hermetic suites set it to :)
@@ -277,6 +277,7 @@ EXCEPT_CTX=""
 EXCEPT_ARG=""
 GRACE=180
 SETTLE="${CHECK_CI_SETTLE:-5}"
+SETTLE_FLAG=0
 CODERABBIT_ADVISORY="${CHECK_CI_CODERABBIT_ADVISORY:-0}"
 MAX_WAIT="${CHECK_CI_MAX_WAIT:-900}"
 POLL="${CHECK_CI_POLL_INTERVAL:-10}"
@@ -376,7 +377,7 @@ while [ $# -gt 0 ]; do
             GRACE="$2"; shift 2 ;;
         --settle)
             if [ $# -lt 2 ]; then echo "check-ci: --settle needs a value" >&2; usage; exit 64; fi
-            SETTLE="$2"; shift 2 ;;
+            SETTLE="$2"; SETTLE_FLAG=1; shift 2 ;;
         --max-wait)
             if [ $# -lt 2 ]; then echo "check-ci: --max-wait needs a value" >&2; usage; exit 64; fi
             MAX_WAIT="$2"; shift 2 ;;
@@ -408,7 +409,8 @@ case "$MAX_WAIT" in
 esac
 MAX_WAIT=$((10#$MAX_WAIT))
 if [ "$NO_WAIT" -eq 1 ] && [ -z "$RUN_ID" ]; then
-    GRACE=0; SETTLE=0; CACHE_TTL="$DECIDE_TTL"
+    GRACE=0; CACHE_TTL="$DECIDE_TTL"
+    [ "$SETTLE_FLAG" -eq 1 ] || SETTLE=0
     export CHECK_CI_CACHE_TTL="$CACHE_TTL" CHECK_CI_DISTINCT_DEADLINE=1
 fi
 if [ -n "$RUN_ID" ]; then
@@ -545,12 +547,14 @@ _rl_recover() {
 if ! rl_bound=$(_rl_bound) || ! ghb_wait_for_budget "$rl_bound" "$CHECK_CI_SLEEP_CMD"; then
     echo "check-ci: GitHub GraphQL budget exhausted and the reset is beyond --max-wait (${MAX_WAIT}s) — cannot evaluate the gate; re-run after the reset" >&2
     _refused_note graphql
+    [ "$NO_WAIT" -ne 1 ] || _no_wait_pending "GitHub GraphQL budget exhausted"
     exit 2
 fi
 _refused_clear
 if ! rl_bound=$(_rl_bound) || ! ghq_wait_core "$rl_bound" "$CHECK_CI_SLEEP_CMD"; then
     echo "check-ci: GitHub REST core budget exhausted on every token and the reset is beyond --max-wait (${MAX_WAIT}s) — cannot evaluate the gate; re-run after the reset" >&2
     _refused_note core
+    [ "$NO_WAIT" -ne 1 ] || _no_wait_pending "GitHub REST core budget exhausted"
     exit 2
 fi
 _refused_clear
@@ -648,19 +652,49 @@ if [ "$CACHE_ON" -eq 1 ]; then _prune_cache_dir "${CHECK_CI_CACHE_DIR:-${HOME:-/
 . "$(cd "$(dirname "$0")" && pwd)/lib/non-gating-contexts.sh"
 
 _pr_rows_all() {
+    local raw
     if [ "$CACHE_ON" -eq 1 ]; then
         _cic_get_bounded "$1" || return 1
-        [ -z "$CIC_ROWS" ] || printf '%s\n' "$CIC_ROWS" | ngc_drop_rows
+        raw=$CIC_ROWS
+    else
+        raw=$(pr_checks --json bucket,name --jq '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null) || return 1
+    fi
+    [ -z "$raw" ] || printf '%s\n' "$raw" | ngc_drop_rows
+}
+
+_probe_rows() {
+    if [ "$CACHE_ON" -eq 1 ]; then
+        _cic_get_bounded "$DECIDE_TTL" || return 1
+        printf '%s\n' "$CIC_ROWS"
         return 0
     fi
-    pr_checks --json bucket,name --jq '.[] | "\(.bucket)\t\(.name)"' 2>/dev/null
+    pr_checks --json bucket,name --jq '.[] | [.bucket, .name] | @tsv' 2>/dev/null
+}
+
+_filtered_read() {
+    local raw
+    if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then return 0; fi
+    raw=$(_probe_rows) || return 2
+    [ -n "$raw" ] && [ "$(printf '%s\n' "$raw" | ngc_drop_rows)" != "$raw" ]
+}
+
+_held_verdict() {
+    local raw
+    raw=$(_probe_rows) || return 2
+    printf '%s\n' "$raw" | awk -F'\t' '$1 == "fail" { f = 1 } END { exit !f }' || return 2
+    printf '%s\n' "$raw" | ngc_drop_rows | awk -F'\t' -v x="$EXCEPT_CTX" '
+        !NF || (x != "" && $2 == x) { next }
+        { seen = 1 }
+        $1 == "pass" || $1 == "skipping" || $1 == "cancel" { next }
+        $1 == "fail" { red = 1; next }
+        tolower($2) != "coderabbit" { open = 1 }
+        END { exit red ? 3 : (open || !seen) ? 1 : 0 }'
 }
 
 _not_gating_report() {
-    local held
-    [ "$CACHE_ON" -eq 1 ] || return 0
-    _cic_get_bounded "$DECIDE_TTL" || return 0
-    held=$(printf '%s\n' "$CIC_ROWS" | ngc_workflow_rows)
+    local raw held
+    raw=$(_probe_rows) || return 0
+    held=$(printf '%s\n' "$raw" | ngc_workflow_rows)
     [ -n "$held" ] || return 0
     echo "check-ci: not gating (macos-cadence runs never hold a merge):" >&2
     printf '%s\n' "$held" | awk -F'\t' '{ print "check-ci:   " $2 " [" $1 "]" }' >&2
@@ -675,10 +709,13 @@ pr_rows() {
 
 _fail_count() {
     local rows
-    if [ "$CACHE_ON" -eq 0 ] && [ -z "$EXCEPT_CTX" ]; then
-        pr_checks --json bucket --jq '[.[] | select(.bucket == "fail")] | length' 2>/dev/null
-        return
-    fi
+    _filtered_read
+    case $? in
+        0) ;;
+        1) pr_checks --json bucket --jq '[.[] | select(.bucket == "fail")] | length' 2>/dev/null
+           return ;;
+        *) return 0 ;;
+    esac
     rows=$(pr_rows "$DECIDE_TTL") || return 0
     printf '%s\n' "$rows" | awk -F'\t' '$1 == "fail" { c++ } END { print c + 0 }'
 }
@@ -809,6 +846,7 @@ required_gate() {
         reqs=$(required_set) || rs_rc=$?
     done
     if [ "$rs_rc" -eq 3 ]; then _grace_deadline "required-set read still failing transiently"; fi
+    if [ "$rs_rc" -eq 3 ] && [ "$NO_WAIT" -eq 1 ]; then _no_wait_pending "required-check list read failed transiently"; fi
     if [ "$rs_rc" -eq 3 ]; then
         echo "check-ci: BLOCKED — required-set unreadable (transient): the read of the checks GitHub requires on this PR's base branch kept failing with a rate limit, 5xx or network error for ${GRACE}s. Refusing rather than treating it as an empty set; no operator alert, re-run once GitHub answers (exit 5)" >&2
         _transient set
@@ -835,6 +873,7 @@ required_gate() {
                 pr_rc=0
                 prows=$(_producer_rows) || pr_rc=$?
             fi
+            if [ "$pr_rc" -eq 3 ] && [ "$NO_WAIT" -eq 1 ]; then _no_wait_pending "required-check producers read failed transiently"; fi
             if [ "$pr_rc" -eq 3 ]; then
                 echo "check-ci: BLOCKED — required-check producers unreadable (transient): the read of which app reported each check kept failing with a rate limit or a quota pause. Refusing rather than matching by name alone; no operator alert, re-run once GitHub answers (exit 5)" >&2
                 _transient set
@@ -937,7 +976,7 @@ watch_decidable() {
 
 _watch_decidable_at() {
     local rows first n low
-    if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then
+    if _filtered_read; then
         rows=$(pr_rows "$1") || return 1
         [ -n "$rows" ] || return 1
         rows=$(printf '%s\n' "$rows" | awk -F'\t' '$1 != "pass" && $1 != "skipping" && $1 != "fail" && $1 != "cancel" { print $2 }')
@@ -961,7 +1000,7 @@ _watch_decidable_at() {
 }
 
 _pending_checks_report() {
-    if [ "$CACHE_ON" -eq 1 ] || [ -n "$EXCEPT_CTX" ]; then
+    if _filtered_read; then
         local rows
         rows=$(pr_rows "$CACHE_TTL") || return 0
         printf '%s\n' "$rows" | awk -F'\t' '
@@ -985,12 +1024,13 @@ _except_ctx_stands_alone() {
     watch_decidable && _except_ctx_not_green
 }
 
+HELD_RED=""
 watch_round() {
     local extend_ok="${1:-1}"
     local err_file err wpid stopped failed rc_file gh_pid_file gh_pid_recorded _gh_pid_wait
     local WATCH_CAP=0 LIB_CAP left_now
     local watch_ff=--fail-fast
-    [ -z "$EXCEPT_CTX" ] || watch_ff=""
+    [ -z "$EXCEPT_CTX$HELD_RED" ] || watch_ff=""
     if [ "$MAX_WAIT" -gt 0 ]; then
         left_now=$(_budget_left)
         if [ "$extend_ok" -eq 1 ]; then WATCH_CAP=$(((left_now + 1) / 2)); else WATCH_CAP=$left_now; fi
@@ -1078,7 +1118,15 @@ watch_round() {
             esac
             if [ "$failed" -eq 0 ]; then
                 if [ -n "$EXCEPT_CTX" ] && _except_ctx_stands_alone; then return 0; fi
-                echo "check-ci: watch exited rc=1 but no check is in the fail bucket — cannot evaluate the gate; re-run" >&2
+                if [ "$CACHE_ON" -eq 0 ]; then
+                    _held_verdict
+                    case $? in
+                        0) return 0 ;;
+                        1) if [ -n "$watch_ff" ]; then HELD_RED=1; watch_round "$extend_ok"; return $?; fi ;;
+                        3) red_exit "$rc" $((SECONDS - watch_start)) ;;
+                    esac
+                fi
+                echo "check-ci: watch exited rc=1 but no gating check reads as failed (one may still be open, none may have reported, or a read failed) — cannot evaluate the gate; re-run" >&2
                 exit 2
             fi
             red_exit "$rc" $((SECONDS - watch_start))
@@ -1879,6 +1927,7 @@ merge_state_gate() {
             echo "check-ci: could not read GitHub's mergeStateStatus within ${GRACE}s — cannot evaluate; re-run" >&2
             exit 2 ;;
         *)
+            if [ "$NO_WAIT" -eq 1 ] && [ "$state" = UNKNOWN ]; then _no_wait_pending "GitHub has not computed the merge state yet"; fi
             echo "check-ci: GitHub's mergeStateStatus is still '$state' after ${GRACE}s — not computed or not recognized; cannot evaluate, re-run" >&2
             exit 2 ;;
     esac
@@ -1912,8 +1961,10 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
 fi
 
 no_wait_round() {
-    local rows failed pend
-    rows=$(pr_rows "$DECIDE_TTL") || { echo "check-ci: --no-wait: the structured check read failed — cannot evaluate the gate; re-run" >&2; exit 2; }
+    local rows failed pend t=$SECONDS ttl=$DECIDE_TTL
+    [ "$SETTLE_FLAG" -eq 0 ] || ttl=0
+    rows=$(pr_rows "$ttl") || { echo "check-ci: --no-wait: the structured check read failed — cannot evaluate the gate; re-run" >&2; exit 2; }
+    echo "check-ci: no-wait look took $((SECONDS - t))s" >&2
     [ -n "$rows" ] || _no_wait_pending "no checks reported"
     failed=$(printf '%s\n' "$rows" | awk -F'\t' '$1 == "fail" { c++ } END { print c + 0 }')
     if [ "$failed" -gt 0 ]; then
@@ -1937,7 +1988,7 @@ if [ "$SETTLE" -gt 0 ]; then
         echo "check-ci: DEADLINE-PENDING — the ${MAX_WAIT}s --max-wait deadline left only ${settle_for}s of the ${SETTLE}s settle window; not certifying an incomplete check set (not an error, re-invoke)" >&2
         _deadline_exit
     fi
-    watch_round
+    if [ "$NO_WAIT" -eq 1 ]; then no_wait_round; else watch_round; fi
 fi
 
 required_gate 0

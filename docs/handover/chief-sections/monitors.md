@@ -114,7 +114,7 @@ absent when every held worker has a record naming this chief or the bus has no p
 named claude). Its mail wakes nothing. `capped` is different: the waker is still
 running but typed its wake 5 times (`--max-wakes`) for the same unread mail and nobody
 read it, so it types no more until a new message arrives. The worker is finished, stuck
-or over its context fill line and cannot read: check its newest Results bullet, then send
+or cannot read: check its newest Results bullet, then send
 it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch it from its RESUME doc,
 or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
 left a state file.
@@ -140,7 +140,7 @@ write them in the session scratchpad, not in the repo. The context-fill probe
 (`scripts/context-fill.sh --percent`) **fails inside a Monitor** — run it in an
 ordinary Bash call.
 
-**Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints one `budget ... verdict=OK|HANDOVER` line (the turn, cache-read and context-fill thresholds, their env names, the exit codes and why an estimated fill is not counted are in its header). Hand over at `HANDOVER`, the same duty as the 90k input trigger. The waiter reads it first in every tick pass and raises `WAKE handover-budget` ahead of any other wake, repeating it while the verdict holds (`chief-wait.sh` header), so a wake absorbed mid-turn is not lost. An `OK` without `fill=` leaves that repeat marker alone (the header's "clears on OK" means an `OK` that carries `fill=`), and the TICK line's `fill=` field shows the budget's measured fill. Run it by hand in an ordinary Bash call.
+**Handover budget.** `<kit>/chief-budget.sh --title <your session name>` prints one `budget ... verdict=OK|HANDOVER` line (the turn and cache-read thresholds, their env names, the exit codes and the `fill=` readout, which never changes the verdict, are in its header). Hand over at `HANDOVER`. The waiter reads it first in every tick pass and raises `WAKE handover-budget` ahead of any other wake, repeating it while the verdict holds (`chief-wait.sh` header), so a wake absorbed mid-turn is not lost. An `OK` without `fill=` leaves that repeat marker alone (the header's "clears on OK" means an `OK` that carries `fill=`), and the TICK line's `fill=` field shows the budget's measured fill. Run it by hand in an ordinary Bash call.
 
 **Worker cost budget.** `<kit>/worker-budget.sh [--title <worker name>]` prints one `worker-budget calls=<n> cost-eq=<k>k soft=<k>k hard=<k>k verdict=OK|SOFT|HARD` line from the worker's own transcript (exit codes, the 2000/4700 defaults of operator decision 470 and the `WORKER_COST_SOFT_K`/`WORKER_COST_HARD_K` overrides are in its header). A worker at `SOFT` sends the
 chief a `FINDING` quoting the line; at `HARD` it `WRAP`s with a resume brief. On the chief
