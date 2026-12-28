@@ -3615,6 +3615,12 @@ async function cmdInstall(args) {
     console.error('  (or set HIMMELCTL_INTERACTIVE=1 to answer prompts interactively)');
     return 1;
   }
+  if (!args.fromProfile && answers.qmd === true) {
+    let prior = null;
+    try { prior = JSON.parse(fs.readFileSync(cachePath(), 'utf8')); } catch (_e) { prior = null; }
+    if (prior && prior.qmd === false) answers.qmd = false;
+    else if (prior && prior.qmd !== true) delete answers.qmd;
+  }
   if (args.withoutSearch) answers.qmd = false;
   if ((answers.scope || 'project') === 'project' && projectTargetIsHimmelCheckout()) {
     console.error(`himmelctl: --scope project is not valid inside the himmel checkout (${displayPath(projectTargetDir())})`);

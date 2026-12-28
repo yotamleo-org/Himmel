@@ -6,6 +6,7 @@
   "lanesMeaningful": true,
   "pluginSet": "lean",
   "profile": "starter",
+  "qmd": true,
   "schemaVersion": 2,
   "scope": "user",
   "vault": { "mode": "none", "path": "" }
