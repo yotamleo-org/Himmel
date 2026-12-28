@@ -303,7 +303,7 @@ test('a row that is opened again, or names no piece any more, keeps nothing of i
 });
 
 test('the hourly worktree audit keeps lost tips visible until they reach main', () => {
-  const s = sandbox({ 'work-import.json': '{}' });
+  const s = sandbox({});
   s.cli('enable');
   const repo = path.join(s.lists, 'repo'), cache = path.join(s.lists, 'prs');
   const git = (cwd, ...args) => {
@@ -315,8 +315,9 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   git(repo, 'config', 'user.email', 'worker@example.invalid');
   git(repo, 'config', 'user.name', 'worker');
   git(repo, 'remote', 'add', 'origin', 'https://github.com/example/project.git');
-  fs.writeFileSync(path.join(repo, 'tracked'), 'original');
-  git(repo, 'add', 'tracked');
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'tracked'), 'original');
+  git(repo, 'add', 'src/tracked');
   git(repo, 'commit', '-qm', 'init');
   git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   const old = new Date('2020-01-01');
@@ -336,7 +337,10 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   make('held', '--lock', '-b', 'fix/held');
   make('working', '-b', 'fix/working');
   make('edited', '-b', 'fix/edited');
-  fs.writeFileSync(path.join(s.lists, 'edited', 'tracked'), 'recent change');
+  fs.writeFileSync(path.join(s.lists, 'edited', 'src', 'tracked'), 'recent change');
+  make('untracked', '-b', 'fix/untracked');
+  fs.writeFileSync(path.join(s.lists, 'untracked', 'src', 'new'), 'recent work');
+  fs.utimesSync(path.join(s.lists, 'lost', 'src', 'tracked'), old, old);
   const user = path.join(s.home, '.t3', 'userdata');
   fs.mkdirSync(user, { recursive: true });
   const owners = new DatabaseSync(path.join(user, 'statev2.sqlite'));
@@ -345,12 +349,16 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   owners.close();
   const open = make('open', '-b', 'fix/review'), merged = make('merged', '-b', 'fix/done');
   const snapshot = ['# nwo=example/project', '# scope=all', 'example/project\tfix/review\topen\t' + open, 'example/project\tfix/done\tmerged\t' + merged, '# complete rows=2', ''].join('\n');
-  s.put('prs', snapshot);
   const run = () => s.run(repo, cache);
+  const missing = run();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /worktree inventory unavailable.*ENOENT/);
+  s.put('prs', snapshot);
   const first = run();
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual(s.rows('piece').map((r) => r.body.key).sort(), [lost, detached].sort());
   assert.match(run().stdout, /, 0 written/);
+  s.put('work-import.json', '{}');
   assert.equal(s.run().status, 0);
   s.put('work-import.json', '{"audits":[]}');
   assert.equal(s.run().status, 0);
@@ -367,17 +375,28 @@ test('the hourly worktree audit keeps lost tips visible until they reach main', 
   s.put('prs', snapshot.replace('rows=2', 'rows=3'));
   assert.equal(run().status, 1);
   assert.equal(s.rows('piece').length, 2);
-  s.put('prs', snapshot);
   git(repo, 'update-ref', 'refs/remotes/origin/main', lost);
+  git(repo, 'remote', 'set-url', 'origin', 'https://github.com/example/fork.git');
+  s.put('prs', snapshot.replaceAll('example/project', 'example/fork'));
   assert.equal(run().status, 0);
-  assert.deepEqual(s.rows('work').map((r) => [r.body.pieces, r.body.end, r.body.proof]), [[['worktrees#' + lost], 'done', 'commit ' + lost]]);
+  assert.equal(s.rows('work').length, 0);
+  assert.deepEqual(s.rows('list').map((r) => r.body.count), ['2', '1']);
+  git(repo, 'remote', 'set-url', 'origin', 'https://github.com/example/project.git');
+  s.put('prs', snapshot);
+  assert.equal(run().status, 0);
+  assert.deepEqual(s.rows('work').map((r) => [r.body.pieces, r.body.end, r.body.proof]), [[['worktrees-example/project#' + lost], 'done', 'commit ' + lost]]);
   assert.match(run().stdout, /, 0 written/);
 });
 
-test('worktree inventory reads its cache even without a work list configuration', () => {
+test('worktree inventory requires an enabled database even without a work list configuration', () => {
   const s = sandbox({});
+  const run = () => s.run(s.lists, path.join(s.lists, 'prs'));
+  const missing = run();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /state database/);
   s.cli('enable');
-  const res = s.run(s.lists, path.join(s.lists, 'missing-cache'));
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /worktree inventory unavailable/);
+  s.cli('disable');
+  const disabled = run();
+  assert.equal(disabled.status, 1);
+  assert.match(disabled.stderr, /state database/);
 });

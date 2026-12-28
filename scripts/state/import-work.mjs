@@ -224,7 +224,14 @@ export function apply(R, db, list, scan = L.leakCheck) {
 export function main(dir, repo, cache) {
   if (!dir || Boolean(repo) !== Boolean(cache)) { console.error('usage: import-work.mjs <dir> [repo pr-cache]'); return 64; }
   if (!repo && !fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
-  const notReady = () => { console.log('import-work: the state database has no rows yet; nothing was written'); return 0; };
+  const notReady = () => {
+    if (repo) {
+      console.error('import-work: worktree inventory requires an enabled state database with row support');
+      return 1;
+    }
+    console.log('import-work: the state database has no rows yet; nothing was written');
+    return 0;
+  };
   const R = D.resolveRoot();
   if (!fs.existsSync(R.dbPath)) return notReady();
   const db = D.openWriter(R.dbPath);

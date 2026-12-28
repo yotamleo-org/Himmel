@@ -21,7 +21,7 @@ function pullRequests(cache, origin) {
     if (state === 'open') open.add(branch);
     if (state !== 'closed') known.add(head);
   }
-  return { open, known };
+  return { open, known, audit: 'worktrees-' + repo.toLowerCase() };
 }
 
 function heldPaths() {
@@ -54,10 +54,11 @@ function idleTips(listing, main, prs, held, keys) {
     try {
       if (held.has(fs.realpathSync(dir))) continue;
       if (Math.max(fs.statSync(dir).mtimeMs, fs.lstatSync(path.join(dir, '.git')).mtimeMs) >= cutoff) continue;
-      execFileSync('git', ['--no-optional-locks', '-C', dir, '-c', 'core.fsmonitor=false',
-        'diff-index', '--quiet', '--no-ext-diff', '--ignore-submodules=all', head, '--'], OPTIONS);
+      const status = execFileSync('git', ['--no-optional-locks', '-C', dir, '-c', 'core.fsmonitor=false',
+        'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=normal'], OPTIONS);
+      if (!status.startsWith('# branch.oid ' + head + '\n') || status.split('\n').some((s) => s && !s.startsWith('# '))) continue;
     } catch (e) {
-      if (e.code === 'ENOENT' || e.status === 1) continue;
+      if (e.code === 'ENOENT') continue;
       throw e;
     }
     found.set(head, branch?.slice(0, 220) || 'detached checkout');
@@ -69,7 +70,8 @@ export function worktreeRows(repo, cache, have) {
   const git = (...args) => execFileSync('git', ['--no-optional-locks', '-C', repo, ...args], OPTIONS);
   const prs = pullRequests(cache, git('remote', 'get-url', 'origin'));
   const main = new Set(git('rev-list', 'refs/remotes/origin/main').trim().split('\n'));
-  const keys = new Set(have.filter((r) => r.body.src?.startsWith('worktree:piece:')).map((r) => r.body.key));
+  const { audit } = prs, prefix = 'worktree:piece:' + audit + '#';
+  const keys = new Set(have.filter((r) => r.body.src?.startsWith(prefix)).map((r) => r.body.key));
   const tips = idleTips(git('worktree', 'list', '--porcelain', '-z'), main, prs, heldPaths(), keys);
   if (tips.size) {
     const times = git('rev-list', '--timestamp', '--no-walk', ...tips.keys());
@@ -81,15 +83,15 @@ export function worktreeRows(repo, cache, have) {
   const rows = [];
   for (const [key, branch] of tips) {
     keys.add(key);
-    rows.push({ src: 'worktree:piece:' + key, type: 'piece', state: 'open',
-      data: { audit: 'worktrees', key, text: 'Check unmerged work on ' + branch, worth: '' } });
+    rows.push({ src: prefix + key, type: 'piece', state: 'open',
+      data: { audit, key, text: 'Worktree tip on ' + branch, worth: '' } });
   }
   for (const key of keys) {
     if (!main.has(key)) continue;
-    rows.push({ src: 'landed:worktrees#' + key, type: 'work', state: 'done',
-      data: { text: 'Worktree tip reached main', pieces: ['worktrees#' + key], end: 'done', proof: 'commit ' + key } });
+    rows.push({ src: 'landed:' + audit + '#' + key, type: 'work', state: 'done',
+      data: { text: 'Worktree tip reached main', pieces: [audit + '#' + key], end: 'done', proof: 'commit ' + key } });
   }
-  if (keys.size) rows.push({ src: 'worktree:list', type: 'list', state: 'open',
-    data: { text: 'audit:worktrees', count: String(keys.size), written: fs.statSync(cache).mtime.toISOString() } });
+  if (keys.size) rows.push({ src: 'worktree:list:' + audit, type: 'list', state: 'open',
+    data: { text: 'audit:' + audit, count: String(keys.size), written: fs.statSync(cache).mtime.toISOString() } });
   return rows;
 }

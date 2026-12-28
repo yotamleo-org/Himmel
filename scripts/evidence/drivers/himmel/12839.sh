@@ -37,7 +37,7 @@ show() {
       for (const p of work?.audit?.pieces ?? []) console.log([p.id, p.state, p.note].filter(Boolean).join(" "));
     ')" || fail "cannot read the Status model"
     echo "Dropped work: ${page:-empty}"
-    [ "$page" = "worktrees#$tip $1" ] || fail "expected $tip at $1"
+    [ "$page" = "worktrees-example/project#$tip $1" ] || fail "expected $tip at $1"
 }
 show nobody
 git -C "$w/repo" worktree remove "$w/linked" || setup "cannot retire the scratch checkout"
