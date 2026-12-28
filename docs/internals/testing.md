@@ -356,12 +356,16 @@ fails the check when:
 - a suite was left unrun.
 
 The main cron sweep (`ci.yml` has no push-to-main trigger),
-a `workflow_dispatch` and the nightly schedule keep the full sweep.
-`scripts/ci/daily-suites.sh` also runs the slow suites of
-`scripts/ci/full-run-leaves-out.txt` once a day on `main` off GitHub and reports
-a red, a missing result and a missed day. `SUITE_LEAVE_OUT_LIST` makes the
-runner skip the suites of such a list; no workflow sets it yet. When a main
-sweep is red, the aggregator records
+a `workflow_dispatch` and the nightly schedule run the full sweep minus the
+suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
+those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
+on `main` off GitHub and reports a red, a missing result and a suite with no
+result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
+suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
+and the time on each row. The chief's tick also reports a daily job that stands
+still: in a watched repo that holds the list, its `cadence=` field reads
+`daily-suites:…:MISSED` when that file is missing or was last written more than
+36 hours ago. When a main sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.
@@ -755,6 +759,12 @@ only the hermetic `scripts/vm/test-provenance-roundtrip-dry.sh` and
 and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
 scheduled-crontab checks.
+
+`scripts/vm/lifecycle-update-e2e.sh <ref>` extends the round trip with two
+`himmel-update.sh` runs and sanity probes between install and uninstall. It is
+kept out of CI like the round trip, and its hermetic suite is
+`scripts/vm/test-lifecycle-update-e2e.sh`. On a rented machine that is thrown
+away afterwards it runs with `--disposable-machine` instead of a VirtualBox clone.
 
 ## A session on a test VM
 

@@ -8,6 +8,22 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 LD_DIR="$HERE/../../eval/worker-digest"
 STATE_DIR="${WORKER_SESSION_DIGEST_STATE_DIR:-$HOME/.himmel/state/leg-digest}"
 PROC_ROOT="${CLAUDE_SESSIONS_PROC:-/proc}"
+if ! date -d @0 +%s >/dev/null 2>&1; then
+    date() {
+        if [ "${1:-}" != -d ]; then command date "$@"; return; fi
+        local spec="$2" fmt="$3" e
+        case "$spec" in
+            @*) command date -r "${spec#@}" "$fmt" ;;
+            *" +1 day") command date -j -v+1d -f %F "${spec% +1 day}" "$fmt" ;;
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" "[0-9][0-9]:[0-9][0-9])
+                e=$(command date -j -f '%Y-%m-%d %H:%M:%S' "$spec:00" +%s) && command date -r "$e" "$fmt" ;;
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*)
+                spec="${spec%Z}"; spec="${spec%.*}"
+                e=$(TZ=UTC command date -j -f '%Y-%m-%dT%H:%M:%S' "$spec" +%s) && command date -r "$e" "$fmt" ;;
+            *) return 1 ;;
+        esac
+    }
+fi
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
 usage() {
@@ -88,9 +104,11 @@ who_args() {
     fi
 }
 
+_stat_nms() { stat -c '%n %Y %s' "$1" 2>/dev/null || stat -f '%N %m %z' "$1" 2>/dev/null; } # gnu-ok: GNU -c, BSD -f fallback
 snapshot() {
-    { stat -c '%n %Y %s' "$1" 2>/dev/null
-      find "${1%.jsonl}" -name '*.jsonl' -exec stat -c '%n %Y %s' {} + 2>/dev/null; } | sort
+    local f
+    { _stat_nms "$1"
+      while IFS= read -r f; do _stat_nms "$f"; done < <(find "${1%.jsonl}" -name '*.jsonl' 2>/dev/null); } | sort
 }
 settle() {
     local pid="$1" j="$2" max="${WORKER_SESSION_DIGEST_SETTLE_MAX:-15}" need="${WORKER_SESSION_DIGEST_SETTLE_QUIET:-5}" i=0 quiet=0 snap prev="-"
