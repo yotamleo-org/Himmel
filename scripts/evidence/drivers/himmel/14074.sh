@@ -26,8 +26,10 @@ for flag in --deep --guard --no-network; do
     grep -F -- "$flag is not valid with 'status'" "$w/status" || fail "wrong status error for $flag"
 done
 
+. scripts/lib/timeout-bin.sh || exit 2
+[ -n "$_TIMEOUT_BIN" ] || { echo "setup: a timeout command is required" >&2; exit 2; }
 rc=0
-timeout 5 bash scripts/luna-upgrade-all.sh --vault > "$w/sweep" 2>&1 || rc=$?
+"$_TIMEOUT_BIN" 5 bash scripts/luna-upgrade-all.sh --vault > "$w/sweep" 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "missing vault value exited $rc"
 grep -Fx 'luna-upgrade-all: --vault needs a value' "$w/sweep" || fail "wrong error for missing vault value"
 echo "EVIDENCE-CLAIM holds"
