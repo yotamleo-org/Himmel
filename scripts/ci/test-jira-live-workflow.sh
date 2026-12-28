@@ -70,7 +70,13 @@ violations() {
   [ "$steps" = "$STEPS" ] || echo "steps"
 }
 
-others() { grep -rliE '(environment|name):[[:space:]]*["'\'']?jira-live|secrets\.JIRA_' "$1" | grep -v '/jira-live\.yml$'; }
+others() {
+  local f
+  for f in "$1"/*.yml "$1"/*.yaml; do
+    [ -f "$f" ] && [ "${f##*/}" != jira-live.yml ] || continue
+    if grep -qiE 'jira-live|secrets\.JIRA_' <<< "$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*workflows:/d' "$f")"; then echo "$f"; fi
+  done
+}
 
 got="$(violations "$WF")"
 if [ -z "$got" ]; then ok "the workflow holds every rule"; else bad "workflow breaks: $got"; fi
@@ -78,6 +84,7 @@ got="$(others "$WFDIR")"
 if [ -z "$got" ]; then ok "no other workflow names the environment or the secrets"; else bad "also named by: $got"; fi
 
 caught() {
+  if [ ! -s "$WORK/mutant.yml" ] || cmp -s "$WF" "$WORK/mutant.yml"; then bad "the case changed nothing: $2"; return; fi
   if grep -qx "$1" <<< "$(violations "$WORK/mutant.yml")"; then ok "caught: $2"; else bad "not caught: $2"; fi
 }
 mutant() {
@@ -112,9 +119,9 @@ awk '/^        env:$/ { f = 1 } /^        run: bash/ { f = 0 } f { env = env $0 
 caught steps "the secrets handed to the build step"
 
 mkdir -p "$WORK/wf" && cp "$WF" "$WORK/wf/"
-for spelled in 'Jira-Live' '"jira-live"' "'jira-live'"; do
-  printf 'jobs:\n  j:\n    environment: %s\n' "$spelled" > "$WORK/wf/other.yml"
-  if [ -n "$(others "$WORK/wf")" ]; then ok "caught: a second workflow using the environment $spelled"; else bad "not caught: a second workflow using the environment $spelled"; fi
+for spelled in 'environment: Jira-Live' 'environment: "jira-live"' "environment: 'jira-live'" '"environment": jira-live'; do
+  printf 'jobs:\n  j:\n    %s\n' "$spelled" > "$WORK/wf/other.yml"
+  if [ -n "$(others "$WORK/wf")" ]; then ok "caught: a second workflow with $spelled"; else bad "not caught: a second workflow with $spelled"; fi
 done
 
 if grep -qxF 'jira-live' "$ROOT/scripts/ci/workflow-red-list.txt" \

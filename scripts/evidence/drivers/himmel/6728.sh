@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-6728.XXXXXX")" || fail "no scratch directory" # p
 trap 'rm -rf "$w"' EXIT
 
 echo "1. the job with no secrets set"
-env -u JIRA_BASE_URL -u JIRA_EMAIL -u JIRA_API_TOKEN bash "$tree/scripts/ci/jira-live.sh" > "$w/unset" 2>&1 || { cat "$w/unset"; fail "unset-is-red"; }
+env -u JIRA_BASE_URL -u JIRA_EMAIL -u JIRA_API_TOKEN GITHUB_STEP_SUMMARY="$w/summary" bash "$tree/scripts/ci/jira-live.sh" > "$w/unset" 2>&1 || { cat "$w/unset"; fail "unset-is-red"; }
 cat "$w/unset"
 grep -q 'jira-live: not set up' "$w/unset" || fail "unset-not-said"
 

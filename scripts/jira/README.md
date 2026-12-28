@@ -25,7 +25,9 @@ from `main`, and by hand, against the project `HTEST`.
 
 The job reads three secrets from the GitHub environment `jira-live` (restrict it
 to `main`): `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`. With none set it
-stays green, and the run summary opens with `No Jira test ran`.
+stays green, and the run summary opens with `No Jira test ran`. Do not create
+secrets with these names at repository or organization level: GitHub hands one of
+those to the job when the environment lacks it.
 
 For an API token with scopes, `JIRA_BASE_URL` is
 `https://api.atlassian.com/ex/jira/<cloudId>`
