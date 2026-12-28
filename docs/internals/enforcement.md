@@ -5632,6 +5632,10 @@ utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
    every concurrent session gets its own one-shot notice while the
    scheduler still holds exactly one job.
 
+In a T3 Code thread steps 1 and 2 do not run and nothing is scheduled: the hook
+blocks once with one line saying that T3 Code resumes the thread when its
+**Resume after usage limits** setting is on.
+
 This hook is a WATCHDOG, not a guard — it inverts the directory's
 fail-closed convention, with a two-grade failure policy:
 - **Absence of signal** (missing/unparseable cache, stale cache *below
@@ -6542,7 +6546,8 @@ no scheduled resume and no handover.
 **On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
-per session — the model is told: resume armed, write a handover now). The
+per session — the model is told: resume armed, write a handover now; in a T3
+Code thread nothing is scheduled and it gets the one line described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.

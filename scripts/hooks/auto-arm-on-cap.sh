@@ -32,7 +32,7 @@
 #      no arm), else now+5h. The explicit HH:MM matters: --time smart
 #      reads the SAME wedged cache and fail-closes on age>3600s, so
 #      detect and recover would die together (the 2026-06-10 chain).
-#   3. When ANY window's utilization >= $AUTO_ARM_THRESHOLD (or 90/100):
+#   3. When ANY window's utilization >= $AUTO_ARM_THRESHOLD (or 90/100), outside T3 Code (there: one line, no arm):
 #      a. writes a mechanical status snapshot into the handover root
 #         (resolved via scripts/lib/handover-path.sh; falls back to the
 #         state dir if the root is unresolvable OR unwritable — the arm
@@ -111,22 +111,11 @@ warn() { echo "auto-arm-on-cap: $*" >&2; }
 
 t3_thread=0
 [ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
-t3_wake_steps() {
-    echo "ACTION REQUIRED, now:"
-    echo "1. Schedule this thread's own wake with T3's scheduled task: load mcp__t3-code__schedule_task (ToolSearch),"
-    echo "   then call it with schedule {\"type\":\"once\",\"runAt\":\"<ISO time, $1>\"}, bindToCurrentThread true and"
-    echo "   prompt \"$2\""
-    echo "   This is the operator's standing auto-resume, so it needs no further yes."
-    echo "2. Write a full handover NOW, finish or park the in-flight step, then end the turn."
-    echo "No such tool here? Say so in the handover. Do not start a terminal Claude."
-    echo "Wake already scheduled for this window? Carry on and schedule no second one."
-}
-t3_note_ask() {
-    local n=0 line me="$$.$RANDOM"
-    printf '%s\n' "$me" 2>/dev/null >> "$1.asks" || return 1
-    while IFS= read -r line; do n=$((n + 1)); [ "$line" != "$me" ] || break; done < "$1.asks"
-    [ "$n" -lt 3 ] || : 2>/dev/null > "$1"
-    [ "$n" -le 3 ] || return 2
+t3_say_once() {
+    local rc=2
+    : 2>/dev/null > "$1" || rc=1
+    warn "$2. This is a T3 Code thread, so nothing is scheduled: T3 Code resumes it after the reset when its setting 'Resume after usage limits' is on."
+    exit "$rc"
 }
 
 [ "${AUTO_ARM_DISABLE:-0}" = "1" ] && exit 0
@@ -279,6 +268,11 @@ if [ "$cache_age" -gt "$MAX_CACHE_AGE" ]; then
 
     quota_gauge_note_claude "invisible" "" "" "" "statusline usage cache wedged"
 
+    if [ "$t3_thread" = 1 ]; then
+        rm -f "$stale_count_file" 2>/dev/null || true
+        t3_say_once "$stale_marker" "usage cannot be read, the cache is stale"
+    fi
+
     command -v python3 >/dev/null 2>&1 || { warn "MALFUNCTION: python3 missing — stale-cache safety arm impossible"; exit 1; }
     stale_slot_out="$STATE_DIR/auto-arm-stale-slot"
     py_armor - "$CACHE_PATH" "$THRESHOLD" "$WEEK_THRESHOLD" <<'PY' >"$stale_slot_out" 2>/dev/null
@@ -364,13 +358,8 @@ PY
             echo
             echo "The auto-arm-on-cap hook found the usage cache frozen for ${cache_age}s"
             echo "(escalation bound ${STALE_ESCALATE_AGE}s) across ${stale_count} consecutive"
-            if [ "$t3_thread" = 1 ]; then
-                echo "live checks. Utilization was INVISIBLE. This is a T3 Code thread: no terminal resume"
-                echo "was armed, the thread schedules its own wake at ${slot_hhmm} (${slot_source})."
-            else
-                echo "live checks. Utilization was INVISIBLE, so a resume was safety-armed at"
-                echo "${slot_hhmm} (${slot_source}) without waiting for a threshold crossing."
-            fi
+            echo "live checks. Utilization was INVISIBLE, so a resume was safety-armed at"
+            echo "${slot_hhmm} (${slot_source}) without waiting for a threshold crossing."
             echo
             echo "## Mechanical state at arm time"
             echo
@@ -412,23 +401,6 @@ PY
             warn "MALFUNCTION: cannot write safety snapshot anywhere ($snapshot_dir nor $STATE_DIR)"
             exit 1
         fi
-    fi
-
-    if [ "$t3_thread" = 1 ]; then
-        ask=0
-        t3_note_ask "$stale_marker" || ask=$?
-        [ "$ask" != 2 ] || exit 0
-        if [ "$ask" != 0 ]; then
-            warn "STATUSLINE WEDGED in a T3 thread, but the marker $stale_marker.asks is UNWRITABLE. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
-            exit 1
-        fi
-        rm -f "$stale_count_file" 2>/dev/null || true
-        {
-            echo "auto-arm-on-cap: STATUSLINE WEDGED — usage cache frozen for ${cache_age}s, usage is INVISIBLE. This is a T3 Code thread, so NO terminal Claude was started."
-            echo "Status snapshot: $snapshot"
-            t3_wake_steps "the next local ${slot_hhmm}" "Safety wake: commit the work in flight, write a short briefing, then stop. Do not schedule another wake. Snapshot: $snapshot"
-        } >&2
-        exit 2
     fi
 
     if [ ! -f "$ARM_BIN" ]; then
@@ -619,6 +591,8 @@ case "$resets_display" in
 esac
 quota_gauge_note_claude "arm-threshold" "$util" "$_qg_window" "$_qg_reset" "auto-arm threshold trip"
 
+[ "$t3_thread" != 1 ] || t3_say_once "$fired_marker" "usage ${util}% >= ${limit}% on ${window}"
+
 window_only_key=$(printf '%s-%s' "$window" "$window_key" | tr -c 'A-Za-z0-9._-' '-')
 failcount_file="$STATE_DIR/auto-arm-failcount-$window_only_key"
 
@@ -639,12 +613,7 @@ write_snapshot() {
         echo "# Auto-armed resume — usage cap approached"
         echo
         echo "The auto-arm-on-cap hook detected ${window} utilization at ${util}%"
-        if [ "$t3_thread" = 1 ]; then
-            echo "(threshold ${limit}%). This is a T3 Code thread: no terminal resume was armed,"
-            echo "the thread schedules its own wake."
-        else
-            echo "(threshold ${limit}%) and armed a resume via arm-resume.sh --time smart."
-        fi
+        echo "(threshold ${limit}%) and armed a resume via arm-resume.sh --time smart."
         echo "Window resets at: ${resets_display}."
         echo
         echo "## Mechanical state at arm time"
@@ -681,23 +650,6 @@ if ! write_snapshot "$snapshot"; then
             exit 1
         fi
     fi
-fi
-
-if [ "$t3_thread" = 1 ]; then
-    ask=0
-    t3_note_ask "$fired_marker" || ask=$?
-    [ "$ask" != 2 ] || exit 0
-    if [ "$ask" != 0 ]; then
-        warn "cannot write the marker $fired_marker.asks. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
-        exit 1
-    fi
-    rm -f "$failcount_file" 2>/dev/null || true
-    {
-        echo "auto-arm-on-cap: usage ${util}% >= ${limit}% on ${window} — this is a T3 Code thread, so NO terminal Claude was started."
-        echo "Status snapshot: $snapshot"
-        t3_wake_steps "2 minutes after ${_qg_reset:-the reset, 5 hours from now if unknown}" "The usage window has reset. Continue from the handover written before this wake, else from $snapshot"
-    } >&2
-    exit 2
 fi
 
 if [ ! -f "$ARM_BIN" ]; then

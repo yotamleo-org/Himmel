@@ -12,7 +12,7 @@
 #
 # This hook closes that gap: it fires AFTER every Agent tool call, scans the
 # result for the session-limit sentinel strings, and if found triggers the
-# same arm + one-shot-block path as auto-arm-on-cap.sh.
+# same path as auto-arm-on-cap.sh (arm and one-shot block; in T3 Code one line and no arm).
 #
 # Detection sentinels (case-insensitive, substring match on raw result text):
 #   "You have hit your session limit"    — primary subagent cap string
@@ -48,22 +48,11 @@ warn() { echo "auto-arm-on-subagent-cap: $*" >&2; }
 
 t3_thread=0
 [ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
-t3_wake_steps() {
-    echo "ACTION REQUIRED, now:"
-    echo "1. Schedule this thread's own wake with T3's scheduled task: load mcp__t3-code__schedule_task (ToolSearch),"
-    echo "   then call it with schedule {\"type\":\"once\",\"runAt\":\"<ISO time, $1>\"}, bindToCurrentThread true and"
-    echo "   prompt \"$2\""
-    echo "   This is the operator's standing auto-resume, so it needs no further yes."
-    echo "2. Write a full handover NOW, finish or park the in-flight step, then end the turn."
-    echo "No such tool here? Say so in the handover. Do not start a terminal Claude."
-    echo "Wake already scheduled for this window? Carry on and schedule no second one."
-}
-t3_note_ask() {
-    local n=0 line me="$$.$RANDOM"
-    printf '%s\n' "$me" 2>/dev/null >> "$1.asks" || return 1
-    while IFS= read -r line; do n=$((n + 1)); [ "$line" != "$me" ] || break; done < "$1.asks"
-    [ "$n" -lt 3 ] || : 2>/dev/null > "$1"
-    [ "$n" -le 3 ] || return 2
+t3_say_once() {
+    local rc=2
+    : 2>/dev/null > "$1" || rc=1
+    warn "$2. This is a T3 Code thread, so nothing is scheduled: T3 Code resumes it after the reset when its setting 'Resume after usage limits' is on."
+    exit "$rc"
 }
 
 payload=""
@@ -171,6 +160,7 @@ esac
 fired_key=$(printf 'sub-%s' "$sid" | tr -c 'A-Za-z0-9._-' '-')
 fired_marker="$STATE_DIR/auto-arm-fired-$fired_key"
 [ -f "$fired_marker" ] && exit 0
+[ "$t3_thread" != 1 ] || t3_say_once "$fired_marker" "a subagent hit the usage limit"
 
 cwd_repo=""
 branch=""
@@ -252,22 +242,6 @@ if ! write_snapshot "$snapshot"; then
             exit 1
         fi
     fi
-fi
-
-if [ "$t3_thread" = 1 ]; then
-    ask=0
-    t3_note_ask "$fired_marker" || ask=$?
-    [ "$ask" != 2 ] || exit 0
-    if [ "$ask" != 0 ]; then
-        warn "cannot write the marker $fired_marker.asks. Snapshot: $snapshot. Schedule this thread's wake, write a handover and wind down."
-        exit 1
-    fi
-    {
-        echo "auto-arm-on-subagent-cap: in-flight subagent returned session-limit sentinel. This is a T3 Code thread, so NO terminal Claude was started."
-        echo "Status snapshot: $snapshot"
-        t3_wake_steps "2 minutes after the reset the Agent result names, 5 hours from now if it names none" "The usage window has reset. Continue from the handover written before this wake, else from $snapshot"
-    } >&2
-    exit 2
 fi
 
 if [ ! -f "$ARM_BIN" ]; then
