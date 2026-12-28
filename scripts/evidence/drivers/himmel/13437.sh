@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: A full run leaves 18 slow suites to a daily job, a pull request that touches one still runs it, and the job reports a listed suite that turns red on main (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: .github/workflows/ci.yml:2291
+# mutate: scripts/ci/daily-suites.sh::named no red suite
 # not-shown: scripts/ci/full-run-leaves-out.txt changes its header lines only
+# not-shown: the missed-day check reading the run time, which rows of scripts/ci/test-daily-suites.sh cover
 # not-shown: the rented machine, the crontab and the Telegram message, where stand-ins take their place
 set -u
 
@@ -78,6 +79,20 @@ cat "$SEEN"
 echo "daily job ended with $rc"
 if [ "$rc" -ne 1 ] || ! grep -qx "alert fail daily-suites: 1 red: test-red.sh" "$SEEN"; then
     fail "the red suite on main was not reported"
+fi
+
+cat >"$w/quiet.sh" <<'EOF'
+while [ $# -gt 0 ]; do case "$1" in --for | --ticket | --commit) shift 2 ;; *) break ;; esac; done
+for s in "$@"; do echo "[PASS] $s"; done
+exit 1
+EOF
+: >"$SEEN"
+bash "$repo/scripts/ci/daily-suites.sh" run --runner "$w/quiet.sh" --ticket TEST-1 >"$w/said" 2>&1
+rc=$?
+cat "$SEEN"
+echo "runner ends red with only green lines: daily job ended with $rc"
+if [ "$rc" -ne 2 ] || ! grep -q "^alert fail daily-suites: the runner ended with 1" "$SEEN"; then
+    fail "a runner that ended red left no alert"
 fi
 
 echo "EVIDENCE-CLAIM holds"
