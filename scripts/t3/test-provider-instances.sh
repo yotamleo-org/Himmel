@@ -52,22 +52,31 @@ cat > "$T/codex-stub.sh" <<'STUB'
 [ -z "${CSTUB_LOG:-}" ] || echo "$*" >> "$CSTUB_LOG"
 case "$1" in
   --apply) [ -z "${CSTUB_APPLY_RC:-}" ] || { echo "apply-broke" >&2; exit "$CSTUB_APPLY_RC"; }
-    [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/$3/fresh"; echo "WROTE $CSTUB_ROOT/$3"; exit 0 ;;
+    [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/fresh"; echo "WROTE $CSTUB_ROOT"; exit 0 ;;
   --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
   --check)
+    if [ "$#" = 1 ]; then
+      if [ -n "${CSTUB_EXTRA:-}" ] && [ ! -e "$CSTUB_ROOT/fresh" ]; then
+        echo "NOT OK codex_design; installed; shared skill folder or config block differs"
+        exit 1
+      fi
+      exit 0
+    fi
     if [ "$3" = "${CSTUB_BAD:-}" ]; then echo "bad-$3" >&2; exit 2; fi
     if [ -n "${CSTUB_STALE:-}" ]; then
-      [ -e "$CSTUB_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }
-      echo "NOT OK codex_$3; skill a differs"; exit 1
+      [ -e "$CSTUB_ROOT/fresh" ] && { echo "OK codex_$3"; exit 0; }
+      if [ -d "$CSTUB_ROOT" ]; then echo "NOT OK codex_$3; installed; skill a differs"
+      else echo "NOT OK codex_$3; shared skill folder missing"; fi
+      exit 1
     fi
     if [ -n "${CSTUB_ERR:-}" ]; then echo "$CSTUB_ERR" >&2; fi
     if [ "${CSTUB_OUT+set}" = set ]; then printf '%s' "$CSTUB_OUT"; [ -z "$CSTUB_OUT" ] || echo
     elif [ "${CSTUB_RC:-0}" = 0 ]; then echo "OK codex_$3"
-    else echo "NOT OK codex_$3; home missing"; fi
+    else echo "NOT OK codex_$3; shared skill folder missing"; fi
     exit "${CSTUB_RC:-0}" ;;
   --instance)
     [ -z "${CSTUB_INST_RC:-}" ] || exit "$CSTUB_INST_RC"
-    printf '{"homePath":"%s/%s","launchArgs":"-c x=1"}\n' "${CSTUB_ROOT:-/h/.himmel/codex-profiles}" "$2"; exit 0 ;;
+    echo '{"launchArgs":"-c x=1"}'; exit 0 ;;
   --purposes) [ -n "${CSTUB_PURPOSES_RC:-}" ] && exit "$CSTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${CSTUB_PURPOSES:-$e}"; exit 0 ;;
 esac
 exit 2
@@ -488,7 +497,7 @@ expect_fail "maintainer profile is not printed as an allowlist id" grep -q '^cla
 MID=claudeAgent_maintainer-hooks
 PI_DIR="$HOME/.himmel/launch-profiles"
 sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
-MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"; touch "$MH_OFF/.context-defaults-off"
+MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"
 mh_run() { env -u CLAUDECODE T3_PI_PROFILES=user HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$RGEN" "$@"; }
 narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
 S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
@@ -517,7 +526,7 @@ mkdir -p "$T/mh-on"
 MPW="$T/mh-p3w.json"; printf '{"providerInstances":{}}' > "$MPW"
 MH_HD="$T/mh-on" mh_run --maintainer-hooks --apply --settings-file "$MPW" >/dev/null 2>&1; rc=$?
 expect_eq "P3 with the context defaults on: --maintainer-hooks --apply exits 0" "$rc" 0
-expect_eq "P3 the maintainer entry carries the 400K window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '["CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"]'
+expect_eq "P3 the maintainer entry carries no window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '[]'
 
 MP11="$T/mh-p11.json"
 jq -c --arg id "$MID" '.providerInstances |= ({($id): .[$id]} + del(.[$id]))' "$MP" > "$MP11"
@@ -1055,9 +1064,24 @@ fresh_as
 out="$(codex_run CSTUB_LIST=design)"; rc=$?
 expect_eq "CX1 an OK codex profile: rc 0" "$rc" 0
 expect_eq "CX1 codex_design is added with the codex driver" "$(jq -c '.providerInstances.codex_design | {driver, enabled, displayName}' "$AS")" '{"driver":"codex","enabled":true,"displayName":"Codex (design)"}'
-expect_eq "CX1 its config is the profile's homePath and launchArgs" "$(jq -c '.providerInstances.codex_design.config' "$AS")" '{"homePath":"/h/.himmel/codex-profiles/design","launchArgs":"-c x=1"}'
 expect_eq "CX1 the built-in codex gets no entry" "$(jq -r '.providerInstances | has("codex")' "$AS")" false
 expect_ok "CX1 codex_design is on the narrow list" grep -qx codex_design <<<"$out"
+expect_eq "CX1 a shared Codex instance carries only launchArgs" "$(jq -c '.providerInstances.codex_design.config' "$AS")" '{"launchArgs":"-c x=1"}'
+expect_eq "CX1 worker mark comes from the Codex id" "$(env_of "$AS" codex_design HIMMEL_CONSOLE_LEG)" t3
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","enabled":false,"config":{"launchArgs":"-c old=1","binaryPath":"/custom"}}}}'
+expect_ok "CX1 refreshes an existing shared instance" codex_run CSTUB_LIST=design
+expect_eq "CX1 refresh keeps the toggle and other config" "$(jq -c '.providerInstances.codex_design | {enabled,config}' "$AS")" '{"enabled":false,"config":{"launchArgs":"-c x=1","binaryPath":"/custom"}}'
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--sandbox read-only"}}}}'
+expect_ok "CX1 apply with operator sandbox" codex_run CSTUB_LIST=design
+expect_ok "CX1 a role refresh retains the read-only sandbox" grep -Fq -- "--sandbox read-only" <<<"$(launch_args "$AS" codex_design)"
+expect_eq "CX1 a protected role still gets fresh launch arguments" "$(launch_args "$AS" codex_design)" "-c x=1 --sandbox read-only"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"--ask-for-approval on-request -c old=1"}}}}'
+expect_ok "CX1 apply with operator approval policy" codex_run CSTUB_LIST=design
+expect_ok "CX1 second apply with operator approval policy" codex_run CSTUB_LIST=design
+expect_eq "CX1 operator approval is kept exactly once" "$(launch_args "$AS" codex_design)" "-c x=1 --ask-for-approval on-request"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","config":{"launchArgs":"-sread-only -aon-request --model local"}}}}'
+expect_ok "CX1 apply with joined options" codex_run CSTUB_LIST=design
+expect_eq "CX1 joined sandbox and approval options and model stay" "$(launch_args "$AS" codex_design)" "-c x=1 -sread-only -aon-request --model local"
 fresh_as
 out="$(codex_run CSTUB_LIST="design creative")"; rc=$?
 expect_eq "CX2 two profiles are both added" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
@@ -1065,13 +1089,21 @@ fresh_as
 out="$(codex_run CSTUB_LIST=design CSTUB_RC=1)"; rc=$?
 expect_eq "CX3 a NOT OK check: rc 0" "$rc" 0
 expect_eq "CX3 a NOT OK check adds nothing" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
-expect_ok "CX3 stderr says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
-fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","enabled":true,"config":{"homePath":"/mine"}}}}'
+expect_ok "CX3 stderr says how to apply" grep -q "codex-profiles.sh --apply" <<<"$out"
+legacy_config='{"homePath":"/mine","shadowHomePath":"/shadow","launchArgs":"-c model=fixture","extra":{"value":true}}'
+legacy_settings='{"providerInstances":{"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":'"$legacy_config"'}}}'
+fresh_as "$legacy_settings"
 out="$(codex_run CSTUB_LIST=design CSTUB_RC=1)"
-expect_ok "CX3 a stale existing instance is named" grep -q "codex_design: home is stale" <<<"$out"
+expect_ok "CX3 a legacy instance is named" grep -q "codex_design.*old form" <<<"$out"
 expect_eq "CX3 and kept" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
-out="$(codex_run CSTUB_LIST=design CSTUB_RC=0)"
-expect_eq "CX4 an existing codex_design is never edited, even when OK" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+fresh_as "$legacy_settings"
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=0 'CSTUB_PURPOSES={"design":"UI review"}')"
+expect_eq "CX4 the home of an existing codex_design stays, even when OK" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+expect_eq "CX4 the legacy config stays" "$(jq -c '.providerInstances.codex_design.config' "$AS")" "$legacy_config"
+expect_eq "CX4 the legacy worker gets its mark" "$(env_of "$AS" codex_design HIMMEL_CONSOLE_LEG)" t3
+expect_eq "CX4 the legacy worker gets its TMPDIR" "$(env_of "$AS" codex_design TMPDIR)" "$TD/session.t3-codex_design"
+expect_eq "CX4 the legacy worker gets its label" "$(jq -r '.providerInstances.codex_design.displayName' "$AS")" 'Codex (design — UI review)'
+expect_ok "CX4 the legacy Codex entry is reported" grep -q 'codex_design.*old form' <<<"$out"
 fresh_as
 codex_run CSTUB_LIST=design CSTUB_RC=2 CSTUB_ERR=boom >/dev/null; rc=$?
 expect_eq "CX5 a check that ends rc 2: rc 2" "$rc" 2
@@ -1128,37 +1160,43 @@ applies() { grep -c '^--apply' "$CL" 2>/dev/null | tr -d ' '; }
 stale_homes
 out="$(stale_run)"; rc=$?
 expect_eq "CXR1 stale installed homes on --apply: rc 0" "$rc" 0
-expect_eq "CXR1 each home is refreshed once, by profile" "$(grep '^--apply' "$CL" | sort | tr '\n' ' ')" "--apply --profile creative --apply --profile design "
+expect_eq "CXR1 the shared skills are refreshed once" "$(grep '^--apply' "$CL" | sort | tr '\n' ' ')" "--apply "
 expect_eq "CXR1 and re-checked after the refresh" "$(grep -c '^--check --profile design' "$CL" | tr -d ' ')" 2
-expect_ok "CXR1 the refresh is named" grep -q "codex_design: home refreshed" <<<"$out"
-expect_fail "CXR1 no stale warning is left" grep -q "home is stale" <<<"$out"
+expect_ok "CXR1 the refresh is named" grep -q "refreshed shared Codex role skills" <<<"$out"
+expect_fail "CXR1 no stale warning is left" grep -q "role skills are still stale after refresh" <<<"$out"
 expect_eq "CXR1 the converged homes get their instances" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
 stale_homes; cp "$AS" "$T/cx.orig"
 out="$(env T3_PI_PROFILES=alpha PI_STUB=2 CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" bash "$GEN" --dry-run --settings-file "$AS" 2>&1)"; rc=$?
 expect_eq "CXR2 --dry-run: rc 0" "$rc" 0
 expect_eq "CXR2 --dry-run never applies a home" "$(applies)" 0
-expect_fail "CXR2 and touches no home" test -e "$CR/design/fresh"
+expect_fail "CXR2 and touches no home" test -e "$CR/fresh"
 expect_ok "CXR2 and settings are untouched" cmp -s "$AS" "$T/cx.orig"
-expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
-stale_homes; rm -rf "$CR/creative"
+expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply" <<<"$out"
+stale_homes
+out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1)"
+expect_eq "a retired skill alone triggers a shared refresh" "$(applies)" 1
+stale_homes
+out="$(stale_run CSTUB_STALE= CSTUB_EXTRA=1 CSTUB_APPLY_RC=2)"
+expect_ok "a failed shared refresh reaches the updater even when each role matches" grep -q 'role skills are still stale after refresh' <<<"$out"
+stale_homes; rm -rf "$CR"
 out="$(stale_run)"
-expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 1
-expect_ok "CXR3 and keeps the not-ready line" grep -q "codex_creative skipped, home not ready" <<<"$out"
+expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 0
+expect_ok "CXR3 and keeps the not-ready line" grep -q "codex_creative skipped.*shared skill folder missing" <<<"$out"
 stale_homes
 out="$(stale_run CSTUB_STUCK=1)"; rc=$?
 expect_eq "CXR4 a home still NOT OK after the refresh: rc 0" "$rc" 0
-expect_ok "CXR4 it is named as still stale, with the reason" grep -q "codex_design: home is still stale after refresh.*skill a differs" <<<"$out"
+expect_ok "CXR4 it is named as still stale, with the reason" grep -q "codex_design: role skills are still stale after refresh.*skill a differs" <<<"$out"
 expect_eq "CXR4 and gets no instance" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
 stale_homes
 out="$(stale_run CSTUB_APPLY_RC=2)"; rc=$?
 expect_eq "CXR5 a failing refresh: rc 0" "$rc" 0
 expect_ok "CXR5 its error is shown" grep -q "apply-broke" <<<"$out"
-expect_ok "CXR5 it is named as still stale" grep -q "codex_design: home is still stale after refresh" <<<"$out"
+expect_ok "CXR5 it is named as still stale" grep -q "codex_design: role skills are still stale after refresh" <<<"$out"
 for ch in "$HOME/.t3/userdata/providers/codex/codex_design/shadow" "$CR/design"; do
     stale_homes
     out="$(stale_run CODEX_HOME="$ch" T3CODE_HOME="$HOME/.t3")"
     expect_eq "CXR6 CODEX_HOME=${ch#"$T/"}: no refresh from a Codex thread's own home" "$(applies)" 0
-    expect_ok "CXR6 it says how to apply" grep -q "codex_design: home is stale, run:" <<<"$out"
+    expect_ok "CXR6 it says how to apply" grep -q "codex_design skipped.*run:" <<<"$out"
 done
 
 stale_homes
@@ -1172,6 +1210,35 @@ expect_ok "CXR8 it names the lookup" grep -q "codex_design: --instance failed" <
 stale_homes; rm -f "$T/cx-link"; ln -s "$CR" "$T/cx-link"
 out="$(stale_run CSTUB_ROOT="$T/cx-link" CODEX_HOME="$(cd "$CR/design" && pwd -P)")"
 expect_eq "CXR9 a symlinked profile root still guards the thread's physical home" "$(applies)" 0
+
+mkdir -p "$T/codex-input/a" "$T/codex-input/b"
+printf -- '---\nname: retired-skill\ndescription: Optional skill.\n---\n' > "$T/codex-input/b/SKILL.md"
+printf -- '---\nname: proof-skill\ndescription: Fixture skill.\n---\n' > "$T/codex-input/a/SKILL.md"
+CXREPO="$T/cxrepo"; CXHOME="$T/cx-home"
+mkdir -p "$CXHOME"
+mk_repo "$CXREPO" || { bad "cannot build the Codex fixture checkout"; exit 1; }
+printf '%s\n' '{"profiles":{"design":{"fromAgy":"design"}}}' > "$CXREPO/scripts/codex/codex-profiles.json"
+printf 'case "$1" in --purposes) echo "{}" ;; --resolve) for f in "%s"/*; do dirname "$f" | tr "\\n" "\\t"; basename "$f"; done ;; esac\n' "$T/codex-input" > "$CXREPO/scripts/t3/antigravity-profiles.sh"
+cp "$T/resolver2.sh" "$CXREPO/scripts/lanes/profile-settings.sh"
+commit_repo "$CXREPO" || { bad "cannot commit the Codex fixture checkout"; exit 1; }
+cx_write() { env HOME="$CXHOME" CODEX_HOME="$CXHOME/.codex" bash "$CXREPO/scripts/t3/provider-instances.sh" --apply --settings-file "$AS" --only codex_design; }
+CXSKILL="$CXHOME/.codex/skills/himmel-roles/a/SKILL.md"
+fresh_as
+expect_ok "CX-real provider leaves an uninstalled home alone" cx_write
+expect_fail "CX-real no Codex home is created" test -e "$CXHOME/.codex"
+expect_ok "CX-real apply runs the installer" env HOME="$CXHOME" CODEX_HOME="$CXHOME/.codex" bash "$CXREPO/scripts/codex/codex-profiles.sh" --apply
+printf 'stale edit\n' >> "$CXSKILL"
+expect_ok "CX-real provider refreshes the installed skill" cx_write
+expect_ok "CX-real the copied skill matches its source" cmp -s "$T/codex-input/a/SKILL.md" "$CXSKILL"
+expect_ok "CX-real entry activates the installed copy by path without a home" jq -e '
+    .providerInstances.codex_design.config | keys == ["launchArgs"] and (.launchArgs | contains("/skills/himmel-roles/a/SKILL.md\",enabled=true"))
+' "$AS"
+
+expect_ok "CX-real the optional skill was installed" test -d "$CXHOME/.codex/skills/himmel-roles/b"
+mv "$T/codex-input/b" "$T/retired-input"
+expect_ok "CX-real a refresh after a skill is retired" cx_write
+expect_fail "CX-real the retired directory is gone" test -e "$CXHOME/.codex/skills/himmel-roles/b"
+expect_fail "CX-real the retired path is gone from config" grep -Fq '/himmel-roles/b/' "$CXHOME/.codex/config.toml"
 
 only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha PI_STUB=1 "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
 pi_keys() { jq -c '.providerInstances | keys' "$AS"; }
@@ -1231,7 +1298,7 @@ expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" c
 expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
 
-STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"homePath":"/mine"}}}}'
+STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"binaryPath":"/mine"}}}}'
 fresh_as "$STALE"
 real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
 expect_eq "P7 refresh of stale labels: rc 0" "$rc" 0
@@ -1239,7 +1306,7 @@ expect_eq "P7 a stale purpose label is refreshed" "$(name_of "$AS" claudeAgent_d
 expect_eq "P7 a bare claude label is refreshed" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
 expect_eq "P7 a bare antigravity label is refreshed" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
 expect_eq "P7 a bare codex label is refreshed" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
-expect_eq "P7 the refresh keeps the codex config" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+expect_eq "P7 the refresh keeps the codex binary path" "$(jq -r '.providerInstances.codex_design.config.binaryPath' "$AS")" /mine
 cp "$AS" "$T/p7.after1"
 real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null
 expect_ok "P7 a second apply is byte-identical" cmp -s "$AS" "$T/p7.after1"
@@ -1272,52 +1339,28 @@ with_registry() {
     return "$rc"
 }
 CHOKEPOINTS="$HERE/../chokepoints.json"
-AC="$T/ac"; mkdir -p "$AC/handover-on" "$AC/handover-off"
-touch "$AC/handover-off/.context-defaults-off"
-printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"beta":{"contextMode":"standard"},"design":{"contextMode":"1m"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$AC/registry.json"
-AC_INST='{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_design":{"driver":"claudeAgent","enabled":true},"claudeAgent_beta":{"driver":"claudeAgent","enabled":true},"claudeAgent_alpha_relay":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
-AC1="$T/ac1.json"; printf '%s' "$AC_INST" > "$AC1"
-expect_ok "ceiling: apply with the context defaults on" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
-expect_eq "ceiling: a listed profile instance carries the 400K window" "$(env_of "$AC1" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-expect_eq "ceiling: its relay copy too" "$(env_of "$AC1" claudeAgent_alpha_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-AC5="$T/ac5.json"
-printf '%s' '{"providerInstances":{"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"}}}}' > "$AC5"
-expect_ok "ceiling: an instance covering the profile by its settings file: apply" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC5"
-expect_eq "ceiling: an instance covering the profile by its settings file too" "$(env_of "$AC5" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-expect_eq "ceiling: an unlisted profile instance gets none" "$(env_of "$AC1" claudeAgent_beta CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: design (1m) gets none" "$(env_of "$AC1" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: the built-in instance gets none" "$(env_of "$AC1" claudeAgent CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: a non-Claude instance gets none" "$(env_of "$AC1" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_ok "ceiling: a second apply" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
-expect_eq "ceiling: re-applying adds no second entry" "$(jq -c '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$AC1")" 1
-AC2="$T/ac2.json"
-printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC2"
-expect_ok "ceiling: an operator value: apply" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC2"
-expect_eq "ceiling: an operator-set value is kept" "$(env_of "$AC2" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
-AC3="$T/ac3.json"; printf '%s' "$AC_INST" > "$AC3"
-expect_ok "ceiling: apply with .context-defaults-off" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-off" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC3"
-expect_eq "ceiling: .context-defaults-off adds no ceiling" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"},{"name":"KEEP","value":"1"}]},"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC3"
-expect_ok "ceiling: apply over a stale ceiling with .context-defaults-off" with_registry "$AC/registry.json" env HANDOVER_DIR="$AC/handover-off" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC3"
-expect_eq "ceiling: .context-defaults-off drops the ceiling this registry wrote" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: and keeps the other entries" "$(env_of "$AC3" claudeAgent_alpha KEEP)" 1
-expect_eq "ceiling: and an operator value that is not the ceiling" "$(env_of "$AC3" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
-printf '%s' '{"profiles":{"operator":null,"alpha":{}}}' > "$AC/registry-none.json"
-AC4="$T/ac4.json"; printf '%s' "$AC_INST" > "$AC4"
-printf '%s' "$AC_INST" > "$T/ac4.orig"
-expect_rc "ceiling: a registry with no ceiling block refuses, nothing written" 2 with_registry "$AC/registry-none.json" env HANDOVER_DIR="$AC/handover-on" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC4"
-expect_ok "ceiling: and the file is untouched" cmp -s "$AC4" "$T/ac4.orig"
-printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"maintainer-hooks":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha","maintainer-hooks"]}}' > "$AC/registry-mh.json"
-AC6="$T/ac6.json"
-printf '%s' '{"providerInstances":{"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json"},"environment":[{"name":"KEEP","value":"1"}]}}}' > "$AC6"
-cp "$AC6" "$T/ac6.orig"
-expect_ok "ceiling: a plain apply with the defaults on" with_registry "$AC/registry-mh.json" env HANDOVER_DIR="$AC/handover-on" PI_STUB=2 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
-expect_eq "ceiling: a plain apply adds no window to the maintainer entry" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: and leaves its environment alone" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
-jq '.providerInstances["claudeAgent_maintainer-hooks"].environment += [{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"}]' "$T/ac6.orig" > "$AC6"
-expect_ok "ceiling: a plain apply with .context-defaults-off over a maintainer entry carrying the window" with_registry "$AC/registry-mh.json" env HANDOVER_DIR="$AC/handover-off" PI_STUB=2 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
-expect_eq "ceiling: .context-defaults-off drops the window the maintainer apply wrote" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-expect_eq "ceiling: and keeps the maintainer entry's other environment" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+AC="$T/ac7.json"
+ac_row() { printf '"%s":{"driver":"%s","enabled":true,"config":{"launchArgs":"%s"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"%s"},{"name":"KEEP","value":"1"}]}' "$1" "$2" "$3" "$4"; }
+printf '{"providerInstances":{%s,%s,%s,%s,%s,%s,%s,%s}}' \
+    "$(ac_row claudeAgent_worker-impl claudeAgent '' 400000)" "$(ac_row claudeAgent_chief_relay claudeAgent '' 400000)" \
+    "$(ac_row claudeAgent_covers_docs claudeAgent '--settings /x/aaaa/worker-docs.json' 400000)" "$(ac_row claudeAgent_worker-bus claudeAgent '' 300000)" \
+    "$(ac_row claudeAgent_design claudeAgent '' 400000)" "$(ac_row mine codex '' 400000)" "$(ac_row claudeAgent_maintainer-hooks claudeAgent '' 400000)" \
+    "$(ac_row claudeAgent_worker-vm claudeAgent '' 200000)" > "$AC"
+expect_ok "old sizes: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC"
+expect_eq "old sizes: 400000 is taken out" "$(env_of "$AC" claudeAgent_worker-impl CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: on a relay copy too" "$(env_of "$AC" claudeAgent_chief_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: and where the settings file names the profile" "$(env_of "$AC" claudeAgent_covers_docs CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: a 200000 set by hand stays" "$(env_of "$AC" claudeAgent_worker-vm CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 200000
+expect_eq "old sizes: and from the maintainer entry" "$(env_of "$AC" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "old sizes: the other entries stay" "$(env_of "$AC" claudeAgent_worker-impl KEEP)" 1
+expect_eq "old sizes: a number set by hand stays" "$(env_of "$AC" claudeAgent_worker-bus CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
+expect_eq "old sizes: an instance the script never wrote into keeps its number" "$(env_of "$AC" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "old sizes: a non-Claude instance keeps its number" "$(env_of "$AC" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "old sizes: nothing adds a size" "$(env_of "$AC" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+AC2="$T/ac8.json"
+printf '{"providerInstances":{%s}}' "$(ac_row chief claudeAgent '' 400000)" > "$AC2"
+expect_ok "old sizes, unprefixed id: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC2"
+expect_eq "old sizes: an instance that merely shares a profile's name keeps its number" "$(env_of "$AC2" chief CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
 
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
@@ -1530,21 +1573,6 @@ pin_reset
 HIMMEL_PROFILE_GC_REF_FILES="" PI_STUB=5 T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
 expect_eq "PIN16 an empty reference list is not handed to the collector's caller" "$rc|$(sort -u "$T/gc-env")" "0|unset"
 
-mkdir -p "$REPO/handovers" "$AC/away/handovers"; : > "$AC/away/handovers/.context-defaults-off"
-printf '{"handover":{"mode":"inline"}}' > "$HOME/.claude/himmel/install-profile.json"
-git init -q "$AC/away" || bad "cannot build the caller's checkout"
-AC7="$T/ac7.json"
-for d in "$REPO" "$AC/away" "$AC/handover-on"; do
-    printf '%s' "$AC_INST" > "$AC7"
-    ( cd "$d" && with_registry "$AC/registry.json" env -u HANDOVER_DIR T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
-    expect_eq "PIN17 from ${d##*/} the primary checkout's context switch counts" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
-done
-printf '%s' "$AC_INST" > "$AC7"
-( cd "$AC/away" && with_registry "$AC/registry.json" env HANDOVER_DIR=handovers T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
-expect_eq "PIN17b a relative HANDOVER_DIR is read in the primary checkout, not in the caller's folder" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
-rm -f "$HOME/.claude/himmel/install-profile.json"
-rmdir "$REPO/handovers"
-
 pin_reset
 T3_PI_PROFILES=alpha,beta bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
 cp "$PF" "$T/c1.json"
@@ -1645,7 +1673,11 @@ wx_applies() { grep -c '^--apply' "$T/wx-calls" 2>/dev/null | tr -d ' '; }
 w_fresh working; t3_start || bad "Wx owner lock"
 wx_run working@codex_design
 expect_eq "Wx a working session of the profile: its home is not refreshed" "$(wx_applies)" 0
-w_says "Wx" "codex_design: the home refresh waits, because a session of it works"
+w_says "Wx" "codex_design: the role skills refresh waits, because a session uses the shared Codex home"
+wx_run working@codex_creative
+expect_eq "Wx another Codex role also holds the shared skills" "$(wx_applies)" 0
+wx_run working@codex
+expect_eq "Wx plain Codex also holds the shared skills" "$(wx_applies)" 0
 wx_run working@claudeAgent
 expect_eq "Wx control: a working Claude session does not stop the refresh" "$(wx_applies)" 1
 
@@ -1654,10 +1686,14 @@ wy_busy() {
     ( eval "$(sed -n '/^codex_home_busy() {/,/^}/p' "$SGEN")"
       eval 'read_working() { UNREAD=""; BUSY="{\"working\":1,\"unnamed\":0,\"instances\":{\"mine\":1}}"; }'
       eval 'FILE="$1"'
-      if codex_home_busy design "$wy/home"; then echo busy; else echo idle; fi )
+      if codex_home_busy "$wy/home"; then echo busy; else echo idle; fi )
 }
 wy_home() { jq -cn --arg h "$1" '{providerInstances:{mine:{driver:"codex",config:{homePath:$h}}}}' > "$wy/settings.json"; wy_busy "$wy/settings.json"; }
 expect_eq "Wy settings that cannot be read while asking count as busy" "$(wy_busy "$wy/absent.json")" busy
+printf '%s\n' '{"providerInstances":{"mine":{"driver":"codex"}}}' > "$wy/settings.json"
+expect_eq "Wy a custom Codex instance with no separate home shares the skills" "$(wy_busy "$wy/settings.json")" busy
+printf '%s\n' '{"providerInstances":{"mine":{"driver":"other"}}}' > "$wy/settings.json"
+expect_eq "Wy a known different provider does not hold Codex" "$(wy_busy "$wy/settings.json")" idle
 expect_eq "Wy the same home written through a link" "$(wy_home "$wy/link")" busy
 expect_eq "Wy the same home written with a closing slash" "$(wy_home "$wy/home/")" busy
 expect_eq "Wy control: another home" "$(wy_home "$wy/other")" idle
@@ -1839,79 +1875,6 @@ out="$(export T3_USERDATA="$T/VALMARK-ud" T3_SEND_PROJECT="$T/VALMARK-project" T
 w_part "Wv the thread list's own variables do not move the working answer" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 t3_stop
 
-G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/home/.claude/himmel"
-git init -q "$G/repo"
-touch "$G/off/.context-defaults-off"
-: > "$G/home/.claude/himmel/.env"
-printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$G/registry.json"
-GREPO="$T/grepo"
-mk_repo "$GREPO" || bad "cannot build the limit checkout"
-cp "$SREPO/scripts/lanes/profile-settings.sh" "$GREPO/scripts/lanes/profile-settings.sh"
-cp "$T/codex-stub.sh" "$GREPO/scripts/codex/codex-profiles.sh"
-cp "$T/no-profiles.sh" "$GREPO/scripts/t3/antigravity-profiles.sh"
-cp "$G/registry.json" "$GREPO/scripts/lanes/plugin-profiles.json"
-commit_repo "$GREPO" || bad "cannot commit the limit checkout"
-GGEN="$GREPO/scripts/t3/provider-instances.sh"
-g_run() { ( cd "$G/repo" && env -u HANDOVER_DIR HOME="$G/home" T3_PI_PROFILES=alpha "$@" bash "$GGEN" --apply --settings-file "$G/s.json" 2>&1 ); }
-g_turns() {
-    local sums="" _i
-    g_run HANDOVER_DIR="$G/off" >/dev/null
-    cp "$G/s.json" "$G/first"
-    for _i in 1 2 3; do
-        g_run >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
-        g_run HANDOVER_DIR="$G/off" >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
-    done
-    expect_eq "$1: three turns without and with HANDOVER_DIR never change the file" "$sums" "same same same same same same "
-    expect_eq "$1: and the limit is absent" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-}
-printf '{"providerInstances":{}}' > "$G/s.json"
-g_turns "Wg the folder is recorded nowhere"
-out="$(g_run)"
-expect_ok "Wg an unknown folder is said" grep -q 'the handover folder is not known, so the compaction limit stays' <<<"$out"
-g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
-expect_eq "Wg2 a known folder without the switch adds the limit" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-g_run >/dev/null; g_run HANDOVER_DIR="$G/gone" >/dev/null
-expect_eq "Wg2 an unknown or missing folder does not take it away" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.himmel/himmel.conf"
-g_run >/dev/null
-expect_eq "Wg3 a run from cron finds the configured folder and its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-g_turns "Wg3 the folder is configured"
-rm -f "$G/home/.himmel/himmel.conf"
-g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
-expect_eq "Wg4 the limit is back before the .env run" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.claude/himmel/.env"
-g_run >/dev/null
-expect_eq "Wg4 a folder named only in .env is found with its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
-g_turns "Wg4 the folder is named only in .env"
-mkdir -p "$G/tree/scripts/t3" "$G/tree/handovers" "$G/home/.claude" "$G/profile"
-for f in "$GREPO"/scripts/*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$G/tree/scripts/"; done
-for f in "$GREPO"/scripts/t3/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$G/tree/scripts/t3/"; done
-cp "$GGEN" "$G/tree/scripts/t3/provider-instances.sh"
-git init -q "$G/tree"
-: > "$G/home/.claude/himmel/.env"
-printf '{"handover":{"mode":"inline"}}' > "$G/home/.claude/himmel/install-profile.json"
-g_inline() {
-    printf '{"providerInstances":{}}' > "$G/s.json"
-    ( GGEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null ) || { echo "apply failed"; return; }
-    env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW
-}
-expect_eq "Wg5 the recorded inline folder counts when no Claude settings file exists" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" 400000
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/profile/settings.json"
-expect_eq "Wg5 not when the active Claude settings name another folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
-mkdir -p "$G/repo/relative" "$G/dangling"
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/repo/relative/settings.json"
-expect_eq "Wg5 nor when they are in a folder given relative to the caller" "$(g_inline CLAUDE_CONFIG_DIR=relative)" none
-ln -s "$G/not-mounted/settings.json" "$G/dangling/settings.json"
-expect_eq "Wg5 nor when they are a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/dangling")" none
-ln -s "$G/not-mounted" "$G/away"
-expect_eq "Wg5 nor when their folder is a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/away")" none
-expect_eq "Wg5 a folder that never existed counts as no settings" "$(g_inline CLAUDE_CONFIG_DIR="$G/never/made")" 400000
-printf 'null\n' > "$G/profile/settings.json"
-expect_eq "Wg5 nor when they hold no object" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n{}\n' > "$G/profile/settings.json"
-expect_eq "Wg5 nor when a second object hides the folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
-printf '{"env":' > "$G/home/.claude/settings.json"
-expect_eq "Wg5 nor when Claude's settings cannot be read" "$(g_inline CLAUDE_CONFIG_DIR="$G/home/.claude")" none
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

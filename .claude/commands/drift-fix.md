@@ -68,6 +68,10 @@ non-zero rc.** A failed luna-template upgrade must not stop a graphify pin bump,
 and a `skipped` item is not a failure at all. It produces no repo diff and
 therefore never opens a PR.
 
+A last line `==> attention: himmel update is NOT complete — skipped: …` means
+this machine is not caught up: copy it into the run's report as it stands. It is
+not a reason to abort.
+
 The one failure that would matter is chain item 1, the `git pull` itself — every
 argument for running this first assumes the machine actually caught up. So after
 it finishes, make the confirmation step 1 deferred:

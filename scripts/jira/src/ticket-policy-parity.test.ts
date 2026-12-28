@@ -212,6 +212,15 @@ describe.each(cases)('corpus $id', (c) => {
 
 const VALID = bodyOf({});
 
+it('a sign-in asked of a test machine warns on CLI create and still files', async () => {
+  const f = join(root, 'signin.md');
+  writeFileSync(f, bodyOf({ replace: { Proof: 'Run claude auth login on the test VM, then the checker.' } }));
+  const r = await cli(['create', '--type', 'Task', '--title', 'Planning & tracking: a warning', '--desc-file', f, '--labels', 'standalone', ...placement('Task')]);
+  expect(r.code, r.stderr).toBe(0);
+  expect(r.stderr).toContain('may ask for a sign-in on a test machine');
+  expect(writes()).toContain('POST /issue');
+});
+
 describe('MCP bridge (7412 1, 6281, F3, F6)', () => {
   it('mcp-no-placement-flag: a bare Task with a valid body and home is placed by the rules like the CLI (the backlog)', async () => {
     const out = await tool('create').handler({ type: 'Task', title: 'Planning & tracking: x', desc: VALID, labels: 'standalone' }, mcpDeps());

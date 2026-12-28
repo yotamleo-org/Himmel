@@ -410,6 +410,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qm
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|bash scripts/graphify/graph-choices-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
@@ -2104,9 +2105,22 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_station_delivery() {
+    local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
+    [ -s "$mark" ] || [ -d "$mark" ] || return 0
+    if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
+        [ -e "$mark" ] || return 0
+        why="the undelivered station finding mark cannot be read ($mark)"
+    fi
+    why="$(printf '%s' "$why" | tr -d '\r')"
+    [ -n "$why" ] || return 0
+    emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
+}
+
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
+    _c33_station_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -3389,6 +3403,16 @@ check_c91_api_policy_refusals() {
     . "$SELF_DIR/lib/llm-backend.sh"
     local dir rec rows="" recent kind n repo
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local und="$dir/undelivered.jsonl" lost
+    if [ -e "$und" ] || [ -L "$und" ]; then
+        if [ ! -f "$und" ] || [ ! -r "$und" ] || ! lost="$(jq -Rr --argjson now "$(date +%s)" 'fromjson? | select(type == "object" and (.ts | type) == "number" and .ts >= ($now - 604800) and .ts <= $now)
+            | (.why // "") | tostring | gsub("[\r\n]+"; " ") | if . == "" then "unknown" else . end' "$und" 2>/dev/null)"; then
+            emit INFO C91-api-alert-undelivered "the undelivered paid-account warning record cannot be read ($und) -- not checked"
+        elif [ -n "$lost" ]; then
+            emit WARN C91-api-alert-undelivered "$(grep -c . <<<"$lost") paid-account warning(s) not delivered in the last 7 days, latest: $(tail -n 1 <<<"$lost")" \
+                "check the Telegram sender, then move $und aside (records older than 7 days stop counting on their own)"
+        fi
+    fi
     rec="$dir/policy-refusals.jsonl"
     if [ -e "$rec" ] || [ -L "$rec" ]; then
         if [ ! -f "$rec" ] || [ ! -r "$rec" ]; then
@@ -5345,21 +5369,46 @@ check_c104_agy_profiles() {
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
-    local names rc p out first
+    local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+    local names entries rc p out first shared=no
     [ -f "$prog" ] || return 0
-    [ -d "$root" ] || return 0
+    if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
+        { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
+            grep -qF '# BEGIN HIMMEL CODEX ROLE SKILLS' "$base/config.toml" 2>/dev/null; }; then
+        shared=yes
+    fi
+    entries='{}'
+    if [ -e "$settings" ] || [ -L "$settings" ]; then
+        if [ ! -f "$settings" ] || ! entries="$(jq -ces 'select(length == 1) | .[0] | objects | [.providerInstances // {} | to_entries[] |
+            select(.value.driver == "codex" and (.key | startswith("codex_"))) |
+            {key, value: ([.value.config.homePath, .value.config.shadowHomePath] |
+                any(type == "string" and length > 0))}] | from_entries' "$settings" 2>/dev/null)"; then
+            emit WARN C107-codex-profiles "cannot read or parse T3 settings: $settings"
+            return 0
+        fi
+    fi
+    [ "$shared" = yes ] || [ "$entries" != '{}' ] || [ -d "$root" ] || return 0
     names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
-        [ -d "$root/$p" ] || continue
+        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
+            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            false) ;;
+            *)
+                if [ -d "$root/$p" ]; then
+                    emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
+                fi
+                [ "$shared" = yes ] || continue ;;
+        esac
         out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="${out%%$'\n'*}"
+        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
+        first="${first:-${out%%$'\n'*}}"
         case "$rc" in
-            0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
-            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update" ;;
+            0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
+            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
@@ -5383,24 +5432,49 @@ check_c140_profile_e2e() {
 }
 
 check_c105_memory_truth() {
-    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
+    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n=0 unchecked="" failed="" lists="" lanes="" store stores=("") vault="" vdir first why own
     if [ ! -f "$script" ]; then
         emit INFO C105-memory-truth "check not run: $script is missing"
         return 0
     fi
-    out="$(cd "$REPO_ROOT" && MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1)"; rc=$?
-    case "$rc" in
-        0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
-        1)
-            n="$(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')"
-            unchecked=""
-            if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
-                unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
-            fi
-            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, or a line the correction ledger records as wrong$unchecked" \
-                "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
-        *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
-    esac
+    # shellcheck source=lib/resolve-user-home.sh
+    vdir="$(exec 2>/dev/null; . "$SELF_DIR/lib/resolve-user-home.sh" && default_vault)"
+    if [ -d "$vdir" ]; then
+        vault="$(exec 2>/dev/null; cd "$vdir" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir)" \
+            || failed="the vault's memory folder was not found: $vdir cannot be read or is no git checkout"
+    fi
+    first="${MEMDIR:-$(cd "$REPO_ROOT" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir 2>/dev/null)}"
+    [ ! -d "$vault" ] || [ "$vault" -ef "$first" ] || stores+=("$vault")
+    for store in "${stores[@]}"; do
+        own=""
+        if [ -n "$vault" ] && [ "${store:-$first}" -ef "$vault" ]; then own="$(cd "$vdir" && pwd)"; fi
+        out="$(cd "$REPO_ROOT" && { [ -z "$store" ] || export MEMDIR="$store"; [ -z "$own" ] || export MEMORY_TRUTH_OWN="$own"; MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1; })"; rc=$?
+        if grep -q '^memory-truth: removed lanes were not fully checked' <<< "$out"; then
+            lanes="; removed lanes were not fully checked (lane registry gone, or its history shallow or broken)"
+        fi
+        case "$rc" in
+            0) ;;
+            1)
+                n=$((n + $(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')))
+                lists="${lists:+$lists and }${own:+MEMORY_TRUTH_OWN=$(printf '%q' "$own") }${store:+MEMDIR=$(printf '%q' "$store") }bash $(printf '%q' "$script")"
+                if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
+                    unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
+                fi ;;
+            *)
+                why="$(grep -m1 '^memory-truth: Jira mirror' <<< "$out")"
+                failed="${failed:-${why:-${out%%$'\n'*}}}" ;;
+        esac
+    done
+    if [ "$n" -gt 0 ]; then
+        emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, a line the correction ledger records as wrong, a script flag that does not exist, or a lane gone from the lane registry$unchecked$lanes${failed:+; one memory folder was not checked: $failed}" \
+            "$lists lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)"
+    elif [ -n "$failed" ]; then
+        emit INFO C105-memory-truth "check not run: $failed"
+    elif [ -n "$lanes" ]; then
+        emit INFO C105-memory-truth "nothing found${lanes}"
+    else
+        emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket"
+    fi
 }
 
 check_c150_proofs_night() {
@@ -6427,6 +6501,7 @@ run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
 run_check C151 check_c151_codex_qmd_signin
 run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
