@@ -13,7 +13,10 @@ writer="$PWD/scripts/handover/chief-kit/write-verdict.sh"
 [ -f "$writer" ] || fail "no verdict writer at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+s="/tmp/claude-$(id -u)"
+[ -d "$s" ] || mkdir -m 700 "$s" || fail "no session scratch folder" # prim-ok: the writer takes its evidence file from there only
+e="$(mktemp -d "$s/bind-newest.XXXXXX")" || fail "no evidence folder" # prim-ok: the writer takes its evidence file from there only
+trap 'rm -rf "$w" "$e"' EXIT
 export HOME="$w/home"
 export USER_SLUG="tuser"
 export HANDOVER_DIR="$w/root"
@@ -34,9 +37,9 @@ esac
 SH
 chmod +x "$w/bin/gh" || fail "no stub"
 export PATH="$w/bin:$PATH"
-printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the change\n' >"$w/evidence.md"
+printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the change\n' >"$e/evidence.md"
 
-sign() { bash "$writer" "$1" "$2" "$head" --judge "$3" --branch fix/x --evidence-file "$w/evidence.md" 2>&1; }
+sign() { bash "$writer" "$1" "$2" "$head" --judge "$3" --branch fix/x --evidence-file "$e/evidence.md" 2>&1; }
 tie() { bash "$writer" "$1" GO "$head" --bind --pr 7 2>&1; }
 bound() { find "$HANDOVER_DIR" -name "bind-pr7-$head.md" -path "*/$1/*"; }
 
