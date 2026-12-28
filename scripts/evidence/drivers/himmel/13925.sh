@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: Of three made-up recorded sessions of a plain worktree, session_pick.py names only the one that has records nowhere else. The two that a left-out folder names too, one by a record and one by a compressed copy, stay out and are counted. A command that names a file under a .salus folder without a leading slash marks the session, and one on a plain file does not.
-# verify: feature
+# verify: fix
 # mutate: scripts/hooks/phi-read-mark.sh::local root="$cwd" rest="$1" p f
 set -uo pipefail
 for variable in "${!GIT_@}"; do unset "$variable"; done
