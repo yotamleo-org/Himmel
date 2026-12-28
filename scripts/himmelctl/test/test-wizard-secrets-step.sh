@@ -159,7 +159,7 @@ grep -qE "^  GEMINI_API_KEY: \{ kind: 'process-env' \}," "$repo_root/scripts/him
   || fail "config-feed: no presence source for GEMINI_API_KEY"
 echo "ok: manifest — card row present, no Windows wording"
 
-run_case unasked '[["\\? profile", "luna"],["walk through secrets", "run"],["Proceed\\?", "n"]]'
+run_case unasked '[["\\? profile", "luna"],["walk through secrets", "run"],["Proceed\\?", "n"],["save this install profile", "answers"]]'
 [ "$rc" -eq 0 ] || fail "unasked: wizard exited $rc, want 0"
 [ "$(answers '.secrets.GEMINI_API_KEY')" = "card" ] || fail "unasked: control — the walk did not reach the cards"
 grep -qF "walk through secrets" "$c/transcript" || fail "unasked: control — the transcript cannot be read"
@@ -173,7 +173,7 @@ echo "ok: setup does not ask for the Perplexity and xAI keys, both names stay kn
 mkdir -p "$t/j4/himmel/scripts"
 printf 'exit 0\n' > "$t/j4/himmel/scripts/adopt.sh"
 load_saved() {
-  jq "$1" "$t/j4/cache/install-profile.json" > "$t/saved-profile.json"
+  jq "$1" "$t/j4/profiles/again.install-profile.json" > "$t/saved-profile.json"
   out=$(cd "$t/j4/proj" && HOME="$t/j4/home" USERPROFILE="$t/j4/home" HIMMEL_LUNA_CONFIG_PATH="$t/j4/cache/luna-config.json" HIMMELCTL_CACHE_DIR="$t/j4/cache" HIMMELCTL_REPO_ROOT="$t/j4/himmel" "$node_bin" "$wizard" install --dry-run --from-profile "$t/saved-profile.json" 2>&1)
 }
 load_saved '.secrets += {"PERPLEXITY_API_KEY": "card", "XAI_API_KEY": "card"}' || fail "loadProfile: a saved answer with both old names was refused: $out"
