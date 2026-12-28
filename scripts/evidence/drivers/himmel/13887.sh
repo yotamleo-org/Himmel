@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The drift-fix job file finds the user's own programs (codex in ~/.local/bin, bun in ~/.bun/bin) under cron's search path, and a full update that cannot find Claude or Codex names both in its last line instead of ending as updated.
 # not-shown: the real crontab and the operator's station; no job is armed and no real update runs
+# verify: fix
 # mutate: scripts/upstreams/drift-fix-cadence.sh::printf 'PATH="$HOME/.local/bin:$PATH"\nexport PATH\n'
 set -u
 
