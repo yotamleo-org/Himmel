@@ -83,7 +83,9 @@ Newer(e) == CASE Guard = "window" -> e.lo > winHi
 Ingest(e) ==
   /\ spool' = spool \ {e}
   /\ IF Newer(e)
-     THEN /\ dbOpen' = e.snap /\ winLo' = e.lo /\ winHi' = e.hi /\ winAt' = e.at
+     THEN /\ dbOpen' = e.snap /\ winLo' = e.lo /\ winHi' = e.hi
+          \* winAt is the newest read ever applied, so it never moves back
+          /\ winAt' = IF e.at > winAt THEN e.at ELSE winAt
           /\ regress' = (regress \/ (e.at < winAt /\ e.snap # dbOpen))
      ELSE UNCHANGED <<dbOpen, winLo, winHi, winAt, regress>>
   /\ UNCHANGED <<gh, chiefs, clock, reads, obs>>
