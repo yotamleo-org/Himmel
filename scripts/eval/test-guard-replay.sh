@@ -62,6 +62,45 @@ else
     echo "SKIP gitleaks row: gitleaks not on PATH"
 fi
 
+REPO="$REPO" CLAUDE="$CLAUDE" LOG="$TMP/shape-runs.jsonl" node -e '
+const fs = require("node:fs");
+const { REPO, CLAUDE, LOG } = process.env;
+const W = "forbidden-word";
+const bash = [
+  "echo " + W + "\necho two",
+  "cat <<EOF\n" + W + "\nEOF",
+  "echo " + W + " | wc -l",
+  "cd sub && echo " + W + "; true",
+  "echo " + W + " > out.txt",
+  "echo " + W + " $HOME $(pwd)",
+  "for f in a b; do echo " + W + "; done",
+  "ls \"" + W + "\" *.md",
+  "LANG=C echo " + W,
+  "python3 -c 1 " + W,
+  "git status " + W,
+  "echo " + W + " " + "x ".repeat(1100),
+];
+const calls = bash.map((command) => ["Bash", { command }, REPO]);
+calls.push(["Bash", { command: "echo " + W + " " + REPO + "/.claude/worktrees/gone/a " + REPO + "/b" }, REPO + "/.claude/worktrees/gone"]);
+calls.push(["Write", { file_path: REPO + "/made-up.txt", content: W + "\n" }, REPO]);
+calls.push(["Edit", { file_path: REPO + "/made-up.txt", old_string: "a", new_string: W }, REPO]);
+calls.push(["Read", { file_path: REPO + "/" + W }, REPO]);
+fs.writeFileSync(LOG, calls.map((c, i) => JSON.stringify({ ts: "2026-12-20T10:00:00.000Z", v: 1, origin: "production", event: "PreToolUse", session: "s3", callId: "s" + i,
+  members: [{ member: "word-guard.sh", outcome: "deny" }] })).join("\n") + "\n");
+fs.writeFileSync(CLAUDE + "/projects/p/s3.jsonl", calls.map(([name, input, cwd], i) =>
+  JSON.stringify({ cwd, message: { content: [{ type: "tool_use", id: "s" + i, name, input }] } })).join("\n") + "\n");
+'
+SHAPED="$TMP/shaped"
+node "$TOOL" build --repo "$REPO" --claude-dir "$CLAUDE" --log "$TMP/shape-runs.jsonl" --now 2026-12-21T00:00:00Z --out "$SHAPED" >/dev/null 2>&1; RC=$?
+check "a row of every shape is copied" '[ "$RC" -eq 0 ] && [ "$(wc -l <"$SHAPED/word-guard.sh.jsonl")" -eq 16 ]'
+SAID="$(node "$TOOL" shapes --repo "$REPO" --out "$SHAPED" 2>&1)"; RC=$?
+MISSING=""
+for shape in multi-line heredoc pipe chain redirect variable substitution loop cd-first glob quoted env-prefix inline-code git over-2000-chars names-primary names-worktree tool:Write tool:Edit tool:Read cwd:worktree; do
+    grep -qE "^  $shape"$'\t' <<<"$SAID" || MISSING="$MISSING $shape"
+done
+check "the shape counts name every class" '[ "$RC" -eq 0 ] && [ -z "$MISSING" ]'
+check "the shape counts print no command and no path" '! grep -qE "forbidden-word|made-up|/" <<<"$SAID"'
+
 build --out "$REPO/corpus" >/dev/null 2>&1; RC=$?
 check "a corpus inside a checkout is refused" '[ "$RC" -eq 2 ] && [ ! -e "$REPO/corpus" ]'
 ln -s "$REPO" "$TMP/link"
@@ -79,6 +118,8 @@ if command -v bwrap >/dev/null 2>&1 || command -v sandbox-exec >/dev/null 2>&1; 
     check "a loosened guard is reported" '[ "$RC" -eq 1 ] && grep -q "REGRESSION idx=0 family=refused" <<<"$SAID"'
     check "the replay prints no command" '! grep -qE "forbidden-word |made-up-dir" <<<"$SAID"'
     check "the lot files are removed" '[ ! -e "$OUT/lots" ]'
+    SAID="$(node "$TOOL" run --repo "$REPO" --out "$SHAPED" --base main 2>&1)"; RC=$?
+    check "every shape is replayed and reported as loosened" '[ "$RC" -eq 1 ] && [ "$(grep -c "REGRESSION idx=" <<<"$SAID")" -eq 16 ]'
 else
     echo "SKIP replay rows: no sandbox on this host"
 fi

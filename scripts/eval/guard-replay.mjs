@@ -17,13 +17,14 @@ const SCAN_BATCH = 2000;
 const USAGE = `usage:
   guard-replay.mjs build [--repo DIR] [--out DIR] [--days N] [--allowed N] [--claude-dir DIR] [--log FILE]... [--now ISO]
   guard-replay.mjs run   [--repo DIR] [--out DIR] [--base REF] [--head REF] [--guard NAME.sh]... [--limit N] [--jobs N]
+  guard-replay.mjs shapes [--repo DIR] [--out DIR]
 exit: 0 clean, 1 a guard got looser, 2 setup or usage error, 3 nothing to read or an inconclusive replay`;
 
 class Usage extends Error {}
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const known = { build: ['repo', 'out', 'days', 'allowed', 'claude-dir', 'log', 'now'], run: ['repo', 'out', 'base', 'head', 'guard', 'limit', 'jobs'] };
+  const known = { build: ['repo', 'out', 'days', 'allowed', 'claude-dir', 'log', 'now'], run: ['repo', 'out', 'base', 'head', 'guard', 'limit', 'jobs'], shapes: ['repo', 'out'] };
   if (!Object.hasOwn(known, command ?? '')) throw new Usage(USAGE);
   const opt = { command, log: [], guard: [] };
   for (let i = 0; i < rest.length; i += 2) {
@@ -241,6 +242,47 @@ function build(opt, env) {
 
 const readRows = (path) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []);
 
+const TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Read'];
+const SHAPES = {
+  'multi-line': /\n/,
+  heredoc: /<<-?\s*["']?[A-Za-z_]/,
+  pipe: /(?<!\|)\|(?!\|)/,
+  chain: /&&|\|\||;/,
+  redirect: /(?<![<>=-])>|(?<!<)<(?![<(])/,
+  variable: /\$\{?[A-Za-z_]/,
+  substitution: /\$\(|`/,
+  loop: /\b(?:for|while|until)\b[\s\S]*\bdo\b/,
+  'cd-first': /^\s*cd\s/,
+  glob: /[*?]|\[[^\]\s]+\]/,
+  quoted: /["']/,
+  'env-prefix': /^\s*[A-Za-z_][A-Za-z0-9_]*=\S*\s+\S/,
+  'inline-code': /\b(?:bash|sh|zsh|python3?|node|perl|ruby)\s+-[a-z]*[ce]\b/,
+  git: /\bgit\s/,
+  'over-2000-chars': /[\s\S]{2001}/,
+  'names-primary': /@PRIMARY@/,
+  'names-worktree': /@WORKTREE@/,
+};
+
+export function shapesOf(row) {
+  const bash = row.tool_name === 'Bash';
+  const text = bash ? String(row.tool_input.command ?? '') : stringsOf(row.tool_input).join('\n');
+  const names = bash ? Object.keys(SHAPES) : ['multi-line', 'over-2000-chars', 'names-primary', 'names-worktree'];
+  return [`tool:${TOOLS.includes(row.tool_name) ? row.tool_name : 'other'}`, `cwd:${row.cwd === 'worktree' ? 'worktree' : 'primary'}`, ...names.filter((n) => SHAPES[n].test(text))];
+}
+
+function shapes(opt, env) {
+  const { out } = places(opt, env);
+  const summary = readJson(join(out, 'summary.json'));
+  if (!summary) throw new Usage('no corpus here; run "guard-replay.mjs build" first');
+  for (const name of ['allowed', ...Object.keys(summary.guards).filter((n) => GUARD.test(n))]) {
+    const rows = readRows(join(out, `${name}.jsonl`)), counts = new Map();
+    for (const line of rows) for (const shape of shapesOf(JSON.parse(line))) counts.set(shape, (counts.get(shape) ?? 0) + 1);
+    console.log(`${name}: ${rows.length} rows`);
+    for (const [shape, n] of [...counts].sort((a, b) => b[1] - a[1])) console.log(`  ${shape}\t${n}`);
+  }
+  return 0;
+}
+
 function run(opt, env) {
   const { repo, out } = places(opt, env);
   const summary = readJson(join(out, 'summary.json'));
@@ -290,7 +332,7 @@ function run(opt, env) {
 export function main(argv, env = process.env) {
   try {
     const opt = parseArgs(argv);
-    return opt.command === 'build' ? build(opt, env) : run(opt, env);
+    return { build, run, shapes }[opt.command](opt, env);
   } catch (e) {
     console.error(`guard-replay: ${e instanceof Usage ? e.message : String(e.message).split('\n')[0]}`);
     return 2;
