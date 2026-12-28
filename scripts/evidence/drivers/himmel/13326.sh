@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the 17 himmel-ops guards before one shell command start in one process: one chain runs them all in the listed order, a refusal comes through unchanged, and a refusal in a form a harness could drop still blocks with exit 2 and its text.
 # verify: feature
-# mutate: marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js::runEach(each, entryTimeoutS).then((code) => { process.exitCode = verdict[code]; });
+# mutate: marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js::runEach(each, entryTimeoutS).then((code) => { process.exitCode = verdict(code); });
 set -uo pipefail
 # not-shown: the real refusing case of each guard against its old entry (bash-guard-chain.test.mjs), the processor time on a station, and Claude Code itself starting the entries (https://code.claude.com/docs/en/hooks)
 
