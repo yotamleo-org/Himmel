@@ -18,8 +18,7 @@ export GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:
 mkdir "$HOME" "$w/lists" || setup "no scratch home"
 printf '# nwo=example/project\n# scope=all\n# complete rows=0\n' >"$w/prs"
 git init -q --object-format=sha1 -b main "$w/repo" || setup "cannot start repo"
-git -C "$w/repo" config user.name worker
-git -C "$w/repo" config user.email worker@example.invalid
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
 git -C "$w/repo" remote add origin https://github.com/example/project.git || setup "cannot name remote"
 git -C "$w/repo" commit --allow-empty -qm start || setup "cannot commit"
 git -C "$w/repo" update-ref refs/remotes/origin/main HEAD || setup "no origin/main"
