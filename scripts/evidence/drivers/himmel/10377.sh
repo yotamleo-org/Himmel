@@ -37,18 +37,18 @@ read -r unguarded <<'CMD'
 bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc "<absolute chief doc>" --kind chief-ask operator "$(cat "<text file>")"
 CMD
 [ "$cmd" = "$guarded" ] || [ "$cmd" = "$unguarded" ] || fail "owed.md shows a command this script does not know, so it is not run."
-cmd="${cmd//<repo>/$PWD}"
+cmd="${cmd//<repo>/\$EV_PAGE_REPO}"
 cmd="${cmd//<chief>/ev-chief}"
 cmd="${cmd//<id>/OW-1}"
-cmd="${cmd//<absolute chief doc>/$w/chief.md}"
+cmd="${cmd//<absolute chief doc>/\$EV_PAGE_DOC}"
 echo "1. The reply command is taken from docs/handover/chief-sections/owed.md."
 
 count=""
 run_case() {
-  local filled="${cmd//<text file>/$w/$1}"
+  local filled="${cmd//<text file>/\$EV_PAGE_TEXT}"
   case "$filled" in *"<"[a-z]*">"*) fail "a placeholder of the command is not known." ;; esac
   : > "$w/calls"
-  PATH="$w/bin:$PATH" bash -c "$filled" >/dev/null 2>&1
+  EV_PAGE_REPO="$PWD" EV_PAGE_DOC="$w/chief.md" EV_PAGE_TEXT="$w/$1" PATH="$w/bin:$PATH" bash -c "$filled" >/dev/null 2>&1
   count="$(wc -l < "$w/calls" | tr -d ' ')"
 }
 run_case empty.txt; empty="$count"
