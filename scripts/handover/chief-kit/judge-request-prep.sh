@@ -103,6 +103,19 @@ if [ "$CUR" != "$HEAD_SHA" ]; then
         || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}, and $HEAD_SHA is not the local tip of ${PR_BRANCH:-its branch} on top of it"
 fi
 
+if [ "$CUR" = "$HEAD_SHA" ]; then
+    READY="$(bash "$HERE/ready-check.sh" --observe "$PR" "$HEAD_SHA" 2>&1 < /dev/null)"
+    READY_RC=$?
+    [ "$READY_RC" -le 1 ] || die "ready-check could not read PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
+    JUDGED_RE='^\[FAIL\] (4|16|18|22)[a-z]?\.'
+    GAPS="$(printf '%s\n' "$READY" | grep '^\[FAIL\]' | grep -vE "$JUDGED_RE")"
+    [ -z "$GAPS" ] || die "PR $PR at $HEAD_SHA is not ready for a judge; close each of these first:
+$GAPS"
+    printf '%s\n' "$READY" | grep -E "$JUDGED_RE" | sed 's/^\[FAIL\]/judge-request-prep: open for the judgment, not blocking:/' >&2
+else
+    printf 'judge-request-prep: %s is not pushed, so ready-check did not run\n' "$HEAD_SHA" >&2
+fi
+
 DOC="$(python3 -I - "$BUCKET" "$PR" "$HEAD_SHA" <<'PY'
 import glob, json, os, re, sys
 bucket, pr, head = sys.argv[1:4]
