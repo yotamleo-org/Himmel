@@ -6,7 +6,9 @@ const configEnv = async (): Promise<unknown> => {
   return (await import('../vitest.config.js')).default.test?.env;
 };
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('vitest config credentials', () => {
   it('an ordinary run carries fake credentials', async () => {

@@ -20,8 +20,29 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 WORK="$(tmpdir)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
+STEPS="$(cat <<'YAML'
+    steps:
+      - uses: actions/checkout@SHA
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@SHA
+        with:
+          node-version: 'V'
+      - name: Build the Jira program
+        working-directory: scripts/jira
+        run: npm ci --ignore-scripts && npm run build
+      - name: Run the live suite
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_ALLOW_HOST: api.atlassian.com
+        run: bash scripts/ci/jira-live.sh
+YAML
+)"
+
 violations() {
-  local s keys
+  local s keys steps
   s="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$1")"
   block() { awk -v k="$1" '$0 ~ "^" k ":" { f = 1; print; next } f && /^[^[:space:]]/ { f = 0 } f' <<< "$s"; }
 
@@ -45,18 +66,23 @@ violations() {
     && awk '/run: npm ci /{b=NR} /secrets\./ && !f {f=NR} END{exit !(b && f > b)}' <<< "$s" || echo "secret"
   [ "$(grep -E '^[[:space:]]+(- )?run:' <<< "$s")" = "        run: npm ci --ignore-scripts && npm run build
         run: bash scripts/ci/jira-live.sh" ] || echo "run"
+  steps="$(sed -n '/^    steps:$/,$p' <<< "$s" | sed -e '/^[[:space:]]*$/d' -e 's/@[0-9a-f]\{40\}$/@SHA/' -e "s/node-version: '[0-9.]*'\$/node-version: 'V'/")"
+  [ "$steps" = "$STEPS" ] || echo "steps"
 }
 
-others() { grep -rliE '(environment|name):[[:space:]]*jira-live|secrets\.JIRA_' "$1" | grep -v '/jira-live\.yml$'; }
+others() { grep -rliE '(environment|name):[[:space:]]*["'\'']?jira-live|secrets\.JIRA_' "$1" | grep -v '/jira-live\.yml$'; }
 
 got="$(violations "$WF")"
 if [ -z "$got" ]; then ok "the workflow holds every rule"; else bad "workflow breaks: $got"; fi
 got="$(others "$WFDIR")"
 if [ -z "$got" ]; then ok "no other workflow names the environment or the secrets"; else bad "also named by: $got"; fi
 
+caught() {
+  if grep -qx "$1" <<< "$(violations "$WORK/mutant.yml")"; then ok "caught: $2"; else bad "not caught: $2"; fi
+}
 mutant() {
   sed -e "$2" "$WF" > "$WORK/mutant.yml"
-  if grep -qx "$1" <<< "$(violations "$WORK/mutant.yml")"; then ok "caught: $3"; else bad "not caught: $3"; fi
+  caught "$1" "$3"
 }
 for t in pull_request pull_request_target push workflow_run; do
   mutant triggers "s/^  workflow_dispatch:\$/&\\
@@ -79,10 +105,17 @@ mutant secret 's/^    environment: jira-live$/&\
 mutant run 's|run: bash scripts/ci/jira-live.sh|run: bash scripts/ci/jira-live.sh "$JIRA_API_TOKEN"|' "a secret as an argument"
 mutant one-job 's/^jobs:$/&\
   extra:/' "a second job"
+mutant steps 's/^      - name: Run the live suite$/&\
+        if: false/' "a condition on the live step"
+awk '/^        env:$/ { f = 1 } /^        run: bash/ { f = 0 } f { env = env $0 "\n"; next } { line[++n] = $0 }
+  END { for (i = 1; i <= n; i++) { print line[i]; if (line[i] ~ /run: npm ci/) printf "%s", env } }' "$WF" > "$WORK/mutant.yml"
+caught steps "the secrets handed to the build step"
 
 mkdir -p "$WORK/wf" && cp "$WF" "$WORK/wf/"
-printf 'jobs:\n  j:\n    environment: Jira-Live\n' > "$WORK/wf/other.yml"
-if [ -n "$(others "$WORK/wf")" ]; then ok "caught: a second workflow using the environment"; else bad "not caught: a second workflow using the environment"; fi
+for spelled in 'Jira-Live' '"jira-live"' "'jira-live'"; do
+  printf 'jobs:\n  j:\n    environment: %s\n' "$spelled" > "$WORK/wf/other.yml"
+  if [ -n "$(others "$WORK/wf")" ]; then ok "caught: a second workflow using the environment $spelled"; else bad "not caught: a second workflow using the environment $spelled"; fi
+done
 
 if grep -qxF 'jira-live' "$ROOT/scripts/ci/workflow-red-list.txt" \
     && grep -qE '^    workflows: \[.*\bjira-live\b' "$WFDIR/workflow-red.yml" \
