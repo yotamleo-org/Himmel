@@ -23,7 +23,7 @@ cat > "$stub/dispatch.sh" <<'EOF'
 case " $* " in
     *" --priority-pool-only "*)
         printf 'LOCAL\tDEMO-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tDEMO-9003\tMedium\tv1\tfree\tfiles=c.sh\n# pool=2/7,LOW\n'
-        case " $* " in *" --dispositions "*) printf '# disposition DEMO-9001 listed LOCAL\n# disposition DEMO-9003 listed LOCAL\n' ;; esac ;;
+        case " $* " in *" --dispositions "*) printf '# disposition DEMO-9001 listed LOCAL\n' ;; esac ;;
 esac
 EOF
 cat > "$w/stub-jira/index.js" <<'EOF'
