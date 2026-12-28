@@ -28,7 +28,7 @@ findings() {
 baseline() { printf '%s\t%s\t%s\n' "$@" > "$repo/scripts/lint/ruff-baseline.tsv"; }
 run() {
     local out rc
-    out=$(cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" 2>&1)
+    out=$(cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" "${@:4}" 2>&1)
     rc=$?
     if [ "$rc" -eq "$2" ] && [[ "$out" == *"$3"* ]]; then
         echo "ok   $1"
@@ -52,6 +52,25 @@ run "a line with no finding is a warning that names the refresh" 0 "STALE a.py F
 findings b.py:B006 > "$tmp/findings.json"
 run "a new finding beside a stale line is red" 1 "NEW  b.py B006"
 STUB_RC=2 run "a ruff that fails is not a pass" 2 "did not run"
+
+commit() { git -C "$repo" -c user.name=t -c user.email=t@invalid commit -q --no-verify -m "$1"; }
+commit base && : > "$repo/b.py" && git -C "$repo" add -f b.py && commit change || exit 1
+findings b.py:B006 > "$tmp/findings.json"
+run "a new finding in a changed file is red" 1 "NEW  b.py B006" --changed "HEAD^1..HEAD"
+findings a.py:F401 > "$tmp/findings.json"
+run "a finding in an untouched file is not the change's" 0 "nothing above" --changed "HEAD^1..HEAD"
+run "the whole tree names that finding" 1 "NEW  a.py F401"
+baseline a.py F401 2
+findings > "$tmp/findings.json"
+out=$(cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --changed "HEAD^1..HEAD" 2>&1)
+if [ "$out" = "check-ruff: nothing above the baseline" ]; then
+    echo "ok   a stale line of an untouched file is not named on a change"
+else
+    echo "FAIL a stale line of an untouched file is not named on a change: $out"
+    fail=1
+fi
+run "a range that cannot be read is not a pass" 2 "cannot diff" --changed "nothing..HEAD"
+run "a missing range is not a pass" 2 "needs a git range" --changed
 
 findings b.py:B006 a.py:F401 b.py:B006 > "$tmp/findings.json"
 (cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --write-baseline) || fail=1

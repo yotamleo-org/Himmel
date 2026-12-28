@@ -5,6 +5,17 @@ root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 baseline=scripts/lint/ruff-baseline.tsv
 
+range=""
+touched=""
+if [ "${1:-}" = --changed ]; then
+    range=${2:-}
+    [ -n "$range" ] || { echo "check-ruff: --changed needs a git range" >&2; exit 2; }
+    touched=$(git -c core.quotePath=false diff --name-only --diff-filter=ACMR "$range" --) || {
+        echo "check-ruff: cannot diff $range" >&2
+        exit 2
+    }
+fi
+
 json=$(git ls-files -z -- '*.py' '*.pyi' |
     xargs -0 "${RUFF_BIN:-ruff}" check --config scripts/lint/ruff.toml --no-cache --exit-zero --output-format=json) || {
     echo "check-ruff: ruff did not run" >&2
@@ -32,20 +43,22 @@ if [ "${1:-}" = --write-baseline ]; then
 fi
 
 [ -f "$baseline" ] || { echo "check-ruff: $baseline is missing" >&2; exit 2; }
-printf '%s\n' "$now" | awk -F'\t' -v refresh='refresh with: bash scripts/lint/check-ruff.sh --write-baseline' '
+printf '%s\n' "$now" | SCOPED="$range" TOUCHED="$touched" awk -F'\t' -v refresh='refresh with: bash scripts/lint/check-ruff.sh --write-baseline' '
+    BEGIN { n = split(ENVIRON["TOUCHED"], list, "\n"); for (i = 1; i <= n; i++) changed[list[i]] = 1 }
+    function judged(file) { return ENVIRON["SCOPED"] == "" || (file in changed) }
     FILENAME != "-" {
         if (NF != 3 || $3 !~ /^[1-9][0-9]*$/ || ($1 FS $2) in base) { printf "BAD  baseline line %d\n", FNR; broken = 1 }
         base[$1 FS $2] = $3
         next
     }
-    NF == 3 {
+    NF == 3 && judged($1) {
         seen[$1 FS $2] = 1
         if ($3 + 0 > base[$1 FS $2] + 0) { printf "NEW  %s %s: %d found, %d listed\n", $1, $2, $3, base[$1 FS $2]; bad = 1 }
         else if ($3 + 0 < base[$1 FS $2] + 0) { printf "STALE %s %s: %d found, %d listed: %s\n", $1, $2, $3, base[$1 FS $2], refresh }
     }
     END {
         if (broken) exit 2
-        for (k in base) if (!(k in seen)) { split(k, p, FS); printf "STALE %s %s: none found: %s\n", p[1], p[2], refresh }
+        for (k in base) if (!(k in seen)) { split(k, p, FS); if (judged(p[1])) printf "STALE %s %s: none found: %s\n", p[1], p[2], refresh }
         exit bad
     }' "$baseline" -
 rc=$?

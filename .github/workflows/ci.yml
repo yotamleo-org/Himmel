@@ -1221,10 +1221,12 @@ jobs:
       - name: flag-parity changed files
         if: github.event_name == 'pull_request'
         run: bash scripts/lint/flag-parity.sh --changed "HEAD^1..HEAD" --baseline scripts/lint/flag-parity-baseline.tsv
-      - name: ruff (all Python files)
+      - name: ruff (changed Python files on a PR, the whole tree elsewhere)
         run: |
           python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/ruff-pinned" -r .github/ci-image/requirements-ruff.txt
-          RUFF_BIN="$RUNNER_TEMP/ruff-pinned/bin/ruff" bash scripts/lint/check-ruff.sh
+          scope=()
+          if [ "${{ github.event_name }}" = pull_request ]; then scope=(--changed "HEAD^1..HEAD"); fi
+          RUFF_BIN="$RUNNER_TEMP/ruff-pinned/bin/ruff" bash scripts/lint/check-ruff.sh "${scope[@]}"
       - name: no literal tmp path lint (PR range)
         if: github.event_name == 'pull_request'
         env:
