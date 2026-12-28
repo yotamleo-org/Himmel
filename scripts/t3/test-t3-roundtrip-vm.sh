@@ -18,7 +18,7 @@ case "$1 $2" in
       case "$*" in *" --provider "*" --model "*) ;; *) echo "Pass modelSelection: the project has no default model."; exit 1 ;; esac
       echo "thr-1"
       if [ -f "$STUB_DIR/noisy-start" ]; then echo "warning: slow server" >&2; fi ;;
-  "thread settle") [ ! -f "$STUB_DIR/no-settle" ] ;;
+  "thread settle") if [ -f "$STUB_DIR/no-settle" ]; then echo "error: settle refused" >&2; exit 1; fi ;;
   "thread show")
       if [ -f "$STUB_DIR/sent" ]; then cat "$STUB_DIR/show-after.json"
       elif [ -f "$STUB_DIR/busy" ]; then rm "$STUB_DIR/busy"; echo '{"thread":{"latestRunId":"run-1","status":"running"},"messages":[]}'
@@ -91,7 +91,7 @@ touch "$T/no-settle"
 rm -f "$T/sent"
 printf '%s\n' '{"thread":{"latestRunId":"run-2"},"messages":[{"role":"user","text":"hello wake\n"}]}' > "$T/show-after.json"
 err="$(bash "$RT" --send-real 'touch "$STUB_DIR/sent"' "$T/msg" 2>&1 >/dev/null)"; rc=$?
-if [ "$rc" = 1 ] && [[ $err == *"thr-1 was not settled"* ]]; then ok "a failed settle is reported and fails the run";else bad "failed settle (rc=$rc err=$err)"; fi
+if [ "$rc" = 1 ] && [[ $err == *"error: settle refused"*"thr-1 was not settled"* ]]; then ok "a failed settle is reported and fails the run";else bad "failed settle (rc=$rc err=$err)"; fi
 rm -f "$T/no-settle"
 
 touch "$T/busy"

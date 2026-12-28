@@ -22,7 +22,7 @@ newest_user_text() { jq -j '[.messages[] | select(.role == "user")] | last | .te
 STARTED="$("$BIN" thread start "$PROJECT" "roundtrip probe: reply ok and stop" --provider claudeAgent --model claude-haiku-5-5)" || { rc=$?; printf '%s\n' "$STARTED" >&2; fail "thread start exited $rc"; }
 ID="$(tail -n 1 <<<"$STARTED")"
 [ -n "$ID" ] || fail "no thread id from thread start"
-settle() { "$BIN" thread settle "$ID" >/dev/null 2>&1 || { echo "thread $ID was not settled" >&2; exit 1; }; }
+settle() { local why; why="$("$BIN" thread settle "$ID" 2>&1)" || { printf '%s\nthread %s was not settled\n' "$why" "$ID" >&2; exit 1; }; }
 trap settle EXIT
 waited=0
 while :; do
