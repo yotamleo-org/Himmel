@@ -2,6 +2,7 @@
 # evidence: the line `arm` writes for the stalled-save check looks four times an hour and never in a minute in which the save starts.
 # verify: fix
 # mutate: scripts/luna/vault-stall-cadence.sh::entry="7,22,37,52
+# not-shown: installing the line into a real crontab or a scheduled run of the check; only the line a dry run of `arm` prints is read
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
