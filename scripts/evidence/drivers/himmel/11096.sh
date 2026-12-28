@@ -2,6 +2,8 @@
 # evidence: in a Himmel workspace the Antigravity adapter refuses one call for each of eight checks it did not run before, and still lets an ordinary command and an ordinary write through.
 # not-shown: a live Antigravity thread, which the sandbox has no model or T3 Code to run
 # not-shown: macOS
+# verify: feature
+# mutate: scripts/hooks/antigravity-hook-adapter.sh::block-worker-write-fence.sh
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
