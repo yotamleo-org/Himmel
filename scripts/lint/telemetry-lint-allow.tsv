@@ -19,6 +19,7 @@ gate-edge	scripts/eval/escapes.py	import judge_accuracy	scripts/eval/judge-accur
 gate-edge	scripts/eval/cr-ledger/cr_ledger_eval.py	from eval_runs import bootstrap_ci	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
 gate-edge	scripts/lib/suite-bwrap.sh	. "$_SB_LIBDIR/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/suite-bwrap.sh	"$_b"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-bwrap.sh	"$_sb_bin"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-bwrap.sh	eval "_hv=\${$_nm-}"	-	eval of a fixed assignment template with a variable name
 gate-edge	scripts/lib/suite-bwrap.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-bwrap.sh	"${SUITE_BWRAP_ARGV[@]}"	-	variable or substitution in command position
