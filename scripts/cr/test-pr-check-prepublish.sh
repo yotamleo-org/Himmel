@@ -2244,6 +2244,7 @@ fi
     echo old > docs/gone
     rm -f scripts/ci/suite-durations.tsv scripts/ci/final-check-scans.txt
     : > scripts/ci/suite-tiers.tsv
+    : > scripts/ci/suite-reasons.tsv
     printf '#!/usr/bin/env bash\n[ "$1" != --root ] || shift 2\nfor s in "$@"; do echo "$s: runs in PR CI (cap 60s)"; done\n' > scripts/handover/suite-coverage.sh
     commit base
     git push -q origin main 2> /dev/null
