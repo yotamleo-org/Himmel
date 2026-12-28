@@ -18,6 +18,7 @@ case $label in
     ''|*[!A-Za-z0-9._-]*) echo "inventory.sh: invalid label '$label' (allowed: [A-Za-z0-9._-])" >&2; exit 2 ;;
 esac
 out=/tmp/inv-$label
+[ -z "${INV_BASE:-}" ] || out=$INV_BASE/inv-$label
 rm -rf "$out"; mkdir -p "$out"
 bad=0
 need() { echo "inventory.sh: required collection failed: $1" >&2; bad=1; }
