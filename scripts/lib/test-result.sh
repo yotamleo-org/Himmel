@@ -60,7 +60,7 @@ msg="$(require_ok "reg-read" true 2>&1)"
 check "require_ok ok is silent" "$msg" ""
 
 if command -v node >/dev/null 2>&1; then
-    if node_out="$(node --test "$SELF_DIR/result.test.mjs" 2>&1)"; then
+    [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if node_out="$(node --test "$SELF_DIR/result.test.mjs" 2>&1)"; then
         pass "node twin: result.test.mjs passes"
     else
         fail "node twin: result.test.mjs:"; printf '%s\n' "$node_out" | sed 's/^/    /'

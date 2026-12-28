@@ -25,6 +25,7 @@ case "$1 $2" in
   "api repos/o/r/commits/abc123/check-runs"*)
     case "$GH_STUB_MODE" in
       api-error)    exit 1 ;;                                  # page-1 API fail -> rc=0 fail-open
+      quota-pause)  echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       red-run)     echo '{"check_runs":[{"name":"CI Build","status":"completed","conclusion":"failure"}]}' ;;
       pending-run) echo '{"check_runs":[{"name":"CI Lint","status":"in_progress","conclusion":null}]}' ;;
       short-read)  echo '{"check_runs":[{"id":1,"name":"CI","status":"completed","conclusion":"success"}],"total_count":150}' ;;
@@ -87,7 +88,8 @@ case "$1 $2" in
       pend-status)  echo '[{"context":"ci/a","state":"pending","created_at":"2026-07-16T19:10:05Z","creator":{"id":1,"login":"ci","type":"Bot"}},{"context":"ci/b","state":"pending","created_at":"2026-07-16T19:10:05Z","creator":{"id":1,"login":"ci","type":"Bot"}}]' ;;
       error-status) echo '[{"context":"ci/legacy","state":"error","created_at":"2026-07-16T19:10:05Z","creator":{"id":1,"login":"ci","type":"Bot"}}]' ;;
       status-api-error) exit 1 ;;
-      checkless)    echo '[]' ;;
+      status-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
+      checkless)   echo '[]' ;;
       many-statuses-green) sgen 130 | status_page ;;
       statuses-page2-pending) sgen 130 | jq -c '.[125].context = "ci/late" | .[125].state = "pending"' | status_page ;;
       statuses-cross-page-superseded) sgen 130 | jq -c '.[0].context = "ci/x" | .[125].context = "ci/x" | .[125].state = "pending"' | status_page ;;
@@ -156,6 +158,10 @@ GH_STUB_MODE=superseded    t superseded-pending-status-allows 0
 GH_STUB_MODE=error         t gh-pr-view-fails-rc3 3
 GH_STUB_MODE=api-error     t api-error-fails-open 0
 GH_STUB_MODE=status-api-error t status-api-error-fails-open 0
+GH_STUB_MODE=quota-pause   t quota-paused-check-runs-block 2
+has quota-paused-check-runs-block out "paused to save quota"
+GH_STUB_MODE=status-quota-pause t quota-paused-statuses-block 2
+has quota-paused-statuses-block out "paused to save quota"
 
 GH_STUB_MODE=many-green    t over-100-all-green-allows 0
 GH_STUB_MODE=exactly-100   t exactly-100-reads-empty-page-2-allows 0

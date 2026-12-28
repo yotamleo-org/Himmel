@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
+# evidence: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
 # verify: fix
-# mutate: scripts/hooks/block-himmel-config-writes.sh::phase_home_made_up "$made" ||
+# mutate: scripts/himmel/go-phase.mjs::writeFileSync(args.pin,
 # billed-exempt: local Go tests with the standard library only
-# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git.
+# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -29,6 +29,24 @@ run() {
     echo "== $suite exit $rc"
     [ "$rc" = 0 ] || { bad="$bad $suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
 }
+
+echo "== the written pin file is a shell value file, and the wrapper takes that form alone"
+node scripts/himmel/go-phase.mjs --with-chain --list /dev/null --hooks-out "$w/hooks.json" --index-dir "$w/index" \
+    --pin-out "$w/pin.sh" --program-sha256 "$(printf '0%.0s' {1..64})" >"$w/out" 2>&1 || { cat "$w/out"; fail "the generator failed"; }
+[ -f "$w/pin.sh" ] || fail "the generator wrote no pin file"
+[ "$(head -n 1 "$w/pin.sh")" = "# shellcheck shell=bash" ] || fail "the first line of the pin file does not name the shell"
+values=$(sed 1d "$w/pin.sh" | wc -l)
+[ "$values" -gt 0 ] && [ "$(sed 1d "$w/pin.sh" | grep -c '^export PHASE_PIN_')" -eq "$values" ] || fail "a value of the pin file is not exported"
+[ "$(env -i PATH="$PATH" BASH_ENV="$w/pin.sh" bash -c env | grep -c '^PHASE_PIN_')" -eq "$values" ] ||
+    fail "a shell that reads the pin file does not hand its values on"
+eval "$(sed -n '/^pin_program() {/,/^}/p' scripts/himmel/phase-entry.sh)"
+takes() { name=shell-chain pin_program "$1" >/dev/null 2>&1; }
+takes "$w/pin.sh" || fail "the wrapper does not take the written pin file"
+sed 1d "$w/pin.sh" >"$w/pin.unnamed"
+! takes "$w/pin.unnamed" || fail "the wrapper takes a pin file without the line that names the shell"
+sed 's/^export //' "$w/pin.sh" >"$w/pin.plain"
+! takes "$w/pin.plain" || fail "the wrapper takes a pin file whose values are not exported"
+echo "   ok: $values values, each exported"
 
 echo "== the generated table, and nothing outside the list"
 run scripts/himmel/test-go-phase.sh "ok   " \
@@ -96,7 +114,6 @@ gotests() {
 
 gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
 gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
-
 (cd "$sandbox/core/internal/dispatch" && node -e '
 const item = require("./schema/registry.json").properties.guards.items;
 const valid = (g) => item.required.every((k) => k in g) &&

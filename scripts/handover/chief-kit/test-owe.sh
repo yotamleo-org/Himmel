@@ -1100,5 +1100,33 @@ orefused 'a validated: key does not go with' --chief Z --id "$both" --key "valid
 check "13361 a validated: key with OVERTAKEN is refused before the ticket hears of it" "$rc|$(cat "$OF")|$(cat "$C3")" "2|$before|$said" # read-sink-ok: the test's own scratch files
 unset OWE_JIRA_CLI
 
+W="$WORK/waits"; mkdir -p "$W"
+H64="$(printf '%064d' 7)"
+T='"thread:delegated-task:abc"'
+wait_row() { printf '{"ticket":%s,"head":%s,"waits_for":%s,"taker":%s}' "$1" "$2" "$3" "$4"; }
+wadd() { bash "$OWE" add --bucket "$W" --chief Z --kind "${2:-step}" --text waits --metadata "$1" >/dev/null 2>&1; echo $?; }
+while IFS='|' read -r want name json; do
+    check "13815 $name" "$(wadd "$json")" "$want"
+done <<ROWS
+0|a commit head and a merge|$(wait_row '"ACME-1"' '"0123abc"' '"merged:ACME-2"' "$T")
+0|a patch head and a thread's end|$(wait_row '"ACME-1"' "{\"path\":\"/x/a.patch\",\"sha256\":\"$H64\"}" '"ended:mcp:launch:1f"' '"862788c1-baf3-4698-baa1-b05e0e599a75"')
+0|somebody's word and no taker|$(wait_row '"ACME-1"' '"0123abc"' '"word:maintainer"' '""')
+2|a role as taker|$(wait_row '"ACME-1"' '"0123abc"' '"merged:ACME-2"' '"lead-merge"')
+2|a head that is no commit|$(wait_row '"ACME-1"' '"my-branch"' '"merged:ACME-2"' "$T")
+2|a patch with no sha256|$(wait_row '"ACME-1"' '{"path":"/x/a.patch"}' '"merged:ACME-2"' "$T")
+2|a wait for something else|$(wait_row '"ACME-1"' '"0123abc"' '"after:ACME-2"' "$T")
+2|a merge with no ticket key|$(wait_row '"ACME-1"' '"0123abc"' '"merged:soon"' "$T")
+2|a ticket that is no key|$(wait_row '"the fold"' '"0123abc"' '"merged:ACME-2"' "$T")
+2|a row without a taker field|{"ticket":"ACME-1","head":"0123abc","waits_for":"merged:ACME-2"}
+ROWS
+check "13815 only a step row waits" "$(wadd "$(wait_row '"ACME-1"' '"0123abc"' '"merged:ACME-2"' "$T")" ticket)" "2"
+check "13815 a second open row has no taker" "$(wadd "$(wait_row '"ACME-3"' '"7654321"' '"merged:ACME-2"' '""')")" "0"
+names() { node "$(dirname "$OWE")/../../state/merge-waits.mjs" --bucket "$W" --pr 42 --title "$1" --contract yes; }
+check "13815 a merged title frees both rows" "$(names 'fix: [ACME-2]')" "free now: ACME-1 @0123abc, taker thread:delegated-task:abc (row o1, waited for ACME-2)
+free now: ACME-3 @7654321, taker none (row o4, waited for ACME-2)"
+check "13815 a revert frees nothing" "$(names 'Revert "fix: [ACME-2]"')" ""
+bash "$OWE" close --bucket "$W" --id o1 --key ACME-2 >/dev/null || exit 1
+check "13815 closed waits stay closed and secondary tickets may be partial" "$(names 'fix: [ACME-4] [ACME-2]')" "free now: ACME-3 @7654321, taker none (row o4, waited for ACME-2, which this merge may not complete)"
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

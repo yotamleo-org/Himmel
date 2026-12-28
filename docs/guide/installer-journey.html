@@ -336,10 +336,10 @@
         <p class="intro">An optional bridge that turns Telegram voice and text messages into vault notes, transcribed locally with whisper.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? configure the telegram bridge (voice/text ingestion)? [off|on] (default: off)</span>
 <span>  1) off (recommended — press Enter) — no telegram bridge configured</span>
-<span>  2) on — configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)</span>
+<span>  2) on — configure telegram voice/text ingestion (optional persistence)</span>
 <span class="in">&gt; off</span></pre></div>
         <div class="means">
-          <div><h3>What you see</h3><ul><li>Two options; on asks for the bridge’s own .env path, the whisper program, the model and whether to keep it running.</li></ul></div>
+          <div><h3>What you see</h3><ul><li>Two options; on asks whether to keep it running.</li></ul></div>
           <div><h3>What it does</h3><ul><li>Off writes nothing. The bridge keeps its token in its own .env file.</li></ul></div>
         </div>
       </details>
@@ -515,7 +515,7 @@
     secrets: { run: 'show each secret status, then keep / set / skip it; a typed value goes to the 0600 store, never the answers file', skip: 'skip the walk-through' },
     tracker: { jira: 'commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets', local: 'commits name a ticket from your local ticket files; the secrets walk-through is still offered', none: 'no ticket tracker; a commit needs no ticket ID' },
     ticketRequired: { yes: 'the commit-msg gate refuses a commit that names no ticket', no: 'a commit may omit the ticket ID' },
-    bridge: { off: 'no telegram bridge configured', on: 'configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)' },
+    bridge: { off: 'no telegram bridge configured', on: 'configure telegram voice/text ingestion (optional persistence)' },
     vm: { local: 'the local test VM (ssh localhost:2222) — the default', remote: 'a VM you reach over ssh (asks for user@host, port, identity)', none: 'no VM available — VM-proof steps need an operator ack + rollback point' },
     lanes: { codex: "requires the codex CLI + its own login; skip if you don't have it", hermes: 'gateway lane; own opt-in, own install profile, own credentials' }
   };
@@ -655,7 +655,7 @@
       skip: function () { return hasVault() ? '' : 'Skipped on your path: the bridge files messages into a companion vault.'; },
       intro: 'An optional bridge that turns Telegram voice and text messages into vault notes, transcribed locally with whisper.',
       term: function () { return menu('configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], p.profile === 'operator' ? 'on' : 'off', help.bridge).concat(answer(p.profile === 'operator' ? 'on' : 'off')); },
-      means: function () { return { see: ['Two options; on asks for the bridge’s own .env path, the whisper program, the model and whether to keep it running.'], does: ['Off writes nothing. The bridge keeps its token in its own .env file.'] }; } },
+      means: function () { return { see: ['Two options; on asks whether to keep it running.'], does: ['Off writes nothing. The bridge keeps its token in its own .env file.'] }; } },
     // source: bin.js SECRETS_WALK_HELP, collectSecrets(); asked on every profile, after the bridge
     { id: 'secrets', short: 'Secrets', sub: 'tokens stay yours', kind: 'ask',
       intro: 'Tokens and API keys stay out of the answers file. The installer can walk you through them: it shows each secret\'s status, then you keep, set or skip it. A value you type is hidden as you type and goes to a private file only you can read.',
