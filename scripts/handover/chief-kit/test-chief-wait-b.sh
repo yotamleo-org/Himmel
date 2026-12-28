@@ -80,6 +80,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/sweep-off.sh"
 export WAIT_SWEEP_CMD="$STUB/sweep-off.sh" WAIT_FOCUS_CMD="$STUB/sweep-off.sh"
 export CHIEF_WAIT_DISPATCH="$STUB/no-dispatch.sh"
 
+. "$HERE/testlib-waiter.sh"
+
 tick_line() {
     printf 'TICK 03:00 hb=%s legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=%s bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=%s denials=none or=%s fails=%s\n' \
         "${3:-1m}" "$1" "${4:-#10}" "$2" "${5:-skip}" "${6:-none}" > "$STUB/tick.line"
@@ -116,13 +118,6 @@ start() {
     local inbox="$1" out="$2"; shift 2
     bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
     WPID=$!
-}
-stop_waiter() {
-    kill "$1" 2>/dev/null
-    local n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-    kill -KILL "$1" 2>/dev/null
-    wait "$1" 2>/dev/null
 }
 
 reset_stub
@@ -339,11 +334,11 @@ wait_exit "$WPID"
 check "(u4959) a sustained UNDERFILLED capacity wakes the console (rc 0)" "0" "$rc"
 check "(u4959) the wake names the slack" "WAKE underfilled capacity=UNDERFILLED:12 pool=?" "$(head -n1 "$WORK/u4959.out")"
 check "(u4959) the wake carries the dispatchable list" "yes" "$(grep -q "^LOCAL $KP-9001" "$WORK/u4959.out" && echo yes)"
-timeout -k 5 4 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/u4959b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/u4959b.out" "$I" --workers "N1.md"
 check "(u4959) the re-arm in the same streak does not wake again" "" "$(cat "$WORK/u4959b.out")"
 check "(u4959) and is still waiting (rc 124)" "124" "$rc"
 under_line "ok"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/u4959c.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/u4959c.out" "$I" --workers "N1.md"
 under_line "UNDERFILLED:5"
 start "$I" "$WORK/u4959d.out" --workers "N1.md"
 wait_exit "$WPID"
@@ -351,7 +346,7 @@ check "(u4959) a new streak after capacity returned to ok wakes again" "WAKE und
 reset_stub
 I="$(new_inbox u4959u)"
 under_line "unknown"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/u4959e.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/u4959e.out" "$I" --workers "N1.md"
 check "(u4959) capacity=unknown (failed census) never wakes" "" "$(cat "$WORK/u4959e.out")"
 
 printf '#!/usr/bin/env bash\nprintf "ARGS %%s\\n" "$*"\n' > "$STUB/dispatch.sh"
@@ -519,16 +514,16 @@ start "$I" "$WORK/ts1.out" --workers "N1.md"
 wait_exit "$WPID"
 check "(ts1) a tracker STALE for 40 min wakes (rc 0)" "0" "$rc"
 check "(ts1) the wake names tracker-stale" "WAKE tracker-stale tracker=STALE:3h" "$(head -n1 "$WORK/ts1.out")"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/ts1b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/ts1b.out" "$I" --workers "N1.md"
 check "(ts2) the re-arm inside the same streak stays quiet" "" "$(cat "$WORK/ts1b.out")"
 check "(ts2) and is still waiting (rc 124)" "124" "$rc"
 reset_stub; tracker_line STALE:5m
 I="$(new_inbox ts3)"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/ts3.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/ts3.out" "$I" --workers "N1.md"
 check "(ts3) a tracker first seen STALE does not re-wake yet" "" "$(cat "$WORK/ts3.out")"
 check "(ts3) but the streak is recorded" "present" "$([ -e "$I.wait.trackerstale" ] && echo present)"
 reset_stub; tracker_line ok
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/ts4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 3 "$WORK/ts4.out" "$I" --workers "N1.md"
 check "(ts4) tracker back to ok clears the streak marker" "absent" "$([ -e "$I.wait.trackerstale" ] && echo present || echo absent)"
 
 reset_stub; tracker_line STALE:3h
@@ -541,11 +536,11 @@ check "(ts5) a leading-zero threshold (08) is decimal, not an octal error" "WAKE
 reset_stub; tick_line "N1:FRESH" "STALE:2h"
 I="$(new_inbox bs1)"
 printf '%s\n' "$(( $(date +%s) - 900 ))" > "$I.wait.boardstale"
-HOUSEKEEPING_DIGEST_SECS=0 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+HOUSEKEEPING_DIGEST_SECS=0 arm 3 "$WORK/bs1.out" "$I" --workers "N1.md"
 check "(bs1) a board STALE for 15 min does not wake (rc 124)" "124" "$rc"
 check "(bs1) and prints no wake line" "" "$(cat "$WORK/bs1.out")"
 rm -f "$I.wait.boardstale"
-HOUSEKEEPING_DIGEST_SECS=0 timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md" > "$WORK/bs2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+HOUSEKEEPING_DIGEST_SECS=0 arm 3 "$WORK/bs2.out" "$I" --workers "N1.md"
 check "(bs2) a board first seen STALE records no streak marker" "absent" "$([ -e "$I.wait.boardstale" ] && echo present || echo absent)"
 check "(bs3) and no housekeeping row names board-stale" "0" "$(cat "$I.wait.housekeeping" 2>/dev/null | grep -c 'board-stale')"
 check "(bs4) the saved key carries no board field" "0" "$(grep -c 'board=' "$I.wait.state" 2>/dev/null)"
@@ -576,13 +571,13 @@ pc_console() {
 }
 reset_stub
 CD="$(pc_console pc1 0)"; I="$(new_inbox pc1)"
-timeout -k 5 4 bash "$WAIT" "$I" --doc "$CD" --workers "N1.md" > "$WORK/pc1.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/pc1.out" "$I" --doc "$CD" --workers "N1.md"
 check "(pc1) a wrapped predecessor is closed through close-wrapped-worker --chief, once" "--chief $WORK/pc1/AS.md" "$(cat "$STUB/close.calls")"
 check "(pc1) the close logs a Results bullet in the console doc" "1" "$(tail -n +4 "$CD" | grep -c 'predecessor.*AS.*closed')"
 check "(pc1) a closed predecessor is not a wake (still waiting, rc 124)" "124" "$rc"
 reset_stub
 CD="$(pc_console pc2 6)"; I="$(new_inbox pc2)"; printf '6\n0\n' > "$STUB/close.rcs"
-timeout -k 5 6 bash "$WAIT" "$I" --doc "$CD" --workers "N1.md" > "$WORK/pc2.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 6 "$WORK/pc2.out" "$I" --doc "$CD" --workers "N1.md"
 check "(pc2) exit 6 (live subtree) retries on the next sample, then closes" "2" "$(wc -l < "$STUB/close.calls" | tr -d ' ')"
 check "(pc2) a retryable refusal wakes nothing" "" "$(cat "$WORK/pc2.out")"
 reset_stub
@@ -591,18 +586,18 @@ start "$I" "$WORK/pc3.out" --doc "$CD" --workers "N1.md"
 wait_exit "$WPID"
 check "(pc3) any other refusal wakes the console (rc 0)" "0" "$rc"
 check "(pc3) the wake is WAKE predecessor-open" "WAKE predecessor-open rc=5" "$(head -n1 "$WORK/pc3.out")"
-timeout -k 5 4 bash "$WAIT" "$I" --doc "$CD" --workers "N1.md" > "$WORK/pc3b.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 4 "$WORK/pc3b.out" "$I" --doc "$CD" --workers "N1.md"
 check "(pc3) it wakes once: the re-arm is quiet" "" "$(cat "$WORK/pc3b.out")"
 reset_stub
 CD="$(pc_console pc4 3)"; I="$(new_inbox pc4)"; printf '3\n4\n' > "$STUB/close.rcs"
-timeout -k 5 6 bash "$WAIT" "$I" --doc "$CD" --workers "N1.md" > "$WORK/pc4.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm 6 "$WORK/pc4.out" "$I" --doc "$CD" --workers "N1.md"
 check "(pc4) a held-lock or not-WRAPPED predecessor is asked, then left alone: no wake" "" "$(cat "$WORK/pc4.out")"
 check "(pc4) and nothing is logged" "0" "$(tail -n +4 "$CD" | grep -c 'predecessor')"
 check "(pc4) and it is retried (the predecessor may wrap later)" "yes" "$([ "$(wc -l < "$STUB/close.calls" | tr -d ' ')" -ge 2 ] && echo yes)"
 reset_stub
 mkdir -p "$WORK/pc5"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n' > "$WORK/pc5/AT.md"
 : > "$STUB/close.calls"; I="$(new_inbox pc5)"
-timeout -k 5 3 bash "$WAIT" "$I" --doc "$WORK/pc5/AT.md" --workers "N1.md" > "$WORK/pc5.out" 2>/dev/null
+arm 3 "$WORK/pc5.out" "$I" --doc "$WORK/pc5/AT.md" --workers "N1.md"
 check "(pc5) a console with no predecessor doc closes nothing" "0" "$(wc -l < "$STUB/close.calls" | tr -d ' ')"
 reset_stub
 CD="$(pc_console pc6 5)"; I="$(new_inbox pc6)"
@@ -673,7 +668,7 @@ sw_doc cs1 Y1 '# ACME-4 — a worker that wrapped a moment ago — worker Y1' WR
 echo 3 > "$STUB/rc.H1"
 rm -rf "$SWPROC"; sw_session 101 AT; sw_session 102 AR; sw_session 103 W1-r2; sw_session 104 H1; sw_session 105 L1; sw_session 106 Y1
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
-    timeout -k 5 4 bash "$WAIT" "$I" --doc "$CD" --workers "N1.md" > "$WORK/cs1.out" 2>/dev/null; rc=$?
+    arm 4 "$WORK/cs1.out" "$I" --doc "$CD" --workers "N1.md"
 check "(cs1) the grand-predecessor chief (two links back) is closed through --chief, once" "1" "$(grep -cxF -- "--chief $WORK/cs1/AR.md" "$STUB/close.calls")"
 check "(cs1) a WRAPPED worker not in the manifest is closed through the worker path" "yes" "$(grep -qxF -- "$WORK/cs1/W1.md" "$STUB/close.calls" && echo yes)"
 check "(cs1) the named predecessor is still closed through --chief" "yes" "$(grep -qxF -- "--chief $WORK/cs1/AS.md" "$STUB/close.calls" && echo yes)"
@@ -698,7 +693,7 @@ stop_waiter "$WPID"
 check "(cs2) an unexpected refusal on a swept doc wakes the chief (rc 0)" "0" "$rc"
 check "(cs2) the wake is WAKE predecessor-open" "WAKE predecessor-open rc=5" "$(head -n1 "$WORK/cs2.out")"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
-    timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs2/AT.md" --workers "N1.md" > "$WORK/cs2b.out" 2>/dev/null; rc=$?
+    arm 4 "$WORK/cs2b.out" "$I" --doc "$WORK/cs2/AT.md" --workers "N1.md"
 rm -f "$STUB/close.msg"
 check "(cs2) it wakes once: the re-arm is quiet and asks it no more" "|1" "$(cat "$WORK/cs2b.out")|$(wc -l < "$STUB/close.calls" | tr -d ' ')"
 reset_stub; rm -f "$STUB"/rc.*
@@ -742,12 +737,12 @@ sw_doc cs5 W1 '# ACME-1 — worker W1' WRAPPED
 rm -rf "$SWPROC"; sw_session 501 AT; sw_session 502 W1
 I="$(new_inbox cs5)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
-    timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs5/AT.md" --workers "N1.md" > "$WORK/cs5.out" 2>/dev/null
+    arm 4 "$WORK/cs5.out" "$I" --doc "$WORK/cs5/AT.md" --workers "N1.md"
 check "(cs5) the waiter's own doc, WRAPPED and old with a live session of its name, is never asked; its neighbour W1 is" "0|yes" "$(grep -c 'AT.md' "$STUB/close.calls")|$(grep -qxF -- "$WORK/cs5/W1.md" "$STUB/close.calls" && echo yes)"
 : > "$STUB/close.calls"; sw_doc cs5 AT '# AT — CHIEF — successor to none — first console of the chain' WRAPPED
 I="$(new_inbox cs5b)"
 (cd "$WORK/cs5" && CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
-    timeout -k 5 4 bash "$WAIT" "$I" --doc AT.md --workers "N1.md" > "$WORK/cs5b.out" 2>/dev/null)
+    arm 4 "$WORK/cs5b.out" "$I" --doc AT.md --workers "N1.md")
 check "(cs5b) a relative --doc still excludes the waiter's own doc; its neighbour W1 is asked" "0|yes" "$(grep -c 'AT.md' "$STUB/close.calls")|$(grep -q 'W1.md$' "$STUB/close.calls" && echo yes)"
 reset_stub; rm -f "$STUB"/rc.*
 cat > "$STUB/close-tick.sh" <<'EOF'
@@ -763,7 +758,7 @@ sw_doc cs6 H2 '# ACME-2 — worker H2' WRAPPED
 rm -rf "$SWPROC"; sw_session 601 H1; sw_session 602 H2
 I="$(new_inbox cs6)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-tick.sh" CHIEF_WAIT_SWEEP_MAX=1 \
-    timeout -k 5 5 bash "$WAIT" "$I" --doc "$WORK/cs6/AT.md" --workers "N1.md" > "$WORK/cs6.out" 2>/dev/null
+    arm 5 "$WORK/cs6.out" "$I" --doc "$WORK/cs6/AT.md" --workers "N1.md"
 check "(cs6) CHIEF_WAIT_SWEEP_MAX=1 asks one doc per sample over several samples" "yes|" "$([ "$(wc -l < "$STUB/close.calls" | tr -d ' ')" -ge 2 ] && echo yes)|$(awk '{ print $1 }' "$STUB/close.calls" | sort | uniq -d)"
 reset_stub; rm -f "$STUB"/rc.*
 cat > "$STUB/close-hb.sh" <<'EOF'
@@ -780,7 +775,7 @@ sw_doc cs7 H2 '# ACME-2 — worker H2' WRAPPED
 rm -rf "$SWPROC"; sw_session 701 H1; sw_session 702 H2
 I="$(new_inbox cs7)"
 CS_HB="$I.wait" CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-hb.sh" \
-    timeout -k 5 9 bash "$WAIT" "$I" --doc "$WORK/cs7/AT.md" --workers "N1.md" > "$WORK/cs7.out" 2>/dev/null
+    arm 9 "$WORK/cs7.out" "$I" --doc "$WORK/cs7/AT.md" --workers "N1.md"
 check "(cs7) the heartbeat is fresh before every close, also after a slow one in the same sample" "yes|0" "$([ "$(wc -l < "$STUB/hb.ages" | tr -d ' ')" -ge 2 ] && echo yes)|$(awk '$1 > 1' "$STUB/hb.ages" | wc -l | tr -d ' ')"
 reset_stub; rm -f "$STUB"/rc.*
 printf '#!/usr/bin/env bash\necho "CLOSED-ALREADY: W1 has no live session under [W1]; nothing to signal"\n' > "$STUB/close-gone.sh"
@@ -789,7 +784,7 @@ sw_doc cs8 W1 '# ACME-1 — worker W1' WRAPPED
 rm -rf "$SWPROC"; sw_session 801 W1
 I="$(new_inbox cs8)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-gone.sh" \
-    timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs8/AT.md" --workers "N1.md" > "$WORK/cs8.out" 2>/dev/null
+    arm 4 "$WORK/cs8.out" "$I" --doc "$WORK/cs8/AT.md" --workers "N1.md"
 check "(cs8) a CLOSED-ALREADY answer is marked gone and logs no 'closed its window' bullet" "gone:$WORK/cs8/W1.md|0" "$(cat "$I.wait.predecessor" 2>/dev/null)|$(grep -c 'closed its window' "$WORK/cs8/AT.md")"
 reset_stub; rm -f "$STUB"/rc.*
 mkdir -p "$WORK/cs9"; printf '# AT — CHIEF — successor to none — first console of the chain\n\n## Results (newest at the bottom)\n\n- 10:00 LIVE AT\n' > "$WORK/cs9/AT.md"
@@ -798,7 +793,7 @@ sw_doc cs9 T-9-N9-task-2026-11-20 '# T-9 — a dated doc run under its undated s
 rm -rf "$SWPROC"; sw_session 901 T-9-N9-task
 I="$(new_inbox cs9)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" \
-    timeout -k 5 4 bash "$WAIT" "$I" --doc "$WORK/cs9/AT.md" --workers "N1.md" > "$WORK/cs9.out" 2>/dev/null
+    arm 4 "$WORK/cs9.out" "$I" --doc "$WORK/cs9/AT.md" --workers "N1.md"
 check "(cs9) a dated doc under its undated session name is found and closed" "$WORK/cs9/T-9-N9-task-2026-11-20.md" "$(cat "$STUB/close.calls")"
 unset CHIEF_WAIT_CLOSE CHIEF_WAIT_SWEEP_MIN CHIEF_WAIT_SWEEP_MAX
 
