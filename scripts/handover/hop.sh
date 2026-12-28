@@ -134,9 +134,8 @@ write_snapshot() {
         printf -- 'created_from_cwd: %s\n' "$(pwd)"
         printf -- '---\n\n'
         printf -- '# Context-hop snapshot\n\n'
-        printf -- 'The previous session hopped here because its context window\n'
-        printf -- 'was approaching the soft budget. Pick up from the message\n'
-        printf -- 'below + the live state in this repo.\n\n'
+        printf -- 'The operator hopped here from the previous session. Pick up\n'
+        printf -- 'from the message below + the live state in this repo.\n\n'
         printf -- '## Operator message (passed via --message)\n\n'
         if [ -n "$MESSAGE" ]; then
             printf -- '%s\n\n' "$MESSAGE"

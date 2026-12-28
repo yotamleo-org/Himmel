@@ -160,7 +160,7 @@ function scopeConfigPathToCtx(ctx, fn) {
 
 function loadConfigIfPresent(ctx) {
   return scopeConfigPathToCtx(ctx, () => {
-    if (!fs.existsSync(lunaConfig.configPath())) return { config: null };
+    if (!fs.existsSync(lunaConfig.configReadPath())) return { config: null };
     try {
       return { config: lunaConfig.load() };
     } catch (e) {

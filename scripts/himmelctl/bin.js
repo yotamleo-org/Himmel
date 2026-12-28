@@ -1268,7 +1268,7 @@ function offeredCadenceRows(vaultMode, registry) {
 const vmProofAcked = new Set();
 
 function vmProofRoute(doc, vmAnswer) {
-  let cfg = lunaConfigLib.configPath();
+  let cfg = lunaConfigLib.configReadPath();
   let tmp;
   try {
     if (doc && vmAnswer !== undefined) {
@@ -5662,7 +5662,7 @@ function warnMovedHome() {
   const passwd = os.userInfo().homedir;
   const home = process.env.HOME;
   if (!home || path.resolve(home) === path.resolve(passwd)) return;
-  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configPath()}`);
+  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configReadPath()}`);
 }
 
 function inspectConfig() {
@@ -5857,7 +5857,7 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
     return exitFor(e);
   }
   if (args.dryRun) {
-    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configPath()})`);
+    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
     return 0;
   }
   if (lunaConfigLib.isProtectedPath(dotted)) {

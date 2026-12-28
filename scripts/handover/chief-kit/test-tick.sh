@@ -934,10 +934,10 @@ profile_out="$(PATH="$W/bin-profile:$PATH" bash "$SUT" --workers "$KP-333-foo-le
 contains 'a --profile worker is counted in procs=' "$profile_out" 'procs=1'
 contains 'a --profile worker is bucketed in models=' "$profile_out" 'models=sonnet:1'
 
-mkcmdline 106 claude --model claude-sonnet-5 --autocompact auto -n $KP-111-legN61 work
+mkcmdline 106 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-111-legN61-worker work
 mk_pgrep_x "$W/bin-drift" 106
-drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
-contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61'
+drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61-worker")"
+contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61-worker'
 
 mkcmdline 107 claude --model claude-sonnet-5 --autocompact auto \
     -n HIMMEL-nextleg-2026-09-13Z-chief \

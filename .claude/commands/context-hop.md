@@ -1,20 +1,12 @@
 ---
-description: Hop to a fresh session near context limit.
+description: Hop to a fresh session, keeping state.
 disable-model-invocation: true
 argument-hint: '[--message "what to pick up"] [--print] [--dry-run]'
 ---
 
 Operator-invoked context-hop: writes a snapshot to the handover root and prints the command that picks it up. Nothing is scheduled; you run the command yourself.
 
-Use this when the current session is approaching ~75–80% of its context window and you want to /exit + pick up cleanly without losing state. **Measure that threshold, do not eyeball it** — `bash scripts/context-fill.sh` prints the current session's window fill, and `--percent` gives the bare integer. Branch on its exit status, not on the number alone: a stale or unknown reading prints nothing and exits 3/4, so a bare `[ "$(…)" -ge 75 ]` collapses into a false comparison indistinguishable from "below threshold". Note it reports **context-window fill**, not the `<total_tokens>` spend budget.
-
-```bash
-if fill=$(bash scripts/context-fill.sh --percent); then
-  [ "$fill" -ge 75 ] && echo "hop now: ${fill}% of the context window used"
-else
-  echo "fill is STALE or UNKNOWN (exit $?) — do not read that as low"
-fi
-```
+Use this when you want to /exit + pick up cleanly without losing state. Nothing of ours asks for a hop at any context fill: a session compacts at its provider's own summary point. `bash scripts/context-fill.sh` prints the current session's window fill if you want to read it.
 
 ## Snapshot
 
@@ -44,7 +36,7 @@ bash scripts/handover/hop.sh $ARGUMENTS
 
 ## Scope
 
-Spike covers the operator-invoked path. The detect half is no longer blind: a session can read its own context-window fill via `scripts/context-fill.sh`, so a 75/80% auto-trigger is now a mechanical follow-up rather than an unmeasurable one. Firing the hop is still an operator action.
+Spike covers the operator-invoked path. Firing the hop is an operator action.
 
 ## Prior stop-point (shared resolver)
 

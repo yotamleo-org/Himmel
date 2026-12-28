@@ -10,7 +10,7 @@
     { "name": "clean", "source": ".claude/commands/clean.md", "share": "generated", "antigravity": true },
     { "name": "clean-garden", "source": ".claude/commands/clean_garden.md", "share": "generated", "antigravity": true },
     { "name": "clip-relevance-weekly", "source": ".claude/commands/clip-relevance-weekly.md", "share": "generated", "antigravity": false, "why": "an operator job" },
-    { "name": "context-hop", "source": ".claude/commands/context-hop.md", "share": "claude-only", "reason": "claude-session", "why": "relaunches a Claude Code session near its context limit" },
+    { "name": "context-hop", "source": ".claude/commands/context-hop.md", "share": "claude-only", "reason": "claude-session", "why": "relaunches a Claude Code session with its state kept" },
     { "name": "cr-learnings-refresh", "source": ".claude/commands/cr-learnings-refresh.md", "share": "generated", "antigravity": false, "why": "an operator job" },
     { "name": "cr-scores", "source": ".claude/commands/cr-scores.md", "share": "generated", "antigravity": true },
     { "name": "cr-tune", "source": ".claude/commands/cr-tune.md", "share": "generated", "antigravity": false, "why": "an operator job" },
