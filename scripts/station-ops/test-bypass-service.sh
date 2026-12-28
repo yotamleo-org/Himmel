@@ -431,13 +431,32 @@ printf '# edited\n' >> "$U/$UNIT"
 mkdir "$D/elsewhere"
 cat > "$BIN/mktemp" <<STUB
 #!/bin/sh
-case "\$1" in *restart-pending.*) ln -s "$D/elsewhere" "$(MARK)" ;; esac
+case "\$1" in *restart-pending.*) ln -s "$D/elsewhere" "$(MARK)"; : > "$D/planted" ;; esac
 exec "$(command -v mktemp)" "\$@"
 STUB
 chmod +x "$BIN/mktemp"
 out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "11123 swap: the link was planted" yes "$([ -e "$D/planted" ] && echo yes || echo no)"
 assert_eq "RED 11123 swap: a link to a directory that appears after the check is replaced, on exits 0" 0 "$rc"
 assert_eq "RED 11123 swap: and nothing is written into the directory it names" "" "$(ls -A "$D/elsewhere")"
+mk pendbsd
+svc_lin on --bucket "$B" >/dev/null
+printf '# edited\n' >> "$U/$UNIT"
+UNIT_SUM=$(cksum < "$U/$UNIT")
+cat > "$BIN/mktemp" <<STUB
+#!/bin/sh
+case "\$1" in *restart-pending.*) mkdir "$(MARK)" ;; esac
+exec "$(command -v mktemp)" "\$@"
+STUB
+cat > "$BIN/mv" <<STUB
+#!/bin/sh
+case "\$1" in -fT) exit 64 ;; -fh) shift; exec "$(command -v mv)" -f "\$@" ;; esac
+exec "$(command -v mv)" "\$@"
+STUB
+chmod +x "$BIN/mktemp" "$BIN/mv"
+out=$(svc_lin on --bucket "$B"); rc=$?
+assert_eq "RED 11123 bsd: a directory that appears after the check, with a mv that moves into it, exits 2" 2 "$rc"
+assert_eq "RED 11123 bsd: and the installed unit is not touched" "$UNIT_SUM" "$(cksum < "$U/$UNIT")"
 mk pendmac
 mkdir -p "$H/.himmel/state/bypass-service"
 printf 'victim bytes\n' > "$D/victim"
