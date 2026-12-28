@@ -64,10 +64,10 @@ case "$sub" in
         echo "guard-refusals-cadence ARMED: weekly day $day at $time, table in $LOG" ;;
     status)
         read_tab
-        if printf '%s\n' "$CRON_TAB" | grep -qF "# $TASK_NAME"; then echo "ARMED      $TASK_NAME"; else echo "not armed  $TASK_NAME"; fi ;;
+        if grep -qF "# $TASK_NAME" <<< "$CRON_TAB"; then echo "ARMED      $TASK_NAME"; else echo "not armed  $TASK_NAME"; fi ;;
     disarm)
         read_tab
-        if ! printf '%s\n' "$CRON_TAB" | grep -qF "# $TASK_NAME"; then echo "guard-refusals-cadence: nothing armed"; exit 0; fi
+        if ! grep -qF "# $TASK_NAME" <<< "$CRON_TAB"; then echo "guard-refusals-cadence: nothing armed"; exit 0; fi
         if [ "$dry" -eq 1 ]; then echo "DRY guard-refusals-cadence: would remove the $TASK_NAME entry"; exit 0; fi
         guarded guard-refusals-disarm
         crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || fail "crontab write failed" 4
