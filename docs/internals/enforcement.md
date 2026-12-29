@@ -282,6 +282,18 @@ parent) and fails closed if no gate is found there. **The shim is a file under
 Spec: `scripts/hooks/test-install-cr-pre-push-legacy.sh`,
 `scripts/hooks/test-check-cr-before-push.sh`.
 
+### Worktree ownership
+
+Both `scripts/setup.sh` and `scripts/setup-hooks.sh` call
+`scripts/hooks/install-worktree-owner-hook.sh`. A different post-checkout
+hook or a custom hooks directory stays untouched. Setup warns and continues.
+The hook writes once, on the initial checkout. A tree created without checkout
+can therefore have no record. Run `bash scripts/lib/worktree-owner.sh list`
+to see the recorded thread, session, branch and commit. If both session IDs
+were inherited, the record names Claude even if Codex created the tree.
+A record is a lead for finding the owner. Its presence or absence never
+authorizes removal.
+
 ### `check-main-ref-transaction.sh` — main-branch reference-transaction guard
 
 This is a **git** `reference-transaction` hook, not a Claude PreToolUse hook —
