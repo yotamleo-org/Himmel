@@ -25,7 +25,9 @@ its subagent children too.
   `bash scripts/t3/t3-send.sh <title|threadId> <msg-file>` (`-` reads stdin). It
   starts a turn with full context, queued if the thread is busy, and unsettles
   the thread. A title must match one thread exactly: several matches (rc 3) are
-  listed and nothing is sent; none is rc 4.
+  listed and nothing is sent; none is rc 4. To a thread that is still working,
+  send with `t3_thread_send` and `mode: "steer"` instead: it is read at once
+  ([rules](../../internals/t3-tool-call-rules.md#messages-to-a-working-thread)).
 - **A chief-role thread never opens its own PR.** T3 links any PR a thread
   creates, even a plain `gh pr create`, and settles that thread when the PR
   merges. Hand the PR open to a worker child thread, or unlink it right after
@@ -59,42 +61,18 @@ on the native lane. `bash scripts/t3/provider-instances.sh` puts each profile's 
 one of those kinds names its instance; the bare or unnamed `claudeAgent` is refused, and a `REASON:`
 line does not lift that. Another named profile off the list passes with a `REASON:` line.
 
-A UI thread is woken for compaction at its harness's ordinary limit: 400000 on Claude
-(`claude_standard`), 258400 on Codex and 500000 on Antigravity. There is no separate `design` role.
+### A T3 worker's size: its provider compacts it
 
-### A T3 worker's context wake: compact in place, or hand over
+No thread is woken, compacted, handed over or restarted because of its size. Each
+model compacts at its provider's own point, and himmel sets no compaction or context
+size anywhere. A worker may write its state into its worker doc at any time.
 
-Compaction in place is the default (decision 1804) where an enforceable path
-exists: today the Codex harness on the OR-A instance. For other drivers, hand
-over until the follow-up "T3 conditional send and instructed compaction"
-lands; never send `/compact` by hand.
-
-Two wakes reach you. The legacy `WAKE t3-ctx <ticket> <threadId> pth=<id> ...`
-line (and the relayed `T3-CTX` row) says a worker is over its context limit.
-The advisor line `WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=...`
-(`scripts/t3/compact-thread.sh`, run by the waiter every tick after the legacy
-step) only wakes; it never posts. Each advisor line wakes once per generation,
-and both wakes may repeat each other. Handle them in this order:
-
-1. `action=handover reason=third-compaction`: hand over, over or under the
-   limit, on the OR-A instance too. Use the hand-over steps below.
-2. `action=unmeasured`: the worker has run but no context is recorded. For Grok
-   Build, relaunch from the worker doc. For another driver, read the thread and
-   hand over if it is long.
-3. After OR-A is applied, a legacy `WAKE t3-ctx` line without `action=` whose
-   `role=` is `codex_worker`, or a relayed `T3-CTX` row whose fifth field is
-   `codex_worker`: take the thread id and pth from the line (fourth token and
-   `pth=`) or the row (second and third tab fields), then run
-
-       bash scripts/t3/compact-thread.sh --doc <this chief's doc> [--manifest <the fleet file this chief's waiter reads>] --disposition --thread <id> --pth <pth> --instance <the ruled OR-A instance>
-
-   Take no action only when the output is exactly one line
-   `DISPOSITION <id> no-action` and the exit code is 0; the harness compacts at
-   its next call. Anything else means hand over: `handover`, any other output,
-   a non-zero exit including 10 (the switch is on) and a timeout. A thread on
-   plain `codex` under option 1 gets `reason=instance` and is handed over as
-   today.
-4. A legacy line or relayed row for any other thread: hand over.
+One wake follows the provider's own compactions:
+`WAKE t3-ctx <ticket|-> <threadId> pth=<id> k=<n> action=handover reason=third-compaction ...`
+(`scripts/t3/compact-thread.sh`, run by the waiter every tick). It only wakes, never
+posts, and wakes once per generation: the thread has been compacted three times, so
+hand it over. `bash scripts/t3/compact-thread.sh --doc <this chief's doc> --status --thread <id>`
+prints the same decision for one thread.
 
 To hand over, first check the host. For an Antigravity worker, prepare the
 artifact on Linux with Python's `os.memfd_create` and `/proc/self/fd`
@@ -116,8 +94,6 @@ Add `--upto <row> --chiefs <csv>` when preparing a pack.
 Use the artifact path printed on the `RESUME` line after verification.
 The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
 tree, a checkpoint for the current HEAD, and a stable worker generation.
-The shared `<handover-root>/.context-defaults-off` switch mutes both wakes,
-makes `compact-thread.sh` exit 10 and makes `prepare-t3-resume.sh` exit 10.
 
 ### A worker in a T3 thread reaches the chief: no relay thread
 
@@ -175,7 +151,8 @@ request bullets (`WAKE worker-ready`, `worker-blocked`, `worker-finding`,
   nothing runs: no ready-check, no worker-event, no auto-go, with auto_go on or off. A
   question (`LIVE QUESTION`), BLOCKED or FINDING still wakes you as usual.
 - **Reply with `t3-send.sh`.** Answer a thread with
-  `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId. It is information
+  `bash scripts/t3/t3-send.sh <threadId> <msg-file>`, by threadId; a thread that is still
+  working gets `t3_thread_send` with `mode: "steer"`. It is information
   only: never a GO, a RETASK or a token. A halt or a narrowing needs no token and may go
   this way. You merge a T3 worker's PR yourself, so no GO has to reach the thread (a
   `t3` READY is escalated by auto-go, never merged).
@@ -278,20 +255,18 @@ and compacts in place. The tool forms are in
   delegated workers relay a terminal result or status change with `t3_thread_send`, `mode: "queue"` and
   `freshContext: true`. The brief starts with a stable event id, then gives the absolute state-file path and
   the current generation. Operator and recovery requests reach the coordinator the same way, through you.
+  `queue` is right only here, where each event is meant to start a new turn with a fresh context; any other
+  message to a working thread carries `mode: "steer"`.
   The full-context `scripts/t3/t3-send.sh` wake above is for the other chief roles.
 - **The chief owns delegation.** The coordinator creates no T3 delegate or PR watch and carries no background
   work across turns. You own any durable T3 delegation and its automatic completion notice. You relay the
   result to the coordinator as a queued fresh send, with the child task id as the event id. Automatic parent
   notifications then land on your address, never the coordinator's.
-- **Hand off by context, never compact.** At a work boundary the handoff trigger is 100,000 resident input
-  tokens, or the lane's documented pre-compaction threshold if that is lower. Read it with
-  `bash scripts/context-fill.sh --warn-at <threshold>`. At the trigger, checkpoint, verify the checkpoint, and
-  queue a fresh continuation on the same address carrying the state-file path, the generation and the pending
-  handle; then end. A T3 Claude session with no HUD snapshot gets exit 4 and no fresh count: finish at most
-  one bounded unit and end. Queue a continuation then only if the unit made progress or has a specific next
-  action. After one continuation without progress on a handle, stop and report the blocker. If the
-  continuation cannot be queued, send the chief a blocker with the pending handle and checkpoint path through
-  the usual chief route, then end.
+- **No size stops it.** The coordinator ends or continues by its work, never by how full its context is;
+  its provider compacts it at the provider's own point. A continuation is queued only for a unit that made
+  progress or has a specific next action. After one continuation without progress on a handle, stop and
+  report the blocker. If the continuation cannot be queued, send the chief a blocker with the pending handle
+  and checkpoint path through the usual chief route, then end.
 - **Cutover to a new address.** Pause the legacy schedule in T3 and stop routing to the old address. The
   current parent collects outstanding child returns or hands their delivery to an authorized owner. Queue one
   retirement turn on the old address with the current generation: in that turn the old writer checkpoints its
@@ -317,24 +292,58 @@ with no fresh schedule (event-only) has no automatic recovery during a quiet per
 wake ends before its checkpoint stays unconsumed until the next relay or your explicit recovery request runs
 the replay comparison above.
 
-#### A finished top-level T3 thread does not wake its launcher
+#### Waking the launcher of a top-level T3 thread
 
-A worker that a chief or coordinator opens with a top-level T3 launch can end its turn without waking the
-launcher. T3's completion wake goes to the parent of a real `delegate_task` child. A top-level launch is not a
-child, so its turn end wakes no one, and the result waits until someone looks. Baseline on T3 server 0.1.13, 2026-11-28, in a
-disposable project with no schedule or peers:
+For a ticket with its own worktree and pull request, use `t3_thread_launch` with `workspaceStrategy` and
+`notifyOnCompletion: true`. For a critic, judge or lookup, use `delegate_task`.
 
-| Row | Setup | Seen | Result |
-|---|---|---|---|
-| `test-launch-turn-end-wake` | An idle launcher opens a top-level worker that answers one marker line and ends without sending | 0 launcher runs in the 120 s after the worker's turn end | RED |
-| `test-delegate-completion-control` | A chief-role parent runs `delegate_task` with a child that answers one marker line | 1 parent run, quoting the child's line, within 120 s | pass |
+The launch notice comes once, after the first run and its delegated work end. Later runs of the same thread
+send no notice. A restart can lose the notice, and T3 stops waiting after 24 hours.
+These were the results on T3 `0.1.18-nightly.20261223.6701` on 24 December 2026.
 
-- **Until T3 ships the wake, keep the fallback.** Every brief and relay to a top-level worker ends with "report
-  to the launching thread with `t3_thread_send`, never end silently". The coordinator checks each live worker
-  thread on every wake, and its capped `freshSession: true` sweep stays on. A threadless tracking row, such as
-  a pending adoption row, counts for neither the empty-work test nor the thread checks.
-- **T3 owns the fix.** The requirement goes to T3 in
-  [discussion #15148](https://github.com/pingdotgg/t3code/discussions/15148): an enrolled launcher gets a
-  queued, fresh wake carrying the run's final line on every turn boundary, with replay and a blocker when it is
-  not acknowledged. Adopting it on a supported pin, and retiring the fallback for proven routes, waits on that
-  pin and its live proof; recording this baseline removes no fallback.
+| Start | What the starter gets |
+|---|---|
+| `t3_thread_launch` with `notifyOnCompletion: true` | a notice: ended, with the link |
+| `t3_thread_launch` without it | nothing (watched for 11 minutes) |
+| `delegate_task` | a notice with the child's last answer |
+
+- Set `notifyOnCompletion: true` on every top-level launch whose result you wait for. A relay needs no notice.
+- Always read the report. The notice tells you how the first run ended, even on failure. Only the report
+  tells you what the worker finished. End the brief and each later assignment with “Report to the launching
+  thread with `t3_thread_send` and `mode: "steer"`. Never end silently.” Send that report even when
+  `worker-pr-open.sh --notify-ready` has queued a line.
+- On each wake, use `t3_thread_list` once to check the threads you launched that were still running.
+  Read a thread only if it ended and you have no report.
+- For a later assignment, keep an independent wake in place until the report arrives. If none is due,
+  use `t3_thread_wait` for that run before ending your turn. If it ends in silence, read the thread.
+  If the wait times out and no other wake is due, report the outstanding thread and run to the main
+  chief as blocked so that someone still owns the check.
+- Coordinators leave `notifyOnCompletion` off. The notice lacks the event id they need. Send a
+  [queued fresh event](../../internals/t3-tool-call-rules.md#coordinator-schedules-and-wakes). The coordinator's capped
+  `freshSession: true` sweep stays on for a lost one and takes the state from `t3_thread_list`. A threadless
+  tracking row, such as a pending adoption row, counts for neither the empty-work test nor the thread checks.
+- A message to a delegated child before its first report replaces that report:
+  [`t3-tool-call-rules.md`](../../internals/t3-tool-call-rules.md#messages-to-a-working-thread).
+
+Not shown: a launcher or a launched thread on a provider other than Claude.
+
+#### A fresh start in the same thread
+
+`t3_thread_send` to the own thread with `freshContext: true` ends the session's memory and keeps the thread. T3 waits
+for the running turn to end, then a new session reads the message. Seen live on the same T3 version, 2026-12-24, with a
+Claude chief that had one running child, in a thread of 11 items and in one of 221:
+
+| Question | Seen |
+|---|---|
+| Does the new session know the old conversation? | no, only the message |
+| Does a message sent behind it arrive? | yes, in the new session |
+| Where does the running child's report go? | to the same thread, into the new session |
+| Is the thread still the registered chief? | yes. The guard accepts the new session and refuses the old one |
+| How long does the change take? | about half a second after the turn's end |
+
+After a handover into a **new** thread the same child's report goes to the old thread, and the new one gets nothing.
+
+- The register entry needs no new registration, and a second one for the same thread is refused. Its generation number
+  and its handover file stay those of the first registration.
+- This describes what T3 does. How a chief hands over is unchanged: [`handing-over.md`](handing-over.md).
+- Not shown: other providers, several children at once, a T3 restart during the change.

@@ -442,6 +442,11 @@ deadline of that restart wait: an integer from 0 to 149 replaces it, anything
 else is ignored, so it can never lengthen the wait. A suite sets it to 0 to
 reach the deadline at the first check.
 
+Before its CI wait, `merge-on-green.sh` makes one call
+`check-ci.sh --no-wait --settle 15` (`CHECK_CI_SETTLE` plus 10 when that is larger); only a pending answer (exit 7), a merge
+state GitHub still blocks (exit 6) or an answer it could not read (exit 2, and
+only while the PR is still open at the same head) starts the wait. `MERGE_ON_GREEN_CI_LOOK=0` skips that call and brings the wait alone back.
+
 The trap when you inject one: a no-op sleep does not just skip a wait, it turns
 a wall-clock-budgeted loop into a spin. Where the loop exits on data that is a
 pure win (two real minutes become none); where it exits on the BUDGET the wall
@@ -911,29 +916,6 @@ counting on to stop an unwanted delete. Recovery is cheap regardless — the
 tip commit stays a reachable object, so `git branch <name> <tip-sha>`
 restores it; keep the tip SHA around before removing anything you might
 want back.
-
-## The `obsidian-vault` MCP times out at a hardcoded 6s even when the server is healthy
-
-<!-- mem:a5ecf3d803b4 -->
-`mcp-obsidian`'s Python client hardcodes its request timeout to `(connect=3,
-read=6)` seconds, with no environment override. Cold-start latency or one
-slow fuzzy query over a large vault trips the 6s read limit even though the
-endpoint itself answers in well under a second once warm — so a `Read timed
-out` from the MCP tool is not evidence the vault server is unreachable or
-the API key is stale.
-
-**Validate before falling back:** curl the REST root directly (key/host/port
-live in the MCP server's own config) —
-
-```bash
-curl -sk -m 10 https://127.0.0.1:27124/ -H "Authorization: Bearer <API_KEY>"
-```
-
-`{"authenticated": true, "status": "OK"}` means the key and server are fine
-and the failure was purely the wrapper's read timeout. Fall back to raw REST
-(`POST /search/simple/?query=<q>`, `GET /vault/<path>`) or a qmd search over
-the vault's indexed content — never to a stale on-disk grep, which reads a
-copy the live vault may have since changed.
 
 ## Obsidian hangs on bulk file churn inside the vault
 

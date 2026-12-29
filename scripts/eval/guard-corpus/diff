@@ -322,6 +322,16 @@ def _add_worktree(primary, sand):
     return wt
 
 
+def _inside_checkout(subdir):
+    return isinstance(subdir, str) and not os.path.isabs(subdir) and ".." not in subdir.split("/")
+
+
+def _stays_inside(root, subdir):
+    root = os.path.realpath(root)
+    target = os.path.realpath(os.path.join(root, subdir))
+    return target == root or target.startswith(root + os.sep)
+
+
 def _subst(value, mapping):
     """Replace every placeholder in every string of a JSON value."""
     if isinstance(value, str):
@@ -651,6 +661,8 @@ def main(argv):
                 problem = "tool_input is not an object"
             elif tool == "Bash" and not isinstance(tin.get("command"), str):
                 problem = "missing string tool_input.command"
+            elif not _inside_checkout(row.get("subdir", "")):
+                problem = "subdir must be a relative path inside the checkout"
             elif row.get("cwd", "primary") not in ROW_CWDS:
                 problem = "cwd must be one of %s" % ", ".join(ROW_CWDS)
             elif any(k in row and not isinstance(row[k], str)
@@ -709,6 +721,11 @@ def main(argv):
                     cwd = _add_worktree(prim, sand)
                     mapping[WT_PLACEHOLDER] = cwd
                 tin = _subst(row["tool_input"], mapping)
+                if row.get("subdir"):
+                    if not _stays_inside(cwd, row["subdir"]):
+                        return None
+                    cwd = os.path.join(cwd, row["subdir"])
+                    os.makedirs(cwd, exist_ok=True)
                 ctx = {k: row[k] for k in CONTEXT_KEYS if k in row}
                 rc, out, wall, err = run_one_hook(
                     hook, row.get("tool_name", "Bash"), tin, cwd, prim, home,
@@ -719,8 +736,10 @@ def main(argv):
 
         def one(idx_row):
             idx, row = idx_row
-            rb, db, tb, eb = _run_side(base_hook, row)
-            rh, dh, th, eh = _run_side(head_hook, row)
+            sides = _run_side(base_hook, row), _run_side(head_hook, row)
+            if None in sides:
+                return None
+            (rb, db, tb, eb), (rh, dh, th, eh) = sides
             return dict(idx=idx, family=row.get("family"),
                         transform=row.get("transform"), expect=row.get("expect"),
                         rb=rb, rh=rh, base=db, head=dh, tb=tb, th=th,
@@ -741,7 +760,7 @@ def main(argv):
                 os.path.dirname(__file__), "..", "..", "lib", "sandbox-run.sh")))
         try:
             with ThreadPoolExecutor(args.jobs) as ex:
-                results = list(ex.map(one, enumerate(corpus)))
+                results = [r for r in ex.map(one, enumerate(corpus)) if r]
         finally:
             if _MASK["dir"]:
                 shutil.rmtree(_MASK["dir"], ignore_errors=True)
@@ -788,7 +807,10 @@ def main(argv):
         over_base = [r for r in allow_expected if r["base"] == "deny"]
         over_head = [r for r in allow_expected if r["head"] == "deny"]
 
+        skipped = len(corpus) - len(results)
         print("guard-corpus diff: %d rows" % len(results))
+        if skipped:
+            print("  not replayable: %d" % skipped)
         print("  base-deny/head-allow (REGRESSION): %d" % len(regressions))
         for r in regressions:
             print("    REGRESSION idx=%d family=%s transform=%s base=%s head=%s"
@@ -843,7 +865,7 @@ def main(argv):
             rc = 1
         # odd includes rc=="TIMEOUT" (hard kill) and any error rc: such a run
         # never validly exercised the guard, so it is inconclusive, not clean.
-        elif odd:
+        elif odd or skipped:
             rc = 3
         # distinct from 3: both sides ran cleanly yet neither denied a seed.
         elif vacuous:

@@ -67,7 +67,7 @@ EOF
 chmod +x "$w/ok" "$w/alert" "$w/git-stub"
 : > "$w/alerts"
 out="$(HIMMEL_TEST_FIXTURE=1 HIMMEL_STATE_HEALTH_ALLOW_DIR="$w" PULSE_REPO="$w/co" PULSE_STATE_DIR="$w/pulse" PULSE_ALERT="$w/alert" PULSE_GIT="$w/git-stub" \
-    PULSE_SYNC="$w/ok" PULSE_OWED="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_FOCUS="$w/ok" PULSE_BOARD="$w/ok" \
+    PULSE_SYNC="$w/ok" PULSE_OWED="$w/ok" PULSE_SWEEP="$w/ok" PULSE_USAGE="$w/ok" PULSE_CHIEF_LOAD="$w/ok" PULSE_BOARD="$w/ok" \
     bash scripts/observability/station-state-pulse.sh run 2>&1)"
 rc=$?
 echo "   pulse exit code: $rc"

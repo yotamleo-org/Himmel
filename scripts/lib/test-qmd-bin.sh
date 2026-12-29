@@ -520,7 +520,7 @@ cp "$id2/bin/bun" "$id2/bin-bun-only/bun"
 : > "$git_log"; : > "$bun_log"
 out=$(HOME="$nogit_home" GIT_LOG="$git_log" BUN_LOG="$bun_log" \
       PATH="$id2/bin-bun-only" "$bash_bin" -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
-assert "no-git: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "no-git: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "no-git: WARNs" grep -qi 'git not found' <<<"$out"
 assert "no-git: bun never invoked" test ! -s "$bun_log"
 
@@ -529,7 +529,7 @@ cp "$id2/bin/git" "$id2/bin-git-only/git"
 : > "$git_log"; : > "$bun_log"
 out=$(HOME="$nobun_home" GIT_LOG="$git_log" BUN_LOG="$bun_log" PATH="$id2/bin-git-only" \
       "$bash_bin" -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
-assert "no-bun: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "no-bun: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "no-bun: WARNs" grep -qi 'bun not found' <<<"$out"
 
 stale_home="$id2/stalefetch"
@@ -559,7 +559,7 @@ echo "precious local work" > "$unrel_home/.himmel/qmd-fork/work.txt"
 STUB_GIT_ORIGIN_URL="https://github.com/someone/unrelated.git"
 out=$(qmd_install_env "$unrel_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
 STUB_GIT_ORIGIN_URL=""
-assert "unrelated-origin: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "unrelated-origin: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "unrelated-origin: refuses with the origin mismatch WARNING" grep -qi 'refusing to touch' <<<"$out"
 # shellcheck disable=SC2016
 assert "unrelated-origin: never fetch/checkout/reset" bash -c '! grep -qE "GIT (fetch|checkout|reset)" "$1"' _ "$git_log"
@@ -608,7 +608,7 @@ mkdir -p "$dirty_home/.himmel/qmd-fork/.git"
 echo "uncommitted edit" > "$dirty_home/.himmel/qmd-fork/wip.txt"
 STUB_GIT_DIRTY=" M wip.txt"
 out=$(qmd_install_env "$dirty_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
-assert "dirty-clone: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "dirty-clone: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "dirty-clone: refuses with the uncommitted-changes WARNING" grep -qi 'uncommitted changes' <<<"$out"
 # shellcheck disable=SC2016
 assert "dirty-clone: never fetch/checkout/reset" bash -c '! grep -qE "GIT (fetch|checkout|reset)" "$1"' _ "$git_log"
@@ -646,7 +646,7 @@ buildfail_home="$id2/buildfail"; mkdir -p "$buildfail_home"
 STUB_GIT_CLONE_RC=0 STUB_GIT_FETCH_RC=0 STUB_BUN_INSTALL_RC=0 STUB_BUN_BUILD_RC=1
 out=$(qmd_install_env "$buildfail_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; qmd_install; echo "RC=$?"' 2>&1)
 STUB_BUN_BUILD_RC=0
-assert "build-fail: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "build-fail: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "build-fail: WARNs with the manual command" grep -qi 'build failed' <<<"$out"
 
 realdir_home="$id2/realdir"
@@ -680,7 +680,7 @@ STUB_GIT_CLONE_RC=0 STUB_GIT_FETCH_RC=0 STUB_BUN_INSTALL_RC=0 STUB_BUN_BUILD_RC=
 out=$(qmd_install_env "$rollback_home" bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"
   _qmd_link() { _QMD_LINK_ERR="stub link failure"; return 1; }
   qmd_install; echo "RC=$?"' 2>&1)
-assert "link-fail rollback: rc nonzero" grep -qv '^RC=0$' <<<"$out"
+assert "link-fail rollback: rc nonzero" grep -qE '^RC=[1-9][0-9]*$' <<<"$out"
 assert "link-fail rollback: ERROR carries the captured link diagnostics" grep -q 'stub link failure' <<<"$out"
 assert "link-fail rollback: announces the restore" grep -qi 'Restored the previous directory' <<<"$out"
 assert "link-fail rollback: original dir is BACK at the global path" \

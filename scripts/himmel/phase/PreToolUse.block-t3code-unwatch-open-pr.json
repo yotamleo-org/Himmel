@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:11",
+      "event": "PreToolUse",
+      "matcher": "mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/block-t3code-unwatch-open-pr.sh",
+          "guard": "block-t3code-unwatch-open-pr",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

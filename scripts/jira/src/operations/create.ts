@@ -139,8 +139,9 @@ function bodyOf(o: CreateOptions): { input: BodyInput; adf?: unknown; detail: st
 }
 
 function checkBody(type: string, input: BodyInput, labels: readonly string[], warn: boolean): void {
-  const found = bodyDiagnostics(input, type, labels).map((d) => d.message);
-  const verdict = plainBlockVerdict(type, found);
+  const found = bodyDiagnostics(input, type, labels);
+  if (warn) for (const d of found) if (d.rule === 'machine.signin') console.error(`jira: warning: ${d.message}`);
+  const verdict = plainBlockVerdict(type, found.filter((d) => d.rule !== 'machine.signin').map((d) => d.message));
   if (verdict.action === 'refuse') throw new CreateRefused(verdict.message);
   if (verdict.action === 'warn' && warn) console.error(verdict.message);
 }

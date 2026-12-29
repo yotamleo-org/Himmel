@@ -87,7 +87,7 @@ echo "7. a T3 delegated-task thread id: percent-encoded octets and up to 256 cha
 PAD="$(printf 'a%.0s' $(seq 1 110))"
 LONGID="thread:delegated-task:command%3Amcp%3Ajudge%3A$PAD"
 check "the fixture id is over 128 chars" '[ "${#LONGID}" -gt 128 ]'
-HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-long-1 bare codex-t3 judge "t3:$LONGID" gpt-6.2-sol 0a1b2c3d4e5f high --provider codex --head "$T3SHA" --branch feat/demo; rc=$?
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" t3-long-1 bare codex-t3 judge "t3:$LONGID" gpt-6.2-sol 0a1b2c3d4e6f high --provider codex --head "$T3SHA" --branch feat/demo; rc=$?
 check "a long delegated-task id with %3A is accepted" '[ "$rc" = 0 ]'
 check "the long id is recorded verbatim as session_id" 'grep -Fq " session_id=t3:$LONGID " "$C/launch-logs/t3-long-1.log"'
 MAXID="$(printf 'a%.0s' $(seq 1 256))"
@@ -98,6 +98,31 @@ for badid in "${MAXID}a" 'a%ZZb' 'a%2eb' 'a%2Eb' 'a%2fb' 'a%2Fb' 'a%5cb' 'a%5Cb'
     check "a bad thread id is refused (rc 2): ${badid:0:24}" '[ "$rc" = 2 ]'
 done
 check "no record is written for a refused id" '[ ! -e "$C/launch-logs/t3-badenc-1.log" ]'
+
+echo "8. a second T3 judge record for one route number is refused before anything is written"
+R8=1a2b3c4d5e6f
+jrec() { HIMMELCTL_CACHE_DIR="$C" bash "$LR" "$1" bare claude-t3 judge "$2" claude-opus-5-5 "$3" high --provider claudeAgent_console-judge --head "$T3SHA" --branch feat/demo "${@:4}" 2>&1; }
+out="$(jrec j-first t3:judge-first "$R8")"; rc=$?
+check "the first record is accepted" '[ "$rc" = 0 ] && [ -s "$C/launch-logs/j-first.log" ]'
+out="$(jrec j-second t3:judge-second "$R8")"; rc=$?
+check "a second judge under the number is refused (rc 2)" '[ "$rc" = 2 ]'
+check "nothing is written for it" '[ ! -e "$C/launch-logs/j-second.log" ]'
+check "the refusal names the first record" 'grep -Fq "j-first.log" <<< "$out" && grep -Fq "t3:judge-first" <<< "$out"'
+check "the refusal names both ways on" 'grep -Fq -- "--bind --pr" <<< "$out" && grep -Fq -- "--phase re-judge" <<< "$out"'
+out="$(jrec j-first t3:judge-first "$R8" --pr 42)"; rc=$?
+check "the same judge again with a PR number is refused too, the log keeps one line" '[ "$rc" = 2 ] && [ "$(wc -l < "$C/launch-logs/j-first.log")" -eq 1 ]'
+out="$(jrec j-again t3:judge-again 1a2b3c4d5e70)"; rc=$?
+check "control: a re-judge with its own number is accepted" '[ "$rc" = 0 ] && [ -s "$C/launch-logs/j-again.log" ]'
+HIMMELCTL_CACHE_DIR="$C" bash "$LR" w-samenum bare native worker "$SID" sonnet "$R8" high; rc=$?
+check "control: a record that is no T3 judge may carry the number" '[ "$rc" = 0 ] && [ -s "$C/launch-logs/w-samenum.log" ]'
+if [ "$(id -u)" = 0 ]; then
+    echo "  SKIP the unreadable-log row (root reads anything)"
+else
+    chmod 000 "$C/launch-logs/j-first.log"
+    out="$(jrec j-blind t3:judge-blind 1a2b3c4d5e71)"; rc=$?
+    chmod 600 "$C/launch-logs/j-first.log"
+    check "a record that cannot be read refuses the next T3 judge" '[ "$rc" = 2 ] && [ ! -e "$C/launch-logs/j-blind.log" ] && grep -Fq "cannot be read" <<< "$out"'
+fi
 
 echo "test-launch-record: $pass passed, $fail failed"
 [ "$fail" = 0 ]

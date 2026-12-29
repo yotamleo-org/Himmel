@@ -82,7 +82,7 @@ set29="$tmp/c29/PROJ-3403-hl.leg-settings.json"
 check "29a --headless: exit 0" "$rc" "0"
 contains "29b --headless: argv carries --bg" "$rec29" "--bg"
 contains "29c --headless: argv declares --permission-mode auto" "$rec29" "--permission-mode auto"
-contains "29d --headless: autocompact pin kept (worker-impl on Sonnet is 400000)" "$rec29" "--autocompact 400000"
+contains "29d --headless: autocompact pin kept (a profile size is not passed to claude)" "$rec29" "--autocompact auto"
 contains "29e --headless: session name kept" "$rec29" "-n PROJ-3403-hl"
 contains "29f --headless: profile settings still injected" "$rec29" "--settings $set29"
 contains "29f2 --headless: the asked effort rides the argv as --effort medium" "$rec29" "--effort medium"
@@ -512,7 +512,7 @@ check "34l a preset launcher token over WORKER_SESSION_EFFORT still launches (34
 
 mutmodel="$tmp/mutate-model"; mk_launcher_tree "$mutmodel"
 # shellcheck disable=SC2016  # the sed pattern holds a literal $.
-mutate_launcher "$mutmodel" -e 's|^export HEADED_ARM_REQUIRED_AUTOCOMPACT="\$RESOLVED_AUTOCOMPACT"$|&; MODEL=claude-haiku-5-5|'
+mutate_launcher "$mutmodel" -e 's|^export HEADED_ARM_REQUIRED_AUTOCOMPACT=auto$|&; MODEL=claude-haiku-5-5|'
 mutmodel_script="$mutmodel/scripts/handover/chief-kit/headed-arm-worker.sh"
 check "34m control: the mutated launcher differs from the real one in exactly one line" "$(diff "$SCRIPT" "$mutmodel_script" | grep -c '^>')" "1"
 rc34m=0
@@ -1611,7 +1611,7 @@ not_contains "42f ... with no refusal" "$out42" "refusing launch"
 for flags42g in "--judge" "--relay" "--consult --profile design-motion" "--profile release-manager --rm-release v1.1.3"; do
   rc=0
   read -ra arr42g <<< "$flags42g"
-  out="$(WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run "${arr42g[@]}" --chief "$BY42" PROJ-42-worker "$d42/bx.md" /tmp/nosig 99999999999 "$tmp/c42.log" claude-sonnet-5 2>&1)" || rc=$?
+  out="$(WORKER_SESSION_REPO="$tmp/repo41c" bash "$SCRIPT" --dry-run "${arr42g[@]}" --chief "$BY42" PROJ-42-worker "$d42/bx.md" "$tmp/nosig" 99999999999 "$tmp/c42.log" claude-sonnet-5-6 2>&1)" || rc=$?
   check "42g (I5) $flags42g launch of a BX brief under BY reaches the arm (rc 0)" "$rc" "0"
   case "$flags42g" in
     --relay) not_contains "42g $flags42g: no refusal" "$out" "refusing launch" ;;
