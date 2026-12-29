@@ -3007,6 +3007,8 @@ flr_header jobs 2 'FL3r worker lanes'
 flr_header P3_status complete 'FL3l2 head canary used with old base runner'
 if [ -f "$flr_runs.mutex" ] && [ "$(wc -l < "$flr_runs.mutex")" -eq 1 ]; then pass 'FL3j one mutex acquisition'; else fail 'FL3j expected one mutex acquisition'; fi
 if [ -f "$FLH/ledger" ] && [ "$(wc -l < "$FLH/ledger")" -eq 5 ]; then pass 'FL3m P1/P2 real-HOME ledger rows'; else fail 'FL3m wrong ledger row count'; fi
+flr_run
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'at step: reading the results'; then pass 'FLW4 a red suite read from the earlier record is named as a result'; else fail "FLW4 rc=$rc out=$out"; fi
 flr_case selector-slow; flr_run
 if [ "$rc" -eq 2 ] && grepq "$out" -F "over the time limit of 600s at merge base $flr_base" && grepq "$out" -F 'at step: choosing the fast suites'; then pass 'FLW1 a selector over its time limit names the step, the limit and the merge base'; else fail "FLW1 rc=$rc out=$out"; fi
 flr_case selector-fail; flr_run
@@ -4436,6 +4438,8 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+mkf scripts/test-replace-env.sh '[ -z "${GIT_NO_REPLACE_OBJECTS+set}" ]'
+if ( cd "$FX" && bash "$IS" --run scripts/test-replace-env.sh >/dev/null 2>&1 ); then pass "14067 a suite that --run starts reads replacement objects as git does by default"; else fail "14067 --run handed GIT_NO_REPLACE_OBJECTS to the suite it started"; fi
 fi
 
 if _part b; then
@@ -4567,6 +4571,16 @@ px_range2="$(git -C "$PX" rev-parse HEAD~2)..$(git -C "$PX" rev-parse HEAD)"
 px_n2=$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')
 px_f=$(px_is "$px_range2" --shell)
 if [ "$(find "$px_memo" -maxdepth 1 -type f | wc -l | tr -d ' ')" -gt "$px_n2" ]; then pass "12916 a different head keys a new memo entry"; else fail "12916 head not in memo key"; fi
+
+rm -rf "$px_memo"
+px_old=$(git -C "$PX" rev-parse "${px_range#*..}:scripts/lib/r1.sh")
+px_new=$(printf 'true\n' | git -C "$PX" hash-object -w --stdin)
+git -C "$PX" replace "$px_old" "$px_new" || fail "14067 cannot set up the replacement object"
+px_under=$(unset GIT_NO_REPLACE_OBJECTS; px_is "$px_range" --shell)
+git -C "$PX" replace -d "$px_old" >/dev/null || fail "14067 cannot remove the replacement object"
+px_gone=$(unset GIT_NO_REPLACE_OBJECTS; px_is "$px_range" --shell)
+if grepq "$px_under" -Fx scripts/test-r1.sh; then pass "14067 a replacement object does not change the list"; else fail "14067 the list followed a replacement object: $px_under"; fi
+if grepq "$px_gone" -Fx scripts/test-r1.sh; then pass "14067 the list stands after the replacement object is removed"; else fail "14067 a list made under a replacement object was served later: $px_gone"; fi
 
 MT="$(fixture_mktemp_dir)" || exit 1
 (

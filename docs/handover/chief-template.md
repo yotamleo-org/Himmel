@@ -1,4 +1,4 @@
-# {{LETTER}} — CHIEF — successor to {{PREDECESSOR}} (fill signal {{FILL_PERCENT}} %)
+# {{LETTER}} — CHIEF — successor to {{PREDECESSOR}}
 
 > **{{LETTER}} PREFACE.** This is the chief's contract; the
 > predecessor's learnings in **{{PREDECESSOR_HANDOFF}}** win where they
@@ -7,8 +7,7 @@
 > Handover root: **`{{HANDOVER_ROOT}}`**; bucket **`{{BUCKET}}`** (at
 > `{{STATE_DIR}}`); you ship from and always run in
 > **`{{REPO}}`**. The project this console is FOR is **`{{PROJECT}}`**: dispatch a
-> worker into it with `WORKER_SESSION_REPO=<path>`. Handover at **{{FILL_PERCENT}} % context fill, 90 k input
-> tokens per turn, or 400 turns / 120 M cache-read**, whichever first. Report at MILESTONES only.
+> worker into it with `WORKER_SESSION_REPO=<path>`. Handover: **400 turns / 120 M cache-read**. Report MILESTONES only.
 
 ## ACTION ZERO — before anything else
 
@@ -23,10 +22,10 @@ Run these in order; write the result as the first `## Results` bullet.
      An indexed ruling: `Read` its verbatim file before acting on it.
 
    Then, after the batch returns, one call alone in its turn (auto mode drops a batched call's verdict): **`bash "{{KIT}}/action-zero.sh" --doc "<this document>" --root "{{HANDOVER_ROOT}}" --prefix {{PREFIX}} {{AZ_FLAGS}}`**
-   in the **foreground** (never `run_in_background`, never twice). `--acquire --render-workers --summary` with no pre-computed block, `--acquire --lock-only` under one:
+   in the **foreground** (never `run_in_background`, never twice). `--acquire --render-workers --summary` with no block, `--acquire --lock-only` under one:
    it takes only a `free` lock and prints the token.
-   Steps 2–8 are that call's verdict lines: never re-run their commands.
-   Relays, quote-backs (step 9), the waiter (step 10) and LIVE stay yours.
+   Steps 2–8 are that call's verdict lines: never re-run them.
+   Relays (step 9), the waiter (step 10) and LIVE stay yours.
 2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a usage verdict other than `PROCEED`: `chief-sections/action-zero.md`.
 8. **The queue lock on THIS document.** Its release token is:
 
@@ -102,7 +101,7 @@ Read in that batch: first dispatch `chief-sections/dispatch.md`, first READY `ch
 
 A WRAPPED the waiter left unfinished: `chief-sections/wrapping.md`. Another monitor: `chief-sections/monitors.md`.
 
-At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`**: run `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
+At **`WAKE handover-budget`**: run `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`, then read `chief-sections/handing-over.md`.
 
 ## Rulings — the RETASK channel
 
@@ -145,9 +144,9 @@ never contains `>`; write `→` or `to` (`MERGED #n → <sha>`).
 
 ## Results (newest at the bottom)
 <!-- needed-to-act
-1 | doc-pattern | ^# [A-Z]+ — CHIEF — successor to .+ \(fill signal [0-9]+ %\)$
+1 | doc-pattern | ^# [A-Z]+ — CHIEF — successor to .+$
 2 | doc-pattern | Handover root: \*\*`.+`\*\*; bucket \*\*`.+`\*\* \(at
-3 | doc-fixed | 90 k input
+3 | doc-fixed | 400 turns / 120 M cache-read
 4 | doc-pattern | learnings in \*\*.+-DIGEST\.md\*\* and the full HANDOFF \*\*.+-HANDOFF\.md\*\*
 5 | doc-fixed | `select:SendMessage`
 6 | doc-pattern | action-zero\.sh" --doc "<this document>" --root ".+" --prefix [A-Za-z0-9]+ --acquire

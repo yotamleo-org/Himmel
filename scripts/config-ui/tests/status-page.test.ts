@@ -685,6 +685,23 @@ test("13085: the Status page lists the order of work with a title, a state and a
   });
 });
 
+test("13085: placed lines stand in front, behind and parked, each with its title and sentence", async () => {
+  const order = { title: "The order of work", rows: [{ title: "Check the page", keys: ["PROJ-2"], place: "front" }, { title: "Read the log", keys: [], place: "behind", note: "Waits for the reader." }, { title: "Keep old reports", keys: [], place: "parked" }] };
+  await onPage("#/status", async () => Response.json({ ...fixture.model, order }), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toEqual(["In front", "Behind", "Parked"]);
+      expect(box.tags("b").map((b) => b.textContent)).toEqual(["Check the page", "Read the log", "Keep old reports"]);
+      expect(box.textContent).toContain("Waits for the reader.");
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("13493: a flat list repeats everything in every row, as before (control)", () => {
   for (const ui of [{ by: "prio", prio: "Low", promise: "1", step: "todo/design" }, { by: "prio", prio: "Low", promise: "1" }]) {
     const { el } = draw(ui, like(12));

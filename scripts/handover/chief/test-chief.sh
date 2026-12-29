@@ -159,9 +159,9 @@ check "3884 next records 1m default auto" \
 for command3884 in new next; do
     out3884="$(CHIEF_CONTEXT=1m chief "$command3884" --bucket demorepo --context standard --dry-run)"
     check "3884 $command3884 --context standard overrides env" \
-        "$(printf '%s\n' "$out3884" | grep -c -- '--autocompact 200000')" "1"
+        "$(printf '%s\n' "$out3884" | grep -c -- '--autocompact auto')" "1"
     check "3884 $command3884 standard source is explicit" \
-        "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 200000')" "1"
+        "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit auto')" "1"
     out3884="$(CHIEF_CONTEXT=standard chief "$command3884" --bucket demorepo --context=1m --dry-run)"
     check "3884 $command3884 --context=1m overrides env" \
         "$(printf '%s\n' "$out3884" | grep -c -- '1m explicit auto')" "1"
@@ -173,7 +173,7 @@ for command3884 in new next; do
 done
 out3884="$(CHIEF_CONTEXT=standard chief new --bucket dry3884 --dry-run)"
 check "3884 env opt-down is explicit" \
-    "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 200000')" "1"
+    "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit auto')" "1"
 resolved3884="$(. "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_default 0 1m; printf '%s %s' "$CHIEF_CONTEXT_RESOLVED_MODE" "$CHIEF_CONTEXT_RESOLVED_SOURCE")"
 check "3884 non-chief ignores env and stays standard" "$resolved3884" "standard default"
 
@@ -307,7 +307,7 @@ out7b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PRO
 check "7 next --arm reports armed" "$(printf '%s\n' "$out7b" | grep -c '^armed: ')" "1"
 check "7 arm log written" "$([ -f "$log7B" ] && echo yes)" "yes"
 check "3884 explicit context reaches actual arm input" "$(grep -c 'context=standard$' "$log7B")" "1"
-check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit 200000')" "1"
+check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit auto')" "1"
 check "7 arm log carries armed/signal/deadline/session" \
     "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
 check "7945 next --arm exports the predecessor's session name to the arm" \

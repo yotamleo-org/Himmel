@@ -286,6 +286,7 @@ judge_js() {
     read_log js "$name"
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
+    if [ "$sign" = sh ]; then row "$name" pass 0 - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
         function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
         BEGIN {
@@ -428,6 +429,16 @@ else
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 
+declare -F recorded_session >/dev/null || refuse "cannot check for recorded sessions"
+git -c diff.relative=false diff --name-only --no-renames --diff-filter=d -z "$base" "$head" >"$tmp/to-send" || refuse "cannot list the files to send"
+while IFS= read -r -d '' path; do
+    if ! git cat-file blob "$head:$path" >"$tmp/blob" || recorded_session "$path" "$tmp/blob"; then
+        [ "$mode" = batch ] || refusal=4
+        refuse "remove $(printf '%q' "$path") from the change before sending it: recorded session or unreadable file"
+    fi
+done <"$tmp/to-send" || refuse "cannot check the files to send"
+[ -z "$path" ] || refuse "the list of files to send is cut off"
+
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
 for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
 copy_in_use() {
@@ -471,6 +482,12 @@ case "$url" in
 esac
 [[ "$url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "remote.origin.url is not a plain github.com URL"
 
+copies="$common/offbox-copies"
+[ ! -L "$copies" ] && (umask 077 && mkdir -p "$copies") &&
+    atomic_write "$copies/copy-$head-${tmp##*/}" <"$tmp/to-send" || refuse "cannot save the list of files to send"
+find "$copies/." ! -name . -type d -prune -o -type f -name 'copy-*-prim.??????' -mtime +14 -exec rm -f {} + ||
+    refuse "cannot retire old copy lists"
+
 commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
     GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
     git commit-tree "$tree" -p "$base" -m offbox </dev/null) || refuse "cannot make the commit to send"
@@ -496,8 +513,20 @@ pin_rows() {
 pin_rows >"$tmp/payload/pins" &&
     [ "$(grep -cE $'^[a-z]+\t[0-9][0-9.]*\thttps://[^\t]+\t[0-9a-f]{64}(,[0-9a-f]{64})*$' "$tmp/payload/pins")" = 4 ] || refuse "cannot read the tool pins"
 
+python_rows() {
+    local requirements="$HIMMEL_REPO/.github/ci-image/requirements-ci.txt" name file version sums wheel tag
+    for wheel in pre-commit:py2.py3 cfgv:py2.py3 identify:py2.py3 distlib:py2.py3 virtualenv:py3 nodeenv:py3 filelock:py3 platformdirs:py3 python-discovery:py3 packaging:py3; do
+        name=${wheel%:*} tag=${wheel#*:}
+        version=$(awk -v want="$name==" 'index($1, want) == 1 { print substr($1, length(want) + 1) }' "$requirements") &&
+            sums=$(awk -v want="$name==" '/^[^ #]/ { on = index($1, want) == 1 } on && sub(/.*--hash=sha256:/, "") { print $1 }' "$requirements" | paste -sd, -) || return
+        file=${name//-/_}
+        printf '%s\t%s\thttps://files.pythonhosted.org/packages/%s/%s/%s/%s-%s-%s-none-any.whl\t%s\n' \
+            "${name//-/}" "$version" "$tag" "${name:0:1}" "$file" "$file" "$version" "$tag" "$sums"
+    done
+}
 more_pins() {
     local dockerfile="$HIMMEL_REPO/.github/ci-image/Dockerfile" jq_v gitleaks_v
+    python_rows || return
     jq_v=$(pin "$dockerfile" 'ARG JQ_VERSION')
     gitleaks_v=$(pin "$dockerfile" 'ARG GITLEAKS_VERSION')
     printf '%s\t%s\t%s\t%s\n' \
@@ -516,6 +545,7 @@ package_rows() {
         python3 3.12.3 -
 }
 sign_of() {
+    case "$1" in *.sh) echo sh; return ;; esac
     case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
         *vitest\ run*) echo vitest ;;
         *bun\ test*) echo bun ;;
@@ -543,7 +573,7 @@ replay_files() {
     tar -C "$tmp/models" -cf "$tmp/payload/models.tar" . || { replay_why="the model files cannot be packed"; return 1; }
 }
 write_payload() {
-    local kind name pins=6
+    local kind name pins=16
     more_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
     git show "$head:scripts/ci/suite-tiers.tsv" 2>/dev/null | awk -F '\t' '!/^#/ && $2 == "daily" { print $1 }' >"$tmp/tier-daily"
     while IFS=$'\t' read -r kind name; do
@@ -562,7 +592,7 @@ write_payload() {
     if grep -q $'^replay\t' "$tmp/payload/jobs"; then
         if replay_files; then
             replay_pins >>"$tmp/payload/pins" || refuse "cannot read the tool pins"
-            pins=8
+            pins=18
         else
             awk -F '\t' '$1 != "replay"' "$tmp/payload/jobs" >"$tmp/jobs-kept" && cp "$tmp/jobs-kept" "$tmp/payload/jobs" || refuse "cannot write the payload"
             [ -s "$tmp/payload/jobs" ] || refuse "$replay_why"

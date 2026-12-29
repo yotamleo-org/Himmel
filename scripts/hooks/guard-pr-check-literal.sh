@@ -269,6 +269,13 @@ jh_raw=$cmd cmd="${cmd//$'\r'/}"
 
 case "$tool" in Bash|"") ;; *) exit 0 ;; esac
 
+cmd_fill=""
+if [[ $cmd =~ ^[[:space:]]*[A-Za-z][A-Za-z0-9]?=/ ]] && [ -r "${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh" ]; then
+    # shellcheck source=../lib/bash-ast.sh
+    cmd_fill=$(. "${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh" && bash_ast_fill_paths "$cmd")
+fi
+cmd=${cmd_fill:-$cmd}
+
 _c_unquote() { local LC_ALL=C; REPLY=${1//[\'\"\\]/}; }
 _c_ops_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`]/$'\n'}; }
 _c_ops_eq_to_nl() { local LC_ALL=C; REPLY=${1//[;&|()<>\`=]/$'\n'}; }
@@ -2626,6 +2633,13 @@ AST_JQ='def lit: .t == "lit" and (.g | not);
   def safew: .w != null and (((.w | lit) and ((.w.v | test("cr/|handover/"; "i")) | not)) or (.w.t == "dyn" and (.w.raw | test("^\"\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?\"$"))));
   def emitter: (.prog == "echo" or .prog == "printf") and all(.argv[]; lit);
   def danger: test("^(PATH|BASH_ENV|ENV|IFS|CDPATH|HOME|PWD|OLDPWD|SHELLOPTS|BASHOPTS|GLOBIGNORE|PS4|PROMPT_COMMAND|HIMMEL_REPO|BASH_CMDS|BASH_ALIASES|LD_.*|GIT_.*|GH_.*|BROWSER|PAGER|MANPAGER|EDITOR|VISUAL|XDG_CONFIG_HOME|BASH_FUNC.*|path|cdpath|fpath|manpath|module_path)$");
+  def gitro: ["status", "log", "diff", "show", "grep", "ls-files", "ls-tree", "rev-parse", "rev-list", "blame", "cat-file", "merge-base", "diff-tree"];
+  def noopt: .t == "lit" and ((.g | not) or (.v | test("^[A-Za-z0-9_./]")));
+  def gitread: .argv[1:] as $a
+    | (if ($a[0].v // "") == "-C" then 2 else 0 end) as $s
+    | all($a[:$s + 1][]; lit) and all($a[]; noopt) and ($a[$s] != null) and ($a[$s].v as $v | any(gitro[]; . == $v))
+      and all($a[$s:][]; .v | test("^(-[^-]*O|-x$|--(o|exec|extcmd|ext-|textc|filt|upload-p|receive-p))") | not);
+  def rgread: $rgc == "" and all(.argv[]; noopt) and all(.argv[1:][]; .v | test("^--(pre|hostname-bin|search-zip)|^-[^-]*z") | not);
   def ok: .opaque == null and ((.via // []) | length) == 0
     and ((((.assigns // []) | length) == 0) or (.prog == null and all(.assigns[]; danger | not)))
     and (. as $c | all(.redirs[]; (outw | not) or (.w != null and (.w | lit) and .w.v == "/dev/null") or ($ment == 0 and safew and ($c | emitter))))
@@ -2650,10 +2664,13 @@ AST_JQ='def lit: .t == "lit" and (.g | not);
              (.argv | length) >= 3 and (.argv[1] | lit and .v == "-n")
              and (.argv[2] | lit and (.v | test("^([0-9]+|\\$)(,([0-9]+|\\$))?p$")))
              and all(.argv[3:][]; lit and (.v | startswith("-") | not))
+         elif .prog == "git" then gitread
+         elif .prog == "rg" then rgread
          else .prog as $p | any("grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "ls", "cut", "tr", "nl", "jq", "echo", "cd", "mkdir", "true", ":"; . == $p)
          end);
 def writes: any(.[]; any(.redirs[]; outw and ((.w != null and (.w | lit) and .w.v == "/dev/null") | not)));
 if all(.[]; ok) | not then "legacy"
+elif any(.[]; .prog == "git") and any(.[]; .prog == "mkdir") then "legacy"
 elif writes and (all(.[]; (.prog == "echo" or .prog == "printf") or (.prog == null and ((.assigns // []) | length) > 0)) | not) then "legacy"
 elif any(.[]; (.prog == "bash" or .prog == "sh") and .argv[1].v == $rel) then
     (if any(.[]; .prog == "cd") then "legacy" else "data-rel" end)
@@ -2682,7 +2699,7 @@ ast_data_only() {
     # shellcheck source=../lib/bash-ast.sh
     { [ -r "$lib" ] && . "$lib"; } 2>/dev/null || return 1
     pos=$(bash_ast_positions "$cmd" 2>/dev/null) || return 1 # swallow-ok: any failure keeps the text scan
-    verdict=$(printf '%s' "$pos" | jq -r --arg ar "$anchor/$rel" --arg rel "$rel" --argjson ment "$mentions" "$AST_JQ" 2>/dev/null) || return 1 # swallow-ok: a jq failure keeps the text scan
+    verdict=$(printf '%s' "$pos" | jq -r --arg ar "$anchor/$rel" --arg rel "$rel" --argjson ment "$mentions" --arg rgc "${RIPGREP_CONFIG_PATH:-}" "$AST_JQ" 2>/dev/null) || return 1 # swallow-ok: a jq failure keeps the text scan
     case "$verdict" in
     data) return 0 ;;
     data-rel)
@@ -2771,7 +2788,7 @@ shown=${shown:0:200}
 [ -z "$unresolved" ] \
     || deny "'$unresolved' does not resolve to this root's scripts/cr/ or scripts/handover/ writer by its text alone (a glob, a variable, or a path outside the root), so the bytes it runs cannot be checked."
 [ "$chdir" -eq 0 ] \
-    || deny "the command changes directory, so the relative path does not resolve against the cwd the conditions are checked in."
+    || deny "the command changes directory, so the relative path does not resolve against the cwd the conditions are checked in. Run the cd as a call of its own first, then the script alone in the next call."
 case " $entries " in
     *' write-verdicts.sh '*|*' impacted-suites.sh '*)
         if [[ "$cmd" =~ $FROM_FILE_TOKEN_RE ]]; then

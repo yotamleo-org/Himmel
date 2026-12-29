@@ -32,11 +32,6 @@
    "marker": "READY",
    "lastSeenAt": "a time",
    "prUrl": "https://github.com/acme/widgets/pull/1901",
-   "bus": {
-    "unacked": 0,
-    "undelivered": 0,
-    "unbound": false
-   },
    "description": "",
    "agents": [],
    "usage": {
@@ -127,11 +122,6 @@
    "marker": null,
    "lastSeenAt": null,
    "prUrl": null,
-   "bus": {
-    "unacked": 0,
-    "undelivered": 0,
-    "unbound": false
-   },
    "description": "",
    "agents": [
     {
@@ -214,11 +204,6 @@
    "marker": null,
    "lastSeenAt": null,
    "prUrl": null,
-   "bus": {
-    "unacked": 0,
-    "undelivered": 0,
-    "unbound": false
-   },
    "description": "",
    "agents": [],
    "usage": {
@@ -292,11 +277,6 @@
    "marker": "READY",
    "lastSeenAt": "a time",
    "prUrl": "https://github.com/acme/widgets/pull/1901",
-   "bus": {
-    "unacked": 0,
-    "undelivered": 0,
-    "unbound": false
-   },
    "description": "",
    "agents": [],
    "usage": {
@@ -387,11 +367,6 @@
    "marker": null,
    "lastSeenAt": null,
    "prUrl": null,
-   "bus": {
-    "unacked": 0,
-    "undelivered": 0,
-    "unbound": false
-   },
    "description": "",
    "agents": [
     {
@@ -474,11 +449,6 @@
    "marker": null,
    "lastSeenAt": null,
    "prUrl": null,
-   "bus": {
-    "unacked": 0,
-    "undelivered": 0,
-    "unbound": false
-   },
    "description": "",
    "agents": [],
    "usage": {

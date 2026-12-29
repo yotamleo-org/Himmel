@@ -9,6 +9,7 @@
 #
 # Run: bash scripts/handover/chief-kit/test-gen-judge-brief.sh
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 KP=ACME
 export UNGUARDED_LAUNCH_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -240,7 +241,7 @@ mkdir -p "$CREPO"
 ) || fail "ceilings fixture repo"
 CHEAD="$(git -C "$CREPO" rev-parse HEAD)"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tdo_a\tthe a.sh helper never handles CRLF\ta CRLF report\t\topen\t2026-11-08\t\t\n' > "$WORK/ceilings.tsv"
-cp "$(command -v bash)" "$WORK/claude"
+stand_in_program "$(command -v bash)" "$WORK/claude"
 sed -e "s/\"head\": \"$HEAD40\"/\"head\": \"$CHEAD\"/" -e 's/"qid": "j2599a"/"qid": "j2599c"/' "$WORK/spec.json" > "$WORK/cspec.json"
 cbrief() {
     local led=$1 letter=$2

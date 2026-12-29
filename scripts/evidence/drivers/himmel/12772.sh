@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The API judge reads committed code despite a dirty checkout and refuses a tracked symlink.
 # verify: fix
-# mutate: scripts/api-lane/readonly-tools.mjs:70
+# mutate: scripts/api-lane/readonly-tools.mjs::for (const link of links) if (path === link || path.startsWith(link + '/')) deny('symlink denied');
 set -uo pipefail
 # not-shown: Live requests to https://ai.google.dev/ or https://api.openai.com/, billing and signed verdicts.
 

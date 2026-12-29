@@ -275,7 +275,7 @@ printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.j
 HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null || exit 1
 sf_head=$(git -C "$REPO" rev-parse --verify HEAD) || exit 1
 sf_base=$(git -C "$REPO" rev-parse --verify refs/remotes/origin/main) || exit 1
-sf_hash=$(git -C "$REPO" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git -C "$REPO" hash-object --stdin) || exit 1
+sf_hash=$(git -C "$REPO" -c core.abbrev=10 diff --no-color --no-ext-diff "$sf_base...$sf_head" | git -C "$REPO" hash-object --stdin) || exit 1
 sf_art="$REPO/.git/cr-floor/$sf_head.json"
 mkdir -p "$REPO/.git/cr-floor" || exit 1
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -399,6 +399,7 @@ rc_reviewed="$SHA"
 rc_merge=$(rc_commit -m "Merge main" -p "$rc_reviewed" -p "$rc_main" "$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_main")")
 rs_anc="$SHA"
 rc_onto_main "$rc_main"
+export STUB_OR_BASE_SHA="$rc_main"
 SHA="$rc_merge"
 rs_carry() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"%s}\n' "$BR" "$SHA" "$1" "${2:+,\"station_id\":\"$2\"}"; }
 for pair in ":" "overlord:overlord" "overlord:"; do
@@ -414,12 +415,13 @@ rs_anc2="$rs_anc" rs_anc=2222222222222222222222222222222222222222
 rc=0; out="$(run)" || rc=$?
 contains "two carries, one reviewed: count 1 and its prefix" "$out" "1 row(s) for $SHA with status=ok; stations: overlord (via reviewed ancestor ${rs_anc2:0:8})"
 SHA="$rs_anc2"
+unset STUB_OR_BASE_SHA
 rc_onto_main "$rc_main0"
 
 rs_clear
 rs_art() {
     local base diff
-    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main); diff=$(git -C "$REPO" diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin)
+    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main); diff=$(git -C "$REPO" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin)
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s","dispatch_id":"d","model":"claude-floor","family":"claude","findings":[]}\n' "$SHA" "$base" "$diff" > "$tmp/rs-a.json"
     printf '{"id":"d","status":"completed","outcome":{"is_error":false,"session_id":"s"}}\n' > "$tmp/rs-r.json"
     HOME="$rs_home" CR_FLOOR_KEY_DIR="$1" node "$FL" sign "$tmp/rs-a.json" "$tmp/rs-r.json"

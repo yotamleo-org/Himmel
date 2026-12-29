@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: bulk-call.sh --cancel stops the real lock holder through a request directory, signals no pid from the pid file, and refuses a FIFO or symlink at the request path.
 # not-shown: the real API call (a copy of the tree runs with a stub launcher); the full bulk-call suite covers the call paths
-# mutate: scripts/api-lane/bulk-call.sh:69
+# mutate: scripts/api-lane/bulk-call.sh::mkdir "$req" 2>/dev/null || { [ -d "$req" ] && [ ! -L "$req" ]; }
 # billed-exempt: claude-api.sh is only overwritten with a stub in a scratch copy of the tree; no real call
 set -u
 repo="$PWD"
