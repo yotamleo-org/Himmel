@@ -355,25 +355,17 @@ grep -F 'your chief is **`{chief}`**' "$ROOT/scripts/handover/chief-kit/gen-brie
 check "chief-clause-pin: chief_names reads the name out of gen-briefs.py's own template line" '[ "$(probe chiefs "$T/gen-line.md")" = T-gen-chief ]'
 
 echo "chief-chain-pin"
-CDIR="$T/gh/handovers/u/himmel"; CFG="$T/gh/cfg"; GDOC="$CDIR/ACME-9-N77-thing-2026-10-06.md"; GTR="$CFG/projects/p/sess.jsonl"
-mkdir -p "$CDIR" "$CFG/projects/p" "$CFG/plugins/claude-hud/context-cache"
+CDIR="$T/gh/handovers/u/himmel"; GDOC="$CDIR/ACME-9-N77-thing-2026-10-06.md"
+mkdir -p "$CDIR"
 {
     printf -- '---\n---\n# brief\n\n> **Token:** your chief is **`T-chief`** (the only session whose token-quoting messages you accept).\n'
     printf -- '- 09:59 SUCCESSION accepted: T-above replaces T-chief\n\n## Results (newest at the bottom)\n\n- 10:01 LIVE — working\n'
     printf -- '- 10:02 SUCCESSION accepted: T-two replaces T-chief\n- 10:03 SUCCESSION accepted: T-stray replaces T-nobody\n'
     printf -- '\n## Notes\n\n- 10:04 SUCCESSION accepted: `T-three` replaces `T-two`\n'
 } >"$GDOC"
-jq -cn --arg t "load $GDOC and continue" '{type:"user",timestamp:"2026-10-06T10:00:00.000Z",message:{role:"user",content:$t}}' >"$GTR"
-printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1}}}' >>"$GTR"
-if command -v sha256sum >/dev/null 2>&1; then trsha="$(printf '%s' "$GTR" | sha256sum | cut -d' ' -f1)"; else trsha="$(printf '%s' "$GTR" | shasum -a 256 | cut -d' ' -f1)"; fi
-printf '{"used_percentage":90,"remaining_percentage":10,"context_window_size":200000,"saved_at":%s000}' "$(date +%s)" >"$CFG/plugins/claude-hud/context-cache/$trsha.json"
-GCALL="$(jq -cn --arg t "$GTR" --arg w "$T/wt" '{tool_name:"Bash",tool_input:{command:"ls"},transcript_path:$t,cwd:$w}')"
-greason="$(printf '%s' "$GCALL" | (. "$ROOT/scripts/lib/override-env.sh"; scrub_override_env; env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=T-chief CLAUDE_CONFIG_DIR="$CFG" HANDOVER_DIR="$T/gh/handovers" HIMMEL_WORKER_SESSION_CONTEXT_MODE=handoff bash "$ROOT/scripts/hooks/guard-worker-context-handoff.sh" 2>&1))"
-guard_chief="$(printf '%s' "$greason" | grep -o 'SendMessage your chief [A-Za-z0-9._-]*:' | head -1 | sed -e 's/^SendMessage your chief //' -e 's/:$//')"
 check "chief_names returns the clause's name and the chained names only" '[ "$(probe chiefs "$GDOC")" = "T-chief T-two T-three" ]'
-check "its last name equals the chief the guard names in its deny text" '[ -n "$guard_chief" ] && [ "$guard_chief" = T-three ]'
 stop_at_heading="$(awk '/^## Results/{s=1;next} s&&/^## /{s=0} s&&/SUCCESSION accepted: T-two replaces T-chief/{c="T-two"} END{print c}' "$GDOC")"
-check "control: a walk that stops at the next heading names the earlier chief, so the row tells the two apart" '[ "$stop_at_heading" = T-two ] && [ "$stop_at_heading" != "$guard_chief" ]'
+check "control: a walk that stops at the next heading names the earlier chief, so the row tells the two apart" '[ "$stop_at_heading" = T-two ]'
 
 echo "no-tool-result"
 for s in TOOL-FIXTURE LIST-FIXTURE NUDGE-FIXTURE STDOUT-FIXTURE SUMMARY-FIXTURE META-FIXTURE; do

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
@@ -72,9 +73,7 @@ export function backup(R) {
   const tmp = path.join(dir, `.himmel-state-${stamp}.db.tmp`);
   if (fs.existsSync(final)) return { file: final, pruned: 0 };
   fs.rmSync(tmp, { force: true });
-  const db = D.openReader(R.dbPath, { queryOnly: false });
-  try { db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`); } finally { db.close(); }
-  fs.chmodSync(tmp, 0o600);
+  vacuumCopy(R, tmp);
   const chk = D.openReader(tmp);
   try {
     const r = chk.prepare('PRAGMA quick_check').get();
@@ -84,6 +83,12 @@ export function backup(R) {
   const old = fs.readdirSync(dir).filter((f) => BACKUP_RE.test(f)).sort().reverse().slice(KEEP_BACKUPS);
   for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
   return { file: final, pruned: old.length };
+}
+
+function vacuumCopy(R, tmp) {
+  const db = D.openReader(R.dbPath, { queryOnly: false });
+  try { db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`); } finally { db.close(); }
+  fs.chmodSync(tmp, 0o600);
 }
 
 export function leakCheck(R, rows) {
@@ -186,13 +191,112 @@ function readLedger(dir) {
 
 const tablesOf = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
 const META_KEYS = [...D.META_EVENT_KEYS, 'schema_version', 'writer_min_version'];
-const dumpTable = (db, t) => (t === 'meta'
+const dumpTable = (db, t, allMeta = false) => (t === 'meta' && !allMeta
   ? db.prepare(`SELECT key, value FROM meta WHERE key IN (${META_KEYS.map(() => '?').join(',')})`).all(...META_KEYS)
   : db.prepare(`SELECT * FROM "${t}"`).all()).map((r) => JSON.stringify(r)).sort();
 
 function compare(a, b) {
   const only = (x, y) => { const m = new Map(); for (const s of y) m.set(s, (m.get(s) ?? 0) + 1); return x.filter((s) => { const n = m.get(s) ?? 0; if (n) m.set(s, n - 1); return !n; }); };
   return { live: only(a, b), rebuilt: only(b, a) };
+}
+
+function recoveryHistory(R, dir) {
+  const rows = readLedger(ledgerDir(R, dir, { write: false }));
+  const migrations = rows.filter(r => r.kind === 'state.migrate');
+  const expected = ['001-v1.sql', '002-rows.sql'];
+  if (migrations.length !== expected.length || migrations[0].id !== 1 || migrations.some((r, i) => {
+    const b = JSON.parse(r.body);
+    return b.file !== expected[i] || b.from !== i || b.to !== i + 1;
+  })) throw fail('migration-history', 'expected the migration history through 002-rows.sql');
+  return { rows, boundary: migrations[1].id, head: rows.at(-1) };
+}
+
+function checkCopy(db, rows, version) {
+  if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
+    throw fail('bad-copy', 'backup fails SQLite integrity checks');
+  }
+  if (!D.verifyChain(db).ok) throw fail('bad-copy', 'backup event chain is broken');
+  const reference = new DatabaseSync(':memory:');
+  try {
+    D.replayRows(reference, { version, writerMin: D.writerMinFor(version), rows });
+    const schema = d => d.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all();
+    if (JSON.stringify(schema(db)) !== JSON.stringify(schema(reference))) throw fail('bad-copy', 'unexpected backup schema');
+    for (const t of tablesOf(reference)) {
+      if (D.CACHE_TABLES.includes(t)) continue;
+      const diff = compare(dumpTable(db, t, true), dumpTable(reference, t, true));
+      if (diff.live.length || diff.rebuilt.length) throw fail('bad-copy', `backup differs from event replay in ${t}`);
+    }
+  } finally { reference.close(); }
+}
+
+function syncPath(file) {
+  const fd = fs.openSync(file, 'r');
+  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+
+export function verifiedBackup(R, dir) {
+  return withExportLock(R, () => {
+    const { rows, head } = recoveryHistory(R, dir);
+    const dest = backupDir(R);
+    const created = fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+    D.checkSourceDir(dest, R.override ? process.env.HOME : R.home);
+    const stage = fs.mkdtempSync(path.join(dest, '.verify-'));
+    const tmp = path.join(stage, 'copy.db');
+    try {
+      vacuumCopy(R, tmp);
+      const db = D.openReader(tmp);
+      try {
+        if (db.prepare('SELECT hash FROM events ORDER BY id DESC LIMIT 1').get()?.hash !== head.hash) {
+          throw fail('head-mismatch', 'backup and export heads differ; stop writers and export again');
+        }
+        checkCopy(db, rows, 2);
+      } finally { db.close(); }
+      const file = path.join(dest, `verified-002-${head.id}-${path.basename(stage).slice(-6)}.db`);
+      fs.linkSync(tmp, file);
+      fs.unlinkSync(tmp);
+      syncPath(file);
+      syncPath(dest);
+      if (created) {
+        for (let d = dest; d !== path.dirname(created); d = path.dirname(d)) syncPath(path.dirname(d));
+      }
+      return { file, id: head.id, hash: head.hash };
+    } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+  });
+}
+
+const hasJournal = file => ['-wal', '-shm', '-journal'].some(s => fs.lstatSync(file + s, { throwIfNoEntry: false }));
+
+export function restore(R, file, dir, hash) {
+  if (D.lockIngest(R.root) !== 'ok') throw fail('busy', 'stop the feed before restoring');
+  return withExportLock(R, () => {
+    const { rows, boundary, head } = recoveryHistory(R, dir);
+    if (head.hash !== hash) throw fail('head-mismatch', 'export does not reach the saved head exactly');
+    const dest = D.checkSourceDir(backupDir(R), R.override ? process.env.HOME : R.home);
+    const st = file === path.join(dest, path.basename(file)) && fs.lstatSync(file);
+    if (!st || !st.isFile() || st.nlink !== 1 || st.uid !== D.hooks.uid() || (st.mode & 0o777) !== 0o600 || hasJournal(file)) {
+      throw fail('containment', 'restore needs a private, standalone file in the backup directory', 2);
+    }
+    const stage = fs.mkdtempSync(path.join(R.root, '.restore-'));
+    const tmp = path.join(stage, 'copy.db');
+    try {
+      fs.copyFileSync(file, tmp, fs.constants.COPYFILE_EXCL);
+      const db = D.openWriter(tmp);
+      let applied;
+      try {
+        const n = db.prepare('SELECT max(id) AS id FROM events').get().id;
+        if (!n || n > head.id) throw fail('bad-copy', 'backup is empty or ahead of the saved head');
+        checkCopy(db, rows.slice(0, n), n < boundary ? 1 : 2);
+        applied = D.replayAfterBackup(db, rows.slice(n));
+        checkCopy(db, rows, 2);
+        if (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy) throw fail('busy', 'restore checkpoint failed');
+      } finally { db.close(); }
+      if (fs.existsSync(R.dbPath) || hasJournal(R.dbPath)) {
+        throw fail('occupied', 'database or journal already exists; preserve the failed set first');
+      }
+      fs.linkSync(tmp, R.dbPath);
+      return { applied, id: head.id, hash: head.hash };
+    } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+  });
 }
 
 export function rebuild(R, dir) {

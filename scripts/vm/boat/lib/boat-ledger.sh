@@ -255,7 +255,7 @@ boat_grant() {
         [ -n "$end" ] && [ "$end" -le "$at" ] || end="$at"
     done
     reason="$(jq -rn --arg kind "$kind" --argjson l "$limits" --argjson c "$caps" --argjson wallet "$wallet" --argjson open "$open" \
-        --argjson end "$end" --argjson now "$BOAT_NOW" --argjson longest "$longest" --arg extra "$extra" "$BOAT_WALLET_JQ"'
+        --argjson end "$end" --argjson now "$BOAT_NOW" --argjson longest "$longest" --arg extra "$extra" --arg only "${INCLUDED_ONLY:-0}" "$BOAT_WALLET_JQ"'
         ($open | length) as $granted
         | ([["wallet", "balanceDollars"], ["activeSandboxes"], ["maxActiveSandboxes"], ["planIncluded", "vmHoursRemaining"],
             (("minute", "hour", "day") as $k | ["starts", $k, "limit"], ["starts", $k, "used"])]
@@ -276,7 +276,8 @@ boat_grant() {
                         | start_limit($l; $k; if $extra == "wallet" then $wallet else null end) as $limit
                         | if ($limit | type) != "number" then "missing-counter"
                           elif $w.used + $granted + 1 <= ($limit * ($c[$k + "_share"] // $c.share) | floor) then empty else "remote-window-" + $k end) end),
-                  (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end))
+                  (if $l.planIncluded.vmHoursRemaining >= $machines * 3 + 3 then empty else "included-hours" end)),
+            (if $only == "1" and $kind != "extend" and $l.nextStartDollars != 0 then "included-starts-used" else empty end)
           ] end | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     case "$reason" in "lacks "*) echo "Boat's limits lack ${reason#lacks }" >&2; reason=missing-counter ;; esac
     [ -z "$reason" ] || { echo "$reason"; return 4; }

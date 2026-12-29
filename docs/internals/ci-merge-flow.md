@@ -10,15 +10,14 @@ elsewhere: the suite runner in [testing.md](testing.md), the merge gate exits in
 
 A PR runs `ci.yml` as a `pull_request` event, which can check out a merge ref rather than
 the PR head (the `plugin-version-bump` job pins the head sha explicitly for that reason),
-and some jobs run only for pull requests. Main runs `ci.yml` on a schedule, a sweep cron
-roughly every 7 h plus a nightly, with a different job set, and `workflow_dispatch` for a
-run on a selected ref; the completed run's `headSha` names the exact commit it covered.
-There is no `push` trigger: per-merge runs on main
-cost about 2,300 runner hours on the green ones alone and competed with PR runs for the
-account's runner slots. The price is that a break on main surfaces up to a nominal 7 h
-later (GitHub fires schedules late on this repo, so the real gap can reach about 11 to
-12 h) and spans every merge since the previous run; the sweep prints that range and the
-main-red issue names it.
+and some jobs run only for pull requests. Main runs `ci.yml` after a merge, on a sweep
+cron roughly every 7 h plus a nightly, with a different job set, and on
+`workflow_dispatch` for a run on a selected ref; the completed run's `headSha` names the
+exact commit it covered. At most one push run (first attempt) goes at a time and only the newest merge
+waits behind it, so a break on main surfaces within about two run lengths and can span
+several merges; the run prints that range and the main-red issue names it. A merge that
+was superseded while waiting has no run of its own. A red push run does not block a
+merge: like any red main it prints `MAIN-RED advisory:`, and other green PRs keep merging.
 
 Because main is verified separately, a PR does **not** have to contain the current tip of
 main before it merges. Strict ("require branches to be up to date") is **off** on both the
@@ -59,7 +58,7 @@ not a block. A green merge onto a red main still means fix main first: the chief
 it below.
 After an advisory merge, or a merge on the declared-fix or fix-GO path, the script dispatches one `ci.yml` run on
 main (`gh workflow run ci.yml --ref main`) and prints `MAIN-RECHECK dispatched run=<id>`,
-because there is no push trigger to re-check main at the fix; a failed dispatch is a WARN
+because the push run for that merge may wait behind a busy one; a failed dispatch is a WARN
 and never fails the merge. An ordinary merge onto a green main, and a cap-only pass, dispatch nothing.
 
 First classify the red, then act:
@@ -213,6 +212,11 @@ Report them side by side, never merged into one word:
 ```text
 main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 ```
+
+A push, scheduled or hand-started `ci.yml` run on main that fails or times out at its first
+attempt repeats its failed jobs once by itself (the job `rerun-once` in
+`main-sweep-red.yml`), and main counts as red until that second attempt, or a newer run on
+main, has ended green.
 
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.

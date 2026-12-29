@@ -2,7 +2,7 @@
 import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, jiraLink, list, liveSteps, make, many, pageHead, pctDone, prLink, progress, sourceLine, span, stageOf, stepLabel, unfloat, versionName, versionPick } from "./status.js";
 import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
 import { ticketPage, ticketTop } from "./status-ticket.js";
-import { VIEW_EVENT, fleetHealth, needsLine, needsPage, viewSettings } from "./status-notes.js";
+import { VIEW_EVENT, fleetHealth, loadNeeds, needsLine, needsPage, viewSettings } from "./status-notes.js";
 import { live } from "./status-live.js";
 import { nowView, writtenLine } from "./status-now.js";
 import { droppedBlock } from "./status-dropped.js";
@@ -11,6 +11,7 @@ import { workflow } from "./status-workflow.js";
 
 const VIEWS = { now: nowView, breakdown, live, waves, workflow };
 const TICK_MS = 10_000, AGAIN_MS = 2_000;
+const today = () => Math.floor(Date.now() / 86_400_000);
 const KEPT = ["v", "view", "t", "sub", "by", "health", "all", "ds", "dq", "dw", "da", ...Object.keys(CLEAR)];
 const LEVEL = ["v", "view", "by", "promise", "group"];
 
@@ -72,7 +73,7 @@ function recall(host, was, moved) {
 export function statusPage(page) {
   let ui = { ...CLEAR, v: "", view: "", t: "", sub: "", by: "promise", health: "", all: "" };
   let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
-  let running = null, reads = 0, left = null, again = null;
+  let running = null, reads = 0, left = null, again = null, drawnOn = null;
   const asked = { chain: false, notes: false, more: new Set() };
 
   const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
@@ -144,9 +145,14 @@ export function statusPage(page) {
     return still ? [make("span", "", `${fmt(still)} of ${fmt(rows.length)} ${word} not started`)] : [];
   }
   function orderBox({ title, rows, unread }) {
-    const box = make("section", "w21-order"), list = make("ol");
-    box.append(make("h2", "", title));
-    if (unread) box.append(make("p", "", "The record of this order could not be read."));
+    const box = make("section", "w21-order");
+    const groups = rows.some((r) => r.place) ? [["In front", "front"], ["Behind", "behind"], ["Parked", "parked"]].map(([head, place]) => [head, rows.filter((r) => r.place === place)]) : [[title, rows]];
+    if (unread) box.append(make("h2", "", title), make("p", "", "The record of this order could not be read."));
+    for (const [head, group] of groups.filter(([, g]) => g.length)) box.append(make("h2", "", head), orderList(group));
+    return box;
+  }
+  function orderList(rows) {
+    const list = make("ol");
     for (const row of rows) {
       const keys = make("small");
       for (const key of row.keys) {
@@ -155,7 +161,7 @@ export function statusPage(page) {
         keys.append(a);
       }
       const item = make("li"), name = make("div");
-      name.append(make("b", "", row.title), keys);
+      name.append(make("b", "", row.title), ...(row.note ? [make("p", "", row.note)] : []), keys);
       item.append(name);
       if (row.state) {
         const state = make("span", "", row.state);
@@ -164,8 +170,7 @@ export function statusPage(page) {
       }
       list.append(item);
     }
-    box.append(list);
-    return box;
+    return list;
   }
   function content(m) {
     const seen = { ...ui, hasNow: !!m.work, epics: indexOf(m).epics, prefs: viewSettings(storage()) }, crumbs = crumbsOf(m), ages = sourceLine(m, at, Date.now(), failed);
@@ -213,6 +218,7 @@ export function statusPage(page) {
   function draw(moved = false) {
     if (!host) return;
     const was = remember(host);
+    drawnOn = today();
     unfloat();
     host.dataset.view = has(ui.t) ? "ticket" : ui.view;
     host.dataset.ready = String(!!shownModel);
@@ -224,7 +230,7 @@ export function statusPage(page) {
   }
   function redrawAges() {
     if (shownModel?.work && ui.view === "now" && !has(ui.t)) return draw();
-    if (shownModel && ui.view === "needs" && !has(ui.t)) return host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now()));
+    if (shownModel && ui.view === "needs" && !has(ui.t)) return drawnOn === today() ? host?.querySelector(".w21-written")?.replaceWith(writtenLine(shownModel.work, "needs", Date.now())) : draw();
     host?.querySelector(".w21-pr-age")?.replaceWith(prAge(shownModel));
     const old = host?.querySelector(".w21-src");
     if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
@@ -308,7 +314,10 @@ export function statusPage(page) {
     if (gen !== reads) return;
     if (r?.status === 400 && !known) {
       unknown = `There is no version ${v}. `;
-      return draw();
+      draw();
+      const needs = await loadNeeds(page.token);
+      if (gen === reads) page.onNeeds?.(needs);
+      return;
     }
     const was = failed;
     if (!r || (!r.ok && r.status !== 304)) {

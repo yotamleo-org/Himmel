@@ -114,7 +114,7 @@ scripts/hooks/block-write-into-main-checkout.sh	pending	-	-
 scripts/hooks/cadence-approve-engines.sh	pending	-	-
 scripts/hooks/cadence-deny-background.sh	pending	-	-
 scripts/hooks/cadence-deny-powershell.sh	pending	-	-
-scripts/hooks/check-cr-before-push.sh	pending	-	-
+scripts/hooks/check-cr-before-push.sh	static:needs-live-state	-	-
 scripts/hooks/check-cr-marker-on-pr-create.sh	pending	-	-
 scripts/hooks/check-hook-file-parse.sh	pending	-	-
 scripts/hooks/check-oxlint-hardening.sh	pending	-	-
@@ -133,7 +133,7 @@ scripts/hooks/guard-chief-foreground.sh	pending	-	-
 scripts/hooks/guard-chief-kill.sh	pending	-	-
 scripts/hooks/guard-decision-number.sh	pending	-	-
 scripts/hooks/guard-identical-denied-retry.sh	pending	-	-
-scripts/hooks/guard-implementor-dispatch.sh	pending	-	-
+scripts/hooks/guard-implementor-dispatch.sh	spy-only:pre-agent:allow-path-only	-	-
 scripts/hooks/guard-judge-write-scope.sh	pending	-	-
 scripts/hooks/guard-judge-writes.sh	pending	-	-
 scripts/hooks/guard-memory-capture.sh	pending	-	-
@@ -141,20 +141,20 @@ scripts/hooks/guard-merge-compound.sh	pending	-	-
 scripts/hooks/guard-outside-issue-create.sh	pending	-	-
 scripts/hooks/guard-pr-check-literal.sh	pending	-	-
 scripts/hooks/guard-readiness-tools.sh	pending	-	-
-scripts/hooks/guard-relay-writes.sh	pending	-	-
-scripts/hooks/guard-retask-channel.sh	pending	-	-
+scripts/hooks/guard-relay-writes.sh	static:needs-live-state	-	-
+scripts/hooks/guard-retask-channel.sh	static:nondeterministic	-	-
 scripts/hooks/guard-rm-writes.sh	pending	-	-
 scripts/hooks/guard-subagent-model.sh	pending	-	-
-scripts/hooks/guard-t3-route.sh	pending	-	-
-scripts/hooks/guard-t3-thread-tools.sh	pending	-	-
-scripts/hooks/guard-worker-cache-ttl.sh	pending	-	-
+scripts/hooks/guard-t3-route.sh	spy-only:pre-agent:allow-path-only	-	-
+scripts/hooks/guard-t3-thread-tools.sh	session-start	-	-
+scripts/hooks/guard-worker-cache-ttl.sh	static:needs-live-state	-	-
 scripts/hooks/guard-worker-context-handoff.sh	pending	-	-
 scripts/hooks/guard-worker-milestone-message.sh	pending	-	-
-scripts/hooks/guard-worker-wakeup.sh	pending	-	-
-scripts/hooks/inject-initiative.sh	pending	-	-
+scripts/hooks/guard-worker-wakeup.sh	static:needs-live-state	-	-
+scripts/hooks/inject-initiative.sh	static:needs-live-state	-	-
 scripts/hooks/inject-search-tools-note.sh	post-bash-shape	shape	-
 scripts/hooks/inject-where-are-we.sh	pending	-	-
-scripts/hooks/jira-nudge-on-end.sh	pending	-	-
+scripts/hooks/jira-nudge-on-end.sh	static:needs-live-state	-	-
 scripts/hooks/lib-cmdpos-clean.sh	pending	-	-
 scripts/hooks/lib-test-block-destructive.sh	pending	-	-
 scripts/hooks/lib-test-write-fence-matrix.sh	pending	-	-
@@ -162,33 +162,33 @@ scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
 scripts/hooks/lib/t3-tool-call.sh	pending	-	-
-scripts/hooks/log-classifier-denial.sh	pending	-	-
-scripts/hooks/mcp-policy.sh	pending	-	-
+scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
+scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-
 scripts/hooks/memory-bash-line-check.sh	pending	-	-
-scripts/hooks/notify-chief-on-prompt.sh	pending	-	-
-scripts/hooks/orchestrator-inline-guard.sh	pending	-	-
+scripts/hooks/notify-chief-on-prompt.sh	static:needs-live-state	-	-
+scripts/hooks/orchestrator-inline-guard.sh	static:needs-live-state	-	-
 scripts/hooks/peer-taint-gate.sh	pending	-	-
 scripts/hooks/peer-taint-mark.sh	pending	-	-
 scripts/hooks/peer-taint-resume.sh	pending	-	-
-scripts/hooks/permission-allow-gate-shapes.sh	pending	-	-
+scripts/hooks/permission-allow-gate-shapes.sh	spy-only:permission-request:allow-path-only	-	-
 scripts/hooks/phi-read-mark.sh	pending	-	-
-scripts/hooks/read-clamp-failure.sh	pending	-	-
-scripts/hooks/read-clamp.sh	pending	-	-
+scripts/hooks/read-clamp-failure.sh	static:needs-live-state	-	-
+scripts/hooks/read-clamp.sh	static:needs-live-state	-	-
 scripts/hooks/readiness-session.sh	pending	-	-
 scripts/hooks/record-hook-integrity.sh	pending	-	-
 scripts/hooks/record-primary-baseline.sh	pending	-	-
 scripts/hooks/record-read-clamp.sh	pending	-	-
-scripts/hooks/record-subagent-state.sh	pending	-	-
-scripts/hooks/refresh-statusline-caches-periodic.sh	pending	-	-
-scripts/hooks/require-quiet-run.sh	pending	-	-
+scripts/hooks/record-subagent-state.sh	spy-only:subagent-start:allow-path-only	-	-
+scripts/hooks/refresh-statusline-caches-periodic.sh	spy-only:post-bash:allow-path-only	-	-
+scripts/hooks/require-quiet-run.sh	spy-only:pre-bash:allow-path-only	-	-
 scripts/hooks/rtk-hook-guard.sh	pending	-	-
-scripts/hooks/stop-chief-ask-mirror.sh	pending	-	-
+scripts/hooks/stop-chief-ask-mirror.sh	spy-only:stop:allow-path-only	-	-
 scripts/hooks/stop-chief-telegram-reply.sh	pending	-	-
 scripts/hooks/t3-maintainer-lib.sh	pending	-	-
-scripts/hooks/telegram-notification.sh	pending	-	-
-scripts/hooks/telegram-session-end.sh	pending	-	-
-scripts/hooks/trigger-cr-on-pr-create.sh	pending	-	-
-scripts/hooks/trigger-cr-on-push.sh	pending	-	-
+scripts/hooks/telegram-notification.sh	static:needs-live-state	-	-
+scripts/hooks/telegram-session-end.sh	static:needs-live-state	-	-
+scripts/hooks/trigger-cr-on-pr-create.sh	spy-only:post-bash-create:allow-path-only	-	-
+scripts/hooks/trigger-cr-on-push.sh	static:needs-live-state	-	-
 scripts/lib/afk-sudo-request	pending	-	-
 scripts/lib/attest-trailers.sh	pending	-	-
 scripts/lib/bash-ast.sh	pre-bash-stash	-	call:bash_ast_positions
@@ -206,9 +206,6 @@ scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/pr-poll-own-comment.sh	pending	-	-
-scripts/lib/provenance-identity.sh	pending	-	-
-scripts/lib/provenance.sh	pending	-	-
-scripts/lib/qmd-bin.sh	pending	-	-
 scripts/lib/release-check.sh	pending	-	-
 scripts/lib/review-merge-gate.sh	pending	-	-
 scripts/lib/session-name.sh	pending	-	-
@@ -217,9 +214,11 @@ scripts/lib/update-channel.sh	pending	-	-
 scripts/lib/usage-cache-identity.sh	pending	-	-
 scripts/lib/usage-lift.sh	pending	-	-
 scripts/lib/vault-resolve.sh	pending	-	-
+scripts/lib/vm-places.sh	pending	-	-
 scripts/lib/wire-pretooluse-hooks.sh	pending	-	-
 scripts/lib/workflow-guards.sh	static:needs-live-state	-	-
 scripts/vm/boat/boat-pool.sh	pending	-	-
+scripts/vm/google/google-pool.sh	pending	-	-
 scripts/vm/try-install.sh	pre-bash	pool	-
 scripts/where-are-we/statusline-rollup.sh	pending	-	-
 SITES_END
@@ -242,6 +241,8 @@ scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-prepublish.sh:222
 scripts/cr/impacted-suites.sh	run	scripts/cr/pr-check-offbox.sh:444
 scripts/vm/boat/boat-pool.sh	run	scripts/cr/pr-check-offbox.sh:573
 scripts/vm/try-install.sh	run	scripts/cr/pr-check-prepublish.sh:814
+scripts/lib/vm-places.sh	run	scripts/vm/boat/boat-pool.sh:144
+scripts/vm/google/google-pool.sh	run	scripts/vm/boat/boat-pool.sh:1029
 scripts/cr/review-round.sh	run	scripts/lib/review-merge-gate.sh:289
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:23
 scripts/handover/chief-kit/close-wrapped-worker.sh	text	scripts/hooks/guard-chief-kill.sh:24
@@ -261,6 +262,7 @@ scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-c
 scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
 scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
@@ -277,6 +279,7 @@ pre-webfetch	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/wor
 pre-agent	{"hook_event_name":"PreToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Agent","tool_input":{"description":"d","prompt":"p","subagent_type":"general-purpose"}}
 post-bash	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"","stderr":"","interrupted":false}}
 post-bash-shape	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","transcript_path":"shape.jsonl","tool_name":"Bash","tool_input":{"command":"ls"}}
+post-bash-create	{"hook_event_name":"PostToolUse","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"gh pr create"},"tool_response":{"stdout":"","stderr":"","interrupted":false}}
 post-failure	{"hook_event_name":"PostToolUseFailure","session_id":"s-hookjq","cwd":"/work","tool_name":"Bash","tool_input":{"command":"false"},"error":"Exit code 1"}
 session-start	{"hook_event_name":"SessionStart","session_id":"s-hookjq","cwd":"/work","source":"startup"}
 session-end	{"hook_event_name":"SessionEnd","session_id":"s-hookjq","cwd":"/work","reason":"other"}

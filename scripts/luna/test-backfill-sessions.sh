@@ -2665,6 +2665,67 @@ assert_contains "retired: claude,hermes still captures Claude" "backfill[claude]
 assert_not_contains "retired: claude,hermes prints nothing about hermes" "hermes" "$out51"
 
 echo ""
+echo "Case 52: reheal/recrystallize walk the project folders once"
+
+SB="$TMP_ROOT/case52"
+VAULT52="$SB/vault"; P52="$SB/projects"
+mkdir -p "$VAULT52/sessions" "$P52" "$SB/home"
+for i in $(seq 1 50); do mkdir -p "$P52/proj-$i"; done
+: > "$SB/sids"
+for i in $(seq 1 200); do
+    sid="walk-$i"
+    printf '%s\n' "$sid" >> "$SB/sids"
+    printf -- '---\nsession_id: %s\n---\n' "$sid" > "$VAULT52/sessions/$i.md"
+    cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/proj-$((i % 50 + 1))/$sid.jsonl"
+done
+mkdir -p "$P52/a" "$P52/a-b"
+for d in proj-1 proj-10 proj-2; do cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/$d/walk-twice.jsonl"; done
+for d in a a-b; do cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/$d/walk-prefix.jsonl"; done
+cp "$TRANSCRIPT_FIXTURES/normal.jsonl" "$P52/proj-3/.walk-hidden.jsonl"
+printf '%s\n' walk-twice walk-prefix .walk-hidden walk-absent >> "$SB/sids"
+
+{
+    # shellcheck disable=SC2016  # the probe script expands these, not this suite
+    printf '%s\n' 'PROJECTS_DIR="$1"; TRANSCRIPT_INDEX="$2"; CNT_INDEX_MISS=0; CNT_FOLDER_WALKS=0'
+    awk '/^(_build_transcript_index|_find_transcript)\(\)/{f=1} f{print} f&&/^}/{f=0}' "$BACKFILL"
+    cat <<'PROBE'
+old_glob() {
+    local d
+    for d in "$PROJECTS_DIR"/*/; do
+        [ -f "${d}$1.jsonl" ] && { printf '%s' "${d}$1.jsonl"; return 0; }
+    done
+    return 1
+}
+_build_transcript_index
+diffs=0
+while IFS= read -r sid; do
+    TRANSCRIPT_PATH=""
+    _find_transcript "$sid"
+    [ "$TRANSCRIPT_PATH" = "$(old_glob "$sid")" ] || diffs=$((diffs + 1))
+done
+printf 'diffs=%d misses=%d\n' "$diffs" "$CNT_INDEX_MISS"
+PROBE
+} > "$SB/probe.sh"
+probe52="$("$BASH" "$SB/probe.sh" "$P52" "$SB/index" < "$SB/sids" 2>&1)"
+assert_contains "index: every lookup matches the old glob, only hidden+absent miss" "diffs=0 misses=2" "$probe52"
+
+run52() {
+    HOME="$SB/home" CRYSTALLIZE_CLAUDE_BIN="$CLAUDE_STUB" STUB_MODE=success \
+        CRYSTALLIZE_PID_DIR="$SB/pids" bash "$BACKFILL" --recrystallize --dry-run \
+        --projects-dir "$P52" --luna-vault-path "$VAULT52" \
+        --state-file "$SB/state.json" --vault-registry /dev/null 2>&1
+}
+out52="$(run52)"
+assert_contains "walk: 200 notes counted" "recrystallize: crystallized=200 skipped=0" "$out52"
+assert_contains "walk: one folder walk, no miss" "recrystallize: folder-walks=1 index-miss=0" "$out52"
+assert_contains "walk: progress line before the first note" "recrystallize: scanned 0/200" "$out52"
+
+printf -- '---\nsession_id: walk-absent\n---\n' > "$VAULT52/sessions/absent.md"
+out52b="$(run52)"
+assert_contains "miss: counted, with its one fallback walk" "recrystallize: folder-walks=2 index-miss=1" "$out52b"
+assert_contains "miss: the note is still skipped" "recrystallize: crystallized=200 skipped=1" "$out52b"
+
+echo ""
 echo "===================================="
 printf 'test summary: %d passed, %d failed\n' "$PASS" "$FAIL"
 echo "===================================="

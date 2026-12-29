@@ -34,7 +34,7 @@ PR_5941_MERGE = "2026-11-25T05:25:55Z"
 STATION_UTC_PLUS_1 = timezone(timedelta(hours=1))
 HEAVY = {"leak-classes", "git-env-scrub", "lanes-and-trust-suites", "hook-lib-suites",
          "observability-and-himmelctl-suites", "bun-suites",
-         "node-suites", "security-scan", "shell-unit-shard", "shell-unit"}
+         "node-suites", "other-js-suites", "security-scan", "shell-unit-shard", "shell-unit"}
 GATE_JOB = "heavy-gate"
 HOLD_CAPS = (6, 12, 20, 60)
 TRANSIENT_GH = re.compile(r"HTTP 5\d\d|stream error|unexpected EOF|connection reset|INTERNAL_ERROR|GOAWAY")
