@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Codex defaults to a 90 percent ceiling, six-hour freshness and warning on unknown. Neither Antigravity pool allows unknown.
 # verify: feature
-# mutate: controlplane/internal/quota/defaults.json:3
+# mutate: controlplane/internal/quota/defaults.json::"codex": {"ceiling":90, "age":21600, "use":true},
 set -uo pipefail
 # not-shown: Admission, reservation ownership and recovery, which only the Go suite under https://go.dev/doc/articles/race_detector exercises.
 
