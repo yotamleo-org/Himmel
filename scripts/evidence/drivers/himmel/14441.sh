@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to a brief template selects all three brief generator test parts, which the main tree job runs
+# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to a brief template selects all three brief generator test parts, which the main tree job runs, each with its own rows
 # verify: feature
-# mutate: .github/workflows/main-tree-checks.yml::scripts/handover/chief-kit/test-gen-briefs-c.sh
+# mutate: scripts/handover/chief-kit/test-gen-briefs-c.sh::export GB_PART=c
 # not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, the test parts themselves, and macOS
 set -u
 
@@ -55,6 +55,17 @@ for part in test-gen-briefs.sh test-gen-briefs-b.sh test-gen-briefs-c.sh; do
     [ -f "$suite" ] || fail "$part is not there"
     grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
     awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the main tree job does not run $part"
-    echo "selected and run: $part"
+    echo "ok: $part" | sed 's/test-gen-briefs/gb/'
+done
+
+echo "4. each new part asks the main file for its own rows"
+mkdir -p "$w/p" || fail "no part folder"
+printf '%s\n' "echo \"part \$GB_PART\"" > "$w/p/test-gen-briefs.sh" || fail "cannot write the stand-in"
+unset GB_PART
+for p in b c; do
+    cp "scripts/handover/chief-kit/test-gen-briefs-$p.sh" "$w/p/" || fail "part $p is not there"
+    got="$(bash "$w/p/test-gen-briefs-$p.sh" 2>&1)"
+    [ "$got" = "part $p" ] || fail "part $p does not ask for its own rows"
+    echo "own rows: $p"
 done
 echo "EVIDENCE-CLAIM holds"
