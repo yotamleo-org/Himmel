@@ -346,13 +346,14 @@ for tool in git jq sha256sum; do
     check "a hanging $tool: the log says the pin check ran out of time" "$(grep -c ' cause=pin-time ' "$LOG" 2>/dev/null)" "1"
     check "a hanging $tool: no process is left" "$(left_over)" "0"
 done
-mkdir -p "$tmp/hang-wc"; printf '#!/bin/sh\nsleep 277.%s\n' "$MARK" > "$tmp/hang-wc/wc"; chmod 755 "$tmp/hang-wc/wc"
+mkdir -p "$tmp/hang-stat"; printf '#!/bin/sh\nsleep 277.%s\n' "$MARK" > "$tmp/hang-stat/stat"; chmod 755 "$tmp/hang-stat/stat"
 install_fake
 started=$SECONDS
-out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-wc:$PATH" bash -p "$WRAP" PostToolUse shell-chain 180 'echo today' 2>/dev/null)
+out=$(printf '%s' "$PAYLOAD" | PATH="$tmp/hang-stat:$PATH" bash -p "$WRAP" PostToolUse shell-chain 180 'echo today' 2>/dev/null)
 check "a hanging step after a call: today's command starts by second ten" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $out" "yes today"
 check "a hanging step after a call: no process is left" "$(left_over)" "0"
 
+rm -f "$HOME/.himmel/phase/.tick"; mkdir -p "$HOME/.himmel/phase/.tick"
 mkdir -p "$tmp/at-limit"
 real_sleep=$(command -v sleep) real_cmp=$(command -v cmp)
 cat > "$tmp/at-limit/sleep" <<SHIM
@@ -378,6 +379,7 @@ for mode in allow:0 refuse:2; do
     check "answered, the report checked just past the limit, ${mode%:*}: the answer counts" "$rc $([ -e "$LOG" ] && echo logged || echo quiet)" "${mode#*:} quiet"
 done
 
+rmdir "$HOME/.himmel/phase/.tick"
 started=$SECONDS
 run hang PostToolUse 180
 check "a long entry limit: the program is ended at ten seconds" "$([ $((SECONDS - started)) -le 10 ] && echo yes || echo no) $(grep -c ' cause=time ' "$LOG" 2>/dev/null)" "yes 1"
@@ -392,6 +394,7 @@ case "\$1" in
 esac
 SHIM
 chmod 755 "$tmp/held/sleep"
+rm -f "$HOME/.himmel/phase/.tick"; mkdir -p "$HOME/.himmel/phase/.tick"
 one_second() {
     local path=$PATH
     [ "$1" != one_silent ] || path="$tmp/held:$PATH"
@@ -411,6 +414,7 @@ else
     check "record-subagent-state on bash below 5: not started, cause time, today's command ran once" "$(program_started) $(grep -c ' entry=record-subagent-state .* cause=time ' "$LOG" 2>/dev/null) $(times_run)" "no 1 1"
 fi
 
+rmdir "$HOME/.himmel/phase/.tick"
 clocked() {
     rm -f "$CALLS" "$ARGS" "$LOG"
     from=${EPOCHREALTIME/[.,]/}
@@ -422,9 +426,9 @@ if [ -n "${EPOCHREALTIME:-}" ]; then
     # shellcheck disable=SC2016
     clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || EPOCHREALTIME=1000000000.000000'\'' DEBUG;'
     check "the clock steps back during a call: the wait never exceeds its share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
-    mkdir -p "$tmp/slow-wc"; printf '#!/bin/sh\nsleep 3\nexec "%s" "$@"\n' "$(command -v wc)" > "$tmp/slow-wc/wc"; chmod 755 "$tmp/slow-wc/wc"
+    mkdir -p "$tmp/slow-stat"; printf '#!/bin/sh\nsleep 3\nexec "%s" "$@"\n' "$(command -v stat)" > "$tmp/slow-stat/stat"; chmod 755 "$tmp/slow-stat/stat"
     # shellcheck disable=SC2016
-    PATH="$tmp/slow-wc:$PATH" clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || { jumps=$((${jumps:-0} + 1)); [ "$jumps" -lt 2 ] || EPOCHREALTIME=1000000000.000000; }'\'' DEBUG;'
+    PATH="$tmp/slow-stat:$PATH" clocked 'unset EPOCHREALTIME; EPOCHREALTIME=2000000000.000000; set -T; trap '\''[ "$BASH_COMMAND" != time_left ] || { jumps=$((${jumps:-0} + 1)); [ "$jumps" -lt 2 ] || EPOCHREALTIME=1000000000.000000; }'\'' DEBUG;'
     check "the clock steps back after a slow first wait: the two waits stay within one share" "$([ "$took" -le 10000 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
     clocked 'unset EPOCHREALTIME;'
     check "a clock of whole seconds: a second is left unused" "$([ "$took" -le 9500 ] && echo yes || echo "no, $took ms") $(times_run)" "yes 1"
@@ -722,6 +726,37 @@ new_pin group-b shell-chain
 run allow PreToolUse
 pinned_out "a session record without a sum of the pin file"
 rm -f "$RECORDS/s-1.json"
+
+install_fake
+rm -f "$RECORDS/s-1.json"; pin_program
+run allow PreToolUse
+mkdir -p "$tmp/seen-tools"
+for tool in git jq sha256sum shasum awk sleep; do
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$tmp/tools" "$(command -v "$tool")" > "$tmp/seen-tools/$tool"
+    chmod 755 "$tmp/seen-tools/$tool"
+done
+later() { rm -f "$tmp/tools"; PATH="$tmp/seen-tools:$PATH" run allow PreToolUse; }
+used() { if grep -qx "$1" "$tmp/tools" 2>/dev/null; then echo yes; else echo no; fi; }
+later
+today_not_run "a later call of the proven program"
+if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
+    check "a later call of the proven program: no git, jq, sha, awk or sleep" "$(cat "$tmp/tools" 2>/dev/null)" ""
+fi
+PAYLOAD='{"cwd":"/","session_id":"s-1","tool_name":"Bash"}' later
+check "the session id not first: read by jq as before" "$(used jq) $(times_run)" "yes 0"
+sleep 1.1; touch "$RECORDS/s-1.json"
+later
+check "a session record written since the note: the whole check again" "$(used git) $(times_run)" "yes 0"
+later
+check "and the call after it is short again" "$(used git)" "no"
+printf '# more\n' >> "$PIN"
+later
+pinned_out "a pin file changed after the note"
+pin_program; run allow PreToolUse
+rm -f "$RECORDS/s-1.json"
+later
+pinned_out "a session record removed after the note"
 
 for script in "$WRAP" "$HERE/phase-program.sh"; do
     check "/bin/bash reads ${script##*/} whole" "$(/bin/bash -n "$script" 2>&1; echo $?)" "0"
