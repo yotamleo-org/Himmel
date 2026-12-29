@@ -116,11 +116,14 @@ printf '%s\n' 'echo "Results: passed 0, skipped 1, failed 0"' > "$counts/test-la
 printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "Results: 10 / 11 passed, 0 failed, 1 skipped"; echo "SKIP all network cases"' > "$counts/test-some.sh"
 printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "SKIP optional tool"; echo "0 passed, 0 failed"' > "$counts/test-retry.sh"
 printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "0 passed, 0 failed"' > "$counts/test-again.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "---3 passed, 0 failed, 0 skipped ---"' > "$counts/test-glued.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "--- 3 passed ---"' > "$counts/test-framed.sh"
 out=$(HIMMEL_SUITE_LEDGER="$counts/runs" SUITE_MANIFEST="$counts/manifest" FAIL_LOG_DIR="$counts/logs" bash "$RUNNER" "$counts" 2>&1)
 rc=$?
 grep -E 'test-(away|footer)\.sh' "$counts/runs"
 skip_rc=$?
-if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 1' && grepq "$out" -x ' FAIL: 14' && grepq "$out" -x ' SKIP: 2' &&
+if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 3' && grepq "$out" -x ' FAIL: 14' && grepq "$out" -x ' SKIP: 2' &&
+   grepq "$out" -F "[PASS] $counts/test-glued.sh " && grepq "$out" -F "[PASS] $counts/test-framed.sh " &&
    grepq "$out" -F "[SKIP] $counts/test-away.sh — ran no case: pre-commit not on PATH" &&
    grepq "$out" -F "[SKIP] $counts/test-footer.sh — ran no case: jq not on PATH" &&
    grepq "$out" -F "[PASS] $counts/test-some.sh " &&
