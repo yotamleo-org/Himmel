@@ -312,6 +312,9 @@ two "a shard line a cut log may have lost is unknown" 2 "$cut_line"
 } > "$T/jobs/83.log"
 run 83 --against 83
 is "99 dump lines plus a foreign line can be compared" 0 SAME
+sed 's/^another stream$/##[error]x/' "$T/jobs/83.log" > "$T/jobs/88.log"
+run 88 --against 88
+is "a runner command counts toward the 100-line cutoff" 2 "$cut_line"
 sed '/^another stream/i\
     PASS  99
 ' "$T/jobs/83.log" > "$T/jobs/80.log"

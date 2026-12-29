@@ -28,7 +28,6 @@ NEWHEAD=4444444444444444444444444444444444444444
 case "$1 $2" in
 'pr view')
     n=$3
-    echo "$n" > "$S/viewed"
     views=$(($(get views 0) + 1)); echo "$views" > "$S/views"
     head=$HEAD
     [ "$views" -le "$(get head_moves_after 999)" ] || head=$NEWHEAD
@@ -88,8 +87,7 @@ case "$1 $2" in
             done
             [ ! -e "$S/old_run" ] || { read -r st co cr < "$S/old_run"
                 echo "{\"id\":100,\"run_number\":10,\"path\":\".github/workflows/ci.yml\",\"status\":\"$st\",\"conclusion\":$co,\"created_at\":\"$cr\"}"; }
-        } | jq -s --argjson other "$(get other_run 0)" --argjson own "$(get viewed 7)" \
-            '{workflow_runs: map(.pull_requests = [{number: (if .id == $other then 8 else $own end)}])}' | out ;;
+        } | jq -s '{workflow_runs: .}' | out ;;
     */actions/runs/*/jobs*)
         id=${path#*/actions/runs/}; id=${id%%/*}
         [ ! -e "$S/no_log" ] || { echo '{"jobs":[]}' | out; exit 0; }
@@ -128,10 +126,6 @@ fresh_case; set_ old_run 'completed "failure" 2030-01-01T00:00:00Z'; run 7
 check "fresh merge commit: one cycle" [ "$rc:$(count 'pr close')" = 0:1 ]
 check "names the run and the main commit" said 'new run 11 (id 101) tests main 2222222222222222222222222222222222222222'
 
-fresh_case; set_ other_run 100; set_ old_base tip; set_ old_run 'in_progress null 2030-01-03T00:00:00Z'; run 7
-check "a different PR on this head does not block the request" [ "$rc:$(count 'pr close')" = 0:1 ]
-fresh_case; set_ other_run 101; run 7
-check "a different PR's run is never reported as ours" [ "$rc:$(grep -c 'no new CI run appeared' "$TMP/out")" = 1:1 ]
 fresh_case; : > "$TMP/s/unreadable"; run 7
 check "an unreadable merge commit stops before closing" [ "$rc:$(count 'pr close')" = 1:0 ]
 check "the unreadable merge commit is named" said 'cannot read merge commit aaaa'

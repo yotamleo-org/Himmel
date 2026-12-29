@@ -143,7 +143,7 @@ def read(text):
             if j < len(log) and log[j].startswith('----- last 100 lines'):
                 body, end = block(log, j + 1)
                 if body is not None:
-                    full = sum(l.startswith('    ') for l in log[j + 1:end]) >= 100
+                    full = sum(l.startswith(('    ', '##[')) for l in log[j + 1:end]) >= 100
                     signature = sign(kind, rest, body, full)
                     rc = re.search(r'\brc=(\d+)', rest)
                     finals[suite] = (rc and rc.group(1), set(compared(body, retry=True)))

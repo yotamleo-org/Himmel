@@ -46,6 +46,7 @@ it the same fault as another red job, run
 `bash scripts/handover/chief-kit/red-signature.sh <job-id> --against <job-id>`:
 a matching case number does not make it the same.
 SAME: read the older fault's cause and check that it fits this one.
+The comparison masks timestamps, random folder names, process IDs and hashes.
 DIFFERENT: it is a fault of its own, so do not take over the older cause.
 unknown: read the failed-logs artifact.
 
