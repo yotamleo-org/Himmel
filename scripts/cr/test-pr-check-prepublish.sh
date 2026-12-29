@@ -3,9 +3,10 @@
 # shellcheck disable=SC2016,SC2030,SC2031,SC2015
 set -Euo pipefail
 trap 'exit 1' ERR
-part=a
+part=a rows=''
 if [ "${1:-}" = --part ]; then
     case "${2:-}" in a | b | c | left-out) part=$2 ;; *) echo "test-pr-check-prepublish.sh: --part takes a, b, c or left-out; a is the default; b, c and left-out also run as test-pr-check-prepublish-b.sh, -c.sh and -d.sh" >&2; exit 2 ;; esac
+    rows=${3:-}
     shift 2
 fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -2960,6 +2961,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         wb_run check --title-file "$title" --body-file "$body" "$@"
         lp_no_google && awk '/^(ran |sent |record |replay |doccmd|--fast-local [^ ]+$)/ {exit 1}' "$LOG"
     }
+    if [ "$rows" != daily ]; then
     lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
         UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"SKIP model-replay no-registered-model"* ]] &&
         grep -Eq '^TIMES +[0-9]+s test-machines$' <<< "$out" &&
@@ -3109,6 +3111,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     }
     lp_change lp3 && lp_plain && cp "$wcert" "$wb/with" && lp_set '' && lp_plain && cmp -s "$wb/with" "$wcert"
     wb_row "LP3 a check without the option runs the suites here, with the setting as without it"
+    fi
     ld_from=$(git rev-parse main) || exit 1
     ld_main() {
         git checkout -q -f main && printf '%b' "$1" > scripts/ci/suite-tiers.tsv && printf '%b' "$2" > scripts/ci/daily-tested.tsv && commit daily && git push -q origin main 2> /dev/null
