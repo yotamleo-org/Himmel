@@ -18,6 +18,7 @@ fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (no '$3' in '$2')" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1 ('$3' in '$2')" ;; *) pass "$1" ;; esac; }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
+[ "${BASH_SOURCE[0]}" = "$0" ] && [ "${DUTY_PART:-a}" = b ] && DUTY_PART=a
 case "${DUTY_PART:-a}" in a|b|all) ;; *) echo "DUTY_PART must be a, b or all (got '$DUTY_PART')" >&2; exit 2 ;; esac
 part_of() { case "$1" in HB*|TK*|RD*|PL*) echo b ;; *) echo a ;; esac; }
 want() {
