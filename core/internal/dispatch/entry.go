@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,6 +77,11 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 	var e Entry
 	var said held
 	var fault error
+	var command parsed
+	sure := false
+	if r.call.Tool == "Bash" && slices.ContainsFunc(members, func(m member) bool { return m.index.When != nil }) {
+		command, sure = parseCommand(r.call.Command)
+	}
 	for i := range members {
 		m := &members[i]
 		if fault != nil && m.base == grantCheck {
@@ -85,6 +91,9 @@ func RunEntry(o Options, payload []byte) (Entry, error) {
 			if err := r.lookForApproval(); err != nil {
 				return Entry{}, err
 			}
+		}
+		if sure && m.index.When != nil && !m.index.When.matches(command) {
+			continue
 		}
 		out, err := r.runCheck(m, len(members) > 1)
 		if out.Kind != "" && out.Kind != chain.Spawn {

@@ -1,0 +1,138 @@
+package dispatch
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"himmel/core/internal/guards"
+)
+
+func TestParseCommandIsSureOnlyOfPlainCalls(t *testing.T) {
+	for _, c := range []string{
+		"ls -la", "git status --short", "git -C d log -1", `rg "a b" core && cat x | wc -l`,
+		"echo 'bash -c rm' > out 2>&1", "cd d; rm -rf e", "cat a\ncat b", "echo \"a\nb\"",
+	} {
+		if _, sure := parseCommand(c); !sure {
+			t.Errorf("%q: unsure", c)
+		}
+	}
+	for _, c := range []string{
+		"", "bash -c 'rm x'", "sh x.sh", "eval rm", ". x", "env rm x", "sudo rm x", "xargs rm", "find . -exec rm {} +",
+		"timeout 1 rm x", "command rm x", "python3 -c 1", "gh pr create", "./ls", "/bin/ls", `l\s`, `echo a\ b`, `echo "a\"b"`,
+		"$X y", "echo $X", "echo $(rm x)", "echo `rm x`", "cat <(rm x)", "echo $((1))", "echo $'a'", `echo $"a"`,
+		"cat *.pem", "cat .en?", "cat [.]env", "cat {a,b}", "cat ~/x", "echo a=~/x", "A=1 ls", "PATH=. ls", "A=1",
+		"ls () { rm x; }", "(rm x)", "{ rm x; }", "if ls; then rm x; fi", "for f in a; do cat a; done", "time ls",
+		"[ -v 'a[$(rm x)]' ]", "printf -v 'a[$(rm x)]' 1", "export A=1", "cat <<E\nrm\nE", "cat <<<rm", "ls > $f",
+		"ls {fd}>x", "ls # rm", "ls\n# rm", "git -c a.b=!rm status", "git push", "git fetch --upload-pack=rm",
+		"git --exec-path=. status", "rg --pre sh x", "rg --pre=sh x", "rg --hostname-bin sh x", "ls \r", "ls ü",
+		"ls\x00rm", "ls |& bash", "ls & sh", "ls && sh", "ls ||",
+	} {
+		if p, sure := parseCommand(c); sure {
+			t.Errorf("%q: sure, %+v", c, p)
+		}
+	}
+}
+
+func TestWhenMatches(t *testing.T) {
+	for _, c := range []struct {
+		when    When
+		command string
+		want    bool
+	}{
+		{When{Programs: []string{"rm"}}, "ls; rm x", true},
+		{When{Programs: []string{"rm"}}, `'r'm x`, true},
+		{When{Programs: []string{"rm"}}, "echo rm", false},
+		{When{Flags: []string{"-f"}}, "rm -rf x", true},
+		{When{Flags: []string{"-f"}}, "rm --force x", false},
+		{When{Flags: []string{"--force"}}, "rm --force x", true},
+		{When{Flags: []string{"--force"}}, "cp --for a b", true},
+		{When{Flags: []string{"--force"}}, "cp --force=yes a b", true},
+		{When{Flags: []string{"--force"}}, "cp -- a b", false},
+		{When{Paths: []string{".env"}}, "cat d/.env", true},
+		{When{Paths: []string{".env"}}, `cat .e""nv`, true},
+		{When{Paths: []string{".env"}}, "ls > .env", true},
+		{When{Paths: []string{".env"}}, "cat a", false},
+		{When{Paths: []string{".env"}}, "cd d && cat a", true},
+		{When{Paths: []string{".env"}}, "git -C d show a", true},
+	} {
+		p, sure := parseCommand(c.command)
+		if !sure || c.when.matches(p) != c.want {
+			t.Errorf("%+v on %q: sure %v, want %v", c.when, c.command, sure, c.want)
+		}
+	}
+}
+
+func TestIndexRefusesATriggerThatCannotBeRead(t *testing.T) {
+	const index = `{"format":1,"groups":[{"id":"e","event":"PreToolUse","members":[{"guard":"g","script":"scripts/hooks/g.sh","when":?}]}]}`
+	for _, when := range []string{`{}`, `{"programs":[""]}`, `{"flags":["force"]}`, `{"flags":["--"]}`, `{"flags":["--a=b"]}`, `{"program":["rm"]}`} {
+		if _, err := DecodeIndex([]byte(strings.Replace(index, "?", when, 1))); err == nil {
+			t.Errorf("%s: accepted", when)
+		}
+	}
+	if _, err := DecodeIndex([]byte(strings.Replace(index, "?", `{"programs":["rm"]}`, 1))); err != nil {
+		t.Error(err)
+	}
+}
+
+// replayed are calls that every trigger below is replayed on.
+var replayed = []string{
+	"ls -la", "git status", "rg x core", "cat a | wc -l", "rm x", "ls; rm x", "ls && rm -r x", "true | rm x",
+	"cat secret", `cat se""cret`, "cat d/secret.txt", "cd d && cat a", "echo x > secret", "cp --force a b", "cp -f a b",
+	"bash -c 'cat secret'", "env rm x", "cat s*", "X=secret; cat $X", "cat <<E\nsecret\nE", "ls # secret",
+}
+
+// replay answers every call with the rows' triggers and without them, and gives
+// the calls whose answers differ and the number of checks that were left out.
+func replay(t *testing.T, when map[string]string) (differ []string, left int) {
+	t.Helper()
+	p := newPortTrial(t, 5000, func(guards.Input, string) (guards.Decision, error) { return guards.Decision{}, nil })
+	refusal := func(patterns string) string {
+		return "IFS= read -r -d '' p\ncase $p in " + patterns + ") echo refused >&2; exit 2;; esac\nexit 0\n"
+	}
+	p.write("scripts/hooks/remove.sh", refusal(`*'"command":"rm '*|*'; rm '*|*'&& rm '*|*'| rm '*`))
+	p.write("scripts/hooks/path.sh", refusal(`*secret*`))
+	p.write("scripts/hooks/force.sh", refusal(`*' --force '*`))
+	p.chain = []string{"remove.sh", "path.sh", "force.sh"}
+	for _, command := range replayed {
+		quoted, err := json.Marshal(command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.command = strings.Trim(string(quoted), `"`)
+		answer := func(triggers map[string]string) Entry {
+			p.when = triggers
+			p.record()
+			e, err := p.run()
+			if err != nil {
+				t.Fatalf("%q: %v", command, err)
+			}
+			return e
+		}
+		all, some := answer(nil), answer(when)
+		left += len(all.Ran) - len(some.Ran)
+		all.Ran, some.Ran = nil, nil
+		if !reflect.DeepEqual(all, some) {
+			differ = append(differ, command)
+		}
+	}
+	return differ, left
+}
+
+func TestReplayWithAndWithoutTriggers(t *testing.T) {
+	when := map[string]string{
+		"remove.sh": `{"programs":["rm"]}`,
+		"path.sh":   `{"paths":["secret"]}`,
+		"force.sh":  `{"flags":["--force"]}`,
+	}
+	differ, left := replay(t, when)
+	if len(differ) > 0 || left == 0 {
+		t.Errorf("answers differ on %q; %d checks left out", differ, left)
+	}
+	when["path.sh"] = `{"paths":["secret.txt"]}`
+	if differ, _ := replay(t, when); !slices.Contains(differ, "cat secret") {
+		t.Errorf("a trigger that is too narrow went unseen: %q", differ)
+	}
+}

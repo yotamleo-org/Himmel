@@ -47,6 +47,7 @@ type portTrial struct {
 	limit     int
 	command   string
 	chain     []string
+	when      map[string]string
 }
 
 const (
@@ -101,7 +102,11 @@ func (p *portTrial) record() {
 	var members []string
 	list := ""
 	for _, name := range p.chain {
-		members = append(members, fmt.Sprintf(`{"guard":%q,"script":"scripts/hooks/%s","timeout_ms":%d}`, strings.TrimSuffix(name, ".sh"), name, p.limit))
+		when := ""
+		if w := p.when[name]; w != "" {
+			when = `,"when":` + w
+		}
+		members = append(members, fmt.Sprintf(`{"guard":%q,"script":"scripts/hooks/%s","timeout_ms":%d%s}`, strings.TrimSuffix(name, ".sh"), name, p.limit, when))
 		list += name + "\n"
 	}
 	index := fmt.Sprintf(`{"format":1,"groups":[{"id":"entry","event":"PreToolUse","members":[%s]}]}`, strings.Join(members, ","))
