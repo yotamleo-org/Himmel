@@ -16,7 +16,7 @@ function git(repo, args) {
 }
 
 function changedNear(repo, from, to, finding) {
-  const diff = git(repo, ['diff', '--unified=0', '--no-renames', from, to, '--', finding.file]);
+  const diff = git(repo, ['diff', '--unified=0', '--no-renames', from, to, '--', `:(top,literal)${finding.file}`]);
   if (diff === null) return false;
   return [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].some((m) => {
     const start = Number(m[1]);
@@ -25,8 +25,19 @@ function changedNear(repo, from, to, finding) {
   });
 }
 
+function laterHead(repo, review, rows) {
+  if (!review.branch) return null;
+  const tip = git(repo, ['rev-parse', '-q', '--verify', `refs/heads/${review.branch}^{commit}`])?.trim();
+  const head = tip || rows.filter((x) => x.branch === review.branch && x.head && Date.parse(x.ts) > Date.parse(review.ts))
+    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).at(-1)?.head;
+  if (!head || head.startsWith(review.head.slice(0, 7))) return null;
+  return git(repo, ['cat-file', '-e', `${head}^{commit}`]) === null ? null : head;
+}
+
 export function countReviews({ repo, reviews, ledger = [], since = '', until = '' }) {
-  const inWindow = (r) => r.head && String(r.ts ?? '') >= since && (!until || String(r.ts ?? '') < until);
+  const from = since ? Date.parse(since) : -Infinity;
+  const to = until ? Date.parse(until) : Infinity;
+  const inWindow = (r) => r.head && Date.parse(r.ts) >= from && Date.parse(r.ts) < to;
   const heads = new Map();
   const weight = { started: 0, 'not-run': 1, reviewed: 2 };
   for (const r of reviews.filter(inWindow)) {
@@ -44,15 +55,13 @@ export function countReviews({ repo, reviews, ledger = [], since = '', until = '
       continue;
     }
     out.reviewed += 1;
-    const later = all.filter((x) => r.branch && x.branch === r.branch && x.head && !x.head.startsWith(r.head.slice(0, 7)) && String(x.ts ?? '') > r.ts)
-      .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-    const known = later && git(repo, ['cat-file', '-e', `${later.head}^{commit}`]) !== null;
+    const later = laterHead(repo, r, all);
     for (const finding of r.findings) {
       out.findings += 1;
       out.ranks[finding.rank] = (out.ranks[finding.rank] ?? 0) + 1;
-      if (!known || !finding.file || !finding.line) continue;
+      if (!later || !finding.file || !finding.line) continue;
       out.followed += 1;
-      if (changedNear(repo, r.head, later.head, finding)) out.acted += 1;
+      if (changedNear(repo, r.head, later, finding)) out.acted += 1;
     }
   }
   return out;
@@ -87,7 +96,7 @@ export function report(c) {
 function main(argv) {
   const window = {};
   for (let i = 0; i < argv.length; i += 2) {
-    if (!['--since', '--until'].includes(argv[i]) || !argv[i + 1]) {
+    if (!['--since', '--until'].includes(argv[i]) || Number.isNaN(Date.parse(argv[i + 1]))) {
       process.stderr.write('usage: coderabbit-count.mjs [--since <ISO>] [--until <ISO>]\n');
       process.exit(64);
     }
@@ -97,8 +106,8 @@ function main(argv) {
   if (common === null) return;
   const dir = resolve(common.trim());
   const reviews = readRows(join(dir, 'cr-coderabbit-reviews.jsonl'));
-  if (!reviews.length) return;
   const ledger = readRows(process.env.CR_LEDGER || join(dir, 'cr-critic-scores.jsonl')).filter((r) => ['avail', 'score'].includes(r.kind));
+  if (!reviews.length && !ledger.length) return;
   process.stdout.write(`\n${report(countReviews({ repo: process.cwd(), reviews, ledger, ...window }))}\n`);
 }
 

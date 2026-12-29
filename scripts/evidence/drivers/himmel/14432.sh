@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: of two local CodeRabbit reviews started together the second waits and both write a counted row; a review past the quota is recorded as not run, and cr-scores.sh prints the count
 # verify: feature
-# mutate: scripts/cr/coderabbit-local.mjs::  if (at) record(top, out.head ?? at, out.outcome === 'completed' ? 'reviewed' : 'not-run', out);
+# mutate: scripts/cr/coderabbit-local.mjs::  if (at) record(top, branch, out.head ?? at, out.outcome === 'completed' ? 'reviewed' : 'not-run', out);
 # not-shown: the real CodeRabbit command line (https://docs.coderabbit.ai/cli, a stand-in answers here), the check of which repository may be sent (stubbed), a review longer than the wait limit, the round's 600 s limit, and macOS
 set -u
 

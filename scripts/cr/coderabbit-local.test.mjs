@@ -404,6 +404,35 @@ test('the count gives one result per head and whether a later commit changed the
   assert.equal(countReviews({ repo: f.repo, reviews, since: '2999-01-01' }).heads, 0);
 });
 
+test('the rows keep the branch the review started on', () => {
+  const f = fixture();
+  writeFileSync(f.opts.cli, `#!/usr/bin/env bash\nif [ "$1" = usage ]; then cat '${f.top}/usage'; exit 0; fi\ngit -C '${f.repo}' checkout -qb elsewhere\ncat '${f.top}/review'\n`);
+  run(f.opts);
+  assert.deepEqual(rows(f.repo).map((r) => r.branch), ['feat', 'feat']);
+});
+
+test('the count sees a fix not reviewed yet, from a subdirectory, and cuts the window by time', () => {
+  const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
+  run(f.opts);
+  writeFileSync(join(f.repo, 'a.txt'), 'three\n');
+  sh(f.repo, 'commit', '-qam', 'fix');
+  mkdirSync(join(f.repo, 'sub'));
+  const got = countReviews({ repo: join(f.repo, 'sub'), reviews: rows(f.repo) });
+  assert.deepEqual([got.followed, got.acted], [1, 1]);
+  const late = [{ ts: '2026-01-01T12:00:00.500Z', head: 'f'.repeat(40), status: 'started' }];
+  assert.equal(countReviews({ repo: f.repo, reviews: late, until: '2026-01-01T12:00:00Z' }).heads, 0);
+});
+
+test('the count names unreviewed heads when CodeRabbit wrote no row at all', () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, '.git', 'cr-critic-scores.jsonl'), `${JSON.stringify({ kind: 'avail', ts: '2026-01-01T00:00:00Z', head: 'f'.repeat(40) })}\n`);
+  const env = gitCleanEnv();
+  delete env.CR_LEDGER;
+  const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'coderabbit-count.mjs')], { cwd: f.repo, encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /heads another reviewer saw with no CodeRabbit row: 1/);
+});
+
 test('a dirty or untracked checkout sends nothing', () => {
   const f = fixture();
   writeFileSync(join(f.repo, 'new.txt'), 'x\n');

@@ -385,9 +385,8 @@ export function judgeDisposition(root, head, anchor = join(HERE, '..', '..'), ba
   return { by: `judge:${r.stdout.trim()}`, head, branch };
 }
 
-function record(root, head, status, out = {}) {
+function record(root, branch, head, status, out = {}) {
   try {
-    const branch = git(root, ['symbolic-ref', '-q', '--short', 'HEAD'])?.trim() ?? null;
     const row = { ts: new Date().toISOString(), branch, head, status };
     if (status === 'not-run') row.reason = out.reason;
     if (status === 'reviewed') row.findings = out.findings.map((f) => ({ rank: f.severity, file: f.fileName, line: f.startLine }));
@@ -400,9 +399,10 @@ function record(root, head, status, out = {}) {
 export function run(options = {}) {
   const top = git(options.cwd ?? process.cwd(), ['rev-parse', '--show-toplevel'])?.trim();
   const at = top ? git(top, ['rev-parse', 'HEAD'])?.trim() : undefined;
-  if (at) record(top, at, 'started');
+  const branch = top ? git(top, ['symbolic-ref', '-q', '--short', 'HEAD'])?.trim() ?? null : null;
+  if (at) record(top, branch, at, 'started');
   const out = review(options);
-  if (at) record(top, out.head ?? at, out.outcome === 'completed' ? 'reviewed' : 'not-run', out);
+  if (at) record(top, branch, out.head ?? at, out.outcome === 'completed' ? 'reviewed' : 'not-run', out);
   if (!(out.outcome === 'completed' && out.blocking)) return out;
   const root = git(options.cwd ?? process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const found = judgeDisposition(root, out.head, undefined, options.base);
