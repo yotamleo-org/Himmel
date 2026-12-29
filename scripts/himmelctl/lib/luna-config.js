@@ -206,7 +206,7 @@ const SCHEMA = {
         },
       },
     },
-    jira: section(optionalObject({ sectorField: STRING })),
+    jira: section(optionalObject({ sectorAreas: STRINGS, sectorField: STRING })),
     station: section(optionalObject({ heal: { type: 'enum', values: ['on', 'off'] } })),
     reports: section(optionalObject({
       report_day: { type: 'enum', values: ['local', 'utc'] },
