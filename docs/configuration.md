@@ -445,7 +445,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-chief-dispatch` *(plugin)* | a chief dispatching ship-flow-shaped `Agent` work (≥2 of worktree/pr-open/cr-gate marker families) as an in-process subagent | workflow fence (default OFF via `.policy.workflowGuards.chief_dispatch`) | `.policy.workflowGuards.chief_dispatch: true` to enable; `CHIEF_DISPATCH_DISABLE=1` / `CHIEF_DISPATCH_OK=1` |
 | `block-graphify-egress` *(plugin)* + `scripts/guardrails/graphify-fence.sh` | any `graphify` run — corpus × provider egress policy | HARD (fail-closed EXIT trap) | none for hard-deny cells; narrow per-cell opt-ins only (`GRAPHIFY_SALUS_LOCAL_OK`) |
 | `block-agent-native-egress` *(plugin)* | an `mcp__*agent-native*` call (hosted Builder.io MCP) from a salus session, or with a payload naming salus or a PHI root | HARD (fail-closed) | none (salus × builder-io is a hard matrix cell) |
-| `auto-arm-on-cap` / `auto-arm-on-subagent-cap` | usage cap approaching / subagent hit a cap | watchdog (fail-open; blocks once to force a handover, after arming a resume) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) |
+| `auto-arm-on-cap` / `auto-arm-on-subagent-cap` | usage cap approaching / subagent hit a cap | watchdog (fail-open; blocks once to force a handover, after arming a resume; in a T3 Code thread it schedules nothing and says so once) | `AUTO_ARM_DISABLE=1` (+ `AUTO_ARM_SUBAGENT_DISABLE=1`) |
 | `auto-approve-safe-bash` | safe read-only Bash shapes | not a veto — only ever emits *allow* | comment out its stanza to disable |
 | `check-update-available` | SessionStart checks for updates and Codex hook approvals. The background update check fetches from your clone's remote, including release tags on a release channel. Package installs without Git ask GitHub for the latest release. With `codex` installed, a foreground check asks Codex which himmel hooks it runs. A signed-in Codex contacts chatgpt.com. The lock wait and check share about five seconds. Each checkout and Codex home reuses the result for 24 hours unless the hook files, plugin settings, approvals or project trust change. If the check fails, each session repeats “not checked” and the reason until the next check. | warn-only | `UPDATE_CHECK_DISABLE=1` turns off both checks |
 | `inject-initiative` | SessionStart | warn-only (opt-in; injects the drive-to-ship directive) | unset `HIMMEL_INITIATIVE` (default OFF) |
@@ -644,6 +644,7 @@ not under an unprotected path below is protected.
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
+| `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/config-ui/report-settings.ts` | Report day zone and shift cut rule. |
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
 | `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
@@ -1190,7 +1191,11 @@ opt-in except the cap watchdogs (rung 2), which ship enabled with the hooks:
    gates still apply. ([§4.1 grammar](#41-env--the-file-based-config))
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
    scheduled relaunch and force a handover. The one default-on rung (it ships
-   with the hooks); kill with `AUTO_ARM_DISABLE=1`.
+   with the hooks); kill with `AUTO_ARM_DISABLE=1`. In a T3 Code thread it
+   schedules nothing. T3 Code resumes the thread only if you turn on
+   **Resume after usage limits**, which is off by default; while it is off,
+   nothing resumes this thread
+   ([account switch](handover/chief-sections/account-switch.md)).
 3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`) — a
    scheduled task relaunches `claude` with a handover at a chosen time. Telegram `/arm` schedules nothing: it sends the
    handover to the registered T3 chief thread at once.

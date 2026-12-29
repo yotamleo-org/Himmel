@@ -36,6 +36,7 @@
 # sticky; a per-call prefix does not work), mirroring
 # TOKENSAVE_DISABLE_GREP_HOOK=1.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "require-quiet-run.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 if [ "${QUIET_RUN_BYPASS:-0}" = "1" ]; then
     exit 0

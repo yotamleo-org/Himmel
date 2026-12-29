@@ -90,6 +90,7 @@ exit 0
 FAKEEOF
 chmod +x "$CHANGELOG_CHECK_OK"
 export GEN_CHANGELOG_SCRIPT="$CHANGELOG_CHECK_OK"
+export CHANGELOG_PR_SCRIPT=/dev/null
 
 echo "TEST: basic report shape + decisions-first ordering"
 printf '%s\n' \
