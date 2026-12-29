@@ -253,12 +253,12 @@ if [ -n "$HASH_BEFORE" ] && [ -n "$HASH_AFTER" ] && [ "$HASH_BEFORE" != "$HASH_A
     else
         NOW="${CRYSTALLIZE_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
         STAMP_TMP="${NOTE_PATH}.stamp.$$"
-        if awk -v now="$NOW" '
+        if sed -E 's/R-[0-9a-fA-F]{32}/[nonce]/g' "$NOTE_PATH" 2>/dev/null | awk -v now="$NOW" '
             /^---$/ { fmc++; print; next }
             fmc==1 && /^crystallized: / { print "crystallized: true"; next }
             fmc==1 && /^crystallized_at:/ { print "crystallized_at: " now; next }
             { print }
-        ' "$NOTE_PATH" > "$STAMP_TMP" 2>/dev/null; then
+        ' > "$STAMP_TMP" 2>/dev/null; then
             # prim-ok: publish the completed stamp without another allocation and retain its umask-derived mode.
             mv -f "$STAMP_TMP" "$NOTE_PATH" 2>/dev/null || rm -f "$STAMP_TMP" 2>/dev/null || true
         else

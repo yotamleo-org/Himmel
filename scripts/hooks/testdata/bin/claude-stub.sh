@@ -80,9 +80,9 @@ tmp="$(mktemp 2>/dev/null || printf '%s' "${NOTE}.stub.tmp")"
 # frontmatter (incl. crystallized / crystallized_at) untouched — the script flips
 # the flag from the body diff. Identity test asserts date/session_id/etc stay
 # byte-stable.
-awk '
+awk -v line="${STUB_SUMMARY:-_Crystallized by stub: session synthesized._}" '
     skip==1 { if ($0 ~ /^## /) { skip=0 } else { next } }
-    /^## Summary$/ { print; print ""; print "_Crystallized by stub: session synthesized._"; print ""; skip=1; next }
+    /^## Summary$/ { print; print ""; print line; print ""; skip=1; next }
     { print }
 # prim-ok: a stub that stands in for claude in tests and must not source scripts/lib
 ' "$NOTE" > "$tmp" && mv -f "$tmp" "$NOTE"

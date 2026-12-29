@@ -107,6 +107,19 @@ if grep -q '^crystallized: true$' "$NOTE"; then pass "lane-config: note crystall
 if ! grep -q 'crystallize-note: DEFERRED' "$STDERR_OUT" 2>/dev/null; then pass "lane-config: no deferral line"; else fail "lane-config: emitted a deferral line"; fi
 rm -rf "$SB"
 
+SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-hide.XXXXXX")" || exit 1
+NOTE="$SB/note.md"; TR="$SB/t.jsonl"
+write_note "$NOTE"; printf '{}\n' > "$TR"
+tok="R-$(printf 'aB%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
+env HOME="$SB" CRYSTALLIZE_CLAUDE_BIN="$STUB" STUB_MODE=success STUB_SUMMARY="Sent $tok to the child." \
+    CRYSTALLIZE_PID_DIR="$SB/pids" bash "$CRYS" "$NOTE" "$TR" >/dev/null 2>&1
+if ! grep -Fq "$tok" "$NOTE" && grep -Fxq 'Sent [nonce] to the child.' "$NOTE"; then
+    pass "a retask token written by the model is hidden"
+else
+    fail "a retask token written by the model stayed in the note"
+fi
+rm -rf "$SB"
+
 CFG_MODEL="$(sed -n 's/.*"crystallize_model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SCRIPT_DIR/../../.claude/end-session-wiki.json")"
 SB="$(mktemp -d "${TMPDIR:-/tmp}/crystallize-model.XXXXXX")" || exit 1
 NOTE="$SB/note.md"; TR="$SB/t.jsonl"; ARGVD="$SB/argv.txt"
