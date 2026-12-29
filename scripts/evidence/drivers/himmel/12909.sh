@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a SIGKILLed run of the Antigravity adapter e2e suite leaves its fixture folder, the next run sweeps it and keeps unrelated folders, and a TERM-killed run leaves none
 # verify: fix
-# mutate: scripts/hooks/lib-fixture-cleanup.sh:42
+# mutate: scripts/hooks/lib-fixture-cleanup.sh::if [ -n "$empty" ]; then rmdir "$d"; else rm -rf -- "$d"; fi
 set -u
 # not-shown: macOS, SIGKILL itself (https://man7.org/linux/man-pages/man7/signal.7.html cannot be caught, so only the next run's sweep is shown) and a sweep skipping a folder a live suite holds (test-fixture-cleanup.sh covers it)
 

@@ -110,6 +110,8 @@ done
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 ps=$(payload_for block-docker-privesc | jq -c '.tool_name = "PowerShell"')
 want 1 "$(runs "$adopted" PowerShell "$ps" block-docker-privesc "$guard_spec")" "project hook for Bash only: guard still runs on PowerShell"
+printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash block-docker-priv\u0065sc.sh"}]}]}}' > "$adopted/.claude/settings.json"
+want 0 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "an escaped guard name in a project hook still prevents a duplicate"
 jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",if:"Bash(git *)",command:"bash block-docker-privesc.sh"}]}]}}' > "$adopted/.claude/settings.json"
 want 1 "$(runs "$adopted" Bash "$(payload_for block-docker-privesc)" block-docker-privesc "$guard_spec")" "project hook narrowed by if: guard still runs"
 cp "$registry" "$registry.user"
