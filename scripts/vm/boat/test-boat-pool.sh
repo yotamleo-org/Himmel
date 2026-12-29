@@ -1841,11 +1841,11 @@ SH
     refused "b7: place budget, a missing price" next-start-paid
     good_limits
     fake '.nextStartDollars = 0 | .starts.day.used = 3'
-    own_pool swap-place --max-starts-per-day place --max-sandboxes 1
+    run --pool swap-place --max-starts-per-day place --max-sandboxes 1 -- true
     check "b7: place budget, an included start" rc_is 0
     fake '.nextStartDollars = 0.5'
     n="$(calls new)"
-    own_pool swap-place --max-starts-per-day place --max-sandboxes 1 --type default
+    run --pool swap-place --max-starts-per-day place --max-sandboxes 1 --type default -- true
     check "b7: place budget, a paid replacement: refused" said "admission refused: included-starts-used; idle "
     check "b7: place budget, a paid replacement: no start sent" calls_are new "$n"
     good_limits
