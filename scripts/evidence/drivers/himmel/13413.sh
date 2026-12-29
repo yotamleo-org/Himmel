@@ -47,7 +47,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 Object.defineProperty(process, "platform", { value: "darwin" });
 const [repo, w] = process.argv.slice(2);
 const { writeLogin, readLogin } = await import(`${repo}/scripts/config-ui/login.ts`);
-const env = { PATH: `${w}/bin`, HOME: `${w}/h`, HIMMEL_CONFIG_DIR: `${w}/conf`, KSTUB_STORE: `${w}/item` };
+// TMPDIR tells the secret writer that the stand-in Keychain tool lies in a scratch folder.
+const env = { PATH: `${w}/bin`, HOME: `${w}/h`, TMPDIR: process.env.TMPDIR, HIMMEL_CONFIG_DIR: `${w}/conf`, KSTUB_STORE: `${w}/item` };
 const file = `${w}/ui-login`;
 let bad = 0;
 const check = (what, ok) => { console.log(`   ${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) bad = 1; };
