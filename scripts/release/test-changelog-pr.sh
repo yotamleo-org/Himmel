@@ -54,4 +54,10 @@ head_before="$(git -C "$O" rev-parse chore/changelog-unreleased)"
 if run && [ "$(git -C "$O" rev-parse chore/changelog-unreleased)" = "$head_before" ] &&
     [ "$(wc -l < "$GH_LOG")" -eq 1 ]; then ok "a second run changes nothing"; else no "a second run changes nothing"; fi
 
+git -C "$O" update-ref -d refs/heads/chore/changelog-unreleased || exit 2
+git -C "$R" commit -q --allow-empty -m "feat: later (#3)" -m $'## Release note\n- new: A later thing you can do.'
+git -C "$R" push -q origin main || exit 2
+if run && git -C "$O" show chore/changelog-unreleased:CHANGELOG.md > "$D/pushed" &&
+    grep -qx -- '- A later thing you can do.' "$D/pushed"; then ok "a deleted branch is made again"; else no "a deleted branch is made again"; fi
+
 [ "$fails" -eq 0 ] || exit 1

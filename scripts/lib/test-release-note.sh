@@ -40,6 +40,8 @@ else
     no "the refusal names the word and the line"
 fi
 
+gate "an unknown kind is refused beside a good line" 1 README.md $'## Release note\n- new: You can see the board.\n- fixed: It no longer stops.'
+
 R="$D/repo"
 git init -q "$R" || exit 2
 git -C "$R" config user.email t@t
@@ -48,6 +50,11 @@ git -C "$R" commit -q --allow-empty -m "chore: start" && git -C "$R" tag v0.1.0
 git -C "$R" commit -q --allow-empty -m "feat: older subject (#1)" -m $'## Release note\n- new: Older thing you can do.'
 git -C "$R" commit -q --allow-empty -m "fix: silent subject (#2)"
 git -C "$R" commit -q --allow-empty -m "fix: newer subject (#3)" -m $'## Release note\n- changed: Newer thing that wraps\nonto a second line.\n- new: Newest thing you can do.\n\n## Details\n- new: not in the block'
+git -C "$R" commit -q --allow-empty -m "chore(release): list the new release notes under Unreleased (#4)" -m $'## Release note\nnone, internal: this only refreshes the changelog file'
+main="$(git -C "$R" branch --show-current)"
+git -C "$R" checkout -q -b side && git -C "$R" commit -q --allow-empty -m "wip"
+git -C "$R" checkout -q "$main"
+git -C "$R" merge -q --no-ff side -m "Merge pull request 5" -m $'## Release note\n- known: A merged thing is slow.' || exit 2
 (cd "$R" && bash "$GEN") > "$D/out" 2>&1
 sed -n '/^## \[Unreleased\]/,/^## \[v/p' "$R/CHANGELOG.md" | sed '$d' > "$D/got"
 cat > "$D/want" <<'EOF'
@@ -61,6 +68,10 @@ cat > "$D/want" <<'EOF'
 ### What changed that you will notice
 
 - Newer thing that wraps onto a second line.
+
+### Known issues
+
+- A merged thing is slow.
 
 1 merged change without a release note is not listed here.
 

@@ -13,6 +13,8 @@ case "$mine" in
     *) exit 0 ;;
 esac
 
+old="$(git -C "$ROOT" ls-remote origin "refs/heads/$BRANCH")" || exit 1
+old="${old%%[[:space:]]*}"
 git -C "$ROOT" fetch --quiet --tags origin main || exit 1
 tmp="$(tmpdir)" || exit 1
 trap 'git -C "$ROOT" worktree remove --force "$tmp/w" >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
@@ -30,8 +32,7 @@ ticket="$(git log -1 --grep='^## Release note' --format=%s | grep -oE '\[[A-Z]+-
 title="chore(release): ${ticket:+$ticket }list the new release notes under Unreleased"
 git commit --quiet -m "$title" -- CHANGELOG.md || exit 1
 
-git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null || true
-old="$(git rev-parse -q --verify "refs/remotes/origin/$BRANCH" || true)"
+[ -z "$old" ] || git fetch --quiet origin "refs/heads/$BRANCH" || exit 1
 if [ -z "$old" ] || ! git diff --quiet "$old" HEAD -- CHANGELOG.md; then
     git push --quiet --force-with-lease="$BRANCH:$old" origin "HEAD:refs/heads/$BRANCH" || exit 1
 fi

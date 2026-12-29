@@ -15,6 +15,7 @@ SECTIONS = (
 )
 HEADING = re.compile(r"##\s+release note\s*$", re.I)
 ITEM = re.compile(r"-\s+(new|changed|update|known):\s*(\S.*)", re.I)
+OTHER_KIND = re.compile(r"-\s+([a-z]+):\s", re.I)
 NONE = re.compile(r"(?:-\s+)?none,\s*internal\b[\s:,;.()\-–—]*(.*)", re.I)
 NOT_PLAIN = (
     re.compile(r"(?:\bscripts/\S*[\w-]|[\w./-]*[\w-]\.(?:sh|mjs|cjs|js|ts|py|ps1)\b)", re.I),
@@ -26,7 +27,7 @@ NOT_PLAIN = (
 
 
 def block(body):
-    items, none_reason, inside, open_item = [], None, False, False
+    items, none_reason, unknown, inside, open_item = [], None, [], False, False
     for line in live_lines(body.replace("\r\n", "\n")):
         line = line.rstrip()
         if line.startswith("#"):
@@ -44,7 +45,10 @@ def block(body):
             items[-1][1] += " " + line
         else:
             open_item = False
-    return items, none_reason
+            other = OTHER_KIND.match(line)
+            if other:
+                unknown.append((other[1], line))
+    return items, none_reason, unknown
 
 
 def not_plain(text):
@@ -91,12 +95,13 @@ def noticeable(path, audience):
 
 
 def check(body, paths, audience):
-    items, none_reason = block(body)
+    items, none_reason, unknown = block(body)
     bad = [
         f"'{word}' is not plain words, in the line: - {kind}: {text}"
         for kind, text in items
         for word in not_plain(text)
     ]
+    bad += [f"'{kind}' is not new, changed, update or known, in the line: {line}" for kind, line in unknown]
     if bad:
         return bad
     if items or not any(noticeable(p, audience) for p in paths):
@@ -105,7 +110,7 @@ def check(body, paths, audience):
         return []
     return [
         "this change touches what a user can notice: add a '## Release note' block with "
-        "'- new:', '- changed:', '- update:' or '- known:' lines, or 'none, internal: <why>' "
+        "'- new:', '- changed:', '- update:' or '- known:' lines, or 'none, internal: <why, three words or more>' "
         "(docs/release/changelog-shape.md)"
     ]
 

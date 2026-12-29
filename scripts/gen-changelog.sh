@@ -151,7 +151,8 @@ END {
 render_notes() {
     echo
     echo "## [Unreleased]"
-    git log --no-merges --format='%x1e%b' "$1" \
+    git log --first-parent --invert-grep --grep='^chore(release): .*list the new release notes under Unreleased' \
+        --format='%x1e%b' "$1" \
         | python3 -I "$SCRIPT_DIR/lib/release_note.py" render
 }
 

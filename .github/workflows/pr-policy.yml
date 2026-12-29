@@ -66,13 +66,13 @@ jobs:
           PR_CREATED: ${{ github.event.pull_request.created_at }}
         run: |
           set -euo pipefail
-          since="$(git log --diff-filter=A --format=%ct refs/remotes/origin/policy-base -- scripts/lib/release_note.py | tail -n 1)"
+          since="$(git log --first-parent --diff-filter=A --format=%ct refs/remotes/origin/policy-base -- scripts/lib/release_note.py | tail -n 1)"
           if [ -z "$since" ] || [ "$(date -d "$PR_CREATED" +%s)" -le "$since" ]; then
             echo "opened before the release-note check reached the base branch"
             exit 0
           fi
           gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > "$RUNNER_TEMP/pr-files.txt"
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr-files.txt"
           python3 -I "$RUNNER_TEMP/base-tools/scripts/lib/release_note.py" check \
             "$RUNNER_TEMP/pr-body.md" "$RUNNER_TEMP/pr-files.txt" "$RUNNER_TEMP/base-tools/scripts/release/audience.json"
       - name: Evaluate code-owner review
