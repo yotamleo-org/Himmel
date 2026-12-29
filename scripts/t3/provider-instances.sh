@@ -603,7 +603,8 @@ BACKSTOP_JQ='
       (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
-        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))'
+        else ($caps + (if $id == "claudeAgent_graphify" then [{name:"ENABLE_TOOL_SEARCH",value:"false"}] else [] end)) as $defaults
+          | $env + [$defaults[] | select(.name as $n | $have | index($n) | not)] end))'
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" "$BACKSTOP_JQ")" \
     || die 2 "backstop merge failed"
 # shellcheck disable=SC2016
