@@ -38,7 +38,7 @@ tip() { git -C "$w/origin.git" rev-parse --verify --quiet refs/heads/graph-data;
 
 echo "1. a report whose member list holds two neighbouring names that read as a key:"
 publish
-echo "   exit $rc ${said:-}"
+echo "   ${said:+$said, }exit $rc"
 [ "$rc" = 0 ] || fail "the publish of the two neighbouring names did not go through"
 report=$(git -C "$w/origin.git" cat-file blob refs/heads/graph-data:GRAPH_REPORT.md) || fail "no published report"
 rows=$(grep -c '^Nodes (' <<< "$report")
@@ -52,7 +52,7 @@ echo "2. the same report with a made-up key outside the member rows:"
 label="api_key"
 printf '%s = "%s"\n' "$label" "$value" >> "$w/src/GRAPH_REPORT.md"
 publish
-echo "   exit $rc ${said:-}"
+echo "   ${said:+$said, }exit $rc"
 [ "$rc" = 3 ] && [ -n "$said" ] || fail "the made-up key was not refused"
 [ "$(tip)" = "$before" ] || fail "a refused publish moved the branch"
 echo "   the published branch did not move"
