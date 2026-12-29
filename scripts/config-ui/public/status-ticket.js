@@ -103,23 +103,13 @@ function runVerdict(r) {
   return ["No result", "w21-warn"];
 }
 
-function suiteSummary(r) {
-  const entries = Object.values(r.results ?? {});
-  if (!entries.length) return r.suites?.length ? many(r.suites.length, "suite") : "";
-  const pass = entries.filter((v) => v === "PASS").length;
-  const total = Math.max(r.suites?.length ?? 0, entries.length);
-  return `${pass}/${total} passed`;
-}
-
-function runsPane(model, runs, now) {
-  const p = pane("Test runs"), src = model.sources.db;
+function runsPane(model, more, now) {
+  const p = pane("Test runs"), src = model.sources.db, runs = more?.runs;
   p.dataset.pane = "runs";
-  if (!runs.length) {
-    if (src.state !== "ok") p.append(line(`Test runs cannot be read${src.reason ? `: ${src.reason}` : ""}.`, "w21-fact w21-warn"));
-    else p.append(line("No test runs recorded — not proven."));
-    return p;
-  }
-  for (const r of runs) {
+  if (!more) p.append(line("Reading test runs…"));
+  else if (!runs || (!runs.total && src.state !== "ok")) p.append(line(`Test runs cannot be read${src.reason ? `: ${src.reason}` : ""}.`, "w21-fact w21-warn"));
+  else if (!runs.total) p.append(line("No test runs recorded — not proven."));
+  for (const r of runs?.list ?? []) {
     const row = make("div", "w21-rel");
     row.dataset.run = r.runId;
     row.dataset.state = r.state;
@@ -130,13 +120,15 @@ function runsPane(model, runs, now) {
       r.commit ? r.commit.slice(0, 8) : "no commit",
       r.dirty ? "uncommitted or patch" : "",
       r.place,
-      suiteSummary(r),
-      r.sha256 ? `log ${r.sha256.slice(0, 8)}` : "no log",
+      r.total ? `${r.passed}/${r.total} passed` : "",
+      r.log ? `log ${r.log}` : "no log",
       Number.isFinite(ts) ? `${span(now - ts)} ago` : "",
     ].filter(Boolean);
     row.append(make("b", cls, label), r.purpose ? make("span", "", ` · ${r.purpose}`) : "", make("small", cls, parts.join(" · ")));
     p.append(row);
   }
+  const older = runs ? runs.total - runs.list.length : 0;
+  if (older > 0) p.append(line(`${many(older, "older run")} not shown.`));
   return p;
 }
 
@@ -265,7 +257,7 @@ function awayPage(model, ui, go, now) {
     prs.append(row);
   }
   three.append(prs);
-  if (info.runs?.length) three.append(runsPane(model, info.runs, now));
+  if (info === more) three.append(runsPane(model, more, now));
   el.append(three, ...rows(model, ui, go, "Waiting on it here", c.neededBy), ...rows(model, ui, go, "Part of it here", c.children));
   return el;
 }
@@ -277,8 +269,7 @@ export function ticketPage(model, ui, go) {
   if (ui.sub && picked) return subtaskPage(model, t, picked, now);
   const el = make("div", "w21-ticket"), three = make("div", "w21-three"), c = connections(model, t.key);
   three.append(sessions(model, t, now), pullRequests(model, t), relations(model, t.key, c, go));
-  const ticketRuns = t.runs ?? readMore(model, t.key)?.runs ?? [];
-  el.append(ladder(model, t.step), means(model, t.step, t.note), three, runsPane(model, ticketRuns, now), subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
+  el.append(ladder(model, t.step), means(model, t.step, t.note), three, runsPane(model, readMore(model, t.key), now), subtaskList(model, t, cut, readMore(model, t.key), ui, go, now), ...rows(model, ui, go, "Jira child tickets", c.children), ...outsideList(model, c, go));
   return el;
 }
 

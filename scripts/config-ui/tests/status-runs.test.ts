@@ -1,12 +1,12 @@
 // Tests: scripts/config-ui/status-runs.ts
-// Promise: type='run' rows are read from the state database, projected per ticket newest first with honest proven vs not-proven verdicts, and rendered safely on the ticket page.
+// Promise: the ticket page gets the newest test runs of its own ticket, a bounded number of them, with honest proven vs not-proven verdicts, and the Status overview carries none.
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readDbFacts, type DbRow } from "../status-db";
-import { runsByTicket, runsFor } from "../status-runs";
-import { buildStatus, ticketMore, type Facts } from "../status-model";
+import { readDbFacts, readTicketRuns, type DbRow } from "../status-db";
+import { createStatusReader } from "../status-reader";
+import { RUNS_SHOWN, ticketRuns } from "../status-runs";
 import { ticketPage } from "../public/status-ticket.js";
 // @ts-ignore plain ESM modules
 import { openWriter, transact } from "../../state/db.mjs";
@@ -14,7 +14,6 @@ import { openWriter, transact } from "../../state/db.mjs";
 import { HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 import fixture from "./fixtures/status-model.json";
 
-const SHA_B = "b".repeat(40);
 const LOG_SUM = "c".repeat(64);
 const dirs: string[] = [];
 const scratch = () => { const d = mkdtempSync(join(realpathSync(tmpdir()), "status-runs-")); dirs.push(d); return d; };
@@ -43,120 +42,84 @@ afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
+const good = { ticket: "PROJ-1", commit: HEAD, dirty: false, place: "vm-1", rc: 0, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T10:00:00.000Z", for: "unit" };
+const makeRow = (state: string, body: Record<string, unknown>): DbRow => ({ id: "r-1", type: "run", state, owner: null, changed: "2026-12-25T12:00:00.000Z", body });
+const one = (state: string, body: Record<string, unknown>, plain = (s: string) => s) => ticketRuns([makeRow(state, body)], 1, plain).list[0];
+
 function seedRunRows(dbPath: string, runs: { id: string; state: string; data: Record<string, unknown> }[]) {
   const db = openWriter(dbPath);
   try {
     transact(db, (tx: any) => {
       for (const r of runs) {
-        const opened = tx.append({
-          kind: "row.open", subject: r.id, actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
-          source_key: `row-${r.id}-0-open`, body: { id: r.id, type: "run", data: r.data },
-        });
-        tx.append({
-          kind: "row.set", subject: r.id, actor: "import-runs", actor_role: "cron", trust: "exec", source: "row",
-          source_key: `row-${r.id}-${opened.id}-${r.state}`, body: { id: r.id, prev: opened.id, state: r.state },
-        });
+        const row = { subject: r.id, actor: "import-runs", actor_role: "cron", trust: "exec", source: "row" };
+        const opened = tx.append({ ...row, kind: "row.open", source_key: `row-${r.id}-0-open`, body: { id: r.id, type: "run", data: r.data } });
+        tx.append({ ...row, kind: "row.set", source_key: `row-${r.id}-${opened.id}-${r.state}`, body: { id: r.id, prev: opened.id, state: r.state } });
       }
     }, { rows: true });
   } finally { db.close(); }
 }
 
-test("status-db reads finished run rows from the state database", () => {
+const many = (n: number) => Array.from({ length: n }, (_, i) => ({
+  id: `r-${901 + i}`, state: "green", data: { ...good, run_id: `run-${i}`, started: `2026-12-25T10:${String(i).padStart(2, "0")}:00.000Z` },
+}));
+
+test("one ticket reads only its newest runs and the count of all of them, and the shared facts read none", () => {
   const s = seedStatusDb(scratch(), { work: true });
-  seedRunRows(s.dbPath, [
-    { id: "r-901", state: "green", data: { run_id: "run-1", ticket: "PROJ-1", commit: HEAD, dirty: false, place: "vm-1", started: "2026-12-25T10:00:00.000Z", ended: "2026-12-25T10:02:00.000Z", rc: 0, suites: ["scripts/a.sh"], results: { "scripts/a.sh": "PASS" }, sha256: LOG_SUM, for: "builder: unit" } },
-    { id: "r-902", state: "red", data: { run_id: "run-2", ticket: "PROJ-1", commit: SHA_B, dirty: true, place: "vm-2", started: "2026-12-25T11:00:00.000Z", ended: "2026-12-25T11:03:00.000Z", rc: 1, suites: ["scripts/a.sh"], results: { "scripts/a.sh": "FAIL" }, sha256: LOG_SUM, for: "builder: red" } },
-  ]);
-  const f = readDbFacts(s.env);
-  const runRows = f.rows.filter((r) => r.type === "run");
-  expect(runRows.map((r) => [r.id, r.state, r.body.run_id])).toEqual([["r-901", "green", "run-1"], ["r-902", "red", "run-2"]]);
+  seedRunRows(s.dbPath, [...many(RUNS_SHOWN + 3), { id: "r-990", state: "red", data: { ...good, run_id: "other", ticket: "PROJ-2" } }]);
+  const got = readTicketRuns(s.env, "PROJ-1", RUNS_SHOWN);
+  expect(got.total).toBe(RUNS_SHOWN + 3);
+  expect(got.rows.map((r) => r.body.run_id)).toEqual(Array.from({ length: RUNS_SHOWN }, (_, i) => `run-${RUNS_SHOWN + 2 - i}`));
+  expect(readDbFacts(s.env).rows.filter((r) => r.type === "run")).toEqual([]);
 });
 
-test("runsByTicket sorts newest first, distinguishes proven green from dirty or missing-log green, and applies plain redaction", () => {
-  const makeRow = (id: string, state: string, body: Record<string, unknown>): DbRow => ({ id, type: "run", state, owner: "thread-1", changed: "2026-12-25T12:00:00.000Z", body });
-  const plain = (s: string) => s.replaceAll("/secret/path", "(file)");
-  const map = runsByTicket([
-    makeRow("r-1", "green", { run_id: "old-proven", ticket: "PROJ-1", commit: HEAD, dirty: false, suites: ["a.sh", "b.sh"], results: { "a.sh": "PASS", "b.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T09:00:00.000Z", ended: "2026-12-25T09:05:00.000Z", rc: 0, place: "vm-1", for: "check /secret/path" }),
-    makeRow("r-2", "green", { run_id: "dirty-green", ticket: "PROJ-1", commit: HEAD, dirty: true, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T10:00:00.000Z" }),
-    makeRow("r-3", "green", { run_id: "nolog-green", ticket: "PROJ-1", commit: HEAD, dirty: false, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: "", started: "2026-12-25T11:00:00.000Z" }),
-    makeRow("r-4", "running", { run_id: "live-run", ticket: "PROJ-2", commit: SHA_B, dirty: false, suites: ["a.sh"], started: "2026-12-25T11:30:00.000Z", place: "vm-3" }),
-    makeRow("r-5", "green", { run_id: "no-ticket", ticket: "", commit: HEAD, dirty: false, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T11:40:00.000Z" }),
-  ], plain);
-  expect(map.get("PROJ-1")!.map((r) => [r.runId, r.proven, r.dirty])).toEqual([
-    ["nolog-green", false, false],
-    ["dirty-green", false, true],
-    ["old-proven", true, false],
-  ]);
-  expect(map.get("PROJ-1")![2].purpose).toBe("check (file)");
-  expect(runsFor([makeRow("r-4", "running", { run_id: "live-run", ticket: "PROJ-2", commit: SHA_B, suites: ["a.sh"], started: "2026-12-25T11:30:00.000Z" })], "PROJ-2", plain)[0].proven).toBe(false);
-  expect(map.size).toBe(2);
-});
-
-test("buildStatus and ticketMore attach runs only to tickets that have them", () => {
+test("the ticket answer carries the runs, the overview does not", async () => {
   const s = seedStatusDb(scratch());
-  seedRunRows(s.dbPath, [
-    { id: "r-901", state: "green", data: { run_id: "run-1", ticket: "PROJ-1", commit: HEAD, dirty: false, place: "vm-1", started: "2026-12-25T10:00:00.000Z", ended: "2026-12-25T10:02:00.000Z", rc: 0, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, for: "builder: green" } },
-  ]);
-  const db = readDbFacts(s.env);
-  const ok = { state: "ok" as const, stale: false };
-  const absent = { state: "absent" as const, stale: false };
-  const f: Facts = {
-    jira: null, db, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: "o/n",
-    sources: { jira: absent, db: ok, git: absent, t3: absent, workers: absent, promises: absent, owed: absent, github: absent },
-  };
-  const { model } = buildStatus(f, null, Date.parse("2026-12-25T12:00:00.000Z"));
-  const p1 = model.tickets.find((t) => t.key === "PROJ-1")!;
-  const p2 = model.tickets.find((t) => t.key === "PROJ-2")!;
-  expect(p1.runs).toHaveLength(1);
-  expect(p1.runs![0].proven).toBe(true);
-  expect(p2.runs).toBeUndefined();
-  expect(ticketMore(f, "PROJ-1")!.runs).toHaveLength(1);
-  expect(ticketMore(f, "PROJ-2")!.runs).toBeUndefined();
+  seedRunRows(s.dbPath, many(RUNS_SHOWN + 1));
+  const reader = createStatusReader({ env: s.env, senv: () => s.env, repo: s.env.HOME, now: () => Date.now(), redact: (x) => x });
+  const more = await reader.ticket("PROJ-1");
+  expect([more!.runs!.total, more!.runs!.list.length, more!.runs!.list[0].runId]).toEqual([RUNS_SHOWN + 1, RUNS_SHOWN, `run-${RUNS_SHOWN}`]);
+  expect(JSON.stringify(await reader.read())).not.toContain("run-1");
 });
 
-test("ticketPage renders Test runs pane, shows not-proven when empty, and escapes hostile text", () => {
-  const HOSTILE = "<img src=x onerror=alert(1)>";
-  const runs = [
-    { id: "r-1", runId: "run-1", state: "green", proven: true, dirty: false, commit: HEAD, place: "vm-1", owner: "t", purpose: HOSTILE, started: "2026-01-15T11:00:00.000Z", ended: "2026-01-15T11:05:00.000Z", rc: 0, signal: "", suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM },
-    { id: "r-2", runId: "run-2", state: "red", proven: false, dirty: true, commit: SHA_B, place: "vm-2", owner: "t", purpose: "red check", started: "2026-01-15T10:00:00.000Z", ended: "2026-01-15T10:02:00.000Z", rc: 1, signal: "", suites: ["a.sh", "b.sh"], results: { "a.sh": "FAIL", "b.sh": "PASS" }, sha256: LOG_SUM },
-  ];
-  const tickets = fixture.model.tickets.map((t) => (t.key === "PROJ-4" ? { ...t, runs } : t));
-  const m = { ...fixture.model, tickets, closed: fixture.closed.tickets, more: fixture.more };
-  const el = ticketPage(m, { t: "PROJ-4" }, () => {}) as unknown as El;
-  const [pane] = el.marked("pane", "runs");
-  expect(pane.textContent).toContain("Proven green");
-  expect(pane.textContent).toContain("Red");
-  expect(pane.textContent).toContain("uncommitted or patch");
-  expect(pane.textContent).toContain("1/2 passed");
-  expect(pane.textContent).toContain(HOSTILE);
-  expect(pane.tags("img")).toEqual([]);
-  const empty = ticketPage(m, { t: "PROJ-1" }, () => {}) as unknown as El;
-  expect(empty.marked("pane", "runs")[0].textContent).toContain("No test runs recorded — not proven.");
+test("a run carries suite counts and redacted, cut text, never its suite list", () => {
+  const run = one("green", { ...good, suites: ["a.sh", "b.sh"], results: { "a.sh": "PASS" }, for: "check /secret/path " + "x".repeat(500) }, (s) => s.replaceAll("/secret/path", "(file)"));
+  expect([run.passed, run.total, run.log]).toEqual([1, 2, "cccccccc"]);
+  expect(run.purpose).toStartWith("check (file) x");
+  expect(run.purpose).toHaveLength(200);
+  expect(Object.keys(run)).not.toContain("suites");
 });
 
-test("a green run with nonzero or missing exit code is not proven", () => {
-  const makeRow = (id: string, body: Record<string, unknown>): DbRow => ({ id, type: "run", state: "green", owner: "thread-1", changed: "2026-12-25T12:00:00.000Z", body });
-  const base = { ticket: "PROJ-9", commit: HEAD, dirty: false, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T12:00:00.000Z" };
-  const runs = runsFor([
-    makeRow("r-10", { ...base, run_id: "rc-nonzero", rc: 1, started: "2026-12-25T12:02:00.000Z" }),
-    makeRow("r-11", { ...base, run_id: "rc-missing", started: "2026-12-25T12:01:00.000Z" }),
-    makeRow("r-12", { ...base, run_id: "rc-zero", rc: 0, started: "2026-12-25T12:00:00.000Z" }),
-  ], "PROJ-9", (s) => s);
-  expect(runs.map((r) => [r.runId, r.rc, r.proven])).toEqual([
-    ["rc-nonzero", 1, false],
-    ["rc-missing", null, false],
-    ["rc-zero", 0, true],
-  ]);
-});
-
-test("a run is not proven without a clean flag, with a failure outside its suite list, or when it is not green", () => {
-  const good = { ticket: "PROJ-9", commit: HEAD, dirty: false, rc: 0, suites: ["a.sh"], results: { "a.sh": "PASS" }, sha256: LOG_SUM, started: "2026-12-25T12:00:00.000Z" };
-  const proven = (state: string, body: Record<string, unknown>) =>
-    runsFor([{ id: "r-20", type: "run", state, owner: null, changed: "2026-12-25T12:00:00.000Z", body }], "PROJ-9", (s) => s)[0].proven;
+test("only a green run of a clean commit with exit code 0, a log and no failure is proven", () => {
   expect([
-    proven("green", good),
-    proven("green", { ...good, dirty: undefined }),
-    proven("green", { ...good, results: { "a.sh": "PASS", "b.sh": "FAIL" } }),
-    proven("red", good),
-  ]).toEqual([true, false, false, false]);
+    one("green", good),
+    one("red", good),
+    one("green", { ...good, dirty: true }),
+    one("green", { ...good, dirty: undefined }),
+    one("green", { ...good, rc: 1 }),
+    one("green", { ...good, rc: undefined }),
+    one("green", { ...good, sha256: "" }),
+    one("green", { ...good, commit: "" }),
+    one("green", { ...good, results: { "a.sh": "PASS", "b.sh": "FAIL" } }),
+  ].map((r) => r.proven)).toEqual([true, false, false, false, false, false, false, false, false]);
+});
+
+test("the ticket page draws the runs, says how many are left out, and tells reading, unreadable and none apart", () => {
+  const HOSTILE = "<img src=x onerror=alert(1)>";
+  const list = [one("green", { ...good, for: HOSTILE }), one("red", { ...good, run_id: "run-2", dirty: true, suites: ["a.sh", "b.sh"], results: { "a.sh": "FAIL", "b.sh": "PASS" } })];
+  const paneFor = (runs: unknown) => {
+    const more = runs === undefined ? fixture.more : { ...fixture.more, "PROJ-4": { merged: [], runs } };
+    const m = { ...fixture.model, closed: fixture.closed.tickets, more };
+    return (ticketPage(m, { t: "PROJ-4" }, () => {}) as unknown as El).marked("pane", "runs")[0];
+  };
+  const drawn = paneFor({ total: 5, list });
+  expect(drawn.textContent).toContain("Proven green");
+  expect(drawn.textContent).toContain("Red");
+  expect(drawn.textContent).toContain("uncommitted or patch");
+  expect(drawn.textContent).toContain("1/2 passed");
+  expect(drawn.textContent).toContain("3 older runs not shown.");
+  expect(drawn.textContent).toContain(HOSTILE);
+  expect(drawn.tags("img")).toEqual([]);
+  expect(paneFor(undefined).textContent).toContain("Reading test runs…");
+  expect(paneFor(null).textContent).toContain("Test runs cannot be read");
+  expect(paneFor({ total: 0, list: [] }).textContent).toContain("No test runs recorded — not proven.");
 });
