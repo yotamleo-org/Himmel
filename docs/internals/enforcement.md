@@ -2946,11 +2946,21 @@ the list the script reads. `register`, `retire` and `pass-on` must be typed out 
 full; a variable, a wildcard or a brace list in a direct call is answered with
 "cannot be parsed". The script itself refuses when the registered primary
 chief is not the one `--from` names, and checks that T3 shows the new thread
-as launched by the primary chief's thread, not delegated or forked, not settled,
+as launched by the primary chief's thread or opened by the operator in T3's web
+app (T3's own record of who created it), not delegated or forked, not settled,
 with a turn that is running, waiting or completed and a latest turn that did not
 fail; it reads that one thread's record (`thread-list.sh --record`), for at most
 90 seconds. Anything it cannot read is a refusal and nothing is written. A chief
 that ended without passing on needs the operator's `register`.
+
+When the list `pass-on` would write is the one under the account's own home
+folder, the settings that choose T3's record or program
+(`CHIEF_TARGET_THREAD_LIST`, `T3_USERDATA`, `T3_SEND_BIN`, `T3_SEND_PROJECT`,
+`T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`) are ignored. After a `pass-on`, and
+after a `register --primary --mode t3` for this checkout's repository, the script
+also sets the thread the line wakes (`row.sh chief`) and the Telegram names
+(`chief-route.ts t3-register`, `t3-unregister` for the outgoing chief's). A
+failed step is a warning that names the command; the entry stays written.
 
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 

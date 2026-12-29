@@ -2,7 +2,7 @@
 # verify: fix
 # mutate: scripts/telegram/chief-route.ts::if (sent.down && w.file && (c.cli || held.waits)) return park(w, why);
 # tools: bun
-# evidence: a Telegram line written while T3 is down arrives once after T3 is back, under the id of its Telegram message and with no notice in between, and a line that waits when lockdown is set is never sent. (message id: https://core.telegram.org/bots/api#message)
+# evidence: a Telegram line written while T3 is down arrives once after T3 is back, under the id of its Telegram message, with no notice while it waits and one naming the chief when it arrives, and a line that waits when lockdown is set is never sent. (message id: https://core.telegram.org/bots/api#message)
 # not-shown: a real T3 server, a real Telegram chat, the live bridge and its one-second timer (T3 and the clock of the retry are faked), and how long a real T3 outage lasts (the notice call is https://core.telegram.org/bots/api#sendmessage)
 set -u
 
@@ -49,7 +49,8 @@ await retry();
 await retry();
 console.log(`sent to T3 after it is back: ${sent.join(" | ") || "nothing"}`);
 console.log(`told the operator then: ${said.join(" | ") || "nothing"}`);
-if (sent.length !== 1 || sent[0] !== "tg:7:41 [telegram from=7 chat=7 msg=41] status please" || said.length !== 0) process.exit(1);
+if (sent.length !== 1 || sent[0] !== "tg:7:41 [telegram from=7 chat=7 msg=41] status please" || said.join() !== "→ T3 chief demo-chief") process.exit(1);
+said.length = 0;
 
 up = false;
 await write(42, "go ahead");

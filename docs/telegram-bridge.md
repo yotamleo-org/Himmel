@@ -170,9 +170,10 @@ A line that arrives more than a minute after you wrote it also carries
   not sent and you are told, and while the list is empty or unreadable the line
   waits. A line that T3 has not refused and that goes stale while it is queued is
   not sent.
-- **Delivery:** T3 starts a turn or queues one if the chief is busy. The bridge
-  sends no success receipt. With no live chief you get one line saying
-  nothing was sent, and an open ask stays open. A send that times out says it may
+- **Delivery:** T3 starts a turn or queues one if the chief is busy. Once T3 took
+  the line you get `→ T3 chief <name>`, with `(<old name> handed over)` when it
+  went to a successor; a copy to a successor is not announced. With no live chief
+  you get one line saying nothing was sent, and an open ask stays open. A send that times out says it may
   have arrived; the bridge does not send that line again. `/chiefs` and the
   buttons say that T3 did not answer. A station with no `t3` program behaves as
   if there were no T3 chief.

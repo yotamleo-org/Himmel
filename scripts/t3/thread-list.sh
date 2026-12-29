@@ -397,7 +397,8 @@ def record(con, tid):
                    if s != "queued" and not (s == "cancelled" and started is None)), None)
     out = {"threadId": tid, "launchedFrom": (thread.get("launchedFrom") or {}).get("threadId"),
            "turnRan": any(started is not None and s in ACTIVE + ("waiting", "completed") for s, started in runs),
-           "queued": any(s == "queued" for s, _ in runs)}
+           "queued": any(s == "queued" for s, _ in runs),
+           "createdBy": thread.get("createdBy"), "creationSource": thread.get("creationSource")}
     if "settledOverride" in thread and thread["settledOverride"] in (None, "active", "settled"):
         out["settled"] = thread["settledOverride"] == "settled"
     lineage = thread.get("lineage")

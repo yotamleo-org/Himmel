@@ -722,7 +722,7 @@ async function arrived(w: Waiting, saidRetired: boolean, bound: { close: () => P
   if (saidRetired) markRetired(c.root, thread);
   await noteScopeAsk(c.root, chat, thread, held.body);
   try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
-  if (held.ended && !held.copy && held.msg.reply_to_message_id != null) await tell(c, chat, `→ chief ${held.label} (${held.was} handed over)`);
+  if (!held.copy) await tell(c, chat, `→ T3 chief ${held.label}${held.was ? ` (${held.was} handed over)` : ""}`, thread);
   const gone = saidRetired || readRetired(c.root).has(thread);
   if (held.copy && gone) await tell(c, chat, `⚠️ T3 chief "${held.label}" has retired as well — your line was not copied further. If no answer comes, send it again.`);
   if (!c.cli || held.copy || !(gone || w.pointed)) { await dropHeld(file); return leave(w); }

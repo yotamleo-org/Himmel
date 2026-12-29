@@ -1526,6 +1526,24 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     expect(sent).toEqual([]);
   });
 
+  test("a send is handed the access list to watch and the held file to measure from", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const guards: any[] = [];
+    await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, async (_to, _text, _key, _ms, guard) => { guards.push(guard); return { ok: true, detail: "" }; }, { t3: cli });
+    await chiefDeliveriesIdle();
+    expect(guards).toHaveLength(1);
+    expect(guards[0].access).toBe(process.env.TELEGRAM_ACCESS_PATH!);
+    expect(guards[0].since).toStartWith(join(r, "consoles", "held"));
+  });
+
+  test("a send that is under way does not arrive when the access list is rewritten while T3 answers", async () => {
+    const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `touch -d '+1 minute' "$TELEGRAM_ACCESS_PATH"` }); const { cli } = fakeT3([thread(OLD)]);
+    await withEnv({ ...env, TELEGRAM_ACCESS_PATH: accessList(["7"]) }, async () => {
+      await routeToConsole(r, { from: 7, chat_id: 7, message_id: 41 }, plain("go ahead", OLD, true), async () => {}, spawnT3Send, { t3: cli });
+      await chiefDeliveriesIdle();
+    });
+    expect(existsSync(join(dir, "sent"))).toBe(false);
+  });
+
   for (const [how, mark] of [["is set", "lockdown"], ["is set and lifted", "consoles/lockdown-seen"]]) {
     test(`a send that is under way does not arrive when a lockdown ${how} while T3 answers`, async () => {
       const r = root(); const dir = root(); const { env } = stubT3(dir, { onShow: `echo ${Date.now() + 60_000} > '${join(r, mark)}'` }); const { cli } = fakeT3([thread(OLD)]);

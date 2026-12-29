@@ -11730,7 +11730,7 @@ describe("T3 chief delivery", () => {
     expect(existsSync(join(r, "consoles"))).toBe(false);
   });
 
-  test("a registered T3 chief gets the operator's line in the inbox shape without a receipt", async () => {
+  test("a registered T3 chief gets the operator's line in the inbox shape, and the operator is told", async () => {
     const r = root(); await registerT3Chief(r, T3_NAME, T3);
     await rememberSent(r, 7, 500, { text: "Needs you: pick [A] or B" });
     const { sent, send } = recorder();
@@ -11738,7 +11738,7 @@ describe("T3 chief delivery", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].thread).toBe(T3);
     expect(sent[0].text).toMatch(/^\[telegram from=7 chat=7 reply_to=500 quote="Needs you: pick \[A\) or B"\] take B ⏎ and ship$/);
-    expect(out).toEqual([]);
+    expect(out).toEqual([`→ T3 chief ${T3_NAME}`]);
   });
 
   test("a T3 chief gets no quote= for a quoted message the bridge did not send", async () => {

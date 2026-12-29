@@ -25,7 +25,7 @@ await routeToConsole(root, { from: 7, chat_id: 7, message_id: 41 }, { kind: "con
 await chiefDeliveriesIdle?.();
 console.log(`told the operator: ${said.join(" | ")}`);
 console.log(`sent to T3: ${sent.join(" | ") || "nothing"}`);
-if (said.length || sent.length !== 1 || !sent[0].startsWith(thread)) process.exit(1);
+if (said.join() !== "→ T3 chief Epoch chief" || sent.length !== 1 || !sent[0].startsWith(thread)) process.exit(1);
 await ackLastLine(root, thread);
 const line = (await Bun.file(`${root}/sessions/__chat__/outbox.jsonl`).text().catch(() => "")).trim();
 console.log(`outbox after ack: ${line || "empty"}`);
