@@ -95,8 +95,6 @@ fi
 echo "== hourly runs keep recent logs and prune only expired archives =="
 history="$TMP_REAP_CADENCE_LOG.d"
 mkdir -p "$history" || exit 1
-touch "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
-perl -e 'my $old = time - 8*86400; utime($old, $old, @ARGV) == 2 or die $!' "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
 printf '#!/bin/sh\necho "$TICK" >&2\nexit "$RESULT"\n' > "$STUBS/ionice" || exit 1
 tick=${ROW#"17 * * * * "}
 tick=${tick/"$HIMMEL_ROOT/scripts/tmp-reap.sh"/"/dev/null"}
@@ -109,12 +107,16 @@ TICK=second RESULT=7 sh -c "$tick"
 assert_rc "a failed tick returns its status" 7 "$?"
 [ "$(cat "$TMP_REAP_CADENCE_LOG")" = second ] && pass "latest log stays readable" || fail "latest log stays readable"
 first=$(gzip -dc "$history"/run.????????.gz) && [ "$first" = first ] && pass "six-day-old log is readable" || fail "six-day-old log is readable"
-[ ! -e "$history/run.ABC12345.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
-[ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
 first_archive=$(find "$history" -name 'run.????????.gz' -mtime +4)
 [ -n "$first_archive" ] && pass "an archive keeps its run's time" || fail "an archive keeps its run's time"
+touch "$history/run.aB123456.gz" "$history/run.my-notes.gz" "$history/other.gz" || exit 1
+perl -e 'my $old = time - 8*86400; utime($old, $old, @ARGV) == 3 or die $!' \
+    "$history/run.aB123456.gz" "$history/run.my-notes.gz" "$history/other.gz" || exit 1
 TICK=third RESULT=0 sh -c "$tick"
 assert_rc "third tick succeeds" 0 "$?"
+[ ! -e "$history/run.aB123456.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
+[ -f "$history/run.my-notes.gz" ] && pass "pruning keeps the user's old file" || fail "pruning keeps the user's old file"
+[ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
 [ -f "$first_archive" ] && pass "pruning keeps the six-day-old archive" || fail "pruning keeps the six-day-old archive"
 rm -rf "$history" && : > "$history" || exit 1
 TICK=fourth RESULT=0 sh -c "$tick" 2>/dev/null

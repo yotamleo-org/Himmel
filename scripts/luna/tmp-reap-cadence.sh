@@ -44,7 +44,8 @@ cmd_log() {
   local history="$LOG.d" archive="" keep=0
   umask 077
   [ ! -L "$history" ] && [ ! -L "$LOG" ] || return 1
-  mkdir -p "$history" && find "$history" -maxdepth 1 -type f -name 'run.????????.gz' -mmin +10080 -delete ||
+  mkdir -p "$history" && LC_ALL=C find "$history" -maxdepth 1 -type f \
+    -name 'run.[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9].gz' -mmin +10080 -delete ||
     echo "tmp-reap-cadence: cannot prune $history; running anyway" >&2
   if [ -f "$LOG" ]; then
     if ! { archive="$(mktemp "$history/run.XXXXXXXX")" && gzip -c <"$LOG" >"$archive" && touch -r "$LOG" "$archive" && mv "$archive" "$archive.gz"; }; then
