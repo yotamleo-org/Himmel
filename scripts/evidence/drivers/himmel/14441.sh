@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# evidence: the state database write check names each planted write and telemetry breach, leaves the read-only twin alone, and passes a clean tree
-# verify: refactor
-# mutate: scripts/lint/check-state-db-writes.sh::$matching
-# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, and macOS
+# evidence: the state database write check still names each planted breach and passes a clean tree, and the runner holds all three merge test parts to the live state rule
+# verify: feature
+# mutate: scripts/ci/run-shell-tests.sh::*/scripts/handover/test-merge-on-green-c.sh
+# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a whole runner pass with a part that writes live state, the merge test parts themselves, and macOS
 set -u
 
 L=scripts/lint/check-state-db-writes.sh
+R=scripts/ci/run-shell-tests.sh
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 w="$(mktemp -d "${TMPDIR:?}/ev-lint.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
@@ -47,4 +48,22 @@ rc=$?
 printf '%s\n' "$out" | sed 's/^/| /'
 echo "exit $rc"
 { [ "$rc" -eq 0 ] && [ "$out" = "state-db-writes: ok" ]; } || fail "the clean tree did not pass"
+
+rule="$(awk '/^live_root=""$/ { on = 1 } on { print } on && /^_live_is_hard\(\) \{$/ { fn = 1 } fn && /^}$/ { exit }' "$R")" || fail "the runner cannot be read"
+case "$rule" in *'_live_is_hard()'*) ;; *) fail "the runner no longer holds the rule in this shape" ;; esac
+unset SUITE_LIVE_HARD
+eval "$rule"
+[ -n "${live_hard:-}" ] || fail "the runner names no strict live state list"
+
+echo "3. the three merge test parts"
+for part in test-merge-on-green.sh test-merge-on-green-b.sh test-merge-on-green-c.sh; do
+    _live_is_hard "work/scripts/handover/$part" || fail "$part is not held to the rule"
+    echo "held: $part"
+done
+
+echo "4. a name that is not listed"
+if _live_is_hard work/scripts/handover/test-merge-on-green-d.sh; then
+    fail "a name that is not listed is held to the rule"
+fi
+echo "not held: test-merge-on-green-d.sh"
 echo "EVIDENCE-CLAIM holds"
