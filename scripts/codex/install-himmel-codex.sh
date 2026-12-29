@@ -234,6 +234,7 @@ for p in $PLUGINS; do
         fi
         drop_old_versions "$p" "$want"
         echo "CHANGED     : refreshed $sel (copy differed at $want)"
+        [ "$same_number" = 1 ] || echo "NOTE        : open Codex threads must be restarted, and the plugin approved."
         same_number=1
       fi
       changed=$((changed + 1))
@@ -251,8 +252,6 @@ for p in $PLUGINS; do
     changed=$((changed + 1))
   fi
 done
-
-[ "$same_number" = 0 ] || echo "NOTE        : open Codex threads must be restarted, and the plugin approved."
 
 if [ "$HAVE_JQ" = "1" ]; then
   if known="$(jq -ers --arg market "$MARKET" '

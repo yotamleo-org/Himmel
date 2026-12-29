@@ -3492,9 +3492,10 @@ EOF
 
 _project_enables() {
     local f v
+    [ "$3" != project ] || jq -e --arg k "$2" '.enabledPlugins[$k] == true' "$1/.claude/settings.json" >/dev/null 2>&1 || return 1
     for f in "$1/.claude/settings.local.json" "$1/.claude/settings.json"; do
         [ -f "$f" ] || continue
-        v="$(jq -r --arg k "$2" '(.enabledPlugins // {}) | if has($k) then .[$k] | tostring else "unset" end' "$f" 2>/dev/null)" || return 1
+        v="$(jq -r --arg k "$2" '(.enabledPlugins // {}) | if has($k) then .[$k] == true else "unset" end' "$f" 2>/dev/null)" || return 1
         case "$v" in
             unset) ;;
             true) return 0 ;;
@@ -3635,7 +3636,7 @@ EOF
             case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
             if [ "$have" = "$want" ]; then
                 [ "$has_user" -eq 0 ] || continue
-                _project_enables "$ppath" "$name@himmel" || continue
+                _project_enables "$ppath" "$name@himmel" "$scope" || continue
                 [ -n "$path" ] && [ -d "$path" ] || continue
                 tree="$ROOT/marketplace/$src"
                 failed=0

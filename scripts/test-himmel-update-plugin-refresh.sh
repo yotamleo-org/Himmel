@@ -896,6 +896,16 @@ printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/setting
 drift_run
 assert_not_contains "(U1) switched off in the local settings: no call" "p1@himmel" "$log_d"
 
+project_new u1shared
+printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/settings.json"
+printf '{ "enabledPlugins": { "p1@himmel": true } }\n' > "$PROJ/.claude/settings.local.json"
+drift_run
+assert_not_contains "(U1) off in the shared settings: a project entry gets no call" "p1@himmel" "$log_d"
+project_new u1string
+printf '{ "enabledPlugins": { "p1@himmel": "true" } }\n' > "$PROJ/.claude/settings.json"
+drift_run
+assert_not_contains "(U1) a string is not switched on: no call" "p1@himmel" "$log_d"
+
 echo "Test: (14495) with an entry for the user the project gets no call"
 project_new u2
 jq --arg c "$p1c" '.plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
