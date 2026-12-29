@@ -26,10 +26,10 @@ git -C "$W/repo" -c user.name=made-up -c user.email=made-up@invalid commit -q --
 W="$W" node -e '
 const fs = require("node:fs");
 const W = process.env.W, repo = W + "/repo";
-const pair = "some" + "one:made" + "up";
+const pair = "someone:" + "madeup".repeat(2);
 const calls = [
   ["t1", "deny", "echo forbidden-word"],
-  ["t2", "deny", "echo forbidden-word " + "sk-" + "ant-" + "a".repeat(30)],
+  ["t2", "deny", "echo forbidden-word " + "sk-ant-" + "a".repeat(30)],
   ["t3", "deny", "curl -u " + pair + " https://example.invalid"],
   ["t4", "allow", "ls made-up-dir"],
 ];
@@ -44,14 +44,14 @@ echo "== build: three refused calls and one allowed call, all made up =="
 built="$(node "$tool" build --repo "$W/repo" --claude-dir "$W/claude" --log "$W/runs.jsonl" --now 2026-12-21T00:00:00Z --out "$W/corpus" 2>&1)" || fail "build failed"
 printf '%s\n' "${built//$W/W}"
 
+grep -q "left out for secrets 2" <<<"$built" || fail "the two calls with a key or a password were not left out"
+grep -rq -e made-up-dir "$W/corpus" || fail "the allowed call is missing"
+if grep -rqE 'sk-ant-|someone:' "$W/corpus"; then fail "a key or a password was copied"; fi
+
 echo "== the commands the corpus holds =="
 for name in word-guard.sh allowed; do
     W="$W" N="$name" node -e 'for (const l of require("node:fs").readFileSync(process.env.W + "/corpus/" + process.env.N + ".jsonl", "utf8").split("\n").filter(Boolean)) console.log("  " + process.env.N + ": " + JSON.parse(l).tool_input.command)' || fail "corpus not readable"
 done
-
-grep -q "left out for secrets 2" <<<"$built" || fail "the two calls with a key or a password were not left out"
-grep -rq -e made-up-dir "$W/corpus" || fail "the allowed call is missing"
-if grep -rqE 'sk-ant-|someone:' "$W/corpus"; then fail "a key or a password was copied"; fi
 
 echo "== weekly table =="
 table="$(node "$tool" weekly --repo "$W/repo" --log "$W/runs.jsonl" --now 2026-12-21T00:00:00Z 2>&1)" || fail "weekly failed"
