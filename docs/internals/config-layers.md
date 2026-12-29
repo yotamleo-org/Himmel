@@ -210,7 +210,12 @@ config loud and recoverable:
   An unaudited deletion, truncation or key loss alerts the operator's DM and
   every live chief inbox, naming the file, the lost keys and the newest backup
   that holds them. `config-audit.sh accept` takes the live set as healthy after a
-  deliberate hand edit.
+  deliberate hand edit. Each pass is counted in
+  `~/.himmel/state/config-audit/watch-days.jsonl`, one row per UTC day (passes,
+  failures, alerts, rereads and same-day gaps over ten minutes). The record
+  keeps 60 days without key names or values. `config-audit.sh week` shows
+  seven days, calculates gaps across midnight and marks days before the first
+  recorded pass as `no history`.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
   The operator restores from Telegram with `/config restore <id> <code>`
   (`scripts/telegram/README.md`). The code is a TOTP from a separate seed,
@@ -280,9 +285,11 @@ each key, names only), `put KEY` (value from stdin or a silent prompt;
 secret key of a dotenv file that `scripts/himmelctl/lib/secrets-manifest.json`
 lists, in `secrets` or `stationSecrets`, and prints names only; any other line is named by its number, and a
 file whose quoted value does not close on its line is refused) and `export-env <file>`
-(writes the keyring's himmel items to a new 0600 dotenv file).
-`block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`
-and `export-env` commands and direct keyring reads. That is not a full
+(writes the keyring's himmel items to a new 0600 dotenv file), and `restore KEY`
+(brings back the value the last store replaced; a kept value is removed after 7
+days by the next `put`, `put-if-absent`, `import-env`, `restore` or `status`).
+`block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`,
+`restore` and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
 (`. scripts/lib/himmel-secrets get KEY`), a gap still open.
 
@@ -447,9 +454,8 @@ numbers.
 
 Two keys an operator may have in `.env` are never read from it:
 
-- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
-  launchers export their own value, and the worker context guard reads the
-  process environment.
+- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; no himmel
+  launcher sets it.
 - `CODERABBIT_CLI_DISABLE` is dead: its reader went with the CodeRabbit CLI
   review step. Deleting the line is the operator's call.
 

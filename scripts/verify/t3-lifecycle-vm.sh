@@ -38,6 +38,14 @@ INV_ALLOW_HOME_DIRS=(
 INV_ALLOW_TMP=(
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
 )
+INV_ALLOW_PACKAGES=(
+    'rtk, which himmel-update.sh upgrades through apt when dpkg owns it::rtk'
+)
+inv_allow_pkgs_default() {
+    local e names=""
+    for e in "${INV_ALLOW_PACKAGES[@]}"; do names="$names|${e#*::}"; done
+    printf '^(%s)$' "${names#|}"
+}
 inv_allow_default() {
     local e home="" tmp=""
     for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
@@ -51,6 +59,7 @@ inv_allow_dirs_default() {
 }
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW-$(inv_allow_default)}"
 INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_dirs_default)}"
+INV_ALLOW_PKGS="${HIMMEL_T3_INV_ALLOW_PKGS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_pkgs_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
@@ -165,27 +174,47 @@ tart_slot_take() {
     return 3
 }
 
-BE="" VM="" SLOT_FD="" PORT="" GUEST_USER="" MUXO="" TART_RUN="" TART_IP="" LEASED=0 OS_ID="" OS_VER=""
+BE="" VM="" SLOT_FD="" SLOT_OLD_FD="" PORT="" GUEST_USER="" MUXO="" TART_RUN="" TART_IP="" LEASED=0 OS_ID="" OS_VER=""
 TART_CLONES=()
 TMP_DIRS=()
 STAGE_ROWS=()
 
-slot_lock_dir() {
-    local d="${HIMMEL_VM_AR_LOCK_DIR:-}"
-    [ -n "$d" ] || d="$(sed -n 's/.*HIMMEL_VM_AR_LOCK_DIR:-\([^}]*\)}.*/\1/p' "$VM_DIR/lib/vm-clone.sh" | head -n 1)"
-    [ -n "$d" ] && printf '%s\n' "$d"
+slot_lock_file() (
+    . "$VM_DIR/lib/vm-clone.sh" && vm_ar_lock_file "$1"
+)
+
+slot_old_lock_file() (
+    . "$VM_DIR/lib/vm-clone.sh" && vm_ar_old_lock_file "$1"
+)
+
+slot_close() {
+    [ -z "$SLOT_OLD_FD" ] || exec {SLOT_OLD_FD}>&-
+    [ -z "$SLOT_FD" ] || exec {SLOT_FD}>&-
+    SLOT_FD="" SLOT_OLD_FD=""
+}
+
+slot_open() {
+    local lockfile old name
+    case "$1" in
+        himmel-ar-[0-9]*) name="himmel-vm-ar-${1#himmel-ar-}.lock" ;;
+        *) name="himmel-vm-$1.lock" ;;
+    esac
+    if ! lockfile="$(slot_lock_file "$name")" || ! old="$(slot_old_lock_file "$name")"; then
+        say "cannot use the clone-slot lock file $name"
+        return 1
+    fi
+    exec {SLOT_FD}>>"$lockfile" || { SLOT_FD=""; return 1; }
+    [ -z "$old" ] || exec {SLOT_OLD_FD}>>"$old" || { SLOT_OLD_FD=""; slot_close; return 1; }
+}
+
+slot_flock() {
+    # prim-ok: takes or converts both locks of a slot on fds held for the whole run; with_lock only blocks inside a subshell
+    flock "$@" "$SLOT_FD" && { [ -z "$SLOT_OLD_FD" ] || flock "$@" "$SLOT_OLD_FD"; }
 }
 
 lx_slot_lock() {
-    local lockfile dir
-    dir="$(slot_lock_dir)" || { say "cannot read the clone-slot lock dir from vm-clone.sh"; return 1; }
-    case "$1" in
-        himmel-ar-[0-9]*) lockfile="$dir/himmel-vm-ar-${1#himmel-ar-}.lock" ;;
-        *) lockfile="$dir/himmel-vm-$1.lock" ;;
-    esac
-    exec {SLOT_FD}>"$lockfile" || return 1
-    # prim-ok: non-blocking slot probe that keeps the fd for the whole run; with_lock only blocks inside a subshell
-    flock -n "$SLOT_FD" || { exec {SLOT_FD}>&-; SLOT_FD=""; return 1; }
+    slot_open "$1" || return 1
+    slot_flock -n || { slot_close; return 1; }
 }
 
 purge_checkpoints() {
@@ -386,7 +415,7 @@ be_release() {
         lease drop "$VM" >/dev/null 2>&1
         LEASED=0
     fi
-    if [ -n "$SLOT_FD" ]; then exec {SLOT_FD}>&-; SLOT_FD=""; fi
+    slot_close
     for c in ${TMP_DIRS[@]+"${TMP_DIRS[@]}"}; do rm -rf "$c"; done
     TMP_DIRS=()
 }
@@ -488,7 +517,7 @@ inventory_run() {
 inv_offenders() {
     local out rows
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
-    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
+    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" "$INV_ALLOW_PKGS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
     local _rc=0
     grep . <<<"$rows" || _rc=$?
     [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }

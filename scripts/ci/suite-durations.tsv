@@ -101,14 +101,17 @@ scripts/security/test-security-audit-cadence.sh	8
 # broken ledger costs wall clock, nothing else; refresh it when the corpus has
 # moved enough that the shard times skew.
 #
-# REFRESH — replay one shell-unit-shard matrix run's logs (all shards at once):
-#   gh run view <run-id> --log \
-#     | sed -nE 's/.*\[(PASS|FAIL)\] ([^ ]+) \(([0-9]+)s\).*/\2\t\3/p;s/.*\[QUARANTINE\] ([^ ]+) \(rc=[0-9]+, ([0-9]+)s\).*/\1\t\2/p;s/.*\[FLAKE\] ([^ ]+) \(first run rc=[0-9]+, passed on retry, ([0-9]+)s\).*/\1\t\2/p' \
-#     | sort -u
-# then replace the rows below and update the source line above. A new suite adds no
-# row of its own: scripts/ci/ledger-drift.sh --no-row lists the suites with none, and
-# one refresh PR adds their rows in a batch under a trust-reviewed GO. A suite CI never
+# REFRESH — one command writes a renewed list from the last five green main runs:
+#   bash scripts/ci/ledger-drift.sh --renew <output file>
+# A row changes only when its median is off by more than 25% and 15 s; a suite
+# without a row gets one once three runs printed it. The command prints each change,
+# the run numbers and the balance before and after. Copy its file over this one in
+# one refresh PR under a trust-reviewed GO. The daily ledger-drift workflow offers
+# the same list and report as an artifact. A new suite adds no row of its own:
+# scripts/ci/ledger-drift.sh --no-row lists the suites with none. A suite CI never
 # prints (skip-listed, off-Linux, outside the scan roots) stays on that list.
+# The row of the deleted scripts/eval/compaction-handoff/test-compaction-ab.sh stays:
+# the ledger-drift-2026-11-25 logs print it, and LD11 replays them against this file.
 marketplace/plugins/pstack/test-vendor.sh	2
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
@@ -302,6 +305,7 @@ scripts/cr/test-advisory-rows.sh	0
 scripts/cr/test-anchor-handoff.sh	1
 scripts/cr/test-artifact-critic.sh	0
 scripts/cr/test-claude-floor-review.sh	16
+scripts/cr/test-clean-main-merge.sh	10
 scripts/cr/test-clear-cr-marker.sh	534
 scripts/cr/test-cr-guarded-closure.sh	10
 scripts/cr/test-cr-pending-audit.sh	2
@@ -341,13 +345,17 @@ scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	105
+scripts/cr/test-pr-check-prepublish-b.sh	265
+scripts/cr/test-pr-check-prepublish-c.sh	195
+scripts/cr/test-pr-check-prepublish-d.sh	250
 scripts/cr/test-pr-check-rounds-b.sh	853
 scripts/cr/test-pr-check-rounds-c.sh	525
 scripts/cr/test-pr-check-rounds.sh	403
 scripts/cr/test-pr-check-run.sh	9
 scripts/cr/test-pr-check-step0.sh	1
 scripts/cr/test-residue-scan.sh	0
-scripts/cr/test-review-round.sh	486
+scripts/cr/test-review-round-b.sh	320
+scripts/cr/test-review-round.sh	320
 scripts/cr/test-ship-tail-model-free.sh	0
 scripts/cr/test-suite-fail-ledger.sh	0
 # Local Linux measurement: fast default fixtures; explicit full diagnostics are not scheduled here.
@@ -375,7 +383,6 @@ scripts/docs/test-troubleshooting-page.sh	1
 scripts/eval/bug-origin/test-bug-origin-report.sh	10
 scripts/eval/compaction-handoff/test-compaction-ab.sh	20
 scripts/eval/cr-ledger/test-cr-ledger.sh	3
-scripts/eval/fold-vs-keep/test-fold-vs-keep.sh	8
 scripts/eval/friction/test-friction.sh	3
 scripts/eval/graphify-ab/test-graphify-ab.sh	12
 scripts/eval/guard-corpus/test-guard-corpus.sh	76
@@ -529,6 +536,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh	1
 scripts/handover/chief-kit/test-pr-stall.sh	7
 scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
+scripts/handover/chief-kit/test-read-version.sh	60
 scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
@@ -1068,7 +1076,6 @@ scripts/luna/test-backfill-sessions.sh	33
 scripts/luna/test-cadence-alert.sh	1
 scripts/luna/test-crystallize-note.sh	4
 scripts/luna/test-fetch-health.sh	2
-scripts/luna/test-file-clipper-tickets.sh	1
 scripts/luna/test-graphmap-cadence.sh	79
 scripts/luna/test-qmd-cadence.sh	11
 scripts/luna/test-qmd-embed-model.sh	4
@@ -1278,7 +1285,6 @@ scripts/vm/test-provenance-roundtrip-dry.sh	53
 scripts/vm/test-upgrade-path-stage.sh	5
 scripts/vm/test-vm-clone-lib.sh	1
 scripts/vm/test-vm-lock.sh	23
-scripts/web/research/test-research-path.sh	0
 scripts/web/test-fetch-url.sh	2
 scripts/where-are-we/test-statusline-rollup.sh	0
 scripts/where-are-we/test-statusline-segment.sh	8
@@ -1451,7 +1457,6 @@ scripts/himmelctl/test/test-graph-choices.sh	18
 scripts/hooks/test-block-subagent-release-operator.sh	1
 scripts/hooks/test-read-clamp-failure.sh	1
 scripts/hooks/test-record-read-clamp.sh	6
-scripts/lanes/bench/scorecard/test-spend-evaluation.sh	8
 scripts/station-ops/test-bypass-launchd.sh	241
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
@@ -1554,7 +1559,6 @@ scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
 scripts/models/test-prompt-targets.sh	4
-marketplace/plugins/himmel-pa/tests/test-managed-runs.sh	20
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
 scripts/ci/test-budgets.sh	12

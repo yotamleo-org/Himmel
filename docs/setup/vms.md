@@ -4,7 +4,7 @@ Local VMs for testing and automation. On Linux they are VirtualBox VMs; on an Ap
 
 Adopters install himmel via the `himmelctl` wizard (`node scripts/himmelctl/bin.js install`); the VM docs below keep referencing the underlying scripts directly, since VM provisioning is a different (test-harness) path.
 
-To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py`
+To provision a fresh Ubuntu desktop VM, run `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm`.
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
@@ -55,8 +55,18 @@ are in the header comment of its script.
 - **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
   sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
   init-message probe, which is why it needs `--billed`.
+- **Update lifecycle.** `bash scripts/vm/lifecycle-update-e2e.sh <ref> [--update-budget <secs>] [--purge-state]`
+  installs, runs `himmel-update.sh` twice with six sanity probes in between (the
+  second run must be idempotent and finish inside its budget, 180 s by default),
+  then uninstalls and checks for residue. A failed verdict is recorded and the run
+  keeps going; the `RESULT:` line names every reason. It needs a local VirtualBox
+  clone, or `--disposable-machine` (below), and is never run from CI. With
+  `--disposable-machine` it uses no VM: it makes the user `himmel-lc`, with
+  passwordless sudo, on the machine it runs on and uses that user as the guest.
+  Use that flag only on a machine you throw away afterwards. The machine needs
+  `node` in `/usr/local/bin` or `/usr/bin`.
 
-The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
+The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
 
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
@@ -281,7 +291,8 @@ user `himmel`:
   `ubuntu_new` VM; set `HIMMEL_VM_AR_SOURCE_VM` to clone a VM with another name.
   The clones still log in with the user and password of the `ubuntu_new`
   registry entry, so that VM's guest account must match them.
-- The desktop provisioner takes `--vm-name <name>` (default `ubuntu_new`).
+- The desktop provisioner requires `--vm-name <name>`. Never point it at
+  the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`
   (the default) is `localhost:2222`; `remote` names an ssh target. See
   [vm-mode.md](vm-mode.md).
@@ -366,7 +377,7 @@ client.connect("127.0.0.1", port=2222,
 Run the setup script (handles everything automatically):
 
 ```bash
-python scripts/machine-setup/ubuntu-vm-setup.py
+python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm
 ```
 
 **Prerequisites before running:**
