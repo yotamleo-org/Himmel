@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
-# evidence: worktree.sh prune removes a finished worktree that holds only installed packages, keeps one with a file somebody wrote and names the file, keeps one a process works in, and removes a clean detached one.
-# mutate: scripts/lib/worktree-inuse.sh::node_modules/*|*/node_modules/*)       return 3 ;;
+# evidence: worktree.sh prune removes a finished worktree that holds only installed packages and an empty .done marker, keeps one with a file somebody wrote and names the file, keeps one a process works in, and removes a clean detached one.
+# mutate: scripts/lib/worktree-inuse.sh::.done*|.new) [ -f
 set -u
 # not-shown: the live T3 database and the real GitHub PR list, replaced by a made-up database and a stub gh (https://cli.github.com/manual/gh_api)
 
@@ -56,6 +56,7 @@ mk inuse
 git -C "$repo" worktree add -q --detach "$repo/.claude/worktrees/detached" main || fail "worktree add detached"
 mkdir -p "$repo/.claude/worktrees/packages/node_modules/lib"
 printf 'x\n' > "$repo/.claude/worktrees/packages/node_modules/lib/index.js"
+: > "$repo/.claude/worktrees/packages/.done"
 printf 'my draft\n' > "$repo/.claude/worktrees/unsaved/.pr-body.txt"
 (cd "$repo/.claude/worktrees/inuse" && exec sleep 120) &
 holder=$!
@@ -67,7 +68,7 @@ con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PR
 con.commit()
 PY
 
-echo "1. worktree.sh prune over a scratch repo: packages only, a hand-written file, a process inside, detached"
+echo "1. worktree.sh prune over a scratch repo: packages and an empty marker,a hand-written file, a process inside, detached"
 out=$(cd "$repo" && PATH="$w/bin:$PATH" WORKTREE_ORPHAN_HOURS=0 bash "$ROOT/scripts/worktree.sh" prune </dev/null 2>&1) || fail "prune itself failed"
 state() { if [ -d "$repo/.claude/worktrees/$1" ]; then echo "   $1: kept"; else echo "   $1: pruned"; fi; }
 state packages; state unsaved; state inuse; state detached
