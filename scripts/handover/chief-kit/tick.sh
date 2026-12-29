@@ -1010,6 +1010,7 @@ def has_owner(target, key):
     return m[1] is None or (m[1] != key and m[1].split("-")[0] in projects)
 
 decisions, invalid, unowned, held = {}, {}, {}, {}
+invalid_lines = 0
 closing = set()
 holds_on = bool(sys.argv[1]) and sys.argv[4].startswith("on:")
 target_re = re.compile(sys.argv[6])
@@ -1060,6 +1061,7 @@ if sys.argv[1]:
         if not m or key in decisions or key in invalid or key in unowned or key in held \
                 or (key not in rows and not (holds_on and gives_up(key, m[2], m[3]) and hr and hr.get("asks_operator") is True)):
             invalid[key] = "malformed, duplicate or unknown pool-disposition: " + value
+            invalid_lines += 1
         elif holds_on and gives_up(key, m[2], m[3]):
             if hwhy:
                 held[key] = ("unchecked", "%s: %s" % (hwhy, value))
@@ -1189,7 +1191,7 @@ if sys.argv[1]:
     print("\n".join(readiness_lines))
 print("# pool-counts %d/%d/%d/%d" % (len(rows), inflight, disposed, len(unresolved)))
 if invalid:
-    print("# pool-invalid %d" % len(invalid))
+    print("# pool-invalid %d" % invalid_lines)
 for cls, key, reason in sorted(unresolved):
     print("# pool-unresolved %s %s %s" % (cls, key, reason))
 for key, reason in sorted(invalid.items()):
