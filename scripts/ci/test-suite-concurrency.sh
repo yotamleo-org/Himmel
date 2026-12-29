@@ -3023,6 +3023,9 @@ kill "$w25_helper_pid" 2>/dev/null
 wait "$w25_helper_pid" 2>/dev/null
 
 echo "== Case S1: a small run takes the fast lane past a held general slot =="
+if [ ! -x /usr/bin/flock ] && [ ! -x /bin/flock ]; then
+  export HIMMEL_TEST_FIXTURE=1 SUITE_HOST_LOCK_FLOCK="$CI_DIR/../lib/flock-fallback/flock"
+fi
 sbS=$(new_sandbox)
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sbS/test-small.sh"
 lockS="$sbS.lock"
