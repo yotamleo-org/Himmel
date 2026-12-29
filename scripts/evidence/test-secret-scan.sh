@@ -461,6 +461,42 @@ for f in conditional:7 nosub:4 commentsub:5 stringsub:5 noheredoc:4 afterheredoc
     out="$(node "$SCAN" --driver "$F/${f%:*}.sh" 2>&1)"; rc=$?
     [ "$rc" -eq 1 ] && grep -qxF "driver-secret-path $F/${f%:*}.sh:${f#*:}" <<< "$out" && pass "(12749) ${f%:*} keeps the /home/ hit" || bad "(12749) ${f%:*} placeholder: $out"
 done
+MK='w="$(mktemp -d "${TMPDIR:?}/ev-x.XXXXXX")" || exit 2'
+MKH='base="$(mktemp -d "$HOME/ev12909.XXXXXX")" || fail "no scratch"'
+CANON='w="$(cd "$w" && pwd -P)" || exit 2'
+printf '%s\n' "$HDR" '# made in w' "$MK" "$CANON" 'mkdir -p "$w/fh/.himmel/state" "$w/a"' \
+    'printf x > "$w/root/.env"' 'cat "$w/layer/credentials" "$w/home/x" "$w/.env.local"' \
+    'ls "$w/run/user" "$w/keyring"; echo "${w}" "$w"' "$MKH" 'mkdir "$base/h/.himmel-fixture"' > "$F/own.sh"
+out="$(node "$SCAN" --driver "$F/own.sh" 2>&1)" && pass "(14296) a name in a path under the script's own scratch folder is accepted" || bad "(14296) own scratch: $out"
+n=0
+own_neg() {
+    local out rc
+    n=$((n + 1))
+    printf '%s\n' "$HDR" "$1" "$2" > "$F/own-neg$n.sh"
+    out="$(node "$SCAN" --driver "$F/own-neg$n.sh" 2>&1)"; rc=$?
+    [ "$rc" -eq 1 ] && [ "$out" = "driver-secret-path $F/own-neg$n.sh:4" ] && pass "(14296) still refused, $3" || bad "(14296) $3: rc=$rc $out"
+}
+own_neg "$MK" 'cat "$HOME/.env"' 'the real home'
+own_neg "$MK" 'cat "$x/.env"' 'another variable'
+own_neg "$MK" 'cat "$wx/.env"' 'a longer name'
+own_neg "$MK" 'cat $w/.env' 'unquoted'
+own_neg "$MK" 'cat "$w/../.env"' 'a path that leaves the folder'
+own_neg "$MK" 'cat "$w/$x/.env"' 'a variable inside the path'
+own_neg "$MK" 'cat "$w/a b/.env"' 'a space inside the path'
+own_neg "$MK" "cat \"\$w/a\" $RH/alice/x" 'a real path beside a scratch path'
+own_neg "$MK" 'cat "$w/a"/.env' 'text after the quote'
+own_neg "$MK" 'cat x"$w/.env"' 'text before the quote'
+own_neg "$MK" 'cat .env' 'a name without a path'
+own_neg 'w="$HOME"' 'cat "$w/.env"' 'a variable not made by mktemp'
+own_neg 'w="$(mktemp "${TMPDIR:?}/ev.XXXXXX")" || exit 2' 'cat "$w/.env"' 'a file, not a folder'
+own_neg 'w="$(mktemp -d "${TMPDIR:?}/ev.XXXXXX")"' 'cat "$w/.env"' 'no failure branch'
+for again in 'w=$HOME' 'w+=/x' 'read -r w' 'for w in a; do :; done' 'unset w' ': "${w:=x}"' 'printf -v w %s x' "$MK"; do
+    n=$((n + 1))
+    printf '%s\n' "$HDR" "$MK" "$again" 'cat "$w/.env"' > "$F/own-neg$n.sh"
+    out="$(node "$SCAN" --driver "$F/own-neg$n.sh" 2>&1)"; rc=$?
+    [ "$rc" -eq 1 ] && [ "$out" = "driver-secret-path $F/own-neg$n.sh:5" ] && pass "(14296) the name is set again, refused: $again" || bad "(14296) again '$again': rc=$rc $out"
+done
+
 printf '%s\n%s\nsk-an\n  t-%s\n' "$REPO" 'echo ok' "$A20" > "$F/split4a.txt"
 out="$(node "$SCAN" --only-view 4a "$F/split4a.txt" 2>&1)"
 [ "$out" = "provider-key $F/split4a.txt:3" ] && pass "(12749) 4a attributes a split key to its first line only" || bad "(12749) 4a attribution: $out"

@@ -261,6 +261,28 @@ function dropScratchHome(lines) {
         return l;
     });
 }
+const SCRATCH_NEW = /^([a-z_]+)="?\$\(mktemp -d "\$(?:TMPDIR|HOME|\{TMPDIR:\?\}|\{HOME:\?\})\/[A-Za-z0-9_-]+\.XXXXXX"\)"? \|\| /;
+function ownScratch(lines, name) {
+    const resolve = new RegExp(`^${name}="\\$\\(cd "\\$${name}" && pwd -P\\)" \\|\\| `);
+    const use = new RegExp(`\\$(?:${name}(?![A-Za-z0-9_])|\\{${name}\\})`, 'g');
+    const bare = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`);
+    let made = 0;
+    const only = lines.every((l) => {
+        if (/^\s*#/.test(l)) return true;
+        const m = SCRATCH_NEW.exec(l);
+        const own = m !== null && m[1] === name;
+        if (own) made++;
+        const head = own ? m[0] : resolve.exec(l)?.[0] ?? '';
+        return !bare.test(l.slice(head.length).replace(use, ''));
+    });
+    return only && made === 1;
+}
+function dropScratchPaths(lines) {
+    const roots = lines.map((l) => SCRATCH_NEW.exec(l)?.[1]).filter((n) => n && ownScratch(lines, n));
+    if (roots.length === 0) return lines;
+    const path = new RegExp(`(?<=^|[\\s=<>(])"\\$(?:${roots.join('|')})((?:/[A-Za-z0-9._-]+)+)/?"(?=$|[\\s;|&<>)])`, 'g');
+    return lines.map((l) => l.replace(path, (m, p) => (noTraversal(p) ? '""' : m)));
+}
 function scanDriver(lines, add) {
     const ev = lines.filter((l) => /^# evidence:/.test(l)).length;
     const ns = lines.filter((l) => /^# not-shown:/.test(l)).length;
@@ -273,7 +295,7 @@ function scanDriver(lines, add) {
         if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > 200 || Number(m[2]) > 60) { add('driver-header', i + 1); bad = false; valid = false; }
     });
     if (bad) add('driver-header', 1);
-    (valid ? dropScratchHome(lines) : lines).forEach((l, i) => {
+    (valid ? dropScratchPaths(dropScratchHome(lines)) : lines).forEach((l, i) => {
         if (l !== KEY_STORE_OFF && DRV.some((r) => r.test(l))) add('driver-secret-path', i + 1);
     });
 }
