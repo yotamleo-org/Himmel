@@ -400,12 +400,12 @@ else
 fi
 if [ "$pre_push" -eq 0 ] && { [ -z "$marker_remote" ] || [ "$marker_remote_ref" != "refs/heads/$branch" ]; }; then
     echo "clear-cr-marker: before pushing a reviewed local tip, run clear-review-marker.sh --pre-push." >&2
-    echo "clear-cr-marker: marker has no valid pushed remote binding for '$branch' — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
+    echo "clear-cr-marker: marker has no valid pushed remote binding for '$branch' — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, the branch needs a new head. When main has moved, merge it and push: a clean merge of main keeps the review, and the chief can carry the GO. Else push an empty commit; every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push'. Nobody has read that head: it needs its own review round and a judge's GO. Then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-remote branch=$branch marker_remote=${marker_remote:-none} marker_ref=${marker_remote_ref:-none}"
     exit 16
 fi
 if [ "$pre_push" -eq 0 ] && { [ -z "$marker_endpoint" ] || [ -z "$marker_base" ]; }; then
-    echo "clear-cr-marker: marker for '$branch' predates the endpoint+base binding (no pushed endpoint URL / diff-base SHA recorded) — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
+    echo "clear-cr-marker: marker for '$branch' predates the endpoint+base binding (no pushed endpoint URL / diff-base SHA recorded) — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, the branch needs a new head. When main has moved, merge it and push: a clean merge of main keeps the review, and the chief can carry the GO. Else push an empty commit; every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push'. Nobody has read that head: it needs its own review round and a judge's GO. Then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-endpoint branch=$branch marker_endpoint=${marker_endpoint:-none} marker_base=${marker_base:-none}"
     exit 16
 fi
@@ -547,15 +547,13 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
         && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"amend\".*\"set\":\{\"disposition\":\"[^\"]*\"\}|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
-        if [ "$pre_push" -eq 0 ] && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
-            && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
+        if _cm_main=$(bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_rr_head" "$tip" 2>/dev/null); then
             review_head="$_rr_head"
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
-            audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
-        elif _cm_base="${marker_base:-${local_base:-}}" && [ -n "$_cm_base" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_cm_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
-            review_head="$_rr_head"
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_main:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
+        elif [ "$check_findings" -eq 1 ] && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
+            review_head="$_rr_head"
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - reading the findings there; ${tip:0:8} still needs its own review." >&2
         fi
     fi
     _jg_rc=1
@@ -1352,8 +1350,11 @@ if [ "$check_findings" -eq 1 ]; then
     exit 0
 fi
 
+floor_head="$tip"
+[ "$jg_fixed_ok" != 1 ] || floor_head="$review_head"
+
 floor_provenance_ok() {
-    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$tip" ${1:+--family "$1"}) && return 0
+    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$floor_head" ${1:+--family "$1"}) && return 0
     [ -n "$floor_provenance_why" ] || floor_provenance_why="floor-provenance.sh could not run"
     return 1
 }
@@ -1400,7 +1401,7 @@ if [ "$sf_mode" = declared ]; then
     floor_provenance_why=""
     sf_gap=0
     if ! floor_provenance_ok "$sf_family"; then
-        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
+        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${floor_head:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
         audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
         floor_gap
         sf_gap=1
@@ -1415,7 +1416,7 @@ if [ "$sf_mode" = declared ]; then
     esac
     declared_single=1
     if [ "$sf_gap" = 0 ]; then
-        echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+        echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${floor_head:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
         audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
         cleared_via_floor=1
         clear_basis=" via=${sf_family}-floor same_model=1"
@@ -1440,11 +1441,11 @@ elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
     if [ "$family_gap" = 1 ]; then
         :
     elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
-        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
+        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${floor_head:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
         floor_gap
     elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
-        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${tip:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
+        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${floor_head:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
         audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=${exhausted_lanes:-none} responders=$responders same_model=1 context_free=1"
         cleared_via_floor=1
         clear_basis=" via=claude-floor same_model=1 context_free=1 exhausted=${exhausted_lanes:-none}"

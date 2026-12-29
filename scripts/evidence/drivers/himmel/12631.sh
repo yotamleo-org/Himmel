@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with no flock program on PATH, t3-batch.sh still queues a head, refuses a second flush while the lock is held, waits for the queue lock, and takes the lock again once the holder is killed.
 # not-shown: a real macOS host, and a flush that boots a clean-room VM
-# mutate: scripts/lib/flock.sh:5
+# mutate: scripts/lib/flock.sh::elif command -v perl >/dev/null 2>&1; then
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Promise: a driver declares one mutation, or several for class refactor, and every declared mutation selects exactly one non-structural line, named by number or by text, and leaves parseable source.
+# Promise: a driver declares one mutation, or several for class refactor, and every declared mutation selects exactly one non-structural line, named by number or by text, leaves parseable source, and a numbered target still selects the merge base's line text.
 # Layer: static replay over the current tree, or over the tree named by MUTATE_TARGETS_ROOT. PR eligibility and driver outcomes require record.sh.
 # Nearest test: test-record.sh checks apply_mutant on synthetic base/head pairs.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SELF="$HERE/$(basename "$0")"
@@ -65,10 +66,13 @@ check_target() {
         *.mjs|*.js|*.cjs) node --check "$mutant" ;;
         *.ts|*.tsx|*.jsx) bun build --no-bundle "$mutant" >/dev/null ;;
         *.json) python3 -I -c 'import json, sys; json.load(sys.stdin, parse_constant=sys.exit)' < "$mutant" ;;
+        *.go) if command -v gofmt >/dev/null 2>&1; then gofmt -e "$mutant" >/dev/null; else echo "not parse-checked here (no gofmt): $1"; fi ;;
         *.css|*.html|*.tsv) true ;;
         *) return 1 ;;
     esac
 }
+
+header_of() { awk '!/^#/ { past = 1 } /^# mutate:/ { if (past || seen++) print "header-invalid"; sub(/^# mutate:[ \t]*/, ""); sub(/[ \t\r]+$/, ""); print }'; }
 
 P=0 FAILN=0
 pass() { P=$((P + 1)); printf 'ok - %s\n' "$1"; }
@@ -85,7 +89,7 @@ tree() {
     printf '%s\n' "$@" > "$t/src.sh"
     printf '%s' "$t"
 }
-run_tree() { MUTATE_TARGETS_ROOT="$1" bash "$SELF" 2>&1; }
+run_tree() { MUTATE_TARGETS_ROOT="${1:?fixture was not created}" bash "$SELF" 2>&1; }
 self_tests() {
     local T out rc value expect want got rows fixture
     T=$(tree shifted 'src.sh::echo target' 'a=1' '' 'echo target' 'b=2')
@@ -229,6 +233,19 @@ self_tests() {
     done < "$HERE/fixtures/mutate-grammar.tsv"
     [[ $rows -ge 20 ]] && pass "grammar table: rows read" || bad "grammar table: only $rows rows"
 
+    T=$(tree gook 'mod.go::"go-row",' 'a=1')
+    printf 'package mod\n\nvar added = []string{\n\t"go-row",\n}\n' > "$T/mod.go"
+    out=$(run_tree "$T"); rc=$?
+    check "a Go line whose removal parses is accepted" "$rc" 0
+    if command -v gofmt >/dev/null 2>&1; then
+        T=$(tree gobad 'mod.go::var added' 'a=1')
+        printf 'package mod\n\nvar added = []string{\n\t"go-row",\n}\n' > "$T/mod.go"
+        out=$(run_tree "$T"); rc=$?
+        check "a Go line whose removal does not parse is refused" "$rc" 1
+    else
+        echo "SKIP a Go line whose removal does not parse is refused: no gofmt"
+    fi
+
     T=$(tree two 'src.sh::echo one' 'echo one' 'echo two')
     printf '#!/usr/bin/env bash\n# mutate: src.sh::echo one\n# verify: refactor\n# mutate: src.sh::echo two\n' > "$T/scripts/evidence/drivers/x/1.sh"
     out=$(run_tree "$T"); rc=$?
@@ -244,7 +261,78 @@ self_tests() {
     out=$(run_tree "$T"); rc=$?
     check "M4 a target below the header stays refused for class refactor" "$rc" 1
 }
-[[ -n ${MUTATE_TARGETS_ROOT:-} ]] || self_tests
+fixture_git() { HOME="$scratch" XDG_CONFIG_HOME="$scratch" GIT_CONFIG_NOSYSTEM=1 git -C "$1" -c user.name=Fixture -c user.email=fixture "${@:2}"; }
+commit_as_base() { fixture_git "$1" add -A && fixture_git "$1" commit -q -m base && fixture_git "$1" update-ref refs/remotes/origin/main HEAD; }
+based_tree() {
+    local t
+    t=$(tree "$@") || { printf '%s' "$scratch/no-tree"; return 1; }
+    fixture_git "$t" init -q && commit_as_base "$t" || { printf '%s' "$scratch/no-tree"; return 1; }
+    printf '%s' "$t"
+}
+drift_tests() {
+    local T out rc seven
+    seven=$(printf 'x%s=1\n' 1 2 3 4 5 6 7)
+    T=$(based_tree above 'src.sh:2' 'a=1' 'echo target')
+    printf '%s\n' "$seven" 'a=1' 'echo target' > "$T/src.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "seven lines added above a numbered target fail" "$rc" 1
+    has "a moved line is named: driver, old text, new line" "$out" 'FAIL scripts/evidence/drivers/x/1.sh -> src.sh:2 (drifted: was "echo target", now at line 9)'
+    T=$(based_tree below 'src.sh:2' 'a=1' 'echo target')
+    printf '%s\n' 'a=1' 'echo target' "$seven" > "$T/src.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "seven lines added below a numbered target pass" "$rc" 0
+    has "the drift check says what it compared against" "$out" "Mutation drift: compared against"
+    T=$(based_tree offset 'src.sh::a=1::+1' 'a=1' 'echo target')
+    printf '%s\n' 'a=1' 'x=0' 'echo target' > "$T/src.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "a line added between a text and its offset fails" "$rc" 1
+    T=$(based_tree list 'list.tsv:2' 'unused=1')
+    printf 'suite-a\t1\nsuite-b\t2\n' > "$T/list.tsv"
+    commit_as_base "$T" || bad "fixture: list commit"
+    printf 'suite-0\t9\nsuite-a\t1\nsuite-b\t2\n' > "$T/list.tsv"
+    out=$(run_tree "$T"); rc=$?
+    check "a generated list whose rows move fails" "$rc" 1
+    has "a moved row is named with its new line" "$out" "now at line 3"
+    T=$(based_tree retarget 'src.sh:2' 'a=1' 'echo target')
+    printf '%s\n' "$seven" 'a=1' 'echo target' > "$T/src.sh"
+    printf '#!/usr/bin/env bash\n# evidence: x\n# verify: fix\n# mutate: src.sh:9\n' > "$T/scripts/evidence/drivers/x/1.sh"
+    out=$(run_tree "$T"); rc=$?
+    check "a driver that moved its number with the line passes" "$rc" 0
+    T=$(tree nobase 'src.sh:2' 'a=1' 'echo target')
+    out=$(run_tree "$T"); rc=$?
+    check "no merge base does not fail the targets" "$rc" 0
+    has "no merge base is said, not passed silently" "$out" "Mutation drift: NOT CHECKED"
+}
+[[ -n ${MUTATE_TARGETS_ROOT:-} ]] || { self_tests; drift_tests; }
+
+trim() {
+    local v=$1
+    v=${v#"${v%%[![:space:]]*}"}
+    printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+
+drift_check() {
+    local driver=$1 header=$2 line old new="" at
+    cut_value "$header" || return 0
+    [[ $FORM == line || $header =~ ::\+[0-9]+$ ]] || return 0
+    git show "$base:$driver" 2>/dev/null | header_of | grep -xF -- "$header" >/dev/null || return 0
+    git show "$base:$TPATH" > "$scratch/base-target" 2>/dev/null || return 0
+    line=$(resolve "$header" "$scratch/base-target") || return 0
+    old=$(trim "$(sed -n "${line}p" "$scratch/base-target")")
+    if line=$(resolve "$header" "./$TPATH"); then new=$(trim "$(sed -n "${line}p" "./$TPATH")"); fi
+    [[ $old != "$new" ]] || return 0
+    at=$(OLD=$old awk '{ t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t); if (t == ENVIRON["OLD"]) s = s (s == "" ? "" : ",") NR } END { print s }' "./$TPATH" 2>/dev/null)
+    printf 'FAIL %s -> %s (drifted: was "%s", now at line %s)\n' "$driver" "$header" "$old" "${at:-nowhere}" >&2
+    return 1
+}
+
+base=""
+[[ ! -e .git ]] || base=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null) || base=""
+if [[ -n $base ]]; then
+    echo "Mutation drift: compared against merge base ${base:0:10}"
+else
+    echo "Mutation drift: NOT CHECKED (no merge base with origin/main here, as in a shallow clone)"
+fi
 
 : > "$scratch/free"
 classify_twice() {
@@ -290,6 +378,7 @@ for driver in scripts/evidence/drivers/*/*.sh; do
             good=0
         done <<<"$header"
     fi
+    [[ -z $base ]] || while IFS= read -r value; do drift_check "$driver" "$value" || good=0; done <<<"$header"
     [[ $good -eq 1 ]] || failed=$((failed + 1))
 done
 echo "Mutation targets: $((total - failed))/$total passed, $failed failed, $freed left to the nightly run"

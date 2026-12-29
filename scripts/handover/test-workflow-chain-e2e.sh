@@ -95,6 +95,14 @@ STUB
 chmod +x "$SC/base/gh"
 export PATH="$SC/base:$PATH"
 ready_pass_bin "$SC/bin"
+cat > "$SC/jira-bin/jira-get" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = get ] && [ "$2" = "$OWN_KEY" ] || exit 1
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"status":{"name":"To Do"},"labels":[]}}\n' "$2" ;; *) printf '%s\tTask\tTo Do\tt\n' "$2" ;; esac
+STUB
+chmod +x "$SC/jira-bin/jira-get"
+export OWN_KEY="$KP-1" READY_PASS_JIRA_NEXT="$SC/jira-bin/jira-get"
+unset READY_STUB_MSS
 export READY_STUB_HEAD="$SHA" READY_STUB_NWO=owner/repo READY_STUB_BRANCH="$BRANCH" READY_STUB_GQL_BRANCH="$BRANCH"
 export READY_STUB_COMMITS
 export READY_STUB_TITLE="feat(x): [$KP-1] chain fixture"
@@ -149,7 +157,7 @@ printf 'class: option-parsing\n\nThe scratch diff touches a trust path and no ju
 printf 'The scratch PR touches only a fixture; every check named in the brief holds at this head.\n' > "$EVD/go.md"
 wv() {
     env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u HIMMEL_CONSOLE_JUDGE_NOVERDICT \
-        PATH="$CHAIN_GH:$PATH" HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high \
+        PATH="$CHAIN_GH:$PATH" HIMMEL_VERDICT_MODEL="${4:-claude-opus-5-5}" HIMMEL_VERDICT_EFFORT=high \
         CLAUDE_CODE_SESSION_ID=chain-e2e HIMMEL_CEILINGS_LEDGER="$SC/no-ceilings.tsv" \
         bash "$CK/write-verdict.sh" "$1" "$2" "$SHA" --pr 77 --evidence-file "$3"
 }
@@ -165,14 +173,20 @@ rc_run V_NOGO wv chain-nogo NO-GO "$EVD/no-go.md"
 check "judge: write-verdict.sh writes a NO-GO" "$V_NOGO_RC" "0"
 
 echo "-- independent refusals and the ready-check pass run side by side [${SECONDS}s]"
-SELF_BODY=$'## Ticket coverage\n- ask: deferred -> '"$KP"$'-1\n'
+SELF_BODY=$'## Ticket coverage\n- ask: deferred -> '"$KP"$'-1\n\nRED then GREEN: the new row failed before the change\n'
 TRUST_PATH=scripts/lib/env-alias.sh
 READY_STUB_HEAD="$SHA" bg H_RC ready 77 "$SHA"
 READY_STUB_HEAD="$NEWSHA" bg A_GO go 77 "$NEWSHA"
 READY_STUB_BODY="$SELF_BODY" bg D_GO go 77 "$SHA"
+READY_STUB_MSS=DIRTY bg F_GO go 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_PLAIN go 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NONE go --trust-reviewed chain-judge 77 "$SHA"
 READY_STUB_TRUST_FILE="$TRUST_PATH" bg B_NOGO go --trust-reviewed chain-nogo 77 "$SHA"
+cp -R "$HIMMEL_JIRA_MIRROR" "$SC/mirror-journey"
+printf 'E2E: browser nosuch\n' >> "$SC/mirror-journey/$KP-1.md"
+HIMMEL_JIRA_MIRROR="$SC/mirror-journey" READY_STUB_HEAD="$SHA" bg J_RC ready 77 "$SHA"
+twice() { (cd "$WT" && PATH="$CHAIN_GH:$PATH" bash "$CK/ready-check.sh" --target "$WT" --target "$WT" 77 "$SHA"); }
+bg T_RC twice
 
 remainder() { printf '%s' "$1" | python3 -I "$REPO_ROOT/scripts/lib/pr_remainder.py" "$KP-1" | cut -f1; }
 check "d: pr_remainder.py reads a self-deferral as remaining work" "$(remainder "$SELF_BODY")" "remaining"
@@ -204,6 +218,14 @@ echo "-- stop-gate d: self-deferral [${SECONDS}s]"
 check "d: go.sh refuses on the failed ready-check (exit 4)" "$D_GO_RC" "4"
 contains "d: ready-check.sh printed READY-CHECK FAIL for the self-deferral body" "$D_GO_OUT" "READY-CHECK FAIL"
 contains "d: the refusal names the ticket coverage check" "$D_GO_OUT" "[FAIL] 7."
+contains "d: the refusal is the self-deferral" "$D_GO_OUT" "is the PR's own ticket"
+check "d: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$D_GO_OUT")" "1"
+
+echo "-- stop-gate f: the merge state is not clean"
+check "f: go.sh refuses a head that is not clean (exit 4)" "$F_GO_RC" "4"
+contains "f: the refusal is the merge-state check" "$F_GO_OUT" "[FAIL] 1."
+contains "f: the refusal names the merge state" "$F_GO_OUT" "mergeStateStatus=DIRTY"
+check "f: exactly one check failed" "$(grep -c '^\[FAIL\] ' <<< "$F_GO_OUT")" "1"
 
 echo "-- stop-gate b: the judge verdict [${SECONDS}s]"
 check "b: a plain GO on a trust-path PR is refused (exit 8)" "$B_PLAIN_RC" "8"
@@ -212,7 +234,50 @@ check "b: --trust-reviewed with no verdict file is refused (exit 5)" "$B_NONE_RC
 refused "b: a NO-GO verdict does not satisfy --trust-reviewed" "$B_NOGO_RC"
 
 no_file "no refusal wrote a GO file for the certified head" "$GO_FILE"
+check "d: ready-check.sh fails a proof that names an unregistered browser journey" "$J_RC_RC" "1"
+contains "d: the refusal names the journey check" "$J_RC_OUT" "[FAIL] 25e."
+contains "d: the refusal names the unregistered journey" "$J_RC_OUT" "unknown browser journey nosuch"
+check "target: ready-check.sh refuses --target given twice (exit 2)" "$T_RC_RC" "2"
+contains "target: the refusal says why" "$T_RC_OUT" "--target is given once"
 find "$HANDOVER_DIR/u" -type d -name chain-nogo -exec rm -rf {} +
+
+echo "-- a first judge below the strong class [${SECONDS}s]"
+rc_run V_SON wv chain-sonnet GO "$EVD/go.md" claude-sonnet-5-5
+check "b: the first judge wrote a signed verdict" "$V_SON_RC" "0"
+READY_STUB_TRUST_FILE="$TRUST_PATH" rc_run S_GO go --trust-reviewed chain-sonnet 77 "$SHA"
+check "b: go.sh refuses a first judge below the strong class (exit 10)" "$S_GO_RC" "10"
+[ "$S_GO_RC" = 10 ] || printf '%s\n' "$V_SON_OUT" "$S_GO_OUT" | grep -E 'FAIL|refus|go:' | cut -c1-300
+find "$HANDOVER_DIR/u" -type d -name chain-sonnet -exec rm -rf {} +
+no_file "b: refusing the first judge leaves no GO file" "$GO_FILE"
+
+echo "-- codex out of quota: the same-model floor under the operator's policy [${SECONDS}s]"
+mkdir -p "$HOME/.himmel" "${LEDGER%/*}/cr-floor"
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$HOME/.himmel/config.json"
+floor_row() { CR_LEDGER="$LEDGER" bash "$REPO_ROOT/scripts/cr/ledger-append.sh" avail --branch "$BRANCH" --head "$NEWSHA" "$@" >/dev/null; }
+floor_row --model claude-floor --status ok
+floor_row --model codex --status unavailable --reason quota-long
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$NEWSHA" "$STALE" "$("${G[@]}" -C "$WT" diff --no-color --no-ext-diff "$STALE...$NEWSHA" | git hash-object --stdin)" > "$SC/floor.json"
+printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$SC/floor-reg.json"
+export CR_FLOOR_KEY_DIR="$SC/floor-key"
+node "$REPO_ROOT/scripts/cr/claude-floor.mjs" init-key >/dev/null
+(cd "$WT" && node "$REPO_ROOT/scripts/cr/claude-floor.mjs" sign "$SC/floor.json" "$SC/floor-reg.json") > "${LEDGER%/*}/cr-floor/$NEWSHA.json"
+HIMMEL_POLICY_FOLLOWS_HOME=1 READY_STUB_HEAD="$NEWSHA" rc_run F_RC ready 77 "$NEWSHA"
+check "floor: ready-check.sh accepts the same-model floor under the operator's claude-only policy" "$F_RC_RC" "0"
+[ "$F_RC_RC" = 0 ] || printf '%s\n' "$F_RC_OUT" | grep -E 'FAIL| 4\.' | cut -c1-300
+rm -f "$HOME/.himmel/config.json"
+
+echo "-- the merge guard without jq [${SECONDS}s]"
+mkdir -p "$SC/nojq"
+for t in node bash sh sed tr grep cat dirname basename readlink uname env date id mkdir mktemp rm head sleep git awk; do ln -s "$(type -P "$t")" "$SC/nojq/$t"; done
+MERGE_HOOKS=$(jq -c '[.hooks.PreToolUse[].hooks[].command | select(contains("block-unresolved-cr-merge.sh") and (contains("--chain") | not))]' "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json")
+check "e: one hook command starts the merge guard alone" "$(jq length <<< "$MERGE_HOOKS")" "1"
+MERGE_HOOK=$(jq -r 'if length == 1 then .[0] else "exit 99" end' <<< "$MERGE_HOOKS")
+nojq() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"},"cwd":"%s"}' "$1" "$WT" | env -u CI_MERGE_GATE_OK -u CR_MERGE_GATE_OK PATH="$SC/nojq" RUN_NODE_EXTRA_PATH_DIRS= HIMMEL_REPO="$REPO_ROOT" CLAUDE_PROJECT_DIR="$REPO_ROOT" CLAUDE_PLUGIN_ROOT="$REPO_ROOT/marketplace/plugins/himmel-ops" /bin/sh -c "$MERGE_HOOK"; }
+rc_run NJ_M nojq "gh pr merge 77 --squash"
+rc_run NJ_G nojq "git status"
+check "e: the merge guard refuses a merge when jq is missing" "$NJ_M_RC" "2"
+contains "e: the refusal names jq" "$NJ_M_OUT" "block-unresolved-cr-merge: jq is not on PATH"
+check "e: the merge guard still lets git status through without jq" "$NJ_G_RC" "0"
 
 echo "-- judge verdict: write-verdict.sh signs a GO [${SECONDS}s]"
 rc_run V_GO wv chain-judge GO "$EVD/go.md"
@@ -281,7 +346,7 @@ harness_row "$F0" "e: merge-on-green.sh refuses a worker with no --go (exit 17)"
 no_merge "e: the worker without --go made no merge call"
 contains "e: the refusal is audited as a missing --go flag" "$(cat "$LAST_AUDIT" 2>/dev/null)" "phase=chief-go-flag" # read-sink-ok: the suite's own scratch audit log
 F0=$FAIL
-worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
+MOG_ANCHOR_SETUP=mog_judge_setup MOG_JUDGE_RECORD="$VFILE" worker_merge 0 "happy: a worker holding the GO for the certified head" "$SHA" -- --go "$GO_FILE"
 harness_row "$F0" "happy: merge-on-green.sh merges over go.sh's GO (exit 0)"
 contains "happy: the merge call pins the certified head" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--match-head-commit $SHA"
 contains "happy: the merge is a squash" "$(grep -E '^pr merge' "$LAST_GH_LOG")" "--squash"

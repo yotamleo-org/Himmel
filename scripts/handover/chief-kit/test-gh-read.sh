@@ -48,7 +48,21 @@ printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' "$READTOK" "$RE
 : > "$W/emptyroot/.env"
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-# logs "tok=<GH_TOKEN or main> argv=<args>"; GH_STUB_READFAIL makes the read token's calls fail
+# logs "tok=<GH_TOKEN or main> argv=<args>"; GH_STUB_READFAIL makes the read token's calls fail.
+# "api -i user" names the token's account (main 1, first 2, second 3; none = no answer) and is
+# logged in $ASKLOG, apart from the reads
+if [ "$*" = "api -i user" ]; then
+    case "${GH_TOKEN:-main}" in
+        ghp_READTOKEN0123456789) who=read id="${ACC_READ:-2}" ;;
+        ghp_READTOKEN2_0123456789) who=read2 id="${ACC_READ2:-3}" ;;
+        main) who=main id="${ACC_MAIN:-1}" ;;
+        *) who=another id="${ACC_ANOTHER:-4}" ;;
+    esac
+    echo "$who" >> "$ASKLOG"
+    [ "$id" != none ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: 4000\r\n\r\n{"login":"u%s","id":%s,"node_id":"x"}\n' "$id" "$id"
+    exit 0
+fi
 printf 'tok=%s argv=%s\n' "${GH_TOKEN:-main}" "$*" >> "$GHLOG"
 [ -z "${GH_STUB_HANG:-}" ] || exec sleep "$GH_STUB_HANG"
 if [ -z "${GH_TOKEN:-}" ] && [ -n "${GH_STUB_MAINFAIL:-}" ]; then
@@ -84,7 +98,7 @@ exit 0
 STUB
 chmod +x "$W/bin/gh"
 mkdir -p "$W/ghcfg" "$W/xdg/config" "$W/xdg/data" "$W/xdg/cache" "$W/himmelcfg" || exit 1
-export GHLOG="$W/gh.log" HOME="$W/home" PATH="$W/bin:$PATH" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
+export ASKLOG="$W/ask.log" GHLOG="$W/gh.log" HOME="$W/home" PATH="$W/bin:$PATH" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     XDG_CONFIG_HOME="$W/xdg/config" XDG_DATA_HOME="$W/xdg/data" XDG_CACHE_HOME="$W/xdg/cache" HIMMEL_CONFIG_DIR="$W/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY \
     WALLET_LOCKED WALLET_BUS_LOG WALLET_TOK_vm2 WALLET_TOK_vm GH_READ_ENV_KEYRING BASH_ENV
@@ -188,7 +202,7 @@ check "B5a check-ci stopped at its first read (exit 2, cannot resolve the PR)" "
 check "B5 check-ci's reads used the read token" "" "$(grep -v "^tok=$READTOK " "$GHLOG")"
 check "B5b check-ci made at least one read (B5 is not vacuous)" "yes" "$([ "$(grep -c . "$GHLOG")" -gt 0 ] && echo yes || head -c 500 "$W/ci.out")"
 check "B5c check-ci's two --watch calls exec gh directly" "2" "$(grep -c 'exec gh pr checks .*--watch' "$REPO/scripts/check-ci.sh")"
-check "B6 go.sh reads via the helper" "4" "$(grep -c '"\$GH_READ" \(pr\|repo\) view' "$REPO/scripts/handover/chief-kit/go.sh")"
+check "B6 go.sh reads via the helper" "5" "$(grep -c '"\$GH_READ" \(pr\|repo\) view' "$REPO/scripts/handover/chief-kit/go.sh")"
 check "B6b go.sh keeps a caller's GH override for the fork readiness read" "1" "$(grep -c 'GH="\${GH:-\$GH_READ}" go_fork_ready' "$REPO/scripts/handover/chief-kit/go.sh")"
 
 check "B7 check-ci mutes the fallback warning on its three 2>&1 captures" "3" "$(grep -c 'GH_READ_QUIET=1 \(gh_read api\|pr_view\)' "$REPO/scripts/check-ci.sh")"
@@ -382,7 +396,7 @@ check "F1 an exported token never beats the fixture root's" "$READTOK" "$(last_t
 ( stub_keyring "$W/k1"; run_gh_read "$W/root" pr view 12 )
 check "F2 a keyring token never beats the fixture root's" "$READTOK" "$(last_tok)"; seen
 mkdir -p "$W/creds" && printf '%s' "$KEYTOK" > "$W/creds/himmel_github_token_vm2"
-( export CREDENTIALS_DIRECTORY="$W/creds"; run_gh_read "$W/root" pr view 12 )
+CREDENTIALS_DIRECTORY="$W/creds" run_gh_read "$W/root" pr view 12
 check "F3 a credentials-dir token never beats the fixture root's" "$READTOK" "$(last_tok)"; seen
 
 mkdir -p "$W/tree/scripts/lib"
@@ -780,6 +794,207 @@ qrows main:100:600
 hrun "$W/emptyroot" run view 5
 check "H5 no read token configured: main is called even under the floor (nothing was refused, so nothing falls back)" "tok=main argv=run view 5" "$(glog)"
 rm -f "$W/quota/quota.tsv"
+
+forget() { rm -rf "$W/quota"; mkdir -p "$W/quota"; : > "$ASKLOG"; }
+asks() { tr '\n' ' ' < "$ASKLOG" | sed 's/ $//'; }
+grows() {
+    : > "$W/quota/quota.tsv"
+    local r name rem off
+    for r in "$@"; do
+        IFS=: read -r name rem off <<< "$r"
+        printf '%s\tgraphql\t%s\t5000\t%s\t%s\tok\n' "$name" "$rem" "$((now + off))" "$now" >> "$W/quota/quota.tsv"
+    done
+}
+READV="run view 5" LISTV="pr view 12"
+OWN_LINE="gh-read: no read token of another account works or has anything left; reading on the main token's account"
+UNKNOWN_LINE="gh-read: the account of a read token is unknown; counting it as the main token's"
+for kind in core graphql; do
+    if [ "$kind" = core ]; then rows=qrows shape="$READV"; else rows=grows shape="$LISTV"; fi
+    # shellcheck disable=SC2086  # the shape is a word list on purpose
+    {
+    forget
+    ACC_READ=1 hrun "$W/root2" $shape
+    check "AC1 $kind: the token on another account is asked although it is second" "tok=$READTOK2 argv=$shape" "$(glog)"
+    check "AC1a $kind: with no line on stderr" "" "$(cat "$W/err")"
+    ACC_READ=1 hrun "$W/root2" $shape
+    check "AC2 $kind: whose a token is gets asked once over two calls" "main read read2" "$(asks)"
+    check "AC2a $kind: the second call chose the same token" "tok=$READTOK2 argv=$shape" "$(glog)"
+
+    forget; $rows main:4500:600 read:2000:600 read2:3000:600
+    hrun "$W/root2" $shape
+    check "AC3 $kind: of two others the one with more left is asked" "tok=$READTOK2 argv=$shape" "$(glog)"
+    $rows main:4500:600 read:3000:600 read2:2000:600
+    hrun "$W/root2" $shape
+    check "AC3a $kind: and the first when it has more left" "tok=$READTOK argv=$shape" "$(glog)"
+    $rows main:4500:600 read:10:-5 read2:3000:600
+    hrun "$W/root2" $shape
+    check "AC3b $kind: a row whose reset has passed counts as full" "tok=$READTOK argv=$shape" "$(glog)"
+
+    forget; $rows main:4500:600 read:3000:600 read2:4500:600
+    ACC_READ2=1 hrun "$W/root2" $shape
+    check "AC4 $kind: a token on the main token's account waits, however much it has left" "tok=$READTOK argv=$shape" "$(glog)"
+    ACC_READ2=1 GH_STUB_READFAIL=1 hrun "$W/root2" $shape
+    check "AC4a $kind: it is used when the other one is refused" "tok=$READTOK argv=$shape|tok=$READTOK2 argv=$shape" "$(glog)"
+    check "AC4b $kind: and one line says so" "$OWN_LINE" "$(cat "$W/err")"
+    ACC_READ2=1 GH_STUB_READFAIL=1 GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" $shape
+    check "AC4c $kind: no-fallback: a rate-limited read does not move on to it" "tok=$READTOK argv=$shape" "$(glog)"
+    $rows main:4500:600 read:0:600 read2:4500:600
+    ACC_READ2=1 hrun "$W/root2" $shape
+    check "AC4d $kind: it is used when the other one has nothing left" "tok=$READTOK2 argv=$shape" "$(glog)"
+    check "AC4e $kind: and one line says so" "$OWN_LINE" "$(cat "$W/err")"
+
+    forget
+    ACC_READ=none ACC_READ2=1 hrun "$W/root2" $shape
+    check "AC5 $kind: a token of unknown account counts as main's; the read still runs" "tok=$READTOK argv=$shape" "$(glog)"
+    has "AC5a $kind: and that is said" "$UNKNOWN_LINE" "$(cat "$W/err")"
+    ACC_READ=none ACC_READ2=1 hrun "$W/root2" $shape
+    check "AC5b $kind: once, not on every call" "0" "$(grep -cF "$UNKNOWN_LINE" "$W/err")"
+    forget
+    ACC_READ=none hrun "$W/root2" $shape
+    check "AC5c $kind: a token known to be of another account goes before the unknown one" "tok=$READTOK2 argv=$shape" "$(glog)"
+    }
+done
+
+forget; grows main:4500:600 read:300:600 read2:100:600
+hrun "$W/root2" pr view 12
+check "AC6 a GraphQL read uses another account down to nothing before main" "tok=$READTOK argv=$LISTV" "$(glog)"
+
+forget
+hrun "$W/root" run view 5
+mkdir -p "$W/root3"
+printf 'himmel_github_token_vm2=ghp_CHANGED0123456789\n' > "$W/root3/.env"
+hrun "$W/root3" run view 5
+hrun "$W/root3" run view 5
+check "AC7 a changed token is asked again, once" "main read another" "$(asks)"
+: > "$ASKLOG"
+printf 'x: y\n' > "$GH_CONFIG_DIR/hosts.yml"
+hrun "$W/root3" run view 5
+check "AC7a a changed sign-in of the main token is asked again" "main" "$(asks)"
+rm -f "$GH_CONFIG_DIR/hosts.yml"
+
+forget
+: > "$GHLOG"
+ACC_READ2=1 GH_TOKEN=$READTOK GH_READ_ENV_ROOT="$W/root2" bash "$HELPER" run view 5 >/dev/null 2>"$W/err"
+check "AC8 a read token in GH_TOKEN is not taken for the main token" "tok=$READTOK argv=$READV" "$(glog)"
+
+forget
+hrun "$W/root2" run view 5
+: > "$W/quota/quota.tsv"
+( . "$REPO/scripts/lib/gh-quota.sh"; GH_READ_ENV_ROOT="$W/root2" ghq_refresh )
+check "AC9 the account rows are there after a refresh, one per token" "main 1|read 2|read2 3" "$(cut -f1,3 "$W/quota/accounts.tsv" | sort | tr '\t\n' ' |' | sed 's/|$//')"
+: > "$ASKLOG"
+hrun "$W/root2" run view 5
+check "AC9a and a read asks nothing more" "" "$(asks)"
+leaks() { grep -rlE 'READTOKEN|CHANGED0|ghp_' "$@"; echo "rc=$?"; }
+check "AC10 no file and no output holds a token or its beginning (grep ran and found none)" "rc=1" "$(leaks "$W/quota" "$W/err" "$W/out")"
+printf '%s\n' "$READTOK" > "$W/leak"
+check "AC10b control: a file with a token is found" "$W/leak rc=0" "$(leaks "$W/quota" "$W/leak" | tr '\n' ' ' | sed 's/ $//')"
+rm -f "$W/leak"
+lacks "AC10a no argument list holds one" "ghp_" "$(sed 's/^tok=[^ ]* //' "$GHLOG")"
+chmod 500 "$W/quota"
+if [ -w "$W/quota" ]; then
+    echo "SKIP AC11: running as root"
+else
+    rm -f "$W/quota/x"
+    : > "$ASKLOG"
+    HIMMEL_QUOTA_DIR="$W/quota/no" hrun "$W/root2" run view 5
+    check "AC11 where nothing can be remembered nothing is asked, and the read runs" "|tok=$READTOK argv=$READV" "$(asks)|$(glog)"
+fi
+chmod 700 "$W/quota"
+
+forget; grows main:4000:600 read:0:600
+: > "$W/refused"
+GH_READ_NO_MAIN_FALLBACK=1 GH_READ_REFUSED_FILE="$W/refused" hrun "$W/root" pr view 12
+check "AC12 a scan whose only read token has no GraphQL left calls nothing and exits 75" "|75" "$(glog)|$HRC"
+has "AC12a the line names the bucket and the token" "QUOTA-PAUSE github graphql token=read remaining=0" "$(cat "$W/err")"
+check "AC12b and reads as a rate limit to the scans" "yes" "$( . "$REPO/scripts/lib/gh-quota.sh"; ghq_is_rate_limited "$(cat "$W/err")" && echo yes)"
+check "AC12c the refused row names the GraphQL bucket" "read graphql rate-limit" "$(cat "$W/refused")"
+hrun "$W/root" pr view 12
+check "AC12d a read that is no scan still goes to main" "tok=main argv=$LISTV" "$(glog)"
+grows main:4000:600 read:0:600 read2:3000:600
+GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" pr view 12
+check "AC12e a scan uses the other token that has some left" "tok=$READTOK2 argv=$LISTV" "$(glog)"
+
+mkdir -p "$W/root4"
+printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' "$READTOK" ghp_CHANGED0123456789 > "$W/root4/.env"
+for kind in core graphql; do
+    if [ "$kind" = core ]; then rows=qrows shape="$READV"; else rows=grows shape="$LISTV"; fi
+    # shellcheck disable=SC2086  # the shape is a word list on purpose
+    {
+    forget
+    ACC_READ=1 ACC_READ2=1 GH_STUB_READFAIL=1 GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" $shape
+    check "AC13 $kind: both read tokens on main's account: a scan stops at the first refusal for the limit" "tok=$READTOK argv=$shape|1" "$(glog)|$HRC"
+    ACC_READ=1 ACC_READ2=1 GH_STUB_READFAIL=1 hrun "$W/root2" $shape
+    check "AC13a $kind: any other read goes from there to main, not to the second one of that account" "tok=$READTOK argv=$shape|tok=main argv=$shape" "$(glog)"
+
+    forget; $rows main:0:600 read:4500:600
+    ACC_READ=1 GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root" $shape
+    check "AC14 $kind: main has nothing left: a scan does not ask a read token of its account" "|75" "$(glog)|$HRC"
+    has "AC14a $kind: the line names main" "QUOTA-PAUSE github $kind token=main" "$(cat "$W/err")"
+
+    forget; $rows main:0:600 read:4500:600
+    ACC_READ=none GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root" $shape
+    check "AC14c $kind: main has nothing left: a scan does not ask a read token of unknown account" "|75" "$(glog)|$HRC"
+
+    forget
+    hrun "$W/root" $shape
+    $rows main:4000:600 read:0:600
+    GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root3" $shape
+    check "AC15 $kind: a new token is not judged by what the old one had left" "tok=ghp_CHANGED0123456789 argv=$shape" "$(glog)"
+    GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root3" $shape
+    check "AC15a $kind: nor at the next read" "tok=ghp_CHANGED0123456789 argv=$shape" "$(glog)"
+    check "AC15b $kind: the old numbers are gone, main's stay" "main" "$(cut -f1 "$W/quota/quota.tsv")"
+
+    forget
+    ACC_READ2=1 GH_STUB_READFAIL=1 hrun "$W/root2" $shape
+    awk -F'\t' '$1 != "read"' "$W/quota/accounts.tsv" > "$W/acc" && cat "$W/acc" > "$W/quota/accounts.tsv"
+    ACC_READ=1 hrun "$W/root4" $shape
+    check "AC16 $kind: a second token that was replaced is not taken for one of main's account" "tok=ghp_CHANGED0123456789 argv=$shape" "$(glog)"
+    }
+done
+forget; qrows main:100:600 read:4500:600
+ACC_READ=1 hrun "$W/root" run view 5
+check "AC14b with main under the REST floor no read asks a token of its account" "|75" "$(glog)|$HRC"
+
+forget; qrows read:0:600
+( . "$REPO/scripts/lib/gh-quota.sh"; ghq_account_put read aaaa 1; rm -f "$W/quota/.lock"; mkdir "$W/quota/.lock"; ghq_account_put read bbbb 2; rmdir "$W/quota/.lock" )
+check "AC22 a new token whose old numbers cannot be dropped is not recorded yet" "aaaa" "$(cut -f2 "$W/quota/accounts.tsv")"
+
+forget
+: > "$GHLOG"
+ACC_READ=1 GH_TOKEN=$READTOK2 GH_READ_ENV_ROOT="$W/root2" bash "$HELPER" run view 5 >/dev/null 2>"$W/err"
+check "AC17 the second read token in GH_TOKEN is not taken for the main token" "tok=$READTOK2 argv=$READV" "$(glog)"
+
+for kind in core graphql; do
+    if [ "$kind" = core ]; then rows=qrows shape="$READV"; else rows=grows shape="$LISTV"; fi
+    # shellcheck disable=SC2086  # the shape is a word list on purpose
+    {
+    forget
+    ACC_MAIN=none GH_STUB_READFAIL=1 GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" $shape
+    check "AC21 $kind: main's account unknown: a scan asks the second read token after a refusal, and not main" "tok=$READTOK argv=$shape|tok=$READTOK2 argv=$shape" "$(glog)"
+    has "AC21a $kind: and the unknown account is said" "$UNKNOWN_LINE" "$(cat "$W/err")"
+    $rows read:0:600 read2:3000:600
+    ACC_MAIN=none GH_READ_NO_MAIN_FALLBACK=1 hrun "$W/root2" $shape
+    check "AC21b $kind: also when the first one is set aside" "tok=$READTOK2 argv=$shape" "$(glog)"
+    }
+done
+
+forget
+printf 'x: y\n' > "$GH_CONFIG_DIR/hosts.yml"; touch -t 202601010101.01 "$GH_CONFIG_DIR/hosts.yml"
+hrun "$W/root" run view 5
+: > "$ASKLOG"
+printf 'x: z\n' > "$GH_CONFIG_DIR/hosts.yml"; touch -t 202601010101.30 "$GH_CONFIG_DIR/hosts.yml"
+hrun "$W/root" run view 5
+check "AC18 a changed sign-in of the same size in the same minute is seen" "main" "$(asks)"
+rm -f "$GH_CONFIG_DIR/hosts.yml"
+
+forget
+: > "$GHLOG"
+GH_READ_ENV_ROOT="$W/root2" bash -c '. "$1"; IFS=,; gh_read run view 5' _ "$HELPER" >/dev/null 2>"$W/err"
+check "AC19 a caller's own IFS does not change the order" "tok=$READTOK argv=$READV" "$(glog)"
+check "AC20 after all this no file and no output holds a token" "rc=1" "$(leaks "$W/quota" "$W/err" "$W/out")"
+forget
+hrun "$W/root2" run view 5
 
 mkdir -p "$W/g0root"
 printf 'touch "%s/g0marker"\n' "$W" > "$W/g0evil.sh"

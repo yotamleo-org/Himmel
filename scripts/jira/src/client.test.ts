@@ -286,6 +286,19 @@ describe('loadEnvFile', () => {
     expect(process.env.JIRA_PROJECT_KEY).toBe('DUMMY');
   });
 
+  it('reads the account of the station profile before the one in himmel.conf', () => {
+    vi.stubEnv('JIRA_EMAIL', '');
+    const conf = join(dir, '.himmel');
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, 'profiles'), { recursive: true });
+    writeFileSync(join(repo, 'himmel.conf'), 'JIRA_EMAIL=base@example.invalid\n');
+    writeFileSync(join(repo, 'profiles', 'x.conf'), 'JIRA_EMAIL=profile@example.invalid\n');
+    symlinkSync(join(repo, 'himmel.conf'), join(conf, 'himmel.conf'));
+    writeFileSync(join(conf, 'himmel.conf.local'), 'HIMMEL_PROFILE=x\n');
+    loadEnvFile(file);
+    expect(process.env.JIRA_EMAIL).toBe('profile@example.invalid');
+  });
+
   it('reads FLEET_ASSIGNEES from himmel.conf as a list of account ids', () => {
     vi.stubEnv('FLEET_ASSIGNEES', '');
     writeFileSync(join(dir, '.himmel', 'himmel.conf'), 'FLEET_ASSIGNEES=acc-one, acc-two ,,acc-three\n');

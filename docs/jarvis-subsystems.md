@@ -76,7 +76,8 @@ steer the fleet by messaging the chief.
 - **Scheduled launch.** `scripts/handover/arm-resume.sh` starts a session from its
   handover doc at a set time.
 - **Usage caps.** When a session nears its usage cap,
-  `scripts/hooks/auto-arm-on-cap.sh` schedules a relaunch for the reset.
+  `scripts/hooks/auto-arm-on-cap.sh` schedules a relaunch for the reset. In a
+  T3 Code thread it schedules nothing and says so.
 - **Shifts.** `/afk-shift` works through a ticket list while you are away and
   stops when it hits a blocker only you can resolve:
   [handover/afk-mode.md](handover/afk-mode.md).
