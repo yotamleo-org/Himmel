@@ -71,7 +71,10 @@ mark() {
 }
 gate() {
     out="$(bash scripts/cr/clear-review-marker.sh 2>&1)"; rc=$?
-    printf '%s\n' "$out" | sed 's/^/   | /'
+    echo "   gate exit $rc"
+    for phrase in "no critic responded" "gating on the reviewed head" "no floor artifact at" "accepting the context-free Claude floor review"; do
+        case "$out" in *"$phrase"*) echo "   gate says: $phrase" ;; esac
+    done
 }
 refused() {
     [ "$rc" -eq 14 ] || fail "$1: expected a refusal (14), got $rc"
@@ -97,7 +100,7 @@ printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id
 node scripts/cr/claude-floor.mjs sign "$w/art.json" "$w/row.json" > "$art" || fail "signing the reader record"
 mark "$tip"
 printf 'SWEEP [claude-floor-1@%s] class=fixture-line :: sites=a.txt:2, scripts/judge-dir.sh\n' "$reviewed" > "$w/sweep.txt"
-bash scripts/cr/write-verdicts.sh sweep --branch feat/x --from-file "$w/sweep.txt" || fail "writing the sweep record"
+bash scripts/cr/write-verdicts.sh sweep --branch feat/x --from-file "$w/sweep.txt" > "$w/sweep.out" 2>&1 || fail "writing the sweep record"
 echo "reviewed head $reviewed, tip $tip"
 
 echo "1. no judge GO at the tip"
@@ -106,8 +109,9 @@ gate; refused "no GO"
 echo "2. a signed judge GO at the tip"
 ev_dir="$(bash scripts/judge-dir.sh 14474)" || fail "judge dir"
 printf 'class: other\nclass-reason: fixture\n\nthe fix at %s is right\n' "$tip" > "$ev_dir/ev.md"
-CLAUDE_CODE_SESSION_ID="11111111-2222-3333" bash scripts/handover/chief-kit/write-verdict.sh jq14474 GO "$tip" --branch feat/x --base main --evidence-file "$ev_dir/ev.md" --model claude-opus-5-5 --effort high || fail "writing the verdict"
-bash scripts/cr/review-round.sh judge-go --branch feat/x --head "$tip" || fail "judge-go refused the signed GO"
+CLAUDE_CODE_SESSION_ID="11111111-2222-3333" bash scripts/handover/chief-kit/write-verdict.sh jq14474 GO "$tip" --branch feat/x --base main --evidence-file "$ev_dir/ev.md" --model claude-opus-5-5 --effort high > "$w/verdict.out" 2>&1 || fail "writing the verdict"
+bash scripts/cr/review-round.sh judge-go --branch feat/x --head "$tip" > "$w/judge-go.out" 2>&1 || fail "judge-go refused the signed GO"
+echo "   judge-go took the signed GO"
 
 echo "3. the GO, but no reader record at the reviewed head"
 mv "$art" "$w/art.kept"
