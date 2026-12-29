@@ -177,6 +177,7 @@ test('a code under a password name and a letters-only credential are hidden in a
   const rows = [
     ...['{"password_reset_tokens": ["' + code + '"]}', 'password_reset_tokens => ["' + code + '"]', 'password_reset_tokens => ' + code, 'reset_tokens => ["' + code + '"]'].map((text) => [text, code]),
     ...['zqKm'.repeat(4), 'zqkm'.repeat(3) + '=='].flatMap((value) => ['Basic', 'Bearer'].map((word) => ['use ' + word + ' "' + value + '" now', value])),
+    ...['', ' end', ', x', '; x', '")'].map((end) => ['send password => ' + MADE_14243 + '= ' + 'Kq9z'.repeat(4) + '=' + end, 'Kq9z'.repeat(4)]),
   ];
   assert.equal(readable(rows), '');
   assert.equal(filter.redact('send password => ' + MADE_14243 + '= status=ready').includes('status=ready'), true);
