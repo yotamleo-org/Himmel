@@ -489,9 +489,10 @@ the worker's plugin set, appends the standing rules from
 [`worker-preface.md`](../worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](../worker-preface-native.md) on this lane) to its system prompt (which is why the v3
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
-`--mcp-config`/`--strict-mcp-config`, so a worker only ever sees the `qmd` MCP
-server, not the USER-level MCP roster (a chief gets the same treatment:
-`qmd` and `himmel-bus` only). A worker dispatched WITHOUT the flag is
+`--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
+roster: the implementation and docs profiles load `qmd` and `himmel-bus`, and
+the end-to-end profile also loads Playwright (a chief gets `qmd` and
+`himmel-bus` only). A worker dispatched WITHOUT the flag is
 unchanged in every respect, including its argv, so the worker system prompt rules must then be
 pasted into the brief. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
@@ -503,34 +504,17 @@ pasted into the brief. Detail:
   path such as `src/main.py`, `Makefile` or `LICENSE` keeps
   `worker-impl`. `worker-eval` is only an explicit `"profile"` key in the workers
   JSON.
-- On the native lane, a standard-context launch of a model in the Sonnet 5.0
-  to 5.9 range (`headed-arm-worker.sh` matches the id by prefix, so the plain,
-  unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
-  (`worker-impl` and `worker-eval`: `400000`) and the profile's
-  `sonnetContextGuard` as its default context guard (both: compaction). A
-  standard-context launch of an Opus 5.6 model on the
-  native lane takes `opusAutocompact` (every `worker-*` profile: `400000`),
-  `opusContextGuard` (compaction) and `opusContextShare`
-  (`70`, a deny at 280000 tokens). If the handover root cannot resolve or
-  `.context-defaults-off` exists there, the fallback is 850000 with share 87.
-  Launch Opus workers **without**
-  `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
-  `--context-guard` (including `none`) wins over that default. A profile with
-  `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.6).
+- The launch passes `--autocompact auto`, the provider's own summary point. No
+  profile, flag or switch sets a compaction size, and nothing of ours stops or
+  restarts a worker for its context fill. A profile with `contextMode` `1m` runs
+  at `1m`; no committed profile declares it.
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
   (`worker-impl` lacks the `lean-skills` planning skills on the native lane); a build or a critic runs on a
   worker profile. Neither runs on a UI profile. `WORKER_SESSION_CONTEXT=1m` alone is
-  refused: it needs the brief's reasoned Context line as well, and then resolves
-  `auto` with no profile guard, so it drops the Sonnet or Opus ceiling
+  refused: it needs the brief's reasoned Context line as well
   ([`lane-calibration.md`](../../internals/lane-calibration.md)).
-- On a launch that takes a Sonnet ceiling (native lane, a model in the Sonnet
-  5.0 to 5.9 range, `worker-impl` or `worker-eval`), `ab_arm` is refused by the
-  wrapper and up front by `gen-briefs`, so run the A/B arm on a profile without
-  one, for example `worker-docs`. The wrapper also refuses it on a 1m context. On
-  an Opus 5.6 launch the A/B arm skips the Opus fields and runs at its own ceiling.
 
 **Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
 a profiled worker's system prompt starts with a repo map: the files of
@@ -566,7 +550,7 @@ prints the picks for those slots, inside the worktree ceiling and the build cap.
 `chief-wait.sh` wakes on it once per streak (`WAKE underfilled`) and prints
 `chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked
 list, shared files shown (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
-when short; `POOL-EMPTY` lists the tier-4 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
+when short; `POOL-EMPTY` lists the tier-5 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
 `chief-kit/gen-briefs.py` writes the briefs and launchers (nothing launches
 itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
 `--no-worktree` refuses a worker whose worktree does not exist and prints the

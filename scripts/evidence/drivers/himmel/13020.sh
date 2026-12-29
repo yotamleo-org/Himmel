@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: the Jira CLI output table counts a missing token and a CLI refusal as nothing sent, and never a server error.
-# mutate: controlplane/internal/ticket/cli.json:4
+# mutate: controlplane/internal/ticket/cli.json::"JIRA_(?:BASE_URL|PROJECT_KEY|EMAIL|API_TOKEN) is not set",
 # not-shown: Go execution, the send record and reconciliation, which the ticket suite runs under https://go.dev/doc/articles/race_detector; no live Jira call.
 set -uo pipefail
 

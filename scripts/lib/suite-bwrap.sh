@@ -349,6 +349,7 @@ _sandbox_setup() {
     if _sb_has_overlay_header "$_suite" && _sb_overlay_ok "$_d"; then
       _sbx_base+=(--overlay-src "$_d" --tmp-overlay "$_d")
     else
+      ! _sb_has_overlay_header "$_suite" || echo "suite-bwrap: $_suite asks for a writable git copy (suite-sandbox: git-overlay), but bubblewrap cannot mount a writable git copy (installed: $("$_sb_bin" --version 2>/dev/null)), so the git folder stays read-only" >&2
       _sbx_base+=(--ro-bind "$_d" "$_d")
     fi
   fi

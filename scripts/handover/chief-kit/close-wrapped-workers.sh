@@ -30,6 +30,8 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../../lib/detach-drain.sh
+. "$HERE/../../lib/detach-drain.sh"
 CLOSE_SWEEP="${CLOSE_SWEEP_BIN:-$HERE/close-sweep.sh}"
 CLOSE_SWEEP_STATE="${CLOSE_SWEEP_STATE_DIR:-$HOME/.himmel/state/close-sweep}"
 
@@ -91,9 +93,7 @@ done
 echo "sweeps: manifests=$n failed=$failed gone=$gone"
 if [ -z "$check" ]; then
     mkdir -p "$CLOSE_SWEEP_STATE" 2>/dev/null
-    # shellcheck disable=SC2016  # the child shell expands $$ and $0 itself
-    setsid -f bash -c 'cd / || exit 1; for fd in /proc/$$/fd/*; do fd=${fd##*/}; case $fd in ""|*[!0-9]*) continue ;; esac; [ "$fd" -le 2 ] || eval "exec $fd>&-"; done; exec bash "$0" --drain' \
-        "$CLOSE_SWEEP" < /dev/null >> "$CLOSE_SWEEP_STATE/sweep.log" 2>&1 \
+    detach_drain "$CLOSE_SWEEP" "$CLOSE_SWEEP_STATE/sweep.log" \
         || echo "close-wrapped-workers: WARN cannot start the close sweep - its records wait in $CLOSE_SWEEP_STATE/pending/"
 fi
 bash "$CLOSE_SWEEP" --status || echo "close-wrapped-workers: WARN cannot read the close sweep status ($CLOSE_SWEEP --status failed)"

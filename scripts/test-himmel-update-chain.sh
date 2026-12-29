@@ -44,6 +44,9 @@ fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 
 pass=0
 fail=0
@@ -190,6 +193,35 @@ assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd
 assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skipped" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
 assert_not_contains "clean run: no not-attempted items" "not-attempted" "$out"
+
+echo "Test 2b: a program the station has but the run cannot find -> the last line names it"
+fake_home_2b="$TMP/fake-home-test2b"; mkdir -p "$fake_home_2b/.codex/plugins/cache" "$fake_home_2b/.claude/plugins"
+printf '{}\n' > "$fake_home_2b/.claude/plugins/installed_plugins.json"
+run_2b() {
+    rc=0
+    out=$(USERPROFILE='' HOME="$fake_home_2b" HIMMEL_UPDATE_CLAUDE_BIN="$1" CODEX_BIN="$2" HERMES_HOME="$TMP/no-hermes" \
+          CLAUDE_USER_SETTINGS="$fake_home_2b/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_2b/.claude" \
+          bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+    last_2b=$(printf '%s\n' "$out" | tail -n 1)
+}
+run_2b "$TMP/no-such-claude" "$TMP/no-such-codex"
+assert_eq "missing programs: rc stays 0" "0" "$rc"
+assert_contains "missing programs: last line says not complete" "himmel update is NOT complete" "$last_2b"
+assert_contains "missing programs: last line names Claude and why" "Claude plugins (claude CLI not on PATH)" "$last_2b"
+assert_contains "missing programs: last line names Codex and why" "Codex (CODEX_BIN set but not executable)" "$last_2b"
+assert_not_contains "missing programs: the run does not call itself updated" "himmel updated" "$out"
+codex_ok_2b="$TMP/codex-ok-test2b"; make_claude_stub "$codex_ok_2b" 0
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "programs found: the run says updated" "himmel updated" "$out"
+assert_not_contains "programs found: nothing is reported skipped" "is NOT complete" "$out"
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$CHECKOUT_DIR/.git/info"
+printf '#!/bin/sh\necho %s\n' "'{\"working\":1,\"unnamed\":0,\"instances\":{\"codex\":1}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
+printf '#!/bin/sh\necho "stand-in installer ran"\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+run_2b "$claude_ok" "$codex_ok_2b"
+assert_contains "codex waiting: last line names Codex and why" "Codex (a session works: codex)" "$last_2b"
+assert_not_contains "codex waiting: the run does not call itself updated" "himmel updated" "$out"
+rm -f "$CHECKOUT_DIR/scripts/t3/thread-list.sh" "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
 
 echo "Test 3: marketplace step fails -> later items not-attempted, rc non-zero"
 claude_fail="$TMP/claude-fail"; make_claude_stub "$claude_fail" 3
