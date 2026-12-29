@@ -3,7 +3,7 @@
 // so rtk filter failures stay out (slice B). A call took the rtk path when the hook rewrote it or the
 // command itself starts with "rtk ", but "rtk proxy" runs the raw command, so it is the bash path. Only the path and a deny flag leave here, never a command.
 import { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { mayExist, openReadOnly } from "../state/open-readonly.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -18,10 +18,10 @@ export function rtkHistory(env: Env) {
   const file = join(env.HOME || homedir(), ".local", "share", "rtk", "history.db");
   const join_ = (ids: string[]): RtkJoin => {
     const byId: RtkJoin["byId"] = new Map();
-    if (!existsSync(file)) return { state: "absent", byId, duplicates: 0 };
+    if (!mayExist(file)) return { state: "absent", byId, duplicates: 0 };
     let db: Database | undefined;
     try {
-      db = new Database(file, { readonly: true });
+      db = openReadOnly(Database, file) as Database;
       const rows = new Map<string, number>();
       for (let i = 0; i < ids.length; i += CHUNK) {
         const chunk = ids.slice(i, i + CHUNK);
@@ -38,10 +38,10 @@ export function rtkHistory(env: Env) {
     } finally { db?.close(); }
   };
   const coverage = (first: string, last: string): RtkCoverage => {
-    if (!existsSync(file)) return { state: "absent", sessions: new Map() };
+    if (!mayExist(file)) return { state: "absent", sessions: new Map() };
     let db: Database | undefined;
     try {
-      db = new Database(file, { readonly: true });
+      db = openReadOnly(Database, file) as Database;
       const rows = db.query("SELECT session_id AS id, COUNT(*) AS n FROM hook_decisions WHERE timestamp >= ? AND timestamp <= ? GROUP BY session_id").all(first, `${last}~`) as { id: string; n: number }[];
       return { state: "ok", sessions: new Map(rows.map((r) => [r.id, r.n])) };
     } catch {

@@ -9,8 +9,8 @@
 #
 # Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--thread-id <id> --provider <id> [--verify-route]] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|thin-question|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>] [--tests-by-github [--suite-skip <test> ...]]
 #
-# `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
-# branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
+# `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's newest
+# signed branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
 # judgement: it refuses unless `gh pr view <n>` reports <head> as the PR's head
 # (exit 6; a read that fails, exit 7). It takes no --evidence-file, --judge,
 # --branch, --model or --effort: the record copies the source's model, effort,
@@ -747,7 +747,7 @@ if [ "$PRBIND" -eq 1 ]; then
     if ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_verdict_mac_ok_text >/dev/null 2>&1; then
         echo "write-verdict: cannot load go_verdict_snapshot from scripts/lib/go-gate.sh - refusing" >&2; exit 3
     fi
-    bsrc="" bn=0 bsnap="" bskip=""
+    bsrc="" bn=0 bsnap="" bskip="" btime="" btie=0 buntimed=0 bno=""
     BIND_MARK=$'^[ \t]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[ \t]*:'
     SOURCE_QID=${SOURCE_QID:-$QID}
     for bf in "$VERDICTS/$SOURCE_QID"/*.md; do
@@ -758,7 +758,11 @@ if [ "$PRBIND" -eq 1 ]; then
         [ -f "$bf" ] || continue
         go_verdict_snapshot "$bf" || { echo "write-verdict: --bind refused - cannot read '$bf' whole; nothing written" >&2; exit 2; }
         bl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
-        case "$bl" in '**GO** for head `'"$HEAD"'`'|'**GO** for head `'"$HEAD"'`.') ;; *) continue ;; esac
+        case "$bl" in
+            '**GO** for head `'"$HEAD"'`'|'**GO** for head `'"$HEAD"'`.') ;;
+            '**NO-GO** for head `'"$HEAD"'`'|'**NO-GO** for head `'"$HEAD"'`.') bno=${bf##*/}; continue ;;
+            *) continue ;;
+        esac
         [ -n "$(bind_field "$GO_VERDICT_SNAP" branch)" ] && [ -z "$(bind_field "$GO_VERDICT_SNAP" pr)" ] || continue
         bname=${bf##*/}; bname=${bname%.md}
         brepo=$(bind_field "$GO_VERDICT_SNAP" repo)
@@ -775,10 +779,25 @@ if [ "$PRBIND" -eq 1 ]; then
         if [ -n "$bmark" ]; then
             bskip="$bskip; $SOURCE_QID/$bname carries $(printf '%s' "${bmark%%:*}" | tr -d ' \t'):, so it is no GO of the whole branch"; continue
         fi
-        bn=$((bn + 1)); bsrc=$bf; bsnap=$GO_VERDICT_SNAP
+        bn=$((bn + 1))
+        bat=$(printf '%s' "$GO_VERDICT_SNAP" | go_written_at /dev/stdin) || bat=""
+        [ -n "$bat" ] || buntimed=1
+        if [ -z "$bsrc" ] || [[ $bat > $btime ]]; then
+            bsrc=$bf; bsnap=$GO_VERDICT_SNAP; btime=$bat; btie=0
+        elif [ "$bat" = "$btime" ]; then
+            btie=1
+        fi
     done
-    if [ "$bn" -ne 1 ]; then
-        echo "write-verdict: --bind refused - $QID holds $bn signed branch GO(s) for head $HEAD (a branch GO is a record with branch: and no pr:, written with --branch and no --pr); want exactly one$bskip; nothing written" >&2
+    bwhy=""
+    if [ "$bn" -eq 0 ]; then
+        bwhy="want at least one"
+    elif [ "$bn" -gt 1 ] && [ -n "$bno" ]; then
+        bwhy="${bno%.md} there is a NO-GO for that head"
+    elif [ "$bn" -gt 1 ] && { [ "$buntimed" -eq 1 ] || [ "$btie" -eq 1 ]; }; then
+        bwhy="their written-at: lines do not name one newest"
+    fi
+    if [ -n "$bwhy" ]; then
+        echo "write-verdict: --bind refused - $QID holds $bn signed branch GO(s) for head $HEAD (a branch GO is a record with branch: and no pr:, written with --branch and no --pr); $bwhy$bskip; nothing written" >&2
         exit 2
     fi
     BIND_FROM="$SOURCE_QID/${bsrc##*/}"

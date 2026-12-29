@@ -35,6 +35,7 @@
 # Test seams: MCP_POLICY_REGISTRY, MCP_POLICY_EGRESS_MATRIX,
 # MCP_POLICY_AUDIT_LOG (default $HOME/.himmel/state/mcp-audit.jsonl).
 set -u
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "mcp-policy.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 input=$(cat 2>/dev/null) || input=""
 
@@ -58,7 +59,7 @@ elif command -v gtimeout >/dev/null 2>&1; then
 fi
 
 # shellcheck disable=SC2016  # jq program, not shell expansion
-out=$(printf '%s' "$input" | $tmo jq -Rsr --arg host "${HOSTNAME:-}" --slurpfile reg "$registry" --slurpfile mx "$matrix" '
+out=$(printf '%s' "$input" | HOME=/dev/null $tmo jq -Rsr --arg host "${HOSTNAME:-}" --slurpfile reg "$registry" --slurpfile mx "$matrix" '
     . as $raw
     | ($reg[0] // {}) as $r
     | (($r.servers // {}) | if type == "object" then . else {} end) as $servers

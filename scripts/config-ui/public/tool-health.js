@@ -191,7 +191,7 @@ function coverageNote(data) {
   const ev = c.evidence || {};
   const capped = isNum(ev.denied_calls_omitted) && ev.denied_calls_omitted > 0 ? ` · reason evidence capped for ${ev.denied_calls_omitted} refusals` : "";
   const legacy = isNum(ev.rows_without_denied_calls) && ev.rows_without_denied_calls > 0 ? ` · ${ev.rows_without_denied_calls} rows with only a five-id sample` : "";
-  const t3 = c.t3 && c.t3.state === "ok" ? `native Codex not integrated (no counts); T3 Code: ${c.t3.threads} threads, ${c.t3.calls} calls${c.t3.deduped_sessions ? `, ${c.t3.deduped_sessions} already in the journal` : ""}` : "native Codex and T3 not integrated (no counts)";
+  const t3 = c.t3 && c.t3.state === "ok" ? `native Codex not integrated (no counts); T3 Code: ${c.t3.threads} threads, ${c.t3.calls} calls${c.t3.deduped_sessions ? `, ${c.t3.deduped_sessions} already in the journal` : ""}` : c.t3 && c.t3.state === "error" ? "native Codex not integrated (no counts); the T3 Code database is there but cannot be read" : "native Codex and T3 not integrated (no counts)";
   return `<p class="sub" data-note="coverage">Measured: ${esc(c.population)}; ${esc(t3)}${c.newest_session_ts ? ` · newest session ${esc(utc(c.newest_session_ts))}` : ""}${capped}${legacy}</p>`;
 }
 function dailyRows(data) {
@@ -420,7 +420,7 @@ function overview(data, st, ui) {
   const toolsBox = (text) => box("tools", "Tools", "Which tool, skill, hook or plugin fails most? Each name opens its drill-in.", `<p class="nodata">${esc(text)}</p>`, "First build");
   const launchesBox = () => box("launches", "Launches refused", "Worker launches not confirmed as started, by cause. Whole fleet: the filters above do not apply. Exit 7 and 9 may still have come up late.", launchesPanel(data));
   if (!data) return `${kpis(null)}${st.loading || st.error ? "" : toolsBox(st.data && st.data.state === "error" ? "Tool health could not load. Retry." : "No recorded tool observations in this window")}`;
-  if (data.state !== "ok") return `${kpis(null)}${telemetryNote(data)}${toolsBox(data.telemetry && !["ok", "stale"].includes(data.telemetry.state) ? "No tool observations are shown." : "No recorded tool observations in this window. Try the 30-day window.")}${launchesBox()}`;
+  if (data.state !== "ok") return `${kpis(null)}${data.coverage?.t3?.state === "error" ? `<p class="nodata" role="alert">Tool calls are incomplete: the T3 Code database is there but cannot be read.</p>` : ""}${telemetryNote(data)}${toolsBox(data.telemetry && !["ok", "stale"].includes(data.telemetry.state) ? "No tool observations are shown." : "No recorded tool observations in this window. Try the 30-day window.")}${launchesBox()}`;
   const bad = badCounts(data);
   const banner = bad.size ? `<p class="nodata"><span class="tag fail">Count check failed</span> ${esc([...bad].join(", "))}: counts that cannot be true (more denials or errors than failures, or more failures than calls). Their rates are hidden, not clamped.</p>` : "";
   if (!(data.tools || []).length) return `${kpis(data)}<p class="nodata">No observations match these filters. <a class="btn" href="${esc(toolHealthHref({ filters: {} }))}">Reset filters</a></p>${launchesBox()}`;
