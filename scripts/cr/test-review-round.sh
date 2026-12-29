@@ -305,7 +305,7 @@ agreed_row() {
 }
 count_starts() {
     local i c
-    for ((i = 0; i < $2; i++)); do
+    for ((i = $2; i > 0; i--)); do
         c="$(mint "$1-$i" "$head_a")"
         ok_row "$1-other" "$c"
         agreed_row "$1" "$c" "ct-$i"
