@@ -8,8 +8,9 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$(cd "${EVIDENCE_REPO:-.}" && pwd -P)" || fail "no checkout"
+grep -q '^scripts/lint/test-check-ruff\.sh' "$src/scripts/ci/suite-tiers.tsv" || fail "no suite for a Python lint check is listed"
 grep -qF 'bash scripts/lint/check-ruff.sh' "$src/.github/workflows/ci.yml" || fail "the lint job does not call a Python lint check"
-echo "1. the lint job calls the check"
+echo "1. the check's suite is listed and the lint job calls the check"
 check="$src/scripts/lint/check-ruff.sh"
 [ -f "$check" ] || fail "no Python lint check in this version"
 
