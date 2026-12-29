@@ -65,7 +65,7 @@ if woke "$WORK/r1.out" 60; then pass 'an open operator row with no delivered ask
 contains 'RED: the wake names the row' "$(cat "$WORK/r1.out")" 'WAKE waiting-ask-drift o1'
 contains 'the wake carries its tick line' "$(cat "$WORK/r1.out")" 'TICK '
 
-if stayed_quiet "$WORK/r2.out" 30; then pass 'a second sample inside the rewake window wakes nothing'; else fail "a second sample inside the rewake window woke or the waiter crashed: $(cat "$WORK/r2.out")"; fi
+if stayed_quiet "$WORK/r2.out" 60; then pass 'a second sample inside the rewake window wakes nothing'; else fail "a second sample inside the rewake window woke or the waiter crashed: $(cat "$WORK/r2.out")"; fi
 
 touch_at "$(( $(date +%s) - 7200 ))" "$inbox.wait.askdrift"
 if woke "$WORK/r3.out" 60; then pass 'persistent drift wakes again once the rewake window has passed'; else fail 'persistent drift did not wake after the rewake window'; fi
@@ -74,7 +74,7 @@ contains 'the rewake names the row' "$(cat "$WORK/r3.out")" 'WAKE waiting-ask-dr
 reset
 add_ready_row o1 'pick the release day'
 printf '%s\n' '- 10:00 OWED o1 pick the release day' '- 10:01 DELIVERED o1 msg=7 chat=1' >> "$chief"
-if stayed_quiet "$WORK/c1.out" 30; then pass 'a doc and ledger that agree wake nothing'; else fail "a doc and ledger that agree woke or the waiter crashed: $(cat "$WORK/c1.out")"; fi
+if stayed_quiet "$WORK/c1.out" 60; then pass 'a doc and ledger that agree wake nothing'; else fail "a doc and ledger that agree woke or the waiter crashed: $(cat "$WORK/c1.out")"; fi
 lacks 'no drift wake line is printed when they agree' "$(cat "$WORK/c1.out")" 'waiting-ask-drift'
 
 reset
@@ -86,16 +86,16 @@ reset
 add_ready_row o1 'pick the release day'
 if woke "$WORK/m1.out" 60 && [ -e "$inbox.wait.askdrift" ]; then pass 'the first drift wake leaves the marker'; else fail 'the first drift wake failed or left no marker'; fi
 printf '%s\n' '- 10:00 OWED o1 pick the release day' '- 10:01 DELIVERED o1 msg=7 chat=1' >> "$chief"
-if stayed_quiet "$WORK/m2.out" 30 && [ ! -e "$inbox.wait.askdrift" ]; then pass 'agreeing sets clear the marker'; else fail 'agreeing sets left the marker in place or the waiter crashed'; fi
+if stayed_quiet "$WORK/m2.out" 60 && [ ! -e "$inbox.wait.askdrift" ]; then pass 'agreeing sets clear the marker'; else fail 'agreeing sets left the marker in place or the waiter crashed'; fi
 
 reset
 rm -f "$ledger"
 printf '%s\n' '- 10:00 OWED o3 sign it' '- 10:01 DELIVERED o3 msg=9 chat=1' >> "$chief"
-if stayed_quiet "$WORK/n1.out" 30; then pass 'a receipted ask in a chief with no owed ledger wakes nothing'; else fail "a receipted ask with no owed ledger woke or the waiter crashed: $(cat "$WORK/n1.out")"; fi
+if stayed_quiet "$WORK/n1.out" 60; then pass 'a receipted ask in a chief with no owed ledger wakes nothing'; else fail "a receipted ask with no owed ledger woke or the waiter crashed: $(cat "$WORK/n1.out")"; fi
 
 reset
 rm -f "$ledger"
 printf '%s\n' '- 10:00 OWED o4 sign it' '- 10:01Z DELIVERED o4 msg=10 chat=1' >> "$chief"
-if stayed_quiet "$WORK/n2.out" 30; then pass 'a Z-stamped receipt in a chief with no owed ledger wakes nothing'; else fail "a Z-stamped receipt with no owed ledger woke or the waiter crashed: $(cat "$WORK/n2.out")"; fi
+if stayed_quiet "$WORK/n2.out" 60; then pass 'a Z-stamped receipt in a chief with no owed ledger wakes nothing'; else fail "a Z-stamped receipt with no owed ledger woke or the waiter crashed: $(cat "$WORK/n2.out")"; fi
 
 if [ "$fails" -eq 0 ]; then echo 'ALL PASS'; else echo "$fails FAILED"; exit 1; fi
