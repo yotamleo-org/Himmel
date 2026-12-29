@@ -349,6 +349,24 @@ else
 fi
 rm -rf "$root"
 
+echo "[test-resync-fork] a higher version on an older side branch is not the latest release"
+root=$(mktemp -d -t resync-release.XXXXXX) || exit 1
+make_repos additive "$root"
+sha=$(git -C "$root/fork" rev-parse HEAD)
+make_registry "$root" "$sha"
+git -C "$root/upstream" checkout --quiet 1.0.0 || exit 1
+GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git -C "$root/upstream" commit --quiet --allow-empty -m "old release" || exit 1
+git -C "$root/upstream" tag v2.0.0 || exit 1
+git -C "$root/upstream" tag -a v3.0.0-rc1 -m preview || exit 1
+out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "newer stable release selected"; else fail "default target: rc=$rc: $out"; fi
+assert_contains "$out" "rebase:         CLEAN onto 1.1.0" "release date wins over version number"
+make_registry "$root" "$sha" "1.1.0"
+out=$(run_resync "$root" fakefork --target v2.0.0 2>&1); rc=$?
+if [ "$rc" -eq 2 ]; then pass "older side branch refused"; else fail "old target: rc=$rc: $out"; fi
+assert_contains "$out" "--target" "the refusal explains how to select a newer release"
+rm -rf "$root"
+
 echo "[test-resync-fork] --target overrides the auto-picked latest tag"
 root=$(mktemp -d)
 make_repos additive "$root"
