@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render. Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE: five_hour/seven_day ALWAYS JSON objects {utilization, resets_at}, plus extra_usage, oauth_checked_at; read by resume-slot's shape guard) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT: updated_at, five_hour/seven_day with EXACTLY the two keys used_percentage 0-100 and resets_at, optional balance_label; hud's write-throttle enforces it).
-# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys; a failed query falls back to the limits T3 Code last read for this login, stamped with T3 Code's read time. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
+# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys; a failed query falls back to the limits T3 Code last read for this login, stamped with T3 Code's read time. Compare weekly resets within one hour modulo whole weeks, ignoring profiles older than seven days or for another login. After a conflict only a T3 majority checked within six hours may replace the cache. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
 # The statusline must NEVER break: any failure keeps the previous cache intact, emits a stderr WARN and exits 0.
 set -u
 
@@ -127,12 +127,16 @@ send("init", { subtype: "initialize" });
 NODE
 }
 
+JQ_EPOCH='
+    def epoch: tostring | if test("^[0-9]+$") then tonumber
+      else try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null end;
+'
+
 t3_majority_reading() {
   local config="${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}"
   [ -n "$account_hash" ] || return 0
-  jq -cn --slurpfile config "$config" --argjson prev "$prev" --arg acct "$account_hash" --argjson now "$(date +%s)" '
-    def epoch: tostring | if test("^[0-9]+$") then tonumber
-      else try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null end;
+  jq -cn --slurpfile config "$config" --argjson prev "$prev" --arg acct "$account_hash" --argjson now "$(date +%s)" \
+    --arg reason "$probe_reason" --arg conflict "$T3_OTHER_SIGN_IN" "$JQ_EPOCH"'
     def reading: {utilization: .usedPercent, resets_at: (.resetsAt | if type == "string" then sub("\\.[0-9]+Z$"; "+00:00") else null end)};
     ($config[0].oauthAccount | {email: (.emailAddress | strings | ascii_downcase), org: (.organizationUuid | strings)}) as $login
     | (if ($prev.account? // "") == $acct then $prev else {} end) as $prev
@@ -142,7 +146,8 @@ t3_majority_reading() {
             and ((.auth.email // "") | ascii_downcase) == $login.email and .auth.workspaceId == $login.org)
         | .usageLimits | objects
         | (.checkedAt | epoch) as $at
-        | {windows, at: (if $at != null and $at <= $now and .unavailable == null and .needsUsageAccess == null
+        | {windows, at: (if $at != null and $at <= $now and ($reason != $conflict or $now - $at <= 21600)
+              and .unavailable == null and .needsUsageAccess == null
               and any(.windows[]; .id == "seven_day")
               and all(.windows[]; .usedPercent | type == "number" and . >= 0 and . <= 100)
             then $at else 0 end)}]
@@ -160,6 +165,33 @@ t3_majority_reading() {
         seven_day: $by_id.seven_day,
         model_scoped: [$worst[] | select(.id | startswith("seven_day_")) | {display_name: .label} + reading]}}
   ' "${HOME:-}"/.t3/caches/claudeAgent*.json 2>/dev/null || true
+}
+
+T3_OTHER_SIGN_IN="the reading belongs to another sign-in than T3 Code's"
+T3_TOO_OLD="T3 Code's figure is too old to tell which sign-in is in use"
+
+t3_sign_in_conflict() {
+  local file config="${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}"
+  for file in "${HOME:-}"/.t3/caches/claudeAgent*.json; do
+    jq -c --slurpfile config "$config" '
+      $config[0].oauthAccount as $login
+      | select(.driver == "claudeAgent" and .enabled == true and .auth.status == "authenticated"
+          and (.auth.email | strings | ascii_downcase) == ($login.emailAddress | strings | ascii_downcase)
+          and .auth.workspaceId == ($login.organizationUuid | strings))
+      | .usageLimits | objects | select(.unavailable == null and .needsUsageAccess == null)
+      | .checkedAt as $at | .windows[]?
+      | select(.id == "seven_day" and (.usedPercent | type == "number" and . >= 0 and . <= 100))
+      | {at: $at, end: .resetsAt}' "$file" 2>/dev/null
+  done | jq -rs --argjson reading "$1" --argjson now "$(date +%s)" --arg other "$T3_OTHER_SIGN_IN" --arg old "$T3_TOO_OLD" "$JQ_EPOCH"'
+    def same($a; $b): ((($a - $b) | fabs) % 604800) as $d | $d <= 3600 or $d >= 601200;
+    ($reading.seven_day.resets_at? // null | epoch) as $ours
+    | [.[] | {at: (.at | epoch), end: (.end | epoch)}
+        | select(.at != null and .end != null and .at <= $now and $now - .at <= 604800)] as $seen
+    | [$seen[] | select($now - .at <= 21600)] as $fresh
+    | (if $fresh != [] then $fresh else ($seen | map(.at) | max) as $last | [$seen[] | select(.at == $last)] end) as $counting
+    | select($ours != null and $counting != [] and (any($counting[]; same(.end; $ours)) | not))
+    | if $fresh != [] then $other else $old end
+  ' 2>/dev/null
 }
 
 build_hud() {
@@ -351,12 +383,22 @@ elif [ -z "$failure" ] && command -v node >/dev/null 2>&1; then
   fi
 fi
 
+if [ -n "$fetched" ] && printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/null 2>&1; then
+  conflict=$(t3_sign_in_conflict "$fetched")
+  if [ -n "$conflict" ]; then
+    fetched=""
+    probe_reason="$conflict"
+    failure="$conflict"
+    [ -n "${USAGE_OAUTH_CMD:-}" ] || printf '%s\n' "$conflict" > "$PROBE_BACKOFF_FILE" 2>/dev/null
+  fi
+fi
+
 primaries_at="$now_epoch"
 oauth_checked_at="$now_epoch"
 if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/null 2>&1; then
   [ -n "$failure" ] || failure="usage fetch failed${probe_reason:+ ($probe_reason)}"
   t3=""
-  if [ -z "${USAGE_OAUTH_CMD:-}" ]; then
+  if [ -z "${USAGE_OAUTH_CMD:-}" ] && [ "$probe_reason" != "$T3_TOO_OLD" ]; then
     load_prev
     t3=$(t3_majority_reading)
   fi

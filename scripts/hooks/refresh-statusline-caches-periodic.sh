@@ -33,6 +33,7 @@
 #   default /tmp/claude) ; HIMMEL_WHERE_ARE_WE_ROLLUP_CMD (rollup refresh cmd) ;
 #   HIMMEL_WHERE_ARE_WE_ROLLUP_TTL (rollup freshness secs, default 900).
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "refresh-statusline-caches-periodic.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 cwd_override=""
 while [ $# -gt 0 ]; do

@@ -211,14 +211,14 @@ if ! PULL=$(cf_git "$ANCHOR" fetch origin +refs/heads/main:refs/remotes/origin/m
 fi
 run_one() {
     local pr="$1" head="$2" c="$3" q="$4" out rc=0
-    out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" ${q:+--trust-reviewed "$q"} "$pr" "$head" 2>&1 < /dev/null) || rc=$?
+    out=$(bash "$GO_BIN" --no-deliver --doc "$DOC" --model go-batch --effort script --contract "$c" ${q:+--trust-reviewed "$q"} "$pr" "$head" 2>&1 < /dev/null) || rc=$?
     if [ "$rc" -eq 8 ] && [ -z "$q" ]; then
         q=$(newest_qid "$pr" "$head")
         if [ -z "$q" ]; then
             rc=88; out="trust path: no judge verdict at head"
         else
             rc=0
-            out=$(bash "$GO_BIN" --no-deliver --model go-batch --effort script --contract "$c" --trust-reviewed "$q" "$pr" "$head" 2>&1 < /dev/null) || rc=$?
+            out=$(bash "$GO_BIN" --no-deliver --doc "$DOC" --model go-batch --effort script --contract "$c" --trust-reviewed "$q" "$pr" "$head" 2>&1 < /dev/null) || rc=$?
         fi
     fi
     { printf '%s\n%s\n' "$rc" "${q:-none}"; printf '%s\n' "$out"; } > "$WORK/res.$pr"
