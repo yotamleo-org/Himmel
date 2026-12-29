@@ -247,9 +247,6 @@ function appendRow(file, row) {
 }
 
 function stateDb(op, input) {
-  // No database file means never enabled. Say so before the library loads: an older Node has no node:sqlite, and a .git above the home fails its checks.
-  const dir = process.env.HIMMEL_STATE_DB_DIR || path.join(require("os").userInfo().homedir, ".himmel", "state", "db");
-  try { fs.lstatSync(path.join(dir, "himmel-state.db")); } catch (e) { if (e.code === "ENOENT") return { status: "absent" }; }
   const r = require("child_process").spawnSync(process.execPath, ["--no-warnings", E.CA_STATE_LIB, op],
     { input: JSON.stringify(Object.assign({ station: E.CA_STATION }, input)), encoding: "utf8", maxBuffer: Infinity, timeout: 8000, killSignal: "SIGKILL" });
   if (r.error && r.error.code === "ETIMEDOUT") return { status: "locked" };
