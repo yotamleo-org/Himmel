@@ -2,6 +2,7 @@
 # evidence: a comment read of more than one page is refused when comments are deleted and added while it runs, and returns every comment when nothing changes (https://developer.atlassian.com/cloud/jira/platform/rest/v3/)
 # verify: fix
 # tools: bun
+# mutate: scripts/jira/src/commands/comments.ts::throw new Error(`Comments changed while reading
 # not-shown: a real Jira and its real page size, the fake request serves 100 per page; the built dist and the command line, a stand-in takes the argument parser's place (https://vitest.dev/guide/)
 set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || exit 2
