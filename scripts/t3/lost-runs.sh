@@ -39,7 +39,7 @@ verdict:
   wake        a message is due
   wait        first seen less than 90 seconds ago, T3 may still act
   after --wake: woken, could-not-wake, unknown-if-woken (never sent again),
-             next-time (over 10 messages in this run, or a second row of the same thread that is not an approval)
+             next-time (over 10 recipients in this run, or another message to the same recipient)
   already-woken: this script told the thread, or for an approval the parent, about it before
   told-queued: the parent of an approval was told, but the message waits until the parent's running turn ends. If that
              turn waits for the child, both stand still
@@ -47,8 +47,8 @@ verdict:
   not woken: snoozed, open-question, lost-question, waits-for-person, queued-message, t3-has-it, stopped,
              waits-for-pr, open-child, parent-told, usage-limit, other-failure, no-lead, session-unclear, changed
   only for approval, the parent is not told: parent-settled, parent-archived (or deleted), parent-snoozed,
-             parent-stopped (its last turn was stopped), parent-asks (it has an open question or approval
-             itself, or is a thread that waits-for-person)
+             parent-stopped (its last turn was stopped), parent-asks (it has an open or lost question or
+             approval itself, or is a thread that waits-for-person)
   waits-for-person: a run of the last turn waits for a person, or did at an earlier look. That stops every kind of
              wake until a newer turn starts, whoever starts it, or the thread is settled
   no-lead: nobody declared the run, and the thread has no open parent and no row in a manifest of --bucket
@@ -340,6 +340,8 @@ def asks_a_person(t3, thread):
     if has_open_question(t3, thread["id"]):
         return "open-question"
     latest, verdict = thread["latest"], None
+    if latest is None:
+        return None
     for _, kind, created in t3.rows("questions", thread["id"]):
         if kind not in NOT_ASKED_OF_A_PERSON and created >= (latest["started"] or latest["asked"]):
             verdict = "lost-question"
@@ -508,7 +510,7 @@ def why_parent_is_not_told(t3, parent_id, waited):
     if is_snoozed(body):
         return "parent-snoozed"
     parent = t3.thread(parent_id)
-    if parent_id in waited or any(task["person"] for task in parent["tasks"].values()) or has_open_question(t3, parent_id):
+    if parent_id in waited or any(task["person"] for task in parent["tasks"].values()) or asks_a_person(t3, parent):
         return "parent-asks"
     return "parent-stopped" if was_stopped(t3, parent) else None
 
@@ -539,7 +541,7 @@ def text_for(row):
     ids = ", ".join(row["ids"])
     if row["kind"] == "approval":
         return (f"Automatic note: your child thread {row['thread']}{row['task']} has been waiting for an approval ({row['asks']}) since {row['since']}. "
-                "Look at it first. If it still waits and nobody will answer, task_cancel ends it, and you can give the work out again." + row["also"])
+                "Look at it first. If it still waits and nobody will answer, task_cancel ends it, and you can give the work out again.")
     if row["kind"] == "person":
         return (f"Automatic note: thread {row['thread']} waits for a person since {row['since']}, at background run {ids}, "
                 "such as a sign-in. Its watch does not wake it. Get the person it needs, or settle the thread. "
@@ -556,17 +558,17 @@ def text_for(row):
             "If nothing is open, end your turn with your last result unchanged.")
 
 
-def send(row):
-    key = "lost-runs:" + hashlib.sha256("\n".join(row["keys"]).encode()).hexdigest()
+def send(recipient, keys, message):
+    key = "lost-runs:" + hashlib.sha256("\n".join(keys).encode()).hexdigest()
     try:
-        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", row["to"], "-"],
-                              input=text_for(row), capture_output=True, text=True, timeout=SEND_SECONDS)
+        done = subprocess.run(["bash", HERE + "/t3-send.sh", "--idempotency-key", key, "--refuse-settled", recipient, "-"],
+                              input=message, capture_output=True, text=True, timeout=SEND_SECONDS)
     except subprocess.TimeoutExpired:
-        print(f"lost-runs: the message to {row['to']} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
+        print(f"lost-runs: the message to {recipient} took longer than {SEND_SECONDS} seconds", file=sys.stderr)
         return "unknown"
     if done.returncode == 0:
         return "sent"
-    print(f"lost-runs: no message to {row['to']}: the send ended with {done.returncode}", file=sys.stderr)
+    print(f"lost-runs: no message to {recipient}: the send ended with {done.returncode}", file=sys.stderr)
     said = any(line.startswith("t3-send: ") and "WARNING" not in line for line in done.stderr.splitlines())
     never_tried = done.returncode == 1 and said and "WRITE_STATE" not in done.stderr
     if done.returncode in (2, 3, 4, 5, 6, 96) or never_tried or "WRITE_STATE: none" in done.stderr:
@@ -574,20 +576,45 @@ def send(row):
     return "unknown"
 
 
-def wake(t3, row, memory, options):
-    fresh, options.leads = [], Leads(options.bucket)
+def wake(t3, recipient, rows, memory, options):
+    fresh, ready, options.leads = {}, [], Leads(options.bucket)
     with t3:
-        now, thread = time.time(), t3.thread(row["thread"])
-        if thread is not None:
-            fresh = [r for r in judge(t3, thread, remember(t3, thread, memory, now), options, now) if r["kind"] == row["kind"]]
-    if not any(r["verdict"] == "wake" and r["keys"] == row["keys"] and r.get("to") == row.get("to") for r in fresh):
-        return next((r["verdict"] for r in fresh if r["verdict"] != "wake" and set(r["keys"]) & set(row["keys"])), "changed")
-    options.ledger.write("claimed", row["keys"])
-    result = send(row)
-    if result == "unknown":
-        return "unknown-if-woken"
-    options.ledger.write(result, row["keys"])
-    return "woken" if result == "sent" else "could-not-wake"
+        now = time.time()
+        ids = {row["thread"] for row in rows}
+        if recipient in memory and any(row["kind"] == "approval" for row in rows):
+            ids.add(recipient)
+        for tid in ids:
+            thread = t3.thread(tid)
+            if thread is not None:
+                fresh[tid] = judge(t3, thread, remember(t3, thread, memory[tid], now), options, now)
+        for row in rows:
+            matches = [r for r in fresh.get(row["thread"], []) if r["kind"] == row["kind"] and r["to"] == recipient]
+            current = next((r for r in matches if r["verdict"] == "wake" and r["keys"] == row["keys"]), None)
+            if current:
+                row.update(current)
+                ready.append(row)
+            else:
+                row["verdict"] = next((r["verdict"] for r in matches if r["verdict"] != "wake" and set(r["keys"]) & set(row["keys"])), "changed")
+    if not ready:
+        return
+    approvals = [r for r in ready if r["kind"] == "approval"]
+    if approvals:
+        message = "\n".join(map(text_for, approvals))
+        message += "".join(ALSO[r["kind"]].format(", ".join(r["ids"])) for r in fresh.get(recipient, [])
+                           if r["kind"] in ALSO and r["keys"])
+        included = approvals + [r for r in ready if r["kind"] in ALSO]
+    else:
+        included = ready[:1]
+        message = text_for(included[0])
+    for row in ready:
+        row["verdict"] = "next-time"
+    keys = sorted(key for row in included for key in row["keys"])
+    options.ledger.write("claimed", keys)
+    result = send(recipient, keys, message)
+    if result != "unknown":
+        options.ledger.write(result, keys)
+    for row in included:
+        row["verdict"] = {"unknown": "unknown-if-woken", "sent": "woken", "not-sent": "could-not-wake"}[result]
 
 
 def save(path, data):
@@ -616,10 +643,6 @@ def look(options, home, t3):
         options.waited = {thread_id for thread_id in memory if memory[thread_id]["person"]}
         for thread_id, thread in threads.items():
             rows += judge(t3, thread, memory[thread_id], options, now)
-    for row in rows:
-        if row["kind"] == "approval":
-            row["also"] = "".join(ALSO[own["kind"]].format(", ".join(own["ids"])) for own in rows
-                                  if own["thread"] == row["to"] and own["kind"] in ALSO and own["verdict"] != "already-woken")
     if not all(THREAD.fullmatch(row["thread"]) and THREAD.fullmatch(row["to"]) for row in rows):
         raise Unreadable("a thread id has an unexpected form")
     save(seen, {"projects": {**projects, project: {"at": now, "threads": memory}}})
@@ -627,14 +650,13 @@ def look(options, home, t3):
     due = {}
     for row in rows if options.wake else ():
         if row["verdict"] == "wake":
-            slot = row["keys"][0] if row["kind"] == "approval" else row["to"]
-            if slot in due or len(due) == MAX_WAKES:
+            if row["to"] not in due and len(due) == MAX_WAKES:
                 row["verdict"] = "next-time"
             else:
-                due[slot] = row
-    for row in due.values():
+                due.setdefault(row["to"], []).append(row)
+    for recipient, group in due.items():
         try:
-            row["verdict"] = wake(t3, row, memory[row["thread"]], options)
+            wake(t3, recipient, group, memory, options)
         except BROKEN as err:
             failure = err
             break
@@ -657,7 +679,7 @@ def minutes(text):
 def main():
     parser = argparse.ArgumentParser(prog="lost-runs.sh", allow_abbrev=False, description=HELP, epilog=EXITS,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--wake", action="store_true", help="also send one message for each row that says wake")
+    parser.add_argument("--wake", action="store_true", help="also send up to one message per recipient")
     parser.add_argument("--bucket", metavar="DIR", help="a thread named in a *.fleet.json of this folder has a lead")
     parser.add_argument("--chief-thread", dest="chief", metavar="ID", default=os.environ.get("HIMMEL_CHIEF_THREAD_ID"),
                         help="who is told about a thread of a --bucket manifest that waits for a person")

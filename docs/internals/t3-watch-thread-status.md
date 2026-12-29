@@ -187,11 +187,11 @@ question gives no row:
 | `past-limit` | A background run never ends | The run still stands in the list of a live session 2 hours and 10 minutes after the first look that saw it |
 | `approval` | A child thread waits for an approval that nobody gives | Its request has been `pending` for five minutes or longer |
 
-- `bash scripts/t3/lost-runs.sh` only lists. `--wake` also sends one message for each row that says `wake`, at most 10 per
-  run, and once per loss or request. `--help` names every verdict.
+- `bash scripts/t3/lost-runs.sh` only lists. `--wake` sends at most one message per recipient to up to 10 recipients per
+  run. It combines approval requests for the same parent and records each request separately. `--help` names every verdict.
 - For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that
   is open, the kind of approval and since when it waits, and says that `task_cancel` ends the child. One run is enough.
-  If the parent is settled, archived, snoozed or was stopped, has an open question itself, or had a run that waited for
+  If the parent is settled, archived, snoozed or was stopped, has an open or lost question itself, or had a run that waited for
   a person, the row is only listed. Because the message starts a new turn, it also names a lost run or a cut-off turn of
   the parent. A parent in the middle of a turn gets the message when the turn ends, and until then the row says
   `told-queued`. When that turn waits for the child, both stand still and somebody else has to act. A parent in another
