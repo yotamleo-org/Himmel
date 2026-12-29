@@ -18,7 +18,7 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
     exit 1
 fi
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore"
-export TICK_NO_SCAN=0
+unset TICK_NO_SCAN
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi; }
 KP=HIMMEL
 TAB=$'\t'
@@ -165,6 +165,10 @@ esac
 
 rm -f "$base".* "$TS"/tick-resume-*; : > "$TQ_ARGS.order"; seed "$QF/expected.txt"
 t16="$(TICK_NO_SCAN=1 TQ_WAIT=60 TQ_MIN=0 tick_q --emit-fp)" || fail 'T16: tick failed'
+sleep 1
+for l in "$TS"/tick-{pool,resume}-*.lock; do
+    [ ! -e "$l" ] || flock -w 60 "$l" true || fail 'T16: scan did not finish'
+done
 check 'T16 RED: TICK_NO_SCAN=1 starts no scan' '' "$(order)"
 check 'T16: and still serves the last snapshot' "$(cat "$QF/expected.txt")" "$(after_fp "$t16")"
 rm -f "$base".*

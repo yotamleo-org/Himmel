@@ -11,6 +11,7 @@ src="$PWD"
 [ -f "$src/scripts/adopt.sh" ] || fail "no adopt.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13009.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
+w="$(cd -P "$w" && pwd)" || fail "cannot resolve the scratch directory"
 
 export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/prov"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"

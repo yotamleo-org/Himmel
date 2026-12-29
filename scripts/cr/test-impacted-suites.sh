@@ -4704,7 +4704,7 @@ bt_change || { fail "batch: could not commit the change after the odd fixture"; 
 bt_utf8=""
 for bt_l in C.UTF-8 en_US.UTF-8; do
     if bt_charmap="$(LC_ALL="$bt_l" locale charmap 2>/dev/null)" && [ "$bt_charmap" = UTF-8 ]; then bt_utf8="$bt_l"; break; fi
-    printf '  SKIP  batch: cannot run the Latin-1 case under %s (UTF-8 unavailable)\n' "$bt_l"
+    printf '  note  batch: locale %s gives no UTF-8 charmap here\n' "$bt_l"
 done
 if [ -z "$bt_utf8" ]; then
     fail "batch: neither C.UTF-8 nor en_US.UTF-8 gives the UTF-8 charmap on this host"

@@ -28,6 +28,7 @@ run_tick() {
     : >"$EV_ORDER"
     rm -f "$tq/state"/tick-pool-* "$tq/state"/tick-resume-*
     env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$tq/mirror/HIMMEL" TICK_STATE_DIR="$tq/state" REPO="$tq/repo" TICK_POOL_WAIT=60 TOKEN='' "$@" bash "$kit/tick.sh" --doc "$doc" >/dev/null 2>&1 || return 1
+    sleep 1
     for l in "$tq/state"/tick-{pool,resume}-*.lock; do
         [ ! -e "$l" ] || flock -w 60 "$l" true || return 1 # prim-ok: Linux-only driver waits for the detached scan
     done
