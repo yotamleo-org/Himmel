@@ -3645,7 +3645,11 @@ out=$(mg_run mgr "$MGR"); rc=$?
   && pass "T-merge without the flag the shrink guard refuses an md-only graph and keeps the live one" \
   || fail "T-merge no-flag expected the shrink-guard refusal (rc=$rc): $out"
 
-MGS="$WS/mg-shrunk"; mg_corpus "$MGS" 5 0
+MGS="$WS/mg-shrunk"; mg_corpus "$MGS" 5 3
+MGS_CACHE="$MGS/graphify-out/cache/semantic"
+mkdir -p "$MGS_CACHE"
+printf '%s\n' '{"nodes":[{"id":"cached-one","label":"one","source_file":"tracked.md"}]}' > "$WS/mgs-original.json"
+cp "$WS/mgs-original.json" "$MGS_CACHE/tracked.md.json"
 python3 - "$MGS/graphify-out" <<'PY2'
 import json, os, sys
 d = sys.argv[1]; p = os.path.join(d, "graph.json"); g = json.load(open(p))
@@ -3654,9 +3658,14 @@ json.dump(g, open(p, "w"))
 json.dump({"version": 1, "files": {"gone-notes": "x"}}, open(os.path.join(d, "semantic-manifest.json"), "w"))
 PY2
 out=$(mg_run mgs "$MGS" --merge-into-live); rc=$?
-{ [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$MGS/graphify-out/graph.json")" = 65 ]; } \
+{ [ "$rc" -ne 0 ] && grep -q "staged graph is below" <<<"$out" && [ "$(mg_count "$MGS/graphify-out/graph.json")" = 68 ]; } \
   && pass "T-merge a genuinely shrunken merge result still trips the shrink guard" \
   || fail "T-merge shrunk expected the shrink-guard refusal with the live graph kept (rc=$rc nodes=$(mg_count "$MGS/graphify-out/graph.json")): $out"
+
+{ [ "$rc" -eq 2 ] && grep -qF 'REFUSED tracked.md' <<<"$out" && grep -qF 'staged graph is below' <<<"$out" \
+  && cmp -s "$WS/mgs-original.json" "$MGS_CACHE/tracked.md.json"; } \
+  && pass "T-merge a refused promotion keeps the live cache entry for the refused file" \
+  || fail "T-merge expected the live cache unchanged after promotion refusal (rc=$rc): $out"
 
 PAC="$WS/pa-corpus"; mg_corpus "$PAC" 30 2
 cp "$PAC/graphify-out/graph.json" "$PAC/graphify-out/.graph.pre-ast.json"
