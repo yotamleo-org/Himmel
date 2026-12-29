@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # evidence: a change that adds a test with no feature is refused and the refusal names the file, and the same file with a feature line passes
 # verify: fix
-# tools: node
 # mutate: scripts/qa/qa-test-record.mjs::return lines.length ? 1 : 0;
 set -u
 # not-shown: the step on GitHub and the pre-push entry (both call this same command with another range); proof scripts and the lint rules are covered by the unit tests
