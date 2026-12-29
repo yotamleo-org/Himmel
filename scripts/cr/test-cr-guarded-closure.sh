@@ -127,6 +127,7 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
+scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-c.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/himmelctl/test/test-standalone-bundle.sh x1
 scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
 scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
@@ -307,7 +308,7 @@ while IFS= read -r pin; do
   check "$(pin_mismatch "$pin")" "" "NOT_RUN pin site count holds: $pin"
 done <<< "$NOT_RUN"
 
-for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh; do
+for data in scripts/handover/test-arm-resume.sh scripts/handover/test-arm-resume-cron.sh scripts/handover/test-merge-on-green.sh scripts/handover/test-merge-on-green-b.sh scripts/handover/test-merge-on-green-c.sh; do
   check "$(grep '^live_hard=' "$ROOT/scripts/ci/run-shell-tests.sh" | grep -cF "$data")" "1" "runner data-only pin stays in live_hard: $data"
 done
 data=scripts/himmelctl/test/test-standalone-bundle.sh
