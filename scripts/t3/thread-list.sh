@@ -200,7 +200,7 @@ def background_tasks(thread, latest, runs, providers, items):
                     continue
                 held = tasks.setdefault(t["taskId"], dict(t))
                 if (held.get("kind") == "subagent" and t.get("kind") == "subagent"
-                        and "childThreadId" not in held and t.get("childThreadId") is not None):
+                        and held.get("childThreadId") is None and t.get("childThreadId") is not None):
                     held["childThreadId"] = t["childThreadId"]
     rolled_back = {r["run_id"] for r in runs if r["status"] == "rolled_back"}
     for it in items:
@@ -221,7 +221,7 @@ def background_tasks(thread, latest, runs, providers, items):
         held = tasks.get(task_id)
         if held is not None:
             if (kind == "subagent" and held.get("kind") == "subagent"
-                    and "childThreadId" not in held and task_id not in remote_keys):
+                    and held.get("childThreadId") is None and task_id not in remote_keys):
                 if child is not None:
                     held["childThreadId"] = child
                 elif remote_key is not None:

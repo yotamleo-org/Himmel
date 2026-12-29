@@ -725,6 +725,13 @@ from_db() {
     if [ "$rc" = 0 ] && [ ! -e "$T/sentinel-called" ] && [ "$(jq -c '.threads' "$T/out")" = "$(jq -c '.threads' "$T/want")" ]; then ok "$1"; else bad "$1 (rc=$rc): $(cat "$T/err")"; fi
 }
 
+dbcopy nullchild
+sql nullchild "UPDATE orchestration_v2_projection_provider_threads SET payload_json = json_set(payload_json, ?, NULL) WHERE thread_id IN ('t-back', 't-itemback')" \
+    '$.pendingBackgroundTasks[0].childThreadId' || bad "T8 could not set null child IDs"
+from_db "T8 null and missing child IDs give the same task counts" "$T/proj" nullchild
+tasks_of "T8 a repeated provider task fills a null child ID" t-back 2
+tasks_of "T8 a turn item fills a null child ID" t-itemback 1
+
 printf '#!/usr/bin/env bash\necho "server is not running" >&2\nexit 1\n' > "$T/down-t3"; chmod +x "$T/down-t3"
 dbcopy stopped
 printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$(sh -c 'echo $$')" "$KNOWN" > "$T/stopped/server-runtime.json"
