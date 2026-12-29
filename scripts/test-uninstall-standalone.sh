@@ -46,7 +46,7 @@ SRC_ROOT="$(cd "$SRC_SCRIPTS/.." && pwd)"
 GIT_LEAK_PRE=""; for _p in /tmp/.git "${TMPDIR:-/tmp}/.git"; do [ -e "$_p" ] && GIT_LEAK_PRE="$GIT_LEAK_PRE $_p"; done
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-standalone.XXXXXX") || { echo "FAIL could not create temp dir"; exit 1; }
 [ -n "$TMP" ] && [ -d "$TMP" ] || exit 1
-trap 'kill "${FAKE_SUP_PID:-0}" 2>/dev/null; rm -rf "$TMP"' EXIT
+trap '[ -z "${FAKE_SUP_PID:-}" ] || kill "$FAKE_SUP_PID" 2>/dev/null; rm -rf "$TMP"' EXIT
 
 REAL_HOME="$HOME"
 unset HIMMEL_UNINSTALL_REAL_HOME
@@ -65,24 +65,35 @@ esac
 
 BUNDLE="$SUITE_HOME/.himmel/uninstall"
 
-build_bundle() {
-    mkdir -p "$BUNDLE/scripts/lib" "$BUNDLE/scripts/install" "$BUNDLE/scripts/machine-setup" "$BUNDLE/docs/setup"
-    cp "$SRC_SCRIPTS/uninstall.sh" "$BUNDLE/scripts/uninstall.sh"
-    cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$BUNDLE/scripts/install/uninstall-manifest.tsv"
+build_closure() {
+    local BUNDLE="$TMP/closure"
+    mkdir -p "$BUNDLE/scripts/lib" "$BUNDLE/scripts/install" "$BUNDLE/scripts/machine-setup" "$BUNDLE/docs/setup" || return 1
+    cp "$SRC_SCRIPTS/uninstall.sh" "$BUNDLE/scripts/uninstall.sh" || return 1
+    cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$BUNDLE/scripts/install/uninstall-manifest.tsv" || return 1
     for f in provenance-read.sh provenance-identity.sh provenance.sh canon-path.sh qmd-bin.sh \
              unwire-statusline.sh unwire-himmel-repo.sh unwire-luna-vault.sh \
              unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh unwire-hud-config.sh \
              unwire-user-claude-md.sh; do
-        cp "$SRC_SCRIPTS/lib/$f" "$BUNDLE/scripts/lib/$f"
+        cp "$SRC_SCRIPTS/lib/$f" "$BUNDLE/scripts/lib/$f" || return 1
     done
-    cp "$SRC_SCRIPTS/machine-setup/uninstall-plugins.sh" "$BUNDLE/scripts/machine-setup/uninstall-plugins.sh"
-    cp "$SRC_ROOT/docs/setup/settings-template.json" "$BUNDLE/docs/setup/settings-template.json"
+    cp "$SRC_SCRIPTS/machine-setup/uninstall-plugins.sh" "$BUNDLE/scripts/machine-setup/uninstall-plugins.sh" || return 1
+    cp "$SRC_ROOT/docs/setup/settings-template.json" "$BUNDLE/docs/setup/settings-template.json" || return 1
     chmod +x "$BUNDLE/scripts/uninstall.sh"
+}
+build_closure || exit 1
+
+build_versioned() {
+    mkdir -p "$1" && cp -R "$TMP/closure/." "$1/" || exit 1
+}
+
+build_bundle() {
+    build_versioned "$BUNDLE"
     cat > "$BUNDLE/bundle.json" <<'JSON'
 {"marker":"himmel-standalone-uninstaller/1","himmel_root":"/nonexistent/himmel-bundlejson-fallback"}
 JSON
 }
 
+bundle_cases() {
 build_bundle
 if [ -x "$BUNDLE/scripts/uninstall.sh" ] && [ -f "$BUNDLE/scripts/lib/provenance.sh" ]; then
     echo "PASS bundle fixture built ($BUNDLE)"
@@ -213,18 +224,7 @@ cmp -s "$TMP/clone-before.json" "$CLONE_DIR/.claude/settings.json"; rc=$?
 assert_rc "(g) recorded clone settings unchanged" 0 "$rc"
 
 BUNDLE_NOMARKER="$SUITE_HOME/prov-nomarker/uninstall"
-mkdir -p "$BUNDLE_NOMARKER/scripts/lib" "$BUNDLE_NOMARKER/scripts/install" "$BUNDLE_NOMARKER/scripts/machine-setup" "$BUNDLE_NOMARKER/docs/setup"
-cp "$SRC_SCRIPTS/uninstall.sh" "$BUNDLE_NOMARKER/scripts/uninstall.sh"
-cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$BUNDLE_NOMARKER/scripts/install/uninstall-manifest.tsv"
-for f in provenance-read.sh provenance-identity.sh provenance.sh canon-path.sh qmd-bin.sh \
-         unwire-statusline.sh unwire-himmel-repo.sh unwire-luna-vault.sh \
-         unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh unwire-hud-config.sh \
-         unwire-user-claude-md.sh; do
-    cp "$SRC_SCRIPTS/lib/$f" "$BUNDLE_NOMARKER/scripts/lib/$f"
-done
-cp "$SRC_SCRIPTS/machine-setup/uninstall-plugins.sh" "$BUNDLE_NOMARKER/scripts/machine-setup/uninstall-plugins.sh"
-cp "$SRC_ROOT/docs/setup/settings-template.json" "$BUNDLE_NOMARKER/docs/setup/settings-template.json"
-chmod +x "$BUNDLE_NOMARKER/scripts/uninstall.sh"
+build_versioned "$BUNDLE_NOMARKER"
 echo '{}' > "$BUNDLE_NOMARKER/bundle.json"
 PROJECT_NOMARKER="$SUITE_HOME/cwd-nomarker"
 mkdir -p "$PROJECT_NOMARKER/.claude"
@@ -236,21 +236,6 @@ out=$( (unset HIMMEL_UNINSTALL_REPO_ROOT; cd "$PROJECT_NOMARKER" && HIMMEL_PROVE
 rc=$?
 assert_rc "(h) git-less source with no bundle marker halts" 2 "$rc"
 assert_has "(h) checkout identity unresolved" "checkout identity unresolved" "$out"
-
-build_versioned() {
-    local ver_dir="$1"
-    mkdir -p "$ver_dir/scripts/lib" "$ver_dir/scripts/install" "$ver_dir/scripts/machine-setup" "$ver_dir/docs/setup"
-    cp "$SRC_SCRIPTS/uninstall.sh" "$ver_dir/scripts/uninstall.sh"
-    cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$ver_dir/scripts/install/uninstall-manifest.tsv"
-    for f in provenance-read.sh provenance-identity.sh provenance.sh canon-path.sh qmd-bin.sh \
-             unwire-statusline.sh unwire-himmel-repo.sh unwire-luna-vault.sh \
-             unwire-handover-dir.sh unwire-pretooluse-hooks.sh wire-pretooluse-hooks.sh claude-config-dir.sh unwire-hud-config.sh \
-             unwire-user-claude-md.sh; do
-        cp "$SRC_SCRIPTS/lib/$f" "$ver_dir/scripts/lib/$f"
-    done
-    cp "$SRC_SCRIPTS/machine-setup/uninstall-plugins.sh" "$ver_dir/scripts/machine-setup/uninstall-plugins.sh"
-    cp "$SRC_ROOT/docs/setup/settings-template.json" "$ver_dir/docs/setup/settings-template.json"
-    chmod +x "$ver_dir/scripts/uninstall.sh"
 }
 
 run_versioned() {
@@ -267,6 +252,10 @@ new_unrelated_project() {
     git init -q "$p"
 }
 
+(
+export HOME="$TMP/layouts"
+SUITE_HOME="$HOME"
+mkdir -p "$HOME/cwd" && cd "$HOME/cwd" || exit 1
 V_BASE="$SUITE_HOME/versioned-i/himmel"
 V_DIR="$V_BASE/0.3.0"
 build_versioned "$V_DIR"
@@ -368,6 +357,13 @@ out=$( (cd "$PROJECT_P" && run_versioned "$FLAT_P" "$PROV_P" --yes --skip-plugin
 rc=$?
 assert_rc "(p) missing VERSION marker halts" 2 "$rc"
 assert_has "(p) checkout identity unresolved" "checkout identity unresolved" "$out"
+exit "$FAILED"
+) > "$TMP/layouts.log" 2>&1 &
+layouts_pid=$!
+
+bundle_cases
+wait "$layouts_pid" || FAILED=$((FAILED + $?))
+cat "$TMP/layouts.log" || exit 1
 
 for _p in /tmp/.git "${TMPDIR:-/tmp}/.git"; do
     case " $GIT_LEAK_PRE " in *" $_p "*) continue ;; esac
