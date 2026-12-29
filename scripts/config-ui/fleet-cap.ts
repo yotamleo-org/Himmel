@@ -3,9 +3,9 @@
 // writer, so the operator edits config.json by hand.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { accountHome } from "../lib/policy-home.cjs";
 import { parseDotEnv } from "../himmelctl/lib/probes.js";
 
 type Env = Record<string, string | undefined>;
@@ -21,7 +21,7 @@ const asCap = (v: unknown): number | null => {
   return /^[0-9]+$/.test(s) ? Number(s) : DEFAULT_CAP;
 };
 
-const configFileOf = (env: Env): string => join(env.HIMMEL_POLICY_FOLLOWS_HOME === "1" && env.HOME ? env.HOME : userInfo().homedir, ".himmel", "config.json");
+const configFileOf = (env: Env): string => join(env.HIMMEL_POLICY_FOLLOWS_HOME === "1" && env.HOME ? env.HOME : accountHome(), ".himmel", "config.json");
 
 const WORKTREE_LIMITS = { ceiling: { key: "HIMMEL_WORKTREE_CEILING", default: 100 }, alarm: { key: "HIMMEL_WORKTREE_ALARM", default: 70 } } as const;
 type WorktreeLimit = { value: number; default: number; source: "config.json" | "env" | "default" };
@@ -37,7 +37,7 @@ function liveWorktrees(envFile: string, env: Env): number | undefined {
 }
 
 function readWorktreeLimits(envFile: string, env: Env): Record<keyof typeof WORKTREE_LIMITS, WorktreeLimit> & { live?: number } {
-  const dir = env.HIMMEL_CONFIG_DIR || join(env.HOME || userInfo().homedir, ".himmel");
+  const dir = env.HIMMEL_CONFIG_DIR || join(env.HOME || accountHome(), ".himmel");
   let policy: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))?.policy;

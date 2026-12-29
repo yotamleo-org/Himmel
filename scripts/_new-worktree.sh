@@ -19,6 +19,11 @@ fi
 # shellcheck source=lib/branch-shipped.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/branch-shipped.sh"
+if [ -r "$SCRIPT_DIR/lib/own-tree.sh" ]; then
+    # shellcheck source=lib/own-tree.sh
+    # shellcheck disable=SC1091
+    . "$SCRIPT_DIR/lib/own-tree.sh"
+fi
 
 usage() {
     echo "Usage: $0 <branch-name> [--no-install] [--no-fetch] [--verbose]" >&2
@@ -100,6 +105,17 @@ run() {
     else
         "$@" >>"$LOG" 2>&1
     fi
+}
+
+add_worktree() {
+    local made=0
+    if command -v own_tree_create >/dev/null 2>&1 && mkdir -p "${WORKTREE_PATH%/*}" 2>/dev/null &&
+        own_tree_create "$WORKTREE_PATH"; then
+        made=1
+    fi
+    run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" "$@" && return 0
+    [ "$made" -eq 0 ] || rmdir "$WORKTREE_PATH" 2>/dev/null || true
+    return 1
 }
 
 post_create() {
@@ -257,9 +273,9 @@ if [ "$RESUME" -eq 1 ]; then
     wt_ceiling_check
     _add_ok=1
     if [ "$RESUME_STATE" = "only-origin" ]; then
-        run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" -b "$BRANCH" "$O" || _add_ok=0
+        add_worktree -b "$BRANCH" "$O" || _add_ok=0
     else
-        run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" "$BRANCH" || _add_ok=0
+        add_worktree "$BRANCH" || _add_ok=0
     fi
     [ "$_add_ok" -eq 1 ] || resume_refuse add-failed "worktree add failed (log: $LOG); nothing created"
     exec 9>&-
@@ -333,7 +349,7 @@ if command -v himmel_flock >/dev/null 2>&1; then
     fi
 fi
 wt_ceiling_check
-if ! run git -C "$PRIMARY_WORKTREE" worktree add "$WORKTREE_RELATIVE" -b "$BRANCH" "$BASE_REF"; then
+if ! add_worktree -b "$BRANCH" "$BASE_REF"; then
     echo "ERR new-worktree: worktree add failed (log: $LOG)" >&2
     exit 1
 fi
