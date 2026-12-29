@@ -96,15 +96,25 @@ clean_up() {
     return 1
 }
 guest_suite=scripts/test-tarball-install-vm.sh
-guest="" guest_uid="" vm_config="" door="$kept/door" sshd=/usr/sbin/sshd
+guest="" guest_uid="" vm_config="" tainted="" door="$kept/door" sshd=/usr/sbin/sshd
+install_sshd() {
+    local rc=0 state
+    sudo -n apt-get update -qq </dev/null >"$own/sshd.log" 2>&1 &&
+        sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server </dev/null >>"$own/sshd.log" 2>&1 || rc=1
+    sudo -n systemctl disable --now ssh.socket ssh.service </dev/null >>"$own/sshd.log" 2>&1
+    state=$(sudo -n systemctl is-active ssh.socket ssh.service </dev/null 2>>"$own/sshd.log" | tr '\n' ' ')
+    if ! [[ "$state" =~ ^((inactive|failed)\ ){2}$ ]]; then
+        : >"$HOME/.offbox-unclean"
+        tainted=1
+        echo "offbox-guest: the system's ssh service is not shown stopped, so the machine is marked as not clean" >&2
+        return 1
+    fi
+    return "$rc"
+}
 make_guest() {
     local name number=$((uid + 1))
     name="offbox-$(od -An -tx1 -N6 /dev/urandom | tr -d ' \n')"
-    if [ ! -x "$sshd" ]; then
-        sudo -n apt-get update -qq </dev/null >"$own/sshd.log" 2>&1 &&
-            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server </dev/null >>"$own/sshd.log" 2>&1 || return 1
-        sudo -n systemctl disable --now ssh.socket ssh.service </dev/null >>"$own/sshd.log" 2>&1
-    fi
+    [ -x "$sshd" ] || install_sshd || return 1
     printf '%s\n' "$number" >"$HOME/.offbox-uid" && [ -z "$(getent passwd "$number")" ] || return 1
     sudo -n useradd -m -U -u "$number" -s /bin/bash "$name" </dev/null >/dev/null || return 1
     guest=$name guest_uid=$number
@@ -119,16 +129,31 @@ make_guest() {
         printf '{"vm":{"mode":"remote","remote":{"ssh":"%s@localhost","port":2222,"identity":"%s"}}}\n' "$guest" "$test_home/guest-key" |
         sudo -n tee "$door/vm.json" >/dev/null &&
         sudo -n chmod 644 "$door/authorized_keys" "$door/vm.json" && sudo -n mkdir -p /run/sshd &&
-        sudo -n "$sshd" -f "$door/sshd_config" </dev/null >>"$own/sshd.log" 2>&1
+        sudo -n "$sshd" -f "$door/sshd_config" </dev/null >>"$own/sshd.log" 2>&1 || return 1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ ! -f "$door/sshd.pid" ] || return 0
+        sleep 0.5
+    done
+    return 1
+}
+stop_sshd() {
+    [ -f "$door/sshd.pid" ] || return 0
+    sudo -n pkill -F "$door/sshd.pid" </dev/null >/dev/null 2>&1 || return 1
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ -f "$door/sshd.pid" ] || return 0
+        sleep 0.5
+    done
+    return 1
 }
 # shellcheck disable=SC2329
 drop_guest() {
+    local stopped=0
     [ -n "$guest" ] || return 0
-    [ ! -f "$door/sshd.pid" ] || sudo -n pkill -F "$door/sshd.pid" </dev/null >/dev/null 2>&1
+    stop_sshd || stopped=1
     local user=$guest uid=$guest_uid test_home linger="${linger%/*}/$guest" kept="$kept-guest"
     test_home=$(getent passwd "$user" | cut -d: -f6)
     test_home=${test_home:-/home/$user}
-    clean_up
+    clean_up && [ "$stopped" = 0 ]
 }
 # shellcheck disable=SC2329
 finish() {
@@ -144,6 +169,7 @@ finish() {
         echo "offbox-guest: cannot remove the guest, so the machine is marked as not clean" >&2
         [ "$rc" != 0 ] || rc=91
     fi
+    [ -z "$tainted" ] || [ "$rc" != 0 ] || rc=91
     if ! clean_up; then
         : >"$HOME/.offbox-unclean"
         echo "offbox-guest: cannot remove everything of $user, so the machine is marked as not clean" >&2

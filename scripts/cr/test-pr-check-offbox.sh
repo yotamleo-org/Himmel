@@ -230,7 +230,8 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ ! -e "$HOME/.machine/getent-fails" ] || [ ! -s "$HOME/.machine/sessions" ] || exit 3
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
-    program "$login/pkill" 'while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
+    program "$login/pkill" 'if [ "$1" = -F ]; then [ -e "$HOME/.machine/sshd-stays" ] || kill "$(cat "$2")"; exit; fi
+while read -r session; do'"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
 for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
     program "$login/pgrep" '[ ! -e "$HOME/.machine/pgrep-fails" ] || [ -s "$HOME/.machine/passwd" ] || exit 3
@@ -274,7 +275,9 @@ for deb in "$@"; do
     [ -s "$deb" ] && cat "'"$WORK"'/debs/${name%.deb}" || exit 1
 done >>"$HOME/.machine/packages"'
     program "$login/usermod" ':'
-    program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ]'
+    program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ] || exit 1
+nohup bash -c '"'"'sleep 120 & s=$!; trap "kill $s; rm -f \"$1\"; exit" TERM; echo "$$" >"$1"; echo "$$" >"$2"; wait'"'"' _ "$(sed -n "s/^PidFile //p" "$2")" "$HOME/.machine/sshd-pid" >/dev/null 2>&1 &'
+    program "$login/systemctl" '[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
         if [ -e "$HOME/.machine/service-account" ]; then printf "default/\n\n200"; else printf "\n404"; fi
@@ -394,7 +397,7 @@ esac'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
-    swap "$keeper" 'sshd=/usr/sbin/sshd' "sshd=$WORK/stand-ins/login/sshd"
+    swap "$keeper" 'sshd=/usr/sbin/sshd' 'sshd="$HOME/.machine/sshd-bin"'
     swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
@@ -2414,14 +2417,25 @@ case_install_guest() {
     ask google
     check "install-guest: control: a run without the install suite starts no guest" test ! -e "$MB/sshd-config"
     printf 'js\t%s\n' "$suite" >"$CASE/jobs"
+    cp "$WORK/stand-ins/login/sshd" "$MB/sshd-bin"
     ask google
     check "install-guest: the suite passes in the guest the run made" test "$(install_row)" = "pass 0"
     check "install-guest: the guest listens on this machine only" grep -qx 'ListenAddress 127.0.0.1' "$MB/sshd-config"
+    check "install-guest: the guest's ssh server is stopped" test -s "$MB/sshd-pid" -a ! -e "/proc/$(cat "$MB/sshd-pid")/cwd"
     check "install-guest: nothing is left" clean_machine "$MB"
     : >"$MB/sshd-fails"
     ask google
     check "install-guest: without a guest the suite is red" test "$(install_row)" = "red 3"
     check "install-guest: nothing is left of a half-made guest" clean_machine "$MB"
+    rm "$MB/sshd-fails" && : >"$MB/sshd-stays"
+    ask google
+    check "install-guest: a server that will not stop leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
+    kill "$(cat "$MB/sshd-pid")"
+    rm -rf "${MB%/*}/.offbox-unclean" "$MB/sshd-stays" "$MB/sshd-bin" "$MB/sshd-config" "$MB"/kept-*
+    printf 'active\ninactive\n' >"$MB/ssh-state"
+    ask google
+    check "install-guest: a system ssh service that does not stop gives no guest" test ! -e "$MB/sshd-config" -a "$(install_row)" = "red 3"
+    check "install-guest: and leaves the machine marked" test -e "${MB%/*}/.offbox-unclean"
 }
 case_install_fails() {
     local name="${1:-}"
