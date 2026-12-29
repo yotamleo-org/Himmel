@@ -296,6 +296,16 @@
         "via": "codex"
       }
     },
+    "graphify": {
+      "antigravity": {
+        "state": "not-applicable",
+        "reason": "Graphify invokes the Claude subscription adapter"
+      },
+      "codex": {
+        "state": "not-applicable",
+        "reason": "Graphify invokes the Claude subscription adapter"
+      }
+    },
     "readiness": {
       "antigravity": {
         "state": "not-applicable",

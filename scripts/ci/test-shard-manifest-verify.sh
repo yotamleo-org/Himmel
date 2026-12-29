@@ -217,12 +217,20 @@ d=$(case_dir mv19); header impacted scripts/test-a.sh scripts/test-b.sh > "$d/se
 disc "$d" RUN scripts/test-a.sh RUN scripts/test-b.sh
 manifest "$d" 1 1 "$d/sel.txt" 'ran 0 scripts/test-a.sh' 'skip scripts/test-b.sh'
 expect "MV19: a selected suite skipped by a shard but listed RUN is refused" 1 "$d" 1 'scripts/test-b\.sh.*discovery lists it'
+manifest "$d" 1 1 "$d/sel.txt" 'ran 0 scripts/test-a.sh' 'none scripts/test-b.sh'
+MV_TIER="pr" expect "MV19: a selected suite that started and ran no case is reported" 0 "$d" 1 '^NOTE: scripts/test-b\.sh .*ran no case'
 
 d=$(case_dir mv20); header full > "$d/sel.txt"
 disc "$d" RUN scripts/test-x.sh RUN scripts/test-y.sh
 manifest "$d" 1 2 "$d/sel.txt" 'ran 0 scripts/test-x.sh'
 manifest "$d" 2 2 "$d/sel.txt"
 expect "MV20: full mode, a suite listed RUN that no shard ran is refused" 1 "$d" 2 'scripts/test-y\.sh.*discovery lists it'
+manifest "$d" 2 2 "$d/sel.txt" 'none scripts/test-y.sh'
+expect "MV20a: a suite that started and ran no case is reported" 0 "$d" 2 '^NOTE: scripts/test-y\.sh .*ran no case'
+manifest "$d" 2 2 "$d/sel.txt" 'skip scripts/test-y.sh'
+expect "MV20a: filtering the same suite is still refused" 1 "$d" 2 'scripts/test-y\.sh.*discovery lists it'
+manifest "$d" 2 2 "$d/sel.txt" 'none scripts/test-x.sh' 'ran 0 scripts/test-y.sh'
+expect "MV20a: a second start cannot hide behind an empty result" 1 "$d" 2 'scripts/test-x\.sh ran 2 times'
 
 d=$(case_dir mv21); header impacted scripts/test-a.sh scripts/test-b.sh > "$d/sel.txt"
 disc "$d" RUN scripts/test-a.sh

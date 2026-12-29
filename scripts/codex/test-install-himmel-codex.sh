@@ -428,30 +428,18 @@ printf '[mcp_servers.qmd]\nurl = "%s"\nhttp_headers_helper = %s\n' "$QMD_URL" "'
 out="$(env -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE -u XDG_CONFIG_HOME HOME="$H" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops 2>&1)"
 if grepq "$out" -F "no usable token in $TMP/M12gone/token"; then pass "M12 WARNs about the token file the entry really names"; else fail "M12 no WARN about the entry's token file: $out"; fi
 
-echo "== scenario N: the claude-obsidian-marketplace entry Codex can no longer update =="
+echo "== scenario N: a user's claude-obsidian marketplace is left alone =="
 OBS="claude-obsidian-marketplace"
-S="$TMP/N1"; mk_state "$S"
-printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
-{ for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$S/plugins.txt"
-QMD_HTTP_TOKEN=x run "$S" >/dev/null
-assert_log_has   "$S/calls.log" "marketplace remove $OBS" "N1 removes the stale claude-obsidian marketplace"
-assert_log_lacks "$S/calls.log" "marketplace remove himmel" "N1 never touches the himmel marketplace"
-S="$TMP/N2"; mk_state "$S"
-printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
-{ for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; printf 'claude-obsidian@%s\tinstalled, enabled\n' "$OBS"; } > "$S/plugins.txt"
-out="$(QMD_HTTP_TOKEN=x run "$S")"
-assert_log_lacks "$S/calls.log" "marketplace remove $OBS" "N2 keeps the marketplace while a plugin comes from it"
-assert_log_lacks "$S/calls.log" "plugin remove claude-obsidian" "N2 never removes the operator's plugin"
-if grepq "$out" -F "codex plugin remove claude-obsidian@$OBS && codex plugin marketplace remove $OBS"; then pass "N2 WARN names the remove commands"; else fail "N2 WARN lacks the remove commands"; fi
-S="$TMP/N3"; mk_state "$S"
-printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
-out="$(QMD_HTTP_TOKEN=x run "$S" --dry-run --plugins=himmel-ops)"
-assert_log_lacks "$S/calls.log" "remove" "N3 --dry-run removes nothing"
-if grepq "$out" "WOULD REMOVE: marketplace '$OBS'"; then pass "N3 --dry-run reports the removal"; else fail "N3 --dry-run did not report the removal"; fi
-S="$TMP/N4"; mk_state "$S"
-printf 'himmel\n%s-x\n' "$OBS" > "$S/marketplaces.txt"
-QMD_HTTP_TOKEN=x run "$S" --plugins=himmel-ops >/dev/null
-assert_log_lacks "$S/calls.log" "marketplace remove" "N4 leaves a near-miss marketplace name alone"
+for case_plugins in without with; do
+  S="$TMP/N-$case_plugins"; mk_state "$S"
+  printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
+  { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done
+    if [ "$case_plugins" = with ]; then printf 'claude-obsidian@%s\tinstalled, enabled\n' "$OBS"; fi; } > "$S/plugins.txt"
+  out="$(QMD_HTTP_TOKEN=x run "$S")"
+  dry="$(QMD_HTTP_TOKEN=x run "$S" --dry-run)"
+  assert_log_lacks "$S/calls.log" "claude-obsidian" "N ($case_plugins plugin) no codex call names it"
+  if grepq "$out$dry" "claude-obsidian"; then fail "N ($case_plugins plugin) the output names it"; else pass "N ($case_plugins plugin) no message about it"; fi
+done
 
 echo "== scenario O: a plugin.json version bump refreshes the stale Codex plugin cache =="
 FIX="$TMP/fixrepo"

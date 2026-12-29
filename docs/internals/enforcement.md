@@ -3532,7 +3532,9 @@ sanctioned-script path (`export "$n=1"`), a program word that hides both its
 
 **Suite concurrency budget.** Test suites share a machine-wide
 semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 3) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
+(default 3) under `~/.himmel/state/suite-semaphore`, one path per user whatever the `TMPDIR`. While copies of
+himmel from before that move still run, a run also takes the same slot in the older
+`/tmp/himmel-suite-semaphore-<uid>.d` and holds both until it ends, so old and new copies share one budget. Only the two
 sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
 of this worktree's suite runners; a directory option aimed outside the worktree
 is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once
@@ -4500,8 +4502,16 @@ round's base; a `--pr` round, a carried head, a declared single-family review an
 to 600 s from the start and ends the adapter's process group. It prints one line,
 `coderabbit-local: reviewed at <head>: <n> findings` or `not reviewed at <head>:
 <reason>`, and lists critical and major points under `## CodeRabbit (advice)`.
-The list holds no marker and adds no ledger row. A held lock reads `busy`; the
-round does not try again.
+The list holds no marker and adds nothing to the critic ledger. A held lock is
+waited for, up to 9 minutes; then the review reads `busy`.
+
+**The count.** The adapter writes its own file,
+`<git-common-dir>/cr-coderabbit-reviews.jsonl`: one row when it starts, one when it
+ends, with the head and either the findings by rank and line or the reason it did
+not run. A head with only the start row counts as `interrupted`. No gate reads the
+file. `bash scripts/cr/cr-scores.sh --since <ISO time>` prints the per-head count
+under the other reviewers' tables; `node scripts/cr/coderabbit-count.mjs` prints
+it alone.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
 surface. There is no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
@@ -4603,25 +4613,23 @@ REMOVE by the operator on 2026-09-29. Gate 3b no longer accepts a `codex-adv`
 availability row: a legacy row of that name is not cross-model evidence, so
 the panel's own non-Claude rows are the only source.
 
-### Main CI cadence — cron, not per merge
+### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` has no `push: branches: [main]` trigger: a merge starts no run (it was
-~52 runs/day, half cancelled as superseded). Main is swept by `schedule` cron
-`43 1,8,15,22 * * *` (UTC; nominal gaps 7/7/7/3 h — cron cannot express an
-exact 7 h period, so the worst cron-string gap is 7 h; GitHub schedule delays
-of 4–9 h are observed on this repo, so the real gap can reach ~11–12 h) on the
-ubuntu-only fast tier, by the nightly
-cron `17 7 * * *` (`SUITE_TIER_MODE=all`, guard-corpus-full;
-nightly-only gates key on `github.event.schedule`, not `event_name`), and by
+`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
+time and only the newest merge waits behind it; a running one is not cancelled.
+Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
+ubuntu-only fast tier, by the nightly cron `17 7 * * *`
+(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
+`github.event.schedule`, not `event_name`), and by
 `gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
 
-- **A break surfaces up to a nominal 7 h later (more when GitHub delays the
-  schedule) and spans several merges.** The cron run's
-  "Merge range since the previous main run" step summary lists
-  `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green.** The red
-  signal is the newest completed cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `schedule`/`workflow_dispatch`; the
+- **A break surfaces within about two run lengths and can span several
+  merges.** The run's "Merge range since the previous main run" step summary
+  lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
+- **A merge with no run at its sha is unknown, neither red nor green**; a merge
+  superseded while waiting has none. The red signal is the newest completed
+  push, cron or dispatch run on main
+  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
   nightly — recognised by a non-skipped guard-corpus-full (the script also
   still matches a `windows-latest` job, which no longer runs) —
   is skipped entirely, because its tier=all `shell-unit` has the same job name as
@@ -4630,7 +4638,7 @@ nightly-only gates key on `github.event.schedule`, not `event_name`), and by
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** therefore need a dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate

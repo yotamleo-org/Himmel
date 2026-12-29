@@ -2370,11 +2370,12 @@ function closureWriterPaths(specs: string, key: string, files: string[], rows: R
   if (!editable.length) {
     throw new Error(`closure-pack: round ${round - 1} sealed no spec or plan file; use the fold or a full seal`);
   }
-  const homes = [dirs[0], dirs[3]].filter(d => editable.some(p => dirname(p) === d)), estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
+  const homes = [dirs[0], dirs[3]].filter(d => editable.some(p => dirname(p) === d)), estimateOf = (p: string) => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json"), estimateSources = new Set(editable.map(estimateOf));
   const estimatesIn = (d: string) => files.filter(p => dirname(p) === d && p.endsWith(".estimate.json"));
   if (homes.length) {
-    const inHomes = homes.map(estimatesIn), named = inHomes.flat().filter(p => estimateSources.has(basename(p)));
-    editable.push(...(named.length ? named : inHomes.filter(found => found.length === 1).flat()));
+    const inHomes = homes.map(estimatesIn), tied = editable.filter(p => homes.includes(dirname(p))), own = new Set(tied.map(p => join(dirname(p), estimateOf(p)))), claimed = new Set(tied.map(estimateOf)), pages = files.filter(p => [dirs[0], dirs[3]].includes(dirname(p)) && p.endsWith(".md")), beside = new Set(pages.map(p => join(dirname(p), estimateOf(p)))), named_anywhere = new Set(pages.map(estimateOf)), free = (p: string) => own.has(p) || (!claimed.has(basename(p)) && (beside.has(p) || !named_anywhere.has(basename(p))));
+    const named = inHomes.flat().filter(p => free(p) && estimateSources.has(basename(p)));
+    editable.push(...(named.length ? named : inHomes.filter(found => found.length === 1).flat().filter(free)));
   } else {
     const found = [dirs[0], dirs[3]].flatMap(estimatesIn);
     const named = found.filter((p, i) => estimateSources.has(basename(p)) && found.findIndex(q => basename(q) === basename(p)) === i);
