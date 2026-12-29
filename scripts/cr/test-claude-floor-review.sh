@@ -87,7 +87,7 @@ has "1 --output-format json" "json" "$REC/argv"
 hasnt "1 never resumes/continues a session" '^(--resume|-r|--continue|-c|--session-id|--fork-session)$' "$REC/argv"
 hasnt "1 never bypassPermissions" 'bypassPermissions' "$REC/argv"
 check "1 model from the agent frontmatter" opus "$(grep -A1 -x -- '--model' "$REC/argv" | tail -1)"
-( cd "$R" && git diff --no-color --no-ext-diff main...HEAD ) > "$W/expect.diff"
+( cd "$R" && git -c core.abbrev=10 diff --no-color --no-ext-diff main...HEAD ) > "$W/expect.diff"
 tail -n +3 "$REC/stdin" > "$W/stdin.diff"
 if cmp -s "$W/expect.diff" "$W/stdin.diff"; then ok "1 prompt body is exactly the diff"; else bad "1 prompt body is exactly the diff"; fi
 check "1 prompt header names only the diff range" "Review this diff (" "$(head -1 "$REC/stdin" | cut -c1-18)"
@@ -581,6 +581,21 @@ check "47 a stale bank refuses the floor review (fail closed)" 1 "$RC"
 has "47 the error line names BANK-STALE past the load-dotenv noise" "BANK-STALE" "$W/out47"
 has "47 the avail ledger detail names BANK-STALE" "BANK-STALE" "$CR_LEDGER"
 hasnt "47 the ledger detail carries no load-dotenv advisory" 'load-dotenv' "$CR_LEDGER"
+
+mk_repo 48; row coderabbit unavailable rate-limit; row codex unavailable quota-5h
+git -C "$R" config core.abbrev 11
+export FAKE_OUT='{"findings":[]}'
+run_sut
+check "48 floor run in a repository whose default id length is 11 exits 0" 0 "$RC"
+ART="$R/.git/cr-floor/$HEAD_SHA.json"
+want=$(git -C "$R" -c core.abbrev=10 diff --no-color --no-ext-diff "main...$HEAD_SHA" | git -C "$R" hash-object --stdin)
+check "48 the record holds the length-10 hash" "$want" "$(jq -r .diff_hash "$ART" 2>/dev/null)"
+RC=0; ( cd "$R" && bash "$PROV" --git-dir "$R/.git" --head "$HEAD_SHA" ) > "$W/out48" 2>&1 || RC=$?
+check "48 a length-10 record is accepted where the default is 11" 0 "$RC"
+jq -c '.diff_hash = "0000000000000000000000000000000000000000"' "$ART" > "$W/art48" && cp "$W/art48" "$ART"
+RC=0; ( cd "$R" && bash "$PROV" --git-dir "$R/.git" --head "$HEAD_SHA" ) > "$W/out48" 2>&1 || RC=$?
+check "48 a record whose diff differs is refused" 1 "$RC"
+has "48 the refusal is the diff hash mismatch" "does not match the diff" "$W/out48"
 
 echo "claude-floor-review: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

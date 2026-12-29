@@ -93,7 +93,7 @@ printf '%s\n' "$first" > .git/cr-review-rounds/feat/x.head.prev
 } > "$CR_LEDGER"
 node scripts/cr/claude-floor.mjs init-key > "$w/init.out" 2>&1 || fail "floor key init"
 base="$(git rev-parse main)"
-hash="$(git diff --no-color --no-ext-diff "$base...$reviewed" | git hash-object --stdin)"
+hash="$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$reviewed" | git hash-object --stdin)"
 art=".git/cr-floor/$reviewed.json"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' "$reviewed" "$base" "$hash" > "$w/art.json"
 printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$w/row.json"

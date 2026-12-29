@@ -275,7 +275,7 @@ printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.j
 HOME="$sf_home" CR_FLOOR_KEY_DIR="$sf_keys" node "$HERE/../../cr/claude-floor.mjs" init-key >/dev/null || exit 1
 sf_head=$(git -C "$REPO" rev-parse --verify HEAD) || exit 1
 sf_base=$(git -C "$REPO" rev-parse --verify refs/remotes/origin/main) || exit 1
-sf_hash=$(git -C "$REPO" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git -C "$REPO" hash-object --stdin) || exit 1
+sf_hash=$(git -C "$REPO" -c core.abbrev=10 diff --no-color --no-ext-diff "$sf_base...$sf_head" | git -C "$REPO" hash-object --stdin) || exit 1
 sf_art="$REPO/.git/cr-floor/$sf_head.json"
 mkdir -p "$REPO/.git/cr-floor" || exit 1
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -421,7 +421,7 @@ rc_onto_main "$rc_main0"
 rs_clear
 rs_art() {
     local base diff
-    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main); diff=$(git -C "$REPO" diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin)
+    base=$(git -C "$REPO" rev-parse refs/remotes/origin/main); diff=$(git -C "$REPO" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin)
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s","dispatch_id":"d","model":"claude-floor","family":"claude","findings":[]}\n' "$SHA" "$base" "$diff" > "$tmp/rs-a.json"
     printf '{"id":"d","status":"completed","outcome":{"is_error":false,"session_id":"s"}}\n' > "$tmp/rs-r.json"
     HOME="$rs_home" CR_FLOOR_KEY_DIR="$1" node "$FL" sign "$tmp/rs-a.json" "$tmp/rs-r.json"

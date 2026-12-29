@@ -43,7 +43,7 @@ if ! { [ -f "$here/../lib/review-default-base.sh" ] && . "$here/../lib/review-de
 fi
 git merge-base --is-ancestor "$a_base" "$ref" 2>/dev/null ||
     why "floor artifact base ${a_base:0:8} is not on the default branch ($ref) - the review did not cover the whole branch"
-got=$(git diff --no-color --no-ext-diff "$a_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null)  # swallow-ok: an empty hash fails the comparison below, which refuses
+got=$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$a_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null)  # swallow-ok: an empty hash fails the comparison below, which refuses
 { [ -n "$got" ] && [ "$got" = "$a_hash" ]; } ||
     why "floor artifact diff hash $a_hash does not match the diff $a_base...${head:0:8} ($got)"
 [ -f "$here/claude-floor.mjs" ] || why "the stamp verifier $here/claude-floor.mjs is missing"

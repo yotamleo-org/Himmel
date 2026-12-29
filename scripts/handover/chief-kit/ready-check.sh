@@ -1290,7 +1290,7 @@ item4_floor_fallback() {
         item4_floor_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
     fi
     git merge-base --is-ancestor "$art_base" "$ref" 2>/dev/null || { item4_floor_why="floor artifact base ${art_base:0:8} is not on $ref"; return 1; }
-    got=$(git diff --no-color --no-ext-diff "$art_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null) || got=""  # swallow-ok: an unreadable diff fails the hash comparison just below
+    got=$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$art_base...$head" 2>/dev/null | git hash-object --stdin 2>/dev/null) || got=""  # swallow-ok: an unreadable diff fails the hash comparison just below
     if [ -z "$got" ] || [ "$got" != "$art_hash" ]; then item4_floor_why="floor artifact diff hash does not match the diff ${art_base:0:8}...${head:0:8}"; return 1; fi
     [ -f "$cr_dir/claude-floor.mjs" ] || { item4_floor_why="the stamp verifier $cr_dir/claude-floor.mjs is missing"; return 1; }
     fp_rc=0

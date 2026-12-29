@@ -44,7 +44,7 @@ git checkout -q -b feat/x
 git commit -q --allow-empty -m head
 head=$(git rev-parse HEAD)
 base=$(git rev-parse refs/remotes/origin/main)
-dh=$(git diff --no-color --no-ext-diff "$base...$head" | git hash-object --stdin)
+dh=$(git -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git hash-object --stdin)
 mkdir -p .git/cr-floor
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$head" "$base" "$dh" > "$w/art.json"
 printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$w/reg.json"

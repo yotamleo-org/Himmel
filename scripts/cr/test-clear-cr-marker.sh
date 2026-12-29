@@ -151,7 +151,7 @@ write_floor_artifact() {
     local tmp="$1" head="$2" hash="${3:-}" unsigned="${4:-}" base art
     git -C "$tmp" push -q origin main >/dev/null 2>&1
     base=$(git -C "$tmp" rev-parse --verify refs/heads/main)
-    [ -n "$hash" ] || hash=$(git -C "$tmp" diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
+    [ -n "$hash" ] || hash=$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
     mkdir -p "$tmp/.git/cr-floor"
     art="$tmp/.git/cr-floor/$head.json"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -3015,7 +3015,7 @@ sha=$(git -C "$tmp" rev-parse HEAD); mid=$(git -C "$tmp" rev-parse HEAD~1)
 write_marker "$tmp" "$sha"
 mkdir -p "$tmp/.git/cr-floor"
 printf '{"schema":1,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","findings":[]}\n' \
-    "$sha" "$mid" "$(git -C "$tmp" diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
+    "$sha" "$mid" "$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "5x floor artifact based on a mid-branch commit -> exit 14"
@@ -3031,7 +3031,7 @@ sha=$(git -C "$tmp" rev-parse HEAD); mid=$(git -C "$tmp" rev-parse HEAD~1)
 write_marker "$tmp" "$sha"
 mkdir -p "$tmp/.git/cr-floor"
 printf '{"schema":1,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","findings":[]}\n' \
-    "$sha" "$mid" "$(git -C "$tmp" diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
+    "$sha" "$mid" "$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "5y base on a local main holding a mid-branch commit -> exit 14"
@@ -4836,7 +4836,7 @@ single_artifact() {
     local t="$1" head="$2" model="$3" fam="$4" base hash art
     git -C "$t" push -q origin main >/dev/null 2>&1
     base=$(git -C "$t" rev-parse --verify refs/heads/main)
-    hash=$(git -C "$t" diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
+    hash=$(git -C "$t" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
     mkdir -p "$t/.git/cr-floor"
     art="$t/.git/cr-floor/$head.json"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"%s","family":"%s","same_model":true,"context_free":true,"findings":[]}\n' \
