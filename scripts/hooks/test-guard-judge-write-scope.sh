@@ -616,8 +616,8 @@ denied_for() { fence_denies "$1" "$3"; if grep -qF "$2" "$T/err-$1"; then ok "$1
 chain_allows D1-writer-listed-spec-in-design "$(wpayload closure-writer da Edit "$CA3")"
 chain_allows D1-b-critic-listed-verdict-in-design "$(wpayload closure-critic dc Write "$CA3.critic-spec-r6.md")"
 denied_for D2-writer-unlisted-spec-in-design 'is not listed under' "$(wpayload closure-writer da Edit "$SPECS/design/$CK3-other.md")"
-cp "$CS3" "$T/scope3.keep"
-jq --arg p "$SPECS/redesign/$CK3-d.md" '.editable += [$p]' "$T/scope3.keep" > "$CS3"
+cp "$CS3" "$T/scope3.keep" || { echo "FATAL: cannot keep the scope record"; exit 1; }
+jq --arg p "$SPECS/redesign/$CK3-d.md" '.editable += [$p]' "$T/scope3.keep" > "$CS3" || { echo "FATAL: cannot list the redesign path"; exit 1; }
 denied_for D3-writer-folder-that-only-ends-in-design 'is not in a specs' "$(wpayload closure-writer da Edit "$SPECS/redesign/$CK3-d.md")"
 rm -f "$CS3"
 denied_for D4-writer-design-spec-without-a-record 'has no live scope record' "$(wpayload closure-writer da Edit "$CA3")"

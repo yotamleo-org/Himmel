@@ -4414,7 +4414,7 @@ for (const [title, matched] of [["keep each folder's lone estimate", false], ["a
   expect([...keyScope(t).editable].sort()).toEqual([a, b, ...estimates].sort());
 });
 
-test("S2-12545 an estimate named like a spec in the other design folder stays out", async () => {
+for (const ownToo of [true, false]) test(`S2-12545 an estimate named like a spec in the other design folder stays out${ownToo ? "" : " when it is the only one"}`, async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const [a, b] = ["designs", "design"].map(d => {
     mkdirSync(join(t.specs, d), { recursive: true });
@@ -4422,13 +4422,13 @@ test("S2-12545 an estimate named like a spec in the other design folder stays ou
     return spec;
   });
   const own = s2Estimate({ a }); const stray = join(t.specs, "design", `${CAP_KEY}-designs.estimate.json`);
-  for (const p of [own, stray]) writeFileSync(p, "{}\n");
+  for (const p of ownToo ? [own, stray] : [stray]) writeFileSync(p, "{}\n");
   for (const n of [1, 2, 3, 4, 5]) {
     const s = n === 5 ? MAJOR : [];
     expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a, b], verdictFor("SPEC", s), ...s)).err).toBe("");
   }
   expect((await s2Pack(t, "--writer")).err).toBe("");
-  expect([...keyScope(t).editable].sort()).toEqual([a, b, own].sort());
+  expect([...keyScope(t).editable].sort()).toEqual((ownToo ? [a, b, own] : [a, b]).sort());
 });
 
 const s2LaggingPlan = async () => {
