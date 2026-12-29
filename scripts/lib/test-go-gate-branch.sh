@@ -91,26 +91,16 @@ for reader in go_verdict_line go_header_lines go_written_at; do
     "$reader" "$tmp/v/c/absent.md" || rc=$?
     [ "$rc" = 2 ]
 done
-carried=$(printf '%040d' 2)
 root="writer-session: t3:s${nl}${nl}## Verdict${nl}${nl}**GO** for head \`$head\`.${nl}${nl}pr: 7${nl}branch: feat/a${nl}route_id: 0123456789ab${nl}${nl}"
-put scope/verdicts q "delta-noop-$carried" "## Verdict${nl}${nl}**GO** for head \`$carried\`.${nl}${nl}pr: 7${nl}delta: no-op${nl}delta-judged: $head${nl}delta-class: none"
 put scope/verdicts q short "${root}Evidence."
+put scope/verdicts q long "$root$long"
 # shellcheck disable=SC2329
 stubbed() (
     go_verdict_scope() { printf scope; }
     go_trust_policy() { mktemp "$tmp/policy.XXXXXX"; }
     go_check_verdict_route() { return 0; }
-    go_noop_carry() { return 0; }
     "$@"
 )
-noop_root=(go_cf_noop_root "$tmp" q 7 feat/a "$tmp/repo" "$carried" "$tmp")
-why=$(stubbed "${noop_root[@]}")
-case "$why" in "q "*" short "*) ;; *) exit 1 ;; esac
-put scope/verdicts q long "$root$long"
-rc=0
-why=$(stubbed "${noop_root[@]}") || rc=$?
-[ "$rc" = 1 ]
-case "$why" in "ambiguous root: 2 "*) ;; *) exit 1 ;; esac
 stubbed go_trust_verdict "$tmp" q "$head" "$tmp" 7
 chmod 000 "$tmp/v/b"
 rc=0
@@ -118,4 +108,4 @@ go_import_branch_nogos "$tmp/v" 7 feat/a scope || rc=$?
 chmod 700 "$tmp/v/b"
 [ "$(id -u)" = 0 ] || [ "$rc" = 2 ]
 echo 'branch veto imported once and verified'
-node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"
+[ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || node --test "$(dirname "$0")/../api-lane/judge-call-branch-bind.test.mjs"

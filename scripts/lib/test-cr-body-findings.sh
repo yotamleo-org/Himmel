@@ -122,6 +122,7 @@ cat > "$TMP/bin/gh" <<'EOF'
 echo "$*" >> "${GH_STUB_LOG:?}"
 case "${GH_STUB_MODE:?}" in
   error) exit 1 ;;
+  quota-pause) exit 75 ;;
 esac
 case "$1 $2" in
   "api repos/o/r/pulls/42/reviews"*)
@@ -185,6 +186,7 @@ t prior-head-only-outside-not-counted-at-head prior-only          0 "outside=0 n
 t zero-reviews-at-head-allows                 zero-reviews        0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=0 substantive=0"
 t non-array-payload-blocks                    non-array           1
 t gh-api-error-blocks                         error               1
+t quota-paused-read-keeps-its-status          quota-pause         75
 t identity-wrong-user-id-treated-as-no-review identity-wrong-id   0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=0 substantive=0"
 t two-page-reviews-flatten-and-pick-latest    two-page            0 "outside=2 nitpick=0 additional=0 prior_outside=0 markers=2 head_reviews=2 substantive=2"
 t two-head-clean-latest-wins                  two-head-clean-latest   0 "outside=0 nitpick=0 additional=0 prior_outside=0 markers=0 head_reviews=2 substantive=2"

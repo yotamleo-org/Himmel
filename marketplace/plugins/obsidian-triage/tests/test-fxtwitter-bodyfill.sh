@@ -79,7 +79,7 @@ https://x.com/i/status/789
 [x](https://x.com/i/status/789)
 
 ## Promotion candidate
-<!-- triage 2026-06-13 — do NOT auto-promote -->
+<!-- triage 2026-06-13 — do NOT auto-promote > see the note -->
 - **Suggested target:** `30-Resources/Concepts/`
 EOF
 
@@ -376,4 +376,5 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
+node "$(dirname "$0")/test-fxtwitter-bodyfill.mjs" || exit 1
 echo "test-fxtwitter-bodyfill OK"
