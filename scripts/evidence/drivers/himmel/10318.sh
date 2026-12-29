@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the live-settings guard's agy text helpers strip quotes, parens, backticks and separators with one checked tr each (equal-length sets, a failed tr denies) and no bracket-class substitution (quadratic on bash 3.2), and the guard still denies those payloads.
 # not-shown: the bash 3.2.57 wall time of the 400-line heredoc and 3000-word cases (the sandbox hides that binary; the station measured it), every other bracket-class substitution in the hook, and the guard's other allow and deny decisions (test-block-edit-live-settings.sh covers them)
-# mutate: scripts/hooks/block-edit-live-settings.sh:1512
+# mutate: scripts/hooks/block-edit-live-settings.sh::s=$(printf '%s' "$s" | LC_ALL=C tr '()`;&|' '\040\040\040\012\012\012') || return 0
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

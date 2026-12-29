@@ -8,6 +8,7 @@
 # the fail-closed gate sequence + that a real merge only ever fires with
 # --squash + --match-head-commit <certified-sha>.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 KP=ACME
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
@@ -31,6 +32,7 @@ if [ -z "$MOG_SUITE_TMP" ] || [ ! -d "$MOG_SUITE_TMP" ]; then echo "FAIL: mktemp
 trap 'chmod -R u+rwX "$MOG_SUITE_TMP"; rm -rf "$MOG_SUITE_TMP"' EXIT
 export TMPDIR="$MOG_SUITE_TMP"
 export MOG_STATION_LOG="$MOG_SUITE_TMP/station.log"
+export MOG_DONE_CHECK=true
 
 MOG_VICTIM_SH="$MOG_SUITE_TMP/mog-victim.sh"
 cat >"$MOG_VICTIM_SH" <<'EOF'
@@ -168,10 +170,12 @@ d=$(dirname "$0")
 printf "%s" "${MERGE_WATCH_POST_GO:-}" > "$d/check-ci.postgo"
 [ -z "${STUB_CI_OUT:-}" ] || printf '%s\n' "$STUB_CI_OUT" >&2
 printf "%s\n" "${CHECK_CI_DISTINCT_DEADLINE:-}" >> "$d/check-ci.distinct"
+printf "%s\n" "$*" >> "$d/check-ci.args"
 n=$(( $(cat "$d/check-ci.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$d/check-ci.count"
 rc=$(sed -n "${n}p" "$d/check-ci.rcs")
 [ -n "$rc" ] || rc=$(tail -n 1 "$d/check-ci.rcs")
+[ -z "${STUB_CI_RED_AT:-}" ] || case " $* " in *" --no-wait "*) [ "${!#}" -lt "$STUB_CI_RED_AT" ] || rc=1 ;; esac
 date -u +%s > "$d/check-ci.at"
 exit "$rc"
 STUBCI
@@ -282,6 +286,9 @@ case "$verb" in
                 # preserved, letting a test simulate an empty pre-merge base
                 # (fail-closed path) rather than silently defaulting.
                 printf '%s' "${STUB_BASE_PREMERGE-${STUB_BASE-main}}" ;;
+            baseRefOid)
+                [ "${STUB_BASE_OID_FAIL:-0}" = "1" ] && { echo "gh: base query failed" >&2; exit 1; }
+                printf '%s' "${STUB_BASE_OID-}" ;;
             "state,headRefOid")
                 # merge-on-green's between-rounds re-read, before
                 # it watches a DEADLINE-PENDING check-ci again — the PR must
@@ -948,8 +955,7 @@ mk_marker() {
 # shellcheck disable=SC2317,SC2329  # _as_claude is invoked indirectly, through MOG_WRAP
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 MOG_AGY_DIR="$MOG_SUITE_TMP/agy-chain"; mkdir -p "$MOG_AGY_DIR"
-cp "$(command -v bash)" "$MOG_AGY_DIR/agy"
-[ "$(uname -s)" != Darwin ] || codesign --force --sign - "$MOG_AGY_DIR/agy" >/dev/null 2>&1
+stand_in_program "$(command -v bash)" "$MOG_AGY_DIR/agy"
 # shellcheck disable=SC2317,SC2329  # _as_agy is invoked indirectly, through MOG_WRAP
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
@@ -1505,6 +1511,45 @@ assert_audit_has "base-modified: recorded as INDETERMINATE" "INDETERMINATE reaso
 assert_audit_lacks "base-modified: never a policy refusal" "REFUSED"
 assert_err_lacks "base-modified: no MERGE-BLOCKED alert" "MERGE-BLOCKED"
 
+dc_said="$MOG_SUITE_TMP/dc-said" dc_stub="$MOG_SUITE_TMP/dc-stub" dc_pid="$MOG_SUITE_TMP/dc-pid"
+mkdir -p "$MOG_SUITE_TMP/dc-home"
+dc_write() { printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho dc-noise\n%s\n' "$dc_said" "$1" > "$dc_stub"; chmod +x "$dc_stub"; : > "$dc_said"; }
+dc_wait() { for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$dc_said" ] && return 0; sleep 0.2; done; return 1; }
+dc_run() {
+    local code="$1" name="$2"; shift 2
+    STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
+    HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+        run_mog "$code" "$name" -- "$@"
+}
+dc_once() { if dc_wait && [ "$(grep -cx 'ACME-374 [0-9]*' "$dc_said")" = 1 ]; then pass; else fail "dc: not exactly one start with ticket and PR ($1: $(cat "$dc_said"))"; fi; }
+dc_write 'exit 1'
+dc_run 0 "dc: a check that fails leaves the merge as it was" --jira-transition
+dc_once "gh exit 0"
+if grepq "$LAST_ERR" -F dc-noise; then fail "dc: the check's output reached the merge output"; else pass; fi
+dc_write 'exit 1'
+STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED dc_run 0 "dc: the path where gh failed but the PR merged starts the check" --jira-transition
+dc_once "gh exit non-zero, merged"
+dc_write "echo \$\$ > '$dc_pid'; exec sleep 20"
+mkfifo "$MOG_SUITE_TMP/dc-pipe"
+cat "$MOG_SUITE_TMP/dc-pipe" > "$MOG_SUITE_TMP/dc-out" &
+dc_reader=$!
+MOG_STDOUT="$MOG_SUITE_TMP/dc-pipe" dc_run 0 "dc: a check that hangs does not hold the merge" --jira-transition
+dc_once "hanging"
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$dc_reader" 2>/dev/null || break; sleep 0.2; done
+if kill -0 "$dc_reader" 2>/dev/null; then fail "dc: a reader of the merge output does not get its end"; else pass; fi
+if kill -0 "$(cat "$dc_pid")" 2>/dev/null; then pass; else fail "dc: the hanging stub is not running, so the row proves nothing"; fi
+kill "$(cat "$dc_pid")" 2>/dev/null
+dc_write 'exit 0'
+dc_run 0 "dc: a bare merge closes no ticket"
+if dc_wait; then fail "dc: the check ran for a ticket the merge did not close"; else pass; fi
+STUB_NWO="yotamleo-org/Himmel" STUB_CWD_NWO="yotamleo-org/Himmel" STUB_PRIVATE=false \
+HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_mog 0 "dc: a missing check script does not change the merge" -- --jira-transition
+assert_err_has "dc: a missing check script is said" "check not done: the done check of ACME-374"
+dc_write 'exit 0'
+HOME="$MOG_SUITE_TMP/dc-home" MOG_DONE_CHECK="$dc_stub" STUB_JIRA_BUILD=1 STUB_PR_TITLE="feat(jira): [ACME-374] reconciler" \
+    run_mog 0 "dc: a merge in another repository still merges" -- --jira-transition
+if dc_wait; then fail "dc: the check ran for a merge in another repository"; else pass; fi
 STUB_SHA="cafe01" STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED run_mog 0 "gh rc!=0 + PR MERGED → exit 0"
 assert_state_requery "gh-rc!=0 path re-queries PR state (pinned)"
 assert_audit_has "gh-rc!=0 path records MERGED" "MERGED"
@@ -2068,8 +2113,7 @@ SHEOF
             echo "  SKIP: no tail on PATH — 11k9 needs a real non-shell binary as its holder"
         else
             read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-            cp "$TAIL_BIN" "$SUITE_HOLDER_DIR/vim"
-            chmod +x "$SUITE_HOLDER_DIR/vim"
+            stand_in_program "$TAIL_BIN" "$SUITE_HOLDER_DIR/vim"
             HOLDER_READY="$SUITE_HOLDER_DIR/unused-11k9"
             bash -c 'cd "$1" || exit 1; shift; exec "$@"' _ "$P_WT" \
                 "$SUITE_HOLDER_DIR/vim" -f "$SUITE_HOLDER_DIR/run-shell-tests.sh" &
@@ -2385,6 +2429,54 @@ assert_audit_has "11w: audit records the missing ledger" "cr-threads=no-ledger"
 assert_recorder_not_called "11w: no ledger, no recorder call"
 run_mog 0 "11x: a dry run records no threads" -- --dry-run
 assert_recorder_not_called "11x: dry-run never calls the recorder"
+
+fw_root="$MOG_SUITE_TMP/fw-root"
+mkdir -p "$fw_root/zed/himmel"
+fw_add() {
+    bash "$SCRIPT_DIR/chief-kit/owe.sh" add --bucket "$fw_root/zed/himmel" --chief Z --kind step --text waits \
+        --metadata "{\"ticket\":\"$1\",\"head\":\"399a44b1\",\"waits_for\":\"merged:$2\",\"taker\":\"$3\"}" >/dev/null || fail "13815: setup row $1"
+}
+fw_reader() { mkdir -p "$1/scripts/state" && cp "$SCRIPT_DIR/../state/"*.mjs "$1/scripts/state/"; }
+fw_run() { MOG_ANCHOR_SETUP=fw_reader HANDOVER_DIR="$fw_root" MOG_STDOUT="$fw_root/$1" STUB_PR_TITLE="$2" run_mog 0 "$3"; }
+fw_add ACME-7 ACME-1 mcp:launch:1f
+fw_add ACME-8 ACME-9 ""
+fw_add ACME-6 ACME-1 ""
+fw_run out 'fix(x): [ACME-1] stub title' "13815: a merge names the rows that wait for it"
+if grep -qF 'free now: ACME-7 @399a44b1, taker mcp:launch:1f (row o1, waited for ACME-1' "$fw_root/out"; then pass; else fail "13815: the waiting row was not named: $(cat "$fw_root/out")"; fi
+if grep -qF 'free now: ACME-6 @399a44b1, taker none (row o3' "$fw_root/out"; then pass; else fail "13815: a row without a taker did not say so"; fi
+if grep -qF 'ACME-8' "$fw_root/out"; then fail "13815: a row waiting for another ticket was named"; else pass; fi
+fw_run revert 'Revert "fix(x): [ACME-1] stub title"' "13815: a revert merges"
+if grep -qF 'free now' "$fw_root/revert"; then fail "13815: a revert named rows as free"; else pass; fi
+mkdir -p "$fw_root/zed/other"
+echo 'not json' > "$fw_root/zed/other/owed.jsonl"
+fw_run broken 'fix(x): [ACME-1] stub title' "13815: a broken second ledger does not change the merge"
+if grep -qF 'zed/other/owed.jsonl could not be printed' <<<"$LAST_ERR" && grep -qF 'free now: ACME-7' "$fw_root/broken"; then pass; else fail "13815: the broken ledger was not said or hid the good one: $(cat "$fw_root/broken")"; fi
+mkdir -p "$fw_root/abc/bad"
+echo 'not json' > "$fw_root/abc/bad/owed.jsonl"
+fw_run first 'fix(x): [ACME-1] stub title' "13815: a broken ledger read before the good one"
+if grep -qF 'abc/bad/owed.jsonl could not be printed' <<<"$LAST_ERR" && grep -qF 'free now: ACME-7' "$fw_root/first"; then pass; else fail "13815: a broken ledger hid the one read after it: $(cat "$fw_root/first")"; fi
+STUB_MERGE_FAIL=1 STUB_POST_STATE=MERGED fw_run failed 'fix(x): [ACME-1] stub title' "13815: gh fails but the pull request is merged"
+if grep -qF 'free now: ACME-7' "$fw_root/failed"; then pass; else fail "13815: the merge gh reported as failed named no row: $(cat "$fw_root/failed")"; fi
+fw_state=$(cd "$fw_root" && pwd -P)
+fw_node() { HOME="$fw_state/home" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" node "$SCRIPT_DIR/../state/$1" "${@:2}" >/dev/null; }
+mkdir -p "$fw_state/home" "$fw_state/lists"
+echo '{"ledger":"ledger.jsonl"}' > "$fw_state/lists/work-import.json"
+echo '{"id":"L1","what":"Piece L1","kind":"work","state":"waiting","owner":"builder-1","waits":"another change","wakes":"main:#77","next":"build it","where":"ACME-7","changed":"","ts":1768000000}' > "$fw_state/lists/ledger.jsonl"
+echo '{"id":"L2","what":"Piece L2","kind":"work","state":"waiting","owner":"builder-1","waits":"another change","wakes":"main:#77 + date:2000-01-01 00:01","next":"build it","where":"ACME-7","changed":"","ts":1768000000}' >> "$fw_state/lists/ledger.jsonl"
+{ fw_node himmel-state.mjs enable && fw_node import-work.mjs "$fw_state/lists"; } || fail "13815: setup of the imported list"
+HOME="$fw_state/home" MOG_TS_DIR="$fw_state/ts" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" STUB_NWO=yotamleo-org/Himmel STUB_CWD_NWO=yotamleo-org/Himmel STUB_PRIVATE=false \
+    fw_run imported 'fix(x): [ACME-1] stub title' "13815: a merge reads the imported list"
+if grep -qF 'ALL L1 Piece L1' "$fw_root/imported"; then pass; else fail "13815: the imported wait was not named: $(cat "$fw_root/imported")"; fi
+fw_clock() {
+    fw_reader "$1" && printf '%s\n' '#!/bin/sh' \
+        "[ \"\$1\" = '+%Y-%m-%d %H:%M' ] || exec $(command -v date) \"\$@\"" \
+        "[ -e '$fw_root/asked' ] && echo '2000-01-01 00:02' || echo '2000-01-01 00:00'" > "$1/bin/date" && chmod +x "$1/bin/date"
+}
+printf ': > %q\n' "$fw_root/asked" > "$fw_root/asked.sh"
+HOME="$fw_state/home" MOG_TS_DIR="$fw_state/ts-asked" HIMMEL_TMP_ROOT="$fw_state" HIMMEL_STATE_DB_DIR="$fw_state/state" STUB_NWO=yotamleo-org/Himmel STUB_CWD_NWO=yotamleo-org/Himmel STUB_PRIVATE=false \
+    STUB_MERGE_HOOK="$fw_root/asked.sh" MOG_ANCHOR_SETUP=fw_clock HANDOVER_DIR="$fw_root" MOG_STDOUT="$fw_root/asked.out" STUB_PR_TITLE='fix(x): [ACME-1] stub title' \
+    run_mog 0 "13815: the reader is given the time the merge was asked for"
+if grep -qF 'ALL L1 Piece L1' "$fw_root/asked.out" && grep -qF 'PART L2 Piece L2' "$fw_root/asked.out" && [ -e "$fw_root/asked" ]; then pass; else fail "13815: a wait with a later date was judged at the report's time:$(cat "$fw_root/asked.out")"; fi
 
 bo_root=$(mktemp -d "${TMPDIR:-/tmp}/mog-bo.XXXXXX") || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 bo_row() { local f; for f in "$bo_root"/zed/*/bug-origin/"$1".md; do [ -f "$f" ] && { printf '%s' "$f"; return 0; }; done; return 0; }
@@ -2960,7 +3052,12 @@ mog_carry_setup() {
     vf="$GO_ROOT/$MOG_NOGO_SCOPE/verdicts/J/delta-noop-$GO_SHA.md"
     mkdir -p "$(dirname "$vf")"
     # shellcheck disable=SC2016  # literal backticks in the verdict line
-    printf '# VERDICT J - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$GO_SHA" "$GO_SHA" "$GO_OLD" > "$vf"
+    printf '# VERDICT J - delta-noop-%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\ndelta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$GO_SHA" "$GO_SHA" "${MOG_CARRY_JUDGED:-$GO_OLD}" > "$vf"
+    if [ -n "${MOG_CARRY_MAIN:-}" ]; then
+        printf 'delta-main: %s\n' "$MOG_CARRY_MAIN" >> "$vf"
+        printf '#!/usr/bin/env bash\necho %s\n' "$MOG_CARRY_MAIN" > "$1/scripts/cr/review-round.sh"
+        printf '#!/usr/bin/env bash\necho none\n' > "$1/scripts/handover/chief-kit/delta-class.sh"
+    fi
     printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" J "$3"' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$MOG_NOGO_SCOPE" "delta-noop-$GO_SHA" < "$vf")" >> "$vf"
 }
 mog_carry_run() {
@@ -2975,6 +3072,21 @@ assert_audit_has "13392 V11: audited as a policy refusal" "REFUSED reason=policy
 no_merge_call "13392 V11: no merge call"
 MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_carry_run 0 "13392 W3: the judge's own GO at the head beside that carry record → merged"
 assert_audit_has "13392 W3: MERGED recorded" "MERGED repo="
+mog_base_run() {
+    local judged
+    judged=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^") || { fail "$2 (setup: judged head)"; return; }
+    MOG_CARRY_JUDGED="$judged" MOG_CARRY_MAIN="$judged" MOG_NOGO="J,GO,2026-11-02T00:00:00Z,,$judged" mog_carry_run "$1" "$2"
+}
+STUB_BASE_OID=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^") mog_base_run 0 "14127 base 1: the merge command answers 0"
+assert_audit_has "14127 base 1: MERGED recorded" "MERGED repo="
+STUB_BASE_OID=$(git -C "$GO_READY_REPO" rev-parse "$GO_SHA^^") mog_base_run 17 "14127 base 2: the merge command answers 17"
+assert_err_has "14127 base 2: stderr names the base" "is not in the base GitHub names for this pull request"
+no_merge_call "14127 base 2: no merge call"
+STUB_BASE_OID_FAIL=1 mog_base_run 17 "14127 base 3: the merge command answers 17"
+assert_err_has "14127 base 3: stderr names the base" "is not in the base GitHub names for this pull request"
+no_merge_call "14127 base 3: no merge call"
+MOG_NOGO="J,GO,2026-11-02T00:00:00Z" mog_nogo_run 0 "14127 base 4: an approval at the head merges"
+assert_gh_lacks "14127 base 4: no base read without a carry record" "--json baseRefOid"
 MOG_NOGO="" mog_nogo_run 17 "13392 P2: a trust-reviewed GO whose judge has neither a GO nor a carry record at the head → exit 17"
 assert_err_has "13392 P2: stderr says why" 'rules **GO** for head'
 assert_audit_has "13392 P2: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-carry"
