@@ -1764,9 +1764,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # Each part has its own group per ref; a push run has one apart from the sweep's.
     concurrency:
-      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('-{0}', github.run_id) || github.event_name == 'push' && '-push' || '' }}
+      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: false
     strategy:
       fail-fast: false

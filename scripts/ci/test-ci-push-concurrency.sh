@@ -58,7 +58,7 @@ else
 fi
 
 bun_group="$(sed -n 's/^      group:[[:space:]]*\(bun-suites-.*\)$/\1/p' "$CI_YML")"
-bun_suffix="${bun_group##*'github.ref }}'}"
+bun_suffix="${bun_group##*'matrix.os }}-'}"
 
 if python3 - "$group" "$cancel" "$bun_suffix" <<'PY'
 import re, sys
@@ -85,6 +85,7 @@ runs = {
     "main-b":   ctx("schedule", 1005, ref="refs/heads/main"),
     "nightly":  ctx("schedule", 5, ref="refs/heads/main"),
     "dispatch": ctx("workflow_dispatch", 1006, ref="refs/heads/main"),
+    "dispatch-b": ctx("workflow_dispatch", 1009, ref="refs/heads/main"),
     "push-a":   ctx("push", 1007, ref="refs/heads/main"),
     "push-b":   ctx("push", 1008, ref="refs/heads/main"),
     "rerun":    ctx("push", 1007, ref="refs/heads/main", attempt=2),
@@ -93,19 +94,17 @@ runs = {
 try:
     g = {k: evaluate(group, c) for k, c in runs.items()}
     c = {k: evaluate(cancel, x) for k, x in runs.items()}
-    b = {k: evaluate(bun, x) for k, x in runs.items()}
+    b = {k: re.sub(r"\$\{\{.*?\}\}", lambda m: evaluate(m.group(0), x), bun) for k, x in runs.items()}
 except Exception as e:  # a group that does not evaluate cannot be disjoint
     print(f"FAIL - group/cancel expression does not evaluate: {e!r}")
     sys.exit(1)
 
 errs = []
-# the bun-suites group of a run is its ref plus this suffix
-if b["push-a"] != b["push-b"] or b["push-a"] == b["main-a"]:
-    errs.append("bun-suites: push runs do not share a group apart from the sweep's")
-if b["main-a"] != b["dispatch"]:
-    errs.append("bun-suites: sweep and dispatch first attempts left their shared group")
-if len({b["rerun"], b["sweep-re"], b["push-a"], b["main-a"]}) != 4:
-    errs.append("bun-suites: a re-run holds a place in the push or sweep group")
+if b["pr5-a"] != b["pr5-b"] or b["pr5-a"] == b["pr6"]:
+    errs.append("bun-suites: the runs of one PR do not have one group of their own")
+others = ("push-a", "push-b", "main-a", "main-b", "nightly", "dispatch", "dispatch-b")
+if len({b[k] for k in others}) != len(others):
+    errs.append("bun-suites: two runs that are no PR share a group, so a waiting job gets cancelled")
 if g["pr5-a"] != g["pr5-b"]: errs.append("two runs of one PR do not share a group")
 if g["pr5-a"] == g["pr6"]: errs.append("two PRs share a group")
 if g["main-a"] == g["main-b"]: errs.append("two main cron runs share a group (one would queue behind the other)")
