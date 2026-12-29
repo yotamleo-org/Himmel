@@ -9,6 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 setup() { echo "setup error: $1"; exit 2; }
 
 repo="$PWD"
+for name in $(git rev-parse --local-env-vars) PRE_COMMIT_TO_REF; do unset "$name"; done
 command -v node >/dev/null || setup "no node"
 entry="$(sed -n '/- id: test-record-check$/,/stages:/s/^ *entry: node //p' "$repo/.pre-commit-config.yaml")" || setup "cannot read the hook configuration"
 [ -n "$entry" ] || fail "no push entry refuses a test with no feature"

@@ -258,6 +258,7 @@ A file with a test's name that is a helper gets a row `path<TAB>reason` in `scri
 | `order` | keep the rows sorted |
 | `no-reason` | give the helper row its reason |
 | `row-added` | do not add to `feature-legacy.tsv`; use a header line or a folder row |
+| `missing` | restore the removed file |
 
 A `STALE` line from `lint` names a row that matches no tracked file. It refuses nothing.
 

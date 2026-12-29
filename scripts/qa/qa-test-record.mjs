@@ -135,7 +135,7 @@ function markersIn(out, prefix) {
 }
 
 function markersOf(root, commit) {
-  const args = ['grep', '-I', '-z', '-n', '-E', '^[[:space:]]*(#|//|\\*|--)[[:space:]]*feature:'];
+  const args = ['grep', '-I', '-z', '-n', '--no-column', '-E', '^[[:space:]]*(#|//|\\*|--)[[:space:]]*feature:'];
   if (commit) args.push(commit);
   try {
     return markersIn(git(root, args), commit ? `${commit}:` : '');
@@ -157,11 +157,14 @@ function targetsAt(root, commit, paths) {
   if (!paths.some(p => PROOF.test(p))) return new Map();
   const dir = mkdtempSync(join(tmpdir(), 'test-record-'));
   try {
-    const wanted = [DRIVERS, ...(paths.includes(TRUST) ? [TRUST] : [])];
-    const tar = execFileSync('git', ['-C', root, 'archive', commit, '--', ...wanted], { maxBuffer: 256 * 1024 * 1024 });
-    execFileSync('tar', ['-x', '-C', dir], { input: tar });
-    const trust = existsSync(join(dir, TRUST)) ? join(dir, TRUST) : join(HERE, '..', 'ci', 'ci-trust-paths.txt');
-    return driverTargets(dir, trust);
+    const env = { ...process.env, GIT_INDEX_FILE: join(dir, 'index') };
+    const run = (args, input) => execFileSync('git', ['-C', root, ...args], { env, input, maxBuffer: 256 * 1024 * 1024 });
+    run(['read-tree', commit]);
+    const wanted = run(['ls-files', '-z', '--', DRIVERS, ...(paths.includes(TRUST) ? [TRUST] : [])]);
+    const tree = join(dir, 'tree');
+    run(['checkout-index', '-z', '--stdin', `--prefix=${tree}/`], wanted);
+    const trust = existsSync(join(tree, TRUST)) ? join(tree, TRUST) : join(HERE, '..', 'ci', 'ci-trust-paths.txt');
+    return driverTargets(tree, trust);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -209,9 +212,13 @@ export function newPairs(a, b, renames = new Map()) {
     counts.set(faultKey(f), left - 1);
     return left <= 0;
   });
-  if (a.data.texts.legacy !== undefined) {
-    const before = new Set(rowsOf(a.data.texts.legacy));
-    for (const row of rowsOf(b.data.texts.legacy ?? '')) if (!before.has(row)) faults.push({ file: FILES.legacy, rule: 'row-added', row });
+  for (const [name, file] of Object.entries(FILES)) {
+    if (a.data.texts[name] !== undefined && b.data.texts[name] === undefined) faults.push({ file, rule: 'missing', row: 'the file was removed' });
+  }
+  const before = a.data.texts.legacy === undefined ? null : new Set(rowsOf(a.data.texts.legacy));
+  const old = new Set(a.data.paths);
+  for (const row of rowsOf(b.data.texts.legacy ?? '')) {
+    if (before ? !before.has(row) : !old.has(row.split('\t')[0])) faults.push({ file: FILES.legacy, rule: 'row-added', row });
   }
   return { missing, faults };
 }
@@ -223,7 +230,8 @@ function refusal(path, data) {
   const folder = from ? posix.dirname(from) : '.';
   const row = folder === '.' || folder === 'scripts' ? null : `or the row "${folder}/<TAB><slug>" to ${FILES.map}`;
   if (proof) return `TEST-RECORD ${path}: no feature: add the line "# feature: <slug>" to the script${row ? `, ${row}` : ''} ${slugs}`;
-  return `TEST-RECORD ${path}: no feature: add the line "feature: <slug>" to the file${row ? `, ${row} if the whole folder is one feature` : ''} ${slugs}`;
+  const leader = ['shell', 'python'].includes(kindOf(path)) ? '#' : '//';
+  return `TEST-RECORD ${path}: no feature: add the line "${leader} feature: <slug>" to the file${row ? `, ${row} if the whole folder is one feature` : ''} ${slugs}`;
 }
 
 const faultLine = f => `TEST-RECORD ${f.file}: ${f.rule}: ${f.row}`;
@@ -244,11 +252,11 @@ function renamesBetween(root, a, b) {
 function check(root, args) {
   let a;
   let b;
-  if (args.length === 2 && args[0] === '--diff' && /^[^.].*?\.\.[^.]/.test(args[1])) {
+  if (args.length === 2 && args[0] === '--diff' && /^[^.]+(\.[^.]+)*\.\.[^.]+(\.[^.]+)*$/.test(args[1])) {
     [a, b] = args[1].split('..');
   } else if (args[0] === '--branch' && (args.length === 1 || (args.length === 3 && args[1] === '--main'))) {
-    a = git(root, ['merge-base', args[2] ?? 'refs/remotes/origin/main', 'HEAD']).trim();
-    b = 'HEAD';
+    b = process.env.PRE_COMMIT_TO_REF || 'HEAD';
+    a = git(root, ['merge-base', args[2] ?? 'refs/remotes/origin/main', b]).trim();
   } else return usage();
   const [from, to] = [a, b].map(r => git(root, ['rev-parse', '--verify', `${r}^{commit}`]).trim());
   const after = pairsAt(to, root);

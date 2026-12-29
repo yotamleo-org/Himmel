@@ -10,6 +10,8 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TOOL = join(REPO, 'scripts/qa/qa-test-record.mjs');
 const TAIL = '(slugs: scripts/qa/features.txt)';
 
+for (const name of Object.keys(process.env)) if (name.startsWith('GIT_') || name.startsWith('PRE_COMMIT_')) delete process.env[name];
+
 const BASE = {
   'scripts/qa/features.txt': 'ci\tCI\nguards\tguards\n',
   'scripts/qa/feature-map.tsv': 'scripts/ci/\tci\n',
@@ -64,7 +66,7 @@ function changed(t, base, change) {
 }
 
 const rows = out => new Map(out.slice(1).map(l => [l.split('\t')[0], l.split('\t').slice(1)]));
-const refused = (path, folder) => `TEST-RECORD ${path}: no feature: add the line "feature: <slug>" to the file${folder ? `, or the row "${folder}/<TAB><slug>" to scripts/qa/feature-map.tsv if the whole folder is one feature` : ''} ${TAIL}`;
+const refused = (path, folder) => `TEST-RECORD ${path}: no feature: add the line "# feature: <slug>" to the file${folder ? `, or the row "${folder}/<TAB><slug>" to scripts/qa/feature-map.tsv if the whole folder is one feature` : ''} ${TAIL}`;
 
 test('lint names each fault and lists a stale row without failing', t => {
   const faults = [
@@ -194,6 +196,34 @@ test('the legacy file only loses rows', t => {
   assert.deepEqual(changed(t, base, { 'scripts/test-b.sh': null, 'scripts/qa/feature-legacy.tsv': 'scripts/test-a.sh\tci\n' }).out, ['TEST-RECORD OK']);
   const add = changed(t, base, { 'scripts/test-c.sh': 'x\n', 'scripts/qa/feature-legacy.tsv': 'scripts/test-a.sh\tci\nscripts/test-b.sh\tci\nscripts/test-c.sh\tci\n' });
   assert.deepEqual(add.out, ['TEST-RECORD scripts/qa/feature-legacy.tsv: row-added: scripts/test-c.sh\tci']);
+});
+
+test('a removed feature file is refused', t => {
+  const r = changed(t, {}, { 'scripts/ci/non-test-files.txt': null });
+  assert.deepEqual(r.out, ['TEST-RECORD scripts/ci/non-test-files.txt: missing: the file was removed']);
+});
+
+test('the change that creates the legacy file lists old files only', t => {
+  const none = { 'scripts/qa/feature-legacy.tsv': null };
+  const r = changed(t, none, { 'scripts/test-new.sh': 'x\n', 'scripts/qa/feature-legacy.tsv': 'scripts/test-new.sh\tci\n' });
+  assert.deepEqual(r.out, ['TEST-RECORD scripts/qa/feature-legacy.tsv: row-added: scripts/test-new.sh\tci']);
+});
+
+test('the refusal of a JavaScript test offers its own comment leader', t => {
+  const r = changed(t, {}, { 'scripts/test-x.mjs': '' });
+  assert.ok(r.out[0].includes('add the line "// feature: <slug>"'), r.out[0]);
+});
+
+test('the push check judges the pushed commit; a second separator is wrong usage', t => {
+  const dir = repo(t);
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(dir, 'checkout', '-q', '-b', 'other');
+  const pushed = commit(dir, { 'scripts/m/test-x.sh': 'x\n' });
+  git(dir, 'checkout', '-q', 'main');
+  process.env.PRE_COMMIT_TO_REF = pushed;
+  t.after(() => delete process.env.PRE_COMMIT_TO_REF);
+  assert.equal(run(dir, 'check', '--branch').rc, 1);
+  assert.equal(run(dir, 'check', '--diff', 'HEAD..HEAD..HEAD').rc, 2);
 });
 
 test('a proof script takes its line, else the folder of the file it breaks', t => {
