@@ -115,7 +115,8 @@ scrub() {
     esac
     sudo -n pkill -KILL -u "$user"
     sleep 1
-    sudo -n find "$scratch" -mindepth 1 -maxdepth 1 -user "$user" -exec rm -rf {} +
+    sudo -n find "$scratch" -mindepth 1 -maxdepth 1 -user "$user" \( -name himmel-symmetry-vm -o -name himmel-luna-upgrade-vm \
+        -o -name 'vm-test-*.log' -o -name 'luna-upgrade-*.log' \) -exec rm -rf {} + || return 1
     sudo -n userdel -r "$user"
 }
 
@@ -191,7 +192,7 @@ cmd_run() {
 
     if [ -n "$ref" ]; then
         commit="$(git -C "$REPO" rev-parse --verify --quiet "$ref^{commit}")" || { echo "$WORKER: no such commit: $ref" >&2; exit 2; }
-    elif git -C "$REPO" fetch -q origin main; then
+    elif timeout -k 30 600 git -C "$REPO" fetch -q origin main; then
         commit="$(git -C "$REPO" rev-parse --verify --quiet 'origin/main^{commit}')" || commit=""
     fi
     log="$STATE_DIR/logs/$(date +%Y%m%d-%H%M%S)-$$-${commit:0:12}.log"
@@ -199,7 +200,11 @@ cmd_run() {
     say "log $log"
 
     SCRATCH="$(TMPDIR="$STATE_DIR" tmpdir)" ||
-        { report missing "no scratch folder for the run, log $log" || exit 1; exit 3; }
+        {
+            report missing "no scratch folder for the run, log $log" || exit 1
+            [ "$night" = 0 ] || now >"$STATE_DIR/last-night" || exit 1
+            exit 3
+        }
     trap '[ -z "$SCRATCH" ] || rm -rf "$SCRATCH"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM

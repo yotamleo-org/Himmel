@@ -17,6 +17,7 @@ SCRIPT="$HERE/nightly-machine-tests.sh"
 T1=test-install-symmetry-vm.sh T2=test-luna-upgrade-vm.sh
 TASK=HIMMEL-NightlyMachineTests
 REAL_GREP="$(command -v grep)"
+REAL_FIND="$(command -v find)" ME="$(id -un)"
 
 FAILED=0 PASSED=0
 check() {
@@ -67,7 +68,8 @@ echo "$name" >>"$case_dir/far/made"'
     tool farbin getent 'cat "$case_dir/far/users/$2"'
     tool farbin userdel 'name=${!#}; echo "$name" >>"$case_dir/far/removed"; rm -rf "$case_dir/far/users/$name" "$case_dir/far/home/$name"'
     tool farbin pkill 'exit 0'
-    tool farbin find 'exit 0'
+    tool farbin find "args=(); while [ \$# -gt 0 ]; do args+=(\"\$1\"); [ \"\$1\" != -user ] || { args+=($(printf '%q' "$ME")); shift; }; shift; done
+exec $(printf '%q' "$REAL_FIND") \"\${args[@]}\""
     tool farbin sshd 'exit 0'
     tool farbin apt-get 'echo "$*" >>"$case_dir/apt.log"'
     tool farbin ssh-keygen 'file=${!#}; echo key >"$file"; echo pub >"$file.pub"'
@@ -290,9 +292,28 @@ check "and is reported" [ "$(lines missing)" = 1 ]
 
 new_case no-scratch
 tool bin mktemp 'exit 1'
-run run
+run run --night
 check "exit 3" [ "$rc" = 3 ]
 check "reported as missing" [ "$(lines missing)" = 1 ]
+check "and the night counts as reported" [ -e "$STATE/last-night" ]
+
+new_case cleanup
+touch "$FAR/scratch/unrelated" "$FAR/scratch/vm-test-old.log"
+run run
+check "a file of another name stays" [ -e "$FAR/scratch/unrelated" ]
+check "a test log of the account goes" [ ! -e "$FAR/scratch/vm-test-old.log" ]
+
+new_case cleanup-fails
+tool farbin find 'exit 1'
+run run
+check "a folder that could not be removed is not green" [ "$rc" = 3 ]
+check "and the account stays for the next run to clean" [ ! -e "$FAR/removed" ]
+
+new_case fetch-stalls
+tool bin timeout 'exit 124'
+run run
+check "a fetch that was cut off is missing" [ "$rc" = 3 ]
+check "and says why" grep -q 'origin/main could not be fetched' <(logs)
 
 new_case close-fails
 echo 1 >"$FAR/rc-$T2"
