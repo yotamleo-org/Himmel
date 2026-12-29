@@ -373,6 +373,11 @@ WT_FREE=$(mk_wt wt-free feat/free)
 grep -vxF '.claude/settings.local.json' "$REPO/.git/info/exclude" > "$TMP_ROOT/exclude"
 cp "$TMP_ROOT/exclude" "$REPO/.git/info/exclude"
 bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$WT_FREE" 2>/dev/null
+if grepq "$(git -C "$WT_FREE" status --porcelain --untracked-files=all)" -xF '?? .claude/settings.local.json'; then
+    pass "32: the finished worktree holds seeded settings that are untracked, not ignored"
+else
+    fail "32: setup: no untracked seeded settings in wt-free"
+fi
 python3 -I - "$HOME/.t3/userdata/statev2.sqlite" "$WT_OWNED" <<'PY'
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
