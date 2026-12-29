@@ -70,13 +70,10 @@ directly, in its terminal or from Telegram with `/chief <session> <text>`.
 
 ```bash
 /chief new           # writes the chief's document, takes its lock, prints the launch line
-/chief new --arm     # also schedules the launch for you
 /chief next          # hands the shift to a fresh chief
 ```
 
-Without `--arm`, paste the printed launch line, whole, into a terminal of its
-own. With `--arm` the line is printed for information only: do not paste it,
-or a second chief starts on the same document.
+Paste the printed launch line, whole, into a terminal of its own.
 
 ## Where the shift board is
 
@@ -151,7 +148,6 @@ decisions you cannot pre-write, or will outlive one context window.
 ```bash
 /chief new                        # writes the doc, takes the lock, prints the launch line
 /chief new --name night-chief     # a differently-named succession in the same bucket
-/chief new --arm                  # also schedules it headed, on a signal file + deadline
 /chief new --dry-run              # print what it would write, touch nothing
 ```
 
@@ -194,7 +190,7 @@ the lock at wrap requires it. The chief *adopts* this lock; it does not
 acquire a second one. (`new` takes the lock and then exits, so a chief that
 tried to acquire again would be refused by its own startup lock.)
 
-Without `--arm`, paste the printed `launch:` line **verbatim, including its `env -u …` prefix**. With `--arm`, `headed-arm.sh` launches the chief and the printed line is informational: pasting it as well starts a second chief on the same document. Why the prefix: the header of `scripts/handover/headed-arm.sh`.
+Paste the printed `launch:` line **verbatim, including its `env -u …` prefix**.
 
 The printed line is built by `launch_cmd` in `scripts/handover/chief/chief.sh` and is authoritative.
 

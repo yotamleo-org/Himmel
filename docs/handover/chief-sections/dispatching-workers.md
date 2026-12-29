@@ -51,54 +51,16 @@ search step and has hit a missing tool error on the connected route. Batch indep
 nothing: no route in its brief, and no search on its ticket's words.
 
 The chief writes a brief from
-[`worker-brief-template.md`](../worker-brief-template.md) and launches it headed:
+[`worker-brief-template.md`](../worker-brief-template.md) and dispatches it as a T3 Code thread
+(`t3_thread_launch`, or `delegate_task` for a child), its first line `ROUTE: <kind>`. There is no terminal launcher.
 
-```bash
-since=$(date +%s)
-setsid nohup bash scripts/handover/chief-kit/headed-arm-worker.sh --profile worker-impl \
-  --fleet <chief doc stem>.fleet.json <session-name> <brief> <signal-file> <deadline-epoch> <log> <model> \
-  >>"<log>.launcher.out" 2>&1 &
-bash scripts/handover/chief-kit/launch-confirm.sh --since "$since" <session-name> <log>
-```
-
-Run the `launch-confirm.sh` call with a Bash tool timeout of at least 250000 ms: its window is 240 s, and the tool's
-default 120 s would end it first.
-
-The launcher writes the signal file itself once the launch passes its checks; a launch that cannot write it is refused with a `LAUNCH-REFUSED` line.
-
-`--fleet` names the chief's own manifest. Without it, a managed worker is
-refused as `managed worker has no manifest reference`, or, when several
-chiefs' manifests list the doc, as `worker has multiple manifest references;
-explicit locator required`. With `--fleet`, a doc that another chief's
-manifest still lists for a worker that has not wrapped is refused as
-`unknown legacy family ownership`. Every refused or failed launch leaves one
-`LAUNCH-REFUSED <session> <reason>` line in `<log>`. The line also goes to your
-chief inbox, which wakes the waiter. The full stderr is in
-`<log>.launcher.out`. `--dry-run` runs the same worktree check and, without
-writing anything, the same fleet admission a real launch makes before it
-claims a slot: the manifest reference, a paused fleet, and a family that
-already owns the worker or ticket. A dry run that passes these checks means
-the real launch passes them too. The launcher opens each attempt with a `LAUNCH-START` line in `<log>`
-and closes an exit-0 attempt with `LAUNCH-OK`. `launch-confirm.sh` reads only
-the attempt that started at or after `--since`, the epoch taken just before
-the launch, so an earlier attempt or session never decides it. It waits up to
-240 s by default (`--secs` sets it; the waiter's relaunch of a silent worker passes 60), since a managed launch
-runs two fleet admissions and each can wait its turn for the admission lock, for that attempt to end `LAUNCH-OK` with a claude session named
-`<session-name>` running. It prints `LAUNCH-CONFIRMED <session> pid=<pid>`, or exits 1
-with a `LAUNCH-UNCONFIRMED` line on stderr, in the log and in your inbox. Never
-report a worker as running until it confirms.
-
-**The code does not follow the shared-file rule below in three places yet.** Until it
+**The code does not follow the shared-file rule below in two places yet.** Until it
 does, each refusal stands:
 
 - `gen-briefs.py` writes nothing when a worker's `Writes:` overlap a live worker's.
   An `overlap_ok` ruling for that live worker lifts it; the holds `OFF` file does not.
 - `fill_plan.py` skips the ticket as `collides <holder>`. Nothing lifts it; dispatch
   that ticket by hand.
-- `headed-arm.sh` refuses a launch whose `Writes:` overlap a live hold: it exits 2,
-  writes the holder line and the grant text to the worker log, and appends a
-  `BLOCKED launch` bullet to the brief. The holds `OFF` file lifts it
-  (`holds.py off --reason <text>` writes it).
 
 Two rules govern the fan-out. **A shared file never holds work back:** two
 workers in separate worktrees may write the same file; `next-dispatchable.sh`
