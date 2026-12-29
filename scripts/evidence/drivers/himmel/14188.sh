@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# evidence: when the secret scan refuses a file, the vault autosync leaves exactly that file unstaged, commits and pushes the rest and alarms on every run; a scan that cannot run or whose report cannot be read commits nothing; a bare ticket number passes the scan and the same number with a tail does not.
+# evidence: when the secret scan refuses a file, the vault autosync leaves exactly that file unstaged, commits and pushes the rest and alarms on every run; a scan that cannot run or whose report cannot be read commits nothing; a bare Himmel ticket number passes the scan and the same number with a tail does not.
+# verify: fix
 # not-shown: a real vault, its cron run and its alarm sink, which need the operator's station
 # mutate: templates/luna-second-brain/scripts/vault-autosync.sh::_send_alert "vault-autosync STALL: the secret scan refused
 set -u
