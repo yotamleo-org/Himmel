@@ -2,9 +2,9 @@
 # scripts/ci/main-sweep-red-issue.sh -- maintain ONE `main-red` issue for the
 # push-to-main CI sweep.
 #
-# Main has no per-merge push run; a sweep is a cron / dispatch run
-# of ci.yml on main, each testing the tip at its start, so completed sweeps
-# cover contiguous ranges of merges. main-sweep-red.yml runs this once per
+# A sweep is a push, cron or dispatch run of ci.yml on main. Merges that land
+# while a push run is busy share the next one, so completed sweeps cover
+# contiguous ranges of merges. main-sweep-red.yml runs this once per
 # completed sweep with the run id. A red job means "a green merge produced a red
 # main" (CI red triage policy: fix main); the issue names the tested sha and the
 # range since the last green sweep so the owning worker can be found by bisect.
@@ -231,8 +231,9 @@ newer_sweep_clears() {
 }
 
 if [ -s "$TMP/failed" ]; then
-  newer_ids="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20" \
-    --jq ".workflow_runs[] | select(.id > $RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\")) | .id" 2>/dev/null)" || newer_ids=""
+  newer_q=".workflow_runs[] | select(.id > $RUN_ID and (.event == \"schedule\" or .event == \"workflow_dispatch\" or .event == \"push\") and .conclusion != \"cancelled\") | .id"
+  newer_ids="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100" \
+    --jq "$newer_q" 2>/dev/null)" || newer_ids=""
   for nid in $newer_ids; do
     case "$nid" in ''|*[!0-9]*) continue ;; esac
     if newer_sweep_clears "$nid"; then
@@ -271,7 +272,7 @@ range_text() {
 if [ -s "$TMP/failed" ]; then
   body_file="$TMP/body.md"
   {
-    echo "**Automated main-red report** -- maintained in place by main-sweep-red.yml. Do not open duplicates; this issue is refreshed each completed main CI sweep (cron or dispatch) and is closed automatically only after a later sweep runs and passes every job listed below."
+    echo "**Automated main-red report** -- maintained in place by main-sweep-red.yml. Do not open duplicates; this issue is refreshed each completed main CI sweep (push, cron or dispatch) and is closed automatically only after a later sweep runs and passes every job listed below."
     echo ""
     echo "Policy (CI red triage): a green merge followed by a red main means **fix main**. Find the owning PR from the range below and bisect by the failed jobs."
     echo ""

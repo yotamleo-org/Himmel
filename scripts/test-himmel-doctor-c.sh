@@ -2717,6 +2717,43 @@ printf '{"managed":true,"pad":"%s","unknown":[{"attempt_id":"a6","name":"W6","do
 out="$(c100_run)"
 if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'a6 (W6, /h/W6.md) is unknown: read me' && ! grepq "$out" -F 'python3 failed'; then pass "C100 200000-byte answer with an unknown attempt -> WARN naming it"; else fail "C100 large unknown answer -> $(printf '%s' "$out" | head -3)"; fi
 
+echo "== C100: a python3 that errors surfaces its own error, not a bare 'python3 failed' =="
+c100_real_py="$(command -v python3)"
+mkdir -p "$c100_t/shim"
+cat > "$c100_t/shim/python3" <<STUB
+#!/usr/bin/env bash
+case "\$*" in *" -c "*) echo "shim-python: boom from the answer reader" >&2; exit 3 ;; esac
+exec "$c100_real_py" "\$@"
+STUB
+chmod 755 "$c100_t/shim/python3"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(PATH="$c100_t/shim:$PATH" c100_run)"
+if grepq "$out" 'WARN C100-fleet' && grepq "$out" -F 'boom from the answer reader' && ! grepq "$out" 'OK   C100'; then pass "C100 python3 error -> WARN carrying the real error text"; else fail "C100 python3 error text -> $(printf '%s' "$out" | head -4)"; fi
+if ! grepq "$out" -E 'python3 failed$'; then pass "C100 python3 error -> never the bare 'python3 failed'"; else fail "C100 bare python3 failed -> $(printf '%s' "$out" | head -4)"; fi
+cat > "$c100_t/shim/python3" <<STUB
+#!/usr/bin/env bash
+echo "shim-python: a warning on a run that succeeds" >&2
+exec "$c100_real_py" "\$@"
+STUB
+printf '{"family":"f","attempts":{}}\n' > "$c100_t/root/u/r/fleet-control.json"
+: > "$c100_t/args"
+rm -f "$c100_t/root/u/r/chief.fleet.json"
+out="$(PATH="$c100_t/shim:$PATH" C100_ARGS_OUT="$c100_t/args" c100_run)"
+if ! grepq "$out" 'WARN C100' && [ ! -s "$c100_t/args" ]; then pass "C100 a warning from a python3 that succeeds changes nothing for an empty fleet"; else fail "C100 warning on success -> $(printf '%s' "$out" | head -4)"; fi
+
+echo "== C100: several attempts with manifests on disk -> the newest live attempt's manifest is read =="
+c100_old="$c100_t/root/u/r/old.fleet.json"; c100_new="$c100_t/root/u/r/new.fleet.json"
+printf '{}\n' > "$c100_old"
+printf '{}\n' > "$c100_new"
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","phase":"launched","began_ticks":900,"manifest":"%s"},"a2":{"attempt_id":"a2","phase":"launched","began_ticks":100,"manifest":"%s"}}}\n' "$c100_old" "$c100_new" > "$c100_t/root/u/r/fleet-control.json"
+printf '%s' "$c100_clean" > "$c100_t/answer.json"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if grep -qF -- "--manifest $c100_new" "$c100_t/args" 2>/dev/null; then pass "C100 older attempt with the higher ticks (earlier boot), the later attempt's manifest is read"; else fail "C100 newest manifest -> $(cat "$c100_t/args" 2>/dev/null)"; fi
+printf '{"family":"f","attempts":{"a1":{"attempt_id":"a1","manifest":"%s"},"a2":{"attempt_id":"a2","manifest":"%s"}}}\n' "$c100_old" "$c100_new" > "$c100_t/root/u/r/fleet-control.json"
+: > "$c100_t/args"
+out="$(C100_ARGS_OUT="$c100_t/args" c100_run)"
+if grep -qF -- "--manifest $c100_new" "$c100_t/args" 2>/dev/null; then pass "C100 no recency stamp -> the later attempt's manifest is read"; else fail "C100 unstamped manifest -> $(cat "$c100_t/args" 2>/dev/null)"; fi
+
 echo "== C100: an ack that fails, times out, is not JSON or says unmanaged is a WARN, never OK =="
 printf '%s' "$c100_clean" > "$c100_t/answer.json"
 out="$(C100_RC=1 c100_run)"

@@ -305,7 +305,7 @@ test("Configure shows which agents use a setting and when the preview takes effe
     const cat = scope.locator(`[data-cat="${id}"]`);
     await cat.locator("summary").first().click();
     await show(page, cat, id);
-    if (id === "source-host") expect.soft(await cat.innerText()).toContain("local git with no host");
+    if (id === "source-host") await expect.soft(cat).toContainText("local git with no host", { ...SETUP_WAIT, useInnerText: true });
   }
   await page.locator('button.tile[data-tile="review"]').click();
   await show(page, page.locator("#tile-review"), "review");
@@ -342,4 +342,38 @@ test("Hook wiring names whose hook runs are measured", async ({ page }) => {
   await expect(hooks).toContainText("Measured hook runs cover every agent whose hook runs are logged in this checkout, its worktrees and the T3 Code worktrees.", SETUP_WAIT);
   await show(page, hooks, "hook-wiring");
   await expect(hooks).toContainText("Which Claude Code hook is wired where");
+});
+
+test("J3. saving the VM mode keeps both rented services, and a wrong vm.places entry shows its reason instead of the form",async ({ page }) => {
+  await open(page);
+  const file = join(h.home, ".himmel", "config.json");
+  const places = [{ kind: "boat" }, { kind: "instabox", org: "acme", snapshot: "base", repository: "https://github.com/acme/demo", policyDir: "/srv/policy", atOnce: 1, startsPerDay: 1 }];
+  const seed = (list: unknown[]) => {
+    mkdirSync(join(h.home, ".himmel"), { recursive: true });
+    const { defaultConfig } = require("../../../himmelctl/lib/luna-config.js");
+    writeFileSync(file, JSON.stringify({ ...defaultConfig(), vm: { mode: "local", places: list } }) + "\n");
+  };
+  const stored = () => JSON.parse(readFileSync(file, "utf8")).vm;
+  const card = async () => {
+    await page.goto("about:blank");
+    await page.goto(h.url);
+    await page.locator('button.tile[data-tile="scope"]').click();
+    const cat = page.locator('#tile-scope details.cat[data-cat="machine"]');
+    if ((await cat.getAttribute("open")) === null) await cat.locator("> summary").click();
+    return page.locator("#vm");
+  };
+
+  seed(places);
+  let vm = await card();
+  await vm.locator('[data-vm="mode"]').selectOption("none", SETUP_WAIT);
+  await vm.locator('[data-act="vm-save"]').click();
+  await expect(vm.getByRole("status")).toContainText("saved", SETUP_WAIT);
+  expect(stored()).toEqual({ mode: "none", places });
+
+  const wrong = [{ kind: "boat" }, { kind: "cloudbox" }];
+  seed(wrong);
+  vm = await card();
+  await expect(vm).toContainText("vm.places[1].kind: must be one of", SETUP_WAIT);
+  await expect(vm.locator('[data-act="vm-save"]')).toHaveCount(0);
+  expect(stored()).toEqual({ mode: "local", places: wrong });
 });

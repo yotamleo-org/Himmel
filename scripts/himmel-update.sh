@@ -861,6 +861,10 @@ _pipeline_rearm_args() {
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
+    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 34 ]; then
+        echo "Re-arming moves synthesis from 03:00 to 03:05. If 03:00 was deliberate, re-arm afterward with --synth-time 03:00." >&2
+        sy="03:05 *"
+    fi
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
         --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --x-media-limit "$xm" --vault "$vault"
@@ -895,6 +899,19 @@ _cadence_rearm_args() {
     esac
 }
 
+_cadence_paused() {
+    local bin tag
+    case "$1" in
+        pipeline-cadence) bin="${PIPELINE_CRONTAB:-crontab}"; tag=HIMMEL-Pipeline- ;;
+        qmd-cadence) bin="${QMD_CADENCE_CRONTAB:-crontab}"; tag=HIMMEL-Qmd- ;;
+        upstream-watch-cadence) bin="${UPSTREAMWATCH_CRONTAB:-crontab}"; tag=HIMMEL-UpstreamWatch ;;
+        graph-choices-cadence) bin="${GRAPH_CHOICES_CRONTAB:-crontab}"; tag=HIMMEL-GraphChoices ;;
+        steering-cull-cadence) bin="${STEERING_CULL_CRONTAB:-crontab}"; tag=HIMMEL-SteeringCull ;;
+        *) return 1 ;;
+    esac
+    "$bin" -l 2>/dev/null | grep -F -- "# $tag" | grep '^[[:space:]]*#' >/dev/null
+}
+
 report_cadence_stale() {
     local mode="${1:-check}" label bat_dir script flags rearm ver uh arm_root out arm_rc steer a
     local -a args
@@ -927,6 +944,7 @@ report_cadence_stale() {
         echo "==> $label runners are STALE (format v$ver < v$CADENCE_RUNNER_FORMAT_VERSION)"
         echo "    Armed before a runner-format change — re-arm to pick up the new format:"
         echo "        $rearm"
+        ! _cadence_paused "$label" || echo "    This job is paused on purpose in the crontab. The command above would switch it on."
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|scripts/luna/pipeline-cadence.sh|--force
 graphmap-cadence|${GRAPHMAP_BAT_DIR:-$uh/.claude/graphmap-cadence}|scripts/luna/graphmap-cadence.sh|--rewrite-armed
@@ -1784,9 +1802,13 @@ update_marketplace() {
         STATUS_marketplace="skipped"; DETAIL_marketplace="check mode — re-sync deferred to apply"
         return 0
     fi
-    local update_rc=0 rs_pre
+    local update_rc=0 rs_pre current=0
     rs_pre=$(_rs_source_stamp marketplace 2>/dev/null) || rs_pre=""
-    "$claude_bin" plugin marketplace update himmel || update_rc=$?
+    if [ -n "$rs_pre" ] && [ -z "$(_rs_dirty marketplace)" ] && ! _rs_stale_marketplace; then
+        current=1
+    else
+        "$claude_bin" plugin marketplace update himmel || update_rc=$?
+    fi
 
     local cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache"
     local swept=0
@@ -1803,6 +1825,10 @@ update_marketplace() {
         bash "$bump" >/dev/null 2>&1 || sweep_detail="$sweep_detail; codex SessionEnd bump skipped a file, run scripts/codex/bump-codex-sessionend-timeout.sh"
     fi
 
+    if [ "$current" -eq 1 ]; then
+        STATUS_marketplace="current"; DETAIL_marketplace="nothing moved since the last re-sync$sweep_detail"
+        return 0
+    fi
     if [ "$update_rc" -eq 0 ]; then
         _rs_stamp_built marketplace "$rs_pre"
         STATUS_marketplace="updated"; DETAIL_marketplace="re-synced from local dir$sweep_detail"
@@ -1838,6 +1864,10 @@ update_jira_cli() {
     fi
     local rs_pre
     rs_pre=$(_rs_source_stamp jira_cli 2>/dev/null) || rs_pre=""
+    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
+        STATUS_jira_cli="current"; DETAIL_jira_cli="built from this source"
+        return 0
+    fi
     if [ "$pm" = "npm" ]; then
         if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
             _rs_stamp_built jira_cli "$rs_pre"
@@ -2954,11 +2984,58 @@ sync_graph() {
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
+    local packed="" why listed
+    listed=$(git -C "$ROOT" ls-tree --name-only "$fetched" graph.json.gz 2>/dev/null) \
+        || { _graph_ast_only "the graph-data tree could not be read"; return 0; }
+    if [ -n "$listed" ]; then
+        packed=1
+        for f in graph.json.gz graph.json.sha256; do
+            git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+                || { _graph_ast_only "graph-data has no $f"; return 0; }
+        done
+        python3 -c 'import hashlib,sys,zlib
+packed, sums, out, cap = sys.argv[1:5]
+def stop(text):
+    print(text)
+    sys.exit(1)
+want = dict(reversed(l.split()) for l in open(sums, encoding="ascii", errors="replace") if len(l.split()) == 2)
+body = open(packed, "rb").read()
+if want.get("graph.json.gz") != hashlib.sha256(body).hexdigest():
+    stop("graph.json.gz does not match its checksum")
+unz = zlib.decompressobj(31)
+got = hashlib.sha256()
+size = 0
+with open(out, "wb") as fh:
+    while not unz.eof:
+        try:
+            part = unz.decompress(body, 1 << 20)
+        except zlib.error:
+            stop("graph.json.gz is damaged")
+        body = unz.unconsumed_tail
+        size += len(part)
+        if size > int(cap):
+            stop("graph.json.gz unpacks to more than %s bytes" % cap)
+        got.update(part)
+        fh.write(part)
+        if not part and not body:
+            break
+if not unz.eof or unz.unused_data:
+    stop("graph.json.gz is damaged")
+if want.get("graph.json") != got.hexdigest():
+    stop("the unpacked graph.json does not match its checksum")' "$stage/graph.json.gz" "$stage/graph.json.sha256" "$stage/graph.json" "${HIMMEL_UPDATE_GRAPH_MAX_BYTES:-536870912}" > "$stage/.unpack" 2>/dev/null \
+            || { why=$(head -n 1 "$stage/.unpack" 2>/dev/null); _graph_ast_only "${why:-could not unpack graph.json.gz}"; return 0; }
+    fi
     for f in graph.json GRAPH_REPORT.md manifest.json; do
-        git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
-            || { _graph_ast_only "graph-data has no $f"; return 0; }
-        if grep -Eq -- "$host_re" "$stage/$f"; then
+        if [ "$f" != graph.json ] || [ -z "$packed" ]; then
+            git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
+                || { _graph_ast_only "graph-data has no $f"; return 0; }
+        fi
+        local hp_rc=0
+        grep -Eq -- "$host_re" "$stage/$f" || hp_rc=$?
+        if [ "$hp_rc" = 0 ]; then
             _graph_ast_only "the fetched $f holds a host path (rule host-path)"; return 0
+        elif [ "$hp_rc" != 1 ]; then
+            _graph_ast_only "the fetched $f could not be searched for host paths (grep exit $hp_rc)"; return 0
         fi
     done
     gbac=$(bash "$ROOT/scripts/graphify/check-graph-freshness.sh" --out "$stage" --print-built-at 2>/dev/null) || gbac=""

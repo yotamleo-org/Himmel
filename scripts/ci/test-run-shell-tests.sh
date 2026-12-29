@@ -74,6 +74,7 @@ set -uo pipefail
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SUITE_LOCK_SANDBOX/suite-semaphore"
 
 echo "== Case 1: all-pass sandbox =="
 sb1=$(mktemp -d "${TMPDIR:-/tmp}/rst-case1.XXXXXX") || { fail "1: mktemp failed"; sb1=""; }
@@ -95,6 +96,62 @@ else
 fi
 rm -rf "$sb1"
 fi
+
+echo "== Case 1b: the closing counts, whole-suite skip and partial skip reach the ledger =="
+counts="$SUITE_LOCK_SANDBOX/counts"
+mkdir "$counts" || exit 1
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' > "$counts/test-none.sh"
+printf '%s\n' 'echo "pass=0 fail=0"' > "$counts/test-fields.sh"
+printf '%s\n' 'echo "PASS: 0"; echo "FAIL: 0"' > "$counts/test-lines.sh"
+printf '%s\n' 'echo "PASS: 0"; echo "SKIP: 0"; echo "FAIL: 0"' > "$counts/test-triple.sh"
+printf '%s\n' 'echo "SKIP all — pre-commit not on PATH"' > "$counts/test-away.sh"
+printf '%s\n' 'echo "test-footer.sh: SKIPPED — 0 cases ran (jq not on PATH)"' > "$counts/test-footer.sh"
+printf '%s\n' 'trap "echo cleaned" EXIT' 'echo "Results: 0 passed, 0 failed"' > "$counts/test-cleanup.sh"
+printf '%s\n' 'echo "SKIP optional tool"; echo "Results: 0 passed, 0 failed"' > "$counts/test-optional.sh"
+printf '%s\n' 'echo "SKIP all"' > "$counts/test-bare.sh"
+printf '%s\n' 'echo "SKIP all — "' > "$counts/test-dash.sh"
+printf '%s\n' 'echo "Passed: 0"; echo "Failed: 0"' > "$counts/test-long.sh"
+printf '%s\n' 'echo "child.sh: SKIPPED — 0 cases ran (no jq)"; echo "Results: 0 passed, 0 failed"' > "$counts/test-wrapper.sh"
+printf '%s\n' 'echo "0 passed, 1 skipped, 0 failed"; echo "Expected 1 passed"' > "$counts/test-middle.sh"
+printf '%s\n' 'echo "Results: passed 0, skipped 1, failed 0"' > "$counts/test-labels.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "Results: 10 / 11 passed, 0 failed, 1 skipped"; echo "SKIP all network cases"' > "$counts/test-some.sh"
+printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "SKIP optional tool"; echo "0 passed, 0 failed"' > "$counts/test-retry.sh"
+printf '%s\n' '[ -f "$0.tried" ] || { touch "$0.tried"; exit 7; }' 'echo "0 passed, 0 failed"' > "$counts/test-again.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "---3 passed, 0 failed, 0 skipped ---"' > "$counts/test-glued.sh"
+printf '%s\n' 'echo "Results: 0 passed, 0 failed"' 'echo "--- 3 passed ---"' > "$counts/test-framed.sh"
+out=$(HIMMEL_SUITE_LEDGER="$counts/runs" SUITE_MANIFEST="$counts/manifest" FAIL_LOG_DIR="$counts/logs" bash "$RUNNER" "$counts" 2>&1)
+rc=$?
+grep -E 'test-(away|footer)\.sh' "$counts/runs"
+skip_rc=$?
+if [ "$rc" = 1 ] && grepq "$out" -x ' PASS: 3' && grepq "$out" -x ' FAIL: 14' && grepq "$out" -x ' SKIP: 2' &&
+   grepq "$out" -F "[PASS] $counts/test-glued.sh " && grepq "$out" -F "[PASS] $counts/test-framed.sh " &&
+   grepq "$out" -F "[SKIP] $counts/test-away.sh — ran no case: pre-commit not on PATH" &&
+   grepq "$out" -F "[SKIP] $counts/test-footer.sh — ran no case: jq not on PATH" &&
+   grepq "$out" -F "[PASS] $counts/test-some.sh " &&
+   grep -qx 'test-some.sh' "$counts/logs/skip-passes.txt" &&
+   grep -q '^none .*test-away\.sh$' "$counts/manifest" && grep -q '^none .*test-footer\.sh$' "$counts/manifest" && [ "$skip_rc" = 1 ]; then
+  pass "1b: only a partial skip can pass, and a whole skip has no success receipt"
+else
+  fail "1b: wrong counts or skip accounting (rc=$rc): $out"
+fi
+for form in retry again; do
+  if grepq "$out" -F "[FAIL] $counts/test-$form.sh (rc=7," &&
+     grep -q "^ran 7 .*test-$form\\.sh$" "$counts/manifest" && grep -q "test-$form\\.sh.*\"rc\":7," "$counts/runs"; then
+    pass "1b: $form preserves the first failure when the retry runs no cases"
+  else
+    fail "1b: $form lost the original exit code: $out"
+  fi
+done
+for form in none fields lines triple cleanup optional bare dash long wrapper middle labels; do
+  if grepq "$out" -F "[FAIL] $counts/test-$form.sh (rc=1," &&
+     grep -q '^ran 1 .*test-'"$form"'\.sh$' "$counts/manifest" &&
+     grep -q "test-$form\.sh.*\"rc\":1," "$counts/runs" &&
+     grep -q 'ran no case' "$counts/logs/test-$form.sh.log"; then
+    pass "1b: $form reports zero cases in the runner, manifest and ledger"
+  else
+    fail "1b: $form did not record the failure: $out"
+  fi
+done
 
 echo "== Case 2: failing suite present =="
 sb2=$(mktemp -d "${TMPDIR:-/tmp}/rst-case2.XXXXXX") || { fail "2: mktemp failed"; sb2=""; }
@@ -3513,5 +3570,17 @@ else
   fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
 fi
 fi
+
+echo "== Case 56: a suite starts with interrupts at their default =="
+for si_jobs in 1 2; do
+  pj_new "56 jobs=$si_jobs" || continue
+  printf '#!/usr/bin/env bash\ntrap "exit 0" INT\nkill -s INT $$\nexit 1\n' > "$pj/tree/scripts/t/test-int.sh"
+  if (trap '' INT; pj_run SUITE_JOBS="$si_jobs" bash "$pj_runner" scripts/t) > "$pj/out" 2>&1; then
+    pass "56: jobs=$si_jobs a suite hears INT although the runner was started with it ignored"
+  else
+    fail "56: jobs=$si_jobs the suite did not hear INT: $(tail -n 8 "$pj/out")"
+  fi
+  rm -rf "$pj"
+done
 
 rst_tally
