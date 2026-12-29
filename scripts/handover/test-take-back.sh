@@ -21,7 +21,7 @@ new_repo() {
     git init -q --bare -b main "$W.git" && git init -q -b main "$W" || return 1
     g remote add origin "$W.git" || return 1
     mkdir -p "$W/scripts/ci"
-    printf '%s\n' '^\.github/' '^scripts/handover/merge-on-green\.sh$' > "$W/scripts/ci/ci-trust-paths.txt"
+    printf '%s\n' '^\.github/' '^scripts/ci/' '^scripts/handover/merge-on-green\.sh$' > "$W/scripts/ci/ci-trust-paths.txt"
     put app.txt one base && put other.txt one other && put .github/workflows/ci.yml 'env: {}' wf
 }
 merge_of() {
@@ -73,6 +73,9 @@ g revert --no-edit "$MERGE" >/dev/null || fail "gone (setup: revert)"
 g push -q origin main || fail "gone (setup: push)"
 says "main already lost the change" "REFUSED nothing-to-take-back:"
 
+setup_case ciscript scripts/ci/check-x.sh
+says "a CI script can be taken back although the trust list names it" "ok $MERGE"
+refused_case trustlist scripts/ci/ci-trust-paths-core.txt protected
 refused_case hook scripts/hooks/guard-x.sh protected
 refused_case database scripts/state/schema.sql protected
 refused_case mergeprog scripts/handover/merge-on-green.sh protected

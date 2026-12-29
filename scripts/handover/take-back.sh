@@ -58,18 +58,17 @@ got=${got%%$'\n'*}
 list=$(tb_git show "$main:scripts/ci/ci-trust-paths.txt") || unread "cannot read main's trust list"
 list=$(grep -vE '^[[:space:]]*(#|$)' <<< "$list") || unread "main's trust list is empty"
 list+=$'\n''(^|/)hooks/'$'\n''^scripts/guardrails/'$'\n''^scripts/state/'
-wflist=$(grep -vxF '^\.github/' <<< "$list")
 names=$(tb_git -c core.quotePath=true diff --name-only --no-renames "$main" "$want") || unread "cannot list the changed files"
 [ -n "$names" ] || unread "no changed file listed"
 while IFS= read -r f; do
     case "$f" in
         \"*) refused protected "a file name Git has to quote: $f" ;;
         marketplace/plugins/*) refused plugin "$f: the version bump check refuses an exact reversal of a plugin" ;;
-        .github/workflows/*) pats=$wflist ;;
-        *) pats=$list ;;
+        scripts/ci/ci-trust-paths*.txt) refused protected "$f is the list this check reads" ;;
+        .github/workflows/*|scripts/ci/*) continue ;;
     esac
     rc=0
-    grep -qE -f <(printf '%s\n' "$pats") <<< "$f" || rc=$?
+    grep -qE -f <(printf '%s\n' "$list") <<< "$f" || rc=$?
     [ "$rc" -ne 0 ] || refused protected "$f is a safety check on commands, an approval or merge program, or the database"
     [ "$rc" -eq 1 ] || unread "main's trust list holds an invalid pattern"
 done <<< "$names"

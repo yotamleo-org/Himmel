@@ -91,7 +91,8 @@ Before acting on a red, check what it actually is:
 When a merge breaks main, the chief weighs it and writes one line why. In doubt, take it
 back. Repair instead when the fix is smaller than the reversal is safe to reason about,
 when a later change builds on the broken one, or when the change touches the safety checks
-on commands or the database. The change that was taken back comes in again as a new pull
+on commands or the database. Workflow and CI script files can be taken back, the list the
+proof reads cannot. The change that was taken back comes in again as a new pull
 request with all the normal checks.
 
 The chief's three steps, for the merged PR `<n>`:
