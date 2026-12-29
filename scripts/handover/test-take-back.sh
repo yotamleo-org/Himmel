@@ -87,6 +87,8 @@ refused_case gophase scripts/himmel/phase-entry.sh protected
 refused_case hermesguard scripts/hermes/assets/parity_guard.py protected
 refused_case hermesprog scripts/hermes/egress-gate.sh protected
 refused_case otherguard scripts/telegram/round-guard.ts protected
+refused_case codexlauncher scripts/codex/codex-arg-filter.sh protected
+refused_case vaultwiring templates/luna-second-brain/_profiles/salus/.claude/settings.json protected
 
 planted() {
     setup_case "$1" app.txt broken sneaked
