@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { loadTrust } from './lanes/cloud-route.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const version = 'scripts/jira/src/release/version-writes.test.ts';
+const version = 'scripts/jira/src/release/version-write-lists.ts';
 const writers = 'scripts/jira/src/release/version-writes.ts';
 const telegram = 'scripts/telegram/test-message-classes.sh';
 const table = 'scripts/telegram/message-classes.json';
@@ -167,7 +167,7 @@ async function report(dir, revs) {
         else if (kind === 'writer') add(file, writers, 'WRITER_TABLE — confirm this is a manual write', "{ site: " + quote(file) + ", mechanism: 'hand', machine: false },");
         else throw new Error('invalid classification');
       }
-    }, revs.tip ? [revs.tip] : []),
+    }),
     check(telegram, [table, bridge], (out) => {
       for (const [type, sender, kind, cls] of JSON.parse(out)) {
         const sample = kind + ' needs attention. Blocks: the current run. Do: check the sender';

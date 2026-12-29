@@ -20,7 +20,7 @@ mkdir -p scripts/telegram scripts/lint docs/internals docs/guide/archive site ||
 table=scripts/telegram/message-classes.json
 bridge=docs/internals/telegram-bridge.md
 allow=scripts/lint/no-tmp-literal-allow.tsv
-version=scripts/jira/src/release/version-writes.test.ts
+version=scripts/jira/src/release/version-write-lists.ts
 writers=scripts/jira/src/release/version-writes.ts
 telegram=scripts/telegram/test-message-classes.sh
 review=scripts/cr/test-pr-check-run.sh
@@ -95,7 +95,7 @@ has 'site/allowlist.txt'
 has 'guide/notes/README.md'
 if grep -Fq 'docs/guide/archive.md' <<< "$out"; then fail 'the allowlisted README already builds this slug'; fi
 echo 'ok - a new page sharing an existing sidebar slug needs no duplicate entry'
-has 'scripts/jira/src/release/version-writes.test.ts [protected'
+has 'scripts/jira/src/release/version-write-lists.ts [protected'
 has "'scripts/reader.ts',"
 has 'scripts/jira/src/release/version-writes.ts [protected'
 has "{ site: 'scripts/writer.ts', mechanism: 'hand', machine: false },"
@@ -126,7 +126,7 @@ report 1 --range HEAD~2 --tip HEAD~1
 echo 'ok - a different review list leaves the version results and an earlier matching tip usable'
 
 cp "$root/$review" "$review" || exit 1
-sed "s|^const READ_ONLY = \[|const READ_ONLY = ['scripts/reader.ts',|" "$root/$version" > "$version" || exit 1
+sed "s|^export const READ_ONLY = \[|export const READ_ONLY = ['scripts/reader.ts',|" "$root/$version" > "$version" || exit 1
 sed 's|scripts/jira/src/commands/edit\.ts|scripts/writer.ts|g' "$root/$writers" > "$writers" || exit 1
 sed 's|^VARIABLE_SITES = {|VARIABLE_SITES = {"scripts/record.sh": [],|' "$root/$telegram" > "$telegram" || exit 1
 git add "$version" "$writers" "$telegram" "$review" || exit 1

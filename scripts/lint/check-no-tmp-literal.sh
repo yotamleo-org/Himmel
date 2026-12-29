@@ -14,39 +14,48 @@ PATH_RE='(^|[^A-Za-z0-9_./})])(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)'
 usage() { echo "usage: check-no-tmp-literal.sh --range <base> [--tip <ref>]" >&2; exit 2; }
 die() { echo "check-no-tmp-literal: $1, cannot evaluate" >&2; exit 2; }
 
-base="" tip="HEAD"
+base="" tip="HEAD" list=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --range) [ $# -ge 2 ] && [ -z "$base" ] || usage; base="$2"; shift 2 ;;
         --tip)   [ $# -ge 2 ] || usage; tip="$2"; shift 2 ;;
+        --list-new-files) [ $# -ge 2 ] && [ -z "$list" ] || usage; list="$2"; shift 2 ;;
         *)       usage ;;
     esac
 done
-[ -n "$base" ] || usage
+[ -n "$base" ] || [ -n "$list" ] || usage
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || die "cannot find the script folder"
 allow="$here/no-tmp-literal-allow.tsv"
+[ -z "$list" ] || allow="$list/scripts/lint/no-tmp-literal-allow.tsv"
 [ -s "$allow" ] || die "the allow list $allow is missing or empty"
 [ -r "$allow" ] || die "the allow list $allow cannot be read"
 
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git work tree"
 cd "$top" || die "cannot enter $top"
-git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
-git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
-mb="$(git merge-base "$base" "$tip" 2>/dev/null)"
-case $? in
-    0) base="$mb" ;;
-    1)
-        base="$(git hash-object -t tree /dev/null)" || die "cannot compute the empty tree"
-        echo "check-no-tmp-literal: $tip shares no history with the base, scanned in full" >&2
-        ;;
-    *) die "git merge-base failed for $base and $tip" ;;
-esac
+filter=ACMRT
+if [ -z "$base" ]; then
+    revs=(--cached)
+else
+    git rev-parse -q --verify "$base^{commit}" >/dev/null || die "cannot read the base $base"
+    git rev-parse -q --verify "$tip^{commit}" >/dev/null || die "cannot read the tip $tip"
+    mb="$(git merge-base "$base" "$tip" 2>/dev/null)"
+    case $? in
+        0) base="$mb" ;;
+        1)
+            base="$(git hash-object -t tree /dev/null)" || die "cannot compute the empty tree"
+            echo "check-no-tmp-literal: $tip shares no history with the base, scanned in full" >&2
+            ;;
+        *) die "git merge-base failed for $base and $tip" ;;
+    esac
+    revs=("$base" "$tip")
+fi
+[ -z "$list" ] || filter=A
 
 W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
 trap 'rm -rf "$W"' EXIT
 
-git -c core.quotePath=false diff "$base" "$tip" --name-only --diff-filter=ACMRT -- scripts > "$W/names" || die "git diff failed"
+git -c core.quotePath=false diff "${revs[@]}" --no-renames --name-only --diff-filter="$filter" -- scripts > "$W/names" || die "git diff failed"
 grep -q '"' "$W/names"
 case $? in
     0) die "git quotes a changed path (a double quote, backslash or control character in its name)" ;;
@@ -54,9 +63,9 @@ case $? in
     *) die "grep failed on the changed paths" ;;
 esac
 
-git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts > "$W/diff" || die "git diff failed"
+git -c core.quotePath=false diff "${revs[@]}" --no-renames --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter="$filter" -- scripts > "$W/diff" || die "git diff failed"
 
-awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
+awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
     BEGIN {
         while ((r = getline row < allowfile) > 0) {
             if (row ~ /^[ \t]*(#|$)/) continue
@@ -81,7 +90,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
             if (path != "" && path !~ /\.md$/) {
                 t = substr($0, 2)
                 flat = t; gsub(/\/\/+/, "/", flat)
-                if (flat ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: literal tmp path: %s\n", path, ln, s; bad = 1 }
+                if (flat ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf (list == "" ? "%s:%d: literal tmp path: %s\n" : "%s\t%d\t%s\n"), path, ln, s; bad = 1 }
             }
             ln++
             next
@@ -108,7 +117,7 @@ case $rc in
 esac
 
 cat "$W/lines"
-[ "$rc" -eq 1 ] || exit 0
+[ "$rc" -eq 1 ] && [ -z "$list" ] || exit 0
 
 echo "check-no-tmp-literal: a literal /tmp, /var/tmp or /dev/shm path in a script or test is refused." >&2
 echo "  /tmp is RAM on the station (decision 1672). Take the scratch folder from TMPDIR or scripts/lib/himmel-tmp.sh." >&2
