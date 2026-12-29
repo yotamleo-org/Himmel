@@ -312,6 +312,7 @@ _ix_tlog=$(m_index hook-timeout-log) || exit 2
 _ix_calocks=$(m_index config-audit-locks) || exit 2
 _ix_htmp=$(m_index himmel-tmp) || exit 2
 _ix_stamps=$(m_index update-built-stamps) || exit 2
+_ix_reap=$(m_index tmp-reap-files) || exit 2
 
 CHANNEL_DIR="$(strip_trailing_slash "$(m_path "$_ix_channel")")"
 BRIDGE_ROOT="$(strip_trailing_slash "$(m_path "$_ix_bridge")")"
@@ -2981,7 +2982,13 @@ else
   _stamps="$(m_path "$_ix_stamps")"
   for _stamp in marketplace jira_cli config-ui; do remove_own_file "${_stamps%/*}/$_stamp-built-tree"; done
   remove_if_empty "$(m_path "$_ix_calocks")"
-  remove_if_empty "$(m_path "$_ix_htmp")"
+  _reap="$(m_path "$_ix_reap")"
+  _htmp="$(m_path "$_ix_htmp")"
+  remove_own_file "$_reap"
+  remove_own_file "${_reap%/*}/state/tmp-reap-last.json"
+  remove_own_file "$_htmp/locks/tmp-reap-cadence.lock"
+  remove_if_empty "$_htmp/locks"
+  remove_if_empty "$_htmp"
 
   if [ "$SKIP_SETTINGS" -ne 1 ]; then
     if _gitdir="$(git -C "$PWD" rev-parse --absolute-git-dir 2>/dev/null)"; then

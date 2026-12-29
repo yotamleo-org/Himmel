@@ -39,6 +39,10 @@ own_leftovers() {
   printf 'abc\n' > "$HOME/.himmel/state/marketplace-built-tree"
   printf 'abc\n' > "$HOME/.himmel/state/jira_cli-built-tree"
   printf 'abc\n' > "$HOME/.himmel/state/config-ui-built-tree"
+  mkdir -p "$HOME/himmel_tmp/locks"
+  : > "$HOME/.himmel/tmp-reap.log"
+  : > "$HOME/.himmel/state/tmp-reap-last.json"
+  : > "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
 }
 
 new_case
@@ -57,6 +61,8 @@ if install_and_uninstall own_leftovers; then
   gone "a: the update stamp of the jira tool is removed" "$HOME/.himmel/state/jira_cli-built-tree"
   gone "a: the update stamp of the config UI is removed" "$HOME/.himmel/state/config-ui-built-tree"
   gone "a: the empty scratch folder is removed" "$HOME/himmel_tmp"
+  gone "a: the reaper's log is removed" "$HOME/.himmel/tmp-reap.log"
+  gone "a: the reaper's last-run stamp is removed" "$HOME/.himmel/state/tmp-reap-last.json"
   if grep -q 'uv cache clean' "$X/un.out" && grep -q 'pre-commit clean' "$X/un.out" && grep -q 'uv tool uninstall' "$X/un.out"; then
     ok "a: the shared caches are named with the command that clears them"
   else bad "a: the shared caches are not named"; fi
@@ -69,6 +75,7 @@ foreign_files() {
   printf 'mine\n' > "$HOME/.local/state/himmel/mine.txt"
   printf 'mine\n' > "$HOME/himmel_tmp/mine.txt"
   printf 'mine\n' > "$HOME/.himmel/state/mine-built-tree"
+  printf 'mine\n' > "$HOME/himmel_tmp/locks/mine.lock"
 }
 new_case
 if install_and_uninstall foreign_files; then
@@ -78,6 +85,8 @@ if install_and_uninstall foreign_files; then
   there "b: the scratch folder keeps a foreign file" "$HOME/himmel_tmp/mine.txt"
   gone "b: an empty folder beside them still goes" "$X/home/proj/scripts/afk"
   there "b: a file of the user's named like a stamp stays" "$HOME/.himmel/state/mine-built-tree"
+  there "b: the lock folder keeps a foreign file" "$HOME/himmel_tmp/locks/mine.lock"
+  gone "b: the reaper's lock file beside it still goes" "$HOME/himmel_tmp/locks/tmp-reap-cadence.lock"
 fi
 
 linked_parent() {
