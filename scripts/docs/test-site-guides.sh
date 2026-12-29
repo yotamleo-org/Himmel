@@ -255,7 +255,7 @@ fi
 if [ -f "$ROOT/docs/guide/installer-journey.html" ]; then
   for want in "enum" "direct" "spaced"; do
     rm -f "$tmp/bin.js"
-    python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); q="  await ask(\x27? one more question\x27);" if sys.argv[2] == "direct" else "  await askPath (ask, \x27? one more question\x27, \x27x\x27);" if sys.argv[2] == "spaced" else "  await askEnum(ask, \x27? one more question [yes|no]\x27, [\x27yes\x27, \x27no\x27], \x27no\x27);" ; print(re.sub(r"(\n  const scope = await askNumberedEnum[^\n]*\n)", lambda m: m.group(1) + q + "\n", t, count=1), end="")' "$BIN" "$want" > "$tmp/bin.js"
+    python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); q="  await ask(\x27? one more question\x27);" if sys.argv[2] == "direct" else "  await askPath (ask, \x27? one more question\x27, \x27x\x27);" if sys.argv[2] == "spaced" else "  await askEnum(ask, \x27? one more question [yes|no]\x27, [\x27yes\x27, \x27no\x27], \x27no\x27);" ; print(re.sub(r"(\n  const scope = [^;]*;\n)", lambda m: m.group(1) + q + "\n", t, count=1), end="")' "$BIN" "$want" > "$tmp/bin.js"
     steps=$(wizard_steps "$tmp/bin.js" 2>/dev/null)
     if [ -z "$steps" ]; then
       bad "control: no wizard steps came out of the fixture ($want); the control proved nothing"

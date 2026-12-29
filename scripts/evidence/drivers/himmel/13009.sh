@@ -25,6 +25,7 @@ cat > "$w/bin/claude" <<STUB
 if [ "\$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; fi
 if [ "\$1 \$2" = "plugin list" ]; then
     jq -r '.enabledPlugins | keys[]' "$src/docs/setup/settings-template.json"
+    echo himmel-guard@himmel
 fi
 exit 0
 STUB
