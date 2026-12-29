@@ -92,7 +92,7 @@ else
     fail "arm records provenance so uninstall can strip the row" "$(ls -R "$HOME/.himmel" 2>&1 | head)"
 fi
 
-echo "== two hourly runs keep both logs, and only expired archives go =="
+echo "== hourly runs keep recent logs and prune only expired archives =="
 history="$TMP_REAP_CADENCE_LOG.d"
 mkdir -p "$history" || exit 1
 touch "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
@@ -111,11 +111,15 @@ assert_rc "a failed tick returns its status" 7 "$?"
 first=$(gzip -dc "$history"/run.????????.gz) && [ "$first" = first ] && pass "six-day-old log is readable" || fail "six-day-old log is readable"
 [ ! -e "$history/run.ABC12345.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
 [ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
-[ -n "$(find "$history" -name 'run.????????.gz' -mtime +4)" ] && pass "an archive keeps its run's time" || fail "an archive keeps its run's time"
+first_archive=$(find "$history" -name 'run.????????.gz' -mtime +4)
+[ -n "$first_archive" ] && pass "an archive keeps its run's time" || fail "an archive keeps its run's time"
+TICK=third RESULT=0 sh -c "$tick"
+assert_rc "third tick succeeds" 0 "$?"
+[ -f "$first_archive" ] && pass "pruning keeps the six-day-old archive" || fail "pruning keeps the six-day-old archive"
 rm -rf "$history" && : > "$history" || exit 1
-TICK=third RESULT=0 sh -c "$tick" 2>/dev/null
+TICK=fourth RESULT=0 sh -c "$tick" 2>/dev/null
 assert_rc "a run whose log cannot be rotated still happens" 0 "$?"
-[ "$(cat "$TMP_REAP_CADENCE_LOG")" = "$(printf 'second\nthird')" ] && pass "an unrotated log is kept" || fail "an unrotated log is kept" "$(cat "$TMP_REAP_CADENCE_LOG")"
+[ "$(cat "$TMP_REAP_CADENCE_LOG")" = "$(printf 'third\nfourth')" ] && pass "an unrotated log is kept" || fail "an unrotated log is kept" "$(cat "$TMP_REAP_CADENCE_LOG")"
 rm -f "$history"
 
 echo "== a second arm is a no-op, a moved path is replaced =="
