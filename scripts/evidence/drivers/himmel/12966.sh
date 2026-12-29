@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the worker nice recipe renders agy and copilot at nice 10 and neutralizes the CachyOS shell rules without forcing nice 0.
-# mutate: scripts/station-ops/cgroup-units.sh:127
+# mutate: scripts/station-ops/cgroup-units.sh::{ "name": "agy", "type": "Himmel-worker", "nice": 10 }
 # not-shown: a live ananicy-cpp daemon renicing a real agy process, which the sandbox does not run
 set -u
 
