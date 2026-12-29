@@ -261,7 +261,8 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUs
     const optIn = OPT_IN_ITEM_FLAGS[item.id];
     const searchOff = optIn === '--with-qmd' && answers.qmd === false && answers.profile === 'starter';
     if (optIn && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
-        && (searchOff || (scope === 'project' && target.profile === 'core'))
+        && (searchOff || (scope === 'project' && target.profile === 'core'
+          && (answers.profile === 'starter' || ['jira-cli-dist-build', 'qmd-binary', 'qmd-daemon'].includes(item.id))))
         && !(namedByUser || []).includes(item.id)
         && !(optIn === '--with-qmd' && !searchOff && fs.existsSync(path.join(ctx.env.HOME || os.homedir(), '.himmel', 'qmd-fork')))
         && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env, scope }).includes(optIn)) {
