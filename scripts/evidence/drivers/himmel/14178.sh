@@ -22,7 +22,9 @@ printf 'test-subscription-auth\n' >"$HOME/.claude/.credentials.json"
 printf '{}\n' >"$HOME/.claude/settings.json"
 printf '%s\n' '# Graph Report' '' '## Summary' '- 4 nodes, 3 edges, 1 communities (1 shown)' '' \
     '## God Nodes (most connected)' '1. Core - 3 edges' >"$work/report.md"
-export REPORT="$work/report.md"
+export EV_REPORT="$work/report.md"
+printf '#!/bin/sh\necho "{}"\n' >"$work/bin/claude"
+chmod +x "$work/bin/claude"
 
 cat >"$work/bin/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -41,7 +43,7 @@ for rel in ("tracked.md", "two.md"):
         nodes.append({"id": "read-" + rel, "label": "read " + rel, "source_file": rel})
 json.dump({"nodes": nodes, "links": []}, open(os.path.join(root, "graphify-out", "graph.json"), "w"))
 PY
-cp "$REPORT" "$target/graphify-out/GRAPH_REPORT.md"
+cp "$EV_REPORT" "$target/graphify-out/GRAPH_REPORT.md"
 STUB
 chmod +x "$work/bin/graphify"
 
