@@ -6,7 +6,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 SELF="$HERE/boat-pool.sh"
 # shellcheck source=lib/boat-gates.sh
@@ -966,7 +966,7 @@ setup() {
 worktree_root() {
     local top
     [ -n "$WT" ] && [ -d "$WT" ] || die 2 "--worktree must name a directory"
-    WT="$(cd "$WT" && pwd -P)" || die 2 "cannot enter the worktree"
+    WT="$(CDPATH='' cd -- "$WT" && pwd -P)" || die 2 "cannot enter the worktree"
     top="$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" && [ "$(cd "$top" && pwd -P)" = "$WT" ] || die 2 "--worktree must be the root of a git worktree"
 }
 stage_payload() {

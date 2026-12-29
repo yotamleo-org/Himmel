@@ -1098,6 +1098,19 @@ payloads() {
     run --from payload -- true
     check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
 
+    new_case "relative-worktree-$1"
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --worktree wt -- cat a.txt; exit "$rc")
+    rc=$?
+    check "a relative worktree with CDPATH set runs" rc_is 0
+    check "the relative worktree supplies the file" printed alpha
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --worktree wt/scripts -- true; exit "$rc")
+    rc=$?
+    check "a relative subfolder is still refused" rc_is 2
+    check "the refusal names the worktree root" said "must be the root of a git worktree"
+    (cd "$REPO_ROOT" && EXTRA_ENV="CDPATH=." POOL_SH=scripts/vm/boat/boat-pool.sh pool status --json; exit "$rc")
+    rc=$?
+    check "the pool finds its libraries when started by relative path with CDPATH" rc_is 0
+
     payload_case "payload-moved-$1"
     (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
     rc=$?
