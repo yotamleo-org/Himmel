@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to the sign-off program selects both sign-off test parts, which the main tree job runs, each new part asking for its own rows
+# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to the sign-off program selects both sign-off test parts, which the quick main tree job leaves out like the main file, each new part asking for its own rows
 # verify: feature
 # mutate: scripts/handover/chief-kit/test-go-b.sh::export GO_PART=b
 # not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, the test parts themselves, and macOS
@@ -55,7 +55,7 @@ for part in test-go.sh test-go-b.sh; do
     suite="$d/$part"
     [ -f "$suite" ] || fail "$part is not there"
     grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
-    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the main tree job does not run $part"
+    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the quick main tree job does not leave out $part"
     echo "ok: $part"
 done
 
