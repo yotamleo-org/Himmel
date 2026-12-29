@@ -273,27 +273,45 @@ else
 fi
 fi
 
+over_a_half_record() {
+    local pid rc=0 limit=$(( 600 + $$ % 1000 )) tries=0
+    git -C "$REPO" worktree add -q --detach "$TMPBASE/half" || return 1
+    exec 8>"$REPO/.git/himmel-worktree-create.lock"
+    flock 8
+    : >"$REPO/.git/worktrees/half/commondir"
+    HIMMEL_WORKTREE_LOCK_TIMEOUT=$limit "$@" 8>&- & pid=$!
+    while kill -0 "$pid" 2>/dev/null && ! pgrep -f -- "-w $limit 9" >/dev/null && [ "$tries" -lt 600 ]; do
+        sleep 0.1
+        tries=$(( tries + 1 ))
+    done
+    printf '../..\n' >"$REPO/.git/worktrees/half/commondir"
+    exec 8>&-
+    wait "$pid" || rc=$?
+    git -C "$REPO" worktree remove --force "$TMPBASE/half"
+    return "$rc"
+}
+resume_it() { ( cd "$REPO" && REUSE_MERGED_BRANCH_OK=1 bash "$NEW_WT" "$1" --resume --no-install ) >"$TMPBASE/out" 2>"$TMPBASE/err"; }
+
 NAME="a creator takes the lock before it reads the records: a half-written one does not refuse it"
+NAME_RESUME="--resume of a tree that is there lists under the lock: a half-written record does not refuse it"
 if ! command -v flock >/dev/null 2>&1; then
     printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME"
+    printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME_RESUME"
 else
 cfgset 100
 frg_check "$TMPBASE" "$REPO" || exit 1
-git -C "$REPO" worktree add -q --detach "$TMPBASE/half"
-exec 8>"$REPO/.git/himmel-worktree-create.lock"
-flock 8
-: >"$REPO/.git/worktrees/half/commondir"
-mk fix/nwc-half 8>&- & PH=$!
-sleep 3
-printf '../..\n' >"$REPO/.git/worktrees/half/commondir"
-exec 8>&-
-rc=0; wait "$PH" || rc=$?
+rc=0; over_a_half_record mk fix/nwc-half || rc=$?
 if [ "$rc" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-half" ]; then
     _pass "$NAME"
 else
     _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
 fi
-git -C "$REPO" worktree remove --force "$TMPBASE/half"
+rc=0; over_a_half_record resume_it fix/nwc-half || rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^RESUMED ' "$TMPBASE/out"; then
+    _pass "$NAME_RESUME"
+else
+    _fail "$NAME_RESUME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+fi
 fi
 
 NAME="11433i --room prints the room and the ceiling, exits 0 and creates nothing"
