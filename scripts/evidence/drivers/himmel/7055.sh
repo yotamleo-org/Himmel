@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the weekly CI escape report credits a catch only when the next push passes the exact failed matrix variant, never when that variant was skipped.
 # verify: fix
-# mutate: scripts/ci/escape-report.sh:202
+# mutate: scripts/ci/escape-report.sh::and ($f.failed_jobs | all(. as $x | ($n.passed_jobs | index($x)) != null and ($n.failed_jobs | index($x)) == null));
 # not-shown: a live gh and Jira read, only recorded-shape job lists are served (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 

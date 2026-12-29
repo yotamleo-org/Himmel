@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: the optional-tools lint refuses a copy id with two owners and a retired copy id that returns, and accepts the committed registry; a symlinked scan root is refused and a locked pointer switch keeps the occupant.
-# mutate: scripts/install/optional-tools-lint.mjs:77
+# mutate: scripts/install/optional-tools-lint.mjs::if (retired.has(id)) errors.push(`retired-resurrected: ${id} is in retiredCopies and may never return`);
 set -u
 # not-shown: a live installer run, the station cache, a live control or telemetry database, and the installer's use of fs.rename (https://nodejs.org/api/fs.html#fspromisesrenameoldpath-newpath) during a real activation
 

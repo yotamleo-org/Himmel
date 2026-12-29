@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ship-loop-measure.py splits NO-GOs into pushed and unpushed heads and reports the per-rung waste figures M43, M44 and M47
 # verify: feature
-# mutate: scripts/ci/ship-loop-measure.py:877
+# mutate: scripts/ci/ship-loop-measure.py::unpushed_n += b
 # not-shown: the live GitHub read, stubbed by fixtures (https://cli.github.com/manual/gh_api)
 set -u
 
