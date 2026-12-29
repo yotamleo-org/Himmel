@@ -74,6 +74,16 @@ persisted `--project-dir` brainstorm session) counts alongside the
 `git status` listing above and stops cleanup until your human partner
 decides (see Step 6).
 
+Removing a worktree also deletes every ignored file without refusing. List
+them all:
+
+```bash
+git status --porcelain --ignored -uall
+```
+
+Show your human partner every `!!` line. Each one counts alongside the listing
+above and stops cleanup; without an answer, keep the worktree.
+
 This determines which menu to show and how cleanup works:
 
 | State | Menu | Cleanup |
