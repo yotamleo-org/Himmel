@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { profileFilePath } from './env-file.js';
 
 export function handoverRoot(
   env: Record<string, string | undefined> = process.env,
@@ -22,8 +23,10 @@ export function behaviourKey(
   dotenvPath?: string,
 ): string | undefined {
   if (env[key]) return env[key];
-  const confDir = join(env.HOME || homedir(), '.himmel');
-  for (const file of [join(confDir, 'himmel.conf.local'), join(confDir, 'himmel.conf')]) {
+  const confDir = env.HIMMEL_CONFIG_DIR || join(env.HOME || homedir(), '.himmel');
+  const profile = profileFilePath(confDir, env.HIMMEL_PROFILE);
+  const files = [join(confDir, 'himmel.conf.local'), ...(profile ? [profile] : []), join(confDir, 'himmel.conf')];
+  for (const file of files) {
     const value = readDotenvKey(file, key);
     if (value) return value;
   }
