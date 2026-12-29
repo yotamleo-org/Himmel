@@ -115,4 +115,28 @@ describe('workflow backlog', () => {
     await expect(placeBacklog('K-1', 'repair')).rejects.toThrow(/Backlog/);
     expect(req.mock.calls.every(([method]) => method === 'GET')).toBe(true);
   });
+
+  const kanban = { transitions: [
+    { id: '1', name: 'Backlog', to: { name: 'Backlog', statusCategory: { key: 'new' } } },
+    { id: '2', name: 'Doing', to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } },
+    { id: '3', name: 'Select', to: { name: 'Selected for Development', statusCategory: { key: 'new' } } },
+  ] };
+
+  it('leaves Backlog for another not-started status on a workflow without To Do', async () => {
+    req.mockResolvedValueOnce(issue('Backlog', ['v1'])).mockResolvedValueOnce(kanban).mockResolvedValueOnce(kanban)
+      .mockResolvedValueOnce(kanban).mockResolvedValueOnce({}).mockResolvedValueOnce(issue('Selected for Development')).mockResolvedValueOnce({});
+    expect(await placeBacklog('K-1', 'To Do')).toContain('Backlog → Selected for Development');
+    expect(req.mock.calls.filter(([method]) => method === 'POST').map(c => c[2])).toEqual([{ transition: { id: '3' } }]);
+  });
+
+  it('previews that status too', async () => {
+    req.mockResolvedValueOnce(issue('Backlog', ['v1'])).mockResolvedValueOnce(kanban);
+    expect(await placeBacklog('K-1', 'To Do', false)).toContain('Backlog → Selected for Development');
+  });
+
+  it('still refuses when the only other statuses have started', async () => {
+    req.mockResolvedValueOnce(issue('Backlog', ['v1'])).mockResolvedValue({ transitions: kanban.transitions.slice(0, 2) });
+    await expect(placeBacklog('K-1', 'To Do')).rejects.toThrow('Transition "To Do" not found');
+    expect(req.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+  });
 });

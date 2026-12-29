@@ -10,6 +10,11 @@ export async function stripBacklog(key: string, labels: string[], req = request)
 
 type Placement = 'filing' | 'Backlog' | 'To Do' | 'repair';
 
+function unstartedStatus(transitions: import('./types.js').JiraTransition[]): string | undefined {
+  const all = transitions as { to?: { name?: string; statusCategory?: { key?: string } } }[];
+  return all.find(t => t.to?.statusCategory?.key === 'new' && t.to.name?.toLowerCase() !== 'backlog')?.to?.name;
+}
+
 export async function placeBacklog(key: string, placement: Placement, apply = true): Promise<string> {
   const read = () => request<{ fields: { status: { name: string; statusCategory?: { key: string } }; labels: string[]; fixVersions: unknown[] } }>(
     'GET', `/issue/${key}?fields=status,labels,fixVersions`,
@@ -24,12 +29,14 @@ export async function placeBacklog(key: string, placement: Placement, apply = tr
   const category = fields.status.statusCategory?.key;
   if (placement === 'filing' && category && category !== 'new') throw new Error(`${key} already started in ${status}`);
   const needsBacklog = placement === 'filing' ? status.toLowerCase() !== 'backlog' : status.toLowerCase() === 'to do';
-  const target = backlog && needsBacklog ? 'Backlog'
+  let target = backlog && needsBacklog ? 'Backlog'
     : !backlog && status.toLowerCase() === 'backlog' ? 'To Do' : undefined;
   if (!apply && target) {
     const { findTransition, TransitionNotFound } = await import('./commands/transition.js');
     const { transitions } = await request<{ transitions: import('./types.js').JiraTransition[] }>('GET', `/issue/${key}/transitions`);
-    if (!findTransition(transitions, target, true)) {
+    const other = target === 'To Do' && !findTransition(transitions, target, true) ? unstartedStatus(transitions) : undefined;
+    if (other) target = other;
+    else if (!findTransition(transitions, target, true)) {
       const error = new TransitionNotFound(target, transitions.map(t => t.name));
       if (placement === 'repair') return `BLOCKED ${key} ${error.message}`;
       throw error;
@@ -48,10 +55,19 @@ export async function placeBacklog(key: string, placement: Placement, apply = tr
         }
       };
       const reconcile = placement === 'repair' && target === 'Backlog';
-      await transitionIssue(key, target, {
+      const move = (to: string) => transitionIssue(key, to, {
         version: false, destinationOnly: true, backlogLabel: reconcile ? 'retain' : 'require-removal',
         beforePost: placement === 'repair' || placement === 'filing' ? guard(fields) : undefined,
       });
+      try {
+        await move(target);
+      } catch (e) {
+        if (target !== 'To Do' || !(e instanceof (await import('./commands/transition.js')).TransitionNotFound)) throw e;
+        const { transitions } = await request<{ transitions: import('./types.js').JiraTransition[] }>('GET', `/issue/${key}/transitions`);
+        const other = unstartedStatus(transitions);
+        if (!other) throw e;
+        await move(target = other);
+      }
       if (reconcile) {
         const current = (await read()).fields;
         if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {

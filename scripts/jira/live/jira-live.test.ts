@@ -87,7 +87,7 @@ describe.skipIf(!ENABLED)('jira CLI live (opt-in, JIRA_LIVE_TEST=1)', () => {
   });
 
   it('edit --desc is stored (visible in get output)', () => {
-    jira('edit', key, '--desc', `description marker ${stamp}`);
+    jira('edit', key, '--desc', `${LIVE_BODY}\ndescription marker ${stamp}\n`);
     expect(jira('get', key)).toContain(`description marker ${stamp}`);
   });
 
