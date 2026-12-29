@@ -49,11 +49,18 @@ mkdir "$w/tree" || fail "no folder for the copy"
 git -c init.defaultBranch=main init -q "$w/tree" || fail "no stand-in repository"
 python3 scripts/ci/check-double-start.py "$w/tree" || fail "a list of test starts is not true of this tree"
 
+rows="$(grep -hv '^#' scripts/ci/run-by-js-job.txt scripts/ci/double-start-allow.txt)" || fail "a list of test starts cannot be read"
+named_rows=0
+for suite in "${starters[@]}"; do
+    ! grep -qF "$suite" <<<"$rows" || named_rows=$((named_rows + 1))
+done
+
+echo "removed test starters still named in the two lists of test starts: $named_rows of 11"
 echo "removed files still in the tree: $there of 20"
 echo "removed test starters still named in the suite list: $listed of 11"
 echo "a state test that stays, test-state-core.sh, is named $kept time(s)"
 [ "$kept" -eq 1 ] || fail "the suite list lost a test that stays"
-[ "$there" -eq 0 ] && [ "$listed" -eq 0 ] || fail "removed files are still there or still listed"
+[ "$there" -eq 0 ] && [ "$listed" -eq 0 ] && [ "$named_rows" -eq 0 ] || fail "removed files are still there or still listed"
 
 version="$(sed -n 's/^ *"version": *"\([0-9.]*\)".*/\1/p' marketplace/plugins/pstack/.claude-plugin/plugin.json)"
 [ -n "$version" ] || fail "pstack names no version"
