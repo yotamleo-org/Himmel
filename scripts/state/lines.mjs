@@ -125,7 +125,9 @@ export function main(argv) {
     console.log(orderText(orderAt(rows('log'), time)));
     return;
   } else usage();
-  console.log(orderText(current()));
+  try { console.log(orderText(current())); } catch (e) {
+    console.error(`${e.message}\nThe change is saved, but the order could not be read. Do not run it again; look first with: node scripts/state/lines.mjs log`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
