@@ -760,10 +760,9 @@ own hooks keep their entries.
 
 - **Time limits.** Each member has its own full window and shares no budget. `N` is
   at least the sum of the windows plus the larger of 30 s and `N`/12 + 10 s. That
-  margin pays for the runner's own work, and the wirer checks it. A member that
-  outlives its window is stopped and skipped, as Claude Code did with its own
-  entry. `guard-readiness-tools.sh` refuses the call instead while
-  `HIMMEL_READINESS=1`. When the entry can no longer give a member its full window,
+  margin pays for the runner's own work, and the wirer checks it. All 17
+  members are must-run guards: one that outlives its window is stopped and the call
+  is refused. The text names the guard and says to try the same command again. When the entry can no longer give a member its full window,
   20 s before the entry timeout, the call is refused, whichever guard it is.
 - **Hung members wait for each other.** Entries of their own hung side by side, for
   60 s at most. In the chain all 17 members can take 340 s. When GitHub does not
@@ -780,13 +779,17 @@ own hooks keep their entries.
 - **A pass keeps its text.** What a passing guard writes to stderr is passed on.
 - **A guard that ends by a signal refuses at once,** whatever holds its output. Only
   the runner's own stop at the end of a window is not such a signal.
+- **Every end that is no decision refuses, by name.** An exit code other than 0 or 2,
+  and a text on stdout with exit 0 that is no JSON answer, refuse like a missed window.
+  A new guard of this chain goes on `MUST_RUN_CHAIN_MEMBERS`; a row in
+  `bash-guard-chain.test.mjs` fails when it is missing.
 - **What the runner cannot judge, it refuses:** a call that did not arrive whole, a
   guard that cannot be started or whose output cannot be read, one that writes more
   than 16 MiB, an answer a chain cannot pass on (`updatedInput`, `defer`, a decision
   beside a key given twice, an `allow` with another event name, a byte order mark, a
   broken text or a field the plain form does not have), a failed
   look at whether the project is a himmel one, an error or a SIGTERM in the runner
-  itself, and any end but a silent exit 0 of a guard that must run.
+  itself, and any output at all of `guard-readiness-tools.sh` on exit 0.
 - **An end without a verdict refuses.** For `--chain … --each` `run-node.sh` waits for
   node instead of becoming it, and sets `RUN_NODE_VERDICT=1`. The runner then ends a
   finished pass with 90 and a finished refusal with 92, and `run-node.sh` makes 0 and

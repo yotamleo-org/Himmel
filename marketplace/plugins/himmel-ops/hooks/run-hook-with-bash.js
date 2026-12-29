@@ -381,6 +381,22 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'guard-decision-number.sh',
   'block-agy-salus-egress.sh',
   'block-unexpanded-file-path.sh',
+  'block-docker-privesc.sh',
+  'block-infra-destroy.sh',
+  'block-merged-pr-commit.sh',
+  'block-unresolved-cr-merge.sh',
+  'block-worker-write-fence.sh',
+  'block-graphify-egress.sh',
+  'block-rogue-codex-exec.sh',
+  'block-lesson-enforcement-writes.sh',
+  'guard-chief-foreground.sh',
+  'guard-chief-kill.sh',
+  'block-agent-native-egress.sh',
+  'guard-judge-writes.sh',
+  'guard-rm-writes.sh',
+  'block-busy-loop.sh',
+  'block-vault-sweep.sh',
+  'peer-taint-gate.sh',
   READINESS_GUARD,
 ]);
 
@@ -1559,7 +1575,7 @@ function refuseEach(member, { output = null, stderr = '', why = '' }) {
   const name = path.basename(member);
   const deny = isDeny(output);
   const reason = deny ? denyReason(output) : '';
-  const texts = [reason, stderr.trim() === reason.trim() ? '' : stderr, why && `run-hook-with-bash: DENY ${name} (${why}) — failing closed.`]
+  const texts = [reason, stderr.trim() === reason.trim() ? '' : stderr, why && `run-hook-with-bash: DENY ${name} (${why}) — failing closed. Try the same command again; if ${name} refuses it again, report that name.`]
     .filter(says);
   if (texts.length === 0) texts.push(`run-hook-with-bash: DENY ${name} — it refused without a text.`);
   if (deny) {
@@ -1614,7 +1630,8 @@ function judgeEach(result, member, { mustRun, bound, bash }, st) {
   if (error && error.code === 'EREAD') return refuse(`its output could not be read: ${error.message}`);
   if (error && !late && !isRecoverableEpipe(result)) return refuse(`failed to start ${bash}: ${error.message}`);
   if (signal) return refuseEach(member, { output, stderr, why: mustRun || !stderr.trim() ? `signal ${signal}` : '' });
-  if (mustRun && status !== 2 && (late || status !== 0 || stdout)) {
+  const spoke = Boolean(stdout) && (name === READINESS_GUARD || !output);
+  if (mustRun && status !== 2 && (late || status !== 0 || spoke)) {
     return refuseEach(member, { output, stderr, why: late ? `no answer within ${bound} ms` : `exit ${status}${stdout ? ' with output' : ''}` });
   }
   if (status === 2 && !stdout.trim().startsWith('{') && says(stderr)) {
@@ -1676,7 +1693,7 @@ async function runEachMember(spec, ctx, st) {
   if (exit !== undefined) return exit || undefined;
   const gated = gateMemberIntegrity(script, ctx, st);
   if (gated !== undefined) return gated === NEXT_MEMBER || gated === REPAIR_SKIP ? undefined : gated;
-  const mustRun = MUST_RUN_CHAIN_MEMBERS.has(path.basename(script)) && (!spec.failClosedWhen || failClosedIsActive(spec.failClosedWhen));
+  const mustRun = MUST_RUN_CHAIN_MEMBERS.has(path.basename(script));
   const bound = spec.windowMs;
   const left = Math.max(0, Math.floor(ctx.entryDeadline - performance.now()));
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });

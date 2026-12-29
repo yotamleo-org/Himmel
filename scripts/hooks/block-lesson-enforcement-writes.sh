@@ -62,4 +62,9 @@ if [ ! -f "$FENCE" ]; then
 fi
 
 printf '%s' "$input" | bash "$FENCE"
-exit $?
+rc=$?
+case "$rc" in
+    0|2) exit "$rc" ;;
+esac
+echo "block-lesson-enforcement-writes: the fence script ended with rc=$rc instead of deciding while HIMMEL_LESSON_LOOP=1 is active; refusing (fail-closed). Try the same command again." >&2
+exit 2

@@ -544,6 +544,22 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-chokepoint-env-prefix.sh',
       'block-destructive-commands.sh',
       'block-edit-live-settings.sh',
+      'block-docker-privesc.sh',
+      'block-infra-destroy.sh',
+      'block-merged-pr-commit.sh',
+      'block-unresolved-cr-merge.sh',
+      'block-worker-write-fence.sh',
+      'block-graphify-egress.sh',
+      'block-rogue-codex-exec.sh',
+      'block-lesson-enforcement-writes.sh',
+      'guard-chief-foreground.sh',
+      'guard-chief-kill.sh',
+      'block-agent-native-egress.sh',
+      'guard-judge-writes.sh',
+      'guard-rm-writes.sh',
+      'block-busy-loop.sh',
+      'block-vault-sweep.sh',
+      'peer-taint-gate.sh',
       'block-edit-on-main.sh',
       'block-git-stash.sh',
       'block-himmel-config-writes.sh',
@@ -3097,12 +3113,6 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
   ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
-
-for (const name of [
-  'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
-  'block-graphify-egress.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
-  'block-agent-native-egress.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh', 'peer-taint-gate.sh',
-]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');
 
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
   assert.equal(MUST_RUN_CHAIN_MEMBERS.has('check-write-hold.sh'), false);
