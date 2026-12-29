@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: poc.sh station run creates one token-owned nested worker, runs first-up, spike and poc in order and tears down only that run's resources on every exit; the spike phase delivers the checkout as git bundles and passes only on the delivered revision; verify-log and verify-evidence accept only a complete proof; the guest collect script and the host import run against local repos and refuse host-executed paths and host edits; poc.sh spike passes only for a checksum-verified VMM whose guest answers on vsock in time. gcloud is a stateful fake behind the real gcp-worker.sh; sudo, curl, the VMM, socat and the image tools are fakes, so no VM boots; Linux only.
+# Promise: poc.sh station run creates one token-owned nested worker, runs first-up, spike and poc in order and tears down only that run's resources on every exit; the spike phase delivers the checkout as git bundles and passes only on the delivered revision; verify-log and verify-evidence accept only a complete proof; the guest collect script and the host import run against local repos and refuse host-executed paths and host edits; poc.sh spike passes only for a checksum-verified VMM whose guest answers on vsock in time. gcloud is a stateful fake behind the real gcp-worker.sh; sudo, curl, the VMM, socat and the image tools are fakes, so no VM boots.
 # Usage: bash scripts/vm/microvm/test-poc-station.sh   (exit 0 all passed, 1 at least one failed)
 # shellcheck disable=SC2015,SC2016,SC2030,SC2031,SC2329  # `grep && ok || bad` is the pass/fail line; ok never fails
 set -uo pipefail
@@ -60,7 +60,8 @@ g() { git -C "$repo" -c user.name=t -c user.email=t@example.invalid -c commit.gp
 { g init -q && g add -A && g commit -qm pin; } || exit 1
 pin="$(g rev-parse HEAD)"
 sha="$(sha256sum "$T/vmm" | cut -d' ' -f1)"
-sed -i "s/^HIMMEL_PIN=.*/HIMMEL_PIN=$pin/; s/^CH_SHA256=.*/CH_SHA256=$sha/" "$repo/scripts/vm/microvm/image/pins.env" # gnu-ok: Linux-only suite
+pins="$repo/scripts/vm/microvm/image/pins.env"
+sed -i.bak "s/^HIMMEL_PIN=.*/HIMMEL_PIN=$pin/; s/^CH_SHA256=.*/CH_SHA256=$sha/" "$pins" && rm "$pins.bak" || exit 1
 g commit -qam fixture-pins || exit 1
 rev="$(g rev-parse HEAD)"
 SUT="$repo/scripts/vm/microvm/poc.sh"
@@ -279,6 +280,10 @@ spike() {
 }
 dead() { [ -s "$S/vmm.pid" ] && ! kill -0 "$(cat "$S/vmm.pid")" 2> /dev/null; }
 
+if [[ $OSTYPE == darwin* ]]; then
+    fake date '[ "$1" = +%s%3N ] || exec /bin/date "$@"
+exec python3 -c "import time; print(time.time_ns() // 1000000)"'
+fi
 spike
 [ "$rc" = 0 ] && [ "$(grep -E '^(HOST-REV|KVM|SPIKE)' <<< "$out" | sed -E 's/^SPIKE-BOOT [0-9]+$/SPIKE-BOOT n/')" = "HOST-REV $rev
 KVM ok
@@ -420,7 +425,7 @@ turns() {
     collect j "$wt" "b$1" "$old" "$prev" || { echo "turn 1 rc=$?"; return 1; }
     [ "$IMPORT_TIP" = "$old" ] && [ "$(tail -n 1 "$wt/README.md")" = X ] && git -C "$wt" diff --cached --quiet || return 1
     prev=$IMPORT_SNAP
-    sed -i 's/^X$/Y/' "$guest/README.md" # gnu-ok: Linux-only suite
+    sed -i.bak 's/^X$/Y/' "$guest/README.md" && rm "$guest/README.md.bak" || return 1
     collect j "$wt" "b$1" "$old" "$prev" || return 1
     [ "$(tail -n 1 "$wt/README.md")" = Y ] || return 1
     prev=$IMPORT_SNAP
