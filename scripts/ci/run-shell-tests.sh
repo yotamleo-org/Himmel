@@ -1508,7 +1508,8 @@ only_list_file=""
 changed_since="${SUITE_CHANGED_SINCE:-}"
 impacted_from_base="${SUITE_IMPACTED_FROM_BASE:-}"
 manifest_path="${SUITE_MANIFEST:-}"
-unset SUITE_IMPACTED_FROM_BASE SUITE_MANIFEST
+selection_file="${SUITE_SELECTION_FILE:-}"
+unset SUITE_IMPACTED_FROM_BASE SUITE_MANIFEST SUITE_SELECTION_FILE
 report_pr="${SUITE_REPORT_PR:-}"
 
 while [ "$#" -gt 0 ]; do
@@ -1771,7 +1772,11 @@ _sel_list=""
 mf_rel=""
 _mf_seen=""
 if [ -z "$impacted_range" ] && { [ -n "$impacted_from_base" ] || [ -n "$manifest_path" ]; }; then
-  if ! manifest_hdr=$(bash "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$impacted_from_base" HEAD); then
+  if [ -n "$selection_file" ] && [ -r "$selection_file" ] \
+     && head -n 1 "$selection_file" | grep -qxE 'mode (full|impacted)' \
+     && grep -qx "head $(git rev-parse --verify --quiet 'HEAD^{commit}')" "$selection_file"; then
+    manifest_hdr=$(cat "$selection_file")
+  elif ! manifest_hdr=$(bash "$REPO_ROOT/scripts/ci/impacted-selection.sh" "$impacted_from_base" HEAD); then
     echo "NOTE: impacted-selection.sh could not decide — running the FULL sweep" >&2
     manifest_hdr="mode full
 reason selection-error"

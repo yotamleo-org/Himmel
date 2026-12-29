@@ -172,9 +172,25 @@ jobs:
         run: |
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
+          if [ -n "${SUITE_IMPACTED_FROM_BASE:-}" ]; then
+            mkdir -p suite-selection
+            if bash scripts/ci/impacted-selection.sh "$SUITE_IMPACTED_FROM_BASE" HEAD > suite-selection/selection.txt; then
+              export SUITE_SELECTION_FILE=suite-selection/selection.txt
+            else
+              rm -f suite-selection/selection.txt
+            fi
+          fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
+      - name: Upload the suite selection
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-selection
+          path: suite-selection/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
 
   # The short checks run as step groups of this ONE job, so they
   # take one runner and one setup instead of eight (19 of 42 PR jobs finished
@@ -2393,6 +2409,13 @@ jobs:
       # fails when the token reaches the output or the file is read (the PR 2883
       # shape). The shard has the tools, so a suite failure is a shard failure
       # (the runner's exit is not downgraded). The bound sits under the job cap of 60.
+      - name: Download the suite selection
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: suite-selection
+          path: suite-selection/
       - run: bash scripts/ci/home-canary.sh --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }} .
         env:
           HOME_CANARY_REQUIRE_ATIME: "1"
@@ -2410,6 +2433,7 @@ jobs:
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           SUITE_IMPACTED_FROM_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || '' }}
           SUITE_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt
+          SUITE_SELECTION_FILE: suite-selection/selection.txt
       - name: Summarize cap alerts
         if: always()
         env:

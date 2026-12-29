@@ -189,4 +189,31 @@ vout=$(bash "$VERIFY" --dir "$SB/shard-manifest" --shards 1 --selection "$SB/sel
 if [ "$vrc" -eq 0 ]; then pass "RM7: the aggregator verifies the docs-only shard"; else fail "RM7: verify rc=$vrc: $vout"; fi
 rm -rf "$SB/shard-manifest"
 
+g update-ref refs/remotes/origin/main "$BASE"
+planned_run() {
+  out=$(SUITE_IMPACTED_FROM_BASE="$BASE" SUITE_MANIFEST="$SB/m/manifest-shard1.txt" \
+        SUITE_SELECTION_FILE="$SB/m/planned.txt" \
+        bash "$RUN" --scan-repo-of-script --shard 1/1 . 2>&1); rc=$?
+}
+plan_for() {
+  mkdir -p "$SB/m"
+  (cd "$SB" && bash scripts/ci/impacted-selection.sh "$BASE" HEAD) \
+    | sed 's#^suite scripts/test-foo.sh$#suite scripts/test-bar.sh#' > "$SB/m/planned.txt"
+  [ -z "$1" ] || sed -i.bak "s/^head .*/head $1/" "$SB/m/planned.txt"
+}
+pr planned scripts/tools/foo.sh; fresh
+plan_for ""
+planned_run
+if [ "$rc" -eq 0 ] && [ "$(cut -d' ' -f1 "$RM_LOG")" = bar ]; then
+  pass "RM9: the shard runs the planned selection, not a second one"
+else fail "RM9: rc=$rc ran: $(cat "$RM_LOG") out: $out"; fi
+aggregate 1
+if [ "$vrc" -eq 1 ]; then pass "RM9: the aggregator's own selection refuses a plan that differs"
+else fail "RM9: verify rc=$vrc: $vout"; fi
+fresh; plan_for "$BASE"
+planned_run
+if [ "$rc" -eq 0 ] && [ "$(cut -d' ' -f1 "$RM_LOG")" = foo ]; then
+  pass "RM10: a selection made for another head is chosen again"
+else fail "RM10: rc=$rc ran: $(cat "$RM_LOG") out: $out"; fi
+
 rst_tally

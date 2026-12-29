@@ -338,6 +338,21 @@ for site in '^        shard: ' 'home-canary.sh --shard ' '^          SHARD_TOTAL
   if got=$(shard_sites "$PS/ci-mutant.yml" pull_request "" "" 2>&1) && ! cmp -s "$CI" "$PS/ci-mutant.yml" && [ "$got" != "$(no_plan_want pull_request)" ]; then pass "PS28 control: the 8 fallback left at [$site] is caught"; else fail "PS28 control [$site]: got [$got]"; fi
 done
 
+if python3 -I - "$CI_JSON" <<'PY'
+import json, sys
+jobs = json.load(open(sys.argv[1], encoding="utf-8"))["jobs"]
+plan, shard, gate = (jobs[j]["steps"] for j in ("plan", "shell-unit-shard", "shell-unit"))
+named = lambda steps, name: [i for i, s in enumerate(steps) if s.get("with", {}).get("name") == name]
+run = next(i for i, s in enumerate(shard) if "home-canary.sh --shard" in s.get("run", ""))
+down = named(shard, "suite-selection")
+assert named(plan, "suite-selection")
+assert down and down[0] < run
+assert shard[run]["env"]["SUITE_SELECTION_FILE"] == "suite-selection/selection.txt"
+assert not named(gate, "suite-selection")
+assert not any("SUITE_SELECTION_FILE" in s.get("env", {}) for s in gate)
+PY
+then pass "PS29 shards read the plan's selection; the aggregator does not"; else fail "PS29 suite selection wiring"; fi
+
 size_err() {
   { STUB_LIST="$1" STUB_LIST_MODE=ok SUITE_DURATIONS="$2" bash "$PS/plan-shards.sh" "$3" . >/dev/null; } 2>&1
 }
