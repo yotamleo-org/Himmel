@@ -51,7 +51,8 @@ console.log(`value not read: ${broken.status}${broken.why ? " with the reason" :
 process.exit(0);
 PROBE
 
-said="$(timeout 60 bun "$w/probe.ts" "$w" 2>/dev/null)"; rc=$?
+. scripts/lib/timeout-bin.sh || fail "no scripts/lib/timeout-bin.sh"
+said="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 60} bun "$w/probe.ts" "$w" 2>/dev/null)"; rc=$?
 echo "$said"
 [ "$rc" -eq 0 ] || fail "the probe ended with exit $rc"
 case "$said" in *"value read: 200"*) ;; *) fail "it does not answer when the value can be read" ;; esac
