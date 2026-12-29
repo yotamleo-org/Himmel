@@ -122,12 +122,17 @@ describe.skipIf(!ENABLED)('jira CLI live (opt-in, JIRA_LIVE_TEST=1)', () => {
     expect(hasKey(out)).toBe(true);
   }, 40_000);
 
+  let peer = '';
+
   it('link: a second issue is linked and links lists it', () => {
     const out = jira('create', '--type', 'Task', '--title', `live ${stamp} peer`, '--desc', LIVE_BODY);
-    const peer = /Created (\S+)/.exec(out)?.[1] ?? '';
+    peer = /Created (\S+)/.exec(out)?.[1] ?? '';
     if (peer) teardown.trackIssue(peer);
     jira('link', key, peer);
     expect(jira('links', key)).toContain(peer);
+  });
+
+  it('link --blocks: both directions are listed', () => {
     jira('link', key, '--blocks', peer);
     expect(jira('links', key)).toContain(`${key} blocks ${peer}`);
     expect(jira('links', peer)).toContain(`${peer} is blocked by ${key}`);
