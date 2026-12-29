@@ -100,7 +100,7 @@ function requireWritable(collection: string, allowed: readonly string[]): void {
   if (!allowed.includes(collection)) throw new UsageError(`the key cannot read ${collection}, so it cannot write it`);
 }
 
-async function validate(p: MintParams,listIsolated: KeysDeps["listIsolated"]): Promise<void> {
+async function validate(p: MintParams, listIsolated: KeysDeps["listIsolated"]): Promise<void> {
   if (!PRINCIPAL.test(p.principal)) throw new UsageError("principal must be 1-64 characters of letters, digits, dot, dash or underscore");
   if (!(PROVIDERS as readonly string[]).includes(p.provider)) throw new UsageError(`provider must be one of ${PROVIDERS.join(", ")}`);
   let url: URL;
