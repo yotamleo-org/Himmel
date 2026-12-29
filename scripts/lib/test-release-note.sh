@@ -73,7 +73,7 @@ cat > "$D/want" <<'EOF'
 
 - A merged thing is slow.
 
-1 merged change without a release note is not listed here.
+2 merged changes without a release note are not listed here.
 
 EOF
 cp "$D/got" "$D/out"
@@ -81,6 +81,18 @@ if diff -q "$D/want" "$D/got" >/dev/null; then
     ok "[Unreleased] comes from the release notes"
 else
     no "[Unreleased] comes from the release notes"
+fi
+
+git -C "$R" checkout -q -b work
+git -C "$R" checkout -q "$main"
+git -C "$R" commit -q --allow-empty -m "feat: later subject (#6)" -m $'## Release note\n- new: Arrived from the main branch.'
+git -C "$R" checkout -q work
+git -C "$R" merge -q --no-ff "$main" -m "chore: join main" || exit 2
+(cd "$R" && bash "$GEN") > "$D/out" 2>&1
+if grep -qxF -- '- Arrived from the main branch.' "$R/CHANGELOG.md"; then
+    ok "a branch that took main in keeps its notes"
+else
+    no "a branch that took main in keeps its notes"
 fi
 
 [ "$fails" -eq 0 ] || exit 1

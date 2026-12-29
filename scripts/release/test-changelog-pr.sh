@@ -28,6 +28,8 @@ git -C "$R" add scripts && git -C "$R" commit -q -m "chore: start" && git -C "$R
 (cd "$R" && bash scripts/gen-changelog.sh) || exit 2
 git -C "$R" add CHANGELOG.md && git -C "$R" commit -q -m "chore: changelog" || exit 2
 git -C "$R" push -q origin main v0.1.0 || exit 2
+printf '#!/usr/bin/env bash\nexec bash "%s/hooks/check-cr-before-push.sh" "$@"\n' "$SRC" > "$R/.git/hooks/pre-push"
+chmod +x "$R/.git/hooks/pre-push"
 
 cat > "$D/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -59,5 +61,11 @@ git -C "$R" commit -q --allow-empty -m "feat: later (#3)" -m $'## Release note\n
 git -C "$R" push -q origin main || exit 2
 if run && git -C "$O" show chore/changelog-unreleased:CHANGELOG.md > "$D/pushed" &&
     grep -qx -- '- A later thing you can do.' "$D/pushed"; then ok "a deleted branch is made again"; else no "a deleted branch is made again"; fi
+
+if git -C "$R" rev-parse -q --verify refs/heads/chore/changelog-unreleased >/dev/null; then
+    no "no local branch is left behind"
+else
+    ok "no local branch is left behind"
+fi
 
 [ "$fails" -eq 0 ] || exit 1

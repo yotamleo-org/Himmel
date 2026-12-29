@@ -17,8 +17,15 @@ old="$(git -C "$ROOT" ls-remote origin "refs/heads/$BRANCH")" || exit 1
 old="${old%%[[:space:]]*}"
 git -C "$ROOT" fetch --quiet --tags origin main || exit 1
 tmp="$(tmpdir)" || exit 1
-trap 'git -C "$ROOT" worktree remove --force "$tmp/w" >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
-git -C "$ROOT" worktree add --quiet --detach "$tmp/w" origin/main || exit 1
+made=""
+cleanup() {
+    git -C "$ROOT" worktree remove --force "$tmp/w" >/dev/null 2>&1 || true
+    [ -z "$made" ] || git -C "$ROOT" branch --quiet -D "$BRANCH" >/dev/null 2>&1 || true
+    rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+git -C "$ROOT" worktree add --quiet --no-track -B "$BRANCH" "$tmp/w" origin/main || exit 1
+made=1
 cd "$tmp/w" || exit 1
 
 state="$(bash scripts/gen-changelog.sh --check || true)"
@@ -34,7 +41,7 @@ git commit --quiet -m "$title" -- CHANGELOG.md || exit 1
 
 [ -z "$old" ] || git fetch --quiet origin "refs/heads/$BRANCH" || exit 1
 if [ -z "$old" ] || ! git diff --quiet "$old" HEAD -- CHANGELOG.md; then
-    git push --quiet --force-with-lease="$BRANCH:$old" origin "HEAD:refs/heads/$BRANCH" || exit 1
+    git push --quiet --force-with-lease="$BRANCH:$old" origin "$BRANCH" || exit 1
 fi
 
 open="$(gh pr list --head "$BRANCH" --state open --json url --jq '.[].url')" || exit 1
