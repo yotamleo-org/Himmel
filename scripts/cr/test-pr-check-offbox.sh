@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-check-offbox.sh — offline self-test for pr-check-offbox.sh: the real client, pool, guest and runner over small fixture suites, with a fake boat CLI.
-# Usage: test-pr-check-offbox.sh [case... | guest-cases]; guest-cases runs as test-pr-check-offbox-b.sh, the others are the default
+# Usage: test-pr-check-offbox.sh [case... | guest-cases [1|2|3]]; the three parts run as test-pr-check-offbox-b.sh, -c.sh and -d.sh, the others are the default
 # Promise: a sandbox result counts only for the exact git tree and the exact run, and every doubt leaves a suite without a verdict.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
@@ -2598,6 +2598,15 @@ run_lanes() {
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
 }
+guest_part() {
+    local part=$1 n=0 c cases=()
+    shift
+    for c in "$@"; do
+        if [ "$part" = all ] || [ $((n % 3 + 1)) = "$part" ]; then cases+=("$c"); fi
+        n=$((n + 1))
+    done
+    run_lanes "${cases[@]}"
+}
 guest_only() {
     if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
         SKIPPED=$((SKIPPED + 1))
@@ -2614,9 +2623,14 @@ publish anchor
 user="$(id -un)" && eval "REAL_HOME=~$user"
 
 SUFFIX=""
-if [ "$*" = guest-cases ]; then
+if [ "${1:-}" = guest-cases ]; then
+    part=${2:-all}
+    case "$#:$part" in
+        [12]:all|2:[123]) ;;
+        *) echo "test-pr-check-offbox.sh: guest-cases takes 1, 2 or 3" >&2; exit 2 ;;
+    esac
     # shellcheck disable=SC2086
-    guest_only run_lanes $GUEST_CASES
+    guest_only guest_part "$part" $GUEST_CASES
 elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
