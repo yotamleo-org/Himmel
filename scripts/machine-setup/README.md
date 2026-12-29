@@ -103,4 +103,4 @@ silently, safe to run on every update.
 1. Fill `JIRA_API_TOKEN` in `<himmel>/.env`
 2. Configure Atlassian MCP token in `~/.claude/settings.json`
 3. Run `qmd embed` inside Claude Code (himmel project) to enable semantic search
-4. Verify: `rtk --version`, `rtk gain`, `jira list`, `claude /obsidian-daily`
+4. Verify: `rtk --version`, `rtk gain`, `jira list`

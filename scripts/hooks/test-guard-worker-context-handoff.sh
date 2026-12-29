@@ -301,6 +301,9 @@ sub_call() { printf '%s' "$1" | jq -c --arg a "$2" '. + {agent_id:$a}'; }
 check_g "agent_id empty string -> not a subagent, gated" block "$(sub_call "$EDIT" '')"
 check_g "agent_id non-string -> not a subagent, gated" block "$(printf '%s' "$EDIT" | jq -c '. + {agent_id:true}')"
 check_g "HIMMEL_WORKER=1 changes nothing" block "$EDIT" HIMMEL_WORKER=1
+mkdir -p "$T/jqhome"
+printf 'def type: "string";\n' > "$T/jqhome/.jq"
+check_g "the gate starts jq without the user's jq library" block "$EDIT" "HOME=$T/jqhome"
 for drop in HIMMEL_CONSOLE_NAME HIMMEL_CONSOLE_LEG; do
     keep=HIMMEL_CONSOLE_LEG=1
     [ "$drop" = HIMMEL_CONSOLE_LEG ] && keep=HIMMEL_CONSOLE_NAME=T-chief
