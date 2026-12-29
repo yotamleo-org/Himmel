@@ -46,9 +46,11 @@ function snapshot(dir, { diff, tip }) {
   const raw = git(['diff', ...diff, '--raw', '--no-abbrev', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', '--diff-filter=A', '--']);
   const fields = new TextDecoder('utf-8', { fatal: true }).decode(raw).split('\0');
   const blobs = new Map();
+  const links = new Set();
   for (let i = 0; i < fields.length - 1; i += 2) {
     const [, type, , id] = fields[i].split(' ');
     const file = fields[i + 1];
+    if (type === '120000') links.add(file);
     if (!/^100(644|755)$/.test(type)) continue;
     if (/[\x00-\x1f\x7f\\]/.test(file) || file.split('/').some((p) => !p || p === '.' || p === '..')) {
       throw new Error('unsupported path');
@@ -57,7 +59,7 @@ function snapshot(dir, { diff, tip }) {
   }
   const added = new Set(blobs.keys());
   const lists = [table, bridge, scratch, pages, site];
-  if (tip) lists.push(...embeddedLists);
+  lists.push(...embeddedLists);
   for (const file of lists) blobs.set(file, tip + ':' + file);
   const data = git(['cat-file', '--batch'], [...blobs.values()].join('\n') + '\n');
   const missing = new Set();
@@ -82,12 +84,11 @@ function snapshot(dir, { diff, tip }) {
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, content, { flag: 'wx', mode: 0o600 });
   }
-  return { added, missing };
+  return { added, links, missing };
 }
 
 function changedLists(dir, tip) {
-  if (!tip) {
-    if (process.cwd() !== root) return new Set();
+  if (!tip && process.cwd() === root) {
     const diff = git(['diff', '--name-only', '-z', '--no-ext-diff', '--no-textconv', '--', ...embeddedLists]);
     return new Set(diff.toString().split('\0'));
   }
@@ -111,7 +112,7 @@ function run(cmd, args, input, dir) {
 }
 
 async function report(dir, revs) {
-  const { added, missing } = snapshot(dir, revs);
+  const { added, links, missing } = snapshot(dir, revs);
   const names = [...added].map((s) => s + '\n').join('');
   const changed = changedLists(dir, revs.tip);
   const gaps = new Set();
@@ -135,7 +136,8 @@ async function report(dir, revs) {
   async function check(script, deps, collect, args = []) {
     const stale = (script === version ? [version, writers] : [script]).filter((file) => changed.has(file));
     if (stale.length) {
-      const reason = revs.tip ? 'list differs from tip in ' : 'unstaged list changes in ';
+      const reason = revs.tip ? 'list differs from tip in ' :
+        process.cwd() === root ? 'unstaged list changes in ' : 'list differs from the index in ';
       errors.push('cannot run ' + script + ' — ' + reason + stale.join(', '));
       return;
     }
@@ -201,9 +203,9 @@ async function report(dir, revs) {
       }
     }),
     check(literalCheck, [scratch], (out) => {
-      for (const line of lines(out)) {
+      for (const line of lines(out.replaceAll('\r\n', '\n'))) {
         const [, file, number, hit] = line.match(/^([^\t]+)\t(\d+)\t(.+)$/);
-        if (!added.has(file)) throw new Error('invalid finding');
+        if (!added.has(file) && !links.has(file)) throw new Error('invalid finding');
         const pattern = ere(hit).replaceAll('/', '/+').replaceAll('\t', '[[:blank:]]');
         add(file + ':' + number, scratch, 'prefer TMPDIR, use only for a required literal', '^' + ere(file) + '$\t' + pattern + '\tnames a fixed system scratch directory');
       }

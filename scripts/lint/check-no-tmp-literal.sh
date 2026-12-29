@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do
         *)       usage ;;
     esac
 done
-[ -n "$base" ] || [ -n "$list" ] || usage
+[ -n "$base" ] || { [ -n "$list" ] && [ "$tip" = HEAD ]; } || usage
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || die "cannot find the script folder"
 allow="$here/no-tmp-literal-allow.tsv"

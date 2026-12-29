@@ -92,7 +92,9 @@ printf '%s\n' 'await setFixVersion(key, op, version);' > scripts/writer.ts || ex
 printf '%s\n' 'echo entry >> "$CR_LEDGER"' > scripts/record.sh || exit 1
 cp scripts/record.sh scripts/lib/test-reporter.sh || exit 1
 printf 'scratch=/%s/job\n' tmp > scripts/scratch.sh || exit 1
-git add docs/guide scripts/lib/test-reporter.sh scripts/reader.ts scripts/writer.ts scripts/record.sh scripts/scratch.sh || exit 1
+printf 'scratch=/%s/dos\r\n' tmp > scripts/dos.sh || exit 1
+ln -s "/$(printf tmp)/target" scripts/link.sh || exit 1
+git add docs/guide scripts/lib/test-reporter.sh scripts/reader.ts scripts/writer.ts scripts/record.sh scripts/scratch.sh scripts/dos.sh scripts/link.sh || exit 1
 report 1
 has 'site/allowlist.txt'
 has 'guide/notes/README.md'
@@ -109,6 +111,8 @@ if grep -Fq "'scripts/record.sh') return 0 ;;" <<< "$out"; then fail 'production
 has 'bash scripts/cr/ledger-append.sh batch --ops-file "$ops"'
 has "$allow"
 has '^scripts/scratch\.sh$'
+has '^scripts/dos\.sh$'
+has '^scripts/link\.sh$'
 echo 'ok - the page, both version classifications, review writer and scratch line are collected'
 
 git rm -q --cached "$allow" || exit 1
@@ -141,3 +145,6 @@ has "'scripts/lib/test-reporter.sh') return 0 ;;"
 has 'guide/notes/README.md'
 has '^scripts/scratch\.sh$'
 echo 'ok - different version and message lists leave the review, sidebar and scratch results usable'
+report 2
+has "cannot run $telegram — list differs from the index in $telegram"
+echo 'ok - a staged report from another checkout refuses lists that differ from its index'
