@@ -23,7 +23,7 @@ func suite(tb testing.TB) scripttest.Suite {
 		tb.Fatal(err)
 	}
 	check := func(in guards.Input) (guards.Decision, error) { return Check(in, filepath.Dir(script)) }
-	return scripttest.Suite{Script: script, Data: "testdata/fixtures", Check: check, Home: "home", Exact: true, Runner: true, Audited: true}
+	return scripttest.Suite{Script: script, Data: "../blockeditlivesettings-fixtures/testdata",Check: check, Home: "home", Exact: true, Runner: true, Audited: true}
 }
 
 func recorded(cases []scripttest.Case) bool {
