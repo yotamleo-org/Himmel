@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
+import { InventoryError, worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
@@ -18,7 +19,10 @@ const ENDED = ['done', 'letgo'];
 const BETWEEN_PIECES = /\s\+\s(?=[^\s#]+#)/;
 const CHANGE = /\bpull\/(\d+)\b|\b(?:PR|pull request)\s*#?\s*(\d+)\b|(?<![\w#])#(\d{3,})\b/i;
 const COMMIT = /\bcommit\s+([0-9a-f]{7,40})\b/i;
-const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '' };
+const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '', stage: '' };
+/** The word a chief writes in front of a line's state sentence, and the row state it stands for. */
+const STAGES = { MERGING: 'running', 'BEING BUILT': 'running', WAITING: 'waiting', NOBODY: 'open' };
+const STAGE = new RegExp(`^(${Object.keys(STAGES).join('|')})(?::\\s*|$)`);
 
 /** The merged change or else the commit that a row names, "" where it names neither. */
 function proofOf(r) {
@@ -114,9 +118,12 @@ export function orderRows(text) {
     if (!cols) { cols = cells; continue; }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
     const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
-    rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state: waits ? 'waiting' : 'running',
-      data: { text: cut(cell(/^What$/), 260), who: word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '', next: cut(cell(/^State/), 220), where: cut(cell(/^Tickets$/), 120),
-        kind: 'improve', place: String(rows.length + 1) } });
+    const said = cell(/^State/), stage = STAGE.exec(said);
+    const state = stage ? STAGES[stage[1]] : waits ? 'waiting' : 'running';
+    rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state,
+      data: { text: cut(cell(/^What$/), 260), who: stage?.[1] === 'NOBODY' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
+        next: cut(stage ? said.slice(stage[0].length) : said, 220), where: cut(cell(/^Tickets$/), 120),
+        kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage: stage[1].toLowerCase() } : {}) } });
   }
   return rows;
 }
@@ -222,19 +229,34 @@ export function apply(R, db, list, scan = L.leakCheck) {
   return refused;
 }
 
-export function main(dir) {
-  if (!dir) { console.error('usage: import-work.mjs <dir>'); return 64; }
-  if (!fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
-  const notReady = () => { console.log('import-work: the state database has no rows yet; nothing was written'); return 0; };
+export function main(dir, repo, cache) {
+  if (!dir || Boolean(repo) !== Boolean(cache)) { console.error('usage: import-work.mjs <dir> [repo pr-cache]'); return 64; }
+  if (!repo && !fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
+  const notReady = () => {
+    if (repo) {
+      console.error('import-work: worktree inventory requires an enabled state database with row support');
+      return 1;
+    }
+    console.log('import-work: the state database has no rows yet; nothing was written');
+    return 0;
+  };
   const R = D.resolveRoot();
   if (!fs.existsSync(R.dbPath)) return notReady();
   const db = D.openWriter(R.dbPath);
   try {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
-    const want = wanted(dir);
     const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list','piece') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
+    let want;
+    if (repo) {
+      try { want = { rows: worktreeRows(repo, cache, have), read: [], failed: [], partial: [] }; }
+      catch (e) {
+        const reason = e instanceof InventoryError ? e.message : e.code || 'command failed (exit ' + e.status + ')';
+        console.error('import-work: worktree inventory unavailable, previous rows preserved:', reason);
+        return 1;
+      }
+    } else want = wanted(dir);
     const isCount = (r) => r.src === 'list:ledger';
     const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
     const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
@@ -251,4 +273,4 @@ export function main(dir) {
   } finally { db.close(); }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(process.argv[2]);
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(...process.argv.slice(2));

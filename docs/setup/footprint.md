@@ -92,6 +92,13 @@ let setup save your commit rules and other answers.
 | The daily graph job's runner script and its log | `~/.claude/graph-choices-cadence/` | user | himmel | Removed | `cadence-graph-choices-dir` |
 | The graphs the daily graph job builds for the repos you chose | `~/.local/share/himmel/graphify/choices/` | user | himmel | Removed; a re-run rebuilds them | `graph-choices-graphs` |
 | The list of jobs a health check expects to see run | `~/.himmel/observability.json` | user | himmel | Removed | `observability-registry` |
+| Antigravity skill copies | `~/.himmel/cache/agy-skills/` | user | himmel | Removed | `agy-skills-cache` |
+| himmel's own cache files | `~/.himmel/cache/` | user | himmel | Removed; the folder stays while anything else is in it | `himmel-cache` |
+| The log of hook parser timeouts | `~/.local/state/himmel/` | user | himmel | Removed; the empty message folder in it goes too, and the folder stays while anything else is in it | `hook-timeout-log` |
+| The config audit's lock folder | `~/.himmel/state/config-audit/locks/` | user | himmel | Removed when empty | `config-audit-locks` |
+| himmel's scratch folder | `~/himmel_tmp/` | user | himmel | Removed when empty | `himmel-tmp` |
+| The source stamps update writes | `~/.himmel/state/` (`marketplace-`, `jira_cli-` and `config-ui-built-tree`) | user | himmel | Removed | `update-built-stamps` |
+| Folders install made in the project, and the marker of an uncommitted install | the project, `.git/` | project | himmel | Removed, a folder only when empty; an install from before the folders were recorded keeps its empty ones | `project-leftovers` |
 | The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 | Your behaviour settings, such as the commit rules setup writes when you say yes; on a luna install it is a link into the vault | `~/.himmel/himmel.conf` | user | you | Kept; `--purge-state` removes it, and a link loses only the link, never its vault target | `himmel-conf` |
 | Your per-machine overrides of those settings | `~/.himmel/himmel.conf.local` | user | you | Kept; `--purge-state` removes it | `himmel-conf-local` |
@@ -111,6 +118,9 @@ yourself once the folder exists. Uninstall leaves the marker there.
 | Every `settings.json` key himmel did not add: your MCP servers, your own hooks | `~/.claude/settings.json` | user | you | Never touched | `foreign-settings` |
 | Your handover notes and their registry | `~/.claude/handover/registry.json` and your handover folders | user | you | Never touched | `handover-registry` |
 | Caches other tools wrote while himmel ran: npm, node-gyp, bun, Claude Code's plugin cache, qmd's models | `~/.npm/_cacache`, `~/.cache/node-gyp`, `~/.bun/install/cache`, `~/.claude/plugins/cache` | user | another tool | Never touched: clear them with each tool | `third-party-caches` |
+| uv's download cache | `~/.cache/uv` | user | another tool | Never touched: clear it with `uv cache clean` | `uv-cache` |
+| Tools and Pythons installed with uv, himmel's among them | `~/.local/share/uv` | user | another tool | Never touched: `uv tool list`, then `uv tool uninstall <name>` (`graphifyy` also removes `graphify` and `graphify-mcp` from `~/.local/bin`) | `uv-tools` |
+| pre-commit's hook environments | `~/.cache/pre-commit` | user | another tool | Never touched: clear them with `pre-commit clean` | `pre-commit-cache` |
 
 ## Where to go next
 

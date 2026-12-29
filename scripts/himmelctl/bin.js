@@ -394,6 +394,8 @@ const OPTION_FLAGS = {
   lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes', withoutSearch: '--without-search',
   prune: '--prune',
   noNetwork: '--no-network',
+  deep: '--deep',
+  guard: '--guard',
   writeTracked: '--write-tracked',
   preset: '--preset',
   purgeState: '--purge-state',
@@ -424,6 +426,9 @@ const OPTION_DEFAULTS = {
   verbose: false,
   noColor: false,
   noSudo: false,
+  noNetwork: false,
+  deep: false,
+  guard: false,
 };
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -457,6 +462,7 @@ function parseArgs(argv) {
     withHermes: false,
     prune: false,
     noNetwork: false,
+    deep: false,
     writeTracked: false,
     preset: null,
     purgeState: false,
