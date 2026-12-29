@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$WORK/holdbin"
 cat > "$WORK/holdbin/awk" <<EOF
 #!/usr/bin/env bash
-case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; sleep 1 ;; esac
+case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; n=0; while [ ! -e "$WORK/holdbin/sent" ] && [ \$n -lt 600 ]; do sleep 0.05; n=\$((n + 1)); done ;; esac
 exec "$(command -v awk)" "\$@"
 EOF
 chmod +x "$WORK/holdbin/awk"
@@ -36,7 +36,7 @@ vmrun_line DEAD
 n=0
 while [ "$n" -lt 400 ] && [ ! -e "$WORK/holdbin/held" ]; do sleep 0.05; n=$((n + 1)); done
 [ -e "$WORK/holdbin/held" ] && echo "the waiter is on its way out"
-kill -TERM "$WPID" 2>/dev/null
+kill -TERM "$WPID" 2>/dev/null && : > "$WORK/holdbin/sent" && echo "the stop was sent while it was held"
 n=0
 while [ "$n" -lt 600 ] && kill -0 "$WPID" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
 kill -0 "$WPID" 2>/dev/null && { stop_waiter "$WPID"; echo "the waiter did not end"; }
@@ -51,6 +51,7 @@ out="$(bash "$tmp/run.sh" 2>&1)"
 printf '%s\n' "$out" | sed 's/^/| /' | cut -c1-200
 
 grep -qx 'the waiter is on its way out' <<< "$out" || fail "the waiter never reached its exit step"
+grep -qx 'the stop was sent while it was held' <<< "$out" || fail "the stop was not sent while the waiter was on its way out"
 grep -q '^last note: .*state=exited exit=wake-tick' <<< "$out" || fail "the stop cost the waiter its last note"
 grep -qx 'last lines printed: 1' <<< "$out" || fail "the stop cost the waiter its last printed line"
 echo "EVIDENCE-CLAIM holds"

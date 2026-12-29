@@ -806,7 +806,7 @@ mkdir -p "$WORK/slowdate" "$WORK/holdbin"
 printf '#!/usr/bin/env bash\nsleep 0.2\nexec %s "$@"\n' "$(command -v date)" > "$WORK/slowdate/date"
 cat > "$WORK/holdbin/awk" <<EOF
 #!/usr/bin/env bash
-case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; sleep 1 ;; esac
+case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; n=0; while [ ! -e "$WORK/holdbin/sent" ] && [ \$n -lt 600 ]; do sleep 0.05; n=\$((n + 1)); done ;; esac
 exec "$(command -v awk)" "\$@"
 EOF
 chmod +x "$WORK/slowdate/date" "$WORK/holdbin/awk"
@@ -822,7 +822,7 @@ tick_line "N1:FRESH" "ok"
 vmrun_line DEAD
 wait_until test -e "$WORK/holdbin/held"
 [ -e "$WORK/holdbin/held" ] || fail "(sig held-exit) the wake never reached its exit step"
-kill -TERM "$WPID" 2>/dev/null
+{ kill -TERM "$WPID" 2>/dev/null && : > "$WORK/holdbin/sent"; } || fail "(sig held-exit) the TERM was not sent while the wake was held"
 wait_exit "$WPID" 1000
 [ "$rc" != running ] || stop_waiter "$WPID"
 check "(sig held-exit) a TERM during a wake's exit leaves the wake's note" "yes" "$(if grep -q 'state=exited exit=wake-tick' "$I.wait"; then echo yes; else tail -n 1 "$I.wait" 2>&1; fi)"
