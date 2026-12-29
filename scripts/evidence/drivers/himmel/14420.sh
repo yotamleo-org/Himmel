@@ -8,6 +8,8 @@ set -u
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 src="$(cd "${EVIDENCE_REPO:-.}" && pwd -P)" || fail "no checkout"
+grep -qF 'bash scripts/lint/check-ruff.sh' "$src/.github/workflows/ci.yml" || fail "the lint job does not call a Python lint check"
+echo "1. the lint job calls the check"
 check="$src/scripts/lint/check-ruff.sh"
 [ -f "$check" ] || fail "no Python lint check in this version"
 
@@ -22,7 +24,7 @@ one="{\"filename\":\"$repo/a.py\",\"code\":\"F401\"}"
 
 printf '[%s]' "$one" >"$tmp/findings.json"
 (cd "$repo" && RUFF_BIN="$tmp/ruff" bash "$check") || fail "a listed finding is refused"
-echo "1. a finding on the list passes"
+echo "2. a finding on the list passes"
 
 printf '[%s,%s]' "$one" "$one" >"$tmp/findings.json"
 out="$(cd "$repo" && RUFF_BIN="$tmp/ruff" bash "$check")"
@@ -30,9 +32,6 @@ rc=$?
 echo "$out"
 [ "$rc" -eq 1 ] || fail "a new finding is not refused"
 grep -qF 'NEW  a.py F401' <<<"$out" || fail "the refusal does not name file and rule"
-echo "2. one more finding is refused, naming file and rule"
-
-grep -qF 'bash scripts/lint/check-ruff.sh' "$src/.github/workflows/ci.yml" || fail "the lint job does not call the check"
-echo "3. the lint job calls the check"
+echo "3. one more finding is refused, naming file and rule"
 
 echo "EVIDENCE-CLAIM holds"
