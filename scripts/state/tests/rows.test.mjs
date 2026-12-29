@@ -516,7 +516,7 @@ test('L4 lines export and rebuild with zero differences', () => {
 
 test('L6 a move whose following read fails says it is saved', () => {
   const s = sandbox();
-  const move = (env, what) => spawnSync(process.execPath, [path.join(STATE, 'lines.mjs'), 'shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'lead'], { env, encoding: 'utf8' });
+  const move = (env, what) => spawnSync(process.execPath, [path.join(STATE, 'lines.mjs'), 'shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'mcp:lead'], { env, encoding: 'utf8' });
   const fine = move(s.env, 'one');
   assert.equal(fine.status, 0, fine.stderr);
   assert.match(fine.stdout, /^front:\n {2}1\. l-[0-9]+ one/);
@@ -529,7 +529,7 @@ test('L6 a move whose following read fails says it is saved', () => {
   assert.deepEqual(linesOf(s).map((l) => l.body.what).sort(), ['one', 'two']);
 });
 
-test('L7 a replayed row that is not a line takes no state from its event', () => {
+test('L7 a row that is not a line takes no state from its event', () => {
   const s = sandbox();
   const db = D.openWriter(s.dbPath);
   const open = (type, id) => D.transact(db, (tx) => tx.append({ kind: 'row.open', subject: id, actor: 't', actor_role: 'chief', trust: 'system', body: { type, id, state: 'front', data: { owner: 'lead' } } }), { rows: true });
