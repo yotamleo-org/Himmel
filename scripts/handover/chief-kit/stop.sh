@@ -276,16 +276,16 @@ create_files() {
     request="$(jq -cn --args '$ARGS.positional' -- "$scope" "$files" "$ME" "$reason" ${tell[@]+"${tell[@]}"})" \
         || die 4 "the stop holds, but its request cannot be recorded; nobody was told"
     : > "$TMP/retries"
-    while IFS="$TAB" read -r id _; do
+    for old in "$RECORDS"/*.tsv; do
+        id="${old##*/}"; id="${id%.tsv}"
         [[ "$id" =~ ^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*$ ]] || continue
-        old="$RECORDS/$id.tsv"
         [ -f "$old" ] && [ ! -L "$old" ] || continue
         grep -qxF "#request$TAB$request" "$old" || continue
         grep -qE '^#(sent|retried|lifted)' "$old" && continue
         pid="${id##*-}"
         kill -0 "$pid" 2>/dev/null && continue
         printf '%s\n' "$old" >> "$TMP/retries"
-    done < <(for name in $files; do mine "$CP/$name" && entries "$CP/$name"; done | awk -F '\t' '!seen[$1]++')
+    done
     printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n#request\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" "$request" > "$rec" \
         || die 4 "the stop holds, but $rec cannot be written; nobody was told"
 }
