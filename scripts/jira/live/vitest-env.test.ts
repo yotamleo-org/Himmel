@@ -21,9 +21,9 @@ describe('vitest config credentials', () => {
     expect(await configEnv()).toEqual({});
   });
 
-  it('a live run collects only the live tests, so no other test sees the credentials', async () => {
+  it('a live run collects only the live suite, so no other test sees the credentials', async () => {
     vi.stubEnv('JIRA_LIVE_TEST', '1');
     vi.resetModules();
-    expect((await import('../vitest.config.js')).default.test?.include).toEqual(['live/**/*.test.ts']);
+    expect((await import('../vitest.config.js')).default.test?.include).toEqual(['live/jira-live.test.ts']);
   });
 });
