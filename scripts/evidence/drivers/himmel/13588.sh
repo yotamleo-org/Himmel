@@ -77,12 +77,7 @@ sort "$T/sequences" > "$T/sorted" || fail "cannot sort the sequences"
 uniq -d "$T/sorted" > "$T/twice" || fail "cannot compare the sequences"
 [ ! -s "$T/twice" ] || fail "a sequence stands twice"
 echo "4. the slowest shard of the old runs, 1 is best, 1.3 the limit"
-cp scripts/ci/suite-durations.tsv "$T/ledger.tsv" || fail "no duration file"
-for row in 1879-b:166 1879:216 at-pty:12 bank-refresh:3 base:7 bus-rebind:19 context:27 cron:41 fast:345 identity:35 long-gap:9 \
-    profile:5 proxy:16 queue-lock:87 seam-scrub:16 source-key:6 tier:29 wrapper-coverage:0; do
-    printf 'scripts/handover/test-arm-resume-%s.sh\t%s\n' "${row%:*}" "${row#*:}" >> "$T/ledger.tsv"
-done
-printf 'scripts/handover/test-%s.sh\t%s\n' cap-reset-time 3 resume-slot 4 >> "$T/ledger.tsv"
+cat scripts/ci/suite-durations.tsv scripts/ci/fixtures/ledger-drift-2026-11-25/removed-rows.tsv > "$T/ledger.tsv" || fail "no duration file"
 bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger "$T/ledger.tsv" > "$T/balance" 2>&1
 rc=$?
 sed -n 's/.*slowest.floor=\([0-9.]*\).*/   \1 with this list/p' "$T/balance"

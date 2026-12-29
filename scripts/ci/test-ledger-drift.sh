@@ -259,7 +259,10 @@ fi
 echo "== LD11: the committed ledger balances the runs behind the red 2026-11-25 check =="
 FX11="$RST_FIXTURE_DIR/fixtures/ledger-drift-2026-11-25"
 out=$(bash "$LD" --logs "$FX11" --ledger "$FX11/stale-ledger.tsv" 2>&1); rc_stale=$?
-out_now=$(bash "$LD" --logs "$FX11" --ledger "$SRC_ROOT/scripts/ci/suite-durations.tsv" 2>&1); rc_now=$?
+now11=$(mktemp "${TMPDIR:-/tmp}/ld11.XXXXXX") || { fail "LD11: no scratch file"; rst_tally; }
+cat "$SRC_ROOT/scripts/ci/suite-durations.tsv" "$FX11/removed-rows.tsv" > "$now11" || fail "LD11: cannot join the ledger and the removed rows"
+out_now=$(bash "$LD" --logs "$FX11" --ledger "$now11" 2>&1); rc_now=$?
+rm -f "$now11"
 ratio_now=$(sed -n 's/.*slowest\/floor=\([0-9.]*\).*/\1/p' <<< "$out_now")
 if [ "$rc_stale" -ne 1 ]; then
   fail "LD11: control: the 2026-11-14 ledger on the red run's logs should flag DRIFT (rc 1); rc=$rc_stale $(grep -F 'slowest/floor' <<< "$out")"
