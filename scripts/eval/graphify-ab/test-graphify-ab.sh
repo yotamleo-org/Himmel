@@ -10,8 +10,10 @@ W="$(mktemp -d "${TMPDIR:-/tmp}/graphify-ab-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 git clone -q --shared --no-checkout "$HERE/../../.." "$W/repo" || exit 1
 fixture="$W/repo/scripts/eval/graphify-ab"
-mkdir -p "$fixture" || exit 1
+mkdir -p "$fixture" "$W/repo/scripts/lib" "$W/repo/scripts/lanes/lib" || exit 1
 cp "$HERE/run.sh" "$HERE/tasks.json" "$HERE/truth.py" "$HERE/summarize.py" "$fixture/" || exit 1
+cp "$HERE/../../lib/burn_weights.py" "$W/repo/scripts/lib/" || exit 1
+cp "$HERE/../../lanes/lib/cache-read-weights.tsv" "$W/repo/scripts/lanes/lib/" || exit 1
 HERE="$fixture"
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
