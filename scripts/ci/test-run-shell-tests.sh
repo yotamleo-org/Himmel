@@ -74,6 +74,7 @@ set -uo pipefail
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SUITE_LOCK_SANDBOX/suite-semaphore"
 
 echo "== Case 1: all-pass sandbox =="
 sb1=$(mktemp -d "${TMPDIR:-/tmp}/rst-case1.XXXXXX") || { fail "1: mktemp failed"; sb1=""; }
