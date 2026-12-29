@@ -96,6 +96,8 @@ case "$*" in
             '{state: $s, headRefOid: $h, baseRefName: $b, body: $body, title: $title}'; exit 0 ;;
     "pr view "*"--json headRefOid,state,title"*) jq -c '. + {title: "chore: keyless"}' "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;
     "pr view "*"--json headRefOid,state"*) cat "$STUB_GC/head-$3.json" 2>/dev/null || exit 1; exit 0 ;;  # read-sink-ok: the stub reads its own fixture dir
+    "pr view "*"--json title,body"*)
+        jq -nc --arg t "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}" --arg b "$(printf '%b' "${READY_STUB_BODY-}")" '{title: $t, body: $b}'; exit 0 ;;
     "pr view "*"--json title"*)
         [ "${STUB_TITLE_NEEDS_R:-0}" = 1 ] && case "$*" in "pr view 77 -R o/r --json title"*) ;; *) echo "no git remotes found" >&2; exit 1 ;; esac
         printf '%s\n' "${STUB_TITLE:-fix(x): [@@KP@@-1] t (#1)}"; exit 0 ;;
@@ -569,9 +571,12 @@ check    "A1b ordinary: the GO file exists" "$(gofile)" "yes"
 contains "A1b ordinary: the GO file binds the head" "$(cat "$GOF" 2>/dev/null)" "head=$SHA"
 contains "A1b ordinary: the GO file is signed" "$(cat "$GOF" 2>/dev/null)" "mac="
 duplicate_sends=$(wc -l < "$tmp/busdir/sends")
+first_out="$OUT"; first_rows=$(audit_rows)
 run 77 "$SHA"
 check "duplicate exact-head READY: exit 0 from recorded GO" "$RC" "0"
 check "duplicate exact-head READY: no second bus send" "$(wc -l < "$tmp/busdir/sends")" "$duplicate_sends"
+check "duplicate exact-head READY: replay the same receipt" "$OUT" "$first_out"
+check "duplicate exact-head READY: no second audit entry" "$(audit_rows)" "$first_rows"
 lacks    "A1b ordinary: a plain GO carries no trust-reviewed line" "$(cat "$GOF" 2>/dev/null)" "trust-reviewed="
 check    "A1b ordinary: bus message goes to the worker's live session" "$(bust)" "$KP-1-N1-feature-2026-10-31"
 BODY=$(cat "$tmp/busdir/body" 2>/dev/null)
@@ -587,6 +592,41 @@ check    "A1b ordinary: audit checks 1-6 and 8 pass" "$(q '[.checks[] | select(.
 check    "A1b ordinary: the signed GO record names auto-go and script" "$(grep -l -x 'model: auto-go' "$VDIR"/go-pr-77/*.md 2>/dev/null | xargs grep -l -x 'effort: script' 2>/dev/null | wc -l | tr -d ' ')" "1"
 gofresh; write_fixtures native "" '> **Completes ticket:** yes'; run 77 "$SHA"
 contains "A1b completes-ticket yes adds --jira-transition" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
+
+gofresh
+export REAL_FLOCK
+REAL_FLOCK="$(type -P flock || echo "$HERE/../../lib/flock-fallback/flock")"
+export MEET="$tmp/meet"
+mkdir "$MEET"
+cat > "$MEET/flock" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = 8 ] || exec "$REAL_FLOCK" "$@"
+await_file() {
+    for ((i=0; i<600; i++)); do [ -f "$MEET/$1" ] && return 0; sleep 0.1; done
+    exit 2
+}
+if [ "$USER_SLUG" = u ]; then
+    "$REAL_FLOCK" 8 || exit 2
+    touch "$MEET/held"
+    await_file tried
+else
+    await_file held
+    "$REAL_FLOCK" -n 8
+    echo $? > "$MEET/tried"
+    exec "$REAL_FLOCK" 8
+fi
+STUB
+chmod +x "$MEET/flock"
+before_sends=$(wc -l < "$tmp/busdir/sends")
+PATH="$MEET:$PATH" bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" > "$tmp/first" 2>&1 & first=$!
+PATH="$MEET:$PATH" USER_SLUG=u2 bash "$SCRIPT" --doc "$CHIEF" --fleet "$FLEET" --worker N1 77 "$SHA" > "$tmp/second" 2>&1 & second=$!
+wait "$first"; first_rc=$?
+wait "$second"; second_rc=$?
+check "two scopes: the second caller finds the lock held" "$(cat "$MEET/tried")" "1"
+check "two scopes: one approval and one refusal" "$first_rc,$second_rc" "0,10"
+contains "two scopes: delivery needs reconciliation" "$(cat "$tmp/second")" "ESCALATE auto-go 9 "
+check "two scopes: one send" "$(( $(wc -l < "$tmp/busdir/sends") - before_sends ))" "1"
+check "two scopes: the GO file exists" "$(gofile)" "yes"
 
 export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
 BODY_REST=$'## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
@@ -1204,7 +1244,7 @@ ln -s "$REALTREE/marketplace" "$AGT/marketplace"
 for e in "$REALTREE"/scripts/*; do [ "${e##*/}" = handover ] || ln -s "$e" "$AGT/scripts/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/*; do [ "${e##*/}" = chief-kit ] || ln -s "$e" "$AGT/scripts/handover/${e##*/}"; done
 for e in "$REALTREE"/scripts/handover/chief-kit/*; do [ "${e##*/}" = go.sh ] || ln -s "$e" "$AGT/scripts/handover/chief-kit/${e##*/}"; done
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexec bash "%s" "$@"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nbash "%s" "$@"\nrc=$?\n[ -z "${STUB_GOLAND_FROM:-}" ] || { mkdir -p "$STUB_GOLAND_TO" && cp -R "$STUB_GOLAND_FROM"/. "$STUB_GOLAND_TO"/; } || exit 1\nexit "$rc"\n' "$tmp/ag-argv.log" "$REALTREE/scripts/handover/chief-kit/go.sh" > "$AGT/scripts/handover/chief-kit/go.sh"
 fi
 if _part d; then
 gofresh

@@ -203,14 +203,20 @@ STUB_PRUNE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing prune exits 1 and raises an alert" '[ "$rc" = 1 ] && grep -q "the hourly state chores failed" "$CADENCE_ALERT_FILE"'
 STUB_PLAN_REFRESH_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failing plan index refresh exits 1" '[ "$rc" = 1 ]'
-rm -f "$TMP/state/wt-prs"; : >"$TMP/worktree.calls"
+: >"$TMP/worktree.calls"; : >"$TMP/work.calls"
+STUB_WORK_RC=1 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/no-inventory.out" 2>&1; rc=$?
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "inventory runs even with a warm cache and failure stops the prune" '[ "$rc" = 1 ] && grep -Fq " $TMP $TMP/state/wt-prs" "$TMP/work.calls" && [ "$prune_match" = 1 ]'
+rm -f "$TMP/state/wt-prs"; : >"$TMP/worktree.calls"; : >"$TMP/work.calls"
 DOCTORCAD_WORKTREE_PRUNE=off bash "$CAD" run-hourly --repo "$TMP" >"$TMP/off.out" 2>&1; rc=$?
-check "DOCTORCAD_WORKTREE_PRUNE=off stops the hourly worktree clean-up" '[ "$rc" = 0 ] && [ ! -s "$TMP/worktree.calls" ] && grep -q "clean-up is off" "$TMP/off.out"'
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "DOCTORCAD_WORKTREE_PRUNE=off stops the hourly worktree clean-up, not the inventory" '[ "$rc" = 0 ] && [ "$prune_match" = 1 ] && [ -s "$TMP/work.calls" ] && grep -q "clean-up is off" "$TMP/off.out"'
 mkdir -p "$HOME/.himmel"
 printf '%s\n' '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}' >"$HOME/.himmel/config.json"
 : >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
-check "the config switch stops the clean-up with no env set, and the plan index still refreshes" '[ "$rc" = 0 ] && [ ! -s "$TMP/worktree.calls" ] && grep -q "^--refresh " "$TMP/plan.calls"'
+grep -q "^prune" "$TMP/worktree.calls"; prune_match=$?
+check "the config switch stops the clean-up with no env set, and the plan index still refreshes" '[ "$rc" = 0 ] && [ "$prune_match" = 1 ] && grep -q "^--refresh " "$TMP/plan.calls"'
 rm -f "$HOME/.himmel/config.json"
 STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h1.out" 2>&1; rc=$?
 check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'

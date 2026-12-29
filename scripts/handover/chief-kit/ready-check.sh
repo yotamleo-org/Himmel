@@ -243,8 +243,8 @@
 #      `role=worker`, `branch=<head branch>` and `repo=<the anchor's bucket>` (exact tokens,
 #      found with one `grep -rlF`) with `lane=claudex` or `lane=codex`
 #      (scripts/cr/lane-classify.sh lane_classify_record). Such a PR passes only when
-#      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <head> and every
-#      GO record for <head> there carries the signed header lines `lane-rubric: R1-R4` and
+#      go_trust_verdict accepts `<go root>/lane` for qid `lane-pr<PR>` at <paper head> (see 25) and every
+#      GO record for <paper head> there carries the signed header lines `lane-rubric: R1-R4` and
 #      `model: claude-…` and no `delta:` line (write-verdict.sh --lane writes it; no
 #      merge-trust reader reads under `<go root>/lane/`). No matching line PASSes as
 #      Claude-built, saying so; an unreadable launch-logs dir, an unloadable classifier,
@@ -269,7 +269,7 @@
 #      dependency-only PR (dep_pr_generated) passes without one. Right after check 7; part of `--only 7`.
 #
 # 25. Evidence: per title key, required.sh decide reads the jira mirror Proof and the PR paths; when it
-#      is required, a trusted comment for the head (read via gh-read.sh) must exist. Not part of `--only 7`.
+#      is required, a trusted comment for the paper head (read via gh-read.sh) must exist. Not part of `--only 7`. The paper head of 22 and 25 is <head>, or an earlier head on its first-parent line when only clean merges of main lie between (go_clean_main_merge) and the merged main commit is in the base GitHub names.
 #
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
@@ -1465,11 +1465,18 @@ else
                         | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                     | $rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                         and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not) and mine) | .head' 2>/dev/null) || item4_anc=""
-                item4_seen=$item4_anc item4_anc=""
+                item4_seen=$item4_anc item4_anc="" item4_base=""
+                if [ -n "$item4_seen" ]; then
+                    item4_base=$("$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null | cut -f2)  # swallow-ok: an unread base carries no review below
+                fi
                 while IFS= read -r item4_h; do
                     [ -n "$item4_h" ] || continue
-                    if bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" >/dev/null 2>&1; then
-                        item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                    if item4_main=$(bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" 2>/dev/null); then  # swallow-ok: rc is the answer, a refusal carries no review
+                        if [[ "$item4_base" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$item4_main" "$item4_base" 2>/dev/null; then
+                            item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                        else
+                            cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: the main commit ${item4_main:0:8} is not in the base GitHub names for this pull request (or that base could not be read, or git fetch origin is owed) - run /pr-check at this head"
+                        fi
                     else
                         cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: ${SHA:0:8} is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
                     fi
@@ -2049,6 +2056,85 @@ ev_decide() {
         *) echo "FAIL unreadable input ($key: required.sh answered: ${last:-no output})" ;;
     esac
 }
+pr_mb=""
+pr_mb_err=""
+pr_fetch_done=0
+pr_mb_done=0
+_TIMEOUT_BIN=""
+# shellcheck source=../../lib/timeout-bin.sh
+. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded, and item 19 FAILs on it
+pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
+pr_fetch_why=""
+pr_fetch_spent=0
+pr_t=""
+pr_fetch_git() {
+    local limit="${READY_CHECK_FETCH_LIMIT:-25}" try=1 rc words first="" log start=$SECONDS at pr_t
+    case "$limit" in ''|0*|*[!0-9]*|???*) limit=25 ;; esac
+    [ "$limit" -le 25 ] || limit=25
+    pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
+    log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
+    while :; do
+        pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
+        [ "$pr_t" -gt 0 ] || break
+        at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
+        [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
+        words=$(tr -s '[:space:]' ' ' < "$log" | sed 's#://[^[:space:]]*@#://#g')
+        case "$rc" in 124|137) [ $((SECONDS - at)) -lt $((pr_t - 1)) ] || words="timed out, limit ${limit} s${words:+: $words}" ;; esac
+        pr_fetch_why="${words:-git exit $rc}"
+        first="${first:-$pr_fetch_why}"
+        [ "$try" -lt 3 ] && [ $((limit - pr_fetch_spent - (SECONDS - start))) -gt "$try" ] || break
+        sleep "$try"; try=$((try + 1))
+    done
+    pr_fetch_spent=$((pr_fetch_spent + SECONDS - start))
+    [ "$log" = /dev/null ] || rm -f "$log"
+    [ -n "$pr_fetch_why" ] || return 0
+    [ -z "$first" ] || [ "$first" = "$pr_fetch_why" ] || pr_fetch_why="first try: $first; last try: $pr_fetch_why"
+    return 1
+}
+pr_fetch_absent() { printf '%s' "${pr_fetch_why:-fetched, but the pull request head does not hold it: it moved, or the sha is wrong}"; }
+pr_fetch() {
+    if [ "$pr_fetch_done" -eq 0 ]; then
+        pr_fetch_done=1
+        if ! pr_fetch_git -q origin '+refs/heads/main:refs/remotes/origin/main'; then
+            pr_mb_err="cannot fetch origin/main: $pr_fetch_why"
+        elif ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
+            && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
+            pr_mb_err="cannot fetch PR head $SHA: $(pr_fetch_absent)"
+        fi
+    fi
+    [ -z "$pr_mb_err" ]
+}
+pr_merge_base() {
+    pr_fetch || return 1
+    if [ "$pr_mb_done" -eq 0 ]; then
+        pr_mb_done=1
+        if ! pr_mb=$(git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || [ -z "$pr_mb" ]; then  # swallow-ok: rc checked, a failure FAILs its caller
+            pr_mb=""
+            pr_mb_err="cannot read the merge-base with origin/main"
+        fi
+    fi
+    [ -z "$pr_mb_err" ]
+}
+paper_walk() {
+    local c=$1 line p
+    printf '%s\n' "$c"
+    while line=$(git rev-list --parents -n 1 "$c" 2>/dev/null); do  # swallow-ok: an unreadable commit ends the walk, so no older paper is found
+        read -r -a p <<<"$line"
+        [ "${#p[@]}" -eq 3 ] || break
+        c=${p[1]}
+        printf '%s\n' "$c"
+    done
+}
+paper_carries() {
+    local m base
+    m=$(
+        # shellcheck source=/dev/null
+        . "$SELF_DIR/../../lib/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: rc 1 carries no paper
+        go_clean_main_merge "$PWD" "$1" "$SHA"
+    ) || return 1
+    base=$("$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null | cut -f2)  # swallow-ok: an unread base carries no paper below
+    [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$m" "$base" 2>/dev/null
+}
 ev_read_comments() {
     local p page n
     ev_pages=""
@@ -2136,9 +2222,17 @@ $ev_res" ;;
                 else
                     ev_m_rc=0
                     ev_m=$(bash "$ev_req" match --comments <(printf '%s\n' "$ev_json") --head "$SHA" 2>&1) || ev_m_rc=$?
+                    ev_at=""
+                    if [ "$ev_m_rc" -eq 1 ] && pr_fetch; then
+                        for ev_h in $(paper_walk "$SHA" | sed 1d); do
+                            ev_hm=$(bash "$ev_req" match --comments <(printf '%s\n' "$ev_json") --head "$ev_h" 2>&1) || continue
+                            ! paper_carries "$ev_h" || { ev_m=$ev_hm; ev_m_rc=0; ev_at=" (recorded at $ev_h, only clean merges of main since)"; }
+                            break
+                        done
+                    fi
                     ev_m=$(printf '%s\n' "$ev_m" | awk 'NF { l = $0 } END { print l }')
                     case "$ev_m_rc" in
-                        0) ev_out="PASS ${ev_m#evidence: }" ;;
+                        0) ev_out="PASS ${ev_m#evidence: }$ev_at" ;;
                         1) ev_out="FAIL ${ev_m#evidence: }${ev_refused:+ (opt-out refused, $ev_refused)}" ;;
                         *) ev_out="FAIL unreadable input (${ev_m#required.sh: })" ;;
                     esac
@@ -2153,66 +2247,6 @@ $ev_res" ;;
         printf '%s\n' "$ev_out" | sed -n 's/^PASS /[PASS] 25. evidence: /p'
     fi
 fi
-
-pr_mb=""
-pr_mb_err=""
-pr_fetch_done=0
-pr_mb_done=0
-_TIMEOUT_BIN=""
-# shellcheck source=../../lib/timeout-bin.sh
-. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded, and item 19 FAILs on it
-pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
-pr_fetch_why=""
-pr_fetch_spent=0
-pr_t=""
-pr_fetch_git() {
-    local limit="${READY_CHECK_FETCH_LIMIT:-25}" try=1 rc words first="" log start=$SECONDS at pr_t
-    case "$limit" in ''|0*|*[!0-9]*|???*) limit=25 ;; esac
-    [ "$limit" -le 25 ] || limit=25
-    pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
-    log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
-    while :; do
-        pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
-        [ "$pr_t" -gt 0 ] || break
-        at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
-        [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
-        words=$(tr -s '[:space:]' ' ' < "$log" | sed 's#://[^[:space:]]*@#://#g')
-        case "$rc" in 124|137) [ $((SECONDS - at)) -lt $((pr_t - 1)) ] || words="timed out, limit ${limit} s${words:+: $words}" ;; esac
-        pr_fetch_why="${words:-git exit $rc}"
-        first="${first:-$pr_fetch_why}"
-        [ "$try" -lt 3 ] && [ $((limit - pr_fetch_spent - (SECONDS - start))) -gt "$try" ] || break
-        sleep "$try"; try=$((try + 1))
-    done
-    pr_fetch_spent=$((pr_fetch_spent + SECONDS - start))
-    [ "$log" = /dev/null ] || rm -f "$log"
-    [ -n "$pr_fetch_why" ] || return 0
-    [ -z "$first" ] || [ "$first" = "$pr_fetch_why" ] || pr_fetch_why="first try: $first; last try: $pr_fetch_why"
-    return 1
-}
-pr_fetch_absent() { printf '%s' "${pr_fetch_why:-fetched, but the pull request head does not hold it: it moved, or the sha is wrong}"; }
-pr_fetch() {
-    if [ "$pr_fetch_done" -eq 0 ]; then
-        pr_fetch_done=1
-        if ! pr_fetch_git -q origin '+refs/heads/main:refs/remotes/origin/main'; then
-            pr_mb_err="cannot fetch origin/main: $pr_fetch_why"
-        elif ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
-            && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
-            pr_mb_err="cannot fetch PR head $SHA: $(pr_fetch_absent)"
-        fi
-    fi
-    [ -z "$pr_mb_err" ]
-}
-pr_merge_base() {
-    pr_fetch || return 1
-    if [ "$pr_mb_done" -eq 0 ]; then
-        pr_mb_done=1
-        if ! pr_mb=$(git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || [ -z "$pr_mb" ]; then  # swallow-ok: rc checked, a failure FAILs its caller
-            pr_mb=""
-            pr_mb_err="cannot read the merge-base with origin/main"
-        fi
-    fi
-    [ -z "$pr_mb_err" ]
-}
 
 pr_ns_rows=""
 pr_ns_done=0
@@ -4621,6 +4655,25 @@ c22_verdict() (
     [ -n "$first" ] || { printf 'FAIL\tno signed lane GO for %s remains under %s\n' "$4" "$root/lane/$scope/verdicts/lane-pr$3"; exit 0; }
     printf 'PASS\t%s\t%s\n' "$fm" "$first"
 )
+c22_paper_head() (
+    # shellcheck source=/dev/null
+    . "$1/handover-path.sh" 2>/dev/null || exit 1  # swallow-ok: no paper head leaves the head itself to c22_verdict
+    # shellcheck source=/dev/null
+    . "$1/go-gate.sh" 2>/dev/null || exit 1  # swallow-ok: as above
+    root=$(go_resolve_root "$2" 2>/dev/null) || exit 1  # swallow-ok: c22_verdict names the failure
+    scope=$(go_verdict_scope "$2" 2>/dev/null) || exit 1  # swallow-ok: c22_verdict names the failure
+    for h in $(paper_walk "$4"); do
+        for f in "$root/lane/$scope/verdicts/lane-pr$3"/*.md; do
+            [ -f "$f" ] || continue
+            go_verdict_snapshot "$f" || { echo "$h"; exit 0; }
+            line=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
+            case "$line" in
+                '**GO** for head `'"$h"'`'*|'**NO-GO** for head `'"$h"'`'*) echo "$h"; exit 0 ;;
+            esac
+        done
+    done
+    exit 1
+)
 check_lane_gate() {
     local b dir up files rc=0 lines="" r="" rnote="" lib cr anchor l lanes_txt codex marker="" cls out lanes=()
     b=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || b=""  # swallow-ok: an unreadable branch FAILs just below
@@ -4753,13 +4806,19 @@ EOF
     [ -z "$codex" ] || marker="${marker:+$marker, }$codex"
     case ",$c22_lin_fams," in *,openai,*) [ -n "$marker" ] || marker="lineage=openai" ;; esac
     rc=0
-    out=$(c22_verdict "$lib" "$anchor" "$PR" "$SHA" "$b") || rc=$?
+    c22_head=$SHA c22_note=""
+    if [ "$(c22_paper_head "$lib" "$anchor" "$PR" "$SHA")" != "$SHA" ] && pr_fetch \
+        && c22_old=$(c22_paper_head "$lib" "$anchor" "$PR" "$SHA") && [ "$c22_old" != "$SHA" ] && paper_carries "$c22_old"; then
+        c22_head=$c22_old
+        c22_note=" (only clean merges of main since)"
+    fi
+    out=$(c22_verdict "$lib" "$anchor" "$PR" "$c22_head" "$b") || rc=$?
     case "$rc:$out" in
         0:PASS*)
             out=${out#PASS	}
-            echo "[PASS] 22. lane gate: Codex-built ($marker); lane verdict GO for $SHA, model ${out%%	*} as declared by its writer (${out#*	})$rnote" ;;
+            echo "[PASS] 22. lane gate: Codex-built ($marker); lane verdict GO for $c22_head$c22_note, model ${out%%	*} as declared by its writer (${out#*	})$rnote" ;;
         0:FAIL*)
-            echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$rnote"
+            echo "[FAIL] 22. lane gate: Codex-built ($marker) and ${out#FAIL	}$c22_note$rnote"
             echo "       a Claude validating session reviews $SHA with the lane rubric R1-R4 (docs/internals/validation-gates.md §2) and records it: bash $anchor/scripts/handover/chief-kit/write-verdict.sh lane-pr$PR GO|NO-GO $SHA --lane --pr $PR --evidence-file <file> --model <id> --effort <level>"
             mark_fail ;;
         *)

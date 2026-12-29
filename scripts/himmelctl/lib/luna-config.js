@@ -81,8 +81,6 @@ function defaultConfig() {
     },
     bridge: {
       enabled: false,
-      envPath: '~/.claude/channels/telegram/.env',
-      whisper: { cli: null, model: 'ggml-small.bin' },
     },
   };
 }
@@ -196,18 +194,19 @@ const SCHEMA = {
       type: 'object',
       fields: {
         enabled: { type: 'boolean' },
-        envPath: { type: 'string' },
+        envPath: { type: 'string', optional: true },
         whisper: {
           type: 'object',
+          optional: true,
           fields: {
-            cli: { type: 'stringOrNull' },
-            model: { type: 'string' },
+            cli: { type: 'stringOrNull', optional: true },
+            model: { type: 'string', optional: true },
             modelPath: { type: 'string', optional: true, soft: true },
           },
         },
       },
     },
-    jira: section(optionalObject({ sectorField: STRING })),
+    jira: section(optionalObject({ sectorAreas: STRINGS, sectorField: STRING })),
     station: section(optionalObject({ heal: { type: 'enum', values: ['on', 'off'] } })),
     reports: section(optionalObject({
       report_day: { type: 'enum', values: ['local', 'utc'] },

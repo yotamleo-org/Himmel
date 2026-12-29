@@ -476,6 +476,10 @@ fs.writeFileSync(path.join(kbin, 'secret-tool'), [
   '      m=1; for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done',
   '      if [ "$m" = 1 ]; then printf "%s" "$val"; exit 0; fi',
   '    done <"$KSTUB_STORE"; exit 1 ;;',
+  '  search) while IFS="$(printf "\\t")" read -r attrs val; do',
+  '      m=1; for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done',
+  '      [ "$m" = 1 ] || continue; for p in $attrs; do printf "attribute.%s = %s\\n" "${p%%=*}" "${p#*=}" >&2; done',
+  '    done <"$KSTUB_STORE"; exit 0 ;;',
   'esac',
   'exit 1',
 ].join('\n') + '\n', { mode: 0o755 });
@@ -567,6 +571,18 @@ row('S0-R8 unlocked but the keyring refuses the store: the write is refused, no 
   ok(/refused the store/.test(msg), 'the write names the refusal: ' + msg);
   ok(!msg.includes(v), 'the error holds no value');
   ok(!fs.existsSync(envOf(ctx)), 'no .env was written');
+});
+
+const onVm = spawnSync('bash', ['-c', '[ -e /.dockerenv ] || [ -e /run/.containerenv ] || /usr/bin/systemd-detect-virt --quiet']).status === 0;
+(onVm ? row : (n) => console.log('SKIP - ' + n + ': on a station test-run-guard answers first'))('a made-up ctx.home reaches the resolver: nothing is stored and the fixed sentence shows', () => {
+  const ctx = mk(); const v = fake();
+  const at = { ...ctx, himmelRoot: root, env: { HIMMEL_CONFIG_DIR: path.join(kdir, 'conf-home'), HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS: kbin, NODE_ENV: '', HIMMEL_TEST_FIXTURE: '' } };
+  let msg = '';
+  withKeyring({}, () => {
+    try { store.write('JIRA_API_TOKEN', v, at); } catch (e) { msg = e.message; }
+    ok(!/secret-tool store/.test(fs.readFileSync(klog, 'utf8')), 'no store call');
+  });
+  ok(msg.includes('the keyring refused the store; nothing was written; run `himmel-secrets put JIRA_API_TOKEN` in a terminal to see why'), 'the sentence: ' + msg);
 });
 
 row('S0-R8 removing a token the keyring still serves is refused, saying it cannot delete it, and .env is untouched', () => {

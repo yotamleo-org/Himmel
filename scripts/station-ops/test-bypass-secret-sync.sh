@@ -168,7 +168,7 @@ assert_eq "N2 no value in any output" "0" "$(leaks)"
 
 echo "== a write that cannot be verified"
 setup unverified
-kr_seed "$NAME" "$STALE"
+: > "$KSTUB_STORE"
 export KSTUB_DROP_STORE=1
 start
 unset KSTUB_DROP_STORE

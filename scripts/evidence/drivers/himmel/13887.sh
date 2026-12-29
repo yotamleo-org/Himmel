@@ -79,13 +79,14 @@ cp "$repo/scripts/doctor-cadence.sh" "$repo/scripts/doctor-counts.sh" "$primary/
 # shellcheck disable=SC2016  # the stubs expand these when they run
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"$CALLS"\n[ "$1" != pr-cache ] || echo row\n' >"$primary/scripts/worktree.sh"
 printf '#!/usr/bin/env bash\necho "Summary: 0 FAIL, 0 WARN"\n' >"$primary/scripts/himmel-doctor.sh"
+printf 'process.exit(0);\n' >"$work/inventory.js"
 
 fire() {
     local settings_dir="$1" label="$2"
     : >"$calls"
     HOME="$home" HIMMEL_CONFIG_DIR="$settings_dir" CALLS="$calls" STATE_FEED_STATE_DIR="$work/feed-$label" STATE_FEED_WORKTREE="$primary/scripts/worktree.sh" \
-        bash scripts/state/state-feed-cadence.sh run-hourly --repo "$primary" >/dev/null 2>&1
-    chores="$(grep -c . "$calls")"
+        STATE_FEED_IMPORT_WORK="$work/inventory.js" bash scripts/state/state-feed-cadence.sh run-hourly --repo "$primary" >/dev/null 2>&1
+    chores="$(grep -c '^prune' "$calls")"
     : >"$calls"
     HOME="$home" HIMMEL_CONFIG_DIR="$settings_dir" CALLS="$calls" HIMMEL_DOCTOR_STATE_DIR="$work/doctor-$label" DOCTORCAD_JIRA_CMD=/bin/false \
         bash "$primary/scripts/doctor-cadence.sh" run >/dev/null 2>&1

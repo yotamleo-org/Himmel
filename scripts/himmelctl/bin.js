@@ -393,6 +393,8 @@ const OPTION_FLAGS = {
   lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes',
   prune: '--prune',
   noNetwork: '--no-network',
+  deep: '--deep',
+  guard: '--guard',
   writeTracked: '--write-tracked',
   preset: '--preset',
   purgeState: '--purge-state',
@@ -423,6 +425,9 @@ const OPTION_DEFAULTS = {
   verbose: false,
   noColor: false,
   noSudo: false,
+  noNetwork: false,
+  deep: false,
+  guard: false,
 };
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -456,6 +461,7 @@ function parseArgs(argv) {
     withHermes: false,
     prune: false,
     noNetwork: false,
+    deep: false,
     writeTracked: false,
     preset: null,
     purgeState: false,
@@ -966,10 +972,10 @@ async function handleMissing(missing, args) {
 }
 
 const PROFILE_PRESETS = {
-  starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
-  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
-  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd', 'graphmap'], bridge: 'on', whisperModel: 'ggml-large-v3-turbo.bin' },
-  custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
+  starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
+  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
+  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd', 'graphmap'], bridge: 'on' },
+  custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
 };
 
 const PROFILE_HELP = {
@@ -1092,34 +1098,8 @@ const SECRETS_WALK_HELP = {
 
 const BRIDGE_HELP = {
   off: 'no telegram bridge configured',
-  on: 'configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)',
+  on: 'configure telegram voice/text ingestion (optional persistence)',
 };
-
-const WHISPER_MODEL_FILENAMES = {
-  tiny: 'ggml-tiny.bin',
-  base: 'ggml-base.bin',
-  small: 'ggml-small.bin',
-  medium: 'ggml-medium.bin',
-  'large-v3': 'ggml-large-v3.bin',
-  'large-v3-turbo': 'ggml-large-v3-turbo.bin',
-};
-
-const WHISPER_MODEL_HELP = {
-  tiny: '~75MB — fastest, least accurate',
-  base: '~142MB — fast, low accuracy',
-  small: '~466MB — current default, balanced speed/accuracy',
-  medium: '~1.5GB — slower, better accuracy',
-  'large-v3': '~3.1GB — best accuracy, slowest',
-  'large-v3-turbo': '~1.6GB — near-large-v3 accuracy at much higher speed',
-  custom: 'enter any other ggml model filename',
-};
-
-function whisperModelKeyFor(filename) {
-  for (const key of Object.keys(WHISPER_MODEL_FILENAMES)) {
-    if (WHISPER_MODEL_FILENAMES[key] === filename) return key;
-  }
-  return 'custom';
-}
 
 function serialize(answers) {
   return JSON.stringify(answers, null, 2);
@@ -1146,14 +1126,7 @@ function buildAnswers(profile, devOverlay, scope, vaultMode, vaultPath, handover
 }
 
 function defaultBridgeSectionAnswer() {
-  const d = lunaConfigLib.defaultConfig();
-  return {
-    enabled: false,
-    envPath: d.bridge.envPath,
-    whisperCli: d.bridge.whisper.cli || '',
-    whisperModel: d.bridge.whisper.model,
-    installPersistence: false,
-  };
+  return { enabled: false, installPersistence: false };
 }
 
 function shouldPrompt(args) {
@@ -1672,13 +1645,6 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
 
     const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
     if (bridgeAns === 'on') {
-      const bd = defaultBridgeSectionAnswer();
-      const envPath = await askPath(ask, `? bridge .env path (default: ${bd.envPath})\n> `, bd.envPath);
-      const whisperCli = await askPath(ask, `? whisper CLI path (blank = autodetect) (default: ${bd.whisperCli || '(autodetect)'})\n> `, bd.whisperCli);
-      const whisperModelKey = await askNumberedEnum(ask, 'whisper model', Object.keys(WHISPER_MODEL_FILENAMES).concat(['custom']), whisperModelKeyFor(preset.whisperModel), WHISPER_MODEL_HELP);
-      const whisperModel = whisperModelKey === 'custom'
-        ? await askPath(ask, `? whisper model filename (default: ${preset.whisperModel})\n> `, preset.whisperModel)
-        : WHISPER_MODEL_FILENAMES[whisperModelKey];
       const persistArtifact = adopterProfileLib.bridgePersistenceArtifact();
       let installPersistence = false;
       if (persistArtifact) {
@@ -1687,7 +1653,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
       } else {
         console.log(`himmelctl: bridge persistence has no installer for platform '${process.platform}' — skipping the consent prompt; install/enable it manually (see docs/setup)`);
       }
-      bridge = { enabled: true, envPath: envPath, whisperCli: whisperCli, whisperModel: whisperModel, installPersistence: installPersistence };
+      bridge = { enabled: true, installPersistence: installPersistence };
     } else {
       bridge = defaultBridgeSectionAnswer();
     }
@@ -1895,32 +1861,20 @@ function loadProfile(p, persist = false) {
     if (typeof obj.bridge.enabled !== 'boolean') {
       profileError(p, `field 'bridge.enabled' must be a boolean (got ${JSON.stringify(obj.bridge.enabled)})`);
     }
-    if (obj.bridge.enabled) {
-      if (typeof obj.bridge.envPath !== 'string') {
-        profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
-      }
-      if (typeof obj.bridge.whisperCli !== 'string') {
-        profileError(p, `field 'bridge.whisperCli' must be a string (got ${JSON.stringify(obj.bridge.whisperCli)})`);
-      }
-      if (typeof obj.bridge.whisperModel !== 'string') {
-        profileError(p, `field 'bridge.whisperModel' must be a string (got ${JSON.stringify(obj.bridge.whisperModel)})`);
-      }
-      if (typeof obj.bridge.installPersistence !== 'boolean') {
-        profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
-      }
-    } else {
-      if (obj.bridge.envPath !== undefined && typeof obj.bridge.envPath !== 'string') {
-        profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
-      }
-      if (obj.bridge.whisperCli !== undefined && typeof obj.bridge.whisperCli !== 'string') {
-        profileError(p, `field 'bridge.whisperCli' must be a string (got ${JSON.stringify(obj.bridge.whisperCli)})`);
-      }
-      if (obj.bridge.whisperModel !== undefined && typeof obj.bridge.whisperModel !== 'string') {
-        profileError(p, `field 'bridge.whisperModel' must be a string (got ${JSON.stringify(obj.bridge.whisperModel)})`);
-      }
-      if (obj.bridge.installPersistence !== undefined && typeof obj.bridge.installPersistence !== 'boolean') {
-        profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
-      }
+    if (obj.bridge.enabled && typeof obj.bridge.installPersistence !== 'boolean') {
+      profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
+    }
+    if (obj.bridge.envPath !== undefined && typeof obj.bridge.envPath !== 'string') {
+      profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
+    }
+    if (obj.bridge.whisperCli !== undefined && typeof obj.bridge.whisperCli !== 'string') {
+      profileError(p, `field 'bridge.whisperCli' must be a string (got ${JSON.stringify(obj.bridge.whisperCli)})`);
+    }
+    if (obj.bridge.whisperModel !== undefined && typeof obj.bridge.whisperModel !== 'string') {
+      profileError(p, `field 'bridge.whisperModel' must be a string (got ${JSON.stringify(obj.bridge.whisperModel)})`);
+    }
+    if (obj.bridge.installPersistence !== undefined && typeof obj.bridge.installPersistence !== 'boolean') {
+      profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
     }
   }
   const droppedRetired = [];
@@ -2403,32 +2357,13 @@ function previewHandoverAndPlugins(answers) {
   }
 }
 
-function bridgeEnvProbeCtx(bridge) {
-  const configured = (bridge && bridge.envPath) || lunaConfigLib.defaultConfig().bridge.envPath;
-  const configuredPath = expandHome(configured);
-  const envPath = process.env.TELEGRAM_ENV ? expandHome(process.env.TELEGRAM_ENV) : configuredPath;
+function bridgeEnvProbeCtx() {
+  const envPath = expandHome(process.env.TELEGRAM_ENV || '~/.claude/channels/telegram/.env');
   const base = path.basename(envPath);
   return { dir: path.dirname(envPath), base: base, file: `./${base}` };
 }
 
-function envOverrideOrConfigured(envKey, configuredValue) {
-  if (process.env[envKey]) return process.env[envKey];
-  return configuredValue || undefined;
-}
-
-function whisperDirPath() {
-  const home = process.env.HOME || os.homedir();
-  return process.env.WHISPER_DIR || path.join(home, '.himmel', 'whisper');
-}
-function resolveWhisperEnvOverrides(bridge) {
-  const configuredModelFull = (bridge && bridge.whisperModel) ? path.join(whisperDirPath(), bridge.whisperModel) : undefined;
-  return {
-    WHISPER_CLI: envOverrideOrConfigured('WHISPER_CLI', bridge && bridge.whisperCli),
-    WHISPER_MODEL: process.env.WHISPER_MODEL || configuredModelFull,
-  };
-}
-
-function runBridgeReadinessProbes(bridge) {
+function runBridgeReadinessProbes() {
   const safe = (label, item, ctx) => {
     try {
       return probesLib.runProbe(item, ctx);
@@ -2439,23 +2374,22 @@ function runBridgeReadinessProbes(bridge) {
   const platform = process.platform;
   const baseEnv = process.env;
 
-  const whisperEnv = Object.assign({}, baseEnv, resolveWhisperEnvOverrides(bridge));
   const whisperReady = safe('cmd:whisper_ready',
     { probe: { type: 'cmd:whisper_ready' } },
-    { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: whisperEnv });
+    { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: baseEnv });
 
   const pythonInterpreter = safe('cmd:python_interpreter',
     { probe: { type: 'cmd:python_interpreter' } },
     { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: baseEnv });
 
-  const envInfo = bridgeEnvProbeCtx(bridge);
+  const envInfo = bridgeEnvProbeCtx();
   const jiraNudgeEnvPath = path.join(repoRoot(), '.env');
   const bridgeEnvPath = path.join(envInfo.dir, envInfo.base);
   let distinctTokens;
   if (normalizePathForCompare(bridgeEnvPath) === normalizePathForCompare(jiraNudgeEnvPath)) {
     distinctTokens = {
       actual: 'degraded',
-      detail: `bridge.envPath (${bridgeEnvPath}) resolves to the SAME file as the repo-root .env (${jiraNudgeEnvPath}) — not applicable: there is only one file to compare, so distinct-tokens cannot tell the bridge and the HIMMEL_JIRA_NUDGE relay apart. Point bridge.envPath at its own file.`,
+      detail: `the bridge .env file (${bridgeEnvPath}) resolves to the SAME file as the repo-root .env (${jiraNudgeEnvPath}) — not applicable: there is only one file to compare, so distinct-tokens cannot tell the bridge and the HIMMEL_JIRA_NUDGE relay apart. Point TELEGRAM_ENV at its own file.`,
     };
   } else {
     distinctTokens = safe('distinct-tokens', {
@@ -2474,10 +2408,10 @@ function normalizePathForCompare(p) {
   return path.resolve(p);
 }
 
-function probeOneSecret(entry, bridge) {
+function probeOneSecret(entry) {
   try {
     if (entry.probe === 'cmd:telegram_getme') {
-      const envInfo = bridgeEnvProbeCtx(bridge);
+      const envInfo = bridgeEnvProbeCtx();
       const r = probesLib.runProbe(
         { probe: { type: 'cmd:telegram_getme', envFile: envInfo.file, tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } },
         { repoRoot: repoRoot(), targetPath: envInfo.dir, scope: 'project', env: process.env },
@@ -2487,10 +2421,9 @@ function probeOneSecret(entry, bridge) {
       return { status: 'unconfigured', detail: r.detail };
     }
     if (entry.probe === 'cmd:whisper_ready') {
-      const whisperEnv = Object.assign({}, process.env, resolveWhisperEnvOverrides(bridge));
       const r = probesLib.runProbe(
         { probe: { type: 'cmd:whisper_ready' } },
-        { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: process.platform, env: whisperEnv },
+        { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: process.platform, env: process.env },
       );
       if (r.actual === 'present') return { status: 'configured', detail: r.detail };
       if (r.actual === 'degraded') return { status: 'degraded', detail: r.detail };
@@ -2586,7 +2519,7 @@ function scopedOutLine(skipped) {
   return `  (scoped out ${skipped.length} secret(s) for feature(s) not selected in this profile: ${features.join(', ')} — skip these unless you opt in later)`;
 }
 
-function runSecretsWalk(bridge, answers) {
+function runSecretsWalk(answers) {
   const results = [];
   const { scoped, skipped } = scopeSecretsByFeature(answers);
   const line = scopedOutLine(skipped);
@@ -2603,7 +2536,7 @@ function runSecretsWalk(bridge, answers) {
     if (sourcesKey && lunaSourceCache.has(sourcesKey)) {
       r = lunaSourceCache.get(sourcesKey);
     } else {
-      r = probeOneSecret(entry, bridge);
+      r = probeOneSecret(entry);
       if (sourcesKey) lunaSourceCache.set(sourcesKey, r);
     }
     console.log(`    probe:   ${r.status} — ${r.detail}`);
@@ -2915,7 +2848,7 @@ function previewLunaSections(answers) {
     if (!bridgeSupplied) {
       console.log('DRY: profile carries no bridge section — bridge.* would be left untouched on disk');
     } else if (bridge.enabled) {
-      console.log(`DRY: bridge config -> envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel} (~/.himmel/config.json)`);
+      console.log('DRY: bridge config -> enabled=true (~/.himmel/config.json)');
       console.log('DRY: bridge readiness probes (cmd:whisper_ready, cmd:python_interpreter, distinct-tokens) — would run; a failed probe skips arm/enable, never aborts the install');
       if (bridge.installPersistence) {
         const r = attemptBridgePersistence({ dryRun: true });
@@ -3004,12 +2937,6 @@ function applyLunaSectionsStep(answers) {
   if (bridgeSupplied) {
     doc.bridge.enabled = Boolean(bridge.enabled);
     supplied.add('bridge.enabled');
-    if (bridge.enabled) {
-      doc.bridge.envPath = bridge.envPath;
-      doc.bridge.whisper.cli = bridge.whisperCli || null;
-      doc.bridge.whisper.model = bridge.whisperModel;
-      for (const p of ['bridge.envPath', 'bridge.whisper.cli', 'bridge.whisper.model']) supplied.add(p);
-    }
   } else {
     console.log('himmelctl: profile carries no bridge section — bridge.* left untouched on disk');
   }
@@ -3084,11 +3011,11 @@ function applyLunaSectionsStep(answers) {
   if (secretsWalk === 'run') {
     console.log('');
     console.log('── secrets walk (instruction card + probe; himmelctl never harvests the value) ──');
-    result.secretsWalkResults = runSecretsWalk(bridge, answers);
+    result.secretsWalkResults = runSecretsWalk(answers);
   }
 
   if (bridgeSupplied && bridge.enabled) {
-    result.bridgeProbes = runBridgeReadinessProbes(bridge);
+    result.bridgeProbes = runBridgeReadinessProbes();
     if (bridge.installPersistence) {
       if (!configSaveOk) {
         result.bridgePersistence = {

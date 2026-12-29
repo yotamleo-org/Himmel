@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the local CodeRabbit adapter clears a major finding only on a signed cross-family judge GO at the exact head
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:255
+# mutate: scripts/cr/coderabbit-local.mjs::go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name" || { why="$qid/$name carries no valid mac"; continue; }
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a live T3 judge thread; both are stubbed
 

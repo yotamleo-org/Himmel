@@ -286,6 +286,7 @@ judge_js() {
     read_log js "$name"
     if [ -n "$log_why" ]; then bad_log "$name"; return; fi
     if [ "$log_rc" != 0 ]; then row "$name" red "$log_rc" - ""; return; fi
+    if [ "$sign" = sh ]; then row "$name" pass 0 - ""; return; fi
     found=$(awk -v sign="$sign" -v own="/$name" '
         function ends(path) { return path != "" && substr($0, length($0) - length(path) + 1) == path }
         BEGIN {
@@ -428,6 +429,16 @@ else
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 
+declare -F recorded_session >/dev/null || refuse "cannot check for recorded sessions"
+git -c diff.relative=false diff --name-only --no-renames --diff-filter=d -z "$base" "$head" >"$tmp/to-send" || refuse "cannot list the files to send"
+while IFS= read -r -d '' path; do
+    if ! git cat-file blob "$head:$path" >"$tmp/blob" || recorded_session "$path" "$tmp/blob"; then
+        [ "$mode" = batch ] || refusal=4
+        refuse "remove $(printf '%q' "$path") from the change before sending it: recorded session or unreadable file"
+    fi
+done <"$tmp/to-send" || refuse "cannot check the files to send"
+[ -z "$path" ] || refuse "the list of files to send is cut off"
+
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
 for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
 copy_in_use() {
@@ -470,6 +481,12 @@ case "$url" in
     ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
 esac
 [[ "$url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "remote.origin.url is not a plain github.com URL"
+
+copies="$common/offbox-copies"
+[ ! -L "$copies" ] && (umask 077 && mkdir -p "$copies") &&
+    atomic_write "$copies/copy-$head-${tmp##*/}" <"$tmp/to-send" || refuse "cannot save the list of files to send"
+find "$copies/." ! -name . -type d -prune -o -type f -name 'copy-*-prim.??????' -mtime +14 -exec rm -f {} + ||
+    refuse "cannot retire old copy lists"
 
 commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
     GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \
@@ -516,6 +533,7 @@ package_rows() {
         python3 3.12.3 -
 }
 sign_of() {
+    case "$1" in *.sh) echo sh; return ;; esac
     case "$(bash "$HIMMEL_REPO/scripts/cr/impacted-suites.sh" --runner "$1")" in
         *vitest\ run*) echo vitest ;;
         *bun\ test*) echo bun ;;

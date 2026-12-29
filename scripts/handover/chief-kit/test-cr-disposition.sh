@@ -14,6 +14,7 @@
 # Platform guard: POSIX bash 3.2+.
 KP=HIMMEL
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 GOSH="$HERE/go.sh"
@@ -42,7 +43,7 @@ exit 91
 STUB
 cat > "$tmp/bin/jira" <<'STUB'
 #!/usr/bin/env bash
-[ "$1" = get ] && [ "$2" = @@KP@@-6352 ] && { printf '@@KP@@-6352\tBug\tTo Do\tt\n'; exit 0; }
+[ "$1" = get ] && case "$2" in @@KP@@-6352|@@KP@@-1) printf '%s\tBug\tTo Do\tt\n' "$2"; exit 0 ;; esac
 echo "Issue does not exist" >&2; exit 1
 STUB
 sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/jira"; rm -f "$tmp/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
@@ -113,7 +114,7 @@ rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD"
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "2: record from a chief worker -> exit 3" "$rc" "3"
 AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
-cp "$(command -v bash)" "$AGYW/bin/agy"
+stand_in_program "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
