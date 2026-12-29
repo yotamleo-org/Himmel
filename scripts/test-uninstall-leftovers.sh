@@ -131,7 +131,7 @@ stuck_folder() {
   mkdir -p "$X/stuck-bin"
   cat > "$X/stuck-bin/rmdir" <<EOF
 #!/bin/sh
-case "\$*" in *himmel_tmp*) exit 1 ;; esac
+case "\$*" in *himmel_tmp) exit 1 ;; esac
 exec $(command -v rmdir) "\$@"
 EOF
   chmod +x "$X/stuck-bin/rmdir"
