@@ -1139,7 +1139,8 @@ const SUBJECT_ROWS = new Map(Object.entries({
   'block-vault-sweep.sh': { need: ['HIMMEL_VAULT_SWEEP_DENY'] },
 }));
 const PLAIN_COMMAND_RE = /^[A-Za-z0-9 _./:=,@+%-]+$/;
-const SUBJECT_LIBS = ['lib/hook-jq.sh', 'lib/guard-unwrap.sh', '../lib/workflow-guards.sh'];
+const SUBJECT_LOG_BYTES = 8 * 1024 * 1024;
+const SUBJECT_LIBS =['lib/hook-jq.sh', 'lib/guard-unwrap.sh', '../lib/workflow-guards.sh'];
 
 function readable(file) {
   try {
@@ -1181,7 +1182,10 @@ function subjectNote(file, line) {
   try {
     const dir = path.join(os.homedir(), '.himmel', 'log', 'subject');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.appendFileSync(path.join(dir, file), `${line}\n`, { mode: 0o600 });
+    const full = path.join(dir, file);
+    const held = fs.statSync(full, { throwIfNoEntry: false });
+    if (held && held.size >= SUBJECT_LOG_BYTES) return;
+    fs.appendFileSync(full, `${line}\n`, { mode: 0o600 });
   } catch {
     return;
   }

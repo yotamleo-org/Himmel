@@ -41,6 +41,11 @@ ANSWER=1 runs block-fork-sync-pr Bash 'ls -la'
 grep -qx 'block-fork-sync-pr.sh 0' "$LOG/answered.log" || fail "off: an answer not counted"
 ! grep -r 'ls -la' "$LOG" || fail "off: command text written"
 
+truncate -s 9M "$LOG/would-skip.log"
+before=$(wc -c <"$LOG/would-skip.log")
+runs block-fork-sync-pr Bash 'ls -la'
+[ "$(wc -c <"$LOG/would-skip.log")" = "$before" ] || fail "off: a full count log still grows"
+
 switch nonsense
 runs block-fork-sync-pr Bash 'ls -la'
 
