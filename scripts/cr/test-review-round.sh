@@ -324,6 +324,20 @@ count_starts rr-many 12
 assert_eq "$rc" "3" "13744 many commits: the open findings are still refused"
 assert_has "$out" "12 still-open" "13744 every commit off the head stays open"
 assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the ledger"
+assert_eq "$((few > 0))" "1" "13744 control: the counting git is the one that ran"
+git -C "$repo" checkout -q main 2>/dev/null
+gap_root="$(git -C "$repo" commit-tree "$head_a^{tree}" -m gap-root)"
+gap_found="$(mint gap-2 "$(mint gap-1 "$gap_root")")"
+gap_head="$(mint gap-3 "$gap_found")"
+gap_obj="$git_dir/objects/${gap_root:0:2}/${gap_root:2}"
+agreed_row rr-gap "$gap_found" gap-1
+git -C "$repo" branch -f rr-gap "$gap_head" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-gap
+mv "$gap_obj" "$tmp/gap-obj" || fail "13744 fixture: the oldest commit is not a loose object"
+out="$(cd "$repo" && bash "$RR" promote --check --branch rr-gap --head "$gap_head" 2>&1)"
+assert_has "$out" "would-promote gap-1@" "13744 an unreadable older commit does not stop the ancestor answer"
+mv "$tmp/gap-obj" "$gap_obj"
+git -C "$repo" checkout -q main 2>/dev/null
 agreed_row rr-names "${head_a:0:10}" short-1
 agreed_row rr-names 0123456789012345678901234567890123456789 ghost-1
 git -C "$repo" branch -f rr-names "$head_b" >/dev/null 2>&1
@@ -332,7 +346,6 @@ promote_check rr-names
 assert_eq "$rc" "3" "13744 an unknown commit is still refused"
 assert_has "$out" "would-promote short-1@" "13744 a shortened commit still resolves"
 assert_has "$out" "still-open ghost-1@" "13744 an unknown commit stays open"
-git -C "$repo" checkout -q main 2>/dev/null
 
 git -C "$repo" checkout -q main 2>/dev/null
 h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1

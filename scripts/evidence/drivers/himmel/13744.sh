@@ -16,6 +16,7 @@ export GIT_AUTHOR_NAME=p GIT_AUTHOR_EMAIL=p GIT_COMMITTER_NAME=p GIT_COMMITTER_E
 repo="$w/repo"
 mkdir -p "$repo" "$w/shim" || fail "fixture folders"
 git -C "$repo" -c init.defaultBranch=proof init -q || fail "no scratch repository"
+git -C "$repo" config commit.gpgsign false || fail "no scratch config"
 git -C "$repo" commit -q --allow-empty -m base || fail "no base commit"
 tree="$(git -C "$repo" rev-parse 'HEAD^{tree}')"
 base="$(git -C "$repo" rev-parse HEAD)"

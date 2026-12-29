@@ -3357,11 +3357,17 @@ function isAncestorOfHead(commit, head = e.FULL_HEAD) {
   const h = String(commit || "");
   if (!h) return false;
   if (h === head) return true;
-  if (head === e.FULL_HEAD && HEX_NAME.test(h)) {
-    if (!headHistory) headHistory = new Set(cp.execFileSync("git", ["rev-list", head],
-      {encoding: "utf8", maxBuffer: Infinity}).split("\n").filter(Boolean));
-    const found = commitOf(h);
-    return !ambiguousNames.has(h) && headHistory.has(found);
+  if (head === e.FULL_HEAD && HEX_NAME.test(h) && headHistory !== null) {
+    if (!headHistory) {
+      try {
+        headHistory = new Set(cp.execFileSync("git", ["rev-list", head],
+          {encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "ignore"]}).split("\n").filter(Boolean));
+      } catch { headHistory = null; }
+    }
+    if (headHistory) {
+      const found = commitOf(h);
+      return !ambiguousNames.has(h) && headHistory.has(found);
+    }
   }
   const key = [h, head].join(SEP);
   if (!ancestorCache.has(key)) {
