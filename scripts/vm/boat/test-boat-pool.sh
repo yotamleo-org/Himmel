@@ -833,13 +833,76 @@ for condition in gone error stopping; do
     if [ "$condition" = gone ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; else remote_state "$condition"; fi
     run --max-sandboxes 1 -- cat a.txt
     check "$condition: the same run gets a replacement" rc_is 0
+    check "$condition: rejected before preparation" said "bx_fake1 is no longer usable"
     check "$condition: the replacement ran the command" printed alpha
     check "$condition: only the replacement stays in the pool" state_is '[.sandboxes[].id] | tostring' '["bx_fake2"]'
     check "$condition: the old machine is not resumed" calls_are resume 0
+
+    new_case "acquire-$condition"
+    pool acquire --billed
+    if [ "$condition" = gone ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; else remote_state "$condition"; fi
+    pool acquire --billed --max-sandboxes 1
+    check "$condition: acquire succeeds" rc_is 0
+    check "$condition: acquire offers only the replacement" test "$(cat "$CASE/out")" = bx_fake2
 done
+new_case acquire-sleeping
+sleeping_machine
+pool acquire --billed --max-starts-per-day 1
+check "acquire: the wake needs a start" rc_is 4
+check "acquire: a refused wake offers no machine" test ! -s "$CASE/out"
+check "acquire: a refused wake sends no resume" calls_are resume 0
+pool acquire --billed --max-sandboxes 1
+check "acquire: a stopped machine is resumed" calls_are resume 1
+check "acquire: the resumed machine is offered" printed bx_fake1
+check "acquire: the wake is counted" state_is '.starts | length' 2
+check "acquire: the machine is left free" state_is '.sandboxes[0].busy' null
+pool acquire --billed --count 2
+remote_state stopped
+pool acquire --billed --max-starts-per-day 3
+check "acquire: an awake machine suffices" test "$(cat "$CASE/out")" = bx_fake2
+check "acquire: no extra resume" calls_are resume 1
+
+new_case acquire-race
+pool acquire --billed
+cat >"$F/on-new" <<SH
+#!/usr/bin/env bash
+if [ -d "$F/sandboxes/bx_fake1" ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; fi
+SH
+chmod +x "$F/on-new"
+pool acquire --billed --count 2 --max-sandboxes 2
+check "acquire: a machine lost during a start is replaced" test "$(cat "$CASE/out")" = $'bx_fake2\nbx_fake3'
+
+new_case wake-no-timeout
+sleeping_machine
+mkdir "$CASE/tools"
+while IFS= read -r tool; do ln -s "$tool"/* "$CASE/tools/" 2>/dev/null; done < <(tr ':' '\n' <<<"$PATH")
+rm -f "$CASE/tools/timeout" "$CASE/tools/gtimeout"
+PATH="$CASE/tools" run -- true
+check "wake without GNU timeout: the command runs" rc_is 0
+check "wake without GNU timeout: the resume reached Boat" calls_are resume 1
+check "wake without GNU timeout: the machine is kept" state_is '.sandboxes[0].id' bx_fake1
+
+new_case wake-lost
+pool acquire --billed
+remote_state stopped
+wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = limits ]; then
+    jq '.sandboxes = []' "$CASE/pool/default/pool.json" >"$CASE/empty" && mv "$CASE/empty" "$CASE/pool/default/pool.json"
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+run -- true
+check "wake: an empty pool during admission reports the lost lease" said "admission refused: lease-lost"
+check "wake: a lost lease sends no resume" calls_are resume 0
+check "wake: a lost lease books no start" state_is '.starts | length' 1
+
 new_case unreadable-list
 pool acquire --billed
 : >"$F/list-garbage"
+pool acquire --billed
+check "acquire: an unreadable list refuses reuse" rc_is 4
+check "acquire: an unreadable list offers nothing" test ! -s "$CASE/out"
 run -- true
 check "an unreadable list stops reuse" rc_is 125
 check "an unreadable list leaves the machine available" state_is '.sandboxes[0] | [.state, .busy] | tostring' '["warm",null]'
@@ -962,6 +1025,9 @@ SH
     check "missing python3: full copy" said "copying the whole checkout"
     check "missing python3: the run passes" rc_is 0
     check "missing python3: the file arrived" printed changed
+    check "missing python3: plain file mode" test "$(ls -ld "$(box_dir)/a.txt" | cut -c1-10)" = -rw-r--r--
+    check "missing python3: executable mode" test "$(ls -ld "$(box_dir)/b.txt" | cut -c1-10)" = -rwxr-xr-x
+    check "missing python3: folder mode" test "$(ls -ld "$(box_dir)/sub dir" | cut -c1-10)" = drwxr-xr-x
 }
 
 differences() {

@@ -70,7 +70,18 @@ pause() {
 }
 
 boat_cli() {
-    ${CLI_SECS:+timeout -k 2 "$CLI_SECS"} env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
+    set -- env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-$HOME}" LANG=C BOAT_NO_UPDATE=1 "$BOAT_BIN" "$@"
+    if [ -z "${CLI_SECS:-}" ]; then
+        "$@"
+    elif command -v timeout >/dev/null 2>&1; then
+        timeout -k 2 "$CLI_SECS" "$@"
+    else
+        python3 -I -c 'import subprocess, sys
+try:
+    sys.exit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)' "$CLI_SECS" "$@"
+    fi
 }
 account_limits() { CLI_SECS=20 boat_cli limits --json </dev/null 2>/dev/null 9>&-; }
 need_cli() { [ -n "$BOAT_BIN" ] && [ -x "$BOAT_BIN" ] || die 2 "no boat CLI on PATH"; }
@@ -192,7 +203,7 @@ admit_start() {
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
     ! boat_closed || { echo closed; return 4; }
     units="$(state_read | jq --arg type "$TYPE" --arg wake "${1-}" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
-        '[.sandboxes[].type, ($type | select($wake == ""))] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
+        '[.sandboxes[].type, ($type | select($wake == ""))] | map(if . == "small" then $small else $default end) | add // 0')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
     wallet="$(boat_wallet_record "$PLAN")"
     reason="$(jq -rn --argjson l "$limits" --argjson wallet "$wallet" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) "$BOAT_WALLET_JQ"'
@@ -438,16 +449,18 @@ lease() {
     local out old_id old_slot reason rc
     CAPACITY=""
     now
-    out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
+    out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)
+            | select(.id | IN($ready[]) | not)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
                 out: {action: "reuse", id: $pick.id, slot: $pick.slot, worktree: $pick.worktree}}
+          elif $verb == "acquire" then {state: ., out: {action: "acquire"}}
           elif (.sandboxes | length) < $max then {state: ., out: {action: "start"}}
           else ([.sandboxes[] | select(.state == "warm" and .busy == null and .config != $config)] | sort_by(.last_used) | first) as $old
             | if $old == null then {state: ., out: {action: "full"}}
               else {state: (.sandboxes |= map(if .slot == $old.slot then .state = "reaping" | .busy = {pid: $pid, since: $now, until: ($now + 300)} else . end)),
                 out: {action: "evict", id: $old.id, slot: $old.slot}} end end' \
-        --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
+        --arg verb "$verb" --argjson ready "${2:-[]}" --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
         reuse)
             LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"
@@ -455,13 +468,14 @@ lease() {
                 rc=$?
                 if [ "$rc" = 3 ]; then
                     drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
-                    lease "$1"
+                    lease "$@"
                     return
                 fi
                 tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null else . end) | {state: ., out: null}' \
                     --arg id "$LEASE_ID" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 return "$rc"
             } ;;
+        acquire) start_one free || return; LEASE_ID="$NEW_ID"; return 0 ;;
         start) start_one hold || return; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
         evict)
             old_id="$(jq -r .id <<<"$out")" old_slot="$(jq -r .slot <<<"$out")"
@@ -477,12 +491,18 @@ lease() {
             if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
             forget "$old_slot" || die 2 "$MALFORMED"
             log "deleted idle $old_id of another configuration to make room"
-            lease "$1"
+            lease "$@"
             return ;;
         full) CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
         *) return 3 ;;
     esac
-    HELD="$HELD$LEASE_ID "
+    if [ "$verb" = acquire ]; then
+        now
+        tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null | .last_used = $now else . end) | {state: ., out: null}' \
+            --arg id "$LEASE_ID" --argjson pid "$$" --argjson now "$NOW" >/dev/null || die 2 "$MALFORMED"
+    else
+        HELD="$HELD$LEASE_ID "
+    fi
 }
 may_extend() {
     local reason open waited=0 asked=0
@@ -998,11 +1018,11 @@ stage_payload() {
 }
 idle_ids() {
     now
-    state_read | jq -r --argjson now "$NOW" --arg config "$CONFIG" '.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config) | .id'
+    state_read | jq -c --argjson now "$NOW" --arg config "$CONFIG" '[.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config) | .id]'
 }
 
 cmd_acquire() {
-    local ids
+    local ids rows ready fresh=""
     read_places
     boat_listed
     if [ "$PLACED" = 1 ]; then
@@ -1015,11 +1035,19 @@ cmd_acquire() {
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
-        [ "$(grep -c . <<<"$ids")" -lt "$COUNT" ] || break
-        start_one free
+        ready="$ids"
+        if jq -e --arg fresh "$fresh" 'any(.[]; . != $fresh)' <<<"$ids" >/dev/null; then
+            rows="$(listing "himmel-pool=$LABEL")" || die 4 "cannot list the pool's sandboxes"
+            ready="$(jq -c --argjson ids "$ids" --arg fresh "$fresh" '[.. | objects | select(.id | IN($ids[]))]
+                | group_by(.id) | map(select(length == 1) | .[0] | select(.state | IN("ready","idle","running")) | .id) as $awake
+                | $ids | map(select(. == $fresh or IN($awake[])))' <<<"$rows")" || exit 4
+        fi
+        [ "$(jq length <<<"$ready")" -lt "$COUNT" ] || break
+        lease "" "$ready"
         case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
+        fresh="$LEASE_ID"
     done
-    printf '%s\n' "$ids"
+    jq -r '.[]' <<<"$ready"
 }
 
 boat_allows() {
