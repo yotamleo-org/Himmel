@@ -74,8 +74,8 @@ export default async function* nodeSuiteReporter(source) {
   }
   for (const file of started) {
     if (finished.has(file)) continue;
-    complete = false;
     process.exitCode = 1;
+    complete = false;
     console.error(`node-suite-reporter: ${file} did not report the end of its run`);
     refused.push(`${relative(process.cwd(), file)} did not report the end of its run: it ran no node:test test, or its process ended early`);
   }
