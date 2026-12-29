@@ -294,7 +294,7 @@ async function ending(name, body, members) {
   const command = members ? PRE.command(members) : loneCommand(OPS, 'PreToolUse', PRE.members.find((m) => m.name === name));
   return seen(await run(command, { ...payloadOf('PreToolUse', dir, 'ls'), cwd: t.project }, { dir, ...t }), dir);
 }
-const STRICTER = ['exit 0, text on stdout', 'exit 0, broken JSON', 'exit 0, JSON cut off', 'exit 1, text on stderr', 'another exit code', 'killed by a signal'];
+const STRICTER = ['exit 0, text on stdout', 'exit 0, broken JSON', 'exit 0, JSON cut off', 'exit 1, text on stderr', 'another exit code', 'killed by a signal', 'no file', 'a child left behind, exit 0'];
 for (const [label, body, overflow] of ENDINGS) {
   test(`ending: ${label}`, async () => {
     await Promise.all(['block-docker-privesc', 'block-busy-loop'].map(async (name) => {
