@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The Gemini launcher accepts a $125 cap but rejects zero and disabled enforcement.
 # verify: fix
-# mutate: scripts/api-lane/gemini-api.mjs:614
+# mutate: scripts/api-lane/gemini-api.mjs::parseBudget(roster.cap_usd);
 # not-shown: Live requests to https://ai.google.dev/, billing and ledger settlement.
 set -uo pipefail
 

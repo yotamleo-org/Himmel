@@ -452,6 +452,7 @@ scripts/hooks/test-block-tail-pipe-on-gates.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
 scripts/hooks/fixtures/block-write-into-main-checkout-forms.sh	gnu-flag	16
+scripts/hooks/test-block-write-into-main-checkout-cd.sh	mktemp	1	a test row whose command text holds mktemp -d; nothing runs it
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	5
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
@@ -559,7 +560,7 @@ scripts/lib/register-auto-arm-hook.sh	errexit	1
 scripts/lib/set-env-var.sh	errexit	1
 scripts/lib/test-bank-attribution.sh	errexit	1
 scripts/lib/test-bank-preflight.sh	gnu-flag	1
-scripts/lib/test-bash-ast.sh	bash32	1
+scripts/lib/test-bash-ast.sh	bash32	2	test rows that only name the word mapfile as the text of a command; nothing runs it
 scripts/lib/test-branch-shipped.sh	mktemp	1
 scripts/lib/test-ci-green-gate.sh	mktemp	1
 scripts/lib/test-compute-duration.sh	mktemp	1

@@ -128,25 +128,30 @@ _luna_pending_scan() {
                 /^date_clipped: / { d = $2 }
                 /^telegram_ts: / { gsub(/"/, "", $2); t = $2 }
                 /^(needs_thread|x_media_pending|evidence_pending|ig_media_pending): *true/ { p = 1 }
-                /^[a-z_]+: *slides-pending-digest/ { p = 1 }
+                /^needs_thread: *true|^pending_stages:.*thread/ { th = 1 }
+                /^(x|ig)_media_pending: *true|^pending_stages:.*media/ { me = 1 }
+                /^[a-z_]+: *slides-pending-digest/ { p = 1; ev = 1 }
                 /^pending_stages: *[^[ ]/ { p = 1 }
                 /^pending_stages: *\[ *[^] ]/ { p = 1 }
                 /^pending_stages: *$/ { inps = 1; next }
-                inps && /^[ ]*- / { p = 1; next }
+                /^terminal_reason: *"?thread_unreadable/ { unread = 1 }
+                /^evidence_pending: *true|^pending_stages:.*evidence/ { ev = 1 }
+                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; if (/evidence/) ev = 1; next }
                 /^[^ ]/ { inps = 0 }
-                END { if (p && !dead) print f "\t" (t != "" ? t : d) }' "$f"
+                END { if (dead && unread && (me || ev)) { dead = 0; th = 0 }
+                      if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") "-\t" (t != "" ? t : d) }' "$f"
         done
 }
 
 _luna_pct95() { sort -n | awk '{ a[NR] = $1 } END { if (NR) { i = int(NR * 0.95 + 0.999999); if (i > NR) i = NR; print a[i] } else print 0 }'; }
 
 luna_check_enrichment_sla() {
-    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f stamp ts age oldest=0 p95 snap prev_paths cur_paths prev_drain drain_ts snap_new
+    local vault="${LUNA_VAULT_PATH:-${HOME:-}/Documents/luna}" now rows count=0 ages="" paths="" f kind stamp ts age oldest=0 oldest_kind="" threads=0 media=0 remedy queues p95 snap prev_paths cur_paths prev_drain drain_ts snap_new
     [ -d "$vault/Clippings" ] || { emit OK C136-luna-enrichment-sla "no vault Clippings directory at $vault — nothing to scan"; return; }
     _luna_pipeline_installed || [ $? != 1 ] || { emit INFO C136-luna-enrichment-sla "not switched on here: no pipeline job is installed on this computer, so this copy's queue is not drained here" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status"; return; }
     now=$(_luna_now)
     rows=$(_luna_pending_scan "$vault")
-    while IFS=$'\t' read -r f stamp; do
+    while IFS=$'\t' read -r f kind stamp; do
         [ -n "$f" ] || continue
         ts=""
         case "$stamp" in
@@ -157,7 +162,9 @@ luna_check_enrichment_sla() {
         [ -n "$ts" ] || ts=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || ts=$now  # gnu-ok: BSD stat -f is paired on the same line
         age=$((now - ts)); [ "$age" -ge 0 ] || age=0
         count=$((count + 1)); ages="$ages$age"$'\n'; paths="$paths$f"$'\n'
-        [ "$age" -le "$oldest" ] || oldest=$age
+        case "$kind" in *t*) threads=$((threads + 1)) ;; esac
+        case "$kind" in *m*) media=$((media + 1)) ;; esac
+        [ "$age" -le "$oldest" ] || { oldest=$age; oldest_kind=$kind; }
     done <<EOF_ROWS
 $rows
 EOF_ROWS
@@ -177,10 +184,16 @@ EOF_ROWS
         snap_new=$(printf '%s\n' "$cur_paths" | jq -c -R -s --argjson c "$count" --argjson d "$drain_ts" --argjson t "$now" '{count: $c, last_drain_ts: $d, checked_ts: $t, paths: (split("\n") | map(select(. != "")))}' 2>/dev/null) || snap_new=""
         [ -z "$snap_new" ] || printf '%s\n' "$snap_new" | atomic_write "$snap" 2>/dev/null || true
     fi
+    queues="thread queue $threads, media queue $media"
+    case "$oldest_kind" in
+        *t*) remedy="node $(printf '%q' "$REPO_ROOT/marketplace/plugins/obsidian-triage/tools/x-thread-backfill.mjs") --vault $(printf '%q' "$vault") --needs-thread --apply --limit 40   # the thread queue is stuck" ;;
+        *m*) remedy="bash ~/.claude/pipeline-cadence/pipeline-harvest.sh   # the media queue is stuck; log: ~/.claude/pipeline-cadence/pipeline-harvest.log" ;;
+        *) remedy="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh" ;;
+    esac
     if [ "$count" -gt 0 ] && [ "$oldest" -gt $((24 * 3600)) ]; then
-        emit FAIL C136-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h)" "bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh"
+        emit FAIL C136-luna-enrichment-sla "$count notes still enriching; the oldest has waited $(_luna_hours "$oldest") (limit 24h); $queues" "$remedy"
     elif [ "$count" -gt 0 ] && [ $((now - drain_ts)) -gt $((6 * 3600)) ]; then
-        emit FAIL C136-luna-enrichment-sla "$count notes still enriching and none drained in $(_luna_hours $((now - drain_ts))) (limit 6h)" "tail -n 40 ~/.claude/pipeline-cadence/pipeline-harvest.log"
+        emit FAIL C136-luna-enrichment-sla "$count notes still enriching and none drained in $(_luna_hours $((now - drain_ts))) (limit 6h); $queues" "$remedy"
     elif [ "$p95" -gt $((6 * 3600)) ] || [ "$count" -gt 40 ]; then
         emit WARN C136-luna-enrichment-sla "$count notes still enriching; p95 wait $(_luna_hours "$p95") (limits 6h and 40 notes)" "tail -n 40 ~/.claude/pipeline-cadence/pipeline-harvest.log"
     else

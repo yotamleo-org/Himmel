@@ -5,6 +5,7 @@
 # Promise: a worker launch keeps its seeded settings, gates and lineage rows, and a signalled readiness launch leaves no lease behind.
 # Platform guard: POSIX bash 3.2+, as headed-arm.sh (konsole is Linux/KDE-only).
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -992,7 +993,7 @@ contains "54b ... saying only the chief launches it" "$out" "chief"
 rc=0; out="$(MT_ENV='HIMMEL_CONSOLE=1 HIMMEL_CONSOLE_LEG=1' MT_SCRIPT="$LAUNCH_TREE/scripts/handover/chief-kit/headed-arm-worker.sh" mt_dry "$mt_hooks_doc")" || rc=$?
 check "54b a worker's shell (worker marker set): exit 2" "$rc" "2"
 mt_agy_dir="$tmp/mt-agy"; mkdir -p "$mt_agy_dir"
-cp "$(command -v bash)" "$mt_agy_dir/agy"
+stand_in_program "$(command -v bash)" "$mt_agy_dir/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$("$mt_agy_dir/agy" -c '. "$1"; agy_lane_role; :' agy "$HERE/../../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
 rc=0

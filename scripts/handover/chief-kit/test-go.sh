@@ -23,6 +23,7 @@ set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
@@ -311,7 +312,7 @@ rc=0; HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=0 _as_claude bash "$SCRIPT" --c
 check "worker marker: a falsy marker is no marker" "$rc" "0"
 
 AGYW="$GO_TMP/agy-chain"; mkdir -p "$AGYW/bin"
-if [ -d /proc/self ]; then cp "$(command -v bash)" "$AGYW/bin/agy"; else ln -s "$(command -v bash)" "$AGYW/bin/agy"; fi
+stand_in_program "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
