@@ -20,7 +20,7 @@ mkdir -p "$HOME" "$TMP_REAP_TMP_ROOT" "$TMP_REAP_SESSIONS_DIR" "$work/bin" || fa
 { printf '#!/bin/sh\necho "[]"\n' >"$work/bin/gh" && chmod +x "$work/bin/gh"; } || fail "no gh stand-in"
 export PATH="$work/bin:$PATH"
 git init -q "$TMP_REAP_REPO" || fail "no fixture repository"
-git -C "$TMP_REAP_REPO" -c user.email=ev@invalid -c user.name=ev commit -q --allow-empty -m x || fail "no first commit"
+git -C "$TMP_REAP_REPO" -c user.email=ev -c user.name=ev commit -q --allow-empty -m x || fail "no first commit"
 
 kept=(impacted-suites.idle fast-local/aaaa/idle tree-logs/idle)
 fresh=(impacted-suites.fresh tree-logs/fresh)
