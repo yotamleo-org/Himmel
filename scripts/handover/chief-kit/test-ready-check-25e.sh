@@ -4,6 +4,8 @@
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154,SC2329
 KP=HIMMEL
 set -uo pipefail
+
+run_cases() (
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -519,18 +521,26 @@ case_e2e_openrouter() {
 }
 
 reset_stubs
-all="25e_optout_ui 25e_browser 25e_tree 25e_vm 25e_feat 25e_inputs 25e_keyless 25e_head_fetch e2e_openrouter"
-[ -z "${CASES:-}" ] || all=$(printf '%s' "$CASES" | tr ',-' ' _')
-for c in $all; do
+for c in $1; do
     main_reset
     "case_$c" || { echo "FAIL - case $c did not run"; fails=$((fails+1)); }
 done
+[ "$fails" -eq 0 ]
+)
 
-echo "---"
-if [ "$fails" -eq 0 ]; then
-    echo "ALL PASS"
-    exit 0
+status=0
+if [ -n "${CASES:-}" ]; then
+    run_cases "$(printf '%s' "$CASES" | tr ',-' ' _')" || status=1
 else
-    echo "$fails FAILED"
-    exit 1
+    run_cases "25e_optout_ui 25e_browser 25e_tree" &
+    browser_pid=$!
+    run_cases "25e_vm 25e_feat 25e_inputs 25e_keyless 25e_head_fetch e2e_openrouter" || status=1
+    wait "$browser_pid" || status=1
 fi
+echo "---"
+if [ "$status" -eq 0 ]; then
+    echo "ALL PASS"
+else
+    echo "FAILED"
+fi
+exit "$status"
