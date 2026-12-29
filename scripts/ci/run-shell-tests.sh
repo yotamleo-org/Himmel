@@ -3017,10 +3017,12 @@ _suite_attempts() {
       # shellcheck disable=SC2030
       export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
     fi
+    _dfl=()
+    ! command -v perl >/dev/null 2>&1 || _dfl=(perl -e "\$SIG{INT} = \$SIG{QUIT} = 'DEFAULT'; exec @ARGV; exit 127")
     if [ "${#_sbx[@]}" -gt 0 ]; then
-      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+      "${_sbx[@]}" ${_dfl[@]+"${_dfl[@]}"} bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
     else
-      bash "$suite" >"$log" 2>&1 </dev/null
+      ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident=''
   ( sleep "$suite_timeout"
