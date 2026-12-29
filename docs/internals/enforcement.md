@@ -6270,7 +6270,7 @@ than the chief's own — deliberately not gated on freshness, since
 wake path (a worker's `SendMessage` starts a new turn), so the hook does not block
 then. The block reason names the lock document, the
 `bank-preflight` FLEET line, the usage budget token and the held worker locks, and says to
-dispatch the next queued item, verify a READY PR, or run `/chief next --arm`.
+dispatch the next queued item, verify a READY PR, or run `/chief next`.
 Every subprocess shares ONE 8 s budget (`HIMMEL_STOP_GUARD_TIMEOUT`, under the
 wired 10 s Stop timeout), and the JSON is printed only as the last statement.
 It does not inspect the held Jira/dispatch queue. Test seams:
