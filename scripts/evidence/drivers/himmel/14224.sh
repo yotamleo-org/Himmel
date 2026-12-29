@@ -47,10 +47,10 @@ git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main H
 git checkout -q -b feat && printf 'echo ok\n' > scripts/test-thing.sh || exit 2
 git add scripts/test-thing.sh && git commit -q -m feature || exit 2
 head=$(git rev-parse HEAD) || exit 2
-printf 'run of %s\n' "$head" > "$w/use.log" || exit 2
+printf 'run of %s\nthe tool printed the new line\n' "$head" > "$w/use.log" || exit 2
 
 real_use() {
-    printf '## real use\nmachine: a test machine\ncommand: bash scripts/x.sh\nlog: %s\neffect: it printed the new line.\n' "$w/use.log"
+    printf '## real use\nmachine: a test machine\ncommand: bash scripts/x.sh\nlog: %s\neffect: it printed the new line.\nseen: printed the new line\n' "$w/use.log"
 }
 
 start() {
