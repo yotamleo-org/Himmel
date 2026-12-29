@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # test-chain-subject.sh: which chain members the runner starts, switch off and on.
 # platform-independent: drives the node runner with fake members in a temp tree.
+# Promise: a check whose word a plain command holds is still started, and with the switch off every check is.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RUNNER="$ROOT/scripts/hooks/run-hook-with-bash.js"
 FAILED=0
 fail() { echo "FAIL: $*"; FAILED=1; }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/chain-subject.XXXXXX") || exit 1
+TMP=$(mktemp -d -t chain-subject.XXXXXX) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 HOOKS="$TMP/repo/scripts/hooks"
 mkdir -p "$HOOKS/lib" "$TMP/repo/scripts/lib" "$TMP/home/.himmel" "$TMP/nojq"
