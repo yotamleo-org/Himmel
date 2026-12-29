@@ -11,7 +11,11 @@ for wf in core controlplane; do
   done
 done
 echo "ok - core and controlplane keep their Go lists and run at night"
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/go-suite-manifest.XXXXXX") || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$here/../lib/himmel-tmp.sh" || exit 1
+scratch=$(himmel_tmp_mkdir go-suite-manifest) || exit 1
+[ -d "$scratch" ] || exit 1
 trap 'rm -rf "$scratch"' EXIT
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 cd "$scratch" || exit 1
