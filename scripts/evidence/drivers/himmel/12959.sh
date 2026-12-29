@@ -73,6 +73,9 @@ for f in headed-arm-worker.sh launch-confirm.sh; do
     if [ -e "$kit/$f" ]; then echo "   no: $f is on the tree"; bad="$bad $f"; else echo "   ok: $f absent"; fi
 done
 
+echo "5. the model wording check on the real tree"
+if bash scripts/models/check-wording-sites.sh 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ]; then echo "   ok: passes"; else bad="$bad wording-check"; fi
+
 if [ -z "$bad" ]; then echo "EVIDENCE-CLAIM holds"; exit 0; fi
 echo "EVIDENCE-CLAIM fails:$bad"
 exit 1
