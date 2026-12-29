@@ -31,6 +31,37 @@ esac
 
 command -v jq >/dev/null 2>&1 || exit 0
 
+reason=""
+needs_reason=""
+# shellcheck disable=SC2329  # run by the EXIT trap
+finish() {
+    local all="$needs_reason${needs_reason:+${reason:+ ALSO: }}$reason"
+    [ -n "$all" ] || return 0
+    # shellcheck disable=SC2016  # $r belongs to jq
+    jq -cn --arg r "$all" '{decision:"block",reason:$r}' 2>/dev/null  # swallow-ok: no block line is printed when jq fails
+}
+trap finish EXIT
+
+caller_is_chief() {
+    if [ -n "${NEEDS_YOU_CHIEF_PROBE:-}" ]; then "$NEEDS_YOU_CHIEF_PROBE" "$1"; return; fi
+    local home
+    # shellcheck source=t3-maintainer-lib.sh
+    . "$HERE/t3-maintainer-lib.sh" 2>/dev/null || return 1
+    home="$(_t3m_account_home)" && [ -n "$home" ] || return 1
+    _t3m_ask chief "$home" "$REPO" "$1" >/dev/null
+}
+
+case "$payload" in
+    *'Needs you'*|*'needs you'*|*'?'*)
+        sid="$(printf '%s' "$payload" | _bounded jq -r '.session_id // "" | tostring' 2>/dev/null)" || sid=""  # swallow-ok: no session id is no chief
+        if [ -n "$sid" ] && command -v bun >/dev/null 2>&1 && caller_is_chief "$sid"; then
+            # swallow-ok: an unreadable list or a late check lets the stop through
+            needs_reason="$(printf '%s' "$payload" | _bounded jq -r '.last_assistant_message // ""' 2>/dev/null \
+                | _bounded bun "$REPO/scripts/telegram/needs-you.ts" check 2>/dev/null)" || needs_reason=""
+        fi
+        ;;
+esac
+
 fields="$(printf '%s' "$payload" | _bounded jq -r '
     (if ((.last_assistant_message // "") | tostring | contains("Needs you:")) then "1" else "0" end),
     (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable payload is let through
@@ -166,11 +197,5 @@ if [ -n "$t3_idx" ] && ! answered_after "$t3_idx" "$t3_chat"; then
     reason="A Telegram line reached this thread and was neither answered nor acknowledged. The operator sees nothing that stays in this session. To answer: $route reply --kind chief-reply <chat_id> \"<text>\" (the chat id is the line's chat=). If there is nothing to add: $route ack"
 elif [ -n "$first_block" ] && [ "$needs_you" = 0 ] && ! answered_after "$first_block"; then
     reason="A Telegram line reached you this turn (WAKE telegram) and no routed reply followed it. The operator sees nothing that stays in this session. Answer now: $route reply --kind chief-reply <chat_id|operator> \"<text>\" (the chat id is the line's chat=; a from=__chat__ line is answered to operator; a voice line: chief-sections/voice-lines.md). If no answer is owed, stop again."
-else
-    exit 0
 fi
-
-# shellcheck disable=SC2016  # $r belongs to jq
-block="$(_bounded jq -cn --arg r "$reason" '{decision:"block",reason:$r}' 2>/dev/null)" || exit 0  # swallow-ok: no block line is printed when jq fails
-printf '%s\n' "$block"
 exit 0
