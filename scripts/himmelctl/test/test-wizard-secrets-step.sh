@@ -42,7 +42,7 @@ STUB
       HIMMEL_PROVENANCE_DIR="$c/prov" HIMMEL_SECRETS_KEYRING=off CLAUDE_GLM_CONFIG_DIR="$c/glm" \
       HIMMEL_LUNA_CONFIG_PATH="$c/cache/luna-config.json" HIMMELCTL_REPO_ROOT="$c/himmel" \
       HIMMELCTL_PROFILES_DIR="$c/profiles" HIMMELCTL_BIN_DIR="$c/bin" HIMMELCTL_UI_HANDOFF=0 \
-      HIMMELCTL_INTERACTIVE=1 "$@" \
+      HIMMELCTL_INTERACTIVE=1 HIMMEL_USER_SCOPE_INSTALL=1 "$@" \
       python3 "$driver" "$c/transcript" "$c/rules.json" -- "$node_bin" "$wizard" install ) >/dev/null 2>&1 || rc=$?
 }
 answers() { jq -r "$1" "$c/profiles/${2:-answers}.install-profile.json"; }

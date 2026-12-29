@@ -294,7 +294,8 @@ echo "[env] $ENV_CMD"
 for scope in project user; do
     INSTALL_ARGS=""
     [ "$PROFILE" != all ] || INSTALL_ARGS="--from-profile $WORKDIR/profile-all-$scope.json"
-    INSTALL_CMD="cd $GHOME/proj && $ENV_CMD $RUN_BIN install ${INSTALL_ARGS:+$INSTALL_ARGS }--scope $scope >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
+    SEAM=""; [ "$scope" != user ] || SEAM="HIMMEL_USER_SCOPE_INSTALL=1 "
+    INSTALL_CMD="cd $GHOME/proj && $ENV_CMD $SEAM$RUN_BIN install ${INSTALL_ARGS:+$INSTALL_ARGS }--scope $scope >$WORKDIR/install-$scope.log 2>&1; rc=\$?; sed 's/^/[install-$scope-log] /' $WORKDIR/install-$scope.log; exit \$rc"
     step "install-$scope" "$INSTALL_CMD"
 done
 
