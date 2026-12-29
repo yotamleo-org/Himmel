@@ -5,6 +5,7 @@ on:
     paths:
       - 'core/**'
       - '.github/workflows/core.yml'
+      - 'scripts/ci/go-suite-manifest.py'
       - 'scripts/himmel/test-core-version.sh'
       - 'scripts/himmel/test-config-sdk-resolve.sh'
       - 'scripts/lib/policy.mjs'
@@ -14,6 +15,8 @@ on:
   push:
     tags: ['core/v*']
   workflow_dispatch:
+  schedule:
+    - cron: '23 1 * * *'
 
 permissions:
   contents: read
@@ -60,10 +63,36 @@ jobs:
           fi
 
       - name: go test -race
+        id: gotest
         working-directory: core
         env:
           CGO_ENABLED: '1'
-        run: go test -race ./...
+        run: |
+          rc=0
+          go test -race -json ./... > "$RUNNER_TEMP/go-test.jsonl" || rc=$?
+          jq -rRj 'fromjson? | .Output // empty' "$RUNNER_TEMP/go-test.jsonl"
+          exit "$rc"
+
+      - name: Go suite list
+        if: ${{ !cancelled() && steps.gotest.outcome != 'skipped' }}
+        working-directory: core
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          { go list -race -json ./... > "$RUNNER_TEMP/go-list.json" &&
+            python3 "$GITHUB_WORKSPACE/scripts/ci/go-suite-manifest.py" --packages "$RUNNER_TEMP/go-list.json" \
+              --report "$RUNNER_TEMP/go-test.jsonl" --out "$GITHUB_WORKSPACE/go-suite-manifest/manifest-go-core.txt"; } ||
+            echo "::warning title=go-suite-manifest::the writer failed, so this run keeps no list"
+
+      - name: Upload the go-suite-manifest-core list
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-suite-manifest-core
+          path: go-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
 
       - name: test-core-version
         run: bash scripts/himmel/test-core-version.sh

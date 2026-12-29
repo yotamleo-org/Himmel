@@ -77,6 +77,8 @@ permissions:
 
 env:
   HIMMEL_JS_JOBS_RUN: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
 
 # A newer run cancels the run it supersedes -- on
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
@@ -98,10 +100,6 @@ env:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-  GIT_HTTP_LOW_SPEED_TIME: '60'
 
 jobs:
   # Which jobs can this PR's diff affect? A pull_request spends
@@ -1362,7 +1360,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
       # readiness-adapter-suite.sh runs the whole readiness-tools.test.mjs file, whose credential and port groups drive the built jira CLI
       # the same way; a missing build fails it by name (PREREQUISITE-ABSENT), and the shell-unit shards, which lack the build, never run it.
-      - if: ${{ matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+      - if: ${{ !cancelled() && matrix.pkg == 'jira' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label node-suites/readiness-adapter -- bash scripts/handover/chief-kit/readiness-adapter-suite.sh --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-readiness-adapter.jsonl"
       - name: JS suite manifest
         if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && matrix.pkg != 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
@@ -1370,8 +1368,11 @@ jobs:
       - name: JS suite manifest (luna-mcp)
         if: ${{ !cancelled() && matrix.pkg == 'luna-mcp' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-luna-mcp.txt --report node "$RUNNER_TEMP/js-suite-report/node-luna-mcp.jsonl" marketplace/plugins/luna-mcp || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: JS suite manifest (himmel-bus)
+        if: ${{ !cancelled() && matrix.pkg == 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-node-suites-himmel-bus.txt --report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/plugins/himmel-bus || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
-        if: ${{ !cancelled() && matrix.pkg != 'himmel-bus' && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
+        if: ${{ !cancelled() && !(needs.plan.result == 'success' && needs.plan.outputs.run_node_suites == 'false') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-suite-manifest-node-suites-${{ matrix.pkg }}
@@ -1531,11 +1532,14 @@ jobs:
       # `ls` first because `node --test` reports zero tests and exits 0 when the
       # glob matches nothing: a renamed or deleted suite would go green with
       # nothing executed. `ls` on an unexpanded pattern fails, so the step does.
-      - run: ls scripts/trust/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/trust -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-trust.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/trust/tests/*.test.mjs"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/trust/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/trust -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-trust.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/trust/tests/*.test.mjs"
       # Zero-dependency node:test suites no runner executed. `ls`
       # first for the same vacuous-glob reason as the trust step above.
-      - run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
-      - run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/where-are-we/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/where-are-we -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/where-are-we/tests/*.test.mjs"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/lessons/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label lanes-and-trust-suites/lessons -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/lessons/tests/*.test.mjs"
       - name: JS suite manifest
         if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-lanes-and-trust-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-lanes.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-trust.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-where-are-we.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-lessons.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
@@ -1637,7 +1641,8 @@ jobs:
       - run: ls scripts/op-env-parity.test.mjs scripts/observability/*.test.mjs scripts/observability/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/observability -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-observability.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/op-env-parity.test.mjs "scripts/observability/*.test.mjs" "scripts/observability/tests/*.test.mjs"
       # The himmelctl node:test suites (bot-role disjointness, the macOS bridge LaunchAgent). A glob so a
       # NEW one runs without a ci.yml edit; `ls` fails on an unexpanded pattern.
-      - run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
+      - if: ${{ !cancelled() }}
+        run: ls scripts/himmelctl/test/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label observability-and-himmelctl-suites/himmelctl -- node --test --test-reporter=./scripts/ci/node-suite-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" --test-reporter=spec --test-reporter-destination=stdout "scripts/himmelctl/test/*.test.js"
       - name: JS suite manifest
         if: ${{ !cancelled() }}
         run: node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-observability-and-himmelctl-suites.txt --report node "$RUNNER_TEMP/js-suite-report/node-observability.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-himmelctl.jsonl" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"

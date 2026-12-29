@@ -27,3 +27,6 @@ ledger-drift
 proofs-nightly
 snyk-weekly
 standing-table-nightly
+Core
+Control plane
+config-ui e2e

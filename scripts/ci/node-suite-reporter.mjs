@@ -1,6 +1,6 @@
 // scripts/ci/node-suite-reporter.mjs — a node:test reporter that writes one JSON
 // line per test:pass or test:fail event, for scripts/ci/js-suite-manifest.mjs:
-//   {"file","name","nesting","fail","skip","todo","kind"}
+//   {"file","name","nesting","fail","skip","todo","kind"} then {"complete":true}
 // It fails the run when a test file did not report the end of its run, when no
 // file reported its start, and when it cannot read an event.
 //
@@ -66,6 +66,7 @@ export default async function* nodeSuiteReporter(source) {
   }
   for (const result of pending) yield line(result);
   const refused = [];
+  let complete = started.size > 0;
   if (started.size === 0) {
     process.exitCode = 1;
     console.error('node-suite-reporter: no test file reported its start');
@@ -73,6 +74,7 @@ export default async function* nodeSuiteReporter(source) {
   }
   for (const file of started) {
     if (finished.has(file)) continue;
+    complete = false;
     process.exitCode = 1;
     console.error(`node-suite-reporter: ${file} did not report the end of its run`);
     refused.push(`${relative(process.cwd(), file)} did not report the end of its run: it ran no node:test test, or its process ended early`);
@@ -82,4 +84,5 @@ export default async function* nodeSuiteReporter(source) {
       for (const why of refused) writeNow(`::error title=node-suite-reporter::${commandData(why)}\n`);
     });
   }
+  if (complete) yield '{"complete":true}\n';
 }

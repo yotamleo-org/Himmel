@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+writer="$here/go-suite-manifest.py"
+for wf in core controlplane; do
+  yml="$here/../../.github/workflows/$wf.yml"
+  for want in 'go test -race -json ./...' 'go list -race -json ./...' "manifest-go-$wf.txt" "name: go-suite-manifest-$wf" '  schedule:'; do
+    grep -qF -- "$want" "$yml" || { echo "FAIL - $wf.yml keeps no nightly Go list: missing '$want'" >&2; exit 1; }
+  done
+done
+echo "ok - core and controlplane keep their Go lists and run at night"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/go-suite-manifest.XXXXXX") || exit 1
+trap 'rm -rf "$scratch"' EXIT
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+cd "$scratch" || exit 1
+git init -q || exit 1
+mkdir -p mod/{ok,skipped,failed,other} || exit 1
+echo 'module example.org/mod' > mod/go.mod
+echo 'go 1.20' >> mod/go.mod
+make_test() {
+  printf 'package %s\nimport "testing"\nfunc TestCase(t *testing.T) { %s }\n' "$2" "$3" > "mod/$1"
+}
+make_test ok/a_test.go ok ''
+make_test ok/b_test.go ok_test ''
+make_test skipped/s_test.go skipped 't.Skip()'
+make_test failed/f_test.go failed 't.Fail()'
+make_test other/o_test.go other ''
+printf '//go:build excluded\n\npackage ok\n' > mod/ok/excluded_test.go
+git add mod || exit 1
+
+cat > expected <<'EOF'
+ran 1 mod/failed/f_test.go
+ran 0 mod/ok/a_test.go
+ran 0 mod/ok/b_test.go
+skip mod/skipped/s_test.go
+EOF
+check_manifest() {
+  python3 "$writer" --packages packages.json --report events.jsonl --out results/manifest.txt || exit 1
+  diff -u expected results/manifest.txt || exit 1
+}
+
+cat > packages.json <<EOF
+{"Dir":"$PWD/mod/ok","ImportPath":"example.org/mod/ok","TestGoFiles":["a_test.go"],
+ "XTestGoFiles":["b_test.go"],"IgnoredGoFiles":["excluded_test.go"]}
+{"Dir":"$PWD/mod/skipped","ImportPath":"example.org/mod/skipped","TestGoFiles":["s_test.go"]}
+{"Dir":"$PWD/mod/failed","ImportPath":"example.org/mod/failed","TestGoFiles":["f_test.go"]}
+{"Dir":"$PWD/mod/other","ImportPath":"example.org/mod/other","TestGoFiles":["o_test.go"]}
+EOF
+cat > events.jsonl <<'EOF'
+{"Package":"example.org/mod/ok","Test":"TestCase","Action":"run"}
+{"Package":"example.org/mod/skipped","Test":"TestCase","Action":"run"}
+{"Package":"example.org/mod/skipped","Test":"TestCase","Action":"skip"}
+{"Package":"example.org/mod/skipped","Action":"pass"}
+{"Package":"example.org/mod/failed","Test":"TestCase","Action":"run"}
+{"Package":"example.org/mod/failed","Action":"fail"}
+{"Package":"example.org/mod/ok","Test":"TestCase","Action":"pass"}
+{"Package":"example.org/mod/ok","Action":"pass"}
+EOF
+check_manifest
+echo '{"Package":"example.org/mod/other","Test":"TestCase","Action":"run"}' >> events.jsonl
+echo partial >> expected
+check_manifest
+echo "ok - interleaved results, skips, failures, absent files and interrupted packages"
+
+if command -v go >/dev/null; then
+  sed -i.bak '$d' expected
+  (
+    cd mod || exit 1
+    export GOWORK=off
+    go list -json ./... > ../packages.json || exit 1
+    rc=0
+    go test -count=1 -json ./ok ./skipped ./failed > ../events.jsonl || rc=$?
+    [ "$rc" = 1 ]
+  ) || exit 1
+  check_manifest
+  echo "ok - real Go run excludes the build-tagged file and the unselected package"
+else
+  echo "SKIP - Go unavailable for the live fixture"
+fi
