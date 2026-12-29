@@ -620,12 +620,13 @@ take_answer() {
 }
 ask() {
     local until=$2 secs=4200 budget=3000 rc said busy='^admission refused: (active-cap|remote-window-minute|remote-window-hour)(; idle .* is kept)?$'
+    local spent='^admission refused: (local-day-budget|remote-window-day|included-starts-used)(; idle .* is kept)?$' limit
     local -a pool
     place=$1 why=""
     if [ "$place" = boat ]; then
         secs=${BOAT_RUN_SECS:-4200}
         boat_open || return 1
-        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-starts-per-day 120 --type default)
+        pool=("${for_boat[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/boat/boat-pool.sh" run --billed --pool prepublish-google --max-starts-per-day place --type default)
     else
         pool=("${for_google[@]}" /bin/bash "$HIMMEL_REPO/scripts/vm/google/google-pool.sh" run ${hostkey[@]+"${hostkey[@]}"})
     fi
@@ -642,8 +643,17 @@ ask() {
         rc=$?
         pool_pid=""
         said=$(sed -n "s/^$place-pool: //p" "$tmp/stderr" | grep -vE '^(started|reused|leased) ' | tail -n 1 | plain)
-        [[ "$place:$rc" = boat:125 && "$said" =~ $busy ]] || break
-        [ "$SECONDS" -lt "$until" ] || { why="only busy"; return 2; }
+        [[ "$place:$rc" = boat:125 && ( "$said" =~ $busy || "$said" =~ $spent ) ]] || break
+        if [ "$SECONDS" -ge "$until" ]; then
+            [[ "$said" =~ $spent ]] || { why="only busy"; return 2; }
+            case "${BASH_REMATCH[1]}" in
+                local-day-budget) limit="startsPerDay of the Boat entry in vm.places" ;;
+                remote-window-day) limit="the day window of the Boat account" ;;
+                *) limit="the included starts of the Boat plan" ;;
+            esac
+            why="$said, the limit is $limit"
+            return 1
+        fi
         sleep "$((until - SECONDS < 60 ? until - SECONDS : 60))"
     done
     machine=$(sed -n -e 's/^google-pool: leased //p' -e 's/^boat-pool: started \([A-Za-z0-9_-]*\) .*/\1/p' -e 's/^boat-pool: reused \([A-Za-z0-9_-]*\) .*/\1/p' "$tmp/stderr" | tail -n 1)

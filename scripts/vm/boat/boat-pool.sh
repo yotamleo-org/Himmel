@@ -22,7 +22,7 @@ SELF="$HERE/boat-pool.sh"
 
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | status [--json] | reap [--watch [--interval S]] | drain
-  options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N --timeout S
+  options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N|place --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
     a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
@@ -140,6 +140,8 @@ load_config() {
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
 PLACED=0 PLACES=""
+INCLUDED_ONLY=0
+included() { [ "$INCLUDED_ONLY" = 0 ] || jq -e '.nextStartDollars == 0' <<<"$1" >/dev/null 2>&1; }
 PLACES_READER="$REPO_ROOT/scripts/lib/vm-places.sh"
 read_places() {
     local list rc
@@ -214,6 +216,7 @@ admit_start() {
                 | if ($left | num) then (if $units * $span / 3600 <= $left then empty else "included-hours" end) else "missing-counter" end)
         ] | first // ""' 2>/dev/null)" || { echo limits-unreadable; return 4; }
     [ -z "$reason" ] || { echo "$reason"; return 4; }
+    included "$limits" || { echo included-starts-used; return 4; }
 }
 
 cli_reason() {
@@ -301,6 +304,7 @@ admit_swap() {
     [ "$PLAN" = paid100 ] || { admit_start; return; }
     answer="$(answer_with_yeses)" || { rc=$?; echo "$answer"; return "$rc"; }
     now
+    included "$answer" || { echo included-starts-used; return 4; }
     boat_grant look "$answer" "$LONGEST" ""
 }
 unplace() {
@@ -326,7 +330,8 @@ claim() {
         --arg slot "$slot" --argjson pid "$$" --argjson until $((NOW + 900)) >/dev/null || die 2 "$MALFORMED"
     if reason="$(answer_with_yeses)"; then
         now
-        if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
+        if ! included "$reason"; then reason=included-starts-used rc=4
+        elif reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
     else rc=$?; fi
     boat_unlock
     unplace "$slot"
@@ -1393,7 +1398,9 @@ while [ "$#" -gt 0 ]; do
         --pool) [[ "$2" =~ ^[a-z0-9-]{1,32}$ ]] || die 2 "--pool takes a short lower-case name"; POOL_NAME="$2" ;;
         --max-sandboxes) int "$1" "$2" 1 100; MAX="$2" ;;
         --idle-ttl-secs) int "$1" "$2" 1 86400; IDLE_TTL="$2" IDLE_SET=1 ;;
-        --max-starts-per-day) int "$1" "$2" 0 1000; DAY_BUDGET="$2" ;;
+        --max-starts-per-day)
+            if [ "$2" = place ]; then DAY_BUDGET=1000000 INCLUDED_ONLY=1
+            else int "$1" "$2" 0 1000; DAY_BUDGET="$2" INCLUDED_ONLY=0; fi ;;
         --timeout) int "$1" "$2" 1 7200; TIMEOUT="$2" ;;
         --interval) int "$1" "$2" 1 3600; INTERVAL="$2" ;;
         --wait-secs) int "$1" "$2" 0 3600; WAIT="$2" ;;

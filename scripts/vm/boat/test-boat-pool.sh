@@ -383,6 +383,39 @@ jq -c '.auto_topup = "on"' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CA
 pool acquire --billed --pool topup
 check "wallet: a record with automatic top-up is not used" said "admission refused: extra-starts-not-fail"
 
+echo "== the day limit of vm.places, with no number of the caller =="
+new_case place-budget
+# shellcheck disable=SC2329
+seeded() {
+    mkdir -p "$CASE/pool/$1" && jq -cn --argjson n "$2" --argjson t "$T0" '{version: 1, sandboxes: [], starts: [range($n) | $t]}' >"$CASE/pool/$1/pool.json"
+}
+# shellcheck disable=SC2329
+boat_places() { mkdir -p "$CASE/home/.himmel" && jq -cn --argjson e "$1" '{vm: {places: [{kind: "boat"} + $e]}}' >"$CASE/home/.himmel/config.json"; }
+boat_places '{"startsPerDay": 200}'
+seeded above 120
+pool acquire --billed --pool above --max-starts-per-day place
+check "a setting above 120: start 121 is admitted" rc_is 0
+boat_places '{"startsPerDay": 50}'
+seeded at 50
+pool acquire --billed --pool at --max-starts-per-day place
+check "a setting of 50: start 51 is refused" said "admission refused: local-day-budget"
+boat_places '{}'
+seeded unset 500
+pool acquire --billed --pool unset --max-starts-per-day place
+check "no setting: no local day limit" rc_is 0
+starts="$(calls new)"
+fake '.starts.day.used = 160'
+pool acquire --billed --pool none-left --max-starts-per-day place
+check "no setting, the day window full: refused" said "admission refused: remote-window-day"
+fake '.starts.day.used = 3 | .nextStartDollars = 0.03'
+pool acquire --billed --pool none-paid --max-starts-per-day place
+check "no setting, a paid next start: refused" said "admission refused: next-start-paid"
+jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CASE/evidence/gates/oc1.json" >"$CASE/r" && cp "$CASE/r" "$CASE/evidence/gates/oc1.json"
+fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240} | .nextStartDollars = 0.5 | .starts.day.used = 200'
+pool acquire --billed --pool wallet-paid --max-starts-per-day place
+check "a start the wallet would pay: refused" said "admission refused: included-starts-used"
+check "no refused row sent a start" calls_are new "$starts"
+
 echo "== idle sandboxes are deleted =="
 new_case reap
 run -- true
@@ -1790,6 +1823,18 @@ SH
     cp "$F/limits.json" "$F/limits.good"
     own_pool paid
     check "b7: the wallet record, a paid start past the day of the plan" rc_is 0
+    own_pool paid-place --max-starts-per-day place
+    refused "b7: place budget, the same paid start" included-starts-used
+    good_limits
+    fake '.nextStartDollars = 0 | .starts.day.used = 3'
+    own_pool swap-place --max-starts-per-day place --max-sandboxes 1
+    check "b7: place budget, an included start" rc_is 0
+    fake '.nextStartDollars = 0.5'
+    n="$(calls new)"
+    own_pool swap-place --max-starts-per-day place --max-sandboxes 1 --type default
+    check "b7: place budget, a paid replacement: refused" said "admission refused: included-starts-used; idle "
+    check "b7: place budget, a paid replacement: no start sent" calls_are new "$n"
+    good_limits
     n=0
     while IFS='|' read -r row change text; do
         n=$((n + 1))
