@@ -445,7 +445,8 @@ else
 fi
 
 if git -C "$CLONE_DIR" merge-base --is-ancestor "$TARGET_SHA" "$BASE_SHA" 2>/dev/null ||
-   [ "$target_date" -lt "$base_date" ]; then
+   { [ "$target_date" -lt "$base_date" ] &&
+     ! git -C "$CLONE_DIR" merge-base --is-ancestor "$BASE_SHA" "$TARGET_SHA" 2>/dev/null; }; then
   echo "resync-fork: refusing to resync $NAME BACKWARDS — target '$TARGET_LABEL' ($TARGET_SHA)" >&2
   echo "    predates synced_base '$SYNCED_BASE' ($BASE_SHA). Choose a newer ref with --target." >&2
   exit 2
