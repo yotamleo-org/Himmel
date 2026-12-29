@@ -306,7 +306,7 @@ test("a reply to a T3 chief's line reaches its T3 thread through t3-send.sh, wit
   expect(t3Sent(r)).toContain(`[telegram from=${OP} chat=${NEEDS} reply_to=500`);
   expect(t3Sent(r)).toContain("] take B");
   expect(readFileSync(join(r, "t3stub", "ids"), "utf8").trim()).toBe(T3_ID);
-  expect(replies).toEqual([]);
+  expect(replies).toEqual([`→ T3 chief chief-neon`]);
   expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
   expect(ran).toEqual([]);
 });
@@ -324,7 +324,7 @@ test("/chief <t3 chief> <text> in the chief inbox chat delivers to the T3 thread
   await registerT3Chief(r, T3_NAME, T3_ID);
   const { replies } = await withT3(r, false, () => viaChiefInbox(r, msg(`/chief ${T3_NAME} status?`)));
   expect(t3Sent(r)).toContain("] status?");
-  expect(replies).toEqual([]);
+  expect(replies).toEqual([`→ T3 chief chief-neon`]);
 });
 
 test("the guards still hold on the T3 path: a non-operator, a stale line and a code are never sent to T3", async () => {

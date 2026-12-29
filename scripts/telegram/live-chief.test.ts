@@ -183,7 +183,7 @@ describe("routing follows the live chief", () => {
         expect(sent.map((s) => s.thread)).toEqual([OLD]);
         expect(sent[0].text).toContain("hi");
         expect(sent[0].text).not.toContain("chief:himmel");
-        expect(out).toEqual([]);
+        expect(out.map((o) => o.text)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
       });
     }
   });
@@ -240,7 +240,7 @@ describe("routing follows the live chief", () => {
     const { sent, send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
     const out = await route(r, cli, send, plain("hi"));
     expect(sent.map((s) => s.thread)).toEqual([OLD, NEW]);
-    expect(out).toEqual([]);
+    expect(out.map((o) => o.text)).toEqual([expect.stringMatching(/^→ T3 chief .+ \(.+ handed over\)$/)]);
     expect((await readLiveChief(r))?.chief.thread).toBe(NEW);
   });
 
@@ -368,7 +368,7 @@ describe("routing follows the live chief", () => {
     const { sent, send } = sender();
     const out = await route(r, failing, send, plain("hi"));
     expect(sent.map((s) => s.thread)).toEqual([NEW]);
-    expect(out.map((o) => o.text)).toEqual([]);
+    expect(out.map((o) => o.text)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
   });
 
   test("a copy the send calls for does not overtake the copy still waiting for its check", async () => {
@@ -523,7 +523,7 @@ describe("routing follows the live chief", () => {
     const gone = sender({ [NEW]: { ok: false, detail: "settled", settled: true } });
     threads[1].settled = true;
     const out = await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
-    expect(out.map((o) => o.text)).toEqual(["→ chief Chief 1 (22222222 handed over)"]);
+    expect(out.map((o) => o.text)).toEqual(["→ T3 chief Chief 1 (22222222 handed over)"]);
     expect(gone.sent.map((s) => s.thread)).toEqual([NEW, OLD]);
     expect(gone.sent[1].text).toContain('quote="a question from the second thread"');
   });
@@ -685,7 +685,7 @@ describe("a delivery that waits outlives the process", () => {
     await restart(r, send);
     expect(sent).toEqual([{ thread: OLD, text: "[telegram from=7 chat=7 msg=41] status please" }]);
     expect(leftovers(r)).toEqual([]);
-    expect(said(r)).toEqual([]);
+    expect(said(r).map((l) => l.text)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
   });
 
   test("an exit after the send and before the removal: the replay is dropped by t3-send's ledger", async () => {
@@ -888,7 +888,7 @@ describe("a line T3 did not take", () => {
   const leftover = (r: string, held: object, name = "001.json") => { mkdirSync(heldAt(r), { recursive: true }); writeFileSync(join(heldAt(r), name), JSON.stringify(held)); };
   const line = (extra: object = {}, ts = now()) => ({ msg: { from: 7, chat_id: 7, ts, message_id: 41 }, key: "tg:7:41", body: "go ahead", project: join(import.meta.dir, "../.."), ...extra });
 
-  test("it arrives once when T3 is back, under one id, with no notice in between", async () => {
+  test("it arrives once when T3 is back, under one id, with no notice until it arrives", async () => {
     for (const what of [plain("status please"), plain("status please", OLD, true)]) {
       const r = root(); const s = station();
       s.up = false;
@@ -901,7 +901,7 @@ describe("a line T3 did not take", () => {
       await s.retry(r);
       await s.retry(r);
       expect(s.sent).toEqual([{ thread: OLD, text: "[telegram from=7 chat=7 msg=41] status please", key: "tg:7:41" }]);
-      expect(s.said).toEqual([]);
+      expect(s.said).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
       expect(kept(r)).toEqual([]);
     }
   });
@@ -979,7 +979,7 @@ describe("a line T3 did not take", () => {
     const written = new Date(at * 1000).toISOString().slice(0, 19);
     expect(t.sent[0].text).toBe(`[telegram from=7 chat=7 msg=41 written=${written}Z] status please`);
     expect(t.bodies()).toEqual(["status please", "and this"]);
-    expect(texts(again)).toEqual([]);
+    expect(texts(again)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/), expect.stringMatching(/^→ T3 chief [^(]+$/)]);
   });
 
   test("after 60 minutes there is one notice and no send", async () => {
@@ -1139,7 +1139,7 @@ describe("a line T3 did not take", () => {
     s.threads[0].settled = true;
     await s.retry(r);
     expect(s.sent.map((x) => x.thread)).toEqual([NEW]);
-    expect(s.said).toEqual([]);
+    expect(s.said).toEqual([expect.stringMatching(/^→ T3 chief .+ \(.+ handed over\)$/)]);
   });
 
   test("a line that may have arrived is not sent again and does not ask the operator to look", async () => {
@@ -1167,7 +1167,7 @@ describe("a line T3 did not take", () => {
     const r = root(); const s = station([thread(OLD, { said: ["RETIRED: handed over", "a late child report"] })]);
     await s.write(r, plain("yes", OLD, true), 41);
     await s.retry(r);
-    expect(s.said).toEqual(["⚠️ 11111111 has retired and there is no successor yet — only the retired chief has the line."]);
+    expect(s.said).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/), "⚠️ 11111111 has retired and there is no successor yet — only the retired chief has the line."]);
   });
 
   test("a check that a restart cut off is made at the next start", async () => {
@@ -1583,7 +1583,7 @@ describe("a line that waits is not lost, doubled or let past a lockdown", () => 
     await stoppedAfterSend(r, env);
     await withEnv(env, () => start(r, fakeT3([thread(OLD)]).cli, spawnT3Send));
     expect(arrived()).toBe("[telegram from=7 chat=7 msg=41] only once");
-    expect(texts(r)).toEqual([]);
+    expect(texts(r)).toEqual([expect.stringMatching(/^→ T3 chief [^(]+$/)]);
     expect(readdirSync(heldAt(r))).toEqual([]);
   });
 
