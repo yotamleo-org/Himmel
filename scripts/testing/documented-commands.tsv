@@ -74,7 +74,7 @@ L64	docs/handover/worker-preface.md	wt	ask	-	bash scripts/handover/wrap-subtree-
 L65	docs/handover/worker-preface.md	wt	ask	-	git push -u origin HEAD
 L66	docs/handover/worker-preface-claudex.md	wt	ask	-	bash scripts/handover/chief-kit/inbox-follow.sh --wake @SCRATCH@
 L67	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/handover/chief-kit/action-zero.sh" --doc "@SCRATCH@" --root "@SB@" --prefix HIMMEL
-L68	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="/doccmd-fixed" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status --sweep "@SB@"
+L68	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="/doccmd-fixed" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status --sweep "/doccmd-fixed"
 L69	docs/handover/chief-template.md	anchor	ask	-	git -C "@ANCHOR@" log -1 --format=%H
 L70	docs/handover/chief-template.md	anchor	ask	-	git -C "@ANCHOR@" remote -v
 L71	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/lib/usage-preflight.sh"
