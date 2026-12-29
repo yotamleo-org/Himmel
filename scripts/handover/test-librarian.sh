@@ -546,6 +546,27 @@ exec 7<>"$W/p1.go"; printf 'go\n' >&7; exec 7>&-; wait "$P1"
 check "a second pass while one runs prints SKIP running" yes "$(yn has_line '^SKIP running')"
 check "a second pass while one runs exits 0" 0 "$rc"
 
+mkdir -p "$W/badlock"; REAL_PY="$(command -v python3)"
+cat > "$W/badlock/python3" <<EOF
+#!/usr/bin/env bash
+[ "\${2:-}" = - ] || exec "$REAL_PY" "\$@"
+shift 2
+exec "$REAL_PY" -I -c '
+import fcntl, sys
+def bad(*a): raise OSError(9, "Bad file descriptor")
+fcntl.flock = bad
+exec(compile(sys.stdin.read(), "librarian", "exec"), {"__name__": "__main__"})' "\$@"
+EOF
+chmod +x "$W/badlock/python3"
+fresh; mkd "$D" 8h; seal; mkdir -p "$FB/archive"; : > "$FB/archive/.librarian.lock"
+for mode in "" --apply; do
+  # shellcheck disable=SC2086  # an empty mode is no argument
+  out="$(PATH="$W/badlock:$PATH" lib $mode)"; rc=$?
+  check "a pass lock call that fails exits 1 (${mode:-dry run})" 1 "$rc"
+  check "a pass lock call that fails is reported, not SKIP running (${mode:-dry run})" "yes no" "$(yn has_line '^FAIL lock .*Bad file descriptor') $(yn has_line '^SKIP running')"
+done
+check "a pass lock call that fails moves nothing" yes "$(here "$FB/$D")"
+
 fresh; mkd "$D" 8h; seal; mkdir -p "$FB/archive" "$W/outside$FN"; ln -s "$W/outside$FN" "$FB/archive/$YM8"
 out="$(lib --apply)"; rc=$?
 check "an archive month folder that is a symlink is refused: the doc stays" yes "$(here "$FB/$D")"

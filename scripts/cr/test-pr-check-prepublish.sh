@@ -309,7 +309,7 @@ commit fixture
 git push -q origin main
 ox=$tmp/ox
 oxa=$ox/anchor
-OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
+OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-no-case offbox-red-then-station offbox-skip
 offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
 offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list offbox-scan-no-run-row offbox-scan-deferred
 offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list offbox-scan-old-base offbox-scan-base-unreadable"
@@ -343,6 +343,7 @@ ox_setup() {
     echo '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/t/covered"}]},"replay":[{"cmd":["bash","scripts/t/test-ok.sh"]}]}]}' > "$ox/tree/scripts/qa/model-registry.json"
     for s in ok ok2 unlisted daily scan; do ox_suite "$s" 'exit 0'; done
     ox_suite red 'echo "expected 3 got 4"; exit 7'
+    ox_suite empty 'echo "Results: 0 passed, 0 failed"'
     ox_suite guestred 'case "$HOME" in */himmel-offbox/*) exit 7 ;; esac'
     ox_suite skipin 'echo "SKIP x"'
     ox_suite flip '[ -z "${OX_FLIP:-}" ]'
@@ -368,7 +369,7 @@ OXLIST
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
-    for s in ok ok2 daily red guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
+    for s in ok ok2 daily red empty guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
 }
 ox_new() {
     local gate plan
@@ -499,6 +500,15 @@ ox_case_offbox_red() {
     ox_says '[FAIL] scripts/t/test-red.sh (rc=7, '
     ox_says 'expected 3 got 4'
     ox_says 'FAIL suites:'
+    ox_station
+    ox_cert no
+}
+ox_case_offbox_no_case() {
+    OX_LIST=empty
+    ox_check 1
+    ox_receipts empty=1
+    ox_says '[FAIL] scripts/t/test-empty.sh (rc=1, '
+    ox_says 'ran no case'
     ox_station
     ox_cert no
 }
@@ -2834,6 +2844,15 @@ PLACE
     wb_row "RS10 the text does not say it: refused, and the missing line is printed"
     rs_change rs10d scripts/jira/code && rs_yes rs10d "$head" "$jira" && rs_jira rs_no "$jira" "the change touches scripts/jira/"
     wb_row "RS10 the change touches scripts/jira/: no ruled skip, refused and named"
+    rs_live() { sy_forge "$1" "$1" "1; END {print \"live-run: $2 passed 12 red 0 sha256 $(printf '%064d' 7)\"}"; }
+    rs_change rs10e scripts/jira/code "$jira" && rs_yes rs10e "$head" "$jira" && rs_live rs10e "$head" && rs_jira wb_check && wb_certified &&
+        grep -Fxq "ran skip $jira ruled skip, decision 2912, rs10e/judge" "$wcert" && rs_still
+    wb_row "RS10 the change touches scripts/jira/ and the GO names the live run at this head: certified"
+    rs_change rs10f scripts/jira/code && rs_yes rs10f "$head" "$jira" && rs_live rs10f "$(git rev-parse HEAD~1)" && rs_jira rs_no "$jira" "has no one line naming the live run"
+    wb_row "RS10 the live run named is of another head: refused and named"
+    rs_change rs10g scripts/jira/code && rs_yes rs10g "$head" "$hop" && rs_yes rs10h "$head" "$jira" && rs_live rs10h "$head" &&
+        PAR_LIST="$hop $jira" GH_LEAVES="$hop $jira" rs_no "$jira" "does not say in its header"
+    wb_row "RS10 two GOs with one skip each: refused, one GO names every skip"
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
     wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"
@@ -3083,7 +3102,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     lp_change lp7c && mkdir -p "${wcert%/*}" && echo "echo '$head $far 1' >> '$PWD/$wcert.suites'" > "$HOME/stub/boat.edit" && { wb_check; lp_failed_here; } && lp_sent "$far"
     wb_row "LP7 the suite fails here while Boat works, and Boat's answer is a pass: refused and named"
     lp_change lp7d && echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' > "$HOME/stub/boat.edit" && { wb_check; wb_refused suites "no pass from a test machine: $far"; } &&
-        grep -Eq "^$head $far [1-9][0-9]* boat\$" "$wcert.suites" && rm "$HOME/stub/boat.edit" && wb_check && wb_certified && pg_verified
+        grep -Fxq "$head $far 7 boat" "$wcert.suites" && rm "$HOME/stub/boat.edit" && wb_check && wb_certified && pg_verified
     wb_row "LP7 control: a failure at Boat and then a pass at Boat: certified"
     lp_change lp7e && lp_here "$(git rev-parse HEAD^)" 1 && lp_ok && pg_verified
     wb_row "LP7 control: a failure here at another version changes nothing"
