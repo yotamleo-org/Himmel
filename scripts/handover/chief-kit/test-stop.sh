@@ -278,6 +278,15 @@ run status
 refute "a retry beside a hand-placed first hold covers the interrupted attempt" grep -qF "still being sent" "$T/out"
 expect_rc "a retry beside a hand-placed first hold resolves the status" 0
 
+fresh
+mkdir -p "$CP"; : > "$CP/off.pr-7"
+run pr 7 "wrong head" --tell idle-one
+sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
+run pr 7 "wrong head" --tell idle-one
+run status
+refute "a retry on a hand-placed hold alone covers the interrupted attempt" grep -qF "still being sent" "$T/out"
+expect_rc "a retry on a hand-placed hold alone resolves the status" 0
+
 echo "-- a later PR stop does not hide who was never told"
 fresh
 STUB_LIST_FAIL=1 run pr 7 "wrong head" --tell busy-one
