@@ -300,8 +300,8 @@ Keep this sentence.
   assert.deepEqual(JSON.parse(back.stdout), moved);
   const out = fs.readFileSync(s.file, 'utf8');
   assert.ok(out.includes('Print these cards first.') && out.includes('Keep this sentence.'));
-  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 | team 32 | waits for ink |'));
-  assert.ok(out.includes('| 2 | Card 1 | PROJ-1 | Open | No | Print it | printer | now |'));
+  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 | team 32 | word:ink |'));
+  assert.ok(out.includes('| 2 | Card 1 | PROJ-1 | Open | No | Print it | mcp:printer | now |'));
   assert.match(out, /## In front: afternoon\n\n[^#]*#.*\n.*\n\| 20 \| Card 19 /);
   assert.ok(out.includes('| 33 | Card 33 |'));
   fs.writeFileSync(s.file, out.replace('| 33 | Card 33 |', '| 34 | Card 33 |'));

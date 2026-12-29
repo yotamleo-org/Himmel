@@ -164,7 +164,7 @@ test('the dispatcher ranks and holds by the lines only while the database owns t
   const listed = () => {
     const r = spawnSync('bash', [path.join(STATE, '../handover/chief-kit/next-dispatchable.sh'), '--mirror', mirror], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    return [...r.stdout.matchAll(/^LOCAL (PROJ-[0-9]+)/gm)].map((m) => m[1]);
+    return [...r.stdout.matchAll(/^LOCAL\??\s+(PROJ-[0-9]+)/gm)].map((m) => m[1]);
   };
   s.ok('cutover', lists, '--by', 'first', '--owner', 'desk');
   const [bind, print] = JSON.parse(s.ok('show'));

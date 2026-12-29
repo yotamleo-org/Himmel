@@ -74,7 +74,7 @@ order cutover "$lists" --by first --owner desk >"$w/taken" || fail "cannot switc
 listed() {
     NEXT_DISPATCH_MIRROR="$m" NEXT_DISPATCH_GH_CMD="$w/gh" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" \
         NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF=main \
-        bash scripts/handover/chief-kit/next-dispatchable.sh --mirror "$m" 2>/dev/null | awk '$1 == "LOCAL" { printf "%s ", $2 }'
+        bash scripts/handover/chief-kit/next-dispatchable.sh --mirror "$m" 2>/dev/null | awk '$1 ~ /^LOCAL/ { printf "%s ", $2 }'
 }
 [ "$(listed)" = "DEMO-1 DEMO-2 DEMO-3 " ] || fail "the dispatcher does not follow the lines: $(listed)"
 ids="$(sed 's/},{/}\n{/g' "$w/taken" | sed -n 's/.*"id":"\(l-[0-9]*\)".*/\1/p' | tr '\n' ' ')"
