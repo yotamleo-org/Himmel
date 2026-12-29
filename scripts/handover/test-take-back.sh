@@ -189,7 +189,7 @@ approve() {
     printf 'pr=77\nhead=%s\ntake-back=12\nwhy=red main\nmac=%s\n' "$MERGED_HEAD" "$mac" > "$M/.locks/go/take-back.77.$MERGED_HEAD"
 }
 tb_merge() {
-    HANDOVER_DIR="$M" MOG_ANCHOR_SETUP="${TB_SETUP:-tb_anchor}" STUB_SHA="$MERGED_HEAD" STUB_JIRA_BUILD=1 STUB_PR_BODY="" \
+    MOG_ANCHOR_GIT=1 HANDOVER_DIR="$M" MOG_ANCHOR_SETUP="${TB_SETUP:-tb_anchor}" STUB_SHA="$MERGED_HEAD" STUB_JIRA_BUILD=1 STUB_PR_BODY="" \
         STUB_PR_TITLE="${TB_TITLE-Revert \"fix(x): [ACME-1] broken (#12)\"}" run_mog "$1" "$2" -- --go "${TB_GO:-$M/.locks/go/take-back.77.$MERGED_HEAD}"
 }
 approve 'red main' || fail "approve (setup)"
