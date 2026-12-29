@@ -1657,6 +1657,14 @@ done
 rw_refused "evidence that carries the header line" "the evidence carries a suite-skip: line" --tests-by-github --suite-skip "$rw_hop"
 rw_refused "evidence that carries the header line, without the options" "the evidence carries a suite-skip: line"
 
+mkdir -p "$root/lane/$scope/verdicts" "$tmp/lane-elsewhere"
+mv "$root/lane/$scope/verdicts" "$tmp/lane-real"
+ln -s "$tmp/lane-elsewhere" "$root/lane/$scope/verdicts"
+rc=0; out=$(wv qlinked GO "$SHA_A" --evidence-file "$evd/rr-own.md" 2>&1) || rc=$?
+check "a linked lane verdict folder refuses a GO for a pull request" "$rc" 7
+contains "...saying why" "$out" "unreadable branch verdicts"
+check "...and writes nothing" "$([ -e "$scope_dir/qlinked" ] && echo written || echo none)" none
+
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"
 exit 1
