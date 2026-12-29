@@ -27,9 +27,9 @@
 #     Two more Bash rules run first. A path operand spelled through a symlinked
 #     directory (a Mac's /tmp is /private/tmp) is also judged by where it
 #     resolves, so it names a guarded file when its physical form does. A cp,
-#     rsync, mv or install whose destination (last operand, or -t DIR) is a
-#     config directory (~/.himmel, a repo's .himmel, the station directory or
-#     its profiles) denies, since it replaces the files in it without naming one.
+#     rsync, mv, install or tar -x into (last operand, -t or -C DIR) a config
+#     directory (~/.himmel, a repo's, the station's or its profiles), or merging
+#     a folder that carries .himmel into home, denies: it names no file.
 #   Edit|Write|MultiEdit|NotebookEdit - file_path / notebook_path whose literal
 #     name is `.himmel/config.json`, or which resolves (`readlink -m`: `..`
 #     segments, symlinked components) to $HOME/.himmel/config.json. The path is
@@ -59,8 +59,8 @@
 # or resolves to, any `.himmel/project.conf`, in any repo or worktree.
 # ALSO GUARDS station himmel.conf, himmel.conf.local and profiles/*.conf,
 # including HIMMEL_CONFIG_DIR and the resolved himmel.conf link target's sibling
-# profiles directory. File-tool and patch paths resolve symlink aliases; Bash
-# retains the text-matching ceiling below. No config values are read here.
+# profiles directory. File-tool, patch and Bash paths resolve symlink aliases; a
+# path built by expansion stays past the Bash ceiling. No config values are read here.
 # ALSO GUARDS ~/.himmel/outside-pr-approvals.jsonl and outside-contributors.json,
 # the no-checkout outside-PR review allowlist and approvals, on the
 # same Bash, file-tool and apply_patch routes as project.conf. Approvals come from
@@ -111,7 +111,7 @@ deny() {
     exit 2
 }
 
-input=$(cat)
+input=$(cat) && [ -n "$input" ] || deny "the payload could not be read (fail-closed)"
 # shellcheck source=lib/resolve-path.sh
 { [ -r "${BASH_SOURCE[0]%/*}/lib/resolve-path.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/resolve-path.sh"; } 2>/dev/null \
     || deny "the portable path resolver (lib/resolve-path.sh) is missing (fail-closed)"
@@ -263,7 +263,7 @@ names_phase() {
     return 1
 }
 phase_by_parts() {
-    local t w before re1 re2 IFS=$' \t\n' re3='(^|[;&|[:space:]])cd[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
+    local t w before re1 re2 IFS=$' \t\n' re3='(^|[;&|[:space:]])cd([[:space:]]+-[^;&|[:space:]]*)*[[:space:]]+[^;&|[:space:]]*\.himmel/*([;&|[:space:]]|$)'
     local removes='(^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$)'
     before='([^a-z0-9_./|-]|([^l]|[^e]l|[^m]el|[^m]mel|[^i]mmel|[^h]immel|[^/]himmel)/)'
     re1='^.*\.himmel(/|.*'"$before"')phase([^a-z0-9_-]|$)'
@@ -304,7 +304,7 @@ phase_above_glob() {
             case "$prev" in
                 .*'*'*|.*'?'*|.*'['*|.*'{'*)
                     if glob_matches "$prev" .himmel; then
-                        case "$part" in *[phase]*) if glob_matches "$part" phase; then set +f; return 0; fi ;; esac
+                        case "$part" in *[phase]*|*[*?]*) if glob_matches "$part" phase; then set +f; return 0; fi ;; esac
                     fi ;;
             esac
             prev="$part"
@@ -450,26 +450,30 @@ resolve_operands() {
 }
 
 names_guarded_physically() {
-    local text="$1" cwd="$2" w o res cfgr fcfg r n_slash=0 n_plain=0 long=0
+    local text="$1" cwd="$2" w o res cfgr fcfg r n n_slash=0 n_plain=0 long=0 cdir="" cd_next=0 abs alt
     local -a phys
     phys=()
     set -f
+    local IFS=$' \t\n;&|<>'
     for w in $text; do
-        case "$w" in
-            *[';&|)~$']*) ;;
-            */*) [ "$n_slash" -lt 100 ] || continue ;;
-            *) [ "$n_plain" -lt 100 ] || continue ;;
-        esac
         operand_clean "$w"; o="$OPERAND"
+        case "$o" in of=*|--output=*) operand_clean "${o#*=}"; o="$OPERAND" ;; esac
         case "$o" in ""|-*) continue ;; esac
-        case "$o" in *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) continue ;; esac
+        case "$o" in *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) cd_next=0; continue ;; esac
+        case "$o" in /*) abs="$o"; alt="" ;; *) abs="$cwd/$o"; alt="${cdir:+$cdir/$o}" ;; esac
         case "$o" in
-            */*) [ "$n_slash" -lt 100 ] || continue; n_slash=$((n_slash + 1)) ;;
-            *) [ "$n_plain" -lt 100 ] || continue; n_plain=$((n_plain + 1)) ;;
+            */*) n_slash=$((n_slash + 1)); n="$n_slash" ;;
+            *) n_plain=$((n_plain + 1)); n="$n_plain" ;;
         esac
-        case "$o" in /*) ;; *) o="$cwd/$o" ;; esac
-        phys[${#phys[@]}]="$o"
-        if [ -n "$RAW_REASON" ]; then
+        if [ "$o" = cd ]; then cd_next=1
+        elif [ "$cd_next" = 1 ]; then cd_next=0; cdir="${alt:-$abs}"; fi
+        if [ "$n" -gt 100 ] && [ ! -e "$abs" ] && [ ! -L "$abs" ]; then
+            if [ -z "$alt" ]; then continue; fi
+            if [ ! -e "$alt" ] && [ ! -L "$alt" ]; then continue; fi
+        fi
+        for o in "$abs" ${alt:+"$alt"}; do
+            phys[${#phys[@]}]="$o"
+            [ -n "$RAW_REASON" ] || continue
             [ "${#o}" -le "$RAW_WORD_THRESHOLD" ] || long=1
             case "$o" in
                 */../*)
@@ -480,8 +484,9 @@ names_guarded_physically() {
                     fi
                     phys[${#phys[@]}]="$LEXNORM" ;;
             esac
-        fi
+        done
     done
+    IFS=$' \t\n'
     set +f
     [ "${#phys[@]}" -gt 0 ] || return 1
     res=$(resolve_operands "$long" "${phys[@]}") || deny "a path operand could not be resolved (fail-closed)"
@@ -501,6 +506,14 @@ names_guarded_physically() {
 $res
 EOF
     return 1
+}
+
+keep_redirects() {
+    local r
+    KEPT="$1"
+    for r in '>&' '&>' '>|'; do KEPT="${KEPT//"$r"/>}"; done
+    r='<&'
+    KEPT="${KEPT//"$r"/<}"
 }
 
 raw_chunks() {
@@ -529,7 +542,7 @@ raw_chunks() {
                 chunk="${chunk//\\r/}"
                 chunk="${chunk//$'\002'/\\}" ;;
             join) chunk="${chunk//"$_bsnl"/}" ;;
-            segments) chunk="${chunk//[;&|]/ ; }"; chunk="${chunk//$'\n'/ ; }" ;;
+            segments) keep_redirects "$chunk"; chunk="${KEPT//[;&|]/ ; }"; chunk="${chunk//$'\n'/ ; }" ;;
             fold) FOLDED="$chunk"; fold_unicode; chunk="$FOLDED" ;;
             *) return 1 ;;
         esac
@@ -641,7 +654,7 @@ check_path() {
 }
 
 read_payload() {
-    printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1 || return 1
+    printf '%s' "$input" | jq -e 'type == "object"' 2>/dev/null | { read -r typed && [[ "$typed" == true* ]]; } || return 1
     tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || return 1
     case "$tool" in
     Write|Edit|MultiEdit|NotebookEdit)
@@ -812,7 +825,7 @@ esac
 
 [ -n "$cmd" ] || exit 0
 
-lc=$(printf '%s' "${cmd//$'\r'/}" | tr '[:upper:]' '[:lower:]')
+lc=$(printf '%s' "${cmd//$'\r'/}" | tr '[:upper:]' '[:lower:]') && [ -n "$lc" ] || deny "the command could not be read in lower case (fail-closed)"
 lcv="${cmd//$'\r'/}"; lcv="${lcv//\$\'/\'}"; lcv="${lcv//\$\"/\"}"
 _unicode_only='^([^\\]|\\u[0-9a-fA-F]{4})+$'
 _nul_lf_backslash_or_surrogate='\\u(000[0aA]|005[cC]|[dD][89a-fA-F])'
@@ -991,10 +1004,35 @@ phase_home_made_up() {
     return 0
 }
 
+phase_program_fed() {
+    local t="$1" seg rest shell='(^|[[:space:]/])(bash|sh|zsh|dash|ksh)([[:space:]]+[-+][^[:space:]<]*)*'
+    local redirected="$shell"'([[:space:]]+(state|count))?[[:space:]]*([^<]*[[:space:]])?<[[:space:]]*[^<([:space:]]*phase-program\.sh'
+    local piped='phase-program\.sh([^;&]*[^;&|])?\|[[:space:]]*(sudo[[:space:]]+)?(bash|sh|zsh|dash|ksh)([[:space:]]+-[abd-mo-z]*)*[[:space:]]*($|[;&|<>)]|-s[[:space:]]|--[[:space:]])'
+    local script="$shell"'[[:space:]]+[^-+<>0-9[:space:]]' other='[[:space:]]-[a-z]*c([[:space:]]|$)' nl=$'\n'
+    t="${t//'>&'/>}"
+    t="${t//'&>'/>}"
+    while IFS= read -r seg; do
+        if [[ "$seg" =~ $piped ]]; then deny_phase "a pipe feeds phase-program.sh to a shell"; fi
+        rest="${seg//[;&|()]/$nl}"
+        while IFS= read -r rest; do
+            [[ "$rest" =~ $redirected ]] || continue
+            [ -z "${BASH_REMATCH[5]}" ] || continue
+            [[ "$rest" =~ $other ]] && continue
+            [[ "$rest" =~ $script && ! "$rest" =~ [[:space:]]-[a-z]*s([[:space:]]|$) ]] && continue
+            [[ "$rest" =~ [[:space:]]-n([[:space:]]|$) && ! "$rest" =~ [[:space:]](\+n|-i)([[:space:]]|$) ]] && continue
+            deny_phase "a shell reads phase-program.sh on its input"
+        done <<EOF2
+$rest
+EOF2
+    done <<EOF
+$t
+EOF
+}
+
 check_phase_program() {
     # shellcheck disable=SC2016
     local t u seg w made seen verb opt prev was shl csh syn chk far whole nl=$'\n' sub='$(' tick='`'
-    local name="" re='(^|^.*[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(=|[[:space:]]+in[[:space:]]+)([^[:space:];&|()]*/)?phase-program\.sh([^A-Za-z0-9_.-]|$)'
+    local names=" " rest v re='(^|^.*[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)(=|[[:space:]]+in[[:space:]]+)([^[:space:];&|()]*/)?phase-program\.sh([^A-Za-z0-9_.-]|$)'
     case "$cfg_text" in *phase-program.sh*) ;; *) return 0 ;; esac
     t=$(printf '%s' "$_joined" | tr -d "\"'\\\\")
     whole=$(printf '%s' "$_joined" | sed -e 's#"[/~$.][^";&|]*/phase-program\.sh"#phase-program.sh#g' \
@@ -1003,7 +1041,8 @@ check_phase_program() {
     t="${t//"$sub"/$nl}"
     t="${t//"$tick"/$nl}"
     t="${t//[;&|()]/$nl}"
-    if [[ "$t" =~ $re ]]; then name="${BASH_REMATCH[2]}"; fi
+    rest="$t"
+    while [[ "$rest" =~ $re ]]; do names="$names${BASH_REMATCH[2]} "; rest="${BASH_REMATCH[1]}"; done
     u=$(printf '%s' "$_joined" | sed -e 's#"[/~$.][^";&|]*/phase-program\.sh"#phase-program.sh#g' \
         -e "s#'[/~\$.][^';&|]*/phase-program\\.sh'#phase-program.sh#g" -e 's#\\.#_#g' \
         | awk 'BEGIN { RS = "\001" }
@@ -1015,6 +1054,7 @@ check_phase_program() {
                   s = substr(s, e + 1)
               }
               printf "%s", o s }')
+    phase_program_fed "$u"
     u="${u//"$sub"/$nl}"
     u="${u//"$tick"/$nl}"
     u="${u//[;&|()]/$nl}"
@@ -1025,7 +1065,11 @@ check_phase_program() {
         for w in $seg; do
             if [ "$seen" = 1 ]; then verb="$w"; break; fi
             was="$prev" prev="$w" chk="$syn" syn=0
-            if [ -n "$name" ]; then case "$w" in "\$$name"|"\${$name}") w=phase-program.sh ;; esac; fi
+            case "$w" in
+                '$'*)
+                    v="${w#\$}"; v="${v#\{}"; v="${v%\}}"
+                    case "$names" in *" $v "*) w=phase-program.sh ;; esac ;;
+            esac
             case "$w" in
                 HOME=*)
                     if [ "$shl" = 0 ]; then
@@ -1038,9 +1082,11 @@ check_phase_program() {
                 -*c) csh="$shl" opt=0 shl=0; continue ;;
                 *=*|[0-9]*|-|--|+) opt=0; continue ;;
                 +*/*) ;;
+                '<') [ "$chk" = 0 ] || { syn=1; continue; } ;;
                 -n) case "${was##*/}" in bash|sh|zsh|dash|ksh) syn=1 ;; esac; opt=1; continue ;;
                 -*|+*) opt=1; continue ;;
             esac
+            case "$w" in [!\<\>]*[\<\>]*) w="${w%%[<>]*}" ;; esac
             fold_to "${w##*/}"
             case "$FOLDED" in
                 phase-program.sh) [ "$chk" = 0 ] || break; seen=1 ;;
@@ -1069,7 +1115,7 @@ if [ -z "$RAW_REASON" ]; then
 fi
 
 himmel_config_dir() {
-    case "$1" in .himmel|*/.himmel|.himmel/phase|*/.himmel/phase) return 0 ;; esac
+    case "$1" in .himmel|*/.himmel|.himmel/phase|*/.himmel/phase|.himmel/profiles|*/.himmel/profiles) return 0 ;; esac
     case "${1%/*}" in
         .himmel|*/.himmel)
             # shellcheck disable=SC2053 # The final component is intentionally a glob.
@@ -1100,6 +1146,7 @@ config_dir_operand() {
     [ "$f" = "$F_STATION_DIR_R" ] && return 0
     [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
     [ "$f" = "$F_STATION_PROFILES" ] && return 0
+    [ "$f" = "$F_STATION_DIR_R/profiles" ] && return 0
     if [ "$mode" = remove ] && [ "$f" != / ]; then
         home_r=$(hook_resolve_m "${HOME:-/nonexistent}") || deny "the home directory could not be resolved (fail-closed)"
         fold_to "$home_r"
@@ -1111,55 +1158,104 @@ config_dir_operand() {
     return 1
 }
 
+config_dir_at() {
+    config_dir_operand "$1" "$2" && return 0
+    case "$1" in /*) return 1 ;; esac
+    [ -n "$cd_dir" ] && config_dir_operand "$cd_dir/$1" "$2"
+}
+
+abs_operand() {
+    case "$1" in /*) ABS="$1" ;; *) ABS="${cd_dir:-$cmd_cwd}/$1" ;; esac
+}
+
+payload_merge() {
+    local dest="$1" merge="$2" r home_r s n=0 count="${#mv_args[@]}"
+    [ -n "$tdir" ] || count=$((count - 1))
+    [ "$count" -gt 0 ] || return 1
+    abs_operand "$dest"
+    r=$(hook_resolve_m "$ABS") || deny "a destination ($dest) could not be resolved (fail-closed)"
+    if [ ! -d "$r/.himmel" ]; then
+        home_r=$(hook_resolve_m "${HOME:-/nonexistent}") || deny "the home directory could not be resolved (fail-closed)"
+        [ "$r" = "$home_r" ] || return 1
+    fi
+    while [ "$n" -lt "$count" ]; do
+        s="${mv_args[$n]}"; n=$((n + 1))
+        abs_operand "$s"
+        case "$s" in
+            */|*/.|.) [ ! -e "$ABS/.himmel" ] || return 0 ;;
+            .himmel|*/.himmel) return 0 ;;
+            *) [ "$merge" = 0 ] || [ ! -e "$ABS/.himmel" ] || return 0 ;;
+        esac
+    done
+    return 1
+}
+
 config_dir_mutation() {
-    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
+    local t w o v seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
+    local cd_dir="" merge=0 tar_x=0 tar_c=0 tar_hit=0 tar_at="" tar_n=0
     local re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
     local -a mv_args
     mv_args=()
     DEST_VERB=""
-    case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*) ;; *) return 1 ;; esac
+    case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*|*tar*) ;; *) return 1 ;; esac
     if [ -n "$RAW_REASON" ]; then
         t=$(raw_chunks segments "$cmd") || deny "the payload could not be split into commands (fail-closed)"
         t="${t%.}"
     else
-        t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
+        keep_redirects "$cmd"
+        t="${KEPT//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
     fi
     set -f
     for w in $t ";"; do
         if [ "$w" = ";" ]; then
             case "$seg_verb" in
+                cp|rsync|install|mv)
+                    o="${tdir:-$last}"
+                    if [ -n "$o" ] && payload_merge "$o" "$merge"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                tar)
+                    if [ "$tar_x" = 1 ]; then
+                        [ -n "$tar_at" ] || { config_dir_at . dest && tar_hit=1; }
+                        if [ "$tar_hit" = 1 ]; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    fi ;;
+            esac
+            case "$seg_verb" in
                 cp|rsync|install|ln)
                     o="${tdir:-$last}"
-                    if [ -n "$o" ] && config_dir_operand "$o" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                    if [ -n "$o" ] && config_dir_at "$o" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
                 mv)
                     if [ -n "$tdir" ]; then
-                        if config_dir_operand "$tdir" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                        if config_dir_at "$tdir" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
                         mv_i=0
                         while [ "$mv_i" -lt "${#mv_args[@]}" ]; do
-                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            if config_dir_at "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
                             mv_i=$((mv_i + 1))
                         done
                     elif [ "${#mv_args[@]}" -eq 1 ]; then
-                        if config_dir_operand "${mv_args[0]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                        if config_dir_at "${mv_args[0]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
                     elif [ "${#mv_args[@]}" -gt 1 ]; then
                         mv_n=$((${#mv_args[@]} - 1))
                         mv_i=0
                         while [ "$mv_i" -lt "$mv_n" ]; do
-                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            if config_dir_at "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
                             mv_i=$((mv_i + 1))
                         done
-                        if config_dir_operand "${mv_args[$mv_n]}" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                        if config_dir_at "${mv_args[$mv_n]}" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
                     fi ;;
             esac
             seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0
+            merge=0 tar_x=0 tar_c=0 tar_hit=0 tar_at="" tar_n=0
             mv_args=()
             continue
         fi
         if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
         if [[ "$w" =~ $re_op ]]; then skip_next=1; continue; fi
         if [[ "$w" =~ $re_red ]]; then continue; fi
+        case "$w" in
+            *[\<\>]) skip_next=1; w="${w%%[<>]*}" ;;
+            *[\<\>]*) w="${w%%[<>]*}" ;;
+        esac
         operand_clean "$w"; o="$OPERAND"
-        [ -n "$o" ] || continue
+        [ -n "$o" ] && [ "$o" != \\ ] || continue
         if [ -z "$seg_verb" ]; then
             case "$o" in
                 *=*) continue ;;
@@ -1171,6 +1267,7 @@ config_dir_mutation() {
                         ionice:-c|ionice:-n|ionice:-p|\
                         stdbuf:-i|stdbuf:-o|stdbuf:-e|\
                         timeout:-k|timeout:-s|timeout:--kill-after|timeout:--signal|\
+                        xargs:-I|xargs:-n|xargs:-P|xargs:-L|xargs:-d|xargs:-a|xargs:-E|xargs:-s|\
                         sh:-o)
                             skip_next=1 ;;
                         taskset:-c|taskset:--cpu-list)
@@ -1185,27 +1282,63 @@ config_dir_mutation() {
                 [ "$wrap_pos" = 0 ] && wrap_cmd=""
                 continue
             fi
-            case "${o##*/}" in
+            v="${o##*/}"; v="${v//\\/}"
+            case "$v" in
                 if|then|else|elif|while|until|do|\!|\{)
                     wrap_cmd=""; continue ;;
-                sudo|env|command|nohup|time|exec|nice|ionice|stdbuf|setsid)
-                    wrap_cmd="${o##*/}"; continue ;;
+                sudo|env|command|nohup|time|exec|nice|ionice|stdbuf|setsid|xargs)
+                    wrap_cmd="$v"; continue ;;
                 timeout|chrt|taskset)
-                    wrap_cmd="${o##*/}"; wrap_pos=1; continue ;;
+                    wrap_cmd="$v"; wrap_pos=1; continue ;;
                 bash|sh|zsh|dash|ksh|eval)
                     wrap_cmd="sh"; continue ;;
                 cp|rsync|install|ln|mv|rm|rmdir|unlink) ;;
                 *) [ "$RAW_FRAGMENT" = 0 ] || continue ;;
             esac
-            seg_verb="${o##*/}"
+            seg_verb="$v"
             wrap_cmd=""
             continue
         fi
+        case "$seg_verb" in
+            cd|pushd)
+                case "$o" in
+                    -*) ;;
+                    *) abs_operand "$o"; cd_dir="$ABS"; seg_verb=cd-done ;;
+                esac
+                continue ;;
+            find)
+                case "$o" in
+                    -exec|-execdir|-ok|-okdir) seg_verb="" last="" tdir="" end_opts=0; mv_args=(); continue ;;
+                esac ;;
+            tar)
+                tar_n=$((tar_n + 1))
+                if [ "$tar_c" = 1 ]; then
+                    tar_c=0 tar_at="$o"
+                    if config_dir_at "$o" dest; then tar_hit=1; fi
+                    continue
+                fi
+                case "$o" in
+                    --extract|--get) tar_x=1 ;;
+                    --directory) tar_c=1 ;;
+                    --directory=*|-C?*)
+                        v="${o#--directory=}"; operand_clean "${v#-C}"; tar_at="$OPERAND"
+                        if config_dir_at "$tar_at" dest; then tar_hit=1; fi ;;
+                    --*) ;;
+                    -*)
+                        case "$o" in *x*) tar_x=1 ;; esac
+                        case "$o" in *C) tar_c=1 ;; esac ;;
+                    *x*) [ "$tar_n" != 1 ] || tar_x=1 ;;
+                esac
+                continue ;;
+        esac
         if [ "$expect_t" = 1 ]; then tdir="$o"; expect_t=0; continue; fi
         if [ "$end_opts" = 0 ]; then
             if [ "$seg_verb" != rsync ]; then
                 case "${w//[\"\']/}" in
                     --target-directory=*) tdir="$o"; continue ;;
+                esac
+                case "$o" in
+                    --no-target-directory|-[!-]*T*|-T*) merge=1 ;;
                 esac
                 case "$o" in
                     -t|--target-directory) expect_t=1; continue ;;
@@ -1219,9 +1352,9 @@ config_dir_mutation() {
             esac
         fi
         case "$seg_verb" in
-            mv) mv_args[${#mv_args[@]}]="$o" ;;
+            cp|rsync|install|ln|mv) mv_args[${#mv_args[@]}]="$o" ;;
             rm|rmdir|unlink)
-                if config_dir_operand "$o" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                if config_dir_at "$o" remove;then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
         esac
         last="$o"
     done

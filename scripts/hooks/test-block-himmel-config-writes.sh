@@ -239,6 +239,39 @@ file_case "11197 Darwin control: a non-ASCII note in ~/.himmel -> allow" allow W
 unset HIMMEL_GUARD_FORCE_DARWIN
 case "${OSTYPE:-}" in darwin*) ;; *) [ -e /System/Library/CoreServices/SystemVersion.plist ] || file_case "11197 control (case-sensitive host): config.j<long-s>on is a different file -> allow" allow Write "$HOME/.himmel/config.j${LONG_S}on" ;; esac
 
+echo "== 14299 the switch program behind a glued redirect or on stdin =="
+bash_case "14299 glued redirect, call 1 -> block" block "bash $PROG>/dev/null off"
+bash_case "14299 glued redirect, call 2 -> block" block "bash $PROG>$T/x off"
+bash_case "14299 glued redirect, call 3 -> block" block "bash $PROG>&2 off"
+bash_case "14299 glued redirect on a state read -> allow" allow "bash $PROG>/dev/null state"
+bash_case "14299 a quoted value with a space in front -> block" block "FOO='a b' bash $PROG off"
+bash_case "14299 stdin, call 1 -> block" block "bash < $PROG"
+bash_case "14299 stdin, call 2 -> block" block "bash -s off < $PROG"
+bash_case "14299 stdin, call 3 -> block" block "cat $PROG | bash -s off"
+bash_case "14299 stdin, call 4 -> block" block "cat $PROG | sh"
+bash_case "14299 a syntax check on stdin -> allow" allow "bash -n < $PROG"
+bash_case "14299 a state read on stdin -> allow" allow "bash -s state < $PROG"
+bash_case "14299 the program counted by another command -> allow" allow "cat $PROG | wc -l"
+bash_case "14299 the program piped to a script -> allow" allow "cat $PROG | bash other.sh"
+bash_case "14299 a search for a piped shell -> allow" allow "grep -n \"phase-program.sh | bash\" notes.txt"
+
+echo "== 14299 a broken helper refuses a guarded call =="
+helper_case() {
+    local label="$1" tool="$2" body="$3" json="$4" d rc
+    d="$T/broken-$tool-$5"
+    if ! { mkdir -p "$d" && printf '#!/bin/sh\n%s\n' "$body" > "$d/$tool" && chmod +x "$d/$tool"; }; then bad "$label - no shim"; return; fi
+    printf '%s' "$json" | PATH="$d:$PATH" $TO bash "$HOOK" >/dev/null 2>&1
+    rc=$?
+    if [ "$rc" = 2 ]; then ok "$label"; else bad "$label - expected 2 got $rc"; fi
+}
+W14299=$(jq -nc --arg p "$CFG" '{tool_name:"Write",tool_input:{file_path:$p}}')
+C14299=$(jq -nc '{tool_name:"Bash",tool_input:{command:"himmelctl config set policy.guards.read-clamp off"}}')
+helper_case "14299 cat that fails -> block" cat 'exit 1' "$W14299" fail
+helper_case "14299 cat that answers nothing -> block" cat 'exit 0' "$W14299" silent
+helper_case "14299 jq that answers nothing -> block" jq 'exit 0' "$W14299" silent
+helper_case "14299 tr that fails -> block" tr 'exit 1' "$C14299" fail
+helper_case "14299 tr that answers nothing -> block" tr 'exit 0' "$C14299" silent
+
 echo "== apply_patch (Codex's only edit tool, j2409d) =="
 patch_case() { run "$1" "$2" "$(jq -nc --arg c "$3" '{tool_name:"apply_patch",tool_input:{command:$c}}')"; }
 NL=$'\n'
@@ -776,13 +809,11 @@ for station in "$HOME/.himmel/himmel.conf" "$HOME/.himmel/himmel.conf.local" "$T
     for verb in 'Add File' 'Update File' 'Delete File' 'Move to'; do
         patch_case "apply_patch $verb station $station -> block" block "*** Begin Patch${NL}*** $verb: $station${NL}*** End Patch"
     done
-    if [ "$station" != "$T/station-alias/profiles/lab.conf" ]; then
-        bash_case "station redirect $station -> block" block "echo x > $station"
-        bash_case "station tee $station -> block" block "tee $station"
-        bash_case "station sed $station -> block" block "sed -i s/a/b/ $station" # gnu-ok: fixture payload, never executed
-        bash_case "station cp $station -> block" block "cp $T/x $station"
-        run "malformed station $station -> block" block "{not json $station"
-    fi
+    bash_case "station redirect $station -> block" block "echo x > $station"
+    bash_case "station tee $station -> block" block "tee $station"
+    bash_case "station sed $station -> block" block "sed -i s/a/b/ $station" # gnu-ok: fixture payload, never executed
+    bash_case "station cp $station -> block" block "cp $T/x $station"
+    run "malformed station $station -> block" block "{not json $station"
     bash_case "station cat $station -> allow" allow "cat $station"
     file_case "Read station $station -> allow" allow Read "$station"
 done
@@ -1076,6 +1107,72 @@ run "10322 control: malformed payload naming an unrelated file through a symlink
 bash_case "10322 control: cat through a symlinked directory -> allow" allow "cat $T/station-alias/himmel.conf"
 bash_case "10322 control: cp through a symlinked directory onto an unrelated file -> allow" allow "cp $T/x $T/station-alias/notes.txt"
 bash_case "10322 control: redirect to a symlink of an unrelated file -> allow" allow "echo x > $T/AlNotes.txt"
+
+echo "== 11282: a write through a link to the config, glued to other text =="
+: > "$T/plainfile"
+in_t() { run "$1" "$2" "$(jq -nc --arg c "$3" --arg d "${4:-$T}" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"; }
+for pair in "alias.json block" "plainfile allow"; do
+    f="$T/${pair% *}" want="${pair#* }"
+    bash_case "11282 attached redirect, ${pair% *} -> $want" "$want" "echo x>$f"
+    bash_case "11282 both streams, ${pair% *} -> $want" "$want" "echo x &>$f"
+    bash_case "11282 clobbering redirect, ${pair% *} -> $want" "$want" "echo x >|$f"
+    bash_case "11282 dd of=, ${pair% *} -> $want" "$want" "dd if=$T/x of=$f"
+    bash_case "11282 --output=, ${pair% *} -> $want" "$want" "sort $T/x --output=$f" # gnu-ok: fixture payload, never executed
+done
+filler=""
+for ((i = 0; i < 110; i++)); do filler="$filler w$i"; done
+in_t "11282 a link after 100 plain words -> block" block "echo$filler > alias.json"
+in_t "11282 control: a file after 100 plain words -> allow" allow "echo$filler > plainfile"
+in_t "11282 a relative link after cd -> block" block "cd $T && echo x > alias.json" /
+in_t "11282 control: a relative file after cd -> allow" allow "cd $T && echo x > plainfile" /
+
+mkdir -p "$T/cdlink" && ln -s "$HOME/.himmel/config.json" "$T/cdlink/cd"
+echo "== 11282: a copy onto a config directory behind another word =="
+H="$HOME/.himmel"
+bash_case "11282 backslashed cp -> block" block "\\cp $T/x $H/"
+bash_case "11282 xargs cp -> block" block "echo $T/x | xargs cp -t $H"
+bash_case "11282 xargs with a placeholder -> block" block "echo $T/x | xargs -I {} cp {} $H/"
+bash_case "11282 bash -c cp -> block" block "bash -c \"cp $T/x $H/\""
+bash_case "11282 timeout cp -> block" block "timeout 10 cp -r src/. $H/"
+bash_case "11282 nice cp -> block" block "nice -n 5 cp -r src/. $H/"
+bash_case "11282 sudo -u cp -> block" block "sudo -u me cp -r src/. $H/"
+bash_case "11282 env -i cp -> block" block "env -i cp -r src/. $H/"
+bash_case "11282 find -exec cp -> block" block "find $T/src -type f -exec cp {} $H/ \\;"
+bash_case "11282 tar -C -x -> block" block "tar -C $H -xf $T/p.tar"
+bash_case "11282 tar --directory -> block" block "tar xzf $T/p.tar --directory=$H"
+bash_case "11282 tar after cd -> block" block "cd $H && tar -xf $T/p.tar"
+bash_case "11282 a duplicated descriptor inside cp -> block" block "cp -r 2>&1 src/. $H/"
+bash_case "11282 both streams before the source -> block" block "cp -r &>$T/log src/. $H/"
+in_t "11282 cp after cd into a link to the folder -> block" block "cd S && cp $T/x ." "$T"
+bash_case "11282 a redirect glued after the folder -> block" block "cp $T/x $H&>$T/log"
+bash_case "11282 a redirect glued before its target -> block" block "cp $T/x $H> $T/log"
+in_t "11282 a link named cd -> block" block "cp x cd && true" "$T/cdlink"
+bash_case "11282 control: xargs cp elsewhere -> allow" allow "echo $T/x | xargs cp -t $T/backup"
+bash_case "11282 control: find -exec cp out -> allow" allow "find $H -name notes.txt -exec cp {} $T/backup/ \\;"
+bash_case "11282 control: tar into another folder -> allow" allow "tar -C $T/backup -xf $T/p.tar"
+bash_case "11282 control: tar reading the folder -> allow" allow "tar -C $H -cf $T/b.tar notes.txt"
+bash_case "11282 control: cp with 2>&1 elsewhere -> allow" allow "cp -r 2>&1 src/. $T/backup/"
+
+echo "== 11282: a folder that carries .himmel merged over one =="
+mkdir -p "$T/carrier/.himmel" "$T/bare" "$T/repo2/.himmel" "$H/profiles"
+printf '{}\n' > "$T/carrier/.himmel/config.json"
+bash_case "11282 a carrier into home -> block" block "cp -r $T/carrier/. $HOME/"
+bash_case "11282 its .himmel into home -> block" block "cp -r $T/carrier/.himmel $HOME/"
+bash_case "11282 rsync of a carrier into home -> block" block "rsync -a $T/carrier/ $HOME"
+bash_case "11282 a carrier over a repository's folder -> block" block "cp -r $T/carrier/. $T/repo2/"
+bash_case "11282 control: a carrier into an unrelated folder -> allow" allow "cp -r $T/carrier/. $T/backup/"
+bash_case "11282 control: a bare folder into home -> allow" allow "cp -r $T/bare/. $HOME/"
+bash_case "11282 onto the state folder -> block" block "cp $T/x $H/state/"
+PH="$T/linkedhome"
+mkdir -p "$PH/.himmel/profiles" "$T/elsewhere" && ln -s "$T/elsewhere/himmel.conf" "$PH/.himmel/himmel.conf"
+HOME="$PH" bash_case "11282 onto a local profiles folder -> block" block "cp $T/x $PH/.himmel/profiles"
+HOME="$PH" bash_case "11282 control: onto another profiles folder -> allow" allow "cp $T/x $T/bare/profiles/"
+
+echo "== 11282: the phase folder and the switch program, other spellings =="
+bash_case "11282 parts made of wildcards only -> block" block "printf x > ~/.h*/*/live"
+bash_case "11282 cd with a double dash -> block" block "cd -- ~/.himmel && rm -rf pha*"
+bash_case "11282 the first of two names for the switch -> block" block "A=$PROG; B=$T/other/phase-program.sh; bash \$A off"
+bash_case "11282 control: state through the first name -> allow" allow "A=$PROG; B=$T/other/phase-program.sh; bash \$A state"
 
 echo "== / a copy or move onto the config directory =="
 mkdir -p "$T/payload" "$T/backup"
