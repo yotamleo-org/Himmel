@@ -28,7 +28,7 @@ reaper_files() { find "$HOME" -type f \( -name 'tmp-reap-last.json' -o -name 'tm
 mkdir "$X/account-standin" || { echo "setup: no stand-in account"; exit 2; }
 printf '#!/bin/sh\necho "u:x:0:0::%s:/bin/sh"\n' "$HOME" > "$X/account-standin/getent" || { echo "setup: no stand-in account"; exit 2; }
 chmod +x "$X/account-standin/getent" || { echo "setup: no stand-in account"; exit 2; }
-PATH="$X/account-standin:$real_path" TMP_REAP_SCOPE_REAPER=/bin/true bash "$R/scripts/luna/tmp-reap-cadence.sh" lock -- bash "$R/scripts/tmp-reap.sh" --apply --max-reap 1 > "$X/reap.out" 2>&1 \
+HIMMEL_TMP_ROOT="$HOME/himmel_tmp" TMP_REAP_TMP_ROOT="$X/no-tmp" PATH="$X/account-standin:$real_path" TMP_REAP_SCOPE_REAPER=/bin/true bash "$R/scripts/luna/tmp-reap-cadence.sh" lock -- bash "$R/scripts/tmp-reap.sh" --apply --max-reap 1 > "$X/reap.out" 2>&1 \
   || { tail -n 3 "$X/reap.out"; echo "setup: the temp reaper failed"; exit 2; }
 [ "$(reaper_files | wc -l)" -eq 2 ] || { echo "setup: the temp reaper did not leave its two files"; exit 2; }
 printf 'mine\n' > "$p/scripts/hooks/mine.sh"
