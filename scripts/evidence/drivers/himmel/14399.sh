@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js::return fs.readFileSync(0).toString('utf8');
 # not-shown: the skip wrapper scripts/hooks/guardrail-skip-in-himmel.js, whose own suite stands in for the crash
-# not-shown: macOS, Windows, other node versions, and a real fetch, which needs the network
+# not-shown: macOS, other node versions, and a real fetch, which needs the network
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
