@@ -79,7 +79,6 @@ says "a CI script can be taken back although the trust list names it" "ok $MERGE
 refused_case trustlist scripts/ci/ci-trust-paths-core.txt protected
 refused_case hook scripts/hooks/guard-x.sh protected
 refused_case database scripts/state/schema.sql protected
-refused_case mergeprog scripts/handover/merge-on-green.sh protected
 refused_case plugin marketplace/plugins/p/skills/s.md plugin
 refused_case codex .codex/codex-hook-adapter.sh protected
 refused_case agents .agents/hooks.json protected
@@ -101,7 +100,6 @@ mkdir -p "$W/.git/info" && printf '%s %s\n' "$MERGE" "$FAKE" > "$W/.git/info/gra
 says "a planted graft does not fool the proof" "REFUSED not-exact:"
 
 refused_case guardrail scripts/guardrails/x.sh protected
-refused_case approvalprog scripts/handover/chief-kit/go.sh protected
 refused_case oddname 'scripts/state/naïve.sql' protected
 
 own_list_case() {
@@ -115,6 +113,8 @@ own_list_case() {
 }
 own_list_case takebackprog scripts/handover/take-back.sh
 own_list_case gatelib scripts/lib/go-gate.sh
+own_list_case approvalprog scripts/handover/chief-kit/go.sh
+own_list_case mergeprog scripts/handover/merge-on-green.sh
 if bash "$SCRIPT_DIR/../lib/check-pr-title.sh" 'Revert "fix(x): [ACME-1] broken (#12)"' >/dev/null 2>&1; then pass; else fail "GitHub's revert title passes check-pr-title.sh"; fi
 
 new_repo moved || fail "moved (setup: repo)"
@@ -193,7 +193,7 @@ tb_merge() {
         STUB_PR_TITLE="${TB_TITLE-Revert \"fix(x): [ACME-1] broken (#12)\"}" run_mog "$1" "$2" -- --go "${TB_GO:-$M/.locks/go/take-back.77.$MERGED_HEAD}"
 }
 approve 'red main' || fail "approve (setup)"
-tb_merge 0 "an approved exact reversal of a workflow file, with a ticket key in its title and no Remaining: line in its body, merges with no judge GO and no trust-path GO"
+STUB_PR_FILES_JSON='[{"filename":".github/workflows/ci.yml"}]' tb_merge 0 "an approved exact reversal of a workflow file, with a ticket key in its title and no Remaining: line in its body, merges with no judge GO and no trust-path GO"
 assert_merge_has "the take-back pins its head" "--match-head-commit $MERGED_HEAD"
 assert_merge_lacks "the take-back uses no administrator merge" "--admin"
 assert_jira_log_has "the taken-back ticket is reopened" "transition ACME-1 To Do"
@@ -205,14 +205,38 @@ tb_merge 17 "an approval not signed for this why line does not merge"
 no_merge_call "edited approval"
 
 approve 'red main' || fail "approve (setup)"
-rm -f "$T/proofs"
-STUB_TB_OK=1 tb_merge 17 "main moved between the first proof and the merge call does not merge"
+live_case() { rm -f "$T/proofs"; setup_case "$1" app.txt; LIVE_W=$W; LIVE_HEAD=$HEAD_SHA; }
+tb_live_anchor() {
+    tb_anchor "$1" || return 1
+    cat > "$1/scripts/handover/take-back.sh" <<EOF
+#!/usr/bin/env bash
+echo . >> "$T/proofs"
+if [ -n "\${STUB_TB_MOVE_AFTER:-}" ] && [ "\$(wc -l < "$T/proofs")" -eq "\$((STUB_TB_MOVE_AFTER + 1))" ]; then
+    echo built-on-it > "$LIVE_W/app.txt"
+    git -C "$LIVE_W" -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qam later && git -C "$LIVE_W" push -q origin main
+fi
+PATH="$T/bin:\$PATH" TAKE_BACK_DIR="$LIVE_W" bash "$TB" prove 12 "$LIVE_HEAD"
+EOF
+}
+
+live_case live1
+STUB_TB_MOVE_AFTER=1 TB_SETUP=tb_live_anchor tb_merge 17 "main moved between the first proof and the merge call to a change that builds on the taken-back merge: it does not merge and is refused conflicts"
+assert_err_has "the refusal is conflicts" "REFUSED conflicts:"
 no_merge_call "main moved"
-rm -f "$T/proofs"
-STUB_TB_OK=2 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
-    tb_merge 17 "main moved while a restarted required check was awaited: the retry does not merge"
+
+live_case live2
+STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 TB_SETUP=tb_live_anchor \
+    tb_merge 0 "main unchanged while a restarted required check was awaited: the retry merges the take-back, with no Remaining: line in its body"
 assert_audit_has "the wait ran" "RESTART-PROBE result=restart"
-assert_audit_lacks "no retry" "MERGE-RETRY"
+if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 2 ]; then pass; else fail "the retry is a second merge call"; fi
+
+live_case live3
+STUB_TB_MOVE_AFTER=2 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 TB_SETUP=tb_live_anchor \
+    tb_merge 17 "main moved to a change that builds on the taken-back merge while a restarted required check was awaited: no second merge call is made"
+assert_err_has "the retry refusal is conflicts" "REFUSED conflicts:"
+assert_audit_has "the wait ran before the refusal" "RESTART-PROBE result=restart"
+if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "a second merge call was made"; fi
+
 for ci in 1 2 3; do
     STUB_CI_RC=$ci tb_merge 14 "a take-back with check-ci exit $ci does not merge"
     no_merge_call "check-ci $ci"
