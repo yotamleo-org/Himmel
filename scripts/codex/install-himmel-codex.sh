@@ -7,13 +7,13 @@
 #   hermes side : scripts/hermes/install-himmel-profile.{sh,ps1}  (CR/model profile)
 #   codex side  : scripts/codex/install-himmel-codex.{sh,ps1}     (this file)
 #
-# It drives the `codex` CLI (codex plugin marketplace add / codex plugin add) —
-# never hand-edits config.toml — so Codex owns all config writes (trust hashes,
-# MCP secrets, long-path marketplace sources). Idempotent: it only registers
+# It drives the `codex` CLI, so Codex owns the config writes (trust hashes, MCP
+# secrets, long-path marketplace sources); the one line `codex mcp add` cannot set,
+# http_headers_helper in the qmd entry, is written here. Idempotent: it only adds
 # the himmel marketplace when absent and enables the himmel plugin set. The
 # removals are upstream's qmd@qmd plugin + marketplace, replaced by an MCP entry for
-# the shared qmd daemon (token via $QMD_HTTP_TOKEN, never in config), and the
-# claude-obsidian-marketplace entry once no Codex plugin still comes from it.
+# the shared qmd daemon (token read by the helper at connect, never in config), and
+# the claude-obsidian-marketplace entry once no plugin uses it.
 #
 #   install-himmel-codex.sh                 # register marketplace + enable default set
 #   install-himmel-codex.sh --all           # also enable luna-correlate
@@ -47,6 +47,8 @@ MARKET_PATH="$REPO_ROOT/marketplace"
 . "$REPO_ROOT/scripts/lib/claude-version.sh"
 # shellcheck source=../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh"
+# shellcheck source=../lib/codex-qmd-signin.sh
+. "$REPO_ROOT/scripts/lib/codex-qmd-signin.sh"
 
 PLUGIN_SET_FILE="$SCRIPT_DIR/himmel-plugin-set.conf"
 plugin_set_field() { tr -d '\r' < "$PLUGIN_SET_FILE" | awk -F': *' -v k="$1" '$1==k{print $2; exit}'; }
@@ -242,7 +244,6 @@ if [ "$HAVE_JQ" = "1" ]; then
 fi
 
 QMD_URL="${QMD_MCP_URL:-http://localhost:8181/mcp}"
-QMD_TOKEN_ENV="QMD_HTTP_TOKEN"
 QMD_PLUGIN="qmd@qmd"
 QMD_MARKET="qmd"
 if printf '%s\n' "$plugin_list" | awk -v s="$QMD_PLUGIN" '$1==s{f=1} END{exit f?0:1}'; then
@@ -263,23 +264,76 @@ if "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$QMD_MARKET" '$1==n{
   fi
   changed=$((changed + 1))
 fi
-if [ "$DRY_RUN" != "1" ] && qmd_cfg="$("$CODEX" mcp get qmd 2>/dev/null)" && grep -qxF "  enabled: true" <<< "$qmd_cfg" && grep -qxF "  url: $QMD_URL" <<< "$qmd_cfg" && grep -qxF "  bearer_token_env_var: $QMD_TOKEN_ENV" <<< "$qmd_cfg"; then
+QMD_HELPER="$REPO_ROOT/marketplace/plugins/qmd/scripts/qmd-auth-headers.sh"
+QMD_TOKEN_FILE="$(codex_qmd_token_file)"
+CODEX_CONFIG="$CODEX_ROOT/config.toml"
+
+qmd_have="$(codex_qmd_helper "$CODEX_CONFIG")"
+qmd_have_file=""
+case "$qmd_have" in *$'\n'*) qmd_have_file="${qmd_have#*$'\n'}" ;; esac
+if [ -n "$qmd_have_file" ] && [ -z "${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-}}" ] \
+  && [ "$QMD_TOKEN_FILE" = "$(codex_qmd_token_file_default)" ] && [ "$(codex_qmd_get "$CODEX_CONFIG" url)" = "$QMD_URL" ]; then
+  QMD_TOKEN_FILE="$qmd_have_file"
+fi
+
+qmd_entry_is_set() {
+  [ "$(codex_qmd_get "$CODEX_CONFIG" url)" = "$QMD_URL" ] || return 1
+  [ "$(codex_qmd_get "$CODEX_CONFIG" enabled)" != false ] || return 1
+  ! codex_qmd_keys "$CODEX_CONFIG" | grep -x bearer_token_env_var >/dev/null || return 1
+  [ "${qmd_have%%$'\n'*}" = "$QMD_HELPER" ] || return 1
+  [ "${qmd_have_file:-$(codex_qmd_token_file_default)}" = "$QMD_TOKEN_FILE" ]
+}
+
+set_qmd_helper() {
+  local target="$CODEX_CONFIG" link new src at="" drop=""
+  while [ -L "$target" ]; do
+    link="$(readlink "$target")" || return 1
+    case "$link" in /*) target="$link" ;; *) target="$(dirname "$target")/$link" ;; esac
+  done
+  new="$(mktemp "$target.himmel-XXXXXX")" || return 1
+  src="$(mktemp "$target.himmel-XXXXXX")" || { rm -f "$new"; return 1; }
+  if cp -p "$target" "$src"; then
+    at="$(codex_qmd_parse "$src" | awk -F'\t' '$2=="table" && !n++ {print $1}')"
+    drop="$(codex_qmd_parse "$src" | awk -F'\t' '
+      (($2=="key" || $2=="more") && ($3=="bearer_token_env_var" || $3=="http_headers_helper")) || ($2=="key" && $3=="enabled" && $4=="false") {printf "%s ", $1}')"
+  fi
+  if [ -n "$at" ] && cp -p "$src" "$new" && awk -v line="http_headers_helper = '$1'" -v at="$at" -v drop=" $drop" '
+      index(drop, " " NR " ") { next }
+      { print }
+      NR == at { print line }' "$src" > "$new" && cmp -s "$src" "$target" && mv "$new" "$target"; then
+    rm -f "$src"
+    return 0
+  fi
+  rm -f "$new" "$src"
+  echo "ERR: could not set the headers helper on [mcp_servers.qmd] in $CODEX_CONFIG" >&2
+  return 1
+}
+
+qmd_how="sign-in read from the token file when Codex connects"
+qmd_other=0
+if codex_qmd_parse "$CODEX_CONFIG" | awk -F'\t' '$2=="other"{f=1} END{exit !f}'; then
+  qmd_other=1
+  echo "WARN        : the qmd server in $CODEX_CONFIG is not written as a [mcp_servers.qmd] table; left as it is. Write it as that table and run this again."
+elif qmd_entry_is_set; then
   echo "UNCHANGED   : mcp server qmd -> $QMD_URL"
 else
   if [ "$DRY_RUN" = "1" ]; then
-    echo "WOULD ADD   : mcp server qmd -> $QMD_URL (bearer from \$$QMD_TOKEN_ENV)"
+    echo "WOULD ADD   : mcp server qmd -> $QMD_URL ($qmd_how)"
   else
-    [ -n "${qmd_cfg:-}" ] && "$CODEX" mcp remove qmd >/dev/null
-    "$CODEX" mcp add qmd --url "$QMD_URL" --bearer-token-env-var "$QMD_TOKEN_ENV" >/dev/null
-    echo "CHANGED     : mcp server qmd -> $QMD_URL (bearer from \$$QMD_TOKEN_ENV)"
+    command="$(codex_qmd_helper_command "$QMD_HELPER" "$QMD_TOKEN_FILE")" \
+      || { echo "ERR: a quote, \$ or backslash in $QMD_HELPER or $QMD_TOKEN_FILE keeps it out of config.toml" >&2; exit 1; }
+    if [ "$(codex_qmd_get "$CODEX_CONFIG" url)" != "$QMD_URL" ]; then
+      if "$CODEX" mcp get qmd >/dev/null 2>&1; then "$CODEX" mcp remove qmd >/dev/null; fi
+      "$CODEX" mcp add qmd --url "$QMD_URL" >/dev/null
+    fi
+    set_qmd_helper "$command"
+    echo "CHANGED     : mcp server qmd -> $QMD_URL ($qmd_how)"
   fi
   changed=$((changed + 1))
 fi
 
-if [ -z "${QMD_HTTP_TOKEN:-}" ]; then
-  QMD_TOKEN_FILE="${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd/http-token}}"
-  echo "WARN        : $QMD_TOKEN_ENV is not set in this environment; Codex's qmd server needs it at launch or qmd answers 401."
-  echo "              Add to the environment that launches Codex: export $QMD_TOKEN_ENV=\"\$(cat $(printf '%q' "$QMD_TOKEN_FILE"))\""
+if [ "$qmd_other" = 0 ] && ! codex_qmd_can_sign "$QMD_HELPER" "$QMD_TOKEN_FILE"; then
+  echo "WARN        : Codex cannot sign in to the qmd server: no usable token in $QMD_TOKEN_FILE (mode 600). Start a Claude Code session with the qmd plugin once, so that the qmd server writes that file, then run this installer again."
 fi
 
 OBS_MARKET="claude-obsidian-marketplace"

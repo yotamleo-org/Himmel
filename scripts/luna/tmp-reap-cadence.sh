@@ -101,6 +101,7 @@ strip_row() {
 }
 
 row_now() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | head -n 1 || true; }
+row_count() { printf '%s\n' "$CRON_TAB" | grep -cE "# ${TASK}\$" || true; }
 row_live() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | grep -v '^[[:space:]]*#' | head -n 1 || true; }
 paused() { [ -n "$(row_now)" ] && [ -z "$(row_live)" ]; }
 
@@ -124,7 +125,7 @@ cmd_arm() {
     echo "DRY tmp-reap-cadence: no changes made"
     return 0
   fi
-  if [ "$(row_now)" = "$entry" ]; then
+  if [ "$(row_count)" -eq 1 ] && [ "$(row_now)" = "$entry" ]; then
     echo "tmp-reap-cadence: $TASK is already armed"
     return 0
   fi

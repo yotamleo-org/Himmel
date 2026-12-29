@@ -239,28 +239,30 @@ function cmdGoStep([, op, ...args], flags) {
   return 0;
 }
 
-const ROW_USAGE = 'row list [<json>] | row open|claim|release|answer|miss|deliver <json>';
+const ROW_USAGE = 'row list|log [<json>] | row open|claim|release|answer|miss|deliver|line <json>';
 const ROW_TEXT_MAX = 1000;
 function cmdRow([, op, json, ...rest]) {
-  if (rest.length || !['list', 'open', 'claim', 'release', 'answer', 'miss', 'deliver'].includes(op)) usage(ROW_USAGE);
+  if (rest.length || !['list', 'log', 'open', 'claim', 'release', 'answer', 'miss', 'deliver', 'line'].includes(op)) usage(ROW_USAGE);
   let a;
-  try { a = JSON.parse(json ?? '{}'); } catch { usage(ROW_USAGE); }
+  try { a = JSON.parse(op === 'line' && json === '-' ? fs.readFileSync(0, 'utf8') : json ?? '{}'); } catch { usage(ROW_USAGE); }
   const notReady = () => new StateDbError('rows-not-ready', 'rows are not ready here (no database, disabled, or schema 2 pending); send it as a message');
-  if (op === 'list') {
+  if (op === 'list' || op === 'log') {
     const { db } = openRead();
     if (!db) throw notReady();
     const m = metaOf(db);
     if (m.enabled !== '1' || Number(m.schema_version) < 2) throw notReady();
-    out(JSON.stringify(D.listRows(db, { type: a.type, id: a.id })));
+    out(JSON.stringify((op === 'log' ? D.rowLog : D.listRows)(db, { type: a.type, id: a.id })));
     return 0;
   }
-  const values = Object.values(a.data ?? {});
-  if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
-  if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  for (const data of op === 'line' && Array.isArray(a.data) ? a.data : [a.data]) {
+    const values = Object.values(data ?? {});
+    if (values.some((v) => typeof v !== 'string')) throw new StateDbError('bad-body', 'every data field is a text');
+    if (values.reduce((n, v) => n + v.length, 0) > ROW_TEXT_MAX) throw new StateDbError('bad-body', `over ${ROW_TEXT_MAX} characters; shorten it or point to a file`);
+  }
   const { R, db } = open(false);
   if (!db) throw notReady();
   const check = (tx, id) => L.leakCheck(R, L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX));
-  try { out(JSON.stringify(D.writeRow(db, op, a, { check }))); } catch (e) {
+  try { out(JSON.stringify(op === 'line' ? D.writeLine(db, a, { check }) : D.writeRow(db, op, a, { check }))); } catch (e) {
     if (e.code === 'secret-found') throw new StateDbError('bad-body', 'refused: the text looks like it holds a secret; nothing was written');
     if (e.code === 'scan-unavailable') throw new StateDbError('rows-not-ready', 'the secret scan did not run; nothing was written; send it as a message');
     if (e.code === 'disabled') throw notReady();
@@ -381,12 +383,35 @@ function cmdMetrics(flags) {
   return 0;
 }
 
-function cmdBackup() {
+function cmdBackup(pos) {
+  if (pos.length > 1) {
+    if (pos[1] !== 'verified' || pos.length !== 3) usage('backup [verified <ledger-dir>]');
+    const R = D.resolveRoot();
+    refuseWorktree(R);
+    out(JSON.stringify(L.verifiedBackup(R, pos[2])));
+    return 0;
+  }
   const { R, db } = openRead();
   if (!db) return noDb();
   db.close();
   const b = L.backup(R);
   out(`backed up to ${b.file}${b.pruned ? `; pruned ${b.pruned}` : ''}`);
+  return 0;
+}
+
+function cmdRestore(pos) {
+  if (pos.length !== 4 || !/^[0-9a-f]{64}$/.test(pos[3])) usage('restore <backup-file> <ledger-dir> <saved-head-hash>');
+  refuseWorktree(D.resolveRoot());
+  const R = D.resolveRoot({ create: true });
+  const result = L.restore(R, pos[1], pos[2], pos[3]);
+  try {
+    const db = D.openReader(R.dbPath);
+    try { reconcileHint(R, db); } finally { db.close(); }
+  } catch (e) {
+    e.message = `database installed at ${R.dbPath}, check the active hint before restarting clients: ${e.message}`;
+    throw e;
+  }
+  out(JSON.stringify(result));
   return 0;
 }
 
@@ -441,11 +466,12 @@ export function main(argv) {
     case 'roster': return cmdRoster(pos);
     case 'source': return cmdSource(pos);
     case 'metrics': return cmdMetrics(flags);
-    case 'backup': return cmdBackup();
+    case 'backup': return cmdBackup(pos);
+    case 'restore': return cmdRestore(pos);
     case 'export': return cmdExport(pos);
     case 'rebuild': return cmdRebuild(pos, flags);
     case 'health': return cmdHealth(pos);
-    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup export rebuild health');
+    default: return usage('ops: migrate enable disable status proof go-step row verify ingest cache-reset shadow-status shadow scope roster source metrics backup restore export rebuild health');
   }
 }
 

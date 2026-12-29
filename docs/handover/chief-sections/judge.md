@@ -42,6 +42,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
 
   In doubt the judge leaves it out: the change then runs its whole list first, as before.
   The option needs `--route-id`; a new head needs a new GO.
+  Run the jobs due here on Boat alone with
+  `bash scripts/cr/pr-check-prepublish.sh check --tests boat --title-file TITLE --body-file BODY`.
+  This requires `PREPUBLISH_LEFT_OUT=boat` in both the active and account configurations
+  and stops without running tests here if Boat cannot take the change.
 - **A judge can sign a ruled skip**: beside `--tests-by-github`, one `--suite-skip <test>`
   for each test that no machine runs signs `suite-skip: <test>` into the header. The last
   check then takes the test as a skip, never as a pass, and the pull request's text says
@@ -93,7 +97,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
   `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
-  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works). Where no test may run on this computer, nobody starts the report with a model id;
+  with `PREPUBLISH_OFFBOX` on `google` or `boat-google` it stops by itself with exit 3 and writes no report. The run of a
+  covered change is made on Boat by the prepublish check instead, and item 19 of the ready check refuses the merge without
+  it. `queue-lock` and `succession-tracker` still report without a replay.
   `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
@@ -117,6 +124,21 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
   A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+- **Brief a guard reviewer on what the ticket names**: "does it close what the
+  ticket names, with no regression?" Other spellings are LISTED as residual, not
+  hunted as findings. A spelling that still does the very operation the ticket
+  names, or gets past the guard the change adds, is a finding, not a residual.
+  Check that a reviewer's example threat exists in this repo at all.
+- **For a PR on this harness repo, `write-verdict.sh` takes no `--repo`.** With
+  `--repo <own-slug>` the record lands in a different bucket than the one the
+  own-repo gates read, so they report no signed judge GO although the file
+  exists; `--repo` is only for an adopted repo's PR. When a gate says a verdict
+  is missing, check first which bucket it reads. A judge that ruled on the whole
+  pull request leaves `delta-from:` and `delta-scope:` lines out of hand-written
+  verdict evidence: `go.sh --trust-reviewed` refuses a record that has them (exit
+  5), so one written so by mistake is rewritten under the same qid. A judge that
+  read only a part must write them, and `go.sh` then refuses that record as merge
+  trust.
 - **A judge reads the PR at its head sha, never FETCH_HEAD**: parallel
   judges share one checkout and each `git fetch` overwrites `FETCH_HEAD`. Tell the
   judge to check `gh pr view <N> --json headRefOid` equals the dispatched head,
@@ -146,7 +168,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `judge-ladder.sh breakglass <class>` routes it to the operator at once.
 - **A per-page docs review is a helper, not a judge**: it goes to `sonnet` per the
   helper table in [`running-a-chief.md`](../running-a-chief.md#helper-subagents).
-- **A later push needs a judge only when its delta does**: after a judge's GO,
+- **A clean merge of main keeps the recording and the lane verdict**: ready-check items 22 and 25 accept one
+  made at an earlier head on the first-parent line when `clean-merge-forward` proves the way to this head and
+  the merged main commit is in the base GitHub names. A conflict solved by hand, also in a version line or a
+  table row, keeps nothing. A judge's yes for GitHub tests still names the exact head.
+- **A later push needs a judge, unless it only merges main cleanly**: a GO counts for the exact head the
+  judge read. After a judge's GO,
   `bash scripts/handover/chief-kit/delta-class.sh --qid <qid> <judged head> <new head>`,
   run in the checkout holding both commits, prints one word and always exits 0:
   `trust` (a changed file, either name of a rename, matches `scripts/ci/ci-trust-paths.txt`
@@ -157,7 +184,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   regex) prints `trust`, never `none`. The judge names its findings in the verdict file as `finding: <path>[:<n>[-<m>]]` lines
   (no line numbers means the whole file; the line holds nothing else, and any other line starting
   `finding:` reads `trust`); a NO-GO that names none classifies `finding`.
-  `trust` and `finding` get a judge as before. On `none` skip the judge. First write the
+  All three get a judge. The one exception is a `none` whose new head is a clean merge of main into the
+  judged head: `bash scripts/cr/review-round.sh clean-merge-forward <judged head> <new head>` exits 0 and
+  prints the merged main commit (git's own merge of the two gives the same tree, byte for byte). A test-only
+  or comment-only commit, a version bump and a resolved conflict all need a judge. For the clean merge, first write the
   evidence file with the Write tool under `/tmp/claude-<uid>/` (a heredoc, `printf` or redirect
   is refused): plain lines, for example the `delta-class.sh` output, and none of the lines the
   writer refuses (`model:`, `effort:`, `delta:`, `prior:`, `flipped:` and the rest). Copy `<m>`
@@ -172,12 +202,18 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   it matches no allow rule, so in auto mode the classifier decides it. If both spellings are
   refused, dispatch an ordinary judge with `"delta_class": "none"` (Opus), never a
   `finding` brief. The writer re-runs the classifier, refuses
-  (exit 2) unless it prints `none`, and signs `delta: no-op`, `delta-judged: <sha>` and
-  `delta-class: none` into `verdicts/<qid>/delta-noop-<head>.md`. The judged head must carry the
+  (exit 2) unless it prints `none` and the merge is proved, and signs `delta: no-op`, `delta-judged: <sha>`,
+  `delta-class: none` and `delta-main: <main commit>` into `verdicts/<qid>/delta-noop-<head>.md`. The judged head must carry the
   qid's signed GO; a no-op is never itself a judged head, so each later push is classified against
   the last real judge and the delta stays cumulative. `go.sh --trust-reviewed` re-runs the
-  classifier whenever a head's only GO is a no-op and refuses (exit 10) unless it still prints
-  `none`, so a trust-path delta cannot merge on a no-op.
+  classifier and the merge proof whenever a head's only GO is a no-op and refuses (exit 10) unless both
+  hold; `merge-on-green.sh` asks again at the merge (exit 17). The merge command also refuses when the merged main commit is not in the base GitHub names for the pull request, or when that base cannot be read or is not held here (`git fetch origin`); `go.sh` and `write-verdict.sh` do not ask. A record with no `delta-main:` line is from
+  before this rule and no longer carries. A no-op never stands in for the critics: `review-round.sh judge-go`
+  refuses it. "is not a clean merge of main" on a head that is one means `origin/main` here is old: run
+  `git fetch origin`. When only conflict-free merges of `origin/main` separate a head from the judged one,
+  main changed none of the branch's files and the judged GO is from a strong-class judge,
+  `go.sh --trust-reviewed` writes the no-op itself. The judged record's `repeat-ruling:`, pushback and
+  deferral lines do not count at that head.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
   `delta-class.sh` prints `finding` opens its prompt, as the first line, with
   `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and
@@ -193,7 +229,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `delta-class.sh --qid <its qid> <that head> <head>` in the current checkout, so run it in the
   checkout that holds both commits. Leave `delta_class` out: `finding` runs on Sonnet with the
   `ROUTE: judge re-judge finding <head>` first line (takes no `tier`, refuses another model), `trust` keeps Opus, and
-  `none` is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
+  `none` is dispatched like a first judge (Opus, medium, the whole change), except a clean merge of main,
+  which is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
   `none` counts as `finding`, since a NO-GO head cannot carry a no-op. A declared
   `"delta_class": "finding"` that the classifier prints as `trust` is refused.
   `"delta_class": "none"` is only for the fallback above, when both no-op spellings are refused: it
@@ -215,12 +252,19 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
+- **No judge without a real use**: `gen-judge-brief.py` refuses a head whose packet (`review-packet.md` in the root
+  of the branch's worktree, or the file the spec's `packet` key names) names no real use at that head, or no run line
+  for a changed test. Rules: `scripts/cr/real-use.py`. A run that shows only test suites is not a real use. A branch
+  cut before the rule reached main is not held to it.
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
   `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> [<head>] --chief <your session>`
   (`<head>` may be a short sha of 7 to 39 hex characters, which must be a prefix of the PR's live
   head, or left out to judge the live head; `--letter <L>` prefixes the qid; a re-judge takes
   `--supersedes <qid>` (repeatable), `--ruling <id>`, `--delta-class <class>` and
   `--rejudge-reason <text>`, which the generator judges)
+  first runs `ready-check.sh --observe` on a pushed head and refuses while anything needing no
+  judgment is open (checks red, cancelled or missing, paperwork), naming every gap at once; a
+  check that still runs or has not registered is printed as open and does not stop it; then it
   reads the worker's request bullet from the worker documents your fleet manifests name (with no
   bullet, a T3 worker or a PR outside the manifests, it judges the live head and says so on
   stderr), checks the PR is still at `<head>`, writes the spec (first free qid `[<L>]j<pr><letter>`,
@@ -228,8 +272,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   block: `class:` (`first`, `trust` or `finding`), `brief:` (the judge's prompt as a file) and
   `agent-input:` (the Agent object). Pass the `agent-input` object unchanged as the Agent call;
   do not run `delta-class.sh` or the generator first. A moved head or a short head that does not match it, a title
-  with no ticket key, a same-head NO-GO with no re-judge flag or a delta that classifies `none` exits non-zero with ONE reason line (for
-  `none` the generator's line names the `--delta-noop` write to run); fix that, never hand-build
+  with no ticket key, a same-head NO-GO with no re-judge flag or a clean merge of main exits non-zero with ONE reason line (for
+  the merge the generator's line names the `--delta-noop` write to run); fix that, never hand-build
   the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
   not touched. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:
@@ -273,6 +317,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
+- **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
+  same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
+  misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a

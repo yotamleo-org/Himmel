@@ -58,7 +58,7 @@ test("cost route: the page's browser half is served, and what a visitor sees car
   expect(js.headers.get("content-type")).toContain("javascript");
   const model = await (await fetch(`${base}/api/cost`, { headers: { "X-Himmel-Token": TOKEN } })).json();
   const html = renderCost(model, { open: model.phases.map((p: { id: string }) => p.id) });
-  expect(html).toContain("Cost by phase");
+  expect(html).toContain("Claude cost by phase, at list prices");
   expect(html).not.toMatch(/HIMMEL-/);
 });
 

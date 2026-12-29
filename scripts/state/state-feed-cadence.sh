@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: worktree prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: worktree inventory and prune, plan index.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -16,6 +16,7 @@ LOG="$RUNNER_DIR/state-feed-cadence.log"
 OBSERVE="${STATE_FEED_OBSERVE:-$SCRIPT_DIR/observe.sh}"
 HOLD_RELEASE="${STATE_FEED_HOLD_RELEASE:-$ROOT/scripts/handover/chief-kit/hold-auto-release.sh}"
 RESET_ALERT="${STATE_FEED_RESET_ALERT:-$ROOT/scripts/telegram/codex-reset-alert.ts}"
+DIGEST="${STATE_FEED_DIGEST:-$ROOT/scripts/telegram/operator-digest.ts}"
 GH_READ="${STATE_FEED_GH_READ:-$ROOT/scripts/lib/gh-read.sh}"
 WORKTREE="${STATE_FEED_WORKTREE:-$ROOT/scripts/worktree.sh}"
 PLAN_INDEX="${STATE_FEED_PLAN_INDEX:-$ROOT/scripts/roadmap/plan-index.sh}"
@@ -109,11 +110,15 @@ cmd_run() {
     step=(--repo-dir "$repo" --read-ok "$((PR_RC == 0))" --limit 200 --tick-elapsed "$((SECONDS - t0))" --mono0 "$mono0" --ingest-now)
     [ -z "$doc" ] || step+=(--doc "$doc")
     printf '%s\n' "$PR_ROWS" | timeout -k 10 360 bash "$OBSERVE" "${step[@]}" || { echo "ERR state-feed: observe/ingest failed"; rc=1; }
-    timeout -k 5 120 node "$IMPORT_WORK" "$(work_dir "$repo")" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
+    local work
+    work="$(work_dir "$repo")"
+    timeout -k 5 120 node "$IMPORT_WORK" "$work" || { echo "ERR state-feed: the work lists were not imported whole"; rc=1; }
     timeout -k 2 60 bash "$LINE_PASS" || echo "WARN state-feed: line-pass failed"
 
     timeout -k 2 120 bash "$HOLD_RELEASE" || { echo "ERR state-feed: hold-auto-release failed"; rc=1; }
     timeout -k 2 30 bun "$RESET_ALERT" </dev/null || echo "WARN state-feed: codex-reset-alert did not finish"
+    work="${work%/}"
+    timeout -k 2 30 bun "$DIGEST" "${work%/specs/status}" </dev/null || echo "WARN state-feed: operator digest pending"
     [ "$rc" -ne 0 ] || [ "$PR_RC" -eq 0 ] || return 1
     if [ "$rc" -ne 0 ]; then
         alert_fail state-feed "the state database feed failed (see the log)" "the Status page shows data that is minutes to hours old" run
@@ -156,6 +161,9 @@ cmd_run_hourly() {
             rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
         fi
     fi
+    if [ -s "$prs" ] && ! timeout -k 5 600 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
+        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""
+    fi
     if [ -s "$prs" ]; then
         (cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null) || { echo "ERR state-feed: worktree prune failed"; rc=1; }
     fi
@@ -195,6 +203,7 @@ cron_read() {
     esac
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $1" | grep -v '^[[:space:]]*#' || true; }
+cron_paused() { [ -z "$(cron_entry "$1")" ] && grep -qE "^[[:space:]]*#+([0-9]+#)?[[:space:]]*(@[a-z]+|[0-9*/,~-]+([[:space:]]+[0-9A-Za-z*/,~-]+){4})[[:space:]].*[[:space:]]# $1([[:space:]].*)?\$" <<<"$CRON_TAB"; }
 
 ARM_FORCE=0
 ARM_ENTRY=""
@@ -207,6 +216,10 @@ disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $ARM_TASK" || true; };
 
 install_job() {
     local task="$1" sched="$2" verb="$3" file="$4" root="$5" doc="$6" runner bash_bin rc v
+    if cron_paused "$task"; then
+        echo "state-feed: $task is paused in the crontab, left as it is"
+        return 0
+    fi
     runner="$RUNNER_DIR/$file"
     bash_bin="$(command -v bash)"
     ARM_TASK="$task"
@@ -281,6 +294,7 @@ cmd_status() {
     cron_read || return 1
     for task in "$FEED_TASK" "$CHORES_TASK" "$CHECKS_TASK"; do
         if [ -n "$(cron_entry "$task")" ]; then echo "ARMED      $task ($(cron_entry "$task" | awk '{print $1, $2, $3, $4, $5}'))"
+        elif cron_paused "$task"; then echo "paused     $task"
         else echo "not armed  $task"; fi
     done
     if [ -f "$LOG" ]; then

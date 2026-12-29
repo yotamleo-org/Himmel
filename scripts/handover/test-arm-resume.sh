@@ -942,7 +942,7 @@ out=$(PATH="$STUB_BIN:$PATH" \
 rc=$?
 assert_rc "T24 broken lib: dedup still blocks (rc 3)" 3 "$rc"
 assert_contains "T24 broken lib: ERR text intact" "already scheduled" "$out"
-out=$(TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
+out=$(HOME="$POLICY_EMPTY_HOME" CLAUDE_CONFIG_DIR="$POLICY_EMPTY_HOME/.claude" TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
     bash "$FAILOPEN/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" 2>&1)
 rc=$?
 assert_rc "T24 broken lib: successful arm still completes (rc 0)" 0 "$rc"
@@ -965,7 +965,7 @@ if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
     echo "SKIP T24c bash ${BASH_VERSION%%[^0-9.]*} continues after a failed source — the removed-fail-open control needs bash >= 4"
 else
 HO_T24C=$(make_handover "$WORK_REPO")
-out=$(TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
+out=$(HOME="$POLICY_EMPTY_HOME" CLAUDE_CONFIG_DIR="$POLICY_EMPTY_HOME/.claude" TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
     bash "$FAILOPEN_NEG/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO_T24C" 2>&1)
 rc=$?
 if [ "$rc" != "0" ] && grepq "$out" -F 'syntax error'; then
@@ -1699,7 +1699,8 @@ cp "$(dirname "$ARM")/../models/prompt-targets.json" "$TMP/scripts/models/prompt
 T32S_REG="$T32S_TREE/chokepoints.json"
 t32s_arm() {
     : > "$T32R_AT_LOG"
-    t32r_arm T32R_MODE="$1" bash "$T32S_TREE/handover/arm-resume.sh" --time "$(future_time)" --handover "$2" 2>&1
+    t32r_arm HOME="$POLICY_EMPTY_HOME" CLAUDE_CONFIG_DIR="$POLICY_EMPTY_HOME/.claude" T32R_MODE="$1" \
+        bash "$T32S_TREE/handover/arm-resume.sh" --time "$(future_time)" --handover "$2" 2>&1
 }
 t32s_refused() {
     local out rc scheduled

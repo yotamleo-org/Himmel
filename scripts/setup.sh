@@ -169,6 +169,9 @@ fi
 
 echo "[2/9] Installing git hooks (pre-commit, pre-push, commit-msg)..."
 pre-commit install
+if ! bash "$REPO_ROOT/scripts/hooks/install-commit-slots.sh"; then
+  echo "  WARNING: commit slots not installed (see above). Setup continues." >&2
+fi
 pre-commit install --hook-type pre-push
 if ! bash "$REPO_ROOT/scripts/hooks/install-cr-pre-push-legacy.sh"; then
   echo "  WARNING: CR pre-push legacy hook not installed (see above). Setup continues; the push-time self-heal retries this install on first push." >&2

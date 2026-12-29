@@ -345,7 +345,9 @@ async function pump({ fd, start, end, output, control, data, deadline }) {
             data.set(bytes);
             signal(bytes.length);
             if (Atomics.load(control, 1)) throw new Error('cancelled');
-            Atomics.wait(control, 0, bytes.length);
+            while (Atomics.load(control, 0) === bytes.length && !Atomics.load(control, 1)) {
+              Atomics.wait(control, 0, bytes.length);
+            }
             if (Atomics.load(control, 1)) throw new Error('cancelled');
           }
         }
@@ -379,7 +381,7 @@ function* zstd(fd, { start = 0, end = fstatSync(fd).size, output, deadline } = {
       throw new Error('zstd worker startup timed out');
     }
     for (;;) {
-      Atomics.wait(control, 0, 0, remaining(deadline));
+      while (Atomics.load(control, 0) === 0) Atomics.wait(control, 0, 0, remaining(deadline));
       remaining(deadline);
       const size = Atomics.load(control, 0);
       if (size === -1) return;

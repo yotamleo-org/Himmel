@@ -103,6 +103,7 @@ finish() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     sudo -n rm -rf "${own:?}/measure"
+    rm -f "${own:?}/models.tar"
     if ! clean_up; then
         : >"$HOME/.offbox-unclean"
         echo "offbox-guest: cannot remove everything of $user, so the machine is marked as not clean" >&2
@@ -273,8 +274,10 @@ look() {
     shift
     said=$(sudo -n python3 -I "$own/folder.py" "$@" 2>&1 >"$own/$to" </dev/null) || die "the folder of the programs is refused: ${said##*$'\n'}"
 }
-look sources list "$run" anchor bin node
-sudo -n mkdir -m 755 "$kept" && plain tar -C "$run" -cf - anchor bin node </dev/null | sudo -n tar -C "$kept" -xpf - --no-same-owner &&
+programs=(anchor bin node)
+! grep -q $'^java\t' "$own/pins" || programs+=(java tla)
+look sources list "$run" "${programs[@]}"
+sudo -n mkdir -m 755 "$kept" && plain tar -C "$run" -cf - "${programs[@]}" </dev/null | sudo -n tar -C "$kept" -xpf - --no-same-owner &&
     sudo -n chmod -R a-st,u=rwX,go=rX "$kept" || die "cannot copy the programs"
 look copy list "$kept"
 if ! cmp -s "$own/sources" "$own/copy"; then
@@ -282,7 +285,7 @@ if ! cmp -s "$own/sources" "$own/copy"; then
     die "the folder of the programs is refused: its copy differs from the source at ${differs%%$'\t'*}"
 fi
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
-sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "$run/anchor" "$run/bin" "$run/node" </dev/null ||
+sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
@@ -313,6 +316,34 @@ git init -q --bare "$own/measure/git" && plain git -C "$co" ls-tree -r -z --full
 ) &
 clock=$!
 
+pack() { gzip -c | base64 | tr -d '\n' >"$own/frame/data"; }
+replay_job() {
+    local why="" models="$run/models" made="$run/replay-out" main file rc=0
+    main=$(sed -n 's/^anchor=//p' "$own/setup") && : >"$own/replay.json" && : >"$own/replay.err" && : >"$own/replay.files" || die "cannot prepare the replay"
+    if ! as_test timeout 20 bwrap --ro-bind / / --dev /dev --unshare-net --die-with-parent -- bash -c '! (exec 3<>/dev/tcp/1.1.1.1/53)' </dev/null >/dev/null 2>&1; then
+        why="no box without a network can be made on this machine"
+    elif ! { plain mkdir "$models" </dev/null && plain tar -C "$models" -xf - <"$own/models.tar"; }; then
+        why="the model files cannot be handed over"
+    else
+        as_test env JAVA="$kept/java/bin/java" TLA2TOOLS="$kept/tla/tla2tools.jar" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
+            timeout -k 10 1020 node "$anchor/scripts/qa/qa-model-replay.mjs" --base "$base" --head "$commit" --repo "$co" --bucket "$models" \
+            --out "$made" --budget-s 900 --anchor "$main" --require-box --json </dev/null >"$own/replay.json" 2>"$own/replay.err"
+        rc=$?
+        end_all
+        why=$(tail -n 1 "$own/replay.err" | tr -cd '[:print:]' | cut -c1-600)
+        [ -n "$why" ] || why="the replay ended with exit $rc"
+        while IFS= read -r -d '' file; do
+            plain head -c 10000000 "$file" </dev/null | pack && jq -cn --arg name "${file#"$made"/}" --rawfile data "$own/frame/data" '{($name): $data}' >>"$own/replay.files" || die "cannot collect the replay"
+        done < <(plain find "$made" -mindepth 2 -maxdepth 2 -type f -print0 </dev/null 2>/dev/null)
+    fi
+    end_all
+    sudo -n rm -rf "${models:?}" "${made:?}" "${run:?}/tmp" && plain mkdir "$run/tmp" </dev/null && rm -f "${own:?}/models.tar" || die "cannot delete the model files"
+    pack <"$own/replay.json" && jq -cn --rawfile answer "$own/frame/data" --arg error "$why" --slurpfile files "$own/replay.files" \
+        '{answer: $answer, error: $error, files: ($files | add // {})}' >"$own/frame/replay" || die "cannot keep the answer of the replay"
+}
+: >"$own/frame/replay" || die "cannot write the result"
+[ -z "$(names replay)" ] || replay_job
+
 jobs=0
 job() {
     local n=$1 kind=$2 name=$3 log="$own/logs/$1.log" pipe="$own/logs/$1.pipe" reader rc
@@ -322,7 +353,12 @@ job() {
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
     cat <"$pipe" >>"$log" &
     reader=$!
-    as_test "$@" </dev/null >"$pipe" 2>&1 &
+    local input=/dev/null
+    case "$kind" in
+        shell) input="$own/list" ;;
+        daily) input="$own/daily" ;;
+    esac
+    as_test "$@" <"$input" >"$pipe" 2>&1 &
     wait "$!"
     rc=$?
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -340,13 +376,38 @@ batch() {
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
-    job "$jobs" "$kind" "$name" env SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
-        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
-        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/$list" .
+    job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
+        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
+        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
+        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
+bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0
+rc=$?
+while IFS= read -r suite; do
+    safe=${suite//_/_u}
+    safe=${safe//\//_s}
+    for file in "$FAIL_LOG_DIR/$safe.first.log" "$FAIL_LOG_DIR/$safe.log"; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        printf "\n    | %s (%s)\n" "$suite" "${file##*/}"
+        sed "s/^/    | /" "$file"
+    done
+done
+exit "$rc"' _ "$test_home/payload/$list"
     end_all
 }
+if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
+    plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
+fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
+
+build_for() {
+    grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    [ ! -e "$own/over" ] || return 0
+    as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
+        [ -e "$own/over" ] || die "cannot build $2 for $1"
+}
+build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
+build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
 
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=$kept/ended.mjs --test-reporter-destination=stdout"
 while IFS=$'\t' read -r _ suite sign; do
@@ -367,8 +428,8 @@ lane() {
         [ -f "$group" ] && mkdir "$group.taken" 2>/dev/null || continue
         while IFS=$'\t' read -r n sign suite; do
             options=()
-            [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters")
-            job "$n" js "$suite" env HIMMEL_REPO="$anchor" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
+            [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
+            job "$n" js "$suite" env HIMMEL_REPO="$co" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
         done <"$group"
     done
 }
@@ -417,7 +478,6 @@ else
     jq -cn --arg left "${left#"$co"/}" '[if $left == "" or $left == "?" then "it can no longer be read" else "a test left a repository there: " + $left end]' >"$own/frame/changed" || die "cannot name the change"
 fi
 
-pack() { gzip -c | base64 | tr -d '\n' >"$own/frame/data"; }
 file_row() {
     plain bash -c '[ -f "$1" ] && [ ! -L "$1" ]' _ "$2" </dev/null || return 0
     plain head -c 10000000 "$2" </dev/null | pack && jq -cn --arg key "$1" --rawfile data "$own/frame/data" '{($key): $data}' >>"$own/frame/files"
@@ -434,7 +494,7 @@ cut=false
 [ ! -e "$own/over" ] || cut=true
 printf '%s' "$nonce" >"$own/frame/nonce"
 jq -cn --rawfile nonce "$own/frame/nonce" --argjson cut "$cut" --arg before "$before" --arg after "$after" --slurpfile changed "$own/frame/changed" \
-    --slurpfile jobs "$own/frame/jobs" --slurpfile files "$own/frame/files" \
-    '{nonce: $nonce, cut: $cut, before: $before, after: $after, changed: $changed[0], jobs: $jobs, files: ($files | add // {})}' |
+    --slurpfile jobs "$own/frame/jobs" --slurpfile files "$own/frame/files" --slurpfile replay "$own/frame/replay" \
+    '{nonce: $nonce, cut: $cut, before: $before, after: $after, changed: $changed[0], jobs: $jobs, files: ($files | add // {})} + (if $replay == [] then {} else {replay: $replay[0]} end)' |
     base64 | tr -d '\n' >"$own/frame/frame" || die "cannot build the result"
 printf 'OFFBOX1 %s %s\n' "$(sha256sum <"$own/frame/frame" | cut -d ' ' -f 1)" "$(cat "$own/frame/frame")" || die "cannot print the result"

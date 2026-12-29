@@ -79,7 +79,11 @@ case "$1" in
             esac
         fi
         printf '%s\tTask\t%s\ttitle\n' "$(cat "$FX/list.key" 2>/dev/null)" "$(cat "$FX/status.cur")" ;;
+    comment)
+        [ -e "$FX/comment.fail" ] && { echo "boom" >&2; exit 1; }
+        exit 0 ;;
     transition)
+        [ -e "$FX/other.miss" ] && printf '{"key":"%s","event":"pr-open","result":"miss","stage":"transition"}\n' "$2" >> "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
         [ -e "$FX/transition.fail" ] && { echo "boom" >&2; exit 1; }
         if [ -e "$FX/workflow" ] && [ -z "$(cut -f2 "$FX/workflow" | grep -xF "$3")" ]; then
             echo "no transition to $3" >&2; exit 1
@@ -222,6 +226,77 @@ check "sweep: the foreign-key sweep exits 0" "$rc" 0
 check "sweep: a PR titled with a foreign project key is no unknown sweep" "$(grep -c 'unknown' "$tmp/out" || true)" 0
 check "sweep: a foreign project key never reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c 'SCRUM-20' || true)" 0
 check "sweep: the project's own PR key still reaches the key in clause" "$(grep '^list ' "$STUB_LOG" | grep -c "ACME-9002" || true)" 1
+
+reset "To Do"; owned; touch "$FX/transition.fail"
+printf '%s\n' "$K" > "$FX/list.key"
+printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
+rc=0
+bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1 || rc=$?
+check "9591: a sweep with a missed move exits 0" "$rc" 0
+contains "9591: and names the missed key in one line" "$(cat "$tmp/out")" "status-sweep: $K status not synced (miss transition)"
+contains "9591: the waiter sees the sweep's own failure" "$(tail -n 1 "$tmp/out")" "failed=$K/sweep/transition"
+
+one_key_sweep() {
+    printf '%s\n' "$K" > "$FX/list.key"
+    printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
+    bash "${1:-$HERE}/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
+}
+mirror="$tmp/mirror/scripts"
+mkdir -p "$mirror/handover/chief-kit"
+for p in "$HERE"/../../*; do [ "${p##*/}" = handover ] || ln -s "$p" "$mirror/${p##*/}"; done
+for p in "$HERE"/../*; do [ "${p##*/}" = chief-kit ] || ln -s "$p" "$mirror/handover/${p##*/}"; done
+for p in "$HERE"/*; do [ "${p##*/}" = worker-jira-status.sh ] || ln -s "$p" "$mirror/handover/chief-kit/${p##*/}"; done
+printf '#!/usr/bin/env bash\nexit 7\n' > "$mirror/handover/chief-kit/worker-jira-status.sh"
+reset "To Do"; owned
+one_key_sweep "$mirror/handover/chief-kit"
+contains "9591: a funnel that dies without a row is named" "$(cat "$tmp/out")" "status-sweep: $K status not synced (miss no-row)"
+
+if command -v flock >/dev/null 2>&1; then
+    reset "Done"; owned WRAPPED; stale_live
+    mkdir -p "$TICKET_STATUS_STATE_DIR/status-locks"
+    (
+        flock 9 || exit 1
+        touch "$FX/locked"
+        for ((i=0; i<300; i++)); do [ ! -e "$FX/release" ] || break; sleep 0.1; done
+    ) 9>"$TICKET_STATUS_STATE_DIR/status-locks/$K" &
+    holder=$!
+    for ((i=0; i<100; i++)); do [ ! -e "$FX/locked" ] || break; sleep 0.1; done
+    check "9591: the background holder acquired the lock" "$([ -e "$FX/locked" ] && echo yes)" yes
+    TICKET_STATUS_LOCK_WAIT=1 one_key_sweep
+    touch "$FX/release"
+    contains "9591: a deferred refresh of a Done ticket is named" "$(cat "$tmp/out")" "status-sweep: $K status not synced (deferred lock)"
+    wait "$holder"
+fi
+
+reset "To Do"; owned; touch "$FX/comment.fail"
+one_key_sweep
+contains "9591: a failed worker comment is named as one" "$(cat "$tmp/out")" "status-sweep: $K worker comment not written"
+check "9591: and the moved ticket is not called unsynced" "$(grep -c 'status not synced' "$tmp/out" || true)" 0
+
+reset "Done"; owned WRAPPED
+printf '{"key":"%s","event":"pr-open","result":"miss","stage":"transition"}\n' "$K" > "$LOG"
+one_key_sweep
+check "9591: the first sweep does not replay historical failures" "$(grep -c 'pr-open' "$tmp/out" || true)" 0
+contains "9591: historical failures do not wake the chief" "$(cat "$tmp/out")" "wake=0"
+
+reset "To Do"; owned; touch "$FX/other.miss"
+one_key_sweep
+contains "9591: another caller's miss leaves the sweep's move counted" "$(cat "$tmp/out")" "moved=1 miss=0"
+check "9591: and names nothing as unsynced" "$(grep -c 'status not synced' "$tmp/out" || true)" 0
+rm -f "$FX/other.miss"
+bash "$HERE/status-sweep.sh" --repo octo/repo --snapshot-out "$tmp/focus" >/dev/null 2>&1
+check "9591: the intervening focus sweep saved its snapshot" "$([ -f "$tmp/focus/jira.tsv" ] && echo yes)" yes
+waiter_line() { bash "$HERE/status-sweep.sh" --repo octo/repo 2>/dev/null | tail -n 1; }
+line=$(waiter_line)
+contains "9591: the waiter sees the other caller's failure after focus refresh" "$line" "failed=$K/pr-open/transition"
+contains "9591: the other caller's failure wakes the chief" "$line" "wake=1"
+printf '{"key":"ACME-9002","event":"pr-open","result":"miss","stage":"transition"}\n' >> "$LOG"
+line=$(waiter_line)
+contains "9591: the next ticket is reported without replaying the first" "$line" "failed=ACME-9002/pr-open/transition sig="
+contains "9591: the same failure on a second ticket wakes the chief again" "$line" "wake=1"
+line=$(waiter_line)
+check "9591: the other caller's failure is reported once" "$(grep -c 'pr-open' <<< "$line" || true)" 0
+contains "9591: no new failure leaves the waiter quiet" "$line" "wake=0"
 
 mkdir -p "$tmp/noflock"
 for cmd in awk bash cat cksum comm cp cut date dirname git grep head jq mkdir mktemp mv rm rmdir sed sleep sort stat tail tr wc; do

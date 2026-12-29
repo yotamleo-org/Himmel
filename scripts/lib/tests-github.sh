@@ -26,38 +26,68 @@ tests_github_match() {
             *) echo "a line of main's $list is rejected by grep"; return 1 ;;
         esac
     done
-    if ! { git show "$base:scripts/qa/model-registry.json" > "$dir/raw" && jq -er '.models[].synced.blobs[].path' "$dir/raw" > "$dir/synced"; }; then
-        echo "scripts/qa/model-registry.json of main is unreadable"
-        return 1
-    fi
-    rc=0
-    grep --null-data -F -x -f "$dir/synced" "$dir/changed" > "$dir/hit" || rc=$?
-    case "$rc" in
-        0) echo "$(tr '\0' '\n' < "$dir/hit" | head -n 1) is covered by the model replay of main's registry"; return 1 ;;
-        1) [ -z "$yes" ] || echo "$yes" ;;
-        *) echo "the model registry's files cannot be matched"; return 1 ;;
-    esac
+    tests_github_replayed "$base" "$mb" "$tip" > "$dir/replayed" || { echo "scripts/qa/model-registry.json of main is unreadable"; return 1; }
+    [ -z "$yes" ] || echo "$yes"
+}
+
+tests_github_replayed() {
+    local base=$1 mb=$2 tip=$3 changed registry
+    changed=$(git diff --name-only --no-renames "$mb" "$tip") && registry=$(git show "$base:scripts/qa/model-registry.json") || return 1
+    { jq -Rs 'split("\n")' <<< "$changed" && printf '%s\n' "$registry"; } | jq -rs '
+        .[0] as $changed | .[1].models | if length > 0 then .[] else error("no models") end
+        | any(.synced.blobs[].path; IN($changed[])) as $source
+        | select($source or any(.sha256[]?.path; startswith("scripts/") and IN($changed[])))
+        | (if $source then "source" else "file" end) as $kind
+        | .id as $id | [.replay[]? | (if .cwd then .cwd + "/" else "" end) as $dir | .cmd[] | select(test("\\.(sh|mjs|ts)$")) | $dir + .]
+        | if . == [] then ["-"] else . end | .[] | "\($id)\t\(.)\t\($kind)"'
+}
+
+tests_github_replay_gaps() {
+    local file=$1 key=$2 mb=$3 head=$4 models=$5
+    if [ ! -f "$file" ] || [ -L "$file" ]; then printf '%s\tmissing\tno result is kept for this version\n' "$models"; return 0; fi
+    jq -es 'length == 1 and (.[0] | .v == 1 and (.models | type) == "array" and all(.models[]; type == "object"))' "$file" > /dev/null 2>&1 &&
+        jq -r --arg k "$key" --arg b "$mb" --arg h "$head" --arg models "$models" '
+            def ran: .started == true and (.verdict | IN("PREEXISTING", "CLEAR-BOUNDED", "MODEL-ONLY", "INCONCLUSIVE")) and (.infra | IN("java-absent", "jar-absent", "jar-mismatch", "tlc-error", "tlc-incomplete", "model-absent", "model-mismatch") | not);
+            def said: tostring | gsub("[[:cntrl:]]"; " ") | .[0:200];
+            if .head != $h then "\($models)\tmissing\tthe kept result is for another version"
+            elif .base != $b then "\($models)\tmissing\tthe kept result is for another merge base"
+            elif .key != $k then "\($models)\tmissing\tthe kept result is for another model registry"
+            else .models as $got | ($models | split(",")[]) as $id
+                | [$got[] | select(.id == $id)] as $a
+                | if $a == [] then "\($id)\tmissing\tthe kept result has no answer for it"
+                  elif any($a[]; .verdict == "CONFIRMED") then "\($id)\tconfirmed\t\([$a[] | select(.verdict == "CONFIRMED") | .reason][0] | said)"
+                  elif all($a[]; ran) then empty
+                  else [$a[] | select(ran | not)][0] as $n
+                      | "\($id)\tmissing\tit did not run: \($n.infra // (if $n.started == true then "the answer has no known verdict" else "TLC was not started" end))\(if $n.file then " " + ($n.file | said) else "" end), \($n.reason // "" | said)"
+                  end
+            end' "$file" 2> /dev/null || printf '%s\tmissing\tthe kept result cannot be read\n' "$models"
 }
 
 tests_github_rulings() {
     printf '%s\t2595\n' scripts/test-himmel-update-hermes.sh scripts/handover/test-hop.sh scripts/luna/test-pipeline-cadence.sh \
         scripts/hooks/test-block-write-into-main-checkout-forms.sh scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh packaging/aur/test-pkgbuild.sh
     printf '%s\t2745\n' scripts/handover/test-arm-resume.sh
+    printf '%s\t2912\n' scripts/jira/live/jira-live.test.ts
+}
+
+tests_github_optin() {
+    printf 'skip\t%s\t%s\n' scripts/jira/live/jira-live.test.ts 'opt-in (JIRA_LIVE_TEST=1), writes to a real Jira project, never part of the default checks'
 }
 
 tests_github_skips() {
     local base=$1 mb=$2 tip=$3 branch=$4 asked=$5 red=$6 dir=$7 lines entry
-    : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&
+    : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && tests_github_optin >> "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&
         tr '\0' '\n' < "$dir/paths" > "$dir/touched" && tests_github_rulings > "$dir/rulings" || return 1
     awk -F '\t' -v OFS='\t' '
         FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next}
         FILENAME==ARGV[2] {number[$1]=$2; next}
-        FILENAME==ARGV[3] {touched[$0]; next}
+        FILENAME==ARGV[3] {touched[$0]; if (index($0, "scripts/jira/") == 1) jira = 1; next}
         FILENAME==ARGV[4] {red[$0]; next}
         {
             why=""
             if (!($0 in skipped)) why="it is not on main\047s skip list"
             else if (!($0 in number)) why="no decision rules its skip"
+            else if (jira && $0 == "scripts/jira/live/jira-live.test.ts") why="the change touches scripts/jira/"
             else if ($0 in touched) why="the change touches " $0
             else if ("scripts/ci/suite-reasons.tsv" in touched) why="the change touches scripts/ci/suite-reasons.tsv"
             else if ("scripts/ci/run-shell-tests.sh" in touched) why="the change touches scripts/ci/run-shell-tests.sh"

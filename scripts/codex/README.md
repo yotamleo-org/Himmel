@@ -12,6 +12,13 @@ profile installer. The split:
 profile and like the Claude `~/.claude/settings.json` wiring in `setup.sh` — it
 needs an installer rather than a hand edit. This is that installer.
 
+## Roles in T3 Code
+
+Plain Codex and the T3 roles share one sign-in. Run `bash scripts/codex/codex-profiles.sh --apply`
+to copy all role skills into the shared Codex home. Plain Codex keeps those skills off.
+Each role enables its own copies at launch by their absolute `SKILL.md` paths. Run `bash scripts/codex/codex-profiles.sh --remove` to
+remove the managed skills and config block. See [Codex profiles](../../docs/internals/codex-profiles.md).
+
 ## What it does
 
 Drives the `codex` CLI (`codex plugin marketplace add` / `codex plugin add`) —
@@ -32,11 +39,20 @@ line endings). It is **idempotent** and **non-destructive**:
 
 3. **qmd goes through the shared daemon.** Removes upstream's `qmd@qmd` plugin
    and `qmd` marketplace (its stdio `qmd mcp` starts a private runtime per Codex
-   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp
-   --bearer-token-env-var QMD_HTTP_TOKEN` (`QMD_MCP_URL` overrides the URL). Codex
-   reads a bearer only from an env var, so the environment that launches Codex must
-   `export QMD_HTTP_TOKEN="$(cat ~/.config/qmd/http-token)"`; without it qmd answers
-   401, and the installer prints a WARN naming that line.
+   thread) and runs `codex mcp add qmd --url http://localhost:8181/mcp`
+   (`QMD_MCP_URL` overrides the URL). It then sets `http_headers_helper` in that
+   entry to `marketplace/plugins/qmd/scripts/qmd-auth-headers.sh`, which Codex
+   runs when it connects: the token is read from `~/.config/qmd/http-token` (mode
+   600), and no variable has to reach Codex, however it was started. The config
+   holds the command, never the token. An entry that already has this URL keeps
+   its other settings, such as time limits and tool rules. The installer warns when there is no usable
+   token file, and `himmel-doctor` reports it as C151. A computer set up before
+   this takes the change from one more installer run, then a restart of Codex and
+   of whatever starts it (T3 Code).
+   A Mac that got a login agent `org.himmel.qmd-signin` to set that variable no
+   longer needs it for Codex: remove it with
+   `launchctl bootout gui/$(id -u)/org.himmel.qmd-signin` and delete
+   `~/Library/LaunchAgents/org.himmel.qmd-signin.plist`.
 
 4. **Drops `claude-obsidian-marketplace`.** The fork's marketplace file now names
    itself `agricidaniel-claude-obsidian`, so Codex fails every upgrade of the old

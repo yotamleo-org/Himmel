@@ -28,6 +28,10 @@ if [ -n "${PANEL_ONCE:-}" ] && [ -f "$PANEL_ONCE" ]; then
     bash "$PANEL_ONCE" || exit 99
     rm -f "$PANEL_ONCE"
 fi
+if [ -n "${PANEL_NOROW:-}" ]; then
+    [ -e "$PANEL_NOROW" ] || { : > "$PANEL_NOROW"; cat >/dev/null; exit 1; }
+    bash "$PANEL_NOROW_MOVE" || exit 99
+fi
 case "${PANEL_FORCE:-}" in
     7) cat >/dev/null; echo "critic-panel.sh: REFUSING (forced abort of the fixture)" >&2; exit 7 ;;
     record7)
@@ -242,6 +246,39 @@ eq "$brc" "7" "B.commit: a checkout that moved still aborts (exit 7)"
 has "$berr" "critic-panel.sh exit 7" "B.commit: and it is the panel's pin abort"
 has "$berr" "the aborted round was given back" "B.commit: and gives the round back"
 eq "$(broundof)" "0" "B.commit: the round count is unchanged"
+
+branch_fixture bretrymove
+printf "git -C '%s' commit -q --allow-empty -m moved\n" "$BR" > "$tmp/bretrymove-once.sh"
+bpfp CRIT_FAIL_ONCE="$tmp/bretrymove-failed" CRIT_ON_FAIL="$tmp/bretrymove-once.sh"
+eq "$(test -e "$tmp/bretrymove-failed" && echo failed || echo none)" "failed" "B.retry-commit: attempt 1 failed"
+eq "$brc" "7" "B.retry-commit: a checkout that moves during the retry aborts (exit 7; got: $berr)"
+has "$berr" "the round was given back" "B.retry-commit: and gives the round back"
+eq "$(broundof)" "0" "B.retry-commit: the round count is unchanged"
+
+branch_fixture bretrybound
+mkdir -p "$BR/.git/cr-review-rounds"
+printf "git -C '%s' commit -q --allow-empty -m moved\n" "$BR" > "$tmp/bretrybound-once.sh"
+bpfp CRIT_FAIL_ONCE="$tmp/bretrybound-failed" CRIT_ON_FAIL="$tmp/bretrybound-once.sh"
+bline="$(tail -n 1 "$BR/.git/cr-review-rounds/feature.outage")"
+{ printf '%s\n' "$bline" | awk '{ $3 = "seed-2"; print }'; printf '%s\n' "$bline" | awk '{ $3 = "seed-3"; print }'; } >> "$BR/.git/cr-review-rounds/feature.outage"
+git -C "$BR" reset -q --hard "$BH"
+echo bound > "$BR/bound"
+git -C "$BR" add bound
+git -C "$BR" commit -q -m "a new head, so the failure row is written again"
+BH="$(git -C "$BR" rev-parse HEAD)"
+rm -f "$tmp/bretrybound-failed"
+bpfp CRIT_FAIL_ONCE="$tmp/bretrybound-failed" CRIT_ON_FAIL="$tmp/bretrybound-once.sh"
+eq "$brc" "7" "B.retry-bound: the fourth retry abort of one outage exits 7 too"
+has "$berr" "outage bound" "B.retry-bound: and names why the round is not given back (got: $(printf '%s\n' "$berr" | grep -E 'review-round|given back' | tr '\n' '~'))"
+has "$berr" "was NOT given back" "B.retry-bound: and says that it is not"
+eq "$(broundof)" "1" "B.retry-bound: the round counts"
+
+branch_fixture bretrynorow
+printf "git -C '%s' commit -q --allow-empty -m moved\n" "$BR" > "$tmp/bretrynorow-once.sh"
+bpfp PANEL_NOROW="$tmp/bretrynorow-failed" PANEL_NOROW_MOVE="$tmp/bretrynorow-once.sh"
+eq "$brc" "7" "B.retry-norow: a retry abort after a first attempt without a ledger row exits 7 (got: $berr)"
+has "$berr" "the aborted round was given back" "B.retry-norow: the plain abort knows its caller and gives the round back"
+eq "$(broundof)" "0" "B.retry-norow: the round count is unchanged"
 
 direct_panel() {
     DP_ERR="$(cd "$BR" && CRITICS_JSON="$tmp/critics.json" CRITIC_FIRST_PASS="$CRIT" CR_LEDGER="$tmp/dp-ledger.jsonl" CRITIC_LEDGER_APPEND="$A/scripts/cr/ledger-append.sh" \

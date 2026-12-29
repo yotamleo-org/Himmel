@@ -92,7 +92,7 @@ eval "$(sed -n '/^trigger_station_post_merge() {/,/^}/p' scripts/handover/merge-
 # shellcheck disable=SC2034
 (
     PATH="$d/bin:$PATH"
-    nwo=o/r HIMMEL_PUBLIC_ORIGIN_NWO=o/r himmel_repo="$PWD" MOG_STATION="$d/station" MOG_STATION_LOG="$d/station.log"
+    nwo=o/r HIMMEL_PUBLIC_ORIGIN_NWO=o/r himmel_repo="$PWD" MOG_DONE_CHECK=true MOG_STATION="$d/station" MOG_STATION_LOG="$d/station.log"
     trigger_station_post_merge 1
     wait
 )

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ShellCheck over the 13 hot non-hook scripts (including tick.sh) peaks under 1 GiB of memory, where it peaked over 6 GiB before, and reports no finding beyond those the hook's ShellCheck does not emit.
 # not-shown: scripts/handover/chief/test-chief.sh (pre-existing bwrap UID-65534 failure; its chief.sh target is being retired), the 3 scripts/hooks/* heavy scripts (separate maintainer-hooks slice), the hook's pinned ShellCheck 0.11.0 (the sandbox runs its own ShellCheck), and the full closure cache/micro-bin slice
-# mutate: scripts/evidence/drivers/himmel/12838.check.py:8
+# mutate: scripts/evidence/drivers/himmel/12838.check.py::cmd = ["shellcheck", "-f", "gcc", "-e", "SC1091,SC2209,SC2336,SC2337", *sys.argv[1:]]
 set -uo pipefail
 
 unset SHELLCHECK_OPTS

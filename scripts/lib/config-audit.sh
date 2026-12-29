@@ -108,6 +108,7 @@ _CA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 _ca_usage() {
     sed -n 's/^#   config-audit.sh/config-audit.sh/p' "${BASH_SOURCE[0]}" >&2
+    echo "config-audit.sh week                             read-only: the watch passes and gaps of the last seven days (UTC)" >&2
     exit 2
 }
 
@@ -133,6 +134,8 @@ const read = (p) => { try { return fs.readFileSync(p); } catch { return null; } 
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
 const mkdir = (d) => { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); };
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const dayNow = () => E.HIMMEL_TEST_FIXTURE === "1" && E.HIMMEL_CONFIG_AUDIT_NOW
+  ? new Date(E.HIMMEL_CONFIG_AUDIT_NOW).toISOString().replace(/\.\d+Z$/, "Z") : now();
 const clean = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, "?");
 const say = (line) => console.log(clean(line));
 
@@ -315,6 +318,98 @@ function prune() {
   }
 }
 
+const DAYS = path.join(STATE, "watch-days.jsonl");
+const GAP_MS = 600000, DAY_MS = 86400000, KEEP_DAYS = 60;
+const pass = { failed: false, alerts: 0, rereads: 0 };
+const dayBefore = (day, n) => new Date(Date.parse(day) - n * DAY_MS).toISOString().slice(0, 10);
+function jsonRows(file) {
+  let text = "";
+  try {
+    // lstat first: reading a FIFO left at this path would hang the watcher.
+    if (!fs.lstatSync(file).isFile()) throw new Error("not a file");
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) { if (e.code !== "ENOENT") throw e; }
+  const out = [];
+  for (const l of text.split("\n")) { try { const r = JSON.parse(l); if (r) out.push(r); } catch {} }
+  return out;
+}
+const dayRows = () => jsonRows(DAYS).filter((r) => typeof r.day === "string" && Array.isArray(r.gaps)
+  && [r.first, r.last].every((t) => typeof t === "string" && t.startsWith(r.day + "T") && Number.isFinite(Date.parse(t)))
+  && r.first <= r.last);
+
+function addPass() {
+  const tmp = DAYS + ".tmp-" + process.pid;
+  try {
+    const ts = dayNow(), day = ts.slice(0, 10);
+    const previous = dayRows(), cutoff = dayBefore(day, KEEP_DAYS - 1);
+    const rows = previous.filter((r) => r.day >= cutoff);
+    const pruned = rows.length < previous.length;
+    let r = rows.find((x) => x.day === day);
+    if (!r) rows.push(r = { v: 1, ts, host: require("os").hostname(), source: "config-audit", kind: "watch-day", day,
+      first: ts, last: ts, runs: 0, failed: 0, alerts: 0, rereads: 0, gaps: [] });
+    if (pruned) r.pruned = true;
+    if (Date.parse(ts) - Date.parse(r.last) > GAP_MS) r.gaps.push([r.last, ts]);
+    if (ts > r.last) r.last = ts;
+    r.ts = ts;
+    r.runs += 1;
+    r.failed += pass.failed ? 1 : 0;
+    r.alerts += pass.alerts;
+    r.rereads += pass.rereads;
+    writeFile600(tmp, rows.map((x) => JSON.stringify(x) + "\n").join(""));
+    fs.renameSync(tmp, DAYS);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw e;
+  }
+}
+
+function recordPass() {
+  import(require("url").pathToFileURL(E.CA_DIRLOCK)).then((lib) => {
+    mkdir(STATE);
+    lib.withDirLock(DAYS + ".lock", { waitMs: 5000, crashAfterS: 1 }, addPass);
+  }).catch((e) => console.error("config-audit: WARN: the day record was not written: " + (e && e.code ? e.code : "error")));
+}
+
+function week() {
+  const rows = dayRows(), gaps = [], clock = (t) => t.slice(11);
+  const at = dayNow(), today = at.slice(0, 10), from = dayBefore(today, 6) + "T00:00:00Z";
+  const gap = (a, b) => { if (a && Date.parse(b) - Date.parse(a) > GAP_MS) gaps.push([a, b]); };
+  say(`watch passes, last seven days (UTC), up to ${at}`);
+  let prev = rows.some((r) => r.last < from || (r.pruned === true && r.last <= at)) ? from : null;
+  for (let i = 6; i >= 0; i--) {
+    const day = dayBefore(today, i), r = rows.find((x) => x.day === day && x.last <= at);
+    if (!r) { say(`${day}  ${prev ? "no passes" : "no history"}`); continue; }
+    say(`${day}  first ${clock(r.first)}  last ${clock(r.last)}  runs ${r.runs}  failed ${r.failed}  alerts ${r.alerts}  rereads ${r.rereads}`);
+    gap(prev, r.first);
+    for (const pair of r.gaps) {
+      if (Array.isArray(pair) && pair.length === 2
+          && pair.every((t) => typeof t === "string" && t >= r.first && t <= r.last)) {
+        gap(pair[0], pair[1]);
+      }
+    }
+    prev = r.last;
+  }
+  gap(prev, at);
+  say(`gaps over ten minutes: ${gaps.length}`);
+  for (const [a, b] of gaps) {
+    const seconds = (Date.parse(b) - Date.parse(a)) / 1000;
+    say(`gap ${a} to ${b} (${Math.floor(seconds / 60)} min${seconds % 60 ? " " + seconds % 60 + " s" : ""})`);
+  }
+  const alerts = jsonRows(path.join(STATE, "alerts.jsonl")).filter((a) => a.ts >= from && a.ts <= at && Array.isArray(a.problems));
+  const groups = new Map();
+  for (const a of alerts) {
+    const keys = new Set(a.problems.flatMap((p) => p.lost));
+    const title = keys.size === 1 && a.problems.every((p) => p.kind === "lost keys")
+      ? "alerts naming only " + [...keys][0] : "other alerts";
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(a);
+  }
+  for (const [title, list] of groups) {
+    say(`${title}: ${list.length}`);
+    for (const a of list) say(`  ${a.ts}  ${a.problems.map(describe).join("; ")}`);
+  }
+}
+
 // A healthy read is a restore point. The watcher backs up the config files
 // through pre() (not .env), so a deletion of any cause leaves a copy of the last
 // healthy values; an unchanged digest writes nothing. It runs only on the healthy
@@ -326,7 +421,7 @@ function keepHealthy() {
     if (!Object.entries(SET).some(([n, p]) => p && n !== ".env" && read(p) !== null)) return;
     pre(SET["config.json"], "watch");
     prune();
-  } catch (e) { console.log("WARN\tno healthy backup was kept: " + (e && e.code ? e.code : "error")); }
+  } catch (e) { pass.failed = true; console.log("WARN\tno healthy backup was kept: " + (e && e.code ? e.code : "error")); }
 }
 
 function snapshot() {
@@ -625,8 +720,10 @@ function watch(readOnly) {
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
   if (was === fp) return [];
+  pass.rereads = 1;
   if (!rereadAgrees(snap, ps)) return [];
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
+  pass.alerts = 1;
   console.log("ALERT\t" + fp + "\t" + clean(text));
   return ps;
 }
@@ -681,7 +778,10 @@ try {
   else if (verb === "list") list();
   else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes");
   else if (verb === "scrub") { const dry = argv[0] === "--dry-run", a = dry ? argv.slice(1) : argv; scrub(dry, a[0] || "", a[1] || ""); }
-  else if (verb === "watch") watch(false);
+  else if (verb === "watch") {
+    try { watch(false); } catch (e) { pass.failed = true; throw e; } finally { recordPass(); }
+  }
+  else if (verb === "week") week();
   else if (verb === "denied") appendRow(path.join(STATE, "audit.jsonl"), {
     ts: now(), pid: Number(opt("--pid", "")) || null, session: E.CLAUDE_SESSION_ID || E.CLAUDE_CODE_SESSION_ID || "",
     script: opt("--script", ""), file: real(argv[0]), action: argv[1], denied: true });
@@ -713,7 +813,7 @@ try {
   else process.exit(2);
 } catch (e) {
   console.error(`config-audit: ${verb} failed: ${e && e.code ? e.code : "error"} ${e && e.message ? e.message.replace(/\n.*/s, "") : ""}`);
-  process.exit(1);
+  process.exitCode = 1;
 }
 '
 
@@ -880,6 +980,7 @@ config_audit_main() {
             [ -n "$rid" ] || _ca_usage
             _ca_restore "$rid" "${script:-config-audit restore}" "$rkey" "$rfile" "$ryes" ;;
         watch) _ca_watch ;;
+        week) [ "$#" -eq 0 ] || _ca_usage; _ca_node week ;;
         accept) [ "$#" -eq 0 ] || [ "$*" = --live ] || _ca_usage; _ca_node accept "$@" ;;
         denied) [ "$#" -eq 2 ] || _ca_usage; _ca_node denied "$1" "$2" --script "$script" --pid "$pid" ;;
         check) local out; out="$(_ca_node check)" || return 1; [ -z "$out" ] && return 0; printf '%s\n' "$out"

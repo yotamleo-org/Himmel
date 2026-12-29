@@ -26,6 +26,7 @@ has() {
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cancel-runs-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_QUOTA_DIR="$WORK/quota"
 
 KEEP=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 KEEP2=cccccccccccccccccccccccccccccccccccccccc

@@ -88,11 +88,19 @@ wait_hb() {
 }
 wait_exit() {
     n=0
-    while [ "$n" -lt 80 ]; do
+    while [ "$n" -lt "${2:-80}" ]; do
         if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
         sleep 0.1; n=$((n + 1))
     done
     rc=running
+}
+wait_record() {
+    local end=$((SECONDS + 60))
+    while kill -0 "$WPID" 2>/dev/null && [ "$SECONDS" -lt "$end" ]; do
+        grep -Fq -- "$2" "$1" 2>/dev/null && return 0
+        sleep 0.1
+    done
+    fail "$3 missing $2"
 }
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
 start() {
@@ -103,7 +111,7 @@ start() {
 stop_waiter() {
     kill "$1" 2>/dev/null
     local n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
     kill -KILL "$1" 2>/dev/null
     wait "$1" 2>/dev/null
 }
@@ -247,13 +255,15 @@ reset_stub
 sed -i 's/denials=none/denials=N1:1/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
 I="$(new_inbox b3724x5)"
 start "$I" "$WORK/b3724x5.out" --workers "N1.md"
+wait_record "$I.wait.state" "denials=N1:1|" "(b3724x5)"
 wait_hb "$I" || fail "(b3724x5) no baseline heartbeat"
 sed -i 's/denials=N1:1/denials=none/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-sleep 3.5
+wait_record "$I.wait.state" "denials=none|" "(b3724x5)"
 check "(b3724x) the waiter is still waiting after the expiry" "yes" "$(kill -0 "$WPID" 2>/dev/null && echo yes)"
 sed -i 's/denials=none/denials=N1:1/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-wait_exit "$WPID"
+wait_exit "$WPID" 600
 check "(b3724x) a fresh denial after an expiry wakes again" "0" "$rc"
+check "(b3724x) the fresh denial caused the wake" "WAKE tick changed=denials usage=PROCEED" "$(head -n1 "$WORK/b3724x5.out")"
 [ "$rc" = running ] && { stop_waiter "$WPID"; }
 
 reset_stub
@@ -381,9 +391,11 @@ check "(9599) a sample with no aged PR clears the aged marker" "no" "$([ -e "$I.
 reset_stub
 I="$(new_inbox d3)"
 start "$I" "$WORK/d3.out" --workers "N1.md"
+wait_record "$I.wait.state" "prs=#10|" "(8934)"
 wait_hb "$I" || fail "(8934) no baseline heartbeat"
 sed -i 's/prs=#10/prs=#10,#11/' "$STUB/tick.line"  # gnu-ok: Linux-only kit
-sleep 4
+wait_record "$I.wait.housekeeping" "tick changed=prs " "(8934)"
+wait_record "$I.wait.state" "prs=#10,#11|" "(8934)"
 stop_waiter "$WPID"
 check "(8934) a prs-only tick change does not wake, it joins the digest" "0:1" "$(grep -c '^WAKE ' "$WORK/d3.out"):$(grep -c '^tick changed=prs ' "$I.wait.housekeeping" 2>/dev/null)"
 
@@ -461,13 +473,26 @@ check "(i) a second waiter on a live one is refused with rc 3" "3" "$rc"
 check "(i) the refusal names the live pid" "yes" "$(grep -q "pid $WPID" "$WORK/i2.out" && echo yes)"
 stop_waiter "$WPID"
 
+arm_baseline() {
+    local end=$((SECONDS + 60)) ticks=0
+    [ ! -f "$I.wait.ticklog" ] || ticks=$(wc -l < "$I.wait.ticklog")
+    timeout -k 5 65 bash "$WAIT" "$I" --workers "$1" > "$2" 2>/dev/null &
+    WPID=$!
+    wait_record "$I.wait.state" "workers=$3|" "(j)"
+    until [ -f "$I.wait.ticklog" ] && [ "$(wc -l < "$I.wait.ticklog")" -ge "$((ticks + 3))" ]; do
+        if [ "$SECONDS" -ge "$end" ] || ! kill -0 "$WPID" 2>/dev/null; then fail "(j) no two completed samples"; break; fi
+        sleep 0.1
+    done
+    kill -ALRM "$WPID" 2>/dev/null
+    wait "$WPID"; rc=$?
+}
 reset_stub
 I="$(new_inbox j)"
-timeout -k 5 2 bash "$WAIT" "$I" --workers "N1.md" >/dev/null 2>&1; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm_baseline "N1.md" /dev/null "N1:FRESH"
 check "(j) the first arm ran until the timeout" "124" "$rc"
 base1="$(cat "$I.wait.state" 2>/dev/null)"
 tick_line "N1:FRESH,N2:FRESH" "ok"
-timeout -k 5 3 bash "$WAIT" "$I" --workers "N1.md N2.md" > "$WORK/j.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+arm_baseline "N1.md N2.md" "$WORK/j.out" "N1:FRESH,N2:FRESH"
 check "(j) the re-arm ran until the timeout" "124" "$rc"
 check "(j) a re-arm with a new worker set re-baselines instead of waking" "" "$(cat "$WORK/j.out")"
 base2="$(cat "$I.wait.state" 2>/dev/null)"
