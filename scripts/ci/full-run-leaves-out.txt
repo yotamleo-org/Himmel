@@ -4,6 +4,8 @@ scripts/handover/chief-kit/test-next-dispatchable.sh
 scripts/handover/chief/test-chief.sh
 scripts/handover/chief/test-chief-b.sh
 scripts/handover/chief/test-chief-c.sh
+scripts/handover/chief/test-chief-c2.sh
+scripts/handover/chief/test-chief-c3.sh
 scripts/handover/chief-kit/test-tick-b.sh
 scripts/handover/chief-kit/test-tick-rmqueue.sh
 scripts/handover/chief-kit/test-tick-state-db.sh

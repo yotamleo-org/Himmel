@@ -18,11 +18,46 @@
 # launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
 # macOS (see chief.sh's own header) — same platform scope.
 set -uo pipefail
+cc_part=1
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        1|2|3) cc_part=$2 ;;
+        *) echo "test-chief-c.sh: --part takes 1, 2 or 3" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
 
 hours_ago95() { date -d "$1 hours ago" '+%Y%m%d%H%M' 2>/dev/null || date -v-"$1"H '+%Y%m%d%H%M'; }  # gnu-ok: GNU date -d is paired with BSD date -v on this line
+ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
+mk10877() {
+    local b="$1" i w rows="" t
+    T10877=""
+    A10877="$root/tester/$b/DEMO-nextleg-${today}A-chief.md"
+    W10877="$root/tester/$b"
+    TA10877="$(token_of "$(chief new --bucket "$b")")"
+    for i in 1 2 3 4 5 6 7; do
+        w="$W10877/DEMO-$i-N$i-worker.md"
+        printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$w"
+        t="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$w" 2>/dev/null)")"
+        T10877="$T10877 $w=$t"
+        [ "$i" -gt 5 ] || rows="$rows{\"label\":\"N$i\",\"doc\":\"$w\"},"
+    done
+    printf '%s\n' '# worker' '## Results' '- 09:00 LIVE — fixture' '- 09:30 WRAPPED — PR 77 merged later' > "$W10877/DEMO-9-N9-worker.md"
+    printf '%s\n' '# resume brief' > "$W10877/DEMO-9-N9-worker-RESUME.md"
+    rows="$rows{\"label\":\"N9\",\"doc\":\"$W10877/DEMO-9-N9-worker.md\"}"
+    printf '{"schema":1,"workers":[%s]}\n' "$rows" > "${A10877%.md}.fleet.json"
+    awk '/^workers:/ { print "workers: `N1:nonce-1:lock-1:11` `N2:nonce-2:lock-2:22`"; next } { print }' "$A10877" > "$A10877.new" && mv "$A10877.new" "$A10877"
+}
+rel10877() {
+    local pair
+    for pair in $T10877; do HANDOVER_DIR="$root" bash "$QL" release "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; done
+    HANDOVER_DIR="$root" bash "$QL" release "$A10877" "$TA10877" >/dev/null 2>&1
+}
+
+if [ "$cc_part" = 1 ]; then
 item95() {
     local f="$root/tester/$1/specs/$2"
     mkdir -p "$(dirname "$f")"
@@ -167,7 +202,6 @@ HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97none/DEMO-nextleg-${tod
 owe="$fixture_repo/scripts/handover/chief-kit/owe.sh"
 export OWED_SHIFT_SECS=21600
 ow_add() { local meta='{}'; [ "$3" != proof ] || meta='{"due":"2099-01-01"}'; OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" --metadata "$meta" >/dev/null; }
-ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
 ow_plain1=' || (XA 02:1xZ; MERGED 5001) 5051 echo foxtrot'
 ow_owed=' || (XB 03:1xZ; MERGED 5002) 5052 the lost proof ticket is owed'
 ow_hold=' || (XC 04:1xZ; MERGED 5003) 5053 charlie HOLD until 9001'
@@ -352,30 +386,6 @@ check "10906 same-name: last GO is carried as written" "$(grep -m1 '^last GO: ' 
 HANDOVER_DIR="$root" bash "$QL" release "$lean10906doc" "$tok10906lean" >/dev/null 2>&1
 
 
-mk10877() {
-    local b="$1" i w rows="" t
-    T10877=""
-    A10877="$root/tester/$b/DEMO-nextleg-${today}A-chief.md"
-    W10877="$root/tester/$b"
-    TA10877="$(token_of "$(chief new --bucket "$b")")"
-    for i in 1 2 3 4 5 6 7; do
-        w="$W10877/DEMO-$i-N$i-worker.md"
-        printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$w"
-        t="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$w" 2>/dev/null)")"
-        T10877="$T10877 $w=$t"
-        [ "$i" -gt 5 ] || rows="$rows{\"label\":\"N$i\",\"doc\":\"$w\"},"
-    done
-    printf '%s\n' '# worker' '## Results' '- 09:00 LIVE — fixture' '- 09:30 WRAPPED — PR 77 merged later' > "$W10877/DEMO-9-N9-worker.md"
-    printf '%s\n' '# resume brief' > "$W10877/DEMO-9-N9-worker-RESUME.md"
-    rows="$rows{\"label\":\"N9\",\"doc\":\"$W10877/DEMO-9-N9-worker.md\"}"
-    printf '{"schema":1,"workers":[%s]}\n' "$rows" > "${A10877%.md}.fleet.json"
-    awk '/^workers:/ { print "workers: `N1:nonce-1:lock-1:11` `N2:nonce-2:lock-2:22`"; next } { print }' "$A10877" > "$A10877.new" && mv "$A10877.new" "$A10877"
-}
-rel10877() {
-    local pair
-    for pair in $T10877; do HANDOVER_DIR="$root" bash "$QL" release "${pair%%=*}" "${pair#*=}" >/dev/null 2>&1; done
-    HANDOVER_DIR="$root" bash "$QL" release "$A10877" "$TA10877" >/dev/null 2>&1
-}
 printf '#!/usr/bin/env bash\necho "#77 [DEMO-9] the wrapped worker pr (fix/demo-9-thing)"\necho "#78 [DEMO-1] the live worker pr (fix/demo-1-thing)"\n' > "$tmp/prs10877.sh"
 mk10877 m10877
 B10877="$root/tester/m10877dst/DEMO-nextleg-${today}B-chief.md"
@@ -606,6 +616,9 @@ check "10877 the refusal names the unreadable manifest" "$(grep -c "cannot read 
 check "10877 an unreadable manifest refuses without waiting" "$(grep -c 'waiting up to' "$tmp/u10877.err")" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$Ar10877" "$tokr10877" >/dev/null 2>&1
 
+fi
+
+if [ "$cc_part" = 2 ]; then
 tok11266="$(token_of "$(chief new --bucket load11266)")"
 A11266="$root/tester/load11266/DEMO-nextleg-${today}A-chief.md"
 sid11266=11266aaa-0000-4000-8000-000000000001
@@ -810,6 +823,9 @@ check "10728 two nexts: no worker is listed in both successor manifests" "$(prin
 rel10877
 mv "$fm10728.real" "$fm10728"
 
+fi
+
+if [ "$cc_part" = 3 ]; then
 tok11277=CJ-N9-0a1b2c3d
 mk11277() {
     local w="$root/tester/$1" rows
@@ -1151,5 +1167,7 @@ OS_OUT="" OS_RC=0 os_run os11087d
 check "11087 a clean scan writes no Untracked section" "$(grep -c '^## Untracked' "$(ow_handoff os11087d)")" "0"
 OS_OUT="$os_a" OS_RC=0 os_run os11087e nomanifest
 check "11087 no manifest beside the doc: the scan is not run" "$(wc -c < "$OS_ARGS" | tr -d ' ')/$(grep -c '^## Untracked' "$(ow_handoff os11087e)")" "0/0"
+
+fi
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

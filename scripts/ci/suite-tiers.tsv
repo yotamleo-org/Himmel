@@ -1363,6 +1363,8 @@ scripts/handover/chief-kit/test-tick-untracked.sh	local	legacy headed/waiter/tic
 scripts/handover/chief-kit/test-tick-vmorphan.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-b.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-c2.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
+scripts/handover/chief/test-chief-c3.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
