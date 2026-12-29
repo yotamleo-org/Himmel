@@ -1008,7 +1008,13 @@ keep_class() {
 
 keep_by_rule() {
     local wt="$1" label="$2"
-    case "$WORKTREE_KEEP_REASON" in "owned by T3 thread "*|"the T3 threads "*) T3_KEPT=$((T3_KEPT+1)) ;; esac
+    case "$WORKTREE_KEEP_REASON" in
+        "owned by T3 thread "*|"the T3 threads "*)
+            case "$T3_KEPT_PATHS" in
+                *$'\n'"$wt"$'\n'*) ;;
+                *) T3_KEPT_PATHS="${T3_KEPT_PATHS}${wt}"$'\n'; T3_KEPT=$((T3_KEPT+1)) ;;
+            esac ;;
+    esac
     case "$WORKTREE_KEEP_REASON" in
         "owned by "*) keep_class "$wt" live ;;
         "the T3 threads "*) keep_class "$wt" live; note_stuck "$wt" "$WORKTREE_KEEP_REASON" ;;
@@ -1966,6 +1972,7 @@ PARTIAL=0
 SKIPPED=0
 FAILED=0
 T3_KEPT=0
+T3_KEPT_PATHS=$'\n'
 ONLY_MATCHED=0
 if [ -n "$ONLY_TARGET" ]; then
     only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")

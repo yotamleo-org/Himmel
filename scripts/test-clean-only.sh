@@ -602,7 +602,11 @@ WT_S_AHEAD=$(mk_wt wt-s-ahead none/s-ahead)
 printf 'x\n' > "$WT_S_AHEAD/x.txt"; git -C "$WT_S_AHEAD" add x.txt; git -C "$WT_S_AHEAD" commit -q -m "ahead"
 backdate_wt "$WT_S_AHEAD"
 WT_S_IGN=$(mk_wt wt-s-ign none/s-ign);          backdate_wt "$WT_S_IGN"
-mkdir -p "$WT_S_IGN/.claude/logs"; printf '{}\n' > "$WT_S_IGN/.claude/settings.local.json"
+mkdir -p "$REPO/.claude" "$WT_S_IGN/.claude/logs"
+printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"}}\n' > "$REPO/.claude/settings.local.json"
+bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$WT_S_IGN" 2>/dev/null
+WT_S_HAND=$(mk_wt wt-s-hand none/s-hand);       backdate_wt "$WT_S_HAND"
+mkdir -p "$WT_S_HAND/.claude"; printf '{}\n' > "$WT_S_HAND/.claude/settings.local.json"
 WT_S_CL=$(mk_wt wt-s-cl none/s-cl);             backdate_wt "$WT_S_CL"
 mkdir -p "$WT_S_CL/.claude"; printf '{}\n' > "$WT_S_CL/.claude/settings.local.json"; printf 'n\n' > "$WT_S_CL/.claude/other.txt"
 WT_S_DD=$(mk_wt wt-s-dd none/s-dd);             backdate_wt "$WT_S_DD"
@@ -637,7 +641,10 @@ expect "12d: commits off main refused non-zero" "$out" rc_nonzero "$out"
 expect "12d: ahead worktree kept" "$out" is_dir "$WT_S_AHEAD"
 
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_S_IGN")
-expect "12e: ignored .claude/settings.local.json + logs/ do not block" "$out" is_gone "$WT_S_IGN"
+expect "12e: ignored seeded .claude/settings.local.json + logs/ do not block" "$out" is_gone "$WT_S_IGN"
+out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_S_HAND")
+expect "12e: a settings file our script did not write blocks" "$out" rc_nonzero "$out"
+expect "12e: hand-written settings worktree kept" "$out" is_dir "$WT_S_HAND"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_S_CL")
 expect "12e: another ignored file under .claude/ blocks" "$out" rc_nonzero "$out"
 expect "12e: .claude/other.txt worktree kept" "$out" is_dir "$WT_S_CL"

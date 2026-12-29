@@ -391,6 +391,31 @@ else
     fail "32: expected 'kept for T3 threads: 1; worktrees removed: 1'" "$out"
 fi
 
+echo "RUN D: a thread's idle worktree that both reclaim paths look at"
+WT_IDLE="$REPO/.claude/worktrees/idle"
+git -C "$REPO" worktree add -q "$WT_IDLE" -b own/idle >/dev/null 2>&1
+idle_gd=$(git -C "$WT_IDLE" rev-parse --absolute-git-dir)
+touch -t 201901010000 "$WT_IDLE/README"
+git -C "$WT_IDLE" update-index --refresh >/dev/null
+touch -t 202001010000 "$idle_gd/index" "$idle_gd/HEAD" "$idle_gd/logs/HEAD" "$WT_IDLE"
+python3 -I - "$HOME/.t3/userdata/statev2.sqlite" "$WT_IDLE" <<'PY'
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t2', NULL, NULL, ?)", (json.dumps({"worktreePath": sys.argv[2]}),))
+con.commit()
+PY
+out=$(run_clean)
+if grepq "$out" -F "superseded own/idle ($WT_IDLE): keep-rule:" && grepq "$out" -F "parked own/idle ($WT_IDLE): keep-rule:"; then
+    pass "33: both paths reach the idle thread worktree"
+else
+    fail "33: setup: the two keep lines for own/idle are not both there" "$out"
+fi
+if [ -d "$WT_IDLE" ] && grepq "$out" -F "kept for T3 threads: 2; worktrees removed: 0"; then
+    pass "33: a worktree both paths keep is counted once"
+else
+    fail "33: expected 'kept for T3 threads: 2; worktrees removed: 0'" "$out"
+fi
+
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"
