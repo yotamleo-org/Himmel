@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { resolveSecrets } from '../../lib/resolve-secrets.mjs';
 import { checkJiraDestination as checkDestination } from '../src/jira-destination.mjs';
-import { envFilePath, readEnvFile, stationJiraBaseUrl, underTest } from './env-file.js';
+import { envFilePath, profileFilePath, readEnvFile, stationJiraBaseUrl, underTest } from './env-file.js';
 import { isJiraRead, jiraIsLoopback, liveTestGuard, liveTestUploadGuard, testJiraPostRefused } from './live-test-guard.js';
 import { addOnly, mechanismOf, preRead, recordVersionWrite, requestedSet, setOf, versionWriteScope, type Getter, type WriteRequest } from './release/version-writes.js';
 import { withLockAsync } from './release/ledger.js';
@@ -16,6 +16,8 @@ const DOTENV_KEYS = new Set([
 ]);
 
 const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 'JIRA_ALLOW_HOST', 'FLEET_ASSIGNEES']);
+
+const PROFILE_KEYS = new Set(['JIRA_EMAIL', 'JIRA_PROJECT_KEY']);
 
 const RESOLVED_KEYS = ['JIRA_EMAIL', 'JIRA_API_TOKEN'];
 
@@ -30,6 +32,8 @@ export function loadEnvFile(envPath: string): void {
   const station = stationJiraBaseUrl(confDir, { profileFromEnv: true, envPath });
   if (station) process.env.JIRA_BASE_URL ||= station;
   readEnvFile(join(confDir, 'himmel.conf.local'), CONFIG_KEYS);
+  const profile = profileFilePath(confDir, process.env.HIMMEL_PROFILE);
+  if (profile) readEnvFile(profile, PROFILE_KEYS);
   readEnvFile(join(confDir, 'himmel.conf'), CONFIG_KEYS);
   let projectRoot: string | undefined;
   try {

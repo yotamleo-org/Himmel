@@ -18,13 +18,13 @@
 # identical-retry meaning is denial_list() there. A result that is NOT a denial means
 # the command ran, so it resets the count. Deny when the count is 2 or more.
 #
-# NO-VERDICT: an auto mode result that begins "The server-side auto mode
-# classifier gave no verdict" is a transient failure of the check, not a judgment, and
-# tells the session to reissue the call exactly. It is neutral: it neither adds to the
-# count nor resets it (the command was never judged and never ran). The check keys on that
-# one fixed classifier sentence, not on shell text. If the classifier wording changes, the
-# result is judged by the denial rules above, exactly as before this fix: the guard is
-# no worse than it was, and every other fail-open rule below still holds.
+# NO-VERDICT: two results judged nothing: auto mode's "The server-side auto mode
+# classifier gave no verdict", and a PreToolUse refusal whose first line, after the
+# harness's prefix, is a fixed "no answer" text of the harness, run-node.sh or
+# run-hook-with-bash.js (judged_nothing below; a new such text belongs there). Each is
+# neutral: it neither adds to the count nor resets it, so the same call can be sent
+# again. Only those fixed texts are matched; any other wording is judged by the denial
+# rules above.
 #
 # FAIL-OPEN: it runs on every Bash call and may only ever deny the precisely detected
 # third identical command. Missing jq, an empty or unparseable payload, a missing or
@@ -70,6 +70,12 @@ count=$(
       def noverdict:
         (.is_error == true)
         and (txt | sub("^\\s+"; "") | startswith("The server-side auto mode classifier gave no verdict"));
+      def judged_nothing:
+        (.is_error == true)
+        and (txt | sub("^\\s+"; "")
+             | startswith("PreToolUse:Bash hook error: [")
+               and ([ split("]: ")[1:] | join("]: ") | split("\n")[] | select(startswith("run-hook-with-bash: SKIP ") | not) ][0] // ""
+                    | test("^(failed|timed out); blocking because onFailure is \"block\"|^run-node\\.sh: (the guard chain ended without a verdict \\(exit |node was not found|stopped before the guards ran)|^run-hook-with-bash: (the runner failed: |failed to start |DENY [^ ]+ \\((failed to start |its output could not be read: |(the question whether this is a himmel project failed|entry deadline exhausted|budget=[0-9]+ms elapsed=[0-9]+ms|rc=[0-9]+|signal [A-Z0-9]+|exit [0-9]+|no answer within [0-9]+ ms|[0-9]+ ms left in this entry, its window is [0-9]+ ms)\\)))")));
       def denied:
         (.is_error == true)
         and ((txt | sub("^\\s+"; "") | startswith("Exit code")) | not)
@@ -83,6 +89,7 @@ count=$(
              and (.seen[$it.tool_use_id] | not)
              and ($own or ($it | denied))
           then .seen[$it.tool_use_id] = true | (if ($it | noverdict) then .
+                elif ($it | judged_nothing) then .
                 elif ($it | denied)
                    and ($pcwd == "" or $w == null or $w == $pcwd)
                 then .n += 1

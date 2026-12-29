@@ -4,7 +4,7 @@
 #
 # Gated command shapes (any segment of the command, behind env/exec/command/nohup/time/sudo, bash/sh -c):
 #   chief-ctl[.sh] ship|rule|priority|halt|answer   proof required
-#   chief-target.sh register                        proof required
+#   chief-target.sh register|pass-on                proof required; pass-on: the primary chief's T3 thread only
 #   chief-target.sh retire                          denied for every hooked session, whatever its proof, unless
 #                                                   the operator launched the session with CHIEF_CTL_ROLE_OK=1
 #   chief.sh new|next                               proof required; a segment that names chief.sh and
@@ -38,10 +38,19 @@ if [ -z "$input" ]; then
     echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
     exit 2
 fi
-if ! plain=$(LC_ALL=C tr -d "'\"\\\\" <<< "$input"); then
-    echo "guard-chief-ctl-role: DENIED - tr failed, so the command text cannot be normalised (fail closed)" >&2
-    exit 2
-fi
+strip_quoting() {
+    local LC_ALL IFS parts
+    LC_ALL=C
+    # shellcheck disable=SC2141
+    IFS="'\"\\"
+    set -f
+    # shellcheck disable=SC2206
+    parts=($input)
+    IFS=''
+    plain="${parts[*]-}"
+    set +f
+}
+strip_quoting
 case "$plain" in
     *chief-ctl*|*chief-target*|*chief.sh*|*thread-doc*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
     *) case "$input" in *'\u'*|*"\$'"*|*'$\"'*|*'\\\n'*) ;; *) exit 0 ;; esac ;;
@@ -52,7 +61,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 2
 fi
 
-read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
+if false; then : <<'PYEOF'
 import hashlib, json, os, re, shlex, shutil, sqlite3, subprocess, sys
 
 AUTH_VERBS = {"ship", "rule", "priority", "halt", "answer"}
@@ -60,7 +69,11 @@ WRAPPERS = {"env", "exec", "command", "nohup", "time", "sudo", "builtin"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 NAMES = re.compile(r"chief-ctl|chief-target|chief\.sh")
 OVERRIDE = re.compile(r"(^|[\s;&|(`'\"{])(HIMMEL_CP_TOKEN_FILE|CHIEF_CTL_ROLE_OK)\+?=")
+SOURCE_SET = re.compile(r"(?:^|[\s;&|(`'\"{]|-[A-Za-z]*S)(CHIEF_TARGET_THREAD_LIST|CP_STATE_DIR|T3_SEND_BIN|T3_USERDATA|"
+                        r"T3CODE_HOME|T3_ACP_MCP_NODE|T3_ACP_MCP_ENTRYPOINT|HOME)\+?=")
 DYNAMIC = re.compile(r"[$`]")
+EXPANDS = re.compile(r"[$`{*?\[]")
+BRACE_WORD = re.compile(r"^[^/{]*\{[^/]*?(?:,|\.\.)")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 CD_WORD = re.compile(r"(?:^|[\s;&|(`{])(?:cd|pushd|popd)(?:\s|$)")
 CMD_EXPAND = re.compile(r"(?:^|[;&|\n({`])\s*(?:[A-Za-z_][A-Za-z0-9_]*\+?=\S*\s+)*[$`]")
@@ -285,7 +298,7 @@ def strip_marks(text):
     return REDIR_TEXT.sub(" ", marks_stripped(text))
 GATED_AFTER = {
     "chief-ctl": AUTH_VERBS,
-    "chief-target.sh": {"register", "retire"},
+    "chief-target.sh": {"register", "retire", "pass-on"},
     "chief.sh": {"new", "next"},
 }
 
@@ -337,6 +350,7 @@ def classify(cmd, found, depth=0):
         found.append(("unparsed", ""))
         return
     for seg in segments(cmd):
+        found.append(("seen", "", seg))
         bare = drop_redirections(seg)
         for payload in env_split_payloads(bare):
             classify_both("env " + payload, found, depth + 1)
@@ -366,22 +380,24 @@ def classify(cmd, found, depth=0):
             classify_both(" ".join(args), found, depth + 1)
         elif prog.startswith("chief-ctl"):
             verb = next((a for a in args if not a.startswith("-")), "")
-            if DYNAMIC.search(verb):
+            if EXPANDS.search(verb):
                 found.append(("unparsed", ""))
             elif verb in AUTH_VERBS:
                 found.append(("proof", "chief-ctl " + verb, run_info("ctl", toks[0], full_rest)))
         elif prog == "chief-target.sh":
             verb = next((a for a in args if not a.startswith("-")), "")
-            if DYNAMIC.search(verb):
+            if EXPANDS.search(verb) or (verb in GATED_AFTER[prog] and any(EXPANDS.search(a) for a in argv)):
                 found.append(("unparsed", ""))
             elif verb == "register":
                 found.append(("proof", "chief-target.sh register", register_args(argv)))
             elif verb == "retire":
                 found.append(("retire", "chief-target.sh retire", None))
+            elif verb == "pass-on":
+                found.append(("proof", "chief-target.sh pass-on", run_info("pass", toks[0], full_rest)))
         elif prog == "chief.sh":
             verb = next((a for a in args if a in ("new", "next", "wrap", "overflow")), "")
             first = next((a for a in args if not a.startswith("-")), "")
-            if DYNAMIC.search(first) or (not verb and any(DYNAMIC.search(a) for a in args)):
+            if EXPANDS.search(first) or (not verb and any(DYNAMIC.search(a) for a in args)):
                 found.append(("unparsed", ""))
             elif verb in ("new", "next"):
                 info = run_info(verb, toks[0], full_rest)
@@ -390,8 +406,38 @@ def classify(cmd, found, depth=0):
                 found.append(("proof", "chief.sh " + verb, info))
         elif any(NAMES.search(t) for t in seg):
             named = next(i for i, t in enumerate(seg) if NAMES.search(t))
-            if any(a in ("new", "next", "register", "retire") or a in AUTH_VERBS for a in seg[named + 1:]):
+            words = [w for a in seg[named:] for w in (re.split(r"[{},]", a) if "{" in a else [a])]
+            after = drop_redirections(seg[named + 1:])
+            if (any(w in ("new", "next", "register", "retire", "pass-on") or w in AUTH_VERBS for w in words)
+                    or (after and gated_canon(seg[named]) and BRACE_WORD.search(after[0]))):
                 found.append(("unparsed", ""))
+
+
+LIST_MARK = "\0"
+FD_WORD = re.compile(r"^\{\w+(?:\[.*\])?\}$", re.S)
+
+
+def list_word(t):
+    return (t[:1] == "{" and t[-1:] == "}" and ("," in t or ".." in t) and not FD_WORD.match(t)
+            and bool(t.strip("{},")))
+
+
+def list_call(seg):
+    at = next((i for i, t in enumerate(seg) if gated_canon(t)), len(seg))
+    toks = strip_prefix(drop_redirections([LIST_MARK + t if i > at and list_word(t) else t for i, t in enumerate(seg)]))
+    while toks and os.path.basename(toks[0]) in SHELLS | {"eval"}:
+        toks = strip_prefix([t for t in toks[1:] if not t.startswith("-")])
+    canon = gated_canon(toks[0]) if toks else None
+    if not canon:
+        return False
+    for a in toks[1:]:
+        if a.startswith(LIST_MARK):
+            inner = a[2:-1]
+            if EXPANDS.search(inner) or any(w in GATED_AFTER[canon] for w in inner.split(",")):
+                return True
+        elif not a.startswith("-"):
+            return canon == "chief-target.sh" and a in GATED_AFTER[canon] and any(b.startswith(LIST_MARK) for b in toks)
+    return False
 
 
 def sha256_file(path):
@@ -773,6 +819,9 @@ def proof(payload, cp_dir, info):
     except (OSError, ValueError, KeyError, TypeError):
         return "chief-target.json is missing or unreadable, so no chief is registered"
     entries = [e for e in chiefs.values() if isinstance(e, dict)]
+    handing = info["kind"] == "pass"
+    if handing and payload.get("_source_set"):
+        return "the command sets a variable that would choose T3's record or the list the script reads"
     first = info["kind"] in ("register", "new")
     if first and len(entries) != len(chiefs):
         info = dict(info, bad=True)
@@ -780,7 +829,7 @@ def proof(payload, cp_dir, info):
         return "chief-target.json is missing or unreadable, so no chief is registered"
     tok = os.environ.get("HIMMEL_CP_TOKEN_FILE", "")
     reason = "no role token and no matching T3 thread"
-    if tok:
+    if tok and not handing:
         auth = os.path.realpath(os.path.join(cp_dir, "auth"))
         real = os.path.realpath(tok)
         if os.path.islink(tok) or not real.startswith(auth + os.sep) or not os.path.isfile(real):
@@ -810,7 +859,8 @@ def proof(payload, cp_dir, info):
         return reason + "; the T3 thread database is unreadable"
     threads = {r[0] for r in rows}
     target = target_nwo(info, payload)
-    for e in entries:
+    mine = [e for e in entries if e.get("primary") is True] if handing else entries
+    for e in mine:
         n = e.get("nwo")
         if (target and e.get("mode") == "t3" and e.get("state") == "active" and e.get("threadId") in threads
                 and isinstance(n, str) and n.lower() == target):
@@ -819,6 +869,7 @@ def proof(payload, cp_dir, info):
     if first and why is None:
         return None
     return (reason + "; this session is not the thread of a chief registered for the repo this command acts for"
+            + ("; only the primary chief passes its registration on" if handing else "")
             + ("; " + why if first else ""))
 
 
@@ -895,6 +946,7 @@ def main():
     check_thread_doc(cmd, plains, payload)
     payload["_inject"] = any(ENV_INJECT.search(p) for p in texts + tuple(plains))
     payload["_path_set"] = any(PATH_SET.search(p) for p in plains)
+    payload["_source_set"] = any(SOURCE_SET.search(p) for p in texts + tuple(plains))
     rest = strip_readonly(cmd)
     if rest is not None:
         texts = (rest, normalize(rest))
@@ -908,10 +960,13 @@ def main():
             unreadable = True
     for t in texts:
         scan_quote_stripped(t, found)
+    if any(list_call(item[2]) for item in found if item[0] == "seen"):
+        found.append(("unparsed", ""))
     if unreadable and any(NAMES.search(p) for p in plains):
         deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
     if any(item[0] == "unparsed" for item in found):
-        deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed)")
+        deny("a segment naming chief-ctl, chief-target.sh or chief.sh cannot be parsed (fail closed); type every word after the "
+             "script's name out, for example: chief-target.sh pass-on --chief <id> --thread <threadId> --doc <path> --from <id>")
     for item in found:
         if item[0] == "retire" and os.environ.get("CHIEF_CTL_ROLE_OK") != "1":
             deny(item[1] + " is operator-only; run it from the station shell, not from a hooked session")
@@ -927,8 +982,9 @@ def main():
 
 main()
 PYEOF
+fi
 
-printf '%s' "$input" | python3 -I -c "$PY"
+printf '%s' "$input" | python3 -I -c 'import sys; text, _ = open(sys.argv[1], encoding="utf-8").read().split("\nif false; then : <<\x27PYEOF\x27\n", 1)[1].split("\nPYEOF\n", 1); exec(text)' "${BASH_SOURCE[0]}"
 rc=$?
 [ "$rc" -eq 0 ] && exit 0
 [ "$rc" -eq 2 ] && exit 2

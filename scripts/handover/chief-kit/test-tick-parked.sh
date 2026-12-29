@@ -51,6 +51,11 @@ same 'every chief-owed key is also parked' "$(comm -13 <(printf '%s\n' "$out" | 
 nodoc="$(DOC='' bash "$SUT" --pool-dispositions < "$W/pool25.rows" 2>/dev/null)"
 same 'without --doc nothing is parked' "$(printf '%s\n' "$nodoc" | grep -c '^# pool-parked ')" 0
 
+{ printf 'RESUME\tACME-8201\tMedium\tv1\tresume\tfiles=r.sh\n'; printf 'LOCAL\tACME-8202\tMedium\tv1\ttodo\tfiles=t.sh\n'
+  printf '# pool-owed ACME-8203 proof\n# pool-gated ACME-8204 gate\n# pool-done-candidate ACME-8205 merged\n'; } > "$W/pool-lines.rows"
+lines="$(DOC='' bash "$SUT" --pool-dispositions < "$W/pool-lines.rows" 2>/dev/null)"
+same '10882: only the RESUME and To Do rows are dispatchable, never a # pool-* line' "$(printf '%s\n' "$lines" | sed -n 's/^# pool-dispatchable //p' | paste -sd, -)" "$(printf 'ACME-%s,ACME-%s' 8201 8202)"
+
 PDOC2="$W/handover/parked-bad.md"
 printf '%s\n' '# chief' '' '## Live state' \
     'pool-disposition: ACME-8001 question decision 936 chief live proof owed' \
@@ -95,6 +100,7 @@ seed_fresh_pool_snapshot "$PDOC" "$W/pool25.rows"
 t="$(tick "$PDOC")"
 contains 'RED/GREEN: the tick line carries pool-parked=24' "$t" ' pool-parked=24 '
 contains 'the tick line carries chief-owed=16' "$t" ' chief-owed=16 '
+contains '10882: 24 parked and 1 waiting key read dispatchable=1' "$t" ' dispatchable=1 '
 contains 'RED/GREEN: 25 listed rows less 24 parked is 1 free, below the slack of 7: supply=SHORT:1' "$t" ' supply=SHORT:1 '
 contains 'capacity= is unchanged, chief-wait.sh reads UNDERFILLED:<slack> from it' "$t" 'capacity=UNDERFILLED:7'
 v="$(NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 bash "$SUT" --verbose --doc "$PDOC" 2>/dev/null)"
@@ -109,6 +115,7 @@ seed_fresh_pool_snapshot "$free_doc" "$W/pool8.rows"
 t8="$(tick "$free_doc")"
 not_contains 'negative control: free rows at or above the slack print no supply=' "$t8" ' supply='
 not_contains 'negative control: nothing parked prints no pool-parked=' "$t8" ' pool-parked='
+not_contains 'negative control: nothing parked prints no dispatchable=' "$t8" ' dispatchable='
 
 tok="$(STUB_FLEET_LINE='bank-preflight: FLEET native=8 claudex=0 reserved=0 total=8/8' NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 bash "$SUT" --doc "$PDOC" 2>/dev/null)"
 not_contains 'a full fleet prints no supply=' "$tok" ' supply='

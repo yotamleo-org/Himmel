@@ -17,7 +17,7 @@ now() {
 count_24h() {
     local cutoff k n
     cutoff=$(( $(now) - 86400 ))
-    for k in $KINDS; do
+    for k in $KINDS hook-crash hook-timeout; do
         n=0
         if [ -f "$FILE" ]; then
             n=$(awk -v c="$cutoff" -v k="$k" '

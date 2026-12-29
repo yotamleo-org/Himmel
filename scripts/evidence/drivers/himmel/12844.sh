@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the end-session hook writes a note whose Summary is the final turn and whose Files Touched is the session's own edits and commit, and no note for a content-free session on a dirty checkout.
 # not-shown: a real Claude Code transcript or session note, which synthetic ones stand in for; Codex and Antigravity sessions; macOS
-# mutate: scripts/lib/session-note.sh:27
+# mutate: scripts/lib/session-note.sh::local summary="" summary_src="${FINAL_TURN:-}"
 set -uo pipefail
 umask 077
 

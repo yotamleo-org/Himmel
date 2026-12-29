@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: silent-worker-act.sh reads a worker doc's write time on a BSD stat (no -c), so a just-written doc reports "fresh" instead of falling through to nudge or relaunch the worker; with only GNU stat -c it cannot read the time and acts on a live worker.
 # not-shown: a real stock macOS runner (a PATH stat shim that rejects -c and answers -f %m stands in for BSD stat), and the nudge and relaunch branches
-# mutate: scripts/handover/chief-kit/silent-worker-act.sh:60
+# mutate: scripts/handover/chief-kit/silent-worker-act.sh::mtime="$(stat -c %Y "$wdoc" 2>/dev/null || stat -f %m "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the label alone
 set -u
 
 [ -f scripts/handover/chief-kit/silent-worker-act.sh ] || { echo "setup: no silent-worker-act.sh"; exit 2; }

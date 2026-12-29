@@ -40,7 +40,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/t3/thread-list.sh"          "$CLONE/scripts/t3/thread-list.sh" \
     && cp "$src_scripts/lib/redact.sh"              "$CLONE/scripts/lib/redact.sh" \
     && cp "$src_scripts/lib/handover-path.sh"       "$CLONE/scripts/lib/handover-path.sh" \
-    && cp "$src_scripts/lib/context-defaults.sh"    "$CLONE/scripts/lib/context-defaults.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
@@ -68,7 +67,7 @@ echo "$TMP/profiles/\$1.json"
 EOF
 chmod +x "$RESOLVER"
 cp "$RESOLVER" "$CLONE/scripts/lanes/profile-settings.sh"
-jq '.profiles = {"alpha": {}, "beta": {}} | .t3ClaudeAutocompact.profiles = ["alpha"]' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
+jq '.profiles = {"alpha": {}, "beta": {}}' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
 
 EMPTY_PROFILES="$TMP/empty-list.sh"
 cat > "$EMPTY_PROFILES" <<'STUB'
@@ -267,17 +266,17 @@ for u2_name in sync_marketplaces install_missing_himmel_plugins update_installed
         "$([ -n "$u2_line" ] && [ -n "$u2_agy" ] && [ "$u2_line" -lt "$u2_agy" ] && echo yes || echo no)"
 done
 
-echo "codex homes: update refreshes a stale installed home, --check only reads"
-CX_ROOT="$TMP/codex-homes"
+echo "codex role skills: update refreshes stale installed skills once for all roles, --check only reads"
+CX_ROOT="$TMP/codex-roles"
 CX_STUB="$TMP/codex-stub.sh"
 cat > "$CX_STUB" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   --list) echo design; echo creative ;;
   --purposes) echo '{}' ;;
-  --instance) printf '{"homePath":"%s/%s","launchArgs":""}\n' "$CX_ROOT" "$2" ;;
-  --check) [ -e "$CX_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }; echo "NOT OK codex_$3; skill a differs"; exit 1 ;;
-  --apply) [ -n "${CX_STUCK:-}" ] || : > "$CX_ROOT/$3/fresh" ;;
+  --instance) echo '{"launchArgs":""}' ;;
+  --check) [ -e "$CX_ROOT/fresh" ] && { echo "OK codex_$3"; exit 0; }; echo "NOT OK codex_$3; installed; skill a differs"; exit 1 ;;
+  --apply) echo "$*" >> "$CX_ROOT/applied"; [ -n "${CX_STUCK:-}" ] || : > "$CX_ROOT/fresh" ;;
 esac
 STUB
 chmod +x "$CX_STUB"
@@ -287,34 +286,44 @@ cxrun() {
     RC=0
     OUT="$(cd "$CLONE" && CODEX_HOME='' bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
-fresh_count() { local f n=0; for f in "$CX_ROOT"/*/fresh; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
+applied() { cat "$CX_ROOT/applied" 2>/dev/null; }
+cx_stale() { rm -f "$CX_ROOT/fresh" "$CX_ROOT/applied"; }
 rm -rf "$HOME/.t3" "$CX_ROOT"
 seed "$T3S"
-mkdir -p "$CX_ROOT/design" "$CX_ROOT/creative"
+mkdir -p "$CX_ROOT"
 before="$(cksum < "$T3S")"
 cxrun --check
-check_eq  "--check refreshes no home" 0 "$(fresh_count)"
+check_eq  "--check refreshes nothing" "" "$(applied)"
 check_eq  "--check leaves the settings file" "$before" "$(cksum < "$T3S")"
 cxrun --only t3_providers
 check_eq  "exit 0" 0 "$RC"
-check_eq  "both stale homes are refreshed" 2 "$(fresh_count)"
-check_has "and get their instances" "codex_creative,codex_design" "$(ids "$T3S")"
-rm -f "$CX_ROOT"/*/fresh
+check_eq  "the stale role skills are refreshed once" "--apply" "$(applied)"
+check_has "and both roles get their instances" "codex_creative,codex_design" "$(ids "$T3S")"
+cx_stale
 cxrun --only t3_providers
 check_eq  "a refresh with no settings change: exit 0" 0 "$RC"
-check_eq  "the homes are refreshed again" 2 "$(fresh_count)"
+check_eq  "the role skills are refreshed again" "--apply" "$(applied)"
 check_has "status row reads updated" "t3_providers *updated" "$OUT"
-rm -f "$CX_ROOT"/*/fresh
+cx_stale
 export CX_STUCK=1
 cxrun --only t3_providers
 unset CX_STUCK
-check_eq  "a home that stays stale: exit 1" 1 "$RC"
+check_eq  "role skills that stay stale: exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
+STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
+UD="$HOME/.t3/userdata"
+cx_stale
+python3 -I "$STATE_PY" make "$UD" working@codex_creative
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$UD/server-runtime.json"
+cxrun --only t3_providers
+check_eq  "a working Codex role defers the refresh" "" "$(applied)"
+check_has "status row names the shared skills" "t3_providers *waiting .*shared Codex role skills" "$OUT"
+python3 -I "$STATE_PY" make "$UD" idle
+cxrun --only t3_providers
+check_eq  "the next idle update refreshes once" "--apply" "$(applied)"
 cp "$EMPTY_PROFILES" "$CLONE/scripts/codex/codex-profiles.sh"
 
 echo "a working T3 session makes the step wait"
-STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
-UD="$HOME/.t3/userdata"
 rm -rf "$HOME/.t3"
 seed "$T3S"
 python3 -I "$STATE_PY" make "$UD" working@claudeAgent
@@ -340,28 +349,15 @@ run --only t3_providers
 check_has "no session works any more: updated" "t3_providers *updated" "$OUT"
 check_eq  "with a backup" 1 "$(baks "$T3S")"
 
-echo "handovers in the repo's own folder keep the compaction limit"
-win() { jq -r '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
+echo "a size written before is taken out again"
+win() { jq -r '[.providerInstances.claudeAgent_alpha.environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
 rm -rf "$HOME/.t3"; seed "$T3S"
-mkdir -p "$CLONE/handovers"
+jq '.providerInstances["claudeAgent_worker-impl"] = {driver:"claudeAgent",enabled:true,environment:[{name:"CLAUDE_CODE_AUTO_COMPACT_WINDOW",value:"400000"}]}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
+check_eq  "the old size is planted" 400000 "$(jq -r '.providerInstances["claudeAgent_worker-impl"].environment[0].value' "$T3S")"
 run --only t3_providers
-check_eq  "a folder nobody recorded: no limit added" "" "$(win)"
-printf 'HANDOVER_DIR=\n' > "$CLONE/.env"
-run --only t3_providers
-check_eq  "recorded by the empty HANDOVER_DIR= line: added" 400000 "$(win)"
-touch "$CLONE/handovers/.context-defaults-off"
-run --only t3_providers
-check_eq  "and the switch in that folder removes it" "" "$(win)"
-rm -f "$CLONE/.env" "$CLONE/handovers/.context-defaults-off"
-printf '{"handover":{"mode":"inline"}}\n' > "$HIMMELCTL_CACHE_DIR/install-profile.json"
-run --only t3_providers
-check_eq  "recorded by the installer's answer: added" 400000 "$(win)"
-mkdir -p "$HOME/.claude"
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
-touch "$CLONE/handovers/.context-defaults-off"
-run --only t3_providers
-check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
-rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude/settings.json"
+check_eq  "the instance stays" true "$(jq '.providerInstances | has("claudeAgent_worker-impl")' "$T3S")"
+check_eq  "the old size is gone" 0 "$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
+check_eq  "and a new instance gets none" "" "$(win)"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help

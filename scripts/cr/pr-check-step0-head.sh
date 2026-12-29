@@ -2,13 +2,6 @@
 # scripts/cr/pr-check-step0-head.sh - the step 0 head record, sourced, no CLI. Bash 3.2 safe.
 # sourced-lib: sourced by pr-check-context.sh and panel-first-pass.sh only
 # git-env-ok: inherits the caller's GIT_*: pr-check-context.sh has scrubbed it, and panel-first-pass.sh's record lookup must answer about the same repository as its live HEAD and critic-panel's pin
-#
-# pr-check-context.sh (step 0) writes the full head it resolved for a checked-out branch, and
-# panel-first-pass.sh reads it, so no session types a full sha into the panel call. The record is
-# <absolute git common dir>/cr-step0-head/<key>, where <key> is `git hash-object --stdin` of the
-# branch name, and holds exactly three lines: branch=<branch>, head=<full sha>, toplevel=<worktree root>.
-# No other production file builds the path or parses the format.
-#
 #   step0_toplevel           prints `git rev-parse --show-toplevel`; rc 1 outside a work tree
 #   step0_abs_common_dir     prints the cwd's absolute git common dir; rc 1 outside a repository
 #   step0_head_path <b>      prints the record path; rc 1 on an empty branch or outside a repository

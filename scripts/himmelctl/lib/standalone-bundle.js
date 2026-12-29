@@ -29,6 +29,7 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/claude-config-dir.sh',
   'scripts/lib/unwire-hud-config.sh',
   'scripts/lib/unwire-user-claude-md.sh',
+  'scripts/lib/station-facts-block.sh',
   'scripts/machine-setup/uninstall-plugins.sh',
   'docs/setup/settings-template.json',
   'docs/setup/user-scope-claude-md-template.md',
