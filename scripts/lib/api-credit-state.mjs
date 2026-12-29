@@ -573,7 +573,9 @@ export function creditState(command, options = {}, env = process.env) {
     id(options.id);
     if (!a || !own(a.jobs, options.id)) refuse('missing-job');
     const job = a.jobs[options.id];
-    if (job.status === 'settled') refuse('already-settled');
+    const reprice = command === 'settle' && job.status === 'settled' && job.released === true && !own(job, 'repriced')
+      && money(job.actual_usd) === 0n && !options.id.startsWith('proof:');
+    if (job.status === 'settled' && !reprice) refuse('already-settled');
     if (command === 'unknown') {
       job.status = 'unknown'; save(statePath, state, lock, sentinels);
       return { verdict: 'PROCEED', account, job_id: options.id, reserved_usd: usd(totals(a).reserved) };
@@ -589,6 +591,12 @@ export function creditState(command, options = {}, env = process.env) {
     }
     if (options.completion !== 'verified') refuse('terminal-completion-required');
     const actual = money(options.usd);
+    if (reprice) {
+      const maximum = money(job.maximum_usd);
+      job.actual_usd = usd(actual > maximum ? maximum : actual); job.repriced = true;
+      save(statePath, state, lock, sentinels);
+      return { verdict: a.discrepancy ? 'BANK-UNKNOWN' : 'PROCEED', account, job_id: options.id, reason: 'settled' };
+    }
     job.status = 'settled'; job.actual_usd = usd(actual);
     if (actual > money(job.maximum_usd)) a.discrepancy = true;
     save(statePath, state, lock, sentinels);
@@ -919,6 +927,7 @@ function main() {
     return;
   }
   const options = {};
+  if (command === 'settle' || command === 'unknown') for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => {});
   const valued = ['--id', '--usd', '--completion', '--kind', '--intent', '--operation', '--cycle', '--keep-usd', '--version', '--rows', '--last',
     '--carry-usd', '--proof', '--allowance-usd', '--allowance-proofs', '--allowance-anchor', '--allowance-chain', '--chain'];
   for (let i = 0; i < args.length;) {

@@ -115,7 +115,7 @@ fl_row() {
 fl_artifact() {
     local base diff
     base=$(git -C "$REPO" rev-parse refs/remotes/origin/main) || exit 1
-    diff=$(git -C "$REPO" diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin) || exit 1
+    diff=$(git -C "$REPO" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$SHA" | git -C "$REPO" hash-object --stdin) || exit 1
     mkdir -p "$REPO/.git/cr-floor"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$SHA" "$base" "$diff" > "$tmp/fl-art.json"
     printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$tmp/fl-reg.json"

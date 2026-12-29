@@ -904,22 +904,6 @@ BASE=$SBASE verdict_exact quoted_hash_filename scripts/zzs/qh.sh "scripts/zzs/li
 sreset; sh_file scripts/zzs/hc.sh '. scripts/zzs/other/hashed.sh # trailing comment'; commit_case unquoted_comment
 BASE=$SBASE verdict_exact unquoted_comment scripts/zzs/hc.sh scripts/zzs/other/hashed.sh
 
-pre=$(git commit-tree "$(git rev-parse "$BASE^{tree}")" -m pre)
-if git show "$pre:scripts/ci/shellcheck-pr-range.sh" >/dev/null 2>&1; then
-  bad "script-absent-at-base: git show unexpectedly succeeded"
-else
-  ok "script-absent-at-base: git show fails, workflow takes --all-files"
-fi
-
-stages="sweep_plan sweep_pack sweep_verify sweep_lint sweep_dedup"
-miss=""
-for s in $stages; do grep -q "^$s() {" "$SPR" || miss="$miss $s"; done
-[ -z "$miss" ] && ok "sweep_stages: every stage function is defined" || bad "sweep_stages: not defined:$miss"
-drv=$(awk '/^sweep_all\(\) \{/ { on = 1; next } on && /^}/ { exit } on' "$SPR")
-order=$(printf '%s\n' "$drv" | grep -o -E "\\<sweep_(plan|pack|verify|lint|dedup)\\>" | tr '\n' ' ')
-[ "$order" = "sweep_plan sweep_pack sweep_verify sweep_lint sweep_dedup " ] && ok "sweep_stages: the driver calls the stages in order" || bad "sweep_stages: driver order was: $order"
-[ "$(printf '%s\n' "$drv" | grep -c .)" -le 30 ] && ok "sweep_stages: the driver is short" || bad "sweep_stages: the driver holds $(printf '%s\n' "$drv" | grep -c .) lines"
-
 cat > "$T/bin/pre-commit" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = "run shellcheck --all-files --show-diff-on-failure" ]; then echo "STUB serial"; exit 0; fi

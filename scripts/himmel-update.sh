@@ -861,6 +861,10 @@ _pipeline_rearm_args() {
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
+    if [ "${sy% *}" = 03:00 ] && [ "$(cadence_runner_stamp "$dir")" -lt 34 ]; then
+        echo "Re-arming moves synthesis from 03:00 to 03:05. If 03:00 was deliberate, re-arm afterward with --synth-time 03:00." >&2
+        sy="03:05 *"
+    fi
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
         --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --x-media-limit "$xm" --vault "$vault"
@@ -895,6 +899,19 @@ _cadence_rearm_args() {
     esac
 }
 
+_cadence_paused() {
+    local bin tag
+    case "$1" in
+        pipeline-cadence) bin="${PIPELINE_CRONTAB:-crontab}"; tag=HIMMEL-Pipeline- ;;
+        qmd-cadence) bin="${QMD_CADENCE_CRONTAB:-crontab}"; tag=HIMMEL-Qmd- ;;
+        upstream-watch-cadence) bin="${UPSTREAMWATCH_CRONTAB:-crontab}"; tag=HIMMEL-UpstreamWatch ;;
+        graph-choices-cadence) bin="${GRAPH_CHOICES_CRONTAB:-crontab}"; tag=HIMMEL-GraphChoices ;;
+        steering-cull-cadence) bin="${STEERING_CULL_CRONTAB:-crontab}"; tag=HIMMEL-SteeringCull ;;
+        *) return 1 ;;
+    esac
+    "$bin" -l 2>/dev/null | grep -F -- "# $tag" | grep '^[[:space:]]*#' >/dev/null
+}
+
 report_cadence_stale() {
     local mode="${1:-check}" label bat_dir script flags rearm ver uh arm_root out arm_rc steer a
     local -a args
@@ -927,6 +944,7 @@ report_cadence_stale() {
         echo "==> $label runners are STALE (format v$ver < v$CADENCE_RUNNER_FORMAT_VERSION)"
         echo "    Armed before a runner-format change — re-arm to pick up the new format:"
         echo "        $rearm"
+        ! _cadence_paused "$label" || echo "    This job is paused on purpose in the crontab. The command above would switch it on."
     done <<EOF
 pipeline-cadence|${PIPELINE_BAT_DIR:-$uh/.claude/pipeline-cadence}|scripts/luna/pipeline-cadence.sh|--force
 graphmap-cadence|${GRAPHMAP_BAT_DIR:-$uh/.claude/graphmap-cadence}|scripts/luna/graphmap-cadence.sh|--rewrite-armed
@@ -1784,9 +1802,13 @@ update_marketplace() {
         STATUS_marketplace="skipped"; DETAIL_marketplace="check mode — re-sync deferred to apply"
         return 0
     fi
-    local update_rc=0 rs_pre
+    local update_rc=0 rs_pre current=0
     rs_pre=$(_rs_source_stamp marketplace 2>/dev/null) || rs_pre=""
-    "$claude_bin" plugin marketplace update himmel || update_rc=$?
+    if [ -n "$rs_pre" ] && [ -z "$(_rs_dirty marketplace)" ] && ! _rs_stale_marketplace; then
+        current=1
+    else
+        "$claude_bin" plugin marketplace update himmel || update_rc=$?
+    fi
 
     local cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache"
     local swept=0
@@ -1803,6 +1825,10 @@ update_marketplace() {
         bash "$bump" >/dev/null 2>&1 || sweep_detail="$sweep_detail; codex SessionEnd bump skipped a file, run scripts/codex/bump-codex-sessionend-timeout.sh"
     fi
 
+    if [ "$current" -eq 1 ]; then
+        STATUS_marketplace="current"; DETAIL_marketplace="nothing moved since the last re-sync$sweep_detail"
+        return 0
+    fi
     if [ "$update_rc" -eq 0 ]; then
         _rs_stamp_built marketplace "$rs_pre"
         STATUS_marketplace="updated"; DETAIL_marketplace="re-synced from local dir$sweep_detail"
@@ -1838,6 +1864,10 @@ update_jira_cli() {
     fi
     local rs_pre
     rs_pre=$(_rs_source_stamp jira_cli 2>/dev/null) || rs_pre=""
+    if [ -n "$rs_pre" ] && [ -d "$jira_dir/node_modules" ] && [ -z "$(_rs_dirty jira_cli)" ] && ! _rs_stale_jira_cli; then
+        STATUS_jira_cli="current"; DETAIL_jira_cli="built from this source"
+        return 0
+    fi
     if [ "$pm" = "npm" ]; then
         if ( cd "$jira_dir" && npm install --silent && npm run build --silent ); then
             _rs_stamp_built jira_cli "$rs_pre"
