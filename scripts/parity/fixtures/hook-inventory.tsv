@@ -16,14 +16,14 @@ block-backend-tier	PreToolUse	mcp__plugin_atlassian_atlassian__.*|mcp__claude_ai
 block-bank-lift-writes	PreToolUse	Bash	closed
 block-bank-lift-writes	PreToolUse	Edit|Write|MultiEdit|NotebookEdit	closed
 block-bare-qmd-query	PreToolUse	Bash	closed
-block-busy-loop	PreToolUse	Bash	open
+block-busy-loop	PreToolUse	Bash	closed
 block-chokepoint-env-prefix	PreToolUse	Bash	closed
 block-chokepoint-env-prefix	PreToolUse	PowerShell	closed
 block-destructive-commands	PreToolUse	Bash	closed
-block-destructive-commands	PreToolUse	Bash|PowerShell	open
+block-destructive-commands	PreToolUse	Bash|PowerShell	closed
 block-destructive-commands	PreToolUse	PowerShell	closed
 block-docker-privesc	PreToolUse	Bash	open
-block-docker-privesc	PreToolUse	Bash|PowerShell	open
+block-docker-privesc	PreToolUse	Bash|PowerShell	closed
 block-docker-privesc	PreToolUse	PowerShell	open
 block-edit-live-settings	PreToolUse	Bash	closed
 block-edit-live-settings	PreToolUse	Edit|Write|MultiEdit|NotebookEdit	closed
@@ -37,7 +37,7 @@ block-graphify-egress	PreToolUse	PowerShell	open
 block-himmel-config-writes	PreToolUse	Bash	closed
 block-himmel-config-writes	PreToolUse	Edit|Write|MultiEdit|NotebookEdit	closed
 block-infra-destroy	PreToolUse	Bash	open
-block-infra-destroy	PreToolUse	Bash|PowerShell	open
+block-infra-destroy	PreToolUse	Bash|PowerShell	closed
 block-infra-destroy	PreToolUse	PowerShell	open
 block-jira-compound-write	PreToolUse	Bash	closed
 block-lesson-enforcement-writes	PreToolUse	Bash	closed-when:HIMMEL_LESSON_LOOP=1
@@ -57,7 +57,7 @@ block-subagent-park	PreToolUse	Bash|Monitor	open
 block-subagent-release-operator	PreToolUse	Bash	closed
 block-t3code-unwatch-open-pr	PreToolUse	mcp__t3-code__unwatch_pull_request|mcp__t3-code__tool_call	open
 block-tail-pipe-on-gates	PreToolUse	Bash	closed
-block-token-shaped-web-query	PreToolUse	WebSearch|WebFetch	open
+block-token-shaped-web-query	PreToolUse	WebSearch|WebFetch	closed
 block-unbounded-tmp-walk	PreToolUse	Bash	closed
 block-unexpanded-file-path	PreToolUse	Edit|Write|MultiEdit|NotebookEdit	closed
 block-unexpanded-file-path	PreToolUse	Read|Grep	closed

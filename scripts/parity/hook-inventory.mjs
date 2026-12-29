@@ -76,11 +76,12 @@ function ownWords(command, name) {
   return each === undefined ? command : each.split(/(?<=\.sh") /).find((words) => words.includes(`/${name}.sh"`)) ?? command;
 }
 
-function claudeMode(event, command, name) {
+function claudeMode(event, command, name, hook) {
   if (!REFUSING_EVENTS.has(event) || SWALLOWED.test(command)) return 'open';
   const condition = ownWords(command, name).match(/--fail-closed-when "([^"]+)"/);
   if (condition) return `closed-when:${condition[1]}`;
   if (command.includes(' --each ')) return 'open';
+  if (hook.onFailure === 'block') return 'closed';
   return command.includes(' --chain ') && !command.includes(' --lifecycle ') ? 'closed' : 'open';
 }
 
@@ -96,7 +97,7 @@ export function claudeHooks(root) {
   for (const source of sources) {
     for (const { event, matcher, command, hook } of hookEntries(readJson(join(root, source)).hooks)) {
       for (const name of (hook.type ?? 'command') === 'command' ? claudeNames(command) : [textHookName(hook)]) {
-        const row = { name, event, matcher, fail: claudeMode(event, command, name) };
+        const row = { name, event, matcher, fail: claudeMode(event, command, name, hook) };
         const known = rows.get(keyOf(row));
         if (!known || strictness(row.fail) > strictness(known.fail)) rows.set(keyOf(row), row);
         seen.add(`${source}\t${event}\t${name}`);

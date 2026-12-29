@@ -195,6 +195,10 @@ fresh; swap .claude/settings.json '"PreToolUse": [' '"PreToolUse": [{"matcher": 
 printf 'demo-%s\tPreToolUse\tWrite\t%s\n' g open h open i closed-when:X=1 >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
 run
 if [ "$rc" -eq 0 ]; then ok "a member of an --each chain fails open unless it says otherwise"; else bad "a member of an --each chain fails open unless it says otherwise"; fi
+fresh; swap .claude/settings.json '"PreToolUse": [' '"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "bash /hooks/demo-j.sh", "onFailure": "block"}]}, '
+printf 'demo-j\tPreToolUse\tWrite\tclosed\n' >> "$copy/scripts/parity/fixtures/hook-inventory.tsv"
+run
+if [ "$rc" -eq 0 ]; then ok "an entry that blocks on failure fails closed"; else bad "an entry that blocks on failure fails closed"; fi
 fresh; swap marketplace/plugins/demo/hooks/hooks.json '--optional' '--chain'
 public_red "a stop chain fails closed" "wrong fail mode: demo-c (Stop, *) is closed, the list says open"
 fresh; swap marketplace/plugins/demo/hooks/hooks.json '"Stop": [{"hooks": [' '"Stop": [{"hooks": [{"type": "prompt", "prompt": "demo"}, '
