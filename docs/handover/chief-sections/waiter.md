@@ -745,8 +745,8 @@ recorded included. An ask on settings or `.github/`
     act below happens once per write time, so the wake is
     not the only thing that happens: past `CHIEF_WAIT_WORKER_SILENT_MIN` minutes of silence it sends the
     worker's one live window a bus nudge (one per doc write); past twice that bound, and a
-    5-minute grace after the nudge (`SILENT_ACT_NUDGE_GRACE_SECS`, default 300), it relaunches the
-    worker from its `-RESUME` doc with `headed-arm-worker.sh` and confirms it with `launch-confirm.sh`, once; a
+    5-minute grace after the nudge (`SILENT_ACT_NUDGE_GRACE_SECS`, default 300), it opens an owed row for a
+    worker with no live window, once: nothing restarts it, so you start a new T3 thread for its doc; a
     step that fails opens an owed row (`owe.sh`, kind `step`). It appends a `SILENT-ACT` bullet to
     your doc and, when it has something new to say, prints a `SILENT-ACT <worker> <words>` line right after the WAKE line. Read the
     words, then do only what is left:
@@ -783,10 +783,8 @@ recorded included. An ask on settings or `.github/`
     <worker doc>`, `ListAgents`, its newest Results bullet). Then do ONE of: **relaunch** it:
     write a RESUME doc from the worker's doc (`worker-resume-brief.sh <worker doc>` supplies
     the git facts; name it per `worker-brief-template.md`, and keep the `description:` line
-    double-quoted, on one line), end its stale session (one pid per call), release its lock with the worker's token, launch `chief-kit/headed-arm-worker.sh --fleet <your manifest>`
-    on the RESUME doc (same branch, worktree and PR; the launcher adds the manifest row), then confirm it with
-    `chief-kit/launch-confirm.sh --since <epoch taken just before the launch> <session> <log>` (Bash tool timeout
-    at least 250000 ms: its window is 240 s); or
+    double-quoted, on one line), end its stale session (one pid per call), release its lock with the worker's token, and start a T3 thread on the RESUME doc
+    (same branch, worktree and PR); or
     **take over** its one blocked step yourself (a merge after your GO runs as a non-native-lane PR's
     does, `merges.md`). Then send the operator one message saying which you did, for which worker.
 

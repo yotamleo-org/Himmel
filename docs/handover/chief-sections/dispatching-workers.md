@@ -288,7 +288,7 @@ line and no per-ticket reason.
   starting the worker as a T3 thread skips this gate, so do it only after confirming
   by hand that the doc has run and an open PR names the key, never for a fresh
   brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
-  the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key
+  a T3 thread on the worker's own ran doc instead. A `BYPASS` key
   is printed as `bypass=<class>` and logged to `core-gate.jsonl` beside the
   brief. Run a minerva worker for each `CORE` key without `SPEC ok`.
 - **The minerva design worker launches on a key with no spec.** The
@@ -564,16 +564,11 @@ both the same way: `ListAgents`, then `SendMessage` the worker its lock command
 token; if it is gone, relaunch it.
 `tick.sh --workers-from <manifest>` reads the same absolute docs
 from a fleet manifest that `chief-kit/fleet-manifest.sh add|remove` keeps
-(an add by hand needs `--lane <lane>`, the lane the worker runs on; `headed-arm-worker.sh --fleet` passes its own),
+(an add needs `--lane <lane>`, the lane the worker runs on),
 re-read every sample, so a dispatch or wrap needs no waiter re-start.
-Pass `--fleet <manifest>` before the positional arguments to
-`chief-kit/headed-arm-worker.sh` and `chief-kit/close-wrapped-worker.sh` to keep
-that manifest updated automatically: launch adds its doc only after a successful
-handoff; close removes its doc only on a successful close (including benign
-prune skips). Failed/refused launches and closes leave the manifest unchanged.
-Without the flag, both verbs keep their existing behavior. Dry-run launches
-never update the manifest. An update failure returns nonzero and reports that
-the launch/close already happened; it does not undo it. Nonces remain chief-only
+Pass `--fleet <manifest>` to `chief-kit/close-wrapped-worker.sh` and it removes the doc
+only on a successful close (including benign prune skips). A failed or refused close leaves the manifest
+unchanged. An update failure returns nonzero and reports that the close already happened; it does not undo it. Nonces remain chief-only
 inputs to `live-state.sh --nonce`, never sourced from the manifest.
 
 A worker's `WRAPPED` (or your own `MERGED`) line is one call, not a turn sequence:
