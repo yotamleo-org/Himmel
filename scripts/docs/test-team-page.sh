@@ -118,5 +118,7 @@ else
     bad "no js: plain <details> cards, no script" "docs/team.md missing"
 fi
 
+bad "trial: this row fails on purpose"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
