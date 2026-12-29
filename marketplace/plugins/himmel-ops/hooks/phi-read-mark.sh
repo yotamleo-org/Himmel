@@ -49,6 +49,14 @@ cwd=$(str '.cwd // ""')
 case "$cwd" in /*) ;; *) cwd=$PWD ;; esac
 paths=()
 add() { case "$1" in "") ;; /*) paths+=("$1") ;; *) paths+=("$cwd/$1") ;; esac; }
+removes=
+matches() {
+    local w="$1"
+    while compgen -G "$w"; [ -n "$removes" ]; do
+        case "$w" in */*) w=${w%/*} ;; *) break ;; esac
+        case "$w" in *[*?[]*) ;; *) break ;; esac
+    done
+}
 relative() {
     local root="$cwd" rest="$1" p f
     case "$1" in \~/*) root=${HOME:-} rest=${1#??} ;; esac
@@ -59,7 +67,7 @@ relative() {
     fi
     case "$rest" in
         *[*?[]*)
-            while IFS= read -r f; do add "$f"; done < <(cd -P "$root" 2>/dev/null && compgen -G "$rest" | while IFS= read -r f; do
+            while IFS= read -r f; do add "$f"; done < <(cd -P "$root" 2>/dev/null && matches "$rest" | while IFS= read -r f; do
                 f="$root/$f"
                 if [ -L "$f" ] || [ -d "$f" ]; then printf '%s\n' "$f"; else printf '%s\n' "${f%/*}"; fi
             done | awk '!seen[$0]++ { print; if (++n > 256) exit }')
@@ -103,10 +111,11 @@ case "$tool" in
         while IFS= read -r w; do
             case "$w" in /*) add "$w" ;; esac
         done <<<"$words"
+        if grep -qxE -e '(.*/)?(rm|mv|unlink|shred)|-delete' <<<"$words"; then removes=1; fi
         while IFS= read -r w; do
             case "$w" in /* | "") ;; *) relative "$w" ;; esac
         done <<<"$words"
-        if grep -qxE -e '(.*/)?(rm|mv|unlink|shred)|-delete' <<<"$words"; then add "$cwd"; fi
+        if [ -n "$removes" ]; then add "$cwd"; fi
         ;;
 esac
 [ "${#paths[@]}" -gt 0 ] || exit 0
