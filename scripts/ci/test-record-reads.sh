@@ -46,6 +46,9 @@ name=started
 bash "scripts/lib/$name.sh"
 [ ! -f scripts/looked-for.sh ]
 [ ! -x scripts/lib/modecheck.sh ]
+sleep 30 &
+kill -KILL "$!"
+wait "$!" || true
 copy="$(mktemp -d "$PLANT_TMP/copy.XXXXXX")" || exit 1
 cp -r scripts/copied "$copy/"
 ( cd "$copy" && bash copied/in-copy.sh )
