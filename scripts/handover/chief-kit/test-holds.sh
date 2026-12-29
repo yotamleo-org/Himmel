@@ -1626,16 +1626,20 @@ cat > "$W/gcbox.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
 if sys.argv[4:] == ["row-clock"]:
+    import os
     from unittest.mock import Mock
     clock = Mock(wraps=h.time)
     clock.time.return_value = h.time.time()
     h.time = clock
-    judge_row = h.gc_judge_row
-    def timed_row(*args):
-        result = judge_row(*args)
-        clock.time.return_value += 0.125
-        return result
-    h.gc_judge_row = timed_row
+    run_bounded = h.run_bounded
+    def timed_read(cmd, timeout, **kw):
+        if cmd[:3] != [os.environ["HOLDS_GH"], "pr", "view"]:
+            return run_bounded(cmd, timeout, **kw)
+        with open(os.environ["GC_GH_LOG"], "a") as log:
+            print(cmd[3], file=log)
+        clock.time.return_value += 1 / 16
+        return 0, "OPEN" if cmd[3].startswith("7") else "MERGED"
+    h.run_bounded = timed_read
 h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
 PY
 # shellcheck disable=SC2329  # run through `run gcbox`
@@ -1799,8 +1803,8 @@ for p in 1 2 3 4 5 6 7 8; do
     [ "$p" != 1 ] || same "9885 cycle: an orphan grant goes on the first pass although the cycle is not over" "$(gone_or_row "$ORPH")" none
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
-same "9885 cycle: a register bigger than one box completes its cycle across boxed passes" "$([ -n "$done_at" ] && [ "$done_at" -gt 1 ] && echo spans || echo "no:$done_at")" spans
-same "9885 cycle: ... and the only rows asked twice are the one the box cut at the end of a pass (at most one per pass), none a finished row" "$([ "$(sort "$GCLOG" | uniq -d | grep -c . || true)" -le "$((done_at - 1))" ] && echo ok || echo many)/$(sort -u "$GCLOG" | grep -c .)" "ok/60"
+same "9885 cycle: sixty rows at sixteen per box complete on the fourth pass" "$done_at" 4
+same "9885 cycle: each finished row is queried exactly once in order across passes" "$(cat "$GCLOG")" "$(seq 7201 7260)"
 
 RD="$W/repo-cyc2"; mkdir -p "$RD"; git -C "$RD" init -q -b main
 for i in $(seq 1 40); do put_row "scripts/d$(printf '%03d' "$i").sh" "PROJ-95$(printf '%02d' "$i")" lab "" pr "$((7300 + i))" "$RD"; done
