@@ -22,7 +22,20 @@ if [ "$(uname -s)" != Linux ]; then
     printf '#!/bin/sh\necho Linux\n' >"$shim/uname"
 fi
 if ! command -v bwrap >/dev/null 2>&1 || [ "$(uname -s)" != Linux ]; then
-    printf '#!/bin/sh\nexit 0\n' >"$shim/bwrap"
+    cat >"$shim/bwrap" <<'STUB'
+#!/bin/sh
+output=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --bind) if [ "$3" = /out ]; then output=$2; fi ;;
+        */t3-registration.mjs)
+            shift
+            [ "$#" -eq 5 ] && [ "$5" = /out ] && [ -d "$output" ] || exit 2
+            exec node "$(dirname "$0")/../anchor/scripts/verify/t3-registration.mjs" "$1" "$2" "$3" "$4" "$output" ;;
+    esac
+    shift
+done
+STUB
 fi
 if ! command -v flock >/dev/null 2>&1; then
     printf '#!/usr/bin/env python3\nimport fcntl, sys\na = sys.argv[1:]\nwhile a and a[0].startswith("-"):\n    a = a[2:] if a[0] == "-w" else a[1:]\nfcntl.flock(int(a[0]), fcntl.LOCK_EX)\n' >"$shim/flock"
