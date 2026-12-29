@@ -214,11 +214,30 @@ while IFS= read -r -d '' kind && IFS= read -r -d '' input; do
 done < "$mask_list"
 root_specials="$scratch_root/root-specials"
 find_tolerant "$root_specials" "special-file scan of $ROOT" "$ROOT" ! -type f ! -type d ! -type l -print0 || exit 125
+special_id() {
+    stat -c %d:%i:%.9Z -- "$1" 2>/dev/null # gnu-ok: Linux only
+}
+peer_paths=()
+peer_ids=()
 while IFS= read -r -d '' special; do
     if [ -e "$special" ] || [ -L "$special" ]; then
         runtime_masks+=(--ro-bind /dev/null "$special")
+        peer_paths+=("$special")
+        peer_ids+=("$(special_id "$special")")
     fi
 done < "$root_specials"
+supply_peers() {
+    local i path
+    while kill -0 "$$" 2>/dev/null; do
+        for i in "${!peer_paths[@]}"; do
+            path=${peer_paths[$i]}
+            if [ -p "$path" ] && [ "$(special_id "$path")" != "${peer_ids[$i]}" ]; then
+                dd if="$path" iflag=nonblock,nofollow count=0 status=none 2>/dev/null # gnu-ok: Linux only
+            fi
+        done
+        sleep 0.1
+    done
+}
 for input in "${inputs[@]}"; do
     if [ "$input" != "$ROOT" ]; then
         first_special "$input" || exit 125
@@ -230,6 +249,11 @@ for input in "${inputs[@]}"; do
     binds+=(--ro-bind "$input" "$input")
 done
 
+peer_pid=''
+if [ "${#peer_paths[@]}" -gt 0 ]; then
+    supply_peers </dev/null >/dev/null 2>&1 &
+    peer_pid=$!
+fi
 closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     bwrap "${runtime[@]}" --unshare-all --unshare-user --unshare-net \
     --die-with-parent --new-session --cap-drop ALL --disable-userns \
@@ -242,6 +266,10 @@ closed_fds_exec prlimit --as=1073741824 --cpu=60 -- \
     --setenv SANDBOX_CANARY "$canary" --chdir "$PWD" \
     -- /usr/bin/prlimit --as=1073741824 --cpu=60 --nproc=128 -- "$@"
 rc=$?
+if [ -n "$peer_pid" ]; then
+    kill "$peer_pid" 2>/dev/null
+    wait "$peer_pid" 2>/dev/null
+fi
 if [ -e "$canary" ] || [ -L "$canary" ]; then
     printf 'sandbox-run: CANARY CHANGED; replay escaped containment\n' >&2
     exit 125
