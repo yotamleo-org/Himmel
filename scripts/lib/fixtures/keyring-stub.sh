@@ -5,7 +5,7 @@
 
 KBIN="$TMP/kbin"
 mkdir -p "$KBIN"
-unset KSTUB_LOCKED KSTUB_LOOKUP_FAIL KSTUB_LOOKUP_RC KSTUB_SEARCH_FAIL KSTUB_DROP_STORE KSTUB_STORE_SLEEP
+unset KSTUB_LOCKED KSTUB_LOOKUP_FAIL KSTUB_LOOKUP_RC KSTUB_SEARCH_FAIL KSTUB_DROP_STORE KSTUB_STORE_SLEEP KSTUB_FAIL_STORE_N KSTUB_CLEAR_FAIL_N KSTUB_CLEAR_SLEEP
 export KSTUB_STORE="$TMP/keyring.tsv" KSTUB_LOG="$TMP/keyring.log" KSTUB_LOCKED=false
 cat >"$KBIN/secret-tool" <<'STUB'
 #!/usr/bin/env bash
@@ -16,10 +16,19 @@ if [ "$verb" = store ]; then shift 2; fi
 q=""
 while [ "$#" -ge 2 ]; do q="$q $1=$2"; shift 2; done
 case "$verb" in
+    clear)
+        [ -z "${KSTUB_CLEAR_SLEEP:-}" ] || exec sleep "$KSTUB_CLEAR_SLEEP"
+        [ "$(grep -c '^secret-tool clear' "$KSTUB_LOG")" != "${KSTUB_CLEAR_FAIL_N:-}" ] || { echo 'secret-tool: stub failure' >&2; exit 1; }
+        KSTUB_ATTRS="${q# }" awk -F'\t' '$1 != ENVIRON["KSTUB_ATTRS"]' "$KSTUB_STORE" >"$KSTUB_STORE.new" || exit 2
+        rc=1
+        cmp -s "$KSTUB_STORE" "$KSTUB_STORE.new" || rc=0
+        mv "$KSTUB_STORE.new" "$KSTUB_STORE"
+        exit "$rc" ;;
     store)
         IFS= read -r val || true
         [ -z "${KSTUB_STORE_SLEEP:-}" ] || sleep "$KSTUB_STORE_SLEEP"
         [ -n "${KSTUB_DROP_STORE:-}" ] && exit 0
+        [ "$(grep -c '^secret-tool store' "$KSTUB_LOG")" != "${KSTUB_FAIL_STORE_N:-}" ] || exit 1
         # As libsecret: a store replaces the item with the same attributes.
         if [ -f "$KSTUB_STORE" ]; then
             KSTUB_ATTRS="${q# }" awk -F'\t' '$1 != ENVIRON["KSTUB_ATTRS"]' "$KSTUB_STORE" >"$KSTUB_STORE.new" && mv "$KSTUB_STORE.new" "$KSTUB_STORE" || exit 1

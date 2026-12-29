@@ -357,6 +357,8 @@ row("QP7 degraded floor-only: no member accepted, the floor recorded, every cand
   const sf = Object.assign({}, ctx, { single_family: "claude" });
   assert.equal(P.pairState(rowsOf(l), sf, LINE).why, "single-family-degrade");
   assert.equal(P.pairState(rowsOf(l), sf, LINE).state, "incomplete");
+  fs.appendFileSync(l, JSON.stringify({ kind: "judge-go", status: "ok", branch: BR, head: HEAD, source: `judge:q1/delta-noop-${HEAD}` }) + "\n");
+  assert.equal(P.pairState(rowsOf(l), sf, LINE).why, "single-family-degrade", "13392 a carry record stands in for no judge");
   fs.appendFileSync(l, JSON.stringify({ kind: "judge-go", status: "ok", branch: BR, head: HEAD, source: "j" }) + "\n");
   assert.equal(P.pairState(rowsOf(l), sf, LINE).state, "degraded");
   const other = newLedger();

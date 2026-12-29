@@ -602,6 +602,26 @@ else
     bad "H17-b-the-deny-names-the-recovery"
 fi
 
+echo "=== D: a spec in specs/design/ (12545) is scoped like one in designs/"
+CK3="$project-9714"
+mkdir -p "$SPECS/design" "$SPECS/redesign"
+CA3="$SPECS/design/$CK3-d.md"
+CS3="$SPECS/ledgers/spec-rounds/$CK3/closure-scope.json"
+printf -- '---\ntickets: %s\n---\n# D\n' "$CK3" > "$CA3"
+for n in 1 2 3 4; do seal_on "$CA3.critic-spec-r$n.md" "SPEC CLEAN" "" "$CA3"; done
+seal_on "$CA3.critic-spec-r5.md" "SPEC FINDINGS 1" "- **M1** (major) still open" "$CA3"
+route closure-pack "$CK3" spec --specs "$SPECS" --writer
+denied_for() { fence_denies "$1" "$3"; if grep -qF "$2" "$T/err-$1"; then ok "$1-reason"; else bad "$1-reason: want '$2', got: $(head -c 300 "$T/err-$1")"; fi; }
+
+chain_allows D1-writer-listed-spec-in-design "$(wpayload closure-writer da Edit "$CA3")"
+chain_allows D1-b-critic-listed-verdict-in-design "$(wpayload closure-critic dc Write "$CA3.critic-spec-r6.md")"
+denied_for D2-writer-unlisted-spec-in-design 'is not listed under' "$(wpayload closure-writer da Edit "$SPECS/design/$CK3-other.md")"
+cp "$CS3" "$T/scope3.keep" || { echo "FATAL: cannot keep the scope record"; exit 1; }
+jq --arg p "$SPECS/redesign/$CK3-d.md" '.editable += [$p]' "$T/scope3.keep" > "$CS3" || { echo "FATAL: cannot list the redesign path"; exit 1; }
+denied_for D3-writer-folder-that-only-ends-in-design 'is not in a specs' "$(wpayload closure-writer da Edit "$SPECS/redesign/$CK3-d.md")"
+rm -f "$CS3"
+denied_for D4-writer-design-spec-without-a-record 'has no live scope record' "$(wpayload closure-writer da Edit "$CA3")"
+
 echo "=== J: the judge agent (13150) gets the judge-ro fence: one evidence file in a judge dir, never a repo file"
 JDJ=$(judge_dir 9201) || { echo "FATAL: judge-dir.sh made no dir for J"; exit 1; }
 chain_allows J1-judge-evidence-in-judge-dir "$(wpayload judge aJ1 Write "$JDJ/evidence.md")"

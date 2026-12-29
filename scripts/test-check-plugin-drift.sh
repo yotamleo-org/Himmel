@@ -12,6 +12,7 @@ SCRIPT="$ROOT/scripts/check-plugin-drift.sh"
 MJSON="$ROOT/marketplace/.claude-plugin/marketplace.json"
 fails=0
 PIN_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-pinempty.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }; export DRIFT_PIN_ROOT="$PIN_EMPTY"
+QUOTA_TMP="$(mktemp -d -t pdrift-quota.XXXXXX)" || exit 1; export HIMMEL_QUOTA_DIR="$QUOTA_TMP"; trap 'rm -rf "$QUOTA_TMP"' EXIT
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
@@ -220,6 +221,14 @@ if [ "$staged_low_rc" -ne 0 ] && grepq "$staged_low_out" "is not above 0.1.0"; t
 staged_same_out="$(cd "$W_BUMP" && bash "$SCRIPT" --bump-required 2>&1)"; staged_same_rc=$?
 if [ "$staged_same_rc" -ne 0 ] && grepq "$staged_same_out" "plugin-a's plugin.json version 0.1.0 is not above 0.1.0"; then ok "--bump-required (staged): a release cut that edits a plugin without raising it fails"; else bad "--bump-required (staged): release cut with an unraised edited plugin passed (rc=$staged_same_rc): $staged_same_out"; fi
 (cd "$W_BUMP" && printf '{"name": "plugin-a", "version": "0.1.1"}\n' > marketplace/plugins/plugin-a/.claude-plugin/plugin.json && git add -A && git commit -q -m 'chore(release): VERSION 1.1.0, plugin-a 0.1.1')
+clean_trace="$(cd "$W_BUMP" && bash -x "$SCRIPT" --bump-required 2>&1)"
+if grepq "$clean_trace" "vm-mode.sh"; then ok "--bump-required without --staged still runs the full check on a clean index"; else bad "--bump-required without --staged took the staged-index early exit on a clean index"; fi
+clean_staged_trace="$(cd "$W_BUMP" && bash -x "$SCRIPT" --bump-required --staged 2>&1)"
+if grepq "$clean_staged_trace" "vm-mode.sh"; then ok "--bump-required --staged still runs the full check on an empty index"; else bad "--bump-required --staged took the early exit on an empty index"; fi
+(cd "$W_BUMP" && printf 'x\n' > unrelated.txt && git add unrelated.txt)
+unrelated_trace="$(cd "$W_BUMP" && bash -x "$SCRIPT" --bump-required --staged 2>&1)"
+(cd "$W_BUMP" && git reset -q && rm -f unrelated.txt)
+if grepq "$unrelated_trace" "vm-mode.sh"; then bad "--bump-required --staged did not early-exit on an unrelated staged file"; else ok "--bump-required --staged exits early on an unrelated staged file"; fi
 
 base_sha="$(cd "$W_BUMP" && git rev-parse HEAD)"
 (cd "$W_BUMP" && printf '# skill v3\n' > marketplace/plugins/plugin-a/skills/one.md && git add -A && git commit -q -m 'fix: tweak plugin-a skill, no bump')
@@ -1726,6 +1735,7 @@ cat >"$W19/bin/gh" <<'GH'
 #!/usr/bin/env bash
 a="$*"
 [ "$1" = auth ] && [ "$2" = status ] && exit 0
+if [ "$a" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 case "$1" in api) printf 'tok=%s argv=%s\n' "${GH_TOKEN:-main}" "$a" >>"$GH19LOG" ;; esac
 case "$a" in
   *"commits/HEAD"*) printf 'ffffeeeeddddcccc999988887777666655554444\n'; exit 0 ;;

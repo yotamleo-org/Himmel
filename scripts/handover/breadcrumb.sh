@@ -1,49 +1,6 @@
 #!/usr/bin/env bash
-# scripts/handover/breadcrumb.sh — durable resume breadcrumb writer + resolver
-#
-# WHY ----------------------------------------------------------------------
-# Twice, an armed overnight resume found "no captured stop-point" and grounded
-# in raw repo state — silently losing the armed work. C3 makes resume
-# failure-survivable: after each pipeline stage the loop drops a versioned
-# breadcrumb (ticket, branch, base + head SHA, completed dispatches, next step);
-# on resume a resolver cross-references that breadcrumb against `git log` + open
-# Jira and, when the breadcrumb is MISSING or STALE, FLAGS it explicitly
-# ("DEGRADED — confirm before proceeding") instead of silently degrading to
-# whatever the repo happens to look like now.
-#
-# There is no per-worker dispatch runtime to hook (inject-initiative is
-# SessionStart-only; the workers are self-paced prose) — so `write` is invoked from
-# the seams that ALREADY run between stages (the /afk-shift post-fanout
-# step, /pr-check, the handover writer). The breadcrumb root reuses the
-# single-root resolver (scripts/lib/handover-path.sh) — never a hardcoded path.
-#
-# CLI ----------------------------------------------------------------------
-#   breadcrumb.sh write   --ticket T [--branch B] [--base-sha S] [--head-sha H]
-#                         [--next-step "..."] [--completed "x"]... [--cwd DIR]
-#                         [--out PATH]
-#   breadcrumb.sh resolve [--ticket T] [--cwd DIR] [--breadcrumb PATH]
-#                         [--jira-cmd "CMD"] [--no-jira]
-#
-# write: a versioned JSON breadcrumb at <handover-root>/breadcrumbs/<ticket>.json
-#   (override with --out). branch / head-sha / base-sha auto-detect from the
-#   --cwd git repo when omitted. base-sha = merge-base vs the default branch
-#   (best-effort; empty if it can't be computed).
-#
-# resolve: reads the breadcrumb and classifies the resume:
-#   - FRESH    — breadcrumb exists AND its head_sha == current HEAD → deterministic
-#                resume; prints the recorded next step + completed dispatches. exit 0.
-#   - DEGRADED — breadcrumb MISSING, or STALE (head_sha != current HEAD, or branch
-#                diverged) → reconstructs candidate intent from `git log` (commits
-#                naming the ticket) + open Jira (when available) and prints
-#                "DEGRADED — confirm before proceeding". NEVER silent. exit 3.
-#   Jira enrichment runs the jira CLI when present (default
-#   <repo>/scripts/jira/dist/index.js if it exists, or --jira-cmd); --no-jira
-#   skips it. A jira failure degrades to git-only, it never crashes resolve.
-#
-# Exit codes: 0 fresh resume · 1 usage error · 2 handover root unresolvable ·
-#             3 degraded (missing/stale breadcrumb — confirm before proceeding).
-#
-# bash 3.2-safe; shellcheck-clean; cross-platform (Git Bash / macOS / Linux).
+# scripts/handover/breadcrumb.sh — durable resume breadcrumb writer and resolver.
+# Usage: breadcrumb.sh write|resolve [flags]  (exit 0 fresh, 1 usage, 2 no root, 3 degraded)
 
 set -uo pipefail
 
@@ -57,7 +14,12 @@ if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_
 die() { printf 'breadcrumb: %s\n' "$1" >&2; exit 1; }
 
 usage() {
-    awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
+    cat <<'USAGE'
+breadcrumb.sh write   --ticket T [--branch B] [--base-sha S] [--head-sha H]
+                      [--next-step "..."] [--completed "x"]... [--cwd DIR] [--out PATH]
+breadcrumb.sh resolve [--ticket T] [--cwd DIR] [--breadcrumb PATH]
+                      [--jira-cmd "CMD"] [--no-jira]
+USAGE
 }
 
 _ticket_from_branch() {
@@ -121,7 +83,7 @@ cmd_write() {
                  base_sha:e.BASE,head_sha:e.HEAD_,completed,next_step:e.NEXT};
       const s=JSON.stringify(rec,null,2)+"\n";
       fs.writeFileSync(e.OUT, s);
-      JSON.parse(fs.readFileSync(e.OUT,"utf8"));   // verify round-trip before commit
+      JSON.parse(fs.readFileSync(e.OUT,"utf8"));
     ' || { rm -f "$tmp"; die "write: failed to serialize/verify breadcrumb (node error)"; }
     # prim-ok: node writes and verifies the temp file itself, so there is no stdin stream for atomic_write
     mv -f "$tmp" "$out" || { rm -f "$tmp"; die "write: failed to install breadcrumb at $out"; }
@@ -169,8 +131,6 @@ cmd_resolve() {
           const fs=require("fs"), e=process.env;
           try{
             const j=JSON.parse(fs.readFileSync(e.BC,"utf8"));
-            // A breadcrumb MUST be a JSON object — reject arrays/scalars/null so
-            // a parseable-but-wrong file degrades to "corrupt", never "fresh".
             if(!j || typeof j!=="object" || Array.isArray(j)) throw new Error("not a breadcrumb object");
             const c=(j.completed||[]).join("; ");
             process.stdout.write([j.branch||"",j.head_sha||"",j.base_sha||"",j.next_step||"",c,j.ts||""].join(String.fromCharCode(1)));
@@ -203,12 +163,12 @@ cmd_resolve() {
     fi
 
     local git_hits=""
-    if [ -n "$cur_head" ]; then
+    if [ "$status" != "FRESH" ] && [ -n "$cur_head" ]; then
         git_hits="$(git -C "$cwd" log --oneline -n 30 --all 2>/dev/null | grep -F -- "$ticket" | head -n 8 || true)"
     fi
 
     local jira_line=""
-    if [ "$no_jira" -eq 1 ]; then
+    if [ "$status" = "FRESH" ] || [ "$no_jira" -eq 1 ]; then
         jira_line="(skipped — --no-jira)"
     else
         if [ "$jira_set" -ne 1 ]; then

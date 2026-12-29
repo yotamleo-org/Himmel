@@ -43,6 +43,8 @@ const t3Table = (label, first, lines) =>
 
 function renderT3(t3) {
   if (!t3 || t3.state === "nostore") return "";
+  if (t3.state === "error")
+    return `<section class="card t3"><div class="card-h"><h2>T3 Code</h2></div><p class="sub" role="alert">${esc(t3.reason)}</p></section>`;
   const head = `<div class="card-h"><h2>T3 Code · ${esc(t3.day || "no day")}</h2>`;
   if (t3.state !== "ok")
     return `<section class="card t3">${head}</div><p class="sub">no T3 Code usage for this day</p><p class="sub basis">${esc(t3.basis)}</p></section>`;
@@ -168,10 +170,10 @@ function renderCostPhases(model, view) {
   const open = new Set(view.open || []);
   const top = Math.max(0, ...model.phases.map((p) => p.share || 0));
   const models = model.models.map((m) => `${esc(m.model)} ${usd(m.usd)}`).join(" · ");
-  return `<section class="card"><div class="card-h"><h2>Cost by phase · ${esc(model.day)}</h2>` +
+  return `<section class="card"><div class="card-h"><h2>Claude cost by phase, at list prices · ${esc(model.day)}</h2>` +
     `<span class="big">${usd(model.usd)} ${mark(model.mark)}</span></div>` +
     `<p class="sub">${esc(model.calls.toLocaleString("en-US"))} calls · ${models}</p>${model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : ""}${basisNote(model)}` +
-    `<div class="tw"><table class="tbl ph" aria-label="Cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
+    `<div class="tw"><table class="tbl ph" aria-label="Claude cost by phase, one day"><thead><tr><th>Phase</th><th class="n">$</th><th class="n">share</th>` +
     `<th class="barc"></th><th>how</th><th class="hs">made of</th></tr></thead>` +
     model.phases.map((p) => phaseBody(p, top, open.has(p.id))).join("") +
     `</table></div><p class="foot">Open a phase to see what it is made of. A part's share and bar are of its phase.</p></section>` +

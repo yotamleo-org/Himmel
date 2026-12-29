@@ -471,7 +471,17 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test.skipIf(process.platform !== "linux")("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
+test("the waiter accepts a regular inbox only while it has one link", () => {
+  const r = root(); const inbox = armInbox(r);
+  const check = () => Bun.spawnSync([BASH_BIN, WAITER, "--tick-timeouts", inbox]);
+  expect(check().exitCode).toBe(0);
+  linkSync(inbox, join(r, "copy"));
+  const refused = check();
+  expect(refused.exitCode).toBe(2);
+  expect(refused.stderr.toString()).toContain("refusing inbox");
+});
+
+test("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
   const r = root(); const f = heartbeat(r); const successor = heartbeat(r, "successor");
   const access = join(r, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
@@ -481,11 +491,11 @@ test.skipIf(process.platform !== "linux")("first waiter arm queues one announcem
   for (const inbox of [f, f, successor]) {
     writeFileSync(inbox, "wake\n");
     writeFileSync(inbox + ".cursor", "0");
-    const p = Bun.spawn([BASH_BIN, join(import.meta.dir, "../handover/chief-kit/chief-wait.sh"), inbox], {
+    const p = Bun.spawn([BASH_BIN, WAITER, inbox], {
       env: { ...process.env, BRIDGE_ROOT: r, TELEGRAM_ACCESS_PATH: access, CHIEF_WAIT_TICK: tick, CHIEF_WAIT_USAGE: bank }, stdout: "pipe", stderr: "pipe",
     });
-    await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    expect(await p.exited).toBe(0);
+    const [, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    expect(await p.exited, stderr).toBe(0);
   }
   const out = readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
   expect(out.map(m => m.console)).toEqual([NAME, "successor"]);
@@ -4412,6 +4422,37 @@ for (const [title, matched] of [["keep each folder's lone estimate", false], ["a
   expect((await s2Pack(t, "--writer")).err).toBe("");
   const estimates = matched ? [s2Estimate({ a })] : [a, b].map(p => p.replace(/\.md$/, "-size.estimate.json"));
   expect([...keyScope(t).editable].sort()).toEqual([a, b, ...estimates].sort());
+});
+
+for (const ownToo of [true, false]) test(`S2-12545 an estimate named like a spec in the other design folder stays out${ownToo ? "" : " when it is the only one"}`, async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const [a, b] = ["designs", "design"].map(d => {
+    mkdirSync(join(t.specs, d), { recursive: true });
+    const spec = join(t.specs, d, `${CAP_KEY}-${d}.md`); writeFileSync(spec, front(CAP_KEY, `# ${d}\n`));
+    return spec;
+  });
+  const own = s2Estimate({ a }); const stray = join(t.specs, "design", `${CAP_KEY}-designs.estimate.json`);
+  for (const p of ownToo ? [own, stray] : [stray]) writeFileSync(p, "{}\n");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a, b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect([...keyScope(t).editable].sort()).toEqual((ownToo ? [a, b, own] : [a, b]).sort());
+});
+
+test("S2-12545 a lone estimate of an unsealed spec in the other design folder stays out", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  for (const d of ["designs", "design"]) mkdirSync(join(t.specs, d), { recursive: true });
+  writeFileSync(join(t.specs, "designs", `${CAP_KEY}-a.md`), "# a\n");
+  writeFileSync(join(t.specs, "design", `${CAP_KEY}-a.estimate.json`), "{}\n");
+  const b = join(t.specs, "design", `${CAP_KEY}-b.md`); writeFileSync(b, front(CAP_KEY, "# b\n"));
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${b}.critic-spec-r${n}.md`, [b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect(keyScope(t).editable).toEqual([b]);
 });
 
 const s2LaggingPlan = async () => {

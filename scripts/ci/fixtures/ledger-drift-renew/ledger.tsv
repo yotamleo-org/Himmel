@@ -1,0 +1,5 @@
+# suite	seconds — made-up fixture ledger for --renew.
+scripts/x/test-low.sh	100
+scripts/x/test-steady.sh	200
+scripts/x/test-pct-only.sh	20
+scripts/x/test-sec-only.sh	200

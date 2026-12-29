@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
 import { BREAK, needRows, orderRows } from '../import-work.mjs';
@@ -47,15 +48,162 @@ function sandbox(files) {
   const node = (file, ...args) => spawnSync(process.execPath, [path.join(STATE, file), ...args], { env, encoding: 'utf8' });
   const put = (name, text) => fs.writeFileSync(path.join(lists, name), Array.isArray(text) ? text.map((r) => JSON.stringify(r)).join('\n') : text);
   for (const [name, text] of Object.entries(files)) put(name, text);
-  const run = () => node('import-work.mjs', lists);
+  const run = (...args) => node('import-work.mjs', lists, ...args);
   const cli = (...args) => { const r = node('himmel-state.mjs', ...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
   const read = (sql) => { const db = D.openReader(path.join(dbDir, 'himmel-state.db')); try { return db.prepare(sql).all(); } finally { db.close(); } };
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists };
+  return { put, run, cli, rows, events, lists, home, node };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
+
+const ticket = (n) => `HIMMEL-${n}`;
+const wait = (id, wakes, extra) => piece(id, { state: 'waiting', waits: 'another change', wakes, ...extra });
+const merged = (s, ...args) => s.node('merge-waits.mjs', '--pr', '42', ...args);
+function imported(rows) {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl' }), 'ledger.jsonl': rows });
+  s.cli('enable');
+  const r = s.run();
+  assert.equal(r.status, 0, r.stderr);
+  return s;
+}
+
+test('one merge names each matching live row once and distinguishes remaining events from a partial ticket', () => {
+  const first = `main:${ticket(7)}`, second = `main:${ticket(8)}`;
+  const left = [`main:${ticket(70)}`, 'main:#420', 'row:L3', 'date:2099-12-01 09:00', 'thread:abc', 'run:tests', 'person:Pat, check it'].join(' + ');
+  const rows = [
+    wait('L1', `${first} + main:#42`, { owner: '', where: 'branch@1234' }),
+    wait('L2', `${second} + ${left}`, { state: 'open', next: 'publish' }),
+    wait('L3', first), wait('L4', first), wait('L5', left),
+    wait('L6', 'main:#42', { state: 'running' }),
+  ];
+  const s = imported(rows);
+  assert.equal(s.rows('work')[1].body.wakes, `${second} + ${left}`);
+  rows[2].state = 'done';
+  rows[3].state = 'letgo';
+  s.put('ledger.jsonl', rows);
+  assert.equal(s.run().status, 0);
+  const count = s.events();
+  const title = `feat: [${ticket(7)}] [${ticket(8)}] also mentions ${ticket(70)}`;
+  const call = (contract, text = title, repo = 'org/app') => merged(s, '--title', text, '--contract', contract, '--repo', repo, '--origin', 'org/app', '--base', 'main');
+  const r = call('yes');
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^ALL L1 .*Piece L1.*branch@1234.*owner: empty.*next: build it/);
+  assert.doesNotMatch(lines[0], /partial/);
+  assert.match(lines[1], /^PART L2 .*owner: builder-1.*next: publish.*partial/);
+  assert.ok(lines[1].endsWith(`left: ${left}`));
+  assert.match(lines[2], /^ALL L6 .*main:#42/);
+  assert.match(call('no').stdout, /^ALL L1 .*partial/m);
+  for (const quiet of [call('yes', `Revert "${title}"`), call('yes', title, 'other/app')]) {
+    assert.equal(quiet.status, 0, quiet.stderr);
+    assert.equal(quiet.stdout, '');
+  }
+  assert.equal(s.events(), count);
+});
+
+test('time gates use the merge minute, changed or removed wakes replace the old ones, and an empty result is explicit', () => {
+  const key = ticket(7), wake = `main:${key} after 2026-03-01 12:00`;
+  const s = imported([wait('L1', wake)]);
+  const at = (minute) => merged(s, '--at', `2026-03-01 ${minute}`, key);
+  assert.equal(at('11:59').stdout, 'waits: none\n');
+  assert.equal(at('12:00').stdout, 'waits: none\n');
+  assert.match(at('12:01').stdout, /^ALL L1 /);
+  s.put('ledger.jsonl', [wait('L1', 'main:#42')]);
+  assert.equal(s.run().status, 0);
+  assert.match(merged(s).stdout, /^ALL L1 /);
+  s.put('ledger.jsonl', [piece('L1')]);
+  assert.equal(s.run().status, 0);
+  assert.equal(at('12:01').stdout, 'waits: none\n');
+});
+
+test('a wake of now is over, and a person named without a question is a known wait', () => {
+  const s = imported([wait('L1', 'main:#42 + now'), wait('L2', 'main:#42 + person:Pat'), wait('L3', 'now')]);
+  const r = merged(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr.includes('unknown wait'), false, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^ALL L1 /);
+  assert.match(lines[1], /^PART L2 .*left: person:Pat$/);
+});
+
+test('rows of the order list that wait without a wake are counted beside none', () => {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md' }),
+    'order.md': '### Behind\n| What | Tickets | State | Runs or waits |\n|---|---|---|---|\n| One | 1 | ready | waits for line 1 |\n| Two | 2 | ready | waits |\n| Three | 3 | signed | beside |\n' });
+  s.cli('enable');
+  const run = s.run();
+  assert.equal(run.status, 0, run.stderr);
+  const r = merged(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'waits: none\n2 rows of the order list wait without a machine-readable event\n');
+});
+
+test('unknown waits keep known matches visible and never produce a false all or none', () => {
+  const s = imported([wait('L1', 'main:#42 + mystery:later'), wait('L2', 'date:2026-02-31 13:15'),
+    wait('L3', undefined), wait('L4', 'main:#1 + '), wait('L5', 'run:' + 'x'.repeat(1030)), wait('L6', 'main:#42')]);
+  const r = merged(s);
+  assert.equal(r.status, 1, r.stderr);
+  for (const id of ['L1', 'L2', 'L3', 'L4', 'L5']) assert.match(r.stderr, new RegExp(`unknown wait.*${id}`));
+  assert.match(r.stdout, /^PART L1 .*left: mystery:later/m);
+  assert.match(r.stdout, /^ALL L6 /m);
+  const bad = s.node('merge-waits.mjs', '--pr', '9');
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout, '');
+  const absent = merged(sandbox({}));
+  assert.equal(absent.status, 1);
+  assert.match(absent.stderr, /cannot read.*database/);
+  assert.equal(absent.stdout, '');
+});
+
+test('a ticket key in small letters frees the row that waits for it', () => {
+  const s = imported([wait('L1', `main:${ticket(7)}`)]);
+  const small = ticket(7).toLowerCase();
+  assert.match(merged(s, '--title', `feat: [${small}] finish`, '--contract', 'yes').stdout, /^ALL L1 /);
+  assert.match(merged(s, '--contract', 'yes', small).stdout, /^ALL L1 /);
+});
+
+test('repository names are compared without regard to capitals', () => {
+  const s = imported([wait('L1', 'main:#42')]);
+  assert.match(merged(s, '--repo', 'Org/App', '--origin', 'org/app').stdout, /^ALL L1 /);
+});
+
+test('one repository name without the other, or an empty one, is a usage error', () => {
+  const s = imported([wait('L1', 'main:#42')]);
+  for (const args of [['--repo', 'org/app'], ['--origin', 'org/app'], ['--repo', '', '--origin', ''], ['--repo', 'org/app', '--origin', '']]) {
+    const r = merged(s, ...args);
+    assert.equal(r.status, 64, args.join(' '));
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('an empty base is not main', () => {
+  const s = imported([wait('L1', 'main:#42')]);
+  const r = merged(s, '--base', '');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+});
+
+test('a pull request number that can never match is an unknown wait', () => {
+  const s = imported([wait('L1', 'main:#0'), wait('L2', 'main:#042'), wait('L3', 'main:#42')]);
+  const r = merged(s);
+  assert.equal(r.status, 1, r.stderr);
+  for (const id of ['L1', 'L2']) assert.match(r.stderr, new RegExp(`unknown wait.*${id}`));
+  assert.match(r.stdout, /^ALL L3 /m);
+});
+
+test('a wake that is not a text is unknown for its row and the report goes on', () => {
+  const s = imported([wait('L1', 'main:#42'), wait('L2', 'main:#42')]);
+  const db = D.openWriter(path.join(path.dirname(s.lists), 'state', 'himmel-state.db'));
+  db.prepare("UPDATE rows SET body=json_set(body,'$.wakes',7) WHERE json_extract(body,'$.src')='ledger:L1'").run();
+  db.close();
+  const r = merged(s);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /unknown wait on L1: invalid/);
+  assert.match(r.stdout, /^ALL L2 /m);
+});
 
 test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
   const s = sandbox({});
@@ -215,14 +363,64 @@ function audited(ledger, ...lines) {
 const LINES = [['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5'], ['PROJ-32', 'Old idea', 'To Do', 'LET GO: nobody needs it', '1'], ['made-up branch', 'Print labels', '', 'OPEN', '2'], ['PROJ-31', 'Show a year', 'To Do', 'OPEN', '5']];
 const workData = (s) => s.rows('work').map((r) => [r.body.src, r.state, r.body.pieces, r.body.main, r.body.end, r.body.proof, r.body.why]);
 
-test('the pieces of an audit become rows once each, without the ones let go, and a line that leaves the audit stays', () => {
+const pieceRows = (s) => s.rows('piece').map((r) => [r.body.key, r.state, r.body.why ?? '']);
+
+test('the pieces of an audit become rows once each, without the ones let go, and a key that leaves the audit is closed until it is back', () => {
   const s = audited([piece('L1')], ...LINES);
   assert.deepEqual(s.rows('piece').map((r) => [r.body.audit, r.body.key, r.body.text, r.body.worth]), [[AUDIT, 'PROJ-31', 'Show a year', '5'], [AUDIT, 'made-up branch', 'Print labels', '2']]);
   assert.equal(s.rows('list').find((r) => r.body.text === `audit:${AUDIT}`).body.count, '2');
   assert.match(s.run().stdout, /, 0 written/);
   s.put(`${AUDIT}/all.tsv`, tsv(LINES[0]));
-  s.run();
-  assert.deepEqual(s.rows('piece').map((r) => r.state), ['open', 'open']);
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(pieceRows(s), [['PROJ-31', 'open', ''], ['made-up branch', 'done', 'the audit no longer has this key']]);
+  assert.match(s.run().stdout, /, 0 written/);
+  s.put(`${AUDIT}/all.tsv`, tsv(...LINES));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(pieceRows(s), [['PROJ-31', 'open', ''], ['made-up branch', 'open', '']]);
+});
+
+test('an audit that is no longer named closes its pieces and its list, a row somebody else changed stays', () => {
+  const s = audited([piece('L1')], ...LINES);
+  const [{ id }] = s.rows('piece');
+  s.cli('row', 'claim', JSON.stringify({ id, actor: 'thread-9', role: 'worker' }));
+  s.put('work-import.json', JSON.stringify({ ledger: 'ledger.jsonl', audits: [] }));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(pieceRows(s), [['PROJ-31', 'claimed', ''], ['made-up branch', 'done', 'work-import.json no longer names this audit']]);
+  assert.deepEqual(s.rows('list').map((r) => [r.body.text, r.state]).sort(), [[`audit:${AUDIT}`, 'done'], ['ledger', 'open']]);
+  assert.deepEqual(s.rows('work').map((r) => r.state), ['running']);
+  assert.match(s.run().stdout, /, 0 written/);
+});
+
+test('a settings file without a list of audits closes no audit row and says so', () => {
+  const s = audited([piece('L1')], ...LINES);
+  for (const settings of [{}, { ledger: 'ledger.jsonl' }, { ledger: 'ledger.jsonl', audits: null }]) {
+    s.put('work-import.json', JSON.stringify(settings));
+    const r = s.run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /has no "audits" list, so no row of an audit is closed/);
+    assert.deepEqual(s.rows('piece').map((x) => x.state), ['open', 'open']);
+    assert.deepEqual(s.rows('list').map((x) => x.state), ['open', 'open']);
+  }
+});
+
+test('while a named audit cannot be read no audit row is closed', () => {
+  const s = audited([piece('L1')], ...LINES);
+  s.put('work-import.json', JSON.stringify({ ledger: 'ledger.jsonl', audits: ['2030-02-02-not-there/all.tsv'] }));
+  const r = s.run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not read, its rows stay as they are: 2030-02-02-not-there/);
+  assert.deepEqual(s.rows('piece').map((x) => x.state), ['open', 'open']);
+  assert.deepEqual(s.rows('list').map((x) => x.state), ['open', 'open']);
+});
+
+test('a version column assigns a piece, and a piece without one carries none', () => {
+  const s = audited([piece('L1')], ...LINES);
+  s.put(`${AUDIT}/all.tsv`, [[...HEADER, 'version'], [...LINES[0], 'v1.2.0'], [...LINES[2], '']].map((l) => l.join('\t')).join('\n'));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', 'v1.2.0'], ['made-up branch', undefined]]);
+  s.put(`${AUDIT}/all.tsv`, [[...HEADER, 'version'], [...LINES[0], ''], [...LINES[2], '']].map((l) => l.join('\t')).join('\n'));
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('piece').map((r) => [r.body.key, r.body.version]), [['PROJ-31', ''], ['made-up branch', undefined]]);
 });
 
 test('a ledger row brings the pieces it names, and a closed one is kept with its change or its reason', () => {
@@ -249,4 +447,103 @@ test('a row that is opened again, or names no piece any more, keeps nothing of i
   assert.equal(s.run().status, 0);
   assert.deepEqual(workData(s), [['ledger:L1', 'running', [`${AUDIT}#A`], '', '', '', ''], ['ledger:L2', 'done', [], undefined, '', '', '']]);
   assert.match(s.run().stdout, /, 0 written/);
+});
+
+test('the hourly worktree audit keeps lost tips visible until they reach main', () => {
+  const s = sandbox({});
+  s.cli('enable');
+  const repo = path.join(s.lists, 'repo'), cache = path.join(s.lists, 'prs');
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: s.lists, GIT_CONFIG_NOSYSTEM: '1', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git(s.lists, 'init', '-q', '--object-format=sha1', '-b', 'main', repo);
+  git(repo, 'config', 'user.email', 'worker@example.invalid');
+  git(repo, 'config', 'user.name', 'worker');
+  git(repo, 'remote', 'add', 'origin', 'https://github.com/example/project.git');
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'tracked'), 'original');
+  git(repo, 'add', 'src/tracked');
+  git(repo, 'commit', '-qm', 'init');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const old = new Date('2020-01-01');
+  const make = (name, ...args) => {
+    const dir = path.join(s.lists, name);
+    git(repo, 'worktree', 'add', '-q', ...args, dir, 'main');
+    if (name !== 'landed') git(dir, 'commit', '--allow-empty', '-qm', name);
+    if (name !== 'fresh') {
+      fs.utimesSync(dir, old, old);
+      fs.utimesSync(path.join(dir, '.git'), old, old);
+    }
+    return git(dir, 'rev-parse', 'HEAD');
+  };
+  const lost = make('lost', '-b', 'fix/lost'), detached = make('copy', '--detach');
+  make('landed', '--detach');
+  make('fresh', '-b', 'fix/current');
+  make('held', '--lock', '-b', 'fix/held');
+  make('working', '-b', 'fix/working');
+  make('edited', '-b', 'fix/edited');
+  fs.writeFileSync(path.join(s.lists, 'edited', 'src', 'tracked'), 'recent change');
+  make('untracked', '-b', 'fix/untracked');
+  fs.writeFileSync(path.join(s.lists, 'untracked', 'src', 'new'), 'recent work');
+  fs.utimesSync(path.join(s.lists, 'lost', 'src', 'tracked'), old, old);
+  const user = path.join(s.home, '.t3', 'userdata');
+  fs.mkdirSync(user, { recursive: true });
+  const owners = new DatabaseSync(path.join(user, 'statev2.sqlite'));
+  owners.exec('CREATE TABLE orchestration_v2_projection_threads(thread_id, payload_json, deleted_at, archived_at)');
+  owners.prepare('INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, NULL, NULL)').run('live', JSON.stringify({ worktreePath: path.join(s.lists, 'working') }));
+  owners.close();
+  const open = make('open', '-b', 'fix/review'), merged = make('merged', '-b', 'fix/done');
+  const snapshot = ['# nwo=example/project', '# scope=all', 'example/project\tfix/review\topen\t' + open, 'example/project\tfix/done\tmerged\t' + merged, '# complete rows=2', ''].join('\n');
+  const run = () => s.run(repo, cache);
+  const missing = run();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /worktree inventory unavailable.*ENOENT/);
+  s.put('prs', snapshot);
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(s.rows('piece').map((r) => r.body.key).sort(), [lost, detached].sort());
+  assert.match(run().stdout, /, 0 written/);
+  s.put('work-import.json', '{}');
+  assert.equal(s.run().status, 0);
+  s.put('work-import.json', '{"audits":[]}');
+  assert.equal(s.run().status, 0);
+  assert.deepEqual(s.rows('piece').map((r) => r.state), ['open', 'open']);
+  assert.deepEqual(s.rows('list').map((r) => r.state), ['open']);
+  git(repo, 'worktree', 'remove', path.join(s.lists, 'lost'));
+  assert.equal(run().status, 0);
+  assert.equal(s.rows('piece').length, 2);
+  assert.equal(s.rows('work').length, 0);
+  s.put('prs', snapshot.replace('example/project', 'example/foreign'));
+  const foreign = run();
+  assert.equal(foreign.status, 1);
+  assert.match(foreign.stderr, /foreign PR cache/);
+  s.put('prs', snapshot.replace('rows=2', 'rows=3'));
+  assert.equal(run().status, 1);
+  assert.equal(s.rows('piece').length, 2);
+  git(repo, 'update-ref', 'refs/remotes/origin/main', lost);
+  git(repo, 'remote', 'set-url', 'origin', 'https://github.com/example/fork.git');
+  s.put('prs', snapshot.replaceAll('example/project', 'example/fork'));
+  assert.equal(run().status, 0);
+  assert.equal(s.rows('work').length, 0);
+  assert.deepEqual(s.rows('list').map((r) => r.body.count), ['2', '1']);
+  git(repo, 'remote', 'set-url', 'origin', 'https://github.com/example/project.git');
+  s.put('prs', snapshot);
+  assert.equal(run().status, 0);
+  assert.deepEqual(s.rows('work').map((r) => [r.body.pieces, r.body.end, r.body.proof]), [[['worktrees-example/project#' + lost], 'done', 'commit ' + lost]]);
+  assert.match(run().stdout, /, 0 written/);
+});
+
+test('worktree inventory requires an enabled database even without a work list configuration', () => {
+  const s = sandbox({});
+  const run = () => s.run(s.lists, path.join(s.lists, 'prs'));
+  const missing = run();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /state database/);
+  s.cli('enable');
+  s.cli('disable');
+  const disabled = run();
+  assert.equal(disabled.status, 1);
+  assert.match(disabled.stderr, /state database/);
 });

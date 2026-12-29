@@ -43,11 +43,15 @@ body_of() { printf '%s\n' "$1" | sed '/^rc=[0-9]*$/d'; }
 is_empty() { [ -z "$(printf '%s' "$1")" ]; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-sweep-health.XXXXXX")
+[ -d "$TMP_ROOT" ] || { echo "setup: mktemp -d failed" >&2; exit 1; }
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 TMP_ROOT_UNIX="$TMP_ROOT"
 
 REPO="$TMP_ROOT/repo"

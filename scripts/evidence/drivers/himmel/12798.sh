@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the local CodeRabbit adapter clears a major finding only on a signed cross-family judge GO at the exact head
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:255
+# mutate: scripts/cr/coderabbit-local.mjs::go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name" || { why="$qid/$name carries no valid mac"; continue; }
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md) or a live T3 judge thread; both are stubbed
 
@@ -39,7 +39,7 @@ echo '{"thread":{"threadId":"judge-1","providerInstanceId":"claudeAgent","model"
 STUB
 chmod +x "$w/bin/coderabbit" "$w/bin/t3" || fail "fixture stubs"
 
-g() { git -C "$own" -c user.name=t -c user.email=t -c core.hooksPath=/dev/null "$@"; }
+g() { git -C "$own" -c user.name=t -c user.email=t "$@"; }
 { git init -q -b main "$own" && g add -A && g commit -qm base && g checkout -qb feat; } || fail "fixture repo"
 echo change > "$own/a.txt"
 { g add a.txt && g commit -qm change; } || fail "fixture commit"
