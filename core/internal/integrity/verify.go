@@ -132,8 +132,8 @@ func readIdentified(path string) ([]byte, Identity, error) {
 	if err != nil {
 		return nil, Identity{}, err
 	}
-	c1, ok1 := changeTime(before)
-	c2, ok2 := changeTime(after)
+	c1, ok1 := ChangeTime(before)
+	c2, ok2 := ChangeTime(after)
 	if !ok1 || !ok2 || c1 != c2 || after.Size() != int64(len(body)) {
 		return nil, Identity{}, errors.New("it changed while it was read")
 	}
@@ -147,7 +147,7 @@ func Unchanged(files []Identity) (string, bool) {
 		if err != nil || !os.SameFile(fi, id.info) {
 			return id.Path, false
 		}
-		if ct, ok := changeTime(fi); !ok || ct != id.ctime || fi.Size() != id.info.Size() {
+		if ct, ok := ChangeTime(fi); !ok || ct != id.ctime || fi.Size() != id.info.Size() {
 			return id.Path, false
 		}
 	}
