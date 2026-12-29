@@ -128,8 +128,15 @@ describe("long runs in a note", () => {
   });
 
   it("reads a header line with a long run of spaces at once", () => {
-    const line = `x${" ".repeat(200_000)}y`;
+    const line = `x${" ".repeat(60_000)}y`;
     quickly("header", () => fails(() => stamp(`---\n${line}\n---\n`, { provider: "p", principal: "q", keyId: "k", at: "t" }), "bad-frontmatter", 0));
+  });
+
+  it("refuses front matter over the size cap without parsing it", () => {
+    const note = `---\n${'"'.repeat(200_000)}: 1\n---\n`;
+    quickly("stamp", () => fails(() => stamp(note, { provider: "p", principal: "q", keyId: "k", at: "t" }), "bad-frontmatter", 0));
+    quickly("set", () => fails(() => setFrontmatter(note, { a: 1 }, []), "bad-frontmatter", 0));
+    quickly("new header", () => fails(() => setFrontmatter("body\n", { a: "x".repeat(70_000) }, []), "bad-frontmatter", 0));
   });
 
   it("appends after a long run of line breaks at once", () => {

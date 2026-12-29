@@ -65,6 +65,7 @@ What is refused: the folders the reader cannot open; anything but `.md`; the vau
 files (`_Templates/`, `docs/`, and `CLAUDE.md`, `_CLAUDE.md`, `AGENTS.md`, `README.md` in the root);
 links; a new top folder; `repo: salus`; new control characters other than tab and line feed; a new
 secret; more than 200 KiB of text in one call; a note over 512 KiB; more than 30 writes a minute.
+Front matter over 64 KiB is refused too, and a note on disk with such a header cannot be read.
 The secret scan runs `gitleaks stdin` with the vault's `.gitleaks.toml`, so `gitleaks` must be on
 `PATH`; without it, or without that file, a write answers 503.
 

@@ -1578,6 +1578,16 @@ describe("write tools", () => {
     assert.deepEqual(await w.requests(), []);
   });
 
+  it("takes front matter just under 64 KiB and refuses more", async (t) => {
+    const w = await writer(t);
+    const note = (chars: number): string => `---\nk: ${"a".repeat(chars)}\n---\nbody\n`;
+    const under = await w.call("create_note", { path: "30-Resources/under.md", content: note(65_000) });
+    assert.equal(under.status, 200, JSON.stringify(under.body));
+    const over = await w.call("create_note", { path: "30-Resources/over.md", content: note(66_000) });
+    assert.deepEqual([over.status, over.body.error?.code], [422, "bad_frontmatter"]);
+    assert.equal((await w.requests()).length, 1);
+  });
+
   it("create_note with a write grant leaves one request in the outbox", async (t) => {
     const w = await writer(t);
     const res = await w.call("create_note", { path: "30-Resources/new.md", content: "one\r\ntwo\r\n", agent: "Sebas" });

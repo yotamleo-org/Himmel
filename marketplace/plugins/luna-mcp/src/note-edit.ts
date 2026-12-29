@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { parseDocument, stringify } from "yaml";
+import { MAX_FRONTMATTER_CHARS } from "./paths.js";
 
 export type EditErrorKind = "no-match" | "many-matches" | "bad-frontmatter" | "bad-text";
 
@@ -83,7 +84,15 @@ function splitHeader(text: string): Header | null {
   if (lines[0]?.trimEnd() !== "---") return null;
   const end = closingLine(lines);
   if (end < 0) throw new EditError("bad-frontmatter");
-  return { bom, inner: lines.slice(1, end), close: lines[end] as string, rest: lines.slice(end + 1) };
+  const inner = lines.slice(1, end);
+  capped(inner);
+  return { bom, inner, close: lines[end] as string, rest: lines.slice(end + 1) };
+}
+
+function capped(lines: readonly string[]): string {
+  const header = lines.join("\n");
+  if (header.length > MAX_FRONTMATTER_CHARS) throw new EditError("bad-frontmatter");
+  return header;
 }
 
 const joinHeader = (h: Header, inner: readonly string[]): string => `${h.bom}${["---", ...inner, h.close, ...h.rest].join("\n")}`;
@@ -94,9 +103,10 @@ function withNewHeader(text: string, inner: readonly string[]): string {
 }
 
 function parseHeader(lines: readonly string[]): Record<string, unknown> {
+  const source = capped(lines);
   let data: unknown;
   try {
-    const doc = parseDocument(lines.join("\n"), { uniqueKeys: true, merge: true });
+    const doc = parseDocument(source, { uniqueKeys: true, merge: true });
     if (doc.errors.length > 0 || doc.warnings.length > 0) throw new EditError("bad-frontmatter");
     data = doc.toJS({ maxAliasCount: MAX_YAML_ALIASES });
   } catch {
