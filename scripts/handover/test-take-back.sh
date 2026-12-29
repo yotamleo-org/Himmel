@@ -85,6 +85,8 @@ refused_case agents .agents/hooks.json protected
 refused_case gohook core/internal/chain/chain.go protected
 refused_case gophase scripts/himmel/phase-entry.sh protected
 refused_case hermesguard scripts/hermes/assets/parity_guard.py protected
+refused_case hermesprog scripts/hermes/egress-gate.sh protected
+refused_case otherguard scripts/telegram/round-guard.ts protected
 
 planted() {
     setup_case "$1" app.txt broken sneaked
