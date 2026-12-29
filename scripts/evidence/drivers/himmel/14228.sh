@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# verify: refactor
-# mutate: .codex/codex-hook-adapter.sh::[ -z "$t" ] || { clock_ms
+# verify: fix
+# mutate: .codex/codex-hook-adapter.sh::clock_ms="${t%???}"::+1
 # evidence: Five quiet Codex checks run and leave one log row within the helper limits.
 # not-shown: A live Codex session, the checks inside it and a system-wide process trace.
 set -uo pipefail

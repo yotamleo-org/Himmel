@@ -77,7 +77,10 @@ read_clock() {
   if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
     t=${EPOCHREALTIME:-}
     t=${t//[!0123456789]/}
-    [ -z "$t" ] || { clock_ms=${t%???}; return 0; }
+    if [ -n "$t" ]; then
+      clock_ms="${t%???}"
+      return
+    fi
   fi
   if [ "$date_seconds" = 0 ]; then
     t="$(exec date +%s%3N 2>/dev/null)"
