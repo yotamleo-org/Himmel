@@ -41,18 +41,18 @@ fi
 case "$SUBCMD" in arm | status | disarm | lock | log) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_log() {
-  local history="$LOG.d" archive
+  local history="$LOG.d" archive="" keep=0
   umask 077
-  [ ! -L "$history" ] && [ ! -L "$LOG" ] && mkdir -p "$history" || return 1
+  [ ! -L "$history" ] && [ ! -L "$LOG" ] || return 1
+  mkdir -p "$history" && find "$history" -maxdepth 1 -type f -name 'run.????????.gz' -mmin +10080 -delete ||
+    echo "tmp-reap-cadence: cannot prune $history; running anyway" >&2
   if [ -f "$LOG" ]; then
-    archive="$(mktemp "$history/run.XXXXXXXX")" || return 1
-    if ! gzip -c <"$LOG" >"$archive" || ! touch -r "$LOG" "$archive" || ! mv "$archive" "$archive.gz"; then
+    if ! { archive="$(mktemp "$history/run.XXXXXXXX")" && gzip -c <"$LOG" >"$archive" && touch -r "$LOG" "$archive" && mv "$archive" "$archive.gz"; }; then
       rm -f "$archive"
-      return 1
+      keep=1
     fi
   fi
-  find "$history" -maxdepth 1 -type f -name 'run.????????.gz' -mmin +10080 -delete || return 1
-  "$@" >"$LOG" 2>&1
+  if [ "$keep" = 1 ]; then "$@" >>"$LOG" 2>&1; else "$@" >"$LOG" 2>&1; fi
 }
 
 cmd_lock() {

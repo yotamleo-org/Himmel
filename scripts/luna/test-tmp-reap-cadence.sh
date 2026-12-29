@@ -74,7 +74,10 @@ assert_contains "arm reports armed" "armed HIMMEL-TmpReap hourly" "$OUT"
 ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
 assert_contains "row is hourly" "17 * * * * " "$ROW"
 assert_contains "row runs tmp-reap.sh --apply" "$HIMMEL_ROOT/scripts/tmp-reap.sh --apply" "$ROW"
-assert_contains "row logs inside the lock" "tmp-reap-cadence.sh log $TMP_REAP_CADENCE_LOG " "$ROW"
+case "$ROW" in
+    *"tmp-reap-cadence.sh lock -- "*"tmp-reap-cadence.sh log $TMP_REAP_CADENCE_LOG "*) pass "row logs inside the lock" ;;
+    *) fail "row logs inside the lock" "$ROW" ;;
+esac
 assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 #" "$ROW"
 assert_contains "row takes the non-blocking lock through this script" "tmp-reap-cadence.sh lock -- " "$ROW"
 assert_contains "row runs at idle I/O and lowest CPU priority on Linux" "$STUBS/ionice -c3 $STUBS/nice -n 19 " "$ROW"
@@ -108,6 +111,12 @@ assert_rc "a failed tick returns its status" 7 "$?"
 first=$(gzip -dc "$history"/run.????????.gz) && [ "$first" = first ] && pass "six-day-old log is readable" || fail "six-day-old log is readable"
 [ ! -e "$history/run.ABC12345.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
 [ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
+[ -n "$(find "$history" -name 'run.????????.gz' -mtime +4)" ] && pass "an archive keeps its run's time" || fail "an archive keeps its run's time"
+rm -rf "$history" && : > "$history" || exit 1
+TICK=third RESULT=0 sh -c "$tick" 2>/dev/null
+assert_rc "a run whose log cannot be rotated still happens" 0 "$?"
+[ "$(cat "$TMP_REAP_CADENCE_LOG")" = "$(printf 'second\nthird')" ] && pass "an unrotated log is kept" || fail "an unrotated log is kept" "$(cat "$TMP_REAP_CADENCE_LOG")"
+rm -f "$history"
 
 echo "== a second arm is a no-op, a moved path is replaced =="
 cp "$CSTATE/crontab" "$CSTATE/before"

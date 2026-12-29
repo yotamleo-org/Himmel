@@ -63,6 +63,8 @@ printf 'scripts/t/test-quick.sh\tpass\t0\t1\t2\t3\n' > "$work/repo/.git/fast-loc
 record "short:3"
 row short '.left_out == null' || no "a standalone quick run counted as a final check"
 if says short; then no "named after only a quick run: $out"; fi
+record "quick:3"
+row quick '.left_out == false' || no "a suite the quick run ran is not known as run: $out"
 
 printf 'exit 0\n' > "$work/tree/scripts/cr/impacted-suites.sh" || exit 1
 selection="" record "short:3"
