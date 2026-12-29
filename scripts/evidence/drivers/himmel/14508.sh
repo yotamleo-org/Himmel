@@ -50,7 +50,13 @@ acquire() {
         HIMMEL_BOAT_EVIDENCE="$case_dir/evidence" HIMMEL_BOAT_POOL_STATE="$case_dir/pool" HIMMEL_BOAT_CLOCK="$case_dir/clock" \
         bash scripts/vm/boat/boat-pool.sh acquire --billed --pool "$1" --max-starts-per-day place >"$case_dir/out" 2>"$case_dir/err"
     rc=$?
-    echo "$4: exit $rc, $(tail -n 1 "$case_dir/err" | sed 's/(slot .*//')"
+    case "$(tail -n 1 "$case_dir/err")" in
+    *local-day-budget*) said="day budget" ;;
+    *included-starts-used*) said="included used" ;;
+    *"boat-pool: started "*) said="started" ;;
+    *) said="other" ;;
+    esac
+    echo "$4: exit $rc, $said"
 }
 
 wallet_record fail
