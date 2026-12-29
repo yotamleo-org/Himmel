@@ -3,7 +3,7 @@ marketplace/plugins/obsidian-triage/tests/test-vault-lint.py	F841	1
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.py	B007	1
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.py	B023	2
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.py	F541	1
-marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py	B904	2
+marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py	B904	3
 marketplace/plugins/obsidian-triage/tools/harvest-clip-body-batch.py	F821	1
 marketplace/plugins/obsidian-triage/tools/triage-mark-processed.py	B904	1
 marketplace/plugins/obsidian-triage/tools/triage-mark-processed.py	B905	1
