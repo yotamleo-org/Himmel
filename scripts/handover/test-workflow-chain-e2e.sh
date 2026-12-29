@@ -98,7 +98,7 @@ ready_pass_bin "$SC/bin"
 cat > "$SC/jira-bin/jira-get" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = get ] && [ "$2" = "$OWN_KEY" ] || exit 1
-printf '{"key":"%s","fields":{"status":{"name":"To Do"},"labels":[]}}\n' "$2"
+case " $* " in *" --json "*) printf '{"key":"%s","fields":{"status":{"name":"To Do"},"labels":[]}}\n' "$2" ;; *) printf '%s\tTask\tTo Do\tt\n' "$2" ;; esac
 STUB
 chmod +x "$SC/jira-bin/jira-get"
 export OWN_KEY="$KP-1" READY_PASS_JIRA_NEXT="$SC/jira-bin/jira-get"

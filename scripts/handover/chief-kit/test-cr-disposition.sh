@@ -43,7 +43,7 @@ exit 91
 STUB
 cat > "$tmp/bin/jira" <<'STUB'
 #!/usr/bin/env bash
-[ "$1" = get ] && [ "$2" = @@KP@@-6352 ] && { printf '@@KP@@-6352\tBug\tTo Do\tt\n'; exit 0; }
+[ "$1" = get ] && case "$2" in @@KP@@-6352|@@KP@@-1) printf '%s\tBug\tTo Do\tt\n' "$2"; exit 0 ;; esac
 echo "Issue does not exist" >&2; exit 1
 STUB
 sed -i.kpbak "s/@@KP@@/$KP/g" "$tmp/bin/jira"; rm -f "$tmp/bin/jira".kpbak  # prim-ok: test fixture placeholder fill
@@ -859,6 +859,13 @@ check    "16i: an older GO of the superseding judge rules nothing under the veto
 contains "16i: the Critical only the older GO ruled stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
 contains "16i: the Important the superseding GO ruled passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVJ)"
 rm -rf "$VD"/JVJ "$VD"/JVK
+verdict "$HDIR" JVU "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed"
+sed -i.x '/^mac: /d' "$VD"/JVU/*.md && rm -f "$VD"/JVU/*.x
+chk 93 "$SHA" --trust-path yes
+check    "16j: a GO paper the gate does not count clears nothing -> exit 1" "$rc" "1"
+contains "16j: the line says that this GO was not counted" "$out" "judge JVU's GO at this head was not counted: "
+contains "16j: and gives the gate's own reason" "$out" "carries no valid mac"
+rm -rf "$VD"/JVU
 export READY_STUB_BRANCH=t14
 
 echo "---"

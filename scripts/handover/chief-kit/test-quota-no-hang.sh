@@ -90,6 +90,8 @@ case "$mode" in
     main-only) [ "$tok" = main ] && refused=1 ;;
     main-reads-out) [ "$tok" = main ] && [ "$probe" = 0 ] && refused=1 ;;
     read-only) [ "$tok" = read ] && refused=1 ;;
+    text-out) case "$*" in "pr view "*" --json title,body"*) refused=1 ;; esac ;;
+    hold-out) case "$*" in "pr view "*" -R "*" --json title --jq .title") refused=1 ;; esac ;;
     hung) exec sleep 600 ;;
     hung-after-probe) [ "$probe" = 1 ] || exec sleep 600 ;;
     main-hung) [ "$tok" = main ] && exec sleep 600 ;;
@@ -395,7 +397,7 @@ drive_go() {
     gate_fixture || { emit "FAIL go.sh setup gate_fixture"; return 0; }
     mkdir -p "$cdir/root"
     cd "$GATE_REPO" || return 0
-    AFFECT_FN=affect_go RATE_BOUND=20 XM="gql-late main-hung"
+    AFFECT_FN=affect_go RATE_BOUND=20 XM="gql-late text-out hold-out main-hung"
     for m in $(modes_for); do
         rm -rf "$cdir/root/.locks"
         EXTRA_ENV="HANDOVER_DIR=$cdir/root"$'\n'"HIMMEL_REPO=$GATE_REPO"
@@ -832,8 +834,8 @@ if [ -n "$ONLY" ]; then
 fi
 if [ -n "$MODE_ONLY" ]; then
     known_mode=0
-    for m in $RATE_MODES $HUNG_MODES gql-late main-hung; do [ "$m" = "$MODE_ONLY" ] && known_mode=1; done
-    [ "$known_mode" = 1 ] || { echo "test-quota-no-hang: unknown --mode '$MODE_ONLY' (one of: $RATE_MODES $HUNG_MODES gql-late main-hung)" >&2; exit 2; }
+    for m in $RATE_MODES $HUNG_MODES gql-late text-out hold-out main-hung; do [ "$m" = "$MODE_ONLY" ] && known_mode=1; done
+    [ "$known_mode" = 1 ] || { echo "test-quota-no-hang: unknown --mode '$MODE_ONLY' (one of: $RATE_MODES $HUNG_MODES gql-late text-out hold-out main-hung)" >&2; exit 2; }
 fi
 
 full_bound() {
