@@ -102,6 +102,20 @@ says "a planted graft does not fool the proof" "REFUSED not-exact:"
 
 refused_case guardrail scripts/guardrails/x.sh protected
 refused_case approvalprog scripts/handover/chief-kit/go.sh protected
+refused_case oddname 'scripts/state/naïve.sql' protected
+
+own_list_case() {
+    new_repo "$1" || { fail "$1 (setup: repo)"; return 1; }
+    cp "$SCRIPT_DIR/../ci/ci-trust-paths.txt" "$W/scripts/ci/ci-trust-paths.txt"
+    if ! { g add -A && g commit -qm 'the real list'; }; then fail "$1 (setup: list)"; return 1; fi
+    merge_of "$2" broken || { fail "$1 (setup: merge)"; return 1; }
+    reversal || { fail "$1 (setup: reversal)"; return 1; }
+    view
+    says "$1" "REFUSED protected:"
+}
+own_list_case takebackprog scripts/handover/take-back.sh
+own_list_case gatelib scripts/lib/go-gate.sh
+if bash "$SCRIPT_DIR/../lib/check-pr-title.sh" 'Revert "fix(x): [ACME-1] broken (#12)"' >/dev/null 2>&1; then pass; else fail "GitHub's revert title passes check-pr-title.sh"; fi
 
 new_repo moved || fail "moved (setup: repo)"
 mkdir -p "$W/scripts/hooks"
@@ -167,7 +181,7 @@ M="$T/mog-root"
 mkdir -p "$M/.locks/go" || exit 1
 tb_anchor() {
     cp "$SCRIPT_DIR/../lib/git-clean.sh" "$1/scripts/lib/" || return 1
-    printf '#!/usr/bin/env bash\n[ -z "${STUB_TB_REFUSE:-}" ] || { echo "REFUSED not-exact: stub"; exit 1; }\nif [ -n "${STUB_TB_ONCE:-}" ]; then [ ! -f "%s/once" ] || { echo "REFUSED not-exact: main moved"; exit 1; }; : > "%s/once"; fi\necho "ok m"\n' "$T" "$T" > "$1/scripts/handover/take-back.sh"
+    printf '#!/usr/bin/env bash\n[ -z "${STUB_TB_REFUSE:-}" ] || { echo "REFUSED not-exact: stub"; exit 1; }\nif [ -n "${STUB_TB_OK:-}" ]; then echo . >> "%s/proofs"; [ "$(wc -l < "%s/proofs")" -le "$STUB_TB_OK" ] || { echo "REFUSED not-exact: main moved"; exit 1; }; fi\necho "ok m"\n' "$T" "$T" > "$1/scripts/handover/take-back.sh"
 }
 approve() {
     local mac
@@ -179,20 +193,26 @@ tb_merge() {
         STUB_PR_TITLE="${TB_TITLE-Revert \"fix(x): [ACME-1] broken (#12)\"}" run_mog "$1" "$2" -- --go "${TB_GO:-$M/.locks/go/take-back.77.$MERGED_HEAD}"
 }
 approve 'red main' || fail "approve (setup)"
-tb_merge 0 "a proven take-back merges with no judge, ledger or remainder line"
+tb_merge 0 "an approved exact reversal of a workflow file, with a ticket key in its title and no Remaining: line in its body, merges with no judge GO and no trust-path GO"
 assert_merge_has "the take-back pins its head" "--match-head-commit $MERGED_HEAD"
 assert_merge_lacks "the take-back uses no administrator merge" "--admin"
 assert_jira_log_has "the taken-back ticket is reopened" "transition ACME-1 To Do"
 STUB_TB_REFUSE=1 tb_merge 17 "a head that is no longer the exact reverse does not merge"
 no_merge_call "refused proof"
+assert_jira_log_lacks "a refused take-back moves no ticket" "transition"
 approve 'other words' || fail "approve (setup)"
 tb_merge 17 "an approval not signed for this why line does not merge"
 no_merge_call "edited approval"
 
 approve 'red main' || fail "approve (setup)"
-rm -f "$T/once"
-STUB_TB_ONCE=1 tb_merge 17 "main moved between the first proof and the merge call does not merge"
+rm -f "$T/proofs"
+STUB_TB_OK=1 tb_merge 17 "main moved between the first proof and the merge call does not merge"
 no_merge_call "main moved"
+rm -f "$T/proofs"
+STUB_TB_OK=2 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
+    tb_merge 17 "main moved while a restarted required check was awaited: the retry does not merge"
+assert_audit_has "the wait ran" "RESTART-PROBE result=restart"
+assert_audit_lacks "no retry" "MERGE-RETRY"
 for ci in 1 2 3; do
     STUB_CI_RC=$ci tb_merge 14 "a take-back with check-ci exit $ci does not merge"
     no_merge_call "check-ci $ci"

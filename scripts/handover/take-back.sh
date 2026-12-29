@@ -77,11 +77,10 @@ got=${got%%$'\n'*}
 list=$(tb_git show "$main:scripts/ci/ci-trust-paths.txt") || unread "cannot read main's trust list"
 list=$(grep -vE '^[[:space:]]*(#|$)' <<< "$list") || unread "main's trust list is empty"
 list+=$'\n''(^|/)hooks/'$'\n''^scripts/guardrails/'$'\n''^scripts/state/'$'\n''^\.codex/'$'\n''^\.agents/hooks\.json$'$'\n''^core/'$'\n''^scripts/himmel/(phase|go-phase)'
-names=$(tb_git -c core.quotePath=true diff --name-only --no-renames "$main" "$want") || unread "cannot list the changed files"
+names=$(tb_git -c core.quotePath=false diff --no-renames --name-only -z "$main" "$want" | tr '\0' '\n') || unread "cannot list the changed files"
 [ -n "$names" ] || unread "no changed file listed"
 while IFS= read -r f; do
     case "$f" in
-        \"*) refused protected "a file name Git has to quote: $f" ;;
         marketplace/plugins/*) refused plugin "$f: the version bump check refuses an exact reversal of a plugin" ;;
         scripts/ci/ci-trust-paths*.txt) refused protected "$f is the list this check reads" ;;
         .github/workflows/*|scripts/ci/*) continue ;;

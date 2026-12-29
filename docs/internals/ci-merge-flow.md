@@ -105,7 +105,8 @@ The chief's three steps, for the merged PR `<n>`:
 `take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
 on today's main and holds nothing else; both programs ask it, so no judge, recording or
 upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
-(the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`.
+(the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`,
+`not-squash`.
 GitHub's required checks still apply and nothing passes branch protection; if no run
 starts, the merge does not happen. `break-glass.sh revert-main` stays the operator's own
 way for the newest merge.
