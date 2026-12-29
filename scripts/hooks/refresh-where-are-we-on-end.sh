@@ -5,9 +5,9 @@
 # This is the END-of-session counterpart to inject-where-are-we.sh (SessionStart):
 #   - SessionStart RENDERS synchronously from the existing ledger and spawns a
 #     DETACHED refresh only when the ledger is already stale (next-session-warmup).
-#     - SessionEnd (here) refreshes the ledger reflecting the work just done, so the
-#     next session's SessionStart render is already current and its stale-spawn is
-#     redundant. It runs collect.mjs DETACHED (setsid/double-fork via lib/detach.sh)
+#     - SessionEnd (here) refreshes the ledger unless a collection started in the
+#     last 30 minutes, so the next session's SessionStart render is recent when that
+#     collection succeeds. It runs collect.mjs DETACHED (setsid/double-fork via lib/detach.sh)
 #     so session exit is not blocked; such a child survives the
 #     hook's process-group teardown. The collector stamps the freshness marker
 #     (mtime) the SessionStart render reads ONLY on success, so "refreshed Nh ago"
