@@ -300,10 +300,10 @@ if opt["--new"]:
     doc = open(opt["--doc"], encoding="utf-8").read()
     found = []
     for rel in sys.stdin.read().split("\n"):
-        if not rel.startswith(("scripts/", "marketplace/")) or skipped(rel):
+        if skipped(rel):
             continue
         code = code_text(os.path.join(opt["--new"], rel))
-        sent = [literal(w) for w in sent_kinds(rel, code)]
+        sent = [literal(w) for w in sent_kinds(rel, code)] if rel.startswith(("scripts/", "marketplace/")) else []
         sent += ["cadence:" + slug(w.strip("\"'")) for w in CALL.findall(code) if w.strip("\"'") and not any(c in w for c in "<$\u2026")]
         if None in sent and rel not in VARIABLE_SITES:
             found.append(["variable", rel, "", ""])
