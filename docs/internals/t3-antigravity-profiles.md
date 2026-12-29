@@ -183,8 +183,9 @@ For `antigravity_design` that is `.../0a26fb5900d14a0aec6070688e23bf158dc4097e27
 
 `--apply` touches these paths in that home and nothing else:
 
-- `config/hooks.json`, through `scripts/antigravity/install-antigravity-backstop.sh` (that installer
-  also writes `~/.gemini/config/hooks.json` and every other provider home's `config/hooks.json`);
+- `config/hooks.json`, through `scripts/antigravity/install-antigravity-backstop.sh --home <home>`
+  (the installer wires that one home; it writes no bare, `~/.gemini` or other provider home, see
+  "The global backstop is opt-in");
 - `antigravity-acp/` (created mode 700 when missing) and `antigravity-acp/antigravity-oauth-token`, a
   symlink to the bare `antigravity` home's token (see "The login");
 - `config/skills.json`, a regular file (mode 600) written by atomic rename;
@@ -193,6 +194,29 @@ For `antigravity_design` that is `.../0a26fb5900d14a0aec6070688e23bf158dc4097e27
 
 The home is created mode 700 if missing. A pinned skill that is not cached is fetched with `git fetch`,
 so an offline `--apply` exits 2.
+
+## The global backstop is opt-in
+
+On a new install, Antigravity outside Himmel stays vanilla. A plain `install-antigravity-backstop.sh` run (the one
+`himmel-update` makes) wires nothing global there: it prints `SKIPPED` and exits 0. The profile homes
+(`antigravity_chief`, `antigravity_worker` and every other registry profile) are always wired: `--apply`
+passes `--home <home>` for exactly that home, and every plain run refreshes the profile homes that exist.
+
+A luna or medical vault and an adopted repo have no Antigravity hooks unless you ran `--enable-global` or
+work in a Himmel Antigravity profile. A medical vault needs one of the two before Antigravity opens it.
+
+| Command | Effect |
+|---|---|
+| `install-antigravity-backstop.sh --home <dir>` | wires `<dir>/config/hooks.json` only |
+| `install-antigravity-backstop.sh --enable-global` | writes the marker `~/.himmel/agy-global-backstop` (under `HIMMEL_CONFIG_DIR`), then wires `~/.gemini/config/hooks.json` and every provider home; later plain runs and `himmel-update` keep it wired |
+| `install-antigravity-backstop.sh --global` | the same wiring with no marker; the `~/.gemini` entry it writes is then kept like any existing one |
+| `install-antigravity-backstop.sh --disable-global` | removes the marker and only the `himmel-antigravity-backstop` key from `~/.gemini/config/hooks.json` and every non-registry provider home (including the bare `antigravity` home); a file left empty is deleted, any other hook stays; registry profile homes stay wired; it refuses, touching nothing, if the profile registry (`scripts/t3/antigravity-profiles.json` of the primary checkout) is missing or empty |
+
+`--check` and `--dry-run` write nothing in any mode. An existing machine whose `~/.gemini/config/hooks.json`
+already carries the entry is treated as before: every plain run, `himmel-update` included, refreshes it and the
+provider homes, until `--disable-global` runs. A provider home that carries the entry without one in
+`~/.gemini` keeps it and is refreshed the same way; nothing else is wired. A hooks file there that cannot
+be read is left as it is and named.
 
 ## The login
 
@@ -206,6 +230,11 @@ env that moves it). `--apply` links that path to the bare `antigravity` home's t
 - a stale or dangling link is repaired (`ln -sfn`); a token path that is a directory is refused (rc 2);
 - a symlinked bare home, bare `antigravity-acp` or bare token is not shared (`NOLOGIN`), and with no
   bare login at all it prints `NOLOGIN` and rc stays 0: log in once on the bare instance, then re-run;
+- once per `--apply` run it also links the default agy CLI login,
+  `~/.gemini/antigravity-acp/antigravity-oauth-token`, to the same bare token when the CLI
+  has nothing at that path (plain `ln -s`; a link to nothing is kept and named; `LOGIN-LINKED`, `LOGIN-OK` on a rerun, `LOGIN-KEPT` for
+  a login the CLI already has, `NOLOGIN agy-cli` with no bare login), so `agy usage --json`,
+  which the quota probe runs, reads the same account; the bytes are never read or printed;
 - `--check` fails (`login not shared`) only when the bare login exists and the profile has neither the
   link nor its own token, so a station that never logged in is not blocked. This applies to every
   `--check` caller, with the flag on or off.
@@ -424,6 +453,23 @@ when a harness is not set up, `OK` when its shared skills links are present and 
 existing target, or `~/.agents/skills` is absent with no link), and `WARN` when a set-up home lacks a
 skills link, holds a dangling own or `KEPT` foreign link, misses an explicit registry target, holds a
 `NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check` exits with any status other than 0 or 1).
+
+The same row also checks the optional working-principles block (`adopt.sh --with-user-rules`) in
+`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`. Its lines start with `rules:`.
+It asks the installer's own functions in dry-run mode, writes nothing and prints no line of a rules file.
+
+| State | Row |
+|---|---|
+| every set-up home has the block | `OK` |
+| no harness home is set up | `INFO` |
+| the block was chosen and a set-up home lacks it | `WARN` naming the file, with a command that adds only the block |
+| a set-up home lacks it and no install record says it was chosen | `INFO` |
+| the installer leaves the file alone: principles written by hand, a changed block, a link, a read-only or unreadable file | `INFO` saying what is there |
+
+The block counts as chosen when the install record (`~/.himmel/provenance.jsonl`) holds an `insert` row for it
+after the last uninstall. A block without such a row does not count, and neither does a row for one of the two
+former texts: the installer once added the block without asking. The named command adds only the block.
+`adopt.sh --scope user --with-user-rules` adds it too, but also wires the user-scope hooks and plugins.
 
 ## Smoke
 

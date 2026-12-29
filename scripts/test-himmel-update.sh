@@ -389,7 +389,7 @@ export T26_MARK="$TMP/t26-mark"
 rm -f "$T26_MARK"
 t26_rc=0
 HIMMEL_UPDATE_LOG_DIR="$TMP/t26-logs" HIMMEL_UPDATE_CLAUDE_BIN="$TMP/t24-claude" HIMMEL_UPDATE_AUTOSTASH='' \
-    python3 -I -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    python3 -I "$(dirname "$SCRIPT")/himmelctl/test/pty-run.py" 300 \
     bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --no-sudo >/dev/null 2>&1 || t26_rc=$?
 assert_eq "terminal update: exits 0" "0" "$t26_rc"
 assert_eq "terminal update: the child sees a terminal stdout" "tty" "$(cat "$T26_MARK" 2>/dev/null)"

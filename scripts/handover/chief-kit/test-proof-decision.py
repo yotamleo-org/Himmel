@@ -926,8 +926,8 @@ class ChiefDecision(unittest.TestCase):
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
         (self.live / 'state' / 'status-events.jsonl').unlink()
         self.body(79, self.CODE)
-        self.merge(79, stage='pre-merge', result='pending', head='abc')
-        self.merge(79, contract=None, result='not-merged', head='abc')
+        self.merge(79, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
+        self.merge(79, contract=None, result='not-merged', head='abc0000000000000000000000000000000000000')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
         self.assertFalse(any(c.startswith('pr view 79 ') for c in self.gh_calls()))
 
@@ -1320,9 +1320,9 @@ class ChiefDecision(unittest.TestCase):
         for name, body, blocks in (('code', self.CODE, True), ('no code', self.NO_CODE, False)):
             with self.subTest(case=name):
                 env = self.world()
-                (self.live / 'merged-on-github').write_text('#!/bin/sh\nprintf "MERGED abc\\n"\n')
+                (self.live / 'merged-on-github').write_text('#!/bin/sh\nprintf "MERGED abc0000000000000000000000000000000000000\\n"\n')
                 (self.live / 'state' / 'status-events.jsonl').write_text('')
-                self.merge(77, stage='pre-merge', result='pending', head='abc')
+                self.merge(77, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
                 self.body(77, body)
                 close = self.decide('--check', env=env)
                 rows, out = self.dispatcher_says_work_remains(env, ())
@@ -1332,7 +1332,7 @@ class ChiefDecision(unittest.TestCase):
 
     def test_a_warning_from_the_status_log_helper_is_could_not_read_not_no_partial_merge(self):
         env = self.world()
-        self.merge(77, stage='pre-merge', result='pending', head='abc')
+        self.merge(77, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
         self.body(77, self.CODE)
         before = (self.b / 'owed.jsonl').read_bytes()
         for mode in ('--check', '--settle'):
@@ -1341,7 +1341,7 @@ class ChiefDecision(unittest.TestCase):
             self.assertIn('unreadable', r.stderr)
             self.assertIn('PR 77', r.stderr)
             self.assertEqual((self.b / 'owed.jsonl').read_bytes(), before)
-        (self.live / 'merged-on-github').write_text('#!/bin/sh\nprintf "MERGED abc\\n"\n')
+        (self.live / 'merged-on-github').write_text('#!/bin/sh\nprintf "MERGED abc0000000000000000000000000000000000000\\n"\n')
         r = self.decide('--check', env={**env, 'MERGE_ROWS_BUDGET_SECS': '0'})
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn('unreadable', r.stderr)
@@ -1363,6 +1363,130 @@ class ChiefDecision(unittest.TestCase):
         (self.live / 'state' / 'status-events.jsonl').write_text(
             f'{{"event":"merge","key":"OTHER-1","contract":"no","result":"noop"}}\n{{"event":"merge","key":"{KP}-9848","contract":"yes","result":"noop"}}\n')
         self.assertEqual(self.decide('--check', env=env).returncode, 0)
+
+    HELPER = HERE.parent.parent / 'lib' / 'merge-rows-effective.py'
+
+    def pre_merge(self, pr, key=f'{KP}-9848', head='abc0000000000000000000000000000000000000'):
+        return {'ts': 't', 'event': 'merge', 'key': key, 'pr': pr, 'head': head, 'result': 'pending', 'stage': 'pre-merge', 'contract': 'no'}
+
+    def answer(self, script):
+        stub = self.live / 'merged-on-github'
+        stub.write_text('#!/bin/sh\n' + script + '\n')
+        stub.chmod(0o755)
+
+    def effective(self, env, rows):
+        log = self.live / 'state' / 'status-events.jsonl'
+        log.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        return subprocess.run(['python3', '-I', str(self.HELPER), str(log)], text=True, capture_output=True, env={**os.environ, **env})
+
+    def warnings(self, result):
+        return [line for line in result.stderr.splitlines() if 'warn:' in line]
+
+    def test_10361_H1_an_answer_that_is_not_a_state_and_a_head_drops_the_row_with_a_warning_naming_the_key(self):
+        env = self.world()
+        for said in ('true', "printf 'garbage\\n'", "printf 'MERGED\\n'", "printf 'MERGED abc0000000000000000000000000000000000000 extra\\n'", "printf 'WEIRD abc0000000000000000000000000000000000000\\n'"):
+            with self.subTest(answer=said):
+                self.answer(said)
+                r = self.effective(env, [self.pre_merge('77')])
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+                warned = self.warnings(r)
+                self.assertEqual(len(warned), 1, r.stderr)
+                self.assertIn('PR 77', warned[0])
+                self.assertTrue(warned[0].endswith(f' key={KP}-9848'), warned[0])
+
+    def test_10361_H2_a_pre_merge_row_whose_pr_is_not_a_number_is_dropped_with_a_warning(self):
+        env = self.world()
+        self.answer("printf 'MERGED abc0000000000000000000000000000000000000\\n'")
+        r = self.effective(env, [self.pre_merge('abc')])
+        self.assertEqual(r.stdout, '')
+        warned = self.warnings(r)
+        self.assertEqual(len(warned), 1, r.stderr)
+        self.assertIn("'abc'", warned[0])
+        self.assertTrue(warned[0].endswith(f' key={KP}-9848'), warned[0])
+
+    def test_10361_H3_a_state_and_a_head_from_github_is_its_own_answer_and_warns_nothing(self):
+        env = self.world()
+        for said, kept in (('MERGED abc0000000000000000000000000000000000000', True), ('OPEN abc0000000000000000000000000000000000000', False), ('CLOSED abc0000000000000000000000000000000000000', False), ('MERGED def0000000000000000000000000000000000000', False)):
+            with self.subTest(answer=said):
+                self.answer("printf '%s\\n' '" + said + "'")
+                r = self.effective(env, [self.pre_merge('77')])
+                self.assertEqual((bool(r.stdout), r.stderr), (kept, ''))
+
+    def test_10361_H9_a_state_without_a_full_head_warns_and_drops_the_row(self):
+        env = self.world()
+        for said in ('MERGED null', 'OPEN null', 'CLOSED null', 'MERGED abc0000', 'MERGED ' + 'g' * 40, 'MERGED ' + 'a' * 41):
+            with self.subTest(answer=said):
+                self.answer("printf '%s\\n' '" + said + "'")
+                r = self.effective(env, [self.pre_merge('77')])
+                self.assertEqual((r.returncode, r.stdout), (0, ''), r.stderr)
+                warned = self.warnings(r)
+                self.assertEqual(len(warned), 1, r.stderr)
+                self.assertIn(f"PR 77 answered '{said}'", warned[0])
+                self.assertTrue(warned[0].endswith(f' key={KP}-9848'), warned[0])
+
+    def test_10361_H10_a_state_without_a_full_head_refuses_the_close_of_its_own_key_and_of_no_other(self):
+        for said in ('MERGED null', 'OPEN null', 'MERGED abc0000'):
+            for key, refused in ((f'{KP}-9848', True), ('OTHER-1', False)):
+                with self.subTest(answer=said, key=key):
+                    env = self.world()
+                    (self.live / 'state' / 'status-events.jsonl').write_text('')
+                    self.merge(77, key=key, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
+                    self.body(77, self.NO_CODE)
+                    self.answer("printf '%s\\n' '" + said + "'")
+                    r = self.decide('--check', env=env)
+                    self.assertEqual(r.returncode != 0, refused, r.stderr)
+                    if refused:
+                        self.assertIn(f"answered '{said}'", r.stderr)
+
+    def test_10361_H4_a_garbled_answer_for_the_closing_ticket_refuses_the_close(self):
+        env = self.world()
+        self.merge(77, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
+        self.body(77, self.NO_CODE)
+        self.answer("printf 'garbage\\n'")
+        r = self.decide('--check', env=env)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn('unreadable', r.stderr)
+        self.assertIn("answered 'garbage'", r.stderr)
+
+    def test_10361_H5_a_garbled_answer_for_another_ticket_does_not_block_this_close(self):
+        env = self.world()
+        self.merge(77, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
+        self.merge(78, key='OTHER-1', stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
+        self.body(77, self.NO_CODE)
+        self.answer('case "$3" in 78) printf "garbage\\n" ;; *) printf "MERGED abc0000000000000000000000000000000000000\\n" ;; esac')
+        r = self.decide('--check', env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def live_remainder_over(self, stderr):
+        env = self.world()
+        self.merge(77)
+        module = self.module()
+        done = subprocess.CompletedProcess([], 0, '', stderr)
+        with mock.patch.dict(os.environ, {'TICKET_STATUS_STATE_DIR': env['TICKET_STATUS_STATE_DIR']}), \
+                mock.patch.object(module.subprocess, 'run', return_value=done):
+            return module.live_remainder(f'{KP}-9848')
+
+    def test_10361_H6_a_warning_with_no_key_still_makes_the_close_unreadable(self):
+        blocking, unreadable = self.live_remainder_over('merge-rows-effective: warn: something older than the key tail\n')
+        self.assertEqual(blocking, [])
+        self.assertIn('the log helper warned', unreadable[0])
+
+    def test_10361_H7_two_keys_on_one_pr_and_head_each_get_their_own_warning_for_every_warning_kind(self):
+        env = self.world()
+        rows = [self.pre_merge('77'), self.pre_merge('77', key='OTHER-1')]
+        for said in ("printf 'garbage\\n'", 'exit 3'):
+            with self.subTest(answer=said):
+                self.answer(said)
+                r = self.effective(env, rows)
+                self.assertEqual(r.stdout, '')
+                self.assertEqual(sorted(line.rsplit(' ', 1)[1] for line in self.warnings(r)), [f'key={KP}-9848', 'key=OTHER-1'], r.stderr)
+        self.answer("printf 'garbage\\n'")
+        r = self.effective({**env, 'MERGE_ROWS_BUDGET_SECS': '0'}, rows)
+        self.assertEqual(sorted(line.rsplit(' ', 1)[1] for line in self.warnings(r)), [f'key={KP}-9848', 'key=OTHER-1'], r.stderr)
+
+    def test_10361_H8_a_quoted_answer_that_holds_this_key_does_not_make_another_keys_warning_count(self):
+        warn = f"merge-rows-effective: warn: PR 78 answered 'garbage key={KP}-9848' on GitHub, not a state and a head; its pre-merge row is not counted key=OTHER-1\n"
+        self.assertEqual(self.live_remainder_over(warn), ([], []))
 
     def test_a_reconciliation_step_closed_with_the_remainder_open_is_replaced_by_a_new_open_one(self):
         env = self.world()
@@ -1668,7 +1792,7 @@ class ChiefDecision(unittest.TestCase):
         self.assertIn('status log', r.stderr)
         self.assertIn('unreadable', r.stderr)
         (self.live / 'state' / 'status-events.jsonl').write_text('')
-        self.merge(79, stage='pre-merge', result='pending', head='abc')
+        self.merge(79, stage='pre-merge', result='pending', head='abc0000000000000000000000000000000000000')
         slow = self.live / 'merged-on-github'
         slow.write_text('#!/bin/sh\nsleep 30\n')
         started = time.monotonic()

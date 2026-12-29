@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: The drift-fix job file finds the user's own programs (codex in ~/.local/bin, bun in ~/.bun/bin) under cron's search path, and a full update that cannot find Claude or Codex names both in its last line instead of ending as updated.
+# evidence: With "off" for the worktree clean-up in the settings file, the hourly state chores and the daily doctor do not call the clean-up, while without the file both do; the drift-fix job file still finds the user's own programs, and a full update still names a Claude or Codex it cannot find.
 # not-shown: the real crontab and the operator's station; no job is armed and no real update runs
-# mutate: scripts/upstreams/drift-fix-cadence.sh::printf 'PATH="$HOME/.local/bin:$PATH"\nexport PATH\n'
+# verify: fix
+# mutate: scripts/lib/worktree-ceiling.sh::DOCTORCAD_WORKTREE_PRUNE=off ]
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -52,7 +53,7 @@ git -C "$clone" commit -q -m scaffold
 git -C "$clone" push -q origin HEAD:main
 git -C "$clone" branch -q --set-upstream-to=origin/main
 printf '{}\n' > "$home/.claude/plugins/installed_plugins.json"
-out="$(USERPROFILE='' HOME="$home" HIMMEL_UPDATE_CLAUDE_BIN="$work/no-claude" CODEX_BIN="$work/no-codex" CODEX_HOME="$home/.codex" \
+out="$(USERPROFILE='' HOME="$home" XDG_STATE_HOME="$home/.local/state" XDG_CONFIG_HOME="$home/.config" HIMMEL_UPDATE_CLAUDE_BIN="$work/no-claude" CODEX_BIN="$work/no-codex" CODEX_HOME="$home/.codex" \
     HERMES_HOME="$work/no-hermes" CLAUDE_CONFIG_DIR="$home/.claude" HIMMEL_UPDATE_VERBOSE=1 \
     CLAUDE_USER_SETTINGS="$home/.claude/settings.json" bash "$clone/scripts/himmel-update.sh" 2>&1)"
 last="$(printf '%s\n' "$out" | tail -n 1)"
@@ -64,4 +65,37 @@ case "$last" in
     *"NOT complete"*"Claude plugins (claude CLI not on PATH)"*"Codex ("*) ;;
     *) fail "the last line does not name Claude and Codex" ;;
 esac
+
+echo "3. the worktree clean-up switched off in a settings folder: the hourly chores and the daily doctor"
+unset DOCTORCAD_WORKTREE_PRUNE
+settings="$work/settings"
+primary="$work/primary"
+calls="$work/calls"
+mkdir -p "$settings" "$work/none" "$primary/scripts"
+printf '{"policy":{"DOCTORCAD_WORKTREE_PRUNE":"off"}}\n' >"$settings/config.json"
+git init -q "$primary"
+cp -r "$repo/scripts/lib" "$primary/scripts/lib"
+cp "$repo/scripts/doctor-cadence.sh" "$repo/scripts/doctor-counts.sh" "$primary/scripts/"
+# shellcheck disable=SC2016  # the stubs expand these when they run
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >>"$CALLS"\n[ "$1" != pr-cache ] || echo row\n' >"$primary/scripts/worktree.sh"
+printf '#!/usr/bin/env bash\necho "Summary: 0 FAIL, 0 WARN"\n' >"$primary/scripts/himmel-doctor.sh"
+printf 'process.exit(0);\n' >"$work/inventory.js"
+
+fire() {
+    local settings_dir="$1" label="$2"
+    : >"$calls"
+    HOME="$home" HIMMEL_CONFIG_DIR="$settings_dir" CALLS="$calls" STATE_FEED_STATE_DIR="$work/feed-$label" STATE_FEED_WORKTREE="$primary/scripts/worktree.sh" \
+        STATE_FEED_IMPORT_WORK="$work/inventory.js" bash scripts/state/state-feed-cadence.sh run-hourly --repo "$primary" >/dev/null 2>&1
+    chores="$(grep -c '^prune' "$calls")"
+    : >"$calls"
+    HOME="$home" HIMMEL_CONFIG_DIR="$settings_dir" CALLS="$calls" HIMMEL_DOCTOR_STATE_DIR="$work/doctor-$label" DOCTORCAD_JIRA_CMD=/bin/false \
+        bash "$primary/scripts/doctor-cadence.sh" run >/dev/null 2>&1
+    doctor="$(grep -c . "$calls")"
+    echo "$label: clean-up calls by the hourly chores $chores, by the daily doctor $doctor"
+}
+fire "$settings" switched-off
+off_chores="$chores" off_doctor="$doctor"
+fire "$work/none" no-settings-file
+[ "$chores" -gt 0 ] && [ "$doctor" -gt 0 ] || fail "the control without a settings file does not call the clean-up"
+[ "$off_chores" -eq 0 ] && [ "$off_doctor" -eq 0 ] || fail "the clean-up is called with off in the settings file"
 echo "EVIDENCE-CLAIM holds"

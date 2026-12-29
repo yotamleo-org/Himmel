@@ -15,6 +15,8 @@ RUNNER_DIR="${SCORECARD_RUNNER_DIR:-${HOME:-}/.claude/stability-scorecard-cadenc
 . "$SCRIPT_DIR/../lib/gh-read.sh"
 # shellcheck source=../lib/gh-quota.sh
 . "$SCRIPT_DIR/../lib/gh-quota.sh"
+# shellcheck source=../lib/crontab-locked-rmw.sh
+. "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 1
 
 pool_wait() {
   local now t r best="" secs=60
@@ -184,6 +186,13 @@ cron_read() {
     esac
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_without() { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; }; }
+already_armed() { echo "ERR scorecard: already armed: $TASK_NAME (use --force to replace)" >&2; return 3; }
+arm_edit() {
+    [ -z "$(cron_entry)" ] || [ "$force" -ne 0 ] || { already_armed; return; }
+    cron_without
+    printf '%s\n' "$entry"
+}
 
 cmd_arm() {
     local hour=6 minute=20 force=0 dry=0 root runner entry slug
@@ -208,8 +217,8 @@ cmd_arm() {
     root="$(resolve_primary)" || { echo "ERR scorecard: cannot resolve the primary checkout" >&2; return 2; }
     cron_read || return 4
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
-        echo "ERR scorecard: already armed: $TASK_NAME (use --force to replace)" >&2
-        return 3
+        already_armed
+        return
     fi
     runner="$RUNNER_DIR/stability-scorecard.sh"
     entry="$minute $hour * * * \"${runner//%/\\%}\" # $TASK_NAME"
@@ -232,8 +241,7 @@ cmd_arm() {
         printf '%q %q run >> "$log" 2>&1\n' "$(command -v bash)" "$root/scripts/eval/stability-scorecard.sh"
     } >"$runner" || { echo "ERR scorecard: cannot write the runner $runner" >&2; return 4; }
     chmod +x "$runner" || return 4
-    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; }; printf '%s\n' "$entry"; } | $CRONTAB_BIN - \
-        || { echo "ERR scorecard: crontab install failed" >&2; return 4; }
+    crontab_locked_rmw "$CRONTAB_BIN" arm_edit || return
     echo "stability-scorecard ARMED: $hour:$minute daily — $runner (status: bash scripts/eval/stability-scorecard.sh status)"
 }
 
@@ -252,7 +260,7 @@ cmd_disarm() {
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "${CRONTAB_BIN%% *}" stability-scorecard-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
-    { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; } | $CRONTAB_BIN - || return 4
+    crontab_locked_rmw "$CRONTAB_BIN" cron_without || return 4
     rm -f "$RUNNER_DIR/stability-scorecard.sh"
     echo "stability-scorecard: disarmed"
 }

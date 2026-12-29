@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: balance-machines.mjs rejects a malformed machine registry, picks the idle secondary machine over a busier primary, refuses when every machine is full, and route.mjs machine turns a T3 thread listing into occupancy and refuses a malformed one with exit 2 and empty stdout.
+# evidence: balance-machines.mjs rejects a malformed machine registry, picks the idle secondary machine over a busier primary, refuses when every machine is full, and route.mjs machine turns a T3 thread listing into occupancy and refuses a malformed one with exit 2 and empty stdout; machine-advice.mjs names the free machine when this one is busy, and none when the other one is full, stuck, busy, silent or not reachable for T3.
 # verify: feature
-# mutate: scripts/lanes/balance-machines.mjs:109
-# not-shown: a live T3 thread listing from a running fleet (https://github.com/yotamleo-org/Himmel), which a caller pipes into --threads-file
+# mutate: scripts/lanes/machine-advice.mjs::return { ...seen, state: 'free' };
+# not-shown: a real second machine over ssh (https://github.com/yotamleo-org/Himmel); a stand-in ssh prints its load and thread listing, a stand-in t3 the machine list
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -37,4 +37,30 @@ out="$(rm_ pick --config "$d/m.json" --capability node --threads-file "$d/badt.j
 rc=$?
 [ "$rc" = 2 ] || fail "malformed-snapshot-exit-$rc"
 [ -z "$out" ] || fail malformed-snapshot-stdout
+
+unset T3_SEND_BIN T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
+here=11111111-1111-4111-8111-111111111111 there=22222222-2222-4222-8222-222222222222
+mkdir -p "$d/home" "$d/t3/userdata" "$d/bin"
+echo "$here" >"$d/t3/userdata/environment-id"
+printf '#!/bin/sh\ncat "%s/load" "%s/there.json"\n' "$d" "$d" >"$d/bin/ssh"
+printf '#!/bin/sh\ncat "%s/t3.json"\n' "$d" >"$d/bin/t3"
+chmod +x "$d/bin/ssh" "$d/bin/t3"
+cat >"$d/registry.json" <<JSON
+[{"id":"here","environmentId":"$here","busyAt":0,"os":"linux","arch":"x86_64","maxSlots":1,"capabilities":["node","shell"],"quotaPool":"q","enabled":true},
+{"id":"there","environmentId":"$there","sshAlias":"there","repoPath":"/srv/himmel","os":"macos","arch":"arm64","maxSlots":1,"capabilities":["node","shell"],"quotaPool":"q","enabled":true}]
+JSON
+advice() {
+    echo "$1" >"$d/there.json"
+    printf '%s %s\nup 1 day, load average: %s, 0.00, 0.00\n4\n' "${4:-$there}" "$(date +%s)" "${2:-0.50}" >"$d/load"
+    echo '[{"environmentId":"'"$there"'","status":"'"${3:-reachable}"'"}]' >"$d/t3.json"
+    HOME="$d/home" T3CODE_HOME="$d/t3" HIMMEL_MACHINES_CONFIG="$d/registry.json" PATH="$d/bin:$PATH" node scripts/lanes/machine-advice.mjs advise 2>/dev/null | jq -r '.move.id'
+}
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+[ "$(advice '{"threads":[]}')" = there ] || fail free-machine-not-named
+[ "$(advice "{\"threads\":[{\"status\":\"running\",\"updatedAt\":\"$now\"}]}")" = null ] || fail full-machine-named
+[ "$(advice '{"threads":[{"status":"preparing","updatedAt":"2026-01-01T00:00:00Z"}]}')" = null ] || fail stuck-machine-named
+[ "$(advice 'silent')" = null ] || fail silent-machine-named
+[ "$(advice '{"threads":[]}' 4.00)" = null ] || fail busy-machine-named
+[ "$(advice '{"threads":[]}' 0.50 unreachable)" = null ] || fail unreachable-machine-named
+[ "$(advice '{"threads":[]}' 0.50 reachable "$here")" = null ] || fail other-machine-behind-the-ssh-name
 echo "EVIDENCE-CLAIM holds"

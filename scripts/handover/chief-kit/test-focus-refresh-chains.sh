@@ -121,6 +121,19 @@ stage_left=""
 for f in "$tmp"/doc/.focus-stage.*; do [ -e "$f" ] && stage_left=yes; done
 check "the stage left no staged file behind" "$stage_left" ""
 
+if command -v flock >/dev/null 2>&1; then
+    reset
+    exec 7>>"$tmp/mir/HIMMEL.lock"; flock -n 7
+    refresh 7>&-
+    exec 7>&-
+    check "a held lock prints busy and exits 0" "$(cat "$tmp/rc") $(out)" "0 focus=busy"
+    mkdir -p "$tmp/badlock"; printf '#!/bin/sh\nexit 65\n' > "$tmp/badlock/flock"; chmod +x "$tmp/badlock/flock"
+    PATH="$tmp/badlock:$PATH" refresh
+    check "a lock call that fails is a failed refresh, not busy" "$(cat "$tmp/rc") $(out)" "1 focus=FAILED:lock"
+    contains "and stderr names the lock and the exit code" "$(cat "$tmp/err")" "cannot take $tmp/mir/HIMMEL.lock (lock call exit 65)"
+    check "and --status keeps showing it" "$(bash "$FOCUS" --doc "$DOC" --status)" "focus=FAILED:lock"
+fi
+
 reset
 mv "$REGISTRY" "$tmp/doc/chains.json"
 refresh
@@ -394,7 +407,8 @@ check "a gh health row is still published over a good file" "$(grep -c '^HEALTH 
 
 cat >"$tmp/bin/drift-bound" <<'EOS'
 #!/usr/bin/env bash
-tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$DRIFT_BOUND_OUT"
+if [ -r "/proc/$PPID/cmdline" ]; then tr '\0' ' ' < "/proc/$PPID/cmdline"; else ps -ww -o args= -p "$PPID"; fi |
+    awk '{print $4}' > "$DRIFT_BOUND_OUT"
 echo "sdrift=0"
 EOS
 chmod +x "$tmp/bin/drift-bound"
@@ -535,7 +549,23 @@ case "${WGH_MODE:-}:${GH_TOKEN:+read}" in
 esac
 echo '[]'
 EOS
+if [ "$(uname -s)" = Darwin ]; then
+    mkdir -p "$HOME/Library/Keychains"; : >"$HOME/Library/Keychains/login.keychain-db"
+    cat >"$WB/bin/security" <<'EOS'
+#!/usr/bin/env bash
+verb="${1:-}"; shift
+case "$verb" in
+    show-keychain-info) [ "$(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked)" != "b true" ] || exit 36 ;;
+    find-generic-password)
+        while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift ;; -a) key="$2"; shift ;; esac; shift; done
+        case "$svc" in himmel:project:*) exec secret-tool lookup service himmel key "$key" project "${svc#himmel:project:}" ;; esac
+        exec secret-tool lookup service himmel key "$key" scope user ;;
+    *) exit 1 ;;
+esac
+EOS
+fi
 chmod +x "$WB"/bin/*
+[ "$(uname -s)" != Darwin ] || [ "$(PATH="$WB/bin:$PATH" command -v security)" = "$WB/bin/security" ] || { echo "FAIL the security stand-in does not resolve first"; exit 1; }
 wrun() {
     reset; : > "$WB/wallet.log"; : > "$WB/gh.log"
     WGH_MODE="$1" WALLET_LOG="$WB/wallet.log" WGH_LOG="$WB/gh.log" WALLET_TOK_vm2="$FRTOK" WALLET_TOK_vm="$FRTOK2" \

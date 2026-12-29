@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, projectFlags } from "../server";
 import { readProjects } from "../projects";
-import { stubKeyring } from "./keyring-stub";
+import { stubKeychain, stubKeyring } from "./keyring-stub";
 const KP = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
@@ -29,9 +29,10 @@ function boot(extraEnv: Record<string, string> = {}) {
   const cache = (name: string, rows: object[]) => writeFileSync(join(feeds, `${name}.json`), JSON.stringify({ rows }));
   cache("himmel", [shared, row("mine", "warn", "project"), row("fine", "ok", "project")]);
   cache("luna", [shared, row("lunabad", "fail", "project", { by: "configure", tile: "tracker" })]);
+  stubKeychain(home);
   const s = startServer({ onIdle: () => {},
     port: 0, token: TOKEN, projectRoot: here,
-    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: home, HANDOVER_DIR: root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1", ...extraEnv },
+    env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HANDOVER_DIR: root, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1", ...extraEnv, HOME: home },
   });
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return Object.assign(s, { feeds, dir });

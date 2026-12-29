@@ -1,0 +1,255 @@
+// Promise: 002 rows survive, the first post-merge contract wins and replay never reopens a merged slice.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as D from '../db.mjs';
+
+const state = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const base = path.join(os.userInfo().homedir, 'himmel_tmp');
+fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+function fixture(t, pending = false) {
+  const scratch = fs.mkdtempSync(path.join(base, 'state-merges.'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const root = path.join(scratch, 'db'), home = path.join(scratch, 'home');
+  fs.mkdirSync(home, { mode: 0o700 });
+  fs.mkdirSync(root, { mode: 0o700 });
+  const env = { PATH: process.env.PATH, HOME: home, HIMMEL_TMP_ROOT: scratch, HIMMEL_STATE_DB_DIR: root, TICKET_STATUS_STATE_DIR: home, GH_REPO: 'Acme/Primary' };
+  const cli = (...args) => spawnSync(process.execPath, [path.join(state, 'himmel-state.mjs'), ...args], { env, encoding: 'utf8' });
+  const ok = (...args) => { const r = cli(...args); assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout; };
+  const file = path.join(root, 'himmel-state.db');
+  if (pending) {
+    D.resolveRoot({ env, create: true });
+    const db = D.openWriter(file, { create: true });
+    const dir = path.join(scratch, 'old');
+    fs.mkdirSync(dir);
+    for (const name of ['001-v1.sql', '002-rows.sql']) fs.copyFileSync(path.join(state, 'schema', name), path.join(dir, name));
+    D.migrate(db, { dir });
+    D.transact(db, (tx) => tx.append({ kind: 'state.enable', subject: 'state', actor: 't', actor_role: 'system', trust: 'system', body: { generation: 1, scopes: [] } }), { lifecycle: true });
+    db.close();
+  } else ok('enable');
+  const q = (sql) => { const db = D.openReader(file); try { return db.prepare(sql).all().map((r) => ({ ...r })); } finally { db.close(); } };
+  const log = path.join(home, 'status-events.jsonl');
+  const append = (...rows) => fs.appendFileSync(log, rows.map((r) => JSON.stringify(r) + '\n').join(''));
+  const replay = () => { const dir = path.join(scratch, 'ledger'); ok('export', dir); assert.match(ok('rebuild', dir), /zero differences/); };
+  return { cli, ok, q, append, log, replay, file, env };
+}
+
+const row = { event: 'merge', key: 'ACME-8202', pr: '4313', head: 'a'.repeat(40), ts: '2026-12-01T12:00:00Z', result: 'pending', stage: 'pre-jira', contract: 'no', remaining_text: 'Finish the second list' };
+const slice = ['slice', 'add', 'ACME-8202', 'C1a', 'import the list'];
+
+test('a later feed resolves the intent before its cursor and keeps the first merge', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, repo: 'Acme/Other', stage: 'pre-merge' });
+  f.ok('ingest', '--json');
+  assert.equal(f.q('SELECT * FROM merges').length, 0);
+  f.append(row);
+  f.ok('ingest', '--json');
+  f.append({ ...row, stage: undefined, result: 'noop', contract: 'yes', slice: 'wrong' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT repo, remaining FROM merges'), [{ repo: 'acme/other', remaining: row.remaining_text }]);
+  assert.equal(f.q('SELECT * FROM slices').length, 0);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='merge.recorded'").length, 2);
+  f.replay();
+});
+
+test('history accepts only confirmed intents and names an unreadable PR before retry', (t) => {
+  const f = fixture(t);
+  const stub = path.join(f.env.HOME, 'reader.sh');
+  f.env.MERGE_ROWS_GH = 'bash ' + stub;
+  f.append({ ...row, repo: 'Acme/Example', stage: 'pre-merge' });
+  fs.writeFileSync(stub, 'exit 1\n');
+  const failed = f.cli('import', 'merges', f.log);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /PR 4313 unreadable/);
+  assert.equal(f.q('SELECT * FROM merges').length, 0);
+  fs.writeFileSync(stub, 'echo MERGED ' + row.head + '\n');
+  f.ok('import', 'merges', f.log);
+  assert.deepEqual(f.q('SELECT repo FROM merges'), [{ repo: 'acme/example' }]);
+  f.replay();
+});
+
+test('002 accepts rows while 003 is pending and migrates once without losing them', (t) => {
+  const f = fixture(t, true);
+  f.ok('row', 'open', JSON.stringify({ type: 'question', role: 'chief', actor: 't', data: { text: 'Ready?' } }));
+  f.append(row, { event: 'hold', result: 'moved', key: row.key, ts: row.ts, owner: 'operator', reason: 'needs a review' });
+  f.ok('ingest', '--json');
+  assert.equal(f.q('SELECT * FROM merges').length, 0);
+  assert.equal(f.q('SELECT * FROM ticket_holds').length, 1);
+  assert.equal(f.cli(...slice).status, 3);
+  assert.match(f.ok('migrate', 'pending'), /003-merges-slices.sql/);
+  assert.equal(f.ok('migrate', 'pending'), '');
+  assert.equal(f.q('SELECT count(*) n FROM rows')[0].n, 1);
+  assert.equal(f.q('SELECT count(*) n FROM event_kinds WHERE since_schema=3')[0].n, 2);
+  f.ok('import', 'merges', f.log);
+  assert.equal(f.q('SELECT * FROM merges').length, 1);
+  f.replay();
+});
+
+test('secret-shaped remaining work reaches neither the ledger nor the projection', (t) => {
+  const f = fixture(t);
+  const value = 'ghp_' + crypto.randomBytes(18).toString('hex');
+  f.append({ ...row, repo: 'Acme/Example', remaining_text: 'check ' + value },
+    { event: 'hold', result: 'moved', key: row.key, ts: row.ts, owner: 'operator', reason: 'needs a review' },
+    { ...row, pr: '4400', repo: 'Acme/Example', contract: 'yes' });
+  const feed = f.cli('ingest', '--json');
+  assert.equal(feed.status, 0);
+  assert.equal(f.q('SELECT * FROM ticket_holds').length, 1);
+  assert.deepEqual(f.q('SELECT number FROM merges'), [{ number: 4400 }]);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='shadow.diff' AND json_extract(body,'$.detail')='merge-secret'").length, 1);
+  assert.equal(f.q("SELECT offset FROM cursor WHERE source='status-log'")[0].offset, fs.statSync(f.log).size);
+  const history = f.cli('import', 'merges', f.log);
+  assert.notEqual(history.status, 0);
+  assert.ok(!(feed.stderr + feed.stdout + history.stderr + history.stdout).includes(value));
+  assert.equal(f.q("SELECT * FROM events WHERE kind='merge.recorded'").length, 1);
+  f.replay();
+});
+
+test('rebase keeps a prior intent, short text and the known repository', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, stage: 'pre-merge', repo: 'Acme/Other' });
+  f.ok('ingest', '--json');
+  f.append({ ...row, remaining_text: 'Add tests' });
+  f.ok('source', 'rebase', 'status-log', 'fixture');
+  const [merge] = f.q('SELECT repo, remaining FROM merges');
+  assert.equal(merge.repo, 'acme/other');
+  assert.match(merge.remaining, /Add tests/);
+  f.replay();
+});
+
+test('ambiguous intents and unknown outcomes never block a slice', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, stage: 'pre-merge', repo: 'Acme/One' }, { ...row, stage: 'pre-merge', repo: 'Acme/Two' },
+    { ...row, slice: 'one' }, { ...row, pr: '12', repo: 'Acme/One', stage: undefined, result: 'nonsense', slice: 'two' });
+  f.ok('ingest', '--json');
+  assert.equal(f.q('SELECT * FROM v_dispatch_blocked').length, 0);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='shadow.diff' AND json_extract(body,'$.detail')='merge-ambiguous'").length, 1);
+  assert.notEqual(f.cli('import', 'merges', f.log).status, 0);
+  assert.equal(f.q('SELECT * FROM merges').length, 0);
+});
+
+test('a later retry never changes the first contract or invents a second repo across feed boundaries', (t) => {
+  for (const split of [false, true]) {
+    const f = fixture(t);
+    f.append({ ...row, repo: 'Acme/Other', stage: undefined, result: 'noop' });
+    if (split) f.ok('ingest', '--json');
+    f.append({ ...row, repo: 'acme/other', slice: 'retry', contract: 'yes' });
+    if (split) f.ok('ingest', '--json');
+    f.append({ ...row, result: 'noop', stage: undefined, contract: 'yes' });
+    f.ok('ingest', '--json');
+    const first = [{ repo: 'acme/other', contract: 'no', slice: null }];
+    assert.deepEqual(f.q('SELECT repo, contract, slice FROM merges'), first);
+    assert.equal(f.q('SELECT * FROM slices').length, 0);
+    f.ok('import', 'merges', f.log);
+    assert.deepEqual(f.q('SELECT repo, contract, slice FROM merges'), first);
+    f.replay();
+  }
+});
+
+test('a second head for the same repository, PR and ticket keeps the first merge', (t) => {
+  const f = fixture(t);
+  const first = { ...row, repo: 'Acme/Widgets', slice: 'C1a' };
+  const second = { ...first, head: 'b'.repeat(40), contract: 'yes', remaining_text: undefined, slice: 'C1b' };
+  f.append(first, second);
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q("SELECT json_extract(body, '$.sha') AS sha FROM events WHERE kind='merge.recorded' ORDER BY id"),
+    [{ sha: first.head }, { sha: second.head }]);
+  assert.deepEqual(f.q('SELECT sha, contract, remaining, slice FROM merges'),
+    [{ sha: first.head, contract: 'no', remaining: row.remaining_text, slice: first.slice }]);
+  assert.deepEqual(f.q('SELECT slice FROM v_dispatch_blocked'), [{ slice: first.slice }]);
+  f.replay();
+});
+
+test('a malformed repository never selects the primary checkout or stalls a later merge', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, repo: false }, { ...row, repo: 'Acme/' + 'a'.repeat(1024), pr: '2' },
+    { ...row, repo: 'Acme/Other', pr: '3' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT repo, number FROM merges'), [{ repo: 'acme/other', number: 3 }]);
+  assert.equal(f.q("SELECT * FROM events WHERE kind='shadow.diff' AND json_extract(body,'$.detail')='merge-invalid-repo'").length, 2);
+  assert.notEqual(f.cli('import', 'merges', f.log).status, 0);
+});
+
+test('#4313 keeps pre-Jira text through a later result, both feeds, both backfills and rebuild', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, repo: 'Acme/Widgets', stage: 'pre-merge' }, row, { ...row, result: 'noop', stage: undefined, contract: 'yes' });
+  f.ok('ingest', '--json');
+  const want = [{ repo: 'acme/widgets', number: 4313, remaining: row.remaining_text }];
+  const query = 'SELECT repo, number, remaining FROM v_partial_merges';
+  assert.deepEqual(f.q(query), want);
+  f.ok('ingest', '--json');
+  f.ok('import', 'merges', f.log);
+  const count = f.q("SELECT count(*) n FROM events WHERE kind='merge.recorded'");
+  f.ok('import', 'merges', f.log);
+  assert.deepEqual(f.q("SELECT count(*) n FROM events WHERE kind='merge.recorded'"), count);
+  assert.deepEqual(f.q(query), want);
+  f.replay();
+});
+
+test('a completing PR leaves the earlier partial merge in the ticket history', (t) => {
+  const f = fixture(t);
+  const partial = { ...row, repo: 'Acme/Widgets' };
+  f.append(partial);
+  f.ok('ingest', '--json');
+  f.append({ ...partial, pr: '4400', head: 'b'.repeat(40), contract: 'yes', remaining_text: undefined });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT ticket, number, contract FROM merges ORDER BY number'),
+    [{ ticket: row.key, number: 4313, contract: 'no' }, { ticket: row.key, number: 4400, contract: 'yes' }]);
+  assert.deepEqual(f.q('SELECT ticket, number, remaining FROM v_partial_merges'),
+    [{ ticket: row.key, number: 4313, remaining: row.remaining_text }]);
+  f.replay();
+});
+
+test('adding the same open slice is a no-op and a different spec conflicts', (t) => {
+  const f = fixture(t);
+  f.ok(...slice);
+  const events = f.q('SELECT id FROM events ORDER BY id');
+  assert.equal(f.q("SELECT count(*) n FROM events WHERE kind='slice.added'")[0].n, 1);
+  f.ok(...slice);
+  assert.deepEqual(f.q('SELECT id FROM events ORDER BY id'), events);
+  const conflict = f.cli(...slice.slice(0, -1), 'another spec');
+  assert.equal(conflict.status, 4);
+  assert.match(conflict.stderr, /different spec/);
+  assert.deepEqual(f.q('SELECT spec, state FROM slices'), [{ spec: slice[4], state: 'open' }]);
+  f.replay();
+});
+
+test('#4379 names a merged slice, keeps the feed lease and cannot be reopened', (t) => {
+  const f = fixture(t);
+  const db = D.openWriter(f.file);
+  try {
+    D.acquireLease(db, 'test-run');
+    f.ok(...slice);
+    assert.ok(db.prepare("SELECT 1 FROM cache_meta WHERE key='lease'").get());
+  } finally { db.close(); }
+  f.append({ ...row, repo: 'Acme/Example', pr: '4379', slice: 'C1a', remaining_text: undefined });
+  f.ok('import', 'merges', f.log, '--dry-run');
+  assert.equal(f.q('SELECT * FROM merges').length, 0);
+  f.ok('import', 'merges', f.log);
+  f.ok('import', 'merges', f.log);
+  f.ok('ingest', '--json');
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT spec, state, pr FROM slices'), [{ spec: slice[4], state: 'merged', pr: 4379 }]);
+  const refusal = f.cli(...slice);
+  assert.equal(refusal.status, 4);
+  assert.match(refusal.stderr, /4379/);
+  assert.match(f.q('SELECT why FROM v_dispatch_blocked')[0].why, /4379/);
+  assert.match(f.q('SELECT remaining FROM merges')[0].remaining, /4379/);
+  f.replay();
+});
+
+test('feed ignores intent and cancellation, keeps repository identity and infers only a missing repo', (t) => {
+  const f = fixture(t);
+  f.append({ ...row, stage: 'pre-merge', pr: '1' }, { ...row, result: 'not-merged', pr: '2' },
+    { ...row, repo: 'ACME/One', slice: 'two' }, { ...row, repo: 'Acme/Two' },
+    { ...row, key: 'ACME-7308', pr: '3', contract: 'yes' });
+  f.ok('ingest', '--json');
+  assert.deepEqual(f.q('SELECT repo FROM merges ORDER BY repo').map((r) => r.repo), ['acme/one', 'acme/primary', 'acme/two']);
+  assert.deepEqual(f.q('SELECT ticket,slice FROM v_dispatch_blocked'), [{ ticket: row.key, slice: 'two' }]);
+  assert.equal(f.q("SELECT count(*) n FROM events WHERE kind='merge.recorded' AND json_extract(body,'$.repo_inferred')=1")[0].n, 1);
+  f.replay();
+});

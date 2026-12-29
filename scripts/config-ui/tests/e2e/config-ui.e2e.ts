@@ -267,12 +267,20 @@ test("health: bank card shows the newest row with bank numbers; I2 the ledger is
   expect(h.ledgerLines()).toBe(1);
 });
 
-test("health: refresh re-probes the doctor feed inside the server's 30 s cache and the verdict follows", async ({ page }) => {
+test("health: refresh re-probes the doctor feed inside the server's 15 min cache and the verdict follows", async ({ page }) => {
   await openHealth(page, { clean: true });
   await expect(verdictWord(page)).toHaveText("All clear");
   h.writeFeed({});
   await page.locator('[data-act="refresh-health"]').click();
   await expect(verdictWord(page)).toHaveText("Act now");
+});
+
+test("health: coming back to the page brings the report's age up to date, though the report is the same", async ({ page }) => {
+  await openHealth(page, { clean: true, generatedAt: new Date().toISOString() });
+  await expect(page.locator("#verdict")).toContainText("checked just now");
+  await page.clock.setFixedTime(Date.now() + 12 * 60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#verdict")).toContainText("checked 12 min ago");
 });
 
 test("health: refresh re-reads the Fleet census, so a chief row follows a chief starting or stopping", async ({ page }) => {

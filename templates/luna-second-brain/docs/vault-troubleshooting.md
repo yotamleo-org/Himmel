@@ -112,12 +112,7 @@ triaged clip and reports a false negative ("clip never captured"). Search
 ## Searching and pushing
 
 <!-- mem:a552ac14a466 -->
-No vault MCP is loaded by default. If you connect the obsidian-vault MCP
-yourself, its `obsidian_simple_search` matches each space-separated
-query word as a substring anywhere in a note, not as a whole word, a phrase or
-a fuzzy match, so a hit is only a candidate to read and a misspelled word finds
-nothing. On the push side, a
-vault branch with no upstream makes an automated `git push` fail with "has no
+No vault MCP is loaded by default. On the push side, a vault branch with no upstream makes an automated `git push` fail with "has no
 upstream branch"; set it once with `git push -u origin <branch>`.
 
 Next: setting the vault up on another machine, [`setup/new-machine.md`](setup/new-machine.md).

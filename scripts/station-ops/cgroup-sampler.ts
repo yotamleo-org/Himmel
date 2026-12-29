@@ -239,7 +239,7 @@ export function abortSignals(history: Row[], cur: Row, events: Event[], recent: 
   } else if ((crond == null || crond.oom_policy === null) && lastKnown((c) => c?.oom_policy) === "continue") {
     add({ unit: "cronie.service", class: "unknown", reason: "cronie.service OOMPolicy is unreadable while the fence is on" });
   }
-  if (fleetSilent(history, cur)) add({ unit: UI_UNIT, class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" });
+  if (fleetSilent(history, cur)) add({ unit: UI_UNIT, class: "unknown", reason: "/api/mode unanswered for 5 min" });
   return [...out.values()];
 }
 
@@ -420,7 +420,7 @@ export async function fleetAnswers(env: Env, doFetch: typeof fetch = fetch): Pro
   try { unit = readFileSync(join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", UI_UNIT), "utf8"); } catch {}
   const port = Number(/--service --port (\d+)/.exec(unit)?.[1] ?? DEFAULT_PORT);
   try {
-    return (await doFetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000), redirect: "error" })).ok;
+    return (await doFetch(`http://127.0.0.1:${port}/api/mode`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000), redirect: "error" })).ok;
   } catch {
     return false;
   }

@@ -2,7 +2,7 @@
 // scripts, started only when their input is found: named in the settings (environment, himmel.conf, the checkout's .env)
 // or the newest file of that name under the handover root. Everything here lives in a scratch directory, the checkout root included.
 import { test, expect, afterEach, mock } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -134,6 +134,21 @@ test("13230: a read or a parse that fails, and a ticket of unknown status, are n
   expect(failedOf(env).sort()).toEqual([`${KP}-5 category`, "handoff items"]);
 });
 
+test("13270: an unknown category is named as not understood, with quotes or without", () => {
+  for (const written of ['"Sideways"', "Sideways"]) {
+    const s = scratch(), env = owedFixture(s, `queue: ${KP}-2 chief step`);
+    writeFileSync(join(s.mirror, `${KP}-5.md`), mirrorIssue(5, "To Do", "To Do", [], "odd status").replace('statusCategory: "To Do"', `statusCategory: ${written}`));
+    expect([written, failedOf(env)]).toEqual([written, [`${KP}-5 category`]]);
+  }
+});
+
+test("13270: a review folder that cannot be looked at is a failed read, and one that does not exist is not", () => {
+  const s = scratch(), env = owedFixture(s, `queue: ${KP}-2 chief step`);
+  expect(failedOf(env)).toEqual([]);
+  symlinkSync("ledgers", join(s.d, "specs", "ledgers"));
+  expect(failedOf(env)).toEqual(["round ledger"]);
+});
+
 test("13230: the program that reads the questions leaves out a pool hold and names what it could not read", () => {
   const s = scratch(), line = `${KP}-2 hold on the operator's words`, state = join(s.d, "tick");
   const env = { ...owedFixture(s, `pool-disposition: ${line}`), TICK_STATE_DIR: state };
@@ -180,6 +195,25 @@ test("view parity: raw categories keep valid peers; malformed category remains r
   });
   expect(missing.state === "ok" && missing.items.find((i) => i.source === "chief doc" && i.key === `${KP}-2`)?.actor).toBe("unknown");
   expect(missing.state === "ok" && missing.items.find((i) => i.source === "chief doc" && i.key === `${KP}-3`)?.actor).toBe("operator");
+});
+
+test("13824: a round answer of 1.2 MB is read, and a finding or unsigned spec is shown for an open ticket, not for a Done one", async () => {
+  const s = scratch();
+  const env = owedFixture(s, `queue: ${KP}-2 chief step`);
+  for (const n of [1, 2]) writeFileSync(join(s.d, "specs", "designs", `${KP}-${n}-plan.critic-spec-r1.md`), "SPEC CLEAN\n");
+  const finding = { critical_open: [{ id: "c1", class: "security", kind: "spec", round: 1, verdict_path: "v.md" }] };
+  const big = join(s.d, "round.mjs");
+  writeFileSync(big, `process.stdout.write(JSON.stringify({ cap: 3, classes: ["security"], keys: ${JSON.stringify({ [`${KP}-1`]: finding, [`${KP}-2`]: finding })}, pad: "x".repeat(1_200_000) }));\n`);
+  const real = childProcess.execFileSync as (...x: unknown[]) => unknown;
+  let stubbed = true;
+  mock.module("node:child_process", () => ({ ...childProcess, execFileSync: (file: string, args: string[], o: unknown) => real(file, stubbed && args[0]?.endsWith("chief-route.ts") ? [big] : args, o) }));
+  const fresh = await import("../board?big-round");
+  const o = fresh.readOwed(env);
+  stubbed = false;
+  if (o.state !== "ok") throw new Error(o.reason);
+  expect(o.unread).not.toContain("round ledger");
+  expect(o.items.filter((i) => i.source === "unsigned spec" || i.source === "operator-critical finding").map((i) => [i.source, i.key]))
+    .toEqual([["unsigned spec", `${KP}-2`], ["operator-critical finding", `${KP}-2`]]);
 });
 
 const mirrorIssue = (n: number, status: string, cat: string, blockedBy: string[], title: string) =>

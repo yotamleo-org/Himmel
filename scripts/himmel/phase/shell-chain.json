@@ -1,0 +1,190 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PreToolUse:0",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/guard-identical-denied-retry.sh",
+          "guard": "guard-identical-denied-retry",
+          "order": 0,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/guard-merge-compound.sh",
+          "guard": "guard-merge-compound",
+          "order": 1,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/auto-approve-safe-bash.sh",
+          "guard": "auto-approve-safe-bash",
+          "order": 2,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/check-cr-marker-on-pr-create.sh",
+          "guard": "check-cr-marker-on-pr-create",
+          "order": 3,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-fork-sync-pr.sh",
+          "guard": "block-fork-sync-pr",
+          "order": 4,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-jira-compound-write.sh",
+          "guard": "block-jira-compound-write",
+          "order": 5,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-tail-pipe-on-gates.sh",
+          "guard": "block-tail-pipe-on-gates",
+          "order": 6,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-read-secrets.sh",
+          "guard": "block-read-secrets",
+          "order": 7,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/read-clamp.sh",
+          "guard": "read-clamp",
+          "order": 8,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-destructive-commands.sh",
+          "guard": "block-destructive-commands",
+          "order": 9,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-git-stash.sh",
+          "guard": "block-git-stash",
+          "order": 10,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-bare-qmd-query.sh",
+          "guard": "block-bare-qmd-query",
+          "order": 11,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-rogue-claude-schedule.sh",
+          "guard": "block-rogue-claude-schedule",
+          "order": 12,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-chokepoint-env-prefix.sh",
+          "guard": "block-chokepoint-env-prefix",
+          "order": 13,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/require-quiet-run.sh",
+          "guard": "require-quiet-run",
+          "order": 14,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-edit-live-settings.sh",
+          "guard": "block-edit-live-settings",
+          "order": 15,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-write-into-main-checkout.sh",
+          "guard": "block-write-into-main-checkout",
+          "order": 16,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-bank-lift-writes.sh",
+          "guard": "block-bank-lift-writes",
+          "order": 17,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-himmel-config-writes.sh",
+          "guard": "block-himmel-config-writes",
+          "order": 18,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/guard-relay-writes.sh",
+          "guard": "guard-relay-writes",
+          "order": 19,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/guard-bus-store.sh",
+          "guard": "guard-bus-store",
+          "order": 20,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-subagent-release-operator.sh",
+          "guard": "block-subagent-release-operator",
+          "order": 21,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-station-load-test.sh",
+          "guard": "block-station-load-test",
+          "order": 22,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/block-unbounded-tmp-walk.sh",
+          "guard": "block-unbounded-tmp-walk",
+          "order": 23,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/guard-pr-check-literal.sh",
+          "guard": "guard-pr-check-literal",
+          "order": 24,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/guard-chief-ctl-role.sh",
+          "guard": "guard-chief-ctl-role",
+          "order": 25,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/guard-outside-issue-create.sh",
+          "guard": "guard-outside-issue-create",
+          "order": 26,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/allow-thread-resolve.sh",
+          "guard": "allow-thread-resolve",
+          "order": 27,
+          "timeout_ms": 9500
+        },
+        {
+          "script": "scripts/hooks/approval-grant-check.sh",
+          "guard": "approval-grant-check",
+          "order": 28,
+          "timeout_ms": 9500,
+          "look_for_approval": true
+        }
+      ]
+    }
+  ]
+}

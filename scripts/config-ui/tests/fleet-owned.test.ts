@@ -97,6 +97,28 @@ test("12586: a registry root outside every scope brings its descendants, found t
   expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual([...BASE_OWNED, [520, "thr-b"], [521, "thr-b"]].sort((a, b) => (a[0] as number) - (b[0] as number)));
 });
 
+test("13327: a worker and its child share one search for a session outside the provider log tail", async () => {
+  const h = host((w) => {
+    w.logs["events.chief.log"] += '{"sessionId":"other","key":"x:thread:other:y"}\n'.repeat(4_001);
+  });
+  let reads = 0;
+  const fs = { ...realFs, read: async (path: string) => {
+    if (path.endsWith("/events.chief.log")) reads++;
+    return realFs.read(path);
+  } };
+  expect(pairs(await ownedPids(deps(h, { fs }), live(h.w)))).toEqual(BASE_OWNED);
+  expect(reads).toBe(1);
+});
+
+test("13327: a session named only at the end of a long provider log finds its thread at the first look", async () => {
+  const h = host((w) => {
+    const [name, line] = Object.entries(w.logs)[0], late = "sess-late-1";
+    w.procs.find((p) => p.pid === 400)!.argv = ["claude", `--session-id=${late}`];
+    w.logs[name] = `${"x".repeat(1023)}\n`.repeat(9 * 1024) + line.replace("sess-chief-1", late);
+  });
+  expect(pairs(await ownedPids(deps(h), live(h.w)))).toEqual(BASE_OWNED);
+});
+
 test("12586: a pid reused since the registry wrote it is not owned, and a registry file whose owner died is skipped", async () => {
   const h = host();
   const owned = async () => (await ownedPids(deps(h), live(h.w))).map((o) => o.pid);
@@ -313,4 +335,19 @@ test("12722: a child reading another thread's rollout file does not make a Codex
 test("12722: a Codex scope with no loaded thread is not attributed by a child's working directory", async () => {
   const t = await threadsOf(linked({ scopes: { "t3code-codex-i.scope": [1000] } }));
   expect(t["thr-a"].pids).toEqual([]);
+});
+
+test("an older ownership match across a chunk boundary needs no whole provider log", async () => {
+  const h = host((w) => {
+    const name = "events.chief.log";
+    const filler = '{"sessionId":"other","key":"x:thread:other:y","text":"' + "漢".repeat(80) + '"}\n';
+    w.logs[name] = "x".repeat(256 * 1024 - 20) + "\n" + w.logs[name] + filler.repeat(4100);
+  });
+  let whole = 0;
+  const fs = { ...realFs, read: async (path: string) => {
+    if (path.endsWith("events.chief.log")) whole++;
+    return realFs.read(path);
+  } };
+  expect(pairs(await ownedPids(deps(h, { fs }), live(h.w)))).toEqual(BASE_OWNED);
+  expect(whole).toBe(0);
 });

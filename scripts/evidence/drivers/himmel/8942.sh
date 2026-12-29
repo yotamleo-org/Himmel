@@ -40,6 +40,7 @@ printf '#!/bin/sh\nexec python3 "%s" "$@" --projects "%s" --state-dir "%s"\n' "$
 chmod +x "$w/bin/backfill"
 CADENCE_ALERT_FILE="$w/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$w/alert-sent" CADENCE_ALERT_SEND_CMD="$w/bin/quiet" \
     CADENCE_ALERT_STREAK_DIR="$w/streak" CADENCE_ALERT_SEND_FAILED_MARK="$w/send-failed" FAILURE_REVIEW_BACKFILL="$w/bin/backfill" \
+    FAILURE_REVIEW_SLOW_TESTS="$w/bin/quiet" \
     FAILURE_REVIEW_PREFLIGHT="$w/bin/preflight" FAILURE_REVIEW_NOTIFY_CMD="$w/bin/quiet" FAILURE_REVIEW_FRICTION_CMD="" \
     HIMMEL_FAILURE_REVIEW_DIR="$w/review" HIMMEL_FAILURE_ROUTES_STATE="$w/routes.json" HIMMEL_EVAL_CHANGES_LEDGER="$w/changes.jsonl" \
     bash "$cad" run > "$w/cadence.out" 2>&1
