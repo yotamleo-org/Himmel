@@ -16,11 +16,9 @@ if (plainFetch) window.fetch = (async (...args: Parameters<typeof fetch>) => {
   return r;
 }) as typeof fetch;
 function showKeyStore(state: string | null | undefined) {
-  const shown = state ? document.getElementById("key-store-unread") : null;
-  if (state === "read") shown?.remove();
-  if (state !== "unread" || shown) return;
+  if (state !== "unread" || document.getElementById("key-store-unread")) return;
   const el = document.createElement("div");
-  el.id = "key-store-unread"; el.className = "run-error"; el.textContent = "The key store could not be read (locked or not there). Values held only there are not hidden on these pages. Check with himmel-secrets status.";
+  el.id = "key-store-unread"; el.className = "run-error"; el.textContent = "The key store could not be read (locked or not there). Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
   el.setAttribute("role", "alert");
   document.body.prepend(el);
 }

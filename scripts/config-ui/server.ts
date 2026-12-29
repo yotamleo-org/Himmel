@@ -1121,7 +1121,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
-      if (literalsKnown && res.status !== 401 && new URL(req.url).pathname.startsWith("/api/")) res.headers.set("x-himmel-key-store", keyStoreUnread ? "unread" : "read");
+      if (literalsKnown && !literalsFailed && res.status !== 401 && new URL(req.url).pathname.startsWith("/api/")) res.headers.set("x-himmel-key-store", keyStoreUnread ? "unread" : "read");
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },
