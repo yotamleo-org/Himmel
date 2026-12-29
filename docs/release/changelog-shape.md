@@ -41,18 +41,18 @@ its pull request. One line per item, kind first: `new`, `changed`, `update` and
 
 Three good ones:
 
-```
+```text
 ## Release note
 - changed: On a new computer, Himmel's safety checks for Antigravity now run only inside Himmel projects. If you want them everywhere, you can switch them on in the installer. A computer that already has them keeps them.
 - changed: If you use Antigravity with more than one account, updates used to miss the extra accounts. Now every update refreshes the safety checks in each account that already has them. You don't need to do anything. If Himmel can't read one of your Antigravity settings files, it leaves the file alone and tells you which one.
 ```
 
-```
+```text
 ## Release note
 - new: The run page shows a live board, so you can see what is running without reloading.
 ```
 
-```
+```text
 ## Release note
 - update: Run `himmel update` once. Your settings stay as they are.
 ```
