@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# boat-pool.sh — a warm pool of boat.dev sandboxes: a reused sandbox costs no start, and an idle one is deleted.
+# boat-pool.sh — a warm pool of boat.dev sandboxes. Only an awake sandbox costs no start to reuse.
 # standalone-cli: operator — suite and proof runs on warm sandboxes by hand
 # Usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> -- <cmd...> | fanout --worktree <wt> --suites-file <file> | status [--json] | reap [--watch] | drain
 # shellcheck disable=SC2015,SC2016
@@ -191,8 +191,8 @@ admit_start() {
     local limits units reason fits wallet
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
     ! boat_closed || { echo closed; return 4; }
-    units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
-        '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
+    units="$(state_read | jq --arg type "$TYPE" --arg wake "${1-}" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
+        '[.sandboxes[].type, ($type | select($wake == ""))] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
     wallet="$(boat_wallet_record "$PLAN")"
     reason="$(jq -rn --argjson l "$limits" --argjson wallet "$wallet" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) "$BOAT_WALLET_JQ"'
@@ -319,7 +319,6 @@ claim() {
     boat_lock_wait "$left" || rc=4
     WAITED=$((WAITED + SECONDS - since))
     if [ "$rc" != 0 ]; then
-        unplace "$slot"
         log "the account's lock stayed busy for $((SECONDS - since)) seconds"
         log "admission refused: active-cap"
         return "$rc"
@@ -332,7 +331,6 @@ claim() {
         if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
     else rc=$?; fi
     boat_unlock
-    unplace "$slot"
     if [ "$rc" = 5 ]; then log "$reason"; else refused_start "$reason"; fi
     return "$rc"
 }
@@ -357,7 +355,7 @@ start_one() {
         --arg slot "$slot" --arg type "$TYPE" --arg config "$CONFIG")" || die 2 "$MALFORMED"
     reason="$(jq -r '.refused // empty' <<<"$out")"
     [ -z "$reason" ] || { refused_start "$reason"; return 4; }
-    [ "$PLAN" != paid100 ] || claim "$slot" || return
+    [ "$PLAN" != paid100 ] || claim "$slot" || { rc=$?; unplace "$slot"; return "$rc"; }
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
     [ -z "$FROM" ] || set -- "$@" --from "$FROM"
@@ -391,6 +389,38 @@ day_budget_left() {
     used="$(state_read | jq --argjson now "$NOW" '[.starts[] | select($now - . < 86400)] | length')" && [ -n "$used" ] || { echo state-malformed; return 4; }
     [ "$used" -lt "$DAY_BUDGET" ] || { echo local-day-budget; return 4; }
 }
+reuse_one() {
+    local id="$1" slot="$2" rows state reason booked rc
+    rows="$(listing "himmel-pool-slot=$slot")" &&
+        state="$(jq -er --arg id "$id" '[.. | objects | select(.id == $id)] | select(length == 1) | .[0].state | strings' <<<"$rows")" ||
+        { log "cannot tell whether $id is awake"; return 4; }
+    case "$state" in
+        ready|idle|running) log "reused $id (0 starts)"; return 0 ;;
+        stopped|archived|asleep|sleeping) ;;
+        *) log "cannot tell whether $id is awake"; return 4 ;;
+    esac
+    if [ "$PLAN" = paid100 ]; then
+        claim "$slot" || return
+    else
+        reason="$(admit_start wake)" || { refused_start "$reason"; return 4; }
+    fi
+    now
+    booked="$(tx 'if any(.sandboxes[]; .slot == $slot and .busy.pid == $pid) | not then {state: ., out: "lease-lost"}
+        elif ([.starts[] | select($now - . < 86400)] | length) >= $budget then {state: ., out: "local-day-budget"}
+        else {state: (.starts = ([.starts[] | select($now - . < 86400)] + [$now])
+            | .sandboxes |= map(if .slot == $slot then .busy.until = ($now + 900) else . end)), out: "ok"} end' \
+        --arg slot "$slot" --argjson pid "$$" --argjson budget "$DAY_BUDGET" --argjson now "$NOW")" || die 2 "$MALFORMED"
+    if [ "$booked" != '"ok"' ]; then
+        grant_done "$slot"
+        refused_start "$(jq -r . <<<"$booked")"
+        return 4
+    fi
+    CLI_SECS=600 boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
+    rc=$?
+    grant_done "$slot"
+    [ "$rc" = 0 ] || { log "cannot resume $id"; return 4; }
+    log "reused $id (1 start)"
+}
 lease() {
     local out old_id old_slot reason rc
     CAPACITY=""
@@ -398,7 +428,7 @@ lease() {
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
         | if $pick != null then {state: (.sandboxes |= map(if .slot == $pick.slot then .busy = {pid: $pid, since: $now, until: $until} else . end)),
-                out: {action: "reuse", id: $pick.id, worktree: $pick.worktree}}
+                out: {action: "reuse", id: $pick.id, slot: $pick.slot, worktree: $pick.worktree}}
           elif (.sandboxes | length) < $max then {state: ., out: {action: "start"}}
           else ([.sandboxes[] | select(.state == "warm" and .busy == null and .config != $config)] | sort_by(.last_used) | first) as $old
             | if $old == null then {state: ., out: {action: "full"}}
@@ -406,7 +436,14 @@ lease() {
                 out: {action: "evict", id: $old.id, slot: $old.slot}} end end' \
         --arg wt "$1" --arg config "$CONFIG" --argjson now "$NOW" --argjson pid "$$" --argjson until $((NOW + TIMEOUT + IDLE_TTL)) --argjson max "$MAX")" || die 2 "$MALFORMED"
     case "$(jq -r .action <<<"$out")" in
-        reuse) LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"; log "reused $LEASE_ID (0 starts)" ;;
+        reuse)
+            LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"
+            reuse_one "$LEASE_ID" "$(jq -r .slot <<<"$out")" || {
+                rc=$?
+                tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null else . end) | {state: ., out: null}' \
+                    --arg id "$LEASE_ID" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
+                return "$rc"
+            } ;;
         start) start_one hold || return; LEASE_ID="$NEW_ID" LEASE_WT="" ;;
         evict)
             old_id="$(jq -r .id <<<"$out")" old_slot="$(jq -r .slot <<<"$out")"

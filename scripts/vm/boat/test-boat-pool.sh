@@ -774,6 +774,46 @@ wrap_boat() {
     chmod +x "$CASE/bin/boat"
 }
 
+if [ -z "$groups" ]; then
+new_case wake
+pool acquire --billed
+meta="$F/sandboxes/bx_fake1/meta.json"
+jq '.state = "stopped"' "$meta" >"$F/stopped" && mv "$F/stopped" "$meta"
+wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = resume ]; then
+    echo "\$*" >>"$F/calls.log"
+    [ "\$2" = bx_fake1 ] || exit 1
+    jq '.state = "idle"' "$meta" >"$F/awake" && mv "$F/awake" "$meta" || exit 1
+    jq '.starts.day.used += 1' "$F/limits.json" >"$F/woken" && mv "$F/woken" "$F/limits.json"
+    exit
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+run --max-starts-per-day 1 -- true
+check "wake: the local budget refuses it" said "admission refused: local-day-budget"
+check "wake: the refused machine is free again" state_is '.sandboxes[0].busy' null
+for window in minute hour day; do
+    fake ".starts.$window.used = .starts.$window.limit"
+    run -- true
+    check "wake: the $window window refuses it" said "admission refused: remote-window-$window"
+    fake ".starts.$window.used = 0"
+done
+check "wake: refusal sends no resume" calls_are resume 0
+check "wake: refusal sends no extension" calls_are extend 0
+check "wake: no refused start is booked" state_is '.starts | length' 1
+fake '.starts.day.used = 1'
+run --max-sandboxes 1 -- true
+check "wake: the existing machine runs" rc_is 0
+check "wake: one start is reported" said "reused bx_fake1 (1 start)"
+run --max-starts-per-day 2 -- true
+check "wake: awake reuse costs nothing at the cap" said "reused bx_fake1 (0 starts)"
+check "wake: one resume" calls_are resume 1
+check "wake: no replacement" calls_are new 1
+pool status --json
+check "wake: the account and pool agree" jq -e '.starts_last_day == 2 and .remote.starts_day_used == 2' "$CASE/out"
+fi
+
 differences() {
     echo "== another worktree on a warm sandbox ($SHELL_UNDER_TEST) =="
     two_trees "diff-$1"
