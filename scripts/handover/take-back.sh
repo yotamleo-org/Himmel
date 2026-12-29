@@ -76,7 +76,7 @@ got=${got%%$'\n'*}
 
 list=$(tb_git show "$main:scripts/ci/ci-trust-paths.txt") || unread "cannot read main's trust list"
 list=$(grep -vE '^[[:space:]]*(#|$)' <<< "$list") || unread "main's trust list is empty"
-list+=$'\n''(^|/)hooks/'$'\n''^scripts/guardrails/'$'\n''^scripts/state/'$'\n''^\.codex/'$'\n''^\.agents/hooks\.json$'$'\n''^core/'$'\n''^scripts/himmel/(phase|go-phase)'$'\n''^scripts/(hermes|antigravity)/'$'\n''^scripts/.*guard'
+list+=$'\n''(^|/)hooks/'$'\n''^scripts/guardrails/'$'\n''^scripts/state/'$'\n''^\.codex/'$'\n''^\.agents/hooks\.json$'$'\n''^core/'$'\n''^scripts/himmel/(phase|go-phase)'$'\n''^scripts/(hermes|antigravity)/'$'\n''^scripts/.*guard'$'\n''^scripts/codex/'$'\n''^templates/.*/\.claude/'
 names=$(tb_git -c core.quotePath=false diff --no-renames --name-only -z "$main" "$want" | tr '\0' '\n') || unread "cannot list the changed files"
 [ -n "$names" ] || unread "no changed file listed"
 while IFS= read -r f; do
