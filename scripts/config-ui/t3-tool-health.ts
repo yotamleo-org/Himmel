@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { Database } from "bun:sqlite";
+import { openReadOnly } from "../state/open-readonly.mjs";
 import { HEAD, MISSING, HOOK_TOOL, readFreshToolRows, readT3ToolTelemetry, uiReadsTelemetry } from "../telemetry/read.mjs";
 import { guardOf, toolName } from "../eval/worker-digest/t3-tool-health.mjs";
 
@@ -29,7 +30,7 @@ export function readT3ToolRows(env: Env, since: string | null = null): T3ToolRow
   if (!file || !existsSync(file)) return null;
   let db: Database | undefined;
   try {
-    db = new Database(file, { readonly: true });
+    db = openReadOnly(Database, file) as Database;
     db.exec("PRAGMA busy_timeout = 3000");
     const rows = db.query(query(since)).iterate(...(since ? [{ $since: since }] : [])) as Iterable<{ thread: string; session: string | null; day: string; type: string; name: string | null; status: string; head: string | null; missing: number; hook_tool: string | null; n: number; instance: string | null; model: string | null }>;
     const out = new Map<string, T3ToolRow>();

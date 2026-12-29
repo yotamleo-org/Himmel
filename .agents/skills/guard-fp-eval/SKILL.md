@@ -18,3 +18,11 @@ Run without `--dry-run` only when the user asks to file. It then comments on the
 The eval only reads logs and writes tickets. It never edits, relaxes or rewires a guard: a flagged guard is tuned by a separate ticket, with deny controls.
 
 The weekly schedule is `bash scripts/eval/guard-fp-cadence.sh arm [--epic <KEY>]` (Monday 08:00; needs `JIRA_PROJECT_KEY` set; `status`, `disarm`).
+
+For the refusal numbers per guard (refusals, runs, rate per 1,000 runs, the ceiling and owner from `scripts/eval/guard-ceilings.tsv`), run:
+
+```bash
+bash scripts/eval/guard-refusals-cadence.sh run
+```
+
+It prints a table and a warning for guards over their ceiling, and changes nothing. `arm` schedules it weekly; arm it only when the user asks.
