@@ -109,6 +109,7 @@ assert len(workflow["jobs"]) == 1
 job = next(iter(workflow["jobs"].values()))
 assert "permissions" not in job
 assert " ".join(job["if"].split()) == (
+    "github.event.workflow_run.head_repository.full_name == github.repository && "
     "github.event.workflow_run.event == 'pull_request' && "
     "github.event.workflow_run.conclusion == 'failure' && "
     "github.event.workflow_run.run_attempt == 1"
