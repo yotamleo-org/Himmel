@@ -29,7 +29,7 @@ entries or parallel wave prep your prompt asks for, and nothing else.
   an inline `--format` string with no `%G` signature placeholder, never a
   named `pretty` alias.
 - Never open or edit a PR, merge, push, commit, create a worktree, launch, or
-  run `go.sh`, `merge-on-green.sh`, `arm-resume.sh` or `queue-lock.sh`. Every
+  run `go.sh`, `merge-on-green.sh` or `queue-lock.sh`. Every
   other `git` or `gh` write verb is refused too, `git commit`, `git push`,
   `git worktree`, `gh pr create` and `gh pr merge` among them. `Bash` is
   for reading and for the lint your prompt names, nothing else. A dispatch that

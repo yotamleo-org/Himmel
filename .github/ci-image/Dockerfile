@@ -93,10 +93,10 @@ RUN curl -fsSL -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download
 # listed, so a republished or tampered release fails the build; --only-binary=:all: keeps
 # pip from building an sdist (setup.py runs at install time). pip puts shellcheck in
 # /usr/local/bin, ahead of the apt 0.9.0 in /usr/bin.
-COPY requirements-ci.txt requirements-shellcheck.txt /tmp/
+COPY requirements-ci.txt requirements-shellcheck.txt requirements-ruff.txt /tmp/
 RUN python3 -m pip install --no-cache-dir --break-system-packages --ignore-installed --require-hashes --only-binary=:all: \
-      -r /tmp/requirements-ci.txt -r /tmp/requirements-shellcheck.txt \
- && rm -f /tmp/requirements-ci.txt /tmp/requirements-shellcheck.txt
+      -r /tmp/requirements-ci.txt -r /tmp/requirements-shellcheck.txt -r /tmp/requirements-ruff.txt \
+ && rm -f /tmp/requirements-ci.txt /tmp/requirements-shellcheck.txt /tmp/requirements-ruff.txt
 
 # The eMudhra CA compromise (Mozilla bug 2083449) removed emSign ECC Root CA - G3 from the
 # trust stores. The apt ca-certificates above is unpinned, so a rebuild takes the fixed
