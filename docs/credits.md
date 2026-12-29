@@ -48,7 +48,7 @@ How used: installed from the pin, or vendored in-tree where the pin links a vend
 | luna-correlate | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/luna-correlate | yotamleo | MIT | In-tree |
 | motion-lexicon | https://github.com/Ryan-yang125/motion-lexicon | Ryan-yang125 | MIT | v6.0.0 |
 | obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | yotamleo | MIT | In-tree |
-| plannotator-effective-html | https://github.com/yotamleo-org/effective-html | plannotator | MIT | 7aa4900cb2ca4765e09a23b6438550f1101dcc9f |
+| plannotator-effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | f285e00857e393b07c3f7bdfddc811161c36d1ec |
 | platform-design-skills | https://github.com/ehmo/platform-design-skills | ehmo | MIT | 38dad6e1e3c7f0c430a87903b3237f52922e0f4c |
 | popular-web-designs | https://github.com/NousResearch/hermes-agent | Nous Research | MIT | v2026.9.24 |
 | pstack | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan (upstream) / yotamleo (vendor) | MIT | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
@@ -92,7 +92,6 @@ source of truth for the shipped revision; no pin is invented for dormant forks.
 | yotamleo-org/codex | https://github.com/openai/codex | OpenAI | Apache-2.0 | branch main; no pin site registered | dormant |
 | yotamleo-org/codex-plugin-cc | https://github.com/openai/codex-plugin-cc | OpenAI | Apache-2.0 | branch main; no pin site registered | upstream-contribution |
 | yotamleo-org/core | https://github.com/home-assistant/core | Home Assistant contributors | Apache-2.0 | branch dev; no pin site registered | upstream-contribution |
-| yotamleo-org/effective-html | https://github.com/plannotator/effective-html | plannotator | MIT | branch himmel-main; [pin site](../marketplace/.claude-plugin/marketplace.json) | runtime-dependency |
 | yotamleo-org/graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs | Apache-2.0 | branch himmel-main; [pin site](../scripts/lib/graphify-bin.sh) | runtime-dependency |
 | yotamleo-org/hermes-agent | https://github.com/NousResearch/hermes-agent | NousResearch | MIT | branch main; [pin site](../scripts/upstreams.json) | dormant |
 | yotamleo-org/home-assistant.io | https://github.com/home-assistant/home-assistant.io | Home Assistant contributors | CC-BY-NC-SA-4.0 | branch current; no pin site registered | upstream-contribution |

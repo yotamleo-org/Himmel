@@ -176,10 +176,10 @@
       "name": "plannotator-effective-html",
       "source": {
         "source": "url",
-        "url": "https://github.com/yotamleo-org/effective-html.git",
-        "sha": "7aa4900cb2ca4765e09a23b6438550f1101dcc9f"
+        "url": "https://github.com/plannotator/effective-html.git",
+        "sha": "f285e00857e393b07c3f7bdfddc811161c36d1ec"
       },
-      "description": "[plannotator, himmel fork yotamleo-org/effective-html pending upstream PR https://github.com/plannotator/effective-html/pull/31 (next 16.4.1 bump); no other carried delta] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to a fork commit SHA per himmel supply-chain policy; re-pin to upstream once #31 merges. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
+      "description": "[plannotator] Effective HTML annotation/plugin tooling. Sourced via an explicit HTTPS git url (NOT the `github` shorthand, which clones over SSH and fails host-key verification on a fresh machine with no github.com in ~/.ssh/known_hosts). Pinned to an upstream commit SHA per himmel supply-chain policy. Upstream companion PR merged: https://github.com/plannotator/effective-html/pull/26 (their own marketplace.json now uses the same explicit-url source; pin includes it).",
       "author": {
         "name": "plannotator",
         "url": "https://github.com/plannotator"

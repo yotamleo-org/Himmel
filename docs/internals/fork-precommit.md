@@ -80,7 +80,6 @@ forks tracked as himmel adapters (standard: `docs/internals/fork-adapters.md`).
 | codex-plugin-cc | main | JS / Python | none | none | yes |
 | caveman | main | Go | none | `.editorconfig` | yes |
 | codex | main | Rust | none | prettier | yes |
-| effective-html | main | HTML / none | none | none | none |
 
 Archived forks (`claude-statusline`, `claude-squad`) need no hooks.
 
