@@ -32,7 +32,7 @@ process.exit(0);
 EOF
 seen="$(bun "$w/check.mjs" "$repo")" || fail "the reader did not load"
 echo "$seen"
-want="$(cat <<'EOF'
+cat >"$w/want" <<'EOF'
 Read "(file)" first
 Read "(file)" first
 Read \"(file)\"
@@ -45,6 +45,5 @@ Read (file) now
 Read "(file) Letter
 Open '(file)' and CPU/RAM
 EOF
-)"
-[ "$seen" = "$want" ] || fail "quoted path or /srv output did not match"
+[ "$seen" = "$(cat "$w/want")" ] || fail "quoted path or /srv output did not match"
 echo "EVIDENCE-CLAIM holds"
