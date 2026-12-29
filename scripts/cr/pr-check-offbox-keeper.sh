@@ -124,7 +124,7 @@ make_guest() {
 # shellcheck disable=SC2329
 drop_guest() {
     [ -n "$guest" ] || return 0
-    sudo -n bash -c '[ ! -f "$1" ] || kill "$(cat "$1")"' _ "$door/sshd.pid" </dev/null >/dev/null 2>&1
+    [ ! -f "$door/sshd.pid" ] || sudo -n pkill -F "$door/sshd.pid" </dev/null >/dev/null 2>&1
     local user=$guest uid=$guest_uid test_home linger="${linger%/*}/$guest" kept="$kept-guest"
     test_home=$(getent passwd "$user" | cut -d: -f6)
     test_home=${test_home:-/home/$user}
