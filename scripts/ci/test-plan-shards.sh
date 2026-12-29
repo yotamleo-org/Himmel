@@ -33,6 +33,7 @@
 # Usage: bash scripts/ci/test-plan-shards.sh
 # Exit codes: 0 — all cases passed; 1 — at least one failed.
 set -uo pipefail
+unset EVENT_NAME
 
 # shellcheck source=run-shell-tests-fixture.sh
 # shellcheck disable=SC1091
