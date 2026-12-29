@@ -41,7 +41,7 @@ The chief supplies these paths in the launching shell:
   ENOENT), a later change in `test/render.test.ts` (`608952484`,
   the render test uses a temp cache dir and a temp HOME for npm), and the
   re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), instead requires
-  `101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2`.
+  `19ac945c4666db8b80a8b7e76a0646e5ff49108b30364c6e18b5d6a5f90ed383`.
   `test-model-check-report.sh` fails if the vendored tree in the checkout stops
   hashing to this pin.
   That variant changes `run.ts` to forbid automatic installation and includes
@@ -106,7 +106,10 @@ the report also runs `qa-model-replay.mjs` for that model, which runs the
 registry's suites from the PR head on private checkouts, without network where
 `bwrap` works and with the caller's own access where it does not (see
 [`blackbox-qa.md`](blackbox-qa.md#model-replay)). Do not run a model id on a
-change you do not trust there. Java (`JAVA`) and the pinned jar are the same.
+change you do not trust there, or where no test may run. With
+`PREPUBLISH_OFFBOX` on `google` or `boat-google` a model id starts nothing: the
+script says so, exits 3 and writes no report. The run of a covered change is asked
+for before the merge instead (see [`blackbox-qa.md`](blackbox-qa.md#in-the-prepublish-check)). Java (`JAVA`) and the pinned jar are the same.
 The replay takes the registry's own model files from the state bucket, not the
 `.tla` argument.
 
@@ -142,8 +145,11 @@ is not an exhaustive pass. No automatic retry or widening of constants occurs.
 Exit 0 means bounded checks hold, and for a model id that the replay answered
 `CLEAR-BOUNDED`; 1 means a counterexample, or a `CONFIRMED` replay; 2 means an
 error, stale head or an incomplete check (including unchecked/stopped checks, a
-report with no checked-rules section, or a replay that is not a pass); 3 means Java
-is absent and the feature stayed off. An exit 2 can still include a useful bug
+report with no checked-rules section, or a replay that is not a pass); 3 means the
+feature stayed off: Java is absent, or a model id was given where the tests of
+this computer go to a test machine or `PREPUBLISH_TESTS_HERE` is `off`. When
+that setting cannot be read, a model id ends with 2 and starts nothing. An exit 2
+can still include a useful bug
 trace: do not mistake partial evidence for a clean result.
 
 ## Judge hand-off and replay

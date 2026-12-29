@@ -976,7 +976,11 @@ build_claude_payload() {
         input as $in
         | ($in.toolCall.args // {}) as $a
         | (if $mode == "bash" then {command: ($a.CommandLine // "")}
-           elif $mode == "file" then {file_path: ($a.Path // "")}
+           elif $mode == "file" then
+             ([$a.StartLine, $a.EndLine] | map(if type == "number" and . >= 1 and . == floor then floor else null end)) as [$first, $last]
+             | {file_path: ($a.Path // "")}
+             + (if $mt == "Read" and $first != null then {offset: $first} else {} end)
+             + (if $mt == "Read" and $last != null and $last >= ($first // 1) then {limit: ($last - ($first // 1) + 1)} else {} end)
            elif $mode == "lazy" then ($a.Arguments // {})
            else $a end) as $ti
         | {
@@ -1182,6 +1186,12 @@ case "$RAW_TOOL" in
             block-himmel-config-writes.sh \
             guard-bus-store.sh \
             guard-pr-check-literal.sh \
+            block-worker-write-fence.sh \
+            block-station-load-test.sh \
+            block-unbounded-tmp-walk.sh \
+            guard-chief-ctl-role.sh \
+            guard-outside-issue-create.sh \
+            guard-rm-writes.sh \
             peer-taint-gate.sh
         exit 0
         ;;
@@ -1234,7 +1244,10 @@ case "$RAW_TOOL" in
             block-bank-lift-writes.sh \
             block-himmel-config-writes.sh \
             guard-bus-store.sh \
-            peer-taint-gate.sh
+            guard-rm-writes.sh \
+            guard-decision-number.sh \
+            peer-taint-gate.sh \
+            check-write-hold.sh
         exit 0
         ;;
     write_file)
@@ -1261,7 +1274,10 @@ case "$RAW_TOOL" in
             block-bank-lift-writes.sh \
             block-himmel-config-writes.sh \
             guard-bus-store.sh \
-            peer-taint-gate.sh
+            guard-rm-writes.sh \
+            guard-decision-number.sh \
+            peer-taint-gate.sh \
+            check-write-hold.sh
         exit 0
         ;;
     invoke_subagent)

@@ -49,6 +49,7 @@ mkdir -p "$node_dir" || fail "cannot create $node_dir"
 ln -s "$node_bin" "$node_dir/node" || fail "cannot link node"
 cat > "$core_bin/claude" <<STUB || fail "cannot write the claude stub"
 #!/usr/bin/env bash
+[ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 if [ "\$1" = "plugin" ] && [ "\$2" = "list" ]; then
   jq -r '.enabledPlugins | keys[]' "$repo_root/docs/setup/settings-template.json"
 fi
@@ -379,5 +380,16 @@ remove_cmd "$linked" "$linked" > "$work/u.log" 2>&1 && fail "u: remove through a
 [ "$(sha "$work/outside/settings.json")" = "$outside_sha" ] || fail "u: remove wrote through a linked .claude"
 grep -q 'is a symlink' "$work/u.log" || fail "u: the refusal does not name the symlink: $(cat "$work/u.log")"
 ok "u: a linked .claude folder is refused and the outside file is untouched"
+
+mp="$work/mp"; new_repo "$mp"; mkdir -p "$mp/.claude" || fail "v: cannot create $mp"
+mp_shared="$mp/.claude/settings.json"
+printf '{"extraKnownMarketplaces":{"himmel":{"source":{"source":"github","repo":"example/himmel"}}}}\n' > "$mp_shared"
+rows=$(station_rows "$mp") || fail "v: list mode failed"
+jq -e --arg w "$mp_shared" 'map([.kind, .key, .where]) == [["marketplace", "himmel", $w]]' <<< "$rows" >/dev/null \
+  || fail "v: want the one marketplace row of the shared file: $rows"
+mp_sha=$(sha "$mp_shared")
+remove_cmd "$mp" "$mp" > "$work/v.log" 2>&1 || { cat "$work/v.log" >&2; fail "v: projects remove on a marketplace-only sandbox failed"; }
+[ "$(sha "$mp_shared")" = "$mp_sha" ] || fail "v: projects remove changed the shared marketplace entry"
+ok "v: a marketplace entry alone is listed; projects remove accepts the project and leaves the entry"
 
 echo "PASS: test-himmelctl-projects.sh"

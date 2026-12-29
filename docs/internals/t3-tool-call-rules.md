@@ -8,7 +8,7 @@ turn. A chief or worker calling the `mcp__t3-code__*` tools follows these five r
 |---|---|---|---|
 | 1 | `t3_background_wait` | 39 | Pass only the id of a running background Bash command or Monitor. |
 | 2 | `t3_thread_organize` | 12 | Settle only a thread with no running turn. |
-| 3 | `t3_thread_send` | 10 | Use `mode: "steer"` only on a thread whose turn is running. |
+| 3 | `t3_thread_send` | 10 | Use `mode: "steer"` for final reports and messages to working threads. Queue coordinator events with fresh context. |
 | 4 | `t3_thread_launch` | 3 | Give `modelSelection` an `instanceId` whenever it names a model. |
 | 5 | `link_issue` | 3 | Do not call it for a Jira ticket. |
 
@@ -34,12 +34,17 @@ for the thread to report idle) and settle then. Settling closes the thread's pro
 subagent children too. A chief-role thread is never settled or organized at all:
 [t3-threads.md](../handover/chief-sections/t3-threads.md#chief-threads-in-t3-code).
 
-## 3. `mode: "steer"` needs a running turn
+## 3. Sending a final report or reaching a running turn
 
-`t3_thread_send` with `mode: "steer"` redirects the turn that is running now. On an idle, finished or settled
-thread there is no turn to steer and the call errors. For those, send the same message with **no `mode`**: it
-starts a turn on an idle thread (and unsettles it) or queues behind a running one. Use `mode: "restart"` only
-when the running turn itself must be thrown away.
+Send `READY`, `BLOCKED` or the final result with `t3_thread_send` and `mode: "steer"`.
+Use the same mode for [every message to a working thread](#messages-to-a-working-thread).
+For a [coordinator event](#coordinator-schedules-and-wakes), use `mode: "queue"` and `freshContext: true`
+with the event id, state file and generation. Leave the mode out for other messages to idle threads.
+
+With no running turn, T3 Code from nightly 20261224.6733 on starts a turn as if no mode were given
+([T3 Code #64639](https://github.com/pingdotgg/t3code/pull/64639)). If an older build explicitly refuses
+the report because the thread is idle, send it again without a mode. Use
+`mode: "restart"` only when the running turn itself must be thrown away.
 
 ## 4. `modelSelection` carries `instanceId`
 
@@ -55,6 +60,27 @@ T3's `link_issue` resolves its own issue links and does not resolve a Jira brows
 (`https://<site>.atlassian.net/browse/<KEY-n>`). That is T3 behaviour, so the fix on our side is not to call it
 for Jira: name the ticket key in the thread title and brief, and use the Jira plugin
 (`scripts/jira/dist/index.js`) for anything on the ticket.
+
+## Messages to a working thread
+
+- **A `delegate_task` child that has not reported yet:** a message joins the running task. The task ends with the
+  child's last answer, so its first report never reaches you, and the send returns no `taskId`. Wait for the
+  report before you send more work. If the message can't wait, ask in it for one final answer that covers both.
+  Seen with Claude and Codex children; other providers were not tried.
+- **A child that has reported:** the send returns a `taskId`, and its answer comes as a notice of its own.
+- **Always send with `mode: "steer"`:** it is read at once, before any message that waits. Without a `mode`, that
+  holds only while nothing waits there. Once one message has waited more than five minutes, every later one is
+  `queued` behind it, and the thread gets one of them per finished turn. A thread with long turns never catches up.
+- **Sent is not handed over.** A message counts as handed over once the receiver has it on its own page, such as
+  its state file or handover doc.
+
+## Reading a thread
+
+- Never read a thread only to see whether it is done. A `delegate_task` child wakes you, and so does a launched
+  thread with `notifyOnCompletion: true`. For the state alone use `t3_thread_list`.
+- When you read a thread again, ask only for what is new: pass the `nextPosition` of your last read as
+  `afterPosition`.
+- Every read carries the thread's own data and its last runs. Pass `runLimit: 1` unless you need the older runs.
 
 ## Coordinator schedules and wakes
 
@@ -154,19 +180,13 @@ live T3 tools, or when the three missing names appear anywhere else in the docs 
 ## The steer hook
 
 `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane, suite
-`test-steer-t3-tool-calls.sh` beside it) refuses the two commonest wrong calls before they are sent and names the
-right one:
+`test-steer-t3-tool-calls.sh` beside it) refuses `t3_background_wait` when a `taskIds` entry is an Agent id (`a`
+plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string. Any other form
+passes, since only these are known to fail. The deny names the right call: wait for the subagent's result message, or
+start the command with `run_in_background` and pass its id.
 
-| Call | Refused when | The deny names |
-|---|---|---|
-| `t3_background_wait` | a `taskIds` entry is an Agent id (`a` plus at least sixteen hex digits), contains `placeholder` in any case, is blank, or is not a string (any other form passes, since only these are known to fail) | waiting for the subagent's result message, or starting the command with `run_in_background` and passing its id |
-| `t3_thread_send` | `mode` is `steer` and `t3 thread list --json` lists the target thread as idle, completed, interrupted, cancelled, error or failed (any other status passes) | the same send with no `mode` |
-
-It is a workflow nudge, so it fails **open**: no `jq`, input it cannot parse, a missing or failing `t3` CLI, or a
-thread absent from the list all allow the call. It cannot see a finished task (rule 1) or a thread that ends
-between the check and the send. Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell. Test seams:
-`T3_STEER_BIN` (the `t3` CLI; default `$HOME/.t3/bin/t3`) and `T3_STEER_PROJECT` (the project the thread list is
-read for; default the Git top-level of the payload's working directory).
+It is a workflow nudge, so it fails **open**: no `jq` or input it cannot parse allows the call. It cannot see a
+finished task (rule 1). Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell.
 
 ## Escalation policy
 

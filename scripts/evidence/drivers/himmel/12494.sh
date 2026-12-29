@@ -31,7 +31,7 @@ export HIMMEL_BUILD_WIP_CAP=1 HIMMEL_PARKED_PR_CAP=4
 mkdir -p "$HOME" "$HANDOVER_DIR" "$NEXT_DISPATCH_MIRROR"
 printf 'v1.0.1\tfalse\t\n' >"$T/mirror/ACME.versions.tsv"
 git init -q -b main "$T/main"
-git -C "$T/main" -c user.name=ev -c user.email=ev -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init || fail "fixture main"
+git -C "$T/main" -c user.name=ev -c user.email=ev -c commit.gpgsign=false commit -q --allow-empty -m init || fail "fixture main"
 git -C "$T/main" update-ref refs/remotes/origin/main HEAD || fail "fixture origin/main"
 cat >"$T/gh" <<'EOF'
 #!/usr/bin/env bash

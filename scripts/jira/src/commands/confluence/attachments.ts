@@ -19,12 +19,32 @@ export function pickPageAttachments(list: PageAttachment[], idArg: string | unde
   return [hit];
 }
 
+async function listPageAttachments(pageId: string, wantedId?: string): Promise<PageAttachment[]> {
+  const prefix = '/wiki/api/v2';
+  const found: PageAttachment[] = [];
+  const seen = new Set<string>();
+  let path = `/pages/${pageId}/attachments`;
+  for (;;) {
+    const r = await confluenceV2<{ results?: PageAttachment[]; _links?: { next?: string } }>('GET', path);
+    found.push(...(r.results ?? []));
+    const next = r._links?.next;
+    if (!next) return found;
+    if (found.some((a) => a.id === wantedId)) return found;
+    const site = new URL(baseUrl());
+    const url = new URL(next, site);
+    if (url.origin !== site.origin) throw new Error(`next-page link points to another host, not followed: ${url.origin}`);
+    if (!url.pathname.startsWith(`${prefix}/`)) throw new Error(`next-page link is outside ${prefix}, not followed: ${url.pathname}`);
+    path = url.pathname.slice(prefix.length) + url.search;
+    if (seen.has(path)) throw new Error(`pagination loop detected: next-page link "${next}" repeated`);
+    seen.add(path);
+  }
+}
+
 export function registerAttachments(program: Command): void {
   program.command('attachments <pageId>')
     .description('List attachments on a page')
     .action(async (pageId: string) => {
-      const r = await confluenceV2<{ results: PageAttachment[] }>('GET', `/pages/${pageId}/attachments`);
-      for (const a of r.results ?? []) console.log(`${a.id}\t${a.title}`);
+      for (const a of await listPageAttachments(pageId)) console.log(`${a.id}\t${a.title}`);
     });
   program.command('attach <pageId> <paths...>')
     .description('Upload file(s) as page attachments')
@@ -39,8 +59,8 @@ export function registerAttachments(program: Command): void {
     .option('--all', 'Download every attachment')
     .option('--out <dir>', 'Output directory (default cwd)', '.')
     .action(async (pageId: string, attachmentId: string | undefined, opts: { all?: boolean; out: string }) => {
-      const r = await confluenceV2<{ results: PageAttachment[] }>('GET', `/pages/${pageId}/attachments`);
-      const picked = pickPageAttachments(r.results ?? [], attachmentId, Boolean(opts.all));
+      const listed = await listPageAttachments(pageId, opts.all ? undefined : attachmentId);
+      const picked = pickPageAttachments(listed, attachmentId, Boolean(opts.all));
       for (const a of picked) {
         const out = join(opts.out, basename(a.title));
         const n = await downloadTo(`${baseUrl()}${a.downloadLink}`, out, confluenceAuthHeader());

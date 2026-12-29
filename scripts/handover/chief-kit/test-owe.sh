@@ -348,6 +348,38 @@ check "11774 a made-up id exits 2 in the scratch checkout" "$rc" "2"
 bash "$TOWE" close --bucket "$TB" --id o3 --key abcdef1 >/dev/null 2>&1; rc=$?
 check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
+XB="$WORK/x-bucket"; mkdir -p "$XB"
+bash "$OWE" add --bucket "$XB" --chief Z --kind step --text exact >/dev/null
+git_t branch refs/remotes/origin/main "$C1" || fail "11781 fixture: no local branch named refs/remotes/origin/main"
+out="$(bash "$TOWE" close --bucket "$XB" --id o1 --key "$C1" --merged 2>&1)"; rc=$?
+check "11781 without the remote ref a local branch of its full name does not count" "$rc" "2"
+contains "11781 without the remote ref the refusal names origin/main" "$out" "not a commit reachable from origin/main"
+git_t branch -q -D refs/remotes/origin/main || fail "11781 fixture: the full-name branch stayed"
+
+git_t update-ref refs/remotes/origin/main "$C1"
+MB="$WORK/m-bucket"; mkdir -p "$MB"
+for t in off main; do bash "$OWE" add --bucket "$MB" --chief Z --kind step --text "$t" >/dev/null; done
+before="$(cat "$MB/owed.jsonl")"
+out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key 8b4a6d2e --merged 2>&1)"; rc=$?
+check "11781 a merge claim with a commit not fetched yet exits 2" "$rc" "2"
+contains "11781 a merge claim with a commit not fetched yet says to fetch" "$out" "run git fetch origin (a single-branch checkout needs the longer form in chief-sections/owed.md)"
+contains "11781 a merge claim with a commit not fetched yet asks for the full sha" "$out" "pass the full sha"
+out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged 2>&1)"; rc=$?
+check "11781 a merge claim with a commit that is not on origin/main exits 2" "$rc" "2"
+contains "11781 the refusal names origin/main" "$out" "not a commit reachable from origin/main"
+git_t branch origin/main "$C2" || fail "11781 fixture: no local branch named origin/main"
+bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged >/dev/null 2>&1; rc=$?
+check "11781 a local branch named origin/main does not stand in for it" "$rc" "2"
+bash "$TOWE" close --bucket "$MB" --id o1 --key ACME-1 --merged >/dev/null 2>&1; rc=$?
+check "11781 a merge claim with a ticket key exits 2" "$rc" "2"
+check "11781 the refused merge claims append nothing" "$(cat "$MB/owed.jsonl")" "$before"
+bash "$TOWE" close --bucket "$MB" --id o1 --key "$(printf '%s' "$C1" | cut -c1-12)" --merged >/dev/null 2>&1; rc=$?
+check "11781 control: a merge claim with a commit on origin/main closes" "$rc" "0"
+bash "$TOWE" close --bucket "$MB" --id o2 --key "$C2" >/dev/null 2>&1; rc=$?
+check "11781 control: without --merged a commit off main still closes" "$rc" "0"
+bash "$TOWE" correct --bucket "$MB" --id o2 --field key --value "$C1" --reason r --merged >/dev/null 2>&1; rc=$?
+check "11781 --merged on another command than close exits 2" "$rc" "2"
+
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
 bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
@@ -1067,6 +1099,34 @@ before="$(cat "$OF")"; said="$(cat "$C3")" # read-sink-ok: the test's own scratc
 orefused 'a validated: key does not go with' --chief Z --id "$both" --key "validated:$vrow" --proof-result OVERTAKEN --ruling ruled
 check "13361 a validated: key with OVERTAKEN is refused before the ticket hears of it" "$rc|$(cat "$OF")|$(cat "$C3")" "2|$before|$said" # read-sink-ok: the test's own scratch files
 unset OWE_JIRA_CLI
+
+W="$WORK/waits"; mkdir -p "$W"
+H64="$(printf '%064d' 7)"
+T='"thread:delegated-task:abc"'
+wait_row() { printf '{"ticket":%s,"head":%s,"waits_for":%s,"taker":%s}' "$1" "$2" "$3" "$4"; }
+wadd() { bash "$OWE" add --bucket "$W" --chief Z --kind "${2:-step}" --text waits --metadata "$1" >/dev/null 2>&1; echo $?; }
+while IFS='|' read -r want name json; do
+    check "13815 $name" "$(wadd "$json")" "$want"
+done <<ROWS
+0|a commit head and a merge|$(wait_row '"ACME-1"' '"0123abc"' '"merged:ACME-2"' "$T")
+0|a patch head and a thread's end|$(wait_row '"ACME-1"' "{\"path\":\"/x/a.patch\",\"sha256\":\"$H64\"}" '"ended:mcp:launch:1f"' '"862788c1-baf3-4698-baa1-b05e0e599a75"')
+0|somebody's word and no taker|$(wait_row '"ACME-1"' '"0123abc"' '"word:maintainer"' '""')
+2|a role as taker|$(wait_row '"ACME-1"' '"0123abc"' '"merged:ACME-2"' '"lead-merge"')
+2|a head that is no commit|$(wait_row '"ACME-1"' '"my-branch"' '"merged:ACME-2"' "$T")
+2|a patch with no sha256|$(wait_row '"ACME-1"' '{"path":"/x/a.patch"}' '"merged:ACME-2"' "$T")
+2|a wait for something else|$(wait_row '"ACME-1"' '"0123abc"' '"after:ACME-2"' "$T")
+2|a merge with no ticket key|$(wait_row '"ACME-1"' '"0123abc"' '"merged:soon"' "$T")
+2|a ticket that is no key|$(wait_row '"the fold"' '"0123abc"' '"merged:ACME-2"' "$T")
+2|a row without a taker field|{"ticket":"ACME-1","head":"0123abc","waits_for":"merged:ACME-2"}
+ROWS
+check "13815 only a step row waits" "$(wadd "$(wait_row '"ACME-1"' '"0123abc"' '"merged:ACME-2"' "$T")" ticket)" "2"
+check "13815 a second open row has no taker" "$(wadd "$(wait_row '"ACME-3"' '"7654321"' '"merged:ACME-2"' '""')")" "0"
+names() { node "$(dirname "$OWE")/../../state/merge-waits.mjs" --bucket "$W" --pr 42 --title "$1" --contract yes; }
+check "13815 a merged title frees both rows" "$(names 'fix: [ACME-2]')" "free now: ACME-1 @0123abc, taker thread:delegated-task:abc (row o1, waited for ACME-2)
+free now: ACME-3 @7654321, taker none (row o4, waited for ACME-2)"
+check "13815 a revert frees nothing" "$(names 'Revert "fix: [ACME-2]"')" ""
+bash "$OWE" close --bucket "$W" --id o1 --key ACME-2 >/dev/null || exit 1
+check "13815 closed waits stay closed and secondary tickets may be partial" "$(names 'fix: [ACME-4] [ACME-2]')" "free now: ACME-3 @7654321, taker none (row o4, waited for ACME-2, which this merge may not complete)"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"

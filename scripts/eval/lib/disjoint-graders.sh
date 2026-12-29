@@ -23,7 +23,7 @@ dg_vendor() {
 }
 
 dg_pool() {
-  printf 'claude\tnative\t%s\n' "${LQ_GRADER_CLAUDE_MODEL:-claude-opus-5-5}"
+  printf 'claude\tnative\t%s\n' "${LQ_GRADER_CLAUDE_MODEL:-claude-opus-5-6}"
   printf 'openai-api\topenai-api\t%s\n' "${LQ_GRADER_OPENAI_MODEL:-gpt-6.3-astra}"
   printf 'gemini-api\tgemini-api\t%s\n' "${LQ_GRADER_GEMINI_MODEL:-gemini-4-carbon}"
 }

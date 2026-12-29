@@ -103,8 +103,10 @@ def _kput(name, value):
 
 
 class _FakeChannel:
-    def __init__(self, rc):
-        self._rc = rc
+    def __init__(self, rc, data=b""):
+        self._rc, self._chunks = rc, [data]
+    def recv(self, size):
+        return self._chunks.pop(0) if self._chunks else b""
     def recv_exit_status(self):
         return self._rc
 
@@ -112,7 +114,7 @@ class _FakeChannel:
 class _FakeStream:
     def __init__(self, data, rc=0):
         self._data = data.encode()
-        self.channel = _FakeChannel(rc)
+        self.channel = _FakeChannel(rc, self._data)
     def read(self):
         return self._data
 
@@ -2804,6 +2806,36 @@ class TestGuestExec(unittest.TestCase):
              mock.patch.object(vmsdk.VM, "guest_exec", return_value=(7, "")):
             rc = vmsdk.main(["ubuntu_new", "exec", "--", "false"])
         self.assertEqual(rc, 7)
+
+    def test_cli_exec_cut_off_after_silence_on_both_streams_keeps_the_output_and_says_so(self):
+        class _Silent:
+            def __init__(self):
+                self.sent, self.warned = [b"suite 1 ok\n", None, b"suite 2 ok\n"], [b"a warning\n"]
+            def recv(self, size):
+                chunk = self.sent.pop(0) if self.sent else None
+                if chunk is None:
+                    raise socket.timeout()
+                return chunk
+            def recv_stderr_ready(self):
+                return bool(self.warned)
+            def recv_stderr(self, size):
+                return self.warned.pop(0)
+
+        class _Client:
+            def exec_command(self, cmd, get_pty=False, timeout=None):
+                stream = mock.Mock(channel=_Silent())
+                stream.read.side_effect = socket.timeout()
+                return None, stream, stream
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
+             mock.patch.object(vmsdk.VM, "_assert_test_vm"), \
+             mock.patch.object(vmsdk.VM, "ssh", return_value=_Client()), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = vmsdk.main(["ubuntu_new", "exec", "--", "bash", "long.sh"])
+        self.assertEqual(out.getvalue(), "suite 1 ok\nsuite 2 ok\na warning\n")
+        self.assertIn("cut off: the command printed nothing for 300 s", err.getvalue())
+        self.assertEqual(rc, 124)
 
     def test_cli_exec_refused_target_exit_1(self):
         with mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
