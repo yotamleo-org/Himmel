@@ -1173,8 +1173,13 @@ EOF
     else
         fail "cross-batch source dependency failed across 128-file boundary"
     fi
-    printf '#!/usr/bin/env bash\nunused_var=1\n' > "${SRC_ARGS[1]}"
-    printf '#!/usr/bin/env bash\nunused_var=2\n' > "${SRC_ARGS[130]}"
+    if [ "$HAVE_SHELLCHECK" -eq 1 ]; then
+        printf '#!/usr/bin/env bash\nunused_var=1\n' > "${SRC_ARGS[1]}"
+        printf '#!/usr/bin/env bash\nunused_var=2\n' > "${SRC_ARGS[130]}"
+    else
+        cp "$BAD" "${SRC_ARGS[1]}"
+        cp "$BAD" "${SRC_ARGS[130]}"
+    fi
     OUT_ORD="$(cd "$SC_SRC_DIR" && bash "$LINT" "${SRC_ARGS[@]}" 2>&1)"; EC_ORD=$?
     ORDERED="$(grep -Fx -e "${SRC_ARGS[1]}:" -e "${SRC_ARGS[130]}:" <<< "$OUT_ORD")"
     if [ "$EC_ORD" -eq 1 ] && [ "$ORDERED" = "$(printf '%s:\n' "${SRC_ARGS[1]}" "${SRC_ARGS[130]}")" ]; then
