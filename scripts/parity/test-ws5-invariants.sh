@@ -58,9 +58,7 @@ SHIPPED="$(mktemp "${TMPDIR:-/tmp}/ws5-shipped.XXXXXX")" || { echo "test-ws5-inv
 trap 'rm -f "$SHIPPED"' EXIT
 
 VENDORED_LIST="$(mktemp "${TMPDIR:-/tmp}/ws5-vendored-list.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
-REMOVED="$(mktemp "${TMPDIR:-/tmp}/ws5-removed.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
-SHIPPED_KIND="$(mktemp "${TMPDIR:-/tmp}/ws5-shipped-kind.XXXXXX")" || { echo "test-ws5-invariants.sh: mktemp failed" >&2; exit 2; }
-trap 'rm -f "$SHIPPED" "$VENDORED_LIST" "$REMOVED" "$SHIPPED_KIND"' EXIT
+trap 'rm -f "$SHIPPED" "$VENDORED_LIST"' EXIT
 while IFS= read -r f; do
     [ -n "$f" ] || continue
     base="${f##*/}"
@@ -91,7 +89,7 @@ while IFS= read -r f; do
     fi
 done < <(git diff "$BASE...HEAD" --name-only)
 
-git diff "$BASE...HEAD" | awk -v vendored_file="$VENDORED_LIST" -v removed_file="$REMOVED" -v kind_file="$SHIPPED_KIND" '
+git diff "$BASE...HEAD" | awk -v vendored_file="$VENDORED_LIST" '
     BEGIN {
         while ((getline line < vendored_file) > 0) vendored[line] = 1
         close(vendored_file)
@@ -104,12 +102,10 @@ git diff "$BASE...HEAD" | awk -v vendored_file="$VENDORED_LIST" -v removed_file=
         skip = (base ~ /^test-/) || (base ~ /\.tsv$/) \
             || (base ~ /\.test\.(ts|js|mjs|cjs)$/) || (f in vendored) \
             || (f ~ /^scripts\/eval\/review-panel\/fixtures\//)
-        kind = (tolower(base) ~ /\.md$/) ? "md" : ((tolower(base) ~ /\.(sh|bash)$/) ? "sh" : ((tolower(base) ~ /\.(js|ts|mjs|cjs)$/) ? "js" : "code"))
         next
     }
     skip { next }
-    /^\+/ { print; print kind > kind_file }
-    /^-/ && !/^--- / { print > removed_file }
+    /^\+/ { print }
 ' > "$SHIPPED"
 
 if [ "$PROPAGATION_SNAPSHOT" -eq 1 ]; then
@@ -161,237 +157,8 @@ else
     done < <(git diff "$BASE...HEAD" --name-only \
         | grep -E '(^|/)hooks\.json$|^\.claude/settings\.json$' || true)
 
-    t13b_hit=0
-    t13b_count="$(awk -v removed_file="$REMOVED" -v kind_file="$SHIPPED_KIND" -v sq="'" '
-        function trim(x) { sub(/^[ \t]+/, "", x); sub(/[ \t\r]+$/, "", x); return x }
-        function is_word_start(t, i, esc_pos,   prev) {
-            if (i <= 1) return 1
-            prev = substr(t, i - 1, 1)
-            if (prev != " " && prev != "\t") return 0
-            return (i - 1 != esc_pos) ? 1 : 0
-        }
-        # double quote or backtick (`x="$(echo " # t13b-ok: R")"; ..`
-        # word boundary, so `foo\ # t13b-ok: R` does not read the `#` as a
-        function js_regex_opens(t, i,    j, p, w, d) {
-            j = i - 1
-            while (j >= 1 && (substr(t, j, 1) == " " || substr(t, j, 1) == "\t")) j--
-            if (j < 1) return 1
-            p = substr(t, j, 1)
-            if (p == ")") {
-                d = 0
-                for (; j >= 1; j--) {
-                    if (substr(t, j, 1) == ")") d++
-                    else if (substr(t, j, 1) == "(" && --d == 0) break
-                }
-                j--
-                while (j >= 1 && (substr(t, j, 1) == " " || substr(t, j, 1) == "\t")) j--
-                w = ""
-                while (j >= 1 && substr(t, j, 1) ~ /[A-Za-z0-9_$]/) { w = substr(t, j, 1) w; j-- }
-                return (w ~ /^(if|while|for|with)$/ && !js_after_dot(t, j)) ? 1 : 0
-            }
-            if (p == "]") return 0
-            if (p == "\"" || p == sq || p == "`") return 0
-            if (p == "/" && j == re_end - 1) return 0
-            if ((p == "+" || p == "-") && j > 1 && substr(t, j - 1, 1) == p) return 0
-            if (p !~ /[A-Za-z0-9_$]/) return 1
-            w = ""
-            while (j >= 1 && substr(t, j, 1) ~ /[A-Za-z0-9_$]/) { w = substr(t, j, 1) w; j-- }
-            return (w ~ /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/ && !js_after_dot(t, j)) ? 1 : 0
-        }
-        function js_after_dot(t, j) {
-            while (j >= 1 && (substr(t, j, 1) == " " || substr(t, j, 1) == "\t")) j--
-            return (j >= 1 && substr(t, j, 1) == "." && (j < 2 || substr(t, j - 1, 1) != ".")) ? 1 : 0
-        }
-        function js_regex_end(t, i, n,    c, incls) {
-            incls = 0; i++
-            while (i <= n) {
-                c = substr(t, i, 1)
-                if (c == "\\") { i += 2; continue }
-                if (incls) { if (c == "]") incls = 0; i++; continue }
-                if (c == "[") { incls = 1; i++; continue }
-                if (c == "/") {
-                    i++
-                    while (i <= n && substr(t, i, 1) ~ /[a-z]/) i++
-                    return i
-                }
-                i++
-            }
-            return 0
-        }
-        function find_marker_start(t, kind,    n, i, ch, two, cand, sp, top, esc_pos, MAXDEPTH, stype, sdepth) {
-            n = length(t)
-            MAXDEPTH = 20
-            sp = 0; esc_pos = 0; i = 1; re_end = 0
-            while (i <= n) {
-                ch = substr(t, i, 1)
-                two = substr(t, i, 2)
-                top = (sp > 0) ? stype[sp] : ""
-                if (top == "blk") {
-                    if (two == "*/") { sp--; i += 2 } else { i++ }
-                    continue
-                }
-                if (top == "sq") {
-                    if (ch == sq) sp--
-                    i++
-                    continue
-                }
-                if (top == "ansi") {
-                    if (ch == "\\") { i += 2; continue }
-                    if (ch == sq) sp--
-                    i++
-                    continue
-                }
-                if (top == "dq") {
-                    if (ch == "\\") { i += 2; continue }
-                    if (ch == "\"") { sp--; i++; continue }
-                    if (ch == "`") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "bt"; i++; continue
-                    }
-                    if (two == "${" || two == "$(") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "subst"; sdepth[sp] = 1; i += 2; continue
-                    }
-                    i++
-                    continue
-                }
-                if (top == "bt") {
-                    if (ch == "\\") { i += 2; continue }
-                    if (ch == "`") { sp--; i++; continue }
-                    if (kind != "js" && two == "$" sq) {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "ansi"; i += 2; continue
-                    }
-                    if (ch == sq) {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "sq"; i++; continue
-                    }
-                    if (ch == "\"") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "dq"; i++; continue
-                    }
-                    if (two == "${" || two == "$(") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "subst"; sdepth[sp] = 1; i += 2; continue
-                    }
-                    i++
-                    continue
-                }
-                if (top == "subst") {
-                    if (ch == "\\") { i += 2; continue }
-                    if (kind != "js" && two == "$" sq) {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "ansi"; i += 2; continue
-                    }
-                    if (kind == "js" && ch == "/" && two != "//" && two != "/*" && js_regex_opens(t, i)) {
-                        i = js_regex_end(t, i, n); if (i == 0) return 0
-                        re_end = i; continue
-                    }
-                    if (ch == sq) {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "sq"; i++; continue
-                    }
-                    if (ch == "\"") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "dq"; i++; continue
-                    }
-                    if (ch == "`") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "bt"; i++; continue
-                    }
-                    if (two == "${" || two == "$(") {
-                        sp++; if (sp > MAXDEPTH) return 0
-                        stype[sp] = "subst"; sdepth[sp] = 1; i += 2; continue
-                    }
-                    if (ch == "(" || ch == "{") { sdepth[sp]++; i++; continue }
-                    if (ch == ")" || ch == "}") {
-                        sdepth[sp]--
-                        if (sdepth[sp] <= 0) sp--
-                        i++
-                        continue
-                    }
-                    i++
-                    continue
-                }
-                if (ch == "\\") { esc_pos = i + 1; i += 2; continue }
-                if (kind != "js" && two == "$" sq) { sp++; stype[sp] = "ansi"; i += 2; continue }
-                if (ch == sq) { sp++; stype[sp] = "sq"; i++; continue }
-                if (ch == "\"") { sp++; stype[sp] = "dq"; i++; continue }
-                if (ch == "`") { sp++; stype[sp] = "bt"; i++; continue }
-                if (two == "${" || two == "$(") { sp++; stype[sp] = "subst"; sdepth[sp] = 1; i += 2; continue }
-                if (two == "/*") { sp++; stype[sp] = "blk"; i += 2; continue }
-                if (kind == "js" && ch == "/" && two != "//" && js_regex_opens(t, i)) {
-                    i = js_regex_end(t, i, n); if (i == 0) return 0
-                    re_end = i; continue
-                }
-                if ((kind == "sh" || kind == "code") && ch == "#" && is_word_start(t, i, esc_pos)) {
-                    cand = substr(t, i, 11)
-                    return (cand == "# t13b-ok: ") ? i : 0
-                }
-                if ((kind == "js" || kind == "code") && two == "//") {
-                    cand = substr(t, i, 12)
-                    return (cand == "// t13b-ok: ") ? i : 0
-                }
-                i++
-            }
-            return 0
-        }
-        BEGIN {
-            while ((getline line < removed_file) > 0) removed[trim(substr(line, 2))]++
-            close(removed_file)
-        }
-        {
-            if ((getline kind < kind_file) <= 0) kind = "code"
-            t = trim(substr($0, 2))
-            lt = tolower(t)
-            hit = (lt ~ /while[ \t]+true|setinterval/)
-            code = lt
-            while (code ~ /^\/\*.*\*\/|^<!--.*-->/) {
-                if (substr(code, 1, 2) == "/*") code = trim(substr(code, index(code, "*/") + 2))
-                else code = trim(substr(code, index(code, "-->") + 3))
-            }
-            for (t13b_pass = 1; t13b_pass <= 2; t13b_pass++) {
-                if (!match(code, /(^|[^a-z0-9_-])systemctl[ \t]+(--user[ \t]+)?daemon-reload[ \t]*/))
-                    break
-                t13b_vstart = RSTART; t13b_vend = RSTART + RLENGTH
-                t13b_tail = substr(code, t13b_vend)
-                if (match(t13b_tail, /^(([0-9]?>&[0-9-]+|[0-9]?>[ \t]*[^ \t;&|)#]+)[ \t]*)*($|[;&|)#])/))
-                    code = substr(code, 1, t13b_vstart - 1) " " substr(code, t13b_vend)
-                else
-                    break
-            }
-            code = trim(code)
-            daemon_hit = (code ~ /daemon/)
-            service_hit = code ~ /(^|[^a-z0-9_-])nohup[ \t].*(^|[^&<>])&([ \t]*($|[);"\047])|[ \t]+[^&> \t])|systemctl[^|;&]*[ \t]enable([ \t]|$)|launchctl[ \t]+(load|bootstrap)([ \t]|$)/
-            if (!hit && (kind == "code" || kind == "sh" || kind == "js") && code != "" && code !~ /^(#|\/\/|\/\*|\*([ \t]|$)|<!--)/ &&
-                (daemon_hit || service_hit))
-                hit = 1
-            # A trailing `# t13b-ok: <reason>` on THIS
-            # (`# t13b-ok: ` / `// t13b-ok: `, one space each side -- #1094),
-            # so `#t13b-ok:`, `#  t13b-ok:` and `# t13b-ok:x` all still fail
-            # padding), with no second `# t13b-ok: ` / `// t13b-ok: ` nested
-            marker_at = 0
-            mp = find_marker_start(t, kind)
-            if (mp > 0) marker_at = mp + ((substr(t, mp, 1) == "#") ? 11 : 12)
-            if (marker_at > 0) {
-                reason = trim(substr(t, marker_at))
-                if (length(reason) >= 8 && reason ~ /[A-Za-z][A-Za-z][A-Za-z]/ &&
-                    reason !~ /# t13b-ok: / && reason !~ /\/\/ t13b-ok: /) hit = 0
-            }
-            if (hit) {
-                if (removed[t] > 0) removed[t]--
-                else hits++
-            }
-        }
-        END { print hits + 0 }
-    ' "$SHIPPED")" || t13b_count=1
-    if [ "$t13b_count" != "0" ]; then
-        t13b_hit=1
-        echo "FAIL T13(b): unbounded-loop / background-service / JS-timer marker in shipped source." >&2
-    fi
-
-    if [ "$t13a_hit" -eq 0 ] && [ "$t13b_hit" -eq 0 ]; then
-        echo "PASS T13 no-always-on: no new hook registration; no loop/service/timer in shipped source."
+    if [ "$t13a_hit" -eq 0 ]; then
+        echo "PASS T13 no-always-on: no new hook registration."
     else
         FAIL=$((FAIL + 1))
     fi

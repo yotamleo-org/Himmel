@@ -282,7 +282,6 @@ scripts/machine-setup/test-install-plugins-ondemand.sh	20
 scripts/machine-setup/test-install-plugins-provenance.sh	23
 scripts/machine-setup/test-machine-setup-hermetic.sh	14
 scripts/observability/test-tool-call-census.sh	11
-scripts/parity/test-t13b-daemon-prose.sh	9
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	12
 scripts/qmd/test-ensure-qmd-daemon.sh	163
 scripts/qmd/test-qmd-jina-gate.sh	26

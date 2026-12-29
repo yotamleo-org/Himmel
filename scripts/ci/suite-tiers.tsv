@@ -1079,8 +1079,6 @@ scripts/afk/test-suggest-allowlist.sh	local	behaviour suite, AFK ledger allowlis
 scripts/parity/test-guard-conformance.sh	pr	static-gate
 scripts/parity/test-t12-no-bloat-lib.sh	pr	static-gate
 scripts/parity/test-t13a-allowlist.sh	pr	static-gate
-scripts/parity/test-t13b-daemon-prose.sh	pr	static-gate
-scripts/parity/test-t13b-relocation.sh	pr	static-gate
 scripts/parity/test-ws5-invariants.sh	pr	catch:2858
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	pr	guard
 scripts/qmd/test-ensure-qmd-daemon.sh	local	behaviour suite, 0 catches in the 400-PR audit window

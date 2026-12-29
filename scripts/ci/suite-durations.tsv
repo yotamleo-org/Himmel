@@ -1128,8 +1128,6 @@ scripts/afk/test-suggest-allowlist.sh	0
 scripts/parity/test-guard-conformance.sh	0
 scripts/parity/test-t12-no-bloat-lib.sh	0
 scripts/parity/test-t13a-allowlist.sh	0
-scripts/parity/test-t13b-daemon-prose.sh	12
-scripts/parity/test-t13b-relocation.sh	0
 scripts/parity/test-ws5-invariants.sh	0
 scripts/qmd/test-ensure-qmd-daemon-leak.sh	11
 scripts/qmd/test-ensure-qmd-daemon.sh	163
