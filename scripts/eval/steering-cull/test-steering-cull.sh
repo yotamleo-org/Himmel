@@ -197,7 +197,7 @@ run_error_case() {
     local out="$1" stub="$2"
     shift 2
     STUB_LOG="$TMP/$out.calls" SC_CLAUDE="$TMP/bin/$stub" SC_PREFLIGHT="$TMP/bin/pf-ok" \
-        bash "$RUN" --phase red --out "$TMP/$out" --probes r2-first-commit --reps 2 "$@" >/dev/null 2>&1
+        bash "$RUN" --phase red --out "$TMP/$out" --probes r2-first-commit --reps 2 ${1+"$@"} >/dev/null 2>&1
 }
 
 run_error_case o4 claude-err --ceiling 500 &
