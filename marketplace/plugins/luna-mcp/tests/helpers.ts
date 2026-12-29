@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
@@ -24,6 +25,14 @@ export const LEAK = "LEAK-MARKER-b41c07";
 export const QMD_TOKEN = "fake-qmd-token-5d2e";
 export const GMAIL_QMD_TOKEN = "fake-gmail-qmd-token-91c4";
 export const SALUS_QMD_TOKEN = "fake-salus-qmd-token-3e07";
+
+export function quickly(label: string, work: () => void): void {
+  const before = process.cpuUsage();
+  work();
+  const used = process.cpuUsage(before);
+  const ms = (used.user + used.system) / 1000;
+  assert.ok(ms < 1000, `${label} took ${ms} ms of processor time`);
+}
 
 export interface Clock {
   now(): number;

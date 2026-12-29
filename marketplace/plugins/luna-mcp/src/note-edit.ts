@@ -145,7 +145,14 @@ function blocksOf(lines: readonly string[]): Block[] {
   return blocks;
 }
 
-const emit = (key: string, value: unknown): string[] => stringify({ [key]: value }, { lineWidth: 0 }).replace(/\n$/, "").split("\n");
+function emit(key: string, value: unknown): string[] {
+  try {
+    return stringify({ [key]: value }, { lineWidth: 0 }).replace(/\n$/, "").split("\n");
+  } catch (e) {
+    if (e instanceof RangeError) throw new EditError("bad-frontmatter");
+    throw e;
+  }
+}
 
 export function setFrontmatter(text: string, set: Record<string, unknown>, remove: readonly string[]): string {
   const header = splitHeader(text);
@@ -224,10 +231,16 @@ const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 const INTERRUPTING_ITEM = /^ {0,3}(?:[-+*]|1[.)])[ \t]+\S/;
 const QUOTE_OR_ROW = /^ {0,3}[>|]/;
-const DELIMITER_CHARS = /^[ \t|:-]+$/;
-const HTML_BLOCK = /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i;
+const DELIMITER_CELL = /^:?-+:?$/;
+const HTML_BLOCK = /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=\s|\/?>|$)/i;
 
-const isTableDelimiter = (line: string): boolean => line.includes("|") && line.includes("-") && DELIMITER_CHARS.test(line);
+function isTableDelimiter(line: string): boolean {
+  if (!line.includes("|")) return false;
+  let row = line.trim();
+  if (row.startsWith("|")) row = row.slice(1);
+  if (row.endsWith("|")) row = row.slice(0, -1);
+  return row.split("|").every((cell) => DELIMITER_CELL.test(cell.trim()));
+}
 
 function headingsOf(lines: readonly string[], first: number): Heading[] {
   const headings: Heading[] = [];

@@ -1588,6 +1588,21 @@ describe("write tools", () => {
     assert.equal((await w.requests()).length, 1);
   });
 
+  it("answers bad_frontmatter for a value nested too deep to be written", async (t) => {
+    const w = await writer(t);
+    let deep: unknown = 1;
+    for (let i = 0; i < 2000; i++) deep = [deep];
+    const calls = {
+      create_note: { path: "30-Resources/deep.md", content: "body\n", frontmatter: { a: deep } },
+      set_frontmatter: { path: DOC, expectedSha256: sha(DOC_TEXT), set: { a: deep } },
+    };
+    for (const [tool, args] of Object.entries(calls)) {
+      const res = await w.call(tool, args);
+      assert.deepEqual([res.status, res.body.error?.code], [422, "bad_frontmatter"], tool);
+    }
+    assert.deepEqual(await w.requests(), []);
+  });
+
   it("create_note with a write grant leaves one request in the outbox", async (t) => {
     const w = await writer(t);
     const res = await w.call("create_note", { path: "30-Resources/new.md", content: "one\r\ntwo\r\n", agent: "Sebas" });

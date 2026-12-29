@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { quickly } from "./helpers.js";
 import { appendText, applyEdits, decodeUtf8, EditError, readStamp, replaceSection, setFrontmatter, stamp, toLf, type Stamp } from "../src/note-edit.js";
 
 const fails = (run: () => unknown, kind: EditError["kind"], count?: number): void => {
@@ -90,6 +91,13 @@ describe("sections", () => {
     }
   });
 
+  it("takes a row with a cell that holds no dash for text, not a table delimiter", () => {
+    for (const row of ["--- | :", "--- |    | ---", "--- | x |"]) {
+      const rest = `Next | x\n${row}\n---\nkeep\n`;
+      assert.equal(replaceSection(`## A\nx\n\n${rest}`, "## A", "y\n"), `## A\ny\n\n${rest}`, row);
+    }
+  });
+
   it("takes no underlined heading from inside an HTML block, until the next blank line", () => {
     for (const body of [
       "<details>\ntext\n---\n",
@@ -97,10 +105,11 @@ describe("sections", () => {
       "text\n</div>\nmore\n===\n",
       '<DIV class="x">\n***\ntext\n---\n',
       "<table>\n```\nx\n```\ntext\n---\n",
+      "<hr/>\ntext\n---\n",
     ]) {
       assert.equal(replaceSection(`## A\n${body}## B\n`, "## A", "new\n"), "## A\nnew\n## B\n", JSON.stringify(body));
     }
-    for (const line of ["<span>inline</span>", "<https://example.com>", "<p:x>", "<divider>"]) {
+    for (const line of ["<span>inline</span>", "<https://example.com>", "<p:x>", "<divider>", "<div/path>"]) {
       assert.equal(replaceSection(`## A\nx\n\n${line}\n---\nkeep\n`, "## A", "y\n"), `## A\ny\n\n${line}\n---\nkeep\n`, line);
     }
     for (const body of ["<div>\n\n", "<div>\ntext\n\n"]) {
@@ -110,12 +119,6 @@ describe("sections", () => {
 });
 
 describe("long runs in a note", () => {
-  const quickly = (label: string, work: () => void): void => {
-    const start = performance.now();
-    work();
-    assert.ok(performance.now() - start < 500, `${label} took too long`);
-  };
-
   it("reads a delimiter-like row of 200 cells at once", () => {
     const row = `--- |${"    |".repeat(200)} x`;
     quickly("row", () => assert.equal(replaceSection(`## A\n${row}\n## B\n`, "## A", "new\n"), "## A\nnew\n## B\n"));

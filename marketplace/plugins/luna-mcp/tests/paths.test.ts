@@ -18,7 +18,7 @@ import {
   type DenyKind,
   type PolicyScope,
 } from "../src/paths.js";
-import { buildFixture, buildSalusRoot, PHI, put, salusNote, scratch, LEAK } from "./helpers.js";
+import { buildFixture, buildSalusRoot, PHI, put, salusNote, scratch, quickly, LEAK } from "./helpers.js";
 
 const reader: PolicyScope = { vault: true, roles: ["reader"], allowHandoversRead: false };
 const readerPlain: PolicyScope = { vault: false, roles: ["reader"], allowHandoversRead: false };
@@ -452,9 +452,7 @@ describe("front matter over the size cap", () => {
   it("is unreadable, decided without parsing it", () => {
     assert.equal(frontmatterVerdict(header(MAX_FRONTMATTER_CHARS, "x")), "clean");
     assert.equal(frontmatterVerdict(header(MAX_FRONTMATTER_CHARS + 1, "x")), "unreadable");
-    const start = performance.now();
-    assert.equal(frontmatterVerdict(header(200_000, '"')), "unreadable");
-    assert.ok(performance.now() - start < 500, "took too long");
+    quickly("verdict", () => assert.equal(frontmatterVerdict(header(200_000, '"')), "unreadable"));
   });
 });
 
