@@ -15,7 +15,7 @@ script="$tree/scripts/vm/nightly-machine-tests.sh"
 export HOME="$w/home"
 mkdir -p "$HOME" "$w/src" || exit 1
 git -C "$w/src" init -q -b main
-git -C "$w/src" -c user.email=evidence-driver -c user.name=ev commit -qm seed --allow-empty
+echo seed >"$w/src/file" && git -C "$w/src" add file && git -C "$w/src" -c user.email=evidence-driver -c user.name=ev commit -qm seed
 git clone -q "$w/src" "$w/repo"
 
 cat >"$w/machine" <<'STUB'
