@@ -49,7 +49,7 @@ default_repo="$(env -u QMD_FORK_REPO bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _q
 assert "default QMD_FORK_REPO is the carried fork yotamleo-org/qmd (decision 517)" \
   test "$default_repo" = "https://github.com/yotamleo-org/qmd.git"
 assert "default QMD_FORK_REF is the fork PR #58 squash merge on himmel-main-upstream-2.9.0" \
-  test "$default_ref" = "ad21b20e044e851bdd0027987ae7c83a84d0a918"
+  test "$default_ref" = "cbf4fe3642694974847222ab7468fad3bfb7e40a"
 mcp_fixture="$SCRIPT_DIR/fixtures/qmd-fork-mcp-server-lock.txt"
 assert "the MCP server lock fixture was taken at the pinned fork commit" \
   test "$(sed -n '1s/^fork-sha //p' "$mcp_fixture")" = "$default_ref"

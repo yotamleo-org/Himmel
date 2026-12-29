@@ -1,4 +1,4 @@
-fork-sha ad21b20e044e851bdd0027987ae7c83a84d0a918
+fork-sha cbf4fe3642694974847222ab7468fad3bfb7e40a
 name = "aiohttp"
 version = "3.14.5"
 name = "certifi"

@@ -64,7 +64,7 @@ _QMDBIN_LIB_DIR="${BASH_SOURCE[0]%/*}"
 . "$_QMDBIN_LIB_DIR/qmd-daemon-env.sh"  # t13b-ok: sources the key loader, starts nothing
 
 _qmd_fork_repo() { printf '%s\n' "${QMD_FORK_REPO:-https://github.com/yotamleo-org/qmd.git}"; } # env-literal-ok: the carried qmd fork identity
-_qmd_fork_ref() { printf '%s\n' "${QMD_FORK_REF:-ad21b20e044e851bdd0027987ae7c83a84d0a918}"; }
+_qmd_fork_ref() { printf '%s\n' "${QMD_FORK_REF:-cbf4fe3642694974847222ab7468fad3bfb7e40a}"; }
 _qmd_fork_dir() { printf '%s\n' "${QMD_FORK_DIR:-$HOME/.himmel/qmd-fork}"; }
 _qmd_is_known_origin() {
   case "${1%/}" in
