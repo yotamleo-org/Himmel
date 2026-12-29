@@ -466,7 +466,8 @@ MKH='base="$(mktemp -d "$HOME/ev12909.XXXXXX")" || fail "no scratch"'
 CANON='w="$(cd "$w" && pwd -P)" || exit 2'
 printf '%s\n' "$HDR" '# made in w' "$MK" "$CANON" 'mkdir -p "$w/fh/.himmel/state" "$w/a"' \
     'printf x > "$w/root/.env"' 'cat "$w/layer/credentials" "$w/home/x" "$w/.env.local"' \
-    'ls "$w/run/user" "$w/keyring"; echo "${w}" "$w"' "$MKH" 'mkdir "$base/h/.himmel-fixture"' > "$F/own.sh"
+    'ls "$w/run/user" "$w/keyring"; echo "${w}" "$w"' 'test -w "$w" && cat "${w}/.env"' \
+    'fail() { echo "claim fails: $1"; exit 1; }' "$MKH" 'mkdir "$base/h/.himmel-fixture"' > "$F/own.sh"
 out="$(node "$SCAN" --driver "$F/own.sh" 2>&1)" && pass "(14296) a name in a path under the script's own scratch folder is accepted" || bad "(14296) own scratch: $out"
 n=0
 own_neg() {
@@ -496,6 +497,27 @@ for again in 'w=$HOME' 'w+=/x' 'read -r w' 'for w in a; do :; done' 'unset w' ':
     out="$(node "$SCAN" --driver "$F/own-neg$n.sh" 2>&1)"; rc=$?
     [ "$rc" -eq 1 ] && [ "$out" = "driver-secret-path $F/own-neg$n.sh:5" ] && pass "(14296) the name is set again, refused: $again" || bad "(14296) again '$again': rc=$rc $out"
 done
+
+own_bad() {
+    local label="$1" at="$2" out rc
+    shift 2
+    n=$((n + 1))
+    printf '%s\n' "$HDR" "$@" > "$F/own-neg$n.sh"
+    out="$(node "$SCAN" --driver "$F/own-neg$n.sh" 2>&1)"; rc=$?
+    [ "$rc" -eq 1 ] && grep -qxF "driver-secret-path $F/own-neg$n.sh:$at" <<< "$out" && pass "(14296) still refused, $label" || bad "(14296) $label: rc=$rc $out"
+}
+USE='cat "$w/.env"'
+MKT='w="$(mktemp -d "${TMPDIR:?}/ev.XXXXXX")" ||'
+own_bad 'made inside a branch that may be skipped' 6 'if false; then' "$MK" 'fi' "$USE"
+own_bad 'made inside a function' 6 'f() {' "$MK" '}' "$USE"
+own_bad 'made after a line ending in &&' 5 'false &&' "$MK" "$USE"
+own_bad 'used before it is made' 3 "$USE" "$MK"
+own_bad 'a failure branch that only logs' 4 "$MKT echo no" "$USE"
+own_bad 'a failure function that returns' 5 'fail() { echo no; }' "$MKT fail \"no\"" "$USE"
+own_bad 'a failure function nobody defines' 4 "$MKT fail \"no\"" "$USE"
+own_bad 'a link made with ln' 5 "$MK" 'ln -s "$HOME" "$w/h"' 'cat "$w/h/.env"'
+own_bad 'a link copied with cp -R' 5 "$MK" 'cp -R "$src" "$w/h"' 'cat "$w/h/.env"'
+own_bad 'a link made by a script language' 5 "$MK" 'node -e "fs.symlinkSync(a, b)"' "$USE"
 
 printf '%s\n%s\nsk-an\n  t-%s\n' "$REPO" 'echo ok' "$A20" > "$F/split4a.txt"
 out="$(node "$SCAN" --only-view 4a "$F/split4a.txt" 2>&1)"

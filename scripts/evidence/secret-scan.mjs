@@ -261,27 +261,58 @@ function dropScratchHome(lines) {
         return l;
     });
 }
-const SCRATCH_NEW = /^([a-z_]+)="?\$\(mktemp -d "\$(?:TMPDIR|HOME|\{TMPDIR:\?\}|\{HOME:\?\})\/[A-Za-z0-9_-]+\.XXXXXX"\)"? \|\| /;
-function ownScratch(lines, name) {
-    const resolve = new RegExp(`^${name}="\\$\\(cd "\\$${name}" && pwd -P\\)" \\|\\| `);
+const SCRATCH_NEW = /^([a-z_]+)="?\$\(mktemp -d "\$(?:TMPDIR|HOME|\{TMPDIR:\?\}|\{HOME:\?\})\/[A-Za-z0-9_-]+\.XXXXXX"\)"? \|\| (.*)$/;
+const LEAVES = /^(?:exit [1-9]|\{ [^{}]*; exit [1-9]; \})(?: *#.*)?$/;
+const LINK_MAKER = /symlink|(?<![\w-])(?:ln|tar|rsync|cpio|unzip)(?![\w-])|(?<![\w-])cp\s+(?:\S+\s+)*?-[A-Za-z]*[adPRrs]/;
+function topLevel(before) {
+    let depth = 0;
+    const closed = before.every((l) => {
+        if (/^\s*#/.test(l)) return true;
+        const s = l.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '_').replace(/(^|\s)#.*$/, '');
+        if (/["']|<<|(?:\\|&&|\|)\s*$/.test(s)) return false;
+        for (const [t] of s.matchAll(/(?<![\w$-])(?:if|case|do|fi|esac|done)(?![\w-])|[{}()]/g)) depth += /^(?:if|case|do|\{|\()$/.test(t) ? 1 : -1;
+        return depth >= 0;
+    });
+    return closed && depth === 0;
+}
+function leaves(lines, at, handler) {
+    if (LEAVES.test(handler)) return true;
+    const name = /^([a-z_]+) "[^"$`]*"(?: *#.*)?$/.exec(handler)?.[1];
+    if (name === undefined) return false;
+    const def = new RegExp(`(?:^|[;{&|])\\s*(?:function\\s+${name}(?![\\w-])|${name}\\s*\\(\\))`);
+    const defs = lines.flatMap((l, i) => (def.test(l) ? [i] : []));
+    const i = defs[0];
+    return defs.length === 1 && i < at && lines[i].startsWith(`${name}() `)
+        && LEAVES.test(lines[i].slice(name.length + 3)) && topLevel(lines.slice(0, i));
+}
+function scratchLine(lines, name) {
+    const resolve = new RegExp(`^${name}="\\$\\(cd "\\$${name}" && pwd -P\\)" \\|\\| (.*)$`);
     const use = new RegExp(`\\$(?:${name}(?![A-Za-z0-9_])|\\{${name}\\})`, 'g');
-    const bare = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`);
-    let made = 0;
-    const only = lines.every((l) => {
+    const bare = new RegExp(`(?<![A-Za-z0-9_-])${name}(?![A-Za-z0-9_])`);
+    const made = [];
+    const only = lines.every((l, i) => {
         if (/^\s*#/.test(l)) return true;
         const m = SCRATCH_NEW.exec(l);
         const own = m !== null && m[1] === name;
-        if (own) made++;
-        const head = own ? m[0] : resolve.exec(l)?.[0] ?? '';
-        return !bare.test(l.slice(head.length).replace(use, ''));
+        const again = own ? null : resolve.exec(l);
+        if (own) made.push(i);
+        const hit = own ? m : again;
+        if (hit !== null && !leaves(lines, i, hit.at(-1))) return false;
+        const rest = hit === null ? l : l.slice(l.length - hit.at(-1).length);
+        return !bare.test(rest.replace(use, ''));
     });
-    return only && made === 1;
+    return only && made.length === 1 && topLevel(lines.slice(0, made[0])) ? made[0] : -1;
 }
 function dropScratchPaths(lines) {
-    const roots = lines.map((l) => SCRATCH_NEW.exec(l)?.[1]).filter((n) => n && ownScratch(lines, n));
-    if (roots.length === 0) return lines;
-    const path = new RegExp(`(?<=^|[\\s=<>(])"\\$(?:${roots.join('|')})((?:/[A-Za-z0-9._-]+)+)/?"(?=$|[\\s;|&<>)])`, 'g');
-    return lines.map((l) => l.replace(path, (m, p) => (noTraversal(p) ? '""' : m)));
+    if (lines.some((l) => !/^\s*#/.test(l) && LINK_MAKER.test(l))) return lines;
+    const roots = lines.map((l) => SCRATCH_NEW.exec(l)?.[1]).filter(Boolean)
+        .map((name) => ({ name, at: scratchLine(lines, name) })).filter((r) => r.at >= 0);
+    return lines.map((l, i) => {
+        const names = roots.filter((r) => i > r.at).map((r) => r.name).join('|');
+        if (names === '') return l;
+        const path = new RegExp(`(?<=^|[\\s=<>(])"\\$(?:(?:${names})|\\{(?:${names})\\})((?:/[A-Za-z0-9._-]+)+)/?"(?=$|[\\s;|&<>)])`, 'g');
+        return l.replace(path, (m, p) => (noTraversal(p) ? '""' : m));
+    });
 }
 function scanDriver(lines, add) {
     const ev = lines.filter((l) => /^# evidence:/.test(l)).length;
