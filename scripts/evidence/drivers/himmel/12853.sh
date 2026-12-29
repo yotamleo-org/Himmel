@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: under always-operator the signer-check answer for an unmarked key is the operator, policy:always-operator
 # tools: bun
-# mutate: scripts/jira/src/release/signer.ts:24
+# mutate: scripts/jira/src/release/signer.ts::if (e.signer === 'chief' && p.value === 'always-operator') return { signer: 'operator', governing: 'policy:always-operator' };
 set -u
 # not-shown: the config.json read and the CLI wiring, proven by https://github.com/yotamleo-org/Himmel/blob/main/scripts/lib/test-policy.sh and scripts/jira/src/commands/release.test.ts
 

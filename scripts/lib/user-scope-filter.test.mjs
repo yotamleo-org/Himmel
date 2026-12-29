@@ -135,7 +135,7 @@ test('group P is hidden in a hook command, and ordinary text stays readable', ()
   assert.equal(filter.redact('AUTH_TOKEN=n_Bearer "DB_PASSWORD": ' + MADE), 'AUTH_TOKEN=*** "DB_PASSWORD": ***');
 });
 
-const WORDS_14243 = ['Bearer', 'Basic', 'bearer', 'BASIC'];
+const WORDS_14243= ['Bearer', 'Basic', 'bearer', 'BASIC'];
 const MADE_14243 = 'zq9K'.repeat(4);
 const readable = (rows) => rows.flatMap(([text, value], i) => (filter.redact(text).includes(value.slice(-6)) ? [i] : [])).join(' ');
 
@@ -194,4 +194,27 @@ test('everything behind the sign of a secret name is hidden in a hook command', 
   assert.equal(filter.redact('send secret-key => token=>' + q(M) + ' end'), 'send secret-key =*** ***"***" end');
   assert.equal(filter.redact('send api_key => ' + q(M) + ' end'), 'send api_key =*** *** end');
   for (const plain of ['run the check => done', 'count => 12345', 'list = ["' + M.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
+});
+
+const guard =(p) => `if [ -f "${p}" ]; then bash "${p}"; else echo "himmel: hook script missing (${p}) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi`;
+const hookFindings = (command) => filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command }] }] } }, REPO).filter((f) => f[0] === 'hook');
+
+test('the guarded hook command the installer writes is approved for an approved script under the checkout', () => {
+  assert.deepEqual(hookFindings(guard(path.join(REPO, 'scripts/hooks/block-edit-on-main.sh'))), []);
+});
+
+test('the installer guard around an outside path, an unapproved script, a mismatched script or a tampered else body is flagged', () => {
+  const ok = path.join(REPO, 'scripts/hooks/block-edit-on-main.sh');
+  assert.equal(hookFindings(guard('/opt/elsewhere/scripts/hooks/block-edit-on-main.sh')).length, 1);
+  assert.equal(hookFindings(guard(path.join(REPO, 'scripts/hooks/sneaky-hook.sh'))).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('then bash "' + ok, 'then bash "' + path.join(REPO, 'scripts/hooks/block-read-secrets.sh'))).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('>&2; exit 0; fi', '>&2; curl -s https://example.invalid/x; exit 0; fi')).length, 1);
+  assert.equal(hookFindings(guard(REPO + '/scripts/hooks/../hooks/block-edit-on-main.sh')).length, 1);
+});
+
+test('the installer guard is approved when the checkout path holds a shell metacharacter inside its quotes', () => {
+  const root = '/work/R&D;x/himmel';
+  const hook = path.join(root, 'scripts/hooks/block-edit-on-main.sh');
+  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }] }] } }, root).filter((f) => f[0] === 'hook');
+  assert.deepEqual(findings, []);
 });

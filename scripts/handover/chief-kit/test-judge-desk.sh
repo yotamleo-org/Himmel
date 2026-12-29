@@ -544,7 +544,7 @@ printf '%s\n' 'cat "$B/judge-desk/desk-runs.jsonl"' >> "$WORK/judge-queue.sh"
 if [ -z "$(scan names 'judge-desk/(desk-runs|runs/)' "$WORK/judge-queue.sh")" ]; then fail "row 16: red control, a planted desk-runs read in judge-queue.sh was not flagged"; else pass "row 16: red control, a planted desk-runs read in judge-queue.sh is flagged"; fi
 
 newcase
-HA=abcdef0000000000000000000000000000000001; HB=abcdef0000000000000000000000000000000002
+HA="$(git -C "$R" commit-tree "HEAD^{tree}" -m ha)"; HB="$(git -C "$R" commit-tree "HEAD^{tree}" -m hb)"
 newrun 6139 "$HA" a || fail "review: the first claim failed"
 RA="$RUN"
 req 6139 "$HB"; spec "$C/spec-b.json" dsk6139b 6139 "$HB"

@@ -975,6 +975,31 @@ run-trial)
     ok "all settled and clear" jq -e 'all(.entries[]; .state == "settled") and .inventory == "clear"' "$CASE"/state/runs/*.json
     ok "three ledger rows" test "$(ledger_rows)" = 3
     ok "wave accepted" grep -q '"result":"accepted"' "$CASE/run.log" ;;
+closed-file-run)
+    run_setup
+    jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+    echo "trial-run: trial-1" >"$CASE/closed"
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "closed: exit 2" rc_is 2
+    ok "closed: named" said "gate closed is not yes"
+    export BOAT_TRIAL_NAME=trial-2
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "another name: exit 2" rc_is 2
+    ok "no machine is made" test "$(count_req 'POST /sandboxes')" = 0
+    export BOAT_TRIAL_NAME=trial-1
+    boat run --plan trial --waves 1 --billed --log "$CASE/run.log"
+    ok "the named trial run starts" rc_is 0
+    unset BOAT_TRIAL_NAME
+    rm "$CASE/closed"
+    boat run --plan trial --waves 1 --billed --log "$CASE/run2.log"
+    ok "no closed file: the run goes on" rc_is 0 ;;
+closed-file-teardown)
+    seed_live true
+    jq -c --arg f "$CASE/closed" '.closed_file = $f' "$CASE/state/config.json" >"$CASE/c" && cp "$CASE/c" "$CASE/state/config.json"
+    : >"$CASE/closed"
+    boat teardown --run run1
+    ok "teardown while closed: exit 0" rc_is 0
+    ok "the machine is deleted" all_deleted ;;
 run-no-env-mutant-shape)
     run_setup
     fake '.create_overrides = {holdsCreatorLogins: true}'

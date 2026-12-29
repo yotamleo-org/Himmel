@@ -18,7 +18,7 @@ const ENDED = ['done', 'letgo'];
 const BETWEEN_PIECES = /\s\+\s(?=[^\s#]+#)/;
 const CHANGE = /\bpull\/(\d+)\b|\b(?:PR|pull request)\s*#?\s*(\d+)\b|(?<![\w#])#(\d{3,})\b/i;
 const COMMIT = /\bcommit\s+([0-9a-f]{7,40})\b/i;
-const NO_END = { pieces: [], main: '', end: '', proof: '', why: '' };
+const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '' };
 
 /** The merged change or else the commit that a row names, "" where it names neither. */
 function proofOf(r) {
@@ -50,7 +50,9 @@ export function ledgerRows(text) {
       if (!r.id) throw new Error('no id');
       const piece = pieceData(r);
       rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : piece.end ? 'done' : null,
-        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200),
+          wakes: r.wakes == null || typeof r.wakes === 'string' ? word(r.wakes, 1024) : 'invalid',
+          next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
       if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
     } catch { lost += 1; bad += 1; }
   }
@@ -122,11 +124,11 @@ export function orderRows(text) {
 /** The pieces of one audit: the first two columns of each line, without the ones whose word lets them go. */
 export function auditRows(text, audit) {
   const [head = [], ...lines] = text.split('\n').filter((l) => l.trim()).map((l) => l.split('\t').map(flat));
-  const at = (name) => head.findIndex((h) => name.test(h)), letgo = at(/^word$/i), worth = at(/^worth/i), rows = new Map();
+  const at = (name) => head.findIndex((h) => name.test(h)), letgo = at(/^word$/i), worth = at(/^worth/i), version = at(/^version$/i), rows = new Map();
   for (const cells of lines) {
     const [key, what] = cells;
     if (!key || /^LET GO/.test(cells[letgo] ?? '')) continue;
-    rows.set(key, { src: `piece:${audit}#${key}`, type: 'piece', state: 'open', data: { audit, key, text: cut(what, 260), worth: cells[worth] ?? '' } });
+    rows.set(key, { src: `piece:${audit}#${key}`, type: 'piece', state: 'open', data: { audit, key, text: cut(what, 260), worth: cells[worth] ?? '', ...(cells[version] ? { version: cells[version] } : {}) } });
   }
   return [...rows.values()];
 }
@@ -149,18 +151,26 @@ export function wanted(dir) {
       else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
   }
+  let whole = true;
   for (const name of files.audits ?? []) {
     try {
       const file = path.resolve(dir, name), audit = path.basename(path.dirname(file)), at = fs.statSync(file).mtime.toISOString();
       const got = auditRows(fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), audit);
       if (!got.length) throw new Error('no piece was found in it');
       rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
-    } catch (e) { failed.push(`${name}: ${e.message}`); }
+    } catch (e) { failed.push(`${name}: ${e.message}`); whole = false; }
   }
-  return { rows, read, failed, partial };
+  if (whole && files.audits) read.push('piece:', 'list:audit:');
+  return { rows, read, failed, partial, unlisted: !files.audits };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function gone(src, want) {
+  const audit = /^piece:([^#]*)#/.exec(src)?.[1];
+  if (audit !== undefined && want.has(`list:audit:${audit}`)) return { why: 'the audit no longer has this key' };
+  return audit !== undefined || src.startsWith('list:audit:') ? { why: 'work-import.json no longer names this audit' } : {};
+}
 
 export function changes(have, { rows, read }) {
   const mine = new Map(have.filter((r) => r.body.src).map((r) => [r.body.src, r])), out = [], want = new Set(rows.map((r) => r.src));
@@ -178,7 +188,7 @@ export function changes(have, { rows, read }) {
     } else if (cur.state !== state || Object.keys(data).some((k) => !same(cur.body[k], data[k]))) out.push({ cur, kind: 'row.set', state, data });
   }
   for (const [src, cur] of mine) {
-    if (cur.actor === ACTOR && cur.state !== 'done' && !want.has(src) && read.some((p) => src.startsWith(p))) out.push({ cur, kind: 'row.close', state: 'done', data: { src } });
+    if (cur.actor === ACTOR && cur.state !== 'done' && !want.has(src) && read.some((p) => src.startsWith(p))) out.push({ cur, kind: 'row.close', state: 'done', data: { src, ...gone(src, want) } });
   }
   return out;
 }
@@ -235,7 +245,9 @@ export function main(dir) {
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
     for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);
     for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
-    return refused.length || want.failed.length || want.partial.length ? 1 : 0;
+    const kept = want.unlisted && have.some((r) => r.actor === ACTOR && r.state !== 'done' && /^(piece:|list:audit:)/.test(r.body.src));
+    if (kept) console.error('import-work: work-import.json has no "audits" list, so no row of an audit is closed; "audits": [] closes them all');
+    return refused.length || want.failed.length || want.partial.length || kept ? 1 : 0;
   } finally { db.close(); }
 }
 

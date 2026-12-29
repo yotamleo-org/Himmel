@@ -577,6 +577,12 @@ set_driver "$BOTH"
 outd l3c; PATH="$SUITE/glshim:$PATH" rec after --no-sandbox --no-media
 if [ "$RC" -eq 2 ] && printf '%s\n' "$ROUT" | grep -q 'EVIDENCE-REFUSED scanner-error' && no_out && no_run_dirs; then pass "(l3) a gitleaks shim exiting 2 refuses scanner-error and keeps no output"; else bad "(l3) scanner error (rc=$RC; got: $ROUT)"; fi
 
+set_driver "touch '$SUITE/ran-unsandboxed'
+$BOTH"
+outd nogh
+ROUT="$(bash "$FIX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side after --ref "$HEAD_SHA" --driver-ref "$HEAD_SHA" --pr 7 --slug fixture-org/fixture-repo --out "$OUTD" --pin-ref HEAD --no-sandbox --no-media 2>&1)"; RC=$?
+if refused "(ns) --no-sandbox without --test-gh is refused" no-sandbox-needs-test-gh && [ ! -e "$SUITE/ran-unsandboxed" ] && no_out; then :; else bad "(ns) the driver ran without a sandbox"; fi
+
 set_driver 'echo "EVIDENCE-CLAIM holds"'
 outd m; rec before --no-sandbox --no-media
 refused "(m) a Before driver that holds gives claim-mismatch" claim-mismatch
@@ -1264,6 +1270,18 @@ if [ "$(uname -s)" = Linux ]; then
     else
         skip "14032 R2 both halves name Boat and the number (no real sandbox)"
     fi
+    if [ "$sb_ok" -eq 1 ] && [ "$gl_ok" -eq 1 ]; then
+        outd b4; drec after "${boat[@]}" --place instabox --test-machine "$SUITE/machine-missing"
+        [ "$RC" -eq 0 ] && grep -q '"recorded_on": "instabox"' "$OUTD/side.json" && pass "14032 R4 the named service is in the side" || bad "14032 R4 (rc=$RC; got: $(printf '%s' "$ROUT" | head -3 | tr '\n' '|'))"
+    else
+        skip "14032 R4 the named service is in the side (no real sandbox)"
+    fi
+    outd b3; drec after "${boat[@]}" --place elsewhere --test-machine "$SUITE/machine-missing"
+    usage_row "14032 R4 another service name is a usage error"
+    outd b3; drec after "${boat[@]}" --place "" --test-machine "$SUITE/machine-missing"
+    usage_row "14032 R4 an empty service name is a usage error"
+    outd b3; drec after --pr-data "$SUITE/data.json" --place instabox --pin-ref HEAD --test-machine "$SUITE/machine-missing" --no-media
+    usage_row "14032 R4 a service without a number is a usage error"
     outd b3; drec after --boat-number "$BN" --pin-ref HEAD --no-media
     usage_row "14032 R3 a number without the data file is a usage error"
     for v in 0123 "${BN}0" 0123456789ABCDEF0123456789ABCDEF; do

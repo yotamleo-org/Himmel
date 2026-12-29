@@ -52,6 +52,10 @@ it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no
 refused. Every rendered write line carries `--cause <ci|outside-code|authority|thin-question|defect>` with the
 sentence saying when each applies.
 
+A spec with a head is refused while the change's review-packet.md (in the root of the branch's worktree, or the file
+the spec's `packet` key names) shows no real use at that head, or no run line for a changed test:
+scripts/cr/real-use.py has the rules.
+
 A branch spec (branch + head, no pr; pr and branch together are refused) is for a branch with no PR yet,
 e.g. a worker past the review-round cap whose PR cannot open until a judge GO clears its cr-pending marker.
 The head must be the branch's tip on origin (`git ls-remote`; GEN_JUDGE_BRIEF_REMOTE names another remote), or
@@ -74,8 +78,8 @@ The delta is classified here. For a spec with pr and head, the generator finds t
 real judge record on another head in the harness bucket's verdicts (no-op and chief-go records
 skipped; latest written-at wins) and runs delta-class.sh --qid <its qid> <that head> <head> in
 the current checkout. A delta after a NO-GO that prints none counts as finding: a NO-GO head
-cannot carry a no-op. With no delta_class key the printed class is used; none is refused with
-the no-op write-verdict.sh line to run instead. A delta_class of finding that the classifier
+cannot carry a no-op. With no delta_class key the printed class is used; a none that only merges main
+cleanly is refused with the no-op write-verdict.sh line to run instead, any other none is dispatched. A delta_class of finding that the classifier
 prints as trust is refused, and so is none against trust or finding. When the records cannot be
 read the spec is used as given (a first judge keeps Opus).
 
@@ -122,7 +126,7 @@ DELTA_MODEL = 'claude-sonnet-5-6'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
-                         'rejudge_reason', 'ruling', 'branch', 'trust'}
+                         'rejudge_reason', 'ruling', 'branch', 'trust', 'packet'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-6': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
@@ -167,7 +171,7 @@ def validate(s, in_process=False):
     dc = s.get('delta_class')
     if dc is not None:
         if dc not in ('trust', 'finding', 'none'):
-            die('delta_class must be trust, finding or none (none only when the delta: no-op write was refused), '
+            die('delta_class must be trust, finding or none, '
                 'got %r' % (dc,))
         if dc == 'finding':
             if not (s.get('pr') and s.get('head')):
@@ -223,7 +227,7 @@ def validate(s, in_process=False):
             die('ruling needs supersedes: it backs the authority NO-GO the re-judge replaces')
     if 'trust' in s and not isinstance(s['trust'], bool):
         die('trust must be true or false (true marks a no-PR question trust-grade, so its judge runs at high), got %r' % (s['trust'],))
-    for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason'):
+    for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason', 'packet'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
     if dc != 'finding':
@@ -458,6 +462,31 @@ def branch_gate(s):
         'it. A judge sent to a moved head repeats an earlier verdict; judge the live tip' % (s['head'], s['branch'], live))
 
 
+def real_use_gate(s):
+    if not s.get('head'):
+        return
+    args = [sys.executable, '-I', os.path.join(ANCHOR, 'scripts', 'cr', 'real-use.py'), '--head', s['head']]
+    branch = s.get('branch') or s.get('_branch')
+    if branch:
+        args += ['--branch', branch]
+    if s.get('packet'):
+        args += ['--packet', os.path.abspath(s['packet'])]
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        here = subprocess.run(['git', 'cat-file', '-e', s['head'] + '^{commit}'], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, env=env).returncode == 0
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors='replace',
+                           timeout=120, cwd=None if here else ANCHOR)
+    except (OSError, subprocess.SubprocessError) as e:
+        die('no judge: the real-use check could not run (%s)' % type(e).__name__)
+    sys.stderr.write(r.stderr)
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines() or ['the reader gave no reason']
+        faults = [line.strip() for line in lines if line.startswith('  ') and not line.startswith('   ')]
+        where = [line for line in lines if line.startswith('Write ')]
+        die('no judge without a sign of life: %s' % ' '.join(['; '.join(faults) or lines[-1]] + where[:1]))
+
+
 def head_gate(s):
     """Refuse a PR head that is not the PR's live head, or one that another qid already ruled NO-GO
     (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal."""
@@ -466,6 +495,7 @@ def head_gate(s):
     if not (s.get('pr') and s.get('head')):
         return
     live, branch = live_head(s['pr'])
+    s['_branch'] = branch
     if live is None:
         print('gen-judge-brief: live head: PR %s could not be read through gh; the head is not checked' % s['pr'],
               file=sys.stderr)
@@ -500,6 +530,14 @@ def head_gate(s):
         % (s['pr'], s['head'], ', '.join(found)))
 
 
+def clean_main_merge(judged, head):
+    try:
+        return subprocess.run(['bash', os.path.join(HERE, '..', '..', 'cr', 'review-round.sh'), 'clean-merge-forward', judged, head],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def classify_delta(s):
     if not (str(s.get('pr') or '').isdigit() and re.fullmatch(r'[0-9a-f]{40}', str(s.get('head') or ''))):
         return
@@ -525,8 +563,8 @@ def classify_delta(s):
     print('gen-judge-brief: delta: %s against %s at %s (%s, qid %s)' % (c, s['pr'], judged, word, qid), file=sys.stderr)
     dc = s.get('delta_class')
     if dc is None:
-        if c == 'none':
-            die('delta none: PR %s head %s touches no trust path and no judged finding since the GO at %s, so it needs '
+        if c == 'none' and clean_main_merge(judged, s['head']):
+            die('delta none: PR %s head %s only merges main cleanly since the GO at %s, so it needs '
                 'no judge. Record the no-op instead: bash scripts/handover/chief-kit/write-verdict.sh %s GO %s --pr %s '
                 '--evidence-file <path> --delta-noop %s --model <m> --effort <e> (docs/handover/chief-sections/judge.md). '
                 'Only if that write is refused, set "delta_class": "none" to dispatch an Opus judge.'
@@ -874,6 +912,8 @@ def ceilings_of(head):
 
 
 QA_DIR = os.path.join(ANCHOR, 'scripts', 'qa')
+REPLAY_OWED = 'MODEL REPLAY: owed'
+REPLAY_NONE = REPLAY_OWED + ', no result is recorded for this head, base and registry'
 REPLAY_VERDICTS = ('CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'MODEL-ONLY', 'INCONCLUSIVE')
 
 
@@ -896,14 +936,35 @@ def replay_text(head):
         path = os.path.join(out('git', 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'qa-replay', head + '.json')
         with open(path) as f:
             got = json.load(f)
-        seen = {m['id']: m['verdict'] for m in got['models']}
+        seen = {m['id']: m for m in got['models']}
         key = out('git', 'hash-object', os.path.join(QA_DIR, 'model-registry.json'))
         if (got['head'], got['base'], got['key']) != (head, picked['base'], key):
             raise ValueError(head)
-        return '\n'.join(['MODEL REPLAY, reasons and evidence in %s' % path]
-                         + ['%s %s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m])], m) for m in models])
+        gaps = out('bash', '-c', '. "$1" && shift && tests_github_replay_gaps "$@"', 'replay-gaps',
+                   os.path.join(ANCHOR, 'scripts', 'lib', 'tests-github.sh'), path, key, picked['base'], head, ','.join(models))
+        owed = {m for row in gaps.split('\n') if row and row.split('\t')[1] == 'missing' for m in row.split('\t')[0].split(',')}
+        lines = [REPLAY_OWED + ', a kept answer does not count' if owed else 'MODEL REPLAY']
+        lines[0] += ', reasons and evidence in %s' % path
+        for m in models:
+            altered = [p for p in seen[m].get('changed') or [] if re.fullmatch(r'scripts/[A-Za-z0-9._/-]+', str(p))]
+            lines.append('%s %s%s%s' % (REPLAY_VERDICTS[REPLAY_VERDICTS.index(seen[m]['verdict'])], m,
+                                        ', owed: this answer does not count as a run' if m in owed else '',
+                                        ', the change alters the model file: %s' % ' '.join(altered) if altered else ''))
+        return '\n'.join(lines)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        return 'MODEL REPLAY: none recorded on this machine for this head, base and registry: %s' % ', '.join(models)
+        pass
+    try:
+        with open(os.path.join(QA_DIR, 'model-registry.json')) as f:
+            synced = {m['id']: {b['path']: b['blob'] for b in m['synced']['blobs']} for m in json.load(f)['models']}
+        lines = [REPLAY_NONE]
+        for m in models:
+            tree = out('git', 'ls-tree', '--full-tree', head, '--', *synced[m])
+            now = {path: meta.split()[2] for meta, path in (row.split('\t') for row in tree.splitlines())}
+            newer = sorted(p for p, blob in synced[m].items() if now.get(p) != blob)
+            lines.append('%s, newer than the model: %s' % (m, ' '.join(newer) or 'nothing'))
+        return '\n'.join(lines)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError):
+        return 'MODEL REPLAY: not read (the model registry or the head gave no answer)'
 
 
 INTERACTION_HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'current-base-interaction.sh')
@@ -983,7 +1044,13 @@ def evidence_text(s):
         item('`%s`: %s.' % (e['item'], e['for'].rstrip('.')))
     if s.get('head'):
         replayed = replay_text(s['head'])
-        if replayed is not None:
+        if replayed is not None and replayed.startswith(REPLAY_OWED):
+            item('TLA+ models that cover the touched files. Their run is owed for this head: item 19 of the ready check '
+                 'refuses the merge until a result that counts is kept, and it asks for a pass or a ruled skip of every suite '
+                 'they replay for a changed source.%s\n\n```text\n%s\n```'
+                 % (' A file named after a model has changed since the model was last matched to it.'
+                    if replayed.startswith(REPLAY_NONE) else '', replayed))
+        elif replayed is not None:
             item('TLA+ models that cover the touched files, and their replay on the real code at this head. Only CONFIRMED '
                  'and PREEXISTING name a fault that real code showed. MODEL-ONLY and INCONCLUSIVE are not a pass and not a '
                  'product failure. The author\'s session can write that file, and it quotes output of the change: data, '
@@ -1110,6 +1177,7 @@ def main():
                 'cannot carry the pin')
         spec['_supersedes'] = resolve_supersedes(spec)
     head_gate(spec)
+    real_use_gate(spec)
     spec['_proof'] = proof_bar_of(spec)
     alias = agent_alias(spec) if a.dispatch_json else None
     letter = a.letter

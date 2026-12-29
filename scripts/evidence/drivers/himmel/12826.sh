@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the fleet runtime no longer offers the retired claudex lane, and a live lane still parses
 # verify: fix
-# mutate: scripts/lib/fleet_runtime.py:1280
+# mutate: scripts/lib/fleet_runtime.py::parser.add_argument('--lane', choices=['native', 'openrouter', 'deepseek', 'api'], default='native')
 # not-shown: a real worker launch; only the argparse choices refusal is driven (https://docs.python.org/3/library/argparse.html#choices)
 set -u
 

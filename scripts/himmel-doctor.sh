@@ -129,7 +129,7 @@ ledger_registry_path() {
     printf '%s\n' "$p"
 }
 
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C129 C132 C133 C143 C144 C146 C151 C152 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -410,6 +410,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|bash scripts/luna/qm
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|bash scripts/upstreams/upstream-watch-cadence.sh arm --force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|bash scripts/graphify/graph-choices-cadence.sh arm --force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|bash scripts/cleanup/steering-cull-cadence.sh arm --force --proposal-dir <dir>
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|bash scripts/upstreams/drift-fix-cadence.sh arm --force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     if [ "$saw_any" -eq 0 ]; then
         emit OK C8-cadence "no armed cadence runners (skipped)"
@@ -2104,9 +2105,22 @@ _c33_ledger_lock() {
     printf '%s, age %s' "$lock" "$(_c33_age_human "$age")"
 }
 
+_c33_station_delivery() {
+    local mark="${STATION_CHECK_STATE_DIR:-${HOME:-}/.himmel/state/station-checks}/undelivered" why
+    [ -s "$mark" ] || [ -d "$mark" ] || return 0
+    if ! why="$(head -n 1 "$mark" 2>/dev/null)"; then
+        [ -e "$mark" ] || return 0
+        why="the undelivered station finding mark cannot be read ($mark)"
+    fi
+    why="$(printf '%s' "$why" | tr -d '\r')"
+    [ -n "$why" ] || return 0
+    emit WARN C33-alert-delivery "$why" "register the running chief (chief-target.sh) or read ${HOME:-}/.claude/state-feed-cadence/state-feed-cadence.log"
+}
+
 check_c33_graph_stale() {
     local root ledger
     _c33_alert_delivery
+    _c33_station_delivery
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
     if ! root="$(doctor_handover_root)" || [ -z "$root" ]; then
         if [ -z "${HANDOVER_DIR:-}" ] && [ ! -e "$REPO_ROOT/handovers" ] && [ ! -L "$REPO_ROOT/handovers" ] && [ "$(install_answer '.handover.mode')" = inline ]; then
@@ -2873,17 +2887,20 @@ check_c127_pin_check() {
 }
 
 check_c128_agent_faults() {
-    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0
+    local rf="$REPO_ROOT/scripts/handover/chief-kit/report-fault.sh" out line k n summary="" total=0 hooks=0
     [ -f "$rf" ] || return 0
     out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash "$rf" --count 2>/dev/null)" || out=""  # swallow-ok: an unreadable count reads as INFO below
     while IFS= read -r line; do
         k="${line%%=*}"; n="${line#*=}"
         case "$n" in ''|*[!0-9]*) continue ;; esac
         [ "$n" -gt 0 ] || continue
+        case "$k" in hook-crash|hook-timeout) hooks=$((hooks + n)) ;; esac
         total=$((total + n)); summary="$summary${summary:+, }$k=$n"
     done <<< "$out"
     if [ -z "$out" ]; then
         emit INFO C128-agent-faults "the 24-hour agent fault count could not be read" "bash scripts/handover/chief-kit/report-fault.sh --count"
+    elif [ "$hooks" -gt 2 ]; then
+        emit WARN C128-agent-faults "$hooks hook crashes or timeouts in the last 24 hours ($summary)" "Check the affected hooks in the agent fault log and rerun the doctor after repair."
     elif [ "$total" -gt 0 ]; then
         emit INFO C128-agent-faults "$total agent fault(s) in the last 24 hours ($summary)" "bash scripts/handover/chief-kit/report-fault.sh --count"
     else
@@ -3345,6 +3362,16 @@ check_c91_api_policy_refusals() {
     . "$SELF_DIR/lib/llm-backend.sh"
     local dir rec rows="" recent kind n repo
     dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
+    local und="$dir/undelivered.jsonl" lost
+    if [ -e "$und" ] || [ -L "$und" ]; then
+        if [ ! -f "$und" ] || [ ! -r "$und" ] || ! lost="$(jq -Rr --argjson now "$(date +%s)" 'fromjson? | select(type == "object" and (.ts | type) == "number" and .ts >= ($now - 604800) and .ts <= $now)
+            | (.why // "") | tostring | gsub("[\r\n]+"; " ") | if . == "" then "unknown" else . end' "$und" 2>/dev/null)"; then
+            emit INFO C91-api-alert-undelivered "the undelivered paid-account warning record cannot be read ($und) -- not checked"
+        elif [ -n "$lost" ]; then
+            emit WARN C91-api-alert-undelivered "$(grep -c . <<<"$lost") paid-account warning(s) not delivered in the last 7 days, latest: $(tail -n 1 <<<"$lost")" \
+                "check the Telegram sender, then move $und aside (records older than 7 days stop counting on their own)"
+        fi
+    fi
     rec="$dir/policy-refusals.jsonl"
     if [ -e "$rec" ] || [ -L "$rec" ]; then
         if [ ! -f "$rec" ] || [ ! -r "$rec" ]; then
@@ -5301,21 +5328,46 @@ check_c104_agy_profiles() {
 check_c107_codex_profiles() {
     local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
     local root="${HIMMEL_CODEX_PROFILE_ROOT:-$HOME/.himmel/codex-profiles}"
-    local names rc p out first
+    local base="${CODEX_HOME:-$HOME/.codex}" settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+    local names entries rc p out first shared=no
     [ -f "$prog" ] || return 0
-    [ -d "$root" ] || return 0
+    if [ -e "$base/skills/himmel-roles" ] || [ -L "$base/skills/himmel-roles" ] ||
+        { [ -f "$base/config.toml" ] && [ ! -L "$base/config.toml" ] &&
+            grep -qF '# BEGIN HIMMEL CODEX ROLE SKILLS' "$base/config.toml" 2>/dev/null; }; then
+        shared=yes
+    fi
+    entries='{}'
+    if [ -e "$settings" ] || [ -L "$settings" ]; then
+        if [ ! -f "$settings" ] || ! entries="$(jq -ces 'select(length == 1) | .[0] | objects | [.providerInstances // {} | to_entries[] |
+            select(.value.driver == "codex" and (.key | startswith("codex_"))) |
+            {key, value: ([.value.config.homePath, .value.config.shadowHomePath] |
+                any(type == "string" and length > 0))}] | from_entries' "$settings" 2>/dev/null)"; then
+            emit WARN C107-codex-profiles "cannot read or parse T3 settings: $settings"
+            return 0
+        fi
+    fi
+    [ "$shared" = yes ] || [ "$entries" != '{}' ] || [ -d "$root" ] || return 0
     names="$(bash "$prog" --list 2>&1)"; rc=$?
     if [ "$rc" -ne 0 ]; then
         emit WARN C107-codex-profiles "codex-profiles.sh --list failed rc=$rc: ${names%%$'\n'*}" "run it to see why: bash $prog --list"
         return 0
     fi
     for p in $names; do
-        [ -d "$root/$p" ] || continue
+        case "$(jq -r --arg id "codex_$p" '.[$id]' <<< "$entries")" in
+            true) emit INFO C107-codex-profiles "codex_$p uses the old form with its own Codex home"; continue ;;
+            false) ;;
+            *)
+                if [ -d "$root/$p" ]; then
+                    emit INFO C107-codex-profiles "codex_$p has an old profile home at $root/$p"
+                fi
+                [ "$shared" = yes ] || continue ;;
+        esac
         out="$(bash "$prog" --check --profile "$p" 2>&1)"; rc=$?
-        first="${out%%$'\n'*}"
+        first="$(awk '/^NOT OK codex_/ { print; exit }' <<<"$out")"
+        first="${first:-${out%%$'\n'*}}"
         case "$rc" in
-            0) emit OK C107-codex-profiles "codex_$p: profile home current" ;;
-            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator) or /himmel-ops:himmel-update" ;;
+            0) emit OK C107-codex-profiles "codex_$p: shared role skills current" ;;
+            1) emit WARN C107-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply (operator) or /himmel-ops:himmel-update" ;;
             *) emit WARN C107-codex-profiles "codex_$p: --check exited rc=$rc: $first" "run: bash $prog --check --profile $p" ;;
         esac
     done
@@ -5339,24 +5391,49 @@ check_c140_profile_e2e() {
 }
 
 check_c105_memory_truth() {
-    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
+    local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n=0 unchecked="" failed="" lists="" lanes="" store stores=("") vault="" vdir first why own
     if [ ! -f "$script" ]; then
         emit INFO C105-memory-truth "check not run: $script is missing"
         return 0
     fi
-    out="$(cd "$REPO_ROOT" && MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1)"; rc=$?
-    case "$rc" in
-        0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
-        1)
-            n="$(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')"
-            unchecked=""
-            if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
-                unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
-            fi
-            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, or a line the correction ledger records as wrong$unchecked" \
-                "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
-        *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
-    esac
+    # shellcheck source=lib/resolve-user-home.sh
+    vdir="$(exec 2>/dev/null; . "$SELF_DIR/lib/resolve-user-home.sh" && default_vault)"
+    if [ -d "$vdir" ]; then
+        vault="$(exec 2>/dev/null; cd "$vdir" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir)" \
+            || failed="the vault's memory folder was not found: $vdir cannot be read or is no git checkout"
+    fi
+    first="${MEMDIR:-$(cd "$REPO_ROOT" && . "$SELF_DIR/lib/memory-slug.sh" && memory_resolve_memdir 2>/dev/null)}"
+    [ ! -d "$vault" ] || [ "$vault" -ef "$first" ] || stores+=("$vault")
+    for store in "${stores[@]}"; do
+        own=""
+        if [ -n "$vault" ] && [ "${store:-$first}" -ef "$vault" ]; then own="$(cd "$vdir" && pwd)"; fi
+        out="$(cd "$REPO_ROOT" && { [ -z "$store" ] || export MEMDIR="$store"; [ -z "$own" ] || export MEMORY_TRUTH_OWN="$own"; MEMORY_TRUTH_REPO="${MEMORY_TRUTH_REPO:-$REPO_ROOT}" bash "$script" 2>&1; })"; rc=$?
+        if grep -q '^memory-truth: removed lanes were not fully checked' <<< "$out"; then
+            lanes="; removed lanes were not fully checked (lane registry gone, or its history shallow or broken)"
+        fi
+        case "$rc" in
+            0) ;;
+            1)
+                n=$((n + $(printf '%s\n' "$out" | grep -cE '^[a-z]+(-[a-z]+)+ .+:[0-9]+ ')))
+                lists="${lists:+$lists and }${own:+MEMORY_TRUTH_OWN=$(printf '%q' "$own") }${store:+MEMDIR=$(printf '%q' "$store") }bash $(printf '%q' "$script")"
+                if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
+                    unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
+                fi ;;
+            *)
+                why="$(grep -m1 '^memory-truth: Jira mirror' <<< "$out")"
+                failed="${failed:-${why:-${out%%$'\n'*}}}" ;;
+        esac
+    done
+    if [ "$n" -gt 0 ]; then
+        emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, a model name no longer current, a line the correction ledger records as wrong, a script flag that does not exist, or a lane gone from the lane registry$unchecked$lanes${failed:+; one memory folder was not checked: $failed}" \
+            "$lists lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)"
+    elif [ -n "$failed" ]; then
+        emit INFO C105-memory-truth "check not run: $failed"
+    elif [ -n "$lanes" ]; then
+        emit INFO C105-memory-truth "nothing found${lanes}"
+    else
+        emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket"
+    fi
 }
 
 check_c150_proofs_night() {
@@ -6051,6 +6128,12 @@ EOF
 
 check_c123_harness_sources() {
     _c123_rules
+    local facts remedy_facts="Review the station facts and run bash scripts/station-facts.sh --install"
+    if [ -f "$REPO_ROOT/scripts/lib/station-facts-block.sh" ]; then
+        facts=$(bash "$REPO_ROOT/scripts/lib/station-facts-block.sh" --doctor 2>&1) ||
+            remedy_facts="Repair the reported file first. Compare any edited block with its last known good copy."
+        [ -z "$facts" ] || emit WARN C123-harness-sources "$facts" "$remedy_facts"
+    fi
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
     local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
     if [ ! -f "$prog" ]; then
@@ -6190,6 +6273,62 @@ check_c148_codex_hook_trust() {
     [ "$rows" -gt 0 ] || emit INFO "$id" "not checked: the hook approval probe gave no result (exit $rc)" "run: node scripts/codex/hook-trust-probe.mjs ."
 }
 
+check_c151_codex_qmd_signin() {
+    local id=C151-codex-qmd-signin cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml" keys have script file fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/codex/install-himmel-codex.sh"), then restart Codex and whatever starts it (T3 Code)"
+    # shellcheck source=scripts/lib/codex-qmd-signin.sh
+    . "$SELF_DIR/lib/codex-qmd-signin.sh"
+    keys="$(codex_qmd_keys "$cfg")"
+    grep -qx url <<< "$keys" || { emit INFO "$id" "no qmd server entry in $cfg -- nothing to sign in to"; return 0; }
+    have="$(codex_qmd_helper "$cfg")"
+    if grep -qx bearer_token_env_var <<< "$keys"; then
+        emit WARN "$id" "Codex can sign in to the qmd server only if the variable named in its entry reaches it, and a T3 Code started from the desktop does not pass it on" "$fix"
+    elif [ -z "$have" ]; then
+        if grep -qE '^((env_)?http_headers($|\.)|http_headers_helper$)' <<< "$keys"; then
+            emit INFO "$id" "the qmd entry in $cfg signs in its own way -- not checked"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: its entry in $cfg sends no sign-in" "$fix"
+        fi
+    else
+        script="${have%%$'\n'*}"
+        file="${have#"$script"}"; file="${file#$'\n'}"
+        [ -n "$file" ] || file="$(codex_qmd_token_file_default)"
+        if [ ! -f "$script" ]; then
+            emit WARN "$id" "Codex cannot sign in to the qmd server: the headers script in its entry is gone ($script)" "$fix"
+        elif codex_qmd_can_sign "$script" "$file"; then
+            emit OK "$id" "Codex reads the qmd sign-in from $file when it connects"
+        else
+            emit WARN "$id" "Codex cannot sign in to the qmd server: no sign-in from $script with $file (token missing, its mode is not 600, or the script fails)" \
+                "start a Claude Code session with the qmd plugin once, so that the qmd server writes the token file"
+        fi
+    fi
+}
+
+check_c152_tmp_reap_cadence() {
+    local id=C152-tmp-reap script="$REPO_ROOT/scripts/luna/tmp-reap-cadence.sh" out rc=0 dead fix
+    fix="bash $(printf '%q' "${STATION_ROOT:-$REPO_ROOT}/scripts/luna/tmp-reap-cadence.sh") arm"
+    [ -f "$script" ] || { emit OK C152-tmp-reap "scripts/luna/tmp-reap-cadence.sh not found (skipped)"; return; }
+    command -v "${TMP_REAP_CADENCE_CRONTAB:-crontab}" >/dev/null 2>&1 \
+        || { emit INFO C152-tmp-reap "no crontab program -- the hourly temp clean-up is not checked"; return; }
+    out="$(bash "$script" status 2>/dev/null)" || rc=$?
+    case "$rc:$out" in
+        "0:paused"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is commented out in the crontab, so it does not run (himmel-update leaves it that way)" "${fix% arm} disarm && $fix" ;;
+        "0:not armed"*)
+            emit WARN C152-tmp-reap "the hourly clean-up of the temp folder is not in the crontab (if you disarmed it on purpose, the next full himmel-update arms it again)" "$fix" ;;
+        0:ARMED*)
+            dead="$(_c24_dead_cron_paths | sed -n 's/^HIMMEL-TmpReap: //p' | sort -u | tr '\n' ' ')"
+            if [ -n "$dead" ]; then
+                emit WARN C152-tmp-reap "the hourly clean-up of the temp folder runs a file that no longer exists: ${dead% }" "$fix"
+            elif "${TMP_REAP_CADENCE_CRONTAB:-crontab}" -l 2>/dev/null | grep '^[^#]*\\ .*# HIMMEL-TmpReap$' >/dev/null; then
+                emit INFO "$id" "the hourly clean-up of the temp folder is in the crontab; a path in it holds a space, so whether its files exist is not checked" "crontab -l"
+            else
+                emit OK C152-tmp-reap "the hourly clean-up of the temp folder is in the crontab"
+            fi ;;
+        *) emit INFO "$id" "not checked: tmp-reap-cadence.sh status could not read the crontab (exit $rc)" "bash scripts/luna/tmp-reap-cadence.sh status" ;;
+    esac
+}
+
 echo "himmel-doctor — $(uname -s 2>/dev/null || echo ?) — checkout: $REPO_ROOT"
 echo
 if ! doctor_wants C1; then :; elif [ "$DO_FIX" = 1 ]; then fix_c1_guardrail; else check_c1_guardrail; fi
@@ -6319,6 +6458,9 @@ run_check C147 check_c147_statechart_renderer
 run_check C148 check_c148_codex_hook_trust
 run_check C149 check_c149_history_copy_schedule
 run_check C150 check_c150_proofs_night
+run_check C151 check_c151_codex_qmd_signin
+run_check C152 check_c152_tmp_reap_cadence
+run_check C153 statechart_check_models
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
