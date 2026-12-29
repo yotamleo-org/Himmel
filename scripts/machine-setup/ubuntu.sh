@@ -35,7 +35,7 @@ trap 'rm -rf "$PIN_TMP"' EXIT
 mkdir -p "$HOME/.local/bin"
 export PATH="$HOME/.local/bin:$PATH"
 
-TOTAL_STEPS=9
+TOTAL_STEPS=10
 STEP=0
 
 step() {
@@ -164,7 +164,18 @@ fi
 rm -f "$rtk_settings_bak"
 cd -
 
+step "Report the Codex sandbox floor (read-only; the root install is yours to run)"
+bash "$HIMMEL_PATH/scripts/machine-setup/codex-floor-advisory.sh" || echo "  WARNING: Codex floor report failed - continuing"
+
 step "Delegate himmel/luna wiring to himmelctl bootstrap"
 echo "NOTICE: himmel/luna wiring in this script is soft-deprecated -- delegating to himmelctl bootstrap. Hard-remove is deferred."
+DETECT_RC=0
+bash "$HIMMEL_PATH/scripts/lib/user-scope-install.sh" || DETECT_RC=$?
+if [ "$DETECT_RC" -eq 1 ]; then
+  echo "A new install is per project. Go to your own project and run:"
+  echo "  cd <your-project>"
+  echo "  HIMMELCTL_REPO_ROOT=\"$HIMMEL_PATH\" bash \"$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh\""
+  exit 0
+fi
 cd "$HIMMEL_PATH"
 HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" exec bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user

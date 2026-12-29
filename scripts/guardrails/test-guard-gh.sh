@@ -191,7 +191,7 @@ else
 fi
 rm -rf "$d"
 
-echo "== pr-push behind origin/main → warn rc=1 =="
+echo "== pr-push behind origin/main → advice, rc=0 =="
 origin=$(fixture_mktemp_dir) || exit 1; git -C "$origin" init -q --bare -b main
 work=$(fixture_mktemp_dir) || exit 1; git clone -q "$origin" "$work"
 git -C "$work" config user.email t@t; git -C "$work" config user.name t
@@ -204,10 +204,10 @@ git -C "$work" push -q origin main
 git -C "$work" checkout -q feat/z
 git -C "$work" fetch -q origin
 out=$(run_in "$work" pr-push); rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -i "behind"; then
-    pass "behind warns"
+if [ "$rc" -eq 0 ] && grepq "$out" -i "behind"; then
+    pass "behind is advice"
 else
-    fail "expected rc=1 + 'behind' got rc=$rc out=$out"
+    fail "expected rc=0 + 'behind' got rc=$rc out=$out"
 fi
 out=$(run_in "$work" pr-push --allow-stale); rc=$?
 if [ "$rc" -eq 0 ]; then pass "--allow-stale proceeds"; else fail "expected rc=0 got rc=$rc"; fi

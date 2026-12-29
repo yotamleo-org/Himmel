@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: uninstall removes an install-created trust entry only when known empty defaults remain, keeping unknown keys and earlier entries
 # verify: fix
-# mutate: scripts/lib/provenance-read.sh:571
+# mutate: scripts/lib/provenance-read.sh::| if ($pc and ($p|length) > 1 and ((getpath($p[:-1]) // null) | type == "object" and (. == {} or ($trust and (to_entries | all(.[]; . as $e | ($claude_trust_defaults | has($e.key)) and $claude_trust_defaults[$e.key] == $e.value)))))) then delpaths([$p[:-1]]) else . end
 set -u
 # not-shown: a real Claude Code session filling the entry with its defaults (https://docs.anthropic.com/en/docs/claude-code/overview); the defaults are written by hand
 

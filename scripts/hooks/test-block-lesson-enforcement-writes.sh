@@ -28,7 +28,7 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 check() {
     local label="$1" expect="$2" json="$3" hookpath="$4"; shift 4
     local rc got
-    printf '%s' "$json" | env "$@" bash "$hookpath" >/dev/null 2>&1
+    env "$@" bash "$hookpath" >/dev/null 2>&1 <<<"$json"
     rc=$?
     case "$rc" in
         0) got=allow ;;
@@ -80,7 +80,7 @@ echo "== plugin hooks.json fail-closed under stale checkout (round-3 CR fix) =="
 PLUGIN_ROOT="$HOOKS/../../marketplace/plugins/himmel-ops"
 HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
 if [ -f "$HOOKS_JSON" ]; then
-    PLUGIN_CMD="$(jq -r '.hooks.PreToolUse[] | select(.hooks[0].command | test("block-lesson-enforcement-writes")) | .hooks[0].command' "$HOOKS_JSON" 2>/dev/null)"
+    PLUGIN_CMD="$(jq -r '[.hooks.PreToolUse[] | select(.hooks[0].command | test("block-lesson-enforcement-writes")) | .hooks[0].command] | last // empty' "$HOOKS_JSON" 2>/dev/null)"
     if [ -n "$PLUGIN_CMD" ]; then
         EMPTY_PROJECT="$(mktemp -d "${TMPDIR:-/tmp}/himmel-lesson-empty-project.XXXXXX")"
         env CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_PROJECT_DIR="$EMPTY_PROJECT" HIMMEL_LESSON_LOOP=1 bash -c "$PLUGIN_CMD" >/dev/null 2>&1

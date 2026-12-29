@@ -86,7 +86,7 @@ cmd_run() {
     rc=$?
     [ "$dry" -eq 0 ] || return "$rc"
     if [ "$rc" -ne 0 ]; then
-        bash "$ALERT" fail cache-health "rc-$rc" "$STATE_DIR"
+        bash "$ALERT" fail cache-health "rc-$rc" "$RUNNER_DIR/cache-health-cadence.log"
         return 1
     fi
     bash "$ALERT" clear cache-health

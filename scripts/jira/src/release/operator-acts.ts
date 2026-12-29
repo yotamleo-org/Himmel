@@ -5,7 +5,7 @@ import { type Getter } from './version-writes.js';
 import { appendChain, contentSha, loadKey, mintKey, readChain, readSigned, withLock, writeSigned } from './ledger.js';
 import { baselineId, effectOn, terminalOf } from './reducer.js';
 import { checkWords, decisionsDirFor, resolveDecision } from './verbatim.js';
-import type { Baseline, Declaration, EventRow, GoProof, IssueSnap, OperatorRow, OutOfVersionRow, RequestRow } from './types.js';
+import { byTime, type Baseline, type Declaration, type EventRow, type GoProof, type IssueSnap, type OperatorRow, type OutOfVersionRow, type RequestRow } from './types.js';
 import { appendOperator, type Ctx, f, latestRequests, type Loaded, locked, lockedAcross, operatorFence, readMirror, readOperatorRecords, type ReleaseRecord, ts } from './engine-core.js';
 import { mirrorState, type MirrorState } from '../mirror-cursor.js';
 
@@ -119,9 +119,11 @@ export const pending = (r: RequestRow) => r.state === 'open' || r.state.startsWi
 const retirable = (r: RequestRow) => pending(r) || r.state === 'held';
 export const isRepair = (r: RequestRow | undefined): boolean => (r?.evidence as { rule?: unknown } | null)?.rule === 'version-repair';
 
-export function stranded(l: Loaded, r: RequestRow): boolean {
+export const lastPhases = (l: Loaded): Map<string, string> => new Map(l.rulings.verified.map((x) => [x.id, x.phase]));
+
+export function stranded(r: RequestRow, phases: Map<string, string>): boolean {
   const id = /^ruled:(.+)$/.exec(r.state)?.[1];
-  return id !== undefined && l.rulings.verified.filter((x) => x.id === id).at(-1)?.phase === 'void' && !isRepair(r);
+  return id !== undefined && phases.get(id) === 'void' && !isRepair(r);
 }
 
 export function appendWithdrawal(ctx: Ctx, k: Buffer, r: RequestRow, by: string, reason: string): RequestRow {
@@ -132,7 +134,7 @@ export function appendWithdrawal(ctx: Ctx, k: Buffer, r: RequestRow, by: string,
 export function withdrawLocked(ctx: Ctx, l: Loaded, o: { req: string; reason: string; by?: string }): RequestRow {
   const r = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).get(o.req);
   if (!r) throw new Error(`release withdraw: no request ${o.req}`);
-  if (!retirable(r) && !stranded(l, r)) throw new Error(`release withdraw: ${o.req} is ${r.state.startsWith('ruled:') ? 'ruled' : r.state}; only an open, claimed or held request is withdrawn`);
+  if (!retirable(r) && !stranded(r, lastPhases(l))) throw new Error(`release withdraw: ${o.req} is ${r.state.startsWith('ruled:') ? 'ruled' : r.state}; only an open, claimed or held request is withdrawn`);
   if (o.by !== undefined) {
     const d = l.operator.verified.find((x) => x.id === o.by && x.kind === 'decision');
     if (!d) throw new Error(`release withdraw: ${o.by} is no verified decision row of ${ctx.release}`);
@@ -164,8 +166,6 @@ export function takeover(ctx: Ctx, o: { epoch: number; doc: string }): OperatorR
 
 export const OUT_OF_VERSION_MS = 14 * 86_400_000;
 
-const byIso = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 export function outOfVersionApproval(env: Record<string, string | undefined>, key: string, now: Date): ReleaseRecord | null {
   let records: ReleaseRecord[];
   try {
@@ -176,7 +176,7 @@ export function outOfVersionApproval(env: Record<string, string | undefined>, ke
   return records.filter((r) => {
     const age = now.getTime() - Date.parse(r.ts);
     return r.keys?.includes(key) && age >= 0 && age < OUT_OF_VERSION_MS;
-  }).sort((a, b) => byIso(a.ts, b.ts)).at(-1) ?? null;
+  }).sort((a, b) => byTime(a.ts, b.ts)).at(-1) ?? null;
 }
 
 export function poolCurrent(versionsTsv: string): string | null {
@@ -300,7 +300,10 @@ async function bucketLine(env: Record<string, string | undefined>, key: string, 
   if (!current) return failed(`the versions file ${versionsPath} has no current version`);
   const broken = naming.find((d) => !d.parsed);
   if (broken) return failed(`${broken.path} does not parse, so the declared current cannot be read`);
-  const declared = naming.filter((d): d is ParsedDeclared => d.parsed).sort((a, b) => byIso(String(a.ts ?? ''), String(b.ts ?? ''))).at(-1);
+  const untimed = naming.find((d) => d.parsed && (d.ts ?? null) !== null && Number.isNaN(Date.parse(String(d.ts))));
+  if (untimed) return failed(`${untimed.path} has a time that cannot be read, so the declared current cannot be read`);
+  const at = (d: ParsedDeclared): number => Date.parse(String(d.ts)) || 0;
+  const declared = naming.filter((d): d is ParsedDeclared => d.parsed).sort((a, b) => at(a) - at(b)).at(-1);
   if (declared && declared.current !== current) {
     return failed(`the declared current ${String(declared.current)} (${declared.path}) differs from the versions-file current ${current}`);
   }

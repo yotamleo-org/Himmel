@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tmp-reap-cadence.sh arm|status|disarm [--dry-run]
-# Exit: 0 done; 1 bad argument or a file that could not be made; 2 a missing tool (bash, jq, crontab) or a path holding a %;
+# Exit: 0 done; 1 bad argument or a file that could not be made; 2 a missing tool (bash, jq, crontab), a path holding a %, or arm on a paused job;
 # 3 crontab unreadable; 4 crontab install failed (the rejected tab is left in the himmel temp root).
 set -uo pipefail
 
@@ -37,17 +37,31 @@ fi
 case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_lock() {
+  local rc=0
   mkdir -p "$(dirname "$LOCK")" || exit 1
   if [ -z "${TMP_REAP_CADENCE_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then
     exec 9>"$LOCK" || exit 1
     # prim-ok: a try-lock that skips the tick; with_lock would queue every hourly run behind a long one
-    flock -n 9 || { echo "tmp-reap-cadence: a previous run holds $LOCK; skipping this run"; exit 0; }
+    flock -n 9 || rc=$?
+    [ "$rc" -ne 1 ] || { echo "tmp-reap-cadence: a previous run holds $LOCK; skipping this run"; exit 0; }
+    [ "$rc" -eq 0 ] || { echo "ERR tmp-reap-cadence: cannot take $LOCK (lock call exit $rc)" >&2; exit 1; }
     "$@" 9>&-
     exit $?
   fi
   # prim-ok: a kernel try-lock through perl for hosts without flock (macOS), freed when the run dies; with_lock would queue every hourly run behind a long one
   command -v perl >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: neither flock nor perl is on PATH; refusing to run unlocked" >&2; exit 1; }
-  exec perl -e 'use Fcntl qw(:flock); $^F = 255; open(my $fh, ">>", shift) or exit 1; flock($fh, LOCK_EX | LOCK_NB) or do { print "tmp-reap-cadence: a previous run holds the lock; skipping this run\n"; exit 0 }; exec { $ARGV[0] } @ARGV or exit 126' "$LOCK" "$@"
+  exec perl -e '
+    use Fcntl qw(:flock);
+    $^F = 255;
+    my $path = shift;
+    open(my $fh, ">>", $path) or do { print STDERR "ERR tmp-reap-cadence: cannot open $path: $!\n"; exit 1 };
+    flock($fh, LOCK_EX | LOCK_NB) or do {
+      unless ($!{EWOULDBLOCK} || $!{EAGAIN}) { print STDERR "ERR tmp-reap-cadence: cannot take the lock: $!\n"; exit 1 }
+      print "tmp-reap-cadence: a previous run holds the lock; skipping this run\n";
+      exit 0
+    };
+    exec { $ARGV[0] } @ARGV or exit 126
+  ' "$LOCK" "$@"
 }
 
 priority_prefix() {
@@ -101,6 +115,9 @@ strip_row() {
 }
 
 row_now() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | head -n 1 || true; }
+row_count() { printf '%s\n' "$CRON_TAB" | grep -cE "# ${TASK}\$" || true; }
+row_live() { printf '%s\n' "$CRON_TAB" | grep -E "# ${TASK}\$" | grep -v '^[[:space:]]*#' | head -n 1 || true; }
+paused() { [ -n "$(row_now)" ] && [ -z "$(row_live)" ]; }
 
 dir_of() { local b; b="$(command -v "$1" 2>/dev/null)" || return 1; case "$b" in /*) dirname "$b" ;; *) return 1 ;; esac; }
 
@@ -113,12 +130,16 @@ cmd_arm() {
   case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
   entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $(printf '%q' "$bash_bin") $(printf '%q' "$HERE/tmp-reap-cadence.sh") lock -- ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP >$(printf '%q' "$LOG") 2>&1 # $TASK"
   cron_read
+  if paused; then
+    echo "tmp-reap-cadence: $TASK is paused in the crontab, left alone; to switch it on again: disarm, then arm"
+    return 2
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY tmp-reap-cadence: would install the cron row: $entry"
     echo "DRY tmp-reap-cadence: no changes made"
     return 0
   fi
-  if [ "$(row_now)" = "$entry" ]; then
+  if [ "$(row_count)" -eq 1 ] && [ "$(row_now)" = "$entry" ]; then
     echo "tmp-reap-cadence: $TASK is already armed"
     return 0
   fi
@@ -134,8 +155,10 @@ cmd_arm() {
 cmd_status() {
   local entry last
   cron_read
-  entry="$(row_now)"
-  if [ -n "$entry" ]; then
+  entry="$(row_live)"
+  if paused; then
+    echo "paused     $TASK (commented out in the crontab)"
+  elif [ -n "$entry" ]; then
     echo "ARMED      $TASK (cron: $(printf '%s' "$entry" | awk '{print $1, $2, $3, $4, $5}'))"
   else
     echo "not armed  $TASK"

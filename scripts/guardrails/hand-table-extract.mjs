@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unwrap } from '../himmel/go-phase.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -46,6 +47,21 @@ function words(command) {
   return out;
 }
 
+function eachForm(words, options) {
+  const members = [];
+  const memberOptions = [[]];
+  for (let i = 0; i < words.length; i += 1) {
+    if (words[i].startsWith('--')) {
+      memberOptions.at(-1).push(words[i]);
+      if (words[i] === '--fail-closed-when') memberOptions.at(-1).push(words[++i]);
+    } else {
+      members.push(basename(words[i]));
+      memberOptions.push([]);
+    }
+  }
+  return { options, members, memberOptions: memberOptions.slice(0, -1) };
+}
+
 function engineForm(ws) {
   const at = ws.findIndex((w) => w.endsWith('/run-hook-with-bash.js'));
   if (at < 0) return null;
@@ -58,6 +74,7 @@ function engineForm(ws) {
   }
   const rest = [];
   while (i < ws.length && ws[i] !== ';') rest.push(ws[i++]);
+  if (options.includes('--each')) return eachForm([...options.splice(options.indexOf('--each') + 1), ...rest], options);
   if (rest.length === 0) return null;
   if (options.includes('--chain') || rest.length === 1) return { options, members: rest.map((w) => basename(w)) };
   return { options, members: [basename(rest[0])], args: rest.slice(1) };
@@ -176,7 +193,8 @@ export function extract(root = ROOT) {
     } else if (table.id === 'antigravity') {
       out.push(...settingsGroups(table, JSON.parse(text)['himmel-antigravity-backstop'], antigravityEntry));
     } else {
-      out.push(...settingsGroups(table, JSON.parse(text).hooks, table.id === 'codex' ? codexEntry : claudeEntry));
+      const hooks = JSON.parse(table.id === 'claude' ? unwrap(text) : text).hooks;
+      out.push(...settingsGroups(table, hooks, table.id === 'codex' ? codexEntry : claudeEntry));
     }
   }
   return supported(out);

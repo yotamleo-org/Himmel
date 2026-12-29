@@ -47,6 +47,30 @@ test('member window grows with payload size, is capped, and a pin disables scali
   }
 });
 
+test('every way to start a hook sets LC_ALL=C on a Mac and leaves an unset LC_ALL alone elsewhere', () => {
+  const dir = makeTmpDir('hook-bash-language-');
+  const hook = join(dir, 'hook.sh');
+  const seen = join(dir, 'seen');
+  try {
+    writeFileSync(hook, '#!/usr/bin/env bash\ncat >/dev/null\nprintf \'%s\' "${LC_ALL-unset}" > "$SEEN"\n');
+    chmodSync(hook, 0o755);
+    for (const [platform, want] of [['darwin', 'C'], ['linux', 'unset']]) {
+      const as = join(dir, `${platform}.cjs`);
+      writeFileSync(as, `Object.defineProperty(process, 'platform', { value: '${platform}' });\n`);
+      const env = { ...process.env, SEEN: seen };
+      delete env.LC_ALL;
+      for (const form of [[], ['--chain'], ['--chain', '--lifecycle'], ['--chain', '--entry-timeout-s=120', '--each']]) {
+        rmSync(seen, { force: true });
+        const result = spawnSync(process.execPath, ['--require', as, LAUNCHER, ...form, hook], { encoding: 'utf8', input: '{}', env });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(readFileSync(seen, 'utf8'), want, `${platform} ${form.join(' ')}`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('resolver refuses missing files and directories', () => {
   const dir = makeTmpDir('hook-bash-missing-');
   try {
@@ -116,7 +140,7 @@ test('launcher executes a hook through the resolved Bash and forwards extra args
   }
 });
 
-test('the hook child collates by bytes: LC_COLLATE=C, and LC_ALL replaced only when set', () => {
+test('the hook child collates by bytes: LC_COLLATE=C, and LC_ALL replaced when set or on a Mac', () => {
   const dir = makeTmpDir('hook-bash-collation-');
   const hook = join(dir, 'hook.sh');
   try {
@@ -130,7 +154,7 @@ test('the hook child collates by bytes: LC_COLLATE=C, and LC_ALL replaced only w
     const withAll = run([hook], { LC_ALL: 'en_US.UTF-8', LC_COLLATE: 'en_US.UTF-8' }, false);
     assert.match(withAll.stderr, /COLLATE=C ALL=C\n/);
     const withoutAll = run([hook], { LC_COLLATE: 'en_US.UTF-8' }, true);
-    assert.match(withoutAll.stderr, /COLLATE=C ALL=unset\n/);
+    assert.match(withoutAll.stderr, process.platform === 'darwin' ? /COLLATE=C ALL=C\n/ : /COLLATE=C ALL=unset\n/);
     const chained = run(['--chain', hook], { LC_ALL: 'en_US.UTF-8' }, false);
     assert.match(chained.stderr, /COLLATE=C ALL=C\n/);
   } finally {
@@ -1001,7 +1025,6 @@ function unexpandedHangingJqRun(extraEnv = {}) {
     const env = {
       ...process.env,
       PATH: `${dir}:${process.env.PATH}`,
-      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500',
       RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'),
       ...extraEnv,
     };
@@ -1017,7 +1040,7 @@ function unexpandedHangingJqRun(extraEnv = {}) {
 }
 
 test('a block-unexpanded-file-path.sh whose jq hangs DENIES the chain instead of being skipped', () => {
-  const run = unexpandedHangingJqRun();
+  const run = unexpandedHangingJqRun({ RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' });
   assert.equal(run.result.status, 2, run.result.stderr);
   assert.match(run.result.stderr, /DENY block-unexpanded-file-path\.sh \(budget=500ms/);
   assert.equal(run.laterRan, false, 'a hung long-path guard must deny, not skip past it');
@@ -2213,11 +2236,11 @@ function closureSize(file, root) {
   return found;
 }
 
-const CLOSURE_OK = ['guard-worker-context-handoff.sh', 'auto-arm-on-cap.sh'];
+const CLOSURE_OK = ['auto-arm-on-cap.sh'];
 const lockers = (members, root) =>
   members.filter((m) => !CLOSURE_OK.some((n) => m.endsWith(`/${n}`)) && closureSize(m, root) > 0);
 
-test('report pass: R13 — only the context guard and the watchdog source anything on the report tools', async () => {
+test('report pass: R13 — only the watchdog sources anything on the report tools', async () => {
   const fs = require('node:fs');
   const bench = await import('./bench-hook-stack.mjs');
   const root = join(HERE, '..', '..');
@@ -2230,7 +2253,7 @@ test('report pass: R13 — only the context guard and the watchdog source anythi
     assert.ok(member, `${name} found among ${members.join(', ')}`);
     return closureSize(member, root);
   };
-  assert.ok(sizeOf('guard-worker-context-handoff.sh') > 0);
+  assert.equal(sizeOf('guard-worker-context-handoff.sh'), 0);
   assert.ok(sizeOf('auto-arm-on-cap.sh') > 0);
   assert.equal(sizeOf('guard-readiness-tools.sh'), 0);
   assert.deepEqual(lockers(members, root), []);
@@ -3075,6 +3098,12 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
+for (const name of [
+  'block-docker-privesc.sh', 'block-infra-destroy.sh', 'block-merged-pr-commit.sh', 'block-unresolved-cr-merge.sh', 'block-worker-write-fence.sh',
+  'block-graphify-egress.sh', 'block-rogue-codex-exec.sh', 'block-lesson-enforcement-writes.sh', 'guard-chief-foreground.sh', 'guard-chief-kill.sh',
+  'block-agent-native-egress.sh', 'guard-judge-writes.sh', 'guard-rm-writes.sh', 'block-busy-loop.sh', 'block-vault-sweep.sh', 'peer-taint-gate.sh',
+]) ADVISORY_CHAIN_MEMBERS.set(name, 'member of an --each chain: it has its own full window, and a timeout is skipped as the timeout of its own entry was');
+
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
   assert.equal(MUST_RUN_CHAIN_MEMBERS.has('check-write-hold.sh'), false);
 });
@@ -3335,6 +3364,46 @@ function runLogged(dir, names, { input = CALL_PAYLOAD(), env = {} } = {}) {
   });
   return { result, skipRows: jsonlRows(skipLog), runRows: jsonlRows(runLog), skipLog, runLog };
 }
+
+test('daily hook faults distinguish crashes and timeouts from decisions without logging the call', () => {
+  withChain((dir) => {
+    const file = join(dir, 'faults.jsonl');
+    const run = (args, extra = {}, input = CALL_PAYLOAD()) => spawnSync(process.execPath, [LAUNCHER, ...args], {
+      cwd: dir, input, encoding: 'utf8',
+      env: {
+        ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: dir, HIMMEL_AGENT_FAULTS_FILE: file,
+        RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: '', RUN_HOOK_CHAIN_RUN_LOG: '', ...extra,
+      },
+    });
+    const crash = join(dir, 'block-jira-compound-write.sh');
+    const late = join(dir, 'block-read-secrets.sh');
+    const signal = join(dir, 'block-git-stash.sh');
+    assert.equal(run(['--chain', join(dir, 'deny-exit2.sh')]).status, 2);
+    assert.equal(run(['--chain', crash], { RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'test.jsonl') }).status, 2);
+    assert.equal(run([crash], {}, CALL_PAYLOAD({ hook_event_name: 'PostToolUse' })).status, 1);
+    assert.deepEqual(jsonlRows(file), []);
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(run(['--chain', late]).status, 2);
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', signal]).status, 2);
+    assert.equal(run([crash]).status, 1);
+    const rows = jsonlRows(file);
+    assert.deepEqual(rows.map((r) => r.kind), ['hook-crash', 'hook-timeout', 'hook-crash', 'hook-crash']);
+    assert.equal(rows[1].surface, 'block-read-secrets.sh');
+    for (const row of rows) {
+      assert.deepEqual(Object.keys(row).sort(), ['host', 'kind', 'source', 'surface', 'ts', 'v']);
+      assert.ok(Number.isInteger(row.ts));
+    }
+    assert.equal(run(['--chain', crash], { HIMMEL_AGENT_FAULTS_FILE: dir }).status, 2);
+    writeFileSync(crash, "echo 'line 1: syntax error in command' >&2; exit 2\n");
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(jsonlRows(file).length, 4);
+    writeFileSync(crash, 'if then\n');
+    assert.equal(run(['--chain', crash]).status, 2);
+    writeFileSync(crash, 'echo "startup warning" >&2\nif then\n');
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', crash]).status, 2);
+    assert.deepEqual(jsonlRows(file).slice(4).map((r) => r.kind), ['hook-crash', 'hook-crash']);
+  });
+});
 
 test('a starved member skip row names the exact call, tool, invocation, occurrence and origin', () => {
   withChain((dir) => {
@@ -3937,7 +4006,7 @@ test('readiness residuals: the lone deadline kills the stalled grandchild, not j
 test('readiness residuals: the lone deadline default sits under the host timeout hooks.json registers', () => {
   const { DEFAULT_LONE_GUARD_TIMEOUT_MS } = require('./run-hook-with-bash.js');
   const hooks = JSON.parse(readFileSync(join(HERE, '../../marketplace/plugins/himmel-ops/hooks/hooks.json'), 'utf8'));
-  const entry = hooks.hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes(READINESS_GUARD));
+  const entry = hooks.hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes(READINESS_GUARD) && !hook.command.includes(' --each '));
   assert.ok(entry && entry.timeout > 0, 'hooks.json registers the readiness guard with a timeout');
   assert.ok(DEFAULT_LONE_GUARD_TIMEOUT_MS > 0 && DEFAULT_LONE_GUARD_TIMEOUT_MS < entry.timeout * 1000, String(DEFAULT_LONE_GUARD_TIMEOUT_MS));
 });
@@ -5367,7 +5436,7 @@ function gatePlugin(fx, planted) {
 }
 
 function gateRow(script, event = 'PreToolUse') {
-  const row = GATE_ROWS.find((candidate) => candidate.script === script && candidate.event === event);
+  const row = GATE_ROWS.flatMap((entry) => (entry.each ?? [entry]).map((member) => ({ event: entry.event, ...member }))).find((candidate) => candidate.script === script && candidate.event === event);
   assert.ok(row, `${script} ${event} is in the inventory`);
   return row;
 }

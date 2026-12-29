@@ -36,7 +36,6 @@ fields="$(printf '%s' "$payload" | _bounded jq -r '
     (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable payload is let through
 needs_you="${fields%%$'\n'*}"
 transcript="${fields#*$'\n'}"
-[ "$needs_you" = 0 ] || exit 0
 [ -n "$transcript" ] && [ "$transcript" != "$fields" ] || exit 0
 [ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
 
@@ -51,6 +50,10 @@ JQ_PASS='
   def rtext: if (.content | type) == "string" then .content
              elif (.content | type) == "array" then (.content[] | objects | ptext)
              else empty end;
+  def t3: capture("^\\[T3 Code: this message came through T3 Code.s tools, not from the user typing in this chat\\.\\]\\s*\\n\\s*\\[telegram from=-?[0-9]+ chat=(?<chat>-?[0-9]+)").chat;
+  def sent($c): split("\n") | map(rtrimstr("\r"))[]
+    | (capture("^acked (?<chat>-?[0-9]+) [0-9]+$").chat),
+      (select(. == "escalate" or startswith("queued ")) | [$c | scan("-?[0-9]+")] | join(" "));
   [ inputs | fromjson? | objects
     | if .type == "user" then
         (parts) as $p
@@ -60,11 +63,13 @@ JQ_PASS='
             tr: ([$p[] | select(.type == "tool_result")] | length > 0),
             prompts: ( if (.message.content | type) == "string" then [.message.content]
                        else [$p[] | select(.type == "text") | ptext] end ),
-            results: [$p[] | select(.type == "tool_result") | rtext] }
+            results: [$p[] | select(.type == "tool_result") | rtext],
+            done: [$p[] | select(.type == "tool_result" and .is_error != true)
+                   | { id: (.tool_use_id // "" | tostring), t: ([rtext] | join("\n")) }] }
       elif .type == "assistant" then
         { k: "assistant",
           cmds: [parts[] | select(.type == "tool_use" and .name == "Bash")
-                 | .input | objects | .command | strings] }
+                 | { id: (.id // "" | tostring), c: (.input | objects | .command | strings) }] }
       elif .type == "system" and .subtype == "stop_hook_summary" then { k: "boundary" }
       elif .type == "attachment" and ((.attachment | if type == "object" then .type else null end) == "queued_command") then
         { k: "queued", meta: false, peer: false, tr: false,
@@ -76,11 +81,12 @@ JQ_PASS='
       else ([range(length) | select($r[.].k == "user" and ($r[.].tr | not)
                                      and (($r[.].meta | not) or $r[.].peer))] | last) // 0
       end ) as $s
+  | ([ $r[] | select(.k == "assistant") | .cmds[] | select(.c | contains("chief-route.ts")) | {key: .id, value: .c} ] | from_entries) as $calls
   | range($s; length) as $i
   | $r[$i] as $e
-  | if $e.k == "assistant" then
-      $e.cmds[] | select(contains("chief-route.ts")) | "route\t\($i)\t\(gsub("[\n\r\t]"; " "))"
-    elif $e.k == "user" or $e.k == "queued" then
+  | if $e.k == "user" or $e.k == "queued" then
+      ( $e.done // [] | .[] | $calls[.id] as $c | select($c != null) | .t | sent($c) | "sent\t\($i)\t\(.)" ),
+      ( select(($e.meta | not) and ($e.tr | not)) | $e.prompts[] | t3 | "t3\t\($i)\t\(.)" ),
       ( $e.prompts[] | scan("<output-file>([^<]*)</output-file>") | "file\t\($i)\t\(.[0])" ),
       ( ($e.prompts + $e.results)[] | select(contains("WAKE telegram"))
         | ((split("\n")[] | "line\t\($i)\t\(gsub("\r"; "") | gsub("\t"; " "))"), "end\t\($i)") )
@@ -102,7 +108,6 @@ is_operator_line() {
     esac
     [[ $1 =~ $OPERATOR_RE ]]
 }
-REPLY_RE='chief-route\.ts.*[[:space:]"'"'"'](reply|send-file)([[:space:]"'"'"']|$)'
 
 first_block=""
 note_block() {
@@ -124,7 +129,9 @@ file_block_has_operator() {
     return 1
 }
 
-reply_idx=""
+sends=()
+t3_idx=""
+t3_chat=""
 in_block=0
 while IFS=$'\t' read -r kind idx rest; do
     case "$idx" in ''|*[!0-9]*) continue ;; esac
@@ -139,18 +146,30 @@ while IFS=$'\t' read -r kind idx rest; do
             if [ "$in_block" -eq 1 ] && is_operator_line "$rest"; then note_block "$idx"; fi
             ;;
         end) in_block=0 ;;
-        route)
-            [[ $rest =~ $REPLY_RE ]] && reply_idx="$reply_idx $idx"
-            ;;
+        t3) t3_idx="$idx"; t3_chat="$rest" ;;
+        sent) sends+=("$idx $rest") ;;
     esac
 done < <(printf '%s\n' "$records")
 
-[ -n "$first_block" ] || exit 0
-for r in $reply_idx; do
-    [ "$r" -gt "$first_block" ] && exit 0
-done
+answered_after() {
+    local r
+    for r in ${sends[@]+"${sends[@]}"}; do
+        [ "${r%% *}" -gt "$1" ] || continue
+        [ -z "${2:-}" ] && return 0
+        case "$r " in *" $2 "*) return 0 ;; esac
+    done
+    return 1
+}
 
-reason="A Telegram line reached you this turn (WAKE telegram) and no routed reply followed it. The operator sees nothing that stays in this session. Answer now: bun \"$REPO/scripts/telegram/chief-route.ts\" reply --kind chief-reply <chat_id|operator> \"<text>\" (the chat id is the line's chat=; a from=__chat__ line is answered to operator; a voice line: chief-sections/voice-lines.md). If no answer is owed, stop again."
+route="bun \"$REPO/scripts/telegram/chief-route.ts\""
+if [ -n "$t3_idx" ] && ! answered_after "$t3_idx" "$t3_chat"; then
+    reason="A Telegram line reached this thread and was neither answered nor acknowledged. The operator sees nothing that stays in this session. To answer: $route reply --kind chief-reply <chat_id> \"<text>\" (the chat id is the line's chat=). If there is nothing to add: $route ack"
+elif [ -n "$first_block" ] && [ "$needs_you" = 0 ] && ! answered_after "$first_block"; then
+    reason="A Telegram line reached you this turn (WAKE telegram) and no routed reply followed it. The operator sees nothing that stays in this session. Answer now: $route reply --kind chief-reply <chat_id|operator> \"<text>\" (the chat id is the line's chat=; a from=__chat__ line is answered to operator; a voice line: chief-sections/voice-lines.md). If no answer is owed, stop again."
+else
+    exit 0
+fi
+
 # shellcheck disable=SC2016  # $r belongs to jq
 block="$(_bounded jq -cn --arg r "$reason" '{decision:"block",reason:$r}' 2>/dev/null)" || exit 0  # swallow-ok: no block line is printed when jq fails
 printf '%s\n' "$block"

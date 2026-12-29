@@ -26,6 +26,8 @@ STUB_DIR="$TMP/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/claude" <<'STUB'
 #!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "${STUB_VERSION-2.1.295} (Claude Code)"; exit 0; fi
+[ -z "${STUB_CALLS:-}" ] || echo "$*" >> "$STUB_CALLS"
 if [ "$1" = "plugin" ] && [ "$2" = "marketplace" ] && [ "$3" = "add" ]; then exit 0; fi
 if [ "$1" = "plugin" ] && [ "$2" = "install" ]; then
   if [ -n "${STUB_INSTALL_FAIL:-}" ]; then echo "error: failed to clone marketplace: network unreachable" >&2; exit 1; fi
@@ -60,6 +62,27 @@ plant_attack_link() {
 
 SETTINGS="$TMP/settings-not-created.json"
 
+jq '.enabledPlugins = {"himmel-ops@himmel": true, "foo@mp": true}' "$TMP/template.json" > "$TMP/template-ops.json"
+for v in 2.1.294 "" 2.1.295; do
+  : > "$TMP/calls"; rc0=0
+  out0=$(cd "$TMP" && HOME="$TMP/floor-home" CLAUDE_CONFIG_DIR="$TMP/floor-home/.claude" \
+         PATH="$STUB_DIR:$PATH" STUB_VERSION="$v" STUB_CALLS="$TMP/calls" STUB_PRESENT="foo@mp himmel-ops@himmel" \
+         bash "$SUT" --scope user --template "$TMP/template-ops.json" --settings "$SETTINGS" 2>&1) || rc0=$?
+  if [ "$v" = 2.1.295 ]; then
+    grepq "$(cat "$TMP/calls")" "plugin install himmel-ops@himmel" || fail "Claude Code at the floor: himmel-ops was not installed"
+  else
+    [ "$rc0" -ne 0 ] || fail "Claude Code $v: the run must be refused"
+    [ ! -s "$TMP/calls" ] || fail "Claude Code $v: a refused run called: $(cat "$TMP/calls")"
+    [ ! -e "$HIMMEL_PROVENANCE_DIR" ] && [ ! -e "$TMP/floor-home" ] || fail "Claude Code $v: a refused run wrote files"
+    grepq "$out0" "${v:-cannot be read}.*2.1.295.*run the same install command again" || fail "Claude Code $v: text: $out0"
+    if grepq "$out0" "retry: claude plugin install"; then fail "Claude Code $v: a retry line cannot help"; fi
+  fi
+  if [ "$v" = 2.1.294 ]; then
+    named="${out0#*Run: bash }"; named="${named%% --only clis*}"
+    (cd "$TMP" && eval "[ -f $named ]") || fail "Claude Code $v: the named updater is not there from another folder: $named"
+  fi
+done
+
 set +e
 out1=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_FAIL=1 STUB_PRESENT="" \
        bash "$SUT" --scope user --template "$TMP/template.json" --settings "$SETTINGS" 2>&1)
@@ -71,6 +94,7 @@ grepq "$out1" "network unreachable"    || fail "captured CLI error text not surf
 summary1="${out1#*not present after install}"
 grepq "$summary1" "install output for foo@mp"   || fail "summary names no install output for the missing plugin"
 grepq "$summary1" "network unreachable"         || fail "summary lacks the failing plugin's install error"
+grepq "$summary1" "retry: claude plugin install foo@mp" || fail "a plugin that fails for another reason lost its retry line"
 
 set +e
 out1b=$(PATH="$STUB_DIR:$PATH" STUB_INSTALL_SOFTFAIL=1 STUB_PRESENT="" \

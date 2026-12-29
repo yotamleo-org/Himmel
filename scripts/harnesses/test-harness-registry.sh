@@ -125,5 +125,11 @@ check "cursor records superpowers as native @ 7.0.2" 'q ".[] | select(.id == \"c
 check "grok reads pstack via the .claude path and has no claude-hud" \
     'q ".[] | select(.id == \"grok\") | .plugins.pstack == \"via .claude path\" and .plugins[\"claude-hud\"] == \"unavailable\""'
 
+LATER_AUDITED="vault-lint shadcn-mcp higgsfield-skills ui-ux-pro-max taste-skill-core diagram-design builder-visual gsap-skills plannotator-effective-html claude-obsidian emilkowalski-skills animejs-skills lottie-motion-design threejs-skills design-dna platform-design-skills anthropic-design-skills unslop-ui hallmark anydesign frontend-slides motion-lexicon ai-image-prompts popular-web-designs design-md hermes-artifact-design"
+for item in $LATER_AUDITED; do
+    check "the audited items include $item" \
+        'jq -e --arg i "$item" ".[\"x-audited-plugins\"] | index(\$i) != null" "$HERE/harness.schema.json" >/dev/null'
+done
+
 printf '\n%d cases, %d failed\n' "$N" "$FAIL"
 [ "$FAIL" -eq 0 ]

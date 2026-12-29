@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createJournalMapper, mapFile } from "../agui/journal-mapper.ts";
@@ -12,7 +12,7 @@ let cleanup: (() => void)[] = [];
 afterEach(() => { for (const f of cleanup.reverse()) f(); cleanup = []; });
 
 function session(): { dir: string; journal: string; subs: string } {
-  const dir = mkdtempSync(join(tmpdir(), "agui-merge-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "agui-merge-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const subs = join(dir, RUN, "subagents");
   mkdirSync(subs, { recursive: true });
@@ -59,7 +59,7 @@ test("a final line with no newline is kept; blank lines are dropped", async () =
 test("sessionFiles skips a subagent file symlinked out of the session directory", async () => {
   const s = session();
   writeFileSync(s.journal, "");
-  const out = mkdtempSync(join(tmpdir(), "agui-merge-out-"));
+  const out = mkdtempSync(join(realpathSync(tmpdir()), "agui-merge-out-"));
   cleanup.push(() => rmSync(out, { recursive: true, force: true }));
   writeFileSync(join(out, "agent-zz.jsonl"), "");
   symlinkSync(join(out, "agent-zz.jsonl"), join(s.subs, "agent-zz.jsonl"));

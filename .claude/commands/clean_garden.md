@@ -1,5 +1,5 @@
 ---
-description: Prune merged worktrees, optionally make one.
+description: Prune merged worktrees, optionally make one. Use when worktrees pile up; --no-prune only adds.
 argument-hint: "[branch-name] [--prune-only] [--only <path|branch>] [--no-prune] [--no-install] [--dry-run|--plan] [--apply] [--report] [--include-landed] [--max N] [--verbose]"
 ---
 

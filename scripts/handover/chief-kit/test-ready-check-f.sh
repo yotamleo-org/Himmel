@@ -258,7 +258,7 @@ printf '#!/usr/bin/env bash\necho $$ > %q\nexec %q 120 bash %q "$@"\n' "$S17_TO_
 S17_SLOW="$tmp/slow-rm"; mkdir -p "$S17_SLOW"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' \
-    'case "$*" in *ready-check-19.*) : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
+    'case "$*" in *ready-check-19.*) trap "" TERM; : > "${0%/*}/held"; sleep "$(cat "${0%/*}/hold")" ;; esac' \
     'PATH="${PATH#"${0%/*}:"}"; exec rm "$@"' > "$S17_SLOW/rm"
 chmod +x "$S17_SLOW/rm"
 s17_term() {
@@ -282,7 +282,10 @@ s17_term() {
     check "19 $label: and no run dir is left" "0" "$(find "$S17_TMP" -name 'ready-check-run.*' | wc -l | tr -d ' ')"
 }
 s17_term T8c 0
-s17_term T8s 7
+for _ in 1 2 3 4 5; do
+    s17_term T8s 7
+    [ ! -f "$S17_SLOW/held" ] || break
+done
 check "19 T8s control: the seam held the item-19 cleanup" "$([ -f "$S17_SLOW/held" ] && echo yes || echo no)" "yes"
 
 S_KW="$tmp/kill-wrap"; mkdir -p "$S_KW"
@@ -453,6 +456,10 @@ contains "19 T11t newest cancelled, the next run succeeded: that run is accepted
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_NC_CANC,$S17_NC_RUNS]"; STUB_RUN_CONC="802=cancelled 801=cancelled 800=success"
 s17_at "$S17_H1"
 contains "19 T11u two cancelled runs, then a success: the success is accepted" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 800, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_LIVE_FAIL]"; STUB_RUN_CONC="42975581119=failure"
+# shellcheck disable=SC2329  # called by opt_read
+s17_opt() { s17_at "$S17_H1"; printf '%s\n' "$out"; return "$rc"; }
+opt_read "the CI failure ledger, the head of a failed run" 'actions/runs/42975581119 --jq \.head_sha' same s17_opt
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_LIVE_FAIL,$S17_LIVE_SKIP]"; STUB_RUN_CONC="$S17_LIVE_CONC"; STUB_RUN_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_at "$S17_H1"
 contains "19 T11q a stalled run read on the FAILURE row: the verdict names the stalled read" "$(line17 "$out")" "gh api actions/runs/42975581119 timed out after 2s"

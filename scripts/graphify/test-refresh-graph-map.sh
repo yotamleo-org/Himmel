@@ -1338,6 +1338,21 @@ out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify" PATH="$HXBIN:$PATH" \
   && pass "T22e a handovers line in .graphify-corpus-ignore keeps handovers/ out of the scratch copy" \
   || fail "T22e scratch copy should hold notes/n.md and no handovers/ file: $(cat "$HXLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
 
+SKCORPUS="$WS/skcorpus"; SKMAPS="$WS/skmaps"; SKLOG="$WS/sk.log"
+mkdir -p "$SKCORPUS/.agents/skills/check-ci" "$SKCORPUS/.claude/commands" "$SKMAPS"
+printf '# pointer\n' > "$SKCORPUS/.agents/skills/check-ci/SKILL.md"
+printf '# command\n' > "$SKCORPUS/.claude/commands/check-ci.md"
+[ ! -f "$HERE/../../.graphify-corpus-ignore" ] || cp "$HERE/../../.graphify-corpus-ignore" "$SKCORPUS/.graphify-corpus-ignore"
+sed "s#$HXLOG#$SKLOG#g" "$HXBIN/graphify" > "$HXBIN/graphify-sk"; chmod +x "$HXBIN/graphify-sk"
+: > "$SKLOG"
+out=$( GRAPHIFY_MAP_BIN="$HXBIN/graphify-sk" PATH="$HXBIN:$PATH" \
+  bash "$SCRIPT" --name sktest --corpus-root "$SKCORPUS" --backend claude-cli \
+  --maps-dir "$SKMAPS" --title "Sk Map" --slug sk-map --corpus-tag sk 2>&1 ); rc=$?
+[ "$rc" -eq 0 ] || fail "T22e2 exit 0 (got $rc): $out"
+{ grep -qx './.claude/commands/check-ci.md' "$SKLOG" && ! grep -q '\.agents/skills' "$SKLOG"; } \
+  && pass "T22e2 the repository's .graphify-corpus-ignore keeps .agents/skills/ out of the scratch copy and .claude/commands/ in" \
+  || fail "T22e2 scratch copy should hold .claude/commands/check-ci.md and no .agents/skills/ page: $(cat "$SKLOG")" # read-sink-ok: fixture log the stub wrote under the suite's own $WS
+
 NCCORPUS="$WS/nccorpus"; NCMAPS="$WS/ncmaps"; NCLOG="$WS/nc.log"
 mkdir -p "$NCCORPUS/notes" "$NCCORPUS/plugins/p/templates" "$NCCORPUS/scripts/testdata" "$NCCORPUS/plugins/p/evals" "$NCCORPUS/ci/x-fixtures" "$NCCORPUS/vend/skills" "$NCMAPS"
 printf '# n\n' > "$NCCORPUS/notes/n.md"
@@ -3073,6 +3088,20 @@ out=$( bash "$SCRIPT" --name t51a --corpus-root "$T51_PLAIN_CORPUS" --backend cl
 [ "$rc" -eq 0 ] && [ -f "$T51_PLAIN_VAULT/60-Maps/t51a-map.md" ] \
   && pass "T51a first-ever publish with a correctly-pinned vault parent succeeds (mkdir+cd+empty-check+node path exercised)" \
   || fail "T51a first-publish should succeed (rc=$rc): $out"
+line=$(grep '^source_graph:' "$T51_PLAIN_VAULT/60-Maps/t51a-map.md")
+[ "$line" = "source_graph: graphify-out/graph.json" ] \
+  && pass "T51c --maps-parent-id publish writes the relative graph path" \
+  || fail "T51c --maps-parent-id publish wrote: $line"
+
+T51_ID_MAPS="$WS/t51-id-maps"; mkdir -p "$T51_ID_MAPS"
+T51_MAPS_ID=$(stat -c '%d:%i' "$T51_ID_MAPS" 2>/dev/null || stat -f '%d:%i' "$T51_ID_MAPS" 2>/dev/null)
+out=$( bash "$SCRIPT" --name t51d --corpus-root "$T51_PLAIN_CORPUS" --backend claude-cli \
+  --maps-dir "$T51_ID_MAPS" --maps-id "$T51_MAPS_ID" \
+  --title Guard --slug t51d-map --no-update 2>&1 ); rc=$?
+line=$(grep '^source_graph:' "$T51_ID_MAPS/t51d-map.md" 2>/dev/null)
+[ "$rc" -eq 0 ] && [ "$line" = "source_graph: graphify-out/graph.json" ] \
+  && pass "T51d --maps-id publish writes the relative graph path" \
+  || fail "T51d --maps-id publish wrote (rc=$rc): $line $out"
 
 T51_OUTER="$WS/t51-outer"; mkdir -p "$T51_OUTER"
 T51_REAL_A="$WS/t51-real-a"; mkdir -p "$T51_REAL_A"

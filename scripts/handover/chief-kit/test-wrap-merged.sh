@@ -36,7 +36,7 @@ trap 'rm -rf "$W"' EXIT
 W="$(cd "$W" && pwd)"
 . "$HERE/../../lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$HERE/../../.." "$W/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
 SCRIPT="$W/np/scripts/handover/chief-kit/wrap-merged.sh"
-export HOME="$W/home"
+export HOME="$W/home" TMPDIR="$W" HIMMEL_WORKTREE_LOG_DIR="$W/worktree-logs"
 SENT="$HOME/.himmel/state/jira-mirror/HIMMEL.versions.tsv"
 mkdir -p "${SENT%/*}"
 printf 'v1.0.1\ttrue\t2026-10-01\nv1.1.0\ttrue\t2026-10-15\nv1.1.3\tfalse\t2026-12-01\nv1.1.4\tfalse\t2027-01-01\n' > "$SENT"
@@ -98,6 +98,7 @@ printf 'himmel_github_token_vm2=%s\n' "$TTREAD" > "$W/ttroot/.env"
 ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$W/tt/gh"
 export GH_READ_ENV_ROOT="$W/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$W/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 
 fixture() {
     : > "$WM_CALLS"
@@ -600,6 +601,17 @@ contains "29: the primary is skipped by name" "$out" "worktree=skip:"
 wt_fixture ""
 run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 contains "29: a worker doc with no resume_cwd is skipped" "$out" "worktree=skip:no-resume_cwd"
+
+mkdir -p "$WTR/.git/info"
+printf 'own-notes/\n' >> "$WTR/.git/info/exclude"
+wt_add feat+ign feat/ign
+WT_IGN="$WTR/.claude/worktrees/feat+ign"
+mkdir -p "$WT_IGN/own-notes"; printf 'n\n' > "$WT_IGN/own-notes/n"
+wt_fixture "$WT_IGN"
+run_wt --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "13521: ignored user files: the wrap still succeeds (rc 0)" "$rc" 0
+check "13521: the worktree is kept" "$(is_dir "$WT_IGN")" yes
+contains "13521: the line names the first ignored file" "$(printf '%s\n' "$out" | grep 'worktree=kept:')" "ignored files that may be user data, first: own-notes/"
 
 wt_add feat+c feat/c
 WT_C="$WTR/.claude/worktrees/feat+c"
