@@ -49,6 +49,7 @@ echo "pins: values equal the upstream-published rows"
 if [ -f "$pins" ]; then
   # shellcheck disable=SC1090
   . "$pins"
+  check "go version is the go line of core/go.mod" test "${GO_VERSION:-}" = "$(awk '$1 == "go" { print $2 }' "$repo_root/core/go.mod")"
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
   check "uv version 0.14.0"   test "${UV_VERSION:-}" = "0.14.0"
   check "bun sha256 (1.5.0)"   test "$(bun_sha256 1.5.0 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"

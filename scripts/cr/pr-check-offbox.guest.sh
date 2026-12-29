@@ -38,7 +38,7 @@ fi
 run="$root/run"
 mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
 co="$run/himmel" result="$run/result" locks="$run/locks"
-mkdir "$run/bin" "$run/node" "$run/unzip" "$run/home" "$run/tmp" "$locks" "$result" || die "cannot make a run folder"
+mkdir "$run/bin" "$run/node" "$run/go" "$run/unzip" "$run/home" "$run/tmp" "$locks" "$result" || die "cannot make a run folder"
 
 pinned() {
     local sum
@@ -54,8 +54,20 @@ done <pins || die "cannot read pins"
 tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
     unzip -q "$root/dl/bun" -d "$run/unzip" && install -m 755 "$run"/unzip/bun-*/bun "$run/bin/bun" && ln -s bun "$run/bin/bunx" &&
     install -m 755 "$root/dl/shfmt" "$run/bin/shfmt" &&
-    unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" ||
+    unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" &&
+    tar -xzf "$root/dl/go" --no-same-owner -C "$run/go" --strip-components=1 && ln -s ../go/bin/go "$run/bin/go" &&
+    tar -xzf "$root/dl/uv" --no-same-owner -C "$run/bin" --strip-components=1 &&
+    install -m 755 "$root/dl/claude" "$run/bin/claude" ||
     die "cannot unpack the tools"
+for tool in go uv claude; do
+    want=$(awk -F '\t' -v tool="$tool" '$1 == tool { print $2 }' pins)
+    case "$tool" in
+        go) found=$(HOME="$run/home" GOTOOLCHAIN=local "$run/bin/go" version | awk 'NR == 1 { sub(/^go/, "", $3); print $3 }') ;;
+        uv) found=$(HOME="$run/home" "$run/bin/uv" --version | awk 'NR == 1 { print $2 }') ;;
+        claude) found=$(HOME="$run/home" DISABLE_AUTOUPDATER=1 "$run/bin/claude" --version | awk 'NR == 1 { print $1 }') ;;
+    esac
+    [ -n "$want" ] && [ "$found" = "$want" ] || die "not run: $tool wanted ${want:-no pin}, found ${found:-none}"
+done
 
 mirror="$root/mirror-$(printf '%s' "$url" | sha256sum | cut -c1-12).git" || die "cannot name the mirror"
 [ -d "$mirror" ] || git clone -q --bare "$url" "$mirror" || die "cannot clone the public repository"

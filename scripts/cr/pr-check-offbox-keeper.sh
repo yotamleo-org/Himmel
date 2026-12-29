@@ -276,7 +276,7 @@ look() {
     shift
     said=$(sudo -n python3 -I "$own/folder.py" "$@" 2>&1 >"$own/$to" </dev/null) || die "the folder of the programs is refused: ${said##*$'\n'}"
 }
-programs=(anchor bin node)
+programs=(anchor bin node go)
 ! grep -q $'^java\t' "$own/pins" || programs+=(java tla)
 look sources list "$run" "${programs[@]}"
 sudo -n mkdir -m 755 "$kept" && plain tar -C "$run" -cf - "${programs[@]}" </dev/null | sudo -n tar -C "$kept" -xpf - --no-same-owner &&
@@ -293,8 +293,8 @@ sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/b
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
-    at awk base64 bash bison bun bwrap column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks gzip hexdump install ip jq killall less \
-    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip \
+    at awk base64 bash bison bun bwrap claude column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks go gzip hexdump install ip jq killall less \
+    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip uv \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
 
