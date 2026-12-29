@@ -72,7 +72,13 @@ failed_checks() {
             *) printf '%s\t%s\n' "$(clean "$name")" "$(clean "$name")" >> "$d/plain" ;;
         esac
     done < "$d/jobs"
-    awk -F'\t' 'FILENAME == ARGV[1] { seen[$2] = 1; print; next } !($1 in seen)' "$d/suites" "$d/plain" | sort -u
+    awk -F'\t' 'FILENAME == ARGV[1] { seen[$2] = 1; print; next } !($1 in seen)' "$d/suites" "$d/plain" | sort -u |
+        awk -F'\t' '{ name[NR] = $1; line[NR] = $0 } END { for (i = 1; i <= NR; i++) {
+            if (name[i] == "ci-gate" && NR > 1) continue
+            if (name[i] ~ /-result$/) { stem = substr(name[i], 1, length(name[i]) - 7); twin = 0
+                for (j = 1; j <= NR; j++) if (j != i && index(name[j], stem) == 1) twin = 1
+                if (twin) continue }
+            print line[i] } }'
     rm -rf "$d"
 }
 

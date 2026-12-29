@@ -80,6 +80,13 @@ red event 12
 hasnt "a replayed delivery sends nothing" "ORDER send"
 
 fresh
+run 21 $SHA lint ci-gate bun-suites-result "bun-suites (1)"
+red event 21
+hasnt "the gate job is no problem beside a red one" "- ci-gate"
+hasnt "a result job is no problem beside its red jobs" "- bun-suites-result"
+has "the job behind it is" "- bun-suites (1)"
+
+fresh
 run 13 $SHA a b c d e
 red event 13
 if [ "$(orders)" = 1 ] && [ "$(state '.problems[0].checks | length')" = 5 ]; then
