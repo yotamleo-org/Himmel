@@ -10,11 +10,12 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
+. scripts/vm/boat/fixtures/pool-home.sh || fail setup-home
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14508.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 fake="$case_dir/fake" gates="$case_dir/evidence/gates"
-mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$gates" "$case_dir/home/.himmel" || fail setup-dirs
+mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$gates" "$case_dir/home" || fail setup-dirs
 cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$case_dir/bin/boat" || fail setup-cli
 chmod +x "$case_dir/bin/boat" || fail setup-cli
 echo '{"account_id":"acct_1","plan":"paid100"}' >"$case_dir/state/config.json"
@@ -44,7 +45,7 @@ wallet_record() {
 acquire() {
     mkdir -p "$case_dir/pool/$1" || fail setup-pool
     jq -cn --argjson n "$2" --argjson t "$now" '{version: 1, sandboxes: [], starts: [range($n) | $t]}' >"$case_dir/pool/$1/pool.json" || fail setup-pool
-    jq -cn --argjson e "$3" '{vm: {places: [{kind: "boat"} + $e]}}' >"$case_dir/home/.himmel/config.json" || fail setup-places
+    jq -cn --argjson e "$3" '{vm: {places: [{kind: "boat"} + $e]}}' | pool_settings "$case_dir/home" || fail setup-places
     env -i PATH="$PATH" HOME="$case_dir/home" HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_BIN="$case_dir/bin/boat" HIMMEL_BOAT_STATE="$case_dir/state" \
         HIMMEL_BOAT_EVIDENCE="$case_dir/evidence" HIMMEL_BOAT_POOL_STATE="$case_dir/pool" HIMMEL_BOAT_CLOCK="$case_dir/clock" \
         bash scripts/vm/boat/boat-pool.sh acquire --billed --pool "$1" --max-starts-per-day place >"$case_dir/out" 2>"$case_dir/err"
