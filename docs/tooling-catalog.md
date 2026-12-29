@@ -139,24 +139,24 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/`, version `0.1.1` | ON-DEMAND | `auditor`, `user` |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
-| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.27` | ALWAYS (floor) | all |
+| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.29` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
-| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.20` | ON-DEMAND | none |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.299` | ALWAYS (floor) | all |
+| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.26` | ON-DEMAND | none |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.317` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.6` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.18` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.21` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.231` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.245` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
-| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.2` | ON-DEMAND | `user` |
+| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.5` | ON-DEMAND | `user` |
 | `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/`, version `0.1.64` | ALWAYS (floor) | all |
 | `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/`, version `0.2.3` | ON-DEMAND | `creative`, `design` |
 | `taste-skill-core` | Taste Skill: all 13 upstream skills (taste-skill, redesign-skill, output-skill, soft/minimalist/brutalist, imagegen and image-to-code sets, brandkit, stitch). strict:true because upstream ships a plugin.json: with strict:false plus a marketplace skills list Claude Code reports a manifest conflict and loads nothing, and the upstream default skills/ directory always loads in full, so a skills subset never restricted anything. | `Leonxlnx/taste-skill` sha `952435f63a` | ON-DEMAND | `creative`, `design`, `design-imagegen`, `design-reference` |
@@ -203,7 +203,7 @@ _Generated from `scripts/plugin-upstreams.json` by `scripts/docs/gen-tooling-cat
 |--------|----------|--------|----------------------|
 | `coderabbit` | `coderabbitai/skills` | HEAD | `ccdf8e7ddf` |
 | `mattpocock-skills` | `mattpocock/skills` | HEAD | `f72828b196` |
-| `superpowers` | `obra/superpowers` | release `v7.0.2` | `22f0b463e7` |
+| `superpowers` | `obra/superpowers` | release `v7.1.0` | `522986dabe` |
 <!-- END GENERATED plugins-dormant -->
 
 These are `@claude-plugins-official` installs, available and off by default.
@@ -630,8 +630,8 @@ _Generated from `marketplace/plugins/himmel-ops/hooks/hooks.json` by `scripts/do
 | PreToolUse | `.*Bash.+\|.+Bash.*\|Grep\|mcp__.*qmd.*` | `marketplace/plugins/himmel-ops/hooks/block-vault-sweep.sh` |  |
 | PreToolUse | `WebFetch` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `WebFetch` | `marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh` |  |
-| PreToolUse | `mcp__t3-code__t3_background_wait\|mcp__t3-code__t3_thread_send` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
-| PreToolUse | `mcp__t3-code__t3_background_wait\|mcp__t3-code__t3_thread_send` | `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` |  |
+| PreToolUse | `mcp__t3-code__t3_background_wait` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
+| PreToolUse | `mcp__t3-code__t3_background_wait` | `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` |  |
 | PreToolUse | `WebSearch\|WebFetch` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
 | PreToolUse | `WebSearch\|WebFetch` | `marketplace/plugins/himmel-ops/hooks/block-token-shaped-web-query.sh` |  |
 | PreToolUse | `^(\|B\|Ba\|Bas\|[^B].*\|B[^a].*\|Ba[^s].*\|Bas[^h].*\|Bash.+)$` | `marketplace/plugins/himmel-ops/hooks/lib/himmel-scope.sh` |  |
@@ -742,8 +742,8 @@ Decoupled, standalone detector for the auto-memory capture discipline (Task 5) �
 
 Two modes serve the memory-compound pass (the store is `$MEMDIR`, else the per-project dir derived by `scripts/lib/memory-slug.sh`, the one shared slug rule):
 
-- `--structure` runs the structure checks instead of the capture ones: over-cap topic files (8192 B), files unreachable from `MEMORY.md`, dead `[title](file.md)` links and dead `[[wikilinks]]` (counted per occurrence, links and wikilinks inside code spans and fences ignored; the counts match the P0 baseline link script), the load limit (first 200 lines or 25 KB, 60 pointer lines), a stale-file WARN, and a one-line summary. It exits 2 when dead wikilinks exist and the vault is unresolvable.
-- `--lost-lines <snapshot-dir>` prints every non-blank, non-frontmatter line of the snapshot that no current file holds (a line that only moved prints nothing), count on stderr; exit 1 if any, 2 when the snapshot dir is missing. With `--explained <file>` (one `<exact lost line> :: <reason, where the fact now lives>` per entry, split at the last ` :: `; an entry with no reason explains nothing; a missing or empty-named file exits 2) it prints only the unexplained lines and exits 0 when every lost line is explained. Without `--explained` the output and exit codes are unchanged. `--explained` without `--lost-lines` exits 2. Both `--lost-lines` and `--structure` strip a trailing CR before comparing.
+- `--structure` runs the structure checks instead of the capture ones: over-cap topic files (8192 B), files unreachable from `MEMORY.md`, dead `[title](file.md)` links and dead `[[wikilinks]]` (counted per occurrence, links and wikilinks inside code spans and fences ignored; the counts match the P0 baseline link script), the load limit (first 200 lines or 24400 B, 60 pointer lines), a stale-file WARN, and a one-line summary. It exits 2 when dead wikilinks exist and the vault is unresolvable.
+- `--lost-lines <snapshot-dir>` prints every non-blank, non-frontmatter line of the snapshot that no current file holds (a line that only moved prints nothing), count on stderr; exit 1 if any, 2 when the snapshot dir is missing. With `--explained <file>` (one `<exact lost line> :: <reason, where the fact now lives>` per entry, split at the last ` :: `; a missing or empty-named file exits 2) it prints only the unexplained lines, counts the refused entries on stderr and exits 0 when every lost line is explained. An entry is refused when it gives no reason, when its reason starts with `status` or `pure status`, or when it names `open work` before its first colon without the shape `open work -> <home>`, where the home is a ticket key or the absolute path of a file that exists and is not empty; a refused entry is never outvoted by another entry for the same line. A note with a sensitive name is never opened: when it is gone, or its size or time differs from the snapshot's copy, one line with its file name is printed (against a commit, for every such note). Without `--explained` every lost line is printed. `--explained` without `--lost-lines` exits 2. Both `--lost-lines` and `--structure` strip a trailing CR before comparing.
 
 `scripts/memory/memory-snapshot.sh` backs a compaction pass with a rollback that never clobbers another writer: `take <dir>` copies every top-level store file (not `.capture-log.jsonl`) with a sha256 manifest; `verify <dir>` prints one line per changed, added or deleted file (exit 1 if any); `restore <before-dir> --expect <checkpoint-dir>` restores the files the pass changed, moves the files it added to `<before-dir>.removed-<UTC ts>/` (never deletes), leaves any file another writer touched since the checkpoint as a printed conflict (exit 1), and lists files added since the checkpoint. Hashing goes through `scripts/lib/sha256-bin.sh`. Tests: `scripts/memory/test-memory-snapshot.sh`.
 
@@ -770,24 +770,6 @@ command; fail-open, bypass `HIMMEL_WEBFETCH_WALLED_OK=1` in the launching shell.
 Suites: `scripts/web/test-fetch-url.sh`,
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh`. Codex has no WebFetch
 tool, so `.codex/hooks.json` carries no twin.
-
-## research path (`scripts/web/research/research_path.py`)
-
-Pieces of the research path: a relevance floor (the
-primary entity must appear in a result's title or snippet), a search ladder
-whose header names the rung that answered (rungs are injected callables, never
-a silent fall-through), a dated-in-window check with a dated-share report (an
-unknown date stays unknown, never in-window), and the keyless Reddit lane:
-`reddit_rung(query, fetch_html, fetch_json)` discovers threads through the
-www.reddit.com site search, enriches the top ones from the shreddit thread page
-(score, comment count, top comments) and backfills scores from Arctic Shift.
-The rung is bound to the operator's own query and refuses any other
-(`docs/internals/egress-matrix.md`, "Reviewed outside the matrix"). Only
-`fetch_reddit_html` (Scrapling, venv from `fetch-url.sh`) and `fetch_arctic_json`
-touch the network, each pinned to one host. One entry function,
-`research(query, entity, rungs, now, days=30)`. Lean-invoke: no CLI or skill wiring until the research-path
-decision picks one. Suite: `scripts/web/research/test-research-path.sh`, which
-runs `scripts/web/research/test_research_path.py`.
 
 ## worker-pr-open (`scripts/lanes/worker-pr-open.sh`)
 
@@ -1178,20 +1160,20 @@ items)` (60 at this writing), not wired into CI or a pre-commit hook.
 
 `scripts/himmelctl/lib/secrets-manifest.json` (design
 A14/A15) is the single source for both `himmelctl install`'s secrets walk and
-`.env.example`'s generated secrets block (13 entries in its `secrets` list) —
+`.env.example`'s generated secrets block (11 entries in its `secrets` list) —
 descriptive metadata only, per A8.2 — never a value, never a real credential.
 Per entry: `name`/`storage`/`obtain`/`probe`/`required`/`feature`, plus two
 optional fields so a verdict lands on the right credential —
 `sources` (the `fetch-health` source ids this credential feeds, so a
 *configured* source is genuinely probed rather than assumed) and `pairedWith`
 (so a half-configured pair reports `unconfigured` naming its sibling instead
-of blaming the wrong one). 3 of the 13 entries carry `sources`, 3 carry
+of blaming the wrong one). 3 of the 11 entries carry `sources`, 5 carry
 `pairedWith`. `feature` is a closed enum —
 `core|vault|cadence|bridge|whisper|lane:codex|lane:hermes`
 (`scripts/himmelctl/lib/adopter-profile.js`'s `FEATURE_IDS`, mirrored in
 `scripts/lib/gen-secrets-doc.mjs`) — naming which recorded wizard selection
-the secret belongs to: 7 entries are `vault`, the four Jira entries are
-`core`, `TELEGRAM_BOT_TOKEN` is `bridge`, `WHISPER_MODEL` is `whisper`. The wizard's secrets walk scopes
+the secret belongs to: 5 entries are `vault`, the two Jira entries are
+`core`, the three Telegram entries are `bridge`, `WHISPER_MODEL` is `whisper`. The wizard's secrets walk scopes
 itself to the recorded profile's active features (an unselected feature's
 secrets are skipped, with one honest line naming how many and why); the
 TRACKED `.env.example` block stays the full union for every adopter, only
@@ -1289,7 +1271,7 @@ view into the vault — the bridge between the derived graph and the KB.
   frontmatter). The raw report is 3k+ lines / 150KB+ (one heading per community,
   1500+ of them) — too big to track; this extracts just the navigational value
   (~100 lines / ~10KB) so the MOC is git-diffable and qmd-useful. Pure core
-  (`parseReport`/`renderMoc`) unit-tested by `test-publish-graph-map.mjs`.
+  (`parseReport`/`renderMoc`) unit-tested by `publish-graph-map.test.mjs`.
 - `scripts/graphify/refresh-graph-map.sh` — schedulable orchestrator. Per corpus:
   copies the vault's markdown to a scratchpad carrying a `.graphify-corpus`
   marker (fence-safe — extraction NEVER touches a live vault), runs
@@ -1687,11 +1669,25 @@ no resident poller and no tokens. Pure bash + `gh` +
   that episode is open, a run with nothing new to commit still retries the push.
   Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
-  — every 15 min, catches a vault auto-commit stall (staged paths
-  plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
-  reproduces the refusal with `git hook run pre-commit` (the content fixers
-  are SKIP-ed, so nothing is rewritten). It remediates only two classes, and
-  only under `handovers/`. A shellcheck or check-json finding gets the
+  — every 15 min, catches a vault auto-commit stall: staged paths, and
+  either a last commit older than `VAULT_STALL_MIN` (default 25 min) or a stuck
+  path, so another writer's commit does not hide a refused sync. Each pass
+  records when it first saw every staged path
+  (`~/.himmel/state/vault-stall/staged-seen.<cksum of the vault path>`); a path
+  that is no longer staged leaves the record, and one a commit has held since
+  then starts again. A path is stuck when the later of that time and the
+  cadence's own last repair commit is `VAULT_STALL_MIN` old. The `ok` and `STALL` lines give the
+  number of stuck paths and the age of the oldest. `--dry-run` writes no record;
+  a half-written one counts as nothing seen. When this check cannot be made
+  (no scratch folder, or the index, history or record cannot be read, or the
+  record cannot be written) the pass alerts `stuck-check-failed`, prints no
+  `ok` and clears no alert. The cadence
+  reproduces the refusal with `git hook run pre-commit` in a scratch copy of
+  the staged blobs, content fixers included, so they rewrite only the copy.
+  The hook run that checks a repair in the vault skips `trailing-whitespace`
+  and `end-of-file-fixer` (only the first when the repair is for the second),
+  and the repair commit skips both. It remediates only shellcheck, check-json,
+  end-of-file-fixer and gitleaks findings, and only under `handovers/`. A shellcheck, check-json or end-of-file-fixer finding gets the
   canonical `^handovers/` exclude. A gitleaks finding whose secret fully
   matches one entry of a CLOSED shape list (lock token, 40-hex sha, revision
   token, the template's own regexes) gets that regex in `.gitleaks.toml`.
@@ -1751,6 +1747,7 @@ helper scripts it calls. It runs on pull requests, on manual dispatch and on
 scheduled sweeps.
 
 - `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation in `.github/workflows/`. Enforces the secret-free rail: all CI jobs run with zero credentials.
+- `scripts/ci/version-writers-step.sh` — the `ci-quick` step behind the Fix Version writer list: a pull request that changes anything under `scripts/` or `ci.yml` runs `scripts/jira/src/release/version-writes.test.ts`, so an unlisted writer is stopped even when the `jira` node suite is not selected.
 - `scripts/ci/codeowner-review-gate.mjs` + `.github/workflows/codeowner-review-gate.yml` — the `codeowner-review-gate` status check: code-owner review is mandatory for OUTSIDE PRs only. PASS when the author has write/maintain/admin permission (bots never count), else every code owner `.github/CODEOWNERS` assigns to the changed paths must have a latest review that is APPROVED on the current head. The workflow (`pull_request` + `pull_request_review`, read-only token, no checkout, no third-party action) fetches the script and CODEOWNERS from the BASE commit, so a PR cannot rewrite its own gate or owners; a missing script fails closed on every base (no bootstrap exemption). Every unverifiable input FAILS (exit 1 policy, 2 error). Suite: `scripts/ci/test-codeowner-review-gate.sh` (offline fixtures, stub-`gh` live mode, static workflow assertions with negative controls).
 - `scripts/ci/run-shell-tests.sh` — discovers and runs all hermetic `test-*.sh` suites under a scan-root. Maintains a `SKIP_LIST` ledger of suites that need a live VM, hermes runtime, or network — none of which exist on a bare runner. Flags: `--list` (plan without running), `--skip-extra <relpath>` (ad-hoc skip). Exit 1 on any failure, **exit 2 = refused** (see the lock below), **exit 6 = refused scan-root mismatch** (the caller sits in a different git work tree than the script's, or the scan root lies inside one; own code so it is not mistaken for a held lock). Harness guards added later:
   - **Machine-wide lock.** Concurrent runs test the same tree and starve each other, so the second one refuses with exit 2 and names the holder (or, with `SUITE_LOCK_WAIT` set, queues for it visibly — see below). Re-entrant for nested invocations, and **keyed by scan root** — a scoped subtree run does not queue behind a full-tree one. The key is the scan root *as given*, not its absolute path, so runs launched from different worktrees still serialise against each other. Abandoned locks are reclaimed under an exclusive `.claim`; a lock path that is a symlink, or a directory holding anything but the lock's own `owner` file, is refused rather than touched.

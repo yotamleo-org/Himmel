@@ -75,7 +75,7 @@ Stages wired (a selection; `.pre-commit-config.yaml` holds the full set):
   bogus lock drift), uv-lock-integrity, pip-hashes
   (requirements*.txt must use --generate-hashes).
 - **Guardrail + fail-open-shape lints (pre-commit):** guardrail-matrices
-  (egress + voice-policy invariants), fail-open-lint
+  (egress invariants), fail-open-lint
   (fails-open-on-unknown shape lint).
 - **Oxlint ratchets (pre-commit):** oxlint-complexity-ratchet (no NEW
   function above the audited max),
@@ -235,6 +235,7 @@ CI or inherently local.
 |---|---|
 | `no-history-comments` | `lint` job, step "history-comment gate (PR range)": base copies of `check-history-comments.sh`, `ticket-refs.awk` and `ticket-ref-allow.tsv`, run as `--range <base>`; refuses an added ticket key in any tracked text file unless a rule row covers it (a PR cannot widen the list that judges it); a base without the gate, the classifier or the rule list is a red job; the same rule covers a key in a pre-commit hook name, a hook deny message and a command description; it also refuses an added ponytail marker (the word and a colon) outside a whole-file row of the rule list, and its refusal says to record the limit as a ceilings-ledger row with `scripts/ledger/ceiling-add.sh add` (`docs/internals/code-comments.md`) |
 | `no-new-ticket-ids` | `lint` job, step "new-ticket-key gate (PR range)": the base copy of `check-new-ticket-ids.sh`, run as `--range <base>`; refuses an added ticket key in any tracked file or file name with no allow list; a missing base sha or base copy is a red job |
+| `no-new-go-comments` | `lint` job, step "Go comment gate (PR range)": the base copies of `scripts/lib/prim.sh`, the Go source under `scripts/lint/gohygiene` and the gate itself, run as `check-go-hygiene.sh --range <base>`; refuses a changed `.go` file that holds more stray comments than its base version (`docs/internals/code-comments.md`); a base without the range mode passes with a message; also run at pre-push by `go-comment-gate-push`; its suite is `scripts/lint/test-check-go-hygiene.sh` |
 | `bundle-registry-lint`, `no-mcp-sdk-v1`, `fail-open-lint`, `pip-hashes` | `lint` job, ONE step "tree-only pre-commit gates (PR range)": each runs from its BASE copy (a PR cannot weaken the gate that judges it; `bundle-registry-lint`'s `scripts/himmelctl` lib and hook launcher are staged from base too; `fail-open-lint` runs the BASE suite, lint and fixtures laid over a copy of the PR tree, since the gate cds to the tree it judges); a missing base sha or base copy is a red job. Pinned by `scripts/ci/test-ci-lint-tree-gates.sh` |
 | `trust-node-suites` | already mirrored: the ungated `lanes-and-trust-suites` job runs `node --test scripts/trust/tests/*.test.mjs` on every PR |
 | `worktree-isolation` | local by nature: it refuses a commit made on `main` from the primary checkout (an editing-station rule); a CI runner commits nothing |
@@ -797,7 +798,7 @@ own hooks keep their entries.
 - **An end the shell in front cannot catch is refused by the harness (decisions 2285 and 2302).** The
   entry sets `"onFailure": "block"`. So a SIGKILL, a crash of that shell, a stop before its
   trap stands and the entry timeout refuse the call. It did not run. Send it
-  once more, then tell the chief: `guard-identical-denied-retry` stops the third try. Claude Code says
+  once more, then tell the chief. `guard-identical-denied-retry` does not count such a refusal. Claude Code says
   `failed; blocking because onFailure is "block"`, Codex says `PreToolUse hook failed. This hook is
   configured to block continuation on failure.`; himmel cannot set these texts.
 - **Older versions.** Claude Code has the field since 2.1.295, Codex since 0.173.0
@@ -826,8 +827,9 @@ own hooks keep their entries.
   `run-node.sh` reads the options up to the first path to decide whether it
   refuses.
 - `bash-guard-chain.test.mjs` runs every guard's refusing and passing case both
-  ways, names a guard that is missing from the chain, and runs a table of every way a
-  guard can end against one entry of its own, read as Claude Code and as Codex.
+  ways and names a guard that is missing from the chain. It, `bash-guard-chain-table.test.mjs`
+  and `bash-guard-chain-table-held.test.mjs` run a table of every way a guard can end
+  against one entry of its own, read as Claude Code and as Codex; run all three.
 
 **SLO: p95 < 1 s per hook.** Claude Code runs matching *entries* concurrently, so
 the stack's cost is roughly the slowest matching entry, not their sum — but a
@@ -1213,13 +1215,14 @@ once a marker is present for the resolved branch, an unreadable HEAD fails
 CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
 Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.
 
-### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search
+### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search and reproduction witness
 
 Fires on Bash, in the Claude chain (a must-run member) and the Codex chain. Purpose: an issue is
 not filed on a github.com repo outside our own owner unless a fresh search record chose `new` and its
-query shares a keyword with the literal title. The search and the record come from
-`scripts/lib/outside-issue-search.sh`; `--check --need-action new --title <title>` answers the record
-question, so the guard reads no record itself. The guard reads the command through `guard_unwrap`
+query shares a keyword with the literal title, and a fresh reproduction witness exists for the same
+repo and ticket. The search and both records come from
+`scripts/lib/outside-issue-search.sh`; `--check --need-action new --need-witness --title <title>` answers
+the record question (exit 8: no fresh witness), so the guard reads no record itself. The guard reads the command through `guard_unwrap`
 and the `st_tokenize` arrays (so `rtk`, `env`, `bash -c` and quote splitting are seen), rebuilds each
 command across `$(…)`, backtick and `<(…)` substitutions, and recognises three creates:
 `gh issue create|new`, `gh api repos/<o>/<r>/issues` with a POST (gh's own method rule), and an
@@ -1227,7 +1230,8 @@ api create by repository id, which it can never resolve. It walks gh's options b
 (`gh -R <repo> issue create`, `gh -X POST api …`; an option it does not know there is refused as an
 unresolved create) and drops a `?query` or `#fragment` and doubled slashes from the api endpoint. The option walk is
 `_cmg_gh_opt` in `scripts/lib/nwo.sh`. The owner of the himmel checkout's `origin` is ours and
-passes with no record; every other target needs a literal title and a fresh matching record.
+passes with no record; every other target needs a literal title, a fresh matching record and a fresh
+witness. A witness is the session's claim, not proof that the command ran.
 
 **Fail mode.** A payload that cannot be read, or no `jq`, exits 0 with a warning. A recognised
 create the guard cannot resolve (a repo or title that is not literal, another host, `GH_REPO` or
@@ -1244,6 +1248,7 @@ refused as an unresolved create.
 - M2: `guard-outside-issue-create: the fresh search for <owner>/<repo> chose <action>: comment on or link the matching report instead of filing.` Record `--action new` when the hits are a different problem.
 - M3: `guard-outside-issue-create: cannot check this issue create (<reason>).` Name the repo literally on github.com and give a literal title with real keywords.
 - M4: `guard-outside-issue-create: this command mentions gh and issue but cannot be read, so it is treated as an issue create.` Retry with the text in single quotes, or pass the body from a file.
+- M5: `guard-outside-issue-create: no fresh reproduction witness for <owner>/<repo>.` Reproduce the failure on the upstream HEAD and record it with `--witness`.
 
 Not covered: a command word built at run time, `gh` inside a script, another HTTP client, a GraphQL
 create, a session whose project is not a himmel checkout, and the Antigravity lane. Spec:
@@ -1438,8 +1443,8 @@ then authenticated only by its trusted bundle signature.
 **Stations.** `scripts/lib/station-id.cjs` names a station: `.station.id` in
 `~/.himmel/config.json`, else the short host name. `ledger-append.sh` stamps it
 on every row it creates, and on signed lineage. A lineage row with a malformed
-id does not verify; one without the field still does. The `judge-go` and
-`evidence` rows stay unstamped and local.
+id does not verify; one without the field still does. The `judge-go` rows
+stay unstamped and local.
 
 **Floor stamps.** A new floor stamp is v3: the signature also covers
 `station_id`. A foreign station's stamp verifies only against
@@ -1579,8 +1584,9 @@ critic round (decisions 804 to 806).
   without asking for a spec:
   - `design`: a key that is core by its label only, on a docs-only worker. This is
     the worker that writes the spec.
-  - `emergency`: a Bug at Highest or Blocker, or a `red-main` or `regression`
-    label. A red main cannot wait for a critic round.
+  - `emergency`: a `red-main` or `regression` label. A red main cannot wait for
+    a critic round. A priority alone exempts nothing; an operator waive-spec
+    record waives the spec.
 - **Gated kinds.** `operator` (a `core-bypass` record), `bug` (any other Bug)
   and `grandfathered` (a `core-snapshot` record) are gated (decision 857). They
   are listed in `SPEC_GATED_KINDS` in `scripts/jira/src/release/core.ts`.
@@ -1601,8 +1607,14 @@ critic round (decisions 804 to 806).
   the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
   of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
   has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
-  `merge-on-green.sh` do not read core-check, so a PR already open still merges.
+  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
+  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too:
+  the first two through `scripts/lib/core-spec-gate.sh`, Check 23 through
+  `scripts/lib/core-spec-lines.sh`. A direct `gh pr create` is not gated
+  there; Check 23 still refuses the merge. Prepublish and PR open read
+  the core list of the default branch, never the branch's own; Check 23 reads the
+  list of the checkout it runs from. The docs-only exception above does not apply
+  here, because these callers pass no docs-only flag.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
@@ -2343,6 +2355,59 @@ costs a message rather than a cycle. The tokenizer is quote-naive by design,
 so a *multi-word* quoted pattern (`grep 'foo .env' f`) splits before the
 quote check and can still false-block; the same recoveries apply.
 
+**Words after a substitution belong to their command.** In
+`cat $(echo a) .env` the words behind the closing `)` or backtick are still
+operands of `cat`. The guard keeps one clause per segment and adds one more per
+command that continues after a `$(…)`, a backtick body, `<(…)`, `>(…)` or
+`$((…))`, joining the words before and after; the environment-dump and tracing
+checks read the same joined list. Two kinds of tail are left out of the joined
+clause: one glued to a word that started before the substitution
+(`logs/run-$(date).env.log` names no `.env.log`), and one that completes a `>`
+target or a `curl -o` / `wget -O` file (`cat x > "$(pwd)/.env"` writes it).
+
+**Text the tokenizer dropped is still checked for an environment dump.** When
+`guard_unwrap` had to replace each `${…}` to read a command, the dump and
+tracing checks also read the replaced bodies (`echo ${V:-$(printenv)}`). bash
+keeps a `#` that follows a closing substitution inside the word
+(`echo $(true)#; printenv` runs `printenv`), so the rest of that line is checked
+too. A `#` after a subshell `)`, inside quotes or after a space is a real
+comment or plain text and is left alone.
+
+**The pattern slot also closes on a brace and on `GREP_OPTIONS`.** When the
+quoted word is secret-shaped and a later word holds a `{`, the shfmt command
+model expands it; a word that becomes `-e`, `-f`, `--regexp`, `--file`,
+`--expression` or `--source` closes the slot (`grep -n '.env' {-,}e x`), and so
+does a model that cannot run. `f{1,2}` stays allowed. For grep, egrep and fgrep
+a `GREP_OPTIONS` word in the command, or a non-empty `GREP_OPTIONS` in the
+hook's environment, closes the slot as well.
+
+**A string another program runs is scanned as commands.** For each of these the
+guard cuts the string at the shell separators and runs the read and
+environment checks on every piece:
+
+- `ssh`: the words after the destination.
+- `su`, `runuser`: the value of `-c`, `--command`, `--session-command`.
+- `watch` (without `-x`): the words it runs.
+- `rbash`, `fish`, `csh`, `tcsh`: the word after `-c`.
+- a shell reading stdin: what `echo` or `printf` pipes into it, or its
+  here-string.
+- `python`, `node`, `awk` code that holds a shell-out word (python `os.system`
+  `os.popen` `os.exec` `os.spawn` `subprocess` `pty.spawn` `commands.`; node
+  `child_process` `execSync` `exec(` `execFile` `spawn`; awk `system` `getline`
+  `|`): each string literal, and all of them joined. awk `getline < "file"` is a
+  read of the file. A literal that is only `set`, `export`, `declare`,
+  `typeset` or `readonly` is not read as a dump, and `env` only when it follows
+  `(`.
+
+A glob in a reader's operand counts as secret for `ssh` always and for the
+others after a `cd`; a bare `*` component does not. Refused on purpose although
+nothing is read: `python3 -c "import subprocess; print('cat .env')"` and
+`ssh h 'grep -n ".env" notes.md; id'` (write `grep ".env" -n` in the body).
+
+A command that defines a function or runs `alias`, `eval`, `source` or `.`
+gets no pattern exemption, since any of them can give `grep` an option the
+guard cannot see.
+
 **A glued option value is scanned too.** The tokenizer above
 only ever matched whole shell words, so `grep --file=.env` and `grep -f.env`
 (bundled `-rf.env` too) — which make grep genuinely open and read that file
@@ -2779,27 +2844,11 @@ start-up. Its path comes from `os.userInfo().homedir`, with no env input:
 
 **Residuals:**
 
-- No `/proc` on macOS: only the environment check runs.
+- On macOS only the environment check runs.
 - The fence is one layer of several; it isn't meant to stand alone.
-- A bridge running without its Bash sandbox can write `host-ns`. The namespace
-  allow rests on the bridge sandbox's `denyWrite` of that path.
-- A process the bridge starts that leaves its ancestry (`setsid -f` plus a double
-  fork, `systemd-run --user`, `at`, cron), outside the sandbox.
-- The tolerated hop below pid 1 also covers any same-uid process that
-  reparented to pid 1 and made itself non-dumpable (`prctl(PR_SET_DUMPABLE, 0)`).
-  That adds no hole beyond the reparent residual above, because such a daemon
-  can already scrub its own environment. The tolerated hop is not proven to be
-  the user manager.
-- Lane workers started from the dispatch route, and the chief's discipline over
-  relayed text.
-- The session launched through `arm-resume.sh` runs as plain `claude`, with no
-  sandbox, outside the bridge envelope. It can write the poller's log
-  (operator: "Keep /arm as is"). It carries no bridge marker until the bridge
-  sandbox makes `arm-resume.sh` write one, and that marker fences only its
-  honest path. It can
-  still reach the operator chain through its own engine
-  ctx, same-uid signed rows, or a rewrite of the untracked
-  `scripts/jira/dist/index.js` that the chief's tick runs.
+- Its result relies on the bridge running with its Bash sandbox on.
+- It does not cover every way a process or session can be started.
+- Some work rests on the chief's discipline, not on this fence.
 
 Tests: `fence-ancestry.test.ts`, `engine.test.ts` (T1, T3), `poller.test.ts`
 (T1f), `run.test.ts` (T2), and `test-real-state-guard.sh` row JF. The jira
@@ -2881,6 +2930,27 @@ read the calling agent's id from the Bash tool's start-up environment, which
 Claude Code does not set today; the hook is then deleted. Bypass:
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` (launching shell). Spec:
 `scripts/hooks/test-block-subagent-release-operator.sh`.
+
+It also denies a subagent `chief-target.sh pass-on`: only the main session of the
+primary chief hands its registration on. The same plain reads stay allowed.
+A direct call of `chief-target.sh` whose command word is not typed out is denied too,
+because the hook cannot tell whether it is a `pass-on`.
+
+### `chief-target.sh pass-on` — the chief hands its registration on
+
+`bash scripts/handover/chief-kit/chief-target.sh pass-on --chief <new id> --thread <new thread> --doc <its document> --from <your own chief id>`
+puts the new chief's entry in as primary and takes the outgoing chief's own entry
+out, in one write. `guard-chief-ctl-role.sh` asks for the primary chief,
+proven by its T3 thread, and not with a setting that would choose T3's record or
+the list the script reads. `register`, `retire` and `pass-on` must be typed out in
+full; a variable, a wildcard or a brace list in a direct call is answered with
+"cannot be parsed". The script itself refuses when the registered primary
+chief is not the one `--from` names, and checks that T3 shows the new thread
+as launched by the primary chief's thread, not delegated or forked, not settled,
+with a turn that is running, waiting or completed and a latest turn that did not
+fail; it reads that one thread's record (`thread-list.sh --record`), for at most
+90 seconds. Anything it cannot read is a refusal and nothing is written. A chief
+that ended without passing on needs the operator's `register`.
 
 ### `block-bank-lift-writes.sh` — operator-only weekly budget override
 
@@ -3514,10 +3584,10 @@ so the operator can make an instance that carries a himmel off switch and pick
 it in the T3 UI. The T3 tools also let an agent pick the instance of a new or
 existing thread, and a T3 thread title ending in `-chief` or `-console` is the
 name `scripts/lib/session-name.sh` trusts as a chief. T3 also gives every
-session its own pull-request tools, which skip himmel's shell-route gates. Five
+session its own pull-request tools, which skip himmel's shell-route gates. Six
 rules, each a deny (exit 2): instances (with its own-settings, harness-registry
-and narrowing parts), chief titles, `non-fresh-bound-interval`, `t3-pr-route`
-and `bad-tool-call`:
+and narrowing parts), messages to old threads, chief titles,
+`non-fresh-bound-interval`, `t3-pr-route` and `bad-tool-call`:
 
 - **`tool_call` wrapper, every harness (`bad-tool-call`).** An agent can call a
   deferred T3 tool as `<prefix>tool_call` with `tool_input` `{"name": "<tool>",
@@ -3588,6 +3658,22 @@ and `bad-tool-call`:
   `block-himmel-config-writes.sh` refuses agent writes to that file.
   `scripts/t3/provider-instances.sh` prints the profile ids an operator who
   narrows would add (`docs/internals/t3-provider-instances.md`).
+- **Messages to old threads (`old-thread-*`).** `t3_thread_send` and
+  `t3_thread_send_attachments`, with any `mode` or none, are denied when the thread
+  is archived or deleted (`old-thread-archived`); when it has more than 20 waiting
+  messages and `mode` is not `steer` (`old-thread-queue-full`); when it belongs to an
+  earlier epoch and is not working (`old-thread-epoch`); or when it is not working,
+  its last turn ended more than 60 minutes ago and it holds no role
+  (`old-thread-dormant`). The epoch and the chief come from `chief-target.json`. A
+  role is held by the chief and by a top-level thread whose title begins with the
+  present epoch, such as `E18 Docs`; of two with the same words before the colon the
+  later one holds it. The sender's own helpers and the threads above it are never old.
+  The deny names the thread to write to instead. A line `REASON: <why>` with at least
+  ten characters, outside quotes and code blocks, lets the message through. Each deny
+  and each message let through by a reason is one line of kind `old-thread` in
+  `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
+  be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
+  schedules are not judged. Threads on a linked computer are not judged by these rules.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3621,6 +3707,10 @@ onto the directory itself, is refused too. Only the registry under the Claude
 home counts; a repo's own `.claude/sessions` is not touched. T3 worktrees
 under `~/.t3/worktrees/` stay ordinary worktrees.
 
+Each other deny is one line of kind `refusal` (time, host, rule, instance, thread title, never
+a settings value) in `~/.himmel/state/guard-refusals.jsonl`, or the file
+`HIMMEL_GUARD_REFUSALS_LOG` names. A line that cannot be written changes no answer.
+
 A security fence: fails CLOSED on a missing `jq`, a payload that does not
 parse, and the unreadable files above. Override: `T3_THREAD_TOOLS_OK=1` (launching shell, session-sticky, tier
 `floor`); the allow is printed to stderr. It lifts every rule, the `t3-pr-route`
@@ -3649,6 +3739,34 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or the hook's `session_id` joins to a maintainer thread) a launch, delegate
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
+
+**Threads on a linked computer.** When the registered chief calls `t3_thread_send` with
+another computer in `environmentId` and a maintainer instance exists here, the guard
+asks that computer about the call's own `threadId` and `targetThreadId`, over SSH and at
+every call. Any other caller is denied under `linked-chief-only` without a connection;
+the other thread tools are denied. It sends `t3-maintainer-lib.sh` with the thread id on
+standard input; the other side looks the thread up in its own T3 database and settings
+and answers with one line: its environment id, the thread id and `worker`, `maintainer`
+or `unknown`. Himmel need not be installed there; `/bin/bash` must exist, and `python3`
+and `jq` in `/usr/bin`, `/bin` or `/usr/local/bin`. Only `worker` passes. The operator
+vouches for a computer by listing it: its answer is taken as given. `maintainer` is
+denied under `maintainer-thread`, for the chief too; `unknown`, an answer that does not
+fit, an error from ssh and no answer within 3 seconds are denied under
+`thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
+session there must read the same T3 data folder as the T3 service: where the service sets
+`T3CODE_HOME` only for itself, set it for SSH sessions too. The SSH
+name comes from `~/.himmel/config.json`, one entry per computer:
+`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH host alias
+must start with an ASCII letter or digit. The remaining characters may be ASCII letters,
+digits, `.`, `_` or `-`. SSH must know the host key and log in with a key without prompting.
+Without an entry the call is denied and no connection is made.
+The other thread tools are `t3_queue`, `t3_pending_request`, `t3_thread_update`,
+`t3_thread_organize`, `t3_thread_transfer`, `t3_thread_configure` and
+`link_pull_request`; settling and archiving a thread there pass as they do here. Where
+no maintainer instance exists, nothing is asked and every caller passes. This computer's
+own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A thread
+id inside another object, such as `delegatedFrom`, and a schedule are judged by this
+computer's own state.
 
 **Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
@@ -3732,6 +3850,62 @@ included, keep the bypass. The set acts only on a failed check: a session that
 forges integrity state (repoints the local `origin/main`, writes its pin record,
 deletes its record) is not stopped, nor is a runner self-edit, nor the raw T3 API.
 That is the same-uid residual the maintainer self-edit already had.
+
+### `guard-t3-route.sh` — two workers share a worktree only with files apart
+
+When a T3 thread is started in an existing worktree (`t3_thread_launch` with
+`workspaceStrategy.type` `existing_worktree`, also through `tool_call`), the guard
+runs `scripts/lib/t3-start-check.py worktree`. If another worker is at work there,
+the start goes on only when both name their files and the files are apart.
+
+A worker is at work while a run of it or of one of its helpers there is preparing,
+starting, running, waiting or queued (not held), or while a background task, command, tool or
+helper of it is running. A watch on a pull request does not count. A settled worker
+with such work in progress is at work too. Archived threads always count as finished:
+whoever archives a worker to free the worktree archives its running helpers too.
+
+A worker starts its own helpers in its worktree freely. The start is compared with
+the other workers at work there, and uncommitted changes are not asked about.
+
+**Name the files.** Both workers put a line in their first message:
+
+```text
+> **Writes:** scripts/a.sh docs/internals/
+```
+
+It holds only files and folders, separated by spaces or commas, a new folder at the
+top with a final `/`, a new file at the top without a dot written as `./name`. A path
+outside the worktree is compared like any other. A folder covers what is in it. A glob stands for
+the folder before it: `scripts/*.sh` covers `scripts/`, `*.md` the whole worktree. Any
+other word refuses the start and is named, also a word in brackets. A worker that
+changes nothing writes `> **Writes:** none named`. A second line counts only when it
+starts with `> `.
+
+The lines of a worker's helpers there that are at work count as well. A helper without
+a line adds nothing. For uncommitted changes of an idle worker, the lines of its
+helpers count that are neither settled nor archived.
+
+If the message has no such line, the line of the one brief it names counts. The
+message names the brief by an absolute path under the handover root that ends in
+`.md`, and only a brief with a `Writes` line counts. Two such briefs count as none.
+
+**Take over uncommitted changes.** If nobody is at work but the worktree holds
+uncommitted changes, only the idle worker with the latest update is asked about: it
+counts as at work. Commit the changes, or take them over with the line that the
+refusal prints, which has the thread id of that worker:
+
+```text
+> **Replaces:** <thread id>
+```
+
+If only settled or archived workers are left, the start goes on. If the worktree holds
+uncommitted changes, an `additionalContext` line names the thread of the worker who last
+used it.
+
+Neither a `REASON:` line nor `ROUTE_GUARD_OK` lifts a refusal. The route ledger
+records it with the reason `worktree-in-use`. When the check has a fault, the start
+goes on, one line on stderr says what failed and the ledger gets an `unchecked` row.
+Spec: `scripts/hooks/test-guard-t3-route.sh`.
 
 ### `require-quiet-run.sh` — bare test-suite bounce
 
@@ -3904,6 +4078,8 @@ called from `scripts/handover/pr-merge.sh` (the GitHub forge; Bitbucket below) b
 mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
+
+The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal names `go.sh` and `merge-on-green.sh`. A pull request of another repository needs a GO only from a chief-spawned worker.
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
@@ -4644,7 +4820,7 @@ that cannot execute.
 **Retained usage budget policy:** when no lane is available (registry-
 absent or unrunnable), the guard falls through to the pre-existing usage budget-aware
 cost guard instead of allowing unconditionally. `IMPL_GUARD_HARD` (default 80)
-and `IMPL_GUARD_WEEKLY_HARD` (default 85) refuse at their respective usage budget ceilings.
+and `IMPL_GUARD_WEEKLY_HARD` (default 100) refuse at their respective usage budget ceilings.
 A weekly budget override validated by `scripts/lib/usage-lift.sh` raises weekly HARD to 100;
 a standing override also raises five-hour HARD to `CADENCE_USAGE_MAX_PCT` (default
 100). Explicit `IMPL_GUARD_*` overrides win; invalid overrides retain their
@@ -5063,9 +5239,21 @@ checkout workers branch from having pulled the merge. Spec:
 > arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
 > member cannot carry `--fail-closed-when`.
 
-### `block-worker-askuserquestion.sh` — chief-spawned worker AskUserQuestion deny
+### `block-worker-askuserquestion.sh` — question-window deny for workers and T3 child threads
 
-Fires on `AskUserQuestion`, keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
+Fires on `AskUserQuestion`. A T3 child thread (`lineage.relationshipToParent`
+is `subagent`, looked up by `T3CODE_THREAD_ID`) is refused and told the parent
+thread to message. The lookup reads T3's `statev2.sqlite` read-only; when it
+gives no answer (no database, locked, unknown thread, broken JSON, no `python3`)
+the call is allowed and one `lookup-unknown` row goes to the guard-refusals log.
+A child that also has `HIMMEL_CONSOLE_LEG=1` gets the worker text below instead.
+The hook also knows Codex's `request_user_input` and `request_user_input_async`,
+but `.codex/hooks.json` does not send them to it yet. `request_secret` from a
+child is refused by `guard-t3-thread-tools.sh` (rule `child-secret-card`).
+Neither refusal works in a Codex child yet: T3 gives the thread id to Codex's
+shell commands only, not to its hooks, so both hooks allow there without a log row.
+
+The worker case is keyed on `HIMMEL_CONSOLE_LEG=1` (set by the
 chief's launcher, `scripts/handover/chief-kit/headed-arm-worker.sh`).
 A worker launched headed by a chief runs in a window nobody
 answers — two workers parked on this call in 2026-09-10, one for 77 minutes.
@@ -5196,82 +5384,20 @@ the tree. The URL is not logged, since it can carry a token. Suites:
 `scripts/hooks/test-redirect-webfetch-walled-hosts.sh` (the project-lane shim).
 
 
-### `guard-worker-context-handoff.sh` — chief-spawned worker context hand-off
+### `guard-worker-context-handoff.sh` — chief-spawned worker restore gate
 
 Fires on every tool (`*`), keyed on `HIMMEL_CONSOLE_LEG=1` plus a non-empty
 `HIMMEL_CONSOLE_NAME` (both from `headed-arm-worker.sh`); anything else exits 0
 with no output, and so does a call from the worker's in-process subagents (a
 non-empty string `agent_id`), which inherit the worker's env and transcript.
-Reads fill with `scripts/context-fill.sh --percent` on the hook's
-`transcript_path`, and the window from the same claude-hud snapshot.
-
-**Off by default.** With no `HIMMEL_WORKER_SESSION_CONTEXT_MODE`
-(or `none`) the hook exits 0 with no output for PreToolUse and PreCompact at any
-fill; `headed-arm-worker.sh --context-guard compact|handoff` turns it on, and so does a
-native-lane Sonnet 5.6 launch on a profile with `sonnetContextGuard` (`worker-impl` and
-`worker-eval` compact, at 400000) or a native-lane Opus 5.6 launch on a profile
-with `opusContextGuard` (every `worker-*` profile compacts, at
-400000 with the deny at 280000 tokens). One
-reference: [`worker-context-guard.md`](worker-context-guard.md).
-
-**Threshold — 75 % of the autocompact ceiling, not of the window (70 % by default on the profiles above).** The ceiling
-is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when numeric (it outranks the flag), else
-`HIMMEL_WORKER_SESSION_AUTOCOMPACT` (the launcher's resolved `--autocompact`; unset = the
-200000 pin, `auto` = the window, junk = the window with a warning), clamped to
-the window; threshold % = ceil(share × ceiling / window), share =
-`HIMMEL_WORKER_SESSION_CONTEXT_SHARE` (1-100, else 75). An opus worker pinned at 200000
-reports a 1000000-token window, so the ceiling is 20 % fill and a flat 75 % of
-the window never fired; it now fires at 15 % (150k). Headroom: compactions were
-observed from 157k of 200k, so 75 % leaves 7k tokens for the
-checkpoint; 85 % would let a compaction fire first, and the first build's 65 %
-stopped every opus worker at 13 %. No window in the snapshot → 75 % of the fill.
-
-**Two modes, `HIMMEL_WORKER_SESSION_CONTEXT_MODE`,** set by the chief at launch
-(`headed-arm-worker.sh --context-guard`, which validates it and propagates it only
-when set) and read only from the hook process's env, so a worker cannot flip it
-in-session.
-
-- `compact`: unlocked by the newest CHECKPOINT Results bullet: `CHECKPOINT
-  <full sha> pushed` whose sha equals `git rev-parse HEAD` and `@{u}` in the
-  call's `cwd`, or `CHECKPOINT <full sha> clean` whose sha is HEAD while the
-  tree is clean and HEAD equals `@{u}` or is in `origin/main`. The session then
-  compacts at its ceiling and carries on.
-- `handoff`: unlocked by a `*-RESUME.md` beside the worker doc that carries the
-  doc's worker id (`N1364`, `N1364b` …) and was modified after the session's first
-  turn.
-
-Past the threshold it denies every call except the hand-off ones — a
-Write/Edit/MultiEdit of a `*-RESUME.md`, `SendMessage`, `ListAgents`,
-`ToolSearch`, `TaskStop`, a bare `bash …/append-results.sh`,
-`queue-lock.sh release`, `wrap-subtree-check.sh` or `context-fill.sh`, a bare
-`git [-C <dir>] add|commit|push|status|rev-parse` and a bare `cd [<dir>]` (no
-`&&`, `||`, `$(` or newline) — until the mode's unlock holds or the worker doc
-(the `.md` path in the transcript's first `load <brief> and continue` turn)
-ends on a `WRAPPED` marker. A last `BLOCKED` frees only those hand-off calls
-plus Read, Grep and Glob. The deny names the mode, the fill, the
-threshold and its basis, the exact unlock steps (compact: commit, push,
-rev-parse, the CHECKPOINT bullet; handoff: the RESUME path with the next id
-letter, the chief and the marker command), the one-line commit form (`-m`
-paragraphs plus `--trailer`) and the BLOCKED route.
-
-**PreCompact.** Also wired as a PreCompact hook: past the threshold an `auto`
-compaction is refused (`{"decision":"block"}`, exit 2) until a CHECKPOINT or
-RESUME unlock holds or the last marker is `WRAPPED`, so WIP is pushed before context is summarised; a `manual`
-compaction is always allowed. What the harness does after a refused
-auto-compaction is undocumented. Codex has no
-PreCompact event. Fails open with one stderr line when fill
-is UNKNOWN/STALE, the transcript or worker doc cannot be found, or the input does
-not parse — a false block strands a worker nobody watches.
-Bypass: `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
-`WORKER_SESSION_CONTEXT_HANDOFF_OK=1`) in the launching shell. Wired in
-`.claude/settings.json` (PreToolUse and PreCompact) and `.codex/hooks.json`
-(PreToolUse only; Codex transcripts carry no claude-hud snapshot, so there it
-fails open).
+It reads no context fill and refuses nothing for a session's size: a session
+compacts at its provider's own summary point. Wired in `.claude/settings.json`
+and `.codex/hooks.json` (PreToolUse). One reference:
+[`worker-context-guard.md`](worker-context-guard.md).
 
 **The restore gate.** A worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`
 (set by `headed-arm-worker.sh` for a brief worker in this checkout with a chief
-name) is gated after every compaction, before the mode check and whatever the
-mode: until the rows after the newest compaction boundary hold a non-refused
+name) is gated after every compaction: until the rows after the newest compaction boundary hold a non-refused
 `HIMMEL-RESTORE v1` hook row and error-free Reads covering every line of the
 two files it names, only the hand-off calls and a Read of those two files
 pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
@@ -5381,7 +5507,7 @@ token bill; the instructional layer already existed (the
 worker system prompt's read-range sentence, #692) — this is the structural escalation on
 second drift.
 
-`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the `offset=<n> limit=<m>` pages so any lane retries in one step.
+`scripts/hooks/read-clamp.sh` states the three denies; `HIMMEL_READ_CLAMP_LINES` defaults to 2000, the Read tool's page size, and a deny names the pages in the caller's own words, `offset=<n> limit=<m>` or Antigravity's `StartLine=<n> EndLine=<m>`, so any lane retries in one step. For Antigravity the lines of the asked part count, so a part over the limit is denied too.
 
 **Read lifecycle** (state `himmel-read-clamp/v2`): the header of `scripts/hooks/lib/read-clamp-state.sh` states it; `record-read-clamp.sh` and `read-clamp-failure.sh` are wired by `scripts/hooks/wire-hook-bash.mjs`.
 
@@ -5527,7 +5653,7 @@ Fires on every tool call (matcher `*`), throttled to one real check per
 `stat()`). Reads the claude-statusline usage cache
 (`/tmp/claude/statusline-usage-cache.json`, the same source
 `resume-slot.sh` / `cap-reset-time.sh` consume). When any window's
-utilization crosses `AUTO_ARM_THRESHOLD` (default 90%):
+utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
 
 1. writes a mechanical status snapshot into the handover root
    (`scripts/lib/handover-path.sh` resolution; falls back to the state
@@ -5542,6 +5668,10 @@ utilization crosses `AUTO_ARM_THRESHOLD` (default 90%):
    cap window AND per session (from the PreToolUse `session_id`), so
    every concurrent session gets its own one-shot notice while the
    scheduler still holds exactly one job.
+
+In a T3 Code thread steps 1 and 2 do not run and nothing is scheduled: the hook
+blocks once with one line saying that T3 Code resumes the thread when its
+**Resume after usage limits** setting is on.
 
 This hook is a WATCHDOG, not a guard — it inverts the directory's
 fail-closed convention, with a two-grade failure policy:
@@ -5671,6 +5801,13 @@ removes it) rather than `/tmp`, so a machine that reboots inside the stale windo
 still reaches it. Among the SessionStart hooks the himmel-ops plugin's
 `hooks.json` adds, `inject-where-are-we.sh` injects the relevant slice of the where-are-we
 ledger; opt-in behind `HIMMEL_WHERE_ARE_WE`, fail-open and warn-only.
+
+### `remarks-hook.sh` — what was typed to a chief and is not handled
+
+Default: ON, and silent in every session but a chief's. On startup, resume and
+compaction it runs `scripts/handover/chief-kit/remarks.py hook`, which keeps the
+typed messages in the private state repo and prints those nobody has handled
+with the open rows. It always ends 0.
 
 ### `qmd-staleness-notice.sh` — qmd index trust advisory
 
@@ -5916,8 +6053,9 @@ or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
-it, and an empty one older than 2 minutes (a hook killed mid-send) is
-reclaimed. Fail-open, always exits 0; the
+it. While sending, the sentinel holds the sender's process id; a claim whose
+sender is gone is taken over by the next call; an unconfirmed one, or a take-over
+that was itself cut off, waits 2 minutes. Fail-open, always exits 0; the
 clean path is a bash regex on stdin and forks nothing.
 
 Spec: `scripts/hooks/test-detect-token-in-output.sh` (fixture tokens are built
@@ -6445,7 +6583,8 @@ no scheduled resume and no handover.
 **On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
-per session — the model is told: resume armed, write a handover now). The
+per session — the model is told: resume armed, write a handover now; in a T3
+Code thread nothing is scheduled and it gets the one line described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.
@@ -6998,7 +7137,8 @@ Tests: `scripts/telegram/{router,auto-action,poller}.test.ts` (bun) +
 ## Claude invocation billing
 
 Subscription-authenticated `claude -p` / `--print` / `--bg` draws from the
-**same** 5-hour/weekly subscription usage budget as interactive sessions:
+**same** 5-hour/weekly subscription usage budget as interactive sessions (Claude models
+in Antigravity: [Antigravity pools](#antigravity-pools-and-the-claude-bank-fallback)):
 
 - Anthropic's Help Center says the Agent SDK, `claude -p` and third-party apps
   still draw from subscription limits.
@@ -7074,6 +7214,43 @@ usage counters, so counting lines instead of requests inflates the total by
 
 `scripts/lib/usage-preflight.sh` states when its fleet-size cap refuses (a caller declaring `CADENCE_USAGE_LAUNCH=1`) and when it only reports — detail:
 [lane-calibration.md § Launch vs. read](lane-calibration.md#fleet-size-cap--a-provisional-4-grounded-in-the-incident).
+
+## Antigravity pools and the Claude bank fallback
+
+The Antigravity subscription holds two quota pools with separate 5-hour and
+weekly buckets; `scripts/lanes/lanes.json` names each model's pool in
+`quota.bank`. A Claude or GPT model run through `antigravity-t3` draws the
+Antigravity pool below, not the Anthropic 5-hour or weekly budget and not the
+Codex weekly budget:
+
+| Bank | `agy usage` group | Models |
+|---|---|---|
+| `antigravity-gemini` | `Gemini Models` | every Gemini model, the Orchestrators included |
+| `antigravity-third-party` | `Claude and GPT models` | `claude-opus-5-5`, `claude-sonnet-5-5` |
+
+`scripts/lib/gemini-quota-probe.sh` reads a pool with `agy usage --json` (no turn,
+no quota spent; `GEMINI_QUOTA_GROUP` picks the pool, `GEMINI_QUOTA_TIMEOUT`
+defaults to 5 seconds, `GEMINI_QUOTA_HOME` runs agy under another home). It
+accepts the groups under `.command.data.groups`, `.data.groups` or `.groups`, and
+a missing `status` counts as success. It fails closed: a bucket without a numeric
+`remaining_fraction` (agy 1.5.28 omits it) or an unreadable payload exits 2 with
+`reason=unreadable-usage-json`, and stderr with `Please sign in to view account
+usage` exits 2 with `reason=agy-not-signed-in`. A caller treats 2 as refuse. The
+probe never opens a token file; `bash scripts/t3/antigravity-profiles.sh --apply`
+links the default agy CLI login to the bare T3 provider's when the CLI has none.
+
+`scripts/lanes/resolve.mjs` gives each model the verdict of its own pool and the
+lane `antigravity-t3` the verdict `open` while either pool has headroom, so a spent
+Gemini pool fails over to the third-party pool and the reverse. `route.mjs` checks an
+excluded family against the model's vendor (`scripts/lib/model-family.cjs`), not the
+lane's provider: a Claude model on `antigravity-t3` is Anthropic for `--exclude-family`.
+
+When the Claude subscription bank refuses, `usage-preflight.sh` still prints the one
+verdict `SKIPPED-BANK` on stdout and adds a stderr line `THIRD-PARTY-ADMIT` naming the
+lane (read from `lanes.json`, today `antigravity-t3`, pool `antigravity-third-party`)
+only while that pool reads open. When both banks are exhausted or either is
+unreadable it names no lane. A model `lanes.json` does not list stays
+`SKIPPED-BANK` (fail closed).
 
 ## Operator conventions — worked examples
 

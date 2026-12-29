@@ -83,9 +83,9 @@
 #       it ran first has open hits: no round was started. Close the hits and
 #       record the pass (the message names both commands), then re-run.
 #   9 - that preflight could not be run or recorded: no round was started.
-#   8 - review-round.sh refused another round: the three-round cap, or,
-#       with --full, an outside PR past its three full rounds (the
-#       maintainer-takeover line). Nothing was reviewed.
+#   8 - review-round.sh refused another round: the three-round cap, the real-use
+#       check (a `real-use:` line: write review-packet.md), or, with --full, an
+#       outside PR past its three full rounds (takeover line). Nothing was reviewed.
 #   7 - input-pin failure. Causes, all ABORT: (a) the
 #       --head this script was given names no commit in this repo, detected
 #       here before any git command consumes it, or (checked out) the step 0 head record names
@@ -108,7 +108,7 @@
 #       critics read (CRITIC_FIRST_PASS_CAP_BYTES), refused before a round starts. ABORT:
 #       nothing was reviewed, and a round already started is given back (review-round.sh
 #       abort, --pr for an outside PR), except: a round whose panel recorded a row stays
-#       counted, and so does the round of an rtk retry whose diff is over that cap (its
+#       counted (on a branch, a retry's pin abort gives it back when no critic answered), and so does the round of an rtk retry whose diff is over that cap (its
 #       refusal says so). Never degrades to claude-only - re-run /pr-check from step 1.
 #   Every other critic-panel.sh failure fails OPEN to claude-only (this
 #   script still exits 0; panel findings are empty and a loud note went to
@@ -512,13 +512,13 @@ else
         review_round="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" start --branch "$BRANCH" --head "$HEAD_SHA" --base-sha "$db_sha" ${rr_full[@]+"${rr_full[@]}"})"
         round_rc=$?
     fi
-    full_takeover="panel-first-pass ABORT - outside PR past its three full rounds: hand it to a maintainer takeover. Nothing was reviewed."
+    full_takeover="panel-first-pass ABORT - outside PR past its three full rounds: hand it to a maintainer takeover. Nothing was reviewed. A real-use: line above instead means write review-packet.md."
     if [ "$round_rc" -eq 8 ] && [ "$FULL" -eq 1 ]; then
         echo "$full_takeover" >&2
         exit 8
     fi
     if [ "$round_rc" -eq 8 ]; then
-        echo "panel-first-pass ABORT - the three-round /pr-check cap refused another round on $BRANCH (see the reason above). Nothing was reviewed." >&2
+        echo "panel-first-pass ABORT - review-round.sh refused the round on $BRANCH: the three-round cap or the real-use check (see the reason above). Nothing was reviewed." >&2
         exit 8
     fi
     if [ "$round_rc" -ne 0 ]; then
@@ -551,8 +551,12 @@ GUEOF
         gu_n=0
         while :; do
             gu_rc=0
-            # swallow-ok: a refusal or error keeps the round counted and says nothing; the redirect sits outside $(...) so the abort's parent stays this script, the caller its start recorded
-            { gu_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --unanswered --branch "$BRANCH" --head "$HEAD_SHA" ${gu_ev[@]+"${gu_ev[@]}"})"; } 2>/dev/null || gu_rc=$?
+            if [ -n "${gu_loud:-}" ]; then
+                gu_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --unanswered --branch "$BRANCH" --head "$HEAD_SHA" ${gu_ev[@]+"${gu_ev[@]}"})" || gu_rc=$?
+            else
+                # swallow-ok: a refusal or error keeps the round counted and says nothing; the redirect sits outside $(...) so the abort's parent stays this script, the caller its start recorded
+                { gu_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --unanswered --branch "$BRANCH" --head "$HEAD_SHA" ${gu_ev[@]+"${gu_ev[@]}"})"; } 2>/dev/null || gu_rc=$?
+            fi
             gu_n=$((gu_n + 1))
             [ "$gu_rc" -eq 9 ] && [ "$gu_n" -lt 2 ] || break
         done
@@ -561,6 +565,17 @@ GUEOF
             9) echo "panel-first-pass: the give-back at $HEAD_SHA is unfinished (review-round.sh abort rc=9) - run review-round.sh abort --unanswered --branch $BRANCH --head $HEAD_SHA before the next round" >&2 ;;
         esac
         return "$gu_rc"
+    }
+    give_back_retry_pin() {
+        [ -z "$PR" ] || give_back 7
+        if { grb_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --branch "$BRANCH" --head "$HEAD_SHA")"; } 2>/dev/null; then  # swallow-ok: a refusal falls through to the unanswered give-back below, which says what happened
+            echo "panel-first-pass: the aborted round was given back (round, reviewed head: $grb_out)" >&2
+        else
+            panel_avail_lines="$first_avail_lines"
+            gu_loud=1
+            give_back_unanswered || [ "$gu_rc" -eq 9 ] || echo "panel-first-pass: the aborted round was NOT given back (review-round.sh gives its reason above)" >&2
+        fi
+        exit 7
     }
     increment_context() {
         [ -z "$CONTEXT_FILE" ] || return 0
@@ -661,6 +676,7 @@ PINABORT
                 exit 7
             fi
             if [ -n "$retry_diff" ]; then
+                first_avail_lines="$panel_avail_lines"
                 retry_tmp=$(mktemp -t cr-panel-avail.XXXXXX)
                 panel_findings=$(printf '%s' "$retry_diff" | CR_USAGE_LOG=1 CR_REVIEW_ROUND="$review_round" bash "$HIMMEL_ROOT/scripts/cr/critic-panel.sh" --head "$HEAD_SHA" --branch "$BRANCH" ${PR:+--pin-ref "refs/himmel/outside/$PR"} --base "$db" --base-sha "$db_sha" --context-file "$CONTEXT_FILE" 2>"$retry_tmp")
                 panel_rc=$?
@@ -673,7 +689,7 @@ not its merge base with the PR ref), so the review inputs no longer match the
 branch/SHA/base the ledger would stamp. Nothing was reviewed. Re-run
 /pr-check from step 1.
 PINABORTRETRY
-                    give_back 7
+                    give_back_retry_pin
                 fi
             fi
         fi

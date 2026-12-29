@@ -26,9 +26,16 @@ atrm <job-id>
 ```
 
 `auto-arm-on-cap.sh` reschedules a resume on the next tool call once any window is at
-or above `AUTO_ARM_THRESHOLD` (default 90 %) and none exists, so an `atrm` made
+or above `AUTO_ARM_THRESHOLD` (default 90 % five-hour, 100 % week) and none exists, so an `atrm` made
 early can be undone before you finish. **Cancel last:** right before the
 login, or from a plain terminal.
+
+In a T3 Code thread the hook schedules nothing. T3 Code itself continues a thread
+whose turn failed on a usage limit, once the limit resets, when **Resume after
+usage limits** is on in T3's settings. It is off by default, each thread can
+cancel it, and archived, settled and interrupted threads are left alone. A thread
+of a replaced chief that stopped on the limit and was never settled would
+continue too, so settle it first.
 
 **3. After the switch, refresh the usage cache.** The cache is stamped with the
 account that wrote it; `usage-preflight.sh` forces a re-derive when the stamp

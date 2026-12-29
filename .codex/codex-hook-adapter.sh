@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Codex reads refusals and context as JSON on stdout. Checks may also refuse with exit 2.
 set -u
+[ -n "${LC_ALL:-}${LANG:-}" ] || export LANG=C
 
 emit_deny() {
   local r="$1" ev="${2:-PreToolUse}"
@@ -75,10 +76,8 @@ read_clock() {
   local t
   if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then
     t=${EPOCHREALTIME:-}
-    if [[ $t =~ ^([0-9]+)[.,]([0-9]{3})[0-9]*$ ]]; then
-      clock_ms="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
-      return 0
-    fi
+    t=${t//[!0123456789]/}
+    [ -z "$t" ] || { clock_ms=${t%???}; return 0; }
   fi
   if [ "$date_seconds" = 0 ]; then
     t="$(exec date +%s%3N 2>/dev/null)"
@@ -159,11 +158,6 @@ run_log() {
   log_run "$1" >/dev/null 2>&1 || :
 }
 
-output_denies() {
-  case "$out" in *permissionDecision*) ;; *) return 1 ;; esac
-  printf '%s' "$out" | grep -Eq '"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
-}
-
 name="${1:-}"
 [ -n "$name" ] || fail_precondition "codex-hook-adapter: missing script name — fail closed"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || fail_precondition "codex-hook-adapter: CLAUDE_PROJECT_DIR unset — fail closed"
@@ -214,6 +208,9 @@ esac
 advisory=""
 failed=""
 run_members=""
+deny_pattern='"permissionDecision"[[:space:]]*:[[:space:]]*"deny"'
+restore_nocasematch=0
+shopt -q nocasematch && restore_nocasematch=1
 start_log
 for script in "${scripts[@]}"; do
   captured="$( { printf '%s' "$input" | bash "$script" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
@@ -223,9 +220,32 @@ for script in "${scripts[@]}"; do
 
   is_deny=0
   [ "$code" = "2" ] && is_deny=1
-  if output_denies; then
+  shopt -u nocasematch
+  if [[ ${out//$'\n'/X} =~ $deny_pattern ]]; then
     is_deny=1
   fi
+  [ "$restore_nocasematch" = 0 ] || shopt -s nocasematch
+  case "$ev" in
+    PreToolUse|PermissionRequest)
+      case "$out" in
+        *'"decision"'*)
+          printf '%s\n' "$out" | grep -Eq '"decision"[[:space:]]*(:[[:space:]]*("block"|$)|$)|\\u00[67]'
+          if [ "$?" != 1 ] && { printf '%s\n' "$out" | grep -Eq '^[[:space:]]*\{.*"decision"[[:space:]]*:[[:space:]]*"block"' ||
+             printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,$p' | jq -en 'input | .decision == "block"' >/dev/null 2>&1; }; then
+            is_deny=1
+          fi ;;
+      esac
+      if [ "$is_deny" = 1 ]; then
+        case "$out" in
+          *[![:space:]]*) ;;
+          *)
+            case "${script##*/}" in
+              auto-arm-on-cap.sh|guard-worker-context-handoff.sh) is_deny=0 ;;
+              *) out="${script##*/} refused this call and gave no reason. Tell the chief." ;;
+            esac ;;
+        esac
+      fi ;;
+  esac
 
   member_outcome=allow; member_reason=""
   if [ "$is_deny" = "1" ]; then

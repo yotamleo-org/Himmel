@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a resolved CodeRabbit thread with no reply is refused by the thread gate and one with a reply passes, and the CR ledger recorder records no disposition for a thread whose cut reply window holds only chatter, keeps a follow-up through later chatter, and says when a Fixed at reply claims a fix no commit backs.
 # not-shown: a live pull request and live review-thread reads on GitHub, and the exit-code wiring of check-ci.sh and ready-check.sh, which their shell suites cover
-# mutate: scripts/cr/cr-thread-recorder.sh:271
+# mutate: scripts/cr/cr-thread-recorder.sh::if (incomplete && !followup && !disposed) { verdict = ""; reason = "thread resolved with no later commit; the reply read was incomplete, so silence is not proven"; }
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

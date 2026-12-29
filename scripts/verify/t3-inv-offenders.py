@@ -1,13 +1,16 @@
-"""t3-inv-offenders.py BASE ALLOW ALLOW_DIRS: read invdiff.py output on stdin, print the paths ALLOW does not cover.
-ALLOW_DIRS covers a path only when it is a directory in every inventory it appears in. A line this reader cannot
+"""t3-inv-offenders.py BASE ALLOW ALLOW_DIRS [ALLOW_PKGS]: read invdiff.py output on stdin, print the paths ALLOW
+does not cover and the packages that differ. ALLOW_DIRS covers a path only when it is a directory in every inventory it
+appears in. ALLOW_PKGS covers an added or changed package by name, never a removed one. A line this reader cannot
 parse exits 4, so a path is never dropped because of its spelling."""
 import ast, re, sys
 base, allow, allow_dirs = sys.argv[1:4]
+allow_pkgs = sys.argv[4] if len(sys.argv) > 4 else ""
 def die(msg):
     sys.stderr.write("inv-offenders: %s\n" % msg[:300])
     sys.exit(4)
 try:
     allow_re, dirs_re = re.compile(allow or "(?!)"), re.compile(allow_dirs or "(?!)")
+    pkgs_re = re.compile(allow_pkgs or "(?!)")
 except re.error as e:
     die("invalid allowlist regex: %s" % e)
 def meta(label, name):
@@ -40,6 +43,17 @@ def lists(line, head, names):
     if not all(isinstance(v, list) and all(isinstance(x, str) for x in v) for v in vals):
         die("unexpected list content: " + line)
     return vals
+PKG_ROWS = (("added", r"([^ ]+) [^ ]*"), ("removed", r"([^ ]+) [^ ]*"), ("changed", r"([^ ]+) [^ ]* => [^ ]*"))
+def packages(line):
+    if line.startswith("== packages: no package section"):
+        die(line[3:])
+    for (word, form), rows in zip(PKG_ROWS, lists(line, "packages", [w for w, _ in PKG_ROWS])):
+        for row in rows:
+            m = re.fullmatch(form, row)
+            if not m:
+                die("unparseable package row: " + line)
+            if word == "removed" or not pkgs_re.search(m.group(1)):
+                out.append("package %s: %s" % (word, row))
 SECS = (("== ADDED", "added"), ("== REMOVED", "removed"), ("== CONTENT-CHANGED", "content"), ("== META-CHANGED", "meta"))
 LISTS = {"== /etc:": ("/etc", ("added", "removed", "changed")), "== sys.meta:": ("sys.meta", ("added", "removed", "meta-changed")),
          "== tmp.meta:": ("tmp.meta", ("added", "removed", "meta-changed"))}
@@ -50,6 +64,9 @@ for line in sys.stdin.buffer.read().decode("utf-8", "replace").split("\n"):
     if line.startswith("== "):
         sec = next((s for h, s in SECS if line.startswith(h)), "")
         if sec:
+            continue
+        if line.startswith("== packages:"):
+            packages(line)
             continue
         head = next((k for k in LISTS if line.startswith(k)), None)
         if head is None:

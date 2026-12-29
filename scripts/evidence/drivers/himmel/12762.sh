@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: staging a new install profile refuses a stale profiles catalog until the regenerated page is staged.
 # not-shown: hosted CI timing, shard scheduling and the other generated pages.
-# mutate: scripts/hooks/check-tooling-catalog-drift.sh:69
+# mutate: scripts/hooks/check-tooling-catalog-drift.sh::"docs/profiles-catalog.md", "docs/setup/profiles/*.install-profile.json",
 set -Euo pipefail
 trap 'exit 2' ERR
 
@@ -32,7 +32,7 @@ cp "$repo/$page" "$page"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 git init -q
 git add -A
-git -c commit.gpgsign=false -c user.email=ev -c user.name=ev -c core.hooksPath=/dev/null commit -qm base
+git -c commit.gpgsign=false -c user.email=ev -c user.name=ev commit -qm base
 
 profile=docs/setup/profiles/example.install-profile.json
 printf '{"pluginSet":"example"}\n' > "$profile"

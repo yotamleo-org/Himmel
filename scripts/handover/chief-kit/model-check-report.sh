@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Worker-run evidence for a PR that changes a modelled source; never a GO or a substitute for review.
 # Prepared models and the pinned upstream /statechart compiler stay outside this repo.
-# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 Java absent (off).
+# Exit: 0 bounded checks hold; 1 counterexample or confirmed replay; 2 error, or incomplete checks or replay; 3 off: Java absent, or a model id where no test may start on this computer or its tests go elsewhere.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -59,6 +59,14 @@ touches_source() {
     grep -qxF -- "$source_path" <<< "$changed" || error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
 }
 if [ -n "$model_id" ]; then
+    open_way='the suites of the change run with pr-check-prepublish.sh check --tests github'
+    here="$(bash "$HERE/../../cr/pr-check-offbox.sh" tests-here)" || error "not run; cannot tell whether a test may start on this computer: repair the settings named above, or $open_way"
+    [ -z "$here" ] || { echo "model-check-report: not run; a model id runs the suites of the change, and no test may start on this computer (PREPUBLISH_TESTS_HERE is $here): $open_way" >&2; exit 3; }
+    place="$(bash "$HERE/../../cr/pr-check-offbox.sh" place)" || error 'cannot read where the tests of this computer run'
+    case "$place" in
+        ''|boat) ;;
+        *) echo "model-check-report: not run; a model id runs the suites of the change, and the tests of this computer go to a test machine (PREPUBLISH_OFFBOX is $place). Item 19 of the ready check asks for those suites before the merge." >&2; exit 3 ;;
+    esac
     for cmd in timeout jq gh; do command -v "$cmd" >/dev/null || error "missing $cmd"; done
     read_pr
     registry="$(git show "$head:$registry_path")" || error "cannot read $registry_path at PR head $head; chief must make the head object available first"
@@ -90,7 +98,7 @@ runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinn
 [ -x "$runner" ] || error 'STATECHART is not executable'
 case "$runner" in
     */marketplace/plugins/pstack/skills/statechart/scripts/statechart)
-        approved_tree=101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2 ;;
+        approved_tree=19ac945c4666db8b80a8b7e76a0646e5ff49108b30364c6e18b5d6a5f90ed383 ;;
     *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'

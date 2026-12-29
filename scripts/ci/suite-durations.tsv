@@ -109,6 +109,8 @@ scripts/security/test-security-audit-cadence.sh	8
 # row of its own: scripts/ci/ledger-drift.sh --no-row lists the suites with none, and
 # one refresh PR adds their rows in a batch under a trust-reviewed GO. A suite CI never
 # prints (skip-listed, off-Linux, outside the scan roots) stays on that list.
+# The row of the deleted scripts/eval/compaction-handoff/test-compaction-ab.sh stays:
+# the ledger-drift-2026-11-25 logs print it, and LD11 replays them against this file.
 marketplace/plugins/pstack/test-vendor.sh	2
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
@@ -132,7 +134,6 @@ marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh	2
 marketplace/plugins/himmel-ops/scripts/test-ticket-standard-check.sh	6
 marketplace/plugins/lean-skills/hooks/test-note-superpowers-prefix.sh	0
 marketplace/plugins/obsidian-triage/tests/test-archive-clips.sh	1
-marketplace/plugins/obsidian-triage/tests/test-archive-deload.sh	0
 marketplace/plugins/obsidian-triage/tests/test-clip-lookup.sh	1
 marketplace/plugins/obsidian-triage/tests/test-component-scan.sh	1
 marketplace/plugins/obsidian-triage/tests/test-daily-report.sh	1
@@ -175,7 +176,6 @@ marketplace/plugins/obsidian-triage/tests/test-scrape-backends.sh	0
 marketplace/plugins/obsidian-triage/tests/test-skillspector-scan.sh	4
 marketplace/plugins/obsidian-triage/tests/test-synthesize-densify.sh	0
 marketplace/plugins/obsidian-triage/tests/test-synthesize-edge.sh	1
-marketplace/plugins/obsidian-triage/tests/test-synthesize-invariants.sh	0
 marketplace/plugins/obsidian-triage/tests/test-synthesize-stubs.sh	6
 marketplace/plugins/obsidian-triage/tests/test-synthesize-telegram-digest.sh	0
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-dedup-url.sh	1
@@ -183,7 +183,6 @@ marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inbox.sh	0
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip-inline.sh	1
 marketplace/plugins/obsidian-triage/tests/test-telegram-clip.sh	3
 marketplace/plugins/obsidian-triage/tests/test-telegram-digest.sh	0
-marketplace/plugins/obsidian-triage/tests/test-triage-evidence-move.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh	0
 marketplace/plugins/obsidian-triage/tests/test-triage-mark-processed.sh	6
 marketplace/plugins/obsidian-triage/tests/test-url-canonical.sh	1
@@ -282,7 +281,6 @@ scripts/ci/test-vm-runner-probe-workflow.sh	0
 scripts/ci/test-workflow-red-issue.sh	2
 scripts/ci/test-workflow-red-workflow.sh	0
 scripts/cleanup/test-batch-runners.sh	1
-scripts/cleanup/test-reap-mcp-orphans.sh	1
 scripts/cleanup/test-steering-cull-cadence.sh	2
 scripts/cloud/test-check-env.sh	0
 scripts/cloud/test-package-skills.sh	0
@@ -298,7 +296,6 @@ scripts/codex/test-install-himmel-codex.sh	1
 scripts/codex/test-reap-mcp-fleet.sh	0
 scripts/codex/test-sanitize-plugin-hooks.sh	0
 scripts/codex/test-startup-health.sh	2
-scripts/config-ui/tests/test-configure-controls.sh	0
 scripts/config-ui/tests/test-workers.sh	1
 scripts/chief/test-base-status.sh	21
 scripts/chief/test-sweep-cr-threads.sh	0
@@ -307,8 +304,8 @@ scripts/cr/test-advisory-rows.sh	0
 scripts/cr/test-anchor-handoff.sh	1
 scripts/cr/test-artifact-critic.sh	0
 scripts/cr/test-claude-floor-review.sh	16
+scripts/cr/test-clean-main-merge.sh	10
 scripts/cr/test-clear-cr-marker.sh	534
-scripts/cr/test-coderabbit-yaml-carveouts.sh	0
 scripts/cr/test-cr-guarded-closure.sh	10
 scripts/cr/test-cr-pending-audit.sh	2
 scripts/cr/test-cr-round-metrics.sh	23
@@ -347,6 +344,9 @@ scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	105
+scripts/cr/test-pr-check-prepublish-b.sh	265
+scripts/cr/test-pr-check-prepublish-c.sh	195
+scripts/cr/test-pr-check-prepublish-d.sh	250
 scripts/cr/test-pr-check-rounds-b.sh	853
 scripts/cr/test-pr-check-rounds-c.sh	525
 scripts/cr/test-pr-check-rounds.sh	403
@@ -381,7 +381,6 @@ scripts/docs/test-troubleshooting-page.sh	1
 scripts/eval/bug-origin/test-bug-origin-report.sh	10
 scripts/eval/compaction-handoff/test-compaction-ab.sh	20
 scripts/eval/cr-ledger/test-cr-ledger.sh	3
-scripts/eval/fold-vs-keep/test-fold-vs-keep.sh	8
 scripts/eval/friction/test-friction.sh	3
 scripts/eval/graphify-ab/test-graphify-ab.sh	12
 scripts/eval/guard-corpus/test-guard-corpus.sh	76
@@ -472,7 +471,7 @@ scripts/handover/chief-kit/test-action-zero.sh	7
 scripts/handover/chief-kit/test-append-results.sh	51
 scripts/handover/chief-kit/test-auto-go-b.sh	261
 scripts/handover/chief-kit/test-auto-go-c.sh	188
-scripts/handover/chief-kit/test-auto-go-d.sh	299
+scripts/handover/chief-kit/test-auto-go-d.sh	178
 scripts/handover/chief-kit/test-auto-go.sh	406
 scripts/handover/chief-kit/test-board-section.sh	3
 scripts/handover/chief-kit/test-board.sh	94
@@ -490,7 +489,8 @@ scripts/handover/chief-kit/test-chief-wait-b.sh	392
 scripts/handover/chief-kit/test-chief-wait-c.sh	232
 scripts/handover/chief-kit/test-chief-wait-d.sh	210
 scripts/handover/chief-kit/test-chief-wait-e.sh	226
-scripts/handover/chief-kit/test-chief-wait-pool.sh	450
+scripts/handover/chief-kit/test-chief-wait-pool.sh	361
+scripts/handover/chief-kit/test-chief-wait-pool-b.sh	384
 scripts/handover/chief-kit/test-chief-wait-r0.sh	362
 scripts/handover/chief-kit/test-chief-wait.sh	296
 scripts/handover/chief-kit/test-cut-tag.sh	3
@@ -505,11 +505,12 @@ scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	237
+scripts/handover/chief-kit/test-headed-arm-worker.sh	188
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
+scripts/handover/chief-kit/test-headed-arm-worker-f.sh	148
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
 scripts/handover/chief-kit/test-inbox-audit.sh	0
@@ -533,6 +534,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh	1
 scripts/handover/chief-kit/test-pr-stall.sh	7
 scripts/handover/chief-kit/test-priority-prune.sh	2
 scripts/handover/chief-kit/test-queue-prune.sh	3
+scripts/handover/chief-kit/test-read-version.sh	60
 scripts/handover/chief-kit/test-ready-check-b.sh	512
 scripts/handover/chief-kit/test-ready-check-c.sh	585
 scripts/handover/chief-kit/test-ready-check-d.sh	428
@@ -557,12 +559,15 @@ scripts/handover/chief-kit/test-status-drift.sh	85
 scripts/handover/chief-kit/test-model-check-report.sh	9
 scripts/handover/chief-kit/test-succession-tracker.sh	8
 scripts/handover/chief-kit/test-tick-b.sh	305
+scripts/handover/chief-kit/test-tick-credit.sh	10
 scripts/handover/chief-kit/test-tick-deadwin.sh	10
 scripts/handover/chief-kit/test-tick-fields.sh	285
+scripts/handover/chief-kit/test-tick-fields-b.sh	294
 scripts/handover/chief-kit/test-tick-holds.sh	10
 scripts/handover/chief-kit/test-tick-nolive.sh	34
 scripts/handover/chief-kit/test-tick-pool-stale.sh	136
 scripts/handover/chief-kit/test-tick-rmqueue.sh	328
+scripts/handover/chief-kit/test-tick-rmrun-seen.sh	64
 scripts/handover/chief-kit/test-tick-vmspend.sh	10
 scripts/handover/chief-kit/test-tick.sh	236
 scripts/handover/chief-kit/test-tracker.sh	19
@@ -765,7 +770,10 @@ scripts/hooks/test-block-write-into-main-checkout-adopted.sh	18
 scripts/hooks/test-block-write-into-main-checkout-ast.sh	7
 scripts/hooks/test-block-write-into-main-checkout-cd.sh	158
 scripts/hooks/test-block-write-into-main-checkout-evaldata.sh	192
-scripts/hooks/test-block-write-into-main-checkout-forms.sh	279
+scripts/hooks/test-block-write-into-main-checkout-forms1.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms2.sh	170
+scripts/hooks/test-block-write-into-main-checkout-forms3.sh	145
+scripts/hooks/test-block-write-into-main-checkout-forms4.sh	160
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	88
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	196
 scripts/hooks/test-block-write-into-main-checkout-matrix2.sh	162
@@ -1066,7 +1074,6 @@ scripts/luna/test-backfill-sessions.sh	33
 scripts/luna/test-cadence-alert.sh	1
 scripts/luna/test-crystallize-note.sh	4
 scripts/luna/test-fetch-health.sh	2
-scripts/luna/test-file-clipper-tickets.sh	1
 scripts/luna/test-graphmap-cadence.sh	79
 scripts/luna/test-qmd-cadence.sh	11
 scripts/luna/test-qmd-embed-model.sh	4
@@ -1113,7 +1120,6 @@ scripts/observability/test-suite-flake-summary.sh	1
 scripts/observability/test-tool-call-census.sh	11
 scripts/openrouter/test-free-watch.sh	1
 scripts/afk/test-build-plan.sh	1
-scripts/afk/test-dispatch-stop-poll.sh	1
 scripts/afk/test-morning-report.sh	5
 scripts/afk/test-per-project.sh	1
 scripts/afk/test-self-heal.sh	16
@@ -1174,7 +1180,6 @@ scripts/test-adopt-sequences-b.sh	372
 scripts/test-adopt-sequences-c.sh	116
 scripts/test-adopt-sequences.sh	434
 scripts/test-adopt-user-claude-md.sh	1
-scripts/test-adopt-wizard.sh	298
 scripts/test-adopt.sh	382
 scripts/test-check-ci-cache.sh	66
 scripts/test-check-ci-rest.sh	7
@@ -1278,7 +1283,6 @@ scripts/vm/test-provenance-roundtrip-dry.sh	53
 scripts/vm/test-upgrade-path-stage.sh	5
 scripts/vm/test-vm-clone-lib.sh	1
 scripts/vm/test-vm-lock.sh	23
-scripts/web/research/test-research-path.sh	0
 scripts/web/test-fetch-url.sh	2
 scripts/where-are-we/test-statusline-rollup.sh	0
 scripts/where-are-we/test-statusline-segment.sh	8
@@ -1354,7 +1358,6 @@ scripts/test-check-ci.sh	330
 scripts/test-worktree-orphans.sh	61
 scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1
-scripts/handover/test-windows-arms-dropped.sh	0
 scripts/handover/chief-kit/test-intake-backfill.sh	1
 scripts/handover/chief-kit/test-enable-remote-control.sh	1
 scripts/eval/test-chief-wake-classes.sh	1
@@ -1407,7 +1410,7 @@ scripts/handover/chief-kit/test-critic-policy.sh	11
 scripts/handover/chief-kit/test-drift-summary-wait.sh	0
 scripts/handover/chief-kit/test-pr-watch.sh	31
 scripts/handover/chief-kit/test-quota-no-hang.sh	84
-scripts/handover/chief-kit/test-silent-go-merge.sh	29
+scripts/handover/chief-kit/test-silent-go-merge.sh	213
 scripts/handover/chief-kit/test-tick-fields-late-holds.sh	105
 scripts/handover/chief-kit/test-tick-fields-late-pool.sh	178
 scripts/handover/chief-kit/test-tick-fields-late.sh	241
@@ -1452,7 +1455,6 @@ scripts/himmelctl/test/test-graph-choices.sh	18
 scripts/hooks/test-block-subagent-release-operator.sh	1
 scripts/hooks/test-read-clamp-failure.sh	1
 scripts/hooks/test-record-read-clamp.sh	6
-scripts/lanes/bench/scorecard/test-spend-evaluation.sh	8
 scripts/station-ops/test-bypass-launchd.sh	241
 marketplace/plugins/obsidian-triage/tests/test-apply-clip-actions.sh	7
 marketplace/plugins/obsidian-triage/tests/test-clip-funnel.sh	5
@@ -1555,7 +1557,6 @@ scripts/handover/chief-kit/test-tick-state-db.sh	346
 scripts/hooks/test-harness-tool-translation.sh	214
 scripts/lib/test-interaction-call.sh	355
 scripts/models/test-prompt-targets.sh	4
-marketplace/plugins/himmel-pa/tests/test-managed-runs.sh	20
 marketplace/plugins/obsidian-triage/tests/test-visual-digest.sh	31
 scripts/ci/test-apply-test-cuts.sh	11
 scripts/ci/test-budgets.sh	12
@@ -1578,6 +1579,7 @@ scripts/eval/lane-quality/test-disjoint-graders.sh	15
 scripts/eval/lane-quality/test-stage.sh	15
 scripts/eval/review-panel/test-disjoint-subject.sh	19
 scripts/evidence/test-compose.sh	159
+scripts/evidence/test-proofs-join.sh	1
 scripts/evidence/test-prove.sh	20
 scripts/evidence/test-record.sh	25
 scripts/evidence/test-render.sh	11
@@ -1587,6 +1589,8 @@ scripts/evidence/test-secret-scan.sh	11
 scripts/evidence/test-verify.sh	56
 scripts/guardrails/test-adopter-corpus-zero-refusals.sh	14
 scripts/handover/chief-kit/test-auto-go-e.sh	211
+scripts/handover/chief-kit/test-auto-go-f.sh	139
+scripts/handover/chief-kit/test-auto-go-g.sh	225
 scripts/handover/chief-kit/test-chief-duty-sweep.sh	69
 scripts/handover/chief-kit/test-chief-load-row.sh	10
 scripts/handover/chief-kit/test-chief-wait-ask-drift.sh	22

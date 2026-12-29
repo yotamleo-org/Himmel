@@ -20,6 +20,7 @@ BASE_SHA=b3135fe81b
 . "$SRC/scripts/lib/himmel-tmp.sh"
 SCR="$(himmel_tmp_mkdir tk8523)" || { echo "FAIL - himmel_tmp_mkdir"; exit 1; }
 export TMPDIR="$SCR" LC_ALL=C
+REAL_PGREP="$(command -v pgrep)"
 # shellcheck source=tick-test-fixture.sh
 . "$SUITE_HERE/tick-test-fixture.sh"
 trap 'pkill -P $$ 2>/dev/null; rm -rf "$SCR"' EXIT
@@ -124,10 +125,10 @@ run_tick() {
 qhas() { [ -n "$(q "$1")" ]; }
 wait_for() { local n="$1" i=0; shift; while [ "$i" -lt $((n * 20)) ]; do "$@" && return 0; sleep 0.05; i=$((i + 1)); done; return 1; }
 settled() {
-    ! pgrep -f "$DB/drain.lock" >/dev/null 2>&1 && ! pgrep -f "_ $DB " >/dev/null 2>&1 && ! pgrep -f "himmel-state.mjs ingest" >/dev/null 2>&1
+    ! "$REAL_PGREP" -f "$DB/drain.lock" >/dev/null 2>&1 && ! "$REAL_PGREP" -f "_ $DB " >/dev/null 2>&1 && ! "$REAL_PGREP" -f "himmel-state.mjs ingest" >/dev/null 2>&1
 }
 
-wrapper_gone() { ! pgrep -f "_ $DB " >/dev/null 2>&1; }
+wrapper_gone() { ! "$REAL_PGREP" -f "_ $DB " >/dev/null 2>&1; }
 drained() { sleep 0.7; wait_for 60 settled; }
 walltime() { local a b; read -r a b < "$1.times"; awk -v a="$a" -v b="$b" 'BEGIN { printf "%.3f", b - a }'; }
 within_by() { awk -v x="$1" -v y="$2" -v m="$3" 'BEGIN { print (x <= y + m) ? 1 : 0 }'; }
@@ -330,9 +331,153 @@ BLK4
     sed -n '/^    parked_tail="\$parked_tail\$holdrel_tail"$/p' "$SUT" > "$SCR/tk8-hr-parked"
     same 'TK8 exact hold-release additions' "$(cat "$SCR"/tk8-hr-{help,scan,verbose,parked} | sha256sum | cut -d' ' -f1)" \
         265b6dd7c826c9c21bdd170384a2338a15de3ca471856d10557293bc35c8bbee
+    same 'TK8 exact api-credit additions' "$(tk8_apicredit_sum "$SUT" "$SCR/tk8-ac")" \
+        a4880accf73136677bc1ca7d60061711d4907ad152059d34181fed3aaf66aeb6
     tk8_pool_blocks
 }
+tk8_apicredit_sum() {
+    sed -n '/^api-credit <account>: /,/^$/p' "$1" > "$2-help"
+    sed -n "/^api_credit_lines=''\$/,/^\$/p" "$1" > "$2-scan"
+    sed -n '/^    printf .OpenRouter: /{n;p;}' "$1" > "$2-verbose"
+    sed -n '/\$alertfail_tail\$armref_tail\$slotage_tail/{n;p;}' "$1" > "$2-compact"
+    cat "$2"-{help,scan,verbose,compact} | sha256sum | cut -d' ' -f1
+}
+tk8_background_blocks() {
+    cat > "$SCR/tk8-bg13.new" <<'POOL'
+tick_bg_run() {
+    local base="$1" out last rc=0 lost=""
+    shift
+    out="$(mktemp "$base.out.XXXXXX")" || out=""
+    "$@" >>"${out:-$base.log}" 2>&1 || rc=$?
+    if [ -z "$out" ]; then
+        last="no file of its own for the output, see the log"
+    else
+        last="$(tail -n 1 "$out" | tr -d '\000-\037' | cut -c1-200)"
+        if cat "$out" >>"$base.log"; then
+            rm -f "$out"
+        else
+            lost=1 last="log copy failed, output kept in $out"
+        fi
+    fi
+    [ "$rc" -ne 0 ] || [ -n "$lost" ] || return 0
+    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s.%N).$(printf %07d "$$")"
+}
+tick_bg_sh="$(declare -f tick_bg_run); tick_bg_run \"\$@\""
+tick_bg_warn() {
+    local f c line i shown=0 older=0
+    local -a recs=()
+    for f in "$2".failed.*; do [ ! -e "$f" ] || recs+=("$f"); done
+    for ((i = ${#recs[@]} - 1; i >= 0; i--)); do
+        f="${recs[i]}"
+        c="$2.claimed.$$.${f##*.failed.}"
+        mv "$f" "$c" 2>/dev/null || continue
+        if [ "$shown" -lt 3 ]; then
+            line="$(<"$c")"  # read-sink-ok: a record this tick just claimed in its own state folder
+            printf 'WARN %s failed: exit %s: %s (log: %s)\n' "$1" "${line%% *}" "${line#* }" "$2.log"
+            shown=$((shown + 1))
+        else
+            older=$((older + 1))
+        fi
+        if [ "$((shown + older))" -eq 1 ]; then mv -f "$c" "$2.reported"; else rm -f "$c"; fi
+    done
+    [ "$older" -eq 0 ] || printf 'WARN %s failed: %s older failures not shown (log: %s)\n' "$1" "$older" "$2.log"
+}
+
+tick_now_s() {
+POOL
+    cat > "$SCR/tk8-bg13.old" <<'POOL'
+tick_now_s() {
+POOL
+    cat > "$SCR/tk8-bg14.new" <<'POOL'
+$TICK_STATE_DIR/tick-rm-run.log, which fills when a run ends: until then the output is in a tick-rm-run.out.* file of the run's
+own, which stays there if the run is killed with its wrapper or the copy into the log fails. A run that exits non-zero, or whose
+copy fails, leaves its own tick-rm-run.failed.<epoch>.<pid> (exit
+code and last output line) beside it; the next tick without --emit-fp and without TICK_BOARD_RENDER=1 (the waiter and the board drop
+such lines) prints `WARN release rm-run failed: ...` for each of the newest 3, counts the older ones in one more line and
+puts all of them away as tick-rm-run.reported, which keeps one. A tick renames a record to tick-rm-run.claimed.<its pid>...
+before it reads it; if it dies before the print, that file stays and no later tick reads it. Env seams: TICK_RMQ_PROBE
+POOL
+    cat > "$SCR/tk8-bg14.old" <<'POOL'
+$TICK_STATE_DIR/tick-rm-run.log. Env seams: TICK_RMQ_PROBE
+POOL
+    cat > "$SCR/tk8-bg15.new" <<'POOL'
+chief-wait's action key; no alert, no wake. repair-run.log fills when a run ends (a repair-run.out.* file until then). A repair
+run that exits non-zero, or whose output cannot be copied into that log, leaves repair-run.failed.<epoch>.<pid> beside it. A tick reads those of every release folder
+under the state root, also when the doc says `release: none`, and prints them as `WARN release repair <R> failed: ...`,
+<R> the folder, the way rm-run's are.
+POOL
+    cat > "$SCR/tk8-bg15.old" <<'POOL'
+chief-wait's action key; no alert, no wake.
+POOL
+    cat > "$SCR/tk8-bg16.new" <<'POOL'
+"${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >/dev/null
+POOL
+    cat > "$SCR/tk8-bg16.old" <<'POOL'
+"${rm_launcher[@]}" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log"
+POOL
+    cat > "$SCR/tk8-bg17.new" <<'POOL'
+"${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" node "$rm_cli" release rm-run "$rm_rel" </dev/null >/dev/null
+POOL
+    cat > "$SCR/tk8-bg17.old" <<'POOL'
+"${rm_launcher[@]}" node "$rm_cli" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log"
+POOL
+    cat > "$SCR/tk8-bg18.new" <<'POOL'
+"${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null
+POOL
+    cat > "$SCR/tk8-bg18.old" <<'POOL'
+"${rp_launcher[@]}" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log"
+POOL
+    cat > "$SCR/tk8-bg19.new" <<'POOL'
+"${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null
+POOL
+    cat > "$SCR/tk8-bg19.old" <<'POOL'
+"${rp_launcher[@]}" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log"
+POOL
+    cat > "$SCR/tk8-bg20.new" <<'POOL'
+if [ "$emit_fp" -eq 0 ] && [ "${TICK_BOARD_RENDER:-0}" != 1 ]; then
+    tick_bg_warn 'release rm-run' "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-rm-run"
+    [ -n "${rm_root+x}" ] || tick_release_root
+    if [ -n "$rm_root" ]; then
+        for rm_old in "$rm_root"/*/; do
+            rm_old="${rm_old%/}"
+            tick_bg_warn "release repair ${rm_old##*/}" "$rm_old/repair-run"
+        done
+    fi
+fi
+[ -z "$held_hi_lines" ]
+POOL
+    cat > "$SCR/tk8-bg20.old" <<'POOL'
+[ -z "$held_hi_lines" ]
+POOL
+    cat > "$SCR/tk8-bg21.new" <<'POOL'
+            tick_release_root
+POOL
+    cat > "$SCR/tk8-bg21.old" <<'POOL'
+            rm_root="${HIMMEL_RELEASE_STATE_DIR:-}"
+            if [ -z "$rm_root" ] && [ -n "$rm_anchor" ] && [ -n "${USER_SLUG:-}" ]; then
+                rm_repo="${rm_anchor%/.git}"
+                rm_handover="$(cd "$rm_repo" && handover_root 2>/dev/null)" || rm_handover=""  # swallow-ok: unreadable primary root leaves declaration discovery unavailable
+                [ -z "$rm_handover" ] || rm_root="$rm_handover/$USER_SLUG/${rm_repo##*/}/release"
+            fi
+POOL
+    cat > "$SCR/tk8-bg22.new" <<'POOL'
+tick_release_root() {
+    rm_root="${HIMMEL_RELEASE_STATE_DIR:-}"
+    if [ -z "$rm_root" ] && [ -n "$rm_anchor" ] && [ -n "${USER_SLUG:-}" ]; then
+        rm_repo="${rm_anchor%/.git}"
+        rm_handover="$(cd "$rm_repo" && handover_root 2>/dev/null)" || rm_handover=""  # swallow-ok: unreadable primary root leaves declaration discovery unavailable
+        [ -z "$rm_handover" ] || rm_root="$rm_handover/$USER_SLUG/${rm_repo##*/}/release"
+    fi
+}
+
+usage() {
+POOL
+    cat > "$SCR/tk8-bg22.old" <<'POOL'
+usage() {
+POOL
+}
 tk8_pool_blocks() {
+    tk8_background_blocks
     printf '%s\n' 'reason paused, timeout, snapshot-stale, no-snapshot,' > "$SCR/tk8-pool1.new"
     printf '%s\n' 'reason paused, snapshot-stale, no-snapshot,' > "$SCR/tk8-pool1.old"
     cat > "$SCR/tk8-pool2.new" <<'POOL'
@@ -404,16 +549,46 @@ POOL
     cat > "$SCR/tk8-pool12.old" <<'POOL'
         pd_pid="$(tick_detach setsid -w flock -n -E 75 "$pd_base.lock" bash -c "$pd_script" _ "$HERE/next-dispatchable.sh" "$pd_base.rows" "$pd_fp" "$close_cand_py" "$pr_repo" "$HERE/../../lib" "${pd_args[@]}")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the snapshot; gnu-ok: chief kit is Linux-only
 POOL
+    cat > "$SCR/tk8-pool13.new" <<'POOL'
+    launch="$(handover_launcher "${doc%/*}" "$label")" || return 1
+POOL
+    cat > "$SCR/tk8-pool13.old" <<'POOL'
+    launch="${doc%/*}/launch-$label.sh"
+POOL
+    cat > "$SCR/tk8-pool14.new" <<'POOL'
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
+POOL
+    cat > "$SCR/tk8-pool14.old" <<'POOL'
+`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+POOL
+    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool15.new"
+    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool15.old"
+    cat > "$SCR/tk8-pool16.new" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
+POOL
+    cat > "$SCR/tk8-pool16.old" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+POOL
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool17.new"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool17.old"
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in map(str, range(1, 13)):
+for n in map(str, range(1, 14)):
+    new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
+for n in map(str, range(13, 23)):
+    new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
+for n in map(str, range(14, 18)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool"
+' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
@@ -434,7 +609,7 @@ tk8_diff() {
             if (h == "") return
             body = h; sub(/^[^\n]*\n/, "", body)
             bad = (h ~ /\n-/); rem = "\n" body "\n"; hit = 0
-            for (k = 5; k <= 14; k++) if (rem == blk[k]) { h = ""; return }
+            for (k = 5; k <= 18; k++) if (rem == blk[k]) { h = ""; return }
             for (k = 1; k <= 4; k++) if ((i = index(rem, blk[k])) > 0) { rem = substr(rem, 1, i - 1) substr(rem, i + length(blk[k]) - 1); hit = k }
             n = split(rem, a, "\n"); left = 0
             for (i = 2; i < n; i++) { left++; if (a[i] in seen) bad = 1 }
@@ -451,6 +626,7 @@ tk8_diff() {
             load(dir "/tk8-dev-scan", 5); load(dir "/tk8-dev-verbose", 6); load(dir "/tk8-dev-compact", 7)
             load(dir "/tk8-armref-help", 8); load(dir "/tk8-armref-scan", 9); load(dir "/tk8-armref-verbose", 10)
             load(dir "/tk8-hr-help", 11); load(dir "/tk8-hr-scan", 12); load(dir "/tk8-hr-verbose", 13); load(dir "/tk8-hr-parked", 14)
+            load(dir "/tk8-ac-help", 15); load(dir "/tk8-ac-scan", 16); load(dir "/tk8-ac-verbose", 17); load(dir "/tk8-ac-compact", 18)
         }
         /^@@/ { flush(); h = $0; next }
         h != "" { h = h ORS $0 }
@@ -492,12 +668,16 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         same 'TK8 another edit on the open-PR read line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pr.sh" | grep -c '^@@')" 3
         sed 's/^armref_lines=""$/armref_lines="x"/' "$SUT" > "$SCR/tk8-mut-ar.sh"
         same 'TK8 an edit inside the armed-refused block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-ar.sh" | grep -c '^@@')" 3
+        sed 's/^    api_credit_lines="\$(timeout -k 1 /    api_credit_lines="$(timeout -k 2 /' "$SUT" > "$SCR/tk8-mut-ac.sh"
+        same 'TK8 an edit inside the api-credit block is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-ac.sh" | grep -c '^@@')" 3
         sed 's/\$alertfail_tail\$armref_tail\$slotage_tail/$alertfail_tail$slotage_tail/' "$SUT" > "$SCR/tk8-mut-tok.sh"
         ok 'TK8 a compact line without the armed-refused field moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-tok.sh")"
         awk 'index($0, "[ -z \"$armref_lines\" ] ||") == 5 { moved = $0; next } { print } index($0, "$alertfail_tail$armref_tail$slotage_tail") { print moved }' "$SUT" > "$SCR/tk8-mut-mv.sh"
         ok 'TK8 a moved armed-refused verbose line moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-mv.sh")"
         sed 's/elif \[ "\$rc" -eq 124 \]/elif [ "$rc" -eq 125 ]/' "$SUT" > "$SCR/tk8-mut-pool.sh"
         same 'TK8 an edit inside the capped-pool-pass line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pool.sh" | grep -c '^@@')" 3
+        sed 's/"\$shown" -lt 3/"$shown" -lt 4/' "$SUT" > "$SCR/tk8-mut-bgwarn.sh"
+        same 'TK8 an edit inside the background-failure report is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-bgwarn.sh" | grep -c '^@@')" 3
         sed 's/with no version and not in Backlog, and the High/with no version and in Backlog, and the High/' "$SUT" > "$SCR/tk8-mut-unplaced.sh"
         same 'TK8 another edit on the unplaced help line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-unplaced.sh" | grep -c '^@@')" 3
         sed 's/ok) if ghq_low "\$q_bucket"; then/ok) if ghq_low core; then/' "$SUT" > "$SCR/tk8-mut-floor.sh"
@@ -556,8 +736,8 @@ if want_row TK5; then
     if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
         grep_out="$(git -C "$SRC" grep -l 'himmel-state' -- scripts marketplace)"; grep_rc=$?
         ok 'TK5 git grep himmel-state finds the state files' "$([ "$grep_rc" -eq 0 ] && [ -n "$grep_out" ] && echo 1 || echo 0)"
-        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' | tr '\n' ' ')"
-        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer and the blackbox sandbox builder with its suite aside)' "$names" ''
+        names="$(printf '%s\n' "$grep_out" | grep -v -e '^scripts/state/' -e '^scripts/lint/' -e '^scripts/handover/chief-kit/tick.sh$' -e '^scripts/handover/chief-kit/test-tick-state-db.sh$' -e '^scripts/upstreams/test-upstream-watch.sh$' -e '^scripts/evidence/drivers/' -e '^scripts/lib/go-step-record\.sh$' -e '^scripts/lib/test-go-step-record\.sh$' -e '^scripts/cr/pr-check-context\.sh$' -e '^scripts/verify/README\.md$' -e '^scripts/verify/live-target\.mjs$' -e '^scripts/verify/test-live-target\.sh$' -e '^scripts/config-ui/soaks\.ts$' -e '^scripts/config-ui/server\.ts$' -e '^scripts/config-ui/public/soaks\.js$' -e '^scripts/config-ui/tests/soaks\.test\.ts$' -e '^scripts/himmel-doctor\.sh$' -e '^scripts/station-ops/units/himmel-state-ledger\.timer$' -e '^scripts/test-himmel-doctor\.sh$' -e '^scripts/qa/build-sanitized-snapshot\.mjs$' -e '^scripts/qa/qa-world\.mjs$' -e '^scripts/qa/snapshot\.test\.mjs$' -e '^scripts/handover/test-merge-on-green\.sh$' | tr '\n' ' ')"
+        same 'TK5 git grep himmel-state lists only state, lint, tick.sh and this suite (the unrelated upstream-watch test, the evidence drivers, the GO step recorder with its suite, the CR guarded-path list, the live-target router with its suite and README, the read-only soaks feed, its page, route and test, himmel-doctor.sh, its suite, the state-ledger timer, the blackbox sandbox builder with its suite and the merge suite that builds an imported list aside)' "$names" ''
     else
         skip 'TK5 the git grep half needs a git checkout'
     fi
@@ -919,6 +1099,7 @@ if want_row TK12; then
     same 'TK12 an ingest paused at after-claim holds overflow.claimed' "$(spool_n '^overflow\.claimed$')" 1
     HIMMEL_STATE_TEST_PAUSE=after-final-check obs_run >/dev/null 2>&1
     same 'TK12 a producer whose lock wait expired created a new plain overflow' "$(spool_n '^overflow$')" 1
+    ok 'TK12 a wrapper paused before its exit is seen as alive' "$(wait_for 60 test -e "$DB/test-release/after-final-check.paused" && ! wrapper_gone && echo 1 || echo 0)"
     tk12_drain_done() { : >"$DB/test-release/after-final-check"; wrapper_gone; }
     ok 'TK12 the competing wrapper exited while the reference ingest stayed paused' "$(wait_for 60 test -e "$DB/test-release/after-final-check.paused" && wait_for 60 tk12_drain_done && echo 1 || echo 0)"
     rm -f "$DB/test-release/after-final-check" "$DB/test-release/after-final-check.paused"

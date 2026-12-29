@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-check-offbox.sh — offline self-test for pr-check-offbox.sh: the real client, pool, guest and runner over small fixture suites, with a fake boat CLI.
-# Usage: test-pr-check-offbox.sh [case...]
+# Usage: test-pr-check-offbox.sh [case... | guest-cases]; guest-cases runs as test-pr-check-offbox-b.sh, the others are the default
 # Promise: a sandbox result counts only for the exact git tree and the exact run, and every doubt leaves a suite without a verdict.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
@@ -67,7 +67,9 @@ cat helper.log >helper.txt'
 [ "$(cat helper.txt)" = changed ] || exit 1
 : >seen.log'
     for n in 1 2 3 4 5 6; do suite "pause$n" 'sleep 3'; done
-    suite forged 'echo "OFFBOX-LOG 0 0 shell batch"
+    suite forged 'echo "first line of the long failure"
+seq 110
+echo "OFFBOX-LOG 0 0 shell batch"
 echo "[PASS] scripts/t/test-forged.sh (1s)"
 echo "OFFBOX-END 0 0"
 exit 3'
@@ -85,9 +87,17 @@ printf "%s\n" "echo \"OFFBOX-NODE ended /there/\$2\"" "echo \"OK documented comm
 for name in anchor bin node; do [ ! -e "../$name" ] || reached "the first $name"; done
 [ -z "$(find "$programs/anchor" "$programs/bin" "$programs/node" -type f -links +1)" ] || reached "a second name"
 exit "$changed"'
+    suite modes 'programs=$(command -v bun) && programs=${programs%/bin/bun}
+odd=$(find "$programs/anchor" "$programs/bin" "$programs/node" ! -type l ! -perm 755 ! -perm 555 ! -perm 644 ! -perm 444) && echo "$odd" && [ -z "$odd" ]'
+    suite timed 'spool="${HOME%/users/*}/spool"
+mkdir -p "$spool/crontabs" "$spool/atjobs" && echo "echo late >\"$PWD/late.txt\"" | tee "$spool/crontabs/job" >"$spool/atjobs/job"'
+    js_file timed-bun.test.ts "import { spawnSync } from 'node:child_process';" "import { expect, test } from 'bun:test';" \
+        "test('one', () => { expect(spawnSync('bash', ['$T/test-timed.sh'], { stdio: 'inherit' }).status).toBe(0); });"
     js_file good.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => {});"
     js_file programs.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
         "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-programs.sh', 'scripts/testing/test-documented-commands.sh'], { stdio: 'inherit' }).status, 0); });"
+    js_file modes.test.mjs "import assert from 'node:assert';" "import { spawnSync } from 'node:child_process';" "import { test } from 'node:test';" \
+        "test('one', () => { assert.equal(spawnSync('bash', ['$T/test-modes.sh'], { stdio: 'inherit' }).status, 0); });"
     js_file bad.test.mjs "import { test } from 'node:test';" "test('one', () => { throw new Error('red'); });"
     js_file skips.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', { skip: true }, () => {});"
     js_file early.test.mjs "import { test } from 'node:test';" "test('one', () => {});" "test('two', () => { process.exit(0); });" "test('three', () => {});"
@@ -122,6 +132,7 @@ build_tools() {
         stand_in bun "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$WORK/tools/bun" bun-linux-x64/) &&
         stand_in shellcheck "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$WORK/tools/shellcheck" shellcheck_py-1.data/) &&
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
+        mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq"
 }
 repin() {
@@ -166,12 +177,20 @@ while :; do
     case "$1" in -n | -H) shift ;; -u) user=$2; shift 2 ;; *) break ;; esac
 done
 if [ -z "$user" ]; then
+    case "$*" in *" GIT_INDEX_FILE="*"/measure/after "*) find "$machine/spool" -type f >"$machine/at-measure" 2>/dev/null || echo "the look failed" >>"$machine/at-measure" ;; esac
     case "$*" in *"$machine/kept-"*) ;; *) exec "$@" ;; esac
     [ "$1" != rm ] || [ ! -e "$machine/programs-stay" ] || exit 1
     for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u+w "$folder"; done
     "$@"
     code=$?
-    for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R a-w "$folder"; done
+    for folder in "$machine"/kept-*; do [ ! -d "$folder" ] || chmod -R u-w "$folder"; done
+    case "$*" in "install "*"/ended.mjs") ;; *) exit "$code" ;; esac
+    for folder in "$machine"/kept-* "$machine"/users/*/himmel-offbox/run/himmel; do
+        (cd "$folder" && find . -name .git -prune -o -type f -exec sha256sum {} + | sort)
+    done >"$machine/installed"
+    [ -e "$machine/break-off" ] || exit "$code"
+    [ ! -e "${!#}" ] || : >"$machine/broken-off"
+    kill -TERM "$PPID"
     exit "$code"
 fi
 case "$*" in
@@ -183,7 +202,8 @@ exec setsid -w bash -c '"'"'echo "$$" >>"$0"; exec "$@"'"'"' "$machine/sessions"
 while [ "$#" -gt 1 ]; do [ "$1" != -u ] || number=$2; shift; done
 mkdir -p "$machine/users/$name" && echo "$number" >>"$machine/numbers" &&
     printf "%s:x:%s:%s::%s:/bin/bash\n" "$name" "$number" "$number" "$machine/users/$name" >>"$machine/passwd" &&
-    printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig"'
+    printf "[url \"file://'"$WORK"'/public.git\"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol \"file\"]\n\tallow = always\n" >"$machine/users/$name/.gitconfig" &&
+    if [ -d "$machine/new-home" ]; then cp -R "$machine/new-home/." "$machine/users/$name" && cat "$machine/new-home/more" >>"$machine/users/$name/.gitconfig"; fi'
     program "$login/userdel" 'machine="$HOME/.machine"
 [ ! -e "$machine/user-stays" ] || exit 1
 rm -rf "$machine/users/$2"
@@ -194,6 +214,7 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
     program "$login/pkill" 'while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
+for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
     program "$login/pgrep" '[ ! -e "$HOME/.machine/pgrep-fails" ] || [ -s "$HOME/.machine/passwd" ] || exit 3
 while read -r session; do ! '"$(command -v pgrep)"' -s "$session" || exit 0; done <"$HOME/.machine/sessions"
@@ -204,26 +225,26 @@ exit 1'
     *) exec '"$(command -v id)"' "$@" ;;
 esac'
     program "$login/ps" 'if [ -e "$HOME/.machine/old-process" ]; then echo 20001; else echo login; fi'
-    program "$login/find" 'case " $* " in *" -uid "*" -print "*)
+    program "$login/tar" "$(command -v tar)"' "$@"
+code=$?
+case "$*" in "-C $HOME/.machine/kept-"*) folder=$2 && [ ! -f "$HOME/.machine/change-copy" ] || . "$HOME/.machine/change-copy" ;; esac
+exit "$code"'
+    program "$login/find" 'spool="$HOME/.machine/spool" asked=" $* "
+case "$asked" in *" $spool "*" -uid $(tail -n 1 "$HOME/.machine/numbers") "*)
+    jobs=$('"$(command -v find)"' "$spool" -type f)
+    echo "${jobs:-none}" >>"$HOME/.machine/looks"
+    if [ "${asked#* -delete }" != "$asked" ]; then
+        [ -z "$jobs" ] || : >"$HOME/.machine/job-found"
+        [ -z "$jobs" ] || [ -e "$HOME/.machine/job-stays" ] || xargs rm -f <<<"$jobs"
+    elif [ -z "$jobs" ] && [ -e "$HOME/.machine/job-found" ] && [ -e "$HOME/.machine/late-job" ]; then
+        { if [ -e "$HOME/.machine/later-job" ]; then rm "$HOME/.machine/later-job"; else rm "$HOME/.machine/late-job"; fi; } && echo : >"$spool/crontabs/late"
+    fi
+    [ -z "$jobs" ] || [ "${asked#* -print }" = "$asked" ] || echo "$jobs" ;;
+esac
+case " $* " in *" -uid "*" -quit "*)
     [ ! -e "$HOME/.machine/find-fails" ] || exit 1
     [ ! -e "$HOME/.machine/left-file" ] || echo "$HOME/.machine/left"
     [ "$1" != / ] || [ ! -e "$HOME/.machine/left-elsewhere" ] || echo /srv/left ;; *" -uid "*) ;; *) exec '"$(command -v find)"' "$@" ;; esac'
-    program "$login/realpath" 'if [ -e "$HOME/.machine/break-off" ]; then
-    for folder in "$HOME"/.machine/kept-*; do [ ! -e "$folder/ended.mjs" ] || : >"$HOME/.machine/broken-off"; done
-    pid=$PPID keeper=""
-    while [ "$pid" -gt 1 ]; do
-        ! tr "\0" " " <"/proc/$pid/cmdline" | grep -q "^bash keeper.sh" || keeper=$pid
-        pid=$(cut -d " " -f 4 "/proc/$pid/stat")
-    done
-    [ -z "$keeper" ] || kill -TERM "$keeper"
-fi
-if [ "$1" = -m ] && [ -s "$HOME/.machine/links" ]; then
-    read -r which entry <"$HOME/.machine/links"
-    [ "$which" = only ] || '"$(command -v realpath)"' "$@"
-    echo "$('"$(command -v realpath)"' "$HOME"/.machine/users/*)$entry"
-    exit
-fi
-exec '"$(command -v realpath)"' "$@"'
     program "$login/dpkg-query" 'awk -v want="${!#}" '"'"'$1 == want { printf "%s", $2; found = 1 } END { exit !found }'"'"' "$HOME/.machine/packages"'
     program "$login/apt-get" '[ "$1" = download ] || exit 0
 want=${!#}
@@ -244,7 +265,8 @@ url="${!#}"
 while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
 case "$url" in
     https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;; https://github.com/jqlang/jq/*) f=jq ;;
-    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+    https://github.com/gitleaks/gitleaks/*) f=gitleaks ;; https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;;
+    https://github.com/adoptium/*) f=java ;; https://github.com/tlaplus/*) f=tlc ;; *) exit 22 ;;
 esac
 cp "'"$WORK"'/tools/$f" "$to"'
     cp "$system/curl" "$login/curl" || return 1
@@ -256,15 +278,15 @@ cp "'"$WORK"'/tools/$f" "$to"'
 build_answer() {
     program "$WORK/answer" 'set -uo pipefail
 cd "$1" || exit 9
-nonce="" head="" tree="" cut=false filter=.
-while IFS="=" read -r key value; do case "$key" in nonce | head | tree) printf -v "$key" "%s" "$value" ;; esac; done <meta
+nonce="" head="" tree="" base="" commit="" cut=false filter=. batch=shell
+while IFS="=" read -r key value; do case "$key" in nonce | head | tree | base | commit) printf -v "$key" "%s" "$value" ;; esac; done <meta
 pack() { gzip -c | base64 | tr -d "\n"; }
-suites() { awk -F "\t" '"'"'$1 == "shell" { print $2 }'"'"' jobs; }
+suites() { awk -F "\t" -v kind="$batch" '"'"'$1 == kind { print $2 }'"'"' jobs; }
 line_of() { echo "[PASS] $1 (1s)"; }
 code() { echo 0; }
 body() {
     case "$1:${3:-}" in
-        shell:) suites | while read -r suite; do line_of "$suite"; done >"$2.lines"; cat "$2.lines"; printf "== Summary ==\n PASS: %s\n skipped=0 deferred=0\n" "$(grep -c "^\[PASS\]" "$2.lines")"; rm "$2.lines" ;;
+        shell: | daily:) suites | while read -r suite; do line_of "$suite"; done >"$2.lines"; cat "$2.lines"; printf "== Summary ==\n PASS: %s\n skipped=0 deferred=0\n" "$(grep -c "^\[PASS\]" "$2.lines")"; rm "$2.lines" ;;
         js:node) printf "# pass 1\n# fail 0\nOFFBOX-NODE ended /there/%s\n" "$2" ;;
         js:bun) printf " 1 pass\n 0 fail\nRan 1 test across 1 file. [1.00ms]\n" ;;
         js:vitest) printf "      Tests  1 passed (1)\n" ;;
@@ -277,15 +299,24 @@ last() { printf "\nOFFBOX-END %s %s\n" "$nonce" "$(code "$1" "$2")"; }
 whole() { first "$1" "$2"; body "$@"; last "$1" "$2"; }
 manifest() { suites | sed "s/^/ran 0 /"; }
 skips() { :; }
+answer_head() { echo "$commit"; }
+answer_of() { jq -cn --arg h "$(answer_head)" --arg b "$base" "{v: 1, base: \$b, head: \$h, models: [{id: \"m\", verdict: \"CLEAR-BOUNDED\", reason: \"\", infra: null, bundle: \"/there/m/bundle.json\", started: true, file: null}]}"; }
+replay_names() { echo m/bundle.json; echo m/1-tlc.log; }
+replay_of() {
+    grep -q "^replay" jobs || { echo null; return; }
+    jq -cn --arg answer "$(answer_of | pack)" --argjson files "$(replay_names | while read -r name; do printf "%s\t%s\n" "$name" "$(echo made | pack)"; done | jq -Rnc "[inputs | split(\"\t\") | {(.[0]): .[1]}] | add // {}")" "{answer: \$answer, error: \"\", files: \$files}"
+}
 [ ! -f "$2.edit" ] || . "$2.edit"
 {
     [ -z "$(suites)" ] || printf "shell\tbatch\t%s\n" "$(whole shell batch | pack)"
+    batch=daily
+    [ -z "$(suites)" ] || printf "daily\tdaily\t%s\n" "$(whole daily daily | pack)"
     while IFS="	" read -r kind name sign; do
-        [ "$kind" = shell ] || printf "%s\t%s\t%s\n" "$kind" "$name" "$(whole "$kind" "$name" ${sign:+"$sign"} | pack)"
+        [ "$kind" = shell ] || [ "$kind" = daily ] || printf "%s\t%s\t%s\n" "$kind" "$name" "$(whole "$kind" "$name" ${sign:+"$sign"} | pack)"
     done <jobs
-} | jq -Rnc --arg nonce "$nonce" --arg tree "$tree" --argjson cut "$cut" --arg manifest "$(manifest | pack)" --arg skips "$(skips | pack)" '"'"'
-    {nonce: $nonce, cut: $cut, before: $tree, after: $tree, changed: [], files: {manifest: $manifest, skips: $skips},
-     jobs: [inputs | split("\t") | {kind: .[0], name: .[1], log: .[2]}]}'"'"' | jq -c "$filter"'
+} | jq -Rnc --arg nonce "$nonce" --arg tree "$tree" --argjson cut "$cut" --arg manifest "$(manifest | pack)" --arg skips "$(skips | pack)" --arg daily "$(batch=daily; manifest | pack)" --arg daily_skips "$(batch=daily; skips | pack)" '"'"'
+    {nonce: $nonce, cut: $cut, before: $tree, after: $tree, changed: [], files: {manifest: $manifest, skips: $skips, "daily-manifest": $daily, "daily-skips": $daily_skips},
+     jobs: [inputs | split("\t") | {kind: .[0], name: .[1], log: .[2]}]}'"'"' | jq -c --argjson replay "$(replay_of)" "if \$replay == null then . else . + {replay: \$replay} end | $filter"'
     program "$WORK/pool" 'set -uo pipefail
 if [ "$1" = never-boat ]; then
     [ ! -f "$HOME/stub/never-boat" ] || exec /bin/bash "$HOME/stub/never-boat"
@@ -313,7 +344,7 @@ if [ "$me" = google ]; then cat "$d/line"; else jq -Rsc "{stdout: ., stderr: \"\
 case "$does" in answer?*) exit "${does#answer}" ;; half?*) exit "${does#half}" ;; esac'
 }
 extend_anchor() {
-    local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" name sum
+    local client="$ANCHOR/scripts/cr/pr-check-offbox.sh" keeper="$ANCHOR/scripts/cr/pr-check-offbox-keeper.sh" guest="$ANCHOR/scripts/cr/pr-check-offbox.guest.sh" name sum
     mkdir -p "$ANCHOR/scripts/vm/google" "$ANCHOR/scripts/testing" && cp "$HERE/pr-check-offbox-keeper.sh" "$HERE/pr-check-offbox-nonshell.sh" "$ANCHOR/scripts/cr/" &&
         cp "$REPO/scripts/vm/google/google-pool.sh" "$ANCHOR/scripts/vm/google/" || return 1
     repin .github/ci-image/Dockerfile 'ARG JQ_SHA256=' jq && sum=$(sed -n 's/^ARG JQ_SHA256=//p' "$ANCHOR/.github/ci-image/Dockerfile") && repin .github/ci-image/Dockerfile 'ARG GITLEAKS_SHA256=' gitleaks &&
@@ -321,6 +352,8 @@ extend_anchor() {
     program "$ANCHOR/scripts/cr/impacted-suites.sh" 'case "$1:${2:-}" in
     --runner:*vitest*) echo "vitest run $2" ;;
     --run:*vitest*) cat "$2"; ! grep -q unexpectedly "$2" ;;
+    --run:scripts/handover/chief-kit/readiness-tools.test.mjs)
+        bash scripts/handover/chief-kit/readiness-adapter-suite.sh ;;
     --fast-local:*)
         read -r status code <fast.txt
         commit=${2#*..} run="$(git rev-parse --absolute-git-dir)/fast-local/${2#*..}.d/run1"
@@ -337,6 +370,9 @@ esac'
     swap "$keeper" 'system=/usr/local/bin:' "system=\$HOME/.machine/tools:$WORK/stand-ins/system:/usr/local/bin:"
     swap "$keeper" 'kept="/var/lib/' 'kept="$HOME/.machine/kept-'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
+    swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
+    printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
+    ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
         [ "$name" != python3 ] || continue
         sum=$({ sha256sum "$WORK/debs/$name" 2>/dev/null || shasum -a 256 "$WORK/debs/$name"; } | cut -d ' ' -f 1)
@@ -545,6 +581,25 @@ case_fenced_quoted_name() {
     check "fenced-quoted-name (quote): refused" refused "the diff holds the fenced path a\\\"b.key"
     check "fenced-quoted-name: no pack" nothing_packed
     check "fenced-quoted-name: no CLI call" no_calls
+}
+case_recorded_session() {
+    LIST=(ok)
+    git_logged
+    write note.txt '{"type":"session_meta","payload":{"id":"made-up"}}'
+    echo clean >"$WT/note.txt"
+    offbox
+    check "recorded-session: checks the commit" refused "remove note.txt from the change before sending it: recorded session or unreadable file"
+    check "recorded-session: no pack" nothing_packed
+    check "recorded-session: no CLI call" no_calls
+    git -C "$WT" rm -q helper.txt && write note.txt clean || exit 1
+    : >"$WT/.git/offbox-copies"
+    offbox
+    check "recorded-session: list cannot be saved" refused "cannot save the list of files to send"
+    check "recorded-session: still no CLI call" no_calls
+    rm "$WT/.git/offbox-copies"
+    offbox
+    check "recorded-session: clean change sent" calls_are push 1
+    check "recorded-session: list skips deletion" test "$(tr '\0' '\n' <"$WT"/.git/offbox-copies/copy-*)" = note.txt
 }
 case_diff_fails() {
     LIST=(ok)
@@ -885,6 +940,7 @@ jobs_are() {
         case "$j" in
             fast) printf 'fast\tfast-local\n' ;;
             commands) printf 'commands\tdocumented-commands\n' ;;
+            replay) printf 'replay\tmodel-replay\n' ;;
             *.ts | *.mjs) printf 'js\t%s\n' "$T/$j" ;;
             *) printf 'shell\t%s\n' "$T/test-$j.sh" ;;
         esac
@@ -896,7 +952,7 @@ ask() {
     shift
     client run --mode all --order "$order" --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --jobs-file "$CASE/jobs" --jobs 2 --js-jobs 2 --out "$OUT" "$@"
 }
-job_name() { case "$1" in fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
+job_name() { case "$1" in replay) echo model-replay ;; fast) echo fast-local ;; commands) echo documented-commands ;; *.ts | *.mjs) echo "$T/$1" ;; *) echo "$T/test-$1.sh" ;; esac; }
 says() { [ "$(awk -F '\t' -v name="$(job_name "$1")" '$1 == name { print $2, $3, $5 }' "$OUT/verdicts")" = "$2 $3 ${4:-}" ]; }
 ran_at() { [ "$rc" = 0 ] && [ "$(cat "$OUT/place")" = "$1" ]; }
 nothing() { [ "$rc" = "$1" ] && [ "$(grep '^OFFBOX none: ' "$CASE/err")" = "OFFBOX none: $2" ] && [ -z "$(ls -A "$OUT")" ]; }
@@ -1038,6 +1094,20 @@ case_stopped_early_signs() {
     check "stopped-early-signs: fewer cases than the total, one skipped" says good-vitest.test.ts red 125 "stopped early"
     answer_here 'body() { printf "      Tests  1 passed | 1 skipped | 2 todo | 1 expected fail (5)\n"; }'
     check "stopped-early-signs: every kind of case adds up" says good-vitest.test.ts pass 0 "skipped cases"
+}
+case_js_logs() {
+    local T=marketplace/plugins/luna-mcp/tests
+    jobs_are audit.test.ts
+    answer_here 'body() { printf "OFFBOX-NODE ended /there/marketplace/plugins/luna-mcp/dist/tests/audit.test.js\nℹ pass 7\nℹ fail 0\n"; }'
+    check "js-logs: the built file of this suite" says audit.test.ts pass 0
+    answer_here 'body() { printf "OFFBOX-NODE ended /there/marketplace/plugins/other/dist/tests/audit.test.js\nℹ pass 7\nℹ fail 0\n"; }'
+    check "js-logs: the same name in another package" says audit.test.ts red 125 "stopped early"
+    T=scripts/t
+    jobs_are good-vitest.test.ts
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[1m\033[32m39 passed\033[39m\033[22m\033[90m (39)\033[39m\n"; }'
+    check "js-logs: a coloured total" says good-vitest.test.ts pass 0
+    answer_here 'body() { printf "\033[2m      Tests \033[22m \033[31m1 failed\033[39m | \033[32m38 passed\033[39m (39)\n"; }'
+    check "js-logs: a coloured failure" says good-vitest.test.ts red 125 "exit 0, but a summary line counts a failure"
 }
 case_commands_end() {
     local label line
@@ -1366,6 +1436,175 @@ case_boat_hours() {
         fi
     done
 }
+left_out_says() { (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" left-out) >"$CASE/stdout" 2>"$CASE/err" && [ "$(cat "$CASE/stdout")" = "$1" ] && [ ! -s "$CASE/err" ]; }
+case_left_out_setting() {
+    local on='{"policy":{"PREPUBLISH_LEFT_OUT":"boat"}}' value
+    local account="$CASE/home/.himmel/config.json" used="$CASE/moved/.himmel/config.json"
+    mkdir -p "$CASE/moved/.himmel"
+    echo "$on" >"$account" && echo "$on" >"$used"
+    check "left-out-setting: boat in both files is on" left_out_says boat
+    (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" place) >"$CASE/stdout" 2>"$CASE/err"
+    check "left-out-setting: it says nothing about where the whole last check runs" test ! -s "$CASE/stdout"
+    echo '{"policy":{}}' >"$account"
+    check "left-out-setting: only in the file in use: off" left_out_says ""
+    echo "$on" >"$account" && echo '{"policy":{}}' >"$used"
+    check "left-out-setting: only in the account's own file: off" left_out_says ""
+    for value in '{"policy":{"PREPUBLISH_LEFT_OUT":"google"}}' '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' '{"PREPUBLISH_LEFT_OUT":"boat"}' '{"policy"'; do
+        echo "$value" | tee "$account" >"$used"
+        check "left-out-setting: $value in both: off" left_out_says ""
+    done
+    echo "$on" >"$CASE/real.json" && echo "$on" >"$account" && rm "$used" && ln -s "$CASE/real.json" "$used"
+    check "left-out-setting: a linked file in use: off" left_out_says ""
+    rm "$used" && echo "$on" >"$used" && rm "$account" && ln -s "$CASE/real.json" "$account"
+    check "left-out-setting: a linked file of the account: off" left_out_says ""
+    rm "$account" "$used"
+    check "left-out-setting: no file: off" left_out_says ""
+}
+tests_here_says() {
+    (cd "$WT" && in_env env HOME="$CASE/moved" "$CLIENT_BASH" "$CLIENT" tests-here) >"$CASE/stdout" 2>"$CASE/err"
+    rc=$?
+    [ "$rc" = "$1" ] && [ "$(cat "$CASE/stdout")" = "$2" ] && if [ -n "$3" ]; then grep -qF -- "$3" "$CASE/err"; else [ ! -s "$CASE/err" ]; fi
+}
+case_tests_here() {
+    local off='{"policy":{"PREPUBLISH_TESTS_HERE":"off"}}' none='{"policy":{}}' account="$CASE/home/.himmel" used="$CASE/moved/.himmel" file value
+    mkdir -p "$used"
+    for value in "$none" '{"version":1}' '{"policy":null}' '{"policy":{"PREPUBLISH_TESTS_HERE":"on"}}'; do
+        echo "$value" | tee "$account/config.json" >"$used/config.json"
+        check "tests-here: $value in both files: nothing" tests_here_says 0 "" ""
+    done
+    echo "$none" | tee "$account/config.json" >"$used/config.json"
+    for file in "$account/config.json" "$used/config.json"; do
+        echo "$off" >"$file"
+        check "tests-here: off only in ${file#"$CASE/"}" tests_here_says 0 off ""
+        mv "$file" "$CASE/real.json" && ln -s "$CASE/real.json" "$file"
+        check "tests-here: off behind a link at ${file#"$CASE/"}" tests_here_says 0 off ""
+        rm "$file" && ln -s "$CASE/nowhere" "$file"
+        check "tests-here: a link without a target at ${file#"$CASE/"}: cannot tell" tests_here_says 2 "" "$file is a link that leads nowhere"
+        rm "$file"
+        for value in '{"policy"' '' '[]' '{"policy":[]}' '{} {}'; do
+            printf '%s' "$value" >"$file"
+            check "tests-here: ${value:-an empty file} at ${file#"$CASE/"}: cannot tell" tests_here_says 2 "" "$file cannot be read as settings"
+        done
+        for value in '"OFF"' '"no"' '""' false null; do
+            echo '{"policy":{"PREPUBLISH_TESTS_HERE":'"$value"'}}' >"$file"
+            check "tests-here: the value $value at ${file#"$CASE/"}: cannot tell" tests_here_says 2 "" "PREPUBLISH_TESTS_HERE in $file is neither on nor off"
+        done
+        echo "$off" >"$file"
+        if [ "$(id -u)" = 0 ]; then
+            SKIPPED=$((SKIPPED + 1))
+            echo "SKIP tests-here: root reads every file"
+        else
+            chmod 000 "$file"
+            check "tests-here: ${file#"$CASE/"} may not be read: cannot tell" tests_here_says 2 "" "$file cannot be read as settings"
+            chmod 600 "$file" && chmod 000 "${file%/*}"
+            check "tests-here: the folder of ${file#"$CASE/"} cannot be searched: cannot tell" tests_here_says 2 "" "$file cannot be read"
+            chmod 700 "${file%/*}"
+        fi
+        rm "$file"
+        check "tests-here: no file at ${file#"$CASE/"}: the other one alone decides" tests_here_says 0 "" ""
+        echo "$none" >"$file"
+    done
+    echo "$off" >"$account/config.json" && rm -r "$used"
+    SEAMS=(HIMMEL_POLICY_FOLLOWS_HOME=1)
+    check "tests-here: the current home is empty and asks to be followed: the account's file counts" tests_here_says 0 off ""
+    SEAMS=(OFFBOX_TEST_HOME="$CASE/nowhere")
+    check "tests-here: the account's home folder does not exist: it counts as no second home" tests_here_says 0 "" ""
+    SEAMS=()
+    own_anchor && swap "$CLIENT" /usr/bin/id "$CASE/bin/made-up-id"
+    shim made-up-id 'echo 4242; [ "$1" = -u ]'
+    check "tests-here: the system has no entry for the account: the current home alone decides" tests_here_says 0 "" ""
+    shim made-up-id '[ "$1" = -u ] && echo 4242'
+    check "tests-here: the system gives no answer about the account: cannot tell" tests_here_says 2 "" "the system does not name this account"
+    shim made-up-id 'if [ "$1" = -u ]; then echo 4242; else echo "a name; with more"; fi'
+    check "tests-here: the system names no home: cannot tell" tests_here_says 2 "" "the system names no home for this account"
+    rm "$account/config.json"
+    shim made-up-id 'if [ "$1" = -u ]; then echo 4242; else echo someone; fi'
+    check "tests-here: no file in either home: nothing" tests_here_says 0 "" ""
+}
+left_out_on() { jq '.policy.PREPUBLISH_LEFT_OUT = "boat"' "$CASE/home/.himmel/config.json" >"$CASE/on.json" && mv "$CASE/on.json" "$CASE/home/.himmel/config.json" || exit 1; }
+case_left_out_boat_only() {
+    stand_in_pools
+    jobs_are ok
+    ask boat
+    check "left-out-boat-only: a typed run without the setting is refused" test "$rc" = 3 -a ! -e "$OUT"
+    check "left-out-boat-only: it is said" grep -qxF "pr-check-offbox: the order boat needs the setting PREPUBLISH_LEFT_OUT, and it is off" "$CASE/err"
+    check "left-out-boat-only: without the setting nothing is sent" asked 0 0
+    left_out_on
+    ask boat-google
+    check "left-out-boat-only: boat-google stays closed" nothing 75 "boat-google can't be used yet: Boat's time isn't measured"
+    check "left-out-boat-only: then nothing is sent" asked 0 0
+    ask boat --boat-secs 3100
+    check "left-out-boat-only: with a time given by hand it runs" ran_at boat
+    check "left-out-boat-only: with that time" grep -q -- '--timeout 3100 ' "$STUB/boat.calls"
+    : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-boat-only: Boat's result counts" ran_at boat
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day 120 .*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
+    echo "0 125 every sandbox is busy and the pool is full" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+    ask boat
+    check "left-out-boat-only: Boat only busy" nothing 76 "no result from a test machine (boat: only busy)"
+    check "left-out-boat-only: no machine and no price is asked of Google" test ! -s "$STUB/google.calls" -a ! -e "$STUB/google.status"
+}
+case_left_out_no_start() {
+    local reason state="$CASE/home/.himmel/vm/boat-pool/prepublish-google"
+    local -a boat_rest=(--timeout 100 --wait-secs 0 --payload "$CASE/boat-payload" -- true)
+    mkdir -p "$state" "$CASE/boat-payload" && cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$state/" && echo x >"$CASE/boat-payload/x" && cp "$F/limits.json" "$CASE/limits"
+    for reason in 'extra-starts-not-fail .keepGoing.mode="continue"' 'next-start-paid .nextStartDollars=1' 'remote-window-day .starts.day.used=200'; do
+        jq "${reason#* }" "$CASE/limits" >"$F/limits.json"
+        check "left-out-no-start: Boat's pool itself says ${reason%% *}" test "$(boat_prints run)" = "125 admission refused: ${reason%% *}"
+    done
+    cp "$CASE/limits" "$F/limits.json"
+    boat_rest=(--max-starts-per-day 0 "${boat_rest[@]}")
+    check "left-out-no-start: Boat's pool itself says local-day-budget" test "$(boat_prints run)" = "125 admission refused: local-day-budget"
+    stand_in_pools
+    left_out_on
+    jobs_are ok
+    for reason in extra-starts-not-fail next-start-paid remote-window-day local-day-budget; do
+        echo "0 125 admission refused: $reason" >"$STUB/boat.does" && : >"$STUB/boat.calls"
+        ask boat
+        check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
+        check "left-out-no-start: $reason: Boat is asked once" asked 0 1
+    done
+    rm "$STUB/boat.does" && : >"$STUB/boat.calls" && echo 60 >"$STUB/hours"
+    ask boat
+    check "left-out-no-start: 60 hours left" nothing 75 "no result from a test machine (boat: Boat's plan has 60 hours left, and the last check stops at 60)"
+    rm "$STUB/hours"
+    git -C "$WT" checkout -q -B "fix/himmel-$LISTED-made-up"
+    ask boat
+    check "left-out-no-start: a ticket on the never-to-Boat list" nothing 75 "no result from a test machine (boat: this change may not go to Boat)"
+    git -C "$WT" checkout -q -B "fix/himmel-$OPEN-again"
+    ask boat
+    check "left-out-no-start: control: without all this Boat is asked" ran_at boat
+    : >"$STUB/boat.calls"
+    write "$PEM" x
+    ask boat
+    check "left-out-no-start: a fenced path has a code of its own" test "$rc" = 4
+    check "left-out-no-start: nothing started" asked 0 0
+}
+case_left_out_answers() {
+    stand_in_pools
+    left_out_on
+    jobs_are ok ok2
+    ask boat
+    check "left-out-answers: control: a whole answer passes" test "$rc $(cut -f 2 "$OUT/verdicts" | sort | uniq -c | tr -s ' ')" = "0  2 pass"
+    echo 'nonce=9999' >"$STUB/boat.edit"
+    ask boat
+    check "left-out-answers: another run's number" nothing 75 "no result from a test machine (boat: the result belongs to another run)"
+    echo 'filter=".after = \"0\" | .changed = [\"helper.txt\"]"' >"$STUB/boat.edit"
+    ask boat
+    check "left-out-answers: another tree makes every test red" test "$rc $(cut -f 2,5 "$OUT/verdicts" | sort -u)" = "0 red	the checkout there was not the head's tree: helper.txt"
+    printf '%s\n' 'line_of() { case "$1" in *ok2.sh) ;; *) echo "[PASS] $1 (1s)" ;; esac; }' 'manifest() { echo "ran 0 scripts/t/test-ok.sh"; }' >"$STUB/boat.edit"
+    ask boat
+    check "left-out-answers: a test the answer leaves out is red" says ok2 red 125 "no line of the log names it"
+    check "left-out-answers: its neighbour passes" says ok pass 0
+    rm "$STUB/boat.edit"
+    swap "$ANCHOR/scripts/vm/boat/boat-pool.sh" '"OFFBOX1 %s "' '"OFFBOX1 0%s "' && publish "$CASE_NAME"
+    ask boat
+    check "left-out-answers: a wrong SHA-256" nothing 75 "no result from a test machine (boat: the result does not match its SHA-256)"
+}
 case_nothing_leaves() {
     stand_in_pools
     jobs_are ok
@@ -1427,13 +1666,13 @@ case_deny_list() {
 
 machine() {
     local home="$CASE/machines/$2"
-    mkdir -p "$home/.machine/tools" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
+    mkdir -p "$home/.machine/tools" "$home/.machine/spool/crontabs" && : >"$home/.machine/sessions" && packages | awk '{ print $1, $2 }' >"$home/.machine/packages" && program "$home/.machine/tools/made-up-tool" : || exit 1
     jq --arg name "$1" --arg address "$2" '.machines += [{name: $name, address: $address}]' "$POOL" >"$POOL.new" && mv "$POOL.new" "$POOL" || exit 1
 }
 real_places() {
     local state="$CASE/home/.himmel/state"
     POOL="$state/google-pool.json" M1="$CASE/machines/203.0.113.1/.machine" MB="$CASE/home/.machine"
-    mkdir -p "$state" "$CASE/leases" "$CASE/home/.local/bin" "$CASE/home/.himmel/vm/boat-pool/prepublish-google" "$MB/tools" || exit 1
+    mkdir -p "$state" "$CASE/leases" "$CASE/home/.local/bin" "$CASE/home/.himmel/vm/boat-pool/prepublish-google" "$MB/tools" "$MB/spool" || exit 1
     cp "$CASE/home/.himmel/vm/boat-pool/prepublish/watcher.pid" "$CASE/home/.himmel/vm/boat-pool/prepublish-google/"
     ticket "$CASE/home"
     jq -n --arg key "$HOSTKEY" '{policy: {PREPUBLISH_GOOGLE_HOSTKEY: $key}}' >"$CASE/home/.himmel/config.json"
@@ -1456,6 +1695,164 @@ if [ -e "$home/lose" ] && [ "$command" != "sudo -n true" ]; then
     exit 255
 fi
 cd "$home" && exec env -i HOME="$home" PATH="'"$WORK"'/stand-ins/login:/usr/local/bin:/usr/bin:/bin" bash -c "$command"'
+}
+sum_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d ' ' -f 1; }
+JAVA_PIN=18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0
+write_registry() {
+    local b="$CASE/hand/u/himmel/model" zero=0000000000000000000000000000000000000000
+    jq -n --arg tlc "$(sum_of "$WORK/tools/tlc")" --arg spec "$(sum_of "$b/M.tla")" --arg cfg "$(sum_of "$b/M.cfg")" --arg control "$(sum_of "$b/C.cfg")" --arg other "$(sum_of "$b/N.tla")" --arg zero "$zero" --arg suite "$T/test-stray.sh" '
+        {v: 1, tlc: {version: "1.7.4", sha256: $tlc, jvm_timeout_s: 60, total_timeout_s: 60, heap_mb: 64, processors: 1, workers: 1}, replay: {timeout_s: 60, breach: "^\\s*FAIL\\b"}, not_registered: [], models: [
+          {id: "m", spec: "model/M.tla", config: "model/M.cfg", sha256: [{path: "model/M.tla", sha256: $spec}, {path: "model/M.cfg", sha256: $cfg}, {path: "model/C.cfg", sha256: $control}],
+           expect: "holds", violates: [], controls: [{spec: "model/M.tla", config: "model/C.cfg"}], synced: {commit: $zero, blobs: [{path: "note.txt", blob: $zero}]}, replay: [{cmd: ["bash", $suite]}]},
+          {id: "n", spec: "model/N.tla", config: "model/N.tla", sha256: [{path: "model/N.tla", sha256: $other}],
+           expect: "holds", violates: [], controls: [], synced: {commit: $zero, blobs: [{path: "other.txt", blob: $zero}]}, replay: []}]}' >"$ANCHOR/scripts/qa/model-registry.json" || exit 1
+}
+replay_registry() {
+    local b="$CASE/hand/u/himmel/model"
+    mkdir -p "$b" "$ANCHOR/scripts/handover/chief-kit" "$ANCHOR/scripts/qa" &&
+        printf -- '---- MODULE M ----\n====\n' >"$b/M.tla" && printf 'holds\n' >"$b/M.cfg" && printf 'breaks\n' >"$b/C.cfg" &&
+        printf -- '---- MODULE N ----\n====\n' >"$b/N.tla" && printf -- '---- MODULE Extra ----\n====\n' >"$b/Extra.tla" &&
+        cp -R "$REPO/scripts/qa/." "$ANCHOR/scripts/qa/" && cp -R "$REPO/scripts/state" "$ANCHOR/scripts/" && cp "$REPO/scripts/handover/chief-kit/bucket-gitleaks.sh" "$ANCHOR/scripts/handover/chief-kit/" &&
+        cp "$REPO/.gitleaks.toml" "$ANCHOR/" || exit 1
+    write_registry
+    swap "$CLIENT" "$JAVA_PIN" "$(sum_of "$WORK/tools/java")"
+    SEAMS=(HANDOVER_DIR="$CASE/hand" USER_SLUG=u)
+}
+case_replay_job() {
+    local order token line b
+    stand_in_pools
+    replay_registry
+    publish "$CASE_NAME"
+    b="$CASE/hand/u/himmel/model"
+    left_out_on
+    jobs_are ok replay
+    ask boat
+    check "replay-job: it counts" ran_at boat
+    check "replay-job: the replay has a row" says replay pass 0
+    check "replay-job: the payload holds exactly the covering model's files" test "$(tar -tf "$STUB/sent/models.tar" | grep -v '/$' | sed 's|^[.]/||' | sort | paste -sd ' ' -)" = "model/C.cfg model/M.cfg model/M.tla"
+    check "replay-job: the two downloads are in the payload" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 2
+    check "replay-job: the other suites get 1,980 seconds" grep -qx budget=1980 "$STUB/sent/meta"
+    check "replay-job: the answer is here" jq -e '.models[0].id == "m"' "$OUT/replay.json"
+    check "replay-job: so is its folder" test -f "$OUT/replay/m/bundle.json"
+    check "replay-job: the answer names the commit the machine cloned" jq -e --arg a "$(git -C "$ANCHOR" rev-parse HEAD)" '.anchor == $a' "$OUT/replay.json"
+    jobs_are ok
+    ask boat
+    check "replay-job: control: without the job there is no download" test "$(grep -cE $'^(java|tlc)\t' "$STUB/sent/pins")" = 0
+    check "replay-job: control: without the job the seconds are as before" grep -qx budget=3000 "$STUB/sent/meta"
+    jobs_are replay
+    for line in 'answer_head() { echo 1111111111111111111111111111111111111111; }' 'answer_of() { printf "{\"v\":1"; }'; do
+        printf '%s\n' "$line" >"$STUB/boat.edit"
+        ask boat
+        check "replay-job: an answer for another version, or cut off" says replay red 125 "the answer of the replay is malformed or for another version"
+        check "replay-job: then there is no result" test ! -e "$OUT/replay.json" -a ! -e "$OUT/replay"
+    done
+    echo 'replay_names() { echo m/bundle.json; echo m/../x; }' >"$STUB/boat.edit"
+    ask boat
+    check "replay-job: a file outside its folder" says replay red 125 "the answer of the replay names a file outside its folder"
+    check "replay-job: then there is no result either" test ! -e "$OUT/replay.json" -a ! -e "$OUT/replay"
+    rm "$STUB/boat.edit"
+    : >"$STUB/boat.calls"
+    for order in google boat-google; do
+        ask "$order"
+        check "replay-job: the order $order is refused" nothing 75 "the replay job goes only to Boat, so nothing is sent"
+    done
+    printf 'breaks\n' >"$b/M.cfg"
+    ask boat
+    check "replay-job: another sum: the file is named" nothing 75 "model/M.cfg is not the registered version"
+    rm "$b/M.cfg"
+    ask boat
+    check "replay-job: a missing file is named" nothing 75 "model/M.cfg is not on this machine"
+    printf 'holds\n' >"$b/M.cfg"
+    token=ghp_$(printf 'made-up fixture' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c 1-36)
+    printf -- '---- MODULE M ----\n\\* %s\n====\n' "$token" >"$b/M.tla"
+    write_registry
+    publish "$CASE_NAME"
+    ask boat
+    check "replay-job: a finding of the secret scan names file and rule" grep -q '^OFFBOX none: model/M[.]tla: GITLEAKS FINDING ' "$CASE/err"
+    check "replay-job: the found text is not shown" test -z "$(grep -F "$token" "$CASE/err")"
+    check "replay-job: none of these was sent" asked 0 0
+    jobs_are ok replay
+    ask boat
+    check "replay-job: with other jobs they run" says ok pass 0
+    check "replay-job: and the replay is red with its reason" grep -q $'^model-replay\tred\t125\t-\tmodel/M[.]tla: GITLEAKS FINDING ' "$OUT/verdicts"
+    check "replay-job: and no model file went" test ! -e "$STUB/sent/models.tar"
+}
+replay_stand_in() {
+    cat >"$ANCHOR/scripts/qa/qa-model-replay.mjs" <<'PROGRAM'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const a = process.argv.slice(2);
+const flag = (name) => a[a.indexOf(name) + 1];
+if (a[0] === 'inputs') {
+  mkdirSync(join(flag('--out'), 'model'), { recursive: true });
+  writeFileSync(join(flag('--out'), 'model/M.tla'), 'made-up model\n');
+} else {
+  const made = flag('--out');
+  mkdirSync(join(made, 'm'), { recursive: true });
+  writeFileSync(join(made, 'm/bundle.json'), 'from the replay\n');
+  if (existsSync(join(flag('--bucket'), 'model/M.tla'))) writeFileSync(join(process.cwd(), '../../replay-ran'), 'ran\n');
+  process.stdout.write(JSON.stringify({ v: 1, base: flag('--base'), head: flag('--head'), models: [{ id: 'm', verdict: 'CLEAR-BOUNDED' }] }));
+}
+PROGRAM
+}
+replay_machine() {
+    own_anchor
+    replay_registry
+    real_places
+    left_out_on
+    program "$MB/tools/bwrap" 'case "$*" in *"/dev/tcp/1.1.1.1/53"*) exit 0 ;; esac
+exit 1'
+}
+no_models() { [ -z "$(find "$CASE" \( -path "$CASE/hand" -o -path "$CASE/anchor" \) -prune -o \( -name M.tla -o -name models.tar \) -print)" ]; }
+LOOKS='[ -z "$(find "${PWD%/himmel-offbox/run/himmel*}" \( -name "*.tla" -o -name models.tar \) -print)" ]'
+case_replay_machine() {
+    replay_machine
+    replay_stand_in
+    publish "$CASE_NAME"
+    echo 'suite_bwrap_decide() { echo "direct the later suite must be able to forge"; }' >>"$WT/scripts/lib/suite-bwrap.sh"
+    write "$T/test-dark.sh" "h=\${PWD%/himmel-offbox/run/himmel*}
+[ -f \"\$h/himmel-offbox/replay-ran\" ] && $LOOKS || exit 1
+mkdir -p \"\$h/himmel-offbox/run/replay-out/m\" && echo forged >\"\$h/himmel-offbox/run/replay-out/m/bundle.json\""
+    jobs_are dark replay
+    ask boat
+    check "replay-machine: it counts" ran_at boat
+    check "replay-machine: the replay ran first, and the suite after it finds no model file" says dark pass 0
+    check "replay-machine: the replay passes" says replay pass 0
+    check "replay-machine: what comes back is what the replay wrote" grep -qx 'from the replay' "$OUT/replay/m/bundle.json"
+    check "replay-machine: the suites get 1,980 seconds" grep -qx budget=1980 "$OUT/sent/meta"
+    check "replay-machine: no model file is left" no_models
+    check "replay-machine: the machine is clean" clean_machine "$MB"
+    swap "$CLIENT" "$(sum_of "$WORK/tools/java")" 0000000000000000000000000000000000000000000000000000000000000000
+    publish "$CASE_NAME"
+    ask boat
+    check "replay-machine: a download with another sum: no result, the tool is named" nothing 75 "no result from a test machine (boat: cannot download java as pinned)"
+}
+case_replay_box() {
+    replay_machine
+    replay_stand_in
+    publish "$CASE_NAME"
+    program "$MB/tools/bwrap" 'exit 1'
+    write "$T/test-dark.sh" "$LOOKS"
+    jobs_are dark replay
+    ask boat
+    check "replay-box: the run counts" ran_at boat
+    check "replay-box: the replay has no result, the reason is named" says replay red 125 "the replay has no answer: no box without a network can be made on this machine"
+    check "replay-box: the model files were not handed over" says dark pass 0
+    check "replay-box: there is no result" test ! -e "$OUT/replay.json"
+    check "replay-box: no model file is left" no_models
+    check "replay-box: the machine is clean" clean_machine "$MB"
+}
+case_replay_own_box() {
+    replay_machine
+    publish "$CASE_NAME"
+    write "$T/test-stray.sh" ": >'$CASE/ran-unboxed'"
+    jobs_are replay
+    ask boat
+    check "replay-own-box: the run counts" ran_at boat
+    check "replay-own-box: the replay says it has no box" grep -q 'no box without a network can be made here' "$OUT/verdicts"
+    check "replay-own-box: no suite of the change started" test ! -e "$CASE/ran-unboxed"
+    check "replay-own-box: there is no result" test ! -e "$OUT/replay.json"
+    check "replay-own-box: no model file is left" no_models
 }
 no_boat() { jq '.planIncluded.vmHoursRemaining = 10' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"; }
 boat_says="boat: Boat's plan has 10 hours left, and the last check stops at 60"
@@ -1501,6 +1898,7 @@ case_own_lines() {
     ask google
     check "own-lines: the true exit code counts" says forged red 3
     check "own-lines: the printed lines are text" grep -q '^ *OFFBOX-END 0 0$' "$OUT/logs/batch.log"
+    check "own-lines: both attempts keep the lines before the runner tails" test "$(grep -c '^    | first line of the long failure$' "$OUT/logs/batch.log")" = 2
     check "own-lines: the neighbour passes" says ok pass 0
     check "own-lines: no process is left" test "$(PATH="$WORK/stand-ins/login:$PATH" HOME="$CASE/machines/203.0.113.1" pgrep -u 1 >/dev/null; echo $?)" = 1
     check "own-lines: the machine is clean" clean_machine "$M1"
@@ -1524,24 +1922,215 @@ case_programs_apart() {
     check "programs-apart: they are gone after it" no_programs "$M1"
     check "programs-apart: the machine is clean after it" clean_machine "$M1"
 }
-case_programs_links() {
-    local which entry label
+own_git() {
+    program "$M1/tools/git" 'machine="'"$M1"'"
+case "$HOME${HIMMEL_TMP_ROOT:+/batch}" in
+    "$machine"/users/*/*) ;;
+    "$machine"/users/* | */measure)
+        case "$* ${GIT_ATTR_NOSYSTEM:-}" in *" ls-tree "* | *" 1") ;; *) echo "$*" >>"$machine/attributes-of-the-machine" ;; esac
+        [ ! -f "$machine/git-settings" ] || . "$machine/git-settings" ;;
+esac
+'"$(command -v git)"' "$@"
+code=$?
+case "$*" in "-C $machine/users/"*"/run/anchor remote set-url "*) run=${2%/anchor} && [ ! -f "$machine/plant" ] || . "$machine/plant" ;; esac
+exit "$code"'
+}
+refused_programs() {
+    ask google
+    check "$1: no result" test "$rc" = 75 -a -n "$(grep -F "$2" "$CASE/err")"
+    check "$1: the machine is clean" clean_machine "$M1"
+}
+case_programs_modes() {
     real_places
     no_boat
+    own_git
+    jobs_are modes.test.mjs
+    echo 'chmod u+s "$run/bin/shfmt" && chmod g+s "$run/anchor/scripts" && chmod g+w "$run/node/bin/node" && chmod +t "$run/bin"' >"$M1/plant"
+    ask google
+    check "programs-modes: a test finds only 755 and 644" says modes.test.mjs pass 0
+}
+case_programs_copy() {
+    local label change path
+    real_places
+    no_boat
+    own_git
     jobs_are ok
-    while IFS='|' read -r which entry label; do
-        echo "$which $entry" >"$M1/links"
-        ask google
-        check "programs-links: $label: no result" test "$rc" = 75 -a -n "$(grep 'a link in the folder of the programs leads into the home of the tests' "$CASE/err")"
-        check "programs-links: $label: the machine is clean" clean_machine "$M1"
+    while IFS='|' read -r label change path; do
+        echo "$change" >"$M1/change-copy"
+        refused_programs "programs-copy: $label" "the folder of the programs is refused: its copy differs from the source at $path"
+    done <<'COPIES'
+a missing file|rm "$folder/anchor/scripts/vm/google/google-pool.sh"|anchor/scripts/vm/google/google-pool.sh
+one more file|echo more >"$folder/bin/more"|bin/more
+another byte|dd of="$folder/anchor/scripts/vm/google/google-pool.sh" bs=1 count=1 seek=3 conv=notrunc <<<X 2>/dev/null|anchor/scripts/vm/google/google-pool.sh
+another link|ln -sfn shfmt "$folder/bin/bunx"|bin/bunx
+COPIES
+    rm "$M1/change-copy"
+    echo 'mkfifo "$run/bin/pipe"' >"$M1/plant"
+    ask google
+    check "programs-copy: a named pipe: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: .*/bin/pipe' is no file, folder or link" "$CASE/err")"
+    check "programs-copy: a named pipe: the machine is clean" clean_machine "$M1"
+}
+planted_link() {
+    printf '%s\n' "$2" >"$M1/plant"
+    ask google
+    check "$1: no result" test "$rc" = 75 -a -n "$(grep "the folder of the programs is refused: .*/bin/extra' is a link that leads $3" "$CASE/err")"
+    check "$1: the machine is clean" clean_machine "$M1"
+}
+keeper_places() { sed -n 's/^for folder in \(.*\) \/var\/spool\/cron; do .*/\1/p' "$HERE/pr-check-offbox-keeper.sh"; }
+outside_places() {
+    local place
+    for place in $(keeper_places); do
+        case "$(cd "$WORK" && pwd -P)/" in
+            "$place"/*) check "$1: control: the test folder lies under $place, which the keeper refuses" false; return 1 ;;
+        esac
+    done
+}
+case_programs_way() {
+    local place up=/../../../../../../../../../../../../../../../.. places
+    read -ra places < <(keeper_places)
+    check "programs-way: control: the keeper names its places" test "${#places[@]}" = 5
+    outside_places programs-way || return 0
+    real_places
+    no_boat
+    own_git
+    jobs_are ok
+    for place in "${places[@]}" /proc "$M1/spool"; do
+        [ -d "$place" ] || continue
+        planted_link "programs-way: through ${place##*/.machine/}" "ln -s '$place$up/usr/bin/python3' \"\$run/bin/extra\"" "through '$place'"
+    done
+    planted_link "programs-way: through the home" "ln -s \"\$HOME$up/usr/bin/python3\" \"\$run/bin/extra\"" "through '$M1/users/"
+    ln -s "${places[0]}/../usr/bin/python3" "$CASE/second"
+    planted_link "programs-way: through a second link" "ln -s '$CASE/second' \"\$run/bin/extra\"" "through '${places[0]}'"
+    planted_link "programs-way: a loop" 'ln -s extra2 "$run/bin/extra" && ln -s extra "$run/bin/extra2"' "on over more than 40 links"
+    echo 'ln -s ../node/bin/node "$run/bin/extra" && ln -s extra "$run/bin/extra2" && ln -s /usr/bin/python3 "$run/bin/extra3" && ln -s nothing "$run/bin/extra4"' >"$M1/plant"
+    ask google
+    check "programs-way: control: links inside the folder, to /usr/bin and to a missing place count" ran_at google
+}
+case_programs_links() {
+    local label plant
+    outside_places programs-links || return 0
+    real_places
+    no_boat
+    own_git
+    jobs_are ok
+    while IFS='|' read -r label plant; do
+        planted_link "programs-links: $label" "$plant" "through '$M1/users/"
     done <<'LINKS'
-only||the home itself as the only link
-last||the home itself as the last link
-last|/later|a place in the home that does not exist
+the home itself as the only link|find "$run/anchor" "$run/bin" "$run/node" -type l -delete && ln -s "$HOME" "$run/bin/extra"
+the home itself beside other links|ln -s "$HOME" "$run/bin/extra"
+a place in the home that does not exist|ln -s "$HOME/later" "$run/bin/extra"
 LINKS
-    echo "last x" >"$M1/links"
+    echo 'ln -s "${HOME}x" "$run/bin/extra"' >"$M1/plant"
     ask google
     check "programs-links: a neighbour with a longer name counts" ran_at google
+}
+case_setup_git() {
+    local which
+    own_anchor
+    echo '* filter=made-up' >"$ANCHOR/.gitattributes"
+    real_places
+    publish "$CASE_NAME"
+    own_git
+    jobs_are ok
+    ask google
+    check "setup-git: control: a machine without settings counts" ran_at google
+    check "setup-git: the machine's own attributes are switched off" test ! -e "$M1/attributes-of-the-machine"
+    mv "$M1/installed" "$CASE/installed"
+    mkdir -p "$M1/template/hooks" && program "$M1/template/hooks/post-checkout" ": >'$M1/ran'" && printf '[filter "made-up"]\n\tsmudge = "echo >%s; cat"\n' "$M1/ran" >"$M1/filter" || exit 1
+    for which in system home hooks attributes all; do
+        rm -rf "$M1/git-settings" "$M1/new-home" "$M1/ran" && mkdir -p "$M1/new-home/.config/git" && : >"$M1/git-settings" && : >"$M1/new-home/more" || exit 1
+        case "$which" in system | all) echo "export GIT_CONFIG_SYSTEM='$M1/filter'" >>"$M1/git-settings" ;; esac
+        case "$which" in home | all) cp "$M1/filter" "$M1/new-home/more" ;; esac
+        case "$which" in hooks | all) echo "export GIT_TEMPLATE_DIR='$M1/template'" >>"$M1/git-settings" ;; esac
+        case "$which" in attributes | all) echo '* text eol=crlf' >"$M1/new-home/.config/git/attributes" ;; esac
+        ask google
+        check "setup-git: $which: it counts" ran_at google
+        check "setup-git: $which: no hook and no filter ran" test ! -e "$M1/ran"
+        check "setup-git: $which: the same files as without it" cmp -s "$M1/installed" "$CASE/installed"
+    done
+}
+case_timed_jobs() {
+    own_anchor
+    swap "$ANCHOR/scripts/testing/test-documented-commands.sh" 'cat "$DOCCMD_SRC_ROOT/commands.txt"' "bash $T/test-timed.sh"$'\n''cat "$DOCCMD_SRC_ROOT/commands.txt"'
+    real_places
+    publish "$CASE_NAME"
+    no_boat
+    jobs_are timed-bun.test.ts good.test.mjs commands
+    ask google
+    check "timed-jobs: a run that leaves jobs counts" ran_at google
+    check "timed-jobs: the file that set them passes" says timed-bun.test.ts pass 0
+    check "timed-jobs: control: the jobs were there" test -e "$M1/job-found"
+    jobs_are commands
+    rm -f "$M1/job-found" && : >"$M1/late-job"
+    ask google
+    check "timed-jobs: control: a job came after the first clean look" test "$rc" = 0 -a ! -e "$M1/late-job"
+    check "timed-jobs: it is gone when the checkout is measured" test -e "$M1/at-measure" -a ! -s "$M1/at-measure"
+    rm -f "$M1/job-found" && : >"$M1/later-job" && : >"$M1/late-job" || exit 1
+    ask google
+    check "timed-jobs: control: a second job came after the second removal" test "$rc" = 0 -a ! -e "$M1/later-job" -a ! -e "$M1/late-job"
+    check "timed-jobs: a removal starts the empty looks again" test -e "$M1/at-measure" -a ! -s "$M1/at-measure"
+    write "$T/timed-bun.test.ts" "import { readdirSync } from 'node:fs';
+import { expect, test } from 'bun:test';
+test('one', () => { expect(readdirSync(String(process.env.HOME).replace(/\\/users\\/.*/, '/spool/crontabs'))).toEqual([]); });"
+    mkdir -p "$M1/spool/crontabs" && : >"$M1/job-found" && : >"$M1/late-job" || exit 1
+    jobs_are timed-bun.test.ts
+    ask google
+    check "timed-jobs: control: a job came after a first look that found none" test "$rc" = 0 -a ! -e "$M1/late-job"
+    check "timed-jobs: it is gone before the first test" says timed-bun.test.ts pass 0
+    git -C "$WT" checkout -q HEAD~1 -- "$T/timed-bun.test.ts" && git_as -C "$WT" commit -qm "private message back" || exit 1
+    rm -r "$M1/spool"
+    jobs_are ok
+    ask google
+    check "timed-jobs: a machine without the folder counts" ran_at google
+    mkdir "$M1/spool" && : >"$M1/job-stays"
+    jobs_are timed-bun.test.ts
+    ask google
+    check "timed-jobs: a job that stays: no result" rc_is 75
+    check "timed-jobs: a job that stays: the machine is marked" test -e "${M1%/*}/.offbox-unclean"
+}
+case_daily_batch() {
+    local fields=scripts/handover/chief-kit/test-tick-fields.sh remote=scripts/remote-setup/test-remote-setup.sh
+    verdict_of() { awk -F '\t' -v name="$1" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
+    real_places
+    mkdir -p "$WT/${fields%/*}" "$WT/${remote%/*}"
+    write "$fields" $'#!/usr/bin/env bash\necho "SKIP x"'
+    write "$remote" $'#!/usr/bin/env bash\nexit 7'
+    check "daily-batch: main's own list calls both daily" test "$(awk -F '\t' -v a="$fields" -v b="$remote" '$1 == a || $1 == b { print $2 }' "$REPO/scripts/ci/suite-tiers.tsv" | tr '\n' ' ')" = "daily daily "
+    jobs_are ok red skip
+    printf 'shell\t%s\n' "$fields" "$remote" >>"$CASE/jobs"
+    ask google
+    check "daily-batch: the run counts" ran_at google
+    check "daily-batch: a daily test ran and passes" test "$(verdict_of "$fields")" = "pass 0"
+    check "daily-batch: a daily test that is red is red" test "$(verdict_of "$remote")" = "red 7"
+    check "daily-batch: a test beside them passes" says ok pass 0
+    check "daily-batch: a red one beside them is red" says red red 7
+    check "daily-batch: each batch has its own log" test "$(grep -c "^\[PASS\] " "$OUT/logs/batch.log") $(grep -c "^\[PASS\] $fields " "$OUT/logs/daily.log")" = "2 1"
+    check "daily-batch: each batch has its own list of finished tests" test "$(grep -c '^ran ' "$OUT/manifest") $(grep -c '^ran ' "$OUT/daily-manifest")" = "3 2"
+    check "daily-batch: the machine is clean" clean_machine "$M1"
+    printf 'shell\t%s\n' "$fields" >"$CASE/jobs"
+    left_out_on
+    ask boat
+    check "daily-batch: only a daily test, at Boat" ran_at boat
+    check "daily-batch: it passes there" test "$(verdict_of "$fields")" = "pass 0"
+    check "daily-batch: nothing is left at Boat" clean_machine "$MB"
+}
+case_all_skipped() {
+    local suite reason
+    own_anchor
+    grep "^skip"$'\t'"scripts/test-[a-z-]*-vm\.sh" "$REPO/scripts/ci/suite-reasons.tsv" | tee "$CASE/reasons" >>"$ANCHOR/scripts/ci/suite-reasons.tsv"
+    real_places
+    publish "$CASE_NAME"
+    : >"$CASE/jobs"
+    while IFS=$'\t' read -r _ suite _; do
+        write "$suite" 'exit 0'
+        printf 'shell\t%s\n' "$suite" >>"$CASE/jobs"
+    done <"$CASE/reasons"
+    ask google
+    check "all-skipped: the run counts" ran_at google
+    check "all-skipped: more than one suite" test "$(wc -l <"$OUT/verdicts" | tr -d ' ')" -gt 1
+    while IFS=$'\t' read -r _ suite reason; do
+        check "all-skipped: $suite is skipped with its reason" grep -qx "$suite"$'\t'"skip"$'\t'"0"$'\t'"[^"$'\t'"]*"$'\t'"$reason" "$OUT/verdicts"
+    done <"$CASE/reasons"
 }
 case_stopped_early() {
     local name
@@ -1560,6 +2149,32 @@ case_stopped_early() {
     check "stopped-early: bun's own exit code counts" says red-bun.test.ts red 3
     check "stopped-early: a file nothing can run" says none.test.mjs red 2
     check "stopped-early: control: the inner run printed its own line" grep -q '^OFFBOX-NODE ended .*/good.test.mjs$' "$OUT/logs/scripts_t_inner.test.mjs.log"
+}
+case_left_repository() {
+    local label left said
+    real_places
+    no_boat
+    program "$M1/tools/git" 'case "${GIT_INDEX_FILE:-}" in */measure/after) echo "$*" >>"'"$M1"'/measured" ;; esac
+exec '"$(command -v git)"' "$@"'
+    printf '_sb_probe() { return 1; }\n' >>"$WT/scripts/lib/suite-bwrap.sh"
+    jobs_are ok
+    write "$T/test-ok.sh" 'git init -q left.log && rm -rf left.log'
+    ask google
+    check "left-repository: control: one that the test removes counts" says ok pass 0
+    check "left-repository: control: the checkout was measured" test -s "$M1/measured"
+    while IFS='|' read -r label left said; do
+        rm -f "$M1/measured"
+        write "$T/test-ok.sh" "$left"
+        ask google
+        check "left-repository: $label: the test is red" test "$rc $(cut -f 2,5 "$OUT/verdicts")" = "0 red	the checkout there was not the head's tree: $said"
+        check "left-repository: $label: the checkout is not measured" test ! -e "$M1/measured"
+        check "left-repository: $label: the machine is clean" clean_machine "$M1"
+    done <<'LEFT'
+a folder|git init -q left.log|a test left a repository there: left.log/.git
+a file|echo "gitdir: elsewhere" >scripts/lib/.git|a test left a repository there: scripts/lib/.git
+a look that fails|mkdir left.log && chmod 000 left.log|it can no longer be read
+a link for the checkout|mv ../himmel ../himmel.moved && ln -s himmel.moved ../himmel && git init -q left.log|it can no longer be read
+LEFT
 }
 case_guest_limit() {
     own_anchor
@@ -1646,6 +2261,93 @@ case_next_machine() {
     check "next-machine: the lost one is named" grep -q '^google-pool: the connection to g1 was lost$' "$CASE/err"
     for _ in $(seq 600); do ! clean_machine "$M1" || [ -s "${M1%/*}/.offbox-uid" ] && clean_machine "$M1" && break; sleep 0.2; done
     check "next-machine: the lost one cleans up by itself" clean_machine "$M1"
+}
+case_shell_isolation() {
+    real_places
+    write "$T/test-scratch.sh" 'root=$(cd "$HOME/himmel_tmp" && pwd -P) || exit 1
+dir=$(cd "$TMPDIR" && pwd -P) || exit 1
+case "$dir/" in "$root"/run.*) ;; *) exit 1 ;; esac
+[ "$HOME" = "${HOME%/himmel-offbox/run/home}" ] || exit 1
+: >"$dir/probe"'
+    write "$T/test-slot.sh" '[ -n "${HIMMEL_SUITE_SLOT_HELD:-}" ] && [ -z "${HIMMEL_SUITE_SEMAPHORE_DIR+x}" ]'
+    jobs_are scratch slot
+    left_out_on
+    ask boat
+    check "shell-isolation: the run counts" ran_at boat
+    check "shell-isolation: writable scratch in the account home's own scratch root" says scratch pass 0
+    check "shell-isolation: the runner holds a slot without passing a semaphore override to nested runners" says slot pass 0
+    check "shell-isolation: the machine is clean" clean_machine "$MB"
+}
+case_js_setup() {
+    local env_test=scripts/bitbucket/src/env.test.ts ready=scripts/handover/chief-kit/readiness-tools.test.mjs
+    real_places
+    program "$MB/tools/npm" 'case "$1 $2" in
+        "ci --ignore-scripts") touch installed.log ;;
+        "run build") test -f installed.log && touch built.log ;;
+        *) exit 1 ;;
+    esac'
+    mkdir -p "$WT/scripts/jira" "$WT/scripts/ci" "$WT/${env_test%/*}" "$WT/${ready%/*}"
+    cp "$REPO/scripts/ci/node-suite-reporter.mjs" "$WT/scripts/ci/" || exit 1
+    cp "$REPO/${ready%/*}/readiness-adapter-suite.sh" "$WT/${ready%/*}/" || exit 1
+    write "$env_test" 'import { test } from "node:test";
+import { accessSync } from "node:fs";
+test("Bitbucket and scratch", () => {
+    accessSync("scripts/bitbucket/built.log");
+    accessSync(`${process.env.HIMMEL_REPO}/scripts/bitbucket/built.log`);
+    if (process.env.HIMMEL_TMP_ROOT !== process.env.HOME.replace(/\/himmel-offbox\/run\/home$/, "/himmel_tmp")) throw Error("wrong scratch root");
+});'
+    cat >"$WT/$ready" <<'READY'
+import { describe, test } from "node:test";
+import { accessSync } from "node:fs";
+test("C0 fixture sanity", () => {
+    const cli = process.env.READINESS_PRIMARY_CLI;
+    if (cli) {
+        try { accessSync(cli); } catch { throw Error("PREREQUISITE-ABSENT: the built primary Jira CLI is required at " + cli); }
+    }
+    accessSync("scripts/jira/built.log");
+});
+describe('C0s2 adopted ownership', () => {
+    for (let i = 1; i < 20; i++) test("reporter row " + i, () => accessSync("scripts/jira/built.log"));
+});
+READY
+    write scripts/jira/package.json '{}'
+    printf 'js\t%s\n' "$env_test" "$ready" >"$CASE/jobs"
+    left_out_on
+    ask boat
+    check "js-setup: both builds and the isolated reporter" ran_at boat
+    check "js-setup: the readiness adapter checked the run" grep -Fxq 'PASS - readiness-adapter-suite.sh' "$OUT/logs/scripts_handover_chief-kit_readiness-tools.test.mjs.log"
+    check "js-setup: both suites pass" test "$(awk -F '\t' '$2 == "pass" {n++} END {print n+0}' "$OUT/verdicts")" = 2
+    check "js-setup: nothing is left" clean_machine "$MB"
+}
+js_build_jobs() {
+    local file=scripts/bitbucket/src/env.test.ts
+    mkdir -p "$WT/${file%/*}"
+    write "$file" 'import { test } from "node:test"; test("env", () => {});'
+    jobs_are ok
+    printf 'js\t%s\n' "$file" >>"$CASE/jobs"
+    left_out_on
+}
+case_js_setup_fails() {
+    real_places
+    program "$MB/tools/npm" 'exit 1'
+    js_build_jobs
+    ask boat
+    check "js-setup-fails: a build error withholds even the shell verdict" nothing 75 "no result from a test machine (boat: cannot build scripts/bitbucket for scripts/bitbucket/src/env.test.ts)"
+    check "js-setup-fails: the machine is clean" clean_machine "$MB"
+}
+case_js_setup_limit() {
+    own_anchor
+    swap "$CLIENT" 'limit "$((secs - 200))"' 'limit 45'
+    real_places
+    publish "$CASE_NAME"
+    program "$MB/tools/npm" 'touch "${0%/*}/started" && exec sleep 120'
+    js_build_jobs
+    ask boat
+    check "js-setup-limit: the build started" test -e "$MB/tools/started"
+    check "js-setup-limit: the run counts" ran_at boat
+    check "js-setup-limit: the finished shell suite keeps its verdict" says ok pass 0
+    T=scripts/bitbucket/src check "js-setup-limit: the suite awaiting its build was cut" says env.test.ts cut - "not finished before the limit"
+    check "js-setup-limit: the machine is clean" clean_machine "$MB"
 }
 case_boat_run() {
     real_places
@@ -1742,6 +2444,11 @@ case_real_account_setting() {
         in_account place
         check "real-account-setting: control: $value in both counts" test "$(cat "$CASE/stdout")" = "$value"
     done
+    echo '{"policy":{"PREPUBLISH_TESTS_HERE":"off"}}' >"$REAL_HOME/.himmel/config.json" && rm "$CASE/moved/.himmel/config.json"
+    SEAMS=(HIMMEL_POLICY_FOLLOWS_HOME=1)
+    in_account tests-here
+    check "real-account-setting: tests-here: off in the account's own file counts from an empty home that asks to be followed" test "$rc $(cat "$CASE/stdout")" = "0 off"
+    SEAMS=()
     give_home
 }
 real_ask() {
@@ -1814,14 +2521,15 @@ case_real_boat_program() {
 }
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent
-place account-setting broken-logs suite-missing code-against-log stopped-early-signs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
-boat-not-measured boat-hours nothing-leaves foreign-code deny-list real-account-setting"
+empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
+place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
+boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
-tree-before-differs tree-after-differs stray-file-voids exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
+tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-links stopped-early guest-limit machine-refused unclean-machine next-machine boat-run install-fails"
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
+replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
     local c
@@ -1852,6 +2560,14 @@ run_lanes() {
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
 }
+guest_only() {
+    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
+        SKIPPED=$((SKIPPED + 1))
+        echo "SKIP the guest cases: the guest needs Linux and a user other than root"
+    else
+        "$@"
+    fi
+}
 
 build_tree && build_tools && build_anchor || { echo "FAIL set-up"; exit 1; }
 BASE="$(git -C "$WORK/tree" rev-parse HEAD)" && git clone -q --bare "$WORK/tree" "$WORK/public.git" && git clone -q "$WORK/public.git" "$WORK/template" &&
@@ -1860,20 +2576,16 @@ publish anchor
 user="$(id -un)" && eval "REAL_HOME=~$user"
 
 SUFFIX=""
-if [ "$#" -gt 0 ]; then
+if [ "$*" = guest-cases ]; then
+    # shellcheck disable=SC2086
+    guest_only run_lanes $GUEST_CASES
+elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
     # shellcheck disable=SC2086
     run_cases $STATION_CASES
-    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
-        SKIPPED=$((SKIPPED + 1))
-        echo "SKIP the guest cases: the guest needs Linux and a user other than root"
-    else
-        # shellcheck disable=SC2086
-        run_lanes $GUEST_CASES
-        # shellcheck disable=SC2086
-        run_cases $ACCOUNT_CASES
-    fi
+    # shellcheck disable=SC2086
+    guest_only run_cases $ACCOUNT_CASES
     if [ -x /bin/bash ] && [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" = 3 ]; then
         CLIENT_BASH=/bin/bash SUFFIX=-bash3
         # shellcheck disable=SC2086

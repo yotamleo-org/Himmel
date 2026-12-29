@@ -30,7 +30,7 @@
 #   4. no hold: no key in the PR title carries held, operator-gated, operator-decision, operator or
 #      operator-present (read live from Jira); the chief doc's `## Live state` has no `merge-hold:`
 #      line naming the PR, a title key or `all`; the worker's brief has no `> **Merge:** chief`
-#   5. the judge requirement. A judge is required for a trust-path hit (ready-go's `TRUST: hit`), for
+#   5. the judge requirement. A judge is required for a trust-path hit (ready-go's `TRUST: hit`), a refactoring proof (no GO carries), for
 #      a brief that asks for one (the gen-briefs judge line, "the chief runs an opus judge before
 #      GO") and for a docs PR (every changed file under docs/ or a *.md file; decision 286).
 #      Then one verdict qid under verdicts/ must rule `**GO** for head <head>` for this PR
@@ -401,6 +401,10 @@ if [ -z "$NEED" ]; then
         *) fail 5 "cannot classify PR $PR's changed files (grep exit $NONDOCS_RC)" ;;
     esac
 fi
+RPROOF=$(printf '%s\n' "$RG" | grep '^REFACTOR-PROOF:') || RPROOF=""
+RP_NO=0
+[ "$RPROOF" != "REFACTOR-PROOF: no" ] || RP_NO=1
+[ "$RP_NO" -eq 1 ] || [ -n "$NEED" ] || NEED="a refactoring proof, or none could be ruled out (ready-check did not say REFACTOR-PROOF: no)"
 VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
@@ -526,7 +530,7 @@ if [ -z "$NEED" ]; then
     NO_JUDGE=1
     add_check 5 pass "no judge required"
 else
-    REALQ=""; NOOPQ=""; LAST_WHY=""
+    REALQ=""; NOOPQ=""; LAST_WHY=""; NOGO_WHY=""
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         case "$q" in [A-Za-z0-9]*) ;; *) fail 5 "the verdict directory '$q' is not a usable judge qid" ;; esac
@@ -534,7 +538,7 @@ else
         if VOUT=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "" "$ANCHOR"); then
             if real_go "$q" "$SHA"; then
                 REALQ="$REALQ$q"$'\n'
-            elif may_carry "$q" "$SHA"; then
+            elif [ "$RP_NO" -eq 1 ] && may_carry "$q" "$SHA"; then
                 NOOPQ="$NOOPQ$q"$'\n'
             else
                 LAST_WHY="$NOGO_WHY"
@@ -551,7 +555,7 @@ else
         GO_QID=$(printf '%s' "$NOOPQ" | head -n 1)
         [ -z "$GO_QID" ] || A_DELTA=none
     fi
-    if [ -z "$GO_QID" ]; then
+    if [ -z "$GO_QID" ] && [ "$RP_NO" -eq 1 ]; then
         while IFS= read -r q; do
             [ -n "$q" ] || continue
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -567,7 +571,10 @@ else
                 real_go "$q" "$jh" || continue
                 DC=$(cd "$ANCHOR" && bash "$HERE/delta-class.sh" --qid "$q" "$jh" "$SHA" 2>/dev/null) || DC=trust  # swallow-ok: a failed classifier reads trust, which refuses, below
                 LAST_DC="$DC"
-                if [ "$DC" = none ]; then GO_QID="$q"; CARRY_FROM="$jh"; break 2; fi
+                if [ "$DC" = none ]; then
+                    CM_OUT=$(go_clean_main_merge "$ANCHOR" "$jh" "$SHA") || { LAST_DC=""; LAST_WHY="$CM_OUT"; continue; }
+                    GO_QID="$q"; CARRY_FROM="$jh"; break 2
+                fi
             done <<< "$JHEADS"
         done <<< "$QIDS"
     fi
@@ -575,7 +582,7 @@ else
     A_QID="$GO_QID"
     if [ -n "$CARRY_FROM" ]; then
         A_DELTA=none
-        add_check 5 pass "$NEED: GO of $GO_QID at ${CARRY_FROM:0:8} carries (delta none)"
+        add_check 5 pass "$NEED: GO of $GO_QID at ${CARRY_FROM:0:8} carries (a clean merge of main ${CM_OUT:0:8})"
     else
         add_check 5 pass "$NEED: GO of $GO_QID at the head"
     fi
@@ -623,8 +630,8 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 
-mkdir -p "$ROOT/$SCOPE" || fail 9 'cannot open exact-head GO lock'
-exec 8>>"$ROOT/$SCOPE/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
+mkdir -p "$ROOT" || fail 9 'cannot open exact-head GO lock'
+exec 8>>"$ROOT/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
 { [ -n "${HIMMEL_FLOCK_BIN:-}" ] && declare -F himmel_flock >/dev/null 2>&1; } || fail 9 'cannot take exact-head GO lock'
 himmel_flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
 if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
@@ -651,7 +658,7 @@ if [ -n "$CARRY_FROM" ]; then
     { [ -z "$SCRATCH" ] || [ -d "$SCRATCH" ] || { (umask 077; mkdir -p "${SCRATCH%/*}") && { { mkdir -m 700 "$SCRATCH" && chmod g-s "$SCRATCH"; } || [ -d "$SCRATCH" ]; }; } 2>/dev/null; } &&
         { [ -z "$SCRATCH" ] || EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
     [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence: the judge scratch root ${SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run auto-go again"
-    printf 'auto-go: delta-class.sh classifies %s..%s as none, so the GO of %s on %s carries to this head.\n' "$CARRY_FROM" "$SHA" "$GO_QID" "$CARRY_FROM" > "$EVD/evidence.md" \
+    printf 'auto-go: delta-class.sh classifies %s..%s as none and the new head is a clean merge of main %s, so the GO of %s on %s carries to this head.\n' "$CARRY_FROM" "$SHA" "$CM_OUT" "$GO_QID" "$CARRY_FROM" > "$EVD/evidence.md" \
         || { rm -rf "$EVD"; fail 9 "cannot write the no-op evidence"; }
     WV_RC=0
     WV=$(bash "$HERE/write-verdict.sh" "$GO_QID" GO "$SHA" --pr "$PR" --delta-noop "$CARRY_FROM" --evidence-file "$EVD/evidence.md" --model auto-go --effort script 2>&1) || WV_RC=$?

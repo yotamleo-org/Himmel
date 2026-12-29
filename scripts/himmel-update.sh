@@ -104,6 +104,9 @@ report_plugin_gap() {
     fi
 
     local total=0 ok=0 missing="" shadowed="" drifted="" unknown_ver="" name other iv sv
+    local mp_dir="" rel fv
+    mp_dir=$(jq -r --arg m "$mp_name" '.[$m].source | select(.source == "directory") | .path // empty' \
+        "$(dirname "$installed_json")/known_marketplaces.json" 2>/dev/null | tr -d '\r' || true)
     # shellcheck disable=SC2016  # $k is a jq --arg, not a shell variable
     local entry_q='(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0])'
     while IFS= read -r name; do
@@ -126,6 +129,18 @@ report_plugin_gap() {
                 if [ -z "$sv" ] && [ "$bad_src" = 0 ]; then
                     sv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version // empty][0] // empty' "$market_json" 2>/dev/null | tr -d '\r' || true)
                 fi
+                rel=""
+                [ -z "$mp_dir" ] || rel=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .source | if type == "object" then .source else . end | strings][0] // empty' \
+                    "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                case "$rel" in
+                    "") [ -z "$mp_dir" ] || bad_src=1 ;;
+                    ./*)
+                        fv=$(jq -r '.version | strings' "$mp_dir/$rel/.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || fv=$(jq -r --arg n "$name" '[.plugins[] | select(.name == $n) | .version | strings][0] // empty' \
+                            "$mp_dir/.claude-plugin/marketplace.json" 2>/dev/null | tr -d '\r' || true)
+                        [ -n "$fv" ] || bad_src=1
+                        iv="$fv" ;;
+                esac
                 if [ "$bad_src" = 1 ]; then
                     unknown_ver="$unknown_ver $name"
                 elif [ -z "$sv" ]; then
@@ -150,8 +165,8 @@ $declared
 EOF
 
     if [ -z "$missing" ] && [ -z "$shadowed" ]; then
-        echo "    all $total @$mp_name plugins installed from @$mp_name."
-        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed"
+        echo "    all $total @$mp_name plugins installed from @$mp_name. Versions not compared here (--versions does)."
+        _probe_tool_row plugins up-to-date "$ok/$total @$mp_name installed, versions not compared"
         if [ -n "$unknown_ver" ]; then
             _ver_row plugins "$ok/$total installed" "$total declared" unknown "could not read version for:$unknown_ver${drifted:+; version drift:$drifted}"
         elif [ -n "$drifted" ]; then
@@ -396,20 +411,56 @@ restart_hermes_gateways() {
     return 0
 }
 
+codex_must_wait() {
+    local t3="${T3CODE_HOME:-$HOME/.t3}/userdata" busy names settings='{}'
+    CODEX_WAIT=""
+    if ! busy="$(bash "$ROOT/scripts/t3/thread-list.sh" --guard "$t3" 2>&1)" || [ -z "$busy" ]; then
+        CODEX_WAIT="it cannot be told whether a Codex session is working (${busy:-no answer})"
+        return 0
+    fi
+    [ "$busy" != '{"working":0,"unnamed":0,"instances":{}}' ] || { codex_say_unseen; return 1; }
+    [ ! -e "$t3/settings.json" ] || settings="$(cat "$t3/settings.json" 2>/dev/null)"
+    if ! names="$(printf '%s' "$busy" | jq -r --argjson s "${settings:-null}" '
+            if ($s | type) != "object" or (.working | type) != "number" or (.unnamed | type) != "number" or (.instances | type) != "object"
+               or (.working > 0 and .unnamed == 0 and ([.instances[] | select(. > 0)] | length) == 0) then error("unread") else . end
+            | ([.instances | to_entries[] | select(.value > 0) | .key
+                | . as $id
+                | select((($s.providerInstances[$id].driver?) // ($id | capture("^(?<d>claudeAgent|antigravity)(_|$)").d) // "codex")
+                    | . != "claudeAgent" and . != "antigravity")]
+               + (if .unnamed > 0 then ["a session that names no profile"] else [] end)) | join(", ")' 2>/dev/null)"; then
+        CODEX_WAIT="it cannot be told whether a Codex session is working (unreadable answer or T3 settings)"
+        return 0
+    fi
+    [ -n "$names" ] || { codex_say_unseen; return 1; }
+    CODEX_WAIT="a session works: $names"
+    return 0
+}
+
+codex_say_unseen() {
+    echo "    WARNING: only Codex sessions inside T3 are looked for. One started outside T3 is not seen: if hooks change, it refuses shell commands until you approve them."
+}
+
+codex_waits() {
+    echo "    waiting: the Codex setup is left as it is, because $CODEX_WAIT. The next full update tries again. To apply it now all the same: bash scripts/codex/install-himmel-codex.sh"
+    STATUS_codex_setup="waiting"; DETAIL_codex_setup="$CODEX_WAIT"
+}
+
 update_codex() {
     local mode="$1"
     echo ""
     echo "==> codex plugin re-sync + hooks.json sanitize"
+    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ -n "${CODEX_BIN:-}" ]; then
         if [ ! -x "$CODEX_BIN" ]; then
             echo "    skip: CODEX_BIN set but not executable ($CODEX_BIN)."
+            [ ! -d "$cache" ] || upd_left "Codex" "CODEX_BIN set but not executable"
             return 0
         fi
     elif ! command -v codex >/dev/null 2>&1; then
         echo "    skip: codex CLI not on PATH — codex side not provisioned."
+        [ ! -d "$cache" ] || upd_left "Codex" "codex CLI not on PATH"
         return 0
     fi
-    local cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache"
     if [ ! -d "$cache" ]; then
         echo "    skip: no codex plugin cache ($cache) — run scripts/codex/install-himmel-codex.sh first."
         return 0
@@ -423,8 +474,13 @@ update_codex() {
         echo "    codex provisioned — /himmel-ops:himmel-update (no --check) will re-sync plugins."
         return 0
     fi
+    if codex_must_wait; then
+        codex_waits
+        return 0
+    fi
     if ! bash "$installer"; then
         echo "    warn: codex re-provision failed (non-fatal) — run bash scripts/codex/install-himmel-codex.sh yourself." >&2
+        upd_left "Codex" "re-provision failed"
     fi
     return 0
 }
@@ -785,7 +841,7 @@ _runner_flag_value() {
 
 _pipeline_rearm_args() {
     local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" d fh hv sy he hdow
-    local hm sm lm vault feed prom act ig
+    local hm sm lm vault feed prom act ig xm
     fh=$(_cron_entry_time "$bin" HIMMEL-Pipeline-FetchHealth) || return 1
     hv=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Harvest) || return 1
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
@@ -803,10 +859,11 @@ _pipeline_rearm_args() {
     prom=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-promote .* --limit \([0-9]*\).*/\1/p') || return 1
     act=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-actions .* --limit \([0-9]*\).*/\1/p') || return 1
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
+    xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
-        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --vault "$vault"
+        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --x-media-limit "$xm" --vault "$vault"
 }
 
 _time_only_rearm_args() {
@@ -816,11 +873,21 @@ _time_only_rearm_args() {
     printf '%s\n' --force --time "${e% *}"
 }
 
+_driftfix_rearm_args() {
+    local bin="${DRIFTFIX_CRONTAB:-crontab}" d r m
+    d=$(_cron_entry_time "$bin" HIMMEL-DriftFix) || return 1
+    r=$(_cron_entry_time "$bin" HIMMEL-ForkResync) || return 1
+    [ "${d#* }" = "*" ] && [ "${r#* }" = "*" ] || return 1
+    m=$(_runner_flag_value "$1/drift-fix.sh" 's/.* --model \([^ ]*\) .*/\1/p') || return 1
+    printf '%s\n' --force --time "${d% *}" --resync-time "${r% *}" --model "$m"
+}
+
 _cadence_rearm_args() {
     local label="$1" bat_dir="$2" flags="$3" f
     case "$label" in
         steering-cull-cadence) _steering_cull_rearm_args "$bat_dir" ;;
         pipeline-cadence) _pipeline_rearm_args "$bat_dir" ;;
+        drift-fix-cadence) _driftfix_rearm_args "$bat_dir" ;;
         qmd-cadence) _time_only_rearm_args "${QMD_CADENCE_CRONTAB:-crontab}" HIMMEL-Qmd-Reindex ;;
         upstream-watch-cadence) _time_only_rearm_args "${UPSTREAMWATCH_CRONTAB:-crontab}" HIMMEL-UpstreamWatch ;;
         graph-choices-cadence) _time_only_rearm_args "${GRAPH_CHOICES_CRONTAB:-crontab}" HIMMEL-GraphChoices ;;
@@ -867,6 +934,7 @@ qmd-cadence|${QMD_CADENCE_BAT_DIR:-$uh/.claude/qmd-cadence}|scripts/luna/qmd-cad
 upstream-watch-cadence|${UPSTREAMWATCH_BAT_DIR:-$uh/.claude/upstream-watch-cadence}|scripts/upstreams/upstream-watch-cadence.sh|--force
 graph-choices-cadence|${GRAPH_CHOICES_BAT_DIR:-$uh/.claude/graph-choices-cadence}|scripts/graphify/graph-choices-cadence.sh|--force
 steering-cull-cadence|${STEERING_CULL_RUNNER_DIR:-$uh/.claude/steering-cull-cadence}|scripts/cleanup/steering-cull-cadence.sh|--force --proposal-dir <dir> [--chief <name>] [--backend <b>]
+drift-fix-cadence|${DRIFTFIX_BAT_DIR:-$uh/.claude/drift-fix-cadence}|scripts/upstreams/drift-fix-cadence.sh|--force [--time <HH:MM>] [--resync-time <HH:MM>] [--model <name>]
 EOF
     return 0
 }
@@ -1022,8 +1090,13 @@ EOF
     if [ "$hrc" -eq 2 ]; then
         _drift_add "codex registration indeterminate (startup-health failed without a plugin verdict)" "bash scripts/codex/startup-health.sh, then: bash scripts/codex/install-himmel-codex.sh if it reports plugin-unregistered"
     elif [ "$hrc" -eq 0 ]; then
-        if [ "$mode" = "check" ]; then
+        if skipped codex; then
+            _drift_add "codex plugin-unregistered, left as it is: asked for with --skip codex" "bash scripts/codex/install-himmel-codex.sh, then restart codex"
+        elif [ "$mode" = "check" ]; then
             echo "    would run scripts/codex/install-himmel-codex.sh (codex plugin-unregistered)"
+        elif codex_must_wait; then
+            codex_waits
+            _drift_add "codex plugin-unregistered, left as it is: $CODEX_WAIT" "the next update tries again"
         else
             echo "    codex plugin-unregistered — running scripts/codex/install-himmel-codex.sh"
             if [ -f "$cinstaller" ]; then bash "$cinstaller" >/dev/null 2>&1 || true; fi
@@ -1307,12 +1380,26 @@ run_env_migration() {
     echo ""
     echo "==> .env migration"
     out=$(bash "$script" --dry-run --env "$envfile" 2>&1) || rc=$?
+    local full=0 owed
+    if [ "$UPD_FULL" = 1 ] || [ "$UPD_VERBOSE" = 1 ]; then full=1; fi
     case "$rc:$out" in
+        0:*"scrub only: "*)
+            owed=${out#*"scrub only: "}; owed=${owed%% *}
+            STATUS_env_migration="up-to-date"; DETAIL_env_migration="nothing to move; backup cleanup owed"
+            if [ "$full" = 1 ]; then
+                printf '%s\n' "$out" | sed 's/^/    /'
+            else
+                printf '%s\n' "$out" | grep -F 'WARN the quote opened' | sed 's/^/    /'
+                printf '    backup cleanup owed: %s file(s) still hold secret lines — when ready: bash %q -y\n' "$owed" "$script"
+            fi
+            return 0 ;;
         0:*"nothing to move"*)
             case "$out" in
                 *"WARN no keyring backend"*)
                     STATUS_env_migration="incomplete"; DETAIL_env_migration="no unlocked keyring: secrets not moved to a keyring; see the WARN above" ;;
-                *) STATUS_env_migration="up-to-date" ;;
+                *)
+                    STATUS_env_migration="up-to-date"
+                    [ "$full" = 1 ] || out=$(printf '%s\n' "$out" | grep -F 'WARN the quote opened') || return 0 ;;
             esac ;;
         0:*"dry run: nothing written"*)
             STATUS_env_migration="pending"; DETAIL_env_migration="apply: bash scripts/setup/migrate-env.sh -y" ;;
@@ -1416,11 +1503,13 @@ sync_t3_providers() {
     out=$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK bash "$ROOT/scripts/t3/provider-instances.sh" --apply --settings-file "$file" 2>&1) || rc=$?
     printf '%s\n' "$out" | sed 's/^/    /'
     case "$rc:$out" in
-        [05]:*"home is still stale after refresh"*)
-            STATUS_t3_providers="failed"; DETAIL_t3_providers="a Codex profile home is still stale; see the report above"
+        [05]:*"role skills are still stale after refresh"*)
+            STATUS_t3_providers="failed"; DETAIL_t3_providers="the shared Codex role skills are still stale; see the report above"
             return 1 ;;
-        0:*": home refreshed"*"(no change)"*)
-            STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed stale Codex profile homes" ;;
+        [05]:*"the role skills refresh waits, because "*)
+            STATUS_t3_providers="waiting"; DETAIL_t3_providers="shared Codex role skills are not refreshed; see the report above" ;;
+        0:*"refreshed shared Codex role skills"*"(no change)"*)
+            STATUS_t3_providers="updated"; DETAIL_t3_providers="refreshed the shared Codex role skills" ;;
         0:*"(no change)"*)
             STATUS_t3_providers="up-to-date"; DETAIL_t3_providers="every profile already has an instance" ;;
         0:*)
@@ -1583,10 +1672,33 @@ STATUS_tmp_reap="";                   DETAIL_tmp_reap=""
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_statechart="";                 DETAIL_statechart=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
+STATUS_codex_setup="";                DETAIL_codex_setup=""
 STATUS_bypass_daemon="";              DETAIL_bypass_daemon="" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+STATUS_cgroup_watch="";               DETAIL_cgroup_watch=""
 STATUS_telegram="";                  DETAIL_telegram=""
 STATUS_afk_helper="";                DETAIL_afk_helper=""
 PROBE_TOOL_ROWS=""
+
+UPD_LEFT=""
+upd_left() { UPD_LEFT="${UPD_LEFT:+$UPD_LEFT; }$1 ($2)"; }
+
+_note_services() {
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit found="" row status detail
+    for unit in himmel-ui.service luna-mcp.service telegram-bridge.service himmel-bypass-launchd.service; do
+        [ ! -e "$dir/$unit" ] || found="${found:+$found }$unit"
+    done
+    if [ -n "$found" ] && command -v systemctl >/dev/null 2>&1 && ! systemctl --user show-environment >/dev/null 2>&1; then
+        upd_left "services $found" "no user service connection: systemctl --user does not answer"
+    fi
+    [ "$STATUS_codex_setup" != waiting ] || upd_left "Codex" "${DETAIL_codex_setup//$'\n'/ }"
+    for row in "config_ui|$STATUS_config_ui|$DETAIL_config_ui" "luna_mcp|$STATUS_luna_mcp|$DETAIL_luna_mcp" \
+        "telegram|$STATUS_telegram|$DETAIL_telegram" "bypass_daemon|$STATUS_bypass_daemon|$DETAIL_bypass_daemon"; do # t13b-ok: status names only, starts nothing
+        IFS='|' read -r unit status detail <<< "$row"
+        case "$status|$detail" in
+            failed\|*|skipped\|"npm not on PATH"*) upd_left "$unit" "$detail" ;;
+        esac
+    done
+}
 
 UPD_SKIP=""
 UPD_DRIFT_RAN=""
@@ -1664,6 +1776,8 @@ update_marketplace() {
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
     if ! command -v "$claude_bin" >/dev/null 2>&1; then
         STATUS_marketplace="skipped"; DETAIL_marketplace="claude CLI not on PATH"
+        [ ! -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" ] ||
+            upd_left "Claude plugins" "claude CLI not on PATH"
         return 0
     fi
     if [ "$mode" = "check" ]; then
@@ -1907,6 +2021,71 @@ update_luna_mcp() {
     fi
     STATUS_luna_mcp="failed"; DETAIL_luna_mcp="rebuilt but systemctl --user try-restart $unit failed — restart it by hand"
     return 1
+}
+
+update_cgroup_watch() {
+    local mode="$1" name unit dir="$ROOT/scripts/station-ops" files file at started changed state would="" restarted="" bad=""
+    local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" gitdir common command_line delay="${HIMMEL_CGROUP_CONFIRM_SECS:-3}"
+    command -v systemctl >/dev/null 2>&1 || return 0
+    [ -f "$units/himmel-cgroup-warden.service" ] || [ -f "$units/himmel-cgroup-sampler.service" ] || return 0
+    if ! gitdir=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) ||
+       ! common=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+       [ -z "$gitdir" ] || [ -z "$common" ]; then
+        STATUS_cgroup_watch="failed"; DETAIL_cgroup_watch="cannot verify the primary checkout"
+        return 1
+    fi
+    [ "$gitdir" = "$common" ] || return 0
+    for name in warden sampler; do
+        unit="himmel-cgroup-$name.service"; files="cgroup-sampler.ts ../himmelctl/lib/cgroup.js ../config-ui/station-pressure.ts ../config-ui/token-file.ts"
+        [ "$name" != warden ] || files="cgroup-warden.ts $files"
+        grep -Fxq "ExecStart=/usr/bin/env bun $dir/cgroup-$name.ts" "$units/$unit" 2>/dev/null || continue
+        state=$(systemctl --user is-active "$unit" 2>/dev/null) || true
+        case "$state" in
+            inactive|deactivating|unknown) continue ;;
+            active|failed|activating) ;;
+            *) bad="$bad $unit (cannot read service state)"; continue ;;
+        esac
+        command_line=$(systemctl --user show "$unit" -p ExecStart --value 2>/dev/null) || command_line=""
+        case "$command_line" in
+            "") bad="$bad $unit (cannot read service command)"; continue ;;
+            *"argv[]=/usr/bin/env bun $dir/cgroup-$name.ts ;"*) ;;
+            *) continue ;;
+        esac
+        if [ "$state" != active ]; then bad="$bad $unit (not active: $state)"; continue; fi
+        started=$(busctl --user get-property org.freedesktop.systemd1 \
+            "/org/freedesktop/systemd1/unit/himmel_2dcgroup_2d${name}_2eservice" \
+            org.freedesktop.systemd1.Service ExecMainStartTimestamp 2>/dev/null) || started=""
+        started=${started#t }
+        case "$started" in ''|0|*[!0-9]*) bad="$bad $unit (start time not read)"; continue ;; esac
+        changed=0
+        for file in $files; do
+            at=$(date -r "$dir/$file" +%s%6N 2>/dev/null) || { bad="$bad $unit ($file time not read)"; continue 2; }
+            [ "$at" -le "$changed" ] || changed=$at
+        done
+        [ "$changed" -gt "$started" ] || continue
+        if [ "$mode" = "check" ]; then would="$would $unit"; continue; fi
+        case "$delay" in *[!0-9]*) bad="$bad $unit (invalid confirmation delay)"; continue ;; esac
+        if ! systemctl --user try-restart "$unit" >/dev/null 2>&1; then
+            bad="$bad $unit (restart refused)"; continue
+        fi
+        sleep "$delay" || { bad="$bad $unit (confirmation interrupted)"; continue; }
+        state=$(systemctl --user is-active "$unit" 2>/dev/null) || state=""
+        if [ "$state" = "active" ]; then restarted="$restarted $unit"; else bad="$bad $unit (not active after the restart)"; fi
+    done
+    [ -n "$would$restarted$bad" ] || return 0
+    echo ""; echo "==> memory watcher"
+    if [ -n "$bad" ]; then
+        STATUS_cgroup_watch="failed"; DETAIL_cgroup_watch="${bad# } — see: journalctl --user -u <unit>${restarted:+; restarted:$restarted}${would:+; would restart:$would}"
+        echo "    failed: $DETAIL_cgroup_watch"
+        return 1
+    fi
+    if [ -n "$would" ]; then
+        STATUS_cgroup_watch="skipped"; DETAIL_cgroup_watch="check mode — would restart${would} (its code changed)"
+    else
+        STATUS_cgroup_watch="updated"; DETAIL_cgroup_watch="its code changed; restarted$restarted"
+    fi
+    echo "    $DETAIL_cgroup_watch"
+    return 0
 }
 
 update_bypass_daemon() { # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -2339,11 +2518,17 @@ EOF
     if [ -n "$STATUS_statechart" ]; then
         printf '    %-14s %-14s %s\n' "statechart" "$STATUS_statechart" "$DETAIL_statechart"
     fi
+    if [ -n "$STATUS_codex_setup" ]; then
+        printf '    %-14s %-14s %s\n' "codex_setup" "$STATUS_codex_setup" "$DETAIL_codex_setup"
+    fi
     if [ -n "$STATUS_luna_mcp" ]; then
         printf '    %-14s %-14s %s\n' "luna_mcp" "$STATUS_luna_mcp" "$DETAIL_luna_mcp"
     fi
     if [ -n "$STATUS_bypass_daemon" ]; then # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         printf '    %-14s %-14s %s\n' "bypass_daemon" "$STATUS_bypass_daemon" "$DETAIL_bypass_daemon" # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    fi
+    if [ -n "$STATUS_cgroup_watch" ]; then
+        printf '    %-14s %-14s %s\n' "cgroup_watch" "$STATUS_cgroup_watch" "$DETAIL_cgroup_watch"
     fi
     if [ -n "$STATUS_telegram" ]; then
         printf '    %-14s %-14s %s\n' "telegram" "$STATUS_telegram" "$DETAIL_telegram"
@@ -2553,6 +2738,16 @@ EOF
 }
 
 sync_probe_tools() {
+    local rc=0
+    _sync_probe_tools "$1" || rc=$?
+    _report_behind_pin rtk "$1"
+    if [ "$rc" = 1 ]; then
+        case "$PROBE_TOOL_ROWS" in *'|failed|'*) ;; *) rc=0 ;; esac
+    fi
+    return "$rc"
+}
+
+_sync_probe_tools() {
     local mode="$1" registry guard upgrader entries drift_out
     local name unattended line latest inst manual out rc failed=0
     registry="${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}"
@@ -2601,7 +2796,15 @@ PY
             *)
                 inst="${line#*"$name": }"
                 if [ -z "$line" ]; then
-                    inst="not reported by the drift guard (gh unavailable?)"
+                    if [ "$name" = rtk ] && ! command -v rtk >/dev/null 2>&1; then
+                        inst="not installed"
+                    elif ! command -v gh >/dev/null 2>&1; then
+                        inst="latest release not checked: gh is not installed"
+                    elif ! gh auth status >/dev/null 2>&1; then
+                        inst="latest release not checked: gh is not signed in"
+                    else
+                        inst="latest release not checked: the drift check printed no line for $name"
+                    fi
                 fi
                 _probe_tool_row "$name" skipped "$inst"
                 case "$line" in
@@ -2689,7 +2892,7 @@ sync_graph() {
     local max="${HIMMEL_UPDATE_GRAPH_MAX_BEHIND:-$GRAPH_MAX_BEHIND}"
     local out="$ROOT/graphify-out" cfg="$HOME/.himmel/config.json"
     local host_re='(/Users/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/|\\Users\\|/home/[^/]+/|(^|[/\\])AppData([/\\]|$)|/tmp/claude-[0-9]+/|/var/folders/)'
-    local ls_out ls_rc=0 fetched bac gbac behind short stage="" lock f snap seeded
+    local ls_out ls_rc=0 fetched bac gbac short stage="" lock f snap seeded
     local -a snap_paths
     echo "==> graph-data fetch (the published himmel graph)"
     case "$max" in ''|*[!0-9]*) max=$GRAPH_MAX_BEHIND ;; esac
@@ -2737,11 +2940,17 @@ sync_graph() {
     bac=$(git -C "$ROOT" show "$fetched:built_at_commit" 2>/dev/null | head -n 1) || bac=""
     [[ "$bac" =~ ^[0-9a-fA-F]{7,40}$ ]] || { _graph_ast_only "graph-data has no valid built_at_commit"; return 0; }
     short="${bac:0:12}"
-    git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null \
-        || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD"; return 0; }
-    behind=$(git -C "$ROOT" rev-list --count "$bac..HEAD" 2>/dev/null) || behind=""
-    case "$behind" in ''|*[!0-9]*) _graph_ast_only "could not count the commits since $short"; return 0 ;; esac
-    [ "$behind" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $behind commits behind HEAD (limit $max)"; return 0; }
+    local apart rel="behind HEAD" range="$bac..HEAD"
+    if ! git -C "$ROOT" merge-base --is-ancestor "$bac" HEAD 2>/dev/null; then
+        rel="ahead of HEAD"; range="HEAD..$bac"
+        { git -C "$ROOT" fetch --quiet --no-tags "$remote" +refs/heads/main:refs/himmel/graph-main 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor "$bac" refs/himmel/graph-main 2>/dev/null \
+            && git -C "$ROOT" merge-base --is-ancestor HEAD "$bac" 2>/dev/null; } \
+            || { _graph_ast_only "the graph was built at $short, which is not an ancestor of HEAD nor a newer commit of $remote main"; return 0; }
+    fi
+    apart=$(git -C "$ROOT" rev-list --count "$range" 2>/dev/null) || apart=""
+    case "$apart" in ''|*[!0-9]*) _graph_ast_only "could not count the commits between HEAD and $short"; return 0 ;; esac
+    [ "$apart" -le "$max" ] || { _graph_ast_only "the graph was built at $short, $apart commits $rel (limit $max)"; return 0; }
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
@@ -2787,8 +2996,8 @@ sync_graph() {
         rm -rf "$snap"
     fi
     if [ "$seeded" -eq 1 ]; then
-        echo "    installed the graph built at $short ($behind commits behind HEAD); the local semantic pass is skipped"
-        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $behind behind; semantic pass skipped"
+        echo "    installed the graph built at $short ($apart commits $rel); the local semantic pass is skipped"
+        STATUS_graph="updated"; DETAIL_graph="installed graph built at $short, $apart $rel; semantic pass skipped"
     else
         echo "    installed the graph built at $short, but could not mark the semantic pass skipped (semantic-update.sh --seed-manifest failed)" >&2
         STATUS_graph="updated"; DETAIL_graph="installed graph built at $short; semantic pass NOT marked skipped"
@@ -2954,6 +3163,28 @@ _strip_install_enables() {
     if [ -n "$before" ]; then rm -f "$before"; fi
 }
 
+_record_installed_plugins() {
+    local settings="$1" mp_name="$2" pre="$3" spec="$4"
+    (
+        # shellcheck source=lib/provenance.sh
+        . "$ROOT/scripts/lib/provenance.sh" && ledger=$(prov_ledger_path) || exit 1
+        [ -f "$ledger" ] || exit 0
+        # shellcheck source=lib/provenance-identity.sh
+        . "$ROOT/scripts/lib/provenance-identity.sh" || exit 1
+        prov_begin --writer himmel-update.sh || exit 1
+        bad=0
+        unit=$(jq -nc --arg u "$spec" --arg m "$mp_name" '{unit:$u, fields:{cli_scope:"user", marketplace:$m, project_path:""}}')
+        token=$(prov_identity_live plugin "$unit" 2>/dev/null) || token=""
+        case "$token" in *[!0-9a-f]*) token="" ;; esac
+        ids=()
+        [ "${#token}" -ne 64 ] || ids=(--post-text "$token" --field identity_v=1)
+        prov_record register plugin "$settings" --unit "$spec" --scope user --class code --row plugins \
+            --field 'cli_scope="user"' --field "preexisted=$pre" --field "marketplace=$(jq -nc --arg v "$mp_name" '$v')" \
+            --field 'project_path=""' --writer himmel-update.sh ${ids[@]+"${ids[@]}"} || bad=1
+        prov_end "$([ "$bad" = 0 ] && echo ok || echo partial)" && exit "$bad"
+    ) || echo "    warn: could not record $spec for uninstall; it will leave it installed unless an earlier install recorded it as himmel's." >&2
+}
+
 install_missing_himmel_plugins() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
@@ -3041,10 +3272,24 @@ EOF
             return 0
         fi
     fi
+    local pre not_declared
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
+        pre=false
+        if [ -f "$settings" ]; then
+            not_declared=0
+            jq -e --arg k "$spec" '(.enabledPlugins // {}) | has($k)' "$settings" >/dev/null 2>&1 || not_declared=$?
+            if [ "$not_declared" -ne 1 ]; then pre=true; fi
+            if [ "$not_declared" -gt 1 ]; then
+                echo "    warn: could not read $settings before installing $spec; not claiming it as himmel's, so uninstall will leave it unless an earlier install recorded it as himmel's." >&2
+            fi
+        fi
         echo "    ==> claude plugin install $spec"
-        "$claude_bin" plugin install "$spec" </dev/null || failed="$failed $spec"
+        if ! "$claude_bin" plugin install "$spec" </dev/null; then
+            failed="$failed $spec"
+            continue
+        fi
+        _record_installed_plugins "$settings" "$mp_name" "$pre" "$spec" </dev/null
     done <<EOF
 $specs
 EOF
@@ -3363,6 +3608,249 @@ _node_vs_pin() {
     echo match
 }
 
+_tool_pin() {
+    local var
+    case "$1" in
+        bun)  [ ! -f "$ROOT/.bun-version" ] || tr -d '[:space:]' < "$ROOT/.bun-version"; return 0 ;;
+        node) var=NODE_VERSION ;;
+        uv)   var=UV_VERSION ;;
+        rtk)  var=RTK_VERSION ;;
+        *)    return 0 ;;
+    esac
+    local pins="$ROOT/scripts/machine-setup/installer-pins.sh"
+    [ ! -f "$pins" ] || sed -n "s/^$var=\"\([0-9][0-9.]*\)\".*/\1/p" "$pins" | head -1
+}
+
+_pin_left() { echo "left:$1"; }
+
+_pin_method() {
+    local tool="$1" found real owner pkg="" nvm_dir
+    found="$(command -v "$tool")"
+    real="$(_cli_realpath "$found" 2>/dev/null || echo "$found")"
+    owner="$(_cli_owner "$real")"
+    case "$owner" in
+        pacman) _pin_left "pacman owns it"; return 0 ;;
+        npm)    _pin_left "npm owns it"; return 0 ;;
+        brew)
+            case "$real" in */Cellar/*) pkg="${real#*/Cellar/}"; pkg="${pkg%%/*}" ;; esac
+            case "$pkg" in
+                ''|*@*) _pin_left "Homebrew installed it under a versioned or unknown name" ;;
+                *)
+                    if [ -O "${real%%/Cellar/*}/Cellar" ]; then echo "brew:$pkg"
+                    else _pin_left "another user's Homebrew owns it"; fi ;;
+            esac
+            return 0 ;;
+    esac
+    if [ "$tool" = node ]; then
+        nvm_dir="$(_cli_realpath "${NVM_DIR:-$HOME/.nvm}" 2>/dev/null || true)"
+        case "$real" in
+            "$(_cli_realpath "$HOME")"/*) ;;
+            *) _pin_left "it is not installed under your home folder"; return 0 ;;
+        esac
+        if [ -n "$nvm_dir" ] && [ -s "$nvm_dir/nvm.sh" ]; then
+            case "$real" in "$nvm_dir"/versions/node/v*/bin/node) echo nvm; return 0 ;; esac
+        fi
+        case "$real" in */node-versions/v*/installation/bin/node) echo fnm; return 0 ;; esac
+    else
+        local own=""
+        case "$tool" in
+            bun) own="$HOME/.bun/bin/bun" ;;
+            uv|rtk) own="$HOME/.local/bin/$tool" ;;
+        esac
+        if [ "$found" = "$own" ] && [ -f "$own" ] && [ ! -L "$own" ] && [ -O "$own" ] && [ -w "$(dirname "$own")" ]; then
+            echo "$tool-own"; return 0
+        fi
+    fi
+    _pin_left "Himmel does not recognise how it was installed"
+}
+
+_pin_run() {
+    # shellcheck source=lib/timeout-bin.sh
+    # shellcheck disable=SC1090,SC1091
+    [ -n "${_TIMEOUT_BIN:-}" ] || [ ! -f "$ROOT/scripts/lib/timeout-bin.sh" ] || . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
+    if [ -n "${_TIMEOUT_BIN:-}" ]; then "$_TIMEOUT_BIN" -k 10 900 "$@"; else "$@"; fi
+}
+
+_pin_platform() {
+    local os arch
+    case "$(uname -s 2>/dev/null)" in Darwin) os=darwin ;; Linux) os=linux ;; *) return 1 ;; esac
+    case "$(uname -m 2>/dev/null)" in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=aarch64 ;; *) return 1 ;; esac
+    echo "$os-$arch"
+}
+
+_pin_replace_binary() (
+    tool="$1" want="$2" dest="$HOME/.local/bin/$1"
+    [ "$tool" != bun ] || dest="$HOME/.bun/bin/bun"
+    # shellcheck source=machine-setup/installer-pins.sh
+    # shellcheck disable=SC1090,SC1091
+    . "$ROOT/scripts/machine-setup/installer-pins.sh" || exit 1
+    # shellcheck source=lib/prim.sh
+    # shellcheck disable=SC1090,SC1091
+    . "$ROOT/scripts/lib/prim.sh" || exit 1
+    plat="$(_pin_platform)" || { echo "no release for this system"; exit 1; }
+    tmp="$(TMPDIR="${dest%/*}" tmpdir)" || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    case "$tool" in
+        bun)
+            asset="bun-$plat"
+            if [ "$plat" = linux-x64 ] && ! grep -qw avx2 /proc/cpuinfo 2>/dev/null; then asset="$asset-baseline"; fi
+            base="https://github.com/oven-sh/bun/releases/download/bun-v$want"
+            asset_file="$asset.zip" sums=SHASUMS256.txt ;;
+        rtk)
+            case "$plat" in
+                linux-x64)      asset=x86_64-unknown-linux-musl ;;
+                linux-aarch64)  asset=aarch64-unknown-linux-gnu ;;
+                darwin-x64)     asset=x86_64-apple-darwin ;;
+                *)              asset=aarch64-apple-darwin ;;
+            esac
+            base="https://github.com/rtk-ai/rtk/releases/download/v$want"
+            asset_file="rtk-$asset.tar.gz" sums=checksums.txt ;;
+        uv)
+            case "$plat" in
+                linux-x64)      asset=x86_64-unknown-linux-gnu ;;
+                linux-aarch64)  asset=aarch64-unknown-linux-gnu ;;
+                darwin-x64)     asset=x86_64-apple-darwin ;;
+                *)              asset=aarch64-apple-darwin ;;
+            esac
+            asset="uv-$asset"
+            base="https://github.com/astral-sh/uv/releases/download/$want"
+            asset_file="$asset.tar.gz" sums="$asset.tar.gz.sha256" ;;
+    esac
+    sha=""
+    if [ "$tool" = bun ] && [ "$asset" = bun-linux-x64 ]; then sha="$(bun_sha256 "$want" 2>/dev/null)" || sha=""; fi
+    if [ -z "$sha" ]; then
+        curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$tmp/sums" "$base/$sums" \
+            || { echo "the checksum list could not be downloaded"; exit 1; }
+        sha="$(awk -v f="$asset_file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/sums")"
+        [ -n "$sha" ] || { echo "the release lists no checksum for $asset_file"; exit 1; }
+    fi
+    pin_fetch "$base/$asset_file" "$sha" "$tmp/asset" 2>&1 || exit 1
+    case "$tool" in
+        bun)
+            python3 -I -m zipfile -e "$tmp/asset" "$tmp/x" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/x/$asset/bun" ;;
+        rtk)
+            tar -xzf "$tmp/asset" -C "$tmp" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/rtk" ;;
+        uv)
+            tar -xzf "$tmp/asset" -C "$tmp" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/$asset/uv" ;;
+    esac
+    chmod 755 "$new" || exit 1
+    got="$(_cli_bare_version "$("$new" --version 2>/dev/null || true)")"
+    [ "$got" = "$want" ] || { echo "the downloaded program does not report $want here"; exit 1; }
+    if [ "$tool" = uv ]; then
+        atomic_write "${dest}x" < "$tmp/$asset/uvx" || { echo "the new uvx could not be put in place"; exit 1; }
+        chmod 755 "${dest}x" || exit 1
+    fi
+    mv -f "$new" "$dest" || { echo "the new program could not be put in place"; exit 1; }
+)
+
+_pin_nvm() {
+    # shellcheck disable=SC2016
+    _pin_run bash -c '
+        . "$1/nvm.sh" --no-use || exit 1
+        nvm install "$2" --reinstall-packages-from="$3" && nvm alias default "$2"
+    ' _ "${NVM_DIR:-$HOME/.nvm}" "$1" "$2" </dev/null
+}
+
+_pin_nvm_default() {
+    bash -c '. "$1/nvm.sh" --no-use && nvm version default' _ "${NVM_DIR:-$HOME/.nvm}" </dev/null 2>/dev/null
+}
+
+_pin_blocked() {
+    local tool="$1" want="$2" method="$3" current default offered others pkg
+    case "$method" in
+        nvm)
+            default="$(_pin_nvm_default)"
+            current="$(_cli_realpath "$(command -v node)")"; current="${current%/bin/node}"; current="${current##*/}"
+            if [ "$default" = "v$want" ]; then echo 'done'
+            elif [ "$default" != "$current" ]; then echo "your nvm default is $default, not the $current in use"; fi ;;
+        fnm)
+            default="$(fnm default 2>/dev/null)"
+            current="$(_cli_realpath "$(command -v node)")"; current="${current%/installation/bin/node}"
+            others=""
+            for pkg in "$current"/installation/lib/node_modules/*; do
+                case "${pkg##*/}" in npm|corepack|'*') ;; *) others="$others${others:+ }${pkg##*/}" ;; esac
+            done
+            current="${current##*/}"
+            if [ "$default" = "v$want" ]; then echo 'done'
+            elif [ "$default" != "$current" ]; then echo "your fnm default is $default, not the $current in use"
+            elif [ -n "$others" ]; then echo "its global packages ($others) would not move to a new fnm version"; fi ;;
+        brew:*)
+            offered="$(brew info --json=v2 "${method#brew:}" 2>/dev/null | jq -r '.formulae[0].versions.stable // empty' 2>/dev/null)"
+            [ "$offered" = "$want" ] || echo "Homebrew offers ${offered:-nothing readable}, not the pinned $want" ;;
+    esac
+}
+
+_pin_apply() {
+    local tool="$1" want="$2" method="$3" current after out prefix
+    case "$method" in
+        bun-own|uv-own|rtk-own)
+            out="$(_pin_replace_binary "$tool" "$want" 2>&1)" || { _last_line_trimmed "$out"; return 1; }
+            after="$("$HOME/$([ "$tool" = bun ] && echo .bun || echo .local)/bin/$tool" --version 2>/dev/null)" ;;
+        nvm)
+            current="$(_cli_realpath "$(command -v node)")"; current="${current%/bin/node}"; current="${current##*/}"
+            out="$(_pin_nvm "$want" "$current" 2>&1)" || { _last_line_trimmed "$out"; return 1; }
+            after="$("${NVM_DIR:-$HOME/.nvm}/versions/node/v$want/bin/node" --version 2>/dev/null)" ;;
+        fnm)
+            out="$({ _pin_run fnm install "$want" && fnm default "$want"; } 2>&1 </dev/null)" || { _last_line_trimmed "$out"; return 1; }
+            after="$(fnm default 2>/dev/null)" ;;
+        brew:*)
+            out="$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
+                _pin_run brew upgrade "${method#brew:}" 2>&1 </dev/null)" || { _last_line_trimmed "$out"; return 1; }
+            prefix="$(brew --prefix 2>/dev/null)"
+            after="$("$prefix/opt/${method#brew:}/bin/$tool" --version 2>/dev/null)" ;;
+    esac
+    [ "$(_cli_bare_version "$after")" = "$want" ] || { echo "it still does not report $want afterwards"; return 1; }
+}
+
+_report_behind_pin() {
+    local tool="$1" mode="$2" want have method why="" state detail
+    command -v "$tool" >/dev/null 2>&1 || return 0
+    want="$(_tool_pin "$tool")"
+    [ -n "$want" ] || return 0
+    have="$(_cli_bare_version "$("$tool" --version 2>/dev/null || true)")"
+    [ "$(_node_vs_pin "$have" "$want")" = behind ] || return 0
+    local failed_before=""
+    case $'\n'"$PROBE_TOOL_ROWS" in *$'\n'"$tool|failed|"*) failed_before=1 ;; esac
+    if [ "$mode" = "apply" ] && [ "$tool" = rtk ] && ! _vm_proof_gate toolchain; then mode=held; fi
+
+    method="$(_pin_method "$tool")"
+    case "$method" in
+        left:*) why="${method#left:}" ;;
+        brew:*)
+            [ "$mode" != "apply" ] || brew update --quiet >/dev/null 2>&1 </dev/null || true
+            why="$(_pin_blocked "$tool" "$want" "$method")" ;;
+        *)  why="$(_pin_blocked "$tool" "$want" "$method")" ;;
+    esac
+
+    [ "$mode" != "held" ] || why="held by the VM-first gate (vm.mode=none or an unreadable setting)"
+
+    if [ "$why" = 'done' ]; then
+        echo "    $tool $want is already installed; new terminals use it, this one still has $have."
+        state=up-to-date detail="$want"
+    elif [ -n "$why" ]; then
+        echo "    $tool $have is behind its pin $want and is left alone: $why."
+        state=skipped detail="have $have, wanted $want — left alone: $why"
+    elif [ "$mode" != "apply" ]; then
+        echo "    $tool $have is behind its pin $want; an update would bring it to $want."
+        return 0
+    elif why="$(_pin_apply "$tool" "$want" "$method")"; then
+        echo "    $tool was updated from $have to $want."
+        state=updated detail="$have -> $want"
+    else
+        echo "    $tool could not be updated to $want, so $have stays: $why"
+        state=failed detail="$have stays — $why"
+    fi
+    [ "$mode" != "check" ] || return 0
+    [ -z "$failed_before" ] || [ "$state" = updated ] || [ "$state" = failed ] || return 0
+    PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
+    [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
+    _probe_tool_row "$tool" "$state" "$detail"
+}
+
 report_toolchain() {
     local mode="$1"
     echo ""
@@ -3370,7 +3858,7 @@ report_toolchain() {
     warn_bun_versions
     if [ "$mode" = "apply" ] && ! _vm_proof_gate toolchain; then
         _probe_tool_row bun skipped "HELD by the VM-first gate"
-        mode=check
+        mode=held
     fi
 
     local nvmrc="$ROOT/.nvmrc"
@@ -3398,15 +3886,6 @@ report_toolchain() {
             echo "    node $node_ver is ahead of pin (.nvmrc $pin) — report only; the pin was not moved."
         elif [ "$verdict" = "behind" ]; then
             echo "    node $node_ver is behind pin (.nvmrc $pin) — NOT moving it automatically."
-            if [ -f "$HOME/.nvm/nvm.sh" ]; then
-                echo "    fix (nvm): . \"\$HOME/.nvm/nvm.sh\" && nvm install $pin && nvm alias default $pin"
-            elif command -v fnm >/dev/null 2>&1; then
-                echo "    fix (fnm): fnm install $pin && fnm default $pin"
-            else
-                echo "    fix: install node $pin via your version manager (or https://nodejs.org), then re-run."
-            fi
-            echo "    after moving node by hand, re-check the guardrail-mode block just below — a node move is"
-            echo "    exactly what can leave its baked path in ~/.claude/settings.json stale."
         else
             echo "    node $node_ver matches the .nvmrc pin ($pin)."
         fi
@@ -3422,28 +3901,25 @@ report_toolchain() {
     fi
 
     if command -v bun >/dev/null 2>&1; then
-        local bun_ver bun_path bun_owner bun_fix bun_pin=""
+        local bun_ver bun_pin
         bun_ver="$(bun --version 2>/dev/null)"
-        bun_path="$(_cli_realpath "$(command -v bun)" 2>/dev/null || command -v bun)"
-        bun_owner="$(_cli_owner "$bun_path")"
-        [ -f "$ROOT/.bun-version" ] && bun_pin="$(tr -d '[:space:]' < "$ROOT/.bun-version")"
-        case "$bun_owner" in
-            pacman) bun_fix="sudo pacman -Syu bun" ;;
-            brew)   bun_fix="brew upgrade bun" ;;
-            npm)    bun_fix="npm install -g bun@${bun_pin:-<the .bun-version pin>}" ;;
-            *)      bun_fix="bash scripts/machine-setup/ubuntu.sh   (installs the checksum-pinned bun${bun_pin:+ $bun_pin})" ;;
+        bun_pin="$(_tool_pin bun)"
+        local bun_verdict=match
+        [ -z "$bun_pin" ] || bun_verdict="$(_node_vs_pin "$bun_ver" "$bun_pin")"
+        case "$bun_verdict" in
+            match|ahead)
+                echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
+                if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi ;;
+            unknown)
+                echo "    bun '$bun_ver' cannot be compared with the .bun-version pin $bun_pin — report only."
+                if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
         esac
-        if [ -z "$bun_pin" ] || [ "$bun_ver" = "$bun_pin" ]; then
-            echo "    bun $bun_ver${bun_pin:+ matches the .bun-version pin} — report only."
-            if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi
-        else
-            echo "    bun $bun_ver differs from the .bun-version pin ($bun_pin) — NOT self-upgrading (the built-in updater installs an unverified latest build)."
-            echo "    fix: $bun_fix   (bun is at $bun_path${bun_owner:+, owned by $bun_owner})"
-            if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "pinned $bun_pin, have $bun_ver — run: $bun_fix"; fi
-        fi
     else
         echo "    bun: not on PATH — the qmd fork update and the jira CLI's bun fallback are both disabled (see above)."
     fi
+
+    local t
+    for t in node uv bun; do _report_behind_pin "$t" "$mode"; done
     return 0
 }
 
@@ -3739,7 +4215,7 @@ Modes:
                       alone; a running review panel or Config UI action defers
                       the whole run. What the auto-update cadence runs.
 USAGE
-    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
+    printf '%s\n' '  --only <item>       run ONE step: pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes cgroup_watch' # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names it in the usage text
     cat <<'USAGE'
                       luna_template graphify graph marketplaces toolchain tools
                       drift drift-check (installer-drift pass; -check is read-only)
@@ -3762,7 +4238,9 @@ USAGE
 Options (any position):
   --skip <name>[,<name>]
                       full update and --check only: leave these steps out
-                      (the --only names, e.g. --skip hermes,env_migration);
+                      (the --only names, e.g. --skip hermes,env_migration,
+                      and codex = the Codex setup, luna_mcp = the Luna search
+                      server, which have no --only form);
                       the status table shows each as left out
   -v, -vv, -vvv, --verbose
                       print the full step-by-step output; the default shows
@@ -3898,7 +4376,7 @@ BEGIN {
     RE_DIM = "up-to-date|up to date|unchanged|is current|: current|matches the|already|no drift|no unconverged|nothing (to|was|written|changed|new)|no-op|skip|lean floor:|= pin|checking [0-9]+ tool|not behind|^[ \t]*none[.]?$|every .* matches|plugins installed from|report only|guardrail-mode=|check mode"
     RE_YEL = "would |available|behind|stale|older|differ|pending|restart|needs|attention|unverified|refus|denied|missing|not installed|not found|drift|manual|operator|remedy|sudo|disabled|requires|required"
     RE_GRN = "updated|installed|restarted|rebuilt|refreshed|fast-forward|synced|success|(^|[^a-z])ok([^a-z]|$)"
-    RE_ALWAYS = "update chain status|himmel updated|retired plugin"
+    RE_ALWAYS = "update chain status|himmel updated|himmel update not complete|retired plugin"
     RE_KV = "(api[_-]?key|token|secret|passw(or)?d)[ \t]*[=:][ \t]*([\"'].*|[^ \t]+)"
     decided = 1; nbuf = 0; rules_only = 0
 }
@@ -4054,7 +4532,8 @@ case "${1:-}" in
         exit 2 ;;
 esac
 
-UPD_ITEMS="pull marketplace jira_cli config_ui statechart bypass_daemon telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" # t13b-ok: step names only, starts nothing
+UPD_ITEMS="pull marketplace jira_cli config_ui statechart bypass_daemon cgroup_watch telegram afk_helper qmd_fork hermes luna_template graphify graph marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links tmp_reap" # t13b-ok: step names only, starts nothing
+UPD_SKIP_MORE="codex luna_mcp"
 
 if [ -n "$upd_skip_given" ]; then
     case "${1:-}" in
@@ -4066,15 +4545,15 @@ if [ -n "$upd_skip_given" ]; then
     IFS=', ' read -r -a upd_names <<< "${upd_skip_given//$'\n'/ }"
     for upd_a in ${upd_names[@]+"${upd_names[@]}"}; do
         [ -n "$upd_a" ] || continue
-        case " $UPD_ITEMS " in
+        case " $UPD_ITEMS $UPD_SKIP_MORE " in
             *" $upd_a "*) case " $UPD_SKIP " in *" $upd_a "*) ;; *) UPD_SKIP="${UPD_SKIP:+$UPD_SKIP }$upd_a" ;; esac ;;
             *)
-                echo "update --skip: unknown item '$upd_a' — nothing was run. One of: $UPD_ITEMS" >&2
+                echo "update --skip: unknown item '$upd_a' — nothing was run. One of: $UPD_ITEMS $UPD_SKIP_MORE" >&2
                 exit 2 ;;
         esac
     done
     if [ -n "$upd_skip_next" ] || [ -z "$UPD_SKIP" ]; then
-        echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS" >&2
+        echo "update --skip: needs a name — nothing was run. One of: $UPD_ITEMS $UPD_SKIP_MORE" >&2
         exit 2
     fi
 fi
@@ -4169,6 +4648,7 @@ if [ "${1:-}" = "--only" ]; then
         config_ui)     update_config_ui force   || only_rc=1 ;;
         statechart)    update_statechart_renderer apply || only_rc=1 ;;
         bypass_daemon) update_bypass_daemon force || only_rc=1 ;; # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        cgroup_watch)  update_cgroup_watch apply || only_rc=1 ;;
         telegram)      update_telegram_bridge force || only_rc=1 ;;
         afk_helper)    update_afk_helper apply ;;
         qmd_fork)      update_qmd_fork apply    || only_rc=1 ;;
@@ -4251,10 +4731,11 @@ if [ "${1:-}" = "--check" ] || [ "${1:-}" = "--dry-run" ]; then
     step config_ui update_config_ui check || true
     step statechart update_statechart_renderer check || true
     step bypass_daemon update_bypass_daemon check || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    step cgroup_watch update_cgroup_watch check || true
     step telegram update_telegram_bridge check || true
     step qmd_fork update_qmd_fork check || true
     step hermes run_hermes_step check || true
-    update_codex check || true
+    step codex update_codex check || true
     update_antigravity_backstop check || true
     step clis sync_agent_clis check || true
     step luna_template update_luna_template check || true
@@ -4413,7 +4894,7 @@ ensure_bus_state_dirs() {
     return 0
 }
 
-update_codex apply
+step codex update_codex apply
 update_antigravity_backstop apply
 step clis sync_agent_clis apply || true
 rewire_statusline
@@ -4422,8 +4903,9 @@ step graphify sync_graphify
 step graph sync_graph apply || true
 step config_ui update_config_ui apply || true
 step statechart update_statechart_renderer apply || true
-update_luna_mcp || true
+step luna_mcp update_luna_mcp || true
 step bypass_daemon update_bypass_daemon apply || true # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+step cgroup_watch update_cgroup_watch apply || chain_rc=1
 step telegram update_telegram_bridge apply || true
 step marketplaces sync_marketplaces
 install_missing_himmel_plugins apply
@@ -4439,6 +4921,7 @@ step toolchain report_toolchain apply
 step tools sync_probe_tools apply || true
 report_guardrail_block
 report_dependency_readiness
+[ ! -f "$ROOT/scripts/lib/station-facts-block.sh" ] || bash "$ROOT/scripts/lib/station-facts-block.sh" --update || true
 ensure_bus_state_dirs
 report_qmd_daemon_restart
 step drift report_drift apply
@@ -4447,6 +4930,7 @@ step t3_providers sync_t3_providers || true
 step harness_links sync_harness_links || true
 step tmp_reap sync_tmp_reap || true
 
+_note_services
 print_status_table
 
 gap_audit_offer_safe() {
@@ -4476,9 +4960,12 @@ if [ "$chain_rc" -ne 0 ]; then
     exit 1
 fi
 
+if [ -z "$UPD_LEFT" ]; then
+    printf '\n==> himmel updated.\n'
+else
+    printf '\n==> himmel update not complete; the last line says what was skipped.\n'
+fi
 cat <<'EOF'
-
-==> himmel updated.
     - Hooks are live immediately (PreToolUse/etc. re-read from disk per call).
     - Plugins / slash commands / skills load at session start — RESTART any
       running Claude session to pick them up.
@@ -4506,3 +4993,4 @@ check_codex_hook_trust
 report_session_restart_required
 [ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
 report_codex_hook_trust
+[ -z "$UPD_LEFT" ] || printf '\n==> attention: himmel update is NOT complete — skipped: %s\n' "$UPD_LEFT"

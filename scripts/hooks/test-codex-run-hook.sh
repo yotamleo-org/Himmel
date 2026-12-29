@@ -366,5 +366,85 @@ CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain 'cfail.sh+c2.sh'
 if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "cfail.sh c2.sh " ]; then ok "a check that fails after a call refuses nothing"
 else bad "a check that fails after a call refuses nothing (rc=$crc, log='$clog', out=$cout)"; fi
 
+mk_member csilent.sh 'exit 2'
+mk_member cblank.sh 'printf "  \n\t\n" >&2' 'exit 2'
+mk_member cblock.sh 'printf "%s\n" "{\"decision\":\"block\",\"reason\":\"one-line-reason-xyz\"}"'
+mk_member cwarnblock.sh 'echo "a warning first" >&2' 'printf "%s\n" "{\"decision\": \"block\", \"reason\": \"behind-text-reason-xyz\"}"'
+mk_member clines.sh 'printf "%s\n" "{" "  \"decision\": \"block\"," "  \"reason\": \"four-lines-reason-xyz\"" "}"'
+mk_member cwarnlines.sh 'echo "a warning first" >&2' 'printf "%s\n" "{" "  \"decision\": \"block\"," "  \"reason\": \"behind-text-lines-reason-xyz\"" "}"'
+mk_member csplit.sh 'printf "%s\n" "{" "\"decision\"" ":" "\"block\"," "\"reason\": \"split-reason-xyz\"" "}"'
+mk_member cescape.sh 'printf "%s\n" "{\"decision\":\"\\u0062lock\",\"reason\":\"escaped-reason-xyz\"}"'
+
+deny_reason() {
+  printf '%s' "$cout" | jq -r --arg ev "$1" '.hookSpecificOutput | select(.permissionDecision == "deny" and .hookEventName == $ev) | .permissionDecisionReason' 2>/dev/null
+}
+for ev in PreToolUse PermissionRequest; do
+  for row in 'csilent.sh|csilent.sh|alone' 'c1.sh+csilent.sh|csilent.sh|behind a check that passes' 'cblank.sh|cblank.sh|with blanks only'; do
+    IFS='|' read -r chain member what <<< "$row"
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$chain"
+    if [ "$(deny_reason "$ev")" = "$member refused this call and gave no reason. Tell the chief." ]; then
+      ok "R1: exit 2 without a text, $what, refuses a $ev and names the check"
+    else bad "R1: exit 2 without a text, $what, refuses a $ev and names the check (out=$cout)"; fi
+  done
+  for row in 'R2|cblock.sh|one-line-reason-xyz|on one line' 'R2|cwarnblock.sh|behind-text-reason-xyz|on one line behind a text' \
+    'R3|clines.sh|four-lines-reason-xyz|over four lines' 'R3|cwarnlines.sh|behind-text-lines-reason-xyz|over four lines behind a text' \
+    'R3|csplit.sh|split-reason-xyz|with each part on its own line' 'R3|cescape.sh|escaped-reason-xyz|with an escaped letter'; do
+    IFS='|' read -r id member want what <<< "$row"
+    CHAIN_STDIN="{\"hook_event_name\":\"$ev\"}" run_chain "$member"
+    if grepq "$(deny_reason "$ev")" -F -e "$want"; then ok "$id: the block form $what refuses a $ev with its reason"
+    else bad "$id: the block form $what refuses a $ev with its reason (out=$cout)"; fi
+  done
+done
+CHAIN_STDIN="$PRE_EV" PATH="$T/badjq:$PATH" run_chain cblock.sh
+if grepq "$cout" -F -e '"permissionDecision":"deny"'; then ok "R2: the block form on one line refuses when jq fails"
+else bad "R2: the block form on one line refuses when jq fails (out=$cout)"; fi
+
+for member in auto-arm-on-cap.sh guard-worker-context-handoff.sh; do
+  for row in 'exit 2|prints nothing' 'printf "  \n\t\n" >&2; exit 2|prints blanks only'; do
+    IFS='|' read -r body what <<< "$row"
+    mk_member "$member" "$body"
+    CHAIN_STDIN="$PRE_EV" run_chain "$member"
+    if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "R4: $member that ends with 2 and $what lets the call run"
+    else bad "R4: $member that ends with 2 and $what lets the call run (rc=$crc, out=$cout)"; fi
+  done
+  mk_member "$member" 'echo "watcher-reason-xyz" >&2' 'exit 2'
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$(deny_reason PreToolUse)" = watcher-reason-xyz ]; then ok "R5: $member that ends with 2 and gives a reason refuses the call"
+  else bad "R5: $member that ends with 2 and gives a reason refuses the call (out=$cout)"; fi
+  mk_member "$member" 'kill -KILL $$'
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "R5: a killed $member lets the call run"
+  else bad "R5: a killed $member lets the call run (rc=$crc, out=$cout)"; fi
+done
+
+if [ "$(id -u)" != 0 ]; then
+  mk_member cnoread.sh 'exit 0'
+  chmod 000 "$T/scripts/hooks/cnoread.sh"
+  CHAIN_STDIN="$PRE_EV" run_chain cnoread.sh
+  if grepq "$(deny_reason PreToolUse)" -F -e 'no verdict from cnoread.sh'; then ok "R6: a check file that cannot be read refuses the call and is named"
+  else bad "R6: a check file that cannot be read refuses the call and is named (out=$cout)"; fi
+else printf '  left out R6: root reads every file\n'; fi
+
+mk_member cquote.sh 'printf "%s\n" "a check may answer {\"decision\":\"block\"} as well"'
+mk_member cquotejson.sh 'printf "%s\n" "{" "  \"systemMessage\": \"the older form is \\\"decision\\\":\\\"block\\\"\"," "  \"words\": {\"decision\": \"block\"}" "}"'
+mk_member cbrace.sh 'printf "%s\n" "{ this is no JSON" "it quotes \"decision\": \"block\" here"'
+mk_member cother.sh 'printf "%s\n" "{\"decision\":\"none\",\"words\":[\"block\",\"\\u0062lock\"]}"'
+for row in 'cquote.sh|a notice that quotes the block form' 'cquotejson.sh|a JSON message over several lines that quotes it' \
+  'cbrace.sh|a text that begins with a brace and quotes it later' 'callow.sh|an allow in JSON' 'cother.sh|another decision in JSON'; do
+  IFS='|' read -r member what <<< "$row"
+  CHAIN_STDIN="$PRE_EV" run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ] && [ "$clog" = "$member " ]; then ok "R7: $what refuses nothing"
+  else bad "R7: $what refuses nothing (rc=$crc, out=$cout)"; fi
+done
+
+CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain csilent.sh
+if grepq "$cout" -F -e '"additionalContext"' && ! grepq "$cout" -F -e 'permissionDecision'; then ok "R8: exit 2 without a text after a call is a remark, no refusal"
+else bad "R8: exit 2 without a text after a call is a remark, no refusal (out=$cout)"; fi
+for member in cblock.sh clines.sh; do
+  CHAIN_STDIN='{"hook_event_name":"PostToolUse"}' run_chain "$member"
+  if [ "$crc" -eq 0 ] && [ -z "$cout" ]; then ok "R8: the block form after a call sends nothing ($member)"
+  else bad "R8: the block form after a call sends nothing ($member) (rc=$crc, out=$cout)"; fi
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -18,7 +18,7 @@
         "doctor:C3-luna", "doctor:C26-salus-marker", "doctor:C51-firecrawl-parked", "doctor:C105-memory-truth", "doctor:C139-memory-structure",
         "plugin:luna-correlate@himmel", "plugin:obsidian-triage@himmel",
         "secret:FIRECRAWL_*", "secret:WHISPER_MODEL",
-        "secret:GEMINI_API_KEY", "secret:PERPLEXITY_API_KEY", "secret:XAI_API_KEY"
+        "secret:GEMINI_API_KEY"
       ]
     },
     {
@@ -71,7 +71,7 @@
       "rows": [
         "lane:*", "hermes-checkout", "hermes-lanes", "codex-*",
         "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C59-codex-quota-cache",
-        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
+        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C91-api-alert-undelivered", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
     },
     {
@@ -93,7 +93,7 @@
         "doctor:C17-dep-readiness", "doctor:C37-vendored-skill-dupes",
         "doctor:C46-plugin-enabled-missing", "doctor:C72-design-mcp-auth",
         "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift",
-        "doctor:C130-dist", "doctor:C130-service", "doctor:C130-himmelctl", "doctor:C130-station-sync", "doctor:C130-freshness",
+        "doctor:C130-dist", "doctor:C130-service", "doctor:C130-himmelctl", "doctor:C130-station-sync", "doctor:C130-station-heal", "doctor:C130-freshness",
         "doctor:C131-state-ledger", "doctor:C131-state-db", "doctor:C131-state-chain", "doctor:C131-state-export", "doctor:C131-state-backup"
       ]
     },
@@ -103,7 +103,7 @@
       "rows": [
         "scheduler-backend", "cadence-armed", "cadence-runs-*", "doctor-cadence", "rollup-cadence",
         "doctor:C8-cadence", "doctor:C9-scheduler", "probe-disagree:C9-scheduler",
-        "doctor:C24-cadence-registry", "doctor:C146-cronie-compat"
+        "doctor:C24-cadence-registry", "doctor:C146-cronie-compat", "doctor:C152-tmp-reap"
       ]
     },
     {

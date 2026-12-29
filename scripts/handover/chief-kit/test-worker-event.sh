@@ -66,7 +66,8 @@ EOF
 chmod +x "$W/bin/systemd-run"
 export PATH="$W/bin:$PATH" SDRUN_LOG="$W/sdrun.log"
 : > "$W/doc"
-run() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
+run_n=0
+run() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 
 bash "$SCRIPT" >/dev/null 2>&1; check "1 no args rc" "$?" 2
 bash "$SCRIPT" --doc "$W/doc" "$W/msg" >/dev/null 2>&1; check "1 no fleet rc" "$?" 2
@@ -458,6 +459,32 @@ run "WRAPPED N999"
 contains "14 a label that is only a prefix of the closed one still escalates" "$out" "ESCALATE not-in-manifest N999"
 : > "$W/doc"
 
+cat > "$W/station-delay" <<'EOF'
+#!/usr/bin/env bash
+: > "$LE_DELAY_STARTED"
+i=0
+while [ "$i" -lt 100 ] && [ ! -f "$LE_DELAY_GO" ]; do sleep 0.05; i=$((i + 1)); done
+echo "station $*" >> "$LE_CALLS"
+: > "$LE_DELAY_DONE"
+EOF
+chmod +x "$W/station-delay"
+export LE_DELAY_STARTED="$W/delay.started" LE_DELAY_GO="$W/delay.go" LE_DELAY_DONE="$W/delay.done"
+rm -f "$LE_DELAY_STARTED" "$LE_DELAY_GO" "$LE_DELAY_DONE"
+LE_STATION="$W/station-delay" LE_LIST="$W/list13" run "MERGED #2566 N3001"
+prior_calls="$LE_CALLS"
+i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_STARTED" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station stub started" "$([ -f "$LE_DELAY_STARTED" ] && echo yes || echo no)" "yes"
+printf '%s\n' '- 10:00 MERGED #2566 → abcdef01 (N9999, '"$KP"'-9 Done). N9999 WRAPPED, window closed.' > "$W/doc"
+run "WRAPPED N9999"
+check "14b delayed station stub still pending when next case finishes" "$([ -f "$LE_DELAY_DONE" ] && echo yes || echo no)" "no"
+: > "$LE_DELAY_GO"
+i=0; while [ "$i" -lt 40 ] && [ ! -f "$LE_DELAY_DONE" ]; do sleep 0.05; i=$((i + 1)); done
+check "14b delayed station stub finished after release" "$([ -f "$LE_DELAY_DONE" ] && echo yes || echo no)" "yes"
+contains "14b delayed station write landed in prior case log" "$(cat "$prior_calls")" "station "
+check "14b delayed station write from prior case does not leak into next call log" "$(cat "$LE_CALLS")" ""
+unset LE_DELAY_STARTED LE_DELAY_GO LE_DELAY_DONE
+: > "$W/doc"
+
 H40=0780b95dcad44fe293c7798066626cd52bb2dce0
 wait_for_autogo_call() { local i=0; while [ ! -s "$LE_CALLS" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; calls="$(cat "$LE_CALLS")"; }
 pause_then_read_calls() { sleep 1; calls="$(cat "$LE_CALLS")"; }
@@ -565,7 +592,7 @@ mkser() {
     python3 -I "$HERE/series-ledger.py" pass --ledger "$1/series/s16.json" --from "$SA" --to "$SW" >/dev/null 2>&1
     printf '{"schema":1,"workers":[%s]}\n' "$2" > "$1/fleet.json"
 }
-runf() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$2" > "$W/msg"; out="$(LE_LIST="$W/list16" bash "$SCRIPT" --doc "$W/doc" --fleet "$1" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
+runf() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$2" > "$W/msg"; out="$(LE_LIST="$W/list16" bash "$SCRIPT" --doc "$W/doc" --fleet "$1" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 ROW8="{\"doc\":\"$SA\",\"label\":\"N8\"}"; ROW9="{\"doc\":\"$SW\",\"label\":\"N9\"}"
 mkser "$W/s-ok" "$ROW8,$ROW9"
 printf '# chief\n\n## Results\n' > "$W/doc"
@@ -710,7 +737,7 @@ AG="$W/ag"; mkdir -p "$AG/scripts/handover/chief-kit" "$AG/scripts/guardrails"
 ln -s "$HERE/../../lib" "$AG/scripts/lib"; ln -s "$HERE/../../cr" "$AG/scripts/cr"
 cp "$HERE/auto-go.sh" "$HERE/go-deliver.sh" "$HERE/close-facts.sh" "$AG/scripts/handover/chief-kit/"
 printf '[]\n' > "$AG/scripts/guardrails/himmel-adapters.json"; printf '[]\n' > "$AG/scripts/guardrails/himmel-adopted.json"
-printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREADY-GO PASS\\n"\n' > "$AG/scripts/handover/chief-kit/ready-go.sh"
+printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREFACTOR-PROOF: no\\nREADY-GO PASS\\n"\n' > "$AG/scripts/handover/chief-kit/ready-go.sh"
 git init -q "$AG"
 cat > "$W/gh19" <<'EOF19'
 #!/usr/bin/env bash
@@ -995,7 +1022,7 @@ doc21() {
     { printf '# worker\n\n> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n' "$flag"; printf '%s\n' "$@"; } > "$w21"
 }
 mkdir -p "$D21/mirror"
-run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
+run21() { run_n=$((run_n + 1)); LE_CALLS="$W/calls.$run_n"; : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
 owed21() {
     if [ -f "$D21/owed.jsonl" ]; then jq -rs "[.[] | select(.op == \"add\")] | $1" "$D21/owed.jsonl"; else echo none; fi
 }
@@ -1021,5 +1048,40 @@ printf '%s\n' "WRAPPED — proof ${KP}-22 verdict=CLOSE evidence=$D22/absent.md 
 : > "$LE_CALLS"
 PROOF_MIRROR_DIR="$D22/mirror" LE_LIST="$W/list22" bash "$SCRIPT" --doc "$chief22" --fleet "$D22/chief.fleet.json" "$W/msg22" >/dev/null 2>&1; rc=$?
 check "22d control: a real proof wrap still records its owed proof row" "$rc/$(jq -rs '[.[] | select(.action == "validate-proof")] | length' "$D22/owed.jsonl" 2>/dev/null)" "0/1"
+
+. "$HERE/../../lib/timeout-bin.sh"
+if [ -n "${_TIMEOUT_BIN:-}" ]; then
+    D23="$W/d23"; mkdir -p "$D23/home" "$D23/slots" "$D23/sessions" "$D23/proc/990302"
+    W23="$D23/${KP}-23-N6023-t3-wrapped-2026-10-14.md"
+    SID23="3f0b6c1e-9a2d-4c7e-8b15-2d4e6f8a0c14"
+    printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:30 WRAPPED — done' > "$W23"
+    printf '# chief\n\n## Results\n' > "$D23/chief.md"
+    HOME="$D23/home" bash "$HERE/fleet-manifest.sh" add "$D23/chief.fleet.json" --lane t3 --lockless "$W23" >/dev/null
+    HOME="$D23/home" bash "$HERE/fleet-manifest.sh" t3 set "$D23/chief.fleet.json" "$W23" --thread thr-23 >/dev/null
+    printf '%s\0' claude --output-format stream-json --verbose --input-format stream-json --model claude-sonnet-5-6 --resume "$SID23" > "$D23/proc/990302/cmdline"
+    printf '990302 (claude) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0\n' > "$D23/proc/990302/stat"
+    printf '{"pid":990302,"sessionId":"%s","procStart":"98765"}\n' "$SID23" > "$D23/sessions/990302.json"
+    printf '#!/usr/bin/env bash\necho 990302\n' > "$D23/pgrep"
+    printf '#!/usr/bin/env bash\necho "$*" >> %q\n' "$D23/signalled" > "$D23/kill"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$D23/ok"
+    chmod +x "$D23/pgrep" "$D23/kill" "$D23/ok"
+    printf 'WRAPPED N6023. Lock released.\n' > "$D23/msg"
+    check "23 the fleet row is lane t3" "$(jq -r '.workers[] | "\(.lane) \(.t3_thread)"' "$D23/chief.fleet.json")" "t3 thr-23"
+    contains "23 the process table holds the T3 claude" "$(CLAUDE_SESSIONS_PROC="$D23/proc" CLAUDE_SESSIONS_PGREP="$D23/pgrep" bash -c '. "$1"; claude_sessions' _ "$HERE/../../lanes/lib/claude-sessions.sh")" "990302"
+    : > "$LE_CALLS"
+    out="$(HOME="$D23/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$D23/slots" HANDOVER_DIR="$D23" \
+        HIMMEL_CONFIG_DIR="$W/no-conf" HIMMEL_FLAGS_TSV="$W/flags.tsv" LE_CLOSE='' LE_LIST='' LE_STATION_STATE="$W/no-state" \
+        CLAUDE_SESSIONS_PROC="$D23/proc" CLAUDE_SESSIONS_PGREP="$D23/pgrep" KILL_BIN="$D23/kill" \
+        WRAP_SUBTREE_CHECK_BIN="$D23/ok" LIVE_SUBAGENTS_BIN="$D23/ok" CLOSE_SWEEP_BIN="$D23/ok" CLOSE_SWEEP_STATE_DIR="$D23/sweep" \
+        CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$D23/sessions" CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$D23/no-projects" \
+        "$_TIMEOUT_BIN" -k 5 60 bash "$SCRIPT" --doc "$D23/chief.md" --fleet "$D23/chief.fleet.json" "$D23/msg" </dev/null 2>/dev/null)"; rc=$?
+    check "23 a wrapped t3 row: rc (124 = the call hung)" "$rc" 0
+    check "23 a wrapped t3 row is handled by the real close script" "$out" "HANDLED close-wrapped N6023"
+    check "23 no process is signalled" "$(cat "$D23/signalled" 2>/dev/null)" ""
+    check "23 wrap-merged does not run" "$(cat "$LE_CALLS")" ""
+    check "23 the fleet row is retired" "$(jq -r '.workers | length' "$D23/chief.fleet.json")" 0
+else
+    echo "ok - 23 skipped: no GNU timeout on this host"
+fi
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

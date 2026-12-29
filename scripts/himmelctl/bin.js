@@ -26,6 +26,7 @@ const bridgePersistenceLib = require('./lib/bridge-persistence.js');
 const uiServiceLib = require('./lib/ui-service.js');
 const cadenceEmitLib = require('./lib/cadence-emit.js');
 const SECRETS_MANIFEST = require('./lib/secrets-manifest.json');
+const RETIRED_SETUP_KEYS = ['PERPLEXITY_API_KEY', 'XAI_API_KEY'];
 const secretStoreLib = require('./lib/secret-store.js');
 const secretPromptLib = require('./lib/secret-prompt.js');
 const CADENCE_REGISTRY = require('./lib/cadence-registry.json').cadences;
@@ -213,6 +214,13 @@ commands:
                           problem; the fail-closed pre-flight runs BEFORE the
                           --dry-run check, so --dry-run predicting THAT refusal
                           also exits 3, not 0
+  switches [--json]       the on/off switches: state, since, reason, owner, where it
+                          lives and the way back. 'switches off <id> --reason
+                          <text>' and 'switches on <id> [--yes]' flip existing
+                          cron jobs and the code map pause markers only;
+                          everything else is listed with the operator's command.
+                          Exit: 0 done, 1 failed, 2 unknown id or bad usage,
+                          3 refused
   bypass on|off|restart|status [--bucket <dir>]
                           the bypass launch service (scripts/station-ops/bypass-launchd.sh)
                           as a service unit: 'on' installs, enables and starts it (a
@@ -958,10 +966,10 @@ async function handleMissing(missing, args) {
 }
 
 const PROFILE_PRESETS = {
-  starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
-  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
-  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd', 'graphmap'], bridge: 'on', whisperModel: 'ggml-large-v3-turbo.bin' },
-  custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off', whisperModel: 'ggml-small.bin' },
+  starter: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
+  luna: { vaultMode: 'default-template', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
+  operator: { vaultMode: 'existing', handoverMode: 'external', alwaysOn: 'yes', cadenceIds: ['pipeline', 'qmd', 'graphmap'], bridge: 'on' },
+  custom: { vaultMode: 'none', handoverMode: 'inline', alwaysOn: 'no', cadenceIds: [], bridge: 'off' },
 };
 
 const PROFILE_HELP = {
@@ -977,7 +985,7 @@ const SCOPE_HELP = {
 };
 
 const VAULT_HELP = {
-  none: 'no second brain on this machine; every vault question below is skipped',
+  none: 'skip companion vault setup and the Telegram bridge',
   'default-template': 'scaffold a fresh vault from templates/luna-second-brain',
   existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)',
 };
@@ -1084,34 +1092,8 @@ const SECRETS_WALK_HELP = {
 
 const BRIDGE_HELP = {
   off: 'no telegram bridge configured',
-  on: 'configure telegram voice/text ingestion (.env path, whisper CLI/model, optional persistence)',
+  on: 'configure telegram voice/text ingestion (optional persistence)',
 };
-
-const WHISPER_MODEL_FILENAMES = {
-  tiny: 'ggml-tiny.bin',
-  base: 'ggml-base.bin',
-  small: 'ggml-small.bin',
-  medium: 'ggml-medium.bin',
-  'large-v3': 'ggml-large-v3.bin',
-  'large-v3-turbo': 'ggml-large-v3-turbo.bin',
-};
-
-const WHISPER_MODEL_HELP = {
-  tiny: '~75MB — fastest, least accurate',
-  base: '~142MB — fast, low accuracy',
-  small: '~466MB — current default, balanced speed/accuracy',
-  medium: '~1.5GB — slower, better accuracy',
-  'large-v3': '~3.1GB — best accuracy, slowest',
-  'large-v3-turbo': '~1.6GB — near-large-v3 accuracy at much higher speed',
-  custom: 'enter any other ggml model filename',
-};
-
-function whisperModelKeyFor(filename) {
-  for (const key of Object.keys(WHISPER_MODEL_FILENAMES)) {
-    if (WHISPER_MODEL_FILENAMES[key] === filename) return key;
-  }
-  return 'custom';
-}
 
 function serialize(answers) {
   return JSON.stringify(answers, null, 2);
@@ -1138,14 +1120,7 @@ function buildAnswers(profile, devOverlay, scope, vaultMode, vaultPath, handover
 }
 
 function defaultBridgeSectionAnswer() {
-  const d = lunaConfigLib.defaultConfig();
-  return {
-    enabled: false,
-    envPath: d.bridge.envPath,
-    whisperCli: d.bridge.whisper.cli || '',
-    whisperModel: d.bridge.whisper.model,
-    installPersistence: false,
-  };
+  return { enabled: false, installPersistence: false };
 }
 
 function shouldPrompt(args) {
@@ -1260,7 +1235,7 @@ function offeredCadenceRows(vaultMode, registry) {
 const vmProofAcked = new Set();
 
 function vmProofRoute(doc, vmAnswer) {
-  let cfg = lunaConfigLib.configPath();
+  let cfg = lunaConfigLib.configReadPath();
   let tmp;
   try {
     if (doc && vmAnswer !== undefined) {
@@ -1551,6 +1526,31 @@ function applyGraphChoicesStep(graph, opts) {
   return { rc: 0 };
 }
 
+async function askPhiVault(ask) {
+  const phiVaultAns = await askEnum(ask, "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)\n> ", ['yes', 'no'], 'no');
+  let phiVaultPath;
+  let createSalusMarker;
+  if (phiVaultAns === 'yes') {
+    let p;
+    for (;;) {
+      p = await askPath(ask, '? personal/medical vault path\n> ', '');
+      if (p.trim() === '' || isValidPhiVaultPathAnswer(p)) break;
+      const badByte = phiVaultPathBadByte(p);
+      if (badByte) {
+        console.error(`  ! that path contains ${badByte.name}, which ${badByte.reason} — remove it and try again, or leave it blank to skip`);
+      } else {
+        console.error(`  ! '${p}' is not absolute (or '~'-prefixed) — a relative path can never match the PHI guards' absolute-path comparison; try again, or leave it blank to skip`);
+      }
+    }
+    if (p.trim() !== '') {
+      phiVaultPath = p;
+      const salusAns = await askEnum(ask, `? create the .salus marker at ${p} now (marks this vault PHI to every local guard that checks it; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
+      createSalusMarker = salusAns === 'yes';
+    }
+  }
+  return { phiVaultPath, createSalusMarker };
+}
+
 async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
   const ask = makeAsk(rl);
@@ -1563,8 +1563,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP);
 
   const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP);
+  const hasVault = vaultMode !== 'none';
   let vaultPath = '';
-  if (vaultMode !== 'none') {
+  if (hasVault) {
     vaultPath = await askPath(ask, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
   }
 
@@ -1625,42 +1626,19 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   let luna;
   let secretsWalk;
   let bridge;
-  if (vaultMode !== 'none') {
+  let phiDeclared;
+  if (hasVault) {
     for (const line of adopterProfileLib.phiChecklistLines()) console.log(line);
     const phiAns = await askEnum(ask, '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)\n> ', ['yes', 'no'], 'no');
+    phiDeclared = phiAns === 'yes';
+  }
 
-    const phiVaultAns = await askEnum(ask, "? do you keep a personal/medical vault this machine's agents must never send to cloud backends? [yes|no] (default: no)\n> ", ['yes', 'no'], 'no');
-    let phiVaultPath;
-    let createSalusMarker;
-    if (phiVaultAns === 'yes') {
-      let p;
-      for (;;) {
-        p = await askPath(ask, '? personal/medical vault path\n> ', '');
-        if (p.trim() === '' || isValidPhiVaultPathAnswer(p)) break;
-        const badByte = phiVaultPathBadByte(p);
-        if (badByte) {
-          console.error(`  ! that path contains ${badByte.name}, which ${badByte.reason} — remove it and try again, or leave it blank to skip`);
-        } else {
-          console.error(`  ! '${p}' is not absolute (or '~'-prefixed) — a relative path can never match the PHI guards' absolute-path comparison; try again, or leave it blank to skip`);
-        }
-      }
-      if (p.trim() !== '') {
-        phiVaultPath = p;
-        const salusAns = await askEnum(ask, `? create the .salus marker at ${p} now (marks this vault PHI to every local guard that checks it; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
-        createSalusMarker = salusAns === 'yes';
-      }
-    }
-    luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared: phiAns === 'yes', disarmCadence: disarmCadence, phiVaultPath: phiVaultPath, createSalusMarker: createSalusMarker };
+  const phi = await askPhiVault(ask);
+  if (hasVault) {
+    luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared, disarmCadence, ...phi };
 
     const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
     if (bridgeAns === 'on') {
-      const bd = defaultBridgeSectionAnswer();
-      const envPath = await askPath(ask, `? bridge .env path (default: ${bd.envPath})\n> `, bd.envPath);
-      const whisperCli = await askPath(ask, `? whisper CLI path (blank = autodetect) (default: ${bd.whisperCli || '(autodetect)'})\n> `, bd.whisperCli);
-      const whisperModelKey = await askNumberedEnum(ask, 'whisper model', Object.keys(WHISPER_MODEL_FILENAMES).concat(['custom']), whisperModelKeyFor(preset.whisperModel), WHISPER_MODEL_HELP);
-      const whisperModel = whisperModelKey === 'custom'
-        ? await askPath(ask, `? whisper model filename (default: ${preset.whisperModel})\n> `, preset.whisperModel)
-        : WHISPER_MODEL_FILENAMES[whisperModelKey];
       const persistArtifact = adopterProfileLib.bridgePersistenceArtifact();
       let installPersistence = false;
       if (persistArtifact) {
@@ -1669,12 +1647,12 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
       } else {
         console.log(`himmelctl: bridge persistence has no installer for platform '${process.platform}' — skipping the consent prompt; install/enable it manually (see docs/setup)`);
       }
-      bridge = { enabled: true, envPath: envPath, whisperCli: whisperCli, whisperModel: whisperModel, installPersistence: installPersistence };
+      bridge = { enabled: true, installPersistence: installPersistence };
     } else {
       bridge = defaultBridgeSectionAnswer();
     }
-  } else if (disarmCadence) {
-    luna = { disarmCadence: disarmCadence };
+  } else {
+    if (disarmCadence || phi.phiVaultPath) luna = Object.assign({ disarmCadence: disarmCadence }, phi);
   }
 
   secretsWalk = await askNumberedEnum(ask, 'walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only)', ['run', 'skip'], 'skip', SECRETS_WALK_HELP);
@@ -1859,7 +1837,7 @@ function loadProfile(p, persist = false) {
       profileError(p, "field 'secrets' must be an object of secret name to status");
     }
     for (const k of Object.keys(obj.secrets)) {
-      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
+      if (!SECRETS_MANIFEST.secrets.some((e) => e.name === k) && !RETIRED_SETUP_KEYS.includes(k) && !require('./lib/secret-store.js').CONFIG_SETTINGS.some((e) => e.name === k)) {
         profileError(p, `field 'secrets' names an unknown secret '${k}'`);
       }
       if (SECRET_STATUSES.indexOf(obj.secrets[k]) === -1) {
@@ -1877,32 +1855,20 @@ function loadProfile(p, persist = false) {
     if (typeof obj.bridge.enabled !== 'boolean') {
       profileError(p, `field 'bridge.enabled' must be a boolean (got ${JSON.stringify(obj.bridge.enabled)})`);
     }
-    if (obj.bridge.enabled) {
-      if (typeof obj.bridge.envPath !== 'string') {
-        profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
-      }
-      if (typeof obj.bridge.whisperCli !== 'string') {
-        profileError(p, `field 'bridge.whisperCli' must be a string (got ${JSON.stringify(obj.bridge.whisperCli)})`);
-      }
-      if (typeof obj.bridge.whisperModel !== 'string') {
-        profileError(p, `field 'bridge.whisperModel' must be a string (got ${JSON.stringify(obj.bridge.whisperModel)})`);
-      }
-      if (typeof obj.bridge.installPersistence !== 'boolean') {
-        profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
-      }
-    } else {
-      if (obj.bridge.envPath !== undefined && typeof obj.bridge.envPath !== 'string') {
-        profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
-      }
-      if (obj.bridge.whisperCli !== undefined && typeof obj.bridge.whisperCli !== 'string') {
-        profileError(p, `field 'bridge.whisperCli' must be a string (got ${JSON.stringify(obj.bridge.whisperCli)})`);
-      }
-      if (obj.bridge.whisperModel !== undefined && typeof obj.bridge.whisperModel !== 'string') {
-        profileError(p, `field 'bridge.whisperModel' must be a string (got ${JSON.stringify(obj.bridge.whisperModel)})`);
-      }
-      if (obj.bridge.installPersistence !== undefined && typeof obj.bridge.installPersistence !== 'boolean') {
-        profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
-      }
+    if (obj.bridge.enabled && typeof obj.bridge.installPersistence !== 'boolean') {
+      profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
+    }
+    if (obj.bridge.envPath !== undefined && typeof obj.bridge.envPath !== 'string') {
+      profileError(p, `field 'bridge.envPath' must be a string (got ${JSON.stringify(obj.bridge.envPath)})`);
+    }
+    if (obj.bridge.whisperCli !== undefined && typeof obj.bridge.whisperCli !== 'string') {
+      profileError(p, `field 'bridge.whisperCli' must be a string (got ${JSON.stringify(obj.bridge.whisperCli)})`);
+    }
+    if (obj.bridge.whisperModel !== undefined && typeof obj.bridge.whisperModel !== 'string') {
+      profileError(p, `field 'bridge.whisperModel' must be a string (got ${JSON.stringify(obj.bridge.whisperModel)})`);
+    }
+    if (obj.bridge.installPersistence !== undefined && typeof obj.bridge.installPersistence !== 'boolean') {
+      profileError(p, `field 'bridge.installPersistence' must be a boolean (got ${JSON.stringify(obj.bridge.installPersistence)})`);
     }
   }
   const droppedRetired = [];
@@ -2385,32 +2351,13 @@ function previewHandoverAndPlugins(answers) {
   }
 }
 
-function bridgeEnvProbeCtx(bridge) {
-  const configured = (bridge && bridge.envPath) || lunaConfigLib.defaultConfig().bridge.envPath;
-  const configuredPath = expandHome(configured);
-  const envPath = process.env.TELEGRAM_ENV ? expandHome(process.env.TELEGRAM_ENV) : configuredPath;
+function bridgeEnvProbeCtx() {
+  const envPath = expandHome(process.env.TELEGRAM_ENV || '~/.claude/channels/telegram/.env');
   const base = path.basename(envPath);
   return { dir: path.dirname(envPath), base: base, file: `./${base}` };
 }
 
-function envOverrideOrConfigured(envKey, configuredValue) {
-  if (process.env[envKey]) return process.env[envKey];
-  return configuredValue || undefined;
-}
-
-function whisperDirPath() {
-  const home = process.env.HOME || os.homedir();
-  return process.env.WHISPER_DIR || path.join(home, '.himmel', 'whisper');
-}
-function resolveWhisperEnvOverrides(bridge) {
-  const configuredModelFull = (bridge && bridge.whisperModel) ? path.join(whisperDirPath(), bridge.whisperModel) : undefined;
-  return {
-    WHISPER_CLI: envOverrideOrConfigured('WHISPER_CLI', bridge && bridge.whisperCli),
-    WHISPER_MODEL: process.env.WHISPER_MODEL || configuredModelFull,
-  };
-}
-
-function runBridgeReadinessProbes(bridge) {
+function runBridgeReadinessProbes() {
   const safe = (label, item, ctx) => {
     try {
       return probesLib.runProbe(item, ctx);
@@ -2421,23 +2368,22 @@ function runBridgeReadinessProbes(bridge) {
   const platform = process.platform;
   const baseEnv = process.env;
 
-  const whisperEnv = Object.assign({}, baseEnv, resolveWhisperEnvOverrides(bridge));
   const whisperReady = safe('cmd:whisper_ready',
     { probe: { type: 'cmd:whisper_ready' } },
-    { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: whisperEnv });
+    { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: baseEnv });
 
   const pythonInterpreter = safe('cmd:python_interpreter',
     { probe: { type: 'cmd:python_interpreter' } },
     { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: platform, env: baseEnv });
 
-  const envInfo = bridgeEnvProbeCtx(bridge);
+  const envInfo = bridgeEnvProbeCtx();
   const jiraNudgeEnvPath = path.join(repoRoot(), '.env');
   const bridgeEnvPath = path.join(envInfo.dir, envInfo.base);
   let distinctTokens;
   if (normalizePathForCompare(bridgeEnvPath) === normalizePathForCompare(jiraNudgeEnvPath)) {
     distinctTokens = {
       actual: 'degraded',
-      detail: `bridge.envPath (${bridgeEnvPath}) resolves to the SAME file as the repo-root .env (${jiraNudgeEnvPath}) — not applicable: there is only one file to compare, so distinct-tokens cannot tell the bridge and the HIMMEL_JIRA_NUDGE relay apart. Point bridge.envPath at its own file.`,
+      detail: `the bridge .env file (${bridgeEnvPath}) resolves to the SAME file as the repo-root .env (${jiraNudgeEnvPath}) — not applicable: there is only one file to compare, so distinct-tokens cannot tell the bridge and the HIMMEL_JIRA_NUDGE relay apart. Point TELEGRAM_ENV at its own file.`,
     };
   } else {
     distinctTokens = safe('distinct-tokens', {
@@ -2456,10 +2402,10 @@ function normalizePathForCompare(p) {
   return path.resolve(p);
 }
 
-function probeOneSecret(entry, bridge) {
+function probeOneSecret(entry) {
   try {
     if (entry.probe === 'cmd:telegram_getme') {
-      const envInfo = bridgeEnvProbeCtx(bridge);
+      const envInfo = bridgeEnvProbeCtx();
       const r = probesLib.runProbe(
         { probe: { type: 'cmd:telegram_getme', envFile: envInfo.file, tokenKey: 'TELEGRAM_BOT_TOKEN', apiModule: 'scripts/telegram/telegram-api.ts' } },
         { repoRoot: repoRoot(), targetPath: envInfo.dir, scope: 'project', env: process.env },
@@ -2469,10 +2415,9 @@ function probeOneSecret(entry, bridge) {
       return { status: 'unconfigured', detail: r.detail };
     }
     if (entry.probe === 'cmd:whisper_ready') {
-      const whisperEnv = Object.assign({}, process.env, resolveWhisperEnvOverrides(bridge));
       const r = probesLib.runProbe(
         { probe: { type: 'cmd:whisper_ready' } },
-        { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: process.platform, env: whisperEnv },
+        { repoRoot: repoRoot(), targetPath: repoRoot(), scope: 'project', platform: process.platform, env: process.env },
       );
       if (r.actual === 'present') return { status: 'configured', detail: r.detail };
       if (r.actual === 'degraded') return { status: 'degraded', detail: r.detail };
@@ -2568,7 +2513,7 @@ function scopedOutLine(skipped) {
   return `  (scoped out ${skipped.length} secret(s) for feature(s) not selected in this profile: ${features.join(', ')} — skip these unless you opt in later)`;
 }
 
-function runSecretsWalk(bridge, answers) {
+function runSecretsWalk(answers) {
   const results = [];
   const { scoped, skipped } = scopeSecretsByFeature(answers);
   const line = scopedOutLine(skipped);
@@ -2585,7 +2530,7 @@ function runSecretsWalk(bridge, answers) {
     if (sourcesKey && lunaSourceCache.has(sourcesKey)) {
       r = lunaSourceCache.get(sourcesKey);
     } else {
-      r = probeOneSecret(entry, bridge);
+      r = probeOneSecret(entry);
       if (sourcesKey) lunaSourceCache.set(sourcesKey, r);
     }
     console.log(`    probe:   ${r.status} — ${r.detail}`);
@@ -2853,15 +2798,15 @@ function previewLunaSections(answers) {
     }
     if (lunaSupplied) {
       console.log(`DRY: luna.phi.declared -> ${Boolean(luna.phiDeclared)} (~/.himmel/config.json)`);
-      if (luna.phiVaultPath) {
-        const phiVaultAbs = expandHome(luna.phiVaultPath);
-        console.log(`DRY: phi-roots -> append ${phiVaultAbs} (${phiRootsPath()})`);
-        if (luna.createSalusMarker) {
-          console.log(`DRY: .salus marker -> ${path.join(phiVaultAbs, '.salus')} (created only if the vault path exists at apply time)`);
-        }
-      }
     } else {
-      console.log('DRY: profile carries no luna section — luna.phi.declared would be left untouched on disk');
+      console.log('DRY: profile omits the PHI declaration — luna.phi.declared would be left untouched on disk');
+    }
+    if (luna.phiVaultPath) {
+      const phiVaultAbs = expandHome(luna.phiVaultPath);
+      console.log(`DRY: phi-roots -> append ${phiVaultAbs} (${phiRootsPath()})`);
+      if (luna.createSalusMarker) {
+        console.log(`DRY: .salus marker -> ${path.join(phiVaultAbs, '.salus')} (created only if the vault path exists at apply time)`);
+      }
     }
     if (answers.vm !== undefined && applyVmAnswer(JSON.parse(JSON.stringify(doc)), answers.vm)) {
       console.log(`DRY: vm.mode -> ${answers.vm.mode} (~/.himmel/config.json)`);
@@ -2897,7 +2842,7 @@ function previewLunaSections(answers) {
     if (!bridgeSupplied) {
       console.log('DRY: profile carries no bridge section — bridge.* would be left untouched on disk');
     } else if (bridge.enabled) {
-      console.log(`DRY: bridge config -> envPath=${bridge.envPath}, whisper.cli=${bridge.whisperCli || '(default)'}, whisper.model=${bridge.whisperModel} (~/.himmel/config.json)`);
+      console.log('DRY: bridge config -> enabled=true (~/.himmel/config.json)');
       console.log('DRY: bridge readiness probes (cmd:whisper_ready, cmd:python_interpreter, distinct-tokens) — would run; a failed probe skips arm/enable, never aborts the install');
       if (bridge.installPersistence) {
         const r = attemptBridgePersistence({ dryRun: true });
@@ -2940,41 +2885,41 @@ function applyLunaSectionsStep(answers) {
   if (lunaSupplied) {
     doc.luna.phi.declared = Boolean(luna.phiDeclared);
     supplied.add('luna.phi.declared');
-    if (luna.phiVaultPath) {
-      const phiVaultAbs = expandHome(luna.phiVaultPath);
-      let merged;
-      try {
-        merged = mergePhiRoot(phiVaultAbs);
-      } catch (e) {
-        console.error(`himmelctl: WARN: could not update phi-roots for ${phiVaultAbs}: ${e.message} — PHI root NOT recorded; existing entries left untouched`);
-        result.rc = 1;
-        merged = null;
-      }
-      if (merged) {
-        console.log(`himmelctl: ${merged.added ? 'added' : 'already present'} ${phiVaultAbs} in ${merged.file}`);
-        if (luna.createSalusMarker) {
-          if (fs.existsSync(phiVaultAbs)) {
-            const markerPath = path.join(phiVaultAbs, '.salus');
-            try {
-              fs.writeFileSync(markerPath, '', { flag: 'wx' });
-              prov(['create', 'file', markerPath, '--pre-absent', '--post-file', markerPath, '--scope', 'user', '--class', 'keep']);
-              console.log(`himmelctl: created ${markerPath}`);
-            } catch (e) {
-              if (e.code === 'EEXIST') {
-                console.log(`himmelctl: .salus marker already present at ${markerPath} — left untouched`);
-              } else {
-                console.error(`himmelctl: WARN: could not create .salus marker at ${phiVaultAbs}: ${e.message}`);
-                result.rc = 1;
-              }
+  } else {
+    console.log('himmelctl: profile omits the PHI declaration — luna.phi.declared left untouched on disk');
+  }
+  if (luna.phiVaultPath) {
+    const phiVaultAbs = expandHome(luna.phiVaultPath);
+    let merged;
+    try {
+      merged = mergePhiRoot(phiVaultAbs);
+    } catch (e) {
+      console.error(`himmelctl: WARN: could not update phi-roots for ${phiVaultAbs}: ${e.message} — PHI root NOT recorded; existing entries left untouched`);
+      result.rc = 1;
+      merged = null;
+    }
+    if (merged) {
+      console.log(`himmelctl: ${merged.added ? 'added' : 'already present'} ${phiVaultAbs} in ${merged.file}`);
+      if (luna.createSalusMarker) {
+        if (fs.existsSync(phiVaultAbs)) {
+          const markerPath = path.join(phiVaultAbs, '.salus');
+          try {
+            fs.writeFileSync(markerPath, '', { flag: 'wx' });
+            prov(['create', 'file', markerPath, '--pre-absent', '--post-file', markerPath, '--scope', 'user', '--class', 'keep']);
+            console.log(`himmelctl: created ${markerPath}`);
+          } catch (e) {
+            if (e.code === 'EEXIST') {
+              console.log(`himmelctl: .salus marker already present at ${markerPath} — left untouched`);
+            } else {
+              console.error(`himmelctl: WARN: could not create .salus marker at ${phiVaultAbs}: ${e.message}`);
+              result.rc = 1;
             }
-          } else {
-            console.log(`himmelctl: vault path ${phiVaultAbs} does not exist yet — .salus marker NOT created; create it manually once the vault exists (the phi-roots declaration above is recorded regardless)`);
           }
+        } else {
+          console.log(`himmelctl: vault path ${phiVaultAbs} does not exist yet — .salus marker NOT created; create it manually once the vault exists (the phi-roots declaration above is recorded regardless)`);
         }
       }
     }
-  } else {
-    console.log('himmelctl: profile carries no luna section — luna.phi.declared left untouched on disk');
   }
   const dispositions = adopterProfileLib.resolveCadenceDispositions(answers);
   if (dispositions.pipeline !== undefined) {
@@ -2986,12 +2931,6 @@ function applyLunaSectionsStep(answers) {
   if (bridgeSupplied) {
     doc.bridge.enabled = Boolean(bridge.enabled);
     supplied.add('bridge.enabled');
-    if (bridge.enabled) {
-      doc.bridge.envPath = bridge.envPath;
-      doc.bridge.whisper.cli = bridge.whisperCli || null;
-      doc.bridge.whisper.model = bridge.whisperModel;
-      for (const p of ['bridge.envPath', 'bridge.whisper.cli', 'bridge.whisper.model']) supplied.add(p);
-    }
   } else {
     console.log('himmelctl: profile carries no bridge section — bridge.* left untouched on disk');
   }
@@ -3066,11 +3005,11 @@ function applyLunaSectionsStep(answers) {
   if (secretsWalk === 'run') {
     console.log('');
     console.log('── secrets walk (instruction card + probe; himmelctl never harvests the value) ──');
-    result.secretsWalkResults = runSecretsWalk(bridge, answers);
+    result.secretsWalkResults = runSecretsWalk(answers);
   }
 
   if (bridgeSupplied && bridge.enabled) {
-    result.bridgeProbes = runBridgeReadinessProbes(bridge);
+    result.bridgeProbes = runBridgeReadinessProbes();
     if (bridge.installPersistence) {
       if (!configSaveOk) {
         result.bridgePersistence = {
@@ -3443,7 +3382,7 @@ async function runPlan(answers, args, graph) {
     shimOk = applyHimmelctlPathShim(args);
     ensureBusStateDirs();
     if (rc !== 0) {
-      if (shimOk) console.error('himmelctl: install failed (see above), but the himmelctl launcher is on PATH — resolve the error, then run `himmelctl ensure` to resume.');
+      if (shimOk) console.error('himmelctl: install failed (see above), but the himmelctl launcher is on PATH — resolve the error, then run `himmelctl install` again.');
       return rc;
     }
     if (await interrupted()) return 130;
@@ -3608,7 +3547,6 @@ async function cmdInstall(args) {
       }
     }
     provOpen(args);
-    writeCache(answers);
   }
 
   if (answers.devOverlay && !contributeCheckoutOk()) {
@@ -3617,6 +3555,7 @@ async function cmdInstall(args) {
   }
 
   const rc = await runPlan(answers, args, graph);
+  if (rc === 0 && !args.dryRun && !args.declined) writeCache(answers);
   if (rc === 0 && !args.dryRun && shouldPrompt(args)) {
     await offerSaveProfile(answers);
   }
@@ -5465,6 +5404,11 @@ function cmdConfigGet(pathParts) {
     console.log(['on', '1', 'true'].includes(v) ? 'on' : 'off');
     return 0;
   }
+  if (pathParts.join('.') === 'status.operatorView') {
+    const v = readConfigVar(OPERATOR_VIEW_KEY).value.trim().toLowerCase();
+    console.log(['on', '1', 'true'].includes(v) ? 'on' : 'off');
+    return 0;
+  }
   if (ns === 'hooks') {
     if (rest.length === 2 && rest[0] === 'plugin' && hookPluginNames().indexOf(rest[1]) === -1) {
       console.error(`himmelctl: config get: unknown plugin '${rest[1]}' (known: ${hookPluginNames().join(', ')})`);
@@ -5545,6 +5489,7 @@ function cmdConfigSetPath(name, value, args) {
 }
 
 const TEAM_MODE_KEY = 'HIMMEL_TRACKER_TEAM_MODE';
+const OPERATOR_VIEW_KEY = 'HIMMEL_STATUS_OPERATOR_VIEW';
 
 const TEST_PROJECT_KEY = 'JIRA_TEST_PROJECT';
 function jiraLiveTest(candidate) {
@@ -5593,6 +5538,7 @@ function cmdConfigSet(pathParts, value, args) {
   }
   const [ns, ...rest] = pathParts;
   if (pathParts.join('.') === 'tracker.teamMode') return writeConfigVar(TEAM_MODE_KEY, value, args, [behaviourConfigLib.writeTarget(TEAM_MODE_KEY)]) ? 0 : 1;
+  if (pathParts.join('.') === 'status.operatorView') return writeConfigVar(OPERATOR_VIEW_KEY, value, args, [behaviourConfigLib.writeTarget(OPERATOR_VIEW_KEY)]) ? 0 : 1;
   if (ns === 'initiative' && rest.length === 1) return cmdConfigSetInitiative(rest[0], value, args);
   if (ns === 'lanes' && rest.length === 1) return cmdConfigSetLane(rest[0], value, args);
   if (ns === 'hooks' && rest.length >= 1) return cmdConfigSetHook(rest, value, args);
@@ -5601,14 +5547,14 @@ function cmdConfigSet(pathParts, value, args) {
 }
 
 const CONF_GET_KEYS = { ...CONFIG_PATH_KEYS, 'jira.testProject': 'JIRA_TEST_PROJECT', 'commit.tracker': 'TRACKER', 'commit.ticketIdRequired': 'TICKET_ID_REQUIRED' };
-const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', initiative: 'HIMMEL_INITIATIVE' };
+const RESET_KEYS = { ...CONF_GET_KEYS, 'tracker.teamMode': 'HIMMEL_TRACKER_TEAM_MODE', 'status.operatorView': 'HIMMEL_STATUS_OPERATOR_VIEW', initiative: 'HIMMEL_INITIATIVE' };
 const REGISTRY_PREFIXES = { guard: 'policy.guards', limit: 'policy.limits', feature: 'features' };
 
 function isBehaviourPath(keys) {
   const dotted = keys.join('.');
   return ['initiative', 'lanes', 'commit', 'hooks'].includes(keys[0])
     || Object.prototype.hasOwnProperty.call(CONFIG_PATH_KEYS, dotted)
-    || dotted === 'tracker.teamMode' || dotted === 'jira.testProject';
+    || dotted === 'tracker.teamMode' || dotted === 'status.operatorView' || dotted === 'jira.testProject';
 }
 
 function configKeys(text) {
@@ -5637,7 +5583,7 @@ function warnMovedHome() {
   const passwd = os.userInfo().homedir;
   const home = process.env.HOME;
   if (!home || path.resolve(home) === path.resolve(passwd)) return;
-  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configPath()}`);
+  console.error(`himmelctl: WARN: HOME (${home}) is not your passwd home (${passwd}); config.json is ${lunaConfigLib.configReadPath()}`);
 }
 
 function inspectConfig() {
@@ -5832,7 +5778,7 @@ function writeConfigDoc(verb, dotted, mutator, args, done) {
     return exitFor(e);
   }
   if (args.dryRun) {
-    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configPath()})`);
+    console.log(`DRY: ${done} (would write to ${lunaConfigLib.configReadPath()})`);
     return 0;
   }
   if (lunaConfigLib.isProtectedPath(dotted)) {
@@ -6199,6 +6145,9 @@ async function main() {
   }
   if (argv[0] === 'profile') {
     return cmdProfile(argv.slice(1));
+  }
+  if (argv[0] === 'switches') {
+    return require('./lib/switches.js').run(argv.slice(1), { root: primaryCheckoutRoot(repoRoot()) });
   }
   if (argv[0] === 'migrate-scopes') {
     return require('./lib/migrate-scopes.js').run(argv.slice(1), {
