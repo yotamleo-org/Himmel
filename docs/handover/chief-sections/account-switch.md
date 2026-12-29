@@ -28,6 +28,13 @@ atrm <job-id>
 Nothing of ours queues a new resume: at the usage cap `auto-arm-on-cap.sh` stops the session once and
 asks for a handover. A job listed here was queued before an update took the scheduling out.
 
+In a T3 Code thread the hook schedules nothing. T3 Code itself continues a thread
+whose turn failed on a usage limit, once the limit resets, when **Resume after
+usage limits** is on in T3's settings. It is off by default, each thread can
+cancel it, and archived, settled and interrupted threads are left alone. A thread
+of a replaced chief that stopped on the limit and was never settled would
+continue too, so settle it first.
+
 **3. After the switch, refresh the usage cache.** The cache is stamped with the
 account that wrote it; `usage-preflight.sh` forces a re-derive when the stamp
 does not match the logged-in account, and reports `BANK-UNKNOWN` if that fails.

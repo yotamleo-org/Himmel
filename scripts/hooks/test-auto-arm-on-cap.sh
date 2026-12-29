@@ -12,6 +12,7 @@ unset ANTHROPIC_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID
 unset AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CACHE AUTO_ARM_STATE_DIR
 unset AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE
 unset AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS AUTO_ARM_BIN
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
 export HIMMEL_QUOTA_GAUGE_LEDGER="$TMP/quota-gauge.jsonl"
 
 REAL_LEDGER="${HOME:-}/.himmel/quota-gauge.jsonl"
@@ -722,6 +723,42 @@ else
     echo "  FAIL  isolated ledger EMPTY -- write path never exercised (Test 40 vacuous)"
     fail=$((fail+1))
 fi
+
+echo "Test 60: T3 Code thread near the cap -- nothing is scheduled, one line says T3 resumes it"
+S="$TMP/s-t3-60"; mkdir -p "$S"
+C="$TMP/c-t3-60.json"; write_cache "$C" 99 10
+rm -f "$TMP/arm-calls.log"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
+assert_rc "T3 trip blocks once (exit 2)" 2 $?
+assert_file "T3 trip starts no terminal Claude" absent "$TMP/arm-calls.log"
+assert_grep "T3 trip says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+assert_grep "T3 trip says nothing resumes while the setting is off" "while it is off, nothing resumes this thread" "$STDERR_LOG"
+assert_grep "T3 trip says the refused call may be sent again" "refused once; send it again" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 trip asks for no scheduled task" 1 "$rc"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 second call in the window passes" 0 $?
+
+echo "Test 61: T3 Code thread, frozen usage cache -- nothing is scheduled"
+S="$TMP/s-t3-61"; mkdir -p "$S"
+C="$TMP/c-t3-61.json"; write_cache "$C" 10 10
+touch -t 202601010000 "$C"
+rm -f "$TMP/arm-calls.log"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 run_hook "$S" "$C"
+assert_rc "T3 wedged cache blocks once (exit 2)" 2 $?
+assert_file "T3 wedged cache starts no terminal Claude" absent "$TMP/arm-calls.log"
+assert_grep "T3 wedged cache says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 wedged cache asks for no scheduled task" 1 "$rc"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 wedged cache then stops blocking (no session id: rc 1)" 1 $?
+
+echo "Test 62: a relaunch queued before the update with an inherited T3 marker gets the terminal block"
+S="$TMP/s-t3-62"; mkdir -p "$S"
+C="$TMP/c-t3-62.json"; write_cache "$C" 99 10
+CLAUDE_CODE_ENTRYPOINT=t3-code HIMMEL_ARMED_RELAUNCH=1 run_hook "$S" "$C"
+assert_rc "queued relaunch blocks once (exit 2)" 2 $?
+assert_grep "queued relaunch is told nothing is scheduled" "No resume is scheduled" "$STDERR_LOG"
 
 echo "Test: no resume is scheduled -- the arm stub every run above was handed never ran"
 assert_file "the hook runs no arm script" absent "$TMP/arm-calls.log"

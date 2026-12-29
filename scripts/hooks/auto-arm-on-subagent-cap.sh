@@ -12,8 +12,8 @@
 # (observed 2026-06-10/11, chunk-3 session).
 #
 # This hook closes that gap: it fires AFTER every Agent tool call, scans the
-# result for the session-limit sentinel strings, and if found writes a status
-# snapshot and blocks once. Nothing is scheduled: no resume starts by itself.
+# result for the session-limit sentinel strings, and if found writes a snapshot
+# and blocks once (in T3 Code one line only). Nothing is scheduled.
 #
 # Detection sentinels (case-insensitive, substring match on raw result text):
 #   "You have hit your session limit"    — primary subagent cap string
@@ -45,6 +45,15 @@
 set -euo pipefail
 
 warn() { echo "auto-arm-on-subagent-cap: $*" >&2; }
+
+t3_thread=0
+[ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
+t3_say_once() {
+    local rc=2
+    : 2>/dev/null > "$1" || rc=1
+    warn "$2. This is a T3 Code thread, so nothing is scheduled: T3 Code resumes it after the reset when its setting 'Resume after usage limits' is on. It is off by default; while it is off, nothing resumes this thread."
+    exit "$rc"
+}
 
 payload=""
 IFS= read -t 5 -r payload 2>/dev/null || true
@@ -150,6 +159,7 @@ esac
 fired_key=$(printf 'sub-%s' "$sid" | tr -c 'A-Za-z0-9._-' '-')
 fired_marker="$STATE_DIR/auto-arm-fired-$fired_key"
 [ -f "$fired_marker" ] && exit 0
+[ "$t3_thread" != 1 ] || t3_say_once "$fired_marker" "a subagent hit the usage limit"
 
 cwd_repo=""
 branch=""

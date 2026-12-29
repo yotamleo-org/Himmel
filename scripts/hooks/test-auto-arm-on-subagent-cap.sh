@@ -7,6 +7,7 @@ set -u -o pipefail
 HOOK="$(cd "$(dirname "$0")" && pwd)/auto-arm-on-subagent-cap.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
 
 pass=0
 fail=0
@@ -357,6 +358,19 @@ else
     echo "  FAIL  snapshot not found in the hook repo handovers (got $hook_snap_count in $HOOK_REPO/handovers)"
     fail=$((fail+1))
 fi
+
+echo "Test 24: T3 Code thread -- nothing is scheduled, one line says T3 resumes it"
+S="$TMP/s24"; mkdir -p "$S"
+rm -f "$TMP/arm-calls.log"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
+assert_rc "T3 sentinel blocks once (exit 2)" 2 $?
+assert_file "T3 sentinel starts no terminal Claude" absent "$TMP/arm-calls.log"
+assert_grep "T3 sentinel says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+assert_grep "T3 sentinel says nothing resumes while the setting is off" "while it is off, nothing resumes this thread" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 sentinel asks for no scheduled task" 1 "$rc"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$(cap_payload 'sid-024')"
+assert_rc "T3 second sentinel passes" 0 $?
 
 echo "Test: no resume is scheduled -- the arm stub every run above was handed never ran"
 assert_file "the hook runs no arm script" absent "$TMP/arm-calls.log"

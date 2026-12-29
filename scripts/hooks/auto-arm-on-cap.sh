@@ -17,7 +17,7 @@
 #      >= $AUTO_ARM_STALE_MIN_CHECKS consecutive real checks means the
 #      statusline writer is not refreshing and usage is INVISIBLE. The
 #      escalation fires ONCE per frozen-cache mtime PER SESSION.
-#   3. When ANY window's utilization >= $AUTO_ARM_THRESHOLD (or 90/100):
+#   3. When ANY window's utilization >= $AUTO_ARM_THRESHOLD (or 90/100), outside T3 Code (there: one line, no snapshot):
 #      a. writes a mechanical status snapshot into the handover root
 #         (resolved via scripts/lib/handover-path.sh; falls back to the
 #         state dir if the root is unresolvable OR unwritable),
@@ -64,6 +64,15 @@
 set -uo pipefail
 
 warn() { echo "auto-arm-on-cap: $*" >&2; }
+
+t3_thread=0
+[ "${CLAUDE_CODE_ENTRYPOINT:-}" = t3-code ] && [ "${HIMMEL_ARMED_RELAUNCH:-}" != 1 ] && t3_thread=1
+t3_say_once() {
+    local rc=2 again=" This call is refused once; send it again."
+    : 2>/dev/null > "$1" || { rc=1; again=""; }
+    warn "$2. This is a T3 Code thread, so nothing is scheduled: T3 Code resumes it after the reset when its setting 'Resume after usage limits' is on. It is off by default; while it is off, nothing resumes this thread.$again"
+    exit "$rc"
+}
 
 [ "${AUTO_ARM_DISABLE:-0}" = "1" ] && exit 0
 
@@ -204,6 +213,11 @@ if [ "$cache_age" -gt "$MAX_CACHE_AGE" ]; then
     [ "$stale_count" -lt "$STALE_MIN_CHECKS" ] && exit 0
 
     quota_gauge_note_claude "invisible" "" "" "" "statusline usage cache wedged"
+
+    if [ "$t3_thread" = 1 ]; then
+        rm -f "$stale_count_file" 2>/dev/null || true
+        t3_say_once "$stale_marker" "usage cannot be read, the cache is stale"
+    fi
 
     collect_git_state
     snapshot_dir=$(resolve_snapshot_dir)
@@ -417,6 +431,8 @@ case "$resets_display" in
     *)               _qg_reset="$resets_display" ;;
 esac
 quota_gauge_note_claude "arm-threshold" "$util" "$_qg_window" "$_qg_reset" "auto-arm threshold trip"
+
+[ "$t3_thread" != 1 ] || t3_say_once "$fired_marker" "usage ${util}% >= ${limit}% on ${window}"
 
 
 snapshot_dir=$(resolve_snapshot_dir)

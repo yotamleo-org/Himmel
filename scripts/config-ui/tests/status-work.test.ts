@@ -1,6 +1,7 @@
 // Promise: every open row is shown once, under who has it or that nobody has, and the operator's points keep their order and their commands.
 import { test, expect } from "bun:test";
 import type { DbRow } from "../status-db";
+import { buildStatus, type Facts } from "../status-model";
 import { needsOf, workOf } from "../status-work";
 
 const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
@@ -9,6 +10,18 @@ const row = (id: string, state: string, body: Record<string, unknown> = {}, owne
 const list = (text: string, hours: number): DbRow => ({ id: `l-${text}`, type: "list", state: "open", owner: null, changed: "", body: { text, written: ago(hours) } });
 const need = (id: string, place: number, body: Record<string, unknown> = {}): DbRow => ({ id, type: "need", state: "open", owner: null, changed: "", body: { text: `Point ${id}`, todo: "", part: "Now, when awake", no: String(place), place: String(place), ...body } });
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+
+test("13085: the lines of the database are the order of work, front, behind and parked, each by rank, and a dropped one is gone", () => {
+  const line = (id: string, state: string, rank: number, body: Record<string, unknown> = {}): DbRow => ({ id, type: "line", state, owner: "lead", changed: ago(1), body: { what: id, rank, ...body } });
+  const rows = [line("late", "parked", 1), line("second", "front", 2), line("gone", "dropped", 1), line("after", "behind", 1, { sentence: "waits for a word" }), line("first", "front", 1, { tickets: "PROJ-1, PROJ-2" })];
+  const sources = Object.fromEntries(["jira", "db", "git", "t3", "workers", "promises", "owed", "github"].map((id) => [id, { state: "absent", stale: false }]));
+  const facts = { jira: null, git: null, t3: null, workers: null, promises: null, owed: null, github: null, slug: null, sources,
+    db: { enabled: true, lastIngest: null, tickets: [], prs: [], queue: [], holds: [], openSubtasks: new Map(), partial: new Set(), rows } } as unknown as Facts;
+  expect(buildStatus(facts, null, NOW).model.order).toStrictEqual({ title: "The order of work", rows: [
+    { title: "first", keys: ["PROJ-1", "PROJ-2"], place: "front" }, { title: "second", keys: [], place: "front" },
+    { title: "after", keys: [], place: "behind", note: "waits for a word" }, { title: "late", keys: [], place: "parked" },
+  ] });
+});
 
 test("without a list in the database there is no work to show, not an empty list", () => {
   expect(workOf([], [], asIs, NOW)).toBeNull();

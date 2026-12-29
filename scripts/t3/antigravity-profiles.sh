@@ -549,7 +549,7 @@ for p in $SELECTED; do
         apply)
             [ ! -L "$home" ] && [ ! -L "$home/config" ] || die 2 "$home or its config dir is a symlink; refusing"
             if ! mkdir -p "$home" || ! chmod 700 "$home"; then die 2 "cannot create $home"; fi
-            "$BACKSTOP" > "$WORK/backstop.out" 2>&1 || { cat "$WORK/backstop.out" >&2; die 2 "backstop installer failed; skills.json not written for $id"; }
+            "$BACKSTOP" --home "$home" > "$WORK/backstop.out" 2>&1 || { cat "$WORK/backstop.out" >&2; die 2 "backstop installer failed; skills.json not written for $id"; }
             hooks_present "$home" || die 2 "$home/config/hooks.json has no $BACKSTOP_KEY after the backstop ran; skills.json not written for $id"
             share_login "$id" "$home"
             if [ -s "$WORK/$p.mcp.json" ]; then

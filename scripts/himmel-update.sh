@@ -841,7 +841,7 @@ _runner_flag_value() {
 
 _pipeline_rearm_args() {
     local dir="$1" bin="${PIPELINE_CRONTAB:-crontab}" d fh hv sy he hdow
-    local hm sm lm vault feed prom act ig
+    local hm sm lm vault feed prom act ig xm
     fh=$(_cron_entry_time "$bin" HIMMEL-Pipeline-FetchHealth) || return 1
     hv=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Harvest) || return 1
     sy=$(_cron_entry_time "$bin" HIMMEL-Pipeline-Synthesize) || return 1
@@ -859,10 +859,11 @@ _pipeline_rearm_args() {
     prom=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-promote .* --limit \([0-9]*\).*/\1/p') || return 1
     act=$(_runner_flag_value "$dir/pipeline-synthesize.sh" 's/.*nightly-actions .* --limit \([0-9]*\).*/\1/p') || return 1
     ig=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*ig-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
+    xm=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/.*x-media-enrich\\ --limit\\ \([0-9]*\)\\ .*/\1/p') || return 1
     vault=$(_runner_flag_value "$dir/pipeline-harvest.sh" 's/^[[:space:]]*cd \([^ ]*\) || .*/\1/p') || return 1
     printf '%s\n' --force --fetch-health-time "${fh% *}" --harvest-time "${hv% *}" --synth-time "${sy% *}" \
         --health-day "$d" --health-time "${he% *}" --harvest-model "$hm" --synth-model "$sm" --health-model "$lm" \
-        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --vault "$vault"
+        --feed-cap "$feed" --promote-limit "$prom" --actions-limit "$act" --ig-limit "$ig" --x-media-limit "$xm" --vault "$vault"
 }
 
 _time_only_rearm_args() {
@@ -2737,6 +2738,16 @@ EOF
 }
 
 sync_probe_tools() {
+    local rc=0
+    _sync_probe_tools "$1" || rc=$?
+    _report_behind_pin rtk "$1"
+    if [ "$rc" = 1 ]; then
+        case "$PROBE_TOOL_ROWS" in *'|failed|'*) ;; *) rc=0 ;; esac
+    fi
+    return "$rc"
+}
+
+_sync_probe_tools() {
     local mode="$1" registry guard upgrader entries drift_out
     local name unattended line latest inst manual out rc failed=0
     registry="${DRIFT_REGISTRY:-$ROOT/scripts/upstreams.json}"
@@ -2785,7 +2796,15 @@ PY
             *)
                 inst="${line#*"$name": }"
                 if [ -z "$line" ]; then
-                    inst="not reported by the drift guard (gh unavailable?)"
+                    if [ "$name" = rtk ] && ! command -v rtk >/dev/null 2>&1; then
+                        inst="not installed"
+                    elif ! command -v gh >/dev/null 2>&1; then
+                        inst="latest release not checked: gh is not installed"
+                    elif ! gh auth status >/dev/null 2>&1; then
+                        inst="latest release not checked: gh is not signed in"
+                    else
+                        inst="latest release not checked: the drift check printed no line for $name"
+                    fi
                 fi
                 _probe_tool_row "$name" skipped "$inst"
                 case "$line" in
@@ -3144,6 +3163,28 @@ _strip_install_enables() {
     if [ -n "$before" ]; then rm -f "$before"; fi
 }
 
+_record_installed_plugins() {
+    local settings="$1" mp_name="$2" pre="$3" spec="$4"
+    (
+        # shellcheck source=lib/provenance.sh
+        . "$ROOT/scripts/lib/provenance.sh" && ledger=$(prov_ledger_path) || exit 1
+        [ -f "$ledger" ] || exit 0
+        # shellcheck source=lib/provenance-identity.sh
+        . "$ROOT/scripts/lib/provenance-identity.sh" || exit 1
+        prov_begin --writer himmel-update.sh || exit 1
+        bad=0
+        unit=$(jq -nc --arg u "$spec" --arg m "$mp_name" '{unit:$u, fields:{cli_scope:"user", marketplace:$m, project_path:""}}')
+        token=$(prov_identity_live plugin "$unit" 2>/dev/null) || token=""
+        case "$token" in *[!0-9a-f]*) token="" ;; esac
+        ids=()
+        [ "${#token}" -ne 64 ] || ids=(--post-text "$token" --field identity_v=1)
+        prov_record register plugin "$settings" --unit "$spec" --scope user --class code --row plugins \
+            --field 'cli_scope="user"' --field "preexisted=$pre" --field "marketplace=$(jq -nc --arg v "$mp_name" '$v')" \
+            --field 'project_path=""' --writer himmel-update.sh ${ids[@]+"${ids[@]}"} || bad=1
+        prov_end "$([ "$bad" = 0 ] && echo ok || echo partial)" && exit "$bad"
+    ) || echo "    warn: could not record $spec for uninstall; it will leave it installed unless an earlier install recorded it as himmel's." >&2
+}
+
 install_missing_himmel_plugins() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
@@ -3231,10 +3272,24 @@ EOF
             return 0
         fi
     fi
+    local pre not_declared
     while IFS= read -r spec; do
         [ -n "$spec" ] || continue
+        pre=false
+        if [ -f "$settings" ]; then
+            not_declared=0
+            jq -e --arg k "$spec" '(.enabledPlugins // {}) | has($k)' "$settings" >/dev/null 2>&1 || not_declared=$?
+            if [ "$not_declared" -ne 1 ]; then pre=true; fi
+            if [ "$not_declared" -gt 1 ]; then
+                echo "    warn: could not read $settings before installing $spec; not claiming it as himmel's, so uninstall will leave it unless an earlier install recorded it as himmel's." >&2
+            fi
+        fi
         echo "    ==> claude plugin install $spec"
-        "$claude_bin" plugin install "$spec" </dev/null || failed="$failed $spec"
+        if ! "$claude_bin" plugin install "$spec" </dev/null; then
+            failed="$failed $spec"
+            continue
+        fi
+        _record_installed_plugins "$settings" "$mp_name" "$pre" "$spec" </dev/null
     done <<EOF
 $specs
 EOF
@@ -3553,6 +3608,249 @@ _node_vs_pin() {
     echo match
 }
 
+_tool_pin() {
+    local var
+    case "$1" in
+        bun)  [ ! -f "$ROOT/.bun-version" ] || tr -d '[:space:]' < "$ROOT/.bun-version"; return 0 ;;
+        node) var=NODE_VERSION ;;
+        uv)   var=UV_VERSION ;;
+        rtk)  var=RTK_VERSION ;;
+        *)    return 0 ;;
+    esac
+    local pins="$ROOT/scripts/machine-setup/installer-pins.sh"
+    [ ! -f "$pins" ] || sed -n "s/^$var=\"\([0-9][0-9.]*\)\".*/\1/p" "$pins" | head -1
+}
+
+_pin_left() { echo "left:$1"; }
+
+_pin_method() {
+    local tool="$1" found real owner pkg="" nvm_dir
+    found="$(command -v "$tool")"
+    real="$(_cli_realpath "$found" 2>/dev/null || echo "$found")"
+    owner="$(_cli_owner "$real")"
+    case "$owner" in
+        pacman) _pin_left "pacman owns it"; return 0 ;;
+        npm)    _pin_left "npm owns it"; return 0 ;;
+        brew)
+            case "$real" in */Cellar/*) pkg="${real#*/Cellar/}"; pkg="${pkg%%/*}" ;; esac
+            case "$pkg" in
+                ''|*@*) _pin_left "Homebrew installed it under a versioned or unknown name" ;;
+                *)
+                    if [ -O "${real%%/Cellar/*}/Cellar" ]; then echo "brew:$pkg"
+                    else _pin_left "another user's Homebrew owns it"; fi ;;
+            esac
+            return 0 ;;
+    esac
+    if [ "$tool" = node ]; then
+        nvm_dir="$(_cli_realpath "${NVM_DIR:-$HOME/.nvm}" 2>/dev/null || true)"
+        case "$real" in
+            "$(_cli_realpath "$HOME")"/*) ;;
+            *) _pin_left "it is not installed under your home folder"; return 0 ;;
+        esac
+        if [ -n "$nvm_dir" ] && [ -s "$nvm_dir/nvm.sh" ]; then
+            case "$real" in "$nvm_dir"/versions/node/v*/bin/node) echo nvm; return 0 ;; esac
+        fi
+        case "$real" in */node-versions/v*/installation/bin/node) echo fnm; return 0 ;; esac
+    else
+        local own=""
+        case "$tool" in
+            bun) own="$HOME/.bun/bin/bun" ;;
+            uv|rtk) own="$HOME/.local/bin/$tool" ;;
+        esac
+        if [ "$found" = "$own" ] && [ -f "$own" ] && [ ! -L "$own" ] && [ -O "$own" ] && [ -w "$(dirname "$own")" ]; then
+            echo "$tool-own"; return 0
+        fi
+    fi
+    _pin_left "Himmel does not recognise how it was installed"
+}
+
+_pin_run() {
+    # shellcheck source=lib/timeout-bin.sh
+    # shellcheck disable=SC1090,SC1091
+    [ -n "${_TIMEOUT_BIN:-}" ] || [ ! -f "$ROOT/scripts/lib/timeout-bin.sh" ] || . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
+    if [ -n "${_TIMEOUT_BIN:-}" ]; then "$_TIMEOUT_BIN" -k 10 900 "$@"; else "$@"; fi
+}
+
+_pin_platform() {
+    local os arch
+    case "$(uname -s 2>/dev/null)" in Darwin) os=darwin ;; Linux) os=linux ;; *) return 1 ;; esac
+    case "$(uname -m 2>/dev/null)" in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=aarch64 ;; *) return 1 ;; esac
+    echo "$os-$arch"
+}
+
+_pin_replace_binary() (
+    tool="$1" want="$2" dest="$HOME/.local/bin/$1"
+    [ "$tool" != bun ] || dest="$HOME/.bun/bin/bun"
+    # shellcheck source=machine-setup/installer-pins.sh
+    # shellcheck disable=SC1090,SC1091
+    . "$ROOT/scripts/machine-setup/installer-pins.sh" || exit 1
+    # shellcheck source=lib/prim.sh
+    # shellcheck disable=SC1090,SC1091
+    . "$ROOT/scripts/lib/prim.sh" || exit 1
+    plat="$(_pin_platform)" || { echo "no release for this system"; exit 1; }
+    tmp="$(TMPDIR="${dest%/*}" tmpdir)" || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    case "$tool" in
+        bun)
+            asset="bun-$plat"
+            if [ "$plat" = linux-x64 ] && ! grep -qw avx2 /proc/cpuinfo 2>/dev/null; then asset="$asset-baseline"; fi
+            base="https://github.com/oven-sh/bun/releases/download/bun-v$want"
+            asset_file="$asset.zip" sums=SHASUMS256.txt ;;
+        rtk)
+            case "$plat" in
+                linux-x64)      asset=x86_64-unknown-linux-musl ;;
+                linux-aarch64)  asset=aarch64-unknown-linux-gnu ;;
+                darwin-x64)     asset=x86_64-apple-darwin ;;
+                *)              asset=aarch64-apple-darwin ;;
+            esac
+            base="https://github.com/rtk-ai/rtk/releases/download/v$want"
+            asset_file="rtk-$asset.tar.gz" sums=checksums.txt ;;
+        uv)
+            case "$plat" in
+                linux-x64)      asset=x86_64-unknown-linux-gnu ;;
+                linux-aarch64)  asset=aarch64-unknown-linux-gnu ;;
+                darwin-x64)     asset=x86_64-apple-darwin ;;
+                *)              asset=aarch64-apple-darwin ;;
+            esac
+            asset="uv-$asset"
+            base="https://github.com/astral-sh/uv/releases/download/$want"
+            asset_file="$asset.tar.gz" sums="$asset.tar.gz.sha256" ;;
+    esac
+    sha=""
+    if [ "$tool" = bun ] && [ "$asset" = bun-linux-x64 ]; then sha="$(bun_sha256 "$want" 2>/dev/null)" || sha=""; fi
+    if [ -z "$sha" ]; then
+        curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$tmp/sums" "$base/$sums" \
+            || { echo "the checksum list could not be downloaded"; exit 1; }
+        sha="$(awk -v f="$asset_file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/sums")"
+        [ -n "$sha" ] || { echo "the release lists no checksum for $asset_file"; exit 1; }
+    fi
+    pin_fetch "$base/$asset_file" "$sha" "$tmp/asset" 2>&1 || exit 1
+    case "$tool" in
+        bun)
+            python3 -I -m zipfile -e "$tmp/asset" "$tmp/x" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/x/$asset/bun" ;;
+        rtk)
+            tar -xzf "$tmp/asset" -C "$tmp" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/rtk" ;;
+        uv)
+            tar -xzf "$tmp/asset" -C "$tmp" || { echo "the archive could not be unpacked"; exit 1; }
+            new="$tmp/$asset/uv" ;;
+    esac
+    chmod 755 "$new" || exit 1
+    got="$(_cli_bare_version "$("$new" --version 2>/dev/null || true)")"
+    [ "$got" = "$want" ] || { echo "the downloaded program does not report $want here"; exit 1; }
+    if [ "$tool" = uv ]; then
+        atomic_write "${dest}x" < "$tmp/$asset/uvx" || { echo "the new uvx could not be put in place"; exit 1; }
+        chmod 755 "${dest}x" || exit 1
+    fi
+    mv -f "$new" "$dest" || { echo "the new program could not be put in place"; exit 1; }
+)
+
+_pin_nvm() {
+    # shellcheck disable=SC2016
+    _pin_run bash -c '
+        . "$1/nvm.sh" --no-use || exit 1
+        nvm install "$2" --reinstall-packages-from="$3" && nvm alias default "$2"
+    ' _ "${NVM_DIR:-$HOME/.nvm}" "$1" "$2" </dev/null
+}
+
+_pin_nvm_default() {
+    bash -c '. "$1/nvm.sh" --no-use && nvm version default' _ "${NVM_DIR:-$HOME/.nvm}" </dev/null 2>/dev/null
+}
+
+_pin_blocked() {
+    local tool="$1" want="$2" method="$3" current default offered others pkg
+    case "$method" in
+        nvm)
+            default="$(_pin_nvm_default)"
+            current="$(_cli_realpath "$(command -v node)")"; current="${current%/bin/node}"; current="${current##*/}"
+            if [ "$default" = "v$want" ]; then echo 'done'
+            elif [ "$default" != "$current" ]; then echo "your nvm default is $default, not the $current in use"; fi ;;
+        fnm)
+            default="$(fnm default 2>/dev/null)"
+            current="$(_cli_realpath "$(command -v node)")"; current="${current%/installation/bin/node}"
+            others=""
+            for pkg in "$current"/installation/lib/node_modules/*; do
+                case "${pkg##*/}" in npm|corepack|'*') ;; *) others="$others${others:+ }${pkg##*/}" ;; esac
+            done
+            current="${current##*/}"
+            if [ "$default" = "v$want" ]; then echo 'done'
+            elif [ "$default" != "$current" ]; then echo "your fnm default is $default, not the $current in use"
+            elif [ -n "$others" ]; then echo "its global packages ($others) would not move to a new fnm version"; fi ;;
+        brew:*)
+            offered="$(brew info --json=v2 "${method#brew:}" 2>/dev/null | jq -r '.formulae[0].versions.stable // empty' 2>/dev/null)"
+            [ "$offered" = "$want" ] || echo "Homebrew offers ${offered:-nothing readable}, not the pinned $want" ;;
+    esac
+}
+
+_pin_apply() {
+    local tool="$1" want="$2" method="$3" current after out prefix
+    case "$method" in
+        bun-own|uv-own|rtk-own)
+            out="$(_pin_replace_binary "$tool" "$want" 2>&1)" || { _last_line_trimmed "$out"; return 1; }
+            after="$("$HOME/$([ "$tool" = bun ] && echo .bun || echo .local)/bin/$tool" --version 2>/dev/null)" ;;
+        nvm)
+            current="$(_cli_realpath "$(command -v node)")"; current="${current%/bin/node}"; current="${current##*/}"
+            out="$(_pin_nvm "$want" "$current" 2>&1)" || { _last_line_trimmed "$out"; return 1; }
+            after="$("${NVM_DIR:-$HOME/.nvm}/versions/node/v$want/bin/node" --version 2>/dev/null)" ;;
+        fnm)
+            out="$({ _pin_run fnm install "$want" && fnm default "$want"; } 2>&1 </dev/null)" || { _last_line_trimmed "$out"; return 1; }
+            after="$(fnm default 2>/dev/null)" ;;
+        brew:*)
+            out="$(HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
+                _pin_run brew upgrade "${method#brew:}" 2>&1 </dev/null)" || { _last_line_trimmed "$out"; return 1; }
+            prefix="$(brew --prefix 2>/dev/null)"
+            after="$("$prefix/opt/${method#brew:}/bin/$tool" --version 2>/dev/null)" ;;
+    esac
+    [ "$(_cli_bare_version "$after")" = "$want" ] || { echo "it still does not report $want afterwards"; return 1; }
+}
+
+_report_behind_pin() {
+    local tool="$1" mode="$2" want have method why="" state detail
+    command -v "$tool" >/dev/null 2>&1 || return 0
+    want="$(_tool_pin "$tool")"
+    [ -n "$want" ] || return 0
+    have="$(_cli_bare_version "$("$tool" --version 2>/dev/null || true)")"
+    [ "$(_node_vs_pin "$have" "$want")" = behind ] || return 0
+    local failed_before=""
+    case $'\n'"$PROBE_TOOL_ROWS" in *$'\n'"$tool|failed|"*) failed_before=1 ;; esac
+    if [ "$mode" = "apply" ] && [ "$tool" = rtk ] && ! _vm_proof_gate toolchain; then mode=held; fi
+
+    method="$(_pin_method "$tool")"
+    case "$method" in
+        left:*) why="${method#left:}" ;;
+        brew:*)
+            [ "$mode" != "apply" ] || brew update --quiet >/dev/null 2>&1 </dev/null || true
+            why="$(_pin_blocked "$tool" "$want" "$method")" ;;
+        *)  why="$(_pin_blocked "$tool" "$want" "$method")" ;;
+    esac
+
+    [ "$mode" != "held" ] || why="held by the VM-first gate (vm.mode=none or an unreadable setting)"
+
+    if [ "$why" = 'done' ]; then
+        echo "    $tool $want is already installed; new terminals use it, this one still has $have."
+        state=up-to-date detail="$want"
+    elif [ -n "$why" ]; then
+        echo "    $tool $have is behind its pin $want and is left alone: $why."
+        state=skipped detail="have $have, wanted $want — left alone: $why"
+    elif [ "$mode" != "apply" ]; then
+        echo "    $tool $have is behind its pin $want; an update would bring it to $want."
+        return 0
+    elif why="$(_pin_apply "$tool" "$want" "$method")"; then
+        echo "    $tool was updated from $have to $want."
+        state=updated detail="$have -> $want"
+    else
+        echo "    $tool could not be updated to $want, so $have stays: $why"
+        state=failed detail="$have stays — $why"
+    fi
+    [ "$mode" != "check" ] || return 0
+    [ -z "$failed_before" ] || [ "$state" = updated ] || [ "$state" = failed ] || return 0
+    PROBE_TOOL_ROWS="$(printf '%s' "$PROBE_TOOL_ROWS" | grep -v "^$tool|" || true)"
+    [ -z "$PROBE_TOOL_ROWS" ] || PROBE_TOOL_ROWS="$PROBE_TOOL_ROWS"$'\n'
+    _probe_tool_row "$tool" "$state" "$detail"
+}
+
 report_toolchain() {
     local mode="$1"
     echo ""
@@ -3560,7 +3858,7 @@ report_toolchain() {
     warn_bun_versions
     if [ "$mode" = "apply" ] && ! _vm_proof_gate toolchain; then
         _probe_tool_row bun skipped "HELD by the VM-first gate"
-        mode=check
+        mode=held
     fi
 
     local nvmrc="$ROOT/.nvmrc"
@@ -3588,15 +3886,6 @@ report_toolchain() {
             echo "    node $node_ver is ahead of pin (.nvmrc $pin) — report only; the pin was not moved."
         elif [ "$verdict" = "behind" ]; then
             echo "    node $node_ver is behind pin (.nvmrc $pin) — NOT moving it automatically."
-            if [ -f "$HOME/.nvm/nvm.sh" ]; then
-                echo "    fix (nvm): . \"\$HOME/.nvm/nvm.sh\" && nvm install $pin && nvm alias default $pin"
-            elif command -v fnm >/dev/null 2>&1; then
-                echo "    fix (fnm): fnm install $pin && fnm default $pin"
-            else
-                echo "    fix: install node $pin via your version manager (or https://nodejs.org), then re-run."
-            fi
-            echo "    after moving node by hand, re-check the guardrail-mode block just below — a node move is"
-            echo "    exactly what can leave its baked path in ~/.claude/settings.json stale."
         else
             echo "    node $node_ver matches the .nvmrc pin ($pin)."
         fi
@@ -3612,28 +3901,25 @@ report_toolchain() {
     fi
 
     if command -v bun >/dev/null 2>&1; then
-        local bun_ver bun_path bun_owner bun_fix bun_pin=""
+        local bun_ver bun_pin
         bun_ver="$(bun --version 2>/dev/null)"
-        bun_path="$(_cli_realpath "$(command -v bun)" 2>/dev/null || command -v bun)"
-        bun_owner="$(_cli_owner "$bun_path")"
-        [ -f "$ROOT/.bun-version" ] && bun_pin="$(tr -d '[:space:]' < "$ROOT/.bun-version")"
-        case "$bun_owner" in
-            pacman) bun_fix="sudo pacman -Syu bun" ;;
-            brew)   bun_fix="brew upgrade bun" ;;
-            npm)    bun_fix="npm install -g bun@${bun_pin:-<the .bun-version pin>}" ;;
-            *)      bun_fix="bash scripts/machine-setup/ubuntu.sh   (installs the checksum-pinned bun${bun_pin:+ $bun_pin})" ;;
+        bun_pin="$(_tool_pin bun)"
+        local bun_verdict=match
+        [ -z "$bun_pin" ] || bun_verdict="$(_node_vs_pin "$bun_ver" "$bun_pin")"
+        case "$bun_verdict" in
+            match|ahead)
+                echo "    bun $bun_ver is not behind the .bun-version pin${bun_pin:+ $bun_pin} — report only."
+                if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi ;;
+            unknown)
+                echo "    bun '$bun_ver' cannot be compared with the .bun-version pin $bun_pin — report only."
+                if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "version unreadable, pin $bun_pin"; fi ;;
         esac
-        if [ -z "$bun_pin" ] || [ "$bun_ver" = "$bun_pin" ]; then
-            echo "    bun $bun_ver${bun_pin:+ matches the .bun-version pin} — report only."
-            if [ "$mode" = "apply" ]; then _probe_tool_row bun up-to-date "$bun_ver"; fi
-        else
-            echo "    bun $bun_ver differs from the .bun-version pin ($bun_pin) — NOT self-upgrading (the built-in updater installs an unverified latest build)."
-            echo "    fix: $bun_fix   (bun is at $bun_path${bun_owner:+, owned by $bun_owner})"
-            if [ "$mode" = "apply" ]; then _probe_tool_row bun skipped "pinned $bun_pin, have $bun_ver — run: $bun_fix"; fi
-        fi
     else
         echo "    bun: not on PATH — the qmd fork update and the jira CLI's bun fallback are both disabled (see above)."
     fi
+
+    local t
+    for t in node uv bun; do _report_behind_pin "$t" "$mode"; done
     return 0
 }
 

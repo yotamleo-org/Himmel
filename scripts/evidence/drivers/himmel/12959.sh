@@ -5,7 +5,7 @@
 # not-shown: a live Claude session and a real scheduler daemon (https://man7.org/linux/man-pages/man1/at.1p.html); claude, at and crontab are stubs here
 # not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the approval through the root helper, and a real computer restart
 set -u
-unset AUTO_ARM_DISABLE AUTO_ARM_SUBAGENT_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCHAUTO_ARM_DISABLE AUTO_ARM_SUBAGENT_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS
 
 broke() { echo "EVIDENCE-HARNESS error: $1"; exit 2; }
 

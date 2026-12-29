@@ -22,7 +22,10 @@
   which harness: the floors addendum (`_CLAUDE.salus-floors.md`) below.
 - **Run Claude from THIS repo** (`cwd = the vault`) so the hook loads. Antigravity
   hooks come from the user-scope backstop, never a repo-local `.agents/hooks.json`;
-  its secret and provider-home read fences apply here too.
+  its secret and provider-home read fences apply here too. That backstop is
+  opt-in: before Antigravity opens this vault, run
+  `install-antigravity-backstop.sh --enable-global` or work in a Himmel
+  Antigravity profile.
 - **Local repo — never add a remote, never push.** Disk only.
 
 ### Medical safety
