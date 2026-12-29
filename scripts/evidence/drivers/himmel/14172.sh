@@ -39,13 +39,12 @@ gotests() {
 }
 
 echo "== no check of a chain that does not verify"
-gotests ./internal/dispatch TestDamagedChainRunsNothing TestDamagedGroupStopsTheOtherGroups \
-    TestDamagedMemberWithoutItsTriggerStillRefuses TestChangedWatchdogDoesNotStopTheChain \
-    TestMemberChangedByAnEarlierOneIsRefused TestChangedHelperBehindASecondVariableRefuses
+gotests ./internal/dispatch TestBadChainRunsNothing TestBadGroupStopsAll TestUntriggeredRefuses \
+    TestChangedWatchdogOk TestLateChangeRefuses TestSecondVarRefuses
 echo "== helpers behind a second folder variable"
-gotests ./internal/integrity TestHelpersThroughASecondFolderVariable
+gotests ./internal/integrity TestHelperSecondVar
 echo "== the reported run, an open input, and the guard lists"
-gotests ./internal/cli TestReportDamagedChainRunsNothing TestHookOpenInputEnds TestPolicyFileAsToday
+gotests ./internal/cli TestReportBadChain TestHookOpenInputEnds TestPolicyFileAsToday
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"

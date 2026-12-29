@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestHelpersThroughASecondFolderVariable(t *testing.T) {
+func TestHelperSecondVar(t *testing.T) {
 	root := t.TempDir()
 	mk := func(rel string) string {
 		p := filepath.Join(root, rel)

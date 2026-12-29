@@ -11,7 +11,7 @@ import (
 )
 
 // The reported run compares every check of the entry before the first starts.
-func TestReportDamagedChainRunsNothing(t *testing.T) {
+func TestReportBadChain(t *testing.T) {
 	seen := "echo \"$0\" >>\"$SEEN\"\n"
 	p := newPinned(t, map[string]string{"one": seen, "two": seen}, []string{"one", "two"})
 	p.write(p.script("two"), seen+"# changed\n")

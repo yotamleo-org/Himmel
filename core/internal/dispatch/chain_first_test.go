@@ -21,7 +21,7 @@ func eventCall(event, tool string) []byte {
 }
 
 // No check of a damaged chain runs, wherever the changed one stands in it.
-func TestDamagedChainRunsNothing(t *testing.T) {
+func TestBadChainRunsNothing(t *testing.T) {
 	for _, event := range []string{"PreToolUse", "Stop"} {
 		f := newFixture(t)
 		f.write("scripts/hooks/first.sh", leavesMark)
@@ -44,7 +44,7 @@ func TestDamagedChainRunsNothing(t *testing.T) {
 	}
 }
 
-func TestDamagedGroupStopsTheOtherGroups(t *testing.T) {
+func TestBadGroupStopsAll(t *testing.T) {
 	f := newFixture(t)
 	f.write("scripts/hooks/allow.sh", leavesMark)
 	f.write("registry/guards.index.json", `{"format":1,"groups":[
@@ -58,7 +58,7 @@ func TestDamagedGroupStopsTheOtherGroups(t *testing.T) {
 }
 
 // A check this call would not start is still a member of the chain.
-func TestDamagedMemberWithoutItsTriggerStillRefuses(t *testing.T) {
+func TestUntriggeredRefuses(t *testing.T) {
 	f := newFixture(t)
 	f.write("scripts/guardrails/guards.json", strings.Replace(registryJSON, `"id": "trig"`, `"id":"trig","trigger":"^rm "`, 1))
 	f.write("scripts/hooks/allow.sh", leavesMark)
@@ -71,7 +71,7 @@ func TestDamagedMemberWithoutItsTriggerStillRefuses(t *testing.T) {
 }
 
 // The watchdog's exception stays: its drift does not damage the chain.
-func TestChangedWatchdogDoesNotStopTheChain(t *testing.T) {
+func TestChangedWatchdogOk(t *testing.T) {
 	f := newFixture(t)
 	f.write("scripts/hooks/first.sh", leavesMark)
 	f.write("scripts/hooks/auto-arm-on-cap.sh", "exit 0\n")
@@ -84,7 +84,7 @@ func TestChangedWatchdogDoesNotStopTheChain(t *testing.T) {
 }
 
 // The look before the first check does not replace the look before each run.
-func TestMemberChangedByAnEarlierOneIsRefused(t *testing.T) {
+func TestLateChangeRefuses(t *testing.T) {
 	f := newFixture(t)
 	f.write("scripts/hooks/first.sh", "echo 'echo ran >>\"$HOME/ran\"' >\"$CLAUDE_PROJECT_DIR/scripts/hooks/later.sh\"\n")
 	f.write("scripts/hooks/later.sh", "exit 0\n")
@@ -95,7 +95,7 @@ func TestMemberChangedByAnEarlierOneIsRefused(t *testing.T) {
 	}
 }
 
-func TestChangedHelperBehindASecondVariableRefuses(t *testing.T) {
+func TestSecondVarRefuses(t *testing.T) {
 	f := newFixture(t)
 	f.write("scripts/hooks/second.sh", "here=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\nlib=\"$(cd \"$here/../lib\" && pwd)\"\nbash \"$lib/helper.sh\"\n")
 	f.write("scripts/lib/helper.sh", "exit 0\n")
