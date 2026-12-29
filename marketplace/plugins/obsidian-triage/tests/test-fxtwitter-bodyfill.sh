@@ -376,4 +376,5 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
+node "$(dirname "$0")/test-fxtwitter-bodyfill.mjs" || exit 1
 echo "test-fxtwitter-bodyfill OK"
