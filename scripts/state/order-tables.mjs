@@ -30,13 +30,15 @@ function table(rows, place, owner, front) {
       rule.length !== keys.length || rule.some((v) => !/^:?-+:?$/.test(v))) fail('unknown or incomplete table');
   const offset = place === 'front' ? front : 0;
   const continuous = place === 'behind' && keys.includes('rank') && rows[2] && cells(rows[2])[keys.indexOf('rank')] !== '1';
+  let shown = 0;
   const lines = rows.slice(2).map((s, i) => {
     const values = cells(s);
     if (values.length !== keys.length) fail('wrong column count');
     const line = { place, rank: offset + i + 1 };
     for (const [j, key] of keys.entries()) {
       if (key === 'rank') {
-        if (values[j] !== String(line.rank + (continuous ? front : 0))) fail('rank differs from row number');
+        if (!/^\d+$/.test(values[j]) || Number(values[j]) <= shown) fail('rank differs: row numbers must rise');
+        shown = Number(values[j]);
       } else if (values[j]) line[key] = values[j];
     }
     line.owner ??= owner;
@@ -55,16 +57,17 @@ export function parseOrder(text, owner) {
   for (let i = 0; i < doc.length; i++) {
     const title = /^#+\s+(.+)/.exec(doc[i])?.[1];
     if (!title) continue;
-    const place = places[headings.findIndex((h) => title === h || title.startsWith(h + ',') || title.startsWith(h + ':') || title.startsWith(h + ' ('))];
+    const place = places[headings.findIndex((h) => title === h || title.startsWith(h + ',') || title.startsWith(h + ':') || title.startsWith(h + ' (') || title.startsWith(h + ' since '))];
     if (!place && /^(In front|Behind)\b/.test(title)) fail('unknown order heading: ' + title);
     if (!place) continue;
     let start = i + 1;
     while (start < doc.length && !/^[#|]/.test(doc[start])) start++;
     let end = start;
     while (doc[end]?.startsWith('|')) end++;
-    if ((seen.has(place) && place !== 'front') || start === end) fail('missing or repeated table for ' + place);
+    if (start === end) continue;
+    if (seen.has(place) && place !== 'front') fail('repeated table for ' + place);
     for (let n = end; n < doc.length && !doc[n].startsWith('#'); n++) {
-      if (doc[n].trim()) fail('unexpected text after ' + place);
+      if (doc[n].trim().startsWith('|')) fail('split table for ' + place);
     }
     const parsed = table(doc.slice(start, end), place, owner, front);
     if (place === 'front') front += parsed.lines.length;

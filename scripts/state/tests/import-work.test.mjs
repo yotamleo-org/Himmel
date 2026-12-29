@@ -308,6 +308,42 @@ Keep this sentence.
   assert.match(s.order('show').stderr, /rank differs/);
 });
 
+test('an order with skipped numbers, a note under a table and a heading without one survives the switch and back', () => {
+  const text = `## In front since Monday
+
+1. Drain first.
+
+## In front: cards
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 1 | One | PROJ-1 | team |
+| 4 | Four | PROJ-4 | team |
+
+**Done since Monday**
+- 2. Two.
+
+## Behind: the rest
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 32 | Later | PROJ-32 | team |
+| 36 | Last | PROJ-36 | team |
+`;
+  const s = pilot(text);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  assert.deepEqual(JSON.parse(take.stdout).map((l) => [l.place, l.rank]), [['front', 1], ['front', 2], ['behind', 1], ['behind', 2]]);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  const out = fs.readFileSync(s.file, 'utf8');
+  assert.ok(out.includes('1. Drain first.') && out.includes('**Done since Monday**\n- 2. Two.'));
+  assert.ok(out.includes('| 2 | Four |') && out.includes('| 4 | Last |'));
+
+  const split = pilot(text.replace('| 4 | Four', '\n| 4 | Four')).change('cutover');
+  assert.match(split.stderr, /split table/);
+});
+
 test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
   const s = pilot();
   assert.equal(s.run().status, 0);
