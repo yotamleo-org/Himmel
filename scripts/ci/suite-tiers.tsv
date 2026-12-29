@@ -471,7 +471,6 @@ scripts/handover/chief-kit/test-ready-check-g.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-h.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-i.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-j.sh	pr	trust-path
-scripts/handover/chief-kit/test-ready-check-l.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-k.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-go.sh	pr	trust-path
