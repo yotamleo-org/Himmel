@@ -775,6 +775,38 @@ wrap_boat() {
 }
 
 if [ -z "$groups" ]; then
+new_case start-reasons
+wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = new ]; then
+    echo new >>"$F/calls.log"
+    cat "$F/new.out"
+    cat "$F/new.err" >&2
+    exit 7
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+: >"$F/new.err"
+printf '%s\n' '{"event":"creating"}' '{"event":"error","error":"no machine available"}' >"$F/new.out"
+pool acquire --billed
+check "a JSON error: exit 4" rc_is 4
+check "a JSON error: the reason is printed" said "no machine available"
+echo '{"message":"maintenance in progress"}' >"$F/new.out"
+pool acquire --billed
+check "a JSON message: the reason is printed" said "maintenance in progress"
+echo "bad argument" >"$F/new.err"
+pool acquire --billed
+check "the error stream comes first" said "bad argument"
+check "the second reason is omitted" not_said "maintenance in progress"
+: >"$F/new.err"
+: >"$F/new.out"
+pool acquire --billed
+check "a silent refusal: the exit code and status page" said "exit 7, see https://status.boat.dev"
+printf '{"event":"error","error":"%s"}\n' "ghp""_0123456789abcdefghijklmnopqrstuvwxyz" >"$F/new.out"
+pool acquire --billed
+check "a key-shaped JSON reason is withheld" not_said "0123456789abcdef"
+check "none of the five failed starts is retried" calls_are new 5
+
 new_case wake
 pool acquire --billed
 meta="$F/sandboxes/bx_fake1/meta.json"

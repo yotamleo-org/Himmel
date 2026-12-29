@@ -220,10 +220,18 @@ admit_start() {
 }
 
 cli_reason() {
-    local text
+    local raw text
     # read-sink-ok: $1 is always this script's own stderr capture ($SCRATCH/new.err or the sync work file $w.err)
-    text="$(head -c 400 "$1" 2>/dev/null | tr -cd 'A-Za-z0-9 _.,:=/-' | cut -c1-160)"
-    if [ -z "$text" ] || boat_key_shaped "$text"; then text="no readable reason"; fi
+    raw="$(head -c 400 "$1" 2>/dev/null)"
+    if [[ ! "$raw" =~ [^[:space:]] ]] && [ -n "${2-}" ]; then
+        raw="$(jq -rs '[.[] | objects | select(.event == "error" or .event == null)
+            | (.error, .error.message?, .message) | strings | select(test("\\S"))] | last // empty' <<<"$2" 2>/dev/null)" || raw=""
+    fi
+    text="$(printf '%s' "$raw" | head -c 400 | tr -cd 'A-Za-z0-9 _.,:=/-' | cut -c1-160)"
+    if boat_key_shaped "$raw" || boat_key_shaped "$text"; then text="no readable reason"
+    elif [[ ! "$text" =~ [^[:space:]] ]]; then
+        if [ -n "${3-}" ]; then text="exit $3, see https://status.boat.dev"; else text="no readable reason"; fi
+    fi
     printf '%s' "$text"
 }
 
@@ -363,7 +371,7 @@ start_one() {
     rc=$?
     id="$(jq -rs '[.[] | objects] | (map(select(.event == "ready")) + .) | map(.id | strings) | first // empty' <<<"$new" 2>/dev/null)" || id=""
     if [ "$rc" != 0 ] || ! [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]]; then
-        log "the start was refused or failed, and it is not retried: $(cli_reason "$SCRATCH/new.err")"
+        log "the start was refused or failed, and it is not retried: $(cli_reason "$SCRATCH/new.err" "$new" "$rc")"
         tx '.sandboxes |= map(if .slot == $slot then .state = "lost" | .busy = null else . end) | {state: ., out: null}' --arg slot "$slot" >/dev/null || die 2 "$MALFORMED"
         if reconcile_slot "$slot"; then forget "$slot"; grant_done "$slot"; else log "slot $slot may hold a sandbox; reap retries its cleanup"; fi
         return 4
