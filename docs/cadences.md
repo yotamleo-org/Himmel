@@ -56,6 +56,8 @@ and writes `morning-report-<date>.md` into the handover root, with no Claude
 session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
 reschedules one you disarmed. `himmel-doctor` warns when the newest report is
 over 36 hours old.
+On the Himmel repository it also opens or refreshes a pull request when a merged
+release note is missing from `CHANGELOG.md`.
 
 `history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
 the registry either, so the install wizard does not offer it, and nothing
