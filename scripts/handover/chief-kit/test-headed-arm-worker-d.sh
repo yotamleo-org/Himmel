@@ -547,18 +547,23 @@ check "17s launch floor: ... the outside command was never executed (the seam is
 check "17s launch floor: ... the floor gate ran the contained binary instead" "$(sort -u "$RS_LOGGED_LOG" | tr '\n' ' ')" "--version "
 
 mkfifo "$RS/acquire-hold" || exit 1
-cat > "$RS/hold-acquire.sh" <<'HOLD_ACQUIRE'
-if [ "${QUEUE_LOCK_ON_BEHALF:-}" = 1 ] && [ "$0" = "$RS_QL" ]; then
+mkdir -p "$RS/hold-acquire"
+cat > "$RS/hold-acquire/bash" <<'HOLD_ACQUIRE'
+#!/bin/bash
+if [ "${QUEUE_LOCK_ON_BEHALF:-}" = 1 ] && [ "$1" = "$RS_QL" ] && [ "$2" = acquire ]; then
   [ "$IGNORE_TERM" != 1 ] || trap '' TERM
   echo "$$" > "$SLOW_MARK"
   read -r -t 7 _ <>"$ACQUIRE_HOLD" || :
   : > "$SLOW_MARK.finished"
 fi
+exec "$RS_REAL_BASH" "$@"
 HOLD_ACQUIRE
+chmod 755 "$RS/hold-acquire/bash"
 rs_held_acquire() {
   local mark="$RS/slow-mark" pid
   rm -f "$mark" "$mark.finished"
-  RS_SIGNAL_AFTER="$mark" rs_launch BASH_ENV="$RS/hold-acquire.sh" SLOW_MARK="$mark" \
+  RS_SIGNAL_AFTER="$mark" rs_launch PATH="$RS/hold-acquire:$RS/bin:$RS_OUT/canary-bin:$PATH" \
+    RS_REAL_BASH="$(command -v bash)" SLOW_MARK="$mark" \
     ACQUIRE_HOLD="$RS/acquire-hold" IGNORE_TERM="$1" WORKER_SESSION_READINESS_REAP_SECS=1
   rs_stop="acquire never started"
   if read -r pid < "$mark"; then
