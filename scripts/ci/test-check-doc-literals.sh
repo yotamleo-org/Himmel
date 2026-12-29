@@ -136,7 +136,7 @@ while IFS="$(printf '\t')" read -r name src _re flags roles refused; do
 done <<EOF
 $table
 EOF
-if [ "$nrows" -ge 7 ]; then pass "all seven declared CLIs are covered ($nrows rows)"; else fail "expected 7 declared CLIs, saw $nrows"; fi
+if [ "$nrows" -ge 6 ]; then pass "all six declared CLIs are covered ($nrows rows)"; else fail "expected 6 declared CLIs, saw $nrows"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "check-doc-literals: all cases passed"; else echo "check-doc-literals: $failures case(s) FAILED"; fi

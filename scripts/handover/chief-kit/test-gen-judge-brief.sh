@@ -106,6 +106,8 @@ lacks "no <TICKET> placeholder is left" "$b" "# <TICKET>"
 lacks "no unfilled <free text> tier is left" "$b" "<category>: <free text>"
 lacks "the chief's own conclusion field never appears" "$b" "conclusion"
 
+mkdir -p "$WORK/handovers" "$WORK/verdicts/j2599a/scratch"
+
 
 rm -rf "$BUCKET"
 run >/dev/null; rc=$?
