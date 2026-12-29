@@ -259,8 +259,8 @@ _fp_plain_file() {
         c="$_CP_OUT"; _FP_CANON="$c"
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
-        case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
-        case "$c" in *config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$d/" in *.ssh*|*config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$c/" in *config-audit*|*.himmel/secrets/*|*.himmel/cr-floor-key/*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -273,6 +273,7 @@ _fp_plain_file() {
         *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
         *auth.json*|*oauth*|*token*|*adc.json*) hit=1 ;;
+        *cr-floor-key*|*peer-bridge*|*api-credit*|*gcloud*) hit=1 ;;
     esac
     local g
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
@@ -1476,10 +1477,10 @@ g4_scan() {
             if [ "$kflag" = 1 ]; then hit=1; note="sops decrypts a secret file"; fi ;;
         age|rage) if [ "$kflag" = 1 ]; then hit=1; note="$cmd -d decrypts a secret file"; fi ;;
         himmel-secrets)
-            case "$a1" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
+            case "$a1" in get|put|import-env|export-env|restore) hit=1; note="himmel-secrets $a1 handles a secret value" ;; esac ;;
         bash|sh|zsh|dash|ksh)
             if [ "${a1##*/}" = himmel-secrets ]; then
-                case "$a2" in get|put|import-env|export-env) hit=1; note="himmel-secrets $a2 handles a secret value" ;; esac
+                case "$a2" in get|put|import-env|export-env|restore) hit=1; note="himmel-secrets $a2 handles a secret value" ;; esac
             fi ;;
     esac
     if [ "$xt" = 1 ]; then

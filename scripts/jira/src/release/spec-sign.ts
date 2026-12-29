@@ -226,7 +226,7 @@ export function checkRoundResiduals(specText: string, names: string[], residuals
 }
 
 interface CappedInputs {
-  keys: string[]; spec: FilePin; plan?: FilePin; files: VerdictFile[]; residuals: number;
+  keys: string[]; spec: FilePin; plan?: FilePin; files: VerdictFile[]; residuals: number; readReturns?: string[];
 }
 
 function cappedVerifier(): string {
@@ -308,7 +308,8 @@ function cappedReason(e: unknown): string {
 
 function spawnCappedFold(input: CappedInputs, flag: '--key' | '--keys', value: string): { output: string } | { reason: string; refused: boolean } {
   const args = [cappedVerifier(), 'capped-fold', flag, value, '--spec', input.spec.path, '--plan', input.plan!.path,
-    '--spec-return', input.files.find(f => f.kind === 'SPEC')!.path, '--plan-return', input.files.find(f => f.kind === 'PLAN')!.path];
+    '--spec-return', input.files.find(f => f.kind === 'SPEC')!.path, '--plan-return', input.files.find(f => f.kind === 'PLAN')!.path,
+    ...(input.readReturns ?? []).flatMap(named => ['--read-return', named])];
   try {
     return { output: execFileSync('bun', args, { encoding: 'utf8', timeout: 30000, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }) };
   } catch (e) {
@@ -319,11 +320,16 @@ function spawnCappedFold(input: CappedInputs, flag: '--key' | '--keys', value: s
 
 function cappedFallback(check: () => void, input: CappedInputs, ledgerBound = false): AnyCappedProof | undefined {
   let refusal: unknown;
-  try { check(); return undefined; } catch (e) { refusal = e; }
+  const named = input.readReturns ?? [];
+  try { check(); } catch (e) { refusal = e; }
+  if (refusal === undefined) {
+    if (named.length) throw new Error('release operator spec: --read-return is only for a signature that carries open findings; this one carries none');
+    return undefined;
+  }
   const refuse = (reason: string) => new Error(`${refusal instanceof Error ? refusal.message : refusal}; capped verifier unavailable/refused: ${reason}`);
   if ((input.keys.length !== 1 && !ledgerBound) || !input.plan || input.plan.path === input.spec.path || input.files.length !== 2) throw refuse(CAPPED_GUARD);
   let first: string;
-  if (input.keys.length === 1) {
+  if (input.keys.length === 1 && !named.length) {
     const ran = spawnCappedFold(input, '--key', input.keys[0]);
     if ('output' in ran) {
       try {
@@ -335,13 +341,14 @@ function cappedFallback(check: () => void, input: CappedInputs, ledgerBound = fa
     }
     if (!ledgerBound || !ran.refused) throw refuse(ran.reason);
     first = ran.reason;
-  } else first = `v1 route: ${CAPPED_GUARD}`;
+  } else first = named.length ? 'v1 route: takes no --read-return' : `v1 route: ${CAPPED_GUARD}`;
   const ran = spawnCappedFold(input, '--keys', [...input.keys].sort().join(','));
   if (!('output' in ran)) throw refuse(`${first}; v2: ${ran.reason}`);
   try {
     const proof = validateCappedProofShape(JSON.parse(ran.output));
     if (proof.schema !== 2) throw new Error(`capped proof schema disagrees: a --keys call was answered with schema ${proof.schema}`);
     bindCappedLedgerProof(proof, input);
+    if (named.some(n => !proof.pins.some(p => p.role === 'history' && `${p.path}=${p.sha256}` === n))) throw new Error('capped proof leaves out a named return');
     checkCappedPins(proof);
     return proof;
   } catch (e) { throw refuse(`${first}; v2: ${cappedReason(e)}`); }
@@ -392,7 +399,7 @@ function chiefRefusal(release: string, keys: string[], chiefKeys: string[], t: s
 }
 
 export function signSpec(ctx: Ctx, o: {
-  keys: string[]; spec: string; verdicts: string[]; decision: string; verbatim?: string; supersedes?: string; plan?: string; sourceRoot?: string;
+  keys: string[]; spec: string; verdicts: string[]; decision: string; verbatim?: string; supersedes?: string; plan?: string; sourceRoot?: string; readReturns?: string[];
   signer?: 'chief' | 'operator'; words?: string; alert?: (a: SignerAlert) => number; policy: SignerPolicy;
 }): OperatorRow {
   operatorFence(ctx);
@@ -400,6 +407,11 @@ export function signSpec(ctx: Ctx, o: {
   if (signer === 'operator' && !o.alert) throw new Error('release operator spec: --signer operator needs the operator alert; no record written');
   if (signer === 'operator' && o.words === undefined) throw new Error('release operator spec: --signer operator needs --words, the operator\'s exact words');
   if (signer === 'chief' && o.verbatim === undefined) throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file');
+  if (o.readReturns?.length && (signer !== 'chief' || ctx.env.HIMMEL_CONSOLE !== '1')) {
+    throw new Error('release operator spec: --read-return needs a chief signature and HIMMEL_CONSOLE=1, the chief\'s marker; no record written');
+  }
+  const unsaid = (o.readReturns ?? []).find(named => !o.verbatim?.includes(named.slice(-64)));
+  if (unsaid) throw new Error(`release operator spec: the --verbatim-file does not hold the sha256 of the named return ${unsaid}; no record written`);
   const { bytes, spec, specSha, plan, planSha, verdicts, residuals, capped, source, checkInputs, checkSource } = signBytes(o, 'spec');
   return lockedAcross(ctx, (l) => {
     const records = readOperatorRecords('spec', ctx.env);
@@ -555,11 +567,11 @@ interface SignedBytes {
   checkInputs: () => void; checkSource: () => void;
 }
 
-function signBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; sourceRoot?: string }, route: SignRoute): SignedBytes {
+function signBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; sourceRoot?: string; readReturns?: string[] }, route: SignRoute): SignedBytes {
   return route === 'spec' ? specBytes(o) : reviewBytes(o);
 }
 
-function specBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; sourceRoot?: string }): SignedBytes {
+function specBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: string[]; sourceRoot?: string; readReturns?: string[] }): SignedBytes {
   if (!o.keys.length) throw new Error('release operator spec: --keys names the keys the spec covers');
   const spec = resolve(o.spec);
   if (!existsSync(spec)) throw new Error(`release operator spec: spec not found: ${spec}`);
@@ -572,7 +584,7 @@ function specBytes(o: { keys: string[]; spec: string; plan?: string; verdicts: s
   const specSha = createHash('sha256').update(bytes).digest('hex');
   const planSha = o.plan ? fileSha(plan) : null;
   const capped = cappedFallback(() => checkResiduals(bytes.toString('utf8'), residuals, files), {
-    keys: [...new Set(o.keys)], spec: { path: spec, sha256: specSha }, plan: o.plan ? { path: plan, sha256: planSha! } : undefined, files, residuals,
+    keys: [...new Set(o.keys)], spec: { path: spec, sha256: specSha }, plan: o.plan ? { path: plan, sha256: planSha! } : undefined, files, residuals, readReturns: o.readReturns,
   }, true);
   const source = o.sourceRoot === undefined ? undefined : sourceIdentity(o.sourceRoot);
   const checkSource = () => {
