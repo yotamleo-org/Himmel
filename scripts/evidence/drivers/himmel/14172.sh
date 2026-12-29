@@ -1,37 +1,31 @@
 #!/usr/bin/env bash
 # evidence: today's policy script reads a guard list of the wrong form in config.json as a broken file, as the Go program does, and the program verifies a helper a check starts through a second folder variable.
-# not-shown: that the program runs no check of a chain unless every one verifies, and its deadline on an open input, stubbed out here because the sandbox has no module cache; those Go tests run in the Core CI workflow. A live session, because no hook table calls the program yet, and macOS. Requires Go from core/go.mod and Node. (https://github.com/yotamleo-org/Himmel)
+# not-shown: that the program runs no check of a chain unless every one verifies, and its deadline on an open input, stubbed out here because the sandbox has no module cache; those Go tests run in the Core CI workflow. A live session, because no hook table calls the program yet, and macOS. Before this change the policy test has no rows for the guard lists, so there it fails by their absence. Requires Go from core/go.mod, Node and Git. (https://github.com/yotamleo-org/Himmel)
 # verify: fix
 # mutate: scripts/lib/policy.mjs::objects.some(value
-# billed-exempt: local node and go test with the standard library only
+# billed-exempt: the repository's policy test and a local go test with the standard library only
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -f scripts/lib/policy.mjs ] || fail "no policy script at this ref"
+[ -f scripts/lib/test-policy.sh ] || fail "no policy test at this ref"
 [ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
-for tool in go node; do
+for tool in go node git; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
-w="$(mktemp -d "${TMPDIR:?}/ev-14172.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
-mkdir -p "$w/home/.himmel" || fail "no scratch home"
 bad=""
 
 echo "== a guard list of the wrong form"
-signer() {
-    local label=$1 text=$2 want=$3 got
-    printf '%s' "$text" > "$w/home/.himmel/config.json" || fail "cannot write the config"
-    got="$(HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 node scripts/lib/policy.mjs signer)" || fail "policy.mjs ended non-zero"
-    case "$got" in
-        *"$want"*) echo "   $label: as expected" ;;
-        *) echo "   $label: not as expected"; bad="$bad $label" ;;
-    esac
-}
-signer "guards-list" '{"policy":{"guards":[]}}' 'invalid policy'
-signer "workflow-list" '{"policy":{"workflowGuards":"x"}}' 'invalid policy'
-signer "null-lists" '{"policy":{"guards":null,"workflowGuards":null}}' '"layer":"default"'
+out="$(bash scripts/lib/test-policy.sh 2>&1)"
+rc=$?
+got=0
+for row in "non-object guard list -> invalid" "non-object workflow guard list -> invalid" "null guard lists -> default"; do
+    case "$out" in *"PASS signer: $row"*) got=$((got + 1)) ;; esac
+done
+echo "   policy test: $got of 3 rows pass, exit $rc"
+[ "$got" -eq 3 ] || bad="$bad policy-rows"
+[ "$rc" -eq 0 ] || bad="$bad policy-rc$rc"
 
 echo "== helpers behind a second folder variable"
 out="$(cd core && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v -run '^TestHelperSecondVar$' ./internal/integrity 2>&1)"
