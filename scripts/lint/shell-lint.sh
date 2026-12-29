@@ -92,6 +92,8 @@ MKTEMP_NOARG='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[A-Za-z]+)*[[:space:]]*($|\)
 
 BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readarray)([^[:alnum:]_]|$)|\$\{[A-Za-z_][A-Za-z0-9_]*,,|\$\{[A-Za-z_][A-Za-z0-9_]*\^\^|[[:space:]]\|&[[:space:]]|[[:space:]]&>>|\$\(case[[:space:]].*[[:space:]]in[[:space:]]+[^[:space:](]'
 
+COPIED_PROGRAM='(^|[^[:alnum:]_./-])cp([[:space:]]+-[A-Za-z-]+)*[[:space:]]+["'"'"']?(\$\((command[[:space:]]+-v|type[[:space:]]+-[pP]|which)[[:space:]]|/(usr/)?s?bin/|\$[{]?BASH[}"[:space:]])'
+
 # honors '# gnu-ok:'.
 GNU_FLAG_PAT='(^|[^[:alnum:]_-])(sed[[:space:]]+-i([[:space:]]|$)|date[[:space:]]+(-d|--date)|readlink[[:space:]]+-f|grep[[:space:]]+-[A-Za-z]*P|stat[[:space:]]+(-c|--format))'
 
@@ -102,7 +104,6 @@ PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|
 PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
 PRIM_CANON='(^|[^[:alnum:]_-])(readlink[[:space:]]+-f|realpath)([[:space:]]|$)'
 PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(flock|realpath|mktemp)($|[[:space:];&|()<>])'
-PRIM_MESSAGE="(^|[;&|({[:space:]])(echo|printf)([[:space:]]+(-v[[:space:]]+[[:alpha:]_][[:alnum:]_]*|--|-[[:alpha:]]+))*([[:space:]]+(\"[^\"\$\`]*\"|'[^']*'))+"
 
 STAGED=0
 CHANGED=""
@@ -271,7 +272,9 @@ if [ -z "$FILES$STAGED_FILES" ] && [ "$WRITE_BASELINE" -eq 0 ]; then
 fi
 
 export REGEX_CLASS_CMD PCRE_CLASS MKTEMP_NOARG BASH32 GNU_FLAG_PAT ECHO_FLAG
-export PRIM_TMPDIR PRIM_LOCK PRIM_ATOMIC PRIM_CANON PRIM_PROBE PRIM_MESSAGE
+export PRIM_TMPDIR PRIM_ATOMIC PRIM_CANON PRIM_PROBE
+export PRIM_LOCK
+export COPIED_PROGRAM
 python3 -I "$LINT_DIR/shell-lint-batch.py" "${_root:-}" "$BASELINE" "$WRITE_BASELINE" "$HAVE_SHELLCHECK" "$EXPLICIT" \
     <<< "$FILES" 3<<< "$BASE_TEXT" 4<<< "$STAGED_FILES" || exit "$?"
 exit "$GROWTH_FAIL"

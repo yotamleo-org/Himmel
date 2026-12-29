@@ -4,6 +4,8 @@
 
    `<base>` is step 3.0's `<db_sha>` (carried forward like `<head>`; the script takes the merge-base itself). In the docs-audit lane there is no step 3.0, so the docs-audit base is the PR's base branch as `origin/<base-branch>`, where `<base-branch>` is step 0's `base=` value (never step 0's `branch=`, the head branch: `origin/<head branch>..<head>` is empty once the branch is pushed and the step would pass vacuously) — `origin/main` for himmel. Both halves are 40-hex / a fixed literal, so the range `<base>..<head>` stays unquoted (see the quoting rules above).
 
+   In every command of this step that runs `impacted-suites.sh`, `<himmel_dir>` is the `HIMMEL_REPO` path, not step 0's value. Two exceptions, where it is step 0's value: the PR changes `scripts/cr/impacted-suites.sh` or `scripts/lib/review-default-base.sh`, or those two files in the `HIMMEL_REPO` checkout differ from the ones at `origin/<base>` as last fetched (updating the checkout saves a second run). `pr-check-collect.sh` and `pr-check-finish.sh` choose by the same rule (`scripts/cr/suite-list-dir.sh`), so when neither exception applies, one fast-local run counts for them and for `pr-check-prepublish.sh check`.
+
    ```bash
    bash "<himmel_dir>/scripts/cr/impacted-suites.sh" <base>..<head>
    ```

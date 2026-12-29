@@ -51,7 +51,8 @@ propagation class above — decide *where recall happens*:
 
 - **Fact-shaped** — looked up on a symptom ("rtk masks gitleaks blocks"). →
   evict to its theme topic file; the `MEMORY.md` line becomes a routing line
-  (step 5).
+  (step 5). The topic file stays the first recall path: a qmd query by symptom found
+  4 of 10 facts, reading the theme topic file 3 of 3.
 - **Directive-shaped** — must fire *unprompted*; the model never queries for a
   rule it does not know it is breaking ("NEVER merge with open CR comments"). →
   **keep it resident** as a ≤200-char `MEMORY.md` line, **or** file a ticket
@@ -70,8 +71,8 @@ A dated record, a quote and pasted output keep their old text word for word, in
 the readers' output and in the writer's synthesis. A name that changed since is
 added after the old text (`old-name (now new-name)`), never swapped in. Put this
 rule in every reader brief: a reader told only to "correct names" rewrites
-history. A corrected old fact is kept as a line starting `Incident YYYY-MM-DD:`,
-where the date is the day the event happened, never the day of the pass.
+history. A line that is wrong today is no dated record: its old wording leaves the
+note, and stays in the explained file and in the store's git history.
 
 ## Hub split (a topic file over 8192 bytes)
 
@@ -81,9 +82,10 @@ plus sub-files:
 - Each sub-file is at most about 5 KB (never over 8192 bytes), lives flat in the
   memory dir (no subdirectories), carries its own frontmatter, and is linked
   from the hub as `[title](file.md)`.
-- Take the step-5 snapshot first. Do a **pure move first**: sections go to
-  sub-files verbatim, and the audit shows no lost line
-  (`bash <himmel>/scripts/memory/audit-memory-capture.sh --lost-lines <snap>`).
+- Right before the split take a checkpoint (step 5, `<snap>-cp<N>`): `<snap>` still
+  holds the lines step 3 removed. Do a **pure move first**: sections go to
+  sub-files verbatim, and the audit shows no lost line against that checkpoint
+  (`bash <himmel>/scripts/memory/audit-memory-capture.sh --lost-lines <snap>-cp<N>`).
   Only then strip status chrome (PR numbers, dates, "merged") in a second step.
 - A section is a unit and moves whole; one over about 2 KB splits at paragraph
   or bullet boundaries.

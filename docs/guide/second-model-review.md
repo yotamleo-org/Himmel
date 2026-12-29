@@ -174,6 +174,9 @@ high-risk) can need two reviewers from two different model families.
 - **What blocks.** The review-owed marker does not clear, and the merge holds,
   until both reviewers have passed at the head. If the rule applies and its
   result cannot be read, it also holds. Re-run the panel.
+- **When they still count.** The same as for one review. Both keep counting
+  after main is merged in without a hand edit, and after a judge's GO on the
+  later commits. A pair recorded at the newer head replaces the older one.
 - **Withheld suggestions.** Some suggestions are held back while the two
   reviews run. The gate prints them after it clears, as advisory notes.
 - **A degraded result.** When no second family can review, the gate records

@@ -43,6 +43,30 @@
       ],
       "targets": { "haiku": { "tuned_for": "5.5", "checked": "5.5" } },
       "sent_by": ["agent-tool"]
+    },
+    {
+      "file": "docs/handover/judge-preface.md",
+      "targets": {
+        "opus": { "tuned_for": "5.6", "checked": "5.6" },
+        "sonnet": { "tuned_for": "5.6", "checked": "5.6" }
+      },
+      "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh"]
+    },
+    {
+      "file": "docs/handover/judge-brief-template.md",
+      "targets": {
+        "opus": { "tuned_for": "5.6", "checked": "5.6" },
+        "sonnet": { "tuned_for": "5.6", "checked": "5.6" }
+      },
+      "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh"]
+    },
+    {
+      "file": "scripts/handover/chief-kit/gen-judge-brief.py",
+      "targets": {
+        "opus": { "tuned_for": "5.6", "checked": "5.6" },
+        "sonnet": { "tuned_for": "5.6", "checked": "5.6" }
+      },
+      "sent_by": ["agent-tool"]
     }
   ],
   "scan": [
@@ -76,8 +100,6 @@
     "docs/handover/chief-template.md",
     "docs/handover/cloud-brief-template.md",
     "docs/handover/consult-preface.md",
-    "docs/handover/judge-brief-template.md",
-    "docs/handover/judge-preface.md",
     "docs/handover/lane-canary-brief-template.md",
     "docs/handover/relay-brief-template.md",
     "docs/handover/rm-brief-template.md",
@@ -97,15 +119,12 @@
     "scripts/cr/perspectives/evidence-claim.md",
     "scripts/cr/perspectives/outside-security.md",
     "scripts/cr/perspectives/pair-verifier.md",
-    "scripts/cr/perspectives/pragmatist.md",
-    "scripts/cr/perspectives/skeptic.md",
     "scripts/eval/lane-quality/judge-claims-rubric.md",
     "scripts/eval/lane-quality/judge-rubric.md",
     "scripts/eval/retrieval-eval/pilot/judge-prompt.md",
     "scripts/eval/retrieval-eval/pilot/task-prompt.md",
     "scripts/handover/chief-kit/drift-brief.py",
     "scripts/handover/chief-kit/gen-briefs.py",
-    "scripts/handover/chief-kit/gen-judge-brief.py",
     "scripts/telegram/run-prompt.md"
   ]
 }

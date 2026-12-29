@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "id": "claude:PostToolUse:7",
+      "event": "PostToolUse",
+      "matcher": "Bash",
+      "harnesses": [
+        "claude"
+      ],
+      "members": [
+        {
+          "script": "scripts/hooks/inject-search-tools-note.sh",
+          "guard": "inject-search-tools-note",
+          "order": 0,
+          "timeout_ms": 4500
+        }
+      ]
+    }
+  ]
+}

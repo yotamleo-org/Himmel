@@ -88,8 +88,8 @@ echo "== LG5: the real tree =="
 OUT="$(bash "$LINT" --root "$REPO" 2>&1)"; RC=$?
 want "LG5 real tree exits 0" 0
 OUT="$(bash "$LINT" --root "$REPO" --names 2>&1)"; RC=$?
-EXPECTED="$(printf '%s\n' scripts/himmel-doctor.sh scripts/qa/build-sanitized-snapshot.mjs scripts/qa/qa-world.mjs scripts/qa/snapshot.test.mjs scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
-if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks and the blackbox sandbox builder"; else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
+EXPECTED="$(printf '%s\n' scripts/himmel-doctor.sh scripts/qa/build-sanitized-snapshot.mjs scripts/qa/qa-world.mjs scripts/qa/snapshot.test.mjs scripts/telegram/operator-digest.test.ts scripts/telemetry/read.mjs scripts/telemetry/tests/telemetry.test.mjs)"
+if [ "$OUT" = "$EXPECTED" ] && [ "$RC" -eq 0 ]; then pass "LG5 --names lists only telemetry overlap checks, the blackbox sandbox builder and the operator digest test";else fail "LG5 unexpected state DB references -> rc=$RC: $OUT"; fi
 
 echo "== LG6: scope =="
 W="sqlite3 $DB \"INSERT INTO events VALUES (1);\""
@@ -124,6 +124,10 @@ lint "$R/scripts/other/w.sh"
 want "LG6 explicit bad file fails" 1
 lint ./scripts/other/w.sh
 want "LG6 explicit ./ spelling is still scanned" 1
+mkroot
+put "scripts/other/w space.sh" "$W"
+lint
+named "LG6 a name with a space is still scanned" "scripts/other/w space.sh:1 sqlite3"
 mkroot
 put scripts/other/n.sh "sqlite3 -readonly $DB 'select 1'"
 put scripts/state/n.sh "$W"

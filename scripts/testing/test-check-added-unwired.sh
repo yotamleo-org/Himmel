@@ -95,15 +95,18 @@ mkrunnerrepo() {
     echo '_suite_timeout_for() {'; echo '  case "${1#./}" in'
     printf '%s\n' "$hdr"; echo "      printf '1' ;;"
     echo '    *)'; echo "      printf '%s' \"\$SUITE_TIMEOUT\" ;;"; echo '  esac'; echo '}'
-    echo 'SKIP_LIST="'; echo 'scripts/zzz/test-z.sh  # x'; echo '"'
+    echo 'SKIP_LIST="'; echo 'scripts/zzz/test-z.sh  # x'; echo 'scripts/foo/test-skip.sh  # move to tier daily after stabilization'; echo '"'
     echo 'SUITE_TIER_DEFAULT="'; echo 'scripts/zzz/test-z.sh  extended  # x'; echo '"'
   } > "$R/scripts/ci/run-shell-tests.sh"
+  printf 'scripts/foo/test-timing.sh\tdaily\ttiming\n' > "$R/scripts/ci/suite-tiers.tsv"
   git init -q -b main "$R" || exit 1
   git -C "$R" config user.email t@t || exit 1
   git -C "$R" config user.name t || exit 1
   git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
   git -C "$R" checkout -q -b feat/x || exit 1
   mkdir -p "$R/scripts/foo" && printf '#!/usr/bin/env bash\n' > "$R/scripts/foo/test-y.sh" || exit 1
+  cp "$R/scripts/foo/test-y.sh" "$R/scripts/foo/test-skip.sh" || exit 1
+  cp "$R/scripts/foo/test-y.sh" "$R/scripts/foo/test-timing.sh" || exit 1
   git -C "$R" add -A && git -C "$R" commit -q -m "feat: add suite" || exit 1
 }
 R="$T/runner-ok"; mkrunnerrepo "$R" '    scripts/foo/test-y.sh)'
@@ -111,10 +114,17 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/
 { [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
   && ok "R1 a suite the runner classifies is wired" || no "R1 (rc=$rc): $out"
 
-R="$T/runner-bad"; mkrunnerrepo "$R" '    scripts/foo/test-y.sh)  # nightly only'
+rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/foo/test-skip.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && grep -q 'UNWIRED scripts/foo/test-skip.sh (suite)' <<<"$out"; } \
+  && ok "R3 daily in the skip reason is not a daily schedule" || no "R3 (rc=$rc): $out"
+rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/foo/test-timing.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
+  && ok "R4 a real daily schedule is wired" || no "R4 (rc=$rc): $out"
+
+R="$T/runner-bad"; mkrunnerrepo "$R" '    scripts/foo/test-y.sh)  # tier daily'
 rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/foo/test-y.sh 2>&1) || rc=$?
 { [ "$rc" -eq 1 ] && grep -q 'UNWIRED scripts/foo/test-y.sh (suite)' <<<"$out" && grep -q 'rc=2: .*unrecognised line' <<<"$out"; } \
-  && ok "R2 a helper error that says 'nightly only' is not read as wired, and its line is shown" || no "R2 (rc=$rc): $out"
+  && ok "R2 a helper error that says 'tier daily' is not read as wired, and its line is shown" || no "R2 (rc=$rc): $out"
 
 echo "== H test helpers: one definition with the ticket-key gate =="
 H=HIMMEL
@@ -288,6 +298,32 @@ rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\n## Remaining:\n\
   && ok "C19 RED: a ## Remaining: heading followed by a blank line still carries the accumulation promise" || no "C19 (rc=$rc): $out"
 rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Remaining:\n\nS3b and S3c.\n\n## Notes\nshadow rows accumulate in a later PR\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
 [ "$rc" -eq 0 ] && ok "C20 GREEN: text under a later heading is not the Remaining: section" || no "C20 (rc=$rc): $out"
+
+echo "== L a hook library read by a script outside scripts/hooks =="
+R="$T/hooklib"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/tools" "$R/scripts/hooks/lib" "$R/.claude"
+cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+cp "$HERE/check-live-caller.sh" "$HERE/check-unwired-hooks.sh" "$R/scripts/testing/"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf '{"a":"bash scripts/tools/started.sh","b":"bash scripts/tools/remarks.sh"}\n' > "$R/.claude/settings.json"
+printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-started.sh\n' > "$R/scripts/tools/started.sh"
+printf '#!/usr/bin/env bash\n# . scripts/hooks/lib/in-a-comment.sh\n:\n' > "$R/scripts/tools/remarks.sh"
+printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-unstarted.sh\n' > "$R/scripts/tools/unstarted.sh"
+git init -q -b main "$R" || exit 1
+git -C "$R" config user.email t@t || exit 1
+git -C "$R" config user.name t || exit 1
+mkdir -p "$R/scripts/other" || exit 1
+printf '#!/usr/bin/env bash\n. scripts/hooks/lib/read-by-twin.sh\n' > "$R/scripts/other/started.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
+git -C "$R" checkout -q -b feat/x || exit 1
+for n in read-by-started read-by-unstarted in-a-comment read-by-twin; do
+  printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/hooks/lib/$n.sh"
+done
+git -C "$R" add -A && git -C "$R" commit -q -m "feat: add libraries" || exit 1
+added 0 "L1 GREEN: a library read by a script the settings start" scripts/hooks/lib/read-by-started.sh
+added 1 "L2 GUARD (passes on main too): a reader the settings do not start" scripts/hooks/lib/read-by-unstarted.sh
+added 1 "L3 GUARD (passes on main too): a started script that names it only in a comment" scripts/hooks/lib/in-a-comment.sh
+added 1 "L4 GUARD (passes on main too): an unstarted reader with a started script's file name" scripts/hooks/lib/read-by-twin.sh
 
 echo
 echo "pass=$pass fail=$fail"

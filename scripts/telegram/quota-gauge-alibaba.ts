@@ -1,5 +1,5 @@
 // scripts/telegram/quota-gauge-alibaba.ts — Alibaba Model Studio lane probe for the quota-gauge: reads per-model CONSUMED tokens (Prometheus `model_usage`, HTTP Basic auth) and derives used_pct = round(100 * consumed / grant) from an operator-configured grant.
-// Never fabricated: a missing env, grant or response collapses to explicit invisible/null, like quota-gauge-codex.ts; a piggyback probe with 1h freshness.
+// Never fabricated: a missing env, grant or response collapses to explicit invisible/null; a piggyback probe with 1h freshness.
 // Pure parse and row-build, fixture-tested with no live HTTP, no new poll and nothing always-on.
 import type { QuotaGaugeRecord } from "./quota-gauge";
 
