@@ -10,7 +10,7 @@ import re
 import subprocess
 from pathlib import Path
 
-DECLARED = re.compile(r"^func ((?:Test|Fuzz|Example)\w*)\(", re.MULTILINE)
+DECLARED = re.compile(r"^func ((?:Test|Fuzz|Example|Benchmark)\w*)\(", re.MULTILINE)
 
 
 def packages(path):

@@ -33,6 +33,7 @@ make_test skipped/s_test.go skipped 't.Skip()' TestCase
 make_test failed/f_test.go failed 't.Fail()' TestCase
 make_test other/o_test.go other '' TestCase
 printf '//go:build excluded\n\npackage ok\n' > mod/ok/excluded_test.go || exit 1
+printf 'package ok\nimport "testing"\nfunc BenchmarkCase(b *testing.B) {}\n' > mod/ok/d_test.go || exit 1
 git add mod || exit 1
 
 cat > expected <<'EOF'
@@ -40,6 +41,7 @@ ran 1 mod/failed/f_test.go
 ran 0 mod/ok/a_test.go
 ran 0 mod/ok/b_test.go
 skip mod/ok/c_test.go
+skip mod/ok/d_test.go
 skip mod/skipped/s_test.go
 EOF
 check_manifest() {
@@ -48,7 +50,7 @@ check_manifest() {
 }
 
 cat > packages.json <<EOF
-{"Dir":"$PWD/mod/ok","ImportPath":"example.org/mod/ok","TestGoFiles":["a_test.go","c_test.go"],
+{"Dir":"$PWD/mod/ok","ImportPath":"example.org/mod/ok","TestGoFiles":["a_test.go","c_test.go","d_test.go"],
  "XTestGoFiles":["b_test.go"],"IgnoredGoFiles":["excluded_test.go"]}
 {"Dir":"$PWD/mod/skipped","ImportPath":"example.org/mod/skipped","TestGoFiles":["s_test.go"]}
 {"Dir":"$PWD/mod/failed","ImportPath":"example.org/mod/failed","TestGoFiles":["f_test.go"]}
