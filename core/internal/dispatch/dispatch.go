@@ -120,6 +120,8 @@ type member struct {
 	window    time.Duration
 	lone      bool
 	index     IndexMember
+	// verified is the verdict of verifyChain, good while its files are unchanged.
+	verified integrity.Verdict
 }
 
 type run struct {
@@ -188,6 +190,18 @@ func entryDeadlines(o Options) (fast, declared time.Time) {
 	d := time.Duration(o.EntryTimeoutS) * time.Second
 	margin := envDuration(o.Env, "RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS", max(defaultEntryMargin, d/12))
 	return fast, o.Start.Add(d - margin)
+}
+
+// ReadBy is when the input of a call must have ended: the entry's deadline.
+func ReadBy(o Options) time.Time {
+	if o.Start.IsZero() {
+		o.Start = time.Now()
+	}
+	fast, declared := entryDeadlines(o)
+	if declared.IsZero() {
+		return fast
+	}
+	return minTime(fast, declared)
 }
 
 func memberWindow(env []string, payloadBytes int) time.Duration {
@@ -434,7 +448,11 @@ func (r *run) dispatch() Decision {
 	if err != nil {
 		return r.failClosed("himmel: " + err.Error() + "; refusing to run the chain")
 	}
-	d = r.runAll(groups, planned)
+	if damaged, found := r.verifyChain(groups, planned); found {
+		d = r.answer(damaged)
+	} else {
+		d = r.runAll(groups, planned)
+	}
 	d.Stderr = notice + d.Stderr
 	return d
 }
@@ -483,14 +501,7 @@ func (r *run) runAll(groups []Group, planned [][]member) Decision {
 	defer timer.Stop()
 	select {
 	case <-done:
-		d := r.merge(results)
-		for i := range results {
-			d.Event.Members = append(d.Event.Members, results[i].logs...)
-			if results[i].deny && d.Event.DenyMember == "" && len(results[i].logs) > 0 {
-				d.Event.DenyMember = results[i].logs[len(results[i].logs)-1].Name
-			}
-		}
-		return d
+		return r.answer(results)
 	case <-timer.C:
 		// Members run in their own process groups and would outlive this process.
 		cancel()
@@ -500,6 +511,54 @@ func (r *run) runAll(groups []Group, planned [][]member) Decision {
 		}
 		return r.failClosed("himmel: the guard groups did not finish before the entry deadline; failing closed")
 	}
+}
+
+// answer merges the groups' results and names what each check did.
+func (r *run) answer(results []groupResult) Decision {
+	d := r.merge(results)
+	for i := range results {
+		d.Event.Members = append(d.Event.Members, results[i].logs...)
+		if results[i].deny && d.Event.DenyMember == "" && len(results[i].logs) > 0 {
+			d.Event.DenyMember = results[i].logs[len(results[i].logs)-1].Name
+		}
+	}
+	return d
+}
+
+// verifyChain compares every planned check with the session's pins before the
+// first one starts, also those this call's trigger leaves out. When one can't
+// be vouched for, it returns the results that answer the call with none run.
+// A failure that integrityException lets pass is left to runMember.
+func (r *run) verifyChain(groups []Group, planned [][]member) ([]groupResult, bool) {
+	results := make([]groupResult, len(planned))
+	found := false
+	for i := range planned {
+		res := &results[i]
+		res.id = groups[i].ID
+		for j := range planned[i] {
+			m := &planned[i][j]
+			m.verified = r.verifyMember(m.script)
+			if m.verified.OK {
+				continue
+			}
+			if skip, _ := r.integrityException(m.script, m.verified); skip {
+				continue
+			}
+			found = true
+			res.logs = append(res.logs, telemetry.Member{Name: m.base, Outcome: "s"})
+			row := &res.logs[len(res.logs)-1]
+			stop := r.memberIntegrityFailure(*m, m.verified, res)
+			if stop {
+				row.Outcome, row.Reason = "d", res.reasons[len(res.reasons)-1]
+				break
+			}
+			row.Reason = res.warnings[len(res.warnings)-1]
+		}
+	}
+	if found && !IsBlocking(r.event) {
+		results[0].warnings = append(results[0].warnings, "himmel: none of the chain's checks was run, because one of them cannot be vouched for.")
+	}
+	return results, found
 }
 
 func (r *run) verifySession() (Decision, bool) {
@@ -827,8 +886,13 @@ func (r *run) bound(m member, groupDeadline time.Time, res *groupResult) time.Du
 	return min(max(minMemberTimeout, min(window, groupDeadline.Sub(now))), entry)
 }
 
+// runMember runs one check on verifyChain's verdict, and compares it again when
+// a file of it has changed since, as after an earlier check's write.
 func (r *run) runMember(m member, groupDeadline time.Time, res *groupResult) (stop bool) {
-	v := r.verifyMember(m.script)
+	v := m.verified
+	if _, same := integrity.Unchanged(v.Files); !v.OK || !same {
+		v = r.verifyMember(m.script)
+	}
 	if !v.OK {
 		return r.memberIntegrityFailure(m, v, res)
 	}

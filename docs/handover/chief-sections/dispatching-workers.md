@@ -323,7 +323,7 @@ line and no per-ticket reason.
   its title. `brief-lint.sh` makes one bounded `gh pr list` read for it, prints
   `relaunch-exempt` and logs it to `core-gate.jsonl`; the spec is still owed. A
   fresh brief for the key stays refused. When that read fails the refusal says so;
-  `arm-resume.sh --tier worker` skips this gate, so use it only after confirming
+  starting the worker as a T3 thread skips this gate, so do it only after confirming
   by hand that the doc has run and an open PR names the key, never for a fresh
   brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
   the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key
@@ -489,9 +489,10 @@ the worker's plugin set, appends the standing rules from
 [`worker-preface.md`](../worker-preface.md) (the core, plus one channel block, [`worker-preface-native.md`](../worker-preface-native.md) on this lane) to its system prompt (which is why the v3
 brief template no longer repeats them) and exports `HIMMEL_LEAN_WORKER_SESSION=1` to
 quiet the warn-only SessionStart hooks. It also now passes
-`--mcp-config`/`--strict-mcp-config`, so a worker only ever sees the `qmd` MCP
-server, not the USER-level MCP roster (a chief gets the same treatment:
-`qmd` and `himmel-bus` only). A worker dispatched WITHOUT the flag is
+`--mcp-config`/`--strict-mcp-config`, so a worker never sees the USER-level MCP
+roster: the implementation and docs profiles load `qmd` and `himmel-bus`, and
+the end-to-end profile also loads Playwright (a chief gets `qmd` and
+`himmel-bus` only). A worker dispatched WITHOUT the flag is
 unchanged in every respect, including its argv, so the worker system prompt rules must then be
 pasted into the brief. Detail:
 [`../internals/lane-calibration.md`](../../internals/lane-calibration.md).
@@ -549,7 +550,7 @@ prints the picks for those slots, inside the worktree ceiling and the build cap.
 `chief-wait.sh` wakes on it once per streak (`WAKE underfilled`) and prints
 `chief-kit/next-dispatchable.sh --priority-pool-only`'s ranked
 list, shared files shown (free slots fill from the priority pool; it ends with `# pool=<rows>/<slack>`, `,LOW`
-when short; `POOL-EMPTY` lists the tier-4 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
+when short; `POOL-EMPTY` lists the tier-5 `NEXT-TIER` rows and means draft specs for the next priority items, else idle);
 `chief-kit/gen-briefs.py` writes the briefs and launchers (nothing launches
 itself). A bare `--bucket himmel` resolves to `<handover-root>/<user>/himmel`;
 `--no-worktree` refuses a worker whose worktree does not exist and prints the

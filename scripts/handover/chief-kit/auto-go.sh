@@ -630,8 +630,8 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 
-mkdir -p "$ROOT/$SCOPE" || fail 9 'cannot open exact-head GO lock'
-exec 8>>"$ROOT/$SCOPE/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
+mkdir -p "$ROOT" || fail 9 'cannot open exact-head GO lock'
+exec 8>>"$ROOT/.auto-go-$PR.$SHA.lock" || fail 9 'cannot open exact-head GO lock'
 { [ -n "${HIMMEL_FLOCK_BIN:-}" ] && declare -F himmel_flock >/dev/null 2>&1; } || fail 9 'cannot take exact-head GO lock'
 himmel_flock 8 || fail 9 'cannot take exact-head GO lock'  # prim-ok: lifetime serialization of the GO act and its audit receipt
 if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then

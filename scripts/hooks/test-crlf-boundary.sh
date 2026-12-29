@@ -73,9 +73,9 @@ _rc() {
     fi
     case "$hook" in block-rogue-*) set -- "$@" "HIMMEL_CONFIG_DIR=$WGCFG" ;; esac
     if [ $# -gt 0 ]; then
-        printf '%s' "$json" | env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
+        env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1 < <(printf '%s' "$json")
     else
-        printf '%s' "$json" | bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
+        bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1 < <(printf '%s' "$json")
     fi
     echo "$?"
 }

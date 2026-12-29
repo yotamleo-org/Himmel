@@ -21,7 +21,6 @@ for x in cr-scores doc-freshness-advisory known-findings ledger-append orphan-ch
 done
 KEPT+=(
   "Bash(bash $ROOT/scripts/cr/pr-check-step0.sh)"
-  "Bash(bash $ROOT/scripts/handover/arm-resume.sh:*)"
   "Bash(bash $ROOT/scripts/hermes/dispatch-trusted.sh:*)"
   "Bash(node $ROOT/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs:*)"
   "Bash(bash $ROOT/scripts/lib/qmd-bounded.sh query:*)"

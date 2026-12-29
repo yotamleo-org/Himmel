@@ -51,7 +51,7 @@ for them records what the harness does, not a tier.
 | **PreToolUse guardrail hooks** | native | ✅ Claude-compatible engine (`ClaudeHooksEngine`); same stdin schema, but blocks via JSON `permissionDecision:"deny"` **not exit 2** — himmel bridges via `.codex/run-hook.sh`→`codex-hook-adapter.sh` | ✅ `.agents/hooks.json` (single named spec, camelCase protojson stdin); **fails CLOSED** on error/timeout/`{}`; clean pass = empty stdout + exit 0, deny = `{"decision":"deny","reason":"..."}` + exit 0 — bridged via `scripts/hooks/antigravity-hook-adapter.sh` (primary-resolved, `*_OK` stripped) | ✅ `.cursor/hooks.json`; events **camelCase** (`preToolUse`, `beforeShellExecution`); **fails OPEN** unless `failClosed:true` | ✅ `.github/hooks/*.json`; camel/Pascal; **fails CLOSED**; ⚠️ headless `-p` disables repo hooks unless `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true` |
 | **pre-commit / pre-push git gates** | ✅ | ✅ harness-independent (git runs them) | ✅ harness-independent (git runs them) | ✅ | ✅ |
 | **Plugins / marketplace** | native | ✅ marketplaces + `@himmel` plugins load (`config.toml`) | ⚠️ `.agents/` workspace customizations (no Claude marketplace) | ✅ marketplace exists (`.cursor-plugin/plugin.json`) — *corrects "no marketplace"* | ✅ `marketplace.json` registries (`copilot plugin marketplace add`) |
-| **Skills** | native | ✅ native skill loading | ✅ `.agents/skills/*/SKILL.md` + `.agents/skills.json` (`exclude` supported; the agents-skills table in `docs/internals/harness-compat.md` §4 lists what is excluded, `pr-check` included) | ✅ `SKILL.md`; reads `.cursor/skills` **+ `.claude/skills` + `.codex/skills`** | ✅ `SKILL.md`; reads `.github/skills` **+ `.claude/skills`** |
+| **Skills** | native | ✅ native skill loading | ✅ `.agents/skills/*/SKILL.md` + `.agents/skills.json` (`exclude` supported; the agents-skills table in `docs/internals/harness-compat.md` §4 lists what is excluded) | ✅ `SKILL.md`; reads `.cursor/skills` **+ `.claude/skills` + `.codex/skills`** | ✅ `SKILL.md`; reads `.github/skills` **+ `.claude/skills`** |
 | **Slash commands** | `.claude/commands/` | ⚠️ own slash surface; `.claude/commands/` don't auto-load | ⚠️ skills/prompts only | ✅ `.cursor/commands/*.md` | ⚠️ via plugins/skills/agents (`/name`); dedicated file unverified |
 | **Instruction file** | `CLAUDE.md` (always loaded) | ⚠️ **`AGENTS.md` only** | **`AGENTS.md`** + `.agents/rules/*.md` (YAML `trigger: always_on` required) | `.cursor/rules/*.mdc` + **`AGENTS.md`** | **`AGENTS.md`** (also reads `CLAUDE.md`) |
 | **Subagents** | `.claude/agents/*.md` | ⚠️ `.codex/agents/*.toml` | ✅ `invoke_subagent` (hooks fire inside children; `swarm`/`run_workflow`/`schedule` denied) | ✅ `.cursor/agents/*.md` (reads **`.claude/agents`**) | ✅ `*.agent.md` (`.github/agents/`) |
@@ -272,7 +272,7 @@ additionalContext on PostToolUse end-to-end) is still pending. The adapter's
 `emit_context` re-emits such an exit 2 as `additionalContext` with the inbound
 `hookEventName` (unrecognised events normalise to PostToolUse so the
 `hookEventName` const stays valid), exit 0. `auto-arm-on-subagent-cap.sh` (the
-lone PostToolUse guardrail) needs this: it schedules a resume and writes a snapshot
+lone PostToolUse guardrail) needs this: it writes a snapshot
 during execution, then exits 2 only to feed its "write a handover now" message
 to the model.
 
@@ -807,7 +807,7 @@ launches dropped. The table is a snapshot from when the dispatcher shipped:
 | Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-relaunch |
 | Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-relaunch |
 
-Today `.codex/hooks.json` has a 20-member Bash chain, a 4-member Edit/Write
+Today `.codex/hooks.json` has a 21-member and a 14-member Bash chain, a 4-member Edit/Write
 chain and a 2-member Read/Grep chain, and every tool also matches three `.*`
 entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
 `peer-taint-gate`). SessionStart is one 6-member chain.
@@ -944,7 +944,6 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | graph-refresh | `.claude/commands/graph-refresh.md` | yes | no | an operator job; manual-only |
 | guard-fp-eval | `.agents/skills/guard-fp-eval/SKILL.md` | yes | no | an operator job with no Claude command; its folder is its own source |
 | handover | `marketplace/plugins/handover/skills/handover/SKILL.md` | yes | yes |  |
-| handover-arm-resume | `.claude/commands/handover-arm-resume.md` | no | no | claude-only (claude-session): arms a timed Claude Code relaunch; manual-only |
 | handover-commit | `.claude/commands/handover-commit.md` | yes | yes | manual-only |
 | handover-flush | `.claude/commands/handover-flush.md` | yes | yes |  |
 | handover-link | `.claude/commands/handover-link.md` | yes | yes |  |
@@ -958,7 +957,7 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | no-comments | `.claude/skills/no-comments/SKILL.md` | no | no | claude-only (claude-tool): its review step spawns the comment-sicko agent with the Agent tool; manual-only |
 | pipeline-cadence | `.claude/commands/pipeline-cadence.md` | yes | no | an operator job; manual-only |
 | plugin-eval | `.claude/commands/plugin-eval.md` | yes | yes | manual-only |
-| pr-check | `.agents/skills/pr-check/SKILL.md` | yes | no | kept excluded; the Antigravity exclusion was never given a reason |
+| pr-check | `.agents/skills/pr-check/SKILL.md` | yes | yes |  |
 | profile | `.claude/commands/profile.md` | no | no | claude-only (claude-session): turns Claude Code plugins on and off; manual-only |
 | prose-audit | `.claude/commands/prose-audit.md` | yes | no | an operator job |
 | quiet-run | `.claude/commands/quiet-run.md` | yes | yes |  |

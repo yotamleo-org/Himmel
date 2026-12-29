@@ -425,10 +425,11 @@ if [ "${#TAKE_LIST[@]}" -gt 0 ]; then
 fi
 
 write_file() {
-    local src="$1" dst="$2"
+    local src="$1" dst="$2" original="${3:-}"
     mkdir -p "$(dirname "$dst")"
     local tmp="$dst.upgrade-tmp.$$"
-    if cp "$src" "$tmp" 2>/dev/null && mv "$tmp" "$dst" 2>/dev/null; then
+    if cp "$src" "$tmp" 2>/dev/null && { [ -z "$original" ] || cmp -s "$original" "$dst"; } \
+        && mv "$tmp" "$dst" 2>/dev/null; then
         return 0
     fi
     rm -f "$tmp" 2>/dev/null
@@ -661,31 +662,54 @@ PY
 }
 
 claude_threeway() {
-    local execute="$1"
+    local template="" original=""
+    CLAUDE_ROUTING_ADDED=0
+    [ -f "$TEMPLATE_DIR/_CLAUDE.md" ] || return 0
+    if template="$(mktemp -t luna-manual.XXXXXX)" && cp -p "$TEMPLATE_DIR/_CLAUDE.md" "$template" \
+        && { [ ! -f "$VAULT_DIR/_CLAUDE.md" ] || { original="$(mktemp -t luna-manual.XXXXXX)" && cp "$VAULT_DIR/_CLAUDE.md" "$original"; }; }; then
+        merge_manual "$1" "$template" "$original"
+    else
+        CLAUDE_MERGE_RESULT="error"
+        echo "  ERROR: could not read the manuals for comparison" >&2
+    fi
+    rm -f "$template" "$original"
+}
+
+merge_manual() {
+    local execute="$1" theirs="$2" original="$3"
     local ours="$VAULT_DIR/_CLAUDE.md"
-    local theirs="$TEMPLATE_DIR/_CLAUDE.md"
-    local base_dir="$VAULT_DIR/.vault-template.base"
-    local base="$base_dir/_CLAUDE.md"
-    [ -f "$theirs" ] || return 0
+    local base="$VAULT_DIR/.vault-template.base/_CLAUDE.md"
     advance_base() {
-        mkdir -p "$base_dir" && cp "$theirs" "$base" \
-            || echo "  WARN: base snapshot for _CLAUDE.md not updated (next run uses ours-wins fallback)" >&2
+        if [ -d "$base" ] || ! write_file "$theirs" "$base"; then
+            SNAPSHOT_FAILURES=$((SNAPSHOT_FAILURES+1))
+            CLAUDE_MERGE_RESULT="error"
+            echo "  ERROR: could not save the template at $base" >&2
+        fi
     }
-    if [ ! -f "$ours" ]; then
+    if [ ! -f "$original" ]; then
         CLAUDE_MERGE_RESULT="copied"
         if [ "$execute" = 1 ]; then
-            write_file "$theirs" "$ours" || { WRITE_FAILURES=$((WRITE_FAILURES+1)); return 0; }
+            if [ -e "$ours" ] || ! write_file "$theirs" "$ours"; then
+                WRITE_FAILURES=$((WRITE_FAILURES+1))
+                return 0
+            fi
             advance_base
         fi
         return 0
     fi
     local base_use="$base"
     [ -f "$base" ] || base_use="$theirs"
-    local merged mf_err rc resolved="" report="" ours_in="$ours" migrated=""
-    if [ ! -f "$base" ] && ! grep -q '^## Retrieval Routing' "$ours" \
-        && grep -q '^## Retrieval Routing' "$theirs" && migrated="$(mktemp -t luna-upgrade.XXXXXX)" \
-        && migrate_routing_section "$ours" "$theirs" "$migrated"; then
+    local merged mf_err rc resolved="" report="" ours_in="$original" migrated=""
+    if [ ! -f "$base" ] && ! grep -q '^## Retrieval Routing' "$original" \
+        && grep -q '^## Retrieval Routing' "$theirs"; then
+        if ! migrated="$(mktemp -t luna-upgrade.XXXXXX)" || ! migrate_routing_section "$original" "$theirs" "$migrated"; then
+            CLAUDE_MERGE_RESULT="error"
+            echo "  ERROR: could not prepare the Retrieval Routing section" >&2
+            rm -f "$migrated"
+            return 0
+        fi
         ours_in="$migrated"
+        CLAUDE_ROUTING_ADDED=1
     fi
     if ! git --version >/dev/null 2>&1; then
         CLAUDE_MERGE_RESULT="error"
@@ -699,22 +723,28 @@ claude_threeway() {
         rm -f "$migrated" "${merged:-}"
         return 0
     fi
-    git merge-file -p "$ours_in" "$base_use" "$theirs" > "$merged" 2>"$mf_err"; rc=$?
-    if [ "$rc" -eq 0 ]; then
+    git merge-file -p -L "$ours" -L "$base" -L "$TEMPLATE_DIR/_CLAUDE.md" \
+        "$ours_in" "$base_use" "$theirs" > "$merged" 2>"$mf_err"; rc=$?
+    if ! cmp -s "$original" "$ours"; then
+        CLAUDE_MERGE_RESULT="error"
+        echo "  ERROR: _CLAUDE.md changed during the upgrade. Your latest edit is kept." >&2
+    elif [ "$rc" -eq 0 ]; then
         CLAUDE_MERGE_RESULT="clean"
+        [ -f "$base" ] || cmp -s "$original" "$theirs" || CLAUDE_MERGE_RESULT="nobase"
         if [ "$execute" = 1 ]; then
-            if write_file "$merged" "$ours"; then
+            if cmp -s "$merged" "$original" || write_file "$merged" "$ours" "$original"; then
                 advance_base
             else
+                CLAUDE_MERGE_RESULT="error"
                 WRITE_FAILURES=$((WRITE_FAILURES+1))
             fi
         fi
     elif [ "$rc" -ge 1 ] && [ "$rc" -le 127 ] && resolved="$(mktemp -t luna-upgrade.XXXXXX)" && report="$(mktemp -t luna-upgrade.XXXXXX)" \
-        && resolve_vault_deletions "$ours" "$base_use" "$theirs" "$resolved" "$report"; then
+        && resolve_vault_deletions "$original" "$base_use" "$theirs" "$resolved" "$report"; then
         CLAUDE_MERGE_RESULT="clean"
         echo "  _CLAUDE.md: $(sed 's/$/ /' "$report" | tr -d '\n')"
         if [ "$execute" = 1 ]; then
-            if write_file "$resolved" "$ours"; then
+            if write_file "$resolved" "$ours" "$original"; then
                 advance_base
             else
                 WRITE_FAILURES=$((WRITE_FAILURES+1))
@@ -739,21 +769,21 @@ claude_threeway() {
 }
 
 migrate_routing_section() {
-    local ours="$1" theirs="$2" out="$3" sec
-    sec="$(mktemp -t luna-upgrade.XXXXXX)" || return 1
-    awk '/^## Retrieval Routing/ {on=1} on && /^---[ \t]*$/ {exit} on {print}' "$theirs" > "$sec"
-    if [ ! -s "$sec" ]; then rm -f "$sec"; return 1; fi
-    if grep -q '^## Vault Identity' "$ours"; then
-        awk -v secf="$sec" '
-            /^## Vault Identity/ && !done {
-                while ((getline l < secf) > 0) buf = buf l "\n"
-                sub(/\n+$/, "\n", buf); printf "%s\n---\n\n", buf; done=1
-            }
-            {print}' "$ours" > "$out"
-    else
-        { cat "$ours"; printf '\n---\n\n'; cat "$sec"; } > "$out"
-    fi
-    rm -f "$sec"
+    "$PYTHON" - "$1" "$2" "$3" <<'PY'
+from pathlib import Path
+import re, sys
+ours, theirs, out = map(Path, sys.argv[1:])
+text = ours.read_bytes()
+template = theirs.read_bytes()
+section = re.search(rb"(?ms)^## Retrieval Routing.*?(?=^#{1,2}[ \t]|^---[ \t]*\r?$|\Z)", template)
+section = section.group().rstrip(b"\r\n") + b"\n\n"
+identity = re.search(rb"(?m)^## Vault Identity", text)
+if identity:
+    pos = identity.start()
+    out.write_bytes(text[:pos] + section + b"---\n\n" + text[pos:])
+else:
+    out.write_bytes(text + b"\n---\n\n" + section)
+PY
 }
 
 resolve_vault_deletions() {
@@ -938,6 +968,13 @@ process() {
     case "$CLAUDE_MERGE_RESULT" in
         copied)   plan_row WRITE-NEW _CLAUDE.md; n_threeway=$((n_threeway+1)) ;;
         clean)    plan_row MERGE-3WAY _CLAUDE.md " (clean — merged)"; n_threeway=$((n_threeway+1)) ;;
+        nobase)
+            if [ "$CLAUDE_ROUTING_ADDED" = 1 ]; then
+                plan_row MERGE-3WAY _CLAUDE.md " (only the Retrieval Routing section will be added. Without a merge base, other template changes will not be merged. We will save the template for the next upgrade.)"
+            else
+                plan_row MERGE-3WAY _CLAUDE.md " (no merge base, your text is kept. We will save the template for the next upgrade.)"
+            fi
+            n_threeway=$((n_threeway+1)) ;;
         conflict) plan_row MERGE-3WAY _CLAUDE.md " (CONFLICT — original kept, see _CLAUDE.md.template-merge)"; n_threeway=$((n_threeway+1)) ;;
         error)    plan_row MERGE-3WAY _CLAUDE.md " (ERROR — git merge-file failed, original kept)"; n_threeway=$((n_threeway+1)) ;;
     esac
@@ -1013,6 +1050,16 @@ if [ "$(sha_of "$TEMPLATE_DIR/$PLUGINS_SETUP_REL")" != "$PLUGINS_SETUP_PRIOR_SHA
     echo "================= PLUGINS-SETUP.md changed — manual-install table ================="
     cat "$VAULT_DIR/$PLUGINS_SETUP_REL"
     echo "==================================================================================="
+fi
+
+if [ "$CLAUDE_MERGE_RESULT" = "nobase" ]; then
+    echo ""
+    if [ "$CLAUDE_ROUTING_ADDED" = 1 ]; then
+        echo "NOTE: only the Retrieval Routing section was added to _CLAUDE.md. Without a merge base, other template changes were not merged."
+    else
+        echo "NOTE: the template changes could not be merged into your _CLAUDE.md: this vault has no merge base."
+    fi
+    echo "  Your text is kept. Saved $TEMPLATE_DIR/_CLAUDE.md as the base for the next upgrade."
 fi
 
 if [ "$CLAUDE_MERGE_RESULT" = "conflict" ]; then

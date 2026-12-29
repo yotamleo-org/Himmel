@@ -53,10 +53,10 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
-export HOME="$TMP_ROOT/home"
-export FRG_CHECK_HOME=1
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT"
+export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1
 mkdir -p "$HOME"
-unset T3CODE_HOME T3_USERDATA
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
 REPO="$TMP_ROOT/repo"
@@ -133,7 +133,6 @@ run_wt() {
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
         export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
-        export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
         cd "${RUN_REPO:-$REPO}" || exit 1
         set +e
@@ -424,6 +423,8 @@ mkdir "$WT_TMPD/.n71001-tmp" "$WT_TMPD/.red-base" || exit 1
 printf 'x\n' > "$WT_TMPD/.n71001-tmp/a.txt"
 printf 'x\n' > "$WT_TMPD/.red-base/b.txt"
 : > "$WT_TMPD/.new"
+WT_NEWM=$(mk_wt newmark feat/newmark 1) || exit 1
+: > "$WT_NEWM/.new"
 WT_REAL=$(mk_wt realnote feat/realnote 1) || exit 1
 printf 'x\n' > "$WT_REAL/notes.txt"
 WT_NTMP=$(mk_wt ntmp feat/ntmp 1) || exit 1
@@ -432,7 +433,8 @@ printf 'x\n' > "$WT_NTMP/.n7x-tmp/deep/keep.txt"
 out=$(run_wt prune --dry-run)
 expect "10: a non-numeric .n<name>-tmp dir still blocks the prune" "$out" grepq "$out" "feat/ntmp.*not known strays.*keep.txt"
 expect "10: merged tree holding only .done is prunable" "$out" grepq "$out" -F "would prune feat/donemark"
-expect "10: merged tree holding only test-temp dirs and .new is prunable" "$out" grepq "$out" -F "would prune feat/tmpdirs"
+expect "10: hand-made temp folders block the prune" "$out" grepq "$out" "feat/tmpdirs.*not known strays.*a.txt"
+expect "10: merged tree holding only an empty .new is prunable" "$out" grepq "$out" -F "would prune feat/newmark"
 expect "10: a real untracked file still blocks the prune" "$out" grepq "$out" "feat/realnote.*not known strays.*notes.txt"
 expect "10: dry-run left the .done tree in place" "$out" is_dir "$WT_DONE"
 WT_DET_PY=$(mk_detached detpy) || exit 1

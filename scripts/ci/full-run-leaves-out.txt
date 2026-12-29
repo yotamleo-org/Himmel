@@ -1,5 +1,5 @@
-# Slow suites. scripts/ci/daily-suites.sh runs them once a day on a rented machine.
-# A full GitHub run skips them only when SUITE_LEAVE_OUT_LIST names this file. One path per line.
+# Suites the full GitHub run leaves out. scripts/ci/daily-suites.sh runs them once a day on a rented machine.
+# A pull request still runs each of them exactly as before. One path per line.
 scripts/handover/chief-kit/test-next-dispatchable.sh
 scripts/handover/chief/test-chief.sh
 scripts/handover/chief/test-chief-b.sh

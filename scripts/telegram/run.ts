@@ -247,7 +247,7 @@ export function bridgeEnvelope(bridge: BridgeRun, settings?: string, mcpConfig?:
   ].filter((p, i, a) => a.indexOf(p) === i);
   const sandboxDenies = vault || denies.includes(cwd) ? denies : [...denies, cwd];
   const fileRoots = [...sessionWritable(own, sp.profile), outgoing, ...(vault ? [vault] : [])];
-  const excluded = granted ? [`bash ${primary}/scripts/handover/arm-resume.sh`, `node ${primary}/scripts/jira/dist/index.js create`] : [];
+  const excluded = granted ? [`node ${primary}/scripts/jira/dist/index.js create`] : [];
   const editRule = (p: string): string[] => {
     if (!existsSync(p)) return [`Edit(/${p})`, `Edit(/${p}/**)`];
     return lstatSync(p).isDirectory() ? [`Edit(/${p}/**)`] : [`Edit(/${p})`];

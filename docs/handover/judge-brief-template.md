@@ -39,7 +39,7 @@ finished answer looks like, not what the answer should be.
 handover root.** `headed-arm-worker.sh` refuses (exit 15) any worker or judge whose
 doc's `resume_cwd` resolves inside the handover root (symlinks followed) — the root commonly lives in an Obsidian vault, and a judge
 whose working tree is there hung it twice. Write `resume_cwd` as an absolute
-path (a leading `~` is not expanded by `arm-resume.sh`) and `mkdir -p` it
+path (a leading `~` is not expanded at launch) and `mkdir -p` it
 before launch: a `resume_cwd` that is not yet a directory is ignored and the
 judge falls back to the chief's own cwd. A judge that needs a real worktree
 uses one under the repo's `.claude/worktrees/` instead.
@@ -396,7 +396,13 @@ gathering, per the rule below.>
 > `docs/handover/verdict-template.md` — for a merge question, through
 > `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <the PR number> --evidence-file <your evidence file> --judge <your session name> --model <your model id> --effort <your effort level>`
 > (`--pr` is required), which emits the exact line `go.sh --trust-reviewed` parses
-> and refuses an evidence file outside the judge scratch root `claude-<uid>/` — release your own-doc lock, append a
+> and refuses an evidence file outside the judge scratch root `claude-<uid>/`.
+> For a PR on the harness repo, omit `--repo` from `write-verdict.sh`. With it
+> the record lands in a bucket the own-repo gates do not read.
+> In every repo, only a judge that ruled on the whole pull request leaves
+> `delta-from:` and `delta-scope:` out of hand-written evidence. One that read only
+> a part must write them, and `go.sh --trust-reviewed` then refuses that record as
+> merge trust. Then release your own-doc lock, append a
 > closing bullet to your own doc with
 > `bash <primary checkout>/scripts/handover/chief-kit/append-results.sh <your doc> "WRAPPED verdict written, lock released"`
 > (the chief's sweep closes only a window whose doc tail says `WRAPPED`), and **end

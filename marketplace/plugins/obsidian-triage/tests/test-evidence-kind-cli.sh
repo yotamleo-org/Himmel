@@ -54,5 +54,6 @@ EOJS
 assert "import guard: no stdout when module is imported (not run directly)" "" "$out"
 
 echo ""
-echo "Results: $pass passed, $fail failed"
+echo "CLI results: $pass passed, $fail failed"
+node "$SCRIPT_DIR/test-evidence-kind.mjs" || exit 1
 [ "$fail" -gt 0 ] && exit 1 || exit 0
