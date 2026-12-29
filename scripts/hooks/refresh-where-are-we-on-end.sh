@@ -77,6 +77,12 @@ _wa_ledger="$_wa_dir/ledger.jsonl"
 _wa_marker="$_wa_dir/.refreshed-at"
 mkdir -p "$_wa_dir" 2>/dev/null || exit 0
 
+_wa_attempt="$_wa_dir/.refresh-started-at"
+if [ -e "$_wa_attempt" ] && [ -n "$(find "$_wa_attempt" -mmin -30)" ]; then
+    exit 0
+fi
+touch "$_wa_attempt" 2>/dev/null || true
+
 _wa_rc=0
 if [ -n "${HIMMEL_WHERE_ARE_WE_COLLECT_CMD:-}" ]; then
     bash -c "$HIMMEL_WHERE_ARE_WE_COLLECT_CMD" || _wa_rc=$?
