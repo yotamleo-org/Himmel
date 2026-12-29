@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: on a branch with no review rounds left, a signed judge GO at the tip lets the marker clear on the reader record of the reviewed head; without that GO, or without that record, it still refuses
 # verify: fix
-# mutate: scripts/cr/clear-review-marker.sh:1354
+# mutate: scripts/cr/clear-review-marker.sh::[ "$jg_fixed_ok" != 1 ] || floor_head="$review_head"
 # not-shown: a live headless floor review (https://docs.claude.com/en/docs/claude-code/headless), whose record is signed here by the reader's own signer from a fixture dispatch row, and the gate after a pull request exists
 set -u
 

@@ -1111,6 +1111,193 @@ rg G-key-unset-legacy-holds 1
 has "$TMP/out-G-key-unset-legacy-holds" '^HOLD: codex \(hard\) is unavailable' "G key unset: codex holds as today"
 hasnt "$TMP/out-G-key-unset-legacy-holds" 'cross-family' "G key unset: no family text"
 unset CRITICS_JSON GH_STUB_MODE
+export CRITICS_JSON="$TMP/w.json" GH_STUB_MODE=clean
+W_HOLD='^HOLD: writer family'
+w_case() {
+  local a authors="$1"; shift
+  led "$@"
+  for a in $authors; do
+    case "$a" in gpt-*) g_lineage openai "$a" ;; claude-*) g_lineage anthropic "$a" ;; *) g_lineage google "$a" ;; esac
+  done
+}
+W_CODEX="$(g_ok codex gpt-6.2-sol)"; W_CLAUDE="$(g_ok claude claude-opus-5-5)"; W_GEMINI="$(g_ok gemini gemini-4-carbon)"
+cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"},{"slug":"claude","model":"claude-opus-5-5","provider":"test","mode":"best-effort"},{"slug":"gemini","model":"gemini-4-carbon","provider":"test","mode":"best-effort"}]}'
+w_case gpt-6.2-sol "$W_CODEX"
+rg Wa-gpt-writer-codex-only-holds 1
+has "$TMP/out-Wa-gpt-writer-codex-only-holds" "$W_HOLD 'openai' is recorded for PR #42 .*readers at head abc123: openai.*a Claude session that did not write the branch" "Wa the hold names PR, family, head and way out"
+t Wa-merge-blocks 2
+w_case gpt-6.2-sol "$W_CODEX" "$W_CLAUDE"
+rg Wb-gpt-writer-claude-review-go 0
+w_case claude-opus-5-5 "$W_CODEX"
+rg Wc-claude-writer-codex-go 0
+w_case "" "$W_CODEX"
+rg Wd-no-record-go 0
+cfg "$TMP/w.json" '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"test","mode":"hard"}]}'
+w_case claude-opus-5-5 "$W_CLAUDE"
+rg Wn-claude-only-install-go 0
+w_case claude-opus-5-5 "$W_CLAUDE" "$(av abc123 codex unavailable critic-skipped)" "$(av abc123 coderabbit ok)"
+rg Wn2-skip-row-and-coderabbit-go 0
+w_case claude-opus-5-5 "$W_CLAUDE" "$(av abc123 codex unavailable timeout)"
+rg Wn3-codex-timeout-holds 1
+has "$TMP/out-Wn3-codex-timeout-holds" "$W_HOLD 'anthropic'" "Wn3 the hold names Claude"
+printf '{"policy":{"CR_REQUIRE_CROSS_MODEL":"1"}}\n' > "$HOME/.himmel/config.json"
+w_case claude-opus-5-5 "$W_CLAUDE"
+rg Wn4-requirement-on-holds 1
+has "$TMP/out-Wn4-requirement-on-holds" "$W_HOLD 'anthropic'" "Wn4 the hold names Claude"
+rm -f "$HOME/.himmel/config.json"
+cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"},{"slug":"claude","model":"claude-opus-5-5","provider":"test","mode":"best-effort"},{"slug":"gemini","model":"gemini-4-carbon","provider":"test","mode":"best-effort"}]}'
+w_case gpt-6.2-sol "$W_CODEX" "$W_CLAUDE" "$(av abc123 claude unavailable record-failed)"
+rg Wj-withdrawn-reading-holds 1
+w_case gpt-6.2-sol "$W_CODEX"
+CR_LEDGER="$LEDGER" bash "$SCRIPT_DIR/../cr/ledger-append.sh" lineage --branch feat/x --kind-of void \
+  --family openai --model gpt-6.2-sol --source t3:fixture --actor chief >/dev/null 2>&1 || { fail=$((fail+1)); echo "FAIL void row did not append"; }
+rg Wv-voided-writer-go 0
+led "$W_CODEX"; g_lineage unknown auto
+rg Wi-unknown-writer-holds 1
+has "$TMP/out-Wi-unknown-writer-holds" 'writer family unknown' "Wi the hold names the row"
+w_case "claude-opus-5-5 gpt-6.2-sol" "$W_CODEX" "$W_CLAUDE"
+rg Wf-two-writers-one-review-each-go 0
+w_case "claude-opus-5-5 gpt-6.2-sol" "$W_CODEX"
+rg Wf2-two-writers-codex-only-go 0
+w_case "claude-opus-5-5 gpt-6.2-sol" "$W_CLAUDE"
+rg Wf3-two-writers-claude-only-holds 1
+has "$TMP/out-Wf3-two-writers-claude-only-holds" "$W_HOLD 'anthropic' .*run /pr-check" "Wf3 the hold names Claude and the way out"
+led "$W_CODEX" '{"kind":"lineage","branch":"feat/x","kind_of":"model","family":"openai","model":"gpt-6.2-sol","source":"t3:forged","actor":"launcher","lineage_mac":"0000000000000000000000000000000000000000000000000000000000000000"}'
+rg Wh-unsigned-row-holds 1
+has "$TMP/out-Wh-unsigned-row-holds" 'signature does not verify: source=t3:forged model=gpt-6.2-sol' "Wh the hold names the row"
+led "$W_CODEX" '{"kind": "lineage", "branch": "feat/x", "kind_of": "model", "family": "openai", "model": "gpt-6.2-sol", "source": "t3:spaced", "actor": "launcher", "lineage_mac": "0000000000000000000000000000000000000000000000000000000000000000"}'
+rg Wh2-spaced-row-is-read 1
+mkdir -p "$TMP/repo/.git/cr-impl-family/feat"; printf 'gpt\n' > "$TMP/repo/.git/cr-impl-family/feat/x"
+w_case gemini-4-neon "$W_CODEX"
+rg Wk-record-file-adds-a-writer-holds 1
+w_case claude-opus-5-5 "$W_CODEX"
+rg Wk2-record-file-beside-claude-go 0
+led "$W_CODEX"
+rg Wk3-record-file-without-a-row-go 0
+rm -f "$LEDGER"; mkdir "$LEDGER"
+rg Wl-unreadable-ledger-holds 1
+has "$TMP/out-Wl-unreadable-ledger-holds" '^HOLD: the writer record .* cannot be checked' "Wl the hold names the unreadable record"
+rmdir "$LEDGER"; rm -rf "$TMP/repo/.git/cr-impl-family"
+cfg "$TMP/w.json" '{"panel":[{"slug":"gemini","model":"gemini-4-carbon","provider":"test","mode":"hard"},{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"best-effort"}]}'
+w_case gemini-4-neon "$W_GEMINI"
+rg We-gemini-writer-gemini-only-holds 1
+has "$TMP/out-We-gemini-writer-gemini-only-holds" "$W_HOLD 'google'" "We the hold names google"
+w_case gemini-4-neon "$W_GEMINI" "$W_CODEX"
+rg We2-gemini-writer-codex-go 0
+cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"}]}'
+export GH_STUB_BRANCH=feat/x GH_STUB_BASE=$MF_B GH_STUB_HEAD=$MF_T
+mf_record() { mkdir -p "$TMP/repo/.git/cr-review-rounds/feat"; printf '%s\n' "$1" > "$TMP/repo/.git/cr-review-rounds/feat/x.head"; }
+mf_record "$MF_R"
+git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
+led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)"
+g_lineage openai gpt-6.2-sol
+rg Wm-carried-review-go 0
+led "$(av "$MF_R" codex ok)"
+g_lineage openai gpt-6.2-sol
+rg Wm2-carried-codex-only-holds 1
+led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" "$(av "$MF_R" claude unavailable record-failed)"
+g_lineage openai gpt-6.2-sol
+rg Wm2b-carried-withdrawn-holds 1
+rm -f "$TMP/repo/.git/cr-review-rounds/feat/x.head"
+W_CARRY="trivial-descendant of reviewed head $MF_R (carried by clear-cr-marker)"
+led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" "$(av "$MF_T" codex ok '' "$W_CARRY")"
+g_lineage openai gpt-6.2-sol
+rg Wm3-carry-row-without-a-judge-go-holds 1
+led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" \
+  "{\"kind\":\"judge-go\",\"status\":\"ok\",\"head\":\"$MF_T\",\"branch\":\"feat/x\",\"source\":\"j\"}" "$(av "$MF_T" codex ok '' "$W_CARRY")"
+g_lineage openai gpt-6.2-sol
+rg Wm4-judge-go-carry-go 0
+led "$(av "$MF_R" codex ok)" "$(av "$MF_T" claude ok '' "$W_CARRY")"
+g_lineage openai gpt-6.2-sol
+rg Wm5-carried-claude-row-is-no-reading 1
+cfg "$TMP/w.json" '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"}]}'
+unset GH_STUB_BASE
+GH_STUB_HEAD=$MF_R
+export CR_FLOOR_KEY_DIR="$TMP/floor-keys"
+printf '{"allowFrom":["12345"]}\n' > "$TMP/access.json"; export TELEGRAM_ACCESS_PATH="$TMP/access.json"
+node "$SCRIPT_DIR/../cr/claude-floor.mjs" init-key >/dev/null 2>&1 || { fail=$((fail+1)); echo "FAIL floor key init"; }
+git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
+w_base=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_R")
+w_hash=$(git -C "$TMP/repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$w_base...$MF_R" | git -C "$TMP/repo" hash-object --stdin)
+mkdir -p "$TMP/repo/.git/cr-floor"
+w_art="$TMP/repo/.git/cr-floor/$MF_R.json"
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
+  "$MF_R" "$w_base" "$w_hash" > "$w_art"
+printf '{"id":"00000000-0000-4000-8000-0000000000d1","status":"completed","outcome":{"is_error":false,"session_id":"00000000-0000-4000-8000-000000000001"}}\n' > "$TMP/floor-row.json"
+if (cd "$TMP/repo" && node "$SCRIPT_DIR/../cr/claude-floor.mjs" sign "$w_art" "$TMP/floor-row.json" > "$w_art.signed"); then
+  mv "$w_art.signed" "$w_art"
+else
+  fail=$((fail+1)); echo "FAIL floor artifact sign"
+fi
+W_SPENT="$(av "$MF_R" codex unavailable quota-long)"
+W_FLOOR="$(av "$MF_R" claude-floor ok)"
+W_FIND="{\"kind\":\"finding\",\"head\":\"$MF_R\",\"model\":\"claude-floor\",\"finding_id\":\"cf-1\",\"severity\":\"imp\",\"verdict\":\"\"}"
+W_BOTH="claude-opus-5-5 gpt-6.2-sol"
+w_case gpt-6.2-sol "$W_FLOOR" "$(av "$MF_R" codex ok)"
+rg Wg10-signed-floor-is-a-reading-without-the-setting 0
+w_case gpt-6.2-sol "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" 'not json'
+rg Wg11-damaged-ledger-line-holds 1
+has "$TMP/out-Wg11-damaged-ledger-line-holds" 'writer record .* cannot be checked \(1 malformed critic ledger line' "Wg11 the writer check itself holds"
+w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
+rg Wg-floor-without-fallback-holds 1
+has "$TMP/out-Wg-floor-without-fallback-holds" 'CR_FLOOR_FALLBACK' "Wg the hold names the setting"
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$HOME/.himmel/config.json"
+rg Wg2-claude-writer-on-stand-in-go 0
+has "$TMP/out-Wg2-claude-writer-on-stand-in-go" 'via=claude-floor same_model=1 context_free=1 exhausted=codex\(reason=quota-long\)' "Wg2 the record names the lanes"
+w_case gpt-6.2-sol "$W_FLOOR" "$W_SPENT"
+rg Wg3-gpt-writer-on-stand-in-go 0
+w_case "$W_BOTH" "$W_FLOOR" "$W_SPENT" "$(av "$MF_R" coderabbit ok)"
+rg Wg3b-both-writers-beside-coderabbit-go 0
+w_case claude-opus-5-5 "$W_FLOOR" "$(av "$MF_R" codex unavailable timeout)"
+rg Wg4-floor-beside-a-timeout-holds 1
+w_case gpt-6.2-sol "$W_FLOOR" "$W_SPENT" "$W_FIND"
+rg Wg5-open-floor-finding-holds 1
+w_case gpt-6.2-sol "$W_SPENT"
+rg Wg6-no-floor-row-holds 1
+export GH_STUB_BASE=$MF_B; GH_STUB_HEAD=$MF_T; mf_record "$MF_R"
+w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
+rg Wg8-carried-stand-in-go 0
+mv "$w_art" "$w_art.kept"
+w_tip="$TMP/repo/.git/cr-floor/$MF_T.json"
+w_tbase=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_T")
+w_thash=$(git -C "$TMP/repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$w_tbase...$MF_T" | git -C "$TMP/repo" hash-object --stdin)
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
+  "$MF_T" "$w_tbase" "$w_thash" > "$w_tip"
+if (cd "$TMP/repo" && node "$SCRIPT_DIR/../cr/claude-floor.mjs" sign "$w_tip" "$TMP/floor-row.json" > "$w_tip.signed"); then
+  mv "$w_tip.signed" "$w_tip"
+else
+  fail=$((fail+1)); echo "FAIL tip floor artifact sign"
+fi
+rg Wg9-artifact-of-another-head-holds 1
+has "$TMP/out-Wg9-artifact-of-another-head-holds" '^HOLD: codex \(hard\) is unavailable' "Wg9 the row is carried and the stand-in is not"
+rm -f "$w_tip" "$TMP/repo/.git/cr-review-rounds/feat/x.head"; mv "$w_art.kept" "$w_art"
+unset GH_STUB_BASE; GH_STUB_HEAD=$MF_R
+w_case "" "$W_FLOOR" "$W_SPENT"
+rg Wg7-no-writer-row-stand-in-holds 1
+has "$TMP/out-Wg7-no-writer-row-stand-in-holds" '^HOLD: codex \(hard\) is unavailable' "Wg7 codex holds as today"
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$HOME/.himmel/config.json"
+w_case gpt-6.2-sol "$W_FLOOR" "$W_SPENT"
+rg Ws-declared-single-family-gpt-writer-go 0
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only","CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"
+w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
+rg Wt-family-mode-claude-stand-in-go 0
+has "$TMP/out-Wt-family-mode-claude-stand-in-go" 'ON THE CLAUDE STAND-IN' "Wt the stand-in is named"
+w_case claude-opus-5-5 "$W_FLOOR" "$(av "$MF_R" codex unavailable timeout)"
+rg Wt2-family-mode-timeout-holds 1
+w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT" "$W_FIND"
+rg Wt3-family-mode-open-finding-holds 1
+w_case "$W_BOTH" "$W_FLOOR" "$W_SPENT"
+rg Wt4-family-mode-two-writers-holds 1
+mv "$w_art" "$w_art.keep"
+jq -c '.session_id = "00000000-0000-4000-8000-000000000009"' "$w_art.keep" > "$w_art"
+w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
+rg Wt5-family-mode-bad-stamp-holds 1
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$HOME/.himmel/config.json"
+w_case gpt-6.2-sol "$W_FLOOR" "$W_SPENT"
+rg Wg8-bad-stamp-holds 1
+rm -f "$HOME/.himmel/config.json" "$w_art" "$w_art.keep"
+git -C "$TMP/repo" update-ref -d refs/remotes/origin/main
+unset GH_STUB_HEAD GH_STUB_BRANCH CRITICS_JSON GH_STUB_MODE
 led "$CRIT_OK"
 
 QMR="$TMP/pairrepo"

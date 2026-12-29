@@ -1497,6 +1497,36 @@ Spec: `scripts/cr/test-ledger-amend-auth.sh`, plus the authenticated-adjudicatio
 
 ### Cross-family review and signed lineage
 
+By default (`CR_IMPL_FAMILY_SINCE` unset) both the review gate
+(`clear-review-marker.sh`) and the merge gate (`review-merge-gate.sh`) read the
+recorded writer: the verified signed lineage rows and the older
+`cr-impl-family/<branch>` record. They do so on a branch with a signed writer
+row, where that record only adds a writer; on a branch with the record alone the
+review gate keeps its earlier check and the merge gate asks nothing. Where Claude wrote anything, alone or beside
+another family, there must be one answered review at the reviewed head from a
+family that is not Claude (on a mixed branch the judge's reading is the Claude
+one; the gates do not look for its paper). Where Claude did not write, every
+writer family needs a reader of another family (`writerReview` in
+`scripts/lib/model-family.cjs`). The reviewer's family is its
+`responding_model`, else its slug; CodeRabbit names no model and does not count,
+nor do `codex-floor`, `gemini-floor` and `codex-adv` rows; a `claude-floor` row
+counts only with its verified artifact at that head; a review withdrawn by
+`record-failed` does not count. Three things excuse an unread writer family: a declared single
+family; a Claude-only install (`CR_REQUIRE_CROSS_MODEL` off, only Claude wrote,
+no other family answered or failed at the head); and the accepted Claude floor
+(`CR_FLOOR_FALLBACK=claude-only`, a verified floor artifact, and every
+non-Claude lane at the head out of quota or rate limited, or an empty panel),
+which the gates log as
+`via=claude-floor same_model=1 context_free=1 exhausted=<lanes>`.
+With the date unset, `claude-floor-review.sh` also runs with
+`CR_REQUIRE_CROSS_MODEL` off when a writer record still lacks its reading. At the merge the accepted floor stands in
+for a `hard` row that is out of quota or rate limited: with the date unset only
+on a branch with a writer record, in family mode only for an all-Claude writer
+set. A branch with no record behaves as before, except that a CodeRabbit `ok`
+row no longer keeps the floor back. A row that does not verify, or names no
+known family, holds both gates,
+and the gate names it.
+
 `CR_IMPL_FAMILY_SINCE` is an operator policy date in `YYYY-MM-DD` format,
 interpreted at midnight UTC. The gate uses legacy mode while the key is unset.
 With a valid date, it uses family mode on a branch with any lineage row or
