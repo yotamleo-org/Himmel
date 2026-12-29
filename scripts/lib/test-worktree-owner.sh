@@ -257,13 +257,20 @@ mv "$FIXTURE_REPO/scripts/lib/shims/timeout" "$TMP/timeout.aside"
 add_goes_through "no time limit can be set at all" unbounded env PATH="$TMP/no-timeout"
 mv "$TMP/timeout.aside" "$FIXTURE_REPO/scripts/lib/shims/timeout"
 
-pids=""
+pids=()
 for i in 1 2 3 4 5 6; do
-    timeout 60 git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/par$i" main >/dev/null 2>&1 &
-    pids="$pids $!"
+    timeout 60 git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/par$i" main >/dev/null 2>"$TMP/par$i.err" &
+    pids[i]=$!
 done
 made=0
-for pid in $pids; do wait "$pid" && made=$((made + 1)); done
+for i in "${!pids[@]}"; do
+    wait "${pids[i]}"
+    rc=$?
+    if [ "$rc" -eq 0 ]; then made=$((made + 1)); fi
+    if [ "$rc" -ne 0 ] || [ -s "$TMP/par$i.err" ]; then
+        fail "git worktree add par$i (exit $rc): $(cat "$TMP/par$i.err")"
+    fi
+done
 check "six trees made at the same moment are all made" 6 "$made"
 with_record=0
 for i in 1 2 3 4 5 6; do case "$(record_of "$TMP/trees/par$i")" in "made 20"*) with_record=$((with_record + 1)) ;; esac; done
