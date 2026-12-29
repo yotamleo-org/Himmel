@@ -227,7 +227,7 @@ def main(argv):
     os.close(write_end)
     with open(out_path, "w", encoding="utf-8") as out:
         strace = subprocess.Popen(
-            ["strace", "-f", "-y", "-qq", "--seccomp-bpf", "--pidns-translation", "-s", "4096",
+            ["strace", "-f", "-y", "-q", "--seccomp-bpf", "--pidns-translation", "-s", "4096",
              "-e", "trace=%file,getdents,getdents64,fchdir,clone,clone3,fork,vfork",
              "-e", "signal=none", "-o", "/dev/fd/%d" % OUT_FD, "--"] + cmd,
             pass_fds=(OUT_FD,))

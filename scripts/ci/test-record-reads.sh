@@ -73,8 +73,8 @@ row = next((r for r in rows if r["suite"] == sys.argv[2]), None)
 if row is None:
     sys.exit(2)
 kind, value = sys.argv[3], sys.argv[4]
-if kind == "git":
-    sys.exit(0 if row["git"] is (value == "true") else 1)
+if kind in ("git", "overflow"):
+    sys.exit(0 if row[kind] is (value == "true") else 1)
 if kind == "any":
     sys.exit(0 if any(value in row[k] for k in ("opened", "seen", "absent", "listed")) else 1)
 sys.exit(0 if value in row[kind] else 1)
@@ -89,6 +89,7 @@ want test-plant.sh opened scripts/copied/in-copy.sh "a folder copied and used in
 want test-plant.sh listed scripts/listed "a listed folder is recorded"
 want test-plant.sh git false "a test that reads no git object is not marked"
 want test-git.sh git true "a read through git is recorded"
+want test-plant.sh overflow false "a test that ended is not marked cut off"
 has scripts/test-plant.sh any scripts/never-touched.txt
 if [ "$?" = 1 ]; then ok "an untouched file does not appear"; else bad "an untouched file does not appear"; fi
 
