@@ -764,9 +764,10 @@ own hooks keep their entries.
   members are must-run guards: one that outlives its window is stopped and the call
   is refused. The text names the guard and says to try the same command again. When the entry can no longer give a member its full window,
   20 s before the entry timeout, the call is refused, whichever guard it is.
-- **Hung members wait for each other.** Entries of their own hung side by side, for
-  60 s at most. In the chain all 17 members can take 340 s. When GitHub does not
-  answer, the two `gh` guards before a merge or commit take up to 120 s together.
+- **The first hung member ends the chain.** It is refused after its own window, and
+  no later member waits. Members that are slow and still answer add up, to 340 s at
+  most for all 17. The two `gh` guards before a merge or commit have 60 s each, so
+  when GitHub is slow they take up to 120 s together.
 - **The first refusal ends the chain.** Later members do not run, and a refusal beats
   an `allow` of an earlier member. An exit 2 with a text on stderr is passed on byte
   for byte. An exit 0 with a JSON refusal stays one if it has a visible reason, sound
@@ -812,9 +813,6 @@ own hooks keep their entries.
   Codex runs a copy and deletes the old one; `install-himmel-codex.sh` puts it back while a Codex process runs,
   so that the turn in progress goes on. From its next message on, a running thread refuses every shell command,
   and so does a new one, until a person approves the new version with `/hooks`. The running thread then goes on without a restart.
-- **A member that failed allows nothing.** With an exit code that is no refusal the
-  next guard runs, and the failure is shown as a system message. An `allow` with such a code is
-  dropped; an `ask` and a context stay.
 - **Other tools.** A guard that also watches them keeps its old entry for them, with `Bash` taken out
   of the matcher. A guard that watched `*` has the matcher
   `^(|B|Ba|Bas|[^B].*|B[^a].*|Ba[^s].*|Bas[^h].*|Bash.+)$`: every name but `Bash`,
