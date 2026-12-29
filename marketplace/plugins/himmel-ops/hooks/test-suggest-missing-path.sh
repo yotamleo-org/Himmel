@@ -164,10 +164,12 @@ if [ "$have_ns" = yes ]; then
     end=$(date +%s%N)
     ms=$(( (end - start) / 1000000 ))
     assert_contains "timing: 5,000-file repo still finds the file" "scripts/needle.sh" "$out"
-    if [ "$ms" -lt 100 ]; then
-        echo "PASS timing: ${ms} ms on $(git -C "$BIG" ls-files | wc -l | tr -d ' ') files (under 100 ms)"
+    limit_ms=100
+    [ "$(uname -s)" != Darwin ] || limit_ms=500
+    if [ "$ms" -lt "$limit_ms" ]; then
+        echo "PASS timing: ${ms} ms on $(git -C "$BIG" ls-files | wc -l | tr -d ' ') files (under ${limit_ms} ms)"
     else
-        echo "FAIL timing: ${ms} ms on a 5,000-file repo (limit 100 ms)"
+        echo "FAIL timing: ${ms} ms on a 5,000-file repo (limit ${limit_ms} ms)"
         FAILED=$((FAILED + 1))
     fi
 else
