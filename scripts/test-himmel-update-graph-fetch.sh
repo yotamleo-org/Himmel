@@ -424,12 +424,13 @@ check_eq "the installed graph equals the source" "$(cat "$SRC/graph.json")" "$(c
 
 older() {
     python3 - "$1/scripts/himmel-update.sh" <<'PY' || { echo "FAIL: could not take the packed graph out of the update script"; exit 1; }
-import sys
-look = 'listed=$(git -C "$ROOT" ls-tree --name-only "$fetched" graph.json.gz 2>/dev/null)'
+import re, sys
+look = r'listed=\$\(git [^\n]*graph\.json\.gz 2>/dev/null\)'
 text = open(sys.argv[1], encoding="utf-8").read()
-if text.count(look) != 1:
+text, found = re.subn(look, 'listed=""', text)
+if found != 1:
     sys.exit(1)
-open(sys.argv[1], "w", encoding="utf-8").write(text.replace(look, 'listed=""'))
+open(sys.argv[1], "w", encoding="utf-8").write(text)
 PY
 }
 
