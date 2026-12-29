@@ -1218,7 +1218,7 @@ printf '{"allowFrom":["12345"]}\n' > "$TMP/access.json"; export TELEGRAM_ACCESS_
 node "$SCRIPT_DIR/../cr/claude-floor.mjs" init-key >/dev/null 2>&1 || { fail=$((fail+1)); echo "FAIL floor key init"; }
 git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
 w_base=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_R")
-w_hash=$(git -C "$TMP/repo" diff --no-color --no-ext-diff "$w_base...$MF_R" | git -C "$TMP/repo" hash-object --stdin)
+w_hash=$(git -C "$TMP/repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$w_base...$MF_R" | git -C "$TMP/repo" hash-object --stdin)
 mkdir -p "$TMP/repo/.git/cr-floor"
 w_art="$TMP/repo/.git/cr-floor/$MF_R.json"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -1260,7 +1260,7 @@ rg Wg8-carried-stand-in-go 0
 mv "$w_art" "$w_art.kept"
 w_tip="$TMP/repo/.git/cr-floor/$MF_T.json"
 w_tbase=$(git -C "$TMP/repo" merge-base "$MF_B" "$MF_T")
-w_thash=$(git -C "$TMP/repo" diff --no-color --no-ext-diff "$w_tbase...$MF_T" | git -C "$TMP/repo" hash-object --stdin)
+w_thash=$(git -C "$TMP/repo" -c core.abbrev=10 diff --no-color --no-ext-diff "$w_tbase...$MF_T" | git -C "$TMP/repo" hash-object --stdin)
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
   "$MF_T" "$w_tbase" "$w_thash" > "$w_tip"
 if (cd "$TMP/repo" && node "$SCRIPT_DIR/../cr/claude-floor.mjs" sign "$w_tip" "$TMP/floor-row.json" > "$w_tip.signed"); then
