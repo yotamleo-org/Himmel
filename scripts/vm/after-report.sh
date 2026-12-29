@@ -183,7 +183,9 @@ if [ -z "$TICKET" ]; then
     TICKET=$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9' '-' | tr '[:upper:]' '[:lower:]' | sed -E 's/-+/-/g; s/^-|-$//g')
 fi
 TS=$(date +%Y%m%d-%H%M%S)
-LOCAL_LOG="/tmp/quiet-run-ar-${TICKET}-${TS}.log"
+LOG_DIR="${HOME:?}/.himmel/state/vm-logs"
+vm_private_dir "$LOG_DIR" || fail "cannot use the run-log folder $LOG_DIR (a symbolic link, not owned by this user, or not creatable)"
+LOCAL_LOG="$LOG_DIR/quiet-run-ar-${TICKET}-${TS}.log"
 REMOTE_LOG="himmel-ar-run.log"
 SUITE_TIMEOUT="${HIMMEL_VM_AR_SUITE_TIMEOUT:-3600}"
 

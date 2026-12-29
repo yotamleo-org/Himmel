@@ -305,7 +305,7 @@ test("Configure shows which agents use a setting and when the preview takes effe
     const cat = scope.locator(`[data-cat="${id}"]`);
     await cat.locator("summary").first().click();
     await show(page, cat, id);
-    if (id === "source-host") expect.soft(await cat.innerText()).toContain("local git with no host");
+    if (id === "source-host") await expect.soft(cat).toContainText("local git with no host", { ...SETUP_WAIT, useInnerText: true });
   }
   await page.locator('button.tile[data-tile="review"]').click();
   await show(page, page.locator("#tile-review"), "review");

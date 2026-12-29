@@ -15,6 +15,27 @@ import { ROLE_REQUIRES } from '../role-requires.mjs';
 const REG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.json'), 'utf8'));
 const FLOOR = REG.floor;
 
+test('graphify permits only the T3 result tool, including when a new tool is installed', () => {
+  const settings = resolveProfile(REG, 'graphify');
+  const submit = 'mcp__t3-code__t3_submit_output';
+  assert.deepEqual(settings.permissions.allow, [submit]);
+  assert.deepEqual(mcpServersForProfile(REG, 'graphify'), []);
+  assert.throws(() => resolveProfile(REG, 'graphify,code'), /cannot be composed/);
+  assert.throws(() => resolveProfile(REG, 'graphify', { addPlugins: ['graphify@himmel'] }), /add-plugins/);
+  const [rule] = settings.hooks.PreToolUse;
+  assert.equal(rule.matcher, '*');
+  const [hook] = rule.hooks;
+  assert.equal(hook.type, 'command');
+  const run = input => spawnSync('sh', ['-c', hook.command], { input }).status;
+  assert.equal(run(JSON.stringify({ tool_name: submit })), 0);
+  for (const tool of ['Read', 'Write', 'Bash', 'Agent', 'Skill', 'WebFetch', 'ToolSearch',
+    'mcp__t3-code__t3_thread_launch', 'mcp__t3-code__preview_open', 'mcp__other__t3_submit_output', 'FutureTool']) {
+    assert.equal(run(JSON.stringify({ tool_name: tool })), 2, tool);
+  }
+  assert.equal(run('{}'), 2);
+  assert.equal(run('invalid'), 2);
+});
+
 const MINI = {
   floor: ['handover@himmel', 'qmd@himmel'],
   catalog: ['handover@himmel', 'qmd@himmel', 'obsidian@x', 'skill-creator@y', 'coderabbit@y'],
