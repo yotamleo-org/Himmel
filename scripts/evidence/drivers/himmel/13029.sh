@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: the memory core ships its sources and a rules table naming the required keys, hand-off states, five note kinds and transitions; Go behaviour is not run here.
-# mutate: controlplane/internal/memory/lint_rules.json:4
+# mutate: controlplane/internal/memory/lint_rules.json::"kinds": ["fact", "convention", "quirk", "preference", "lesson"],
 # not-shown: the Go tests under the race detector (https://go.dev/doc/articles/race_detector), which scripts/himmel/test-memory-core.sh runs.
 set -u
 
