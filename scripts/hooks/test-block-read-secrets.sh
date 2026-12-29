@@ -1322,6 +1322,8 @@ assert_rc "7147 bash -c himmel-secrets get"                2 "$(run_case "$(j_ba
 assert_rc "7147 himmel-secrets put"                        2 "$(run_case "$(j_bash 'himmel-secrets put --stdin FAKE_KEY')")"
 assert_rc "7147 himmel-secrets import-env"                 2 "$(run_case "$(j_bash 'himmel-secrets import-env fake.env')")"
 assert_rc "7147 himmel-secrets export-env"                 2 "$(run_case "$(j_bash 'himmel-secrets export-env out.env')")"
+assert_rc "himmel-secrets restore"                         2 "$(run_case "$(j_bash 'himmel-secrets restore FAKE_KEY')")"
+assert_rc "bash himmel-secrets restore"                    2 "$(run_case "$(j_bash 'bash scripts/lib/himmel-secrets restore FAKE_KEY')")"
 assert_rc "7147 git show rev:.env"                         2 "$(run_case "$(j_bash 'git show HEAD:.env')")"
 assert_rc "7147 git show rev:path/.env"                    2 "$(run_case "$(j_bash 'git show main~3:config/.env.local')")"
 assert_rc "7147 git cat-file -p rev:.env"                  2 "$(run_case "$(j_bash 'git cat-file -p HEAD:.env')")"
