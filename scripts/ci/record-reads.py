@@ -177,9 +177,9 @@ class Trace:
         if run is None:
             return
         if not ok:
-            if "ENOENT" in tail or "ENOTDIR" in tail:
-                for path in paths:
-                    self.note(run, "absent", path)
+            kind = "absent" if "ENOENT" in tail or "ENOTDIR" in tail else "seen"
+            for path in paths:
+                self.note(run, kind, path)
             return
         if name in OPENS or name in MOVES:
             if "O_DIRECTORY" in args:
