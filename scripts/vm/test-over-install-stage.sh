@@ -5,7 +5,7 @@
 # No real VM: ssh and git are fakes on PATH.
 #
 # The settings rows run over scripts/vm/fixtures/test-over-install-settings-real.json, the
-# project .claude/settings.json a real v1.1.2 -> main over-install left on a himmel-ar
+# project .claude/settings.json a real release-to-main over-install left on a himmel-ar
 # clone (captured through the stage's own OVERINSTALL_DUMP_SETTINGS output, jq-formatted).
 # The duplicated-hook variant is a mechanical jq transform of that capture, the same
 # one the guest RED control applies, not hand-written JSON.
