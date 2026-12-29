@@ -859,6 +859,13 @@ check    "16i: an older GO of the superseding judge rules nothing under the veto
 contains "16i: the Critical only the older GO ruled stays open" "$out" "[OPEN] crit pb-crit@$FHEAD"
 contains "16i: the Important the superseding GO ruled passes" "$out" "[OK] imp pb-imp@$FHEAD: pushback-fixed (verdict:JVJ)"
 rm -rf "$VD"/JVJ "$VD"/JVK
+verdict "$HDIR" JVU "**GO** for head \`$SHA\`." 93 "pb-crit@$FHEAD pushback-upheld"$'\n'"pb-imp@$FHEAD pushback-fixed"
+sed -i.x '/^mac: /d' "$VD"/JVU/*.md && rm -f "$VD"/JVU/*.x
+chk 93 "$SHA" --trust-path yes
+check    "16j: a GO paper the gate does not count clears nothing -> exit 1" "$rc" "1"
+contains "16j: the line says that this GO was not counted" "$out" "judge JVU's GO at this head was not counted: "
+contains "16j: and gives the gate's own reason" "$out" "carries no valid mac"
+rm -rf "$VD"/JVU
 export READY_STUB_BRANCH=t14
 
 echo "---"
