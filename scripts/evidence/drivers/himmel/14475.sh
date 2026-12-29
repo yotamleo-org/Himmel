@@ -9,11 +9,12 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-writer="$PWD/scripts/handover/chief-kit/write-verdict.sh"
-[ -f "$writer" ] || fail "no verdict writer at this ref"
+[ -f scripts/handover/chief-kit/write-verdict.sh ] || fail "no verdict writer at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 export HOME="$w/home"
+{ mkdir "$w/tool" && cp -R scripts "$w/tool/" && git init -q "$w/tool"; } || fail "no scratch repository"
+writer="$w/tool/scripts/handover/chief-kit/write-verdict.sh"
 # shellcheck source=scripts/lib/himmel-tmp.sh disable=SC1091
 . "$PWD/scripts/lib/himmel-tmp.sh" || fail "no scratch helper"
 s="$(himmel_judge_scratch_root)" || s="$(himmel_judge_scratch_legacy_root)" || fail "no session scratch root"
