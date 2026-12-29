@@ -471,7 +471,17 @@ test("a reply-seam failure after the append does not throw (handleBatch would te
   expect(readFileSync(f, "utf8").split("\n").filter(Boolean).length).toBe(1);
 });
 
-test.skipIf(process.platform !== "linux")("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
+test("the waiter accepts a regular inbox only while it has one link", () => {
+  const r = root(); const inbox = armInbox(r);
+  const check = () => Bun.spawnSync([BASH_BIN, WAITER, "--tick-timeouts", inbox]);
+  expect(check().exitCode).toBe(0);
+  linkSync(inbox, join(r, "copy"));
+  const refused = check();
+  expect(refused.exitCode).toBe(2);
+  expect(refused.stderr.toString()).toContain("refusing inbox");
+});
+
+test("first waiter arm queues one announcement per identity, including successor, never on restart", async () => {
   const r = root(); const f = heartbeat(r); const successor = heartbeat(r, "successor");
   const access = join(r, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["1"] }));
@@ -481,11 +491,11 @@ test.skipIf(process.platform !== "linux")("first waiter arm queues one announcem
   for (const inbox of [f, f, successor]) {
     writeFileSync(inbox, "wake\n");
     writeFileSync(inbox + ".cursor", "0");
-    const p = Bun.spawn([BASH_BIN, join(import.meta.dir, "../handover/chief-kit/chief-wait.sh"), inbox], {
+    const p = Bun.spawn([BASH_BIN, WAITER, inbox], {
       env: { ...process.env, BRIDGE_ROOT: r, TELEGRAM_ACCESS_PATH: access, CHIEF_WAIT_TICK: tick, CHIEF_WAIT_USAGE: bank }, stdout: "pipe", stderr: "pipe",
     });
-    await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    expect(await p.exited).toBe(0);
+    const [, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    expect(await p.exited, stderr).toBe(0);
   }
   const out = readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l));
   expect(out.map(m => m.console)).toEqual([NAME, "successor"]);
