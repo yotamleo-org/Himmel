@@ -112,7 +112,10 @@ _crg_critic_states() {
     node=$(_ccfg_node) || { printf 'degraded\tnode not found\n'; return 0; }
     common=$(git rev-parse --git-common-dir 2>/dev/null) || { printf 'degraded\tnot in a git repository\n'; return 0; }
     RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" RG_OWN_GO="${_CRG_OWN_GO:-}" \
-    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" RG_AMEND="$_CR_LEDGER_AMEND_AUTH" "$node" -e '
+    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" \
+    RG_WRITER_BRANCH="${_CRG_WRITER_BRANCH:-}" RG_WRITER_RECORD="$common/cr-impl-family/${_CRG_WRITER_BRANCH:-}" \
+    RG_REQUIRE_CROSS="${_CRG_REQUIRE_CROSS:-1}" RG_FLOOR_READ="${_CRG_FLOOR_READ:-0}" RG_FALLBACK="${_CRG_FALLBACK:-}" \
+    RG_EMPTY_PANEL="${_CRG_EMPTY_PANEL:-0}" RG_AMEND="$_CR_LEDGER_AMEND_AUTH" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
 const slotSlugs = (e.RG_SLOT || "").split(" ").filter(Boolean);
@@ -128,7 +131,10 @@ const isCrossFamilyAnswer = (o) => {
 const SKIPPED = authorFamilies ? ["tier-excluded", "keep-one-skipped", "pair-reserve", "same-family-skipped", "standby-skipped"] : ["tier-excluded", "keep-one-skipped", "pair-reserve"];
 let txt;
 try { txt = fs.readFileSync(e.RG_LEDGER, "utf8"); }
-catch (_) { process.stdout.write("degraded\tno readable critic ledger at " + e.RG_LEDGER + "\n"); process.exit(0); }
+catch (err) {
+    if (e.RG_WRITER_BRANCH && err.code === "ENOENT") txt = "";
+    else { process.stdout.write("degraded\tno readable critic ledger at " + e.RG_LEDGER + "\n"); process.exit(0); }
+}
 const HEX = /^[0-9a-f]{7,40}$/;
 const cache = new Map();
 const resolve = (h) => {
@@ -171,6 +177,38 @@ for (const l of lines) {
         if (amends.has(k)) o = Object.assign({}, o, amends.get(k));
     }
     recs.push(o);
+}
+if (e.RG_WRITER_BRANCH) {
+    if (malformed > 0) {
+        process.stdout.write("degraded\t" + malformed + " malformed critic ledger line(s)\n");
+        process.exit(0);
+    }
+    const CARRIED = /trivial-descendant of reviewed head ([0-9a-f]{7,40})/;
+    const at = (o, h) => {
+        const x = String(o.head || "");
+        return x === h || (/^[0-9a-f]{7,40}$/.test(x) && h.startsWith(x) && resolve(x) === h);
+    };
+    const atTip = recs.filter((o) => (o.kind === "finding" || o.kind === "avail") && at(o, e.RG_HEAD));
+    const row = atTip.map((o) => String(o.detail || "").match(CARRIED)).find(Boolean);
+    const own = atTip.some((o) => !CARRIED.test(String(o.detail || "")));
+    const carry = row && e.RG_OWN_GO ? row[1] : (own ? "" : e.RG_CARRY);
+    const heads = [e.RG_HEAD].concat(carry ? [resolve(carry) || carry] : []);
+    const avail = [];
+    for (const head of [...heads].reverse()) for (const o of recs) if (o.kind === "avail" && at(o, head)) avail.push(o);
+    let w;
+    try {
+        w = require(e.RG_MF).writerReview({ rows: recs, branch: e.RG_WRITER_BRANCH, head: e.RG_HEAD,
+            recordFile: e.RG_WRITER_RECORD, avail, floorRead: e.RG_FLOOR_READ === "1",
+            fallback: e.RG_FALLBACK === "claude-only", requireCross: e.RG_REQUIRE_CROSS !== "0",
+            emptyPanel: e.RG_EMPTY_PANEL === "1" });
+    } catch (err) {
+        process.stdout.write("degraded\tthe writer record cannot be read: " + String(err.message).replace(/[\t\n]/g, " ") + "\n");
+        process.exit(0);
+    }
+    for (const line of w.broken) process.stdout.write("@broken\t" + line.replace(/[\t\n]/g, " ") + "\n");
+    process.stdout.write(["@writer", w.writers.join(","), w.missing.join(","), w.standIn, w.readers.join(","), w.way]
+        .map((v) => v.replace(/[\t\n|]/g, " ")).join("\t") + "\n");
+    process.exit(0);
 }
 if (malformed > 0) {
     process.stdout.write("degraded\t" + malformed + " malformed critic ledger line(s)\n");
@@ -236,6 +274,7 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
         else { state = "not-selected"; detail = String(rows[0].reason); }
     }
     out.push([slug, state, detail.replace(/[\t\n]/g, " ")].join("\t"));
+    if (slug === "claude-floor" && rows.length) out.push("@floor-head\t" + head);
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
@@ -394,9 +433,73 @@ _crg_dependabot_source() {
     return 0
 }
 
+_crg_policy() {
+    (
+        exec 2>/dev/null
+        . "$_cmg_dir/load-dotenv.sh" || exit 1
+        load_policy --root "$(_load_dotenv_primary_for "$_cmg_dir/../..")" CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK || exit 1
+        req=0
+        case "$(printf '%s' "${CR_REQUIRE_CROSS_MODEL:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in 1|true|on|yes) req=1 ;; esac
+        printf '%s|%s' "$req" "$(printf '%s' "${CR_FLOOR_FALLBACK:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    )
+}
+
+_crg_writer() {
+    local owner="$1" name="$2" num="$3" head="$4" mode="$5" common ledger grc=0 branch out line writers missing standin readers way broken=""
+    local _CRG_CARRY="" _CRG_WRITER_BRANCH="" _CRG_REQUIRE_CROSS=1 _CRG_FALLBACK="" _CRG_FLOOR_READ=0 _CRG_EMPTY_PANEL="$6"
+    local policy states h
+    _CRG_WRITER_HOLD=""; _CRG_STANDIN=""
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    ledger="$common/cr-critic-scores.jsonl"
+    if [ "$mode" = writer ]; then
+        [ -e "$ledger" ] || return 0
+        grep -qE '"kind"[[:space:]]*:[[:space:]]*"lineage"' "$ledger" 2>/dev/null || grc=$?
+        [ "$grc" -ne 1 ] || return 0
+    fi
+    branch=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName 2>/dev/null </dev/null) \
+        && branch=$(printf '%s' "$branch" | jq -r '.headRefName // empty' 2>/dev/null) || branch=""
+    if [ -z "$branch" ] || ! git check-ref-format "refs/heads/$branch" >/dev/null 2>&1; then
+        _CRG_WRITER_HOLD="HOLD: the writer record for head $head of PR #$num cannot be checked (its branch cannot be read) - repair the GitHub read and re-run."
+        return 0
+    fi
+    _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head")
+    policy=$(_crg_policy) || policy="1|"
+    _CRG_REQUIRE_CROSS=${policy%%|*}
+    _CRG_FALLBACK=${policy#*|}
+    if grep -q '"claude-floor"' "$ledger" 2>/dev/null; then
+        states=$(_crg_critic_states "$head" claude-floor) || states=""
+        if printf '%s\n' "$states" | awk -F'\t' '$1 == "claude-floor" && $2 == "pass" { f = 1 } END { exit !f }'; then
+            h=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@floor-head" { print $2; exit }')
+            bash "$_cmg_dir/../cr/floor-provenance.sh" --git-dir "$common" --head "$h" --family claude >/dev/null 2>&1 </dev/null && _CRG_FLOOR_READ=1
+        fi
+    fi
+    _CRG_WRITER_BRANCH="$branch"
+    out=$(_crg_critic_states "$head") || out=$'degraded\tledger reader failed'
+    case "$out" in
+        degraded$'\t'*|'')
+            _CRG_WRITER_HOLD="HOLD: the writer record for head $head of PR #$num cannot be checked (${out#degraded$'\t'}) - repair the CR ledger and re-run."
+            return 0 ;;
+    esac
+    while IFS= read -r line; do
+        case "$line" in
+            "@broken"$'\t'*) broken="${line#*$'\t'}" ;;
+            "@writer"$'\t'*) IFS='|' read -r _ writers missing standin readers way <<<"${line//$'\t'/|}" ;;
+        esac
+    done <<<"$out"
+    _CRG_STANDIN="${standin:-}"
+    [ "$mode" = writer ] || return 0
+    if [ -n "$broken" ]; then
+        _CRG_WRITER_HOLD="HOLD: the writer record of PR #$num does not verify or names no known family ($broken) - record the writer again with set-impl-family.sh or --void it, then re-run."
+    elif [ -n "${missing:-}" ]; then
+        _CRG_WRITER_HOLD="HOLD: writer family '$missing' is recorded for PR #$num (recorded writers: $writers; readers at head $head: ${readers:-none}) and no reader of another family answered - $way."
+    fi
+    [ -n "${writers:-}" ] || _CRG_STANDIN=""
+    return 0
+}
+
 _crg_family() {
     local owner="$1" name="$2" num="$3" head="$4" key rc=0 branch common default state node slot
-    _CRG_FAM=""; _CRG_FAM_SLOT=""; _CRG_FAM_HOLD=""
+    _CRG_FAM=""; _CRG_FAM_SLOT=""; _CRG_FAM_HOLD=""; _CRG_UNSET=0
     key="$(
         exec 2>/dev/null
         [ -e "$_cmg_dir/load-dotenv.sh" ] || exit 5
@@ -407,11 +510,11 @@ _crg_family() {
     )" || rc=$?
     case "$rc" in
         0) ;;
-        5) return 0 ;;
+        5) _CRG_UNSET=1; return 0 ;;
         4) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (~/.himmel/config.json or .env unreadable)"; return 0 ;;
         *) _CRG_FAM_HOLD="CR_IMPL_FAMILY_SINCE cannot be read (load-dotenv.sh or its load_policy cannot be loaded)"; return 0 ;;
     esac
-    [ -n "$key" ] || return 0
+    [ -n "$key" ] || { _CRG_UNSET=1; return 0; }
     node=$(_ccfg_node) || { _CRG_FAM_HOLD="node not found, so the review-family mode cannot be read"; return 0; }
     branch=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName 2>/dev/null </dev/null) \
         && branch=$(printf '%s' "$branch" | jq -r '.headRefName // empty' 2>/dev/null) || branch=""
@@ -528,7 +631,7 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked="" _CRG_CR_PAUSED=0
+    local standin=0 empty_panel=0 table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked="" _CRG_CR_PAUSED=0
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
@@ -576,6 +679,14 @@ _crg_eval() {
             fam_rows="$fam_rows"$'\n'"$slug"$'\t'hard$'\t'false$'\t'standby
         done
     fi
+    [ "$(printf '%s' "$cfg" | jq -r '.panel | length' 2>/dev/null)" != 0 ] || empty_panel=1
+    if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ "${_CRG_FAM:-}" = anthropic ]; then
+        _crg_writer "$owner" "$name" "$num" "$head" floor "$empty_panel"
+        if [ -n "${_CRG_STANDIN:-}" ]; then
+            fam_pass=1; floor_hard=1; standin=1
+            note="${note}NOTE: ON THE CLAUDE STAND-IN for head $head of PR #$num (via=claude-floor same_model=1 context_free=1 exhausted=$_CRG_STANDIN) — NOT cross-model review."$'\n'
+        fi
+    fi
     if [ "$fam_pass" != 1 ] && [ -z "$crit_deg" ] && [ -z "${_CRG_FAM_HOLD:-}" ] && _crg_single_floor "$head"; then
         local fl_states fl_rc=0 fl_row
         fl_states=$(_crg_critic_states "$head" "$_CRG_SF_FAMILY-floor") || fl_rc=$?
@@ -602,6 +713,14 @@ _crg_eval() {
         [ "$fam_pass" = 1 ] || [ -n "$fam_hold" ] || fam_hold="HOLD: no cross-family reviewer passed at head $head (author $_CRG_FAM) — every slot member was skipped, failed or answered from the author's family; a cross-family critic must pass at the head (re-run the panel, or add a standby row of another family)."
     fi
 
+    if [ "${_CRG_UNSET:-0}" = 1 ] && [ "$floor_hard" -eq 0 ]; then
+        _crg_writer "$owner" "$name" "$num" "$head" writer "$empty_panel"
+        [ -z "$_CRG_WRITER_HOLD" ] || hold="$hold$_CRG_WRITER_HOLD"$'\n'
+        if [ -n "${_CRG_STANDIN:-}" ]; then
+            floor_hard=1; standin=1
+            note="${note}NOTE: ON THE CLAUDE STAND-IN for head $head of PR #$num (via=claude-floor same_model=1 context_free=1 exhausted=$_CRG_STANDIN) — NOT cross-model review."$'\n'
+        fi
+    fi
     while IFS=$'\t' read -r slug mode req prov; do
         [ -n "$slug" ] || continue
         if [ "$prov" = github-app ]; then
@@ -647,6 +766,9 @@ _crg_eval() {
                 *" $slug "*) case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
                 *) [ "$sf_uncut" = 1 ] && [ "$mode" = hard ] && case "$state" in unavailable|not-yet-run) state=failed-over; detail="" ;; esac ;;
             esac
+        fi
+        if [ "$standin" = 1 ] && [ "$mode" = hard ] && [ "$prov" != github-app ] && [ "$state" = unavailable ]; then
+            case "$detail" in quota|quota-5h|quota-long|rate-limit) state=failed-over; detail="" ;; esac
         fi
         case "$state" in absent|not-selected|failed-over) ;; *) [ "$mode" = hard ] && hard_left=1 ;; esac
         table="$table$slug"$'\t'"$mode"$'\t'"$prov"$'\t'"$state"$'\t'"$detail"$'\n'
@@ -734,7 +856,7 @@ cr_reviewer_gate() {
     if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$repo" ]; then
         echo "cr-reviewer-gate: degraded (cannot tell the repo's owner/name)" >&2; return 3
     fi
-    local _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS=""
+    local _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS="" _CRG_UNSET=0 _CRG_WRITER_HOLD=""
     _crg_family "$owner" "$name" "$num" "$head"
     if [ -n "$_CRG_FAM_HOLD" ]; then
         _crg_family_hold "$num" "$head"
@@ -799,7 +921,7 @@ cr_merge_gate() {
     name=$(printf '%s' "$url"  | sed -n 's|^https://[^/]*/[^/]*/\([^/]*\)/.*|\1|p')
     if [ -z "$owner" ] || [ -z "$name" ]; then _cmg_degrade "cannot parse owner/name from $url"; return 0; fi
 
-    local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS=""
+    local crg_out crg_rc=0 crg_degraded=0 _CRG_RELEASE=0 _CRG_FAM="" _CRG_FAM_SLOT="" _CRG_FAM_HOLD="" _CRG_PAIR_BRANCH="" _CRG_PAIR_DEFAULT="" _CRG_PAIR_AUTHORS="" _CRG_UNSET=0 _CRG_WRITER_HOLD=""
     _crg_family "$owner" "$name" "$num" "$head"
     if [ -n "$_CRG_FAM_HOLD" ]; then
         _crg_family_hold "$num" "$head" | sed 's/^HOLD: /BLOCK: /'
