@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in check(), as in test-relay-bind.sh
+# shellcheck disable=SC2015,SC2016  # A && B || C is intentional in check(), as in test-relay-bind.sh; backticks are literal brief text
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,7 +33,10 @@ cat > "$T/lint.sh" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${LINT_ENV_LOG:-}" ] || printf '%s\n' "${JIRA_PROJECTS-unset}" > "$LINT_ENV_LOG"
 case "${LINT_MODE:-pass}" in
-    pass) exit 0 ;;
+    pass) echo "brief-lint: guard-lib ok root=x" >&2; exit 0 ;;
+    mute) exit 0 ;;
+    corebypass) printf '%s\n' "brief-lint: guard-lib bypass=hook-integrity scripts/lib/x.sh" "brief-lint: b.md: core gate: ABC-1 NO-SPEC" >&2; exit 3 ;;
+    coreskip) printf '%s\n' "brief-lint: b.md: core gate: ABC-1 NO-SPEC" "brief-lint: guard-lib skipped=no-writes-path why" >&2; exit 3 ;;
     guard) [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = 1 ] && exit 0
            echo "brief-lint: b.md: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 only if the ticket edits these files: scripts/lib/redact.sh" >&2; exit 3 ;;
     core) echo "brief-lint: b.md: core gate: ABC-1 NO-SPEC" >&2; exit 3 ;;
@@ -83,6 +86,7 @@ export LAUNCH_PREFLIGHT_ROUTE="$T/router/scripts/lanes/route.mjs"
 brief() {
     local f="$T/$1.md"; shift
     { printf 'ROUTE: build\n\n# ABC-1 a ticket\n\n'; printf '%s\n' "$@"; } > "$f"
+    grep -q '^> \*\*Writes:' "$f" || printf '> **Writes:** scripts/t3/x.sh\n' >> "$f"
     echo "$f"
 }
 run() { out="$("$@" 2>&1)"; rc=$?; }
@@ -109,6 +113,71 @@ LINT_MODE=core run bash "$PF" check "$b" --repo "$T/repo"
 check "no-spec refuses" "$rc" 1
 has "no-spec named" "PREFLIGHT CORE-SPEC" "$out"
 has "no-spec reason carried" "NO-SPEC" "$out"
+
+LINT_MODE=corebypass run bash "$PF" check "$b" --repo "$T/repo" --profile maintainer-hooks
+has "a core refusal behind a guard-lib bypass line names the core reason" "PREFLIGHT CORE-SPEC brief-lint: b.md: core gate" "$out"
+LINT_MODE=coreskip run bash "$PF" check "$b" --repo "$T/repo"
+has "a core refusal still says the guard check was skipped" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-path why" "$out"
+has "and names the core reason" "PREFLIGHT CORE-SPEC brief-lint: b.md: core gate" "$out"
+LINT_MODE=mute run bash "$PF" check "$b" --repo "$T/repo"
+check "a lint that says nothing about guard files does not block" "$rc" 0
+has "a lint that says nothing about guard files is reported as a skip" "PREFLIGHT WARN GUARD-LIB skipped=no-answer" "$out"
+
+raw() { local f="$T/$1.md"; shift; printf '%s\n' "$@" > "$f"; echo "$f"; }
+real() { LAUNCH_PREFLIGHT_LINT="$HERE/../handover/chief-kit/brief-lint.sh" run bash "$PF" check "$@" --repo "$T/repo"; }
+lacks() { case "$3" in *"$2"*) echo "FAIL - $1: [$3] has [$2]"; fails=$((fails+1)) ;; *) echo "ok - $1" ;; esac; }
+mkdir -p "$T/noyaml"
+printf '#!/usr/bin/env bash\ncase "$3" in *"import yaml"*) echo "brief-lint: bypass=no-pyyaml x" >&2; exit 0 ;; esac\nexec "%s" "$@"\n' "$(command -v python3)" > "$T/noyaml/python3"
+chmod +x "$T/noyaml/python3"
+b="$(raw gl_guard 'ROUTE: build' '# a guard edit' '> **Writes:** scripts/lib/bash-ast.sh')"
+real "$b"
+check "a build brief naming a guard file with no resume_cwd is refused" "$rc" 1
+has "and the refusal names the file" "PREFLIGHT GUARD-LIB brief-lint: $b: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1" "$out"
+has "and the guard that runs it" "scripts/lib/bash-ast.sh (run by " "$out"
+real "$b" --profile maintainer-hooks
+check "the same brief passes on maintainer-hooks" "$rc" 0
+has "and says OK" "PREFLIGHT OK" "$out"
+b="$(raw gl_gone '---' "resume_cwd: $T/not-made-yet" '---' '# a guard edit' '> **Writes:** scripts/lib/bash-ast.sh')"
+real "$b" --kind build
+check "a resume_cwd that does not exist does not skip the guard check" "$rc" 1
+has "and it is a guard refusal" "PREFLIGHT GUARD-LIB" "$out"
+b="$(raw gl_desc '---' 'description: Edit a guard' '---' 'ROUTE: build' '# a guard edit' '> **Writes:** scripts/lib/bash-ast.sh')"
+PATH="$T/noyaml:$PATH" real "$b"
+has "a notice printed before the refusal does not hide its reason" "PREFLIGHT GUARD-LIB brief-lint: $b: launch with" "$out"
+has "and that notice really is printed first" "brief-lint: bypass=no-pyyaml" "$(PATH="$T/noyaml:$PATH" bash "$HERE/../handover/chief-kit/brief-lint.sh" --core-only --skip-bucket --guard-root "$HERE/../.." "$b" 2>&1 | sed -n 1p)"
+b="$(raw gl_comma 'ROUTE: build' '# a guard edit' '> **Writes:** docs/x.md, scripts/lib/bash-ast.sh')"
+real "$b"
+has "a comma-separated Writes line is read too" "PREFLIGHT GUARD-LIB" "$out"
+b="$(raw gl_control 'ROUTE: build' '# no guard file' '> **Writes:** scripts/cr/review-round.sh')"
+real "$b"
+check "a brief that touches no guard file passes" "$rc" 0
+check "and prints nothing but OK" "$out" "PREFLIGHT OK"
+
+no_writes() {
+    local label="$1" f="$2"; shift 2
+    real "$f" "$@"
+    check "$label is refused" "$rc" 1
+    has "$label: the refusal says what to add" 'PREFLIGHT WRITES the build brief has no filled Writes line: add `> **Writes:** <path> <path>`' "$out"
+}
+no_writes "a build brief with no Writes line" "$(raw w_none 'ROUTE: build' '# a build')"
+no_writes "a --kind build brief with no Writes line" "$(raw w_kind '# a build')" --kind build
+no_writes "a build brief with an empty Writes line" "$(raw w_empty 'ROUTE: build' '# a build' '> **Writes:** ' '> scripts/lib/bash-ast.sh')"
+no_writes "a build brief with the template placeholder" "$(raw w_tpl 'ROUTE: build' '# a build' '> **Writes:** <exact files>')"
+no_writes "a build brief whose Writes line is not bold" "$(raw w_plain 'ROUTE: build' '# a build' '> Writes: scripts/lib/bash-ast.sh')"
+no_writes "a build brief whose only Writes line is a fenced example" "$(raw w_fence 'ROUTE: build' '# a build' '```' '> **Writes:** docs/x.md' '```')"
+no_writes "a Writes example behind a backtick fence inside a tilde fence" "$(raw w_nest 'ROUTE: build' '# a build' '~~~' '```' '> **Writes:** docs/x.md' '```' '~~~')"
+no_writes "a build brief whose ROUTE line follows a fence closed with two spaces before it" "$(raw w_indent '```' 'an example' '  ```' 'ROUTE: build' '# a build')"
+no_writes "a Writes example after a fence line that has an info string" "$(raw w_info 'ROUTE: build' '# a build' '~~~' '~~~yaml' '> **Writes:** docs/x.md' '~~~')"
+real "$(raw w_quoted '# a survey' '```' 'ROUTE: build' '```')" --kind research
+check "a ROUTE line in a fenced example does not make the brief a build" "$rc" 0
+b="$(raw w_research 'ROUTE: research' '# not a build')"
+real "$b"
+check "a brief that is no build needs no Writes line" "$rc" 0
+has "and says the guard check was skipped" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-line" "$out"
+b="$(raw w_nonenamed 'ROUTE: build' '# a build' '> **Writes:** none named')"
+real "$b"
+check "a build brief that names no write passes" "$rc" 0
+has "and says why nothing was checked" "PREFLIGHT WARN GUARD-LIB skipped=no-writes-path" "$out"
 
 b="$(brief reqok "> **Requires:** \`scripts/lib/present.sh\` $SHA")"
 run bash "$PF" check "$b" --repo "$T/repo"
@@ -280,11 +349,11 @@ has "an open bank prints only OK" "PREFLIGHT OK" "$out"
 check "an open bank prints no BANK line" "$(bank_lines)" 0
 case "$out" in *"PREFLIGHT ROUTE"*) echo "FAIL - an open bank run has no ROUTE line"; fails=$((fails+1)) ;; *) echo "ok - an open bank run has no ROUTE line" ;; esac
 
-bank_cache 99
+bank_cache 100
 BANK_STUB=reroute bank_run "${CODEX_FLAGS[@]}"
 check "a low bank with a launchable other lane refuses" "$rc" 1
 has "a low bank reroutes to the table's lane and model" "PREFLIGHT BANK reroute lane=opus model=claude-opus-5-5" "$out"
-has "the reroute line carries used_percent and threshold" "used_percent=99 threshold=99" "$out"
+has "the reroute line carries used_percent and threshold" "used_percent=100 threshold=100" "$out"
 check "a reroute prints one BANK line" "$(bank_lines)" 1
 case "$out" in *"PREFLIGHT ROUTE"*) echo "FAIL - the exit 1 comes from the bank stage"; fails=$((fails+1)) ;; *) echo "ok - the exit 1 comes from the bank stage" ;; esac
 case "$out" in *"BANK defer"*) echo "FAIL - a reroute is not a defer"; fails=$((fails+1)) ;; *) echo "ok - a reroute is not a defer" ;; esac
@@ -294,23 +363,23 @@ has "a route whose bank is unknown is still a reroute target" "PREFLIGHT BANK re
 for mode in spent refusal codex junk rc1 okfalse nomodel; do
     BANK_STUB=$mode bank_run "${CODEX_FLAGS[@]}"
     check "a low bank defers on $mode" "$rc" 1
-    has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=99 threshold=99" "$out"
+    has "defer on $mode names the reset" "PREFLIGHT BANK defer until=2099-01-01T00:00:00.000Z used_percent=100 threshold=100" "$out"
     check "defer on $mode prints one BANK line" "$(bank_lines)" 1
     case "$out" in *"PREFLIGHT ROUTE"*|*"BANK reroute"*) echo "FAIL - defer on $mode only defers"; fails=$((fails+1)) ;; *) echo "ok - defer on $mode only defers" ;; esac
 done
 
-bank_cache 99
+bank_cache 100
 bank_run "${CODEX_FLAGS[@]}"
 check "a bank exactly at the threshold is low" "$rc" 1
 has "the boundary refusal is a BANK line" "PREFLIGHT BANK" "$out"
-bank_cache 98
+bank_cache 99
 bank_run "${CODEX_FLAGS[@]}"
 check "a bank just under the threshold is open" "$rc" 0
 
 bank_cache 99
-LANE_FUNDED_MAX_PCT=100 bank_run "${CODEX_FLAGS[@]}"
-check "LANE_FUNDED_MAX_PCT raises the threshold" "$rc" 0
-check "a raised threshold prints no BANK line" "$(bank_lines)" 0
+LANE_FUNDED_MAX_PCT=99 bank_run "${CODEX_FLAGS[@]}"
+check "LANE_FUNDED_MAX_PCT lowers the threshold" "$rc" 1
+bank_cache 100
 
 bank_run --instance codex_x
 check "the brief ROUTE line gives the kind when --kind is absent" "$rc" 1

@@ -5,6 +5,7 @@
 
 _env_value_config() {
     local file="$HOME/.himmel/config.json"
+    [ ! -L "$file" ] || [ -e "$file" ] || return 2
     [ -f "$file" ] || return 1
     node -e '
         const fs = require("fs");

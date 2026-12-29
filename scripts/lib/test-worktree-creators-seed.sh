@@ -21,6 +21,7 @@ no-session scripts/cr/impacted-suites.sh
 no-session scripts/evidence/drivers/himmel/10113.sh
 no-session scripts/evidence/drivers/himmel/10318.sh
 no-session scripts/evidence/drivers/himmel/10667.sh
+no-session scripts/evidence/drivers/himmel/11096.sh
 no-session scripts/evidence/drivers/himmel/11433.sh
 no-session scripts/evidence/drivers/himmel/11645.sh
 no-session scripts/evidence/drivers/himmel/12779.sh
@@ -32,6 +33,8 @@ no-session scripts/evidence/drivers/himmel/12910.sh
 no-session scripts/evidence/drivers/himmel/13294.sh
 no-session scripts/evidence/drivers/himmel/13521.sh
 no-session scripts/evidence/drivers/himmel/13751.sh
+no-session scripts/evidence/drivers/himmel/13752.sh
+no-session scripts/evidence/drivers/himmel/14124.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh

@@ -114,6 +114,15 @@ bash scripts/luna/graphmap-cadence.sh post-merge both    # code graph and keywor
 bash scripts/luna/graphmap-cadence.sh post-merge off     # row, runner and registrations removed
 ```
 
+### After the graph: publish, the other computer, pages, age
+
+The steps run under one lock (`after.lock` in the tick's state folder; a lock whose tick is proved gone is removed by one tick at a time, and one that cannot be removed fails the tick), each with its own backoff and alert, so a failure in one does not stop the others. A step is recorded as done only after it succeeded. A step for a scheduled job runs only while that job's row is in the crontab and not commented out; a crontab that cannot be read fails the tick. Data that cannot be read is never counted as current: after 2 hours it raises the same alarm as old data.
+
+- **Publish** (row `HIMMEL-GraphPublish-Himmel`). After a graph refresh the tick runs `graph-cadence.sh` without `--semantic`, so the merge's graph reaches `graph-data` with no model call. Its ledger rows go into the tick's state folder, not the six-hour run's ledger.
+- **Another computer.** If `~/.himmel/graph-published` is executable, the tick runs it after a publish, with the published build commit as its only argument. Exit 0 means that computer now holds that graph; anything else is retried.
+- **Pages** (row `HIMMEL-Qmd-Reindex`, `both` mode). A changed page in the `luna` or `jira-*` collections starts `qmd-reindex.sh --no-cleanup` under the scheduled refresh's lock.
+- **Age.** The tick raises `post-merge-stale-<graph|published|peer|search|jira>` through `cadence-alert.sh` when a merge is more than 2 hours old and a graph does not have it, when a changed page is waiting and the search index is more than 2 hours old, or when the Jira copy was last synced more than 2 hours ago (row `HIMMEL-JiraMirror`). It fetches `origin main` and `graph-data` every 30 minutes to see merges nobody pulled and graphs published elsewhere (alert `post-merge-fetch` after 3 failures).
+
 - **A bare runner.** `~/.claude/graphmap-cadence/post-merge-refresh.sh` appends to `post-merge-refresh.log` beside it (checked before each fire and moved to `.prev` once it passes 1 MB, so the live log can pass 1 MB by one fire's output), writes no flow rows and never clears an alert (the tick clears `post-merge-tick` itself on a clean pass). When the tick exits non-zero it raises `post-merge-tick` through `cadence-alert.sh`.
 - **What cron does not carry.** The runner pins at scheduling time the `PATH` directories of `graphify`, `bun`, `qmd` and `node`, so the tick finds them, and runs from its own directory: qmd walks up from the working directory for a project-local `.qmd/index.yml`, and the tick sets none. Scheduling refuses when `graphify` is not an absolute executable on `PATH`.
 - **Registration.** The task `HIMMEL-PostMergeRefresh` and the flows `post-merge-graph` (and `post-merge-keyword` in `both`) are registered with `cadence_seconds` 604800 and `stall_deadline_seconds` 3600. A stall deadline an operator already set on a flow is kept.
@@ -306,8 +315,10 @@ this, because it started as the old one; the next update takes the packed graph.
 after `sync_graphify`, and its status table shows a `graph` row. It fetches
 `graph-data` and installs the graph only when all of these hold:
 
-- the graph's build commit is in this checkout's history;
-- the build commit is at most 150 commits behind `HEAD`
+- the graph's build commit is in this checkout's history, or it is a newer
+  commit of the remote's `main` that the checkout has not pulled yet (the fetch
+  then also fetches `main`, without moving the checkout);
+- the build commit is at most 150 commits behind, or ahead of, `HEAD`
   (`HIMMEL_UPDATE_GRAPH_MAX_BEHIND` changes the limit);
 - the fetched bytes contain no host path;
 - the `built_at_commit` file matches the commit inside `graph.json`.

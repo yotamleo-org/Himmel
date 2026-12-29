@@ -28,6 +28,9 @@ fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/himmel-update-check.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+# shellcheck source=lib/testlib-npm-view-stub.sh
+. "$(cd "$(dirname "$0")" && pwd)/lib/testlib-npm-view-stub.sh"
+npm_view_stub "$TMP/npm-view" || exit 1
 
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
@@ -39,6 +42,7 @@ export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
 export CLAUDE_BIN="$TMP/not-installed"
+export CODEX_BIN="$TMP/not-installed"
 mkdir -p "$HOME/.claude"
 
 # shellcheck source=lib/himmel-update-fixtures.sh
@@ -152,6 +156,7 @@ out=$(HIMMEL_MARKETPLACE_JSON="$PFIX/marketplace.json" \
       HIMMEL_INSTALLED_PLUGINS_JSON="$PFIX/installed-all.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || true
 assert_contains "all-installed: clean message" "all 3 @himmel plugins installed" "$out"
+assert_contains "all-installed: says versions were not compared" "Versions not compared here" "$out"
 
 echo "Test 5: rewire_statusline → migrates only existing himmel statusLine wiring"
 REAL_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
@@ -364,6 +369,40 @@ if jq -e 'has("description")' "$CACHE_C/hooks.json" >/dev/null 2>&1; then
 else
     assert_fail "update_codex check: MUTATED cache in read-only mode"
 fi
+
+echo "Test 6b: update_codex apply waits while a Codex session works, or when that cannot be told"
+
+CW="$TMP/codex-wait"
+mkdir -p "$CW/root/scripts/codex" "$CW/root/scripts/t3" "$CW/t3/userdata"
+printf '#!/usr/bin/env bash\necho ran >> %q\n' "$CW/installer.log" > "$CW/root/scripts/codex/install-himmel-codex.sh"
+printf '%s\n' '{"providerInstances":{"claudeAgent_one":{"driver":"claudeAgent"},"mine":{"driver":"codex"}}}' > "$CW/t3/userdata/settings.json"
+
+codex_wait_case() {
+    local name="$1" answer="$2" answer_rc="$3" want="$4" text="$5" got="runs" out rc=0
+    rm -f "$CW/installer.log"
+    printf '#!/usr/bin/env bash\necho %q\nexit %s\n' "$answer" "$answer_rc" > "$CW/root/scripts/t3/thread-list.sh"
+    out=$(
+        set -euo pipefail
+        # shellcheck disable=SC1090
+        HIMMEL_UPDATE_LIB=1 . "$SCRIPT"
+        ROOT="$CW/root"
+        CODEX_BIN="$CODEX_STUB" CODEX_HOME="$CODEX_HOME_C" T3CODE_HOME="$CW/t3" update_codex apply 2>&1
+    ) || rc=$?
+    [ -f "$CW/installer.log" ] || got="waits"
+    assert_eq "$name: rc 0" "0" "$rc"
+    assert_eq "$name: the installer" "$want" "$got"
+    [ -z "$text" ] || assert_contains "$name: says why" "$text" "$out"
+}
+
+codex_wait_case "no working session" '{"working":0,"unnamed":0,"instances":{}}' 0 runs "outside T3 is not seen"
+codex_wait_case "a working Claude session" '{"working":1,"unnamed":0,"instances":{"claudeAgent_one":1}}' 0 runs ""
+codex_wait_case "a working built-in Codex session" '{"working":1,"unnamed":0,"instances":{"codex":1}}' 0 waits "a session works: codex"
+codex_wait_case "a working Codex session by another name" '{"working":1,"unnamed":0,"instances":{"mine":1}}' 0 waits "a session works: mine"
+codex_wait_case "a working session of an unknown profile" '{"working":1,"unnamed":0,"instances":{"gone":1}}' 0 waits "a session works: gone"
+codex_wait_case "a working session with no profile" '{"working":1,"unnamed":1,"instances":{}}' 0 waits "names no profile"
+codex_wait_case "an answer that cannot be read" 'no database' 4 waits "cannot be told"
+codex_wait_case "an answer that is not the census" 'nonsense' 0 waits "cannot be told"
+codex_wait_case "a working session nobody can name" '{"working":1,"unnamed":0,"instances":{}}' 0 waits "cannot be told"
 
 echo "Test 7: dirty tree — .env HIMMEL_UPDATE_AUTOSTASH=1 flips refuse → autostash"
 make_repo_behind 1
@@ -1172,32 +1211,65 @@ rm -f "$TMP/qmd-argvlog"
 qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
 assert_contains "33j: control: an ordinary loopback URL is passed unchanged" "http://127.0.0.1:8181/mcp" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
 
-echo "Test 34: update_antigravity_backstop check/apply and skip-when-absent"
+echo "Test 34: update_antigravity_backstop vanilla default, opt-in check/apply, skip-when-absent"
 AGY_HOME="$TMP/agy-home"
 AGY_T3="$TMP/agy-t3"
-mkdir -p "$AGY_HOME" "$AGY_T3/userdata/providers/antigravity/h1/config"
-agy_chk="$(HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop check' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
-assert_contains "34a: check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"
-if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ]; then
-    assert_pass "34b: check mode does not mutate T3 hooks.json"
+AGY_CONF="$TMP/agy-conf"
+mkdir -p "$AGY_HOME" "$AGY_CONF" "$AGY_T3/userdata/providers/antigravity/h1/config"
+agy_run() { HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_CONFIG_DIR="$AGY_CONF" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop "$3"' _ "$SCRIPT" "$REAL_ROOT" "$1" 2>&1; }
+agy_def="$(agy_run apply)"
+assert_contains "34a: with no opt-in marker apply is SKIPPED" "SKIPPED" "$agy_def"
+if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ ! -e "$AGY_HOME/.gemini/config/hooks.json" ]; then
+    assert_pass "34b: with no opt-in marker nothing is written"
 else
-    assert_fail "34b: check mode unexpectedly wrote T3 hooks.json"
+    assert_fail "34b: vanilla default wrote a hooks.json"
 fi
-agy_app="$(HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop apply' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
-assert_contains "34c: apply mode installs backstop hooks.json" "CHANGED" "$agy_app"
-if [ -f "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ -f "$AGY_HOME/.gemini/config/hooks.json" ]; then
-    assert_pass "34d: apply mode wrote both T3 and ~/.gemini hooks.json"
+# shellcheck source=scripts/lib/sha256-bin.sh
+# shellcheck disable=SC1091
+AGY_PROF="$AGY_T3/userdata/providers/antigravity/$(. "$REAL_ROOT/scripts/lib/sha256-bin.sh"; printf %s antigravity_worker | sha256_hex -)/config"
+mkdir -p "$AGY_PROF"
+printf '{"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command"}]}}\n' > "$AGY_PROF/hooks.json"
+agy_run apply >/dev/null
+if grep -q 'antigravity-hook-adapter' "$AGY_PROF/hooks.json" && [ ! -e "$AGY_HOME/.gemini" ]; then
+    assert_pass "34b2: with no opt-in marker apply refreshes a Himmel profile home and leaves ~/.gemini alone"
 else
-    assert_fail "34d: apply mode missing expected hooks.json files"
+    assert_fail "34b2: a stale Himmel profile home was not refreshed, or ~/.gemini was written"
+fi
+AGY_H1="$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json"
+printf '{"my-own-hook":{},"himmel-antigravity-backstop":{"PreToolUse":[{"matcher":"run_command"}]}}\n' > "$AGY_H1"
+agy_run apply >/dev/null
+agy_first="$(cat "$AGY_H1")"
+agy_run apply >/dev/null
+if grep -q 'antigravity-hook-adapter' "$AGY_H1" && grep -q 'my-own-hook' "$AGY_H1" \
+    && [ "$(cat "$AGY_H1")" = "$agy_first" ] && [ ! -e "$AGY_HOME/.gemini" ]; then
+    assert_pass "34b3: two updates refresh a hook that is only in an account folder, and leave ~/.gemini alone"
+else
+    assert_fail "34b3: a hook only in an account folder was left stale, or more was written"
+fi
+rm -f "$AGY_H1"
+: > "$AGY_CONF/agy-global-backstop"
+agy_chk="$(agy_run check)"
+assert_contains "34c: opted in, check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"
+if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ]; then
+    assert_pass "34d: check mode does not mutate T3 hooks.json"
+else
+    assert_fail "34d: check mode unexpectedly wrote T3 hooks.json"
+fi
+agy_app="$(agy_run apply)"
+assert_contains "34e: opted in, apply mode installs backstop hooks.json" "CHANGED" "$agy_app"
+if [ -f "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ -f "$AGY_HOME/.gemini/config/hooks.json" ]; then
+    assert_pass "34f: apply mode wrote both T3 and ~/.gemini hooks.json"
+else
+    assert_fail "34f: apply mode missing expected hooks.json files"
 fi
 AGY_EMPTY_HOME="$TMP/agy-empty-home"
 AGY_EMPTY_T3="$TMP/agy-empty-t3"
 mkdir -p "$AGY_EMPTY_HOME" "$AGY_EMPTY_T3"
 agy_skip="$(HOME="$AGY_EMPTY_HOME" T3CODE_HOME="$AGY_EMPTY_T3" PATH="/usr/bin:/bin" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop apply' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
 if [ -z "$agy_skip" ] && [ ! -e "$AGY_EMPTY_HOME/.gemini/config/hooks.json" ]; then
-    assert_pass "34e: skips cleanly when no T3 antigravity dir, ~/.gemini, or agy is present"
+    assert_pass "34g: skips cleanly when no T3 antigravity dir, ~/.gemini, or agy is present"
 else
-    assert_fail "34e: expected clean skip when antigravity is absent (out=$agy_skip)"
+    assert_fail "34g: expected clean skip when antigravity is absent (out=$agy_skip)"
 fi
 
 help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?

@@ -11,12 +11,41 @@
 // any clip: a clip that cuts a token in half leaves a fragment no pattern matches.
 // The key pattern runs first: a dashed key body can contain a nonce-shaped run, and
 // cutting it there would leave the rest of the key behind.
+const MORE = '\uFDD0';
+const MARK = '\\[(?:key|nonce|lock|pid|redacted)\\]';
+const PART = `(?:[A-Za-z0-9._~+/=-]|${MARK})`;
+const SETTING = '(?:--[a-z]|[a-z]+://|(?:[A-Z][A-Z0-9]*|[a-z]{1,11})=[\\w\\[$/.]|(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[a-z]+(?:_[a-z]+)+)\\s*[:=])';
+const SECRET_VALUE = /\b[A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL)[A-Za-z0-9_]*\s*[=:]\s*["']?[^\s"',;)]*/gi;
+const NAMED_VALUE = /\b(?=[A-Za-z0-9_]*?(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|COOKIE|CREDENTIAL))[A-Za-z0-9_]+\\*["']?\s*[=:]\s*\\*["']?[^\s"',;)]*/gi;
+const marked = (m) => (/(?:Bearer|Basic)$/i.test(m) ? m + MORE : m);
+const shorten = (_m, gap) => (gap ? `${gap}[key]` : '');
+const REST = new RegExp(`${MORE}(\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*${MARK}|(?=${PART}{4})${PART}*(?:[0-9+/~]|[a-z][A-Z]))${PART}+`, 'g');
+const REST_LATE = new RegExp(`(?<![A-Za-z])((?:[Bb]earer|BEARER|[Bb]asic|BASIC)\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*${MARK}${PART})(?=${PART}*(?:[0-9+]|[a-z][A-Z]|${MARK})|[A-Za-z]{16})${PART}+`, 'g');
+const NAME = `${SETTING}|[A-Za-z][\\w.-]*(?:\\s*:\\s|\\s+=\\s|=[\\w\\[$/])`;
+const PROSE = `(?:(?:tokens?|auth|header|scheme)|(?<=[\\r\\n]\\s*)[A-Za-z][a-z]+|[A-Za-z][a-z]+(?=[.,:!?]?[^\\S\\r\\n]+[a-z]+(?:[\\s.,:;!?]|$)))[.,:;!?]?(?!${PART})`;
+const KEPT = new RegExp(`${MORE}([^\\S\\r\\n]+(?![A-Z][A-Z0-9_]*=)[A-Za-z][\\w.-]*=)(?=\\w)${PART}{4,}`, 'g');
+const REST_SHORT = new RegExp(`${MORE}(?:(\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+)?`, 'g');
+const WORDY = '[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|tures?|[ae]nces?|ical|ships?|graphy|ated|ized)(?![A-Za-z])';
+const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*${MARK}${PART})(?=${PART}*(?:[0-9+]|[a-z][A-Z]|${MARK})|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, 'g');
+const DASHED_SCHEME = new RegExp(`(\\b[A-Za-z0-9_]*[Aa][Pp][Ii]-[Kk][Ee][Yy][A-Za-z0-9_]*\\\\*["']?\\s*[=:]\\s*\\\\*["']?[\\w-]{0,64}(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?=${PART}{4})(?!${NAME}|${PROSE})${PART}+`, 'g');
+const QUOTED_NEXT = new RegExp(`(${MORE}\\s+\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, 'g');
+
 export const redact = (s) => s
     .replace(/(?:(?<![A-Z])AKIA|(?<![A-Za-z])sk-|\bgh[po]_|gh[po]_(?=[A-Za-z0-9]{36}|(?=[A-Za-z]{0,19}[0-9])[A-Za-z0-9]{20})|\bgithub_pat_|github_pat_(?=[A-Za-z0-9]{20})|xox[a-z]-)[A-Za-z0-9_-]{16,}/g, '[key]')
     .replace(/\b[A-Z]{1,2}-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]{6,}\b/g, '[nonce]')
     .replace(/\bR-[0-9a-f]{16,}/g, '[nonce]')
     .replace(/\b[A-Za-z0-9_]+-[A-Za-z0-9_]+-pid\d+\b/g, '[lock]')
     .replace(/\bpid\d{4,}\b/g, '[pid]')
-    .replace(/\b(tokens?|nonces?)(\s*[:=]?\s*)`[^`]*`/gi, '$1$2[redacted]');
+    .replace(/\b(tokens?|nonces?)(\s*[:=]?\s*)`[^`]*`/gi, '$1$2[redacted]')
+    .replace(SECRET_VALUE, marked)
+    .replace(REST, '$1[key]')
+    .replace(REST_LATE, '$1[key]')
+    .replace(QUOTED_NEXT, '$1[key]')
+    .replace(REST_SHORT, shorten)
+    .replace(REST_WIDE, '$1[key]')
+    .replace(NAMED_VALUE, marked)
+    .replace(KEPT, '$1[key]')
+    .replace(REST_SHORT, shorten)
+    .replace(DASHED_SCHEME, '$1[key]');
 
 export const goalOf = (title) => redact(String(title || '').replace(/^[a-z]+(?:\([^)]*\))?!?:\s*/i, '').replace(/\[[A-Z][A-Z0-9]*-\d+\]\s*/g, ''));

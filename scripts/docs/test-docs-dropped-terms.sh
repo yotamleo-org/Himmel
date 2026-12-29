@@ -35,7 +35,7 @@ docs/handover/afk-mode.md	written-deliverable padding (Opus 5 pads documents by 
 docs/handover/afk-mode.md	notification** (observed on Opus 4.8, community-measured, @PawelHuryn).
 docs/handover/afk-mode.md	header contract before invoking it. A wrong repo slug, an MSYS-mangled
 docs/handover/afk-mode.md	- **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
-docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-4 To Do rows in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
+docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-5 To Do items in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
@@ -44,6 +44,8 @@ docs/operator-conventions.md	  prompting guide flags that Fable 5.1 can write de
 docs/operator-conventions.md	qmd bun-install Windows hotfix (already a structural fix in
 docs/why-himmel.md	  run, with each change attesting the platform it was tested on. Windows is
 docs/internals/claude-md-detail.md	OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
+docs/internals/claude-md-detail.md	`antigravity-gemini` ("Gemini Models") and Claude Opus and Sonnet 5.5 draw bank
+docs/internals/claude-md-detail.md	Claude Opus and Sonnet 5.5 (Opus ranked on `impl`, `think` and `helper`, Sonnet on `impl` and `helper`, never as a judge,
 docs/internals/egress-matrix.md	ad-hoc egress decisions (ollama-only → DeepSeek override → GLM-Clippings
 docs/internals/egress-matrix.md	`~/.config/claude-glm/{phi-roots,egress-denylist}` list files
 docs/internals/egress-matrix.md	(`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
@@ -228,8 +230,6 @@ docs/tool-adoption/lane-adoption-playbook.md	*config/code knob* the measurement 
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** `glm-5.2[1m]` measured **~205s / 23KB** response on a real
 docs/tool-adoption/lane-adoption-playbook.md	GLM (`CHANGELOG.md`: "raise CRITIC_TIMEOUT_SECS default 150
 docs/tool-adoption/lane-adoption-playbook.md	real and grounded (`scripts/cr/critic-panel.sh`), but the GLM
-docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** without an explicit window, Claude Code assumes its ~200k
-docs/tool-adoption/lane-adoption-playbook.md	`CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` for the `[1m]` GLM variant fixed it.
 docs/tool-adoption/lane-adoption-playbook.md	  Codex (GPT-5.5)"* — and the installer's own profile description literally
 docs/tool-adoption/lane-adoption-playbook.md	  reads *"himmel's main-tier orchestrator (Codex/GPT-5.5)"*
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** a frontier lane dispatched under `himmel-agent.SOUL.md`
@@ -244,8 +244,6 @@ docs/tool-adoption/lane-adoption-playbook.md	`zai-glm` × `extraction` was `allo
 docs/tool-adoption/lane-adoption-playbook.md	the `why` field, and `handover-state` × `zai-glm` × `inference` was
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** `lanes.json`'s `$readiness-note` records the live operator
 docs/tool-adoption/lane-adoption-playbook.md	needed. The GLM onboarding (the GLM lane was later removed) is the worked
-docs/tool-adoption/lane-adoption-playbook.md	  from its own env knob. The removed GLM lane
-docs/tool-adoption/lane-adoption-playbook.md	  (`glm-5.2[1m]` + 1000000, or `glm-5.2` + 200000).
 docs/tool-adoption/lane-adoption-playbook.md	ruling (2026-08-07): **glm gated at 10 consecutive passes** (the lane has since been removed; down since the
 docs/tooling-catalog.md	leftover of the dropped Windows support and is never read. A cadence copied between stations leaves a dormant,
 docs/tooling-catalog.md	dropped Windows support, never fires on Linux or macOS) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
@@ -276,7 +274,6 @@ docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 10,963 | 2,763 | 6,405 | 1,56
 docs/evals/review-panel.md	`codex:gpt-6.1-sol`). A slug with no responding model on record stays bare
 docs/evals/review-panel.md	gpt-6.1-sol also *misses* more, is not visible here at all; it is what the
 docs/handover/afk-mode.md	harness. The Fable 5.1 version was declined because it lacked that line (see
-docs/handover/chief-sections/dispatching-workers.md	- On the native lane, a standard-context launch of a model in the Sonnet 5.0
 docs/hermes-runbook.md	| **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
 docs/hermes-runbook.md	  main-tier orchestrator (Codex / gpt-6.1-sol): a generalist that does real
 docs/hermes-runbook.md	  only** (Codex / gpt-6.1-sol) with **no free fallback** (`fallback_providers: []`).
@@ -325,13 +322,13 @@ docs/evals/review-panel.md	| `claude-opus-5-5` | 17 | 7 | 4 | 0 | 13 | 0 | 100.0
 docs/handover/afk-mode.md	[Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
 docs/handover/running-a-chief.md	at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
 docs/internals/enforcement.md	default (Opus 5.5 high measured ~2.7x cheaper per verdict, $8.23 vs $21.94,
+docs/internals/enforcement.md	| `antigravity-third-party` | `Claude and GPT models` | `claude-opus-5-5`, `claude-sonnet-5-5` |
 docs/internals/environment-gotchas.md	read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
 docs/internals/lane-calibration.md	($8 / $40, Google Cloud only for now). Opus 5.5 stays selectable on Antigravity, which serves only that Opus today,
 docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.6 rate for
 docs/internals/lane-calibration.md	and at writing copy, and slightly worse to talk to than Opus 5.5: read tone-sensitive output before it ships.
 docs/internals/lane-calibration.md	and test several levels, `low` included, because a level does not think as much as it does on Opus 5.5.
 docs/internals/lane-calibration.md	Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
-docs/internals/lane-calibration.md	| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
 docs/internals/lane-calibration.md	| Benchmark | Carbon / Opus 5.5 | Neon / Opus 5.5 | Hydrogen / Sonnet 5.5 | Argon / Sonnet 5.5 / Opus 5.5 |
 docs/internals/lane-calibration.md	`claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
 docs/internals/lane-calibration.md	cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
@@ -359,11 +356,14 @@ docs/internals/lane-calibration.md	volume classification/extraction/routing is H
 docs/internals/lane-calibration.md	| Sonnet 5.5 medium | 4/4 | $0.955 | 241 | 4.25 / 5.00 / 4.25 / 4.75 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | 14/14 | $2.98 | 7.2 | 49 | 9 | 4.43 / 4.86 / 3.86 / 4.29 |
 docs/internals/lane-calibration.md	| Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
-docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh); tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; Claude models unranked on this lane; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
-docs/internals/lane-calibration.md	| antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	| standard | google-antigravity | antigravity-t3 | claude-sonnet-5-5 (scoped) | impl, helper | medium, high | decision 2123 |
+docs/internals/lane-calibration.md	| deep | google-antigravity | antigravity-t3 | claude-opus-5-5 (scoped) | impl, think, helper | medium, high | decision 2123 |
+docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh), `claude-opus-5-5` (`deep` medium/high) and `claude-sonnet-5-5` (`standard` medium/high), both never as a judge, per Decision 2123; Gemini tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+docs/internals/lane-calibration.md	`--exclude-family` excludes by the model's vendor family, so `claude-opus-5-5` on this
+docs/internals/lane-calibration.md	`antigravity-t3` with `claude-opus-5-5`, and work for Sonnet at the same efforts with
+docs/internals/lane-calibration.md	`claude-sonnet-5-5`. Work that needs `xhigh` or `max` effort, a tool that only Claude
 docs/internals/token-economy-bench.md	`BENCH_MODEL=claude-sonnet-5-5`, N = 3 (not 5, to keep the draw small), arms are
-docs/internals/worker-context-guard.md	337180, 346893, 343339; none compacted). The earliest auto compaction seen in a Sonnet 5.5
 EOF
 ALLOW="${ALLOW%$'\n'}"
 
@@ -517,6 +517,13 @@ if [ -n "$kept_missing" ]; then bad "the kept-names table names commands or skil
 else ok "every command and skill the kept-names table names exists"; fi
 if grep -q 'check-old-terms' "$RENAMED"; then bad "renamed-identifiers.md names the deleted check-old-terms lint"
 else ok "renamed-identifiers.md names no deleted lint"; fi
+if [ ! -r "$ROOT/docs/internals/rename-procedure.md" ]; then bad "rename-procedure.md is missing or unreadable"
+elif grep -qE 'check-old-terms|old-terms-baseline' "$ROOT/docs/internals/rename-procedure.md"; then bad "rename-procedure.md still names the deleted check-old-terms lint or baseline"
+else ok "rename-procedure.md names no deleted check-old-terms lint or baseline"; fi
+for gone_old_terms in scripts/docs/check-old-terms.sh scripts/docs/test-check-old-terms.sh scripts/docs/old-terms-baseline.tsv; do
+  if [ -e "$ROOT/$gone_old_terms" ]; then bad "deleted check-old-terms artifact still exists: $gone_old_terms"
+  else ok "deleted check-old-terms artifact absent: $gone_old_terms"; fi
+done
 if grep -q 'PARKED-BANK' "$ROOT/docs/handover/worker-preface.md"; then bad "the worker preface teaches the old PARKED-BANK marker"
 else ok "the worker preface teaches PARKED-USAGE"; fi
 if grep '^| \*\*Status marker\*\*' "$ROOT/docs/glossary.md" | grep -q 'PARKED-BANK'; then bad "the glossary Status marker row lists PARKED-BANK"

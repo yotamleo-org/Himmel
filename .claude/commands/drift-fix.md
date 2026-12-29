@@ -68,6 +68,10 @@ non-zero rc.** A failed luna-template upgrade must not stop a graphify pin bump,
 and a `skipped` item is not a failure at all. It produces no repo diff and
 therefore never opens a PR.
 
+A last line `==> attention: himmel update is NOT complete — skipped: …` means
+this machine is not caught up: copy it into the run's report as it stands. It is
+not a reason to abort.
+
 The one failure that would matter is chain item 1, the `git pull` itself — every
 argument for running this first assumes the machine actually caught up. So after
 it finishes, make the confirmation step 1 deferred:
@@ -227,7 +231,7 @@ chore(HIMMEL-<N>): bump <name> pin <old> -> <new> (fork-drift #<issue>)
 <one paragraph: which upstream release, what the guard said, that
 apply-drift-bump.sh applied both halves mechanically>
 
-Platforms tested: linux
+Platforms tested: <linux or macos, where the suites below ran>
 Security reviewed: <token>
 ```
 
@@ -247,6 +251,9 @@ CR-marker hook HARD-blocks `gh pr create` until it is. Then open the PR
 referencing the ticket.
 
 ## 9. Land on main
+
+A run whose prompt says to stop at the open PR (the nightly cadence) does not
+merge: report `landed: <PR url> awaiting merge` and stop.
 
 **The repo rule is ≥1 approval before merge, and this cadence does not get an
 exemption for being automated.** An unattended runbook that says "watch CI, then

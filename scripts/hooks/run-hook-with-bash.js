@@ -553,6 +553,39 @@ function chainOrigin() {
   return process.env.RUN_HOOK_CHAIN_SKIP_LOG || process.env.RUN_HOOK_CHAIN_RUN_LOG ? 'test' : 'production';
 }
 
+function bashParseFailure(script, stderr) {
+  if (typeof stderr !== 'string') return false;
+  for (const [, file] of stderr.matchAll(/^(.+): line [0-9]+: (?:syntax error|unexpected EOF)\b/gm)) {
+    if (file === script) return true;
+  }
+  return false;
+}
+
+function recordHookFault(input, script, result) {
+  const timedOut = result.error && result.error.code === 'ETIMEDOUT';
+  if (!timedOut && result.status === 0) return;
+  if (!timedOut && result.status === 2 && !bashParseFailure(script, result.stderr)) return;
+  if (!timedOut && result.error && !isRecoverableEpipe(result)) return;
+  const { event, callId } = callIdentity(input);
+  if (event !== 'PreToolUse' || !callId || chainOrigin() !== 'production') return;
+  try {
+    const file = process.env.HIMMEL_AGENT_FAULTS_FILE || path.join(os.homedir(), '.himmel', 'state', 'agent-faults.jsonl');
+    const name = path.basename(script);
+    const row = {
+      ts: Math.floor(Date.now() / 1000), v: 1, host: os.hostname(), source: 'run-hook-with-bash',
+      kind: timedOut ? 'hook-timeout' : 'hook-crash',
+      surface: /^[a-zA-Z0-9._-]{1,120}\.sh$/.test(name) ? name : 'hook',
+    };
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const { O_APPEND, O_CREAT, O_WRONLY, O_NONBLOCK, O_NOFOLLOW } = fs.constants;
+    fs.appendFileSync(file, `${JSON.stringify(row)}\n`, {
+      mode: 0o600, flag: O_APPEND | O_CREAT | O_WRONLY | O_NONBLOCK | O_NOFOLLOW,
+    });
+  } catch (_e) {
+    return;
+  }
+}
+
 function rowIdentity(hookInput, invocation, occurrence) {
   const { callId, tool, event } = callIdentity(hookInput);
   return { callId, tool, event, invocation, occurrence, origin: chainOrigin() };
@@ -738,7 +771,7 @@ function chainRefusal(members) {
 
 function hookChildEnv() {
   const env = { ...process.env, LC_COLLATE: 'C' };
-  if (Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
+  if (process.platform === 'darwin' || Object.prototype.hasOwnProperty.call(env, 'LC_ALL')) env.LC_ALL = 'C';
   return env;
 }
 
@@ -1098,6 +1131,7 @@ function runChainMember(member, ctx, st) {
   const memberStart = Date.now();
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
+  recordHookFault(ctx.hookInput, member, result);
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
@@ -1646,7 +1680,9 @@ async function runEachMember(spec, ctx, st) {
   const bound = spec.windowMs;
   const left = Math.max(0, Math.floor(ctx.entryDeadline - performance.now()));
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
-  return judgeEach(await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv), script, { mustRun, bound, bash: ctx.bash }, st);
+  const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
+  recordHookFault(ctx.hookInput, script, result);
+  return judgeEach(result, script, { mustRun, bound, bash: ctx.bash }, st);
 }
 
 async function readCall() {
@@ -1958,8 +1994,10 @@ function main() {
     ...(capture ? { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 } : {}),
     ...(readinessGuard ? { timeout: loneDeadlineMs, killSignal: 'SIGKILL', detached: true } : {}),
   });
-  if (readinessGuard && result.error && result.error.code === 'ETIMEDOUT') {
-    killProcessGroup(result.pid);
+  const readinessTimeout = readinessGuard && result.error && result.error.code === 'ETIMEDOUT';
+  if (readinessTimeout) killProcessGroup(result.pid);
+  recordHookFault(hookInput, hookScript, result);
+  if (readinessTimeout) {
     process.exit(denyReadinessProtocolFault(path.basename(hookScript), `deadline ${loneDeadlineMs}ms`));
   }
   if (result.error && !isRecoverableEpipe(result)) {

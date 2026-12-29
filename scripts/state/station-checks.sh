@@ -13,7 +13,8 @@ GH="${STATION_CHECK_GH:-$ROOT/scripts/lib/gh-read.sh}"
 POSTMORTEM="${STATION_CHECK_POSTMORTEM:-$ROOT/scripts/handover/chief-kit/red-main-postmortem.sh}"
 STALL="${STATION_CHECK_STALL:-$ROOT/scripts/handover/chief-kit/pr-stall.sh}"
 VMLEASE="${STATION_CHECK_VMLEASE:-$ROOT/scripts/vm/vm-lease.sh}"
-ALERT_LIB="${STATION_CHECK_ALERT_LIB:-$ROOT/scripts/lib/merge-block-alert.sh}"
+SEND="${STATION_CHECK_SEND:-$ROOT/scripts/t3/t3-send.sh}"
+CHIEFS="${STATION_CHECK_CHIEFS:-${HOME:?}/.himmel/state/cp/chief-target.json}"
 UNREADABLE_AFTER=3
 MAX_SENDS=5
 GCP_MIN=45
@@ -31,8 +32,13 @@ finding() {
     local id sig count=0 sent=0 first sticky="${5:-0}" row
     id="$(key_part "$1")"; sig="$(key_part "$2")"; first="$(date +%s)"
     row="$(awk -F'\t' -v id="$id" -v sig="$sig" '$1 == id && $2 == sig' "$OLD")" || { BAD=1; return 1; }
-    [ -z "$row" ] || IFS="$TAB" read -r _ _ count sent first _ _ _ <<<"$row" || { BAD=1; return 1; }
+    if [ -n "$row" ]; then
+        IFS="$TAB" read -r _ _ count sent first _ _ _ <<<"$row" || { BAD=1; return 1; }
+    elif [ -n "$(awk -F'\t' -v id="$id" '$1 == id && $4 > 0' "$OLD")" ]; then
+        sent=3
+    fi
     count=$((count + 1))
+    [ "$sent" != 2 ] || sent=1
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$3" "$(clean "$4")" >>"$NEW" || { BAD=1; return 1; }
 }
 
@@ -42,19 +48,39 @@ unsaved() {
     RC=1
 }
 
-deliver() {
-    local text="$1" key="$2" out
-    out="$(timeout -k 5 "$(limit 30)" bash -c '. "$1" >/dev/null 2>&1; declare -F chief_first_alert >/dev/null || exit 127; chief_first_alert "$2" station-check "$3"' _ "$ALERT_LIB" "$key" "$text" </dev/null 9>&-)"
-    case "$?:$out" in
-        0:chief | 0:operator | 0:repeat) return 0 ;;
-        127:*) echo "station-checks: chief_first_alert is not available; kept for the next run: $text" ;;
-        *) echo "station-checks: not delivered (${out:-no answer}); kept for the next run: $text" ;;
-    esac
+origin_slug() {
+    local url slug
+    url="$(git -C "$REPO" remote get-url origin 2>/dev/null)" || url=""
+    url="${url%/}"
+    slug="$(printf '%s' "$url" | sed -nE 's#^(https://([^@/]*@)?github\.com(:[0-9]+)?/|ssh://git@github\.com(:[0-9]+)?/|git@github\.com:)([^/]+/[^/]+)$#\5#p')"
+    printf '%s' "${slug%.git}"
+}
+
+chief_thread() {
+    local slug
+    slug="$(origin_slug)"
+    [ -n "$slug" ] || return 1
+    jq -re --arg n "$slug" '[.chiefs[] | select(.mode == "t3" and .state == "active" and .primary == true and (.nwo | ascii_downcase) == ($n | ascii_downcase)) | .threadId] | first // empty' "$CHIEFS" 2>/dev/null
+}
+
+not_delivered() {
+    printf '%s\n' "$1" >"$STATE_DIR/send.why"
+    echo "station-checks: not delivered ($1); kept for the next run: $2"
     return 1
 }
 
+deliver() {
+    local text="$1" key="$2" thread rc=0
+    if [ -z "${STATION_CHECK_SEND:-}" ] && ! bash "$ROOT/scripts/lib/test-run-guard" check --quiet --real station-checks-send >/dev/null 2>&1; then
+        not_delivered "the test guard refused a real send" "$text"; return
+    fi
+    thread="$(chief_thread)" || { not_delivered "no running chief is registered" "$text"; return; }
+    printf 'Station check: %s\n' "$text" | timeout -k 5 "$(limit 60)" bash "$SEND" --idempotency-key "$key" --refuse-settled "$thread" - >/dev/null 2>&1 9>&- || rc=$?
+    [ "$rc" = 0 ] || not_delivered "t3-send exit $rc" "$text"
+}
+
 run_check() {
-    local name="$1" what="$2" reader="$3" fails=0 sends=0 id sig count sent first sticky need text
+    local name="$1" what="$2" reader="$3" fails=0 sends=0 id sig count sent first sticky need text over
     OLD="$STATE_DIR/$name.tsv"; NEW="$STATE_DIR/$name.tsv.new"; WORK="$STATE_DIR/$name.out"
     BAD=0; TRIED=""
     if ! { [ -f "$OLD" ] || : >"$OLD"; } || ! : >"$NEW"; then unsaved "$what"; return 1; fi
@@ -64,7 +90,7 @@ run_check() {
         fails=0
         [ "$BAD" = 0 ] || { unsaved "$what"; return 1; }
         awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { have[$1] = 1; next } $4 == 0 && $3 >= $7 && $6 != 1 && !($1 in have) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD" || { unsaved "$what"; return 1; }
-        awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $6 == 1 && $4 == 0 && !($1 in seen)' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
+        awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $1 in seen { next } $6 == 1 && $4 == 0 { print; next } $6 != 1 && $4 > 0 { $4 = 2; print }' "$NEW" "$OLD" >"$WORK" || { unsaved "$what"; return 1; }
     else
         fails=$((fails + 1))
         TRIED=""
@@ -84,7 +110,11 @@ run_check() {
     fi
     : >"$WORK" || { unsaved "$what"; return 1; }
     while IFS="$TAB" read -r id sig count sent first sticky need text; do
-        if [ "$sent" = 0 ] && [ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
+        if [ "$sent" = 2 ] && [ "$sends" -lt "$MAX_SENDS" ]; then
+            sends=$((sends + 1))
+            over="${text%%. *}"
+            ! deliver "This is over, the check no longer finds it: ${over%.}." "station-check:$name:$id:$sig:$first:over" || continue
+        elif { [ "$sent" = 0 ] || [ "$sent" = 3 ]; } &&[ "$count" -ge "$need" ] && [ "$sends" -lt "$MAX_SENDS" ]; then
             sends=$((sends + 1))
             ! deliver "$text" "station-check:$name:$id:$sig:$first" || sent=1
         fi
@@ -98,7 +128,7 @@ read_red_main() {
     local out="$STATE_DIR/red.read" id sha conc text="" state="red"
     (cd "$REPO" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 5 "$(limit 60)" "$GH" run list --branch main --workflow ci.yml --status completed --limit 30 \
         --json databaseId,headSha,conclusion,event \
-        --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv') >"$out" </dev/null || return 1
+        --jq '.[] | select(.event != "pull_request") | [(.databaseId | select((. // "") != "") // "?"), (.headSha | select((. // "") != "") // "?"), (.conclusion | select((. // "") != "") // "?")] | @tsv') >"$out" </dev/null || return 1
     whole "$out" || return 1
     while IFS="$TAB" read -r id sha conc _; do
         case "$conc" in
@@ -111,7 +141,7 @@ read_red_main() {
                 text="CI run $id failed at commit ${sha:0:9}. Read it with gh run view $id, then have the breaking change fixed or reverted." ;;
         esac
     done <"$out" # read-sink-ok: the gh output this function wrote to a fixed name in its state directory
-    [ -z "$RED_RUN" ] || finding "run-$RED_RUN" red 1 "Main is $state: $text"
+    [ -z "$RED_RUN" ] || finding main red 1 "Main is $state: $text"
     return 0
 }
 
@@ -164,10 +194,8 @@ why_line() {
 }
 
 read_stall() {
-    local out="$STATE_DIR/stall.read" slug url tag num classes label detail head what
-    url="$(git -C "$REPO" remote get-url origin 2>/dev/null)" || url=""
-    slug="$(printf '%s' "$url" | sed -n 's#^.*github\.com[:/]\([^/]*/[^/]*\)$#\1#p')"
-    slug="${slug%.git}"
+    local out="$STATE_DIR/stall.read" slug tag num classes label detail head what
+    slug="$(origin_slug)"
     timeout -k 5 "$(limit 180)" bash "$STALL" ${slug:+--repo "$slug"} >"$out" </dev/null || return 1
     grep -q '^STALL-SUMMARY ' "$out" || return 1
     while read -r tag num classes label detail; do
@@ -246,7 +274,7 @@ read_machines() {
     shift
     [ -n "$gcloud" ] || gcloud="$(command -v gcloud)" || gcloud="$HOME/google-cloud-sdk/bin/gcloud"
     timeout -k 5 "$(limit 60)" "$gcloud" compute instances list --project="$project" --filter=status=RUNNING --format=json "$@" >"$out" </dev/null || return 1
-    jq -r '.[] | [.name, ((.zone // "?") | split("/") | last), (.lastStartTimestamp // .creationTimestamp // "?"), ((.labels // {}) | to_entries | map("\(.key)=\(.value)") | join(",") | if . == "" then "no labels" else . end)] | @tsv' "$out" >"$rows" || return 1
+    jq -r '.[] | [(.name | select((. // "") != "") // "?"), ((.zone // "") | split("/") | last | select((. // "") != "") // "?"), ([.lastStartTimestamp, .creationTimestamp] | map(select(type == "string" and length > 0)) | first // "?"), ((.labels // {}) | to_entries | map("\(.key)=\(.value)") | join(",") | select((. // "") != "") // "no labels")] | @tsv' "$out" >"$rows" || return 1
     whole "$rows" || return 1
     while IFS="$TAB" read -r name zone start labels; do
         [ -n "$name" ] || continue
@@ -288,10 +316,26 @@ flock -n -E 75 9 || {
 }
 RC=0
 RED_RUN=""
+rm -f "$STATE_DIR/send.why" || RC=1
+if [ -f "$STATE_DIR/red-main.tsv" ] && grep -q '^run-[0-9]' "$STATE_DIR/red-main.tsv"; then
+    { awk -F'\t' -v OFS='\t' '$1 ~ /^run-[0-9]+$/ && $2 == "red" { $1 = "main" } { print }' "$STATE_DIR/red-main.tsv" >"$STATE_DIR/red-main.tsv.id" &&
+        mv -f "$STATE_DIR/red-main.tsv.id" "$STATE_DIR/red-main.tsv"; } || { rm -f "$STATE_DIR/red-main.tsv.id"; RC=1; }
+fi
 run_check red-main "red main check" read_red_main
 run_check stalled-prs "stuck pull request check" read_stall
 run_check vbox "VirtualBox machine check" read_vbox
 run_check gcp "Google machine check" read_gcp
 run_check gcp-runners "Google CI runner check" read_gcp_runners
 run_check red-why "red main postmortem" read_red_why
+
+owed="$(awk -F'\t' '$4 == 2 || (($4 == 0 || $4 == 3) && $3 >= $7) { n++ } END { print n + 0 }' "$STATE_DIR"/*.tsv)" || { owed=unknown; RC=1; }
+why=""
+[ ! -s "$STATE_DIR/send.why" ] || why="$(cat "$STATE_DIR/send.why")"
+if [ "$owed" != 0 ]; then
+    [ -n "$why" ] || why="more than $MAX_SENDS from one check, the rest go on the next run"
+    [ "$owed" != unknown ] || why="a state list could not be read"
+    printf '%s station finding(s) not delivered to the chief (%s), seen %s\n' "$owed" "$why" "$(date '+%F %H:%M')" | atomic_write "$STATE_DIR/undelivered" || RC=1
+else
+    rm -f "$STATE_DIR/undelivered" "$STATE_DIR/send.why" || RC=1
+fi
 exit "$RC"

@@ -330,7 +330,7 @@ function pairState(rows, ctx, scopeLine, reg) {
     if (got[i].dispatch_sha256 !== want[i].dispatch_sha256) return bad("candidates-mismatch");
   }
   if (ctx.single_family_error) return bad("single-family-config-error");
-  if (ctx.single_family && !rows.some((o) => o && o.kind === "judge-go" && o.status === "ok" && typeof o.source === "string" && o.source !== "" && o.branch === ctx.branch && o.head === ctx.head)) {
+  if (ctx.single_family && !rows.some((o) => o && o.kind === "judge-go" && o.status === "ok" && typeof o.source === "string" && o.source !== "" && !o.source.includes("/delta-noop-") && o.branch === ctx.branch && o.head === ctx.head)) {
     return bad("single-family-degrade");
   }
   return done("degraded", row.first, null, reason);
@@ -506,9 +506,15 @@ function parseVerdicts(text, ids) {
 }
 
 function readJson(file) { return JSON.parse(fs.readFileSync(file, "utf8")); }
-function readLedger(file) {
+function readLedger(file, strict = false) {
   try {
-    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+    if (strict) {
+      const rows = lines.map(JSON.parse);
+      if (!rows.every(isObj)) throw new ConfigError("invalid ledger row");
+      return rows;
+    }
+    return lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch (e) {
     if (e.code === "ENOENT") return [];
     throw e;
@@ -567,11 +573,19 @@ function main(argv) {
       return 0;
     }
     case "state": {
-      const o = opts(rest, ["context", "scope"]);
+      const o = opts(rest, ["context", "scope", "carry", "carry-scope", "carry-judged"]);
       need(o, "context", "scope");
       const ctx = readJson(o.context);
       try { ctx.single_family = declaredSingleFamily(); } catch { ctx.single_family_error = true; }
-      print(pairState(readLedger(ledgerPath(ctx)), ctx, o.scope));
+      const rows = readLedger(ledgerPath(ctx), true);
+      const atTip = rows.filter((r) => String(r.head || "").length >= 7 && ctx.head.startsWith(r.head));
+      const carriedRow = (r) => r.kind === "avail" && /trivial-descendant of reviewed head [0-9a-f]{7,40}/.test(String(r.detail || ""));
+      const sinceCarry = atTip.slice(atTip.map(carriedRow).lastIndexOf(true) + 1);
+      const ownRound = sinceCarry.some((r) => r.kind === "finding" || (r.kind === "avail" && !carriedRow(r)));
+      const carry = o.carry && !atTip.some((r) => r.kind === "pair" && r.branch === ctx.branch) &&
+        (o["carry-judged"] === "1" || !ownRound);
+      if (carry) need(o, "carry-scope");
+      print(carry ? pairState(rows, { ...ctx, head: o.carry }, o["carry-scope"]) : pairState(rows, ctx, o.scope));
       return 0;
     }
     case "split": {

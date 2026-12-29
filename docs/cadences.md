@@ -57,14 +57,30 @@ session (0 tokens). `himmel-update` schedules it once (`arm --auto`) and never
 reschedules one you disarmed. `himmel-doctor` warns when the newest report is
 over 36 hours old.
 
+`history-archive` (`scripts/history/transcript-archive-cadence.sh`) is not in
+the registry either, so the install wizard does not offer it, and nothing
+schedules it for you. `arm --dest <folder> [--older-than <days>] [--time HH:MM]`
+installs a daily 03:30 local copy of old session transcripts (it only copies;
+no Claude session, no network). It also accepts `run`. `himmel-doctor` warns when
+the last successful copy is older than the retention minus the copy age. Setup and the arithmetic:
+[setup/session-history.md](setup/session-history.md).
+
 `state-feed` (`scripts/state/state-feed-cadence.sh`) is also not in the registry: it
 feeds the Linux station's state database. Every 5 minutes it reads the open pull
 requests into `observe.sh --ingest-now`, releases expired date holds
 (`hold-auto-release.sh`) and runs the Codex reset alert, with no Claude session
-and no chief tick. The same run copies the work lists into the database's rows, which
+and no chief tick. A failed pull request read is tried once more in the same run; the
+alert rings only after `STATE_FEED_ALARM_AFTER` runs in a row without an answer
+(default 3; `arm` carries the setting into the runner).
+The same run copies the work lists into the database's rows, which
 the Status page shows (`scripts/state/import-work.mjs`). It does so only where the
 handover bucket has `specs/status/work-import.json`, which names the files:
 `{"ledger": "ledger/ledger.jsonl", "needs": "yotam-todo.md", "order": "what-hurts-most.md"}`.
+An `audits` list adds the pieces of an audit, each a tab-separated file whose folder names the audit:
+`"audits": ["../audits/<audit folder>/all.tsv"]`. A later audit is one more entry. An optional `version` column assigns a piece without a ticket to a version.
+An audit taken out of that list, or a key taken out of an audit, closes its rows with a reason and they leave
+the page; the database keeps their history. While any named audit cannot be read, no row of an audit is closed.
+A file with no `audits` list closes none either, and the run fails while audit rows are open; `"audits": []` closes them all.
 Remove that file to stop the copying. A list that is missing or cannot be read keeps the
 rows it had and fails the run, so the alert names it. It passes no chief document unless you name one
 (`arm --doc <abs path>`), so a retired document is never fed as active. A second
@@ -74,9 +90,12 @@ entry runs hourly at :17 (`run-hourly`): it builds the PR list that
 minutes (`run-checks`, `scripts/state/station-checks.sh`): red main, stuck pull
 requests, VirtualBox machines with no owner and Google machines running 45
 minutes or more. It only reads, and it deletes, stops, merges and closes
-nothing. Each finding goes once to the live chief (`chief_first_alert`; until
-that function is in `scripts/lib/merge-block-alert.sh`, findings are logged and
-kept), again only when it changes or comes back. A check that cannot be read
+nothing. Each finding goes once to the running chief's T3 thread (the active
+primary T3 chief in `chief-target.sh`'s registry, sent with `t3-send.sh`), again
+only when it changes or comes back, and a second message says when it is over.
+What cannot be sent is kept, tried again, and shown by `himmel-doctor`;
+a finding that clears before it could be sent is only logged. A
+check that cannot be read
 three times in a row is a finding of its own. The Google check needs
 `GCP_WORKER_PROJECT` set in the shell that runs `arm`, and it cannot tell a
 machine in use from a forgotten one, so it names every long-running machine with
@@ -84,7 +103,8 @@ its age and labels. It also reads the CI runner project (`GCP_RUNNERS_PROJECT`,
 default `himmel-ci`, through `GCP_RUNNERS_SA`) as a check of its own. The
 red-main postmortem looks at no more than 3 commits of a red range.
 `arm` installs all three entries; a station armed before the
-third one needs `arm --force`.
+third one needs `arm --force`. A job whose crontab line is commented out is
+paused: `arm` leaves it alone and `status` says `paused`.
 It takes `run`, `run-hourly`, `run-checks`,
 `arm [--every-min 1-59] [--doc PATH] [--force] [--dry-run]`, `status` and
 `disarm`. It replaced the station's one-day `himmel-state-soak-8523` timer.
@@ -174,7 +194,7 @@ These have no wizard row; schedule them directly with the same three verbs.
 | `scripts/graphify/graph-choices-cadence.sh` | Daily fire of `graph-choices-pass.sh`, the graph pass over the repos and accounts you chose. Storing a choice spends nothing; this row is what fires the pass. `himmelctl install`'s graph question can schedule it for you | `arm [--time HH:MM] [--force] [--dry-run]` (default 04:40), `status`, `disarm`. One crontab entry tagged `HIMMEL-GraphChoices` |
 | `scripts/vm/vm-maintain-cadence.sh` | Weekly VM maintenance pass: keeps every test VM current, then the station. Linux only (VirtualBox and cron) | `arm [--day 0-6] [--time HH:MM] [--force] [--dry-run]` (default Sunday 03:30), `status`, `disarm`; `run [--vms a,b]` is one pass by hand. One crontab entry tagged `HIMMEL-VmMaintain` |
 | `scripts/handover/chief-kit/ci-cadence.sh` | Daily station run of `scripts/ci/ledger-drift.sh`, reporting a failure through `cadence-alert.sh`. Its other verbs (`last`, `field`, `review`, `cause`) are the chief tick's reads of the scheduled CI workflows | `arm [--time HH:MM] [--force] [--dry-run]` (default 09:20), `status`, `disarm`. One crontab entry tagged `HIMMEL-LedgerDrift`. Linux only |
-| `scripts/cleanup/reap-mcp-orphans.sh` | Finds MCP and LSP children (context7-mcp, graphify-mcp, tsserver and similar) whose ancestor chain holds no live owner and logs them to `~/.cache/himmel/reap-mcp-orphans.log`. Report-only by default; `--kill` makes it kill the orphans | Manual and report-only until the SessionEnd hook and the daily sweep are wired after a one-week soak (deferred slices of the orphan-reaper work). Run `bash scripts/cleanup/reap-mcp-orphans.sh` by hand; add `--kill` only after the soak |
+| `scripts/ci/daily-suites.sh` | Runs the slow suites of `scripts/ci/full-run-leaves-out.txt` on main, once a day, through the off-box runner you name. Keeps the last result per suite in `~/.himmel/state/daily-suites.tsv`, without any green from before a run that gave no result (unless the job's folders cannot be written; then the old lines stay and the failure is reported), and reports a red, a suite without a result and, six hours after the run time, a suite with no result since that time (one hour of slack for a clock change) through `cadence-alert.sh` | `arm --runner <path> --ticket <key> [--time HH:MM]` (default 02:40, the missed-day check six hours later), `disarm`; `run` and `check` are one pass by hand. Two crontab entries tagged `HIMMEL-DailySuites` and `HIMMEL-DailySuitesCheck`. Linux only |
 
 ## Choosing
 

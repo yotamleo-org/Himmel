@@ -43,6 +43,45 @@ tick_bound() {
 
 tick_detach() { ( nice -n 10 "$@" </dev/null >/dev/null 2>&1 & printf '%s\n' "$!" ); }
 
+tick_bg_run() {
+    local base="$1" out last rc=0 lost=""
+    shift
+    out="$(mktemp "$base.out.XXXXXX")" || out=""
+    "$@" >>"${out:-$base.log}" 2>&1 || rc=$?
+    if [ -z "$out" ]; then
+        last="no file of its own for the output, see the log"
+    else
+        last="$(tail -n 1 "$out" | tr -d '\000-\037' | cut -c1-200)"
+        if cat "$out" >>"$base.log"; then
+            rm -f "$out"
+        else
+            lost=1 last="log copy failed, output kept in $out"
+        fi
+    fi
+    [ "$rc" -ne 0 ] || [ -n "$lost" ] || return 0
+    printf '%s %s\n' "$rc" "$last" >"$base.failing.$$" && mv -f "$base.failing.$$" "$base.failed.$(date +%s.%N).$(printf %07d "$$")"
+}
+tick_bg_sh="$(declare -f tick_bg_run); tick_bg_run \"\$@\""
+tick_bg_warn() {
+    local f c line i shown=0 older=0
+    local -a recs=()
+    for f in "$2".failed.*; do [ ! -e "$f" ] || recs+=("$f"); done
+    for ((i = ${#recs[@]} - 1; i >= 0; i--)); do
+        f="${recs[i]}"
+        c="$2.claimed.$$.${f##*.failed.}"
+        mv "$f" "$c" 2>/dev/null || continue
+        if [ "$shown" -lt 3 ]; then
+            line="$(<"$c")"  # read-sink-ok: a record this tick just claimed in its own state folder
+            printf 'WARN %s failed: exit %s: %s (log: %s)\n' "$1" "${line%% *}" "${line#* }" "$2.log"
+            shown=$((shown + 1))
+        else
+            older=$((older + 1))
+        fi
+        if [ "$((shown + older))" -eq 1 ]; then mv -f "$c" "$2.reported"; else rm -f "$c"; fi
+    done
+    [ "$older" -eq 0 ] || printf 'WARN %s failed: %s older failures not shown (log: %s)\n' "$1" "$older" "$2.log"
+}
+
 tick_now_s() { printf -v tick_now '%(%s)T' -1 2>/dev/null || tick_now="$(date +%s)"; }  # swallow-ok: a shell without the builtin clock uses date
 
 tick_section_refresh() {
@@ -77,6 +116,15 @@ JQ_W='def W: .workers;'
 . "$HERE/../../lib/jira-project.sh"
 tick_mirror_default="$(jira_mirror_dir)"
 tick_project_key="$(jira_project_key)"
+
+tick_release_root() {
+    rm_root="${HIMMEL_RELEASE_STATE_DIR:-}"
+    if [ -z "$rm_root" ] && [ -n "$rm_anchor" ] && [ -n "${USER_SLUG:-}" ]; then
+        rm_repo="${rm_anchor%/.git}"
+        rm_handover="$(cd "$rm_repo" && handover_root 2>/dev/null)" || rm_handover=""  # swallow-ok: unreadable primary root leaves declaration discovery unavailable
+        [ -z "$rm_handover" ] || rm_root="$rm_handover/$USER_SLUG/${rm_repo##*/}/release"
+    fi
+}
 
 usage() {
     cat <<'USAGE'
@@ -202,7 +250,13 @@ rm-run <R>` (at most one per TICK_RMRUN_MIN_SECS, default 600, so an unchanged r
 A held lease reads as free only when the state says lease.owner_gone is true: the CLI proved the owner pid absent on this host (a
 hard-killed rm-run), the same proof rm-run's own reclaim uses; the tick judges no pid itself, and a pid that answers (a live owner, or
 a reused pid) keeps the lease held. Output goes to
-$TICK_STATE_DIR/tick-rm-run.log. Env seams: TICK_RMQ_PROBE, TICK_RMRUN_PROBE, TICK_RMRUN_LAUNCHER,
+$TICK_STATE_DIR/tick-rm-run.log, which fills when a run ends: until then the output is in a tick-rm-run.out.* file of the run's
+own, which stays there if the run is killed with its wrapper or the copy into the log fails. A run that exits non-zero, or whose
+copy fails, leaves its own tick-rm-run.failed.<epoch>.<pid> (exit
+code and last output line) beside it; the next tick without --emit-fp and without TICK_BOARD_RENDER=1 (the waiter and the board drop
+such lines) prints `WARN release rm-run failed: ...` for each of the newest 3, counts the older ones in one more line and
+puts all of them away as tick-rm-run.reported, which keeps one. A tick renames a record to tick-rm-run.claimed.<its pid>...
+before it reads it; if it dies before the print, that file stays and no later tick reads it. Env seams: TICK_RMQ_PROBE, TICK_RMRUN_PROBE, TICK_RMRUN_LAUNCHER,
 TICK_RMQ_TIMEOUT. Not in chief-wait's action key.
 
 rm-refused=<n>:<KEY>@<ruling>,... follows rm-queue= and is ABSENT unless the same OK state read lists refused
@@ -242,7 +296,10 @@ review marker, an OK state, no HIMMEL_CONSOLE_LEG / HIMMEL_RELEASE_MANAGER=1 and
 differs from the record's, or a lost run (launched/lost_count from the record, backoff capped at 6 h), launches one
 detached `jira release repair <R> --apply --repo <slug>`, no sooner than TICK_RMRUN_MIN_SECS after repair-run.log was
 last written; the run records its own launch and signature. Seams: TICK_REPAIR_PROBE, TICK_REPAIR_STATE_PROBE. Never in
-chief-wait's action key; no alert, no wake.
+chief-wait's action key; no alert, no wake. repair-run.log fills when a run ends (a repair-run.out.* file until then). A repair
+run that exits non-zero, or whose output cannot be copied into that log, leaves repair-run.failed.<epoch>.<pid> beside it. A tick reads those of every release folder
+under the state root, also when the doc says `release: none`, and prints them as `WARN release repair <R> failed: ...`,
+<R> the folder, the way rm-run's are.
 
 residual-cap=<version>:<n>[,<version>:<n>] follows vmismatch= and is ABSENT unless an unreleased version
 holds more than 15 open residual tickets (labelled residual, open by the rule below, by fixVersion; the count
@@ -608,6 +665,10 @@ VM cost ledger by `vm-cost.sh --today` (a local file read, no network). The ? ma
 out a row whose cost could not be read. Absent when no ledger row is from today or the ledger cannot be
 read. Sits right after usage=; verbose prints it as `vm spend today:`. Not part of chief-wait's wake key.
 
+api-credit <account>: is one line per configured API account after the TICK line (verbose: after OpenRouter:),
+from `api-credit-state.mjs expiry --text` (local files only). BURN-BEFORE-EXPIRY marks projected unused credit
+over 10% of the grant; `unknown` marks a reading that failed. Not part of chief-wait's wake key.
+
 dev=<count>[,up=<n>][,unreg=<n>] counts deviations since the previous tick.
 dev-hot=<kind>:<model> flags five or more occurrences in seven days.
 
@@ -678,7 +739,8 @@ keeps a stale verdict while the line is unchanged and no target reads open (--pr
 Parked rows stay listed: --pool-dispositions prints `# pool-parked <KEY>` for a listed row whose key has a fresh, valid
 line (stale, changed, invalid, unowned and unknown-key lines park nothing), and `# pool-chief-owed <KEY>` when that line
 matches proof|signature|critic round|owed|go code. The tick carries pool-parked=<n> and chief-owed=<m> (hidden at 0); the
-`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
 After the `# pool-unresolved` lines --pool-dispositions prints pool-unheld=<n>[+?]:<KEY>,... (sorted): the keys it
 classes no-authority or unowned that carry a Live-state line, with +? when any such line reads unchecked; absent when
 there is none and nothing is unchecked. The tick carries it after pool-parked= (plain `pool-unheld:` line). It differs
@@ -2348,7 +2410,7 @@ leg_cachettl() {
 
 leg_effort_mismatch() {
     local doc="$1" label="$2" launch asked live
-    launch="${doc%/*}/launch-$label.sh"
+    launch="$(handover_launcher "${doc%/*}" "$label")" || return 1
     [ -r "$launch" ] || return 1
     asked="$(sed -nE 's/^export (WORKER_SESSION|LEG)_EFFORT=(low|medium|high|xhigh|max)$/\2/p' "$launch" | tail -n 1)"  # pipefail-ok: tail reads sed to EOF
     live="$(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?LIVE([^A-Za-z0-9_]|$)' "$doc" 2>/dev/null | tail -n 1 \
@@ -3336,12 +3398,7 @@ if [ -n "$console_doc" ] && [ -r "$console_doc" ] && [ -f "$console_doc" ]; then
     case "$rm_rel" in
         none) rm_rel="" ;;
         *)
-            rm_root="${HIMMEL_RELEASE_STATE_DIR:-}"
-            if [ -z "$rm_root" ] && [ -n "$rm_anchor" ] && [ -n "${USER_SLUG:-}" ]; then
-                rm_repo="${rm_anchor%/.git}"
-                rm_handover="$(cd "$rm_repo" && handover_root 2>/dev/null)" || rm_handover=""  # swallow-ok: unreadable primary root leaves declaration discovery unavailable
-                [ -z "$rm_handover" ] || rm_root="$rm_handover/$USER_SLUG/${rm_repo##*/}/release"
-            fi
+            tick_release_root
             if [ -n "$rm_root" ] && [[ "${doc_project:-}" != /* ]]; then
                 for rm_decl in "$rm_root"/*/release.json; do
                     [ ! -f "$rm_decl" ] || rm_queue=off
@@ -3369,10 +3426,10 @@ rm_launch_run() {
         for rm_w in "${rm_launcher[@]}"; do command -v "$rm_w" >/dev/null 2>&1 || rm_have=0; done
         if [ "$rm_have" = 1 ]; then
             if [ -n "${TICK_RMRUN_PROBE:-}" ]; then
-                "${rm_launcher[@]}" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log" 2>&1 &
+                "${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" bash "$TICK_RMRUN_PROBE" release rm-run "$rm_rel" </dev/null >/dev/null 2>&1 &
                 rm_queue="$rm_queue,run"
             elif [ -n "$rm_anchor" ] && [ -f "$rm_cli" ]; then
-                ( export JIRA_PROJECT_KEY="$rm_pk"; "${rm_launcher[@]}" node "$rm_cli" release rm-run "$rm_rel" </dev/null >>"$rm_dir/tick-rm-run.log" 2>&1 & )
+                ( export JIRA_PROJECT_KEY="$rm_pk"; "${rm_launcher[@]}" bash -c "$tick_bg_sh" _ "$rm_dir/tick-rm-run" node "$rm_cli" release rm-run "$rm_rel" </dev/null >/dev/null 2>&1 & )
                 rm_queue="$rm_queue,run"
             fi
         fi
@@ -3725,9 +3782,9 @@ print(hashlib.sha256("\n".join(rows).encode()).hexdigest())
                 fi
                 if [ "$rp_prep" = 1 ]; then
                     if [ -n "${TICK_REPAIR_PROBE:-}" ]; then
-                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log" 2>&1 & )
+                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" bash "$TICK_REPAIR_PROBE" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null 2>&1 & )
                     else
-                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >>"$rp_dir/repair-run.log" 2>&1 & )
+                        ( JIRA_PROJECT_KEY="$rm_pk" "${rp_launcher[@]}" bash -c "$tick_bg_sh" _ "$rp_dir/repair-run" node "$rp_cli" release repair "$rm_rel" --apply --repo "$rp_slug" </dev/null >/dev/null 2>&1 & )
                     fi
                 elif [ -z "$rp_why" ]; then
                     rp_why=unavailable
@@ -3858,6 +3915,7 @@ intake_age=""
 intake_age_first=0
 pool_parked_n=""
 pool_owed_n=""
+pool_startable=""
 pool_unheld=""
 pool_blocked=""
 pool_chiefsign=""
@@ -3935,6 +3993,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
                 pool_owed_n="$(printf '%s\n' "$pd_summary" | grep -c '^# pool-chief-owed ' || true)"  # swallow-ok: grep -c prints 0 and exits 1 on no match
                 pool_free=$(( $(printf '%s\n' "$pd_summary" | grep -c '^# pool-dispatchable ' || true) - pool_parked_n ))  # swallow-ok: grep -c prints 0 and exits 1 on no match
                 [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
                 [ -z "$pool_owed_n" ] || [ "$pool_owed_n" -gt 0 ] || pool_owed_n=""
                 pool_unheld="$(printf '%s\n' "$pd_summary" | sed -n 's/^pool-unheld=//p' | head -n 1)"
                 ;;
@@ -5050,6 +5109,11 @@ case "$or_live" in
         ;;
 esac
 
+api_credit_lines=''
+if [ -r "$REPO/scripts/lib/api-credit-state.mjs" ]; then
+    api_credit_lines="$(timeout -k 1 "$(tick_bound 10)" node "$REPO/scripts/lib/api-credit-state.mjs" expiry --text 2>/dev/null)" || api_credit_lines='api-credit: unknown (summary-failed)'  # gnu-ok: Linux-only kit (timeout); swallow-ok: the failure is printed as unknown
+fi
+
 orphans_line="$(REPO="$REPO" bash "$HERE/orphan-loops.sh" 2>/dev/null | tail -n 1)" || orphans_line=""
 orphans="${orphans_line#orphans=}"
 [ -n "$orphans" ] || orphans='?'
@@ -5424,6 +5488,7 @@ if [ "$verbose" -eq 1 ]; then
     done <<< "$redmain_lines"
     printf 'plan-index: %s\n' "$plan_index_summary"
     printf 'OpenRouter: %s\n' "$openrouter"
+    [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     printf 'worker-session failures: %s\n' "$fails_summary"
     printf 'vm runner: %s\n' "$vmrun_summary"
     printf 'test VMs: %s\n' "${vms_summary:-none}"
@@ -5561,6 +5626,7 @@ else
     compact_field pool-holds "$pool_holds_f"
     compact_field pool-changed "$pool_changed"
     compact_field pool-parked "$pool_parked_n"
+    compact_field dispatchable "$pool_startable"
     compact_field pool-unheld "$pool_unheld"
     compact_field chief-owed "$pool_owed_n"
     compact_field blocked "$pool_blocked"
@@ -5617,6 +5683,7 @@ else
     compact_field vmorphan "$vmorphan_summary"
     parked_tail="$parked_tail$holdrel_tail"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$armref_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
+    [ -z "$api_credit_lines" ] || printf '%s\n' "$api_credit_lines"
     if [ -n "$drift_wake" ]; then
         drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         drift_claim="$drift_dir/tick-drift-wake-$(date -u +%F)"
@@ -5709,6 +5776,16 @@ else
     fi
     if [ "$doc_bytes" -gt "$doc_read_budget" ]; then
         printf 'ACTION doc-over-read-limit=%s/%s: the whole doc will not read in one Read (25k tokens); move Results and queue and tracker history verbatim to %q (Current direction is shortened only by chief.sh next, never by hand)\n' "$doc_bytes" "$doc_read_budget" "${console_doc%/*}/specs/decisions/chief-history-$(date +%F).md"
+    fi
+fi
+if [ "$emit_fp" -eq 0 ] && [ "${TICK_BOARD_RENDER:-0}" != 1 ]; then
+    tick_bg_warn 'release rm-run' "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-rm-run"
+    [ -n "${rm_root+x}" ] || tick_release_root
+    if [ -n "$rm_root" ]; then
+        for rm_old in "$rm_root"/*/; do
+            rm_old="${rm_old%/}"
+            tick_bg_warn "release repair ${rm_old##*/}" "$rm_old/repair-run"
+        done
     fi
 fi
 [ -z "$held_hi_lines" ] || printf '%s\n' "$held_hi_lines"

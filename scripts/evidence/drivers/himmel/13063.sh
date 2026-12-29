@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the check-name scan takes its helper library from its own checkout, so it can scan a tree that does not hold one.
 # verify: fix
-# mutate: scripts/one-shot/no-himmel-check-names.sh:42
+# mutate: scripts/one-shot/no-himmel-check-names.sh::. "$HERE/../lib/prim.sh" || exit 1
 set -u
 # not-shown: the names GitHub reports as check runs on a real PR (https://docs.github.com/rest/checks), and the note wording and suite assertions the affected shell suites cover
 

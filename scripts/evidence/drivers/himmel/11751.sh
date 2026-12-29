@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: On macOS the installer lints the generated launchd plist, bootstraps the flow exporter agent and kickstarts it, so the exporter is running after install; a plist that fails the lint stops the install before launchctl is called.
 # not-shown: a real launchctl print of the agent and a live 9877 /healthz answer on the macOS station, which need the operator's Mac
-# mutate: scripts/observability/install-stack.sh:127
+# mutate: scripts/observability/install-stack.sh::launchctl kickstart -k "gui/$UID_N/$NAME" || die "launchctl kickstart failed"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

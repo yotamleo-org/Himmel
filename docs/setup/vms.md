@@ -55,8 +55,18 @@ are in the header comment of its script.
 - **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
   sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
   init-message probe, which is why it needs `--billed`.
+- **Update lifecycle.** `bash scripts/vm/lifecycle-update-e2e.sh <ref> [--update-budget <secs>] [--purge-state]`
+  installs, runs `himmel-update.sh` twice with six sanity probes in between (the
+  second run must be idempotent and finish inside its budget, 180 s by default),
+  then uninstalls and checks for residue. A failed verdict is recorded and the run
+  keeps going; the `RESULT:` line names every reason. It needs a local VirtualBox
+  clone, or `--disposable-machine` (below), and is never run from CI. With
+  `--disposable-machine` it uses no VM: it makes the user `himmel-lc`, with
+  passwordless sudo, on the machine it runs on and uses that user as the guest.
+  Use that flag only on a machine you throw away afterwards. The machine needs
+  `node` in `/usr/local/bin` or `/usr/bin`.
 
-The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
+The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
 
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
@@ -124,6 +134,40 @@ consent to the run. The sandbox stays warm for ten minutes, so the next try star
 faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
+
+### Your own limits on Boat
+
+Boat reports your plan's limits. How much of them himmel may use is written in
+`~/.himmel/vm/boat-limits.json`, one entry per plan key as Boat names it. The
+numbers here are made up:
+
+```json
+{"your-plan-key": {"share": 0.6, "day_share": 0.8, "active": 3, "usd_hour": 0.25}}
+```
+
+- `share`: the part of each of Boat's start limits (per minute, hour and day) you
+  use. Above 0, at most 1.
+- `minute_share`, `hour_share`, `day_share`: optional, replace `share` for that
+  window.
+- `active`: how many sandboxes run at once, a whole number from 1.
+- `usd_hour`: dollars per hour of a default-size sandbox (a small one counts
+  half). `boat-run.sh` needs it for its dollar budgets and starts nothing without
+  it.
+
+A file that exists, and its folder, must be yours, not writable by group or
+others, and not a link. Where the file is read, an entry that is unusable starts
+nothing and the message names the file. Without an entry, a plan approved by an
+`oc6` record gets half of Boat's limits and one sandbox at a time in the warm
+pool; a single run of any other plan starts nothing. The warm pool reads the file
+for `oc6` plans only.
+
+By default a start is admitted only while Boat's extra starts are on `fail` and
+the next start is free. To pay extra starts from a prepaid wallet instead, the
+newest `oc1` record says `"extra_starts": "wallet"`, `"auto_topup": "off"` and
+`"wallet_dollars"`, your balance at most. A start is then admitted while Boat
+reports the mode `wallet`, extra starts on the invoice are off, the balance is not
+above the recorded one and the next start's price is not above the balance; a paid
+start counts against Boat's limits with wallet.
 
 ### Security-posture audit
 
