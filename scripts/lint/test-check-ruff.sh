@@ -57,9 +57,9 @@ commit() { git -C "$repo" -c user.name=t -c user.email=t@invalid commit -q --no-
 commit base && : > "$repo/b.py" && git -C "$repo" add -f b.py && commit change || exit 1
 findings b.py:B006 > "$tmp/findings.json"
 run "a new finding in a changed file is red" 1 "NEW  b.py B006" --changed "HEAD^1..HEAD"
-findings a.py:F401 > "$tmp/findings.json"
+findings a.py:F401 a.py:F401 a.py:F401 > "$tmp/findings.json"
 run "a finding in an untouched file is not the change's" 0 "nothing above" --changed "HEAD^1..HEAD"
-run "the whole tree names that finding" 1 "NEW  a.py F401"
+run "the whole tree names that finding" 1 "NEW  a.py F401: 3 found, 2 listed"
 baseline a.py F401 2
 findings > "$tmp/findings.json"
 out=$(cd "$repo" && RUFF_BIN="$stub" bash "$here/check-ruff.sh" --changed "HEAD^1..HEAD" 2>&1)
