@@ -70,6 +70,7 @@
     { "path": "bridge.whisper", "protected": true, "owner": "scripts/himmelctl/lib/luna-config.js", "kind": "schema", "explanation": "Left over from an older install. Nothing reads it." },
     { "path": "station.heal", "protected": false, "owner": "scripts/observability/station-state-pulse.sh", "kind": "schema", "explanation": "Whether the station pulse may heal a station that is behind: on (default) or off." },
     { "path": "vm.mode", "protected": false, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "Where test VMs run: local, remote or none." },
+    { "path": "vm.places", "protected": true, "owner": "scripts/lib/vm-places.sh", "kind": "schema", "explanation": "Where tests may run, in order: local-vm, ssh, google, boat or instabox. Not set keeps each program's own setting; an empty list rents nothing." },
     { "path": "vm.remote", "protected": true, "owner": "scripts/config-ui/vm-config.ts", "kind": "schema", "explanation": "SSH target, port and key of the remote VM host." },
     { "path": "jira.sectorField", "protected": false, "owner": "scripts/jira/src/commands/sector.ts", "kind": "schema", "explanation": "Jira custom field that holds the sector." },
     { "path": "jira.sectorAreas", "protected": true, "owner": "scripts/jira/src/commands/sector-areas.ts", "kind": "schema", "explanation": "Your own list of areas, once you change the recommended ones." },
