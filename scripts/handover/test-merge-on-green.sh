@@ -2125,13 +2125,13 @@ SHEOF
                 holder_cmd=$(tr '\0' ' ' < "/proc/$HOLDER_PID/cmdline" 2>/dev/null || printf '')
                 holder_cwd=$(readlink -f "/proc/$HOLDER_PID/cwd" 2>/dev/null || printf '')
                 case "$holder_cmd" in
-                    *run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
+                    "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
                 esac
                 sleep 0.1
                 tries=$((tries + 1))
             done
             case "$holder_cmd" in
-                *run-shell-tests.sh*) holder_named=1 ;;
+                "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) holder_named=1 ;;
                 *) holder_named=0 ;;
             esac
             if [ "$holder_named" -ne 1 ] || [ "$holder_cwd" != "$(cd "$P_WT" && pwd -P)" ]; then
