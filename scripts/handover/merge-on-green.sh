@@ -175,7 +175,7 @@
 #       passed --go and it fails the same checks; (2b) the GO is valid but a judge NO-GO for the PR at or after the
 #       head stands (go-head-nogo.sh's go_head_nogo), or an uncovered NO-GO stands at another head of the PR
 #       (go-gate.sh's go_earlier_nogo), or a NO-GO names a commit missing from the checkout, or its verdict scope or a
-#       verdict cannot be read, also read again before the retry of a merge refused while a required check restarted;
+#       verdict cannot be read, or a judge is still reading (go_judge_reading); all read again before the retry of a merge refused while a required check restarted;
 #       (3) solo mode (git config himmel.mergeMode) is set to a value other than 'solo', or to 'solo' under
 #       HIMMEL_CONSOLE_LEG or in the himmel clone (the PR's repo carries
 #       chief-kit/go.sh, or the anchor does and its origin does not name
