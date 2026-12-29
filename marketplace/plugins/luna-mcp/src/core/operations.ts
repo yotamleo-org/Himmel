@@ -162,6 +162,12 @@ function deniedToOpError(e: unknown, access: Partial<Access>): OpError {
     case "role-path":
     case "not-markdown":
       return new OpError(403, "forbidden", forbiddenMessage(e.kind, access.path), { ...access, reason: e.kind });
+    case "template-owned":
+      return new OpError(403, "forbidden", "this file belongs to the vault's template: ask the owner or a local session", { ...access, reason: e.kind });
+    case "not-a-folder":
+      return new OpError(403, "forbidden", "a part of the path is not a folder", { ...access, reason: e.kind });
+    case "new-top-folder":
+      return new OpError(403, "forbidden", "a new top folder is not allowed", { ...access, reason: e.kind });
     case "too-large":
       return new OpError(413, "too_large", "document exceeds the read cap", { ...access, reason: e.kind });
     default:

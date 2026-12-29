@@ -164,6 +164,39 @@ export async function buildRepo(t: TestContext, opts: RepoOptions = {}): Promise
   return repo;
 }
 
+export const WRITE_REFUSED: readonly string[] = [
+  ".git/x.md",
+  ".obsidian/x.md",
+  "scripts/x.md",
+  "marketplace/x.md",
+  "graphify-out/x.md",
+  "to_be_deleted/x.md",
+  "handovers/x.md",
+  "sessions/x.md",
+  "chats/x.md",
+  "_Templates/x.md",
+  "docs/x.md",
+  "CLAUDE.md",
+  "_CLAUDE.md",
+  "AGENTS.md",
+  "README.md",
+  "a.txt",
+  "../x.md",
+  "linkdir/x.md",
+  "link-out.md",
+  "30-Resources/plain.md/x.md",
+  "NewTop/x.md",
+];
+
+export const WRITE_ACCEPTED: readonly string[] = ["30-Resources/new/x.md", "Clippings/x.md", "x.md"];
+
+export const withScanConfig = (root: string): Promise<void> => put(root, ".gitleaks.toml", "[extend]\nuseDefault = true\n");
+
+export function plantedToken(): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  return ["gh", "p_", ...Array.from(randomBytes(36), (b) => alphabet.charAt(b % alphabet.length))].join("");
+}
+
 export function literalRule(corpus: string, provider: string, verdict = "allow+log"): Record<string, string> {
   return { corpus, provider, purpose: "luna-mcp-read", verdict, why: "test" };
 }

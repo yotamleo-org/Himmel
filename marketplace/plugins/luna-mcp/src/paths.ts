@@ -20,7 +20,10 @@ export type DenyKind =
   | "changed"
   | "unverifiable"
   | "too-large"
-  | "not-text";
+  | "not-text"
+  | "template-owned"
+  | "not-a-folder"
+  | "new-top-folder";
 
 export class Denied extends Error {
   readonly kind: DenyKind;
