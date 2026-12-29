@@ -2,7 +2,7 @@
 # evidence: After enable, proof set and list work without an ingest lease on schema v2, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text; the Status page reads the lines from the local Jira copy and words them for the ticket page.
 # verify: feature
 # tools: bun
-# mutate: scripts/jira/src/proof-meta.ts::if (v === 'yes') return true;
+# mutate: scripts/config-ui/status-jira.ts::return target || model ? { target: target ?? "sandbox", model: model ? model === "yes" : null } : undefined;
 # not-shown: dispatcher integration, the ticket page drawn in a browser, a live Jira write or read (the CLI is fed a stand-in request layer for https://developer.atlassian.com/cloud/jira/platform/), the commander flag wiring of create and edit, and actual model and VM execution (https://nodejs.org/api/sqlite.html)
 # billed-exempt: hermetic Check 25 driver; runs the state CLI and the real proof-meta.ts and get.ts under node's type stripping, no model call and no network
 set -uo pipefail
