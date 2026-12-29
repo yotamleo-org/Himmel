@@ -69,10 +69,10 @@ fi
 git log -1 --format='himmel at %H %s'
 
 echo "== 4. contributor gates (setup.sh, its two prompts preset)"
-TRACKER="${TRACKER:-local}" FORGE="${FORGE:-github}" bash scripts/setup.sh </dev/null || exit 1
+HIMMEL_USER_SCOPE_INSTALL=1 TRACKER="${TRACKER:-local}" FORGE="${FORGE:-github}" bash scripts/setup.sh </dev/null || exit 1
 
 echo "== 5. install from the saved answers ($PROFILE)"
-node scripts/himmelctl/bin.js install --from-profile "$PROFILE" || exit 1
+HIMMEL_USER_SCOPE_INSTALL=1 node scripts/himmelctl/bin.js install --from-profile "$PROFILE" || exit 1
 
 echo "== 6. codex companion"
 if command -v codex >/dev/null 2>&1; then

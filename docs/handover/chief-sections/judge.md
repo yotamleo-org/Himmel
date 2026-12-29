@@ -62,6 +62,11 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
   before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
   before the merge.
+
+  For a change under `scripts/jira/`, the skip of `scripts/jira/live/jira-live.test.ts`
+  counts only when the evidence also has one line of its own, `live-run: <full head> passed
+  <rows> red 0 sha256 <sum of the log>`, written after the judge read that log and saw it
+  is a run of that head.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the
@@ -317,6 +322,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
+- **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
+  same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
+  misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a

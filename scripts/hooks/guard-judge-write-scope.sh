@@ -120,7 +120,7 @@ closure_scope() {
     dir=${path%/*}
     [[ $name =~ ^([A-Z][A-Z0-9]+-[0-9]+)[-.] ]] || deny "$path names no ticket key, so no scope record can be read"
     key=${BASH_REMATCH[1]}
-    case "${dir##*/}" in designs|plans) ;; *) deny "$path is not in a specs designs/ or plans/ folder" ;; esac
+    case "${dir##*/}" in designs|design|plans) ;; *) deny "$path is not in a specs designs/, design/ or plans/ folder" ;; esac
     specs=${dir%/*}
     real=$(cd -P "$dir" 2>/dev/null && pwd -P) || deny "$dir cannot be resolved"  # swallow-ok: an unresolved dir is denied on this line
     [ "$real" = "$dir" ] || deny "$dir resolves to $real; a scope record lists canonical paths only"

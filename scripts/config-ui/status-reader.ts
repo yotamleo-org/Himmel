@@ -3,9 +3,11 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
+import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
@@ -38,7 +40,7 @@ type Questions = { items: OwedItem[]; missing: string[] };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes))`;
+const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|data|usr|private|Volumes))`;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const NOT_DISK = String.raw`(?<!/Volumes/[^/\n]*)`;
 const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
@@ -125,9 +127,11 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const h = await history.read();
     return h ? { value: h, at: h.fetchedAt } : { value: null, reason: "there is no fetched main branch to read" };
   }
+  let orderFile: string | undefined;
   function readDb(): Got<Facts["db"] & {}> {
     try {
-      const facts = readDbFacts(o.env);
+      orderFile = undefined;
+      const facts = readDbFacts(o.env, (file) => { orderFile = file; });
       return { value: facts, at: facts.lastIngest, ...(facts.enabled ? {} : { state: "disabled" as const, reason: "the state database is switched off, so this is the last recorded data" }) };
     } catch (e) {
       if ((e as { code?: string }).code === "bad-call" && /no database/.test(String((e as Error).message))) return { value: null, reason: "there is no state database on this machine yet" };
@@ -136,7 +140,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   function readT3(): Got<Facts["t3"] & {}> {
     const store = t3StoreFile(o.env);
-    if (!store || !existsSync(store)) return { value: null, reason: "there is no T3 session store on this machine" };
+    if (!store || !mayExist(store)) return { value: null, reason: "there is no T3 session store on this machine" };
     const nodes = t3Nodes({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } }, o.redact);
     if (!nodes) throw new Error("the T3 session store cannot be read");
     return { value: nodes };
@@ -202,9 +206,12 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings();
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
-    const d = await db.read(readDb);
-    const lined = d?.rows.some((r) => r.type === "line");
-    const ordered: Got<Facts["order"]> = lined ? { value: null } : await readOrder(), order = ordered.value;
+    let d = await db.read(readDb);
+    const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
+    if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
+    const lined = unavailable || d?.rows.some((r) => r.type === "line");
+    const ordered: Got<Facts["order"]> = unavailable ? { value: { title: "The order of work", rows: [], unread: true } }
+      : lined ? { value: null } : await readOrder(), order = ordered.value;
     await turn();
     const s = await t3.read(readT3);
     await turn();
@@ -229,7 +236,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env } = settings(), mirrorDir = jiraMirrorDir(env), bucket = bucketWith(env, "owed.jsonl"), t3File = t3StoreFile(o.env);
     let dbFile: string | null = null;
     try { dbFile = resolveRoot({ env: o.env }).dbPath; } catch { dbFile = null; }
-    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", t3File, t3File && t3File + "-wal",
+    return stampOf([mirrorDir, join(mirrorDir, ".cursor.json"), bucket && join(bucket, "owed.jsonl"), dbFile, dbFile && dbFile + "-wal", dbFile && join(dbFile, "../chief-order.json"), orderFile, t3File, t3File && t3File + "-wal",
       join(env.TICKET_STATUS_STATE_DIR || join(env.HOME || homedir(), ".himmel/state"), "workers")]);
   }
   const build = (asked?: string) => {

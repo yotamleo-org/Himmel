@@ -80,6 +80,33 @@ else
     bad "edited: fixture" "could not build the fixture"
 fi
 
+if d=$(fixture ownraise); then
+    python3 -I -c 'import json, sys
+p = sys.argv[1]
+data = json.load(open(p, encoding="utf-8"))
+data["version"] = "999.0.0"
+json.dump(data, open(p, "w", encoding="utf-8"))' "$d/marketplace/plugins/lean-skills/.claude-plugin/plugin.json"
+    if err=$(bash "$GEN" --check --root "$d" 2>&1 >/dev/null); then
+        ok "own raise: a raised number of an own plugin leaves the page current"
+    else
+        bad "own raise: a raised number of an own plugin leaves the page current" "$err"
+    fi
+else
+    bad "own raise: fixture" "could not build the fixture"
+fi
+
+if d=$(fixture pin); then
+    python3 -I -c 'import json, sys
+p = sys.argv[1]
+data = json.load(open(p, encoding="utf-8"))
+src = next(x["source"] for x in data["plugins"] if isinstance(x["source"], dict) and x["source"].get("sha"))
+src["sha"] = "0" * 40
+json.dump(data, open(p, "w", encoding="utf-8"))' "$d/marketplace/.claude-plugin/marketplace.json"
+    expect_fail "pin: a new pin of a foreign plugin fails as stale" "$d" "docs/tooling-catalog.md is stale"
+else
+    bad "pin: fixture" "could not build the fixture"
+fi
+
 if d=$(fixture removed); then
     python3 -I -c 'import json, sys
 p = sys.argv[1]

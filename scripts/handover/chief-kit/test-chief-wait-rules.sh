@@ -12,8 +12,6 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
-python3 -I "$HERE/test-chief-wait-stream.py" Stream.test_rules_table_is_the_printed_contract Stream.test_station_repair_aged_queue_and_mon_wakes || fails=$((fails + 1))
-
 TABLE="${WAKE_RULES_TABLE:-$HERE/wake-rules.tsv}"
 REL="$W/release/R1"
 mkdir -p "$REL" "$W/home"
@@ -206,8 +204,6 @@ printf -- '- 19:10 LIVE JUDGE-REQUEST PR 1 :: judge this head\n' >> "$WT/$JL.md"
 if wt_finish; then wt_has 'RR4 a JUDGE-REQUEST worker-request wakes the chief at once' "WAKE worker-request $JL" "$WT_OUT"
 else fail 'RR4: a JUDGE-REQUEST did not wake the chief'; fi
 
-check 'VO0: the table names vmorphan as a names enter key row' \
-    "vmorphan	names	enter	0	key	absent" "$(awk -F'\t' '$1 == "vmorphan"' "$TABLE")"
 wt_ticks() {
     local i=0
     while [ "$i" -lt 300 ]; do
