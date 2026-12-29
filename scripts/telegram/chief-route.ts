@@ -1942,6 +1942,30 @@ export async function cappedHistory(rows: Rows, current: readonly string[], read
   return { set: new Set(pins.map(pin => pin.path)), pins };
 }
 
+async function cappedNamedReturns(named: readonly string[], anchor: string, spec: string, plan: string, signed: readonly string[], expected: readonly ReturnPin[], reader: CappedReader): Promise<string[]> {
+  const paths: string[] = []; const directories = returnDirectories(anchor, spec, plan, expected);
+  for (const entry of named) {
+    const [, path, sha] = /^(\/.+)=([0-9a-f]{64})$/.exec(entry) ?? [];
+    if (!path) throw new Error(`capped-fold: --read-return takes <absolute path>=<sha256>, not '${entry}'`);
+    const name = basename(path); const file = CRITIC_FILE.exec(name) ?? CRITIC_NAME.exec(name);
+    if (!file || !directories.includes(dirname(path)) || !latestReturnName(dirname(path), anchor)(name)) throw new Error(`capped-fold: ${path} is no critic return of ${anchor}`);
+    const own = () => new Error(`capped-fold: ${path} read the paper being signed; its findings need an answer, --read-return cannot name it`);
+    if ([basename(spec), basename(plan)].includes(file[1])) throw own();
+    const got = await reader.read(path, "history"); const text = got.bytes.toString("utf8");
+    if (got.sha256 !== sha) throw new Error(`capped-fold: the named return ${path} has another hash: ${got.sha256}`);
+    const plain = text.replace(/[*_`]/g, "").toLowerCase();
+    const papers = directories.map(d => pinnedRead(join(d, file[1]))).flatMap(p => "bytes" in p ? [p.sha256] : []);
+    if (signed.some(h => papers.includes(h) || plain.includes(h))) throw own();
+    const lines = text.match(/^[^a-z\n]*Reviewed[^a-z\n]*:[^\n]*/gim) ?? [];
+    const kind = file[2] ?? file[5];
+    if (!new RegExp(`^${kind?.toUpperCase() ?? "(?:SPEC|PLAN)"} (?:CLEAN|FINDINGS [0-9]+)$`).test(lastLine(text))) throw new Error(`capped-fold: ${path} has no verdict of its kind in its last line, so --read-return cannot name it`);
+    const read = lines.length === 1 ? /^\W*Reviewed\s*:\s*spec [0-9a-f]{64}(, plan [0-9a-f]{64})?$/i.exec(lines[0].replace(/[*_`]/g, "").trim()) : null;
+    if (!papers.length || !read || (kind !== "spec" && !read[1])) throw new Error(`capped-fold: ${path} does not say which paper it read, so --read-return cannot name it`);
+    paths.push(path);
+  }
+  return paths;
+}
+
 export async function cappedFold(o: { key: string; spec: string; plan: string; specReturn: string; planReturn: string }): Promise<CappedFoldProof> {
   if (!KEY_FOLDER.test(o.key)) throw new Error("capped-fold: expected one ticket key");
   for (const path of [o.spec, o.plan, o.specReturn, o.planReturn]) if (!isAbsolute(path)) throw new Error("capped-fold: paths must be absolute");
@@ -1965,7 +1989,7 @@ export async function cappedFold(o: { key: string; spec: string; plan: string; s
   return proof;
 }
 
-export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: string; specReturn: string; planReturn: string }): Promise<CappedLedgerProof> {
+export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: string; specReturn: string; planReturn: string; readReturns?: string[] }): Promise<CappedLedgerProof> {
   const keys = [...o.keys].sort();
   if (!keys.length || keys.some((key, i) => !KEY_FOLDER.test(key) || key === keys[i - 1])) throw new Error("capped-fold: expected one or more distinct ticket keys");
   for (const path of [o.spec, o.plan, o.specReturn, o.planReturn]) if (!isAbsolute(path)) throw new Error("capped-fold: paths must be absolute");
@@ -1987,7 +2011,8 @@ export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: 
   requireCarried(carried);
   const members = await cappedMemberState(specs, anchor, keys, reader);
   const history = await cappedHistory(rows, returns.map(pin => pin.path), reader);
-  const tuple = returns as [ReturnPin, ReturnPin]; await cappedLatest(spec, plan, reader, tuple, history.set);
+  const named = await cappedNamedReturns(o.readReturns ?? [], anchor, spec, plan, [specRead.sha256, planRead.sha256], returns, reader);
+  const tuple = returns as [ReturnPin, ReturnPin]; await cappedLatest(spec, plan, reader, tuple, new Set([...history.set, ...named]));
   const proof = validateCappedLedgerProofShape({ schema: 2, reader_version: LEDGER_READ_VERSION, mode: "capped-carry-ledger", anchor, keys, epoch: rows.checked.epoch,
     spec: { path: spec, sha256: specRead.sha256 }, plan: { path: plan, sha256: planRead.sha256 }, returns: tuple, pins: [...reader.pins(), ...(members ? [members] : [])], carried });
   await reader.recheck();
@@ -3469,10 +3494,12 @@ if (import.meta.main) {
     try {
       if (args.includes("--key")) throw new Error("capped-fold: use exactly one of --key and --keys");
       const flags = ["--keys", "--spec", "--plan", "--spec-return", "--plan-return"];
+      const readReturns: string[] = [];
+      for (let at = args.indexOf("--read-return"); at !== -1; at = args.indexOf("--read-return")) readReturns.push(args.splice(at, 2)[1] ?? "");
       const parsed = verbArgs(args, flags, [], 0);
       if (!parsed || args.length !== 10 || flags.some(f => !parsed.opts[f] || parsed.opts[f].startsWith("--"))) throw new Error("capped-fold: requires exactly --keys, --spec, --plan, --spec-return and --plan-return, each once");
       console.log(JSON.stringify(await cappedFoldLedger({ keys: parsed.opts["--keys"].split(","), spec: parsed.opts["--spec"], plan: parsed.opts["--plan"],
-        specReturn: parsed.opts["--spec-return"], planReturn: parsed.opts["--plan-return"] })));
+        specReturn: parsed.opts["--spec-return"], planReturn: parsed.opts["--plan-return"], readReturns })));
     } catch (e) { console.error(`capped-fold: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "capped-fold") {
     try {
