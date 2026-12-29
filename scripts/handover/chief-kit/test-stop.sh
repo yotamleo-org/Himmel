@@ -222,6 +222,7 @@ run status
 expect_rc "status is non-zero when nobody was told" 1
 said "status says nobody was told" "nobody was told: T3 could not be read"
 run merge "bad main"
+expect_rc "the retry sends the notice" 0
 run status
 expect_rc "the retry has not yet been read by the busy thread" 1
 said "a retry keeps the history of the failed attempt" "nobody was told"
@@ -248,9 +249,11 @@ run pr 7 "other reason" --tell idle-one
 run status
 expect_rc "another reason is not a retry" 1
 STUB_SEND_FAIL=id-idle run pr 7 "wrong head" --tell idle-one
+expect_rc "the retry reports a failed delivery" 4
 run status
 said "a failed retry leaves the interrupted attempt open" "still being sent"
 run pr 7 "wrong head" --tell idle-one
+expect_rc "the next retry reaches the recipient" 0
 run status
 refute "the successful retry covers the interrupted attempt" grep -qF "still being sent" "$T/out"
 expect_rc "the completed failed send remains visible" 1
@@ -258,6 +261,7 @@ fresh
 run pr 7 "wrong head" --tell idle-one
 sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 run pr 7 "wrong head" --tell idle-one
+expect_rc "the interrupted notice is sent again" 0
 run status
 expect_rc "the read retry resolves an interrupted notice" 0
 check "both holds remain" test "$(grep -c '^id=' "$CP/off.pr-7")" = 2
@@ -266,6 +270,7 @@ run merge "bad main"
 sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 jq 'map(select(.threadId != "id-busy"))' "$T/list.json" > "$T/fewer.json"
 STUB_LIST="$T/fewer.json" run merge "bad main"
+expect_rc "the retry reaches everyone still listed" 0
 run status
 said "a retry missing an earlier target leaves the interrupted attempt open" "still being sent"
 
@@ -274,6 +279,7 @@ mkdir -p "$CP"; : > "$CP/off.pr-7"
 run ticket DEMO-1 "scope wrong" --tell idle-one
 sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 run ticket DEMO-1 "scope wrong" --tell idle-one
+expect_rc "the ticket retry succeeds beside a hand-placed hold" 0
 run status
 refute "a retry beside a hand-placed first hold covers the interrupted attempt" grep -qF "still being sent" "$T/out"
 expect_rc "a retry beside a hand-placed first hold resolves the status" 0
@@ -283,9 +289,37 @@ mkdir -p "$CP"; : > "$CP/off.pr-7"
 run pr 7 "wrong head" --tell idle-one
 sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 run pr 7 "wrong head" --tell idle-one
+expect_rc "the retry succeeds on a hand-placed hold alone" 0
 run status
 refute "a retry on a hand-placed hold alone covers the interrupted attempt" grep -qF "still being sent" "$T/out"
 expect_rc "a retry on a hand-placed hold alone resolves the status" 0
+
+echo "-- records from before request and target lines"
+fresh
+run pr 7 "wrong head" --tell idle-one
+expect_rc "the original stop succeeds" 0
+sed -i.bak '/^#request/d; /^#target/d; /^#sent/d; /^[^#]/d' "$HOME"/.himmel/state/line/stops/*.tsv
+run pr 7 "other reason" --tell idle-one
+expect_rc "the unrelated stop succeeds" 0
+run status
+expect_rc "another reason leaves the older interruption open" 1
+run pr 7 "wrong head" --tell idle-one
+expect_rc "the older stop is sent again" 0
+run status
+expect_rc "a matching retry resolves the older interruption" 0
+
+fresh
+STUB_LIST_FAIL=1 run pr 7 "wrong head" --tell idle-one
+expect_rc "the original stop cannot list recipients" 3
+sed -i.bak '/^#request/d' "$HOME"/.himmel/state/line/stops/*.tsv
+run pr 7 "wrong head" --tell chief
+expect_rc "the other recipient is reached" 0
+run status
+expect_rc "the older named recipient still needs a notice" 1
+run pr 7 "wrong head" --tell idle-one
+expect_rc "the retry reaches the older named recipient" 0
+run status
+expect_rc "a matching retry resolves the older listing failure" 0
 
 echo "-- a later PR stop does not hide who was never told"
 fresh
