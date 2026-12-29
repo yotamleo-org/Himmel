@@ -89,6 +89,7 @@
 # hookSpecificOutput with permissionDecision "deny" on stdout,
 # permissionDecisionReason starting "relay write-deny: ").
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-relay-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 [ "${HIMMEL_CONSOLE_RELAY:-}" = "1" ] || exit 0
 

@@ -66,21 +66,27 @@ tests_github_replay_gaps() {
 tests_github_rulings() {
     printf '%s\t2595\n' scripts/test-himmel-update-hermes.sh scripts/handover/test-hop.sh scripts/luna/test-pipeline-cadence.sh \
         scripts/hooks/test-block-write-into-main-checkout-forms.sh scripts/test-install-symmetry-vm.sh scripts/test-luna-upgrade-vm.sh packaging/aur/test-pkgbuild.sh
+    printf '%s\t2912\n' scripts/jira/live/jira-live.test.ts
+}
+
+tests_github_optin() {
+    printf 'skip\t%s\t%s\n' scripts/jira/live/jira-live.test.ts 'opt-in (JIRA_LIVE_TEST=1), writes to a real Jira project, never part of the default checks'
 }
 
 tests_github_skips() {
     local base=$1 mb=$2 tip=$3 branch=$4 asked=$5 red=$6 dir=$7 lines entry
-    : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&
+    : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && tests_github_optin >> "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&
         tr '\0' '\n' < "$dir/paths" > "$dir/touched" && tests_github_rulings > "$dir/rulings" || return 1
     awk -F '\t' -v OFS='\t' '
         FILENAME==ARGV[1] {if ($1=="skip" && $3 !~ /^skipped off-Linux only/) skipped[$2]; next}
         FILENAME==ARGV[2] {number[$1]=$2; next}
-        FILENAME==ARGV[3] {touched[$0]; next}
+        FILENAME==ARGV[3] {touched[$0]; if (index($0, "scripts/jira/") == 1) jira = 1; next}
         FILENAME==ARGV[4] {red[$0]; next}
         {
             why=""
             if (!($0 in skipped)) why="it is not on main\047s skip list"
             else if (!($0 in number)) why="no decision rules its skip"
+            else if (jira && $0 == "scripts/jira/live/jira-live.test.ts") why="the change touches scripts/jira/"
             else if ($0 in touched) why="the change touches " $0
             else if ("scripts/ci/suite-reasons.tsv" in touched) why="the change touches scripts/ci/suite-reasons.tsv"
             else if ("scripts/ci/run-shell-tests.sh" in touched) why="the change touches scripts/ci/run-shell-tests.sh"
