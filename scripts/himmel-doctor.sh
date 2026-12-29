@@ -2650,10 +2650,34 @@ _c45_boot_unit() {
     emit WARN C45-qmd-boot-unit "qmd is running but $unit is not enabled for every boot (state: ${out:-unknown}) -- it will not start after a reboot or login" "$fix"
 }
 
+_c45_refresh() {
+    [ "$_C45_LIVE" = 1 ] || return 0
+    local idx="${HIMMEL_DOCTOR_QMD_INDEX:-${QMD_INDEX_PATH:-${INDEX_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/index.sqlite}}}"
+    [ -f "$idx" ] || return 0
+    local ref="${QMD_REFRESH_STAMP:-$(dirname "$idx")/refresh-stamp}" mt status
+    if [ ! -f "$ref" ]; then
+        ref="$idx"
+        if [ -s "$idx-wal" ] && [ "$idx-wal" -nt "$idx" ]; then ref="$idx-wal"; fi
+    fi
+    mt="$(stat -c %Y "$ref" 2>/dev/null || stat -f %m "$ref" 2>/dev/null)" || return 0
+    [ "$(($(date +%s) - mt))" -gt 172800 ] || return 0
+    status="$(bash "$REPO_ROOT/scripts/luna/qmd-cadence.sh" status 2>/dev/null)" || {
+        emit INFO C45-qmd-refresh "could not read the qmd refresh schedule" "bash scripts/luna/qmd-cadence.sh status"
+        return 0
+    }
+    if grep -Eq '^not armed[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
+        emit WARN C45-qmd-refresh "the local qmd index is over two days old and no refresh is scheduled on this computer" \
+            "bash scripts/luna/qmd-cadence.sh arm"
+    elif grep -Eq '^ARMED[[:space:]]+HIMMEL-Qmd-Reindex([[:space:]]|$)' <<< "$status"; then
+        emit OK C45-qmd-refresh "qmd refresh is scheduled on this computer"
+    fi
+}
+
 check_c45_qmd_daemon() {  # t13b-ok: doctor row that reads ps and systemctl is-enabled only, starts nothing
     _C45_LIVE=0
     _c45_rss_row
     _c45_boot_unit
+    _c45_refresh
 }
 
 check_c49_qmd_embed_model() {

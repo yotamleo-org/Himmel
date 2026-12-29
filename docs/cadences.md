@@ -35,6 +35,14 @@ Per-script flags beyond that are in the table. Several cadences also register
 themselves with the observability registry so `/himmel-doctor` can warn when a
 task silently vanishes.
 
+Schedule the daily qmd refresh **on each computer that runs a qmd server**.
+Each computer has its own search index and crontab. Run
+`bash scripts/luna/qmd-cadence.sh status` there and, if it reports `not armed`,
+choose a time that avoids other long jobs and set it with
+`bash scripts/luna/qmd-cadence.sh arm --time HH:MM`.
+Doctor check C45 warns when the local server is running,
+the index is over two days old and no refresh is scheduled.
+
 ## Registry cadences (offered by the install wizard)
 
 | Id | Script | Offered when | What it does |
