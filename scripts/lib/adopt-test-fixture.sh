@@ -91,7 +91,7 @@ chmod +x "$work/bin/claude"
 for _tool in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail basename dirname mktemp dd sort cut xargs; do
   link_hermetic_tool "$_tool"
 done
-for _tool in date stat uname id awk cmp find tar; do
+for _tool in date stat uname id awk cmp find tar ls rmdir; do
   link_hermetic_tool "$_tool"
 done
 if command -v sha256sum >/dev/null 2>&1; then link_hermetic_tool sha256sum; else link_hermetic_tool shasum; fi
