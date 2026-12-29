@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pr-check-offbox.sh — runs tests of one exact git tree on a test machine and judges the result on the station.
-# Usage: pr-check-offbox.sh enabled | place | left-out | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
-# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
+# Usage: pr-check-offbox.sh enabled | place | left-out | tests-here | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap SUITE_TIMEOUT|SUITE_RUN_BUDGET=<n>]... | run --mode all --order google|boat-google|boat --base <sha> --head <sha> --jobs-file <file, lines: shell|js|fast|commands TAB name> --jobs <n> --js-jobs <n> --out <new dir> [--cap SUITE_TIMEOUT=<n>] [--boat-secs <n>] [--google-hostkey "<type> <key>"] | judge --sent <dir> --answer <file> --out <new dir>
+# Exit: 0 <out> holds one finished run on the head's tree, and <out>/verdicts, where a suite without a row has no verdict; 2 usage, or tests-here cannot tell; 3 the operator's setting is off; 75 no run counts and <out> is empty. With --mode all also 4 a fenced path, so nothing was sent; 76 like 75, and a place was only busy.
 # shellcheck disable=SC2015
 set -uo pipefail
 BOAT_RUN_SECS=""
@@ -27,10 +27,34 @@ place() {
 left_out() {
     [ "$(setting_in "${HOME:-}/.himmel/config.json" PREPUBLISH_LEFT_OUT)" != boat ] || [ "$(account_setting PREPUBLISH_LEFT_OUT)" != boat ] || echo boat
 }
+policy_tests_here() {
+    local at said value
+    for at in "$1" "$1/.himmel" "$1/.himmel/config.json"; do
+        if [ -L "$at" ] && [ ! -e "$at" ]; then die "$at is a link that leads nowhere"; fi
+        said=$(LC_ALL=C ls -d -- "$at" 2>&1) && continue
+        case "$said" in *": No such file or directory") return 0 ;; *) die "$at cannot be read" ;; esac
+    done
+    value=$(jq -rs 'if length == 1 and (.[0] | type) == "object" then .[0].policy else error("no settings") end
+        | if . == null then "" elif type != "object" then error("no settings")
+          elif has("PREPUBLISH_TESTS_HERE") then .PREPUBLISH_TESTS_HERE | if . == "on" or . == "off" then . else "other" end
+          else "" end' "$at" 2>/dev/null) || die "$at cannot be read as settings"
+    case "$value" in "" | on) ;; off) echo off ;; *) die "PREPUBLISH_TESTS_HERE in $at is neither on nor off" ;; esac
+}
+tests_here() {
+    local uid user home used own=""
+    uid=$(/usr/bin/id -u) || die "the system does not name this account"
+    user=$(/usr/bin/id -un) || [ "$user" = "$uid" ] || die "the system does not name this account"
+    used=$(policy_tests_here "${HOME:-}") || exit 2
+    if [ "$user" != "$uid" ]; then
+        [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] && eval "home=~$user" && [[ "$home" = /* ]] || die "the system names no home for this account"
+        own=$(policy_tests_here "$home") || exit 2
+    fi
+    [ -z "$used$own" ] || echo off
+}
 case "$*" in
     place) place; exit 0 ;;
     left-out) left_out; exit 0 ;;
-    "run --mode all "* | "judge "*) ;;
+    tests-here | "run --mode all "* | "judge "*) ;;
     *) enabled || exit 3 ;;
 esac
 
@@ -39,6 +63,7 @@ verb=${1:-}
 [ "$#" = 0 ] || shift
 case "$verb" in
     enabled) [ "$#" = 0 ] || die "enabled takes no arguments"; exit 0 ;;
+    tests-here) tests_here; exit 0 ;;
     run | judge) ;;
     *) die "usage: pr-check-offbox.sh enabled | run --mode batch --base <sha> --head <sha> --list <file> --jobs <n> --out <new dir> [--cap NAME=VALUE]..." ;;
 esac
@@ -403,6 +428,16 @@ else
     ! grep -q $'^replay\t' "$jobs_file" || [ "$order" = boat ] || refuse "the replay job goes only to Boat, so nothing is sent"
 fi
 
+declare -F recorded_session >/dev/null || refuse "cannot check for recorded sessions"
+git -c diff.relative=false diff --name-only --no-renames --diff-filter=d -z "$base" "$head" >"$tmp/to-send" || refuse "cannot list the files to send"
+while IFS= read -r -d '' path; do
+    if ! git cat-file blob "$head:$path" >"$tmp/blob" || recorded_session "$path" "$tmp/blob"; then
+        [ "$mode" = batch ] || refusal=4
+        refuse "remove $(printf '%q' "$path") from the change before sending it: recorded session or unreadable file"
+    fi
+done <"$tmp/to-send" || refuse "cannot check the files to send"
+[ -z "$path" ] || refuse "the list of files to send is cut off"
+
 for_google=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin" LANG=C)
 for_boat=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:$home/.local/bin" LANG=C)
 copy_in_use() {
@@ -445,6 +480,12 @@ case "$url" in
     ssh://git@github.com/*) url="https://github.com/${url#ssh://git@github.com/}" ;;
 esac
 [[ "$url" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "remote.origin.url is not a plain github.com URL"
+
+copies="$common/offbox-copies"
+[ ! -L "$copies" ] && (umask 077 && mkdir -p "$copies") &&
+    atomic_write "$copies/copy-$head-${tmp##*/}" <"$tmp/to-send" || refuse "cannot save the list of files to send"
+find "$copies/." ! -name . -type d -prune -o -type f -name 'copy-*-prim.??????' -mtime +14 -exec rm -f {} + ||
+    refuse "cannot retire old copy lists"
 
 commit=$(GIT_AUTHOR_NAME=offbox GIT_AUTHOR_EMAIL=offbox@localhost GIT_AUTHOR_DATE='@0 +0000' \
     GIT_COMMITTER_NAME=offbox GIT_COMMITTER_EMAIL=offbox@localhost GIT_COMMITTER_DATE='@0 +0000' \

@@ -240,5 +240,26 @@ documented="$(awk -F '|' '$2 ~ /^ *\140[a-z-]+\140 *$/ { gsub(/[ \140]/, "", $2)
 filed="$(jq -r 'to_entries[] | .key + " " + .value' "$KIT/operator-reasons.json" | sort)"
 check "D13 owed.md lists the same reasons" "$documented" "$filed"
 
+echo "D14: the shared list of damaged and sound lines"
+LINE_CASES="$KIT/ledger-line-cases.json"
+for sort in damaged sound; do
+    n="$(jq --arg s "$sort" '.[$s] | length' "$LINE_CASES")"
+    check "D14 the list holds $sort lines" "$([ "${n:-0}" -gt 0 ] && echo yes || echo no)" "yes"
+    for ((c = 0; c < ${n:-0}; c++)); do
+        fresh "$sort$c"
+        printf '%s\n' '{"op":"add","id":"o1","kind":"step","actor":"chief","text":"t"}' > "$B/owed.jsonl"
+        jq -r --arg s "$sort" ".[\$s][$c].line" "$LINE_CASES" >> "$B/owed.jsonl"
+        name="$(jq -r --arg s "$sort" ".[\$s][$c].name" "$LINE_CASES")"
+        before="$(cksum "$B/owed.jsonl")"
+        run
+        if [ "$sort" = damaged ]; then
+            check "D14 $name: stops, prints no list and names the line" "$RC|$OUT|$(grep -c 'line 2 is unreadable' "$TMP/err")" "2||1"
+        else
+            check "D14 $name: is read" "$RC|$OUT" "0|"
+        fi
+        check "D14 $name: the ledger is unchanged" "$(cksum "$B/owed.jsonl")" "$before"
+    done
+done
+
 echo "waiting-ask-drift: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

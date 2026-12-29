@@ -46,7 +46,7 @@ test('runs the guardrail on a node that dies on a text read of stdin', () => {
   writeFileSync(stub, "const fs = require('fs'); const read = fs.readFileSync;\n"
     + 'fs.readFileSync = function (file, options, ...rest) { if (file === 0 && options) process.abort(); return read.call(this, file, options, ...rest); };\n');
   const before = process.env.NODE_OPTIONS;
-  process.env.NODE_OPTIONS = `--require=${stub.replace(/\\/g, '/')}`;
+  process.env.NODE_OPTIONS = `--require="${stub.replace(/\\/g, '/')}"`;
   try {
     const r = runWrapper({ declares: false, bash: process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash' });
     assert.equal(r.code, 0);
