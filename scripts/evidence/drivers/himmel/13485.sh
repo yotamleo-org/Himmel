@@ -3,7 +3,7 @@
 # verify: feature
 # mutate: scripts/docs/gen-tooling-catalog.sh::return f"in this repo: {code(rel + '/')}"
 # not-shown: the other second places (the higgsfield model check, the luna-mcp package files and the mutate lines of two older drivers), which the suites on GitHub cover (https://github.com/yotamleo-org/Himmel)
-set -u
+set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -37,10 +37,11 @@ else
     bad="catalog"
 fi
 for name in domain-modeling pstack higgsfield-prompting; do
-    if node --test --test-name-pattern='marketplace|plugin\.json|model catalog' "scripts/lanes/tests/$name-plugin.test.mjs" >"$w/$name.log" 2>&1; then
+    if node --test "scripts/lanes/tests/$name-plugin.test.mjs" >"$w/$name.log" 2>&1; then
         echo "3. $name plugin test: green"
     else
         echo "3. $name plugin test: red"
+        tail -n 20 "$w/$name.log"
         bad="$bad $name"
     fi
 done
