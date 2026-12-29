@@ -26,6 +26,10 @@ allow='scripts/lint/no-tmp-literal-allow.tsv'
 printf '%s\n' '{"cap":400,"kinds":[]}' > "$table" || setup table
 printf '%s\n' '| Kind | Class | Sender | Message |' > "$bridge" || setup documentation
 cp "$root/$allow" "$allow" || setup scratch
+for list in scripts/jira/src/release/version-write-lists.ts scripts/jira/src/release/version-writes.ts scripts/telegram/test-message-classes.sh scripts/cr/test-pr-check-run.sh; do
+    mkdir -p "${list%/*}" || setup layout
+    cp "$root/$list" "$list" || setup lists
+done
 printf '%s\n' "export default [{slug: 'docs-map'}]" > site/astro.config.mjs || setup sidebar
 printf '%s\n' 'README.md' > site/allowlist.txt || setup pages
 printf '%s\n' 'bash scripts/telegram/chief-route.ts reply --kind chief-reply operator ready' > scripts/dispatch.sh || setup sender
