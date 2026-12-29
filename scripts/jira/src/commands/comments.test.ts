@@ -141,15 +141,16 @@ describe('registerComments (comments <key>)', () => {
   });
 
   it('stops on an empty page even when total lies (no infinite loop)', async () => {
-    mockRequest
-      .mockResolvedValueOnce({ comments: pageOf(3, 1), startAt: 0, maxResults: 50, total: 999 })
-      .mockResolvedValue({ comments: [], startAt: 3, maxResults: 50, total: 999 });
+    mockRequest.mockImplementation(async (_method: string, path: string) => ({
+      comments: path.includes('startAt=0&') ? pageOf(3, 1) : [],
+      total: 999,
+    }));
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
     await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     const out = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(out.match(/^author-\d+\t/gm)).toHaveLength(3);
-    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(mockRequest).toHaveBeenCalledTimes(4);
   });
 
   it('a single page that already covers total makes exactly one request', async () => {

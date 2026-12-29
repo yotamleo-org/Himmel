@@ -19,24 +19,23 @@ const PAGE_MAX = 100;
 
 async function readCommentPages(key: string, req: typeof request) {
   const all: JiraCommentEntry[] = [];
-  let pages = 0;
+  let requests = 0;
   for (;;) {
     const page = await req<JiraCommentResp>(
       'GET',
       `/issue/${key}/comment?startAt=${all.length}&maxResults=${PAGE_MAX}`,
     );
+    requests++;
     const got = page.comments ?? [];
-    if (got.length === 0) break;
-    pages++;
     all.push(...got);
-    if (typeof page.total !== 'number' || all.length >= page.total) break;
+    if (got.length === 0 || typeof page.total !== 'number' || all.length >= page.total) break;
   }
-  return { comments: all, pages };
+  return { comments: all, requests };
 }
 
 export async function fetchAllComments(key: string, req: typeof request): Promise<JiraCommentEntry[]> {
   const first = await readCommentPages(key, req);
-  if (first.pages < 2) return first.comments;
+  if (first.requests < 2) return first.comments;
 
   const { comments } = await readCommentPages(key, req);
   if (comments.length !== first.comments.length || comments.some((c, i) => c.id !== first.comments[i].id)) {
