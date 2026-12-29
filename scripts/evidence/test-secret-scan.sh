@@ -515,6 +515,13 @@ own_bad 'used before it is made' 3 "$USE" "$MK"
 own_bad 'a failure branch that only logs' 4 "$MKT echo no" "$USE"
 own_bad 'a failure function that returns' 5 'fail() { echo no; }' "$MKT fail \"no\"" "$USE"
 own_bad 'a failure function nobody defines' 4 "$MKT fail \"no\"" "$USE"
+own_bad 'a link copied with cp --archive' 5 "$MK" 'cp --archive "$src" "$w/h"' 'cat "$w/h/.env"'
+own_bad 'made in a pipeline that takes both streams' 5 'true |&' "$MK" "$USE"
+own_bad 'a failure function that returns before its exit' 5 'fail() { return 0; exit 1; }' "$MKT fail \"no\"" "$USE"
+own_bad 'a failure branch that returns before its exit' 4 "$MKT { return 0; exit 1; }" "$USE"
+own_bad 'a sourced file' 5 "$MK" 'source ./conf' "$USE"
+own_bad 'a file read with a dot' 5 "$MK" 'cd . && . ./conf' "$USE"
+own_bad 'built text run with eval' 5 "$MK" 'eval "$x"' "$USE"
 own_bad 'a link made with ln' 5 "$MK" 'ln -s "$HOME" "$w/h"' 'cat "$w/h/.env"'
 own_bad 'a link copied with cp -R' 5 "$MK" 'cp -R "$src" "$w/h"' 'cat "$w/h/.env"'
 own_bad 'a link made by a script language' 5 "$MK" 'node -e "fs.symlinkSync(a, b)"' "$USE"

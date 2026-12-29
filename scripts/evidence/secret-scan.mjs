@@ -262,14 +262,15 @@ function dropScratchHome(lines) {
     });
 }
 const SCRATCH_NEW = /^([a-z_]+)="?\$\(mktemp -d "\$(?:TMPDIR|HOME|\{TMPDIR:\?\}|\{HOME:\?\})\/[A-Za-z0-9_-]+\.XXXXXX"\)"? \|\| (.*)$/;
-const LEAVES = /^(?:exit [1-9]|\{ [^{}]*; exit [1-9]; \})(?: *#.*)?$/;
-const LINK_MAKER = /symlink|(?<![\w-])(?:ln|tar|rsync|cpio|unzip)(?![\w-])|(?<![\w-])cp\s+(?:\S+\s+)*?-[A-Za-z]*[adPRrs]/;
+const LEAVES = /^(?:exit [1-9]|\{ (?:echo "(?:[^"`\\$]|\$[1*@])*"(?: >&2)?; )?exit [1-9]; \})(?: *#.*)?$/;
+const LINK_MAKER = /symlink|(?<![\w-])(?:ln|tar|rsync|cpio|unzip)(?![\w-])|(?<![\w-])cp\s+(?:\S+\s+)*?-/;
+const RUNS_UNSEEN = /(?:^|[;&|({`]|(?<![\w-])(?:then|do|else))\s*(?:(?:builtin|command)\s+)?(?:source|eval|\.)\s/;
 function topLevel(before) {
     let depth = 0;
     const closed = before.every((l) => {
         if (/^\s*#/.test(l)) return true;
         const s = l.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '_').replace(/(^|\s)#.*$/, '');
-        if (/["']|<<|(?:\\|&&|\|)\s*$/.test(s)) return false;
+        if (/["']|<<|[\\&|]\s*$/.test(s)) return false;
         for (const [t] of s.matchAll(/(?<![\w$-])(?:if|case|do|fi|esac|done)(?![\w-])|[{}()]/g)) depth += /^(?:if|case|do|\{|\()$/.test(t) ? 1 : -1;
         return depth >= 0;
     });
@@ -304,7 +305,7 @@ function scratchLine(lines, name) {
     return only && made.length === 1 && topLevel(lines.slice(0, made[0])) ? made[0] : -1;
 }
 function dropScratchPaths(lines) {
-    if (lines.some((l) => !/^\s*#/.test(l) && LINK_MAKER.test(l))) return lines;
+    if (lines.some((l) => !/^\s*#/.test(l) && (LINK_MAKER.test(l) || RUNS_UNSEEN.test(l)))) return lines;
     const roots = lines.map((l) => SCRATCH_NEW.exec(l)?.[1]).filter(Boolean)
         .map((name) => ({ name, at: scratchLine(lines, name) })).filter((r) => r.at >= 0);
     return lines.map((l, i) => {
