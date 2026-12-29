@@ -403,47 +403,7 @@ README's fork-delta section).
   for a read-only index — a connect failure surfaces loudly in `/mcp`, never as
   a silent empty index.
 
-### claude-obsidian (plugin)
-
-**Tier:** ON-DEMAND (`claude-obsidian@himmel` — installed, disabled by default; `plugin-profile.sh enable claude-obsidian`).
-**What:** Obsidian vault companion skills — setup, scaffolding, wiki management, ingestion, search.
-**Skills:**
-
-| Skill | Trigger | Purpose |
-|-------|---------|---------|
-| `claude-obsidian:wiki` | `/wiki`, "set up wiki", "obsidian vault", "second brain" | Bootstrap vault, scaffold structure, check state |
-| `claude-obsidian:wiki-ingest` | "ingest", "batch ingest", multiple files | Parallel ingestion of sources into vault |
-| `claude-obsidian:wiki-lint` | "lint the wiki", "health check", "find orphans" | Vault health audit |
-| `claude-obsidian:save` | "save to vault", "add this to obsidian" | Save conversation content to vault |
-| `claude-obsidian:canvas` | "create canvas", "visualize as canvas" | Build Obsidian canvas files |
-| `claude-obsidian:autoresearch` | "research and save", "research into vault" | Research + auto-save to vault |
-| `claude-obsidian:wiki-query` | "query the wiki", "search vault" | Search across vault |
-
 ---
-
-### obsidian-second-brain (REMOVED)
-
-Removed from the himmel marketplace and from every profile. The Telegram bridge
-and `lane-content` loaded it on every spawn for about 2.4k-3.5k tokens, and it
-earned nothing: 0 skill calls in 457 bridge runs over 30 days, and `lane-content`
-was never launched. Its one used piece, the MIT `validate-ai-first.sh`
-PostToolUse write hook, now ships in `obsidian-triage` (`hooks/validate-ai-first.sh`,
-licence header kept). The upstream project is still credited in
-[credits.md](credits.md). Nothing in himmel enables it any more. If a plugin
-copy is still installed on a machine, uninstall it (`claude plugin uninstall
-obsidian-second-brain@himmel`). A user-scope clone under `~/.claude/skills/`
-is not a plugin and that command does not touch it: move the directory out of
-`~/.claude/skills/` by hand.
-
-**Research toolkit:** was never adopted; the decision record is
-`specs/adr/adr-obsidian-second-brain-research-toolkit.md` in the handover state
-repo.
-
----
-
-### obsidian-skills (`kepano/obsidian-skills`)
-
-**What:** Skills for working with Obsidian vaults — reading notes, searching, creating entries.
 
 ### openai-codex (codex plugin)
 
@@ -456,11 +416,9 @@ vendors — the codex plugin, the claude CLI, hermes (see the hermes pin revert
 precedent, #1929) — deliberately track upstream LATEST, with our last
 reviewed version as an informal floor, never locked to a himmel fork/pin;
 upstream is already ≥ v1.0.6 here, so no pin or drift mechanism is needed.
-Smaller community plugins (claude-obsidian, qmd) keep the opposite posture —
+Smaller community plugins (qmd) keep the opposite posture —
 pin-or-better plus a drift advisory (`scripts/check-plugin-drift.sh` /
-`scripts/plugin-upstreams.json`) — claude-obsidian is the exemplar (a plain
-pin since its fork was retired at v2.2.0; qmd is the remaining
-fork). The
+`scripts/plugin-upstreams.json`); qmd is the carried fork. The
 SessionEnd `Hook cancelled` 5s-timeout noise is tracked upstream
 at openai/codex-plugin-cc#474. The `yotamleo/codex-plugin-cc` fork and tag
 `v1.0.6-himmel.1` remain parked, unreferenced by any marketplace entry.
@@ -712,7 +670,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
 `scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
 user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
-retired earlier and the ids were NOT renumbered), C2 shadowed claude-obsidian, C3 dirty
+retired earlier and the ids were NOT renumbered), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
