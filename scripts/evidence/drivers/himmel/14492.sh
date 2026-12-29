@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: of two session ends one after the other the first starts a where-are-we collection and the second, within 30 minutes, starts none
-# verify: feature
+# verify: fix
 # mutate: scripts/hooks/refresh-where-are-we-on-end.sh::touch "$_wa_attempt" 2>/dev/null || true
 # not-shown: the real collector and its GitHub and Jira reads (a stand-in counts the starts), the stop queue (the hook runs its job at once here), the 30 minute edge itself, and macOS
 set -u
