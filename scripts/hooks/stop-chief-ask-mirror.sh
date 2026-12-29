@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "stop-chief-ask-mirror.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HOOKS/../.." && pwd)"

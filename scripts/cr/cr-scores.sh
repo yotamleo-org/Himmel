@@ -628,3 +628,9 @@ if (hasReasons) {
   }
 }
 '
+scores_rc=$?
+count_args=()
+[ -z "$SINCE" ] || count_args+=(--since "$SINCE")
+[ -z "$UNTIL" ] || count_args+=(--until "$UNTIL")
+node "$here/coderabbit-count.mjs" "${count_args[@]+"${count_args[@]}"}" || echo "cr-scores.sh: the CodeRabbit count failed" >&2
+exit "$scores_rc"
