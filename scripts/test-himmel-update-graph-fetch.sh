@@ -376,6 +376,8 @@ if sys.argv[3] == "truncated":
     body = body[:len(body) // 2]
 if sys.argv[3] == "broken":
     body = body[:10] + bytes([255]) * (len(body) - 10)
+if sys.argv[3] == "trailing":
+    body += gzip.compress(raw)[:10]
 gz = "0" * 64 if sys.argv[3] == "bad-packed" else hashlib.sha256(body).hexdigest()
 js = "0" * 64 if sys.argv[3] == "bad-content" else hashlib.sha256(raw).hexdigest()
 open(sys.argv[1], "wb").write(body)
@@ -423,11 +425,11 @@ check_eq "the installed graph equals the source" "$(cat "$SRC/graph.json")" "$(c
 older() {
     python3 - "$1/scripts/himmel-update.sh" <<'PY' || { echo "FAIL: could not take the packed graph out of the update script"; exit 1; }
 import sys
-look = 'git -C "$ROOT" cat-file -e "$fetched:graph.json.gz" 2>/dev/null'
+look = 'listed=$(git -C "$ROOT" ls-tree --name-only "$fetched" graph.json.gz 2>/dev/null)'
 text = open(sys.argv[1], encoding="utf-8").read()
 if text.count(look) != 1:
     sys.exit(1)
-open(sys.argv[1], "w", encoding="utf-8").write(text.replace(look, "false"))
+open(sys.argv[1], "w", encoding="utf-8").write(text.replace(look, 'listed=""'))
 PY
 }
 
@@ -466,6 +468,13 @@ pack "$PACKED_JSON" truncated; plant_packed
 refused_packed "cut off" "graph.json.gz is damaged"
 pack "$PACKED_JSON" broken; plant_packed
 refused_packed "broken" "graph.json.gz is damaged"
+pack "$PACKED_JSON" trailing; plant_packed
+refused_packed "cut-off second part" "graph.json.gz is damaged"
+mkdir -p "$TMP/git-err"
+printf '%s\n' '#!/bin/sh' 'case "$*" in *ls-tree*graph.json.gz) exit 128 ;; esac' "exec '$(command -v git)' \"\$@\"" > "$TMP/git-err/git"
+chmod +x "$TMP/git-err/git"
+pack "$PACKED_JSON"; plant_packed
+PATH="$TMP/git-err:$PATH" refused_packed "tree error" "the graph-data tree could not be read"
 pack "$PACKED_JSON" bad-packed; plant_packed
 refused_packed "packed checksum" "graph.json.gz does not match its checksum"
 pack "$PACKED_JSON" bad-content; plant_packed

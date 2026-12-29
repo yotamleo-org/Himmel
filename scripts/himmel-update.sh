@@ -2954,8 +2954,10 @@ sync_graph() {
     mkdir -p "$out" || { _graph_ast_only "could not create $out"; return 0; }
     # prim-ok: the staging dir must sit inside graphify-out/ so each install step is a same-filesystem rename
     stage=$(mktemp -d "$out/.graph-fetch.XXXXXX") || { _graph_ast_only "could not create a staging dir in $out"; return 0; }
-    local packed="" why
-    if git -C "$ROOT" cat-file -e "$fetched:graph.json.gz" 2>/dev/null; then
+    local packed="" why listed
+    listed=$(git -C "$ROOT" ls-tree --name-only "$fetched" graph.json.gz 2>/dev/null) \
+        || { _graph_ast_only "the graph-data tree could not be read"; return 0; }
+    if [ -n "$listed" ]; then
         packed=1
         for f in graph.json.gz graph.json.sha256; do
             git -C "$ROOT" show "$fetched:$f" > "$stage/$f" 2>/dev/null \
@@ -2987,7 +2989,7 @@ with open(out, "wb") as fh:
         fh.write(part)
         if not part and not body:
             break
-if not unz.eof:
+if not unz.eof or unz.unused_data:
     stop("graph.json.gz is damaged")
 if want.get("graph.json") != got.hexdigest():
     stop("the unpacked graph.json does not match its checksum")' "$stage/graph.json.gz" "$stage/graph.json.sha256" "$stage/graph.json" "${HIMMEL_UPDATE_GRAPH_MAX_BYTES:-536870912}" > "$stage/.unpack" 2>/dev/null \
