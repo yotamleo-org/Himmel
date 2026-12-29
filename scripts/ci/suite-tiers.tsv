@@ -1205,6 +1205,7 @@ scripts/test-template-verdicts-shellcheck-exclude.sh	local	behaviour suite, 0 ca
 scripts/test-tmp-reap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-uninstall-leftovers.sh	local	flow:install-cycle, one project install and uninstall for the folders and files left behind
 scripts/test-uninstall-home-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-plugins.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-legacy.sh	local	behaviour suite, 0 catches in the 400-PR audit window
