@@ -40,8 +40,9 @@ The chief supplies these paths in the launching shell:
   skip without the pinned jar, and a missing-Java test matched loosely on
   ENOENT), a later change in `test/render.test.ts` (`608952484`,
   the render test uses a temp cache dir and a temp HOME for npm), and the
-  re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), instead requires
-  `19ac945c4666db8b80a8b7e76a0646e5ff49108b30364c6e18b5d6a5f90ed383`.
+  re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), and a change in
+  `worker.ts` (on Node a view that throws prints only the message), instead requires
+  `aef38c1bfb2f9ec88759c73a07ba2fbbdc145843e7ce3542698349f1fd686eee`.
   `test-model-check-report.sh` fails if the vendored tree in the checkout stops
   hashing to this pin.
   That variant changes `run.ts` to forbid automatic installation and includes
