@@ -25,8 +25,8 @@ ready_pass_origin "$fx29" "$P29"
 fx29_git checkout -q -b a29 "$P29"
 printf 'a\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm a
 A29=$(fx29_git rev-parse HEAD)
-printf 'b\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm b
-B29=$(fx29_git rev-parse HEAD)
+B29=$(ready_pass_merge_main "$fx29") || { echo "FAIL: ready_pass_merge_main" >&2; exit 1; }
+M29=$(fx29_git rev-parse refs/remotes/origin/main)
 fx29_git checkout -q -b s29 "$P29"
 printf 's\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm s
 S29=$(fx29_git rev-parse HEAD)
@@ -41,17 +41,17 @@ go29() {
 }
 V29="$ROOT29/$VSCOPE/verdicts"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "$KP"-1-judge-J
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "8732-b0: the no-op GO at B with no NO-GO anywhere is written" "$(go29 "$B29")" "0:go"
 N29="$V29/J/delta-noop-$B29.md"
 VSIGN=0 verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-awk '{ print } /^pr: 93$/ { print "delta: no-op\ndelta-judged: " root "\ndelta-class: none" }' root="$A29" "$N29" > "$GO_TMP/n29" && mv "$GO_TMP/n29" "$N29"
+awk '{ print } /^pr: 93$/ { print "delta: no-op\ndelta-judged: " root "\ndelta-class: none\ndelta-main: " main }' root="$A29" main="$M29" "$N29" > "$GO_TMP/n29" && mv "$GO_TMP/n29" "$N29"
 vsign J "$N29" || exit 1
 check "I6 unrouted: a header no-op GO on an unrouted real GO carries" \
   "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$GO_TMP/i6-date:$PATH" go29 "$B29")" "0:go"
 check "I6 unrouted: a header no-op GO on an unrouted real GO still carries on and after 2026-12-15" \
   "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$GO_TMP/i6-date:$PATH" go29 "$B29")" "0:go"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." "${KP}-1-judge-K"
 check "8732-a: a no-op GO at B after K's NO-GO at A is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/$KP-1-judge-K.md"
@@ -67,8 +67,8 @@ chmod 600 "$V29/K/$KP-1-judge-K.md"
 VEXTRA=$'reason quotes **NO-GO** for head `'"$A29"$'`\n' verdict "$ROOT29" K "**GO** for head \`$S29\`." "$KP"-1-judge-K
 check "8732-g: a NO-GO quoted in a GO record's evidence does not veto" "$(go29 "$B29")" "0:go"
 rm -f "$V29/K/$KP-1-judge-K.md"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$C29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$B29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$C29\`." "delta-noop-$C29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$C29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$B29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$C29\`." "delta-noop-$C29"
 check "8732-d: a no-op chain cycle (B on C, C on B) is refused (exit 10)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/delta-noop-$B29.md" "$V29/J/delta-noop-$C29.md"
 verdict "$ROOT29" J "**GO** for head \`$B29\`." "$KP"-1-judge-J-b
@@ -76,7 +76,7 @@ check "8732-e0: a real GO of J at B is written" "$(go29 "$B29")" "0:go"
 verdict "$ROOT29" K "**NO-GO** for head \`$B29\`." "$KP"-1-judge-K
 check "8732-e: a real GO of J at B with K's NO-GO at B is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/$KP-1-judge-J-b.md" "$V29/K/$KP-1-judge-K.md"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." "$KP"-1-judge-K
 # shellcheck disable=SC2016  # the backticks are literal verdict-line text
 VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." "$KP"-1-judge-J-s
@@ -102,7 +102,7 @@ go29s() {
   printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$1" ] && echo go || echo none)"
   rm -f "$ROOT29/.locks/go/93.$1"
 }
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" "nogo-cause: ci"
 hv29 J judge-t2 "**GO** for head \`$A29\`." "$T2_29" ""
 check "9845-a: K's older ci NO-GO at the root that J's real GO there does not name vetoes the no-op GO (exit 10, no GO)" "$(go29 "$B29")" "10:none"
@@ -128,10 +128,10 @@ printf '# VERDICT J - bind-pr93-%s\n\nwriter-session: s\nwritten-at: %s\n\n## Ve
 vsign J "$V29/J/bind-pr93-$A29.md"
 check "9845-h: a bound record naming K, stamped after K's NO-GO, does not supersede it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/judge.md" "$V29/J/branch-go.md" "$V29/J/bind-pr93-$A29.md"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$P29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "delta-noop-$A29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$P29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "delta-noop-$A29"
 hv29 K judge "**NO-GO** for head \`$A29\`." "$T1_29" "nogo-cause: ci"
 hv29 J judge-p "**GO** for head \`$P29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "9845-e: a named NO-GO at a hop below the root still vetoes (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/judge.md" "$V29/J/judge-p.md" "$V29/J/delta-noop-$A29.md" "$V29/J/delta-noop-$B29.md"
 
@@ -240,8 +240,8 @@ T29=$(fx29_git rev-parse HEAD)
 fx29_git rm -q scripts/ci/t.sh && fx29_git commit -qm d
 D29=$(fx29_git rev-parse HEAD)
 ready_pass_ledger "$fx29" "$D29"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$T29\`." "delta-noop-$T29"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$T29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$D29\`." "delta-noop-$D29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$T29\`." "delta-noop-$T29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$T29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$D29\`." "delta-noop-$D29"
 check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta is refused (exit 10, no GO)" "$(go29 "$D29")" "10:none"
 VPR=
 
@@ -427,7 +427,7 @@ vsign J "$V29/K/$KP-1-judge-K.md"
 j29 "$S2_29"
 weak29 "9296-r8: a prior signed under another qid is no prior" r8 J "$S2_29"
 rm -rf "$V29"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" K "**GO** for head \`$W29\`." "delta-noop-$W29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" K "**GO** for head \`$W29\`." "delta-noop-$W29"
 j29 "$S2_29"
 weak29 "9296-r9: a signed no-op record is no prior" r9 J "$S2_29"
 rm -rf "$V29"
@@ -498,7 +498,7 @@ ready_pass_ledger "$fx29" "$D29W"
 VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**GO** for head \`$A29\`." "$KP"-1-judge-K
 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" K "**GO** for head \`$C29W\`." "$KP"-1-judge-K2
 j29 "$D29W"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$C29W"$'\ndelta-class: none\n' verdict "$GO_TMP/r11-src" K "**GO** for head \`$A29\`." swap
+VEXTRA=$'delta: no-op\ndelta-judged: '"$C29W"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$GO_TMP/r11-src" K "**GO** for head \`$A29\`." swap
 swap29 "$V29/K/$KP-1-judge-K.md" "$GO_TMP/r11-src/$VSCOPE/verdicts/K/swap.md"
 mkdir -p "$GO_TMP/r11-tmp"
 TMPDIR="$GO_TMP/r11-tmp" weak29 "9296-r11: a prior swapped for a no-op is classified from the bytes go.sh read" r11 J "$D29W"
@@ -585,7 +585,7 @@ cp -R "$HERE/../../lib" "$S31/scripts/lib"
 cp "$HERE/../../cr/anchor-handoff.sh" "$S31/scripts/cr/anchor-handoff.sh"
 # shellcheck disable=SC2016  # the stub bodies must expand at run time, not here
 {
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${READY_CHECK_LIVE_VERIFY-absent}" > "${0%/*}/live.seen"' 'sleep "${STUB_RC_SLEEP:-0}"' 'echo "stub ready-check output"' 'echo "${STUB_PROOF_LINE-REFACTOR-PROOF: no}"' 'exit "${STUB_RC_READY:-0}"' > "$S31/scripts/handover/chief-kit/ready-check.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "stub cr-disposition output"' 'exit "${STUB_RC_DISP:-0}"' > "$S31/scripts/handover/chief-kit/cr-disposition.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'sleep "${STUB_WV_SLEEP:-0}"' 'exit 0' > "$S31/scripts/handover/chief-kit/write-verdict.sh"
 }
@@ -603,6 +603,11 @@ fresh31
 rc=0; out=$(STUB_RC_DISP=2 go31 77 "$SHA") || rc=$?
 check    "9479 T3 RED: cr-disposition check rc 2 -> exit 11 (a false finding was exit 9)" "$rc" "11"
 check    "9479 T3: cr-disposition rc 2 writes no GO" "$(gofiles31)" "0"
+
+fresh31
+rc=0; out=$(STUB_PROOF_LINE="" go31 77 "$SHA") || rc=$?
+check    "13383 a missing REFACTOR-PROOF line refuses a plain GO (exit 8)" "$rc" "8"
+check    "13383 a missing REFACTOR-PROOF line writes no GO" "$(gofiles31)" "0"
 
 for rc31 in 2 3 96 124 127 137; do
     fresh31

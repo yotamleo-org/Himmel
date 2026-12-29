@@ -65,6 +65,10 @@ j_read_ranged() {
         "$(printf '%s' "$1" | jq -Rs .)" "$2" "$3" "$(printf '%s' "$4" | jq -Rs .)" "$(printf '%s' "${5:-tu-$2-$3}" | jq -Rs .)"
 }
 
+from_agy() {
+    jq -c '. + {caller_harness:"antigravity"}' <<<"$1"
+}
+
 read_ok() {
     jq -cn --arg p "$1" --argjson o "$2" --argjson l "$3" --arg s "$4" --arg t "tu-$2-$3" --argjson tot "$5" '
         {tool_name:"Read", session_id:$s, tool_use_id:$t, tool_input:{file_path:$p, offset:$o, limit:$l},
@@ -91,6 +95,23 @@ assert_stderr_contains "whole-file deny names the literal retry" "Retry: Read fi
 assert_stderr_contains "whole-file deny names the first page" "offset=1 limit=5"
 assert_stderr_contains "whole-file deny names the second page" "offset=6 limit=5"
 assert_stderr_contains "whole-file deny says read in pages, not stop" "read it in pages"
+
+rc=$(run_case "$(from_agy "$(j_read "$BIG_FILE" sess-agy)")" "HIMMEL_CONSOLE_LEG=1")
+assert_rc "Antigravity: whole-file read over limit denies" 2 "$rc"
+assert_stderr_contains "Antigravity: deny names its range words" "StartLine=<n> EndLine=<m>"
+assert_stderr_contains "Antigravity: deny names the literal retry" "Retry: read_file Path=$BIG_FILE StartLine=1 EndLine=5"
+assert_stderr_contains "Antigravity: the last page ends at the last line" "StartLine=6 EndLine=10"
+if grep -q "offset" "$WORK/stderr"; then
+    echo "FAIL Antigravity: deny names Claude's words: $(cat "$WORK/stderr")"
+    FAILED=$((FAILED + 1))
+else
+    echo "PASS Antigravity: deny leaves out Claude's words"
+fi
+rc=$(run_case "$(from_agy "$(j_bash "cat $BIG_FILE" sess-agy)")" "HIMMEL_CONSOLE_LEG=1")
+assert_rc "Antigravity: cat over limit denies" 2 "$rc"
+assert_stderr_contains "Antigravity: cat deny names its range words" "StartLine=1 EndLine=5"
+rc=$(run_case "$(from_agy "$(j_read_ranged "$BIG_FILE" 1 5 sess-agy)")" "HIMMEL_CONSOLE_LEG=1")
+assert_rc "Antigravity: ranged read allows" 0 "$rc"
 
 rc=$(run_case "$(j_read "$SMALL_FILE" sess-smallfile)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "whole-file read under limit allows" 0 "$rc"

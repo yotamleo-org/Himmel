@@ -612,13 +612,16 @@ test('live repo check', () => {
   assert.equal(r.status, 0, `profile-matrix --check on the repo exited ${r.status}\n${r.stderr}`);
 });
 
-test('live repo decides all 35 launch profiles', () => {
+test('live repo decides all 36 launch profiles', () => {
   const r = spawnSync('node', [GEN, '--json', '--root', REPO], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   const roles = Object.keys(jget(REPO, ROLES).profiles);
-  assert.equal(roles.length, 35);
-  assert.equal(j.cells.length, 70);
+  assert.equal(roles.length, 36);
+  assert.equal(j.cells.length, 72);
+  for (const harness of ['antigravity', 'codex']) {
+    assert.equal(j.cells.find(c => c.profile === 'graphify' && c.harness === harness)?.decision, 'not-applicable');
+  }
   const launchable = (h) => j.cells.filter((c) => c.harness === h && (c.decision === 'generate' || c.decision === 'hand')).length;
   assert.equal(launchable('antigravity'), 22);
   assert.equal(launchable('codex'), 23);

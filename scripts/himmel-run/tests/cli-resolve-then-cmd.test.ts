@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { resolveThenCmd } from '../src/index.js';
 
 describe('resolveThenCmd', () => {
@@ -84,5 +85,75 @@ describe('resolveThenCmd', () => {
   it('prefers --then-cmd-json when both are given', () => {
     const out = resolveThenCmd('legacy,format', '["json","format"]');
     expect(out).toEqual(['json', 'format']);
+  });
+});
+
+async function cli(...args: string[]) {
+  vi.resetModules();
+  const run = vi.fn(async () => ({ exitCode: 0, summary: 'ok', runId: 'r' }));
+  const inspect = vi.fn(async () => 'replay');
+  vi.doMock('../src/run.js', () => ({ run }));
+  vi.doMock('../src/inspect.js', () => ({ inspect }));
+  const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+  const argv = process.argv;
+  process.argv = ['node', entry, ...args];
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  try {
+    await import('../src/index.js');
+    return { run, inspect, exits: exitSpy.mock.calls.map((c) => c[0]) };
+  } finally {
+    process.argv = argv;
+    exitSpy.mockRestore();
+    stdoutSpy.mockRestore();
+    errSpy.mockRestore();
+    vi.doUnmock('../src/run.js');
+    vi.doUnmock('../src/inspect.js');
+  }
+}
+
+describe('the command line', () => {
+  it('--no-cache reaches the run as noCache', async () => {
+    const { run, exits } = await cli('tag', '--no-cache', '--', 'true');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ noCache: true }));
+    expect(exits).not.toContain(1);
+  });
+
+  it('keeps a -- that belongs to the wrapped command', async () => {
+    const { run } = await cli('tag', '--', 'git', 'diff', '--', 'x');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ cmd: ['git', 'diff', '--', 'x'] }));
+  });
+
+  it('accepts a literal separator as an attached regex', async () => {
+    const { run } = await cli('tag', '--redact-regex=--', '--', 'true');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ redactRegex: ['--'], cmd: ['true'] }));
+  });
+
+  it('accepts a regex operand that looks like a wrapper option', async () => {
+    const { run } = await cli('tag', '--summary-regex', '--redact-regex', '--', 'true');
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ summaryRegex: '--redact-regex', cmd: ['true'] }));
+  });
+
+  it('replays a run without a wrapped command', async () => {
+    const { run, inspect, exits } = await cli('tag', '--inspect', 'r');
+    expect(inspect).toHaveBeenCalledWith('tag', 'r');
+    expect(run).not.toHaveBeenCalled();
+    expect(exits).toEqual([0]);
+  });
+
+  it.each([
+    ['a missing regex before a plain command', ['tag', '--redact-regex', '--', 'true']],
+    ['a missing retry list before a plain command', ['tag', '--retry-on', '--', 'true']],
+    ['a missing inspection id before a plain command', ['tag', '--inspect', '--', 'true']],
+    ['an option value that is --', ['tag', '--redact-regex', '--', '--', 'true']],
+    ['a stray argument before such a value', ['tag', 'echo', '--redact-regex', '--', '--', 'true']],
+    ['a stray argument before inspection', ['tag', 'typo', '--inspect', 'r']],
+    ['a stray argument before --', ['tag', 'typo', '--', 'true']],
+  ])('refuses %s', async (_name, args) => {
+    const { run, inspect, exits } = await cli(...args);
+    expect(exits).toEqual([2]);
+    expect(run).not.toHaveBeenCalled();
+    expect(inspect).not.toHaveBeenCalled();
   });
 });

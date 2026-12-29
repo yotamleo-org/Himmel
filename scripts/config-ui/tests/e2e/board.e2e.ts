@@ -1077,3 +1077,14 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
     }
   });
 }
+
+test("a card's Sector picker offers the areas set in Himmel's settings, one with no ticket yet included", async ({ page }) => {
+  const errs = consoleErrors(page);
+  await open(page);
+  writeFileSync(join(h.home, ".himmel", "config.json"), JSON.stringify({ jira: { sectorAreas: ["Field ops", "Paper work"] } }));
+  await go(page, "#/board");
+  const pick = page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-theme");
+  await expect(pick.locator("option")).toHaveText(["(no sector)", "Field ops", "Paper work", "Visibility"]);
+  await expect(pick.locator("option:checked")).toHaveText("Visibility");
+  expect(errs).toEqual([]);
+});

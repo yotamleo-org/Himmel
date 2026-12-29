@@ -1,5 +1,6 @@
 // The rows of the state database as the Status page shows them: what needs the operator, what runs, what waits, and what nobody has.
 import type { DbRow } from "./status-db";
+import { droppedOf } from "./status-dropped";
 import type { Ask, Work, WorkRow } from "./status-types";
 
 export const SILENT_MS = 3 * 3_600_000;
@@ -25,13 +26,14 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
     const key = KEY.exec(text(r.body.where))?.[0] ?? null;
-    return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}) };
+    return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}) };
   };
   const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);
   const own = work.filter((r) => r.body.kind !== "improve"), oldest = (a: WorkRow, b: WorkRow) => String(a.since).localeCompare(String(b.since));
   const kept = (state: string) => own.filter((r) => r.state === state && r.body.who).map((r) => show(r, reason(r))).sort((a, b) => Number(!!b.why) - Number(!!a.why) || oldest(a, b));
+  const audit = droppedOf(rows, plain, (s) => s.replace(KEYS, ""));
   return {
-    lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
+    ...(audit ? { audit } : {}), lists, lost: Number(rows.find((r) => r.type === "list" && r.body.text === "ledger")?.body.lost) || 0,
     dropped: own.filter((r) => !r.body.who).map((r) => show(r, "nobody")).sort(oldest), unstarted: kept("open"), running: kept("running"), waiting: kept("waiting"), merged,
     faster: [...work.filter((r) => r.body.kind === "improve").sort(byPlace), ...own.filter((r) => r.body.kind === "cap")].map((r) => show(r, r.state === "running" && r.body.who ? reason(r) : undefined)),
   };

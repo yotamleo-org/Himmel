@@ -413,7 +413,9 @@ cmd_tick() {
     mkdir -p "$LEASES" 2>/dev/null || { say "tick: cannot write $LEASES"; return 1; }
     { exec 8>>"$LEASES/.tick.lock"; } 2>/dev/null || { say "tick: cannot open the tick lock"; return 1; }
     # prim-ok: a non-blocking try-lock (-n): a tick that finds another running does nothing; with_lock only blocks
-    flock -n 8 || return 0
+    flock -n 8 || rc=$?
+    [ "$rc" -ne 1 ] || return 0
+    [ "$rc" -eq 0 ] || { say "tick: cannot take the tick lock (lock call exit $rc)"; return 1; }
     if why="$(skip_reason)"; then cache_write skipped; printf '# skipped %s\n' "$why"; return 5; fi
     scan || rc=$?
     if [ "$rc" -ne 0 ]; then cache_write unreadable; return 4; fi
