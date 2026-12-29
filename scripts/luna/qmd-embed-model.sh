@@ -187,7 +187,12 @@ maintenance_clear() {
 need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH; cannot read the index to verify its embed model"; }
 index_models() {
     maintenance_clear "$1" || return $?
-    sqlite3 -readonly "$1" "SELECT DISTINCT model FROM content_vectors ORDER BY model;" 2>/dev/null
+    local sql="SELECT DISTINCT model FROM content_vectors ORDER BY model;"
+    if [ "${2:-}" = reembed ]; then
+        sqlite3 "$1" "$sql"
+    else
+        sqlite3 -readonly "$1" "$sql" 2>/dev/null
+    fi
 }
 index_dims() {
     maintenance_clear "$1" || return $?
@@ -200,7 +205,7 @@ compare_index() {
     maintenance_clear "$idx" || return $?
     if [ ! -f "$idx" ]; then say "no index at $idx yet; nothing to compare"; return 0; fi
     need_sqlite
-    models="$(index_models "$idx")" || rc=$?
+    models="$(index_models "$idx" "${3:-}")" || rc=$?
     if [ "$rc" -ne 0 ]; then
         printf 'ERR qmd-embed-model: could not read content_vectors from %s\n' "$idx" >&2
         return 4
@@ -383,13 +388,18 @@ cmd_reembed() {
     [ "$copy" != "$live" ] || die 2 "--copy is the live index; reembed never writes the live index"
     maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
-    local resume=0 reuse=0
+    local resume=0 reuse=0 models
     if [ -e "$copy" ]; then
         [ ! "$copy" -ef "$live" ] || die 2 "--copy is the same file as the live index (link); reembed never writes the live index"
+        models="$(index_models "$copy" reembed)" || die 4 "cannot read $copy; leaving the copy in place"
         if [ -e "$copy.partial" ]; then
             reuse=1
-            ! compare_index "$copy" "$uri" >/dev/null 2>&1 || resume=1
-        elif compare_index "$copy" "$uri" >/dev/null 2>&1; then
+            if [ "$models" = "$uri" ]; then
+                resume=1
+            elif grep -Fxq -- "$uri" <<<"$models"; then
+                die 2 "$copy holds both $name and other vectors; refusing to clear finished work"
+            fi
+        elif [ -z "$models" ] || [ "$models" = "$uri" ]; then
             die 2 "$copy is a finished copy of an older live index; swap it in, or remove it to copy the current live index"
         else
             die 2 "$copy already exists and does not hold only $name vectors; remove it or pick another --copy"
@@ -430,7 +440,7 @@ cmd_reembed() {
 
     say "[4/4] model check on the copy"
     rc=0
-    compare_index "$copy" "$uri" || rc=$?
+    compare_index "$copy" "$uri" reembed || rc=$?
     [ "$rc" -eq 0 ] || die 5 "the copy failed its model check"
     rm -f "$copy.partial"
     say "built $copy with $name. To switch this host: bash $HERE/qmd-embed-model.sh swap --copy $copy"

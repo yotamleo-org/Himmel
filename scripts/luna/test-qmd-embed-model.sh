@@ -62,6 +62,10 @@ if [ "$1" = embed ] && [ "${2:-}" = --force ]; then
     echo "Embedded 3 chunks"
     exit 0
 fi
+if [ "$INDEX_PATH" = "${WAL_COPY:-}" ] && [ "$#" -eq 1 ]; then
+    sqlite3 "$WAL_COPY" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null || exit 1
+    rm -f "$WAL_COPY-wal" "$WAL_COPY-shm"
+fi
 echo "✓ All content hashes already have embeddings."
 EOF
 chmod +x "$STUBS"/*
@@ -309,6 +313,54 @@ fi
 rc=0; out=$(run bash "$SCRIPT" check 2>&1) || rc=$?
 assert_rc "check passes after the swap" 0 "$rc"
 if [ ! -e "$H/.cache/qmd/embed-swap.lock" ]; then pass "the swap lock is released after the commit"; else fail "the swap lock is released after the commit"; fi
+
+echo "== interrupted reembed"
+new_home 11b
+make_index "$(IDX)" 768 "$GEMMA"
+copy="$H/.cache/qmd/index.reembed-qwen.sqlite"
+make_index "$copy" 1024 "$QWEN" "$QWEN"
+sqlite3 "$copy" "PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+rm -f "$copy-wal" "$copy-shm"
+mkdir "$H/bin"
+cat >"$H/bin/sqlite3" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = -readonly ] && [ "$2" = "$WAL_COPY" ] && [ ! -e "$2-wal" ] && [ ! -e "$2-shm" ]; then
+    echo "unable to open database file (14)" >&2
+    exit 1
+fi
+exec "$REAL_SQLITE" "$@"
+EOF
+chmod +x "$H/bin/sqlite3"
+wal_path="$H/bin:$STUBS:$PATH"
+if [ "$(uname -s)" = Darwin ]; then wal_path="$STUBS:$PATH"; fi
+: >"$copy.partial"
+: >"$H/qmd.log"
+rc=0; out=$(run env PATH="$wal_path" REAL_SQLITE="$(command -v sqlite3)" WAL_COPY="$copy" \
+    bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_contains "a cleanly closed WAL copy resumes" "resuming" "$out"
+assert_not_contains "the WAL resume keeps finished vectors" "embed --force" "$(cat "$H/qmd.log")"
+assert_contains "the closed copy reaches the final model check" "[4/4] model check" "$out"
+assert_rc "the final model check reads the closed WAL copy" 0 "$rc"
+if [ ! -e "$copy.partial" ]; then pass "the verified WAL copy is finished"; else fail "the verified WAL copy is finished"; fi
+
+sqlite3 "$copy" "ALTER TABLE content_vectors RENAME TO saved_vectors;"
+: >"$copy.partial"
+: >"$H/qmd.log"
+before="$(cksum <"$copy")"
+rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "an unreadable model stops reembed" 4 "$rc"
+assert_contains "the read failure identifies the copy" "cannot read $copy" "$out"
+if [ ! -s "$H/qmd.log" ] && [ -f "$copy.partial" ] && [ "$before" = "$(cksum <"$copy")" ]; then
+    pass "a failed read leaves the partial copy intact without calling qmd"
+else
+    fail "a failed read leaves the partial copy intact without calling qmd"
+fi
+sqlite3 "$copy" "ALTER TABLE saved_vectors RENAME TO content_vectors; UPDATE content_vectors SET model='$GEMMA' WHERE hash='h1';"
+: >"$copy.partial"
+: >"$H/qmd.log"
+rc=0; out=$(run bash "$SCRIPT" reembed --model qwen --qmd-bin "$STUBS/qmd" 2>&1) || rc=$?
+assert_rc "a mixed copy cannot restart over finished vectors" 2 "$rc"
+assert_not_contains "a mixed copy never forces" "embed --force" "$(cat "$H/qmd.log")"
 
 echo "== swap lock"
 new_home 12
