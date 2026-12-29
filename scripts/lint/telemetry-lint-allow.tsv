@@ -19,6 +19,7 @@ gate-edge	scripts/eval/escapes.py	import judge_accuracy	scripts/eval/judge-accur
 gate-edge	scripts/eval/cr-ledger/cr_ledger_eval.py	from eval_runs import bootstrap_ci	scripts/eval/lib/eval_runs.py	import after a computed sys.path entry
 gate-edge	scripts/lib/suite-bwrap.sh	. "$_SB_LIBDIR/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/suite-bwrap.sh	"$_b"	-	variable or substitution in command position
+gate-edge	scripts/lib/suite-bwrap.sh	"$_sb_bin"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-bwrap.sh	eval "_hv=\${$_nm-}"	-	eval of a fixed assignment template with a variable name
 gate-edge	scripts/lib/suite-bwrap.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/lib/suite-bwrap.sh	"${SUITE_BWRAP_ARGV[@]}"	-	variable or substitution in command position
@@ -70,7 +71,7 @@ gate-edge	scripts/cr/review-round.sh	. "$lib/handover-path.sh"	scripts/lib/hando
 gate-edge	scripts/cr/review-round.sh	bash "$lib"	scripts/lib/shared-branch-lock.sh	unresolved word
 gate-edge	scripts/cr/review-round.sh	bash "$lock_lib"	scripts/lib/shared-branch-lock.sh	unresolved word
 gate-edge	scripts/cr/review-round.sh	node "$primary_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
-gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const atHead = findingRows.filter((o) => resolvesToHead(o.head));␤// On ... sha256:83c0df753ce20cc9	-	non-literal inline code
+gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const atHead = findingRows.filter((o) => resolvesToHead(o.head));␤// On ... sha256:5b08ead3456c9a53	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤const findings = new Map(), origSeverities = new Map();␤const pending = ... sha256:07acf11857462a45	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	node -e "$pending_list_js"	-	non-literal inline code
 gate-edge	scripts/cr/review-round.sh	require(e.AMEND_AUTH).filterLines(lines)) {	scripts/cr/ledger-amend-auth.js	non-literal require()
@@ -113,7 +114,7 @@ gate-edge	scripts/handover/chief-kit/ready-check.sh	"$JIRA_CMD"	scripts/jira/src
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$tb"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$to"	-	variable or substitution in command position
-gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15}	-	variable or substitution in command position
+gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 90}	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/non-gating-contexts.sh"	scripts/lib/non-gating-contexts.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
@@ -136,6 +137,7 @@ gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command p
 gate-edge	scripts/verify/check26.sh	python3 -I "$verify"	scripts/evidence/verify.py	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx[@]}"	-	variable or substitution in command position
+gate-edge	scripts/ci/run-shell-tests.sh	${_dfl[@]+"${_dfl[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/lib/core-spec-lines.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cov_gg"	scripts/lib/go-gate.sh	unresolved word
@@ -195,6 +197,18 @@ gate-edge	scripts/handover/merge-on-green.sh	"$himmel_repo/scripts/lib/check-pr-
 gate-edge	scripts/handover/merge-on-green.sh	"${_gh_view_cmd[@]}"	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"${dd_cmd[@]}"	scripts/setup/dedupe-plugin-installs.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	"${station[@]}"	scripts/handover/chief-kit/station-sync.sh	variable or substitution in command position
+gate-edge	scripts/handover/merge-on-green.sh	"${check[@]}"	scripts/handover/done-check.sh	variable or substitution in command position
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/timeout-bin.sh"	scripts/lib/timeout-bin.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/git-clean.sh"	scripts/lib/git-clean.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	. "$root/scripts/lib/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
+gate-edge	scripts/handover/done-check.sh	"$_TIMEOUT_BIN"	-	variable or substitution in command position
+gate-edge	scripts/handover/done-check.sh	node "$jira_js"	scripts/jira/src/index.ts	unresolved word
+gate-edge	scripts/handover/done-check.sh	node "$root/scripts/qa/qa-model-replay.mjs"	scripts/qa/qa-model-replay.mjs	unresolved word
+gate-edge	scripts/handover/done-check.sh	bash "${BASH_SOURCE[0]}"	scripts/handover/done-check.sh	unresolved word
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/handover-path.sh	scripts/lib/handover-path.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/user-slug.sh	scripts/lib/user-slug.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-model-replay.mjs	. scripts/lib/load-dotenv.sh	scripts/lib/load-dotenv.sh	relative path after a directory change
+gate-edge	scripts/qa/qa-lib.mjs	"$@"	-	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bk_to	scripts/jira/src/index.ts	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bo_to_gh	scripts/lib/gh-read.sh	variable or substitution in command position
 gate-edge	scripts/handover/merge-on-green.sh	$bo_to_ing	scripts/eval/bug-origin/bug-origin-report.py	variable or substitution in command position
@@ -227,6 +241,7 @@ gate-edge	scripts/handover/merge-on-green.sh	bash "$himmel_repo/scripts/handover
 gate-edge	scripts/handover/merge-on-green.sh	bash "$script"	scripts/testing/test-unwired-hooks.sh,scripts/observability/test-ledgers-registry.sh,scripts/ci/check-host-file-read-sinks.sh,scripts/ci/check-doc-byte-budgets.sh,scripts/ci/check-claude-md-budget.sh,scripts/lint/shell-lint.sh	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node "$repo_root/scripts/jira/dist/index.js"	scripts/jira/src/index.ts	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	node scripts/jira/dist/index.js	scripts/jira/src/index.ts	missing or untracked target
+gate-edge	scripts/handover/merge-on-green.sh	node "$reader"	scripts/state/merge-waits.mjs	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	python3 -I "$reader"	scripts/lib/pr_remainder.py	unresolved word
 gate-edge	scripts/handover/merge-on-green.sh	python3 -I "$tool"	scripts/handover/chief-kit/owed-events.py	unresolved word
 gate-edge	scripts/handover/queue-lock.sh	"$timeout_bin"	-	variable or substitution in command position
@@ -372,6 +387,7 @@ gate-edge	scripts/lib/himmel-secrets	"$_hs_opbin"	-	variable or substitution in 
 gate-edge	scripts/lib/himmel-secrets	${!_hs_n}	-	indirect expansion
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-secrets-helpers.sh"	scripts/lib/himmel-secrets-helpers.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	${_hs_henv[@]+"${_hs_henv[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/lib/himmel-secrets-helpers.sh	node -e "$_hs_reg_js"	-	non-literal inline code
 gate-edge	scripts/lib/himmel-secrets	bash "$_hs_dir/test-run-guard"	scripts/lib/test-run-guard	unresolved word
@@ -532,3 +548,6 @@ gate-edge	scripts/lib/worktree-inuse.sh	"$lsof_bin"	-	variable or substitution i
 gate-edge	scripts/handover/merge-on-green.sh	. "$himmel_repo/scripts/lib/go-step-record.sh"	scripts/lib/go-step-record.sh	unresolved word
 gate-edge	scripts/lib/go-step-record.sh	$to	-	variable or substitution in command position, an empty or timeout prefix
 gate-edge	scripts/lib/go-step-record.sh	node "$cli"	-	unresolved word, runs the state CLI, which opens only the state database
+gate-edge	scripts/handover/chief-kit/cr-disposition.sh	${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$CRD_T"}	-	variable or substitution in command position
+gate-edge	scripts/cr/review-round.sh	node -e "$ledger_reader_js"'␤for (const row of findingRows) {␤  const effective = effectiveFinding(r ... sha256:22fa96d8753b1e69	-	non-literal inline code
+gate-edge	scripts/cr/review-round.sh	bash "$HIMMEL_ROOT/scripts/handover/chief-kit/cr-disposition.sh"	scripts/handover/chief-kit/cr-disposition.sh	unresolved word

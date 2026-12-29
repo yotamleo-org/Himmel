@@ -3379,6 +3379,9 @@ if pj_new 53; then
   src53=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
   for t53 in pre-commit git; do
     path_without "$pj/no-$t53" "$t53" || fail "53: could not build the PATH without $t53"
+    if [ "$t53" != pre-commit ] && ! command -v pre-commit >/dev/null 2>&1; then
+      { printf '#!/bin/sh\nexit 0\n' > "$pj/no-$t53/pre-commit" && chmod +x "$pj/no-$t53/pre-commit"; } || fail "53: could not stand in for pre-commit"
+    fi
     for s53 in scripts/testing/test-flow-commit-push.sh scripts/hooks/test-check-commit-msg-precommit.sh scripts/hooks/test-fork-precommit-core.sh; do
       out53=$(cd "$src53" && env HOME="$pj/home" PATH="$pj/no-$t53" bash "$s53" 2>&1); rc53=$?
       if [ "$rc53" -ne 0 ] && grep -qE "(missing tool: $t53|FAIL: $t53 not installed)" <<< "$out53"; then
@@ -3510,5 +3513,17 @@ else
   fail "55: reused number: got '$st_reuse' (want 'kept stopped orphan')"
 fi
 fi
+
+echo "== Case 56: a suite starts with interrupts at their default =="
+for si_jobs in 1 2; do
+  pj_new "56 jobs=$si_jobs" || continue
+  printf '#!/usr/bin/env bash\ntrap "exit 0" INT\nkill -s INT $$\nexit 1\n' > "$pj/tree/scripts/t/test-int.sh"
+  if (trap '' INT; pj_run SUITE_JOBS="$si_jobs" bash "$pj_runner" scripts/t) > "$pj/out" 2>&1; then
+    pass "56: jobs=$si_jobs a suite hears INT although the runner was started with it ignored"
+  else
+    fail "56: jobs=$si_jobs the suite did not hear INT: $(tail -n 8 "$pj/out")"
+  fi
+  rm -rf "$pj"
+done
 
 rst_tally
