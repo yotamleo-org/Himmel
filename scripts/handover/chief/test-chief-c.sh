@@ -29,6 +29,7 @@ fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
 . "$HERE/testlib-chief.sh"
+export HIMMEL_PROFILE_SETTINGS_DIR="$tmp/launch-profiles"
 
 hours_ago95() { date -d "$1 hours ago" '+%Y%m%d%H%M' 2>/dev/null || date -v-"$1"H '+%Y%m%d%H%M'; }  # gnu-ok: GNU date -d is paired with BSD date -v on this line
 ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
