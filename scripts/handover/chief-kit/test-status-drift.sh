@@ -1979,7 +1979,8 @@ FOCUS_REFRESH_BUDGET=08 fr
 check "3c: a zero-led budget is read as decimal, not octal" "$(frout)" "focus=ok"
 if [ -n "$_TIMEOUT_BIN" ]; then
     fr_reset; echo ksync-hang > "$FX/fr.fail"; : > "$FX/fr.log"
-    FOCUS_REFRESH_BUDGET=12 fr
+    mkdir -p "$FR/m2"
+    FOCUS_REFRESH_BUDGET=12 fr --mirror-fresh "$FR/m2" --repo acme/fork
     check "3c: a hung known-bugs sync cannot turn a published refresh into a timeout" "$(frout)" "focus=ok"
     check "3c: and the state records status ok" "$(fst status)" ok
     check "3c: and the drift rows were published" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED $KP-1 x | writer=- | fix=y"
