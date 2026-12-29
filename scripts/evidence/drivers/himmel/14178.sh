@@ -14,17 +14,14 @@ work=$(mktemp -d "${TMPDIR:?}/ev-14178.XXXXXX") || exit 2 # prim-ok: a made-up h
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" TMPDIR="$work/tmp" GRAPHIFY_LEDGER="$work/egress.jsonl"
 export CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$work/no-bank-cache.json"
-export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@himmel.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@himmel.invalid
-unset HIMMEL_CONFIG_DIR GRAPHIFY_OUT
-mkdir -p "$HOME/.himmel" "$HOME/.claude" "$TMPDIR" "$work/bin" "$work/maps" || exit 2
-printf '{"graphify":{"semantic_api_ok":true}}\n' >"$HOME/.himmel/config.json"
-printf 'test-subscription-auth\n' >"$HOME/.claude/.credentials.json"
-printf '{}\n' >"$HOME/.claude/settings.json"
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=t
+export HIMMEL_CONFIG_DIR="$work/station"
+unset GRAPHIFY_OUT OLLAMA_HOST OLLAMA_BASE_URL OLLAMA_MODEL
+mkdir -p "$HOME" "$HIMMEL_CONFIG_DIR" "$TMPDIR" "$work/bin" "$work/maps" || exit 2
+printf '{"graphify":{"semantic_api_ok":true}}\n' >"$work/station/config.json"
 printf '%s\n' '# Graph Report - corpus  (2026-01-01)' '' '## Summary' '- 4 nodes, 3 edges, 1 communities (1 shown)' '' \
     '## God Nodes (most connected)' '1. Core - 3 edges' >"$work/report.md"
 export EV_REPORT="$work/report.md"
-printf '#!/bin/sh\necho "{}"\n' >"$work/bin/claude"
-chmod +x "$work/bin/claude"
 
 cat >"$work/bin/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -43,7 +40,8 @@ for rel in ("tracked.md", "two.md"):
         nodes.append({"id": "read-" + rel, "label": "read " + rel, "source_file": rel})
 json.dump({"nodes": nodes, "links": []}, open(os.path.join(root, "graphify-out", "graph.json"), "w"))
 PY
-cp "$EV_REPORT" "$target/graphify-out/GRAPH_REPORT.md"
+out="$target/graphify-out"
+cp "$EV_REPORT" "$out/GRAPH_REPORT.md"
 STUB
 chmod +x "$work/bin/graphify"
 
@@ -68,7 +66,7 @@ printf '%s\n' '{"nodes":[{"id":"kept","label":"kept","source_file":"two.md"}]}' 
 refresh() {
     local rc=0
     GRAPHIFY_MAP_BIN="$work/bin/graphify" PATH="$work/bin:$PATH" bash "$script" --name demo --corpus-root "$corpus" \
-        --backend claude-cli --merge-into-live --maps-dir "$work/maps" --title Demo --slug demo-map --corpus-tag demo \
+        --backend ollama --merge-into-live --maps-dir "$work/maps" --title Demo --slug demo-map --corpus-tag demo \
         >"$work/$1.log" 2>&1 || rc=$?
     [ "$rc" = 0 ] || {
         sed -e "s|$src/||g" -e "s|$work/||g" "$work/$1.log" | tail -4
