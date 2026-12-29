@@ -1766,11 +1766,13 @@ chmod +x "$W/bin/gh-gckeyed"
 GCKEYED="$W/bin/gh-gckeyed"; GCLOG="$W/gc-gh.log"
 gccur() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$(GCCUR "$1")" 2>/dev/null; }
 cat > "$W/gcpoison.py" <<'PY'
-import importlib.util, sys
+import importlib.util, os, signal, sys
 spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
 orig = h.Judge.row_state
 def row_state(self, f, mt):
     if f[0] == sys.argv[4]:
+        if sys.argv[5:] == ["kill"]:
+            os.kill(os.getpid(), signal.SIGKILL)
         raise RuntimeError("synthetic poison row")
     return orig(self, f, mt)
 h.Judge.row_state = row_state
@@ -1834,10 +1836,11 @@ same "9885 progress: ... and the raising row itself is kept, never read as dead"
 RK="$W/repo-kill"; mkdir -p "$RK"; git -C "$RK" init -q -b main
 for i in 1 2 3 4 5 6 7 8; do put_row "scripts/k$i.sh" "PROJ-948$i" lab "" pr "710$i" "$RK"; done
 : > "$GCLOG"
-HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.3 timeout -s KILL 1.5 python3 -I "$W/gcbox.py" "$SUT" 30 "$RK" > /dev/null 2>&1
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" python3 -I "$W/gcpoison.py" "$SUT" 30 "$RK" PROJ-9484 kill > /dev/null 2>&1
 same "9885 progress: the test's pass was killed mid-sweep" "$?" 137
 same "9885 progress: a pass killed mid-sweep leaves a cursor" "$([ -s "$(GCCUR "$RK")" ] && echo cursor || echo none)" cursor
 KN="$(gccur "$RK")"; KN="${KN#scripts%2Fk}"; KN="${KN%.sh}"
+same "9885 progress: the killed pass recorded the interrupted fourth row" "$KN" 4
 : > "$GCLOG"
 HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 30 "$RK"
 same "9885 progress: the next pass starts behind the killed pass's place" "$(head -n 1 "$GCLOG")" "$((7100 + KN + 1))"  # read-sink-ok: GCLOG is this suite's own stub log under its scratch dir
