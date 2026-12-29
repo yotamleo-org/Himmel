@@ -1477,7 +1477,8 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true, recursive: true });
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return out;
   }
   for (const e of entries) {

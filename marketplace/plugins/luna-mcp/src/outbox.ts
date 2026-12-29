@@ -144,6 +144,12 @@ export function createOutbox(dir: string, stateFile: string, now: () => number):
           await handle.close();
         }
         await rename(temp, join(dir, requestFileName(request)));
+        const folder = await open(dir, "r");
+        try {
+          await folder.sync();
+        } finally {
+          await folder.close();
+        }
       } finally {
         await rm(temp, { force: true });
       }
@@ -158,9 +164,10 @@ export function createOutbox(dir: string, stateFile: string, now: () => number):
       return [...(await view(keyId)).notes.values()];
     },
     async states(keyId) {
+      const queued = await requests();
       const known = await rows();
       const ids = new Set(known.map((r) => r.id));
-      const unrecorded = (await requests())
+      const unrecorded = queued
         .filter((r) => !ids.has(r.id))
         .map((r): StateRow => ({ id: r.id, keyId: r.keyId, seq: r.seq, path: r.path, from: r.from, after: r.after, state: "waiting", reason: null, at: r.at }));
       return [...known, ...unrecorded].filter((r) => r.keyId === keyId).sort((a, b) => a.seq - b.seq);

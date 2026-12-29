@@ -147,7 +147,7 @@ if [ "$(grep '^ReadWritePaths=' "$unit")" = 'ReadWritePaths=%h/.local/state/himm
 GIT_RE="[\"'\`]git([\"'\` ]|\$)"
 printf 'execFile("git", ["status"]);\n' > "$planted/git.ts"
 expect_hit "a git command" "$planted/git.ts" "$GIT_RE"
-check_none "the service runs no git" "$GIT_RE" "$HERE/src/server.ts" "$HERE/src/core" "$HERE/src/outbox.ts"
+check_none "the service runs no git" "$GIT_RE" "$HERE/src/server.ts" "$HERE/src/core" "$HERE/src/outbox.ts" "$HERE/src/write-policy.ts" "$HERE/src/note-edit.ts" "$HERE/src/egress.ts"
 
 for doc in 'LUNA_MCP_OUTBOX_DIR' 'LUNA_LAND_DIR' 'create_note' 'replace_note' 'edit_note' 'replace_section' 'append_note' 'set_frontmatter' 'move_note' 'list_writes' 'keys -- grant' 'keys -- ungrant' '--write luna' 'luna-mcp-write' 'landing job' 'gitleaks'; do
   if grep -qF -- "$doc" "$HERE/README.md"; then pass "README documents $doc"; else fail "README does not document $doc"; fi

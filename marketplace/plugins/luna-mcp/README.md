@@ -38,9 +38,9 @@ npm run --silent keys -- grant <keyId> luna=write
 npm run --silent keys -- ungrant <keyId> luna=write
 ```
 
-The next call sees the change. The write tools are listed only for a key with the permission; without
-it a call answers 403. The egress matrix must also hold a literal `luna-mcp-write` row for every
-corpus of `luna`.
+The next call sees the change. Without the permission, the write tools are not listed over MCP, so a
+call there gets the MCP layer's unknown-tool error; only the JSON route answers 403. The egress
+matrix must also hold a literal `luna-mcp-write` row for every corpus of `luna`.
 
 | Tool | Input |
 |---|---|

@@ -50,6 +50,38 @@ describe("sections", () => {
       fails(() => edit("plain line\n", "plain line"), "no-match", 0);
     }
   });
+
+  it("ends a section at an underlined heading of the same or a higher level, and keeps that heading", () => {
+    for (const underline of ["---", "===", "  ------  "]) {
+      const rest = `Next\nstill the heading\n${underline}\nkeep\n`;
+      assert.equal(replaceSection(`## A\nx\n\n${rest}`, "## A", "y\n"), `## A\ny\n\n${rest}`, underline);
+      assert.equal(appendText(`## A\nx\n\n${rest}`, "y", "## A"), `## A\nx\ny\n\n${rest}`, underline);
+      assert.equal(replaceSection(`## A\n\`\`\`\nx\n\`\`\`\n${rest}`, "## A", "y"), `## A\ny\n\n${rest}`, underline);
+      assert.equal(appendText(`## A\n***\n${rest}`, "y\n", "## A"), `## A\n***\ny\n\n${rest}`, underline);
+    }
+    assert.equal(replaceSection("# A\nx\n\nSub\n---\ny\n\nTop\n===\nz\n", "# A", "n\n"), "# A\nn\n\nTop\n===\nz\n");
+    fails(() => replaceSection("Title\n===\nx\n", "Title", "y"), "no-match", 0);
+  });
+
+  it("does not take a rule, a table, a list, a quote, a fence or code for an underlined heading", () => {
+    for (const body of [
+      "x\n\n---\ny\n",
+      "| a | b |\n|---|---|\n| 1 | 2 |\n---\n",
+      "a | b\n--- | ---\n1 | 2\n---\n",
+      "- item\n---\n",
+      "- item\nlazy line\n---\n",
+      "- item\n\n  its second paragraph\n---\n",
+      "1. item\n===\n---\n",
+      "> quoted\n---\n",
+      "> quoted\nlazy line\n---\n",
+      "```\ntext\n---\n```\n",
+      "    code\n---\n",
+      "***\n---\n",
+    ]) {
+      assert.equal(replaceSection(`## A\n${body}## B\n`, "## A", "new\n"), "## A\nnew\n## B\n", JSON.stringify(body));
+    }
+    assert.equal(replaceSection("---\ntitle\n---\n## A\nx\n", "## A", "y\n"), "---\ntitle\n---\n## A\ny\n");
+  });
 });
 
 describe("appendText", () => {

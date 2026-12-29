@@ -184,18 +184,31 @@ export function readStamp(text: string): Stamp | null {
   return { provider, principal, keyId, at, ...(typeof agent === "string" ? { agent } : {}) };
 }
 
+interface Heading {
+  line: number;
+  level: number;
+  underlined: boolean;
+}
+
 interface Section {
   bodyStart: number;
   end: number;
+  underlinedNext: boolean;
 }
 
-function findSection(text: string, heading: string): Section {
-  const lines = text.split("\n");
-  const offsets: number[] = [0];
-  for (const line of lines) offsets.push((offsets[offsets.length - 1] as number) + line.length + 1);
-  const headings: { line: number; level: number }[] = [];
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
+const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const INTERRUPTING_ITEM = /^ {0,3}(?:[-+*]|1[.)])[ \t]+\S/;
+const QUOTE_OR_ROW = /^ {0,3}[>|]/;
+const TABLE_DELIMITER = /^(?=.*\|)[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?)?[ \t]*)*$/;
+
+function headingsOf(lines: readonly string[], first: number): Heading[] {
+  const headings: Heading[] = [];
   let fence: string | null = null;
-  const first = closingLine(text.replace(BOM, "").split("\n")) + 1;
+  let paragraph: number | null = null;
+  let block: "list" | "other" | null = null;
+  let blank = false;
   for (let i = first; i < lines.length; i++) {
     const line = lines[i] as string;
     const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
@@ -203,33 +216,67 @@ function findSection(text: string, heading: string): Section {
       if (mark && mark[1]?.startsWith(fence) && mark[2]?.trim() === "") fence = null;
       continue;
     }
-    if (mark && !(mark[1]?.startsWith("`") && mark[2]?.includes("`"))) {
-      fence = mark[1] as string;
+    if (line.trim() === "") {
+      paragraph = null;
+      blank = true;
       continue;
     }
+    if (blank && !(block === "list" && /^(?: {2}|\t)/.test(line))) block = null;
+    blank = false;
+    const underline = paragraph === null ? undefined : UNDERLINE.exec(line)?.[1];
     const hashes = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(line)?.[1];
-    if (hashes) headings.push({ line: i, level: hashes.length });
+    if (mark && !(mark[1]?.startsWith("`") && mark[2]?.includes("`"))) {
+      fence = mark[1] as string;
+      paragraph = null;
+    } else if (underline) {
+      headings.push({ line: paragraph as number, level: underline.startsWith("=") ? 1 : 2, underlined: true });
+      paragraph = null;
+    } else if (hashes) {
+      headings.push({ line: i, level: hashes.length, underlined: false });
+      paragraph = null;
+      block = null;
+    } else if (RULE.test(line)) {
+      paragraph = null;
+      block = null;
+    } else if (QUOTE_OR_ROW.test(line) || TABLE_DELIMITER.test(line) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
+      block = LIST_ITEM.test(line) ? "list" : "other";
+      paragraph = null;
+    } else if (block === null && paragraph === null && !/^(?: {4}|\t)/.test(line)) {
+      paragraph = i;
+    }
   }
+  return headings;
+}
+
+function findSection(text: string, heading: string): Section {
+  const lines = text.split("\n");
+  const offsets: number[] = [0];
+  for (const line of lines) offsets.push((offsets[offsets.length - 1] as number) + line.length + 1);
+  const headings = headingsOf(lines, closingLine(text.replace(BOM, "").split("\n")) + 1);
   const wanted = heading.trimEnd();
-  const matches = headings.filter((h) => (lines[h.line] as string).trimEnd() === wanted);
+  const matches = headings.filter((h) => !h.underlined && (lines[h.line] as string).trimEnd() === wanted);
   const [match] = matches;
   if (matches.length !== 1 || !match) throw new EditError(matches.length === 0 ? "no-match" : "many-matches", matches.length);
   const next = headings.find((h) => h.line > match.line && h.level <= match.level);
   const at = (line: number): number => Math.min(offsets[line] as number, text.length);
-  return { bodyStart: at(match.line + 1), end: next ? at(next.line) : text.length };
+  return { bodyStart: at(match.line + 1), end: next ? at(next.line) : text.length, underlinedNext: next?.underlined ?? false };
 }
 
 const endLine = (text: string): string => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
 
+const apart = (before: string, section: Section): string => (section.underlinedNext && !before.endsWith("\n\n") ? `${before}\n` : before);
+
 export function replaceSection(text: string, heading: string, content: string): string {
-  const { bodyStart, end } = findSection(text, heading);
-  return endLine(text.slice(0, bodyStart)) + endLine(content) + text.slice(end);
+  const section = findSection(text, heading);
+  return apart(endLine(text.slice(0, section.bodyStart)) + endLine(content), section) + text.slice(section.end);
 }
 
 export function appendText(text: string, content: string, heading?: string): string {
-  const end = heading === undefined ? text.length : findSection(text, heading).end;
+  const section = heading === undefined ? undefined : findSection(text, heading);
+  const end = section?.end ?? text.length;
   const part = text.slice(0, end);
   const kept = part.replace(/\n+$/, "");
   const tail = part.slice(kept.length);
-  return endLine(kept) + content + (content.endsWith("\n") ? tail.slice(1) : tail) + text.slice(end);
+  const before = endLine(kept) + content + (content.endsWith("\n") ? tail.slice(1) : tail);
+  return (section ? apart(before, section) : before) + text.slice(end);
 }
