@@ -14,17 +14,6 @@ node --test --experimental-test-coverage --test-reporter=lcov \
   --test-reporter-destination="$out/node.info" \
   scripts/lessons/tests/*.test.mjs scripts/where-are-we/tests/*.test.mjs || exit 1
 
-npm ci --prefix marketplace/plugins/claude-hud --ignore-scripts || exit 1
-c8="$PWD/marketplace/plugins/claude-hud/node_modules/.bin/c8"
-(
-  cd scripts/himmel-run || exit 1
-  npm ci --ignore-scripts || exit 1
-  npm run build || exit 1
-  "$c8" --reporter=lcovonly --reports-dir="$out/vitest" --include='src/**/*.ts' \
-    node node_modules/vitest/vitest.mjs run
-) || exit 1
-mv "$out/vitest/lcov.info" "$out/vitest.info" || exit 1
-
 bun test --coverage --coverage-reporter=lcov --coverage-dir="$out/bun" \
   ./scripts/config-ui/tests/*model.test.ts || exit 1
 mv "$out/bun/lcov.info" "$out/bun.info" || exit 1

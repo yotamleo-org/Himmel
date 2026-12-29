@@ -47,6 +47,6 @@ export function renderCoverage({ date, files }) {
     File totals include tracked sources with no line data. Line totals cover measured files only.
     Go counts lines in statement blocks. Shell coverage counts scripts launched by Bash.</p>
     <p>This run covers the core and control plane Go modules, lessons and workspace summaries
-    in Node, himmel-run in Vitest, UI models in Bun, Python status and Colab tests,
+    in Node, UI models in Bun, Python status and Colab tests,
     and shell tests for nightly results and workflow alerts.</p>${sections.join('\n')}`;
 }

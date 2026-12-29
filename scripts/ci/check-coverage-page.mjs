@@ -20,11 +20,10 @@ try {
   execFileSync(process.execPath, ['--test', '--experimental-test-coverage',
     '--test-reporter=lcov', '--test-reporter-destination=node.info', 'example.test.mjs'], { cwd: dir });
   put('bun.info', 'SF:client.ts\nDA:1,1\nDA:2,0\nend_of_record\n');
-  put('vitest.info', 'SF:src/app.ts\nDA:1,1\nend_of_record\n');
   put('go.out', 'mode: set\nhimmel/core/a.go:1.1,2.4 1 1\nhimmel/core/a.go:2.4,3.2 1 0\n');
   put('python.info', 'SF:cli.py\nDA:1,1\nDA:2,0\nend_of_record\n');
   put('shell.paths', 'run.sh\0run.sh\0+ export EXAMPLE=private-marker\0/elsewhere/script.sh\0');
-  const files = ['partial.mjs', 'full.mjs', 'example.test.mjs', 'client.ts', 'scripts/himmel-run/src/app.ts',
+  const files = ['partial.mjs', 'full.mjs', 'example.test.mjs', 'client.ts',
     'core/a.go', 'cli.py', 'run.sh', 'miss.sh', 'untouched.ts'];
   const report = mergeCoverage(dir, dir, files);
   const row = name => report.files.find(f => f.path === name);

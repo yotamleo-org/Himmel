@@ -18,17 +18,16 @@ function feature(path) {
 export function mergeCoverage(root, dir, paths) {
   const sources = new Map(paths.filter(product).map(path => [path, new Map()]));
   const read = name => readFileSync(join(dir, name), 'utf8');
-  const lookup = (path, cwd = root) => sources.get(relative(root, resolve(cwd, path)));
+  const lookup = path => sources.get(relative(root, resolve(root, path)));
   function record(lines, line, hit) {
     lines.set(line, hit || lines.get(line) || false);
   }
 
-  for (const runner of ['node', 'vitest', 'bun', 'python']) {
-    const cwd = runner === 'vitest' ? join(root, 'scripts/himmel-run') : root;
+  for (const runner of ['node', 'bun', 'python']) {
     let lines;
     let hits = 0;
     for (const line of read(runner + '.info').split(/\r?\n/)) {
-      if (line.startsWith('SF:')) lines = lookup(line.slice(3), cwd);
+      if (line.startsWith('SF:')) lines = lookup(line.slice(3));
       if (line === 'end_of_record') lines = undefined;
       if (!lines || !line.startsWith('DA:')) continue;
       const match = /^DA:([1-9]\d*),(\d+)(?:,.*)?$/.exec(line);
