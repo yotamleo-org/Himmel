@@ -37,6 +37,8 @@ jobs:
             scripts/handover/chief-kit/test-next-dispatchable.sh
             scripts/cr/test-impacted-suites.sh
             scripts/handover/chief-kit/test-gen-briefs.sh
+            scripts/handover/chief-kit/test-gen-briefs-b.sh
+            scripts/handover/chief-kit/test-gen-briefs-c.sh
             scripts/ci-orchestrator/tests/client.test.ts
             scripts/ci-orchestrator/tests/lease.test.ts
             scripts/ci-orchestrator/tests/ledger.test.ts

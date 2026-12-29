@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to the sign-off program selects both sign-off test parts, which the quick main tree job leaves out like the main file, each new part asking for its own rows
+# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to the sign-off program or to a brief template selects every part of its test, which the quick main tree job leaves out like the main file, each new part asking for its own rows
 # verify: feature
 # mutate: scripts/handover/chief-kit/test-go-b.sh::export GO_PART=b
+# mutate: scripts/handover/chief-kit/test-gen-briefs-c.sh::export GB_PART=c
 # not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, the test parts themselves, and macOS
 set -u
 
@@ -59,7 +60,7 @@ for part in test-go.sh test-go-b.sh; do
     echo "ok: $part"
 done
 
-echo "4. each new part asks its main file for its own rows"
+echo "4. each new sign-off part asks its main file for its own rows"
 mkdir -p "$w/p" || fail "no part folder"
 printf '%s\n' "echo \"part \$GO_PART\"" > "$w/p/test-go.sh" || fail "cannot write the stand-in"
 printf '%s\n' "echo \"part \$GO_GATES_PART\"" > "$w/p/test-go-gates.sh" || fail "cannot write the stand-in"
@@ -69,5 +70,25 @@ for part in test-go-b.sh test-go-gates-b.sh; do
     got="$(bash "$w/p/$part" 2>&1)"
     [ "$got" = "part b" ] || fail "$part does not ask for its own rows"
     echo "own rows: $part"
+done
+
+echo "5. a change to a brief template"
+picked="$(awk -F'\t' -v p=docs/handover/worker-preface.md '$0 !~ /^#/ && NF >= 2 && p ~ $2 { print $1 }' scripts/ci/tree-invariant-suites.txt)" || fail "the selection list cannot be read"
+for part in test-gen-briefs.sh test-gen-briefs-b.sh test-gen-briefs-c.sh; do
+    suite="scripts/handover/chief-kit/$part"
+    [ -f "$suite" ] || fail "$part is not there"
+    grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
+    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the quick main tree job does not leave out $part"
+    echo "ok: $part" | sed 's/test-gen-briefs/gb/'
+done
+
+echo "6. each new brief part asks the main file for its own rows"
+printf '%s\n' "echo \"part \$GB_PART\"" > "$w/p/test-gen-briefs.sh" || fail "cannot write the stand-in"
+unset GB_PART
+for p in b c; do
+    cp "scripts/handover/chief-kit/test-gen-briefs-$p.sh" "$w/p/" || fail "part $p is not there"
+    got="$(bash "$w/p/test-gen-briefs-$p.sh" 2>&1)"
+    [ "$got" = "part $p" ] || fail "part $p does not ask for its own rows"
+    echo "own rows: $p"
 done
 echo "EVIDENCE-CLAIM holds"
