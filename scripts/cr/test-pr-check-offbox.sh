@@ -2587,8 +2587,8 @@ user="$(id -un)" && eval "REAL_HOME=~$user"
 SUFFIX=""
 if [ "${1:-}" = guest-cases ]; then
     part=${2:-all}
-    case "$part" in
-        all|1|2|3) ;;
+    case "$#:$part" in
+        [12]:all|2:[123]) ;;
         *) echo "test-pr-check-offbox.sh: guest-cases takes 1, 2 or 3" >&2; exit 2 ;;
     esac
     # shellcheck disable=SC2086
