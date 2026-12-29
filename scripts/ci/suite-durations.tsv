@@ -112,7 +112,8 @@ scripts/security/test-security-audit-cadence.sh	8
 # prints (skip-listed, off-Linux, outside the scan roots) stays on that list.
 # The row of the deleted scripts/eval/compaction-handoff/test-compaction-ab.sh stays:
 # the ledger-drift-2026-11-25 logs print it, and LD11 replays them against this file.
-marketplace/plugins/pstack/test-vendor.sh	2
+# The row of the deleted scripts/handover/chief-kit/test-critic-policy.sh stays for the
+# same reason.
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
 marketplace/plugins/himmel-bus/tests/test-cli.sh	40
@@ -459,7 +460,6 @@ scripts/graphify/test-refresh-graph-map-scratch.sh	4
 scripts/graphify/test-refresh-graph-map.sh	209
 scripts/graphify/test-repo-map.sh	0
 scripts/graphify/test-seed-claude-config.sh	7
-scripts/graphify/test-semantic-batch.sh	6
 scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
 scripts/guardrails/test-gitleaks-retired-org.sh	4
@@ -933,6 +933,7 @@ scripts/lanes/test-ceiling-conformance.sh	0
 scripts/lanes/test-keep-floor-xfail.sh	3
 scripts/lanes/test-keep-floor.sh	12
 scripts/lanes/test-lane-canary.sh	15
+scripts/lanes/test-lane-guide-parity.sh	7
 scripts/lanes/test-launch-site-profiles.sh	1
 scripts/lanes/test-worker-cost-report.sh	0
 scripts/lanes/test-worker-pr-open.sh	64
@@ -1071,6 +1072,7 @@ scripts/lint/test-check-platform-dropped.sh	4
 scripts/lint/test-check-rule-tags.sh	0
 scripts/lint/test-check-swallowed-errors.sh	2
 scripts/lint/test-check-test-honesty.sh	45
+scripts/lint/test-exit-parity.sh	60
 scripts/lint/test-flag-parity.sh	1
 scripts/lint/test-list-enforced-rules.sh	1
 scripts/lint/test-shell-lint.sh	58
@@ -1571,11 +1573,13 @@ scripts/ci/test-ship-gate-Judge-and-settle.sh	65
 scripts/ci/test-verify-pr-evidence.sh	17
 scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
-scripts/cr/test-coderabbit-local.sh	16
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	248
 scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-pr-check-offbox.sh	81
+scripts/cr/test-pr-check-offbox-b.sh	200
+scripts/cr/test-pr-check-offbox-c.sh	200
+scripts/cr/test-pr-check-offbox-d.sh	200
 scripts/cr/test-prefilter-rerank.sh	53
 scripts/cr/test-review-round-grant.sh	14
 scripts/cr/test-review-round-growth.sh	30
@@ -1669,11 +1673,9 @@ scripts/models/test-supported-models.sh	23
 scripts/observability/test-ledger-archive.sh	118
 scripts/observability/test-station-state-pulse.sh	16
 scripts/proof/test-run.sh	27
-scripts/qa/test-qa.sh	49
 scripts/setup/test-worktree-plugin-install-lint.sh	19
 scripts/state/test-state-core.sh	18
 scripts/state/test-state-ingest.sh	68
-scripts/state/test-state-ledger.sh	20
 scripts/state/test-state-observe-foreground.sh	17
 scripts/state/test-state-shadow.sh	115
 scripts/station-ops/test-bypass-secret-sync.sh	24
