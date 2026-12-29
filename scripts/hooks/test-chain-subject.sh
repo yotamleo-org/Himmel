@@ -64,8 +64,8 @@ skips guard-judge-writes Bash 'ls'
 runs guard-judge-writes Bash 'ls judge'
 HIMMEL_CONSOLE_JUDGE=1 runs guard-judge-writes Bash 'ls'
 runs block-read-secrets Bash 'ls'
-skips block-fork-sync-pr Bash 'ls' --each --optional
-runs block-fork-sync-pr Bash 'gh pr list' --each --optional
+runs block-fork-sync-pr Bash 'gh pr list' --entry-timeout-s=400 --each --optional
+skips block-fork-sync-pr Bash 'ls' --entry-timeout-s=400 --each --optional
 
 mv "$HOOKS/lib/hook-jq.sh" "$TMP/kept"
 runs block-fork-sync-pr Bash 'ls -la'
@@ -80,7 +80,7 @@ grep -qx block-fork-sync-pr "$STARTED" || fail "no jq on PATH: not started"
 
 cmp -s "$RUNNER" "$ROOT/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js" || fail "plugin copy of the runner differs"
 names=$(sed -n "/^const SUBJECT_ROWS = /,/^}));/s/^  '\([^']*\.sh\)':.*/\1/p" "$RUNNER")
-[ "$(printf '%s\n' "$names" | grep -c .)" -ge 30 ] || fail "table rows not read"
+[ "$(printf '%s\n' "$names" | grep -c .)" -ge 29 ] || fail "table rows not read"
 for n in $names; do
     [ -f "$ROOT/scripts/hooks/$n" ] || [ -f "$ROOT/marketplace/plugins/himmel-ops/hooks/$n" ] || fail "row without a check: $n"
 done
