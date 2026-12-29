@@ -34,7 +34,7 @@ test('printed Linux and Darwin argv runs from scratch and retries a competing ba
     VALUES (1,'one','project','project',1,'project.updated','2026-12-10T12:00:00Z','system','{}','{}',2)`);
   fixture.close();
 
-  const node = join(root, 'node');
+  const node = join(root, 'Homebrew node@26');
   symlinkSync(process.execPath, node);
   const command = platform => {
     const result = spawnSync('bash', [schedule, '--node', node, '--print', '--platform', platform], { env, cwd: root, encoding: 'utf8' });

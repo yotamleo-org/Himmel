@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -45,10 +45,8 @@ test('scheduled ingest on the default registry', async t => {
   const rows = n => Object.values(ledgers).map(([path, make]) => [path, JSON.stringify(make(n)) + '\n']);
   for (const [path, line] of rows(1)) writeFileSync(path, line, { mode: 0o600 });
 
-  const node = join(root, 'node');
-  symlinkSync(process.execPath, node);
   const argv = platform => {
-    const result = spawnSync('bash', [schedule, '--node', node, '--print', '--platform', platform], { env, cwd: root, encoding: 'utf8' });
+    const result = spawnSync('bash', [schedule, '--node', process.execPath, '--print', '--platform', platform], { env, cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     if (platform === 'darwin') {
       const array = [...result.stdout.matchAll(/<array>(.*?)<\/array>/g)].map(m => m[1]).find(a => a.includes('ingest-all-once'));
@@ -58,7 +56,7 @@ test('scheduled ingest on the default registry', async t => {
     return [...line.slice('ExecStart='.length).matchAll(/"([^"]+)"|([^\s"]+)/g)].map(m => m[1] ?? m[2]);
   };
   const command = argv('linux');
-  assert.equal(command[0], node);
+  assert.equal(command[0], process.execPath);
   assert.deepEqual(argv('darwin'), command);
 
   const adopted = Object.keys(ledgers).map(id =>
