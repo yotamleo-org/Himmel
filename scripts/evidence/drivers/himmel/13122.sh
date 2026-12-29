@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A date hold whose until has passed is released by hold-auto-release.sh with the held label removed and one hold-release row, a date hold still before its until is left held, a second run releases nothing, and a hold on a ticket with a live worker is refused unless --park-worker parks it.
 # verify: fix
-# mutate: scripts/handover/chief-kit/hold-auto-release.sh:66
+# mutate: scripts/handover/chief-kit/hold-auto-release.sh::ok=$((ok + 1))
 # not-shown: the tick printing hold-released= on a Linux station, which test-tick-fields.sh covers (https://github.com/yotamleo-org/Himmel)
 set -u
 

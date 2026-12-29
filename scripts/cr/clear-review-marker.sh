@@ -400,12 +400,12 @@ else
 fi
 if [ "$pre_push" -eq 0 ] && { [ -z "$marker_remote" ] || [ "$marker_remote_ref" != "refs/heads/$branch" ]; }; then
     echo "clear-cr-marker: before pushing a reviewed local tip, run clear-review-marker.sh --pre-push." >&2
-    echo "clear-cr-marker: marker has no valid pushed remote binding for '$branch' — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
+    echo "clear-cr-marker: marker has no valid pushed remote binding for '$branch' — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, the branch needs a new head. When main has moved, merge it and push: a clean merge of main keeps the review, and the chief can carry the GO. Else push an empty commit; every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push'. Nobody has read that head: it needs its own review round and a judge's GO. Then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-remote branch=$branch marker_remote=${marker_remote:-none} marker_ref=${marker_remote_ref:-none}"
     exit 16
 fi
 if [ "$pre_push" -eq 0 ] && { [ -z "$marker_endpoint" ] || [ -z "$marker_base" ]; }; then
-    echo "clear-cr-marker: marker for '$branch' predates the endpoint+base binding (no pushed endpoint URL / diff-base SHA recorded) — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
+    echo "clear-cr-marker: marker for '$branch' predates the endpoint+base binding (no pushed endpoint URL / diff-base SHA recorded) — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, the branch needs a new head. When main has moved, merge it and push: a clean merge of main keeps the review, and the chief can carry the GO. Else push an empty commit; every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push'. Nobody has read that head: it needs its own review round and a judge's GO. Then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-endpoint branch=$branch marker_endpoint=${marker_endpoint:-none} marker_base=${marker_base:-none}"
     exit 16
 fi
@@ -547,15 +547,13 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
         && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"amend\".*\"set\":\{\"disposition\":\"[^\"]*\"\}|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
-        if [ "$pre_push" -eq 0 ] && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
-            && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
+        if _cm_main=$(bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_rr_head" "$tip" 2>/dev/null); then
             review_head="$_rr_head"
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
-            audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
-        elif _cm_base="${marker_base:-${local_base:-}}" && [ -n "$_cm_base" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_cm_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
-            review_head="$_rr_head"
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_main:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
+        elif [ "$check_findings" -eq 1 ] && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
+            review_head="$_rr_head"
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - reading the findings there; ${tip:0:8} still needs its own review." >&2
         fi
     fi
     _jg_rc=1
@@ -607,9 +605,14 @@ if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$br
         exit 14
     fi
 fi
+writer_floor_signed=0
+if [ -z "$family_key" ] && grep -q '"claude-floor"' "$ledger" 2>/dev/null \
+    && bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$review_head" --family claude >/dev/null 2>&1; then
+    writer_floor_signed=1
+fi
 # shellcheck disable=SC2016  # $-refs below are JS inside a single-quoted node script, not shell
 verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
-    FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" node -e '
+    FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" REQUIRE_CROSS="${require_cross_model:-0}" FLOOR_SIGNED="$writer_floor_signed" FLOOR_FALLBACK="${cr_floor_fallback:-}" node -e '
   const fs = require("fs"), e = process.env;
   const lines = fs.existsSync(e.LEDGER)
       ? fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean) : [];
@@ -643,6 +646,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       }
   }
   const familyAnswers = new Map();
+  const headAvail = [];
   // A ledger head is EVIDENCE — it must name the certified commit, not merely
   // look like it. Prefix equality (the shipped form) accepted any record whose
   // head shared the tip first 7 chars, so a record for a DIFFERENT commit with a
@@ -866,6 +870,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       }
       if (o.kind === "avail" && /^trivial-descendant of reviewed head [0-9a-f]+ \(carried by clear-cr-marker\)$/.test(String(o.detail || ""))) continue;
       if (o.kind === "avail") {
+          headAvail.push(o);
           // critic-panel.sh records avail unavailable
           // reason=certify-refused before exiting 6 (it refused to certify
           // this run). Any such row at this head holds the gate closed, under
@@ -1173,45 +1178,46 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       if (!covered) missingSweep.push(v.id + "@" + v.head + "(" + v.verdict + ")" +
           (faults.length ? ":" + faults.join(";") : ""));
   }
-  // CR_FLOOR_FALLBACK=claude-only eligibility. Verified-exhaustion
-  // classes mirror failure-classify.sh quota/rate-limit buckets -
-  // a bare "quota" is also accepted for a caller not yet on the finer
-  // quota-5h/quota-long split. Any OTHER reason (config, timeout, an
-  // unclassified rc, auth, ...) - or NO reason at all - stays refused: a
-  // failing lane is usually OUR OWN config and must be diagnosed, not routed
-  // around. That asymmetry is the entire point of this knob. Silence (zero
-  // non-claude avail rows at this head) is never eligible either - a lane that
-  // never even attempted is not "verified exhausted".
-  // A VACUOUS CodeRabbit pass (a success status with no review
-  // behind it - the rate-limited / zero-review-object shapes check-ci reports)
-  // is exhausted too, for model coderabbit ONLY: on any other lane "vacuous"
-  // is not a classification failure-classify.sh emits. Twin of
-  // claude-floor-review.sh eligible_lanes() - keep the two in step.
-  const EXHAUSTION_REASONS = new Set(["quota", "quota-5h", "quota-long", "rate-limit"]);
-  const isExhausted = (m, r) => r.status === "unavailable" &&
-      (EXHAUSTION_REASONS.has(r.reason) || (m === "coderabbit" && r.reason === "vacuous"));
-  const nonClaudeAvailModels = [...availByModel.keys()];
-  const exhaustedLanes = [], nonExhaustedLanes = [];
-  for (const m of nonClaudeAvailModels) {
-      const r = availByModel.get(m);
-      if (isExhausted(m, r)) {
-          exhaustedLanes.push(m + "(reason=" + r.reason + ")");
-      } else {
-          nonExhaustedLanes.push(m + "(status=" + (r.status || "?") + ",reason=" + (r.reason || "none") + ")");
+  let exhaustedLanes = [], nonExhaustedLanes = [];
+  if (floorOk) {
+      try {
+          const familyModule = require(e.FAMILY_DIR + "/../lib/model-family.cjs");
+          const lanes = familyModule.lanesOut(
+              [...availByModel].map(([model, r]) => ({ model, status: r.status, reason: r.reason })), e.PANEL_EMPTY === "1");
+          exhaustedLanes = lanes.out;
+          nonExhaustedLanes = lanes.bad;
+      } catch {
+          familyError = "family-module";
       }
   }
-  // The empty panel is its own explicit unlock - critics.json
-  // lists no panel critic at all (PANEL_EMPTY=1, read by the shell below), so
-  // no non-Claude lane can ever record a row and silence IS the whole roster.
-  // A non-empty or unreadable roster keeps "silence != exhaustion".
-  const emptyPanel = e.PANEL_EMPTY === "1" && nonClaudeAvailModels.length === 0;
-  if (emptyPanel) exhaustedLanes.push("empty-panel");
-  const floorFallbackEligible = floorOk && (nonClaudeAvailModels.length > 0 || emptyPanel) &&
+  const floorFallbackEligible = floorOk && exhaustedLanes.length > 0 &&
       nonExhaustedLanes.length === 0 && blocking.length === 0;
+  let writer;
+  if (!e.FAMILY_KEY) {
+      const rows = lines.map(line => { try { return JSON.parse(line); } catch { return null; } });
+      if (rows.some(row => row && row.kind === "lineage" && row.branch === e.BRANCH)) {
+          try {
+              const familyModule = require(e.FAMILY_DIR + "/../lib/model-family.cjs");
+              writer = familyModule.writerReview({ rows,
+                  branch: e.BRANCH, head: e.FULL_SHA, recordFile: e.FAMILY_RECORD, avail: headAvail,
+                  floorRead: floorOk && e.FLOOR_SIGNED === "1", fallback: e.FLOOR_FALLBACK === "claude-only",
+                  requireCross: e.REQUIRE_CROSS !== "0", emptyPanel: e.PANEL_EMPTY === "1" });
+          } catch {
+              familyError = "family-module";
+          }
+      }
+  }
   console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, floorOkModels: [...okTally.keys()].filter((m) => m.endsWith("-floor")), exhaustedLanes, nonExhaustedLanes,
       familyMode, familyError, familyAuthors: authorSet?.families.join(",") || "none",
       familyFloor: authorSet && familyOwner.floorEligible(authorSet.families),
-      familyResponder: familyAnswers.values().next().value || "" }));
+      familyResponder: familyAnswers.values().next().value || "",
+      writerApplies: writer?.applies ? 1 : 0,
+      writerFamilies: writer ? writer.writers.join(",") : "",
+      writerReaders: writer ? writer.readers.join(",") : "",
+      writerMissing: writer ? writer.missing.join(",") : "",
+      writerStandin: writer?.applies ? writer.standIn : "",
+      writerWay: writer ? writer.way : "",
+      writerBroken: writer ? writer.broken.join("; ") : "" }));
 ' 2>/dev/null)
 if [ -z "$verdict" ]; then
     echo "clear-cr-marker: could not read the CR ledger at $ledger — refusing (cannot certify the review)." >&2
@@ -1228,7 +1234,7 @@ if [ -n "$check_sweeps" ]; then
 fi
 _cr_fields_verdict() {
     local _rec _n
-    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder; do
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder writer_applies writer_families writer_readers writer_missing writer_standin writer_way writer_broken; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -1252,6 +1258,13 @@ family_error:()=>j.familyError,
 family_authors:()=>j.familyAuthors,
 family_floor:()=>String(j.familyFloor?1:0),
 family_responder:()=>j.familyResponder,
+writer_applies:()=>String(j.writerApplies?1:0),
+writer_families:()=>j.writerFamilies,
+writer_readers:()=>j.writerReaders,
+writer_missing:()=>j.writerMissing,
+writer_standin:()=>j.writerStandin,
+writer_way:()=>j.writerWay,
+writer_broken:()=>j.writerBroken,
 exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" "),
 floor_ok_models:()=>(j.floorOkModels||[]).join(" ")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
@@ -1277,6 +1290,13 @@ family_mode=$F_family_mode
 family_author_families=$F_family_authors
 family_floor_eligible=$F_family_floor
 family_responder=$F_family_responder
+writer_applies=$F_writer_applies
+writer_families=$F_writer_families
+writer_readers=$F_writer_readers
+writer_missing=$F_writer_missing
+writer_standin=$F_writer_standin
+writer_way=$F_writer_way
+writer_broken=$F_writer_broken
 if [ -n "$F_family_error" ]; then
     echo "clear-cr-marker: reason=$F_family_error — refusing to certify review for $branch. Ask the chief to record --model, --author none or --void through set-impl-family.sh, or sweep the T3 thread." >&2
     audit "REFUSED reason=$F_family_error branch=$branch sha=$tip"
@@ -1352,8 +1372,11 @@ if [ "$check_findings" -eq 1 ]; then
     exit 0
 fi
 
+floor_head="$tip"
+[ "$jg_fixed_ok" != 1 ] || floor_head="$review_head"
+
 floor_provenance_ok() {
-    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$tip" ${1:+--family "$1"}) && return 0
+    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$floor_head" ${1:+--family "$1"}) && return 0
     [ -n "$floor_provenance_why" ] || floor_provenance_why="floor-provenance.sh could not run"
     return 1
 }
@@ -1372,6 +1395,12 @@ floor_missed=0
 floor_gap() {
     [ "$preflight" -eq 1 ] || exit 14
     floor_missed=1
+}
+
+writer_review_off() {
+    local cfg
+    cfg=$(bash -c '. "$1/../lib/critics-config.sh" && critics_config_resolve "$1"' critics-config "$SCRIPT_DIR" 2>/dev/null) || return 1
+    grep -q '"review": *"no_code_review"' <<<"$cfg"
 }
 
 review_floors() {
@@ -1400,7 +1429,7 @@ if [ "$sf_mode" = declared ]; then
     floor_provenance_why=""
     sf_gap=0
     if ! floor_provenance_ok "$sf_family"; then
-        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
+        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${floor_head:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
         audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
         floor_gap
         sf_gap=1
@@ -1415,7 +1444,7 @@ if [ "$sf_mode" = declared ]; then
     esac
     declared_single=1
     if [ "$sf_gap" = 0 ]; then
-        echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+        echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${floor_head:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
         audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
         cleared_via_floor=1
         clear_basis=" via=${sf_family}-floor same_model=1"
@@ -1440,11 +1469,11 @@ elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
     if [ "$family_gap" = 1 ]; then
         :
     elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
-        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
+        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${floor_head:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
         floor_gap
     elif [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
-        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${tip:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
+        echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${floor_head:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
         audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=${exhausted_lanes:-none} responders=$responders same_model=1 context_free=1"
         cleared_via_floor=1
         clear_basis=" via=claude-floor same_model=1 context_free=1 exhausted=${exhausted_lanes:-none}"
@@ -1456,7 +1485,22 @@ elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
 fi
 
 case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;; esac
-if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
+if [ "$declared_single" != 1 ] && [ -n "$writer_broken" ] && ! writer_review_off; then
+    echo "clear-cr-marker: reason=impl-family-unverified — the writer record of $branch does not verify or names no known family ($writer_broken); record the writer again with set-impl-family.sh or --void it." >&2
+    audit "REFUSED reason=impl-family-unverified branch=$branch sha=$tip"
+    floor_gap
+fi
+if [ "$declared_single" != 1 ] && [ -n "$writer_missing" ] && ! writer_review_off; then
+    echo "clear-cr-marker: writer family '$writer_missing' is recorded for $branch (recorded writers: $writer_families; readers at head ${review_head:0:8}: ${writer_readers:-none}) and no reader of another family answered - $writer_way." >&2
+    audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$writer_missing responders=$responders"
+    floor_gap
+elif [ "$declared_single" != 1 ] && [ -n "$writer_standin" ] && [ "$cleared_via_floor" != 1 ]; then
+    echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude stand-in at ${review_head:0:8} (unlocked by: $writer_standin). NOT cross-model review." >&2
+    audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=$writer_standin responders=$responders same_model=1 context_free=1"
+    cleared_via_floor=1
+    clear_basis=" via=claude-floor same_model=1 context_free=1 exhausted=$writer_standin"
+fi
+if [ "${writer_applies:-0}" != 1 ] && [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     floor_gap

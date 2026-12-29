@@ -29,7 +29,7 @@ AMBIENT="$WORK/ambient"
 FAILDRY="$WORK/faildry"
 cat > "$WORK/launcher-stub" <<STUB_EOF
 #!/usr/bin/env bash
-echo "h=\${WORKER_SESSION_HEADLESS-unset} c=\${WORKER_SESSION_CONTEXT-unset} ab=\${WORKER_SESSION_AUTOCOMPACT_AB-unset} cm=\${HIMMEL_WORKER_SESSION_CONTEXT_MODE-unset} el=\${CLAUDE_CODE_EFFORT_LEVEL-unset}" >> "$AMBIENT"
+echo "h=\${WORKER_SESSION_HEADLESS-unset} c=\${WORKER_SESSION_CONTEXT-unset} el=\${CLAUDE_CODE_EFFORT_LEVEL-unset}" >> "$AMBIENT"
 if [ "\${1:-}" = "--dry-run" ]; then
     shift
     printf "[%s]" "\$@" >> "$DRYRUN"; echo >> "$DRYRUN"
@@ -185,28 +185,13 @@ environ 1090 PATH=/usr/bin HIMMEL_WORKER_SESSION_PROFILE=worker-impl HIMMEL_CONS
 reset; run --relaunch ACME-90-w /s 99999999999 /l
 check "n2: a relaunch of a session started with the effort flag exits 0" "0" "$rc"
 check "n2: the old session's effort flag reaches the launch as WORKER_SESSION_EFFORT" "medium" "$(cat "$EFFORT" 2>/dev/null)"
-check "n2: no CLAUDE_CODE_EFFORT_LEVEL is exported on the native lane" "h=unset c=unset ab=unset cm=unset el=unset" "$(sort -u "$AMBIENT" 2>/dev/null)"
+check "n2: no CLAUDE_CODE_EFFORT_LEVEL is exported on the native lane" "h=unset c=unset el=unset" "$(sort -u "$AMBIENT" 2>/dev/null)"
 
 session 1027 claude --session-id sid-1027 --model claude-opus-5-5 -n ACME-17-rm "load /h/ACME-17-rm.md and continue"
 record ACME-17-rm release-manager native worker sid-1027 claude-opus-5-5
 reset; run --relaunch ACME-17-rm /s 99999999999 /l
 check "o: profile=release-manager exits 4" "4" "$rc"
 check "o: release-manager: nothing killed or launched" "" "$(cat "$KILLED" "$LAUNCHED" 2>/dev/null)"
-session 1028 claude --session-id sid-1028 --model claude-sonnet-5-5 -n ACME-18-w "load /h/ACME-18-w.md and continue"
-record ACME-18-w worker-impl native worker sid-1028 claude-sonnet-5-5 " ab_arm=200k"
-reset; run --relaunch ACME-18-w /s 99999999999 /l
-check "o: an A/B arm record exits 4" "4" "$rc"
-check "o: A/B arm: nothing killed or launched" "" "$(cat "$KILLED" "$LAUNCHED" 2>/dev/null)"
-for envkv in WORKER_SESSION_AUTOCOMPACT_AB=200000 HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact; do
-    session 1029 claude --session-id sid-1029 --model claude-sonnet-5-5 -n ACME-19-w "load /h/ACME-19-w.md and continue"
-    rm -f "$CACHE/launch-logs/ACME-19-w.log"
-    record ACME-19-w worker-impl native worker sid-1029
-    environ 1029 PATH=/usr/bin HIMMEL_WORKER_SESSION_PROFILE=worker-impl "$envkv"
-    reset; run --relaunch ACME-19-w /s 99999999999 /l
-    check "o: environ ${envkv%%=*} exits 4" "4" "$rc"
-    check "o: ${envkv%%=*}: nothing killed or launched" "" "$(cat "$KILLED" "$LAUNCHED" 2>/dev/null)"
-done
-
 session 1030 claude --session-id sid-1030 --model claude-sonnet-5-5 -n ACME-20-w "load /h/ACME-20-w.md and continue"
 record ACME-20-w worker-impl native worker sid-1030
 rm -f "$PROC/1030/environ"
@@ -261,17 +246,17 @@ check "r: PROCEED: the old pid was killed" "1035" "$(cat "$KILLED" 2>/dev/null)"
 session 1036 claude --session-id sid-1036 --model claude-sonnet-5-5 -n ACME-26-w "load /h/ACME-26-w.md and continue"
 record ACME-26-w worker-impl native worker sid-1036
 reset; rc=0
-out="$(WORKER_SESSION_HEADLESS=1 WORKER_SESSION_CONTEXT=1m WORKER_SESSION_AUTOCOMPACT_AB=200000 HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact CLAUDE_CODE_EFFORT_LEVEL=ambient-leak \
+out="$(WORKER_SESSION_HEADLESS=1 WORKER_SESSION_CONTEXT=1m CLAUDE_CODE_EFFORT_LEVEL=ambient-leak \
     ENABLE_RC_BEFORE_KILL='' ENABLE_RC_PROC="$PROC" HIMMELCTL_CACHE_DIR="$CACHE" ENABLE_RC_KILL_CMD="$WORK/kill-stub" ENABLE_RC_LAUNCHER="$WORK/launcher-stub" ENABLE_RC_PREFLIGHT="$WORK/preflight-stub" \
     bash "$ERC" --relaunch ACME-26-w /s 99999999999 /l 2>&1)" || rc=$?
 check "s: relaunch exits 0" "0" "$rc"
 check "s: no caller launch-shaping variable reaches the dry-run or the launch" \
-    "h=unset c=unset ab=unset cm=unset el=unset" "$(sort -u "$AMBIENT" 2>/dev/null)"
+    "h=unset c=unset el=unset" "$(sort -u "$AMBIENT" 2>/dev/null)"
 session 1037 claude --session-id sid-1037 --model claude-sonnet-5-5 -n ACME-27-w "load /h/ACME-27-w.md and continue"
 record ACME-27-w worker-impl native worker sid-1037
 environ 1037 PATH=/usr/bin HIMMEL_WORKER_SESSION_PROFILE=worker-impl CLAUDE_CODE_EFFORT_LEVEL=high
 reset; run --relaunch ACME-27-w /s 99999999999 /l
-check "s: the old session's CLAUDE_CODE_EFFORT_LEVEL is carried" "h=unset c=unset ab=unset cm=unset el=high" "$(sort -u "$AMBIENT" 2>/dev/null)"
+check "s: the old session's CLAUDE_CODE_EFFORT_LEVEL is carried" "h=unset c=unset el=high" "$(sort -u "$AMBIENT" 2>/dev/null)"
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-enable-remote-control.sh"; exit 0; fi

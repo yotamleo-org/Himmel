@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a second chief generation on the same T3 provider thread gets its own load row, with ctx_start from its own first turn and runs counting only its own turns.
 # not-shown: a real T3 database (a fixture holds only the tables the reader queries), untimed turns, a pulse close and resume, the report by role, macOS
-# mutate: scripts/t3/thread-context-table.sh:148
+# mutate: scripts/t3/thread-context-table.sh::row["turns"], first = scope["turns"], scope["first_used"]
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

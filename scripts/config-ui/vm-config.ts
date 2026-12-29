@@ -25,12 +25,14 @@ function toVm(b: Record<string, unknown>): Record<string, unknown> {
 }
 
 export function writeVm(b: Record<string, unknown>, { session }: { session?: boolean } = {}): VmResult {
-  const vm = toVm(b);
-  const errors: string[] = validateVm(vm);
+  const own = toVm(b);
+  const errors: string[] = validateVm(own);
   if (errors.length > 0) return { status: 400, body: { error: errors.join("; ") } };
   try {
     inspect();
     update((doc: Record<string, unknown>) => {
+      const vm: Record<string, unknown> = { ...(isObject(doc.vm) ? doc.vm : {}), ...own };
+      if (!own.remote) delete vm.remote;
       const guarded: string[] = changedLeaves(doc, { ...doc, vm }).filter(isProtectedPath);
       if (guarded.length > 0 && !session) {
         throw Object.assign(new Error(`log in to change ${guarded.join(", ")}, or run: himmelctl config set ${guarded[0]} <value>`), { status: 403 });

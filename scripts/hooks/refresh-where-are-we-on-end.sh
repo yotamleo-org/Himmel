@@ -5,9 +5,9 @@
 # This is the END-of-session counterpart to inject-where-are-we.sh (SessionStart):
 #   - SessionStart RENDERS synchronously from the existing ledger and spawns a
 #     DETACHED refresh only when the ledger is already stale (next-session-warmup).
-#     - SessionEnd (here) refreshes the ledger reflecting the work just done, so the
-#     next session's SessionStart render is already current and its stale-spawn is
-#     redundant. It runs collect.mjs DETACHED (setsid/double-fork via lib/detach.sh)
+#     - SessionEnd (here) refreshes the ledger unless a collection started in the
+#     last 30 minutes, so the next session's SessionStart render is recent when that
+#     collection succeeds. It runs collect.mjs DETACHED (setsid/double-fork via lib/detach.sh)
 #     so session exit is not blocked; such a child survives the
 #     hook's process-group teardown. The collector stamps the freshness marker
 #     (mtime) the SessionStart render reads ONLY on success, so "refreshed Nh ago"
@@ -76,6 +76,12 @@ _wa_dir="${WHERE_ARE_WE_STATE_DIR:-$_wa_root/.where-are-we}"
 _wa_ledger="$_wa_dir/ledger.jsonl"
 _wa_marker="$_wa_dir/.refreshed-at"
 mkdir -p "$_wa_dir" 2>/dev/null || exit 0
+
+_wa_attempt="$_wa_dir/.refresh-started-at"
+if [ -e "$_wa_attempt" ] && [ -n "$(find "$_wa_attempt" -mmin -30)" ]; then
+    exit 0
+fi
+touch "$_wa_attempt" 2>/dev/null || true
 
 _wa_rc=0
 if [ -n "${HIMMEL_WHERE_ARE_WE_COLLECT_CMD:-}" ]; then
