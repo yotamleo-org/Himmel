@@ -34,9 +34,14 @@ revision is validated, routine trusted checks may run on the station host, with 
 small finite model in a scratch folder outside the repo and the run bounded by
 `timeout`. Use Node 22.18–22.x or 23.6+, Bun 1.1.5+, or Deno 2+. Run
 `bash scripts/machine-setup/setup-statechart.sh --install` once: it verifies
-Java 11+ (it never installs Java), fetches the pinned `tla2tools.jar` 1.7.4, and
-records the absolute **`JAVA`** (executable) and **`TLA2TOOLS`** (jar) paths.
-`--check` re-verifies them and reports them. The jar's SHA-256:
+Java 11+ (it never installs Java), fetches the pinned `tla2tools.jar` 1.7.4,
+records the absolute **`JAVA`** (executable) and **`TLA2TOOLS`** (jar) paths in
+the env file, and installs the docs site's pinned Pele 1.13.0 renderer in
+`site/node_modules` if missing or mismatched (running `npm ci` in `site/`, which
+replaces `site/node_modules` and requires `npm` on `PATH`). `--check` verifies
+all four (printing one line each for `java`, `jar`, `env` and `pele`) without
+modifying files or touching the network, and prints `statechart: ready` (exit 0)
+only when all four hold; otherwise it exits non-zero. The jar's SHA-256:
 
 ```text
 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
@@ -51,8 +56,9 @@ Without absolute prerequisite paths it stops with
 `Set TLA2TOOLS to an absolute path` or `Set JAVA to an absolute path`; an absent
 file or a jar hash mismatch also stops it. The vendored runtime never installs
 or downloads tools. A missing prerequisite is not a passing check.
-The skill never installs Java, TLC, mise or the whole upstream pstack plugin;
-only `setup-statechart.sh` installs the jar, and only when asked. Isolation (a
+The skill never installs Java, TLC, Pele, mise or the whole upstream pstack plugin;
+only `setup-statechart.sh --install` fetches the jar and runs `npm ci` in `site/`
+for Pele, and only when asked. Isolation (a
 VM) is for an unvalidated or changed runtime, untrusted executable views, and
 destructive real-code replay.
 
@@ -63,8 +69,13 @@ first violation, upstream caps reruns at 100,000 states; read "Rules not checked
 before claiming all rules were checked. Above 500 states, the chart may contain
 only counterexample paths, or be absent for a passing model.
 
-Use the docs site's existing Pele 1.13.0 for rendering. Do not install the
-upstream render reference's separate Pele version.
+Use the docs site's pinned Pele 1.13.0 in `site/node_modules/pele/dist/pele.js`
+for rendering (imported as a library; `render` takes
+`{ limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }`, see
+`skills/statechart/references/render.md`). Do not install the upstream render
+reference's separate Pele version. When Pele is absent, the model checker still
+writes Mermaid `.mmd` output without invoking `npm`, and rendering is reported
+as blocked.
 
 ## Where it is on
 

@@ -169,5 +169,13 @@ bash "$HIMMEL_PATH/scripts/machine-setup/codex-floor-advisory.sh" || echo "  WAR
 
 step "Delegate himmel/luna wiring to himmelctl bootstrap"
 echo "NOTICE: himmel/luna wiring in this script is soft-deprecated -- delegating to himmelctl bootstrap. Hard-remove is deferred."
+DETECT_RC=0
+bash "$HIMMEL_PATH/scripts/lib/user-scope-install.sh" || DETECT_RC=$?
+if [ "$DETECT_RC" -eq 1 ]; then
+  echo "A new install is per project. Go to your own project and run:"
+  echo "  cd <your-project>"
+  echo "  HIMMELCTL_REPO_ROOT=\"$HIMMEL_PATH\" bash \"$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh\""
+  exit 0
+fi
 cd "$HIMMEL_PATH"
 HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" exec bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user

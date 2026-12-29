@@ -2319,6 +2319,7 @@ done
 echo 'exit 0' > "$REPO/scripts/cr/clear-review-marker.sh"
 printf '%s\n' 'shift 3' 'exec "$@"' > "$REPO/scripts/lib/cgroup-run.sh"
 while IFS= read -r dep; do
+    [ ! -e "$REPO/scripts/$dep" ] || continue
     mkdir -p "$REPO/scripts/${dep%/*}"
     echo 'exit 0' > "$REPO/scripts/$dep"
 done < <(awk '/^(tree|base) / {print $2;for(i=4;i<=NF;i++)print $i}' "$REPO/scripts/cr/pr-check-prepublish.sh")

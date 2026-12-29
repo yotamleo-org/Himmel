@@ -7,6 +7,7 @@ const DAY = 86_400_000;
 const UNREAD = "This list could not be read.";
 const INCOMPLETE = "Some places could not be read, so this list may be incomplete.";
 const NO_LEDGER = "There is no owed ledger on this machine.";
+const UNSAVED = "This browser could not save that, so the item stays here.";
 const PART = { github: "GitHub is still being read.", questions: "The open questions are still being read." };
 const asking = (needs) => !!needs?.owed.reading?.includes("questions");
 /** "" when the whole list was read. */
@@ -85,20 +86,21 @@ const panel = (label, ...kids) => {
 };
 
 /** null needs = the browser has no answer yet. */
-export function bellPanel(needs, storage, onChange, now = Date.now()) {
+export function bellPanel(needs, storage, onChange, clock = () => Date.now()) {
   const body = panel("Notifications");
-  function draw() {
-    const rows = make("ul"), fresh = needs ? newAsks(needs.asks, storage, now) : [], state = needs?.owed.state, say = [];
+  function draw(saved = true) {
+    const now = clock(), rows = make("ul"), fresh = needs ? newAsks(needs.asks, storage, now) : [], state = needs?.owed.state, say = [];
     for (const a of fresh) {
       const li = make("li", "w21-note"), words = make("div");
       li.dataset.tone = "warn";
       li.dataset.ask = a.id;
       words.append(make("span", "", a.text), make("small", "", [dueWords(a.due, now), a.key].filter(Boolean).join(" · ")));
-      li.append(words, btn("w21-btn", "Mark as seen", () => {
-        save(storage, SEEN, { ...seen(storage), [a.id]: markOf(a, now) });
-        draw();
-        onChange?.();
-      }));
+      const mark = btn("w21-btn", "Mark as seen", () => {
+        draw(save(storage, SEEN, { ...seen(storage), [a.id]: markOf(a, clock()) }));
+        onChange?.(a.id);
+      });
+      mark.dataset.seen = a.id;
+      li.append(words, mark);
       rows.append(li);
     }
     const unread = needs ? unreadWords(needs.owed) : "";
@@ -108,6 +110,7 @@ export function bellPanel(needs, storage, onChange, now = Date.now()) {
     else if (!fresh.length) say.push("Nothing new for you.");
     const words = say.map((t) => make("p", "", t));
     if (unread) words[0].append(healthLink("/#/status?health=1"));
+    if (!saved) words.push(make("p", "", UNSAVED));
     body.replaceChildren(
       make("h2", "", "New for you"), ...(state === "failed" ? [...words, rows] : [rows, ...words]),
       make("p", "", "Seen ones stay in Needs you until they are done. Fleet problems are on the Status page, under Fleet health."),

@@ -74,7 +74,7 @@ fresh() {
     rm -f "$T"/*.fail "$T/late" "$T/arrive"
     echo "sleep 120 HOME=/x" > "$T/ps.txt"
     printf 'p1\nn/usr/lib/x\n' > "$T/lsof.txt"
-    printf 'worktree %s/repo\nbranch refs/heads/main\n' "$T" > "$T/worktrees"
+    printf 'worktree /example/repo\nbranch refs/heads/main\n' > "$T/worktrees"
     echo refs/heads/main > "$T/refs"
     printf '0000\trefs/heads/main\n' > "$T/remote"
     echo '[]' > "$T/prs"; echo '[]' > "$T/prs-origin"
@@ -91,7 +91,7 @@ aged 180 "$DK"
 mk $K-2
 echo refs/heads/fix/$k-9101-topic >> "$T/refs"
 printf '0000\trefs/heads/feat/%s-9102\n' "$K" >> "$T/remote"
-printf 'worktree %s/trees/%s-9103/wt\ndetached\n' "$T" "$K" >> "$T/worktrees"
+printf 'worktree /example/trees/%s-9103/wt\ndetached\n' "$K" >> "$T/worktrees"
 printf '[{"title":"fix(x): [%s-9104] text","headRefName":"a"},{"title":"b","headRefName":"fix/%s-9105-x"}]\n' "$K" "$k" > "$T/prs"
 out="$(reap)"
 row "1. a three-hour-old folder with a bundle is kept while its branch exists" "$out" KEEP "$K-9101-kit"
@@ -226,7 +226,7 @@ mk run.stuck; aged 180 "$DK/run.stuck"
 pile; alert "4. an entry that cannot be removed counts as left" true 1
 fresh; mk run.1
 out="$(TMP_REAP_PILE_MAX=5k reap --apply)"; check "4. a limit that is no number: apply rc 0" "$?" 0
-check "4. ... no shell error" "$(printf '%s\n' "$out" | grep -c 5k)" 0
+check "4. ... no shell error" "$(printf '%s\n' "$out" | grep -cE 'tmp-reap\.sh: line [0-9]+:')" 0
 check "4. ... and the status is written" "$(jq -r .left "$TMP_REAP_STATUS_FILE")" 1
 
 echo "== 5. old test folders right in the himmel temp root =="

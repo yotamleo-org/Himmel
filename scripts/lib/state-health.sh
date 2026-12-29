@@ -70,18 +70,19 @@ EOF
 }
 
 state_health_skip() {
-    local hdir="${1:-}" id="${2:-}" now="${3:-}"
+    local hdir="${1:-}" id="${2:-}" now="${3:-}" why="${4:-}"
     case "$id" in ''|*[!A-Za-z0-9_]*) return 2 ;; esac
     [ -n "$now" ] || now="$(date +%s)"
     mkdir -p "$hdir" || return 1
-    with_lock "${hdir%/}.lock" _sh_skip_locked "$hdir" "$id" "$now"
+    with_lock "${hdir%/}.lock" _sh_skip_locked "$hdir" "$id" "$now" "$why"
 }
 
 _sh_skip_locked() {
-    local hdir="$1" id="$2" now="$3" f rc="" ok="" skips=""
+    local hdir="$1" id="$2" now="$3" why="$4" f rc="" ok="" skips=""
     f="$hdir/$id.json"
     if [ -r "$f" ]; then rc="$(_sh_num "$f" last_rc)"; ok="$(_sh_num "$f" last_ok_ts)"; skips="$(_sh_num "$f" consecutive_skips)"; fi
-    printf '{"id":"%s","last_rc":%s,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":%s,"note":"skipped"}\n' "$id" "${rc:-0}" "$now" "${ok:-0}" "$((${skips:-0} + 1))" | atomic_write "$f"
+    why="$(printf '%s' "$why" | tr -c 'A-Za-z0-9 ,._:=/-' ' ' | tail -c 400)"
+    printf '{"id":"%s","last_rc":%s,"last_ts":%s,"last_ok_ts":%s,"consecutive_skips":%s,"note":"skipped%s"}\n' "$id" "${rc:-0}" "$now" "${ok:-0}" "$((${skips:-0} + 1))" "${why:+:$why}" | atomic_write "$f"
 }
 
 state_health_record() {

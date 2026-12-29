@@ -50,7 +50,8 @@ cleanup() {
 trap cleanup EXIT
 
 export HIMMELCTL_CACHE_DIR="$TMP/no-profile"
-unset HIMMEL_UPDATE_CHANNEL
+unset HIMMEL_UPDATE_CHANNEL HIMMEL_CODEX_HOOK_PROBE_TIMEOUT
+export HIMMEL_CODEX_BIN="$TMP/no-codex"
 
 pass=0
 fail=0
@@ -660,6 +661,47 @@ cp "$HOOK" "$LIBLESS/scripts/hooks/"; cp "$LIBS_SRC/detach.sh" "$LIBLESS/scripts
 profile "$TMP/c25n" '{"channel":"pre"}'
 out=$(env UPDATE_CHECK_STATE_DIR="$TMP/s25n" HIMMELCTL_CACHE_DIR="$TMP/c25n" CLAUDE_PROJECT_DIR="$CHECKOUT_DIR" bash "$LIBLESS/scripts/hooks/check-update-available.sh" 2>/dev/null) || true
 assert_contains "25n: shared library missing: fails open to the branch nudge" "2 commit(s) behind" "$out"
+
+echo "Test 26: codex hook approval alarm"
+# shellcheck source=scripts/tests/testlib-codex-hook-stub.sh disable=SC1091
+. "$(dirname "$HOOK")/../tests/testlib-codex-hook-stub.sh"
+codex_stub_make "$TMP/codex-stub"
+OFF_HOOK=$(codex_stub_hook project - modified pre_tool_use:0:0 "bash run-hook.sh block-git-stash.sh")
+OK_HOOK=$(codex_stub_hook project - trusted pre_tool_use:0:0 "bash run-hook.sh block-git-stash.sh")
+make_repo_behind 0
+PRIMARY=$(cd "$CHECKOUT_DIR" && pwd -P)
+git -C "$PRIMARY" worktree add --quiet -b linked "$PRIMARY-linked"
+CH="$TMP/codex-home"; SD="$TMP/s26"; mkdir -p "$SD"; touch "$SD/himmel-update-check-last"
+alarm_run() {
+    env HIMMEL_CODEX_BIN="$TMP/codex-stub" CODEX_HOME="$CH" HIMMEL_DETACH_INLINE=1 \
+        UPDATE_CHECK_STATE_DIR="$SD" CLAUDE_PROJECT_DIR="$PRIMARY-linked" "$@" bash "$HOOK" 2>/dev/null
+}
+codex_stub_home "$CH" "$OFF_HOOK"
+out=$(alarm_run)
+assert_contains "26a: linked worktree inside the update limit: alarm with the count" "1 himmel hook entries are not approved" "$out"
+assert_contains "26a: the steps name the primary checkout and /hooks" "open codex in the primary checkout (the first line of: git worktree list; without git, the himmel folder), type /hooks" "$out"
+rm -f "$SD"/himmel-codex-hook-trust.* "$TMP/codex-started"
+printf '#!/usr/bin/env bash\n: > "%s"\nexec "%s" "$@"\n' "$TMP/codex-started" "$TMP/codex-stub" > "$TMP/codex-seen"; chmod +x "$TMP/codex-seen"
+assert_empty "26a: the kill switch turns the alarm off too" "$(alarm_run UPDATE_CHECK_DISABLE=1 HIMMEL_CODEX_BIN="$TMP/codex-seen")"
+if [ -e "$TMP/codex-started" ]; then assert_fail "26a: the kill switch still starts codex"; else assert_pass "26a: the kill switch starts no codex"; fi
+alarm_run HIMMEL_CODEX_BIN="$TMP/codex-seen" >/dev/null
+if [ -e "$TMP/codex-started" ]; then assert_pass "26a: control: without the switch codex is started"; else assert_fail "26a: control: codex was not started"; fi
+codex_stub_home "$CH" "$OK_HOOK"
+printf '[hooks.state."/scratch/.codex/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "sha256:1"\n' > "$CH/config.toml"
+assert_empty "26b: approved right after an alarm: silent at once" "$(alarm_run)"
+printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$TMP/codex-hang"; chmod +x "$TMP/codex-hang"
+rm -f "$SD"/himmel-codex-hook-trust.*
+start=$(date +%s)
+out=$(alarm_run HIMMEL_CODEX_BIN="$TMP/codex-hang")
+assert_contains "26c: hung codex: says it did not check" "not checked: codex app-server gave no answer in" "$out"
+if [ $(($(date +%s) - start)) -lt 20 ]; then assert_pass "26c: hung codex is bounded"; else assert_fail "26c: hung codex was not bounded"; fi
+
+HOOK="$LIBLESS/scripts/hooks/check-update-available.sh"
+out=$(alarm_run)
+assert_contains "26d: installed codex without the alarm gives a reason" "not checked: the approval check is missing or unreadable" "$out"
+assert_eq_hook "26d: one reminder on stdout" 1 "$(grep -c 'not checked:' <<< "$out")"
+assert_empty "26d: without codex the missing alarm stays quiet" "$(alarm_run HIMMEL_CODEX_BIN="$TMP/no-codex")"
+assert_empty "26d: the switch also silences a missing alarm" "$(alarm_run UPDATE_CHECK_DISABLE=1)"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"

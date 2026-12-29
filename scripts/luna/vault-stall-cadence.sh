@@ -647,17 +647,21 @@ cmd_run() {
         || { echo "ERR vault-stall: not a git repo: $vault" >&2; return 2; }
     vault="$(cd "$vault" && pwd -P)" || return 2
     if [ "$dry" -eq 0 ]; then
-        local door_rc=0
+        local door_rc=0 lock_rc=0
         bash "$SCRIPT_DIR/../lib/test-run-guard" check vault-stall-cadence-run "$vault" "$STATE_DIR" || door_rc=$?
         [ "$door_rc" -ne 77 ] || return 77
         mkdir -p "$STATE_DIR" || return 2
         command -v himmel_flock >/dev/null 2>&1 || { echo "ERR vault-stall: flock not on PATH (needed to serialize runs)" >&2; return 2; }
         exec 9>"$STATE_DIR/run.lock"
         # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
-        himmel_flock -n 9 || { echo "vault-stall: busy (another run holds $STATE_DIR/run.lock)"; return 0; }
+        himmel_flock -n 9 || lock_rc=$?
+        [ "$lock_rc" -ne 1 ] || { echo "vault-stall: busy (another run holds $STATE_DIR/run.lock)"; return 0; }
+        [ "$lock_rc" -eq 0 ] || { echo "ERR vault-stall: cannot take $STATE_DIR/run.lock (lock call exit $lock_rc)" >&2; return 2; }
         exec 8>"$gitdir/vault-writer.lock" || return 2
         # prim-ok: busy runs must skip immediately with exit 0; with_lock waits instead.
-        himmel_flock -n 8 || { echo "vault-stall: busy (the vault sweeper holds vault-writer.lock)"; return 0; }
+        himmel_flock -n 8 || lock_rc=$?
+        [ "$lock_rc" -ne 1 ] || { echo "vault-stall: busy (the vault sweeper holds vault-writer.lock)"; return 0; }
+        [ "$lock_rc" -eq 0 ] || { echo "ERR vault-stall: cannot take $gitdir/vault-writer.lock (lock call exit $lock_rc)" >&2; return 2; }
     fi
     if [ -e "$gitdir/index.lock" ]; then echo "vault-stall: busy (index.lock held - the sync is mid-commit)"; return 0; fi
 
@@ -784,7 +788,7 @@ cmd_arm() {
     runner="$RUNNER_DIR/vault-stall-cadence.sh"
     local pct='%' q="'" quoted
     quoted="'${runner//"$q"/"'\\''"}'"
-    entry="*/15 * * * * ${quoted//"$pct"/\\%} # $TASK_NAME"
+    entry="7,22,37,52 * * * * ${quoted//"$pct"/\\%} # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY vault-stall: would write $runner and install: $entry"
         return 0
@@ -806,7 +810,7 @@ cmd_arm() {
     { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; } | "$CRONTAB_BIN" - \
         || { echo "ERR vault-stall: crontab install failed" >&2; return 4; }
     observability_register_cadence "$WORKER" 900 "$TASK_NAME"
-    echo "vault-stall ARMED: every 15 min — $runner (status: bash scripts/luna/vault-stall-cadence.sh status)"
+    echo "vault-stall ARMED: at minute 7, 22, 37 and 52 — $runner (status: bash scripts/luna/vault-stall-cadence.sh status)"
 }
 
 status_log() {

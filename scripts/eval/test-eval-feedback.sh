@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/eval/test-eval-feedback.sh - suite for the eval feedback step (scripts/eval/lib/eval_feedback.py),
 # the friction eval-runs row (friction.py --record) and the failure review's eval feedback subsection.
-# Fixture ledgers only: no live ledger, no model, no Jira.
+# Fixture ledgers only: no live ledger, no model, no real Jira, gh or notifier.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,6 +15,16 @@ trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-runs.jsonl"
 export HIMMEL_EVAL_CHANGES_LEDGER="$TMP/never-changes.jsonl"
 export HIMMEL_FAILURE_INBOX="$TMP/never-inbox.md"
+OUT="$TMP/outside"; mkdir -p "$OUT"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$OUT/jira"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$OUT/gh"
+cat >"$OUT/notify" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$(dirname "$0")/notified"
+EOF
+chmod +x "$OUT/jira" "$OUT/gh" "$OUT/notify"
+export FAILURE_REVIEW_GH="$OUT/gh" FAILURE_ROUTER_NOTIFY_CMD="$OUT/notify"
+export HIMMEL_FAILURE_ROUTES_GO="$OUT/go"
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
@@ -129,7 +139,7 @@ ok "review row" python3 -I "$RUNS" append --ledger "$D/runs.jsonl" --eval fricti
   --config-json '{"friction_v":1,"days":7}' --metrics-json "{\"refusals\":1000,\"tool_calls\":1000,\"over_deny\":500,\"$CLS\":500}"
 HIMMEL_EVAL_RUNS_LEDGER="$D/runs.jsonl" HIMMEL_EVAL_CHANGES_LEDGER="$D/changes.jsonl" FAILURE_REVIEW_FRICTION_CMD="" \
   JIRA_PROJECT_KEY=HIMMEL python3 "$FRV" --ledger "$D/ledger.jsonl" --state "$D/state.json" --log "$D/log.jsonl" \
-  --inbox "$D/inbox.md" --out-dir "$D/out" --now 2026-10-07T12:00:00Z --notify-cmd true >"$D/run.out" 2>&1
+  --inbox "$D/inbox.md" --out-dir "$D/out" --now 2026-10-07T12:00:00Z --notify-cmd true --jira-bin "$OUT/jira" >"$D/run.out" 2>&1
 eq "failure review: exit 0" "$?" "0"
 digest="$(cat "$D"/out/failure-review-*.md 2>/dev/null)"
 has "failure review: eval feedback subsection" "$digest" "### Eval feedback"
@@ -139,7 +149,7 @@ eq "failure review dry run: no memory-inbox line" "$(rows "$D/inbox.md")" "0"
 for i in 1 2; do
   HIMMEL_EVAL_RUNS_LEDGER="$D/runs.jsonl" HIMMEL_EVAL_CHANGES_LEDGER="$D/changes.jsonl" FAILURE_REVIEW_FRICTION_CMD="" \
     JIRA_PROJECT_KEY=HIMMEL python3 "$FRV" --ledger "$D/ledger.jsonl" --state "$D/state.json" --log "$D/log.jsonl" \
-    --inbox "$D/inbox.md" --out-dir "$D/out" --now 2026-10-07T12:00:00Z --notify-cmd true --live >"$D/live$i.out" 2>&1
+    --inbox "$D/inbox.md" --out-dir "$D/out" --now 2026-10-07T12:00:00Z --notify-cmd true --live --jira-bin "$OUT/jira" >"$D/live$i.out" 2>&1
   eq "live review $i after a dry run: exit 0" "$?" "0"
   eq "live review $i after a dry run: the dry-run change is delivered once" "$(rows "$D/inbox.md")" "1"
 done
@@ -152,11 +162,13 @@ ok "live review row" python3 -I "$RUNS" append --ledger "$E/runs.jsonl" --eval f
 for i in 1 2; do
   HIMMEL_EVAL_RUNS_LEDGER="$E/runs.jsonl" HIMMEL_EVAL_CHANGES_LEDGER="$E/changes.jsonl" FAILURE_REVIEW_FRICTION_CMD="" \
     JIRA_PROJECT_KEY=HIMMEL python3 "$FRV" --ledger "$E/ledger.jsonl" --state "$E/state.json" --log "$E/log.jsonl" \
-    --inbox "$E/inbox.md" --out-dir "$E/out" --now 2026-10-07T12:00:00Z --notify-cmd true --live >"$E/run$i.out" 2>&1
+    --inbox "$E/inbox.md" --out-dir "$E/out" --now 2026-10-07T12:00:00Z --notify-cmd true --live --jira-bin "$OUT/jira" >"$E/run$i.out" 2>&1
   eq "live review $i: exit 0" "$?" "0"
   eq "live review $i: exactly one memory-inbox line" "$(rows "$E/inbox.md")" "1"
 done
 has "live review: the line names the metric and topic" "$(cat "$E/inbox.md" 2>/dev/null)" "eval/friction $CLS value=0.5 threshold=0.1 topic=shell-and-gate-traps.md"
+eq "all four live reviews told the stand-in notifier, not the real one" \
+  "$(grep -c '^chief failure-router: nothing filed' "$OUT/notified" 2>/dev/null)" "4"
 
 G="$TMP/critics"; mkdir -p "$G"
 ok "panel row" python3 -I "$RUNS" append --ledger "$G/runs.jsonl" --eval review-panel --source s \

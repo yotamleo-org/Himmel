@@ -178,7 +178,8 @@ def parse_file(path):
 def scan(batch, extra_sources, shellcheck, shellcheck_dir, sc_env, parse_workers):
     findings = collections.defaultdict(list)
     files = list(batch)
-    result = subprocess.check_output(["awk", "-f", HERE / "shell-lint-batch.awk", *files])
+    result = subprocess.check_output(["awk", "-f", HERE / "shell-lint-batch.awk", *files],
+                                     env={**os.environ, "LC_ALL": "C"})
     for row in os.fsdecode(result).split("\n"):
         if row:
             index, tag, number, line = row.split("\t", 3)
