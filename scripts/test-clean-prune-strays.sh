@@ -136,7 +136,7 @@ for i in "${!OFF_NAMES[@]}"; do
     printf 'by hand\n' > "${OFF_WTS[$i]}/${OFF_NAMES[$i]}"
 done
 
-mkdir -p "$REPO/.claude"
+mkdir -p "$REPO/.claude" "$REPO/.git/info"
 printf '.claude/settings.local.json\n' >> "$REPO/.git/info/exclude"
 printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"}}\n' > "$REPO/.claude/settings.local.json"
 WT_SEEDED=$(mk_wt wt-seeded feat/seeded)
