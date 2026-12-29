@@ -80,6 +80,24 @@ refused_case hook scripts/hooks/guard-x.sh protected
 refused_case database scripts/state/schema.sql protected
 refused_case mergeprog scripts/handover/merge-on-green.sh protected
 refused_case plugin marketplace/plugins/p/skills/s.md plugin
+refused_case codex .codex/codex-hook-adapter.sh protected
+refused_case agents .agents/hooks.json protected
+refused_case gohook core/internal/chain/chain.go protected
+refused_case gophase scripts/himmel/phase-entry.sh protected
+
+planted() {
+    setup_case "$1" app.txt broken sneaked
+    g checkout -qb fake "$MERGE^" || { fail "$1 (setup: branch)"; return 1; }
+    put extra.txt sneaked fake || { fail "$1 (setup: commit)"; return 1; }
+    FAKE=$(g rev-parse HEAD)
+    g checkout -q main
+}
+planted replaced
+g replace --graft "$MERGE" "$FAKE" || fail "replaced (setup: replace)"
+says "a planted replacement ref does not fool the proof" "REFUSED not-exact:"
+planted grafted
+mkdir -p "$W/.git/info" && printf '%s %s\n' "$MERGE" "$FAKE" > "$W/.git/info/grafts"
+says "a planted graft does not fool the proof" "REFUSED not-exact:"
 
 setup_case go app.txt
 go_take() { (cd "$W" && PATH="$T/bin:$PATH" HIMMEL_REPO="$W" HANDOVER_DIR="$T/root" bash "$SCRIPT_DIR/chief-kit/go.sh" "$@" 2>"$T/go.err"); }
