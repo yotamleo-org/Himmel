@@ -186,7 +186,18 @@ fi
 wt_ceiling_check() {
     bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" check --primary "$PRIMARY_WORKTREE" --label new-worktree || exit 1
 }
-if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then wt_ceiling_check; fi
+if [ "$RESUME" -eq 0 ] || [ ! -e "$WORKTREE_PATH" ]; then
+    if command -v himmel_flock >/dev/null 2>&1; then
+        exec 9>"$COMMON_DIR_ABS/himmel-worktree-create.lock"
+        # prim-ok: the wait is bounded (HIMMEL_WORKTREE_LOCK_TIMEOUT, default 120 s) and the lock spans the one check
+        if ! himmel_flock -w "${HIMMEL_WORKTREE_LOCK_TIMEOUT:-120}" 9; then
+            echo "ERR new-worktree: timed out waiting for the worktree creation lock — refusing" >&2
+            exit 1
+        fi
+    fi
+    wt_ceiling_check
+    exec 9>&-
+fi
 
 if [ "$RESUME" -eq 1 ]; then
     STALE=0
