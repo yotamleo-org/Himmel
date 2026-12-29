@@ -1126,6 +1126,126 @@ rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bas
 check "P6 checker missing: exit 12" "$rc" "12"
 contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
 
+BR_BIN="$GO_TMP/br-bin"; mkdir -p "$BR_BIN"
+export BR_LOG="$GO_TMP/br-read.log" BR_NEXT="$GO_TMP/ready-bin/gh"
+cat > "$BR_BIN/gh" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${BR_LATE_ON:-}" ]; then
+    case "$*" in *"$BR_LATE_ON"*) cp -R "$BR_LATE/." "$BR_LATE_TO/" ;; esac
+fi
+case "$*" in
+    "pr view "*"--json headRefName,isCrossRepository")
+        pwd -P >> "$BR_LOG"
+        [ "${BR_FAIL:-0}" != 1 ] || exit 1
+        printf '{"headRefName":"feat/refused","isCrossRepository":%s}\n' "${BR_CROSS:-false}"
+        exit 0 ;;
+esac
+PATH=${PATH//"${0%/*}:"/} exec "$BR_NEXT" "$@"
+STUB
+chmod +x "$BR_BIN/gh"
+br_commit() { git -C "$READY_REPO" -c user.name=t -c user.email=t@example.com commit-tree -p "$1" -m "feat(x): [$KP-1] br $2" "$(git -C "$READY_REPO" rev-parse "$SHA^{tree}")"; }
+BR_X=$(git -C "$READY_REPO" rev-parse "$SHA^") || exit 1
+BR_Z=$(br_commit "$BR_X" z) || exit 1
+BR_H=$(br_commit "$BR_Z" h) || exit 1
+ready_pass_ledger "$READY_REPO" "$BR_H"
+br_rec() {
+  local f="$1/$VSCOPE/verdicts/$2/judge.md"
+  mkdir -p "${f%/*}"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`.\n\n%s\nmodel: claude-opus-5-5\neffort: high\n\nreason\n' "$2" "$3" "$4" "$5" > "$f"
+  vsign "$2" "$f"
+}
+br_go() {
+  : > "$BR_LOG"
+  rc=0; out=$(cd "$GO_TMP" && PATH="$BR_BIN:$PATH" READY_STUB_HEAD="$2" HANDOVER_DIR="$1" bash "$SCRIPT" --no-deliver --contract yes 77 "$2" 2>&1) || rc=$?
+}
+br_files() { find "$1/.locks/go" -type f -name '77.*' 2>/dev/null | wc -l | tr -d ' '; }
+br_root() { local r="$GO_TMP/br-$1"; mkdir -p "$r/$VSCOPE/verdicts"; printf '%s\n' "$r"; }
+
+R=$(br_root none); br_go "$R" "$BR_H"
+check "13878: no branch record -> exit 0" "$rc" "0"
+check "13878: no branch record -> the head branch is not read" "$(cat "$BR_LOG")" ""
+
+for at in "present:$BR_H" "earlier:$BR_X"; do
+  R=$(br_root "${at%%:*}"); br_rec "$R" brn NO-GO "${at#*:}" "branch: feat/refused"; br_go "$R" "$BR_H"
+  check "13878: a branch NO-GO at the ${at%%:*} head -> exit 10" "$rc" "10"
+  check "13878: ${at%%:*}: no GO file" "$(br_files "$R")" "0"
+  contains "13878: ${at%%:*}: the record is named" "$out" "verdict brn holds a NO-GO"
+  contains "13878: ${at%%:*}: binding is named" "$out" "--bind --pr 77"
+  contains "13878: ${at%%:*}: a new judge is named" "$out" "a new judge"
+  check "13878: ${at%%:*}: the branch is read in the gated checkout" "$(cat "$BR_LOG")" "$(cd "$READY_REPO" && pwd -P)"
+done
+
+R=$(br_root other); br_rec "$R" bro NO-GO "$BR_H" "branch: feat/else"; br_go "$R" "$BR_H"
+check "13878: another branch's NO-GO -> exit 0" "$rc" "0"
+R=$(br_root broken); br_rec "$R" brb NO-GO "$BR_H" "branch: feat/else"
+sed -i.bak 's/^\*\*NO-GO\*\*.*/not a verdict line/' "$R/$VSCOPE/verdicts/brb/judge.md"; rm -f "$R/$VSCOPE/verdicts/brb/judge.md.bak"
+br_go "$R" "$BR_H"
+check "13878: another branch's broken record -> exit 0" "$rc" "0"
+R=$(br_root cross); br_rec "$R" brc NO-GO "$BR_H" "branch: feat/refused"; BR_CROSS=true br_go "$R" "$BR_H"
+check "13878: a cross repository PR takes no refusal of a same-named branch -> exit 0" "$rc" "0"
+
+R=$(br_root noread); br_rec "$R" brr NO-GO "$BR_H" "branch: feat/refused"; BR_FAIL=1 br_go "$R" "$BR_H"
+check "13878: the head branch is not read -> exit 11" "$rc" "11"
+check "13878: not read: no GO file" "$(br_files "$R")" "0"
+R=$(br_root badmac); br_rec "$R" brm NO-GO "$BR_H" "branch: feat/refused"
+sed -i.bak 's/^reason$/changed/' "$R/$VSCOPE/verdicts/brm/judge.md"; rm -f "$R/$VSCOPE/verdicts/brm/judge.md.bak"
+br_go "$R" "$BR_H"
+check "13878: a record of the branch with a bad signature -> exit 10" "$rc" "10"
+contains "13878: bad signature: the branch is named" "$out" "a record of branch feat/refused"
+check "13878: bad signature: no GO file" "$(br_files "$R")" "0"
+R=$(br_root linked); br_rec "$R" brl NO-GO "$BR_H" "branch: feat/refused"
+mv "$R/$VSCOPE/verdicts" "$R/real-verdicts" && ln -s "$R/real-verdicts" "$R/$VSCOPE/verdicts"
+br_go "$R" "$BR_H"
+check "13878: a linked verdict folder -> exit 10" "$rc" "10"
+contains "13878: linked: the listing is named" "$out" "cannot be listed"
+check "13878: linked: no GO file" "$(br_files "$R")" "0"
+
+R=$(br_root later); br_rec "$R" brn NO-GO "$BR_X" "branch: feat/refused"; br_go "$R" "$BR_H"
+check "13878: earlier-head refusal before a later judge GO -> exit 10" "$rc" "10"
+VPR=77 verdict "$R" brz "**GO** for head \`$BR_Z\`." judge; br_go "$R" "$BR_H"
+check "13878: a judge GO of the PR at a later head clears it -> exit 0" "$rc" "0"
+R=$(br_root atpresent); br_rec "$R" brn NO-GO "$BR_X" "branch: feat/refused"
+VPR=77 verdict "$R" brz "**GO** for head \`$BR_H\`." judge; br_go "$R" "$BR_H"
+check "13878: a judge GO of the PR at the present head clears it -> exit 0" "$rc" "0"
+R=$(br_root bound); br_rec "$R" brn NO-GO "$BR_X" "branch: feat/refused"
+br_rec "$R" bry GO "$BR_H" "branch: feat/refused"; br_go "$R" "$BR_H"
+check "13878: a branch GO that is not bound does not clear it -> exit 10" "$rc" "10"
+contains "13878: unbound: binding is named" "$out" "--bind --pr 77"
+br_rec "$R" bry2 GO "$BR_H" "pr: 77"$'\n'"bound-from: bry/judge.md"; br_go "$R" "$BR_H"
+check "13878: a bound GO at the present head clears it -> exit 0" "$rc" "0"
+
+cat > "$GO_TMP/br-late-pred.sh" <<'STUB'
+cp -R "$BR_LATE/." "$BR_LATE_TO/"
+STUB
+for at in "read|headRefName,isCrossRepository|" "predecessor||$GO_TMP/br-late-pred.sh"; do
+  IFS='|' read -r during on pred <<< "$at"
+  R=$(br_root "late-$during"); br_rec "$R" bro NO-GO "$BR_H" "branch: feat/else"
+  br_rec "$R-new" brw NO-GO "$BR_H" "branch: feat/refused"
+  BR_LATE="$R-new/$VSCOPE/verdicts" BR_LATE_TO="$R/$VSCOPE/verdicts" BR_LATE_ON="$on" GO_PRED_CHECK="$pred" br_go "$R" "$BR_H"
+  check "13878: a branch NO-GO written during the $during check -> exit 10" "$rc" "10"
+  check "13878: written during the $during check: no GO file" "$(br_files "$R")" "0"
+  contains "13878: written during the $during check: the record is named" "$out" "verdict brw holds a NO-GO"
+done
+
+mkdir -p "$GO_TMP/br-grep-bin"
+cat > "$GO_TMP/br-grep-bin/grep" <<'STUB'
+#!/usr/bin/env bash
+PATH=${PATH//"${0%/*}:"/}
+if [ "$1" = -rqs ]; then
+    rc=0; grep "$@" || rc=$?
+    cp -R "$BR_FIRST/." "$BR_LATE_TO/"
+    exit "$rc"
+fi
+exec grep "$@"
+STUB
+chmod +x "$GO_TMP/br-grep-bin/grep"
+R=$(br_root late-first); br_rec "$R-first" bro NO-GO "$BR_H" "branch: feat/else"
+br_rec "$R-new" brw NO-GO "$BR_H" "branch: feat/refused"
+PATH="$GO_TMP/br-grep-bin:$PATH" BR_FIRST="$R-first/$VSCOPE/verdicts" BR_LATE="$R-new/$VSCOPE/verdicts" BR_LATE_TO="$R/$VSCOPE/verdicts" BR_LATE_ON="headRefName,isCrossRepository" br_go "$R" "$BR_H"
+check "13878: the first record appears after the probe, the NO-GO during the head read -> exit 10" "$rc" "10"
+check "13878: first record late: no GO file" "$(br_files "$R")" "0"
+
 R13=$(ready_pass_proof "$READY_REPO" "$SHA" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
 F13=$(ready_pass_proof "$READY_REPO" "$SHA" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
 ready_pass_ledger "$READY_REPO" "$R13" "$F13"

@@ -555,6 +555,76 @@ POOL
     cat > "$SCR/tk8-pool13.old" <<'POOL'
     launch="${doc%/*}/launch-$label.sh"
 POOL
+    tk8_lock_blocks "$SCR/tk8-lock"
+    tk8_parked_blocks
+}
+tk8_lock_blocks() {
+    local SCR="$1"
+    mkdir -p "$SCR"
+    cat > "$SCR/tk8-pool14.new" <<'LOCK'
+it reuses the existing sweep's dirty/locked/in-use gates without new removal logic.
+lock-failed=<job>:<lock call exit>[,...] names the prune (wt-prune) or the alert queue (ci-guardrail)
+this tick skipped because its lock call failed; a lock another run holds stays silent.
+LOCK
+    printf '%s\n' "it reuses the existing sweep's dirty/locked/in-use gates without new removal logic." > "$SCR/tk8-pool14.old"
+    cat > "$SCR/tk8-pool15.new" <<'LOCK'
+lock_failed=""
+if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+LOCK
+    cat > "$SCR/tk8-pool15.old" <<'LOCK'
+if [ "$tick_fast" != 1 ] && [ -f "$REPO/scripts/worktree.sh" ]; then
+LOCK
+    cat > "$SCR/tk8-pool16.new" <<'LOCK'
+        flock -n 8 || exit "$?"  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+LOCK
+    cat > "$SCR/tk8-pool16.old" <<'LOCK'
+        flock -n 8 || exit 0  # prim-ok: Linux-only nonblocking sweep; with_lock would block the snapshot
+LOCK
+    cat > "$SCR/tk8-pool17.new" <<'LOCK'
+    ) 2>/dev/null || { wts_rc=$?; [ "$wts_rc" -eq 1 ] || lock_failed="wt-prune:$wts_rc"; }  # swallow-ok: an unavailable state directory or a held lock (1) skips this attempt
+LOCK
+    cat > "$SCR/tk8-pool17.old" <<'LOCK'
+    ) 2>/dev/null || true  # swallow-ok: an unavailable state directory or lock skips this attempt
+LOCK
+    cat > "$SCR/tk8-pool18.new" <<'LOCK'
+ciguard_rc=1
+if [ -n "$ciguard_base" ]; then
+    (
+        exec 9>>"$ciguard_base.lock" || exit 73
+        flock -n 9 || exit $?  # prim-ok: a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only
+        mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" || exit 1  # swallow-ok: no queue or failed move, retry next tick
+    ) 2>/dev/null
+    ciguard_rc=$?
+fi
+[ "$ciguard_rc" -le 1 ] || lock_failed="${lock_failed:+$lock_failed,}ci-guardrail:$ciguard_rc"
+if [ "$ciguard_rc" -eq 0 ]; then
+LOCK
+    cat > "$SCR/tk8-pool18.old" <<'LOCK'
+if [ -n "$ciguard_base" ] && flock -n "$ciguard_base.lock" mv -f "$ciguard_base.alerts" "$ciguard_base.alerts.$$" 2>/dev/null; then  # prim-ok: nonblocking, a held lock only delays the queue a tick; gnu-ok: chief kit is Linux-only; swallow-ok: nothing queued is the normal quiet tick
+LOCK
+    cat > "$SCR/tk8-pool19.new" <<'LOCK'
+    [ -z "$lock_failed" ] || printf 'lock failed: %s\n' "$lock_failed"
+    printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
+LOCK
+    cat > "$SCR/tk8-pool19.old" <<'LOCK'
+    printf 'leftover worktrees: %s%s\n' "$wto_summary" "${wtc_summary:+ (ceiling alarm $wtc_summary)}"
+LOCK
+    cat > "$SCR/tk8-pool20.new" <<'LOCK'
+    compact_field lock-failed "$lock_failed"
+    compact_field focus "$focus_summary"
+LOCK
+    cat > "$SCR/tk8-pool20.old" <<'LOCK'
+    compact_field focus "$focus_summary"
+LOCK
+    cat > "$SCR/tk8-pool21.new" <<'LOCK'
+    [ -z "$lock_failed" ] || printf 'ACTION lock-failed=%s: the lock call itself failed, so the job did not run; check the flock tool and the lock files in %q\n' "$lock_failed" "${TICK_STATE_DIR:-$HOME/.himmel/state}"
+    if [ "$owed_stale_n" -gt 0 ]; then
+LOCK
+    cat > "$SCR/tk8-pool21.old" <<'LOCK'
+    if [ "$owed_stale_n" -gt 0 ]; then
+LOCK
+}
+tk8_parked_blocks() {
     cat > "$SCR/tk8-pool14.new" <<'POOL'
 `# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
 pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
@@ -581,6 +651,9 @@ text = open(sys.argv[1], encoding="utf-8").read()
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
+for n in map(str, range(14, 22)):
+    new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
+    text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
     new, old = (open(sys.argv[3] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
@@ -588,7 +661,7 @@ for n in map(str, range(14, 18)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
-' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg"
+' "$1" "$SCR/tk8-pool" "$SCR/tk8-bg" "$SCR/tk8-lock/tk8-pool"
 }
 TK8_ARMREF_PIN=4da87408b5775e46e59dadfc71791ee16fe13f977c37947524c915119d7f0f49
 tk8_armref_sum() {
