@@ -180,7 +180,11 @@ cp "$cacheDir/state.json" "$work/state-luna.json"
 jq --arg key "$targetKey" '.targets[$key].profile = "core"' "$work/state-luna.json" > "$cacheDir/state.json"
 outCore=$(HIMMEL_DOCTOR_QMD_CURL="$work/no-such-curl" run_status_full)
 assert_items_severity "$outCore" "starter install without qmd" "qmd-binary:n/a" "qmd-daemon:n/a" # t13b-ok: asserts manifest row severities, starts nothing
+outCoreBunNone=$(run_status_full "$bunStub")
+assert_items_severity "$outCoreBunNone" "starter install with bun that never set up qmd" "qmd-binary:n/a" "qmd-daemon:n/a" # t13b-ok: asserts manifest row severities, starts nothing
+mkdir -p "$homeDir/.himmel/qmd-fork"
 outCoreBun=$(run_status_full "$bunStub")
+rmdir "$homeDir/.himmel/qmd-fork"
 assert_items_severity "$outCoreBun" "starter install with bun and a failed qmd setup" "qmd-binary:red" "qmd-daemon:degraded" # t13b-ok: asserts manifest row severities, starts nothing
 cp "$work/state-luna.json" "$cacheDir/state.json"
 rm -f "$work/state-luna.json"

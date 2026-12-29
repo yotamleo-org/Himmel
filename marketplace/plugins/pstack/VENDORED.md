@@ -50,6 +50,7 @@ Paths below are relative to this directory; upstream paths are relative to
 | `skills/statechart/scripts/test/corpus/*/graph.dot` (33 cases below) | matching `pstack/skills/statechart/scripts/test/corpus/*/graph.dot` | one missing final newline added by the repository's end-of-file fixer; no other byte changes |
 | `skills/statechart/scripts/test/cli.test.ts` | `pstack/skills/statechart/scripts/test/cli.test.ts` | replay cases (including upstream's new Windows-line-ends replay cases) inherit an absolute, SHA-256-verified TLA2TOOLS jar or skip with a reason; missing-Java expectation reflects the pre-spawn executable check; launcher-only runtime-discovery cases remain unconditional; the TLC signal test waits for a non-empty PID file; the signal test retries the scan if a draft disappears while listing files; no runtime validation bypass |
 | `skills/statechart/scripts/test/render.test.ts` | `pstack/skills/statechart/scripts/test/render.test.ts` | the npm cache is a `mkdtemp` directory under the OS temp dir and each npm child gets a temp `HOME`, `USERPROFILE`, `XDG_CACHE_HOME`, `npm_config_cache` and `npm_config_userconfig` with every inherited `npm_config_*` variable dropped, all removed in an `after` hook, so the test never writes the operator's `~/.cache` or reads their npm config; the change was kept as a local delta, not sent upstream |
+| `skills/statechart/scripts/worker.ts` | `pstack/skills/statechart/scripts/worker.ts` | on Node, a `--view` file is imported by a one-line module with a top-level await, so Node evaluates it on the asynchronous path; from Node 26.14.0 the synchronous path writes a source line to stderr when a view throws a value that is not an object; Bun, Deno and a path that is not a file import it directly |
 | remaining `skills/statechart/scripts/**` | matching `pstack/skills/statechart/scripts/**` | none, including executable shell entry point, package/tsconfig, other tests and remaining fixtures |
 | `docs/harness/claude-code.md` | `pstack/docs/harness/claude-code.md` | one himmel paragraph above `## Tools`: the `ROUTE:` line and the model and effort rules of a himmel session; otherwise verbatim (reference only; no setup-pstack, HOME write, model-rule installation or authority override) |
 | `LICENSE` | `pstack/LICENSE` | none (verbatim) |
@@ -58,8 +59,8 @@ Paths below are relative to this directory; upstream paths are relative to
 files**, each with its upstream and vendored SHA-256 and executable bits, plus
 **one himmel-generated lockfile** with its local hash, `origin: himmel-generated`
 and null upstream fields (427 entries total). Byte comparison at the respective pins found
-**375 verbatim files** and **51 byte differences**: the twelve provenance-bearing
-skill files (including the disposable-copy mutation clarification), the six
+**374 verbatim files** and **52 byte differences**: the twelve provenance-bearing
+skill files (including the disposable-copy mutation clarification), the seven
 additional deviating reference/runtime/test files, and 33 final newlines.
 There is one additional mode-only difference (`statechart.ts`). Existing body
 adaptations are included in those twelve skill-file differences.
