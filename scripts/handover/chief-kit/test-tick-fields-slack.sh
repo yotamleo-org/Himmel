@@ -14,7 +14,8 @@ fi
 same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
 export JIRA_PROJECT_KEY=HIMMEL
 PNAME="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; PNAME="${PNAME%/*}"; PNAME="${PNAME##*/}"
-SB="$W/sb"; mkdir -p "$SB"
+SB="$(cd "$W" && pwd -P)/sb" || exit 1
+mkdir -p "$SB"
 
 if [ "$(uname -s)" = Darwin ]; then
     cat > "$W/bin/stat" <<'STUB'
