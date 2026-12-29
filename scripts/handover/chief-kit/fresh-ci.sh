@@ -71,7 +71,7 @@ main_tip() {
 list_runs() {
     gh api "repos/$repo/actions/runs" -X GET -f head_sha="$head" -f event=pull_request -F per_page=100 \
         --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml")
-            | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == '"$pr"'))
+            | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == '"$((10#$pr))"'))
             | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
 }
 

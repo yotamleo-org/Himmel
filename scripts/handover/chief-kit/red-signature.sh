@@ -61,7 +61,8 @@ def clean(line):
 
 
 def normalize(text):
-    text = re.sub(r"""(?<=/)(run|stmp|prim)\.(?!stderr\b|stdout\b)[A-Za-z0-9]{6}(?=[/:'"\s]|$)""", r'\1.X', text)
+    text = re.sub(r'(?<=/)(run|stmp|prim)\.[A-Za-z0-9]{6}(?=/)', r'\1.X', text)
+    text = re.sub(r'(?<=/)(run|stmp|prim)\.(?:' + RANDOM + r'[A-Za-z0-9]{6}|[A-Z][a-z]{5})' + r"""(?=[:'"\s]|$)""", r'\1.X', text)
     text = re.sub(r'(?<=/)tmp\.[A-Z][a-z]{5}(?![\w.])', 'tmp.X', text)
     text = re.sub(r'(?<=/)tmp\.' + RANDOM + r'(?:[A-Za-z0-9]{10}|[A-Za-z0-9]{6})(?![\w.])', 'tmp.X', text)
     text = re.sub(r'\b1[6-9]\d{8}\.\d+ ?', '', text)
@@ -154,7 +155,7 @@ def read(text):
             if i + 1 < len(log) and log[i + 1].startswith('----- first attempt'):
                 body, i = block(log, i + 2)
             firsts.setdefault(suite, []).append((rc, set(compared(body or [], retry=True))))
-        elif line.startswith('##[group]Run '):
+        elif line.startswith('##[group]Run ') or line == 'Post job cleanup.':
             step_failed = False
         elif line.startswith('##[error]'):
             if not step_failed:

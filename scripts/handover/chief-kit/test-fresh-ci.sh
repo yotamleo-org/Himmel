@@ -136,7 +136,7 @@ check "an unreadable merge commit stops before closing" [ "$rc:$(count 'pr close
 check "the unreadable merge commit is named" said 'cannot read merge commit aaaa'
 fresh_case; set_ merge stale; : > "$TMP/s/unreadable"; run 7
 check "an unreadable rebuilt commit stops before the second close" [ "$rc:$(count 'pr close')" = 1:1 ]
-check "the failed read stops polling" said 'cannot read merge commit aaaa'
+check "the failed read stops polling" [ "$(grep -c 'cannot read merge commit aaaa' "$TMP/out"):$(grep -c 'no merge commit' "$TMP/out")" = 1:0 ]
 
 fresh_case; set_ merge stale; run 7
 check "stale merge commit: two cycles" [ "$rc:$(count 'pr close')" = 0:2 ]

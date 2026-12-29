@@ -126,7 +126,8 @@ pair "only clock readings, random folders, pids and hashes differ: SAME" 0 \
 pair "another file name is DIFFERENT" 1 '  FAIL  9: left /ci/tmp.AbC123/f' '  FAIL  9: left /ci/tmp.AbC123/g'
 pair "another fixed folder is DIFFERENT" 1 '  FAIL  9: read /home/runner/.env' '  FAIL  9: read /workspace/.env'
 pair "a file that only looks random is DIFFERENT" 1 '  FAIL  9: empty /ci/run.stderr' '  FAIL  9: empty /ci/run.stdout'
-pair "random folders at line end are SAME" 0 '  FAIL  9: left /ci/run.Abdefg' '  FAIL  9: left /ci/run.aBdefg'
+pair "a six-letter word after run. is content" 1 '  FAIL  9: empty /ci/run.status' '  FAIL  9: empty /ci/run.output'
+pair "random folders at line end are SAME" 0'  FAIL  9: left /ci/run.Abdefg' '  FAIL  9: left /ci/run.aBdefg'
 pair "quoted and colon-delimited folders are SAME" 0 \
   '  FAIL  9: "/ci/stmp.Abdefg" /ci/prim.Abdefg: /ci/tmp.Abdefg' \
   '  FAIL  9: "/ci/stmp.aBdefg" /ci/prim.aBdefg: /ci/tmp.aBdefg'
@@ -280,6 +281,10 @@ has "the shard line is named" "honeytoken .env was read"
 two "a job with a second failed step is not SAME" 2 "$cut_line"
 { block 1 '  FAIL  1: a'; summary; printf '%s\n' '##[error]Suite failed' '##[error]Process completed with exit code 1.'; } > "$T/jobs/82.log"
 two "an annotation and the exit of one step are compared" 0 SAME
+for next in '##[group]Run next step' 'Post job cleanup.'; do
+  { block 1 '  FAIL  1: a'; summary; printf '%s\n' '##[error]Suite failed' "$next" '##[error]Other failure'; } > "$T/jobs/82.log"
+  two "an error after '$next' is a second failed step" 2 "$cut_line"
+done
 { block 1 '  FAIL  1: a'; summary; echo '  scripts/z/test-z.sh (killed)'; } > "$T/jobs/82.log"
 two "an unreadable summary entry is not SAME" 2 "$cut_line"
 
