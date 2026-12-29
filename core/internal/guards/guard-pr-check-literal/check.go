@@ -28,6 +28,7 @@ var (
 	unquote  = strings.NewReplacer("'", "", `"`, "", `\`, "")
 	// pathVariable is the start of a command the script rewrites before it reads it.
 	pathVariable = regexp.MustCompile(`\A[^A-Za-z]*[A-Za-z][A-Za-z0-9]?=/`)
+	expansion    = regexp.MustCompile(`\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[-@*#?$!0-9]`)
 )
 
 // Check allows a call, or gives no answer.
@@ -111,6 +112,8 @@ func doubt(cmd string) string {
 		return "guarded-folder"
 	case strings.Contains(flat, "$") && slices.ContainsFunc(targets, func(t string) bool { return strings.Contains(flat, "/"+t) }):
 		return "variable-path"
+	case slices.ContainsFunc(strings.FieldsFunc(flat, wordBreak), builtGit):
+		return "built-git"
 	}
 	words := tokens.Words
 	for start, end := 0, 0; start < len(words); start = end {
@@ -133,6 +136,16 @@ func doubt(cmd string) string {
 
 func containsAny(s string, parts []string) bool {
 	return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(s, p) })
+}
+
+func wordBreak(r rune) bool { return strings.ContainsRune(" \t\n;|&()<>`", r) }
+
+func builtGit(word string) bool {
+	if !strings.Contains(word, "$") {
+		return false
+	}
+	name := base(expansion.ReplaceAllString(word, ""))
+	return name == "git" || strings.HasPrefix(name, "git-")
 }
 
 // gateFolder says that a folder called cr or handover is spelled.

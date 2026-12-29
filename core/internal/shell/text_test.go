@@ -30,7 +30,7 @@ func TestTokenize(t *testing.T) {
 			t.Errorf("%q: words %q, separators %q", c.in, words, got.Separators)
 		}
 	}
-	for _, in := range []string{"a 'b", "a \"b", strings.Repeat("a", MaxTokenBytes+1)} {
+	for _, in := range []string{"a 'b", "a \"b", "a ${b-c}", "a ${b$c}", strings.Repeat("a", MaxTokenBytes+1)} {
 		if _, ok := Tokenize(in); ok {
 			t.Errorf("%.20q: readable", in)
 		}

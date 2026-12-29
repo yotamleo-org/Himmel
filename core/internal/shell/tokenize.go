@@ -291,7 +291,7 @@ func (t *tokenizer) dollar() bool {
 }
 
 func notParameter(r rune) bool {
-	return !isNameByte(r) && !strings.ContainsRune("#!@*?$-", r)
+	return !isNameByte(r) && !strings.ContainsRune("#!@*?", r)
 }
 
 func isNameByte(r rune) bool {

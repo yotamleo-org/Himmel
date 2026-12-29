@@ -281,6 +281,16 @@ func TestPathVariableStartGetsNoAnswer(t *testing.T) {
 	}
 }
 
+/** TestBuiltGitWordGetsNoAnswer: a git word with a variable in it is not read as git, so the script decides. */
+func TestBuiltGitWordGetsNoAnswer(t *testing.T) {
+	h := newHouse(t)
+	for _, c := range []string{`git${x} log`, `gi${x}t status`, `git log ${a-b}`} {
+		if _, err := Check(h.input(h.payload(c))); !errors.Is(err, guards.ErrNoAnswer) {
+			t.Errorf("Go answers %q itself: %v", c, err)
+		}
+	}
+}
+
 func used(tb testing.TB) time.Duration {
 	tb.Helper()
 	var total time.Duration
