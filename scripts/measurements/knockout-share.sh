@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Share of changes that changed a test and got a verdict from the knockout gate.
 # Usage: knockout-share.sh [--days <n>]; exit 1 = a GitHub read failed, 2 = usage.
+# standalone-cli: chief — each week, and before the knockout gate may block
 set -uo pipefail
 usage() { echo 'usage: knockout-share.sh [--days <n>]' >&2; exit 2; }
 days=7

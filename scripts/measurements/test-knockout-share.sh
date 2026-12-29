@@ -2,8 +2,10 @@
 # Regression suite for knockout-share.sh against a stub gh; no network.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-SHARE="${1:-$ROOT/scripts/ci/knockout-share.sh}"
-T="$(mktemp -d "${TMPDIR:-/tmp}/knockout-share.XXXXXX")" || exit 1
+SHARE="${1:-$ROOT/scripts/measurements/knockout-share.sh}"
+# shellcheck source=../lib/prim.sh
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+T=$(tmpdir) || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
 expect() {

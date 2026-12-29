@@ -18,7 +18,7 @@ or interrupt. Suite runtimes must be installed. CI runs it on every PR through
 `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
 a failed gate is a warning annotation, not a red check.
 
-`bash scripts/ci/knockout-share.sh [--days <n>]` prints the share of changes that
+`bash scripts/measurements/knockout-share.sh [--days <n>]` prints the share of changes that
 changed a test and got a verdict, over the last 7 days and over the last 50.
 
 ---
