@@ -94,6 +94,7 @@ with no remote configured — it is a no-op (no commit, no network).
 **Refused file.** A file the secret scan refuses is left out: the script
 commits and pushes the rest, and calls the executable named by
 `LUNA_VAULT_ALERT_CMD` with the left-out names on every run until they get in.
+Such a run ends with exit code 1.
 
 **Stall alert.** A hook that keeps refusing the pending changes (a lint error
 in one scratch file, say) stops the vault committing without a word.

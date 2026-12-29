@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault (LUNA_VAULT_AUTOSYNC=1); OFF → no commit, push or network; no remote → logged no-op.
-# Commits THROUGH pre-commit, never --no-verify; a file the secret scan refuses is left out of the commit and alarmed on every run (a rename rewritten so far that git no longer sees one is committed as a deletion: the new file stays out and is named, the old text stays in history).
+# Commits THROUGH pre-commit, never --no-verify; a file the secret scan refuses is left out of the commit, alarmed on every run and ends the run with 1 (a rename rewritten so far that git no longer sees one is committed as a deletion: the new file stays out and is named, the old text stays in history).
 # Stall and push-stall alerts go to LUNA_VAULT_ALERT_CMD once per episode; tool-state files are quarantined to LUNA_VAULT_QUARANTINE_DIR.
 set -uo pipefail
 
@@ -19,6 +19,10 @@ _settle() {
   [ -n "$_held_names" ] || return 0
   [ -z "$_reason_file" ] || printf 'gitleaks:%s\n' "$_held_first" | tr -c 'A-Za-z0-9._/:+\n-' '_' >"$_reason_file"
   _held_alarm
+}
+_end() {
+  [ -z "$_held_names" ] || exit 1
+  exit "$1"
 }
 _held_alarm() {
   [ -n "$_held_names" ] || return 0
@@ -317,7 +321,7 @@ _push() {
 _done_nothing_to_commit() {
   _settle
   log "$1"
-  [ -f "$_push_file" ] || exit 0
+  [ -f "$_push_file" ] || _end 0
   local branch rc=0
   while read -r branch <&3; do
     if _branch_live "$branch"; then
@@ -328,7 +332,7 @@ _done_nothing_to_commit() {
   done 3<<EOF
 $(awk '{ print $1 }' "$_push_file")
 EOF
-  exit "$rc"
+  _end "$rc"
 }
 
 _flag="$(printf '%s' "${LUNA_VAULT_AUTOSYNC:-}" | tr '[:upper:]' '[:lower:]')"
@@ -430,3 +434,4 @@ _settle
 log "committed."
 
 _push
+_end "$?"

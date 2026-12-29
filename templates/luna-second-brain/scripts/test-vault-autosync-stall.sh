@@ -546,6 +546,7 @@ else
   printf 'x %s\n' "$tok" >"$FV/$leak"
   before="$(alert_count)"
   fx_sync
+  assert_eq "S27j a run that leaves a file out fails" "1" "$?"
   assert_eq "S27 the other nine files are committed" "9" "$(git -C "$FV" ls-tree --name-only HEAD | grep -c '^n[1-9]\.md$')"
   assert_eq "S27b and pushed" "yes" "$(fx_synced)"
   assert_eq "S27c the refused file is in no commit" "" "$(fv_ever "$leak")"
@@ -586,6 +587,7 @@ else
   printf 'moved\n' >"$FV/moved.md"
   before="$(alert_count)"
   fx_sync
+  assert_eq "S32e a run that leaves nothing out succeeds" "0" "$?"
   assert_eq "S32 once fixed they are committed" "" "$(git -C "$FV" status --porcelain)"
   assert_eq "S32b and pushed" "yes" "$(fx_synced)"
   assert_eq "S32c no further alarm" "$before" "$(alert_count)"
