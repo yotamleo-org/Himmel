@@ -50,7 +50,12 @@ cat >"$STUB/worktree" <<EOF
 echo "\$*" >>"$TMP/worktree.calls"
 case "\$1" in
     pr-cache) [ "\${STUB_PRCACHE_RC:-0}" = 0 ] || exit "\$STUB_PRCACHE_RC"; echo '{"prs":[]}' ;;
-    prune) exit "\${STUB_PRUNE_RC:-0}" ;;
+    prune) if [ "\${STUB_PRUNE_LOCKED:-0}" = 1 ]; then
+               echo "clean-garden: another prune holds the lock — skipped"
+               exit 0
+           fi
+           echo "clean-garden: prune summary — \${STUB_REMOVED:-0} pruned, \${STUB_PARTIAL:-0} partial, 1 skipped, 0 failed"
+           exit "\${STUB_PRUNE_RC:-0}" ;;
 esac
 EOF
 cat >"$STUB/plan-index" <<EOF
@@ -187,12 +192,42 @@ STUB_STATE_RC=1 bash "$CAD" run --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed migration fails the run and the feed still runs" '[ "$rc" = 1 ] && grep -q -- "--ingest-now" "$TMP/observe.args"'
 rm -f "$STATE_FEED_MIGRATE_SWITCH"
 
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+git init -q -b main "$TMP" || exit 1
+git -C "$TMP" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m start || exit 1
+export HIMMEL_WORKTREE_ALARM=2 HIMMEL_CONFIG_DIR="$TMP/home/.himmel"
 bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h0.out" 2>&1; rc=$?
 check "run-hourly builds the PR cache, then prunes worktrees with it" '[ "$rc" = 0 ] && sed -n 1p "$TMP/worktree.calls" | grep -q "^pr-cache" && sed -n 2p "$TMP/worktree.calls" | grep -q "^prune --time-budget 240 --pr-cache $TMP/state/wt-prs$"'
 check "run-hourly refreshes the plan index when the check reads stale" 'grep -q "^--refresh --plan-dir $TMP/plan " "$TMP/plan.calls"'
 : >"$TMP/worktree.calls"; : >"$TMP/plan.calls"
 STUB_PLAN_CHECK_RC=0 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1
 check "a fresh PR cache is reused and a fresh plan index is left alone" '! grep -q "^pr-cache" "$TMP/worktree.calls" && grep -q "^prune " "$TMP/worktree.calls" && ! grep -q "^--refresh" "$TMP/plan.calls"'
+hour() { bash "$CAD" run-hourly --repo "$TMP" >"$TMP/hour.out" 2>&1; rc=$?; }
+grow() { git -C "$TMP" worktree add -q --detach "$TMP/unusual place/$1" main || exit 1; }
+grow one; hour
+check "growth below the alarm passes" '[ "$rc" = 0 ]'
+grow two; hour
+check "the primary checkout does not count towards growth above the alarm" '[ "$rc" = 0 ]'
+git init -q -b main "$TMP/other-repo" || exit 1
+git -C "$TMP/other-repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m start || exit 1
+for name in a b c d; do
+    git -C "$TMP/other-repo" worktree add -q --detach "$TMP/other-$name" main || exit 1
+done
+bash "$CAD" run-hourly --repo "$TMP/other-repo" >"$TMP/other.out" 2>&1; rc=$?
+check "a different repository starts with its own count" '[ "$rc" = 0 ]'
+grow three; CADENCE_ALERT_SEND_CMD="$STUB/notify-log" hour
+check "growth elsewhere above the alarm with no removal fails and alerts" '[ "$rc" = 1 ] && grep -q "worktrees grew from 2 to 3" "$TMP/hour.out" && grep -q "worktree count grew" "$CADENCE_ALERT_FILE"'
+check "the growth alert uses the monitoring kind" 'grep -q "^cadence:state-chores state-chores-pile: " "$TMP/sent.log"'
+hour
+check "an unchanged count passes after a growth alert" '[ "$rc" = 0 ]'
+grow four; STUB_PRUNE_LOCKED=1 hour
+check "growth while another prune holds the lock passes" '[ "$rc" = 0 ] && grep -q "another prune holds the lock" "$TMP/hour.out"'
+hour
+check "the skipped prune left the previous count intact" '[ "$rc" = 1 ] && grep -q "worktrees grew from 3 to 4" "$TMP/hour.out"'
+grow five; STUB_REMOVED=1 hour
+check "growth with a removal passes" '[ "$rc" = 0 ]'
+grow six; STUB_PARTIAL=1 hour
+check "a removed checkout with its branch left behind counts as a removal" '[ "$rc" = 0 ]'
 rm -f "$TMP/state/wt-prs"
 STUB_PRCACHE_RC=1 bash "$CAD" run-hourly --repo "$TMP" >/dev/null 2>&1; rc=$?
 check "a failed PR cache read exits 1 and skips the prune" '[ "$rc" = 1 ] && ! tail -n 1 "$TMP/worktree.calls" | grep -q "^prune"'
