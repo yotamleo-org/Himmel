@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Platform guard (linux-only): the Linux station's cron runs it against one of our Google machines.
-# Usage: nightly-machine-tests.sh run [--night] [--machine NAME:ZONE:PROJECT] [<commit>] | check | arm [--time HH:MM] [--machine ...] [--force] [--dry-run] | status | disarm [--dry-run]
+# Usage: nightly-machine-tests.sh run [--night] [<commit>] | check | arm [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
 # Exit: run 0 green, 1 red, a report not delivered or a state file not written, 3 missing, 75 another run is on; check 0 quiet, 3 reported, 1 not delivered or not recorded; arm 0, 3 already armed, 4 crontab or first night not written; 2 bad argument, or a missing tool or checkout.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -17,22 +17,20 @@ POOL="${NIGHTLY_POOL:-$ROOT/scripts/vm/google/google-pool.sh}"
 ALERT="${NIGHTLY_ALERT:-$ROOT/scripts/luna/cadence-alert.sh}"
 STATE_DIR="${NIGHTLY_STATE_DIR:-${HOME:?}/.himmel/state/nightly-machine-tests}"
 CRONTAB_BIN="${NIGHTLY_CRONTAB:-crontab}"
-GCLOUD_BIN="${GCLOUD:-gcloud}"
 WORKER=nightly-machine-tests
 TASK=HIMMEL-NightlyMachineTests
 TESTS="test-install-symmetry-vm.sh test-luna-upgrade-vm.sh"
 RUN_GRACE=$((5 * 3600))
 CLOCK_SLACK=$((3 * 3600))
 MISSED_MAX=7
-STARTED=0 SCRATCH="" machine=""
+SCRATCH=""
 
 say() { echo "$WORKER: $*"; }
 now() { printf '%s\n' "${NIGHTLY_NOW:-$(date +%s)}"; }
 usage() {
-    echo "usage: nightly-machine-tests.sh run [--night] [--machine NAME:ZONE:PROJECT] [<commit>] | check | arm [--time HH:MM] [--machine NAME:ZONE:PROJECT] [--force] [--dry-run] | status | disarm [--dry-run]" >&2
+    echo "usage: nightly-machine-tests.sh run [--night] [<commit>] | check | arm [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]" >&2
     exit 2
 }
-good_machine() { [[ "$1" =~ ^[a-z][a-z0-9-]*:[a-z0-9-]+:[a-z][a-z0-9-]*$ ]]; }
 
 report() {
     local kind="$1" line="$2" page="$STATE_DIR/report-$1.md" title todo
@@ -47,12 +45,13 @@ report() {
 }
 
 close_reports() {
-    local kind stamp
+    local kind stamp rc=0
     stamp="$(date +%Y%m%d-%H%M%S)-$$"
     for kind in red missing no-run; do
-        [ ! -f "$STATE_DIR/report-$kind.md" ] || mv "$STATE_DIR/report-$kind.md" "$STATE_DIR/closed-$stamp-$kind.md" # prim-ok: a rename inside the state directory, under the run lock
+        [ ! -f "$STATE_DIR/report-$kind.md" ] || mv "$STATE_DIR/report-$kind.md" "$STATE_DIR/closed-$stamp-$kind.md" || rc=1 # prim-ok: a rename inside the state directory, under the run lock
     done
-    bash "$ALERT" clear "$WORKER"
+    bash "$ALERT" clear "$WORKER" || rc=1
+    return "$rc"
 }
 
 stamp() {
@@ -71,16 +70,6 @@ first_night() {
     printf '%s\n' "$due"
 }
 
-adopt_armed() {
-    local armed m h
-    armed="$(stamp armed)"
-    [ "$(stamp first-night)" = 0 ] && [ "$armed" -gt 0 ] || return 0
-    cron_read || return 1
-    read -r m h _ <<<"$(our_rows | grep "# $TASK\$")"
-    [ -n "$h" ] && first_night "$h" "$m" "$armed" >"$STATE_DIR/first-night" ||
-        { say "the first night of the schedule armed earlier is not recorded; run arm --force"; return 1; }
-}
-
 report_missed() {
     local first="$1" latest="$2" last back due found=0
     last="$(stamp last-night)"
@@ -96,7 +85,6 @@ report_missed() {
 
 check_missed() {
     local first past
-    adopt_armed || return 1
     first="$(stamp first-night)"
     past=$(($(now) - RUN_GRACE - first))
     [ "$first" -gt 0 ] && [ "$past" -ge 0 ] || return 0
@@ -143,8 +131,9 @@ fi
 scratch=$(python3 -c 'import tempfile; print(tempfile.gettempdir())') || miss "no temp directory"
 scrub || miss "the test account of an earlier run is in the way"
 ! id "$user" >/dev/null 2>&1 || miss "the old test account could not be removed"
-sudo -n rm -rf "$scratch/himmel-symmetry-vm" "$scratch/himmel-luna-upgrade-vm"
-sudo -n rm -f "$scratch"/vm-test-*.log "$scratch"/luna-upgrade-*.log
+for left in "$scratch/himmel-symmetry-vm" "$scratch/himmel-luna-upgrade-vm"; do
+    [ ! -e "$left" ] || miss "$left is there and this run did not make it, so it is left alone"
+done
 sudo -n useradd -m -s /bin/bash -c "$mark" "$user" || miss "could not make the test account"
 trap scrub EXIT
 home=$(getent passwd "$user" | cut -d: -f6)
@@ -164,30 +153,10 @@ for test in test-install-symmetry-vm.sh test-luna-upgrade-vm.sh; do
     echo "NIGHTLY-TEST $commit $test $rc"
     [ "$rc" = 0 ] || as_user find "$scratch" -maxdepth 1 -name '*.log' -user "$user" -exec tail -n 60 {} +
 done
+trap - EXIT
+scrub || miss "the test account could not be removed"
 exit 0
 FAR
-}
-
-machine_up() {
-    local name zone project state
-    IFS=: read -r name zone project <<<"$1"
-    state="$("$GCLOUD_BIN" compute instances describe "$name" --zone="$zone" --project="$project" '--format=value(status)' </dev/null)" || return 0
-    case "$state" in
-        TERMINATED | STOPPED)
-            "$GCLOUD_BIN" compute instances start "$name" --zone="$zone" --project="$project" </dev/null && STARTED=1 ;;
-    esac
-}
-
-machine_down() {
-    local name zone project leases
-    [ "$STARTED" = 1 ] || return 0
-    STARTED=0
-    IFS=: read -r name zone project <<<"$1"
-    leases="$(jq -r '.lease_dir // empty' "$HOME/.himmel/state/google-pool.json")" || leases=""
-    [ -n "$leases" ] || { say "no lease folder is known, so $name is left on"; return 0; }
-    # prim-ok: a try-lock on the pool's own lease, so a machine another run holds is left on; with_lock would wait for it
-    flock -n "$leases/$name.lease" "$GCLOUD_BIN" compute instances stop "$name" --zone="$zone" --project="$project" </dev/null ||
-        say "$name is left on: another run holds it, or the stop failed"
 }
 
 judge() {
@@ -205,11 +174,10 @@ judge() {
 }
 
 cmd_run() {
-    local night=0 ref="" commit="" station="" log tries=0 pool_rc=0 result line undelivered=0
+    local night=0 ref="" commit="" station="" log pool_rc=0 result line undelivered=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --night) night=1 ;;
-            --machine) [ $# -ge 2 ] && good_machine "$2" || usage; machine="$2"; shift ;;
             -*) usage ;;
             *) [ -z "$ref" ] || usage; ref="$1" ;;
         esac
@@ -230,8 +198,9 @@ cmd_run() {
     printf 'commit %s\nstart %s\n' "${commit:-unknown}" "$(date '+%F %T')" >"$log" || exit 3
     say "log $log"
 
-    SCRATCH="$(TMPDIR="$STATE_DIR" tmpdir)" || exit 3
-    trap '[ -z "$SCRATCH" ] || rm -rf "$SCRATCH"; machine_down "$machine"' EXIT
+    SCRATCH="$(TMPDIR="$STATE_DIR" tmpdir)" ||
+        { report missing "no scratch folder for the run, log $log" || exit 1; exit 3; }
+    trap '[ -z "$SCRATCH" ] || rm -rf "$SCRATCH"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     station="${NIGHTLY_MACHINE_ID:-$(head -n 1 /etc/machine-id)}"
@@ -242,15 +211,7 @@ cmd_run() {
         echo "$WORKER: this computer has no machine id, so it cannot be told from the test machine" >>"$log"
     elif mkdir "$SCRATCH/payload" && far_script >"$SCRATCH/payload/far.sh" &&
         git -C "$REPO" archive --format=tar -o "$SCRATCH/payload/tree.tar" "$commit" 2>>"$log"; then
-        [ -z "$machine" ] || machine_up "$machine" >>"$log" 2>&1
-        while :; do
-            pool_rc=0
-            bash "$POOL" run --payload "$SCRATCH/payload" --timeout 3600 --wait-secs 1800 -- bash far.sh "$commit" "$station" >>"$log" 2>&1 || pool_rc=$?
-            [ "$pool_rc" = 125 ] && [ "$STARTED" = 1 ] && [ "$tries" -lt 6 ] || break
-            tries=$((tries + 1))
-            sleep "${NIGHTLY_BOOT_SLEEP:-30}"
-        done
-        machine_down "$machine" >>"$log" 2>&1
+        bash "$POOL" run --payload "$SCRATCH/payload" --timeout 3600 --wait-secs 1800 -- bash far.sh "$commit" "$station" >>"$log" 2>&1 || pool_rc=$?
     else
         echo "$WORKER: the commit could not be packed" >>"$log"
     fi
@@ -268,7 +229,9 @@ cmd_run() {
     [ "$undelivered" = 0 ] || { say "a report or its alert did not go out"; exit 1; }
     [ "$night" = 0 ] || now >"$STATE_DIR/last-night" || { say "cannot write $STATE_DIR/last-night, so this night will read as missed"; exit 1; }
     case "$result" in
-        green) [ -n "$ref" ] || close_reports; exit 0 ;;
+        green)
+            [ -n "$ref" ] || close_reports || { say "green, but the open reports or their alert were not closed"; exit 1; }
+            exit 0 ;;
         red) exit 1 ;;
         *) exit 3 ;;
     esac
@@ -305,12 +268,11 @@ primary() {
 }
 
 cmd_arm() {
-    local time=02:10 machine="" dry=0 root script log env_part hour minute extra=""
+    local time=02:10 dry=0 root script log env_part hour minute
     FORCE=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --time) [ $# -ge 2 ] || usage; time="$2"; shift ;;
-            --machine) [ $# -ge 2 ] && good_machine "$2" || usage; machine="$2"; shift ;;
             --force) FORCE=1 ;;
             --dry-run) dry=1 ;;
             *) usage ;;
@@ -321,7 +283,7 @@ cmd_arm() {
     hour=$((10#${time%:*})) minute=$((10#${time#*:}))
     local tool
     command -v flock >/dev/null 2>&1 || { echo "ERR $WORKER: this computer has no flock" >&2; exit 2; }
-    for tool in git jq "$CRONTAB_BIN" ${machine:+"$GCLOUD_BIN"}; do
+    for tool in git jq "$CRONTAB_BIN"; do
         command -v "$tool" >/dev/null 2>&1 || { echo "ERR $WORKER: $tool is not on PATH" >&2; exit 2; }
     done
     root="$(primary)" || { echo "ERR $WORKER: cannot resolve the primary checkout" >&2; exit 2; }
@@ -329,12 +291,8 @@ cmd_arm() {
     [ -f "$script" ] || { echo "ERR $WORKER: $script is not there; merge and pull first" >&2; exit 2; }
     log="$STATE_DIR/cron.log"
     env_part="PATH=$(printf '%q' "$PATH")"
-    if [ -n "$machine" ]; then
-        env_part="$env_part GCLOUD=$(printf '%q' "$(command -v "$GCLOUD_BIN")")"
-        extra=" --machine $machine"
-    fi
     case "$env_part$script$log" in *%*) echo "ERR $WORKER: a path holds a % that cron reads as a newline" >&2; exit 2 ;; esac
-    RUN_ROW="$minute $hour * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") run --night$extra >>$(printf '%q' "$log") 2>&1 # $TASK"
+    RUN_ROW="$minute $hour * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") run --night >>$(printf '%q' "$log") 2>&1 # $TASK"
     CHECK_ROW="$minute $(((hour + 7) % 24)) * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") check >>$(printf '%q' "$log") 2>&1 # $TASK-Check"
     if [ "$dry" = 1 ]; then
         printf 'DRY %s: would add\n%s\n%s\n' "$WORKER" "$RUN_ROW" "$CHECK_ROW"
@@ -375,7 +333,7 @@ cmd_disarm() {
     fi
     [ $# = 0 ] || usage
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || exit 4
-    rm -f "$STATE_DIR/armed" "$STATE_DIR/first-night" "$STATE_DIR/last-night" "$STATE_DIR"/reported-*
+    rm -f "$STATE_DIR/first-night" "$STATE_DIR/last-night" "$STATE_DIR"/reported-*
     say "disarmed, the logs and reports stay in $STATE_DIR"
 }
 

@@ -36,7 +36,7 @@ new_case() {
     CASE_NAME="$1" CASE="$WORK/$1" rc=""
     STATE="$CASE/home/.himmel/state/nightly-machine-tests"
     FAR="$CASE/far"
-    mkdir -p "$CASE/bin" "$CASE/farbin" "$CASE/home/.himmel/state" "$FAR/users" "$FAR/scratch" "$CASE/leases" "$CASE/src/scripts" || exit 1
+    mkdir -p "$CASE/bin" "$CASE/farbin" "$CASE/home/.himmel/state" "$FAR/users" "$FAR/scratch" "$CASE/src/scripts" || exit 1
     echo machine-id >"$FAR/machine-id"
     local t
     for t in "$T1" "$T2"; do
@@ -76,20 +76,13 @@ case "${1:-}" in
     -l) [ -s "$f" ] || { echo "no crontab for test" >&2; exit 1; }; cat "$f" ;;
     -) cat >"$f" ;;
 esac'
-    tool bin gcloud 'echo "$*" >>"$case_dir/gcloud.log"
-case "$3" in
-    describe) cat "$case_dir/vm-status" ;;
-    start) echo RUNNING >"$case_dir/vm-status" ;;
-    stop) echo TERMINATED >"$case_dir/vm-status" ;;
-esac'
-    jq -n --arg c "$CASE" '{lease_dir: ($c + "/leases")}' >"$CASE/home/.himmel/state/google-pool.json"
 }
 
 run() {
     env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE" TZ=UTC0 \
         NIGHTLY_REPO="$CASE/repo" NIGHTLY_POOL="$CASE/bin/pool" NIGHTLY_MACHINE_ID=station-id \
         NIGHTLY_CRONTAB="$CASE/bin/crontab" NIGHTLY_PRIMARY="$REPO" NIGHTLY_NOW="${NOW:-1000000}" \
-        NIGHTLY_BOOT_SLEEP=0 GCLOUD="$CASE/bin/gcloud" CADENCE_ALERT_SEND_CMD="$CASE/bin/sender" \
+        CADENCE_ALERT_SEND_CMD="$CASE/bin/sender" \
         bash "$SCRIPT" "$@" >"$CASE/out" 2>&1
     rc=$?
 }
@@ -230,15 +223,6 @@ NOW=8760000 run check
 check "and the night is reported once the sender is back" [ "$rc" = 3 ] && check "with one message" [ "$(sent)" = 1 ]
 check "and one entry in the report" [ "$(lines no-run)" = 1 ]
 
-new_case armed-by-the-older-script
-NOW=8712000 run arm
-rm -f "$STATE/first-night"
-echo 8712000 >"$STATE/armed"
-NOW=8759400 run check
-check "a schedule armed earlier gets the check" [ "$rc" = 3 ] && check "for its first night" [ "$(lines no-run)" = 1 ]
-run disarm
-check "disarm drops the older stamp too" [ ! -e "$STATE/armed" ]
-
 new_case several-nights
 NOW=8712000 run arm
 NOW=8925000 run check
@@ -291,23 +275,38 @@ run status
 check "without the run row it is not ARMED" [ "$("$REAL_GREP" -c '^ARMED' "$CASE/out")" = 0 ]
 check "and the run row is named" grep -q 'the nightly run row is missing' "$CASE/out"
 
-new_case machine-off
-echo TERMINATED >"$CASE/vm-status"
-run run --machine vm1:zone-a:project-a
-check "exit 0" [ "$rc" = 0 ]
-check "started" grep -q 'instances start vm1 ' "$CASE/gcloud.log"
-check "stopped again" grep -q 'instances stop vm1 ' "$CASE/gcloud.log"
+new_case leftover-folder
+mkdir -p "$FAR/scratch/himmel-symmetry-vm" && touch "$FAR/scratch/himmel-symmetry-vm/kept" "$FAR/scratch/vm-test-other.log"
+run run
+check "exit 3" [ "$rc" = 3 ]
+check "a folder the run did not make is left" [ -e "$FAR/scratch/himmel-symmetry-vm/kept" ]
+check "and a log it did not make" [ -e "$FAR/scratch/vm-test-other.log" ]
 
-new_case machine-on
-echo RUNNING >"$CASE/vm-status"
-run run --machine vm1:zone-a:project-a
-check "a running machine is not stopped" [ "$(grep -c 'instances st' "$CASE/gcloud.log")" = 0 ]
+new_case account-not-removed
+tool farbin userdel 'exit 1'
+run run
+check "a green test with an account left is not green" [ "$rc" = 3 ]
+check "and is reported" [ "$(lines missing)" = 1 ]
+
+new_case no-scratch
+tool bin mktemp 'exit 1'
+run run
+check "exit 3" [ "$rc" = 3 ]
+check "reported as missing" [ "$(lines missing)" = 1 ]
+
+new_case close-fails
+echo 1 >"$FAR/rc-$T2"
+run run
+rm "$FAR/rc-$T2"
+tool bin mv 'exit 1'
+run run
+check "a green run that cannot close the report ends red" [ "$rc" = 1 ]
 
 new_case schedule
 run arm --dry-run
 check "dry run writes nothing" [ ! -e "$CASE/cron" ]
-run arm --machine vm1:zone-a:project-a
-check "arm writes the run row" grep -q "^10 2 .*run --night --machine vm1:zone-a:project-a .*# $TASK\$" "$CASE/cron"
+run arm
+check "arm writes the run row" grep -q "^10 2 .*run --night .*# $TASK\$" "$CASE/cron"
 check "and the check row" grep -q "^10 9 .* check .*# $TASK-Check\$" "$CASE/cron"
 run arm
 check "a second arm is refused" [ "$rc" = 3 ]
