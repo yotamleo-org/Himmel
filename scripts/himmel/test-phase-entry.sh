@@ -749,11 +749,10 @@ if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' && [ "$(uname -s)" = Linux ]; then
         printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$tmp/count" "$(command -v "$tool")" > "$tmp/counted/$tool"
         chmod 755 "$tmp/counted/$tool"
     done
-    PATH="$tmp/counted:$PATH" run allow PreToolUse
-    sleep 0.5
+    counted_call() { printf '%s' "$PAYLOAD" | FAKE=allow PATH="$tmp/counted:$PATH" bash -p "$WRAP" PreToolUse shell-chain 30 "$TODAY" > /dev/null 2>&1; sleep 0.5; }
+    counted_call
     rm -f "$tmp/count"
-    PATH="$tmp/counted:$PATH" run allow PreToolUse
-    sleep 0.5
+    counted_call
     n=$(wc -l < "$tmp/count" | tr -d ' ')
     echo "programs of a later call: $n ($(tr '\n' ' ' < "$tmp/count"))"
     check "a later call of the proven program: at most 6 counted programs" "$([ "$n" -le 6 ] && echo yes || echo "no, $n")" "yes"
