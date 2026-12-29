@@ -2,7 +2,7 @@
 # evidence: with 95 pull requests of up to 100 files and no renames or copies the clash check makes at most five requests. The fixture with one rename and one 101-file change takes at most ten and names all three clashes.
 # verify: fix
 # mutate: scripts/handover/chief-kit/chain-push-check.sh::prs += listed['nodes']
-# not-shown: GitHub itself and its limit (gh is a stand-in that answers the old and the new questions and counts one for each page); refused and cut-off lists, which test-chain-push-check.sh covers (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)
+# not-shown: GitHub itself and its limit (gh is a stand-in that answers the old and the new questions and counts one for each page); refused and cut-off lists, which test-chain-push-check.sh covers (https://docs.github.com/en/graphql)
 set -u
 unset PLAIN
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -77,7 +77,8 @@ chmod +x "$work/gh" || setup "no stand-in gh"
 
 run() {
     : > "$work/asked"
-    out="$(GH_CMD="$work/gh" bash "$ROOT/scripts/handover/chief-kit/chain-push-check.sh" --repo-dir "$repo" --base main 2>&1)"
+    kit="$ROOT/scripts/handover/chief-kit"
+    out="$(GH_CMD="$work/gh" bash "$kit/chain-push-check.sh" --repo-dir "$repo" --base main 2>&1)"
     rc=$?
     n="$(wc -l < "$work/asked" | tr -d ' ')"
 }
