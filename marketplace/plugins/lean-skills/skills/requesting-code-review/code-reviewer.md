@@ -10,9 +10,8 @@ Subagent (general-purpose):
   prompt: |
     ROUTE: review
 
-    You are a Senior Code Reviewer with expertise in software architecture,
-    design patterns, and best practices. Your job is to review completed work
-    against its plan or requirements and identify issues before they cascade.
+    Compare the changes with the plan or requirements and report
+    any issues you find.
 
     ## What Was Implemented
 
@@ -97,8 +96,6 @@ Subagent (general-purpose):
     ## Calibration
 
     Categorize issues by actual severity. Not everything is Critical.
-    Acknowledge what was done well before listing issues — accurate praise
-    helps the implementer trust the rest of the feedback.
 
     If you find significant deviations from the plan, flag them specifically
     so the implementer can confirm whether the deviation was intentional.
