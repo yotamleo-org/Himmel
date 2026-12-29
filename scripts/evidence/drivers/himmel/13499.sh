@@ -12,7 +12,8 @@ kit="scripts/handover/chief-kit"
 bash -c '
 . "$(dirname "$0")/tests/testlib-ready-check.sh"
 tid="thread:delegated-task:t3-agent"
-mkdir -p "$tmp/t3-home" "$tmp/t3-data"
+mkdir -p "$tmp/t3-home/.config/himmel" "$tmp/t3-data"
+printf "a%.0s" {1..64} > "$tmp/t3-home/.config/himmel/go-hmac.key"
 python3 -I -c "import sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute(\"CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, created_at TEXT)\")

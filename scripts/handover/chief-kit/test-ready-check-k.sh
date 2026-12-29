@@ -437,7 +437,8 @@ contains "21: --only 7 with the TICKET-SEEN line ends COVERAGE-LINT PASS" "$out"
 unset RUN_MODE
 
 T3_HOME="$tmp/t3-home"; T3_DATA="$tmp/t3-data"; T3_TID="thread:delegated-task:t3-agent"
-mkdir -p "$T3_HOME" "$T3_DATA"
+mkdir -p "$T3_HOME/.config/himmel" "$T3_DATA"
+printf "a%.0s" {1..64} > "$T3_HOME/.config/himmel/go-hmac.key"
 python3 -I -c 'import sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
 con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, created_at TEXT)")
