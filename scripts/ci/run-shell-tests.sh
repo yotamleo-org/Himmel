@@ -2035,6 +2035,44 @@ unset SUITE_STOP_ON_FAIL
 stopped=0
 stopped_suites=""
 skipped_ran=0
+_suite_case_result() {
+  awk '
+    {
+      gsub(/\033\[[0-9;]*m/, "")
+      sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
+      if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
+      if (/^SKIP all($|:| +(—|-)( |$))/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
+        reason = $0
+        sub(/^SKIP all[ :]*(—|-)? */, "", reason)
+        if (sub(/^.*SKIPPED (—|-) 0 cases ran */, "", reason) && reason ~ /^\(.*\)$/)
+          reason = substr(reason, 2, length(reason) - 2)
+        result = length(reason) ? "skip " reason : "none"
+        next
+      }
+      line = tolower($0)
+      gsub(/[[:space:],;:=]+/, " ", line)
+      sub(/^[-#* ]+/, "", line)
+      sub(/[-#*. ]+$/, "", line)
+      if (previous ~ /^pass(ed|es)? [0-9]+$/) {
+        if (line ~ /^skip(ped)? [0-9]+$/) next
+        if (line ~ /^fail(ed|s)? [0-9]+$/) line = previous " " line
+      }
+      previous = line
+      sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
+      if (line ~ /(^| )[0-9]+ (passed|pass|ok) [0-9]+ skip(ped)? /)
+        sub(/ [0-9]+ skip(ped)? /, " ", line)
+      else
+        sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
+      if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
+          match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
+          match(line, /^(results? )?[0-9]+ passed$/)) {
+        tally = substr(line, RSTART, RLENGTH)
+        result = tally ~ /[1-9]/ ? "" : "none"
+      }
+    }
+    END { print result }
+  ' "$1"
+}
 _log_has_skip_line() {
   awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ { found = 1; exit } END { exit !found }' "$1" 2>/dev/null
 }
@@ -2774,7 +2812,7 @@ _live_env() {
   local _v _set=""
   [ -n "$live_root" ] || return 0
   for _v in $live_dirs; do [ -z "${!_v:-}" ] || _set="$_set $_v"; done
-  for _v in ${!HIMMEL_CONSOLE_@} ${!HIMMEL_INBOX@}; do unset "$_v"; done
+  for _v in $(compgen -v HIMMEL_CONSOLE_) $(compgen -v HIMMEL_INBOX); do unset "$_v"; done
   for _v in $live_dirs; do unset "$_v"; done
   for _v in $live_files $_set; do export "$_v=$live_root/state/$_v"; done
   if _live_is_hard "$1"; then unset HIMMEL_SUITE_SCHED_REAL; else export HIMMEL_SUITE_SCHED_REAL=1; fi
@@ -3170,24 +3208,39 @@ WITNESSMSGS
 }
 
 _suite_account() {
+  local cases=""
   dur=$(( suite_end - start ))
   _final_capped=$capped
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && _log_has_new_skip_line "$first_log" "$log"; then
-    printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
+  if [ "$rc" -eq 0 ]; then
+    cases=$(_suite_case_result "$log") || { echo "run-shell-tests.sh: cannot read the case counts for $suite" >&2; exit 2; }
+  fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [ -n "$cases" ] || _log_has_new_skip_line "$first_log" "$log"; }; then
+    printf '[RETRY-SKIP] %s retry skipped cases or ran none; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
       capped=1
       timed_out=$((timed_out + 1))
     fi
   fi
+  if [ "$rc" -eq 0 ] && [[ "$cases" == "skip "* ]]; then
+    skip=$((skip + 1))
+    printf '[SKIP] %s — ran no case: %s\n' "$suite" "${cases#skip }"
+    manifest_add "none ${mf_rel:-}"
+    rm -f "$log"
+    return
+  fi
+  if [ "$cases" = none ]; then
+    [ "$rc" -ne 0 ] || rc=1
+    printf '\nran no case\n' >> "$log"
+  fi
   ran=$((ran + 1))
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
-  if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"

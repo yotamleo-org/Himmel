@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # priority.sh — the operator's fill order: one append-only record the dispatcher, the tick and the chief read.
 # Usage: priority.sh path|show|export-json|check-tracks|propose|apply; a wrong call prints the arguments.
+# Exit 0 ok, 1 invalid candidate or ticket snapshot, 2 usage, 3 wrong code, 4 revision landed but commit or doc failed, 5 stale or unreadable record.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
