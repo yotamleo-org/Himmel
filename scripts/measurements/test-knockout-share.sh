@@ -25,7 +25,7 @@ cat > "$T/bin/gh" <<'EOF'
 [ -z "${GH_FAIL:-}" ] || case "$*" in *"$GH_FAIL"*) exit 1 ;; esac
 case "$*" in
     *workflows/knockout-gate.yml/runs*)
-        printf '6\to/r:a\n5\to/r:a\n4\to/r:b\n3\to/r:c\n2\to/r:d\n1\to/r:e\n' ;;
+        printf '6\to/r:a\n5\to/r:a\n4\to/r:b\n3\to/r:c\n2\to/r:d\n1\to/r:e\n7\to/r:f\n' ;;
     */actions/runs/*/jobs*) run="${2#*actions/runs/}"; printf '%s\n' "${run%%/*}" ;;
     */check-runs/6/*) echo 'verdict=can-fail tests=yes exit=0' ;;
     */check-runs/5/*) echo 'verdict=none tests=yes exit=4' ;;
@@ -33,14 +33,15 @@ case "$*" in
     */check-runs/3/*) echo 'verdict=cannot-fail tests=no exit=1' ;;
     */check-runs/2/*) echo 'verdict=cannot-fail tests=yes exit=1' ;;
     */check-runs/1/*) ;;
+    */check-runs/7/*) printf 'verdict=can-fail tests=yes exit=0\nverdict=none tests=yes exit=4\n' ;;
     *) exit 9 ;;
 esac
 EOF
 chmod +x "$T/bin/gh" && [ -x "$T/bin/gh" ] || exit 1
 
-expect newest-run-per-change 0 '2 of 4 changes that changed a test got a verdict (50%)'
-expect last-fifty 0 'newest 4 of them: 2 with a verdict'
-expect unrecorded-named 0 '1 of them had no record'
+expect newest-run-per-change 0 '2 of 5 changes that changed a test got a verdict (40%)'
+expect last-fifty 0 'newest 5 of them: 2 with a verdict'
+expect unrecorded-named 0 '2 of them had no record'
 GH_FAIL=workflows expect runs-read-fails 1 'GitHub read failed: runs'
 GH_FAIL=annotations expect note-read-fails 1 'GitHub read failed: annotations'
 expect bad-days 2 usage --days x
