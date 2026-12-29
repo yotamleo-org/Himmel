@@ -23,18 +23,29 @@ if [ "$(uname -s)" != Linux ]; then
 fi
 if ! command -v bwrap >/dev/null 2>&1 || [ "$(uname -s)" != Linux ]; then
     cat >"$shim/bwrap" <<'STUB'
-#!/bin/sh
-output=
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --bind) if [ "$3" = /out ]; then output=$2; fi ;;
-        */t3-registration.mjs)
-            shift
-            [ "$#" -eq 5 ] && [ "$5" = /out ] && [ -d "$output" ] || exit 2
-            exec node "$(dirname "$0")/../anchor/scripts/verify/t3-registration.mjs" "$1" "$2" "$3" "$4" "$output" ;;
-    esac
-    shift
-done
+#!/usr/bin/env python3
+import argparse, os
+from pathlib import Path
+
+parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+for flag in ('--die-with-parent', '--unshare-all', '--new-session', '--clearenv'):
+    parser.add_argument(flag, action='store_true', required=True)
+for flag in ('--setenv', '--ro-bind', '--bind'):
+    parser.add_argument(flag, nargs=2, action='append', default=[])
+for flag, target in (('--proc', '/proc'), ('--dev', '/dev'), ('--chdir', '/repo')):
+    parser.add_argument(flag, choices=[target], required=True)
+parser.add_argument('command', nargs='*')
+args = parser.parse_args()
+scripts = Path(__file__).resolve().parents[1] / 'anchor/scripts'
+anchors = [Path(src).resolve() for src, dst in args.ro_bind if dst == '/anchor/scripts']
+if anchors != [scripts] or not any(dst == '/repo' for _, dst in args.ro_bind):
+    parser.error('expected read-only fixture scripts and repository')
+if len(args.bind) != 1 or args.bind[0][1] != '/out' or not Path(args.bind[0][0]).is_dir():
+    parser.error('expected one writable output directory')
+cmd = args.command
+if len(cmd) != 7 or cmd[:2] != ['node', '/anchor/scripts/verify/t3-registration.mjs'] or cmd[-1] != '/out':
+    parser.error('expected the registration fixture')
+os.execvp('node', ['node', str(scripts / 'verify/t3-registration.mjs'), *cmd[2:-1], args.bind[0][0]])
 STUB
 fi
 if ! command -v flock >/dev/null 2>&1; then
