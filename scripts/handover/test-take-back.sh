@@ -5,7 +5,7 @@ set -uo pipefail
 MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . "$(dirname "${BASH_SOURCE[0]}")/test-merge-on-green.sh"
-export ARMAUTOMERGE=1
+export ARMAUTOMERGE=1 USER_SLUG=u
 
 TB="$SCRIPT_DIR/take-back.sh"
 T="$MOG_SUITE_TMP/take-back"
