@@ -84,6 +84,7 @@ refused_case codex .codex/codex-hook-adapter.sh protected
 refused_case agents .agents/hooks.json protected
 refused_case gohook core/internal/chain/chain.go protected
 refused_case gophase scripts/himmel/phase-entry.sh protected
+refused_case hermesguard scripts/hermes/assets/parity_guard.py protected
 
 planted() {
     setup_case "$1" app.txt broken sneaked
