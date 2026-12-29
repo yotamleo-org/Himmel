@@ -46,6 +46,12 @@ LIST_ONLY=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --vault|--roots|--registry|--template-dir|--from)
+            case "${2:-}" in
+                ""|--*|-h) echo "luna-upgrade-all: $1 needs a value" >&2; exit 2 ;;
+            esac ;;
+    esac
+    case "$1" in
         sweep|apply|restore)
             SUBCOMMAND="$1"; shift ;;
         --vault)
@@ -67,6 +73,8 @@ while [ $# -gt 0 ]; do
         -h|--help)
             cat <<'USAGE'
 luna-upgrade-all.sh — multi-vault luna template upgrade sweep (with backup and restore)
+
+For a path beginning with --, use a relative path like ./--draft.
 
 Usage:
   bash scripts/luna-upgrade-all.sh [sweep] [OPTIONS]

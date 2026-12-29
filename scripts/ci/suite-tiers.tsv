@@ -112,6 +112,7 @@ scripts/ci/test-check-lockfile-release-age.sh	pr	static-gate
 scripts/ci/test-check-macos-nightly-health.sh	pr	trust-path
 scripts/ci/test-check-manifest-coverage.sh	pr	static-gate
 scripts/ci/test-check-no-secrets.sh	pr	guard
+scripts/ci/test-check-packed-files.sh	pr	static-gate
 scripts/ci/test-check-removal-ratchets.sh	pr	trust-path
 scripts/ci/test-check-rename-diff.sh	pr	trust-path
 scripts/ci/test-check-run-timelines.sh	pr	trust-path
@@ -141,6 +142,7 @@ scripts/ci/test-gcp-runners.sh	pr	trust-path
 scripts/ci/test-home-canary.sh	pr	trust-path
 scripts/ci/test-impacted-selection.sh	pr	trust-path
 scripts/ci/test-jira-cli-smoke.sh	pr	trust-path
+scripts/ci/test-jira-live-workflow.sh	pr	trust-path
 scripts/ci/test-knockout-gate.sh	pr	trust-path
 scripts/ci/test-ledger-drift.sh	pr	trust-path
 scripts/ci/test-lockfile-advisory-floor.sh	pr	trust-path
@@ -149,6 +151,7 @@ scripts/ci/test-macos-cadence-workflow.sh	pr	trust-path
 scripts/ci/test-main-sweep-red-issue.sh	pr	trust-path
 scripts/ci/test-main-sweep-red-workflow.sh	pr	trust-path
 scripts/ci/test-orphan-census.sh	pr	trust-path
+scripts/ci/test-model-nightly-workflow.sh	pr	trust-path
 scripts/ci/test-os-verify-workflow.sh	pr	trust-path
 scripts/ci/test-pages-workflow.sh	pr	trust-path
 scripts/ci/test-plan-shards.sh	pr	trust-path
@@ -213,6 +216,7 @@ scripts/cr/test-anchor-handoff.sh	pr	trust-path
 scripts/cr/test-artifact-critic.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-class-recurrence.sh	local	behaviour suite, backfilled
 scripts/cr/test-claude-floor-review.sh	pr	trust-path
+scripts/cr/test-clean-main-merge.sh	pr	trust-path
 scripts/cr/test-clear-cr-marker.sh	pr	trust-path
 scripts/cr/test-cr-guarded-closure.sh	pr	catch:2878
 scripts/cr/test-cr-pending-audit.sh	pr	trust-path
@@ -263,6 +267,7 @@ scripts/cr/test-pr-check-run.sh	local	behaviour suite, 0 catches in the 400-PR a
 scripts/cr/test-pr-check-step0.sh	pr	trust-path
 scripts/cr/test-residue-scan.sh	pr	trust-path
 scripts/cr/test-review-round-growth.sh	pr	trust-path
+scripts/cr/test-review-round-b.sh	pr	trust-path
 scripts/cr/test-review-round.sh	pr	trust-path
 scripts/cr/test-ship-tail-model-free.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-standards-cadence.sh	local	behaviour suite, backfilled
@@ -291,7 +296,6 @@ scripts/docs/test-team-page.sh	pr	static-gate
 scripts/docs/test-troubleshooting-page.sh	pr	static-gate
 scripts/eval/bug-origin/test-bug-origin-report.sh	local	behaviour suite, new
 scripts/eval/cr-ledger/test-cr-ledger.sh	pr	static-gate
-scripts/eval/fold-vs-keep/test-fold-vs-keep.sh	local	behaviour suite, new
 scripts/eval/friction/test-friction.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/eval/graphify-ab/test-graphify-ab.sh	pr	guard
 scripts/eval/guard-corpus/test-guard-corpus.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -459,6 +463,7 @@ scripts/handover/chief-kit/test-parked-on-prompt.sh	local	behaviour suite, 0 cat
 scripts/handover/chief-kit/test-pr-stall.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-priority-prune.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-queue-prune.sh	local	behaviour suite, new
+scripts/handover/chief-kit/test-read-version.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-ready-check-d.sh	pr	trust-path
@@ -496,6 +501,7 @@ scripts/handover/chief-kit/test-tick-pool-close.sh	local	behaviour suite split o
 scripts/handover/chief-kit/test-tick-pool-stale.sh	local	new, behaviour suite for tick.sh pool-stale= and residual-unversioned=
 scripts/handover/chief-kit/test-tick-repair.sh	local	new, behaviour suite for tick.sh held=, unfiled=, repair=off: and the auto repair launch
 scripts/handover/chief-kit/test-tick-rmqueue.sh	local	new, behaviour suite for tick.sh rm-queue= and the auto rm-run
+scripts/handover/chief-kit/test-tick-rmrun-seen.sh	local	behaviour suite split out of test-tick-rmqueue.sh, a failed detached rm-run is warned of
 scripts/handover/chief-kit/test-tick-vmspend.sh	local	new, behaviour suite for the tick vmspend= field
 scripts/handover/chief-kit/test-tick-workers.sh	local	behaviour suite split out of test-tick.sh, tick.sh gql=, rest and worker-tail fields
 scripts/handover/chief-kit/test-tick.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1019,7 +1025,6 @@ scripts/luna-vitals/connectors/test-pull-cadence-arm.sh	local	behaviour suite, 0
 scripts/luna/test-backfill-sessions.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-crystallize-note.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-fetch-health.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/luna/test-file-clipper-tickets.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-graphmap-cadence.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/luna/test-luna-index-hygiene.sh	local	new since the audit, behaviour suite
 scripts/luna/test-pipeline-cadence.sh	local	new since the audit, behaviour suite
@@ -1124,11 +1129,19 @@ scripts/test-adopt-merge-gate.sh	pr	guard
 scripts/test-adopt-only-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-portable-libs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-provenance.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
-scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
 scripts/test-adopt-sequences-c.sh	local	behaviour suite, install sequences against the Claude Code version floor, about 100 s
-scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-d.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-e.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-f.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-g.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-h.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-i.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-j.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-k.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-l.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/test-adopt-wizard.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
 scripts/test-adopt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-ci-cache.sh	pr	trust-path
 scripts/test-check-ci-rest.sh	pr	trust-path
@@ -1194,6 +1207,7 @@ scripts/test-template-verdicts-shellcheck-exclude.sh	local	behaviour suite, 0 ca
 scripts/test-tmp-reap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-uninstall-leftovers.sh	local	flow:install-cycle, one project install and uninstall for the folders and files left behind
 scripts/test-uninstall-home-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-plugins.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-legacy.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1248,7 +1262,6 @@ scripts/vm/test-provenance-roundtrip-dry.sh	local	behaviour suite, 0 catches in 
 scripts/vm/test-upgrade-path-stage.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/vm/test-vm-clone-lib.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/vm/test-vm-lock.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/web/research/test-research-path.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/web/test-fetch-url.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/where-are-we/test-statusline-rollup.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/where-are-we/test-statusline-segment.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1286,7 +1299,6 @@ scripts/telegram/test-config-restore.sh	pr	guard
 scripts/test-himmel-doctor-hook-layers.sh	local	new, behaviour suite for the doctor C81 hook-layer check, the installer user-scope wire and the himmel-guard command, no gate role
 scripts/eval/routing/test-score.sh	local	behaviour suite, new
 scripts/test-himmel-doctor-mcp-sources.sh	local	new, behaviour suite for the doctor C82 MCP source listing, no gate role
-scripts/eval/compaction-handoff/test-compaction-ab.sh	local	behaviour suite, new
 scripts/luna/test-cadence-alert.sh	local	new, behaviour suite for the qmd rc-5 alert cause, no gate role
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	local	behaviour suite, stubbed refresh stages, no gate role
 scripts/handover/chief-kit/test-intake-backfill.sh	local	new, behaviour suite for the dry-run intake backfill planner, no gate role
@@ -1350,3 +1362,4 @@ scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suit
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
+scripts/ci/test-check-double-start.sh	pr	guard

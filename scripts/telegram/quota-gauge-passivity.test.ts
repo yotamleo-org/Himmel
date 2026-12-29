@@ -8,9 +8,9 @@ function code(path: string): string {
   return readFileSync(path, "utf8").replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-test("AC10 passivity: quota-gauge.ts + quota-gauge-codex.ts reach no arm/dispatch/spawn symbol", () => {
+test("AC10 passivity: quota-gauge.ts reaches no arm/dispatch/spawn symbol", () => {
   const FORBIDDEN = /arm-resume|runSession|spawn-glm|schtasks|\brouter\b|\bdispatch\b/;
-  for (const f of ["quota-gauge.ts", "quota-gauge-codex.ts"]) {
+  for (const f of ["quota-gauge.ts"]) {
     expect(FORBIDDEN.test(code(join(REPO_ROOT, "scripts", "telegram", f)))).toBe(false);
   }
 });
@@ -30,7 +30,7 @@ test("AC10 passivity: WS9's auto-arm-on-cap.sh added lines reach no arm/spawn/sc
 });
 
 test("AC9 no new always-on surface (no hook registration / poller / standalone codex command)", () => {
-  for (const f of ["quota-gauge.ts", "quota-gauge-codex.ts"]) {
+  for (const f of ["quota-gauge.ts"]) {
     expect(/while\s*\(\s*true\s*\)|setInterval/.test(code(join(REPO_ROOT, "scripts", "telegram", f)))).toBe(false);
   }
   const settings = join(REPO_ROOT, ".claude", "settings.json");

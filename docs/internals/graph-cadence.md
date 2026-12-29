@@ -206,6 +206,35 @@ dedicated worktree and classifies its exit code. The backend is
 otherwise; with `GRAPHIFY_API_BATCH=0` a failed chunk call follows the [API lane's fallback rule](api-lane.md), while the default batch mode submits through the Message Batches API and has no alert or fallback) or `ollama` (opt-in, local, needs a GPU); `api` and `cli` are
 aliases, resolved by `scripts/lib/llm-backend.sh`. Any other value refuses (rc 1) before any work.
 
+For the Himmel code graph, set `GRAPHIFY_CLAUDE_CLI_TRANSPORT=t3` in the
+environment of the `claude-cli` pass to open a **Graphify extraction** thread
+per uncached chunk. The default is `direct`. Use T3 nightly
+`0.1.19-nightly.20261226.6833` or later with `thread start --local`,
+`--output-schema` and `--wait --json`. Register the primary checkout
+in T3 and use the same Claude subscription as the usage check. From the
+primary checkout, preview the profile update and then install it.
+
+```bash
+bash scripts/t3/provider-instances.sh --only claudeAgent_graphify --settings-file ~/.t3/userdata/settings.json
+bash scripts/t3/provider-instances.sh --only claudeAgent_graphify --apply --settings-file ~/.t3/userdata/settings.json
+```
+
+The `graphify` profile has an empty strict MCP configuration. Its
+`PreToolUse` hook permits only T3's `mcp__t3-code__t3_submit_output`.
+The instance defaults to `ENABLE_TOOL_SEARCH=false` so submission needs
+no tool lookup. Verify this setting and hook before enabling the route.
+That hook limits the tools the model can call, not the hooks Claude runs
+itself: the thread starts in the checkout, so the session-start and other
+hooks of the checkout and of the enabled plugins run as in any session there.
+The direct route uses a config folder without hooks.
+T3 keeps the prompt in the thread. Check usage there
+because the `claude-t3` graph log has no token counts from the provider.
+
+The pass skips unless the usage check says `PROCEED`. Stop an extraction
+in T3. Interrupting Graphify alone can leave a thread running. When
+Graphify reports failed chunks, the pass merges the good chunks, records
+the failed files for backoff and exits 5 without retrying via direct Claude.
+
 | rc | meaning | cadence result |
 |---|---|---|
 | 0 | ok, no change since the last pass (no-op), or on `claude-api` a batch submitted or still pending (graph untouched) | green; clears the `graph-semantic-<slug>` alert |

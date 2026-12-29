@@ -1,26 +1,7 @@
 #!/usr/bin/env bash
-# critic-alert.sh — the loud Telegram alert for a Claude critic (decision 1084).
-#
-#   critic_loud_alert <class> <kind> <message...>
-#
-# Sent EVERY time, never deduplicated: a Claude critic that runs because codex is
-# exhausted, and a critic that tried to use the subscription, are both events the
-# operator must see each time they happen. <kind> is the router's message kind:
-# critic-floor-only when the Claude floor reviewed the PR (a monitor line, the alerts
-# chat), critic-no-review when no critic answered (an escalate line, the errors group).
-# The line goes through the bridge reply path (merge-block-alert.sh _mba_send ->
-# chief-route.ts reply --kind <kind> <operator chat>), whole: the router splits a long
-# line into parts. A salus repo's line carries no content. Every API key variable is
-# removed from the sender's environment. The line always goes to stderr as well, so a
-# failed send is never silent, and one line goes to the chief's bridge inbox
-# (_cra_route_chief below).
-#
-# Seam: CR_CRITIC_ALERT_CMD replaces the sender; it runs as `$CMD notification`
-# with TG_REPO_NAME, TG_NOTIFICATION_TYPE ("critic <class>"), TG_KIND and TG_MESSAGE
-# in its environment (the HIMMEL_API_ALERT_CMD shape). The default sender refuses a
-# test fixture or a test on the station (_mba_send's own guards).
-#
-# Sourceable: functions only, always returns 0. bash 3.2-safe.
+# critic_loud_alert <class> <kind> <message...>
+# A CR_CRITIC_ALERT_CMD sender receives the argument notification and the variables
+# TG_REPO_NAME, TG_NOTIFICATION_TYPE, TG_KIND and TG_MESSAGE.
 
 _cra_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

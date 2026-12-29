@@ -21,6 +21,7 @@
 # unrelated scripts/cr/* files concurrently, so that diff is contaminated by
 # noise that has nothing to do with this script.)
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -1736,7 +1737,7 @@ ceil_secret="the f.txt reader never handles a CRLF line"
 ceil_ledger="$tmp/ceilings.tsv"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\tf.txt\tbase\t%s\ta CRLF bug report\t\topen\t2026-11-08\t\t\n' "$ceil_secret" > "$ceil_ledger"
 mkdir -p "$tmp/cbin"
-cp "$(command -v bash)" "$tmp/cbin/claude"
+stand_in_program "$(command -v bash)" "$tmp/cbin/claude"
 ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID )
 ceil_run() {
     local led=$1

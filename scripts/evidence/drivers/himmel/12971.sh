@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence:the policy validator refuses the two retired budget limits as unknown, and each of the nine remaining limits in guards.json validates and names a knob that its reader file mentions.
 # not-shown: that each reader applies the knob's value at run time (only that the reader names it)
-# mutate: scripts/guardrails/guards.json:169
+# mutate: scripts/guardrails/guards.json::"fleetCap": {"type": "integer", "default": 4, "zeroDisables": false, "knob": "HIMMEL_FLEET_CAP", "knobReader": "scripts/lib/usage-preflight.sh"},
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

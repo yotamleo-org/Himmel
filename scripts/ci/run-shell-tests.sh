@@ -425,8 +425,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/hermes/test-invoke.sh
-scripts/cr/test-hermes-critic.sh
 scripts/handover/test-arm-resume.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
@@ -500,6 +498,10 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) SKIP_LIST="$SKIP_LIST
 $SKIP_LIST_NON_LINUX" ;;
 esac
+if [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] && [ -r "$REPO_ROOT/scripts/ci/run-by-js-job.txt" ]; then
+  SKIP_LIST="$SKIP_LIST
+$(sed -n 's|^[^#[:space:]][^[:space:]]*$|&  # a JS job of this run starts its files|p' "$REPO_ROOT/scripts/ci/run-by-js-job.txt")"
+fi
 
 SUITE_CONDITIONAL_DEFAULT=""
 SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
@@ -598,6 +600,17 @@ scripts/observability/test-tool-call-census.sh  jq
 SUITE_REQUIRE_TOOL="${SUITE_REQUIRE_TOOL:-$SUITE_REQUIRE_TOOL_DEFAULT}"
 
 extra_skips=""
+
+leave_out_nl=""
+if [ -n "${SUITE_LEAVE_OUT_LIST:-}" ]; then
+  if ! leave_out_nl=$(grep -vE '^[[:space:]]*(#|$)' "$SUITE_LEAVE_OUT_LIST"); then
+    printf 'ERROR: SUITE_LEAVE_OUT_LIST: cannot read %s, or it names no suite.\n' "$SUITE_LEAVE_OUT_LIST" >&2
+    exit 2
+  fi
+  leave_out_nl="
+${leave_out_nl}
+"
+fi
 
 SUITE_REASONS_TSV="${SUITE_REASONS_TSV:-$REPO_ROOT/scripts/ci/suite-reasons.tsv}"
 
@@ -2228,6 +2241,10 @@ if [ -n "$extra_skips" ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--skip-extra, "
 fi
+if [ -n "$leave_out_nl" ]; then
+  plan_narrowed=1
+  plan_narrowed_why="${plan_narrowed_why}SUITE_LEAVE_OUT_LIST, "
+fi
 if [ "$conditional_filter_active" -eq 1 ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--changed-since, "
@@ -2295,6 +2312,15 @@ ${_key#"$impacted_repo_root"/}
     _filter_reason="docs-only diff (no code path changed)"
     return 0
   fi
+
+  case "$leave_out_nl" in
+    *"
+${_key#"$tier_repo_root"/}
+"*)
+      _filter_reason="full run: left to the daily job (scripts/ci/full-run-leaves-out.txt)"
+      return 0
+      ;;
+  esac
 
   case "$tiers_daily_nl" in
     *"
@@ -2976,7 +3002,7 @@ _suite_attempts() {
     export HIMMEL_TEST_FIXTURE=1
     unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
     [ "$SUITE_TIER_MODE" != fast ] || export GUARD_CORPUS_TIER=fast
-    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV
+    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV SUITE_LEAVE_OUT_LIST
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
@@ -2991,10 +3017,12 @@ _suite_attempts() {
       # shellcheck disable=SC2030
       export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
     fi
+    _dfl=()
+    ! command -v perl >/dev/null 2>&1 || _dfl=(perl -e "\$SIG{INT} = \$SIG{QUIT} = 'DEFAULT'; exec @ARGV; exit 127")
     if [ "${#_sbx[@]}" -gt 0 ]; then
-      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+      "${_sbx[@]}" ${_dfl[@]+"${_dfl[@]}"} bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
     else
-      bash "$suite" >"$log" 2>&1 </dev/null
+      ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident=''
   ( sleep "$suite_timeout"

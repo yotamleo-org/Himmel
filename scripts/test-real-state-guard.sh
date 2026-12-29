@@ -44,6 +44,7 @@ cat >"$BIN/secret-tool" <<'STUB'
 #!/usr/bin/env bash
 printf 'secret-tool %s\n' "$*" >>"$REC"
 if [ "$1" = store ]; then cat >/dev/null; exit 0; fi
+[ "$1" != search ] || exit 0
 exit 1
 STUB
 cat >"$BIN/busctl" <<'STUB'
@@ -326,11 +327,52 @@ reset
 printf 'value' | HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="" bash "$HS" put --stdin K8752 >/dev/null 2>&1
 eq "K2 a stub keyring keeps working for a hermetic test" "$(calls 'secret-tool store')" 1
 reset
-printf 'value' | as_session bash "$HS" put --stdin K8752 >/dev/null 2>&1
+printf 'value' | HOME="$(getent passwd "$(id -u)" | cut -d: -f6)" HIMMEL_CONFIG_DIR="$TMP/cfg-k3" as_session bash "$HS" put --stdin K8752 >/dev/null 2>&1
 eq "K3 a real session's put reaches the store" "$(calls 'secret-tool store')" 1
 reset
 bash "$HS" get K8752 >/dev/null 2>&1
 if grep -q '^secret-tool lookup' "$REC"; then pass "K4 a read is not refused"; else fail "K4 a read is not refused (no lookup in: $(cat "$REC"))"; fi
+
+acct="$(getent passwd "$(id -u)" | cut -d: -f6)"
+kput() { rc=0; reset; printf 'value' | HIMMEL_CONFIG_DIR="$TMP/cfg-kt" as_session "$@" >"$TMP/k.out" 2>&1 || rc=$?; }
+refused() {
+  eq "$1: exit 2" "$rc" 2
+  has "$1: the reason" "$TMP/k.out" "this looks like a test run ($2); the keyring was not changed"
+  eq "$1: no store" "$(calls 'secret-tool store')" 0
+}
+kput bash "$HS" put --stdin K8752
+refused "KT1 a made-up HOME" "HOME is not the account's home"
+kput env -u HOME bash "$HS" put --stdin K8752
+refused "KT2 an unset HOME" "HOME is not set"
+HOME="$acct" kput bash "$HS" put --stdin --root "$TMP" K8752
+refused "KT3 a temporary --root" "the program's root is a temporary folder"
+mkdir -p "$TMP/linkbin"
+ln -s "$BIN/secret-tool" "$TMP/linkbin/secret-tool"
+PATH="$TMP/linkbin:$PATH" kput bash "$HS" put --stdin K8752
+refused "KT4 a tool reached through a link in a temporary folder" "HOME is not the account's home"
+kput bash "$HS" restore K8752
+refused "KT5 restore under a made-up HOME" "HOME is not the account's home"
+ln -s "$acct" "$TMP/acct-link"
+HOME="$TMP/acct-link" kput bash "$HS" put --stdin K8752
+eq "KT6 a HOME that links to the account's home stores" "$(calls 'secret-tool store')" 1
+mkdir -p "$TMP/var/u" "$TMP/var/v"
+ln -s var "$TMP/homes"
+(
+  eval "$(sed -n '/^_hs_real_dir() {/,/^}/p;/^_hs_same_dir() {/,/^}/p' "$HS")"
+  _hs_same_dir "$TMP/var/u" "$TMP/homes/u" && ! _hs_same_dir "$TMP/var/u" "$TMP/homes/v"
+)
+eq "KT7 an account entry that goes through a link compares equal" "$?" 0
+on_vm=0
+if [ -x /usr/bin/systemd-detect-virt ] && { /usr/bin/systemd-detect-virt --quiet --vm || /usr/bin/systemd-detect-virt --quiet --container; }; then on_vm=1; fi
+if [ -e /.dockerenv ] || [ -e /run/.containerenv ]; then on_vm=1; fi
+if [ "$on_vm" = 1 ]; then
+  for sw in NODE_ENV=test HIMMEL_TEST_FIXTURE=1; do
+    HOME="$acct" kput env -u HIMMEL_REAL_STATE_ASSUME_STATION "$sw" bash "$HS" put --stdin K8752
+    refused "KT8 $sw" "$sw"
+  done
+else
+  echo "SKIP - KT8 the two test switches: on a station test-run-guard answers first"
+fi
 
 echo "== inbox door"
 SEND="$root/scripts/handover/chief-kit/inbox-send.sh"
@@ -543,7 +585,7 @@ PY
     "$@" >"$TMP/j.out" 2>&1 || jrc=$?
     if [ "$jrc" != 0 ]; then pass "$label exits non-zero"; else fail "$label exits non-zero"; fi
     has "$label is refused on the post itself" "$TMP/j.out" "refused, nothing was posted"
-    if grep -q 'ENOTFOUND' "$TMP/j.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
+    if grep -q 'getaddrinfo' "$TMP/j.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
   }
   j_post_refused "J7 a test's leaks --comment with a temp release root" "${J7[@]}"
   J8=(env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
@@ -551,7 +593,7 @@ PY
   J9=(env HIMMEL_RELEASE_STATE_DIR="$TMP/j7-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
   as_session "${J9[@]}" >"$TMP/j.out" 2>&1
   if grep -q 'nothing was posted' "$TMP/j.out"; then fail "J9 a real session's leaks --comment to a non-loopback Jira was refused"; else pass "J9 a real session's leaks --comment to a non-loopback Jira is not refused"; fi
-  has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "ENOTFOUND"
+  has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "getaddrinfo"
 else
   echo "SKIP - J rows: no bun or no scripts/jira/node_modules here; release.test.ts holds the door row and S4 the chief's guard call"
 fi
@@ -620,7 +662,7 @@ printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
 chmod +x "$TMP/cpgrep"
-watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+watch_env() { alert_env HIMMEL_REAL_STATE_EXTRA_TOOL_DIRS="$BIN:$REAL_BUN" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
 cat >"$TMP/route-run.sh" <<'EOF'
 #!/usr/bin/env bash
 # read-sink-ok: $1 is the lib under test, named by this suite and never outside input
@@ -785,7 +827,7 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
     "$@" >"$TMP/v.out" 2>&1 || vrc=$?
     if [ "$vrc" != 0 ]; then pass "$label exits non-zero"; else fail "$label exits non-zero"; fi
     has "$label is refused at the door" "$TMP/v.out" "refused, nothing was posted"
-    if grep -q 'ENOTFOUND' "$TMP/v.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
+    if grep -q 'getaddrinfo' "$TMP/v.out"; then fail "$label reached the Jira host lookup"; else pass "$label never looked up the Jira host"; fi
   }
   v_open() {
     local label="$1" want="$2"
@@ -799,7 +841,7 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
   v_open "JP3 a real session's release apply" "is UNKNOWN" as_session "${VENV[@]}" "$REAL_BUN" "$J" release apply R8818 RU-1
   v_refused "JP4 a test's jira create" "${VENV[@]}" "${V_CREATE[@]}"
   VENV5=(env HIMMEL_RELEASE_STATE_DIR="$TMP/v-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token JIRA_PROJECT_KEY=HIMMEL)
-  v_open "JP5 a real session's jira create" "ENOTFOUND" as_session "${VENV5[@]}" "${V_CREATE[@]}"
+  v_open "JP5 a real session's jira create" "getaddrinfo" as_session "${VENV5[@]}" "${V_CREATE[@]}"
 else
   echo "SKIP - JP rows: no bun or no scripts/jira/node_modules here; the node-suites vitest rows in release.test.ts and create.test.ts (post door from a test on the station) gate the same doors"
 fi

@@ -153,3 +153,4 @@ scripts/lint/landmines/.oxlintrc.seed.*.json
 # himmel build output (core.yml): untracked files here would stamp the binaries vcs.modified=true
 /dist/
 /release/
+/review-packet.md

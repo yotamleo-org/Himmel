@@ -27,7 +27,7 @@
 # that outside the bucket); the generator it runs writes the judge's pending marker into the GO scope
 # dir (judge-pending/<pr>.<head>.<qid>).
 # The desk's desk-runs.jsonl and judge-requests.jsonl are read by nothing here. A moved head, a PR with
-# no request, no ticket key in the PR title, a delta that classifies none (the generator names the
+# no request, no ticket key in the PR title, a clean merge of main (the generator names the
 # --delta-noop write to run) or a spec the generator refuses exits non-zero with ONE reason line on
 # stderr and nothing on stdout. --chief defaults to HIMMEL_BUS_NAME. The bucket defaults to the one
 # go-gate.sh resolves for this checkout.
@@ -101,6 +101,61 @@ fi
 if [ "$CUR" != "$HEAD_SHA" ]; then
     { [ -n "$CUR" ] && [ "$LOCAL_TIP" = "$HEAD_SHA" ] && git merge-base --is-ancestor "$CUR" "$HEAD_SHA" 2>/dev/null; } \
         || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}, and $HEAD_SHA is not the local tip of ${PR_BRANCH:-its branch} on top of it"
+fi
+
+if [ "$CUR" = "$HEAD_SHA" ]; then
+    READY="$(bash "$HERE/ready-check.sh" --observe "$PR" "$HEAD_SHA" 2>&1 < /dev/null)"
+    READY_RC=$?
+    [ "$READY_RC" -le 1 ] || die "ready-check could not read PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
+    grep -qE '^READY-CHECK (PASS|FAIL)' <<<"$READY" || die "ready-check ended without a result for PR $PR, so no judge is asked: $(printf '%s\n' "$READY" | tail -n 1)"
+    JUDGED_RE='^\[FAIL\] ((4|16|18|22)[a-z]?\.|1\. head='"$HEAD_SHA"' \(want '"$HEAD_SHA"'\), mergeStateStatus=BLOCKED )'
+    CI_STATE=""
+    if grep -qE '^\[FAIL\] (2|19)\. ' <<<"$READY"; then
+        ROLL="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,statusCheckRollup)" || die "cannot read the checks of PR $PR, so no judge is asked"
+        CI_STATE="$(jq -r --arg head "$HEAD_SHA" '
+            if .headRefOid != $head then "moved"
+            elif (.statusCheckRollup | type) != "array" then "unread"
+            elif any(.statusCheckRollup[];
+                    ((.conclusion // "") | IN("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"))
+                    or ((.state // "") | IN("FAILURE", "ERROR"))) then "failed"
+            else "running" end' <<<"$ROLL")"
+        [ "$CI_STATE" != moved ] || die "PR $PR head moved while it was checked, so no judge is asked for $HEAD_SHA"
+    fi
+    ci_only_pending() {
+        [ "$CI_STATE" = running ] || return 1
+        case "$1" in
+            '[FAIL] 2. statusCheckRollup: no checks reported yet'* | '[FAIL] 2. statusCheckRollup: not-green — '*) return 0 ;;
+            '[FAIL] 19. suite evidence: '*'(no settled CI run (latest '*) [[ $1 != *': unreadable'* ]] ;;
+            *) return 1 ;;
+        esac
+    }
+    CI_PENDING=0
+    while IFS= read -r line; do
+        [[ $line != '[FAIL] 2. '* ]] || ! ci_only_pending "$line" || CI_PENDING=1
+    done <<<"$READY"
+    GAPS=""
+    keep=0
+    while IFS= read -r line; do
+        case "$line" in
+            '[FAIL] '*)
+                keep=0
+                if [[ $line =~ $JUDGED_RE ]]; then
+                    printf 'judge-request-prep: open for the judgment, not blocking: %s\n' "${line#'[FAIL] '}" >&2
+                elif ci_only_pending "$line" ||
+                    { [ "$CI_PENDING" = 1 ] && [[ $line == "[FAIL] 1. head=$HEAD_SHA (want $HEAD_SHA), mergeStateStatus=UNSTABLE "* ]]; }; then
+                    printf 'judge-request-prep: open while CI runs, not blocking: %s\n' "${line#'[FAIL] '}" >&2
+                else
+                    keep=1
+                    GAPS="$GAPS$line"$'\n'
+                fi ;;
+            ' '*) [ "$keep" = 0 ] || GAPS="$GAPS$line"$'\n' ;;
+            *) keep=0 ;;
+        esac
+    done <<<"$READY"
+    [ -z "$GAPS" ] || die "PR $PR at $HEAD_SHA is not ready for a judge; close each of these first:
+$GAPS"
+else
+    printf 'judge-request-prep: %s is not pushed, so ready-check did not run\n' "$HEAD_SHA" >&2
 fi
 
 DOC="$(python3 -I - "$BUCKET" "$PR" "$HEAD_SHA" <<'PY'

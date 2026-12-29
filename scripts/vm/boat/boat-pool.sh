@@ -17,6 +17,8 @@ SELF="$HERE/boat-pool.sh"
 . "$HERE/lib/boat-fence.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 2
+# shellcheck source=../../lib/review-default-base.sh
+. "$REPO_ROOT/scripts/lib/review-default-base.sh" || exit 2
 
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | status [--json] | reap [--watch [--interval S]] | drain
@@ -154,22 +156,27 @@ may_use() {
 }
 
 admit_start() {
-    local limits units reason fits
+    local limits units reason fits wallet
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
+    ! boat_closed || { echo closed; return 4; }
     units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
         '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
-    reason="$(jq -rn --argjson l "$limits" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) '
+    wallet="$(boat_wallet_record "$PLAN")"
+    reason="$(jq -rn --argjson l "$limits" --argjson wallet "$wallet" --arg plan "$PLAN" --arg fits "$fits" --argjson units "$units" --argjson span $((TIMEOUT + IDLE_TTL)) "$BOAT_WALLET_JQ"'
         def num: type == "number";
         [   (if $l.canStart == true and ($l | has("teamId") | not) then empty else "account-cannot-start" end),
             (if $fits == "" then empty else $fits end),
-            (if $l.keepGoing.mode == "fail" then empty else "extra-starts-not-fail" end),
-            (if $l.nextStartDollars == 0 then empty else "next-start-paid" end),
+            (if $wallet != null then wallet_refusal($l; $wallet; true) else
+                (if $l.keepGoing.mode == "fail" then empty else "extra-starts-not-fail" end),
+                (if $l.nextStartDollars == 0 then empty else "next-start-paid" end)
+             end),
             (if ($l.activeSandboxes | num) and ($l.maxActiveSandboxes | num)
                 then (if $l.activeSandboxes < $l.maxActiveSandboxes then empty else "active-cap" end) else "missing-counter" end),
             (("minute", "hour", "day") as $k | $l.starts[$k] as $w
-                | if ($w.limit | num) and ($w.used | num)
-                    then (if $w.used + 1 <= ($w.limit * 0.8 | floor) then empty else "remote-window-" + $k end) else "missing-counter" end),
+                | start_limit($l; $k; $wallet) as $limit
+                | if ($limit | num) and ($w.used | num)
+                    then (if $w.used + 1 <= ($limit * 0.8 | floor) then empty else "remote-window-" + $k end) else "missing-counter" end),
             ((if $plan == "trial"
                 then (if ($l.trialComputeUsedSeconds | num) and ($l.trialComputeCapSeconds | num)
                     then ($l.trialComputeCapSeconds - $l.trialComputeUsedSeconds) / 3600 else null end)
@@ -446,6 +453,44 @@ manifest() {
     done <"$out.z" >"$out"
 }
 
+HEAD_ID=none BASE=none
+commits() {
+    HEAD_ID="$(git -C "$1" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || HEAD_ID=none
+    BASE="$(ref="$(cd "$1" && cr_default_base_ref)" && git -C "$1" merge-base HEAD "$ref" 2>/dev/null)" || BASE=none
+}
+judge() {
+    local list="$3" name names="" where=worktree note=""
+    session_files "$@" >"$list.sessions" || { log "cannot check the files for recorded sessions; nothing is copied"; return 2; }
+    while IFS= read -r -d '' name; do names="$names, $(printf '%q' "$name")"; done <"$list.sessions"
+    [ -n "$names" ] || return 0
+    if [ -n "$PAYLOAD" ]; then where="payload folder"; elif [ "$BASE" = none ]; then note=" (origin/main is not known here, so committed test data was judged too)"; fi
+    log "refused copy: ${names#, }: recorded sessions don't belong in a copy, and a file that cannot be read counts as one; move it out of the $where, then start the copy again$note"
+    return 2
+}
+check_worktree() {
+    commits "$WT"
+    manifest "$WT" "$SCRATCH/check" || die 2 "cannot read the worktree files"
+    judge "$WT" "$BASE" "$SCRATCH/check" || exit 2
+}
+list_worktree() {
+    commits "$1"
+    manifest "$1" "$2"
+}
+keep_list() {
+    local id="$1" names="$2" part="$SCRATCH/copy.$1" f
+    now
+    (umask 077 && printf 'started %s\nhead %s\nbase %s\nsandbox %s\n\n' "$(jq -rn --argjson t "$NOW" '$t | todate')" "$HEAD_ID" "$BASE" "$id" >"$part") &&
+        python3 -I -c 'import sys
+names = sys.stdin.buffer.read().replace(b"\\", b"\\\\").replace(b"\n", b"\\n")
+sys.stdout.buffer.write(names.replace(b"\0", b"\n"))' <"$names" >>"$part" && mv "$part" "$POOL/copy-$NOW-$id-$RANDOM.txt" ||
+        { log "cannot write the list of the copied files; nothing is copied"; return 2; }
+    for f in "$POOL"/copy-*.txt; do
+        if [[ "$f" =~ /copy-([0-9]{1,12})-[A-Za-z0-9_-]+-[0-9]+\.txt$ ]] && [ -f "$f" ] && [ ! -L "$f" ] &&
+            [ $((NOW - 10#${BASH_REMATCH[1]})) -gt $((14 * 86400)) ]; then rm -f "$f"; fi
+    done
+    return 0
+}
+
 IFS= read -r -d '' TREE_PY <<'PY' || true
 import glob, hashlib, json, os, shutil, stat, sys, tempfile
 
@@ -624,6 +669,7 @@ send_files() {
     tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
     st=("${PIPESTATUS[@]}")
     if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    judge "$wt" "$BASE" "$list" "$list.stage" || return 2
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
@@ -638,7 +684,7 @@ sync_difference() {
     boat_cli push "$id" "$w.ctl" --to "$ctl" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
     tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
     tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
-    send_files "$id" "$wt" "$w.need" || return 1
+    send_files "$id" "$wt" "$w.need" || return $?
     record_checkout "$id" || return 1
     want="$(tree_local sum "$w.keep")" && [ -n "$want" ] || return 1
     answer="$(tree_remote "$id" walk "$DEST")" || { log "cannot compare the checkout on $id"; return 1; }
@@ -650,15 +696,18 @@ sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
     boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
-    send_files "$id" "$wt" "$w.all" || return 1
+    send_files "$id" "$wt" "$w.all" || return $?
     record_checkout "$id" || return 1
     log "synced $n changed, 0 removed to $id"
 }
 sync_tree() {
-    local id="$1" wt="$2" prev="$3"
-    manifest "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    local id="$1" wt="$2" prev="$3" rc
+    list_worktree "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    keep_list "$id" "$SCRATCH/sync.$id.paths" || return 2
     if [ -n "$prev" ]; then
-        sync_difference "$id" "$wt" && return 0
+        sync_difference "$id" "$wt"
+        rc=$?
+        case "$rc" in 0 | 2) return "$rc" ;; esac
         log "copying the whole checkout to $id"
     fi
     sync_whole "$id" "$wt"
@@ -674,8 +723,10 @@ stage_files() (
         { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
             { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
     done
+    printf '%s\0' "$@" >"$stage.list" || { echo "its file list cannot be written"; exit 1; }
 )
 send_payload() {
+    keep_list "$1" "$SCRATCH/payload.list" || return 2
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
     boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
@@ -713,13 +764,44 @@ tidy() {
     reap_pass quiet
     [ "$?" != 2 ] || die 2 "$MALFORMED"
 }
-ensure_watcher() {
+launch_watcher() {
+    (trap '' HUP; trap - TERM; exec "$@" "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+}
+claim_watcher() {
     local pid
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
+    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 3 ;; esac
+    printf '%s\n' "$$" >"$POOL/watcher.pid"
+}
+watcher_runs() {
+    local pid args
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || return 1
+    case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+    args="$(ps -ww -p "$pid" -o args= 2>/dev/null)" || return 1
+    case "$args " in *" reap --watch --pool $POOL_NAME "*) return 0 ;; esac
+    return 1
+}
+ensure_watcher() {
+    local pid claim=0
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
-    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
-    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 0 ;; esac
-    (trap '' HUP; exec "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+    with_lock "$POOL/watcher.lock" claim_watcher || claim=$?
+    [ "$claim" != 3 ] || return 0
+    [ "$claim" = 0 ] || ! watcher_runs || return 0
+    [ "$claim" = 0 ] || log "cannot claim the pool's watcher (status $claim)"
+    if [ "$claim" = 0 ] && command -v systemd-run >/dev/null 2>&1; then
+        rm -f "$POOL/watcher.up"
+        launch_watcher systemd-run --user --scope --quiet --collect --
+        pid=$!
+        for _ in $(seq 100); do
+            kill -0 "$pid" 2>/dev/null && [ "$(cat "$POOL/watcher.up" 2>/dev/null)" != "$pid" ] || break
+            sleep 0.1
+        done
+        if [ "$(cat "$POOL/watcher.up" 2>/dev/null)" = "$pid" ]; then disown "$pid" 2>/dev/null; return 0; fi
+        kill "$pid" 2>/dev/null
+    fi
+    log "the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool $POOL_NAME"
+    launch_watcher
     printf '%s\n' "$!" >"$POOL/watcher.pid"
     disown "$!" 2>/dev/null || true
 }
@@ -727,6 +809,7 @@ ensure_watcher() {
 HELD=" "
 SPOILED=0
 SCRATCH=""
+WATCHABLE=0
 settle() {
     if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
@@ -737,6 +820,7 @@ on_exit() {
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
+    if [ "$WATCHABLE" = 1 ] && state_read | jq -e '.sandboxes | length > 0' >/dev/null; then ensure_watcher; fi
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
 }
@@ -759,6 +843,7 @@ stage_payload() {
     [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
     mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
     reason="$(stage_files "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: ${reason:-the copy did not finish}"
+    judge "$SCRATCH/payload" none "$SCRATCH/payload.list" || exit 2
     DEST="$PAYLOAD_DEST"
     SPOILED=1
 }
@@ -771,6 +856,7 @@ cmd_acquire() {
     local ids
     may_use
     setup
+    WATCHABLE=1
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
@@ -779,7 +865,6 @@ cmd_acquire() {
         case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
     done
     printf '%s\n' "$ids"
-    ensure_watcher
 }
 
 cmd_run() {
@@ -788,7 +873,8 @@ cmd_run() {
     [ -n "$PAYLOAD" ] || worktree_root
     may_use
     setup
-    [ -z "$PAYLOAD" ] || stage_payload
+    WATCHABLE=1
+    if [ -n "$PAYLOAD" ]; then stage_payload; else check_worktree; fi
     tidy
     while :; do
         lease "$WT"
@@ -803,9 +889,9 @@ cmd_run() {
                 tidy
                 continue ;;
         esac
-        renew "$LEASE_ID"
+        renew "$LEASE_ID" && prepare "$LEASE_ID"
         rc=$?
-        if [ "$rc" = 0 ] && prepare "$LEASE_ID"; then break; fi
+        case "$rc" in 0) break ;; 2) exit 2 ;; esac
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
@@ -815,7 +901,6 @@ cmd_run() {
     rc=$?
     [ "$rc" != 0 ] || SPOILED=0
     settle "$LEASE_ID" "$WT"
-    ensure_watcher
     exit "$rc"
 }
 
@@ -827,8 +912,10 @@ suite_command() {
     esac
 }
 fanout_worker() {
-    local k="$1" got="$2" id="$3" prev="$4" i=0 suite runner rc ready=1
-    renew "$id" && sync_tree "$id" "$WT" "$prev" || ready=0
+    local k="$1" got="$2" id="$3" prev="$4" i=0 suite runner rc=1 ready=1
+    if renew "$id"; then sync_tree "$id" "$WT" "$prev"; rc=$?; fi
+    [ "$rc" = 0 ] || ready=0
+    [ "$rc" != 2 ] || : >"$SCRATCH/refused"
     while IFS= read -r suite; do
         if [ $((i % got)) -eq "$k" ]; then
             rc=125
@@ -852,6 +939,7 @@ cmd_fanout() {
     worktree_root
     may_use
     setup
+    WATCHABLE=1
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
         case "$suite" in '' | '#'*) continue ;; esac
@@ -861,6 +949,7 @@ cmd_fanout() {
         n=$((n + 1))
     done <"$SUITES"
     [ "$n" -gt 0 ] || die 2 "the suites file names no suite"
+    check_worktree
     tidy
     want="$n"
     [ "$want" -le "$MAX" ] || want="$MAX"
@@ -899,7 +988,7 @@ cmd_fanout() {
         esac
         i=$((i + 1))
     done <"$SCRATCH/suites"
-    ensure_watcher
+    [ ! -e "$SCRATCH/refused" ] || worst=2
     exit "$worst"
 }
 
@@ -944,6 +1033,7 @@ cmd_reap() {
         exit "$rc"
     fi
     printf '%s\n' "$$" >"$POOL/watcher.pid"
+    printf '%s\n' "$$" >"$POOL/watcher.up"
     while :; do
         reap_pass quiet
         [ "$?" != 2 ] || die 2 "$MALFORMED"

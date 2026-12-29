@@ -53,7 +53,12 @@ full compat matrix.
   0. Before a tool call or a permission request, any exit code other than 0 and 2
   is a refusal as well, and its reason names the guardrail;
   `auto-arm-on-cap.sh` and `guard-worker-context-handoff.sh` are excepted. An
-  exit 0 lets the call run, unless stdout holds a JSON deny. This keeps the guardrails single-sourced: they run verbatim under
+  exit 0 lets the call run, unless the output holds a JSON deny or, before a
+  tool call or a permission request, `{"decision":"block"}`. A refusal that
+  prints nothing gets a fixed reason with the guardrail's name; for the two
+  excepted ones an exit 2 counts only with a reason. No entry of
+  `.codex/hooks.json` answers a permission request; Codex expects another JSON
+  form there. This keeps the guardrails single-sourced: they run verbatim under
   Claude Code, which never invokes the adapter.
 
 ## Setup modes
