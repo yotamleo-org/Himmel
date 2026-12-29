@@ -12,7 +12,7 @@ printf '%s\n' 'echo "Results: 0 passed, 0 failed"' > "$root/test-empty.sh" || ex
 printf '%s\n' 'echo "SKIP all — tool missing"' > "$root/test-away.sh" || exit 2
 printf '%s\n' 'echo "Results: 1 passed, 0 failed"' > "$root/test-one.sh" || exit 2
 echo "Running three suites that all exit zero"
-SUITE_LOCK_DIR="$root/lock" SUITE_HOST_LOCK="$root/host" HIMMEL_SUITE_LEDGER="$root/runs" \
+HIMMEL_TMP_ROOT="$root/scratch" SUITE_LOCK_DIR="$root/lock" SUITE_HOST_LOCK="$root/host" HIMMEL_SUITE_LEDGER="$root/runs" \
   SUITE_MANIFEST="$root/manifest" bash scripts/ci/run-shell-tests.sh "$root" > "$root/log" 2>&1
 rc=$?
 sed -En -e "s|$root/||g" -e '/^\[(FAIL|SKIP|PASS)\] /p' -e '/ran no case$/p' "$root/log"
