@@ -1,6 +1,9 @@
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import type { Dirent } from "node:fs";
 import { join } from "node:path";
+import type { View, WriteState } from "./outbox.js";
 import { clipStateOf, type ClipState } from "./enrichment.js";
 import { checkSegments, Denied, parseRelPath, readDirVerified, readVerified, resolveDir, type PolicyScope, type VerifyHooks } from "./paths.js";
 
@@ -11,6 +14,7 @@ export interface DocResult {
   sha256: string;
   size: number;
   mtime: string;
+  state?: WriteState;
 }
 
 export interface DirEntry {
@@ -18,6 +22,7 @@ export interface DirEntry {
   type: "file" | "dir";
   size: number | null;
   mtime: string | null;
+  state?: WriteState;
 }
 
 export interface DirPage {
@@ -159,30 +164,72 @@ export async function readDoc(root: string, collection: string, rawPath: string,
 const encodeCursor = (name: string): string => Buffer.from(name, "utf8").toString("base64url");
 const decodeCursor = (cursor: string): string => Buffer.from(cursor, "base64url").toString("utf8");
 
+export const sha256Of = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+function ownEntries(view: View, segments: readonly string[], scope: PolicyScope): Map<string, DirEntry> {
+  const prefix = segments.map((s) => `${s}/`).join("");
+  const own = new Map<string, DirEntry>();
+  for (const note of view.notes.values()) {
+    if (!note.path.startsWith(prefix)) continue;
+    const [name, ...deeper] = note.path.slice(prefix.length).split("/") as [string, ...string[]];
+    try {
+      checkSegments([...segments, name], scope);
+    } catch (e) {
+      if (e instanceof Denied) continue;
+      throw e;
+    }
+    own.set(
+      name,
+      deeper.length > 0
+        ? { name, type: "dir", size: null, mtime: null }
+        : { name, type: "file", size: Buffer.byteLength(note.text), mtime: note.at, state: note.state },
+    );
+  }
+  return own;
+}
+
 export async function listDir(
   root: string,
   rawDir: string | undefined,
   scope: PolicyScope,
   page: { cursor?: string | undefined; limit: number },
   hooks?: VerifyHooks,
+  view?: View,
 ): Promise<DirPage> {
   const trimmed = (rawDir ?? "").replace(/\/+$/, "");
   const requested = trimmed === "" ? [] : parseRelPath(trimmed);
-  const { segments, dirents } = await readDirVerified(root, requested, scope, hooks);
-  dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  let dir: { segments: string[]; dirents: Dirent[] };
+  try {
+    dir = await readDirVerified(root, requested, scope, hooks);
+  } catch (e) {
+    checkSegments(requested, scope);
+    if (!(e instanceof Denied && e.kind === "not-found" && view && ownEntries(view, requested, scope).size > 0)) throw e;
+    dir = { segments: requested, dirents: [] };
+  }
+  const { segments, dirents } = dir;
+  const own = view ? ownEntries(view, segments, scope) : new Map<string, DirEntry>();
+  const prefix = segments.map((s) => `${s}/`).join("");
+  const onDisk = new Map(dirents.map((d) => [d.name, d]));
+  const names = [...new Set([...onDisk.keys(), ...own.keys()])].sort();
   const after = page.cursor ? decodeCursor(page.cursor) : null;
   const entries: DirEntry[] = [];
   let more = false;
-  for (const d of dirents) {
-    if (after !== null && !(d.name > after)) continue;
+  for (const name of names) {
+    if (after !== null && !(name > after)) continue;
     if (entries.length >= page.limit) {
       more = true;
       break;
     }
-    if (d.isSymbolicLink()) continue;
-    const child = [...segments, d.name];
+    const d = onDisk.get(name);
+    const mine = own.get(name);
+    if (mine && (mine.type === "file" || !d)) {
+      entries.push(mine);
+      continue;
+    }
+    if (!d || d.isSymbolicLink() || view?.gone.has(`${prefix}${name}`)) continue;
+    const child = [...segments, name];
     try {
-      parseRelPath(d.name);
+      parseRelPath(name);
       checkSegments(child, scope);
       if (d.isDirectory()) {
         entries.push({ name: d.name, type: "dir", size: null, mtime: null });

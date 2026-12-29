@@ -9,7 +9,10 @@ import { fileURLToPath } from "node:url";
 import { createAudit, type AuditEntry } from "../src/audit.js";
 import { hashKey, KeyStore, type KeyRecord, type Provider } from "../src/auth.js";
 import { mintKey, type MintParams } from "../src/cli/keys.js";
+import { WRITES_PER_MINUTE } from "../src/core/write-ops.js";
 import { createEgress } from "../src/egress.js";
+import { createOutbox } from "../src/outbox.js";
+import { createSecretScan } from "../src/write-policy.js";
 import { createQmdProxy, RateLimiter, type QmdProxy } from "../src/qmd-proxy.js";
 import { createApp, type App, type AppDeps } from "../src/server.js";
 
@@ -339,6 +342,8 @@ export interface World {
   gmailRoot: string | null;
   salusQmd: FakeQmd | null;
   salusRoot: string | null;
+  outboxDir: string;
+  landDir: string;
   app: App;
   deps: AppDeps & { isolated: ReadonlyMap<string, QmdProxy> };
   mint(over?: Partial<MintParams> & { ttlMs?: number }): Promise<{ token: string; keyId: string }>;
@@ -379,6 +384,8 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     await writeFile(salusTokenFile, SALUS_QMD_TOKEN, { mode: 0o600 });
     isolated.set("salus", createQmdProxy({ url: salusQmd.url, tokenFile: salusTokenFile, timeoutMs: 5000 }));
   }
+  const outboxDir = join(fx.base, "state", "luna-mcp-outbox");
+  const landDir = join(fx.base, "land");
   const deps: AppDeps & { isolated: ReadonlyMap<string, QmdProxy> } = {
     publicUrl: new URL(PUBLIC_URL),
     keys: new KeyStore(keysFile, clock.now),
@@ -393,6 +400,10 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     roots,
     isolated,
     limiter: new RateLimiter(opts.searchPerMinute ?? 100, 60_000, clock.now),
+    outbox: createOutbox(outboxDir, join(landDir, "states.json"), clock.now),
+    scan: createSecretScan(join(roots.get("luna") ?? fx.base, ".gitleaks.toml")),
+    writeLimiter: new RateLimiter(WRITES_PER_MINUTE, 60_000, clock.now),
+    now: clock.now,
     newReqId: (() => {
       let n = 0;
       return () => `req-${++n}`;
@@ -434,6 +445,8 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     gmailRoot,
     salusQmd,
     salusRoot,
+    outboxDir,
+    landDir,
     app,
     deps,
     mint: async (over = {}) => {

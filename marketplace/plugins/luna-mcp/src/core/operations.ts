@@ -1,9 +1,10 @@
 import * as z from "zod";
-import { COLLECTION_NAME, type Principal } from "../auth.js";
-import type { Egress } from "../egress.js";
-import { decodeQmdUri, isVaultCollection, Denied, type PolicyScope } from "../paths.js";
+import { canWrite, COLLECTION_NAME, WRITABLE_COLLECTION, type Principal } from "../auth.js";
+import { PURPOSE, type Egress, type Purpose } from "../egress.js";
+import type { Outbox, View } from "../outbox.js";
+import { checkSegments, decodeQmdUri, isVaultCollection, Denied, parseRelPath, type PolicyScope } from "../paths.js";
 import { QmdUnavailable, verifyHits, type QmdProxy, type RateLimiter } from "../qmd-proxy.js";
-import { listDir, overlayDocs, readDoc, recentDocs, type DocResult } from "../vault-fs.js";
+import { listDir, overlayDocs, readDoc, recentDocs, sha256Of, type DocResult } from "../vault-fs.js";
 import { readWatermarkMs } from "../enrichment.js";
 import { SALUS } from "../indexes.js";
 
@@ -27,17 +28,20 @@ export interface OpDeps {
   isolated: ReadonlyMap<string, QmdProxy>;
   limiter: RateLimiter;
   env?: NodeJS.ProcessEnv;
+  outbox: Outbox;
 }
 
 export class OpError extends Error {
   readonly status: number;
   readonly code: string;
   readonly access: Partial<Access>;
-  constructor(status: number, code: string, message: string, access: Partial<Access> = {}) {
+  readonly extra: Record<string, unknown>;
+  constructor(status: number, code: string, message: string, access: Partial<Access> = {}, extra: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
     this.code = code;
     this.access = access;
+    this.extra = extra;
   }
 }
 
@@ -46,7 +50,8 @@ export interface OperationDef {
   aliases: readonly string[];
   description: string;
   input: z.ZodObject;
-  run(deps: OpDeps, principal: Principal, args: unknown, signal?: AbortSignal): Promise<OpOutcome>;
+  grant?: "write";
+  run(deps: OpDeps, principal: Principal, args: unknown, signal?: AbortSignal, reqId?: string): Promise<OpOutcome>;
 }
 
 const MULTI_READ_CAP_BYTES = 1024 * 1024;
@@ -57,9 +62,9 @@ const OVERLAY_WALK_BUDGET = 20_000;
 const OVERLAY_FALLBACK_MS = 24 * 60 * 60 * 1000;
 const OVERLAY_DIR = "Clippings";
 
-const CollectionName = z.string().regex(COLLECTION_NAME);
+export const CollectionName = z.string().regex(COLLECTION_NAME);
 const PATH_HINT = "Path is relative to the collection root, e.g. 30-Resources/note.md (no leading /, no ..).";
-const DocPath = z.string().min(1).max(1024).describe(PATH_HINT);
+export const DocPath = z.string().min(1).max(1024).describe(PATH_HINT);
 
 function defineOp<S extends z.ZodObject>(def: {
   name: string;
@@ -80,7 +85,7 @@ function defineOp<S extends z.ZodObject>(def: {
 const usableOf = (deps: OpDeps, principal: Principal): string[] => principal.allowedCollections.filter((c) => c !== SALUS || deps.isolated.has(c));
 const defaultOf = (usable: readonly string[]): string | undefined => usable.find((c) => c !== SALUS) ?? usable[0];
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
-const clip = (s: string): string => s.slice(0, 512);
+export const clip = (s: string): string => s.slice(0, 512);
 
 function collectionOrDefault(deps: OpDeps, principal: Principal, collection: string | undefined, path: string | null): string {
   const chosen = collection ?? defaultOf(usableOf(deps, principal));
@@ -88,7 +93,7 @@ function collectionOrDefault(deps: OpDeps, principal: Principal, collection: str
   return chosen;
 }
 
-interface Authorized {
+export interface Authorized {
   collection: string;
   root: string;
   corpora: string[];
@@ -96,7 +101,7 @@ interface Authorized {
   scope: PolicyScope;
 }
 
-async function authorize(deps: OpDeps, principal: Principal, collection: string, path: string | null): Promise<Authorized> {
+export async function authorize(deps: OpDeps, principal: Principal, collection: string, path: string | null, purpose: Purpose = PURPOSE): Promise<Authorized> {
   const shown = path === null ? null : clip(path);
   if (!usableOf(deps, principal).includes(collection)) {
     throw new OpError(403, "collection_forbidden", "collection not permitted for this key", { collection, path: shown, reason: "collection-not-allowed" });
@@ -105,7 +110,7 @@ async function authorize(deps: OpDeps, principal: Principal, collection: string,
   if (root === undefined) {
     throw new OpError(403, "egress_denied", "collection is not available", { collection, path: shown, reason: `no-root:${collection}` });
   }
-  const decision = await deps.egress.check(collection, principal.provider);
+  const decision = await deps.egress.check(collection, principal.provider, purpose);
   if (!decision.allow) {
     throw new OpError(403, "egress_denied", "egress policy denies this collection", {
       collection,
@@ -152,7 +157,7 @@ function forbiddenMessage(kind: string, path: string | null | undefined): string
   }
 }
 
-function deniedToOpError(e: unknown, access: Partial<Access>): OpError {
+export function deniedToOpError(e: unknown, access: Partial<Access>): OpError {
   if (!(e instanceof Denied)) throw e;
   switch (e.kind) {
     case "bad-path":
@@ -176,6 +181,24 @@ function deniedToOpError(e: unknown, access: Partial<Access>): OpError {
 }
 
 const allow = (a: Authorized, path: string | null): Access => ({ collection: a.collection, corpus: a.corpusLabel, path, verdict: "allow", reason: null });
+
+const ownView = async (deps: OpDeps, principal: Principal, collection: string): Promise<View | undefined> =>
+  collection === WRITABLE_COLLECTION && canWrite(principal, collection) ? deps.outbox.view(principal.keyId) : undefined;
+
+async function readWithOwn(deps: OpDeps, principal: Principal, az: Authorized, rawPath: string): Promise<DocResult> {
+  const own = await ownView(deps, principal, az.collection);
+  if (own) {
+    const segments = parseRelPath(rawPath);
+    checkSegments(segments, az.scope);
+    const path = segments.join("/");
+    const note = own.notes.get(path);
+    if (note) {
+      return { collection: az.collection, path, content: note.text, sha256: sha256Of(note.text), size: Buffer.byteLength(note.text), mtime: note.at, state: note.state };
+    }
+    if (own.gone.has(path)) throw new Denied("not-found");
+  }
+  return readDoc(az.root, az.collection, rawPath, az.scope);
+}
 
 const listCollections = defineOp({
   name: "list_collections",
@@ -299,7 +322,7 @@ const readDocOp = defineOp({
     const collection = collectionOrDefault(deps, principal, args.collection, args.path);
     const az = await authorize(deps, principal, collection, args.path);
     try {
-      const doc = await readDoc(az.root, collection, args.path, az.scope);
+      const doc = await readWithOwn(deps, principal, az, args.path);
       return { data: doc, accesses: [allow(az, doc.path)] };
     } catch (e) {
       throw deniedToOpError(e, { collection, corpus: az.corpusLabel, path: clip(args.path) });
@@ -323,7 +346,7 @@ const multiRead = defineOp({
         az = await authorize(deps, principal, collection, entry.path);
         let doc: DocResult;
         try {
-          doc = await readDoc(az.root, collection, entry.path, az.scope);
+          doc = await readWithOwn(deps, principal, az, entry.path);
         } catch (e) {
           throw deniedToOpError(e, { collection, corpus: az.corpusLabel, path: clip(entry.path) });
         }
@@ -362,7 +385,7 @@ const listDirOp = defineOp({
     const collection = collectionOrDefault(deps, principal, args.collection, args.dir ?? "");
     const az = await authorize(deps, principal, collection, args.dir ?? "");
     try {
-      const page = await listDir(az.root, args.dir, az.scope, { cursor: args.cursor, limit: args.limit });
+      const page = await listDir(az.root, args.dir, az.scope, { cursor: args.cursor, limit: args.limit }, undefined, await ownView(deps, principal, collection));
       return { data: { collection, ...page }, accesses: [allow(az, page.dir)] };
     } catch (e) {
       throw deniedToOpError(e, { collection, corpus: az.corpusLabel, path: clip(args.dir ?? "") });
