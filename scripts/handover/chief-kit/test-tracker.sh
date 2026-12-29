@@ -389,7 +389,10 @@ mk 43 'Done' '["v1.0.1","v1.0.3"]' 'released and future one' 'Done' 'Done'
 mk 44 'Done' '["v1.0.4"]' 'only closed one' 'Closed'
 mk 41 'In Progress' '[]' 'flight one' 'In Progress'
 mk 42 'To Do' '[]' 'idle unversioned one' 'To Do'
-for n in 33 36 40; do sed -i 's/^type: "Bug"$/labels: ["residual"]\n&/' "$jm/HIMMEL-$n.md"; done  # gnu-ok: console kit is Linux-only
+for n in 33 36 40; do
+    awk '/^type: "Bug"$/ { print "labels: [\"residual\"]" } { print }' "$jm/HIMMEL-$n.md" > "$W/labeled.md" &&
+        mv "$W/labeled.md" "$jm/HIMMEL-$n.md" || exit 1
+done
 mdir="$mir"
 printf 'v1.0.0\ttrue\t2026-09-30\nv1.0.1\ttrue\t2026-10-04\nv1.0.2\tfalse\t\nv1.0.3\tfalse\t\nv1.0.4\tfalse\t\n' > "$W/jm.versions.tsv"
 render --mirror-dir "$jm" >/dev/null

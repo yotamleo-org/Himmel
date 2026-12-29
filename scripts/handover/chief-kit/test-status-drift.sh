@@ -1913,7 +1913,8 @@ fi
 fr_reset() {
     reset "To Do"
     rm -rf "$FR"; mkdir -p "$FR/doc" "$FR/mir"
-    printf '# chief\n\n## Live state\ntracker: https://example.invalid/t\nfocus-version: v1.1.3\n' > "$FR/doc/chief.md"
+    printf '# chief\n\n## Live state\ntracker: https://example.invalid/t\n' > "$FR/doc/chief.md"
+    [ "${1:-}" = unpinned ] || printf 'focus-version: v1.1.3\n' >> "$FR/doc/chief.md"
 }
 fr() { HIMMEL_CONFIG_DIR="$tmp/frconfig" bash "$FOCUS" --doc "$FR/doc/chief.md" "$@" >"$tmp/frout" 2>"$tmp/frerr"; echo $? >"$tmp/frrc"; }
 frrc() { cat "$tmp/frrc"; }
@@ -1923,7 +1924,7 @@ frseq() { awk '{ print $1 }' "$FX/fr.log" 2>/dev/null | paste -sd, -; }
 if _part c; then
 PAGE="$FR/doc/roadmap-tracker.html"
 
-fr_reset; sed -i '/^focus-version:/d' "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
+fr_reset unpinned
 fr
 check "3c: no focus-version line prints skip" "$(frout)" "focus=skip"
 check "3c: and exits 0" "$(frrc)" 0
@@ -2046,11 +2047,15 @@ fr_reset; printf '{"unknown":false,"stale":true,"unowned":["'"$KP"'-2"]}\n' > "$
 fr
 check "9686 S5: a stale summary stages state partial" "$(fst stale)" "partial:1:$KP-2"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '1 hour ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
+# shellcheck source=../../lib/portable-time.sh
+. "$HERE/../../lib/portable-time.sh"
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"
+portable_touch_ago 60 "$FR/doc/focus-drift.txt" || exit 1
 DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" FR_DRIFT_SUMMARY="" fr
 check "9686 S5 control: a published drift file 1 h old (real summary) reads complete" "$(fst stale)" "1:$KP-5"
 fr_reset; echo drift > "$FX/fr.fail"
-printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"; touch -d '4 hours ago' "$FR/doc/focus-drift.txt" # gnu-ok: Linux-only kit
+printf 'UNOWNED '"$KP"'-5 x | writer=- | fix=y\nsdrift=1:aaaaaaaa\n' > "$FR/doc/focus-drift.txt"
+portable_touch_ago 240 "$FR/doc/focus-drift.txt" || exit 1
 DRIFT_SUMMARY_KNOWN="$tmp/none.tsv" FR_DRIFT_SUMMARY="" fr
 check "9686 S5: a published drift file 4 h old (drift failing) stages state partial" "$(cat "$FX/stale.seen")" "$(printf 'state\tpartial\n'"$KP"'-5')"
 check "9686 S5: and focus-state reads stale=partial" "$(fst stale)" "partial:1:$KP-5"
@@ -2078,8 +2083,7 @@ check "9686 S5: and the refresh still ends ok" "$(frout)" "focus=ok"
 
 fi
 fr_auto() {
-    fr_reset
-    sed -i '/^focus-version:/d' "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
+    fr_reset unpinned
     [ -z "$1" ] || printf '%s\n' "$1" >> "$FR/doc/chief.md"
     [ -z "$2" ] || printf '%s\n' "$2" >> "$FR/doc/chief.md"
     printf '{"release":"R","status":"OK","versions":%s}\n' "${3:-[\"v1.1.4\",\"v1.1.5\"]}" > "$FX/fr.release"
@@ -2104,7 +2108,7 @@ fr_auto "focus-version: auto" "release: R" '["v1.1.4"]'
 printf '{"release":"R","status":"UNKNOWN","versions":[]}\n' > "$FX/fr.release"; echo 3 > "$FX/fr.release.rc"
 fr
 check "3d: a not-OK release state (exit 3) with no version is loud, FAILED:release" "$(frout)" "focus=FAILED:release"
-fr_reset; sed -i '/^focus-version:/d' "$FR/doc/chief.md"; printf 'focus-version: auto\nrelease: ACME-R\n' >> "$FR/doc/chief.md"  # gnu-ok: Linux-only kit
+fr_reset unpinned; printf 'focus-version: auto\nrelease: ACME-R\n' >> "$FR/doc/chief.md"
 printf '{"release":"ACME-R","versions":["a1.0"]}\n' > "$FX/fr.release"; rm -f "$FX/fr.rel.log"
 JIRA_PROJECT_KEY=ACME fr
 contains "3d: an adopted project renders its own current version" "$(grep '^tracker ' "$FX/fr.log" | tail -n 1)" "--version a1.0 "
@@ -2130,7 +2134,7 @@ for bad in read-fail empty null-version semi-version no-release; do
         empty) printf '{"release":"R","versions":[]}\n' > "$FX/fr.release" ;;
         null-version) printf '{"release":"R","versions":[null]}\n' > "$FX/fr.release" ;;
         semi-version) printf '{"release":"R","versions":["v1;x"]}\n' > "$FX/fr.release" ;;
-        no-release) sed -i '/^release:/d' "$FR/doc/chief.md" ;;  # gnu-ok: Linux-only kit
+        no-release) sed '/^release:/d' "$FR/doc/chief.md" > "$FR/doc/new.md" && mv "$FR/doc/new.md" "$FR/doc/chief.md" ;;
     esac
     echo "page-before" > "$PAGE"; : > "$FX/fr.log"
     fr
