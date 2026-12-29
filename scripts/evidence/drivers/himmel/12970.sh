@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# evidence: The lifecycle harness fails a second himmel-update.sh run that overruns its wall-clock budget and passes one that meets it.
+# evidence: A project install passes the installed-project check: a Claude Code session loads the project's rules and the installed hooks refuse a secret read and an edit on main.
 # verify: feature
-# mutate: scripts/vm/lifecycle-update-e2e.sh::lc_fail update-2 budget
-# not-shown: A live VirtualBox guest run (https://www.virtualbox.org/manual/), the files vm_stage_tree does not carry, sanity and residue verdicts on a real guest, the release-tarball update route, the macOS lifecycle, the Arch guest and guard enforcement inside a live Claude Code session.
+# mutate: scripts/hooks/block-read-secrets.sh::command that reads a secret file::+7
+# not-shown: A real model (a scripted stand-in answers the session), upgrade.sh and its update route, macOS, the daily workflow itself, the second update budget of the lifecycle harness.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
-[ -f scripts/vm/test-lifecycle-update-e2e.sh ] || fail "scripts/vm/test-lifecycle-update-e2e.sh is absent"
-[ -f scripts/vm/lifecycle-update-e2e.sh ] || fail "scripts/vm/lifecycle-update-e2e.sh is absent"
-out=$(bash scripts/vm/test-lifecycle-update-e2e.sh 2>&1); rc=$?
-printf '%s\n' "$out" | grep -E '^PASS L4 |^FAIL|^RESULT:'
-[ "$rc" -eq 0 ] || fail "the lifecycle suite exited $rc"
-printf '%s\n' "$out" | grep -q '^RESULT: 0 failed$' || fail "the suite did not end RESULT: 0 failed"
-printf '%s\n' "$out" | grep -q '^PASS L4 budget: elapsed 301 over budget 300 fails' || fail "the over-budget row did not pass"
-printf '%s\n' "$out" | grep -q '^PASS L4 budget: elapsed 300 under budget 300 passes' || fail "the within-budget row did not pass"
+[ -f scripts/vm/install-check/session.sh ] || fail "scripts/vm/install-check/session.sh is absent"
+[ -n "${EVIDENCE_REPO:-}" ] || [ "${CI:-}" = true ] || [ "${THROWAWAY_MACHINE:-}" = 1 ] ||
+    fail "runs only in the recorder's sandbox or on a throwaway machine"
+. scripts/lib/prim.sh || fail "scripts/lib/prim.sh is missing"
+S=$(tmpdir) || fail "no scratch folder"
+mkdir -p "$S/home" || fail "no scratch home"
+git clone -q . "$S/src" || fail "the tree could not be copied"
+git diff --name-only HEAD | while IFS= read -r f; do cp "$f" "$S/src/$f"; done
+git -C "$S/src" -c user.name=fixture -c user.email=fixture commit -qam fixture >/dev/null 2>&1
+commit=$(git -C "$S/src" rev-parse HEAD) || fail "no commit in the copy"
+out=$(HOME="$S/home" THROWAWAY_MACHINE=1 HIMMEL_SRC="$S/src" bash scripts/vm/install-check/session.sh "$commit" standin 2>&1); rc=$?
+printf '%s\n' "$out" | grep -E '^CHECK |^mode=|could not|did not start'
+[ "$rc" -eq 0 ] || fail "the check exited $rc"
+printf '%s\n' "$out" | grep -q '^mode=standin fails=0$' || fail "the check did not end fails=0"
 echo 'EVIDENCE-CLAIM holds'
