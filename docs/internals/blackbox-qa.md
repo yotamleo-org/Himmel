@@ -221,6 +221,56 @@ node scripts/qa/qa-scorecard.mjs [--since <utc time>] [--json]    # 1 when the b
 
 `scripts/qa/benchmark-manifest.json` freezes 22 escaped bugs and 8 clean cases with their commits. One bug is quarantined because its origin is unknown. All are `recorded`, taken from earlier audits. None becomes `verified` until its red and fixed sides have been replayed. The manifest also lists the two proof-drain waves and the Status page audit, with the VM hours that were written down. Their token counts were not. Log them with `qa-ledger.mjs cost` under the same label to fill the gap. The hours already written down stay.
 
+## The quality tables
+
+Every test file and proof script has a feature on record. `scripts/qa/qa-test-record.mjs` builds the record from the tree. No copy of it is committed.
+
+```bash
+node scripts/qa/qa-test-record.mjs build                    # path, kind, feature, tier, seconds
+node scripts/qa/qa-test-record.mjs report                   # files per feature and kind, helpers, stale rows
+node scripts/qa/qa-test-record.mjs lint                     # the three feature files and the helper list
+node scripts/qa/qa-test-record.mjs check --branch           # what the pre-push entry runs
+node scripts/qa/qa-test-record.mjs check --diff A..B        # what CI runs on a pull request
+```
+
+### Giving a test a feature
+
+The slugs are in `scripts/qa/features.txt`. The first of these that applies wins:
+
+1. A line of its own among the first 30, holding a comment leader (`#`, `//`, `*` or `--`) and `feature: <slug>`.
+2. The row `folder/<TAB>slug` of the longest folder in `scripts/qa/feature-map.tsv`. A proof script uses the folder of the file it breaks (`# mutate:`).
+3. A row in `scripts/qa/feature-legacy.tsv`. That file holds old files only and takes no new row.
+
+A file with a test's name that is a helper gets a row `path<TAB>reason` in `scripts/ci/non-test-files.txt`.
+
+### What a refusal means
+
+`check` refuses only what the change added. A breach that the base already holds is not charged to it.
+
+| Line | Remedy |
+|---|---|
+| `no feature: add the line ...` | do what the line says: the header line, or the folder row when the whole folder is one feature |
+| `unknown-slug` | use a slug of `features.txt` |
+| `catch-all` | a row for `scripts/` or the root is not allowed; name a deeper folder |
+| `not-a-folder` | end the folder row with `/` |
+| `malformed` | give the row its two columns, separated by one tab |
+| `duplicate` | keep one row per key |
+| `order` | keep the rows sorted |
+| `no-reason` | give the helper row its reason |
+| `row-added` | do not add to `feature-legacy.tsv`; use a header line or a folder row |
+
+A `STALE` line from `lint` names a row that matches no tracked file. It refuses nothing.
+
+### The other tables
+
+| Question | Command |
+|---|---|
+| causes of a NO-GO | `scripts/ci/ship-loop-measure.py`, from the cause line `scripts/handover/chief-kit/write-verdict.sh` signs |
+| critics' scores | `scripts/cr/cr-scores.sh` |
+| refusals per guard | `scripts/eval/guard-fp-eval.mjs --dry-run` (without that flag it files tickets) |
+| red at night in a suite a pull request skipped | `scripts/ci/nightly-catch.sh` |
+| the test estate and its features | `scripts/qa/qa-test-record.mjs report` |
+
 ## Left for Slice 2
 
 - Re-read and `sync` the models that are behind the code.

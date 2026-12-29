@@ -39,6 +39,9 @@
 # Policy read by CI helpers: the contexts check-ci.sh may drop and the check classes of the ci:go release.
 ^scripts/ci/fixtures/(maintainer-except-contexts\.txt|cr-first-check-classes\.tsv)$
 
+# The record of tests: a change to the tool decides which test needs a feature.
+^scripts/qa/(qa-test-record\.mjs|run-sources\.tsv)$
+
 # The suite selector and its libraries.
 ^scripts/cr/impacted-
 ^scripts/lib/(afk-run|afk-sudo-request|himmel-secrets|resolve-secrets\.d\.mts|test-run-guard)$

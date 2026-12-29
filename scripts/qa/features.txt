@@ -1,0 +1,23 @@
+handover	handover, chief kit, fleet
+shell-lib	shared shell library
+guards	agent guards and hooks
+luna	Luna, vault, search, graph
+config-ui	config UI, status page, statusline
+lanes	lanes, routing, model harnesses
+ci	CI tooling and test runner
+install	install, update, setup, release
+jira	Jira and forges
+review	review and critics
+settings	settings and secrets (himmelctl)
+evals	evals
+docs	docs, skills, plugins shell
+state	state, ledgers, observability
+telegram	Telegram
+evidence	evidence and verify
+go-core	Go core
+lints	lints and parity checks
+t3	T3 Code integration
+vms	test machines and VMs
+controlplane	control plane
+housekeeping	housekeeping (clean, scratch reaper)
+bus	message bus (himmel-bus)
