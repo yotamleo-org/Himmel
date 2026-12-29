@@ -26,7 +26,7 @@ export function workOf(rows: DbRow[], merged: Work["merged"], plain: (s: string)
     .map((r) => ({ ...r, state: r.state === "claimed" ? "running" : r.state, body: { ...r.body, who: r.owner ?? r.body.who, since: r.owner ? r.changed : r.body.since || (r.body.src ? "" : r.changed) } }));
   const show = (r: DbRow, why?: WorkRow["why"]): WorkRow => {
     const key = KEY.exec(text(r.body.where))?.[0] ?? null;
-    return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}) };
+    return { id: r.id, text: say(r.body.text).replace(KEYS, ""), state: r.state as WorkRow["state"], who: say(r.body.who), next: say(r.body.next), waits: say(r.body.waits), key, since: text(r.body.since) || null, ...(why ? { why } : {}), ...(r.body.stage && !(r.body.stage === "nobody" && r.body.who) ? { stage: say(r.body.stage) } : {}) };
   };
   const reason = (r: DbRow): WorkRow["why"] => (!r.body.who ? "nobody" : r.state === "running" && now - Date.parse(text(r.body.since)) > SILENT_MS ? "silent" : undefined);
   const own = work.filter((r) => r.body.kind !== "improve"), oldest = (a: WorkRow, b: WorkRow) => String(a.since).localeCompare(String(b.since));
