@@ -2431,20 +2431,36 @@ own_folder() {
 take_home() {
     local label=$1 path
     shift
+    if [ ! /dev/fd/9 -ef "$REAL_HOME/.himmel-made-up-account" ]; then
+        exec 9<"$REAL_HOME/.himmel-made-up-account" || exit 1
+    fi
+    flock -x 9 || exit 1
     MADE=() TAKEN=()
     for path in "$@"; do
         if [ -e "$REAL_HOME/$path" ] || [ -L "$REAL_HOME/$path" ]; then
             check "$label: $path is already there" false
+            exec 9<&-
             return 1
         fi
     done
     TAKEN=("$@")
-    for path in "$@"; do own_folder "${path%/*}" || { check "$label: the folder of $path" false; return 1; }; done
+    for path in "$@"; do own_folder "${path%/*}" || { check "$label: the folder of $path" false; exec 9<&-; return 1; }; done
 }
 give_home() {
     local path
     for path in "${TAKEN[@]}"; do rm -rf "${REAL_HOME:?}/$path"; done
     for path in ${MADE[@]+"${MADE[@]}"}; do rmdir "$REAL_HOME/$path" 2>/dev/null; done
+    exec 9<&-
+}
+case_parallel_account() {
+    local first second
+    made_up_account parallel-account || return 0
+    bash "$HERE/test-pr-check-offbox.sh" real-account-setting >"$CASE/first.log" 2>&1 &
+    first=$!
+    bash "$HERE/test-pr-check-offbox.sh" real-account-setting >"$CASE/second.log" 2>&1 &
+    second=$!
+    check "parallel-account: first run" wait "$first"
+    check "parallel-account: second run" wait "$second"
 }
 case_real_home_kept() {
     local out name
@@ -2568,7 +2584,7 @@ runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manif
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
 google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
 replay-machine replay-box replay-own-box"
-ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
+ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept parallel-account"
 run_cases() {
     local c
     for c in "$@"; do
