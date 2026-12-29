@@ -273,6 +273,29 @@ else
 fi
 fi
 
+NAME="a creator takes the lock before it reads the records: a half-written one does not refuse it"
+if ! command -v flock >/dev/null 2>&1; then
+    printf 'SKIP  %s (no flock: creation is unlocked by design)\n' "$NAME"
+else
+cfgset 100
+frg_check "$TMPBASE" "$REPO" || exit 1
+git -C "$REPO" worktree add -q --detach "$TMPBASE/half"
+exec 8>"$REPO/.git/himmel-worktree-create.lock"
+flock 8
+: >"$REPO/.git/worktrees/half/commondir"
+mk fix/nwc-half 8>&- & PH=$!
+sleep 3
+printf '../..\n' >"$REPO/.git/worktrees/half/commondir"
+exec 8>&-
+rc=0; wait "$PH" || rc=$?
+if [ "$rc" -eq 0 ] && [ -d "$REPO/.claude/worktrees/fix+nwc-half" ]; then
+    _pass "$NAME"
+else
+    _fail "$NAME" "rc=$rc err=[$(cat "$TMPBASE/err")]"
+fi
+git -C "$REPO" worktree remove --force "$TMPBASE/half"
+fi
+
 NAME="11433i --room prints the room and the ceiling, exits 0 and creates nothing"
 ROOM_LIVE_EXPECT=$(git -C "$REPO" worktree list --porcelain | grep -c '^worktree .*/\.claude/worktrees/' || true)
 ROOM_LIST_BEFORE=$(git -C "$REPO" worktree list --porcelain)

@@ -278,9 +278,11 @@ mv "$FIXTURE_REPO/scripts/lib/shims/timeout" "$TMP/timeout.aside"
 add_goes_through "no time limit can be set at all" unbounded env PATH="$TMP/no-timeout"
 mv "$TMP/timeout.aside" "$FIXTURE_REPO/scripts/lib/shims/timeout"
 
+par_tree() { printf '%s/.claude/worktrees/fix+par%s' "$FIXTURE_REPO" "$1"; }
 pids=()
 for i in 1 2 3 4 5 6; do
-    timeout 60 git -C "$FIXTURE_REPO" worktree add -q --detach "$TMP/trees/par$i" main >/dev/null 2>"$TMP/par$i.err" &
+    mkdir -p "$TMP/par$i.log"
+    (cd "$FIXTURE_REPO" && TMPDIR="$TMP/par$i.log" HIMMEL_WORKTREE_LOCK_TIMEOUT=30 timeout 90 bash "$ROOT/scripts/_new-worktree.sh" "fix/par$i" --no-install --no-fetch) >/dev/null 2>"$TMP/par$i.err" &
     pids[i]=$!
 done
 made=0
@@ -288,13 +290,13 @@ for i in "${!pids[@]}"; do
     wait "${pids[i]}"
     rc=$?
     if [ "$rc" -eq 0 ]; then made=$((made + 1)); fi
-    if [ "$rc" -ne 0 ] || [ -s "$TMP/par$i.err" ]; then
-        fail "git worktree add par$i (exit $rc): $(cat "$TMP/par$i.err")"
+    if [ "$rc" -ne 0 ]; then
+        fail "_new-worktree.sh par$i (exit $rc): $(cat "$TMP/par$i.err" "$TMP/par$i.log"/*.log 2>/dev/null)"
     fi
 done
 check "six trees made at the same moment are all made" 6 "$made"
 with_record=0
-for i in 1 2 3 4 5 6; do case "$(record_of "$TMP/trees/par$i")" in "made 20"*) with_record=$((with_record + 1)) ;; esac; done
+for i in 1 2 3 4 5 6; do case "$(record_of "$(par_tree "$i")")" in "made 20"*) with_record=$((with_record + 1)) ;; esac; done
 check "six trees made at the same moment all have their record" 6 "$with_record"
 
 start=$(date +%s)
@@ -310,7 +312,7 @@ took=$(($(date +%s) - start))
 check "five more trees are made, each with its record" 5 "$made"
 if [ "$took" -le 10 ]; then pass "five new trees take ${took}s, hook included (limit 10)"; else fail "five new trees took ${took}s, hook included"; fi
 
-rm -rf "$TMP/trees/par6"
+rm -rf "$(par_tree 6)"
 admin_sum() { (cd "$FIXTURE_REPO/.git/worktrees" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum <"$f")"; done); }
 before=$(admin_sum)
 listing=$(bash "$LIB" list "$FIXTURE_REPO" 2>"$TMP/err"); check "the list succeeds" 0 $?
@@ -321,7 +323,7 @@ row() { printf '%s\n' "$listing" | grep -F "$1$tab" | cut -f3-; }
 check "the list shows a tree with its owner" "$OWN_BRANCH${tab}$HEAD_AT${tab}$T3ID${tab}claude sess-1${tab}$OWN_TICKET" "$(row "$TMP/trees/a")"
 check "the list shows a tree in a folder with a space" "detached${tab}$HEAD_AT${tab}unknown${tab}unknown${tab}unknown" "$(row "$TMP/trees/with space")"
 check "the list shows a tree without a record as such" "$TMP/trees/soft-missing${tab}no record${tab}unknown${tab}unknown${tab}unknown${tab}unknown${tab}unknown" "$(printf '%s\n' "$listing" | grep -F "$TMP/trees/soft-missing$tab")"
-holds "the list still shows a tree whose folder is gone" test -n "$(row "$TMP/trees/par6")"
+holds "the list still shows a tree whose folder is gone" test -n "$(row "$(par_tree 6)")"
 check "the list has one row for each linked tree" "$(git -C "$FIXTURE_REPO" worktree list --porcelain | grep -c '^worktree ')" "$(printf '%s\n' "$listing" | grep -c .)"
 has "the list says that a missing owner is no reason to remove a tree" "$(cat "$TMP/err")" "never a reason to remove a tree"
 check "the list from inside a linked tree is the same" "$listing" "$(cd "$TMP/trees/a" && bash "$LIB" list 2>/dev/null)"
