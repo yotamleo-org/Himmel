@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 suite=templates/luna-second-brain/scripts/test-vault-autosync-stall.sh
 [ -f "$suite" ] || fail "no autosync suite at this ref"
 
-echo "1. bash $suite"
+echo "1. the autosync suite"
 out="$(bash "$suite" 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^(FAIL|SKIP|(PASS|FAIL) S(2[7-9]|3[0-4]))' | sed 's/ — expected.*//; s/ — got.*//'
