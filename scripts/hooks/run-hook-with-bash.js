@@ -1115,7 +1115,6 @@ const SUBJECT_ROWS = new Map(Object.entries({
   'block-tail-pipe-on-gates.sh': { words: ['.sh'] },
   'read-clamp.sh': { need: ['HIMMEL_CONSOLE_LEG'] },
   'block-git-stash.sh': { words: ['stash', 'update-ref', 'symbolic-ref'] },
-  'block-bare-qmd-query.sh': { words: ['qmd', 'tmux', 'screen', 'pwsh', 'powershell'] },
   'block-rogue-claude-schedule.sh': { words: ['claude'] },
   'guard-relay-writes.sh': { need: ['HIMMEL_CONSOLE_RELAY'] },
   'block-subagent-release-operator.sh': { words: ['release', 'decision', 'chief-target'], whole: true },
@@ -1146,7 +1145,6 @@ const SUBJECT_PINS = {
   'block-tail-pipe-on-gates.sh': ['fed49d3a19ad7705342b996c9a73c54dd3c92611e6bfdd33f821c675530ab545', '../guardrails/lib.sh', '../lib/bash-ast.sh', 'lib-cmdpos-clean.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
   'read-clamp.sh': ['410373071be7eee1a04624c09078ab0ea4a52f64dce11de0de3f5ac5ccc65745', '../guardrails/lib.sh', '../lib/bash-ast.sh', '../lib/guard-empty-expansion.sh', '../lib/sha256-bin.sh', 'block-read-secrets.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/read-clamp-state.sh', 'lib/shell-tokenize.sh'],
   'block-git-stash.sh': ['3f09a334f565b7a85b3362df20f32633b91f6c2200e99ff9d4c79b40bb550eaf', '../lib/bash-ast.sh', 'lib/hook-jq.sh'],
-  'block-bare-qmd-query.sh': ['46b590700ca6ce3af4b9513261e3d698c78573b88a58121ae108d00d54881500', '../lib/bash-ast.sh', '../lib/guard-empty-expansion.sh', 'lib/hook-jq.sh'],
   'block-rogue-claude-schedule.sh': ['e89787d85e8dbdb127c90c5eb3b49b43869d7b2874f74fd78bc40e073177c336', '../lib/workflow-guards.sh', 'lib/hook-jq.sh'],
   'guard-relay-writes.sh': ['4a8cb86a2caa8593858308fd9177b37289144382c1c8617b9d0be92b7ccc80a1', '../lib/handover-path.sh', '../lib/load-dotenv.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
   'block-subagent-release-operator.sh': ['70b7e725a7b492f8f148d9692d8f1ae888fc5a3399e9f587d22be69865dd8034', 'lib/hook-jq.sh'],
@@ -1177,8 +1175,7 @@ function subjectCall(call, raw) {
   if (typeof command !== 'string' || !PLAIN_COMMAND_RE.test(command)) return null;
   const lower = command.toLowerCase();
   if (lower.includes('eval')) return null;
-  const jq = process.platform === 'win32' ? 'jq.exe' : 'jq';
-  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && runnable(path.join(dir, jq)))) return null;
+  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && runnable(path.join(dir, 'jq')))) return null;
   let on = false;
   try {
     on = fs.readFileSync(path.join(os.homedir(), '.himmel', 'chain-subject.conf'), 'utf8').trim() === 'on';

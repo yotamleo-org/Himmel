@@ -121,7 +121,7 @@ grep -qx block-fork-sync-pr "$STARTED" || fail "no jq on PATH: not started"
 
 cmp -s "$RUNNER" "$ROOT/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js" || fail "plugin copy of the runner differs"
 names=$(sed -n "/^const SUBJECT_ROWS = /,/^}));/s/^  '\([^']*\.sh\)':.*/\1/p" "$RUNNER")
-[ "$(printf '%s\n' "$names" | grep -c .)" -ge 29 ] || fail "table rows not read"
+[ "$(printf '%s\n' "$names" | grep -c .)" -ge 28 ] || fail "table rows not read"
 for n in $names; do
     [ -f "$ROOT/scripts/hooks/$n" ] || [ -f "$ROOT/marketplace/plugins/himmel-ops/hooks/$n" ] || fail "row without a check: $n"
     grep -qE "^  '${n//./\\.}': \['[0-9a-f]{64}'" "$RUNNER" || fail "row without a reviewed content: $n"
