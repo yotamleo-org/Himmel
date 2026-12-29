@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { mayExist } from "../state/open-readonly.mjs";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
@@ -136,7 +137,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
   }
   function readT3(): Got<Facts["t3"] & {}> {
     const store = t3StoreFile(o.env);
-    if (!store || !existsSync(store)) return { value: null, reason: "there is no T3 session store on this machine" };
+    if (!store || !mayExist(store)) return { value: null, reason: "there is no T3 session store on this machine" };
     const nodes = t3Nodes({ script: FLEET, env: { T3_SEND_PROJECT: o.repo, ...o.env } }, o.redact);
     if (!nodes) throw new Error("the T3 session store cannot be read");
     return { value: nodes };
