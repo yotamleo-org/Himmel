@@ -9,6 +9,8 @@ tmp="$(mktemp -d "${TMPDIR:?}/ev-13200.XXXXXX")" || { echo "EVIDENCE-CLAIM fails
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" HIMMEL_STATE_DIR="$tmp/state" LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$HOME" "$tmp/doctor/Clippings" "$tmp/x/Clippings"
+printf '#!/bin/sh\necho "00 02 * * * x # HIMMEL-Pipeline-Harvest"\n' > "$tmp/crontab"
+chmod +x "$tmp/crontab"; export PIPELINE_CRONTAB="$tmp/crontab"
 bad=""
 
 echo "1. a clip sent one hour ago, stamped with a bare epoch, in an older file"

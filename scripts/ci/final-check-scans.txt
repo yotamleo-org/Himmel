@@ -1,0 +1,137 @@
+# Whole-tree scans and the final check (scripts/cr/pr-check-prepublish.sh).
+# path<TAB>run<TAB>seconds: run at every final check; a red scan or one without a pass stops the check.
+# path<TAB>long<TAB>seconds<TAB>reason: not run by the final check.
+# Seconds: one remote run at 39ee163092; rows added on 2026-12-28 carry medians of full main runs.
+# scripts/ci/test-final-check-scans.sh lints the file.
+marketplace/plugins/himmel-ops/scripts/test-add-model-skill.sh	run	3
+scripts/api-lane/test-auto-callers.sh	run	3
+scripts/ci-orchestrator/tests/client.test.ts	long	-	not a shell suite: the check cannot run it
+scripts/ci-orchestrator/tests/lease.test.ts	long	-	not a shell suite: the check cannot run it
+scripts/ci-orchestrator/tests/ledger.test.ts	long	-	not a shell suite: the check cannot run it
+scripts/ci-orchestrator/tests/scheduler.test.ts	long	-	not a shell suite: the check cannot run it
+scripts/ci-orchestrator/tests/server.test.ts	long	-	not a shell suite: the check cannot run it
+scripts/ci/test-billed-optin.sh	long	44	over 5 seconds
+scripts/ci/test-check-doc-literals.sh	run	1
+scripts/ci/test-check-manifest-coverage.sh	long	11	over 5 seconds
+scripts/ci/test-check-no-absent-search-tools.sh	run	2
+scripts/ci/test-check-packed-files.sh	long	23	over 5 seconds
+scripts/ci/test-check-removal-ratchets.sh	run	3
+scripts/ci/test-final-check-scans.sh	run	1
+scripts/ci/test-impacted-selection.sh	long	35	over 5 seconds
+scripts/ci/test-js-suite-manifest.sh	run	4
+scripts/ci/test-ledger-drift.sh	run	3
+scripts/ci/test-nightly-catch.sh	run	1
+scripts/ci/test-plan-shards.sh	run	5
+scripts/ci/test-pr-plan.sh	long	6	over 5 seconds
+scripts/ci/test-run-shell-tests-cap-alert.sh	long	120	over 5 seconds
+scripts/ci/test-run-shell-tests-ledger-fresh.sh	long	150	over 5 seconds
+scripts/ci/test-run-shell-tests-retry.sh	long	88	over 5 seconds
+scripts/ci/test-run-shell-tests.sh	long	189	over 5 seconds
+scripts/ci/test-suite-tiers.sh	long	88	over 5 seconds
+scripts/ci/test-tier-replay.sh	long	381	over 5 seconds
+scripts/ci/test-timing-daily.sh	long	11	over 5 seconds
+scripts/cr/test-anchor-handoff.sh	run	1
+scripts/cr/test-cr-guarded-closure.sh	long	20	over 5 seconds
+scripts/cr/test-impacted-suites.sh	long	191	over 5 seconds
+scripts/cr/test-suite-file-selection.sh	long	6	over 5 seconds
+scripts/docs-site/test-site-build.sh	long	2	builds the docs site when site/node_modules exists
+scripts/docs/test-check-diagram-paths.sh	run	3
+scripts/docs/test-check-llms-links.sh	run	3
+scripts/docs/test-docs-current-version.sh	run	1
+scripts/docs/test-docs-dropped-terms.sh	long	26	over 5 seconds
+scripts/docs/test-generate-credits.sh	run	3
+scripts/docs/test-positioning-words.sh	run	0
+scripts/docs/test-profiles-catalog.sh	long	8	over 5 seconds
+scripts/docs/test-skill-home-path.sh	run	2
+scripts/docs/test-team-page.sh	run	1
+scripts/docs/test-tooling-catalog.sh	long	6	over 5 seconds
+scripts/docs/test-vendored-skill-links.sh	run	1
+scripts/eval/retrieval-eval/test-staleness-fixture.sh	long	31	over 5 seconds
+scripts/eval/worker-digest/test-failure-review.sh	long	22	over 5 seconds
+scripts/evidence/test-verify.sh	long	108	over 5 seconds
+scripts/graphify/test-quality-sample.sh	run	0
+scripts/handover/chief-kit/test-append-results.sh	long	48	over 5 seconds
+scripts/handover/chief-kit/test-chief-doc-one-read.sh	long	63	over 5 seconds
+scripts/handover/chief-kit/test-fleet-fill.sh	long	31	over 5 seconds
+scripts/handover/chief-kit/test-gen-briefs.sh	long	650	over 5 seconds
+scripts/handover/chief-kit/test-gh-read.sh	long	34	over 5 seconds
+scripts/handover/chief-kit/test-go.sh	long	441	over 5 seconds
+scripts/handover/chief-kit/test-headed-arm-worker-env.sh	long	63	over 5 seconds
+scripts/handover/chief-kit/test-holds.sh	long	119	over 5 seconds
+scripts/handover/chief-kit/test-inbox-audit.sh	run	0
+scripts/handover/chief-kit/test-inbox-send.sh	run	2
+scripts/handover/chief-kit/test-judge-desk.sh	long	95	over 5 seconds
+scripts/handover/chief-kit/test-judge-queue.sh	run	3
+scripts/handover/chief-kit/test-judge-request-prep.sh	long	34	over 5 seconds
+scripts/handover/chief-kit/test-launch-confirm.sh	long	8	over 5 seconds
+scripts/handover/chief-kit/test-model-check-report.sh	long	19	over 5 seconds
+scripts/handover/chief-kit/test-next-dispatchable.sh	long	910	over 5 seconds
+scripts/handover/chief-kit/test-relay-batch.sh	long	143	over 5 seconds
+scripts/handover/chief-kit/test-status-drift-b.sh	long	67	over 5 seconds
+scripts/handover/chief-kit/test-status-drift.sh	long	78	over 5 seconds
+scripts/handover/chief-kit/test-succession-tracker.sh	long	13	over 5 seconds
+scripts/handover/chief-kit/test-tick-vmorphan.sh	long	53	over 5 seconds
+scripts/handover/chief-kit/test-worker-jira-status.sh	long	181	over 5 seconds
+scripts/handover/test-merge-on-green-interaction.sh	long	122	over 5 seconds
+scripts/handover/test-merge-on-green-static-recheck.sh	long	88	over 5 seconds
+scripts/handover/test-merge-on-green-summary.sh	run	4
+scripts/handover/test-pr-merge.sh	long	268	over 5 seconds
+scripts/handover/test-queue-lock.sh	long	90	over 5 seconds
+scripts/handover/test-runbook-split.sh	run	1
+scripts/handover/test-workflow-chain-e2e.sh	long	27	over 5 seconds
+scripts/himmelctl/test/test-report-deep.sh	run	4
+scripts/hooks/bench-hook-stack.test.mjs	long	-	not a shell suite: the check cannot run it
+scripts/hooks/test-block-rogue-codex-exec.sh	long	44	over 5 seconds
+scripts/hooks/test-check-npm-audit.sh	run	1
+scripts/hooks/test-check-npm-licenses.sh	run	1
+scripts/hooks/test-check-tooling-catalog-drift.sh	long	6	over 5 seconds
+scripts/hooks/test-check-write-hold.sh	long	27	over 5 seconds
+scripts/hooks/test-fixture-cleanup.sh	run	4
+scripts/hooks/test-hook-jq-no-user-library.sh	long	16	over 5 seconds
+scripts/hooks/test-hook-rewrite-integrity.sh	long	56	over 5 seconds
+scripts/hooks/test-launcher-lifecycle-integrity.sh	run	3
+scripts/install/test-optional-tools.sh	run	3
+scripts/jira/src/release/allowance.test.ts	long	-	not a shell suite: the check cannot run it
+scripts/lanes/test-lane-canary.sh	long	16	over 5 seconds
+scripts/lanes/test-launch-site-guard.sh	run	1
+scripts/lanes/test-launch-site-profiles.sh	run	0
+scripts/lanes/test-profiles.sh	long	27	over 5 seconds
+scripts/lanes/tests/profile-matrix.test.mjs	long	-	not a shell suite: the check cannot run it
+scripts/lanes/tests/pstack-plugin.test.mjs	long	-	not a shell suite: the check cannot run it
+scripts/lib/api-credit-state.test.mjs	long	-	not a shell suite: the check cannot run it
+scripts/lib/test-go-gate.sh	long	230	over 5 seconds
+scripts/lib/test-override-env.sh	run	2
+scripts/lib/test-red-control-extraction-lint.sh	long	8	over 5 seconds
+scripts/lib/test-seed-worktree-local.sh	long	84	over 5 seconds
+scripts/lib/test-subagent-caps.sh	long	7	over 5 seconds
+scripts/lib/test-ticket-status.sh	long	41	over 5 seconds
+scripts/lib/test-user-scope-writers.sh	run	1
+scripts/lib/test-workflow-guards.sh	run	5
+scripts/lib/test-worktree-ceiling.sh	run	3
+scripts/lib/test-worktree-creators-seed.sh	run	1
+scripts/lint/test-check-rule-tags.sh	run	1
+scripts/lint/test-check-state-db-writes.sh	long	173	over 5 seconds
+scripts/lint/test-check-swallowed-errors.sh	run	3
+scripts/lint/test-check-test-honesty.sh	long	46	over 5 seconds
+scripts/lint/test-shell-lint.sh	long	58	over 5 seconds
+scripts/luna/test-clip-relevance-cadence.sh	long	7	over 5 seconds
+scripts/luna/test-clip-relevance-collect.sh	run	1
+scripts/models/test-check-wording-sites.sh	run	3
+scripts/models/test-prompt-targets.sh	long	9	over 5 seconds
+scripts/models/test-supported-models.sh	long	53	over 5 seconds
+scripts/models/test-wording-sites.sh	long	18	over 5 seconds
+scripts/observability/test-exit-codes.sh	run	2
+scripts/observability/test-ledgers-registry.sh	run	2
+scripts/parity/test-ws5-invariants.sh	run	5
+scripts/release/test-audience.sh	run	1
+scripts/setup/test-worktree-plugin-install-lint.sh	long	44	over 5 seconds
+scripts/state/test-state-core.sh	long	14	over 5 seconds
+scripts/state/test-state-ingest.sh	long	57	over 5 seconds
+scripts/station-ops/test-bypass-launchd.sh	long	366	over 5 seconds
+scripts/t3/test-antigravity-design-manifest.sh	run	0
+scripts/t3/test-message-channels.sh	run	0
+scripts/telegram/test-message-classes.sh	long	34	over 5 seconds
+scripts/telegram/test-sender-routes.sh	long	35	over 5 seconds
+scripts/test-quiet-run.sh	long	67	over 5 seconds
+scripts/testing/test-flow-commit-push.sh	long	15	over 5 seconds
+scripts/vm/test-worktree-seed-vm.sh	run	4

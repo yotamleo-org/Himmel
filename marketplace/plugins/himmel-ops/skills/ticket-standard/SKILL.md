@@ -67,6 +67,12 @@ multi-ticket Plan without one is refused like a missing section (the message nam
 line). A Plan naming one key or none is unaffected. Any `ABC-123`-shaped token in the Plan
 counts as a key, prior-art keys included; `Edges: none` is the escape for a false hit.
 
+A **Plan**, **DoD** or **Proof** section that names a test machine and holds a Claude
+sign-in command, or "sign in" or "log in", gets a warning that quotes the sentence: a model
+on a test machine runs through OpenRouter (`scripts/claude-openrouter`). It never refuses a
+ticket. The rule reads words, so it also warns on a sentence that rules a sign-in out. The
+firm limit belongs to a check of the machine itself, which this rule is not.
+
 A **Bug** draft also asks for two labels, so the weekly escape report
 (`scripts/ci/escape-report.sh`) can group it: `found-by:<who>` (`operator`, `worker`,
 `console`, `tick`, `ci-pr`, `ci-main`, `review` or `user`) and `escape:<class>`

@@ -159,15 +159,25 @@ wf_ok() {
   body=$(grep -vE '^[[:space:]]*#' "$1" | sed 's/[[:space:]]#.*$//') || return 1
   grep -qE '^[[:space:]]*schedule:' <<< "$body" && grep -qE '^[[:space:]]*workflow_dispatch:' <<< "$body" \
     && ! grep -qE '^[[:space:]]*(pull_request|pull_request_target|push):' <<< "$body" \
-    && grep -qE 'bash scripts/ci/ledger-drift\.sh' <<< "$body"
+    && awk 'held { if ($0 !~ /^[[:space:]]*rc=\$\?[[:space:]]*$/) exit 1; kept = 1; held = 0; next }
+      kept && /(^|[;&|({[:space:]])rc=/ { kept = 0; exit }
+      /^[[:space:]]*bash scripts\/ci\/ledger-drift\.sh > ledger-drift-report\.txt 2>&1[[:space:]]*$/ { held = 1 }
+      END { exit !kept }' <<< "$body" \
+    && grep -qE '^[[:space:]]*exit "[$]rc"[[:space:]]*$' <<< "$body"
 }
 mkdir -p "$SUITE_LOCK_SANDBOX/wf" || fail "LD6: cannot create the workflow mutant dir"
 awk '/^  schedule:/ { print "    pull_request:" } { print }' "$WF" > "$SUITE_LOCK_SANDBOX/wf/pr-indented.yml" || fail "LD6: cannot write the pr-indented mutant"
 sed 's/bash scripts\/ci\/ledger-drift\.sh/true # bash scripts\/ci\/ledger-drift.sh/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/path-in-comment.yml" || fail "LD6: cannot write the path-in-comment mutant"
-if [ -f "$WF" ] && wf_ok "$WF" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/pr-indented.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/path-in-comment.yml"; then
-  pass "LD6: ledger-drift.yml has schedule + workflow_dispatch, no pull_request/push, runs ledger-drift.sh; both mutants rejected"
+sed 's/exit "[$]rc"/exit 0/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/exit-zero.yml" || fail "LD6: cannot write the exit-zero mutant"
+sed 's/exit "[$]rc"/& || true/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/or-true.yml" || fail "LD6: cannot write the or-true mutant"
+sed 's/ledger-drift-report\.txt 2>&1$/& || true/' "$WF" > "$SUITE_LOCK_SANDBOX/wf/swallowed.yml" || fail "LD6: cannot write the swallowed mutant"
+awk '/exit "[$]rc"/ { print "          rc=0" } { print }' "$WF" > "$SUITE_LOCK_SANDBOX/wf/overwritten.yml" || fail "LD6: cannot write the overwritten mutant"
+if [ -f "$WF" ] && wf_ok "$WF" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/pr-indented.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/path-in-comment.yml" \
+   && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/exit-zero.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/or-true.yml" && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/swallowed.yml" \
+   && ! wf_ok "$SUITE_LOCK_SANDBOX/wf/overwritten.yml"; then
+  pass "LD6: ledger-drift.yml has schedule + workflow_dispatch, no pull_request/push, runs ledger-drift.sh and exits with its code; all six mutants rejected"
 else
-  fail "LD6: .github/workflows/ledger-drift.yml missing, not schedule/dispatch-only, does not run ledger-drift.sh, or a mutant (indented pull_request, path only in a comment) passed"
+  fail "LD6: .github/workflows/ledger-drift.yml missing, not schedule/dispatch-only, does not run ledger-drift.sh or exit with its code, or a mutant (indented pull_request, path only in a comment, exit 0, || true after the exit or after the run, rc set again) passed"
 fi
 
 echo "== LD7: no ledger row is above 900s, 75% of the 1200s cap the longest suites get (1350s for test-review-panel.sh, 75% of its 1800s cap) =="

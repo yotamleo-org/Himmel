@@ -164,6 +164,16 @@ printf 'scripts/tools/islandA.sh\n' > "$T/pending"
 rc=0; out=$(cd "$R" && LIVE_CALLER_PENDING="$T/pending" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/islandB.sh 2>&1) || rc=$?
 [ "$rc" -eq 1 ] && ok "U13b the dead island A -> B: B's only caller is A, still pending" || no "U13b (rc=$rc): $out"
 
+mkdir -p "$T/gitspy"
+REAL_GIT="$(command -v git)"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/git.log"\nexec "%s" "$@"\n' "$T" "$REAL_GIT" > "$T/gitspy/git"
+chmod +x "$T/gitspy/git"
+rm -f "$T/git.log"
+rc=0; out=$(cd "$R" && PATH="$T/gitspy:$PATH" bash scripts/testing/check-live-caller.sh HEAD scripts/tools/real.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -q '^grep -lIF ' "$T/git.log"; } \
+  && ok "P1 plain-word fixed-string pre-filter (-lIF) runs for live caller search" \
+  || no "P1 (rc=$rc): log=$(cat "$T/git.log" 2>/dev/null)"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

@@ -223,6 +223,8 @@ send_alert() {
     . "$REPO/scripts/lib/merge-block-alert.sh" || exit 76
     chat="$(_mba_operator_chat)" || chat=""
     [ -n "$chat" ] || exit 74
+    # shellcheck source=../lib/resolve-bun.sh
+    [ -n "${HOME:-}" ] && . "$REPO/scripts/lib/resolve-bun.sh" 2>/dev/null && prefer_bun_on_path
     command -v bun >/dev/null 2>&1 || exit 75
     _mba_send "$chat" "$msg" api-lane-alert || exit $?
     [ "${_MBA_REFUSED:-0}" != 1 ] || exit 73

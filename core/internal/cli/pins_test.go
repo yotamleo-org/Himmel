@@ -20,13 +20,13 @@ const (
 
 func pinHead(t *testing.T, wrapper string) string {
 	t.Helper()
-	return fmt.Sprintf("PHASE_PIN_PROGRAM=%064d\nPHASE_PIN_WRAPPER=%s\n", 0, digest(t, wrapper))
+	return fmt.Sprintf("# shellcheck shell=bash\nexport PHASE_PIN_PROGRAM=%064d\nexport PHASE_PIN_WRAPPER=%s\n", 0, digest(t, wrapper))
 }
 
 func pinLine(t *testing.T, index string) string {
 	t.Helper()
 	base := strings.TrimSuffix(index, ".json")
-	return fmt.Sprintf("PHASE_PIN_ENTRY='%s %s %s'\n", filepath.Base(base), digest(t, index), digest(t, base+".checks"))
+	return fmt.Sprintf("export PHASE_PIN_ENTRY='%s %s %s'\n", filepath.Base(base), digest(t, index), digest(t, base+".checks"))
 }
 
 // pin gives an index its list, and pins it beside the others of this trial.
