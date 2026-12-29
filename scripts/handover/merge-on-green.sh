@@ -1336,12 +1336,13 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         exit 17
     fi
     nogo_git="${pr_repo_root:-$himmel_repo}" nogo_scope="" nogo_rc=0 nogo_nwo=""
-    unset -f go_head_nogo 2>/dev/null || true
+    unset -f go_head_nogo go_judge_reading 2>/dev/null || true
     # shellcheck source=scripts/lib/go-head-nogo.sh
     # shellcheck disable=SC1091
     if ! . "$himmel_repo/scripts/lib/go-head-nogo.sh" 2>/dev/null || ! declare -F go_head_nogo >/dev/null 2>&1 \
             || ! declare -F go_earlier_nogo >/dev/null 2>&1 || ! declare -F go_nogo_pair >/dev/null 2>&1 \
-            || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1; then
+            || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F _go_in_harness >/dev/null 2>&1 \
+            || ! declare -F go_judge_reading >/dev/null 2>&1; then
         nogo_why="cannot load go_head_nogo from the anchor's scripts/lib/go-head-nogo.sh and go-gate.sh, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     elif [ -n "$pr_repo_root" ] && ! _go_in_harness "$pr_repo_root" "$himmel_repo"; then
@@ -1354,9 +1355,11 @@ if [ "$is_worker" -eq 1 ] || [ -n "$GO_FLAG" ]; then
         nogo_why="the verdict scope for $nwo cannot be resolved, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     fi
+    [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_judge_reading "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo") || nogo_rc=$?
     [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
     nogo_do="the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round"
     [ "$nogo_rc" -eq 1 ] || nogo_do="the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
+    [ "$nogo_rc" -ne 3 ] || nogo_do="wait for its verdict, then re-run; send BLOCKED to your chief if that judge died"
     if [ "$nogo_rc" -ne 0 ]; then
         echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-nogo repo=$nwo pr=#$pr_num sha=$sha go=$go_file"
@@ -2261,14 +2264,16 @@ _late_nogo_gate() {
     [ -n "${nogo_scope:-}" ] || return 0
     nogo_rc=0
     if ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F go_earlier_nogo >/dev/null 2>&1 \
-            || ! declare -F go_nogo_pair >/dev/null 2>&1; then
+            || ! declare -F go_nogo_pair >/dev/null 2>&1 || ! declare -F go_judge_reading >/dev/null 2>&1; then
         nogo_why="go_head_nogo, go_earlier_nogo or go_nogo_pair is no longer loaded, so a judge NO-GO at this head cannot be ruled out"
         nogo_rc=2
     else
-        nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
+        nogo_why=$(go_judge_reading "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo") || nogo_rc=$?
+        [ "$nogo_rc" -ne 0 ] || nogo_why=$(go_nogo_pair "$go_root" "$nogo_scope" "$pr_num" "$nogo_git" "$sha" "$himmel_repo" "$nogo_nwo") || nogo_rc=$?
     fi
     nogo_do="checked again just before the merge; send READY to your chief for a new judge round"
     [ "$nogo_rc" -eq 1 ] || nogo_do="checked again just before the merge, but the verdicts could not be read, so nothing was judged; fix that read and re-run, or send BLOCKED to your chief"
+    [ "$nogo_rc" -ne 3 ] || nogo_do="checked again just before the merge; wait for its verdict, then re-run, or send BLOCKED to your chief if that judge died"
     if [ "$nogo_rc" -ne 0 ]; then
         echo "merge-on-green: PR #$pr_num at $sha: $nogo_why — $nogo_do." >&2
         audit "REFUSED reason=policy-refused phase=chief-go-nogo-late repo=$nwo pr=#$pr_num sha=$sha go=$go_file"

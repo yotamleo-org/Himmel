@@ -3004,6 +3004,10 @@ mog_nogo_setup() {
         printf '#!/usr/bin/env bash\ncase "$*" in *"merge-base --is-ancestor %s %s") echo q >> "%s/order.q"; [ "$(grep -c q "%s/order.q")" -ne 3 ] || cp -R "%s"/. "%s"/ ;; esac\nexec "%s" "$@"\n' \
             "$GO_SHA" "${MOG_NOGO_AT:-$GO_X}" "$1" "$1" "$MOG_NOGO_SHIM" "$vroot" "$(command -v git)" > "$1/bin/git" && chmod +x "$1/bin/git" || return 1
     fi
+    if [ -n "${MOG_PENDING:-}" ]; then
+        mkdir -p "$GO_ROOT/$MOG_NOGO_SCOPE/judge-pending"
+        printf 'qid: %s\npr: 77\nhead: %s\ndispatched-at: 2026-11-02T00:00:00Z\ndispatched-epoch: 1793577600\nspec: /s/%s.json\n' "$MOG_PENDING" "$GO_SHA" "$MOG_PENDING" > "$GO_ROOT/$MOG_NOGO_SCOPE/judge-pending/77.$GO_SHA.$MOG_PENDING"
+    fi
     for rec in $MOG_NOGO; do
         IFS=, read -r q v t x h p <<< "$rec"
         vf="$vroot/$q/judge-$q.md"
@@ -3032,6 +3036,10 @@ assert_err_has "11770-a: stderr names the NO-GO" "verdict K holds a NO-GO for he
 assert_err_has "11770-a: a real NO-GO asks for a new judge round" "for a new judge round"
 assert_audit_has "11770-a: audited as a policy refusal" "REFUSED reason=policy-refused phase=chief-go-nogo"
 no_merge_call "11770-a: no merge call"
+MOG_PENDING=P MOG_NOGO="" mog_nogo_run 17 "13632: a judge still reading refuses the merge on a valid GO → exit 17"
+assert_err_has "13632: stderr names the judge" "judge P has no verdict yet for head ${GO_SHA:0:8}"
+assert_err_has "13632: stderr says to wait" "wait for its verdict"
+no_merge_call "13632: no merge call"
 MOG_NOGO="J,GO,2026-11-01T00:00:00Z K,NO-GO,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-b: a NO-GO written after the head's judge GO refuses → exit 17"
 no_merge_call "11770-b: no merge call"
 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z,ci J,GO,2026-11-03T00:00:00Z,K" mog_nogo_run 0 "11770-c (11542): a judge GO at the head written after K's ci NO-GO and naming it supersedes it → merged"

@@ -2206,6 +2206,16 @@ ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NEWER" 7 "$T1" "nogo-cause: defect"
 refused "10d: a NO-GO at a descendant head did not refuse" "after the judged head"
 
+ng_mark() {
+    mkdir -p "$LN_G/$HSCOPE/judge-pending"
+    printf 'qid: %s\npr: 7\nhead: %s\ndispatched-at: %s\ndispatched-epoch: 1767225600\nspec: /s/%s.json\n' "$1" "$2" "$T1" "$1" > "$LN_G/$HSCOPE/judge-pending/7.$2.$1"
+}
+ng_reset
+ng_mark P "$NH"
+refused "10i: the direct merge passed a judge still reading (no verdicts folder yet)" "judge P has no verdict yet"
+ng_rec "$HSCOPE" P GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+allowed "10i: the judge's own verdict did not clear the direct merge"
+
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NH" 8 "$T1" "nogo-cause: defect"
 allowed "10e: another pull request's NO-GO refused"

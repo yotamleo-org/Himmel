@@ -198,7 +198,7 @@ _go_gate_nogo() (
         ng_anchor="$ng_lib/../.."
     fi
     ng_anchor=$(CDPATH='' cd -- "$ng_anchor" 2>/dev/null && pwd -P) || refuse "the harness checkout cannot be resolved"
-    found=$(find -L "$root" -mindepth 3 -maxdepth 3 -name verdicts 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
+    found=$(find -L "$root" -mindepth 3 -maxdepth 3 \( -name verdicts -o -name judge-pending \) 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
     [ -n "$found" ] || exit 0
     want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the repository name $nwo cannot be lower-cased"
     cwd_repo=""
@@ -223,6 +223,13 @@ _go_gate_nogo() (
     fi
     [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
     rc=0
+    why=$(go_judge_reading "$root" "$scope" "$pr" "$at" "$sha" "$ng_anchor") || rc=$?
+    case "$rc" in
+        0) ;;
+        3) printf 'PR #%s at %s: %s — wait for its verdict, then re-run; send BLOCKED to your chief if that judge died.\n' "$pr" "$sha" "$why"
+           return 2 ;;
+        *) refuse "$why" ;;
+    esac
     why=$(go_nogo_pair "$root" "$scope" "$pr" "$at" "$sha" "$ng_anchor" "$ng_nwo") || rc=$?
     case "$rc" in
         0) return 0 ;;
@@ -888,6 +895,19 @@ go_judge_pending_holds() (
     done <<< "$out"
     return 0
 )
+
+go_judge_reading() {
+    local why rc=0 h q
+    why=$(go_judge_pending_holds "$@" "$(date +%s)") || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        1) read -r h q _ <<< "$why"
+           printf 'judge %s has no verdict yet for head %s\n' "$q" "${h:0:8}"
+           return 3 ;;
+    esac
+    printf 'whether a judge is still running is unknown: %s\n' "$why"
+    return 2
+}
 
 go_earlier_nogo() (
     _go_scrub || return 2
