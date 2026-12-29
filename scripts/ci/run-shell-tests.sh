@@ -118,7 +118,7 @@
 #                      runner stops BETWEEN suites once it is spent and names
 #                      what did not run, instead of running until morning.
 #                      A cap overrun is rerun only if a full cap still fits
-#                      inside it, or inside HOME_CANARY_TIMEOUT when smaller
+#                      inside HOME_CANARY_TIMEOUT when set, else inside it
 #   SUITE_JOBS         suites run at once (default 1; on a GitHub Actions
 #                      runner the CPU count, capped at 4, except on Windows).
 #                      Each suite keeps its own log, rc, cap and retry; its
@@ -376,7 +376,7 @@ SUITE_RUN_BUDGET=$(_suite_num SUITE_RUN_BUDGET "${SUITE_RUN_BUDGET:-7200}" 7200)
 retry_budget=$SUITE_RUN_BUDGET
 case "${HOME_CANARY_TIMEOUT:-}" in
   ''|*[!0-9]*) ;;
-  *) [ "$((10#$HOME_CANARY_TIMEOUT))" -lt "$retry_budget" ] && retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
+  *) retry_budget=$((10#$HOME_CANARY_TIMEOUT)) ;;
 esac
 
 SUITE_ROTATE="${SUITE_ROTATE:-1}"

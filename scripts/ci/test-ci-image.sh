@@ -176,6 +176,14 @@ if [ -n "$want_sha" ] && grep -qx "ARG BASH32_SHA256=$want_sha" <<< "$df_text"; 
 else
   bad "Dockerfile BASH32_SHA256 does not match check-bash32-parse.sh"
 fi
+tgz=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+if grep -qF "tgz=$tgz" <<< "$df_text" && grep -qF -- "-o \"\$tgz\" https://" <<< "$df_text" \
+  && grep -qF "echo \"\${BASH32_SHA256}  \$tgz\" | sha256sum -c -" <<< "$df_text" \
+  && grep -qF "tarball=$tgz" "$CI_YML" && grep -qF "cp \"\$tarball\" \"\$RUNNER_TEMP/bash32/\"" "$CI_YML"; then
+  ok "the image fetches and checks the bash 3.2 source, and ci.yml copies it from that path"
+else
+  bad "the bash 3.2 source in the image and ci.yml's copy of it do not agree"
+fi
 for v in SHFMT UV JQ; do
   if grep -Eq "^ARG ${v}_VERSION=[0-9.]+$" <<< "$df_text" && grep -Eq "^ARG ${v}_SHA256=[0-9a-f]{64}$" <<< "$df_text"; then
     ok "Dockerfile pins ${v}_VERSION with a sha256"

@@ -587,6 +587,15 @@ if [ "$rc32" -eq 1 ] && [ "$runs32" = 2 ] && ! grepq "$out32" '\[NO-RETRY\]'; th
 else
   fail "32c: rc=$rc32 runs=$runs32 (want rc 1, 2 runs, no [NO-RETRY]) output: $out32"
 fi
+
+rm -f "$sb32/stuck.runs"
+out32=$(CAP32_DIR="$sb32" HOME_CANARY_TIMEOUT=60 SUITE_RUN_BUDGET=3 SUITE_TIMEOUT=2 SUITE_TIER_MODE=all bash "$RUNNER" "$sb32/scripts" 2>&1); rc32=$?
+runs32=$(wc -l < "$sb32/stuck.runs" 2>/dev/null | tr -d ' ')
+if [ "$rc32" -eq 1 ] && [ "$runs32" = 2 ] && ! grepq "$out32" '\[NO-RETRY\]'; then
+  pass "32d: a run budget under HOME_CANARY_TIMEOUT stops new suites, not a rerun"
+else
+  fail "32d: rc=$rc32 runs=$runs32 (want rc 1, 2 runs, no [NO-RETRY]) output: $out32"
+fi
 rm -rf "$sb32"
 fi
 

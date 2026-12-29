@@ -270,6 +270,8 @@ run_real_step() {
 import json, sys
 doc = json.load(open(sys.argv[1], encoding="utf-8"))
 step = next(s for s in doc["jobs"]["plan"]["steps"] if s.get("id") == "shards")
+if step["env"].get("EVENT_NAME") != "${{ github.event_name }}":
+    sys.exit(1)
 open(sys.argv[2], "w").write(step["run"])
 PY
   : > "$real_dir/gho"
