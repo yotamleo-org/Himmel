@@ -383,6 +383,23 @@ test('a second table under a smaller heading below a table is refused', () => {
   assert.match(added.stderr, /row out of reach/);
 });
 
+test('a table behind a smaller order heading is not left out', () => {
+  const later = pilot(`${WRITTEN}
+### Parked lines
+
+| What | Owner |
+|---|---|
+| Kept | team |
+
+### Added today
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 40 | Lost | PROJ-40 | team |
+`).change('cutover');
+  assert.match(later.stderr, /row out of reach/);
+});
+
 test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
   const s = pilot();
   assert.equal(s.run().status, 0);
