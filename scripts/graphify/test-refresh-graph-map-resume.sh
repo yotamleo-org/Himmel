@@ -87,15 +87,15 @@ for i in $(seq 1 "$STUB_CHUNKS"); do
   [ -e "$target/graphify-out/cache/c$i.json" ] || todo+=("$i")
 done
 m=${#todo[@]}; k=0
+# Only wait at the explicit stop boundaries below. The monitor reads the
+# completed chunks and retries in order, even when the stub emits a burst.
 for i in "${todo[@]}"; do
-  sleep 0.3
   echo "c$i" >> "$STUB_CALLS"
   if [ "${STUB_HOLLOW_AT:-0}" = "$i" ]; then
     for retry in $(seq 1 60); do
       echo x >> "$STUB_HOLLOW_COUNT"
       echo "[graphify] retrying the same chunk of 38 in 0s after a hollow response" >&2
       [ "${STUB_WAIT_HOLLOW:-0}" != "$retry" ] || wait_for_stop
-      sleep 0.05
     done
     exit 1
   fi
