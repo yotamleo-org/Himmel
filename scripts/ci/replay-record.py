@@ -31,9 +31,22 @@ FULL_RUN = re.compile(
     r"|(^|/)(package-lock\.json|bun\.lock|uv\.lock|go\.sum|requirements[^/]*\.txt)$")
 
 
+def clean_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True,
-                          text=True).stdout.splitlines()
+                          text=True, env=clean_env()).stdout.splitlines()
+
+
+def git_z(repo, *args):
+    out = subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, env=clean_env()).stdout
+    return [part.decode("utf-8", "replace") for part in out.split(b"\0") if part]
+
+
+def tree_of(repo, commit):
+    return git_z(repo, "ls-tree", "-r", "-z", "--name-only", commit)
 
 
 def load(records_dir):
@@ -48,6 +61,8 @@ def load(records_dir):
         for line in open(path, encoding="utf-8"):
             row = json.loads(line)
             rows.setdefault(row["suite"], []).append(row)
+    if not rows:
+        sys.exit("replay-record: no record under %s" % records_dir)
     usable = {}
     for suite, runs in rows.items():
         row = runs[0]
@@ -64,51 +79,59 @@ def parents(path):
     yield "."
 
 
-def reads(row, status, path, old_dirs):
+def dirs_of(tree):
+    return {"."} | {d for p in tree for d in parents(p)}
+
+
+def reads(row, change, old_dirs, new_dirs):
+    status, path, mode_changed = change
     if status != "A" and path in row["opened"]:
         return True
     if status == "D":
-        return path in row["seen"]
+        return (path in row["seen"] or next(parents(path)) in row["listed"]
+                or next(p for p in parents(path) if p in new_dirs) in row["listed"])
     if status == "A":
         if path in row["absent"] or any(p in row["absent"] for p in parents(path) if p != "."):
             return True
         return next(p for p in parents(path) if p in old_dirs) in row["listed"]
-    return False
+    return mode_changed and path in row["seen"]
 
 
 def changes(repo, old, new):
+    parts = git_z(repo, "diff", "--raw", "-z", "--no-renames", old, new)
     out = []
-    for line in git(repo, "diff", "--name-status", "--no-renames", old, new):
-        status, path = line.split("\t", 1)
-        out.append((status[0], path))
+    for meta, path in zip(parts[::2], parts[1::2]):
+        fields = meta.lstrip(":").split()
+        out.append((fields[4][0], path, fields[0] != fields[1]))
     return out
 
 
 def select(repo, commit, records, fixed):
     changed = changes(repo, commit + "^", commit)
-    suites = {p for p in git(repo, "ls-tree", "-r", "--name-only", commit) if SUITE.match(p)}
-    if any(FULL_RUN.search(path) for _, path in changed):
+    new_tree = tree_of(repo, commit)
+    suites = {p for p in new_tree if SUITE.match(p)}
+    if any(FULL_RUN.search(path) for _, path, _ in changed):
         return suites, changed, True
-    tree = git(repo, "ls-tree", "-r", "--name-only", commit + "^")
-    old_dirs = {"."} | {d for p in tree for d in parents(p)}
+    tree = tree_of(repo, commit + "^")
+    old_dirs, new_dirs = dirs_of(tree), dirs_of(new_tree)
     chosen = set()
     for suite in suites:
         row = records.get(suite)
         if (row is None or suite in fixed or row["git"] or len(row["opened"]) * 2 > len(tree)
-                or any(path == suite or reads(row, status, path, old_dirs) for status, path in changed)):
+                or any(c[1] == suite or reads(row, c, old_dirs, new_dirs) for c in changed)):
             chosen.add(suite)
     return chosen, changed, False
 
 
 def today(repo, commit, changed):
     with tempfile.NamedTemporaryFile("w", encoding="utf-8") as paths:
-        paths.write("".join(path + "\n" for _, path in changed))
+        paths.write("".join(path + "\n" for _, path, _ in changed))
         paths.flush()
         run = subprocess.run(
             ["bash", "scripts/cr/impacted-suites.sh", "--paths-file", paths.name,
              "%s^..%s" % (commit, commit), "--shell"],
             cwd=repo, capture_output=True, text=True,
-            env={**os.environ, "HIMMEL_REPO": os.environ.get("HIMMEL_REPO") or os.path.abspath(repo)})
+            env={**clean_env(), "HIMMEL_REPO": os.environ.get("HIMMEL_REPO") or os.path.abspath(repo)})
     if run.returncode != 0:
         sys.stderr.write("replay-record: impacted-suites.sh failed on %s (rc %d): %s\n"
                          % (commit, run.returncode, run.stderr.strip()[-300:]))
@@ -167,7 +190,7 @@ def main():
                 print("%s\t%s\t%s\t%s" % (where, test, "chosen" if test in chosen else "MISSED",
                                           "-" if old is None else "chosen" if test in old else "MISSED"))
     last = git(args.repo, "rev-parse", args.merges.split("..")[-1] if args.merges else "HEAD")[0]
-    suites = [p for p in git(args.repo, "ls-tree", "-r", "--name-only", last) if SUITE.match(p)]
+    suites = [p for p in tree_of(args.repo, last) if SUITE.match(p)]
     unusable = sum(1 for p in suites if p not in records)
     print("# tests %d, without a usable record %d" % (len(suites), unusable))
     if sizes:

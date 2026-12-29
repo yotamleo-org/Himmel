@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 REC="$ROOT/scripts/ci/record-reads.py"
 REPLAY="$ROOT/scripts/ci/replay-record.py"
 . "$ROOT/scripts/lib/prim.sh" || exit 2
+while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
 
 skip=""
 if ! command -v strace >/dev/null 2>&1; then
@@ -33,6 +34,7 @@ echo 'helper=1' > "$repo/scripts/lib/helper.sh"
 echo 'echo started' > "$repo/scripts/lib/started.sh"
 echo 'echo copied' > "$repo/scripts/copied/in-copy.sh"
 echo 'x' > "$repo/scripts/listed/one"
+echo 'x' > "$repo/scripts/lib/modecheck.sh"
 echo 'x' > "$repo/scripts/through-git.txt"
 echo 'x' > "$repo/scripts/never-touched.txt"
 for n in 1 2 3 4; do echo 'x' > "$repo/scripts/filler-$n.txt"; done
@@ -43,6 +45,7 @@ cd "$(dirname "$0")/.."
 name=started
 bash "scripts/lib/$name.sh"
 [ ! -f scripts/looked-for.sh ]
+[ ! -x scripts/lib/modecheck.sh ]
 copy="$(mktemp -d "$PLANT_TMP/copy.XXXXXX")" || exit 1
 cp -r scripts/copied "$copy/"
 ( cd "$copy" && bash copied/in-copy.sh )
@@ -93,6 +96,18 @@ want test-plant.sh overflow false "a test that ended is not marked cut off"
 has scripts/test-plant.sh any scripts/never-touched.txt
 if [ "$?" = 1 ]; then ok "an untouched file does not appear"; else bad "an untouched file does not appear"; fi
 
+g worktree add -q --detach "$TMP/linked" HEAD || exit 2
+( cd "$TMP/linked" && python3 -I "$REC" --root "$TMP/linked" --out "$TMP/linked.jsonl" -- \
+    bash -c 'bash scripts/test-git.sh' ) > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; bad "the linked worktree run failed"; }
+if grep -q '"git": true' "$TMP/linked.jsonl"; then ok "a read through git is recorded in a linked worktree"; else bad "a read through git is recorded in a linked worktree"; fi
+
+mkdir "$TMP/empty" || exit 2
+if python3 -I "$REPLAY" --records "$TMP/empty" --repo "$repo" --no-today > "$TMP/replay" 2>&1; then
+    bad "replay refuses a folder with no record"
+else
+    ok "replay refuses a folder with no record"
+fi
+
 printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
 : > "$TMP/fixed"
 change() {
@@ -111,11 +126,15 @@ echo 'x' > "$repo/scripts/looked-for.sh"
 says looked chosen "replay chooses a test for a new file it looked for"
 echo 'x' > "$repo/scripts/listed/two"
 says listed chosen "replay chooses a test for a new file in a folder it listed"
+rm "$repo/scripts/listed/two"
+says removed chosen "replay chooses a test for a removed file in a folder it listed"
+chmod +x "$repo/scripts/lib/modecheck.sh"
+says mode chosen "replay chooses a test for a new mode of a file it only saw"
 printf 'ran 1 scripts/test-plant.sh\n' > "$out/manifest-1.txt"
 echo 'z' >> "$repo/scripts/never-touched.txt"
 says red chosen "replay chooses a test whose recorded run was red"
-python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null
-if grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
+if python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null &&
+    grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
 
 [ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
 echo "test-record-reads: all passed"

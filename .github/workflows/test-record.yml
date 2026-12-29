@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/test-record.yml
       - scripts/ci/record-reads.py
+      - scripts/ci/replay-record.py
       - scripts/ci/test-record-reads.sh
 
 permissions:
@@ -77,7 +78,7 @@ jobs:
           SUITE_MANIFEST="$PWD/$MANIFEST" python3 -I scripts/ci/record-reads.py --root "$PWD" --out "$RECORDS" -- \
             bash scripts/ci/home-canary.sh --shard "$SHARD" . || rc=$?
           echo "recorded run of shard $SHARD ended $rc; $(wc -l < "$RECORDS") test files recorded" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ -s "$RECORDS" ]
+          [ "$rc" != 124 ] && [ "$rc" != 137 ] && [ -s "$RECORDS" ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

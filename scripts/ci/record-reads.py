@@ -39,6 +39,13 @@ def unescape(text):
     return raw.encode("latin-1", "replace").decode("utf-8", "replace")
 
 
+def git_dirs(root):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    found = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir", "--git-common-dir"],
+                           capture_output=True, text=True, env=env).stdout.splitlines()
+    return {os.path.realpath(os.path.join(root, d)) for d in found}
+
+
 class Run:
     def __init__(self, suite):
         self.suite = suite
@@ -57,6 +64,7 @@ class Run:
 class Trace:
     def __init__(self, root, out, cwd):
         self.root = os.path.realpath(root)
+        self.git_dirs = git_dirs(self.root)
         self.out = out
         self.procs = {}
         self.early = {}
@@ -73,12 +81,12 @@ class Trace:
         return path[len(self.root) + 1:]
 
     def note(self, run, kind, path):
-        rel = self.rel(path)
-        if rel is None or "node_modules" in rel.split("/"):
-            return
-        if rel == ".git" or rel.startswith(".git/"):
-            if kind in ("opened", "listed") and (rel == ".git/index" or rel.startswith(".git/objects")):
+        inside = [path[len(d) + 1:] for d in self.git_dirs if path.startswith(d + "/")]
+        if inside and kind in ("opened", "listed"):
+            if any(t == "index" or t.split("/")[0] == "objects" for t in inside):
                 run.git = True
+        rel = self.rel(path)
+        if rel is None or "node_modules" in rel.split("/") or rel == ".git" or rel.startswith(".git/"):
             return
         run.add(kind, rel)
 
