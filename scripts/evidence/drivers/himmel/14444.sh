@@ -97,7 +97,7 @@ try {
   const rest = process.memoryUsage().rss;
   const peak = Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync("/proc/self/status", "utf8"))?.[1]) * 1024;
   if (!(peak > 0 && rest > 0)) throw new Error("missing RSS");
-  console.log(tools ? "60 sessions, 72,000 calls" : "40 sessions and Status", "unchanged refresh read zero bytes, peak and resting RSS", peak, rest);
+  console.log(tools ? "60 sessions, 72,000 calls" : "40 sessions and Status", "unchanged refresh read zero bytes");
   if (peak >= (tools ? 200_000_000 : 300_000_000) || rest >= 200_000_000) {
     console.log("EVIDENCE-CLAIM fails: Fleet exceeded the memory bound");
     process.exitCode = 1;
