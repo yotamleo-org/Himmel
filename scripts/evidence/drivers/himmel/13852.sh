@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with a dollar sequence in the home folder name, the profile capture still finds the Telegram settings file named with a tilde.
 # verify: fix
+# mutate: scripts/install/capture-operator-profile.mjs::envFile = envFile.replace(
 # not-shown: a real operator profile or a live bridge. A made-up folder and token stand in.
 set -u
 cd "${EVIDENCE_REPO:-.}" || exit 2

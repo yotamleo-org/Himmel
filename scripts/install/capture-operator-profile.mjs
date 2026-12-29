@@ -436,9 +436,13 @@ function decideBridgePersistence(fileExists, unitState) {
 }
 
 function captureBridge() {
-  const envFile = process.env.TELEGRAM_ENV
-    ? process.env.TELEGRAM_ENV.replace(/^~(?=\/|$)/, () => homedir())
-    : join(homedir(), '.claude', 'channels', 'telegram', '.env');
+  let envFile;
+  if (process.env.TELEGRAM_ENV) {
+    envFile = process.env.TELEGRAM_ENV;
+    envFile = envFile.replace(/^~(?=\/|$)/, () => homedir());
+  } else {
+    envFile = join(homedir(), '.claude', 'channels', 'telegram', '.env');
+  }
   let enabled = false;
   if (existsSync(envFile)) {
     const content = readFileSync(envFile, 'utf8');
