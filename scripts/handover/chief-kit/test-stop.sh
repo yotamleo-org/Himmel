@@ -223,7 +223,11 @@ expect_rc "status is non-zero when nobody was told" 1
 said "status says nobody was told" "nobody was told: T3 could not be read"
 run merge "bad main"
 run status
-said "a retry does not clear the untold record" "nobody was told"
+expect_rc "the retry has not yet been read by the busy thread" 1
+said "a retry keeps the history of the failed attempt" "nobody was told"
+sqlite3 "$T3_SEND_DB" "UPDATE orchestration_v2_projection_runs SET payload_json=json_object('startedAt','2026-01-01T00:02:00Z')"
+run status
+expect_rc "a read retry resolves an earlier failure to list threads" 0
 sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 rm -f "$HOME"/.himmel/state/line/stops/*.bak
 run status
@@ -231,7 +235,39 @@ said "a record without a finished send is not read" "still being sent"
 fresh
 run pr 7 "wrong head"
 run status
-expect_rc "status is non-zero after a stop without --tell" 1
+expect_rc "a deliberate PR hold without a notice has no unread recipient" 0
+check "the silent hold still applies" held merge pr-7
+
+echo "-- a broken-off send and its retry"
+fresh
+run pr 7 "wrong head" --tell idle-one
+sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
+run status
+expect_rc "the incomplete record is unread" 1
+run pr 7 "other reason" --tell idle-one
+run status
+expect_rc "another reason is not a retry" 1
+STUB_SEND_FAIL=id-idle run pr 7 "wrong head" --tell idle-one
+run status
+said "a failed retry leaves the interrupted attempt open" "still being sent"
+run pr 7 "wrong head" --tell idle-one
+run status
+refute "the successful retry covers the interrupted attempt" grep -qF "still being sent" "$T/out"
+expect_rc "the completed failed send remains visible" 1
+fresh
+run pr 7 "wrong head" --tell idle-one
+sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
+run pr 7 "wrong head" --tell idle-one
+run status
+expect_rc "the read retry resolves an interrupted notice" 0
+check "both holds remain" test "$(grep -c '^id=' "$CP/off.pr-7")" = 2
+fresh
+run merge "bad main"
+sed -i.bak '/^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
+jq 'map(select(.threadId != "id-busy"))' "$T/list.json" > "$T/fewer.json"
+STUB_LIST="$T/fewer.json" run merge "bad main"
+run status
+said "a retry missing an earlier target leaves the interrupted attempt open" "still being sent"
 
 echo "-- a later PR stop does not hide who was never told"
 fresh
@@ -295,6 +331,8 @@ printf '{"chiefs":[{"mode":"t3","state":"active","threadId":"id-idle"}]}\n' > "$
 run off merge
 check "the lift does not write to a chief that waits for an answer" test "$(sends)" = "id-other "
 said "the lift says why" "not told, waits for an answer  idle-one (id-idle)"
+expect_rc "a lift that misses the waiting chief exits 4" 4
+said "the skipped chief is in the summary" "not reached: idle-one"
 
 echo "-- a linked hold is not ours"
 fresh
