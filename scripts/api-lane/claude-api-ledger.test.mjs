@@ -4,14 +4,14 @@ import { test as nodeTest } from 'node:test';
 import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
   HERE, LAUNCH, STRIP, MEASURE, STATE, DUMMY, SESSION_ARGV0, HIMMEL_REPO, fixture, FB_ON, FB_OK, CALL_FAIL,
   alerts, alertText, fbCalls, fbArgs, STDIN_ONLY, PROMPT, KEY_B, keyFiles, launch, ledgerAtCap, DEAD, keysUsed,
-  exhaustedAt, EVAL_GRANT, REFUSED_FIRST, REFUSED_LATE, fourAccounts,
+  exhaustedAt, EVAL_GRANT, REFUSED_FIRST, REFUSED_LATE, fourAccounts, closeWithin, proofFixture, PV,
 } from './testlib-claude-api.mjs';
 
 const SELECTOR_INPUTS = ['supported-models.json'];
@@ -350,6 +350,18 @@ test('a non-API child is stripped of the key and every lane selector', () => {
   const lq = spawnSync('bash', [STRIP, '--', 'env'], { env: { ...f.env, LQ_API_KEY: DUMMY, LQ_API_ACCOUNT: 'B', LQ_API_KEY_ID: 'k', LQ_API_LANE: 'on' }, encoding: 'utf8' });
   assert.ok(!/^LQ_API_/m.test(lq.stdout), 'LQ_API_* survived strip-env');
   assert.match(r.stdout, /^PATH=/m);
+});
+
+test('two shared name lists match their originals', () => {
+  const block = readFileSync(join(HERE, 'claude-api.sh'), 'utf8').split('exec env -u CLAUDE_CODE_OAUTH_TOKEN')[1].split('ANTHROPIC_BASE_URL=')[0];
+  const named = `-u CLAUDE_CODE_OAUTH_TOKEN ${block}`.match(/(?<=-u )(ANTHROPIC_\w+|CLAUDE_CODE_OAUTH_TOKEN)/g);
+  assert.ok(named.length >= 5, `the original list was not read: ${named}`);
+  const names = [...named, 'ANTHROPIC_ORG_A_KEY', 'ANTHROPIC_ORG_D_KEY'];
+  const env = { PATH: process.env.PATH, ANTHROPIC_BASE_URL: 'kept', ...Object.fromEntries(names.map((n) => [n, DUMMY])) };
+  const r = spawnSync('bash', [STRIP, '--', 'env'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(names.filter((n) => new RegExp(`^${n}=`, 'm').test(r.stdout)), []);
+  assert.match(r.stdout, /^ANTHROPIC_BASE_URL=kept$/m);
 });
 
 test('measure-credit reads the key from a file, refreshes the snapshot and prints only outcome and cost', () => {
@@ -739,4 +751,348 @@ test('the child never sees the Admin API org keys', () => {
   const r = f.run(f.good, { ANTHROPIC_ORG_A_KEY: 'admin-a-fixture', ANTHROPIC_ORG_B_KEY: 'admin-b-fixture' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(readFileSync(f.paths.env, 'utf8'), /^org_keys=0$/m);
+});
+
+const TOK_037 = '18500';
+const BIG = ['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '1.00'];
+const lastRow = (f) => JSON.parse(f.record().trim().split('\n').at(-1));
+const ledgerOf = (f, id = 'job-1') => {
+  const l = JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A;
+  return { job: l.jobs[id], discrepancy: l.discrepancy };
+};
+const SESSION_ID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const waitFor = async (pred, ms = 8000) => {
+  const until = Date.now() + ms;
+  while (!pred() && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(pred(), 'condition not reached');
+};
+const budgetStop = (usd) => JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, total_cost_usd: usd, result: 'budget' });
+const lockedLedger = (f) => {
+  const bin = join(f.dir, 'bin'); mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "$*" in *"api-credit-state.mjs settle"*) echo '{"verdict":"BANK-UNKNOWN","reason":"ledger-locked-or-unwritable"}'; exit 0 ;; esac\nexec ${process.execPath} "$@"\n`, { mode: 0o700 });
+  return bin;
+};
+const releaseJob = (f) => {
+  const ledger = JSON.parse(readFileSync(f.paths.state, 'utf8'));
+  Object.assign(ledger.accounts.A.jobs['job-1'], { status: 'settled', actual_usd: '0.000000', released: true });
+  writeFileSync(f.paths.state, JSON.stringify(ledger));
+};
+async function runUntilCalled(f, extra, act) {
+  const hold = join(f.dir, 'hold'); writeFileSync(hold, '');
+  const ready = join(f.dir, 'ready');
+  const child = spawn('bash', [LAUNCH, ...BIG], { env: { ...f.env, ...extra, STUB_HOLD: hold, STUB_READY: ready }, stdio: 'ignore', cwd: HIMMEL_REPO });
+  const closed = new Promise((r) => child.on('close', (code) => r(code)));
+  try {
+    await waitFor(() => existsSync(ready));
+    if (typeof act === 'function') { act(); rmSync(hold, { force: true }); } else child.kill(act);
+    return await closeWithin(child, closed);
+  } finally { rmSync(hold, { force: true }); child.kill('SIGTERM'); await closed; }
+}
+
+test('C1: a call passes --session-id <uuid> and the record carries it', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037 });
+  assert.equal(r.status, 0, r.stderr);
+  const argv = /^args=(.*)$/m.exec(readFileSync(f.paths.env, 'utf8'))[1];
+  const sid = /--session-id (\S+)/.exec(argv)?.[1];
+  assert.match(sid, SESSION_ID_RE);
+  assert.equal(lastRow(f).session_id, sid);
+});
+
+test('C2: a failed call with no reported cost settles at its transcript price', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: '', STUB_RC: '1' });
+  assert.equal(r.status, 1, r.stderr);
+  const row = lastRow(f);
+  assert.deepEqual([row.stop_reason, row.cost_source, row.transcript_usd, row.cost_usd, row.outcome], ['error', 'transcript', '0.370000', '0.370000', 'failed']);
+  const { job, discrepancy } = ledgerOf(f);
+  assert.equal(job.actual_usd, '0.370000');
+  assert.equal(discrepancy, false);
+});
+
+test('C3: a TERM mid-call writes a record with stop_reason signal from the transcript, and exits 143', async () => {
+  const f = fixture();
+  const code = await runUntilCalled(f, { STUB_TOKENS: TOK_037 }, 'SIGTERM');
+  assert.equal(code, 143);
+  const row = lastRow(f);
+  assert.deepEqual([row.stop_reason, row.cost_source, row.transcript_usd, row.rc], ['signal', 'transcript', '0.370000', 143]);
+  assert.equal(ledgerOf(f).job.actual_usd, '0.370000');
+});
+
+test('C4: the call watchdog books stop_reason timeout with the transcript cost', () => {
+  const f = fixture();
+  const hold = join(f.dir, 'hold'); writeFileSync(hold, '');
+  try {
+    const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_HOLD: hold, HIMMEL_API_CALL_TIMEOUT_S: '1' });
+    assert.notEqual(r.status, 0);
+    const row = lastRow(f);
+    assert.deepEqual([row.stop_reason, row.cost_source, row.transcript_usd], ['timeout', 'transcript', '0.370000']);
+    assert.equal(ledgerOf(f).job.actual_usd, '0.370000');
+  } finally { rmSync(hold, { force: true }); }
+});
+
+test('C5: a successful call books the reported cost and runs no pricer', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037 });
+  assert.equal(r.status, 0, r.stderr);
+  const row = lastRow(f);
+  assert.deepEqual([row.stop_reason, row.cost_source, row.reported_usd, row.transcript_usd, row.cost_usd], ['ok', 'reported', '0.012345', null, '0.012345']);
+  assert.equal(ledgerOf(f).job.actual_usd, '0.012345');
+});
+
+test('C6: credit exhausted and an invalid key are named stop reasons', () => {
+  for (const [text, reason] of [['Credit balance is too low', 'exhausted'], ['Invalid API key', 'key_invalid']]) {
+    const f = fixture();
+    const out = JSON.stringify({ type: 'result', is_error: true, result: text });
+    const r = f.run(BIG, { STUB_OUT: out, STUB_RC: '1' });
+    assert.equal(r.status, 6, r.stderr);
+    assert.equal(lastRow(f).stop_reason, reason);
+  }
+});
+
+test('C7: no transcript is cost_source none at 0; a failing pricer is pricer-error, never none', () => {
+  const f = fixture();
+  assert.equal(f.run(BIG, { STUB_OUT: '', STUB_RC: '1' }).status, 1);
+  const none = lastRow(f);
+  assert.deepEqual([none.cost_source, none.cost_usd, none.transcript_usd], ['none', '0.000000', null]);
+  const g = fixture();
+  const bin = join(g.dir, 'bin'); mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "$*" in *model-price.mjs*) exit 1 ;; esac\nexec ${process.execPath} "$@"\n`, { mode: 0o700 });
+  assert.equal(g.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: '', STUB_RC: '1', PATH: `${bin}:${g.env.PATH}` }).status, 1);
+  const bad = lastRow(g);
+  assert.deepEqual([bad.cost_source, bad.cost_usd], ['pricer-error', '0.000000']);
+});
+
+test('C8: a budget stop books stop_reason budget at the reported cost', () => {
+  const f = fixture();
+  const out = JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, total_cost_usd: 0.42, result: 'budget' });
+  assert.equal(f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: out, STUB_RC: '1' }).status, 1);
+  const row = lastRow(f);
+  assert.deepEqual([row.stop_reason, row.cost_source, row.reported_usd, row.cost_usd], ['budget', 'reported', '0.420000', '0.420000']);
+  assert.equal(ledgerOf(f).job.actual_usd, '0.420000');
+});
+
+test('C9: exit 0 with no cost keeps the reservation unknown, as before, and the row shows the transcript price', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: '{}' });
+  assert.equal(r.status, 0, r.stderr);
+  const row = lastRow(f);
+  assert.deepEqual([row.stop_reason, row.cost_source, row.outcome, row.cost_usd, row.ledger_settle], ['no-cost', 'transcript', 'unknown', '0.370000', 'base']);
+  const { job } = ledgerOf(f);
+  assert.deepEqual([job.status, job.maximum_usd], ['unknown', '1.000000']);
+});
+
+test('C10: a failed call priced above its maximum settles at the maximum with no discrepancy', () => {
+  const f = fixture();
+  const r = f.run(f.good, { STUB_TOKENS: TOK_037, STUB_OUT: '', STUB_RC: '1' });
+  assert.equal(r.status, 1, r.stderr);
+  const row = lastRow(f);
+  assert.deepEqual([row.cost_usd, row.transcript_usd, row.over_reservation_usd], ['0.100000', '0.370000', '0.270000']);
+  const { job, discrepancy } = ledgerOf(f);
+  assert.equal(job.actual_usd, '0.100000');
+  assert.equal(discrepancy, false);
+});
+
+test('C11: a failed call whose result is a verified cost over its maximum flags the ledger, as before', () => {
+  const f = fixture();
+  const out = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.42, result: 'x' });
+  assert.equal(f.run(f.good, { STUB_OUT: out, STUB_RC: '1' }).status, 1);
+  const { job, discrepancy } = ledgerOf(f);
+  assert.deepEqual([job.actual_usd, discrepancy, lastRow(f).cost_usd], ['0.420000', true, '0.420000']);
+});
+
+test('C13: a settle that the ledger refuses is marked on the row and named in a warning', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: '', STUB_RC: '1', PATH: `${lockedLedger(f)}:${f.env.PATH}` });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /the ledger refused the settle .*ledger-locked-or-unwritable/);
+  const row = lastRow(f);
+  assert.deepEqual([row.cost_usd, row.ledger_settle, ledgerOf(f).job.status], ['0.370000', 'refused', 'reserved']);
+});
+
+test('C14: a price with gaps is partial, and one with nothing to price is unpriced', () => {
+  const f = fixture();
+  assert.equal(f.run(BIG, { STUB_TOKENS: TOK_037, STUB_TAIL: '{"type":"assistant","mess', STUB_OUT: '', STUB_RC: '1' }).status, 1);
+  const torn = lastRow(f);
+  assert.deepEqual([torn.cost_source, torn.unreadable_lines, torn.cost_usd], ['partial', 1, '0.370000']);
+  const g = fixture();
+  assert.equal(g.run(BIG, { STUB_TOKENS: TOK_037, STUB_MODEL: 'gpt-9-imaginary', STUB_OUT: '', STUB_RC: '1' }).status, 1);
+  const none = lastRow(g);
+  assert.deepEqual([none.cost_source, none.unpriced_calls, none.cost_usd], ['unpriced', 1, '0.000000']);
+});
+
+test('C15: a reported cost above the maximum books the maximum and shows the rest', () => {
+  const f = fixture();
+  const out = JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, total_cost_usd: 0.42, result: 'budget' });
+  assert.equal(f.run(f.good, { STUB_TOKENS: TOK_037, STUB_OUT: out, STUB_RC: '1' }).status, 1);
+  const row = lastRow(f);
+  assert.deepEqual([row.cost_usd, row.reported_usd, row.over_reservation_usd], ['0.100000', '0.420000', '0.320000']);
+});
+
+test('C16: a good call that settles after the sweep released its job is marked when the ledger caps it', async () => {
+  const f = fixture();
+  const out = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 1.5, result: 'x' });
+  const code = await runUntilCalled(f, { STUB_OUT: out }, () => releaseJob(f));
+  assert.equal(code, 0);
+  const row = lastRow(f);
+  assert.deepEqual([row.cost_usd, row.over_reservation_usd, row.ledger_settle], ['1.500000', '0.500000', 'capped']);
+  assert.equal(ledgerOf(f).job.actual_usd, '1.000000');
+});
+
+test('C17: a stopped call whose result already names a cost books that cost', async () => {
+  const f = fixture();
+  assert.equal(await runUntilCalled(f, { STUB_TOKENS: TOK_037, STUB_EARLY: '1' }, 'SIGTERM'), 143);
+  const row = lastRow(f);
+  assert.deepEqual([row.stop_reason, row.cost_source, row.cost_usd], ['signal', 'reported', '0.012345']);
+  assert.equal(ledgerOf(f).job.actual_usd, '0.012345');
+});
+
+test('C18: a stop signal to the group while a finished failed call is settled loses no cost and tears no row', async () => {
+  for (const [tool, real, when, out, source, cost, over] of [
+    ['awk', 'awk', `*'printf "%.6f"'* | *'exit !(a + 0 > 0)'*`, '', 'transcript', '0.370000', null],
+    ['awk', 'awk', `*'printf "%.6f"'* | *'exit !(a + 0 > 0)'*`, budgetStop(1.42), 'reported', '1.000000', '0.420000'],
+    ['node', process.execPath, '*total_cost_usd.toFixed*', budgetStop(0.42), 'reported', '0.420000', null],
+    ['date', 'date', `*'-u +%Y-%m-%dT%H:%M:%SZ'`, '', 'transcript', '0.370000', null],
+  ]) {
+    const f = fixture();
+    const bin = join(f.dir, 'bin'); mkdirSync(bin);
+    const sent = join(f.dir, 'group-term-sent');
+    const path = spawnSync('bash', ['-c', `command -v ${real}`], { env: f.env, encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(bin, tool), `#!/bin/bash\n[ ! -e "$STUB_LOG" ] || case "$*" in ${when}) : > '${sent}'; kill -TERM 0 ;; esac\nexec '${path}' "$@"\n`, { mode: 0o700 });
+    const child = spawn('bash', [LAUNCH, ...BIG], { env: { ...f.env, STUB_TOKENS: TOK_037, STUB_OUT: out, STUB_RC: '1', PATH: `${bin}:${f.env.PATH}` },
+      stdio: 'ignore', cwd: HIMMEL_REPO, detached: true });
+    assert.equal(await closeWithin(child, new Promise((r) => child.on('close', r))), 1, tool);
+    const row = lastRow(f);
+    assert.deepEqual([row.cost_source, row.cost_usd, ledgerOf(f).job.actual_usd, row.over_reservation_usd], [source, cost, cost, over], tool);
+    assert.match(row.ts, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/, tool);
+    assert.equal(existsSync(sent), tool !== 'awk', `${tool}: no awk may run here, and the other tools must send the signal`);
+  }
+});
+
+const nodeEndedBySignal = (f, when, { always = false, answerFirst = false } = {}) => {
+  const bin = join(f.dir, 'bin'); mkdirSync(bin);
+  const once = join(f.dir, 'node-ended');
+  const answer = answerFirst ? `'${process.execPath}' "$@"; ` : '';
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "$*" in ${when}) if ${always} || [ ! -e '${once}' ]; then : > '${once}'; ${answer}exec '${process.execPath}' -e 'process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 5000)'; fi ;; esac\nexec '${process.execPath}' "$@"\n`, { mode: 0o700 });
+  return { path: `${bin}:${f.env.PATH}`, ended: () => existsSync(once) };
+};
+const settledRow = (f) => { const row = lastRow(f); return [row.cost_source, row.cost_usd, ledgerOf(f).job.actual_usd, row.ledger_settle]; };
+const SETTLE = '*"api-credit-state.mjs settle"*';
+
+test('C22: a helper that a signal ends is asked again, and the cost is booked once', () => {
+  const verified = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 1.42, result: 'x' });
+  for (const [when, out, rc, source, cost, answerFirst = false] of [
+    ['*outcome.mjs*', verified, '1', 'reported', '1.420000'],
+    ['*total_cost_usd.toFixed*', budgetStop(0.42), '1', 'reported', '0.420000'],
+    ['*model-price.mjs*', '', '1', 'transcript', '0.370000'],
+    ['*Number.isSafeInteger*', '', '1', 'transcript', '0.370000'],
+    [SETTLE, '', '1', 'transcript', '0.370000'],
+    [SETTLE, undefined, '0', 'reported', '0.012345'],
+    [SETTLE, '', '1', 'transcript', '0.370000', true],
+    [SETTLE, undefined, '0', 'reported', '0.012345', true],
+  ]) {
+    const f = fixture();
+    const node = nodeEndedBySignal(f, when, { answerFirst });
+    const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_RC: rc, PATH: node.path, ...(out === undefined ? {} : { STUB_OUT: out }) });
+    assert.equal(r.status, Number(rc), r.stderr);
+    const name = `${when}${answerFirst ? ' after its answer' : ''}, rc ${rc}`;
+    assert.deepEqual([lastRow(f).outcome, ...settledRow(f)], [rc === '0' ? 'settled' : 'failed', source, cost, cost, null], name);
+    assert.ok(node.ended(), name);
+  }
+});
+
+test('a failed call reporting zero books the price from its transcript', () => {
+  const f = fixture();
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: budgetStop(0), STUB_RC: '1' });
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(settledRow(f), ['transcript', '0.370000', '0.370000', null]);
+  assert.equal(lastRow(f).reported_usd, null);
+  assert.equal(lastRow(f).transcript_usd, '0.370000');
+});
+
+test('a second reader can recover a verified result after all outcome attempts were stopped', () => {
+  const f = fixture();
+  const node = nodeEndedBySignal(f, '*outcome.mjs*', { always: true });
+  const r = f.run(BIG, { STUB_TOKENS: TOK_037, PATH: node.path });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(node.ended());
+  assert.deepEqual(settledRow(f), ['reported', '0.012345', '0.012345', null]);
+});
+
+test('C23: a helper that a signal ends every time leaves a mark on the row', () => {
+  for (const [when, out, rc, want] of [
+    ['*total_cost_usd.toFixed*', budgetStop(0.42), '1', ['unread', '0.370000', '0.370000', null]],
+    ['*outcome.mjs*|*total_cost_usd.toFixed*', undefined, '0', ['unread', '0.370000', undefined, 'base']],
+    ['*model-price.mjs*', '', '1', ['pricer-error', '0.000000', '0.000000', null]],
+    [SETTLE, '', '1', ['transcript', '0.370000', undefined, 'refused']],
+  ]) {
+    const f = fixture();
+    const node = nodeEndedBySignal(f, when, { always: true });
+    const r = f.run(BIG, { STUB_TOKENS: TOK_037, STUB_RC: rc, PATH: node.path, ...(out === undefined ? {} : { STUB_OUT: out }) });
+    assert.equal(r.status, Number(rc), r.stderr);
+    assert.deepEqual(settledRow(f), want, when);
+  }
+});
+
+test('C19: a failed call with a verified cost above its maximum is marked when the late settle caps it', async () => {
+  const f = fixture();
+  const out = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 1.5, result: 'x' });
+  assert.equal(await runUntilCalled(f, { STUB_OUT: out, STUB_RC: '1' }, () => releaseJob(f)), 1);
+  const row = lastRow(f);
+  assert.deepEqual([row.cost_usd, row.over_reservation_usd, row.ledger_settle], ['1.500000', '0.500000', 'capped']);
+  const { job, discrepancy } = ledgerOf(f);
+  assert.deepEqual([job.actual_usd, discrepancy], ['1.000000', false]);
+});
+
+test('C20: a good call whose settle the ledger refuses is marked too', () => {
+  const f = fixture();
+  const r = f.run(BIG, { PATH: `${lockedLedger(f)}:${f.env.PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  const row = lastRow(f);
+  assert.deepEqual([row.outcome, row.cost_source, row.cost_usd, row.ledger_settle, ledgerOf(f).job.status],
+    ['unknown', 'reported', '0.012345', 'refused', 'unknown']);
+});
+
+test('C21: a proof job settles every failure as before, with its transcript price on the row only', async () => {
+  const id = `proof:${PV}:ACME-1:job-1`;
+  const hit = (extra) => { const f = proofFixture(); const r = f.run({ STUB_TOKENS: TOK_037, ...extra }, BIG); return { f, r }; };
+  let { f, r } = hit({ STUB_OUT: '', STUB_RC: '1' });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /proof spend: .*"booked":"1\.000000"/);
+  assert.equal(ledgerOf(f, id).job.actual_usd, '0.000000');
+  const row = lastRow(f);
+  assert.deepEqual([row.cost_usd, row.transcript_usd, row.ledger_settle, row.cost_source], ['0.000000', '0.370000', 'base', 'transcript']);
+  const hold = join(fixture().dir, 'h'); writeFileSync(hold, '');
+  try {
+    ({ f, r } = hit({ STUB_HOLD: hold, HIMMEL_API_CALL_TIMEOUT_S: '1' }));
+    assert.notEqual(r.status, 0);
+    assert.equal(ledgerOf(f, id).job.actual_usd, '0.000000');
+    assert.equal(lastRow(f).ledger_settle, 'base');
+  } finally { rmSync(hold, { force: true }); }
+  const g = proofFixture();
+  assert.equal(await runUntilCalled(g, { ...g.proofEnv, STUB_TOKENS: TOK_037 }, 'SIGTERM'), 143);
+  assert.equal(ledgerOf(g, id).job.actual_usd, '0.000000');
+  assert.deepEqual([lastRow(g).stop_reason, lastRow(g).ledger_settle], ['signal', 'base']);
+  const out = JSON.stringify({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, total_cost_usd: 0.42, result: 'budget' });
+  ({ f, r } = hit({ STUB_OUT: out, STUB_RC: '1' }));
+  assert.equal(ledgerOf(f, id).job.actual_usd, '0.000000');
+  const spent = lastRow(f);
+  assert.deepEqual([spent.cost_usd, spent.reported_usd, spent.cost_source, spent.ledger_settle], ['0.000000', '0.420000', 'reported', 'base']);
+  ({ f, r } = hit({ STUB_OUT: '{}' }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(ledgerOf(f, id).job.status, 'unknown');
+});
+
+test('readers of launches.jsonl tolerate the new fields', () => {
+  const f = fixture();
+  assert.equal(f.run(BIG, { STUB_TOKENS: TOK_037, STUB_OUT: '', STUB_RC: '1' }).status, 1);
+  assert.equal(f.run(BIG, { HIMMEL_API_JOB_ID: 'job-2', STUB_TOKENS: TOK_037 }).status, 0);
+  const file = join(f.dir, 'launches.jsonl');
+  const cache = spawnSync(process.execPath, [join(HERE, 'cache-report.mjs'), file], { encoding: 'utf8' });
+  assert.equal(cache.status, 0, cache.stderr);
+  JSON.parse(cache.stdout);
+  for (const dir of ['logs', 'projects']) mkdirSync(join(f.dir, dir), { recursive: true });
+  const recon = spawnSync('bash', [join(HERE, '..', 'usage', 'release-judge-reconcile.sh'), '--launches', file,
+    '--launch-logs', join(f.dir, 'logs'), '--projects', join(f.dir, 'projects')], { env: f.env, encoding: 'utf8' });
+  assert.equal(recon.status, 0, recon.stderr);
 });

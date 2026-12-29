@@ -22,7 +22,7 @@
     },
     "codex": {
       "emit": true,
-      "version": "0.178.0",
+      "version": "0.180.0",
       "sweepModel": "gpt-6-luna",
       "lane": "codex-t3",
       "wiringFiles": [
@@ -294,6 +294,16 @@
       "codex": {
         "state": "hand",
         "via": "codex"
+      }
+    },
+    "graphify": {
+      "antigravity": {
+        "state": "not-applicable",
+        "reason": "Graphify invokes the Claude subscription adapter"
+      },
+      "codex": {
+        "state": "not-applicable",
+        "reason": "Graphify invokes the Claude subscription adapter"
       }
     },
     "readiness": {

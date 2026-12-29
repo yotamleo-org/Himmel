@@ -244,6 +244,8 @@ PORTABLE_FILES=(
   scripts/lib/himmel-tmp.sh
   scripts/lib/interaction-call.sh
   scripts/cr/anchor-handoff.sh
+  scripts/cr/ledger-amend-auth.js
+  scripts/lib/station-id.cjs
   scripts/cr/cr-scores.sh
   scripts/cr/cr-tune.sh
   scripts/cr/known-findings.sh
@@ -295,6 +297,7 @@ seed_merge_trust_paths() {
     echo "DRY: seed merge-gate trust paths in $dest (only if absent)"
     return 0
   fi
+  local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   mkdir -p "$(dirname "$dest")"
   local core="$HIMMEL_ROOT/scripts/ci/ci-trust-paths-core.txt" lines
   lines=$(grep -Ev '^(#|$)' "$core") || {
@@ -306,7 +309,7 @@ seed_merge_trust_paths() {
     return 1
   }
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
-    --writer adopt.sh --pre-absent --post-file "$dest" \
+    --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
     || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
 }
 
@@ -321,6 +324,7 @@ seed_claude_only_critics() {
     return 0
   fi
   local row; row=$(claude_critic_row) || { echo "  warning: route.mjs gave no model for kind judge, so no Claude-only reviewer overlay was seeded in $dest" >&2; return 0; }
+  local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   (set -C; mkdir -p "$(dirname "$dest")" && cat > "$dest" <<JSON
 {
   "_generated": "adopt.sh found no codex CLI, so this project reviews with Claude alone. Delete this file once codex is installed to make codex a hard, required reviewer again.",
@@ -336,7 +340,7 @@ JSON
   }
   echo "  scripts/cr/critics.local.json: Claude-only reviewer overlay (no codex CLI found)"
   prov_record create file "$dest" --scope project --class code --row adopter-scripts \
-    --writer adopt.sh --pre-absent --post-file "$dest" \
+    --writer adopt.sh --pre-absent --post-file "$dest" --field "made_dirs=$made" \
     || echo "  warning: provenance record failed for $dest (uninstall will keep it)" >&2
 }
 
@@ -385,8 +389,8 @@ require_tools() {
   fi
   if ! command -v node >/dev/null 2>&1; then
     NODE_AVAILABLE=0
-    echo "WARN: 'node' not found — skipping the standalone uninstall bundle;" >&2
-    echo "      $HIMMEL_ROOT/scripts/uninstall.sh still works; only the delete-the-clone fallback needs node." >&2
+    echo "WARN: 'node' not found on PATH — skipping the standalone uninstall bundle." >&2
+    echo "      $HIMMEL_ROOT/scripts/uninstall.sh still works. Code map hook pricing also needs Node.js." >&2
   fi
   local npm_gap=0
   if [[ "$PROFILE" != "core" || -f "$TARGET/.pre-commit-config.yaml" ]]; then
@@ -404,9 +408,16 @@ require_tools() {
 
 COPY_REFUSED=()
 COPY_SRC=""
+made_dirs_json() {
+  local d; d=$(dirname "$1")
+  { while [[ "$d" == "$TARGET"/* && ! -e "$d" ]]; do printf '%s\n' "${d#"$TARGET"/}"; d=$(dirname "$d"); done; } \
+    | jq -Rsc 'split("\n") | map(select(. != ""))'
+}
+
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
+  local made; made=$(made_dirs_json "$dest" 2>/dev/null) || made='[]'
   run mkdir -p "$(dirname "$dest")" || return 1
   if [ -f "$dest" ]; then
     op=replace
@@ -442,7 +453,7 @@ copy_recorded() {
     op=noop; pre=(--pre-file "$snap")
   fi
   if ! prov_record "$op" file "$dest" --scope project --class code --row adopter-scripts \
-      --writer adopt.sh "${pre[@]}" --post-file "$dest"; then
+      --writer adopt.sh "${pre[@]}" --post-file "$dest" --field "made_dirs=$made"; then
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
       if cp -p "$tmp" "$dest"; then
         echo "  not replaced $f (the backup could not be recorded; original restored)" >&2

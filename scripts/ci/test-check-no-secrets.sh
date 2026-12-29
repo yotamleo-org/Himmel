@@ -184,6 +184,48 @@ rc=$?
 if [ "$rc" -eq 1 ]; then pass "prefixed SOCKET_DEV_API_KEY line in socket-scan.yml -> exit 1"; else fail "prefixed SOCKET_DEV_API_KEY line in socket-scan.yml -> expected 1 got $rc"; fi
 rm -rf "$dir_p"
 
+REAL_MODEL="$(cd "$(dirname "$0")/../.." && pwd)/.github/workflows/model-nightly.yml"
+model_line="          OPENROUTER_TEST_API_KEY: ${piece1}secrets.OPENROUTER_TEST_API_KEY }}"
+
+# shellcheck source=../lib/prim.sh
+. "$(dirname "$0")/../lib/prim.sh" || exit 1
+
+echo "== Case Q: the real model-nightly.yml =="
+dir_q=$(tmpdir) || exit 1
+cp "$REAL_MODEL" "$dir_q/model-nightly.yml" || fail "the fixture copy failed"
+bash "$GUARD" "$dir_q" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "model-nightly.yml OPENROUTER_TEST_API_KEY line -> exit 0"; else fail "model-nightly.yml OPENROUTER_TEST_API_KEY line -> expected 0 got $rc"; fi
+rm -rf "$dir_q"
+
+echo "== Case R: the same line in another workflow =="
+dir_r=$(tmpdir) || exit 1
+printf 'name: X\non: [push]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    env:\n%s\n' "$model_line" > "$dir_r/other.yml"
+bash "$GUARD" "$dir_r" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "OPENROUTER_TEST_API_KEY line in other.yml -> exit 1"; else fail "OPENROUTER_TEST_API_KEY line in other.yml -> expected 1 got $rc"; fi
+rm -rf "$dir_r"
+
+REAL_JIRA="${REAL_MODEL%/*}/jira-live.yml"
+
+echo "== Case S: the real jira-live.yml =="
+dir_s=$(tmpdir) || exit 1
+cp "$REAL_JIRA" "$dir_s/jira-live.yml" || fail "the fixture copy failed"
+bash "$GUARD" "$dir_s" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "jira-live.yml three secret lines -> exit 0"; else fail "jira-live.yml three secret lines -> expected 0 got $rc"; fi
+rm -rf "$dir_s"
+
+echo "== Case T: each of those lines in another workflow =="
+for name in JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN; do
+  dir_t=$(tmpdir) || exit 1
+  printf 'name: X\non: [push]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    env:\n      %s: %ssecrets.%s }}\n' "$name" "$piece1" "$name" > "$dir_t/other.yml"
+  bash "$GUARD" "$dir_t" >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -eq 1 ]; then pass "$name line in other.yml -> exit 1"; else fail "$name line in other.yml -> expected 1 got $rc"; fi
+  rm -rf "$dir_t"
+done
+
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

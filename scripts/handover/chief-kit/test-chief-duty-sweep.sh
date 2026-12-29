@@ -36,7 +36,9 @@ mkdir -p "$WORK/home"
 export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
 
 NOW=1800000000
-H1=1111111111111111111111111111111111111111
+HREPO="$WORK/hrepo"
+if ! { git init -q "$HREPO" && git -C "$HREPO" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m head \
+    && H1="$(git -C "$HREPO" rev-parse HEAD)"; }; then echo "head fixture repo failed" >&2; exit 1; fi
 H2=2222222222222222222222222222222222222222
 H7_1=${H1:0:7}
 
@@ -336,7 +338,7 @@ has "judge-owed: the next names gen-judge-brief" "gen-judge-brief.py" "$OUT"
 GEN_HD="$WORK/w/handovers"; mkdir -p "$GEN_HD"
 case "$GEN_HD" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
     *) fail "sandbox: $GEN_HD escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
-GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
+(cd "$HREPO" && GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err")
 check "judge-owed: gen-judge-brief accepts the spec" 0 "$?"
 touch_at "$(( $(date +%s) - 7200 ))" "$SPEC"
 sum1=$(sha256sum "$SPEC" | cut -d' ' -f1)
@@ -1098,7 +1100,10 @@ sweep_vat() {
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
 sweep
 has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; auto-go refuses this head until it has one :: next: " "$OUT"
-has "S1: judge-stale names the marker's spec" "$WORK/w/spec-jp1.json --chief <your session> --dispatch-json" "$OUT"
+SWL="$(grep 'DUTY judge-stale 101@' <<< "$OUT")"
+has "S1: the printed send-out command runs as it stands, up to its spec" "cannot read $WORK/w/spec-jp1.json" "$(bash -c "python3 ${SWL##*: python3 }" 2>&1)"
+SWV="${SWL#*(bash }"
+has "S1: the printed verdict command prints its arguments" "usage: verdict-go.sh" "$(bash -c "bash ${SWV%% prints the arguments*}" 2>&1)"
 hasnt "S1: no go-owed beside judge-stale" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3600))"
 sweep

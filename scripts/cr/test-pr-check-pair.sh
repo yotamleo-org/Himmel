@@ -129,6 +129,8 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CLAUDE_DRIVER="$ROOT/.claude/commands/pr-check.md"
 CLAUDE_REF_DIR="$ROOT/scripts/cr/pr-check-ref"
 CODEX_SKILL="$ROOT/.agents/skills/pr-check/SKILL.md"
+CONTEXT="$ROOT/scripts/cr/pr-check-context.sh"
+PATHS_FILE="$ROOT/scripts/lib/review-paths.tsv"
 
 PASS=0
 FAIL=0
@@ -154,8 +156,13 @@ lane_marker_check() {
         'ONLY if its first line equals its second line followed by'
         'and its third line is empty'
         'always against origin/main, even on a stacked PR'
-        'if mb=$(git merge-base HEAD origin/main 2>/dev/null); then'
-        'set -- '\''scripts/cr/'\'' '\''scripts/lib/'\'' '\''scripts/ci/home-canary.sh'\'' '\''scripts/ci/run-shell-tests.sh'\'' '\''scripts/ci/live-witness.sh'\'' '\''scripts/ci/suite-ledger.sh'\'' '\''scripts/ci/impacted-selection.sh'\'' '\''scripts/handover/fleet-slice-exec.sh'\'' '\''scripts/verify/llm-health-budget.mjs'\'' '\''scripts/lanes/model-price.mjs'\'' '\''scripts/lanes/lib/model-prices.tsv'\'' '\''scripts/hooks/lib/hook-jq.sh'\'' '\''scripts/hooks/hook-integrity*'\'' '\''scripts/hooks/lib/harness-tool-translate.js'\'' '\''scripts/hooks/record-hook-integrity.sh'\'' '\''scripts/hooks/run-hook-with-bash.js'\'' '\''scripts/lanes/cloud-route.mjs'\'' '\''scripts/lanes/git-clean.mjs'\'' '\''scripts/lanes/route.mjs'\'' '\''scripts/models/model-data.mjs'\'' '\''scripts/models/supported-models.json'\'' '\''scripts/guardrails/lib.sh'\'' '\''scripts/check-ci.sh'\'' '\''scripts/handover/resolve-active-item.sh'\'' '\''scripts/handover/chief-kit/delta-class.sh'\'' '\''scripts/handover/append-cr-findings.sh'\'' '\''scripts/handover/append-cr-bugs.sh'\'' '\''scripts/handover/bug.sh'\'' '\''scripts/hermes/invoke.sh'\'' '\''scripts/hermes/egress-gate.sh'\'' '\''scripts/codex/dispatch-codex-exec.sh'\'' '\''scripts/codex/codex-arg-filter.sh'\'' '\''scripts/codex/companion-liveness.sh'\'' '\''scripts/codex/reap-mcp-fleet.sh'\'' '\''scripts/guardrails/egress-matrix-eval.mjs'\'' '\''scripts/guardrails/egress-matrix.json'\'' '\''scripts/statusline/usage-cache-producer.sh'\'' '\''scripts/lanes/openrouter-cost.sh'\'' '\''scripts/lanes/usage-status.ts'\'' '\''scripts/lanes/bank-status-core.mjs'\'' '\''scripts/lanes/funded-max-pct.mjs'\'' '\''scripts/lanes/resolve.mjs'\'' '\''scripts/lanes/check.mjs'\'' '\''scripts/lanes/probe.mjs'\'' '\''scripts/lanes/set-lane-override.mjs'\'' '\''scripts/lanes/profile-managed.cjs'\'' '\''scripts/himmelctl/lib/config-keys.json'\'' '\''scripts/observability/quota-sources.ts'\'' '\''scripts/telegram/alibaba-probe-once.ts'\'' '\''scripts/telegram/quota-gauge*'\'' '\''scripts/telegram/chief-route.ts'\'' '\''scripts/telegram/live-chief.ts'\'' '\''scripts/telegram/key-brief.ts'\'' '\''scripts/telegram/bus.ts'\'' '\''scripts/telegram/chief-heartbeat-watch.ts'\'' '\''scripts/telegram/poller.ts'\'' '\''scripts/telegram/lockdown.ts'\'' '\''scripts/telegram/peer-notify-route.ts'\'' '\''scripts/telegram/router.ts'\'' '\''scripts/telegram/auto-action.ts'\'' '\''scripts/telegram/telegram-api.ts'\'' '\''scripts/telegram/log-timestamp.ts'\'' '\''scripts/telegram/gate.ts'\'' '\''scripts/telegram/afk-sudo-route.ts'\'' '\''scripts/telegram/run.ts'\'' '\''scripts/jira/src/release/pinned.ts'\'' '\''scripts/jira/src/release/verbatim.ts'\'' '\''scripts/jira/src/release/fence-ancestry.ts'\'' '\''scripts/jira/src/env-file.ts'\'' '\''scripts/jira/src/handover-root.ts'\'' '\''scripts/jira/src/release/paths.ts'\'' '\''scripts/jira/src/release/sign-lint.ts'\'' '\''scripts/jira/src/release/engine-core.ts'\'' '\''scripts/jira/src/release/signer.ts'\'' '\''scripts/jira/src/release/spec-sign.ts'\'' '\''scripts/telegram/triage.ts'\'' '\''scripts/telegram/transcribe.ts'\'' '\''scripts/telegram/spawn-glm.ts'\'' '\''scripts/telegram/glm-env.ts'\'' '\''scripts/telegram/grants.ts'\'' '\''scripts/telegram/huge-diff-guard.ts'\'' '\''scripts/telegram/lane-args.ts'\'' '\''scripts/telegram/phi-egress-guard.ts'\'' '\''scripts/telegram/round-guard.ts'\'' '\''scripts/telegram/config-re*'\'' '\''scripts/lanes/plugin-profiles.*'\'' '\''scripts/lanes/balance-machines.mjs'\'' '\''scripts/lanes/role-requires.mjs'\'' '\''scripts/lanes/skill-cost.mjs'\'' '\''scripts/lanes/skill-listing.mjs'\'' '\''scripts/t3/thread-list.sh'\'' '\''scripts/t3/thread-slots.sh'\'' '\''scripts/t3/chief-send.sh'\'' '\''scripts/t3/t3-send.sh'\'' '\''scripts/hooks/t3-maintainer-lib.sh'\'''
+        'if mb=$(git merge-base HEAD origin/main 2>/dev/null) &&'
+        'git rev-parse --symbolic-full-name origin/main 2>/dev/null | grep -q '\''^refs/rem'\'' &&'
+        'tip=$(git rev-parse origin/main) &&'
+        'list=$(git show "${tip}:scripts/lib/review-paths.tsv" | awk '\''!/^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ { bad = 1 } { print } END { exit bad || !NR }'\''); then'
+        'IFS=$'\'' \t\n'\'''
+        'set -- $(echo "$list") '\''scripts/hooks/hook-integrity*'\'' '\''scripts/telegram/quota-gauge*'\'' '\''scripts/telegram/config-re*'\'' '\''scripts/lanes/plugin-profiles.*'\'' '\''scripts/telegram/spawn-glm.ts'\'' '\''scripts/telegram/glm-env.ts'\'' '\''scripts/telegram/grants.ts'\'''
+        'git diff --name-only "$mb".."$tip" -- scripts/lib/review-paths.tsv || echo unknown'
         'git diff --name-only "$mb"..HEAD -- "$@" || echo unknown'
         'git diff --name-only HEAD -- "$@" || echo unknown'
         'git ls-files --others -- "$@" || echo unknown'
@@ -194,6 +201,30 @@ if [ -f "$CLAUDE_DRIVER" ]; then
         [ -f "$ref" ] && cat "$ref" >> "$CLAUDE_RUNBOOK"
     done
 fi
+guard_list() {
+    sed -n '/^cr_guarded="/,/"$/p' "$1" | sed 's/^cr_guarded="//; s/"$//' | tr ' ' '\n' | sed '/^$/d'
+}
+guard_files() {
+    local g
+    while IFS= read -r g; do
+        if [ -d "$ROOT/$g" ]; then echo "$g/zz.sh"; else echo "$g"; fi
+    done
+}
+dedent() { sed 's/^[[:space:]]*//'; }
+bad_lines() { grep -nvE '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' "$1"; }
+list_diff() {
+    [ -s "$2" ] || { echo "no list in $2"; return; }
+    guard_list "$1" | LC_ALL=C sort > "$tmp/ld-script"
+    grep -qx 'scripts/cr' "$tmp/ld-script" || { echo "no list in $1"; return; }
+    LC_ALL=C sort "$2" > "$tmp/ld-copy"
+    LC_ALL=C comm -23 "$tmp/ld-script" "$tmp/ld-copy" | sed 's/^/only in the script: /'
+    LC_ALL=C comm -13 "$tmp/ld-script" "$tmp/ld-copy" | sed 's/^/only in the copy: /'
+}
+unseen() {
+    [ -s "$tmp/entries" ] || { echo "no list in $CONTEXT"; return; }
+    run_diff_block "$1" every > "$tmp/seen"
+    grep -vxF -f "$tmp/seen" "$tmp/entries"
+}
 fx() {
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY \
         GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$1" \
@@ -220,13 +251,23 @@ mkrepo() {
     echo x > "$d/scripts/lanes/plugin-profiles.mjs"
     echo x > "$d/scripts/lanes/plugin-profiles.json"
     echo o > "$d/other.txt"
+    case "$1" in
+        nolist) ;;
+        emptylist) : > "$d/scripts/lib/review-paths.tsv" ;;
+        spaces) printf '  \n\t\n' > "$d/scripts/lib/review-paths.tsv" ;;
+        blank) printf 'scripts/cr\n\nscripts/clean.sh\n' > "$d/scripts/lib/review-paths.tsv" ;;
+        crlf) printf 'scripts/cr\r\nscripts/clean.sh\r\n' > "$d/scripts/lib/review-paths.tsv" ;;
+        glob) printf 'scripts/cr\nscripts/cl*.sh\n' > "$d/scripts/lib/review-paths.tsv" ;;
+        dash) printf '%s\n' -n > "$d/scripts/lib/review-paths.tsv" ;;
+        *) [ ! -f "$PATHS_FILE" ] || cp "$PATHS_FILE" "$d/scripts/lib/review-paths.tsv" ;;
+    esac
     fx "$d" add -A
     fx "$d" commit -q -m base
     fx "$d" update-ref refs/remotes/origin/main HEAD
     case "$1" in
         committed) echo b >> "$d/scripts/cr/a.sh" ;;
         lib) echo b >> "$d/scripts/lib/s.sh" ;;
-        checkci) echo b >> "$d/scripts/check-ci.sh" ;;
+        checkci|retired) echo b >> "$d/scripts/check-ci.sh" ;;
         resolve) echo b >> "$d/scripts/handover/resolve-active-item.sh" ;;
         bridge) echo b >> "$d/scripts/handover/append-cr-findings.sh" ;;
         invoke) echo b >> "$d/scripts/hermes/invoke.sh" ;;
@@ -238,6 +279,18 @@ mkrepo() {
         route) echo b >> "$d/scripts/telegram/chief-route.ts" ;;
         profiles) echo b >> "$d/scripts/lanes/plugin-profiles.mjs" ;;
         profilesjson) echo b >> "$d/scripts/lanes/plugin-profiles.json" ;;
+        every)
+            guard_list "$CONTEXT" | guard_files > "$tmp/entries"
+            while IFS= read -r p; do
+                mkdir -p "$d/${p%/*}"
+                echo b >> "$d/$p"
+            done < "$tmp/entries"
+            ;;
+        spaces|blank|crlf|glob|dash) echo b > "$d/scripts/clean.sh" ;;
+        shorter|likebranch|liketag)
+            echo scripts/cr > "$d/scripts/lib/review-paths.tsv"
+            echo b > "$d/scripts/clean.sh"
+            ;;
         ignored)
             echo 'scripts/cr/ign.sh' > "$d/.gitignore"
             echo i > "$d/scripts/cr/ign.sh"
@@ -246,20 +299,33 @@ mkrepo() {
     echo o2 >> "$d/other.txt"
     fx "$d" add -A
     fx "$d" commit -q -m branch
+    case "$1" in
+        likebranch) fx "$d" update-ref refs/heads/origin/main HEAD ;;
+        liketag) fx "$d" update-ref refs/tags/origin/main HEAD ;;
+        retired)
+            fx "$d" checkout -q --detach refs/remotes/origin/main
+            [ ! -f "$PATHS_FILE" ] || grep -vx 'scripts/check-ci.sh' "$PATHS_FILE" > "$d/scripts/lib/review-paths.tsv"
+            fx "$d" add -A
+            fx "$d" commit -q --allow-empty -m retire
+            fx "$d" update-ref refs/remotes/origin/main HEAD
+            fx "$d" checkout -q main
+            ;;
+    esac
 }
-for r in clean committed ignored lib checkci resolve bridge invoke matrix producer bankstatus usagestatus quota gauge route profiles profilesjson; do mkrepo "$r"; done
+for r in clean every shorter retired nolist emptylist spaces blank crlf glob dash likebranch liketag committed ignored lib checkci resolve bridge invoke matrix producer bankstatus usagestatus quota gauge route profiles profilesjson; do mkrepo "$r"; done
 run_diff_block() {
     local block=$1 repo="$tmp/$2"
     shift 2
     (cd "$repo" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY \
         -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS -u GIT_NOGLOB_PATHSPECS \
-        -u GIT_ICASE_PATHSPECS -u FAIL_CALL GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@" \
+        -u GIT_ICASE_PATHSPECS -u FAIL_CALL -u MOVE_AFTER_SHOW GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@" \
         bash -c '
             git() {
                 case "${FAIL_CALL:-}:$1:${3:-}" in
-                    committed:diff:*..HEAD|worktree:diff:HEAD|untracked:ls-files:*) return 128 ;;
+                    committed:diff:*..HEAD|list:diff:*..[0-9a-f]*|worktree:diff:HEAD|untracked:ls-files:*) return 128 ;;
                 esac
-                command git "$@"
+                command git "$@" || return
+                [ -z "${MOVE_AFTER_SHOW:-}" ] || [ "$1" != show ] || command git update-ref refs/remotes/origin/main "$MOVE_AFTER_SHOW"
             }
             '"$block" 2>/dev/null)
 }
@@ -308,16 +374,11 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     env_lane_pattern='^[[:space:]]*bash scripts/cr/pr-check-env\.sh CR_CLAUDE_AGENTS[[:space:]]*$'
     env_lane_count=$(printf '%s\n' "$ii_calls" | grep -c -E "$env_lane_pattern")
     ii_calls=$(printf '%s\n' "$ii_calls" | grep -v -E "$env_lane_pattern")
-    # The two Telegram config-restore files are the glob config-re* there:
-    # block-himmel-config-writes.sh refuses their exact names beside $mb.
-    # The guarded paths cover what a clean step 0 later runs
-    # from the branch (pr-check-context.sh's cr_guarded).
-    diff_paths_re=''\''scripts/cr/'\'' '\''scripts/lib/'\'' '\''scripts/ci/home-canary\.sh'\'' '\''scripts/ci/run-shell-tests\.sh'\'' '\''scripts/ci/live-witness\.sh'\'' '\''scripts/ci/suite-ledger\.sh'\'' '\''scripts/ci/impacted-selection\.sh'\'' '\''scripts/handover/fleet-slice-exec\.sh'\'' '\''scripts/verify/llm-health-budget\.mjs'\'' '\''scripts/lanes/model-price\.mjs'\'' '\''scripts/lanes/lib/model-prices\.tsv'\'' '\''scripts/hooks/lib/hook-jq\.sh'\'' '\''scripts/hooks/hook-integrity\*'\'' '\''scripts/hooks/lib/harness-tool-translate\.js'\'' '\''scripts/hooks/record-hook-integrity\.sh'\'' '\''scripts/hooks/run-hook-with-bash\.js'\'' '\''scripts/lanes/cloud-route\.mjs'\'' '\''scripts/lanes/git-clean\.mjs'\'' '\''scripts/lanes/route\.mjs'\'' '\''scripts/models/model-data\.mjs'\'' '\''scripts/models/supported-models\.json'\'' '\''scripts/guardrails/lib\.sh'\'' '\''scripts/check-ci\.sh'\'' '\''scripts/handover/resolve-active-item\.sh'\'' '\''scripts/handover/chief-kit/delta-class\.sh'\'' '\''scripts/handover/append-cr-findings\.sh'\'' '\''scripts/handover/append-cr-bugs\.sh'\'' '\''scripts/handover/bug\.sh'\'' '\''scripts/hermes/invoke\.sh'\'' '\''scripts/hermes/egress-gate\.sh'\'' '\''scripts/codex/dispatch-codex-exec\.sh'\'' '\''scripts/codex/codex-arg-filter\.sh'\'' '\''scripts/codex/companion-liveness\.sh'\'' '\''scripts/codex/reap-mcp-fleet\.sh'\'' '\''scripts/guardrails/egress-matrix-eval\.mjs'\'' '\''scripts/guardrails/egress-matrix\.json'\'' '\''scripts/statusline/usage-cache-producer\.sh'\'' '\''scripts/lanes/openrouter-cost\.sh'\'' '\''scripts/lanes/usage-status\.ts'\'' '\''scripts/lanes/bank-status-core\.mjs'\'' '\''scripts/lanes/funded-max-pct\.mjs'\'' '\''scripts/lanes/resolve\.mjs'\'' '\''scripts/lanes/check\.mjs'\'' '\''scripts/lanes/probe\.mjs'\'' '\''scripts/lanes/set-lane-override\.mjs'\'' '\''scripts/lanes/profile-managed\.cjs'\'' '\''scripts/himmelctl/lib/config-keys\.json'\'' '\''scripts/observability/quota-sources\.ts'\'' '\''scripts/telegram/alibaba-probe-once\.ts'\'' '\''scripts/telegram/quota-gauge\*'\'' '\''scripts/telegram/chief-route\.ts'\'' '\''scripts/telegram/live-chief\.ts'\'' '\''scripts/telegram/key-brief\.ts'\'' '\''scripts/telegram/bus\.ts'\'' '\''scripts/telegram/chief-heartbeat-watch\.ts'\'' '\''scripts/telegram/poller\.ts'\'' '\''scripts/telegram/lockdown\.ts'\'' '\''scripts/telegram/peer-notify-route\.ts'\'' '\''scripts/telegram/router\.ts'\'' '\''scripts/telegram/auto-action\.ts'\'' '\''scripts/telegram/telegram-api\.ts'\'' '\''scripts/telegram/log-timestamp\.ts'\'' '\''scripts/telegram/gate\.ts'\'' '\''scripts/telegram/afk-sudo-route\.ts'\'' '\''scripts/telegram/run\.ts'\'' '\''scripts/jira/src/release/pinned\.ts'\'' '\''scripts/jira/src/release/verbatim\.ts'\'' '\''scripts/jira/src/release/fence-ancestry\.ts'\'' '\''scripts/jira/src/env-file\.ts'\'' '\''scripts/jira/src/handover-root\.ts'\'' '\''scripts/jira/src/release/paths\.ts'\'' '\''scripts/jira/src/release/sign-lint\.ts'\'' '\''scripts/jira/src/release/engine-core\.ts'\'' '\''scripts/jira/src/release/signer\.ts'\'' '\''scripts/jira/src/release/spec-sign\.ts'\'' '\''scripts/telegram/triage\.ts'\'' '\''scripts/telegram/transcribe\.ts'\'' '\''scripts/telegram/spawn-glm\.ts'\'' '\''scripts/telegram/glm-env\.ts'\'' '\''scripts/telegram/grants\.ts'\'' '\''scripts/telegram/huge-diff-guard\.ts'\'' '\''scripts/telegram/lane-args\.ts'\'' '\''scripts/telegram/phi-egress-guard\.ts'\'' '\''scripts/telegram/round-guard\.ts'\'' '\''scripts/telegram/config-re\*'\'' '\''scripts/lanes/plugin-profiles\.\*'\'' '\''scripts/lanes/balance-machines\.mjs'\'' '\''scripts/lanes/role-requires\.mjs'\'' '\''scripts/lanes/skill-cost\.mjs'\'' '\''scripts/lanes/skill-listing\.mjs'\'' '\''scripts/t3/thread-list\.sh'\'' '\''scripts/t3/thread-slots\.sh'\'' '\''scripts/t3/chief-send\.sh'\'' '\''scripts/t3/t3-send\.sh'\'' '\''scripts/hooks/t3-maintainer-lib\.sh'\'''
-    diff_list_pattern='^[[:space:]]*set -- '"$diff_paths_re"'[[:space:]]*$'
+    diff_list_line='set -- $(echo "$list") '\''scripts/hooks/hook-integrity*'\'' '\''scripts/telegram/quota-gauge*'\'' '\''scripts/telegram/config-re*'\'' '\''scripts/lanes/plugin-profiles.*'\'' '\''scripts/telegram/spawn-glm.ts'\'' '\''scripts/telegram/glm-env.ts'\'' '\''scripts/telegram/grants.ts'\'''
     diff_committed_pattern='^[[:space:]]*git diff --name-only "\$mb"\.\.HEAD -- "\$@" \|\| echo unknown[[:space:]]*$'
     diff_worktree_pattern='^[[:space:]]*git diff --name-only HEAD -- "\$@" \|\| echo unknown[[:space:]]*$'
     diff_untracked_pattern='^[[:space:]]*git ls-files --others -- "\$@" \|\| echo unknown[[:space:]]*$'
-    ii_calls=$(printf '%s\n' "$ii_calls" | grep -v -E "$diff_list_pattern" | grep -v -E "$diff_committed_pattern" | grep -v -E "$diff_worktree_pattern" | grep -v -E "$diff_untracked_pattern")
+    ii_calls=$(printf '%s\n' "$ii_calls" | diff_list_line="$diff_list_line" awk '{ t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) } t != ENVIRON["diff_list_line"]' | grep -v -E "$diff_committed_pattern" | grep -v -E "$diff_worktree_pattern" | grep -v -E "$diff_untracked_pattern")
     bare=$(printf '%s\n' "$ii_calls" | grep -c -E 'bash scripts/|\. scripts/|-f scripts/')
     split=$(printf '%s\n' "$ii_calls" | grep -c '"/scripts/')
     total=$(printf '%s\n' "$ii_calls" | grep -c 'scripts/[a-zA-Z0-9/._-]*\.sh')
@@ -355,7 +416,7 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     diff_committed_count=$(printf '%s\n' "$calls" | grep -c -E "$diff_committed_pattern")
     diff_worktree_count=$(printf '%s\n' "$calls" | grep -c -E "$diff_worktree_pattern")
     diff_untracked_count=$(printf '%s\n' "$calls" | grep -c -E "$diff_untracked_pattern")
-    diff_list_count=$(printf '%s\n' "$calls" | grep -c -E "$diff_list_pattern")
+    diff_list_count=$(printf '%s\n' "$calls" | sed 's/^[[:space:]]*//' | grep -c -x -F -e "$diff_list_line")
     marker_fail=$(lane_marker_check "$f")
     if [ "$lane_check" -eq 1 ] && [ "$diff_list_count" -eq 1 ] && [ "$diff_committed_count" -eq 1 ] \
        && [ "$diff_worktree_count" -eq 1 ] && [ "$diff_untracked_count" -eq 1 ] \
@@ -537,19 +598,19 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
     fi
 
     diff_block=$(printf '%s\n' "$code" | awk '
-        /^[[:space:]]*if mb=\$\(git merge-base HEAD origin\/main/ { grab=1 }
+        /^[[:space:]]*if mb=\$\(git merge-base HEAD .*origin\/main/ { grab=1 }
         grab { print }
         grab && /^[[:space:]]*fi[[:space:]]*$/ { exit }
     ')
     if [ -z "$diff_block" ]; then
         fail "$n: (xii) could not locate the step-0 diff-decision block in extracted code -- (xii) would be vacuous"
     else
-        list_n=$(printf '%s\n' "$diff_block" | grep -o -F "'scripts/lanes/skill-listing.mjs'" | wc -l)
+        list_n=$(printf '%s\n' "$diff_block" | grep -o -F '"${tip}:scripts/lib/review-paths.tsv"' | wc -l)
         block_bytes=$(printf '%s\n' "$diff_block" | wc -c)
         if [ "$list_n" -eq 1 ] && [ "$block_bytes" -lt 4096 ]; then
-            pass "$n: (xii) step-0 diff block spells its path list once, under the 4096-byte budget of guard-pr-check-literal's tokenizer ($block_bytes bytes)"
+            pass "$n: (xii) step-0 diff block reads main's path list once, under the 4096-byte budget of guard-pr-check-literal's tokenizer ($block_bytes bytes)"
         else
-            fail "$n: (xii) step-0 diff block spells its path list $list_n time(s) (want 1) in $block_bytes bytes (want under 4096; the guard's tokenizer refuses over 8192)"
+            fail "$n: (xii) step-0 diff block reads main's path list $list_n time(s) (want 1) in $block_bytes bytes (want under 4096; the guard's tokenizer refuses over 8192)"
         fi
         xii_fail=""
         out=$(run_diff_block "$diff_block" clean)
@@ -573,7 +634,7 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
             grep -qx "${lr#*:}" <<< "$out" \
                 || xii_fail="$xii_fail; committed ${lr#*:} printed '$out'"
         done
-        for fc in committed worktree untracked; do
+        for fc in committed list worktree untracked; do
             out=$(run_diff_block "$diff_block" clean "FAIL_CALL=$fc")
             [ -n "$out" ] || xii_fail="$xii_fail; failing $fc call printed nothing"
         done
@@ -584,8 +645,121 @@ for f in "$CLAUDE_RUNBOOK" "$CODEX_SKILL"; do
         else
             fail "$n: (xii) step-0 diff block fails open${xii_fail}"
         fi
+        miss=$(unseen "$diff_block")
+        if [ -z "$miss" ]; then
+            pass "$n: (xiv) step 0 sees a change to each of the $(grep -c . "$tmp/entries") entries of cr_guarded"
+        else
+            fail "$n: (xiv) step 0 does not see a change to $(grep -c . <<< "$miss") of the $(grep -c . "$tmp/entries") entries of cr_guarded: $(tr '\n' ' ' <<< "$miss")"
+        fi
+        out=$(run_diff_block "$diff_block" shorter)
+        if grep -qx 'scripts/clean.sh' <<< "$out" && grep -qx 'scripts/lib/review-paths.tsv' <<< "$out"; then
+            pass "$n: (xiv) a branch that shortens its own path list is judged by main's list"
+        else
+            fail "$n: (xiv) a branch that shortens its own path list hides a change; step 0 printed '$out'"
+        fi
+        out=$(run_diff_block "$diff_block" retired)
+        if [ -n "$out" ] && [ "$out" != unknown ]; then
+            pass "$n: (xiv) a branch that changes a path which main has dropped from the list since is not silent"
+        else
+            fail "$n: (xiv) a branch changes a path which main has dropped from the list since; step 0 printed '$out'"
+        fi
+        no_tip=$(printf '%s\n' "$diff_block" | grep -v -F '"$mb".."$tip"')
+        if [ "$no_tip" != "$diff_block" ] && [ -z "$(run_diff_block "$no_tip" retired)" ]; then
+            pass "$n: (xiv) control: a copy that does not compare main's two lists is silent there"
+        else
+            fail "$n: (xiv) control: a copy that does not compare main's two lists was not caught"
+        fi
+        for ifs in ' ' ','; do
+            out=$(run_diff_block "IFS='$ifs'
+$diff_block" committed)
+            if grep -qx 'scripts/cr/a.sh' <<< "$out"; then
+                pass "$n: (xiv) a shell with IFS set to '$ifs' still sees a listed file"
+            else
+                fail "$n: (xiv) a shell with IFS set to '$ifs' hides a listed file; step 0 printed '$out'"
+            fi
+        done
+        tip=$(git -C "$tmp/retired" rev-parse refs/remotes/origin/main)
+        out=$(run_diff_block "$diff_block" retired "MOVE_AFTER_SHOW=$(git -C "$tmp/retired" rev-parse "$tip~1")")
+        fx "$tmp/retired" update-ref refs/remotes/origin/main "$tip"
+        if [ -n "$out" ] && [ "$out" != unknown ]; then
+            pass "$n: (xiv) a fetch between reading main's list and comparing it hides nothing"
+        else
+            fail "$n: (xiv) a fetch between reading main's list and comparing it hides a change; step 0 printed '$out'"
+        fi
+        for r in nolist emptylist spaces blank crlf glob dash likebranch liketag; do
+            out=$(run_diff_block "$diff_block" "$r")
+            if [ "$out" = unknown ]; then
+                pass "$n: (xiv) $r: no usable path list from main prints unknown"
+            else
+                fail "$n: (xiv) $r: no usable path list from main printed '$out' (want unknown)"
+            fi
+        done
+        f08=$(awk -F'\t' '$1 == "F08" { gsub("⏎", "\n", $6); print $6 }' "$ROOT/scripts/testing/documented-commands.tsv" | dedent)
+        if [ "$(printf '%s\n' "$diff_block" | dedent)" = "$f08" ]; then
+            pass "$n: (xiv) row F08 of the command table holds this command"
+        else
+            fail "$n: (xiv) row F08 of scripts/testing/documented-commands.tsv holds another command than this copy"
+        fi
+        short=${diff_block/'{ print }'/'$0 != "scripts/clean.sh" { print }'}
+        miss=$(unseen "$short")
+        if [ "$short" != "$diff_block" ] && [ "$miss" = scripts/clean.sh ]; then
+            pass "$n: (xiv) control: a copy that drops one entry is caught"
+        else
+            fail "$n: (xiv) control: a copy that drops scripts/clean.sh was not caught (got '$miss')"
+        fi
     fi
 done
+
+miss=$(list_diff "$CONTEXT" "$PATHS_FILE")
+if [ -z "$miss" ]; then
+    pass "(xiv) scripts/lib/review-paths.tsv holds the entries of cr_guarded"
+else
+    fail "(xiv) scripts/lib/review-paths.tsv and cr_guarded in pr-check-context.sh differ; make the file say the same: $(tr '\n' ';' <<< "$miss")"
+fi
+if [ -L "$PATHS_FILE" ]; then
+    fail "(xiv) review-paths.tsv is a symlink, so step 0 would read the link's target name as the list"
+else
+    pass "(xiv) review-paths.tsv is not a symlink"
+fi
+if [ -f "$PATHS_FILE" ]; then
+    if bad=$(bad_lines "$PATHS_FILE"); then
+        fail "(xiv) review-paths.tsv holds a line that is not one plain path, so step 0 prints unknown for everybody: $bad"
+    else
+        pass "(xiv) every line of review-paths.tsv is one plain path"
+    fi
+    { awk 1 "$PATHS_FILE"; echo; } > "$tmp/paths-blank"
+    if [ "$(bad_lines "$tmp/paths-blank")" = "$(($(grep -c '' "$PATHS_FILE") + 1)):" ]; then
+        pass "(xiv) control: a blank line at the end is caught"
+    else
+        fail "(xiv) control: a blank line at the end is not caught"
+    fi
+    { awk 1 "$PATHS_FILE"; echo scripts/new-entry.sh; } > "$tmp/paths-more"
+    if [ "$(list_diff "$CONTEXT" "$tmp/paths-more")" = 'only in the copy: scripts/new-entry.sh' ]; then
+        pass "(xiv) control: an entry added to the file alone is caught"
+    else
+        fail "(xiv) control: an entry added to the file alone is not caught"
+    fi
+    sed 's|^cr_guarded="|&scripts/new-entry.sh |' "$CONTEXT" > "$tmp/ctx-more"
+    grep -vx 'scripts/clean.sh' "$PATHS_FILE" > "$tmp/paths-less"
+    awk 'NR == 1 { a = $0; next } !d && $0 != a { print; print a; d = 1; next } { print }' "$PATHS_FILE" > "$tmp/paths-order"
+    if [ "$(list_diff "$tmp/ctx-more" "$PATHS_FILE")" = 'only in the script: scripts/new-entry.sh' ]; then
+        pass "(xiv) control: an entry added to the script alone is caught"
+    else
+        fail "(xiv) control: an entry added to the script alone is not caught"
+    fi
+    if [ "$(list_diff "$CONTEXT" "$tmp/paths-less")" = 'only in the script: scripts/clean.sh' ]; then
+        pass "(xiv) control: an entry dropped from the file is caught"
+    else
+        fail "(xiv) control: an entry dropped from the file is not caught"
+    fi
+    if ! cmp -s "$PATHS_FILE" "$tmp/paths-order" && [ -z "$(list_diff "$CONTEXT" "$tmp/paths-order")" ]; then
+        pass "(xiv) control: another order alone is no difference"
+    else
+        fail "(xiv) control: another order alone counts as a difference"
+    fi
+else
+    fail "(xiv) scripts/lib/review-paths.tsv is missing"
+fi
 
 f6_mutate() {
     local name=$1 expr=$2 copy="$tmp/f6-$1.md"
@@ -692,6 +866,13 @@ if [ -n "$xiii_donot" ] && [ -n "$xiii_nomk" ] && [ -n "$xiii_clear" ] && [ "$xi
     pass ".agents/skills/pr-check/SKILL.md: (xiii) step 5 says do not invoke and no marker to clear before the clear-review-marker.sh command"
 else
     fail ".agents/skills/pr-check/SKILL.md: (xiii) step 5 lacks 'do not invoke' or 'no marker to clear' before the clear-review-marker.sh command line (do-not-invoke=${xiii_donot:-none} no-marker=${xiii_nomk:-none} clear=${xiii_clear:-none})"
+fi
+
+if sed -n '/^   - 3\.2 /,/^   - 3\.5 /p' "$CLAUDE_DRIVER" | tr '\n' ' ' | tr -s ' ' |
+    grep -Ei 'below round 4 on a CI trust path, fix Suggestions.*review-round\.sh defer. when step 4\.9 applies' >/dev/null; then
+    pass "step 3.2 names the trust-path exception before directing workers to defer"
+else
+    fail "step 3.2 must distinguish trust-path fixes below round 4 from step 4.9 deferral"
 fi
 
 if driver_out="$(bash "$ROOT/scripts/ci/check-doc-byte-budgets.sh" .claude/commands/pr-check.md 2>&1)"; then

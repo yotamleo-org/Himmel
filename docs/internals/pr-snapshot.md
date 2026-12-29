@@ -8,6 +8,14 @@ bash scripts/lib/gh-pr-snapshot.sh owner/repo 60 77 88
 
 Arguments are the repository, TTL in seconds (`0` forces refresh), and one or more positive PR numbers. Successful stdout is a JSON array in requested order. Each member includes `number`, `headRefOid`, `mergeStateStatus`, `reviewDecision`, `statusCheckRollup`, `commits`, `body`, and `reviewThreads`; PR display metadata is also available. Commits carry `parents.totalCount`. CheckRun rows expose `workflowName`, preserving ready-check's check identity grouping. Any unreadable member fails the entire batch with nonzero exit and no partial stdout.
 
+## Changed files of one head
+
+```bash
+bash scripts/lib/gh-pr-snapshot.sh --files owner/repo 77 <head-sha>
+```
+
+Prints the pull request's file list for exactly that head, one JSON object per line. It reads the head and changed-file count before the listing and the head again after it, and requires fewer than 3000 rows with as many unique names as that count. A failed read, a moved head or a short list exits 1. It is never cached. `ready-check.sh` reads it once per run; with no head argument (`--only 7`) it reads the pull request's current head first.
+
 ## Cache and freshness
 
 - `GH_PR_SNAPSHOT_CACHE_DIR` defaults to `$HOME/.himmel/state/pr-snapshot`. `GH_CMD` selects the gh binary for offline tests; `GH_HOST` separates API hosts in the cache key.

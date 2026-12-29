@@ -4,9 +4,9 @@
 #
 # Greps .github/workflows/ (or $1) for ${{ secrets.* }} patterns.
 # If any match is found, prints the offending lines and exits 1.
-# Two lines are allowed: `SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}` in the file named
-# snyk-weekly.yml (the scheduled Snyk scan) and `SOCKET_DEV_API_KEY: ${{ secrets.SOCKET_DEV_API_KEY }}`
-# in socket-scan.yml (the Socket dependency scan). Every other match still fails.
+# Six lines are allowed, each in one named file: the `allowed` list below (the scheduled Snyk
+# scan, the Socket dependency scan, and the nightly model checks and live Jira suite, which run
+# from main only). Every other match still fails.
 # If the scan directory does not exist, exits 0 (nothing to leak).
 #
 # Usage:
@@ -31,6 +31,10 @@ matches=$(grep -rnE '\$\{\{[^}]*secrets\.' \
 allowed=(
   'snyk-weekly.yml|SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}'
   'socket-scan.yml|SOCKET_DEV_API_KEY: ${{ secrets.SOCKET_DEV_API_KEY }}'
+  'model-nightly.yml|OPENROUTER_TEST_API_KEY: ${{ secrets.OPENROUTER_TEST_API_KEY }}'
+  'jira-live.yml|JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}'
+  'jira-live.yml|JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}'
+  'jira-live.yml|JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}'
 )
 kept=""
 while IFS= read -r m; do

@@ -4,7 +4,7 @@ Local VMs for testing and automation. On Linux they are VirtualBox VMs; on an Ap
 
 Adopters install himmel via the `himmelctl` wizard (`node scripts/himmelctl/bin.js install`); the VM docs below keep referencing the underlying scripts directly, since VM provisioning is a different (test-harness) path.
 
-To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py`
+To provision a fresh Ubuntu desktop VM, run `python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm`.
 
 No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
@@ -55,8 +55,18 @@ are in the header comment of its script.
 - **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
   sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
   init-message probe, which is why it needs `--billed`.
+- **Update lifecycle.** `bash scripts/vm/lifecycle-update-e2e.sh <ref> [--update-budget <secs>] [--purge-state]`
+  installs, runs `himmel-update.sh` twice with six sanity probes in between (the
+  second run must be idempotent and finish inside its budget, 180 s by default),
+  then uninstalls and checks for residue. A failed verdict is recorded and the run
+  keeps going; the `RESULT:` line names every reason. It needs a local VirtualBox
+  clone, or `--disposable-machine` (below), and is never run from CI. With
+  `--disposable-machine` it uses no VM: it makes the user `himmel-lc`, with
+  passwordless sudo, on the machine it runs on and uses that user as the guest.
+  Use that flag only on a machine you throw away afterwards. The machine needs
+  `node` in `/usr/local/bin` or `/usr/bin`.
 
-The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
+The last four take the vm-lock, restore `suite-ready-v4`, and restore and power
 the VM off afterwards on every exit path.
 
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
@@ -124,6 +134,87 @@ consent to the run. The sandbox stays warm for ten minutes, so the next try star
 faster, and is then deleted. Name cases to run only those, for example
 `project-old`. A full run is remembered for the install files it saw, and the
 check before a PR says whether the head's install files were tried.
+
+### Which service the pool rents
+
+With `vm.places` unset, `boat-pool.sh` uses Boat alone. Once it is set (see
+[vm-mode.md](vm-mode.md)), the pool rents only what it lists:
+
+| `boat` and `instabox` in the list | What the pool does |
+| --- | --- |
+| Neither, or an empty list | Rents nothing |
+| `boat` | Boat alone |
+| `boat`, then `instabox` | Offers a `run` to InstaBox when the Boat pool is full, its active limit is reached or its next start would cost extra |
+| `instabox` | InstaBox alone, for `run`; no Boat setup is needed |
+| `instabox`, then `boat` | Offers a `run` to InstaBox first; Boat takes it, before a job starts, when InstaBox refuses or is full |
+
+`acquire` and `fanout` need Boat. `atOnce` and `startsPerDay` of the Boat entry
+only lower the pool's own limits. The InstaBox entry takes these fields.
+
+| Field | Value |
+| --- | --- |
+| `repository` | Public origin as `https://github.com/owner/repo`, without `.git` |
+| `org` | Workspace ID from `instabox usage --json` |
+| `snapshot` | A clean Linux snapshot with the required tools and no private data |
+| `policyDir` | Absolute directory of your suite runner's trusted `boat-fallback.sh` and private `stay-on-boat` ticket list |
+| `atOnce` | Your maximum machine count |
+| `startsPerDay` | Your maximum daily start count |
+| `maxCredit` | The most credit, in dollars, that may ever be used; needed unless automatic top-up reads as off |
+| `never` | Optional; `["unpublished"]` keeps unpublished commits off InstaBox |
+
+`never` on the Boat entry is obeyed the same way: a run it forbids goes to
+InstaBox when that is listed and takes it, and is refused otherwise. With a
+`never` there, `acquire` is refused.
+
+A commit counts as published when the `origin` repository on github.com, asked at that moment
+without a login, has it; a local note of an earlier fetch does not count. With
+`unpublished` forbidden, Boat also refuses a worktree with a file marked
+`assume-unchanged` or `skip-worktree`. Internal work is what has `INTERNAL` in a
+branch name or commit message.
+An `origin` address with a login in it publishes nothing. With `unpublished`
+forbidden, Boat is sent the committed files, not the files as they lie in the
+worktree. For InstaBox the public repository's main is read at that moment, and
+fetched if this clone lacks it: changed files, commit messages and scan rules are
+taken against it.
+
+With `maxCredit` set, nothing starts once the credit used comes within the same
+reserve of it, so a refill cannot raise what the pool may spend; without it the
+pool refuses unless the service reads automatic top-up as off. The upload check
+still needs Boat's CLI and hours left, also when InstaBox stands alone.
+
+Sign in to the InstaBox CLI separately. The pool rents only while prepaid money
+is left, with a small reserve kept back; a figure it cannot read refuses. Paid
+starts the service has not yet rated count as spent. With extra starts off it
+wants what is left of the allowance plus the credits above the reserve, no
+overage, a free next start and room in each included start window. With them on,
+the prepaid credit must cover the next start and what is not yet rated beyond
+the allowance, a daily limit on extra starts must have room, and so must any
+maximum a start window names. It does not read the spending cap. It counts the whole
+workspace. Two computers that start at the same moment can both pass that count.
+It never changes these settings. Of each output stream of a run it brings back at
+most the last 16 MiB.
+
+The branch or commit must name a ticket. The pool checks
+`~/.himmel/state/never-boat` and runs the same `insta_may` function as
+the suite runner. Use only a helper you trust to run locally. It and its
+directory and list must be yours, no link and not writable by others.
+Without that helper or either list, nothing goes to InstaBox.
+
+An unpublished head can go if the shared policy clears the change and the
+entire commit tree passes gitleaks. The scan does not use the branch's
+`.gitleaksignore`; an inline `gitleaks:allow` marker still counts. From a
+clean worktree its committed tree is sent; an upload check's pack must also
+match the head and base. A published worktree head is fetched by the machine
+itself. Internal changes (`INTERNAL` in a
+branch name or message) and changes
+that the runner flags as guard code stay off InstaBox. The snapshot must meet
+the upload check's package pins. A failed transfer, uncertain start or failed
+command never switches services.
+
+The machine is deleted after the command and has a server expiry in case
+the caller disappears. The upload check still records `place=boat` with
+an `instabox-` prefix on the machine. The pool reports the actual provider,
+machine, commit and exit code. The upload check still judges its own result.
 
 ### Your own limits on Boat
 
@@ -281,7 +372,8 @@ user `himmel`:
   `ubuntu_new` VM; set `HIMMEL_VM_AR_SOURCE_VM` to clone a VM with another name.
   The clones still log in with the user and password of the `ubuntu_new`
   registry entry, so that VM's guest account must match them.
-- The desktop provisioner takes `--vm-name <name>` (default `ubuntu_new`).
+- The desktop provisioner requires `--vm-name <name>`. Never point it at
+  the headless `ubuntu_new` cloud image.
 - `vm.mode` in `~/.himmel/config.json` says where the VM proof runs: `local`
   (the default) is `localhost:2222`; `remote` names an ssh target. See
   [vm-mode.md](vm-mode.md).
@@ -366,7 +458,7 @@ client.connect("127.0.0.1", port=2222,
 Run the setup script (handles everything automatically):
 
 ```bash
-python scripts/machine-setup/ubuntu-vm-setup.py
+python scripts/machine-setup/ubuntu-vm-setup.py --vm-name my-ubuntu-vm
 ```
 
 **Prerequisites before running:**

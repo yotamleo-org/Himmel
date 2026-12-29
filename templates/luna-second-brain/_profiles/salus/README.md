@@ -41,7 +41,9 @@ bash scripts/setup.sh --medical      # base setup + apply the salus overlay
 Interactive inference may run on Claude, Codex and Google Antigravity (`agy`, the
 Gemini harness; operator decision 1259). API-key Gemini and untrusted clouds stay
 denied. The overlay installs no repo-local `.agents/hooks.json`: Antigravity hooks
-come from the user-scope backstop.
+come from the user-scope backstop. It is opt-in: before Antigravity opens a medical
+vault, run `install-antigravity-backstop.sh --enable-global` or work in a Himmel
+Antigravity profile.
 
 ## Safety invariant
 Salus and this overlay contain **zero PHI**. All personal health data lives only

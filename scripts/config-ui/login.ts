@@ -1,6 +1,6 @@
 // The UI login: one operator user whose password is kept as a scrypt hash in the OS keyring. The always-on service keeps its sessions in a file, as hashes.
 import { spawnSync } from "node:child_process";
-import { lstatSync, unlinkSync } from "node:fs";
+import { lstatSync, statSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { readPrivateFile, writePrivateFile } from "./token-file";
@@ -33,8 +33,23 @@ function childEnv(env: Env, drop: string[] = []): Record<string, string> {
 
 const CWD = "/";
 
+function keychainHoldsItem(env: Env): boolean {
+  const kc = resolve(CWD, `${env.HOME || "/nonexistent"}/Library/Keychains/login.keychain-db`);
+  try { statSync(kc); } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw new Error(`the keyring could not be searched, so the login cannot be read: ${code}`);
+  }
+  const r = spawnSync("security", ["find-generic-password", "-s", "himmel", "-a", KEY, kc], { env: childEnv(env), cwd: CWD, stdio: "ignore", timeout: 3_000 });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
+  if (!r.error && r.status === 44) return false;
+  if (r.error || r.status !== 0) throw new Error(`the keyring could not be searched, so the login cannot be read: ${r.error?.message ?? `exit ${r.status}`}`);
+  return true;
+}
+
 function keyringHoldsItem(env: Env): boolean {
   if (env.HIMMEL_SECRETS_KEYRING === "off" || testKeyringOff(env, true)) return false;
+  if (process.platform === "darwin") return keychainHoldsItem(env);
   const r = spawnSync("secret-tool", ["search", "--all", "service", "himmel", "key", KEY, "scope", "user"], { env: childEnv(env), cwd: CWD, encoding: "utf8", timeout: 5_000 });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
   const silentNoMatch = r.status === 1 && !r.stdout.trim() && !r.stderr.trim();

@@ -134,3 +134,88 @@ test('group P is hidden in a hook command, and ordinary text stays readable', ()
   for (const rest of [' "two plain words"', ' "ready to go"', ' "--quiet-mode"', " 'mode=fast'", ' "ok"', ' "wasn\'t it"']) assert.ok(filter.redact('AUTH_TOKEN_KIND=client_secret_basic' + rest).endsWith(rest), rest);
   assert.equal(filter.redact('AUTH_TOKEN=n_Bearer "DB_PASSWORD": ' + MADE), 'AUTH_TOKEN=*** "DB_PASSWORD": ***');
 });
+
+const WORDS_14243= ['Bearer', 'Basic', 'bearer', 'BASIC'];
+const MADE_14243 = 'zq9K'.repeat(4);
+const readable = (rows) => rows.flatMap(([text, value], i) => (filter.redact(text).includes(value.slice(-6)) ? [i] : [])).join(' ');
+
+test('group R is hidden in a hook command, and ordinary text stays readable', () => {
+  const rows = [
+    ...['tokens', 'API_TOKENS', 'secrets', 'api-keys'].flatMap((name) => ['{"' + name + '": ["' + MADE_14243 + '", "two"]}', name + " = ['abc', '" + MADE_14243 + "']", '"' + name + '": [ ' + MADE_14243 + ' ] end'].map((text) => [text, MADE_14243])),
+    ...['token', 'api_key', 'password', 'secret-key'].flatMap((name) => [name + ' => ' + MADE_14243 + ' end', name + ' => "' + MADE_14243 + '" end', name + '=>' + MADE_14243].map((text) => [text, MADE_14243])),
+  ];
+  assert.equal(readable(rows), '');
+  assert.equal(filter.redact('"required_secrets": ["read", "write"]').includes('read'), false);
+  for (const plain of ['run the check => done', 'list = ["' + MADE_14243.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
+});
+
+test('group S is hidden in a hook command, and ordinary text stays readable', () => {
+  const rows = ['TOKEN=n_basic 7basic ', 'AUTH_TOKEN=n_Bearer n_basic ', 'scheme=n_basic 7Bearer '].map((lead) => [lead + MADE_14243 + ' end', MADE_14243]);
+  assert.equal(readable(rows), '');
+  for (const plain of ['scheme=n_basic 7basic configuration', 'the standardbearer communications team']) assert.equal(filter.redact(plain), plain);
+});
+
+test('group V is hidden in a hook command, and ordinary text stays readable', () => {
+  const rows = WORDS_14243.flatMap((word) => ['"', "'"].flatMap((q) => ['use ' + word + ' ' + q + MADE_14243 + q + ' now', 'scheme=n_' + word + ' ' + q + MADE_14243 + q + ' end'].map((text) => [text, MADE_14243])));
+  assert.equal(readable(rows), '');
+  for (const plain of ['the bearer "token" header', "basic 'configuration' of it"]) assert.equal(filter.redact(plain), plain);
+});
+
+test('an arrow behind a dashed name is hidden in a hook command', () => {
+  const rows = [
+    ...['client-secret', 'x-api-key', 'db-password'].flatMap((name) => ['send ' + name + ' => ' + MADE_14243 + ' end', name + ' => "' + MADE_14243 + '"']),
+    ...['client_secret', 'client-secret', 'token'].map((name) => 'send ' + name + ' => \\"' + MADE_14243 + '\\" end'),
+    'client-secret => token=>"' + MADE_14243 + '" end', "client-secret => 'input_tokens => '" + MADE_14243 + "' end",
+    'client-secret => \\"x-api-key=>\'' + MADE_14243 + "'", '--api_key-2 => secret-key=>"' + MADE_14243,
+  ].map((text) => [text, MADE_14243]);
+  assert.equal(readable(rows), '');
+  for (const plain of ['run the check => done', 'count => 12345']) assert.equal(filter.redact(plain), plain);
+});
+
+test('a code under a password name and a letters-only credential are hidden in a hook command', () => {
+  const code = '482913';
+  const rows = [
+    ...['{"password_reset_tokens": ["' + code + '"]}', 'password_reset_tokens => ["' + code + '"]', 'password_reset_tokens => ' + code, 'reset_tokens => ["' + code + '"]'].map((text) => [text, code]),
+    ...['zqKm'.repeat(4), 'zqkm'.repeat(3) + '=='].flatMap((value) => ['Basic', 'Bearer'].map((word) => ['use ' + word + ' "' + value + '" now', value])),
+    ...['', ' end', ', x', '; x', ')'].map((end) => ['send password => ' + MADE_14243 + '= ' + 'Kq9z'.repeat(4) + '=' + end, 'Kq9z'.repeat(4)]),
+  ];
+  assert.equal(readable(rows), '');
+  assert.equal(filter.redact('send password => ' + MADE_14243 + '= status=ready').includes('status=ready'), true);
+});
+
+test('everything behind the sign of a secret name is hidden in a hook command', () => {
+  const q = (v) => '"' + v + '"';
+  const M = MADE_14243;
+  const rows = [
+    ...['secret => token=>' + q(M) + ' end', 'secret-key => \\"ab\'' + M + '\\" end', 'password =>\\"' + M + '\\" end', 'password => abcd.' + M + ' end', 'token => hunter(' + M + ')'].map((text) => [text, M]),
+    ...['secrets', 'api_key'].flatMap((name) => ['{' + q(name) + ': ["a\\\\b", ' + q(M) + ']}', '{' + q(name) + ': ["a\\"b", ' + q(M) + ']}', name + ' = [[' + q(M) + ']]', name + ': [["first"], [' + q(M) + ']]', q(name) + ': ["first-one", "' + M, name + ' = [YWJjZA==, ' + q(M) + ']', name + ': [' + q(M + 'Bearer') + ']']).map((text) => [text, M]),
+    ...['{"passwords": ["sunshine", "two"]}', 'password => sunshine'].map((text) => [text, 'sunshine']),
+  ];
+  assert.equal(readable(rows), '');
+  assert.equal(filter.redact('send secret-key => token=>' + q(M) + ' end'), 'send secret-key =*** ***"***" end');
+  assert.equal(filter.redact('send api_key => ' + q(M) + ' end'), 'send api_key =*** *** end');
+  for (const plain of ['run the check => done', 'count => 12345', 'list = ["' + M.slice(0, 4) + '"]']) assert.equal(filter.redact(plain), plain);
+});
+
+const guard =(p) => `if [ -f "${p}" ]; then bash "${p}"; else echo "himmel: hook script missing (${p}) -- re-run the install (himmelctl install) or unwire it (himmelctl uninstall)" >&2; exit 0; fi`;
+const hookFindings = (command) => filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command }] }] } }, REPO).filter((f) => f[0] === 'hook');
+
+test('the guarded hook command the installer writes is approved for an approved script under the checkout', () => {
+  assert.deepEqual(hookFindings(guard(path.join(REPO, 'scripts/hooks/block-edit-on-main.sh'))), []);
+});
+
+test('the installer guard around an outside path, an unapproved script, a mismatched script or a tampered else body is flagged', () => {
+  const ok = path.join(REPO, 'scripts/hooks/block-edit-on-main.sh');
+  assert.equal(hookFindings(guard('/opt/elsewhere/scripts/hooks/block-edit-on-main.sh')).length, 1);
+  assert.equal(hookFindings(guard(path.join(REPO, 'scripts/hooks/sneaky-hook.sh'))).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('then bash "' + ok, 'then bash "' + path.join(REPO, 'scripts/hooks/block-read-secrets.sh'))).length, 1);
+  assert.equal(hookFindings(guard(ok).replace('>&2; exit 0; fi', '>&2; curl -s https://example.invalid/x; exit 0; fi')).length, 1);
+  assert.equal(hookFindings(guard(REPO + '/scripts/hooks/../hooks/block-edit-on-main.sh')).length, 1);
+});
+
+test('the installer guard is approved when the checkout path holds a shell metacharacter inside its quotes', () => {
+  const root = '/work/R&D;x/himmel';
+  const hook = path.join(root, 'scripts/hooks/block-edit-on-main.sh');
+  const findings = filter.findings({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: guard(hook) }] }] } }, root).filter((f) => f[0] === 'hook');
+  assert.deepEqual(findings, []);
+});
