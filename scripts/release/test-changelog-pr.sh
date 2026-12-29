@@ -36,7 +36,7 @@ git -C "$R" config core.hooksPath "$R/.git/hooks"
 cat > "$D/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
-    "repo view") echo "${GH_REPO_STATE:-false ADMIN}" ;;
+    "repo view") [ -z "${GH_DOWN:-}" ] || exit 1; echo "${GH_REPO_STATE:-false ADMIN}" ;;
     "pr list") cat "$GH_LOG" 2>/dev/null | sed -n '1s/.*/https:\/\/example.invalid\/1/p' ;;
     "pr create") echo created >> "$GH_LOG"; echo https://example.invalid/1 ;;
 esac
@@ -46,11 +46,12 @@ export GH_LOG="$D/gh.log" PATH="$D/bin:$PATH"
 
 run() { bash "$R/scripts/release/changelog-pr.sh" > "$D/out" 2>&1; }
 
-if GH_REPO_STATE="true ADMIN" run && [ ! -s "$D/out" ]; then ok "a fork opens nothing"; else no "a fork opens nothing"; fi
 if run && [ ! -s "$D/out" ] && [ ! -f "$GH_LOG" ]; then ok "nothing new opens nothing"; else no "nothing new opens nothing"; fi
 
 git -C "$R" commit -q --allow-empty -m "feat: subject (#2)" -m $'## Release note\n- new: A new thing you can do.'
 git -C "$R" push -q origin main || exit 2
+if GH_REPO_STATE="true ADMIN" run && [ ! -s "$D/out" ] && [ ! -f "$GH_LOG" ]; then ok "a fork opens nothing"; else no "a fork opens nothing"; fi
+if ! GH_DOWN=1 run && grep -q 'could not be read' "$D/out"; then ok "a failed repository lookup is reported"; else no "a failed repository lookup is reported"; fi
 if run && git -C "$O" show chore/changelog-unreleased:CHANGELOG.md > "$D/pushed" &&
     grep -qx -- '- A new thing you can do.' "$D/pushed" &&
     [ "$(wc -l < "$GH_LOG")" -eq 1 ]; then ok "a new line opens one pull request"; else no "a new line opens one pull request"; fi
@@ -69,6 +70,27 @@ if git -C "$R" rev-parse -q --verify refs/heads/chore/changelog-unreleased >/dev
     no "no local branch is left behind"
 else
     ok "no local branch is left behind"
+fi
+
+git -C "$R" commit -q --allow-empty -m "feat: newest (#4)" -m $'## Release note\n- new: The newest thing you can do.'
+git -C "$R" push -q origin main || exit 2
+git -C "$R" branch chore/changelog-unreleased main || exit 2
+mine="$(git -C "$R" commit-tree -p main -m "docs: mine" "main^{tree}")" || exit 2
+git -C "$R" update-ref refs/heads/chore/changelog-unreleased "$mine" || exit 2
+if ! run && [ "$(git -C "$R" rev-parse -q --verify refs/heads/chore/changelog-unreleased)" = "$mine" ]; then
+    ok "a local branch of that name is left as it is"
+else
+    no "a local branch of that name is left as it is"
+fi
+git -C "$R" update-ref -d refs/heads/chore/changelog-unreleased || exit 2
+
+git -C "$R" fetch -q origin chore/changelog-unreleased || exit 2
+fix="$(git -C "$R" commit-tree -p FETCH_HEAD -m "docs: correct a line" "FETCH_HEAD^{tree}")" || exit 2
+git -C "$R" push -q --no-verify origin "$fix:refs/heads/chore/changelog-unreleased" || exit 2
+if run && grep -q 'left alone' "$D/out" && [ "$(git -C "$O" rev-parse chore/changelog-unreleased)" = "$fix" ]; then
+    ok "a commit added by hand is not overwritten"
+else
+    no "a commit added by hand is not overwritten"
 fi
 
 [ "$fails" -eq 0 ] || exit 1

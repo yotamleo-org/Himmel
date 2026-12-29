@@ -32,7 +32,9 @@ grep -qxF -- '- You can see the board.' "$w/CHANGELOG.md" || bad="$bad note-miss
 if grep -qi 'raw' "$w/CHANGELOG.md"; then bad="$bad commit-subject"; fi
 grep -qxF -- '1 merged change without a release note is not listed here.' "$w/CHANGELOG.md" || bad="$bad not-counted"
 
-if [ -f "$PWD/scripts/release/changelog-pr.sh" ]; then
+if [ ! -f "$PWD/scripts/release/changelog-pr.sh" ]; then
+    bad="$bad no-opener"
+else
     o="$w/origin.git" r="$w/clone"
     git init -q --bare -b main "$o" || { echo "setup: origin init failed"; exit 2; }
     git clone -q "$o" "$r" 2>/dev/null || { echo "setup: clone failed"; exit 2; }

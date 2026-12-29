@@ -15,10 +15,10 @@ SECTIONS = (
 )
 HEADING = re.compile(r"##\s+release note\s*$", re.I)
 ITEM = re.compile(r"-\s+(new|changed|update|known):\s*(\S.*)", re.I)
-OTHER_KIND = re.compile(r"-\s+([a-z]+):\s", re.I)
+OTHER_KIND = re.compile(r"-\s+([a-z]+):(?!//)", re.I)
 NONE = re.compile(r"(?:-\s+)?none,\s*internal\b[\s:,;.()\-–—]*(.*)", re.I)
 NOT_PLAIN = (
-    re.compile(r"(?:\bscripts/\S*[\w-]|[\w./-]*[\w-]\.(?:sh|mjs|cjs|js|ts|py|ps1)\b)", re.I),
+    re.compile(r"(?:\bscripts/\S*[\w-]|(?<![\w./-])(?!(?-i:[A-Z][a-z]+\.js)(?!\w))[\w./-]*[\w-]\.(?:sh|mjs|cjs|js|ts|py|ps1)\b)", re.I),
     re.compile(r"(?<![\w-])--[A-Za-z][\w-]*"),
     re.compile(r"\b(?:himmel|luna|salus)-[0-9]+", re.I),
     re.compile(r"#[0-9]+"),
@@ -101,7 +101,13 @@ def check(body, paths, audience):
         for kind, text in items
         for word in not_plain(text)
     ]
-    bad += [f"'{kind}' is not new, changed, update or known, in the line: {line}" for kind, line in unknown]
+    kinds = dict(SECTIONS)
+    bad += [
+        f"'- {kind}:' has no words after it, in the line: {line}"
+        if kind.lower() in kinds
+        else f"'{kind}' is not new, changed, update or known, in the line: {line}"
+        for kind, line in unknown
+    ]
     if bad:
         return bad
     if items or not any(noticeable(p, audience) for p in paths):

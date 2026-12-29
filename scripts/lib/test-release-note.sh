@@ -42,6 +42,11 @@ fi
 
 gate "an unknown kind is refused beside a good line" 1 README.md $'## Release note\n- new: You can see the board.\n- fixed: It no longer stops.'
 
+gate "a product name ending in .js is plain" 0 README.md $'## Release note\n- changed: It now needs Node.js to install.'
+gate "a script name is still refused" 1 README.md $'## Release note\n- changed: Start install.js first.'
+gate "a kind with no words is refused beside a good line" 1 README.md $'## Release note\n- new: You can see the board.\n- changed:'
+gate "an unknown kind without a space is refused" 1 README.md $'## Release note\n- new: You can see the board.\n- fixed:it no longer stops.'
+
 R="$D/repo"
 git init -q "$R" || exit 2
 git -C "$R" config user.email t@t
