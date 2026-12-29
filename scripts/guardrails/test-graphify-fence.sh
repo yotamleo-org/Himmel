@@ -1971,8 +1971,8 @@ ln -s "$HIMMEL" "$WS/himmel-link"
 run_fence allow no "$HIMMEL" "L11 a himmel root configured through a link stays allowed" "graphify update $WS/himmel-link/real/a.md" GRAPHIFY_HIMMEL_ROOT="$WS/himmel-link"
 ln -s "$LUNA" "$WS/luna-link"
 run_fence deny no "$HIMMEL" "L12 a vault configured through a link covers the real folder behind a link" "graphify update $LK/vault/journal-2026.md" LUNA_VAULT_PATH="$WS/luna-link"
-run_fence allow yes "$HIMMEL" "L13 a linked vault path with an allowed backend logs one answer" "graphify update $LK/vault/journal-2026.md --backend ollama" OLLAMA_MODEL=x-cloud
-if [ "$(grep -c '"corpus":"luna-personal"' "$LEDGER")" -eq 1 ]; then pass "L13 one vault ledger line"; else fail "L13 ledger: $(cat "$LEDGER")"; fi
+run_fence allow yes "$HIMMEL" "L13 an opted-in linked path is logged for where it leads" "graphify update $LK/notes/patient.md --backend ollama" GRAPHIFY_SALUS_LOCAL_OK=1
+if [ "$(grep -c '"corpus":"salus"' "$LEDGER")" -eq 1 ]; then pass "L13 one ledger line"; else fail "L13 ledger: $(cat "$LEDGER")"; fi
 o_eval "L14 --eval judges a linked target by where it leads" 2 GRAPHIFY_SALUS_LOCAL_OK himmel-code "$LK/notes"
 ar_classify "$LK/vault"; ar_row "L15 --classify names where a link leads" luna-personal 0
 ar_walkup "$LK/notes"; ar_row "L16 --classify-walkup names where a link leads" salus 0
