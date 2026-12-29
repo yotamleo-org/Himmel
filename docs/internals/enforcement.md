@@ -1518,11 +1518,12 @@ no other family answered or failed at the head); and the accepted Claude floor
 non-Claude lane at the head out of quota or rate limited, or an empty panel),
 which the gates log as
 `via=claude-floor same_model=1 context_free=1 exhausted=<lanes>`.
-`claude-floor-review.sh` also runs with `CR_REQUIRE_CROSS_MODEL` off when a
-writer record still lacks its reading. At the merge the accepted floor stands in
+With the date unset, `claude-floor-review.sh` also runs with
+`CR_REQUIRE_CROSS_MODEL` off when a writer record still lacks its reading. At the merge the accepted floor stands in
 for a `hard` row that is out of quota or rate limited: with the date unset only
 on a branch with a writer record, in family mode only for an all-Claude writer
-set. A branch with no record behaves as before. A row that does not verify, or names no
+set. A branch with no record behaves as before, except that a CodeRabbit `ok`
+row no longer keeps the floor back. A row that does not verify, or names no
 known family, holds both gates,
 and the gate names it.
 

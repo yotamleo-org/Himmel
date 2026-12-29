@@ -202,7 +202,7 @@ function writerReview({ rows, branch, head = "", recordFile, avail = [], floorRe
     if (!fallback && lanes.out.length && !lanes.bad.length) way += "; no stand-in while CR_FLOOR_FALLBACK is not claude-only";
   } else if (missing.length) {
     way = "a Claude session that did not write the branch reviews the diff at this head and records: scripts/cr/ledger-append.sh avail --branch "
-      + branch + " --head " + head + " --model claude --status ok, with its findings";
+      + (/^[\w./-]+$/.test(branch) ? branch : "'" + branch.replaceAll("'", "'\\''") + "'") + " --head " + head + " --model claude --status ok, with its findings";
   }
   return { ...result, applies: true, writers: families, missing, broken: [...new Set(broken)], way };
 }

@@ -179,6 +179,10 @@ for (const l of lines) {
     recs.push(o);
 }
 if (e.RG_WRITER_BRANCH) {
+    if (malformed > 0) {
+        process.stdout.write("degraded\t" + malformed + " malformed critic ledger line(s)\n");
+        process.exit(0);
+    }
     const CARRIED = /trivial-descendant of reviewed head ([0-9a-f]{7,40})/;
     const at = (o, h) => {
         const x = String(o.head || "");
@@ -462,7 +466,7 @@ _crg_writer() {
     policy=$(_crg_policy) || policy="1|"
     _CRG_REQUIRE_CROSS=${policy%%|*}
     _CRG_FALLBACK=${policy#*|}
-    if [ "$_CRG_FALLBACK" = claude-only ]; then
+    if grep -q '"claude-floor"' "$ledger" 2>/dev/null; then
         states=$(_crg_critic_states "$head" claude-floor) || states=""
         if printf '%s\n' "$states" | awk -F'\t' '$1 == "claude-floor" && $2 == "pass" { f = 1 } END { exit !f }'; then
             h=$(printf '%s\n' "$states" | awk -F'\t' '$1 == "@floor-head" { print $2; exit }')

@@ -142,7 +142,8 @@ and state.
 ### Cross-family review
 
 When a branch records who wrote it, a reviewer of another model family must have
-read it, or the review and merge gates hold the head. Where Claude wrote, alone
+read it, or the review and merge gates hold the head (the merge gate only on a
+branch with a signed writer row). Where Claude wrote, alone
 or with another model, one Codex review is enough: run `/pr-check`. A branch only
 GPT wrote needs a reading by another family, such as a Claude session. A declared single family and a Claude-only
 install are excused. So is a branch with a signed Claude floor review while

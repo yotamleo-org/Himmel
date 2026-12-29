@@ -1233,6 +1233,11 @@ W_SPENT="$(av "$MF_R" codex unavailable quota-long)"
 W_FLOOR="$(av "$MF_R" claude-floor ok)"
 W_FIND="{\"kind\":\"finding\",\"head\":\"$MF_R\",\"model\":\"claude-floor\",\"finding_id\":\"cf-1\",\"severity\":\"imp\",\"verdict\":\"\"}"
 W_BOTH="claude-opus-5-5 gpt-6.2-sol"
+w_case gpt-6.2-sol "$W_FLOOR" "$(av "$MF_R" codex ok)"
+rg Wg10-signed-floor-is-a-reading-without-the-setting 0
+w_case gpt-6.2-sol "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" 'not json'
+rg Wg11-damaged-ledger-line-holds 1
+has "$TMP/out-Wg11-damaged-ledger-line-holds" 'malformed critic ledger line' "Wg11 the hold names the damage"
 w_case claude-opus-5-5 "$W_FLOOR" "$W_SPENT"
 rg Wg-floor-without-fallback-holds 1
 has "$TMP/out-Wg-floor-without-fallback-holds" 'CR_FLOOR_FALLBACK' "Wg the hold names the setting"

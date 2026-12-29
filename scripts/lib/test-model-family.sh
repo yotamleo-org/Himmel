@@ -90,7 +90,10 @@ assert.deepEqual(floor({}).missing, [], "W19 and reads every writer");
 assert.deepEqual(floor({ fallback: false }).missing, ["anthropic"], "W20 not without the setting");
 assert.equal(floor({}, un("gemini-api", "timeout")).standIn, "", "W21 not beside another failure");
 assert.equal(floor({ floorRead: false }).standIn, "", "W22 not unsigned");
-console.log("M1–M18 family, lineage, mode and acceptance; W1–W22 recorded-writer rule");
+const odd = "feat/a;b'c";
+const oddRow = signLineage({ kind: "lineage", branch: odd, kind_of: "model", family: "openai", model: "gpt-6.2-sol", source: "t3:one", actor: "launcher" });
+assert.match(writerReview({ rows: [oddRow], branch: odd, avail: [codex] }).way, /--branch 'feat\/a;b'\\''c' --head/, "W23 the printed command quotes the branch");
+console.log("M1–M18 family, lineage, mode and acceptance; W1–W23 recorded-writer rule");
 JS
 
 module="$LIB/model-family.cjs"
