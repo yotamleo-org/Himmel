@@ -108,7 +108,7 @@ check "V5 go.sh writes the GO, also after main moved on" "$GO_GOT" "0:go"
 
 gate() {
   GATE_RC=0
-  GATE_OUT=$(bash -c '. "$1"; go_carry_gate "$2" "$3" J 93 "$4" "$5" "$6"' _ "$HERE/../../lib/go-gate.sh" "$RROOT" "$VSCOPE" "$1" "$R" "$(cd "$HERE/../../.." && pwd)" 2>&1) || GATE_RC=$?
+  GATE_OUT=$(bash -c '. "$1"; go_carry_gate "$2" "$3" J 93 "$4" "$5" "$6" "" "$7"' _ "$HERE/../../lib/go-gate.sh" "$RROOT" "$VSCOPE" "$1" "$R" "$(cd "$HERE/../../.." && pwd)" "${2-$(rg rev-parse refs/remotes/origin/main)}" 2>&1) || GATE_RC=$?
 }
 gate "$N_MERGE"
 check "V11 the merge check accepts the same carry, also after main moved on" "$GATE_RC" "0"
@@ -160,6 +160,33 @@ ln -s "$V/J/no-such-record.md" "$BADREC"
 gate "$N_TEST"
 check "P3 a carry record that is a link to nothing does not open the merge" "$GATE_RC" "1"
 rm -f "$BADREC"
+
+rg checkout -q -B side "$M1"; printf 'side\n' > "$R/docs/side.md"; X=$(rci "side: docs/side.md")
+rg checkout -q -B trunk "$P"; mkdir -p "$R/docs"; printf 'trunk\n' > "$R/docs/trunk.md"; T=$(rci "trunk: docs/trunk.md")
+at sidemerge; rg merge -q --no-ff --no-edit "$X"; N_SIDE=$(rg rev-parse HEAD)
+rg checkout -q --detach "$J"
+carry "$N_SIDE" "$X"
+rg update-ref refs/remotes/origin/side "$X"
+base_row() {
+  gate "$N_SIDE" "$2"
+  check "14127 base $1: the merge check answers 1" "$GATE_RC" "1"
+  contains "14127 base $1: ...and names the base" "$GATE_OUT" "is not in the base GitHub names for this pull request"
+}
+rg symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/side
+gate "$N_SIDE" "$X"
+check "14127 base 0: the merge check answers 0" "$GATE_RC" "0"
+base_row 1 "$M2"
+rg symbolic-ref -d refs/remotes/origin/HEAD
+rg update-ref refs/remotes/origin/main "$X"
+base_row 2 "$M2"
+base_row 3 "$T"
+base_row 4 ""
+base_row 5 origin/main
+base_row 7 0123456789abcdef0123456789abcdef01234567
+rg update-ref refs/remotes/origin/main "$M2"
+carry "$N_MERGE" "$M1"
+gate "$N_MERGE" "$M1"
+check "14127 base 6: the merge check answers 0" "$GATE_RC" "0"
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all rows pass"

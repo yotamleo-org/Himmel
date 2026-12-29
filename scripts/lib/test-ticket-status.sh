@@ -3,6 +3,7 @@
 # Platform guard: POSIX bash 3.2+.
 # shellcheck disable=SC2034  # TS_OWNER_HELD is read by ts_owner in the sourced lib
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/ticket-status.sh
@@ -1124,7 +1125,7 @@ live_doc="$tmp/live-doc.md"
 if [ ! -d /proc/self ]; then
     _ts_no_live_session_on "$live_doc"; check "live sessions: without /proc a doc is never reported free" "$?" 1
 else
-cp "$(command -v sleep)" "$tmp/claude"
+stand_in_program "$(command -v sleep)" "$tmp/claude"
 WORKER_SESSION_DOC="$live_doc" "$tmp/claude" 30 &
 live_pid=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do

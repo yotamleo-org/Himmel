@@ -43,7 +43,7 @@ import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./ag
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
 import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
-import { legSync, readRoadmap } from "./roadmap";
+import { legSync, readRoadmap, userAreas } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
 import { optsOf, readReports, writeReports } from "./report-settings";
@@ -333,6 +333,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let storing = 0;
+  let literalsKnown = false, literalsFailed = false;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
@@ -348,12 +349,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     let raw = "";
     try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
     absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env)));
+    let failed = false;
+    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, () => { failed = true; })));
+    literalsFailed = failed;
+    literalsKnown ||= !failed;
     if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
   };
   const startLiteralsRead = (): { done: Promise<void>; slow: boolean; epoch: number } => {
     if (literalsRun && literalsRun.epoch === literalsEpoch) return literalsRun;
-    const run = { slow: false, epoch: literalsEpoch, done: readLiterals().catch(() => {}).finally(() => { if (literalsRun === run) literalsRun = null; }) };
+    const run = { slow: false, epoch: literalsEpoch, done: readLiterals().catch(() => { literalsFailed = true; }).finally(() => { if (literalsRun === run) literalsRun = null; }) };
     return literalsRun = run;
   };
   const invalidateLiterals = (): void => { literalsEpoch++; literalsAt = -Infinity; literalsDirty = true; };
@@ -848,6 +852,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
       bump();
       await freshLiterals();
+      if (!literalsKnown && path !== "/api/mode") {
+        const res = json({ error: literalsFailed
+          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
+          : "not ready yet: the keyring has not answered. Reload this page in a few seconds; if this stays, unlock or restart the system keyring." }, 503);
+        res.headers.set("retry-after", "2");
+        return res;
+      }
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
@@ -979,6 +990,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
         const renv = senv();
         const mirrorDir = jiraMirrorDir(renv);
+        const areas = userAreas(setupOpts.home);
         const first = (await trackerSources(renv, trackerRoot))[0];
         if (first === "none") return json(redactOut({ ...readRoadmap({ mirrorDir, none: true, workers: { state: "absent" } }), sync: [] }));
         if (first === "local" || (!first && trackerSetting(renv, trackerRoot) === "local")) {
@@ -994,7 +1006,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const workers = await readLegs(opts.legsScript ?? join(CHECKOUT, "scripts/config-ui/workers.sh"), env, opts.legsTimeoutMs);
         const driftLog = env.HIMMEL_ROADMAP_DRIFT_LOG || (env.TRACKER_HANDOVERS_DIR ? join(env.TRACKER_HANDOVERS_DIR, "roadmap-drift.tsv") : undefined);
         const nv = new URL(req.url).searchParams.get("nv") === "1";
-        const r = readRoadmap({ mirrorDir, projects: boardProjects(renv, opts.projects), planDir: env.HIMMEL_ROADMAP_PLAN_DIR || undefined, driftLog, workers, noVersion: nv });
+        const r = readRoadmap({ mirrorDir, areas, projects: boardProjects(renv, opts.projects), planDir: env.HIMMEL_ROADMAP_PLAN_DIR || undefined, driftLog, workers, noVersion: nv });
         return json(redactRoadmap({ ...r, sync: nv ? [] : legSync(r.tickets) }));
       }
       if (path === "/api/roadmap/history") {

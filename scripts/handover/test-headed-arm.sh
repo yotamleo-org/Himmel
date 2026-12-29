@@ -2850,12 +2850,19 @@ wait_record "$d" || true
 check "cs7 the off switch under a consult launches" "$rc7" 0
 d="$tmp/cs7-shadow"; mk_stub "$d" 1 alive HIMMEL-cs7shadow; cs_fixture "$d"
 mkdir -p "$d/shadow"
-for _x in busctl timeout; do printf '#!/bin/sh\ntouch "%s/ran-%s"\n' "$d/shadow" "$_x" > "$d/shadow/$_x"; chmod 755 "$d/shadow/$_x"; done
+for _x in busctl timeout; do
+  cat > "$d/shadow/$_x" <<EOF
+#!/bin/sh
+case "\$0:\$#:\$1" in */timeout:1:--version) [ -x /usr/bin/timeout ] || exit 1 ;; esac
+touch "$d/shadow/ran-$_x"
+EOF
+  chmod 755 "$d/shadow/$_x"
+done
 rc7=0
 env -u HEADED_ARM_CPUSLICE -u HEADED_ARM_BUSCTL -u HEADED_ARM_TIMEOUT HEADED_ARM_CGROUP_ROOT="$d/cg" PATH="$d/shadow:$PATH" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d/proc" HEADED_ARM_LOCK_DIR="$d/locks" \
   bash "$SCRIPT" HIMMEL-cs7shadow "$d/doc.md" "$d/signal-never" "$PAST" "$d/log" >/dev/null 2>&1 || rc7=$?
 wait_record "$d" || true
-check "cs7 a PATH-shadowed busctl and timeout are never executed" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
+check "cs7 the launcher uses neither PATH-shadowed busctl nor timeout" "$(find "$d/shadow" -name 'ran-*' | wc -l | tr -d ' ')" 0
 not_contains "cs7 a PATH-shadowed binary is never a command word in the launch argv" "$(cat "$d/record" 2>/dev/null)" " $d/shadow/"
 if [ -x /usr/bin/busctl ] && [ -x /usr/bin/timeout ]; then
   contains "cs7 the wrapper is started by the fixed bash, busctl and timeout, not a PATH lookup" "$(cat "$d/record" 2>/dev/null)" "-e $CS_BASH -p $CS_KIT/fleet-slice-exec.sh /usr/bin/busctl /usr/bin/timeout "

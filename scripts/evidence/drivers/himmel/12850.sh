@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the local CodeRabbit adapter deletes a coderabbit-local branch left behind by a dead run, and keeps a live run's branch, a worktree's branch and every other branch
 # verify: fix
-# mutate: scripts/cr/coderabbit-local.mjs:310
+# mutate: scripts/cr/coderabbit-local.mjs::try { reapOrphanBranches(root); } catch (e) { warn('orphan branches', e); }
 set -u
 # not-shown: a live CodeRabbit CLI review (https://docs.coderabbit.ai/cli/reference.md), a real failed branch deletion (the fixture plants the branch it would leave) and macOS
 

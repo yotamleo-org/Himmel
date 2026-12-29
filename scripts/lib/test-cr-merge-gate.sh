@@ -123,6 +123,7 @@ case "$1 $2" in
       # from cr-degraded-unresolved, which also carries blocking thread
       # evidence and would mask the fail-open with a legitimate block.
       cr-degraded-clean) echo "statuses boom" >&2; exit 1 ;;
+      status-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       # The verdict query flakes (a real 503 was observed live on this endpoint)
       # WHILE a coderabbit thread sits unresolved. The degraded verdict must not
       # short-circuit past that evidence (codex-1).
@@ -195,6 +196,7 @@ case "$1 $2" in
       # format drift, at the prior head.
       body-a2-drift) echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
       body-error)   exit 1 ;;
+      body-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       *)            echo '[]' ;;
     esac ;;
   # CodeRabbit's WALKTHROUGH issue comment — its second delivery
@@ -381,6 +383,10 @@ GH_STUB_MODE=body-outside t body-outside-diff-blocks 2
 GH_STUB_MODE=body-nitpick t body-nitpick-allows-with-note 0
 GH_STUB_MODE=body-drift   t body-drift-canary-blocks 2
 GH_STUB_MODE=body-error   t body-infra-error-fails-open 0
+GH_STUB_MODE=body-quota-pause t body-quota-pause-blocks 2
+grep -q "paused to save quota" "$TMP/out-body-quota-pause-blocks" || { echo "FAIL body-quota-pause reason missing"; fail=$((fail+1)); }
+GH_STUB_MODE=status-quota-pause t status-quota-pause-blocks 2
+grep -q "paused to save quota" "$TMP/out-status-quota-pause-blocks" || { echo "FAIL status-quota-pause reason missing"; fail=$((fail+1)); }
 
 grep -qi "format drift\|cannot count" "$TMP/out-body-outside-diff-blocks" || { echo "FAIL body-outside block reason missing"; fail=$((fail+1)); }
 grep -qi "nitpick=1" "$TMP/err-body-nitpick-allows-with-note" || { echo "FAIL body-nitpick ALLOW note missing on stderr"; fail=$((fail+1)); }
@@ -893,6 +899,24 @@ GH_STUB_BRANCH=feat/other rgj P4-other-branch-judge-go-does-not-carry 1
 GH_STUB_BRANCH_RC=1 rgj P4c-unreadable-branch-does-not-carry 1
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")"
 rgj P4b-no-judge-go-does-not-carry 1
+mkdir -p "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+fx_signed() { fx_amend "$1" | sed "s/codex-1/$2/" | node -e 'const a=require(process.argv[1]);process.stdout.write(JSON.stringify(a.sign(JSON.parse(require("fs").readFileSync(0,"utf8")))))' "$SCRIPT_DIR/../cr/ledger-amend-auth.js"; }
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-1)" "$(fx_jg)"
+rgj F11-signed-amend-counts 0
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-9)" "$(fx_amend "$FX_R")" "$(fx_jg)"
+rgj F12-unsigned-amend-after-a-signed-one-does-not-count 1
+has "$TMP/out-F12-unsigned-amend-after-a-signed-one-does-not-count" '^HOLD: codex has open finding.*codex-1' "F12 HOLD names the finding"
+printf 'x\n' > "$HOME/.config/himmel/go-hmac.key"
+git -C "$TMP/repo" config --local --unset himmel.coderabbit
+led "$(av "$FX_T" codex ok)" "$(av "$FX_T" claude ok)" "$(fx_finding "$FX_T")"
+rg F13-open-finding-still-holds 1
+has "$TMP/out-F13-open-finding-still-holds" '^HOLD: codex has open finding.*codex-1' "F13 HOLD names the finding"
+led "$(av "$FX_T" codex ok)" "$(av "$FX_T" claude ok)"
+rg F14-no-finding-reads-degraded 3
+has "$TMP/err-F14-no-finding-reads-degraded" 'degraded' "F14 says degraded"
+git -C "$TMP/repo" config --local himmel.coderabbit true
+rm -f "$HOME/.config/himmel/go-hmac.key"
 mf_rev() { git -C "$TMP/repo" rev-parse --verify "$1"; }
 mf_file() { printf '%s\n' "$2" > "$TMP/repo/$1" && fx_commit add "$1" && fx_commit commit -qm "$1"; }
 fx_commit checkout -qb mf-main

@@ -3532,7 +3532,9 @@ sanctioned-script path (`export "$n=1"`), a program word that hides both its
 
 **Suite concurrency budget.** Test suites share a machine-wide
 semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 3) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
+(default 3) under `~/.himmel/state/suite-semaphore`, one path per user whatever the `TMPDIR`. While copies of
+himmel from before that move still run, a run also takes the same slot in the older
+`/tmp/himmel-suite-semaphore-<uid>.d` and holds both until it ends, so old and new copies share one budget. Only the two
 sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
 of this worktree's suite runners; a directory option aimed outside the worktree
 is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once
@@ -3673,7 +3675,7 @@ and narrowing parts), messages to old threads, chief titles,
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
-  schedules are not judged.
+  schedules are not judged. Threads on a linked computer are not judged by these rules.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3739,6 +3741,34 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or the hook's `session_id` joins to a maintainer thread) a launch, delegate
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
+
+**Threads on a linked computer.** When the registered chief calls `t3_thread_send` with
+another computer in `environmentId` and a maintainer instance exists here, the guard
+asks that computer about the call's own `threadId` and `targetThreadId`, over SSH and at
+every call. Any other caller is denied under `linked-chief-only` without a connection;
+the other thread tools are denied. It sends `t3-maintainer-lib.sh` with the thread id on
+standard input; the other side looks the thread up in its own T3 database and settings
+and answers with one line: its environment id, the thread id and `worker`, `maintainer`
+or `unknown`. Himmel need not be installed there; `/bin/bash` must exist, and `python3`
+and `jq` in `/usr/bin`, `/bin` or `/usr/local/bin`. Only `worker` passes. The operator
+vouches for a computer by listing it: its answer is taken as given. `maintainer` is
+denied under `maintainer-thread`, for the chief too; `unknown`, an answer that does not
+fit, an error from ssh and no answer within 3 seconds are denied under
+`thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
+session there must read the same T3 data folder as the T3 service: where the service sets
+`T3CODE_HOME` only for itself, set it for SSH sessions too. The SSH
+name comes from `~/.himmel/config.json`, one entry per computer:
+`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH host alias
+must start with an ASCII letter or digit. The remaining characters may be ASCII letters,
+digits, `.`, `_` or `-`. SSH must know the host key and log in with a key without prompting.
+Without an entry the call is denied and no connection is made.
+The other thread tools are `t3_queue`, `t3_pending_request`, `t3_thread_update`,
+`t3_thread_organize`, `t3_thread_transfer`, `t3_thread_configure` and
+`link_pull_request`; settling and archiving a thread there pass as they do here. Where
+no maintainer instance exists, nothing is asked and every caller passes. This computer's
+own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A thread
+id inside another object, such as `delegatedFrom`, and a schedule are judged by this
+computer's own state.
 
 **Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
@@ -4050,6 +4080,8 @@ called from `scripts/handover/pr-merge.sh` (the GitHub forge; Bitbucket below) b
 mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
+
+The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal names `go.sh` and `merge-on-green.sh`. A pull request of another repository needs a GO only from a chief-spawned worker.
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
@@ -4470,8 +4502,16 @@ round's base; a `--pr` round, a carried head, a declared single-family review an
 to 600 s from the start and ends the adapter's process group. It prints one line,
 `coderabbit-local: reviewed at <head>: <n> findings` or `not reviewed at <head>:
 <reason>`, and lists critical and major points under `## CodeRabbit (advice)`.
-The list holds no marker and adds no ledger row. A held lock reads `busy`; the
-round does not try again.
+The list holds no marker and adds nothing to the critic ledger. A held lock is
+waited for, up to 9 minutes; then the review reads `busy`.
+
+**The count.** The adapter writes its own file,
+`<git-common-dir>/cr-coderabbit-reviews.jsonl`: one row when it starts, one when it
+ends, with the head and either the findings by rank and line or the reason it did
+not run. A head with only the start row counts as `interrupted`. No gate reads the
+file. `bash scripts/cr/cr-scores.sh --since <ISO time>` prints the per-head count
+under the other reviewers' tables; `node scripts/cr/coderabbit-count.mjs` prints
+it alone.
 
 **Operator ruling 2026-09-07 (superseded): the GitHub App is the CodeRabbit
 surface. There is no CLI.** The `coderabbit-review` wrapper (the CLI wrapper) and
@@ -4573,25 +4613,23 @@ REMOVE by the operator on 2026-09-29. Gate 3b no longer accepts a `codex-adv`
 availability row: a legacy row of that name is not cross-model evidence, so
 the panel's own non-Claude rows are the only source.
 
-### Main CI cadence — cron, not per merge
+### Main CI cadence — after a merge, one run at a time
 
-`ci.yml` has no `push: branches: [main]` trigger: a merge starts no run (it was
-~52 runs/day, half cancelled as superseded). Main is swept by `schedule` cron
-`43 1,8,15,22 * * *` (UTC; nominal gaps 7/7/7/3 h — cron cannot express an
-exact 7 h period, so the worst cron-string gap is 7 h; GitHub schedule delays
-of 4–9 h are observed on this repo, so the real gap can reach ~11–12 h) on the
-ubuntu-only fast tier, by the nightly
-cron `17 7 * * *` (`SUITE_TIER_MODE=all`, guard-corpus-full;
-nightly-only gates key on `github.event.schedule`, not `event_name`), and by
+`ci.yml` runs on a push to main. At most one push run (first attempt) goes at a
+time and only the newest merge waits behind it; a running one is not cancelled.
+Main is also swept by `schedule` cron `43 1,8,15,22 * * *` (UTC) on the
+ubuntu-only fast tier, by the nightly cron `17 7 * * *`
+(`SUITE_TIER_MODE=all`, guard-corpus-full; nightly-only gates key on
+`github.event.schedule`, not `event_name`), and by
 `gh workflow run ci.yml --ref main` on demand. PR triggers are unchanged.
 
-- **A break surfaces up to a nominal 7 h later (more when GitHub delays the
-  schedule) and spans several merges.** The cron run's
-  "Merge range since the previous main run" step summary lists
-  `git log --oneline <previous completed sweep>..<sha>` (best effort).
-- **A merge with no run at its sha is unknown, neither red nor green.** The red
-  signal is the newest completed cron or dispatch run on main
-  (`main-sweep-red.yml` gates on event `schedule`/`workflow_dispatch`; the
+- **A break surfaces within about two run lengths and can span several
+  merges.** The run's "Merge range since the previous main run" step summary
+  lists `git log --oneline <previous completed sweep>..<sha>` (best effort).
+- **A merge with no run at its sha is unknown, neither red nor green**; a merge
+  superseded while waiting has none. The red signal is the newest completed
+  push, cron or dispatch run on main
+  (`main-sweep-red.yml` gates on event `push`/`schedule`/`workflow_dispatch`; the
   nightly — recognised by a non-skipped guard-corpus-full (the script also
   still matches a `windows-latest` job, which no longer runs) —
   is skipped entirely, because its tier=all `shell-unit` has the same job name as
@@ -4600,7 +4638,7 @@ nightly-only gates key on `github.event.schedule`, not `event_name`), and by
   records the writing run's id and an older run never closes or refreshes it.
   `cut-tag.sh` refuses with `gh workflow run ci.yml --ref main` named when no run
   or no check-run exists at the sha.
-- **Tag cuts** therefore need a dispatched or cron run at the exact tip, green,
+- **Tag cuts** need a push, dispatched or cron run at the exact tip, green,
   before `cut-tag.sh`.
 
 ### CI-green merge gate
@@ -5639,6 +5677,10 @@ utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
    every concurrent session gets its own one-shot notice while the
    scheduler still holds exactly one job.
 
+In a T3 Code thread steps 1 and 2 do not run and nothing is scheduled: the hook
+blocks once with one line saying that T3 Code resumes the thread when its
+**Resume after usage limits** setting is on.
+
 This hook is a WATCHDOG, not a guard — it inverts the directory's
 fail-closed convention, with a two-grade failure policy:
 - **Absence of signal** (missing/unparseable cache, stale cache *below
@@ -6549,7 +6591,8 @@ no scheduled resume and no handover.
 **On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
-per session — the model is told: resume armed, write a handover now). The
+per session — the model is told: resume armed, write a handover now; in a T3
+Code thread nothing is scheduled and it gets the one line described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.

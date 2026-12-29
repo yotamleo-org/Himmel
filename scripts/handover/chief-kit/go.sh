@@ -103,17 +103,15 @@
 #      the GO key cannot be minted or read, or the write failed; also scripts/lib/go-gate.sh
 #      failed to source or did not define chief_worker (fail closed - writing a GO
 #      is sensitive enough that a broken shared lib must never read as "not a worker")
-#   2  usage (arg count, non-digit PR, sha not exactly 40 lowercase hex, a
-#      malformed --trust-reviewed id); also
-#      a relative-entry copy handed off (anchor-handoff.sh) and
+#   2  usage (arg count, non-digit PR, sha not exactly 40 lowercase hex, a malformed --trust-reviewed
+#      id); also a relative-entry copy handed off (anchor-handoff.sh) and
 #      refused - HIMMEL_REPO unset/empty, or the anchor carries no copy
-#   3  refused: run from a chief-spawned worker (a judge included:
-#      "the judge is a worker") - a worker never writes its own GO
-#   3  refused: run from a chief relay - only the chief writes a GO
+#   3  refused: run from a chief-spawned worker (a judge included: "the judge is a worker"), since
+#      a worker never writes its own GO, or from a chief relay - only the chief writes a GO
 #   3  refused: an operator read-back is owed on the chief inbox (reply-readback.sh gate: an open
 #      READ-BACK-OWED mark, or a CHIEF_NAME whose inbox cannot be resolved); confirm it, then re-run
 #   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
-#   5  refused: --trust-reviewed <qid> has no GO verdict for <head>
+#   5  refused: --trust-reviewed <qid> has no GO verdict for <head> (none carried over clean merges of main)
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
 #   7  refused: --repo PR is not OPEN at <head>, MERGEABLE and on the adapter's GO base
 #      (pin_branch when the row has one, else himmel_branch; an adopted repo: its default branch),
@@ -140,6 +138,8 @@
 #      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
 #      marker is left on a refused or stalled read, not on the cut). A cut AFTER the GO file is written is exit 0.
 #  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
+#  13  refused: --contract contradicts the PR text, a hold stands (a label, a merge-hold: line), a
+#      judge for <head>, or for another head with no judge's GO since, has no verdict, or one of the three cannot be read
 #
 # GO_DEADLINE (whole seconds, default 570, 0 = none) bounds the whole run; the script re-runs
 # itself under timeout, as ready-check.sh does.
@@ -327,13 +327,14 @@ if [ "$SHA_OK" -ne 1 ] || [ "${#SHA}" -ne 40 ]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+unset -f go_pr_hold _go_pr_hold go_judge_pending go_judge_pending_holds 2>/dev/null || true
 
 # chief_worker is the same shared predicate merge-on-green.sh and
 # block-unresolved-cr-merge.sh enforce with - go.sh is the writer those two
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
+unset -f agy_lane_role _go_agy_role_at _go_agy_role_ps _go_agy_kind _go_agy_exe _go_agy_env_has _go_agy_home_ok go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_merge_only go_supersede_from_snap go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo go_covering_go go_protected_word go_head_go go_earlier_nogo go_nogo_pair _go_pr_records _go_real_go_at _go_scrub _go_no_scope _go_copy _go_same 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
@@ -346,11 +347,13 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-
         || ! declare -F go_adapter_entry >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1 \
         || ! declare -F go_adopted_entry >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
-        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
+        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 || ! declare -F go_merge_only >/dev/null 2>&1 \
         || ! declare -F go_supersede_from_snap >/dev/null 2>&1 || ! declare -F go_supersede_of >/dev/null 2>&1 || ! declare -F go_newest_real_go >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_header_lines >/dev/null 2>&1 \
-        || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 || ! declare -F go_protected_word >/dev/null 2>&1; then
+        || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 || ! declare -F go_protected_word >/dev/null 2>&1 \
+        || ! declare -F go_judge_pending_holds >/dev/null 2>&1 \
+        || ! declare -F _go_pr_hold >/dev/null 2>&1 || ! declare -F go_judge_pending >/dev/null 2>&1; then
     echo "go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker marker check must fail closed, not silently no-op)" >&2
     exit 1
 fi
@@ -578,22 +581,6 @@ elif [ "$FORK_SET" -eq 1 ]; then
     GITDIR=${_gfc_has:-${_gfc_first:-$PWD}}
 fi
 
-if [ "$TRUST_SET" -eq 1 ]; then
-    trust_rc=0
-    REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$GITDIR") || trust_rc=$?
-    if [ "$trust_rc" -ne 0 ]; then
-        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
-        [ "$trust_rc" -ne 3 ] || exit 10
-        exit 5
-    fi
-fi
-
-# a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
-# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
-# the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
-# vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
-# in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
-# or any read error refuses: it needs a real judge.
 _go_header_field() { sed -n "s/^$1: //p" <<< "$2" | head -n 1; }
 _go_bound_header() {
     local header
@@ -615,6 +602,60 @@ _go_strong_snapshot() {
     case "$cls" in deep|top) ;; *) return 1 ;; esac
     go_check_verdict_route "$1" "$ANCHOR" "$2" "$3" "" "$GITDIR" full-floor "$(go_protected_word "$GITDIR" "$ANCHOR" "$SHA")" </dev/null >/dev/null 2>&1
 }
+_go_evidence_dir() {
+    local s
+    . "$HERE/../../lib/himmel-tmp.sh" || return 1
+    s=$(himmel_judge_scratch_root) && [ -n "$s" ] || return 1
+    [ -d "$s" ] || { (umask 077; mkdir -p "${s%/*}") && { { mkdir -m 700 "$s" && chmod g-s "$s"; } || [ -d "$s" ]; }; } 2>/dev/null || return 1
+    mktemp -d "$s/$1.XXXXXX" # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
+}
+
+_go_carry_merge() {
+    local scope f line judged evd out
+    scope=$(go_verdict_scope "$ANCHOR" "") || return 0
+    ! grep -qrF "for head \`$SHA\`" "$ROOT/$scope/verdicts/$TRUST" 2>/dev/null || return 0 # swallow-ok: an unreadable or absent directory is refused by go_trust_verdict below
+    for f in "$ROOT/$scope/verdicts/$TRUST"/*.md; do
+        [ -f "$f" ] || continue
+        line=$(go_verdict_line "$f") || return 0
+        # shellcheck disable=SC2016
+        judged=$(sed -nE 's/^\*\*GO\*\* for head `([0-9a-f]{40})`\.?$/\1/p' <<< "$line")
+        [ -n "$judged" ] || continue
+        go_merge_only "$GITDIR" "$judged" "$SHA" || continue
+        { go_verdict_snapshot "$f" && _go_strong_snapshot "$GO_VERDICT_SNAP" "$judged" "$TRUST"; } || continue
+        if ! evd=$(_go_evidence_dir go-carry); then
+            echo "go: no automatic carry: the judge scratch root was refused or unwritable (set HIMMEL_TMP_ROOT to a disk directory)" >&2
+            return 0
+        fi
+        if printf 'only clean merges of main separate %s from %s, so the GO of %s carries.\n' "$judged" "$SHA" "$TRUST" > "$evd/evidence.md" \
+            && out=$(cd "$GITDIR" && bash "$HERE/write-verdict.sh" "$TRUST" GO "$SHA" --pr "$PR" --delta-noop "$judged" --evidence-file "$evd/evidence.md" --model go-carry --effort script 2>&1); then
+            rm -rf "$evd"
+            return 0
+        fi
+        rm -rf "$evd"
+        echo "go: no automatic carry from ${judged:0:8}: ${out:-cannot write the evidence}" >&2
+    done
+}
+
+if [ "$TRUST_SET" -eq 1 ] && [ "$FIX_SET" -eq 0 ] && [ -z "$VREPO" ]; then
+    _go_carry_merge
+fi
+
+if [ "$TRUST_SET" -eq 1 ]; then
+    trust_rc=0
+    REASON=$(go_trust_verdict "$ROOT" "$TRUST" "$SHA" "$ANCHOR" "$PR" "$VREPO" "$GITDIR") || trust_rc=$?
+    if [ "$trust_rc" -ne 0 ]; then
+        echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $REASON No GO written." >&2
+        [ "$trust_rc" -ne 3 ] || exit 10
+        exit 5
+    fi
+fi
+
+# a `delta: no-op` verdict (write-verdict.sh --delta-noop) stands in for a judge only
+# while go-gate.sh's go_noop_carry (the one carry rule auto-go.sh runs too) holds and
+# the delta of every hop of its chain is still a clean merge of main that classifies none. A real GO at the head is
+# vetoed by any judge's NO-GO at or after it (go_nogo_after). The PR's commits are read
+# in $GITDIR, where delta-class.sh reads them too; a trust or finding delta, a NO-GO
+# or any read error refuses: it needs a real judge.
 if [ "$TRUST_SET" -eq 1 ]; then
     REAL=0 NOOP=0 REAL_STRONG=0
     if ! NSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
@@ -776,6 +817,182 @@ if [ "$FIX_SET" -eq 0 ]; then
     fi
 fi
 
+NWO=$(cd "$ANCHOR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || NWO=""
+[ "$FORK_SET" -eq 0 ] || [ -z "$NWO" ] || NWO="$FORK"
+if [ -z "$NWO" ]; then
+    if _go_quota_report "$GO_REFUSED"; then
+        echo "go: could not evaluate PR #$PR at $SHA - the repo name read (gh repo view) was refused or stalled, so nothing was judged. No GO written." >&2
+        exit 11
+    fi
+    echo "go: cannot resolve this repo's owner/name (gh repo view failed) - no GO written; the mac binds the repo" >&2
+    exit 1
+fi
+
+_go_refuse13() {
+    echo "go: refusing the GO for PR #$PR at $SHA - $1. No GO written." >&2
+    [ -z "${2:-}" ] || printf '    %s\n' "$2" >&2
+    exit 13
+}
+_go_unread13() {
+    if _go_quota_report "$GO_REFUSED"; then
+        echo "go: could not evaluate PR #$PR at $SHA - the GitHub read for the contract or the hold was refused or stalled, so nothing was judged. No GO written." >&2
+        exit 11
+    fi
+    _go_refuse13 "$1"
+}
+_go_body_contract() {
+    printf '%s\n' "$1" | awk '
+        /^[ \t]{0,3}(```|~~~)/ {
+            s = $0; sub(/^[ \t]+/, "", s); c = substr(s, 1, 1); n = 0
+            while (substr(s, n + 1, 1) == c) n++
+            if (!fence) { fence = 1; fc = c; fl = n }
+            else if (c == fc && n >= fl && substr(s, n + 1) ~ /^[ \t]*$/) fence = 0
+            next }
+        !fence && /^completes-ticket:[ \t]*yes[ \t]*$/ { y = 1 }
+        !fence && /^completes-ticket:[ \t]*no[ \t]*$/ { o = 1 }
+        END { print (y && o ? "both" : y ? "yes" : o ? "no" : "none") }'
+}
+_go_contract_ok() {
+    local want="$1" view title body says key ans owed rc=0 left="" way="" reader="$ANCHOR/scripts/lib/pr_remainder.py" fix="Correct the PR text, then run go.sh again"
+    view=$(GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" pr view "$PR" --repo "$NWO" --json title,body 2>/dev/null) || _go_unread13 "the PR text cannot be read from GitHub, so --contract $want cannot be compared with it. Run go.sh again when GitHub answers"  # swallow-ok: a failed read refuses the GO
+    { title=$(jq -er '.title' <<< "$view") && body=$(jq -r '.body // ""' <<< "$view"); } 2>/dev/null \
+        || _go_refuse13 "GitHub's answer for the PR text is not readable, so --contract $want cannot be compared with it. Run go.sh again"
+    body=${body//$'\r'/}
+    says=$(_go_body_contract "$body")
+    case "$says" in
+        yes|no|none) ;;
+        both) _go_refuse13 "the PR text says both completes-ticket: yes and completes-ticket: no. $fix" ;;
+        *) _go_refuse13 "the completes-ticket: line of the PR text cannot be read, so --contract $want cannot be compared with it. Run go.sh again" ;;
+    esac
+    [ -n "$want" ] || return 0
+    if [ "$want" = no ]; then
+        [ "$says" != yes ] || _go_refuse13 "--contract no, but the PR text says completes-ticket: yes. $fix"
+        return 0
+    fi
+    key=$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1; declare -F ticket_key_from_title >/dev/null || exit 3; ticket_key_from_title "$title") || rc=$?
+    case "$rc:$KEYLESS_DEP" in
+        0:*|1:1) ;;
+        1:*) _go_refuse13 "--contract yes, but the PR title carries no [KEY], so what is left of its ticket is unknown. Put the key in the title, then run go.sh again" ;;
+        *) _go_refuse13 "$HERE/../../lib/ticket-status.sh cannot be loaded, so the ticket of the PR is unknown. Bring that checkout up to date, then run go.sh again" ;;
+    esac
+    ans=none
+    [ -z "$key" ] || ans=$(printf '%s' "$body" | python3 -I "$reader" "$key" 2>/dev/null) || ans=""  # swallow-ok: an empty answer refuses below
+    case "${ans%%$'\t'*}" in
+        none|handed-off) ;;
+        remaining|owed) left="leaves work on $key (${ans//$'\t'/ })" ;;
+        *) _go_refuse13 "what the PR text leaves on $key cannot be read ($reader gave no answer). Bring that checkout up to date, then run go.sh again" ;;
+    esac
+    if [ -n "$left" ] && [ "$says" != yes ]; then
+        rc=0
+        owed=$(. "$HERE/../../lib/ticket-status.sh" >/dev/null 2>&1; printf '%s' "$body" | ts_owed_chief_steps "$reader" "$key" 2>/dev/null) || rc=$?
+        case "$rc" in
+            0) way="The chief cannot owe this step: $(cut -f2- <<< "$owed" | paste -sd ';' -). Make it owed → proof or a Remaining: line, then run go.sh with --contract no" ;;
+            1) way="Run go.sh with --contract no" ;;
+            *) _go_refuse13 "the owed lines of the PR text on $key cannot be read ($reader gave no answer). Bring that checkout up to date, then run go.sh again" ;;
+        esac
+    fi
+    case "$says:${left:+left}" in
+        no:left) _go_refuse13 "--contract yes, but the PR text says completes-ticket: no and $left. $way" ;;
+        no:) _go_refuse13 "--contract yes, but the PR text says completes-ticket: no and names nothing that is left. $fix" ;;
+        yes:left) _go_refuse13 "--contract yes, but the PR text says completes-ticket: yes and $left. $fix" ;;
+        none:left) _go_refuse13 "--contract yes, but the PR text $left. $way" ;;
+    esac
+}
+_go_seen() {
+    local p="$1"
+    case "$p" in /*) ;; *) return 2 ;; esac
+    if [ -e "$p" ] || [ -L "$p" ]; then return 0; fi
+    while p=${p%/*}; [ -n "$p" ]; do
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        [ -d "$p" ] && [ -x "$p" ] && return 1
+        return 2
+    done
+    return 1
+}
+_go_hold_doc() {
+    local reg="${HOME:-}/.himmel/state/cp/chief-target.json" named pick rc=0 name="Name the chief document with --doc"
+    HOLD_DOC=""
+    HOLD_NOTE="no chief document is named or registered, so no merge-hold: line was read"
+    if [ "$DELIVER_DOC_SET" -eq 1 ]; then
+        [ -n "$DELIVER_DOC" ] || _go_refuse13 "--doc was given without a path, so the merge-hold: lines were not read. $name, or leave --doc out"
+        HOLD_DOC=$DELIVER_DOC HOLD_NOTE=""
+        return 0
+    fi
+    if [ -n "${HIMMEL_BUS_NAME:-}" ]; then
+        named="$ROOT/$HSCOPE/$HIMMEL_BUS_NAME.md"
+        _go_seen "$named" || rc=$?
+        case "$rc" in
+            0) HOLD_DOC=$named HOLD_NOTE=""; return 0 ;;
+            1) rc=0 ;;
+            *) _go_refuse13 "whether the chief document $named exists is unknown, because a folder above it cannot be entered. $name" ;;
+        esac
+    fi
+    _go_seen "$reg" || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 0 ;;
+        *) _go_refuse13 "whether the register of chiefs $reg exists is unknown, because a folder above it cannot be entered. $name" ;;
+    esac
+    pick=$(jq -rs --arg n "$NWO" '
+        if length == 1 and (.[0] | type == "object" and .v == 1 and (.chiefs | type) == "object"
+            and all(.chiefs[]; type == "object" and (.nwo | type) == "string"
+                and (.mode == "t3" or .mode == "native-waiter") and (.state == "active" or .state == "pending")
+                and (.primary == null or (.primary | type) == "boolean")
+                and (.registered_epoch == null or (.registered_epoch | type) == "number")
+                and has("doc") and (.doc == null or ((.doc | type) == "string" and .doc != ""))))
+        then [.[0].chiefs | to_entries[] | select((.value.nwo | ascii_downcase) == ($n | ascii_downcase) and .value.doc != null)]
+            | sort_by(.value.primary == true, .value.registered_epoch // 0) | last // {key: "", value: {primary: true, doc: ""}}
+            | "\(if .value.primary == true then "" else .key end)\t\(.value.doc)"
+        else error("not a whole, valid register") end' "$reg" 2>/dev/null) \
+        || _go_refuse13 "the register of chiefs $reg is not whole or not valid, so the chief document with the merge-hold: lines is unknown. $name"
+    HOLD_DOC=${pick#*$'\t'}
+    [ -z "$HOLD_DOC" ] || HOLD_NOTE=""
+    [ -z "${pick%%$'\t'*}" ] || HOLD_NOTE="the primary chief has no document, so the merge-hold: lines were read from $HOLD_DOC of chief ${pick%%$'\t'*}"
+}
+HOLD_NOTE=""
+if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
+    KEYLESS_DEP=0
+    ! grep -qxF '[PASS] 23. core: skipped (dependency-only PR, no key)' <<< "$READY_OUT" || KEYLESS_DEP=1
+    _go_contract_ok "$CONTRACT"
+    _go_hold_doc
+    HOLD_ARGS=("$NWO" "$PR" "$ANCHOR")
+    [ "$KEYLESS_DEP" -eq 0 ] || HOLD_ARGS=(--keyless-ok "${HOLD_ARGS[@]}")
+    [ -z "$HOLD_DOC" ] || HOLD_ARGS+=("$HOLD_DOC")
+    HOLD_RC=0
+    HOLD_WHY=$(GH_READ_REFUSED_FILE="$GO_REFUSED" GH="$GH_READ" _go_pr_hold "${HOLD_ARGS[@]}") || HOLD_RC=$?
+    case "$HOLD_RC:$HOLD_WHY" in
+        1:*) ;;
+        "0:the chief doc's Live state holds "*) _go_refuse13 "on hold: $HOLD_WHY, in $HOLD_DOC. Run go.sh again when that line is gone" ;;
+        0:*" carries the label "*) _go_refuse13 "on hold: $HOLD_WHY. Run go.sh again when the label is gone" ;;
+        0:*" title carries no ticket key"*) _go_refuse13 "$HOLD_WHY. Put the ticket's [KEY] in the title, then run go.sh again" ;;
+        0:"cannot read "*" from Jira"|0:"Jira's answer for "*) _go_unread13 "the holds cannot be checked: $HOLD_WHY. Run go.sh again when Jira answers. If that is no ticket but a word of the title (such as UTF-8), change the title first" ;;
+        0:*) _go_unread13 "the holds cannot be checked: $HOLD_WHY. Run go.sh again when that can be read" ;;
+        *) _go_refuse13 "the holds cannot be checked (go_pr_hold exit $HOLD_RC). Bring the checkout go.sh runs from up to date, then run go.sh again" ;;
+    esac
+    if ! PEND=$(go_judge_pending "$ROOT/$HSCOPE" "$PR" "$SHA" "$(date +%s)"); then
+        case "$PEND" in
+            "the judge-pending marker "*|"cannot read the judge-pending marker "*) PEND="$PEND. The chief reads that file and removes it by hand if it is broken or misnamed" ;;
+        esac
+        _go_refuse13 "whether a judge is still running is unknown: $PEND"
+    fi
+    if [ -n "$PEND" ]; then
+        read -r PQ PAT _ PSPEC <<< "$(printf '%s\n' "$PEND" | sort -k3,3nr | head -n 1)"
+        PEND="judge $PQ was sent out for this head at $PAT and has no verdict yet. Wait for its verdict"
+        [ -f "$PSPEC" ] && [ -r "$PSPEC" ] \
+            || _go_refuse13 "$PEND. If it died, the chief sends it out again under the same id; its spec $PSPEC is gone, so that needs a new spec with the qid $PQ"
+        _go_refuse13 "$PEND. If it died, the chief sends it out again under the same id, with the command on the next line and one Agent call" \
+            "$(printf 'python3 -I %q %q --chief %q --dispatch-json' "$HERE/gen-judge-brief.py" "$PSPEC" "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")"
+    fi
+    PEND_RC=0
+    PEND=$(go_judge_pending_holds "$ROOT" "$HSCOPE" "$PR" "$GITDIR" "$SHA" "$ANCHOR" "$(date +%s)") || PEND_RC=$?
+    case "$PEND_RC" in
+        0) ;;
+        1) read -r PHEAD PQ _ <<< "$PEND"
+           _go_refuse13 "judge $PQ has no verdict yet for head ${PHEAD:0:8}. Wait for its verdict, or get a judge's GO at this head, which clears it" ;;
+        *) _go_refuse13 "whether a judge is still running is unknown: $PEND" ;;
+    esac
+fi
+
 if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     PRED_CHECK="${GO_PRED_CHECK:-$HERE/chain-plan-core.sh}"
     PRED_RC=0 PRED_OUT=""
@@ -815,17 +1032,6 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         fi
         echo "go: note - PR #$PR's predecessor refusal (above) is overridden: \"$PRED_OVERRIDE\"; an override row is written for each pair" >&2
     fi
-fi
-
-NWO=$(cd "$ANCHOR" && GH_READ_REFUSED_FILE="$GO_REFUSED" "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || NWO=""
-[ "$FORK_SET" -eq 0 ] || [ -z "$NWO" ] || NWO="$FORK"
-if [ -z "$NWO" ]; then
-    if _go_quota_report "$GO_REFUSED"; then
-        echo "go: could not evaluate PR #$PR at $SHA - the repo name read (gh repo view) was refused or stalled, so nothing was judged. No GO written." >&2
-        exit 11
-    fi
-    echo "go: cannot resolve this repo's owner/name (gh repo view failed) - no GO written; the mac binds the repo" >&2
-    exit 1
 fi
 
 if [ -z "${HOME:-}" ]; then
@@ -885,6 +1091,7 @@ if ! { printf 'pr=%s\nhead=%s\nby=%s\nat=%s\n' "$PR" "$SHA" "$BY" "$AT" \
     echo "go: could not write $DEST" >&2
     exit 1
 fi
+[ -z "$HOLD_NOTE" ] || echo "go: note - $HOLD_NOTE" >&2
 
 if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_MODEL" ] || GO_MODEL="${HIMMEL_VERDICT_MODEL:-}"

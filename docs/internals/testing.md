@@ -355,13 +355,17 @@ fails the check when:
 - a suite ran red;
 - a suite was left unrun.
 
-The main cron sweep (`ci.yml` has no push-to-main trigger),
-a `workflow_dispatch` and the nightly schedule keep the full sweep.
-`scripts/ci/daily-suites.sh` also runs the slow suites of
-`scripts/ci/full-run-leaves-out.txt` once a day on `main` off GitHub and reports
-a red, a missing result and a missed day. `SUITE_LEAVE_OUT_LIST` makes the
-runner skip the suites of such a list; no workflow sets it yet. When a main
-sweep is red, the aggregator records
+The push run on main, the main cron sweep,
+a `workflow_dispatch` and the nightly schedule run the full sweep minus the
+suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
+those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
+on `main` off GitHub and reports a red, a missing result and a suite with no
+result since the last scheduled run. A manual full run leaves them out as well, so before a release tag every listed
+suite needs a `pass` row in `~/.himmel/state/daily-suites.tsv`; check the commit
+and the time on each row. The chief's tick also reports a daily job that stands
+still: in a watched repo that holds the list, its `cadence=` field reads
+`daily-suites:…:MISSED` when that file is missing or was last written more than
+36 hours ago. When a main sweep is red, the aggregator records
 `impacted-suites.sh --selector-miss` rows in the step summary and in the
 `selector-miss-ledger` artifact. Those rows name the red suites a PR run
 would not have selected.
@@ -520,11 +524,17 @@ plan is computed from the suite list alone, so every shard derives the same
 partition independently with no coordination, and the union of the shards is
 still exactly the unsharded run list.
 
-- **What it is.** A snapshot of one real matrix run's per-suite wall clock,
+- **What it is.** A snapshot of real main runs' per-suite wall clock,
   keyed by the suite path *exactly as the runner prints it*. It tunes balance
   only — it can never change **which** suites run.
 - **A suite missing from it** is assigned the median of the rows present, so a
   new suite is packed like an average one, never dropped.
+- **Renewing it.** `bash scripts/ci/ledger-drift.sh --renew suite-durations.renewed.tsv`
+  uses the last five green `main` runs. A suite needs at least three measurements.
+  An existing row changes only when the median differs by more than 25% and
+  more than 15 seconds. The daily `ledger-drift` workflow offers the list and
+  report in the `suite-durations-renewed` artifact. Review both before copying
+  the list into `scripts/ci/suite-durations.tsv` in a single pull request.
 - **A row naming a suite that no longer exists** is ignored for assignment —
   it matches no eligible suite — though its duration still counts toward the
   median that unknown suites inherit.
@@ -560,18 +570,6 @@ still exactly the unsharded run list.
   `wc -c`), since a clean short read can still produce a complete plan over
   partially loaded durations and pass the completeness half alone.
 - `SUITE_DURATIONS=<path>` overrides the ledger path (the shard tests use it).
-
-**Refresh** — replay one `shell-unit-shard` matrix run's logs (all shards at
-once), then replace the rows and update the `source:` line in the header:
-
-```bash
-gh run view <run-id> --log \
-  | sed -nE 's/.*\[(PASS|FAIL)\] ([^ ]+) \(([0-9]+)s\).*/\2\t\3/p' \
-  | sort -u
-```
-
-Refresh when the corpus has moved enough that the shard times skew; it is
-bumped on demand, not maintained by CI.
 
 ## Lanes suite
 

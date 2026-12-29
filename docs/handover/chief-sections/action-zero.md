@@ -1,6 +1,6 @@
 # Chief section — ACTION ZERO steps 2 to 7
 
-Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not `ok`. `action-zero.sh` already runs these six steps and prints one verdict line each; the full output sits in the `.action-zero.txt` file beside the chief doc. `<repo>` is the repo and `<root>` the handover root, both named in the doc's preface; `<prefix>` is the session prefix of the doc's step-1 call. Moved verbatim from the template.
+Read on demand from the chief doc's `## ACTION ZERO`, when a verdict line is not `ok`. `action-zero.sh` already runs steps 2 through 6 and step 8 and prints one verdict line each; the full output sits in the `.action-zero.txt` file beside the chief doc. `<repo>` is the repo and `<root>` the handover root, both named in the doc's preface; `<prefix>` is the session prefix of the doc's step-1 call. Moved verbatim from the template.
 
 2. **Locks at the ROOT, not your bucket** (the bucket reports a false "no held
    locks"): `HANDOVER_DIR="<root>" bash "<repo>/scripts/handover/queue-lock.sh" status --sweep "<root>"`.
