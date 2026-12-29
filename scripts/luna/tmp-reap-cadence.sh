@@ -44,13 +44,18 @@ fi
 case "$SUBCMD" in arm | status | disarm | lock | log) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
 cmd_log() {
-  local history="$LOG.d" archive="" keep=0
+  local history="$LOG.d" archive="" keep=0 home
   umask 077
   [ ! -L "$history" ] && [ ! -L "$LOG" ] || return 1
   mkdir -p "$history" && LC_ALL=C find "$history" -maxdepth 1 -type f \
     -name 'run.[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9].gz' -mmin +10080 -delete ||
     echo "tmp-reap-cadence: cannot prune $history; running anyway" >&2
   if [ -f "$LOG" ]; then
+    # shellcheck source=../lib/canon-path.sh
+    . "$HIMMEL_ROOT/scripts/lib/canon-path.sh" || return 1
+    home="$(canon_path "$(cadence_user_home)")" || return 1
+    LOG="$(set -P; canon_path_partial "$LOG")" || return 1
+    case "$LOG" in "$home/.himmel/tmp-reap.log") ;; *) return 1 ;; esac
     if ! { archive="$(mktemp "$history/run.XXXXXXXX")" && gzip -c <"$LOG" >"$archive" && touch -r "$LOG" "$archive" && mv "$archive" "$archive.gz"; }; then
       rm -f "$archive"
       keep=1

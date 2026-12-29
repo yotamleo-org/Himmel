@@ -280,6 +280,13 @@ OUT="$(cd "$TMP_ROOT" && bash "$SCRIPT" log "" true 2>&1)"
 assert_rc "log rejects an empty path" 1 "$?"
 assert_contains "an empty log path reports usage" "usage: tmp-reap-cadence.sh log" "$OUT"
 [ ! -e "$TMP_ROOT/.d" ] && pass "an empty path creates no history" || fail "an empty path creates no history"
+for other in "$HOME/.himmel/other.log" "$HOME/.himmel/../tmp-reap.log"; do
+    printf 'untouched\n' >"$other" || exit 1
+    TMP_REAP_CADENCE_LOG="$other" run log "$other" true
+    assert_rc "log rejects $other" 1 "$RC"
+    [ "$(cat "$other")" = untouched ] && pass "rejected log stays intact" || fail "rejected log stays intact"
+    if compgen -G "$other.d/run.*.gz" >/dev/null; then fail "rejected log has an archive"; else pass "rejected log has no archive"; fi
+done
 touch "$CSTATE/fail-list"
 run arm
 assert_rc "an unreadable crontab refuses arm" 3 "$RC"
