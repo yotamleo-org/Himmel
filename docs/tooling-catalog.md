@@ -78,7 +78,7 @@ Bash(rm -Fr *)
 Bash(rm --recursive *)
 ```
 
-`permissions.allow` has 176 entries; read them in `.claude/settings.json`.
+`permissions.allow` has 175 entries; read them in `.claude/settings.json`.
 <!-- END GENERATED permissions -->
 
 ---
@@ -139,7 +139,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/`, version `0.1.1` | ON-DEMAND | `auditor`, `user` |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
-| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.29` | ALWAYS (floor) | all |
+| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.30` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
@@ -674,7 +674,7 @@ retired earlier and the ids were NOT renumbered), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
-stale pipeline-cadence runners, C9 auto-arm scheduler backend (reads
+stale pipeline-cadence runners, C9 scheduler backend (reads
 `scripts/lib/scheduler-backend.sh`; never sudos), C129 periodic state-store freshness
 (`scripts/lib/state-health-registry.tsv`: FAIL when a store is past its limit or its writer's last run failed),
 
@@ -749,19 +749,18 @@ utility's own two-file-path invocation).
 
 ---
 
-## auto-arm scheduler backend (`scripts/lib/scheduler-backend.sh`)
+## scheduler backend (`scripts/lib/scheduler-backend.sh`)
 
-Pure, sourceable, bash-3.2-safe detection/remediation lib whose status mirrors
-what `arm-resume.sh` actually selects (linux=`at`+atd else crontab,
-macos=crontab) so the usage-cap auto-resume can't silently no-op on a
-missing/dead backend. `scheduler_backend_os` / `_status` (`ok|ok-cron|disabled|
+Pure, sourceable, bash-3.2-safe detection/remediation lib for the OS scheduler
+(linux=`at`+atd else crontab, macos=crontab), so a scheduled job can't silently
+no-op on a missing/dead backend. `scheduler_backend_os` / `_status` (`ok|ok-cron|disabled|
 missing`) / `_remediation`. Consumed by `/himmel-doctor` C9 and the installers.
 Enable lives in installers (needs sudo): `ubuntu.sh` installs+enables `at`/atd;
 **`scripts/machine-setup/macos.sh`** (ALPHA, unvalidated — adopters validate +
 file issues) wires the statusline + auto-arm hook + verifies crontab, reusing the
 idempotent `scripts/lib/register-auto-arm-hook.sh`. Tests:
 `scripts/lib/test-scheduler-backend.sh`, `scripts/machine-setup/test-macos.sh`,
-`scripts/lib/test-register-auto-arm-hook.sh`, macOS cases in `scripts/handover/test-arm-resume.sh`.
+`scripts/lib/test-register-auto-arm-hook.sh`.
 
 ---
 
