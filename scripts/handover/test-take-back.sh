@@ -181,7 +181,7 @@ M="$T/mog-root"
 mkdir -p "$M/.locks/go" || exit 1
 tb_anchor() {
     cp "$SCRIPT_DIR/../lib/git-clean.sh" "$1/scripts/lib/" || return 1
-    printf '#!/usr/bin/env bash\n[ -z "${STUB_TB_REFUSE:-}" ] || { echo "REFUSED not-exact: stub"; exit 1; }\nif [ -n "${STUB_TB_OK:-}" ]; then echo . >> "%s/proofs"; [ "$(wc -l < "%s/proofs")" -le "$STUB_TB_OK" ] || { echo "REFUSED not-exact: main moved"; exit 1; }; fi\necho "ok m"\n' "$T" "$T" > "$1/scripts/handover/take-back.sh"
+    printf '#!/usr/bin/env bash\n[ -z "${STUB_TB_REFUSE:-}" ] || { echo "REFUSED not-exact: stub"; exit 1; }\necho "ok m"\n' > "$1/scripts/handover/take-back.sh"
 }
 approve() {
     local mac
