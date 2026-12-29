@@ -301,6 +301,10 @@ has "ready runs: a READY row with no run says none" "$cb" "failures included): n
 cb="$(cbrief "$WORK/ceilings.tsv" T GEN_JUDGE_BRIEF_STATE="$WORK/ready-old.sh")"
 lacks "ready runs: another head's READY row adds no item" "$cb" "READY row names"
 has "ready runs: control, that brief was written" "$cb" "j2599c"
+ready_stub ready-text ready "$CHEAD" '"a hand-written note"'
+cb="$(cbrief "$WORK/ceilings.tsv" U GEN_JUDGE_BRIEF_STATE="$WORK/ready-text.sh")"
+lacks "ready runs: a note that holds no run list adds no item" "$cb" "READY row names"
+has "ready runs: control, the text-note brief was written" "$cb" "j2599c"
 
 lacks "replay: a change no model covers carries no replay item" "$cb" "MODEL REPLAY"
 (cd "$CREPO" && mkdir -p scripts/handover && echo ':' > scripts/handover/queue-lock.sh && git add -A && git commit -qm lock) || fail "replay fixture commit"

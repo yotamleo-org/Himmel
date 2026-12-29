@@ -1004,11 +1004,13 @@ def ready_runs_text(ticket, pr, head):
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
     try:
-        note = json.loads(row['note'])
+        note = {'run_ids': []} if row['note'] is None else json.loads(row['note'])
+        if not isinstance(note['run_ids'], list):
+            return None
         ids = [i for i in note['run_ids'] if re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', str(i))]
         more = bool(note.get('more'))
     except (ValueError, KeyError, TypeError, AttributeError):
-        ids, more = [], False
+        return None
     listed = ', '.join('`%s`' % i for i in ids) or 'none'
     return ('Test runs the builder\'s READY row names for this head (imported from the runner, failures included): %s%s. '
             'A test claim in the PR body or the author doc that none of these runs backs reads `not proven`: say so in '
