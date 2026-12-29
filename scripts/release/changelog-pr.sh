@@ -7,7 +7,7 @@ ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)" || e
 # shellcheck disable=SC1091
 . "$ROOT/scripts/lib/prim.sh" || exit 1
 
-mine="$(cd "$ROOT" && gh repo view --json isFork,viewerPermission --jq '"\(.isFork) \(.viewerPermission)"')" || exit 1
+mine="$(cd "$ROOT" && gh repo view --json isFork,viewerPermission --jq '"\(.isFork) \(.viewerPermission)"')" || exit 0
 case "$mine" in
     "false ADMIN" | "false MAINTAIN") ;;
     *) exit 0 ;;
@@ -22,7 +22,8 @@ cd "$tmp/w" || exit 1
 state="$(bash scripts/gen-changelog.sh --check || true)"
 case "$state" in
     *"entr(ies) behind"*) ;;
-    *) exit 0 ;;
+    "OK "* | *"structure changed"*) exit 0 ;;
+    *) exit 1 ;;
 esac
 bash scripts/gen-changelog.sh || exit 1
 ticket="$(git log -1 --grep='^## Release note' --format=%s | grep -oE '\[[A-Z]+-[0-9]+\]' | head -n 1)"
