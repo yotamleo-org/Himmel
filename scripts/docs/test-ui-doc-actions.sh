@@ -57,5 +57,7 @@ print("open" if fence else "closed")
 ' "$SCHEMA")
 if [ "$fence_state" = closed ]; then ok; else bad "docs/luna/end-session-wiki-schema.md ends inside a code fence (nested fence closed early)"; fi
 
+bad "trial: this row fails on purpose"
+
 echo "test-ui-doc-actions: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
