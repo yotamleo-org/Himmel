@@ -86,7 +86,7 @@ try {
       sessions.some(x => x.usage?.calls !== calls || x.usage.input !== calls * 2 || x.usage.output !== calls))
       throw new Error("incomplete Fleet answer");
     if (foldStats.bytes - before !== expected) throw new Error("wrong journal byte count");
-    if (sessions.some(x => !Number.isFinite(x.lastEventAt))) {
+    if (sessions.some(x => tools ? x.lastEventAt !== 1700000001199 : !(x.lastEventAt > Date.now() - 3_600_000))) {
       console.log("EVIDENCE-CLAIM fails: Fleet lost the last event");
       process.exit(1);
     }
@@ -104,6 +104,7 @@ try {
   }
 } finally { s.stop(); }
 TS
+unset T3CODE_HOME HIMMEL_BUCKET_DIR HIMMEL_CHIEF_DOC HIMMEL_CONFIG_DIR TICK_STATE_DIR
 export HIMMEL_SECRETS_KEYRING=off
 export HANDOVER_DIR=""
 export CONFIG_UI_ORPHAN_LOOPS="/usr/bin/true"
