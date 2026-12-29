@@ -548,18 +548,18 @@ check TC16-no-figure jq -e '.context_known == 0 and .used_tokens == null and .fi
 on one --thread un --json > "$work/one.json" 2> "$work/one.err"
 check TC16-unavailable-with-figure jq -e '.context_known == 1 and .used_tokens == 35000 and .first_used_tokens == 30000' "$work/one.json"
 on one --thread nosuch --json > "$work/one.json" 2> "$work/one.err"
-same TC16-unknown-thread "$?:$(wc -c < "$work/one.json")" "5:0"
+same TC16-unknown-thread "$?:$(wc -c < "$work/one.json" | tr -d ' ')" "5:0"
 on one --thread sa > /dev/null 2>&1
 same TC16-needs-json "$?" 2
 on one --thread sa --json --counts > /dev/null 2>&1
 same TC16-not-with-counts "$?" 2
 : > "$work/empty.db"
 on empty --thread sa --json > "$work/one.json" 2> "$work/one.err"
-same TC16-query-failed "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-query-failed "$?:$(wc -c < "$work/one.json" | tr -d ' ')" "2:0"
 same TC16-query-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
 
 T3_CTX_SQLITE3="echo" on one --thread sa --json > "$work/one.json" 2> "$work/one.err"
-same TC16-malformed-json "$?:$(wc -c < "$work/one.json")" "2:0"
+same TC16-malformed-json "$?:$(wc -c < "$work/one.json" | tr -d ' ')" "2:0"
 same TC16-malformed-diagnostic "$(cat "$work/one.err")" "thread-context-table: SQLite query failed for --thread"
 
 exit "$fails"
