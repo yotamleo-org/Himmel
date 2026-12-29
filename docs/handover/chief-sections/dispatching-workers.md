@@ -323,7 +323,7 @@ line and no per-ticket reason.
   its title. `brief-lint.sh` makes one bounded `gh pr list` read for it, prints
   `relaunch-exempt` and logs it to `core-gate.jsonl`; the spec is still owed. A
   fresh brief for the key stays refused. When that read fails the refusal says so;
-  `arm-resume.sh --tier worker` skips this gate, so use it only after confirming
+  starting the worker as a T3 thread skips this gate, so do it only after confirming
   by hand that the doc has run and an open PR names the key, never for a fresh
   brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
   the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key

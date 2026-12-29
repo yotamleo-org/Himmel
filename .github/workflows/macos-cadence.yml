@@ -131,8 +131,8 @@ jobs:
       # through GITHUB_PATH never reaches the sandboxed hook.
       - name: Put pinned shfmt on PATH (bash-ast model rows)
         run: |
-          ver=3.14.1
-          sha=b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5
+          ver=3.15.0
+          sha=f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9
           curl -sSfL "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_darwin_arm64" -o "$RUNNER_TEMP/shfmt"
           echo "${sha}  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           sudo mkdir -p /usr/local/bin
@@ -232,8 +232,8 @@ jobs:
           "$RUNNER_TEMP/py3/bin/python" -I -c 'import yaml'
       - name: Put pinned shfmt on PATH (bash-ast model rows)
         run: |
-          ver=3.14.1
-          sha=b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5
+          ver=3.15.0
+          sha=f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9
           curl -sSfL "https://github.com/mvdan/sh/releases/download/v${ver}/shfmt_v${ver}_darwin_arm64" -o "$RUNNER_TEMP/shfmt"
           echo "${sha}  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           sudo mkdir -p /usr/local/bin

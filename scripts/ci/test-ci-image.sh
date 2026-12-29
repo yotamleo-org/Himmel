@@ -106,6 +106,12 @@ if [ -n "$sc_rev" ] && [ "$sc_req" = "$sc_rev" ] && grep -qF -- '-r /tmp/require
   ok "Dockerfile installs shellcheck-py $sc_rev from the hashed requirements-shellcheck.txt"
 else bad "Dockerfile does not install shellcheck-py==${sc_rev:-?} from requirements-shellcheck.txt (file pins ${sc_req:-none})"; fi
 
+ruff_req="$(grep -oE '^ruff==[0-9.]+' "$ROOT/.github/ci-image/requirements-ruff.txt" 2>/dev/null)"
+ruff_hashes="$(grep -cE -- '--hash=sha256:[0-9a-f]{64}' "$ROOT/.github/ci-image/requirements-ruff.txt" 2>/dev/null)"
+if [ -n "$ruff_req" ] && [ "${ruff_hashes:-0}" -gt 0 ] && grep -qE -- '-r [^ ]*requirements-ruff\.txt' <<< "$df_text"; then
+  ok "Dockerfile installs $ruff_req from the hashed requirements-ruff.txt"
+else bad "Dockerfile does not install ruff from requirements-ruff.txt (file pins ${ruff_req:-none})"; fi
+
 shard_setup="$(awk '
   /^  [a-z][a-z0-9-]*:/ { shard = ($1 == "shell-unit-shard:") }
   shard && /- run: bash scripts\/ci\/home-canary.sh/ { exit }
