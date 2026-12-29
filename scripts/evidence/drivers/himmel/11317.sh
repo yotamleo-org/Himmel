@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: test-go.sh's write rows (exit 0, GO path, pr=, head=, by=, contract=, mac=, at=) pass when no working GNU timeout is on PATH, because the suite sources scripts/lib/portable-timeout.sh and go.sh's ready-check step then gets the bash shim; on a PATH whose timeout and gtimeout both fail they fail without it.
 # not-shown: a real stock macOS runner (the stub stands in for its missing GNU timeout), and the suite rows after the write block
-# mutate: scripts/handover/chief-kit/test-go.sh:25
+# mutate: scripts/handover/chief-kit/test-go.sh::. "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
 set -u
 
 [ -f scripts/handover/chief-kit/test-go.sh ] || { echo "setup: no test-go.sh"; exit 2; }

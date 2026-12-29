@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The semaphore sweep removes old dead and malformed tickets and keeps fresh malformed tickets. A batch cgroup that sits over memory.high with 2 GiB in swap and a 32% memory.pressure full average gets a cgroup-thrash ledger row and a stderr warning from cgroup-run.sh, and the doctor's C144 check reports the live cgroup and a recent thrash row, while a healthy cgroup stays quiet.
 # verify: feature
-# mutate: scripts/lib/suite-semaphore.sh:531
+# mutate: scripts/lib/suite-semaphore.sh::_suite_sem_reap "$name" "$_SQ_TPID" "$_SQ_TID" || true
 # not-shown: a real systemd scope under memory reclaim, live queue contention and macOS; the cgroup files are fixtures (kernel docs https://docs.kernel.org/)
 # shellcheck disable=SC2329,SC2034  # emit is called by the sourced check; CR_* are read by the sourced cgroup-run.sh
 set -u

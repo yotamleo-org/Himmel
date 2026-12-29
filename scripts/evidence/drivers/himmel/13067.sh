@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a local ShellCheck sweep defaults to one job while CI keeps two, and the default suite budget is three slots in both the semaphore and the cgroup gate
 # verify: fix
-# mutate: scripts/ci/shellcheck-pr-range.sh:122
+# mutate: scripts/ci/shellcheck-pr-range.sh::[ -z "${GITHUB_ACTIONS:-}" ] || dflt=2
 set -u
 # not-shown: the real pinned shellcheck hook (https://github.com/shellcheck-py/shellcheck-py), real memory use under himmel-batch.slice and a CI runner; the pre-commit hook is a stub
 
