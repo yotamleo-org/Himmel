@@ -18,6 +18,15 @@ NOW=1800000000
 export OWE_NOW_EPOCH=$NOW
 SHA="$(git -C "$HERE" rev-parse HEAD)"
 
+mkroute() {
+    mkdir -p "$1/etc/himmel" "$1/usr/local/libexec/himmel/ops"
+    printf '{"enabled": true, "ops": {"enabled": true}, "helper_update": {"enabled": %s, "checkout": "/x", "repo": "a/b"}}\n' "$2" > "$1/etc/himmel/afk-sudo.json"
+    [ "$3" = yes ] && : > "$1/usr/local/libexec/himmel/ops/docker.sh"
+    return 0
+}
+
+ledger_cases() {
+local OWE_JIRA_CLI STUB_DIR
 out="$(bash "$OWE" add --bucket "$B" --chief Z --kind ticket --text 'file the fold bug' 2>&1)"; rc=$?
 check "add ticket exits 0" "$rc" "0"
 check "add prints the new id" "$out" "o1"
@@ -224,12 +233,6 @@ bash "$OWE" add --bucket "$M" --chief Z --kind proof --text multivalue --metadat
 check "legacy metadata still refuses multiple top-level values" "$?" 2
 check "refused metadata never appends an action" "$(wc -l < "$M/owed.jsonl" 2>/dev/null | tr -d ' ')" 1
 
-mkroute() {
-    mkdir -p "$1/etc/himmel" "$1/usr/local/libexec/himmel/ops"
-    printf '{"enabled": true, "ops": {"enabled": true}, "helper_update": {"enabled": %s, "checkout": "/x", "repo": "a/b"}}\n' "$2" > "$1/etc/himmel/afk-sudo.json"
-    [ "$3" = yes ] && : > "$1/usr/local/libexec/himmel/ops/docker.sh"
-    return 0
-}
 OT="$WORK/op-route"; mkdir -p "$OT"
 OPTXT='Live proof (op-request docker action=start): owed to operator by 2026-12-08'
 OPMETA='{"actor":"operator"}'
@@ -416,7 +419,12 @@ before="$(cat "$SF")"
 bash "$OWE" correct --bucket "$S" --id "$open_id" --field key --value ACME-1 --reason r >/dev/null 2>&1; rc=$?
 check "11774 a correction of an open row exits 1" "$rc" "1"
 check "11774 and appends nothing" "$(cat "$SF")" "$before"
+printf '%s\n' "$fails" > "$WORK/ledger.failures"
+}
+ledger_cases &
+ledger_pid=$!
 
+(
 NOW2=1796126400
 PK=ACME-9101
 export OWE_NOW_EPOCH=$NOW2
@@ -1128,5 +1136,10 @@ check "13815 a revert frees nothing" "$(names 'Revert "fix: [ACME-2]"')" ""
 bash "$OWE" close --bucket "$W" --id o1 --key ACME-2 >/dev/null || exit 1
 check "13815 closed waits stay closed and secondary tickets may be partial" "$(names 'fix: [ACME-4] [ACME-2]')" "free now: ACME-3 @7654321, taker none (row o4, waited for ACME-2, which this merge may not complete)"
 
+printf '%s\n' "$fails" > "$WORK/proof.failures"
+)
+proof_status=$?
+wait "$ledger_pid" && [ "$proof_status" -eq 0 ] || exit 1
+fails=$(( $(<"$WORK/ledger.failures") + $(<"$WORK/proof.failures") ))
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "test-owe: all checks passed"
