@@ -546,7 +546,7 @@ else
   printf 'x %s\n' "$tok" >"$FV/$leak"
   before="$(alert_count)"
   fx_sync
-  assert_eq "S27 the other nine files are committed" "9" "$(git -C "$FV" ls-files 'n[1-9].md' | wc -l | tr -d ' ')"
+  assert_eq "S27 the other nine files are committed" "9" "$(git -C "$FV" ls-tree --name-only HEAD | grep -c '^n[1-9]\.md$')"
   assert_eq "S27b and pushed" "yes" "$(fx_synced)"
   assert_eq "S27c the refused file is in no commit" "" "$(fv_ever "$leak")"
   assert_eq "S27d it stays, unstaged" "??" "$(git -C "$FV" -c core.quotePath=false status --porcelain | cut -c1-2)"
@@ -563,7 +563,7 @@ else
 
   printf 'later\n' >"$FV/later.md"
   fx_sync
-  assert_eq "S29 a later note is committed past the refused file" "later.md" "$(git -C "$FV" ls-files later.md)"
+  assert_eq "S29 a later note is committed past the refused file" "later.md" "$(git -C "$FV" ls-tree --name-only HEAD later.md)"
   assert_eq "S29b and pushed" "yes" "$(fx_synced)"
   assert_eq "S29c the alarm comes again" "$((before + 3))" "$(alert_count)"
 
@@ -575,7 +575,7 @@ else
   assert_eq "S30 a refused edit of a tracked file keeps the committed bytes" "clean" "$(git -C "$FV" show HEAD:tracked.md)"
   assert_eq "S31 a refused rename commits neither the new name" "" "$(fv_ever moved.md)"
   assert_eq "S31b nor the deletion of the old one" "moving.md" "$(git -C "$FV" ls-tree --name-only HEAD moving.md)"
-  assert_eq "S31c the note beside them is committed" "more.md" "$(git -C "$FV" ls-files more.md)"
+  assert_eq "S31c the note beside them is committed" "more.md" "$(git -C "$FV" ls-tree --name-only HEAD more.md)"
   amsg="$(tail -n 1 "$ALERTS")"
   assert_has "S31d the alarm names the tracked file" "tracked.md" "$amsg"
   assert_has "S31e and the renamed one" "moved.md" "$amsg"
@@ -594,7 +594,7 @@ else
   mkscan s33
   printf 'api_key = %s\n' "$tk" >"$FV/ticket.md"
   fx_sync
-  assert_eq "S33 a bare ticket number passes the scan" "ticket.md" "$(git -C "$FV" ls-files ticket.md)"
+  assert_eq "S33 a bare ticket number passes the scan" "ticket.md" "$(git -C "$FV" ls-tree --name-only HEAD ticket.md)"
   printf 'api_key = %s-%s\n' "$tk" "$gen" >"$FV/tail.md"
   printf '%s\napi_key = %s\n' "$tk" "$gen" >"$FV/beside.md"
   fx_sync
