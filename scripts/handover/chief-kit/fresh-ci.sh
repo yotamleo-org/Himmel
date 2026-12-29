@@ -70,7 +70,9 @@ main_tip() {
 
 list_runs() {
     gh api "repos/$repo/actions/runs" -X GET -f head_sha="$head" -f event=pull_request -F per_page=100 \
-        --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
+        --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml")
+            | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == '"$pr"'))
+            | [.id, .run_number, .status, (.conclusion // "-"), .created_at] | @tsv'
 }
 
 tested_base() {
@@ -107,11 +109,11 @@ check_runs() {
     done <<< "$rows"
 }
 
-merge_is_fresh() {
-    local parents
-    [ "$mc" != - ] || return 1
-    parents=$("$GH_READ_BIN" api "repos/$repo/git/commits/$mc" --jq '[.parents[].sha] | join(" ")') || return 1
-    [ "$parents" = "$tip $head" ]
+read_merge_parents() {
+    parents=""
+    [ "$mc" != - ] || return 0
+    parents=$("$GH_READ_BIN" api "repos/$repo/git/commits/$mc" --jq '[.parents[].sha] | join(" ")') &&
+        [ -n "$parents" ] || { err "cannot read merge commit $mc"; return 1; }
 }
 
 reopen_until_open() {
@@ -162,19 +164,22 @@ cycle() {
 }
 
 one_pr() {
-    local state head base auto mergeable mc repo tip before
+    local state head base auto mergeable mc repo tip before parents
     local n rows id num status concl created new_id new_num got stale="" start built miss
     read_pr_computed && check_pr && main_tip && check_runs || return 1
     start=$head
 
-    if merge_is_fresh; then
+    read_merge_parents || return 1
+    if [ "$parents" = "$tip $head" ]; then
         [ "$DRY" -eq 0 ] || { say "dry run: the merge commit is on main $tip; would close, reopen"; return 0; }
     else
         [ "$DRY" -eq 0 ] || { say "dry run: the merge commit is not on main $tip; would close, reopen, wait for the new merge commit, close, reopen"; return 0; }
         say "close and reopen, to make GitHub rebuild the merge commit"
         cycle || return 1
         n=0
-        until main_tip && merge_is_fresh; do
+        while :; do
+            main_tip && read_merge_parents || return 1
+            [ "$parents" != "$tip $head" ] || break
             n=$((n + 1))
             [ "$n" -lt "$TRIES" ] || { err "GitHub built no merge commit on main $tip; the PR is open, no fresh run. Run this again."; return 1; }
             sleep "$WAIT"
