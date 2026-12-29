@@ -108,7 +108,7 @@ func TestReportUsesTheSessionRecord(t *testing.T) {
 	untouched()
 	both := tr.index("PreToolUse", check("quiet"), check("refuse"))
 	before = contents(t, dir)
-	tr.want("a refusal wins over a failed file check", tr.run("PreToolUse", both), 42, "ran refuse.sh", "deny refuse.sh")
+	undecided("a chain with a changed check starts none, also not one that would refuse", "quiet.sh", "PreToolUse", both)
 	untouched()
 
 	quiet = tr.index("PostToolUse", check("quiet"))

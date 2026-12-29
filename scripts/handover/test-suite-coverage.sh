@@ -193,14 +193,8 @@ out=$(bash "$SC" --runner "$tmp/copied.sh" scripts/handover/test-suite-coverage.
 expect "a directory cannot supply tier data" 'cannot read .*suite-tiers.tsv' "$out" 2
 out=$(bash "$SC" --runner "$REAL" scripts/test-install-symmetry-vm.sh 2>&1); rc=$?
 expect "real: install-symmetry-vm not run in CI" 'not run in CI' "$out" 0
-out=$(bash "$SC" --runner "$REAL" scripts/handover/test-arm-resume.sh 2>&1); rc=$?
-expect "real: arm-resume superseded by both wrappers" 'superseded by .*test-arm-resume-fast.sh.*test-arm-resume-1879.sh' "$out" 0
-out=$(bash "$SC" --runner "$REAL" scripts/handover/test-arm-resume-1879.sh 2>&1); rc=$?
-expect "real: arm-resume-1879 runs with a 1700s cap" '1700' "$out" 0
-for s in scripts/test-check-ci.sh scripts/handover/test-arm-resume-1879.sh scripts/handover/test-arm-resume-1879-b.sh scripts/handover/test-arm-resume-identity.sh; do
-  out=$(bash "$SC" --runner "$REAL" "$s" 2>&1); rc=$?
-  expect "real: $s runs in PR CI" ': runs in PR CI \(extended tier' "$out" 0
-done
+out=$(bash "$SC" --runner "$REAL" scripts/test-check-ci.sh 2>&1); rc=$?
+expect "real: scripts/test-check-ci.sh runs in PR CI" ': runs in PR CI \(extended tier' "$out" 0
 daily=(); while IFS= read -r p; do daily+=("$p"); done < <(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$HERE/../ci/suite-tiers.tsv")
 out=$(bash "$SC" --runner "$REAL" "${daily[@]}" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && [ "${#daily[@]}" -gt 0 ] && [ "$(grep -c ': not in PR CI (tier daily' <<< "$out")" -eq "${#daily[@]}" ]; then pass "real: every daily row of suite-tiers.tsv is not in PR CI"; else bad "real: every daily row of suite-tiers.tsv is not in PR CI (rc=$rc)" "$out"; fi

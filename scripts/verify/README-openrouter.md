@@ -22,6 +22,20 @@ Dedicated key `OPENROUTER_TEST_API_KEY` with a monthly cap set at OpenRouter:
 The key lives only in the loopback proxy the runner starts. The artifact is
 `~/.himmel/verify/<head-sha>/llm-slim.json` (`schema: 1`, `tier: "T3-llm"`).
 
+## Nightly run on GitHub
+
+`.github/workflows/model-nightly.yml` runs all three families every night and on
+dispatch, from main only, through `scripts/ci/model-nightly.sh`. The key is the
+secret `OPENROUTER_TEST_API_KEY` of the GitHub environment `model-tests`, which
+allows protected branches only, and it needs a spending limit at OpenRouter.
+It must not be a repository secret. Without it the run is red and says
+`no key set`. A red run opens a `ci-red` issue.
+
+No other workflow may name that environment or that secret, and this one takes
+only its schedule and a dispatch: never a pull request, push or workflow_run
+trigger (`scripts/ci/test-model-nightly-workflow.sh` fails on one). The run log
+is public, so the job blanks amounts from the runner's output.
+
 ## VM run
 
 The key never enters a guest. The host runs the proxy, the guest gets a one-run

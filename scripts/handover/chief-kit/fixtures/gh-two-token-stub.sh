@@ -19,7 +19,7 @@
 #       The token value is never written.
 # refuse  main + MAINFAIL + a read shape in a spent bucket: the F1 text on stderr, exit 1.
 #       read token + READFAIL: a partial page on stdout, the matching text on stderr, exit 1.
-# answer  everything else: exec GH_STUB_DELEGATE "$@".
+# answer  api -i user, never logged or refused: account 1 for main, 2 for a token. The rest: exec GH_STUB_DELEGATE "$@".
 set -u
 
 : "${GHLOG:?gh-two-token-stub: GHLOG is required}"
@@ -29,6 +29,11 @@ if [ -z "${GH_TOKEN:-}" ]; then
     tok=main
 elif [ -n "${GH_STUB_READ_TOKEN:-}" ] && [ "$GH_TOKEN" = "$GH_STUB_READ_TOKEN" ]; then
     tok="read"
+fi
+if [ "$*" = "api -i user" ]; then
+    if [ "$tok" = main ]; then id=1; else id=2; fi
+    printf '\n{"id":%s}\n' "$id"
+    exit 0
 fi
 printf 'tok=%s argv=%s\n' "$tok" "$*" >> "$GHLOG"
 

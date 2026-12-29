@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: jira slice create files the slice under the sub-task issue type name the parent's own project defines, Sub-task or Subtask, and refuses without writing when the project has neither or its issue types cannot be read.
 # verify: fix
-# mutate: scripts/jira/src/commands/slice.ts:129
+# mutate: scripts/jira/src/commands/slice.ts::issuetype: { name: await subtaskTypeName(parent.fields.project.key, req) },
 # not-shown: a live Jira Cloud write; the Jira API is mocked in the suite (https://developer.atlassian.com/cloud/jira/platform/)
 # billed-exempt: hermetic Check 25 driver; runs the real slice.ts under node type stripping with a stand-in request layer, no model call and no network
 set -uo pipefail

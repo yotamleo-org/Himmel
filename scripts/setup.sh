@@ -167,7 +167,7 @@ else
   exit 1
 fi
 
-echo "[2/9] Installing git hooks (pre-commit, pre-push, commit-msg)..."
+echo "[2/9] Installing git hooks (pre-commit, pre-push, commit-msg, reference-transaction, post-checkout)..."
 pre-commit install
 if ! bash "$REPO_ROOT/scripts/hooks/install-commit-slots.sh"; then
   echo "  WARNING: commit slots not installed (see above). Setup continues." >&2
@@ -180,6 +180,7 @@ pre-commit install --hook-type commit-msg
 if ! bash "$REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"; then
   echo "  WARNING: main-branch reference-transaction guard not installed (see above). Setup continues." >&2
 fi
+bash "$REPO_ROOT/scripts/hooks/install-worktree-owner-hook.sh" || echo "  WARNING: worktree owner hook not installed. Setup continues without owner records." >&2
 
 echo "[3/9] Installing Jira + Bitbucket CLIs..."
 if command -v node &>/dev/null; then
@@ -253,8 +254,15 @@ if ! bash "$REPO_ROOT/scripts/setup/onboard-telegram.sh"; then
 fi
 echo ""
 
+_user_scope=0
+_detect_rc=0
+CLAUDE_CONFIG_DIR="$HOME/.claude" bash "$REPO_ROOT/scripts/lib/user-scope-install.sh" || _detect_rc=$?
+if [ "$_detect_rc" -ne 1 ]; then _user_scope=1; fi
+
 echo "[8/9] Installing Claude plugins (user scope)..."
-if command -v claude >/dev/null 2>&1; then
+if [ "$_user_scope" -eq 0 ]; then
+  echo "  Skipped: a new install is per project (see step 9)."
+elif command -v claude >/dev/null 2>&1; then
   if ! bash "$REPO_ROOT/scripts/machine-setup/install-plugins.sh" --scope user; then
     echo "  WARNING: install-plugins reported a problem; setup continues." >&2
   fi
@@ -263,20 +271,26 @@ else
 fi
 echo ""
 
-echo "[9/9] Wiring statusline + HIMMEL_REPO + UNIVERSAL hooks (user scope)..."
-_user_settings="$HOME/.claude/settings.json"
-if ! bash "$REPO_ROOT/scripts/lib/wire-statusline.sh" "$_user_settings" "$REPO_ROOT"; then
-  echo "  WARNING: wire-statusline failed; setup continues." >&2
-fi
-if ! bash "$REPO_ROOT/scripts/lib/wire-himmel-repo.sh" "$_user_settings" "$REPO_ROOT"; then
-  echo "  WARNING: wire-himmel-repo failed; setup continues." >&2
-fi
-bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$_user_settings" "$REPO_ROOT" \
-  || echo "  WARNING: wire-pretooluse-hooks failed; setup continues." >&2
-bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_settings" "$REPO_ROOT" "inject-initiative.sh" \
-  || echo "  WARNING: wire SessionStart inject-initiative failed; setup continues." >&2
-if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
-  :
+if [ "$_user_scope" -eq 1 ]; then
+  echo "[9/9] Wiring statusline + HIMMEL_REPO + UNIVERSAL hooks (user scope)..."
+  _user_settings="$HOME/.claude/settings.json"
+  if ! bash "$REPO_ROOT/scripts/lib/wire-statusline.sh" "$_user_settings" "$REPO_ROOT"; then
+    echo "  WARNING: wire-statusline failed; setup continues." >&2
+  fi
+  if ! bash "$REPO_ROOT/scripts/lib/wire-himmel-repo.sh" "$_user_settings" "$REPO_ROOT"; then
+    echo "  WARNING: wire-himmel-repo failed; setup continues." >&2
+  fi
+  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" "$_user_settings" "$REPO_ROOT" \
+    || echo "  WARNING: wire-pretooluse-hooks failed; setup continues." >&2
+  bash "$REPO_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --sessionstart "$_user_settings" "$REPO_ROOT" "inject-initiative.sh" \
+    || echo "  WARNING: wire SessionStart inject-initiative failed; setup continues." >&2
+  if ! bash "$REPO_ROOT/scripts/lib/detect-hook-dup.sh" "$_user_settings" "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT"; then
+    :
+  fi
+else
+  echo "[9/9] Skipped: your user settings are left alone. To install himmel, go to your own project:"
+  echo "  cd <your-project>"
+  echo "  node \"$REPO_ROOT/scripts/himmelctl/bin.js\" install --scope project"
 fi
 echo ""
 

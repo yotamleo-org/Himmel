@@ -2236,11 +2236,11 @@ function closureSize(file, root) {
   return found;
 }
 
-const CLOSURE_OK = ['guard-worker-context-handoff.sh', 'auto-arm-on-cap.sh'];
+const CLOSURE_OK = ['auto-arm-on-cap.sh'];
 const lockers = (members, root) =>
   members.filter((m) => !CLOSURE_OK.some((n) => m.endsWith(`/${n}`)) && closureSize(m, root) > 0);
 
-test('report pass: R13 — only the context guard and the watchdog source anything on the report tools', async () => {
+test('report pass: R13 — only the watchdog sources anything on the report tools', async () => {
   const fs = require('node:fs');
   const bench = await import('./bench-hook-stack.mjs');
   const root = join(HERE, '..', '..');
@@ -2253,7 +2253,7 @@ test('report pass: R13 — only the context guard and the watchdog source anythi
     assert.ok(member, `${name} found among ${members.join(', ')}`);
     return closureSize(member, root);
   };
-  assert.ok(sizeOf('guard-worker-context-handoff.sh') > 0);
+  assert.equal(sizeOf('guard-worker-context-handoff.sh'), 0);
   assert.ok(sizeOf('auto-arm-on-cap.sh') > 0);
   assert.equal(sizeOf('guard-readiness-tools.sh'), 0);
   assert.deepEqual(lockers(members, root), []);
@@ -3364,6 +3364,46 @@ function runLogged(dir, names, { input = CALL_PAYLOAD(), env = {} } = {}) {
   });
   return { result, skipRows: jsonlRows(skipLog), runRows: jsonlRows(runLog), skipLog, runLog };
 }
+
+test('daily hook faults distinguish crashes and timeouts from decisions without logging the call', () => {
+  withChain((dir) => {
+    const file = join(dir, 'faults.jsonl');
+    const run = (args, extra = {}, input = CALL_PAYLOAD()) => spawnSync(process.execPath, [LAUNCHER, ...args], {
+      cwd: dir, input, encoding: 'utf8',
+      env: {
+        ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: dir, HIMMEL_AGENT_FAULTS_FILE: file,
+        RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: '', RUN_HOOK_CHAIN_RUN_LOG: '', ...extra,
+      },
+    });
+    const crash = join(dir, 'block-jira-compound-write.sh');
+    const late = join(dir, 'block-read-secrets.sh');
+    const signal = join(dir, 'block-git-stash.sh');
+    assert.equal(run(['--chain', join(dir, 'deny-exit2.sh')]).status, 2);
+    assert.equal(run(['--chain', crash], { RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'test.jsonl') }).status, 2);
+    assert.equal(run([crash], {}, CALL_PAYLOAD({ hook_event_name: 'PostToolUse' })).status, 1);
+    assert.deepEqual(jsonlRows(file), []);
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(run(['--chain', late]).status, 2);
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', signal]).status, 2);
+    assert.equal(run([crash]).status, 1);
+    const rows = jsonlRows(file);
+    assert.deepEqual(rows.map((r) => r.kind), ['hook-crash', 'hook-timeout', 'hook-crash', 'hook-crash']);
+    assert.equal(rows[1].surface, 'block-read-secrets.sh');
+    for (const row of rows) {
+      assert.deepEqual(Object.keys(row).sort(), ['host', 'kind', 'source', 'surface', 'ts', 'v']);
+      assert.ok(Number.isInteger(row.ts));
+    }
+    assert.equal(run(['--chain', crash], { HIMMEL_AGENT_FAULTS_FILE: dir }).status, 2);
+    writeFileSync(crash, "echo 'line 1: syntax error in command' >&2; exit 2\n");
+    assert.equal(run(['--chain', crash]).status, 2);
+    assert.equal(jsonlRows(file).length, 4);
+    writeFileSync(crash, 'if then\n');
+    assert.equal(run(['--chain', crash]).status, 2);
+    writeFileSync(crash, 'echo "startup warning" >&2\nif then\n');
+    assert.equal(run(['--chain', '--entry-timeout-s=120', '--each', crash]).status, 2);
+    assert.deepEqual(jsonlRows(file).slice(4).map((r) => r.kind), ['hook-crash', 'hook-crash']);
+  });
+});
 
 test('a starved member skip row names the exact call, tool, invocation, occurrence and origin', () => {
   withChain((dir) => {
