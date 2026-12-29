@@ -96,10 +96,13 @@ echo "== hourly runs keep recent logs and prune only expired archives =="
 history="$TMP_REAP_CADENCE_LOG.d"
 mkdir -p "$history" || exit 1
 printf '#!/bin/sh\necho "$TICK" >&2\nexit "$RESULT"\n' > "$STUBS/ionice" || exit 1
-tick=${ROW#"17 * * * * "}
-tick=${tick/"$HIMMEL_ROOT/scripts/tmp-reap.sh"/"/dev/null"}
-case "$tick" in *tmp-reap.sh*) fail "real reaper still in test command"; exit 1 ;; esac
-case "$tick" in *" $STUBS/ionice -c3 "*) ;; *) fail "missing fake priority command"; exit 1 ;; esac
+prepare_tick() {
+    tick=${1#"17 * * * * "}
+    tick=${tick/"$HIMMEL_ROOT/scripts/tmp-reap.sh"/"/dev/null"}
+    case "$tick" in *tmp-reap.sh*) fail "real reaper still in test command"; exit 1 ;; esac
+    case "$tick" in *" $STUBS/ionice -c3 "*) ;; *) fail "missing fake priority command"; exit 1 ;; esac
+}
+prepare_tick "$ROW"
 TICK=first RESULT=0 sh -c "$tick"
 assert_rc "first tick succeeds" 0 "$?"
 perl -e 'my $young = time - 6*86400; utime($young, $young, @ARGV) == 1 or die $!' "$TMP_REAP_CADENCE_LOG" || exit 1
@@ -123,6 +126,33 @@ TICK=fourth RESULT=0 sh -c "$tick" 2>/dev/null
 assert_rc "a run whose log cannot be rotated still happens" 0 "$?"
 [ "$(cat "$TMP_REAP_CADENCE_LOG")" = "$(printf 'third\nfourth')" ] && pass "an unrotated log is kept" || fail "an unrotated log is kept" "$(cat "$TMP_REAP_CADENCE_LOG")"
 rm -f "$history"
+
+echo "== rotation follows the armed log and a symlinked log directory =="
+override="$TMP_ROOT/reap.log"
+TMP_REAP_CADENCE_LOG="$override" run arm
+assert_rc "arm with a log override" 0 "$RC"
+prepare_tick "$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
+printf 'before\n' >"$override" || exit 1
+(unset TMP_REAP_CADENCE_LOG; TICK=after RESULT=7 sh -c "$tick")
+assert_rc "the armed override runs without the arming environment" 7 "$?"
+[ "$(cat "$override")" = after ] && [ "$(gzip -dc "$override.d"/run.????????.gz)" = before ] &&
+    pass "the override rotates" || fail "the override rotates"
+run arm
+assert_rc "restore the default row" 0 "$RC"
+
+linked_home="$TMP_ROOT/linked-home"
+mkdir -p "$linked_home" "$TMP_ROOT/logs" && ln -s "$TMP_ROOT/logs" "$linked_home/.himmel" || exit 1
+linked_log="$linked_home/.himmel/tmp-reap.log"
+printf 'before\n' >"$linked_log" || exit 1
+HOME="$linked_home" TMP_REAP_CADENCE_LOG="" run log "$linked_log" echo after
+assert_rc "a symlinked .himmel permits the run" 0 "$RC"
+[ "$(cat "$linked_log")" = after ] && [ "$(gzip -dc "$linked_log.d"/run.????????.gz)" = before ] &&
+    pass "the log in a symlinked .himmel rotates" || fail "the log in a symlinked .himmel rotates"
+ln -s "$linked_log" "$TMP_ROOT/link.log" || exit 1
+TMP_REAP_CADENCE_LOG="$TMP_ROOT/link.log" run log "$TMP_ROOT/link.log" sh -c 'echo ran; exit 7'
+assert_rc "a symlink at the log file still permits the run" 7 "$RC"
+[ "$OUT" = ran ] && [ "$(cat "$linked_log")" = after ] &&
+    pass "logging leaves the symlink target intact" || fail "logging leaves the symlink target intact"
 
 echo "== a second arm is a no-op, a moved path is replaced =="
 cp "$CSTATE/crontab" "$CSTATE/before"
@@ -282,9 +312,9 @@ assert_contains "an empty log path reports usage" "usage: tmp-reap-cadence.sh lo
 [ ! -e "$TMP_ROOT/.d" ] && pass "an empty path creates no history" || fail "an empty path creates no history"
 for other in "$HOME/.himmel/other.log" "$HOME/.himmel/../tmp-reap.log"; do
     printf 'untouched\n' >"$other" || exit 1
-    TMP_REAP_CADENCE_LOG="$other" run log "$other" true
-    assert_rc "log rejects $other" 1 "$RC"
-    [ "$(cat "$other")" = untouched ] && pass "rejected log stays intact" || fail "rejected log stays intact"
+    run log "$other" sh -c 'echo ran; exit 7'
+    assert_rc "skipping rotation of $other preserves command status" 7 "$RC"
+    [ "$(cat "$other")" = "$(printf 'untouched\nran')" ] && pass "unrotated log keeps both runs" || fail "unrotated log keeps both runs"
     if compgen -G "$other.d/run.*.gz" >/dev/null; then fail "rejected log has an archive"; else pass "rejected log has no archive"; fi
 done
 touch "$CSTATE/fail-list"

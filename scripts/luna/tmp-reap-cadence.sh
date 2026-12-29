@@ -13,7 +13,8 @@ HIMMEL_ROOT="$(cd "$HERE/../.." && pwd)"
 
 TASK="HIMMEL-TmpReap"
 CRONTAB_BIN="${TMP_REAP_CADENCE_CRONTAB:-crontab}"
-LOG="${TMP_REAP_CADENCE_LOG:-$(cadence_user_home)/.himmel/tmp-reap.log}"
+DEFAULT_LOG="$(cadence_user_home)/.himmel/tmp-reap.log"
+LOG="${TMP_REAP_CADENCE_LOG:-$DEFAULT_LOG}"
 REAPER="$HIMMEL_ROOT/scripts/tmp-reap.sh"
 MINUTE=17
 
@@ -28,8 +29,6 @@ if [ "$SUBCMD" = log ]; then
     echo "usage: tmp-reap-cadence.sh log <path> <command> [args]" >&2
     exit 1
   fi
-  LOG=$1
-  shift
 elif [ "$SUBCMD" = lock ]; then
   [ "${1:-}" != -- ] || shift
   [ $# -gt 0 ] || { echo "usage: tmp-reap-cadence.sh lock -- <command> [args]" >&2; exit 1; }
@@ -43,25 +42,46 @@ else
 fi
 case "$SUBCMD" in arm | status | disarm | lock | log) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
 
-cmd_log() {
-  local history="$LOG.d" archive="" keep=0 home
-  umask 077
-  [ ! -L "$history" ] && [ ! -L "$LOG" ] || return 1
+prune_history() {
+  local history="$1"
   mkdir -p "$history" && LC_ALL=C find "$history" -maxdepth 1 -type f \
     -name 'run.[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9].gz' -mmin +10080 -delete ||
     echo "tmp-reap-cadence: cannot prune $history; running anyway" >&2
-  if [ -f "$LOG" ]; then
-    # shellcheck source=../lib/canon-path.sh
-    . "$HIMMEL_ROOT/scripts/lib/canon-path.sh" || return 1
-    home="$(canon_path "$(cadence_user_home)")" || return 1
-    LOG="$(set -P; canon_path_partial "$LOG")" || return 1
-    case "$LOG" in "$home/.himmel/tmp-reap.log") ;; *) return 1 ;; esac
-    if ! { archive="$(mktemp "$history/run.XXXXXXXX")" && gzip -c <"$LOG" >"$archive" && touch -r "$LOG" "$archive" && mv "$archive" "$archive.gz"; }; then
-      rm -f "$archive"
-      keep=1
-    fi
+}
+
+log_realpath() {
+  set -P
+  case "$1" in /*) canon_path_partial "$1" ;; *) canon_path_partial "./$1" ;; esac
+}
+
+rotate_log() {
+  local configured path history archive=""
+  # shellcheck source=../lib/canon-path.sh
+  . "$HIMMEL_ROOT/scripts/lib/canon-path.sh" || return 1
+  configured="$(log_realpath "$LOG")" || return 1
+  path="$(log_realpath "$1")" || return 1
+  history="$path.d"
+  [ ! -L "$path" ] && [ ! -L "$history" ] || return 1
+  case "$path" in "$configured") ;; *) return 1 ;; esac
+  prune_history "$history"
+  [ -f "$path" ] || return 0
+  if ! { archive="$(mktemp "$history/run.XXXXXXXX")" && gzip -c <"$path" >"$archive" && touch -r "$path" "$archive" && mv "$archive" "$archive.gz"; }; then
+    rm -f "$archive"
+    return 1
   fi
-  if [ "$keep" = 1 ]; then "$@" >>"$LOG" 2>&1; else "$@" >"$LOG" 2>&1; fi
+}
+
+cmd_log() {
+  local path="$1"
+  shift
+  umask 077
+  if [ -L "$path" ]; then
+    "$@"
+  elif rotate_log "$path"; then
+    "$@" >"$path" 2>&1
+  else
+    "$@" >>"$path" 2>&1
+  fi
 }
 
 cmd_lock() {
@@ -150,14 +170,17 @@ paused() { [ -n "$(row_now)" ] && [ -z "$(row_live)" ]; }
 dir_of() { local b; b="$(command -v "$1" 2>/dev/null)" || return 1; case "$b" in /*) dirname "$b" ;; *) return 1 ;; esac; }
 
 cmd_arm() {
-  local bash_bin jq_dir entry tab prefix cadence
+  local bash_bin jq_dir entry tab prefix cadence log_env=""
   command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: crontab is not on PATH at arm time" >&2; exit 2; }
   bash_bin="$(command -v bash 2>/dev/null)" || { echo "ERR tmp-reap-cadence: bash is not on PATH at arm time" >&2; exit 2; }
   jq_dir="$(dir_of jq)" || { echo "ERR tmp-reap-cadence: jq is not on PATH at arm time; the reaper needs it" >&2; exit 2; }
   prefix="$(priority_prefix)"
   case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
   cadence="$(printf '%q %q' "$bash_bin" "$HERE/tmp-reap-cadence.sh")"
-  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $cadence lock -- $cadence log $(printf '%q' "$LOG") ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP # $TASK"
+  if [ "$LOG" != "$DEFAULT_LOG" ]; then
+    log_env="TMP_REAP_CADENCE_LOG=$(printf '%q' "$LOG") "
+  fi
+  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $log_env$cadence lock -- $cadence log $(printf '%q' "$LOG") ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP # $TASK"
   cron_read
   if paused; then
     echo "tmp-reap-cadence: $TASK is paused in the crontab, left alone; to switch it on again: disarm, then arm"
