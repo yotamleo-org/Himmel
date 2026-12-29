@@ -121,6 +121,7 @@ scripts/models/test-supported-models.sh	long	53	over 5 seconds
 scripts/models/test-wording-sites.sh	long	18	over 5 seconds
 scripts/observability/test-exit-codes.sh	run	2
 scripts/observability/test-ledgers-registry.sh	run	2
+scripts/parity/test-hook-inventory.sh	run	4
 scripts/parity/test-ws5-invariants.sh	run	5
 scripts/release/test-audience.sh	run	1
 scripts/setup/test-worktree-plugin-install-lint.sh	long	44	over 5 seconds
