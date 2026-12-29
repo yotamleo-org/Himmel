@@ -12,14 +12,16 @@ slug=yotamleo-org/Himmel # env-literal-ok: the official upstream is what this ev
 
 # shellcheck disable=SC1091,SC2154  # the sourced PKGBUILD defines url and source
 urls="$( . packaging/aur/PKGBUILD && printf '%s\n' "$url/" "${source[@]}" )"
-echo "package url and source, as host owner repo:"
-cut -d/ -f3-5 <<<"$urls" | tr / ' '
-[ "$(grep -c "^https://github\.com/$slug/" <<<"$urls")" = 2 ] || fail "the package does not point at $slug"
+named="$(grep -c "^https://github\.com/$slug/" <<<"$urls")"
+echo "package url and source naming $slug: $named of 2"
+[ "$named" = 2 ] || fail "the package does not point at $slug"
 
 # shellcheck disable=SC1091
 page="$( . scripts/lib/release-check.sh && printf '%s' "$HIMMEL_RELEASES_PAGE" )"
-echo "release check page: $page"
-[ "$page" = "https://github.com/$slug/releases" ] || fail "the release check does not point at $slug"
+said=no
+[ "$page" != "https://github.com/$slug/releases" ] || said=yes
+echo "release check page names $slug: $said"
+[ "$said" = yes ] || fail "the release check does not point at $slug"
 
 echo "1. static check on the shipped package"
 bash packaging/aur/test-pkgbuild.sh --static || fail "the static package check refused the shipped package"
