@@ -598,13 +598,13 @@ if [ "$ko_out" = "rc=0 reason=ignored files that may be user data, first: .scrat
 else
     fail "KO: WORKER_SESSION_SCRATCH_OK=1 from outside changed worktree_keep_reason: $ko_out"
 fi
-ko_out=$(ko_run is_ignorable_ignored_stray .scratch/n)
+ko_out=$(ko_run is_ignorable_ignored_stray .himmel-scratch/gate-e2e/n)
 if [ "$ko_out" = "rc=1 reason=" ]; then
     pass "KO: WORKER_SESSION_SCRATCH_OK=1 from outside does not make a scratch file ignorable"
 else
     fail "KO: WORKER_SESSION_SCRATCH_OK=1 from outside changed is_ignorable_ignored_stray: $ko_out"
 fi
-ko_out=$(ko_run is_ignorable_ignored_stray .scratch/n 1)
+ko_out=$(ko_run is_ignorable_ignored_stray .himmel-scratch/gate-e2e/n 1)
 if [ "$ko_out" = "rc=0 reason=" ]; then
     pass "KO: a caller that passes 1 still gets a scratch file as ignorable"
 else

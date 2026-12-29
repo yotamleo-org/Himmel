@@ -638,7 +638,6 @@ EOF
 
 NON_GITHUB_PRUNE_DEGRADED_WARNED=0
 WORKER_SESSION_SCRATCH_OK=1
-MERGED_SCRATCH_OK=0
 is_branch_mergeable_for_prune() {
     local branch="$1" tip
     WORKER_SESSION_SCRATCH_OK=1
@@ -754,7 +753,6 @@ is_ignorable_stray() {
     case "$rc" in
         0|5) return 0 ;;
         4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
-        7) [ "$MERGED_SCRATCH_OK" -eq 1 ] ;;
         *) return 1 ;;
     esac
 }
@@ -861,7 +859,7 @@ classify_worktree() {
     exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
+        if is_ignorable_stray "$u" || empty_marker "$wt" "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             sn=$((sn+1))
             [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
             printf '%s\tstray\t%s\n' "$wt" "$u" >&7
@@ -1009,6 +1007,7 @@ keep_class() {
 
 keep_by_rule() {
     local wt="$1" label="$2"
+    case "$WORKTREE_KEEP_REASON" in "owned by T3 thread "*|"the T3 threads "*) T3_KEPT=$((T3_KEPT+1)) ;; esac
     case "$WORKTREE_KEEP_REASON" in
         "owned by "*) keep_class "$wt" live ;;
         "the T3 threads "*) keep_class "$wt" live; note_stuck "$wt" "$WORKTREE_KEEP_REASON" ;;
@@ -1965,6 +1964,7 @@ PRUNED=0
 PARTIAL=0
 SKIPPED=0
 FAILED=0
+T3_KEPT=0
 ONLY_MATCHED=0
 if [ -n "$ONLY_TARGET" ]; then
     only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")
@@ -1989,7 +1989,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
-        MERGED_SCRATCH_OK=0
         tree_release
 
         if [ -n "$VISITED_KEYS" ] && budget_spent; then
@@ -2083,8 +2082,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             continue
         fi
 
-        MERGED_SCRATCH_OK=0
-        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && tier_a_proven; then MERGED_SCRATCH_OK=1; fi
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
@@ -2266,8 +2263,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     done
     tree_release
     WORKER_SESSION_SCRATCH_OK=1
-    MERGED_SCRATCH_OK=0
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
+    echo "clean-garden: T3 threads — $T3_KEPT kept, $((PRUNED + PARTIAL)) removed"
     dedupe_scratch=0
     dedupe_tmp="${TMPDIR:-}"
     dedupe_tmp="${dedupe_tmp%/}"

@@ -423,6 +423,8 @@ mkdir "$WT_TMPD/.n71001-tmp" "$WT_TMPD/.red-base" || exit 1
 printf 'x\n' > "$WT_TMPD/.n71001-tmp/a.txt"
 printf 'x\n' > "$WT_TMPD/.red-base/b.txt"
 : > "$WT_TMPD/.new"
+WT_NEWM=$(mk_wt newmark feat/newmark 1) || exit 1
+: > "$WT_NEWM/.new"
 WT_REAL=$(mk_wt realnote feat/realnote 1) || exit 1
 printf 'x\n' > "$WT_REAL/notes.txt"
 WT_NTMP=$(mk_wt ntmp feat/ntmp 1) || exit 1
@@ -431,7 +433,8 @@ printf 'x\n' > "$WT_NTMP/.n7x-tmp/deep/keep.txt"
 out=$(run_wt prune --dry-run)
 expect "10: a non-numeric .n<name>-tmp dir still blocks the prune" "$out" grepq "$out" "feat/ntmp.*not known strays.*keep.txt"
 expect "10: merged tree holding only .done is prunable" "$out" grepq "$out" -F "would prune feat/donemark"
-expect "10: merged tree holding only test-temp dirs and .new is prunable" "$out" grepq "$out" -F "would prune feat/tmpdirs"
+expect "10: hand-made temp folders block the prune" "$out" grepq "$out" "feat/tmpdirs.*not known strays.*a.txt"
+expect "10: merged tree holding only an empty .new is prunable" "$out" grepq "$out" -F "would prune feat/newmark"
 expect "10: a real untracked file still blocks the prune" "$out" grepq "$out" "feat/realnote.*not known strays.*notes.txt"
 expect "10: dry-run left the .done tree in place" "$out" is_dir "$WT_DONE"
 WT_DET_PY=$(mk_detached detpy) || exit 1
