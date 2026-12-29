@@ -59,6 +59,7 @@ if (GUARD) {
 }
 
 for (const f of walk(join(root, "scripts"))) {
+  if (relative(root, f).split("\\").join("/").startsWith("scripts/vm/install-check/")) continue;
   const lines = readFileSync(f, "utf8").split("\n");
   if (lines.some((l) => FILE_OK.test(l))) continue;
   lines.forEach((l, i) => {

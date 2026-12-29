@@ -24,6 +24,8 @@ unchanged() {
 
 throwaway_machine_only() {
     local f
+    [ "${CI:-}" = true ] || [ "${THROWAWAY_MACHINE:-}" = 1 ] ||
+        { echo "not a throwaway test machine (neither CI=true nor THROWAWAY_MACHINE=1): nothing was done"; exit 125; }
     for f in "$H" "$P" "$T" "$HOME/.himmel" "$HOME/.claude/settings.json" "$HOME/.claude/CLAUDE.md"; do
         absent "$f" || { echo "$f exists: not a throwaway machine, nothing was done"; exit 125; }
     done
