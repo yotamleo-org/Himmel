@@ -20,6 +20,7 @@ ALLOWED=(
     'templates/luna-second-brain/scripts/upgrade.sh|report row text for the vault'
     'scripts/himmel-update.sh|reinstall of an enabled plugin, user scope'
     'scripts/lib/vmsdk.py|test VM, --scope user'
+    'scripts/evidence/drivers/himmel/13807.sh|stand-in for claude in a proof script'
     'scripts/machine-setup/install-plugins.sh|the scoped installer driven by setup and adopt'
     'scripts/machine-setup/migrate-plugin-to-himmel.sh|one-time migration of a plugin the user already has'
     'scripts/machine-setup/plugin-profile.sh|message text'

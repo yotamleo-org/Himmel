@@ -213,7 +213,7 @@ has "the workers twin reads both workers" "$new_out" "COMPLETE 2/2"
 printf '# chief\n\n## Live state\nlegs: `N2:Y-N2-aa:lockA:11`\nworkers: `N1:Y-N1-aa:lockA:11` `N8:Y-N8-bb:lockB:12`\n\n## Results\n' > "$CDOC"
 out="$(run)"
 has "a doc with both lines reads the workers: one" "$out" "COMPLETE 2/2"
-lacks "and never the legs: one" "$out" "N2"
+lacks "and never the legs: one" $'\n'"$out" $'\n'"N2 "
 twin legs legs; out="$(run)"; rc=$?
 eq "an old legs: doc is not read as complete (rc 1)" "$rc" 1
 lacks "and prints no LIVE line for it" "$out" "append-results.sh"

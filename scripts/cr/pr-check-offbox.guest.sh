@@ -11,7 +11,7 @@ die() { echo "offbox-guest: $*" >&2; exit 1; }
 [ "$(id -u)" != 0 ] || die "refused root, for which some suites skip cases"
 payload=$PWD
 root="${payload%/*}/himmel-offbox"
-mode="" url="" base="" commit="" nonce="" jobs="" caps=()
+mode="" url="" base="" commit="" nonce="" jobs="" anchor="" caps=()
 while IFS='=' read -r key value; do
     case "$key" in
         mode) mode=$value ;;
@@ -21,11 +21,20 @@ while IFS='=' read -r key value; do
         tree) ;;
         nonce) nonce=$value ;;
         jobs) jobs=$value ;;
+        anchor) anchor=$value ;;
         SUITE_TIMEOUT | SUITE_RUN_BUDGET) caps+=("$key=$value") ;;
         *) die "unknown meta key $key" ;;
     esac
 done <meta || die "cannot read meta"
-[ "$mode" = batch ] && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] && [ -n "$nonce" ] && [ -n "$jobs" ] || die "meta is not whole"
+case "$mode" in
+    batch) [ -n "$nonce" ] && [ -n "$jobs" ] ;;
+    setup) [ -n "$anchor" ] ;;
+    *) false ;;
+esac && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] || die "meta is not whole"
+if [ "$mode" = setup ]; then
+    export GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.attributesFile GIT_CONFIG_VALUE_1=/dev/null
+fi
 run="$root/run"
 mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
 co="$run/himmel" result="$run/result" locks="$run/locks"
@@ -64,9 +73,31 @@ tree_on_disk() (
     git read-tree "$commit" && git add -A && git write-tree
 )
 before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
+if [ "$mode" = setup ]; then
+    install -m 755 "$root/dl/jq" "$run/bin/jq" && tar -xzf "$root/dl/gitleaks" --no-same-owner -C "$run/bin" gitleaks && ln -s "$(command -v python3)" "$run/bin/python" || die "cannot unpack the tools"
+    env="$run/bin/pre-commit-env"
+    cat >"$run/bin/pre-commit" <<'LAUNCH' && chmod 755 "$run/bin/pre-commit" || die "cannot set up pre-commit"
+#!/bin/sh
+exec "${0%/*}/pre-commit-env/bin/python" -I -B -m pre_commit "$@"
+LAUNCH
+    python3 -I -m venv --without-pip --system-site-packages "$env" && site=$("$env/bin/python" -I -B -c 'import sysconfig; print(sysconfig.get_path("purelib"))') &&
+        for wheel in precommit cfgv identify distlib virtualenv nodeenv filelock platformdirs pythondiscovery packaging; do unzip -oq "$root/dl/$wheel" -d "$site" || die "cannot unpack $wheel"; done &&
+        rm -f "$env"/bin/[Aa]ctivate* && grep -v '^command = ' "$env/pyvenv.cfg" >"$env/pyvenv.new" && mv "$env/pyvenv.new" "$env/pyvenv.cfg" &&
+        "$run/bin/pre-commit" --version >/dev/null && "$env/bin/python" -I -B -c 'import virtualenv, nodeenv' || die "cannot set up pre-commit"
+    git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
+    git -C "$mirror" cat-file -e "$anchor^{commit}" 2>/dev/null || die "the station's main commit is not public"
+    if grep -q $'^java\t' "$payload/pins"; then
+        { git cat-file -e "$anchor^{commit}" 2>/dev/null || git fetch -q "$mirror" "$anchor"; } || die "cannot fetch the station's main commit into the checkout"
+        mkdir "$run/java" "$run/tla" && tar -xzf "$root/dl/java" --no-same-owner -C "$run/java" --strip-components=1 &&
+            install -m 644 "$root/dl/tlc" "$run/tla/tla2tools.jar" || die "cannot unpack Java and TLC"
+    fi
+    git clone -q --no-checkout "$mirror" "$run/anchor" && git -C "$run/anchor" checkout -q --detach "$anchor" && git -C "$run/anchor" remote set-url origin "$url" || die "cannot check out the station's main commit"
+    printf '%s\n' "$before"
+    exit 0
+fi
 
 suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
-    SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs" SUITE_ROTATE=0
+    SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs"
     SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
     HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 ${caps[@]+"${caps[@]}"})
 [ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1

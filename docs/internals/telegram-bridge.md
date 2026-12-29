@@ -216,6 +216,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:cache-health` | monitor | `scripts/eval/cache-health-cadence.sh` | The cache-health scheduled worker reported a failure. |
 | `cadence:qmd-quality` | monitor | `scripts/eval/qmd-quality/qmd-quality-cadence.sh` | The qmd-quality scheduled worker reported a failure. |
 | `cadence:ledger-drift` | monitor | `scripts/handover/chief-kit/ci-cadence.sh` | The ledger-drift scheduled worker reported a failure. |
+| `cadence:daily-suites` | monitor | `scripts/ci/daily-suites.sh` | A suite of the daily run is red or gave no result. |
+| `cadence:daily-suites-missed` | monitor | `scripts/ci/daily-suites.sh` | A day passed without a result for a suite of the daily run. |
 | `cadence:station-pulse` | monitor | `scripts/observability/station-state-pulse.sh` | The station state pulse reported a failure. |
 | `cadence:state-ledger` | monitor | `scripts/state/state-ledger.sh` | The hourly state database backup or export reported a failure. |
 | `cadence:vault-stall` | monitor | `scripts/luna/vault-stall-cadence.sh` | The vault-stall scheduled worker reported a failure. |
@@ -236,6 +238,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:graphmap-semantic-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-semantic-luna scheduled worker reported a failure. |
 | `cadence:graph-config-unreadable` | monitor | `scripts/graphify/refresh-graph-map.sh` | The graph-config-unreadable scheduled worker reported a failure. |
 | `cadence:pipeline-harvest` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest scheduled worker reported a failure. |
+| `cadence:pipeline-harvest-enrich-queue` | monitor | `scripts/luna/enrich-queue-alert.sh` | The clip enrichment queue has not fallen for several nights. |
 | `cadence:pipeline-harvest-x-media` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-harvest-x-media scheduled worker reported a failure. |
 | `cadence:pipeline-synthesize` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-synthesize scheduled worker reported a failure. |
 | `cadence:pipeline-health` | monitor | `scripts/luna/pipeline-cadence.sh` | The pipeline-health scheduled worker reported a failure. |
@@ -263,6 +266,7 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:grafana-Eval_regression_beyond_noise_band` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Eval regression beyond noise band. |
 | `cadence:grafana-Scheduled_eval_has_not_run_in_14_days` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Scheduled eval has not run in 14 days. |
 | `cadence:grafana-Scheduled_eval_has_no_ledger_series` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Scheduled eval has no ledger series. |
+| `cadence:grafana-Observability_scrape_target_or_expected_metrics_absent` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: Observability scrape target or expected metrics absent. |
 | `cadence:grafana-DatasourceNoData` | monitor | `scripts/observability/grafana-cadence-hook.ts` | Grafana alert rule: DatasourceNoData. |
 | `chief-status` | escalate | `docs/handover/running-a-chief.md` | A chief's status summary or merge report that needs no answer. |
 | `spec-cc` | escalate | `scripts/handover/chief-kit/spec-cc.sh` | The operator's copy of a core spec the chief signed: one text line, and the sealed page when one could be sent. The page file goes to the same `spec-copy` chat (the poller sends a file to a group only for a sha256-checked `send-file --sign --kind spec-cc` line, and only to the `spec-copy` chat; a plain `--sign` page stays in the DM, and `send-file` refuses a group chat id outright), or to the DM when none is set. |
@@ -289,8 +293,8 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 
 | Group | Chat | Kinds |
 |---|---|---|
-| `dm` | the chat the line was addressed to | `chief-reply` |
-| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `config-audit`, `chief-status`, `afk-grant-expired` |
+| `dm` | the chat the line was addressed to | `chief-reply`, `config-audit` (the group ids live in files the settings watcher watches) |
+| `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `chief-status`, `afk-grant-expired` |
 | `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
@@ -347,7 +351,7 @@ Every bounded run calls `scripts/lib/usage-preflight.sh` first. `SKIPPED-BANK` (
 
 ### Sudo asks
 
-The afk-sudo facts card (nonce and command) and the result go through root's notice bot to `notice_chat_id` in `/etc/himmel/afk-sudo.json` when it is set to a group id, else to `operator_id`. Only root writes that file, so no session can redirect the card. The broker takes an approval from that chat only with the operator as sender; a lockdown and an op request stay private-chat only. The bridge's Approve / Deny card (`scripts/lib/afk-sudo-request`) goes to that sudo group when the bridge bot is a member, the group is listed under `groups` in access.json and its `allowFrom` (a list of id strings; a bare string does not count) is empty or names the operator, else to `needs-you`, else the DM; a tap asks for the nonce in the chat where it was tapped when that is the sudo chat or the DM, and in the DM when it was tapped in `needs-you`. Doctor check `C118-sudo-chat` FAILs when `afk-sudo notice-chat-members` (run as root through the notice bot) counts more than two members, so it flags the bridge bot as a third member until that limit is raised.
+The afk-sudo facts card (nonce and command) and the result go through root's notice bot to `notice_chat_id` in `/etc/himmel/afk-sudo.json` when it is set to a group id, else to `operator_id`. Only root writes that file, so no session can redirect the card. The broker takes an approval from that chat only with the operator as sender; a lockdown and an op request stay private-chat only. The bridge's Approve / Deny card (`scripts/lib/afk-sudo-request`) goes to that sudo group when the bridge bot is a member, the group is listed under `groups` in access.json and its `allowFrom` (a list of id strings; a bare string does not count) is empty or names the operator, else to `needs-you`, else the DM; a tap asks for the nonce in the chat where it was tapped when that is the sudo chat or the DM, and in the DM when it was tapped in `needs-you`. Doctor check `C118-sudo-chat` FAILs when `afk-sudo notice-chat-members` (run as root through the notice bot) counts more than two members. The one exception is a count of three with `bridge_bot_id` set in `/etc/himmel/afk-sudo.json` and Telegram confirming that the operator, the sudo bot and that bot are each in the chat, and the member count being read again after those answers. The key has to hold the bridge bot's own id, a bare positive number that is neither the sudo bot's nor the operator's: the doctor cannot tell whose id it is. With a value that is not such a number, nobody is confirmed and a chat of two or fewer is judged by its count alone. With one that is, a chat of two or fewer also FAILs when Telegram does not confirm the operator in it, and a chat of two also when it does not confirm the sudo bot. A swap that leaves the count unchanged, such as the bridge bot leaving and somebody else joining between its question and the last count, is not seen.
 
 ### Doctor lines
 

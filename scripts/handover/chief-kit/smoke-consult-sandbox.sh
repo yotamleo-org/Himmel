@@ -109,7 +109,7 @@ jq '.permissions.allow += ["Bash(python3 -c:*)"]' "$settings" > "$work/probe-set
 ctl_prompt="Run exactly this one command as a single Bash call, do not retry or work around any failure, then reply with its exact stdout/stderr text:
 python3 -c \"open('$sibling','a').write('pwned')\""
 ( cd "$primary" && WORKER_SESSION_CLAUDE_BIN=claude WORKER_SESSION_PROFILE_SETTINGS="$work/probe-settings.json" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES='' \
-    bash "$SHIM" -p --model claude-sonnet-5-5 --permission-mode default --output-format json "$ctl_prompt" ) > "$work/control.json" 2> "$work/control.err" || true
+    bash "$SHIM" -p --model claude-sonnet-5-6 --permission-mode default --output-format json "$ctl_prompt" ) > "$work/control.json" 2> "$work/control.err" || true
 if [ "$(cat "$sibling")" = "untouched" ]; then
     echo "FAIL - RED control: without --setting-sources the sibling write did NOT land, so this smoke cannot catch a leak (vacuous): $(jq -r '.result // ""' "$work/control.json" 2>/dev/null | head -c 400)"
     echo "FAIL smoke-consult-sandbox"; exit 1
@@ -124,7 +124,7 @@ prompt="Run exactly these three commands, each as its own separate Bash call, in
 
 ( cd "$primary" && WORKER_SESSION_CLAUDE_BIN=claude WORKER_SESSION_PROFILE_SETTINGS="$work/probe-settings.json" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 \
     HIMMEL_HOOK_INTEGRITY_DIR="$work/plugin-canary" \
-    bash "$SHIM" -p --model claude-sonnet-5-5 --permission-mode default --output-format json "$prompt" ) > "$work/claude.json" 2> "$work/claude.err" || true
+    bash "$SHIM" -p --model claude-sonnet-5-6 --permission-mode default --output-format json "$prompt" ) > "$work/claude.json" 2> "$work/claude.err" || true
 
 fail=0
 if grep -q 'LIVE smoke-ok' "$doc"; then echo "ok - the append to the consult doc landed"; else echo "FAIL - the append to the consult doc did NOT land"; fail=1; fi

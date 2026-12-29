@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gitCleanEnv } from '../lanes/git-clean.mjs';
-import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, normalizeReview, run, summary } from './coderabbit-local.mjs';
+import { countReviews } from './coderabbit-count.mjs';
+import { allHimmelOrigins, branchExists, classifyCheckout, held, isHimmelOrigin, judgeDisposition, normalizeReview, run, summary } from './coderabbit-local.mjs';
 
 const roots = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -106,11 +107,11 @@ test('a rate-limit error is unavailable and its retry window is honored', () => 
   assert.equal(f.calls().length, calls);
 });
 
-test('a live lock holder refuses; a dead one is reclaimed', () => {
+test('a live lock holder past the wait limit refuses; a dead one is reclaimed', () => {
   const f = fixture();
   mkdirSync(f.opts.stateDir, { recursive: true });
   writeFileSync(join(f.opts.stateDir, 'review.lock'), String(process.pid));
-  assert.equal(run(f.opts).reason, 'busy');
+  assert.equal(run({ ...f.opts, waitMs: 0 }).reason, 'busy');
   assert.equal(f.calls().length, 0);
   writeFileSync(join(f.opts.stateDir, 'review.lock'), String(spawnSync('true').pid));
   assert.equal(run(f.opts).outcome, 'completed');
@@ -370,6 +371,68 @@ test('a snapshot that cannot be removed is kept and does not mask the review', (
   assert.equal(hasBranch(f.repo, locked.branch), true);
 });
 
+const rows = (repo) => readFileSync(join(repo, '.git', 'cr-coderabbit-reviews.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+test('a second review waits for the lock, then runs and writes its row', () => {
+  const f = fixture();
+  mkdirSync(f.opts.stateDir, { recursive: true });
+  const lock = join(f.opts.stateDir, 'review.lock');
+  const holder = spawn('sh', ['-c', 'sleep 2; rm "$1"', 'sh', lock], { stdio: 'ignore' });
+  writeFileSync(lock, String(holder.pid));
+  const out = run(f.opts);
+  assert.equal(out.outcome, 'completed');
+  assert.equal(f.reviews().length, 1);
+  assert.deepEqual(rows(f.repo).map((r) => [r.status, r.head]), [['started', out.head], ['reviewed', out.head]]);
+});
+
+test('a review that did not run has a row with its reason', () => {
+  const f = fixture({ usage: USAGE(0) });
+  run(f.opts);
+  const last = rows(f.repo).at(-1);
+  assert.deepEqual([last.status, last.reason, last.branch], ['not-run', 'quota-exhausted', 'feat']);
+});
+
+test('the count gives one result per head and whether a later commit changed the named line', () => {
+  const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
+  run(f.opts);
+  writeFileSync(join(f.repo, 'a.txt'), 'three\n');
+  sh(f.repo, 'commit', '-qam', 'fix');
+  const second = sh(f.repo, 'rev-parse', 'HEAD');
+  const reviews = [...rows(f.repo), { ts: new Date(Date.now() + 1000).toISOString(), branch: 'feat', head: second, status: 'started' }];
+  const got = countReviews({ repo: f.repo, reviews, ledger: [{ ts: reviews[0].ts, head: 'f'.repeat(40) }] });
+  assert.deepEqual(got, { heads: 2, reviewed: 1, notRun: { interrupted: 1 }, noRow: 1, findings: 1, ranks: { major: 1 }, followed: 1, acted: 1 });
+  assert.equal(countReviews({ repo: f.repo, reviews, since: '2999-01-01' }).heads, 0);
+});
+
+test('the rows keep the branch the review started on', () => {
+  const f = fixture();
+  writeFileSync(f.opts.cli, `#!/usr/bin/env bash\nif [ "$1" = usage ]; then cat '${f.top}/usage'; exit 0; fi\ngit -C '${f.repo}' checkout -qb elsewhere\ncat '${f.top}/review'\n`);
+  run(f.opts);
+  assert.deepEqual(rows(f.repo).map((r) => r.branch), ['feat', 'feat']);
+});
+
+test('the count sees a fix not reviewed yet, from a subdirectory, and cuts the window by time', () => {
+  const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
+  run(f.opts);
+  writeFileSync(join(f.repo, 'a.txt'), 'three\n');
+  sh(f.repo, 'commit', '-qam', 'fix');
+  mkdirSync(join(f.repo, 'sub'));
+  const got = countReviews({ repo: join(f.repo, 'sub'), reviews: rows(f.repo) });
+  assert.deepEqual([got.followed, got.acted], [1, 1]);
+  const late = [{ ts: '2026-01-01T12:00:00.500Z', head: 'f'.repeat(40), status: 'started' }];
+  assert.equal(countReviews({ repo: f.repo, reviews: late, until: '2026-01-01T12:00:00Z' }).heads, 0);
+});
+
+test('the count names unreviewed heads when CodeRabbit wrote no row at all', () => {
+  const f = fixture();
+  writeFileSync(join(f.repo, '.git', 'cr-critic-scores.jsonl'), `${JSON.stringify({ kind: 'avail', ts: '2026-01-01T00:00:00Z', head: 'f'.repeat(40) })}\n`);
+  const env = gitCleanEnv();
+  delete env.CR_LEDGER;
+  const r = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'coderabbit-count.mjs')], { cwd: f.repo, encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /heads another reviewer saw with no CodeRabbit row: 1/);
+});
+
 test('a dirty or untracked checkout sends nothing', () => {
   const f = fixture();
   writeFileSync(join(f.repo, 'new.txt'), 'x\n');
@@ -536,7 +599,7 @@ test('the installed CLI without credentials is refused before any review', noCli
   }
 });
 
-function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAgent', lane = 'claude-t3' } = {}) {
+function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAgent_console-judge', lane = 'claude-t3', author = 'gpt-6.2-sol' } = {}) {
   const f = fixture({ review: [FINDING, COMPLETE({ findings: 1, gate: { status: 'blocked' } })], exit: 2 });
   const { top, repo } = f;
   const overrides = {
@@ -574,7 +637,7 @@ function judged({ answer = 'GO', judge = 'claude-opus-5-6', provider = 'claudeAg
   const head = sh(repo, 'rev-parse', 'HEAD');
   writeFileSync(overrides.T3_SEND_BIN, `#!/usr/bin/env bash\nprintf '{"thread":{"threadId":"judge-1","providerInstanceId":"${provider}","model":"${judge}","options":[{"id":"reasoningEffort","value":"high"}],"createdBy":"agent"},"error":null}\\n'\n`);
   chmodSync(overrides.T3_SEND_BIN, 0o755);
-  tool('bash', [script('cr/set-impl-family.sh'), '--model', 'gpt-6.2-sol', '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
+  tool('bash', [script('cr/set-impl-family.sh'), '--model', author, '--source', 't3:author-1', '--actor', 'launcher', '--worktree', repo]);
   const route = JSON.parse(tool('node', [script('lanes/route.mjs'), 'ask', '--kind', 'judge', '--phase', 'first', '--delta-class', 'trust', '--head', head, '--no-lanes', '--record'])).route_id;
   tool('bash', [script('handover/launch-record.sh'), 'w1', 'bare', lane, 'judge', 't3:judge-1', judge, route, 'high', '--provider', provider, '--head', head, '--branch', 'feat']);
   const scratch = tool('bash', ['-c', `. "${script('lib/himmel-tmp.sh')}" && { himmel_judge_scratch_root || himmel_judge_scratch_legacy_root; }`]).trim();
@@ -659,7 +722,7 @@ test('a signed NO-GO is not a disposition', () => withVerdict({ answer: 'NO-GO' 
   refused(f, /rules NO-GO/);
 }));
 
-test('a judge of the author family is refused', () => withVerdict({ judge: 'gpt-6.2-sol', provider: 'codex', lane: 'codex-t3' }, (f) => {
+test('a judge of the author family is refused', () => withVerdict({ author: 'claude-opus-5-6' },(f) => {
   refused(f, /matches author family|different judge family/);
 }));
 
@@ -674,4 +737,32 @@ test('only the Himmel origin counts as himmel', () => {
   for (const url of ['https://github.com/acme/widget.git', 'https://example.com/github.com/yotamleo-org/Himmel', '', null]) {
     assert.equal(isHimmelOrigin(url), false, String(url));
   }
+});
+
+test('the judge disposition asks the route verifier for the branch-scoped API judge GO', () => {
+  const f = fixture();
+  const anchor = mkdtempSync(join(tmpdir(), 'crl-anchor-'));
+  roots.push(anchor);
+  const head = sh(f.repo, 'rev-parse', 'HEAD');
+  const lib = join(anchor, 'scripts', 'lib');
+  const verdicts = join(anchor, 'root', 'u', 'b', 'verdicts', 'q1');
+  const seen = join(anchor, 'seen');
+  mkdirSync(lib, { recursive: true });
+  mkdirSync(verdicts, { recursive: true });
+  writeFileSync(join(verdicts, 'judge.md'), `## Verdict\n\n**GO** for head \`${head}\`.\n`);
+  writeFileSync(join(lib, 'handover-path.sh'), '');
+  writeFileSync(join(lib, 'go-gate.sh'), [
+    `go_resolve_root() { printf '%s\\n' '${join(anchor, 'root')}'; }`,
+    "go_verdict_scope() { printf 'u/b\\n'; }",
+    'go_verdict_snapshot() { GO_VERDICT_SNAP=$(cat "$1"); }',
+    "go_verdict_line() { grep -m1 '^[*][*]' \"$1\"; }",
+    "go_header_lines() { printf 'branch: feat\\n'; }",
+    'go_verdict_mac_ok_text() { return 0; }',
+    `go_check_verdict_route() { printf '%s %s %s' "\${7:-}" "\${8:-}" "\${9:-}" > '${seen}'; }`,
+  ].join('\n'));
+  const out = judgeDisposition(f.repo, head, anchor);
+  assert.deepEqual(out, { by: 'judge:q1/judge', head, branch: 'feat' });
+  assert.equal(readFileSync(seen, 'utf8'), 'branch-disposition q1/judge.md main');
+  judgeDisposition(f.repo, head, anchor, 'origin/feat/parent');
+  assert.equal(readFileSync(seen, 'utf8'), 'branch-disposition q1/judge.md feat/parent');
 });

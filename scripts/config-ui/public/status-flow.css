@@ -22,7 +22,7 @@
 .w21-fv .w21-stop{color:var(--crit)}
 
 /* The header: the workflow runs left to right, and is the filter. */
-.w21-fv .w21-scroll{overflow-x:auto}
+.w21-fv .w21-scroll{overflow-x:auto;position:relative}
 .w21-fv .w21-grid{display:grid;min-width:684px;padding:6px 12px 6px 0}
 .w21-fv .w21-gb{font-size:12px;color:var(--muted);padding:6px 8px 5px;margin:0 2px;border-bottom:1px solid var(--line-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .w21-fv .w21-nogroup{border:0}

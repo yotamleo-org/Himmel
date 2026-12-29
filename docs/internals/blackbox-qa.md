@@ -6,7 +6,7 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source. `model-check-report.sh` runs it for a registered model id | `CONFIRMED` fails the prepublish check. Nothing else does |
+| TLA+ registry and real-code replay | Q2 | **Live.** The prepublish check runs it on every change to a registered source, and `model-check-report.sh` for a registered model id, unless the tests go elsewhere ([below](#in-the-prepublish-check)) | `CONFIRMED` fails the prepublish check. A covered change without a run that counts is not merged |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
@@ -73,7 +73,7 @@ A command that fails for a reason other than the symptom, such as a wrong path g
 ```bash
 node scripts/qa/qa-model-replay.mjs --base <rev> --head <rev> [--pr <n>] [--json]
 node scripts/qa/qa-model-replay.mjs --files <path>...          # the committed HEAD against its merge base with main
-node scripts/qa/qa-model-replay.mjs audit                      # model files in the state repo that no entry registers
+node scripts/qa/qa-model-replay.mjs audit                      # unregistered model files, and models whose code moved; doctor C153 warns on the first, names the count of the second as INFO
 node scripts/qa/qa-model-replay.mjs sync --model <id> --note <what was re-read>
 ```
 
@@ -97,7 +97,21 @@ The result covers the model's bounds and the suites that ran, and nothing beyond
 
 ### In the prepublish check
 
-After the suites pass, the check runs the replay with the registry of the primary checkout and 900 seconds for all models together (`--budget-s`).
+A model covers a change when a changed path, old or new name, is a source it is matched to (`synced.blobs`) or one of its own files under `scripts/`, in main's registry.
+
+With `check --tests github`, and with `PREPUBLISH_OFFBOX` on `google` or `boat-google`, no replay is started on your computer. The run of a covered change goes to Boat, when `PREPUBLISH_LEFT_OUT` is on `boat`: in the start that carries the suites GitHub leaves out, else in a start of its own. The model files of the covering models that are kept in the state repo are sent there after a secret scan and deleted from the machine afterwards. The files kept in this repository are taken from main's commit, so a change cannot alter the model that judges it; the result names every such file that the change alters or deletes. The machine runs the replay only when it can box it off from the network.
+
+A kept result that counts is used again and starts nothing. A `v 3` certificate for a covered change has one line:
+
+| Line | Meaning |
+|---|---|
+| `ran boat model-replay <models>` | a result that counts is kept, from a run on Boat |
+| `ran here model-replay <models>` | a result that counts is kept, from a run on this computer |
+| `ran owed model-replay <models>: the merge waits for the run on Boat` | none is kept; the check printed `SKIP model-replay owed: <models>: <reason>` |
+
+Point 19 of the ready check refuses the merge of a covered change without a result for this head, merge base and main's registry in which TLC ran every covering model, and it refuses a `CONFIRMED` one. A missing or wrong Java, jar or model, a TLC error, lack of memory, an incomplete run, a time limit reached before TLC started, or an answer without a known verdict means that the model did not run. A ruled skip of a suite does not stand in for it, and only the operator can make an exception. For a changed source, point 19 also wants a green result or a ruled skip of every suite the covering models replay. The judge brief names each model with its answer, or says that the run is owed.
+
+Otherwise the check runs the replay on your computer after the suites pass, with the registry of the primary checkout, the model files of this repository from main's commit, and 900 seconds for all models together (`--budget-s`). Its kept result counts at point 19 like one from Boat.
 
 | Result | Printed | Blocks |
 |---|---|---|
@@ -110,12 +124,14 @@ The result stays in the repository's common git folder as `qa-replay/<head>.json
 
 ### The registry
 
-`scripts/qa/model-registry.json` holds 25 checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. `SpendLedger.tla` is new and lives in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
+Every replayed suite of a model has a row for each of the model's sources in `scripts/ci/tree-invariant-suites.txt`, and stands on `TREE_SUITE_SKIP` in `.github/workflows/main-tree-checks.yml`. `scripts/lib/model-suites.test.mjs` is red while the registry and the two lists disagree.
+
+`scripts/qa/model-registry.json` holds the checks. Each names the model and config, their hashes, the source paths it describes, the replay commands, the expected result, the planted controls and the source blobs it was last matched to. The older models stay in the state repo. Models written in this repository live in `scripts/qa/models/`. Model files that are drafts, copies or charts are listed under `not_registered` with a reason, and `audit` fails on any file in neither list.
 
 What to expect today:
 
-- **Most models are behind the code.** Every model except `api-credit-ledger` was last matched to older source, so a model that holds gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
-- **Eleven checks have a known witness.** They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
+- **Many models are behind the code.** Such a model, even one that holds, gives `INCONCLUSIVE` until someone re-reads the code against it and runs `sync`. `sync` reruns the model, its controls and the suites, and writes the new blobs only when all of them pass.
+- **Some checks have a known witness** (`expect: witness` in the registry). They were kept because they found a bug or describe an open risk. They give `MODEL-ONLY` when the suites pass, and the reason says `known` or `NEW`.
 - **Three have no planted control** (`fleet-fill`, `workflow-guards`, `launch-attempt`) and `given-scopes` has no replay suite. They cannot give `CLEAR-BOUNDED` until those exist.
 
 ### Registering a model
