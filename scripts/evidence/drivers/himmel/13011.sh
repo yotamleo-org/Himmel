@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
+# evidence: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through. A later call of a program already proven in the session starts at most six of the counted programs in the wrapper, on Linux, and a pin file changed after it still runs today's command.
 # verify: fix
 # mutate: core/internal/integrity/closure_wired_test.go::"phase-entry.sh",
 # billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
@@ -76,7 +76,15 @@ fi
 run scripts/himmel/test-go-chain.sh "ok   " "${chain[@]}"
 
 echo "== a fault runs today's command, a clean answer does not"
+lean=("a pin file changed after the note: today's command ran once")
+if [ "$(uname -s)" = Linux ] && [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+    lean+=(
+        "a later call of the proven program: no git, jq, sha, awk or sleep"
+        "a later call of the proven program: at most 6 counted programs"
+    )
+fi
 run scripts/himmel/test-phase-entry.sh "ok - " \
+    "${lean[@]}" \
     "no program file: today's command ran once" \
     "fault killed: today's command ran once" \
     "fault hang: today's command ran once" \

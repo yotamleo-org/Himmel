@@ -743,6 +743,21 @@ today_not_run "a later call of the proven program"
 if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]'; then
     check "a later call of the proven program: no git, jq, sha, awk or sleep" "$(cat "$tmp/tools" 2>/dev/null)" ""
 fi
+if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' && [ "$(uname -s)" = Linux ]; then
+    mkdir -p "$tmp/counted"
+    for tool in git jq sha256sum awk sleep cat stat cmp mkdir rm mv date; do
+        printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$tool" "$tmp/count" "$(command -v "$tool")" > "$tmp/counted/$tool"
+        chmod 755 "$tmp/counted/$tool"
+    done
+    PATH="$tmp/counted:$PATH" run allow PreToolUse
+    sleep 0.5
+    rm -f "$tmp/count"
+    PATH="$tmp/counted:$PATH" run allow PreToolUse
+    sleep 0.5
+    n=$(wc -l < "$tmp/count" | tr -d ' ')
+    echo "programs of a later call: $n ($(tr '\n' ' ' < "$tmp/count"))"
+    check "a later call of the proven program: at most 6 counted programs" "$([ "$n" -le 6 ] && echo yes || echo "no, $n")" "yes"
+fi
 PAYLOAD='{"cwd":"/","session_id":"s-1","tool_name":"Bash"}' later
 check "the session id not first: read by jq as before" "$(used jq) $(times_run)" "yes 0"
 sleep 1.1; touch "$RECORDS/s-1.json"
