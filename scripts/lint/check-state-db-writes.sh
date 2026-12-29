@@ -2417,8 +2417,19 @@ PYTHON
 has_re() { grep -qE -- "$1" <<<"$text"; }
 
 while IFS= read -r rel; do
+    [ -z "$rel" ] || [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
+done <<EOF
+$targets
+EOF
+matching=""
+if [ -n "$targets" ]; then
+    matching="$(cd "$root" && printf '%s\n' "$targets" | tr '\n' '\0' |
+        xargs -0 sh -c "grep -lE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$NAME_RE|$TELEMETRY_API_RE|$GATE_RE")" ||
+        { echo "check-state-db-writes: cannot search the targets" >&2; exit 2; }
+fi
+
+while IFS= read -r rel; do
     [ -n "$rel" ] || continue
-    [ -r "$root/$rel" ] || { echo "check-state-db-writes: cannot read $rel" >&2; exit 2; }
     case "${rel##*/}" in
         ready-check.sh|go.sh|go-gate.sh|merge-on-green.sh)
             if grep -nE "$GATE_RE" "$root/$rel" >/dev/null; then
@@ -2464,7 +2475,7 @@ $hits"; fi
     fi
     case "$state_hits" in *STATE-DB-WRITE*) rc=1; printf '%s\n' "$state_hits" | grep . | sort -u ;; esac
 done <<EOF
-$targets
+$matching
 EOF
 
 closure=0

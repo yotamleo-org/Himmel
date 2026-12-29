@@ -3673,7 +3673,7 @@ and narrowing parts), messages to old threads, chief titles,
   and each message let through by a reason is one line of kind `old-thread` in
   `guard-refusals.jsonl`. These rules save allowance and guard nothing, so what cannot
   be read lets the message through. Messages sent with `scripts/t3/t3-send.sh` and
-  schedules are not judged.
+  schedules are not judged. Threads on a linked computer are not judged by these rules.
 - **Titles.** A string under a key named `title` anywhere in `tool_input` whose
   trimmed value ends in `-chief` or `-console` (any case) denies. A title inside
   a `delegatedFrom` object names the calling thread and is not judged.
@@ -3739,6 +3739,34 @@ read T3's own state (`statev2.sqlite`, opened read-only) and its settings file:
   or the hook's `session_id` joins to a maintainer thread) a launch, delegate
   or `create_threads` that names no non-maintainer instance, any schedule,
   `t3_worktree_handoff`, and a thread tool with `threadId` omitted are denied.
+
+**Threads on a linked computer.** When the registered chief calls `t3_thread_send` with
+another computer in `environmentId` and a maintainer instance exists here, the guard
+asks that computer about the call's own `threadId` and `targetThreadId`, over SSH and at
+every call. Any other caller is denied under `linked-chief-only` without a connection;
+the other thread tools are denied. It sends `t3-maintainer-lib.sh` with the thread id on
+standard input; the other side looks the thread up in its own T3 database and settings
+and answers with one line: its environment id, the thread id and `worker`, `maintainer`
+or `unknown`. Himmel need not be installed there; `/bin/bash` must exist, and `python3`
+and `jq` in `/usr/bin`, `/bin` or `/usr/local/bin`. Only `worker` passes. The operator
+vouches for a computer by listing it: its answer is taken as given. `maintainer` is
+denied under `maintainer-thread`, for the chief too; `unknown`, an answer that does not
+fit, an error from ssh and no answer within 3 seconds are denied under
+`thread-instance-unknown`, and the refusal names the computer and the reason. The SSH
+session there must read the same T3 data folder as the T3 service: where the service sets
+`T3CODE_HOME` only for itself, set it for SSH sessions too. The SSH
+name comes from `~/.himmel/config.json`, one entry per computer:
+`{"t3": {"linked_computers": {"<environment id>": "<SSH name>"}}}`. The SSH host alias
+must start with an ASCII letter or digit. The remaining characters may be ASCII letters,
+digits, `.`, `_` or `-`. SSH must know the host key and log in with a key without prompting.
+Without an entry the call is denied and no connection is made.
+The other thread tools are `t3_queue`, `t3_pending_request`, `t3_thread_update`,
+`t3_thread_organize`, `t3_thread_transfer`, `t3_thread_configure` and
+`link_pull_request`; settling and archiving a thread there pass as they do here. Where
+no maintainer instance exists, nothing is asked and every caller passes. This computer's
+own id (`userdata/environment-id` in T3's home) counts as no `environmentId`. A thread
+id inside another object, such as `delegatedFrom`, and a schedule are judged by this
+computer's own state.
 
 **Chief control (Decisions 2005, 2006, 2293).** The guard has one allow, rule
 `maintainer-chief`. The verified chief may `t3_thread_launch` or `delegate_task`
@@ -4050,6 +4078,8 @@ called from `scripts/handover/pr-merge.sh` (the GitHub forge; Bitbucket below) b
 mergeability poll, so machines without the plugin hook still get the gate on
 that path (a block there exits `pr-merge.sh` with code 5, distinct from a
 real `gh pr merge` failure's code 4).
+
+The hook also asks for a valid chief GO at the head of a himmel pull request, in every session, and the merge must pin that head. `for_himmel`, the same rule as in `merge-on-green.sh`, decides what counts as himmel; the refusal names `go.sh` and `merge-on-green.sh`. A pull request of another repository needs a GO only from a chief-spawned worker.
 
 Every GitHub read the hook makes goes through its shadow `gh` function (`scripts/hooks/block-unresolved-cr-merge.sh`), which calls `gh_read` (`scripts/lib/gh-read.sh`): bounded 10 s inside a 45 s hook budget, a timeout kills the process tree and refuses the merge.
 
@@ -5639,6 +5669,10 @@ utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
    every concurrent session gets its own one-shot notice while the
    scheduler still holds exactly one job.
 
+In a T3 Code thread steps 1 and 2 do not run and nothing is scheduled: the hook
+blocks once with one line saying that T3 Code resumes the thread when its
+**Resume after usage limits** setting is on.
+
 This hook is a WATCHDOG, not a guard — it inverts the directory's
 fail-closed convention, with a two-grade failure policy:
 - **Absence of signal** (missing/unparseable cache, stale cache *below
@@ -6549,7 +6583,8 @@ no scheduled resume and no handover.
 **On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
-per session — the model is told: resume armed, write a handover now). The
+per session — the model is told: resume armed, write a handover now; in a T3
+Code thread nothing is scheduled and it gets the one line described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.

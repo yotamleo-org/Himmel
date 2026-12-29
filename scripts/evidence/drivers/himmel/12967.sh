@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: vm-runner.sh doctor makes no VBoxManage call while no VM unit or lease is active, and still runs the VBoxManage checks once a VM lease exists.
 # not-shown: a real VirtualBox host and the VBoxSVC cold start itself, which the sandbox has no VirtualBox to show
-# mutate: scripts/handover/chief-kit/vm-runner.sh:287
+# mutate: scripts/handover/chief-kit/vm-runner.sh::local vbm="${VBOXMANAGE_PATH:-/usr/bin/VBoxManage}"
 set -u
 
 scrub() { sed -e "s|${w:-/nonexistent}|<scratch>|g" -e 's|[^ ]*/vm-runner\.sh|vm-runner.sh|g'; }
