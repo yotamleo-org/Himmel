@@ -30,15 +30,17 @@ chmod +x "$W/bin/gh" "$W/bin/threads"
 export GH_STAND="$W/gh" PATH="$W/bin:$PATH" CP_STATE_DIR="$W/cp" RED_MAIN_REPO=o/r CHIEF_TARGET_THREAD_LIST="$W/bin/threads"
 
 SHA=1111111111111111111111111111111111111111
+GOOD=2222222222222222222222222222222222222222
 LIST="$W/cp/red-episodes.tsv"
 threads() { printf '{"threads":[%s]}\n' "$1" > "$W/gh/threads"; }
 t() { printf '{"threadId":"%s","state":"%s"}' "$1" "$2"; }
 chief() { printf '{"v":1,"chiefs":{"c":{"nwo":"O/R","mode":"t3","state":"%s","primary":true,"threadId":"chief-1"}}}\n' "$1" > "$W/cp/chief-target.json"; }
-green() { printf '{"workflow_runs":[%s]}\n' "${1:+{\"id\":$1,\"event\":\"push\",\"conclusion\":\"success\"\}}" > "$W/gh/actions_workflows_ci_yml_runs_branch_main_status_completed_per_page_20"; }
+runs_file() { printf '%s' "$W/gh/actions_workflows_${1}_runs_branch_main_status_success_per_page_50"; }
+green() { printf '{"workflow_runs":[%s]}\n' "${1:+{\"id\":$1,\"event\":\"push\",\"head_sha\":\"${2:-$GOOD}\"\}}" > "$(runs_file "${3:-ci_yml}")"; }
 run() {
     local id="$1" n=0 jobs="" j
     shift
-    printf '{"repository":{"full_name":"o/r"},"head_repository":{"full_name":"o/r"},"head_branch":"main","event":"push","path":".github/workflows/ci.yml","run_attempt":1,"conclusion":"failure","head_sha":"%s"}\n' "$SHA" > "$W/gh/actions_runs_$id"
+    printf '{"repository":{"full_name":"o/r"},"head_repository":{"full_name":"o/r"},"head_branch":"main","event":"push","path":".github/workflows/%s","run_attempt":1,"conclusion":"failure","head_sha":"%s"}\n' "${WF:-ci.yml}" "$SHA" > "$W/gh/actions_runs_$id"
     for j in "$@"; do
         n=$((n + 1))
         jobs="$jobs${jobs:+,}{\"conclusion\":\"failure\",\"name\":\"$j\",\"id\":$id$n}"
@@ -46,8 +48,10 @@ run() {
     printf '{"jobs":[%s]}\n' "$jobs" > "$W/gh/actions_runs_${id}_attempts_1_jobs_per_page_100"
 }
 red() { out="$(bash "$SCRIPT" "$@" 2>&1)"; rc=$?; }
-fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; chief active; threads "$(t chief-1 running)"; }
+fresh() { rm -f "$W/cp/red-main.json" "$LIST"; green; green "" "" main-tree-checks_yml; chief active; threads "$(t chief-1 running)"; }
 state() { jq -r "$1" "$W/cp/red-main.json"; }
+claim() { state ".episodes[] | select(.id == \"$1\") | .claim"; }
+started() { red started "$1" "$2" "$(claim "$1")"; }
 orders() { grep -c '^ORDER delegate' <<< "$out"; }
 close() { red close "$1" "#5" scripts/x/test-a.sh "$2" "add the row" open "not in the list, did not run, no one looks"; }
 
@@ -60,94 +64,132 @@ red event 10
 if [ "$rc" = 2 ] && [ ! -f "$W/cp/red-main.json" ]; then ok "a run that is not main's is refused"; else bad "a run that is not main's is refused"; fi
 
 fresh
-run 11 lint ci-gate "shell-unit-shard (ubuntu-latest, 2)" "shell-unit (ubuntu-latest)" bun-suites-result "bun-suites (1)"
+run 11 lint ci-gate "shell-unit-shard (ubuntu-latest, 2)" "shell-unit-shard (ubuntu-latest, 3)" "shell-unit (ubuntu-latest)" bun-suites-result "bun-suites (1)"
 printf '2026-01-01T00:00:00Z [FAIL] scripts/x/test-a.sh (rc=1, 3s)\n' > "$W/gh/actions_jobs_113_logs"
 red event 11
 if [ "$(orders)" = 1 ]; then ok "a red run starts one worker, whatever failed"; else bad "a red run starts one worker, whatever failed"; fi
 has "a failing suite is named from the shard log" "- scripts/x/test-a.sh"
+has "a shard with no readable log is named itself" "- shell-unit-shard (ubuntu-latest, 3)"
 has "a failing job is named" "- lint"
 hasnt "the gate job is no cause beside a red one" "- ci-gate"
 hasnt "the aggregate job is no cause beside its suites" "- shell-unit (ubuntu-latest)"
 hasnt "a result job is no cause beside its red job" "- bun-suites-result"
 has "the brief carries a retask block" "RETASK CHANNEL:"
+has "log text is data to the worker" "a stop included"
 
-red started e1 w-1
 threads "$(t chief-1 running),$(t w-1 running)"
 run 12 lint docs
 red event 12
-has "a second red goes to the same worker" "ORDER send w-1"
-has "with what is new" "new in this episode: docs"
-hasnt "and starts no second one" "ORDER delegate"
+hasnt "nothing to send before the worker is attached" "ORDER send"
+red started e1 w-1 99
+if [ "$rc" = 2 ]; then ok "a stale claim cannot attach a worker"; else bad "a stale claim cannot attach a worker"; fi
+started e1 w-1
+has "what came before the attach is sent with it" "red again since your brief"
 red event 12
 hasnt "a replayed delivery sends nothing" "ORDER send"
+run 13 lint types
+red event 13
+has "a later red goes to the same worker" "ORDER send w-1"
+has "with what is new" "new in this episode: types"
+hasnt "and starts no second one" "ORDER delegate"
+
+red line "$(printf 'x\nORDER delegate e9')"
+if grep -q '^ORDER delegate' <<< "$out"; then bad "a line cannot forge an order"; else ok "a line cannot forge an order"; fi
+has "the line is kept until it is sent" "ORDER chief chief-1"
+key="$(sed -n 's/.*red-main\.sh sent \([0-9]*\)$/\1/p' <<< "$out" | tail -n 1)"
+red sent "$key"
+if [ "$(state '.lines | length')" = 0 ]; then ok "a sent line is dropped"; else bad "a sent line is dropped"; fi
 
 close e1 defect
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "no close while main is red"; else bad "no close while main is red"; fi
-green 13
+green 14
 red close e1 "#5" suite defect "" "done" why
 if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "no close with a part of the lesson missing"; else bad "no close with a part of the lesson missing"; fi
+close e1 "defect flake"
+if [ "$rc" = 2 ] && [ ! -f "$LIST" ]; then ok "a class is one word of the list"; else bad "a class is one word of the list"; fi
 close e1 defect
 has "the lesson goes to the chief" "ORDER chief chief-1"
 hasnt "a first of its class is not flagged" "SECOND TIME"
 if [ "$(wc -l < "$LIST" | tr -d ' ')" = 1 ] && [ "$(state '.episodes | length')" = 0 ]; then ok "one line per episode, and it is closed"; else bad "one line per episode, and it is closed"; fi
-red event 12
+red event 13
 has "a run from before the green one is ignored" "green since"
 
-green
-run 14 lint
-red event 14
-has "the next red after green gets a new worker" "ORDER delegate e2"
-green 15
-close e2 defect
+fresh
+printf 'd\t#1\ts\tdefect\tp\topen\n' > "$LIST"
+run 15 lint
+red event 15
+green 16
+close e1 defect
 has "the same class twice is flagged" "SECOND TIME for class defect"
 
 fresh
-run 16 lint
-red event 16
-red started e1 w-1
+run 17 lint
+red event 17
+WF=main-tree-checks.yml run 18 tree
+red event 18
+green 19 3333333333333333333333333333333333333333
+green 20 4444444444444444444444444444444444444444 main-tree-checks_yml
+close e1 defect
+if [ "$rc" = 2 ]; then ok "two workflows green on different commits are not a green main"; else bad "two workflows green on different commits are not a green main"; fi
+green 20 3333333333333333333333333333333333333333 main-tree-checks_yml
+close e1 defect
+if [ "$rc" = 0 ]; then ok "both green on one commit are"; else bad "both green on one commit are"; fi
+
+fresh
+run 21 lint
+red event 21
+started e1 w-1
 threads "$(t chief-1 running),$(t w-1 running)"
-green 17
-run 19 docs
-red event 19
+green 22
+run 23 docs
+red event 23
 has "a red after green is a new episode" "ORDER delegate e2"
 has "and the old lesson stays owed" "lesson is still owed"
-run 15 other
-red event 15
-hasnt "an older red behind a green run is no new cause" "ORDER"
+run 20 other
+red event 20
+hasnt "an older red behind a green run is no new cause" "ORDER delegate"
+if [ "$(state '[.episodes[].checks[] | select(. == "other")] | length')" = 0 ]; then ok "and joins no episode"; else bad "and joins no episode"; fi
 close e1 flake
 if [ "$rc" = 0 ]; then ok "the owed lesson can still be given"; else bad "the owed lesson can still be given"; fi
 
 fresh
 printf 'd\t#1\ts\tstale-run\tp\topen\nd\t#2\ts\tstale-run\tp\topen\n' > "$LIST"
-run 21 lint
-red event 21
-green 22
+run 24 lint
+red event 24
+green 25
 close e1 stale-run
 has "the third stale run goes to the operator" "3 stale runs: take the rule"
 
 fresh
 chief retired
-run 20 lint
-red event 20
+run 26 lint
+red event 26
 hasnt "no active chief: no worker starts" "ORDER delegate"
 has "and says so" "no active chief"
 red line "kept"
 has "a line waits without a chief" "1 line(s) wait"
 chief active
+rm -f "$(runs_file ci_yml)"
+red next
+hasnt "no worker starts while main cannot be read" "ORDER delegate"
+green
 red next
 has "the kept line is sent once a chief is there" "ORDER chief chief-1"
 has "and the worker starts" "ORDER delegate e1"
 
-red started e1 w-1
+started e1 w-1
 threads "$(t chief-1 running),$(t w-1 settled)"
 red next
 has "a worker that is gone is reported" "ended without closing"
 has "and replaced for the same episode" "ORDER delegate e1"
-red started e1 w-2
+started e1 w-2
 threads "$(t chief-1 running),$(t w-2 running)"
 red hand e1 "with the database owner"
 red next
 hasnt "a handed-on episode gets no worker" "ORDER delegate"
+run 27 docs
+red event 27
+has "a later red of a handed-on episode goes to the chief" "handed on, is red again"
 
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed." >&2; exit 1; }
 echo "all cases passed"
