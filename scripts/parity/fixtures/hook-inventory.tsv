@@ -113,7 +113,6 @@ guard-rm-writes	PreToolUse	Bash	open
 guard-subagent-model	PreToolUse	Agent	open
 guard-t3-route	PreToolUse	Agent|mcp__t3-code__t3_thread_launch|mcp__t3-code__create_threads|mcp__t3-code__delegate_task|mcp__t3-code__tool_call	open
 guard-t3-thread-tools	PreToolUse	mcp__t3-code__.*	open
-guard-worker-context-handoff	PreCompact	*	open
 guard-worker-context-handoff	PreToolUse	*	open
 guard-worker-milestone-message	PreToolUse	SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send	open
 guard-worker-wakeup	PreToolUse	ScheduleWakeup	open
