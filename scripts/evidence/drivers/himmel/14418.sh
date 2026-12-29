@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: ci.yml's own shard step, run as a scheduled run would run it, plans the full sweep on more than 8 shards with a shorter predicted longest shard than 8 give, and a runner whose run budget is spent with no failed suite says it ran out of time and names the suite it did not run.
 # verify: fix
-# mutate: .github/workflows/ci.yml::export SUITE_TIER_MODE=all
+# mutate: scripts/ci/run-shell-tests.sh::printf '%s\n' "$ran_out" >&2
 # not-shown: the real time of a scheduled run on GitHub, which only the runs after the merge show (https://docs.github.com/actions)
 set -u
 unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_IMPACTED_FROM_BASE SUITE_MANIFEST SUITE_DURATIONS SUITE_PARALLEL_DENY SUITE_LEAVE_OUT_LIST GITHUB_ACTIONS
@@ -47,6 +47,6 @@ printf '#!/usr/bin/env bash\nsleep 3\n' > "$out/box/scripts/test-a.sh"
 printf '#!/usr/bin/env bash\ntrue\n' > "$out/box/scripts/test-b.sh"
 said="$(cd "$out/box" && SUITE_RUN_BUDGET=1 SUITE_JOBS=1 SUITE_ROTATE=0 SUITE_LOCK_DIR="$out/lock" bash "$repo/scripts/ci/run-shell-tests.sh" "$out/box/scripts" 2>&1)"
 printf '%s\n' "$said" | grep -A3 -E 'run budget of 1s expired|^ran out of time' | sed "s|$out|.|g"
-printf '%s\n' "$said" | grep -q '^ran out of time: no suite failed' || fail "nothing says it ran out of time"
+grep -q '^ran out of time: no suite failed' <<< "$said" || fail "nothing says it ran out of time"
 
 echo "EVIDENCE-CLAIM holds"
