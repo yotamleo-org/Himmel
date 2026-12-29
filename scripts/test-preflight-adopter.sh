@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Run the standalone preflight against a private tree. Other suites may need
+# the checkout's Jira build even while we simulate a missing build.
 
 set -euo pipefail
 
@@ -13,7 +15,8 @@ adopt="$repo_root/scripts/adopt.sh"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-work=$(cd "$(mktemp -d)" && pwd)
+work=$(mktemp -d) || fail "cannot create the preflight fixture"
+work=$(cd "$work" && pwd -P) || fail "cannot locate the preflight fixture"
 trap 'rm -rf "$work"' EXIT
 
 tree="$work/tree"; mkdir -p "$tree/scripts/lib"

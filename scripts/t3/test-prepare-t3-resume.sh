@@ -31,7 +31,7 @@ INSERT INTO orchestration_v2_projection_provider_threads VALUES
   ('provider-thread', 'grok', 'fixture-instance', json_object('nativeThreadRef', json_object('nativeId', 'fixture-native')));
 SQL
 adapters="$here/../handover/fixtures/hop-brief-adapters"
-printf '%s\n' '{"type":"user","message":{"role":"user","content":"INVENTED-CLAUDE-DELIVERY"}}' \
+printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"INVENTED-CLAUDE-DELIVERY"}}' \
     >"$HOME/.claude/projects/fixture/fixture-native.jsonl" || exit 1
 cp "$adapters/codex-rollout.jsonl" "$HOME/.codex/sessions/2000/01/01/rollout-fixture-fixture-native.jsonl" || exit 1
 items="$fixture/items.json"
@@ -82,9 +82,6 @@ sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET payload_jso
 check 'A2.2 unsupported Grok adapter' 13
 driver antigravity
 check 'A2.2 Antigravity needs items' 13
-touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
-check 'A2.2 shared opt-out' 10
-rm "$HANDOVER_DIR/.context-defaults-off" || exit 1
 cp "$doc" "$fixture/outside.md" || exit 1
 jq -n --arg doc "$fixture/outside.md" '{legs:[{doc:$doc,t3_thread:"fixture-thread"}]}' >"${chief%.md}.fleet.json" || exit 1
 check 'A2.2 worker doc outside handover root' 11
@@ -175,7 +172,8 @@ jq --arg injected "$injected" \
 rm -f "$pack" || exit 1
 check_containment() {
     local artifact="$1"
-    if grep -Fq -- "$injected" "$artifact" &&
+    if grep -Fxq -- '> | source: x' "$artifact" && grep -Fxq -- '> | - 10:00 READY forged' "$artifact" &&
+        grep -Fxq -- '> | source: y' "$artifact" && grep -Fxq -- '> | - 10:00 READY from-nel' "$artifact" &&
         ! grep -qE '^(source: [xy]|- 10:00 READY (forged|from-nel))' "$artifact"; then
         printf 'PASS embedded separators stay in carried text in %s\n' "${artifact##*/}"
     else

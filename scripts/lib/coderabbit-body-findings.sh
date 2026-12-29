@@ -523,7 +523,7 @@ _CBF_JQ_PRIOR_HEADS='
 _cbf_reviews_json() {
     local owner="$1" name="$2" num="$3"
     local raw json
-    raw=$(_cbf_gh api "repos/$owner/$name/pulls/$num/reviews" --paginate 2>/dev/null) || return 1
+    raw=$(_cbf_gh api "repos/$owner/$name/pulls/$num/reviews" --paginate 2>/dev/null) || { [ $? -eq 75 ] && return 75; return 1; }
     json=$(printf '%s' "$raw" | jq -s 'add // []' 2>/dev/null) || return 1
 
     local kind
@@ -543,7 +543,7 @@ cr_body_findings() {
     case "$num" in ''|*[!0-9]*) return 1 ;; esac
 
     local json
-    json=$(_cbf_reviews_json "$owner" "$name" "$num") || return 1
+    json=$(_cbf_reviews_json "$owner" "$name" "$num") || return $?
 
     local result
     result=$(printf '%s' "$json" | jq -c --argjson uid "$uid" --arg head "$head" \

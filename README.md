@@ -56,7 +56,7 @@ machine. himmel also protects your local checkout and the merge step itself:
   exact PR and commit.
 - **Keeps parallel agents out of each other's way.** Hand a queue of tickets to
   one *chief* session. It dispatches isolated *workers* into separate folders
-  (git worktrees) so each file keeps one writer at a time, checks test and
+  (git worktrees) so each worktree keeps one writer at a time, checks test and
   review evidence on every PR, sends guardrail or CI edits to an independent
   judge, and interrupts you only when a human decision is needed. When a later
   PR merges the latest `main` in, its description records which conflicts it

@@ -494,8 +494,8 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
 esac
 
 HO=$(make_handover "$WORK_REPO")
-BUSY_CACHE="$TMP/usage-95.json"
-printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":95.0,"resets_at":"%s"},"account":"%s"}' \
+BUSY_CACHE="$TMP/usage-100.json"
+printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":100.0,"resets_at":"%s"},"account":"%s"}' \
     "$FIVE_RESET" "$SEVEN_RESET" "$ACCT" > "$BUSY_CACHE"
 out=$(ARM_COLLISION_CANDIDATES="" RESUME_SLOT_CACHE="$BUSY_CACHE" SLOT_MAX_AGE=0 PATH="$SCHED_STUB_T17:$PATH" \
     bash "$ARM" --time smart --handover "$HO" --force --dry-run 2>&1)
@@ -509,17 +509,20 @@ out=$(ARM_COLLISION_CANDIDATES="" RESUME_SLOT_CACHE="$BUSY_CACHE" SLOT_MAX_AGE=0
     bash "$ARM" --time smart --handover "$HO" --force --long-gap --dry-run 2>&1)
 rc=$?
 assert_rc "T9b1 --long-gap overrides the park refusal (rc=0)" 0 "$rc"
-assert_contains "T9b1 95% is exhausted under the shipped 90 default" "wait for seven-day reset" "$out"
+assert_contains "T9b1 a full week is exhausted under the shipped 100 default" "wait for seven-day reset" "$out"
 
 HO=$(make_handover "$WORK_REPO")
 out=$(ARM_COLLISION_CANDIDATES="" ARM_RESUME_SAFETY_ARM=1 RESUME_SLOT_CACHE="$BUSY_CACHE" SLOT_MAX_AGE=0 PATH="$SCHED_STUB_T17:$PATH" \
     bash "$ARM" --time smart --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "T9b2 ARM_RESUME_SAFETY_ARM=1 exempts the park refusal, no --long-gap/--force (rc=0)" 0 "$rc"
-assert_contains "T9b2 95% is exhausted under the shipped 90 default" "wait for seven-day reset" "$out"
+assert_contains "T9b2 a full week is exhausted under the shipped 100 default" "wait for seven-day reset" "$out"
 
 HO=$(make_handover "$WORK_REPO")
-out=$(ARM_COLLISION_CANDIDATES="" RESUME_SLOT_THRESHOLD=97 RESUME_SLOT_CACHE="$BUSY_CACHE" SLOT_MAX_AGE=0 PATH="$SCHED_STUB_T17:$PATH" \
+WEEK95_CACHE="$TMP/usage-95.json"
+printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":95.0,"resets_at":"%s"},"account":"%s"}' \
+    "$FIVE_RESET" "$SEVEN_RESET" "$ACCT" > "$WEEK95_CACHE"
+out=$(ARM_COLLISION_CANDIDATES="" RESUME_SLOT_THRESHOLD=97 RESUME_SLOT_CACHE="$WEEK95_CACHE" SLOT_MAX_AGE=0 PATH="$SCHED_STUB_T17:$PATH" \
     bash "$ARM" --time smart --handover "$HO" --force --dry-run 2>&1)
 rc=$?
 assert_rc "T9c env-97 wall exits 0" 0 "$rc"
@@ -939,7 +942,7 @@ out=$(PATH="$STUB_BIN:$PATH" \
 rc=$?
 assert_rc "T24 broken lib: dedup still blocks (rc 3)" 3 "$rc"
 assert_contains "T24 broken lib: ERR text intact" "already scheduled" "$out"
-out=$(TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
+out=$(HOME="$POLICY_EMPTY_HOME" CLAUDE_CONFIG_DIR="$POLICY_EMPTY_HOME/.claude" TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
     bash "$FAILOPEN/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" 2>&1)
 rc=$?
 assert_rc "T24 broken lib: successful arm still completes (rc 0)" 0 "$rc"
@@ -962,7 +965,7 @@ if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
     echo "SKIP T24c bash ${BASH_VERSION%%[^0-9.]*} continues after a failed source — the removed-fail-open control needs bash >= 4"
 else
 HO_T24C=$(make_handover "$WORK_REPO")
-out=$(TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
+out=$(HOME="$POLICY_EMPTY_HOME" CLAUDE_CONFIG_DIR="$POLICY_EMPTY_HOME/.claude" TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
     bash "$FAILOPEN_NEG/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO_T24C" 2>&1)
 rc=$?
 if [ "$rc" != "0" ] && grepq "$out" -F 'syntax error'; then
@@ -1696,7 +1699,8 @@ cp "$(dirname "$ARM")/../models/prompt-targets.json" "$TMP/scripts/models/prompt
 T32S_REG="$T32S_TREE/chokepoints.json"
 t32s_arm() {
     : > "$T32R_AT_LOG"
-    t32r_arm T32R_MODE="$1" bash "$T32S_TREE/handover/arm-resume.sh" --time "$(future_time)" --handover "$2" 2>&1
+    t32r_arm HOME="$POLICY_EMPTY_HOME" CLAUDE_CONFIG_DIR="$POLICY_EMPTY_HOME/.claude" T32R_MODE="$1" \
+        bash "$T32S_TREE/handover/arm-resume.sh" --time "$(future_time)" --handover "$2" 2>&1
 }
 t32s_refused() {
     local out rc scheduled
@@ -2598,8 +2602,8 @@ assert_contains "2113e PROFILE line names a known phase" "PROFILE arm-resume: qu
 
 FIVE_RESET_2113E=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).isoformat())')
 SEVEN_RESET_2113E=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=6)).isoformat())')
-BUSY_CACHE_2113E="$TMP/usage-95-2113e.json"
-printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":95.0,"resets_at":"%s"},"account":"%s"}' \
+BUSY_CACHE_2113E="$TMP/usage-100-2113e.json"
+printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":100.0,"resets_at":"%s"},"account":"%s"}' \
     "$FIVE_RESET_2113E" "$SEVEN_RESET_2113E" "$ACCT" > "$BUSY_CACHE_2113E"
 HO_2113E2=$(make_handover "$WORK_REPO")
 out=$(ARM_PROFILE=1 RESUME_SLOT_CACHE="$BUSY_CACHE_2113E" SLOT_MAX_AGE=0 PATH="$SCHED_STUB_T17:$PATH" \
@@ -3256,7 +3260,7 @@ assert_contains "1879a it still reports an armed slot" "RESUME ARMED" "$out"
 
 : > "$DB_1879"; rm -f "$DBD_1879"/job-*
 SLOT_BUSY_1879="$TMP/usage-busy-1879.json"
-printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":95.0,"resets_at":"%s"},"account":"%s"}' \
+printf '{"five_hour":{"utilization":10.0,"resets_at":"%s"},"seven_day":{"utilization":100.0,"resets_at":"%s"},"account":"%s"}' \
     "$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).isoformat())')" \
     "$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=6)).isoformat())')" \
     "$ACCT" \

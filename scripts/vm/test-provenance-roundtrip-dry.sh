@@ -179,7 +179,7 @@ fi
 envline='env -i HOME=/home/testuser PATH=/home/testuser/.local/bin:/usr/local/bin:/usr/bin:/bin HIMMELCTL_CACHE_DIR=/home/testuser/.claude/himmel'  # leak-allow: home-path fixture guest user testuser, not a real home
 if grep -qxF "[env] $envline" <<<"$OUT" \
    && [ "$(grep '^SSH ' "$LOG" | grep -c "bin.js install" )" -eq 2 ] \
-   && [ "$(grep '^SSH ' "$LOG" | grep "bin.js install" | grep -cF "$envline node ")" -eq 2 ] \
+   && [ "$(grep '^SSH ' "$LOG" | grep "bin.js install" | sed 's/ HIMMEL_USER_SCOPE_INSTALL=1 node / node /' | grep -cF "$envline node ")" -eq 2 ] \
    && grep '^SSH ' "$LOG" | grep 'bin.js uninstall' | grep -qF "$envline node "; then
     pass "D2 printed [env] line equals the env -i passed to both installs and the uninstall"
 else

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: prepublish runs the PR-range shellcheck through cgroup-run.sh, and a failing lint still fails the range gate through that wrapper.
 # verify: refactor
-# mutate: scripts/cr/pr-check-prepublish.sh:134
+# mutate: scripts/cr/pr-check-prepublish.sh::wrap=(bash "$anchor/lib/cgroup-run.sh" --kind suite --)
 # not-shown: a real memory scope (the wrapper is a logging stub), a real shellcheck run (the lint script is a stub), the other prepublish steps, macOS (https://systemd.io/)
 set -u
 

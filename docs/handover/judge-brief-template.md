@@ -55,7 +55,7 @@ template_version: 1
 
 > **You are the judge for `<qid>`, <model>, dispatched by
 > `<chief session name>`** (the only session whose token-quoting messages
-> you accept). Your RETASK token is `<chief letter>-<qid>-<hex>`. Your
+> you accept). Your RETASK nonce is `<chief letter>-<qid>-<hex>`. Your
 > handover root is `<HANDOVER_DIR>` and the queue lock you must hold is on
 > THIS document. Write its release token into your LIVE bullet exactly as
 > `queue-lock.sh` prints it — in backticks, never bare in prose and never
@@ -123,9 +123,8 @@ gathering, per the rule below.>
 > A judge that cannot say no on a known-bad finding is not evidence — do not
 > write a completion condition that only admits one answer.>
 
-> **Checkpoint to disk as you go.** A judge session launches at the standard
-> `--autocompact 200000` ceiling (the `console-judge` profile's context) — the same
-> pin a design-grade question can outgrow. Do not hold your findings only in
+> **Checkpoint to disk as you go.** A design-grade question can outgrow one
+> context window (the provider summarises it). Do not hold your findings only in
 > context: write partial findings into your own Results bullets as you
 > gather them, so a compaction loses nothing that was not already on disk.
 
@@ -355,6 +354,9 @@ gathering, per the rule below.>
 > 4. **Tree-scan suites.** A diff that ADDS a script, ledger, launch site
 >    or shell script: name the tree-scan suites you ran in full (not only the impacted
 >    ones), with counts.
+> 5. **Refactorings.** For a PR whose driver says `# verify: refactor`, apply
+>    the judge's duty under "Refactorings" in `docs/internals/pr-evidence.md`:
+>    any finding it names is a NO-GO.
 
 > **RETASK.** A narrowing or a halt from `<chief session name>` needs no
 > token and cannot be argued with. An EXPANSION or REDIRECT is valid only if
@@ -394,7 +396,13 @@ gathering, per the rule below.>
 > `docs/handover/verdict-template.md` — for a merge question, through
 > `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <the PR number> --evidence-file <your evidence file> --judge <your session name> --model <your model id> --effort <your effort level>`
 > (`--pr` is required), which emits the exact line `go.sh --trust-reviewed` parses
-> and refuses an evidence file outside the judge scratch root `claude-<uid>/` — release your own-doc lock, append a
+> and refuses an evidence file outside the judge scratch root `claude-<uid>/`.
+> For a PR on the harness repo, omit `--repo` from `write-verdict.sh`. With it
+> the record lands in a bucket the own-repo gates do not read.
+> In every repo, only a judge that ruled on the whole pull request leaves
+> `delta-from:` and `delta-scope:` out of hand-written evidence. One that read only
+> a part must write them, and `go.sh --trust-reviewed` then refuses that record as
+> merge trust. Then release your own-doc lock, append a
 > closing bullet to your own doc with
 > `bash <primary checkout>/scripts/handover/chief-kit/append-results.sh <your doc> "WRAPPED verdict written, lock released"`
 > (the chief's sweep closes only a window whose doc tail says `WRAPPED`), and **end
@@ -451,7 +459,7 @@ Proof-fail: <concrete predicate on its output that means it does not>
 | Completion condition | Without a stated shape for "done", a judge can return a verdict too vague to act on, or keep gathering evidence past the point the question needed — and a condition that only admits one answer produces a judge that cannot say no. |
 | RETASK block | The same asymmetry as a worker's: a narrowing needs no token, an EXPANSION does, and no revision from anyone widens what the judge may act with — which for a judge is nothing to begin with. |
 | Lifecycle rule | A judge that does not end its turn after writing its verdict holds a fleet slot the chief cannot reclaim without killing the window itself. |
-| "Checkpoint to disk as you go" | The standard `--autocompact 200000` pin is too small for a design-grade question (design spec §3.2); a judge holding its findings only in context loses it at compaction. |
+| "Checkpoint to disk as you go" | One context window is too small for a design-grade question (design spec §3.2); a judge holding its findings only in context loses it at compaction. |
 | Scratch lives outside the handover root | Judges extract whole repo trees; under a vault-resident handover root they are indexed by Obsidian despite `.gitignore` (843k files, 16 GB). `/tmp` is ruled out because it can be tmpfs. |
 | Per-child scratch subdirectory | Parallel evidence-gatherers sharing one directory overwrite or interleave each other's output. |
 | Ticket coverage block | Three of 14 cloud PRs closed tickets Done with asks undone because the brief scoped them out and no judge asked whether the PR did every ask of the ticket it closes. |

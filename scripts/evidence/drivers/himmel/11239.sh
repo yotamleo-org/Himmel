@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The chief waiter stream suite stretches its bounded waits with the runner's load and judges the idle-poll and fifty-event rows by what the waiter did, not by a flat wall-clock budget, so a loaded runner no longer fails them.
 # verify: fix
-# mutate: scripts/handover/chief-kit/test-chief-wait-stream.py:246
+# mutate: scripts/handover/chief-kit/test-chief-wait-stream.py::end = time.monotonic() + seconds * load_scale()
 # not-shown: the 20 consecutive suite runs under CPU load equal to the core count, which need the Linux test VM (https://github.com/yotamleo-org/Himmel)
 set -u
 

@@ -130,7 +130,10 @@ bash "$UPGRADE" --template-dir "$TEMPLATE" --vault-dir "$VAULT" --yes
 
 Report the engine's outcome, preserving its loud signals:
 - **Success (exit 0):** "Upgrade complete — vault is now vX.Y.Z."
-- **`_CLAUDE.md` conflict / write failure (non-zero exit):** the engine did not
+- **Needs reconcile (exit 3):** local edits were withheld. Surface the
+  `NEEDS-RECONCILE` line and follow "Exit codes" below.
+- **Usage or environment error (exit 2):** surface the message; see "Exit codes".
+- **`_CLAUDE.md` conflict / write failure (exit 1):** the engine did not
   write the version stamp (fail-closed) and printed the reason. Surface that
   loud alert verbatim — on a `_CLAUDE.md` conflict the original is kept and the
   conflicted 3-way merge is in `_CLAUDE.md.template-merge`; the operator

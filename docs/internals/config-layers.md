@@ -210,7 +210,32 @@ config loud and recoverable:
   An unaudited deletion, truncation or key loss alerts the operator's DM and
   every live chief inbox, naming the file, the lost keys and the newest backup
   that holds them. `config-audit.sh accept` takes the live set as healthy after a
-  deliberate hand edit.
+  deliberate hand edit. Each pass is counted in
+  `~/.himmel/state/config-audit/watch-days.jsonl`, one row per UTC day (passes,
+  failures, alerts, rereads and same-day gaps over ten minutes). The record
+  keeps 60 days without key names or values. `config-audit.sh week` shows
+  seven days, calculates gaps across midnight and marks days before the first
+  recorded pass as `no history`.
+- **The events.** While the state database is enabled, every write also leaves a
+  `config.write` event with the checksums before and after, the key names and the
+  backup. `himmelctl` and the restore record it before the rename, the other
+  writers right after it. The watcher compares each file's checksum with the last
+  event. A change without an event becomes one `config.drift` event and one alert
+  (a hand edit, or a write made while the database could not record it);
+  a write that was recorded and never arrived is marked `write-not-applied`. A file
+  the watcher meets for the first time is recorded as `first-seen`, without an
+  alert. `accept` writes `config.ack` for the files of its own set; a changed file
+  of another checkout stays open until `accept --file <path>`, or until its folder is
+  gone. An event holds key
+  names and checksums, never a value: a name out of `.env` or `himmel.conf` is
+  written only when himmel's own files name it, and as `?` otherwise. A write goes
+  on when the database is absent, disabled, locked or broken, and says so in one
+  line. A watcher pass that could not record a change does not count as a pass, and
+  two passes never run at the same time. Three doctor rows read this:
+  C74-config-missing fails while a watched file is gone, C74-config-drift warns
+  until the operator accepts, and C74-config-watch warns when the watcher's last
+  complete pass is over 5 minutes old and the database is in use. A pass that
+  cannot take its lock is skipped and says so.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
   The operator restores from Telegram with `/config restore <id> <code>`
   (`scripts/telegram/README.md`). The code is a TOTP from a separate seed,
@@ -280,9 +305,11 @@ each key, names only), `put KEY` (value from stdin or a silent prompt;
 secret key of a dotenv file that `scripts/himmelctl/lib/secrets-manifest.json`
 lists, in `secrets` or `stationSecrets`, and prints names only; any other line is named by its number, and a
 file whose quoted value does not close on its line is refused) and `export-env <file>`
-(writes the keyring's himmel items to a new 0600 dotenv file).
-`block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`
-and `export-env` commands and direct keyring reads. That is not a full
+(writes the keyring's himmel items to a new 0600 dotenv file), and `restore KEY`
+(brings back the value the last store replaced; a kept value is removed after 7
+days by the next `put`, `put-if-absent`, `import-env`, `restore` or `status`).
+`block-read-secrets.sh` refuses an agent's direct `get`, `put`, `import-env`,
+`restore` and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
 (`. scripts/lib/himmel-secrets get KEY`), a gap still open.
 
@@ -445,11 +472,31 @@ not lift it. The config UI shows both values and the live count read-only beside
 the fleet cap, and doctor row `C126-worktree-ceiling` reports the same three
 numbers.
 
+On a btrfs disk with the `btrfs` program, `scripts/lib/own-tree.sh` gives each
+of these a file tree (subvolume) of its own, so making and removing its files
+does not wait on the lock of the tree every other folder shares: a
+`himmel_tmp_mkdir` run folder, the suite list's work folder, the fast step's
+run folder, a new T3 session `TMPDIR` and a new `_new-worktree.sh` worktree.
+On any other filesystem, on macOS, without the program or when the create is
+refused, each is the plain folder it was. An existing folder is never converted.
+`rm -rf` and `git worktree remove` remove such a tree without root. Hard links
+and renames do not cross trees, and `find -xdev` does not enter a tree nested
+below its start. A warning goes to stderr above 200 trees in one folder.
+A run removes its own tree at its end only when it was green, the tree is a
+direct child of its temp root and no process works in it or holds a file there
+open; `*.log` files and
+`evidence/` are copied to `tree-logs/` first, and so are the `evidence/` and
+`tree-logs/` of a run folder kept inside it: a failed run inside a green one
+loses its folder, and its logs and evidence are in `tree-logs/`. Otherwise the
+tree stays, with one line on stderr that says why. The suite list's work folder holds only lists and
+copies, so it is removed whatever the exit code is; like any other tree it stays
+when a process works in it or when that cannot be read, as without `pgrep`. A
+process that is older than the run and cannot be read does not count.
+
 Two keys an operator may have in `.env` are never read from it:
 
-- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
-  launchers export their own value, and the worker context guard reads the
-  process environment.
+- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; no himmel
+  launcher sets it.
 - `CODERABBIT_CLI_DISABLE` is dead: its reader went with the CodeRabbit CLI
   review step. Deleting the line is the operator's call.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: when the shard plan job leaves no output, ci.yml on a pull request starts shards 1 to 20 as k/20 and the aggregator expects 20, while nightly and manual runs stay at 8 of 8 and a real plan still wins.
+# evidence: when the shard plan job leaves no output, ci.yml on a pull request starts shards 1 to 32 as k/32 and the aggregator expects 32,while nightly and manual runs stay at 8 of 8 and a real plan still wins.
 # verify: fix
-# mutate: scripts/ci/test-plan-shards.sh::pull_request) echo "$(seq 1 20
-# not-shown: a live Actions run whose plan job times out and its 20 shard jobs running their suites (https://docs.github.com/actions); the three expressions are read from ci.yml and evaluated here
+# mutate: scripts/ci/test-plan-shards.sh::pull_request) echo "$(seq 1 32
+# not-shown: a live Actions run whose plan job times out and its 32 shard jobs running their suites (https://docs.github.com/actions); the three expressions are read from ci.yml and evaluated here
 set -u
 
 cd "${EVIDENCE_REPO:-.}" || { echo "setup: no checkout"; exit 2; }
@@ -36,7 +36,7 @@ row() {
 }
 
 echo "== 1. the three ci.yml sites, evaluated"
-row "pull request, plan left no output" pull_request "" "" "shards 1-20 (20), run k/20, aggregator 20"
+row "pull request, plan left no output" pull_request "" "" "shards 1-32 (32), run k/32, aggregator 32"
 row "nightly or main sweep, no plan" schedule "" "" "shards 1-8 (8), run k/8, aggregator 8"
 row "manual run, no plan" workflow_dispatch "" "" "shards 1-8 (8), run k/8, aggregator 8"
 row "pull request, plan chose 3 shards" pull_request "[1,2,3]" 3 "shards 1-3 (3), run k/3, aggregator 3"

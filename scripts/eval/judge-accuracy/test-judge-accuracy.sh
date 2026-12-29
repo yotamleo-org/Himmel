@@ -23,6 +23,13 @@ has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; 
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-judge-accuracy: python3 not on PATH"; exit 0; }
 
+alias_at() {
+  printf "**GO** for head \`abc1\`.\nwritten-at: %s\nmodel: opus\n" "$1" >"$TMP/alias.md"
+  python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import judge_accuracy as j; print(j.parse_verdict(sys.argv[2])["model"])' "$HERE" "$TMP/alias.md"
+}
+eq "alias opus before the 5.6 day is 5.5" "$(alias_at 2026-12-20T23:00:00Z)" "claude-opus-5-5"
+eq "alias opus from the 5.6 day is 5.6" "$(alias_at 2026-12-21T00:00:00Z)" "claude-opus-5-6"
+
 field() { python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1]) if l.strip()][int(sys.argv[2])]
 k=sys.argv[3]; v=r["metrics"].get(k, r.get(k)) if not k.startswith("ci:") else r["ci"].get(k[3:])
 print(json.dumps(v) if isinstance(v,(dict,list,bool)) or v is None else v)' "$@"; }

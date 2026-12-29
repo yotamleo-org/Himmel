@@ -2760,54 +2760,64 @@ mkdir -p "$lockw20"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=other\n' \
   "$$" "$(this_host)" "$(date +%s)" > "$lockw20/owner"
 
-SUITE_LOCK_DIR="$lockw20" SUITE_QUEUE_TTL=2 SUITE_LOCK_WAIT_INTERVAL=1 SUITE_LOCK_WAIT=8 \
-  bash "$RUNNER" "$sbw20" >"$sbw20/waiter.log" 2>&1 &
-w20_pid=$!
+sbw20probe=$(new_sandbox)
+printf 'exit 0\n' > "$sbw20probe/test-pass.sh"
 
-_spin=0
-while [ ! -d "$lockw20.q/$w20_pid" ] && [ "$_spin" -lt 50 ]; do
-  sleep 0.1
-  _spin=$((_spin + 1))
-done
-if [ ! -d "$lockw20.q/$w20_pid" ]; then
-  fail "W20 setup -- the waiter never took its own ticket within 5s; cannot run the case"
-  kill "$w20_pid" 2>/dev/null
-  wait "$w20_pid" 2>/dev/null
-  rm -rf "$lockw20"
+(
+  export W20_START W20_NOW RUNNER sbw20 sbw20probe
+  W20_START=$(date +%s)
+  W20_NOW=$W20_START
+  # shellcheck disable=SC2317,SC2329  # invoked by the runner child via export -f
+  date() {
+    case "${1:-}" in
+      +%s) printf '%s\n' "$W20_NOW" ;;
+      +%s%N) printf '%s000000000\n' "$W20_NOW" ;;
+      *) command date "$@" ;;
+    esac
+  }
+  # shellcheck disable=SC2317,SC2329  # invoked by the runner child via export -f
+  sleep() {
+    if [ "$1" != 1 ] || [ "${SUITE_LOCK_WAIT:-0}" != 8 ]; then
+      command sleep "$@"
+      return
+    fi
+    SECONDS=$((SECONDS + 1))
+    W20_NOW=$((W20_NOW + 1))
+    local rc=0
+    SUITE_LOCK_WAIT=0 bash "$RUNNER" "$sbw20probe" > "$sbw20/peer.log" 2>&1 || rc=$?
+    if [ "$rc" -ne 2 ] || ! grep -Fq '1 queued waiter(s)' "$sbw20/peer.log" ||
+       [ ! -d "$SUITE_LOCK_DIR.q/$$" ]; then
+      echo "peer failed at poll $((W20_NOW - W20_START)) (rc $rc)"
+      cat "$sbw20/peer.log"
+      exit 1
+    fi
+    if [ "$((W20_NOW - W20_START))" -eq 5 ]; then
+      touch "$sbw20/survived"
+      rm "$sbw20/suite.lock/owner" || exit 1
+      rmdir "$sbw20/suite.lock" || exit 1
+      unset -f date sleep
+    fi
+  }
+  export -f date sleep
+  SUITE_LOCK_DIR="$lockw20" SUITE_QUEUE_TTL=2 SUITE_LOCK_WAIT_INTERVAL=1 SUITE_LOCK_WAIT=8 \
+    bash "$RUNNER" "$sbw20"
+) > "$sbw20/waiter.log" 2>&1
+rcw20=$?
+
+if [ -e "$sbw20/survived" ]; then
+  pass "W20a: the actively-refreshed ticket survived five real prune attempts past a 2s TTL"
 else
-  sbw20probe=$(new_sandbox)
-  cat > "$sbw20probe/test-pass.sh" <<'SHEOF'
-#!/usr/bin/env bash
-exit 0
-SHEOF
-  _i=0
-  while [ "$_i" -lt 5 ]; do
-    sleep 0.9
-    SUITE_LOCK_DIR="$lockw20" SUITE_QUEUE_TTL=2 SUITE_LOCK_WAIT_INTERVAL=1 \
-      bash "$RUNNER" "$sbw20probe" >/dev/null 2>&1
-    _i=$((_i + 1))
-  done
-
-  if [ -d "$lockw20.q/$w20_pid" ]; then
-    pass "W20a: the actively-refreshed ticket survived repeated real prune attempts past a 2s TTL"
-  else
-    fail "W20a: the ticket was pruned despite continuous refreshing and real peer prune attempts -- the heartbeat mechanism is broken"
-  fi
-
-  rm -rf "$lockw20"
-  wait "$w20_pid"
-  rcw20=$?
-
-  if [ "$rcw20" -eq 0 ]; then
-    pass "W20b: the waiter went on to acquire normally (rc 0)"
-  else
-    fail "W20b: expected rc 0 got $rcw20; waiter log: $(cat "$sbw20/waiter.log" 2>/dev/null)"
-  fi
-  if [ -e "$sbw20/ran" ]; then
-    pass "W20c: the suite ran"
-  else
-    fail "W20c: the suite never ran"
-  fi
+  fail "W20a: the ticket did not survive five peer checks; waiter log: $(cat "$sbw20/waiter.log")"
+fi
+if [ "$rcw20" -eq 0 ]; then
+  pass "W20b: the waiter went on to acquire normally (rc 0)"
+else
+  fail "W20b: expected rc 0 got $rcw20; waiter log: $(cat "$sbw20/waiter.log")"
+fi
+if [ -e "$sbw20/ran" ]; then
+  pass "W20c: the suite ran"
+else
+  fail "W20c: the suite never ran"
 fi
 
 echo "== Case W21: a confirmed-alive but non-refreshing ticket IS pruned past TTL =="

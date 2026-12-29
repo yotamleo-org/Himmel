@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the graphify fork pin names the rebased fork tip, the registry rows agree with it, and bun stays on its CI pin.
 # verify: fix
-# mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-d02852
+# mutate: scripts/lib/graphify-bin.sh::GRAPHIFY_FORK_REF:-194e1d
 # not-shown: the fork tag on GitHub, the fork suite, a real install of graphify and the ast-grep download (https://github.com/ast-grep/ast-grep)
 set -u
 
@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 gpin=$(sed -n 's/.*GRAPHIFY_FORK_REF:-\([0-9a-f]*\)}.*/\1/p' scripts/lib/graphify-bin.sh)
 [ "${#gpin}" -eq 40 ] || fail "graphify pin is not a full commit sha"
-case "$gpin" in d02852*) ;; *) fail "graphify pin does not start with d02852" ;; esac
+case "$gpin" in 194e1d*) ;; *) fail "graphify pin does not start with 194e1d" ;; esac
 
 jq -e --arg p "$gpin" '
   (.entries[] | select(.name == "graphify")

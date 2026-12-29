@@ -4,7 +4,7 @@
 #   ci-cadence.sh last              one TSV row per scheduled workflow, read at most once per
 #                                   CI_CADENCE_INTERVAL_SEC (default 1800), else served from the cache:
 #                                   <workflow>\t<status>\t<conclusion>\t<created epoch>\t<run id>
-#   ci-cadence.sh field             the tick's cadence= value: <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],...
+#   ci-cadence.sh field             the tick's cadence= value: <name>:<state>:<age>:<run id>[:RED|:SKIP|:MISSED],..., and daily-suites where the watched repo leaves suites out,
 #                                   or `?` when gh cannot be read and nothing fresh is cached
 #   ci-cadence.sh review            the tick's review= value: the daily failure review as one more scheduled
 #                                   row (see cmd_review): <date>:<age>:<failures>:<new>:<new 5+>:<filed>[:STALE]
@@ -97,11 +97,30 @@ fmt_age() {
     else printf '%sd' $(( s / 86400 )); fi
 }
 
+daily_entry() {
+    local t="$1" stamp age
+    [ -f "${CI_CADENCE_DIR:-$PWD}/scripts/ci/full-run-leaves-out.txt" ] || return 0
+    if ! stamp="$(stat -c %Y "${HOME:-}/.himmel/state/daily-suites.tsv" 2>/dev/null)"; then  # gnu-ok: Linux-only kit; swallow-ok: no state file is the MISSED case
+        printf 'daily-suites:missing:?:1:MISSED'
+        return
+    fi
+    age=$(( t - stamp )); [ "$age" -ge 0 ] || age=0
+    printf 'daily-suites:written:%s:%s' "$(fmt_age "$age")" "$stamp"
+    [ "$age" -le 129600 ] || printf ':MISSED'
+}
+
 cmd_field() {
-    local rows rc=0 out="" wf status concl epoch id period state age flag name p t
+    local rows rc=0 out="" wf status concl epoch id period state age flag name p t daily
     t="$(now)"
+    daily="$(daily_entry "$t")"
     rows="$(cmd_last)" || rc=$?
-    [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] || printf '?\n'; return 0; }
+    if [ "$rc" -ne 0 ]; then
+        case "$daily" in
+            *:MISSED) if [ "$rc" -eq 2 ]; then printf '%s\n' "$daily"; else printf '%s,?\n' "$daily"; fi ;;
+            *) [ "$rc" -eq 2 ] || printf '?\n' ;;
+        esac
+        return 0
+    fi
     while IFS=$'\t' read -r wf status concl epoch id; do
         [ -n "$wf" ] || continue
         name="${wf%.yml}"
@@ -115,7 +134,7 @@ cmd_field() {
         [ -n "$flag" ] || [ "$status" != completed ] || [ "$epoch" -eq 0 ] || [ "$age" -le $(( period * 5400 )) ] || flag=MISSED
         out="${out:+$out,}$name:$state:$(fmt_age "$age"):$id${flag:+:$flag}"
     done <<< "$rows"
-    printf '%s\n' "${out:-?}"
+    printf '%s\n' "${out:+$out${daily:+,}}$daily"
 }
 
 cmd_review() {
@@ -141,6 +160,10 @@ cmd_cause() {
     local wf="${1:-}" id="${2:-}" kind="${3:-}" view url why
     wf="${wf%.yml}"
     case "$id" in ''|*[!0-9]*) echo "ERR ci-cadence: cause needs a numeric run id" >&2; return 1 ;; esac
+    if [ "$wf" = daily-suites ]; then
+        printf '%s %s cause: the daily job has written no result file for 36 hours, or never; see ~/.claude/daily-suites-cadence/cron.log\n' "$wf" "$kind"
+        return 0
+    fi
     view="$(gh_run run view "$id" --json url,jobs --jq '[.url, (first(.jobs[]? | select(.conclusion == "failure" or .conclusion == "timed_out")) // {} | [.name // "", (first(.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name) // "")] | join(" / "))] | @tsv' 2>/dev/null)" || view=""  # swallow-ok: an unreadable run view still wakes, with the cause said unreadable
     IFS=$'\t' read -r url why <<< "$view"
     [ -n "$url" ] || url="run $id (url unreadable)"

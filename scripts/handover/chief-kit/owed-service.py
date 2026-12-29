@@ -56,6 +56,8 @@ def run(inbox, doc, chief):
     for row in rows:
         if row.get('action') != 'notify' or row.get('actor') != 'operator':
             continue
+        if row.get('event') == 'operator-digest':
+            continue
         key = 't2-' + row['id']
         delivered = receipt(doc, key)
         attempt = Path(inbox + '.wait.operator-' + row['id'])
