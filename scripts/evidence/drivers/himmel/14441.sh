@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the state database write check names each planted write and telemetry breach, leaves the read-only twin alone, and passes a clean tree
-# verify: refactor
-# mutate: scripts/lint/check-state-db-writes.sh::$matching
-# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, and macOS
+# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to a brief template selects all three brief generator test parts, which the main tree job runs
+# verify: feature
+# mutate: .github/workflows/main-tree-checks.yml::scripts/handover/chief-kit/test-gen-briefs-c.sh
+# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, the test parts themselves, and macOS
 set -u
 
 L=scripts/lint/check-state-db-writes.sh
@@ -47,4 +47,14 @@ rc=$?
 printf '%s\n' "$out" | sed 's/^/| /'
 echo "exit $rc"
 { [ "$rc" -eq 0 ] && [ "$out" = "state-db-writes: ok" ]; } || fail "the clean tree did not pass"
+
+echo "3. a change to a brief template"
+picked="$(awk -F'\t' -v p=docs/handover/worker-preface.md '$0 !~ /^#/ && NF >= 2 && p ~ $2 { print $1 }' scripts/ci/tree-invariant-suites.txt)" || fail "the selection list cannot be read"
+for part in test-gen-briefs.sh test-gen-briefs-b.sh test-gen-briefs-c.sh; do
+    suite="scripts/handover/chief-kit/$part"
+    [ -f "$suite" ] || fail "$part is not there"
+    grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
+    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the main tree job does not run $part"
+    echo "selected and run: $part"
+done
 echo "EVIDENCE-CLAIM holds"
