@@ -20,5 +20,5 @@ echo "Cutting the last line off the report"
 sed '$d' report.jsonl > cut.jsonl || exit 2
 node "$ci/js-suite-manifest.mjs" --out cut.txt --report node cut.jsonl . || fail "writer failed"
 cat cut.txt || fail "missing list"
-grep -qx partial cut.txt || fail "a cut report reads as whole"
+diff -u <(printf '%s\n' 'ran 0 pass.test.mjs' partial) cut.txt || fail "a cut report reads as whole"
 echo "EVIDENCE-CLAIM holds"

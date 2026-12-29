@@ -68,10 +68,8 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: |
-          rc=0
-          go test -race -json ./... > "$RUNNER_TEMP/go-test.jsonl" || rc=$?
-          jq -rRj 'fromjson? | .Output // empty' "$RUNNER_TEMP/go-test.jsonl"
-          exit "$rc"
+          go test -race -count=1 -json ./... | tee "$RUNNER_TEMP/go-test.jsonl" |
+            jq --unbuffered -rRj 'fromjson? | .Output // empty'
 
       - name: Go suite list
         if: ${{ !cancelled() && steps.gotest.outcome != 'skipped' }}

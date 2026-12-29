@@ -1,13 +1,16 @@
 """Join go test -json events to go list -json from the same build configuration.
 
-Go reports results by package. Each row names one build-selected test file
-in a package that actually started tests, with the package's outcome.
+One row per build-selected test file of each package that started tests. Go
+reports no file, so a file's outcome comes from the tests it declares.
 """
 
 import argparse
 import json
+import re
 import subprocess
 from pathlib import Path
+
+DECLARED = re.compile(r"^func ((?:Test|Fuzz|Example)\w*)\(", re.MULTILINE)
 
 
 def packages(path):
@@ -23,29 +26,38 @@ def packages(path):
 
 
 def results(report):
-    started = set()
-    passed = set()
-    outcomes = {}
-    partial = False
+    """Return (tests per package, package verdicts, whether a line was unreadable)."""
+    tests, verdicts, damaged = {}, {}, False
     with report.open(encoding="utf-8") as events:
         for line in events:
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
-                partial = True
+                damaged = True
                 continue
-            name, action = event.get("Package"), event["Action"]
-            if event.get("Test"):
+            name, action, test = event.get("Package"), event["Action"], event.get("Test")
+            if test:
+                top = test.split("/")[0]
+                seen = tests.setdefault(name, {})
                 if action == "run":
-                    started.add(name)
-                elif action == "pass":
-                    passed.add(name)
-            elif name in started:
-                if action == "fail":
-                    outcomes[name] = "ran 1"
-                elif action in ("pass", "skip"):
-                    outcomes[name] = "ran 0" if name in passed else "skip"
-    return outcomes, partial or bool(started - outcomes.keys())
+                    seen.setdefault(top, None)
+                elif action == "fail":
+                    seen[top] = "fail"
+                elif action in ("pass", "skip") and test == top and seen.get(top) != "fail":
+                    seen[top] = action
+            elif action in ("pass", "fail", "skip"):
+                verdicts[name] = action
+    return tests, verdicts, damaged
+
+
+def outcome(declared, seen, verdict):
+    mine = [seen[name] for name in declared if name in seen]
+    broke_elsewhere = verdict == "fail" and "fail" not in seen.values()
+    if "fail" in mine or broke_elsewhere:
+        return "ran 1"
+    if declared:
+        return "ran 0" if "pass" in mine else "skip"
+    return "ran 0" if "pass" in seen.values() else "skip"
 
 
 def main():
@@ -55,22 +67,26 @@ def main():
     args = parser.parse_args()
     root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
     tracked = set(subprocess.check_output(["git", "-C", root, "ls-files", "-z"], text=True).split("\0"))
-    outcomes, partial = results(args.report)
+    tests, verdicts, partial = results(args.report)
     rows = {}
     for package in packages(args.packages):
-        outcome = outcomes.pop(package["ImportPath"], None)
-        if outcome is None:
+        files = package.get("TestGoFiles", []) + package.get("XTestGoFiles", [])
+        name = package["ImportPath"]
+        if files and name not in verdicts:
+            partial = True
+        if name not in verdicts or name not in tests:
             continue
-        directory = Path(package["Dir"]).resolve().relative_to(root)
-        for name in package.get("TestGoFiles", []) + package.get("XTestGoFiles", []):
-            path = (directory / name).as_posix()
+        directory = Path(package["Dir"]).resolve()
+        for file in files:
+            path = (directory / file).relative_to(root).as_posix()
             if path in tracked:
-                rows[path] = outcome
+                declared = set(DECLARED.findall((directory / file).read_text(encoding="utf-8"))) - {"TestMain"}
+                rows[path] = outcome(declared, tests[name], verdicts[name])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as output:
-        for path, outcome in sorted(rows.items()):
-            print(outcome, path, file=output)
-        if partial or outcomes:
+        for path, result in sorted(rows.items()):
+            print(result, path, file=output)
+        if partial:
             print("partial", file=output)
 
 

@@ -6,7 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 writer="$here/go-suite-manifest.py"
 for wf in core controlplane; do
   yml="$here/../../.github/workflows/$wf.yml"
-  for want in 'go test -race -json ./...' 'go list -race -json ./...' "manifest-go-$wf.txt" "name: go-suite-manifest-$wf" '  schedule:'; do
+  for want in 'go test -race -count=1 -json ./...' 'go list -race -json ./...' "manifest-go-$wf.txt" "name: go-suite-manifest-$wf" '  schedule:'; do
     grep -qF -- "$want" "$yml" || { echo "FAIL - $wf.yml keeps no nightly Go list: missing '$want'" >&2; exit 1; }
   done
 done
@@ -24,20 +24,22 @@ mkdir -p mod/{ok,skipped,failed,other} || exit 1
 echo 'module example.org/mod' > mod/go.mod
 echo 'go 1.20' >> mod/go.mod
 make_test() {
-  printf 'package %s\nimport "testing"\nfunc TestCase(t *testing.T) { %s }\n' "$2" "$3" > "mod/$1"
+  printf 'package %s\nimport "testing"\nfunc %s(t *testing.T) { %s }\n' "$2" "$4" "$3" > "mod/$1" || exit 1
 }
-make_test ok/a_test.go ok ''
-make_test ok/b_test.go ok_test ''
-make_test skipped/s_test.go skipped 't.Skip()'
-make_test failed/f_test.go failed 't.Fail()'
-make_test other/o_test.go other ''
-printf '//go:build excluded\n\npackage ok\n' > mod/ok/excluded_test.go
+make_test ok/a_test.go ok '' TestCase
+make_test ok/b_test.go ok_test '' TestOutside
+make_test ok/c_test.go ok 't.Skip()' TestAllSkipped
+make_test skipped/s_test.go skipped 't.Skip()' TestCase
+make_test failed/f_test.go failed 't.Fail()' TestCase
+make_test other/o_test.go other '' TestCase
+printf '//go:build excluded\n\npackage ok\n' > mod/ok/excluded_test.go || exit 1
 git add mod || exit 1
 
 cat > expected <<'EOF'
 ran 1 mod/failed/f_test.go
 ran 0 mod/ok/a_test.go
 ran 0 mod/ok/b_test.go
+skip mod/ok/c_test.go
 skip mod/skipped/s_test.go
 EOF
 check_manifest() {
@@ -46,13 +48,18 @@ check_manifest() {
 }
 
 cat > packages.json <<EOF
-{"Dir":"$PWD/mod/ok","ImportPath":"example.org/mod/ok","TestGoFiles":["a_test.go"],
+{"Dir":"$PWD/mod/ok","ImportPath":"example.org/mod/ok","TestGoFiles":["a_test.go","c_test.go"],
  "XTestGoFiles":["b_test.go"],"IgnoredGoFiles":["excluded_test.go"]}
 {"Dir":"$PWD/mod/skipped","ImportPath":"example.org/mod/skipped","TestGoFiles":["s_test.go"]}
 {"Dir":"$PWD/mod/failed","ImportPath":"example.org/mod/failed","TestGoFiles":["f_test.go"]}
 {"Dir":"$PWD/mod/other","ImportPath":"example.org/mod/other","TestGoFiles":["o_test.go"]}
 EOF
 cat > events.jsonl <<'EOF'
+{"Package":"example.org/mod/other","Action":"skip"}
+{"Package":"example.org/mod/ok","Test":"TestAllSkipped","Action":"run"}
+{"Package":"example.org/mod/ok","Test":"TestAllSkipped","Action":"skip"}
+{"Package":"example.org/mod/ok","Test":"TestOutside","Action":"run"}
+{"Package":"example.org/mod/ok","Test":"TestOutside","Action":"pass"}
 {"Package":"example.org/mod/ok","Test":"TestCase","Action":"run"}
 {"Package":"example.org/mod/skipped","Test":"TestCase","Action":"run"}
 {"Package":"example.org/mod/skipped","Test":"TestCase","Action":"skip"}
@@ -63,17 +70,17 @@ cat > events.jsonl <<'EOF'
 {"Package":"example.org/mod/ok","Action":"pass"}
 EOF
 check_manifest
-echo '{"Package":"example.org/mod/other","Test":"TestCase","Action":"run"}' >> events.jsonl
+sed -i.bak '/mod\/other/d' events.jsonl || exit 1
 echo partial >> expected
 check_manifest
-echo "ok - interleaved results, skips, failures, absent files and interrupted packages"
+echo "ok - interleaved results, skips, failures, absent files and a report cut between packages"
 
 if command -v go >/dev/null; then
   sed -i.bak '$d' expected
   (
     cd mod || exit 1
-    export GOWORK=off
-    go list -json ./... > ../packages.json || exit 1
+    export GOWORK=off GOFLAGS=
+    go list -json ./ok ./skipped ./failed > ../packages.json || exit 1
     rc=0
     go test -count=1 -json ./ok ./skipped ./failed > ../events.jsonl || rc=$?
     [ "$rc" = 1 ]

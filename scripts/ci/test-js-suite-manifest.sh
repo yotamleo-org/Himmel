@@ -678,14 +678,16 @@ if [ "$bus_lines" = 1 ] && [ "$bus_if" = "$(m12_gate himmel-bus)" ]; then ok "M1
 else bad "M12h: himmel-bus npm test step: $bus_lines line(s), if [$bus_if]"; fi
 hb=$(step_of node-suites 'manifest-js-node-suites-himmel-bus.txt')
 if grep -qF -- '--report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/plugins/himmel-bus' <<< "$hb" \
-   && grep -qF "matrix.pkg == 'himmel-bus'" <<< "$hb" && grep -qF '!cancelled()' <<< "$hb"; then
+   && [ "$(m12_if "$hb")" = "\${{ !cancelled() && matrix.pkg == 'himmel-bus' && $nodecond }}" ]; then
   ok "M12j: himmel-bus keeps the list of what its test step reported"
 else bad "M12j: no manifest step reads the himmel-bus report: [$hb]"; fi
-for label in readiness-adapter trust where-are-we lessons himmelctl; do
-  near=$(grep -B2 -E -- "--label [a-z-]+/$label -- " "$CI_YML")
-  if grep -qF '!cancelled()' <<< "$near"; then
-    ok "M14: the $label step runs after a red step before it"
-  else bad "M14: a red step before $label cuts its list (no !cancelled())"; fi
+for row in "node-suites|readiness-adapter|!cancelled() && matrix.pkg == 'jira' && $nodecond" \
+    'lanes-and-trust-suites|trust|!cancelled()' 'lanes-and-trust-suites|where-are-we|!cancelled()' \
+    'lanes-and-trust-suites|lessons|!cancelled()' 'observability-and-himmelctl-suites|himmelctl|!cancelled()'; do
+  IFS='|' read -r job label cond <<< "$row"
+  got=$(m12_if "$(step_of "$job" "/$label -- ")")
+  if [ "$got" = "\${{ $cond }}" ]; then ok "M14: the $label step runs after a red step before it"
+  else bad "M14: a red step before $label cuts its list: if [$got]"; fi
 done
 want_opts='NODE_OPTIONS: --test-reporter=${{ github.workspace }}/scripts/ci/node-suite-reporter.mjs --test-reporter-destination=${{ runner.temp }}/node-himmel-bus.jsonl --test-reporter=spec --test-reporter-destination=stdout'
 if [ "$(m12_step_exact "$bus_run" | sed 's/^[[:space:]]*//' | grep -cxF -- "$want_opts")" = 1 ]; then ok "W5: the himmel-bus test step runs with the node suite reporter"

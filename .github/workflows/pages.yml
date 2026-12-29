@@ -70,7 +70,7 @@ jobs:
         run: scripts/config-ui/tests/e2e/node_modules/.bin/playwright test -c scripts/docs-site/e2e/j1.config.ts scripts/docs-site/e2e/j1.e2e.ts scripts/docs-site/e2e/render.e2e.ts --reporter=list,json
       - name: Attest each browser test
         if: ${{ !cancelled() }}
-        run: node scripts/evidence/e2e-attest.mjs docs-site-report.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > docs-site-e2e-attest.json || echo "::warning title=e2e-attest::no list of the docs-site browser tests"
+        run: node scripts/evidence/e2e-attest.mjs docs-site-report.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > docs-site-e2e-attest.json || { rm -f docs-site-e2e-attest.json; echo "::warning title=e2e-attest::no list of the docs-site browser tests"; }
       - name: Upload the docs-site-e2e-attest list
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
