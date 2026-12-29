@@ -23,7 +23,7 @@ printf '#!/bin/sh\nprintf %s\n' "'{\"headRefName\":\"feat/x\"}'" > "$work/bin/gh
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
 
-g() { git -C "$work/repo" -c user.name=t -c user.email=t@t -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
+g() { git -C "$work/repo" -c user.name=fixture -c user.email=fixture -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
 git init -q -b main "$work/repo" || fail "git init"
 g commit --allow-empty -m base || fail "base commit"
 git init -q --bare "$work/origin.git" || fail "bare init"
