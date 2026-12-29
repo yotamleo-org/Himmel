@@ -74,8 +74,8 @@ assert_contains "arm reports armed" "armed HIMMEL-TmpReap hourly" "$OUT"
 ROW="$(grep '# HIMMEL-TmpReap$' "$CSTATE/crontab")"
 assert_contains "row is hourly" "17 * * * * " "$ROW"
 assert_contains "row runs tmp-reap.sh --apply" "$HIMMEL_ROOT/scripts/tmp-reap.sh --apply" "$ROW"
-assert_contains "row writes its output to the log" ">$TMP_REAP_CADENCE_LOG 2>&1" "$ROW"
-assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 >" "$ROW"
+assert_contains "row logs inside the lock" "tmp-reap-cadence.sh log $TMP_REAP_CADENCE_LOG " "$ROW"
+assert_contains "row caps each run at 5000 dirs" "tmp-reap.sh --apply --max-reap 5000 #" "$ROW"
 assert_contains "row takes the non-blocking lock through this script" "tmp-reap-cadence.sh lock -- " "$ROW"
 assert_contains "row runs at idle I/O and lowest CPU priority on Linux" "$STUBS/ionice -c3 $STUBS/nice -n 19 " "$ROW"
 TMP_REAP_CADENCE_UNAME=Darwin run arm --dry-run
@@ -88,6 +88,24 @@ if grep -q HIMMEL-TmpReap "$HOME/.himmel"/*.jsonl 2>/dev/null || grep -rq HIMMEL
 else
     fail "arm records provenance so uninstall can strip the row" "$(ls -R "$HOME/.himmel" 2>&1 | head)"
 fi
+
+echo "== two hourly runs keep both logs, and only expired archives go =="
+history="$TMP_REAP_CADENCE_LOG.d"
+mkdir -p "$history" || exit 1
+touch -t 200001010000 "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
+printf '#!/bin/sh\necho "$TICK" >&2\nexit "$RESULT"\n' > "$STUBS/ionice" || exit 1
+tick=${ROW#"17 * * * * "}
+tick=${tick/"$HIMMEL_ROOT/scripts/tmp-reap.sh"/"/dev/null"}
+case "$tick" in *tmp-reap.sh*) fail "real reaper still in test command"; exit 1 ;; esac
+case "$tick" in *" $STUBS/ionice -c3 "*) ;; *) fail "missing fake priority command"; exit 1 ;; esac
+TICK=first RESULT=0 sh -c "$tick"
+assert_rc "first tick succeeds" 0 "$?"
+TICK=second RESULT=7 sh -c "$tick"
+assert_rc "a failed tick returns its status" 7 "$?"
+[ "$(cat "$TMP_REAP_CADENCE_LOG")" = second ] && pass "latest log stays readable" || fail "latest log stays readable"
+[ "$(gzip -dc "$history"/run.????????.gz)" = first ] && pass "first log is readable" || fail "first log is readable"
+[ ! -e "$history/run.ABC12345.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
+[ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
 
 echo "== a second arm is a no-op, a moved path is replaced =="
 cp "$CSTATE/crontab" "$CSTATE/before"
