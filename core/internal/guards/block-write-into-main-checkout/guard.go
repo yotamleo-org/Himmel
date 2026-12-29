@@ -56,9 +56,12 @@ type guard struct {
 	gitRun                 *gitState
 	interpQuoted           bool
 	interpRaw              string
+	interpLib              bool
 }
 
 type denial struct{ message string }
+
+type handBack struct{}
 
 // ErrNoAnswer says that only the script can answer the call.
 var ErrNoAnswer = fmt.Errorf("block-write-into-main-checkout: %w", guards.ErrNoAnswer)
@@ -85,6 +88,8 @@ func Check(in Input) (res Result, err error) {
 		case nil:
 		case denial:
 			res = Result{Refuse: true, Message: r.message}
+		case handBack:
+			res, err = Result{Refuse: true}, ErrNoAnswer
 		default:
 			res = Result{Refuse: true}
 			err = fmt.Errorf("block-write-into-main-checkout: %v", r)

@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestNoAnswerForACallIntoALibrary(t *testing.T) {
+	needScript(t)
+	in := []byte(`{"tool_name":"Bash","tool_input":{"command":"bash -c 'source lib.sh; some_fn /a/b'"}}`)
+	dir := t.TempDir()
+	r, err := Check(Input{JSON: in, Env: []string{"PATH=/usr/bin:/bin", "HOME=" + dir}, Dir: dir, Scripts: hooksDir(t)})
+	if !errors.Is(err, ErrNoAnswer) || !r.Refuse {
+		t.Errorf("%+v, %v; want no answer", r, err)
+	}
+}
+
 func TestNoAnswerWithoutATool(t *testing.T) {
 	tools := []string{"dirname", "jq", "git", "cat"}
 	ask := func(without string) error {

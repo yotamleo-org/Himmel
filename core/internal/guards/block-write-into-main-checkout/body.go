@@ -1,6 +1,9 @@
 package maincheckout
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 func (g *guard) commandFlag(w string) bool {
 	rest, ok := strings.CutPrefix(w, "-")
@@ -81,8 +84,8 @@ func (g *guard) shellBody(clause, kind string) {
 				w := words[i]
 				body = g.unquoted(w)
 				g.noteQuote(w)
-				if len(w) > 2 && w[0] == '\'' && w[len(w)-1] == '\'' && !strings.Contains(w[1:len(w)-1], "'") {
-					g.interpRaw = strings.ReplaceAll(w[1:len(w)-1], lineMark, "\n")
+				if inner, ok := asWritten(w); ok {
+					g.interpRaw = strings.ReplaceAll(inner, lineMark, "\n")
 					g.interpQuoted = false
 				}
 			}
@@ -110,6 +113,7 @@ func (g *guard) shellBody(clause, kind string) {
 	for _, t := range texts {
 		p.back(saved.folder())
 		var items []string
+		g.interpLib = false
 		for _, c := range g.splitClauses(t, false) {
 			if g.nonblank(c) {
 				items = g.bodyClause(c, clause, items)
@@ -118,6 +122,27 @@ func (g *guard) shellBody(clause, kind string) {
 	}
 	p.back(saved.folder())
 	p.first, p.sure = saved.first, saved.sure
+}
+
+var (
+	libCallEnd  = regexp.MustCompile(`^[[:space:]]*[a-z][a-z0-9_]*([[:space:]]+[A-Za-z0-9_./-]+)*[[:space:]]*[)][[:space:]]*$`)
+	libCallName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)+$`)
+)
+
+// asWritten is the text between the quotes of a body that the shell passes on
+// unchanged.
+func asWritten(w string) (string, bool) {
+	if len(w) <= 2 || w[len(w)-1] != w[0] {
+		return "", false
+	}
+	inner := w[1 : len(w)-1]
+	switch w[0] {
+	case '\'':
+		return inner, !strings.Contains(inner, "'")
+	case '"':
+		return inner, !strings.ContainsAny(inner, "\"'\\$`!")
+	}
+	return "", false
 }
 
 func (g *guard) bodyWord(w string) {
@@ -131,6 +156,9 @@ func (g *guard) bodyWord(w string) {
 
 func (g *guard) bodyClause(clause, whole string, items []string) []string {
 	clause, piped := unpipe(clause)
+	if g.interpLib && libCallEnd.MatchString(clause) {
+		panic(handBack{})
+	}
 	clause = g.spaceRedirects(clause)
 	g.track(clause, piped)
 	if lower := g.lowerLocale(clause); g.matches(armGitPat, lower) {
@@ -161,12 +189,15 @@ func (g *guard) bodyClause(clause, whole string, items []string) []string {
 	case command == "source" || command == ".":
 		if plain {
 			head += 2
+			g.interpLib = true
 		}
 	case command == "for":
 		if plain && head+2 < len(words) && words[head+2] == "in" && g.matches(forNamePat, words[head+1]) {
 			head += 3
 			inList = true
 		}
+	case g.interpLib && plain && len(words) > head+1 && libCallName.MatchString(command):
+		panic(handBack{})
 	case g.nameStart(g.ch(command, 0)) && len(words) == head+1:
 		readsOnly = plain && g.matches(nameOrTimePat, command) ||
 			g.interpRaw != "" && noSubst && g.matches(timeFormatPat, command)

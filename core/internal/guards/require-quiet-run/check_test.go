@@ -56,7 +56,7 @@ func TestSameAnswerWithoutALibrary(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the script")
 	}
-	files := []string{"scripts/hooks/require-quiet-run.sh", "scripts/hooks/lib/guard-unwrap.sh", "scripts/hooks/lib/shell-tokenize.sh"}
+	files := []string{"scripts/hooks/require-quiet-run.sh", "scripts/hooks/lib/hook-jq.sh", "scripts/hooks/lib/guard-unwrap.sh", "scripts/hooks/lib/shell-tokenize.sh"}
 	whole := suite(t)
 	from := filepath.Dir(filepath.Dir(filepath.Dir(whole.Script)))
 	for _, gap := range files[1:] {

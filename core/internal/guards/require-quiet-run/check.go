@@ -43,6 +43,30 @@ type check struct {
 
 func Check(input guards.Input) (d guards.Decision, err error) {
 	defer guards.Recover(name, &d, &err)
+	warning := ""
+	if !readable(input.Dir, beside(input, "hook-jq.sh")) {
+		warning = "require-quiet-run.sh: lib/hook-jq.sh missing; jq loads the user library\n"
+	}
+	d, err = decide(input)
+	if err == nil {
+		d.Message = warning + d.Message
+	}
+	return d, err
+}
+
+// beside is a library of the script.
+func beside(input guards.Input, file string) string {
+	script := input.Script
+	if script == "" {
+		script = input.Root + "/scripts/hooks/require-quiet-run.sh"
+	}
+	if i := strings.LastIndexByte(script, '/'); i >= 0 {
+		return script[:i] + "/lib/" + file
+	}
+	return "lib/" + file
+}
+
+func decide(input guards.Input) (guards.Decision, error) {
 	if v, _ := shell.Lookup(input.Env, "QUIET_RUN_BYPASS"); v == "1" {
 		return guards.Decision{}, nil
 	}
@@ -109,15 +133,8 @@ func request(payload string) (result string, nul bool, err error) {
 
 // missingLibrary is what the script says when a file it loads is not there.
 func missingLibrary(input guards.Input) string {
-	script := input.Script
-	if script == "" {
-		script = input.Root + "/scripts/hooks/require-quiet-run.sh"
-	}
-	lib := "lib/guard-unwrap.sh"
-	if i := strings.LastIndexByte(script, '/'); i >= 0 {
-		lib = script[:i] + "/" + lib
-	}
-	if readable(input.Dir, lib) && readable(input.Dir, strings.TrimSuffix(lib, "guard-unwrap.sh")+"shell-tokenize.sh") {
+	lib := beside(input, "guard-unwrap.sh")
+	if readable(input.Dir, lib) && readable(input.Dir, beside(input, "shell-tokenize.sh")) {
 		return ""
 	}
 	return name + "cannot load " + lib + " - failing closed\n"
