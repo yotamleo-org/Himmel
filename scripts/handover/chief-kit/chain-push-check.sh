@@ -205,16 +205,10 @@ try:
     prs = open_prs(DETAILS)
     if not prs:
         finish()
-    current = {pr['number']: pr['headRefOid'] for pr in open_prs('') if isinstance(pr, dict)}
-    if current.keys() - {pr.get('number') for pr in prs if isinstance(pr, dict)}:
-        raise ValueError('open pull requests changed during file read; retry on a fresh snapshot')
-
-    def peer_check(pr):
+    def read_peer(pr):
         number, peer, home = pr['number'], pr['headRefOid'], pr['headRepository']
         if not isinstance(number, int) or number <= 0 or not re.fullmatch(r'[0-9a-f]{40}', peer):
             raise ValueError('invalid PR number or head')
-        if current.get(number) != peer:
-            raise ValueError('head changed during list read; retry on a fresh snapshot')
         if home is None:
             print('chain-push-check: WARN PR %d has a deleted head repository; skipping' % number, file=sys.stderr)
             raise ValueError('head repository was deleted; overlap is unknown')
@@ -222,10 +216,32 @@ try:
                             and home['nameWithOwner'].lower() == repo.lower()):
             return None
         paths = listed_paths(pr)
-        return (*compare(head, peer, changed, pr_paths(number, peer) if paths is None else paths), head, peer)
+        return number, peer, pr_paths(number, peer) if paths is None else paths
 
+    # Every single read happens before the heads are listed again, so a push during one is seen.
+    reads = []
     for pr in prs:
-        settle(str(pr.get('number', '?')) if isinstance(pr, dict) else '?', lambda pr=pr: peer_check(pr))
+        try:
+            reads.append((pr, read_peer(pr), None))
+        except (Timeout, OSError, ValueError, KeyError, TypeError) as error:
+            reads.append((pr, None, error))
+    current = {pr['number']: pr['headRefOid'] for pr in open_prs('') if isinstance(pr, dict)}
+    if current.keys() - {pr.get('number') for pr in prs if isinstance(pr, dict)}:
+        raise ValueError('open pull requests changed during file read; retry on a fresh snapshot')
+
+    def peer_check(got, error):
+        if error:
+            raise error
+        if got is None:
+            return None
+        number, peer, paths = got
+        if current.get(number) != peer:
+            raise ValueError('head changed during list read; retry on a fresh snapshot')
+        return (*compare(head, peer, changed, paths), head, peer)
+
+    for pr, got, error in reads:
+        settle(str(pr.get('number', '?')) if isinstance(pr, dict) else '?',
+               lambda got=got, error=error: peer_check(got, error))
     finish()
 except (OSError, ValueError, KeyError, TypeError, Timeout) as error:
     print('chain-push-check: unreadable: %s' % error, file=sys.stderr)

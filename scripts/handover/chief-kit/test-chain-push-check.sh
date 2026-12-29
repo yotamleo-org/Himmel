@@ -66,6 +66,7 @@ class PushCheck(unittest.TestCase):
                              '    size = data["page-size"] or int(re.search(r"pullRequests\\([^)]*first:([0-9]+)", given)[1])\n'
                              '    nodes = data["nodes"]\n'
                              '    if "files(" not in given: nodes = data.get("updated", nodes)\n'
+                             '    if "files(" not in given and "after-files" in data and "/files?" in Path(__file__).with_name("asked").read_text(): nodes = data["after-files"]\n'
                              '    parts = [nodes[i:i + size] for i in range(0, len(nodes), size)] or [[]]\n'
                              '    out = [{"data": {"repository": {"pullRequests": {"pageInfo": {"hasNextPage": i + 1 < len(parts), "endCursor": str(i)}, "nodes": part}}}} for i, part in enumerate(parts)]\n'
                              '    if "--paginate" not in args: out = out[:1]\n'
@@ -219,6 +220,16 @@ class PushCheck(unittest.TestCase):
         self.assertIn('SKIPPED 17 head changed', p.stdout)
         self.assertIn('CHECKED 11 clean', p.stdout)
         self.assertIn('PEERS checked=1 skipped=1 conflicting=0', p.stdout)
+
+    def test_push_while_another_pr_is_read_by_itself_is_not_clean(self):
+        self.responses([self.pr(10, self.conflict, 'conflict', filename='renamed', previous='shared file'),
+                        self.pr(11, self.clean, 'clean')])
+        self.change(lambda data: data.update({'after-files': [{'number': 10, 'headRefOid': self.conflict},
+                                                             {'number': 11, 'headRefOid': self.conflict}]}))
+        p = self.check()
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn('CONFLICT 10 ', p.stdout)
+        self.assertIn('SKIPPED 11 head changed', p.stdout)
 
     def test_later_read_failure_does_not_hide_found_conflict(self):
         self.responses([self.pr(10, self.conflict, 'conflict'),
