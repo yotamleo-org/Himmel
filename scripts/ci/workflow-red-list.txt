@@ -28,3 +28,4 @@ proofs-nightly
 snyk-weekly
 standing-table-nightly
 jira-live
+install-daily

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a cmd: command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing, and promote refuses a Critical or Important the author disputed on an earlier head unless a judge's signed GO at exactly the promoted head upholds the dispute, which then passes
+# evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a cmd: command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing, and promote refuses a Critical or Important the author disputed on an earlier head unless a judge's signed GO at exactly the promoted head upholds the dispute, which then passes; and when a judge's GO at that head is not counted, the disposition check says so with the reason
 # verify: fix
-# mutate: scripts/cr/review-round.sh::else if (verdict === "pushback") action
+# mutate: scripts/handover/chief-kit/cr-disposition.sh::$VC_VETO}${VC_REFUSED
 # not-shown: a live panel, a real pull request (https://docs.github.com/en/pull-requests) and a real judge's paper; the clear gate's judge routing is covered by test-clear-cr-marker.sh and the merge gate's pushback ruling by test-cr-disposition.sh
 set -u
 
@@ -106,6 +106,15 @@ ruled_at "$hb"
 echo "   rc at the promoted head: $rc5"
 [ "$rc5" -eq 0 ] || bad="$bad upheld-dispute-still-refused"
 case "$out5" in *"upheld by judge J1"*) ;; *) bad="$bad upholding-judge-not-named" ;; esac
+
+echo "6. a GO paper the gate does not count: the disposition check says so, with the gate's reason"
+sed '/^mac: /d' "$paper" > "$w/unsigned" || fail "fixture unsigned paper"
+cp "$w/unsigned" "$paper" || fail "fixture unsigned paper"
+out6=$(cd "$w/rr" && bash "$w/anchor/scripts/handover/chief-kit/cr-disposition.sh" ruled branch:feat/p "$hb" "pb-9@$ha" 2>&1)
+rc6=$?
+echo "   rc: $rc6"
+[ "$rc6" -eq 1 ] || bad="$bad unsigned-go-counted"
+case "$out6" in *"GO at this head was not counted: "*"carries no valid mac"*) ;; *) bad="$bad refusal-reason-not-said" ;; esac
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

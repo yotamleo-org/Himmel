@@ -156,7 +156,7 @@ trap 'rm -rf "$work"' EXIT
 snap="$work/snap"
 mkdir -p "$snap" || die "mkdir failed" 1
 node "$SCRIPT_DIR/claude-floor.mjs" snapshot "$head" "$snap" || die "snapshot of ${head:0:8} failed" 1
-git diff --no-color --no-ext-diff "$base...$head" > "$work/diff.patch" || die "git diff failed" 1
+git -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" > "$work/diff.patch" || die "git diff failed" 1
 [ -s "$work/diff.patch" ] || die "the diff $base...${head:0:8} is empty — nothing to review" 3
 diff_hash=$(git hash-object --stdin < "$work/diff.patch") || die "hashing the diff failed" 1
 out_json="$snap/.cr-floor-review.json"
