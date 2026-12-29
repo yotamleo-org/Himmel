@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import * as D from '../db.mjs';
-import { BREAK, needRows, orderRows } from '../import-work.mjs';
+import { apply, BREAK, needRows, orderRows } from '../import-work.mjs';
+import { exportLine } from '../ledger.mjs';
 
 const STATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = path.join(os.userInfo().homedir, 'himmel_tmp');
@@ -54,7 +56,8 @@ function sandbox(files) {
   const opened = (r) => Number(r.id.split('-')[1]);
   const rows = (type) => JSON.parse(cli('row', 'list', JSON.stringify({ type }))).sort((a, b) => opened(a) - opened(b));
   const events = () => read('SELECT count(*) c FROM events')[0].c;
-  return { put, run, cli, rows, events, lists, home, node };
+  const order = (...args) => node('lines.mjs', ...args);
+  return { put, run, cli, rows, events, lists, home, order, env, node, dbDir };
 }
 const CONF = JSON.stringify({ ledger: 'ledger.jsonl', needs: 'needs.md' });
 
@@ -203,6 +206,320 @@ test('a wake that is not a text is unknown for its row and the report goes on', 
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /unknown wait on L1: invalid/);
   assert.match(r.stdout, /^ALL L2 /m);
+});
+
+test('the work scan sees the exact export before any work is written', () => {
+  const s = sandbox({});
+  s.cli('enable');
+  const db = D.openWriter(path.join(s.dbDir, 'himmel-state.db'));
+  try {
+    const list = ['running', 'open'].map((state) => ({ type: 'work', state, data: { src: state, text: state } }));
+    const count = () => db.prepare("SELECT count(*) n FROM rows WHERE type='work'").get().n;
+    const refused = apply({}, db, list, () => {
+      assert.equal(count(), 0);
+      throw new D.StateDbError('secret-found');
+    });
+    assert.deepEqual(refused, ['running', 'open']);
+    let scanned;
+    apply({}, db, list, (_, text) => { assert.equal(count(), 0); scanned = text; });
+    assert.equal(count(), 2);
+    const events = db.prepare("SELECT * FROM events WHERE actor='import-work' ORDER BY id").all();
+    assert.equal(events.length, 3);
+    assert.equal(scanned, events.map((e) => exportLine(e, D.SCHEMA_MAX)).join(''));
+  } finally { db.close(); }
+});
+
+
+const TABLES = `# Keep this introduction
+### In front
+| # | What | Tickets | State, 02:59 | Owner | In front since |
+|---|---|---|---|---|---|
+| 1 | Same | PROJ-1 | first | team | Monday |
+
+### Behind, in this order
+| What | Tickets | State | Runs or waits |
+|---|---|---|---|
+| Same | PROJ-2 | second | waits for review |
+| Read \\| write | | third | beside |
+
+### Parked (old notes)
+- Keep this sentence.
+`;
+function pilot(text = TABLES) {
+  const s = sandbox({ 'work-import.json': JSON.stringify({ order: 'order.md', needs: 'needs.md' }), 'order.md': text, 'needs.md': NEEDS });
+  s.cli('enable');
+  const file = path.join(s.lists, 'order.md');
+  const change = (verb) => s.order(verb, s.lists, '--by', 'first', '--owner', 'desk');
+  return { ...s, file, change };
+}
+
+test('two front tables and a continuously numbered backlog survive a move and export', () => {
+  const block = (start, count) => [
+    '| # | What | Tickets | Jira, 27.12. | On main | State: next step | Runs / waits for | Owner |',
+    '|---|---|---|---|---|---|---|---|',
+    ...Array.from({ length: count }, (_, i) => {
+      const n = start + i;
+      return `| ${n} | Card ${n} | PROJ-${n} | Open | No | Print ${n} | waits for paper | team ${n} |`;
+    }),
+  ].join('\n');
+  const text = `## In front: morning
+
+Print these cards first.
+
+${block(1, 19)}
+
+## In front: afternoon
+
+${block(20, 12)}
+
+## Behind: tomorrow
+
+${block(32, 21)}
+
+### Parked (old notes)
+Keep this sentence.
+`;
+  const s = pilot(text);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  const rows = JSON.parse(take.stdout);
+  assert.equal(rows.length, 52);
+  assert.equal(rows[30].rank, 31);
+  assert.equal(rows[31].rank, 1);
+  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready', '--runs', 'waits for ink');
+  assert.equal(move.status, 0, move.stderr);
+  const update = s.order('state', rows[0].id, 'Print it', '--by', 'second', '--owner', 'printer', '--runs', 'now');
+  assert.equal(update.status, 0, update.stderr);
+  const moved = JSON.parse(s.order('show').stdout);
+  assert.equal(moved[31].rank, 32);
+  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready', runs: 'waits for ink' });
+  assert.deepEqual([moved[1].id, moved[1].rank, moved[1].owner, moved[1].runs], [rows[0].id, 2, 'printer', 'now']);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), text);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout), moved);
+  const out = fs.readFileSync(s.file, 'utf8');
+  assert.ok(out.includes('Print these cards first.') && out.includes('Keep this sentence.'));
+  assert.ok(out.includes('| 1 | Card 32 | PROJ-32 | Open | No | Print 32 | team 32 | waits for ink |'));
+  assert.ok(out.includes('| 2 | Card 1 | PROJ-1 | Open | No | Print it | printer | now |'));
+  assert.match(out, /## In front: afternoon\n\n[^#]*#.*\n.*\n\| 20 \| Card 19 /);
+  assert.ok(out.includes('| 33 | Card 33 |'));
+  fs.writeFileSync(s.file, out.replace('| 33 | Card 33 |', '| 34 | Card 33 |'));
+  assert.match(s.order('show').stderr, /rank differs/);
+});
+
+test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
+  const s = pilot();
+  assert.equal(s.run().status, 0);
+  assert.match(merged(s).stdout, /1 row of the order list waits/);
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(merged(s).stdout, 'waits: none\n');
+});
+
+test('only the ranked order changes hands and the second chief gets every line back in the file', () => {
+  const s = pilot();
+  assert.equal(s.run().status, 0);
+  const before = fs.statSync(s.file);
+  const take = s.change('cutover');
+  assert.equal(take.status, 0, take.stderr);
+  assert.deepEqual(JSON.parse(take.stdout).map((l) => [l.rank, l.why]), [1, 1, 2].map((rank) => [rank, 'imported from the chief order']));
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(fs.statSync(s.file).mode & 0o222, 0);
+  const [, second] = s.rows('line');
+  assert.equal(second.body.tickets, 'PROJ-2');
+  const shift = (role) => s.order('shift', '--front', second.id, '--owner', 'new desk', '--by', 'first', '--why', 'unblock release', '--role', role);
+  assert.notEqual(shift('worker').status, 0);
+  assert.equal(shift('chief').status, 0);
+  s.put('needs.md', NEEDS.replace('Swap the account', 'Try again'));
+  assert.equal(s.run().status, 0);
+  assert.match(s.run().stdout, /0 written/);
+  assert.ok(s.rows('need').some((r) => r.body.text === 'Try again'));
+  assert.equal(fs.statSync(s.file).mtimeMs, before.mtimeMs);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES);
+  const read = () => JSON.parse(s.order('show').stdout);
+  const moved = read();
+  assert.deepEqual(moved.map((l) => [l.what, l.place, l.rank, l.owner, l.why]), [
+    ['Same', 'front', 1, 'new desk', 'unblock release'], ['Same', 'front', 2, 'team', 'unblock release'],
+    ['Read | write', 'behind', 1, 'desk', 'unblock release'],
+  ]);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(read(), moved);
+  assert.equal(fs.statSync(s.file).mode, before.mode);
+  assert.notEqual(shift('chief').status, 0);
+  const exported = fs.readFileSync(s.file, 'utf8');
+  for (const word of ['Keep this introduction', 'Keep this sentence', 'waits for review', 'Monday']) assert.ok(exported.includes(word));
+  s.put('order.md', exported.replace('second', 'changed by hand'));
+  assert.equal(read()[0].sentence, 'changed by hand');
+  assert.equal(s.run().status, 0);
+  assert.ok(s.rows('work').some((r) => r.body.next === 'changed by hand'));
+  assert.match(s.cli('verify'), /chain ok/);
+});
+
+test('two competing chiefs import the order only once, including equal titles', async () => {
+  const s = pilot();
+  const take = (by) => once(spawn(process.execPath, [path.join(STATE, 'lines.mjs'), 'cutover', s.lists, '--by', by, '--owner', 'desk'],
+    { env: s.env, stdio: 'ignore' }), 'exit').then(([code]) => code);
+  assert.deepEqual((await Promise.all([take('a'), take('b')])).sort(), [0, 4]);
+  assert.deepEqual(s.rows('line').map((r) => r.body.tickets), ['PROJ-1', 'PROJ-2', undefined]);
+});
+
+test('a new dropped table follows existing parked lines on rollback', () => {
+  const s = pilot(TABLES + '\n### Parked lines\n| What | Owner |\n|---|---|\n| Later | team |\n');
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(s.order('shift', '--drop', s.rows('line')[0].id, '--by', 'chief', '--why', 'done').status, 0);
+  const result = s.change('rollback');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).map(l => l.place), ['behind', 'behind', 'parked', 'dropped']);
+});
+
+test('a writable original refuses rollback without freezing the database', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.chmodSync(s.file, 0o600);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(s.rows('chieforder')[0].state, 'database');
+});
+
+test('a replaced read-only original refuses rollback and still permits moves', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.writeFileSync(s.file + '.save', TABLES + '\n', { mode: 0o400 });
+  fs.renameSync(s.file + '.save', s.file);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(s.rows('chieforder')[0].state, 'database');
+  assert.equal(s.order('shift', '--front', 'New', '--owner', 'desk', '--why', 'ready', '--by', 'next').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES + '\n');
+});
+
+test('a save at the export rename survives and keeps the writer fenced', () => {
+  const s = pilot(), inject = path.join(s.lists, 'save.cjs');
+  assert.equal(s.change('cutover').status, 0);
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    const file = ${JSON.stringify(s.file)};
+    fs.renameSync = (from, to) => {
+      if (from === file || to === file) {
+        fs.writeFileSync(file + '.save', 'editor save');
+        rename(file + '.save', file);
+      }
+      rename(from, to);
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.notEqual(s.change('rollback').status, 0);
+  delete s.env.NODE_OPTIONS;
+  assert.equal(fs.readFileSync(s.file, 'utf8'), 'editor save');
+  assert.equal(s.rows('chieforder')[0].state, 'exporting');
+});
+
+test('a failed pointer write leaves cutover retryable', () => {
+  const s = pilot(), inject = path.join(s.lists, 'short.cjs');
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), write = fs.writeFileSync;
+    fs.writeFileSync = (p, data, opts) => {
+      if (String(p).includes('chief-order.json')) { write(p, '{', opts); throw Error('short write'); }
+      write(p, data, opts);
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.match(s.change('cutover').stderr, /short write/);
+  delete s.env.NODE_OPTIONS;
+  assert.equal(s.change('cutover').status, 0);
+});
+
+test('a private replacement at cutover keeps its contents and permissions', () => {
+  const s = pilot(), inject = path.join(s.lists, 'replace.cjs');
+  fs.chmodSync(s.file, 0o644);
+  fs.writeFileSync(inject, `
+    const fs = require('node:fs'), rename = fs.renameSync;
+    const file = ${JSON.stringify(s.file)};
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (String(to).endsWith('chief-order.json')) {
+        fs.writeFileSync(file + '.save', 'private edit', { mode: 0o600 });
+        rename(file + '.save', file);
+      }
+    };`);
+  s.env.NODE_OPTIONS = '--require ' + inject;
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), 'private edit');
+  assert.equal(fs.statSync(s.file).mode & 0o777, 0o600);
+  assert.deepEqual(s.rows('line'), []);
+});
+
+test('a pending pointer fences a feed that already read the old order', () => {
+  const s = pilot(), root = s.env.HIMMEL_STATE_DB_DIR;
+  s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
+  assert.equal(s.change('cutover').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  const db = D.openWriter(path.join(root, 'himmel-state.db'));
+  try {
+    apply({ root }, db, [{ type: 'work', state: 'open', data: { src: 'order:old', text: 'old' } }], () => {});
+  } finally { db.close(); }
+  assert.deepEqual(s.rows('work'), []);
+});
+
+test('the export keeps parked lines, dropped lines, state changes and branch names', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  const [a, b, c] = s.rows('line');
+  assert.equal(s.order('state', b.id, 'Talk | later', '--by', 'chief', '--branch', 'feat/talk').status, 0);
+  assert.equal(s.order('shift', '--park', b.id, '--by', 'chief', '--why', 'wait').status, 0);
+  assert.equal(s.order('shift', '--drop', a.id, '--by', 'chief', '--why', 'done').status, 0);
+  assert.equal(s.order('shift', '--park', c.id, '--by', 'chief', '--why', 'later').status, 0);
+  const lines = JSON.parse(s.order('show').stdout);
+  assert.deepEqual(lines.map((l) => l.place), ['parked', 'parked', 'dropped']);
+  const back = s.change('rollback');
+  assert.equal(back.status, 0, back.stderr);
+  assert.deepEqual(JSON.parse(back.stdout), lines);
+  assert.equal(s.run().status, 0);
+});
+
+test('a crash at either boundary leaves moves fenced until the retry', () => {
+  const s = pilot();
+  const shift = () => s.order('shift', '--front', 'New', '--owner', 'desk', '--why', 'ready', '--by', 'next');
+  s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
+  assert.equal(s.change('cutover').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  assert.deepEqual(s.rows('line'), []);
+  assert.notEqual(shift().status, 0);
+  assert.equal(s.change('cutover').status, 0);
+  assert.equal(shift().status, 0);
+  const moved = s.order('show').stdout;
+  s.env.HIMMEL_STATE_TEST_FAULT = 'after-commit';
+  assert.equal(s.change('rollback').signal, 'SIGKILL');
+  delete s.env.HIMMEL_STATE_TEST_FAULT;
+  assert.notEqual(shift().status, 0);
+  assert.equal(s.change('rollback').status, 0);
+  assert.deepEqual(JSON.parse(s.order('show').stdout), JSON.parse(moved));
+});
+
+test('the frozen file is never read by the feed and never used as outage recovery', () => {
+  const s = pilot();
+  assert.equal(s.change('cutover').status, 0);
+  fs.renameSync(s.file, s.file + '.away');
+  assert.equal(s.run().status, 0);
+  assert.equal(s.rows('work').length, 0);
+  assert.ok(s.rows('need').length > 0);
+  fs.renameSync(s.file + '.away', s.file);
+  s.cli('disable');
+  assert.notEqual(s.order('show').status, 0);
+  assert.notEqual(s.change('rollback').status, 0);
+  assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES);
+  assert.equal(fs.statSync(s.file).mode & 0o222, 0);
+});
+
+test('the switch refuses a partial table, a changed projection or an existing line', () => {
+  for (const text of [TABLES.replace('| Same | PROJ-2', '| Same'), TABLES.replace('third', 'x'.repeat(1025)),
+    TABLES + '\n## In front now\n| What |\n|---|\n| Keep me |\n']) {
+    const s = pilot(text);
+    assert.notEqual(s.change('cutover').status, 0);
+    assert.deepEqual(s.rows('line'), []);
+    assert.ok(fs.statSync(s.file).mode & 0o200);
+  }
+  const s = pilot();
+  assert.equal(s.order('shift', '--front', 'Same', '--owner', 'lead', '--by', 'chief', '--why', 'manual').status, 0);
+  assert.notEqual(s.change('cutover').status, 0);
+  assert.equal(s.rows('line').length, 1);
 });
 
 test('without the file that names the lists, without a database or before the rows exist nothing is written', () => {
