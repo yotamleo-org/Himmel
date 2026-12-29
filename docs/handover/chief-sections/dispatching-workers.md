@@ -435,7 +435,7 @@ Four pre-launch checks that each cost a chief a dead worker when skipped:
   prompt, which looks like a hung worker. Tool arguments go to Builder.io servers:
   never use it on salus/PHI work. `block-agent-native-egress.sh`
   refuses the call from a salus session or when the payload names salus. `context7` needs no login. Do not launch a
-  design-profile worker unattended (`--arm`, at-jobs, overnight) until a fresh
+  design-profile worker unattended (at-jobs, overnight) until a fresh
   session has been checked to keep the token.
 <!-- mem:c5cd55be07ae -->
 - **No live session may own the target worktree.** Disjoint file sets do not
