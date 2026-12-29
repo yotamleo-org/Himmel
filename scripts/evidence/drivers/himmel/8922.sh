@@ -25,7 +25,7 @@ const load = (p: string) => import(pathToFileURL(resolve(p)).href);
 const { startServer } = await load("scripts/config-ui/server.ts");
 const { saveFeed } = await load("scripts/config-ui/projects.ts");
 
-const long = "abcdefgh".repeat(5);
+const long = "qrstuv7x".repeat(5);
 const secret = "kr-only-" + "q7x2".repeat(2);
 const registry = join(root, "registry.json");
 writeFileSync(registry, JSON.stringify({ repos: { [long]: { path: join(root, "long") }, plain: { path: project } } }));
