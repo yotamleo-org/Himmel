@@ -68,7 +68,7 @@ test_adopt_merge_gate() (
       scripts/lib/user-slug.sh scripts/lib/forge.sh scripts/lib/forge-github.sh \
       scripts/lib/forge-bitbucket.sh scripts/lib/forge-localgit.sh scripts/lib/forge-none.sh \
       scripts/lib/coderabbit-trigger-ledger.sh scripts/lib/project-mode.sh scripts/cr/critics.json \
-      scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs; do
+      scripts/cr/ledger-amend-auth.js scripts/lib/station-id.cjs scripts/lib/model-family.cjs; do
     [ -f "$target/$f" ] || fail "core/project did not copy $f"
     cmp -s "$repo_root/$f" "$target/$f" || fail "adopted trust dependency differs: $f"
   done
@@ -102,7 +102,7 @@ test_adopt_merge_gate() (
   cat > "$work/merge-gate-bin/gh" <<'STUB' || exit 1
 #!/usr/bin/env bash
 case "$1 $2" in
-  'pr view') printf '%s\n' '{"number":42,"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/adopter/project/pull/42"}' ;;
+  'pr view') printf '%s\n' '{"number":42,"headRefName":"feature/adopter","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","url":"https://github.com/adopter/project/pull/42"}' ;;
   'repo view')
     case "$*" in
       *defaultBranchRef*) echo main ;;
@@ -150,6 +150,11 @@ STUB
     rc=0; out=$(merge_gate_run 2>&1) || rc=$?
     [ "$rc" -eq 0 ] || fail "resolved finding must allow a clean adopted merge (rc=$rc): $out"
     echo "ok: adopted hook refuses unresolved finding and allows resolved finding with green CI"
+    printf '%s\n' '{"kind":"lineage","branch":"feature/other","kind_of":"writer","family":"openai"}' \
+      >> "$target/.git/cr-critic-scores.jsonl"
+    rc=0; out=$(merge_gate_run 2>&1) || rc=$?
+    [ "$rc" -eq 0 ] || fail "a writer row of another branch must not hold an adopted merge (rc=$rc): $out"
+    echo "ok: a writer row of another branch leaves the adopted merge as it was"
   fi
   core_lines=$(grep -Ev '^(#|$)' "$repo_root/scripts/ci/ci-trust-paths-core.txt") || fail "no core trust list"
   while IFS= read -r f; do
@@ -236,9 +241,9 @@ STUB
   HOME="$home" HIMMEL_PROVENANCE_DIR="$ledger" bash "$adopt" --profile core --scope project --target "$fresh" >/dev/null || exit 1
   jq -se '[.[] | select(.kind == "json-elem" and .unit == "/hooks/PreToolUse" and .op == "insert")] | length == 4 and all(.[]; .container_created == true)' "$ledger/provenance.jsonl" >/dev/null \
     || fail "every inserted hook must record ownership of the newly created PreToolUse container"
-  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 124' "$ledger/provenance.jsonl" >/dev/null \
-    || fail "expected 122 portable file rows plus the trust policy and Claude-only overlay seeds"
-  echo "ok: all four hooks record fresh-container ownership for uninstall; all 124 file rows recorded"
+  jq -se '[.[] | select(.kind == "file" and .manifest_row == "adopter-scripts")] | length == 125' "$ledger/provenance.jsonl" >/dev/null \
+    || fail "expected 123 portable file rows plus the trust policy and Claude-only overlay seeds"
+  echo "ok: all four hooks record fresh-container ownership for uninstall; all 125 file rows recorded"
 )
 
 mkdir -p "$work/merge-gate-foreign-worktree"
