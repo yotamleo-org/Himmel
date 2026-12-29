@@ -187,7 +187,8 @@ check "GD15: a worker relaunched under a lettered label -> SENT" "$(line33 1)|$(
 
 fx33; mkdir -p "$GDIR33/$VSCOPE"; cp "$C33" "$GDIR33/$VSCOPE/chief-33.md"; cp "${C33%.md}.fleet.json" "$GDIR33/$VSCOPE/chief-33.fleet.json"
 BUS_NAME33=chief-33 go33 --doc "$D33/fx/missing.md" --contract yes 42 "$SHA"
-check "GD16: an unreadable --doc never falls back to HIMMEL_BUS_NAME" "$(line33 1)|$(nrec33)" "NOT-SENT 42 $H833 reason=no-chief-doc|0"
+check "GD16: an unreadable --doc never falls back to HIMMEL_BUS_NAME: exit 13, no GO, no record" "$rc33|$(test -f "$GO33" && echo yes)|$(nrec33)" "13||0"
+contains "GD16: ...and the refusal names the doc" "$err33" "the chief doc $D33/fx/missing.md is not a regular file"
 
 LT33="$D33/libtree"; mkdir -p "$LT33/scripts/handover/chief-kit"
 git init -q "$LT33"

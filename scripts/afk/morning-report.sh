@@ -299,6 +299,12 @@ case "$changelog_rc" in
         ;;
     *) changelog_section="${changelog_section}_changelog freshness check unavailable._" ;;
 esac
+changelog_pr_script="${CHANGELOG_PR_SCRIPT:-$SCRIPT_DIR/../release/changelog-pr.sh}"
+if [ "$DRY_RUN" -eq 0 ] && [ -e "$changelog_pr_script" ]; then
+    changelog_pr="$(bash "$changelog_pr_script" 2>/dev/null)" \
+        || changelog_pr="_The changelog pull request could not be opened._"
+    [ -z "$changelog_pr" ] || changelog_section="$changelog_section"$'\n\n'"$changelog_pr"
+fi
 printf '%s' "$changelog_section"
 }
 

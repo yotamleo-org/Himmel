@@ -414,7 +414,7 @@ class Folders(Case):
         with mock.patch.object(pick.subprocess, 'run', seen):
             self.check({'rooted': 2, 'foreign': 1})
         left_out = {os.path.realpath(folder) for folder in (marked, target, foreign)}
-        self.assertEqual([args for args in started if args[:2] == ['git', '-C'] and args[2] in left_out], [])
+        self.assertEqual([args for args in started if args[:2] == ['git', '-C'] and os.path.realpath(args[2]) in left_out], [])
         kept = {os.path.join(folder, '.git') for folder in (marked, link, target)}
         self.assertEqual([path for event, path in WATCH['seen'] if event == 'open' and path in kept], [])
 
@@ -598,6 +598,13 @@ class Stops(Case):
 
             with self.subTest(missing=missing), mock.patch.object(pick, 'load', load):
                 self.stops()
+
+    def test_main_worktrees_folder_is_a_link(self):
+        data = os.path.join(self.w.main, '.git', 'worktrees')
+        moved = os.path.join(self.w.home, 'worktrees-data')
+        os.rename(data, moved)
+        os.symlink(moved, data)
+        self.stops()
 
     def test_main_checkout_counts_as_private(self):
         marker = write(os.path.join(self.w.main, '.salus'))
