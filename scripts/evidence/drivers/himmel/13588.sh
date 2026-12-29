@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times balances the recorded runs of the suites that still exist within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
+# evidence: with the long files at their recorded times the runner puts test-gate, test-adopt-sequences, test-claude-api and test-headed-arm-worker with its parts b, c, d and e each into a different one of the 20 shards, the same list of times, with the old times of the suites removed since, balances the recorded runs within the limit of 1.3, and the 16 install sequences stand once each in eleven files, at most four in one.
 # verify: fix
 # mutate: scripts/ci/suite-tiers.tsv::scripts/test-adopt-sequences-l.sh
 # not-shown: a finished GitHub run with the new plan, the seconds of the eleven files there, and the plan for another selection of files (https://github.com/yotamleo-org/Himmel)
@@ -77,16 +77,13 @@ sort "$T/sequences" > "$T/sorted" || fail "cannot sort the sequences"
 uniq -d "$T/sorted" > "$T/twice" || fail "cannot compare the sequences"
 [ ! -s "$T/twice" ] || fail "a sequence stands twice"
 echo "4. the slowest shard of the old runs, 1 is best, 1.3 the limit"
-mkdir "$T/logs" || fail "no scratch directory"
-for f in scripts/ci/fixtures/ledger-drift-2026-11-25/*.log; do
-    awk 'match($0, /\[(PASS|FAIL|FLAKE|QUARANTINE)\] [^ ]+/) {
-            p = substr($0, RSTART, RLENGTH); sub(/^[^ ]+ /, "", p)
-            there = (getline x < p); close(p)
-            if (there < 0) next
-        }
-        { print }' "$f" > "$T/logs/${f##*/}" || fail "cannot copy the recorded runs"
+cp scripts/ci/suite-durations.tsv "$T/ledger.tsv" || fail "no duration file"
+for row in 1879-b:166 1879:216 at-pty:12 bank-refresh:3 base:7 bus-rebind:19 context:27 cron:41 fast:345 identity:35 long-gap:9 \
+    profile:5 proxy:16 queue-lock:87 seam-scrub:16 source-key:6 tier:29 wrapper-coverage:0; do
+    printf 'scripts/handover/test-arm-resume-%s.sh\t%s\n' "${row%:*}" "${row#*:}" >> "$T/ledger.tsv"
 done
-bash scripts/ci/ledger-drift.sh --logs "$T/logs" --ledger scripts/ci/suite-durations.tsv > "$T/balance" 2>&1
+printf 'scripts/handover/test-%s.sh\t%s\n' cap-reset-time 3 resume-slot 4 >> "$T/ledger.tsv"
+bash scripts/ci/ledger-drift.sh --logs scripts/ci/fixtures/ledger-drift-2026-11-25 --ledger "$T/ledger.tsv" > "$T/balance" 2>&1
 rc=$?
 sed -n 's/.*slowest.floor=\([0-9.]*\).*/   \1 with this list/p' "$T/balance"
 [ "$rc" -le 1 ] || { cat "$T/balance"; fail "the balance check could not finish, rc $rc"; }
