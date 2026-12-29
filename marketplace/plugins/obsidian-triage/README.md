@@ -638,7 +638,7 @@ no longer carries that plugin; this one hook is the only piece himmel still uses
 
 ## Tests
 
-`tests/test-triage-invariants.sh` validates the scan helper, frontmatter mutation contract, and Phase 7 placement invariants on a portable bash matrix (verified on Git Bash for Windows). Fixture clips live in `tests/fixtures/clips/` — three cover real Web Clipper output shapes (`tags: []` flow-empty, `tags:` block-list with items, and edge-case unicode title).
+`tests/test-triage-invariants.sh` checks the runbook text: every reference file is linked, the Phase 7 stale-read guard names the last-write hash, and every mark or move goes through `tools/triage-mark-processed.py`. `tests/test-triage-mark-processed.sh` runs that tool on temporary vaults. Fixture clips for the harvest suite live in `tests/fixtures/clips/`.
 
 Run: `bash marketplace/plugins/obsidian-triage/tests/test-triage-invariants.sh`
 

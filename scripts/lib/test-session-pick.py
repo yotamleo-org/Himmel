@@ -98,6 +98,7 @@ class World:
         self.elsewhere = os.path.join(self.home, 'elsewhere')
         for folder in (self.t3, self.inner, self.records, self.marks, self.tickets, self.elsewhere):
             os.makedirs(folder)
+        self.names = write(os.path.join(self.home, '.claude', 'himmel-leak-denylist.txt'), '# made up\n\nstation-one\n')
         self.count, self.labels, self.taken, self.tops, self.dates = 0, {}, {}, set(), {}
         self.mark(self.new_id())
         self.ticket(100, 'a plain ticket')
@@ -126,7 +127,7 @@ class World:
         return path
 
     def session(self, place, label, taken=False, listed=True, sid=None, main=True, helpers=('agent-1.jsonl',)):
-        """Records of a session begun in place. Returns (id, files). listed: its record folder may be listed."""
+        """Records of a session begun in place. Returns (id, files). listed: its record folder may be walked."""
         top = os.path.join(self.records, code(place))
         sid = sid or self.new_id()
         files = [os.path.join(top, f'{sid}.jsonl')] if main else []
@@ -142,7 +143,7 @@ class World:
         return sid, files
 
     def left_out(self, name, root=None):
-        """An existing worktree whose record folder must not even be listed."""
+        """An existing worktree of which only the file names of its records may be read."""
         place = self.worktree(name, root)
         self.session(place, name, listed=False)
         return place
@@ -166,7 +167,7 @@ class Case(unittest.TestCase):
 
     @contextlib.contextmanager
     def watched(self):
-        env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_GLM_CONFIG_DIR'}
+        env = {k: v for k, v in os.environ.items() if k not in ('CLAUDE_GLM_CONFIG_DIR', 'HIMMEL_LEAK_DENYLIST')}
         env['HOME'] = self.w.home
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(pick, 'times', self.w.times):
             WATCH.update(on=True, seen=[])
@@ -183,13 +184,13 @@ class Case(unittest.TestCase):
         WATCH['refused'].add(os.path.normpath(path))
 
     def closed(self):
-        """No record was opened at all, and no folder was listed that is left out."""
+        """No record was opened at all, and a left-out folder was read for its file names only."""
         inside = self.w.records + os.sep
         for event, path in WATCH['seen']:
             self.assertFalse(event == 'open' and (path + os.sep).startswith((inside, self.w.elsewhere + os.sep)), 'a record was opened')
             if path.startswith(inside):
                 top = inside + path[len(inside):].split(os.sep)[0]
-                self.assertIn(top, self.w.tops, 'a folder was listed that is left out')
+                self.assertTrue(top in self.w.tops or top in (path, os.path.dirname(path)), 'more than the names of a left-out folder were read')
 
     def pick(self, use='numbers', days=DAYS, **options):
         with self.watched():
@@ -233,11 +234,40 @@ class Folders(Case):
         self.check()
 
     def test_name_says_private(self):
-        for name in ('fix-salus-x', 'Salus', 'luna-medic-notes', 'luna_medic', 'a-phi-b', 'x_PHI', 'phi2'):
+        for name in ('fix-salus-x', 'Salus', 'a-phi-b', 'x_PHI', 'phi2'):
             self.w.left_out(name)
         for name in ('graphics-work', 'philosophy-notes'):
             self.w.session(self.w.worktree(name), name, taken=True)
-        self.check({'salus-name': 7})
+        self.check({'salus-name': 5})
+
+    def test_listed_name_in_a_folder_name(self):
+        for name in ('Station-One-notes', 'station_one'):
+            self.w.left_out(name)
+        self.w.session(self.w.worktree('station-two'), 'a name that is not on the list', taken=True)
+        self.check({'salus-name': 2})
+
+    def test_listed_name_as_a_record_folder_writes_it(self):
+        w = self.w
+        write(w.names, 'made_up.host\n')
+        w.session(os.path.join(w.t3, f'{K}-100-made_up.host'), 'removed folder with a listed name', listed=False)
+        self.check({'salus-name': 1})
+
+    def test_listed_name_without_latin_letters(self):
+        w = self.w
+        write(w.names, 'мед\n')
+        w.ticket(108, '| a | b |\n|---|---|\n')
+        w.ticket(109, 'see мед')
+        w.session(w.worktree(f'{K}-108-table'), 'ticket with a table', taken=True)
+        w.left_out(f'{K}-109-listed')
+        self.check({'ticket': 1})
+
+    def test_listed_name_in_a_ticket(self):
+        w = self.w
+        w.ticket(106, 'see Station-One')
+        w.ticket(107, 'see station-two')
+        w.left_out(f'{K}-106-listed')
+        w.session(w.worktree(f'{K}-107-unlisted'), 'ticket with a name that is not on the list', taken=True)
+        self.check({'ticket': 1})
 
     def test_other_folder(self):
         w = self.w
@@ -263,7 +293,7 @@ class Folders(Case):
     def test_ticket(self):
         w = self.w
         w.ticket(101, 'Labels: salus')
-        w.ticket(102, 'see luna-medic')
+        w.ticket(102, 'salus notes')
         w.ticket(103, 'It holds PHI.')
         w.ticket(105, b'\xff\xfe not a text')
         w.ticket(2001, 'about Salus')
@@ -281,7 +311,48 @@ class Folders(Case):
         place = w.worktree('cannot-be-listed')
         w.session(place, 'cannot be listed')
         self.lock(os.path.join(w.records, code(place)))
-        self.check({'unlisted': 1})
+        with self.assertRaises(pick.Stop):
+            self.pick()
+
+    def test_left_out_folder_that_cannot_be_listed(self):
+        w = self.w
+        place = w.left_out('cannot-be-listed-salus')
+        self.lock(os.path.join(w.records, code(place)))
+        with self.assertRaises(pick.Stop):
+            self.pick()
+
+    def test_records_in_a_left_out_folder_too(self):
+        w = self.w
+        sid, _ = w.session(w.place, 'also in a private folder')
+        w.session(w.worktree('fix-salus-x'), 'private part', listed=False, sid=sid)
+        other, _ = w.session(w.place, 'a helper in another project')
+        w.session(os.path.join(w.home, 'Documents', 'luna'), 'helper elsewhere', listed=False, sid=other, main=False)
+        self.check({'salus-name': 1, 'other-folder': 1}, {'elsewhere': 2})
+
+    def test_a_left_out_folder_names_it_in_another_form(self):
+        w = self.w
+        for number, form in enumerate(('{}.jsonl.gz', '{}.jsonl.bak', '{upper}.jsonl', 'copies/{}.jsonl')):
+            sid, _ = w.session(w.place, form, sid=f'abcdef0{number}-0000-4000-8000-000000000000')
+            other = w.worktree(f'private-{number}-salus', w.t3)
+            write(os.path.join(w.records, code(other), form.format(sid, upper=sid.upper())), PLAIN)
+        self.check({'salus-name': 4}, {'elsewhere': 4})
+
+    def test_a_linked_folder_of_a_left_out_folder_names_it(self):
+        w = self.w
+        sid, _ = w.session(w.place, 'also behind a link')
+        other = w.worktree('private-linked-salus', w.t3)
+        kept = os.path.join(w.elsewhere, 'kept')
+        write(os.path.join(kept, f'{sid}.jsonl'), PLAIN)
+        os.makedirs(os.path.join(w.records, code(other)))
+        os.symlink(kept, os.path.join(w.records, code(other), 'copies'))
+        self.check({'salus-name': 1}, {'elsewhere': 1})
+
+    def test_id_folder_that_cannot_be_listed(self):
+        w = self.w
+        sid, _ = w.session(w.place, 'helpers cannot be listed')
+        self.lock(os.path.join(w.records, code(w.place), sid))
+        with self.assertRaises(pick.Stop):
+            self.pick()
 
     def test_gone(self):
         w = self.w
@@ -343,7 +414,7 @@ class Folders(Case):
         with mock.patch.object(pick.subprocess, 'run', seen):
             self.check({'rooted': 2, 'foreign': 1})
         left_out = {os.path.realpath(folder) for folder in (marked, target, foreign)}
-        self.assertEqual([args for args in started if args[:2] == ['git', '-C'] and args[2] in left_out], [])
+        self.assertEqual([args for args in started if args[:2] == ['git', '-C'] and os.path.realpath(args[2]) in left_out], [])
         kept = {os.path.join(folder, '.git') for folder in (marked, link, target)}
         self.assertEqual([path for event, path in WATCH['seen'] if event == 'open' and path in kept], [])
 
@@ -353,7 +424,6 @@ class Folders(Case):
         with mock.patch.object(pick, 'CUT', len(code(w.main))):
             _, left = self.pick(main_checkout=True)
         self.closed()
-        self.assertNotIn(os.path.join(w.records, code(w.main)), [path for _, path in WATCH['seen']])
         self.assertGreaterEqual(left['folders']['cut-name'], 1)
 
     def test_marked_or_listed(self):
@@ -494,6 +564,20 @@ class Stops(Case):
         self.lock(w.marks)
         self.stops()
 
+    def test_no_list_of_names(self):
+        self.check()
+        self.lock(self.w.names)
+        self.stops()
+        self.doCleanups()
+        os.unlink(self.w.names)
+        self.stops()
+
+    def test_empty_list_of_names(self):
+        write(self.w.names, '# made up\n\n')
+        self.stops()
+        write(self.w.names, ' \n\t\n')
+        self.stops()
+
     def test_unreadable_list(self):
         for config in (('himmel', 'phi'), ('claude-codex',), ('claude-glm',)):
             for name in ('phi-roots', 'egress-denylist'):
@@ -514,6 +598,13 @@ class Stops(Case):
 
             with self.subTest(missing=missing), mock.patch.object(pick, 'load', load):
                 self.stops()
+
+    def test_main_worktrees_folder_is_a_link(self):
+        data = os.path.join(self.w.main, '.git', 'worktrees')
+        moved = os.path.join(self.w.home, 'worktrees-data')
+        os.rename(data, moved)
+        os.symlink(moved, data)
+        self.stops()
 
     def test_main_checkout_counts_as_private(self):
         marker = write(os.path.join(self.w.main, '.salus'))
@@ -653,7 +744,7 @@ class Command(Case):
         self.assertEqual((rc, err), (0, ''))
         self.assertIn('use: numbers\nmain checkout: out\nsessions taken: 1\nsessions left out: 1\n', out)
         self.assertIn('  marked as private: 1\n', out)
-        self.assertIn('folders left out, nobody looked into them: 2\n', out)
+        self.assertIn('folders left out, only their file names were read: 2\n', out)
         self.assertNotRegex(out, r'[/\\]|[0-9a-f]{8}-|(?i:secret|label|made-up|salus|himmel)')
         for line in out.splitlines()[2:]:
             self.assertRegex(line, r"^ *[a-zA-Z',\-0-9 ]+: [0-9]+$")
@@ -892,7 +983,7 @@ class Command(Case):
         self.assertFalse(os.path.exists(os.path.join(other, '.git', 'worktrees')))
         dated = len(pick.times(self.w.neighbour[1])) == 2
         self.assertEqual(run.returncode, 0 if dated else 2, run.stderr)
-        self.assertIn('folders left out, nobody looked into them: 3\n', run.stdout)
+        self.assertIn('folders left out, only their file names were read: 3\n', run.stdout)
 
     def caches(self):
         scripts = os.path.dirname(HERE)

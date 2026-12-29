@@ -43,14 +43,11 @@ on:
   #      test-ci-go-gate.sh asserts it.
   pull_request:
     types: [opened, synchronize, reopened]
-  # There is NO `push` trigger. Main used to run this workflow on
-  # every merge (~52 runs/day, about half cancelled as superseded, ~2,300 runner
-  # hours on the green ones alone) and those runs competed with PR runs for the
-  # account's 20 runner slots. Post-merge verification is now the
-  # main-sweep cron below. Trade-off: a break that reached main surfaces up to
-  # a nominal 7 h later and spans every merge since the previous run; the cron run prints
-  # that range (step `Merge range since the previous main run`) and
-  # main-sweep-red.yml names it in the main-red issue.
+  # A merge to main starts this workflow. The push runs share one group (see
+  # concurrency below): one runs, only the newest merge waits, so a run can
+  # cover several merges. main-sweep-red.yml reports it like the sweep.
+  push:
+    branches: [main]
   # A run at an exact sha (a tag cut, a bisect) is a manual dispatch:
   #   gh workflow run ci.yml --ref main
   # then check-ci.sh / cut-tag.sh read that run. A dispatch takes no inputs on
@@ -62,8 +59,8 @@ on:
     # below keys on THIS string via github.event.schedule, because the
     # main-sweep cron is also a `schedule` event and must stay ubuntu-only.
     - cron: '17 7 * * *'
-    # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape the
-    # per-merge push run had. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
+    # Main sweep, UTC, ubuntu-only, SUITE_TIER_MODE=all, the shape of
+    # the push run too. Nominal cadence: 01:43, 08:43, 15:43 and 22:43,
     # i.e. gaps of 7 h, 7 h, 7 h and 3 h -- cron cannot express an exact 7 h
     # period because 24 is not a multiple of 7 (`*/7` fires at 00, 07, 14, 21 and
     # then resets to 00). That is the cron STRING gap only: GitHub fires schedules
@@ -75,11 +72,17 @@ on:
 permissions:
   contents: read
 
+env:
+  HIMMEL_JS_JOBS_RUN: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
+
 # A newer run cancels the run it supersedes -- on
 # 2026-09-19 stale runs kept the Actions queue at 5+ and worker PR runs waited
-# 25-40 min. Two DISJOINT groups (a workflow has one top-level block):
-#   pull_request -> ci-pr-<PR number>: a PR's newer push cancels that PR's
-#                   older run, and never another PR's;
+# 25-40 min. Three DISJOINT groups (a workflow has one top-level block):
+#   pull_request -> ci-pr-<PR number>: a PR's newer push cancels its older run;
+#   push (main) -> ci-main-push: one running, one waiting, the running one is
+#                   never cancelled. A re-run (attempt 2+) leaves the group;
 #   everything else (both crons, workflow_dispatch) -> ci-<run_id>: unique to
 #                   the run, so a sweep / the nightly / a dispatch is never
 #                   cancelled nor queued behind anything. No group is
@@ -93,7 +96,7 @@ permissions:
 # required checks (incl. the `shell-unit` aggregator) are evaluated on the PR's
 # current head, whose own run this never cancels.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.run_attempt == 1 && 'main-push' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -806,7 +809,8 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
-          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
+          git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base" ||
+            git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/plugin-bump-base"
           # Run the base tip's checker, not the PR checkout's. The
           # workflow file comes from the merge ref but the checkout is the PR
           # head, so a PR branched before #2341 still carried the old two-dot
@@ -1284,6 +1288,9 @@ jobs:
           base="origin/$DEFAULT_BRANCH"
           if [ "$EVENT" = pull_request ]; then base="HEAD^1"; fi
           python3 marketplace/plugins/himmel-ops/skills/docs-reviewer/docs_remarks.py scope --base "$base" --head HEAD
+      - name: no unlisted test file starts twice in one run
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check-double-start.py
 
   node-suites:
     needs: plan
@@ -1640,6 +1647,98 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  other-js-suites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [api, judge, plugins]
+    env:
+      HIMMEL_REPO: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.1'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Report dir and a commit identity
+        run: |
+          mkdir -p "$RUNNER_TEMP/js-suite-report"
+          git config user.name ci
+          git config user.email ci@localhost
+      - name: bubblewrap with unprivileged user namespaces
+        if: matrix.pkg == 'judge'
+        timeout-minutes: 13
+        run: |
+          bash .github/scripts/apt-install.sh bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning title=userns::the sysctl was refused, so suites that need bubblewrap may fail or skip"
+      - name: Pinned gitleaks for the state suites
+        if: matrix.pkg == 'judge'
+        timeout-minutes: 3
+        run: |
+          ver=8.30.1
+          sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o "$RUNNER_TEMP/gitleaks.tgz"
+          echo "${sha}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      - name: Pinned TLA+ checker on Java 21
+        if: matrix.pkg != 'api'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          v=$(sed -n 's/^TLA2TOOLS_VERSION="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          sum=$(sed -n 's/^TLA2TOOLS_SHA256="\([^"]*\)"$/\1/p' scripts/machine-setup/installer-pins.sh)
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl -fsSL --retry 3 -o "$jar" "https://github.com/tlaplus/tlaplus/releases/download/v$v/tla2tools.jar"
+          echo "$sum  $jar" | sha256sum -c -
+          "$JAVA_HOME_21_X64/bin/java" -version
+          echo "TLA2TOOLS=$jar" >> "$GITHUB_ENV"
+          echo "JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
+      - if: ${{ !cancelled() && matrix.pkg == 'api' }}
+        run: ls scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/api -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/[!j]*.test.mjs scripts/telemetry/tests/*.test.mjs scripts/cr/*.test.mjs scripts/graphify/*.test.mjs scripts/install/*.test.mjs
+      - if: ${{ !cancelled() && matrix.pkg == 'api' }}
+        run: ls ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/bun -- bun test ./scripts/alibaba/*.test.ts ./scripts/handover/chief-kit/*.test.ts --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-other.xml"
+      - if: ${{ !cancelled() && matrix.pkg == 'judge' }}
+        run: ls scripts/api-lane/j*.test.mjs scripts/qa/*.test.mjs scripts/state/tests/*.test.mjs && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/judge -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-judge.jsonl" --test-reporter=spec --test-reporter-destination=stdout scripts/api-lane/j*.test.mjs scripts/qa/*.test.mjs scripts/state/tests/*.test.mjs
+      - name: claude-hud and statechart packages
+        if: matrix.pkg == 'plugins'
+        timeout-minutes: 5
+        run: |
+          (cd marketplace/plugins/claude-hud && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd marketplace/plugins/pstack/skills/statechart/scripts && npm ci --ignore-scripts --no-audit --no-fund)
+      - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
+        working-directory: marketplace/plugins/claude-hud
+        run: ls tests/*.test.js && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/claude-hud -- node --test --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" --test-reporter=spec --test-reporter-destination=stdout tests/*.test.js
+      - if: ${{ !cancelled() && matrix.pkg == 'plugins' }}
+        working-directory: marketplace/plugins/pstack/skills/statechart/scripts
+        run: ls test/*.test.ts && bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label other-js-suites/statechart -- node --test --disable-warning=ExperimentalWarning --test-reporter="$GITHUB_WORKSPACE/scripts/ci/node-suite-reporter.mjs" --test-reporter-destination="$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" --test-reporter=spec --test-reporter-destination=stdout test/*.test.ts
+      - name: JS suite manifest
+        if: ${{ !cancelled() }}
+        run: |
+          case "${{ matrix.pkg }}" in
+            api) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-api.jsonl" . --report bun "$RUNNER_TEMP/js-suite-report/bun-other.xml" .) ;;
+            judge) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-judge.jsonl" .) ;;
+            *) reports=(--report node "$RUNNER_TEMP/js-suite-report/node-other-hud.jsonl" . --report node "$RUNNER_TEMP/js-suite-report/node-other-statechart.jsonl" .) ;;
+          esac
+          node scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-other-js-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+      - name: Upload JS suite manifest
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-suite-manifest-other-js-suites-${{ matrix.pkg }}
+          path: js-suite-manifest/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
   guardrail-matrices:
     name: guardrail-matrices
     # Runs as the guardrail-matrices step group of ci-quick; this job only carries the
@@ -1665,9 +1764,9 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # Each part has its own group so the split runs in parallel on a ref.
+    # Each part has its own group per ref; a push run has one apart from the sweep's.
     concurrency:
-      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}
+      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('-{0}', github.run_id) || github.event_name == 'push' && '-push' || '' }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -1885,6 +1984,8 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: packed files (gz with plain text only)
+        run: python3 -I scripts/ci/check-packed-files.py
       # gitleaks: pinned to the SAME version as the pre-commit hook
       # (.pre-commit-config.yaml → gitleaks rev v8.30.1) and reuses .gitleaks.toml,
       # so a secret the local hook catches is caught here too. `dir` scans the
@@ -1901,13 +2002,17 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
           echo "${sha}  /tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
-          /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner
+          /tmp/gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
       # The image bakes the same pinned, sha-verified release (test-ci-image.sh).
       - name: gitleaks secret scan (CI image)
         if: ${{ job.container.id }}
         run: |
           gitleaks version
-          gitleaks dir . --config .gitleaks.toml --redact --no-banner
+          gitleaks dir . --config .gitleaks.toml --redact --no-banner --max-archive-depth=2
+      - name: every tracked file is read by the scan or counted by it
+        env:
+          SCANNER: ${{ job.container.id && 'gitleaks' || '/tmp/gitleaks' }}
+        run: python3 -I scripts/ci/check-packed-files.py --read-text "$SCANNER"
 
       # Lockfile integrity (npm + bun) — pre-commit `lockfile-integrity`.
       # npm path is `npm ci --dry-run` (no install needed); bun path is
@@ -2016,7 +2121,7 @@ jobs:
     # 'off' is the instant kill switch), a dispatch or a same-repo
     # pull_request by the same operator accounts runs on an ephemeral GCP spot
     # runner (label gcp, one job per VM, scripts/ci/gcp-runners.sh up). A fork PR,
-    # any other author and a schedule never reach it (ci.yml has no push trigger;
+    # any other author, a schedule and a push never reach it (
     # the 45 min VM cap is under the nightly shards).
     # The VM image carries the tools the github-hosted-gated steps below install.
     # Bound the job (default is 6 h, so one hung shard would hold its runner
@@ -2295,6 +2400,7 @@ jobs:
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
+          SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           # Keep-floor delegates only suites covered by this matrix and its manifest verifier.
           KEEP_FLOOR_GROUP2: names
           KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt
@@ -2447,6 +2553,7 @@ jobs:
         env:
           IMPACTED_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || '' }}
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
+          SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
           # Shards the plan left out because they had no suite. Empty
           # off a pull_request (every shard runs), where the plan job is skipped.
@@ -2464,9 +2571,9 @@ jobs:
       # impacted selection did not list. Recorded, never blocking: the red
       # shards already fail this job; this names which reds a PR run would
       # have missed, for the selector's miss ledger.
-      # Main has no per-merge run, so a cron / dispatch run names
+      # One run can cover several merges, so a run on main names
       # the merges it covers: the sha of the previous completed non-PR run on
-      # main (any conclusion) up to this sha. Best effort -- an API failure or
+      # main (success or failure) up to this sha. Best effort -- an API failure or
       # no earlier run leaves `range` empty and never fails the job.
       - name: Merge range since the previous main run
         id: range
@@ -2475,7 +2582,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prev="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=30" \
+          prev="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100" \
             --jq "[.workflow_runs[] | select(.event != \"pull_request\" and .id < ${{ github.run_id }} and (.conclusion == \"success\" or .conclusion == \"failure\"))] | .[0].head_sha // empty" 2>/dev/null || true)"
           if [ -z "$prev" ]; then
             echo "no earlier completed main run found; merge range unknown" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -2547,7 +2654,7 @@ jobs:
         run: bash scripts/ci/shell-extended-nightly-issue.sh 1 "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   ci-gate:
-    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
+    needs: [bun-suites-result, claude-startup, commit-lint, doc-invariants, git-env-scrub, guardrail-matrices, lanes-and-trust-suites, hook-lib-suites, observability-and-himmelctl-suites, leak-classes, lint, node-suites, other-js-suites, secret-scan, security-scan, shell-unit, unchecked-mktemp-range, bwk-awk-mktemp-gate, ci-quick, jira-cli-smoke, plan, plugin-version-bump]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2556,7 +2663,7 @@ jobs:
       - name: Every required job succeeded and no other job failed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites secret-scan security-scan shell-unit unchecked-mktemp-range
+          REQUIRED: bun-suites-result claude-startup commit-lint doc-invariants git-env-scrub guardrail-matrices lanes-and-trust-suites hook-lib-suites observability-and-himmelctl-suites leak-classes lint node-suites other-js-suites secret-scan security-scan shell-unit unchecked-mktemp-range
           OPTIONAL: bwk-awk-mktemp-gate ci-quick jira-cli-smoke plan plugin-version-bump
         run: |
           rc=0

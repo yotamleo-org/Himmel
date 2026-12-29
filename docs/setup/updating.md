@@ -539,6 +539,10 @@ not) and the behaviour and gate-policy keys. Any other key belongs to another
 tool and stays where it is. An update `--check` previews the step and
 `--only env_migration` runs it alone.
 
+With no key to move the step reads `up-to-date` and prints no plan. When backup files still
+hold secret lines it prints one `backup cleanup owed` line naming the command; the update
+never runs that cleanup. `-v` or `--only env_migration` prints the full plan and warnings.
+
 The step is `scripts/setup/migrate-env.sh`;
 `bash ~/himmel/scripts/setup/migrate-env.sh --dry-run` prints the plan
 without the rest of the update. It prints key names only, never values.
@@ -840,8 +844,21 @@ unconditional rather than drift-driven:
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
   pin such as `lts/*` as a plain report (never moves it: a live lane is very likely running on the
-  current node the instant this runs; prints the `nvm`/`fnm` fix instead) and
-  self-upgrades npm/bun in place via their own built-in updaters. If `bun` is
+  current node the instant this runs). A full update, or `--only toolchain`
+  (rtk: `--only tools`), brings bun, uv, rtk and node up to the version Himmel
+  pins, never past it (on Linux with `gh` signed in the station-tools step
+  still takes rtk to its newest release), and never with `sudo`, where it
+  recognizes the install:
+  bun's own file in `~/.bun/bin`, uv's and rtk's in `~/.local/bin` (all from
+  their release, checked against its checksum and tried before the old file is
+  replaced; uv together with uvx), node from `nvm` or `fnm`
+  under your home folder (the new version becomes the default only if the one in
+  use was the default; nvm moves your global packages, and an fnm version with
+  global packages is left alone), and Homebrew when your user owns it and offers
+  exactly the pinned version. Everything else is left alone and named in the
+  output with the reason. A step that fails leaves the old program and says so.
+  `--dry-run` shows what would change and changes nothing. Programs already
+  running keep the version they started with. If `bun` is
   missing entirely, the qmd fork step's "skipped" status gets a loud
   follow-up warning (`qmd fork update DISABLED`) instead of reading as a
   routine no-op.

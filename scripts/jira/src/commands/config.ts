@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Command } from 'commander';
 import { baseUrl } from '../client.js';
 import { envFilePath, readEnvFile, stationJiraBaseUrl } from '../env-file.js';
+import { areasState } from './sector-areas.js';
 import { sectorField } from './sector.js';
 
 export interface ConfigReport {
@@ -96,6 +97,12 @@ export function configReport(confDir: string, envPath: string): ConfigReport {
     if (sector) lines.push(`  source: ${process.env.JIRA_SECTOR_FIELD ? 'environment' : join(homedir(), '.himmel', 'config.json')}`);
   } catch (err) {
     lines.push(`sector field: (unreadable: ${err instanceof Error ? err.message : String(err)})`);
+  }
+  try {
+    const { areas, customised } = areasState();
+    lines.push(`sector areas: ${areas.join(', ')}`, `  source: ${customised ? `jira.sectorAreas in ${join(process.env.HOME || homedir(), '.himmel', 'config.json')} (customised; edit with jira sector areas)` : 'recommended defaults'}`);
+  } catch (err) {
+    lines.push(`sector areas: (unreadable: ${err instanceof Error ? err.message : String(err)})`);
   }
   lines.push(...credential('JIRA_EMAIL', conf, envPath), ...credential('JIRA_API_TOKEN', [], envPath));
   lines.push('Jira settings live in ~/.himmel/himmel.conf (or himmel.conf.local) and are read through this verb (jira config); do not read .env or a secrets file for them.');

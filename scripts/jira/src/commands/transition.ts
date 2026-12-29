@@ -16,6 +16,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { defaultRoot, renderIssue, type MirrorIssue } from './mirror.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
+import { runsCheck, RunsRefused } from './runs-gate.js';
 
 type TargetedTransition = JiraTransition & { to?: { name?: string } };
 const destination = (t: TargetedTransition) => t.to?.name ?? t.name;
@@ -158,6 +159,7 @@ export async function transitionIssue(
       throw new KeepUsage(openOnly(key, now.name));
     }
   }
+  await runsCheck(key, isDone(match), already || Boolean(options.guarded), req);
   for (const line of unfulfilledGuard(key, match, already, options)) console.log(line);
   if (options.dryRun) return { name: match.name, dryRun: true };
   let unstamped: string | undefined;
@@ -356,7 +358,7 @@ export function registerTransition(program: Command): void {
       try {
         result = await transitionIssue(key, status, { version: options.version, destinationOnly: options.destination, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
       } catch (e) {
-        if (e instanceof OpenProofRefused) {
+        if (e instanceof OpenProofRefused || e instanceof RunsRefused) {
           console.error(e.message);
           process.exitCode = 4;
           return;

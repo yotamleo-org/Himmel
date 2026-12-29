@@ -48,7 +48,7 @@ regexes = [
   '''^launch_markers=0$''',
   '''^-fixture-epoch1$''',
   '''^-fixture-epoch1\.md$''',
-  # owed.jsonl close rows: `"key":"decision-1064"`. The field name `key` plus a
+  # owed.jsonl close rows: the field name `key` with a decision number. That name plus a
   # hyphenated id trips generic-api-key on entropy. Digits-only shape, anchored.
   '''^decision-[0-9]+$''',
 ]
