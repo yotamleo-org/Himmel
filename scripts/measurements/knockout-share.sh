@@ -25,13 +25,16 @@ last_total=0
 last_judged=0
 while IFS=$'\t' read -r run _; do
     [ -n "$run" ] || continue
-    job=$(gh api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[0].id') || die "jobs of run $run"
-    note=$(gh api "repos/{owner}/{repo}/check-runs/$job/annotations" \
-        --jq '.[] | select(.title == "knockout verdict") | .message') || die "annotations of run $run"
+    job=$(gh api "repos/{owner}/{repo}/actions/runs/$run/jobs" --jq '.jobs[0].id // empty') || die "jobs of run $run"
+    note=''
+    if [ -n "$job" ]; then
+        note=$(gh api "repos/{owner}/{repo}/check-runs/$job/annotations" \
+            --jq '.[] | select(.title == "knockout verdict") | .message') || die "annotations of run $run"
+    fi
     case "$note" in
         *tests=no*|*verdict=not-applicable*) continue ;;
         *tests=yes*) ;;
-        *) unread=$((unread + 1)); continue ;;
+        *) unread=$((unread + 1)) ;;
     esac
     total=$((total + 1))
     got=0
@@ -48,4 +51,4 @@ share='n/a'
 [ "$total" -eq 0 ] || share="$((judged * 100 / total))%"
 printf 'knockout-share: since %s: %s of %s changes that changed a test got a verdict (%s)\n' "$since" "$judged" "$total" "$share"
 printf 'knockout-share: newest %s of them: %s with a verdict\n' "$last_total" "$last_judged"
-printf 'knockout-share: %s changes had no record and are not counted\n' "$unread"
+printf 'knockout-share: %s of them had no record and count as no verdict\n' "$unread"

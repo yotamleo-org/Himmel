@@ -133,7 +133,9 @@ run_suites() {
         (cd "$tree" && timeout -k 5 "$cap" bash -c "$command" < /dev/null) 2> "$work/stderr" || rc=$?
         cat "$work/stderr" >&2
         if grep -q 'impacted-suites: FAIL_INSTALL' "$work/stderr"; then
-            fail "deps-install-failed $suite"
+            [ "$phase" = baseline ] || fail "deps-install-failed $suite"
+            set_aside "deps-install-failed $suite"
+            continue
         fi
         printf 'knockout-gate: %s suite %s exit=%s\n' "$phase" "$suite" "$rc"
         case "$phase:$rc" in knockout:125|knockout:126|knockout:127) fail "runner-unavailable $suite (exit=$rc)" ;; esac

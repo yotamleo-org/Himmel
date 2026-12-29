@@ -5,7 +5,7 @@ Helpers for the public-CI workflow (`.github/workflows/ci.yml`).
 Local knockout check: `bash scripts/ci/knockout-gate.sh <base>..<head>` (or
 `<base> <head>`) selects impacted suites on the real PR diff, then restores
 all non-test changes to the merge-base in a disposable worktree at the head.
-Every selected suite must first pass on the unchanged head; the scratch tree
+A suite is judged only if it first passes on the unchanged head; the scratch tree
 is recreated before knockout so baseline side effects cannot contaminate it.
 It exits 0 only when at least one suite then fails; all-green or zero selected
 suites exits 1, and usage errors exit 2. A suite with no runner, or red on the
@@ -21,7 +21,7 @@ a failed gate is a warning annotation, not a red check.
 `bash scripts/measurements/knockout-share.sh [--days <n>]` prints the share of changes that
 changed a test and got a verdict, over the last 7 days and over the newest 50 of
 those; widen `--days` until it lists 50. A change that only touches tests is not
-applicable and is not counted.
+applicable and is not counted; a run that left no record counts as no verdict.
 
 ---
 

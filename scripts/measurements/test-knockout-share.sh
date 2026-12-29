@@ -8,6 +8,7 @@ SHARE="${1:-$ROOT/scripts/measurements/knockout-share.sh}"
 T=$(tmpdir) || exit 1
 trap 'rm -rf "$T"' EXIT
 fails=0
+unset GH_FAIL
 expect() {
     local name="$1" want="$2" reason="$3" rc=0; shift 3
     PATH="$T/bin:$PATH" bash "$SHARE" "$@" > "$T/out" 2>&1 || rc=$?
@@ -37,9 +38,9 @@ esac
 EOF
 chmod +x "$T/bin/gh" && [ -x "$T/bin/gh" ] || exit 1
 
-expect newest-run-per-change 0 '2 of 3 changes that changed a test got a verdict (66%)'
-expect last-fifty 0 'newest 3 of them: 2 with a verdict'
-expect unrecorded-named 0 '1 changes had no record'
+expect newest-run-per-change 0 '2 of 4 changes that changed a test got a verdict (50%)'
+expect last-fifty 0 'newest 4 of them: 2 with a verdict'
+expect unrecorded-named 0 '1 of them had no record'
 GH_FAIL=workflows expect runs-read-fails 1 'GitHub read failed: runs'
 GH_FAIL=annotations expect note-read-fails 1 'GitHub read failed: annotations'
 expect bad-days 2 usage --days x

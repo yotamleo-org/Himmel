@@ -206,7 +206,7 @@ BASE=$(git rev-parse HEAD)
 w value.txt fixed
 w scripts/jira/value.test.ts '// value.txt'
 commit js-install-fails
-KO_NPM_FAIL=1 PATH="$T/stubs:$PATH" verdict js-install-fails 1 deps-install-failed
+KO_NPM_FAIL=1 PATH="$T/stubs:$PATH" verdict js-install-fails 4 deps-install-failed
 
 new_repo
 w value.txt fixed
