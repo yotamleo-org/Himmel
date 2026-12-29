@@ -119,7 +119,7 @@ it what it needs (a new bus message opens a new set of up to 5 wakes), relaunch 
 or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
 left a state file.
 
-A launch the launcher itself refuses or fails (exit non-zero) needs no monitor: `headed-arm-worker.sh` appends `LAUNCH-REFUSED <session> <reason>` to the launch log and to your chief inbox, which wakes the waiter; `chief-kit/launch-confirm.sh` reports a launch that started no session as `LAUNCH-UNCONFIRMED` the same way.
+A refused or failed T3 thread launch returns its error to the caller and needs no monitor.
 
 Five, and no more — each filters to actionable changes. Tick and Telegram run
 inside the single step-10 waiter. Approved stream mode starts `chief-wait.sh
