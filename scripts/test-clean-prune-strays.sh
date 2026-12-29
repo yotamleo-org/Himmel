@@ -342,7 +342,7 @@ if [ -d "$WT_NEST4/.himmel-scratch/nested/.git" ]; then pass "23: nested repo un
 ign_rc=0; git -C "$WT_NEST4" check-ignore -q .himmel-scratch/notes.md || ign_rc=$?
 if [ "$ign_rc" -eq 1 ]; then pass "24: the repo .gitignore does not ignore .himmel-scratch"; else fail "24: the repo .gitignore ignores .himmel-scratch (check-ignore rc=$ign_rc)"; fi
 
-left_line=$(printf '%s\n' "$out" | grep -F "feat/left " | head -1 || true)
+left_line=$(printf '%s\n' "$out" | grep -F "feat/left " | grep -F "not known strays" | head -1 || true)
 if [ -d "$WT_LEFT" ] && grepq "$left_line" "\.base-qmd-check/scripts/lib/prim\.sh" && grepq "$left_line" "\.superpowers/sdd/skill-vm-run\.log"; then
     pass "25: hand folders keep the worktree and are named"
 else
