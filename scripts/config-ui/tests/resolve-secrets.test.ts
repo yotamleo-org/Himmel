@@ -197,7 +197,7 @@ test("a key store that does not answer in time counts as unread", async () => {
 });
 
 function breakLookups(bin: string) {
-  for (const tool of ["secret-tool", "security"]) {
+  for (const tool of ["secret-tool", "security"].filter((t) => existsSync(join(bin, t)))) {
     renameSync(join(bin, tool), join(bin, `${tool}.ok`));
     writeFileSync(join(bin, tool), `#!/usr/bin/env bash\ncase "$1" in lookup|find-generic-password) [ -e "$KSTUB_STORE.broken" ] && { echo "${tool}: the store failed" >&2; exit 1; } ;; esac\nexec "$(dirname "$0")/${tool}.ok" "$@"\n`);
     chmodSync(join(bin, tool), 0o755);
