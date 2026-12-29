@@ -64,9 +64,7 @@ misses bins every labelled defect per critic and bundle (key-hit, location-only,
 parser, matcher and window, beside a null-window control (README "Miss bins"). Open defects are listed one by one;
 the sealed half is printed as whole-half totals only. Its verified row is read from the eval-runs ledger.
 
-compare-paired --baseline-scores FILE --candidate-scores FILE [--key FILE] compares two arms of execution score
-objects over the same twin pairs (repeats averaged per case, then a stratified 2,000-resample seed-0 bootstrap); it
-names the omitted cases and exits 1 when the cohort is not complete. replay.py (this directory) rescores retained
+replay.py (this directory) rescores retained
 bundles into a new scratch directory; eval_feedback.select_review_runs is the one row selector every reader uses.
 
 Exit: 0 scored / lint clean; 1 lint problems; 2 refused input.
@@ -1511,78 +1509,6 @@ def execution_fields(outputs):
             "provenance_status": status, "bundle_sha256_v2": bundle_sha256_v2(outputs)}
 
 
-def _arm(runs, name):
-    """{case id: [per-execution values]} of one arm's score objects, one execution counted once; the value of a
-    seeded case is its share of defects found, of a clean case 1 when it drew a blocking finding. A rescore of
-    an execution carries the same execution_id, so it is never a repeat."""
-    if not isinstance(runs, list) or not all(isinstance(r, dict) for r in runs):
-        raise ValueError("%s scores must be a JSON list of execution score objects" % name)
-    seen, dups, per, first = set(), [], {}, {}
-    for r in runs:
-        ex = r.get("execution_id")
-        if not isinstance(ex, str) or not ex:
-            raise ValueError("%s scores: every object needs an execution_id" % name)
-        if ex in seen:
-            dups.append(ex if r.get("cases") == first[ex] else ex + " (values differ)")
-            continue
-        seen.add(ex)
-        first[ex] = r.get("cases")
-        for cid, c in sorted((r.get("cases") or {}).items()):
-            if isinstance(c, dict) and eval_runs._num(c.get("hit")) and eval_runs._num(c.get("defects")) and c["defects"]:
-                per.setdefault(cid, []).append(c["hit"] / c["defects"])
-            elif isinstance(c, dict) and isinstance(c.get("fp"), bool):
-                per.setdefault(cid, []).append(1.0 if c["fp"] else 0.0)
-    return per, sorted(seen), dups
-
-
-def compare_paired(base_runs, cand_runs, key_path):
-    """Pair-cluster comparison of two arms over the same twin pairs (design: Comparisons and uncertainty).
-    Each arm is a list of execution score objects {execution_id, cases: {case id: {hit, defects} | {fp}}}
-    (score()'s per-case rows). Repeats are averaged within each arm per case first; then the per-case
-    candidate-minus-baseline differences are bootstrapped (eval_runs.bootstrap_ci: 2,000 resamples, seed 0, 95%
-    percentile) stratified by corpus kind and split. A case an arm lacks is omitted and named, never dropped;
-    eligibility needs the whole planned cohort in both arms. Order of executions or repeat labels cannot change
-    the result. No policy threshold is applied."""
-    key = load_key(key_path)["cases"]
-    (b, b_ids, b_dups), (c, c_ids, c_dups) = _arm(base_runs, "baseline"), _arm(cand_runs, "candidate")
-    mean = lambda xs: math.fsum(xs) / len(xs)  # noqa: E731
-    common = sorted(cid for cid in key if cid in b and cid in c)
-    omitted = [{"case": cid, "missing_in": [n for n, arm in (("baseline", b), ("candidate", c)) if cid not in arm]}
-               for cid in sorted(key) if cid not in common]
-    conflicting = [d for d in b_dups + c_dups if d.endswith(" (values differ)")]
-    reasons = (["no-baseline-executions"] if not b_ids else []) + (["no-candidate-executions"] if not c_ids else []) \
-        + (["omitted-cases:%d" % len(omitted)] if omitted else []) \
-        + (["conflicting-duplicate-executions:%d" % len(conflicting)] if conflicting else [])
-    out = {"common": common, "omitted": omitted, "eligible": not reasons, "reasons": reasons,
-           "executions": {"baseline": b_ids, "candidate": c_ids},
-           "duplicate_executions": {"baseline": b_dups, "candidate": c_dups},
-           "repeats": {"baseline": {cid: len(b[cid]) for cid in sorted(b)},
-                       "candidate": {cid: len(c[cid]) for cid in sorted(c)}}, "metrics": {}}
-    clusters = {}
-    for cid in common:
-        c_key = key[cid]
-        cl = clusters.setdefault((str(c_key.get("split") or "all"), str(c_key.get("pair") or cid)), {})
-        cl["recall" if c_key["kind"] == "seeded" else "fp_rate"] = (cid, round(mean(c[cid]) - mean(b[cid]), 12))
-    strata = sorted({s for s, _ in clusters})
-    groups = [[clusters[k] for k in sorted(clusters) if k[0] == s] for s in strata]
-    out["clusters"] = len(clusters)
-    for name in ("recall", "fp_rate"):
-        flat = [cl[name][1] for g in groups for cl in g if name in cl]
-        if not flat:
-            continue
-
-        def stat(gs, name=name):
-            xs = [cl[name][1] for g in gs for cl in g if name in cl]
-            return mean(xs) if xs else None
-        ci = eval_runs.bootstrap_ci(groups, stat=stat, strata=True, level=0.95, b=2000, seed=0)
-        out["metrics"][name] = {"cases": len(flat), "delta": round(mean(flat), 9),
-                                "lo": None if ci is None else round(ci["lo"], 9),
-                                "hi": None if ci is None else round(ci["hi"], 9),
-                                "strata": {s: len(g) for s, g in zip(strata, groups)},
-                                "per_case": {cl[name][0]: cl[name][1] for g in groups for cl in g if name in cl}}
-    return out
-
-
 def null_draws(fixtures, cases, window=DEFAULT_WINDOW):
     """{seeded case id: (file, line)}: one added line of the seeded diff at least NULL_MIN_GAP lines from every defect
     line of its file, and further than that defect's window plus the case's widest, so no finding is within both (a
@@ -1932,10 +1858,6 @@ def main(argv=None):
         p.add_argument("--repo", help="the git repo the revs name (default this checkout)")
     pid = sub.add_parser("scorer-identity")
     pid.add_argument("--json", action="store_true")
-    pc = sub.add_parser("compare-paired")
-    pc.add_argument("--baseline-scores", required=True)
-    pc.add_argument("--candidate-scores", required=True)
-    pc.add_argument("--key", default=os.path.join(HERE, "key", "seeds.json"))
     ps.add_argument("--outputs", required=True)
     ps.add_argument("--critics", default="")
     ps.add_argument("--only", default="")
@@ -1988,18 +1910,6 @@ def main(argv=None):
             return 2
         print(report_misses(res))
         return 0
-    if a.cmd == "compare-paired":
-        try:
-            arms = []
-            for path in (a.baseline_scores, a.candidate_scores):
-                with open(path, encoding="utf-8") as fh:
-                    arms.append(json.load(fh))
-            res = compare_paired(arms[0], arms[1], a.key)
-        except (OSError, ValueError) as e:
-            print("score.py compare-paired: %s" % e, file=sys.stderr)
-            return 2
-        print(json.dumps(res, sort_keys=True))
-        return 0 if res["eligible"] else 1
     if a.cmd in tree_cmds or a.cmd in ("stamp", "export-row", "verify-row"):
         try:
             return tree_main(a)

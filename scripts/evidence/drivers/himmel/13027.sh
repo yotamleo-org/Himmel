@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The telegram plugin's start command runs under Bun's shell (https://bun.com/docs/runtime/shell), launches the server script and leaves stdout to the server alone.
 # verify: fix
-# mutate: marketplace/plugins/telegram-himmel/package.json:8
+# mutate: marketplace/plugins/telegram-himmel/package.json::"start": "bun install --frozen-lockfile --no-summary 1>&2 && bun server.ts"
 # tools: bun
 # not-shown: The real Telegram server and its dependencies (a stub server.ts stands in with none to install), live Telegram, and Bun 1.4.5 itself when the station's bun is newer (https://bun.com/docs/runtime/shell).
 set -uo pipefail

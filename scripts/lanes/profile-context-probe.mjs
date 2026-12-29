@@ -9,9 +9,9 @@
 // only the PURE functions below (parse/extract/evaluate/format) against a
 // checked-in fixture — no live spawn there.
 //
-// billed-opt-in: HIMMEL_BILLED_OK
-// node scripts/lanes/profile-context-probe.mjs [--profile <name>] [--ledger live|<path>] [--no-ledger]
-// node scripts/lanes/profile-context-probe.mjs --tool-bytes [--untrimmed] [--profile <name>]
+// billed-opt-in: --billed|HIMMEL_BILLED_OK
+// node scripts/lanes/profile-context-probe.mjs [--billed] [--profile <name>] [--ledger live|<path>] [--no-ledger]
+// node scripts/lanes/profile-context-probe.mjs [--billed] --tool-bytes [--untrimmed] [--profile <name>]
 //
 // --tool-bytes: per-tool byte ranking. Routes one turn per profile through a local
 // logging proxy (ANTHROPIC_BASE_URL) and ranks the tool schemas in the request that
@@ -352,9 +352,10 @@ export function formatToolBytes(name, ranking, top = 12) {
 }
 
 export function parseProbeArgs(argv) {
-  let profile = null, ledgerFlag, noLedger = false, toolBytes = false, untrimmed = false;
+  let profile = null, ledgerFlag, noLedger = false, toolBytes = false, untrimmed = false, billed = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--billed') { billed = true; continue; }
     if (a === '--no-ledger') { noLedger = true; continue; }
     if (a === '--tool-bytes') { toolBytes = true; continue; }
     if (a === '--untrimmed') { untrimmed = true; continue; }
@@ -372,7 +373,7 @@ export function parseProbeArgs(argv) {
   }
   if (noLedger && ledgerFlag) throw new Error('--no-ledger and --ledger are mutually exclusive');
   if (untrimmed && !toolBytes) throw new Error('--untrimmed requires --tool-bytes');
-  return { profile, ledgerFlag, noLedger, toolBytes, untrimmed };
+  return { profile, ledgerFlag, noLedger, toolBytes, untrimmed, ...(billed && { billed }) };
 }
 
 export function resolveLedgerTarget({ ledgerFlag, noLedger }, env) {
@@ -417,8 +418,8 @@ function runClaude(extraArgs, prompt = BASELINE_PROMPT, retriesLeft = 1) {
   return { initEvent: findInitEvent(events), resultEvent, measured: firstTurnTokens(resultEvent), contextUsage: findContextUsage(events) };
 }
 
-function bankPreflightSkip() {
-  if (process.env.HIMMEL_BILLED_OK !== '1') return 'makes real, billed claude calls; set HIMMEL_BILLED_OK=1 (on-demand only)';
+function bankPreflightSkip(billed) {
+  if (!billed && process.env.HIMMEL_BILLED_OK !== '1') return 'makes real, billed claude calls; pass --billed or set HIMMEL_BILLED_OK=1 (on-demand only)';
   const bash = resolveBash();
   if (!bash) return 'no usable bash found to run bank-preflight';
   const preflight = spawnSync(bash, ['scripts/lib/usage-preflight.sh'], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30_000 });
@@ -462,7 +463,7 @@ async function captureRequests(extraArgs, prompt = BASELINE_PROMPT) {
 }
 
 async function toolBytesMain(opts) {
-  const skip = bankPreflightSkip();
+  const skip = bankPreflightSkip(opts.billed);
   if (skip) { process.stdout.write(`profile-context-probe: skipped — ${skip}\n`); process.exitCode = 3; return; }
   let registry, installed;
   try {
@@ -499,7 +500,7 @@ function main() {
   catch (e) { process.stderr.write(`profile-context-probe: ${e.message}\n`); process.exitCode = 2; return; }
   const ledgerTarget = resolveLedgerTarget(opts, process.env);
 
-  const skip = bankPreflightSkip();
+  const skip = bankPreflightSkip(opts.billed);
   if (skip) { process.stdout.write(`profile-context-probe: skipped — ${skip}\n`); process.exitCode = 3; return; }
 
   process.stdout.write('profile-context-probe: measuring baseline (no --settings)…\n');

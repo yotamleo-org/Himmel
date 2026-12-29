@@ -1,5 +1,5 @@
 ---
-description: Session-end sweep across handover/* branches.
+description: Session-end sweep across handover/* branches. Use when ending a session with handover work open.
 argument-hint: "[--dry-run] [--cleanup] [--no-pr-open]"
 ---
 

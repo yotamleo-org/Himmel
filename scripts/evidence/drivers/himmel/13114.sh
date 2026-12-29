@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: One shared glossary file gives every UI name, its loader returns the plain-English name for a step, a word, or an alias such as worker including a real name for Check 25, a glossary with an empty or repeated alias is refused, and the agent report label helper prints PR proof for Check 25 (https://github.com/yotamleo-org/Himmel).
 # verify: feature
-# mutate: scripts/lib/ui-names.mjs:29
+# mutate: scripts/lib/ui-names.mjs::if (names.some((a) => a === '')) throw new Error(`glossary ${at}.internal "${row.internal}" has an empty alias`);
 # not-shown: the web pages that will read the glossary, which land in later slices (https://github.com/yotamleo-org/Himmel)
 set -u
 

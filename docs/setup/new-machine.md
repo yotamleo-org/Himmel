@@ -20,7 +20,7 @@ same tiering applied to hook/skill/agent compatibility.
 
 ### Floors, by platform
 
-The tool floors are the table in [§1](#1-required-environment); `scripts/install/deps.json` carries the declared build floors for `himmelctl deps` (not npm 11, node 20.17 to push, git 2.31 or the Claude floor). The Claude Code CLI floor is `CLAUDE_MIN_VERSION` in `scripts/lib/claude-version.sh`: armed launches refuse below it and `himmel-doctor` C63 WARNs.
+The tool floors are the table in [§1](#1-required-environment); `scripts/install/deps.json` carries the declared build floors for `himmelctl deps` (not npm 11, node 20.17 to push or the Claude floor). The Claude Code CLI floor is `CLAUDE_MIN_VERSION` in `scripts/lib/claude-version.sh`: armed launches refuse below it and `himmel-doctor` C63 WARNs.
 
 | OS/distro | Shell | node / bun | Install channels | Proof |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ The tool floors are the table in [§1](#1-required-environment); `scripts/instal
 | Tool | Min version | Why |
 |---|---|---|
 | `bash` | 3.2 | macOS ships bash 3.2, and himmel's scripts run on it; the one bash-4 exception is listed [below](#scripts-requiring-bash-4) |
-| `git` | 2.30+ declared; **2.31** needed | Worktrees + `--show-toplevel`. `git rev-parse --path-format` needs 2.31, so a 2.30 box passes the preflight and fails later; raising the declared floor in `scripts/install/deps.json` is a known follow-up |
+| `git` | 2.31+ | Worktrees and `git rev-parse --path-format=absolute` |
 | `node` | 18+ to build · **20.17+ to push** | Jira plugin build + plugin-install workflow. The pre-push signature gate needs npm 11, whose own engine floor is `^20.17.0 \|\| >=22.9.0`, so a node-18 box can build and commit but cannot push. |
 | `npm` | 11+ (needs node `^20.17.0 \|\| >=22.9.0`) | Lockfile audit hooks + plugin install. NOT bundled on Debian/Ubuntu, and apt's own `npm` is 9.2 — old enough that its expired registry key fails `npm audit signatures` on every push. See the Linux table. |
 | `bun` | 1.0+ | Runs the handover armed-resume resolver, the qmd search index, the Telegram bridge, and the obsidian-triage tools. Install: `curl -fsSL https://bun.sh/install \| bash` |
@@ -581,7 +581,6 @@ and runs on Arch only. Every other tracked script runs on macOS system bash
 
 ### Other tools
 
-- **Obsidian:** https://obsidian.md (for luna vault).
 - **Claude Code CLI:** see foundational table above.
 
 ### The .env split: what moves, what stays, and a mismatch
@@ -827,7 +826,10 @@ seeds the default answer at each later question, it never skips one), the scope
 the test VM (only when a scheduled job needs it), cadences, the PHI declaration, the Telegram bridge, the secrets walk and
 the commit rules (tracker and ticket IDs). It does not ask about the plugin set: every
 wizard install uses `lean`. Each question prints its own choices and help text, and `--dry-run`
-shows the derived plan. The questions and their gating live in `scripts/himmelctl/lib/`
+shows the derived plan. On a new computer a plain `install` asks only the profile,
+the vault, the personal or medical vault, the secrets walk, the commit rules and the
+guard plugin; everything else takes its default and is listed at the end, and
+`install --ask-all` asks it all. The questions and their gating live in `scripts/himmelctl/lib/`
 (cadence rows in `cadence-registry.json`, secrets in `secrets-manifest.json`). What an
 adopter should know about the answers:
 
@@ -1147,11 +1149,12 @@ are atomic (write-to-temp, validate, rename) and keep one timestamped `.bak`.
 
 Schema v1 fields himmelctl manages: `version` (exactly `1`), `luna.vaultPath`,
 `luna.cadence.enabled`, `luna.cadence.schedules.*` (a `time`, and an optional `day` for
-`health`), `luna.cadence.models.*`, `luna.phi.declared`, `bridge.enabled`,
-`bridge.envPath`, `bridge.whisper.cli` and `bridge.whisper.model`. Their types and defaults
-are in `scripts/himmelctl/lib/luna-config.js`. A key **not** among them (top level or
-nested) is yours: an install keeps it untouched and prints one `WARN` naming it. A value of
-the wrong type for a managed field is refused.
+`health`), `luna.cadence.models.*`, `luna.phi.declared` and `bridge.enabled`. Their types
+and defaults are in `scripts/himmelctl/lib/luna-config.js`. A key **not** among them (top
+level or nested) is yours: an install keeps it untouched and prints one `WARN` naming it. A
+value of the wrong type for a managed field is refused. A file from an older install may
+also carry `bridge.envPath` and `bridge.whisper`: they are left as they are, and nothing
+reads them.
 
 `luna.phi.declared` records only the adopter's yes/no **answer** to the PHI
 question above; himmelctl creates none of the PHI markers themselves; §4d
@@ -1176,9 +1179,18 @@ second backup; `--dry-run` reports the migration and writes nothing. A file
 that is not valid JSON is refused and left untouched; the error names the
 hand-fix command (`cp <file> <file>.hand-fix.bak && $EDITOR <file>`).
 
-**Precedence** (governs `WHISPER_CLI` / `WHISPER_MODEL` / `TELEGRAM_ENV`): a
-process environment variable overrides the configured value, which overrides
-the hardcoded default above.
+**Where the bridge takes its own settings** (nothing in `config.json` sets these):
+
+- The bridge's `.env` file is `~/.claude/channels/telegram/.env`, or the file
+  `TELEGRAM_ENV` names.
+- The speech program is `WHISPER_CLI`, or `whisper-cli` on `PATH`, or the one in
+  the whisper folder (`~/.himmel/whisper`, or `WHISPER_DIR`).
+- The speech model is `WHISPER_MODEL` (a full path), or `ggml-small.bin` in the
+  whisper folder.
+
+`WHISPER_CLI`, `WHISPER_MODEL` and `WHISPER_DIR` are read from the environment of
+the bridge process. A line in the bridge's `.env` file does not set them.
+`himmelctl` checks them from its own environment.
 
 ### 4a. Optional — single-writer opt-out
 
@@ -1243,7 +1255,7 @@ what setup/adopt wired (preserving your non-himmel keys); `--skip-settings` keep
 The usage-cap auto-resume (`auto-arm-on-cap` → `arm-resume.sh`) schedules a
 relaunch via the OS scheduler. The watchdog hook is wired above, but the
 *scheduler backend* it relies on must exist or the armed resume silently never
-fires:
+fires. A T3 Code thread arms nothing, so this applies to terminal sessions:
 
 - **Linux:** needs `at` + a running `atd`. `ubuntu.sh` installs+enables it
   (prompted); or do it by hand: `sudo apt install -y at && sudo systemctl
@@ -1406,8 +1418,6 @@ Plugins live at `~/.claude/plugins/`. Different install methods per plugin: read
 |--------|--------|----------------|-----|
 | `handover` | himmel marketplace | `/plugin install` after adding himmel marketplace | Handover doc workflows for cross-session continuity |
 | `obsidian-triage` | himmel marketplace | `/plugin install` after adding himmel marketplace | Autonomous triage of Web Clipper output: `/triage-clips` + `/synthesize-clips`. Required only if you set up the Web Clipper templates in §5a |
-| `obsidian` (Steph Ango's skills) | its own marketplace, `kepano/obsidian-skills` (not in the himmel marketplace) | `claude plugin marketplace add kepano/obsidian-skills`, then `claude plugin install obsidian@obsidian-skills` | `obsidian-markdown`, `obsidian-bases`, `json-canvas`, `obsidian-cli`, `defuddle`. `obsidian-triage` can use `obsidian-markdown` for proper OFM when editing clipped notes (recommended, not required — fallback documented in the command body) |
-| `claude-obsidian` | himmel marketplace (sources upstream `AgriciDaniel/claude-obsidian`, tag-pinned) | `/plugin install` after adding himmel marketplace | Wiki query, save, ingest, lint, autoresearch. Companion to `obsidian-triage` — `wiki-query` optionally powers richer Related Notes inference |
 
 ### Two-tier plugin profile: ALWAYS / ON-DEMAND / NOT INSTALLED
 
@@ -1475,11 +1485,10 @@ or verified, or a bulk `lean`/`full` had any write refused (floor) or failed;
 `2` usage error or a single `disable <spec>` refused by the floor.
 
 `plugin-profile.sh list` prints every on-demand plugin with its live state and what needs
-it (`neededBy`). Four have a toggle effect worth knowing:
+it (`neededBy`). Three have a toggle effect worth knowing:
 
-- Disabling `claude-obsidian@himmel` or `telegram-himmel@himmel` is what disables their
-  `obsidian-vault` / `telegram` MCP (behind `/obsidian-health`, `/telegram-clip` and the
-  Telegram connector parts).
+- Disabling `telegram-himmel@himmel` is what disables its `telegram` MCP (behind
+  `/telegram-clip` and the Telegram connector parts).
 - `codex@openai-codex` must be **installed**, never enabled: the codex worker lanes resolve
   its cached companion by glob.
 - `obsidian-triage@himmel` (`/luna-ingest` and the luna clip pipeline) need not be enabled
@@ -1523,7 +1532,7 @@ This is the **NOT INSTALLED** tier of the two-tier profile above:
 none of these plugins are keys of `onDemandPlugins`, so
 re-enabling one here is a full `claude plugin install`, not just an
 `enable`. `docs/setup/settings-template.json` ships **lean**: the re-enableable
-`@claude-plugins-official` plugins and `obsidian@obsidian-skills` are `false` in
+`@claude-plugins-official` plugins are `false` in
 `enabledPlugins`, so every adopter and every re-provisioned machine gets the minimal set by
 default. (`pr-review-toolkit` is also `false` but not re-enabled here: `/pr-check`
 dispatches `pr-review-toolkit:*` agents only when `CR_CLAUDE_AGENTS=1`.)
@@ -1551,9 +1560,6 @@ that need one:
   hint while it is off.
 - `hookify`: scaffolds hooks from a prompt; dev-authoring only.
 - `security-guidance`: redundant with himmel's CR gate; see the note below.
-- `obsidian@obsidian-skills`: `claude plugin marketplace add kepano/obsidian-skills`, then
-  `claude plugin install obsidian@obsidian-skills --scope user`. `obsidian-triage` falls
-  back to plain markdown without it; enable it if you need proper OFM parity.
 
 > **Note:** `scripts/machine-setup/install-plugins.sh`
 > calls `claude plugin install` for the union of
@@ -1613,24 +1619,19 @@ back.
 ### Install sequence
 
 ```bash
-# himmel marketplace (carries handover + obsidian-triage + claude-obsidian)
+# himmel marketplace (carries handover + obsidian-triage)
 # inside Claude Code:
 #   /plugin marketplace add /path/to/Himmel/marketplace
 #   /plugin install handover
 #
 #   # Optional — Web Clipper triage stack (skip if §5a was skipped)
 #   /plugin install obsidian-triage
-#   /plugin install claude-obsidian     # AgriciDaniel/claude-obsidian (upstream), tag-pinned
-#   # obsidian (kepano) is NOT in the himmel marketplace — install from its own:
-#   /plugin marketplace add kepano/obsidian-skills && /plugin install obsidian@obsidian-skills
 ```
 
 After restoring plugins, verify skills load:
 ```
 /triage-clips --dry-run    # from obsidian-triage; should exit 0 with "no Clippings/" or per-clip preview
 ```
-
-Note: `claude-obsidian` is pinned to an immutable **tag** in himmel's `marketplace/.claude-plugin/marketplace.json` per supply-chain policy (a bare commit SHA is not installable). To update it, follow the Pin update workflow in `marketplace/plugins/obsidian-triage/README.md`. `obsidian` (kepano) is not in himmel's marketplace; install it from `obsidian@obsidian-skills`.
 
 ### Scope: user vs project
 
@@ -1668,11 +1669,7 @@ claude plugin marketplace add /path/to/Himmel/marketplace
 # --scope project (this repo's .claude/settings.json, shared on clone)
 claude plugin install handover@himmel         --scope user
 claude plugin install obsidian-triage@himmel  --scope user
-claude plugin install claude-obsidian@himmel  --scope user
 claude plugin install himmel-ops@himmel       --scope user
-# obsidian (kepano) is NOT in himmel's marketplace — install from its own:
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills --scope user
 # optional operator-coupled fork: telegram-himmel@himmel
 ```
 
@@ -1697,11 +1694,11 @@ them.
 
 ### Troubleshooting: `Host key verification failed` on plugin install
 
-Every `@himmel` plugin installs from the **local** marketplace clone except
-`claude-obsidian`, which is sourced from a separate GitHub repo and is the only
-one Claude Code must `git clone` over the network. himmel's manifest now points
-it at an explicit **HTTPS** url so a fresh machine clones over HTTPS (no SSH
-host key needed). If you still hit:
+Most `@himmel` plugins install from the **local** marketplace clone. The
+vendored third-party ones (for example `impeccable` or `plannotator-effective-html`)
+are sourced from a separate GitHub repo, so Claude Code must `git clone` them over
+the network. himmel's manifest points each at an explicit **HTTPS** url so a fresh
+machine clones over HTTPS (no SSH host key needed). If you still hit:
 
 ```
 Failed to clone repository: ... No ED25519 host key is known for github.com
@@ -1715,7 +1712,7 @@ once, then retry the install:
 
 ```bash
 ssh-keyscan github.com >> ~/.ssh/known_hosts
-claude plugin install claude-obsidian@himmel --scope user
+claude plugin install impeccable@himmel --scope user
 ```
 
 ### Remove / move between scopes
@@ -1818,11 +1815,10 @@ graphify section in `CLAUDE.md`.
 
 ### Optional integrations
 
-> **Skip** if you don't use the Luna vault or Atlassian (Jira/Confluence). Both entries here are optional integrations.
+> **Skip** if you don't use Atlassian (Jira/Confluence).
 
 Configure in Claude Code settings (`~/.claude/settings.json`):
 
-- **obsidian-vault** (on demand): `uvx mcp-obsidian` pointing to the Luna vault path. Put its spec in `~/.config/himmel/mcp-on-demand.json` (`{"mcpServers":{"obsidian-vault":{...}}}`, same shape as `~/.claude.json`), **not** in `~/.claude.json`, which every session loads. Launch with `node scripts/mcp/build-mcp-profiles.mjs`, then `claude --strict-mcp-config --mcp-config .claude/mcp-profiles/local.vault.json`. The server needs its companion plugin in that vault and that plugin's API key; the end-session-wiki hook needs neither and writes session notes straight to disk.
 - **atlassian**: Jira/Confluence MCP (requires token)
 
 ---
@@ -1882,7 +1878,6 @@ the rest of setup it **never writes `access.json` itself**. Full walkthrough:
 
 **Luna vault:**
 - [ ] `pre-commit run --all-files` passes in Luna vault
-- [ ] `/obsidian-daily` creates today's note in Luna
 
 **Luna cadence (only if `pipeline` was armed in the wizard's cadences question):**
 - [ ] `node scripts/himmelctl/bin.js status --items cadence-armed,engine-allowlist,luna-sources` reports `green`/`n/a`, not `red`
