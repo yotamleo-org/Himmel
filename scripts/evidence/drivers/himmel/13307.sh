@@ -2,6 +2,7 @@
 # evidence: A T3 Code database that is there but cannot be read shows as an error on the Cost page, and a missing one still shows no T3 Code section.
 # verify: fix
 # mutate: scripts/config-ui/cost.ts::if (!turns && t3Db && mayExist(t3Db))
+# tools: bun
 # not-shown: the read of a WAL database with no writer through Apple's SQLite, which needs macOS (https://sqlite.org/wal.html#read_only_databases)
 set -u
 
