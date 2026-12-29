@@ -1153,7 +1153,7 @@ classify_clause() {
         case "$s" in
             [A-Za-z_]*=*)
                 case "${s%%=*}" in
-                    ANTHROPIC_BASE_URL|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OLLAMA_HOST|OLLAMA_BASE_URL|OLLAMA_MODEL)
+                    ANTHROPIC_BASE_URL|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|CLAUDE_CODE_USE_FOUNDRY|CLAUDE_CODE_USE_GATEWAY|CLAUDE_CODE_USE_MANTLE|CLAUDE_CODE_USE_ANTHROPIC_AWS|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OLLAMA_HOST|OLLAMA_BASE_URL|OLLAMA_MODEL)
                         _GF_ENDPOINT_OVERRIDE="${s%%=*}" ;;
                 esac
                 i=$((i+1)); continue ;;
@@ -1327,7 +1327,7 @@ classify_clause() {
                             return 0 ;;
                         [A-Za-z_]*=*)
                             case "$gf_w" in
-                                ANTHROPIC_BASE_URL=*|CLAUDE_CODE_USE_BEDROCK=*|CLAUDE_CODE_USE_VERTEX=*|ANTHROPIC_API_KEY=*|ANTHROPIC_AUTH_TOKEN=*|OLLAMA_HOST=*|OLLAMA_BASE_URL=*|OLLAMA_MODEL=*)
+                                ANTHROPIC_BASE_URL=*|CLAUDE_CODE_USE_BEDROCK=*|CLAUDE_CODE_USE_VERTEX=*|CLAUDE_CODE_USE_FOUNDRY=*|CLAUDE_CODE_USE_GATEWAY=*|CLAUDE_CODE_USE_MANTLE=*|CLAUDE_CODE_USE_ANTHROPIC_AWS=*|ANTHROPIC_API_KEY=*|ANTHROPIC_AUTH_TOKEN=*|OLLAMA_HOST=*|OLLAMA_BASE_URL=*|OLLAMA_MODEL=*)
                                     _GF_ENDPOINT_OVERRIDE="${gf_w%%=*}" ;;
                             esac
                             i=$((i+1)) ;;

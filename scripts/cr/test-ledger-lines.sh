@@ -201,7 +201,7 @@ mode_of() {
         FM_RECORD="$W/absent" LINES="$W/$1/cr/ledger-lines.js" node -e "$(prog "$1" 'FM_RECORD=')" 2>&1
 }
 slot_of() {
-    FM_LIB="$W/$1/lib/model-family.cjs" FM_REG="$W/reg.json" FM_SLOT="$slot" FM_LEDGER="$2" FM_PAIR="$W/absent" FM_ANCHOR="" \
+    FM_LIB="$W/$1/lib/model-family.cjs" FM_REG="$W/reg.json" FM_SLOT="$slot" FM_LEDGER="$2" FM_PAIR="$W/$1/cr/critic-pair.cjs" FM_ANCHOR="$HERE/../.." CRITICS_BASE_JSON="$W/reg.json" \
         FM_BRANCH=feat/x FM_FAMILIES=anthropic LINES="$W/$1/cr/ledger-lines.js" node -e "$(prog "$1" 'FM_PAIR="$_PAIR_PY" FM_ANCHOR=')" 2>&1
 }
 [ -n "$(prog new 'FM_RECORD=')" ] && [ -n "$(prog new 'FM_PAIR="$_PAIR_PY" FM_ANCHOR=')" ] || { echo "FAIL: cannot extract the critic-panel programs"; exit 2; }

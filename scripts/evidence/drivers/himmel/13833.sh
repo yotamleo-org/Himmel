@@ -2,8 +2,9 @@
 # evidence: the ticket-to-merge chain suite is in the flow tier, passes as it is, and goes red with its own text for two of the planted faults that scripts/ci/path-faults.tsv does not mark as not caught.
 # verify: fix
 # mutate: scripts/ci/path-faults.tsv::gate=check-ci:0 prune=
-# not-shown: only the first and last caught faults in the list are planted here, the two marked not caught (ready-check.sh checks 1 and 7) stay open, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
-set -u
+# not-shown: only the first and last caught faults in the list are planted here, ready-check.sh checks 1 and 7 are planted by 13862.sh, and a docs-only pull request running the suite and the merge classifier's answer only show after the merge (https://github.com/yotamleo-org/Himmel)
+set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -18,7 +19,12 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13833.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 
 awk -F '\t' '/^# not caught/ { skip = 1; next } /^#/ || !NF { next }
-    { if (!skip && $1 == "ticket-to-merge") print $3 "\t" $4; skip = 0 }' "$list" > "$w/rows" || fail "cannot read the fault list"
+    !skip && $1 == "ticket-to-merge" {
+        if ($2 != "scripts/handover/test-workflow-chain-e2e.sh" || !$3 || !$4) exit 1
+        print $3 "\t" $4
+    }
+    { skip = 0 }' "$list" > "$w/rows" || fail "invalid ticket-to-merge fault row"
+grep -qF 'scripts/handover/merge-on-green.sh::gate=check-ci:0 prune=' "$w/rows" || fail "missing merge audit fault"
 total="$(grep -c . "$w/rows")"
 echo "faults the list calls caught: $total"
 [ "$total" -ge 7 ] || fail "the list calls fewer than 7 ticket-to-merge faults caught"
@@ -52,6 +58,7 @@ while IFS=$'\t' read -r brk red; do
     run "$n" "$t" &
 done < "$w/picked"
 wait
+[ "$n" = 2 ] || fail "expected two planted faults"
 
 bad=""
 rc="$(cat "$w/rc.0" 2>/dev/null)"

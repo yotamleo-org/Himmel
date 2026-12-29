@@ -3,6 +3,7 @@
 # so no gh, no auth, no network — asserts the issue-state decisions per guard
 # exit code from the emitted DRY: gh command lines.
 set -uo pipefail
+unset DRY_RUN_LOOKUP
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -74,7 +75,7 @@ cat >"$mixed" <<'RPT'
   gh:gitleaks/gitleaks v8.30.1 (.github/workflows/ci.yml, .pre-commit-config.yaml): CURRENT  (latest v8.30.1)
   npm:react 19.3.0 (scripts/config-ui/agui-web): BEHIND   (latest 19.3.1 — bump)
 
-DRIFT DETECTED — one or more plugins are behind upstream (see above).
+DRIFT DETECTED — see the BEHIND and DRIFT rows above.
 RPT
 out="$(DRY_RUN=1 DRY_RUN_OPEN_ISSUE="" bash "$SCRIPT" 2 "$mixed" 2>&1)"
 b="$(body_of "$out")"
@@ -179,6 +180,40 @@ has '^| yotamleo-org/graphify@v8 | fork-behind | behind=177 ahead=0 | Graphify-L
 has '^| yotamleo/current@dev | fork-behind | behind=2 ahead=0 | owner/current@trunk | auto-sync: bash scripts/upstreams/resync-fork.sh --sync yotamleo/current |' "$b" "fork-behind: a current carried branch still marks its fork carried"
 has '^| yotamleo-org/effective-html@main | fork-behind | behind=2 ahead=0 | plannotator/effective-html@main | none: another branch of yotamleo-org/effective-html is HELD, so no sync and no use-upstream until the hold lifts |' "$b" "fork-behind: a held branch keeps its fork, never use-upstream or a sync"
 rm -f "$two"
+
+words="$(mktemp "${two%/*}/fork-drift-words.XXXXXX")" || exit 1
+cat > "$words" <<'RPT'
+== model wording (registry ids and prompting guides) ==
+  claude-opus-9-9: DRIFT    (new model id in scripts/lanes/lanes.json; family opus; 2 wording sites to re-check)
+      - site-one docs/a.md
+      - site-two docs/b.md
+  openai-models: ? page not fetched (https://example.invalid/models.md) — UNCHECKED
+RPT
+b="$(body_of "$(DRY_RUN=1 DRY_RUN_OPEN_ISSUE="" bash "$SCRIPT" 2 "$words" 2>&1)")"
+has '^### Wording sites to re-check' "$b" "wording: has its own section"
+has 'claude-opus-9-9: DRIFT' "$b" "wording: the finding is in the body"
+has '  - site-two docs/b.md' "$b" "wording: every listed site is in the body"
+has 'openai-models: ? page not fetched' "$b" "wording: an unfetched page is shown as unchecked"
+has 'fork-drift-behind: model-wording:claude-opus-9-9' "$b" "wording: the finding is in the machine marker"
+has '^### Needs update (0)' "$b" "wording: no pin row is added"
+has 'For a wording finding, re-check the listed sites' "$b" "wording: the closing line says what to do with a finding"
+
+live="$(mktemp -d "${two%/*}/fork-drift-live.XXXXXX")" || exit 1
+cat > "$live/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_CALLS"
+case "$1 $2" in
+  'issue list') echo 77 ;;
+  'issue view') echo '<!-- fork-drift-behind: npm:react -->' ;;
+esac
+GH
+chmod +x "$live/gh"
+out="$(PATH="$live:$PATH" GH_CALLS="$live/calls" DRY_RUN=1 DRY_RUN_LOOKUP=live bash "$SCRIPT" 2 "$words" 2>&1)"
+has '^DRY: gh issue edit 77 ' "$out" "live dry run: names the issue that is really open"
+grep -Evq '^issue (list|view) ' "$live/calls"; other=$?
+if [ ! -s "$live/calls" ] || [ "$other" -gt 1 ]; then bad "live dry run: no readable call log"
+elif [ "$other" -eq 0 ]; then bad "live dry run: called gh to change something: $(cat "$live/calls")"; else ok "live dry run: only reads from GitHub"; fi
+rm -rf "$words" "$live"
 
 rm -f "$REP"
 echo ""

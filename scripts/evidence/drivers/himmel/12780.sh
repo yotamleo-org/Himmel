@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A judge recovers from a missing file, reads one pinned line and still refuses traversal.
 # verify: fix
-# mutate: scripts/api-lane/readonly-tools.mjs:116
+# mutate: scripts/api-lane/readonly-tools.mjs::lines.push(offset === 1 && limit === undefined ? blob : blob.split('\n').slice(offset - 1, end).join('\n'));
 # not-shown: Live requests to https://ai.google.dev/ or https://api.openai.com/, continuation tokens, billing, vault checks and verdict signing.
 set -uo pipefail
 

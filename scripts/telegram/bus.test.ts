@@ -7,9 +7,22 @@ import { appendLine, readNewLines, sessionDir as _sd, ensureSession as _es, send
 import { appendContext, readContext, truncateFullyConsumed } from "./bus";
 import { repairCursorBeyondEof } from "./bus";
 import { appendIfExists } from "./bus";
-import { appendOutboxLine } from "./bus";
+import { appendOutboxLine, defaultRoot } from "./bus";
+import { homedir } from "node:os";
 
 function root() { return scratch("telegram-bus-"); }
+
+test("defaultRoot: an empty BRIDGE_ROOT is unset, so nothing is written under the current folder", () => {
+  const prior = process.env.BRIDGE_ROOT;
+  try {
+    process.env.BRIDGE_ROOT = "";
+    expect(defaultRoot()).toBe(join(homedir(), ".claude", "handover", "bridge"));
+    process.env.BRIDGE_ROOT = "made-up";
+    expect(defaultRoot()).toBe("made-up");
+  } finally {
+    if (prior === undefined) delete process.env.BRIDGE_ROOT; else process.env.BRIDGE_ROOT = prior;
+  }
+});
 
 test("appendOutboxLine: the first call for a new chat writes meta with chat_id and appends one line", async () => {
   const r = root();
