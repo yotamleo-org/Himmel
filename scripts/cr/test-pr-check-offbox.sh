@@ -37,6 +37,9 @@ js_file() { printf '%s\n' "${@:2}" >"$WORK/tree/$T/$1"; }
 build_tree() {
     mkdir -p "$WORK/tree/$T" && cp -R "$REPO/scripts/ci" "$REPO/scripts/lib" "$WORK/tree/scripts/" || return 1
     find "$WORK/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + || return 1
+    printf '%s\n' '#!/usr/bin/env bash' '[ -n "${HIMMEL_VM_MODE_CONFIG:-}" ] || exit 3' \
+        '[[ "$(jq -r .vm.remote.ssh "$HIMMEL_VM_MODE_CONFIG")" == offbox-*@localhost ]] && [ -r "$(jq -r .vm.remote.identity "$HIMMEL_VM_MODE_CONFIG")" ]' \
+        >"$WORK/tree/scripts/test-tarball-install-vm.sh"
     suite ok '[ -z "${SUITE_ROTATE:-}" ]'
     suite ok2 'exit 0'
     suite ok3 'exit 0'
@@ -270,6 +273,8 @@ for deb in "$@"; do
     name=${deb##*/}
     [ -s "$deb" ] && cat "'"$WORK"'/debs/${name%.deb}" || exit 1
 done >>"$HOME/.machine/packages"'
+    program "$login/usermod" ':'
+    program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ]'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
         if [ -e "$HOME/.machine/service-account" ]; then printf "default/\n\n200"; else printf "\n404"; fi
@@ -389,6 +394,8 @@ esac'
     swap "$keeper" '    at awk ' '    made-up-tool at awk '
     swap "$keeper" '/var/spool/cron' '"$HOME"/.machine/spool'
     swap "$keeper" 'system_bin=/usr/local/bin' 'system_bin="$HOME/.machine/system-bin"'
+    swap "$keeper" 'sshd=/usr/sbin/sshd' "sshd=$WORK/stand-ins/login/sshd"
+    swap "$keeper" 'mkdir -p /run/sshd' 'mkdir -p "$HOME/.machine/run-sshd"'
     printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$WORK" >"$WORK/address"
     ! grep -q GIT_CONFIG_GLOBAL=/dev/null "$guest" || swap "$guest" GIT_CONFIG_GLOBAL=/dev/null "GIT_CONFIG_GLOBAL=$WORK/address"
     while read -r name _; do
@@ -2398,6 +2405,24 @@ case_boat_run() {
     check "boat-run: the tools were installed first" test "$(sort -u "$MB/packages" | wc -l | tr -d ' ')" = 8
     check "boat-run: nothing is left" clean_machine "$MB"
 }
+case_install_guest() {
+    local suite=scripts/test-tarball-install-vm.sh
+    install_row() { awk -F '\t' -v name="$suite" '$1 == name { print $2, $3 }' "$OUT/verdicts"; }
+    real_places
+    echo 215 >"$CASE/money"
+    jobs_are ok
+    ask google
+    check "install-guest: control: a run without the install suite starts no guest" test ! -e "$MB/sshd-config"
+    printf 'js\t%s\n' "$suite" >"$CASE/jobs"
+    ask google
+    check "install-guest: the suite passes in the guest the run made" test "$(install_row)" = "pass 0"
+    check "install-guest: the guest listens on this machine only" grep -qx 'ListenAddress 127.0.0.1' "$MB/sshd-config"
+    check "install-guest: nothing is left" clean_machine "$MB"
+    : >"$MB/sshd-fails"
+    ask google
+    check "install-guest: without a guest the suite is red" test "$(install_row)" = "red 3"
+    check "install-guest: nothing is left of a half-made guest" clean_machine "$MB"
+}
 case_install_fails() {
     local name="${1:-}"
     real_places
@@ -2566,7 +2591,7 @@ GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree ca
 tree-before-differs tree-after-differs stray-file-voids left-repository exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
 not-started suite-exit-124 unrun-row red-7 audit-line interrupted
-google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-fails shell-isolation
+google-run red-jobs own-lines programs-apart programs-modes programs-copy programs-way programs-links setup-git timed-jobs daily-batch all-skipped stopped-early guest-limit machine-refused unclean-machine next-machine js-setup js-setup-fails js-setup-limit boat-run install-guest install-fails shell-isolation
 replay-machine replay-box replay-own-box"
 ACCOUNT_CASES="real-machine-list real-boat-program real-home-kept"
 run_cases() {
