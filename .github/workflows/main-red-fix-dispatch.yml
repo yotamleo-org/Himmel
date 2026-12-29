@@ -1,8 +1,8 @@
 name: Main Red Fix Dispatch
 
-# Main has no push run (ci.yml runs main on a cron), so after a fix for a
-# red main merges, the next proof is the next cron sweep, hours later, and the
-# fleet waits on it. A merged PR that carries the `fixes-main-red` label, or a
+# ci.yml's push run on main waits behind the one already running, so after a
+# fix for a red main merges, its proof can be a whole run away while the fleet
+# waits on it. A merged PR that carries the `fixes-main-red` label, or a
 # `Fixes-main-red:` line in its body, dispatches ci.yml on main at once.
 #
 # Trigger: a push to main, not a PR event. GitHub blocks pull_request_target in

@@ -2,6 +2,7 @@
 # guard-t3-thread-tools.sh: PreToolUse check on the T3 Code tools; JSON on stdin, exit 0 allows, exit 2 refuses with the reason on stderr.
 # The rules stand in docs/internals/enforcement.md, section guard-t3-thread-tools.sh.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-t3-thread-tools.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 CONFIG="${HOME:-/nonexistent}/.himmel/config.json"
 T3_SETTINGS="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/settings.json"
