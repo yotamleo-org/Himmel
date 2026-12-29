@@ -74,12 +74,13 @@ L64	docs/handover/worker-preface.md	wt	ask	-	bash scripts/handover/wrap-subtree-
 L65	docs/handover/worker-preface.md	wt	ask	-	git push -u origin HEAD
 L66	docs/handover/worker-preface-claudex.md	wt	ask	-	bash scripts/handover/chief-kit/inbox-follow.sh --wake @SCRATCH@
 L67	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/handover/chief-kit/action-zero.sh" --doc "@SCRATCH@" --root "@SB@" --prefix HIMMEL
-L68	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="@SB@" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status --sweep "@SB@"
+# L68, L73 set a fixed directory: the sandbox path is random, and a parent name ending in cr reads as a cr/ path.
+L68	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="/doccmd-fixed" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status --sweep "@SB@"
 L69	docs/handover/chief-template.md	anchor	ask	-	git -C "@ANCHOR@" log -1 --format=%H
 L70	docs/handover/chief-template.md	anchor	ask	-	git -C "@ANCHOR@" remote -v
 L71	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/lib/usage-preflight.sh"
 L72	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/himmel-doctor.sh" | grep C29
-L73	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="@SB@" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status "@SCRATCH@"
+L73	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="/doccmd-fixed" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status "@SCRATCH@"
 L74	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/handover/chief-kit/chief-wait.sh" "@SB@/inbox.md" --doc "@SCRATCH@" --token BD-x-1 --workers "@SCRATCH@"
 L76	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/worker-event.sh --doc @SCRATCH@ --fleet @SCRATCH@ @SCRATCH@
 L77	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/close-wrapped-worker.sh @SCRATCH@
