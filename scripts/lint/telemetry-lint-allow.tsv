@@ -109,6 +109,7 @@ gate-edge	scripts/handover/chief-kit/go.sh	. "$_ah_d/../../cr/anchor-handoff.sh"
 gate-edge	scripts/handover/chief-kit/go.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/go.sh	bash "$0"	scripts/handover/chief-kit/go.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/go.sh	bash "$PRED_CHECK"	scripts/handover/chief-kit/chain-plan-core.sh	unresolved word
+gate-edge	scripts/handover/chief-kit/go.sh	python3 -I "$reader"	scripts/lib/pr_remainder.py	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$@"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$GH"	-	variable or substitution in command position
 gate-edge	scripts/handover/chief-kit/ready-check.sh	"$JIRA_CMD"	scripts/jira/src/index.ts	variable or substitution in command position
