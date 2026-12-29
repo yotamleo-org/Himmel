@@ -14,6 +14,7 @@ scripts/evidence/drivers/himmel/10669.sh	settings
 scripts/evidence/drivers/himmel/10697.sh	install
 scripts/evidence/drivers/himmel/10852.sh	lints
 scripts/evidence/drivers/himmel/11041.sh	t3
+scripts/evidence/drivers/himmel/11162.sh	install
 scripts/evidence/drivers/himmel/11433.sh	handover
 scripts/evidence/drivers/himmel/11441.sh	install
 scripts/evidence/drivers/himmel/11645.sh	handover
@@ -139,6 +140,7 @@ scripts/evidence/drivers/himmel/13063.sh	install
 scripts/evidence/drivers/himmel/13081.sh	docs
 scripts/evidence/drivers/himmel/13111.sh	docs
 scripts/evidence/drivers/himmel/13117.sh	evidence
+scripts/evidence/drivers/himmel/13194.sh	install
 scripts/evidence/drivers/himmel/13265.sh	housekeeping
 scripts/evidence/drivers/himmel/13269.sh	install
 scripts/evidence/drivers/himmel/13294.sh	housekeeping
@@ -161,7 +163,9 @@ scripts/evidence/drivers/himmel/14074.sh	handover
 scripts/evidence/drivers/himmel/14230.sh	guards
 scripts/evidence/drivers/himmel/14316.sh	docs
 scripts/evidence/drivers/himmel/14322.sh	install
+scripts/evidence/drivers/himmel/14340.sh	install
 scripts/evidence/drivers/himmel/14389.sh	install
+scripts/evidence/drivers/himmel/14465.sh	install
 scripts/evidence/drivers/himmel/2485.sh	state
 scripts/evidence/drivers/himmel/3722.sh	handover
 scripts/evidence/drivers/himmel/5306.sh	guards
@@ -290,6 +294,7 @@ scripts/test-tmp-reap.sh	housekeeping
 scripts/test-uninstall-b.sh	install
 scripts/test-uninstall-guard.sh	install
 scripts/test-uninstall-home-guard.sh	install
+scripts/test-uninstall-leftovers.sh	install
 scripts/test-uninstall-plugins.sh	install
 scripts/test-uninstall-provenance-legacy.sh	install
 scripts/test-uninstall-provenance-qmd.sh	install
@@ -299,6 +304,7 @@ scripts/test-uninstall-real-home-callers.sh	install
 scripts/test-uninstall-real-home-runtime.sh	install
 scripts/test-uninstall-routines.sh	install
 scripts/test-uninstall-standalone.sh	install
+scripts/test-uninstall-two-projects.sh	install
 scripts/test-uninstall-ux.sh	install
 scripts/test-uninstall.sh	install
 scripts/test-unlanded-work.sh	housekeeping
