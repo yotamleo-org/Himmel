@@ -150,6 +150,8 @@ STUB
     rc=0; out=$(merge_gate_run 2>&1) || rc=$?
     [ "$rc" -eq 0 ] || fail "resolved finding must allow a clean adopted merge (rc=$rc): $out"
     echo "ok: adopted hook refuses unresolved finding and allows resolved finding with green CI"
+    mkdir -p "$home/.config/himmel" || fail "no fixture config folder"
+    printf '%064d\n' 1 > "$home/.config/himmel/go-hmac.key" || fail "no fixture signing key"
     (cd "$target" && HOME="$home" CR_LEDGER="$target/.git/cr-critic-scores.jsonl" bash "$repo_root/scripts/cr/ledger-append.sh" lineage \
       --branch feature/other --kind-of model --family openai --model gpt-6.2-sol --source t3:fixture --actor launcher >/dev/null 2>&1) \
       || fail "the writer row of another branch did not append"
