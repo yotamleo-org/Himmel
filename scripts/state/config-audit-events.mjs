@@ -1,9 +1,14 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import * as D from './db.mjs';
 
-const { StateDbError } = D;
+function neverEnabled() {
+  const dir = process.env.HIMMEL_STATE_DB_DIR || path.join(os.userInfo().homedir, '.himmel', 'state', 'db');
+  try { fs.lstatSync(path.join(dir, 'himmel-state.db')); return false; } catch (e) { return e.code === 'ENOENT'; }
+}
+const D = neverEnabled() ? null : await import('./db.mjs');
+const { StateDbError } = D ?? {};
 const BUSY_MS = 1500;
 const UNDER_WAY_MS = 60000;
 const WATCHER = { actor: 'config-watch', actor_role: 'system', trust: 'system', source: 'config-audit' };
@@ -154,6 +159,6 @@ function statusOf(e) {
   return { status: 'broken', why: String(e?.code ?? 'error').slice(0, 40) };
 }
 
-let result;
-try { result = { status: 'ok', ...ops[process.argv[2]](JSON.parse(fs.readFileSync(0, 'utf8'))) }; } catch (e) { result = statusOf(e); }
+let result = { status: 'absent' };
+if (D) try { result = { status: 'ok', ...ops[process.argv[2]](JSON.parse(fs.readFileSync(0, 'utf8'))) }; } catch (e) { result = statusOf(e); }
 process.stdout.write(JSON.stringify(result));
