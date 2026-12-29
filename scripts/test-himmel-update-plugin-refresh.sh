@@ -874,6 +874,53 @@ out_rec=$(enable_run "$TMP/stub-ok")
 assert_contains "(14389) a machine with no install record still installs" "p-one@himmel" "$(jq -c '.plugins | keys' "$EN_HOME/.claude/plugins/installed_plugins.json")"
 if [ ! -e "$EN_HOME/.himmel/provenance.jsonl" ]; then assert_pass "(14389) and no record is started there"; else assert_fail "(14389) a record appeared: $(cat "$EN_HOME/.himmel/provenance.jsonl")"; fi
 
+echo "Test: (14495) at an equal number a one-project entry is reinstalled in its project"
+project_new() {
+    drift_new "$1"
+    PROJ="$TMP/proj-$1"
+    mkdir -p "$PROJ/.claude"
+    printf '{ "enabledPlugins": { "p1@himmel": true } }\n' > "$PROJ/.claude/settings.json"
+    jq -n --arg c "$p1c" --arg p "$PROJ" --arg s "${2:-project}" \
+        '{version:2,plugins:{"p1@himmel":[{scope:$s,projectPath:$p,installPath:$c,version:"1.0.0"}]}}' \
+        > "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+}
+project_new u1
+drift_run
+assert_contains "(U1) the project copy is uninstalled" "plugin uninstall --keep-data p1@himmel --scope project" "$log_d"
+assert_contains "(U1) and installed again" "plugin install p1@himmel --scope project" "$log_d"
+project_new u1local local
+drift_run
+assert_contains "(U1) a local entry keeps its scope" "plugin install p1@himmel --scope local" "$log_d"
+project_new u1off
+printf '{ "enabledPlugins": { "p1@himmel": false } }\n' > "$PROJ/.claude/settings.local.json"
+drift_run
+assert_not_contains "(U1) switched off in the local settings: no call" "p1@himmel" "$log_d"
+
+echo "Test: (14495) with an entry for the user the project gets no call"
+project_new u2
+jq --arg c "$p1c" '.plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
+    "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/u2.json" && cp "$TMP/u2.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
+drift_run
+assert_not_contains "(U2) no call with a project scope" "--scope project" "$log_d"
+
+echo "Test: (14495) a failed Codex installer ends the update with 1, after the later steps"
+make_drift_scenario u3
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$DRIFT_HOME/.codex/plugins/cache"
+printf '#!/bin/sh\necho %s\n' "'{\"working\":0,\"unnamed\":0,\"instances\":{}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
+printf '#!/bin/sh\nexit 1\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
+printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/codex-u3"; chmod +x "$TMP/codex-u3"
+: > "$log_drift"
+rc=0
+out_u3=$(USERPROFILE='' HOME="$DRIFT_HOME" CODEX_HOME="$DRIFT_HOME/.codex" CODEX_BIN="$TMP/codex-u3" \
+      HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_drift" HERMES_HOME="$TMP/no-hermes" \
+      CLAUDE_USER_SETTINGS="$DRIFT_HOME/.claude/settings.json" \
+      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
+if [ "$rc" -eq 1 ]; then assert_pass "(U3) the update ends with 1"; else assert_fail "(U3) rc=$rc — out: $out_u3"; fi
+assert_contains "(U3) the warning says to update Codex" "Update Codex if the lines above say it is too old" "$out_u3"
+assert_contains "(U3) and to run the installer again" "then run bash scripts/codex/install-himmel-codex.sh once more" "$out_u3"
+assert_contains "(U3) a later step still ran" "@himmel plugin version + cache refresh" "$out_u3"
+
 echo "Test: (12519) a CLAUDE_CONFIG_DIR in the launching environment never reaches the suite's runs"
 sentinel="$TMP/outside-config"
 mkdir -p "$sentinel/plugins"

@@ -479,8 +479,9 @@ update_codex() {
         return 0
     fi
     if ! bash "$installer"; then
-        echo "    warn: codex re-provision failed (non-fatal) — run bash scripts/codex/install-himmel-codex.sh yourself." >&2
+        echo "    warn: codex re-provision failed. Update Codex if the lines above say it is too old, then run bash scripts/codex/install-himmel-codex.sh once more." >&2
         upd_left "Codex" "re-provision failed"
+        chain_rc=1
     fi
     return 0
 }
@@ -2001,7 +2002,7 @@ update_luna_mcp() {
     from="${PULL_HEAD_BEFORE:-}"
     to=$(git rev-parse HEAD 2>/dev/null) || to=""
     { [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; } || return 0
-    changed=$(git diff --name-only "$from" "$to" -- marketplace/plugins/luna-mcp/src marketplace/plugins/luna-mcp/package.json marketplace/plugins/luna-mcp/package-lock.json marketplace/plugins/luna-mcp/tsconfig.json 2>/dev/null) || changed=""
+    changed=$(git diff --name-only "$from" "$to" -- marketplace/plugins/luna-mcp/src marketplace/plugins/luna-mcp/package.json marketplace/plugins/luna-mcp/package-lock.json marketplace/plugins/luna-mcp/tsconfig.json marketplace/plugins/luna-mcp/.claude-plugin/plugin.json 2>/dev/null) || changed=""
     [ -n "$changed" ] || return 0
     echo ""
     echo "==> luna-mcp rebuild (marketplace/plugins/luna-mcp/dist)"
@@ -3489,6 +3490,50 @@ EOF
     chain_rc=1
 }
 
+_project_enables() {
+    local f v
+    for f in "$1/.claude/settings.local.json" "$1/.claude/settings.json"; do
+        [ -f "$f" ] || continue
+        v="$(jq -r --arg k "$2" '(.enabledPlugins // {}) | if has($k) then .[$k] | tostring else "unset" end' "$f" 2>/dev/null)" || return 1
+        case "$v" in
+            unset) ;;
+            true) return 0 ;;
+            *) return 1 ;;
+        esac
+    done
+    return 1
+}
+
+_reinstall_project_copy() {
+    local mode="$1" bin="$2" spec="$3" scope="$4" ppath="$5" tree="$6" path="$7" after failed=0
+    if [ "$mode" = "check" ]; then
+        echo "    would reinstall $spec ($scope scope, $ppath: cache differs)"
+        return 0
+    fi
+    echo "    ==> reinstall $spec ($scope scope, $ppath: cache differs from the checkout)"
+    if ! (cd "$ppath" && "$bin" plugin uninstall --keep-data "$spec" --scope "$scope" </dev/null); then
+        echo "    ERROR: uninstall of $spec in $ppath failed; it stays installed with the stale cache." >&2
+        chain_rc=1
+        return 0
+    fi
+    if ! (cd "$ppath" && "$bin" plugin install "$spec" --scope "$scope" </dev/null); then
+        echo "    ERROR: $spec was uninstalled but the reinstall failed — run in $ppath: claude plugin install $spec --scope $scope" >&2
+        chain_rc=1
+        return 0
+    fi
+    if after="$(plugin_cache_drift "$tree" "$path")"; then
+        _remove_cache_extras "$tree" "$path" "$after"
+        after="$(plugin_cache_drift "$tree" "$path")" || failed=1
+    else
+        failed=1
+    fi
+    if [ "$failed" -eq 1 ] || [ -n "$after" ]; then
+        echo "    ERROR: $spec in $ppath still differs from the checkout after the reinstall" >&2
+        chain_rc=1
+    fi
+    return 0
+}
+
 refresh_drifted_plugin_caches() {
     local mode="${1:-apply}"
     local claude_bin="${HIMMEL_UPDATE_CLAUDE_BIN:-claude}"
@@ -3582,12 +3627,24 @@ EOF
         [ -n "$name" ] || continue
         want="$(jq -r '.version // empty' "$ROOT/marketplace/$src/.claude-plugin/plugin.json" 2>/dev/null)" || want=""
         [ -n "$want" ] || continue
-        prow="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | select(.scope != "user") | "\(.version // "")|\(.scope)|\(.projectPath // "")"' "$installed" 2>/dev/null)" || prow=""
+        prow="$(jq -r --arg k "$name@himmel" '.plugins[$k][]? | select(.scope != "user") | "\(.version // "")|\(.scope)|\(.installPath // "")|\(.projectPath // "")"' "$installed" 2>/dev/null)" || prow=""
         has_user=0
         jq -e --arg k "$name@himmel" '[.plugins[$k][]? | select(.scope == "user")] | length > 0' "$installed" >/dev/null 2>&1 && has_user=1
-        while IFS='|' read -r have scope ppath; do
-            [ -n "$have" ] && [ "$have" != "$want" ] || continue
+        while IFS='|' read -r have scope path ppath; do
+            [ -n "$have" ] || continue
             case "$ppath" in /*) [ -d "$ppath" ] || continue ;; *) continue ;; esac
+            if [ "$have" = "$want" ]; then
+                [ "$has_user" -eq 0 ] || continue
+                _project_enables "$ppath" "$name@himmel" || continue
+                [ -n "$path" ] && [ -d "$path" ] || continue
+                tree="$ROOT/marketplace/$src"
+                failed=0
+                drift="$(plugin_cache_drift "$tree" "$path")" || failed=1
+                [ "$failed" -eq 1 ] || [ -n "$drift" ] || continue
+                n=$((n + 1))
+                _reinstall_project_copy "$mode" "$claude_bin" "$name@himmel" "$scope" "$ppath" "$tree" "$path"
+                continue
+            fi
             [ "$(_node_vs_pin "$have" "$want")" != ahead ] || continue
             if [ "$has_user" -eq 1 ] && _is_linked_worktree "$ppath"; then wt_skipped=$((wt_skipped + 1)); continue; fi
             n=$((n + 1))

@@ -49,6 +49,8 @@ MARKET_PATH="$REPO_ROOT/marketplace"
 . "$REPO_ROOT/scripts/lib/prim.sh"
 # shellcheck source=../lib/codex-qmd-signin.sh
 . "$REPO_ROOT/scripts/lib/codex-qmd-signin.sh"
+# shellcheck source=../lib/plugin-cache-drift.sh
+. "$REPO_ROOT/scripts/lib/plugin-cache-drift.sh"
 
 PLUGIN_SET_FILE="$SCRIPT_DIR/himmel-plugin-set.conf"
 plugin_set_field() { tr -d '\r' < "$PLUGIN_SET_FILE" | awk -F': *' -v k="$1" '$1==k{print $2; exit}'; }
@@ -121,11 +123,28 @@ for key in plugins:
 PY
 }
 
-plugin_repo_version() {
+plugin_repo_dir() {
   local src
   src="$(jq -r --arg n "$1" '[.plugins[]? | select(.name == $n) | .source | select(type == "string")][0] // empty' "$MANIFEST" 2>/dev/null)" || src=""
   [ -n "$src" ] || src="./plugins/$1"
-  jq -r '.version // empty' "$MARKET_PATH/$src/.claude-plugin/plugin.json" 2>/dev/null || true
+  printf '%s\n' "$MARKET_PATH/$src"
+}
+
+plugin_repo_version() {
+  jq -r '.version // empty' "$(plugin_repo_dir "$1")/.claude-plugin/plugin.json" 2>/dev/null || true
+}
+
+copy_matches() {
+  local out
+  out="$(plugin_cache_drift "$(plugin_repo_dir "$1")" "$CODEX_CACHE/$1/$2")" && [ -z "$out" ]
+}
+
+equal_copy_differs() {
+  case " $3 " in
+    *" $2 "*) ! copy_matches "$1" "$2" ;;
+    "  ") [ -z "$(ls -A "$CODEX_CACHE/$1" 2>/dev/null)" ] ;;
+    *) return 1 ;;
+  esac
 }
 
 plugin_cached_versions() {
@@ -171,6 +190,7 @@ refresh_plugin() {
 ops_floor_rc=0
 chain_floor_check codex "$CODEX" || ops_floor_rc=$?
 refused=0
+same_number=0
 
 plugin_list="$("$CODEX" plugin list 2>/dev/null || true)"
 for p in $PLUGINS; do
@@ -203,6 +223,20 @@ for p in $PLUGINS; do
         echo "CHANGED     : refreshed $sel (cached $have -> repo $want)"
       fi
       changed=$((changed + 1))
+    elif [ -n "$want" ] && equal_copy_differs "$p" "$want" "$have"; then
+      if [ "$DRY_RUN" = "1" ]; then
+        echo "WOULD REFRESH: $sel (copy differs from the checkout at $want)"
+      else
+        refresh_plugin "$p" "$want" "$have" || { echo "ERR: refreshing $sel failed — run: codex plugin add $sel" >&2; exit 1; }
+        if ! copy_matches "$p" "$want"; then
+          echo "ERR: $sel copy still differs from the checkout at $want after re-add. Check the registered marketplace path." >&2
+          exit 1
+        fi
+        drop_old_versions "$p" "$want"
+        echo "CHANGED     : refreshed $sel (copy differed at $want)"
+        same_number=1
+      fi
+      changed=$((changed + 1))
     else
       [ "$DRY_RUN" = 1 ] || [ -z "$want" ] || drop_old_versions "$p" "$want"
       echo "UNCHANGED   : $sel (installed, enabled)"
@@ -217,6 +251,8 @@ for p in $PLUGINS; do
     changed=$((changed + 1))
   fi
 done
+
+[ "$same_number" = 0 ] || echo "NOTE        : open Codex threads must be restarted, and the plugin approved."
 
 if [ "$HAVE_JQ" = "1" ]; then
   if known="$(jq -ers --arg market "$MARKET" '

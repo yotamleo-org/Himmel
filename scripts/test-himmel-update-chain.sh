@@ -625,6 +625,11 @@ push_change_11 marketplace/plugins/luna-mcp/tsconfig.json
 run_11 yes 0
 assert_contains "luna_mcp tsconfig change: builds" "luna-mcp|run build" "$calls_11"
 
+push_change_11 marketplace/plugins/luna-mcp/.claude-plugin/plugin.json
+run_11 yes 0
+assert_contains "luna_mcp manifest change alone: builds" "luna-mcp|run build" "$calls_11"
+assert_contains "luna_mcp manifest change alone: try-restarts" "try-restart luna-mcp.service" "$calls_11"
+
 push_change_11 marketplace/plugins/luna-mcp/README.md
 run_11 yes 0
 assert_eq "luna_mcp README-only change: runs neither build nor restart" "" "$calls_11"
