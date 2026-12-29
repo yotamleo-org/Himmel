@@ -300,7 +300,7 @@ if opt["--new"]:
     doc = open(opt["--doc"], encoding="utf-8").read()
     found = []
     for rel in sys.stdin.read().split("\n"):
-        if skipped(rel):
+        if not rel or skipped(rel):
             continue
         code = code_text(os.path.join(opt["--new"], rel))
         sent = [literal(w) for w in sent_kinds(rel, code)] if rel.startswith(("scripts/", "marketplace/")) else []
