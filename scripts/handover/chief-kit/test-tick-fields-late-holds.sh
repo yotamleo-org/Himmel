@@ -204,7 +204,7 @@ d_idle="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4003\\t$d_wf\\tfix/${kp}-111-mac\\t$
 contains 'a run whose jobs have not changed state for 30 min is flagged idle' "$d_idle" 'dispatch=4003:N61:40/120m:1/9@1111111:idle'
 contains 'an idle run raises ACTION dispatch-stall' "$d_idle" 'ACTION dispatch-stall 4003 N61'
 
-d_free="$(bash "$W/repo/scripts/handover/queue-lock.sh" status "/tmp/run.24pN61/$KP-333-legN333.md")"
+d_free="$(bash "$W/repo/scripts/handover/queue-lock.sh" status "$W/run.24pN61/$KP-333-legN333.md")"
 if [ "$d_free" = free ]; then pass 'a temp directory named like a held worker holds no other worker'; else fail "the lock stub read the directory name: $d_free"; fi
 d_orph="$(d_tick "4004\\t$d_wf\\tfix/${kp}-333-mac\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 contains 'a run whose worker is WRAPPED is flagged orphan' "$d_orph" 'dispatch=4004:N333:5/120m:1/9@1111111:orphan'
