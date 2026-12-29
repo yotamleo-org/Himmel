@@ -33,7 +33,7 @@ ledger() {
     COMMITS="$w/commits" N="$1" HEAD_SHA="$head" node -e '
 const fs = require("fs");
 const commits = fs.readFileSync(process.env.COMMITS, "utf8").split("\n").filter(Boolean).slice(0, Number(process.env.N));
-const out = [JSON.stringify({kind: "avail", branch: "proof", head: process.env.HEAD_SHA, model: "stub", status: "ok"})];
+const out = [JSON.stringify({kind: "avail", branch: "proof", head: process.env.HEAD_SHA.slice(0, 12), model: "stub", status: "ok"})];
 for (let i = 0; i < 3; i++) out.push(JSON.stringify({kind: "finding", branch: "proof", head: commits[i], finding_id: "open-" + i, severity: "imp", file: "f", verdict: "agreed", fingerprint: "p" + i}));
 while (out.length < 186537) out.push(JSON.stringify({kind: "avail", branch: "other", head: commits[out.length % commits.length], model: "stub", status: "ok"}));
 process.stdout.write(out.join("\n") + "\n");
