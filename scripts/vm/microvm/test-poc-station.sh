@@ -26,6 +26,10 @@ fake() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$T/bin/$1"; chmod +x "$T/bin
 {
 fake sudo 'echo "SUDO $*" >> "$S/host.log"; [ "$1" != cat ] || echo fake-kernel'
 fake busybox 'exit 0'
+if [[ $OSTYPE == darwin* ]]; then
+    fake date '[ "$1" = +%s%3N ] || exec /bin/date "$@"
+exec python3 -c "import time; print(time.time_ns() // 1000000)"'
+fi
 fake ldd "echo '  libfake.so => $T/lib/libfake.so (0x1)'"
 fake modprobe "printf 'insmod $T/mod/vsock.ko.zst \nbuiltin x\n'"
 fake zstd 'cp "$5" "$4"'
@@ -280,10 +284,6 @@ spike() {
 }
 dead() { [ -s "$S/vmm.pid" ] && ! kill -0 "$(cat "$S/vmm.pid")" 2> /dev/null; }
 
-if [[ $OSTYPE == darwin* ]]; then
-    fake date '[ "$1" = +%s%3N ] || exec /bin/date "$@"
-exec python3 -c "import time; print(time.time_ns() // 1000000)"'
-fi
 spike
 [ "$rc" = 0 ] && [ "$(grep -E '^(HOST-REV|KVM|SPIKE)' <<< "$out" | sed -E 's/^SPIKE-BOOT [0-9]+$/SPIKE-BOOT n/')" = "HOST-REV $rev
 KVM ok
@@ -372,11 +372,12 @@ rejects "a failed control value" "row M1-direct has no control" -e '/^ROW M1-dir
 rejects "an empty control value" "row M1-direct has no control" -e '/^ROW M1-direct/s/ctl=seen/ctl=via-proxy=/'
 rejects "a FAIL row" "row M1-single is FAIL" -e 's/^ROW M1-single PASS/ROW M1-single FAIL/'
 rejects "a missing row" "row M3-placeholder-scope appears 0 times" -e '/^ROW M3-/d'
-rejects "a BASE after the first TURN" "BASE late follows the first TURN" -e '/^TURN 1 /a BASE late x'
+rejects "a BASE after the first TURN" "BASE late follows the first TURN" -e '/^TURN 1 /a\
+BASE late x'
 rejects "two non-overlapping CONC lines" "share no common time" -e 's/^CONC conc-1 110 190/CONC conc-1 300 400/'
 rejects "a missing FINAL" "no single FINAL line" -e '/^FINAL/d'
 rejects "an unclean FINAL" "FINAL does not match" -e 's/clean=yes/clean=no/'
-rejects "19 BOOT lines" "19 BOOT lines" -e '0,/^BOOT/{/^BOOT/d}'
+rejects "19 BOOT lines" "19 BOOT lines" -e '1,/^BOOT/{' -e '/^BOOT/d' -e '}'
 rejects "a missing forwarding CHECK" "forwarding" -e '/^CHECK forwarding /d'
 rejects "a failed CHECK" "CHECK key-files is FAIL" -e 's/^CHECK key-files ok/CHECK key-files FAIL/'
 rejects "an old host git" "older than 2.46" -e 's/^HOST-GIT .*/HOST-GIT 2.43.0/'
@@ -392,7 +393,8 @@ ev_rejects() {
     vev "$T/station.bad"
     [ "$rc" = 1 ] && has "$out" "$why" && ok "verify-evidence rejects $what" || bad "verify-evidence $what: rc=$rc out=$out"
 }
-ev_rejects "a failed teardown" "the teardown failed" -e '$a TEARDOWN FAIL: check project'
+ev_rejects "a failed teardown" "the teardown failed" -e '$a\
+TEARDOWN FAIL: check project'
 ev_rejects "a missing empty-list check" "no empty disks check" -e '/^EMPTY disks/d'
 ev_rejects "a station log with no teardown" "no teardown" -e '/^TEARDOWN run=/d'
 ev_rejects "another revision" "HOST-REV is not the station's" -e "s/^HOST-REV .*/HOST-REV 000/"
