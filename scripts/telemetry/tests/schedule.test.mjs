@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -34,8 +34,10 @@ test('printed Linux and Darwin argv runs from scratch and retries a competing ba
     VALUES (1,'one','project','project',1,'project.updated','2026-12-10T12:00:00Z','system','{}','{}',2)`);
   fixture.close();
 
+  const node = join(root, 'node');
+  symlinkSync(process.execPath, node);
   const command = platform => {
-    const result = spawnSync('bash', [schedule, '--node', process.execPath, '--print', '--platform', platform], { env, cwd: root, encoding: 'utf8' });
+    const result = spawnSync('bash', [schedule, '--node', node, '--print', '--platform', platform], { env, cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout, /WorkingDirectory/);
     assert.match(result.stdout, /backup/);
@@ -49,6 +51,7 @@ test('printed Linux and Darwin argv runs from scratch and retries a competing ba
     return [...line.slice('ExecStart='.length).matchAll(/"([^"]+)"|([^\s"]+)/g)].map(m => m[1] ?? m[2]);
   };
   const linux = command('linux');
+  assert.equal(linux[0], node);
   assert.deepEqual(command('darwin'), linux);
   assert.deepEqual(linux.slice(2), ['ingest-all-once', '--repo', repo]);
 
