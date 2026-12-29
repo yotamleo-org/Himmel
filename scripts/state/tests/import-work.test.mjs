@@ -286,14 +286,14 @@ Keep this sentence.
   assert.equal(rows.length, 52);
   assert.equal(rows[30].rank, 31);
   assert.equal(rows[31].rank, 1);
-  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready', '--runs', 'waits for ink');
+  const move = s.order('shift', '--front', rows[31].id, '--by', 'first', '--why', 'ready', '--runs', 'word:ink');
   assert.equal(move.status, 0, move.stderr);
-  const update = s.order('state', rows[0].id, 'Print it', '--by', 'second', '--owner', 'printer', '--runs', 'now');
+  const update = s.order('state', rows[0].id, 'Print it', '--by', 'second', '--owner', 'mcp:printer', '--runs', 'now');
   assert.equal(update.status, 0, update.stderr);
   const moved = JSON.parse(s.order('show').stdout);
   assert.equal(moved[31].rank, 32);
-  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready', runs: 'waits for ink' });
-  assert.deepEqual([moved[1].id, moved[1].rank, moved[1].owner, moved[1].runs], [rows[0].id, 2, 'printer', 'now']);
+  assert.deepEqual(moved[0], { ...rows[31], place: 'front', why: 'ready', runs: 'word:ink' });
+  assert.deepEqual([moved[1].id, moved[1].rank, moved[1].owner, moved[1].runs], [rows[0].id, 2, 'mcp:printer', 'now']);
   assert.equal(fs.readFileSync(s.file, 'utf8'), text);
   const back = s.change('rollback');
   assert.equal(back.status, 0, back.stderr);
@@ -327,7 +327,7 @@ test('only the ranked order changes hands and the second chief gets every line b
   assert.equal(fs.statSync(s.file).mode & 0o222, 0);
   const [, second] = s.rows('line');
   assert.equal(second.body.tickets, 'PROJ-2');
-  const shift = (role) => s.order('shift', '--front', second.id, '--owner', 'new desk', '--by', 'first', '--why', 'unblock release', '--role', role);
+  const shift = (role) => s.order('shift', '--front', second.id, '--owner', 'mcp:new-desk', '--by', 'first', '--why', 'unblock release', '--role', role);
   assert.notEqual(shift('worker').status, 0);
   assert.equal(shift('chief').status, 0);
   s.put('needs.md', NEEDS.replace('Swap the account', 'Try again'));
@@ -339,7 +339,7 @@ test('only the ranked order changes hands and the second chief gets every line b
   const read = () => JSON.parse(s.order('show').stdout);
   const moved = read();
   assert.deepEqual(moved.map((l) => [l.what, l.place, l.rank, l.owner, l.why]), [
-    ['Same', 'front', 1, 'new desk', 'unblock release'], ['Same', 'front', 2, 'team', 'unblock release'],
+    ['Same', 'front', 1, 'mcp:new-desk', 'unblock release'], ['Same', 'front', 2, 'team', 'unblock release'],
     ['Read | write', 'behind', 1, 'desk', 'unblock release'],
   ]);
   const back = s.change('rollback');
@@ -388,7 +388,7 @@ test('a replaced read-only original refuses rollback and still permits moves', (
   fs.renameSync(s.file + '.save', s.file);
   assert.notEqual(s.change('rollback').status, 0);
   assert.equal(s.rows('chieforder')[0].state, 'database');
-  assert.equal(s.order('shift', '--front', 'New', '--owner', 'desk', '--why', 'ready', '--by', 'next').status, 0);
+  assert.equal(s.order('shift', '--front', 'New', '--owner', 'mcp:desk', '--why', 'ready', '--by', 'next').status, 0);
   assert.equal(fs.readFileSync(s.file, 'utf8'), TABLES + '\n');
 });
 
@@ -463,9 +463,9 @@ test('the export keeps parked lines, dropped lines, state changes and branch nam
   assert.equal(s.change('cutover').status, 0);
   const [a, b, c] = s.rows('line');
   assert.equal(s.order('state', b.id, 'Talk | later', '--by', 'chief', '--branch', 'feat/talk').status, 0);
-  assert.equal(s.order('shift', '--park', b.id, '--by', 'chief', '--why', 'wait').status, 0);
+  assert.equal(s.order('shift', '--park', b.id, '--by', 'chief', '--why', 'wait', '--runs', 'word:ink').status, 0);
   assert.equal(s.order('shift', '--drop', a.id, '--by', 'chief', '--why', 'done').status, 0);
-  assert.equal(s.order('shift', '--park', c.id, '--by', 'chief', '--why', 'later').status, 0);
+  assert.equal(s.order('shift', '--park', c.id, '--by', 'chief', '--why', 'later', '--runs', 'word:ink').status, 0);
   const lines = JSON.parse(s.order('show').stdout);
   assert.deepEqual(lines.map((l) => l.place), ['parked', 'parked', 'dropped']);
   const back = s.change('rollback');
@@ -476,7 +476,7 @@ test('the export keeps parked lines, dropped lines, state changes and branch nam
 
 test('a crash at either boundary leaves moves fenced until the retry', () => {
   const s = pilot();
-  const shift = () => s.order('shift', '--front', 'New', '--owner', 'desk', '--why', 'ready', '--by', 'next');
+  const shift = () => s.order('shift', '--front', 'New', '--owner', 'mcp:desk', '--why', 'ready', '--by', 'next');
   s.env.HIMMEL_STATE_TEST_FAULT = 'before-commit';
   assert.equal(s.change('cutover').signal, 'SIGKILL');
   delete s.env.HIMMEL_STATE_TEST_FAULT;
@@ -517,7 +517,7 @@ test('the switch refuses a partial table, a changed projection or an existing li
     assert.ok(fs.statSync(s.file).mode & 0o200);
   }
   const s = pilot();
-  assert.equal(s.order('shift', '--front', 'Same', '--owner', 'lead', '--by', 'chief', '--why', 'manual').status, 0);
+  assert.equal(s.order('shift', '--front', 'Same', '--owner', 'mcp:lead', '--by', 'chief', '--why', 'manual').status, 0);
   assert.notEqual(s.change('cutover').status, 0);
   assert.equal(s.rows('line').length, 1);
 });

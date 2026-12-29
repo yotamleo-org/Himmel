@@ -647,11 +647,11 @@ test("only ready items are counted, fleet problems wait under Fleet health, and 
 
 test("lines placed with the shift command stand in front, behind and parked", async ({ page }) => {
   await open(page, "populated");
-  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
+  const shift = (...args: string[]) => execFileSync(process.execPath, [join(__dirname, "../../../state/lines.mjs"), "shift", ...args, "--by", "chief-t", "--why", "review", "--owner", "mcp:builder-1"], { env: { ...process.env, ...seeded }, encoding: "utf8" });
   shift("--front", "Read the log");
   shift("--front", "Check the page", "--tickets", "PROJ-3");
-  shift("--behind", "Count the lines", "--state", "Waits for the reader.");
-  shift("--park", "Keep old reports");
+  shift("--behind", "Count the lines", "--runs", "word:operator", "--state", "Waits for the reader.");
+  shift("--park", "Keep old reports", "--runs", "word:operator");
   await page.reload();
   const box = page.locator(".w21-order");
   await expect(box.locator("h2")).toHaveText(["In front", "Behind", "Parked"]);
@@ -676,9 +676,9 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   needs(0);
   feed();
   const [, moved] = lines("cutover", scratchDir, "--by", "chief-one", "--owner", "desk");
-  run("lines.mjs", "shift", "--front", moved.id, "--by", "chief-one", "--owner", "printer", "--why", "ready for print");
+  run("lines.mjs", "shift", "--front", moved.id, "--by", "chief-one", "--owner", "mcp:printer", "--why", "ready for print");
   const order = lines("show");
-  expect(order[0]).toMatchObject({ id: moved.id, place: "front", rank: 1, owner: "printer", why: "ready for print" });
+  expect(order[0]).toMatchObject({ id: moved.id, place: "front", rank: 1, owner: "mcp:printer", why: "ready for print" });
   const box = page.locator(".w21-order");
   const check = async (first: string) => {
     await page.reload();

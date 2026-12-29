@@ -63,13 +63,13 @@ cp "$w/order.md" "$w/initial" || exit 2
 order() { node scripts/state/lines.mjs "$@"; }
 order cutover "$w" --by first --owner desk > "$w/taken" || fail "cannot import the tables"
 id="$(jq -er '.[1].id' "$w/taken")" || fail "missing second line"
-order shift --front "$id" --owner printer --by first --why ready || fail "could not move the second line"
+order shift --front "$id" --owner mcp:printer --by first --why ready || fail "could not move the second line"
 for turn in 1 2; do
     node scripts/state/import-work.mjs "$w" || fail "feed $turn failed"
 done
 cmp -s "$w/initial" "$w/order.md" || fail "file changed"
 order show > "$w/order" || fail "cannot read the order"
-jq -e --arg id "$id" 'length == 2 and (.[0] | .id == $id and .rank == 1 and .place == "front" and .owner == "printer" and .why == "ready")' "$w/order" || fail "wrong first line"
+jq -e --arg id "$id" 'length == 2 and (.[0] | .id == $id and .rank == 1 and .place == "front" and .owner == "mcp:printer" and .why == "ready")' "$w/order" || fail "wrong first line"
 order rollback "$w" --by second > "$w/back" || fail "cannot export"
 jq -es 'length == 2 and .[0] == .[1]' "$w/order" "$w/back" || fail "order changed on export"
 grep -F '| 1 | Print |' "$w/order.md" || fail "moved line missing from file"

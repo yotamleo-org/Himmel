@@ -45,8 +45,8 @@ test("the chief can end a wait and change owner without moving a ranked line", (
   const work = () => readDbFacts(env).rows.filter((r) => r.type === "work");
   const [bind, print] = work();
   expect(print).toMatchObject({ state: "waiting", owner: "desk", body: { text: "Print", waits: "paper", place: 2 } });
-  lines("state", print.id, "Print it", "--runs", "now", "--owner", "printer");
-  expect(work()[1]).toMatchObject({ id: print.id, state: "running", owner: "printer", body: { next: "Print it", waits: "", place: 2 } });
+  lines("state", print.id, "Print it", "--runs", "now", "--owner", "mcp:printer");
+  expect(work()[1]).toMatchObject({ id: print.id, state: "running", owner: "mcp:printer", body: { next: "Print it", waits: "", place: 2 } });
   expect(bind.body.waits).toBe("forever");
 });
 

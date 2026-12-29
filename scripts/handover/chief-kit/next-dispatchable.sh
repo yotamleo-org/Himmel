@@ -1441,6 +1441,42 @@ if fo_path:
     fo_spec.loader.exec_module(fill_order)
     fo = fill_order.load(fo_path, done_key)
     fo_rank, fo_parked = fo.rank, fo.parked
+
+# Once the chief has switched the order of work to lines (lines.mjs cutover), the lines rank and hold in the
+# record's place. --fill-order still wins: it asks about that record.
+def lines_order():
+    r = subprocess.run(['node', os.path.join(repo, 'scripts', 'state', 'lines.mjs'), 'show'],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode:
+        raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
+    places = ('front', 'behind', 'parked', 'dropped')
+    lines = sorted(json.loads(r.stdout), key=lambda l: (places.index(l['place']), int(l['rank'])))
+    rank, held = {}, {}
+    for n, line in enumerate(lines):
+        wait = line.get('runs', '')
+        kind, _, what = wait.partition(':')
+        typed = kind in ('merged', 'ended', 'word') and bool(what)
+        met = typed and kind == 'merged' and done_key(what)
+        live = line['place'] in ('front', 'behind') and (met or not typed)
+        for pos, key in enumerate(re.findall(r'\b[A-Z][A-Z0-9]*-[0-9]+\b', line.get('tickets', ''))):
+            if live:
+                rank.setdefault(key, (0, n, 0, pos))
+                held.pop(key, None)
+            elif key not in rank:
+                why = '%s %s%s' % (line['place'], wait, ', met' if met else '') if typed else line['place']
+                held.setdefault(key, (line['id'], why))
+    return len(lines), rank, held
+
+state_db = os.environ.get('HIMMEL_STATE_DB_DIR') or os.path.join(os.path.expanduser('~'), '.himmel', 'state', 'db')
+use_lines = not os.environ.get('ND_FILL_ORDER') and os.path.exists(os.path.join(state_db, 'chief-order.json'))
+lines_note = ''
+if use_lines:
+    fo, fo_rank, fo_parked = None, {}, {}
+    try:
+        count, fo_rank, fo_parked = lines_order()
+        lines_note = '# lines n=%d' % count
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        lines_note = '# lines unreadable %s' % e
 parked_why = {}
 
 def fo_record(i):
@@ -1448,11 +1484,16 @@ def fo_record(i):
 
 def fo_reason(key):
     bucket, wake = fo_parked[key]
+    if use_lines:
+        return 'held by line %s (%s)' % (bucket, wake)
     return 'held by fill-order r%d: bucket %s (%s)' % (fo.rev, bucket, wake)
 
 def fill_order_header():
     # the last line of a normal listing, never of the stale pass: no positional reader sees it
     if gh_stale:
+        return
+    if use_lines:
+        print(lines_note)
         return
     if fo is None:
         if fo_none:

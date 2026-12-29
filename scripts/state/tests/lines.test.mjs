@@ -26,7 +26,7 @@ function sandbox() {
   const lines = (...args) => node('lines.mjs', ...args);
   const ok = (...args) => { const r = lines(...args); assert.equal(r.status, 0, r.stderr); return r.stdout; };
   const rows = (op) => JSON.parse(node('himmel-state.mjs', 'row', op, '{"type":"line"}').stdout);
-  const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'lead');
+  const add = (what) => ok('shift', '--front', what, '--by', 't', '--why', 'asked', '--owner', 'mcp:lead');
   env.HANDOVER_DIR = path.join(root, 'handovers');
   env.USER_SLUG = 't';
   fs.mkdirSync(env.HANDOVER_DIR);
@@ -41,7 +41,7 @@ test('a sixth line can move to the front with or without a step back', () => {
   s.add('f');
   assert.deepEqual(front(s), ['f', 'e', 'd', 'c', 'b', 'a']);
   const last = s.rows('list').find((r) => r.body.what === 'a').id;
-  const printed = s.ok('shift', '--front', 'g', '--by', 't', '--why', 'asked', '--owner', 'lead', '--back', last);
+  const printed = s.ok('shift', '--front', 'g', '--by', 't', '--why', 'asked', '--owner', 'mcp:lead', '--back', last);
   assert.deepEqual(front(s), ['g', 'f', 'e', 'd', 'c', 'b']);
   assert.match(printed, /behind:\n {2}1\. l-[0-9]+ a/);
   const write = s.rows('log').at(-1);
@@ -57,7 +57,7 @@ test('the earlier order can be read back after a line is parked, and a state sen
   const id = s.rows('list').find((r) => r.body.what === 'b').id;
   const before = s.rows('log').at(-1).ts;
   s.ok('state', id, 'half built', '--by', 't', '--branch', 'feat/x');
-  s.ok('shift', '--park', id, '--by', 't', '--why', 'later', '--state', 'waits for a word');
+  s.ok('shift', '--park', id, '--by', 't', '--why', 'later', '--runs', 'word:operator', '--state', 'waits for a word');
   assert.deepEqual(front(s), ['a']);
   const row = s.rows('list').find((r) => r.id === id);
   assert.deepEqual([row.state, row.body.sentence, row.body.branch], ['parked', 'waits for a word', 'feat/x']);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# evidence: lines.mjs, run by Node (https://nodejs.org/api/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line can join the front and an explicit step back must name another line there, a parked line leaves the front, and the order of an earlier time can be read back
-# not-shown: the lines on the Status page (the status suites and the Playwright suite, https://playwright.dev, show those), the live state database, and a dispatcher that takes its order from the lines, which does not exist yet
+# evidence: lines.mjs, run by Node (https://nodejs.org/api/), moves the lines of the order of work in the state database: a shift puts its line first, a sixth line can join the front and an explicit step back must name another line there, a parked line leaves the front, and the order of an earlier time can be read back; after the switch to lines the dispatcher lists tickets in the order of the lines, follows a reorder, holds a parked or waiting line, and a role as owner or a wait in prose is refused
+# not-shown: the lines on the Status page (the status suites and the Playwright suite, https://playwright.dev, show those), the live state database, and the live switch by the chief; the dispatcher runs here on an invented ticket mirror with a stub for GitHub
 # verify: feature
 # mutate: scripts/state/lines.mjs::data.rank = '1';
 set -u
@@ -19,7 +19,7 @@ export HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state"
 node scripts/state/himmel-state.mjs enable >/dev/null || fail "no state database"
 
 order() { node scripts/state/lines.mjs "$@"; }
-front() { order shift --front "$1" --by chief --why asked --owner lead "${@:2}"; }
+front() { order shift --front "$1" --by chief --why asked --owner mcp:lead "${@:2}"; }
 
 for what in a b c d e f; do front "$what" >/dev/null || fail "line $what was not taken"; done
 rc=0
@@ -31,7 +31,7 @@ front g --back "$last" >/dev/null || fail "line g was not taken"
 before="$(order log | tail -n 1 | cut -d' ' -f1)"
 moved="$(order at 2100-01-01 | sed -n 's/^  [0-9]*\. \(l-[0-9]*\) g$/\1/p')"
 sleep 1
-now="$(order shift --park "$moved" --by chief --why later)" || fail "line g was not parked"
+now="$(order shift --park "$moved" --by chief --why later --runs word:operator)" || fail "line g was not parked"
 now="$(printf '%s\n' "$now" | sed 's/l-[0-9]* //')"
 earlier="$(order at "$before" | sed 's/l-[0-9]* //')" || fail "the earlier order cannot be read"
 printf 'now\n%s\nearlier\n%s\n' "$now" "$earlier"
@@ -54,4 +54,40 @@ parked:
   6. b
 behind:
   1. a" ] || fail "the earlier order is not the one that stood then"
+
+export HIMMEL_STATE_DB_DIR="$w/state-switched" TICKET_STATUS_STATE_DIR="$w/none" HIMMEL_ADMISSIONS_LEDGER="$w/none.jsonl"
+export NEXT_DISPATCH_BODY_CACHE=off NEXT_DISPATCH_PR_SNAPSHOT=off HIMMEL_CORE_CHECK_BATCH=off
+node scripts/state/himmel-state.mjs enable >/dev/null || fail "no second state database"
+m="$w/mirror" lists="$w/lists"
+mkdir "$m" "$lists" "$w/git" || fail "no scratch directory"
+for key in DEMO-1 DEMO-2 DEMO-3; do
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: invented\n\n## Description\n\nEdit %s.txt.\n' "$key" "$key" "$key" >"$m/$key.md"
+done
+git -C "$w/git" init -q -b main || fail "no fixture main"
+git -C "$w/git" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m init || fail "no fixture main"
+printf '#!/bin/sh\necho "[]"\n' >"$w/gh" || fail "no stubs"
+printf '#!/bin/sh\nexit 0\n' >"$w/classify" || fail "no stubs"
+chmod +x "$w/gh" "$w/classify" || fail "no stubs"
+printf '{"order":"order.md","needs":"needs.md"}' >"$lists/work-import.json"
+printf '### In front\n| What | Tickets |\n|---|---|\n| Bind | DEMO-1 |\n| Print | DEMO-2 |\n\n### Behind\n| What | Tickets |\n|---|---|\n| File | DEMO-3 |\n' >"$lists/order.md"
+order cutover "$lists" --by first --owner desk >"$w/taken" || fail "cannot switch to lines"
+listed() {
+    NEXT_DISPATCH_MIRROR="$m" NEXT_DISPATCH_GH_CMD="$w/gh" NEXT_DISPATCH_CLASSIFY_CMD="$w/classify" \
+        NEXT_DISPATCH_GIT_DIR="$w/git" NEXT_DISPATCH_MAIN_REF=main \
+        bash scripts/handover/chief-kit/next-dispatchable.sh --mirror "$m" 2>/dev/null | awk '$1 == "LOCAL" { printf "%s ", $2 }'
+}
+[ "$(listed)" = "DEMO-1 DEMO-2 DEMO-3 " ] || fail "the dispatcher does not follow the lines: $(listed)"
+ids="$(sed 's/},{/}\n{/g' "$w/taken" | sed -n 's/.*"id":"\(l-[0-9]*\)".*/\1/p' | tr '\n' ' ')"
+read -r bind print_line file_line <<<"$ids"
+order shift --front "$print_line" --by first --why asked >/dev/null || fail "the reorder was not taken"
+[ "$(listed)" = "DEMO-2 DEMO-1 DEMO-3 " ] || fail "the dispatcher does not follow the reorder: $(listed)"
+order shift --park "$bind" --by first --why later --runs word:operator >/dev/null || fail "the park was not taken"
+order state "$file_line" 'after the print' --by first --runs merged:DEMO-2 >/dev/null || fail "the wait was not taken"
+[ "$(listed)" = "DEMO-2 " ] || fail "a parked or waiting line is still listed: $(listed)"
+for refused in '--owner lead' '--runs soon'; do
+    rc=0
+    # shellcheck disable=SC2086
+    order state "$file_line" x --by first $refused >/dev/null 2>&1 || rc=$?
+    [ "$rc" = 2 ] || fail "not refused: $refused"
+done
 echo "EVIDENCE-CLAIM holds"
