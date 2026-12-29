@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the guard plugin refuses when a check cannot answer
 # verify: fix
-# not-shown: a live Claude Code session (https://code.claude.com/docs/en/hooks), a Mac, the 8 second limit, a missing bash
+# not-shown: a live Claude Code session (https://code.claude.com/docs/en/hooks), a Mac, the 8 second limit
 # mutate: marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh::wait "$group"
 set -u
 

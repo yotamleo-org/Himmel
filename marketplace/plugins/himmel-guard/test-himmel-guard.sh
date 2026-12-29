@@ -329,7 +329,7 @@ SED
 mutate "$one_process"
 stand_in "$tmp/nm" "$f" "$hang"
 call "$tmp/nm" "$f" "$p"
-if gone "$mark"; then bad "mutant: ending the check without its child left no process"; else ok "mutant: ending the check without its child leaves the child running"; fi
+if [ ! -s "$mark" ] || gone "$mark"; then bad "mutant: ending the check without its child left no process"; else ok "mutant: ending the check without its child leaves the child running"; fi
 for pid in $([ ! -f "$mark" ] || echo "$(< "$mark")"); do kill -KILL "$pid" 2>/dev/null; done
 rm -rf "$tmp/nm"
 cp -R "$GUARD" "$tmp/nm"
@@ -341,7 +341,7 @@ sed "$watcher_alone" "$GUARD/$wrapper" > "$tmp/nm/$wrapper"
 rm -f "$naps"
 stand_in "$tmp/nm" "$f" "$waits"
 call "$tmp/nm" "$f" "$p" "$tmp/spy:$PATH"
-if gone "$naps"; then bad "mutant: ending the watcher alone left no sleep"; else ok "mutant: ending the watcher alone leaves its sleep running"; fi
+if [ ! -s "$naps" ] || gone "$naps"; then bad "mutant: ending the watcher alone left no sleep"; else ok "mutant: ending the watcher alone leaves its sleep running"; fi
 for pid in $([ ! -f "$naps" ] || echo "$(< "$naps")"); do kill -KILL "$pid" 2>/dev/null; done
 
 command -v claude >/dev/null 2>&1 || { echo "SKIP: claude CLI not installed (install checks)"; exit $fail; }
