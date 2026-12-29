@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
+# billed-opt-in: HIMMEL_BILLED_OK
 MODEL=anthropic/claude-haiku-5.5
 H=$HOME/himmel P=$HOME/himmel-trial T=$HOME/trial
 TAG=""
 MODE=${MODE:-standin}
 case $MODE in real | standin) ;; *) echo "unknown mode: $MODE"; exit 2 ;; esac
+[ "$MODE" = standin ] || [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "a real model costs money: set HIMMEL_BILLED_OK=1 as well as the key"; exit 2; }
 export PAGER=cat GIT_PAGER=cat
 export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false
 unset HIMMEL_NEWER_MAIN_SETTING
