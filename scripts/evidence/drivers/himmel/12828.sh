@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: proc_uuid reads its uuid through the PROC_QUERY_UUID_FILE seam, so a failed read that left partial output is exercised without a /proc, and the partial text is never returned.
 # not-shown: a real macOS host; PROC_QUERY_PORTABLE=1 stands in for a host with no /proc
-# mutate: scripts/lib/proc-query.sh:70
+# mutate: scripts/lib/proc-query.sh::if [ -n "${PROC_QUERY_UUID_FILE:-}" ] || proc_has_procfs; then u=$(cat "${PROC_QUERY_UUID_FILE:-/proc/sys/kernel/random/uuid}" 2>/dev/null) || u=""; fi # read-sink-ok: test seam; the text is only used as a uuid, never run or sent anywhere
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
