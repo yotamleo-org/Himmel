@@ -16,7 +16,7 @@ w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # 
 export HOME="$w/home"
 # shellcheck source=scripts/lib/himmel-tmp.sh disable=SC1091
 . "$PWD/scripts/lib/himmel-tmp.sh" || fail "no scratch helper"
-s="$(himmel_judge_scratch_root)" || fail "no session scratch root"
+s="$(himmel_judge_scratch_root)" || s="$(himmel_judge_scratch_legacy_root)" || fail "no session scratch root"
 { mkdir -p "$s" && chmod 700 "$s"; } || fail "no session scratch folder"
 e="$(mktemp -d "$s/bind-newest.XXXXXX")" || fail "no evidence folder" # prim-ok: the writer takes its evidence file from there only
 trap 'rm -rf "$w" "$e"' EXIT
