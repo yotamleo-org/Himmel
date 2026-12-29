@@ -114,6 +114,8 @@ says listed chosen "replay chooses a test for a new file in a folder it listed"
 printf 'ran 1 scripts/test-plant.sh\n' > "$out/manifest-1.txt"
 echo 'z' >> "$repo/scripts/never-touched.txt"
 says red chosen "replay chooses a test whose recorded run was red"
+python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null
+if grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
 
 [ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
 echo "test-record-reads: all passed"

@@ -213,6 +213,7 @@ class Trace:
 
     def close(self):
         for run in list(self.runs):
+            sys.stderr.write("record-reads: %s: no exit seen for %d processes\n" % (run.suite, len(run.pids)))
             run.overflow = True
             self.write(run)
 

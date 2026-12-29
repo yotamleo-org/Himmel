@@ -107,7 +107,8 @@ def today(repo, commit, changed):
         run = subprocess.run(
             ["bash", "scripts/cr/impacted-suites.sh", "--paths-file", paths.name,
              "%s^..%s" % (commit, commit), "--shell"],
-            cwd=repo, capture_output=True, text=True)
+            cwd=repo, capture_output=True, text=True,
+            env={**os.environ, "HIMMEL_REPO": os.environ.get("HIMMEL_REPO") or os.path.abspath(repo)})
     if run.returncode != 0:
         sys.stderr.write("replay-record: impacted-suites.sh failed on %s (rc %d): %s\n"
                          % (commit, run.returncode, run.stderr.strip()[-300:]))
@@ -161,10 +162,10 @@ def main():
             for commit in commits:
                 got = lists(commit)
                 chosen |= got[0]
-                old |= got[1] or set()
+                old = None if old is None or got[1] is None else old | got[1]
             for test in tests.split():
                 print("%s\t%s\t%s\t%s" % (where, test, "chosen" if test in chosen else "MISSED",
-                                          "-" if args.no_today else "chosen" if test in old else "MISSED"))
+                                          "-" if old is None else "chosen" if test in old else "MISSED"))
     last = git(args.repo, "rev-parse", args.merges.split("..")[-1] if args.merges else "HEAD")[0]
     suites = [p for p in git(args.repo, "ls-tree", "-r", "--name-only", last) if SUITE.match(p)]
     unusable = sum(1 for p in suites if p not in records)
