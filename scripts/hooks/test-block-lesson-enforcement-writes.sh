@@ -105,7 +105,7 @@ else
     printf '  SKIP  plugin hooks.json test (file not found: %s)\n' "$HOOKS_JSON"
 fi
 
-STUB="$(mktemp -d "${TMPDIR:-/tmp}/himmel-lesson-stub.XXXXXX")" || exit 1
+STUB="$T/stub"
 mkdir -p "$STUB/hooks/lib" "$STUB/guardrails"
 cp "$HOOKS/block-lesson-enforcement-writes.sh" "$STUB/hooks/"
 cp "$HOOKS/lib/hook-jq.sh" "$STUB/hooks/lib/"
@@ -120,7 +120,6 @@ for end in 'exit 1' 'exit 7' 'exit 127' 'kill -9 $$'; do
         bad "fence ending with '$end' - expected exit 2 got $rc"
     fi
 done
-rm -rf "$STUB"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
