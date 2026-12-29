@@ -168,6 +168,10 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `judge-ladder.sh breakglass <class>` routes it to the operator at once.
 - **A per-page docs review is a helper, not a judge**: it goes to `sonnet` per the
   helper table in [`running-a-chief.md`](../running-a-chief.md#helper-subagents).
+- **A clean merge of main keeps the recording and the lane verdict**: ready-check items 22 and 25 accept one
+  made at an earlier head on the first-parent line when `clean-merge-forward` proves the way to this head and
+  the merged main commit is in the base GitHub names. A conflict solved by hand, also in a version line or a
+  table row, keeps nothing. A judge's yes for GitHub tests still names the exact head.
 - **A later push needs a judge, unless it only merges main cleanly**: a GO counts for the exact head the
   judge read. After a judge's GO,
   `bash scripts/handover/chief-kit/delta-class.sh --qid <qid> <judged head> <new head>`,
@@ -258,6 +262,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   head, or left out to judge the live head; `--letter <L>` prefixes the qid; a re-judge takes
   `--supersedes <qid>` (repeatable), `--ruling <id>`, `--delta-class <class>` and
   `--rejudge-reason <text>`, which the generator judges)
+  first runs `ready-check.sh --observe` on a pushed head and refuses while anything needing no
+  judgment is open (checks red, cancelled or missing, paperwork), naming every gap at once; a
+  check that still runs or has not registered is printed as open and does not stop it; then it
   reads the worker's request bullet from the worker documents your fleet manifests name (with no
   bullet, a T3 worker or a PR outside the manifests, it judges the live head and says so on
   stderr), checks the PR is still at `<head>`, writes the spec (first free qid `[<L>]j<pr><letter>`,
@@ -310,6 +317,9 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
+- **A judge with no verdict also stops a GO by hand** (`go.sh` exit 13). For a dead judge, send the
+  same spec out again with the command `go.sh` prints: a new qid leaves the old marker open. A broken or
+  misnamed marker is the chief's to remove, after reading it, by the full path the refusal prints.
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
   the explicit model the deny names (`opus` for a judge, `sonnet` only with a
   `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a

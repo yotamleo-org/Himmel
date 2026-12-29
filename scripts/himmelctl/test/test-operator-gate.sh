@@ -34,12 +34,20 @@ entry() {
 
 eq "the clean fixture is admitted" ok "$(under "$CLEAN")"
 for m in CLAUDECODE CLAUDE_CODE_ENTRYPOINT HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SESSION \
-    CODEX_THREAD_ID CODEX_SANDBOX_NETWORK_DISABLED ANTIGRAVITY_AGENT AGY_SESSION HERMES_HOME; do
+    CODEX_THREAD_ID CODEX_SANDBOX_NETWORK_DISABLED ANTIGRAVITY_AGENT AGY_SESSION HERMES_UNKNOWN_NAME; do
     fixture; printf '{"%s":"1"}\n' "$m" > "$FX/environ.json"
     has "marker $m refuses" "env marker $m" "$(under "$FX")"
 done
 fixture; printf '{"CLAUDECODE":"","HERMES_HOME":""}\n' > "$FX/environ.json"
 eq "an empty marker does not refuse" ok "$(under "$FX")"
+
+fixture; printf '{"HERMES_HOME":"/x/.hermes","HERMES_DIR":"/x/hermes-agent"}\n' > "$FX/environ.json"
+eq "a terminal with only an installed Hermes's variables is admitted" ok "$(under "$FX")"
+for m in HERMES_AGENT HERMES_TURN_LINEAGE HERMES_SESSION_ID HERMES_RPC_TOKEN HERMES_DELEGATED_CHILD_CONTEXT; do
+    fixture; printf '{"HERMES_HOME":"/x/.hermes","%s":"1"}\n' "$m" > "$FX/environ.json"
+    entry 300 bash 200 bash; entry 200 bash 1 bash
+    has "a shell a Hermes session started, carrying $m, is refused" "env marker $m" "$(under "$FX")"
+done
 
 for h in claude codex agy antigravity gemini hermes t3code; do
     fixture; entry 300 "$h" 200 "$h"

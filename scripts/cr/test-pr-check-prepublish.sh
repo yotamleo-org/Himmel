@@ -205,6 +205,8 @@ case "$1" in
         case " $* " in *' --ci-rest-into '*)
             into=${!#}
             STUB_INNER=1 bash "$0" "$2" > "$into" || exit 1
+            if [ -n "${GONE:-}" ] && [ -e "$LOG.passed-once" ]; then grep -vFx "$GONE" "$into" > "$into.kept"; mv "$into.kept" "$into"; fi
+            [ -z "${GONE:-}" ] || : > "$LOG.passed-once"
             while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
             judged=$LOG.verdicts ;;
         esac
@@ -723,7 +725,7 @@ gx_setup() {
     # shellcheck disable=SC2034
     WORK=$ox
     build_answer && cp -R "$oxa" "$gxa" && mkdir -p "$gxa/scripts/vm/google" "$gxa/scripts/testing" "$gxa/.github/ci-image" &&
-        cp "$root/.github/ci-image/Dockerfile" "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
+        cp "$root/.github/ci-image/"{Dockerfile,requirements-ci.txt} "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
     cp "$root/scripts/vm/google/google-pool.sh" "$gxa/scripts/vm/google/google-pool.sh.real" || return 1
     for pool in google/google boat/boat; do cp "$ox/pool" "$gxa/scripts/vm/$pool-pool.sh" && cp "$ox/answer" "$gxa/scripts/vm/$pool-pool.sh.answer" || return 1; done
     swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
@@ -2797,13 +2799,14 @@ PLACE
 
     hop=scripts/handover/test-hop.sh critic=scripts/cr/test-hermes-critic.sh cadence=scripts/luna/test-pipeline-cadence.sh upgrade=scripts/test-luna-upgrade-vm.sh
     plain_body=$body
-    { cat "$plain_body" && printf '\nRuled skip: %s\n' "$hop" "$critic" "$cadence" "$upgrade"; } > "$wb/body"
+    jira=scripts/jira/live/jira-live.test.ts
+    { cat "$plain_body" && printf '\nRuled skip: %s\n' "$hop" "$critic" "$cadence" "$upgrade" "$jira"; } > "$wb/body"
     body=$wb/body
     rs_change() {
         local label=$1 f
         shift
         wb_new || return 1
-        for f in scripts/sample/code "$@"; do echo "echo $label" >> "$f" || return 1; done
+        for f in scripts/sample/code "$@"; do mkdir -p "$(dirname "$f")" && echo "echo $label" >> "$f" || return 1; done
         commit "change $label" && head=$(git rev-parse HEAD) && : > "$LOG"
     }
     rs_yes() {
@@ -2821,6 +2824,16 @@ PLACE
     rs_no() { wb_check; wb_refused suites "no pass from a test machine: $1 (no ruled skip: " && [[ "$out" == *"$2"* ]] && rs_still; }
     if [ "$part" = c ]; then
     export PG_PLACE='' PAR_LIST=$hop GH_LEAVES=$hop
+
+    rs_jira() { PAR_LIST=$jira GH_LEAVES=$jira "$@"; }
+    rs_change rs10 && rs_yes rs10 "$head" "$jira" && rs_jira wb_check && wb_certified && grep -Fxq "ran skip $jira ruled skip, decision 2912, rs10/judge" "$wcert" && rs_still
+    wb_row "RS10 the opt-in live Jira test with a judge's signed line and a line in the text: certified"
+    rs_change rs10b && rs_yes rs10b "$head" && rs_jira rs_no "$jira" "does not say in its header: suite-skip: $jira"
+    wb_row "RS10 a GO without its line: refused and named"
+    rs_change rs10c && rs_yes rs10c "$head" "$jira" && { body=$plain_body rs_jira wb_check; wb_refused suites "Ruled skip: $jira"; } && rs_still
+    wb_row "RS10 the text does not say it: refused, and the missing line is printed"
+    rs_change rs10d scripts/jira/code && rs_yes rs10d "$head" "$jira" && rs_jira rs_no "$jira" "the change touches scripts/jira/"
+    wb_row "RS10 the change touches scripts/jira/: no ruled skip, refused and named"
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
     wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"
@@ -2911,7 +2924,7 @@ PLACE
         mkdir -p "$WORK" "$pg/scripts/vm/google" "$HOME/stub" "$HOME/.himmel/state" || return 1
         eval "$(sed -n -e '/^program() {.*}$/p' -e '/^swap() {$/,/^}$/p' "$stand_ins")"
         eval "$(sed -n '/^build_answer() {$/,/^extend_anchor() {$/p' "$stand_ins" | sed '$d')"
-        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/Dockerfile; do
+        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/requirements-ci.txt .github/ci-image/Dockerfile; do
             mkdir -p "$pg/${f%/*}" && cp "$root/$f" "$pg/$f" || return 1
         done
         swap "$pg/scripts/qa/qa-model-replay.mjs" 'const a = process.argv.slice(2);' "const a = process.argv.slice(2);
@@ -3039,9 +3052,17 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     wb_row "LP2 the setting is off: refused and named, and Boat is not asked"
     lp_change lp2h && { GH_LEAVES=$hop PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [ ! -s "$HOME/stub/boat.calls" ] && lp_no_google
     wb_row "LP2 the suite is on main's skip list, so no machine runs it: refused and named, and Boat is not asked"
+    lp_asis() { [ "$(cat "$HOME/stub/sent/jobs")" = "js"$'\t'"$critic"$'\t'sh ] && lp_no_google; }
+    lp_change lp2a && { GH_LEAVES=$critic PAR_LIST=$critic wb_check; wb_certified && lp_asis && grep -Fxq "ran boat $critic" "$wcert"; } && GH_LEAVES=$critic PAR_LIST=$critic pg_verified
+    wb_row "LP2 a suite on the skip list without a decision number goes to Boat as it is, and its pass counts"
+    lp_change lp2ar && echo 'code() { echo 7; }' > "$HOME/stub/boat.edit" && { GH_LEAVES=$critic PAR_LIST=$critic wb_check; wb_refused suites "no pass from a test machine: $critic"; } && lp_asis
+    wb_row "LP2 such a suite that exits red at Boat: refused and named"
     lp_change lp4 && rs_yes lp4 "$head" "$hop" && GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check && wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" &&
         grep -Fxq "ran skip $hop ruled skip, decision 2595, lp4/judge" "$wcert"
     wb_row "LP4 a ruled skip beside it: only the other suite goes to Boat"
+    gone=scripts/sample/test-gone.sh
+    lp_change lpg && GONE=$gone GH_LEAVES=$far PAR_LIST=$gone wb_check && wb_certified && ! grep -Fq "$gone" "$wcert" && grep -Fxq "ran boat $far" "$wcert" && pg_verified
+    wb_row "LP9 main deletes a suite between the two passes: the certificate counts the suites it lists, and verify accepts it"
     lp_change lp4b && { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [[ "$out" != *"no pass from a test machine: $far"* ]] && lp_sent "$far"
     wb_row "LP4 beside it a suite on the skip list without a judge's line: not sent, refused by name"
     lp_change lp4c && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&

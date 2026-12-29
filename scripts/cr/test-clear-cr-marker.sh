@@ -5064,6 +5064,68 @@ stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
 rm -rf "$tmp"
 
+stub_judge_go_at() {
+    local t="$1" at="$2"
+    mv "$t/scripts/cr/review-round.sh" "$t/scripts/cr/review-round.real.sh"
+    # shellcheck disable=SC2016  # the $-refs belong to the stub script being written
+    printf '#!/usr/bin/env bash\nif [ "${1:-}" = judge-go ]; then case " $* " in *" --head %s "*) echo jTEST/GO; exit 0 ;; *) echo "review-round: no judge GO at this head" >&2; exit 8 ;; esac; fi\nexec bash "${BASH_SOURCE[0]%%/*}/review-round.real.sh" "$@"\n' "$at" > "$t/scripts/cr/review-round.sh"
+}
+floor_case() {
+    make_repo || exit 1
+    review_b "$tmp" "$1" "echo the fix"
+    case "$2" in
+        tip) stub_judge_go_at "$tmp" "$B" ;;
+        reviewed) stub_judge_go_at "$tmp" "$sha" ;;
+        none) ;;
+    esac
+    [ "$3" = no ] || write_floor_artifact "$tmp" "$sha"
+    write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota)"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+floor_refused() {
+    local name="$1" head="$2"
+    if marker_exists "$tmp"; then pass; else fail "$name: marker must REMAIN"; fi
+    if grepq "$LAST_CLEAR_OUT" -F "no floor artifact at" && grepq "$LAST_CLEAR_OUT" -F "cr-floor/$head.json"; then pass; else
+        fail "$name: the refusal must name the artifact asked for ($head): $LAST_CLEAR_OUT"; fi
+}
+export CR_REQUIRE_CROSS_MODEL=1 CR_FLOOR_FALLBACK=claude-only
+
+floor_case f.txt tip yes
+run_clear "$tmp" 0 "14a judge GO at the tip + floor artifact at the reviewed head -> exit 0"
+if marker_exists "$tmp"; then fail "14a: marker must be cleared"; else pass; fi
+rm -rf "$tmp"
+
+floor_case merge none yes
+run_clear "$tmp" 14 "14b no judge GO: a merge tip still needs its own floor artifact -> exit 14"
+floor_refused 14b "$B"
+rm -rf "$tmp"
+
+floor_case f.txt none yes
+run_clear "$tmp" 14 "14c no judge GO: a fix commit after the reviewed head is refused -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "14c: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+floor_case merge reviewed yes
+run_clear "$tmp" 14 "14d a judge GO at another head does not move the floor artifact -> exit 14"
+floor_refused 14d "$B"
+rm -rf "$tmp"
+
+floor_case f.txt tip no
+run_clear "$tmp" 14 "14e judge GO at the tip but no floor artifact at the reviewed head -> exit 14"
+floor_refused 14e "$sha"
+rm -rf "$tmp"
+
+unset CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+review_b "$tmp" f.txt "echo the fix"
+stub_judge_go_at "$tmp" "$B"
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 0 "14f declared single family + judge GO at the tip + artifact at the reviewed head -> exit 0"
+if marker_exists "$tmp"; then fail "14f: marker should be GONE"; else pass; fi
+rm -rf "$tmp"
+
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
