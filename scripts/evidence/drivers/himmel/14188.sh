@@ -14,7 +14,7 @@ suite=templates/luna-second-brain/scripts/test-vault-autosync-stall.sh
 echo "1. bash $suite"
 out="$(bash "$suite" 2>&1)"
 rc=$?
-printf '%s\n' "$out" | grep -E '^(FAIL|SKIP|(PASS|FAIL) S(2[7-9]|3[0-4]))'
+printf '%s\n' "$out" | grep -E '^(FAIL|SKIP|(PASS|FAIL) S(2[7-9]|3[0-4]))' | sed 's/ — expected.*//; s/ — got.*//'
 echo "   exit $rc"
 
 [ "$rc" -eq 0 ] || fail "the autosync suite failed"
