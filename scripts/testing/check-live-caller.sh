@@ -177,20 +177,21 @@ lc_registered() {
 
 lc_live() {
   local t="$1" b="${1##*/}" pat generic_pat="" imp r re ok=1
+  local -a words=(-e "$b")
   lc_registered "$t" && return 0
   pat="$(lc_bn_re "$b")"
   case "$b" in
     *.ts|*.tsx|*.js|*.mjs)
       case "${b%.*}" in
         index|utils|util|helpers|types|main|config|constants|common)
-          imp="${t%/*}"; imp="${imp##*/}/${b%.*}"; imp="${imp//./\\.}"
+          imp="${t%/*}"; imp="${imp##*/}/${b%.*}"; words+=(-e "/$imp"); imp="${imp//./\\.}"
           pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]"
           generic_pat="['\"]\\./${b%.*}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
-        *) imp="${b%.*}"; imp="${imp//./\\.}"; pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
+        *) imp="${b%.*}"; words+=(-e "/$imp"); imp="${imp//./\\.}"; pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
       esac ;;
   esac
   {
-    git grep -lIE -e "$pat" "$ref" -- . ':(exclude)handovers' 2>/dev/null
+    git grep -lIF "${words[@]}" "$ref" -- . ':(exclude)handovers' 2>/dev/null
     if [ -n "$generic_pat" ]; then
       git grep -lIE -e "$generic_pat" "$ref" -- "${t%/*}" 2>/dev/null | while IFS= read -r g; do
         g="${g#"$ref":}"; [ "${g%/*}" = "${t%/*}" ] && printf '%s:%s\n' "$ref" "$g"

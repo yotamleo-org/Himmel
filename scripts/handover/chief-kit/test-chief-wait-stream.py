@@ -287,7 +287,7 @@ class StreamFixture(unittest.TestCase):
 
     def unsampleable_sleep_env(self, **extra):
         nap = self.root / 'nap'
-        shutil.copy2(shutil.which('sleep'), nap)
+        (os.symlink if sys.platform == 'darwin' else shutil.copy2)(shutil.which('sleep'), nap)
         env = dict(self.env, **extra)
         env['BASH_FUNC_sleep%%'] = f'() {{  {nap} "$@"\n}}'
         kind = subprocess.run(['bash', '-c', 'type -t sleep'], env=env, capture_output=True, text=True).stdout.strip()

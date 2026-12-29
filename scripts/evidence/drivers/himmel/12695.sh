@@ -22,7 +22,7 @@ check() {
     fi
 }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t
-g() { git -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+g() { git -c commit.gpgsign=false "$@"; }
 
 cat > "$WORK/reindex-stub.sh" <<'STUB'
 #!/usr/bin/env bash

@@ -59,7 +59,7 @@
 #       fail-open-degrade cases - none of those are aborts).
 #   2 - usage error: --head or --branch missing, or --branch is not the branch checked out here.
 #   5 - ABORT: critic-panel.sh exit 5 (findings stay on stdout, no availability row, round counted), or a round or increment error.
-#   8, 10 - ABORT: review-round.sh refused the round, its reason above; nothing was reviewed. 8 is chiefly the cap or the scope-growth breaker (both go to the chief), GitHub not reachable through gh, or an unfinished round at another head; 10 is REPEAT-STOP.
+#   8, 10 - ABORT: review-round.sh refused the round, its reason above; nothing was reviewed. 8 is chiefly the cap or the scope-growth breaker (both go to the chief), GitHub not reachable through gh, an unfinished round at another head, or a `real-use:` line (review-packet.md names no real use at the head); 10 is REPEAT-STOP.
 #   7 - ABORT, never a degrade. The --head given here names no commit in this
 #       repo (checked before any git command consumes it); origin/<base> not
 #       fetched or naming no commit; critic-panel.sh's --head/--branch/--base-sha

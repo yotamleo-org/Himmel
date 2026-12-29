@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: test-auto-go.sh and test-status-drift.sh are each split into four parts that the PR-tier plan runs, each part rejects an unknown part name, and every part has its own guarded rows.
-# mutate: scripts/handover/chief-kit/test-auto-go-b.sh:5
+# mutate: scripts/handover/chief-kit/test-auto-go-b.sh::exec bash "$(dirname "$0")/test-auto-go.sh" --part b
 # not-shown: the suites' own rows, which take minutes and run under quiet-run in the PR proof
 set -u
 

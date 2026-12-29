@@ -123,6 +123,7 @@ case "$1 $2" in
       # from cr-degraded-unresolved, which also carries blocking thread
       # evidence and would mask the fail-open with a legitimate block.
       cr-degraded-clean) echo "statuses boom" >&2; exit 1 ;;
+      status-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       # The verdict query flakes (a real 503 was observed live on this endpoint)
       # WHILE a coderabbit thread sits unresolved. The degraded verdict must not
       # short-circuit past that evidence (codex-1).
@@ -195,6 +196,7 @@ case "$1 $2" in
       # format drift, at the prior head.
       body-a2-drift) echo '[{"user":{"id":136622811,"login":"coderabbitai[bot]"},"commit_id":"shaOLD","body":"Outside diff range comments (2)"}]' ;;
       body-error)   exit 1 ;;
+      body-quota-pause) echo 'QUOTA-PAUSE github core nothing-was-judged' >&2; exit 75 ;;
       *)            echo '[]' ;;
     esac ;;
   # CodeRabbit's WALKTHROUGH issue comment — its second delivery
@@ -381,6 +383,10 @@ GH_STUB_MODE=body-outside t body-outside-diff-blocks 2
 GH_STUB_MODE=body-nitpick t body-nitpick-allows-with-note 0
 GH_STUB_MODE=body-drift   t body-drift-canary-blocks 2
 GH_STUB_MODE=body-error   t body-infra-error-fails-open 0
+GH_STUB_MODE=body-quota-pause t body-quota-pause-blocks 2
+grep -q "paused to save quota" "$TMP/out-body-quota-pause-blocks" || { echo "FAIL body-quota-pause reason missing"; fail=$((fail+1)); }
+GH_STUB_MODE=status-quota-pause t status-quota-pause-blocks 2
+grep -q "paused to save quota" "$TMP/out-status-quota-pause-blocks" || { echo "FAIL status-quota-pause reason missing"; fail=$((fail+1)); }
 
 grep -qi "format drift\|cannot count" "$TMP/out-body-outside-diff-blocks" || { echo "FAIL body-outside block reason missing"; fail=$((fail+1)); }
 grep -qi "nitpick=1" "$TMP/err-body-nitpick-allows-with-note" || { echo "FAIL body-nitpick ALLOW note missing on stderr"; fail=$((fail+1)); }
@@ -725,15 +731,22 @@ anc_got=$(printf '%s' "$anc_out" | jq -r '[.files.base, (.panel[] | select(.slug
 anc_real="$(cd "$anc" && pwd -P)"
 if [ "$anc_got" = "$anc_real/scripts/cr/critics.json@main hard" ]; then pass=$((pass+1)); echo "ok   base-critics-json-anchored-to-main"
 else fail=$((fail+1)); echo "FAIL base-critics-json-anchored-to-main (got [$anc_got]; out: $anc_out)"; fi
-led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')" \
-    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)" \
-    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")"
+carry_rows=("$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')"
+    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)"
+    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")")
+led "${carry_rows[@]}"
+GH_STUB_MODE=clean rg 13392-carry-row-alone-holds 1
+carry_go='{"kind":"judge-go","branch":"feat/x","head":"abc123","status":"ok","source":"judge:q1/judge"}'
+carry_rows+=("${carry_go%/judge\"\}}/delta-noop-abc123\"}")
+led "${carry_rows[@]}"
+GH_STUB_MODE=clean rg 13392-carry-row-and-carry-record-hold 1
+led "${carry_rows[@]}" "$carry_go"
 GH_STUB_MODE=clean rg carry-reads-reviewed-head 0
 has "$TMP/err-carry-reads-reviewed-head" 'claude hard absent\(api lane is OFF\)' "carry reads the reviewed head's rows"
 has "$TMP/err-carry-reads-reviewed-head" 'codex hard pass' "carry is head-wide: codex reads the reviewed head"
 led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')" \
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)" \
-    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")" \
+    "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")" "$carry_go" \
     '{"kind":"finding","head":"abc123","model":"codex","finding_id":"codex-9","severity":"imp","verdict":""}'
 GH_STUB_MODE=clean rg carry-tip-finding-holds 1
 has "$TMP/out-carry-tip-finding-holds" '^HOLD: .*codex.*codex-9' "carry: the tip's own finding holds"
@@ -741,7 +754,7 @@ git -C "$TMP/repo" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t 
 carry_full=$(git -C "$TMP/repo" rev-parse HEAD)
 led "$(av abc123 claude ok '' "trivial-descendant of reviewed head ${carry_full:0:7} (carried by clear-cr-marker)")" \
     "$(av "$carry_full" codex ok)" \
-    "$(av "$carry_full" claude unavailable critic-skipped "$ABSENT_DETAIL")"
+    "$(av "$carry_full" claude unavailable critic-skipped "$ABSENT_DETAIL")" "$carry_go"
 GH_STUB_MODE=clean rg carry-short-sha-reads-reviewed-head 0
 has "$TMP/err-carry-short-sha-reads-reviewed-head" 'codex hard pass' "short carry SHA resolves to the reviewed head"
 git -C "$TMP/repo" config --local --unset himmel.coderabbit
@@ -861,7 +874,7 @@ has "$TMP/out-F1-fixed-carried-finding-judge-go-passes" '^NOTE: .*codex.*codex-1
 rgj F1b-release-fixed-carried-finding-judge-go-passes 0 --release
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_amend "$FX_R")"
 rgj F2-fixed-carried-finding-no-judge-go-holds 1
-has "$TMP/out-F2-fixed-carried-finding-no-judge-go-holds" '^HOLD: codex has open finding.*codex-1' "F2 HOLD names the fixed finding"
+has "$TMP/out-F2-fixed-carried-finding-no-judge-go-holds" '^HOLD: codex ' "F2 HOLD names the slot with no review at the tip"
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_T")" "$(fx_amend "$FX_T")" "$(fx_jg)"
 rgj F3-fixed-finding-at-the-tip-itself-holds 1
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R" agreed)" "$(fx_jg)"
@@ -880,6 +893,30 @@ rgj F9-fixed-finding-no-codex-row-at-carried-head-holds 1
 led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_amend "$FX_R")" "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","set":{"verdict":"agreed"}}' "$FX_R")" "$(fx_jg)"
 rgj F10-fixed-finding-reopened-by-later-amend-holds 1
 has "$TMP/out-F10-fixed-finding-reopened-by-later-amend-holds" '^HOLD: codex has open finding.*codex-1' "F10 HOLD names the reopened finding"
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_jg)"
+rgj P4a-control-own-branch-judge-go-carries 0
+GH_STUB_BRANCH=feat/other rgj P4-other-branch-judge-go-does-not-carry 1
+GH_STUB_BRANCH_RC=1 rgj P4c-unreadable-branch-does-not-carry 1
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")"
+rgj P4b-no-judge-go-does-not-carry 1
+mkdir -p "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+fx_signed() { fx_amend "$1" | sed "s/codex-1/$2/" | node -e 'const a=require(process.argv[1]);process.stdout.write(JSON.stringify(a.sign(JSON.parse(require("fs").readFileSync(0,"utf8")))))' "$SCRIPT_DIR/../cr/ledger-amend-auth.js"; }
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-1)" "$(fx_jg)"
+rgj F11-signed-amend-counts 0
+led "$(av "$FX_R" codex ok)" "$(av "$FX_R" claude ok)" "$(fx_carry "$FX_R")" "$(fx_finding "$FX_R")" "$(fx_signed "$FX_R" codex-9)" "$(fx_amend "$FX_R")" "$(fx_jg)"
+rgj F12-unsigned-amend-after-a-signed-one-does-not-count 1
+has "$TMP/out-F12-unsigned-amend-after-a-signed-one-does-not-count" '^HOLD: codex has open finding.*codex-1' "F12 HOLD names the finding"
+printf 'x\n' > "$HOME/.config/himmel/go-hmac.key"
+git -C "$TMP/repo" config --local --unset himmel.coderabbit
+led "$(av "$FX_T" codex ok)" "$(av "$FX_T" claude ok)" "$(fx_finding "$FX_T")"
+rg F13-open-finding-still-holds 1
+has "$TMP/out-F13-open-finding-still-holds" '^HOLD: codex has open finding.*codex-1' "F13 HOLD names the finding"
+led "$(av "$FX_T" codex ok)" "$(av "$FX_T" claude ok)"
+rg F14-no-finding-reads-degraded 3
+has "$TMP/err-F14-no-finding-reads-degraded" 'degraded' "F14 says degraded"
+git -C "$TMP/repo" config --local himmel.coderabbit true
+rm -f "$HOME/.config/himmel/go-hmac.key"
 mf_rev() { git -C "$TMP/repo" rev-parse --verify "$1"; }
 mf_file() { printf '%s\n' "$2" > "$TMP/repo/$1" && fx_commit add "$1" && fx_commit commit -qm "$1"; }
 fx_commit checkout -qb mf-main
@@ -905,9 +942,16 @@ MF_E=$(mf_rev HEAD)
 fx_commit checkout -qb mf-sided "$MF_R"
 fx_commit merge --no-ff --no-edit mf-side
 MF_D=$(mf_rev HEAD)
+fx_commit checkout -qb mf-unread "$MF_B"
+mf_file unread.txt unread
+MF_U=$(mf_rev HEAD)
+fx_commit checkout -qb mf-moved "$MF_R"
+fx_commit merge --no-ff --no-edit mf-unread
+MF_V=$(mf_rev HEAD)
 mkdir -p "$TMP/repo/.git/cr-review-rounds/feat"
 mf_record() { printf '%s\n' "$1" > "$TMP/repo/.git/cr-review-rounds/feat/x.head"; }
 mf_rows() { led "$(av "$MF_R" codex ok)" "$(av "$MF_R" claude ok)" "$@"; }
+git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
 export GH_STUB_BRANCH=feat/x GH_STUB_MODE=clean GH_STUB_BASE=$MF_B GH_STUB_HEAD=$MF_T
 mf_record "$MF_R"; mf_rows
 rgj MF1-clean-merge-forward-no-carry-row-passes 0
@@ -925,19 +969,35 @@ mf_rows "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"c
 rgj MF4-finding-row-at-tip-is-not-inherited 1
 led "$(av "$MF_R" claude ok)"
 rgj MF5-unreviewed-head-holds 1
+mf_stale=$(av "$MF_T" claude ok '' "trivial-descendant of reviewed head $MF_S")
+mf_other=$(printf '{"kind":"judge-go","branch":"feat/other","head":"%s","status":"ok","source":"judge:WQ-j9264-2/judge-ro"}' "$MF_T")
+mf_rows "$mf_stale" "$mf_other"
+rgj MF15-stale-carry-row-and-other-branch-go-use-the-proved-head 0
+mf_rows "$mf_stale"
+rgj MF15b-stale-carry-row-without-a-go-uses-the-proved-head 0
+led "$(av "$MF_R" claude ok)" "$mf_stale" "$mf_other"
+rgj MF15c-proved-head-without-a-codex-review-holds 1
+mf_rows "$mf_stale" "$mf_other" "$(av "$MF_S" codex ok)" "$(av "$MF_S" claude ok)" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","verdict":"agreed"}' "$MF_S")"
+rgj MF15d-open-finding-at-the-stale-head-does-not-decide 0
 mf_rows
 GH_STUB_HEAD=$MF_X rgj MF6-merge-plus-own-commit-holds 1
 if mf_rev "$MF_E^2" >/dev/null; then pass=$((pass+1)); echo "ok   MF7a the evil fixture is a merge"; else fail=$((fail+1)); echo "FAIL MF7a the evil fixture is not a merge"; fi
 GH_STUB_HEAD=$MF_E rgj MF7-evil-merge-holds 1
 GH_STUB_HEAD=$MF_D rgj MF8-merge-of-a-non-base-branch-holds 1
-GH_STUB_BASE='' rgj MF9-no-base-holds 1
+git -C "$TMP/repo" update-ref -d refs/remotes/origin/main
+rgj MF9-no-origin-main-holds 1
+git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_U"
+GH_STUB_HEAD=$MF_V rgj MF13-moved-origin-main-not-in-the-github-base-holds 1
+GH_STUB_HEAD=$MF_V GH_STUB_BASE=$MF_U rgj MF13b-the-same-merge-in-the-github-base-passes 0
+git -C "$TMP/repo" update-ref refs/remotes/origin/main "$MF_B"
+GH_STUB_BASE='' rgj MF14-no-github-base-holds 1
 GH_STUB_BRANCH=feat/other rgj MF10-no-record-for-branch-holds 1
 mf_record "$MF_S"
 rgj MF11-record-not-an-ancestor-holds 1
 rm -f "$TMP/repo/.git/cr-review-rounds/feat/x.head"
 rgj MF12-no-round-record-holds 1
-unset GH_STUB_BASE
-unset GH_STUB_HEAD GH_STUB_BRANCH GH_STUB_MODE
+git -C "$TMP/repo" update-ref -d refs/remotes/origin/main
+unset GH_STUB_HEAD GH_STUB_BRANCH GH_STUB_MODE GH_STUB_BASE
 led "$CRIT_OK"
 if [ "${_CRG_RELEASE:-unset}" = unset ]; then pass=$((pass+1)); echo "ok   G4 a full --release call leaves no flag behind"; else fail=$((fail+1)); echo "FAIL G4 _CRG_RELEASE=$_CRG_RELEASE survives a --release call"; fi
 cr_reviewer_gate "" "" "" --release >/dev/null 2>&1 || true

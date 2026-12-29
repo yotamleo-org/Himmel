@@ -48,8 +48,9 @@ mkhimmel() {
 }
 CHAIN_DIFF="himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
 mkanchor() {
-  mkdir -p "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/guardrails" "$1/.claude"
+  mkdir -p "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/guardrails" "$1/scripts/himmel" "$1/.claude"
   cp "$2" "$1/scripts/hooks/wire-hook-bash.mjs"
+  cp -R "$W/scripts/himmel/phase" "$1/scripts/himmel/"
   cp "$W/scripts/lib/settings-lock.mjs" "$W/scripts/lib/config-audit.cjs" "$1/scripts/lib/"
   cp "$W/scripts/guardrails/lib.sh" "$1/scripts/guardrails/"
   cp "$PARTIAL" "$1/.claude/settings.json"

@@ -483,9 +483,10 @@ scripts/guardrails/leak-classes.sh scripts/lib/session-lane.sh scripts/lib/himme
             cp "$ROOT/$PILOT" "$FX/scripts/evidence/drivers/test/1.sh"
             fg add -A && fg commit -q -m head
             HEAD40="$(fg rev-parse HEAD)"
+            mkdir -p "$SUITE/gh"
             rec() {
                 runq bash "$FX/scripts/evidence/record.sh" --mode pr --ticket TEST-1 --side "$1" --ref "$2" --driver-ref "$HEAD40" --pr 1 \
-                    --slug "$SLUG" --out "$SUITE/o.$1" --no-sandbox --no-media --pin-ref HEAD
+                    --slug "$SLUG" --out "$SUITE/o.$1" --no-sandbox --no-media --pin-ref HEAD --test-gh "$SUITE/gh"
             }
             sidefield() { node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const v = s[process.argv[2]]; process.stdout.write(String(v));' "$SUITE/o.$1/side.json" "$2"; }
             rec before "$BASE40"
