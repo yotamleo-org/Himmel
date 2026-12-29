@@ -278,10 +278,6 @@ has "the launcher is syntactically valid bash" "$(bash -n "$BUCKET/launch/launch
 has "it prints one manifest add per worker" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2"
 { printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch/launch-N901.sh" && printf '%s\n' "$out" | grep -Fxq "launch with: bash $BUCKET/launch/launch-N902.sh"; } \
     && pass "H1: it prints one launcher per line" || fail "H1: the launch lines are not one per line: $(printf '%s\n' "$out" | grep 'launch with')"
-{ [ "$(printf '%s\n' "$out" | grep -c '^launch all with: ')" = 1 ] && grep -Fxq "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch/launch-N901.sh $BUCKET/launch/launch-N902.sh" <<< "$out"; } \
-    && pass "S1: it prints one 'launch all with:' line naming every launcher in workers order" || fail "S1: the launch-all line is wrong: $(printf '%s\n' "$out" | grep 'launch all with')"
-[ "$(printf '%s\n' "$out" | tail -n 1)" = "launch all with: bash $REPO/scripts/handover/chief-kit/launches-parallel.sh $BUCKET/launch/launch-N901.sh $BUCKET/launch/launch-N902.sh" ] \
-    && pass "S1: the launch-all line follows the per-worker launch lines" || fail "S1: the launch-all line is not last: $(printf '%s\n' "$out" | tail -n 2)"
 has "the add line for a default worker carries --lane native" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D1 --lane native"
 has "and so does the second worker's" "$out" "fleet-manifest.sh add $BUCKET/fleet.json $D2 --lane native"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -368,7 +364,6 @@ s2rows() {
     side="$(cat "$b/$s2chief.fleet.launchers.sha256" 2>/dev/null)"
     has "$tag: the sidecar line names the launcher in $lf/" "$side" "$(sha_of "$b/$lf/launch-N901.sh" 2>/dev/null)  $b/$lf/launch-N901.sh"
     has "$tag: the launch line names the launcher in $lf/" "$o" "launch with: bash $b/$lf/launch-N901.sh"
-    has "$tag: the launch-all line names the launcher in $lf/" "$o" "launches-parallel.sh $b/$lf/launch-N901.sh"
     before="$after"
     o="$(GEN_BRIEFS_NO_WT_CHECK=1 s2gen "$WORK/two.json" "$b" --manifest "$m")"; rc=$?
     after="$(s2ls "$b")"

@@ -179,7 +179,7 @@ def parse_listing(text, pool, managed=True):
     for key in proofs:
         if key not in seen:
             seen.add(key)
-            pool.lines.append('PROOF %s proof-launch.sh' % key)
+            pool.lines.append('PROOF %s start a proof worker in T3' % key)
     for sub, key in tracks:
         pool.lines.append('TRACK %s %s' % (sub, key))
     for fields in rows:
@@ -239,7 +239,7 @@ def classify_row(pool, f, whys, held, held_unread, ranks, seen):
         pool.lines.append('CLOSE %s status=%s' % (key, status))
         return
     if kind in FRESH_ROWS and proof_tail(f, 6) or kind == 'RESUME' and proof_tail(f, 8):
-        pool.lines.append('PROOF %s proof-launch.sh' % key)
+        pool.lines.append('PROOF %s start a proof worker in T3' % key)
         return
     partial = [x[len('partial='):] for x in f[meta:] if x.startswith('partial=')]
     if kind == 'RESUME':

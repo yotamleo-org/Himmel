@@ -112,16 +112,9 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   stops nothing: a late event still fires. A replay prints the same id and finishes a half rewake; a row already settled another way, or
   already holding a successor of another kind or arg, exits 1. `now` never passes a wrap. New row fields: `proof_wake`, `rewake_of`, `source_pr` (the merge a drained row came from); new events: `proof-staged`,
   `proof-wake-expired`, `proof-launch-failed`, `proof-wake-read-failed`.
-- **A fired wake launches its proof worker by code.** `bash <kit>/proof-launch.sh --bucket <dir> --doc <chief doc> --workers-from <manifest>`
-  reads `proof_wake.py fired` (a row with a fired wake or a `source_pr` without a wake runs in ledger order. A legacy keyed row with neither stays
-  a notice), drops staged rows and rows an open `validate-proof` row names, and for each key with no live worker claims its rows
-  (`<state>/proof-launch/<KEY>-<row set>-<attempt>.json`, created exclusively), has `gen-briefs.py` write one read-only `kind: proof`
-  brief carrying a `proof-rows: <ids>` line, runs the launcher it wrote and `launch-confirm.sh`, and records `launched`, `refused`
-  or `lost`. A run that dies leaves a claim; an old claim is settled from the launch receipts, never relaunched on a guess. A refused or
-  lost launch is retried up to three attempts, then one `proof-launch-failed` notice. A launched worker that ended with no
-  `validate-proof` row binding its rows is refired. At most 2 launches a run and 6 an hour (`PROOF_LAUNCH_MAX`, `PROOF_LAUNCH_PER_HOUR`;
-  an archived claim counts, a refused one does not). `chief-wait.sh` starts it detached after a sweep that printed a
-  `DUTY proof-wake <KEY> <ids>` line and every 30 minutes; `CHIEF_WAIT_PROOF_LAUNCH=0` turns that off. The `DUTY proof-wake` line is
+- **A fired wake is run by a proof worker.** `proof_wake.py fired` lists the rows (a row with a fired wake or a `source_pr`
+  without a wake runs in ledger order). Start a read-only proof worker in T3 for each key; nothing starts one by itself.
+  The `DUTY proof-wake <KEY> <ids>` line is
   printed only: it never wakes the chief. A staged row gets one open `proof-staged` notice; once that is acknowledged, a new one comes
   seven days later for the same need, or at once when the row needs something else. For an operator or Mac need it also gets one
   `operator-digest` item. The tick carries `proof-escaped=<n>`, `proof-unwoken=<n>` and `proof-dated=<d>/<m>`, each hidden at 0.
@@ -368,7 +361,7 @@ names those source rows themselves, so never close one of them as a delivery
 acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them; its
 `<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
 unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
-woken proof row is launched by code, not by a brief in a pending list: `proof-launch.sh` (below) launches its worker. The
+woken proof row is run by a proof worker the chief starts in T3 (below). The
 stream service surfaces ready open proofs as `proof-pending` without acknowledging them.
 The compatibility field `overdue-proofs` counts all open proofs. Historical `due` fields
 affect neither the count nor the queue. Conditional rewakes still use their explicit trigger.

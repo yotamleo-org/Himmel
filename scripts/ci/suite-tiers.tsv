@@ -419,7 +419,6 @@ scripts/handover/chief-kit/test-chief-wait.sh	daily	timing suite, runs in the ti
 scripts/handover/chief-kit/test-cr-disposition.sh	pr	trust-path
 scripts/handover/chief-kit/test-cut-tag.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-delta-class.sh	pr	trust-path
-scripts/handover/chief-kit/test-denied-launch-alert.sh	local	behaviour suite, backfilled
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	local	behaviour suite, new generator-driven reader agreement
 scripts/handover/chief-kit/test-fleet-manifest.sh	pr	static-gate
 scripts/handover/chief-kit/test-fleet.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -847,7 +846,6 @@ scripts/lanes/srt-poc/test-recorded-run.sh	local	behaviour suite, 0 catches in t
 scripts/lanes/test-ceiling-conformance.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-keep-floor-xfail.sh	pr	guard
 scripts/lanes/test-keep-floor.sh	pr	guard
-scripts/lanes/test-lane-canary.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-launch-site-guard.sh	pr	guard
 scripts/lanes/test-launch-site-profiles.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/lanes/test-worker-cost-report.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1278,7 +1276,6 @@ scripts/test-himmel-doctor-mcp-sources.sh	local	new, behaviour suite for the doc
 scripts/luna/test-cadence-alert.sh	local	new, behaviour suite for the qmd rc-5 alert cause, no gate role
 scripts/handover/chief-kit/test-focus-refresh-chains.sh	local	behaviour suite, stubbed refresh stages, no gate role
 scripts/handover/chief-kit/test-intake-backfill.sh	local	new, behaviour suite for the dry-run intake backfill planner, no gate role
-scripts/handover/chief-kit/test-enable-remote-control.sh	pr	guard
 scripts/eval/test-chief-wake-classes.sh	local	new, behaviour suite for the chief wake-class measurement script, no gate role
 marketplace/plugins/obsidian-triage/tests/test-validate-ai-first.sh	local	behaviour suite, new
 scripts/station-ops/test-station-ops.sh	pr	guard

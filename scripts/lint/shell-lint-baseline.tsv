@@ -531,7 +531,6 @@ scripts/lanes/bench/scorecard/ledger-metrics.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/worker-over-by-day.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/worker-relaunch.sh	gnu-flag	1
 scripts/lanes/bench/scorecard/tool-usage.sh	gnu-flag	1
-scripts/lanes/lane-canary.sh	kill-after	1
 scripts/lanes/worker-pr-open.sh	errexit	1	renamed from leg-pr-open.sh
 scripts/lanes/srt-poc/render-settings.sh	errexit	1
 scripts/lanes/srt-poc/test-recorded-run.sh	mktemp	2

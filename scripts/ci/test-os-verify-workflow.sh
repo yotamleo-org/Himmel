@@ -214,7 +214,6 @@ scripts/hooks/test-block-destructive-commands.sh
 scripts/hooks/test-block-tail-pipe-on-gates.sh
 scripts/hooks/test-guard-pr-check-literal.sh
 scripts/hooks/test-wired-hooks-integrity-resolution.sh
-scripts/lanes/test-lane-canary.sh
 scripts/lib/test-claude-headless.sh
 scripts/lib/test-fixture-trap-clean.sh
 scripts/observability/test-suite-flake-summary.sh

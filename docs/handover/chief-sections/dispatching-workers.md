@@ -621,18 +621,6 @@ routes it to `chief-kit/wrap-merged.sh` and prints `HANDLED` or `ESCALATE
 ran the hand sequences spent most of their input tokens on them
 (measured by `scripts/eval/chief-load-inventory.py`).
 
-**Lane canary**: `scripts/lanes/lane-canary.sh [--lanes a,b]
-[--timeout <sec>] [--out <report.json>] [--dry-run]` launches one no-op worker per
-lane through the real launcher and reports PASS, FAIL or SKIP with the time to
-the first Results bullet. Run it after a station update or a lane change; the
-unit suites check the generated command, this checks that a worker on the lane
-actually starts, registers, receives its brief and writes a bullet. Lanes run
-one at a time, and a lane whose backend is not configured is SKIP. The report
-lands at `<handover root>/.canary/latest.json`, the file the board reads. A lane
-whose launcher refuses on its usage (exit 11, for example OpenRouter credit under
-`OPENROUTER_MIN_CREDIT_USD`) reports FAIL, not SKIP: read the detail column
-before treating it as a lane defect.
-
 **Worker tabs** (on by default): every worker a chief dispatches, judges
 and resumes included, opens as a tab in one Konsole host window per chief instead
 of a separate window each. To turn tabs off for the whole station, add the line

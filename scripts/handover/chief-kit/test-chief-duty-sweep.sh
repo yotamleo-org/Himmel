@@ -666,7 +666,7 @@ check "11532-proof-wake-duty-print-only: setup wrote the staged VM row" "0" "$vm
 sweep
 has "11532-proof-wake-duty-print-only: a woken row prints one DUTY proof-wake line naming the key and the id" "DUTY proof-wake $KP-9101 $id_pw :: " "$OUT"
 hasnt "11532-proof-wake-duty-print-only: a staged row is left out" "$KP-9102" "$OUT"
-has "11532-proof-wake-duty-print-only: the line carries the proof-launch.sh command to run by hand" "proof-launch.sh --bucket" "$OUT"
+has "11532-proof-wake-duty-print-only: the line says who runs the proof" "start a read-only proof worker in T3" "$OUT"
 
 . "$HERE/testlib-kp-fixtures.sh"
 FIX="$WORK/duty-fixtures"

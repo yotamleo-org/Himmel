@@ -9,8 +9,7 @@
 #      station targets; they are inputs, not repo pins, so this stage is independent
 #      of whichever dependency PR carries them) via himmel-update.sh / the installers
 #   3. assert: himmel-doctor shows no new FAIL and no worsened check other than the
-#      named harness artefacts; graphify update + query; qmd add + search;
-#      lane-canary.sh --dry-run
+#      named harness artefacts; graphify update + query; qmd add + search
 #
 # Live lane canaries stay a HOST step after a station roll (the golden guest is
 # credential-free by design: no claude login, no lane keys, no konsole).
@@ -213,11 +212,6 @@ if [ "$qrc" -eq 0 ] && grep -q 'a\.md\|Alpha' "$WORK/qmd-search.log"; then
 else
   fail "qmd add + search rc=$qrc or the note was not found (see $WORK/qmd-add.log, $WORK/qmd-search.log)"
 fi
-
-note "assert: lane-canary.sh --dry-run"
-LC="$(timeout 60 bash scripts/lanes/lane-canary.sh --lanes native,openrouter --dry-run 2>&1)"; lcrc=$?
-if [ "$lcrc" -eq 0 ]; then pass "lane-canary --dry-run rc=0"; else fail "lane-canary --dry-run rc=$lcrc"; fi
-[ "$lcrc" -eq 0 ] || printf '%s\n' "$LC" | tail -6 | sed 's/^/        /'
 
 echo "RESULT: $fails failure(s)"
 [ "$fails" -eq 0 ]

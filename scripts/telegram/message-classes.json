@@ -112,16 +112,6 @@
       "sender": "scripts/handover/chief-kit/chief-wait.sh"
     },
     {
-      "kind": "denied-launch",
-      "class": "monitor",
-      "sender": "scripts/handover/chief-kit/denied-launch-alert.sh",
-      "on-alert": {
-        "do": "escalate",
-        "to": "chief",
-        "reason": "the line reports a decision (a denial, a refusal, a merge, a launch policy) only an agent with context may make"
-      }
-    },
-    {
       "kind": "afk-grant-refused",
       "class": "monitor",
       "sender": "scripts/hooks/approval-grant-request.sh",

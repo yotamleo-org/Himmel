@@ -791,8 +791,7 @@ if [ -s "$bucket/owed.jsonl" ]; then
         if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then  # swallow-ok: an unread fire list adds no line, the owed-stale rows above still stand
             while IFS=$'\t' read -r pkey pids; do
                 [ -n "$pkey" ] || continue
-                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows, launched by proof-launch.sh (chief-wait.sh starts it every 30 min); run by hand: bash %s/proof-launch.sh --bucket %s --doc %s --workers-from %s' \
-                    "$pkey" "$pids" "$(q "$kit")" "$(q "$bucket")" "$(q "${doc:-<chief doc>}")" "$(q "$from")")"
+                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows :: next: start a read-only proof worker in T3 for them' "$pkey" "$pids")"
             done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)  # swallow-ok: an unparseable list adds no line
         fi
     else

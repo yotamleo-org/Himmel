@@ -92,7 +92,6 @@ scripts/hooks/test-hook-rewrite-integrity.sh	long	56	over 5 seconds
 scripts/hooks/test-launcher-lifecycle-integrity.sh	run	3
 scripts/install/test-optional-tools.sh	run	3
 scripts/jira/src/release/allowance.test.ts	long	-	not a shell suite: the check cannot run it
-scripts/lanes/test-lane-canary.sh	long	16	over 5 seconds
 scripts/lanes/test-launch-site-guard.sh	run	1
 scripts/lanes/test-launch-site-profiles.sh	run	0
 scripts/lanes/test-profiles.sh	long	27	over 5 seconds

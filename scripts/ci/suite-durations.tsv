@@ -906,7 +906,6 @@ scripts/lanes/srt-poc/test-recorded-run.sh	1
 scripts/lanes/test-ceiling-conformance.sh	0
 scripts/lanes/test-keep-floor-xfail.sh	3
 scripts/lanes/test-keep-floor.sh	12
-scripts/lanes/test-lane-canary.sh	15
 scripts/lanes/test-launch-site-profiles.sh	1
 scripts/lanes/test-worker-cost-report.sh	0
 scripts/lanes/test-worker-pr-open.sh	64
@@ -1319,7 +1318,6 @@ scripts/guardrails/test-himmel-adapters.sh	0
 scripts/guardrails/test-settings-dispatch-allow.sh	0
 scripts/handover/chief-kit/test-cancel-runs.sh	22
 scripts/handover/chief-kit/test-cr-disposition.sh	214
-scripts/handover/chief-kit/test-denied-launch-alert.sh	2
 scripts/handover/chief-kit/test-doc-reader-agreement.sh	114
 scripts/handover/chief-kit/test-handover-token-grammar.sh	25
 scripts/handover/chief-kit/test-ice-followups.sh	0
@@ -1339,7 +1337,6 @@ scripts/test-worktree-orphans.sh	61
 scripts/eval/routing/test-score.sh	24
 scripts/test-himmel-doctor-mcp-sources.sh	1
 scripts/handover/chief-kit/test-intake-backfill.sh	1
-scripts/handover/chief-kit/test-enable-remote-control.sh	1
 scripts/eval/test-chief-wake-classes.sh	1
 marketplace/plugins/obsidian-triage/tests/test-validate-ai-first.sh	0
 scripts/station-ops/test-station-ops.sh	150
@@ -1583,10 +1580,8 @@ scripts/handover/chief-kit/test-chief-wait-t3-waiting.sh	112
 scripts/handover/chief-kit/test-fleet-fill.sh	19
 scripts/handover/chief-kit/test-go-deliver.sh	169
 scripts/handover/chief-kit/test-judge-request-prep.sh	31
-scripts/handover/chief-kit/test-launches-parallel.sh	18
 scripts/handover/chief-kit/test-next-dispatchable-close-track.sh	12
 scripts/handover/chief-kit/test-not-ready.sh	27
-scripts/handover/chief-kit/test-proof-launch.sh	126
 scripts/handover/chief-kit/test-ready-check-25e.sh	322
 scripts/handover/chief-kit/test-ready-check-ledger-differential.sh	132
 scripts/handover/chief-kit/test-ready-check-live.sh	67

@@ -3201,7 +3201,6 @@ def main():
             print('bash scripts/handover/chief-kit/fleet-manifest.sh add %s %s --lane %s --pending' % (shlex.quote(a.manifest), shlex.quote(os.path.join(a.bucket, l['stem'] + '.md')), shlex.quote(l.get('lane', 'native'))))
         for l in workers:
             print('launch with: bash %s' % shlex.quote(launchers[l['label']]))
-        print('launch all with: bash %s %s' % (shlex.quote(kit + '/scripts/handover/chief-kit/launches-parallel.sh'), ' '.join(shlex.quote(launchers[l['label']]) for l in workers)))
 
 
 if __name__ == '__main__':
