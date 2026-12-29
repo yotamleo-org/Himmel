@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
+# evidence: every wired check is read without an unresolved source statement, with phase-entry.sh counted as a launcher that judges no call. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
 # verify: fix
 # mutate: scripts/himmel/go-phase.mjs::writeFileSync(args.pin,
 # billed-exempt: local Go tests with the standard library only
@@ -113,6 +113,9 @@ gotests() {
 }
 
 gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
+copy=$sandbox sandbox=$PWD
+gotests ./internal/integrity TestWiredChecksAreRead
+sandbox=$copy
 gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
 (cd "$sandbox/core/internal/dispatch" && node -e '
 const item = require("./schema/registry.json").properties.guards.items;
