@@ -2,9 +2,9 @@
 # verify: fix
 # tools: bun
 # mutate: scripts/jira/src/backlog.ts::        await move(target = other);
-# evidence: versioning an issue in Backlog moves it to a not-started status when the project has no "To Do" (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
+# evidence: a versioned issue still in Backlog is moved to a not-started status when the project has no "To Do" (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
 # not-shown: a real Jira project; the live suite writes to one and needs a sign-in (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/)
-set -u
+set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 

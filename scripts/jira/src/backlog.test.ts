@@ -132,6 +132,13 @@ describe('workflow backlog', () => {
   it('previews that status too', async () => {
     req.mockResolvedValueOnce(issue('Backlog', ['v1'])).mockResolvedValueOnce(kanban);
     expect(await placeBacklog('K-1', 'To Do', false)).toContain('Backlog → Selected for Development');
+    expect(req.mock.calls.map(([method]) => method)).toEqual(['GET', 'GET']);
+  });
+
+  it('passes over a destination without a name', async () => {
+    const unnamed = { id: '4', name: 'Move', to: { statusCategory: { key: 'new' } } };
+    req.mockResolvedValueOnce(issue('Backlog', ['v1'])).mockResolvedValueOnce({ transitions: [unnamed, ...kanban.transitions] });
+    expect(await placeBacklog('K-1', 'To Do', false)).toContain('Backlog → Selected for Development');
   });
 
   it('still refuses when the only other statuses have started', async () => {

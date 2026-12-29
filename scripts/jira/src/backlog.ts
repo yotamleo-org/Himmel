@@ -12,7 +12,7 @@ type Placement = 'filing' | 'Backlog' | 'To Do' | 'repair';
 
 function unstartedStatus(transitions: import('./types.js').JiraTransition[]): string | undefined {
   const all = transitions as { to?: { name?: string; statusCategory?: { key?: string } } }[];
-  return all.find(t => t.to?.statusCategory?.key === 'new' && t.to.name?.toLowerCase() !== 'backlog')?.to?.name;
+  return all.find(t => t.to?.name && t.to.statusCategory?.key === 'new' && t.to.name.toLowerCase() !== 'backlog')?.to?.name;
 }
 
 export async function placeBacklog(key: string, placement: Placement, apply = true): Promise<string> {
