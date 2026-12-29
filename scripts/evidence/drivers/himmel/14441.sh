@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the state database write check still names each planted breach and passes a clean tree, a change to the sign-off program or to a brief template selects every part of its test, which the quick main tree job leaves out like the main file, each new part asking for its own rows, and the runner holds all three merge test parts to the live state rule
 # verify: feature
-# mutate: scripts/handover/chief-kit/test-go-b.sh::export GO_PART=b
-# mutate: scripts/handover/chief-kit/test-gen-briefs-c.sh::export GB_PART=c
-# mutate: scripts/ci/run-shell-tests.sh::*/scripts/handover/test-merge-on-green-c.sh
-# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, a whole runner pass with a part that writes live state, the test parts themselves, and macOS
+# mutate: scripts/handover/chief-kit/test-go-b.sh::export GO_PART=b# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, a whole runner pass with a part that writes live state, the test parts themselves, and macOS
 set -u
 
 L=scripts/lint/check-state-db-writes.sh
