@@ -1625,11 +1625,22 @@ chmod +x "$GCSLOW"
 cat > "$W/gcbox.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+if sys.argv[4:] == ["row-clock"]:
+    from unittest.mock import Mock
+    clock = Mock(wraps=h.time)
+    clock.time.return_value = h.time.time()
+    h.time = clock
+    judge_row = h.gc_judge_row
+    def timed_row(*args):
+        result = judge_row(*args)
+        clock.time.return_value += 0.125
+        return result
+    h.gc_judge_row = timed_row
 h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
 PY
 # shellcheck disable=SC2329  # run through `run gcbox`
 gcbox() {
-    python3 -I "$W/gcbox.py" "$SUT" "$1" "$2"
+    python3 -I "$W/gcbox.py" "$SUT" "$@"
 }
 gone_or_row() { if [ -e "$1" ]; then echo row; else echo none; fi; }
 GCCUR() { printf '%s/gc-cursor.%s' "$REG" "$(esc "$1")"; }
@@ -1784,7 +1795,7 @@ for i in $(seq 1 60); do put_row "scripts/c$(printf '%03d' "$i").sh" "PROJ-96$(p
 ORPH="$(slugdir "$RC1")/$(esc scripts/gone.sh).grant.PROJ-9501"
 : > "$ORPH"; : > "$GCLOG"; done_at=""
 for p in 1 2 3 4 5 6 7 8; do
-    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RC1"
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RC1" row-clock
     [ "$p" != 1 ] || same "9885 cycle: an orphan grant goes on the first pass although the cycle is not over" "$(gone_or_row "$ORPH")" none
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
@@ -1794,14 +1805,14 @@ same "9885 cycle: ... and the only rows asked twice are the one the box cut at t
 RD="$W/repo-cyc2"; mkdir -p "$RD"; git -C "$RD" init -q -b main
 for i in $(seq 1 40); do put_row "scripts/d$(printf '%03d' "$i").sh" "PROJ-95$(printf '%02d' "$i")" lab "" pr "$((7300 + i))" "$RD"; done
 : > "$GCLOG"
-HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RD" row-clock
 contains "9885 cycle: the first pass of a big register is partial" "$OUT" "cycle=partial"
 rm -f "$(rowf scripts/d001.sh "$RD")" "$(rowf scripts/d002.sh "$RD")" "$(rowf scripts/d003.sh "$RD")"
 put_row scripts/0000-behind.sh PROJ-9591 lab "" pr 8301 "$RD"
 put_row scripts/zzzz-ahead.sh PROJ-9592 lab "" pr 8302 "$RD"
 done_at=""
 for p in 1 2 3 4 5 6 7 8; do
-    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RD" row-clock
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
 same "9885 cycle: the cycle still completes after rows were removed and added behind and ahead of the cursor" "$([ -n "$done_at" ] && echo yes || echo no)" yes
@@ -1809,7 +1820,7 @@ same "9885 cycle: a dead row added ahead of the cursor is judged in the same cyc
 same "9885 cycle: a dead row added behind it waits for the next cycle" "$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" row
 done_at=""
 for p in 1 2 3 4 5 6 7 8; do
-    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 1.0 "$RD" row-clock
     case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
 done
 same "9885 cycle: ... and is judged when the next cycle comes round" "$([ -n "$done_at" ] && echo yes || echo no)/$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" "yes/none"
