@@ -814,6 +814,86 @@ pool status --json
 check "wake: the account and pool agree" jq -e '.starts_last_day == 2 and .remote.starts_day_used == 2' "$CASE/out"
 fi
 
+checkout_modes() {
+    local kind
+    for kind in file folder; do
+        new_case "mode-$kind"
+        mkdir "$CASE/tree"
+        if [ "$kind" = file ]; then
+            touch "$CASE/tree/victim" "$CASE/outside"
+        else
+            mkdir "$CASE/tree/victim" "$CASE/outside"
+        fi
+        chmod 700 "$CASE/tree/victim" "$CASE/outside"
+        cat >"$CASE/bin/chmod" <<'SH'
+#!/usr/bin/env bash
+for p in "$@"; do
+    if [ "$p" = ./victim ]; then mv victim ../moved && ln -s ../outside victim || exit 1; fi
+done
+exec /bin/chmod "$@"
+SH
+        chmod +x "$CASE/bin/chmod"
+        sed -n "/^IFS= read -r -d '' TREE_PY <<'PY'/,/^PY$/p; /^record_checkout() {/,/^}/p" "$POOL_SH" >"$CASE/record.sh"
+        cat >"$CASE/swap.py" <<'PY'
+import os
+real = os.fchmod
+def swap(fd, mode):
+    if os.path.samestat(os.fstat(fd), os.lstat("victim")):
+        os.rename("victim", "../moved")
+        os.symlink("../outside", "victim")
+    real(fd, mode)
+os.fchmod = swap
+PY
+        # shellcheck disable=SC2329
+        (
+            cd "$CASE/tree" || exit 1
+            boat_cli() { while [ "$1" != -- ]; do shift; done; shift; PATH="$CASE/bin:$PATH" "$@"; }
+            tree_remote() { shift; python3 -I -c "$(cat ../swap.py)
+$TREE_PY" "$@"; }
+            # shellcheck source=/dev/null
+            . ../record.sh && DEST=. record_checkout bx_fake1 full
+        )
+        check "mode swap: $kind recording succeeded" test "$?" = 0
+        check "mode swap: the $kind was replaced" test -L "$CASE/tree/victim"
+        check "mode swap: the outside $kind kept its mode" test "$(ls -ld "$CASE/outside" | cut -c2-10)" = rwx------
+    done
+    new_case manifest-write
+    sed -n '/^manifest() {/,/^}/p' "$POOL_SH" >"$CASE/manifest.sh"
+    # shellcheck disable=SC2329
+    (
+        # shellcheck source=/dev/null
+        . "$CASE/manifest.sh"
+        secret_path() { return 1; }
+        printf() { [ "$2" != a.txt ] || return 1; builtin printf '%s\0' "$2"; }
+        manifest "$WT" "$CASE/list"
+    )
+    check "a failed write between two paths stops the manifest" test "$?" = 1
+
+    two_trees modes
+    chmod 600 "$WT/a.txt"
+    chmod 700 "$WT/b.txt" "$WT/sub dir"
+    run -- true
+    check "full copy: plain file mode" test "$(ls -ld "$(box_dir)/a.txt" | cut -c1-10)" = -rw-r--r--
+    check "full copy: executable mode" test "$(ls -ld "$(box_dir)/b.txt" | cut -c1-10)" = -rwxr-xr-x
+    check "full copy: folder mode" test "$(ls -ld "$(box_dir)/sub dir" | cut -c1-10)" = drwxr-xr-x
+    echo changed >"$WT/a.txt"
+    run -- true
+    check "warm copy: matching modes and digest" said "synced 1 changed"
+    check "warm copy: no fallback" not_said "copying the whole checkout"
+    wrap_boat <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do
+    case "\$a" in prune|modes) echo '{"exitCode":0,"stdout":"no-python3\n","stdoutTruncated":false}'; exit 0 ;; esac
+done
+exec "$CASE/bin/boat.real" "\$@"
+SH
+    run -- cat a.txt
+    check "missing python3: named" said "python3 is missing"
+    check "missing python3: full copy" said "copying the whole checkout"
+    check "missing python3: the run passes" rc_is 0
+    check "missing python3: the file arrived" printed changed
+}
+
 differences() {
     echo "== another worktree on a warm sandbox ($SHELL_UNDER_TEST) =="
     two_trees "diff-$1"
@@ -865,6 +945,10 @@ differences() {
     other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
     check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
     check "a file nobody can read: no full copy" not_said "copying the whole checkout"
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    other -- test -f ../himmel-wt.old/mine
+    check "the forced full copy keeps the folder beside the checkout" rc_is 0
+    check "the forced full copy sends all files" said "synced 11 changed"
 
     two_trees "halfway-$1"
     run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
@@ -980,6 +1064,7 @@ SH
     check "a difference the compare finds: the full copy runs" rc_is 0
 }
 if [ -z "$groups" ]; then
+checkout_modes
 differences default
 compare_faults default
 swapped_folders default
