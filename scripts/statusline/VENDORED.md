@@ -30,12 +30,15 @@ external repo or hand-editing global `~/.claude/settings.json`.
 > With the fork archived and the bar superseded by claude-hud, no mirror is owed
 > — the divergence is intentionally left un-closed.
 
+Local fix, not mirrored (the fork is archived): the month window's `date` expression in
+`bin/statusline.sh`, which gave an empty month row on a machine at UTC.
+
 ## What's here
 
 | File | Purpose |
 |------|---------|
 | `bin/statusline.sh` | The status line script. Self-contained; reads Claude Code's stdin JSON, manages its own cache under `/tmp/claude`. |
-| `test/test_cache.sh` | Cache-metrics test harness (the suite is the source of truth for the count). Run: `bash test/test_cache.sh`. Note: a few cache-healing cases read the live `/tmp/claude` usage cache, so they can report spurious failures on a machine with active Claude sessions; run against a clean `/tmp/claude` for a hermetic pass. |
+| `test/test-cache.sh` | Cache-metrics test harness (the suite is the source of truth for the count). Run: `bash test/test-cache.sh`. It runs a scratch copy of the script whose cache directory is scratch too, so it reads and writes nothing under `/tmp/claude`. |
 | `LICENSE` | MIT, retained for attribution. |
 | `README.md` | Upstream README (kept identical to the fork). |
 
