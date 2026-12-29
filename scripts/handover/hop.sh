@@ -161,6 +161,11 @@ write_snapshot() {
     } > "$target"
 }
 
+print_operator_command() {
+    # launch-guard-ok: printed hint, not an exec
+    echo "$1claude --settings '$hop_settings' \"$RESUME_PROMPT\""
+}
+
 if [ "$DRY_RUN" -eq 1 ]; then
     if [ -z "$NAMED_HANDOVER" ]; then
         echo "DRY hop: would write snapshot to $SNAPSHOT"
@@ -168,8 +173,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
         write_snapshot /dev/stdout | sed 's/^/    /'
     fi
     echo "DRY hop: would print operator command:"
-    # launch-guard-ok: printed hint, not an exec
-    echo "    claude --settings '$hop_settings' \"$RESUME_PROMPT\""
+    print_operator_command "    "
     exit 0
 fi
 
@@ -192,7 +196,9 @@ cat <<EOF
 
   Nothing was scheduled. To pick up, run in $ORIGIN_REPO:
 
-      claude --settings '$hop_settings' "$RESUME_PROMPT"
+EOF
+print_operator_command "      "
+cat <<EOF
 
   PLEASE /exit YOUR CURRENT CLAUDE SESSION BEFORE STARTING THE
   NEW ONE so they don't compete on the same handover state.
