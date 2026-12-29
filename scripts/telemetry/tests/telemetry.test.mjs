@@ -1,7 +1,7 @@
 // Promise: Telemetry capture is atomic, archive proof is verified, and purges preserve history.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, mkdirSync, rmSync, statSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, mkdirSync, rmSync, statSync, symlinkSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -226,6 +226,13 @@ test('kernel lock contends across processes and fails closed without a helper', 
         assert.equal(competitor.status, 1);
         assert.match(competitor.stderr, /already running/);
       } finally { lock.release(); }
+      if (helper === 'perl') {
+        writeFileSync(join(bin, 'BadLock.pm'), 'package BadLock; BEGIN { *CORE::GLOBAL::flock = sub { $! = 9; 0 } } 1;');
+        const broken = spawnSync(process.execPath, ['--input-type=module', '-e', child],
+          { env: { ...env, PATH: bin, PERL5OPT: `-I${bin} -MBadLock` }, encoding: 'utf8' });
+        assert.equal(broken.status, 1);
+        assert.match(broken.stderr, /telemetry lock unavailable/);
+      }
     } finally { process.env.PATH = original; }
     assert.ok(statSync(lockPath).isFile());
   }
