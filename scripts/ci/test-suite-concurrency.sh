@@ -1756,12 +1756,19 @@ echo "== Case W3: a live waiter queues behind a live holder, then acquires =="
 sbw3=$(new_sandbox)
 cat > "$sbw3/test-hold.sh" <<'SHEOF'
 #!/usr/bin/env bash
-sleep 8
+if [ -n "${W3_WAITER_LOG:-}" ]; then
+  while (( SECONDS < 8 )); do
+    if [ -f "$W3_WAITER_LOG" ] && [ "$(grep -c 'WAITING:' "$W3_WAITER_LOG")" -ge 2 ]; then
+      break
+    fi
+    sleep 0.2
+  done
+fi
 exit 0
 SHEOF
 lockw3="$sbw3/suite.lock"
 
-SUITE_LOCK_DIR="$lockw3" bash "$RUNNER" "$sbw3" >"$sbw3/holder.log" 2>&1 &
+W3_WAITER_LOG="$sbw3/waiter.log" SUITE_LOCK_DIR="$lockw3" bash "$RUNNER" "$sbw3" >"$sbw3/holder.log" 2>&1 &
 holder_pid=$!
 
 _spin=0
@@ -2743,9 +2750,9 @@ else
     fail "W19a (mkdir->mv window): the ticket was never restored within 5s"
   fi
 
-  wait "$w19e_pid" 2>/dev/null
   kill "$w19e_helper_pid" 2>/dev/null
   wait "$w19e_helper_pid" 2>/dev/null
+  wait "$w19e_pid" 2>/dev/null
 fi
 
 echo "== Case W20: a ticket that keeps refreshing survives real pruning attempts =="
