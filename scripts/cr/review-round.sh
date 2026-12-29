@@ -3328,10 +3328,18 @@ function commitOf(h) {
   if (!commitNames.has(h)) {
     const named = rows.flatMap((o) => [o.head, o.set && o.set.head]).map((v) => String(v || ""));
     const list = [...new Set([h, ...named])].filter((v) => HEX_NAME.test(v) && !commitNames.has(v));
-    const out = cp.execFileSync("git", ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
-      {input: list.map((v) => v + "\n" + v + "^{commit}\n").join(""), encoding: "utf8",
-        maxBuffer: Infinity, stdio: ["pipe", "pipe", "ignore"]}).split("\n");
+    let out;
+    try {
+      out = cp.execFileSync("git", ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        {input: list.map((v) => v + "\n" + v + "^{commit}\n").join(""), encoding: "utf8",
+          maxBuffer: Infinity, stdio: ["pipe", "pipe", "ignore"]}).split("\n");
+    } catch { headHistory = null; }
     list.forEach((v, i) => {
+      if (!out) {
+        const one = cp.spawnSync("git", ["rev-parse", "--verify", "--quiet", v + "^{commit}"], {encoding: "utf8"});
+        commitNames.set(v, one.status === 0 ? one.stdout.trim() : "");
+        return;
+      }
       if (out[2 * i].endsWith(" ambiguous")) ambiguousNames.add(v);
       const found = /^([0-9a-f]+) commit$/.exec(out[2 * i + 1]);
       commitNames.set(v, found ? found[1] : "");
@@ -3357,15 +3365,15 @@ function isAncestorOfHead(commit, head = e.FULL_HEAD) {
   const h = String(commit || "");
   if (!h) return false;
   if (h === head) return true;
-  if (head === e.FULL_HEAD && HEX_NAME.test(h) && headHistory !== null) {
-    if (!headHistory) {
+  if (head === e.FULL_HEAD && HEX_NAME.test(h)) {
+    const found = commitOf(h);
+    if (headHistory === undefined) {
       try {
         headHistory = new Set(cp.execFileSync("git", ["rev-list", head],
           {encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "ignore"]}).split("\n").filter(Boolean));
       } catch { headHistory = null; }
     }
     if (headHistory) {
-      const found = commitOf(h);
       return !ambiguousNames.has(h) && headHistory.has(found);
     }
   }

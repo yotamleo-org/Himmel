@@ -54,6 +54,7 @@ promote() {
 }
 promote 3
 few=$starts
+[ "$few" -gt 0 ] || fail "the counting git never ran"
 promote 3000
 [ "$starts" -eq "$few" ] || fail "git starts grew with the commits: $few for 3, $starts for 3000"
 echo "EVIDENCE-CLAIM holds"

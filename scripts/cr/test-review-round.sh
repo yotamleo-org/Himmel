@@ -338,6 +338,20 @@ out="$(cd "$repo" && bash "$RR" promote --check --branch rr-gap --head "$gap_hea
 assert_has "$out" "would-promote gap-1@" "13744 an unreadable older commit does not stop the ancestor answer"
 mv "$tmp/gap-obj" "$gap_obj"
 git -C "$repo" checkout -q main 2>/dev/null
+bad="$(mint bad-object "$head_a")"
+bad_obj="$git_dir/objects/${bad:0:2}/${bad:2}"
+cp "$bad_obj" "$tmp/bad-obj" || fail "13744 fixture: the damaged commit is not a loose object"
+chmod u+w "$bad_obj"
+printf 'damaged' > "$bad_obj"
+ok_row rr-bad-other "$bad"
+agreed_row rr-bad "$head_a" bad-1
+git -C "$repo" branch -f rr-bad "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-bad
+ok_row rr-bad "$head_b" claude
+out="$(cd "$repo" && bash "$RR" promote --branch rr-bad --head "$head_b" 2>&1)"
+assert_has "$out" "promoted bad-1@" "13744 a damaged object named elsewhere in the ledger does not stop promote"
+cp -f "$tmp/bad-obj" "$bad_obj"
+git -C "$repo" checkout -q main 2>/dev/null
 agreed_row rr-names "${head_a:0:10}" short-1
 agreed_row rr-names 0123456789012345678901234567890123456789 ghost-1
 git -C "$repo" branch -f rr-names "$head_b" >/dev/null 2>&1
