@@ -83,7 +83,7 @@ chmod +x "$work/bin/claude"
 # shellcheck disable=SC1091
 . "$repo_root/scripts/lib/hermetic-path.sh"
 
-for _tool in bash git jq python3 grep sed cat cp mv rm rmdir ln mkdir chmod diff wc tr head tail basename dirname mktemp dd sort cut xargs; do
+for _tool in bash git jq python3 grep sed cat cp mv rm rmdir ls ln mkdir chmod diff wc tr head tail basename dirname mktemp dd sort cut xargs; do
   link_hermetic_tool "$_tool"
 done
 for _tool in date stat uname id awk cmp find tar; do
