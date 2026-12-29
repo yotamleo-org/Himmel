@@ -80,7 +80,7 @@
 #      CODEX_BIN script naming it is refused too.
 #
 # Usage:
-#   dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [--reasoning-effort <none|low|medium|high|xhigh|max>] [--context-tier <272k|353k|900k>] [codex exec args...]
+#   dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [--stdin-brief] [--reasoning-effort <none|low|medium|high|xhigh|max>] [codex exec args...]
 #
 # Exit: codex rc, or stdout-relay rc if codex succeeded; watchdog timeout wins.
 # Wrapper codes: 2 usage/refusal/failed review sandbox probe | 4 lock held | 124 watchdog timeout or probe left too little of it | 127 no codex
@@ -164,6 +164,9 @@ REVIEW_HOME=""
 REVIEW_CONTROL=""
 PROBE_PID=""
 END_NOTE=""
+END_OUTCOME=""
+STOP_RC=""
+STOP_PHASE=running
 
 _emit_end_row() {
     local rc="$1" outcome="${2:-}"
@@ -186,7 +189,7 @@ _preserve_job_file() {
 
 # shellcheck disable=SC2329,SC2317 # invoked indirectly via `trap ... EXIT`
 _dispatch_cleanup() {
-    trap '' TERM INT HUP
+    if [ "$STOP_PHASE" != cleanup ]; then trap '' TERM INT HUP; fi
     if [ -n "$PROBE_PID" ]; then
         proc_tree_terminate "$PROBE_PID" 0 >&2
         PROBE_PID=""
@@ -203,9 +206,6 @@ _dispatch_cleanup() {
     if [ -n "$SHARED_BRANCH" ] && [ -n "$LOCK_ACQUIRED" ]; then
         bash "$LOCK_HELPER" release "$WORKTREE" "$SHARED_BRANCH"
     fi
-    if [ -n "$LEDGER_STARTED" ]; then
-        _emit_end_row "${CODEX_RC:-1}"
-    fi
     if [ -n "$OUTPUT_PID" ]; then
         if [ -z "$CODEX_RC" ]; then
             proc_tree_terminate "$OUTPUT_PID" 0 >&2
@@ -221,12 +221,29 @@ _dispatch_cleanup() {
         [ -n "$JOB_FILE" ] && rm -f "$JOB_FILE" 2>/dev/null
     fi
     [ -n "$REVIEW_HOME" ] && rm -rf "$REVIEW_HOME" 2>/dev/null
+    trap '' TERM INT HUP
+    if [ -n "$LEDGER_STARTED" ]; then
+        if [ -n "$STOP_RC" ]; then
+            _emit_end_row "$STOP_RC"
+        else
+            _emit_end_row "${CODEX_RC:-1}" "$END_OUTCOME"
+        fi
+    fi
     return 0
 }
 trap _dispatch_cleanup EXIT
-trap 'trap "" TERM INT HUP; exit 143' TERM
-trap 'trap "" TERM INT HUP; exit 130' INT
-trap 'trap "" TERM INT HUP; exit 129' HUP
+_stop() {
+    : "${STOP_RC:=$1}"
+    case "$STOP_PHASE" in
+        launch) [ "$!" = "$OUTPUT_PID" ] || return 0 ;;
+        cleanup) return 0 ;;
+    esac
+    trap '' TERM INT HUP
+    exit "$STOP_RC"
+}
+trap '_stop 143' TERM
+trap '_stop 130' INT
+trap '_stop 129' HUP
 
 case "$EXEC_TIMEOUT" in
     ''|*[!0-9]*|0) echo "dispatch-codex-exec.sh: CODEX_EXEC_TIMEOUT must be a positive integer number of seconds, got '$EXEC_TIMEOUT'" >&2; exit 2 ;;
@@ -289,8 +306,6 @@ if [ -n "$SHARED_BRANCH" ]; then
     fi
 fi
 
-# shellcheck disable=SC2034 # read by the sourced arg filter.
-CAF_ACCEPT_CONTEXT_TIER=1
 if ! codex_filter_passthrough_args "$@"; then
     exit 2
 fi
@@ -301,8 +316,6 @@ if [ -n "$REVIEW_SCRATCH" ] && [ "$have_sandbox" -eq 1 ]; then
     exit 2
 fi
 reasoning_effort="$CAF_REASONING_EFFORT"
-context_window="$CAF_CONTEXT_WINDOW"
-export CODEX_CONTEXT_WINDOW="$context_window"
 NEW_ARGS=()
 if [ "${#CAF_NEW_ARGS[@]}" -gt 0 ]; then
     NEW_ARGS=("${CAF_NEW_ARGS[@]}")
@@ -805,7 +818,6 @@ if [ -n "$reasoning_effort" ]; then
     # shellcheck disable=SC2089  # the embedded quotes are intentional TOML string syntax for the -c override; see SC2090 note below where pin_args is expanded
     pin_args="$pin_args -c model_reasoning_effort=\"$reasoning_effort\""
 fi
-pin_args="$pin_args -c model_context_window=$context_window"
 # shellcheck disable=SC2086 # pin_args is a fixed, space-safe flag list
 for _final_arg in $pin_args "$@"; do
     case "$_final_arg" in
@@ -886,6 +898,7 @@ if [ -n "$REVIEW_SCRATCH" ]; then
         echo "dispatch-codex-exec.sh: cannot locate the codex native binary to confine the review sandbox - refusing" >&2
         exit 2
     fi
+    [ ! "$(command -v "$CODEX")" -ef "$REVIEW_NATIVE_DIR/codex" ] || CODEX="$REVIEW_NATIVE_DIR/codex"
     REVIEW_AUTH="${CODEX_HOME:-$HOME/.codex}/auth.json"
     if ! REVIEW_HOME="$(tmpdir 2>/dev/null)" || [ -z "$REVIEW_HOME" ]; then
         REVIEW_HOME=""
@@ -986,6 +999,7 @@ fi
 OUTPUT_PID=$!
 exec 3> "$EVENT_FIFO"
 rm -f "$EVENT_FIFO"
+STOP_PHASE=launch
 if [ "$STDIN_BRIEF" -eq 0 ]; then
     # shellcheck disable=SC2086,SC2090  # pin_args is a fixed, space-safe flag list built above; embedded quotes are intentional, single argv tokens once split
     HIMMEL_CODEX_DISPATCH=1 "$CODEX" exec $pin_args "$@" </dev/null >&3 3>&- &
@@ -1017,6 +1031,9 @@ printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s}\n' \
     "$CODEX_CHILD_PID" "$$" "$(_json_escape "$WORKTREE")" "$STARTED_AT" \
     > "$JOB_FILE" 2>/dev/null
 
+STOP_PHASE=running
+[ -z "$STOP_RC" ] || _stop "$STOP_RC"
+
 wait "$CODEX_CHILD_PID"
 CODEX_RC=$?
 wait "$OUTPUT_PID"
@@ -1037,7 +1054,7 @@ WATCH_PID=""
 if [ -s "$TIMEOUT_FLAG" ]; then
     CODEX_RC=124
     echo "dispatch-codex-exec.sh: codex-exec: TIMEOUT after ${EXEC_TIMEOUT}s - killed tree (worktree $WORKTREE, run $RUN_ID; raise the budget with CODEX_EXEC_TIMEOUT, evidence kept at $JOBS_DIR/failed/)" >&2
-    _emit_end_row 124 timeout
+    END_OUTCOME=timeout
     IFS= read -r TIMEOUT_REASON < "$TIMEOUT_FLAG"
     if [ -f "$JOB_FILE" ]; then
         printf '{"codex_pid":%s,"dispatch_pid":%s,"worktree":"%s","started_at":%s,"reason":"%s"}\n' \
@@ -1046,9 +1063,10 @@ if [ -s "$TIMEOUT_FLAG" ]; then
     fi
     _preserve_job_file
 elif [ "$CODEX_RC" -ne 0 ]; then
-    _emit_end_row "$CODEX_RC"
     _preserve_job_file
-else
-    _emit_end_row 0
 fi
-exit "$CODEX_RC"
+set -m
+STOP_PHASE=cleanup
+trap - EXIT
+_dispatch_cleanup
+exit "${STOP_RC:-$CODEX_RC}"

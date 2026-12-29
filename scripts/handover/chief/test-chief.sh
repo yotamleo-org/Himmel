@@ -159,9 +159,9 @@ check "3884 next records 1m default auto" \
 for command3884 in new next; do
     out3884="$(CHIEF_CONTEXT=1m chief "$command3884" --bucket demorepo --context standard --dry-run)"
     check "3884 $command3884 --context standard overrides env" \
-        "$(printf '%s\n' "$out3884" | grep -c -- '--autocompact 200000')" "1"
+        "$(printf '%s\n' "$out3884" | grep -c -- '--autocompact auto')" "1"
     check "3884 $command3884 standard source is explicit" \
-        "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 200000')" "1"
+        "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit auto')" "1"
     out3884="$(CHIEF_CONTEXT=standard chief "$command3884" --bucket demorepo --context=1m --dry-run)"
     check "3884 $command3884 --context=1m overrides env" \
         "$(printf '%s\n' "$out3884" | grep -c -- '1m explicit auto')" "1"
@@ -173,7 +173,7 @@ for command3884 in new next; do
 done
 out3884="$(CHIEF_CONTEXT=standard chief new --bucket dry3884 --dry-run)"
 check "3884 env opt-down is explicit" \
-    "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit 200000')" "1"
+    "$(printf '%s\n' "$out3884" | grep -c -- 'standard explicit auto')" "1"
 resolved3884="$(. "$REPO_REAL/scripts/lib/chief-context.sh"; chief_context_default 0 1m; printf '%s %s' "$CHIEF_CONTEXT_RESOLVED_MODE" "$CHIEF_CONTEXT_RESOLVED_SOURCE")"
 check "3884 non-chief ignores env and stays standard" "$resolved3884" "standard default"
 
@@ -307,7 +307,7 @@ out7b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PRO
 check "7 next --arm reports armed" "$(printf '%s\n' "$out7b" | grep -c '^armed: ')" "1"
 check "7 arm log written" "$([ -f "$log7B" ] && echo yes)" "yes"
 check "3884 explicit context reaches actual arm input" "$(grep -c 'context=standard$' "$log7B")" "1"
-check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit 200000')" "1"
+check "3884 explicit context agrees with printed launch" "$(printf '%s\n' "$out7b" | grep -c -- 'standard explicit auto')" "1"
 check "7 arm log carries armed/signal/deadline/session" \
     "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
 check "7945 next --arm exports the predecessor's session name to the arm" \
@@ -2087,10 +2087,20 @@ next120() {
         ACTION_ZERO_SCRIPT="$fx120/az-stub.sh" CLAUDE_CONFIG_DIR="$fx120/cfg" CLAUDE_CODE_SESSION_ID="$sid120" \
         bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$3" bash "$4" next --bucket "$5" ${6:+--doc "$6"}' _ "$fixture_repo" "$root" "$tmp/work120" "$C" "$1" "${2:-}"
 }
-doc_outside() { LC_ALL=C awk '{ b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b } END { print w - db }' "$1"; }
+doc_outside() {
+    PIN="${tmp:?missing fixture root}" LC_ALL=C awk '
+        BEGIN { t = ENVIRON["PIN"] }
+        { while ((i = index($0, t))) $0 = substr($0, 1, i - 1) "/srv/doc-budget-fixed-length-root0" substr($0, i + length(t)) }
+        { b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b }
+        END { print w - db }' "$1"
+}
 doc_whole() { wc -c "$1" | awk '{ print $1 }'; }
 section_of() { awk -v h="## $2" '$0 == h { f = 1; next } f && /^## / { exit } f' "$1"; }
 seg_of() { printf '%s\n' "$1" | sed -n 's/^queue: //p' | tr '|' '\n' | grep -F -- "$2" | head -n 1 | sed 's/^ *//; s/ *$//'; }
+
+sample120() { printf 'See %s/next.md\n## Current direction\nWork\n## Queue\n%s/open.md\n' "$tmp" "$tmp" | doc_outside -; }
+check "120 the sample measures 99 bytes outside Current direction under both roots" \
+    "$(sample120) $(tmp="$tmp/longer-fixture-root" sample120)" "99 99"
 
 out120="$(chief new --bucket b120)"
 docA120="$root/tester/b120/DEMO-nextleg-${today}A-chief.md"

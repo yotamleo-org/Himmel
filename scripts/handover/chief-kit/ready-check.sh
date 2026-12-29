@@ -54,7 +54,7 @@
 #      check-ci.sh; a >100-thread PR cannot silently short-circuit to PASS. 3b: a resolved CodeRabbit thread with no non-bot reply in its last five comments FAILs (path:line, thread id).
 #   4. CR ledger: <git-common-dir>/cr-critic-scores.jsonl has >=1 row for
 #      <head-sha> with status "ok": a critic avail row (not claude,
-#      claude-floor or codex-adv), or an evidence/judge-go/dependabot-go row for
+#      claude-floor or codex-adv), or a judge-go/dependabot-go row for
 #      this PR branch (dependabot-go: scripts/cr/dependabot-go.sh, a signed judge
 #      GO at this head on a Dependabot manifest-only PR). Another station's row in scope counts only when an imported, signed bundle covers it, and a PASS names the stations.
 #   5. Some non-merge commit of the PR carries the attestation trailers the
@@ -252,8 +252,8 @@
 #      library is loaded. Not part of `--only 7`.
 #
 # 23. Core on the real PR (runs after check 7): every path the PR touches, the new names from
-#      the files list checks 5 and 9 read plus the old names of renamed files from a call of its
-#      own, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
+#      the files list checks 5 and 9 read plus the old names of renamed files from the same
+#      reading, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
 #      every [KEY] of the title (ticket_keys_from_title), with scripts/ci/core-paths.txt of this
 #      script's tree and the project's mirror (jira_mirror_dir), through scripts/lib/core-spec-lines.sh; a CORE answer then needs
 #      `release spec-check` to say `SPEC ok`. NOT-CORE, a signed spec and BYPASS pass; CORE with
@@ -702,6 +702,17 @@ fi
 
 RESULT=0
 mark_fail() { RESULT=1; }
+PRF_DIR=$(mktemp -d "${TMPDIR:?}/ready-check-files.XXXXXX" 2>/dev/null) || PRF_DIR=""  # swallow-ok: no scratch fails every kept_files call below  # prim-ok: ready-check sources no prim.sh
+kept_files() {
+    [ -n "$PRF_DIR" ] || return 1
+    if [ ! -e "$PRF_DIR/rc" ]; then
+        local head="$SHA"
+        [ -n "$head" ] || head=$("$GH" pr view "$PR" --repo "$nwo" --json headRefOid --jq '.headRefOid') || head=""
+        if [ -n "$head" ] && GH_CMD="$GH" bash "$SELF_DIR/../../lib/gh-pr-snapshot.sh" --files "$nwo" "$PR" "$head" > "$PRF_DIR/files"; then echo 0 > "$PRF_DIR/rc"; else echo 1 > "$PRF_DIR/rc"; fi
+    fi
+    [ "$(cat "$PRF_DIR/rc" 2>/dev/null)" = 0 ] || return 1  # swallow-ok: an unreadable marker reads as failed
+    jq -r "$1" "$PRF_DIR/files"
+}
 rc_opt_reads=""
 opt_reads_start() {
     [ -n "$rc_opt_reads" ] || rc_opt_reads=$(mktemp -t ready-check-opt.XXXXXX 2>/dev/null) || rc_opt_reads=""  # swallow-ok: no scratch file only loses the refused rows of optional reads  # prim-ok: ready-check sources no prim.sh
@@ -1349,7 +1360,8 @@ else
                 fromjson? | select(.head == $h and .status == "ok") |
                 select((.kind == "avail" and (.model | type) == "string" and .model != ""
                         and .model != "claude" and .model != "claude-floor" and .model != "gemini-floor" and .model != "codex-floor" and .model != "codex-adv")
-                    or ((.kind == "evidence" or .kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true))
+                    or ((.kind == "dependabot-go" or (.kind == "judge-go" and (.cross_family // false) != true
+                            and ((.source // "") | tostring | contains("/delta-noop-") | not)))
                         and $b != "" and .branch == $b
                         and (.kind != "dependabot-go" or ((.pr | type) == "number" and (.pr | tostring) == $p)))) |
                 (.station_id // "local")' 2>/dev/null)
@@ -1362,8 +1374,8 @@ else
                     and ((.repo // "") | ascii_downcase) == $r
                     and (.source | type) == "string" and .source != ""
                     and (.source_sha256 | type) == "string" and (.source_sha256 | test("^[0-9a-f]{64}$"))
-                    and ((.delta // "") == "" or .delta == "no-op")) |
-                [.source, .source_sha256, (.delta // "-"), (.root_head // "-"), (.root_source // "-"), (.root_source_sha256 // "-")] | @tsv' 2>/dev/null)
+                    and (.delta // "") == "") |
+                [.source, .source_sha256] | @tsv' 2>/dev/null)
             n_cf=0
             [ "${n_plain:-0}" -lt 1 ] || cf_sources=""
             if [ -n "$cf_sources" ]; then
@@ -1383,32 +1395,10 @@ else
                     cf_sc=$(go_verdict_scope "$cf_anc" "" 2>/dev/null) || exit 1  # swallow-ok: unresolvable scope fails closed
                     cf_vdir="$cf_rt/$cf_sc/verdicts"
                     cf_ok=0
-                    while IFS=$'\t' read -r cf_src cf_digest cf_delta cf_rhead cf_rsrc cf_rdigest; do
+                    while IFS=$'\t' read -r cf_src cf_digest; do
                         [ -n "$cf_src" ] || continue
                         cf_sup="" cf_valid=0
                         case "$cf_src" in
-                            (judge:*/delta-noop-*)
-                                [ "$cf_delta" = "no-op" ] || continue
-                                cf_ref=${cf_src#judge:}
-                                cf_qid=${cf_ref%%/*}
-                                case "$cf_qid" in
-                                    (''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*..*|go-pr-*|dsk[0-9]*|lane-pr*) continue ;;
-                                esac
-                                [ "${cf_ref#*/}" = "delta-noop-$SHA" ] || continue
-                                if ! cf_proof=$(go_cf_noop_root "$cf_rt" "$cf_qid" "$PR" "$ledger_branch" "$PWD" "$SHA" "$cf_anc" 2>&1); then
-                                    printf '%s\n' "$cf_proof"
-                                    continue
-                                fi
-                                read -r _ cf_p_noop cf_p_rname cf_p_rsha cf_p_rhead _ <<< "$cf_proof"
-                                if [ "$cf_p_noop" != "$cf_digest" ]; then
-                                    echo "no-op digest differs from the ledger row"
-                                    continue
-                                fi
-                                if [ "judge:$cf_qid/$cf_p_rname" != "$cf_rsrc" ] || [ "$cf_p_rsha" != "$cf_rdigest" ] || [ "$cf_p_rhead" != "$cf_rhead" ]; then
-                                    echo "root binding differs from the ledger row"
-                                    continue
-                                fi
-                                cf_valid=1 ;;
                             (judge:*/*)
                                 cf_ref=${cf_src#judge:}
                                 cf_qid=${cf_ref%%/*}
@@ -1475,6 +1465,22 @@ else
                         | ((.detail // "") | tostring | capture("^trivial-descendant of reviewed head (?<r>[0-9a-f]{40}) ").r? // empty)] as $revs
                     | $rows[] | select(.kind == "avail" and .status == "ok" and (.head | type) == "string" and (.head as $x | any($revs[]; . == $x))
                         and (.model | type) == "string" and .model != "" and (.model | IN("claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv") | not) and mine) | .head' 2>/dev/null) || item4_anc=""
+                item4_seen=$item4_anc item4_anc="" item4_base=""
+                if [ -n "$item4_seen" ]; then
+                    item4_base=$("$GH" api "repos/$nwo/pulls/$PR" --jq '[.base.ref,.base.sha,.head.sha]|@tsv' 2>/dev/null | cut -f2)  # swallow-ok: an unread base carries no review below
+                fi
+                while IFS= read -r item4_h; do
+                    [ -n "$item4_h" ] || continue
+                    if item4_main=$(bash "$SELF_DIR/../../cr/review-round.sh" clean-merge-forward "$item4_h" "$SHA" 2>/dev/null); then  # swallow-ok: rc is the answer, a refusal carries no review
+                        if [[ "$item4_base" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$item4_main" "$item4_base" 2>/dev/null; then
+                            item4_anc="$item4_anc${item4_anc:+$'\n'}$item4_h"
+                        else
+                            cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: the main commit ${item4_main:0:8} is not in the base GitHub names for this pull request (or that base could not be read, or git fetch origin is owed) - run /pr-check at this head"
+                        fi
+                    else
+                        cf_notes="${cf_notes:+$cf_notes; }the review of ${item4_h:0:8} does not carry: ${SHA:0:8} is not a clean merge of main into it (or git fetch origin is owed) - run /pr-check at this head"
+                    fi
+                done <<< "$(printf '%s\n' "$item4_seen" | sort -u)"
                 n=0
                 [ -z "$item4_anc" ] || n=$(printf '%s\n' "$item4_anc" | wc -l | tr -d ' ')
             fi
@@ -1522,7 +1528,7 @@ else
                 fi
                 echo "[PASS] 4. CR ledger: $n row(s) for $SHA with status=ok$item4_sfx"
             else
-                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound evidence/judge-go row for $SHA with status=ok ($ledger)"
+                echo "[FAIL] 4. CR ledger: no critic avail or branch-bound judge-go row for $SHA with status=ok ($ledger)"
                 [ -z "${cf_notes:-}" ] || printf '       %s\n' "${cf_notes//$'\n'/; }"
                 mark_fail
             fi
@@ -1533,7 +1539,7 @@ else
 fi
 
 commits_json=$(printf '%s' "$snapshot" | jq -c '.[0].commits' 2>/dev/null)
-files_json=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 5, 9, 10 and 11 fail closed on
+files_json=$(kept_files '.filename') || files_json=""  # swallow-ok: a failed or partial read is an empty list, which checks 5, 9, 10 and 11 fail closed on
 ATTEST_HELPER="$(cd "$SELF_DIR/../../lib" && pwd)/attest-trailers.sh"
 
 if [ -z "$commits_json" ] || [ "$commits_json" = "null" ]; then
@@ -1752,9 +1758,9 @@ dep_pr_generated() {
     fi
     [ "$author" = "app/dependabot" ] || return 1
     files="${files_json:-}"
-    [ -n "$files" ] || files=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[].filename' 2>/dev/null) || return 1  # swallow-ok: an unreadable list is not a dependency-only PR
+    [ -n "$files" ] || files=$(kept_files '.filename') || return 1  # swallow-ok: an unreadable list is not a dependency-only PR
     [ -n "$files" ] || return 1
-    prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable rename list is not a dependency-only PR
+    prev=$(kept_files '.previous_filename // empty' 2>/dev/null) || return 1  # swallow-ok: an unreadable rename list is not a dependency-only PR
     [ -z "$prev" ] || files="$files
 $prev"
     bad=$(printf '%s\n' "$files" | grep -Ev '(^|/)(package\.json|package-lock\.json|bun\.lock|requirements[A-Za-z0-9._-]*\.txt)$' || true)  # swallow-ok: every name a manifest is grep rc 1, and an empty set is the answer
@@ -1994,7 +2000,7 @@ if [ "$ONLY7" -eq 0 ]; then
             core_out="FAIL unread (cannot read the title's keys with $core_lib/ticket-status.sh)"
         elif [ -z "${files_json:-}" ]; then
             core_out="FAIL unread (cannot read the PR's files)"
-        elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
+        elif ! core_prev=$(kept_files '.previous_filename // empty'); then
             core_out="FAIL unread (cannot read the PR's renamed files)"
         elif [ ! -f "$SELF_DIR/../../lib/core-spec-lines.sh" ]; then
             core_out="FAIL unread (no core-spec-lines.sh at $core_lib)"
@@ -2095,7 +2101,7 @@ if [ "$ONLY7" -eq 0 ]; then
             ev_out="FAIL unread (cannot read the title's keys with $ev_lib/ticket-status.sh)"
         elif [ -z "${files_json:-}" ]; then
             ev_out="FAIL unread (cannot read the PR's files)"
-        elif ! ev_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
+        elif ! ev_prev=$(kept_files '.previous_filename // empty'); then
             ev_out="FAIL unread (cannot read the PR's renamed files)"
         elif [ ! -f "$ev_req" ] || [ ! -f "$ev_cli" ]; then
             ev_out="FAIL unread (no required.sh at $ev_req or ticket-policy-cli.mjs at $ev_cli)"
@@ -2162,15 +2168,43 @@ pr_mb_done=0
 _TIMEOUT_BIN=""
 # shellcheck source=../../lib/timeout-bin.sh
 . "$(cd "$SELF_DIR/../../lib" && pwd)/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: an empty _TIMEOUT_BIN leaves the fetches unbounded, and item 19 FAILs on it
-pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 15} git "$@"; }
+pr_mb_git() { ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "${pr_t:-15}"} git "$@"; }
+pr_fetch_why=""
+pr_fetch_spent=0
+pr_t=""
+pr_fetch_git() {
+    local limit="${READY_CHECK_FETCH_LIMIT:-25}" try=1 rc words first="" log start=$SECONDS at pr_t
+    case "$limit" in ''|0*|*[!0-9]*|???*) limit=25 ;; esac
+    [ "$limit" -le 25 ] || limit=25
+    pr_fetch_why="timed out, the run's ${limit} s for fetches are used up"
+    log=$(mktemp -t ready-check-fetch.XXXXXX 2>/dev/null) || log=/dev/null  # swallow-ok: no file loses git's words only, the exit code still decides
+    while :; do
+        pr_t=$((limit - pr_fetch_spent - (SECONDS - start)))
+        [ "$pr_t" -gt 0 ] || break
+        at=$SECONDS; rc=0; pr_mb_git fetch "$@" >"$log" 2>&1 || rc=$?
+        [ "$rc" -ne 0 ] || { pr_fetch_why=""; break; }
+        words=$(tr -s '[:space:]' ' ' < "$log" | sed 's#://[^[:space:]]*@#://#g')
+        case "$rc" in 124|137) [ $((SECONDS - at)) -lt $((pr_t - 1)) ] || words="timed out, limit ${limit} s${words:+: $words}" ;; esac
+        pr_fetch_why="${words:-git exit $rc}"
+        first="${first:-$pr_fetch_why}"
+        [ "$try" -lt 3 ] && [ $((limit - pr_fetch_spent - (SECONDS - start))) -gt "$try" ] || break
+        sleep "$try"; try=$((try + 1))
+    done
+    pr_fetch_spent=$((pr_fetch_spent + SECONDS - start))
+    [ "$log" = /dev/null ] || rm -f "$log"
+    [ -n "$pr_fetch_why" ] || return 0
+    [ -z "$first" ] || [ "$first" = "$pr_fetch_why" ] || pr_fetch_why="first try: $first; last try: $pr_fetch_why"
+    return 1
+}
+pr_fetch_absent() { printf '%s' "${pr_fetch_why:-fetched, but the pull request head does not hold it: it moved, or the sha is wrong}"; }
 pr_fetch() {
     if [ "$pr_fetch_done" -eq 0 ]; then
         pr_fetch_done=1
-        if ! pr_mb_git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' 2>/dev/null; then
-            pr_mb_err="cannot fetch origin/main"
+        if ! pr_fetch_git -q origin '+refs/heads/main:refs/remotes/origin/main'; then
+            pr_mb_err="cannot fetch origin/main: $pr_fetch_why"
         elif ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
-            && { ! pr_mb_git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
-            pr_mb_err="cannot fetch PR head $SHA"
+            && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then
+            pr_mb_err="cannot fetch PR head $SHA: $(pr_fetch_absent)"
         fi
     fi
     [ -z "$pr_mb_err" ]
@@ -2456,8 +2490,8 @@ check_proof_bar() {
             return 0
         fi
     elif ! git cat-file -e "$h7b^{commit}" 2>/dev/null \
-        && { ! pr_mb_git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$h7b^{commit}" 2>/dev/null; }; then
-        echo "[FAIL] 7b. proof bar not checked (cannot fetch PR head $h7b)"
+        && { ! pr_fetch_git -q origin "refs/pull/$PR/head" || ! git cat-file -e "$h7b^{commit}" 2>/dev/null; }; then
+        echo "[FAIL] 7b. proof bar not checked (cannot fetch PR head $h7b: $(pr_fetch_absent))"
         mark_fail
         return 0
     fi
@@ -2507,7 +2541,7 @@ if [ "$ONLY7" -eq 0 ]; then
 plug_prev=""
 plug_prev_ok=1
 if [ -n "$files_json" ]; then
-    plug_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || plug_prev_ok=0  # swallow-ok: rc checked, an unreadable rename list FAILs check 9
+    plug_prev=$(kept_files '.previous_filename // empty' 2>/dev/null) || plug_prev_ok=0  # swallow-ok: rc checked, an unreadable rename list FAILs check 9
 fi
 plug_files=$(printf '%s\n%s\n' "$files_json" "$plug_prev" | grep -E '^marketplace/plugins/[^/]+/' || true)
 if [ -z "$files_json" ]; then
@@ -2752,7 +2786,7 @@ bash scripts/ci/run-shell-tests.sh --shard ${{ matrix.shard }}/8 .
 SUITES: ${{ inputs.suites }}
 LINES
 )
-        patch=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq ".[] | select(.filename == \"$1\") | .patch // empty" 2>/dev/null) || { wf_why="cannot read the diff of $1"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        patch=$(kept_files "select(.filename == \"$1\") | .patch // empty") || { wf_why="cannot read the diff of $1"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         [ -n "$patch" ] || { wf_why="the diff of $1 is not available"; return 1; }
         bad=$(printf '%s\n' "$patch" | WF_WIRING_LINES="$wiring_lines" awk -v frag=" && inputs.suites == ''" '
             function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -2847,7 +2881,7 @@ EOF
         rows=$("$GH" run list --repo "$nwo" --workflow "$1" --event workflow_dispatch --branch "$wf_branch" --json databaseId,event,status,conclusion,headSha,headBranch,displayTitle --limit 20 2>/dev/null) || { wf_why="cannot list the branch's dispatch runs"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         rows=$(printf '%s' "$rows" | jq -r --arg h "$SHA" --arg b "$wf_branch" '.[] | select(.event == "workflow_dispatch" and .status == "completed" and .conclusion == "failure" and .headBranch == $b and .headSha != $h and ((.displayTitle // "") | startswith("macos-cadence suites:") | not)) | "\(.databaseId) \(.headSha)"' 2>/dev/null)  # swallow-ok: unparsable runs read as none, which returns 1 on the next line
         [ -n "$rows" ] || return 1
-        prev_files=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
+        prev_files=$(kept_files '.previous_filename // empty' 2>/dev/null) || { wf_why="cannot read the paths the PR renames from"; return 1; }  # swallow-ok: a failed read sets wf_why and returns 1
         if ! git cat-file -e "$SHA^{commit}" 2>/dev/null \
             && { ! git fetch -q origin "refs/pull/$PR/head" 2>/dev/null || ! git cat-file -e "$SHA^{commit}" 2>/dev/null; }; then  # swallow-ok: a failed fetch is reported through wf_why on the next line
             wf_why="cannot fetch PR head $SHA to compare it with an earlier dispatch"
@@ -2890,7 +2924,7 @@ EOF
         return 1
     }
     wf_undispatchable_ok=1
-    wf_undispatchable=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | select(.status == "removed" or .status == "added" or .status == "renamed") | .filename' 2>/dev/null) || wf_undispatchable_ok=0
+    wf_undispatchable=$(kept_files 'select(.status == "removed" or .status == "added" or .status == "renamed") | .filename') || wf_undispatchable_ok=0
     if [ "$wf_undispatchable_ok" -eq 0 ]; then
         wf_err="cannot read which workflow files the PR removes"
     else
@@ -2958,7 +2992,7 @@ if [ "$ONLY7" -eq 0 ]; then
 if [ -z "$files_json" ]; then
     echo "[FAIL] 11. cannot read PR files — added-but-unwired files not checked"
     mark_fail
-elif ! unw_added=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | select(.status == "added") | .filename' 2>/dev/null); then
+elif ! unw_added=$(kept_files 'select(.status == "added") | .filename'); then
     echo "[FAIL] 11. cannot read which files the PR adds — added-but-unwired files not checked"
     mark_fail
 elif [ -z "$unw_added" ]; then
@@ -3282,7 +3316,7 @@ check_outside_pr() {
         o16_fail c "the latest lint run of workflow CI at $o_h7 is $o_lint, want SUCCESS: the CI run, or a maintainer's approve-and-run for a fork"
     fi
 
-    o_files=$("$_TIMEOUT_BIN" -k 5 20 "$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || o_frc=1  # swallow-ok: a failed read fails 16d and 16g just below
+    o_files=$(kept_files '.filename, (.previous_filename // empty)') || o_frc=1  # swallow-ok: a failed read fails 16d and 16g just below
     [ -n "$o_files" ] || o_frc=1
     o_surf=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$o_anchor/scripts/ci/outside-lint-surface.txt" 2>/dev/null) || o_surf=""  # swallow-ok: an unreadable or empty list fails 16d just below
     if [ "$o_frc" -ne 0 ]; then

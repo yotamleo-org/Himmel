@@ -36,12 +36,12 @@ cmd() { bash -p "$CMD" "$@" > /dev/null 2>&1; rc=$?; }
 place_state() { if [ -e "$BIN" ]; then echo placed; else echo absent; fi; }
 today_runs() { printf '{}' | bash -p "$HERE/phase-entry.sh" PostToolUse shell-chain 9 'echo today' 2>&1; }
 zeros=0000000000000000000000000000000000000000000000000000000000000000
-write_pin() { printf '%s\n' "PHASE_PIN_PROGRAM=$1" "PHASE_PIN_WRAPPER=$zeros" "PHASE_PIN_ENTRY='shell-chain $zeros $zeros'" > "$PIN"; }
+write_pin() { printf '%s\n' '# shellcheck shell=bash' "export PHASE_PIN_PROGRAM=$1" "export PHASE_PIN_WRAPPER=$zeros" "export PHASE_PIN_ENTRY='shell-chain $zeros $zeros'" > "$PIN"; }
 
 check "no pin file: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: no pin file in this checkout; nothing changed
 rc=1"
 check "no pin file: nothing placed" "$(place_state)" "absent"
-printf '%s\n' "PHASE_PIN_WRAPPER=$zeros" > "$PIN"
+printf '%s\n' "export PHASE_PIN_WRAPPER=$zeros" > "$PIN"
 check "a pin file without a program line: on is refused, and says why" "$(bash -p "$CMD" on "$built" "$digest" 2>&1; echo "rc=$?")" "phase program: the pin file of this checkout has no program line for this computer; nothing changed
 rc=1"
 write_pin "$zeros"
@@ -103,7 +103,7 @@ mkdir -p "$tmp/slow-mv"
 printf '#!/bin/sh\n"%s" "$@" || exit\ncase "$3" in */.himmel/phase/himmel) [ -e "%s/ran" ] || { : > "%s/ran"; bash -p "%s" on "%s/second" %s > /dev/null 2>&1; echo $? > "%s/second-rc"; } ;; esac\n' \
     "$(command -v mv)" "$tmp" "$tmp" "$CMD" "$tmp" "$(sha_of "$tmp/second")" "$tmp" > "$tmp/slow-mv/mv"
 chmod 755 "$tmp/slow-mv/mv"
-printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+printf 'export PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
 PATH="$tmp/slow-mv:$PATH" bash -p "$CMD" on "$built" "$digest" > /dev/null 2>&1
 check "two on side by side: the record is the standing program's" "$(sed -n 's/^sha256=//p' "$RECORD")" "$(sha_of "$BIN")"
 check "two on side by side: the second is refused" "$(cat "$tmp/second-rc")" "1"
@@ -158,7 +158,7 @@ check "no new file can be made: the caller's folder is left alone" "$(find "$tmp
 check "no new file can be made: the lock is gone" "$([ -d "$HOME/.himmel/phase/.lock" ] && echo held || echo free)" "free"
 
 cmd on "$built" "$digest"
-printf 'PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
+printf 'export PHASE_PIN_PROGRAM=%s\n' "$(sha_of "$tmp/second")" >> "$PIN"
 printf 'PreToolUse one x y z\n' > "$tmp/list"
 cat > "$tmp/no-cp/cp" <<NOCP
 #!/bin/sh

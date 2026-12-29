@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the route engine sources are present, embed their rules table, and that table names exactly the four existing stdout words and launches only on an admit verdict.
 # not-shown: Go execution. go vet, the race tests, the lifecycle, delegation and cross-family behaviour run in scripts/himmel/test-route-engine.sh and the Control plane workflow. The engine has no live caller.
-# mutate: controlplane/internal/route/policy.json:4
+# mutate: controlplane/internal/route/policy.json::"stdout_words": [::+2
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
