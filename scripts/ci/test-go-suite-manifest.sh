@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a Go test file that did not run is never listed as run, and a cut report reads as partial.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -98,7 +98,7 @@ else
   write_manifest "$T/m1.txt" --report node "$T/node.jsonl" .
   if [ "$wrc" = 0 ]; then ok "M1: writer exit 0"; else bad "M1: writer exit $wrc: $(head -3 "$T/m1.txt.stdout")"; fi
   same_lines "M1: node pass/fail/all-skipped/crash/empty, describe-all-skipped, todo-only, all-skipped parent, mixed" "$T/m1.txt" \
-    "ran 0 node/pass.test.mjs" "ran 1 node/fail.test.mjs" "skip node/allskip.test.mjs" "ran 1 node/crash.test.mjs" \
+    "partial" "ran 0 node/pass.test.mjs" "ran 1 node/fail.test.mjs" "skip node/allskip.test.mjs" "ran 1 node/crash.test.mjs" \
     "skip node/describe-skip.test.mjs" "skip node/todo.test.mjs" "skip node/parent.test.mjs" "ran 0 node/mixed.test.mjs"
   one_notice "M9 (node): mixed file reads ran 0 with one js-suite-mixed notice" "$T/m1.txt.stdout" node/mixed.test.mjs
 
@@ -682,7 +682,8 @@ if grep -qF -- '--report node "$RUNNER_TEMP/node-himmel-bus.jsonl" marketplace/p
   ok "M12j: himmel-bus keeps the list of what its test step reported"
 else bad "M12j: no manifest step reads the himmel-bus report: [$hb]"; fi
 for label in readiness-adapter trust where-are-we lessons himmelctl; do
-  if grep -B2 -E -- "--label [a-z-]+/$label -- " "$CI_YML" | grep -qF '!cancelled()'; then
+  near=$(grep -B2 -E -- "--label [a-z-]+/$label -- " "$CI_YML")
+  if grep -qF '!cancelled()' <<< "$near"; then
     ok "M14: the $label step runs after a red step before it"
   else bad "M14: a red step before $label cuts its list (no !cancelled())"; fi
 done
