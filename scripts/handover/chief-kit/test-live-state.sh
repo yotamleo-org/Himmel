@@ -255,6 +255,10 @@ check '19. digest refuses a missing document' 1 "$rc"
 bash "$SCRIPT" "$digest_doc" --digest --nonce N61=changed >/dev/null 2>&1; rc=$?
 check '19. digest cannot mix with render-only arguments' 2 "$rc"
 
+cp -R "$HANDOVER_DIR" "$tmp/budget-root" || exit 1
+budget_cases() {
+local fails=0 HANDOVER_DIR="$tmp/budget-root"
+local d1="$HANDOVER_DIR/b/${d1##*/}"
 budget_doc="$HANDOVER_DIR/b/HIMMEL-nextleg-BG-chief.md"
 printf '# c\n\n## Live state\n\nworkers: none %s\nqueue: none\nlast GO: none\nacked: none\n\n## Results\n' "$(printf 'x%.0s' $(seq 1 300))" > "$budget_doc"
 budget_tick() { TICK_DOCTOR_TTL_MIN=0 TICK_WORKTREE_ORPHANS_PROBE="$tmp/no-wt-orphans-probe" TICK_STATE_DIR="$tmp/tickstate" TICK_TMPDIR="$tmp" TICK_LAUNCH_DIR="$tmp" bash "$HERE/tick.sh" --doc "$budget_doc" --token test-token --workers "$d1" 2>/dev/null; }
@@ -282,6 +286,10 @@ doc_pad 77019 > "$budget_doc"
 check '20c. 9649: the VG-sized fixture is 77019 bytes' 77019 "$(wc -c < "$budget_doc" | tr -d ' ')"
 case "$(LIVESTATE_BUDGET_BYTES=100000 budget_tick)" in *'doc-over-read-limit='*'/48000: the whole doc will not read in one Read'*) r=flagged ;; *) r=silent ;; esac
 check '20c. 9649: the 77019-byte VG successor doc size is flagged with the read-limit reason' flagged "$r"
+return "$fails"
+}
+budget_cases &
+budget_pid=$!
 
 wk="$HANDOVER_DIR/b/HIMMEL-nextleg-M1A-chief.md"
 wm="${wk%.md}.fleet.json"
@@ -438,5 +446,6 @@ TMPDIR="$tmp/not-a-dir" bash "$SCRIPT" "$af" >/dev/null 2>&-; rc=$?
 check '26. no record dir and a closed stderr still exit with the render status' 0 "$rc"
 unset LIVE_STATE_JIRA_CMD JIRA_STUB_DB TMPDIR
 
+wait "$budget_pid" || fails=$((fails + $?))
 [ "$t1" = tok-one ] || { echo "FAIL - setup: lock token [$t1]"; fails=$((fails+1)); }
 [ "$fails" -eq 0 ] && echo "PASS" || { echo "$fails FAILED"; exit 1; }

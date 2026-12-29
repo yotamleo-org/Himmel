@@ -20,7 +20,7 @@
     {
       "kind": "config-audit",
       "class": "escalate",
-      "group": "needs-you",
+      "group": "dm",
       "sender": "scripts/lib/config-audit.sh",
       "pin": "reply --kind config-audit \"$chat\" \"$text\"",
       "sample": "A session changed .env: JIRA_API_TOKEN. Blocks: nothing. Do: check it was you, else restore the file from its backup"
@@ -369,6 +369,26 @@
       }
     },
     {
+      "kind": "cadence:daily-suites",
+      "class": "monitor",
+      "sender": "scripts/ci/daily-suites.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a red or missing suite on main needs a repair by a person or a worker, not a fixed command"
+      }
+    },
+    {
+      "kind": "cadence:daily-suites-missed",
+      "class": "monitor",
+      "sender": "scripts/ci/daily-suites.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "a day without a result has no single safe repair command"
+      }
+    },
+    {
       "kind": "cadence:station-pulse",
       "class": "monitor",
       "sender": "scripts/observability/station-state-pulse.sh",
@@ -568,6 +588,16 @@
       "kind": "cadence:pipeline-harvest",
       "class": "monitor",
       "sender": "scripts/luna/pipeline-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:pipeline-harvest-enrich-queue",
+      "class": "monitor",
+      "sender": "scripts/luna/enrich-queue-alert.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",
@@ -882,6 +912,16 @@
     },
     {
       "kind": "cadence:grafana-Scheduled_eval_has_no_ledger_series",
+      "class": "monitor",
+      "sender": "scripts/observability/grafana-cadence-hook.ts",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "the line reports a symptom (a Grafana rule, a rate), not one fault a verb can fix"
+      }
+    },
+    {
+      "kind": "cadence:grafana-Observability_scrape_target_or_expected_metrics_absent",
       "class": "monitor",
       "sender": "scripts/observability/grafana-cadence-hook.ts",
       "on-alert": {

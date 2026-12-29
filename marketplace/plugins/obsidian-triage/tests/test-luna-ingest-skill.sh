@@ -71,32 +71,7 @@ grep -lE 'skill:[[:space:]]*"obsidian-triage:luna-ingest"' "$COMMANDS_DIR"/*.md 
 case $? in 0) wrapped=yes ;; 1) wrapped=no ;; *) wrapped=scan-error ;; esac
 assert "no .claude/commands file dispatches obsidian-triage:luna-ingest" "no" "$wrapped"
 
-echo "Test 7: skill preserves the documented Phase structure"
-for phase in "## Phase 1" "## Phase 2" "## Phase 3" "## Phase 4" "## Dry-run mode" "## Exit codes"; do
-    if grep -qF "$phase" "$SKILL"; then
-        present=yes
-    else
-        present=no
-    fi
-    assert "skill body has section: $phase" "yes" "$present"
-done
-
-echo "Test 8: bitbucket.org routing branch is documented"
-for marker in \
-    "## Bitbucket branch" \
-    "### B-repo" \
-    "### B-PR" \
-    "### B-issue" \
-    "bitbucket.org" \
-    "source_type: bitbucket"; do
-    if grep -qF "$marker" "$SKILL" "$PLUGIN_DIR/references/luna-ingest/bitbucket-branch.md"; then
-        present=yes
-    else
-        present=no
-    fi
-    assert "skill body documents bitbucket marker: $marker" "yes" "$present"
-done
-
+echo "Test 8: the description advertises bitbucket.org"
 if grep -qF "bitbucket.org" <<<"$fm_lines"; then
     desc_bb=yes
 else

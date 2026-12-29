@@ -1,9 +1,10 @@
 // Journey J3: the Configure page (it replaced Settings and Setup) with its four group tiles, and the Board follows the tracker source.
+import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test, expect, type Page } from "@playwright/test";
-import { boot, type Harness, type TrackerKind } from "./fixtures";
+import { join, resolve } from "node:path";
+import { test, expect, type Page, type Locator } from "@playwright/test";
+import { boot, buildFeed, stopChild, type Harness, type TrackerKind } from "./fixtures";
 import { openArea } from "./nav-helper";
 import { randomBytes, scryptSync } from "node:crypto";
 import { stubKeyring } from "../keyring-stub";
@@ -17,7 +18,7 @@ function sessionStub(dir: string) {
     const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify({ user: "operator", password }) });
     return (r.headers.get("set-cookie") ?? "").split(";")[0];
   };
-  return { env: keyring.env, cookie };
+  return { env: keyring.env, cookie, password };
 }
 
 let h: Harness;
@@ -323,4 +324,152 @@ test("J3. the Remote setup tile shows each part's state and its next action, and
     else process.env.CONFIG_UI_REMOTE_SETUP = kept;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+async function show(page: Page, row: Locator, name: string) {
+  await row.waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await expect(page.locator("html")).toHaveCSS("color-scheme", theme);
+      await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      expect(await row.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width + 1);
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}-${width}-${theme}.png`), animations: "disabled" });
+    }
+  }
+}
+
+test("Configure shows which agents use a setting and when the preview takes effect", async ({ page }) => {
+  h = await boot({}, { tracker: "jira" });
+  await page.goto(h.url);
+  await page.locator('button.tile[data-tile="scope"]').click();
+  const scope = page.locator("#tile-scope"), plugins = scope.locator(".setrow").filter({ hasText: "Plugin set" }).first();
+  await plugins.locator('button[data-target="lean"]').click();
+  await expect(plugins.locator(".plan")).toContainText("dry-run · nothing has changed");
+  await show(page, plugins, "plugins");
+  const effect = "the next Claude Code session (Claude Code only)";
+  expect.soft(await plugins.locator(":scope > .ro").first().innerText()).toContain(effect);
+  expect.soft(await plugins.locator(".plan").innerText()).toContain(effect);
+  await plugins.locator('[data-act="close"]').click();
+  for (const id of ["source-host", "folders", "machine", "answers"]) {
+    const cat = scope.locator(`[data-cat="${id}"]`);
+    await cat.locator("summary").first().click();
+    await show(page, cat, id);
+    if (id === "source-host") await expect.soft(cat).toContainText("local git with no host", { ...SETUP_WAIT, useInnerText: true });
+  }
+  await page.locator('button.tile[data-tile="review"]').click();
+  await show(page, page.locator("#tile-review"), "review");
+  await show(page, page.locator("#sg-review"), "lanes");
+  expect.soft(await page.locator("#sg-review").innerText()).toContain("MODELS AND TOOLS FOR HANDED-OUT WORK");
+  expect(h.argv().every((line) => line.endsWith("--dry-run"))).toBe(true);
+});
+
+test("the phase cost heading and table describe Claude usage", async ({ page }) => {
+  h = await boot();
+  const store = join(h.home, ".himmel", "state", "usage");
+  mkdirSync(store, { recursive: true });
+  const row = { kind: "phase-cost", day: "2026-11-08", session: "s", parent: null, lane: "claude", class: "worker", model: "claude-sonnet-5-5",
+    phase_rule: "v1", calls: 1, in: 100, out: 10, cache_read: 1000, cc_5m: 0, cc_1h: 0, mark: "derived", phase: "build", usd: 1 };
+  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row) + "\n");
+  await page.goto(`${h.url}&page=cost`);
+  const table = page.locator("table.ph");
+  await table.waitFor();
+  await show(page, page.locator(".card").filter({ has: table }), "cost");
+  await expect(table).toHaveAccessibleName("Claude cost by phase, one day");
+  await expect(page.getByRole("heading", { name: /Claude cost by phase, at list prices/ })).toBeVisible();
+});
+
+test("Hook wiring names whose hook runs are measured", async ({ page }) => {
+  h = await boot();
+  const logs = join(h.home, ".t3", "worktrees", "himmel", "fixture", ".claude", "logs");
+  mkdirSync(logs, { recursive: true });
+  const run = { ts: new Date().toISOString(), v: 1, origin: "production", event: "PreToolUse", session: "s", callId: "c", tool: "Read", invocation: "0123456789ab",
+    exit: 0, elapsed: 40, members: [{ member: "block-read-secrets.sh", occurrence: 1, outcome: "allow", elapsed: 5 }], harness: "codex" };
+  writeFileSync(join(logs, "hook-runs.jsonl"), JSON.stringify(run) + "\n");
+  await page.goto(`${h.url}&page=toolhealth`);
+  await page.evaluate(() => { location.hash = "#/toolhealth/hooks"; });
+  const hooks = page.locator("#th-hooks");
+  await expect(hooks).toContainText("Measured hook runs cover every agent whose hook runs are logged in this checkout, its worktrees and the T3 Code worktrees.", SETUP_WAIT);
+  await show(page, hooks, "hook-wiring");
+  await expect(hooks).toContainText("Which Claude Code hook is wired where");
+});
+
+test("J3. saving the VM mode keeps both rented services, and a wrong vm.places entry shows its reason instead of the form",async ({ page }) => {
+  await open(page);
+  const file = join(h.home, ".himmel", "config.json");
+  const places = [{ kind: "boat" }, { kind: "instabox", org: "acme", snapshot: "base", repository: "https://github.com/acme/demo", policyDir: "/srv/policy", atOnce: 1, startsPerDay: 1 }];
+  const seed = (list: unknown[]) => {
+    mkdirSync(join(h.home, ".himmel"), { recursive: true });
+    const { defaultConfig } = require("../../../himmelctl/lib/luna-config.js");
+    writeFileSync(file, JSON.stringify({ ...defaultConfig(), vm: { mode: "local", places: list } }) + "\n");
+  };
+  const stored = () => JSON.parse(readFileSync(file, "utf8")).vm;
+  const card = async () => {
+    await page.goto("about:blank");
+    await page.goto(h.url);
+    await page.locator('button.tile[data-tile="scope"]').click();
+    const cat = page.locator('#tile-scope details.cat[data-cat="machine"]');
+    if ((await cat.getAttribute("open")) === null) await cat.locator("> summary").click();
+    return page.locator("#vm");
+  };
+
+  seed(places);
+  let vm = await card();
+  await vm.locator('[data-vm="mode"]').selectOption("none", SETUP_WAIT);
+  await vm.locator('[data-act="vm-save"]').click();
+  await expect(vm.getByRole("status")).toContainText("saved", SETUP_WAIT);
+  expect(stored()).toEqual({ mode: "none", places });
+
+  const wrong = [{ kind: "boat" }, { kind: "cloudbox" }];
+  seed(wrong);
+  vm = await card();
+  await expect(vm).toContainText("vm.places[1].kind: must be one of", SETUP_WAIT);
+  await expect(vm.locator('[data-act="vm-save"]')).toHaveCount(0);
+  expect(stored()).toEqual({ mode: "local", places: wrong });
+});
+
+const SERVER = resolve(__dirname, "../../server.ts");
+let child: ChildProcess | undefined;
+let childDir = "";
+test.afterEach(async () => { if (child) await stopChild(child, childDir); child = undefined; });
+
+/** `server.ts --service`, the way the installed unit runs it; answers with its origin. */
+async function serve(env: NodeJS.ProcessEnv, port: string): Promise<string> {
+  const c = spawn("bun", [SERVER, "--service", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  child = c;
+  let out = "", err = "";
+  c.stderr!.on("data", (d) => (err += d));
+  c.stdout!.on("data", (d) => (out += d));
+  await expect.poll(() => (c.exitCode === null ? out : `exited ${c.exitCode}: ${err}`), { timeout: 15_000 }).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);
+  return /http:\/\/127\.0\.0\.1:\d+/.exec(out)![0];
+}
+
+test("a sign-in still holds after the server restarts", async ({ page }) => {
+  const dir = (childDir = mkdtempSync(join(tmpdir(), "cfgui-signin-")));
+  const home = join(dir, "home"), feed = join(dir, "feed.json"), state = join(dir, "state");
+  mkdirSync(home);
+  mkdirSync(state);
+  writeFileSync(feed, JSON.stringify(buildFeed()));
+  const login = sessionStub(dir);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, ...login.env, HOME: home, HIMMEL_POLICY_FOLLOWS_HOME: "1", CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"),
+    E2E_FEED: feed, STUB_ARGV: join(dir, "argv.log"), STUB_STATE: state, HIMMEL_PROMETHEUS_URL: "http://127.0.0.1:1", HIMMEL_FLOW_EXPORTER_PORT: "1",
+  };
+  for (const k of Object.keys(env)) if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) delete env[k];
+
+  const base = await serve(env, "0");
+  await page.goto(`${base}/login`);
+  await page.locator('input[name="user"]').fill("operator");
+  await page.locator('input[name="password"]').fill(login.password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  const loggedIn = page.locator('#login-state [data-act="logout"]');
+  await expect(loggedIn).toBeVisible({ timeout: 20_000 });
+
+  const first = child!, gone = new Promise((r) => first.once("exit", r));
+  first.kill("SIGTERM");
+  await gone;
+  await serve(env, new URL(base).port);
+  await page.reload();
+  await expect(loggedIn).toBeVisible({ timeout: 20_000 });
 });

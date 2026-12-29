@@ -1008,16 +1008,16 @@ test('IG15 loss fence: a later entry lo ends covers; a held spool.lock leaves ma
   fs.writeFileSync(path.join(w.spool, '2-d.drop'), JSON.stringify({ generation: 2, at: isoOf(min(5)), boot: 'b0', mono: cs(min(5)), reason: 'full', scopes: ['prs:o/n'] }));
   fs.writeFileSync(path.join(w.spool, 'overflow'), '');
   fs.utimesSync(path.join(w.spool, 'overflow'), new Date(min(2)), new Date(min(2)));
-  fs.writeFileSync(path.join(w.root, 'spool.lock'), '', { mode: 0o600 });
-  const holder = spawn('flock', [path.join(w.root, 'spool.lock'), 'sleep', '3'], { stdio: 'ignore' });
-  await sleep(300);
-  at(min(10));
-  const blocked = await goc(w);
-  assert.equal(kinds(w.db, 'ingest.dropped').length, 0);
-  assert.equal(fs.existsSync(path.join(w.spool, '2-d.drop')), true);
-  assert.equal(fs.existsSync(path.join(w.spool, 'overflow')), true);
-  assert.equal(blocked.out.inputsComplete, 0);
-  await new Promise((r) => { holder.on('exit', r); });
+  const spoolFd = fs.openSync(path.join(w.root, 'spool.lock'), 'w', 0o600);
+  try {
+    assert.equal(spawnSync('flock', ['-n', '3'], { stdio: ['ignore', 'ignore', 'inherit', spoolFd] }).status, 0);
+    at(min(10));
+    const blocked = await goc(w);
+    assert.equal(kinds(w.db, 'ingest.dropped').length, 0);
+    assert.equal(fs.existsSync(path.join(w.spool, '2-d.drop')), true);
+    assert.equal(fs.existsSync(path.join(w.spool, 'overflow')), true);
+    assert.equal(blocked.out.inputsComplete, 0);
+  } finally { fs.closeSync(spoolFd); }
   at(min(10));
   await goc(w);
   const dd = kinds(w.db, 'ingest.dropped');

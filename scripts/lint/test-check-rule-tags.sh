@@ -154,7 +154,7 @@ wired() {
     local block
     block="$(awk '/^      - id: check-rule-tags$/{f=1;print;next} f && /^      - id:/{f=0} f' "$1")"
     [ -n "$block" ] || return 1
-    grep -q '^        entry: bash scripts/lint/check-rule-tags\.sh$' <<<"$block" || return 1
+    grep -q '^        entry: bash scripts/hooks/precommit-staged-gate\.sh bash scripts/lint/check-rule-tags\.sh --staged --$' <<<"$block" || return 1
     grep -q '^        stages: \[pre-commit\]$' <<<"$block" || return 1
     grep -q '^        always_run: true$' <<<"$block"
 }
