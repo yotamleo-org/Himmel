@@ -31,12 +31,12 @@ function takeOrder(text: string) {
   mkdirSync(base, { recursive: true, mode: 0o700 });
   const dir = mkdtempSync(join(base, "order-"));
   dirs.push(dir);
-  const { env } = seedStatusDb(dir), file = join(dir, "order.md");
+  const { env, root } = seedStatusDb(dir), file = join(dir, "order.md");
   writeFileSync(join(dir, "work-import.json"), JSON.stringify({ order: "order.md" }));
   writeFileSync(file, text);
   const lines = (...args: string[]) => execFileSync("node", [join(import.meta.dir, "../../state/lines.mjs"), ...args, "--by", "chief"], { env: { PATH: process.env.PATH, ...env } });
   lines("cutover", dir, "--owner", "desk");
-  return { env, file, lines, dir };
+  return { env, root, file, lines, dir };
 }
 
 test("the chief can end a wait and change owner without moving a ranked line", () => {
@@ -50,7 +50,7 @@ test("the chief can end a wait and change owner without moving a ranked line", (
 });
 
 test("a broken file after rollback hides only the order until the file is repaired", () => {
-  const { env, file, lines, dir } = takeOrder("### In front\n| What |\n|---|\n| Print |\n### Behind\n| What |\n|---|\n| Bind |\n");
+  const { env, root, file, lines, dir } = takeOrder("### In front\n| What |\n|---|\n| Print |\n### Behind\n| What |\n|---|\n| Bind |\n");
   lines("rollback", dir);
   const text = readFileSync(file, "utf8");
   const before = readDbFacts(env);
@@ -63,7 +63,7 @@ test("a broken file after rollback hides only the order until the file is repair
   expect(broken.holds).toEqual(before.holds);
   writeFileSync(file, text);
   expect(readDbFacts(env).rows).toEqual(before.rows);
-  const pointer = join(env.HIMMEL_STATE_DB_DIR, "chief-order.json"), saved = readFileSync(pointer);
+  const pointer = join(root, "chief-order.json"), saved = readFileSync(pointer);
   rmSync(pointer);
   for (const damaged of [false, true]) {
     if (damaged) writeFileSync(pointer, "{}", { mode: 0o600 });
@@ -79,9 +79,9 @@ test("a broken file after rollback hides only the order until the file is repair
 });
 
 test("a cutover that stopped before its source row hides only the order", () => {
-  const { env } = seed();
+  const { env, root } = seed();
   const before = readDbFacts(env);
-  writeFileSync(join(env.HIMMEL_STATE_DB_DIR, "chief-order.json"), "{}", { mode: 0o600 });
+  writeFileSync(join(root, "chief-order.json"), "{}", { mode: 0o600 });
   const facts = readDbFacts(env);
   expect(facts.orderUnread).toBe(true);
   expect(facts.tickets).toEqual(before.tickets);

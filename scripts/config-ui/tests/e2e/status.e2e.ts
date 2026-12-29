@@ -16,6 +16,7 @@ let h: Harness;
 let problems: string[] = [];
 let scratchDir = "";
 let seeded: Record<string, string> = {};
+let dbRoot = "";
 test.afterEach(async () => { await h?.stop(); });
 
 type Spec = { key: string; title?: string; status?: string; category?: string; version?: string; blockedBy?: string[]; step: string; prs?: [number, boolean?][]; note?: string; changed?: string };
@@ -109,8 +110,9 @@ async function open(page: Page, mode: Mode) {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   h = await boot({}, { seedState: (dir) => {
     scratchDir = dir;
-    const env = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" })).env;
+    const { env, root } = JSON.parse(execFileSync(process.execPath, [FIXTURE, dir, mode === "jira" ? "multi" : mode === "dropped" ? "pieces" : mode], { encoding: "utf8" }));
     seeded = env;
+    dbRoot = root;
     if (mode !== "jira" && mode !== "dropped") return env;
     const jira = seedJira(dir);
     if (mode === "dropped") for (const [key, version] of [["PROJ-32", "v1.9.1"], ["PROJ-33", "v1.9.2"], ["PROJ-36", "v1.9.1"]]) writeIssue(dir, { key, title: `Ticket of ${key}`, status: "To Do", version, step: "todo/ready" });
@@ -706,7 +708,7 @@ test("the next chief sees the same ranked work after two feeds and a return to t
   if (process.env.E2E_SHOTS) await box.screenshot({ path: join(process.env.E2E_SHOTS, "order-unread.png") });
   writeFileSync(file, exported.replace("Print the month", "Print the week"));
   await check("Print the week");
-  const pointer = join(seeded.HIMMEL_STATE_DB_DIR, "chief-order.json");
+  const pointer = join(dbRoot, "chief-order.json");
   renameSync(pointer, pointer + ".saved");
   await page.reload();
   await expect(box).toContainText("The record of this order could not be read.");
