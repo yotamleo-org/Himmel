@@ -400,12 +400,13 @@ day_budget_left() {
 reuse_one() {
     local id="$1" slot="$2" rows state reason booked rc
     rows="$(listing "himmel-pool-slot=$slot")" &&
-        state="$(jq -er --arg id "$id" '[.. | objects | select(.id == $id)] | select(length == 1) | .[0].state | strings' <<<"$rows")" ||
+        state="$(jq -er --arg id "$id" '[.. | objects | select(.id == $id)]
+            | if length == 0 then "gone" else select(length == 1) | .[0].state | strings | select(length > 0) end' <<<"$rows")" ||
         { log "cannot tell whether $id is awake"; return 4; }
     case "$state" in
         ready|idle|running) log "reused $id (0 starts)"; return 0 ;;
         stopped|archived|asleep|sleeping) ;;
-        *) log "cannot tell whether $id is awake"; return 4 ;;
+        *) log "$id is no longer usable"; return 3 ;;
     esac
     if [ "$PLAN" = paid100 ]; then
         claim "$slot" || return
@@ -426,7 +427,11 @@ reuse_one() {
     CLI_SECS=600 boat_cli resume "$id" --no-env --ttl $((IDLE_TTL + 300)) </dev/null >/dev/null 2>&1
     rc=$?
     grant_done "$slot"
-    [ "$rc" = 0 ] || { log "cannot resume $id"; return 4; }
+    if [ "$rc" != 0 ]; then
+        log "cannot resume $id"
+        drop "$id" || log "cannot delete $id; reap retries it"
+        return 4
+    fi
     log "reused $id (1 start)"
 }
 lease() {
@@ -448,6 +453,11 @@ lease() {
             LEASE_ID="$(jq -r .id <<<"$out")" LEASE_WT="$(jq -r .worktree <<<"$out")"
             reuse_one "$LEASE_ID" "$(jq -r .slot <<<"$out")" || {
                 rc=$?
+                if [ "$rc" = 3 ]; then
+                    drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
+                    lease "$1"
+                    return
+                fi
                 tx '.sandboxes |= map(if .id == $id and .busy.pid == $pid then .busy = null else . end) | {state: ., out: null}' \
                     --arg id "$LEASE_ID" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 return "$rc"

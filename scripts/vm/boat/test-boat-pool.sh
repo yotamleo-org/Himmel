@@ -773,6 +773,26 @@ wrap_boat() {
     cat >"$CASE/bin/boat"
     chmod +x "$CASE/bin/boat"
 }
+remote_state() {
+    local meta="$F/sandboxes/bx_fake1/meta.json"
+    jq --arg state "$1" '.state = $state' "$meta" >"$F/changed" && mv "$F/changed" "$meta"
+}
+sleeping_machine() {
+    local meta="$F/sandboxes/bx_fake1/meta.json"
+    pool acquire --billed
+    remote_state stopped
+    wrap_boat <<SH
+#!/usr/bin/env bash
+if [ "\$1" = resume ]; then
+    echo "\$*" >>"$F/calls.log"
+    [ "\$2" = bx_fake1 ] && [ ! -e "$F/fail-resume" ] || exit 1
+    jq '.state = "idle"' "$meta" >"$F/awake" && mv "$F/awake" "$meta" || exit 1
+    jq '.starts.day.used += 1' "$F/limits.json" >"$F/woken" && mv "$F/woken" "$F/limits.json"
+    exit
+fi
+exec "$CASE/bin/boat.real" "\$@"
+SH
+}
 
 if [ -z "$groups" ]; then
 new_case start-reasons
@@ -802,26 +822,44 @@ check "the second reason is omitted" not_said "maintenance in progress"
 : >"$F/new.out"
 pool acquire --billed
 check "a silent refusal: the exit code and status page" said "exit 7, see https://status.boat.dev"
-printf '{"event":"error","error":"%s"}\n' "ghp""_0123456789abcdefghijklmnopqrstuvwxyz" >"$F/new.out"
+printf '{"event":"error","error":"%s"}\n' "ghp""_HIMMELFIXTURE0123456789abcdefghijklm" >"$F/new.out"
 pool acquire --billed
 check "a key-shaped JSON reason is withheld" not_said "0123456789abcdef"
 check "none of the five failed starts is retried" calls_are new 5
 
-new_case wake
+for condition in gone error stopping; do
+    new_case "unusable-$condition"
+    pool acquire --billed
+    if [ "$condition" = gone ]; then mv "$F/sandboxes/bx_fake1" "$F/gone"; else remote_state "$condition"; fi
+    run --max-sandboxes 1 -- cat a.txt
+    check "$condition: the same run gets a replacement" rc_is 0
+    check "$condition: the replacement ran the command" printed alpha
+    check "$condition: only the replacement stays in the pool" state_is '[.sandboxes[].id] | tostring' '["bx_fake2"]'
+    check "$condition: the old machine is not resumed" calls_are resume 0
+done
+new_case unreadable-list
 pool acquire --billed
-meta="$F/sandboxes/bx_fake1/meta.json"
-jq '.state = "stopped"' "$meta" >"$F/stopped" && mv "$F/stopped" "$meta"
-wrap_boat <<SH
-#!/usr/bin/env bash
-if [ "\$1" = resume ]; then
-    echo "\$*" >>"$F/calls.log"
-    [ "\$2" = bx_fake1 ] || exit 1
-    jq '.state = "idle"' "$meta" >"$F/awake" && mv "$F/awake" "$meta" || exit 1
-    jq '.starts.day.used += 1' "$F/limits.json" >"$F/woken" && mv "$F/woken" "$F/limits.json"
-    exit
-fi
-exec "$CASE/bin/boat.real" "\$@"
-SH
+: >"$F/list-garbage"
+run -- true
+check "an unreadable list stops reuse" rc_is 125
+check "an unreadable list leaves the machine available" state_is '.sandboxes[0] | [.state, .busy] | tostring' '["warm",null]'
+check "an unreadable list sends no delete" calls_are delete 0
+
+new_case failed-wake
+sleeping_machine
+: >"$F/fail-resume"
+run -- true
+check "a failed resume stops this run" rc_is 125
+check "a failed resume drops the machine" gone bx_fake1
+check "a failed resume clears its slot" state_is '.sandboxes | length' 0
+check "a failed resume still costs a start" state_is '.starts | length' 2
+check "a failed resume starts no replacement" calls_are new 1
+run -- true
+check "the next run gets a new machine" said "started bx_fake2"
+check "the failed resume is never retried" calls_are resume 1
+
+new_case wake
+sleeping_machine
 run --max-starts-per-day 1 -- true
 check "wake: the local budget refuses it" said "admission refused: local-day-budget"
 check "wake: the refused machine is free again" state_is '.sandboxes[0].busy' null
@@ -2064,6 +2102,18 @@ ROWS
 paid100_limits() {
     local set row change text at below i=0 n=0
     echo "== paid100: limits and hours =="
+    paid100_case paid100-wake
+    sleeping_machine
+    fake '.starts.minute.used = 10'
+    run -- true
+    check "paid100 wake: the account share refuses it" said "remote-window-minute"
+    check "paid100 wake: no resume on refusal" calls_are resume 0
+    good_limits
+    run -- true
+    check "paid100 wake: the admitted machine runs" rc_is 0
+    check "paid100 wake: one resume" calls_are resume 1
+    check "paid100 wake: creation and resume both count" state_is '.starts | length' 2
+    check "paid100 wake: the grant is released" granted_are '[]'
     for set in A B C; do
         paid100_case "b8-$set" "$set"
         while read -r row text at; do
