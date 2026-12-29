@@ -205,6 +205,7 @@ load_manifest() {
     esac
     case "$_id" in
       bridge-process)   _want="process - 1" ;;
+      bridge-launchagent) _want="file path 1" ;;
       telegram-channel) _want="dir path 2" ;;
       telegram-bridge)  _want="dir path 2" ;;
       scheduled-jobs)   _want="jobs - 3" ;;
@@ -253,6 +254,7 @@ m_path() {
   if [ "$_var" != "-" ] && [ -n "${!_var:-}" ]; then
     _p="${!_var}"
     [ "${M_ID[$_i]}" = "standalone-uninstaller" ] && _p="$_p/uninstall"
+    [ "${M_ID[$_i]}" = "bridge-launchagent" ] && _p="${_p%/}/com.himmel.telegram-bridge.plist"
     printf '%s\n' "$_p"
     return 0
   fi
@@ -282,6 +284,7 @@ _ix_settings=$(m_index user-settings) || exit 2
 _ix_cache=$(m_index himmelctl-cache) || exit 2
 _ix_pset=$(m_index project-settings) || exit 2
 _ix_bproc=$(m_index bridge-process) || exit 2
+_ix_bagent=$(m_index bridge-launchagent) || exit 2
 _ix_jobs=$(m_index scheduled-jobs) || exit 2
 _ix_plug=$(m_index plugins) || exit 2
 _ix_ghooks=$(m_index git-hooks) || exit 2
@@ -1169,6 +1172,9 @@ else
 fi
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   echo "     and disable + remove the telegram-bridge systemd unit the ledger recorded (linger only if it was not already on)"
+  if class_removes "$_ix_bagent"; then
+    echo "     and unload the recorded Telegram LaunchAgent on macOS, restoring any previous file"
+  fi
 fi
 if class_removes "$_ix_channel" && class_removes "$_ix_bridge"; then
   echo "  2. REMOVE telegram pairing + bridge state (--purge-state):"
@@ -1561,6 +1567,37 @@ ledger_job_outcome() {
   return 0
 }
 
+ledger_teardown_bridge_agent() {
+  local plist entry="" verdict target status=0 service_not_found=113
+  plist=$(m_path "$_ix_bagent")
+  [ -e "$plist" ] || [ -L "$plist" ] || return 0
+  if [ "$LEDGER_OK" -eq 1 ]; then
+    entry=$(prov_read_units --row bridge-launchagent --kind file --path "$plist")
+  fi
+  if [ -z "$entry" ]; then
+    echo "  kept $plist (no install record)"
+    return 0
+  fi
+  verdict=$(prov_read_verdict "$entry") || { fail_step "[1/8] cannot check $plist"; return 0; }
+  case "$verdict" in
+    "remove ours"|"restore ours") ;;
+    *)
+      echo "  kept $plist (${verdict#* })"
+      prov_read_outcome kept "$entry" "${verdict#* }"
+      return 0 ;;
+  esac
+  target="gui/$UID/com.himmel.telegram-bridge"
+  if ! run launchctl bootout "$target"; then
+    launchctl print "$target" >/dev/null 2>&1 || status=$?
+    if [ "$status" -ne "$service_not_found" ]; then
+      fail_step "[1/8] could not unload $target, kept $plist"
+      prov_read_outcome failed "$entry" "step-failed"
+      return 0
+    fi
+  fi
+  YES=1 ledger_apply_unit "$entry" "[1/8]" || true
+}
+
 ledger_teardown_bridge_unit() {
   local _upath _uj _verdict _act _regj _linger _steps_before
   _upath="${HIMMELCTL_SYSTEMD_USER_UNIT_DIR:-$HOME/.config/systemd/user}/telegram-bridge.service"
@@ -1663,6 +1700,7 @@ stop_bridge_supervisor_directly() {
 }
 
 echo "[1/8] Stopping telegram bridge..."
+class_removes "$_ix_bproc" && class_removes "$_ix_bagent" && ledger_teardown_bridge_agent
 if [ "$LEDGER_OK" -eq 1 ] && class_removes "$_ix_bproc"; then
   ledger_teardown_bridge_unit
 fi

@@ -95,6 +95,7 @@ let setup save your commit rules and other answers.
 |---|---|---|---|---|---|
 | The Telegram bridge process | — | user | himmel | Removed: stopped, not deleted | `bridge-process` |
 | The Telegram bridge's systemd user unit (Linux) | `~/.config/systemd/user/telegram-bridge.service` | user | himmel | Removed: disabled, then deleted | `bridge-unit` |
+| The Telegram bridge's LaunchAgent (macOS) | `~/Library/LaunchAgents/com.himmel.telegram-bridge.plist` | user | himmel | Unloaded and removed if it matches the install record. Any previous file is restored. Unrecorded or edited files stay in place. | `bridge-launchagent` |
 | Your Telegram pairing: the bot token and the access list | `~/.claude/channels/telegram/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-channel` |
 | The bridge's sessions, inbox and outbox | `~/.claude/handover/bridge/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-bridge` |
 | `HIMMEL-Resume-*` jobs that resume a session later | your cron and `at` queue | user | himmel | Removed | `scheduled-jobs` |

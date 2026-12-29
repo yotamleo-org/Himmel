@@ -28,6 +28,7 @@
 #            REMOVE/KEEP verdict is the policy, not yet the action.
 bridge-process	code	telegram-bridge	process	-	-	1	the telegram bun bridge supervisor (stopped, not deleted)	none
 bridge-unit	code	telegram-bridge	file	-	{HOME}/.config/systemd/user/telegram-bridge.service	1	the telegram bridge systemd user unit install wrote (step 1 disables the unit and removes the file only when the provenance ledger records it, and restores an operator unit it replaced)	unit,file
+bridge-launchagent	code	telegram-bridge	file	HIMMELCTL_LAUNCH_AGENTS_DIR	{HOME}/Library/LaunchAgents/com.himmel.telegram-bridge.plist	1	the Telegram bridge LaunchAgent on macOS (unload and remove only an unchanged recorded file, restoring any previous file)	file
 telegram-channel	state	telegram-bridge	dir	TELEGRAM_CHANNEL_DIR	{HOME}/.claude/channels/telegram	2	telegram pairing: bot-token .env + access.json	file
 telegram-bridge	state	telegram-bridge	dir	BRIDGE_ROOT	{HOME}/.claude/handover/bridge	2	bridge sessions, inbox/outbox, supervisor state	file
 scheduled-jobs	code	scheduler	jobs	-	-	3	HIMMEL-Resume-* scheduled jobs	job
