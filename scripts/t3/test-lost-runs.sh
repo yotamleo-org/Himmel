@@ -1051,6 +1051,8 @@ NO_ACT = {
     "parent-snoozed": lambda w, t: w.change(t, snoozedUntil=ago(-60)),
     "parent-asks": lambda w, t: w.question(t),
     "parent-asks, for an approval": lambda w, t: w.question(t, kind="command"),
+    "parent-asks, expired question this turn": lambda w, t: w.question(t, "expired"),
+    "parent-asks, cancelled input this turn": lambda w, t: w.item(t, "user_input_request", "cancelled"),
     "parent-stopped": lambda w, t: w.turn(t, status="interrupted"),
     "parent-stopped, by a request": lambda w, t: w.item(t, "run_interrupt_request", "completed"),
     "parent-asks, for a sign-in": lambda w, t: w.list(t, LOGIN),
@@ -1065,6 +1067,7 @@ def _(w):
         w.approval(f"kid{n}", f"request-{n}")
         NO_ACT[reason](w, f"lead{n}")
     w.family("control")
+    w.question("lead", "expired", minutes=30)
     w.approval("control", "c")
     w.look("--wake")
     for n, reason in enumerate(NO_ACT):
@@ -1167,12 +1170,46 @@ def _(w):
     w.family("kid1", "kid2")
     w.approval("kid1", "a", minutes=8)
     w.approval("kid2", "b")
-    check("both are told in the same run", ("approval:woken approval:woken", ["lead", "lead"]), (w.look("--wake"), [call.split()[-2] for call in w.calls()]))
+    check("both requests reach the parent in one message", ("approval:woken approval:woken", ["lead"], True),
+          (w.look("--wake"), [call.split()[-2] for call in w.calls()], all(kid in w.messages()[0] for kid in ("kid1", "kid2"))))
+    check("each request counts as delivered", ("approval:already-woken approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
+
+
+@case("approval: the parent also has a wake due")
+def _(w):
+    w.lost(lead={})
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
+    w.approval("kid")
+    w.look("--wake")
+    check("one message covers the child and the parent's own loss", (1, 1, 1),
+          (len(w.calls()), "".join(w.messages()).count("thread kid "), "".join(w.messages()).count("job")))
+    w.look("--wake")
+    check("neither wake is repeated", ({"lead": "lost-run:already-woken", "kid": "approval:already-woken"}, 1),
+          (w.verdicts(), len(w.calls())))
+
+
+@case("approval: the parent recovers before the send")
+def _(w):
+    w.family("first", parent="other")
+    w.approval("first", "a", minutes=12)
+    w.family("kid")
+    w.turn("lead", status="failed", error=CLOSED)
+    w.approval("kid", "b")
+    (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE {P}runs SET status = ? WHERE thread_id = ?", ("completed", "lead"))
+db.commit()' '{w.path}'
+""")
+    w.look("--wake")
+    check("a recovered turn is left out of the approval message", (2, True, False),
+          (len(w.calls()), "thread kid " in "".join(w.messages()), "Also" in "".join(w.messages())))
 
 
 @case("approval: answered during the sends")
 def _(w):
-    w.family("kid1", "kid2")
+    w.family("kid1")
+    w.family("kid2", parent="other")
     w.approval("kid1", "a", minutes=8)
     w.approval("kid2", "b")
     (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
