@@ -118,6 +118,18 @@ describe('registerComments (comments <key>)', () => {
     expect(console.log).not.toHaveBeenCalled();
   });
 
+  it('refuses a deletion between pages that leaves the second page empty', async () => {
+    const comments = pageOf(101, 1);
+    serveComments(comments, 100);
+    mockRequest.mockImplementationOnce(async () => {
+      const first = comments.slice(0, 100);
+      comments.shift();
+      return { comments: first, total: 101 };
+    });
+    await expect(freshProgram().parseAsync(['node', 'jira', 'comments', 'ACME-1'])).rejects.toThrow(/comments changed/i);
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
   it('--last 2 yields the two newest comments (from page 2), not the tail of page 1', async () => {
     serveComments(pageOf(52, 1), 50);
     const p = freshProgram();
