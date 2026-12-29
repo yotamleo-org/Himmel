@@ -834,14 +834,16 @@ check "24t: claude-only still refuses hermes-gateway-down (the marker names no s
     "$(grep -c 'hermes-gateway-down' "$HERE/clear-review-marker.sh")" "0"
 check "24t: claude-only still refuses hermes-gateway-down (the floor review names no such reason)" \
     "$(grep -c 'hermes-gateway-down' "$HERE/claude-floor-review.sh")" "0"
-check "24t: both exhaustion lists still exist (the pin is not vacuous)" \
-    "$(grep -F -e 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'quota-5h')$(grep -F -e 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'quota-5h')" "11"
+check "24t: claude-only still refuses hermes-gateway-down (the shared list names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/../lib/model-family.cjs")" "0"
+check "24t: the exhaustion list still exists (the pin is not vacuous)" \
+    "$(grep -F -e 'const OUT_REASONS = new Set(' "$HERE/../lib/model-family.cjs" | grep -c 'quota-5h')" "1"
 
 floor_run x CRITICS_JSON="$JSON_FLOOR" CX_MODE=refused
 check_contains "24x: a refused codex dispatch carries its own reason" "$(cat "$tmp/err24x")" "reason=codex-dispatch-refused"
 check "24x: a refused codex dispatch still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24x")" "1"
 check "24x: claude-only still refuses codex-dispatch-refused (no exhaustion list names it)" \
-    "$(grep -c 'codex-dispatch-refused' "$HERE/clear-review-marker.sh" "$HERE/claude-floor-review.sh" | grep -c ':0$')" "2"
+    "$(grep -c 'codex-dispatch-refused' "$HERE/clear-review-marker.sh" "$HERE/claude-floor-review.sh" "$HERE/../lib/model-family.cjs" | grep -c ':0$')" "3"
 
 JSON_FLOOR2="$tmp/critics-floor2.json"
 cat > "$JSON_FLOOR2" <<'EOF'

@@ -41,7 +41,7 @@ ledger="$work/repo/.git/cr-critic-scores.jsonl"
 
 (cd "$work/repo" && CR_LEDGER="$ledger" bash "$checkout/scripts/cr/ledger-append.sh" lineage --branch feat/x --kind-of model \
     --family openai --model gpt-6.2-sol --source t3:fixture --actor launcher >/dev/null 2>&1) || fail "the signed writer row did not append"
-row() { printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"%s","status":"ok","responding_model":"%s"}\n' "$head" "$1" "$2" >> "$ledger"; }
+row() { (cd "$work/repo" && CR_LEDGER="$ledger" bash "$checkout/scripts/cr/ledger-append.sh" avail --branch feat/x --head "$head" --model "$1" --status ok --responding-model "$2" >/dev/null 2>&1) || fail "the reading row did not append"; }
 
 merge_gate() {
     (cd "$work/repo" && . "$checkout/scripts/lib/review-merge-gate.sh" && cr_reviewer_gate 42 "$head" o/r) 2>&1

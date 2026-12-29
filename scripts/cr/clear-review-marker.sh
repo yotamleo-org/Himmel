@@ -1181,7 +1181,8 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   let exhaustedLanes = [], nonExhaustedLanes = [];
   if (floorOk) {
       try {
-          const lanes = require(e.FAMILY_DIR + "/../lib/model-family.cjs").lanesOut(
+          const familyModule = require(e.FAMILY_DIR + "/../lib/model-family.cjs");
+          const lanes = familyModule.lanesOut(
               [...availByModel].map(([model, r]) => ({ model, status: r.status, reason: r.reason })), e.PANEL_EMPTY === "1");
           exhaustedLanes = lanes.out;
           nonExhaustedLanes = lanes.bad;
@@ -1196,7 +1197,8 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       const rows = lines.map(line => { try { return JSON.parse(line); } catch { return null; } });
       if (rows.some(row => row && row.kind === "lineage" && row.branch === e.BRANCH)) {
           try {
-              writer = require(e.FAMILY_DIR + "/../lib/model-family.cjs").writerReview({ rows,
+              const familyModule = require(e.FAMILY_DIR + "/../lib/model-family.cjs");
+              writer = familyModule.writerReview({ rows,
                   branch: e.BRANCH, head: e.FULL_SHA, recordFile: e.FAMILY_RECORD, avail: headAvail,
                   floorRead: floorOk && e.FLOOR_SIGNED === "1", fallback: e.FLOOR_FALLBACK === "claude-only",
                   requireCross: e.REQUIRE_CROSS !== "0", emptyPanel: e.PANEL_EMPTY === "1" });

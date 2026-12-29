@@ -36,6 +36,7 @@ gate-edge	scripts/cr/clear-review-marker.sh	. "$GHB_LIB"	scripts/lib/gh-graphql-
 gate-edge	scripts/cr/clear-review-marker.sh	. "$_ah_d/anchor-handoff.sh"	scripts/cr/anchor-handoff.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	. "$_csg_lib"	scripts/lib/chokepoint-seam-guard.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	. "$_fca_lib"	scripts/lib/merge-block-alert.sh	unresolved word
+gate-edge	scripts/cr/clear-review-marker.sh	. "$1/../lib/critics-config.sh"	scripts/lib/critics-config.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	bash "$CHECK_CI"	scripts/check-ci.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	bash "$LOCK_LIB"	scripts/lib/shared-branch-lock.sh	unresolved word
 gate-edge	scripts/cr/clear-review-marker.sh	bash "$_anchor/scripts/lint/check-history-comments.sh"	scripts/lint/check-history-comments.sh	unresolved word
