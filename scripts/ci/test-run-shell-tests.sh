@@ -2064,10 +2064,7 @@ fi
 
 echo "== Case 25: a SKIP_LIST entry skipped everywhere, off-Linux skips still Linux-only =="
 sb25=$(mktemp -d "${TMPDIR:-/tmp}/rst-case25.XXXXXX") || { fail "25: mktemp failed"; sb25=""; }
-fakebin25=$(mktemp -d "${TMPDIR:-/tmp}/rst-case25-fakebin.XXXXXX") || { fail "25: fakebin mktemp failed"; fakebin25=""; }
-[ -n "$sb25" ] && [ -z "$fakebin25" ] && { rm -rf "$sb25"; sb25=""; }
-[ -z "$sb25" ] && [ -n "$fakebin25" ] && { rm -rf "$fakebin25"; fakebin25=""; }
-if [ -n "$sb25" ] && [ -n "$fakebin25" ]; then
+if [ -n "$sb25" ]; then
 mkdir -p "$sb25/scripts"
 cat > "$sb25/scripts/test-plugin-test.sh" <<'SHEOF'
 #!/usr/bin/env bash
@@ -2086,13 +2083,19 @@ chmod +x "$sb25/scripts/vm/test-vm-clone-lib.sh"
 vmsentinel25="$sb25/scripts/vm/vmclone-ran.sentinel"
 
 for os25 in Linux Darwin; do
-  cat > "$fakebin25/uname" <<SHEOF
-#!/usr/bin/env bash
-echo "$os25"
-SHEOF
-  chmod +x "$fakebin25/uname"
   rm -f "$sentinel25" "$vmsentinel25"
-  out25=$(HIMMEL_RUNTIME_PREFLIGHT=0 PATH="$fakebin25:$PATH" bash "$RUNNER" "$sb25/scripts" 2>&1); rc25=$?
+  out25=$(
+    uname() {
+      if [ "${BASH_SOURCE[1]:-}" = "$RUNNER" ]; then
+        printf '%s\n' "$os25"
+      else
+        command uname "$@"
+      fi
+    }
+    export -f uname
+    export RUNNER os25
+    HIMMEL_RUNTIME_PREFLIGHT=0 bash "$RUNNER" "$sb25/scripts" 2>&1
+  ); rc25=$?
   if [ ! -f "$sentinel25" ] && grepq "$out25" -E '\[SKIP\] .*test-plugin-test\.sh .*self-bootstraps a plugin'; then
     pass "25a: uname=$os25 -> scripts/test-plugin-test.sh SKIPped with its SKIP_LIST reason, not run"
   else
@@ -2112,7 +2115,7 @@ SHEOF
     fi
   fi
 done
-rm -rf "$sb25" "$fakebin25"
+rm -rf "$sb25"
 fi
 
 echo "== Case 26: a SKIP_LIST reason is read from SUITE_REASONS_TSV =="
