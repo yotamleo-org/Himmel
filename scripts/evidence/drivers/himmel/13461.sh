@@ -51,21 +51,21 @@ review_gate() {
 row codex gpt-6.2-sol
 echo "1. signed writer gpt-6.2-sol, only codex reviewed"
 out="$(merge_gate)"; rc=$?
-printf 'merge gate rc=%s\n%s\n' "$rc" "$out"
+say merge "$rc" "$out"
 [ "$rc" -eq 1 ] || fail "the merge gate lets a GPT change pass on a Codex review"
 grep -q "writer family 'openai'" <<< "$out" || fail "the merge gate holds for another reason"
 out="$(review_gate)"; rc=$?
-printf 'review gate rc=%s\n%s\n' "$rc" "$out"
+say review "$rc" "$out"
 [ "$rc" -ne 0 ] || fail "the review gate lets a GPT change pass on a Codex review"
 grep -q "writer family 'openai'" <<< "$out" || fail "the review gate refuses for another reason"
 
 row claude claude-opus-5-5
 echo "2. the same with a Claude review"
 out="$(merge_gate)"; rc=$?
-printf 'merge gate rc=%s\n%s\n' "$rc" "$out"
+say merge "$rc" "$out"
 [ "$rc" -eq 0 ] || fail "the merge gate holds a GPT change that Claude reviewed"
 out="$(review_gate)"; rc=$?
-printf 'review gate rc=%s\n%s\n' "$rc" "$out"
+say review "$rc" "$out"
 [ "$rc" -eq 0 ] || fail "the review gate refuses a GPT change that Claude reviewed"
 
 echo "EVIDENCE-CLAIM holds"
