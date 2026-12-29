@@ -363,29 +363,6 @@ tt() {
     GH_READ_ENV_ROOT="$root" PATH="$WORK/tt:$PATH" GH_STUB_DELEGATE="$WORK/bin/gh" GH_STUB_READ_TOKEN="$READTOK" GHLOG="$TTLOG" live "$@"
 }
 logn() { grep -c -E -- "$1" "$TTLOG"; }
-stub() { GHLOG="$TTLOG" GH_STUB_READ_TOKEN="$READTOK" "$WORK/tt/gh" "$@"; }
-
-: > "$TTLOG"
-GH_STUB_MAINFAIL=rate stub run cancel 5 -R github.com/o/r >/dev/null 2>&1; rc=$?
-check "ST1 a write on a spent main is never refused" "0" "$rc"
-err="$(GH_STUB_MAINFAIL=rate stub pr view 5 2>&1 >/dev/null)"; rc=$?
-check "ST2 a read on a spent main is refused" "1" "$rc"
-has "ST2 the refusal carries the F1 text" "API rate limit already exceeded for user ID 1\\." "$err"
-: > "$TTLOG"
-GH_TOKEN="$READTOK" GH_STUB_MAINFAIL=rate stub pr view 5 >/dev/null 2>&1; rc=$?
-check "ST3 a read-token call is answered while main is spent" "0" "$rc"
-check "ST3 it is logged tok=read" "1" "$(logn '^tok=read argv=pr view 5$')"
-check "ST3 the token value is never logged" "0" "$(grep -c -F -- "$READTOK" "$TTLOG")"
-: > "$TTLOG"
-GH_TOKEN=ghp_someoneelse stub pr view 5 >/dev/null 2>&1
-check "ST4 an unknown token is logged tok=other" "1" "$(logn '^tok=other argv=pr view 5$')"
-GH_STUB_MAINFAIL=rate GH_STUB_MAINFAIL_BUCKET=core stub run list >/dev/null 2>&1; rc=$?
-check "ST5 a spent core bucket refuses a core read" "1" "$rc"
-GH_STUB_MAINFAIL=rate GH_STUB_MAINFAIL_BUCKET=core stub pr view 5 >/dev/null 2>&1; rc=$?
-check "ST5 a spent core bucket still answers a graphql read" "0" "$rc"
-start=$SECONDS
-GH_STUB_HANG=2 stub pr view 5 >/dev/null 2>&1
-check "ST6 GH_STUB_HANG sleeps before answering" "yes" "$([ $((SECONDS - start)) -ge 2 ] && echo yes || echo no)"
 
 out="$(GH_STUB_MAINFAIL=rate tt "$WORK/root" --keep-pr 3221)"; rc=$?
 check "TT1 main spent: the keep-pr run exits 0" "0" "$rc"

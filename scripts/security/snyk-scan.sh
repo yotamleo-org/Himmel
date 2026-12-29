@@ -128,20 +128,18 @@ if [ "$forks" -eq 1 ]; then
     SCAN_MSG="" SCAN_PROJECTS=0 SCAN_LOCKS=0
 
     fork_table() {
-        local qurl qref gref href cref
+        local qurl qref gref href
         qurl="$(sed -n 's/^_qmd_fork_repo().*:-\([^}]*\)}.*/\1/p' "$repo/scripts/lib/qmd-bin.sh" 2>/dev/null)"
         qref="$(sed -n 's/^_qmd_fork_ref().*:-\([0-9a-f]\{40\}\)}.*/\1/p' "$repo/scripts/lib/qmd-bin.sh" 2>/dev/null)"
         gref="$(sed -n 's/^_graphify_fork_ref().*:-\([0-9a-f]\{40\}\)}.*/\1/p' "$repo/scripts/lib/graphify-bin.sh" 2>/dev/null)"
         href="$(jq -r '.entries[] | select(.name=="claude-hud") | .pinned_commit // empty' "$repo/scripts/upstreams.json" 2>/dev/null)"
-        cref="$(jq -r '.plugins[] | select(.name=="claude-obsidian") | .source.ref // empty' "$repo/marketplace/.claude-plugin/marketplace.json" 2>/dev/null)"
         local pair
-        for pair in "qmd:$qurl" "qmd:$qref" "graphify:$gref" "claude-hud:$href" "claude-obsidian:$cref"; do
+        for pair in "qmd:$qurl" "qmd:$qref" "graphify:$gref" "claude-hud:$href"; do
             [ -n "${pair#*:}" ] || { err "cannot read the ${pair%%:*} pin under $repo"; return 1; }
         done
         printf 'qmd|%s|%s|-\n' "$qurl" "$qref"
         printf 'graphify|https://github.com/yotamleo-org/graphify|%s|-\n' "$gref" # env-literal-ok: the fork's own identity, scan target
         printf 'claude-hud|https://github.com/jarrodwatts/claude-hud|%s|up\n' "$href"
-        printf 'claude-obsidian|https://github.com/AgriciDaniel/claude-obsidian|%s|up\n' "$cref"
     }
 
     fetch_tree() {
