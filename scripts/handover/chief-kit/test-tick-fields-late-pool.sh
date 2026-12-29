@@ -162,6 +162,11 @@ chmod +x "$W/pd-classify"
 pd_rows='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n'
 pd_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pd_doc" 2>/dev/null)"
 contains 'a real tick uses the shared pool interpretation with PR ownership and chief decisions' "$pd_tick" ' pool=3/1/2/1 '
+not_contains 'a real tick with only known annotations prints no pool-invalid=' "$pd_tick" ' pool-invalid='
+pdn_doc="$W/handover/pool-invalid-tick.md"
+{ cat "$pd_doc"; printf 'pool-disposition: '"$KP"'-999 question operator decision 268\n'; } > "$pdn_doc"
+pdn_tick="$(NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS="$pd_rows" TOKEN='' bash "$SUT" --doc "$pdn_doc" 2>/dev/null)"
+contains 'a real tick prints pool-invalid= for an unknown annotation' "$pdn_tick" ' pool-invalid=1 '
 
 PDI="$W/pdi-mirror/HIMMEL"; mkdir -p "$PDI" "$W/ic-dir"
 cp "$PD"/*.md "$PDI"/; cp "$W/pd-mirror/HIMMEL.versions.tsv" "$W/pdi-mirror/HIMMEL.versions.tsv"
