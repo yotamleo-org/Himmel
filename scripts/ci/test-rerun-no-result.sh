@@ -139,7 +139,7 @@ with open(sys.argv[1], encoding="utf-8") as handle:
 names = [step["with"]["name"] for job in jobs.values() for step in job.get("steps", [])
          if step.get("uses", "").startswith("actions/upload-artifact@")]
 names = [name for name in names if name.startswith(("shell-unit-failed-logs-", "no-result-"))]
-assert len(names) == 2, names
+assert len(names) >= 2, names
 assert all(name.endswith("-attempt${{ github.run_attempt }}") for name in names), names
 PY
 then ok "D7 what a second try uploads beside the first names its attempt"

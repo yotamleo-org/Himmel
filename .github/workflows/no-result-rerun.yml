@@ -29,7 +29,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y gh jq
           fi
-      - name: One rerun if no job reached a result
+      - name: One rerun if no failed job reached a result
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

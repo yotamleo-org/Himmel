@@ -9,7 +9,7 @@ export HOME="$tmp/home"
 export SUITE_FLAKE_REPO_ID=fixture-repo GITHUB_RUN_ID=424242 GITHUB_ACTIONS=true
 export SUITE_FLAKE_LEDGER="$tmp/ledger.jsonl" GITHUB_STEP_SUMMARY="$tmp/summary"
 export BUN_FLAKE_COUNT="$tmp/count"
-unset NO_RESULT_DIR BUN_JOB_STARTED
+unset NO_RESULT_DIR BUN_JOB_STARTED BUN_TEST_LIMIT_S BUN_TEST_TOTAL_S
 cat > "$tmp/service-mode.test.ts" <<'TS'
 import { test, expect } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
