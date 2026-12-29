@@ -464,7 +464,15 @@ if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the d
 rm -f "$T/userdata/statev2.sqlite"
 
 KNOWN=0.1.19-nightly.20261227.6898
-REC="$HERE/test-thread-list.recorded-$KNOWN.json"
+REC="$T/cli-with-rollback.json"
+jq '
+    def rollback($id; $time; $tasks):
+        {threadId: $id, title: $id, status: "rolled_back", settled: false, blockedOnThreadWait: false,
+         providerInstanceId: "i", model: "m", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: $time,
+         openPullRequestCount: 0, pendingBackgroundTasks: $tasks, latestRunId: ($id + "/0"), snoozed: false};
+    . + [rollback("t-rewound"; "2026-12-12T09:50:00.000Z"; []),
+         rollback("t-kept"; "2026-12-12T09:40:00.000Z"; [{taskId: "b", kind: "command"}])]
+' "$HERE/test-thread-list.recorded-0.1.18-nightly.20261223.6701.json" > "$REC" || exit 1
 cat > "$T/listdb.py" <<'PY'
 import json, sqlite3, sys
 db, root = sys.argv[1:3]
@@ -624,7 +632,7 @@ rm -f "$T/sentinel-called"
 cli_list >"$T/want" 2>/dev/null
 before="$(cksum < "$T/listdb/statev2.sqlite")"
 expect_rc "DB1 the list comes from the database" 0 db_list --no-procs
-if diff <(jq -c '.threads[]' "$T/want") <(jq -c '.threads[]' "$T/out") >"$T/diff"; then ok "DB1 same threads, fields and order as the CLI list"; else bad "DB1 differs from the CLI list: $(cat "$T/diff")"; fi
+if diff <(jq -c '.threads[]' "$T/want") <(jq -c '.threads[]' "$T/out") >"$T/diff"; then ok "DB1 same threads, fields and order as the recording plus two synthetic rollback cases"; else bad "DB1 differs from the expected list: $(cat "$T/diff")"; fi
 if [ ! -e "$T/sentinel-called" ] && [ ! -s "$T/err" ]; then ok "DB1 no CLI call and nothing on stderr"; else bad "DB1 CLI called or stderr: $(cat "$T/err")"; fi
 if [ "$(cksum < "$T/listdb/statev2.sqlite")" = "$before" ]; then ok "DB1 the database is unchanged"; else bad "DB1 the database changed"; fi
 tasks_of() { expect_jq "$1" ".threads[] | select(.threadId == \"$2\") | .backgroundTasks" "$3"; }
