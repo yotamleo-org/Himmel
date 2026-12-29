@@ -580,10 +580,7 @@ def wake(t3, recipient, rows, memory, options):
     fresh, ready, options.leads = {}, [], Leads(options.bucket)
     with t3:
         now = time.time()
-        ids = {row["thread"] for row in rows}
-        if recipient in memory and any(row["kind"] == "approval" for row in rows):
-            ids.add(recipient)
-        for tid in ids:
+        for tid in {row["thread"] for row in rows}:
             thread = t3.thread(tid)
             if thread is not None:
                 fresh[tid] = judge(t3, thread, remember(t3, thread, memory[tid], now), options, now)
@@ -599,10 +596,10 @@ def wake(t3, recipient, rows, memory, options):
         return
     approvals = [r for r in ready if r["kind"] == "approval"]
     if approvals:
+        also = [r for r in ready if r["kind"] in ALSO]
         message = "\n".join(map(text_for, approvals))
-        message += "".join(ALSO[r["kind"]].format(", ".join(r["ids"])) for r in fresh.get(recipient, [])
-                           if r["kind"] in ALSO and r["keys"])
-        included = approvals + [r for r in ready if r["kind"] in ALSO]
+        message += "".join(ALSO[r["kind"]].format(", ".join(r["ids"])) for r in also)
+        included = approvals + also
     else:
         included = ready[:1]
         message = text_for(included[0])

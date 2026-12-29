@@ -1113,22 +1113,48 @@ def _(w):
     check("once the parent reads it, it counts as told", ("approval:already-woken", 1), (w.look("--wake"), len(w.calls())))
 
 
-@case("approval: beside a lost run of the parent")
+@case("approval: the parent still has an open child")
 def _(w):
     w.lost(lead={})
     w.family("kid")
     w.approval("kid", minutes=30)
-    check("the message starts a new turn, so it names the lost run as well", (["approval:woken", "lost-run:open-child"], 1, True),
-          (sorted(w.look("--wake").split()), len(w.calls()), "your own background run job has ended or was lost" in "".join(w.messages())))
+    check("the open child holds back the parent's loss", (["approval:woken", "lost-run:open-child"], 1, False),
+          (sorted(w.look("--wake").split()), len(w.calls()), "Also" in "".join(w.messages())))
+    w.child("lead", "kid", "completed")
+    w.approval("kid", status="resolved")
+    check("the loss is still due once the child finishes", "lost-run:wake", w.look())
+
+
+@case("approval: the parent's session is unclear")
+def _(w):
+    w.thread("lead")
+    w.turn("lead")
+    w.list("lead", {"taskId": "job", "awaited": True}, session="stopped")
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
+    w.approval("kid")
+    check("only the approval is mentioned", (["approval:woken", "lost-run:session-unclear"], 1, False),
+          (sorted(w.look("--wake").split()), len(w.calls()), "Also" in "".join(w.messages())))
+    entries = [json.loads(line) for line in (w.record() / "ledger.jsonl").read_text().splitlines()]
+    check("only the approval was claimed and sent", [(state, ["approval|kid|-|request-1"]) for state in ("claimed", "sent")],
+          [(entry["state"], entry["keys"]) for entry in entries])
 
 
 @case("approval: beside a cut-off turn of the parent")
 def _(w):
-    w.family("kid")
+    w.thread("lead")
     w.turn("lead", status="failed", error=CLOSED)
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
     w.approval("kid", minutes=30)
+    check("the first approval leaves the cut-off turn waiting", (["approval:woken", "cut-off:wait"], 1, False),
+          (sorted(w.look("--wake").split()), len(w.calls()), "Also" in "".join(w.messages())))
+    w.later(100)
+    w.approval("kid", "request-2")
     w.look("--wake")
-    check("the message names it", (1, True), (len(w.calls()), "your turn run-lead-1 was cut off" in "".join(w.messages())))
+    check("the next approval names the turn once it is due", (2, True), (len(w.calls()), "your turn run-lead-1 was cut off" in w.messages()[-1]))
+    w.look()
+    check("the turn counts as delivered", "cut-off:already-woken", w.verdicts().get("lead"))
 
 
 @case("approval: nothing else is open")
@@ -1193,8 +1219,9 @@ def _(w):
 def _(w):
     w.family("first", parent="other")
     w.approval("first", "a", minutes=12)
-    w.family("kid")
-    w.turn("lead", status="failed", error=CLOSED)
+    w.cut("lead")
+    w.thread("kid", parent="lead")
+    w.turn("kid", status="running")
     w.approval("kid", "b")
     (box / "act").write_text(f"""python3 -I -c 'import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
