@@ -30,8 +30,18 @@ check "17s launch: the generated settings are exactly the four allowed keys, no 
 check "17s launch: the strict MCP config is exactly the one readiness adapter bound to the private startup config" \
   "$(jq -c . "$rs_mcp" 2>/dev/null || true)" \
   "$(jq -cn --arg a "$(cd "$HERE" && pwd -P)/readiness-tools.mjs" --arg s "$RS_A/startup.json" '{mcpServers:{readiness:{command:"node",args:[$a,"--startup-config",$s]}}}')"
+rs_modes() {
+  python3 -I -c 'import os, stat, sys
+for p in sys.argv[1:]:
+    print(format(stat.S_IMODE(os.lstat(p).st_mode), "o"))' "$@"
+}
+rs_layout() {
+  printf '%s:%s:%s' "$(rs_modes "$RS_A")" \
+    "$(find "$RS_A" -mindepth 1 | sed 's|.*/||' | LC_ALL=C sort | tr '\n' ' ')" \
+    "$(rs_modes "$RS_A"/leg-mcp.json "$RS_A"/leg-settings.json "$RS_A"/lease-token "$RS_A"/startup.json | tr '\n' ' ')"
+}
 check "17s launch: the private attempt directory is mode 0700 and holds four files at mode 0600" \
-  "$(stat -c '%a' "$RS_A" 2>/dev/null):$(find "$RS_A" -mindepth 1 -printf '%f\n' 2>/dev/null | sort | tr '\n' ' '):$(stat -c '%a' "$RS_A"/leg-mcp.json "$RS_A"/leg-settings.json "$RS_A"/lease-token "$RS_A"/startup.json 2>/dev/null | tr '\n' ' ')" "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 "  # gnu-ok: this suite is Linux-only (konsole), where GNU stat is the platform tool
+  "$(rs_layout)" "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 "
 check "17s launch: the startup config carries the minted id as its immutable session scope, the canonical doc and no token" \
   "$(jq -c '[.schema, .session_scope, .version, .doc, .lane, .model, .port, .queue_lock, .runtime_dir, .handover_dir, (.attempt_id | length > 0), (keys | join(","))]' "$RS_A/startup.json" 2>/dev/null || true)" \
   "$(jq -cn --arg sid "$RS_SID" --arg ver "v1.$rs_n.0" --arg doc "$RS_DOC" --arg ql "$RS_QL" --arg xdg "$RS_D/xdg" --arg hd "$RS/hdir" '["readiness-startup-v1",$sid,$ver,$doc,"native","claude-sonnet-5-5",{kind:"copy"},$ql,$xdg,$hd,true,"attempt_id,doc,handover_dir,lane,model,port,queue_lock,runtime_dir,schema,session_scope,version"]')"
@@ -101,7 +111,7 @@ check "17s-10351 T1: A launches and renders with its own immutable id" \
   "$RS_RC:$(grep -cF 'the launcher refused the generated argv' "$RS_D/out" || true):$rs_a_bound" "0:0:yes"
 
 rs_launch
-rs_t2_layout="$(stat -c '%a' "$RS_A" 2>/dev/null):$(find "$RS_A" -mindepth 1 -printf '%f\n' | sort | tr '\n' ' '):$(stat -c '%a' "$RS_A"/leg-mcp.json "$RS_A"/leg-settings.json "$RS_A"/lease-token "$RS_A"/startup.json 2>/dev/null | tr '\n' ' ')"  # gnu-ok: this suite is Linux-only
+rs_t2_layout="$(rs_layout)"
 check "17s-10351 T2: readiness files are private and absent from the log directory" \
   "$rs_t2_layout:$(find "$RS_D" -maxdepth 1 -name "$RS_NAME.leg-*.json" -type f | wc -l | tr -d ' ')" \
   "700:lease-token leg-mcp.json leg-settings.json startup.json :600 600 600 600 :0"
@@ -143,7 +153,7 @@ RS_HOME="$RS/home"
 
 rs_launch WORKER_SESSION_READINESS_PORT=jira WORKER_SESSION_READINESS_PRIMARY_CLI="$RS/primary/scripts/jira/dist/index.js"
 check "17s jira port: exit 0 and the credentials file is a private mode-0600 file in the 0700 attempt directory" \
-  "$RS_RC:$(stat -c '%a' "$RS_A" "$RS_A/credentials.json" 2>/dev/null | tr '\n' ' ')" "0:700 600 "  # gnu-ok: this suite is Linux-only (konsole), where GNU stat is the platform tool
+  "$RS_RC:$(rs_modes "$RS_A" "$RS_A/credentials.json" | tr '\n' ' ')" "0:700 600 "
 check "17s jira port: the credentials file holds exactly the four resolved fields" \
   "$(jq -c '[keys, .base_url, .project, .email, .api_token]' "$RS_A/credentials.json" 2>/dev/null || true)" \
   "$(jq -cn --arg t "$RS_SECRET" '[["api_token","base_url","email","project"],"http://127.0.0.1:9","FIXT","fixture@example.invalid",$t]')"
@@ -182,7 +192,7 @@ check "17s catalog: the startup config holds the existing keys plus exactly sour
   "$(jq -c 'keys | join(",")' "$RS_A/startup.json" 2>/dev/null || true)" '"attempt_id,catalog,doc,handover_dir,lane,model,port,queue_lock,roots,runtime_dir,schema,session_scope,source_head,version"'
 check "17s catalog: the three fields are the host file's, byte for byte" \
   "$(jq -cS '[.source_head,.roots,.catalog]' "$RS_A/startup.json" 2>/dev/null || true)" "$(jq -cS '[.source_head,.roots,.catalog]' "$RS/catalog-ok.json")"
-check "17s catalog: the startup config stays a private mode-0600 file" "$(stat -c '%a' "$RS_A/startup.json" 2>/dev/null || true)" "600"  # gnu-ok: the readiness rows above assert the same Linux-only GNU stat
+check "17s catalog: the startup config stays a private mode-0600 file" "$(rs_modes "$RS_A/startup.json")" "600"
 check "17s catalog: the seam is never handed to the worker's environment" "$(grep -c '^WORKER_SESSION_READINESS_CATALOG=' "$RS_D/env-record" 2>/dev/null || true)" "0"
 rs_launch
 check "17s catalog: with no seam the startup config carries no catalog fields (unchanged)" \
