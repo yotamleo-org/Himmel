@@ -83,7 +83,7 @@ class Trace:
     def note(self, run, kind, path):
         inside = [path[len(d) + 1:] for d in self.git_dirs if path.startswith(d + "/")]
         if inside and kind in ("opened", "listed"):
-            if any(t == "index" or t.split("/")[0] == "objects" for t in inside):
+            if any(t in ("index", "packed-refs") or t.split("/")[0] in ("objects", "refs") for t in inside):
                 run.git = True
         rel = self.rel(path)
         if rel is None or "node_modules" in rel.split("/") or rel == ".git" or rel.startswith(".git/"):
@@ -200,7 +200,12 @@ class Trace:
         words = [unescape(w) for w in re.findall(STRING, argv.group(1))] if argv else []
         if len(words) < 2 or os.path.basename(words[0]) != "bash":
             return None
-        script = os.path.normpath(os.path.join(cwd, words[1]))
+        rest = words[1:]
+        while rest[:1] and rest[0].startswith("-") and "c" not in rest[0]:
+            rest = rest[1:]
+        if not rest or rest[0].startswith("-"):
+            return None
+        script = os.path.normpath(os.path.join(cwd, rest[0]))
         base = os.path.basename(script)
         rel = self.rel(script)
         if rel is None or not (base.startswith("test-") and base.endswith(".sh")):

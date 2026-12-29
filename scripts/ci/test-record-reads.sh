@@ -19,7 +19,7 @@ if [ -n "$skip" ]; then
         echo "FAIL - $skip, and HIMMEL_REQUIRE_STRACE=1" >&2
         exit 1
     fi
-    echo "[SKIP] test-record-reads: $skip"
+    echo "SKIP: test-record-reads: $skip"
     exit 0
 fi
 
@@ -35,6 +35,9 @@ echo 'echo started' > "$repo/scripts/lib/started.sh"
 echo 'echo copied' > "$repo/scripts/copied/in-copy.sh"
 echo 'x' > "$repo/scripts/listed/one"
 echo 'x' > "$repo/scripts/lib/modecheck.sh"
+: > "$repo/scripts/lib/empty.sh"
+printf 'git rev-parse HEAD\n' > "$repo/scripts/test-head.sh"
+printf 'git rev-parse --show-toplevel\n' > "$repo/scripts/test-top.sh"
 echo 'x' > "$repo/scripts/through-git.txt"
 echo 'x' > "$repo/scripts/never-touched.txt"
 for n in 1 2 3 4; do echo 'x' > "$repo/scripts/filler-$n.txt"; done
@@ -46,6 +49,7 @@ name=started
 bash "scripts/lib/$name.sh"
 [ ! -f scripts/looked-for.sh ]
 [ ! -x scripts/lib/modecheck.sh ]
+[ ! -s scripts/lib/empty.sh ]
 sleep 30 &
 kill -KILL "$!"
 wait "$!" || true
@@ -68,7 +72,7 @@ ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 ( cd "$repo" && python3 -I "$REC" --root "$repo" --out "$out/records-1.jsonl" -- \
-    bash -c 'bash scripts/test-plant.sh && bash ./scripts/test-git.sh' ) > "$TMP/log" 2>&1 ||
+    bash -c 'bash scripts/test-plant.sh && bash -e ./scripts/test-git.sh && bash scripts/test-head.sh && bash scripts/test-top.sh' ) > "$TMP/log" 2>&1 ||
     { cat "$TMP/log" >&2; bad "the recorded run failed"; }
 
 has() {
@@ -95,6 +99,8 @@ want test-plant.sh opened scripts/copied/in-copy.sh "a folder copied and used in
 want test-plant.sh listed scripts/listed "a listed folder is recorded"
 want test-plant.sh git false "a test that reads no git object is not marked"
 want test-git.sh git true "a read through git is recorded"
+want test-head.sh git true "a read of the current commit is recorded"
+want test-top.sh git false "finding the repository is not a read through git"
 want test-plant.sh overflow false "a test that ended is not marked cut off"
 has scripts/test-plant.sh any scripts/never-touched.txt
 if [ "$?" = 1 ]; then ok "an untouched file does not appear"; else bad "an untouched file does not appear"; fi
@@ -105,10 +111,12 @@ g worktree add -q --detach "$TMP/linked" HEAD || exit 2
 if grep -q '"git": true' "$TMP/linked.jsonl"; then ok "a read through git is recorded in a linked worktree"; else bad "a read through git is recorded in a linked worktree"; fi
 
 mkdir "$TMP/empty" || exit 2
-if python3 -I "$REPLAY" --records "$TMP/empty" --repo "$repo" --no-today > "$TMP/replay" 2>&1; then
-    bad "replay refuses a folder with no record"
-else
+if ! python3 -I "$REPLAY" --records "$TMP/empty" --repo "$repo" --no-today > "$TMP/replay" 2>&1 &&
+    grep -q 'no record under' "$TMP/replay"; then
     ok "replay refuses a folder with no record"
+else
+    cat "$TMP/replay" >&2
+    bad "replay refuses a folder with no record"
 fi
 
 printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
@@ -133,6 +141,12 @@ rm "$repo/scripts/listed/two"
 says removed chosen "replay chooses a test for a removed file in a folder it listed"
 chmod +x "$repo/scripts/lib/modecheck.sh"
 says mode chosen "replay chooses a test for a new mode of a file it only saw"
+echo 'x' > "$repo/scripts/lib/empty.sh"
+says filled chosen "replay chooses a test for an empty file it only saw that gets content"
+printf './scripts/test-plant.sh\n' > "$out/skips-1.txt"
+echo 's' >> "$repo/scripts/never-touched.txt"
+says skipped chosen "replay chooses a test whose recorded run printed a skip"
+rm "$out/skips-1.txt"
 printf 'ran 1 scripts/test-plant.sh\n' > "$out/manifest-1.txt"
 echo 'z' >> "$repo/scripts/never-touched.txt"
 says red chosen "replay chooses a test whose recorded run was red"

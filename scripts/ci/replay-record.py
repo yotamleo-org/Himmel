@@ -23,10 +23,14 @@ import subprocess
 import sys
 import tempfile
 
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 SUITE = re.compile(r"^(scripts|templates|marketplace)/(.*/)?test-[^/]*\.sh$")
 FULL_RUN = re.compile(
     r"^(\.github/|\.bun-version$|\.pre-commit-config\.yaml$"
-    r"|scripts/ci/(run-shell-tests\.sh|impacted-selection\.sh|suite-tiers\.tsv)$"
+    r"|scripts/ci/(run-shell-tests|home-canary|live-witness|suite-ledger|impacted-selection)\.sh$"
+    r"|scripts/ci/suite-tiers\.tsv$"
+    r"|scripts/lib/(prim|cgroup-run|flake-repo-id|git-test-env|himmel-tmp|override-env|portable-timeout"
+    r"|proc-tree|pr-poll-own-comment|runtime-preflight|suite-bwrap|suite-semaphore)\.sh$"
     r"|scripts/cr/impacted-suites\.sh$)"
     r"|(^|/)(package-lock\.json|bun\.lock|uv\.lock|go\.sum|requirements[^/]*\.txt)$")
 
@@ -63,10 +67,14 @@ def load(records_dir):
             rows.setdefault(row["suite"], []).append(row)
     if not rows:
         sys.exit("replay-record: no record under %s" % records_dir)
+    skipped = set()
+    for path in glob.glob(os.path.join(records_dir, "**", "skips-*"), recursive=True):
+        skipped.update(os.path.normpath(line.strip()) for line in open(path, encoding="utf-8") if line.strip())
     usable = {}
     for suite, runs in rows.items():
         row = runs[0]
-        if len(runs) == 1 and not row["retried"] and not row["overflow"] and status.get(suite) == "0":
+        if (len(runs) == 1 and not row["retried"] and not row["overflow"] and status.get(suite) == "0"
+                and suite not in skipped):
             usable[suite] = {key: set(value) if isinstance(value, list) else value
                              for key, value in row.items()}
     return usable
@@ -84,7 +92,7 @@ def dirs_of(tree):
 
 
 def reads(row, change, old_dirs, new_dirs):
-    status, path, mode_changed = change
+    status, path, stat_changed = change
     if status != "A" and path in row["opened"]:
         return True
     if status == "D":
@@ -94,15 +102,16 @@ def reads(row, change, old_dirs, new_dirs):
         if path in row["absent"] or any(p in row["absent"] for p in parents(path) if p != "."):
             return True
         return next(p for p in parents(path) if p in old_dirs) in row["listed"]
-    return mode_changed and path in row["seen"]
+    return stat_changed and path in row["seen"]
 
 
 def changes(repo, old, new):
-    parts = git_z(repo, "diff", "--raw", "-z", "--no-renames", old, new)
+    parts = git_z(repo, "diff", "--raw", "--abbrev=40", "-z", "--no-renames", old, new)
     out = []
     for meta, path in zip(parts[::2], parts[1::2]):
         fields = meta.lstrip(":").split()
-        out.append((fields[4][0], path, fields[0] != fields[1]))
+        stat_changed = fields[0] != fields[1] or EMPTY_BLOB in fields[2:4]
+        out.append((fields[4][0], path, stat_changed))
     return out
 
 
