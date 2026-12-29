@@ -30,7 +30,11 @@ func hookStrings(value any, out []string) []string {
 }
 
 // launchers start the runner and are no checks.
-var launchers = []string{"run-node.sh", "himmel-scope.sh", "phase-entry.sh"}
+var launchers = []string{
+	"run-node.sh",
+	"himmel-scope.sh",
+	"phase-entry.sh",
+}
 
 // wiredChecks reads every harness's hook file and every plugin's.
 func wiredChecks(t *testing.T, root string) []string {
