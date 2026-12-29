@@ -1,5 +1,7 @@
-// The lines of the order of work: rows of type line, written only through `himmel-state row line`.
+// Cutover appends line events directly. Later moves use `himmel-state row line`.
 import { spawnSync } from 'node:child_process';
+import { showOrder, switchOrder } from './chief-order.mjs';
+import { StateDbError } from './db.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -8,12 +10,13 @@ const CLI = path.join(HERE, 'himmel-state.mjs');
 const PRIORITY = path.join(HERE, '../handover/chief-kit/priority.sh');
 const PLACES = ['front', 'behind', 'parked'];
 const USAGE = [
-  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>]',
-  '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>]',
+  'usage: node scripts/state/lines.mjs shift --front|--behind|--park|--drop <line id | what> --by <thread> --why <words> [--tickets K,K] [--owner <who>] [--back <line id>] [--state <sentence>] [--runs <now | waits for ...>]',
+  '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>] [--owner <who>] [--runs <now | waits for ...>]',
   '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
+  '       node scripts/state/lines.mjs show | cutover <work-dir> --by <thread> --owner <default> | rollback <work-dir> --by <thread>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
-const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--role'];
+const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role'];
 
 class Stop extends Error {
   constructor(message, code = 2) { super(message); this.code = code; }
@@ -60,20 +63,22 @@ export function orderAt(log, time) {
   return [...lines.values()];
 }
 
+const lineFields = (opts) => Object.fromEntries(['branch', 'owner', 'runs'].filter((key) => opts[key]).map((key) => [key, opts[key]]));
+
 function shift({ opts, words }) {
   const [target] = words;
   if (words.length !== 1 || !opts.place || !opts.by || !opts.why) usage();
   const id = /^l-[0-9]+$/.test(target) ? target : undefined;
   if (!id && !opts.owner) usage();
-  const data = { place: opts.place, why: opts.why, ...(id ? {} : { what: target }) };
-  for (const [flag, key] of [['tickets', 'tickets'], ['owner', 'owner'], ['state', 'sentence'], ['branch', 'branch']]) if (opts[flag]) data[key] = opts[flag];
+  const data = { place: opts.place, why: opts.why, ...(id ? {} : { what: target }), ...lineFields(opts) };
+  if (opts.tickets) data.tickets = opts.tickets;
+  if (opts.state) data.sentence = opts.state;
   if (opts.place === 'front' || opts.place === 'behind') data.rank = '1';
   return write(opts, { ...(id ? { id } : {}), ...(opts.back ? { back: opts.back } : {}), data });
 }
 
 export function toImport(buckets) {
-  let front = 0;
-  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : front++ < 5 ? 'front' : 'behind' }));
+  return buckets.map((b) => ({ what: b.title, tickets: b.waves.flat().join(','), place: b.hold ? 'parked' : 'front' }));
 }
 
 function importLines({ opts }) {
@@ -93,11 +98,22 @@ function importLines({ opts }) {
 
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
+  if (verb === 'show' || verb === 'cutover' || verb === 'rollback') {
+    if (verb === 'show') {
+      if (rest.length) usage();
+    } else {
+      if (words.length !== 1 || !opts.by?.trim() || (opts.role && opts.role !== 'chief') || (verb === 'cutover' && !opts.owner?.trim())) usage();
+      if (Object.entries(opts).some(([k, v]) => !['by', 'role', 'owner'].includes(k) || v.startsWith('--') || v !== v.trim())) usage();
+      switchOrder(verb, words[0], opts);
+    }
+    console.log(JSON.stringify(showOrder()));
+    return;
+  }
   if (verb === 'shift') shift(asked);
   else if (verb === 'state') {
     const [id, sentence] = words;
     if (words.length !== 2 || !opts.by) usage();
-    write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...(opts.branch ? { branch: opts.branch } : {}) } });
+    write(opts, { id, data: { sentence, why: opts.why ?? 'state update', ...lineFields(opts) } });
   } else if (verb === 'import-lines') importLines(asked);
   else if (verb === 'log') {
     if (rest.length) usage();
@@ -114,8 +130,8 @@ export function main(argv) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try { main(process.argv.slice(2)); } catch (e) {
-    if (!(e instanceof Stop)) throw e;
+    if (!(e instanceof Stop || e instanceof StateDbError)) throw e;
     console.error(e.message);
-    process.exit(e.code);
+    process.exit(e instanceof Stop ? e.code : e.exitCode);
   }
 }
