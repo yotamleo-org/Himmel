@@ -30,6 +30,7 @@ git -C "$R" add CHANGELOG.md && git -C "$R" commit -q -m "chore: changelog" || e
 git -C "$R" push -q origin main v0.1.0 || exit 2
 printf '#!/usr/bin/env bash\nexec bash "%s/hooks/check-cr-before-push.sh" "$@"\n' "$SRC" > "$R/.git/hooks/pre-push"
 chmod +x "$R/.git/hooks/pre-push"
+git -C "$R" config core.hooksPath "$R/.git/hooks"
 
 cat > "$D/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -52,6 +53,7 @@ git -C "$R" push -q origin main || exit 2
 if run && git -C "$O" show chore/changelog-unreleased:CHANGELOG.md > "$D/pushed" &&
     grep -qx -- '- A new thing you can do.' "$D/pushed" &&
     [ "$(wc -l < "$GH_LOG")" -eq 1 ]; then ok "a new line opens one pull request"; else no "a new line opens one pull request"; fi
+if [ -f "$R/.git/cr-pending/chore/changelog-unreleased" ]; then ok "the push went through the push hook"; else no "the push went through the push hook"; fi
 head_before="$(git -C "$O" rev-parse chore/changelog-unreleased)"
 if run && [ "$(git -C "$O" rev-parse chore/changelog-unreleased)" = "$head_before" ] &&
     [ "$(wc -l < "$GH_LOG")" -eq 1 ]; then ok "a second run changes nothing"; else no "a second run changes nothing"; fi
