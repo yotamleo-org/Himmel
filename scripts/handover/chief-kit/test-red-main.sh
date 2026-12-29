@@ -118,6 +118,14 @@ close e1 flake
 if [ "$rc" = 0 ]; then ok "the owed lesson can still be given"; else bad "the owed lesson can still be given"; fi
 
 fresh
+printf 'd\t#1\ts\tstale-run\tp\topen\nd\t#2\ts\tstale-run\tp\topen\n' > "$LIST"
+run 21 lint
+red event 21
+green 22
+close e1 stale-run
+has "the third stale run goes to the operator" "3 stale runs: take the rule"
+
+fresh
 chief retired
 run 20 lint
 red event 20

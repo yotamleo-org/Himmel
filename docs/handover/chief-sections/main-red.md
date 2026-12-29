@@ -30,7 +30,9 @@ The script reads everything from GitHub and keeps the open episode in
   the suite in that PR's list, did it run there, why did nobody see it, what
   prevents this kind of failure. `red-episodes.tsv` beside the state holds one
   line per episode: date, merge, suite, cause class, prevention, done or open.
-  A class seen twice puts its prevention at the front of the work.
+  A class seen twice puts its prevention at the front of the work. The third
+  `stale-run` (the PR's run was older than a suite `main` gained before the
+  merge) goes to the operator: may an old green run still merge?
 - `red-main.sh hand <episode> "<line>"` passes an episode to someone else; a
   worker that is gone is replaced by `red-main.sh next`.
 

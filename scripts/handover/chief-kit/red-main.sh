@@ -8,7 +8,7 @@ ROOT="$(cd "$HERE/../../.." && pwd -P)"
 CP_DIR="${CP_STATE_DIR:-$HOME/.himmel/state/cp}"
 FILE="$CP_DIR/red-main.json"
 LIST="$CP_DIR/red-episodes.tsv"
-CLASSES="merge-skew timing environment selector-miss workflow defect flake other"
+CLASSES="stale-run merge-skew timing environment selector-miss workflow defect flake other"
 CLAIM_SECONDS=900
 die() { echo "red-main: $2" >&2; exit "$1"; }
 usage() {
@@ -155,7 +155,8 @@ First seen red at commit $first (run(s): $runs). Writes: only what the repair an
    row with an owner in specs/status/state/open-work.tsv of the state repo, and the status is open.
 6. When main is green again:
    bash $HERE/red-main.sh close $e "<merges>" "<suites>" <class> "<prevention>" done|open "<in list, ran there, why unseen>"
-   with class one of: $CLASSES. Send what it prints. Then you end.
+   with class one of: $CLASSES (stale-run: the pull request's run was older than a suite that
+   main gained before the merge). Send what it prints. Then you end.
    If you cannot finish: bash $HERE/red-main.sh hand $e "<where it stands, who has it>", send, end.
 - Two hours after you started without a result: send the chief one line saying where you stand.
 TASK
@@ -240,6 +241,9 @@ do_close() {
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%F)" "$(flat "$2")" "$(flat "$3")" "$4" "$(flat "$5")" "$6" >> "$LIST" ||
         die 1 "cannot write $LIST"
+    if [ "$4" = stale-run ] && [ "$(awk -F'\t' '$4 == "stale-run"' "$LIST" | wc -l)" -ge 3 ]; then
+        again="$again $(awk -F'\t' '$4 == "stale-run"' "$LIST" | wc -l | tr -d ' ') stale runs: take the rule that lets an old green run merge to the operator, with these numbers."
+    fi
     upd --arg e "$e" --arg l "red main $e closed: $2, $3, $4; prevention ($6): $5; $7. List: $LIST.$again" \
         '.episodes |= map(select(.id != $e)) | .lines += [$l]'
 }
