@@ -4395,6 +4395,9 @@ if _part a; then
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
 mkf scripts/test-scratch-probe.sh 'printf "%s\n%s\n%s\n" "$TMPDIR" "$TMP" "$TEMP" > "$PROBE_OUT"; : > "$TMPDIR/marker" || exit 97; exit "${PROBE_RC:-0}"'
 rs_root="$(himmel_tmp_root)" || rs_root=""
+# shellcheck source=scripts/lib/own-tree.sh
+# shellcheck disable=SC1091
+. "$REPO_ROOT/scripts/lib/own-tree.sh"
 rs_probe() {
     local label="$1" want="$2" rc v a="" b="" c=""
     shift 2
@@ -4409,7 +4412,9 @@ rs_probe() {
         esac
     done
     if [ "$a" = "$b" ] && [ "$b" = "$c" ]; then pass "--run scratch ($label): TMPDIR=TMP=TEMP sit in one dir under the disk root"; else fail "--run scratch ($label): TMPDIR/TMP/TEMP differ: $a $b $c"; fi
-    if [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
+    if [ "$want" -ne 0 ] && command -v own_tree_is >/dev/null 2>&1 && own_tree_is "$a"; then
+        pass "--run scratch ($label): a red run's file tree stays"; rm -rf "$a"
+    elif [ ! -e "$a" ]; then pass "--run scratch ($label): the per-run dir is gone on exit"; else fail "--run scratch ($label): $a left behind"; rm -rf "$a"; fi
 }
 if [ -z "$rs_root" ]; then
     fail "--run scratch: no disk temp root on this host"
