@@ -200,8 +200,10 @@ def main():
                                           "-" if old is None else "chosen" if test in old else "MISSED"))
     last = git(args.repo, "rev-parse", args.merges.split("..")[-1] if args.merges else "HEAD")[0]
     suites = [p for p in tree_of(args.repo, last) if SUITE.match(p)]
-    unusable = sum(1 for p in suites if p not in records)
-    print("# tests %d, without a usable record %d" % (len(suites), unusable))
+    unusable = sorted(p for p in suites if p not in records)
+    print("# tests %d, without a usable record %d" % (len(suites), len(unusable)))
+    for suite in unusable:
+        print("# no usable record: %s" % suite)
     if sizes:
         print("# middle list: record %d, today %s" % (
             statistics.median(sizes), int(statistics.median(old_sizes)) if old_sizes else "-"))

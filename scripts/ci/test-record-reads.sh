@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The read record and its replay: planted cases; needs strace.
+# Promise: the record holds every repository file a test reads, and the replay never leaves out a test whose record holds the change.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -154,6 +154,7 @@ rm "$out/skips-1.txt"
 printf 'ran 1 scripts/test-plant.sh\n' > "$out/manifest-1.txt"
 echo 'z' >> "$repo/scripts/never-touched.txt"
 says red chosen "replay chooses a test whose recorded run was red"
+if grep -qx '# no usable record: scripts/test-plant.sh' "$TMP/replay"; then ok "replay names a test without a usable record"; else cat "$TMP/replay" >&2; bad "replay names a test without a usable record"; fi
 if python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --reds "$TMP/reds" > "$TMP/replay" 2>/dev/null &&
     grep -q "scripts/test-plant.sh	chosen	-" "$TMP/replay"; then ok "a today's list that fails is shown as unknown"; else cat "$TMP/replay" >&2; bad "a today's list that fails is shown as unknown"; fi
 
