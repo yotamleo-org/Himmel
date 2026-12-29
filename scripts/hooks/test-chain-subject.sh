@@ -18,7 +18,20 @@ for n in block-fork-sync-pr block-git-stash read-clamp guard-judge-writes block-
     # shellcheck disable=SC2016 # expands in the fake member, not here
     printf '#!/usr/bin/env bash\ncat >/dev/null\necho %s >>"$STARTED"\n[ -z "${ANSWER:-}" ] || echo said >&2\n' "$n" >"$HOOKS/$n.sh"
 done
-cp "$RUNNER" "$HOOKS/"
+PINNED="$HOOKS/run-hook-with-bash.js"
+cp "$ROOT/scripts/hooks/hook-integrity.js" "$HOOKS/" || fail "no integrity module to copy"
+# shellcheck disable=SC2016 # template literals of the node program
+node -e '
+const fs = require("fs");
+const crypto = require("crypto");
+const [from, to, dir] = process.argv.slice(1);
+let text = fs.readFileSync(from, "utf8");
+for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".sh"))) {
+  const hash = crypto.createHash("sha256").update(fs.readFileSync(`${dir}/${name}`)).digest("hex");
+  text = text.split("\n").map((line) => (line.startsWith(`  \x27${name}\x27: \x27`) ? `  \x27${name}\x27: \x27${hash}\x27,` : line)).join("\n");
+}
+fs.writeFileSync(to, text);
+' "$RUNNER" "$PINNED" "$HOOKS" || fail "no runner pinned to the fake members"
 export STARTED="$TMP/started"
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER HIMMEL_CONSOLE_JUDGE ANSWER
 
@@ -28,7 +41,7 @@ started() {
     local member=$1 tool=$2 command=$3
     shift 3
     : >"$STARTED"
-    payload "$tool" "$command" | HOME="$TMP/home" node "$RUNNER" --chain "$@" "$HOOKS/$member.sh" >/dev/null 2>&1
+    payload "$tool" "$command" | HOME="$TMP/home" node "$PINNED" --chain "$@" "$HOOKS/$member.sh" >/dev/null 2>&1
     STATUS=$?
     grep -qx "$member" "$STARTED"
 }
@@ -80,19 +93,21 @@ skips block-fork-sync-pr Bash 'ls' --entry-timeout-s=400 --each --optional
 
 runs guard-judge-writes Bash 'ls \u006audge'
 
-printf '\n' >>"$HOOKS/run-hook-with-bash.js"
+cp "$HOOKS/block-fork-sync-pr.sh" "$TMP/kept"
+printf '\n' >>"$HOOKS/block-fork-sync-pr.sh"
 runs block-fork-sync-pr Bash 'ls -la'
-cp "$RUNNER" "$HOOKS/"
+cp "$TMP/kept" "$HOOKS/block-fork-sync-pr.sh" || fail "the fake member was not restored"
 
 mv "$HOOKS/lib/hook-jq.sh" "$TMP/kept"
 runs block-fork-sync-pr Bash 'ls -la'
-mv "$TMP/kept" "$HOOKS/lib/hook-jq.sh"
+mv "$TMP/kept" "$HOOKS/lib/hook-jq.sh" || fail "the helper was not restored"
+skips block-fork-sync-pr Bash 'ls -la'
 
 NODE=$(command -v node) BASH_BIN=$(command -v bash)
 ln -s "$BASH_BIN" "$TMP/nojq/bash"
 for tool in cat grep; do ln -s "$(command -v "$tool")" "$TMP/nojq/$tool"; done
 : >"$STARTED"
-payload Bash 'ls -la' | HOME="$TMP/home" PATH="$TMP/nojq" "$NODE" "$RUNNER" --chain "$HOOKS/block-fork-sync-pr.sh" >/dev/null 2>&1
+payload Bash 'ls -la' | HOME="$TMP/home" PATH="$TMP/nojq" "$NODE" "$PINNED" --chain "$HOOKS/block-fork-sync-pr.sh" >/dev/null 2>&1
 grep -qx block-fork-sync-pr "$STARTED" || fail "no jq on PATH: not started"
 
 cmp -s "$RUNNER" "$ROOT/marketplace/plugins/himmel-ops/hooks/run-hook-with-bash.js" || fail "plugin copy of the runner differs"
@@ -100,6 +115,7 @@ names=$(sed -n "/^const SUBJECT_ROWS = /,/^}));/s/^  '\([^']*\.sh\)':.*/\1/p" "$
 [ "$(printf '%s\n' "$names" | grep -c .)" -ge 29 ] || fail "table rows not read"
 for n in $names; do
     [ -f "$ROOT/scripts/hooks/$n" ] || [ -f "$ROOT/marketplace/plugins/himmel-ops/hooks/$n" ] || fail "row without a check: $n"
+    grep -qE "^  '${n//./\\.}': '[0-9a-f]{64}',\$" "$RUNNER" || fail "row without a reviewed content: $n"
 done
 
 [ "$FAILED" = 0 ] && echo "PASS: test-chain-subject"

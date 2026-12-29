@@ -224,7 +224,8 @@ const from = source.indexOf('const LEG = [');
 if (from < 0) process.exit(3);
 const block = source.slice(from, source.indexOf('function runChainMember('));
 const switched = { ...fs, readFileSync: (file, ...rest) => (String(file).endsWith('.conf') ? 'on' : fs.readFileSync(file, ...rest)) };
-const api = new Function('fs', 'os', 'path', '__filename', `${block}; return { subjectCall, subjectAbsent };`)(switched, os, path, runner);
+const crypto = require('node:crypto');
+const api = new Function('fs', 'os', 'path', 'crypto', `${block}; return { subjectCall, subjectAbsent };`)(switched, os, path, crypto);
 const member = path.join(dir, 'block-fork-sync-pr.sh');
 const out = (command) => {
   const call = { tool_name: 'Bash', tool_input: { command } };

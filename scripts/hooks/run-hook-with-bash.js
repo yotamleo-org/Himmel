@@ -1138,6 +1138,37 @@ const SUBJECT_ROWS = new Map(Object.entries({
   'guard-rm-writes.sh': { words: ['release'], whole: true, or: ['HIMMEL_RELEASE_MANAGER', 'HIMMEL_SIGNER'] },
   'block-vault-sweep.sh': { need: ['HIMMEL_VAULT_SWEEP_DENY'] },
 }));
+const SUBJECT_PINS = {
+  'guard-merge-compound.sh': 'ea71a9386430e170d67766a6605463a4625bca24ea84477d3e63b7aa0f558608',
+  'check-cr-marker-on-pr-create.sh': 'cfb90eb8d5ce63aad14b606c30c2974cfce84f1faa7165fa50229fffbdb731bd',
+  'block-fork-sync-pr.sh': 'ead6721fab27067f2efa6df999f1b77dbeff577117e8d43dcdb14bfae109ad24',
+  'block-jira-compound-write.sh': 'fb83a82168645211e1cf1658f504e58997f701954fa3235136d3d93798444623',
+  'block-tail-pipe-on-gates.sh': '716196f826271d94079a2dc3bd79703cce1ed57d6091549fbc2ae6b3396289b1',
+  'read-clamp.sh': '0666116bd4c3fd6b48a39f3b59efaa479d9601ce93665ba67cdff990c4086eeb',
+  'block-git-stash.sh': 'a95947348418460ff826a378be700b85719b12ee4bc1f1f86683d9fcdbf0bddd',
+  'block-bare-qmd-query.sh': 'b23d74569db2d06c2aad3612fce2b96c47640b1325bf1ff949e2230fd7dd1c77',
+  'block-rogue-claude-schedule.sh': '5331384c1e82cf98ebd929f1eb3e3e8ae1224241fe1e3cd6110612aa6b1ca1b7',
+  'guard-relay-writes.sh': 'bf2a8a094d5dbafec9220d9568d61de8d7c7b0100a04e4efc4079aba95b98b1d',
+  'block-subagent-release-operator.sh': '81fd17cea56b3cbe9862a0e0cd40c9c758aee7c0b207b5ec2e4608b9f48ad4de',
+  'block-station-load-test.sh': '43f7fe887ea6340aa1c727e2a89bdd3f1318a54a10a4bac1876da5dc2078cf27',
+  'block-unbounded-tmp-walk.sh': '3f0e051e69d46c8a1ff9a8d5ce25692691efa18c0cd07e3049616f593c9ce336',
+  'guard-chief-ctl-role.sh': 'c258c6fb540254ec4ca131c70520cbc7721abbaa40785165c14b1809cf77b394',
+  'guard-outside-issue-create.sh': '5caba719e916eeabdfe99ce40f7b26cafe96a358261988e8e42534e63d9540a7',
+  'allow-thread-resolve.sh': 'f79d45c7d88e336b8605c5dcd17011779bc100506cd4ad411af99c742c5899a7',
+  'block-docker-privesc.sh': 'eef1638890e0703781835dc4853b0c7e7e78593502c4b293ee88c245ff2f15d8',
+  'block-infra-destroy.sh': 'f269a998e18eb814fc77e2570c5c599f308a8d7e507fdc215b02cce27cb9a03c',
+  'block-merged-pr-commit.sh': '751f20872000c6068c10aa895b4baf2218e2385cb8c8a162ca915b1a978c5ae4',
+  'block-unresolved-cr-merge.sh': 'e21ae5beddb6c727c208c867c0d923150224ce46ac46f3dd494f4d376f9adf05',
+  'block-worker-write-fence.sh': '764cc83093622692a0558555a14cb2accb2bf1dc96049f6db693b4d98aa53178',
+  'block-graphify-egress.sh': '24378ed1a989f863af6c14e5a85744f282071b0ab49cddc65d346a146c47033d',
+  'block-lesson-enforcement-writes.sh': '877588132ff9160c929430c648405b6ab191bddf9ed55f9d25a90e1a0934d636',
+  'guard-chief-foreground.sh': 'b21e7626060c9797c854f726e8bb35c4ae9bec5d6e646ed4a1ac043146c1f755',
+  'guard-chief-kill.sh': 'a59523d5b1f3ea3d11dca1e8df81d6edb1e8180f59ca6dd2eb83701251c562bd',
+  'block-agent-native-egress.sh': '5bc67d6aff6a6d1da7889329038ee4617d1c4b22e41b4b7f97c91644f4335f7e',
+  'guard-judge-writes.sh': 'e3e495c5e9806d120bcce284e3915368ad361c7cf5e1415a9f62d6d04989ffd6',
+  'guard-rm-writes.sh': '6819b9a196d58e328cc6504131beb732391b1f0cde816d0a47026bb92a2f4def',
+  'block-vault-sweep.sh': '36425e5d99c44b50a8c96de3b39fc84e13426c22469c5c292a1b3900ca92e2e2',
+};
 const PLAIN_COMMAND_RE = /^[A-Za-z0-9 _./:=,@+%-]+$/;
 const SUBJECT_LOG_BYTES = 8 * 1024 * 1024;
 const SUBJECT_LIBS =['lib/hook-jq.sh', 'lib/guard-unwrap.sh', '../lib/workflow-guards.sh'];
@@ -1163,7 +1194,7 @@ function subjectCall(call, raw) {
   } catch {
     on = false;
   }
-  return { command: lower, whole: `${raw}\n${JSON.stringify(call)}`.toLowerCase(), on, dirs: new Map() };
+  return { command: lower, whole: `${raw}\n${JSON.stringify(call)}`.toLowerCase(), on, reviewed: new Map() };
 }
 
 function runnable(file) {
@@ -1175,24 +1206,23 @@ function runnable(file) {
   }
 }
 
-function sameRunner(dir, runner, dirs) {
-  if (!dirs.has(dir)) {
+function asReviewed(member, reviewed) {
+  if (!reviewed.has(member)) {
     let same = false;
     try {
-      same = fs.readFileSync(path.join(dir, 'run-hook-with-bash.js')).equals(fs.readFileSync(runner));
+      same = crypto.createHash('sha256').update(fs.readFileSync(member)).digest('hex') === SUBJECT_PINS[path.basename(member)];
     } catch {
       same = false;
     }
-    dirs.set(dir, same);
+    reviewed.set(member, same);
   }
-  return dirs.get(dir);
+  return reviewed.get(member);
 }
 
 function subjectAbsent(member, subject) {
   const row = subject && SUBJECT_ROWS.get(path.basename(member));
-  if (!row || !readable(member)) return false;
+  if (!row || !asReviewed(member, subject.reviewed)) return false;
   const dir = path.dirname(member);
-  if (!sameRunner(dir, __filename, subject.dirs)) return false;
   if (path.basename(path.dirname(dir)) === 'scripts' &&!SUBJECT_LIBS.every((lib) => readable(path.join(dir, lib)))) return false;
   const set = (name) => Boolean(process.env[name]);
   if (row.need && !row.need.some(set)) return true;
