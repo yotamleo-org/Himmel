@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Unreleased in the changelog holds the release note lines of the changes merged since the last tag, and no commit subject.
 # verify: fix
-# mutate: scripts/gen-changelog.sh::render_notes "${tags[0]}..HEAD"
+# mutate: scripts/lib/release_note.py::found[kind].append(f"- {text}")
 # not-shown: the pull request check, which runs inside GitHub Actions (https://docs.github.com/en/actions)
 set -u
 
