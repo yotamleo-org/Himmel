@@ -2,7 +2,7 @@
 # evidence: Astra passes judge gate, policy reroutes to Sol, same-family opt-in works, guard blocks writes!
 # not-shown: Live provider calls, signing and T3 transcripts.
 # billed-exempt: the judge bridge stops at an invalid budget before any request
-# mutate: scripts/lib/judge-calibration.mjs:61
+# mutate: scripts/lib/judge-calibration.mjs::Object.assign(entry, patch);
 set -Euo pipefail
 trap 'echo "fixture error at $LINENO"; exit 2' ERR
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }

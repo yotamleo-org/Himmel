@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The branch-review judge driver keeps its same-family checks when the station's own lane policy allows same-family fallback.
 # verify: fix
-# mutate: scripts/evidence/drivers/himmel/12776.sh:18
+# mutate: scripts/evidence/drivers/himmel/12776.sh::export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH=$w/lane-policy.json
 # billed-exempt: Check 25 evidence driver runs stubbed judge-call.sh locally with no live API spend
 set -uo pipefail
 # not-shown: A real station policy file (https://nodejs.org/api/os.html#osuserinfooptions names the account home it would sit in; the permissive policy shape is seeded there instead), the judge-route suite, live providers and the other judge evidence drivers.

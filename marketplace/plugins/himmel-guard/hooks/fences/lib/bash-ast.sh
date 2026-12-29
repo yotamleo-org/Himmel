@@ -562,3 +562,60 @@ $bodies
 EOF
     printf '%s\n' "$acc" | jq -cs 'add' || return 4
 }
+
+# shellcheck disable=SC2016
+_BASH_AST_FILL_AWK='function word(  x, k) {
+    if (w == "") return
+    if (n == 0) { if (!(w in prog)) exit; cmd = w }
+    else if (n == 2 && cmd == "git" && last == "-C") {
+        x = w; if (x ~ /^".*"$/) x = substr(x, 2, length(x) - 2)
+        for (k in val) if (x == "$" k || x == "${" k "}") w = (x == w) ? val[k] : "\"" val[k] "\""
+    }
+    o = o w; last = w; w = ""; n++
+}
+BEGIN {
+    RS = "\001"
+    split("git cd echo true cat head tail grep egrep fgrep rg wc sort uniq cut tr sed awk jq diff ls", list, " ")
+    for (i in list) prog[list[i]] = 1
+}
+{
+    t = $0; p = 1
+    while (match(substr(t, p), /^[ \t\n]*[A-Za-z][A-Za-z0-9]?=\/[A-Za-z0-9_.\/-]*[ \t]*(;|&&|\n)/)) {
+        a = substr(t, p, RLENGTH); p += RLENGTH
+        sub(/^[ \t\n]*/, "", a); sub(/[ \t]*(;|&&|\n)$/, "", a)
+        e = index(a, "="); name = substr(a, 1, e - 1); v = substr(a, e + 1)
+        if ((name in val) || ("/" v "/") ~ /\/\.\.\//) exit
+        val[name] = v
+    }
+    if (p == 1) exit
+    o = substr(t, 1, p - 1); L = length(t); q = ""; w = ""; n = 0
+    while (p <= L) {
+        ch = substr(t, p, 1)
+        if (q == "\047") { if (ch == q) q = "" }
+        else if (ch == "\\" || ch == "`") exit
+        else if (ch == "$") {
+            r = substr(t, p + 1)
+            if (!match(r, /^([?]|[A-Za-z_][A-Za-z0-9_]*|[{][A-Za-z_][A-Za-z0-9_]*[}])/)) exit
+            if (substr(r, RLENGTH + 1, 1) == "[") exit
+            w = w ch substr(r, 1, RLENGTH); p += RLENGTH + 1; continue
+        }
+        else if (ch == "\"") q = (q == "") ? ch : ""
+        else if (q == "") {
+            if (ch == "\047") q = ch
+            else if (index("(){}#<", ch)) exit
+            else if (ch == " " || ch == "\t") { word(); o = o ch; p++; continue }
+            else if (ch == ";" || ch == "|" || ch == "\n") { word(); n = 0; o = o ch; p++; continue }
+            else if (ch == "&" && substr(t, p, 2) == "&&") { word(); n = 0; o = o "&&"; p += 2; continue }
+            else if (ch == "&" && substr(t, p - 1, 3) !~ /^>&[0-9]$/) exit
+        }
+        w = w ch; p++
+    }
+    if (q != "") exit
+    word()
+    printf "%s", o
+}'
+bash_ast_fill_paths() {
+    [[ $1 =~ ^[[:space:]]*[A-Za-z][A-Za-z0-9]?=/ ]] || return 0
+    [ -z "$(printf '%s' "$1" | LC_ALL=C tr -dc '\001-\010\013-\037\177')" ] || return 0
+    printf '%s' "$1" | LC_ALL=C awk "$_BASH_AST_FILL_AWK"
+}

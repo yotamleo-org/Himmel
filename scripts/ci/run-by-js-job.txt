@@ -1,0 +1,20 @@
+# Shell tests that only start JS test files which a job of ci.yml
+# already runs. With HIMMEL_JS_JOBS_RUN=1 (set by ci.yml) the shard jobs skip
+# them; everywhere else they run as before. check-double-start.py refuses a row
+# whose files no job runs. One path per line.
+scripts/api-lane/test-claude-api.sh
+scripts/cr/test-coderabbit-local.sh
+scripts/graphify/test-semantic-batch.sh
+scripts/handover/chief-kit/test-ask-question.sh
+scripts/handover/chief-kit/test-critic-policy.sh
+scripts/lib/test-api-credit-state.sh
+scripts/lib/test-user-scope-filter.sh
+scripts/qa/test-qa.sh
+scripts/state/test-import-work.sh
+scripts/state/test-state-core.sh
+scripts/state/test-state-go-pipeline.sh
+scripts/state/test-state-ingest.sh
+scripts/state/test-state-ledger.sh
+scripts/state/test-state-rows.sh
+scripts/state/test-state-shadow.sh
+scripts/telemetry/test-telemetry-db.sh
