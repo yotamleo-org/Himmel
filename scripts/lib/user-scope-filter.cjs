@@ -81,12 +81,12 @@ const WORDY = "[A-Za-z][a-z]+(?:tions?|ments?|ings?|ness|[ai]ble|ally|ity|ities|
 const REST_WIDE = new RegExp(`(?<![A-Za-z])((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\\s+)(?!${SETTING})(?=${PART}{12}|${PART}*\\*{3}${PART})(?=${PART}*(?:[0-9+*]|[a-z][A-Z])|[A-Za-z]{16}|(?!${WORDY})[A-Za-z]{12,15}(?![\\w+/~-]))${PART}+`, "g");
 const QUOTED_NEXT = new RegExp(`(${MORE}\\s+(?:\\*{3})?\\\\*(["']))(?!${SETTING})[^\\s"'\\\\${MORE}]{4,}(?=\\\\*\\2(?!\\s*[:=]))`, "g");
 const TWICE = /((?<![A-Za-z])(?:bearer|basic)\s+[\w-]{0,64}(?:bearer|basic)\s+)(?![A-Za-z0-9._~+/-]*(?:bearer|basic))(?![A-Za-z0-9._~+/-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth))(?=[^\s"'=:]*[0-9])(?=[^\s"'=:]*[A-Za-z])[A-Za-z0-9._~+/-]{8,}={0,2}(?![A-Za-z0-9._~+/=:-]|[\x22\x27]?\s*[=:])/gi;
-const VOICED = /((?<![A-Za-z])(?:bearer|basic)\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/gi;
+const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*(?:[0-9+]|[a-z][A-Z]|=\\*["']))(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 const LIST_OPENS = /((?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]{0,64}\\*["']?\s*(?:=>|[=:])\s*\[)((?:\s*(?:\\*"[^"\\\r\n]*\\*"|\\*'[^'\\\r\n]*\\*'|[^\s,"'\\[\]{}=:;]+)\s*,){0,200}(?:\s*(?:\\*"[^"\\\r\n]*\\*"|\\*'[^'\\\r\n]*\\*'|[^\s,"'\\[\]{}=:;]+))?\s*)(?=\])/gi;
 const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\]+/g;
 const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, open, _q, inner, close) => {
   const value = open ? inner : item;
-  if (value.length < 4 || /(?:bearer|basic)$/i.test(value) || /^[A-Za-z][a-z]{0,10}$/.test(value) || (/tokens/i.test(lead) && /^[\d.]+$/.test(value))) return item;
+  if (value.length < 4 || /(?:bearer|basic)$/i.test(value) || /^[A-Za-z][a-z]{0,10}$/.test(value) || (!open && !PASSWORD_NAMES.test(lead) && /tokens/i.test(lead) && /^[\d.]+$/.test(value))) return item;
   return open ? open + "***" + close : "***";
 });
 const ARROW = "\uFDD3";
@@ -105,12 +105,13 @@ const SIGN = /\s*(?:=>|:=|={1,3}|:)/y;
 const ITEM_GAP = /[\s,]*/y;
 const QUOTE = /(\\*)(["'])/y;
 const SLASHES = /\\+/y;
+const FIELD = /[A-Za-z][\w.-]*[=:]/y;
 const JOINS = /(?![A-Za-z][\w.-]*[=:])[^\s"'\\,;)\]}]/y;
 const NEST = /[([{)\]}]|\\*["']|\\+|\n[^\S\n]*\n/g;
 const COUNT_NAMES = /tokens|token[_-]?(?:count|budget|limit|usage|used|total)/i;
 const PASSWORD_NAMES = /passw|pwd/i;
 const HARMLESS = /^(?:true|false|null|none|nil|undefined|yes|no|on|off|set|unset|empty|missing|required|optional|invalid|expired|denied|failed|passed|done|ok|clean|strict|ready|started|updated|nothing|unauthorized|forbidden|string|number|boolean|bearer|basic)[.!?]?$/i;
-const harmless = (name, value) => value === '' || value === MASK || (COUNT_NAMES.test(name) && /^\d+$/.test(value)) || (!PASSWORD_NAMES.test(name) && HARMLESS.test(value));
+const harmless = (name, value, quoted) => value === '' || value === MASK || (!PASSWORD_NAMES.test(name) && (HARMLESS.test(value) || (!quoted && COUNT_NAMES.test(name) && /^\d+$/.test(value))));
 function quoted(s, i) {
   const [open, slashes, q] = stick(QUOTE, s, i);
   const from = i + open.length;
@@ -186,12 +187,13 @@ function readValue(s, start, name, spans) {
       continue;
     }
     const value = s.slice(from, to);
-    if (!harmless(name, value)) spans.push([from, to]);
+    if (!harmless(name, value, /["']/.test(s[from - 1] || ''))) spans.push([from, to]);
     i = end;
     const next = stick(SIGN, s, i);
     if (next) i += next[0].length;
     else if (!depth && !/(?:bearer|basic|=>|:|[^=]=)$/i.test(value)) break;
     if (!depth) i += stick(GAP, s, i)[0].length;
+    if (!depth && !next && /[^=]=$/.test(value) && stick(FIELD, s, i)) break;
   }
   return i;
 }

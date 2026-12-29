@@ -78,7 +78,7 @@ const LIST_ITEM = /(\\*(["']))((?:(?!\\*\2)(?:\\.|[^\\\r\n]))*)(\\*\2)|[^\s,"'\\
 const ONE_WORD = /^[A-Za-z][a-z]{0,10}$/;
 const hideItems = (_m, lead, items) => lead + items.replace(LIST_ITEM, (item, open, _q, inner, close) => {
   const value = open ? inner : item;
-  if (value.length < 4 || ONE_WORD.test(value) || value.includes('‹') || (COUNTS.test(lead) && /^[\d.]+$/.test(value))) return item;
+  if (value.length < 4 || ONE_WORD.test(value) || value.includes('‹') || (!open && !PASSWORD_NAMES.test(lead) && COUNTS.test(lead) && /^[\d.]+$/.test(value))) return item;
   return open ? open + REDACTED + close : REDACTED;
 });
 const NAMED_NEXT = { '"': /[^"\r\n]*(?="\s*[=:])/y, "'": /[^'\r\n]*(?='\s*[=:])/y };
@@ -106,12 +106,13 @@ const SIGN = /\s*(?:=>|:=|={1,3}|:)/y;
 const ITEM_GAP = /[\s,]*/y;
 const QUOTE = /(\\*)(["'])/y;
 const SLASHES = /\\+/y;
+const FIELD = /[A-Za-z][\w.-]*[=:]/y;
 const JOINS = /(?![A-Za-z][\w.-]*[=:])[^\s"'\\,;)\]}]/y;
 const NEST = /[([{)\]}]|\\*["']|\\+|\n[^\S\n]*\n/g;
 const COUNT_NAMES = /tokens|token[_-]?(?:count|budget|limit|usage|used|total)/i;
 const PASSWORD_NAMES = /passw|pwd/i;
 const HARMLESS = /^(?:true|false|null|none|nil|undefined|yes|no|on|off|set|unset|empty|missing|required|optional|invalid|expired|denied|failed|passed|done|ok|clean|strict|ready|started|updated|nothing|unauthorized|forbidden|string|number|boolean|bearer|basic)[.!?]?$/i;
-const harmless = (name, value) => value === '' || value === MASK || (COUNT_NAMES.test(name) && /^\d+$/.test(value)) || (!PASSWORD_NAMES.test(name) && HARMLESS.test(value));
+const harmless = (name, value, quoted) => value === '' || value === MASK || (!PASSWORD_NAMES.test(name) && (HARMLESS.test(value) || (!quoted && COUNT_NAMES.test(name) && /^\d+$/.test(value))));
 function quoted(s, i) {
   const [open, slashes, q] = stick(QUOTE, s, i);
   const from = i + open.length;
@@ -187,12 +188,13 @@ function readValue(s, start, name, spans) {
       continue;
     }
     const value = s.slice(from, to);
-    if (!harmless(name, value)) spans.push([from, to]);
+    if (!harmless(name, value, /["']/.test(s[from - 1] || ''))) spans.push([from, to]);
     i = end;
     const next = stick(SIGN, s, i);
     if (next) i += next[0].length;
     else if (!depth && !/(?:bearer|basic|=>|:|[^=]=)$/i.test(value)) break;
     if (!depth) i += stick(GAP, s, i)[0].length;
+    if (!depth && !next && /[^=]=$/.test(value) && stick(FIELD, s, i)) break;
   }
   return i;
 }
@@ -233,7 +235,7 @@ function hideRead(out, values) {
   return text + out.slice(done);
 }
 const SIGNED = new RegExp(`(${REDACTED}\\s+\\\\*(["']))(?=[^"'\\s\\\\]{16})[^0-9"'\\s\\\\]*(?:[0-9]+[^0-9"'\\s\\\\]+){2}[0-9]+[^0-9"'\\s\\\\][^"'\\s\\\\]*(?=\\\\*\\2\\s*[:=])`, 'g');
-const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*[0-9])(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
+const VOICED = /((?<![A-Za-z])(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+\\*(["']))(?=[^"'\s\\]*(?:[0-9+]|[a-z][A-Z]|=\\*["']))(?=[^"'\s\\]*[A-Za-z])[^"'\s\\]{12,}(?=\\*\2)/g;
 const mask = (m) => REDACTED + (/(?:Bearer|Basic)$/i.test(m) ? MORE : '');
 
 const MCP_TOOL = /^mcp__([A-Za-z0-9_-]+)__([A-Za-z0-9_-]+)$/;
