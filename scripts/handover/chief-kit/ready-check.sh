@@ -4477,6 +4477,104 @@ for c in comments:
     if cid not in seen:
         print("\t".join([cid, c["created"], str(c.get("author") or "unknown"), " ".join(body.split())[:80]]))
 print("checked\t%d" % total)'
+# shellcheck disable=SC2016  # js program text
+C21_T3_ROWS='const fs = require("fs");
+const mf = require(process.argv[1]);
+const rows = fs.readFileSync(process.argv[2], "utf8").split("\n").filter(l => l.includes("\"lineage\"")).map(l => JSON.parse(l));
+for (const s of Object.keys(mf.sourceState(rows, process.argv[3]))) if (s.startsWith("t3:")) console.log(s.slice(3));'
+C21_T3_START='import os, sqlite3, sys, urllib.parse
+from datetime import datetime
+db = os.path.join(sys.argv[1], "statev2.sqlite")
+try:
+    con = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(db)), uri=True, timeout=5)
+    starts = []
+    for tid in sys.argv[2:]:
+        row = con.execute("SELECT created_at FROM orchestration_v2_projection_threads WHERE thread_id = ?", (tid,)).fetchone()
+        if row is None:
+            print("T3 has no record of thread %s in %s" % (tid, db))
+            sys.exit(4)
+        starts.append((datetime.fromisoformat(row[0].replace("Z", "+00:00")), row[0]))
+    print(min(starts)[1])
+except (sqlite3.Error, ValueError, TypeError, AttributeError) as e:
+    print("cannot read %s: %s" % (db, e))
+    sys.exit(4)'
+check_ticket_comments_t3() {
+    local key="$1" branch ledger ids root="" docs="" doc cj out rc start cid created who snippet tid missing="" n_bad=0 n_checked=0 args=() tids=()
+    if [ "$ONLY7" -eq 1 ]; then
+        branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null) || branch=""  # swallow-ok: no branch leaves the check to the caller, which names what it lacks
+    else
+        branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || branch=""  # swallow-ok: as above
+    fi
+    branch=${branch//$'\r'/}
+    [ -n "$branch" ] || return 1
+    ledger="${CR_LEDGER:-}"
+    [ -n "$ledger" ] || ledger="$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl"  # swallow-ok: no git dir names no ledger file
+    [ -e "$ledger" ] || return 1
+    if ! ids=$(node -e "$C21_T3_ROWS" "$lib/model-family.cjs" "$ledger" "$branch" 2>/dev/null); then
+        echo "[FAIL] 21. ticket comments of $key cannot be checked: the author rows in $ledger are unreadable, so the agent's start record cannot be found"
+        mark_fail
+        return 0
+    fi
+    ids=${ids//$'\r'/}
+    [ -n "$ids" ] || return 1
+    while IFS= read -r tid; do tids+=("$tid"); done <<EOF
+$ids
+EOF
+    root=$(. "$lib/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null) || root=""  # swallow-ok: no handover root leaves the PR body as the only report
+    if [ -n "$root" ]; then
+        docs=$(find "$root" -maxdepth 4 -type f -name "${key}-N*.md" -not -path '*/specs/*' 2>/dev/null | sort)  # gnu-ok: BSD find takes -maxdepth too
+    fi
+    while IFS= read -r doc; do
+        [ -z "$doc" ] || args+=("$doc")
+    done <<EOF
+$docs
+EOF
+    cj=$(jira_run comments "$key" --json) || cj=""  # swallow-ok: an unreadable list is reported as a WARN just below
+    rc=0
+    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" 1970-01-01T00:00:00Z <(printf '%s' "${cov_body:-}") ${args[@]+"${args[@]}"} 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc WARNs just below
+    if [ "$rc" -ne 0 ]; then
+        echo "[WARN] 21. ticket comments of $key not checked: the comment list is unreadable (jira comments $key --json, exit $rc)"
+        return 0
+    fi
+    while IFS=$'\t' read -r cid created who snippet; do
+        [ -z "$cid" ] || [ "$cid" = checked ] || missing="$missing $cid"
+    done <<EOF
+$out
+EOF
+    if [ -z "$missing" ]; then
+        echo "[PASS] 21. ticket comments of $key (T3 agent): no comment lacks its TICKET-SEEN line"
+        return 0
+    fi
+    rc=0
+    start=$(python3 -I -c "$C21_T3_START" "${T3_USERDATA:-${HOME:-}/.t3/userdata}" "${tids[@]}" 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs just below
+    if [ "$rc" -ne 0 ] || [ -z "$start" ]; then
+        echo "[FAIL] 21. $key: comment(s)$missing have no TICKET-SEEN line and the T3 agent's start record cannot be read (${start:-python3 exit $rc}), so none can be ruled older than the agent"
+        echo "       read them (jira comments $key), act on them, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body"
+        mark_fail
+        return 0
+    fi
+    rc=0
+    out=$(printf '%s' "$cj" | python3 -I -c "$C21_EVAL" "$start" <(printf '%s' "${cov_body:-}") ${args[@]+"${args[@]}"} 2>/dev/null) || rc=$?  # swallow-ok: a non-zero rc FAILs just below
+    if [ "$rc" -ne 0 ]; then
+        echo "[FAIL] 21. ticket comments of $key cannot be compared with the T3 agent's start record ($start)"
+        mark_fail
+        return 0
+    fi
+    while IFS=$'\t' read -r cid created who snippet; do
+        [ -n "$cid" ] || continue
+        if [ "$cid" = checked ]; then n_checked="$created"; continue; fi
+        n_bad=$((n_bad + 1))
+        echo "[FAIL] 21. $key has comment $cid by $who at $created, newer than the T3 agent's start ($start), with no 'TICKET-SEEN $cid' line in the PR body: \"$snippet\""
+    done <<EOF
+$out
+EOF
+    if [ "$n_bad" -gt 0 ]; then
+        echo "       read it (jira comments $key), act on it, then add 'TICKET-SEEN <comment id> <what you did>' to the PR body"
+        mark_fail
+    else
+        echo "[PASS] 21. ticket comments of $key: $n_checked newer than the T3 agent's start ($start), each has its TICKET-SEEN line"
+    fi
+}
 check_ticket_comments() {
     local title key lib root docs doc stem cache launched first cj rc out cid created who snippet n_bad=0 n_checked=0 args=()
     if [ "$ONLY7" -eq 1 ]; then
@@ -4498,6 +4596,7 @@ check_ticket_comments() {
         echo "[WARN] 21. ticket comments not checked: the PR title carries no [KEY], or its reader is unreadable"
         return 0
     fi
+    ! check_ticket_comments_t3 "$key" || return 0
     root=$(. "$lib/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null) || root=""  # swallow-ok: no handover root reads as no doc, just below
     docs=""
     if [ -n "$root" ]; then

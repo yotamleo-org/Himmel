@@ -436,6 +436,45 @@ check "21: --only 7 with the TICKET-SEEN line: exit 0" "$rc" "0"
 contains "21: --only 7 with the TICKET-SEEN line ends COVERAGE-LINT PASS" "$out" "COVERAGE-LINT PASS"
 unset RUN_MODE
 
+T3_HOME="$tmp/t3-home"; T3_DATA="$tmp/t3-data"; T3_TID="thread:delegated-task:t3-agent"
+mkdir -p "$T3_HOME" "$T3_DATA"
+python3 -I -c 'import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, created_at TEXT)")
+con.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (sys.argv[2], "2026-11-24T09:00:00.000Z"))
+con.commit()' "$T3_DATA/statev2.sqlite" "$T3_TID"
+git -C "$REPO" checkout -q -B "feat/$kp-100-thing" "$SHA"
+t3_fixture() {
+    HOME="$T3_HOME" bash "$(dirname "$SCRIPT")/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:${1:-$T3_TID}" --actor launcher --worktree "$REPO" >/dev/null || exit 1
+}
+t3_run() {
+    rc=0
+    out="$(
+        export HANDOVER_DIR="$tmp/t3-no-docs" T3_USERDATA="${T3_DIR:-$T3_DATA}" STUB_JIRA_BASE="$tmp/bin/jira-stub" STUB_COMMENTS="$1"
+        RUN_HOME="$T3_HOME" RUN_JIRA_CMD="$tmp/bin/jira-comments-stub" run
+    )" || rc=$?
+}
+
+reset_stubs; t3_fixture; t3_run "$TS_NEW"
+check "21 t3: a comment newer than the thread's start with no TICKET-SEEN line: exit 1" "$rc" "1"
+contains "21 t3: the refusal names the comment" "$out" "[FAIL] 21. $KP-100 has comment 10001"
+reset_stubs; t3_fixture; STUB_BODY="$GREEN_BODY"'\nTICKET-SEEN 10001 widened Writes\n'; t3_run "$TS_NEW"
+check "21 t3: the same comment confirmed in the PR body: exit 0" "$rc" "0"
+contains "21 t3: ...and check 21 passes" "$out" "[PASS] 21."
+reset_stubs; t3_fixture; t3_run '[{"id":"10006","created":"2026-11-24T08:30:00.000+0000","author":"Yotam","body":"before the agent"}]'
+check "21 t3: a comment older than the thread needs no line: exit 0" "$rc" "0"
+contains "21 t3: ...the pass names the start" "$out" "newer than the T3 agent's start (2026-11-24T09:00:00.000Z)"
+reset_stubs; t3_fixture; T3_DIR="$tmp/no-t3" t3_run "$TS_NEW"
+check "21 t3: an unreadable start record with an unconfirmed comment: exit 1" "$rc" "1"
+contains "21 t3: ...refused with the reason" "$out" "start record cannot be read (cannot read $tmp/no-t3/statev2.sqlite"
+reset_stubs; t3_fixture "thread:gone"; t3_run "$TS_NEW"
+check "21 t3: a thread T3 does not know: exit 1" "$rc" "1"
+contains "21 t3: ...names the missing thread" "$out" "T3 has no record of thread thread:gone"
+reset_stubs; t3_fixture; RUN_MODE=only7 t3_run "$TS_NEW"
+check "21 t3: --only 7 refuses it too: exit 1" "$rc" "1"
+contains "21 t3: --only 7 prints the FAIL" "$out" "[FAIL] 21."
+unset RUN_MODE
+
 adopter_checks='{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build","integration_id":15368},{"context":"deploy-gate","integration_id":999}]}}'
 reset_stubs
 STUB_MSS=BLOCKED
