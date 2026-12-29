@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-pr-check-offbox.sh — offline self-test for pr-check-offbox.sh: the real client, pool, guest and runner over small fixture suites, with a fake boat CLI.
-# Usage: test-pr-check-offbox.sh [case... | guest-cases]; guest-cases runs as test-pr-check-offbox-b.sh, the others are the default
+# Usage: test-pr-check-offbox.sh [case... | guest-cases [1|2|3]]; the three parts run as test-pr-check-offbox-b.sh, -c.sh and -d.sh, the others are the default
 # Promise: a sandbox result counts only for the exact git tree and the exact run, and every doubt leaves a suite without a verdict.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
@@ -1228,7 +1228,7 @@ case_order() {
     ask boat-google
     check "order: boat-google asks Boat" ran_at boat
     check "order: boat-google asks only Boat" asked 1 1
-    check "order: Boat gets its own pool, 120 starts and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day 120 .*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
+    check "order: Boat gets its own pool, the day limit of vm.places and the measured time" grep -q '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 3000 --wait-secs 1[12][0-9][0-9] ' "$STUB/boat.calls"
     check "order: Google gets 4200 and at most 1200 of waiting" grep -q '^run --timeout 4200 --wait-secs 1[12][0-9][0-9] ' "$STUB/google.calls"
     check "order: the pools get three variables" test "$(grep -vE '^(PWD|SHLVL|_|OLDPWD)=' "$STUB/boat.env" | cut -d = -f 1 | tr '\n' ' ')" = "HOME LANG PATH "
     check "order: the audit line names place and machine" audit_is '[.mode, .place, .machine, .outcome] | join(" ")' "all boat bx_1 finished"
@@ -1404,7 +1404,7 @@ case_all_busy() {
     echo "0 125 two sandboxes could not be prepared" >"$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: another failure with the same code is broken" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: two sandboxes could not be prepared)"
-    for reason in active-cap remote-window-minute remote-window-hour; do
+    for reason in active-cap remote-window-minute remote-window-hour local-day-budget remote-window-day included-starts-used; do
         echo "0 125 admission refused: $reason" >"$STUB/boat.does" && echo answer >>"$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls"
         ask google
         check "all-busy: $reason: Boat is asked again" ran_at boat
@@ -1414,9 +1414,17 @@ case_all_busy() {
     : >"$STUB/google.calls" && : >"$STUB/boat.calls"
     ask google
     check "all-busy: active-cap until the end is only busy" nothing 76 "no result from a test machine (google: no machine of Google is left; boat: only busy)"
-    echo "0 125 admission refused: remote-window-day" >"$STUB/boat.does" && : >"$STUB/google.calls" && : >"$STUB/boat.calls"
-    ask google
-    check "all-busy: the day's starts used up is broken" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: remote-window-day)"
+    local limit
+    while IFS='|' read -r reason limit; do
+        for _ in 1 2 3 4 5 6 7 8 9; do echo "0 125 admission refused: $reason"; done >"$STUB/boat.does"
+        : >"$STUB/google.calls" && : >"$STUB/boat.calls"
+        ask google
+        check "all-busy: $reason until the end names the limit" nothing 75 "no result from a test machine (google: no machine of Google is left; boat: admission refused: $reason, the limit is $limit)"
+    done <<'ROWS'
+local-day-budget|startsPerDay of the Boat entry in vm.places
+remote-window-day|the share of the Boat account's day window (80%, on paid100 set in ~/.himmel/vm/boat-limits.json)
+included-starts-used|the included starts of the Boat plan
+ROWS
 }
 case_boat_not_measured() {
     stand_in_pools
@@ -1557,7 +1565,7 @@ case_left_out_boat_only() {
     : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat's result counts" ran_at boat
-    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day 120 .*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
+    check "left-out-boat-only: Boat has its own time and the whole waiting time" grep -qE '^run --billed --pool prepublish-google --max-starts-per-day place.*--timeout 4200 --wait-secs 2(3[0-9][0-9]|400) ' "$STUB/boat.calls"
     echo "0 125 no machine is left" >"$STUB/boat.does" && : >"$STUB/boat.calls"
     ask boat
     check "left-out-boat-only: Boat down: no result" nothing 75 "no result from a test machine (boat: no machine is left)"
@@ -1580,7 +1588,7 @@ case_left_out_no_start() {
     stand_in_pools
     left_out_on
     jobs_are ok
-    for reason in extra-starts-not-fail next-start-paid remote-window-day local-day-budget; do
+    for reason in extra-starts-not-fail next-start-paid; do
         echo "0 125 admission refused: $reason" >"$STUB/boat.does" && : >"$STUB/boat.calls"
         ask boat
         check "left-out-no-start: $reason: refused with its reason" nothing 75 "no result from a test machine (boat: admission refused: $reason)"
@@ -2590,6 +2598,15 @@ run_lanes() {
         PASSED=$((PASSED + $(grep -c '^PASS ' "$log"))) FAILED=$((FAILED + $(grep -c '^FAIL ' "$log"))) SKIPPED=$((SKIPPED + $(grep -c '^SKIP ' "$log")))
     done
 }
+guest_part() {
+    local part=$1 n=0 c cases=()
+    shift
+    for c in "$@"; do
+        if [ "$part" = all ] || [ $((n % 3 + 1)) = "$part" ]; then cases+=("$c"); fi
+        n=$((n + 1))
+    done
+    run_lanes "${cases[@]}"
+}
 guest_only() {
     if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then
         SKIPPED=$((SKIPPED + 1))
@@ -2606,9 +2623,14 @@ publish anchor
 user="$(id -un)" && eval "REAL_HOME=~$user"
 
 SUFFIX=""
-if [ "$*" = guest-cases ]; then
+if [ "${1:-}" = guest-cases ]; then
+    part=${2:-all}
+    case "$#:$part" in
+        [12]:all|2:[123]) ;;
+        *) echo "test-pr-check-offbox.sh: guest-cases takes 1, 2 or 3" >&2; exit 2 ;;
+    esac
     # shellcheck disable=SC2086
-    guest_only run_lanes $GUEST_CASES
+    guest_only guest_part "$part" $GUEST_CASES
 elif [ "$#" -gt 0 ]; then
     run_cases "$@"
 else
