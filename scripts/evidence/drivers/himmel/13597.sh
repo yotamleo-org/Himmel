@@ -76,7 +76,8 @@ printf '%s\n' "$out" | grep -F 'T3 threads'
 
 [ ! -d "$repo/.claude/worktrees/packages" ] || fail "a finished worktree with only packages was kept"
 [ -f "$repo/.claude/worktrees/unsaved/.pr-body.txt" ] || fail "a hand-written file was removed with its worktree"
-grep -F 'feat/unsaved has' <<<"$out" | grep -qF '.pr-body.txt' || fail "the kept file is not named"
+named=$(grep -F 'feat/unsaved has' <<<"$out")
+grep -qF '.pr-body.txt' <<<"$named" || fail "the kept file is not named"
 [ -d "$repo/.claude/worktrees/inuse" ] || fail "a worktree in use was removed"
 [ ! -d "$repo/.claude/worktrees/detached" ] || fail "a clean detached worktree was kept"
 echo "EVIDENCE-CLAIM holds"
