@@ -12,6 +12,8 @@ LOG="$RUNNER_DIR/rollup-cadence.log"
 
 # shellcheck source=../lib/crontab-locked-rmw.sh
 . "$SCRIPT_DIR/../lib/crontab-locked-rmw.sh" || exit 2
+# shellcheck source=../cadence-cron.sh
+. "$SCRIPT_DIR/../cadence-cron.sh" || exit 2
 
 resolve_primary() {
     local common
@@ -50,15 +52,21 @@ cron_read() {
         *) echo "ERR rollup-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_filter() {
+    [ -n "$CRON_TAB" ] || return 0
+    grep "$1" "# $TASK_NAME" <<<"$CRON_TAB" || [ "$?" -eq 1 ]
+}
 
 ARM_FORCE=0
 ARM_ENTRY=""
 arm_edit() {
-    [ -z "$(cron_entry)" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
-    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$ARM_ENTRY"; }
+    local entries
+    entries="$(cron_filter -F)" || return 4
+    [ -z "$entries" ] || [ "$ARM_FORCE" -eq 1 ] || return 3
+    cron_filter -vF || return 4
+    printf '%s\n' "$ARM_ENTRY"
 }
-disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
+disarm_edit() { cron_filter -vF || return 4; }
 
 cmd_arm() {
     local time="06:00" day=1 force=0 dry=0 root runner bash_bin entry guard_rc=0 rc was_armed=0
@@ -77,7 +85,9 @@ cmd_arm() {
     root="$(resolve_primary)" || { echo "ERR rollup-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"
     cron_read || return 4
-    if [ -n "$(cron_entry)" ]; then
+    local entries
+    entries="$(cron_filter -F)" || return 4
+    if [ -n "$entries" ]; then
         was_armed=1
         if [ "$force" -eq 0 ]; then
             echo "ERR rollup-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
@@ -119,8 +129,10 @@ cmd_arm() {
 }
 
 cmd_status() {
+    local entries
     cron_read || return 1
-    if [ -n "$(cron_entry)" ]; then echo "ARMED      $TASK_NAME ($(cron_entry | awk '{print $1, $2, $3, $4, $5}'))"
+    entries="$(cadence_live_entries "# $TASK_NAME" <<<"$CRON_TAB")" || return 1
+    if [ -n "$entries" ]; then echo "ARMED      $TASK_NAME ($(awk '{print $1, $2, $3, $4, $5}' <<<"$entries"))"
     else echo "not armed  $TASK_NAME"; fi
     if [ -f "$LOG" ]; then
         echo "  run log    $LOG (last write: $(date -r "$LOG" '+%F %H:%M'))"
@@ -133,7 +145,9 @@ cmd_disarm() {
     local dry=0 guard_rc=0
     [ "${1:-}" = "--dry-run" ] && dry=1
     cron_read || return 4
-    if [ -z "$(cron_entry)" ]; then echo "rollup-cadence: nothing armed — disarm is a no-op"; return 0; fi
+    local entries
+    entries="$(cron_filter -F)" || return 4
+    if [ -z "$entries" ]; then echo "rollup-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY rollup-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" rollup-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
