@@ -81,7 +81,17 @@ done
 IFS=$_oldifs
 
 export HOME="$TMP_ROOT/home"
-mkdir -p "$HOME"
+export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
+DEFAULT_JOBS="$HOME/.himmel/state/jobs"
+mkdir -p "$DEFAULT_JOBS"
+echo '{}' > "$DEFAULT_JOBS/qmd-reindex.json"
+touch -t 200001010000 "$DEFAULT_JOBS/qmd-reindex.json"
+default_jobs_snapshot() {
+    find "$DEFAULT_JOBS" -type f | LC_ALL=C sort | while IFS= read -r f; do
+        printf '%s %s\n' "$f" "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")"  # gnu-ok: BSD stat -f is paired on the same line
+    done
+}
+DEFAULT_JOBS_BEFORE=$(default_jobs_snapshot)
 export HIMMEL_PROVENANCE_DIR="$HOME/.himmel"
 export USERPROFILE="$HOME"
 export CADENCE_ALERT_SEND_CMD=/bin/true
@@ -829,5 +839,9 @@ echo "TEST: non-Darwin arm never warns (the control)"
 out=$(run_fda linux-gnu arm)
 assert_not_contains "Linux arm prints no FDA warning" "Full Disk Access" "$out"
 run_fda linux-gnu disarm >/dev/null 2>&1
+
+echo "TEST: job status stays out of the default folder"
+assert_rc "default job status folder is unchanged (files and times)" "$DEFAULT_JOBS_BEFORE" "$(default_jobs_snapshot)"
+assert_contains "the fired runner wrote its status into the suite's folder" '"job": "qmd-reindex"' "$(cat "$HIMMEL_JOBS_DIR/qmd-reindex.json" 2>/dev/null || echo MISSING)"
 
 summary

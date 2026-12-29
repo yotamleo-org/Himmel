@@ -347,11 +347,11 @@ if [ -f "$WF" ] && bash "$ROOT/scripts/ci/check-actions-pinned.sh" "$WF" >/dev/n
 else
   bad "S9: unpinned or missing actions in the nightly workflow"
 fi
-if [ -r "$ROOT/scripts/ci/workflow-red-list.txt" ] && [ -r "$ROOT/.github/workflows/ci.yml" ] \
-  && ! grep -q 'standing-table' "$ROOT/scripts/ci/workflow-red-list.txt" "$ROOT/.github/workflows/ci.yml"; then
-  ok "S9: the nightly workflow is neither on the red list nor in ci.yml"
+if grep -qx 'standing-table-nightly' "$ROOT/scripts/ci/workflow-red-list.txt" && [ -r "$ROOT/.github/workflows/ci.yml" ] \
+  && ! grep -q 'standing-table' "$ROOT/.github/workflows/ci.yml"; then
+  ok "S9: the nightly workflow is on the red list and not in ci.yml"
 else
-  bad "S9: standing-table appears in workflow-red-list.txt or ci.yml"
+  bad "S9: standing-table-nightly is missing from workflow-red-list.txt, or standing-table appears in ci.yml"
 fi
 if [ -f "$WF" ] && grep -q 'standing-table.py collect' "$WF" && grep -q 'standing-table.py table' "$WF" \
   && grep -q 'upload-artifact@' "$WF" && ! grep -qE 'git (commit|push)' "$WF"; then
@@ -410,6 +410,195 @@ while read -r l; do
 done <<< "$s9_out"
 if [ "$s9_rc" -ne 0 ] || [ "$(printf '%s\n' "$s9_out" | grep -c '^\(ok\|bad\) ')" -ne 5 ]; then
   bad "S9: the structured workflow checks did not all run (rc=$s9_rc; python3 with yaml and jq are required)"
+fi
+
+STUB="$TMP/stub"
+mkdir -p "$STUB/bin"
+cat > "$STUB/bin/gh" <<'SH'
+#!/usr/bin/env bash
+ep="${*: -1}"
+run() { printf '{"id":%s,"run_attempt":1,"head_branch":"b%s","head_sha":"S%s","pull_requests":[{"number":%s}],"status":"completed","conclusion":"failure","created_at":"2026-12-01T%s:00:00Z","updated_at":"2026-12-01T%s:30:00Z","event":"pull_request"}' "$1" "${3:-$1}" "$1" "${3:-$1}" "$2" "$2"; }
+case "$ep" in
+  */workflows/ci.yml/runs*event=pull_request\&created=2026-12-01T*)
+    if [ -f "$STUB_DIR/later-12" ]; then
+      printf '{"total_count":3,"workflow_runs":[%s,%s,%s]}' "$(run 11 10)" "$(run 12 11)" "$(run 13 12 12)"
+    else
+      printf '{"total_count":2,"workflow_runs":[%s,%s]}' "$(run 11 10)" "$(run 12 11)"
+    fi ;;
+  */workflows/ci.yml/runs*) printf '{"total_count":0,"workflow_runs":[]}' ;;
+  */compare/*) printf '{"files":[]}' ;;
+  */jobs\?*)
+    id=${ep#*actions/runs/}; id=${id%%/*}
+    size=${ep#*per_page=}; size=${size%%&*}
+    left=0
+    [ ! -f "$STUB_DIR/502-$id" ] || left=$(cat "$STUB_DIR/502-$id")
+    [ ! -f "$STUB_DIR/hang-$id" ] || exec sleep 30
+    if [ -f "$STUB_DIR/drop-$id" ]; then
+      echo 'Get "https://api.github.com/x": read tcp: connection reset by peer' >&2
+      exit 1
+    fi
+    if [ "$size" -gt 50 ] || [ "$left" -gt 0 ]; then
+      [ "$left" -eq 0 ] || echo $((left - 1)) > "$STUB_DIR/502-$id"
+      echo 'gh: Server Error (HTTP 502)' >&2
+      exit 1
+    fi
+    printf '{"total_count":1,"jobs":[{"id":%s01,"name":"shell-unit-shard (ubuntu-latest, 1)","conclusion":"failure","run_attempt":1}]}' "$id" ;;
+  */logs) printf 'Failed suites:\n  scripts/foo/test-a.sh (rc=1)\nDisposition: red\n' ;;
+  */pulls/*/files*) printf '[]' ;;
+  */pulls/*) printf '{"merged":false}' ;;
+  *) echo "stub gh: unexpected $ep" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$STUB/bin/gh"
+live() { PATH="$STUB/bin:$PATH" STUB_DIR="$STUB" STANDING_TABLE_RETRY_WAIT=0 st collect --state "$1" --since 2026-12-01 --until 2026-12-01 --repo-dir "$REPO" --repo o/r "${@:2}"; }
+held_runs() { python3 -I -c "import json, sys; print(' '.join(sorted(json.load(open(sys.argv[1]))['unread'])))" "$1/meta.json"; }
+
+out=$(live "$TMP/live-ok" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'runs_read=2 events_new=2 '; then
+  ok "S11: jobs are asked for 50 a page, the size GitHub still answers for a large run"
+else
+  bad "S11: rc=$rc" "$out"
+fi
+
+echo 2 > "$STUB/502-12"
+out=$(live "$TMP/live-twice" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'runs_read=2 events_new=2 ' && [ -z "$(held_runs "$TMP/live-twice")" ]; then
+  ok "S11: a call answered 502 twice is tried a third time and the night is complete"
+else
+  bad "S11: two 502s rc=$rc" "$out"
+fi
+
+echo 3 > "$STUB/502-12"
+out=$(live "$TMP/live-held" 2>&1); rc=$?
+st table --state "$TMP/live-held" --repo-dir "$REPO" --ledger "$LEDGER" --out "$TMP/held.tsv" > /dev/null 2>&1; rc2=$?
+if [ "$rc" -eq 4 ] && [ "$rc2" -eq 0 ] && grepq "$out" 'INCOMPLETE: 1 runs' && [ "$(held_runs "$TMP/live-held")" = 12.1 ] \
+  && [ "$(n_out "$TMP/live-held" scripts/foo/test-a.sh no-next-push)" = 1 ] \
+  && grepq "$(head -1 "$TMP/held.tsv")" 'INCOMPLETE: 1 runs of ci.yml (2026-12-01\.\.2026-12-01) are not read'; then
+  ok "S11: from nothing, a lasting 502 saves what was read, marks the table and exits 4"
+else
+  bad "S11: lasting 502 rc=$rc rc2=$rc2" "$out"
+fi
+
+out=$(live "$TMP/live-held" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'events_total=2 ' && [ -z "$(held_runs "$TMP/live-held")" ]; then
+  ok "S11: the next collect reads the run left over and the mark goes away"
+else
+  bad "S11: catch-up rc=$rc" "$out"
+fi
+
+touch "$STUB/drop-12"
+out=$(live "$TMP/live-drop" 2>&1); rc=$?
+rm -f "$STUB/drop-12"
+if [ "$rc" -eq 4 ] && grepq "$out" 'INCOMPLETE: 1 runs' && [ "$(held_runs "$TMP/live-drop")" = 12.1 ]; then
+  ok "S11: a call whose connection drops every time leaves that run for the next night and saves the rest"
+else
+  bad "S11: dropped connection rc=$rc" "$out"
+fi
+
+out=$(live "$TMP/live-cap" --call-cap 8 2>&1); rc=$?
+first=$(held_runs "$TMP/live-cap" 2>/dev/null)
+out2=$(live "$TMP/live-cap" --call-cap 8 2>&1); rc2=$?
+if [ "$rc" -eq 4 ] && [ "$first" = 12.1 ] && grepq "$out" 'call cap 8 reached' && [ "$rc2" -eq 0 ] && [ -z "$(held_runs "$TMP/live-cap")" ]; then
+  ok "S11: a call cap too small for one night saves a part, after a listing that takes half of it, and finishes on the next"
+else
+  bad "S11: cap rc=$rc first=$first rc2=$rc2" "$out$out2"
+fi
+
+echo 999 > "$STUB/502-12"
+out=$(live "$TMP/live-old" --until 2027-04-15 2>&1); rc=$?
+rm -f "$STUB/502-12"
+first=$(held_runs "$TMP/live-old" 2>/dev/null)
+out2=$(live "$TMP/live-old" --since 2027-04-15 --until 2027-04-15 2>&1); rc2=$?
+if [ "$rc" -eq 4 ] && [ "$first" = 12.1 ] && [ "$rc2" -eq 0 ] && grepq "$out2" 'events_total=2 ' && [ -z "$(held_runs "$TMP/live-old")" ]; then
+  ok "S11: a run not read stays owed however old it is, and a later short collect reaches back for it"
+else
+  bad "S11: old unread rc=$rc first=$first rc2=$rc2" "$out$out2"
+fi
+
+live "$TMP/live-redo" > /dev/null 2>&1; rc=$?
+touch "$STUB/drop-12" "$STUB/later-12"
+out=$(live "$TMP/live-redo" 2>&1); rc2=$?
+rm -f "$STUB/drop-12" "$STUB/later-12"
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 4 ] && [ "$(held_runs "$TMP/live-redo")" = 12.1 ]; then
+  ok "S11: a run read before whose re-read fails is owed again and the night is red"
+else
+  bad "S11: failed re-read rc=$rc rc2=$rc2" "$out"
+fi
+
+live "$TMP/live-cut" > /dev/null 2>&1; rc=$?
+touch "$STUB/later-12"
+out=$(live "$TMP/live-cut" --call-cap 8 2>&1); rc2=$?
+first=$(held_runs "$TMP/live-cut" 2>/dev/null)
+out2=$(live "$TMP/live-cut" 2>&1); rc3=$?
+rm -f "$STUB/later-12"
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 4 ] && [ "$first" = 12.1 ] && grepq "$out" 'call cap 8 reached' && [ "$rc3" -eq 0 ] && [ -z "$(held_runs "$TMP/live-cut")" ]; then
+  ok "S11: a second look cut by the call cap leaves the run owed and the night red, and the next collect reads it"
+else
+  bad "S11: cut re-read rc=$rc rc2=$rc2 first=$first rc3=$rc3" "$out$out2"
+fi
+
+live "$TMP/live-seen" > /dev/null 2>&1; rc=$?
+touch "$STUB/drop-12"
+out=$(live "$TMP/live-seen" 2>&1); rc2=$?
+rm -f "$STUB/drop-12"
+if [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && grepq "$out" 'runs_read=0 '; then
+  ok "S11: a run already read is not looked at again while its branch has no later run"
+else
+  bad "S11: needless second look rc=$rc rc2=$rc2" "$out"
+fi
+
+out=$(PATH="$STUB/bin:$PATH" STUB_DIR="$STUB" STANDING_TABLE_RETRY_WAIT=0 python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("st", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+src = m.GhSource("o/r", 900)
+src.began -= m.READ_SECONDS * 0.8
+_, done, missed, stats = m.build_events(src, "2026-12-01", "2026-12-01", m.test_universe(sys.argv[2]), set(), set())
+early = src.calls
+src.jobs(12)
+src.began -= m.READ_SECONDS
+try:
+    src.jobs(11)
+    late = "read"
+except m.Unread:
+    late = "cut"
+print(len(done), sorted(missed), early, src.calls, late, stats["why"])
+' "$SCRIPT" "$REPO" 2>&1)
+if [ "$out" = "0 ['11.1', '12.1'] 4 5 cut the time to read is used up" ]; then
+  ok "S11: the runs are read for two thirds of the reading time only, and nothing is asked once all of it is gone"
+else
+  bad "S11: reading time" "$out"
+fi
+
+touch "$STUB/hang-12"
+out=$(STANDING_TABLE_CALL_TIMEOUT=1 live "$TMP/live-hang" 2>&1); rc=$?
+rm -f "$STUB/hang-12"
+if [ "$rc" -eq 4 ] && [ "$(held_runs "$TMP/live-hang")" = 12.1 ]; then
+  ok "S11: a call that never answers is given up and the rest is saved"
+else
+  bad "S11: hanging call rc=$rc" "$out"
+fi
+
+touch "$STUB/drop-12"
+out=$(PATH="$STUB/bin:$PATH" STUB_DIR="$STUB" STANDING_TABLE_RETRY_WAIT=0 python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("st", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+src = m.GhSource("o/r", 100)
+for _ in range(3):
+    try:
+        src.jobs(12)
+    except m.Unread:
+        pass
+print(src.calls)
+' "$SCRIPT" 2>&1)
+rm -f "$STUB/drop-12"
+if [ "$out" = 3 ]; then
+  ok "S11: a call that failed all its tries is not tried again the same night"
+else
+  bad "S11: a failed call was paid for again" "$out"
 fi
 
 echo "# $passes passed, $fails failed"

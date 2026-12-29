@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an idle Claude account with a live weekly window reads funded, and a swapped account's cache is refreshed by force.
 # verify: fix
-# mutate: scripts/lanes/bank-status-core.mjs:84
+# mutate: scripts/lanes/bank-status-core.mjs::readings.unshift({ window: '5h', usedPct: 0 });
 set -u
 # not-shown: the account's real rate_limits windows (https://code.claude.com/docs/en/statusline), and the refusal cases the affected suites cover
 

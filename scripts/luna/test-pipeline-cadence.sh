@@ -149,6 +149,16 @@ export CADENCE_WSH_POWERSHELL="$FAKE_WSH_POWERSHELL"
 export WORKSPACE_TRUST_CONFIG="$TMP_ROOT/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP_ROOT/flow-runs.jsonl"
 export HIMMEL_JOBS_DIR="$TMP_ROOT/jobs"
+DEFAULT_JOBS="$HOME/.himmel/state/jobs"
+mkdir -p "$DEFAULT_JOBS"
+echo '{}' > "$DEFAULT_JOBS/pipeline-harvest.json"
+touch -t 200001010000 "$DEFAULT_JOBS/pipeline-harvest.json"
+default_jobs_snapshot() {
+    find "$DEFAULT_JOBS" -type f | LC_ALL=C sort | while IFS= read -r f; do
+        printf '%s %s\n' "$f" "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f")"  # gnu-ok: BSD stat -f is paired on the same line
+    done
+}
+DEFAULT_JOBS_BEFORE=$(default_jobs_snapshot)
 export CADENCE_ALERT_FILE="$TMP_ROOT/cadence-alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$TMP_ROOT/cadence-alert-sent"
 export CADENCE_ALERT_SEND_FAILED_MARK="$TMP_ROOT/send-failed-mark"
@@ -1776,5 +1786,11 @@ echo "TEST: non-Darwin arm on the IDENTICAL protected vault path never warns (th
 out=$(run_fda linux-gnu arm --vault "$FDA_VAULT")
 assert_not_contains "Linux arm on the same protected path prints no FDA warning" "Full Disk Access" "$out"
 run_fda linux-gnu disarm >/dev/null 2>&1
+
+echo "TEST: job status stays out of the default folder"
+assert_rc "default job status folder is unchanged (files and times)" "$DEFAULT_JOBS_BEFORE" "$(default_jobs_snapshot)"
+for _job in pipeline-harvest pipeline-synthesize pipeline-health; do
+    assert_contains "$_job: the fired runner wrote its status into the suite's folder" "\"job\": \"$_job\"" "$(cat "$TMP_ROOT/jobs/$_job.json" 2>/dev/null || echo MISSING)"
+done
 
 summary
