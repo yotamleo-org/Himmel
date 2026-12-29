@@ -254,6 +254,20 @@ parse_scope() {
     esac
 }
 
+legacy_retry() {
+    local old="$1" id="$2" name entry why
+    [ "$(head_of "$old" scope)" = "$scope" ] && [ "$(head_of "$old" files)" = "$files" ] &&
+        [ "$(head_of "$old" setter)" = "${ME:-unknown}" ] || return 1
+    why="$(head_of "$old" untold)"
+    [ -z "$why" ] || [ "$why" = "T3 could not be read${tell[*]+; named with --tell: ${tell[*]}}" ] || return 1
+    entry="$(printf '%s\t%s\t%s\t%s\t%s' "$id" "${ME:-unknown}" "$scope" "$(head_of "$old" at)" "$reason")"
+    for name in $files; do
+        mine "$CP/$name" || continue
+        entries "$CP/$name" | grep -Fx -- "$entry" > /dev/null && return 0
+    done
+    return 1
+}
+
 create_files() {
     local name block request old pid id
     block="$(printf 'setter=%s\nat=%s\nscope=%s\nreason=%s\nid=%s' "${ME:-unknown}" "$at" "$scope" "$reason" "$stamp")"
@@ -275,16 +289,20 @@ create_files() {
     mkdir -p "$RECORDS" 2>/dev/null || die 4 "the stop holds, but $RECORDS cannot be created; nobody was told"
     request="$(jq -cn --args '$ARGS.positional' -- "$scope" "$files" "$ME" "$reason" ${tell[@]+"${tell[@]}"})" \
         || die 4 "the stop holds, but its request cannot be recorded; nobody was told"
-    : > "$TMP/retries"
+    : > "$TMP/retries" || die 4 "the stop holds, but the retry list cannot be created; nobody was told"
     for old in "$RECORDS"/*.tsv; do
         id="${old##*/}"; id="${id%.tsv}"
         [[ "$id" =~ ^[0-9]{8}T[0-9]{6}Z-[1-9][0-9]*$ ]] || continue
         [ -f "$old" ] && [ ! -L "$old" ] || continue
-        grep -qxF "#request$TAB$request" "$old" || continue
         grep -qE '^#(sent|retried|lifted)' "$old" && continue
+        if grep -q '^#request' "$old"; then
+            grep -qxF "#request$TAB$request" "$old" || continue
+        else
+            legacy_retry "$old" "$id" || continue
+        fi
         pid="${id##*-}"
         kill -0 "$pid" 2>/dev/null && continue
-        printf '%s\n' "$old" >> "$TMP/retries"
+        printf '%s\n' "$old" >> "$TMP/retries" || die 4 "the stop holds, but the retry list cannot be written; nobody was told"
     done
     printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n#request\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" "$request" > "$rec" \
         || die 4 "the stop holds, but $rec cannot be written; nobody was told"
@@ -294,7 +312,8 @@ finish_retries() {
     local old
     while IFS= read -r old; do
         awk -F '\t' 'FILENAME == ARGV[1] { sent[$1] = 1; next }
-            $1 == "#target" && !($2 in sent) { exit 1 }' "$TMP/results" "$old" || continue
+            $1 == "#target" && !($2 in sent) { exit 1 }
+            $1 !~ /^#/ && !($1 in sent) { exit 1 }' "$TMP/results" "$old" || continue
         printf '#retried\t%s\n' "$stamp" >> "$old" || say "WARNING: could not record retry in $old"
     done < "$TMP/retries"
 }
