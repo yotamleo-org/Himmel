@@ -18,7 +18,10 @@ mkdir -p "$STUB" "$BIN"
 export STUB
 cat > "$STUB/tick.sh" <<'EOF'
 #!/usr/bin/env bash
-[ ! -f "$STUB/tick.sleep" ] || sleep "$(cat "$STUB/tick.sleep")"
+if [ -f "$STUB/tick.sleep" ]; then
+    echo started > "$STUB/tick.started"
+    sleep "$(cat "$STUB/tick.sleep")"
+fi
 [ ! -f "$STUB/tick.mark" ] || touch "$STUB/tick.done"
 if [ -f "$STUB/tick.append" ]; then printf 'late\n' >> "$(cat "$STUB/tick.append")"; rm -f "$STUB/tick.append"; fi
 cat "$STUB/tick.line"
@@ -50,6 +53,7 @@ sig() {
     done
 }
 sig0="$(sig)"
+printf '%s\n' "${paths[@]}" > "$STUB/inotify.ready"
 n=0
 while [ "$n" -lt $((t * 10)) ]; do
     [ "$(sig)" = "$sig0" ] || exit 0
@@ -80,7 +84,7 @@ wait_exit() {
 }
 wait_file() {
     local n=0
-    while [ "$n" -lt 80 ]; do
+    while [ "$n" -lt "${3:-80}" ]; do
         grep -qF -- "$2" "$1" 2>/dev/null && return 0
         sleep 0.1; n=$((n + 1))
     done
@@ -89,6 +93,8 @@ wait_file() {
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
 start() {
     local inbox="$1" out="$2"; shift 2
+    rm -f "$STUB/tick.started" "$STUB/inotify.ready"
+    : > "$inbox.announced"
     bash "$WAIT" "$inbox" "$@" > "$out" 2>"$out.err" &
     WPID=$!
 }
@@ -105,7 +111,7 @@ OLD_PATH="$PATH"
 I="$(new_inbox idle)"
 rm -f "$STUB/inotify.calls"
 PATH="$BIN:$OLD_PATH" start "$I" "$WORK/idle.out"
-wait_file "$STUB/inotify.calls" "${I%/*}" || fail "(inotify) the idle waiter never called inotifywait on the inbox"
+wait_file "$STUB/inotify.ready" "${I%/*}" || fail "(inotify) the idle waiter never armed inotifywait on the inbox"
 check "(inotify) the idle nap runs inotifywait on the inbox" "1" "$([ -f "$STUB/inotify.calls" ] && grep -qF -- " ${I%/*}" "$STUB/inotify.calls" && echo 1 || echo 0)"
 printf 'hello\n' >> "$I"
 wait_exit "$WPID" 150
@@ -115,8 +121,7 @@ stop_waiter "$WPID"
 I="$(new_inbox rename)"
 rm -f "$STUB/inotify.calls"
 PATH="$BIN:$OLD_PATH" CHIEF_WAIT_LIVENESS_SEC=15 start "$I" "$WORK/rename.out"
-wait_file "$STUB/inotify.calls" "${I%/*}" || fail "(rename) the waiter never called inotifywait"
-sleep 1
+wait_file "$STUB/inotify.ready" "${I%/*}" || fail "(rename) the waiter never armed inotifywait"
 : >> "${I%/*}/other.md"
 printf 'beat\n' > "$I.wait.sibling"
 sleep 1
@@ -151,7 +156,7 @@ for badmax in abc 0 15s; do
     I="$(new_inbox max-$badmax)"
     rm -f "$STUB/inotify.calls"
     PATH="$BIN:$OLD_PATH" CHIEF_WAIT_INOTIFY_MAX_SEC="$badmax" start "$I" "$WORK/max.out"
-    sleep 3
+    wait_file "$STUB/inotify.calls" "${I%/*}" 30 || fail "(max) no nap for $badmax"
     stop_waiter "$WPID"
     check "(max) CHIEF_WAIT_INOTIFY_MAX_SEC=$badmax falls back to a 1..15 s nap" "ok" "$(awk '{ for (i = 1; i < NF; i++) if ($i == "-t") { n++; if ($(i+1) < 1 || $(i+1) > 15) bad = 1 } } END { print (n > 0 && !bad) ? "ok" : "bad" }' "$STUB/inotify.calls" 2>/dev/null)"
 done
@@ -159,7 +164,7 @@ done
 I="$(new_inbox slow)"
 printf '30\n' > "$STUB/tick.sleep"
 start "$I" "$WORK/slow.out"
-sleep 1.5
+wait_file "$STUB/tick.started" started 15 || fail "(sample) slow tick did not start"
 printf 'hello\n' >> "$I"
 t0="$(date +%s)"
 wait_exit "$WPID" 80
@@ -171,7 +176,7 @@ check "(sample) the aborted sample leaves its stamp" "1" "$([ -e "$I.wait.sample
 stop_waiter "$WPID"
 printf '3\n' > "$STUB/tick.sleep"
 start "$I" "$WORK/slow2.out"
-sleep 1.5
+wait_file "$STUB/tick.started" started 15 || fail "(sample) second tick did not start"
 printf 'again\n' >> "$I"
 wait_exit "$WPID" 150
 check "(sample) a second waiter on the same inbox is woken the same way" "WAKE telegram" "$(grep '^WAKE ' "$WORK/slow2.out" | head -n 1)"
@@ -185,12 +190,13 @@ printf '# chief\n\n## Results\n' > "$WORK/duty/chief.md"
 printf '{"schema":1,"workers":[],"watch":[]}\n' > "$WORK/duty/chief.fleet.json"
 cat > "$STUB/duty.sh" <<'EOF'
 #!/usr/bin/env bash
+echo started > "$STUB/duty.started"
 sleep 4
 touch "$STUB/duty.done"
 EOF
 rm -f "$STUB/duty.done"
 CHIEF_WAIT_DUTY_CMD="$STUB/duty.sh" start "$I" "$WORK/duty.out" --doc "$WORK/duty/chief.md" --workers-from "$WORK/duty/chief.fleet.json"
-sleep 2
+wait_file "$STUB/duty.started" started 20 || fail "(duty) sweep did not start"
 printf 'hello\n' >> "$I"
 wait_exit "$WPID" 150
 check "(duty) an inbox line during the duty sweep does not abort it" "yes" "$([ -f "$STUB/duty.done" ] && echo yes || echo no)"
@@ -199,14 +205,14 @@ stop_waiter "$WPID"
 I="$(new_inbox starve)"
 printf '6\n' > "$STUB/tick.sleep"; : > "$STUB/tick.mark"; rm -f "$STUB/tick.done"
 start "$I" "$WORK/starve1.out"
-sleep 1.5
+wait_file "$STUB/tick.started" started 15 || fail "(starve) first tick did not start"
 printf 'one\n' >> "$I"
 wait_exit "$WPID" 80
 check "(starve) the first line aborts the in-flight sample and wakes" "WAKE telegram" "$(grep '^WAKE ' "$WORK/starve1.out" | head -n 1)"
 check "(starve) and that sample did not finish" "no" "$([ -f "$STUB/tick.done" ] && echo yes || echo no)"
 stop_waiter "$WPID"
 start "$I" "$WORK/starve2.out"
-sleep 1.5
+wait_file "$STUB/tick.started" started 15 || fail "(starve) second tick did not start"
 printf 'two\n' >> "$I"
 wait_exit "$WPID" 150
 check "(starve) the next waiter's sample runs to its end despite a new line" "yes" "$([ -f "$STUB/tick.done" ] && echo yes || echo no)"
@@ -216,8 +222,9 @@ rm -f "$STUB/tick.sleep" "$STUB/tick.mark" "$STUB/tick.done"
 
 I="$(new_inbox inofail)"
 : > "$STUB/inotify.fail"
+rm -f "$STUB/inotify.calls"
 PATH="$BIN:$OLD_PATH" start "$I" "$WORK/inofail.out"
-sleep 2
+wait_file "$STUB/inotify.calls" "${I%/*}" 20 || fail "(inofail) failing inotifywait was never called"
 printf 'hello\n' >> "$I"
 t0="$(date +%s)"
 wait_exit "$WPID" 150
