@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an author's pushback on a review finding is recorded only with a concrete counter-proof (a file:line citation or a cmd: command); a hand-wavy or empty pushback is refused by the ledger writer and the verdict writer and writes nothing, and promote refuses a Critical or Important the author disputed on an earlier head unless a judge's signed GO at exactly the promoted head upholds the dispute, which then passes; and when a judge's GO at that head is not counted, the disposition check says so with the reason
 # verify: fix
-# mutate: scripts/handover/chief-kit/cr-disposition.sh::VC_REFUSED="${VC_REFUSED:+
+# mutate: scripts/handover/chief-kit/cr-disposition.sh::$VC_VETO}${VC_REFUSED
 # not-shown: a live panel, a real pull request (https://docs.github.com/en/pull-requests) and a real judge's paper; the clear gate's judge routing is covered by test-clear-cr-marker.sh and the merge gate's pushback ruling by test-cr-disposition.sh
 set -u
 
