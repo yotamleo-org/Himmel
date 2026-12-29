@@ -19,6 +19,6 @@ for filename in sorted({name for name, line in counts}):
     path = Path(filename)
     if path.is_relative_to(root) and path.suffix == ".py":
         print(f"SF:{path.relative_to(root)}")
-        for line in sorted(trace._find_executable_linenos(filename)):
+        for line in sorted(n for n in trace._find_executable_linenos(filename) if n):
             print(f"DA:{line},{counts.get((filename, line), 0)}")
         print("end_of_record")
