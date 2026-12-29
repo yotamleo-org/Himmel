@@ -13,7 +13,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14463.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 
-grep -q "^case_daily_batch() {" scripts/cr/test-pr-check-offbox.sh || fail daily-batch-not-there
+grep -q "^case_daily_batch() {" scripts/cr/test-pr-check-offbox.sh || fail "daily-batch-not-there"
 HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-prepublish.sh --part left-out > "$case_dir/last-check.log" 2>&1 &
 last_check=$!
 suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh daily-batch 2>&1)"
