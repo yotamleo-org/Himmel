@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the drift registry lists no retired Obsidian desktop plugin, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
+# evidence: the drift registry lists no retired Obsidian desktop plugin and describes only the forks it covers,the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
 # verify: fix
-# mutate: scripts/security/snyk-scan.sh::for pair in "qmd:$qurl"
+# mutate: scripts/upstreams.json::"_comment": "Fleet-wide registry
 set -u
 # not-shown: a live Codex install, drift fetch or fork scan run (installer and scan suites: https://github.com/yotamleo-org/Himmel/tree/main/scripts)
 
@@ -18,6 +18,9 @@ kept="$(jq -r '[.entries[].name | select(. == "qmd" or . == "graphify")] | lengt
 echo "   retired entries listed: $retired (want 0); qmd and graphify present: $kept (want 2)"
 [ "$retired" = 0 ] || bad="$bad registry still lists $retired retired entries;"
 [ "$kept" = 2 ] || bad="$bad registry lost a kept entry;"
+described="$(jq -r '._comment // ""' scripts/upstreams.json | grep -c 'Registry forks (qmd and graphify)')"
+echo "   registry description names the forks it covers: $described (want 1)"
+[ "$described" = 1 ] || bad="$bad registry description does not name qmd and graphify as its forks;"
 
 echo "2. fork scan table"
 fn="$(sed -n '/^    fork_table() {/,/^    }/p' scripts/security/snyk-scan.sh)"
