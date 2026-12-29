@@ -604,6 +604,7 @@ backdate_wt "$WT_S_AHEAD"
 WT_S_IGN=$(mk_wt wt-s-ign none/s-ign);          backdate_wt "$WT_S_IGN"
 mkdir -p "$REPO/.claude" "$WT_S_IGN/.claude/logs"
 printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"}}\n' > "$REPO/.claude/settings.local.json"
+frg_check "$TMP_ROOT" "$REPO" || exit 1
 bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$WT_S_IGN" 2>/dev/null
 WT_S_HAND=$(mk_wt wt-s-hand none/s-hand);       backdate_wt "$WT_S_HAND"
 mkdir -p "$WT_S_HAND/.claude"; printf '{}\n' > "$WT_S_HAND/.claude/settings.local.json"

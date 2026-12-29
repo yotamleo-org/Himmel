@@ -16,11 +16,11 @@ STATION_ENV_KEYS="HIMMEL_REPO LUNA_VAULT_PATH HANDOVER_DIR"
 die() { echo "station-env: $1" >&2; exit 2; }
 
 conf_values() {
-  local lib k
-  lib="$(dirname "${BASH_SOURCE[0]}")/load-dotenv.sh"
-  [ -f "$lib" ] || die "no load-dotenv.sh beside $0"
+  local here k
+  here=$(dirname "${BASH_SOURCE[0]}")
+  [ -f "$here/load-dotenv.sh" ] || die "no load-dotenv.sh beside $0"
   # shellcheck source=load-dotenv.sh
-  . "$lib"
+  . "$here/load-dotenv.sh"
   for k in "$(_himmel_config_dir)/himmel.conf.local" "$(_himmel_profile_conf)" "$(_himmel_config_dir)/himmel.conf"; do
     [ -z "$k" ] || [ ! -e "$k" ] || [ -r "$k" ] || die "$k is unreadable -- the station keys cannot be read"
   done
