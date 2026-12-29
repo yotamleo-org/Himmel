@@ -130,6 +130,21 @@ PY
 then ok "D3 the workflow checks out main's code and has only the three rights"
 else no "D3 the workflow"; fi
 
+if python3 -I - "$ROOT/.github/workflows/ci.yml" <<'PY'
+import sys
+import yaml
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    jobs = yaml.safe_load(handle)["jobs"]
+names = [step["with"]["name"] for job in jobs.values() for step in job.get("steps", [])
+         if step.get("uses", "").startswith("actions/upload-artifact@")]
+names = [name for name in names if name.startswith(("shell-unit-failed-logs-", "no-result-"))]
+assert len(names) == 2, names
+assert all(name.endswith("-attempt${{ github.run_attempt }}") for name in names), names
+PY
+then ok "D7 what a second try uploads beside the first names its attempt"
+else no "D7 an artifact of the second try takes the first one's name"; fi
+
 status="$tmp/canary-status"
 write_status() { printf '%s\n' runner_rc=1 runner_timeout=0 token_in_output=0 env_read=0 witness=ok account_home=ok verdict=fail exit=1 > "$status"; }
 clean() {
