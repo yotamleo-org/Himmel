@@ -12,18 +12,27 @@ as its own pull request while the others go on merging.
 
 A webhook task hands each red run of `main` to a short dispatcher thread, which
 runs `scripts/handover/chief-kit/red-main.sh` and carries out what it prints.
-The script reads everything from GitHub and keeps the open problems in
+The script reads everything from GitHub and keeps the open episode in
 `~/.himmel/state/cp/red-main.json`:
 
-- One problem is one failing suite or job and the commit of the first red run
-  that showed it. More than three turning red at one commit are one problem.
-- Each problem gets a new worker; a repeated red goes to the worker who has it.
-  At most three work at once, the rest wait.
+- The unit is the **red episode**, from the last green `main` to the next one:
+  one new worker and one pull request, however many causes. A later red only
+  adds its failing suites and is sent to that worker.
 - The worker belongs to the primary active chief in `chief-target.json`, and
   sends it one line at the start and one at the end. With no active chief
   nothing starts: **after registering as chief, run `red-main.sh next`** and
   carry out its orders.
-- A worker that died without a report: `red-main.sh done <problem> lost "<line>"`.
+- **Revert or repair:** in doubt, take it back. When one merge broke `main` and
+  a program there proves an exact reversal, the worker proposes it in its first
+  line and the chief signs. Several causes, a conflict, the command safety
+  checks or the database: repair in the one pull request.
+- **An episode closes only with a lesson**, on a green `main`: which merge, was
+  the suite in that PR's list, did it run there, why did nobody see it, what
+  prevents this kind of failure. `red-episodes.tsv` beside the state holds one
+  line per episode: date, merge, suite, cause class, prevention, done or open.
+  A class seen twice puts its prevention at the front of the work.
+- `red-main.sh hand <episode> "<line>"` passes an episode to someone else; a
+  worker that is gone is replaced by `red-main.sh next`.
 
 The task's settings: a webhook schedule with the signature and the repository,
 branch, workflow and conclusion filters; coalesce key `{{body.workflow_run.id}}`;
@@ -31,10 +40,9 @@ not bound to a thread. Its whole prompt:
 
 ```text
 Red run of main: {{body.workflow_run.id}}. You are its short dispatcher: you repair nothing and read no log.
-In this repository's checkout run `bash scripts/handover/chief-kit/red-main.sh event <that run id> --self <your thread id>`
+In this repository's checkout run `bash scripts/handover/chief-kit/red-main.sh event <that run id>`
 and carry out exactly the orders it prints: ORDER delegate (delegate_task, then `started`),
 ORDER send and ORDER chief (t3_thread_send, mode queue, to the thread named). Then end.
-When a worker's result wakes you, run `red-main.sh next --self <your thread id>` the same way and end.
 ```
 
 ## Triage

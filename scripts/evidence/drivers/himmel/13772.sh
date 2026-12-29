@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A red run of main orders one new worker per failing suite or job, at most three at once; a repeated red goes to the worker who has it, and nothing starts while no chief is active.
+# evidence: A red main orders one new worker for the whole episode up to the next green run; a later red goes to that worker, nothing starts while no chief is active, and the episode closes only with a lesson on a green main.
 # verify: feature
 # mutate: scripts/handover/chief-kit/red-main.sh:: and .state == \"active\"
 # not-shown: a real webhook delivery and the dispatcher thread carrying out the orders (https://docs.github.com/webhooks); GitHub and the thread list are stand-ins here
