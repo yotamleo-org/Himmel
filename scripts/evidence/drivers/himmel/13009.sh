@@ -15,7 +15,7 @@ trap 'rm -rf "$w"' EXIT
 export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/prov"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 export QMD_SYSTEMCTL="$w/bin/systemctl" QMD_UNIT_DIR="$w/units" QMD_DAEMON_OFF_FLAG="$w/qmd-daemon.off" # t13b-ok: points the off flag at the scratch dir, starts nothing
-mkdir -p "$CLAUDE_CONFIG_DIR" "$w/bin" "$w/target" || fail "cannot build fixtures"
+mkdir -p "$CLAUDE_CONFIG_DIR" "$w/bin" "$HOME/target" || fail "cannot build fixtures"
 for t in pre-commit systemctl; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$w/bin/$t"
     chmod +x "$w/bin/$t"
@@ -31,8 +31,8 @@ STUB
 chmod +x "$w/bin/claude"
 export PATH="$w/bin:$PATH"
 git -C "$src" rev-parse --git-dir >/dev/null 2>&1 || git -C "$src" init -q || fail "cannot make the checkout a repository"
-git init -q "$w/target" || fail "cannot make the target project"
-target="$(cd -P "$w/target" && pwd)"
+git init -q "$HOME/target" || fail "cannot make the target project"
+target="$(cd -P "$HOME/target" && pwd)"
 local_settings="$target/.claude/settings.local.json"
 unit=/enabledPlugins/himmel-guard@himmel
 guard() { jq -r '.enabledPlugins["himmel-guard@himmel"] | tostring' "$1" 2>/dev/null || echo nofile; }
