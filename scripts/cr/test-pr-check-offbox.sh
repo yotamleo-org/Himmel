@@ -134,7 +134,7 @@ build_tools() {
         stand_in shfmt "$WORK/tools/shfmt" && stand_in gitleaks "$d/gitleaks" && tar -czf "$WORK/tools/gitleaks" -C "$d" gitleaks &&
         mkdir -p "$d/jre/bin" && stand_in java "$d/jre/bin/java" && tar -czf "$WORK/tools/java" -C "$d" jre && printf 'made-up jar\n' >"$WORK/tools/tlc" &&
         printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v jq)" >"$WORK/tools/jq" &&
-        mkdir -p "$d/pre_commit" "$d/identify" && printf 'print("stand-in-pre-commit")\n' >"$d/pre_commit/__main__.py" && : >"$d/identify/__init__.py" && : >"$d/cfgv.py" &&
+        mkdir -p "$d/pre_commit" "$d/identify" && printf 'print("stand-in-pre-commit")\n' >"$d/pre_commit/__main__.py" && : >"$d/pre_commit/__init__.py" && : >"$d/identify/__init__.py" && : >"$d/cfgv.py" &&
         (cd "$d" && python3 -m zipfile -c "$WORK/tools/precommit" pre_commit/ && python3 -m zipfile -c "$WORK/tools/cfgv" cfgv.py && python3 -m zipfile -c "$WORK/tools/identify" identify/) &&
         for name in distlib virtualenv nodeenv filelock platformdirs python_discovery packaging; do : >"$d/$name.py" && (cd "$d" && python3 -m zipfile -c "$WORK/tools/${name//_/}" "$name.py") || return 1; done
 }
