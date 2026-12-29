@@ -37,7 +37,7 @@ answered() {
 }
 tick=${HOME:-}/.himmel/phase/.tick
 nap() {
-    if [ "${BASH_VERSINFO[0]}" -ge 4 ] && [ -p "$tick" ] && [ ! -L "$tick" ]; then
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ] && [ -p "$tick" ] && [ ! -L "$tick" ] && [ -r "$tick" ] && [ -w "$tick" ]; then
         IFS= read -r -t "$1" _ 2>/dev/null <> "$tick"
     else
         sleep "$1"

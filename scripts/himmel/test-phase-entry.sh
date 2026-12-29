@@ -751,11 +751,18 @@ if bash -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' && [ "$(uname -s)" = Linux ]; then
     done
     counted_call() { printf '%s' "$PAYLOAD" | FAKE=allow PATH="$tmp/counted:$PATH" bash -p "$WRAP" PreToolUse shell-chain 30 "$TODAY" > /dev/null 2>&1; sleep 0.5; }
     counted_call
-    rm -f "$tmp/count"
+    rm -f "$tmp/count" "$CALLS" "$HOME/.himmel/log/answered.log"
     counted_call
+    check "the counted call was answered by the program, not by today's command" "$(answered) $(times_run)" "1 0"
     n=$(wc -l < "$tmp/count" | tr -d ' ')
     echo "programs of a later call: $n ($(tr '\n' ' ' < "$tmp/count"))"
     check "a later call of the proven program: at most 6 counted programs" "$([ "$n" -le 6 ] && echo yes || echo "no, $n")" "yes"
+fi
+if [ "$(id -u)" != 0 ] && [ -p "$HOME/.himmel/phase/.tick" ]; then
+    chmod 000 "$HOME/.himmel/phase/.tick"
+    run allow PreToolUse
+    today_not_run "a watchdog pipe that cannot be opened: the wait keeps its time"
+    chmod 600 "$HOME/.himmel/phase/.tick"
 fi
 PAYLOAD='{"cwd":"/","session_id":"s-1","tool_name":"Bash"}' later
 check "the session id not first: read by jq as before" "$(used jq) $(times_run)" "yes 0"
