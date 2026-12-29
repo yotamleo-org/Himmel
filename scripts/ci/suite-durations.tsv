@@ -1578,6 +1578,9 @@ scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	248
 scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-pr-check-offbox.sh	81
+scripts/cr/test-pr-check-offbox-b.sh	200
+scripts/cr/test-pr-check-offbox-c.sh	200
+scripts/cr/test-pr-check-offbox-d.sh	200
 scripts/cr/test-prefilter-rerank.sh	53
 scripts/cr/test-review-round-grant.sh	14
 scripts/cr/test-review-round-growth.sh	30
