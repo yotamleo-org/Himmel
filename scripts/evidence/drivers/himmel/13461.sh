@@ -23,7 +23,9 @@ printf '#!/bin/sh\nprintf %s\n' "'{\"headRefName\":\"feat/x\"}'" > "$work/bin/gh
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
 
-g() { git -C "$work/repo" -c user.name=fixture -c user.email=fixture -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
+export GIT_AUTHOR_DATE='2026-01-01T00:00:00Z' GIT_COMMITTER_DATE='2026-01-01T00:00:00Z'
+say() { printf '%s gate rc=%s\n' "$1" "$2"; grep -F "writer family '" <<< "$3" | head -n 1 | sed 's/[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:]*Z/TIME/g'; }
+g() { git -C "$work/repo"-c user.name=fixture -c user.email=fixture -c core.hooksPath=/dev/null "$@" >/dev/null 2>&1; }
 git init -q -b main "$work/repo" || fail "git init"
 g commit --allow-empty -m base || fail "base commit"
 git init -q --bare "$work/origin.git" || fail "bare init"
