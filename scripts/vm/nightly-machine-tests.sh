@@ -19,6 +19,8 @@ CRONTAB_BIN="${NIGHTLY_CRONTAB:-crontab}"
 WORKER=nightly-machine-tests
 TASK=HIMMEL-NightlyMachineTests
 TESTS="test-install-symmetry-vm.sh test-luna-upgrade-vm.sh"
+NO_TRANSCRIPTS=(':(exclude,glob)**/*.jsonl' ':(exclude)scripts/handover/test-compact-restore-fixtures'
+    ':(exclude)scripts/hooks/fixtures/harness-tool-translation' ':(exclude)scripts/handover/fixtures/hop-brief-adapters')
 RUN_GRACE=$((5 * 3600))
 CLOCK_SLACK=$((3 * 3600))
 MISSED_MAX=7
@@ -221,7 +223,7 @@ cmd_run() {
     elif [ -z "$station" ]; then
         echo "$WORKER: this computer has no machine id, so it cannot be told from the test machine" >>"$log"
     elif mkdir "$SCRATCH/payload" && far_script >"$SCRATCH/payload/far.sh" &&
-        git -C "$REPO" archive --format=tar -o "$SCRATCH/payload/tree.tar" "$commit" 2>>"$log"; then
+        git -C "$REPO" archive --format=tar -o "$SCRATCH/payload/tree.tar" "$commit" -- . "${NO_TRANSCRIPTS[@]}" 2>>"$log"; then
         bash "$pool" run ${billed:+"$billed"} --payload "$SCRATCH/payload" --timeout 3600 --wait-secs 1800 -- bash far.sh "$commit" "$station" >>"$log" 2>&1 || pool_rc=$?
     else
         echo "$WORKER: the commit could not be packed" >>"$log"

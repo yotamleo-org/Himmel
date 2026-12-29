@@ -41,8 +41,9 @@ new_case() {
     echo machine-id >"$FAR/machine-id"
     local t
     for t in "$T1" "$T2"; do
-        printf '#!/usr/bin/env bash\necho "ran %s with $*"\nexit "$(cat %q 2>/dev/null || echo 0)"\n' "$t" "$FAR/rc-$t" >"$CASE/src/scripts/$t"
+        printf '#!/usr/bin/env bash\necho "ran %s with $*"\n[ ! -e "$(dirname "$0")/session.jsonl" ] || echo "a transcript travelled"\nexit "$(cat %q 2>/dev/null || echo 0)"\n' "$t" "$FAR/rc-$t" >"$CASE/src/scripts/$t"
     done
+    echo "{}" >"$CASE/src/scripts/session.jsonl"
     git -C "$CASE/src" init -q -b main && git -C "$CASE/src" add -A &&
         git -C "$CASE/src" -c user.email=t@example.invalid -c user.name=t -c core.hooksPath=/dev/null commit -qm seed || exit 1
     git clone -q "$CASE/src" "$CASE/repo" || exit 1
@@ -103,6 +104,8 @@ check "the log holds the result" grep -q '^result green ' <(logs)
 check "both tests ran as the new account over ssh" [ "$(logs | grep -c 'with himmel-nightly@localhost 22 ')" = 2 ]
 check "the account is removed afterwards" [ ! -e "$FAR/users/himmel-nightly" ]
 check "no report" [ ! -e "$STATE/report-red.md" ] && check "nothing sent" [ "$(sent)" = 0 ]
+
+check "no recorded session travels to the test machine" [ "$(logs | grep -c 'a transcript travelled')" = 0 ]
 
 new_case red
 echo 1 >"$FAR/rc-$T2"
