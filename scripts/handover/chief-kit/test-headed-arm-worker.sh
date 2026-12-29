@@ -40,10 +40,8 @@ else
   echo "SKIP - fleet: successful-handoff rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
 rm -f "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json"
-if command -v flock >/dev/null 2>&1; then
-  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-fi
+bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
 rc=0; out="$(FLEET_TEST_RC=7 fleet_launch 2>&1)" || rc=$?
 check 'fleet: failed target status is preserved' 7 "$rc"
 check 'fleet: unconfirmed target retains exact unknown ownership' unknown "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest")"
@@ -494,27 +492,17 @@ profile_doc="$tmp/profile-fleet/worker.md"
 cp "$some_doc" "$profile_doc"
 printf '%s\n' '#!/bin/bash' 'exit 0' > "$tmp/profile-fleet/ps"
 chmod +x "$tmp/profile-fleet/ps"
-if command -v flock >/dev/null 2>&1; then
-  bash "$HERE/fleet-manifest.sh" control init "$profile_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$profile_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-fi
+bash "$HERE/fleet-manifest.sh" control init "$profile_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$profile_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
 out8profile="$(PLUGIN_PROFILES_REGISTRY="$ceiling_reg" WORKER_SESSION_CONTEXT='' RUN_WORKER_ARGS='--profile design' \
   some_doc="$profile_doc" FLEET_PS_CMD="$tmp/profile-fleet/ps" CADENCE_USAGE_SKIP_REFRESH=1 HEADED_ARM="$LAUNCH_TREE/scripts/handover/headed-arm.sh" \
   run_worker "$d8profile" "$tmp/repo8profile" "PROJ-4021-ceiling" "claude-sonnet-4-6" \
   "$PROCEED_PREFLIGHT" "$profile_manifest" 2>&1)" || rc=$?
 [ "$rc" -eq 0 ] || printf 'profile launch diagnostic: %s\n' "$out8profile"
-if command -v flock >/dev/null 2>&1; then
-  check 'fleet: real renderer preserves a spaced manifest path' "$profile_doc" "$(jq -r '.workers[].doc' "$profile_manifest" 2>/dev/null)"
-else
-  echo "SKIP - fleet: real renderer spaced-manifest row (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+check 'fleet: real renderer preserves a spaced manifest path' "$profile_doc" "$(jq -r '.workers[].doc' "$profile_manifest" 2>/dev/null)"
 wait_record "$d8profile" || true
 rec8profile="$(cat "$d8profile/record" 2>/dev/null || true)"
-if command -v flock >/dev/null 2>&1; then
-  check "profile context: full launch succeeds" "$rc" "0"
-else
-  echo "SKIP - profile context: full launch exit (fleet add needs util-linux flock, absent here)"
-fi
+check "profile context: full launch succeeds" "$rc" "0"
 contains "profile context: renderer carries auto" "$rec8profile" "--autocompact auto"
 not_contains "profile context: an older profile size is not passed" "$rec8profile" "400000"
 contains "profile context: model has 1m mode" "$rec8profile" "claude-sonnet-4-6[1m]"
