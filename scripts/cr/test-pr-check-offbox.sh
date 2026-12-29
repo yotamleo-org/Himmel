@@ -2434,7 +2434,7 @@ take_home() {
     if [ ! /dev/fd/9 -ef "$REAL_HOME/.himmel-made-up-account" ]; then
         exec 9<"$REAL_HOME/.himmel-made-up-account" || exit 1
     fi
-    flock -x 9 || exit 1
+    if command -v flock >/dev/null; then flock -x 9 || exit 1; fi
     MADE=() TAKEN=()
     for path in "$@"; do
         if [ -e "$REAL_HOME/$path" ] || [ -L "$REAL_HOME/$path" ]; then
@@ -2453,14 +2453,18 @@ give_home() {
     exec 9<&-
 }
 case_parallel_account() {
-    local first second
+    local run
     made_up_account parallel-account || return 0
-    bash "$HERE/test-pr-check-offbox.sh" real-account-setting >"$CASE/first.log" 2>&1 &
-    first=$!
-    bash "$HERE/test-pr-check-offbox.sh" real-account-setting >"$CASE/second.log" 2>&1 &
-    second=$!
-    check "parallel-account: first run" wait "$first"
-    check "parallel-account: second run" wait "$second"
+    command -v flock >/dev/null || { SKIPPED=$((SKIPPED + 1)); echo "SKIP parallel-account: no flock"; return 0; }
+    exec 8<"$REAL_HOME/.himmel-made-up-account" || exit 1
+    flock -x 8 || exit 1
+    bash "$HERE/test-pr-check-offbox.sh" real-account-setting >"$CASE/run.log" 2>&1 8<&- &
+    run=$!
+    while kill -0 "$run" 2>/dev/null && [ ! "/proc/$run/fd/9" -ef /dev/fd/8 ]; do sleep 0.1; done
+    sleep 3
+    check "parallel-account: a second run waits for the account" kill -0 "$run"
+    exec 8<&-
+    check "parallel-account: and then passes" wait "$run"
 }
 case_real_home_kept() {
     local out name
