@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Open or refresh the pull request that brings CHANGELOG.md up to the merged release notes. Usage: changelog-pr.sh
+set -uo pipefail
+
+BRANCH=chore/changelog-unreleased
+ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)" || exit 1
+# shellcheck disable=SC1091
+. "$ROOT/scripts/lib/prim.sh" || exit 1
+
+mine="$(cd "$ROOT" && gh repo view --json isFork,viewerPermission --jq '"\(.isFork) \(.viewerPermission)"')" || exit 1
+case "$mine" in
+    "false ADMIN" | "false MAINTAIN") ;;
+    *) exit 0 ;;
+esac
+
+git -C "$ROOT" fetch --quiet --tags origin main || exit 1
+tmp="$(tmpdir)" || exit 1
+trap 'git -C "$ROOT" worktree remove --force "$tmp/w" >/dev/null 2>&1 || true; rm -rf -- "$tmp"' EXIT
+git -C "$ROOT" worktree add --quiet --detach "$tmp/w" origin/main || exit 1
+cd "$tmp/w" || exit 1
+
+state="$(bash scripts/gen-changelog.sh --check || true)"
+case "$state" in
+    *"entr(ies) behind"*) ;;
+    *) exit 0 ;;
+esac
+bash scripts/gen-changelog.sh || exit 1
+ticket="$(git log -1 --grep='^## Release note' --format=%s | grep -oE '\[[A-Z]+-[0-9]+\]' | head -n 1)"
+title="chore(release): ${ticket:+$ticket }list the new release notes under Unreleased"
+git commit --quiet -m "$title" -- CHANGELOG.md || exit 1
+
+git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null || true
+old="$(git rev-parse -q --verify "refs/remotes/origin/$BRANCH" || true)"
+if [ -z "$old" ] || ! git diff --quiet "$old" HEAD -- CHANGELOG.md; then
+    git push --quiet --force-with-lease="$BRANCH:$old" origin "HEAD:refs/heads/$BRANCH" || exit 1
+fi
+
+open="$(gh pr list --head "$BRANCH" --state open --json url --jq '.[].url')" || exit 1
+if [ -z "$open" ]; then
+    body="## User summary
+The changelog now lists what recently merged changes do for you.
+
+## Release note
+none, internal: this only refreshes the changelog file"
+    open="$(gh pr create --base main --head "$BRANCH" --title "$title" --body "$body")" || exit 1
+fi
+echo "changelog pull request: $open"

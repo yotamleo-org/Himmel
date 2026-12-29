@@ -1,35 +1,36 @@
 #!/usr/bin/env bash
-# evidence: unscoped chore commits are counted under Under the hood as an area of their own and never printed raw, while plain feat, fix and untyped subjects keep their own lines.
+# evidence: Unreleased in the changelog holds the release note lines of the changes merged since the last tag, and no commit subject.
 # verify: fix
-# mutate: scripts/gen-changelog.sh::else if (match(subj, /^(chore|refactor|docs|test|ci|build|perf|style)[:(]/))
-# not-shown: the changelog of the real release range, and the wording of lines that come from commit titles (https://git-scm.com/docs/git-log)
+# mutate: scripts/gen-changelog.sh::render_notes "${tags[0]}..HEAD"
+# not-shown: the pull request check, which runs inside GitHub Actions (https://docs.github.com/en/actions)
 set -u
 
 GEN="$PWD/scripts/gen-changelog.sh"
 [ -f "$GEN" ] || { echo "setup: $GEN is absent"; exit 2; }
 command -v git >/dev/null 2>&1 || { echo "setup: git is absent"; exit 2; }
+command -v python3 >/dev/null 2>&1 || { echo "setup: python3 is absent"; exit 2; }
 
 w="$(mktemp -d "${TMPDIR:?}/ev-12326.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-bad=""
+
+commit() { git -C "$w" -c user.email=t -c user.name=t commit -q --allow-empty "$@" || { echo "setup: commit failed"; exit 2; }; }
 
 git -C "$w" init -q || { echo "setup: git init failed"; exit 2; }
-for s in "feat: shiny thing" "fix: shiny repair" "chore: scaffold" "chore: tidy the shelf" "plain subject" "fix: tick.sh stops early"; do
-    git -C "$w" -c user.email=t -c user.name=t commit -q --allow-empty -m "$s" || { echo "setup: commit failed"; exit 2; }
-done
+commit -m "chore: start"
+git -C "$w" tag v0.1.0 || { echo "setup: tag failed"; exit 2; }
+commit -m "feat: raw commit subject" -m $'## Release note\n- new: You can see the board.'
+commit -m "fix: another raw subject"
 (cd "$w" && bash "$GEN" >/dev/null 2>&1) || { echo "setup: gen-changelog.sh failed"; exit 2; }
 [ -s "$w/CHANGELOG.md" ] || { echo "setup: no changelog was written"; exit 2; }
 
-echo "== changelog of six unscoped commits, two of them chore =="
-sed -n '/^### /,$p' "$w/CHANGELOG.md"
+echo "== changelog after two merged changes, one with a release note =="
+sed -n '/^## \[Unreleased\]/,/^## \[v/p' "$w/CHANGELOG.md"
 echo
 
-if grep -qiE 'chore|scaffold|tidy the shelf' "$w/CHANGELOG.md"; then bad="$bad raw-chore"; fi
-if grep -qx '### Changed' "$w/CHANGELOG.md"; then bad="$bad changed-heading"; fi
-grep -qxF -- '- Everything else: 3 changes across 2 areas' "$w/CHANGELOG.md" || bad="$bad not-counted"
-for l in '- shiny thing' '- shiny repair' '- plain subject'; do
-    grep -qxF -- "$l" "$w/CHANGELOG.md" || bad="$bad lost-line"
-done
+bad=""
+grep -qxF -- '- You can see the board.' "$w/CHANGELOG.md" || bad="$bad note-missing"
+if grep -qi 'raw' "$w/CHANGELOG.md"; then bad="$bad commit-subject"; fi
+grep -qxF -- '1 merged change without a release note is not listed here.' "$w/CHANGELOG.md" || bad="$bad not-counted"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

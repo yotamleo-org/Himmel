@@ -148,6 +148,13 @@ END {
 }
 '
 
+render_notes() {
+    echo
+    echo "## [Unreleased]"
+    git log --no-merges --format='%x1e%b' "$1" \
+        | python3 -I "$SCRIPT_DIR/lib/release_note.py" render
+}
+
 render() {
     local heading="$1" range="${2:-}"
     echo
@@ -254,7 +261,7 @@ generate() {
         echo "## [Unreleased]"
         notes_section "$ver" "$ROOT/docs/release/$ver-notes.md"
     else
-        render "## [Unreleased]" "${tags[0]}..HEAD"
+        render_notes "${tags[0]}..HEAD"
     fi
     local i=0
     while [ "$i" -lt "${#tags[@]}" ]; do

@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/policy-base"
           mkdir -p "$RUNNER_TEMP/base-tools"
-          git archive refs/remotes/origin/policy-base scripts/lib scripts/hooks scripts/ci/codeowner-review-gate.mjs scripts/ci/ticket-id-internal-authors.txt scripts/check-plugin-drift.sh | tar -x -C "$RUNNER_TEMP/base-tools"
+          git archive refs/remotes/origin/policy-base scripts/lib scripts/hooks scripts/ci/codeowner-review-gate.mjs scripts/ci/ticket-id-internal-authors.txt scripts/release/audience.json scripts/check-plugin-drift.sh | tar -x -C "$RUNNER_TEMP/base-tools"
       - name: Lint the PR title
         if: github.event.pull_request.user.login != 'yotamleo'
         env:
@@ -57,6 +57,24 @@ jobs:
           set -euo pipefail
           gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
           python3 -I "$RUNNER_TEMP/base-tools/scripts/lib/pr_user_summary.py" "$RUNNER_TEMP/pr-body.md"
+      - name: A change a user can notice carries a plain-words release note
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_CREATED: ${{ github.event.pull_request.created_at }}
+        run: |
+          set -euo pipefail
+          since="$(git log --diff-filter=A --format=%ct refs/remotes/origin/policy-base -- scripts/lib/release_note.py | tail -n 1)"
+          if [ -z "$since" ] || [ "$(date -d "$PR_CREATED" +%s)" -le "$since" ]; then
+            echo "opened before the release-note check reached the base branch"
+            exit 0
+          fi
+          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > "$RUNNER_TEMP/pr-files.txt"
+          python3 -I "$RUNNER_TEMP/base-tools/scripts/lib/release_note.py" check \
+            "$RUNNER_TEMP/pr-body.md" "$RUNNER_TEMP/pr-files.txt" "$RUNNER_TEMP/base-tools/scripts/release/audience.json"
       - name: Evaluate code-owner review
         if: github.event.pull_request.user.login != 'yotamleo'
         env:

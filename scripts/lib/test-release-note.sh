@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Release note block: the pull request check and the [Unreleased] section of the changelog.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PY="$HERE/release_note.py"
+GEN="$HERE/../gen-changelog.sh"
+AUD="$HERE/../release/audience.json"
+# shellcheck disable=SC1091
+. "$HERE/fixture-tempdir.sh"
+D="$(fixture_mktemp_dir)" || exit 2
+trap 'rm -rf -- "$D"' EXIT
+fails=0
+
+ok() { printf '  PASS  %s\n' "$1"; }
+no() { printf '  FAIL  %s\n' "$1"; sed -n '1,30s/^/        /p' "$D/out"; fails=$((fails + 1)); }
+
+gate() {
+    local name="$1" wanted="$2" file="$3" body="$4" rc=0
+    printf '%s\n' "$body" > "$D/body"
+    printf '%s\n' "$file" > "$D/files"
+    python3 -I "$PY" check "$D/body" "$D/files" "$AUD" > "$D/out" 2>&1 || rc=$?
+    if [ "$rc" -eq "$wanted" ]; then ok "$name"; else no "$name"; fi
+}
+
+gate "a user-visible file with no block is refused" 1 README.md "## User summary"
+gate "a block with a plain line passes" 0 README.md $'## Release note\n- new: You can see the board.'
+gate "none, internal with a reason passes" 0 README.md $'## Release note\nnone, internal: only a typo moved'
+gate "none, internal without a reason is refused" 1 README.md $'## Release note\nnone, internal'
+gate "an internal file needs no block" 0 scripts/ci/x.sh "## User summary"
+gate "a test beside adopter code needs no block" 0 scripts/himmel/test-x.sh "## User summary"
+for word in "the new hook" "a guard stops it" "run x.sh now" "add --force" "as in #44" "the chief waits"; do
+    gate "not plain: $word" 1 README.md "## Release note
+- changed: $word"
+done
+gate "a line with our own word is refused" 1 README.md $'## Release note\n- changed: A new gate here.'
+if grep -qF "'gate' is not plain words, in the line: - changed: A new gate here." "$D/out"; then
+    ok "the refusal names the word and the line"
+else
+    no "the refusal names the word and the line"
+fi
+
+R="$D/repo"
+git init -q "$R" || exit 2
+git -C "$R" config user.email t@t
+git -C "$R" config user.name t
+git -C "$R" commit -q --allow-empty -m "chore: start" && git -C "$R" tag v0.1.0
+git -C "$R" commit -q --allow-empty -m "feat: older subject (#1)" -m $'## Release note\n- new: Older thing you can do.'
+git -C "$R" commit -q --allow-empty -m "fix: silent subject (#2)"
+git -C "$R" commit -q --allow-empty -m "fix: newer subject (#3)" -m $'## Release note\n- changed: Newer thing that wraps\nonto a second line.\n- new: Newest thing you can do.\n\n## Details\n- new: not in the block'
+(cd "$R" && bash "$GEN") > "$D/out" 2>&1
+sed -n '/^## \[Unreleased\]/,/^## \[v/p' "$R/CHANGELOG.md" | sed '$d' > "$D/got"
+cat > "$D/want" <<'EOF'
+## [Unreleased]
+
+### What you can now do
+
+- Newest thing you can do.
+- Older thing you can do.
+
+### What changed that you will notice
+
+- Newer thing that wraps onto a second line.
+
+1 merged change without a release note is not listed here.
+
+EOF
+cp "$D/got" "$D/out"
+if diff -q "$D/want" "$D/got" >/dev/null; then
+    ok "[Unreleased] comes from the release notes"
+else
+    no "[Unreleased] comes from the release notes"
+fi
+
+[ "$fails" -eq 0 ] || exit 1
