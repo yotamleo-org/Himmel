@@ -689,7 +689,7 @@ if [ -n "${FM10728_PAUSE:-}" ] && [ "$1" = remove ] && [ "$2" = "$FM10728_PAUSE_
     : > "$pause.ran"
     unset FM10728_PAUSE
     # hold this removal until the second next either waits on the hand-over lock or has finished
-    bash "$pause" >/dev/null 2>&1 &
+    python3 -I -c 'import subprocess, sys; subprocess.Popen(["bash", sys.argv[1]], close_fds=True)' "$pause" >/dev/null 2>&1 || exit 1
     tries=0
     while [ ! -e "$pause.waiting" ] && [ ! -e "$pause.done" ] && [ "$tries" -lt 600 ]; do sleep 0.2; tries=$((tries + 1)); done
 fi
