@@ -809,6 +809,32 @@ else
 fi
 rm -rf "$t"
 
+echo "== C8: stale drift-fix runner -> WARN + drift-fix re-arm hint =="
+t="$(mktemp -d -t doctor-c8.XXXXXX)" || exit 1; mkdir -p "$t/claude" "$t/df"; write_settings "$t/claude" "$WRAPPER"
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho old drift-fix\n' "$STALE_CADENCE_VER" > "$t/df/drift-fix.sh"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+    bash "$DOC" --only C8 --root "$REPO_ROOT" --no-color 2>&1)"
+if grepq "$out" 'WARN C8-cadence: drift-fix-cadence runners are stale' \
+    && grepq "$out" 'bash scripts/upstreams/drift-fix-cadence.sh arm --force'; then
+    pass "C8 -> WARN (stale drift-fix runner)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current drift-fix\n' "$CADENCE_VER" > "$t/df/drift-fix.sh"
+out="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" PIPELINE_BAT_DIR="$t/pipeline-empty" \
+    GRAPHMAP_BAT_DIR="$t/graphmap-empty" QMD_CADENCE_BAT_DIR="$t/qmd-empty" DRIFTFIX_BAT_DIR="$t/df" \
+    DOCTOR_MCP_PLUGINS_GLOB="$t/none/*.mcp.json" CLAUDE_DIR="$t/claude" HOME="$t/home" \
+    bash "$DOC" --only C8 --no-color 2>&1)"
+if grepq "$out" 'OK   C8-cadence: drift-fix-cadence runners current' \
+    && ! grepq "$out" 'WARN C8-cadence: drift-fix-cadence'; then
+    pass "C8 -> OK (current drift-fix runner)"
+else
+    fail "C8 -> $(printf '%s' "$out" | grep C8)"
+fi
+rm -rf "$t"
+
 echo "== C8: pipeline-only current runner -> OK, no false nudges =="
 t="$(mktemp -d)"; mkdir -p "$t/claude" "$t/pipeline"; write_settings "$t/claude" "$WRAPPER"
 printf '#!/bin/sh\n# himmel-cadence-runner-format: %s\necho current runner\n' "$CADENCE_VER" > "$t/pipeline/pipeline-harvest.sh"
@@ -3106,6 +3132,12 @@ if grepq "$out" -F 'OK   C128-agent-faults' && grepq "$out" -F 'no agent faults'
 { c128_row $((c128_now - 100)) env; c128_row $((c128_now - 200)) env; c128_row $((c128_now - 300)) credential; c128_row $((c128_now - 90000)) guard-fp; } > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F '3 agent fault(s) in the last 24 hours (env=2, credential=1)' && ! grepq "$out" -F 'guard-fp'; then pass "C128 recent rows -> INFO naming the non-zero kinds, a row older than 24h left out"; else fail "C128 recent -> $(printf '%s' "$out" | head -4)"; fi
+{ c128_row "$c128_now" hook-crash; c128_row "$c128_now" hook-timeout; c128_row "$c128_now" env; c128_row $((c128_now - 90000)) hook-timeout; } > "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'INFO C128-agent-faults' && grepq "$out" -F 'hook-crash=1, hook-timeout=1'; then pass "C128 two recent hook failures are counted without warning"; else fail "C128 below threshold -> $out"; fi
+c128_row "$c128_now" hook-crash >> "$t/faults.jsonl"
+out="$(c128_run)"
+if grepq "$out" -F 'WARN C128-agent-faults' && grepq "$out" -F '3 hook crashes or timeouts' && grepq "$out" -F 'hook-crash=2, hook-timeout=1'; then pass "C128 third recent hook failure warns"; else fail "C128 threshold -> $out"; fi
 c128_row $((c128_now - 90000)) env > "$t/faults.jsonl"
 out="$(c128_run)"
 if grepq "$out" -F 'OK   C128-agent-faults'; then pass "C128 only rows older than 24h -> OK"; else fail "C128 old rows -> $(printf '%s' "$out" | head -4)"; fi

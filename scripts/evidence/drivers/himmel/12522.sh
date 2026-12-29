@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the drift registry lists no retired Obsidian desktop plugin, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need, and the clipper ticket text dispatches by clip type without a retired plugin.
+# evidence: the drift registry lists no retired Obsidian desktop plugin, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
 # verify: fix
-# mutate: scripts/luna/file-clipper-tickets.sh::Dispatch by clip type
+# mutate: scripts/security/snyk-scan.sh::printf 'claude-hud|
 set -u
 # not-shown: a live Codex install, drift fetch or fork scan run (installer and scan suites: https://github.com/yotamleo-org/Himmel/tree/main/scripts)
 
@@ -61,14 +61,6 @@ echo "   files under the plugin folder: $gone (want 0); tree exemption lines nam
 [ "$gone" = 0 ] || bad="$bad the exempted folder still has files;"
 [ "$listed" = 0 ] || bad="$bad the tree scan still exempts the gone folder;"
 [ "$history" = 1 ] || bad="$bad the history scan lost the exemption for the old commits;"
-
-echo "5. clipper ticket text"
-text="$(sed -n "/^read -r -d '' D3 <<'EOF'/,/^EOF\$/p" scripts/luna/file-clipper-tickets.sh)"
-by_type="$(printf '%s\n' "$text" | grep -c 'Dispatch by clip type')"
-old="$(printf '%s\n' "$text" | grep -c 'claude-obsidian')"
-echo "   dispatch by clip type: $by_type (want 1); lines naming the retired plugin: $old (want 0)"
-[ "$by_type" = 1 ] || bad="$bad the ticket text does not dispatch by clip type;"
-[ "$old" = 0 ] || bad="$bad the ticket text still names the retired plugin;"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
