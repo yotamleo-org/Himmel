@@ -59,6 +59,27 @@ admin_of() { git -C "$1" rev-parse --absolute-git-dir; }
 record_of() { cat "$(admin_of "$1")/himmel-owner" 2>/dev/null; }
 add() { timeout 60 git -C "$FIXTURE_REPO" worktree add -q "$@" >"$TMP/out" 2>"$TMP/err"; }
 
+SETUP_REPO="$TMP/setup-repo"
+new_repo "$SETUP_REPO"
+mkdir -p "$TMP/bin" "$SETUP_REPO/scripts/setup" "$SETUP_REPO/scripts/jira"
+cp "$ROOT/scripts/setup.sh" "$SETUP_REPO/scripts/"
+for tool in pre-commit npm node bun jq gh python3; do
+    printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/$tool"
+    chmod +x "$TMP/bin/$tool"
+done
+printf 'has_qmd() { return 1; }\nqmd_install_hint() { :; }\n' >"$SETUP_REPO/scripts/lib/qmd-bin.sh"
+: >"$SETUP_REPO/scripts/lib/graphify-bin.sh"
+: >"$SETUP_REPO/scripts/setup/check-jira-key.sh"
+run_setup() { (cd "$SETUP_REPO" && PATH="$TMP/bin:$PATH" bash scripts/setup.sh </dev/null >"$TMP/setup.log" 2>&1); }
+run_setup; check "full setup finishes" 0 $?
+T3CODE_THREAD_ID=setup-thread git -C "$SETUP_REPO" worktree add -q --detach "$TMP/trees/setup" main
+has "full setup records the creator on checkout" "$(record_of "$TMP/trees/setup")" "thread setup-thread"
+printf '#!/bin/sh\nexit 0\n' >"$SETUP_REPO/.git/hooks/post-checkout"
+custom=$(same_file "$SETUP_REPO/.git/hooks/post-checkout")
+run_setup; check "full setup continues with an existing hook" 0 $?
+check "full setup preserves an existing hook" "$custom" "$(same_file "$SETUP_REPO/.git/hooks/post-checkout")"
+has "full setup reports the missing owner hook" "$(cat "$TMP/setup.log")" "worktree owner hook not installed"
+
 FIXTURE_REPO="$TMP/repo"
 new_repo "$FIXTURE_REPO"
 INSTALL="$FIXTURE_REPO/scripts/hooks/install-worktree-owner-hook.sh"
