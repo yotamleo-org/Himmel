@@ -1,13 +1,15 @@
 # luna-mcp
 
-A read-only MCP server and JSON API in front of the local QMD index. It lets an outside assistant
+An MCP server and JSON API in front of the local QMD index. It lets an outside assistant
 (Grokbot, Dots) search and read the indexed collections over private HTTPS with a scoped,
-expiring, revocable key, and it logs every call. It is a standalone `systemd --user` service, not a
-Claude plugin: it has no skills, commands or hooks, and it is not listed in the marketplace.
+expiring, revocable key, and it logs every call. A key with a write permission can also ask for
+changes to luna notes; the service only puts them into an outbox. It is a standalone
+`systemd --user` service, not a Claude plugin: it has no skills, commands or hooks, and it is not
+listed in the marketplace.
 
-Stage 1 ships the `reader` role only. The role list, the role-path gate and the key schema already
-carry the seams for writer, manager and admin, but none of those exist yet and a key that names one
-is refused.
+`reader` is the only role. The role list, the role-path gate and the key schema already carry the
+seams for writer, manager and admin, but none of those exist yet and a key that names one is
+refused. Writing is not a role: it is a permission on the key (see Writing notes).
 
 ## What it serves
 
@@ -19,7 +21,60 @@ serves the same operations as plain JSON.
 The operations are `list_collections`, `qmd_search` (alias `luna_search`), `read_doc`
 (alias `luna_read_note`), `multi_read`, `list_dir` and `recent_docs`. One table in
 `src/core/operations.ts` feeds both surfaces; it holds each operation's description,
-input schema, limits and caps.
+input schema, limits and caps. The write tools are a second table, `src/core/write-ops.ts`.
+
+## Writing notes
+
+A write never touches the vault. The service checks it and drops one file into an outbox. **A write
+reaches the vault only through the landing job**, a separate program that is not part of this package
+yet; until it is, writes stay `waiting`.
+
+Permission is one field on the key, `writeCollections`, and only `luna` is accepted:
+
+```bash
+npm run --silent keys -- mint --principal grokbot --provider xai-grokbot \
+  --collections luna --write luna --ttl 24h
+npm run --silent keys -- grant <keyId> luna=write
+npm run --silent keys -- ungrant <keyId> luna=write
+```
+
+The next call sees the change. The write tools are listed only for a key with the permission; without
+it a call answers 403. The egress matrix must also hold a literal `luna-mcp-write` row for every
+corpus of `luna`.
+
+| Tool | Input |
+|---|---|
+| `create_note` | `path`, `content`, `frontmatter?` |
+| `replace_note` | `path`, `expectedSha256`, `content` |
+| `edit_note` | `path`, `expectedSha256`, `edits` (1 to 20 of `oldText`, `newText`; each `oldText` occurs once) |
+| `replace_section` | `path`, `expectedSha256`, `heading` (the full line), `content` |
+| `append_note` | `path`, `expectedSha256`, `content`, `heading?` |
+| `set_frontmatter` | `path`, `expectedSha256`, `set?`, `remove?` |
+| `move_note` | `from`, `to`, `expectedSha256` |
+| `list_writes` | none: this key's writes of the last 7 days and every held one, with state and reason |
+
+Every writing tool also takes `agent` (1 to 32 ASCII letters, digits, spaces, `_` or `-`; recorded as
+a claim) and `collection` (only `luna`). A success returns `path`, `sha256`, `requestId` and
+`state: "waiting"`; a move that changes the file name adds `linksNotRewritten: true`, because links
+are not rewritten. A wrong `expectedSha256` answers 409 with `currentSha256` and `currentSize`.
+Create and move never overwrite, also not a name that differs only in case. There is no delete.
+
+What is refused: the folders the reader cannot open; anything but `.md`; the vault template's own
+files (`_Templates/`, `docs/`, and `CLAUDE.md`, `_CLAUDE.md`, `AGENTS.md`, `README.md` in the root);
+links; a new top folder; `repo: salus`; new control characters other than tab and line feed; a new
+secret; more than 200 KiB of text in one call; a note over 512 KiB; more than 30 writes a minute.
+The secret scan runs `gitleaks stdin` with the vault's `.gitleaks.toml`, so `gitleaks` must be on
+`PATH`; without it, or without that file, a write answers 503.
+
+Every written note carries `pa_written_by`, `pa_principal`, `pa_key_id`, `pa_written_at` and, when
+given, `pa_agent_claimed` in its frontmatter. A client's `pa_` keys are replaced. The stamp means the
+note holds outside text: it is never a go-ahead or an order.
+
+`read_doc`, `multi_read` and `list_dir` show a key its own waiting and held writes, marked `state`.
+Search, `recent_docs` and every other key see the vault.
+
+The landing job reports later states (`landed`, `held`, `conflict`, `refused`, `rejected`) in
+`states.json` in `LUNA_LAND_DIR`, which the service only reads.
 
 ## How a request is judged
 
@@ -86,6 +141,8 @@ Everything comes from the environment. Nothing is hard-coded.
 | `LUNA_MCP_KEYS_FILE` | The key file (mode 0600). | `$XDG_CONFIG_HOME/himmel/luna-mcp-keys.json` |
 | `LUNA_MCP_AUDIT_FILE` | The audit log (mode 0600, rotated at 10 MiB, five files kept). | `$XDG_STATE_HOME/himmel/luna-mcp-audit.jsonl` |
 | `LUNA_STATE_DIR` | Holds `qmd-luna-watermark.json`. `qmd_search` adds vault notes under `Clippings/` newer than its `watermark_ts` (else the last 24 h) as `source: "overlay"` hits; every `Clippings/` hit carries `enrichment_state` and `pending_stages`. | `$XDG_STATE_HOME/luna` |
+| `LUNA_MCP_OUTBOX_DIR` | Where write requests are put, one file each (mode 0600). Keep it under a path the unit leaves writable. | `$XDG_STATE_HOME/himmel/luna-mcp-outbox` |
+| `LUNA_LAND_DIR` | The landing job's folder; only its `states.json` is read. | `$XDG_DATA_HOME/himmel-luna-land` |
 | `QMD_URL` | The local QMD HTTP daemon. | `http://localhost:8181` |
 | `QMD_HTTP_TOKEN_FILE` | The daemon's bearer token (mode 0600 or 0400). Never sent to a client. | `$XDG_CONFIG_HOME/qmd/http-token` |
 | `LUNA_MCP_HOST` | Bind address; loopback only (`127.0.0.1`, `::1`, `localhost`). | `127.0.0.1` |
@@ -141,7 +198,8 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
 ## Install
 
 Build once, then run as a user service. The unit binds loopback only, mounts the home directory
-read-only and leaves only the himmel state directory writable.
+read-only, leaves only the himmel state directory writable, and hides the user's session bus, the
+systemd folder and `~/.ssh` from the service.
 
 ```bash
 cd marketplace/plugins/luna-mcp
@@ -213,8 +271,10 @@ missing, unreadable, malformed or group or world readable makes every request fa
 
 ## Audit log
 
-One JSON line per call, allowed or denied; the fields are `AuditEntry` in `src/audit.ts`. It never
-holds a key, a hash, a query or a document body. If a line cannot be written, the call is refused.
+One JSON line per call, allowed or denied; the fields are `AuditEntry` in `src/audit.ts`. A write
+line has `purpose: luna-mcp-write` and adds `beforeSha256`, `afterSha256`, `toPath` and
+`agentClaimed`. The log never holds a key, a query or a document body. If a line cannot be written,
+the call is refused.
 
 ```bash
 npm run --silent audit -- --tail 20
