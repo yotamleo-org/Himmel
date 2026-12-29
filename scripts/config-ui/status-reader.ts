@@ -38,7 +38,7 @@ type Questions = { items: OwedItem[]; missing: string[] };
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes))`;
+const ROOT = String.raw`(?:~|(?<![\w.:/])/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|data|usr|private|Volumes))`;
 const NAME = String.raw`(?:\([^()/\n"\x60;:]*\)|\[[^\[\]/\n"\x60;:]*\]|[^\s/"'\x60,;:)\]]|(?<=[\p{L}\d])'(?=[\p{L}\d]))`;
 const NOT_DISK = String.raw`(?<!/Volumes/[^/\n]*)`;
 const SPACE = String.raw`(?<!${NOT_DISK}\.(?:md|jsonl?|tsv|csv|sh|txt|pdf|log|html?|ya?ml|png|jpe?g|zip|docx?|xlsx?)[.!?]?)[ \t,]`;
