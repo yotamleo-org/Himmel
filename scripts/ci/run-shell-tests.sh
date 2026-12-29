@@ -425,8 +425,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/hermes/test-invoke.sh
-scripts/cr/test-hermes-critic.sh
 scripts/handover/test-arm-resume.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
@@ -500,6 +498,10 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) SKIP_LIST="$SKIP_LIST
 $SKIP_LIST_NON_LINUX" ;;
 esac
+if [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] && [ -r "$REPO_ROOT/scripts/ci/run-by-js-job.txt" ]; then
+  SKIP_LIST="$SKIP_LIST
+$(sed -n 's|^[^#[:space:]][^[:space:]]*$|&  # a JS job of this run starts its files|p' "$REPO_ROOT/scripts/ci/run-by-js-job.txt")"
+fi
 
 SUITE_CONDITIONAL_DEFAULT=""
 SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"

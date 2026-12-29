@@ -79,7 +79,7 @@ https://x.com/i/status/789
 [x](https://x.com/i/status/789)
 
 ## Promotion candidate
-<!-- triage 2026-06-13 — do NOT auto-promote -->
+<!-- triage 2026-06-13 — do NOT auto-promote > see the note -->
 - **Suggested target:** `30-Resources/Concepts/`
 EOF
 

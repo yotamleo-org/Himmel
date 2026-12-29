@@ -214,7 +214,7 @@ def main(opts):
         sys.stdout.flush()
 
     try:
-        run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age)
+        run_steps(opts, reason, notes, unverified, hidden, cursor_age)
     except Terminated:
         reason('deadline')
     except Exception:
@@ -225,15 +225,14 @@ def main(opts):
     return 0
 
 
-def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
-    bucket, mirror, events, root = opts['--bucket'], opts['--mirror'], opts['--events'], opts['--root']
+def candidates_phase(bucket, unverified, reason):
     try:
         names = os.listdir(bucket) if bucket else None
         if names is None:
             raise OSError('no bucket')
     except OSError:
         reason('bucket-unreadable')
-        return
+        return None
     by_key = {}
     for name in names:
         m = CAND.match(name)
@@ -267,9 +266,13 @@ def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
             continue
         if best is not None:
             newest[key] = best
+    return newest
+
+
+def mirror_phase(newest, bucket, mirror, unverified, cursor_age, reason):
     if left() <= 0:
         reason('deadline')
-        return
+        return None
     seam_now = seam('OPEN_NOTES_NOW')
     now = int(seam_now) if seam_now.isdigit() else int(time.time())
     try:
@@ -282,7 +285,7 @@ def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
         cur = os.stat(os.path.join(mirror, '.cursor.json'))
     except OSError:
         reason('mirror-unreadable')
-        return
+        return None
     age_secs = max(0, now - int(cur.st_mtime))
     cursor_age[0] = str(age_secs // 60)
     if age_secs > limit * 60:
@@ -305,10 +308,14 @@ def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
         if cat == 'Done':
             continue
         open_[key] = {'key': key, 'path': path, 'at': at, 'name': name, 'status': fm.get('status') or cat}
+    return open_
+
+
+def locks_phase(open_, root, reason):
     if open_:
         if left() <= 0:
             reason('deadline')
-            return
+            return None
         own = SWEEP_SECS
         bound = min(own, left())
         cmd = [seam('OPEN_NOTES_SWEEP_CMD'), root] if seam('OPEN_NOTES_SWEEP_CMD') else \
@@ -327,6 +334,10 @@ def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
                 for key in list(open_):
                     if stem.startswith(key + '-'):
                         del open_[key]
+    return open_
+
+
+def merges_phase(open_, events, hidden, reason):
     if open_:
         if left() <= 0:
             reason('deadline')
@@ -361,6 +372,9 @@ def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
                     if key in newest_merge and newest_merge[key] > open_[key]['at']:
                         del open_[key]
                         hidden[0] += 1
+
+
+def originals_phase(open_, bucket, notes):
     for key, r in open_.items():
         name = r['name']
         stem = re.sub(r'-RESUME(?:[0-9]+|-[0-9]{4}-[0-9]{2}-[0-9]{2})?\.md$', '', name)
@@ -372,6 +386,21 @@ def run_steps(opts, reasons, reason, notes, unverified, hidden, cursor_age):
                 r['orig'] = os.path.join(bucket, o)
                 break
         notes.append(r)
+
+
+def run_steps(opts, reason, notes, unverified, hidden, cursor_age):
+    bucket, mirror, events, root = opts['--bucket'], opts['--mirror'], opts['--events'], opts['--root']
+    newest = candidates_phase(bucket, unverified, reason)
+    if newest is None:
+        return
+    open_ = mirror_phase(newest, bucket, mirror, unverified, cursor_age, reason)
+    if open_ is None:
+        return
+    open_ = locks_phase(open_, root, reason)
+    if open_ is None:
+        return
+    merges_phase(open_, events, hidden, reason)
+    originals_phase(open_, bucket, notes)
 
 
 if __name__ == '__main__':
