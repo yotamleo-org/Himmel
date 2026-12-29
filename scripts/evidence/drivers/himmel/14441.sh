@@ -50,14 +50,12 @@ echo "exit $rc"
 
 echo "3. a change to the sign-off program"
 d=scripts/handover/chief-kit
-list=scripts/ci/tree-invariant-suites.txt
-job=.github/workflows/main-tree-checks.yml
-picked="$(awk -F'\t' -v p="$d/go.sh" '$0 !~ /^#/ && NF >= 2 && p ~ $2 { print $1 }' "$list")" || fail "the selection list cannot be read"
+picked="$(awk -F'\t' -v p="$d/go.sh" '$0 !~ /^#/ && NF >= 2 && p ~ $2 { print $1 }' scripts/ci/tree-invariant-suites.txt)" || fail "the selection list cannot be read"
 for part in test-go.sh test-go-b.sh; do
     suite="$d/$part"
     [ -f "$suite" ] || fail "$part is not there"
     grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
-    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' "$job" || fail "the main tree job does not run $part"
+    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the main tree job does not run $part"
     echo "ok: $part"
 done
 
