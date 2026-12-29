@@ -80,7 +80,7 @@ jobs:
             bash scripts/ci/home-canary.sh --shard "$SHARD" . || rc=$?
           [ ! -e "$RUNNER_TEMP/fail-logs/skip-passes.txt" ] || cp "$RUNNER_TEMP/fail-logs/skip-passes.txt" "records/skips-${SHARD%/*}.txt"
           echo "recorded run of shard $SHARD ended $rc; $(wc -l < "$RECORDS") test files recorded" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$rc" != 124 ] && [ "$rc" != 137 ] && [ -s "$RECORDS" ]
+          [ "$rc" -lt 124 ] && [ -s "$RECORDS" ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

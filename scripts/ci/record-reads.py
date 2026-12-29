@@ -42,7 +42,7 @@ def unescape(text):
 def git_dirs(root):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     found = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir", "--git-common-dir"],
-                           capture_output=True, text=True, env=env).stdout.splitlines()
+                           capture_output=True, text=True, env=env, check=True).stdout.splitlines()
     return {os.path.realpath(os.path.join(root, d)) for d in found}
 
 
@@ -55,7 +55,7 @@ class Run:
         self.overflow = False
 
     def add(self, kind, path):
-        if len(self.sets[kind]) >= CAP:
+        if len(self.sets[kind]) >= CAP and path not in self.sets[kind]:
             self.overflow = True
         else:
             self.sets[kind].add(path)
@@ -201,7 +201,7 @@ class Trace:
         if len(words) < 2 or os.path.basename(words[0]) != "bash":
             return None
         rest = words[1:]
-        while rest[:1] and rest[0].startswith("-") and "c" not in rest[0]:
+        while rest[:1] and rest[0].startswith("-") and (rest[0].startswith("--") or "c" not in rest[0]):
             rest = rest[1:]
         if not rest or rest[0].startswith("-"):
             return None
@@ -255,7 +255,7 @@ def main(argv):
     if trace.early:
         sys.stderr.write("record-reads: %d processes had no known parent\n" % len(trace.early))
     sys.stderr.write("record-reads: %d test files recorded\n" % len(trace.seen_suites))
-    return rc
+    return rc if rc >= 0 else 128 - rc
 
 
 if __name__ == "__main__":

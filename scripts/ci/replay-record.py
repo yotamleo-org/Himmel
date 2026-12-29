@@ -93,7 +93,7 @@ def dirs_of(tree):
 
 def reads(row, change, old_dirs, new_dirs):
     status, path, stat_changed = change
-    if status != "A" and path in row["opened"]:
+    if path in row["opened"]:
         return True
     if status == "D":
         return (path in row["seen"] or next(parents(path)) in row["listed"]
