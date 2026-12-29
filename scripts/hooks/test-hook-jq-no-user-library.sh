@@ -163,6 +163,7 @@ scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
 scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	spy-only:permission-denied:allow-path-only	-	-
+scripts/hooks/mark-live-test.sh	spy-only:prompt:allow-path-only	-	-
 scripts/hooks/mcp-policy.sh	spy-only:pre-bash:allow-path-only	-	-
 scripts/hooks/memory-bash-line-check.sh	pending	-	-
 scripts/hooks/notify-chief-on-prompt.sh	static:needs-live-state	-	-
