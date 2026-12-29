@@ -8,6 +8,37 @@ script does not refuse a PR whose own CI is green: it merges with a
 stops all merges: one agent finds the cause, and the repair, or the revert, comes
 as its own pull request while the others go on merging.
 
+## A red run wakes a worker (T3)
+
+A webhook task hands each red run of `main` to a short dispatcher thread, which
+runs `scripts/handover/chief-kit/red-main.sh` and carries out what it prints.
+The script reads everything from GitHub and keeps the open problems in
+`~/.himmel/state/cp/red-main.json`:
+
+- One problem is one failing suite or job and the commit of the first red run
+  that showed it. More than three turning red at one commit are one problem.
+- Each problem gets a new worker; a repeated red goes to the worker who has it.
+  At most three work at once, the rest wait.
+- The worker belongs to the primary active chief in `chief-target.json`, and
+  sends it one line at the start and one at the end. With no active chief
+  nothing starts: **after registering as chief, run `red-main.sh next`** and
+  carry out its orders.
+- A worker that died without a report: `red-main.sh done <problem> lost "<line>"`.
+
+The task's settings: a webhook schedule with the signature and the repository,
+branch, workflow and conclusion filters; coalesce key `{{body.workflow_run.id}}`;
+not bound to a thread. Its whole prompt:
+
+```text
+Red run of main: {{body.workflow_run.id}}. You are its short dispatcher: you repair nothing and read no log.
+In this repository's checkout run `bash scripts/handover/chief-kit/red-main.sh event <that run id> --self <your thread id>`
+and carry out exactly the orders it prints: ORDER delegate (delegate_task, then `started`),
+ORDER send and ORDER chief (t3_thread_send, mode queue, to the thread named). Then end.
+When a worker's result wakes you, run `red-main.sh next --self <your thread id>` the same way and end.
+```
+
+## Triage
+
 After a first failure or timeout, Main Sweep Red requests one rerun of the
 failed jobs. Read the first log while it runs. If the second attempt passes,
 record the intermittent failure for follow-up. If no rerun starts, use the
