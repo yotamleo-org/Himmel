@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A new prose comment staged in a YAML file is refused by the new-comment gate, while a SHA-pinned action's trailing version tag still passes, and the ShellCheck step in ci.yml carries no prose comment above its env block.
 # not-shown: the CI run of the gate on a real PR, and macOS
-# mutate: scripts/lint/check-new-comments.sh:80
+# mutate: scripts/lint/check-new-comments.sh::CODE_RE=
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

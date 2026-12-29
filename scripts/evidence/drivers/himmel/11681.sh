@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a ticket's usage record carries legs[].leg_kind read from each worker doc's Leg kind line, a design leg and a build leg fill totals.design and totals.build while totals.leg still holds both, a session titled closure whose doc says build counts as build, and a session with no Leg kind line stays null and counts in totals.leg only.
 # verify: feature
-# mutate: scripts/usage/usage-compute.sh:220
+# mutate: scripts/usage/usage-compute.sh::totals: {leg: tot("leg"), design: totk("design"), build: totk("build"), console: tot("console"), judge: tot("judge")},
 # not-shown: the live ledger of real sessions and the Cost page, which read these totals in a later slice (https://github.com/yotamleo-org/Himmel)
 set -u
 
