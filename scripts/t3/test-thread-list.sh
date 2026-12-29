@@ -251,6 +251,16 @@ owner_of "Y1 the database still names a resumed session's thread" 240 '["t-wait"
 expect_jq "Y1 the database still gives the worktree path" '.threads[0].worktreePath' '"/wt/run"'
 if [ ! -s "$T/showlog" ]; then ok "Y1 no thread show runs for a thread the database holds"; else bad "Y1 thread show calls: $(tr '\n' ' ' < "$T/showlog")"; fi
 
+if command -v sqlite3 >/dev/null 2>&1; then
+    mkdir -p "$T/nopython"
+    printf '#!/usr/bin/env bash\nexit 127\n' > "$T/nopython/python3"; chmod +x "$T/nopython/python3"
+    PATH="$T/nopython:$PATH" STUB_SHOWLOG="$T/shows-y2" T3_USERDATA="$T/userdata4" expect_rc "Y2 sqlite3 alone can match processes" 0 bash "$LIST"
+    owner_of "Y2 sqlite3 identifies a resumed session without a provider log" 240 '["t-wait"]'
+    owner_of "Y2 sqlite3 identifies an Antigravity conversation" 250 '["t-wait"]'
+    owner_of "Y2 a worktree match still takes priority" 246 '["t-run"]'
+    if [ ! -s "$T/shows-y2" ]; then ok "Y2 sqlite3 supplies all worktrees"; else bad "Y2 unexpected thread show calls"; fi
+fi
+
 rm "$T/userdata4/statev2.sqlite"
 printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n' "$UA" > "$T/userdata4/logs/provider/events.t-reply.log"
 T3_USERDATA="$T/userdata4" expect_rc "R8 with no database a resumed session lists" 0 bash "$LIST"

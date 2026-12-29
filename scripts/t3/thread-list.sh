@@ -22,7 +22,7 @@
 # Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
 # Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default ${T3CODE_HOME:-$HOME/.t3}/userdata), T3_PROC (default /proc),
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
-# Platform: bash 3.2+, jq, python3 for the database; the process half reads /proc (Linux) and is empty elsewhere.
+# Platform: bash 3.2+, jq, python3 for the database (sqlite3 also works for process matches). The process half reads /proc (Linux) and is empty elsewhere.
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""; WORKING=""; GUARD=0; RECORD=""
 case "${1:-}" in
@@ -943,15 +943,28 @@ EOF
         for cur in $walked; do SESSION_OF[cur]="$FOUND"; done
     }
 
+    process_pairs() {
+        local db="$USERDATA/statev2.sqlite" query ids
+        census_db "$db" "" "$2" "$1" && return 0
+        [ "$?" -eq 127 ] && [ -f "$db" ] && [ ! -L "$db" ] || return 1
+        if [ "$1" = native ]; then
+            query="SELECT DISTINCT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS native, thread_id FROM orchestration_v2_projection_provider_threads WHERE native <> ''"
+        else
+            ids="$(sed "s/'/''/g; s/^/'/; s/\$/'/" "$2" | paste -sd, -)"
+            query="SELECT thread_id, coalesce(json_extract(payload_json, '$.worktreePath'), '') FROM orchestration_v2_projection_threads WHERE thread_id IN ($ids)"
+        fi
+        sqlite3 -readonly -init /dev/null -cmd ".timeout 2000" -separator $'\t' "$db" "$query"
+    }
+
     printf '%s' "$LIST" | jq -r '.[].threadId' > "$SHOWDIR/listed"
-    census_db "$USERDATA/statev2.sqlite" "" "" native > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
+    process_pairs native "" > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
     cut -f1 "$SHOWDIR/native" > "$SHOWDIR/agy-ids"
     WT=""
     SEEN=" "
     IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"
     if [ -n "$IDS" ]; then
         printf '%s\n' "$IDS" > "$SHOWDIR/open"
-        DBROWS="$(census_db "$USERDATA/statev2.sqlite" "" "$SHOWDIR/open" worktrees 2>/dev/null)" || DBROWS=""
+        DBROWS="$(process_pairs worktrees "$SHOWDIR/open" 2>/dev/null)" || DBROWS=""
         while IFS="$(printf '\t')" read -r id p; do
             [ -n "$id" ] || continue
             SEEN="$SEEN$id "
