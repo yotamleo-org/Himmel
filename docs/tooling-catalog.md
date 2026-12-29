@@ -144,7 +144,7 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
-| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.26` | ON-DEMAND | none |
+| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.27` | ON-DEMAND | none |
 | `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.318` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.6` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
@@ -1366,7 +1366,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
   `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
-  (Harvest 02:00, Synthesize 03:00, Health 04:00) so the reindex picks up what
+  (Harvest 02:00, Synthesize 03:05, Health 04:00) so the reindex picks up what
   they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).
   A full local refresh measured 16s + 24s, so daily is cheap. crontab (POSIX);
   dedup-guarded; hermetic
@@ -1381,6 +1381,17 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   `--hourly`, and `--qmd-bin` settings if needed; do not pass the retired
   `--ship-to` option. This replaces the old ship runner with local reindexing;
   upgrading the checkout alone does not migrate scheduled tasks.
+- `scripts/luna/qmd-luna-tier1.sh` — the daytime refresh of the `luna` collection
+  between two daily reindexes, with no claude session. `tier1` runs
+  `qmd update -c luna` only when a clip was queued or changed; `tier2` runs a
+  bounded, niced `qmd embed -c luna`. Both pass the qmd egress gate first and skip
+  while the daily reindex holds its lock. `arm [--every-minutes N]` writes two
+  crontab entries, `HIMMEL-LunaQmd-Tier1` (default every 2 minutes, at most 15,
+  because doctor C137 warns at 15 minutes of lag) and `HIMMEL-LunaQmd-Tier2`
+  (every 10 minutes); arming again replaces them. `status` shows both with their
+  last log line, `disarm` removes both. Needs `flock`, `jq` and GNU `date`.
+  Arming is an operator flip, never auto-armed. Hermetic test
+  `test-qmd-luna-tier1.sh`.
 - `scripts/luna/luna-index-hygiene.sh` — keeps graphify's own output out of the luna
   index. Adds `graphify-out/**`, `60-Maps/graph/**` and the verdict scratch trees to the
   collection's `ignore:` list in the qmd config, adds the graph export and `graphify-out/`
