@@ -11,7 +11,7 @@ TB="$SCRIPT_DIR/take-back.sh"
 T="$MOG_SUITE_TMP/take-back"
 mkdir -p "$T/bin" "$T/root/.locks/go" || exit 1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
-printf '#!/usr/bin/env bash\ncase "$1 $2" in\n "repo view") printf owner/repo ;;\n "pr view") cat "%s/view" ;;\n *) exit 91 ;;\nesac\n' "$T" > "$T/bin/gh"
+printf '#!/usr/bin/env bash\ncase "$1 $2" in\n "repo view") printf owner/repo ;;\n "pr view") cat "%s/view" ;;\n "api "*"/pulls") [ ! -f "%s/prev" ] || cat "%s/prev" ;;\n "api graphql") cat "%s/opened"; printf "%%s\\n" "$@" > "%s/graphql.args" ;;\n "api "*"/git/commits/"*) cat "%s/tree" ;;\n "api "*"/git/commits") printf "%%s\\n" "$@" > "%s/commit.args"; printf newsha ;;\n "api -X") printf "%%s\\n" "$@" > "%s/ref.args" ;;\n *) exit 91 ;;\nesac\n' "$T" "$T" "$T" "$T" "$T" "$T" "$T" "$T" > "$T/bin/gh"
 chmod +x "$T/bin/gh"
 
 g() { git -C "$W" -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
@@ -21,7 +21,7 @@ new_repo() {
     git init -q --bare -b main "$W.git" && git init -q -b main "$W" || return 1
     g remote add origin "$W.git" || return 1
     mkdir -p "$W/scripts/ci"
-    printf '%s\n' '^\.github/' '^scripts/ci/' '^scripts/handover/merge-on-green\.sh$' > "$W/scripts/ci/ci-trust-paths.txt"
+    printf '%s\n' '^\.github/' '^scripts/ci/' '^scripts/handover/merge-on-green\.sh$' '^scripts/handover/chief-kit/go\.sh$' > "$W/scripts/ci/ci-trust-paths.txt"
     put app.txt one base && put other.txt one other && put .github/workflows/ci.yml 'env: {}' wf
 }
 merge_of() {
@@ -100,6 +100,50 @@ planted grafted
 mkdir -p "$W/.git/info" && printf '%s %s\n' "$MERGE" "$FAKE" > "$W/.git/info/grafts"
 says "a planted graft does not fool the proof" "REFUSED not-exact:"
 
+refused_case guardrail scripts/guardrails/x.sh protected
+refused_case approvalprog scripts/handover/chief-kit/go.sh protected
+
+new_repo moved || fail "moved (setup: repo)"
+mkdir -p "$W/scripts/hooks"
+if ! { g mv app.txt scripts/hooks/app.sh && g commit -qm 'broken move'; }; then fail "moved (setup: move)"; fi
+MERGE=$(g rev-parse HEAD)
+reversal || fail "moved (setup: reversal)"
+view
+says "a move out of a protected directory is refused" "REFUSED protected:"
+
+setup_case rebased app.txt
+printf '12\n' > "$T/prev"
+says "a merge of several commits is refused" "REFUSED not-squash:"
+rm -f "$T/prev"
+
+setup_case title app.txt
+if ! { g checkout -q rev && g commit -q --amend -m 'Revert "another change (#99)"'; }; then fail "title (setup: commit)"; fi
+HEAD_SHA=$(g rev-parse HEAD)
+if ! { g checkout -q main && g push -qf origin rev; }; then fail "title (setup: push)"; fi
+says "a title naming another merge does not change the proof" "ok $MERGE"
+rm -f "$T/view"
+says "a failed PR read refuses" "take-back: cannot read PR"
+view
+g remote set-url origin "$T/absent.git"
+says "a failed fetch of main refuses" "take-back: cannot fetch"
+
+setup_case opening app.txt
+printf '34\trevhead\trevert-12\thttps://example.invalid/34\n' > "$T/opened"
+printf 'treesha' > "$T/tree"
+out=$(PATH="$T/bin:$PATH" TAKE_BACK_DIR="$W" bash "$TB" open 12 2>&1)
+check_eq "open names the reversal and its new head" "$out" "opened #34 head newsha https://example.invalid/34"
+msg=$(sed -n '/^message=/,/^tree=/p' "$T/commit.args" | sed '1s/^message=//; /^tree=/d')
+if grep -qx 'tree=treesha' "$T/commit.args" && grep -qx 'parents\[\]=revhead' "$T/commit.args"; then pass; else fail "the added commit does not keep the tree on the reversal's head"; fi
+printf '%s\n' "$msg" > "$T/msg"
+if (cd "$W" && TICKET_ID_REQUIRED=1 JIRA_PROJECT_KEY=HIMMEL bash "$SCRIPT_DIR/../hooks/check-commit-msg.sh" "$T/msg" >/dev/null 2>&1); then pass; else fail "the added commit fails the commit rules"; fi
+for kind in platforms security; do
+    if (. "$SCRIPT_DIR/../lib/attest-trailers.sh" && attest_found "$kind" < "$T/msg"); then pass; else fail "the added commit lacks the $kind trailer"; fi
+done
+if grep -Eq '^Promise:[[:space:]]*[^[:space:]]+([[:space:]]+[^[:space:]]+){2,}' "$T/msg"; then pass; else fail "the added commit has no promise line"; fi
+if grep -qx 'force=false' "$T/ref.args"; then pass; else fail "the branch is not moved without force"; fi
+sed -n '/^body=/,/^query=/p' "$T/graphql.args" | sed '1s/^body=//; /^query=/d' > "$T/body"
+if python3 -I "$SCRIPT_DIR/../lib/pr_user_summary.py" "$T/body" >/dev/null 2>&1; then pass; else fail "the body fails the user summary check"; fi
+
 setup_case go app.txt
 go_take() { (cd "$W" && PATH="$T/bin:$PATH" HIMMEL_REPO="$W" HANDOVER_DIR="$T/root" bash "$SCRIPT_DIR/chief-kit/go.sh" "$@" 2>"$T/go.err"); }
 gate() { (. "$SCRIPT_DIR/../lib/go-gate.sh" && go_takeback_gate 77 "$HEAD_SHA" "$T/root" owner/repo); }
@@ -109,6 +153,12 @@ check_eq "go.sh writes the take-back approval ($(cat "$T/go.err"))" "$out" "$fil
 check_eq "the approval verifies and names the merged PR" "$(gate)" 12
 sed -i.bak 's/^why=.*/why=other words/' "$file"
 if gate >/dev/null; then fail "an edited why line still verifies"; else pass; fi
+for field in pr head take-back; do
+    sed "s/^$field=.*/$field=99/" "$file.bak" > "$file"
+    if gate >/dev/null; then fail "an edited $field still verifies"; else pass; fi
+done
+cp "$file.bak" "$file"
+if (. "$SCRIPT_DIR/../lib/go-gate.sh" && go_takeback_gate 77 "$HEAD_SHA" "$T/root" other/repo) >/dev/null; then fail "another repo verifies"; else pass; fi
 if go_take --take-back 12 77 "$HEAD_SHA" >/dev/null; then fail "go.sh took a take-back with no why line"; else pass; fi
 if HIMMEL_CONSOLE_LEG=1 go_take --take-back 12 --why x 77 "$HEAD_SHA" >/dev/null; then fail "a worker wrote a take-back approval"; else pass; fi
 
@@ -117,16 +167,16 @@ M="$T/mog-root"
 mkdir -p "$M/.locks/go" || exit 1
 tb_anchor() {
     cp "$SCRIPT_DIR/../lib/git-clean.sh" "$1/scripts/lib/" || return 1
-    printf '#!/usr/bin/env bash\n[ -z "${STUB_TB_REFUSE:-}" ] || { echo "REFUSED not-exact: stub"; exit 1; }\necho "ok m"\n' > "$1/scripts/handover/take-back.sh"
+    printf '#!/usr/bin/env bash\n[ -z "${STUB_TB_REFUSE:-}" ] || { echo "REFUSED not-exact: stub"; exit 1; }\nif [ -n "${STUB_TB_ONCE:-}" ]; then [ ! -f "%s/once" ] || { echo "REFUSED not-exact: main moved"; exit 1; }; : > "%s/once"; fi\necho "ok m"\n' "$T" "$T" > "$1/scripts/handover/take-back.sh"
 }
 approve() {
     local mac
-    mac=$(. "$SCRIPT_DIR/../lib/go-gate.sh" && go_key_ensure && go_msg_mac himmel-go-takeback-v1 "owner/repo|77|$MERGED_HEAD|12|$1") || return 1
+    mac=$(. "$SCRIPT_DIR/../lib/go-gate.sh" && go_key_ensure && go_msg_mac "${2:-himmel-go-takeback-v1}" "owner/repo|77|$MERGED_HEAD|12|$1") || return 1
     printf 'pr=77\nhead=%s\ntake-back=12\nwhy=red main\nmac=%s\n' "$MERGED_HEAD" "$mac" > "$M/.locks/go/take-back.77.$MERGED_HEAD"
 }
 tb_merge() {
-    HANDOVER_DIR="$M" MOG_ANCHOR_SETUP=tb_anchor STUB_SHA="$MERGED_HEAD" STUB_JIRA_BUILD=1 STUB_PR_BODY="" \
-        STUB_PR_TITLE='Revert "fix(x): [ACME-1] broken (#12)"' run_mog "$1" "$2" -- --go "$M/.locks/go/take-back.77.$MERGED_HEAD"
+    HANDOVER_DIR="$M" MOG_ANCHOR_SETUP="${TB_SETUP:-tb_anchor}" STUB_SHA="$MERGED_HEAD" STUB_JIRA_BUILD=1 STUB_PR_BODY="" \
+        STUB_PR_TITLE="${TB_TITLE-Revert \"fix(x): [ACME-1] broken (#12)\"}" run_mog "$1" "$2" -- --go "${TB_GO:-$M/.locks/go/take-back.77.$MERGED_HEAD}"
 }
 approve 'red main' || fail "approve (setup)"
 tb_merge 0 "a proven take-back merges with no judge, ledger or remainder line"
@@ -138,6 +188,48 @@ no_merge_call "refused proof"
 approve 'other words' || fail "approve (setup)"
 tb_merge 17 "an approval not signed for this why line does not merge"
 no_merge_call "edited approval"
+
+approve 'red main' || fail "approve (setup)"
+rm -f "$T/once"
+STUB_TB_ONCE=1 tb_merge 17 "main moved between the first proof and the merge call does not merge"
+no_merge_call "main moved"
+for ci in 1 2 3; do
+    STUB_CI_RC=$ci tb_merge 14 "a take-back with check-ci exit $ci does not merge"
+    no_merge_call "check-ci $ci"
+done
+TB_TITLE='no type here' tb_merge 20 "a take-back with a failed title lint does not merge"
+no_merge_call "title lint"
+HANDOVER_DIR="$M" MOG_ANCHOR_SETUP=tb_anchor STUB_SHA="$MERGED_HEAD" STUB_PR_BODY="" \
+    STUB_PR_TITLE='Revert "fix(x): [ACME-1] broken (#12)"' run_mog 17 "an exact reversal without a take-back approval needs the judge GO"
+no_merge_call "no approval"
+
+plain="$M/.locks/go/77.$MERGED_HEAD"
+cp "$M/.locks/go/take-back.77.$MERGED_HEAD" "$plain"
+TB_GO="$plain" tb_merge 17 "a take-back approval is no judge GO"
+no_merge_call "take-back approval as GO"
+rm -f "$plain"
+approve 'red main' himmel-go-v1 || fail "approve (setup)"
+tb_merge 17 "an approval signed in another domain is no take-back approval"
+no_merge_call "other domain"
+
+approve 'red main' || fail "approve (setup)"
+OTHER_HEAD=2222222222222222222222222222222222222222
+cp "$M/.locks/go/take-back.77.$MERGED_HEAD" "$M/.locks/go/take-back.77.$OTHER_HEAD"
+MERGED_HEAD=$OTHER_HEAD tb_merge 17 "an approval copied to another head's name does not merge"
+no_merge_call "copied approval"
+
+tb_nogo_anchor() {
+    tb_anchor "$1" || return 1
+    local scope vf
+    scope="u/$(basename "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')"
+    vf="$M/$scope/verdicts/K/judge-K.md"
+    mkdir -p "$(dirname "$vf")" || return 1
+    printf '# VERDICT K - judge\n\nwritten-at: 2026-11-02T00:00:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 77\nmodel: claude-opus-5-5\neffort: high\n' "$MERGED_HEAD" > "$vf"
+    printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" K judge-K' _ "$SCRIPT_DIR/../lib/go-gate.sh" "$scope" < "$vf")" >> "$vf"
+}
+TB_SETUP=tb_nogo_anchor tb_merge 17 "a take-back with a judge NO-GO at its head does not merge"
+assert_err_has "the NO-GO is named" "holds a NO-GO for head"
+no_merge_call "standing NO-GO"
 
 echo "test-take-back: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
