@@ -1977,11 +1977,13 @@ contains "3c: and warns on stderr" "$(cat "$tmp/frerr")" "known-bugs-sync failed
 fr_reset; rm -f "$FX/fr.fail"
 FOCUS_REFRESH_BUDGET=08 fr
 check "3c: a zero-led budget is read as decimal, not octal" "$(frout)" "focus=ok"
+contains "3c: too little time for sync leaves the refresh published" "$(cat "$tmp/frerr")" "known-bugs-sync skipped"
 if [ -n "$_TIMEOUT_BIN" ]; then
     fr_reset; echo ksync-hang > "$FX/fr.fail"; : > "$FX/fr.log"
-    mkdir -p "$FR/m2"
-    FOCUS_REFRESH_BUDGET=12 fr --mirror-fresh "$FR/m2" --repo acme/fork
+    FOCUS_REFRESH_BUDGET=12 fr --repo acme/fork
+    check "3c: the hung sync follows a full refresh" "$(frseq)" "jira,jira,sweep,drift,tracker,ksync"
     check "3c: a hung known-bugs sync cannot turn a published refresh into a timeout" "$(frout)" "focus=ok"
+    check "3c: the refresh exits successfully after the cutoff" "$(frrc)" 0
     check "3c: and the state records status ok" "$(fst status)" ok
     check "3c: and the drift rows were published" "$(sed -n 1p "$FR/doc/focus-drift.txt")" "UNOWNED $KP-1 x | writer=- | fix=y"
     check "3c: and the hung sync was started" "$(grep -c '^ksync' "$FX/fr.log")" 1
