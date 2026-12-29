@@ -24,7 +24,9 @@ printf '{"scope":"project"}\n' >"$work/project/.claude/himmel/install-profile.js
 printf '{"model":"x"}\n' >"$work/project/.claude/settings.json"
 printf 'not json\n' >"$work/broken/.claude/settings.json"
 
-for h in new project; do
+mkdir -p "$work/ownline/.claude"
+printf '{"statusLine":{"command":"bash /h/.claude/scripts/statusline.sh"}}\n' >"$work/ownline/.claude/settings.json"
+for h in new project ownline; do
   rc=0; run_detect "$work/$h" || rc=$?
   [ "$rc" -eq 1 ] || fail "detect $h: want 1 (new), got $rc"
 done
