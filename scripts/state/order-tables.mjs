@@ -61,12 +61,18 @@ export function parseOrder(text, owner) {
     if (!place && /^(In front|Behind)\b/.test(title)) fail('unknown order heading: ' + title);
     if (!place) continue;
     let start = i + 1;
-    while (start < doc.length && !/^[#|]/.test(doc[start])) start++;
+    while (start < doc.length && !/^(#+\s|\|)/.test(doc[start])) start++;
     let end = start;
     while (doc[end]?.startsWith('|')) end++;
-    if (start === end) continue;
+    if (start === end) {
+      const closes = new RegExp(`^#{1,${/^#+/.exec(doc[i])[0].length}}\\s`);
+      for (let n = i + 1; n < doc.length && !closes.test(doc[n]); n++) {
+        if (doc[n].trim().startsWith('|')) fail('table out of reach under ' + title);
+      }
+      continue;
+    }
     if (seen.has(place) && place !== 'front') fail('repeated table for ' + place);
-    for (let n = end; n < doc.length && !doc[n].startsWith('#'); n++) {
+    for (let n = end; n < doc.length && !/^#+\s/.test(doc[n]); n++) {
       if (doc[n].trim().startsWith('|')) fail('split table for ' + place);
     }
     const parsed = table(doc.slice(start, end), place, owner, front);

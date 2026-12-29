@@ -342,6 +342,22 @@ test('an order with skipped numbers, a note under a table and a heading without 
 
   const split = pilot(text.replace('| 4 | Four', '\n| 4 | Four')).change('cutover');
   assert.match(split.stderr, /split table/);
+
+  const more = text.replace('## Behind', `## In front: more
+
+#merged: the older rows.
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 9 | More | PROJ-9 | team |
+
+## Behind`);
+  const noted = pilot(more).change('cutover');
+  assert.equal(noted.status, 0, noted.stderr);
+  assert.equal(JSON.parse(noted.stdout).filter((l) => l.place === 'front').length, 3);
+
+  const under = pilot(more.replace('## In front: more\n', '## In front: more\n\n### today\n')).change('cutover');
+  assert.match(under.stderr, /out of reach/);
 });
 
 test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
