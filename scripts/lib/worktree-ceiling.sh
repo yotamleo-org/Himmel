@@ -45,7 +45,7 @@ wtc_prune_allowed() {
     local file out
     [ "${DOCTORCAD_WORKTREE_PRUNE:-on}" != off ] || return 1
     file="$(_himmel_config_dir)/config.json"
-    [ -f "$file" ] || [ -L "$file" ] || return 0
+    [ -e "$file" ] || [ -L "$file" ] || return 0
     out=$([ -e "$file" ] && _himmel_policy_json "$file" DOCTORCAD_WORKTREE_PRUNE) || {
         printf 'worktree-ceiling: %s cannot be read; no worktree clean-up\n' "$file" >&2
         return 1

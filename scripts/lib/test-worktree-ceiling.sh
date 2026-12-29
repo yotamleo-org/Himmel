@@ -218,6 +218,9 @@ nocfg
 ln -s "$HOME/no-such-config.json" "$HOME/.himmel/config.json"
 check "a dangling config link stops the prune" 1 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
 nocfg
+mkdir "$HOME/.himmel/config.json"
+check "a folder at the config path stops the prune" 1 "$(cli prune-allowed >/dev/null 2>&1; echo $?)"
+rmdir "$HOME/.himmel/config.json"
 
 CREATORS="scripts/_new-worktree.sh
 scripts/telegram/dispatch-lane.sh
