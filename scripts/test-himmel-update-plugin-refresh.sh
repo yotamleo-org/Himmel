@@ -901,11 +901,11 @@ project_new u2
 jq --arg c "$p1c" '.plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
     "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/u2.json" && cp "$TMP/u2.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 drift_run
-assert_not_contains "(U2) no call with a project scope" "--scope project" "$log_d"
+assert_not_contains "(U2) no call with a project scope" "scope project" "$log_d"
 
 echo "Test: (14495) a failed Codex installer ends the update with 1, after the later steps"
 make_drift_scenario u3
-mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$DRIFT_HOME/.codex/plugins/cache"
+mkdir -p "$CHECKOUT_DIR/scripts/t3" "$CHECKOUT_DIR/scripts/codex" "$CHECKOUT_DIR/.git/info" "$DRIFT_HOME/.codex/plugins/cache"
 printf '#!/bin/sh\necho %s\n' "'{\"working\":0,\"unnamed\":0,\"instances\":{}}'" > "$CHECKOUT_DIR/scripts/t3/thread-list.sh"
 printf '#!/bin/sh\nexit 1\n' > "$CHECKOUT_DIR/scripts/codex/install-himmel-codex.sh"
 printf 'scripts/t3/\nscripts/codex/\n' >> "$CHECKOUT_DIR/.git/info/exclude"
