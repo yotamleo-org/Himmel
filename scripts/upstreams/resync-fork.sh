@@ -379,16 +379,22 @@ if [ "$fetch_rc" -ne 0 ]; then
   exit 2
 fi
 
-resolve_upstream_tag() {
+upstream_tag_ref() {
   local want="$1" cand ref
   for cand in "$want" "v$want" "${want#v}"; do
     ref="refs/upstream-tags/$cand"
     if git -C "$CLONE_DIR" show-ref --verify --quiet "$ref"; then
-      git -C "$CLONE_DIR" rev-parse --verify --quiet "$ref^{commit}"
-      return
+      printf '%s\n' "$ref"
+      return 0
     fi
   done
   return 1
+}
+
+resolve_upstream_tag() {
+  local ref
+  ref=$(upstream_tag_ref "$1") || return 1
+  git -C "$CLONE_DIR" rev-parse --verify --quiet "$ref^{commit}"
 }
 
 BASE_SHA=$(resolve_upstream_tag "$SYNCED_BASE")
@@ -430,8 +436,16 @@ if [ "$TARGET_SHA" = "$BASE_SHA" ]; then
   exit 1
 fi
 
+if target_ref=$(upstream_tag_ref "$TARGET_LABEL"); then
+  target_date=$(git -C "$CLONE_DIR" for-each-ref --format='%(creatordate:unix)' "$target_ref")
+  base_date=$(git -C "$CLONE_DIR" for-each-ref --format='%(creatordate:unix)' "$(upstream_tag_ref "$SYNCED_BASE")")
+else
+  target_date=$(git -C "$CLONE_DIR" log -1 --format=%ct "$TARGET_SHA")
+  base_date=$(git -C "$CLONE_DIR" log -1 --format=%ct "$BASE_SHA")
+fi
+
 if git -C "$CLONE_DIR" merge-base --is-ancestor "$TARGET_SHA" "$BASE_SHA" 2>/dev/null ||
-   [ "$(git -C "$CLONE_DIR" log -1 --format=%ct "$TARGET_SHA")" -lt "$(git -C "$CLONE_DIR" log -1 --format=%ct "$BASE_SHA")" ]; then
+   [ "$target_date" -lt "$base_date" ]; then
   echo "resync-fork: refusing to resync $NAME BACKWARDS — target '$TARGET_LABEL' ($TARGET_SHA)" >&2
   echo "    predates synced_base '$SYNCED_BASE' ($BASE_SHA). Choose a newer ref with --target." >&2
   exit 2

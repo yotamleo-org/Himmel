@@ -365,6 +365,11 @@ make_registry "$root" "$sha" "1.1.0"
 out=$(run_resync "$root" fakefork --target v2.0.0 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "older side branch refused"; else fail "old target: rc=$rc: $out"; fi
 assert_contains "$out" "--target" "the refusal explains how to select a newer release"
+make_registry "$root" "$sha"
+git -C "$root/upstream" tag -a v1.2.0 -m "tagged late" || exit 1
+out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
+if [ "$rc" -eq 0 ]; then pass "release tagged after an old commit accepted"; else fail "late tag: rc=$rc: $out"; fi
+assert_contains "$out" "onto v1.2.0" "the tag's date is the release date"
 rm -rf "$root"
 
 echo "[test-resync-fork] --target overrides the auto-picked latest tag"
