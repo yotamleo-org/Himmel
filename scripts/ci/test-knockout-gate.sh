@@ -124,6 +124,13 @@ verdict red-suite-blocks-cannot-fail 4 'verdict none'
 
 new_repo
 w value.txt fixed
+w test-a-build.sh 'touch built; exit 1 # value.txt'
+w test-b-needs-build.sh '[ -f built ] # value.txt'
+commit red-builder
+verdict red-suite-still-builds 4 'verdict none'
+
+new_repo
+w value.txt fixed
 w scripts/unmapped/value.test.mjs '// value.txt'
 w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit unmapped-and-genuine

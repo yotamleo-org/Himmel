@@ -88,7 +88,7 @@ cmds=()
 skip=()
 skipped=0
 set_aside() {
-    skip[n]=1
+    skip[n]=no-count
     skipped=$((skipped + 1))
     printf 'knockout-gate: not-judged %s\n' "$1"
 }
@@ -99,7 +99,7 @@ while IFS= read -r suite; do
     case "${suite##*/}" in
         test-*.sh) cmds[n]=$(printf 'bash %q' "$suite") ;;
         *)
-            bash "$TOOLS/impacted-suites.sh" --runner "$suite" > /dev/null || set_aside "runner-unmapped $suite"
+            bash "$TOOLS/impacted-suites.sh" --runner "$suite" > /dev/null || { set_aside "runner-unmapped $suite"; skip[n]=no-run; }
             cmds[n]=$(printf 'bash %q --run %q' "$TOOLS/impacted-suites.sh" "$suite") ;;
     esac
 done < "$work/suites"
@@ -126,12 +126,13 @@ run_suites() {
     while IFS= read -r suite; do
         [ -n "$suite" ] || continue
         n=$((n + 1))
-        [ -z "${skip[$n]:-}" ] || continue
+        [ "${skip[$n]:-}" != no-run ] || continue
         command="${cmds[$n]}"
         rc=0
         cap=$(cap_for "$suite")
         (cd "$tree" && timeout -k 5 "$cap" bash -c "$command" < /dev/null) 2> "$work/stderr" || rc=$?
         cat "$work/stderr" >&2
+        [ -z "${skip[$n]:-}" ] || continue
         if grep -q 'impacted-suites: FAIL_INSTALL' "$work/stderr"; then
             [ "$phase" = baseline ] || fail "deps-install-failed $suite"
             set_aside "deps-install-failed $suite"

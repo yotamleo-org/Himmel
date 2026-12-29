@@ -16,7 +16,7 @@ since=$(jq -rn --argjson d "$days" 'now - $d * 86400 | strftime("%Y-%m-%d")') ||
 die() { echo "knockout-share: GitHub read failed: $1" >&2; exit 1; }
 
 runs=$(gh api --paginate "repos/{owner}/{repo}/actions/workflows/knockout-gate.yml/runs?per_page=100&created=%3E%3D$since" \
-    --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "cancelled") | [.id, "\(.head_repository.full_name):\(.head_branch)"] | @tsv') || die runs
+    --jq '.workflow_runs[] | select(.status == "completed") | [.id, "\(.head_repository.full_name):\(.head_branch)"] | @tsv') || die runs
 newest_per_branch=$(printf '%s\n' "$runs" | awk -F '\t' '!seen[$2]++')
 total=0
 judged=0
@@ -31,6 +31,7 @@ while IFS=$'\t' read -r run _; do
         note=$(gh api "repos/{owner}/{repo}/check-runs/$job/annotations" \
             --jq '.[] | select(.title == "knockout verdict") | .message') || die "annotations of run $run"
     fi
+    case "$note" in *$'\n'*) note='' ;; esac
     case "$note" in
         *tests=no*|*verdict=not-applicable*) continue ;;
         *tests=yes*) ;;
