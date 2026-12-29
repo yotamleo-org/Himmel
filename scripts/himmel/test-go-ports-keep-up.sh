@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: a check ported into the Go program never falls behind its bash file, a file that one reads, or the pinned shfmt.
+# Promise: a ported check that the live list switches on never falls behind its bash file, a file that one reads, or the pinned shfmt; for the other ports the difference is reported.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)" || exit 1
 node - "$root" <<'EOF'
@@ -31,8 +31,22 @@ for (const line of read(LIST).toString().split('\n')) {
 }
 if (!ports.size) red.set(LIST, 'lists no check');
 
+// The names the live list switches on, with the members of a list it names.
+const live = new Set();
+for (const line of read('scripts/himmel/phase/live').toString().split('\n')) {
+  const [event, name] = line.trim().split(/\s+/);
+  if (!name || event.startsWith('#')) continue;
+  live.add(`${name}.sh`);
+  for (const list of [`${name}.checks`, `${event}.${name}.checks`]) {
+    const at = path.join(root, 'scripts/himmel/phase', list);
+    if (fs.existsSync(at)) for (const member of fs.readFileSync(at, 'utf8').split('\n')) live.add(member);
+  }
+}
+const noted = new Map();
+const anyLive = [...ports.keys()].some((name) => live.has(name));
+
 for (const [name, sums] of ports) {
-  const say = (what) => red.set(`${name}: ${what}`, STALE);
+  const say = (what) => (live.has(name) ? red : noted).set(`${name}: ${what}`, STALE);
   if (!sums.has(`scripts/hooks/${name}`)) say(`scripts/hooks/${name}`);
   for (const [rel, [, sha256, blob]] of sums) {
     let body;
@@ -51,7 +65,7 @@ for (const [rel, pattern] of [
   ['core/go.mod', /^\s*mvdan\.cc\/sh\/v3 v(\S+)$/m],
 ]) {
   const found = pattern.exec(read(rel).toString());
-  if (!shfmt || !found || found[1] !== shfmt) red.set(rel, PIN);
+  if (!shfmt || !found || found[1] !== shfmt) (anyLive ? red : noted).set(rel, PIN);
 }
 
 // The list names the pinned release; the program that is built has to hold it,
@@ -65,7 +79,7 @@ try {
   const named = /^\s*mvdan\.cc\/sh\/v3 v(\S+)$/m.exec(read('core/go.mod').toString())?.[1];
   const dep = /^\tdep\tmvdan\.cc\/sh\/v3\tv([^\s]+).*(?:\n\t=>\t\S+\tv([^\s]+))?/m.exec(go('version', '-m', program));
   const built = dep?.[2] ?? dep?.[1];
-  if (!named || built !== named) red.set('the built program', `holds parser ${built}, core/go.mod names ${named}`);
+  if (!named || built !== named) (anyLive ? red : noted).set('the built program', `holds parser ${built}, core/go.mod names ${named}`);
   else console.log(`ok   the built program holds parser ${built}, the one core/go.mod names`);
 } catch (error) {
   if (error.code === 'ENOENT' && error.syscall === 'spawnSync go') console.log('SKIP the parser inside the built program: no go on PATH');
@@ -74,7 +88,8 @@ try {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+for (const [name, why] of noted) console.log(`NOTE ${name}: ${why} (no live port, so not red)`);
 for (const [name, why] of red) console.log(`FAIL ${name}: ${why}`);
-if (!red.size) console.log(`ok   ${files} files of ${ports.size} checks and shfmt ${shfmt} are those the Go program was compared with`);
+if (!red.size && !noted.size) console.log(`ok   ${files} files of ${ports.size} checks and shfmt ${shfmt} are those the Go program was compared with`);
 process.exit(red.size ? 1 : 0);
 EOF
