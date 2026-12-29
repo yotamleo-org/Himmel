@@ -3,8 +3,8 @@
 The document a chief writes to dispatch one worker (see
 [`../glossary.md`](../glossary.md)). File it in the chief's bucket as
 `<TICKET>-N<k>-<slug>-<date>-RESUME.md` (e.g.
-`PROJ-123-N191-scorecard-discovery-2026-09-20-RESUME.md`), and hand its path
-to `chief-kit/headed-arm-worker.sh` as the worker's handover doc with the session
+`PROJ-123-N191-scorecard-discovery-2026-09-20-RESUME.md`), and name its path
+in the worker thread's first message as its handover doc, with the session
 name `<TICKET>-N<k>-<slug>` — the doc name minus `-<date>-RESUME.md`. The worker's
 **label** is `N<k>`: it is what a chief writes on its `## Live state`
 worker line (its field name: [`chief-sections/live-state.md`](chief-sections/live-state.md))
