@@ -3,6 +3,7 @@
 # A launch off its route or incomplete needs a REASON: line; KEEP, provider feasibility, the ceiling and a worktree in use never lift.
 # Bypass: ROUTE_GUARD_OK=1 in the launching shell. Exit codes: 0 allow; 2 deny.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-t3-route.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 warn() { echo "guard-t3-route: $*" >&2; }
 

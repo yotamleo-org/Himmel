@@ -641,9 +641,11 @@ not under an unprotected path below is protected.
 | `bridge.envPath` | yes | `scripts/himmelctl/lib/luna-config.js` | Left over from an older install. Nothing reads it. |
 | `bridge.whisper` | yes | `scripts/himmelctl/lib/luna-config.js` | Left over from an older install. Nothing reads it. |
 | `vm.mode` | no | `scripts/config-ui/vm-config.ts` | Where test VMs run: local, remote or none. |
+| `vm.places` | yes | `scripts/lib/vm-places.sh` | Where tests may run, in order; see [test places](setup/vm-mode.md#test-places). |
 | `vm.remote` | yes | `scripts/config-ui/vm-config.ts` | SSH target, port and key of the remote VM host. |
 | `station.heal` | no | `scripts/observability/station-state-pulse.sh` | Whether the station pulse may heal a station that is behind: `on` (default) or `off`. |
 | `jira.sectorField` | no | `scripts/jira/src/commands/sector.ts` | Jira custom field that holds the sector. |
+| `jira.sectorAreas` | yes | `scripts/jira/src/commands/sector-areas.ts` | Your own list of areas, once you change the recommended ones. |
 | `reports` | no | `scripts/config-ui/report-settings.ts` | Report day zone and shift cut rule. |
 | `overlays.lanes` | no | `scripts/lanes/resolve.mjs` | Account-level lane overrides. |
 | `overlays.critics` | yes | `scripts/cr/critics-config.sh` | Account-level review critic overrides. |
@@ -1263,9 +1265,8 @@ on-demand connectors (`claude-in-chrome`, `google-workspace` — Chrome-extensio
 and claude.ai toggles himmel does not install or manage) are in
 [setup/new-machine.md §6](setup/new-machine.md#6-claude-code-plugins).
 
-For the plugin-provided MCP servers — `obsidian-vault` (from
-`claude-obsidian@himmel`), `telegram` (from `telegram-himmel@himmel`), `qmd`
-(from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
+For the plugin-provided MCP servers — `telegram` (from `telegram-himmel@himmel`)
+and `qmd` (from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
 is what disables its MCP server, so none of these need a separate profile
 representation.
 

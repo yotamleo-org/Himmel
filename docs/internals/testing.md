@@ -355,7 +355,7 @@ fails the check when:
 - a suite ran red;
 - a suite was left unrun.
 
-The main cron sweep (`ci.yml` has no push-to-main trigger),
+The push run on main, the main cron sweep,
 a `workflow_dispatch` and the nightly schedule run the full sweep minus the
 suites in `scripts/ci/full-run-leaves-out.txt`. A pull request still selects
 those suites like any other. `scripts/ci/daily-suites.sh` runs them once a day
