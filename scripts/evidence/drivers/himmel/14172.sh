@@ -1,52 +1,47 @@
 #!/usr/bin/env bash
-# evidence: the Go program runs no check of a chain unless every one of them verifies, ends a call whose input stays open within the entry's deadline, verifies a helper a check starts through a second folder variable, and reads a guard list of the wrong form as a broken config.json, as today's policy script now does.
+# evidence: today's policy script reads a guard list of the wrong form in config.json as a broken file, as the Go program does, and the program verifies a helper a check starts through a second folder variable.
+# not-shown: that the program runs no check of a chain unless every one verifies, and its deadline on an open input, stubbed out here because the sandbox has no module cache; those Go tests run in the Core CI workflow. A live session, because no hook table calls the program yet, and macOS. Requires Go from core/go.mod and Node. (https://github.com/yotamleo-org/Himmel)
 # verify: fix
-# mutate: core/internal/dispatch/dispatch.go::found = true
-# billed-exempt: local Go tests with the standard library only
-# not-shown: a live session, because no hook table calls the program yet (https://docs.anthropic.com/en/docs/claude-code/hooks); and macOS. Requires Go from core/go.mod, Node and Git.
+# mutate: scripts/lib/policy.mjs::objects.some(value
+# billed-exempt: local node and go test with the standard library only
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
-[ -d core/internal/dispatch ] || fail "no core/internal/dispatch at this ref"
-for tool in go node git; do
+[ -f scripts/lib/policy.mjs ] || fail "no policy script at this ref"
+[ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
+for tool in go node; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
 w="$(mktemp -d "${TMPDIR:?}/ev-14172.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-sandbox="$w/core-ev"
-mkdir "$sandbox" || fail "no sandbox"
-cp -R core scripts "$sandbox/" || fail "cannot copy core and scripts"
-git -C "$sandbox" init -q || fail "git init"
-git -C "$sandbox" add core scripts || fail "git add"
+mkdir -p "$w/home/.himmel" || fail "no scratch home"
 bad=""
 
-gotests() {
-    local pkg=$1 out rc name n=0 got=0
-    shift
-    out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
-        -run "^($(IFS='|'; echo "$*"))\$" "$pkg" 2>&1)
-    rc=$?
-    for name in "$@"; do
-        n=$((n + 1))
-        case "$out" in
-            *"--- PASS: $name "*) got=$((got + 1)) ;;
-            *) echo "   missing: test $n of ${pkg##*/}"; bad="$bad ${pkg##*/}-$n" ;;
-        esac
-    done
-    [ "$rc" -eq 0 ] || { echo "   go test ${pkg##*/} ended with $rc"; bad="$bad ${pkg##*/}-rc$rc"; }
-    echo "   ${pkg##*/}: $got of $n pass"
-    case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
+echo "== a guard list of the wrong form"
+signer() {
+    local label=$1 text=$2 want=$3 got
+    printf '%s' "$text" > "$w/home/.himmel/config.json" || fail "cannot write the config"
+    got="$(HOME="$w/home" HIMMEL_POLICY_FOLLOWS_HOME=1 node scripts/lib/policy.mjs signer)" || fail "policy.mjs ended non-zero"
+    case "$got" in
+        *"$want"*) echo "   $label: as expected" ;;
+        *) echo "   $label: not as expected"; bad="$bad $label" ;;
+    esac
 }
+signer "guards-list" '{"policy":{"guards":[]}}' 'invalid policy'
+signer "workflow-list" '{"policy":{"workflowGuards":"x"}}' 'invalid policy'
+signer "null-lists" '{"policy":{"guards":null,"workflowGuards":null}}' '"layer":"default"'
 
-echo "== no check of a chain that does not verify"
-gotests ./internal/dispatch TestBadChainRunsNothing TestBadGroupStopsAll TestUntriggeredRefuses \
-    TestChangedWatchdogOk TestLateChangeRefuses TestSecondVarRefuses
 echo "== helpers behind a second folder variable"
-gotests ./internal/integrity TestHelperSecondVar
-echo "== the reported run, an open input, and the guard lists"
-gotests ./internal/cli TestReportBadChain TestHookOpenInputEnds TestPolicyFileAsToday
+out="$(cd core && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v -run '^TestHelperSecondVar$' ./internal/integrity 2>&1)"
+rc=$?
+case "$out" in *"--- SKIP"*) fail "the test was skipped" ;; esac
+case "$out" in
+    *"--- PASS: TestHelperSecondVar "*) echo "   integrity: 1 of 1 pass" ;;
+    *) echo "   integrity: 0 of 1 pass"; bad="$bad integrity" ;;
+esac
+[ "$rc" -eq 0 ] || bad="$bad integrity-rc$rc"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
