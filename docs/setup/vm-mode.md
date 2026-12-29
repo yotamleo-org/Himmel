@@ -80,3 +80,28 @@ The doctor probe only opens a TCP connection to the configured port. It never
 starts, stops or provisions a VM. `scripts/test-luna-upgrade-skill-vm.py` drives
 a local VirtualBox VM, so it stays local-only: it SKIPs under `remote`, naming
 that gap, until it gains a remote route.
+
+## Test places
+
+`vm.places` says where your tests may run, in the order to try; today only the Boat test pool and its proof recording read it. Without the key every
+program does what its own setting says. With `[]` the test pool rents nothing and sends nothing. Only you
+change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
+
+```json
+[{ "kind": "local-vm" },
+ { "kind": "ssh", "ssh": "user@host", "port": 22 },
+ { "kind": "boat", "never": ["unpublished"] }]
+```
+
+| Field | Kinds | Meaning |
+| --- | --- | --- |
+| `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
+| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name |
+| `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
+| `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
+| `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
+| `org`, `snapshot`, `repository`, `policyDir` | `instabox`, required | workspace, image, public repository URL, folder of your send rules |
+
+A program takes only the kinds it can drive. `scripts/lib/vm-places.sh list` prints the
+list. A list that does not read is refused as a whole, and so is a list in a settings
+file that is a link or that others can write.
