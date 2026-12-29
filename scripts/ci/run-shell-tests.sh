@@ -2051,8 +2051,8 @@ _suite_case_result() {
       }
       line = tolower($0)
       gsub(/[[:space:],;:=]+/, " ", line)
-      sub(/^ +/, "", line)
-      sub(/[. ]+$/, "", line)
+      sub(/^[-#* ]+/, "", line)
+      sub(/[-#*. ]+$/, "", line)
       if (previous ~ /^pass(ed|es)? [0-9]+$/) {
         if (line ~ /^skip(ped)? [0-9]+$/) next
         if (line ~ /^fail(ed|s)? [0-9]+$/) line = previous " " line
