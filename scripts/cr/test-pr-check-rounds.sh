@@ -1181,6 +1181,10 @@ out4="$(cd "$repo" && bash "$SCRIPT" --head "$other_head" --branch other 2>"$tmp
 assert_eq "$rc4" "0" "new-branch run succeeds"
 assert_has "$out4" "pr-check: round 1 of 3 on other" "different branch starts at round 1"
 
+calls="$(cat "$PANEL_CALLS" 2>/dev/null)"
+expected_prefix="$(printf '%s\n%s\n%s\n%s' "$head1" "$head2" "$head3" "$other_head")"
+assert_has "$calls" "$expected_prefix" "early rounds run the actual captured heads"
+
 fi
 git -C "$repo" checkout -q feature
 git_dir="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd)"
@@ -2121,10 +2125,6 @@ ledger="$(grep '"branch":"capped2"' "$git_dir/cr-critic-scores.jsonl" 2>/dev/nul
 assert_has "$ledger" '"deferred_to":"ACME-9002"' "recovery records the environment-supplied ticket"
 assert_has "$ledger" '"fu_class":"polish"' "cap-deferred Suggestions are classed polish"
 if [ -e "$git_dir/cr-pending/capped2" ]; then fail "recovery clears the marker"; else pass "recovery clears the marker"; fi
-
-calls="$(cat "$PANEL_CALLS" 2>/dev/null)"
-expected_prefix="$(printf '%s\n%s\n%s\n%s' "$head1" "$head2" "$head3" "$other_head")"
-assert_has "$calls" "$expected_prefix" "early rounds run the actual captured heads"
 
 promote_ledger="$git_dir/cr-critic-scores.jsonl"
 git -C "$repo" checkout -q -b promote main
