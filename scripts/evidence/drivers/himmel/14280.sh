@@ -46,10 +46,10 @@ git -C "$w/origin.git" cat-file blob refs/heads/graph-data:graph.json > "$w/publ
 printf 'published: %s\n' "$(cat "$w/published.json")"
 [ "$(cat "$w/published.json")" = '{"nodes":[{"id":"a","label":"one, two: three"}],"built_at_commit":"abcdef1"}' ] || bad=1
 
-gitq() { git -c user.email=t@test.test -c user.name=Test "$@"; }
+export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test
 printf '# alpha\n' > "$w/co/alpha.md"
-gitq -C "$w/co" add -A && gitq -C "$w/co" commit --quiet -m "chore: seed" || exit 2
-gitq -C "$w/co" push --quiet "$w/origin.git" HEAD:refs/heads/main || exit 2
+git -C "$w/co" add -A && git -C "$w/co" commit --quiet -m "chore: seed" || exit 2
+git -C "$w/co" push --quiet "$w/origin.git" HEAD:refs/heads/main || exit 2
 git -C "$w/origin.git" symbolic-ref HEAD refs/heads/main || exit 2
 sha=$(git -C "$w/co" rev-parse HEAD) || exit 2
 printf '{"nodes":[{"id":"%s"}],"built_at_commit":"%s"}\n' "$(printf '%02000d' 0)" "$sha" > "$w/src/graph.json"
@@ -85,7 +85,7 @@ fi
 git -C "$w/origin.git" ls-tree refs/heads/graph-data > "$w/tree" || exit 2
 wrong=$(printf '%064d  graph.json.gz\n' 0 | git -C "$w/origin.git" hash-object -w --stdin) || exit 2
 tree=$(awk -v blob="$wrong" -F'\t' '$2 == "graph.json.sha256" { print "100644 blob " blob "\t" $2; next } { print }' "$w/tree" | git -C "$w/origin.git" mktree) || exit 2
-commit=$(gitq -C "$w/origin.git" commit-tree "$tree" -m "chore: wrong checksum") || exit 2
+commit=$(git -C "$w/origin.git" commit-tree "$tree" -m "chore: wrong checksum") || exit 2
 git -C "$w/origin.git" update-ref refs/heads/graph-data "$commit" || exit 2
 adopter || exit 2
 update || { echo "update with a wrong checksum: exit $?"; bad=1; }
