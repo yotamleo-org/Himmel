@@ -75,4 +75,24 @@ jq -es 'length == 2 and .[0] == .[1]' "$w/order" "$w/back" || fail "order change
 grep -F '| 1 | Print |' "$w/order.md" || fail "moved line missing from file"
 ) || exit $?
 
+(
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+. scripts/lib/prim.sh || exit 2
+w="$(tmpdir)" || exit 2
+trap 'rm -rf "$w"' EXIT
+w="$(cd "$w" && pwd -P)" || exit 2
+mkdir "$w/home" || exit 2
+run() { HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" T3_THREAD_ID=asker-thread "$@"; }
+run node scripts/state/himmel-state.mjs enable >/dev/null || exit 2
+run bash scripts/handover/chief-kit/row.sh ask implementation "Which port?" "Keep the current one" "proof" >/dev/null || fail "the question was not asked"
+case "$(run bash scripts/handover/chief-kit/row.sh mine)" in *'Which port?'*) ;; *) fail "the asker cannot read the question" ;; esac
+cat > "$w/rows.jsonl" <<'RUN'
+{"id":"run-1","ev":"start","at":1700000000,"ticket":"DEMO-7","owner":"builder","suites":"test-a.sh","dirty":"no"}
+{"id":"run-1","ev":"end","at":1700000010,"place":"boat","state":"red","rc":"1","results":"test-a.sh\tFAIL"}
+RUN
+run node scripts/state/import-runs.mjs "$w" || fail "the runner file was not imported"
+case "$(run node scripts/state/himmel-state.mjs row list '{"type":"run","ticket":"DEMO-7"}')" in *'"state":"red"'*) ;; *) fail "the run is not listed by its ticket" ;; esac
+echo "The same change keeps the question and lists the test run by its ticket."
+) || exit $?
+
 echo "EVIDENCE-CLAIM holds"

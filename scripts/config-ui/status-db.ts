@@ -3,6 +3,7 @@
 // resolveRoot, so the containment rules of the state store apply here too. What the rows mean is decided in status-model.ts.
 import { openReader, resolveRoot } from "../state/db.mjs";
 import { pilotLines } from "../state/chief-order.mjs";
+import { stageOf } from "../state/order-tables.mjs";
 
 type Env = Record<string, string | undefined>;
 export type Db = { prepare(sql: string): { all(...p: unknown[]): any[] }; exec(sql: string): void; close(): void };
@@ -37,8 +38,9 @@ function visibleRows(db: Db, root?: string, onFile?: (file: string) => void): Pi
     visible.push({ id, type: "line", state: place, owner, changed, body: { ...body, tickets } });
     if (place !== "front" && place !== "behind") continue;
     const waits = /^waits\b/i.test(body.runs ?? "");
-    visible.push({ id, type: "work", state: waits ? "waiting" : "running", owner, changed,
-      body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next: body.sentence, waits: waits ? body.runs.replace(/^waits( for\b)?\s*/i, "") : "" } });
+    const { stage, state, next } = stageOf(body.sentence, waits);
+    visible.push({ id, type: "work", state, owner: stage === "nobody" ? null : owner, changed,
+      body: { src: "order:" + id, kind: "improve", place: i + 1, text: body.what, where: tickets, next, waits: waits ? body.runs.replace(/^waits( for\b)?\s*/i, "") : "", ...(stage ? { stage } : {}) } });
   }
   return { rows: visible, orderUnread: !order.length };
 }

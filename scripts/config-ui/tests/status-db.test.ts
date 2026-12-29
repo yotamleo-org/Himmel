@@ -50,6 +50,13 @@ test("the chief can end a wait and change owner without moving a ranked line", (
   expect(bind.body.waits).toBe("forever");
 });
 
+test("an order in the database keeps the word a chief wrote before the state sentence", () => {
+  const { env } = takeOrder("### In front\n| What | State | Owner |\n|---|---|---|\n| Bind | MERGING: two checks left | printer |\n| Print | NOBODY: not begun | - |\n### Behind\n| What |\n|---|\n| Mail |\n");
+  const [bind, print] = readDbFacts(env).rows.filter((r) => r.type === "work");
+  expect(bind).toMatchObject({ state: "running", owner: "printer", body: { next: "two checks left", stage: "merging" } });
+  expect(print).toMatchObject({ state: "open", owner: null, body: { next: "not begun", stage: "nobody" } });
+});
+
 test("a broken file after rollback hides only the order until the file is repaired", () => {
   const { env, root, file, lines, dir } = takeOrder("### In front\n| What |\n|---|\n| Print |\n### Behind\n| What |\n|---|\n| Bind |\n");
   lines("rollback", dir);

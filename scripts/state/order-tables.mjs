@@ -2,6 +2,13 @@
 import { StateDbError } from './reducers.mjs';
 
 export const places = ['front', 'behind', 'parked', 'dropped'];
+/** The word a chief writes in front of a line's state sentence, and the row state it stands for. */
+const STAGES = { MERGING: 'running', 'BEING BUILT': 'running', WAITING: 'waiting', NOBODY: 'open' };
+const STAGE = new RegExp(`^(${Object.keys(STAGES).join('|')})(?::\\s*|$)`);
+export function stageOf(sentence, waits) {
+  const said = sentence ?? '', m = STAGE.exec(said);
+  return { stage: m?.[1].toLowerCase(), state: m ? STAGES[m[1]] : waits ? 'waiting' : 'running', next: m ? said.slice(m[0].length) : said };
+}
 const headings = ['In front', 'Behind', 'Parked lines', 'Dropped lines'];
 const columns = {
   '#': 'rank', What: 'what', Tickets: 'tickets', Jira: 'jira', 'On main': 'main',

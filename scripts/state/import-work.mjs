@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
 import { InventoryError, worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
-import { parseOrder } from './order-tables.mjs';
+import { parseOrder, stageOf } from './order-tables.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
 const LIVE = ['open', 'running', 'waiting'];
@@ -21,9 +21,6 @@ const BETWEEN_PIECES = /\s\+\s(?=[^\s#]+#)/;
 const CHANGE = /\bpull\/(\d+)\b|\b(?:PR|pull request)\s*#?\s*(\d+)\b|(?<![\w#])#(\d{3,})\b/i;
 const COMMIT = /\bcommit\s+([0-9a-f]{7,40})\b/i;
 const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '', stage: '' };
-/** The word a chief writes in front of a line's state sentence, and the row state it stands for. */
-const STAGES = { MERGING: 'running', 'BEING BUILT': 'running', WAITING: 'waiting', NOBODY: 'open' };
-const STAGE = new RegExp(`^(${Object.keys(STAGES).join('|')})(?::\\s*|$)`);
 
 /** The merged change or else the commit that a row names, "" where it names neither. */
 function proofOf(r) {
@@ -119,12 +116,11 @@ export function orderRows(text) {
     if (!cols) { cols = cells; continue; }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
     const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
-    const said = cell(/^State/), stage = STAGE.exec(said);
-    const state = stage ? STAGES[stage[1]] : waits ? 'waiting' : 'running';
+    const { stage, state, next } = stageOf(cell(/^State/), waits);
     rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state,
-      data: { text: cut(cell(/^What$/), 260), who: stage?.[1] === 'NOBODY' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
-        next: cut(stage ? said.slice(stage[0].length) : said, 220), where: cut(cell(/^Tickets$/), 120),
-        kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage: stage[1].toLowerCase() } : {}) } });
+      data: { text: cut(cell(/^What$/), 260), who: stage === 'nobody' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
+        next: cut(next, 220), where: cut(cell(/^Tickets$/), 120),
+        kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage } : {}) } });
   }
   return rows;
 }

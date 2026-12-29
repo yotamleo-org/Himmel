@@ -75,5 +75,21 @@ case "$result" in *'"state":"red"'*'"test-a.sh":"FAIL"'*) ;; *) fail "missing su
 state export "$w/ledger" >/dev/null || fail "export failed"
 rebuilt="$(state rebuild "$w/ledger")" || fail "rebuild failed"
 printf '%s\n' "$rebuilt" | grep '^rows: 2 rows, 0 differences' || fail "rebuild lost the question or run"
+
+printf '%s\n' '{"order":"order.md"}' > "$w/work-import.json"
+cat > "$w/order.md" <<'ORDER'
+## In front: today
+| # | What | Owner |
+|---|---|---|
+| 1 | Bind | desk |
+## Behind: tomorrow
+| # | What | Owner |
+|---|---|---|
+| 2 | Print | desk |
+ORDER
+node scripts/state/lines.mjs cutover "$w" --by first --owner desk >/dev/null || fail "the ranked tables were not taken"
+case "$(node scripts/state/lines.mjs show)" in *Bind*Print*) ;; *) fail "the ranked work cannot be read" ;; esac
+node scripts/state/import-work.mjs "$w" || fail "the feed failed beside the ranked work"
+echo "The same change keeps the ranked work beside the question and the run."
 echo "EVIDENCE-CLAIM holds"
 exit 0

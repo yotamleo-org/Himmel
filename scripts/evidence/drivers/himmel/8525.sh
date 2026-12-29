@@ -75,4 +75,38 @@ function show() {
 try { show(); } finally { fs.rmSync(root, { recursive: true, force: true }); }
 JS
 
+(
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+command -v gitleaks >/dev/null || exit 2
+. scripts/lib/prim.sh || exit 2
+w="$(tmpdir)" || exit 2
+trap 'rm -rf "$w"' EXIT
+w="$(cd "$w" && pwd -P)" || exit 2
+mkdir "$w/home" || exit 2
+run() { HOME="$w/home" HIMMEL_TMP_ROOT="$w" HIMMEL_STATE_DB_DIR="$w/state" T3_THREAD_ID=asker-thread "$@"; }
+run node scripts/state/himmel-state.mjs enable >/dev/null || exit 2
+run bash scripts/handover/chief-kit/row.sh ask implementation "Which port?" "Keep the current one" "proof" >/dev/null || fail "the question was not asked"
+case "$(run bash scripts/handover/chief-kit/row.sh mine)" in *'Which port?'*) ;; *) fail "the asker cannot read the question" ;; esac
+cat > "$w/rows.jsonl" <<'RUN'
+{"id":"run-1","ev":"start","at":1700000000,"ticket":"DEMO-7","owner":"builder","suites":"test-a.sh","dirty":"no"}
+{"id":"run-1","ev":"end","at":1700000010,"place":"boat","state":"red","rc":"1","results":"test-a.sh\tFAIL"}
+RUN
+run node scripts/state/import-runs.mjs "$w" || fail "the runner file was not imported"
+printf '%s\n' '{"order":"order.md"}' > "$w/work-import.json"
+cat > "$w/order.md" <<'ORDER'
+## In front: today
+| # | What | Owner |
+|---|---|---|
+| 1 | Bind | desk |
+## Behind: tomorrow
+| # | What | Owner |
+|---|---|---|
+| 2 | Print | desk |
+ORDER
+run node scripts/state/lines.mjs cutover "$w" --by first --owner desk >/dev/null || fail "the ranked tables were not taken"
+case "$(run node scripts/state/lines.mjs show)" in *Bind*Print*) ;; *) fail "the ranked work cannot be read" ;; esac
+run node scripts/state/import-work.mjs "$w" || fail "the feed failed beside the ranked work"
+echo "The same change keeps a question, a test run and the ranked work."
+) || exit $?
+
 echo "EVIDENCE-CLAIM holds"
