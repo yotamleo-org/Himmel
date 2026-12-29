@@ -118,6 +118,8 @@ test('candidates: names, folders, the helper list and the proof path rule', t =>
   const dir = repo(t, {
     'tests/setup-x.test.ts': '',
     'scripts/a/test-lib.sh': '',
+    'scripts/a/test-old.cjs': '',
+    'scripts/a/x.test.cjs': '',
     'scripts/a/fixtures/test-no.sh': '',
     'scripts/a/test-help.sh': '',
     'scripts/ci/non-test-files.txt': 'scripts/a/test-help.sh\thelper\n',
@@ -125,7 +127,7 @@ test('candidates: names, folders, the helper list and the proof path rule', t =>
     'scripts/evidence/drivers/himmel/123.claims.sh': '',
   });
   const got = rows(run(dir, 'build').out);
-  assert.deepEqual([...got.keys()], ['scripts/a/test-lib.sh', 'scripts/ci/test-a.sh', 'scripts/evidence/drivers/himmel/123.sh', 'tests/setup-x.test.ts']);
+  assert.deepEqual([...got.keys()], ['scripts/a/test-lib.sh', 'scripts/a/test-old.cjs', 'scripts/a/x.test.cjs', 'scripts/ci/test-a.sh', 'scripts/evidence/drivers/himmel/123.sh', 'tests/setup-x.test.ts']);
   assert.equal(got.get('scripts/evidence/drivers/himmel/123.sh')[0], 'proof');
   assert.ok(run(dir, 'report').out.includes('HELPER\tscripts/a/test-help.sh\thelper'));
   const rule = readFileSync(join(REPO, 'scripts/testing/check-live-caller.sh'), 'utf8').match(/local driver_path='([^']+)'/)[1];
@@ -253,6 +255,14 @@ test('check --branch charges the branch only for what it added', t => {
   assert.deepEqual(run(dir, 'check', '--branch'), { rc: 0, out: ['TEST-RECORD OK'], err: '' });
   commit(dir, { 'scripts/m/test-x.sh': 'x\n' });
   assert.deepEqual(run(dir, 'check', '--branch').out, [refused('scripts/m/test-x.sh', 'scripts/m')]);
+});
+
+test('check --branch with no origin/main judges every file of the pushed commit', t => {
+  const dir = repo(t);
+  assert.deepEqual(run(dir, 'check', '--branch'), { rc: 0, out: ['TEST-RECORD OK'], err: '' });
+  commit(dir, { 'scripts/m/test-x.sh': 'x\n' });
+  assert.deepEqual(run(dir, 'check', '--branch').out, [refused('scripts/m/test-x.sh', 'scripts/m')]);
+  assert.equal(run(dir, 'check', '--branch', '--main', 'refs/heads/gone').rc, 2);
 });
 
 test('wrong usage is 2', t => {

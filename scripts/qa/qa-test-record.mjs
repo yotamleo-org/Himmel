@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TEST = /(^|\/)test[-_][^/]*\.(sh|py|mjs|js|ts)$|\.(test|spec|e2e)\.(ts|tsx|mjs|js)$|_test\.(go|py)$/;
+const TEST = /(^|\/)test[-_][^/]*\.(sh|py|mjs|cjs|js|ts)$|\.(test|spec|e2e)\.(ts|tsx|mjs|cjs|js)$|_test\.(go|py)$/;
 const FOLDERS = /(^|\/)(fixtures?|testdata|__fixtures__|node_modules|dist|vendor|archive|graphify-out)\/|\.d\.ts$/;
 export const PROOF = /^scripts\/evidence\/drivers\/[a-z][a-z0-9]*\/[0-9]+[.]sh$/;
 const MARKER = /^[ \t]*(?:#|\/\/|\*|--)[ \t]*feature:[ \t]*([^ \t\r]*)[ \t\r]*$/;
@@ -249,6 +249,18 @@ function renamesBetween(root, a, b) {
   return renames;
 }
 
+const commitOf = (root, ref) => git(root, ['rev-parse', '--verify', `${ref}^{commit}`]).trim();
+
+function refExists(root, ref) {
+  try {
+    git(root, ['rev-parse', '-q', '--verify', ref]);
+    return true;
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw e;
+  }
+}
+
 function check(root, args) {
   let a;
   let b;
@@ -256,11 +268,19 @@ function check(root, args) {
     [a, b] = args[1].split('..');
   } else if (args[0] === '--branch' && (args.length === 1 || (args.length === 3 && args[1] === '--main'))) {
     b = process.env.PRE_COMMIT_TO_REF || 'HEAD';
-    a = git(root, ['merge-base', args[2] ?? 'refs/remotes/origin/main', b]).trim();
+    const main = args[2] ?? 'refs/remotes/origin/main';
+    if (args.length === 3 || refExists(root, main)) a = git(root, ['merge-base', main, b]).trim();
   } else return usage();
-  const [from, to] = [a, b].map(r => git(root, ['rev-parse', '--verify', `${r}^{commit}`]).trim());
+  const to = commitOf(root, b);
   const after = pairsAt(to, root);
-  const found = newPairs(pairsAt(from, root), after, renamesBetween(root, from, to));
+  let before = { data: { paths: after.data.paths, texts: {} }, missing: new Set(), faults: [] };
+  let renames = new Map();
+  if (a) {
+    const from = commitOf(root, a);
+    before = pairsAt(from, root);
+    renames = renamesBetween(root, from, to);
+  }
+  const found = newPairs(before, after, renames);
   const lines = [...found.missing.map(p => refusal(p, after.data)), ...found.faults.map(faultLine)];
   for (const line of lines) console.log(line);
   if (lines.length === 0) console.log('TEST-RECORD OK');
