@@ -438,10 +438,10 @@ ROOT="" ROOT_WHY=""
 if . "$HERE/../../lib/handover-path.sh" 2>/dev/null; then
     ROOT=$(go_resolve_root "$ANCHOR" 2>/dev/null) || { ROOT_WHY=$(go_resolve_root "$ANCHOR" 2>&1 >/dev/null); ROOT=""; }  # swallow-ok: empty ROOT fails every judge source closed
 fi
-VC_BUILT=0 VC_ERR="" VC_VETO="" VC_VDIR="" VC_SCOPE=""
+VC_BUILT=0 VC_ERR="" VC_VETO="" VC_VDIR="" VC_SCOPE="" VC_REFUSED=""
 VC_QIDS=()
 verdict_context() {
-    local scope vdir q f r qids
+    local scope vdir q f r qids line go_here why
     [ "$VC_BUILT" -eq 0 ] || { [ -z "$VC_ERR" ]; return; }
     VC_BUILT=1
     if [ -z "$ROOT" ]; then
@@ -465,20 +465,29 @@ verdict_context() {
     [ "$r" -eq 0 ] || { VC_ERR="$qids"; return 1; }
     while IFS= read -r q; do
         [ -n "$q" ] || continue
+        go_here=0
         for f in "$vdir/$q"/*.md; do
             [ -e "$f" ] || continue
             go_verdict_snapshot "$f" || {
                 VC_ERR="the verdict record $f cannot be read whole (unreadable, empty or holds a NUL byte), so it may be a NO-GO"
                 return 1; }
+            line=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)
+            case "$line" in "**GO** for head \`$SHA\`"*) go_here=1 ;; esac
             [ -z "$PR" ] || continue
-            case "$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin)" in
+            case "$line" in
                 "**NO-GO** for head \`$SHA\`"*) VC_VETO="judge $q holds a NO-GO at $SHA" ;;
             esac
         done
+        r=0
         if [ -n "$PR" ]; then
-            go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO" >/dev/null && VC_QIDS+=("$q")
+            why=$(go_trust_verdict "$ROOT" "$q" "$SHA" "$ANCHOR" "$PR" "$VREPO") || r=$?
         else
-            go_trust_verdict --branch-record "$BRANCH" "$ROOT" "$q" "$SHA" "$ANCHOR" "" "$VREPO" >/dev/null && VC_QIDS+=("$q")
+            why=$(go_trust_verdict --branch-record "$BRANCH" "$ROOT" "$q" "$SHA" "$ANCHOR" "" "$VREPO") || r=$?
+        fi
+        if [ "$r" -eq 0 ]; then
+            VC_QIDS+=("$q")
+        elif [ "$go_here" -eq 1 ]; then
+            VC_REFUSED="${VC_REFUSED:+$VC_REFUSED; }judge $q's GO at this head was not counted: $why"
         fi
     done <<EOF
 $qids
@@ -535,7 +544,7 @@ if [ "$VERB" = ruled ]; then
             echo "upheld $key $PB_HIT"
         else
             r=1
-            echo "cr-disposition: no judge GO at $SHA carries $key pushback-upheld${VC_VETO:+; $VC_VETO}" >&2
+            echo "cr-disposition: no judge GO at $SHA carries $key pushback-upheld${VC_VETO:+; $VC_VETO}${VC_REFUSED:+; $VC_REFUSED}" >&2
         fi
     done
     exit "$r"
@@ -555,6 +564,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
         fi
         why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
         [ -z "$VC_VETO" ] || why="pushback awaits a judge ruling; $VC_VETO"
+        why="$why${VC_REFUSED:+; $VC_REFUSED}"
     elif [ "$disp" = "-" ]; then
         why="deferred with no judge or chief disposition at this head (cr-disposition.sh record)"
     elif ! want=$(disp_mac "$fid" "$fhead" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
@@ -628,6 +638,7 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
             vwhy="$VC_VETO"
         fi
         why="$why; $vwhy"
+        [ "$disp" = pushback ] || why="$why${VC_REFUSED:+; $VC_REFUSED}"
     fi
     if [ -n "$why" ]; then
         OUT="${OUT}[OPEN] $sev $fid@$fhead: $why"$'\n'

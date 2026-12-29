@@ -246,7 +246,7 @@ for g in pr_events:
         if runs(j, g):
             names.setdefault(name_of(j, g), []).append(j)
     for ctx in sorted(required):
-        if ctx.startswith(("codeowner-review-gate", "pr-title-lint")):
+        if ctx.startswith(("codeowner-review-gate", "pr-title-lint", "pr-policy-gate")):
             continue
         if ctx == "bun-suites (ubuntu-latest)":
             if not runs("bun-suites", g):
@@ -323,7 +323,7 @@ else:
     ok("G11 every required cheap job runs on a plain push when ci-quick passed every group")
 
 req_jobs = sorted({c.split(" (")[0] for c in required
-                   if not c.startswith(("codeowner-review-gate", "pr-title-lint"))} & set(jobs))
+                   if not c.startswith(("codeowner-review-gate", "pr-title-lint", "pr-policy-gate"))} & set(jobs))
 bad13 = []
 for ctx0 in pr_events:
     for j in req_jobs:

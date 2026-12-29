@@ -66,11 +66,12 @@ describe('jira config', () => {
   it('prints the severity field, board id and sector field with their sources', () => {
     conf('himmel.conf', 'JIRA_BASE_URL=https://station.atlassian.net\n');
     writeFileSync(envFile, 'JIRA_SEVERITY_FIELD=customfield_10042\nJIRA_BOARD_ID=77\n');
-    writeFileSync(join(home, '.himmel', 'config.json'), JSON.stringify({ jira: { sectorField: 'customfield_10099' } }));
+    writeFileSync(join(home, '.himmel', 'config.json'), JSON.stringify({ jira: { sectorField: 'customfield_10099', sectorAreas: ['Billing'] } }));
     const r = report();
     expect(r.out).toContain('severity field: customfield_10042');
     expect(r.out).toContain('board id: 77');
     expect(r.out).toContain('sector field: customfield_10099');
+    expect(r.out).toContain(`sector areas: Billing\n  source: jira.sectorAreas in ${join(home, '.himmel', 'config.json')}`);
     expect(r.out).toContain(`source: ${envFile}`);
     expect(r.out).toContain(`source: ${join(home, '.himmel', 'config.json')}`);
   });

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// CLI: coderabbit-local.mjs [--base <ref>]; exit 0 pass or judge-dispositioned, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
+// CLI: coderabbit-local.mjs [--base <ref>]; a busy lock is waited for; rows go to <git-common-dir>/cr-coderabbit-reviews.jsonl; exit 0 pass or judge-dispositioned, 2 critical/major finding, 3 incomplete, 4 unavailable, 64 usage.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,8 @@ const FENCE = join(HERE, '..', 'guardrails', 'graphify-fence.sh');
 const REVIEW_TIMEOUT_MS = 30 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 60 * 1000;
 const DEFAULT_RETRY_MS = 15 * 60 * 1000;
+const LOCK_WAIT_MS = 9 * 60 * 1000;
+const LOCK_POLL_MS = 1000;
 const RATE_LIMIT_RE = /rate.?limit|limit reached|included review|free (cli )?review|too many requests/i;
 const BLOCKING = new Set(['critical', 'major']);
 const EXIT = { completed: 0, incomplete: 3, unavailable: 4 };
@@ -196,6 +198,16 @@ function takeLock(file) {
   }
 }
 
+function waitForLock(file, waitMs) {
+  const deadline = Date.now() + waitMs;
+  while (!takeLock(file)) {
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(LOCK_POLL_MS, left));
+  }
+  return true;
+}
+
 function reviewSnapshot(cli, args, root, head, stateDir) {
   const tag = `${head.slice(0, 12)}-${process.pid}-${Date.now()}`;
   const branch = `coderabbit-local/${tag}`;
@@ -373,15 +385,31 @@ export function judgeDisposition(root, head, anchor = join(HERE, '..', '..'), ba
   return { by: `judge:${r.stdout.trim()}`, head, branch };
 }
 
+function record(root, branch, head, status, out = {}) {
+  try {
+    const row = { ts: new Date().toISOString(), branch, head, status };
+    if (status === 'not-run') row.reason = out.reason;
+    if (status === 'reviewed') row.findings = out.findings.map((f) => ({ rank: f.severity, file: f.fileName, line: f.startLine }));
+    appendFileSync(join(gitCommonDir(root), 'cr-coderabbit-reviews.jsonl'), `${JSON.stringify(row)}\n`);
+  } catch (e) {
+    process.stderr.write(`coderabbit-local: could not record the review: ${e?.message ?? e}\n`);
+  }
+}
+
 export function run(options = {}) {
+  const top = git(options.cwd ?? process.cwd(), ['rev-parse', '--show-toplevel'])?.trim();
+  const at = top ? git(top, ['rev-parse', 'HEAD'])?.trim() : undefined;
+  const branch = top ? git(top, ['symbolic-ref', '-q', '--short', 'HEAD'])?.trim() ?? null : null;
+  if (at) record(top, branch, at, 'started');
   const out = review(options);
+  if (at) record(top, branch, out.head ?? at, out.outcome === 'completed' ? 'reviewed' : 'not-run', out);
   if (!(out.outcome === 'completed' && out.blocking)) return out;
   const root = git(options.cwd ?? process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const found = judgeDisposition(root, out.head, undefined, options.base);
   return found.by ? { ...out, disposition: found } : { ...out, dispositionRefused: found.refused };
 }
 
-function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now() } = {}) {
+function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit', stateDir = join(homedir(), '.himmel', 'state', 'coderabbit-local'), classify = classifyCheckout, now = () => Date.now(), waitMs = LOCK_WAIT_MS } = {}) {
   const top = git(cwd, ['rev-parse', '--show-toplevel']);
   if (top === null) return result('unavailable', 'not-a-checkout');
   const root = top.trim();
@@ -412,7 +440,7 @@ function review({ cwd = process.cwd(), base = 'origin/main', cli = 'coderabbit',
   if (early) return early;
 
   const lock = join(stateDir, 'review.lock');
-  if (!takeLock(lock)) return result('unavailable', 'busy', ids);
+  if (!waitForLock(lock, waitMs)) return result('unavailable', 'busy', ids);
   try {
     reapSnapshots(root, stateDir);
     const raced = cached();
