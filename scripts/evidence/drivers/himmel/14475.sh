@@ -12,6 +12,8 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/handover/chief-kit/write-verdict.sh ] || fail "no verdict writer at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+e=""
+trap 'rm -rf "$w" "$e"' EXIT
 export HOME="$w/home"
 { mkdir "$w/tool" && cp -R scripts "$w/tool/" && git init -q "$w/tool"; } || fail "no scratch repository"
 writer="$w/tool/scripts/handover/chief-kit/write-verdict.sh"
@@ -20,7 +22,6 @@ writer="$w/tool/scripts/handover/chief-kit/write-verdict.sh"
 s="$(himmel_judge_scratch_root)" || s="$(himmel_judge_scratch_legacy_root)" || fail "no session scratch root"
 { mkdir -p "$s" && chmod 700 "$s"; } || fail "no session scratch folder"
 e="$(mktemp -d "$s/bind-newest.XXXXXX")" || fail "no evidence folder" # prim-ok: the writer takes its evidence file from there only
-trap 'rm -rf "$w" "$e"' EXIT
 export USER_SLUG="tuser"
 export HANDOVER_DIR="$w/root"
 export HIMMEL_VERDICT_MODEL="claude-opus-5-5"
@@ -76,7 +77,8 @@ sign veto NO-GO judge-3 || fail "the NO-GO was not signed"
 tie veto
 rc=$?
 echo "   exit $rc"
-[ "$rc" -eq 2 ] || fail "a judge with a NO-GO at that head still tied"
-[ -z "$(bound veto)" ] || fail "a bound record was written beside a NO-GO"
+[ "$rc" -eq 2 ] || fail "with a NO-GO of that judge the writer did not refuse with exit 2"
+left="$(bound veto)" || fail "the search for a bound record failed"
+[ -z "$left" ] || fail "a bound record was written beside a NO-GO"
 
 echo "EVIDENCE-CLAIM holds"
