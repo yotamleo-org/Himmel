@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { appendText, applyEdits, decodeUtf8, EditError, readStamp, replaceSection, setFrontmatter, stamp, toLf, type Stamp } from "../src/note-edit.js";
+
+const fails = (run: () => unknown, kind: EditError["kind"], count?: number): void => {
+  assert.throws(run, (e: unknown) => e instanceof EditError && e.kind === kind && (count === undefined || e.count === count));
+};
+
+const STAMP: Stamp = { provider: "xai-grokbot", principal: "grokbot", keyId: "key-1", at: "2026-11-26T12:00:00.000Z", agent: "Sebas" };
+
+describe("applyEdits", () => {
+  it("replaces each oldText that occurs exactly once, in order, on the result of the one before", () => {
+    const out = applyEdits("one two\n", [{ oldText: "one", newText: "three" }, { oldText: "three two", newText: "$& $1" }]);
+    assert.equal(out, "$& $1\n");
+  });
+
+  it("refuses a missing or repeated oldText with the count", () => {
+    fails(() => applyEdits("aaa\n", [{ oldText: "b", newText: "c" }]), "no-match", 0);
+    fails(() => applyEdits("aaa\n", [{ oldText: "aa", newText: "c" }]), "many-matches", 2);
+    fails(() => applyEdits("x x x\n", [{ oldText: "x", newText: "y" }]), "many-matches", 3);
+  });
+
+  it("applies none when one fails", () => {
+    const text = "alpha beta\n";
+    fails(() => applyEdits(text, [{ oldText: "alpha", newText: "gamma" }, { oldText: "delta", newText: "x" }]), "no-match", 0);
+    assert.equal(text, "alpha beta\n");
+  });
+});
+
+const DOC = "---\n# yaml comment\ntitle: t\n---\n# Top\n\nintro\n\n## A\n\nold a\n\n```\n# not a heading\n## A\n```\n\n### A child\n\nchild\n\n## B\n\nb\n";
+
+describe("sections", () => {
+  it("a section ends at the next heading of the same or a higher level, and the heading line stays", () => {
+    assert.equal(replaceSection(DOC, "## A", "new a\n"), "---\n# yaml comment\ntitle: t\n---\n# Top\n\nintro\n\n## A\nnew a\n## B\n\nb\n");
+    assert.equal(replaceSection("## A\nx\n# H\ny\n", "## A", "z"), "## A\nz\n# H\ny\n");
+  });
+
+  it("replaces the last section, and one with no line break after its heading", () => {
+    assert.equal(replaceSection("## A\nx\n", "## A", "y\n"), "## A\ny\n");
+    assert.equal(replaceSection("## A", "## A", "y"), "## A\ny\n");
+  });
+
+  it("refuses a heading that is missing or occurs twice, for replace and append", () => {
+    for (const edit of [(t: string, h: string) => replaceSection(t, h, "x"), (t: string, h: string) => appendText(t, "x", h)]) {
+      fails(() => edit(DOC, "## C"), "no-match", 0);
+      fails(() => edit("## A\n\n## A\n", "## A"), "many-matches", 2);
+      fails(() => edit(DOC, "# not a heading"), "no-match", 0);
+      fails(() => edit(DOC, "# yaml comment"), "no-match", 0);
+      fails(() => edit("~~~\n## A\n~~~\n", "## A"), "no-match", 0);
+      fails(() => edit("plain line\n", "plain line"), "no-match", 0);
+    }
+  });
+});
+
+describe("appendText", () => {
+  it("appends at the end of the note with exactly one line break before the new text", () => {
+    assert.equal(appendText("a\n", "b"), "a\nb\n");
+    assert.equal(appendText("a\n\n\n", "b\n"), "a\nb\n\n\n");
+    assert.equal(appendText("a", "b"), "a\nb");
+    assert.equal(appendText("", "b\n"), "b\n");
+  });
+
+  it("appends at the end of a section, keeping the space before the next heading", () => {
+    assert.equal(appendText("## A\nfoo\n\n## B\nbar\n", "new", "## A"), "## A\nfoo\nnew\n\n## B\nbar\n");
+    assert.equal(appendText("## A\nfoo\n## B\n", "new\n", "## A"), "## A\nfoo\nnew\n## B\n");
+  });
+});
+
+describe("setFrontmatter", () => {
+  const NOTE = "---\n# keep me\ntitle:  'Old'   # trailing\ntags:\n- one\n- two\n\nstatus: open\nblock: |\n  line\n\n  more\nlast: 1\n---\nbody\n";
+
+  it("leaves other lines, comments and order byte for byte", () => {
+    assert.equal(
+      setFrontmatter(NOTE, { status: "done" }, []),
+      NOTE.replace("status: open\n", "status: done\n"),
+    );
+    assert.equal(setFrontmatter(NOTE, {}, ["tags", "block"]), "---\n# keep me\ntitle:  'Old'   # trailing\n\nstatus: open\nlast: 1\n---\nbody\n");
+    assert.equal(setFrontmatter(NOTE, { added: ["x", "y"] }, []), NOTE.replace("last: 1\n", "last: 1\nadded:\n  - x\n  - y\n"));
+  });
+
+  it("gives a note without a header one, and leaves it alone when nothing is set", () => {
+    assert.equal(setFrontmatter("body\n", { title: "true" }, []), '---\ntitle: "true"\n---\nbody\n');
+    assert.equal(setFrontmatter("body\n", {}, ["title"]), "body\n");
+  });
+
+  it("refuses a header that does not close or does not parse", () => {
+    fails(() => setFrontmatter("---\ntitle: x\n", { a: 1 }, []), "bad-frontmatter");
+    fails(() => setFrontmatter("---\ntitle: [x\n---\n", { a: 1 }, []), "bad-frontmatter");
+    fails(() => setFrontmatter("---\n- a\n---\n", { a: 1 }, []), "bad-frontmatter");
+    fails(() => setFrontmatter("---\n{a: 1}\n---\n", { b: 2 }, []), "bad-frontmatter");
+  });
+});
+
+describe("stamp", () => {
+  it("replaces old pa_* lines, leaves the rest alone and reads back", () => {
+    const before = "---\ntitle: t # c\npa_written_by: someone\npa_key_id: |\n  forged\npa_extra: 1\n---\nbody\n";
+    const out = stamp(before, STAMP);
+    assert.ok(out.startsWith("---\ntitle: t # c\npa_written_by: xai-grokbot\n"), out);
+    assert.ok(out.endsWith("---\nbody\n"));
+    assert.ok(!out.includes("forged") && !out.includes("someone") && !out.includes("pa_extra"));
+    assert.deepEqual(readStamp(out), STAMP);
+    const bare: Stamp = { provider: STAMP.provider, principal: STAMP.principal, keyId: STAMP.keyId, at: STAMP.at };
+    assert.deepEqual(readStamp(stamp(out, bare)), bare);
+    assert.deepEqual(readStamp(stamp("body\n", STAMP)), STAMP);
+    assert.equal(readStamp("body\n"), null);
+  });
+
+  it("refuses another YAML spelling of a pa_ key", () => {
+    for (const line of ['"pa_written_by": x', "'pa_principal': x", "? pa_key_id\n: x", "PA_written_at: x", "a: &k pa_x\n*k : y"]) {
+      fails(() => stamp(`---\n${line}\n---\nbody\n`, STAMP), "bad-frontmatter");
+    }
+  });
+});
+
+describe("text handling", () => {
+  it("CRLF input becomes LF and nothing else moves", () => {
+    assert.equal(toLf("﻿a\r\nb\rc\r\n\r\nd"), "﻿a\nb\rc\n\nd");
+    assert.equal(applyEdits(toLf("x\r\ny"), [{ oldText: "y", newText: "z" }]), "x\nz");
+  });
+
+  it("refuses invalid UTF-8 as bad-text", () => {
+    assert.equal(decodeUtf8(Buffer.from("﻿שלום", "utf8")), "﻿שלום");
+    fails(() => decodeUtf8(Uint8Array.from([0x61, 0xff, 0x62])), "bad-text");
+  });
+});
