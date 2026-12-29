@@ -6563,7 +6563,8 @@ no handover.
 **On detection:** same snapshot + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver) and exits 2
 (one-shot block per session — the model is told: nothing is scheduled, write a
-handover now; in a T3 Code thread it gets the one line described above). The
+handover now; in a T3 Code thread it writes no snapshot and gets the one line
+described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.

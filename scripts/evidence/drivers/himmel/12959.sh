@@ -5,7 +5,7 @@
 # not-shown: a live Claude session and a real scheduler daemon (https://man7.org/linux/man-pages/man1/at.1p.html); claude, at and crontab are stubs here
 # not-shown: a live T3 server or Telegram bridge (stubs stand in, https://github.com/pingdotgg/t3code), the approval through the root helper, and a real computer restart
 set -u
-unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCHAUTO_ARM_DISABLE AUTO_ARM_SUBAGENT_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH AUTO_ARM_DISABLE AUTO_ARM_SUBAGENT_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS
 
 broke() { echo "EVIDENCE-HARNESS error: $1"; exit 2; }
 
@@ -108,7 +108,7 @@ echo "7. a settled chief thread is reported, not sent"
 out=$(env CP_STATE_DIR="$w/cp" bash scripts/station-ops/chief-restart.sh --id ev2 --operator-user "$(id -un)" --session other \
     --chief chiefdemo --doc "$w/doc.md" --repo "$repo" 2>&1)
 rc=$?
-if [ "$rc" -ne 0 ] && grep -qF 'is settled' <<<"$out"; then echo "   refused"; else bad="$bad settled-not-reported"; fi
+if [ "$rc" -ne 0 ] && grep -qF 'is settled' <<<"$out" && [ ! -e "$w/armed" ]; then echo "   refused"; else bad="$bad settled-not-reported"; fi
 rm -f "$w/settled"
 
 echo "8. the recovery after a computer restart sends the same kind of message"
