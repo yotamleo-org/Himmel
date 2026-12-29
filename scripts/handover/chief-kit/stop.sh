@@ -285,7 +285,7 @@ create_files() {
         pid="${id##*-}"
         kill -0 "$pid" 2>/dev/null && continue
         printf '%s\n' "$old" >> "$TMP/retries"
-    done < <(mine "$CP/${files%% *}" && entries "$CP/${files%% *}")
+    done < <(for name in $files; do mine "$CP/$name" && entries "$CP/$name"; done | awk -F '\t' '!seen[$1]++')
     printf '#scope\t%s\n#files\t%s\n#setter\t%s\n#at\t%s\n#marker\t%s\n#request\t%s\n' "$scope" "$files" "${ME:-unknown}" "$at" "$marker" "$request" > "$rec" \
         || die 4 "the stop holds, but $rec cannot be written; nobody was told"
 }
