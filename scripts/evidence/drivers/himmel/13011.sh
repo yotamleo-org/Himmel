@@ -101,8 +101,8 @@ git -C "$sandbox" add core scripts || fail "git add"
 gotests() {
     local pkg=$1 out rc name
     shift
-    (cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -run '^$' "$pkg") ||
-        { echo "setup: $pkg does not build"; exit 2; }
+    (cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -run '^$' "$pkg") >"$w/build" 2>&1 ||
+        { cat "$w/build"; echo "setup: $pkg does not build"; exit 2; }
     out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
         -run "^($(IFS='|'; echo "$*"))\$" "$pkg" 2>&1)
     rc=$?
