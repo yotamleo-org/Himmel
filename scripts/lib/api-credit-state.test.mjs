@@ -1826,3 +1826,78 @@ test('expiry: a null config and an impossible date are named, and hide nothing e
   writeFileSync(f.paths.config, 'null');
   assert.deepEqual(f.text(), ['api-credit: unknown (invalid-config)']);
 });
+
+function released(f, id, usd = '0.30') {
+  f.call('reserve', ['--id', id, '--usd', usd]);
+  ageJob(f, id, 7200);
+  f.call();
+}
+const jobOf = (f, id) => JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A.jobs[id];
+
+test('L1: a sweep-released job accepts one settle, capped at its maximum, repriced, still released, no discrepancy', () => {
+  const f = fixture(); f.env.HIMMEL_API_CALL_TIMEOUT_S = '3600';
+  released(f, 'late');
+  assert.equal(jobOf(f, 'late').released, true);
+  const r = f.call('settle', ['--id', 'late', '--usd', '0.12', '--completion', 'verified']);
+  assert.equal(r.verdict, 'PROCEED');
+  assert.equal(r.reason, 'settled');
+  const j = jobOf(f, 'late');
+  assert.equal(j.actual_usd, '0.120000');
+  assert.equal(j.repriced, true);
+  assert.equal(j.released, true);
+  released(f, 'huge', '0.30');
+  const over = f.call('settle', ['--id', 'huge', '--usd', '9.00', '--completion', 'verified']);
+  assert.equal(over.verdict, 'PROCEED');
+  assert.equal(jobOf(f, 'huge').actual_usd, '0.300000');
+  assert.equal(JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A.discrepancy, false);
+});
+
+test('L1b: a released proof job refuses the reprice and still counts at its maximum', () => {
+  const f = fixture(); f.env.HIMMEL_API_CALL_TIMEOUT_S = '3600';
+  seed(f);
+  const id = `proof:${V}:ACME-1:late`;
+  assert.equal(proofReserve(f, id, '0.30').verdict, 'PROCEED');
+  ageJob(f, id, 7200);
+  f.call();
+  assert.equal(jobOf(f, id).released, true);
+  assert.equal(f.call('settle', ['--id', id, '--usd', '0.12', '--completion', 'verified']).reason, 'already-settled');
+  assert.equal(jobOf(f, id).actual_usd, '0.000000');
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT).booked, '0.300000');
+});
+
+test('L2: a second settle answers already-settled, and a normally settled job is unchanged', () => {
+  const f = fixture(); f.env.HIMMEL_API_CALL_TIMEOUT_S = '3600';
+  released(f, 'late');
+  f.call('settle', ['--id', 'late', '--usd', '0.12', '--completion', 'verified']);
+  assert.equal(f.call('settle', ['--id', 'late', '--usd', '0.05', '--completion', 'verified']).reason, 'already-settled');
+  assert.equal(jobOf(f, 'late').actual_usd, '0.120000');
+  f.call('reserve', ['--id', 'normal', '--usd', '0.30']);
+  f.call('settle', ['--id', 'normal', '--usd', '0.10', '--completion', 'verified']);
+  assert.equal(f.call('settle', ['--id', 'normal', '--usd', '0.05', '--completion', 'verified']).reason, 'already-settled');
+  assert.equal(jobOf(f, 'normal').actual_usd, '0.100000');
+  assert.equal(jobOf(f, 'normal').repriced, undefined);
+});
+
+test('L4: a stop signal in the middle of a settle neither ends it nor leaves its lock', () => {
+  const f = fixture();
+  f.call('reserve', ['--id', 'job', '--usd', '0.30']);
+  const hook = join(f.dir, 'term-at-rename.mjs');
+  writeFileSync(hook, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const rename = fs.renameSync;
+fs.renameSync = (...a) => { process.kill(process.pid, 'SIGTERM'); return rename(...a); };
+syncBuiltinESMExports();
+`);
+  const r = spawnSync(process.execPath, ['--import', hook, ...f.args('settle', ['--id', 'job', '--usd', '0.12', '--completion', 'verified'])], { env: f.env, encoding: 'utf8' });
+  assert.deepEqual([r.signal, r.status], [null, 0], r.stderr);
+  assert.equal(JSON.parse(r.stdout).reason, 'settled');
+  assert.equal(jobOf(f, 'job').actual_usd, '0.120000');
+  assert.equal(existsSync(`${f.paths.state}.lock`), false);
+});
+
+test('L3: a repriced job gains one field and no kind', () => {
+  const f = fixture(); f.env.HIMMEL_API_CALL_TIMEOUT_S = '3600';
+  released(f, 'late');
+  f.call('settle', ['--id', 'late', '--usd', '0.12', '--completion', 'verified']);
+  assert.deepEqual(Object.keys(jobOf(f, 'late')).sort(), ['actual_usd', 'maximum_usd', 'released', 'repriced', 'reserved_at', 'status', 'timeout_s']);
+});

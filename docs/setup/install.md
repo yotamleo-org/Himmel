@@ -431,9 +431,8 @@ A fresh install and `himmel-update` do not wire himmel's safety hooks into a bar
 or the bare T3 `antigravity` provider home). Only the homes of himmel's own T3 instances (`antigravity_chief`,
 `antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault and an adopted repo have
 no Antigravity hooks unless you ran `--enable-global` or work in one of those himmel instances; a medical vault needs one
-of the two before Antigravity opens it. A machine that already has the global entry in `~/.gemini` keeps it, and
-`himmel-update` keeps refreshing it as before, until you opt out. A T3 account folder that already holds the entry while
-`~/.gemini` does not keeps it too, and `himmel-update` refreshes it there. To opt in for every Antigravity session on the
+of the two before Antigravity opens it. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
+T3 account folder, until you opt out. To opt in for every Antigravity session on the
 machine, run `bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
 `--disable-global`, which removes only himmel's entry and leaves your own hooks.
 

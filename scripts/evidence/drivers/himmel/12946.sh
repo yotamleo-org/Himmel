@@ -90,7 +90,7 @@ git init -q -b main "$r" || fail "fixture repo"
     git checkout -q -b br && printf 'b\n' >> f && git commit -qam b
 ) || fail "fixture commits"
 fb="$(git -C "$r" rev-parse main)"; fh="$(git -C "$r" rev-parse HEAD)"
-fd="$(git -C "$r" diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
+fd="$(git -C "$r" -c core.abbrev=10 diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
 mkdir -p "$r/.git/cr-floor"
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-2","dispatch_id":"d-2","model":"claude-floor","family":"claude","findings":[]}\n' "$fh" "$fb" "$fd" > "$w/fart.json"
 printf '{"id":"d-2","status":"completed","outcome":{"is_error":false,"session_id":"s-2"}}\n' > "$w/frow.json"

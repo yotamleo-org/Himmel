@@ -23,7 +23,6 @@
 #       Prints OK, FAIL or UNKNOWN for the last result. unknown is never OK.
 #
 # shellcheck disable=SC2034  # RESULT_* are the caller-facing outputs
-# Node twin: scripts/lib/result.mjs (runOrUnknown, requireOk, resultRender).
 
 RESULT_STATE="unknown"
 RESULT_RC=""

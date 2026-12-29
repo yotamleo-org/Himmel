@@ -935,7 +935,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (mode === "garbage-then-ok") process.stdout.write("not json\n");
   if (mode === "malformed") return reply(m.request_id, { rate_limits_available: true, rate_limits: Object.assign({}, rateLimits, { five_hour: { utilization: "87", resets_at: "R5" } }) });
   if (mode === "malformed-only") return reply(m.request_id, { rate_limits_available: true, rate_limits: { five_hour: { utilization: "87", resets_at: "R5" } } });
-  reply(m.request_id, { rate_limits_available: true, rate_limits: rateLimits });
+  const seven = process.env.FAKE_SEVEN ? { seven_day: JSON.parse(process.env.FAKE_SEVEN) } : {};
+  reply(m.request_id, { rate_limits_available: true, rate_limits: Object.assign({}, rateLimits, seven) });
 });
 setInterval(() => {}, 1000);
 FAKE_EOF
@@ -1185,6 +1186,204 @@ run_test "(29) model_scoped survives a stdin-rates rewrite and an oauth answer w
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "20" ] || exit 1;
   [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
   exit 0;
+'
+
+si_station() {
+  t3_station || return 1
+  export FAKE_MODE=ok FAKE_LOG="$W/fake.log"
+  week=604800; fri=$((now+108000)); sat=$((fri+104400))
+  si_reset
+}
+si_reset() { rm -f "$CLAUDE_USAGE_CACHE.probe-failed"; prev_cache '{"utilization":5}' 6 $((now-28800)); }
+si_ours() {
+  FAKE_SEVEN=$(jq -cn --argjson p "$1" --argjson end "$2" '{utilization: $p, resets_at: ($end | todateiso8601 | sub("Z$"; "+00:00"))}')
+  export FAKE_SEVEN
+}
+si_t3() {
+  t3_entry "$1" $((now-$2)) "$(jq -cn --argjson p "$3" --argjson end "$4" \
+    '[{id: "seven_day", label: "Weekly", usedPercent: $p, resetsAt: ($end | todateiso8601 | sub("Z$"; ".000Z"))}]')" ${5:+"$5"}
+}
+si_stored() {
+  produce || return 1
+  cache_is .seven_day.utilization "$1" || return 1
+  local rc=0
+  grep -q -E "another sign-in|too old to tell" "$W/err" || rc=$?
+  [ "$rc" = 1 ] || { cat "$W/err" >&2; return 1; }
+}
+si_refused() {
+  cp "$CLAUDE_USAGE_CACHE" "$W/before" || return 1
+  produce || return 1
+  cmp -s "$W/before" "$CLAUDE_USAGE_CACHE" || { echo "cache changed" >&2; return 1; }
+  [ ! -e "$HUD_USAGE_SNAPSHOT" ] || { echo "hud written" >&2; return 1; }
+  grep -q "$1" "$W/err" || { echo "no warning: $1" >&2; cat "$W/err" >&2; return 1; }
+  ! grep -q -E "@|uuid-t3|org-1" "$W/err"
+}
+
+run_test "(31) a reading whose week ends at another time than the fresh T3 Code figure is not stored; T3 Code figure is, with one warning" '
+  si_station || exit 1;
+  si_ours 99 $fri; si_t3 "" 60 15 $sat; si_t3 _chief 60 15 $sat;
+  produce || exit 1;
+  cache_is .seven_day.utilization 15 && cache_is .primaries_refreshed_at $((now-60)) && cache_is .oauth_checked_at 7 || exit 1;
+  [ "$(jq -r .seven_day.used_percentage "$HUD_USAGE_SNAPSHOT")" = "15" ] || exit 1;
+  [ "$(grep -c "^WARN" "$W/err")" = "1" ] || { cat "$W/err" >&2; exit 1; };
+  grep -q "the reading belongs to another sign-in than T3 Code.*using the T3 Code reading" "$W/err" || { cat "$W/err" >&2; exit 1; };
+  ! grep -q -E "@|uuid-t3|org-1" "$W/err"
+'
+
+run_test "(31b) the same again right after, T3 Code unchanged: the refused figure is still not stored, with or without the backoff" '
+  si_station || exit 1;
+  si_ours 99 $fri; si_t3 "" 60 15 $sat; si_t3 _chief 60 15 $sat;
+  produce || exit 1;
+  produce || exit 1;
+  cache_is .seven_day.utilization 15 || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "1" ] || { echo "the backoff did not hold the probe back" >&2; exit 1; };
+  USAGE_FORCE_REFRESH=1 produce || exit 1;
+  cache_is .seven_day.utilization 15 && [ "$(grep -c "^argv " "$FAKE_LOG")" = "2" ] || exit 1;
+'
+
+run_test "(31c) a refused reading with no usable T3 Code majority keeps the previous figure" '
+  si_station || exit 1;
+  si_ours 99 $fri; si_t3 "" 60 15 $sat;
+  si_refused "another sign-in than T3 Code.*keeping previous cache" || exit 1;
+  si_refused "another sign-in than T3 Code.*backing off" || exit 1;
+'
+
+run_test "(32) another week end and a T3 Code figure over 6 hours old: nothing new is stored, T3 Code old percentage included" '
+  si_station || exit 1;
+  si_ours 99 $fri; si_t3 "" 25200 15 $sat; si_t3 _chief 25200 15 $sat;
+  si_refused "figure is too old to tell which sign-in is in use" || exit 1;
+  si_refused "too old to tell which sign-in is in use.*backing off.*keeping previous cache" || exit 1;
+  USAGE_FORCE_REFRESH=1 si_refused "figure is too old to tell which sign-in is in use" || exit 1;
+'
+
+run_test "(33) a 34-day-old leftover with our week end never vouches against a fresh profile" '
+  si_station || exit 1;
+  si_ours 99 $fri; si_t3 "" 60 15 $sat; si_t3 _old $((34*86400)) 15 $((fri-5*week));
+  si_refused "another sign-in than T3 Code" || exit 1;
+'
+
+run_test "(34) the same week end a few minutes apart is the same sign-in, however old T3 Code figure is" '
+  si_station || exit 1;
+  si_ours 30 $sat; si_t3 "" 32400 15 $((sat+300));
+  si_stored 30 || exit 1;
+'
+
+run_test "(35) a week end that has passed still tells the account: our next week, T3 Code last week" '
+  si_station || exit 1;
+  si_ours 2 $sat; si_t3 "" 32400 95 $((sat-week));
+  si_stored 2 || exit 1;
+'
+
+run_test "(36) our week ended a minute ago and T3 Code already shows the next one" '
+  si_station || exit 1;
+  si_ours 95 $((now-60)); si_t3 "" 60 2 $((now-60+week)); si_t3 _chief 60 2 $((now-60+week));
+  si_stored 95 || exit 1;
+'
+
+run_test "(37) a reading matching either fresh profile of this login is stored" '
+  si_station || exit 1;
+  si_ours 30 $fri; si_t3 "" 60 15 $fri; si_t3 _b 60 40 $sat;
+  si_stored 30 || exit 1;
+  si_reset; si_ours 31 $sat; si_stored 31 || exit 1;
+'
+
+run_test "(38) no T3 Code folder, or only a 34-day-old leftover with another week end: the reading is stored" '
+  si_station || exit 1;
+  si_ours 30 $fri; rm -rf "$HOME/.t3";
+  si_stored 30 || exit 1;
+  mkdir -p "$HOME/.t3/caches"; si_reset; si_t3 _old $((34*86400)) 15 $sat;
+  si_stored 30 || exit 1;
+'
+
+run_test "(39) the week ends match up to one hour after whole weeks are taken off, on both sides" '
+  si_station || exit 1;
+  si_ours 30 $sat;
+  for off in 3600 -3600; do
+    si_reset; si_t3 "" 60 15 $((sat-3*week+off)); si_stored 30 || { echo "offset $off" >&2; exit 1; };
+  done;
+  rm -f "$HUD_USAGE_SNAPSHOT";
+  for off in 3601 -3601; do
+    si_reset; si_t3 "" 60 15 $((sat-3*week+off)); si_refused "another sign-in" || { echo "offset $off" >&2; exit 1; };
+  done;
+'
+
+run_test "(40) 6 hours divides the two warnings, 7 days ends a leftover say, and the last checked profile speaks for an all-stale set" '
+  si_station || exit 1;
+  si_ours 30 $fri;
+  si_t3 "" 21300 15 $sat; si_refused "another sign-in" || exit 1;
+  si_reset; si_t3 "" 21900 15 $sat; si_refused "too old to tell" || exit 1;
+  si_reset; si_t3 "" $((6*86400)) 15 $sat; si_refused "too old to tell" || exit 1;
+  si_reset; si_t3 "" 25200 15 $sat; si_t3 _b 36000 15 $fri; si_refused "too old to tell" || exit 1;
+  si_reset; si_t3 "" 36000 15 $sat; si_t3 _b 25200 15 $fri; si_stored 30 || exit 1;
+  rm -f "$HUD_USAGE_SNAPSHOT";
+  si_reset; si_t3 "" 60 15 $sat; si_t3 _b 25200 15 $fri "{\"auth\":{\"email\":\"b@example.invalid\"}}"; si_refused "another sign-in" || exit 1;
+  si_reset; rm -f "$HOME/.t3/caches/claudeAgent_b.json"; printf "{\"driver\":" > "$HOME/.t3/caches/claudeAgent_a.json";
+  si_refused "another sign-in" || exit 1;
+  rm -f "$HOME/.t3/caches/claudeAgent_a.json"; si_reset; si_t3 "" $((8*86400)) 15 $sat; si_stored 30 || exit 1;
+'
+
+run_test "(41) a T3 Code profile that does not count, or a week end nobody can read, leaves the reading as before" '
+  si_station || exit 1;
+  si_ours 30 $fri;
+  for over in "{\"auth\":{\"status\":\"unauthenticated\"}}" "{\"driver\":\"codex\"}" "{\"enabled\":false}" \
+    "{\"usageLimits\":{\"checkedAt\":\"2099-01-01T00:00:00.000Z\"}}" "{\"usageLimits\":{\"checkedAt\":\"soon\"}}" \
+    "{\"usageLimits\":{\"windows\":[]}}" "{\"usageLimits\":{\"windows\":[{\"id\":\"seven_day\",\"usedPercent\":15,\"resetsAt\":\"soon\"}]}}"; do
+    si_reset; si_t3 "" 60 15 $sat "$over"; si_stored 30 || { echo "counted: $over" >&2; exit 1; };
+  done;
+  si_t3 "" 60 15 $sat;
+  si_reset; FAKE_SEVEN="{\"utilization\":30,\"resets_at\":null}"; si_stored 30 || exit 1;
+  si_reset; unset FAKE_SEVEN; si_stored 12 || exit 1;
+'
+
+run_test "(42) a reading from the USAGE_OAUTH_CMD seam goes through the same comparison" '
+  si_station || exit 1;
+  si_t3 "" 60 15 $sat; si_t3 _chief 60 15 $sat;
+  stub="$W/stub.sh"; export USAGE_OAUTH_CMD="$stub";
+  end=$(jq -rn --argjson end $fri "\$end | todateiso8601 | sub(\"Z\$\"; \".123456+00:00\")");
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"seven_day\":{\"utilization\":99,\"resets_at\":\"$end\"}}" "JSON" > "$stub"; chmod +x "$stub";
+  si_refused "another sign-in than T3 Code.*keeping previous cache" || exit 1;
+  [ ! -e "$CLAUDE_USAGE_CACHE.probe-failed" ] || exit 1;
+'
+
+run_test "(43) a fresh profile of another login does not refuse a reading that matches our own older figure, and nothing old takes its place" '
+  si_station || exit 1;
+  other="{\"auth\":{\"email\":\"b@example.invalid\",\"workspaceId\":\"org-2\"}}";
+  si_t3 "" 25200 15 $sat; si_t3 _chief 25200 15 $sat; si_t3 _b 60 40 $((sat-2*86400)) "$other";
+  si_ours 90 $sat; si_stored 90 || exit 1;
+  si_reset; rm -f "$HUD_USAGE_SNAPSHOT"; si_ours 99 $fri;
+  si_refused "too old to tell which sign-in is in use.*keeping previous cache" || exit 1;
+'
+
+run_test "(44) an unconfirmed T3 Code entry does not refuse a reading" '
+  si_station || exit 1;
+  si_ours 30 $fri;
+  for over in "{\"usageLimits\":{\"unavailable\":{\"reason\":\"probeFailed\"}}}" "{\"usageLimits\":{\"needsUsageAccess\":true}}"; do
+    si_reset; si_t3 "" 60 15 $sat "$over"; si_stored 30 || { echo "counted: $over" >&2; exit 1; };
+  done;
+'
+
+run_test "(45) a stale profile cannot supply a higher percentage on a conflict or break a tie in favor of old data" '
+  si_station || exit 1;
+  si_ours 99 $fri; si_t3 "" 60 15 $sat; si_t3 _old 25200 88 $sat;
+  si_refused "another sign-in" || exit 1;
+  si_t3 _chief 60 15 $sat;
+  produce && cache_is .seven_day.utilization 15 || exit 1;
+'
+
+run_test "(46) a different login alone cannot veto our reading or confirm its own reset for us" '
+  si_station || exit 1;
+  si_t3 _b 60 40 $sat "{\"auth\":{\"email\":\"b@example.invalid\",\"workspaceId\":\"org-2\"}}";
+  si_ours 30 $fri; si_stored 30 || exit 1;
+  si_reset; rm -f "$HUD_USAGE_SNAPSHOT"; si_t3 "" 60 15 $fri;
+  si_ours 31 $sat; si_refused "another sign-in" || exit 1;
+'
+
+run_test "(47) a profile with no usable weekly percentage cannot veto the reading" '
+  si_station || exit 1;
+  si_ours 30 $fri;
+  for bad in null 101 -1 "\"15\""; do
+    si_reset; si_t3 "" 60 "$bad" $sat; si_stored 30 || exit 1;
+  done;
 '
 
 if [ "$_failures" -eq 0 ]; then
