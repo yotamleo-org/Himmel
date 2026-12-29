@@ -18,6 +18,7 @@ for n in block-fork-sync-pr block-git-stash read-clamp guard-judge-writes block-
     # shellcheck disable=SC2016 # expands in the fake member, not here
     printf '#!/usr/bin/env bash\ncat >/dev/null\necho %s >>"$STARTED"\n[ -z "${ANSWER:-}" ] || echo said >&2\n' "$n" >"$HOOKS/$n.sh"
 done
+cp "$RUNNER" "$HOOKS/"
 export STARTED="$TMP/started"
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER HIMMEL_CONSOLE_JUDGE ANSWER
 
@@ -28,10 +29,14 @@ started() {
     shift 3
     : >"$STARTED"
     payload "$tool" "$command" | HOME="$TMP/home" node "$RUNNER" --chain "$@" "$HOOKS/$member.sh" >/dev/null 2>&1
+    STATUS=$?
     grep -qx "$member" "$STARTED"
 }
 runs() { started "$@" || fail "not started: $1 $2 '$3' ${*:4}"; }
-skips() { ! started "$@" || fail "started: $1 $2 '$3' ${*:4}"; }
+skips() {
+    ! started "$@" || fail "started: $1 $2 '$3' ${*:4}"
+    [ "$STATUS" = 0 ] || fail "not started, but the chain ended $STATUS: $1 $2 '$3' ${*:4}"
+}
 
 LOG="$TMP/home/.himmel/log/subject"
 runs block-fork-sync-pr Bash 'ls -la'
@@ -39,9 +44,10 @@ grep -qx 'block-fork-sync-pr.sh' "$LOG/would-skip.log" || fail "off: would-skip 
 [ ! -e "$LOG/answered.log" ] || fail "off: a silent member counted as answering"
 ANSWER=1 runs block-fork-sync-pr Bash 'ls -la'
 grep -qx 'block-fork-sync-pr.sh 0' "$LOG/answered.log" || fail "off: an answer not counted"
-! grep -r 'ls -la' "$LOG" || fail "off: command text written"
+grep -rq 'ls -la' "$LOG"
+[ $? = 1 ] || fail "off: command text written, or the logs could not be read"
 
-truncate -s 9M "$LOG/would-skip.log"
+head -c 9437184 /dev/zero >"$LOG/would-skip.log" || fail "off: no full log to test with"
 before=$(wc -c <"$LOG/would-skip.log")
 runs block-fork-sync-pr Bash 'ls -la'
 [ "$(wc -c <"$LOG/would-skip.log")" = "$before" ] || fail "off: a full count log still grows"
@@ -71,6 +77,12 @@ HIMMEL_CONSOLE_JUDGE=1 runs guard-judge-writes Bash 'ls'
 runs block-read-secrets Bash 'ls'
 runs block-fork-sync-pr Bash 'gh pr list' --entry-timeout-s=400 --each --optional
 skips block-fork-sync-pr Bash 'ls' --entry-timeout-s=400 --each --optional
+
+runs guard-judge-writes Bash 'ls \u006audge'
+
+printf '\n' >>"$HOOKS/run-hook-with-bash.js"
+runs block-fork-sync-pr Bash 'ls -la'
+cp "$RUNNER" "$HOOKS/"
 
 mv "$HOOKS/lib/hook-jq.sh" "$TMP/kept"
 runs block-fork-sync-pr Bash 'ls -la'

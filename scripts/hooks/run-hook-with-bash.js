@@ -1156,21 +1156,44 @@ function subjectCall(call, raw) {
   if (typeof command !== 'string' || !PLAIN_COMMAND_RE.test(command)) return null;
   const lower = command.toLowerCase();
   if (lower.includes('eval')) return null;
-  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && readable(path.join(dir, 'jq')))) return null;
+  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && runnable(path.join(dir, 'jq')))) return null;
   let on = false;
   try {
     on = fs.readFileSync(path.join(os.homedir(), '.himmel', 'chain-subject.conf'), 'utf8').trim() === 'on';
   } catch {
     on = false;
   }
-  return { command: lower, whole: String(raw).toLowerCase(), on };
+  return { command: lower, whole: `${raw}\n${JSON.stringify(call)}`.toLowerCase(), on, dirs: new Map() };
+}
+
+function runnable(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function sameRunner(dir, runner, dirs) {
+  if (!dirs.has(dir)) {
+    let same = false;
+    try {
+      same = fs.readFileSync(path.join(dir, 'run-hook-with-bash.js')).equals(fs.readFileSync(runner));
+    } catch {
+      same = false;
+    }
+    dirs.set(dir, same);
+  }
+  return dirs.get(dir);
 }
 
 function subjectAbsent(member, subject) {
   const row = subject && SUBJECT_ROWS.get(path.basename(member));
   if (!row || !readable(member)) return false;
   const dir = path.dirname(member);
-  if (path.basename(path.dirname(dir)) === 'scripts' && !SUBJECT_LIBS.every((lib) => readable(path.join(dir, lib)))) return false;
+  if (!sameRunner(dir, __filename, subject.dirs)) return false;
+  if (path.basename(path.dirname(dir)) === 'scripts' &&!SUBJECT_LIBS.every((lib) => readable(path.join(dir, lib)))) return false;
   const set = (name) => Boolean(process.env[name]);
   if (row.need && !row.need.some(set)) return true;
   if (!row.words || (row.or && row.or.some(set))) return false;
@@ -1775,11 +1798,11 @@ async function runEachMember(spec, ctx, st) {
   const gated = gateMemberIntegrity(script, ctx, st);
   if (gated !== undefined) return gated === NEXT_MEMBER || gated === REPAIR_SKIP ? undefined : gated;
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(path.basename(script)) && (!spec.failClosedWhen || failClosedIsActive(spec.failClosedWhen));
+  const absent = subjectAbsent(script, ctx.subject);
+  if (absent && ctx.subject.on) return undefined;
   const bound = spec.windowMs;
   const left = Math.max(0, Math.floor(ctx.entryDeadline - performance.now()));
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
-  const absent = subjectAbsent(script, ctx.subject);
-  if (absent && ctx.subject.on) return undefined;
   const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
   recordHookFault(ctx.hookInput, script, result);
   if (absent) subjectCount(script, result);
