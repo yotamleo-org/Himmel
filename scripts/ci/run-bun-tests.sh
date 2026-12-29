@@ -74,7 +74,7 @@ if [ "$eligible" -eq 1 ] && [ -n "$dir" ] && [ "$jobs" -gt 1 ]; then
       case "$f" in $pat) skip=1 ;; esac
     done
     [ "$skip" -eq 0 ] || continue
-    printf '%s %s\n' "$(wc -c < "$f")" "$f" >> "$logs/sizes"
+    printf '%s %s\n' "$(($(wc -c < "$f")))" "$f" >> "$logs/sizes"
   done < "$logs/found"
   fi
   nfiles=$(wc -l < "$logs/sizes")
