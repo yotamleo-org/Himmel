@@ -2,10 +2,11 @@
 import { test, expect, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { factsOf, readDbFacts } from "../status-db";
+import { createStatusReader } from "../status-reader";
 // @ts-ignore the fixture is plain ESM
 import { HEAD, seedStatusDb } from "../../state/tests/status-fixture.mjs";
 
@@ -87,6 +88,14 @@ test("a cutover that stopped before its source row hides only the order", () => 
   expect(facts.tickets).toEqual(before.tickets);
   expect(facts.prs).toEqual(before.prs);
   expect(facts.holds).toEqual(before.holds);
+});
+
+test("a pointer with a mode the store refuses still says that the order cannot be read", async () => {
+  const { env, root } = seed(), pointer = join(root, "chief-order.json");
+  writeFileSync(pointer, "{}");
+  chmodSync(pointer, 0o644);
+  const reader = createStatusReader({ env, senv: () => env, repo: env.HOME, now: () => Date.now(), redact: (s) => s });
+  expect((await reader.read()).order).toEqual({ title: "The order of work", rows: [], unread: true });
 });
 
 test("the open work rows come with their owner, and a database without the rows table has none", () => {
