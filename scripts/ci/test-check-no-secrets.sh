@@ -206,6 +206,26 @@ rc=$?
 if [ "$rc" -eq 1 ]; then pass "OPENROUTER_TEST_API_KEY line in other.yml -> exit 1"; else fail "OPENROUTER_TEST_API_KEY line in other.yml -> expected 1 got $rc"; fi
 rm -rf "$dir_r"
 
+REAL_JIRA="${REAL_MODEL%/*}/jira-live.yml"
+
+echo "== Case S: the real jira-live.yml =="
+dir_s=$(tmpdir) || exit 1
+cp "$REAL_JIRA" "$dir_s/jira-live.yml" || fail "the fixture copy failed"
+bash "$GUARD" "$dir_s" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "jira-live.yml three secret lines -> exit 0"; else fail "jira-live.yml three secret lines -> expected 0 got $rc"; fi
+rm -rf "$dir_s"
+
+echo "== Case T: each of those lines in another workflow =="
+for name in JIRA_BASE_URL JIRA_EMAIL JIRA_API_TOKEN; do
+  dir_t=$(tmpdir) || exit 1
+  printf 'name: X\non: [push]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    env:\n      %s: %ssecrets.%s }}\n' "$name" "$piece1" "$name" > "$dir_t/other.yml"
+  bash "$GUARD" "$dir_t" >/dev/null 2>&1
+  rc=$?
+  if [ "$rc" -eq 1 ]; then pass "$name line in other.yml -> exit 1"; else fail "$name line in other.yml -> expected 1 got $rc"; fi
+  rm -rf "$dir_t"
+done
+
 if [ "$failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

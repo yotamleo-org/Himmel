@@ -3767,6 +3767,14 @@ _bwimc_ib_unq_words() {
     done < <(_bwimc_split_clauses "$u")
 }
 
+_bwimc_ib_end_re='^([[:space:]]*[a-z][a-z0-9_]*([[:space:]]+[A-Za-z0-9_./-]+)*)[[:space:]]*[)][[:space:]]*$'
+_bwimc_ib_lib_fn() {
+    local w
+    [[ $1 =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)+$ ]] || return 1
+    [ -z "$(type -t "$1")" ] || return 1
+    for w in "${@:2}"; do [[ $w =~ ^/[A-Za-z0-9_./-]+$ ]] || return 1; done
+}
+
 _bwimc_check_interp_body() {
     local kind="$2" toks=() t t2 n i j0 cidx body="" _bwimc_ibody_clause="" _bwimc_ib_text="" _bwimc_ib_texts=() \
         _bwimc_ibody_clause_sp="" _bwimc_ibc_toks=() _bwimc_ibc_n=0 _bwimc_m="" _bwimc_ib_cw=0 _bwimc_ib_ro=0 _bwimc_ib_forlist=0 _bwimc_ib_fwords="" _bwimc_ib_fw="" _bwimc_ib_fchk=0 \
@@ -3832,6 +3840,12 @@ _bwimc_check_interp_body() {
             body=$(_bwimc_unq "${toks[$cidx]}")
             _bwimc_ib_note_quote "${toks[$cidx]}"
             case "${toks[$cidx]}" in
+                \"?*\")
+                    t=${toks[$cidx]#?}; t=${t%?}
+                    case "$t" in
+                        *[\"\'\\$\`!]*) ;;
+                        *) _bwimc_ib_raw=${t//$'\006'/$'\n'}; _bwimc_ib_q=0 ;;
+                    esac ;;
                 \'?*\')
                     t=${toks[$cidx]#?}; t=${t%?}
                     case "$t" in
@@ -3868,10 +3882,13 @@ _bwimc_check_interp_body() {
     _bwimc_ecwd="$_bwimc_ibody_saved_ecwd"
     _bwimc_ecwd_unres="$_bwimc_ibody_saved_unres"
     _bwimc_ecwd_pushn="$_bwimc_ibody_saved_pushn"
-    _bwimc_ib_fwords=""
+    _bwimc_ib_fwords=""; _bwimc_ib_lib=0
     while IFS= read -r _bwimc_ibody_clause; do
         _bwimc_nonblank "$_bwimc_ibody_clause" || continue
         _bwimc_clause_unpipe _bwimc_ibody_clause
+        if [ "$_bwimc_ib_lib" = 1 ] && [[ $_bwimc_ibody_clause =~ $_bwimc_ib_end_re ]]; then
+            _bwimc_ibody_clause=${BASH_REMATCH[1]}
+        fi
         _bwimc_ibody_clause_sp=$(_bwimc_space_before_redirects "$_bwimc_ibody_clause")
         _bwimc_ecwd_track "$_bwimc_ibody_clause_sp" "$_bwimc_clause_piped"
         if _bwimc_m=$(printf '%s' "$_bwimc_ibody_clause_sp" | tr '[:upper:]' '[:lower:]' | grep -E '^[[:space:]]*git(\.exe)?([[:space:]]+-[^[:space:]]+([[:space:]]+[^[:space:]]+)?)*[[:space:]]+commit([[:space:]]|$)') && [ -n "$_bwimc_m" ]; then
@@ -3928,14 +3945,17 @@ _bwimc_check_interp_body() {
                 sleep|test|'['|'[['|true|false|:|echo|printf)
                     [ "$_bwimc_ib_nosub" = 1 ] && _bwimc_ib_ro=1 ;;
                 source|.)
-                    [ "$_bwimc_ib_new" = 1 ] && _bwimc_ib_cw=$((_bwimc_ib_cw+2)) ;;
+                    [ "$_bwimc_ib_new" = 1 ] && { _bwimc_ib_cw=$((_bwimc_ib_cw+2)); _bwimc_ib_lib=1; } ;;
                 for)
                     if [ "$_bwimc_ib_new" = 1 ] && [ "${_bwimc_ibc_toks[$((_bwimc_ib_cw+2))]:-}" = in ] &&
                         [[ "${_bwimc_ibc_toks[$((_bwimc_ib_cw+1))]}" =~ ^[a-z][a-z0-9_]*$ ]]; then
                         _bwimc_ib_cw=$((_bwimc_ib_cw+3)); _bwimc_ib_forlist=1
                     fi ;;
                 TIMEFORMAT=*|[A-Za-z_]*)
-                    if [ "$_bwimc_ibc_n" -eq $((_bwimc_ib_cw+1)) ]; then
+                    if [ "$_bwimc_ib_lib" = 1 ] && [ "$_bwimc_ib_new" = 1 ] && [ "$_bwimc_ibc_n" -gt $((_bwimc_ib_cw+1)) ] &&
+                        _bwimc_ib_lib_fn "${_bwimc_ibc_toks[@]:$_bwimc_ib_cw}"; then
+                        _bwimc_ib_cw=$((_bwimc_ib_cw+1))
+                    elif [ "$_bwimc_ibc_n" -eq $((_bwimc_ib_cw+1)) ]; then
                         if [ "$_bwimc_ib_new" = 1 ] && [[ "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" =~ ^(TIMEFORMAT=|[A-Za-z_][A-Za-z0-9_]*$) ]]; then
                             _bwimc_ib_ro=1
                         elif [ -n "$_bwimc_ib_raw" ] && [ "$_bwimc_ib_nosub" = 1 ] && [[ "${_bwimc_ibc_toks[$_bwimc_ib_cw]}" =~ $_bwimc_ib_tf_re ]]; then

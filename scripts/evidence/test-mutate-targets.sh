@@ -66,6 +66,7 @@ check_target() {
         *.mjs|*.js|*.cjs) node --check "$mutant" ;;
         *.ts|*.tsx|*.jsx) bun build --no-bundle "$mutant" >/dev/null ;;
         *.json) python3 -I -c 'import json, sys; json.load(sys.stdin, parse_constant=sys.exit)' < "$mutant" ;;
+        *.go) if command -v gofmt >/dev/null 2>&1; then gofmt -e "$mutant" >/dev/null; else echo "not parse-checked here (no gofmt): $1"; fi ;;
         *.css|*.html|*.tsv) true ;;
         *) return 1 ;;
     esac
@@ -231,6 +232,19 @@ self_tests() {
         check "grammar table: resolve of '$value'" "$(resolve "$value" "$fixture")" "$want"
     done < "$HERE/fixtures/mutate-grammar.tsv"
     [[ $rows -ge 20 ]] && pass "grammar table: rows read" || bad "grammar table: only $rows rows"
+
+    T=$(tree gook 'mod.go::"go-row",' 'a=1')
+    printf 'package mod\n\nvar added = []string{\n\t"go-row",\n}\n' > "$T/mod.go"
+    out=$(run_tree "$T"); rc=$?
+    check "a Go line whose removal parses is accepted" "$rc" 0
+    if command -v gofmt >/dev/null 2>&1; then
+        T=$(tree gobad 'mod.go::var added' 'a=1')
+        printf 'package mod\n\nvar added = []string{\n\t"go-row",\n}\n' > "$T/mod.go"
+        out=$(run_tree "$T"); rc=$?
+        check "a Go line whose removal does not parse is refused" "$rc" 1
+    else
+        echo "SKIP a Go line whose removal does not parse is refused: no gofmt"
+    fi
 
     T=$(tree two 'src.sh::echo one' 'echo one' 'echo two')
     printf '#!/usr/bin/env bash\n# mutate: src.sh::echo one\n# verify: refactor\n# mutate: src.sh::echo two\n' > "$T/scripts/evidence/drivers/x/1.sh"
