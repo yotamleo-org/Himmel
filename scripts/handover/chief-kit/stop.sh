@@ -259,7 +259,13 @@ legacy_retry() {
     [ "$(head_of "$old" scope)" = "$scope" ] && [ "$(head_of "$old" files)" = "$files" ] &&
         [ "$(head_of "$old" setter)" = "${ME:-unknown}" ] || return 1
     why="$(head_of "$old" untold)"
-    [ -z "$why" ] || [ "$why" = "T3 could not be read${tell[*]+; named with --tell: ${tell[*]}}" ] || return 1
+    if [ -n "$why" ]; then
+        [ "$why" = "T3 could not be read${tell[*]+; named with --tell: ${tell[*]}}" ] || return 1
+    else
+        awk -F '\t' '$1 == "#target" && $2 != "" { has_recipient = 1 }
+            $1 ~ /^[^#]/ && NF >= 3 { has_recipient = 1 }
+            END { exit !has_recipient }' "$old" || return 1
+    fi
     entry="$(printf '%s\t%s\t%s\t%s\t%s' "$id" "${ME:-unknown}" "$scope" "$(head_of "$old" at)" "$reason")"
     for name in $files; do
         mine "$CP/$name" || continue
