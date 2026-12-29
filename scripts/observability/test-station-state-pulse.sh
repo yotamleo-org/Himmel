@@ -369,7 +369,8 @@ for f in bash dirname mkdir uname; do
     ln -s "$(type -P "$f")" "$W/noflock/$f" || exit 1
     ln -s "$(type -P "$f")" "$W/notimeout/$f" || exit 1
 done
-ln -s "$(type -P timeout || type -P gtimeout)" "$W/noflock/timeout" || exit 1
+to_bin="$(type -P timeout || type -P gtimeout)"
+[ -z "$to_bin" ] || ln -s "$to_bin" "$W/noflock/timeout" || exit 1
 ln -s "$(type -P flock)" "$W/notimeout/flock" || exit 1
 fresh; out="$(PATH="$W/noflock" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 check "19 no flock and no perl fails the run" "$rc" 1
