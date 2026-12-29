@@ -208,7 +208,7 @@ def linked_git(folder):
         if not pointer:
             return False
         admin = os.path.join(folder, pointer[1])
-    return any(os.path.islink(path) for path in [admin, *(os.path.join(admin, n) for n in ('HEAD', 'commondir', 'gitdir'))])
+    return any(os.path.islink(path) for path in [admin, *(os.path.join(admin, n) for n in ('HEAD', 'commondir', 'gitdir', 'worktrees'))])
 
 
 def is_worktree(folder, main):

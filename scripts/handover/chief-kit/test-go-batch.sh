@@ -419,6 +419,7 @@ check "11 T4 no bus message carries NONCE-UNKNOWN, <, or >" "$(cat "$FIX"/bus/*.
 prs; reset; rm -f "$FIX/argv.log" "$FIX/sends.log"
 OUT=$(bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 check "GB1 every go.sh run carries --no-deliver" "$(grep -vc -- '--no-deliver' "$FIX/argv.log")|$(grep -c -- '--no-deliver' "$FIX/argv.log")" "0|3"
+check "GB1 every go.sh run carries go-batch's own --doc" "$(grep -vcF -- "--doc $tmp/chief.md " "$FIX/argv.log")|$(grep -cF -- "--doc $tmp/chief.md " "$FIX/argv.log")" "0|3"
 check "GB1 no go.sh run carries --pred-override" "$(grep -c -- '--pred-override' "$FIX/argv.log")" "0"
 
 prs; reset; rm -f "$FIX/argv.log"

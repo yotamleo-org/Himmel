@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: provider-instances.sh --only codex_design writes that one instance while an unrelated Codex profile's check errors, and a profile whose declared skill (cook) is gone fails the profile E2E gate and himmel doctor naming that skill.
 # not-shown: a live T3 Code server or the real Codex and Antigravity profile checks, which are stubbed here.
-# mutate: scripts/t3/profile-e2e.sh:32
+# mutate: scripts/t3/profile-e2e.sh::if [ "$rc" = 0 ]; then pass "antigravity_$p"; else fail "antigravity_$p" "rc=$rc $(first_line "$out")"; fi
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -98,7 +98,7 @@ runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinn
 [ -x "$runner" ] || error 'STATECHART is not executable'
 case "$runner" in
     */marketplace/plugins/pstack/skills/statechart/scripts/statechart)
-        approved_tree=101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2 ;;
+        approved_tree=19ac945c4666db8b80a8b7e76a0646e5ff49108b30364c6e18b5d6a5f90ed383 ;;
     *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'

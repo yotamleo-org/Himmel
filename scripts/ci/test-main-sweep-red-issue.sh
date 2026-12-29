@@ -394,6 +394,46 @@ printf 'old body\n<!-- main-red-run: 900 -->\n<!-- main-red-failed: lint -->\n' 
 sweep
 has "gh issue close 7" "$log" "a green re-run of the same run id still closes"
 
+if command -v jq >/dev/null 2>&1; then
+  newcase newer-push-green
+  printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
+  printf '%s\n' '{"workflow_runs":[{"id":960,"event":"push","conclusion":"cancelled"},{"id":950,"event":"push","conclusion":"success"}]}' > "$STUB/newer-runs.json"
+  printf 'success\tlint\n' > "$STUB/jobs-950.tsv"
+  sweep
+  has "superseded: the newer sweep 950" "$out" "a newer green push run supersedes an older red run"
+  hasnt "actions/runs/960" "$log" "a cancelled waiting push run is not read"
+else
+  ok "SKIP newer-push case (jq not installed)"
+fi
+
+first_red() {
+  newcase "$1"
+  printf 'success%sbun-suites (ubuntu-latest)\nfailure%slint\nfailure%sshell-unit-shard (ubuntu-latest, 3)\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+  sweep
+  has "gh issue create" "$log" "$1: the first attempt opens the issue"
+  printf '%s\n' "$out" | sed '/^main-sweep-red-issue: /d' > "$STUB/issue_body"
+  has "^<!-- main-red-failed: lint -->\$" "$(cat "$STUB/issue_body")" "$1: the issue body is the text the first call wrote"
+  printf '7\n' > "$STUB/open_issue"
+  : > "$STUB/gh.log"
+}
+
+first_red second-attempt-green
+printf 'success%sbun-suites (ubuntu-latest)\nsuccess%slint\nsuccess%sshell-unit-shard (ubuntu-latest, 3)\nsuccess%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa success https://github.com/o/r/actions/runs/900" > "$STUB/run.txt"
+sweep
+has "gh issue close 7" "$log" "S1: a green second attempt closes the issue with the text the first call wrote"
+hasnt "gh issue create" "$log" "S1: a green second attempt opens no issue"
+
+first_red second-attempt-red
+printf 'success%sbun-suites (ubuntu-latest)\nsuccess%slint\nfailure%sshell-unit-shard (ubuntu-latest, 3)\nfailure%sshell-unit (ubuntu-latest)\n' "$tab" "$tab" "$tab" "$tab" > "$STUB/jobs.tsv"
+printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa failure https://github.com/o/r/actions/runs/900/attempts/2" > "$STUB/run.txt"
+sweep
+has "gh issue edit 7" "$log" "S2: a red second attempt refreshes the issue"
+has "failed: shell-unit (ubuntu-latest)" "$out" "S2: the job that failed again stays in the issue"
+hasnt "failed: lint" "$out" "S2: the job that passed the second time leaves the issue"
+hasnt "gh issue create" "$log" "S2: a red second attempt opens no second issue"
+hasnt "gh issue close" "$log" "S2: a red second attempt leaves the issue open"
+
 newcase wide-open-newer
 printf 'failure%slint\n' "$tab" > "$STUB/jobs.tsv"
 printf '7\n' > "$STUB/open_issue"
