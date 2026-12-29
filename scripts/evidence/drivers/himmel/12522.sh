@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the drift registry lists no retired Obsidian desktop plugin, the fork scan builds its table from this checkout without one, the Codex installer leaves a user's claude-obsidian marketplace alone and says nothing about it, and the tree leak scan exempts no gone path while the history scan keeps the exemption its old commits need.
 # verify: fix
-# mutate: scripts/security/snyk-scan.sh::printf 'claude-hud|
+# mutate: scripts/security/snyk-scan.sh::for pair in "qmd:$qurl"
 set -u
 # not-shown: a live Codex install, drift fetch or fork scan run (installer and scan suites: https://github.com/yotamleo-org/Himmel/tree/main/scripts)
 
