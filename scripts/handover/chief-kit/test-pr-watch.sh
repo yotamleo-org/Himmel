@@ -6,6 +6,7 @@
 KP=HIMMEL
 set -uo pipefail
 
+setup_watch() {
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
@@ -46,6 +47,11 @@ gh_state() {
     printf '%s\n' "${5:-open}" > "$S/state"; printf '%s\n' "${6:-false}" > "$S/merged"; rm -f "$S/gh.fail"
 }
 gh_state "$H1" 2 1 1
+wd="$S/$KP-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$wd"
+}
+
+watch_changes() {
+setup_watch
 wexec() {
     local inbox="$1" m="$2"; shift 2
     mkdir -p "$(dirname "$inbox")"; : > "$inbox"
@@ -92,7 +98,6 @@ mkdir -p "$S/slow"
     printf '%s\n' 'PATH="${PATH#"$S/slow:"}"; exec mv "$@"'
 } > "$S/slow/mv"
 chmod +x "$S/slow/mv"; printf '3\n' > "$S/slow.hold"
-wd="$S/$KP-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$wd"
 M="$S/chief.fleet.json"
 bash "$FM" add "$M" --lane native "$wd" >/dev/null 2>&1
 bash "$FM" watch "$M" add 77 --head "$H1" --comments 3 --reviews 1 >/dev/null 2>&1; rc=$?
@@ -168,6 +173,12 @@ check 'A7. the poll made no GraphQL call and no gh pr view' 0 "$(grep -c VIOLATI
 check 'A7. every call was gh api' 0 "$(grep -vc '^api ' "$S/gh.log")"
 : > "$S/gh.log"; "$S/gh" api graphql -f query=x >/dev/null 2>&1
 check 'A7. control: a GraphQL argument is a VIOLATION in the stub' 1 "$(grep -c VIOLATION "$S/gh.log")"
+return "$fails"
+}
+
+watch_changes &
+changes_pid=$!
+setup_watch
 
 READTOK=ghp_READTOKEN0123456789
 mkdir -p "$S/tt" "$S/root" "$S/emptyroot"
@@ -260,5 +271,6 @@ hold_cases() {
 }
 hold_cases
 
+wait "$changes_pid" || fails=$((fails + $?))
 [ "$fails" -eq 0 ] || { printf 'test-pr-watch: %s FAILED\n' "$fails"; exit 1; }
 printf 'test-pr-watch: all rows passed\n'

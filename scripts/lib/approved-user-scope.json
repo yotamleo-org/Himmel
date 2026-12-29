@@ -30,7 +30,6 @@
     "Bash(bash <himmel-path>/scripts/cr/pr-check-env.sh:*)",
     "Bash(bash <himmel-path>/scripts/cr/write-verdicts.sh:*)",
     "Bash(bash <himmel-path>/scripts/cr/pr-check-step0.sh)",
-    "Bash(bash <himmel-path>/scripts/handover/arm-resume.sh:*)",
     "Bash(bash <himmel-path>/scripts/hermes/dispatch-trusted.sh:*)",
     "Bash(node <himmel-path>/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs:*)",
     "Edit(/<himmel-path>/.claude/worktrees/**)",

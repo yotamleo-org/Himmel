@@ -317,6 +317,9 @@ commands:
 options:
   --from-profile <path>  install: run non-interactively from a saved profile cache;
                           gaps: read the profile from here instead of the cache
+  --ask-all              install: on a new computer, ask every question; without
+                          it only the real choices are asked and the rest is
+                          left at its default and listed at the end
   --default-scope <s>    install question default: project|user (answer remains confirmable)
   --scope <s>            install: non-interactive install (no wizard) from the shipped
                           docs/setup/profiles/adopter-<s>.install-profile.json
@@ -368,7 +371,7 @@ options:
   -h, --help             show this help`;
 
 const ALLOWED_OPTIONS = {
-  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes'],
+  install: ['fromProfile', 'defaultScope', 'scope', 'contribute', 'dryRun', 'lanes', 'withCodex', 'withHermes', 'askAll'],
   uninstall: ['dryRun', 'yes', 'purgeState'],
   update: ['dryRun', 'verbose', 'noColor', 'noSudo'],
   status: ['items', 'json'],
@@ -388,7 +391,7 @@ const DEPS_VERB_ALLOWED_OPTIONS = {
 };
 const OPTION_FLAGS = {
   fromProfile: '--from-profile', defaultScope: '--default-scope', scope: '--scope', contribute: '--contribute', dryRun: '--dry-run',
-  items: '--items', json: '--json', profile: '--profile', yes: '--yes',
+  items: '--items', json: '--json', profile: '--profile', yes: '--yes', askAll: '--ask-all',
   withModels: '--with-models',
   lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes',
   prune: '--prune',
@@ -818,6 +821,9 @@ function parseArgs(argv) {
           return args;
         }
         break;
+      case '--ask-all':
+        args.askAll = true;
+        break;
       case '--yes':
         args.yes = true;
         break;
@@ -1073,14 +1079,14 @@ function applyCommitRulesStep(answers) {
   return { rc: 0 };
 }
 
-async function askCommitRules(ask) {
+async function askCommitRules(ask, other = ask) {
   const trackerDefault = (process.env.JIRA_PROJECT_KEY || '').trim() === '' ? 'none' : 'jira';
-  const tracker = await askNumberedEnum(ask, 'tracker', ['jira', 'local', 'none'], trackerDefault, TRACKER_HELP);
+  const tracker = await askNumberedEnum(other, 'tracker', ['jira', 'local', 'none'], trackerDefault, TRACKER_HELP);
   const cr = { tracker: tracker };
   if (tracker !== 'none') {
-    cr.ticketIdRequired = (await askNumberedEnum(ask, 'ticket ID required', ['yes', 'no'], 'yes', TICKET_REQUIRED_HELP)) === 'yes';
+    cr.ticketIdRequired = (await askNumberedEnum(other, 'ticket ID required', ['yes', 'no'], 'yes', TICKET_REQUIRED_HELP)) === 'yes';
     for (;;) {
-      const p = await askPath(ask, "? ticket ID pattern (regex; blank = the commit gate's own default)\n> ", '');
+      const p = await askPath(other, "? ticket ID pattern (regex; blank = the commit gate's own default)\n> ", '');
       if (p === '') break;
       if (commitRulesPatternOk(p)) { cr.ticketIdPattern = p; break; }
       console.error("  ! the pattern must be one line and a regex the commit gate (grep -E) accepts; try again, or leave it blank for the default");
@@ -1557,32 +1563,47 @@ async function askPhiVault(ask) {
   return { phiVaultPath, createSalusMarker };
 }
 
-async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
+function existingUserScope() {
+  const r = spawnSync(resolveBash(), [path.join(__dirname, '..', 'lib', 'user-scope-install.sh')], { stdio: 'ignore' });
+  return r.status !== 1;
+}
+
+const USER_SCOPE_REFUSAL = 'himmelctl: user scope is only for a computer that already has himmel installed for every project. A new install is per project: run `install --scope project` from your project.';
+
+function questionLabel(q) {
+  return q.replace(/^\? /, '').split(/\n| \[| \(|: | \u2014 /)[0].trim();
+}
+
+async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun, short) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
   const ask = makeAsk(rl);
+  const defaulted = [];
+  const other = short ? async (q) => { defaulted.push(questionLabel(q)); return ''; } : ask;
 
   const profileOpts = devOverlay ? ['starter', 'luna', 'operator', 'custom'] : ['starter', 'luna', 'custom'];
   const profile = await askNumberedEnum(ask, 'profile', profileOpts, 'starter', PROFILE_HELP);
   const preset = PROFILE_PRESETS[profile];
 
   const scopeDefault = defaultScope || 'project';
-  const scope = await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP);
+  const scope = existingUserScope()
+    ? await askNumberedEnum(ask, 'scope', ['project', 'user'], scopeDefault, SCOPE_HELP)
+    : 'project';
 
   const vaultMode = await askNumberedEnum(ask, 'vault', ['none', 'default-template', 'existing'], preset.vaultMode, VAULT_HELP);
   const hasVault = vaultMode !== 'none';
   let vaultPath = '';
   if (hasVault) {
-    vaultPath = await askPath(ask, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
+    vaultPath = await askPath(vaultMode === 'existing' ? ask : other, '? vault path (default: ~/Documents/luna)\n> ', '~/Documents/luna');
   }
 
-  const handoverMode = await askNumberedEnum(ask, 'handover', ['inline', 'external'], preset.handoverMode, HANDOVER_HELP);
+  const handoverMode = await askNumberedEnum(other, 'handover', ['inline', 'external'], preset.handoverMode, HANDOVER_HELP);
   let handoverPath = '';
   let handoverRegister = '';
   if (handoverMode === 'external') {
     const hd = process.env.HANDOVER_DIR || readConfigVar('HANDOVER_DIR').value || '~/.claude/handover-state';
-    handoverPath = await askPath(ask, `? handover path (default: ${hd})\n> `, hd);
+    handoverPath = await askPath(other, `? handover path (default: ${hd})\n> `, hd);
     if (!handoverRegistered()) {
-      handoverRegister = await askNumberedEnum(ask, 'handover register', ['yes', 'no'], 'yes', HANDOVER_REGISTER_HELP);
+      handoverRegister = await askNumberedEnum(other, 'handover register', ['yes', 'no'], 'yes', HANDOVER_REGISTER_HELP);
     }
   }
 
@@ -1591,14 +1612,14 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   const opts = laneOpts || {};
   const base = opts.lanes !== null && opts.lanes !== undefined
     ? opts.lanes
-    : await askLanes(ask, adopterProfileLib.DEFAULT_LANE_IDS);
+    : await askLanes(other, adopterProfileLib.DEFAULT_LANE_IDS);
   const lanes = adopterProfileLib.applyOptIns(base, opts);
-  const ao = await askNumberedEnum(ask, 'always-on machine (unattended/scheduled runs)', ['yes', 'no'], preset.alwaysOn, ALWAYS_ON_HELP);
+  const ao = await askNumberedEnum(other, 'always-on machine (unattended/scheduled runs)', ['yes', 'no'], preset.alwaysOn, ALWAYS_ON_HELP);
   const alwaysOn = ao === 'yes';
 
   const station = graphChoicesLib.readStation();
   const graphifyPresent = Boolean(which('graphify'));
-  const graph = await askGraphChoices(ask, {
+  const graph = await askGraphChoices(other, {
     role: station.role,
     cause: station.cause,
     firstQuestion: graphCli(['first-question']),
@@ -1619,12 +1640,12 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   if (offeredRows.length > 0) {
     if (offeredRows.some((r) => r.vm_proof)) {
       try { existingDoc = lunaConfigLib.inspect().doc; } catch (_e) { existingDoc = undefined; }
-      vm = await askVm(ask, existingDoc && existingDoc.vm);
+      vm = await askVm(other, existingDoc && existingDoc.vm);
     }
-    cadences = await askCadences(ask, vaultMode, preset.cadenceIds, vm, existingDoc, hideCadenceIds);
+    cadences = await askCadences(other, vaultMode, preset.cadenceIds, vm, existingDoc, hideCadenceIds);
     const declinedIds = Object.keys(cadences).filter((id) => cadences[id] === 'off');
     if (declinedIds.length > 0) {
-      const disarmAns = await askEnum(ask, `? disarm any existing cadence jobs now for: ${declinedIds.join(', ')} (each unit's own disarm subcommand; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
+      const disarmAns = await askEnum(other, `? disarm any existing cadence jobs now for: ${declinedIds.join(', ')} (each unit's own disarm subcommand; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
       disarmCadence = disarmAns === 'yes';
     }
   }
@@ -1643,12 +1664,12 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   if (hasVault) {
     luna = { cadenceEnabled: cadences.pipeline === 'armed', phiDeclared, disarmCadence, ...phi };
 
-    const bridgeAns = await askNumberedEnum(ask, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
+    const bridgeAns = await askNumberedEnum(other, 'configure the telegram bridge (voice/text ingestion)?', ['off', 'on'], preset.bridge, BRIDGE_HELP);
     if (bridgeAns === 'on') {
       const persistArtifact = adopterProfileLib.bridgePersistenceArtifact();
       let installPersistence = false;
       if (persistArtifact) {
-        const persistAns = await askEnum(ask, `? install bridge persistence now (${persistArtifact}; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
+        const persistAns = await askEnum(other, `? install bridge persistence now (${persistArtifact}; consented, --dry-run shows it) [yes|no] (default: no)\n> `, ['yes', 'no'], 'no');
         installPersistence = persistAns === 'yes';
       } else {
         console.log(`himmelctl: bridge persistence has no installer for platform '${process.platform}' — skipping the consent prompt; install/enable it manually (see docs/setup)`);
@@ -1663,8 +1684,9 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
 
   secretsWalk = await askNumberedEnum(ask, 'walk through secrets now (status, then keep/set/skip per secret with a masked prompt; the answers file records status only)', ['run', 'skip'], 'skip', SECRETS_WALK_HELP);
 
-  const commitRules = await askCommitRules(ask);
-  const behaviourConfig = await adopterProfileLib.askBehaviourConfig(ask, {
+  const commitRules = await askCommitRules(ask, other);
+  const behaviourConfig = await adopterProfileLib.askBehaviourConfig(other, {
+    log: short ? () => {} : undefined,
     handledKeys: ['TRACKER', 'TICKET_ID_REQUIRED', 'TICKET_ID_PATTERN', ...(handoverMode === 'external' ? ['HANDOVER_DIR'] : [])],
   });
 
@@ -1680,7 +1702,7 @@ async function askQuestions(defaultScope, laneOpts, devOverlay, dryRun) {
   if (commitRules) answers.commitRules = commitRules;
   if (guardPlugin) answers.guardPlugin = true;
   answers.behaviourConfig = behaviourConfig;
-  return { answers: answers, graph: graph };
+  return { answers: answers, graph: graph, defaulted: defaulted };
 }
 
 function defaultAnswers(defaultScope, laneOpts, devOverlay) {
@@ -2212,7 +2234,7 @@ function projectTargetIsHimmelCheckout() {
 }
 
 function resolveLegacyProjectScope(answers, readOnly) {
-  if (answers.scope === 'project' && projectTargetIsHimmelCheckout()) {
+  if (answers.scope === 'project' && projectTargetIsHimmelCheckout() && existingUserScope()) {
     if (readOnly) probesLib.setLegacyUserSettings(true);
     else answers.scope = 'user';
   }
@@ -3507,6 +3529,15 @@ async function cmdInstall(args) {
     return 1;
   }
 
+  const existing = existingUserScope();
+  if (!existing) {
+    if (args.scope === 'user' || (profileAnswers && profileAnswers.scope === 'user')) {
+      console.error(USER_SCOPE_REFUSAL);
+      return 2;
+    }
+    args.defaultScope = null;
+  }
+
   let missing = hardGateCheck();
   runPreflight(profileAnswers);
   if (missing.length > 0) {
@@ -3516,13 +3547,24 @@ async function cmdInstall(args) {
   }
   console.log('preflight OK');
 
+  if (!existing && !args.dryRun && !which('claude')) {
+    if (!which('codex')) {
+      console.error('himmelctl: Claude Code (`claude`) is not on your PATH: install it, open a new terminal and run the same command again. Nothing was installed.');
+      return 1;
+    }
+    console.log('himmelctl: Claude Code (`claude`) is not on your PATH: installing for Codex; the Claude Code plugins are missing.');
+  }
+
   const laneOpts = { lanes: args.lanes, withCodex: args.withCodex, withHermes: args.withHermes };
   let answers;
   let graph = null;
+  let short = false;
+  let defaulted = [];
   if (profileAnswers) {
     answers = profileAnswers;
   } else if (shouldPrompt(args)) {
-    ({ answers, graph } = await askQuestions(args.defaultScope, laneOpts, args.contribute, args.dryRun));
+    short = !args.askAll && !fs.existsSync(cachePath()) && !existingUserScope();
+    ({ answers, graph, defaulted } = await askQuestions(args.defaultScope, laneOpts, args.contribute, args.dryRun, short));
   } else if (args.dryRun) {
     answers = defaultAnswers(args.defaultScope, laneOpts, args.contribute);
   } else {
@@ -3535,7 +3577,9 @@ async function cmdInstall(args) {
     console.error('  its .claude/settings.json is the SOURCE this installer generates from, never a target.');
     const setupCmd = displayCommand(deriveOverlayCommand());
     const binCmd = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
-    console.error(`  use: ${setupCmd}   (contributor gates), then: node ${binCmd} install --scope user`);
+    console.error(existing
+      ? `  use: ${setupCmd}   (contributor gates), then: node ${binCmd} install --scope user`
+      : `  go to your own project first: cd <your-project>, then: node ${binCmd} install --scope project`);
     return 1;
   }
 
@@ -3562,7 +3606,7 @@ async function cmdInstall(args) {
 
   const rc = await runPlan(answers, args, graph);
   if (rc === 0 && !args.dryRun && !args.declined) writeCache(answers);
-  if (rc === 0 && !args.dryRun && shouldPrompt(args)) {
+  if (rc === 0 && !args.dryRun && !short && shouldPrompt(args)) {
     await offerSaveProfile(answers);
   }
   if (rc === 0 && !args.dryRun && !args.declined && uiHandoffEnabled()) {
@@ -3571,6 +3615,11 @@ async function cmdInstall(args) {
     } catch (e) {
       console.error(`himmelctl: WARN: UI handoff failed (${e && e.message ? e.message : e}); the install is unaffected. Run \`himmelctl ui\` to open the Setup page.`);
     }
+  }
+  if (rc === 0 && !args.declined && defaulted.length > 0) {
+    const bin = shellQuote(displayPath(path.join(repoRoot(), 'scripts', 'himmelctl', 'bin.js')));
+    console.log(`himmelctl: not asked, left at the default (${defaulted.length}): ${defaulted.join(', ')}`);
+    console.log(`  to be asked all of them: node ${bin} install --ask-all`);
   }
   return rc;
 }
@@ -4430,7 +4479,7 @@ async function cmdEnsure(args) {
 
   const byId = new Map(manifest.items.map((i) => [i.id, i]));
   const pre = statusReportLib.statusReport({
-    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, state,
+    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, namedByUser: args.items, state,
   });
 
   const towardEnabled = [];
@@ -4755,7 +4804,7 @@ async function cmdEnsure(args) {
   }
 
   const post = statusReportLib.statusReport({
-    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, state,
+    manifest, scope, targetPath: baseTargetPath, answers: cachedAnswers, itemIds: args.items, namedByUser: args.items, state,
   });
   const stillNotConverged = post.items.filter((r) => {
     const item = byId.get(r.id);
@@ -4865,6 +4914,11 @@ async function cmdScopeSet(args) {
   const newTargetKey = newScope === 'user' ? 'user' : path.resolve(process.cwd());
 
   const state = stateLib.load();
+
+  if (newScope === 'user' && !existingUserScope()) {
+    console.error(USER_SCOPE_REFUSAL);
+    return 2;
+  }
 
   if (oldScope === 'project' && !state.targets[oldTargetKey]) {
     console.error(`himmelctl: current directory is not the recorded project install (${oldTargetKey}) — run 'himmelctl scope set ${newScope}' from the adopted project's root (the same location as install/status/ensure).`);
