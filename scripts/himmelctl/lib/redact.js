@@ -162,7 +162,7 @@ function piece(s, i, inList) {
   const end = bare(s, found[2], inList);
   return [i, end, end];
 }
-function readValue(s, start, name, spans) {
+function readValue(s, start, name, found) {
   let i = start;
   let depth = 0;
   while (i < s.length) {
@@ -188,7 +188,7 @@ function readValue(s, start, name, spans) {
       continue;
     }
     const value = s.slice(from, to);
-    if (!harmless(name, value, /["']/.test(s[from - 1] || ''))) spans.push([from, to]);
+    if (!harmless(name, value, /["']/.test(s[from - 1] || ''))) found.push([from, to]);
     i = end;
     const next = stick(SIGN, s, i);
     if (next) i += next[0].length;
@@ -199,15 +199,15 @@ function readValue(s, start, name, spans) {
   return i;
 }
 function readValues(s) {
-  const spans = [];
+  const found = [];
   let covered = 0;
   SIGNED_NAME.lastIndex = 0;
   for (let m; (m = SIGNED_NAME.exec(s));) {
     const [, name, tail, sign] = m;
     const i = SIGNED_NAME.lastIndex + stick(GAP, s, SIGNED_NAME.lastIndex)[0].length;
-    if (i >= covered && inScope(name, tail, sign, s[i])) covered = readValue(s, i, name + tail, spans);
+    if (i >= covered && inScope(name, tail, sign, s[i])) covered = readValue(s, i, name + tail, found);
   }
-  return spans.map(([from, to]) => s.slice(from, to));
+  return found.map(([from, to]) => s.slice(from, to));
 }
 const WORDED = /[\w-]/;
 function hideRead(out, values) {
