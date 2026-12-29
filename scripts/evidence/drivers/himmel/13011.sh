@@ -212,33 +212,21 @@ tried plugin-wrapper 0 proj "terraform plan" "$translate" --himmel-skip "$destro
 tried project-has-the-check 0 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
 
 echo "== the runner leaves a check out by its word"
-rc=0
-node - "$PWD/scripts/hooks" <<'JS' || rc=$?
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const dir = process.argv[2];
-const runner = path.join(dir, 'run-hook-with-bash.js');
-const source = fs.readFileSync(runner, 'utf8');
-const from = source.indexOf('const LEG = [');
-if (from < 0) process.exit(3);
-const block = source.slice(from, source.indexOf('function runChainMember('));
-const switched = { ...fs, readFileSync: (file, ...rest) => (String(file).endsWith('.conf') ? 'on' : fs.readFileSync(file, ...rest)) };
-const crypto = require('node:crypto');
-const api = new Function('fs', 'os', 'path', 'crypto', `${block}; return { subjectCall, subjectAbsent };`)(switched, os, path, crypto);
-const member = path.join(dir, 'block-fork-sync-pr.sh');
-const out = (command) => {
-  const call = { tool_name: 'Bash', tool_input: { command } };
-  const subject = api.subjectCall(call, JSON.stringify(call));
-  return Boolean(subject && subject.on && api.subjectAbsent(member, subject));
-};
-process.exit(out('ls -la') && !out('gh pr list') && !out('ls | wc') ? 0 : 4);
-JS
-case "$rc" in
-    0) echo "without the word: left out; with the word, or a command not read plainly: kept" ;;
-    3) bad="$bad no-subject-table" ;;
-    *) bad="$bad subject-decision-rc$rc" ;;
-esac
+mkdir -p "$w/switched/${dot}himmel" || fail "no folder for the switch"
+printf 'on\n' >"$w/switched/${dot}himmel/chain-subject.conf"
+# shellcheck disable=SC2016 # expands in each started check, not here
+printf 'printf "%%s\\n" "$0" >>"%s/started"\n' "$w" >"$w/trace.sh"
+chained() {
+    : >"$w/started"
+    rc=0
+    printf '{"session_id":"ev","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" |
+        HOME="$w/switched" BASH_ENV="$w/trace.sh" node "$PWD/scripts/hooks/run-hook-with-bash.js" \
+            --chain "$PWD/scripts/hooks/block-fork-sync-pr.sh" >/dev/null 2>&1 || rc=$?
+    [ "$rc" = 0 ] || bad="$bad chain-rc$rc"
+    grep -q 'block-fork-sync-pr' "$w/started"
+}
+if chained 'ls -la'; then bad="$bad check-started-without-its-word"; else echo "without the word: not started"; fi
+if chained 'gh pr list'; then echo "with the word: started"; else bad="$bad check-not-started-with-its-word"; fi
 
 [ -z "$bad" ] || fail "${bad# }"
 echo "EVIDENCE-CLAIM holds"

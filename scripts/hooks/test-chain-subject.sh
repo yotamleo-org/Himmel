@@ -29,7 +29,12 @@ const [from, to, dir] = process.argv.slice(1);
 let text = fs.readFileSync(from, "utf8");
 for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".sh"))) {
   const hash = crypto.createHash("sha256").update(fs.readFileSync(`${dir}/${name}`)).digest("hex");
-  text = text.split("\n").map((line) => (line.startsWith(`  \x27${name}\x27: \x27`) ? `  \x27${name}\x27: \x27${hash}\x27,` : line)).join("\n");
+  let pin = `\x27${hash}\x27`;
+  if (name === "block-fork-sync-pr.sh") {
+    const both = crypto.createHash("sha256").update(fs.readFileSync(`${dir}/${name}`)).update(fs.readFileSync(`${dir}/lib/hook-jq.sh`));
+    pin = `\x27${both.digest("hex")}\x27, \x27lib/hook-jq.sh\x27`;
+  }
+  text = text.split("\n").map((line) => (line.startsWith(`  \x27${name}\x27: [`) ? `  \x27${name}\x27: [${pin}],` : line)).join("\n");
 }
 fs.writeFileSync(to, text);
 ' "$RUNNER" "$PINNED" "$HOOKS" || fail "no runner pinned to the fake members"
@@ -101,6 +106,8 @@ cp "$TMP/kept" "$HOOKS/block-fork-sync-pr.sh" || fail "the fake member was not r
 
 mv "$HOOKS/lib/hook-jq.sh" "$TMP/kept"
 runs block-fork-sync-pr Bash 'ls -la'
+printf 'changed\n' >"$HOOKS/lib/hook-jq.sh"
+runs block-fork-sync-pr Bash 'ls -la'
 mv "$TMP/kept" "$HOOKS/lib/hook-jq.sh" || fail "the helper was not restored"
 skips block-fork-sync-pr Bash 'ls -la'
 
@@ -116,7 +123,7 @@ names=$(sed -n "/^const SUBJECT_ROWS = /,/^}));/s/^  '\([^']*\.sh\)':.*/\1/p" "$
 [ "$(printf '%s\n' "$names" | grep -c .)" -ge 29 ] || fail "table rows not read"
 for n in $names; do
     [ -f "$ROOT/scripts/hooks/$n" ] || [ -f "$ROOT/marketplace/plugins/himmel-ops/hooks/$n" ] || fail "row without a check: $n"
-    grep -qE "^  '${n//./\\.}': '[0-9a-f]{64}',\$" "$RUNNER" || fail "row without a reviewed content: $n"
+    grep -qE "^  '${n//./\\.}': \['[0-9a-f]{64}'" "$RUNNER" || fail "row without a reviewed content: $n"
 done
 
 [ "$FAILED" = 0 ] && echo "PASS: test-chain-subject"

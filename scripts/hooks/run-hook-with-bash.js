@@ -1139,55 +1139,46 @@ const SUBJECT_ROWS = new Map(Object.entries({
   'block-vault-sweep.sh': { need: ['HIMMEL_VAULT_SWEEP_DENY'] },
 }));
 const SUBJECT_PINS = {
-  'guard-merge-compound.sh': 'ea71a9386430e170d67766a6605463a4625bca24ea84477d3e63b7aa0f558608',
-  'check-cr-marker-on-pr-create.sh': 'cfb90eb8d5ce63aad14b606c30c2974cfce84f1faa7165fa50229fffbdb731bd',
-  'block-fork-sync-pr.sh': 'ead6721fab27067f2efa6df999f1b77dbeff577117e8d43dcdb14bfae109ad24',
-  'block-jira-compound-write.sh': 'fb83a82168645211e1cf1658f504e58997f701954fa3235136d3d93798444623',
-  'block-tail-pipe-on-gates.sh': '716196f826271d94079a2dc3bd79703cce1ed57d6091549fbc2ae6b3396289b1',
-  'read-clamp.sh': 'be175b46dc65ed858bdd663f05cefddd3df0761ead3854ad07e9ad18ef91af56',
-  'block-git-stash.sh': 'a95947348418460ff826a378be700b85719b12ee4bc1f1f86683d9fcdbf0bddd',
-  'block-bare-qmd-query.sh': 'b23d74569db2d06c2aad3612fce2b96c47640b1325bf1ff949e2230fd7dd1c77',
-  'block-rogue-claude-schedule.sh': '5331384c1e82cf98ebd929f1eb3e3e8ae1224241fe1e3cd6110612aa6b1ca1b7',
-  'guard-relay-writes.sh': '12b7018bace5fd93c7e01922bad01991933d3fb688461dd98d772116667edcdc',
-  'block-subagent-release-operator.sh': '81fd17cea56b3cbe9862a0e0cd40c9c758aee7c0b207b5ec2e4608b9f48ad4de',
-  'block-station-load-test.sh': '43f7fe887ea6340aa1c727e2a89bdd3f1318a54a10a4bac1876da5dc2078cf27',
-  'block-unbounded-tmp-walk.sh': '3f0e051e69d46c8a1ff9a8d5ce25692691efa18c0cd07e3049616f593c9ce336',
-  'guard-chief-ctl-role.sh': 'c258c6fb540254ec4ca131c70520cbc7721abbaa40785165c14b1809cf77b394',
-  'guard-outside-issue-create.sh': '5caba719e916eeabdfe99ce40f7b26cafe96a358261988e8e42534e63d9540a7',
-  'allow-thread-resolve.sh': 'f79d45c7d88e336b8605c5dcd17011779bc100506cd4ad411af99c742c5899a7',
-  'block-docker-privesc.sh': 'eef1638890e0703781835dc4853b0c7e7e78593502c4b293ee88c245ff2f15d8',
-  'block-infra-destroy.sh': 'f269a998e18eb814fc77e2570c5c599f308a8d7e507fdc215b02cce27cb9a03c',
-  'block-merged-pr-commit.sh': '751f20872000c6068c10aa895b4baf2218e2385cb8c8a162ca915b1a978c5ae4',
-  'block-unresolved-cr-merge.sh': 'e21ae5beddb6c727c208c867c0d923150224ce46ac46f3dd494f4d376f9adf05',
-  'block-worker-write-fence.sh': '764cc83093622692a0558555a14cb2accb2bf1dc96049f6db693b4d98aa53178',
-  'block-graphify-egress.sh': '24378ed1a989f863af6c14e5a85744f282071b0ab49cddc65d346a146c47033d',
-  'block-lesson-enforcement-writes.sh': '877588132ff9160c929430c648405b6ab191bddf9ed55f9d25a90e1a0934d636',
-  'guard-chief-foreground.sh': 'b21e7626060c9797c854f726e8bb35c4ae9bec5d6e646ed4a1ac043146c1f755',
-  'guard-chief-kill.sh': 'a59523d5b1f3ea3d11dca1e8df81d6edb1e8180f59ca6dd2eb83701251c562bd',
-  'block-agent-native-egress.sh': '5bc67d6aff6a6d1da7889329038ee4617d1c4b22e41b4b7f97c91644f4335f7e',
-  'guard-judge-writes.sh': 'e3e495c5e9806d120bcce284e3915368ad361c7cf5e1415a9f62d6d04989ffd6',
-  'guard-rm-writes.sh': '6819b9a196d58e328cc6504131beb732391b1f0cde816d0a47026bb92a2f4def',
-  'block-vault-sweep.sh': '36425e5d99c44b50a8c96de3b39fc84e13426c22469c5c292a1b3900ca92e2e2',
+  'guard-merge-compound.sh': ['4f08bafc18fa41e1c3e53478702b40d90b5eb1ebc583d88b7489518926625487', '../lib/git-clean.sh', 'lib/hook-jq.sh'],
+  'check-cr-marker-on-pr-create.sh': ['25a23da1b643dfa1410b625b776853e65d128437df48ceee8b1482b28bf68758', '../lib/lane-grants.sh', '../lib/nwo.sh', '../lib/portable-timeout.sh', '../lib/pr-head-reviewed.sh', 'lib/hook-jq.sh'],
+  'block-fork-sync-pr.sh': ['ead6721fab27067f2efa6df999f1b77dbeff577117e8d43dcdb14bfae109ad24'],
+  'block-jira-compound-write.sh': ['1767a5e21776df91660198913e8621e4b76cef5d0635fe3be12be1fd7f529b98', '../guardrails/lib.sh', 'auto-approve-safe-bash.sh', 'lib/hook-jq.sh'],
+  'block-tail-pipe-on-gates.sh': ['fed49d3a19ad7705342b996c9a73c54dd3c92611e6bfdd33f821c675530ab545', '../guardrails/lib.sh', '../lib/bash-ast.sh', 'lib-cmdpos-clean.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
+  'read-clamp.sh': ['410373071be7eee1a04624c09078ab0ea4a52f64dce11de0de3f5ac5ccc65745', '../guardrails/lib.sh', '../lib/bash-ast.sh', '../lib/guard-empty-expansion.sh', '../lib/sha256-bin.sh', 'block-read-secrets.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/read-clamp-state.sh', 'lib/shell-tokenize.sh'],
+  'block-git-stash.sh': ['3f09a334f565b7a85b3362df20f32633b91f6c2200e99ff9d4c79b40bb550eaf', '../lib/bash-ast.sh', 'lib/hook-jq.sh'],
+  'block-bare-qmd-query.sh': ['46b590700ca6ce3af4b9513261e3d698c78573b88a58121ae108d00d54881500', '../lib/bash-ast.sh', '../lib/guard-empty-expansion.sh', 'lib/hook-jq.sh'],
+  'block-rogue-claude-schedule.sh': ['e89787d85e8dbdb127c90c5eb3b49b43869d7b2874f74fd78bc40e073177c336', '../lib/workflow-guards.sh', 'lib/hook-jq.sh'],
+  'guard-relay-writes.sh': ['4a8cb86a2caa8593858308fd9177b37289144382c1c8617b9d0be92b7ccc80a1', '../lib/handover-path.sh', '../lib/load-dotenv.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
+  'block-subagent-release-operator.sh': ['70b7e725a7b492f8f148d9692d8f1ae888fc5a3399e9f587d22be69865dd8034', 'lib/hook-jq.sh'],
+  'block-station-load-test.sh': ['a7f1a4ba0254b1f1d37452c58e93f74e960efbced5243a9b3df33357855fcdff', 'lib/hook-jq.sh'],
+  'block-unbounded-tmp-walk.sh': ['3ba8430cd456c4aa5482ba09d5fc0879f8c2f26f675d75619cf9c5fb5c492b87', '../lib/guard-empty-expansion.sh', 'lib/hook-jq.sh'],
+  'guard-chief-ctl-role.sh': ['c258c6fb540254ec4ca131c70520cbc7721abbaa40785165c14b1809cf77b394'],
+  'guard-outside-issue-create.sh': ['7a963529804a8239e25f0665bd411c7d33238450de03446ee69044bf8e33375e', '../lib/canon-path.sh', '../lib/git-clean.sh', '../lib/nwo.sh', '../lib/outside-issue-search.sh', '../lib/prim.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
+  'allow-thread-resolve.sh': ['06858d4ad02fd0f725ef19d8f20d9dddf0aa3417bacce96e9bbe97759216a7a4', '../lib/git-clean.sh', 'lib/hook-jq.sh'],
+  'block-docker-privesc.sh': ['82ec7632f0aa856192d6ce6ab9daf3eea2dec017662c917cb66c01ac0233848d', '../lib/bash-ast.sh', 'lib/hook-jq.sh'],
+  'block-infra-destroy.sh': ['68c1490445bc84a627a5edd023bffb15761b1ff844b5fc9e9b9a72d2867c148d', '../lib/bash-ast.sh', 'infra-destroy-verbs.json', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
+  'block-merged-pr-commit.sh': ['b03a05846ce06a416e67c01c61e08f1e96c3521027d7b7133bbc3ef13a8bb7b7', '../lib/branch-shipped.sh', '../lib/canon-path.sh', '../lib/coderabbit-available.sh', '../lib/coderabbit-body-findings.sh', '../lib/coderabbit-signal.sh', '../lib/coderabbit-trigger-ledger.sh', '../lib/critics-config.sh', '../lib/forge-bitbucket.sh', '../lib/forge-github.sh', '../lib/forge-localgit.sh', '../lib/forge-none.sh', '../lib/forge.sh', '../lib/gh-graphql-budget.sh', '../lib/gh-quota.sh', '../lib/gh-read.sh', '../lib/load-dotenv.sh', '../lib/model-family.cjs', '../lib/nwo.sh', '../lib/prim.sh', '../lib/project-mode.sh', '../lib/resolve-node.sh', '../lib/review-ledger-evidence.sh', '../lib/review-merge-gate.sh', '../lib/timeout-bin.sh', 'lib/hook-jq.sh'],
+  'block-unresolved-cr-merge.sh': ['0fc3a5a61b652b5bb596b6f4fe2462ec81e0ff8d585d3802e298766c9232d9a4', '../lib/canon-path.sh', '../lib/ci-green-gate.sh', '../lib/coderabbit-available.sh', '../lib/coderabbit-body-findings.sh', '../lib/coderabbit-signal.sh', '../lib/coderabbit-trigger-ledger.sh', '../lib/critics-config.sh', '../lib/forge-bitbucket.sh', '../lib/forge-github.sh', '../lib/forge-localgit.sh', '../lib/forge-none.sh', '../lib/forge.sh', '../lib/gh-graphql-budget.sh', '../lib/gh-quota.sh', '../lib/gh-read.sh', '../lib/git-clean.sh', '../lib/go-gate.sh', '../lib/handover-path.sh', '../lib/himmel-tmp.sh', '../lib/interaction-call.sh', '../lib/load-dotenv.sh', '../lib/model-family.cjs', '../lib/nwo.sh', '../lib/prim.sh', '../lib/project-mode.sh', '../lib/resolve-node.sh', '../lib/review-ledger-evidence.sh', '../lib/review-merge-gate.sh', '../lib/timeout-bin.sh', '../lib/user-slug.sh', 'lib/hook-jq.sh'],
+  'block-worker-write-fence.sh': ['952f52147bf48152d47ef229f00e84bac22802db956552a2bb03967626e45975', 'lib/hook-jq.sh'],
+  'block-graphify-egress.sh': ['c227bbbb798549b7559f1f451b6aac03a592b34fb035ac701336c6cef5f617c3', '../guardrails/graphify-fence.sh', '../guardrails/lib.sh', '../guardrails/phi-egress-lib.sh', '../lib/bash-ast.sh', '../lib/handover-path.sh', 'lib/hook-jq.sh'],
+  'block-lesson-enforcement-writes.sh': ['0bdb236c4135bd97b9bf20140ec2bac4841b322ceb1f939cff52135d1d622e7a', '../guardrails/lesson-write-fence.sh', '../guardrails/lib.sh', 'lib/hook-jq.sh'],
+  'guard-chief-foreground.sh': ['374ca1f042a15463de16d4921f3844e8aaa8458ecb5690f4167afee49e166af8', '../lib/bash-ast.sh', '../lib/session-name.sh', 'lib/hook-jq.sh'],
+  'guard-chief-kill.sh': ['d8b2da33f4737e6f449806607392571a4bcf3d866b89e859e2c6e754caab86f9', '../lanes/lib/claude-sessions.sh', '../lib/proc-descendants.sh', '../lib/session-name.sh', 'lib/guard-unwrap.sh', 'lib/hook-jq.sh', 'lib/shell-tokenize.sh'],
+  'block-agent-native-egress.sh': ['5bc67d6aff6a6d1da7889329038ee4617d1c4b22e41b4b7f97c91644f4335f7e'],
+  'guard-judge-writes.sh': ['e3e495c5e9806d120bcce284e3915368ad361c7cf5e1415a9f62d6d04989ffd6'],
+  'guard-rm-writes.sh': ['6819b9a196d58e328cc6504131beb732391b1f0cde816d0a47026bb92a2f4def'],
+  'block-vault-sweep.sh': ['c28b2eb1db37a10449c481254c5ba822fcb145585861c46e9c78364e7a7d904d', 'block-agent-native-egress.sh'],
 };
 const PLAIN_COMMAND_RE = /^[A-Za-z0-9 _./:=,@+%-]+$/;
 const SUBJECT_LOG_BYTES = 8 * 1024 * 1024;
-const SUBJECT_LIBS =['lib/hook-jq.sh', 'lib/guard-unwrap.sh', '../lib/workflow-guards.sh'];
-
-function readable(file) {
-  try {
-    fs.accessSync(file, fs.constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function subjectCall(call, raw) {
   const command = call && call.tool_name === 'Bash' && call.tool_input ? call.tool_input.command : null;
   if (typeof command !== 'string' || !PLAIN_COMMAND_RE.test(command)) return null;
   const lower = command.toLowerCase();
   if (lower.includes('eval')) return null;
-  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && runnable(path.join(dir, 'jq')))) return null;
+  const jq = process.platform === 'win32' ? 'jq.exe' : 'jq';
+  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && runnable(path.join(dir, jq)))) return null;
   let on = false;
   try {
     on = fs.readFileSync(path.join(os.homedir(), '.himmel', 'chain-subject.conf'), 'utf8').trim() === 'on';
@@ -1210,7 +1201,10 @@ function asReviewed(member, reviewed) {
   if (!reviewed.has(member)) {
     let same = false;
     try {
-      same = crypto.createHash('sha256').update(fs.readFileSync(member)).digest('hex') === SUBJECT_PINS[path.basename(member)];
+      const [pin, ...loads] = SUBJECT_PINS[path.basename(member)];
+      const digest = crypto.createHash('sha256').update(fs.readFileSync(member));
+      for (const file of loads) digest.update(fs.readFileSync(path.join(path.dirname(member), file)));
+      same = digest.digest('hex') === pin;
     } catch {
       same = false;
     }
@@ -1222,8 +1216,6 @@ function asReviewed(member, reviewed) {
 function subjectAbsent(member, subject) {
   const row = subject && SUBJECT_ROWS.get(path.basename(member));
   if (!row || !asReviewed(member, subject.reviewed)) return false;
-  const dir = path.dirname(member);
-  if (path.basename(path.dirname(dir)) === 'scripts' &&!SUBJECT_LIBS.every((lib) => readable(path.join(dir, lib)))) return false;
   const set = (name) => Boolean(process.env[name]);
   if (row.need && !row.need.some(set)) return true;
   if (!row.words || (row.or && row.or.some(set))) return false;
@@ -1606,7 +1598,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     integrityCache,
     input: guardPayload(memberInput, memberCall),
     hookInput,
-    subject: subjectCall(memberCall, memberInput),
+    subject: subjectCall(memberCall, guardPayload(memberInput, memberCall)),
     fast: { verdict: 'none', reason: claudeLane(input, hookInput, memberInput) ? 'not-consulted' : 'lane' },
     sessionId,
     startedAt: chainStartedAt,
