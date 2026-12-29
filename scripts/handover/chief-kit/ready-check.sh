@@ -2104,6 +2104,17 @@ pr_fetch() {
     fi
     [ -z "$pr_mb_err" ]
 }
+pr_merge_base() {
+    pr_fetch || return 1
+    if [ "$pr_mb_done" -eq 0 ]; then
+        pr_mb_done=1
+        if ! pr_mb=$(git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || [ -z "$pr_mb" ]; then  # swallow-ok: rc checked, a failure FAILs its caller
+            pr_mb=""
+            pr_mb_err="cannot read the merge-base with origin/main"
+        fi
+    fi
+    [ -z "$pr_mb_err" ]
+}
 paper_walk() {
     local c=$1 line p
     printf '%s\n' "$c"
@@ -2236,18 +2247,6 @@ $ev_res" ;;
         printf '%s\n' "$ev_out" | sed -n 's/^PASS /[PASS] 25. evidence: /p'
     fi
 fi
-
-pr_merge_base() {
-    pr_fetch || return 1
-    if [ "$pr_mb_done" -eq 0 ]; then
-        pr_mb_done=1
-        if ! pr_mb=$(git merge-base refs/remotes/origin/main "$SHA" 2>/dev/null) || [ -z "$pr_mb" ]; then  # swallow-ok: rc checked, a failure FAILs its caller
-            pr_mb=""
-            pr_mb_err="cannot read the merge-base with origin/main"
-        fi
-    fi
-    [ -z "$pr_mb_err" ]
-}
 
 pr_ns_rows=""
 pr_ns_done=0
