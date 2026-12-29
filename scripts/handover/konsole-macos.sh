@@ -54,7 +54,7 @@ if [ -n "$WORKDIR" ] && [ ! -d "$WORKDIR" ]; then
 fi
 
 if [ "${ARM_TERMINAL_APP:-}" = "none" ]; then
-    echo "konsole-macos: ARM_TERMINAL_APP=none is not supported here - headed-arm needs a real TTY, so this launcher has no headless mode (arm-resume.sh's crontab arms are the path that does)" >&2
+    echo "konsole-macos: ARM_TERMINAL_APP=none is not supported here - headed-arm needs a real TTY, so this launcher has no headless mode" >&2
     exit 2
 fi
 TERM_APP="$(macos_resolve_term_app konsole-macos)"
