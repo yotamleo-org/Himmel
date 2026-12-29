@@ -172,6 +172,16 @@ test('an arrow behind a dashed name is hidden in a hook command', () => {
   for (const plain of ['run the check => done', 'count => 12345']) assert.equal(filter.redact(plain), plain);
 });
 
+test('a code under a password name and a letters-only credential are hidden in a hook command', () => {
+  const code = '482913';
+  const rows = [
+    ...['{"password_reset_tokens": ["' + code + '"]}', 'password_reset_tokens => ["' + code + '"]', 'password_reset_tokens => ' + code, 'reset_tokens => ["' + code + '"]'].map((text) => [text, code]),
+    ...['zqKm'.repeat(4), 'zqkm'.repeat(3) + '=='].flatMap((value) => ['Basic', 'Bearer'].map((word) => ['use ' + word + ' "' + value + '" now', value])),
+  ];
+  assert.equal(readable(rows), '');
+  assert.equal(filter.redact('send password => ' + MADE_14243 + '= status=ready').includes('status=ready'), true);
+});
+
 test('everything behind the sign of a secret name is hidden in a hook command', () => {
   const q = (v) => '"' + v + '"';
   const M = MADE_14243;

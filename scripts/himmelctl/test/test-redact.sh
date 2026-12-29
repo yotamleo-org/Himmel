@@ -342,6 +342,19 @@ JOBS.Z = [
   ...['secrets', 'api_key'].flatMap((name) => ['{' + q(name) + ': ["a\\\\b", ' + q(MADE) + ']}', '{' + q(name) + ': ["a\\"b", ' + q(MADE) + ']}', name + ' = [[' + q(MADE) + ']]', name + ': [["first"], [' + q(MADE) + ']]', q(name) + ': ["first-one", "' + MADE, name + ' = [YWJjZA==, ' + q(MADE) + ']', name + ': [' + q(MADE + 'Bearer') + ']']).map((text) => [text, MADE]),
   ...['{"passwords": ["sunshine", "two"]}', 'password => sunshine', 'db_password => "sunshine" end'].map((text) => [text, 'sunshine']),
 ];
+const DIGIT_CODE = '482913';
+JOBS.AD = [
+  ...['{"password_reset_tokens": ["' + DIGIT_CODE + '"]}', 'password_reset_tokens => ["' + DIGIT_CODE + '"]', 'password_reset_tokens => ' + DIGIT_CODE, 'reset_tokens => ["' + DIGIT_CODE + '"]'].map((text) => [text, DIGIT_CODE]),
+  ...['zqKm'.repeat(4), 'zqkm'.repeat(3) + '=='].flatMap((value) => ['Basic', 'Bearer'].map((word) => ['use ' + word + ' "' + value + '" now', value])),
+];
+row('group AD: a code under a password name and a letters-only credential are hidden', () => eq(seen(redact, 'AD'), ''));
+row('group AD: the field behind a padded password stays', () => {
+  for (const lead of ['secret-key=', 'password => ', 'db-password: "x" secret-key => ']) {
+    const out = redact(lead + MADE + '= status=ready');
+    hides(out, MADE);
+    eq(out.includes('status=ready'), true, out);
+  }
+});
 row('group Z: everything behind the sign is hidden', () => eq(seen(redact, 'Z'), ''));
 row('group Z: the whole text is as expected', () => {
   for (const [text, want] of [
