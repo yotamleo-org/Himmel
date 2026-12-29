@@ -8,6 +8,11 @@ export HIMMEL_BILLED_OK=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/graphify-ab-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
+git clone -q --shared --no-checkout "$HERE/../../.." "$W/repo" || exit 1
+fixture="$W/repo/scripts/eval/graphify-ab"
+mkdir -p "$fixture" || exit 1
+cp "$HERE/run.sh" "$HERE/tasks.json" "$HERE/truth.py" "$HERE/summarize.py" "$fixture/" || exit 1
+HERE="$fixture"
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
@@ -49,6 +54,7 @@ export GRAPHIFY_AB_SEED="$W/seed-stub"
 (cd "$W" && CLAUDE_BIN="$W/claude" BANK_PREFLIGHT="$W/pf-ok" bash "$HERE/run.sh" run --reps 1 --tasks t5-qmd-only-profiles --out rel-out > "$W/run3.log" 2>&1) &
 relative_pid=$!
 CLAUDE_BIN="$W/claude" BANK_PREFLIGHT="$W/pf-ok" bash "$HERE/run.sh" run --reps 2 --tasks t5-qmd-only-profiles --out "$OUT" > "$W/run.log" 2>&1
+[ -f "$OUT/seed.args" ] || cat "$W/run.log" >&2
 eq "seed: the sweep seeds its checkout from the repo" "2|$(cd "$HERE/../../.." && pwd)|$(cd "$OUT" && pwd)/checkout" "$(head -3 "$OUT/seed.args" 2>/dev/null | paste -sd'|' -)"
 eq "stub sweep wrote 4 raw runs" "4" "$(find "$OUT/raw" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
 eq "stub sweep: arm B correct, arm A wrong" "A:False,B:True" "$(py -c '
