@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$WORK/holdbin"
 cat > "$WORK/holdbin/awk" <<EOF
 #!/usr/bin/env bash
-case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; n=0; while [ ! -e "$WORK/holdbin/sent" ] && [ \$n -lt 600 ]; do sleep 0.05; n=\$((n + 1)); done ;; esac
+case "\${!#}" in *.wait.digest) : > "$WORK/holdbin/held"; n=0; while [ ! -e "$WORK/holdbin/sent" ] && [ \$n -lt 600 ]; do sleep 0.05; n=\$((n + 1)); done; sleep 1 ;; esac
 exec "$(command -v awk)" "\$@"
 EOF
 chmod +x "$WORK/holdbin/awk"
