@@ -7,6 +7,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TOOL="$HERE/transcript-archive.sh"
 . "$HERE/../lib/himmel-tmp.sh" || exit 1
+. "$HERE/../lib/portable-time.sh" || exit 1
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
@@ -55,11 +56,17 @@ esac
 SHIM
 chmod +x "$WORK/shim/zstd"
 
+days_ago() {
+    local days="$1"
+    shift
+    portable_touch_ago "$((days * 1440))" "$@" || exit 1
+}
+
 mk() {
     local rel="$1" days="$2" lines="${3:-300}"
     mkdir -p "$SRC/$(dirname "$rel")"
     awk -v n="$lines" -v f="$rel" 'BEGIN { for (i = 0; i < n; i++) printf "{\"n\":%d,\"file\":\"%s\",\"text\":\"synthetic line %d\"}\n", i, f, i }' > "$SRC/$rel"
-    touch -d "$days days ago" "$SRC/$rel"
+    days_ago "$days" "$SRC/$rel"
 }
 
 build_store() {
@@ -76,7 +83,7 @@ build_store() {
     mk top-level-old.jsonl 90
     mkdir -p "$WORK/outside"
     printf 'outside\n' > "$WORK/outside/secret.jsonl"
-    touch -d "90 days ago" "$WORK/outside/secret.jsonl"
+    days_ago 90 "$WORK/outside/secret.jsonl"
     ln -s "$WORK/outside/secret.jsonl" "$SRC/proj-a/link.jsonl"
     ln -s "$WORK/outside" "$SRC/proj-b/linkdir"
 }
@@ -148,7 +155,7 @@ out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
 
 echo "== a changed file is copied again"
 printf '{"n":9999,"appended":true}\n' >> "$SRC/proj-a/old1.jsonl"
-touch -d "60 days ago" "$SRC/proj-a/old1.jsonl"
+days_ago 60 "$SRC/proj-a/old1.jsonl"
 out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(grep -c ' copied ' <<< "$out")" -eq 1 ] && [ "$(ledger_rows)" -eq $((rows + 1)) ] && pass "one changed file re-copied" || fail "recopy wrong (rc=$rc): $out"
 "$REAL_ZSTD" -dc "$DEST/proj-a/old1.jsonl.zst" | cmp -s - "$SRC/proj-a/old1.jsonl" && pass "archive holds the new bytes" || fail "archive holds old bytes"
@@ -201,7 +208,7 @@ out="$(HIMMEL_TMP_ROOT="$WORK" SHIM_RIVAL="$WORK/rival" SHIM_TOOL="$TOOL" SHIM_S
 
 echo "== what a stopped run left behind goes after a day"
 : > "$DEST/proj-a/gone.jsonl.zst.partial.111"
-touch -d "3 days ago" "$DEST/proj-a/gone.jsonl.zst.partial.111"
+days_ago 3 "$DEST/proj-a/gone.jsonl.zst.partial.111"
 : > "$DEST/proj-a/live.jsonl.zst.partial.222"
 out="$(run --source "$SRC" --dest "$DEST")"
 [ ! -e "$DEST/proj-a/gone.jsonl.zst.partial.111" ] && pass "an old leftover is removed" || fail "the old leftover stays: $out"
@@ -212,9 +219,9 @@ CDEST="$WORK/codex-archive"
 mkc() {
     mkdir -p "$CSRC/$(dirname "$1")"
     awk -v f="$1" 'BEGIN { for (i = 0; i < 200; i++) printf "{\"n\":%d,\"file\":\"%s\"}\n", i, f }' > "$CSRC/$1"
-    touch -d "$2 days ago" "$CSRC/$1"
+    days_ago "$2" "$CSRC/$1"
 }
-mkcz() { mkc "$1" "$2"; "$REAL_ZSTD" -q --rm "$CSRC/$1" -o "$CSRC/$1.zst" && touch -d "$2 days ago" "$CSRC/$1.zst"; }
+mkcz() { mkc "$1" "$2"; "$REAL_ZSTD" -q --rm "$CSRC/$1" -o "$CSRC/$1.zst" && days_ago "$2" "$CSRC/$1.zst"; }
 csnap() { (cd "$1" && find . -printf '%p %y %s %T@\n' | sort && find . -type f -exec sha256sum {} + | sort) | sha256sum; }
 build_codex() {
     rm -rf "$CSRC" "$CDEST"
@@ -225,7 +232,7 @@ build_codex() {
     mkc rollout-2026-12-01T10-00-00-eeee.jsonl 3
     mkcz rollout-2026-12-02T10-00-00-ffff.jsonl 3
     printf 'not a session\n' > "$CSRC/notes.txt"
-    touch -d "60 days ago" "$CSRC/notes.txt"
+    days_ago 60 "$CSRC/notes.txt"
 }
 
 echo "== codex: compressed and top-level files are copied"
@@ -261,7 +268,7 @@ out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && fail "setup: late turn already archived"
 printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
 "$REAL_ZSTD" -q --rm "$CSRC/$a.jsonl" -o "$CSRC/$a.jsonl.zst"
-touch -d "50 days ago" "$CSRC/$a.jsonl.zst"
+days_ago 50 "$CSRC/$a.jsonl.zst"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 [ "$rc" -eq 0 ] && grep -q "copied $a.jsonl.zst" <<< "$out" && cmp -s "$CSRC/$a.jsonl.zst" "$CDEST/$a.jsonl.zst" && "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && pass "the updated .zst replaced the older shorter copy" || fail "updated zst not re-copied (rc=$rc): $out"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
@@ -272,7 +279,7 @@ build_codex
 printf '{"n":999,"late":"appended turn"}\n' >> "$CSRC/$a.jsonl"
 "$REAL_ZSTD" -q "$CSRC/$a.jsonl" -o "$CSRC/$a.jsonl.zst"
 mkc "$a.jsonl" 60
-touch -d "50 days ago" "$CSRC/$a.jsonl.zst"
+days_ago 50 "$CSRC/$a.jsonl.zst"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 [ "$rc" -eq 0 ] && "$REAL_ZSTD" -dc "$CDEST/$a.jsonl.zst" | grep -q late && pass "the newer file wins" || fail "the older twin was copied (rc=$rc): $out"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"
@@ -281,7 +288,7 @@ grep -q 'nothing to copy' <<< "$out" && pass "and the two files do not take turn
 echo "== codex: a corrupt .zst is refused and named"
 build_codex
 printf 'not a zstd stream' > "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
-touch -d "60 days ago" "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
+days_ago 60 "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'REFUSED rollout-2026-10-02T10-00-00-bbbb.jsonl.zst' <<< "$out" && pass "exit 1 and the file is named" || fail "corrupt zst rc=$rc: $out"
 [ ! -e "$CDEST/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" ] && ! grep -q 'bbbb' "$CDEST/ledger.tsv" && [ -z "$(find "$CDEST" -name '*.partial*')" ] && pass "not copied, not recorded, no partial left" || fail "corrupt zst was kept"
@@ -329,9 +336,9 @@ PY
 python3 -I "$WORK/hold-db.py" "$ASRC/conv-live.db" "$WORK/db-ready" "$WORK/db-stop" &
 holder=$!
 for _ in $(seq 1 100); do [ -e "$WORK/db-ready" ] && break; sleep 0.1; done
-touch -d "60 days ago" "$ASRC/conv-live.db" "$ASRC/conv-live.db-wal" "$ASRC/conv-live.db-shm"
-mkdir -p "$ASRC/old" && sqlite3 "$ASRC/old/conv-quiet.db" "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t (v) VALUES ('a'),('b');" && touch -d "60 days ago" "$ASRC/old/conv-quiet.db"
-printf 'x\n' > "$ASRC/old/log.jsonl"; touch -d "60 days ago" "$ASRC/old/log.jsonl"
+days_ago 60 "$ASRC/conv-live.db" "$ASRC/conv-live.db-wal" "$ASRC/conv-live.db-shm"
+mkdir -p "$ASRC/old" && sqlite3 "$ASRC/old/conv-quiet.db" "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT); INSERT INTO t (v) VALUES ('a'),('b');" && days_ago 60 "$ASRC/old/conv-quiet.db"
+printf 'x\n' > "$ASRC/old/log.jsonl"; days_ago 60 "$ASRC/old/log.jsonl"
 asnap() { (cd "$ASRC" && find . -type f ! -name '*-shm' -exec sha256sum {} + | sort) | sha256sum; }
 abefore="$(asnap)"
 mkdir -p "$WORK/rc-home"; printf '.headers on\n.mode box\n' > "$WORK/rc-home/.sqliterc"
@@ -357,7 +364,7 @@ echo "== antigravity: a closed database in write-ahead mode is copied without a 
 rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"
 q="$ASRC/closed 100% #1?.db"
 sq "$q" "PRAGMA journal_mode=WAL; CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('a'),('b'),('c');" >/dev/null
-touch -d "60 days ago" "$q"
+days_ago 60 "$q"
 abefore="$(cd "$ASRC" && ls -lA)"
 out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 "$REAL_ZSTD" -dc "$ADEST/closed 100% #1?.db.zst" > "$WORK/open/w.db" 2>/dev/null
@@ -368,7 +375,7 @@ echo "== antigravity: a database written to during the copy waits for the next r
 rm -rf "$ADEST"
 out="$(SHIM_WRITE="$q" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 3 ] && grep -q 'CHANGED closed' <<< "$out" && [ -z "$(find "$ADEST" -name '*.zst')" ] && [ ! -s "$ADEST/ledger.tsv" ] && pass "a new turn in the database: not copied, not recorded, exit 3" || fail "changed database rc=$rc: $out"
-touch -d "60 days ago" "$q"
+days_ago 60 "$q"
 out="$(SHIM_WRITE="$q-wal" run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 3 ] && [ ! -s "$ADEST/ledger.tsv" ] && pass "a new turn in the write-ahead file: the same" || fail "changed write-ahead file rc=$rc: $out"
 out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
@@ -391,7 +398,7 @@ for end in ("", "-journal"):
 c.execute("ROLLBACK")
 PY
 python3 -I "$WORK/torn.py" "$WORK/torn/t.db" "$ASRC/torn.db" || fail "setup: no torn database"
-touch -d "60 days ago" "$ASRC/torn.db" "$ASRC/torn.db-journal"
+days_ago 60 "$ASRC/torn.db" "$ASRC/torn.db-journal"
 [ "$(sq "file:$ASRC/torn.db?immutable=1" "SELECT count(*) > 0 FROM t WHERE v LIKE 'half %'" 2>/dev/null)" = 1 ] && pass "without its journal the database shows rows that were never committed" || fail "the fixture holds no uncommitted row"
 abefore="$(asnap)"
 out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
@@ -399,7 +406,7 @@ out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 
 echo "== antigravity: a database that will not open is refused and named"
 rm -rf "$ASRC" "$ADEST"; mkdir -p "$ASRC"
-printf 'this is not a database' > "$ASRC/broken.db"; touch -d "60 days ago" "$ASRC/broken.db"
+printf 'this is not a database' > "$ASRC/broken.db"; days_ago 60 "$ASRC/broken.db"
 out="$(run --kind antigravity --source "$ASRC" --dest "$ADEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'FAILED broken.db' <<< "$out" && [ ! -e "$ADEST/broken.db.zst" ] && pass "refused, named, not copied" || fail "broken db rc=$rc: $out"
 
