@@ -88,6 +88,9 @@ pd_inv_out="$(bash "$SUT" --pool-dispositions --doc "$pd_inv_doc" < "$W/pool-inv
 contains 'all real tickets dispositioned with one unknown annotation keeps undispositioned at 0' "$pd_inv_out" '# pool-counts 2/0/2/0'
 contains 'unknown annotation is counted separately in # pool-invalid' "$pd_inv_out" '# pool-invalid 1'
 contains 'unknown annotation still emits # pool-unresolved invalid for the waiter' "$pd_inv_out" '# pool-unresolved invalid '"$KP"'-999 '
+{ cat "$W/handover/pool-inv-chief.md"; printf '\n## Live state\npool-disposition: '"$KP"'-999 question operator decision 269\n'; } > "$W/handover/pool-inv-twice.md"
+pd_twice_out="$(bash "$SUT" --pool-dispositions --doc "$W/handover/pool-inv-twice.md" < "$W/pool-inv.rows" 2>/dev/null)"
+contains 'two invalid annotation lines for one ticket count as two' "$pd_twice_out" '# pool-invalid 2'
 grep -v "$KP-999" "$pd_inv_doc" > "$W/handover/pool-inv-clean.md"
 pd_clean_out="$(bash "$SUT" --pool-dispositions --doc "$W/handover/pool-inv-clean.md" < "$W/pool-inv.rows" 2>/dev/null)"
 contains 'removing the unknown annotation keeps open=dispositioned=2 and undispositioned=0' "$pd_clean_out" '# pool-counts 2/0/2/0'
