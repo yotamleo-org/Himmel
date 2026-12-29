@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # state-feed-cadence.sh — the state-database feed every 5 minutes and the hourly chores the old tick did, without a chief tick.
-# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: worktree prune, plan index.
+# run: open PRs -> observe.sh --ingest-now, hold-auto-release.sh, codex-reset-alert.ts. run-hourly: worktree inventory and prune, plan index.
 # Replaces the station's himmel-state-soak timer. Linux only (observe.sh needs flock and /proc).
 set -uo pipefail
 
@@ -161,7 +161,12 @@ cmd_run_hourly() {
             rm -f "$prs.tmp.$$"; echo "ERR state-feed: worktree pr-cache failed; no prune this hour"; rc=1; prs=""
         fi
     fi
-    if [ -s "$prs" ]; then
+    if [ -s "$prs" ] && ! timeout -k 5 600 node "$IMPORT_WORK" "$(work_dir "$repo")" "$repo" "$prs"; then
+        echo "ERR state-feed: worktree inventory failed; no prune this hour"; rc=1; prs=""
+    fi
+    if ! bash "$ROOT/scripts/lib/worktree-ceiling.sh" prune-allowed; then
+        echo "state-feed: worktree clean-up is off (DOCTORCAD_WORKTREE_PRUNE); no prune this hour"
+    elif [ -s "$prs" ]; then
         (cd "$repo" && timeout -k 5 600 bash "$WORKTREE" prune --time-budget 240 --pr-cache "$prs" </dev/null) || { echo "ERR state-feed: worktree prune failed"; rc=1; }
     fi
 

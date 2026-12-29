@@ -352,17 +352,23 @@ if apply:
         pass_lock_fd = os.open(os.path.join(archive_dir, ".librarian.lock"), os.O_RDWR | os.O_CREAT, 0o644)
         try:
             fcntl.flock(pass_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             print("SKIP running")
             sys.exit(0)
+        except OSError as exc:
+            print("FAIL lock %s: %s" % (archive_dir, exc), file=sys.stderr)
+            sys.exit(1)
 elif bucket_pass and os.path.exists(os.path.join(archive_dir, ".librarian.lock")):
     try:
         fd = os.open(os.path.join(archive_dir, ".librarian.lock"), os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             print("SKIP running")
             sys.exit(0)
+        except OSError as exc:
+            print("FAIL lock %s: %s" % (archive_dir, exc), file=sys.stderr)
+            sys.exit(1)
         os.close(fd)
     except OSError:
         pass

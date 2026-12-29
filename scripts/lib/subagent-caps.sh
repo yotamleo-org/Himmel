@@ -54,7 +54,7 @@ subagent_caps_prepare_launch() {
             tmp="$(mktemp -u "$root/session.XXXXXX" 2>/dev/null)" || tmp="$root/session.p$$x$RANDOM"
             SUBAGENT_CAPS_PLANNED="$tmp"
         fi
-        if [ -n "$tmp" ] || tmp="$(himmel_tmp_mkdir session)"; then
+        if [ -n "$tmp" ] || tmp="$(himmel_tmp_mkdir session tree)"; then
             SUBAGENT_CAPS_ENV+=("TMPDIR=$tmp" "CLAUDE_CODE_TMPDIR=/tmp")
         fi
     fi

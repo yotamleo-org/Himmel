@@ -151,7 +151,7 @@ write_floor_artifact() {
     local tmp="$1" head="$2" hash="${3:-}" unsigned="${4:-}" base art
     git -C "$tmp" push -q origin main >/dev/null 2>&1
     base=$(git -C "$tmp" rev-parse --verify refs/heads/main)
-    [ -n "$hash" ] || hash=$(git -C "$tmp" diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
+    [ -n "$hash" ] || hash=$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git -C "$tmp" hash-object --stdin)
     mkdir -p "$tmp/.git/cr-floor"
     art="$tmp/.git/cr-floor/$head.json"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"claude-floor","family":"claude","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -1161,6 +1161,20 @@ write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
 run_clear "$tmp" 14 "cross-model required + claude-only floor → exit 14"
 if marker_exists "$tmp"; then pass; else fail "cross-model required, claude-only: marker must REMAIN"; fi
 rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok_claude "${sha:0:8}")"
+pin_dir=$(fixture_mktemp_dir) || exit 1
+printf '{"version":1,"ledger_path":"%s","accounts":{"A":{"organization_id":"org-a","cycle_id":"cycle-a","cap_usd":"1.00"}}}\n' \
+    "$pin_dir/ledger.json" > "$pin_dir/config.json"
+export HIMMEL_API_CREDIT_CONFIG="$pin_dir/config.json" HIMMEL_API_CREDIT_SNAPSHOT="$pin_dir/snapshot.json"
+node "$SCRIPT_DIR/../lib/api-affinity.mjs" set --kind critic --model claude-opus-5-6 --account A --ttl 3600
+if [ "$(node "$SCRIPT_DIR/../lib/api-affinity.mjs" get --kind critic --model claude-opus-5-6)" = A ]; then pass; else fail "N3c: the critic pin must be live"; fi
+run_clear "$tmp" 14 "N3c: a live critic pin + claude-only floor → exit 14"
+if marker_exists "$tmp"; then pass; else fail "N3c: a live critic pin must not clear the marker"; fi
+unset HIMMEL_API_CREDIT_CONFIG HIMMEL_API_CREDIT_SNAPSHOT
+rm -rf "$tmp" "$pin_dir"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
@@ -3015,7 +3029,7 @@ sha=$(git -C "$tmp" rev-parse HEAD); mid=$(git -C "$tmp" rev-parse HEAD~1)
 write_marker "$tmp" "$sha"
 mkdir -p "$tmp/.git/cr-floor"
 printf '{"schema":1,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","findings":[]}\n' \
-    "$sha" "$mid" "$(git -C "$tmp" diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
+    "$sha" "$mid" "$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "5x floor artifact based on a mid-branch commit -> exit 14"
@@ -3031,7 +3045,7 @@ sha=$(git -C "$tmp" rev-parse HEAD); mid=$(git -C "$tmp" rev-parse HEAD~1)
 write_marker "$tmp" "$sha"
 mkdir -p "$tmp/.git/cr-floor"
 printf '{"schema":1,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","findings":[]}\n' \
-    "$sha" "$mid" "$(git -C "$tmp" diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
+    "$sha" "$mid" "$(git -C "$tmp" -c core.abbrev=10 diff --no-color --no-ext-diff "$mid...$sha" | git -C "$tmp" hash-object --stdin)" > "$tmp/.git/cr-floor/$sha.json"
 write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota-5h)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "5y base on a local main holding a mid-branch commit -> exit 14"
@@ -4836,7 +4850,7 @@ single_artifact() {
     local t="$1" head="$2" model="$3" fam="$4" base hash art
     git -C "$t" push -q origin main >/dev/null 2>&1
     base=$(git -C "$t" rev-parse --verify refs/heads/main)
-    hash=$(git -C "$t" diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
+    hash=$(git -C "$t" -c core.abbrev=10 diff --no-color --no-ext-diff "$base...$head" | git -C "$t" hash-object --stdin)
     mkdir -p "$t/.git/cr-floor"
     art="$t/.git/cr-floor/$head.json"
     printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"00000000-0000-4000-8000-000000000001","dispatch_id":"00000000-0000-4000-8000-0000000000d1","model":"%s","family":"%s","same_model":true,"context_free":true,"findings":[]}\n' \
@@ -5062,6 +5076,68 @@ write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(pushback_row "${sha:0:8}" sug 'scripts/cr/x.sh:42 already guards it')"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "evidence-backed pushback on a sug finding clears → exit 0"
+rm -rf "$tmp"
+
+stub_judge_go_at() {
+    local t="$1" at="$2"
+    mv "$t/scripts/cr/review-round.sh" "$t/scripts/cr/review-round.real.sh"
+    # shellcheck disable=SC2016  # the $-refs belong to the stub script being written
+    printf '#!/usr/bin/env bash\nif [ "${1:-}" = judge-go ]; then case " $* " in *" --head %s "*) echo jTEST/GO; exit 0 ;; *) echo "review-round: no judge GO at this head" >&2; exit 8 ;; esac; fi\nexec bash "${BASH_SOURCE[0]%%/*}/review-round.real.sh" "$@"\n' "$at" > "$t/scripts/cr/review-round.sh"
+}
+floor_case() {
+    make_repo || exit 1
+    review_b "$tmp" "$1" "echo the fix"
+    case "$2" in
+        tip) stub_judge_go_at "$tmp" "$B" ;;
+        reviewed) stub_judge_go_at "$tmp" "$sha" ;;
+        none) ;;
+    esac
+    [ "$3" = no ] || write_floor_artifact "$tmp" "$sha"
+    write_ledger "$tmp" "$(avail_ok_floor "$sha")" "$(avail_reason "$sha" codex unavailable quota)"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+floor_refused() {
+    local name="$1" head="$2"
+    if marker_exists "$tmp"; then pass; else fail "$name: marker must REMAIN"; fi
+    if grepq "$LAST_CLEAR_OUT" -F "no floor artifact at" && grepq "$LAST_CLEAR_OUT" -F "cr-floor/$head.json"; then pass; else
+        fail "$name: the refusal must name the artifact asked for ($head): $LAST_CLEAR_OUT"; fi
+}
+export CR_REQUIRE_CROSS_MODEL=1 CR_FLOOR_FALLBACK=claude-only
+
+floor_case f.txt tip yes
+run_clear "$tmp" 0 "14a judge GO at the tip + floor artifact at the reviewed head -> exit 0"
+if marker_exists "$tmp"; then fail "14a: marker must be cleared"; else pass; fi
+rm -rf "$tmp"
+
+floor_case merge none yes
+run_clear "$tmp" 14 "14b no judge GO: a merge tip still needs its own floor artifact -> exit 14"
+floor_refused 14b "$B"
+rm -rf "$tmp"
+
+floor_case f.txt none yes
+run_clear "$tmp" 14 "14c no judge GO: a fix commit after the reviewed head is refused -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "14c: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+floor_case merge reviewed yes
+run_clear "$tmp" 14 "14d a judge GO at another head does not move the floor artifact -> exit 14"
+floor_refused 14d "$B"
+rm -rf "$tmp"
+
+floor_case f.txt tip no
+run_clear "$tmp" 14 "14e judge GO at the tip but no floor artifact at the reviewed head -> exit 14"
+floor_refused 14e "$sha"
+rm -rf "$tmp"
+
+unset CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK
+
+single_repo '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' || exit 1
+review_b "$tmp" f.txt "echo the fix"
+stub_judge_go_at "$tmp" "$B"
+single_artifact "$tmp" "$sha" claude-floor claude
+write_ledger "$tmp" "$(single_row claude-floor)"
+single_clear "$tmp" 0 "14f declared single family + judge GO at the tip + artifact at the reviewed head -> exit 0"
+if marker_exists "$tmp"; then fail "14f: marker should be GONE"; else pass; fi
 rm -rf "$tmp"
 
 echo
