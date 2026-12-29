@@ -69,6 +69,8 @@ report 1 --range HEAD~1 --tip HEAD
 [ "$out" = "$staged" ] || fail "a committed change and the same index disagree"
 echo 'ok - one staged sender, two entries, unchanged data and the same result on a range'
 
+sender_commit="$(git rev-parse HEAD)" || exit 1
+git reset -q --soft HEAD~1 || exit 1
 printf '%s\n' '{"cap":400,"kinds":[{"kind":"build-ready","class":"silent","sender":"scripts/notify user.sh"}]}' > "$table" || exit 1
 git add "$table" || exit 1
 report 1
@@ -79,6 +81,7 @@ printf '\000fixVersions\n' > scripts/sample.bin || exit 1
 git add "$bridge" scripts/neutral.sh scripts/sample.bin || exit 1
 printf '%s\n' '{}' > "$table" || exit 1
 clean
+git reset -q --soft "$sender_commit" || exit 1
 echo 'ok - the staged class decides the row even when the working table differs'
 
 mkdir -p docs/guide/notes scripts/lib || exit 1

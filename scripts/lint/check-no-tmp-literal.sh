@@ -33,7 +33,7 @@ allow="$here/no-tmp-literal-allow.tsv"
 
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git work tree"
 cd "$top" || die "cannot enter $top"
-filter=ACMRT
+filter=ACMRT renames=-M
 if [ -z "$base" ]; then
     revs=(--cached)
 else
@@ -50,12 +50,12 @@ else
     esac
     revs=("$base" "$tip")
 fi
-[ -z "$list" ] || filter=A
+[ -z "$list" ] || { filter=A renames=--no-renames; }
 
 W="$(mktemp -d "${TMPDIR:-.}/check-no-tmp-literal.XXXXXX")" || die "mktemp failed"  # prim-ok: runs alone, without scripts/lib
 trap 'rm -rf "$W"' EXIT
 
-git -c core.quotePath=false diff "${revs[@]}" --no-renames --name-only --diff-filter="$filter" -- scripts > "$W/names" || die "git diff failed"
+git -c core.quotePath=false diff "${revs[@]}" "$renames" --name-only --diff-filter="$filter" -- scripts > "$W/names" || die "git diff failed"
 grep -q '"' "$W/names"
 case $? in
     0) die "git quotes a changed path (a double quote, backslash or control character in its name)" ;;
@@ -63,7 +63,7 @@ case $? in
     *) die "grep failed on the changed paths" ;;
 esac
 
-git -c core.quotePath=false diff "${revs[@]}" --no-renames --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter="$filter" -- scripts > "$W/diff" || die "git diff failed"
+git -c core.quotePath=false diff "${revs[@]}" "$renames" --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter="$filter" -- scripts > "$W/diff" || die "git diff failed"
 
 awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v list="$list" '
     BEGIN {
