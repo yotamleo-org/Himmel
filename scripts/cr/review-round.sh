@@ -3322,34 +3322,29 @@ if (malformed !== 0) {
   process.stdout.write(JSON.stringify({malformed}));
   process.exit(0);
 }
-const commitCache = new Map();
-function isCommit(value) {
-  const h = String(value || "");
-  if (!commitCache.has(h)) {
-    let ok = false;
-    try {
-      cp.execFileSync("git", ["rev-parse", "--verify", "--quiet", h + "^{commit}"], {stdio: "ignore"});
-      ok = true;
-    } catch { ok = false; }
-    commitCache.set(h, ok);
+const HEX_NAME = /^[0-9a-f]{7,64}$/i;
+const commitNames = new Map(), ambiguousNames = new Set();
+function commitOf(h) {
+  if (!commitNames.has(h)) {
+    const named = rows.flatMap((o) => [o.head, o.set && o.set.head]).map((v) => String(v || ""));
+    const list = [...new Set([h, ...named])].filter((v) => HEX_NAME.test(v) && !commitNames.has(v));
+    const out = cp.execFileSync("git", ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+      {input: list.map((v) => v + "\n" + v + "^{commit}\n").join(""), encoding: "utf8",
+        maxBuffer: Infinity, stdio: ["pipe", "pipe", "ignore"]}).split("\n");
+    list.forEach((v, i) => {
+      if (out[2 * i].endsWith(" ambiguous")) ambiguousNames.add(v);
+      const found = /^([0-9a-f]+) commit$/.exec(out[2 * i + 1]);
+      commitNames.set(v, found ? found[1] : "");
+    });
   }
-  return commitCache.get(h);
+  return commitNames.get(h);
 }
-const resolveCache = new Map();
 function resolveCommit(value) {
   const h = String(value || "");
   if (h === e.FULL_HEAD) return h;
-  if (!/^[0-9a-f]{7,64}$/i.test(h)) return "";
-  if (!resolveCache.has(h)) {
-    let resolved = "";
-    try {
-      resolved = cp.execFileSync("git", ["rev-parse", "--verify", "--quiet", h + "^{commit}"],
-        {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]}).trim();
-    } catch { resolved = ""; }
-    resolveCache.set(h, resolved);
-  }
-  return resolveCache.get(h);
+  return HEX_NAME.test(h) ? commitOf(h) : "";
 }
+const isCommit = (value) => resolveCommit(value) !== "";
 const resolvesToHead = (value) => resolveCommit(value) === e.FULL_HEAD;
 // "not re-raised at --head" is only
 // meaningful evidence of a fix when --head actually descends from the
@@ -3357,10 +3352,17 @@ const resolvesToHead = (value) => resolveCommit(value) === e.FULL_HEAD;
 // (a stale/incomparable --head) would let a later, never-reviewed commit
 // findings get marked fixed with no real evidence either way.
 const ancestorCache = new Map();
+let headHistory;
 function isAncestorOfHead(commit, head = e.FULL_HEAD) {
   const h = String(commit || "");
   if (!h) return false;
   if (h === head) return true;
+  if (head === e.FULL_HEAD && HEX_NAME.test(h)) {
+    if (!headHistory) headHistory = new Set(cp.execFileSync("git", ["rev-list", head],
+      {encoding: "utf8", maxBuffer: Infinity}).split("\n").filter(Boolean));
+    const found = commitOf(h);
+    return !ambiguousNames.has(h) && headHistory.has(found);
+  }
   const key = [h, head].join(SEP);
   if (!ancestorCache.has(key)) {
     let ok = false;

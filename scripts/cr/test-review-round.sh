@@ -296,6 +296,44 @@ assert_eq "$check_out" "$out" "18b one verdict: --check prints what the real pro
 bad_rc=0; (cd "$repo" && bash "$RR" from --check --branch rr-chk2 >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "18c --check on another verb is a usage error"
 
+mkdir -p "$tmp/gitshim"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec "%s" "$@"\n' "$tmp/git-starts" "$(command -v git)" > "$tmp/gitshim/git"
+chmod +x "$tmp/gitshim/git"
+agreed_row() {
+    printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"stub","finding_id":"%s","severity":"imp","file":"f.txt","line":"1","verdict":"agreed","artifact":"diff","perspective":"off","fingerprint":"fp-%s"}\n' \
+        "$1" "$2" "$3" "$3" >> "$ledger"
+}
+count_starts() {
+    local i c
+    for ((i = 0; i < $2; i++)); do
+        c="$(mint "$1-$i" "$head_a")"
+        ok_row "$1-other" "$c"
+        agreed_row "$1" "$c" "ct-$i"
+    done
+    git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
+    git -C "$repo" checkout -q "$1"
+    ok_row "$1" "$head_b" claude
+    : > "$tmp/git-starts"
+    out="$(cd "$repo" && PATH="$tmp/gitshim:$PATH" bash "$RR" promote --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
+    starts=$(($(wc -l < "$tmp/git-starts")))
+}
+count_starts rr-few 2
+few=$starts
+assert_eq "$rc" "3" "13744 few commits: the open findings are still refused"
+count_starts rr-many 12
+assert_eq "$rc" "3" "13744 many commits: the open findings are still refused"
+assert_has "$out" "12 still-open" "13744 every commit off the head stays open"
+assert_eq "$starts" "$few" "13744 git starts do not grow with the commits in the ledger"
+agreed_row rr-names "${head_a:0:10}" short-1
+agreed_row rr-names 0123456789012345678901234567890123456789 ghost-1
+git -C "$repo" branch -f rr-names "$head_b" >/dev/null 2>&1
+git -C "$repo" checkout -q rr-names
+promote_check rr-names
+assert_eq "$rc" "3" "13744 an unknown commit is still refused"
+assert_has "$out" "would-promote short-1@" "13744 a shortened commit still resolves"
+assert_has "$out" "still-open ghost-1@" "13744 an unknown commit stays open"
+git -C "$repo" checkout -q main 2>/dev/null
+
 git -C "$repo" checkout -q main 2>/dev/null
 h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1
 promote_at rr-7835-r1 --head "$h"
