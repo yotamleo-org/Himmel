@@ -53,5 +53,6 @@ echo "   the test is chosen"
 
 echo "4. the test without a record is named"
 grep -x '# no usable record: scripts/test-idle.sh' "$w/replay" || fail "the test without a record is not named"
+echo "   it is named"
 
 echo "EVIDENCE-CLAIM holds"
