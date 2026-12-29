@@ -138,3 +138,41 @@ test('a line command without a writer or a reason writes nothing', () => {
   }
   assert.deepEqual(s.rows('list'), []);
 });
+
+test('the dispatcher ranks and holds by the lines only while the database owns the order', () => {
+  const s = sandbox();
+  const lists = path.join(s.root, 'lists'), mirror = path.join(s.root, 'mirror'), repo = path.join(s.root, 'git');
+  for (const dir of [lists, mirror, repo]) fs.mkdirSync(dir, { mode: 0o700 });
+  for (const n of [1, 2]) {
+    fs.writeFileSync(path.join(mirror, `PROJ-${n}.md`), `---\nkey: "PROJ-${n}"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# PROJ-${n}: invented\n\n## Description\n\nEdit f${n}.txt.\n`);
+  }
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { env: s.env }).status, 0);
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'init');
+  const stub = (name, body) => {
+    const file = path.join(s.root, name);
+    fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    return file;
+  };
+  fs.writeFileSync(path.join(lists, 'work-import.json'), '{"order":"order.md","needs":"needs.md"}');
+  fs.writeFileSync(path.join(lists, 'order.md'), '### In front\n| What | Tickets |\n|---|---|\n| Bind | PROJ-1 |\n| Print | PROJ-2 |\n\n### Behind\n| What |\n|---|\n| File |\n');
+  const env = {
+    ...s.env, NEXT_DISPATCH_GH_CMD: stub('gh', 'echo "[]"'), NEXT_DISPATCH_CLASSIFY_CMD: stub('classify', 'exit 0'),
+    NEXT_DISPATCH_GIT_DIR: repo, NEXT_DISPATCH_MAIN_REF: 'main', NEXT_DISPATCH_MIRROR: mirror, NEXT_DISPATCH_PR_SNAPSHOT: 'off',
+    NEXT_DISPATCH_BODY_CACHE: 'off', HIMMEL_CORE_CHECK_BATCH: 'off', TICKET_STATUS_STATE_DIR: path.join(s.root, 'none'),
+  };
+  const listed = () => {
+    const r = spawnSync('bash', [path.join(STATE, '../handover/chief-kit/next-dispatchable.sh'), '--mirror', mirror], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return [...r.stdout.matchAll(/^LOCAL (PROJ-[0-9]+)/gm)].map((m) => m[1]);
+  };
+  s.ok('cutover', lists, '--by', 'first', '--owner', 'desk');
+  const [bind, print] = JSON.parse(s.ok('show'));
+  s.ok('shift', '--front', print.id, '--by', 'first', '--why', 'asked');
+  assert.deepEqual(listed(), ['PROJ-2', 'PROJ-1']);
+  s.ok('state', bind.id, 'held', '--by', 'first', '--runs', 'word:operator');
+  assert.deepEqual(listed(), ['PROJ-2']);
+  s.ok('rollback', lists, '--by', 'first');
+  assert.equal(s.ok('dispatch').trim(), 'null');
+  assert.deepEqual(listed().sort(), ['PROJ-1', 'PROJ-2']);
+});
