@@ -38,6 +38,14 @@ INV_ALLOW_HOME_DIRS=(
 INV_ALLOW_TMP=(
     'bun, node-gyp and Claude Code scratch in the system temp dir::bunx-[0-9]+-node-gyp@latest(/bun\.lock$|/package\.json$|/node_modules(/|$)|$)|\.[0-9a-f]+-C4\.node-gyp(/node-gyp)?$|claude-[0-9]+$'
 )
+INV_ALLOW_PACKAGES=(
+    'rtk, which himmel-update.sh upgrades through apt when dpkg owns it::rtk'
+)
+inv_allow_pkgs_default() {
+    local e names=""
+    for e in "${INV_ALLOW_PACKAGES[@]}"; do names="$names|${e#*::}"; done
+    printf '^(%s)$' "${names#|}"
+}
 inv_allow_default() {
     local e home="" tmp=""
     for e in "${INV_ALLOW_HOME[@]}"; do home="$home|${e#*::}"; done
@@ -51,6 +59,7 @@ inv_allow_dirs_default() {
 }
 INV_ALLOW="${HIMMEL_T3_INV_ALLOW-$(inv_allow_default)}"
 INV_ALLOW_DIRS="${HIMMEL_T3_INV_ALLOW_DIRS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_dirs_default)}"
+INV_ALLOW_PKGS="${HIMMEL_T3_INV_ALLOW_PKGS-$([ -n "${HIMMEL_T3_INV_ALLOW+x}" ] || inv_allow_pkgs_default)}"
 
 say() { printf 't3: %s\n' "$*" >&2; }
 timed() {
@@ -508,7 +517,7 @@ inventory_run() {
 inv_offenders() {
     local out rows
     out="$(INVDIFF_BASE="$1" python3 -I "$VM_DIR/lib/invdiff.py" vanilla uninstalled 40 2>&1)" || { say "invdiff failed"; return 4; }
-    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
+    rows="$(python3 -I "$HERE/t3-inv-offenders.py" "$1" "$INV_ALLOW" "$INV_ALLOW_DIRS" "$INV_ALLOW_PKGS" <<<"$out")" || { say "inventory row filter failed"; return 4; }
     local _rc=0
     grep . <<<"$rows" || _rc=$?
     [ "$_rc" -le 1 ] || { say "inventory offender listing failed"; return 4; }

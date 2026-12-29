@@ -261,6 +261,7 @@ for d in vanilla uninstalled; do
     : >"$INV/inv-$d/etc.sha"
     : >"$INV/inv-$d/sys.meta"
     : >"$INV/inv-$d/tmp.meta"
+    printf '## dpkg\nbash 5.2-1\n' >"$INV/inv-$d/pkgs.txt"
 done
 check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
 printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
@@ -306,6 +307,7 @@ mk_inv3() {
         : >"$INV3/inv-$d/etc.sha"
         : >"$INV3/inv-$d/sys.meta"
         : >"$INV3/inv-$d/tmp.meta"
+        printf '## dpkg\nbash 5.2-1\n' >"$INV3/inv-$d/pkgs.txt"
     done
 }
 mk_inv3
@@ -339,6 +341,10 @@ printf '\\abc  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-vani
 printf '\\def  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-uninstalled/home.sha"
 check "inventory verdict: a changed file whose name ends in a carriage return stays an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\r'
 check "inventory verdict: an unparseable invdiff line is a setup failure, not a clean pass" bash -c 'printf "%s\n" "== tmp.meta: added=[broken removed=[] meta-changed=[]" | python3 -I "$1/t3-inv-offenders.py" "$2" "" "" >/dev/null 2>&1; [ $? -eq 4 ]' _ "$HERE" "$INV3"
+
+mk_inv3
+printf 'extra-tool 1.0\nrtk 0.43.0\n' >>"$INV3/inv-uninstalled/pkgs.txt"
+check "inventory verdict: an extra package is named as a package, the updater's own is not" inlib 'o="$(inv_offenders "$1")"; grep -q -x "package added: extra-tool 1.0" <<<"$o" && ! grep -q rtk <<<"$o"' "$INV3"
 
 DRY="$(bash "$LIFE" --dry-run 2>&1)"
 check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"

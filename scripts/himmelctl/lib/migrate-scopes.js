@@ -142,7 +142,7 @@ function missingPlugins(doc, ids) {
 
 function stationRows(ctx, primary, refs) {
   return installEngine.runUnwire({ repoRoot: ctx.root, itemIds: ctx.unwireIds, projectPath: primary, refs, worktrees: [] }, { list: true })
-    .filter((row) => row.station);
+    .filter((row) => row.station && row.kind !== 'marketplace');
 }
 
 function treeProblems(ctx, need, dir, himmel) {
@@ -269,7 +269,8 @@ function unlisted(ctx, warn) {
     if (listed.has(dir)) continue;
     try {
       const refs = defaultRefOf(dir, warn);
-      const rows = installEngine.runUnwire({ repoRoot: ctx.root, itemIds: ctx.unwireIds, projectPath: dir, refs, warn }, { list: true });
+      const rows = installEngine.runUnwire({ repoRoot: ctx.root, itemIds: ctx.unwireIds, projectPath: dir, refs, warn }, { list: true })
+        .filter((r) => r.kind !== 'marketplace');
       const where = new Set(rows.filter((r) => r.station).map((r) => r.where));
       let trees = [];
       try { trees = worktreesOf(dir); } catch (_e) { trees = []; }
