@@ -737,7 +737,7 @@ function dailyCost(base: CostModel, t3: T3Section): CostModel["daily"] {
   }
   for (const p of t3.providers) {
     if (p.usd != null) amounts.set(p.id, round((amounts.get(p.id) ?? 0) + p.usd, 4));
-    if (p.incomplete) gaps.push(`${p.name} usage ${p.mark === "nocount" ? "missing" : "incomplete"}`);
+    if (p.incomplete) gaps.push(`${p.name} usage ${p.mark === "nocount" && !amounts.has(p.id) ? "missing" : "incomplete"}`);
   }
   for (const m of t3.models) if (m.mark === "unpriced") gaps.push(`${m.name} has no price`);
   const providers = [...amounts].map(([id, usd]) => ({ name: t3Plan(id), usd }));
