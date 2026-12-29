@@ -33,7 +33,10 @@ case "$path" in
   *status=in_progress*) f="$FX/runs-in_progress.json" ;;
   *status=queued*)      f="$FX/runs-queued.json" ;;
   *status=pending*)     f="$FX/runs-pending.json"; [ -f "$f" ] || echo '{"workflow_runs":[]}' > "$f" ;;
-  */runs/*/jobs*)       [ -z "${FAKE_GH_SLOW:-}" ] || sleep 8
+  */runs/*/jobs*)       if [ -n "${FAKE_GH_SLOW:-}" ]; then
+                         date +%s > "$FX/slow-start"
+                         sleep 8
+                       fi
                        id="${path#*/runs/}"; id="${id%%/*}"; f="$FX/jobs-$id.json" ;;
   *) echo "fake-gh: unsupported $path" >&2; exit 1 ;;
 esac
@@ -49,10 +52,7 @@ done
 EOF
 chmod +x "$TMP/bin/gh"
 
-now=$(date +%s)
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
-t10=$(iso $((now - 600)))
-t3=$(iso $((now - 180)))
 
 jobs_json() {
   local out='{"jobs":[' sep='' i
@@ -66,7 +66,13 @@ runs_json() {
   for id in "$@"; do out+="$sep{\"id\":$id,\"status\":\"$st\",\"created_at\":\"$t10\"}"; sep=','; done
   echo "$out]}"
 }
-reset() { rm -f "$TMP"/fx/*; }
+reset() {
+  local now
+  rm -f "$TMP"/fx/*
+  now=$(date +%s)
+  t10=$(iso $((now - 600)))
+  t3=$(iso $((now - 180)))
+}
 run() { GH_READ_ENV_ROOT="$TMP/env" FX="$TMP/fx" PATH="$TMP/bin:$PATH" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 45} bash "$SCRIPT" -R owner/repo 2> "$TMP/stderr"; }
 
 reset
@@ -147,11 +153,15 @@ if [ -n "$_TIMEOUT_BIN" ]; then
   reset
   runs_json in_progress 1 > "$TMP/fx/runs-in_progress.json"; runs_json queued > "$TMP/fx/runs-queued.json"
   jobs_json 1 0 0 "$t10" > "$TMP/fx/jobs-1.json"
-  started=$SECONDS
   out="$(FAKE_GH_SLOW=1 run)"
-  elapsed=$((SECONDS - started))
+  finished=$(date +%s)
   is "slow jobs call times out as unknown" "ci-queue: unknown" "$out"
-  if [ "$elapsed" -lt 7 ]; then ok "slow jobs call cut off before completion"; else bad "slow jobs call took ${elapsed}s"; fi
+  if read -r started < "$TMP/fx/slow-start"; then
+    elapsed=$((finished - started))
+    if [ "$elapsed" -lt 7 ]; then ok "slow jobs call cut off before completion"; else bad "slow jobs call took ${elapsed}s"; fi
+  else
+    bad "slow jobs call never started"
+  fi
 fi
 
 reset
