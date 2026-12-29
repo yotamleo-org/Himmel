@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # Serve hosted Git test URLs from the fixture repository, without network I/O.
 set -u
-if [ "${1:-}" = -C ] && [ "${3:-}" = ls-remote ]; then
-    cwd=$2
-    shift 3
+args=("$@")
+cwd=.
+if [ "${1:-}" = -C ]; then cwd=$2; shift 2; fi
+case "${1:-}" in
+    ls-remote|fetch) ;;
+    *) exec "$PR_FIXTURE_GIT" "${args[@]}" ;;
+esac
+if [ "$1" = ls-remote ] && [ "${args[0]}" = -C ]; then
+    shift
     if [ "$#" -ne 5 ] || [ "$1 $2 $3 $4" != '--exit-code --refs -- origin' ]; then
         echo "unexpected ls-remote arguments in PR fixture" >&2
         exit 2
@@ -12,6 +18,18 @@ if [ "${1:-}" = -C ] && [ "${3:-}" = ls-remote ]; then
         https://github.com/*|git@github.com:*)
             exec "$PR_FIXTURE_GIT" ls-remote --exit-code --refs -- "$PR_FIXTURE_REMOTE" "$5" ;;
     esac
-    exec "$PR_FIXTURE_GIT" -C "$cwd" ls-remote "$@"
+    exec "$PR_FIXTURE_GIT" "${args[@]}"
 fi
-exec "$PR_FIXTURE_GIT" "$@"
+case "$("$PR_FIXTURE_GIT" -C "$cwd" remote get-url origin 2>/dev/null)" in
+    https://github.com/*|git@github.com:*|https://evilgithub.com/*) ;;
+    *) exec "$PR_FIXTURE_GIT" "${args[@]}" ;;
+esac
+if [ "$*" = 'ls-remote --symref origin HEAD' ]; then
+    exec "$PR_FIXTURE_GIT" -C "$cwd" ls-remote --symref "$PR_FIXTURE_REMOTE" HEAD
+fi
+if [ "$1 ${2:-} ${3:-}" = 'fetch --refmap= origin' ]; then
+    shift 3
+    exec "$PR_FIXTURE_GIT" -C "$cwd" fetch --refmap= "$PR_FIXTURE_REMOTE" "$@"
+fi
+echo "unexpected $1 of a hosted URL in PR fixture: $*" >&2
+exit 2

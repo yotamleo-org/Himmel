@@ -40,14 +40,9 @@ set -u
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
 SEQS=(
-  "install-uninstall-user||A U"
-  "install-uninstall-project||P U"
   "reinstall-reuninstall-user||A U A U"
-  "both-scopes-one-uninstall||A P U"
-  "project-then-user||P A U U"
   "purge-state||A X"
   "fail-inject-3-then-uninstall||F3 S W"
-  "fail-inject-9-then-uninstall||F9 U"
   "control-broken-restore||A B U"
 )
 

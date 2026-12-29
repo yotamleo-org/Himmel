@@ -48,6 +48,7 @@
 # hook must NEVER block teardown, regardless of how it got here).
 set +e
 set -u 2>/dev/null || true
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "jira-nudge-on-end.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 trap 'exit 0' EXIT
 
 if [ "${1:-}" != "__himmel_detached" ]; then

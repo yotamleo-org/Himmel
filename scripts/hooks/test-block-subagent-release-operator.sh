@@ -50,14 +50,14 @@ expect() {
 check() {
     local want="$1" label="$2" needle="${3:-}"
     if [ "$want" = deny ]; then
-        if [ "$rc" = 2 ] && printf '%s' "$out" | grep -q '"permissionDecision":"deny"' \
-            && printf '%s' "$out" | grep -qF "${needle:-SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1}"; then
+        if [ "$rc" = 2 ] && grep -q '"permissionDecision":"deny"' <<<"$out" \
+            && grep -qF "${needle:-SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1}" <<<"$out"; then
             echo "ok   deny: $label"; pass=$((pass + 1))
         else
             echo "FAIL deny: $label (rc=$rc)"; printf '  out: %s\n' "$out"; fail=$((fail + 1))
         fi
     else
-        if [ "$rc" = 0 ] && ! printf '%s' "$out" | grep -q deny; then
+        if [ "$rc" = 0 ] && ! grep -q deny <<<"$out"; then
             echo "ok   allow: $label"; pass=$((pass + 1))
         else
             echo "FAIL allow: $label (rc=$rc)"; printf '  out: %s\n' "$out"; fail=$((fail + 1))
@@ -303,6 +303,40 @@ expect allow "a subagent runs ls" "$SUB" "ls"
 n=$((n + 1)); payload "$TMP/p$n.json" "$SUB" "$WRITE"
 run_hook "$TMP/p$n.json" SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1
 check allow "the bypass"
+
+PASSON='bash scripts/handover/chief-kit/chief-target.sh pass-on --chief c2 --thread t2 --doc /d/c2.md --from c1'
+NEEDLE='block-subagent-release-operator-pass-on'
+expect deny "12592 pass-on from a helper in the chief's session is refused" "$SUB" "$PASSON" "$NEEDLE"
+expect deny "12592 pass-on from a helper, inside bash -c" "$SUB" "bash -c '$PASSON'" "$NEEDLE"
+expect deny "12592 pass-on from a helper, quoted verb" "$SUB" "bash scripts/handover/chief-kit/chief-target.sh 'pass-on' --chief c2" "$NEEDLE"
+expect allow "12592 the chief itself runs pass-on" absent "$PASSON"
+expect allow "12592 a helper reads about pass-on" "$SUB" "grep -n 'chief-target.sh pass-on' docs/internals/enforcement.md"
+expect allow "12592 a helper runs the register spelling unchanged" "$SUB" "bash scripts/handover/chief-kit/chief-target.sh register --chief c2"
+CTS=scripts/handover/chief-kit/chief-target.sh
+WORDS='block-subagent-release-operator-words'
+for verb in register retire pass-on; do
+    expect deny "14134 text form 1, $verb" "$SUB" "chief-target.sh {$verb,--chief} c2" "$WORDS"
+    expect deny "14134 text form 1, $verb, with a shell" "$SUB" "bash $CTS {$verb,--chief} c2 --thread t2" "$WORDS"
+    expect deny "14134 text form 1, $verb, inside bash -c" "$SUB" "bash -c '$CTS {$verb,--chief} c2'" "$WORDS"
+    expect deny "14134 text form 1, $verb, behind another program" "$SUB" "timeout 5 bash $CTS {$verb,--chief} c2" "$WORDS"
+    expect deny "14134 text form 1, $verb, after a redirection" "$SUB" "bash $CTS 2>/dev/null {$verb,--chief} c2" "$WORDS"
+    expect deny "14134 text form 3, $verb" "$SUB" "bash $CTS ${verb%?}? --chief c2" "$WORDS"
+    expect deny "14134 text form 3, $verb, set" "$SUB" "FOO=1 $CTS ${verb%?}[a-z] --chief c2" "$WORDS"
+    expect deny "14134 text form 6, $verb" "$SUB" "bash $CTS {$verb,--chief} >/dev/null c2" "$WORDS"
+    expect deny "14134 text form 7, $verb" "$SUB" "bash $CTS {$verb,} --chief c2" "$WORDS"
+    expect deny "14134 text form 7, $verb, second spelling" "$SUB" "bash $CTS {,$verb} --chief c2" "$WORDS"
+    expect deny "14134 text form 7, $verb, third spelling" "$SUB" "bash $CTS ${verb%?}{${verb: -1},} --chief c2" "$WORDS"
+done
+expect deny "14134 text form 2" "$SUB" "bash {$CTS,pass-on} --chief c2" "$WORDS"
+expect deny "14134 text form 4" "$SUB" "bash $CTS \"\$V\" --chief c2" "$WORDS"
+expect deny "14134 text form 4, second spelling" "$SUB" "true; bash $CTS \`cat v\` --chief c2" "$WORDS"
+expect allow "14134 the chief itself is not judged here" absent "bash $CTS {pass-on,--chief} c2"
+expect allow "14134 a helper runs retire, plain" "$SUB" "bash $CTS retire --chief c2"
+expect allow "14134 a helper runs retire, quoted" "$SUB" "bash $CTS 'retire' --chief c2"
+expect allow "14134 a helper confirms an inbox" "$SUB" "bash $CTS confirm --inbox \"\$INBOX\""
+expect allow "14134 a helper copies the script" "$SUB" "cp $CTS \"\$T/\""
+expect allow "14134 a helper stages the script and its suite" "$SUB" "git add scripts/handover/chief-kit/{chief-target.sh,test-chief-target.sh}"
+expect allow "14134 a helper stages the script and two pages" "$SUB" "git add $CTS docs/{a,b}.md"
 
 echo
 echo "test-block-subagent-release-operator: $pass passed, $fail failed"

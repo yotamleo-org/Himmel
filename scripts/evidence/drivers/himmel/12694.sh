@@ -12,6 +12,8 @@ w="$(cd "$w" && pwd -P)" || fail "no scratch directory"
 
 export HOME="$w/home" HIMMEL_STATE_DIR="$w/state" HIMMEL_JOBS_DIR="$w/state/jobs" LUNA_VAULT_PATH="$w/vault"
 mkdir -p "$HOME" "$HIMMEL_JOBS_DIR" "$LUNA_VAULT_PATH/Clippings" || fail "no sandbox"
+printf '#!/bin/sh\necho "00 02 * * * x # HIMMEL-Pipeline-Harvest"\n' > "$w/crontab"
+chmod +x "$w/crontab"; export PIPELINE_CRONTAB="$w/crontab"
 now="$(date +%s)"
 export HIMMEL_DOCTOR_NOW="$now"
 

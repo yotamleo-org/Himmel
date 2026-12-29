@@ -205,7 +205,6 @@ scripts/handover/chief-kit/test-append-results.sh
 scripts/handover/chief-kit/test-close-wrapped-worker.sh
 scripts/handover/chief-kit/test-live-subagents.sh
 scripts/handover/chief-kit/test-wrap-merged.sh
-scripts/handover/test-arm-resume-fast.sh
 scripts/himmelctl/test/test-config-feed.sh
 scripts/himmelctl/test/test-wizard-probes.sh
 scripts/hooks/test-auto-approve-safe-bash.sh
