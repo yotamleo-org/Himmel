@@ -12,8 +12,18 @@ const plainFetch = typeof window === "undefined" ? null : window.fetch;
 if (plainFetch) window.fetch = (async (...args: Parameters<typeof fetch>) => {
   const r = await plainFetch(...args);
   if (r.status === 503) r.clone().json().then((j) => showNotReady(j?.error), () => {});
+  showKeyStore(r.headers?.get("x-himmel-key-store"));
   return r;
 }) as typeof fetch;
+function showKeyStore(state: string | null | undefined) {
+  const shown = state ? document.getElementById("key-store-unread") : null;
+  if (state === "read") shown?.remove();
+  if (state !== "unread" || shown) return;
+  const el = document.createElement("div");
+  el.id = "key-store-unread"; el.className = "run-error"; el.textContent = "The key store could not be read (locked or not there). Values held only there are not hidden on these pages. Check with himmel-secrets status.";
+  el.setAttribute("role", "alert");
+  document.body.prepend(el);
+}
 function showNotReady(text: unknown) {
   if (typeof text !== "string" || !text.startsWith("not ready yet") || document.getElementById("not-ready")) return;
   const el = document.createElement("div");

@@ -333,7 +333,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let storing = 0;
-  let literalsKnown = false, literalsFailed = false;
+  let literalsKnown = false, literalsFailed = false, keyStoreUnread = false;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
@@ -349,9 +349,10 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     let raw = "";
     try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
     absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    let failed = false;
-    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, () => { failed = true; })));
+    let failed = false, unread = false;
+    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, (status: number) => { if (status === 4) unread = true; else failed = true; })));
     literalsFailed = failed;
+    if (!failed) keyStoreUnread = unread;
     literalsKnown ||= !failed;
     if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
   };
@@ -1120,6 +1121,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
       res = await zipped(req, res);
+      if (literalsKnown && res.status !== 401 && new URL(req.url).pathname.startsWith("/api/")) res.headers.set("x-himmel-key-store", keyStoreUnread ? "unread" : "read");
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },

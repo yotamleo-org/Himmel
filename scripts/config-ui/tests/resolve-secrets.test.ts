@@ -239,6 +239,20 @@ test("the pages wait and say why when a lookup fails", async () => {
   expect(await refused.text()).toContain("the secrets read failed");
 });
 
+test("a locked key store does not block the pages, and every answer says it was not read", async () => {
+  let t = Date.now();
+  const b = boot(() => t);
+  writeFileSync(`${b.k.store}.locked`, "");
+  const locked = await b.get("/api/projects");
+  expect(locked.status).toBe(200);
+  expect(locked.headers.get("x-himmel-key-store")).toBe("unread");
+  rmSync(`${b.k.store}.locked`);
+  t += 6_000;
+  const open = await b.get("/api/projects");
+  expect(open.status).toBe(200);
+  expect(open.headers.get("x-himmel-key-store")).toBe("read");
+});
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 8_000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error("until: timed out"); await sleep(25); } };
 const GATED_NODE = (out: string) => `const fs = require("fs"), g = process.env.GATE; fs.writeFileSync(g + ".started", "");\nconst t = setInterval(() => { if (!fs.existsSync(g + ".open")) return; clearInterval(t); ${out} }, 25);\n`;
