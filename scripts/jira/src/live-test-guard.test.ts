@@ -192,6 +192,38 @@ describe('parseOwnKeys', () => {
   });
 });
 
+describe('the session record a T3 start writes', () => {
+  const marked = (id: string, content: string): string => {
+    const dir = station({});
+    mkdirSync(join(dir, 'state', 'live-test'), { recursive: true });
+    writeFileSync(join(dir, 'state', 'live-test', id), content);
+    return dir;
+  };
+  const context = (env: NodeJS.ProcessEnv) => liveTestContext({ procRoot: fakeProc([init, self(30, 1)]), pid: 30, env });
+
+  it.each(['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'])('marks the session named by %s', (name) => {
+    const dir = marked('s-1', 'ACME-1\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, [name]: 's-1' })).toEqual({ set: true, ownKeys: ['ACME-1'], configDir: dir });
+  });
+
+  it('leaves an ordinary session unmarked: an empty record, or none', () => {
+    const dir = marked('s-1', '');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' }).set).toBe(false);
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-2' }).set).toBe(false);
+  });
+
+  it('keeps only the own keys every mark names', () => {
+    const dir = marked('s-1', 'ACME-1,ACME-2\nACME-2\n');
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' }).ownKeys).toEqual(['ACME-2']);
+  });
+
+  it('a record that cannot be read is marked with no keys and no config dir', () => {
+    const dir = station({});
+    mkdirSync(join(dir, 'state', 'live-test', 's-1'), { recursive: true });
+    expect(context({ HIMMEL_CONFIG_DIR: dir, CLAUDE_CODE_SESSION_ID: 's-1' })).toEqual({ set: true, ownKeys: [], configDir: null });
+  });
+});
+
 describe('liveTestContext', () => {
   it('I4 marker is the union of own env and every claude ancestor', () => {
     const marked = [claude(10, 1, ['HIMMEL_JIRA_LIVE_TEST=ACME-1', 'HOME=/h']), bash(20, 10), self(30, 20)];

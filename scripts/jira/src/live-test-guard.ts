@@ -96,9 +96,24 @@ function environOf(procRoot: string, pid: number): NodeJS.ProcessEnv | null {
   }
 }
 
+const SESSION_ID = /^[A-Za-z0-9-]+$/;
+
+function sessionMarks(env: NodeJS.ProcessEnv, dir: string): string[] | null {
+  const marks: string[] = [];
+  for (const id of [env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID]) {
+    if (!id || !SESSION_ID.test(id)) continue;
+    try {
+      marks.push(...readFileSync(join(dir, 'state', 'live-test', id), 'utf8').split('\n').filter(Boolean));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+    }
+  }
+  return marks;
+}
+
 /**
- * Is this process a live test? The marker is the union of the own env and every claude ancestor's
- * exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
+ * Is this process a live test? The marker is the union of the own env, the session's record
+ * (scripts/hooks/mark-live-test.sh) and every claude ancestor's exec-time environ; the own keys are the intersection of every value present (`none` or a malformed
  * value adds the empty set). The config dir is the outermost marked ancestor's, else the own env's.
  * A malformed or unreadable status or an unreadable claude environ is marked with no keys and no config dir; a
  * vanished ancestor ends the walk. Under the vitest harness (underTest(env)) the walk is skipped.
@@ -114,6 +129,13 @@ export function liveTestContext(opts: { procRoot?: string; env?: NodeJS.ProcessE
   if (env.HIMMEL_JIRA_LIVE_TEST) {
     values.push(env.HIMMEL_JIRA_LIVE_TEST);
     configDir = dirOf(env);
+  }
+  const dir = dirOf(env);
+  const marks = dir ? sessionMarks(env, dir) : [];
+  if (!marks) failed = true;
+  else if (marks.length > 0) {
+    values.push(...marks);
+    configDir = dir;
   }
   if (!underTest(env)) {
     let next = parentOf(procRoot, opts.pid ?? process.pid);

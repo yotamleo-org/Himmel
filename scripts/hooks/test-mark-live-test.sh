@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# test-mark-live-test.sh — the prompt-submit record of a live-test brief
+set -uo pipefail
+HERE="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
+HOOK="$HERE/mark-live-test.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/mark-live-test.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_CONFIG_DIR="$TMP/conf"
+fails=0
+
+submit() { jq -nc --arg s "$1" --arg p "$2" '{session_id:$s, prompt:$p}' | bash "$HOOK"; }
+record() { cat "$HIMMEL_CONFIG_DIR/state/live-test/$1" 2>/dev/null || echo ABSENT; }
+check() {
+    if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got '$2' want '$3'"; fails=$((fails + 1)); fi
+}
+
+line='> **Live test:** jira HTEST own=ACME-1,ACME-2 — every Jira write goes to HTEST'
+
+submit s-plain 'Implement ACME-9.'
+check "an ordinary brief leaves an empty record" "$(record s-plain)" ""
+
+submit s-inline "Do the work.
+$line"
+check "a live-test line in the prompt marks the session" "$(record s-inline)" "ACME-1,ACME-2"
+
+printf '# brief\n%s\n' "$line" >"$TMP/brief.md"
+submit s-file "Read \`$TMP/brief.md\`, in full."
+check "a brief named by path on the first prompt marks the session" "$(record s-file)" "ACME-1,ACME-2"
+
+submit s-plain "Now review $TMP/brief.md"
+check "a later prompt that only names a brief does not mark" "$(record s-plain)" ""
+
+submit s-plain "$line"
+check "a later prompt carrying the line marks" "$(record s-plain)" "ACME-1,ACME-2"
+
+submit s-empty '> **Live test:** jira HTEST own= — x'
+check "an empty own list still marks" "$(record s-empty)" "invalid"
+
+submit s-template '> **Live test:** jira <TEST> own=<keys>'
+check "the template line does not mark" "$(record s-template)" ""
+
+printf 'x' >"$TMP/notdir"
+rc=0
+HIMMEL_CONFIG_DIR="$TMP/notdir" submit s-ro "$line" 2>/dev/null || rc=$?
+check "a live-test brief whose mark cannot be written is refused" "$rc" "2"
+rc=0
+HIMMEL_CONFIG_DIR="$TMP/notdir" submit s-ro 'ordinary' 2>/dev/null || rc=$?
+check "an ordinary prompt passes when the record cannot be written" "$rc" "0"
+
+[ "$fails" = 0 ] || exit 1
