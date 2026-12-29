@@ -2,7 +2,7 @@
 # evidence: a red night, an unreached machine and a night without a run are each reported, a repeat adds to the same report, and none reads as green.
 # verify: feature
 # mutate: scripts/vm/nightly-machine-tests.sh::| 3 | 255) ANY_MISSING=1
-# not-shown: a real test machine, the two real tests, Google, the real Telegram sender and a real cron firing (https://man7.org/linux/man-pages/man5/crontab.5.html)
+# not-shown: a real test machine, the two real tests, a real pool program, the real Telegram sender and a real cron firing (https://man7.org/linux/man-pages/man5/crontab.5.html)
 set -u
 
 tree=$PWD
@@ -43,9 +43,9 @@ chmod +x "$w/machine" "$w/sender" "$w/crontab"
 
 bad=""
 run() {
-    TZ=UTC0 STUB_ANSWER="$w/answer" STUB_SENT="$w/sent" STUB_CRON="$w/cron" NIGHTLY_CRONTAB="$w/crontab" NIGHTLY_PRIMARY="$tree" NIGHTLY_REPO="$w/repo" NIGHTLY_POOL="$w/machine" \
+    TZ=UTC0 STUB_ANSWER="$w/answer" STUB_SENT="$w/sent" STUB_CRON="$w/cron" NIGHTLY_CRONTAB="$w/crontab" NIGHTLY_PRIMARY="$tree" NIGHTLY_REPO="$w/repo" \
         NIGHTLY_MACHINE_ID="station" NIGHTLY_STATE_DIR="$w/state" NIGHTLY_NOW="$now" \
-        CADENCE_ALERT_SEND_CMD="$w/sender" bash "$script" "$@" >"$w/out" 2>&1
+        CADENCE_ALERT_SEND_CMD="$w/sender" bash "$script" "$@" --pool "$w/machine" >"$w/out" 2>&1
     rc=$?
 }
 lines() { grep -c '^- ' "$w/state/report-$1.md" 2>/dev/null || true; }

@@ -51,7 +51,7 @@ new_case() {
     tool bin pool 'echo "$*" >>"$case_dir/pool.log"
 while [ "$1" != -- ]; do [ "$1" != --payload ] || payload=$2; shift; done
 shift
-[ ! -e "$case_dir/far/down" ] || { echo "google-pool: no machine of Google is left" >&2; exit 125; }
+[ ! -e "$case_dir/far/down" ] || { echo "pool: no test machine is left" >&2; exit 125; }
 run="$case_dir/far/run.$$"
 mkdir -p "$run" && cp -R "$payload/." "$run/" && cd "$run" || exit 90
 PATH="$case_dir/farbin:$PATH" NIGHTLY_FAR_ID="$(cat "$case_dir/far/machine-id")" TMPDIR="$case_dir/far/scratch" exec "$@"'
@@ -70,7 +70,9 @@ echo "$name" >>"$case_dir/far/made"'
     tool farbin pkill 'exit 0'
     tool farbin find "args=(); while [ \$# -gt 0 ]; do args+=(\"\$1\"); [ \"\$1\" != -user ] || { args+=($(printf '%q' "$ME")); shift; }; shift; done
 exec $(printf '%q' "$REAL_FIND") \"\${args[@]}\""
-    tool farbin sshd 'exit 0'
+    tool farbin sshd 'echo "$*" >>"$case_dir/sshd.log"'
+    tool farbin ssh-keyscan '[ -e "$case_dir/no-sshd" ] || echo key'
+    tool farbin install 'exit 0'
     tool farbin apt-get 'echo "$*" >>"$case_dir/apt.log"'
     tool farbin ssh-keygen 'file=${!#}; echo key >"$file"; echo pub >"$file.pub"'
     tool bin crontab 'f="$case_dir/cron"
@@ -81,8 +83,9 @@ esac'
 }
 
 run() {
+    case "${1:-}" in run | arm) [ -n "${NO_POOL:-}" ] || set -- "$@" --pool "$CASE/bin/pool" ;; esac
     env -i PATH="$CASE/bin:$PATH" HOME="$CASE/home" TMPDIR="$CASE" TZ=UTC0 \
-        NIGHTLY_REPO="$CASE/repo" NIGHTLY_POOL="$CASE/bin/pool" NIGHTLY_MACHINE_ID=station-id \
+        NIGHTLY_REPO="$CASE/repo" NIGHTLY_MACHINE_ID=station-id \
         NIGHTLY_CRONTAB="$CASE/bin/crontab" NIGHTLY_PRIMARY="$REPO" NIGHTLY_NOW="${NOW:-1000000}" \
         CADENCE_ALERT_SEND_CMD="$CASE/bin/sender" \
         bash "$SCRIPT" "$@" >"$CASE/out" 2>&1
@@ -277,6 +280,12 @@ run status
 check "without the run row it is not ARMED" [ "$("$REAL_GREP" -c '^ARMED' "$CASE/out")" = 0 ]
 check "and the run row is named" grep -q 'the nightly run row is missing' "$CASE/out"
 
+new_case sshd-off
+touch "$CASE/no-sshd"
+run run
+check "exit 0" [ "$rc" = 0 ]
+check "sshd is started where nothing answers" [ -e "$CASE/sshd.log" ]
+
 new_case leftover-folder
 mkdir -p "$FAR/scratch/himmel-symmetry-vm" && touch "$FAR/scratch/himmel-symmetry-vm/kept" "$FAR/scratch/vm-test-other.log"
 run run
@@ -327,7 +336,7 @@ new_case schedule
 run arm --dry-run
 check "dry run writes nothing" [ ! -e "$CASE/cron" ]
 run arm
-check "arm writes the run row" grep -q "^10 2 .*run --night .*# $TASK\$" "$CASE/cron"
+check "arm writes the run row" grep -q "^10 2 .*run --night --pool .*# $TASK\$" "$CASE/cron"
 check "and the check row" grep -q "^10 9 .* check .*# $TASK-Check\$" "$CASE/cron"
 run arm
 check "a second arm is refused" [ "$rc" = 3 ]
@@ -335,6 +344,14 @@ run status
 check "status says armed" grep -q "^ARMED" "$CASE/out"
 run disarm
 check "disarm removes both rows" [ "$(grep -c "$TASK" "$CASE/cron")" = 0 ]
+run arm --billed
+check "the armed row names the pool" grep -q -- "run --night --pool $CASE/bin/pool --billed .*# $TASK\$" "$CASE/cron"
+run disarm
+NO_POOL=1 run arm
+check "arming without a pool is refused" [ "$rc" = 2 ]
+check "and writes no row" [ "$(grep -c "$TASK" "$CASE/cron")" = 0 ]
+NO_POOL=1 run run
+check "a run without a pool is refused" [ "$rc" = 2 ]
 run arm --time 25:00
 check "a bad time is refused" [ "$rc" = 2 ]
 

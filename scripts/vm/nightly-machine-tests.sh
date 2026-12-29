@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Platform guard (linux-only): the Linux station's cron runs it against one of our Google machines.
-# Usage: nightly-machine-tests.sh run [--night] [<commit>] | check | arm [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
+# Platform guard (linux-only): the Linux station's cron runs it against a rented test machine.
+# Usage: nightly-machine-tests.sh run --pool <program> [--billed] [--night] [<commit>] | check | arm --pool <program> [--billed] [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
 # Exit: run 0 green, 1 red, a report not delivered or not closed or a state file not written, 3 missing, 75 another run is on; check 0 quiet, 3 reported, 1 not delivered or not recorded; arm 0, 3 already armed, 4 crontab or first night not written; 2 bad argument, or a missing tool or checkout.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -13,7 +13,6 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$ROOT/scripts/lib/crontab-locked-rmw.sh" || exit 2
 
 REPO="${NIGHTLY_REPO:-$ROOT}"
-POOL="${NIGHTLY_POOL:-$ROOT/scripts/vm/google/google-pool.sh}"
 ALERT="${NIGHTLY_ALERT:-$ROOT/scripts/luna/cadence-alert.sh}"
 STATE_DIR="${NIGHTLY_STATE_DIR:-${HOME:?}/.himmel/state/nightly-machine-tests}"
 CRONTAB_BIN="${NIGHTLY_CRONTAB:-crontab}"
@@ -28,7 +27,7 @@ SCRATCH=""
 say() { echo "$WORKER: $*"; }
 now() { printf '%s\n' "${NIGHTLY_NOW:-$(date +%s)}"; }
 usage() {
-    echo "usage: nightly-machine-tests.sh run [--night] [<commit>] | check | arm [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]" >&2
+    echo "usage: nightly-machine-tests.sh run --pool <program> [--billed] [--night] [<commit>] | check | arm --pool <program> [--billed] [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]" >&2
     exit 2
 }
 
@@ -36,7 +35,7 @@ report() {
     local kind="$1" line="$2" page="$STATE_DIR/report-$1.md" title todo
     case "$kind" in
         red) title="a test failed" todo="read the report and the log it names, then fix the commit" ;;
-        missing) title="a test did not run" todo="check the test machine and Google's pool settings, then run it by hand" ;;
+        missing) title="a test did not run" todo="check the test machine and the pool program's settings, then run it by hand" ;;
         no-run) title="a night without a run" todo="run bash scripts/vm/nightly-machine-tests.sh status on the station" ;;
     esac
     [ -f "$page" ] || printf '# Nightly machine tests: %s\n\n' "$title" >>"$page" || return 1
@@ -146,6 +145,10 @@ as_user mkdir -p -m 700 "$home/.ssh" &&
     as_user ssh-keygen -q -t ed25519 -N '' -f "$home/.ssh/id_ed25519" &&
     as_user cp "$home/.ssh/id_ed25519.pub" "$home/.ssh/authorized_keys" || miss "could not set up the test account's key"
 as_user tar -xf - -C "$home/tree" <"$here/tree.tar" || miss "the commit did not unpack"
+if [ -z "$(ssh-keyscan -T 5 127.0.0.1 2>/dev/null)" ]; then
+    sudo -n install -d /run/sshd && sudo -n ssh-keygen -A &&
+        sudo -n "$(command -v sshd || echo /usr/sbin/sshd)" || miss "could not start sshd"
+fi
 cd / || miss "no root directory"
 
 for test in test-install-symmetry-vm.sh test-luna-upgrade-vm.sh; do
@@ -175,15 +178,18 @@ judge() {
 }
 
 cmd_run() {
-    local night=0 ref="" commit="" station="" log pool_rc=0 result line undelivered=0
+    local night=0 ref="" commit="" station="" log pool_rc=0 result line undelivered=0 pool="" billed=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --night) night=1 ;;
+            --pool) [ $# -ge 2 ] || usage; pool="$2"; shift ;;
+            --billed) billed=--billed ;;
             -*) usage ;;
             *) [ -z "$ref" ] || usage; ref="$1" ;;
         esac
         shift
     done
+    [ -n "$pool" ] || usage
     mkdir -p "$STATE_DIR/logs" || exit 3
     exec 8>"$STATE_DIR/lock" || exit 3
     # prim-ok: a try-lock held for the whole run; with_lock would queue a second run behind the first
@@ -216,7 +222,7 @@ cmd_run() {
         echo "$WORKER: this computer has no machine id, so it cannot be told from the test machine" >>"$log"
     elif mkdir "$SCRATCH/payload" && far_script >"$SCRATCH/payload/far.sh" &&
         git -C "$REPO" archive --format=tar -o "$SCRATCH/payload/tree.tar" "$commit" 2>>"$log"; then
-        bash "$POOL" run --payload "$SCRATCH/payload" --timeout 3600 --wait-secs 1800 -- bash far.sh "$commit" "$station" >>"$log" 2>&1 || pool_rc=$?
+        bash "$pool" run ${billed:+"$billed"} --payload "$SCRATCH/payload" --timeout 3600 --wait-secs 1800 -- bash far.sh "$commit" "$station" >>"$log" 2>&1 || pool_rc=$?
     else
         echo "$WORKER: the commit could not be packed" >>"$log"
     fi
@@ -253,7 +259,7 @@ cron_read() {
     esac
 }
 our_rows() { printf '%s\n' "$CRON_TAB" | grep -E "# $TASK(-Check)?\$"; }
-other_rows() { printf '%s\n' "$CRON_TAB" | grep -vE "# $TASK(-Check)?\$"; }
+other_rows() { printf '%s\n' "$CRON_TAB" | LC_ALL=C grep -vE "# $TASK(-Check)?\$"; }
 
 arm_edit() {
     if our_rows >/dev/null && [ "$FORCE" = 0 ]; then
@@ -273,12 +279,14 @@ primary() {
 }
 
 cmd_arm() {
-    local time=02:10 dry=0 root script log env_part hour minute
+    local time=02:10 dry=0 root script log env_part hour minute pool="" billed=""
     FORCE=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --time) [ $# -ge 2 ] || usage; time="$2"; shift ;;
             --force) FORCE=1 ;;
+            --pool) [ $# -ge 2 ] || usage; pool="$2"; shift ;;
+            --billed) billed=" --billed" ;;
             --dry-run) dry=1 ;;
             *) usage ;;
         esac
@@ -286,6 +294,9 @@ cmd_arm() {
     done
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
     hour=$((10#${time%:*})) minute=$((10#${time#*:}))
+    [ -n "$pool" ] || { echo "ERR $WORKER: name the program that lends the test machine with --pool <program>" >&2; exit 2; }
+    [ -f "$pool" ] || { echo "ERR $WORKER: no pool program at $pool" >&2; exit 2; }
+    pool="$(cd "$(dirname "$pool")" && pwd)/$(basename "$pool")"
     local tool
     command -v flock >/dev/null 2>&1 || { echo "ERR $WORKER: this computer has no flock" >&2; exit 2; }
     for tool in git jq "$CRONTAB_BIN"; do
@@ -296,8 +307,8 @@ cmd_arm() {
     [ -f "$script" ] || { echo "ERR $WORKER: $script is not there; merge and pull first" >&2; exit 2; }
     log="$STATE_DIR/cron.log"
     env_part="PATH=$(printf '%q' "$PATH")"
-    case "$env_part$script$log" in *%*) echo "ERR $WORKER: a path holds a % that cron reads as a newline" >&2; exit 2 ;; esac
-    RUN_ROW="$minute $hour * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") run --night >>$(printf '%q' "$log") 2>&1 # $TASK"
+    case "$env_part$script$log$pool" in *%*) echo "ERR $WORKER: a path holds a % that cron reads as a newline" >&2; exit 2 ;; esac
+    RUN_ROW="$minute $hour * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") run --night --pool $(printf '%q' "$pool")$billed >>$(printf '%q' "$log") 2>&1 # $TASK"
     CHECK_ROW="$minute $(((hour + 7) % 24)) * * * $env_part $(printf '%q' "$BASH") $(printf '%q' "$script") check >>$(printf '%q' "$log") 2>&1 # $TASK-Check"
     if [ "$dry" = 1 ]; then
         printf 'DRY %s: would add\n%s\n%s\n' "$WORKER" "$RUN_ROW" "$CHECK_ROW"
