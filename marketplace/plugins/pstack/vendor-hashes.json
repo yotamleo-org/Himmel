@@ -2555,7 +2555,7 @@
     },
     "skills/statechart/scripts/worker.ts": {
       "upstream": "1f18ed5ef806982e05e8a40fc217e88257700b28b63cb4acbd647872f85f782b",
-      "vendored": "1f18ed5ef806982e05e8a40fc217e88257700b28b63cb4acbd647872f85f782b",
+      "vendored": "e06a2b2ddaa79f45281c84754382a028227567d669f028dc2b54894b612d5588",
       "upstreamExecutable": false,
       "executable": false
     },
