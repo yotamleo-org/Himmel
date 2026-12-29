@@ -1260,7 +1260,7 @@ for_himmel() {
     case "$path" in ''|/*|*/|*/*/*|*[!A-Za-z0-9._/-]*) path="" ;; */*) ;; *) path="" ;; esac
     if [ -n "$path" ]; then
         [ "$(printf '%s' "$path" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$want" ] || return 1
-        himmel_why="the anchor carries chief-kit/go.sh and its origin is $nwo, so this is the himmel clone, which merges only on a GO"
+        himmel_why="the anchor carries the chief's GO script and its origin is $nwo, so this is the himmel clone, which merges only on a GO"
         return 0
     fi
     himmel_why="the anchor's origin is missing or is not a github.com address, so the himmel clone cannot be ruled out. If $nwo is not himmel, no GO can be signed for it: give the anchor its github.com address (git -C $himmel_repo remote set-url origin <address>, or remote add when there is none)"
