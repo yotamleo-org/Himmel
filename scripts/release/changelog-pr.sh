@@ -47,7 +47,7 @@ case "$state" in
     *) exit 1 ;;
 esac
 bash scripts/gen-changelog.sh || exit 1
-ticket="$(git log -1 --grep='^## Release note' --format=%s | grep -oE '\[[A-Z]+-[0-9]+\]' | head -n 1)"
+ticket="$(git log --diff-filter=A --format=%s -- scripts/release/changelog-pr.sh | tail -n 1 | grep -oE '\[[A-Z]+-[0-9]+\]' | head -n 1)"
 title="chore(release): ${ticket:+$ticket }list the new release notes under Unreleased"
 git commit --quiet -m "$title" -- CHANGELOG.md || exit 1
 
@@ -61,7 +61,10 @@ if [ -z "$open" ]; then
 The changelog now lists what recently merged changes do for you.
 
 ## Release note
-none, internal: this only refreshes the changelog file"
+none, internal: this only refreshes the changelog file
+
+## Ticket coverage
+Remaining: the next refresh, once more changes are merged."
     open="$(gh pr create --base main --head "$BRANCH" --title "$title" --body "$body")" || exit 1
 fi
 echo "changelog pull request: $open"
