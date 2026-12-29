@@ -7,3 +7,6 @@
   hermes) and every untrusted cloud stay DENIED.
 - Antigravity hooks come from the user-scope backstop, never a repo-local
   `.agents/hooks.json`; its secret and provider-home read fences apply here too.
+  That backstop is opt-in: before Antigravity opens this vault, run
+  `install-antigravity-backstop.sh --enable-global` or work in a Himmel
+  Antigravity profile.

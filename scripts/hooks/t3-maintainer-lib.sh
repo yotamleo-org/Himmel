@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # t3-maintainer-lib.sh: sourced by guard-t3-thread-tools.sh; judges maintainer threads, schedules, sessions and the chief allow.
-# Verdicts are tri-state: 0 maintainer or set, 1 not, 2 unknown. Lookups read T3 state read-only through python3 and jq from fixed dirs, never PATH.
+# Verdicts are tri-state: 0 maintainer or set, 1 not, 2 unknown. Lookups read T3 state read-only through python3 and jq from fixed dirs, never PATH. t3m_ask_linked has a linked computer run this file over SSH.
 
 _t3m_bin() {
     local d
@@ -515,3 +515,91 @@ t3m_caller_is_chief() {
 }
 
 t3m_signed_work() { _t3m_ask work "$1" "$2" "$3"; }
+
+t3m_own_environment() {
+    local f id=""
+    f="$(_t3m_settings)"
+    f="${f%/*}/environment-id"
+    { [ -f "$f" ] && [ -r "$f" ]; } || return 1
+    read -r id < "$f"
+    printf '%s' "$id"
+}
+
+t3m_answer() {
+    local inst role=unknown
+    if inst=$(t3m_thread_instance "$1"); then
+        t3m_instance_is_maintainer "$inst"
+        case "$?" in 0) role=maintainer ;; 1) role=worker ;; esac
+    fi
+    printf 'himmel-t3-role %s %s %s\n' "$(t3m_own_environment)" "$1" "$role"
+}
+
+# shellcheck disable=SC2016 # a Python program, not shell
+_t3m_linked_py='
+import os, re, select, signal, subprocess, sys, tempfile, time
+ssh, name, lib, env = sys.argv[1:5]
+end = time.monotonic() + 3
+options = ("BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes",
+           "PermitLocalCommand=no", "RequestTTY=no", "ControlPath=none", "ConnectionAttempts=1", "ConnectTimeout=2")
+remote = "/bin/sh -c \x27IFS= read -r id && exec /bin/bash --noprofile --norc -s -- \"$id\"\x27"
+command = [ssh] + [word for option in options for word in ("-o", option)] + [name, remote]
+with open(lib, "rb") as fh:
+    text = fh.read() + b"\nunset T3M_DB\nt3m_answer \"$1\" </dev/null\n"
+def stop(p):
+    os.killpg(p.pid, signal.SIGKILL)
+    p.wait()
+for thread in sys.argv[5:]:
+    with tempfile.TemporaryFile() as script:
+        script.write(thread.encode() + b"\n" + text)
+        script.seek(0)
+        p = subprocess.Popen(command, bufsize=0, stdin=script, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    out, chunk = b"", b"-"
+    while chunk and len(out) <= 4096:
+        if not select.select([p.stdout], [], [], max(0, end - time.monotonic()))[0]:
+            stop(p)
+            sys.exit(1)
+        chunk = os.read(p.stdout.fileno(), 4096)
+        out += chunk
+    role = "unreadable"
+    if len(out) > 4096:
+        stop(p)
+        break
+    try:
+        p.wait(max(0, end - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        stop(p)
+        sys.exit(1)
+    if p.returncode != 0:
+        sys.exit(1)
+    for known in ("worker", "maintainer", "unknown"):
+        if out == ("himmel-t3-role %s %s %s\n" % (env, thread, known)).encode():
+            role = known
+    other = re.fullmatch(rb"himmel-t3-role ([0-9A-Fa-f-]*) " + re.escape(thread.encode()) + rb" (worker|maintainer|unknown)\n", out)
+    if other and other.group(1) != env.encode():
+        role = "other-data"
+    if role != "worker":
+        break
+print(role)
+'
+
+_t3m_linked_name() {
+    local jq
+    t3m_require_telegram
+    [ "$?" != 2 ] || return 1
+    jq=$(_t3m_bin jq) || return 1
+    # shellcheck disable=SC2016 # a jq program, not shell
+    "$jq" -er --arg e "$1" '.t3.linked_computers | objects | .[$e] | strings | select(test("\\A[A-Za-z0-9][A-Za-z0-9._-]*\\z"))' \
+        "$HOME/.himmel/config.json" 2>/dev/null
+}
+
+t3m_ask_linked() {
+    local env="$1" id name ssh py
+    shift
+    [[ "$env" =~ ^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$ ]] || { printf no-entry; return 0; }
+    for id in "$@"; do
+        t3m_id_wellformed "$id" || { printf unknown; return 0; }
+    done
+    name=$(_t3m_linked_name "$env") || { printf no-entry; return 0; }
+    { ssh=$(_t3m_bin ssh) && py=$(_t3m_bin python3); } || { printf no-answer; return 0; }
+    "$py" -I -c "$_t3m_linked_py" "$ssh" "$name" "${BASH_SOURCE[0]}" "$env" "$@" 2>/dev/null || printf no-answer
+}

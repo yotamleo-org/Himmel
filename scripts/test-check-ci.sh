@@ -763,6 +763,11 @@ case " $* " in
                             pendlate:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pending\tshard-1\n'; else printf 'pass\tshard-1\npass\t%s\n' "${GH_STUB_CHECKS#pendlate:}"; fi ;;
                             pendstuck:*) printf 'pass\tunit-tests\npending\tshard-1\n' ;;
                             flipfail:*) if [ "$rq" -eq 0 ]; then printf 'pending\t%s\n' "${GH_STUB_CHECKS#flipfail:}"; else printf 'fail\t%s\n' "${GH_STUB_CHECKS#flipfail:}"; fi ;;
+                            # turnfail/turnpend:<n> first read <n> green, later reads red/pending
+                            # appears:<n> first read lacks <n>, later reads carry it pending
+                            turnfail:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pass\t%s\n' "${GH_STUB_CHECKS#turnfail:}"; else printf 'fail\t%s\n' "${GH_STUB_CHECKS#turnfail:}"; fi ;;
+                            turnpend:*) printf 'pass\tunit-tests\n'; if [ "$rq" -eq 0 ]; then printf 'pass\t%s\n' "${GH_STUB_CHECKS#turnpend:}"; else printf 'pending\t%s\n' "${GH_STUB_CHECKS#turnpend:}"; fi ;;
+                            appears:*) printf 'pass\tunit-tests\n'; [ "$rq" -eq 0 ] || printf 'pending\t%s\n' "${GH_STUB_CHECKS#appears:}" ;;
                             *) printf '%s\n' "$(_checks_now)" | while IFS=: read -r b n; do printf '%s\t%s\n' "$b" "$n"; done ;;
                         esac
                         exit 0 ;;
@@ -956,7 +961,10 @@ case "$GH_STUB_MODE" in
         if [ "$is_watch" -eq 1 ]; then
             w=$(cat "$GH_STUB_WATCH" 2>/dev/null); w=${w:-0}
             echo $((w+1)) > "$GH_STUB_WATCH"
-            if [ "$w" -ge 1 ]; then sleep 8; fi
+            if [ "$w" -ge 1 ]; then
+                sleep 8
+                touch "$(dirname "$0")/completed-naturally"
+            fi
             echo "All checks were successful"; exit 0
         fi
         exit 8 ;;
@@ -976,6 +984,15 @@ cat > "$STUBDIR/arg-sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "$1" >> "$(dirname "$0")/sleepargs"
 EOF
+cat > "$STUBDIR/rec-sleep" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${1:-0}" >> "${REC_SLEEP_LOG:?}"
+EOF
+cat > "$STUBDIR/rec-real-sleep" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${1:-0}" >> "${REC_SLEEP_LOG:?}"
+exec sleep "${1:-0}"
+EOF
 cat > "$STUBDIR/fake-clock.sh" <<'EOF'
 unset BASH_ENV SECONDS
 SECONDS=0
@@ -984,9 +1001,37 @@ fake_nap() {
     echo "$1" >> "$FAKE_NAPS"
     SECONDS=$((SECONDS + ${FAKE_NAP_STEP:-$1}))
 }
+recorded_nap() {
+    rec-real-sleep "$1"
+    SECONDS=$((SECONDS + $1))
+}
+shared_watch_nap() {
+    if [ -n "${wpid:-}" ] && [ "$SECONDS" -eq 0 ]; then wait "$wpid"; return 0; fi
+    recorded_nap "$1"
+}
 EOF
-chmod +x "$STUBDIR/arg-sleep" || { echo "FATAL: chmod on arg-sleep stub failed"; exit 1; }
+chmod +x "$STUBDIR/arg-sleep" "$STUBDIR/rec-sleep" "$STUBDIR/rec-real-sleep" || { echo "FATAL: chmod on sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/counting-sleep" || { echo "FATAL: chmod on counting-sleep stub failed"; exit 1; }
+
+rec_sleep_stats() {
+    local line
+    REC_SLEEP_SUM=0
+    REC_SLEEP_MAX=0
+    REC_SLEEP_BAD=0
+    REC_SLEEP_LINES=""
+    while IFS= read -r line; do
+        REC_SLEEP_LINES="${REC_SLEEP_LINES:+$REC_SLEEP_LINES,}$line"
+        case "$line" in
+            ''|*[!0-9]*) REC_SLEEP_BAD=1 ;;
+            *)
+                line=$((10#$line))
+                REC_SLEEP_SUM=$((REC_SLEEP_SUM + line))
+                [ "$line" -gt "$REC_SLEEP_MAX" ] && REC_SLEEP_MAX=$line
+                ;;
+        esac
+    done < "$STUBDIR/sleep.log"
+    [ -n "$REC_SLEEP_LINES" ] || REC_SLEEP_BAD=1
+}
 
 cat > "$STUBDIR/alert-sender" <<'EOF'
 #!/usr/bin/env bash
@@ -1425,7 +1470,7 @@ assert_err_has "with no error output" "25 non-red watch message"
 
 run red-liar
 assert_rc 2 "26 red-liar rc 2"
-assert_err_has "no check is in the fail bucket" "26 structured-confirm message"
+assert_err_has "no gating check reads as failed" "26 structured-confirm message"
 
 run cr-absent
 assert_rc 0 "27 absent CodeRabbit status is advisory only, not a block"
@@ -1902,17 +1947,17 @@ assert_rc 1 "98 cap with a failed check rc 1"
 assert_err_has "watch cap reached (" "98 cap message printed on the red path too"
 assert_err_has "checks FAILED" "98 red_exit fires after the bounded watch"
 
+: > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=50
-SLEEP_CMD_OVERRIDE="sleep"
-t0=$SECONDS
-run blocking-cap-pending --max-wait 4
-t_elapsed=$((SECONDS - t0))
+SLEEP_CMD_OVERRIDE=recorded_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run_in_repo "$PWD" blocking-cap-pending --max-wait 4
 assert_rc 2 "99 cap still fires with a POLL larger than --max-wait"
 assert_err_has "watch cap reached (" "99 cap message printed despite the large poll"
-if [ "$t_elapsed" -le 30 ]; then
+rec_sleep_stats
+if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_MAX" -gt 0 ] && [ "$REC_SLEEP_SUM" -le 4 ]; then
     pass "99 max-wait does not overshoot by a full POLL interval"
 else
-    fail "99 max-wait does not overshoot by a full POLL interval" "elapsed=${t_elapsed}s want <=30s (POLL=50s)"
+    fail "99 max-wait does not overshoot by a full POLL interval" "sum=${REC_SLEEP_SUM}s waits=[${REC_SLEEP_LINES}] want 1..4s (POLL=50s)"
 fi
 
 run blocking-cr-substring --max-wait 4
@@ -1976,7 +2021,7 @@ if grep -Fq 'trap '"'"'kill "$gh_pid" 2>/dev/null'"'"' TERM' "$SCRIPT"; then
 else
     fail "106 watch_round arms a TERM trap on gh independent of the pid sidecar" "TERM trap on \$gh_pid not found in $SCRIPT"
 fi
-rm -f "$STUBDIR/completed-naturally" "$STUBDIR/watch-pid" "$STUBDIR/term-trap-fired"
+rm -f "$STUBDIR/completed-naturally" "$STUBDIR/watch-pid" "$STUBDIR/term-trap-fired" "$STUBDIR/term-trap-ready"
 (
     gh_rc=1
     trap 'printf "%s\n" "$gh_rc" >/dev/null 2>&1' EXIT
@@ -1987,11 +2032,16 @@ rm -f "$STUBDIR/completed-naturally" "$STUBDIR/watch-pid" "$STUBDIR/term-trap-fi
     ) 2>/dev/null &
     gh_pid=$!
     trap 'kill "$gh_pid" 2>/dev/null; : > "$STUBDIR/term-trap-fired"' TERM
+    : > "$STUBDIR/term-trap-ready"
     wait "$gh_pid"; gh_rc=$?
     exit "$gh_rc"
 ) &
 no_sidecar_wpid=$!
-sleep 0.3
+for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50; do
+    [ -e "$STUBDIR/term-trap-ready" ] && break
+    sleep 0.1
+done
+[ -e "$STUBDIR/term-trap-ready" ] || fail "106 TERM trap readiness" "wrapper did not arm its trap before the timeout"
 kill "$no_sidecar_wpid" 2>/dev/null
 no_sidecar_leaked=0
 for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
@@ -2026,30 +2076,39 @@ fi
 assert_err_has "still pending (unit-tests)" "2907-b the exit-2 line names the pending job"
 assert_err_has "DEADLINE-PENDING" "2907-b the exit-2 line names a deadline-with-pending, not an error"
 
+rm -f "$STUBDIR/completed-naturally"
+: > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
-SETTLE_OVERRIDE=3
-SLEEP_CMD_OVERRIDE="sleep"
-t0=$SECONDS
-run green-then-slow --max-wait 3
-t_elapsed=$((SECONDS - t0))
+SETTLE_OVERRIDE=1
+SLEEP_CMD_OVERRIDE=shared_watch_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 3
 assert_rc 2 "4131-b settle + slow round 2 hits the deadline with pending, rc 2"
 assert_err_has "DEADLINE-PENDING" "4131-b the verdict names the deadline-with-pending"
-if [ "$t_elapsed" -le 5 ]; then
+[ "$(cat "$STUBDIR/watch")" -ge 2 ] || fail "4131-b second watch" "the slow round never started"
+rec_sleep_stats
+if [ -e "$STUBDIR/completed-naturally" ]; then
+    fail "4131-b shared deadline" "the slow second watch completed naturally"
+fi
+if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_SUM" -le 3 ]; then
     pass "4131-b settle and round 2 share the --max-wait deadline"
 else
-    fail "4131-b settle and round 2 share the --max-wait deadline" "elapsed=${t_elapsed}s want <=5s for --max-wait 3"
+    fail "4131-b settle and round 2 share the --max-wait deadline" "sum=${REC_SLEEP_SUM}s waits=[${REC_SLEEP_LINES}] want <=3s for --max-wait 3"
 fi
 
+rm -f "$STUBDIR/completed-naturally"
+: > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
-SLEEP_CMD_OVERRIDE="sleep"
-t0=$SECONDS
-run blocking-cap-pending --max-wait 2
-t_elapsed=$((SECONDS - t0))
+SLEEP_CMD_OVERRIDE=recorded_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run blocking-cap-pending --max-wait 2
 assert_rc 2 "4131-c deadline mid-extension rc 2"
-if [ "$t_elapsed" -le 3 ]; then
+rec_sleep_stats
+if [ -e "$STUBDIR/completed-naturally" ]; then
+    fail "4131-c shared deadline" "a bounded watch completed naturally"
+fi
+if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_SUM" -le 2 ]; then
     pass "4131-c --max-wait bounds cap + extension together"
 else
-    fail "4131-c --max-wait bounds cap + extension together" "elapsed=${t_elapsed}s want <=3s for --max-wait 2 (per-round caps took ~4s)"
+    fail "4131-c --max-wait bounds cap + extension together" "sum=${REC_SLEEP_SUM}s waits=[${REC_SLEEP_LINES}] want <=2s for --max-wait 2"
 fi
 assert_err_has "extending once" "4131-c the extension started inside the deadline"
 assert_err_has "DEADLINE-PENDING" "4131-c the verdict says pending, not broken"
@@ -2063,19 +2122,19 @@ assert_err_has "extending once" "4131-e the run reached the deadline arithmetic 
 assert_err_has "the 8s --max-wait deadline passed" "4131-e the deadline is decimal 8 seconds"
 assert_err_lacks "4131-e no arithmetic error on a leading-zero --max-wait" "value too great for base" -iF "value too great for base"
 
+: > "$STUBDIR/sleep.log"
 POLL_OVERRIDE=1
 SETTLE_OVERRIDE=5
-SLEEP_CMD_OVERRIDE="sleep"
-t0=$SECONDS
-run green-then-slow --max-wait 5
-t_elapsed=$((SECONDS - t0))
+SLEEP_CMD_OVERRIDE=recorded_nap
+BASH_ENV="$STUBDIR/fake-clock.sh" REC_SLEEP_LOG="$STUBDIR/sleep.log" run green-then-slow --max-wait 5
 assert_rc 2 "4131-d a deadline cutting the settle window short is rc 2, never green"
 assert_err_has "settle window" "4131-d the verdict names the truncated settle window"
 assert_err_has "DEADLINE-PENDING" "4131-d the verdict says pending, not broken"
-if [ "$t_elapsed" -le 6 ]; then
+rec_sleep_stats
+if [ "$REC_SLEEP_BAD" -eq 0 ] && [ "$REC_SLEEP_MAX" -lt 5 ] && [ "$REC_SLEEP_SUM" -le 5 ]; then
     pass "4131-d the truncated settle stays inside --max-wait"
 else
-    fail "4131-d the truncated settle stays inside --max-wait" "elapsed=${t_elapsed}s want <=6s for --max-wait 5"
+    fail "4131-d the truncated settle stays inside --max-wait" "max=${REC_SLEEP_MAX}s sum=${REC_SLEEP_SUM}s waits=[${REC_SLEEP_LINES}] want max<5s and sum<=5s for --max-wait 5"
 fi
 
 run register-then-green --settle 30 --max-wait 10
@@ -2375,7 +2434,7 @@ if [ "$(jq -c 'select(.kind == "fail") | [.repo, .pr, .head, .suite, .run, .rc]'
 if jq -e 'select(.kind == "fail") | .v == 1 and .source == "check-ci" and (.host | length > 0)' "$FL9183" > /dev/null 2>&1; then pass "9183-a the row carries the registry envelope (v, host, source)"; else fail "9183-a the row carries the registry envelope (v, host, source)" "ledger: $(cat "$FL9183" 2>/dev/null)"; fi
 RULES_OVERRIDE="req:shell-unit (ubuntu-latest)"; CHECKS_OVERRIDE="fail:shell-unit (ubuntu-latest)"
 run cr-completed
-if [ "$(wc -l < "$FL9183" | tr -d ' ')" = 1 ]; then pass "9183-b the same red twice leaves one row"; else fail "9183-b the same red twice leaves one row" "ledger: $(cat "$FL9183")"; fi
+if [ "$(jq -r '"\(.kind) \(.suite)"' "$FL9183" | sort)" = "$(printf 'fail scripts/test-x.sh\nunselected scripts/test-z.sh')" ]; then pass "9183-b the same red twice leaves one row of each kind"; else fail "9183-b the same red twice leaves one row of each kind" "ledger: $(cat "$FL9183")"; fi
 rm -f "$FL9183"
 printf '%s\n' '{"kind":"fail","ts":"2026-11-01T00:00:00Z","repo":"octo/demo","pr":42,"head":"shaOLD","suite":"scripts/test-x.sh","run":700,"rc":1}' > "$FL9183"
 run red
@@ -2909,9 +2968,6 @@ blocked_names() { local f; for f in "$STUBDIR/quota/blocked"/*; do [ -e "$f" ] &
 SLASH_REPO=$(mktemp -d "$STUBDIR/slash-branch.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
 git -C "$SLASH_REPO" init --quiet -b docs/x
 git -C "$SLASH_REPO" -c user.email=t@t -c user.name=t commit --allow-empty -m seed --quiet --no-verify
-# shellcheck disable=SC2016  # the stub's own expansions, written literally to the file
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "${1:-0}" >> "${REC_SLEEP_LOG:?}"' > "$STUBDIR/rec-sleep"
-chmod +x "$STUBDIR/rec-sleep"
 
 rm -rf "$STUBDIR/quota"
 QUOTA_OVERRIDE=pr-view run cr-completed
@@ -2921,11 +2977,13 @@ assert_err_has "report BLOCKED" "T4-a the line tells the worker to report BLOCKE
 assert_err_lacks "T4-a no false cannot-resolve phrase on a quota stop" "said cannot resolve the PR" -F -- "cannot resolve the PR"
 case "$(blocked_names)" in branch-*.unknown\ ) pass "T4-a the PR is unread: marker is branch-<name>.unknown" ;; *) fail "T4-a marker name" "got [$(blocked_names)]" ;; esac
 
-rm -rf "$STUBDIR/quota"
-BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE=out-far; T4_T0=$SECONDS
-run_in_repo "$SLASH_REPO" cr-completed --max-wait 30
+rm -rf "$STUBDIR/quota"; : > "$STUBDIR/sleep.log"
+BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE=out-far; SLEEP_CMD_OVERRIDE="$STUBDIR/rec-sleep"
+ln -s "$STUBDIR/rec-sleep" "$STUBDIR/sleep" || { echo "FATAL: could not install the preflight sleep recorder"; exit 1; }
+REC_SLEEP_LOG="$STUBDIR/sleep.log" run_in_repo "$SLASH_REPO" cr-completed --max-wait 30
+rm -f "$STUBDIR/sleep"
 assert_rc 2 "T4-b a preflight refusal with the reset past --max-wait is exit 2"
-check_eq "T4-b --max-wait 30 returns within 45 s" "yes" "$([ $((SECONDS - T4_T0)) -le 45 ] && echo yes || echo no)"
+check_eq "T4-b preflight refusal with reset past --max-wait records no sleep" "0" "$(wc -l < "$STUBDIR/sleep.log" | tr -d ' ')"
 assert_err_has "QUOTA-PAUSE github graphql" "T4-b the preflight stop prints the QUOTA-PAUSE line"
 check_eq "T4-b a slashed branch is escaped in the marker name" "branch-docs%2Fx.unknown " "$(blocked_names)"
 
@@ -3501,7 +3559,44 @@ assert_rc 1 "NW-j a failed required check under --no-wait is exit 1"
 assert_out_has "no-wait state=red" "NW-j the structured red state is printed for a failed required check"
 check_eq "NW-j zero sleeps on a failed required check" 0 "$(nw_sleeps)"
 
+settles() { paste -sd, - < "$STUBDIR/sleepargs"; }
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"
+run except-ctx --no-wait --settle 5
+assert_rc 0 "NW-k --no-wait with an explicit --settle 5 on green CI exits 0"
+check_eq "NW-k the only wait is the 5 s settle" 5 "$(settles)"
+for _nw in turnfail:1 turnpend:7 appears:7; do
+    SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="${_nw%:*}:shard-1"
+    run except-ctx --no-wait --settle 5
+    assert_rc "${_nw#*:}" "NW-l a check that ${_nw%:*}s during the settle decides the verdict"
+    check_eq "NW-l ${_nw%:*}: nothing but the settle was waited" 5 "$(settles)"
+done
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; CHECKS_OVERRIDE="turnfail:shard-1"
+SETTLE_OVERRIDE=5
+run except-ctx --no-wait
+assert_rc 0 "NW-m --no-wait without --settle never settles, CHECK_CI_SETTLE included"
+check_eq "NW-m no sleep at all" "" "$(settles)"
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; HEAD_OVERRIDE=moving
+run except-ctx --no-wait --settle 5
+assert_rc 2 "NW-q a head that moves between the two looks refuses"
+SLEEP_CMD_OVERRIDE="$STUBDIR/arg-sleep"; THREADS_OVERRIDE=latethread
+run except-ctx --no-wait --settle 5
+assert_rc 3 "NW-r a thread that lands during the settle refuses"
+check_eq "NW-r the one wait was the settle" 5 "$(settles)"
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE=ratelimit
+run cr-completed --no-wait
+assert_rc 7 "NW-s transiently unreadable required-check producers are pending (7) under --no-wait, never 5"
+MERGE_STATE_OVERRIDE=UNKNOWN
+run except-ctx --no-wait
+assert_rc 7 "NW-n a merge state GitHub has not computed yet is pending (7) under --no-wait"
+RULES_OVERRIDE="ratelimit-core"
+run except-ctx --no-wait
+assert_rc 7 "NW-o a transiently unreadable required set is pending (7) under --no-wait, never 5"
+BUDGET_PREFLIGHT_OVERRIDE=1; QUOTA_OVERRIDE=out-far
+run except-ctx --no-wait
+assert_rc 7 "NW-p an exhausted API budget is pending (7) under --no-wait"
+rm -rf "$STUBDIR/quota"
+
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 360 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 360"; exit 1; fi
+if [ "$COUNT" -ne 371 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 371"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1

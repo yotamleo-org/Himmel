@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Frozen A.5 cases detect changes to scores, intents, suggestions and the git command trigger. Scope resolution prefers Profile over Repo over Global.
 # not-shown: Live folder discovery, UI, prompt generation, tickets and enforcement.
-# mutate: controlplane/internal/memory/classify/commands.json:2
+# mutate: controlplane/internal/memory/classify/commands.json::"git",
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
