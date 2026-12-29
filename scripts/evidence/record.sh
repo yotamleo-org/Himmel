@@ -536,6 +536,7 @@ apply_mutant() {
                     --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1
             fi ;;
         *.json) python3 -I -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"), parse_constant=sys.exit)' "$run/work/$path" >/dev/null 2>&1 ;;
+        *.go) command -v gofmt >/dev/null 2>&1 || refuse "tool-missing gofmt"; gofmt -e "$run/work/$path" >/dev/null 2>&1 ;;
         *.css|*.html|*.tsv) true ;;
         *) false ;;
     esac || refuse "mutate-invalid"
