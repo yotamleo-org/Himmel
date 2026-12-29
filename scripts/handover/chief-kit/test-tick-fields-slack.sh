@@ -6,6 +6,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../lib/portable-time.sh" || exit 1
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
@@ -14,6 +15,22 @@ same() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')
 export JIRA_PROJECT_KEY=HIMMEL
 PNAME="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)"; PNAME="${PNAME%/*}"; PNAME="${PNAME##*/}"
 SB="$W/sb"; mkdir -p "$SB"
+
+if [ "$(uname -s)" = Darwin ]; then
+    cat > "$W/bin/stat" <<'STUB'
+#!/bin/sh
+case "$1 $2" in
+    '-c %Y') shift 2; exec /usr/bin/stat -f %m "$@" ;;
+    '-L -c')
+        if [ "$3" = '%n %s %z' ]; then
+            shift 3
+            exec /usr/bin/stat -L -f '%N %z %.9Fc' "$@"
+        fi ;;
+esac
+exec /usr/bin/stat "$@"
+STUB
+    chmod +x "$W/bin/stat" || exit 1
+fi
 
 stub_tick() { STUB_FLEET_LINE="$1" TICK_LAUNCH_DIR="$W/no-launch-dir-slack" bash "$SUT" "${@:2}" 2>/dev/null; }
 field() { printf '%s\n' "$1" | tr ' ' '\n' | grep "^$2=" | head -n 1; }
@@ -36,7 +53,7 @@ same 'T-unread-fallback no held= field' "$(field "$t" held)" ''
 gate_log="$W/chief-work/chain/ACME-9-N1-gate.launch.log"; : > "$gate_log"
 t="$(STUB_FLEET_LINE="$(fl_line 30 "$t3w occupied=30/40 slack=5 " 30/40)" TICK_LAUNCH_DIR="$W/chief-work" bash "$SUT" 2>/dev/null)"
 same 'T-gate control: a launch log younger than TICK_UNDERFILL_MIN gives capacity=ok' "$(field "$t" capacity)" 'capacity=ok'
-touch -d '2 hours ago' "$gate_log"
+portable_touch_ago 120 "$gate_log" || exit 1
 
 PDOC="$W/handover/slack-pool.md"
 { printf '%s\n' '# chief' '' '## Live state'
@@ -46,7 +63,7 @@ printf '# dropped from v1: 3 of 3 To Do (listed 3)\n' > "$W/pool3.rows"
 for n in 8001 8002 8003; do printf 'LOCAL\tACME-%s\tMedium\tv1\trow %s\tfiles=f%s.sh\n' "$n" "$n" "$n" >> "$W/pool3.rows"; done
 for n in 8001 8002 8003; do printf '# disposition ACME-%s listed LOCAL\n' "$n" >> "$W/pool3.rows"; done
 TM="$W/tick-mirror/HIMMEL"; mkdir -p "$TM"; TS="$W/tick-state"; mkdir -p "$TS"
-cp "$W/pool3.rows" "$TS/tick-pool-$(printf '%s\n%s' "$(realpath -m "$PDOC")" "$TM" | cksum | cut -d' ' -f1).rows"
+cp "$W/pool3.rows" "$TS/tick-pool-$(printf '%s\n%s' "$PDOC" "$TM" | cksum | cut -d' ' -f1).rows"
 pool_tick() { STUB_FLEET_LINE="$1" NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 TICK_LAUNCH_DIR="$W/no-launch-dir-slack" bash "$SUT" --doc "$PDOC" 2>/dev/null; }
 t="$(pool_tick "$(fl_line 30 "$t3w occupied=37/40 slack=3 " 30/40)")"
 same 'T-supply slack=3 with one free row: capacity=UNDERFILLED:3' "$(field "$t" capacity)" 'capacity=UNDERFILLED:3'
