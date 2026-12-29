@@ -127,7 +127,7 @@ pair "another file name is DIFFERENT" 1 '  FAIL  9: left /ci/tmp.AbC123/f' '  FA
 pair "another fixed folder is DIFFERENT" 1 '  FAIL  9: read /home/runner/.env' '  FAIL  9: read /workspace/.env'
 pair "a file that only looks random is DIFFERENT" 1 '  FAIL  9: empty /ci/run.stderr' '  FAIL  9: empty /ci/run.stdout'
 pair "a six-letter word after run. is content" 1 '  FAIL  9: empty /ci/run.status' '  FAIL  9: empty /ci/run.output'
-pair "random folders at line end are SAME" 0'  FAIL  9: left /ci/run.Abdefg' '  FAIL  9: left /ci/run.aBdefg'
+pair "random folders at line end are SAME" 0 '  FAIL  9: left /ci/run.Abdefg' '  FAIL  9: left /ci/run.aBdefg'
 pair "quoted and colon-delimited folders are SAME" 0 \
   '  FAIL  9: "/ci/stmp.Abdefg" /ci/prim.Abdefg: /ci/tmp.Abdefg' \
   '  FAIL  9: "/ci/stmp.aBdefg" /ci/prim.aBdefg: /ci/tmp.aBdefg'

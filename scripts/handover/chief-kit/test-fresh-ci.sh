@@ -28,6 +28,7 @@ NEWHEAD=4444444444444444444444444444444444444444
 case "$1 $2" in
 'pr view')
     n=$3
+    echo "$n" > "$S/viewed"
     views=$(($(get views 0) + 1)); echo "$views" > "$S/views"
     head=$HEAD
     [ "$views" -le "$(get head_moves_after 999)" ] || head=$NEWHEAD
@@ -87,8 +88,8 @@ case "$1 $2" in
             done
             [ ! -e "$S/old_run" ] || { read -r st co cr < "$S/old_run"
                 echo "{\"id\":100,\"run_number\":10,\"path\":\".github/workflows/ci.yml\",\"status\":\"$st\",\"conclusion\":$co,\"created_at\":\"$cr\"}"; }
-        } | jq -s --argjson other "$(get other_run 0)" \
-            '{workflow_runs: map(.pull_requests = [{number: (if .id == $other then 8 else 7 end)}])}' | out ;;
+        } | jq -s --argjson other "$(get other_run 0)" --argjson own "$(get viewed 7)" \
+            '{workflow_runs: map(.pull_requests = [{number: (if .id == $other then 8 else $own end)}])}' | out ;;
     */actions/runs/*/jobs*)
         id=${path#*/actions/runs/}; id=${id%%/*}
         [ ! -e "$S/no_log" ] || { echo '{"jobs":[]}' | out; exit 0; }
@@ -223,6 +224,7 @@ check "dry run changes nothing" [ "$rc:$(count 'pr close'):$(count 'pr reopen')"
 
 fresh_case; set_ state7 CLOSED; run 7 8
 check "a refused PR does not stop the next" [ "$rc:$(count 'pr close 8')" = 1:1 ]
+check "and the next gets its run" said 'PR 8: new run'
 
 fresh_case; run x
 check "bad argument is usage" [ "$rc" = 64 ]
