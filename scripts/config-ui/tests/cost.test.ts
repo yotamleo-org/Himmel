@@ -317,6 +317,14 @@ const T3_TURNS: T3Turn[] = [
 ];
 const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
 
+test("cost: Claude usage is incomplete, not missing, when the figure already holds Claude dollars", () => {
+  const { env } = makeT3Home([{ thread: "extra", driver: "claudeAgent", native: "p2", model: "claude-opus-5-5", at: `${T3_DAY}T12:00:00Z`, usage: UNAVAILABLE }], {});
+  const m = readCost(env, T3_DAY);
+  expect(m.daily?.usd).toBe(1);
+  expect(m.daily?.gaps).toContain("Claude usage incomplete");
+  expect(m.daily?.gaps).not.toContain("Claude usage missing");
+});
+
 test("cost: the first figure adds the day's providers and counts a shared Claude call once", async () => {
   const usage = use(200_000, 0, 0, 20_000);
   const at = `${T3_DAY}T12:00:00Z`;
