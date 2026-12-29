@@ -202,8 +202,7 @@ def main():
     suites = [p for p in tree_of(args.repo, last) if SUITE.match(p)]
     unusable = sorted(p for p in suites if p not in records)
     print("# tests %d, without a usable record %d" % (len(suites), len(unusable)))
-    for suite in unusable:
-        print("# no usable record: %s" % suite)
+    sys.stdout.write("".join("# no usable record: %s\n" % suite for suite in unusable))
     if sizes:
         print("# middle list: record %d, today %s" % (
             statistics.median(sizes), int(statistics.median(old_sizes)) if old_sizes else "-"))
