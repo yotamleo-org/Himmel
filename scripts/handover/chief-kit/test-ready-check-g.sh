@@ -3,9 +3,31 @@
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154
 KP=HIMMEL
 set -uo pipefail
+part=1
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        1|2|3) part=$2 ;;
+        *) echo "test-ready-check-g.sh: --part takes 1, 2 or 3" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
 # shellcheck source=test-ready-check-f.sh
 . "$(cd "$(dirname "$0")" && pwd)/test-ready-check-f.sh"
 
+s17_js_man() {
+    local d="$1/$2/js-suite-manifest-$3"
+    shift 3
+    mkdir -p "$d"
+    printf '%s\n' "$@" > "$d/manifest-js-${d##*/js-suite-manifest-}.txt"
+}
+S17_JSN="note: from JS manifests: $S17_JS"
+S17_JSM_OK="$tmp/s17-jsm-ok"; s17_js_man "$S17_JSM_OK" 555 bun-suites "ran 0 $S17_JS" "ran 0 scripts/lib/other.test.mjs"
+S17_JSM_556="$tmp/s17-jsm-556"; s17_js_man "$S17_JSM_556" 556 bun-suites "ran 0 $S17_JS"
+S17_JSM_NONE="$tmp/s17-jsm-none"; s17_js_man "$S17_JSM_NONE" 555 bun-suites "ran 0 scripts/lib/other.test.mjs"
+S17_JSM_RED="$tmp/s17-jsm-red"; s17_js_man "$S17_JSM_RED" 555 bun-suites "ran 0 $S17_JS"; s17_js_man "$S17_JSM_RED" 555 lanes-and-trust-suites "ran 1 $S17_JS"
+S17_JSM_SKIP="$tmp/s17-jsm-skip"; s17_js_man "$S17_JSM_SKIP" 555 bun-suites "skip $S17_JS"
+
+if [ "$part" = 1 ]; then
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_base=$((SECONDS - s17_t0))
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
@@ -211,7 +233,9 @@ check "19 R17 from a linked worktree the lister read is the primary's copy" "$( 
 rm -f "$S17R/scripts/cr/impacted-suites.sh"
 git -C "$S17R" worktree remove --force "$S17_WT"
 s17_clear
+fi
 
+if [ "$part" = 2 ]; then
 S17_FL="$tmp/s17-ci-failures.jsonl"; rm -f "$S17_FL"
 s17_fl() { jq -c "select($1)" "$S17_FL" 2>/dev/null | wc -l | tr -d ' '; }
 S17_MAN_BRED="$tmp/s17-man-bred"; s17_man "$S17_MAN_BRED" "ran 0 $S17_A" "ran 1 $S17_B"
@@ -278,18 +302,6 @@ check "19 T26d a ran 0 row and a ran 77 row for B in two shards: exit 1" "$rc" "
 contains "19 T26d: the green shard does not mask the red one" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B (CI ran it and it failed)"
 s17_clear
 
-s17_js_man() {
-    local d="$1/$2/js-suite-manifest-$3"
-    shift 3
-    mkdir -p "$d"
-    printf '%s\n' "$@" > "$d/manifest-js-${d##*/js-suite-manifest-}.txt"
-}
-S17_JSN="note: from JS manifests: $S17_JS"
-S17_JSM_OK="$tmp/s17-jsm-ok"; s17_js_man "$S17_JSM_OK" 555 bun-suites "ran 0 $S17_JS" "ran 0 scripts/lib/other.test.mjs"
-S17_JSM_556="$tmp/s17-jsm-556"; s17_js_man "$S17_JSM_556" 556 bun-suites "ran 0 $S17_JS"
-S17_JSM_NONE="$tmp/s17-jsm-none"; s17_js_man "$S17_JSM_NONE" 555 bun-suites "ran 0 scripts/lib/other.test.mjs"
-S17_JSM_RED="$tmp/s17-jsm-red"; s17_js_man "$S17_JSM_RED" 555 bun-suites "ran 0 $S17_JS"; s17_js_man "$S17_JSM_RED" 555 lanes-and-trust-suites "ran 1 $S17_JS"
-S17_JSM_SKIP="$tmp/s17-jsm-skip"; s17_js_man "$S17_JSM_SKIP" 555 bun-suites "skip $S17_JS"
 S17_JSM_MIXEMPTY="$tmp/s17-jsm-mixempty"
 s17_js_man "$S17_JSM_MIXEMPTY" 555 bun-suites "ran 0 $S17_JS"
 s17_js_man "$S17_JSM_MIXEMPTY" 555 lanes-and-trust-suites
@@ -392,6 +404,9 @@ s17_at "$S17_HJS"
 contains "19 T-JS19 the suite only in the red package: no proof" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (CI job node-suites-jira did not succeed)"
 s17_clear
 
+fi
+
+if [ "$part" = 3 ]; then
 S17_CHANGED="(the PR changed it: a CI line does not count, run it locally)"
 git -C "$S17R" checkout -q -f "$S17_BASE"
 mkdir -p "$S17R/scripts/ci" "$S17R/scripts/qa/models" "$S17R/scripts/pathfile" "$S17R/scripts/model"
@@ -619,6 +634,7 @@ s17_yes_at "$S17_HGTRUST" scripts/lib/s17-lib.sh
 contains "19 PR4 the yes, point 12 says nothing: refused" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_A $S17_CHANGED"
 s17_clear
 sy_gone
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
