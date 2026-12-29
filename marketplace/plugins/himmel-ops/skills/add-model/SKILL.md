@@ -101,10 +101,8 @@ Find every mention of the model it joins or replaces before editing:
 
 These hard-code ids. Change each one the new model serves:
 
-- `scripts/claude-openrouter` (defaults and allow-list) and the `OR_MODEL` map in
-  `scripts/handover/chief-kit/headed-arm-worker.sh`;
-- the Claude worker defaults in `headed-arm-worker.sh`, `scripts/handover/headed-arm.sh`
-  and `scripts/handover/chief-kit/judge-desk.sh`;
+- `scripts/claude-openrouter` (defaults and allow-list);
+- the Claude worker defaults in `scripts/handover/chief-kit/judge-desk.sh`;
 - per-model effort rules in `scripts/api-lane/openai-api.mjs`, and the probe model in
   `scripts/api-lane/claude-api.sh`.
 
