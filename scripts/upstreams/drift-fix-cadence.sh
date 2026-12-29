@@ -324,7 +324,11 @@ emit_runner() {
     fi
     printf 'PATH="$HOME/.local/bin:$PATH"\nexport PATH\n'
     if [ -n "$q_node_dir" ]; then
-        printf '[ ! -x "$HOME/.local/bin/node" ] || PATH=%s:$PATH\n' "$q_node_dir"
+        printf 'if [ -x "$HOME/.local/bin/node" ]; then\n'
+        printf '    bin=$(mktemp -d "$(dirname "$0")/node.XXXXXXXX") || exit 1\n'
+        printf "    trap 'rm -f \"\$bin/node\"; rmdir \"\$bin\"' 0\n"
+        printf '    ln -s %s/node "$bin/node" || exit 1\n' "$q_node_dir"
+        printf '    PATH="$bin:$PATH"\nfi\n'
     fi
     printf '[ ! -r %s/scripts/lib/resolve-bun.sh ] || { . %s/scripts/lib/resolve-bun.sh && prefer_bun_on_path; }\n' "$q_root" "$q_root"
     cadence_oauth_token_lines
