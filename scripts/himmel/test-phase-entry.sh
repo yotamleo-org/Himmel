@@ -89,9 +89,10 @@ pin_program() {
     write_pin "$(entry_line shell-chain)"
 }
 ZEROS=0000000000000000000000000000000000000000000000000000000000000000
-entry_line() { printf "PHASE_PIN_ENTRY='%s %s %s'" "$1" "$ZEROS" "$ZEROS"; }
+entry_line() { printf "export PHASE_PIN_ENTRY='%s %s %s'" "$1" "$ZEROS" "$ZEROS"; }
+SHELL_LINE='# shellcheck shell=bash'
 write_pin() {
-    printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "PHASE_PIN_WRAPPER=$ZEROS" "$@" > "$PIN"
+    printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "export PHASE_PIN_WRAPPER=$ZEROS" "$@" > "$PIN"
     record_session
     rm -f "$NOTE"
 }
@@ -242,13 +243,19 @@ form_fault() {
 form_fault "no line for this entry" "$(entry_line group-b)"
 form_fault "a comment line" "$(entry_line shell-chain)" '# note'
 form_fault "a blank line" "$(entry_line shell-chain)" ''
-form_fault "the old lines without a name" "PHASE_PIN_INDEX=$ZEROS" "PHASE_PIN_CHECKS=$ZEROS"
+form_fault "the old lines without a name" "export PHASE_PIN_INDEX=$ZEROS" "export PHASE_PIN_CHECKS=$ZEROS"
 form_fault "a name twice" "$(entry_line shell-chain)" "$(entry_line shell-chain)"
 form_fault "names out of order" "$(entry_line shell-chain)" "$(entry_line group-b)"
 form_fault "a name with two dots" "$(entry_line a.b.c)" "$(entry_line shell-chain)"
-form_fault "a short digest" "PHASE_PIN_ENTRY='shell-chain 0 $ZEROS'"
+form_fault "a short digest" "export PHASE_PIN_ENTRY='shell-chain 0 $ZEROS'"
+form_fault "a value not exported" "PHASE_PIN_ENTRY='shell-chain $ZEROS $ZEROS'"
 install_fake
-printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "$(entry_line shell-chain)" > "$PIN"
+printf '%s\n' "export PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "export PHASE_PIN_WRAPPER=$ZEROS" "$(entry_line shell-chain)" > "$PIN"
+record_session
+run allow PreToolUse
+pinned_out "no shell line"
+install_fake
+printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "$(entry_line shell-chain)" > "$PIN"
 record_session
 run allow PreToolUse
 pinned_out "no wrapper line"
@@ -538,7 +545,7 @@ ONE=PreToolUse.one
 one_pin() {
     local d="$CLAUDE_PROJECT_DIR/scripts/himmel/phase"
     live PreToolUse one "$ONE"
-    write_pin "PHASE_PIN_ENTRY='$ONE $(sha_of "$d/$ONE.json") $(sha_of "$d/$ONE.checks")'"
+    write_pin "export PHASE_PIN_ENTRY='$ONE $(sha_of "$d/$ONE.json") $(sha_of "$d/$ONE.checks")'"
     rm -f "$NOTE"
 }
 one() {
@@ -678,7 +685,7 @@ anchored() {
 }
 new_pin() {
     local name
-    printf '%s\n' "PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "PHASE_PIN_WRAPPER=$ZEROS" > "$PIN"
+    printf '%s\n' "$SHELL_LINE" "export PHASE_PIN_PROGRAM=$(sha_of "$BIN")" "export PHASE_PIN_WRAPPER=$ZEROS" > "$PIN"
     for name in "$@"; do printf '%s\n' "$(entry_line "$name")" >> "$PIN"; done
 }
 rm -f "$RECORDS/s-1.json"

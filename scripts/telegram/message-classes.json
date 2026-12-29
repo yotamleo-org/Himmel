@@ -20,7 +20,7 @@
     {
       "kind": "config-audit",
       "class": "escalate",
-      "group": "needs-you",
+      "group": "dm",
       "sender": "scripts/lib/config-audit.sh",
       "pin": "reply --kind config-audit \"$chat\" \"$text\"",
       "sample": "A session changed .env: JIRA_API_TOKEN. Blocks: nothing. Do: check it was you, else restore the file from its backup"
@@ -588,6 +588,16 @@
       "kind": "cadence:pipeline-harvest",
       "class": "monitor",
       "sender": "scripts/luna/pipeline-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:pipeline-harvest-enrich-queue",
+      "class": "monitor",
+      "sender": "scripts/luna/enrich-queue-alert.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",

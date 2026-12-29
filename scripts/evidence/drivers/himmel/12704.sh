@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: with a find that has no -printf, a realpath that has no -m and a head that refuses a negative line count (the BSD forms), silent-worker-act still quotes a silent worker's last words, chief-wait still accepts a console inbox, and install-plugins and uninstall-plugins still print their --help text.
 # not-shown: a real macOS userland (the three BSD limits are simulated by PATH shims on Linux) and the changed test suites with their paste, grep, awk and wc forms
-# mutate: scripts/machine-setup/install-plugins.sh:75
+# mutate: scripts/machine-setup/install-plugins.sh::sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
 set -u
 
 src="$PWD/scripts/handover/chief-kit"

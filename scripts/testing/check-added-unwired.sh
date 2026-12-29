@@ -20,8 +20,8 @@
 #          reaches only JS unless the script loads a TS transform; node may carry
 #          flags before --test, e.g. node --import tsx --test; {a,b} groups in
 #          a path arg are expanded, a nested brace group narrows by directory only).
-#   hooklib scripts/hooks/<subdir>/*: a wired hook, or another live library under
-#          scripts/hooks/, names its basename (sourced). Judged read-only.
+#   hooklib scripts/hooks/<subdir>/*: a wired hook, another live library there, or
+#          a WIRING-named scripts/ script's code line names it. Judged read-only.
 #   skill  SKILL.md under <plugin>/skills/<name>/ where <plugin> has
 #          .claude-plugin/plugin.json (a marketplace/plugins/<p> must also be named in
 #          marketplace/.claude-plugin/marketplace.json), or under .claude/skills/ or
@@ -171,6 +171,9 @@ hook_allow=$(show scripts/testing/unwired-hooks-allowlist.txt | awk -F'|' '$1 !~
 
 runner="$tmp/run-shell-tests.sh"
 show scripts/ci/run-shell-tests.sh > "$runner"
+if exists scripts/ci/suite-tiers.tsv; then
+  show scripts/ci/suite-tiers.tsv > "$tmp/suite-tiers.tsv" || exit 2
+fi
 
 judge() {
   local p="$1" k="$2" b="${1##*/}" d plug sa
@@ -185,8 +188,12 @@ judge() {
           case "$p" in scripts/*|templates/*|marketplace/*|packaging/*) ;; *) workflow_runs "$p" && return 0; echo "outside the runner's scan roots, so run-shell-tests.sh never finds it"; return 0 ;; esac
           [ -s "$runner" ] || { echo "cannot read scripts/ci/run-shell-tests.sh at $ref"; return 0; }
           crc=0; cov=$(bash "$HERE/../handover/suite-coverage.sh" --runner "$runner" --root "$top" "$p" 2>&1) || crc=$?
-          { [ "$crc" -eq 0 ] && printf '%s\n' "$cov" | grep -qE 'runs in PR CI|nightly only|superseded by'; } \
-            || echo "run-shell-tests.sh skips it (SKIP_LIST) or cannot classify it (suite-coverage.sh rc=$crc: ${cov%%$'\n'*})" ;;
+          if [ "$crc" -eq 0 ]; then
+            case "$cov" in
+              "$p: runs in PR CI ("*|"$p: superseded by "*|"$p: not in PR CI (tier daily:"*|"$p: not in PR CI for certain (tier quarantine:"*) return 0 ;;
+            esac
+          fi
+          echo "run-shell-tests.sh skips it (SKIP_LIST) or cannot classify it (suite-coverage.sh rc=$crc: ${cov%%$'\n'*})" ;;
         *)
           git grep -lIE -e "$(bn_re "$b")" "$ref" -- . ':(exclude)handovers' 2>/dev/null | sed "s#^$ref:##" | grep -vxF "$p" > "$tmp/refs" || true
           while IFS= read -r r; do
@@ -222,7 +229,13 @@ judge() {
           *) is_pending "$r" || return 0 ;;
         esac
       done < "$tmp/refs"
-      echo "no wired hook (or live hook library) in scripts/hooks names it" ;;
+      git grep -lIE -e "$pat" "$ref" -- scripts ':(exclude)scripts/hooks' 2>/dev/null | sed "s#^$ref:##" > "$tmp/refs" || true
+      while IFS= read -r r; do
+        [ -n "$r" ] || continue
+        { lc_code_file "$r" && ! lc_test_file "$r" && ! lc_never_caller "$r" "$p" && ! is_pending "$r"; } || continue
+        grep -qE -- "$(bn_re "$r")" <<<"$wiring_text" && lc_names "$r" "$pat" && return 0
+      done < "$tmp/refs"
+      echo "no wired hook (or live hook library) in scripts/hooks names it, and no wired script elsewhere" ;;
     skill)
       case "$p" in .claude/skills/*|.agents/skills/*) return 0 ;; esac
       plug="${p%%/skills/*}"
