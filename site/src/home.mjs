@@ -19,4 +19,6 @@ export const homeBody = `## What it does
 - **One road for every change.** Each change gets its own worktree, then passes the tests, a review and one merge gate. No step can be skipped. When a check fails, the change goes back with the reason, so main only gets work that passed.<br>*[How a change ships](../../docs/adoption-trail.html)*
 - **Guardrails that hold.** Edits and commits on main, pushes to main, reads of secret files, \`rm -rf\`, hard resets and force pushes are refused before they run.<br>*Level 1 · in your project*
 - **Cost you can see.** Heavy work checks your remaining Claude usage first, and the fleet records the cost of what it merges.<br>*Level 5*
+
+[Nightly test coverage](/Himmel/coverage/)
 `;

@@ -1,0 +1,39 @@
+---
+import { readFileSync } from 'node:fs';
+import { renderCoverage } from '../coverage.mjs';
+
+const file = process.env.PAGES_COVERAGE;
+const report = file && renderCoverage(JSON.parse(readFileSync(file, 'utf8')));
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nightly test coverage | himmel</title>
+  </head>
+  <body>
+    <main>
+      <a href="/Himmel/">← himmel docs</a>
+      <h1>Nightly test coverage</h1>
+      {report ? <Fragment set:html={report} /> : <p>Coverage data is collected during the nightly Pages build.</p>}
+    </main>
+  </body>
+</html>
+
+<style is:global>
+  :root { color-scheme: light dark; font: 1rem/1.6 system-ui, sans-serif; }
+  main { max-width: 70rem; margin: 3rem auto; padding: 0 1rem; }
+  p { max-width: 80ch; }
+  .totals { font-size: 1.2rem; background: #4488cc16; padding: 1rem; border-radius: .5rem; }
+  meter { width: 5rem; vertical-align: middle; }
+  span { display: inline-block; font-variant-numeric: tabular-nums; margin-inline-end: 1rem; }
+  details { border-top: 1px solid #8888; }
+  summary { padding: .8rem 0; cursor: pointer; }
+  summary:hover, summary:focus-visible { background: #4488cc16; }
+  summary b { display: inline-block; min-width: 30%; overflow-wrap: anywhere; }
+  table { width: 100%; text-align: left; border-collapse: collapse; }
+  th, td { padding: .4rem; overflow-wrap: anywhere; }
+  tbody th { font-weight: normal; }
+  tr:nth-child(even) { background: #8881; }
+</style>
