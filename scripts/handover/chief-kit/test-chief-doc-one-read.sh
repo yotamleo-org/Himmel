@@ -30,7 +30,15 @@ BOUND_ROOT_BYTES=26
 
 tmp="$(mktemp -d "${TMPDIR:?}/chief-one-read.XXXXXX")" || { echo "test-chief-doc-one-read: mktemp -d failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
-trap 'rm -rf "$tmp"' EXIT
+direction_pid=
+cleanup() {
+    if [ -n "$direction_pid" ]; then
+        kill "$direction_pid" 2>/dev/null || true
+        wait "$direction_pid" 2>/dev/null || true
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
 export ONE_READ_ROOT="$tmp" ONE_READ_BOUND_ROOT_BYTES="$BOUND_ROOT_BYTES"
 
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache"
@@ -64,7 +72,9 @@ for folder in scripts docs; do
             *) links+=("$entry") ;;
         esac
     done
-    ln -s "${links[@]}" "$fixture_repo/$folder/" || exit 1
+    if [ -n "${links[0]+x}" ]; then
+        ln -s "${links[@]}" "$fixture_repo/$folder/" || exit 1
+    fi
 done
 C="$fixture_repo/scripts/handover/chief/chief.sh"
 [ -z "${RED_CHIEF_SH:-}" ] || cp "$RED_CHIEF_SH" "$C"
@@ -490,6 +500,7 @@ direction_rows() {
 local tmp="$tmp/direction"
 local root="$tmp/handovers"
 mkdir -p "$root" || return 1
+export BRIDGE_ROOT="$tmp/bridge"
 export HIMMELCTL_CACHE_DIR="$tmp/himmelctl-cache" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
 
 cat > "$tmp/setdir.py" <<'PY'
@@ -594,8 +605,11 @@ printf '%s\n' "$fails" > "$tmp/failures"
 direction_rows > "$tmp/direction.log" &
 direction_pid=$!
 succession_rows
-wait "$direction_pid" || exit 1
+direction_rc=0
+wait "$direction_pid" || direction_rc=$?
+direction_pid=
 cat "$tmp/direction.log"
+[ "$direction_rc" -eq 0 ] || exit 1
 read -r direction_fails < "$tmp/direction/failures" || exit 1
 fails=$((fails + direction_fails))
 [ "$fails" -eq 0 ] && { echo "all rows passed"; exit 0; } || { echo "$fails row(s) failed"; exit 1; }
