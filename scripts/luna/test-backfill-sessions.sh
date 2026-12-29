@@ -2488,15 +2488,16 @@ for tx in "$P45"/*/*.jsonl; do
     else
         fail "parity: $id differs" "old: $line_old | new: $line_new"
     fi
-    assert_contains "parity: $id counted as expected" "$(case "$id" in
-        fresh-001) echo 'new=1 ' ;;
-        vaultcap-001) echo 'already-in-vault=1 ' ;;
-        ledgercap-001) echo 'already-in-ledger=1 ' ;;
-        short-001) echo 'under-min=1 ' ;;
-        optout-001|optcap-001) echo 'opt-out-skip=1 ' ;;
-        otherdest-001) echo 'new=1 ' ;;
-        orphan-001) echo 'orphaned-skip=1 ' ;;
-    esac)" "$line_new"
+    case "$id" in
+        fresh-001|otherdest-001) expected_count='new=1 ' ;;
+        vaultcap-001) expected_count='already-in-vault=1 ' ;;
+        ledgercap-001) expected_count='already-in-ledger=1 ' ;;
+        short-001) expected_count='under-min=1 ' ;;
+        optout-001|optcap-001) expected_count='opt-out-skip=1 ' ;;
+        orphan-001) expected_count='orphaned-skip=1 ' ;;
+        *) fail "parity: unexpected fixture $id"; continue ;;
+    esac
+    assert_contains "parity: $id counted as expected" "$expected_count" "$line_new"
     want=0
     case "$id" in vaultcap-001|ledgercap-001) want=1 ;; esac
     if [ "$unparsed_new" = "$want" ] && [ "$unparsed_old" = "0" ]; then
