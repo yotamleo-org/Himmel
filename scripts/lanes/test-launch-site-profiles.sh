@@ -39,6 +39,10 @@ for f in session upgrade; do
     case "$rc $said" in "125 "*"not a throwaway test machine"*) ok "T4 $f.sh refuses a machine that does not say it is a test machine" ;; *) bad "T4 $f.sh without the sign: rc=$rc $said" ;; esac
     said="$(env -i PATH="$PATH" HOME="$T/home" CI=true bash "$REPO/scripts/vm/install-check/$f.sh" HEAD 2>&1)"; rc=$?
     case "$rc $said" in "125 "*"not a throwaway machine, nothing was done"*) ok "T4 $f.sh refuses a machine with a user's own settings" ;; *) bad "T4 $f.sh over a user's settings: rc=$rc $said" ;; esac
+    said="$(env -i PATH="$PATH" HOME="$T/home" CI=true OPENROUTER_TEST_API_KEY=made-up bash "$REPO/scripts/vm/install-check/$f.sh" HEAD real 2>&1)"; rc=$?
+    case "$rc $said" in "2 "*"HIMMEL_BILLED_OK=1"*) ok "T5 $f.sh does not call a real model on a key alone" ;; *) bad "T5 $f.sh real without the opt-in: rc=$rc $said" ;; esac
+    said="$(env -i PATH="$PATH" HOME="$T/home" CI=true OPENROUTER_TEST_API_KEY=made-up HIMMEL_BILLED_OK=1 bash "$REPO/scripts/vm/install-check/$f.sh" HEAD real 2>&1)"; rc=$?
+    case "$rc $said" in "125 "*"not a throwaway machine, nothing was done"*) ok "T5 $f.sh takes the real-model mode once it is asked for" ;; *) bad "T5 $f.sh real with the opt-in: rc=$rc $said" ;; esac
 done
 
 out="$(node "$SCAN" "$REPO")" || { bad "T2 scanner failed on the real tree"; out=""; }
