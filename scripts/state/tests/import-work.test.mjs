@@ -308,8 +308,7 @@ Keep this sentence.
   assert.match(s.order('show').stderr, /rank differs/);
 });
 
-test('an order with skipped numbers, a note under a table and a heading without one survives the switch and back', () => {
-  const text = `## In front since Monday
+const WRITTEN = `## In front since Monday
 
 - Drain first.
 
@@ -330,6 +329,9 @@ test('an order with skipped numbers, a note under a table and a heading without 
 | 32 | Later | PROJ-32 | team |
 | 36 | Last | PROJ-36 | team |
 `;
+
+test('an order with skipped numbers, a note under a table and a heading without one survives the switch and back', () => {
+  const text = WRITTEN;
   const s = pilot(text);
   const take = s.change('cutover');
   assert.equal(take.status, 0, take.stderr);
@@ -338,11 +340,6 @@ test('an order with skipped numbers, a note under a table and a heading without 
   assert.equal(back.status, 0, back.stderr);
   const out = fs.readFileSync(s.file, 'utf8');
   assert.ok(out.includes('- Drain first.') && out.includes('**Done since Monday**\n- 2. Two.'));
-
-  const point = pilot(text.replace('- Drain first.', '1. Drain first.')).change('cutover');
-  assert.match(point.stderr, /numbered point without a row at line 3/);
-  const bare = pilot(text.replace('| 4 | Four | PROJ-4 | team |', '4 | Four | PROJ-4 | team')).change('cutover');
-  assert.match(bare.stderr, /row out of reach/);
   assert.ok(out.includes('| 2 | Four |') && out.includes('| 4 | Last |'));
 
   const split = pilot(text.replace('| 4 | Four', '\n| 4 | Four')).change('cutover');
@@ -363,6 +360,27 @@ test('an order with skipped numbers, a note under a table and a heading without 
 
   const under = pilot(more.replace('## In front: more\n', '## In front: more\n\n### today\n')).change('cutover');
   assert.match(under.stderr, /out of reach/);
+});
+
+test('a numbered point without a row is refused by its line', () => {
+  const point = pilot(WRITTEN.replace('- Drain first.', '1. Drain first.')).change('cutover');
+  assert.match(point.stderr, /numbered point without a row at line 3/);
+});
+
+test('a last row without its leading pipe is refused', () => {
+  const bare = pilot(WRITTEN.replace('| 4 | Four | PROJ-4 | team |', '4 | Four | PROJ-4 | team')).change('cutover');
+  assert.match(bare.stderr, /row out of reach/);
+});
+
+test('a second table under a smaller heading below a table is refused', () => {
+  const added = pilot(WRITTEN.replace('**Done since Monday**\n- 2. Two.', `A note.
+
+### Added today
+
+| # | What | Tickets | Owner |
+|---|---|---|---|
+| 9 | Nine | PROJ-9 | team |`)).change('cutover');
+  assert.match(added.stderr, /row out of reach/);
 });
 
 test('once the database holds the order, a merge no longer counts the old order rows as waiting', () => {
