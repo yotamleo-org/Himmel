@@ -23,7 +23,7 @@ mkdir -p "$w/r/scripts" || fail "no scratch repository"
 echo 'helper=1' > "$w/r/scripts/helper.sh"
 echo 'x' > "$w/r/scripts/other.txt"
 printf '. scripts/helper.sh\n' > "$w/r/scripts/test-plant.sh"
-printf 'true\n' > "$w/r/scripts/test-never-run.sh"
+printf 'true\n' > "$w/r/scripts/test-idle.sh"
 { g init -q && g add -A && g commit -qm base; } || fail "no scratch repository"
 : > "$w/fixed"
 
@@ -52,6 +52,6 @@ grep -q 'scripts/test-plant.sh	chosen' "$w/replay" || fail "a change to a read f
 echo "   the test is chosen"
 
 echo "4. the test without a record is named"
-grep -x '# no usable record: scripts/test-never-run.sh' "$w/replay" || fail "the test without a record is not named"
+grep -x '# no usable record: scripts/test-idle.sh' "$w/replay" || fail "the test without a record is not named"
 
 echo "EVIDENCE-CLAIM holds"
