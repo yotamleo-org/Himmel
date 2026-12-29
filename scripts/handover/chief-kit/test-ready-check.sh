@@ -399,6 +399,7 @@ rc_reviewed="$SHA"
 rc_merge=$(rc_commit -m "Merge main" -p "$rc_reviewed" -p "$rc_main" "$(git -C "$REPO" merge-tree --write-tree "$rc_reviewed" "$rc_main")")
 rs_anc="$SHA"
 rc_onto_main "$rc_main"
+export STUB_OR_BASE_SHA="$rc_main"
 SHA="$rc_merge"
 rs_carry() { printf '{"kind":"avail","branch":"%s","head":"%s","model":"claude","status":"ok","detail":"trivial-descendant of reviewed head %s (carried by clear-cr-marker)"%s}\n' "$BR" "$SHA" "$1" "${2:+,\"station_id\":\"$2\"}"; }
 for pair in ":" "overlord:overlord" "overlord:"; do
@@ -414,6 +415,7 @@ rs_anc2="$rs_anc" rs_anc=2222222222222222222222222222222222222222
 rc=0; out="$(run)" || rc=$?
 contains "two carries, one reviewed: count 1 and its prefix" "$out" "1 row(s) for $SHA with status=ok; stations: overlord (via reviewed ancestor ${rs_anc2:0:8})"
 SHA="$rs_anc2"
+unset STUB_OR_BASE_SHA
 rc_onto_main "$rc_main0"
 
 rs_clear

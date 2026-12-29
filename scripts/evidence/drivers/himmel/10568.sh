@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the seam guard no longer refuses rg or a sed line range beside a scripts glob, and still refuses the same tools when they can run a program.
+# evidence: the seam guard and the gate guard no longer refuse searches over a glob of scripts, and still refuse the same tools when they can run a program; the gate guard reads a path that the command sets first.
 # verify: fix
-# mutate: scripts/hooks/block-chokepoint-env-prefix.sh::elif .prog == "rg" then
+# mutate: scripts/hooks/guard-pr-check-literal.sh::elif .prog == "git" then gitread
 set -u
 # not-shown: the full suites of the guards, the other PreToolUse guards and the live permission layer (https://code.claude.com/docs/en/permissions)
 
@@ -25,6 +25,20 @@ check 0 $g "$root" "grep -n 'export ' scripts/handover/*.sh | sed -n '1,20p;40,\
 check 2 $g "$root" "rg --pre ./x.sh 'read -r' scripts/handover/*.sh"
 check 2 $g "$root" "grep -hn 'read -r' scripts/handover/*.sh | sed e"
 check 2 $g "$root" "export HIMMEL_REPO=/x; bash scripts/handover/merge-on-gree[n].sh 1"
+
+echo "2. gate guard: git grep and rg over a glob of gate scripts read, and run nothing"
+g="guard-pr-check-literal"
+check 0 $g "$root" "git grep -n 'vm-ar-.*lock\\|/srv/himmel' -- scripts/handover/chief-kit/*.sh"
+check 0 $g "$root" "rg -n '^ok\\(|^check\\(' scripts/cr/*.sh"
+check 0 $g "$root" "W=$root; git -C \$W log --oneline -3"
+check 2 $g "$root" "W=$root; W=/x; git -C \$W log --oneline -3"
+check 2 $g "$root" "W=$root; bash \$W/scripts/cr/review-round.sh"
+check 2 $g "$root" "git grep -Oscripts/cr/review-round.sh 'a\\|b' -- scripts/cr/*.sh"
+check 2 $g "$root" "rg --pre scripts/cr/review-round.sh 'a|b' scripts/cr/*.sh"
+check 2 $g "$root" "git grep 'a\\|b' -- scripts/cr/*.sh; bash scripts/cr/review-roun[d].sh"
+check 2 $g "$root" "git grep * 'x.*y\\|/srv/z' -- scripts/cr/*.sh"
+check 2 $g "$root" "rg * '^ok\\(|^check\\(' scripts/cr/*.sh"
+check 2 $g "$root" "W=$root; ! . ./x.sh; git -C \$W log --oneline -3"
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"

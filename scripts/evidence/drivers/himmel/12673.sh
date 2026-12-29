@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: A fresh bridge root with no outgoing folder builds the sandbox envelope, creating outgoing mode 0700, while a symlinked outgoing is still refused and left alone.
-# mutate: scripts/telegram/run.ts:52
+# mutate: scripts/telegram/run.ts::try { mkdirSync(path, { mode: 0o700 }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
 # tools: bun
 # not-shown: a live Telegram message and a real sandboxed claude session; the fixture drives bridgeEnvelope through its seams (https://core.telegram.org/bots/api).
 set -uo pipefail
