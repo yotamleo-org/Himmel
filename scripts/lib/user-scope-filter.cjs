@@ -109,7 +109,7 @@ const SIGN = /\s*(?:=>|:=|={1,3}|:)/y;
 const ITEM_GAP = /[\s,]*/y;
 const QUOTE = /(\\*)(["'])/y;
 const SLASHES = /\\+/y;
-const FIELD = /(?![\w.-]*(?:token|secret|passw|pwd|api[_-]?key|credential|auth|cookie))[A-Za-z][\w.-]*(?::|=(?=\\*["']?[^\s=,;)\]}"'\\]))/iy;
+const FIELD = /(?![\w.-]*(?:token|secret|passw|pwd|api[_-]?key|credential|auth|cookie))[A-Za-z][\w.-]*(?::|=(?!=|[,;)\]}]?(?!\S)))/iy;
 const JOINS = /(?![A-Za-z][\w.-]*[=:])[^\s"'\\,;)\]}]/y;
 const NEST = /[([{)\]}]|\\*["']|\\+|\n[^\S\n]*\n/g;
 const COUNT_NAMES = /tokens|token[_-]?(?:count|budget|limit|usage|used|total)/i;

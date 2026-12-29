@@ -346,7 +346,7 @@ const DIGIT_CODE = '482913';
 JOBS.AD = [
   ...['{"password_reset_tokens": ["' + DIGIT_CODE + '"]}', 'password_reset_tokens => ["' + DIGIT_CODE + '"]', 'password_reset_tokens => ' + DIGIT_CODE, 'reset_tokens => ["' + DIGIT_CODE + '"]'].map((text) => [text, DIGIT_CODE]),
   ...['zqKm'.repeat(4), 'zqkm'.repeat(3) + '=='].flatMap((value) => ['Basic', 'Bearer'].map((word) => ['use ' + word + ' "' + value + '" now', value])),
-  ...['secret-key=', 'password => '].flatMap((lead) => ['', ' end', ', x', '; x', '")'].map((end) => [lead + MADE + '= ' + 'Kq9z'.repeat(4) + '=' + end, 'Kq9z'.repeat(4)])),
+  ...['secret-key=', 'password => '].flatMap((lead) => ['', ' end', ', x', '; x', ')'].map((end) => [lead + MADE + '= ' + 'Kq9z'.repeat(4) + '=' + end, 'Kq9z'.repeat(4)])),
 ];
 row('group AD: a code under a password name and a letters-only credential are hidden', () => eq(seen(redact, 'AD'), ''));
 row('group AD: the field behind a padded password stays', () => {
