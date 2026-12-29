@@ -74,6 +74,11 @@ if [ "$1" = "cluster-only" ]; then
   exit 0
 fi
 target="$1"
+if [ -n "${STUB_GIVEUP_ALL:-}" ]; then
+  # Give-ups take the failed-chunk exit before refresh prints the stop count.
+  # Capture the monitor's decision on TERM, before scratch cleanup removes it.
+  trap 'cat "$target/.graphify-extract-stop" > "$STUB_CALLS.stop"; exit 0' TERM
+fi
 # A case expecting termination parks the stub at the exact boundary rather
 # than assuming the monitor wins a race with the next model call. A broken
 # monitor still returns promptly and fails the expected exit-code assertion.
@@ -161,12 +166,13 @@ run_refresh() {
     --maps-dir "$MAPS" --title "Graphify Luna Map" --slug graphify-luna-map --corpus-tag luna \
     --scratch "$SP"
 }
-reset() { rm -rf "$OUTD" "${MAPS:?}"/*; rm -f "$STUB_CALLS" "$STUB_HOLLOW_COUNT" "$STUB_CLAUDE_CALLS"; }
+reset() { rm -rf "$OUTD" "${MAPS:?}"/*; rm -f "$STUB_CALLS" "$STUB_CALLS.stop" "$STUB_HOLLOW_COUNT" "$STUB_CLAUDE_CALLS"; }
 
 echo "R1: a persistently hollow chunk is retried a bounded number of times"
 reset
 out=$( STUB_CHUNKS=4 STUB_HOLLOW_AT=2 STUB_WAIT_HOLLOW=3 GRAPHIFY_HOLLOW_RETRY_MAX=3 GRAPHIFY_MAX_CONCURRENCY=1 run_refresh 2>&1 ); rc=$?
-[ "$rc" -eq 5 ] && pass "R1 exits 5 (chunk failed)" || fail "R1 should exit 5 (got $rc): $out"
+[ "$rc" -eq 5 ] && [[ $out == *"came back hollow 3 times"* ]] \
+  && pass "R1 exits 5 (chunk failed)" || fail "R1 should exit 5 after 3 hollow responses (got $rc): $out"
 # read-sink-ok: test-owned stub count file under the suite tmpdir
 n=$(wc -l < "$STUB_HOLLOW_COUNT" 2>/dev/null || echo 0)
 [ "$n" -ge 3 ] && [ "$n" -le 4 ] && pass "R1 the hollow retry stopped after $n lines (limit 3, stub would emit 60)" \
@@ -179,7 +185,8 @@ grep -q 'chunk' "$OUTD/.graphify_failed_chunks" 2>/dev/null \
 echo "R2: a run stops at the chunk cap with its chunks cached"
 reset
 out=$( STUB_CHUNKS=6 STUB_WAIT_CHUNK=3 GRAPHIFY_MAX_CHUNKS_PER_RUN=3 run_refresh 2>&1 ); rc=$?
-[ "$rc" -eq 4 ] && pass "R2 exits 4 (capped, resumable)" || fail "R2 should exit 4 (got $rc): $out"
+[ "$rc" -eq 4 ] && [[ $out == *"chunk cap 3 reached"* ]] \
+  && pass "R2 exits 4 (capped, resumable)" || fail "R2 should exit 4 at chunk 3 (got $rc): $out"
 cached=$( cd "$OUTD/cache" 2>/dev/null && printf '%s ' *.json )
 [ "$cached" = "c1.json c2.json c3.json " ] \
   && pass "R2 exactly the 3 finished chunks are cached" || fail "R2 cache should hold c1..c3 only: $cached"
@@ -246,7 +253,8 @@ if [ -z "$_tmo" ]; then
   echo "SKIP R8: neither timeout nor gtimeout is on PATH to bound the run"
 else
 out=$( STUB_CHUNKS=12 STUB_IGNORE_TERM=1 STUB_WAIT_CHUNK=2 GRAPHIFY_MAX_CHUNKS_PER_RUN=2 GRAPHIFY_STOP_KILL_GRACE_SECONDS=1 "$_tmo" 60 bash -c 'bash "$0" --name luna --corpus-root "$1" --backend claude --maps-dir "$2" --title "Graphify Luna Map" --slug graphify-luna-map --corpus-tag luna --scratch "$3"' "$SCRIPT" "$CORPUS" "$MAPS" "$SP" 2>&1 ); rc=$?
-[ "$rc" -eq 4 ] && pass "R8 exits 4 despite the ignored TERM" || fail "R8 should exit 4 (got $rc): $out"
+[ "$rc" -eq 4 ] && [[ $out == *"chunk cap 2 reached"* ]] \
+  && pass "R8 exits 4 despite the ignored TERM" || fail "R8 should exit 4 at chunk 2 (got $rc): $out"
 [ -f "$OUTD/cache/c2.json" ] && [ ! -e "$OUTD/cache/c12.json" ] \
   && pass "R8 the run was cut short after the cap (c2 cached, c12 never reached)" || fail "R8 the TERM-ignoring graphify ran to the end or lost its chunks"
 fi
@@ -257,7 +265,8 @@ out=$( STUB_CHUNKS=4 STUB_HOLLOW_BLIP_AT=2 STUB_HOLLOW_BLIP=5 GRAPHIFY_HOLLOW_RE
 [ "$rc" -eq 0 ] && pass "R9 5 interleaved hollow lines at concurrency 6 do not stop the run" || fail "R9 should exit 0 (got $rc): $out"
 reset
 out=$( STUB_CHUNKS=4 STUB_HOLLOW_AT=2 STUB_WAIT_HOLLOW=6 GRAPHIFY_HOLLOW_RETRY_MAX=3 GRAPHIFY_MAX_CONCURRENCY=2 run_refresh 2>&1 ); rc=$?
-[ "$rc" -eq 5 ] && pass "R9 an all-hollow run at concurrency 2 still exits 5" || fail "R9 all-hollow should exit 5 (got $rc): $out"
+[ "$rc" -eq 5 ] && [[ $out == *"came back hollow 6 times"* ]] \
+  && pass "R9 an all-hollow run at concurrency 2 still exits 5" || fail "R9 all-hollow should exit 5 after 6 hollow responses (got $rc): $out"
 # read-sink-ok: test-owned stub count file under the suite tmpdir
 n=$(wc -l < "$STUB_HOLLOW_COUNT" 2>/dev/null || echo 0)
 [ "$n" -ge 6 ] && [ "$n" -le 7 ] && pass "R9 it stopped after $n lines (limit 3 x concurrency 2)" || fail "R9 should stop at 6 lines (7 at most), saw $n"
@@ -265,7 +274,8 @@ n=$(wc -l < "$STUB_HOLLOW_COUNT" 2>/dev/null || echo 0)
 echo "R10: a give-up on a hollow chunk counts as hollow, never as progress"
 reset
 out=$( STUB_CHUNKS=12 STUB_GIVEUP_ALL=1 STUB_WAIT_CHUNK=3 GRAPHIFY_HOLLOW_RETRY_MAX=3 run_refresh 2>&1 ); rc=$?
-[ "$rc" -eq 5 ] && pass "R10 an all-give-up run exits 5" || fail "R10 all-give-up should exit 5 (got $rc): $out"
+[ "$rc" -eq 5 ] && grep -qx 'hollow 2 3' "$STUB_CALLS.stop" \
+  && pass "R10 an all-give-up run exits 5" || fail "R10 should exit 5 on the third give-up after two completions (got $rc): $out"
 [ ! -e "$OUTD/cache/c12.json" ] && pass "R10 the run stopped before the last chunk" || fail "R10 the all-give-up run went through every chunk"
 # read-sink-ok: test-owned stub call log under the suite tmpdir
 n=$(wc -l < "$STUB_CALLS" 2>/dev/null || echo 0)
