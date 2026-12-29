@@ -12,7 +12,7 @@ DIR=${TAKE_BACK_DIR:-$_tb_here/../..}
 refused() { printf 'REFUSED %s: %s\n' "$1" "$2"; exit 1; }
 unread() { echo "take-back: $1" >&2; exit 2; }
 usage() { unread "usage: take-back.sh open <merged-pr> | prove <merged-pr> <head>"; }
-tb_git() { git -C "$DIR" -c core.hooksPath=/dev/null "$@"; }
+tb_git() { git -C "$DIR" -c core.hooksPath=/dev/null -c advice.graftFileDeprecated=false "$@"; }
 
 op=${1:-} pr=${2:-} head=${3:-}
 [[ $pr =~ ^[1-9][0-9]*$ ]] || usage
