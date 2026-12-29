@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to a brief template selects all three brief generator test parts, which the main tree job runs, each with its own rows
+# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to a brief template selects all three brief generator test parts, which the quick main tree job leaves out like the main file, each with its own rows
 # verify: feature
 # mutate: scripts/handover/chief-kit/test-gen-briefs-c.sh::export GB_PART=c
 # not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, the test parts themselves, and macOS
@@ -54,7 +54,7 @@ for part in test-gen-briefs.sh test-gen-briefs-b.sh test-gen-briefs-c.sh; do
     suite="scripts/handover/chief-kit/$part"
     [ -f "$suite" ] || fail "$part is not there"
     grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
-    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the main tree job does not run $part"
+    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' .github/workflows/main-tree-checks.yml || fail "the quick main tree job does not leave out $part"
     echo "ok: $part" | sed 's/test-gen-briefs/gb/'
 done
 
