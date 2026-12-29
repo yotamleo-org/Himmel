@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The wizard's graph-refresh cadence line and the installer journey page both say himmel's graph gets an hourly structural and a daily semantic refresh and that the Luna graph is off unless opted in, with no weekly or Luna-graphed wording left.
 # not-shown: A live wizard run printing the cadence menu, and the installer page rendered in a browser.
-# mutate: scripts/himmelctl/lib/cadence-registry.json:24
+# mutate: scripts/himmelctl/lib/cadence-registry.json::"description": "hourly free structural (AST) refresh + daily semantic refresh of himmel's graphify graph, PLUS an opt-in 6-hourly refresh+publish+auto-merge-PR task for himmel's own graph (arm --with-publish); the luna graph is off unless opted in (arm --luna-only)",
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: on macOS the lock holder's held() check treats a snapshot directory as unheld only when lsof exits 1 with empty output, and keeps it for a found holder, a timeout, a missing lsof, a warning, an unexpected status, a thrown runner and an unresolvable directory.
-# mutate: scripts/cr/coderabbit-local.mjs:227
+# mutate: scripts/cr/coderabbit-local.mjs::return !(out.status === 1 && String(out.stdout ?? '') === '' && String(out.stderr ?? '') === '');
 # not-shown: a real lsof on a real Mac (the macOS-only tests in coderabbit-local.test.mjs cover it), the Linux /proc path and the rest of the lock holder's reaping
 set -u
 

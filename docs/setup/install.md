@@ -425,6 +425,17 @@ worktree workflow.
 Only an install for every project on a computer can wire a guard twice. See
 [Hook owner](migrating.md#hook-owner).
 
+## Antigravity stays vanilla outside himmel
+
+A fresh install and `himmel-update` do not wire himmel's safety hooks into a bare Antigravity (`~/.gemini/config/hooks.json`
+or the bare T3 `antigravity` provider home). Only the homes of himmel's own T3 instances (`antigravity_chief`,
+`antigravity_worker` and the others himmel registers) carry the hooks. A luna or medical vault and an adopted repo have
+no Antigravity hooks unless you ran `--enable-global` or work in one of those himmel instances; a medical vault needs one
+of the two before Antigravity opens it. `himmel-update` refreshes a global entry that is already in `~/.gemini` or in a
+T3 account folder, until you opt out. To opt in for every Antigravity session on the
+machine, run `bash scripts/antigravity/install-antigravity-backstop.sh --enable-global`; to opt out again, run it with
+`--disable-global`, which removes only himmel's entry and leaves your own hooks.
+
 ## Lifecycle
 
 | You want to… | Run |

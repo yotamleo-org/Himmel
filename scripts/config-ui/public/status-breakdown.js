@@ -3,6 +3,7 @@ import {
   DROPPED, STOP, RUNNING, btn, cap, chev, dayOf, daysOld, fmt, has, indexOf, jiraLink, link, list, liveSteps, make, many, meaning, openBlockers, outsideOf,
   paint, pct, peek, pick, prLink, press, seg, stageOf, stepCount, stepLabel, sw, tip, titleOf, typeChip, unreadMark,
 } from "./status.js";
+import { droppedCounts, droppedRows } from "./status-dropped.js";
 
 const PRIO = ["Highest", "High", "Medium", "Low", "Lowest"];
 const NO_AREA = "No area", NO_PRIO = "No priority", NO_STATUS = "No status";
@@ -15,14 +16,14 @@ const rank = (p) => (PRIO.indexOf(p) + PRIO.length + 1) % (PRIO.length + 1);
 const groupOf = (t, epics) => (t.parent && (!epics || epics.has(t.parent)) ? t.parent : `area:${areaOf(t)}`);
 
 /** Every filter off. A step filter and a hidden column are filters too. */
-export const CLEAR = { q: "", step: "", promise: "", group: "", type: "", prio: "", jira: "", label: "", area: "", blocked: "", owed: "", hide: "" };
+export const CLEAR = { q: "", step: "", promise: "", group: "", type: "", prio: "", jira: "", label: "", area: "", blocked: "", owed: "", dropped: "", hide: "" };
 
 function kept(t, ui) {
   const q = (ui.q ?? "").trim().toLowerCase();
   return (!q || `${t.key} ${t.title}`.toLowerCase().includes(q)) && !list(ui.hide).includes(stageOf(t.step))
     && (!has(ui.promise) || String(t.promise) === String(ui.promise)) && (!has(ui.group) || groupOf(t, ui.epics) === ui.group)
     && (!ui.type || t.type === ui.type) && (!ui.prio || prioOf(t) === ui.prio) && (!ui.jira || jiraOf(t) === ui.jira)
-    && (!ui.label || t.labels.includes(ui.label)) && (!ui.area || areaOf(t) === ui.area) && (!ui.blocked || STOP.has(t.step)) && (!ui.owed || t.owed > 0);
+    && (!ui.label || t.labels.includes(ui.label)) && (!ui.area || areaOf(t) === ui.area) && (!ui.blocked || STOP.has(t.step)) && (!ui.owed || t.owed > 0) && (!ui.dropped || !!t.dropped);
 }
 
 /** A ticket closed without being built is not work done: it shows only when its own step is asked for. */
@@ -138,6 +139,7 @@ function filtersOn(model, ui) {
   if (ui.area) on.push(`area ${ui.area}`);
   if (ui.blocked) on.push("Blocked");
   if (ui.owed) on.push("Proof owed");
+  if (ui.dropped) on.push("Dropped work");
   for (const h of list(ui.hide)) on.push(`${model.stages.find((s) => s.id === h)?.label ?? h} hidden`);
   if (ui.step) on.push(list(ui.step).map((s) => stepLabel(model, s)).join(", "));
   return on;
@@ -156,7 +158,7 @@ function searchBox(ui, go) {
 
 export function filters(model, ui, go) {
   const box = make("div", "w21-fbox"), bar = make("div", "w21-filters"), { all, epics } = indexOf(model);
-  const drill = { hide: ui.hide, promise: ui.promise, group: ui.group, epics }, scope = all.filter((t) => t.step !== DROPPED && kept(t, drill));
+  const drill = { hide: ui.hide, promise: ui.promise, group: ui.group, dropped: ui.dropped, epics }, scope = all.filter((t) => t.step !== DROPPED && kept(t, drill));
   const promised = all.filter((t) => t.step !== DROPPED && kept(t, { ...drill, group: "" }));
   const unset = (k) => (v) => go({ [k]: v });
   const chooser = (label, key, any, values, name) => pick(label, [["", any], ...options(scope, values, ui[key], name)], ui[key], unset(key));
@@ -187,6 +189,10 @@ export function filters(model, ui, go) {
     field("Proof runs in", "w21-fld-sel w21-fld-sm", later("Proof runs in", "Anywhere")),
     field("Its test", "w21-fld-sel w21-fld-sm", later("Its test", "Any")),
   );
+  if (model.work?.audit) {
+    const { here, none } = droppedCounts(model.work.audit.pieces, model.version?.name ?? null);
+    bar.append(field("Dropped work", "", chip(`Only dropped work · ${fmt(here.length + none.length)}`, ui.dropped, { dropped: ui.dropped ? "" : "1" }, "What an audit found built or begun and not in use. What was let go is closed and not counted.")));
+  }
   const on = filtersOn(model, ui);
   if (on.length) bar.append(field("\u00a0", "w21-fld-end", btn("w21-chip", "Reset filters", () => go({ ...CLEAR }))));
   box.append(bar);
@@ -295,6 +301,7 @@ export function ticketRow(ticket, opts, go) {
   const step = label ?? (model ? stepLabel(model, ticket.step) : ticket.step);
   row.dataset.ticket = ticket.key;
   row.dataset.step = ticket.step;
+  if (ticket.dropped) name.append(make("small", "w21-was", "dropped before"));
   if (!model) {
     row.append(make("span", "w21-key", ticket.key), name, make("span", `w21-stp${stop}`, step));
     return row;
@@ -600,5 +607,6 @@ export function breakdown(model, given, go) {
   if (unread) el.append(make("p", "w21-hint", "The merged tickets are still being read."));
   const split = ui.step && depth(ui) < 2 ? rows : null;
   if (ui.step || !rows.length) el.append(ticketList(model, ui, go, ui.step ? "In these steps" : "Tickets", indexOf(model).all.filter((t) => match(t, ui)), split));
+  el.append(...droppedRows(model, ui, go));
   return el;
 }

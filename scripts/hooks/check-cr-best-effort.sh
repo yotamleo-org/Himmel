@@ -45,25 +45,30 @@ report() {
 }
 
 scan_file() {
-    local f="$1" hits mentions n line rc
+    local f="$1" label="${2:-$1}" hits mentions n line rc
     [ -r "$f" ] || { echo "check-cr-best-effort: cannot read $f" >&2; return 2; }
     mentions=$(grep -nE "$CR_RE" -- "$f"); rc=$?
     if [ "$rc" -eq 1 ]; then
         return 0
     elif [ "$rc" -ne 0 ]; then
-        echo "check-cr-best-effort: cannot scan $f (grep rc=$rc)" >&2
+        echo "check-cr-best-effort: cannot scan $label (grep rc=$rc)" >&2
         return 2
     fi
     hits=$(printf '%s\n' "$mentions" | sed 's/merge queue/merge-Q/g' | grep -iE "$SCHED_RE" | grep -vF "$MARKER") || return 0
     while IFS= read -r line; do
         n="${line%%:*}"
-        report "$f" "$n" "${line#*:}"
+        report "$label" "$n" "${line#*:}"
     done <<EOF
 $hits
 EOF
     return 0
 }
 
+staged_mode=0
+if [ "${1:-}" = "--staged" ]; then
+    shift
+    staged_mode=1
+fi
 if [ $# -gt 0 ]; then
     for f in "$@"; do scan_file "$f" || exit 2; done
 else
@@ -73,10 +78,18 @@ else
     . "$here/../lib/prim.sh" || { echo "check-cr-best-effort: no prim.sh — cannot evaluate" >&2; exit 2; }
     tmp=$(tmpdir) || { echo "check-cr-best-effort: no scratch folder — cannot evaluate" >&2; exit 2; }
     trap 'rm -rf "$tmp"' EXIT
-    git ls-files -z -- 'docs/*.md' 'docs/**/*.md' '.claude/commands/*.md' '.agents/skills/**/*.md' \
+    listing=(ls-files)
+    if [ "$staged_mode" = 1 ]; then
+        git diff --cached --quiet --no-renames
+        case $? in 0) staged_mode=0 ;; 1) ;; *) exit 2 ;; esac
+        git diff --cached --quiet --no-renames -- scripts/hooks/check-cr-best-effort.sh .pre-commit-config.yaml
+        case $? in 0) ;; 1) staged_mode=0 ;; *) exit 2 ;; esac
+        [ "$staged_mode" = 0 ] || listing=(diff --cached --name-only --no-renames --diff-filter=ACMT)
+    fi
+    git "${listing[@]}" -z -- 'docs/*.md' 'docs/**/*.md' '.claude/commands/*.md' '.agents/skills/**/*.md' \
         'scripts/*.sh' 'scripts/**/*.sh' 'scripts/*.md' 'scripts/**/*.md' CLAUDE.md README.md > "$tmp/tracked" 2>/dev/null \
         || { echo "check-cr-best-effort: git ls-files failed — cannot evaluate" >&2; exit 2; }
-    [ -s "$tmp/tracked" ] || { echo "check-cr-best-effort: no in-scope tracked files — cannot evaluate" >&2; exit 2; }
+    [ "$staged_mode" = 1 ] || [ -s "$tmp/tracked" ] || { echo "check-cr-best-effort: no in-scope tracked files — cannot evaluate" >&2; exit 2; }
     while IFS= read -r -d '' f; do
         case "$f" in
             */fixtures/*|scripts/hooks/test-check-cr-best-effort.sh) continue ;;
@@ -84,7 +97,13 @@ else
         esac
         printf '%s\0' "$f"
     done < "$tmp/tracked" > "$tmp/scoped" || exit 2
-    if [ -s "$tmp/scoped" ]; then
+    if [ "$staged_mode" = 1 ] && [ -s "$tmp/scoped" ]; then
+        xargs -0 sh -c "git --literal-pathspecs grep --cached -lzE -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$CR_RE" < "$tmp/scoped" > "$tmp/naming" || exit 2
+        while IFS= read -r -d '' f; do
+            git show ":$f" > "$tmp/blob" || exit 2
+            scan_file "$tmp/blob" "$f" || exit 2
+        done < "$tmp/naming"
+    elif [ -s "$tmp/scoped" ]; then
         xargs -0 sh -c "grep -lE --null -e \"\$0\" -- \"\$@\"; [ \$? -le 1 ]" "$CR_RE" < "$tmp/scoped" > "$tmp/naming" \
             || { echo "check-cr-best-effort: cannot scan the tracked files — cannot evaluate" >&2; exit 2; }
         while IFS= read -r -d '' f; do

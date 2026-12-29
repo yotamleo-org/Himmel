@@ -261,7 +261,7 @@
           <h3 class="gl-h"><b>3</b> What decides each move</h3>
           <h4 class="gsubh">Handing over the chief</h4>
           <ol class="chain">
-            <li class="ck" data-k="fill" data-src="scripts/handover/chief/chief.sh:955"><span class="cq">Is the chief's context 45 % full?</span><span class="cby">the chief start <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-allow">Hand over</span><span class="cnext">It starts its successor and writes a handoff note.</span></li>
+            <li class="ck" data-k="budget" data-src="scripts/handover/chief-kit/chief-budget.sh:33"><span class="cq">Is the chief's turn or cache budget spent?</span><span class="cby">the chief budget check <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-allow">Hand over</span><span class="cnext">It starts its successor and writes a handoff note.</span></li>
             <li class="ck" data-k="busy" data-src="scripts/handover/chief/chief.sh:2026"><span class="cq">Something of its own still running?</span><span class="cby">the chief start <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-refuse">Refuse</span><span class="cnext">It stops its own tasks first.</span></li>
             <li class="ck end" data-k="ok" data-src="scripts/handover/chief-kit/relay-batch.sh:382"><span class="cq">Is the relay delivered to every running worker? (the relay counts each worker it reached or printed a message for)</span><span class="cby">the relay <span class="reach r-clone">from your himmel clone</span></span><span class="oc o-allow">Allow</span><span class="cnext">The old chief sends any printed message, then wraps; the new chief carries on from step 1.</span></li>
           </ol>

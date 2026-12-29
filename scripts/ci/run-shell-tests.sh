@@ -425,8 +425,6 @@ scripts/test-install-symmetry-vm.sh
 scripts/test-luna-upgrade-vm.sh
 scripts/test-tarball-install-vm.sh
 packaging/aur/test-pkgbuild.sh
-scripts/hermes/test-invoke.sh
-scripts/cr/test-hermes-critic.sh
 scripts/handover/test-arm-resume.sh
 scripts/statusline/test-usage-fetch-scheduled.sh
 scripts/testing/test-fakekey-claude-startup.sh
@@ -500,6 +498,10 @@ case "$(uname -s 2>/dev/null || echo unknown)" in
   *) SKIP_LIST="$SKIP_LIST
 $SKIP_LIST_NON_LINUX" ;;
 esac
+if [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] && [ -r "$REPO_ROOT/scripts/ci/run-by-js-job.txt" ]; then
+  SKIP_LIST="$SKIP_LIST
+$(sed -n 's|^[^#[:space:]][^[:space:]]*$|&  # a JS job of this run starts its files|p' "$REPO_ROOT/scripts/ci/run-by-js-job.txt")"
+fi
 
 SUITE_CONDITIONAL_DEFAULT=""
 SUITE_CONDITIONAL="${SUITE_CONDITIONAL:-$SUITE_CONDITIONAL_DEFAULT}"
@@ -598,6 +600,17 @@ scripts/observability/test-tool-call-census.sh  jq
 SUITE_REQUIRE_TOOL="${SUITE_REQUIRE_TOOL:-$SUITE_REQUIRE_TOOL_DEFAULT}"
 
 extra_skips=""
+
+leave_out_nl=""
+if [ -n "${SUITE_LEAVE_OUT_LIST:-}" ]; then
+  if ! leave_out_nl=$(grep -vE '^[[:space:]]*(#|$)' "$SUITE_LEAVE_OUT_LIST"); then
+    printf 'ERROR: SUITE_LEAVE_OUT_LIST: cannot read %s, or it names no suite.\n' "$SUITE_LEAVE_OUT_LIST" >&2
+    exit 2
+  fi
+  leave_out_nl="
+${leave_out_nl}
+"
+fi
 
 SUITE_REASONS_TSV="${SUITE_REASONS_TSV:-$REPO_ROOT/scripts/ci/suite-reasons.tsv}"
 
@@ -2022,6 +2035,44 @@ unset SUITE_STOP_ON_FAIL
 stopped=0
 stopped_suites=""
 skipped_ran=0
+_suite_case_result() {
+  awk '
+    {
+      gsub(/\033\[[0-9;]*m/, "")
+      sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "")
+      if ($0 == "" || /^\[LIVE-STATE\] WARN /) next
+      if (/^SKIP all($|:| +(—|-)( |$))/ || /(^|: )SKIPPED (—|-) 0 cases ran( |$)/) {
+        reason = $0
+        sub(/^SKIP all[ :]*(—|-)? */, "", reason)
+        if (sub(/^.*SKIPPED (—|-) 0 cases ran */, "", reason) && reason ~ /^\(.*\)$/)
+          reason = substr(reason, 2, length(reason) - 2)
+        result = length(reason) ? "skip " reason : "none"
+        next
+      }
+      line = tolower($0)
+      gsub(/[[:space:],;:=]+/, " ", line)
+      sub(/^[-#* ]+/, "", line)
+      sub(/[-#*. ]+$/, "", line)
+      if (previous ~ /^pass(ed|es)? [0-9]+$/) {
+        if (line ~ /^skip(ped)? [0-9]+$/) next
+        if (line ~ /^fail(ed|s)? [0-9]+$/) line = previous " " line
+      }
+      previous = line
+      sub(/[ ]*\/[ ]*[0-9]+ passed/, " passed", line)
+      if (line ~ /(^| )[0-9]+ (passed|pass|ok) [0-9]+ skip(ped)? /)
+        sub(/ [0-9]+ skip(ped)? /, " ", line)
+      else
+        sub(/ skip(ped)? [0-9]+ fail/, " fail", line)
+      if (match(line, /(^| )[0-9]+ (passed|pass|ok) ([0-9]+ (failed|fail)|fail [0-9]+)( |$)/) ||
+          match(line, /(^| )pass(ed|es)? [0-9]+ fail(ed|s)? [0-9]+( |$)/) ||
+          match(line, /^(results? )?[0-9]+ passed$/)) {
+        tally = substr(line, RSTART, RLENGTH)
+        result = tally ~ /[1-9]/ ? "" : "none"
+      }
+    }
+    END { print result }
+  ' "$1"
+}
 _log_has_skip_line() {
   awk '/^[ \t]*SKIP([ \t:\r]|$)/ && !/^[ \t]*SKIP:[ \t]*[0-9]+[ \t\r]*$/ { found = 1; exit } END { exit !found }' "$1" 2>/dev/null
 }
@@ -2228,6 +2279,10 @@ if [ -n "$extra_skips" ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--skip-extra, "
 fi
+if [ -n "$leave_out_nl" ]; then
+  plan_narrowed=1
+  plan_narrowed_why="${plan_narrowed_why}SUITE_LEAVE_OUT_LIST, "
+fi
 if [ "$conditional_filter_active" -eq 1 ]; then
   plan_narrowed=1
   plan_narrowed_why="${plan_narrowed_why}--changed-since, "
@@ -2295,6 +2350,15 @@ ${_key#"$impacted_repo_root"/}
     _filter_reason="docs-only diff (no code path changed)"
     return 0
   fi
+
+  case "$leave_out_nl" in
+    *"
+${_key#"$tier_repo_root"/}
+"*)
+      _filter_reason="full run: left to the daily job (scripts/ci/full-run-leaves-out.txt)"
+      return 0
+      ;;
+  esac
 
   case "$tiers_daily_nl" in
     *"
@@ -2976,7 +3040,7 @@ _suite_attempts() {
     export HIMMEL_TEST_FIXTURE=1
     unset SUITE_JOBS SUITE_SLOTS SUITE_SANDBOX
     [ "$SUITE_TIER_MODE" != fast ] || export GUARD_CORPUS_TIER=fast
-    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV
+    unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL SUITE_REQUIRE_TOOL SUITE_TIERS_TSV SUITE_LEAVE_OUT_LIST
     scrub_override_env
     scrub_session_env
     export HIMMEL_SECRETS_KEYRING=off
@@ -2991,10 +3055,12 @@ _suite_attempts() {
       # shellcheck disable=SC2030
       export HIMMEL_SUITE_HOST_LOCK_HELD="$HIMMEL_SUITE_HOST_LOCK_PROTOCOL:$_hl_mode:$_host_lock"
     fi
+    _dfl=()
+    ! command -v perl >/dev/null 2>&1 || _dfl=(perl -e "\$SIG{INT} = \$SIG{QUIT} = 'DEFAULT'; exec @ARGV; exit 127")
     if [ "${#_sbx[@]}" -gt 0 ]; then
-      "${_sbx[@]}" bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
+      "${_sbx[@]}" ${_dfl[@]+"${_dfl[@]}"} bash "$suite" 3<<<"$SUITE_SANDBOX_MARKER" >"$log" 2>&1 </dev/null
     else
-      bash "$suite" >"$log" 2>&1 </dev/null
+      ${_dfl[@]+"${_dfl[@]}"} bash "$suite" >"$log" 2>&1 </dev/null
     fi; printf '%s\n' "$?" > "$rcfile"; } 8>&- &
   suite_pid=$! suite_ident='' watch_ident=''
   ( sleep "$suite_timeout"
@@ -3142,24 +3208,39 @@ WITNESSMSGS
 }
 
 _suite_account() {
+  local cases=""
   dur=$(( suite_end - start ))
   _final_capped=$capped
-  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && _log_has_new_skip_line "$first_log" "$log"; then
-    printf '[RETRY-SKIP] %s retry exited 0 only through a SKIP line; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
+  if [ "$rc" -eq 0 ]; then
+    cases=$(_suite_case_result "$log") || { echo "run-shell-tests.sh: cannot read the case counts for $suite" >&2; exit 2; }
+  fi
+  if [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ] && { [ -n "$cases" ] || _log_has_new_skip_line "$first_log" "$log"; }; then
+    printf '[RETRY-SKIP] %s retry skipped cases or ran none; keeping the first failure (rc=%s)\n' "$suite" "$first_rc"
     rc=$first_rc
     if [ "$first_capped" -eq 1 ]; then
       capped=1
       timed_out=$((timed_out + 1))
     fi
   fi
+  if [ "$rc" -eq 0 ] && [[ "$cases" == "skip "* ]]; then
+    skip=$((skip + 1))
+    printf '[SKIP] %s — ran no case: %s\n' "$suite" "${cases#skip }"
+    manifest_add "none ${mf_rel:-}"
+    rm -f "$log"
+    return
+  fi
+  if [ "$cases" = none ]; then
+    [ "$rc" -ne 0 ] || rc=1
+    printf '\nran no case\n' >> "$log"
+  fi
   ran=$((ran + 1))
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
-  if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && _suite_quarantined "$suite_key"; then
     _quar=1
   fi
   _cap_alert=0
-  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+  if [ "$rc" -ne 0 ] && [ "$cases" != none ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     _trust=0
     ! _suite_trust_path "$suite_key" || _trust=1
     read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"

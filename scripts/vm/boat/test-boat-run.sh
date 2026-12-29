@@ -247,15 +247,48 @@ check "trial-guard-proof-refused: no run log, no state" test ! -e "$gp/run.log" 
 guard_run --plan paid20 --guard-proof
 check "paid20-guard-proof-passes-the-preflight: it reaches the config check" said "run config missing or malformed"
 
+echo "== the closed file, single run =="
+cr="$WORK/closed-run"
+mkdir -p "$cr/state/runs" "$cr/evidence/gates"
+jq -cn --arg f "$cr/closed" --arg h "$(printf '%040d' 0)" '{account_id: "acct_1", plan: "trial", ticket: "t", run_commit: $h,
+    poc_suites_sha256: "x", model_case_sha256: "x", run_budget_usd: 1, month_budget_usd: 1, closed_file: $f}' >"$cr/state/config.json"
+for g in go-live:both oc1:trial oc4:both oc5:both; do
+    jq -cn --arg g "${g%:*}" --arg p "${g#*:}" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: "2026-12-19T09:00:00Z",
+        recorded_by: "operator", key_sha256: ("0" * 64), key_id: "key_1", trial_end: "2099-01-01T00:00:00Z"}' >"$cr/evidence/gates/${g%:*}.json"
+done
+echo '{"opt_in":"flag","plan":"trial"}' >"$cr/state/runs/r1.json"
+closed_run() {
+    env HIMMEL_BOAT_TEST=1 HIMMEL_BOAT_API="http://127.0.0.1:9/api/v1" HIMMEL_BOAT_STATE="$cr/state" HIMMEL_BOAT_EVIDENCE="$cr/evidence" HIMMEL_BOAT_INPUTS="$cr" \
+        bash "$HERE/boat-run.sh" "$@" </dev/null >"$WORK/out" 2>"$WORK/err"
+    rc=$?
+}
+: >"$cr/closed"
+closed_run enroll
+check "closed: a single-run start is refused: exit 2" rc_is 2
+check "closed: a single-run start is refused: named" said "gate closed is not yes"
+closed_run gate-check --run r1 --action model
+check "closed: work on a running single run is refused" said "gate closed is not yes"
+rm "$cr/closed"
+closed_run gate-check --run r1 --action model
+check "no closed file: the single run goes on" rc_is 0
+
 if [ -z "${BOAT_RUN_SKIP_PROBE:-}" ]; then
     mkdir -p "$WORK/noshare" && printf '#!/bin/sh\nexit 1\n' >"$WORK/noshare/unshare" && chmod +x "$WORK/noshare/unshare" || exit 1
     BOAT_RUN_SKIP_PROBE=1 PATH="$WORK/noshare:$PATH" bash "${BASH_SOURCE[0]}" >"$WORK/probe.out" 2>&1; rc=$?
     check "skip-without-namespaces: the run without them passes" rc_is 0
     check "skip-without-namespaces: the line is one the runner counts" grep -qE '^[[:space:]]*SKIP([[:space:]:]|$)' "$WORK/probe.out"
+    check "skip-without-namespaces: what is missing and which cases did not run are named" grep -qE 'missing: unprivileged user/network/mount namespace.*not run:.* paid100-b7-wallet' "$WORK/probe.out"
 fi
 
-if ! { unshare -rnm true && [ -x /usr/bin/sshd ] && command -v python3 && command -v ssh-keygen; } >/dev/null 2>&1; then
-    echo "  SKIP: fixture self-checks and driver cases: no unprivileged user/network/mount namespace, /usr/bin/sshd, python3 or ssh-keygen here"
+names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
+missing=()
+unshare -rnm true >/dev/null 2>&1 || missing+=("unprivileged user/network/mount namespace")
+PATH="$PATH:/usr/sbin" command -v sshd >/dev/null || missing+=(sshd)
+for tool in python3 ssh-keygen; do command -v "$tool" >/dev/null || missing+=("$tool"); done
+mkdir -p "$WORK/swap-a" "$WORK/swap-b" && mv -T --exchange "$WORK/swap-a" "$WORK/swap-b" 2>/dev/null || missing+=("mv --exchange")
+if [ "${#missing[@]}" -gt 0 ]; then
+    why="$(printf '%s, ' "${missing[@]}")"
+    echo "  SKIP: fixture self-checks and driver cases: missing: ${why%, }; not run: ${names//$'\n'/ }"
     echo "$((CASES - FAILED))/$CASES passed"
     [ "$FAILED" -eq 0 ]
     exit
@@ -271,7 +304,6 @@ check "fixture self-checks: all eleven ran" test "$(grep -c '^ok ' "$WORK/out")"
 echo "== driver cases =="
 JOBS="$(nproc)"
 [ "$JOBS" -le 8 ] || JOBS=8
-names="$(sed -n 's/^\([a-z][a-z0-9 |-]*\))$/\1/p' "$HERE/fixtures/driver-cases.sh" | tr -d ' ' | tr '|' '\n')"
 check "driver cases: the list is not empty" test -n "$names"
 for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$names" | grep -v paid)}; do
     while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n; done
@@ -284,13 +316,16 @@ for name in ${BOAT_CASES:-$(printf '%s\n' "$names" | grep paid; printf '%s\n' "$
     ) &
 done
 wait
+ran=0
 for name in ${BOAT_CASES:-$names}; do
+    ran=$((ran + 1))
     rc="$(cat "$WORK/$name.rc" 2>/dev/null || echo 99)"
     grep -v '^ok ' "$WORK/$name.out"
     [ "$rc" -eq 0 ] || tail -n 5 "$WORK/$name.err"
     passed="$(grep -c '^ok ' "$WORK/$name.out")"
     check "$name: exit 0 ($passed assertions, $(cat "$WORK/$name.secs" 2>/dev/null)s)" test "$rc" -eq 0 -a "$passed" -gt 0
 done
+echo "driver cases run: $ran"
 
 echo "$((CASES - FAILED))/$CASES passed"
 [ "$FAILED" -eq 0 ]

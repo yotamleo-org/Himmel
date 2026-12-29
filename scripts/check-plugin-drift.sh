@@ -98,6 +98,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MJSON="${DRIFT_MJSON:-$ROOT/marketplace/.claude-plugin/marketplace.json}"
 UPSTREAMS="${DRIFT_UPSTREAMS:-$ROOT/scripts/plugin-upstreams.json}"
 PLUGINS_DIR="${DRIFT_PLUGINS_DIR:-$ROOT/marketplace/plugins}"
+if [ "${1:-}" = "--bump-required" ] && [ "${2:-}" = "--staged" ] && [ -z "${3:-}" ] \
+    && ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+    && [ -n "$(git -c core.quotePath=false diff --cached --no-renames --name-only)" ] \
+    && _staged_plugins=$(git -c core.quotePath=false diff --cached --no-renames --name-only -- marketplace/plugins marketplace/.claude-plugin/marketplace.json scripts/check-plugin-drift.sh) \
+    && [ -z "$_staged_plugins" ]; then
+  echo "check-plugin-drift --bump-required: no plugin files changed"
+  exit 0
+fi
 # shellcheck source=lib/vm-mode.sh
 . "$ROOT/scripts/lib/vm-mode.sh"
 if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
@@ -454,7 +462,8 @@ sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver"
 }
 
 if [ "${1:-}" = "--bump-required" ]; then
-  check_bump_required "${2:-}"
+  _base="${2:-}"; [ "$_base" = "--staged" ] && _base="${3:-}"
+  check_bump_required "$_base"
   exit $?
 fi
 

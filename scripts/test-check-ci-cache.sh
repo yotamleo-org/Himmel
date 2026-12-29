@@ -58,6 +58,7 @@ export GH_READ_ENV_ROOT="$ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GH_BUDGET_FLOOR CHECK_CI_API_FLOOR
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 # gh stub for test-check-ci-cache.sh. State dir: $GHC_DIR.
 #   clock       fake epoch seconds (the sleep seam advances it)
 #   head        the PR head sha `gh pr view --json headRefOid` prints (default sha1)
@@ -70,6 +71,9 @@ cat > "$BIN/gh" <<'EOF'
 #               err       fetch fails with a non-rate-limit error
 #               die       fetch is killed: exit 137, no output at all
 #               slow      fetch takes 0.4 s (widens a race)
+#   watch_real  --watch behaves like gh's: a red row exits 1 (at once with
+#               --fail-fast), else a pending row blocks, else 0
+#   required    the base branch requires the check this file names
 #   calls.log   every gh call, one line
 D="$GHC_DIR"
 echo "$*" >> "$D/calls.log"
@@ -101,7 +105,8 @@ if [ "$cmd" = "api" ]; then
             rl_state
             printf 'HTTP/2.0 200 OK\r\nX-Ratelimit-Limit: 5000\r\nX-Ratelimit-Remaining: %s\r\nX-Ratelimit-Reset: %s\r\n\r\n{"data":{}}\n' "$gql" "$RESET"; exit 0 ;;
         *graphql*) echo "0 false null"; exit 0 ;;
-        *rules/branches*|*protection/required_status_checks*) exit 0 ;;
+        *rules/branches*) [ -f "$D/required" ] && printf '%s\t\n' "$(cat "$D/required")"; exit 0 ;;
+        *protection/required_status_checks*) exit 0 ;;
         *) echo '[]'; exit 0 ;;
     esac
 fi
@@ -119,8 +124,17 @@ fi
 # gh pr checks ...
 case " $* " in
     *" --watch "*)
+        if [ -f "$D/watch_real" ]; then
+            case " $* " in *" --fail-fast "*) grep -q '^fail' "$D/rows" && exit 1 ;; esac
+            grep -q '^pending' "$D/rows" && exec sleep 60
+            grep -q '^fail' "$D/rows" && exit 1
+        fi
         echo "All checks were successful"; exit 0 ;;
     *" --json bucket,name "*)
+        case " $* " in *@tsv*)
+            [ -f "$D/tsv_err" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+            [ -f "$D/rows.tsv" ] && { cat "$D/rows.tsv"; exit 0; } ;;
+        esac
         n=$(grep -c -- '--json bucket,name' "$D/calls.log")
         [ "$mode" = slow ] && sleep 0.4
         if [ "$mode" = rl-once ] && [ ! -f "$D/rlfired" ]; then
@@ -498,6 +512,55 @@ new_case
 printf 'fail\tmacos-cadence-lookalike / shell\npass\tunit-tests\n' > "$CASE_DIR/rows"
 run_ci "$CASE_DIR/n7" 42 --max-wait 900
 if [ "$(cat "$CASE_DIR/n7.rc")" -eq 1 ]; then pass "13h a lookalike workflow name still fails -> rc 1"; else fail "13h lookalike workflow" "rc=$(cat "$CASE_DIR/n7.rc") err=$(cat "$CASE_DIR/n7.err")"; fi
+
+nocache() {
+    local label="$1" how="$2" want="$3" flag=1 rc
+    shift 3
+    new_case
+    : > "$CASE_DIR/watch_real"; [ -n "${NOCACHE_NOREQ:-}" ] || echo unit-tests > "$CASE_DIR/required"
+    printf '%b\n' "$@" > "$CASE_DIR/rows"
+    [ -z "${NOCACHE_MODE:-}" ] || echo "$NOCACHE_MODE" > "$CASE_DIR/mode"
+    [ -z "${TSV_ROWS:-}" ] || printf '%b\n' "$TSV_ROWS" > "$CASE_DIR/rows.tsv"
+    [ -z "${TSV_ERR:-}" ] || : > "$CASE_DIR/tsv_err"
+    if [ "$how" = off ]; then flag=0; else : > "$CASE_DIR/notadir"; export CHECK_CI_CACHE_DIR="$CASE_DIR/notadir"; fi
+    CHECK_CI_CACHE="$flag" run_ci "$CASE_DIR/r" 42 --max-wait 900 ${NOCACHE_EXCEPT:+--except-context "$NOCACHE_EXCEPT"}
+    rc=$(cat "$CASE_DIR/r.rc")
+    if [ "$rc" -eq "$want" ]; then pass "$label -> rc $want"; else fail "$label" "rc=$rc want=$want err=$(cat "$CASE_DIR/r.err")"; fi
+}
+MAC='fail\tmacos-cadence / summary'
+listed() { grep -q -- '--watch' "$CASE_DIR/calls.log" && grep -q 'not gating' "$CASE_DIR/r.err" && grep -qF 'macos-cadence / summary [fail]' "$CASE_DIR/r.err"; }
+nocache "19a cache off, red macos-cadence only" off 0 'pass\tunit-tests' "$MAC"
+if listed; then pass "19b cache off: gh's own watch, run listed under 'not gating'"; else fail "19b not-gating list" "err=$(cat "$CASE_DIR/r.err")"; fi
+nocache "19c cache off, red required Linux check" off 1 'fail\tunit-tests'
+nocache "19d cache off, red required Linux check beside a red macos-cadence" off 1 'fail\tunit-tests' "$MAC"
+nocache "19e cache unable to start, red macos-cadence only" broken 0 'pass\tunit-tests' "$MAC"
+if listed; then pass "19f cache unable to start: gh's own watch, run listed"; else fail "19f broken cache" "err=$(cat "$CASE_DIR/r.err")"; fi
+nocache "19g cache unable to start, red required Linux check beside it" broken 1 'fail\tunit-tests' "$MAC"
+nocache "19h cache off, all green" off 0 'pass\tunit-tests'
+nocache "19i cache off, red macos-cadence with a pending required check" off 2 'pending\tunit-tests' "$MAC"
+if grep -- '--watch' "$CASE_DIR/calls.log" | grep -v -- '--fail-fast' >/dev/null; then pass "19i2 the second watch drops --fail-fast"; else fail "19i2 retry watch" "$(grep -- '--watch' "$CASE_DIR/calls.log")"; fi
+nocache "19j cache off, pending macos-cadence with a pending required check" off 2 'pending\tunit-tests' 'pending\tmacos-cadence / summary'
+waitwatch() { local i; for ((i = 0; i < 300; i++)); do compgen -G "$TMPDIR/*.rc" >/dev/null && return 0; command sleep 0.1; done; }
+export -f waitwatch
+mkdir "$ROOT/19l"
+TMPDIR="$ROOT/19l" RUN_SLEEP=waitwatch TSV_ROWS="pass\tunit-tests\nfail\tlint\n$MAC" nocache "19l cache off, a check turning red between the two reads" off 1 'pass\tunit-tests' "$MAC"
+TSV_ERR=1 nocache "19m cache off, the filter read unreadable after a red watch" off 2 'pass\tunit-tests' "$MAC"
+NOCACHE_MODE=err nocache "19k cache off, unreadable rows stop the required-check gate before any watch" off 2 'pass\tunit-tests' "$MAC"
+NOCACHE_NOREQ=1 nocache "19n cache off, no required check, red macos-cadence is the only row" off 2 "$MAC"
+NOCACHE_NOREQ=1 NOCACHE_EXCEPT=codeowner-review-gate nocache "19o cache off, no required check, the excepted context is the only row" off 2 'fail\tcodeowner-review-gate'
+nocache "19p cache off, green required check beside a pending macos-cadence" off 0 'pass\tunit-tests' 'pending\tmacos-cadence / summary'
+
+new_case
+printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/w0" 42 --no-wait
+printf 'fail\tunit-tests\n' > "$CASE_DIR/rows"
+run_ci "$CASE_DIR/w1" 42 --no-wait --settle 5
+if [ "$(cat "$CASE_DIR/w1.rc")" -eq 1 ]; then pass "19q cache on: the first reading of a settled look is fresh, not the cached green"; else fail "19q first reading" "rc=$(cat "$CASE_DIR/w1.rc") err=$(cat "$CASE_DIR/w1.err")"; fi
+new_case
+printf 'pass\tunit-tests\n' > "$CASE_DIR/rows"
+printf 'fail\tunit-tests\n' > "$CASE_DIR/rows.2"
+run_ci "$CASE_DIR/w2" 42 --no-wait --settle 5
+if [ "$(cat "$CASE_DIR/w2.rc")" -eq 1 ] && [ "$(fetches)" -ge 2 ]; then pass "19r cache on: the second reading is fetched again after the settle"; else fail "19r second reading" "rc=$(cat "$CASE_DIR/w2.rc") fetches=$(fetches) err=$(cat "$CASE_DIR/w2.err")"; fi
 
 new_case
 : > "$CASE_DIR/main_spent"; : > "$CASE_DIR/toks.log"

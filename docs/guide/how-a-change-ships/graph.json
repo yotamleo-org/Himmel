@@ -1120,18 +1120,18 @@
           "title": "Handing over the chief",
           "rows": [
             {
-              "k": "fill",
-              "q": "Is the chief's context 45 % full?",
-              "by": "the chief start",
+              "k": "budget",
+              "q": "Is the chief's turn or cache budget spent?",
+              "by": "the chief budget check",
               "outcome": {
                 "kind": "allow",
                 "text": "Hand over"
               },
               "next": "It starts its successor and writes a handoff note.",
               "source": {
-                "file": "scripts/handover/chief/chief.sh",
-                "line": 1005,
-                "text": "fill_percent=\"${CHIEF_FILL_PERCENT:-45}\""
+                "file": "scripts/handover/chief-kit/chief-budget.sh",
+                "line": 33,
+                "text": "TURN_BUDGET=\"$(num_env CHIEF_TURN_BUDGET 400)\""
               },
               "reach": {
                 "kind": "clone",

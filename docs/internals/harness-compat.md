@@ -51,7 +51,7 @@ for them records what the harness does, not a tier.
 | **PreToolUse guardrail hooks** | native | ✅ Claude-compatible engine (`ClaudeHooksEngine`); same stdin schema, but blocks via JSON `permissionDecision:"deny"` **not exit 2** — himmel bridges via `.codex/run-hook.sh`→`codex-hook-adapter.sh` | ✅ `.agents/hooks.json` (single named spec, camelCase protojson stdin); **fails CLOSED** on error/timeout/`{}`; clean pass = empty stdout + exit 0, deny = `{"decision":"deny","reason":"..."}` + exit 0 — bridged via `scripts/hooks/antigravity-hook-adapter.sh` (primary-resolved, `*_OK` stripped) | ✅ `.cursor/hooks.json`; events **camelCase** (`preToolUse`, `beforeShellExecution`); **fails OPEN** unless `failClosed:true` | ✅ `.github/hooks/*.json`; camel/Pascal; **fails CLOSED**; ⚠️ headless `-p` disables repo hooks unless `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true` |
 | **pre-commit / pre-push git gates** | ✅ | ✅ harness-independent (git runs them) | ✅ harness-independent (git runs them) | ✅ | ✅ |
 | **Plugins / marketplace** | native | ✅ marketplaces + `@himmel` plugins load (`config.toml`) | ⚠️ `.agents/` workspace customizations (no Claude marketplace) | ✅ marketplace exists (`.cursor-plugin/plugin.json`) — *corrects "no marketplace"* | ✅ `marketplace.json` registries (`copilot plugin marketplace add`) |
-| **Skills** | native | ✅ native skill loading | ✅ `.agents/skills/*/SKILL.md` + `.agents/skills.json` (`exclude` supported; the agents-skills table in `docs/internals/harness-compat.md` §4 lists what is excluded, `pr-check` included) | ✅ `SKILL.md`; reads `.cursor/skills` **+ `.claude/skills` + `.codex/skills`** | ✅ `SKILL.md`; reads `.github/skills` **+ `.claude/skills`** |
+| **Skills** | native | ✅ native skill loading | ✅ `.agents/skills/*/SKILL.md` + `.agents/skills.json` (`exclude` supported; the agents-skills table in `docs/internals/harness-compat.md` §4 lists what is excluded) | ✅ `SKILL.md`; reads `.cursor/skills` **+ `.claude/skills` + `.codex/skills`** | ✅ `SKILL.md`; reads `.github/skills` **+ `.claude/skills`** |
 | **Slash commands** | `.claude/commands/` | ⚠️ own slash surface; `.claude/commands/` don't auto-load | ⚠️ skills/prompts only | ✅ `.cursor/commands/*.md` | ⚠️ via plugins/skills/agents (`/name`); dedicated file unverified |
 | **Instruction file** | `CLAUDE.md` (always loaded) | ⚠️ **`AGENTS.md` only** | **`AGENTS.md`** + `.agents/rules/*.md` (YAML `trigger: always_on` required) | `.cursor/rules/*.mdc` + **`AGENTS.md`** | **`AGENTS.md`** (also reads `CLAUDE.md`) |
 | **Subagents** | `.claude/agents/*.md` | ⚠️ `.codex/agents/*.toml` | ✅ `invoke_subagent` (hooks fire inside children; `swarm`/`run_workflow`/`schedule` denied) | ✅ `.cursor/agents/*.md` (reads **`.claude/agents`**) | ✅ `*.agent.md` (`.github/agents/`) |
@@ -131,7 +131,7 @@ to any path you can write to. It runs three checks:
 
 `claude-replay` covers PreToolUse only — that is where the guardrails
 live, and it is the one event whose payload can be synthesised without side
-effects (a Stop/SessionEnd replay would drive `speak-reply` and the wiki writer
+effects (a Stop/SessionEnd replay would drive the wiki writer
 against a fabricated session). The other Claude events are still exercised:
 `claude-print` is a real session, so SessionStart, PostToolUse, Stop and
 SessionEnd all fire there and any banner is caught by the same scan.
@@ -253,7 +253,12 @@ forwards guardrail stdout to Codex's stdout — an allow, a warn-only message, o
 output is captured and re-emitted only on the adapter's OWN stderr, and
 execution proceeds. The adapter always exits 0: the guardrail's own exit code is
 never propagated. An explicit stdout `permissionDecision:"deny"` reaches Codex
-as deny JSON like an exit 2.
+as deny JSON like an exit 2. So does `{"decision":"block"}` before a tool call
+or a permission request. A guardrail that refuses and prints nothing gets a
+fixed reason with its name ("X refused this call and gave no reason. …"); for
+the two excepted ones an exit 2 counts only with a reason. No entry of
+`.codex/hooks.json` answers a permission request; Codex expects another JSON
+form there.
 
 **Lifecycle exit-2 contract.** Exit 2 on a **non-permission**
 lifecycle event (PostToolUse, SessionStart, UserPromptSubmit) does NOT translate
@@ -436,9 +441,8 @@ input-only, so a hook there must never emit a decision envelope.
 
 Nothing about the relay is Codex-specific — it is the same
 `scripts/hooks/telegram-session-end.sh` Claude's `SessionEnd` runs, reached
-through the same enqueue seam. Two members stay exempt, both by choice, both
-recorded in that file's `CLAUDE_END_ONLY` table: `speak-reply.sh` (cosmetic TTS,
-gated off) and `session-run-hook.ts` (the session-runs census is Claude-scoped,
+through the same enqueue seam. One member stays exempt, by choice,
+recorded in that file's `CLAUDE_END_ONLY` table: `session-run-hook.ts` (the session-runs census is Claude-scoped,
 and the adapter resolves `scripts/hooks/<name>.sh` only — a `bun` `.ts`
 entrypoint has no adapter shape).
 
@@ -561,7 +565,7 @@ himmel project 24, enabled plugins 26 across superpowers / security-guidance /
 himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
 the only non-zero being `block-edit-on-main` rc=2 on a synthetic primary-checkout
 Edit (= the guard working); 24 skipped as side-effecting (Stop/SessionEnd/
-Notification, telegram, speak-reply, end-session-wiki, CR triggers, shadow-ledger,
+Notification, telegram, end-session-wiki, CR triggers, shadow-ledger,
 session-run-hook). hermes has no hook runner of this kind — its `pre_tool_call`
 hook, `parity_guard.py` (timeout 10), costs ~125ms per call.
 
@@ -585,7 +589,6 @@ What is wired now, and what is deliberately not:
 | `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
 | `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
 | `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
-| `speak-reply.sh` | NA by choice | cosmetic TTS, gated off by default |
 | `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |
 
 Three details that are not guessable:
@@ -711,8 +714,8 @@ Codex wiring and why — `shadow-ledger.mjs` ×7 + `session-run-hook.ts` ×4
 `block-tail-pipe-on-gates`,
 `block-chokepoint-env-prefix`, `guard-memory-capture`,
 `orchestrator-inline-guard` (candidates to mirror through the platform wrappers — each
-needs the tool-name audit above first), `graphify` hook-guards and
-`speak-reply` (Claude-specific tooling), `qmd-staleness-notice` /
+needs the tool-name audit above first), `graphify` hook-guards
+(Claude-specific tooling), `qmd-staleness-notice` /
 `graphify-freshness-advisory` (warn-only; cheap to mirror), and — the two the
 original audit omitted — `telegram-notification.sh`, which is
 **runtime-impossible** (Codex has no `Notification` event, see the matrix above),
@@ -928,7 +931,7 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | clean | `.claude/commands/clean.md` | yes | yes | manual-only |
 | clean-garden | `.claude/commands/clean_garden.md` | yes | yes |  |
 | clip-relevance-weekly | `.claude/commands/clip-relevance-weekly.md` | yes | no | an operator job; manual-only |
-| context-hop | `.claude/commands/context-hop.md` | no | no | claude-only (claude-session): relaunches a Claude Code session near its context limit; manual-only |
+| context-hop | `.claude/commands/context-hop.md` | no | no | claude-only (claude-session): relaunches a Claude Code session with its state kept; manual-only |
 | cr-learnings-refresh | `.claude/commands/cr-learnings-refresh.md` | yes | no | an operator job; manual-only |
 | cr-scores | `.claude/commands/cr-scores.md` | yes | yes |  |
 | cr-tune | `.claude/commands/cr-tune.md` | yes | no | an operator job; manual-only |
@@ -955,7 +958,7 @@ Plugin skills this table does not list reach Codex only through a plugin named i
 | no-comments | `.claude/skills/no-comments/SKILL.md` | no | no | claude-only (claude-tool): its review step spawns the comment-sicko agent with the Agent tool; manual-only |
 | pipeline-cadence | `.claude/commands/pipeline-cadence.md` | yes | no | an operator job; manual-only |
 | plugin-eval | `.claude/commands/plugin-eval.md` | yes | yes | manual-only |
-| pr-check | `.agents/skills/pr-check/SKILL.md` | yes | no | kept excluded; the Antigravity exclusion was never given a reason |
+| pr-check | `.agents/skills/pr-check/SKILL.md` | yes | yes |  |
 | profile | `.claude/commands/profile.md` | no | no | claude-only (claude-session): turns Claude Code plugins on and off; manual-only |
 | prose-audit | `.claude/commands/prose-audit.md` | yes | no | an operator job |
 | quiet-run | `.claude/commands/quiet-run.md` | yes | yes |  |

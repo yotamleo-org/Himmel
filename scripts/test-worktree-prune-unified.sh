@@ -34,8 +34,9 @@ trap cleanup EXIT
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || bad "canon_path"
-export HOME="$TMP_ROOT/home"
-unset T3_USERDATA T3CODE_HOME
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$TMPDIR" || bad "made-up temp folder"
+unset T3_USERDATA T3CODE_HOME CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 mkdir -p "$HOME/.t3/userdata" || bad "made-up T3 folder"
 python3 -I - "$HOME/.t3/userdata/statev2.sqlite" <<'PY' || bad "made-up T3 table"
 import sqlite3, sys

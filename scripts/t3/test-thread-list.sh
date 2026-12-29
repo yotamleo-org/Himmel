@@ -380,6 +380,49 @@ mkdir -p "$T/dbsym"; ln -s "$T/db/statev2.sqlite" "$T/dbsym/statev2.sqlite"
 CU="$T/dbsym" expect_rc "D4 a symlinked database is refused" 4 db_census
 CU="$T/nodb" expect_rc "D5 a missing database is refused" 4 db_census
 if [ ! -e "$T/nodb/statev2.sqlite" ]; then ok "D5 a missing database is not created"; else bad "D5 database was created"; fi
+cat > "$T/record.py" <<'PY'
+import json, sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+rows = (("r-ran", {"launchedFrom": {"threadId": "boss"}}, [("completed", "x")], None),
+        ("r-queued", {}, [("queued", None)], None),
+        ("r-never", {}, [], None),
+        ("r-failed", {}, [("completed", "x"), ("failed", "x"), ("queued", None)], None),
+        ("r-kid", {}, [("running", "x")], "par"),
+        ("r-later-state", {}, [("made-up", "x")], None),
+        ("r-cancelled", {}, [("cancelled", "x")], None),
+        ("r-rolled-back", {}, [("rolled_back", "x")], None),
+        ("r-interrupted", {}, [("interrupted", "x")], None),
+        ("r-stopped-later", {}, [("completed", "x"), ("cancelled", "x")], None),
+        ("r-later-settle", {"settledOverride": "made-up"}, [("completed", "x")], None))
+for tid, extra, runs, parent in rows:
+    payload = {"settledOverride": None, "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent" if parent else None}, **extra}
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)", (tid, "p", tid, "x", "x", None, None, json.dumps(payload)))
+    for n, (status, started) in enumerate(runs):
+        c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)", ("%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": started})))
+c.commit()
+PY
+python3 -I "$T/record.py" "$T/db/statev2.sqlite"
+one() { T3_SEND_BIN="$T/sentinel" T3_USERDATA="$T/db" bash "$LIST" --record "$1"; }
+rm -f "$T/sentinel-called"
+all=1
+for want in 'r-cancelled|false' 'r-rolled-back|false' 'r-interrupted|false' 'r-stopped-later|true'; do
+    got="$(one "${want%%|*}" 2>"$T/err" | jq -c '.threads[0].turnRan')"
+    [ "$got" = "${want#*|}" ] || { all=0; echo "     ${want%%|*}: $got $(cat "$T/err")"; }
+done
+if [ "$all" = 1 ]; then ok "14134 a turn that was stopped or rolled back did not run"; else bad "14134 a turn that was stopped or rolled back did not run"; fi
+all=1
+for want in 'r-ran|["boss",null,false,false,true,false,"waiting"]' 'r-queued|[null,null,false,false,false,true,"waiting"]' \
+    'r-never|[null,null,false,false,false,false,"waiting"]' 'r-failed|[null,null,false,false,true,true,"blocked"]' \
+    'r-kid|[null,"par",true,false,true,false,"running"]' 'r-later-state|[null,null,false,false,false,false,"unknown"]' \
+    'r-later-settle|[null,null,false,null,true,false,"waiting"]'; do
+    got="$(one "${want%%|*}" 2>"$T/err" | jq -c '.threads[0] | [.launchedFrom, .parentThreadId, .delegated, .settled, .turnRan, .queued, .state]')"
+    [ "$got" = "${want#*|}" ] || { all=0; echo "     ${want%%|*}: $got $(cat "$T/err")"; }
+done
+[ "$(one r-none | jq -c .threads)" = '[]' ] || all=0
+[ ! -e "$T/sentinel-called" ] || all=0
+if [ "$all" = 1 ]; then ok "12592 launched by, parent and latest turn are shown"; else bad "12592 launched by, parent and latest turn are shown"; fi
+CENSUS_HOST=old T3_SEND_BIN="$T/sentinel" T3_USERDATA="$T/nodb" expect_rc "12592 a record from a missing database is refused" 4 bash "$LIST" --record r-ran
+
 python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DROP TABLE orchestration_v2_projection_runs"); c.commit()' "$T/db/statev2.sqlite"
 expect_rc "D6 an incompatible schema is refused" 4 db_census
 
