@@ -35,7 +35,7 @@ plant() {
     cp -R "$w/repo" "$w/work" || exit 2
     out="$(ROOT="$w/repo" HERE="$here" mutate="$1" run="$w" base="$base" ref="$ref" bash "$w/plant.sh")"
     rc=$?
-    printf '   %s: exit %s %s\n' "$1" "$rc" "$out"
+    printf '   %s: exit %s\n' "$1" "$rc"
 }
 
 echo "a line that leaves the file parsing"
