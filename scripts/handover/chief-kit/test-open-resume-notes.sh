@@ -2,7 +2,7 @@
 # scripts/handover/chief-kit/test-open-resume-notes.sh - suite: open-resume-notes.sh, the one owner of
 # "which resume notes still owe a relaunch".
 #
-# Platform guard: Linux bash 3.2+ (GNU touch -d / date -d), as the owner itself.
+# Fixture timestamps are UTC, including on hosts with BSD date and touch.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,8 +28,13 @@ alive() { local s; s="$(ps -o stat= -p "$1" 2>/dev/null)" || return 1; case "$s"
 count_notes() { grep -c "^NOTE$TAB" <<<"$OUT" || true; }
 
 NOW_ISO="2026-11-26T12:00:00Z"
-NOW="$(date -u -d "$NOW_ISO" +%s)"
+NOW="$(date -u -d "$NOW_ISO" +%s 2>/dev/null || date -ju -f '%Y-%m-%dT%H:%M:%SZ' "$NOW_ISO" +%s)" || exit 1
 CUR_ISO="2026-11-26T11:00:00Z"
+
+touch_iso() {
+    local stamp="${1//[-:TZ]/}"
+    TZ=UTC touch -t "${stamp:0:12}.${stamp:12:2}" "$2" || exit 1
+}
 
 cat > "$W/sweep" <<'EOF'
 #!/usr/bin/env bash
@@ -56,13 +61,13 @@ newcase() {
     CN=$((CN + 1))
     C="$W/c$CN"; B="$C/yotamleo/himmel"; M="$C/mirror"; E="$C/events.jsonl"
     mkdir -p "$B" "$M"; : > "$E"
-    : > "$M/.cursor.json"; touch -d "$CUR_ISO" "$M/.cursor.json"
+    touch_iso "$CUR_ISO" "$M/.cursor.json"
     echo "sweep: no held locks" > "$C/sweep.out"; echo 0 > "$C/sweep.rc"
     SWEEP_CMD="$W/sweep"; MERGE_CMD="cat"
     BUCKET_ARG="$B"; MIRROR_ARG="$M"; EVENTS_ARG="$E"
 }
 mknote() {
-    printf '%s\n' '# resume note' > "$B/$1"; touch -d "$2" "$B/$1"
+    printf '%s\n' '# resume note' > "$B/$1"; touch_iso "$2" "$B/$1"
 }
 mkmirror() {
     printf '%s\n' '---' "key: \"$1\"" "status: \"$2\"" "statusCategory: \"$3\"" '---' '' "# $1: a ticket" > "$M/$1.md"
@@ -179,10 +184,10 @@ echo "row 9: the wrap sequence keeps the note open"
 newcase
 mknote DEMO-8-N8-g-RESUME-2026-11-20.md 2026-11-20T10:00:00Z; mkmirror DEMO-8 "In Progress" "In Progress"
 printf '%s\n' '# worker' '## Results' '- 10:03 WRAPPED — resume brief DEMO-8-N8-g-RESUME-2026-11-20.md' > "$B/DEMO-8-N8-g-2026-11-20.md"
-touch -d 2026-11-20T10:00:11Z "$B/DEMO-8-N8-g-2026-11-20.md"
+touch_iso 2026-11-20T10:00:11Z "$B/DEMO-8-N8-g-2026-11-20.md"
 mknote DEMO-9-N9-h-RESUME.md 2026-11-20T10:00:00Z; mkmirror DEMO-9 "In Progress" "In Progress"
 printf '%s\n' '# worker' '## Results' '- 10:03 WRAPPED — resume brief DEMO-9-N9-h-RESUME.md' > "$B/DEMO-9-N9-h.md"
-touch -d 2026-11-20T10:00:11Z "$B/DEMO-9-N9-h.md"
+touch_iso 2026-11-20T10:00:11Z "$B/DEMO-9-N9-h.md"
 run_owner "row9"
 has "row 9: the date-after note is listed with its dated original" "orig=$B/DEMO-8-N8-g-2026-11-20.md"
 has "row 9: a <stem>.md original is named" "orig=$B/DEMO-9-N9-h.md"
@@ -245,7 +250,7 @@ lacks "row 14: DEMO-14 is not a NOTE" "NOTE${TAB}DEMO-14${TAB}"
 echo "row 15: mirror freshness"
 newcase
 mknote DEMO-1-N1-a-2026-11-20-RESUME.md 2026-11-20T10:00:00Z; mkmirror DEMO-1 "In Progress" "In Progress"
-touch -d 2026-11-25T11:00:00Z "$M/.cursor.json"
+touch_iso 2026-11-25T11:00:00Z "$M/.cursor.json"
 run_owner "row15 stale"
 has "row 15: a 1500 min old cursor is mirror-stale" "# open-notes: incomplete mirror-stale"
 newcase
