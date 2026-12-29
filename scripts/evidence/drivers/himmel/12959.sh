@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a wave of workers is briefed without any launch script: gen-briefs writes the brief and prints the manifest line, the brief passes the brief check, and the headed worker launcher and its launch confirm are gone from the tree.
 # verify: fix
-# mutate: scripts/handover/chief-kit/gen-briefs.py::fleet-manifest.sh add %s %s --lane
+# mutate: scripts/handover/chief-kit/gen-briefs.py::print('%s %s %s' % (l['label'], l['nonce'], doc))
 # not-shown: a live T3 server (the chief starts each worker thread there, https://github.com/pingdotgg/t3code); Jira, the model router and the worktree step are stubs here
 set -u
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY HIMMEL_BUS_NAME HANDOVER_DIR USER_SLUG
@@ -60,6 +60,8 @@ echo "${out//"$w"/<scratch>}"
 brief=$(find "$w/bucket" -name "$key-*.md" | head -1)
 if [ "$rc" = 0 ] && [ -f "$brief" ]; then echo "   ok: brief written"; else bad="$bad no-brief"; fi
 if grep -qF 'fleet-manifest.sh add' <<<"$out"; then echo "   ok: manifest line printed"; else bad="$bad no-add-line"; fi
+
+if grep -qE '^N901 .*\.md$' <<<"$out"; then echo "   ok: worker and brief named"; else bad="$bad no-worker-line"; fi
 
 echo "2. no launch script is written"
 n=$(find "$w/bucket" -name 'launch-*.sh' | grep -c . || true)
