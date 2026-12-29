@@ -13,6 +13,7 @@ root="${EVIDENCE_REPO:-$(CDPATH='' cd "$(dirname "$0")/../../../.." && pwd)}"
 X="$TMP/ev"
 mkdir "$X" || { echo "setup: no scratch directory"; exit 2; }
 new_fixture "$X" || { echo "setup: no fixture"; exit 2; }
+real_path=$PATH
 fixture_env
 unset XDG_STATE_HOME
 p="$HOME/proj"
@@ -24,7 +25,7 @@ git -C "$p" -c user.email=t -c user.name=t commit -q --no-verify -m settings || 
 [ -d "$p/scripts/afk" ] || { echo "setup: the install made no project folder"; exit 2; }
 mkdir -p "$HOME/himmel_tmp" || { echo "setup: mkdir failed"; exit 2; }
 reaper_files() { find "$HOME" -type f \( -name 'tmp-reap-last.json' -o -name 'tmp-reap-cadence.lock' \); }
-TMP_REAP_SCOPE_REAPER=/bin/true bash "$R/scripts/luna/tmp-reap-cadence.sh" lock -- bash "$R/scripts/tmp-reap.sh" --apply --max-reap 1 > "$X/reap.out" 2>&1 \
+PATH="$real_path" TMP_REAP_SCOPE_REAPER=/bin/true bash "$R/scripts/luna/tmp-reap-cadence.sh" lock -- bash "$R/scripts/tmp-reap.sh" --apply --max-reap 1 > "$X/reap.out" 2>&1 \
   || { tail -n 3 "$X/reap.out"; echo "setup: the temp reaper failed"; exit 2; }
 [ "$(reaper_files | wc -l)" -eq 2 ] || { echo "setup: the temp reaper did not leave its two files"; exit 2; }
 printf 'mine\n' > "$p/scripts/hooks/mine.sh"
