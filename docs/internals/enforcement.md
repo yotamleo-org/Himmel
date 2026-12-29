@@ -3532,7 +3532,9 @@ sanctioned-script path (`export "$n=1"`), a program word that hides both its
 
 **Suite concurrency budget.** Test suites share a machine-wide
 semaphore (`scripts/lib/suite-semaphore.sh`): `HIMMEL_SUITE_SLOTS` slots
-(default 3) under `/tmp/himmel-suite-semaphore-<uid>.d`, one path per user whatever the `TMPDIR`. Only the two
+(default 3) under `~/.himmel/state/suite-semaphore`, one path per user whatever the `TMPDIR`. While copies of
+himmel from before that move still run, a run also takes the same slot in the older
+`/tmp/himmel-suite-semaphore-<uid>.d` and holds both until it ends, so old and new copies share one budget. Only the two
 sanctioned scripts take a slot — `bash scripts/quiet-run.sh suite -- <cmd>` (any
 of this worktree's suite runners; a directory option aimed outside the worktree
 is refused with the direct form) and `scripts/ci/run-shell-tests.sh` (once
@@ -5669,6 +5671,10 @@ utilization crosses `AUTO_ARM_THRESHOLD` (default 90% five-hour, 100% week):
    every concurrent session gets its own one-shot notice while the
    scheduler still holds exactly one job.
 
+In a T3 Code thread steps 1 and 2 do not run and nothing is scheduled: the hook
+blocks once with one line saying that T3 Code resumes the thread when its
+**Resume after usage limits** setting is on.
+
 This hook is a WATCHDOG, not a guard — it inverts the directory's
 fail-closed convention, with a two-grade failure policy:
 - **Absence of signal** (missing/unparseable cache, stale cache *below
@@ -6579,7 +6585,8 @@ no scheduled resume and no handover.
 **On detection:** same scheduled-launch + one-shot-block contract as `auto-arm-on-cap.sh`:
 writes a mechanical status snapshot (via the handover-path resolver), calls
 `arm-resume.sh --time smart --handover <snapshot>`, exits 2 (one-shot block
-per session — the model is told: resume armed, write a handover now). The
+per session — the model is told: resume armed, write a handover now; in a T3
+Code thread nothing is scheduled and it gets the one line described above). The
 session dedup uses a `sub-<sid>` marker key distinct from the PreToolUse
 hook's markers, so both hooks can independently fire in the same session
 without marker collision.

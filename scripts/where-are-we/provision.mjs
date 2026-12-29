@@ -60,8 +60,8 @@ export function main(argv, deps = { readRecords, appendRecords, compactLedger })
     if (!a.ledger) throw new UsageError('slice: --ledger <path> is required');
     if (a.index) {
       try {
-        const r = sliceFromIndex(a.ledger, a.index, a.key);
-        if (r) return r.out;
+        const indexed = sliceFromIndex(a.ledger, a.index, a.key);
+        if (indexed) return indexed.out;
       } catch { }
     }
     let records;
