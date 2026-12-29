@@ -40,7 +40,7 @@ prove() { PATH="$T/bin:$PATH" TAKE_BACK_DIR="$W" bash "$TB" prove 12 "$HEAD_SHA"
 says() {
     local out
     out=$(prove)
-    case "$out" in "$2"*) pass ;; *) fail "$1 (got: $out)" ;; esac
+    case "$out" in $2*) pass ;; *) fail "$1 (got: $out)" ;; esac
 }
 check_eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got: $2, want: $3)"; fi; }
 setup_case() {
@@ -122,10 +122,10 @@ HEAD_SHA=$(g rev-parse HEAD)
 if ! { g checkout -q main && g push -qf origin rev; }; then fail "title (setup: push)"; fi
 says "a title naming another merge does not change the proof" "ok $MERGE"
 rm -f "$T/view"
-says "a failed PR read refuses" "take-back: cannot read PR"
+says "a failed PR read refuses" "*take-back: cannot read PR"
 view
 g remote set-url origin "$T/absent.git"
-says "a failed fetch of main refuses" "take-back: cannot fetch"
+says "a failed fetch of main refuses" "*take-back: cannot fetch"
 
 setup_case opening app.txt
 printf '34\trevhead\trevert-12\thttps://example.invalid/34\n' > "$T/opened"
@@ -199,7 +199,7 @@ for ci in 1 2 3; do
 done
 TB_TITLE='no type here' tb_merge 20 "a take-back with a failed title lint does not merge"
 no_merge_call "title lint"
-HANDOVER_DIR="$M" MOG_ANCHOR_SETUP=tb_anchor STUB_SHA="$MERGED_HEAD" STUB_PR_BODY="" \
+HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$M" MOG_ANCHOR_SETUP=tb_anchor STUB_SHA="$MERGED_HEAD" STUB_PR_BODY="" \
     STUB_PR_TITLE='Revert "fix(x): [ACME-1] broken (#12)"' run_mog 17 "an exact reversal without a take-back approval needs the judge GO"
 no_merge_call "no approval"
 

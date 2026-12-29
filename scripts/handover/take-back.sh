@@ -30,9 +30,23 @@ This takes back one merged change so that the main branch works again. The chang
 
 Reverses #$pr."
         # shellcheck disable=SC2016
-        (cd "$DIR" && gh api graphql -f id="$id" -f body="$body" -f query='mutation($id:ID!,$body:String!){revertPullRequest(input:{pullRequestId:$id,body:$body}){revertPullRequest{number headRefOid url}}}' \
-            --jq '.data.revertPullRequest.revertPullRequest | "opened #\(.number) head \(.headRefOid) \(.url)"') \
+        opened=$(cd "$DIR" && gh api graphql -f id="$id" -f body="$body" -f query='mutation($id:ID!,$body:String!){revertPullRequest(input:{pullRequestId:$id,body:$body}){revertPullRequest{number headRefOid headRefName url}}}' \
+            --jq '.data.revertPullRequest.revertPullRequest | [.number, .headRefOid, .headRefName, .url] | @tsv') \
             || unread "GitHub did not open the reversal of PR #$pr (on a conflict: repair instead)"
+        IFS=$'\t' read -r number at ref url <<< "$opened"
+        msg="Revert \"take back #$pr\"
+
+This reverts commit $merge.
+
+Platforms tested: linux (only the state before #$pr, by the checks of that time; this head was not run before GitHub's run)
+Security reviewed: ad-hoc, no reader reviewed it: a reversal of #$pr that merges only after the proof from Git
+Promise: main holds again what it held before #$pr"
+        new=$(cd "$DIR" && tree=$(gh api "repos/{owner}/{repo}/git/commits/$at" --jq .tree.sha) \
+            && sha=$(gh api "repos/{owner}/{repo}/git/commits" -f message="$msg" -f tree="$tree" -f "parents[]=$at" --jq .sha) \
+            && gh api -X PATCH "repos/{owner}/{repo}/git/refs/heads/$ref" -f sha="$sha" -F force=false >/dev/null \
+            && printf '%s' "$sha") \
+            || unread "PR #$number is open but its trailer commit was not added; its checks stay red"
+        printf 'opened #%s head %s %s\n' "$number" "$new" "$url"
         exit 0 ;;
     prove) [ $# -eq 3 ] && [[ $head =~ ^[0-9a-f]{40}$ ]] || usage ;;
     *) usage ;;
@@ -43,6 +57,9 @@ main=$(tb_git rev-parse --verify -q 'refs/remotes/origin/main^{commit}') || unre
 read -r -a parents <<< "$(tb_git show -s --format=%P "$merge")"
 [ "${#parents[@]}" -eq 1 ] || refused not-squash "$merge does not have exactly one parent"
 tb_git merge-base --is-ancestor "$merge" "$main" || refused not-on-main "$merge is not on main"
+before=$(cd "$DIR" && gh api "repos/{owner}/{repo}/commits/${parents[0]}/pulls" --jq '.[].number') \
+    || unread "cannot read which PR made ${parents[0]}"
+if grep -qx "$pr" <<< "$before"; then refused not-squash "#$pr was merged as more than one commit"; fi
 
 rc=0
 want=$(tb_git merge-tree --write-tree --no-messages --merge-base="$merge" "$main" "${parents[0]}") || rc=$?

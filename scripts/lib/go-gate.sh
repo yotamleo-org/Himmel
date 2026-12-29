@@ -352,7 +352,7 @@ go_takeback_gate() {
     merged=$(sed -n 's/^take-back=//p' <<< "$body")
     why=$(sed -n 's/^why=//p' <<< "$body")
     if [ -z "$go_root" ] || [ -z "$nwo" ] || [ -z "$why" ] || ! [[ $merged =~ ^[1-9][0-9]*$ ]] \
-            || ! grep -qxF "head=$head_sha" <<< "$body"; then
+            || ! grep -qxF "pr=$pr_num" <<< "$body" || ! grep -qxF "head=$head_sha" <<< "$body"; then
         printf 'PR #%s at %s has no take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
         return 2
     fi
