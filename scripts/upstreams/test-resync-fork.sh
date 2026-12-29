@@ -370,7 +370,6 @@ git -C "$root/upstream" tag -a v1.2.0 -m "tagged late" || exit 1
 out=$(run_resync "$root" fakefork --dry-run 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "release tagged after an old commit accepted"; else fail "late tag: rc=$rc: $out"; fi
 assert_contains "$out" "onto v1.2.0" "the tag's date is the release date"
-make_registry "$root" "$sha" "1.1.0"
 git -C "$root/upstream" checkout --quiet 1.1.0 || exit 1
 GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git -C "$root/upstream" commit --quiet --allow-empty -m "slow clock" || exit 1
 git -C "$root/upstream" tag v1.3.0 || exit 1
