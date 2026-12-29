@@ -2,75 +2,24 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STATUSLINE="$SCRIPT_DIR/../bin/statusline.sh"
+SCRATCH=$(mktemp -d -t sl-cache.XXXXXX) || exit 1
+trap 'rm -rf "$SCRATCH"' EXIT
+case "$SCRATCH" in
+    *[!A-Za-z0-9._/+-]*) echo "ERROR: the scratch path '$SCRATCH' would split or break the rewritten script; set TMPDIR to a plain path" >&2; exit 1 ;;
+esac
+export TMPDIR="$SCRATCH"
+CLAUDE_TMP="$SCRATCH/claude"
+STATUSLINE="$SCRATCH/scripts/statusline/bin/statusline.sh"
+mkdir -p "$CLAUDE_TMP" "${STATUSLINE%/*}"
+ln -s "$SCRIPT_DIR/../../lanes" "$SCRATCH/scripts/lanes"
+LIVE_CACHE=$(sed -n 's|^mkdir -p \(/[^ ]*\)$|\1|p' "$SCRIPT_DIR/../bin/statusline.sh")
+case "$LIVE_CACHE" in
+    ''|*$'\n'*) echo "ERROR: expected one cache folder in statusline.sh, got '$LIVE_CACHE'" >&2; exit 1 ;;
+esac
+sed "s|$LIVE_CACHE|$CLAUDE_TMP|g" "$SCRIPT_DIR/../bin/statusline.sh" > "$STATUSLINE"
 
-ALLSTATS_CACHE=/tmp/claude/cache-all-stats.json
-ALLSTATS_INDEX=/tmp/claude/cache-all-stats-index.json
-ALLSTATS_CACHE_BACKUP=$(mktemp)
-ALLSTATS_INDEX_BACKUP=$(mktemp)
-ALLSTATS_CACHE_HAD_FILE=false
-ALLSTATS_INDEX_HAD_FILE=false
-mkdir -p /tmp/claude 2>/dev/null || true
-if [ -f "$ALLSTATS_CACHE" ]; then
-    ALLSTATS_CACHE_HAD_FILE=true
-    cp "$ALLSTATS_CACHE" "$ALLSTATS_CACHE_BACKUP"
-fi
-if [ -f "$ALLSTATS_INDEX" ]; then
-    ALLSTATS_INDEX_HAD_FILE=true
-    cp "$ALLSTATS_INDEX" "$ALLSTATS_INDEX_BACKUP"
-fi
-restore_allstats_cache() {
-    if $ALLSTATS_CACHE_HAD_FILE; then
-        mv -f "$ALLSTATS_CACHE_BACKUP" "$ALLSTATS_CACHE"
-    else
-        rm -f "$ALLSTATS_CACHE_BACKUP" "$ALLSTATS_CACHE"
-    fi
-    if $ALLSTATS_INDEX_HAD_FILE; then
-        mv -f "$ALLSTATS_INDEX_BACKUP" "$ALLSTATS_INDEX"
-    else
-        rm -f "$ALLSTATS_INDEX_BACKUP" "$ALLSTATS_INDEX"
-    fi
-}
-trap restore_allstats_cache EXIT
-
-iso_to_epoch() {
-    local iso_str="$1"
-    local epoch stripped
-    epoch=$(date -d "${iso_str}" +%s 2>/dev/null)
-    [ -n "$epoch" ] && echo "$epoch" && return 0
-    stripped="${iso_str%%.*}"; stripped="${stripped%%Z}"; stripped="${stripped%%+*}"
-    stripped="${stripped%%-[0-9][0-9]:[0-9][0-9]}"
-    if [[ "$iso_str" == *"Z"* ]] || [[ "$iso_str" == *"+00:00"* ]]; then
-        epoch=$(env TZ=UTC date -d "${stripped/T/ }" +%s 2>/dev/null)
-    else
-        epoch=$(date -d "${stripped/T/ }" +%s 2>/dev/null)
-    fi
-    [ -n "$epoch" ] && echo "$epoch" && return 0
-    return 1
-}
-
-red='\033[38;2;255;85;85m'; green='\033[38;2;0;175;80m'
-orange='\033[38;2;255;176;85m'; yellow='\033[38;2;230;200;0m'
-white='\033[38;2;220;220;220m'; dim='\033[2m'; reset='\033[0m'
-
-color_for_pct() {
-    local pct=$1
-    if   [ "$pct" -ge 90 ]; then printf "$red"
-    elif [ "$pct" -ge 70 ]; then printf "$yellow"
-    elif [ "$pct" -ge 50 ]; then printf "$orange"
-    else printf "$green"; fi
-}
-
-build_bar() {
-    local pct=$1 width=$2 filled empty bar_color fs="" es=""
-    [ "$pct" -lt 0 ] 2>/dev/null && pct=0
-    [ "$pct" -gt 100 ] 2>/dev/null && pct=100
-    filled=$(( pct * width / 100 )); empty=$(( width - filled ))
-    bar_color=$(color_for_pct "$pct")
-    for ((i=0; i<filled; i++)); do fs+="●"; done
-    for ((i=0; i<empty; i++)); do es+="○"; done
-    printf "${bar_color}${fs}${dim}${es}${reset}"
-}
+eval "$(sed -n -e '/^blue=/,/^reset=/p' -e '/^color_for_pct() {/,/^}/p' \
+    -e '/^build_bar() {/,/^}/p' -e '/^iso_to_epoch() {/,/^}/p' "$STATUSLINE")"
 
 eval "$(sed -n '/^_HUD_DEDUP_JQ=/,/^build_cache_lines "/{/^build_cache_lines "/!p;}' "$STATUSLINE")"
 if ! declare -f format_tokens >/dev/null 2>&1; then
@@ -142,7 +91,7 @@ get_model_savings_rate "claude-haiku-5-5"
 assert_eq "haiku 5.5 tier follows the call's prompt size" "$read_savings_rate" "0.00000045"
 unset current
 
-get_model_savings_rate "claude-sonnet-4-6"
+get_model_savings_rate "claude-3-opus-20240229"
 assert_eq "an old model has no row: model_rate_known" "$model_rate_known" "0"
 assert_eq "an old model has no row: read_savings_rate" "$read_savings_rate" "0.00000000"
 assert_eq "an old model has no row: write_overhead_rate" "$write_overhead_rate" "0.00000000"
@@ -209,7 +158,7 @@ else
     echo "FAIL: fresh write want pct>=99, got ${cache_ttl_pct}%"; FAIL=$(( FAIL + 1 ))
 fi
 
-TMPDIR_TEST=$(mktemp -d)
+TMPDIR_TEST=$(mktemp -d) || exit 1
 TRANSCRIPT="$TMPDIR_TEST/session.jsonl"
 
 cat > "$TRANSCRIPT" <<'EOF'
@@ -235,7 +184,7 @@ assert_eq "empty path reads"  "$sess_reads"  "0"
 
 rm -rf "$TMPDIR_TEST"
 
-TMPDIR_ALL=$(mktemp -d)
+TMPDIR_ALL=$(mktemp -d) || exit 1
 
 mkdir -p "$TMPDIR_ALL/.claude/projects/proj-a" "$TMPDIR_ALL/.claude/projects/proj-b"
 cat > "$TMPDIR_ALL/.claude/projects/proj-a/sess1.jsonl" <<'EOF'
@@ -245,8 +194,7 @@ cat > "$TMPDIR_ALL/.claude/projects/proj-b/sess2.jsonl" <<'EOF'
 {"type":"assistant","timestamp":"2026-05-16T10:00:00.000Z","message":{"usage":{"input_tokens":50,"cache_creation_input_tokens":3000,"cache_read_input_tokens":30000,"output_tokens":40}}}
 EOF
 
-mkdir -p /tmp/claude
-echo '{"reads":35000,"writes":13000,"inputs":250}' > /tmp/claude/cache-all-stats.json
+echo '{"reads":35000,"writes":13000,"inputs":250}' > "$CLAUDE_TMP/cache-all-stats.json"
 
 HOME="$TMPDIR_ALL" read_all_sessions_cache_stats
 assert_eq "all_reads"  "$all_reads"  "35000"
@@ -255,7 +203,7 @@ assert_eq "all_inputs" "$all_inputs" "250"
 
 rm -rf "$TMPDIR_ALL"
 
-TMPDIR_BL=$(mktemp -d)
+TMPDIR_BL=$(mktemp -d) || exit 1
 BL_TRANSCRIPT="$TMPDIR_BL/sess.jsonl"
 NOW_ISO=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
@@ -265,7 +213,7 @@ EOF
 
 mkdir -p "$TMPDIR_BL/.claude/projects/test"
 cp "$BL_TRANSCRIPT" "$TMPDIR_BL/.claude/projects/test/sess.jsonl"
-rm -f /tmp/claude/cache-all-stats.json
+rm -f "$CLAUDE_TMP/cache-all-stats.json"
 
 HOME="$TMPDIR_BL" build_cache_lines "$BL_TRANSCRIPT" "claude-sonnet-4-6" "0.05"
 
@@ -286,7 +234,7 @@ echo "$plain" | grep -q "cost" && { echo "PASS: cost present"; PASS=$(( PASS + 1
 
 rm -rf "$TMPDIR_BL"
 
-TMPDIR_RB=$(mktemp -d)
+TMPDIR_RB=$(mktemp -d) || exit 1
 RB_PROJ="$TMPDIR_RB/.claude/projects"
 mkdir -p "$RB_PROJ/proj-a" "$RB_PROJ/proj-b"
 cat > "$RB_PROJ/proj-a/s1.jsonl" <<'EOF'
@@ -320,7 +268,7 @@ assert_eq "deleted index has 2 files" "$(jq -r 'length' "$RB_INDEX" 2>/dev/null)
 
 rm -rf "$TMPDIR_RB"
 
-TMPDIR_BF=$(mktemp -d)
+TMPDIR_BF=$(mktemp -d) || exit 1
 BF_PROJ="$TMPDIR_BF/.claude/projects"
 mkdir -p "$BF_PROJ/proj-old" "$BF_PROJ/proj-active"
 BF_CACHE="$TMPDIR_BF/cache.json"
@@ -344,7 +292,7 @@ assert_eq "backfill: historical reads folded into total"  "$(jq -r '.reads'  "$B
 assert_eq "backfill: historical writes folded into total" "$(jq -r '.writes' "$BF_CACHE" 2>/dev/null)" "1611"
 assert_eq "backfill: index now has both files"            "$(jq -r 'length'  "$BF_INDEX" 2>/dev/null)" "2"
 
-TMPDIR_BF0=$(mktemp -d)
+TMPDIR_BF0=$(mktemp -d) || exit 1
 BF0_PROJ="$TMPDIR_BF0/.claude/projects"
 mkdir -p "$BF0_PROJ/proj-old" "$BF0_PROJ/proj-active"
 cat > "$BF0_PROJ/proj-old/hist.jsonl" <<'EOF'
@@ -364,7 +312,7 @@ rm -rf "$TMPDIR_BF0"
 
 rm -rf "$TMPDIR_BF"
 
-TMPDIR_T1=$(mktemp -d)
+TMPDIR_T1=$(mktemp -d) || exit 1
 mkdir -p "$TMPDIR_T1/.claude/projects/x"
 NOW2=$(date +%s)
 ISO_NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -378,7 +326,7 @@ cat > "$T1_TX" <<EOF
 {"type":"assistant","timestamp":"${ISO_6M_AGO}","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":0}}}}
 {"type":"assistant","timestamp":"${ISO_NOW}","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":20,"cache_creation_input_tokens":5000,"cache_read_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":5000}}}}
 EOF
-rm -f /tmp/claude/cache-all-stats.json /tmp/claude/cache-all-stats-index.json
+rm -f "$CLAUDE_TMP/cache-all-stats.json" "$CLAUDE_TMP/cache-all-stats-index.json"
 HOME="$TMPDIR_T1" build_cache_lines "$T1_TX" "claude-sonnet-4-6" ""
 plain1=$(printf "%b" "$cache_lines" | sed 's/\x1b\[[0-9;]*m//g')
 if echo "$plain1" | grep -q "5m-cache"; then
@@ -394,7 +342,7 @@ cat > "$T1_TX2" <<EOF
 {"type":"assistant","timestamp":"${ISO_1M_AGO}","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":0}}}}
 {"type":"assistant","timestamp":"${ISO_NOW}","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":20,"cache_creation_input_tokens":5000,"cache_read_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":5000}}}}
 EOF
-rm -f /tmp/claude/cache-all-stats.json /tmp/claude/cache-all-stats-index.json
+rm -f "$CLAUDE_TMP/cache-all-stats.json" "$CLAUDE_TMP/cache-all-stats-index.json"
 HOME="$TMPDIR_T1" build_cache_lines "$T1_TX2" "claude-sonnet-4-6" ""
 plain2=$(printf "%b" "$cache_lines" | sed 's/\x1b\[[0-9;]*m//g')
 echo "$plain2" | grep -q "1h-cache" && { echo "PASS: both-live shows 1h-cache label"; PASS=$(( PASS + 1 )); } || \
@@ -404,23 +352,8 @@ echo "$plain2" | grep -q "5m-cache" && { echo "PASS: both-live shows 5m-cache la
 
 rm -rf "$TMPDIR_T1"
 
-USAGE_CACHE=/tmp/claude/statusline-usage-cache.json
-USAGE_BACKUP=$(mktemp)
-SL_ERR=$(mktemp)
-USAGE_HAD_FILE=false
-if [ -f "$USAGE_CACHE" ]; then
-    USAGE_HAD_FILE=true
-    cp "$USAGE_CACHE" "$USAGE_BACKUP"
-fi
-restore_usage_cache() {
-    if $USAGE_HAD_FILE; then
-        mv -f "$USAGE_BACKUP" "$USAGE_CACHE"
-    else
-        rm -f "$USAGE_CACHE" "$USAGE_BACKUP"
-    fi
-    rm -f "$SL_ERR"
-}
-trap 'restore_usage_cache; restore_allstats_cache' EXIT
+USAGE_CACHE="$CLAUDE_TMP/statusline-usage-cache.json"
+SL_ERR="$SCRATCH/statusline.err"
 
 run_statusline() {
     printf '%s' "$1" | bash "$STATUSLINE" >/dev/null 2>"$SL_ERR" || true
@@ -525,7 +458,7 @@ resolve_window all
 assert_eq "all window_id keeps legacy name" "$window_id"    "all-stats"
 assert_eq "all window_start unbounded"      "$window_start" "0"
 
-RW_ERR=$(mktemp)
+RW_ERR=$(mktemp) || exit 1
 HIMMEL_STATUSLINE_NOW="$NOW_WED" resolve_window "year" 2>"$RW_ERR"
 assert_eq "invalid period → all-stats window" "$window_id"    "all-stats"
 assert_eq "invalid period → start 0"          "$window_start" "0"
@@ -547,7 +480,7 @@ WED_SAME=$(mkdate "2026-06-24 09:00:00")
 HIMMEL_STATUSLINE_NOW="$WED_SAME" resolve_window week; WID_SAME="$window_id"
 assert_eq "same-week now keeps one window_id (cache reused)" "$WID_SAME" "$WID_MON"
 
-TMPDIR_WIN=$(mktemp -d)
+TMPDIR_WIN=$(mktemp -d) || exit 1
 WP="$TMPDIR_WIN/.claude/projects"
 mkdir -p "$WP/proj"
 cat > "$WP/proj/s.jsonl" <<'EOF'
@@ -569,7 +502,7 @@ assert_eq "windowed reads = May message only"  "$(jq -r '.reads'  "$W_CACHE5" 2>
 assert_eq "windowed inputs = May message only" "$(jq -r '.inputs' "$W_CACHE5" 2>/dev/null)" "1"
 rm -rf "$TMPDIR_WIN"
 
-TMPDIR_PF=$(mktemp -d)
+TMPDIR_PF=$(mktemp -d) || exit 1
 PF="$TMPDIR_PF/.claude/projects"; mkdir -p "$PF/proj"
 WK_S=$(mkdate "2026-06-22 00:00:00")
 echo '{"type":"assistant","timestamp":"2026-06-24T10:00:00.000Z","message":{"usage":{"input_tokens":7,"cache_creation_input_tokens":300,"cache_read_input_tokens":900}}}' > "$PF/proj/cur.jsonl"
@@ -598,7 +531,7 @@ printf 'claude-sonnet-4-6\t3\t15\t0.30\t3.75\t6\n' > "$PRICES_SONNET46"
 PRICES_REAL="$MODEL_PRICES_TSV"
 if [ -f "$GOLDEN" ]; then
     MODEL_PRICES_TSV="$PRICES_SONNET46"
-    TMPDIR_G=$(mktemp -d)
+    TMPDIR_G=$(mktemp -d) || exit 1
     mkdir -p "$TMPDIR_G/.claude/projects/test"
     G_TX="$TMPDIR_G/sess.jsonl"
     cat > "$G_TX" <<'EOF'
@@ -606,13 +539,12 @@ if [ -f "$GOLDEN" ]; then
 {"type":"assistant","timestamp":"2026-05-16T10:05:00.000Z","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":50,"cache_creation_input_tokens":0,"cache_read_input_tokens":18000,"output_tokens":80}}}
 EOF
     cp "$G_TX" "$TMPDIR_G/.claude/projects/test/sess.jsonl"
-    mkdir -p /tmp/claude
     for _w in 1 2 3 4 5 6 7 8 9 10; do
-        [ -d /tmp/claude/cache-all-stats-index.json.lock ] || break
+        [ -d "$CLAUDE_TMP/cache-all-stats-index.json.lock" ] || break
         sleep 0.3
     done
-    rm -f /tmp/claude/cache-all-stats-index.json
-    echo '{"reads":26800000,"writes":965000,"inputs":250000}' > /tmp/claude/cache-all-stats.json
+    rm -f "$CLAUDE_TMP/cache-all-stats-index.json"
+    echo '{"reads":26800000,"writes":965000,"inputs":250000}' > "$CLAUDE_TMP/cache-all-stats.json"
     HOME="$TMPDIR_G" HIMMEL_STATUSLINE_PERIOD=all \
         build_cache_lines "$G_TX" "claude-sonnet-4-6" "0.0400"
     GOT_RENDER=$(printf "%b" "$cache_lines")
@@ -626,11 +558,10 @@ else
 fi
 
 UK_NOW=$(mkdate "1999-06-16 12:00:00")
-UK_WIN=/tmp/claude/cache-month-199906.json
-TMPDIR_UK=$(mktemp -d)
+UK_WIN="$CLAUDE_TMP/cache-month-199906.json"
+TMPDIR_UK=$(mktemp -d) || exit 1
 UK_TX="$TMPDIR_UK/s.jsonl"
 echo '{"type":"assistant","timestamp":"1999-06-10T10:00:00.000Z","message":{"model":"zzz-unknown","usage":{"input_tokens":100,"cache_creation_input_tokens":5000,"cache_read_input_tokens":20000,"output_tokens":50}}}' > "$UK_TX"
-mkdir -p /tmp/claude
 UK_HAD_WIN=false
 if [ -f "$UK_WIN" ]; then UK_HAD_WIN=true; cp "$UK_WIN" "$TMPDIR_UK/win.bak"; fi
 uk_restore_win() {
@@ -643,7 +574,7 @@ uk_restore_win() {
     rm -rf "$TMPDIR_UK"
     UK_CLEANUP_ARMED=0
 }
-trap 'uk_restore_win; restore_usage_cache; restore_allstats_cache' EXIT
+trap 'uk_restore_win; rm -rf "$SCRATCH"' EXIT
 UK_CLEANUP_ARMED=1
 echo '{"reads":6000,"writes":4000,"inputs":5}' > "$UK_WIN"
 HOME="$TMPDIR_UK" HIMMEL_STATUSLINE_PERIOD=month HIMMEL_STATUSLINE_NOW="$UK_NOW" \
@@ -663,13 +594,12 @@ echo "$kn_sess" | grep -qE 'net [+-]\$[0-9.]+[?]' \
     || { echo "PASS: recognised model net has no ? marker: $kn_sess"; PASS=$(( PASS + 1 )); }
 uk_restore_win
 
-TMPDIR_LBL=$(mktemp -d)
+TMPDIR_LBL=$(mktemp -d) || exit 1
 mkdir -p "$TMPDIR_LBL/.claude/projects/p"
 LBL_TX="$TMPDIR_LBL/s.jsonl"
 echo '{"type":"assistant","timestamp":"2026-06-20T10:00:00.000Z","message":{"model":"claude-sonnet-4-6","usage":{"input_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":200}}}' > "$LBL_TX"
 cp "$LBL_TX" "$TMPDIR_LBL/.claude/projects/p/s.jsonl"
-mkdir -p /tmp/claude
-echo '{"reads":6000,"writes":4000,"inputs":5}' > /tmp/claude/cache-month-202606.json
+echo '{"reads":6000,"writes":4000,"inputs":5}' > "$CLAUDE_TMP/cache-month-202606.json"
 HOME="$TMPDIR_LBL" HIMMEL_STATUSLINE_PERIOD=month HIMMEL_STATUSLINE_NOW="$NOW_WED" \
     build_cache_lines "$LBL_TX" "claude-sonnet-4-6" ""
 plain_lbl=$(printf "%b" "$cache_lines" | sed 's/\x1b\[[0-9;]*m//g')
@@ -682,10 +612,10 @@ echo "$plain_lbl" | grep -qE '^all ' \
 echo "$plain_lbl" | grep -q "r:6k" \
     && { echo "PASS: month row reads from per-window cache (6k)"; PASS=$(( PASS + 1 )); } \
     || { echo "FAIL: month windowed totals missing in: $plain_lbl"; FAIL=$(( FAIL + 1 )); }
-rm -f /tmp/claude/cache-month-202606.json
+rm -f "$CLAUDE_TMP/cache-month-202606.json"
 rm -rf "$TMPDIR_LBL"
 
-TMPDIR_DEDUP=$(mktemp -d)
+TMPDIR_DEDUP=$(mktemp -d) || exit 1
 DEDUP_PROJ="$TMPDIR_DEDUP/.claude/projects"; mkdir -p "$DEDUP_PROJ/p"
 cat > "$DEDUP_PROJ/p/s.jsonl" <<'EOF'
 {"type":"assistant","message":{"id":"m1","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":200}}}
@@ -701,7 +631,7 @@ assert_eq "dedup by message.id: inputs (m1 once + m2)"          "$(jq -r '.input
 assert_eq "dedup by message.id: outputs (m1 once + m2)"         "$(jq -r '.outputs' "$DEDUP_CACHE" 2>/dev/null)" "13"
 rm -rf "$TMPDIR_DEDUP"
 
-TMPDIR_FP=$(mktemp -d)
+TMPDIR_FP=$(mktemp -d) || exit 1
 FP_PROJ="$TMPDIR_FP/.claude/projects"; mkdir -p "$FP_PROJ/p"
 cat > "$FP_PROJ/p/s.jsonl" <<'EOF'
 {"type":"assistant","message":{"usage":{"input_tokens":1,"output_tokens":2,"cache_creation_input_tokens":10,"cache_read_input_tokens":20}}}
@@ -719,7 +649,7 @@ assert_eq "id-less fallback: inputs"                                            
 assert_eq "id-less fallback: outputs"                                                 "$(jq -r '.outputs' "$FP_CACHE" 2>/dev/null)" "8"
 rm -rf "$TMPDIR_FP"
 
-TMPDIR_NORM=$(mktemp -d)
+TMPDIR_NORM=$(mktemp -d) || exit 1
 NORM_PROJ="$TMPDIR_NORM/.claude/projects"; mkdir -p "$NORM_PROJ/p"
 cat > "$NORM_PROJ/p/s.jsonl" <<'EOF'
 {"type":"assistant","message":{"id":"norm1","usage":{"input_tokens":"abc","output_tokens":null,"cache_creation_input_tokens":-50,"cache_read_input_tokens":12.7}}}
@@ -732,7 +662,7 @@ assert_eq "normalization: non-number \"abc\" inputs -> 0"     "$(jq -r '.inputs'
 assert_eq "normalization: null outputs -> 0"                  "$(jq -r '.outputs' "$NORM_CACHE" 2>/dev/null)" "0"
 rm -rf "$TMPDIR_NORM"
 
-TMPDIR_V2=$(mktemp -d)
+TMPDIR_V2=$(mktemp -d) || exit 1
 V2_PROJ="$TMPDIR_V2/.claude/projects"; mkdir -p "$V2_PROJ/pa" "$V2_PROJ/pb"
 cat > "$V2_PROJ/pa/fileA.jsonl" <<'EOF'
 {"type":"assistant","message":{"id":"va1","usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":100,"cache_read_input_tokens":111}}}
@@ -767,7 +697,7 @@ assert_eq "re-entered entry stamped current v=2 on success" \
     "$(jq -r 'to_entries[] | select(.key|endswith("fileB.jsonl")) | .value.v' "$V2_INDEX" 2>/dev/null)" "2"
 rm -rf "$TMPDIR_V2"
 
-TMPDIR_FAIL=$(mktemp -d)
+TMPDIR_FAIL=$(mktemp -d) || exit 1
 FAIL_PROJ="$TMPDIR_FAIL/.claude/projects"; mkdir -p "$FAIL_PROJ/p"
 FAIL_FILE="$FAIL_PROJ/p/flaky.jsonl"
 echo '{"type":"assistant","message":{"id":"good1","usage":{"input_tokens":5,"output_tokens":5,"cache_creation_input_tokens":50,"cache_read_input_tokens":100}}}' > "$FAIL_FILE"
@@ -799,7 +729,7 @@ assert_eq "jq-failure: parked entry excluded from pending" \
     "$(jq -r '.pending' "$FAIL_CACHE" 2>/dev/null)" "0"
 rm -rf "$TMPDIR_FAIL"
 
-TMPDIR_RESET=$(mktemp -d)
+TMPDIR_RESET=$(mktemp -d) || exit 1
 RESET_PROJ="$TMPDIR_RESET/.claude/projects"; mkdir -p "$RESET_PROJ/p"
 RESET_FILE="$RESET_PROJ/p/flaky2.jsonl"
 echo '{"type":"assistant","message":{"id":"r1","usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":20}}}' > "$RESET_FILE"
@@ -822,10 +752,10 @@ assert_eq "reset-on-success: sums reflect the NEW post-recovery content (40, not
     "$(jq -r '.reads' "$RESET_CACHE" 2>/dev/null)" "40"
 rm -rf "$TMPDIR_RESET"
 
-CACHE_FUNCS_FILE=$(mktemp)
+CACHE_FUNCS_FILE=$(mktemp) || exit 1
 sed -n '/^_HUD_DEDUP_JQ=/,/^build_cache_lines "/{/^build_cache_lines "/!p;}' "$STATUSLINE" > "$CACHE_FUNCS_FILE"
 
-TMPDIR_CKPT=$(mktemp -d)
+TMPDIR_CKPT=$(mktemp -d) || exit 1
 CKPT_PROJ="$TMPDIR_CKPT/.claude/projects"; mkdir -p "$CKPT_PROJ"
 for n in 1 2 3; do
     mkdir -p "$CKPT_PROJ/p$n"
@@ -833,7 +763,7 @@ for n in 1 2 3; do
 done
 CKPT_CACHE="$TMPDIR_CKPT/cache.json"; CKPT_INDEX="$TMPDIR_CKPT/index.json"
 
-SLOWJQ_DIR=$(mktemp -d)
+SLOWJQ_DIR=$(mktemp -d) || exit 1
 REAL_JQ_BIN=$(command -v jq)
 cat > "$SLOWJQ_DIR/jq" <<SLOWEOF
 #!/usr/bin/env bash
@@ -881,7 +811,7 @@ assert_eq "checkpoint heal: pending reaches 0" \
     "$(jq -r '.pending' "$CKPT_CACHE" 2>/dev/null)" "0"
 rm -rf "$TMPDIR_CKPT" "$SLOWJQ_DIR"
 
-TMPDIR_PIN=$(mktemp -d)
+TMPDIR_PIN=$(mktemp -d) || exit 1
 PIN_PROJ="$TMPDIR_PIN/.claude/projects"; mkdir -p "$PIN_PROJ/proj-a"
 echo '{"type":"assistant","message":{"id":"pinA1","usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":10,"cache_read_input_tokens":500}}}' > "$PIN_PROJ/proj-a/fileA.jsonl"
 PIN_CACHE="$TMPDIR_PIN/cache.json"; PIN_INDEX="$TMPDIR_PIN/index.json"
@@ -890,12 +820,12 @@ assert_eq "mtime-pin setup: fileA seeded at reads=500" \
     "$(jq -r 'to_entries[] | select(.key|endswith("fileA.jsonl")) | .value.reads' "$PIN_INDEX" 2>/dev/null)" "500"
 
 sleep 1
-PIN_REF=$(mktemp)
+PIN_REF=$(mktemp) || exit 1
 sleep 1
 echo '{"type":"assistant","message":{"id":"pinA2","usage":{"input_tokens":2,"output_tokens":2,"cache_creation_input_tokens":20,"cache_read_input_tokens":999}}}' > "$PIN_PROJ/proj-a/fileA.jsonl"
 
 recomputed=""
-tmp_old=$(mktemp); tmp_all=$(mktemp); tmp_rc=$(mktemp)
+tmp_old=$(mktemp) || exit 1; tmp_all=$(mktemp) || exit 1; tmp_rc=$(mktemp) || exit 1
 printf '%s' "$(cat "$PIN_INDEX")" > "$tmp_old"
 printf '%s\n' "$PIN_PROJ/proj-a/fileA.jsonl" > "$tmp_all"
 _hud_write_index_checkpoint "$PIN_CACHE" "$PIN_INDEX" "$PIN_REF"
@@ -916,7 +846,7 @@ assert_eq "mtime pin: NEXT pass re-scans fileA and picks up the NEW content (999
 rm -f "$PIN_REF" "$tmp_old" "$tmp_all" "$tmp_rc" "$CACHE_FUNCS_FILE"
 rm -rf "$TMPDIR_PIN"
 
-TMPDIR_COLD=$(mktemp -d)
+TMPDIR_COLD=$(mktemp -d) || exit 1
 COLD_PROJ="$TMPDIR_COLD/.claude/projects"; mkdir -p "$COLD_PROJ"
 for n in 1 2 3 4 5; do
     mkdir -p "$COLD_PROJ/p$n"
@@ -942,7 +872,7 @@ assert_eq "cold start pass 3: pending reaches 0" \
     "$(jq -r '.pending' "$COLD_CACHE" 2>/dev/null)" "0"
 rm -rf "$TMPDIR_COLD"
 
-TMPDIR_CRLF=$(mktemp -d)
+TMPDIR_CRLF=$(mktemp -d) || exit 1
 CRLF_PROJ="$TMPDIR_CRLF/.claude/projects"; mkdir -p "$CRLF_PROJ/p"
 CRLF_FILE="$CRLF_PROJ/p/f.jsonl"
 echo '{"type":"assistant","message":{"id":"crlf1","usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":1,"cache_read_input_tokens":123}}}' > "$CRLF_FILE"
@@ -951,7 +881,7 @@ sleep 1
 rebuild_all_sessions_index "$CRLF_PROJ" "$CRLF_CACHE" "$CRLF_INDEX" || true
 assert_eq "CRLF setup: file indexed at v=2, reads=123" "$(jq -r '.reads' "$CRLF_CACHE" 2>/dev/null)" "123"
 
-CRLF_REF=$(mktemp); touch -r "$CRLF_FILE" "$CRLF_REF"
+CRLF_REF=$(mktemp) || exit 1; touch -r "$CRLF_FILE" "$CRLF_REF"
 echo '{"type":"assistant","message":{"id":"crlf2","usage":{"input_tokens":9,"output_tokens":9,"cache_creation_input_tokens":9,"cache_read_input_tokens":999}}}' > "$CRLF_FILE"
 touch -r "$CRLF_REF" "$CRLF_FILE"
 rm -f "$CRLF_REF"

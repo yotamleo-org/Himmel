@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/hooks/block-unresolved-cr-merge.sh. Hermetic.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
 
@@ -865,7 +866,7 @@ unset HANDOVER_DIR GH_STUB_MODE
 g_agy() {
 go_fixture
 AGYW="$TMP/agy-chain"; mkdir -p "$AGYW"
-cp "$(command -v bash)" "$AGYW/agy"
+stand_in_program "$(command -v bash)" "$AGYW/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 [ "$("$AGYW/agy" -c '. "$1"; agy_lane_role; :' agy "$SCRIPT_DIR/../lib/go-gate.sh" 2>/dev/null)" = worker ] || { echo "FAIL: calibration: the worker chain does not print worker"; exit 1; }
 agy_t() {

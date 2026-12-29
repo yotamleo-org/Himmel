@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The API lane has no concurrency cap of its own: with the stub holding calls open the 11th and the 20th API calls are admitted, while a call with no credit is still refused and the chokepoint seam registry no longer names HIMMEL_API_MAX_CONCURRENT.
 # not-shown: live paid API calls, which the stub replaces
-# mutate: scripts/lib/test-chokepoint-seam-guard.sh:141
+# mutate: scripts/lib/test-chokepoint-seam-guard.sh::USAGE_PREFLIGHT_SEAMS="CADENCE_USAGE_MAX_PCT CADENCE_USAGE_BURST_CAP CADENCE_USAGE_STATUS_CMD CADENCE_USAGE_CACHE FLEET_ADMIT_TEST_HOOK FLEET_ADMIT_STALE_SECS CLAUDE_USAGE_CACHE CADENCE_USAGE_PRODUCER CADENCE_USAGE_NOW"
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

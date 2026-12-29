@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a PR whose file another worker holds is warned with the file name instead of refused and can be written from a separate worktree, while a write to it in the same tree is still refused.
 # verify: fix
-# mutate: scripts/handover/chief-kit/holds.py:2189
+# mutate: scripts/handover/chief-kit/holds.py::return 'WARN holds: %s is also held by %s (%s, %s)' % (rel, fields[0], fields[1], fields[3])
 set -u
 # not-shown: no real pull request or worker register; the commit and push hooks (https://git-scm.com/docs/githooks) are not driven.
 

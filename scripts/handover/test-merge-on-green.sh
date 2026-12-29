@@ -8,6 +8,7 @@
 # the fail-closed gate sequence + that a real merge only ever fires with
 # --squash + --match-head-commit <certified-sha>.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 KP=ACME
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
@@ -954,8 +955,7 @@ mk_marker() {
 # shellcheck disable=SC2317,SC2329  # _as_claude is invoked indirectly, through MOG_WRAP
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
 MOG_AGY_DIR="$MOG_SUITE_TMP/agy-chain"; mkdir -p "$MOG_AGY_DIR"
-cp "$(command -v bash)" "$MOG_AGY_DIR/agy"
-[ "$(uname -s)" != Darwin ] || codesign --force --sign - "$MOG_AGY_DIR/agy" >/dev/null 2>&1
+stand_in_program "$(command -v bash)" "$MOG_AGY_DIR/agy"
 # shellcheck disable=SC2317,SC2329  # _as_agy is invoked indirectly, through MOG_WRAP
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$MOG_AGY_DIR/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
@@ -2113,8 +2113,7 @@ SHEOF
             echo "  SKIP: no tail on PATH — 11k9 needs a real non-shell binary as its holder"
         else
             read -r P_REPO P_WT P_SHA <<< "$(mk_prune_fixture)"
-            cp "$TAIL_BIN" "$SUITE_HOLDER_DIR/vim"
-            chmod +x "$SUITE_HOLDER_DIR/vim"
+            stand_in_program "$TAIL_BIN" "$SUITE_HOLDER_DIR/vim"
             HOLDER_READY="$SUITE_HOLDER_DIR/unused-11k9"
             bash -c 'cd "$1" || exit 1; shift; exec "$@"' _ "$P_WT" \
                 "$SUITE_HOLDER_DIR/vim" -f "$SUITE_HOLDER_DIR/run-shell-tests.sh" &
@@ -2126,13 +2125,13 @@ SHEOF
                 holder_cmd=$(tr '\0' ' ' < "/proc/$HOLDER_PID/cmdline" 2>/dev/null || printf '')
                 holder_cwd=$(readlink -f "/proc/$HOLDER_PID/cwd" 2>/dev/null || printf '')
                 case "$holder_cmd" in
-                    *run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
+                    "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) [ -n "$holder_cwd" ] && break ;;
                 esac
                 sleep 0.1
                 tries=$((tries + 1))
             done
             case "$holder_cmd" in
-                *run-shell-tests.sh*) holder_named=1 ;;
+                "$SUITE_HOLDER_DIR/vim "*run-shell-tests.sh*) holder_named=1 ;;
                 *) holder_named=0 ;;
             esac
             if [ "$holder_named" -ne 1 ] || [ "$holder_cwd" != "$(cd "$P_WT" && pwd -P)" ]; then
@@ -2922,10 +2921,11 @@ no_merge_call "agy-d: no merge call"
 unset -f agy_lane_role
 
 go_write_ct() {
-    local ct="$1" root="$2" head
+    local ct="$1" root="$2" head rem=""
     shift 2
+    [ "$ct" = yes ] || rem='Remaining: slice 2\n\n'
     for head in "$@"; do :; done
-    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY='## Ticket coverage\n- ask: done\n\nRemaining: slice 2\n\nRED then GREEN: the new row failed before the change\n' HANDOVER_DIR="$root" \
+    (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo READY_STUB_BODY="## Ticket coverage\n- ask: done\n\n${rem}RED then GREEN: the new row failed before the change\n" HANDOVER_DIR="$root" \
         PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract "$ct" "$@" >/dev/null 2>&1)
 }
 ct_run() {
