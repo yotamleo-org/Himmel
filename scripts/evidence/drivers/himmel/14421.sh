@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: from a made-up hook run log and transcript, guard-replay.mjs builds a corpus that holds the refused call, leaves out the calls that carry a key or a user and password, and prints a weekly table that warns about a guard over its ceiling.
+# evidence: from a made-up hook run log and transcript, guard-replay.mjs builds a corpus that holds the refused call, leaves out the calls that carry a key or a user and password, and prints a weekly table that warns about a guard over its ceiling, while the weekly job reads as not armed.
 # verify: feature
 # mutate: scripts/eval/guard-replay.mjs::if (rate > ceiling) over++;
 # not-shown: the replay of a corpus through the old and new copy of a guard, which needs its own nested sandbox
@@ -57,5 +57,12 @@ echo "== weekly table =="
 table="$(node "$tool" weekly --repo "$W/repo" --log "$W/runs.jsonl" --now 2026-12-21T00:00:00Z 2>&1)" || fail "weekly failed"
 printf '%s\n' "$table"
 grep -q "1 guards are over their ceiling" <<<"$table" || fail "no warning for a guard over its ceiling"
+
+echo "== weekly job, asked against an empty made-up crontab =="
+printf '%s\n' '#!/bin/sh' 'exit 0' >"$W/tab-tool"
+chmod +x "$W/tab-tool"
+state="$(GUARDREF_CRONTAB="$W/tab-tool" bash scripts/eval/guard-refusals-cadence.sh status 2>&1)" || fail "status failed"
+printf '%s\n' "$state"
+grep -q "^not armed" <<<"$state" || fail "the weekly job reads as armed"
 
 echo "EVIDENCE-CLAIM holds"
