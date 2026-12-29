@@ -1657,6 +1657,9 @@ cov="$(SEARCH_FAIL=1 one_fork ',"role":"dormant"')"
 if grepq "$cov" 'yotamleo/current@main: .*UNCHECKED' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a failed pull request search never claims a fork unused"; else bad "coverage: failed search read as unused; $cov"; fi
 cov="$(one_fork ',"hold-reason":"undated"')"
 if grepq "$cov" 'yotamleo/current@main: HOLD INCOMPLETE (no hold-owner and no hold-since)'; then ok "coverage: a hold without owner and day is a finding"; else bad "coverage: undated hold passed; $cov"; fi
+printf '{"entries":[],"forks":[{"fork_repo":"fast","owner":"personal"}]}' > "$W17/reg.json"
+cov="$(fork_run)"
+if grepq "$cov" 'yotamleo/carried: UNREGISTERED' && ! grepq "$cov" 'yotamleo/fast: UNREGISTERED'; then ok "coverage: a row for the personal account registers its fork"; else bad "coverage: personal-account row not read; $cov"; fi
 printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"newer","hold-owner":"bob","hold-since":"2026-02-01"},{"fork_repo":"yotamleo/held","hold-reason":"older","hold-owner":"ann","hold-since":"2026-01-01"}]}' > "$W17/reg.json"
 cov="$(fork_run)"
 order="$(printf '%s\n' "$cov" | grep ': HELD (' | sed 's/^ *\([^@]*\)@.*/\1/' | tr '\n' ' ')"

@@ -1166,6 +1166,8 @@ try:
         with open(path) as f:
             doc = json.load(f)
         for row in doc.get('forks', []):
+            if row.get('owner') == 'personal':
+                row = dict(row, fork_repo=owners[0] + '/' + row['fork_repo'])
             if row.get('exclude') is True:
                 excluded[repo_name(row['fork_repo'])] = ' '.join(str(row.get('reason') or '').split())
             else:

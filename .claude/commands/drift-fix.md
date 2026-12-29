@@ -317,7 +317,8 @@ IT`) or `held` (reason, owner, day; oldest first). A repository that is not a fo
 is `current`. "What happens next" names who does what, with the command where there
 is one; "by hand" alone is never an entry. Archiving a repository and moving a
 fork's default branch stay with the operator. A `forks` row of
-`scripts/upstreams.json` carries `role`, `upstream-pr` (`owner/repo#N`, the pull
+`scripts/upstreams.json` for the personal account names the repository alone,
+with `"owner": "personal"`. A row carries `role`, `upstream-pr` (`owner/repo#N`, the pull
 request the fork exists for), and with `hold-reason` also `hold-owner` and
 `hold-since` (`YYYY-MM-DD`).
 
