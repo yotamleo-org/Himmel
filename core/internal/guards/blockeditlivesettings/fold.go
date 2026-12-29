@@ -356,7 +356,7 @@ func (g *guard) foldPart(t string, f folding) (string, string) {
 }
 
 func (g *guard) mayFold(lead, name, word string, f folding) bool {
-	if lead == "/" && word != "x" && !(word != "" && in(word[0], "/~$.")) && !strings.Contains(word, "../") {
+	if lead == "/" && word != "x" && !(word != "" && in(word[0], "/~$.*")) && !strings.Contains(word, "../") {
 		return false
 	}
 	rest := name
