@@ -66,7 +66,7 @@ check_target() {
         *.mjs|*.js|*.cjs) node --check "$mutant" ;;
         *.ts|*.tsx|*.jsx) bun build --no-bundle "$mutant" >/dev/null ;;
         *.json) python3 -I -c 'import json, sys; json.load(sys.stdin, parse_constant=sys.exit)' < "$mutant" ;;
-        *.go) if command -v gofmt >/dev/null 2>&1; then gofmt -e "$mutant" >/dev/null; else echo "not parse-checked here (no gofmt): $1"; fi ;;
+        *.go) if command -v gofmt >/dev/null 2>&1; then HOME="$scratch/gofmt-home" XDG_CONFIG_HOME="$scratch/gofmt-home" gofmt -e "$mutant" >/dev/null; else echo "not parse-checked here (no gofmt): $1"; fi ;;
         *.css|*.html|*.tsv) true ;;
         *) return 1 ;;
     esac
