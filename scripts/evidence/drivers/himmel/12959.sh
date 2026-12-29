@@ -21,7 +21,7 @@ const after = (n) => a.slice(a.indexOf(n) + 2);
 if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
 else if (a[1] === 'spec-check') for (const k of after('--mirror')) console.log('NO-SPEC ' + k);
 else if (a[1] === 'bucket-check') for (const k of after('--mirror')) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
-else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync('scripts/jira/src/fixtures/live-test-none.json', 'utf8'));
+else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync(process.env.LT_FILE, 'utf8'));
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$w/route.sh" || broke "route stub"
 printf '#!/bin/sh\nexit 1\n' > "$w/forge-down.sh" || broke "forge stub"
@@ -43,6 +43,8 @@ export GEN_BRIEFS_GH_CMD="$w/forge-down.sh"
 export GEN_BRIEFS_WORKTREE_CMD="$w/wt.sh"
 export GEN_BRIEFS_NO_WT_CHECK="1"
 export TICKET_STATUS_STATE_DIR="$w/state" BRIEF_LINT_JIRA_CLI="$w/jira.js" BRIEF_LINT_MIRROR="$w/mirror"
+
+export LT_FILE="$PWD/scripts/jira/src/fixtures/live-test-none.json"
 
 bad=""
 kit=scripts/handover/chief-kit
