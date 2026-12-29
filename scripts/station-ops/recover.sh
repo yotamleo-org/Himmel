@@ -20,7 +20,10 @@ done_file="$state_dir/recover-done"
 if [ ! -f "$marker" ]; then echo "recover: no marker, nothing to do"; exit 0; fi
 mkdir -p "$state_dir" 2>/dev/null && [ -w "$state_dir" ] || { echo "recover: cannot record completion in $state_dir; not recovering" >&2; exit 1; }
 exec 9> "$state_dir/recover.lock"
-flock -n 9 || { echo "recover: already running; nothing to do"; exit 0; } # gnu-ok: Linux only # prim-ok: a user-side Linux unit, sources no libs
+lock_rc=0
+flock -n 9 || lock_rc=$? # gnu-ok: Linux only # prim-ok: a user-side Linux unit, sources no libs
+[ "$lock_rc" -ne 1 ] || { echo "recover: already running; nothing to do"; exit 0; }
+[ "$lock_rc" -eq 0 ] || { echo "recover: cannot take $state_dir/recover.lock (lock call exit $lock_rc)" >&2; exit 1; }
 fields=$(python3 -I -c 'import json, sys
 m = json.load(open(sys.argv[1]))
 print("\n".join(str(m[k]) for k in ("user", "doc", "repo", "armed_at")))' "$marker" 2>/dev/null) || { echo "recover: the marker $marker is unreadable" >&2; exit 1; }
