@@ -1,4 +1,4 @@
--- 004-leases.sql (S2). Additive. Not event-sourced: a cache-class table, like cache_meta's 'lease' row today.
+-- 005-leases.sql (S2). Additive. Not event-sourced: a cache-class table, like cache_meta's 'lease' row today.
 -- writer_min_version: 2
 -- min_reader: 2
 -- min_writer: 2

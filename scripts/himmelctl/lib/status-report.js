@@ -87,7 +87,7 @@ function projectRows({ manifest, projectPath, itemIds, answers }) {
   });
 }
 
-function statusReport({ manifest, scope, targetPath, answers, itemIds, state: passedState }) {
+function statusReport({ manifest, scope, targetPath, answers, itemIds, namedByUser, state: passedState }) {
   let items = manifest.items;
   if (itemIds) {
     const wanted = new Set(itemIds);
@@ -259,8 +259,12 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       detail = `${probe.detail} — your own status line, left alone`;
     }
     const optIn = OPT_IN_ITEM_FLAGS[item.id];
-    if (optIn && (scope === 'project' || (optIn === '--with-qmd' && answers.qmd === false)) && answers.profile === 'starter' && severity !== 'green' && severity !== 'n/a'
-        && !optInFlags(answers, { repoRoot: repoRoot(), scope }).includes(optIn)) {
+    const searchOff = optIn === '--with-qmd' && answers.qmd === false && answers.profile === 'starter';
+    if (optIn && severity !== 'green' && severity !== 'n/a' && probe.actual !== 'starting'
+        && (searchOff || (scope === 'project' && target.profile === 'core'))
+        && !(namedByUser || []).includes(item.id)
+        && !(optIn === '--with-qmd' && !searchOff && fs.existsSync(path.join(ctx.env.HOME || os.homedir(), '.himmel', 'qmd-fork')))
+        && !optInFlags(answers, { repoRoot: repoRoot(), env: ctx.env, scope }).includes(optIn)) {
       severity = 'n/a';
       detail = `${probe.detail} — not selected at install (adopt.sh ${optIn} adds it)`;
     }

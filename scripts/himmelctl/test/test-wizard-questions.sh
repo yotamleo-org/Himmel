@@ -93,6 +93,27 @@ disclosure_before_prompt=$(printf '%s' "$out" | awk '
   || fail "case1: the CR-floor disclosure must print BEFORE the lanes prompt, not after (got: $out)"
 echo "ok: case1 starter profile -> 7 questions + summary profile=starter/devOverlay=false, no fabricated luna/bridge; CR-floor disclosure prints before lanes"
 
+stub1n="$work/case1n"; mkdir -p "$stub1n"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$stub1n/claude"; chmod +x "$stub1n/claude"
+c1npath=$(build_path "$stub1n" bash jq python3 npm -- )
+h1n="$work/h1n"; mkdir -p "$h1n"
+set +e
+out=$(PATH="$c1npath" HOME="$h1n" USERPROFILE="$(winpath "$h1n")" HIMMELCTL_CACHE_DIR="$(winpath "$h1n.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$h1n.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=1 \
+      HIMMEL_USER_SCOPE_INSTALL=0 "$node_bin" "$wizard" install 2>&1 <<INPUT
+starter
+none
+inline
+
+no
+INPUT
+)
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || fail "case1n: a new computer's run should succeed (got rc=$rc): $out"
+grepq "$out" '? scope \[' && fail "case1n: a new computer must not be asked the scope: $out"
+grepq "$out" '"scope": "project"' || fail "case1n: a new computer installs at project scope: $out"
+echo "ok: case1n a new computer is not asked the scope"
+
 stub2="$work/case2"; mkdir -p "$stub2"
 c2path=$(build_path "$stub2" bash jq python3 npm -- )
 h2="$work/h2"; mkdir -p "$h2"
@@ -207,7 +228,7 @@ printf '#!/usr/bin/env bash\necho adopt-started\n' > "$fixture5/scripts/adopt.sh
 chmod +x "$fixture5/scripts/adopt.sh"
 printf '%s\n' '[["[?] lanes ", "none"],["Proceed[?]", "y"]]' > "$work/case5-rules.json"
 env -i PATH="$c5path" HOME="$h5" USERPROFILE="$(winpath "$h5")" TMPDIR="$work" \
-    HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
+    HIMMEL_USER_SCOPE_INSTALL=1 HIMMELCTL_INTERACTIVE=1 HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_BASH=bash HIMMELCTL_REPO_ROOT="$(winpath "$fixture5")" \
     HIMMELCTL_CACHE_DIR="$cache5_node" HIMMEL_LUNA_CONFIG_PATH="$cache5_node-luna-config.json" \
     HIMMELCTL_BIN_DIR="$HIMMELCTL_BIN_DIR" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_SECRETS_KEYRING=off \
     HIMMEL_PROVENANCE_DIR="$work/prov5" HIMMEL_CONFIG_AUDIT_ENV_FILE="$work/no-dotenv5" \

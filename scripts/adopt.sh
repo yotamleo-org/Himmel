@@ -396,8 +396,10 @@ require_tools() {
   fi
   if ! command -v bun >/dev/null 2>&1 && [[ "$DRY_RUN$WITH_QMD$WITH_BUN" != 111 ]]; then
     BUN_AVAILABLE=0
-    echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
-    echo "      install: https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2
+    if [[ "$WITH_QMD" -eq 1 ]]; then
+      echo "WARN: 'bun' not found — qmd search will be skipped;" >&2
+      echo "      install: https://bun.sh (runs handover armed-resume, qmd search, the Telegram bridge, obsidian-triage tools)" >&2
+    fi
   fi
   if ! command -v node >/dev/null 2>&1; then
     NODE_AVAILABLE=0
@@ -744,6 +746,7 @@ install_plugins() {
     args+=(--strip-user-enable)
     [[ "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--settings "$TARGET/.claude/settings.local.json")
     [[ "$PROFILE" == core && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] && args+=(--plugin-set starter)
+    [[ $WITH_GUARD_PLUGIN -eq 1 ]] && args+=(--also himmel-guard@himmel)
     ( cd "$TARGET" && bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}" )
   else
     bash "$HIMMEL_ROOT/scripts/machine-setup/install-plugins.sh" "${args[@]}"
@@ -758,6 +761,10 @@ wire_guard_plugin() {
   fi
   if jq -e '.enabledPlugins["himmel-guard@himmel"] == false' "$settings" >/dev/null 2>&1; then
     echo "  himmel-guard: left disabled (turned off in $settings)"
+    return 0
+  fi
+  if [[ "${CLAUDE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "  himmel-guard: not enabled ('claude' not found, so it was not installed)"
     return 0
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
