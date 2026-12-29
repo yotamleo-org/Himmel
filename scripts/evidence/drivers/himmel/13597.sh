@@ -68,11 +68,12 @@ con.commit()
 PY
 
 echo "1. worktree.sh prune over a scratch repo: packages only, a hand-written file, a process inside, detached"
-out=$(cd "$repo" && PATH="$w/bin:$PATH" WORKTREE_ORPHAN_HOURS=0 bash "$ROOT/scripts/worktree.sh" prune </dev/null 2>&1)
+out=$(cd "$repo" && PATH="$w/bin:$PATH" WORKTREE_ORPHAN_HOURS=0 bash "$ROOT/scripts/worktree.sh" prune </dev/null 2>&1) || fail "prune itself failed"
 state() { if [ -d "$repo/.claude/worktrees/$1" ]; then echo "   $1: kept"; else echo "   $1: pruned"; fi; }
 state packages; state unsaved; state inuse; state detached
 printf '%s\n' "$out" | grep -F 'feat/unsaved has' | sed "s|$w/||g"
 printf '%s\n' "$out" | grep -F 'T3 threads'
+grep -F 'feat/inuse' <<<"$out" | grep -F 'live process' >/dev/null || fail "the worktree in use was not kept for its process" # pipefail-ok: this script sets no pipefail
 
 [ ! -d "$repo/.claude/worktrees/packages" ] || fail "a finished worktree with only packages was kept"
 [ -f "$repo/.claude/worktrees/unsaved/.pr-body.txt" ] || fail "a hand-written file was removed with its worktree"

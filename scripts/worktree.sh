@@ -859,7 +859,8 @@ classify_worktree() {
     exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if is_ignorable_stray "$u" || empty_marker "$wt" "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
+        if is_ignorable_stray "$u" || empty_marker "$wt" "$u" \
+            || { [ "$u" = .claude/settings.local.json ] && seeded_settings_only "$wt"; } || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             sn=$((sn+1))
             [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
             printf '%s\tstray\t%s\n' "$wt" "$u" >&7
@@ -2264,7 +2265,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     tree_release
     WORKER_SESSION_SCRATCH_OK=1
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
-    echo "clean-garden: T3 threads — $T3_KEPT kept, $((PRUNED + PARTIAL)) removed"
+    echo "clean-garden: kept for T3 threads: $T3_KEPT; worktrees removed: $((PRUNED + PARTIAL))"
     dedupe_scratch=0
     dedupe_tmp="${TMPDIR:-}"
     dedupe_tmp="${dedupe_tmp%/}"

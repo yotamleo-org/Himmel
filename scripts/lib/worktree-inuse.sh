@@ -237,15 +237,13 @@ empty_marker() {
 }
 
 seeded_settings_only() {
-    local wt="$1" f="$1/.claude/settings.local.json" primary tmp want have rc=1
+    local wt="$1" f="$1/.claude/settings.local.json" primary tmp rc=1
     [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "$wt/.claude" ] || return 1
     primary=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     . "${BASH_SOURCE[0]%/*}/prim.sh" || return 1
     tmp=$(tmpdir 2>/dev/null) || return 1
     if bash "${BASH_SOURCE[0]%/*}/seed-worktree-local.sh" "${primary%/.git}" "$tmp" >/dev/null 2>&1 \
-        && want=$(jq -cS . "$tmp/.claude/settings.local.json" 2>/dev/null) \
-        && have=$(jq -cS . "$f" 2>/dev/null) \
-        && [ "$want" = "$have" ]; then rc=0; fi
+        && cmp -s "$tmp/.claude/settings.local.json" "$f"; then rc=0; fi
     rm -rf "$tmp"
     return "$rc"
 }
@@ -274,6 +272,8 @@ ignored_entries() {
             done
             [ "$found" -eq 1 ] || printf '%s\n' "$u"
         elif [ "$u" = ".claude/settings.local.json" ] && seeded_settings_only "$wt"; then
+            continue
+        elif empty_marker "$wt" "$u"; then
             continue
         else
             printf '%s\n' "$u"

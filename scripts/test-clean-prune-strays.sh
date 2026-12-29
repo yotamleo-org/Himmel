@@ -145,6 +145,12 @@ WT_BADSET=$(mk_wt wt-badset feat/badset)
 for w in "$WT_SEEDED" "$WT_EDITED"; do bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$w" 2>/dev/null; done
 printf '{"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"},"permissions":{"allow":["Bash(ls)"]}}\n' > "$WT_EDITED/.claude/settings.local.json"
 mkdir -p "$WT_BADSET/.claude"; printf 'not json\n' > "$WT_BADSET/.claude/settings.local.json"
+WT_DUP=$(mk_wt wt-dup feat/dup)
+mkdir -p "$WT_DUP/.claude"
+printf '{"env":{"MINE":"1"},"env":{"CLAUDE_HUD_ALLOW_EXTRA_CMD":"1"},"enabledPlugins":{"atlassian@claude-plugins-official":false}}\n' > "$WT_DUP/.claude/settings.local.json"
+WT_IGNMARK=$(mk_wt wt-ignmark feat/ignmark)
+printf '.done\n' >> "$REPO/.git/info/exclude"
+: > "$WT_IGNMARK/.done"
 mkdir -p "$WT_SCRNEST/pkg"; printf 'x\n' > "$WT_SCRNEST/pkg/.pr-body.txt"
 mkdir -p "$WT_SCRPFX/.pr-body-notes"; printf 'x\n' > "$WT_SCRPFX/.pr-body-notes/design.md"
 printf 'x\n' > "$WT_SCRWIP/.pr-body.txt"; printf 'changed\n' >> "$WT_SCRWIP/README"
@@ -331,7 +337,9 @@ done
 if [ ! -d "$WT_SEEDED" ]; then pass "31: settings holding only our script's text: worktree pruned"; else fail "31: seeded-settings worktree NOT pruned" "$out"; fi
 if [ -f "$WT_EDITED/.claude/settings.local.json" ]; then pass "31: settings edited by hand keep the worktree"; else fail "31: hand-edited settings were removed" "$out"; fi
 if [ -f "$WT_BADSET/.claude/settings.local.json" ]; then pass "31: settings that cannot be compared keep the worktree"; else fail "31: unreadable settings were removed" "$out"; fi
-if grepq "$out" -E "T3 threads — 0 kept, [1-9][0-9]* removed"; then pass "32: the run prints the two numbers, also with 0 kept"; else fail "32: no line with the T3 numbers" "$out"; fi
+if [ -f "$WT_DUP/.claude/settings.local.json" ]; then pass "31: a repeated key hiding a hand-written block keeps the worktree"; else fail "31: hand-written block under a repeated key was removed" "$out"; fi
+if [ ! -d "$WT_IGNMARK" ]; then pass "33: an ignored empty marker does not keep the worktree"; else fail "33: ignored empty .done kept the worktree" "$out"; fi
+if grepq "$out" -E "kept for T3 threads: 0; worktrees removed: [1-9]"; then pass "32: the run prints the two numbers, also with 0 kept"; else fail "32: no line with the T3 numbers" "$out"; fi
 if [ -d "$WT_SCRNEST" ]; then pass "17: nested .pr-body.txt worktree kept"; else fail "17: nested .pr-body.txt worktree was pruned" "$out"; fi
 if [ -d "$WT_SCRWIP" ]; then pass "18: tracked-WIP + root scratch worktree kept"; else fail "18: tracked-WIP + root scratch worktree was pruned" "$out"; fi
 if [ -d "$WT_SCRPFX" ]; then pass "19: .pr-body-notes/ dir worktree kept"; else fail "19: .pr-body-notes/ dir worktree was pruned" "$out"; fi
@@ -362,6 +370,9 @@ if grepq "$(printf '%s\n' "$out" | grep -F "feat/leftfile")" "not known strays.*
 echo "RUN C: one worktree of a thread, one finished"
 WT_OWNED=$(mk_wt wt-owned feat/owned)
 WT_FREE=$(mk_wt wt-free feat/free)
+grep -vxF '.claude/settings.local.json' "$REPO/.git/info/exclude" > "$TMP_ROOT/exclude"
+cp "$TMP_ROOT/exclude" "$REPO/.git/info/exclude"
+bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$REPO" "$WT_FREE" 2>/dev/null
 python3 -I - "$HOME/.t3/userdata/statev2.sqlite" "$WT_OWNED" <<'PY'
 import json, sqlite3, sys
 con = sqlite3.connect(sys.argv[1])
@@ -369,10 +380,10 @@ con.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('t1', NULL,
 con.commit()
 PY
 out=$(run_clean)
-if [ -d "$WT_OWNED" ] && [ ! -d "$WT_FREE" ] && grepq "$out" -F "T3 threads — 1 kept, 1 removed"; then
-    pass "32: one kept for a thread, one removed, both counted"
+if [ -d "$WT_OWNED" ] && [ ! -d "$WT_FREE" ] && grepq "$out" -F "kept for T3 threads: 1; worktrees removed: 1"; then
+    pass "32: one kept for a thread, one with untracked seeded settings removed, both counted"
 else
-    fail "32: expected 'T3 threads — 1 kept, 1 removed'" "$out"
+    fail "32: expected 'kept for T3 threads: 1; worktrees removed: 1'" "$out"
 fi
 
 echo
