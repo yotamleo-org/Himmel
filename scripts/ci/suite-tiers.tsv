@@ -1127,9 +1127,18 @@ scripts/test-adopt-merge-gate.sh	pr	guard
 scripts/test-adopt-only-hooks.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-portable-libs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt-provenance.sh	local	behaviour suite, split from test-adopt-features.sh so no shard is bounded by one suite
-scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-b.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
 scripts/test-adopt-sequences-c.sh	local	behaviour suite, install sequences against the Claude Code version floor, about 100 s
-scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, about 100 s
+scripts/test-adopt-sequences-d.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-e.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-f.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-g.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-h.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-i.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-j.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-k.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences-l.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
+scripts/test-adopt-sequences.sh	local	flow:install-cycle, seeded install and uninstall sequences, 1 to 5 minutes
 scripts/test-adopt-user-claude-md.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-adopt.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-check-ci-cache.sh	pr	trust-path
@@ -1196,6 +1205,7 @@ scripts/test-template-verdicts-shellcheck-exclude.sh	local	behaviour suite, 0 ca
 scripts/test-tmp-reap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-uninstall-leftovers.sh	local	flow:install-cycle, one project install and uninstall for the folders and files left behind
 scripts/test-uninstall-home-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-plugins.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-legacy.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1350,3 +1360,4 @@ scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suit
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
+scripts/ci/test-check-double-start.sh	pr	guard
