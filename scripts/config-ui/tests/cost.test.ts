@@ -335,6 +335,21 @@ test("cost: the first figure adds the day's providers and counts a shared Claude
   for (const part of ["Claude $2.2", "Codex $0.6", "Antigravity $0.9", "at list prices, not invoices"]) expect(head).toContain(part);
 });
 
+test("cost: the daily figure names the coverage limits without changing an ordinary day's sum", () => {
+  const { env } = makeT3Home([T3_TURNS[2]], T3_TITLES);
+  const m = readCost(env, T3_DAY);
+  expect(m.daily?.usd).toBe(1.44);
+  const head = renderCost(m).split("</section>")[0];
+  for (const limit of [
+    "Native Codex and Antigravity usage outside T3 Code is excluded",
+    "No 30-day total",
+    "Unmarked copies can count twice",
+    "Routing can include copied helper launches",
+    "Calls without IDs or copied across differently named helper files can count twice",
+    "If the original was never read and all copies moved, the call can be missing",
+  ]) expect(head).toContain(limit);
+});
+
 test("cost: a newer T3-only day leads without borrowing yesterday's Claude dollars", () => {
   const day = "2026-11-25";
   const { env } = makeT3Home([{ ...T3_TURNS[2], at: `${day}T12:00:00Z` }], T3_TITLES);

@@ -255,7 +255,11 @@ copy, which the collector and the correction don't.
 
 The first run with that rule writes its day to `<store>/copies-counted-until` (a new store
 gets `0000-00-00`) and no later run changes it. Up to that day the Cost page and the Morning
-report say that a day with Claude work in T3 Code can be too high; later days are counted right.
+report warn that a day with Claude work in T3 Code can be too high. The Cost page shows one
+day at a time. Its coverage note also applies after that date. Unmarked copies can count twice
+until corrected. Calls without IDs and copies in differently named helper files can still
+count twice after correction. A call can be missing if the collector never read the original
+and all copies moved. Stored helper launches can still include copies in Routing.
 
 **Correcting stored copies.** A store that was filled by a collector without that rule holds
 such a call once per file. `scripts/usage/correct-copies.mjs` is run by hand and corrects it:

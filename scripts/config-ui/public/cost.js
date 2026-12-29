@@ -157,10 +157,12 @@ function renderDaily(model) {
   const daily = model?.daily;
   if (!daily) return "";
   const parts = daily.providers.map((p) => `${esc(p.name)} ${usd(p.usd, 4)}`).join(" · ");
-  const gaps = [...daily.gaps, "Native Codex and Antigravity usage outside T3 Code is excluded"];
+  const gaps = [...daily.gaps, "Native Codex and Antigravity usage outside T3 Code is excluded", "No 30-day total"];
   return `<section class="card"><div class="card-h"><h2>Recorded cost · ${esc(model.day)}</h2><span class="big">${usd(daily.usd, 4)}</span></div>` +
     `<p class="sub">Usage at list prices, not invoices.</p>${parts ? `<p class="sub">${parts}</p>` : ""}` +
     `<p class="sub basis">${gaps.map(esc).join(". ")}.</p>` +
+    `<p class="sub">Unmarked copies can count twice until corrected. Calls without IDs or copied across differently named helper files can count twice even after correction. ` +
+    `If the original was never read and all copies moved, the call can be missing. Routing can include copied helper launches.</p>` +
     (model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : "") + `</section>`;
 }
 
