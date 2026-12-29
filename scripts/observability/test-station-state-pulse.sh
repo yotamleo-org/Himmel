@@ -5,6 +5,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/station-state-pulse.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
+export PATH="$PATH:$REPO_ROOT/scripts/lib/flock-fallback"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
 TMP_ROOT="$(himmel_tmp_root)" || exit 1
@@ -125,7 +126,7 @@ mkdir -p "$HIMMEL_USAGE_STORE"
 cat > "$W/usage" <<'EOF'
 #!/usr/bin/env bash
 echo "usage $*" >> "$PULSE_CALLS"
-nice > "$HIMMEL_USAGE_STORE/niceness"
+ps -o nice= -p "$$" > "$HIMMEL_USAGE_STORE/niceness"
 pwd -P > "$HIMMEL_USAGE_STORE/cwd"
 echo "private count output"
 echo "boom ghp_ABCDEF0123456789ABCDEF0123 github_pat_ZYXWVU9876543210ZYXWVU9876 {\"token\":\"JSONSECRET12345\"}" >&2
@@ -135,7 +136,7 @@ cd "$W" || exit 1
 fresh; run_pulse
 cd "$REPO_ROOT" || exit 1
 check "the count runs in the checkout, where the review ledger is" "$(cat "$HIMMEL_USAGE_STORE/cwd")" "$(pwd -P)"
-check "the count runs at lower priority" "$([ "$(cat "$HIMMEL_USAGE_STORE/niceness")" -gt "$(nice)" ] && echo yes)" yes
+check "the count runs at lower priority" "$([ "$(cat "$HIMMEL_USAGE_STORE/niceness")" -gt "$(ps -o nice= -p "$$")" ] && echo yes)" yes
 lacks "the count output is private" "$(cat "$PULSE_STATE_DIR/state-pulse.log")" "private count output"
 before="$(cat "$H/usage.json")"
 run_pulse
@@ -363,8 +364,13 @@ contains "18 the same with a moved origin/main and an unverified marker" "$calls
 lacks "18 and again no heal" "$calls" "--heal"
 check "18 and the new head is recorded" "$(cat "$PULSE_STATE_DIR/state-pulse-head")" bbb
 
-mkdir -p "$W/noflock"
-for f in /usr/bin/*; do case "${f##*/}" in flock|perl) ;; *) ln -sf "$f" "$W/noflock/${f##*/}" ;; esac; done
+mkdir -p "$W/noflock" "$W/notimeout"
+for f in bash dirname mkdir uname; do
+    ln -s "$(type -P "$f")" "$W/noflock/$f" || exit 1
+    ln -s "$(type -P "$f")" "$W/notimeout/$f" || exit 1
+done
+ln -s "$(type -P timeout)" "$W/noflock/timeout" || exit 1
+ln -s "$(type -P flock)" "$W/notimeout/flock" || exit 1
 fresh; out="$(PATH="$W/noflock" bash "$SCRIPT" run 2>&1)"; rc=$?; calls="$(cat "$PULSE_CALLS")"
 check "19 no flock and no perl fails the run" "$rc" 1
 contains "19 and says so" "$out" "the file-lock tool is not installed"
@@ -477,13 +483,13 @@ cat > "$W/fakedate/date" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
     -d*) exit 1 ;;
-    -r) shift; e="$1"; shift; if /usr/bin/date -d @0 >/dev/null 2>&1; then exec /usr/bin/date -d "@$e" "$@"; fi; exec /usr/bin/date -r "$e" "$@" ;;
-    *) exec /usr/bin/date "$@" ;;
+    -r) shift; e="$1"; shift; if "$REAL_DATE" -d @0 >/dev/null 2>&1; then exec "$REAL_DATE" -d "@$e" "$@"; fi; exec "$REAL_DATE" -r "$e" "$@" ;;
+    *) exec "$REAL_DATE" "$@" ;;
 esac
 EOF
 chmod +x "$W/fakedate/date"
 rm -f "$SC_DOWN"; : > "$SC_ENABLED"; printf '== 2026-01-01T00:00:01Z run rc=0\n' > "$PULSE_STATE_DIR/state-pulse.log"
-out="$(PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
+out="$(REAL_DATE="$(type -P date)" PATH="$W/fakedate:$PATH" bash "$SCRIPT" status 2>&1)"
 check "28 status prints its last-write time where date has no -d" "$(printf '%s' "$out" | grep -cE 'last write: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\)')" 1
 rm -f "$SC_ENABLED" "$PULSE_STATE_DIR/state-pulse.log"
 
@@ -497,8 +503,6 @@ fresh; run_pulse
 lacks "29 control: a working alert sink adds no warning" "$out" "alert"
 
 rm -f "$SC_DOWN" "$SC_ENABLED"; rm -rf "$W/units"
-mkdir -p "$W/notimeout"
-for f in /usr/bin/*; do [ "${f##*/}" = timeout ] || ln -sf "$f" "$W/notimeout/${f##*/}"; done
 out="$(PATH="$W/notimeout" bash "$SCRIPT" arm 2>&1)"; rc=$?
 check "30 arm with no GNU timeout exits 2" "$rc" 2
 contains "30 and says what is missing" "$out" "timeout"
