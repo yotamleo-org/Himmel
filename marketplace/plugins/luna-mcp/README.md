@@ -53,6 +53,8 @@ matrix must also hold a literal `luna-mcp-write` row for every corpus of `luna`.
 | `move_note` | `from`, `to`, `expectedSha256` |
 | `list_writes` | none: this key's writes of the last 7 days and every held one, with state and reason |
 
+Only a `#` heading can be named in `heading`; an underlined heading ends a section but cannot be named.
+
 Every writing tool also takes `agent` (1 to 32 ASCII letters, digits, spaces, `_` or `-`; recorded as
 a claim) and `collection` (only `luna`). A success returns `path`, `sha256`, `requestId` and
 `state: "waiting"`; a move that changes the file name adds `linksNotRewritten: true`, because links

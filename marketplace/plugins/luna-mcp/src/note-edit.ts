@@ -23,7 +23,7 @@ export interface Stamp {
 
 const BOM = "﻿";
 const MAX_YAML_ALIASES = 100;
-const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#"'?{[&*!|>-].*?)[ \t]*:(?:[ \t]|$)/;
+const KEY_LINE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#"'?{[&*!|>-](?:.*?[^ \t])??)[ \t]*:(?:[ \t]|$)/;
 const STAMP_KEYS = { provider: "pa_written_by", principal: "pa_principal", keyId: "pa_key_id", at: "pa_written_at", agent: "pa_agent_claimed" } as const;
 
 export const toLf = (text: string): string => text.replace(/\r\n/g, "\n");
@@ -36,19 +36,32 @@ export function decodeUtf8(bytes: Uint8Array): string {
   }
 }
 
-function occurrences(text: string, part: string): number {
+function occurrences(text: string, part: string): { count: number; at: number } {
+  const fallback = new Int32Array(part.length);
+  for (let i = 1, matched = 0; i < part.length; i++) {
+    while (matched > 0 && part[i] !== part[matched]) matched = fallback[matched - 1] as number;
+    if (part[i] === part[matched]) matched++;
+    fallback[i] = matched;
+  }
   let count = 0;
-  for (let i = text.indexOf(part); i !== -1; i = text.indexOf(part, i + 1)) count++;
-  return count;
+  let at = -1;
+  for (let i = 0, matched = 0; i < text.length; i++) {
+    while (matched > 0 && text[i] !== part[matched]) matched = fallback[matched - 1] as number;
+    if (text[i] === part[matched]) matched++;
+    if (matched === part.length) {
+      if (count++ === 0) at = i + 1 - matched;
+      matched = fallback[matched - 1] as number;
+    }
+  }
+  return { count, at };
 }
 
 export function applyEdits(text: string, edits: readonly { oldText: string; newText: string }[]): string {
   let out = text;
   for (const { oldText, newText } of edits) {
     if (oldText === "") throw new EditError("bad-text");
-    const count = occurrences(out, oldText);
+    const { count, at } = occurrences(out, oldText);
     if (count !== 1) throw new EditError(count === 0 ? "no-match" : "many-matches", count);
-    const at = out.indexOf(oldText);
     out = out.slice(0, at) + newText + out.slice(at + oldText.length);
   }
   return out;
@@ -201,19 +214,25 @@ const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 const INTERRUPTING_ITEM = /^ {0,3}(?:[-+*]|1[.)])[ \t]+\S/;
 const QUOTE_OR_ROW = /^ {0,3}[>|]/;
-const TABLE_DELIMITER = /^(?=.*\|)[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?)?[ \t]*)*$/;
+const DELIMITER_CHARS = /^[ \t|:-]+$/;
+const HTML_BLOCK = /^ {0,3}<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i;
+
+const isTableDelimiter = (line: string): boolean => line.includes("|") && line.includes("-") && DELIMITER_CHARS.test(line);
 
 function headingsOf(lines: readonly string[], first: number): Heading[] {
   const headings: Heading[] = [];
   let fence: string | null = null;
   let paragraph: number | null = null;
-  let block: "list" | "other" | null = null;
+  let block: "list" | "html" | "other" | null = null;
   let blank = false;
   for (let i = first; i < lines.length; i++) {
     const line = lines[i] as string;
-    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/s.exec(line);
     if (fence !== null) {
-      if (mark && mark[1]?.startsWith(fence) && mark[2]?.trim() === "") fence = null;
+      if (mark && mark[1]?.startsWith(fence) && mark[2]?.trim() === "") {
+        fence = null;
+        blank = block !== "html";
+      }
       continue;
     }
     if (line.trim() === "") {
@@ -234,11 +253,16 @@ function headingsOf(lines: readonly string[], first: number): Heading[] {
     } else if (hashes) {
       headings.push({ line: i, level: hashes.length, underlined: false });
       paragraph = null;
-      block = null;
+      if (block !== "html") block = null;
+    } else if (block === "html") {
+      continue;
+    } else if (HTML_BLOCK.test(line) && !(block === "list" && /^(?: {2}|\t)/.test(line))) {
+      block = "html";
+      paragraph = null;
     } else if (RULE.test(line)) {
       paragraph = null;
       block = null;
-    } else if (QUOTE_OR_ROW.test(line) || TABLE_DELIMITER.test(line) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
+    } else if (QUOTE_OR_ROW.test(line) || isTableDelimiter(line) || (paragraph === null ? LIST_ITEM : INTERRUPTING_ITEM).test(line)) {
       block = LIST_ITEM.test(line) ? "list" : "other";
       paragraph = null;
     } else if (block === null && paragraph === null && !/^(?: {4}|\t)/.test(line)) {
@@ -275,7 +299,9 @@ export function appendText(text: string, content: string, heading?: string): str
   const section = heading === undefined ? undefined : findSection(text, heading);
   const end = section?.end ?? text.length;
   const part = text.slice(0, end);
-  const kept = part.replace(/\n+$/, "");
+  let length = part.length;
+  while (part[length - 1] === "\n") length--;
+  const kept = part.slice(0, length);
   const tail = part.slice(kept.length);
   const before = endLine(kept) + content + (content.endsWith("\n") ? tail.slice(1) : tail);
   return (section ? apart(before, section) : before) + text.slice(end);

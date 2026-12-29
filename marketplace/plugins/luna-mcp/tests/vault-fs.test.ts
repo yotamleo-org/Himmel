@@ -257,6 +257,14 @@ describe("titleOf and buildSnippet", () => {
     assert.equal(titleOf("---\ntitle: Front\n---\nno heading", "a.md"), "Front");
     assert.equal(titleOf("---\ntitle: Front\n---\n# Heading", "a.md"), "Heading");
     assert.equal(titleOf("plain text", "My Note.md"), "My Note");
+    assert.equal(titleOf("#  Closed heading ##  \n", "a.md"), "Closed heading");
+    assert.equal(titleOf("# #\n", "a.md"), "#");
+  });
+
+  it("reads a heading line with a long run of spaces at once", () => {
+    const start = performance.now();
+    assert.equal(titleOf(`# a${" ".repeat(20_000)}x\n`, "a.md").length, 200);
+    assert.ok(performance.now() - start < 500);
   });
 
   it("builds a bounded snippet around the first matching term with its line number", () => {

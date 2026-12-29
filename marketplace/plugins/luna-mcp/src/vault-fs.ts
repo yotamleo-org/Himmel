@@ -62,14 +62,21 @@ function splitFrontmatter(text: string): Split {
   return { front: [], body: lines, bodyStart: 1 };
 }
 
+function withoutClosingMarks(heading: string): string {
+  const text = heading.trimEnd();
+  let length = text.length;
+  while (length > 1 && text[length - 1] === "#") length--;
+  return text.slice(0, length).trimEnd();
+}
+
 export function titleOf(text: string, fileName: string): string {
   const { front, body } = splitFrontmatter(text);
   for (const line of body) {
-    const h = /^#\s+(.+?)\s*#*\s*$/.exec(line);
-    if (h) return (h[1] ?? "").slice(0, TITLE_CHARS);
+    const h = /^#\s+(\S.*)$/s.exec(line);
+    if (h) return withoutClosingMarks(h[1] as string).slice(0, TITLE_CHARS);
   }
   for (const line of front) {
-    const t = /^title\s*:\s*(.+)$/i.exec(line);
+    const t = /^title\s*:\s*(.+)$/is.exec(line);
     if (t) return unquote((t[1] ?? "").trim()).slice(0, TITLE_CHARS);
   }
   return fileName.replace(/\.md$/i, "");

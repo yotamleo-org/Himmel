@@ -60,7 +60,7 @@ function oneAtATime<T>(outbox: Outbox, work: () => Promise<T>): Promise<T> {
 
 const Agent = z.string().regex(AGENT).optional().describe("Which assistant you are, e.g. Sebas. Recorded as your claim.");
 const Sha = z.string().regex(/^[0-9a-f]{64}$/).describe("sha256 of the note as you last read it.");
-const Heading = z.string().min(1).max(500).describe("The full heading line, e.g. ## Tasks. It must occur exactly once outside code fences.");
+const Heading = z.string().min(1).max(500).describe("The full heading line, e.g. ## Tasks. Only a # heading can be named. It must occur exactly once outside code fences.");
 const Frontmatter = z.record(z.string(), z.unknown());
 const common = { collection: CollectionName.optional().describe("Only luna can be written."), agent: Agent };
 const note = { ...common, path: DocPath, expectedSha256: Sha };

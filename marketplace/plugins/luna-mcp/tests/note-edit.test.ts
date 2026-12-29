@@ -82,6 +82,65 @@ describe("sections", () => {
     }
     assert.equal(replaceSection("---\ntitle\n---\n## A\nx\n", "## A", "y\n"), "---\ntitle\n---\n## A\ny\n");
   });
+
+  it("sees an underlined heading after a fence that ends a quote or a list", () => {
+    const rest = "Next\n---\nkeep\n";
+    for (const before of ["> quoted\n", "- item\n", "| a |\n"]) {
+      assert.equal(replaceSection(`## A\n${before}\`\`\`\nx\n\`\`\`\n${rest}`, "## A", "y"), `## A\ny\n\n${rest}`, before);
+    }
+  });
+
+  it("takes no underlined heading from inside an HTML block, until the next blank line", () => {
+    for (const body of [
+      "<details>\ntext\n---\n",
+      "<details>\n<summary>s</summary>\ntext\n---\n",
+      "text\n</div>\nmore\n===\n",
+      '<DIV class="x">\n***\ntext\n---\n',
+      "<table>\n```\nx\n```\ntext\n---\n",
+    ]) {
+      assert.equal(replaceSection(`## A\n${body}## B\n`, "## A", "new\n"), "## A\nnew\n## B\n", JSON.stringify(body));
+    }
+    for (const line of ["<span>inline</span>", "<https://example.com>", "<p:x>", "<divider>"]) {
+      assert.equal(replaceSection(`## A\nx\n\n${line}\n---\nkeep\n`, "## A", "y\n"), `## A\ny\n\n${line}\n---\nkeep\n`, line);
+    }
+    for (const body of ["<div>\n\n", "<div>\ntext\n\n"]) {
+      assert.equal(replaceSection(`## A\n${body}Next\n---\n`, "## A", "y"), "## A\ny\n\nNext\n---\n", JSON.stringify(body));
+    }
+  });
+});
+
+describe("long runs in a note", () => {
+  const quickly = (label: string, work: () => void): void => {
+    const start = performance.now();
+    work();
+    assert.ok(performance.now() - start < 500, `${label} took too long`);
+  };
+
+  it("reads a delimiter-like row of 200 cells at once", () => {
+    const row = `--- |${"    |".repeat(200)} x`;
+    quickly("row", () => assert.equal(replaceSection(`## A\n${row}\n## B\n`, "## A", "new\n"), "## A\nnew\n## B\n"));
+  });
+
+  it("counts a long oldText that overlaps itself at once", () => {
+    const text = "a".repeat(524_288);
+    quickly("overlap", () => fails(() => applyEdits(text, [{ oldText: "a".repeat(204_800), newText: "" }]), "many-matches", 319_489));
+    quickly("miss", () => fails(() => applyEdits(text, [{ oldText: `${"a".repeat(102_400)}b${"a".repeat(102_400)}`, newText: "" }]), "no-match", 0));
+  });
+
+  it("reads a header line with a long run of spaces at once", () => {
+    const line = `x${" ".repeat(200_000)}y`;
+    quickly("header", () => fails(() => stamp(`---\n${line}\n---\n`, { provider: "p", principal: "q", keyId: "k", at: "t" }), "bad-frontmatter", 0));
+  });
+
+  it("appends after a long run of line breaks at once", () => {
+    const breaks = "\n".repeat(200_000);
+    quickly("breaks", () => assert.equal(appendText(`${breaks}x`, "y"), `${breaks}x\ny`));
+  });
+
+  it("reads a long run of fence marks at once", () => {
+    const marks = `## A\n${"`".repeat(200_000)}\u2028\n`;
+    quickly("marks", () => assert.equal(appendText(marks, "y", "## A"), `${marks}y\n`));
+  });
 });
 
 describe("appendText", () => {
