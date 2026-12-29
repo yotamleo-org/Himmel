@@ -25,7 +25,7 @@ if (plainFetch) window.fetch = async (...args) => {
 function showKeyStore(state) {
   if (state !== "unread" || $("#key-store-unread")) return;
   const el = document.createElement("div");
-  el.id = "key-store-unread"; el.className = "nodata"; el.textContent = "The key store could not be read (locked or not there). Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
+  el.id = "key-store-unread"; el.className = "nodata"; el.textContent = "The key store could not be read. Values held only there are not hidden on these pages. Check with himmel-secrets status, then reload this page.";
   el.setAttribute("role", "alert");
   document.body.prepend(el);
 }

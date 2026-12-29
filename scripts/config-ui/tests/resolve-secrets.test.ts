@@ -253,6 +253,50 @@ test("a locked key store does not block the pages, and every answer says it was 
   expect(open.headers.get("x-himmel-key-store")).toBe("read");
 });
 
+test("after a locked store, a later read that fails still says the store was not read", async () => {
+  let t = Date.now();
+  const b = boot(() => t, {}, (d) => {
+    breakLookups(join(d, "kbin"));
+    return {};
+  });
+  writeFileSync(`${b.k.store}.locked`, "");
+  expect((await b.get("/api/projects")).headers.get("x-himmel-key-store")).toBe("unread");
+  rmSync(`${b.k.store}.locked`);
+  writeFileSync(`${b.k.store}.broken`, "");
+  t += 6_000;
+  const failed = await b.get("/api/projects");
+  expect(failed.status).toBe(200);
+  expect(failed.headers.get("x-himmel-key-store")).toBe("unread");
+});
+
+for (const file of ["public/app.js", "agui-web/src/main.tsx"]) {
+  test(`${file}: the unread notice stays when a later answer says the store was read`, async () => {
+    const src = readFileSync(join(import.meta.dir, "..", file), "utf8");
+    const from = src.indexOf("const plainFetch"), to = src.indexOf("\nfunction showNotReady");
+    expect(from).toBeGreaterThan(-1);
+    expect(to).toBeGreaterThan(from);
+    const code = new Bun.Transpiler({ loader: "ts" }).transformSync(src.slice(from, to));
+    const shown: { id?: string }[] = [];
+    const find = (id: string) => shown.find((el) => el.id === id) ?? null;
+    const document = {
+      getElementById: find,
+      createElement: () => {
+        const el = { setAttribute: () => {}, remove: () => { shown.splice(shown.indexOf(el), 1); } } as { id?: string; setAttribute: () => void; remove: () => void };
+        return el;
+      },
+      body: { prepend: (el: { id?: string }) => { shown.unshift(el); } },
+    };
+    let state = "unread";
+    const window = { fetch: async () => new Response("{}", { headers: { "x-himmel-key-store": state } }) };
+    new Function("window", "document", "$", code)(window, document, (s: string) => find(s.slice(1)));
+    await window.fetch();
+    expect(shown.map((el) => el.id)).toEqual(["key-store-unread"]);
+    state = "read";
+    await window.fetch();
+    expect(shown.map((el) => el.id)).toEqual(["key-store-unread"]);
+  });
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 8_000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error("until: timed out"); await sleep(25); } };
 const GATED_NODE = (out: string) => `const fs = require("fs"), g = process.env.GATE; fs.writeFileSync(g + ".started", "");\nconst t = setInterval(() => { if (!fs.existsSync(g + ".open")) return; clearInterval(t); ${out} }, 25);\n`;
