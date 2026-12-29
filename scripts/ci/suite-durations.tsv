@@ -348,9 +348,14 @@ scripts/cr/test-pr-check-prepublish.sh	105
 scripts/cr/test-pr-check-prepublish-b.sh	265
 scripts/cr/test-pr-check-prepublish-c.sh	195
 scripts/cr/test-pr-check-prepublish-d.sh	250
-scripts/cr/test-pr-check-rounds-b.sh	853
-scripts/cr/test-pr-check-rounds-c.sh	525
-scripts/cr/test-pr-check-rounds.sh	403
+scripts/cr/test-pr-check-rounds-b.sh	220
+scripts/cr/test-pr-check-rounds-c.sh	220
+scripts/cr/test-pr-check-rounds-d.sh	220
+scripts/cr/test-pr-check-rounds-e.sh	260
+scripts/cr/test-pr-check-rounds-f.sh	200
+scripts/cr/test-pr-check-rounds-g.sh	220
+scripts/cr/test-pr-check-rounds-h.sh	220
+scripts/cr/test-pr-check-rounds.sh	200
 scripts/cr/test-pr-check-run.sh	9
 scripts/cr/test-pr-check-step0.sh	1
 scripts/cr/test-residue-scan.sh	0
