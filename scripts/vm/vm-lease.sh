@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platform guard (linux-only): it reads /proc, the station's VirtualBox and systemd user units; no VBoxManage or /proc exits 5 (skipped).
+# The read-only tick can also use macOS ps with VirtualBox and ss. Other lease operations require /proc.
 # Usage: vm-lease.sh take <vm> [--operator] [--ttl MIN] | drop <vm> | scope <vm> | port <vm> | status | tick
 # Exit: 0 ok; 1 write failed; 2 usage; 4 unreadable (status, tick); 5 skipped.
 set -uo pipefail
@@ -26,6 +26,8 @@ PEER_GOLDEN=himmel-peer-golden
 . "$HERE/../lib/session-name.sh"
 # shellcheck source=vm-lock.sh
 . "$HERE/vm-lock.sh"
+# shellcheck source=../lib/flock.sh
+. "$HERE/../lib/flock.sh"
 
 if [ -n "${VBOXMANAGE_PATH:-}" ]; then
     case "$VBOXMANAGE_PATH" in
@@ -44,6 +46,7 @@ say() { printf 'vm-lease: %s\n' "$*" >&2; }
 
 skip_reason() {
     if [ -z "$VBOX" ] || [ ! -x "$VBOX" ]; then echo "no VBoxManage"; return 0; fi
+    if [ "$verb" = tick ] && [ "$(uname -s)" = Darwin ] && command -v ss >/dev/null 2>&1; then return 1; fi
     [ -d /proc/self ] || { echo "no /proc"; return 0; }
     return 1
 }
@@ -146,7 +149,7 @@ boot_of() {
 start_epoch() {
     local _w a b c d
     read -r _w a b c d _ <<<"${1#posix:}"
-    TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null  # gnu-ok: Linux-only, the script reads /proc
+    LC_ALL=C TZ=UTC date -d "$a $b $c $d" +%s 2>/dev/null || LC_ALL=C TZ=UTC date -j -f '%b %e %T %Y' "$a $b $c $d" +%s
 }
 
 kv() {
@@ -320,7 +323,7 @@ write_kv() {
 lock_dir() {
     { exec 9>>"$1/.lock"; } 2>/dev/null || return 1
     # prim-ok: a bounded wait (-w) on a fd the caller keeps for its whole update; with_lock scopes a lock to one command and has no deadline
-    flock -w "$READ_BOUND" 9 2>/dev/null
+    "${HIMMEL_FLOCK_BIN:-flock}" -w "$READ_BOUND" 9 2>/dev/null
 }
 
 cmd_take() {
@@ -413,7 +416,7 @@ cmd_tick() {
     mkdir -p "$LEASES" 2>/dev/null || { say "tick: cannot write $LEASES"; return 1; }
     { exec 8>>"$LEASES/.tick.lock"; } 2>/dev/null || { say "tick: cannot open the tick lock"; return 1; }
     # prim-ok: a non-blocking try-lock (-n): a tick that finds another running does nothing; with_lock only blocks
-    flock -n 8 || rc=$?
+    "${HIMMEL_FLOCK_BIN:-flock}" -n 8 || rc=$?
     [ "$rc" -ne 1 ] || return 0
     [ "$rc" -eq 0 ] || { say "tick: cannot take the tick lock (lock call exit $rc)"; return 1; }
     if why="$(skip_reason)"; then cache_write skipped; printf '# skipped %s\n' "$why"; return 5; fi

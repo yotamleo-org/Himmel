@@ -623,6 +623,32 @@ LOCK
     cat > "$SCR/tk8-pool21.old" <<'LOCK'
     if [ "$owed_stale_n" -gt 0 ]; then
 LOCK
+    cat > "$SCR/tk8-pool22.new" <<'LOCK'
+    local -a session=(setsid -w)
+    shift 2
+LOCK
+    cat > "$SCR/tk8-pool22.old" <<'LOCK'
+    shift 2
+LOCK
+    cat > "$SCR/tk8-pool23.new" <<'LOCK'
+    # shellcheck source=../../lib/portable-time.sh
+    . "$HERE/../../lib/portable-time.sh"
+    # shellcheck source=../../lib/flock.sh
+    . "$HERE/../../lib/flock.sh"
+    tried="$(portable_mtime "$base.tried")"
+LOCK
+    cat > "$SCR/tk8-pool23.old" <<'LOCK'
+    tried="$(stat -c %Y "$base.tried" 2>/dev/null)" || tried=0  # gnu-ok: chief kit is Linux-only; swallow-ok: never tried reads old
+LOCK
+    cat > "$SCR/tk8-pool24.new" <<'LOCK'
+    if ! command -v setsid >/dev/null 2>&1; then
+        session=(python3 -I -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+    fi
+    pid="$(tick_detach "${session[@]}" "${HIMMEL_FLOCK_BIN:-flock}" -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache
+LOCK
+    cat > "$SCR/tk8-pool24.old" <<'LOCK'
+    pid="$(tick_detach setsid -w flock -n -E 75 "$base.lock" bash -c "$@")"  # prim-ok: nonblocking lock, a per-pid tmp file, only the tick reads the cache; gnu-ok: chief kit is Linux-only
+LOCK
 }
 tk8_parked_blocks() {
     cat > "$SCR/tk8-pool14.new" <<'POOL'
@@ -651,7 +677,7 @@ text = open(sys.argv[1], encoding="utf-8").read()
 for n in map(str, range(1, 14)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
-for n in map(str, range(14, 22)):
+for n in map(str, range(14, 25)):
     new, old = (open(sys.argv[4] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 for n in map(str, range(13, 23)):
