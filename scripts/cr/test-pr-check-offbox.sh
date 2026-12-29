@@ -230,7 +230,7 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ ! -e "$HOME/.machine/getent-fails" ] || [ ! -s "$HOME/.machine/sessions" ] || exit 3
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
-    program "$login/pkill" 'if [ "$1" = -F ]; then [ ! -e "$HOME/.machine/sshd-stays" ] || exit 0; exec '"$(command -v pkill)"' "$@"; fi
+    program "$login/pkill" 'if [ "$1" = -F ]; then [ ! -e "$HOME/.machine/sshd-stays" ] || exit 0; '"$(command -v pkill)"' "$@" && rm -f "$2"; exit; fi
 while read -r session; do '"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
 for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
@@ -276,7 +276,8 @@ for deb in "$@"; do
 done >>"$HOME/.machine/packages"'
     program "$login/usermod" ':'
     program "$login/sshd" 'cp "$2" "$HOME/.machine/sshd-config" && [ ! -e "$HOME/.machine/sshd-fails" ] || exit 1
-nohup bash -c '"'"'sleep 120 & s=$!; trap "kill $s; rm -f \"$1\"; exit" TERM; echo "$$" >"$1"; echo "$$" >"$2"; wait'"'"' _ "$(sed -n "s/^PidFile //p" "$2")" "$HOME/.machine/sshd-pid" >/dev/null 2>&1 &'
+nohup sleep 120 >/dev/null 2>&1 &
+echo "$!" | tee "$(sed -n "s/^PidFile //p" "$2")" >"$HOME/.machine/sshd-pid"'
     program "$login/systemctl" '[ "$1" != is-active ] || cat "$HOME/.machine/ssh-state" 2>/dev/null || printf "inactive\ninactive\n"'
     program "$system/curl" 'case "$*" in
     *metadata.google.internal*)
