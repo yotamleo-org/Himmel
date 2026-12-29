@@ -27,18 +27,21 @@ export EV_ORDER="$tq/order"
 run_tick() {
     : >"$EV_ORDER"
     rm -f "$tq/state"/tick-pool-* "$tq/state"/tick-resume-*
-    env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$tq/mirror/HIMMEL" TICK_STATE_DIR="$tq/state" REPO="$tq/repo" TICK_POOL_WAIT=0 TICK_SECTION_WAIT=0 TOKEN='' "$@" bash "$kit/tick.sh" --doc "$doc" >/dev/null 2>&1
-    sleep 1
-    for l in "$tq/state"/tick-pool-*.lock; do [ ! -e "$l" ] || flock -w 60 "$l" true; done # prim-ok: Linux-only driver waits for the detached scan
-    for l in "$tq/state"/tick-resume-*.lock; do [ ! -e "$l" ] || flock -w 60 "$l" true; done # prim-ok: Linux-only driver waits for the detached scan
+    env -u WORKERS_FROM NEXT_DISPATCH_MIRROR="$tq/mirror/HIMMEL" TICK_STATE_DIR="$tq/state" REPO="$tq/repo" TICK_POOL_WAIT=60 TOKEN='' "$@" bash "$kit/tick.sh" --doc "$doc" >/dev/null 2>&1 || return 1
+    for l in "$tq/state"/tick-{pool,resume}-*.lock; do
+        [ ! -e "$l" ] || flock -w 60 "$l" true || return 1 # prim-ok: Linux-only driver waits for the detached scan
+    done
     tr '\n' ' ' <"$EV_ORDER" | sed 's/ $//'
 }
-plain="$(run_tick TICK_NO_SCAN=0)"
+plain="$(run_tick TICK_NO_SCAN=0 TICK_SECTION_WAIT=0)" || { echo "EVIDENCE-CLAIM fails: plain tick or scan wait failed"; exit 1; }
 echo "plain tick: $plain"
-pulse="$(run_tick TICK_NO_SCAN=1)"
+pulse="$(run_tick TICK_NO_SCAN=1)" || { echo "EVIDENCE-CLAIM fails: pulse tick or scan wait failed"; exit 1; }
 echo "tick with the pulse's switch: ${pulse:-no scan}"
 bad=""
-[ "$plain" = 'start resume end resume start pool end pool' ] || bad="$bad scans-overlap-or-missing"
+case "$plain" in
+    'start resume end resume start pool end pool'|'start pool end pool start resume end resume') ;;
+    *) bad="$bad scans-overlap-or-missing" ;;
+esac
 [ -z "$pulse" ] || bad="$bad switch-ignored"
 
 if [ -z "$bad" ]; then
