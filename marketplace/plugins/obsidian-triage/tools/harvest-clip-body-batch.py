@@ -69,6 +69,7 @@ from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote, qu
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import clip_queue  # noqa: E402
+from render_data import strip_render_data  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -307,10 +308,18 @@ FETCH_MIN_WORDS = 20
 BOT_CHECK_MAX_WORDS = 80
 
 
-def unusable_fetch_reason(text: str) -> str | None:
+def _trim_blank_lines(md: str) -> str:
+    return re.sub(r"\A(?:[ \t]*\n)+", "", md).rstrip() + "\n"
+
+
+def unusable_fetch_reason(text: str, cut: bool = True) -> str | None:
+    fetched = len(text)
+    text = strip_render_data(text) if cut else text
     words = sum(1 for _ in itertools.islice(re.finditer(r"\w+", text), BOT_CHECK_MAX_WORDS + 1))
     if words <= BOT_CHECK_MAX_WORDS and _BOT_CHECK_RE.search(re.sub(r"\s+", " ", text)):
         return "fetched text is a bot-check or error notice"
+    if words <= BOT_CHECK_MAX_WORDS and fetched - len(text) > len(text):
+        return f"fetched text is mostly page rendering data ({words} words of text)"
     if words < FETCH_MIN_WORDS:
         return f"fetched text has too few words ({words})"
     return None
@@ -323,7 +332,7 @@ def junk_fetch_section(fm: dict, body: str):
     if fm.get("harvest_skill") not in BACKEND_REGISTRY or fm.get("harvest_status") not in ("ok", "partial"):
         return None
     m = _HARVESTED_SECTION_RE.search(body)
-    return m if m and unusable_fetch_reason(m.group(1)) else None
+    return m if m and unusable_fetch_reason(m.group(1), cut=False) else None
 
 
 def _source_text(body: str) -> str:
@@ -1006,7 +1015,7 @@ class JinaReaderClient:
         md = text[idx + len(marker):] if idx >= 0 else text
         if not md.strip():
             raise RuntimeError("jina returned empty markdown")
-        return md.strip() + "\n"
+        return _trim_blank_lines(md)
 
 
 def load_jar_cookies(cookie_dir: Path, url: str, now=None) -> list:
@@ -1176,10 +1185,10 @@ class LocalHeadlessClient:
         status = getattr(page, "status", 200)
         if status >= 400:
             raise RuntimeError(f"local-headless: HTTP {status}")
-        md = to_markdown(page).strip()
-        if not md:
+        md = to_markdown(page)
+        if not md.strip():
             raise RuntimeError("local-headless returned empty markdown")
-        return md + "\n"
+        return _trim_blank_lines(md)
 
 
 class FirecrawlClient:
@@ -1964,6 +1973,7 @@ def process_clip(path: Path, dry_run: bool, chain=None, url_rules=None, park=Non
             reason = unusable_fetch_reason(md)
             if reason:
                 raise RuntimeError(reason)
+            md = strip_render_data(md)
         except FirecrawlUnavailable as e:
             if park is not None:
                 park(path, e.reason)
@@ -2327,6 +2337,16 @@ def main():
                          "template-only body, an unavailable transcript, an "
                          "uncaptured thread or a fetched bot-check notice as partial. "
                          "Frontmatter only; --limit N caps the clips changed.")
+    ap.add_argument("--extract-body-repos", action="store_true",
+                    help="Extract GitHub owner/repo links from clip bodies, match existing vault notes, "
+                         "rank missing candidates, and stamp body_repos_extracted only with "
+                         "--resolve-redirects and without --dry-run.")
+    ap.add_argument("--resolve-redirects", action="store_true",
+                    help="With --extract-body-repos: resolve canonical repo names and stars via gh api.")
+    ap.add_argument("--api-budget", type=int, default=20,
+                    help="With --extract-body-repos --resolve-redirects: max gh api calls per run (default 20).")
+    ap.add_argument("--stamp-limit", type=int, default=50,
+                    help="With --extract-body-repos --resolve-redirects: max clips stamped per run (default 50).")
     ap.add_argument("--fetch-budget", type=int, default=None,
                     help="Max clips fetched per default run (one unit per clip, whatever "
                          "the number of rungs tried). "
@@ -2364,6 +2384,32 @@ def main():
         sys.exit(run_reflag_silent_partials(args.vault, args.dry_run, args.limit))
     if args.rescan_flags:
         sys.exit(run_rescan_flags(clips, args.vault, args.dry_run))
+    if args.extract_body_repos:
+        _tools_dir = str(Path(__file__).resolve().parent)
+        if _tools_dir not in sys.path:
+            sys.path.insert(0, _tools_dir)
+        from lib.clip_body_repos import extract_and_rank_clip_body_repos
+        import json as _json
+        import os as _os
+        extract_clips = sorted(
+            p for p in clippings.rglob("*.md")
+            if "_synthesis" not in p.relative_to(clippings).parts
+            and not any(part.startswith(".") for part in p.relative_to(clippings).parts)
+            and not p.is_symlink()
+        )
+        rep = extract_and_rank_clip_body_repos(
+            args.vault,
+            extract_clips,
+            resolve=args.resolve_redirects,
+            api_budget=args.api_budget,
+            limit=args.limit if args.limit > 0 else 25,
+            stamp_limit=args.stamp_limit,
+            dry_run=args.dry_run,
+            gh_bin=_os.environ.get("GH_BIN", "gh"),
+            lock_fn=_clip_lock,
+        )
+        print(_json.dumps(rep, indent=2, sort_keys=True))
+        sys.exit(4 if rep.get("stamp_errors") else 0)
 
     import os
     chain = None

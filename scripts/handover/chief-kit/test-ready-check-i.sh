@@ -37,6 +37,26 @@ contains "green: check 4 passes" "$out" "[PASS] 4."
 contains "green: check 5 passes" "$out" "[PASS] 5."
 contains "green: check 6 passes" "$out" "[PASS] 6."
 contains "green: names the diff read as the chief's job" "$out" "stays the chief's own judgement"
+check "13869 green: one reading of the file list" "$(grep -c '^api --paginate repos/[^ ]*/pulls/77/files ' "$GH_LOG")" "1"
+
+reset_stubs
+STUB_HEAD_AFTER=deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+: > "$GH_LOG"
+rc=0; out="$(run)" || rc=$?
+check "13869 head moves during the reading: exit 1" "$rc" "1"
+contains "13869 head moves during the reading: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+
+reset_stubs
+STUB_FILES_PARTIAL=1
+rc=0; out="$(run)" || rc=$?
+check "13869 the reading fails halfway: exit 1" "$rc" "1"
+contains "13869 the reading fails halfway: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
+
+reset_stubs
+STUB_FILES="$GREEN_FILES"$'\nzz-last.md' STUB_FILES_SHORT=1
+rc=0; out="$(run)" || rc=$?
+check "13869 the listing comes back short: exit 1" "$rc" "1"
+contains "13869 the listing comes back short: the files count as unread" "$out" "[FAIL] 5. cannot read PR files"
 
 reset_stubs
 STUB_SNAPSHOT_FAIL=1
@@ -475,12 +495,12 @@ for kind in evidence judge-go; do
     for row_branch in feat/"$kp"-100-thing other-branch ''; do
         printf '{"kind":"%s","branch":"%s","head":"%s","status":"ok"}\n' "$kind" "$row_branch" "$SHA" > "$LEDGER"
         rc=0; out="$(run)" || rc=$?
-        if [ "$row_branch" = feat/"$kp"-100-thing ]; then
+        if [ "$kind:$row_branch" = judge-go:feat/"$kp"-100-thing ]; then
             check "$kind own-branch: exit 0" "$rc" "0"
             contains "$kind own-branch: check 4 passes" "$out" "[PASS] 4."
         else
-            check "$kind wrong-or-missing-branch: exit 1" "$rc" "1"
-            contains "$kind wrong-or-missing-branch: check 4 fails" "$out" "[FAIL] 4."
+            check "$kind on branch '$row_branch': exit 1" "$rc" "1"
+            contains "$kind on branch '$row_branch': check 4 fails" "$out" "[FAIL] 4."
         fi
     done
     printf '{"kind":"%s","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok"}\n' "$kind" "$SHA" > "$LEDGER"
@@ -496,6 +516,11 @@ printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/'"$kp"'-10
 rc=0; out="$(run)" || rc=$?
 check "judge-go-row: exit 0" "$rc" "0"
 contains "judge-go-row: check 4 passes" "$out" "[PASS] 4. CR ledger: 1 row(s) for $SHA with status=ok"
+
+printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"feat/'"$kp"'-100-thing","head":"%s","status":"ok","source":"judge:q1/delta-noop-%s"}\n' "$SHA" "$SHA" > "$LEDGER"
+rc=0; out="$(run)" || rc=$?
+check "13392 judge-go-row of a carry record: exit 1" "$rc" "1"
+contains "13392 judge-go-row of a carry record: check 4 fails" "$out" "[FAIL] 4."
 
 printf '{"kind":"judge-go","ts":"2026-01-01T00:00:00Z","branch":"b","head":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef","status":"ok","source":"judge:q1/judge"}\n' > "$LEDGER"
 rc=0; out="$(run)" || rc=$?

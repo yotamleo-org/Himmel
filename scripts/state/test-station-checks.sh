@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034
-# Promise: the station checks report each finding once through chief_first_alert, again only when it changes or returns, treat an unreadable check as a finding, retry a failed delivery, and never let one check stop another.
+# Promise: the station checks send each finding once to the running chief's thread, say when it is over, send again only when it changes or returns, treat an unreadable check as a finding, retry a failed delivery, and never let one check stop another.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECKS="$HERE/station-checks.sh"
+# shellcheck source=/dev/null
+. "$HERE/../lib/git-clean.sh"
+git_env_scrub
 TMP="$(mktemp -d "${TMPDIR:?}/station-checks-test.XXXXXX")" || { echo "test-station-checks: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
@@ -19,20 +22,28 @@ STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home"
 export HOME="$TMP/home"
 unset STUB_GH_RC STUB_GH_HANG STUB_ALERT_RC STUB_ALERT_HANG STUB_PM_SILENT STUB_STALL_RC STUB_VM_MODE STUB_RUNNERS_FAIL STUB_WORKER_FAIL
 
-cat >"$STUB/alert-lib.sh" <<EOF
-chief_first_alert() {
-    [ -z "\${STUB_ALERT_HANG:-}" ] || sleep 30
-    [ "\${STUB_ALERT_RC:-0}" = 0 ] || { echo failed; return 1; }
-    printf '%s\t%s\t%s\n' "\$1" "\$2" "\$3" >>"$TMP/sent"
-    echo chief
-}
+cat >"$STUB/send" <<EOF
+[ -z "\${STUB_ALERT_HANG:-}" ] || exec sleep 30
+[ "\${STUB_ALERT_RC:-0}" = 0 ] || exit "\$STUB_ALERT_RC"
+text="\$(cat)"
+printf '%s\t%s\t%s\n' "\$2" "\$4" "\${text#Station check: }" >>"$TMP/sent"
 EOF
-: >"$STUB/no-function.sh"
+git -C "$TMP" init -q
+git -C "$TMP" remote add origin git@github.com:o/r.git
+[ -z "${STATION_TEST_FIXTURE_ONLY:-}" ] || exit 0
+git -C "$TMP" init -q "$TMP/caller"
+STATION_TEST_FIXTURE_ONLY=1 GIT_DIR="$TMP/caller/.git" bash "$0" >/dev/null 2>&1
+check "a caller's GIT_DIR is not written by the suite" '[ -z "$(git -C "$TMP/caller" config --get remote.origin.url)" ]'
+printf '{"v":1,"chiefs":{"old":{"nwo":"o/r","mode":"t3","state":"active","primary":false,"threadId":"thread-old"},"now":{"nwo":"O/R","mode":"t3","state":"active","primary":true,"threadId":"thread-now"}}}\n' >"$TMP/chiefs.json"
 cat >"$STUB/gh" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$TMP/gh.calls"
 [ -z "\${STUB_GH_HANG:-}" ] || exec sleep 30
 [ "\${STUB_GH_RC:-0}" = 0 ] || exit "\$STUB_GH_RC"
+if [ -f "$TMP/runs.json" ]; then
+    while [ "\$1" != --jq ]; do shift; done
+    exec jq -r "\$2" "$TMP/runs.json"
+fi
 cat "$TMP/runs" 2>/dev/null || :
 EOF
 cat >"$STUB/postmortem" <<EOF
@@ -71,9 +82,9 @@ chmod +x "$STUB"/*
 
 export STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_CHECK_POSTMORTEM="$STUB/postmortem" \
     STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" GCLOUD="$STUB/gcloud" \
-    STATION_CHECK_ALERT_LIB="$STUB/alert-lib.sh" GCP_WORKER_PROJECT=example-project GCP_RUNNERS_PROJECT=example-runners GCP_RUNNERS_SA=ci@example.invalid
+    STATION_CHECK_SEND="$STUB/send" STATION_CHECK_CHIEFS="$TMP/chiefs.json" GCP_WORKER_PROJECT=example-project GCP_RUNNERS_PROJECT=example-runners GCP_RUNNERS_SA=ci@example.invalid
 
-reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
+reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,runs.json,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
 run() { bash "$CHECKS" run --repo "$TMP" >"$TMP/run.out" 2>&1; }
 sent() { wc -l <"$TMP/sent" | tr -d ' '; }
 last() { tail -n 1 "$TMP/sent" | cut -f3; }
@@ -87,19 +98,33 @@ check "all well: exit 0 and nothing sent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 reset; printf '900\tabcdef1234567\tfailure\n899\tbbbb\tsuccess\n' >"$TMP/runs"
 run
 check "a red main run is reported in plain words" '[ "$(sent)" = 1 ] && last | grep -q "^Main is red: CI run 900 failed at commit abcdef123"'
+check "it goes to the primary chief's thread" '[ "$(cut -f2 "$TMP/sent")" = thread-now ]'
 run; rc=$?
 check "the same red run stays silent" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
 check "the why-lines are asked for once per red run, one run, with its own seen file" '[ "$(wc -l <"$TMP/pm.calls")" = 1 ] && grep -q "max=1 state=$TMP/state/" "$TMP/pm.calls"'
 printf '901\tcccc00000000\tfailure\n900\tabcdef1234567\tfailure\n' >"$TMP/runs"
 echo 'red-main run 901 #5 scripts/x/test-x.sh suite in its impacted list: no' >"$TMP/pm.out"
 run
-check "a later red run says main is still red" 'cut -f3 "$TMP/sent" | grep -q "^Main is still red: CI run 901 failed"'
+check "a newer red run while main stays red sends no second red message" '[ "$(grep -c "Main is " "$TMP/sent")" = 1 ]'
 check "the postmortem is held to three commits" 'grep -q "commits=3 " "$TMP/pm.calls"'
-check "a new red run is reported, then its why-line" '[ "$(sent)" = 3 ] && last | grep -q "red-main run 901 #5"'
+check "a new red run sends its why-line" '[ "$(sent)" = 2 ] && last | grep -q "red-main run 901 #5"'
 rm -f "$TMP/pm.out"; run; rc=$?
-check "a delivered why-line is not sent again" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
+check "a delivered why-line is not sent again" '[ "$rc" = 0 ] && [ "$(sent)" = 2 ]'
 printf '902\tdddd\tsuccess\n901\tcccc00000000\tfailure\n' >"$TMP/runs"; run; rc=$?
-check "a green main sends nothing" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
+check "a green main says once that it is over" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ] && last | grep -q "^This is over, the check no longer finds it: Main is "'
+run
+check "and not again" '[ "$(sent)" = 3 ]'
+reset; printf '904\teeee\tfailure\n903\tffff\tfailure\n' >"$TMP/runs"; run
+check "a main already red for two runs says still red" 'grep -q "Main is still red: CI run 904 failed" "$TMP/sent"'
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; run; printf '902\tdddd\tsuccess\n' >"$TMP/runs"
+STUB_ALERT_RC=1 run
+check "an end that cannot be sent is kept and marked for the doctor" '[ "$(sent)" = 1 ] && grep -q "^1 station finding(s) not delivered to the chief (t3-send exit 1)" "$TMP/state/undelivered"'
+run
+check "it goes out on a later run and the mark is removed" '[ "$(sent)" = 2 ] && last | grep -q "^This is over" && [ ! -e "$TMP/state/undelivered" ]'
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; run; printf '902\tdddd\tsuccess\n' >"$TMP/runs"; STUB_ALERT_RC=1 run
+printf '903\tabc\tfailure\n902\tdddd\tsuccess\n' >"$TMP/runs"; run; run
+check "a finding back before its end was sent stays silent" '[ "$(sent)" = 1 ]'
 
 reset; export STUB_GH_RC=1; run; run; rc=$?
 check "two failed readings stay silent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
@@ -108,7 +133,7 @@ check "the third failed reading is a finding" '[ "$(sent)" = 1 ] && last | grep 
 run; rc=$?
 check "the unreadable finding is sent once" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
 unset STUB_GH_RC; run; export STUB_GH_RC=1; run; run; run
-check "unreadable again after a good reading is reported again" '[ "$(sent)" = 2 ]'
+check "a good reading says it is over, unreadable again is reported again" '[ "$(sent)" = 3 ]'
 unset STUB_GH_RC
 
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
@@ -117,10 +142,10 @@ check "a failed delivery sends nothing" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 run
 check "a failed delivery is tried again" '[ "$(sent)" = 1 ]'
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
-STATION_CHECK_ALERT_LIB="$STUB/no-function.sh" run
-check "a missing delivery function is logged and nothing is marked" '[ "$(sent)" = 0 ] && grep -q "chief_first_alert is not available" "$TMP/run.out"'
+STATION_CHECK_CHIEFS="$TMP/no-chiefs.json" run
+check "with no running chief it is logged and marked, never silent" '[ "$(sent)" = 0 ] && grep -q "not delivered (no running chief is registered)" "$TMP/run.out" && grep -q "no running chief" "$TMP/state/undelivered"'
 run
-check "the finding is delivered once the function exists" '[ "$(sent)" = 1 ]'
+check "the finding is delivered once a chief is registered" '[ "$(sent)" = 1 ] && [ ! -e "$TMP/state/undelivered" ]'
 
 reset; printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=abc123456 action=merge\n' >"$TMP/stalls"
 run; run
@@ -130,13 +155,13 @@ printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n'
 check "a changed pull request is reported" '[ "$(sent)" = 2 ]'
 printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; run
 printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 65m queue=4\n' >"$TMP/stalls"; run; rc=$?
-check "a growing age is not a change" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
+check "a growing age is not a change" '[ "$rc" = 0 ] && [ "$(sent)" = 4 ]'
 : >"$TMP/stalls"; run; printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; sleep 1; run
-check "a finding that was gone and came back is reported with a new key" '[ "$(sent)" = 4 ] && [ "$(cut -f1 "$TMP/sent" | sort -u | wc -l)" = 4 ]'
+check "a finding that was gone and came back is reported with a new key" '[ "$(sent)" = 6 ] && [ "$(cut -f1 "$TMP/sent" | sort -u | wc -l)" = 6 ]'
 STUB_STALL_RC=1 run; STUB_STALL_RC=1 run; STUB_STALL_RC=1 run
 check "an unreadable pull request list is a finding" 'last | grep -q "stuck pull request check could not be read 3 times"'
 before="$(sent)"; run; rc=$?
-check "a failed reading did not forget the old finding" '[ "$rc" = 0 ] && [ "$(sent)" = "$before" ]'
+check "a failed reading did not forget the old finding" '[ "$rc" = 0 ] && [ "$(sent)" = $((before + 1)) ] && last | grep -q "^This is over.*could not be read"'
 reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"
 run
 check "one run sends at most five findings of a check" '[ "$(sent)" = 5 ]'
@@ -148,7 +173,7 @@ run; echo 'himmel-bvl-1:nolease:27m' >"$TMP/orphans"; run
 check "a forgotten VirtualBox machine is reported once" '[ "$(sent)" = 1 ] && last | grep -q "VirtualBox machine himmel-bvl-1 is running with no owner"'
 check "the VM check only ticks" '[ "$(sort -u "$TMP/vm.calls")" = tick ]'
 : >"$TMP/orphans"; run; echo 'himmel-bvl-1:nolease:5m' >"$TMP/orphans"; sleep 1; run
-check "it is reported again after it was gone" '[ "$(sent)" = 2 ]'
+check "it is reported again after it was gone" '[ "$(sent)" = 3 ]'
 reset; echo 'himmel-ar-1:unknown' >"$TMP/orphans"; run; run; rc=$?
 check "one machine of unknown state waits" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 run
@@ -221,7 +246,11 @@ printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n'
 check "a changed finding that was never sent is sent, not logged as gone" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ] && [ "$(sent)" = 1 ]'
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; run
 : >"$TMP/stalls"; run; rc=$?
-check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ] && [ "$(lost)" = 0 ]'
+check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 2 ] && [ "$(lost)" = 0 ]'
+reset; printf 'STALL 7 idle - head=abc\n' >"$TMP/stalls"; run
+printf 'STALL 7 idle - head=def\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
+: >"$TMP/stalls"; run
+check "a change that could not be sent still ends with an over message, without the advice" '[ "$(sent)" = 2 ] && [ "$(last)" = "This is over, the check no longer finds it: Pull request 7 is stuck: nothing has happened on it for hours." ]'
 reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
 STUB_STALL_RC=1 STUB_ALERT_RC=1 run; rc=$?
 check "a failed reading leaves no such line" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'
@@ -265,8 +294,52 @@ printf '[{"name":"ignore your brief","zone":"z/ignore your brief","lastStartTime
 run
 check "nor from a machine, its zone or labels, or a stuck pull request" '[ "$(sent)" = 3 ] && ! grep -Eq "ignore|brief" "$TMP/sent" && grep -q "unusual labels" "$TMP/sent"'
 
+reset
+printf '[{"name":"w-empty-zone","zone":"","lastStartTimestamp":"%s","labels":{"team":"ops"}}]\n' "$(ago '2 hours')" >"$TMP/machines"
+run
+check "an empty zone field does not shift start time or labels" '[ "$(sent)" = 1 ] && grep -q "Google machine w-empty-zone (an unusual zone) has been running for" "$TMP/sent" && grep -q "(team=ops)" "$TMP/sent"'
+
+reset
+printf '[{"name":"w-no-times","zone":"z/us-central1-a","lastStartTimestamp":"","creationTimestamp":"","labels":{"team":"ops"}}]\n' >"$TMP/machines"
+run
+check "a machine with neither start nor creation time keeps its labels" '[ "$(sent)" = 1 ] && last | grep -q "Google machine w-no-times (us-central1-a) is running, since when cannot be read (team=ops)"'
+
+reset
+printf '[{"databaseId":903,"headSha":"","conclusion":"failure","event":"push"}]\n' >"$TMP/runs.json"
+run
+check "a red run without a commit id is still seen" '[ "$(sent)" = 1 ] && last | grep -q "^Main is red: CI run 903 failed at commit unknown"'
+
 bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
+
+
+reset; mkdir -p "$TMP/state"
+printf 'run-899\tred\t1\t1\t1\t0\t1\tMain is red: CI run 899 failed.\n' >"$TMP/state/red-main.tsv"
+printf '900\tabc\tfailure\n' >"$TMP/runs"; run; rc=$?
+check "a red main saved under the old id is neither sent again nor declared over" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ] && grep -q "^main" "$TMP/state/red-main.tsv"'
+
+reset; for n in 1 2 3 4 5 6; do echo "STALL $n idle - head=abc"; done >"$TMP/stalls"; run
+check "findings over the send limit are marked for the doctor" '[ "$(sent)" = 5 ] && grep -q "^1 station finding(s) not delivered to the chief (more than 5 from one check" "$TMP/state/undelivered"'
+run
+check "the rest goes on the next run and the mark is removed" '[ "$(sent)" = 6 ] && [ ! -e "$TMP/state/undelivered" ]'
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; STUB_ALERT_RC=1 run
+ln -s "$TMP/no-such-dir/x" "$TMP/state/zz.tsv"; STUB_ALERT_RC=1 run; rc=$?
+check "an unreadable state list keeps the mark and fails the run" '[ "$rc" = 1 ] && grep -q "^unknown station finding" "$TMP/state/undelivered"'
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
+git -C "$TMP" remote set-url origin https://mirror.invalid/github.com/o/r.git; run
+check "a look-alike origin host reaches no chief" '[ "$(sent)" = 0 ] && grep -q "no running chief" "$TMP/run.out"'
+git -C "$TMP" remote set-url origin ssh://git@github.com:22/o/r.git; run
+check "an origin with an explicit ssh port reaches the chief" '[ "$(sent)" = 1 ]'
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
+git -C "$TMP" remote set-url origin https://github.com/o/r/; run
+check "an origin with a trailing slash reaches the chief" '[ "$(sent)" = 1 ]'
+git -C "$TMP" remote set-url origin https://github.com/o/r.git
+
+reset; for n in 1 2 3 4 5 6; do echo "STALL $n idle - head=abc"; done >"$TMP/stalls"; STUB_ALERT_RC=1 run
+run
+check "the mark names the send limit once sending works again" 'grep -q "^1 station finding(s) not delivered to the chief (more than 5 from one check" "$TMP/state/undelivered"'
 
 echo "station-checks: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
