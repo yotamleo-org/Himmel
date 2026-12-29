@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: the state database write check names each planted write and telemetry breach, leaves the read-only twin alone, and passes a clean tree
-# verify: refactor
-# mutate: scripts/lint/check-state-db-writes.sh::$matching
-# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, and macOS
+# evidence: the state database write check still names each planted breach and passes a clean tree, and a change to the sign-off program selects both sign-off test parts, which the main tree job runs, each new part asking for its own rows
+# verify: feature
+# mutate: scripts/handover/chief-kit/test-go-b.sh::export GO_PART=b
+# not-shown: how long a run takes, an unreadable file, a failed search, the closure walk over the four merge gates, a real GitHub run of the job, the test parts themselves, and macOS
 set -u
 
 L=scripts/lint/check-state-db-writes.sh
@@ -47,4 +47,29 @@ rc=$?
 printf '%s\n' "$out" | sed 's/^/| /'
 echo "exit $rc"
 { [ "$rc" -eq 0 ] && [ "$out" = "state-db-writes: ok" ]; } || fail "the clean tree did not pass"
+
+echo "3. a change to the sign-off program"
+d=scripts/handover/chief-kit
+list=scripts/ci/tree-invariant-suites.txt
+job=.github/workflows/main-tree-checks.yml
+picked="$(awk -F'\t' -v p="$d/go.sh" '$0 !~ /^#/ && NF >= 2 && p ~ $2 { print $1 }' "$list")" || fail "the selection list cannot be read"
+for part in test-go.sh test-go-b.sh; do
+    suite="$d/$part"
+    [ -f "$suite" ] || fail "$part is not there"
+    grep -qxF "$suite" <<< "$picked" || fail "the change does not select $part"
+    awk -v s="$suite" '$1 == s { found = 1 } END { exit !found }' "$job" || fail "the main tree job does not run $part"
+    echo "ok: $part"
+done
+
+echo "4. each new part asks its main file for its own rows"
+mkdir -p "$w/p" || fail "no part folder"
+printf '%s\n' "echo \"part \$GO_PART\"" > "$w/p/test-go.sh" || fail "cannot write the stand-in"
+printf '%s\n' "echo \"part \$GO_GATES_PART\"" > "$w/p/test-go-gates.sh" || fail "cannot write the stand-in"
+unset GO_PART GO_GATES_PART
+for part in test-go-b.sh test-go-gates-b.sh; do
+    cp "$d/$part" "$w/p/" || fail "$part is not there"
+    got="$(bash "$w/p/$part" 2>&1)"
+    [ "$got" = "part b" ] || fail "$part does not ask for its own rows"
+    echo "own rows: $part"
+done
 echo "EVIDENCE-CLAIM holds"
