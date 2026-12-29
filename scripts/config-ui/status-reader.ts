@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
 import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
+import { pointerThere } from "../state/chief-order.mjs";
 import { resolveRoot } from "../state/db.mjs";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
@@ -205,9 +206,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const [j, g, h, l] = await Promise.all([jira.read(() => readJira(env)), git.read(() => readGit(env)), github.read(readHub), owed.read(() => readOwed(env))]);
     const early = { jira: jira.src(), git: git.src(), github: github.src(), owed: owed.src() };
     let d = await db.read(readDb);
-    let pilot: string | null = null;
-    try { pilot = join(resolveRoot({ env: o.env }).dbPath, "../chief-order.json"); } catch { pilot = null; }
-    const unavailable = d?.orderUnread || (pilot !== null && existsSync(pilot) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
+    const unavailable = d?.orderUnread || (pointerThere(o.env) && (db.src().state !== "ok" || !d?.rows.some((r) => r.type === "line")));
     if (unavailable && d) d = { ...d, rows: d.rows.filter((r) => r.type !== "line" && r.body.src !== "list:order" && !String(r.body.src).startsWith("order:")) };
     const lined = unavailable || d?.rows.some((r) => r.type === "line");
     const ordered: Got<Facts["order"]> = unavailable ? { value: { title: "The order of work", rows: [], unread: true } }

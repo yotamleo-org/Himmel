@@ -11,6 +11,7 @@ import { parseOrder, places } from './order-tables.mjs';
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const fail = (why) => { throw new D.StateDbError('row-conflict', 'chief order: ' + why); };
 const pointer = (root) => path.join(root, 'chief-order.json');
+export const pointerThere = (env) => fs.existsSync(pointer(env.HIMMEL_STATE_DB_DIR || path.join(D.hooks.home(), '.himmel', 'state', 'db')));
 const read = (file) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(D.openChecked(file, 8 * 1024 * 1024).bytes);
 const source = (db) => db.prepare("SELECT * FROM rows WHERE type='chieforder'").get();
 const next = (tx) => tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n;
