@@ -981,8 +981,8 @@ EOF
 
     printf '%s' "$WT" > "$SHOWDIR/wt"
     NOWT="$(printf '%s' "$LIST" | jq -r --rawfile wt "$SHOWDIR/wt" '
-        ($wt | split("\n") | map(select(length > 0) | split("\t") | .[0])) as $with
-        | .[] | select(.settled != true and (.threadId | IN($with[]) | not)) | [(.threadId | @uri), .threadId] | @tsv')"
+        ($wt | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: true}) | from_entries) as $with
+        | .[] | select(.settled != true and ($with[.threadId] | not)) | [(.threadId | @uri), .threadId] | @tsv')"
 
     CWDS=""
     for pid in $OWNED; do

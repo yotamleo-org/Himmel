@@ -682,6 +682,14 @@ LU="$T/bulk" expect_rc "B1 1200 threads list" 0 db_list --no-procs
 took=$SECONDS
 if [ "$took" -le 10 ] && [ "$(jq '.threads | length' "$T/out" 2>/dev/null)" = 1200 ]; then ok "B1 1200 threads list within 10s (${took}s)"; else bad "B1 no list of 1200 within 10s (${took}s)"; fi
 expect_jq "B1 all 1200 are listed, newest first" '[(.threads | length), .threads[0].threadId]' '[1200,"thread:bulk:01199"]'
+cp -R "$T/listdb/provider-processes" "$T/bulk/"
+mkproc 263 bash 200 /wt/bulk1199
+SECONDS=0
+LU="$T/bulk" expect_rc "B2 1200 threads list with processes" 0 db_list
+took=$SECONDS
+if [ "$took" -le 10 ]; then ok "B2 full list within 10s (${took}s)"; else bad "B2 full list took ${took}s"; fi
+expect_jq "B2 the newest thread owns its process" '[(.threads | length), .threads[0].threadId, .threads[0].pids]' '[1200,"thread:bulk:01199",[263]]'
+rm -rf "$T/proc/263"
 
 dbcopy() { mkdir -p "$T/$1"; cp "$T/home2/userdata/statev2.sqlite" "$T/$1/statev2.sqlite"; live "$T/$1"; }
 sql() { python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(sys.argv[2], sys.argv[3:]); c.commit()' "$T/$1/statev2.sqlite" "${@:2}"; }
