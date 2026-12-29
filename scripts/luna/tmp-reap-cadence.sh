@@ -23,7 +23,11 @@ LOCK="${TMP_REAP_CADENCE_LOCK:-$(himmel_tmp_home_root)/locks/tmp-reap-cadence.lo
 SUBCMD="${1:-}"
 [ $# -eq 0 ] || shift
 DRY_RUN=0
-if [ "$SUBCMD" = lock ]; then
+if [ "$SUBCMD" = log ]; then
+  [ $# -ge 2 ] || { echo "usage: tmp-reap-cadence.sh log <path> <command> [args]" >&2; exit 1; }
+  LOG=$1
+  shift
+elif [ "$SUBCMD" = lock ]; then
   [ "${1:-}" != -- ] || shift
   [ $# -gt 0 ] || { echo "usage: tmp-reap-cadence.sh lock -- <command> [args]" >&2; exit 1; }
 else
@@ -34,7 +38,22 @@ else
     esac
   done
 fi
-case "$SUBCMD" in arm | status | disarm | lock) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
+case "$SUBCMD" in arm | status | disarm | lock | log) ;; *) echo "usage: tmp-reap-cadence.sh arm|status|disarm [--dry-run] | lock -- <command> [args]" >&2; exit 1 ;; esac
+
+cmd_log() {
+  local history="$LOG.d" archive
+  umask 077
+  [ ! -L "$history" ] && [ ! -L "$LOG" ] && mkdir -p "$history" || return 1
+  if [ -f "$LOG" ]; then
+    archive="$(mktemp "$history/run.XXXXXXXX")" || return 1
+    if ! gzip -c <"$LOG" >"$archive" || ! touch -r "$LOG" "$archive" || ! mv "$archive" "$archive.gz"; then
+      rm -f "$archive"
+      return 1
+    fi
+  fi
+  find "$history" -maxdepth 1 -type f -name 'run.????????.gz' -mmin +10080 -delete || return 1
+  "$@" >"$LOG" 2>&1
+}
 
 cmd_lock() {
   local rc=0
@@ -122,13 +141,14 @@ paused() { [ -n "$(row_now)" ] && [ -z "$(row_live)" ]; }
 dir_of() { local b; b="$(command -v "$1" 2>/dev/null)" || return 1; case "$b" in /*) dirname "$b" ;; *) return 1 ;; esac; }
 
 cmd_arm() {
-  local bash_bin jq_dir entry tab prefix
+  local bash_bin jq_dir entry tab prefix cadence
   command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: crontab is not on PATH at arm time" >&2; exit 2; }
   bash_bin="$(command -v bash 2>/dev/null)" || { echo "ERR tmp-reap-cadence: bash is not on PATH at arm time" >&2; exit 2; }
   jq_dir="$(dir_of jq)" || { echo "ERR tmp-reap-cadence: jq is not on PATH at arm time; the reaper needs it" >&2; exit 2; }
   prefix="$(priority_prefix)"
   case "$bash_bin$jq_dir$REAPER$LOG$prefix$HERE$LOCK" in *%*) echo "ERR tmp-reap-cadence: a path holds a % that cron would read as a newline" >&2; exit 2 ;; esac
-  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $(printf '%q' "$bash_bin") $(printf '%q' "$HERE/tmp-reap-cadence.sh") lock -- ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP >$(printf '%q' "$LOG") 2>&1 # $TASK"
+  cadence="$(printf '%q %q' "$bash_bin" "$HERE/tmp-reap-cadence.sh")"
+  entry="$MINUTE * * * * PATH=$(printf '%q' "$jq_dir"):/usr/bin:/bin $cadence lock -- $cadence log $(printf '%q' "$LOG") ${prefix:+$prefix }$(printf '%q' "$bash_bin") $(printf '%q' "$REAPER") --apply --max-reap $MAX_REAP # $TASK"
   cron_read
   if paused; then
     echo "tmp-reap-cadence: $TASK is paused in the crontab, left alone; to switch it on again: disarm, then arm"
@@ -192,4 +212,5 @@ case "$SUBCMD" in
   status) cmd_status ;;
   disarm) cmd_disarm ;;
   lock) cmd_lock "$@" ;;
+  log) cmd_log "$@" ;;
 esac

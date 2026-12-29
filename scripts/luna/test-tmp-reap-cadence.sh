@@ -92,7 +92,8 @@ fi
 echo "== two hourly runs keep both logs, and only expired archives go =="
 history="$TMP_REAP_CADENCE_LOG.d"
 mkdir -p "$history" || exit 1
-touch -t 200001010000 "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
+touch "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
+perl -e 'my $old = time - 8*86400; utime($old, $old, @ARGV) == 2 or die $!' "$history/run.ABC12345.gz" "$history/other.gz" || exit 1
 printf '#!/bin/sh\necho "$TICK" >&2\nexit "$RESULT"\n' > "$STUBS/ionice" || exit 1
 tick=${ROW#"17 * * * * "}
 tick=${tick/"$HIMMEL_ROOT/scripts/tmp-reap.sh"/"/dev/null"}
@@ -100,10 +101,11 @@ case "$tick" in *tmp-reap.sh*) fail "real reaper still in test command"; exit 1 
 case "$tick" in *" $STUBS/ionice -c3 "*) ;; *) fail "missing fake priority command"; exit 1 ;; esac
 TICK=first RESULT=0 sh -c "$tick"
 assert_rc "first tick succeeds" 0 "$?"
+perl -e 'my $young = time - 6*86400; utime($young, $young, @ARGV) == 1 or die $!' "$TMP_REAP_CADENCE_LOG" || exit 1
 TICK=second RESULT=7 sh -c "$tick"
 assert_rc "a failed tick returns its status" 7 "$?"
 [ "$(cat "$TMP_REAP_CADENCE_LOG")" = second ] && pass "latest log stays readable" || fail "latest log stays readable"
-[ "$(gzip -dc "$history"/run.????????.gz)" = first ] && pass "first log is readable" || fail "first log is readable"
+first=$(gzip -dc "$history"/run.????????.gz) && [ "$first" = first ] && pass "six-day-old log is readable" || fail "six-day-old log is readable"
 [ ! -e "$history/run.ABC12345.gz" ] && pass "expired archive is gone" || fail "expired archive is gone"
 [ -f "$history/other.gz" ] && pass "unrelated old file stays" || fail "unrelated old file stays"
 
