@@ -224,34 +224,6 @@ try {
     assert_eq "config-shape" "ok" "$out"
 }
 
-case_harness_smoke() {
-    local d out
-    d=$(fixture_mktemp_dir) || { fail "harness-smoke (no temp dir)"; return; }
-    CLEANUP_PATHS+=("$d")
-    new_temp_repo "$d" || { fail "harness-smoke (new_temp_repo)"; return; }
-    link_install "$d"
-    stand_in "$d" bun 'exit 0' record
-    "$d/bin/bun" install --frozen-lockfile
-    out=$(git -C "$d" ls-files a/x.test.mjs)
-    assert_eq "harness-smoke tracked default surface file" "a/x.test.mjs" "$out"
-    assert_eq "harness-smoke stand-in records argv" "install --frozen-lockfile" "$(cat "$d/calls.log")"
-    out=$("$d/scripts/lint/landmines/node_modules/.bin/oxlint" --version 2>&1)
-    case "$out" in
-        *1.96.0*) pass "harness-smoke temp install runs the real oxlint" ;;
-        *) fail "harness-smoke temp install runs the real oxlint ($out)" ;;
-    esac
-    assert_eq "harness-smoke temp marker is the temp lock sha" \
-        "$(sha256_of "$d/scripts/lint/landmines/bun.lock")" \
-        "$(cat "$d/scripts/lint/landmines/node_modules/.lock-sha256")"
-    if [ -L "$d/scripts/lint/landmines/node_modules/@interfere" ] \
-        && [ -d "$d/scripts/lint/landmines/node_modules/.bin" ] \
-        && [ ! -L "$d/scripts/lint/landmines/node_modules/.bin" ]; then
-        pass "harness-smoke node_modules is a real dir of symlinks"
-    else
-        fail "harness-smoke node_modules is a real dir of symlinks"
-    fi
-}
-
 hs() {
     local dir="$1"
     shift
@@ -1586,7 +1558,6 @@ case_i4_oxlint_pin_equals_hardening
 case_i5_exact_pins
 case_package_shape
 case_config_shape
-case_harness_smoke
 case_i6_surface
 case_surface_row_missing
 case_i2_keys

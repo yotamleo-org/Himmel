@@ -231,6 +231,7 @@ done < "$KEYS_FILE"
 if grep -q '^F08	' "$MANIFEST"; then
     f08_cwd=$(cwd_for wt)
     f08_cmd=$(subst "$(awk -F'\t' '$1 == "F08" { print $6 }' "$MANIFEST")")
+    for _ in 1 2; do f08_cmd="$f08_cmd"$'\n'"$f08_cmd"; done
     all_cmd=$CHAIN_CMD
     # shellcheck disable=SC2016
     CHAIN_CMD=$(sed -E -e 's#(block-write-into-main-checkout)\.sh"#\1.keep"#g' \
@@ -247,7 +248,7 @@ if grep -q '^F08	' "$MANIFEST"; then
     if [ "$got" = DENY ] && grep -qF 'block-write-into-main-checkout.sh (budget=500ms' "$SB/reason"; then
         pass "slow chain: a must-run member over its window still fails closed"
     else
-        fail "slow chain: F08 under a 500 ms window returned $got, expected DENY (budget=500ms): $(tr '\n' ' ' < "$SB/reason")"
+        fail "slow chain: four copies of F08 under a 500 ms window returned $got, expected DENY (budget=500ms): $(tr '\n' ' ' < "$SB/reason")"
     fi
 fi
 
