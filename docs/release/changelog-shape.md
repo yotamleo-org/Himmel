@@ -4,10 +4,9 @@ Release notes answer four questions for someone who installs himmel, in this
 order, then fold everything else into one line. `docs/release/<tag>-notes.md`
 is what the release workflow publishes; `git log` is the per-commit record for
 anyone who wants the churn. `CHANGELOG.md` is generated
-(`scripts/gen-changelog.sh`) with no ticket key in it: a tagged release whose
-notes pass `gen-release-notes.sh --check` gets those notes as its section; any
-other tag, and `[Unreleased]`, is built from commit subjects as described under
-"Generated sections" below.
+(`scripts/gen-changelog.sh`) as described under "Generated sections" below.
+
+The changelog says what changed, the documentation says how it is.
 
 ## Sections
 
@@ -34,21 +33,39 @@ User sections are written in plain words and contain no ticket key
 (`ABC-123`, in any case) and no PR number (`#123`); both belong in `git log`. The
 internal line gives a count, not a list.
 
-## How a PR opts in
+## The release note in a pull request
 
-A PR whose body has a `## Release note` block is user-visible. One line per
-item, kind first:
+What a change does for a user is written once, in the `## Release note` block of
+its pull request. One line per item, kind first: `new`, `changed`, `update` and
+`known` map to sections 1 to 4.
 
-```
+Three good ones:
+
+```text
 ## Release note
-- new: The run page shows a live board.
-- changed: `jira create` no longer requires a Sector unless you configure one.
-- update: Run `himmel update` once.
-- known: Sector options are cached for five minutes.
+- changed: On a new computer, Himmel's safety checks for Antigravity now run only inside Himmel projects. If you want them everywhere, you can switch them on in the installer. A computer that already has them keeps them.
+- changed: If you use Antigravity with more than one account, updates used to miss the extra accounts. Now every update refreshes the safety checks in each account that already has them. You don't need to do anything. If Himmel can't read one of your Antigravity settings files, it leaves the file alone and tells you which one.
 ```
 
-`new`, `changed`, `update` and `known` map to sections 1 to 4. A PR with no
-block is counted in the Internal line.
+```text
+## Release note
+- new: The run page shows a live board, so you can see what is running without reloading.
+```
+
+```text
+## Release note
+- update: Run `himmel update` once. Your settings stay as they are.
+```
+
+A line is for the user. It names no script, no option such as `--force`, no
+ticket or pull request number, and none of our own words (hook, guard, gate,
+lane, chief).
+
+A pull request that changes a file an adopter gets (see "User-visible versus
+internal") needs the block, or `none, internal: <why>` under the heading, with a
+reason of three words or more. The
+`pr-policy-gate` check holds this for pull requests opened after it reached
+`main`, and names the word and the line when a line is not plain.
 
 ## Producing and checking a release's notes
 
@@ -68,8 +85,16 @@ an Internal section that is not one line. The release workflow publishes
 `bash scripts/gen-changelog.sh` regenerates `CHANGELOG.md` in place;
 `--check` writes nothing and exits 1 when the committed file is stale.
 
-A section built from commit subjects leads with what a user can now do and
-folds the rest into one compact note.
+`[Unreleased]` holds the release note lines of every change merged since the last
+tag, newest first, under the headings of sections 1 to 4. It reads them from the
+merge commit's message, which carries the pull request's text. Changes without a
+listed line are counted in one closing sentence. The morning report opens or
+refreshes a pull request when a line is missing from the committed file.
+
+A tagged release whose notes pass `gen-release-notes.sh --check` gets those notes
+as its section. An older tag without such notes, and a repository with no tag
+yet, are built from commit subjects:
+
 
 - **Added** and **Fixed** hold only `feat` and `fix` commits whose scope is a
   user-facing area (config UI, Jira, Telegram, Graphify, search, himmelctl,
