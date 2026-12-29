@@ -28,6 +28,7 @@ git -C "$R" add scripts && git -C "$R" commit -q -m "chore: start" && git -C "$R
 (cd "$R" && bash scripts/gen-changelog.sh) || exit 2
 git -C "$R" add CHANGELOG.md && git -C "$R" commit -q -m "chore: changelog" || exit 2
 git -C "$R" push -q origin main v0.1.0 || exit 2
+mkdir -p "$R/.git/hooks"
 printf '#!/usr/bin/env bash\nexec bash "%s/hooks/check-cr-before-push.sh" "$@"\n' "$SRC" > "$R/.git/hooks/pre-push"
 chmod +x "$R/.git/hooks/pre-push"
 git -C "$R" config core.hooksPath "$R/.git/hooks"
