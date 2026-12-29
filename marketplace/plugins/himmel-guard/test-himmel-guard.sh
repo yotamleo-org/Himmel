@@ -193,6 +193,7 @@ for f in $FENCES; do
     call "$short" "$f" "$p"
     refused "$f" "stopped after 3 seconds" "no answer: $f hanging is refused"
     if [ "$call_secs" -le 5 ] && gone "$mark"; then ok "no answer: $f hanging ends in the limit plus 2 s and leaves no process"; else bad "no answer: $f hanging took ${call_secs}s or left a process"; fi
+    want block "$(jq -r --arg f "$f.sh" '.hooks.PreToolUse[].hooks[] | select(.command | contains($f)) | .onFailure // "unset"' "$GUARD/hooks/hooks.json")" "no answer: Claude Code is told to refuse when the $f hook fails"
 done
 
 f=block-docker-privesc

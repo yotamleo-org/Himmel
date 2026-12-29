@@ -29,6 +29,9 @@ for end in "exit 0" "exit 2" "exit 1" "exit 127" 'kill -s SEGV $$'; do
     esac
 done
 
+rows="$(jq -r '[.hooks.PreToolUse[].hooks[] | .onFailure // "unset"] | join(" ")' "$w/plugin/hooks/hooks.json")"
+[ "$rows" = "block block block block block" ] || fail "a hook row does not refuse when it fails: $rows"
+
 [ -z "$bad" ] || fail "wrong code for:$bad"
 echo "EVIDENCE-CLAIM holds"
 exit 0
