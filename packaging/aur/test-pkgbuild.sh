@@ -171,7 +171,7 @@ PY
   cron0="$(crontab -l 2>/dev/null | sha256sum)"; units0="$(units)"
   mapfile -t envv < "$tmp/env"
   tree0="$( cd "$pre" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum )"
-  ( cd "$home" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope user </dev/null >"$tmp/install.log" 2>&1 ) \
+  ( cd "$home" && env -i "${envv[@]}" HIMMEL_USER_SCOPE_INSTALL=1 node "$pre/scripts/himmelctl/bin.js" install --scope user </dev/null >"$tmp/install.log" 2>&1 ) \
     && ok "himmelctl install --scope user from a read-only packaged prefix exits 0" || bad "himmelctl install from the packaged prefix failed" "$(tail -4 "$tmp/install.log" | tr '\n' '|')"
   ( cd "$target" && env -i "${envv[@]}" node "$pre/scripts/himmelctl/bin.js" install --scope project </dev/null >"$tmp/install-project.log" 2>&1 ) \
     && ok "himmelctl install --scope project into a scratch repo exits 0" || bad "himmelctl install --scope project failed" "$(tail -4 "$tmp/install-project.log" | tr '\n' '|')"
@@ -214,7 +214,7 @@ if [ "$mode" = in-container ]; then
     || bad "could not stage the clone and tarball trees"
   inst() {
     local s="$1"; shift
-    su builder -c "cd $w/\$0 && HOME=$w/home-$s $* install --scope user </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
+    su builder -c "cd $w/\$0 && HOME=$w/home-$s HIMMEL_USER_SCOPE_INSTALL=1 $* install --scope user </dev/null && cd $w/target-$s && HOME=$w/home-$s $* install --scope project </dev/null" "$( [ "$s" = aur ] && echo . || echo "$s" )" >"/tmp/install-$s.log" 2>&1 \
       && ok "$s: himmelctl install (user + project) exits 0" || bad "$s: install failed" "$(tail -3 "/tmp/install-$s.log" | tr '\n' '|')"
   }
   inst clone "node $w/clone/scripts/himmelctl/bin.js"
