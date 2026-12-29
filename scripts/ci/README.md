@@ -114,6 +114,21 @@ graduation is a bug to track, not a permanent skip.
 
 ---
 
+## Each test file starts once per run, except the listed ones
+
+`ci.yml` has jobs that run JS test files themselves. It sets
+`HIMMEL_JS_JOBS_RUN=1`, and then the shell shards skip the suites listed in
+`run-by-js-job.txt`, which only start such a file. A suite that checks more than
+that stays, and leaves the one start out on the same setting. Without the
+setting (a test machine, your machine, the macOS run) everything runs as before.
+
+`check-double-start.py`, a step of the `lint` job, fails when one run would
+start a test file twice and names every starter, or when a suite leaves out a
+start that no job runs on every event. A wanted second start is a row of
+`double-start-allow.txt` with its reason.
+
+---
+
 ## SUITE_REQUIRE_TOOL — capability-conditional suites
 
 A suite whose only blocker is a host TOOL (not a VM, not credentials) belongs

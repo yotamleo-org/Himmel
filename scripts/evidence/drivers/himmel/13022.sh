@@ -2,7 +2,7 @@
 # evidence: The display query selects only the requested day from schema 002 and its SQLite options refuse temporary and persistent writes.
 # not-shown: Go driver behavior, live telemetry, ledger durability and concurrency are outside this SQLite fixture.
 # billed-exempt: Local SQLite fixture with synthetic usage only.
-# mutate: scripts/himmel/test-ledger-telemetryread.sh:55
+# mutate: scripts/himmel/test-ledger-telemetryread.sh::db.executescript(";".join("PRAGMA " + value for value in parse_qs(options)["_pragma"]))
 set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || exit 1
 if [ ! -f controlplane/internal/telemetryread/reader.go ]; then
