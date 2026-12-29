@@ -130,10 +130,10 @@ mkdir -p "$W/tpl"
     export HIMMELCTL_CACHE_DIR="$W/cache" HANDOVER_REGISTRY="$W/noreg.json" BRIDGE_ROOT="$W/bridge" \
         HANDOFF_FACTS_BANK="$W/facts-bank.sh" HANDOFF_FACTS_PRS="$W/facts-prs.sh" HANDOVER_DIR="$W/tpl" \
         USER_SLUG=u JIRA_PROJECT_KEY=HIMMEL CHIEF_WORK_DIR="$W/work"
-    bash "$REPO/scripts/handover/chief/chief.sh" new --name tpl-chief --bucket himmel >/dev/null 2>&1
+    bash "$REPO/scripts/handover/chief/chief.sh" new --name tpl-chief --bucket himmel >/dev/null 2>"$W/tpl.err"
 )
 tpl_rc=$?
-if [ "$tpl_rc" -ne 0 ]; then fail "chief.sh new exited $tpl_rc"; echo "FAILED: $fails"; exit 1; fi
+if [ "$tpl_rc" -ne 0 ]; then fail "chief.sh new exited $tpl_rc: $(cat "$W/tpl.err")"; echo "FAILED: $fails"; exit 1; fi
 TPL="$(find "$W/tpl" -name 'HIMMEL-nextleg-*-chief.md' | head -1)"
 if [ -z "$TPL" ]; then fail "chief.sh new produced a chief doc"; echo "FAILED: 1"; exit 1; fi
 pass "chief.sh new produced the template chief doc"
@@ -150,6 +150,9 @@ CONS=(); WORKERS=()
 while IFS=$'\t' read -r kind file _; do
     if [ "$kind" = console ]; then CONS+=("$B/$file"); else WORKERS+=("$B/$file"); fi
 done < "$EXPECT"
+
+tick_err="$(bash "$CK/tick.sh" --doc "${CONS[0]}" --token tok --workers "" --repo "$READERS" 2>&1 >/dev/null)"
+if [ $? -eq 96 ]; then fail "tick.sh exited 96, run this suite from a linked worktree: $tick_err"; echo "FAILED: $fails"; exit 1; fi
 
 t0=$SECONDS
 {
