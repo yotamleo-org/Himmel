@@ -1111,7 +1111,10 @@ from urllib.parse import quote
 
 status = 0
 metadata = {}
-excluded = set()
+excluded = {}
+registered = set()
+facts = {}
+open_prs = None
 expiry = {}
 today = (datetime.datetime.strptime(sys.argv[5], '%Y-%m-%dT%H:%MZ') if sys.argv[5]
          else datetime.datetime.now(datetime.timezone.utc)).date()
@@ -1153,7 +1156,8 @@ try:
                 if owner not in owners:
                     owners.append(owner)
                 if row.get('upstream'):
-                    configs.append({'fork_repo': row['nwo'], 'branch': row.get('himmel_branch')})
+                    configs.append({'fork_repo': row['nwo'], 'branch': row.get('himmel_branch'),
+                                    'role': row.get('role')})
     else:
         unchecked('fork inventory', f'adapter registry {adapters_path} not found')
     for path in sys.argv[1:3]:
@@ -1163,7 +1167,7 @@ try:
             doc = json.load(f)
         for row in doc.get('forks', []):
             if row.get('exclude') is True:
-                excluded.add(repo_name(row['fork_repo']))
+                excluded[repo_name(row['fork_repo'])] = ' '.join(str(row.get('reason') or '').split())
             else:
                 configs.append(row)
         entries = doc.get('entries', []) if path == sys.argv[1] else doc.values()
@@ -1173,6 +1177,11 @@ try:
     targets = {}
     for config in configs:
         repo = repo_name(config['fork_repo'])
+        registered.add(repo)
+        fact = facts.setdefault(repo, {})
+        for field in ('role', 'upstream-pr', 'hold-owner', 'hold-since'):
+            if config.get(field):
+                fact.setdefault(field, config[field])
         if repo in excluded:
             continue
         branch = config.get('branch') or info(repo)['default_branch']
@@ -1201,6 +1210,7 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.Sub
     unchecked('fork registry', 'could not load fork branches / holds')
     sys.exit(status)
 
+discovered = set()
 for fork_owner in owners:
     try:
         forks = gh('repo', 'list', fork_owner, '--fork', '--limit', '1000', '--json', 'nameWithOwner')
@@ -1208,6 +1218,7 @@ for fork_owner in owners:
             raise ValueError('invalid fork inventory')
         for fork in forks:
             repo = repo_name(fork['nameWithOwner'])
+            discovered.add(repo)
             if repo in excluded:
                 continue
             try:
@@ -1234,17 +1245,79 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     unchecked('marketplace pins', 'could not read pins for the fork pin-alignment check')
 
+def pr_repos():
+    # Every open pull request of ours, one search for all forks.
+    global open_prs
+    if open_prs is None:
+        found, seen = set(), 0
+        for page in range(1, 11):
+            data = gh('api', f'search/issues?q=is%3Apr+is%3Aopen+author%3A{owners[0]}&per_page=100&page={page}')
+            items = data['items']
+            found.update(item['repository_url'].split('/repos/', 1)[1].lower() for item in items)
+            seen += len(items)
+            if data.get('incomplete_results') or not items or seen >= data['total_count']:
+                break
+        if data.get('incomplete_results') or seen < data['total_count']:
+            raise ValueError('incomplete pull request search')
+        open_prs = found
+    return open_prs
+
+def verdict(repo, held_now):
+    # The finding that ends a fork's checks, or None.
+    fact = facts.get(repo, {})
+    ref = fact.get('upstream-pr')
+    if ref:
+        match = re.fullmatch(r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)', ref)
+        if not match:
+            raise ValueError('invalid upstream-pr')
+        pull = gh('api', f'repos/{match.group(1)}/pulls/{match.group(2)}')
+        if pull['state'] != 'open':
+            how = 'merged' if pull.get('merged_at') else 'closed'
+            return f'RETIRE   (upstream pull request {ref} is {how}; point every pin at upstream, drop the rows, then the operator archives the fork)'
+    if not held_now and fact.get('role') in ('dormant', 'upstream-contribution'):
+        parent = repo_name(info(repo)['parent']['full_name'])
+        if parent.lower() not in pr_repos():
+            return f'ARCHIVE IT (role {fact["role"]}, no open pull request of ours at {parent}; archiving stays with the operator)'
+    return None
+
+for repo in sorted(discovered & set(excluded)):
+    print(f'  {repo}: EXCLUDED ({excluded[repo]})')
+for repo in sorted(discovered - registered - set(excluded)):
+    print(f'  {repo}: UNREGISTERED (public fork with no row; add one to scripts/upstreams.json forks or himmel-adapters.json)')
+    status |= 1
+
+held_repos = {repo for (repo, _), reason in targets.items() if reason}
+judged, held = {}, []
 for (repo, branch), reason in sorted(targets.items()):
     name = f'{repo}@{branch}'
-    if (repo, branch) in expiry:
-        print(f'  {name}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
-        status |= 1
-    if reason and (repo, branch) not in expiry:
-        print(f'  {name}: HELD ({" ".join(reason.split())})')
-        continue
     try:
         if info(repo).get('archived') is True:
             print(f'  {name}: ARCHIVED (read-only fork, not synced; unarchive to resume checks)')
+            continue
+        if repo not in judged:
+            # One finding per fork, whatever its number of branches.
+            judged[repo] = verdict(repo, repo in held_repos)
+            if judged[repo]:
+                print(f'  {name}: {judged[repo]}')
+                status |= 1
+        if judged[repo]:
+            continue
+        if (repo, branch) in expiry:
+            print(f'  {name}: HOLD EXPIRED (hold-until {expiry[(repo, branch)]} is before today {today}; re-review or renew the hold)')
+            status |= 1
+        elif reason:
+            fact = facts.get(repo, {})
+            owner, since = str(fact.get('hold-owner', '')).strip(), str(fact.get('hold-since', ''))
+            try:
+                datetime.date.fromisoformat(since)
+            except ValueError:
+                since = ''
+            missing = [word for word, value in (('hold-owner', owner), ('hold-since', since)) if not value]
+            if missing:
+                print(f'  {name}: HOLD INCOMPLETE (no {" and no ".join(missing)})')
+                status |= 1
+            stamp = ''.join(f'; {label} {value}' for label, value in (('owner', owner), ('since', since)) if value)
+            held.append((since, name, f'{" ".join(reason.split())}{stamp}'))
             continue
         parent = repo_name(info(repo)['parent']['full_name'])
         base = info(parent)['default_branch']
@@ -1277,6 +1350,9 @@ for (repo, branch), reason in sorted(targets.items()):
                 status |= 1
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         unchecked(name, 'upstream default-branch comparison unavailable')
+# Oldest hold first; an undated one leads.
+for _, name, text in sorted(held):
+    print(f'  {name}: HELD ({text})')
 sys.exit(status)
 PY
   fork_rc=$?

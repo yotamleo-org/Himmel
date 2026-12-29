@@ -1509,6 +1509,11 @@ case "$*" in
       *) exit 1 ;;
     esac ;;
   'api repos/upstream/'*/tags*) printf 'v1.0.0\n' ;;
+  'api search/issues?'*)
+    [ "${SEARCH_FAIL:-0}" = 1 ] && exit 1
+    printf '{"total_count":1,"items":[{"repository_url":"https://api.github.com/repos/%s"}]}\n' "${OPEN_PR_REPO:-kepano/obsidian-skills}" ;;
+  'api repos/upstream/current/pulls/31') printf '{"state":"closed","merged_at":"2026-01-02T00:00:00Z"}\n' ;;
+  'api repos/upstream/current/pulls/32') printf '{"state":"open","merged_at":null}\n' ;;
   'api repos/upstream/fast') printf '{"default_branch":"main"}\n' ;;
   'api repos/upstream/'*) printf '{"default_branch":"trunk"}\n' ;;
   *) exit 1 ;;
@@ -1631,8 +1636,32 @@ PY
 export FORK_OWNER
 if [ -f "$W17/ci-wording" ]; then ok "model wording: the nightly job hands its page list on"; else bad "model wording: the nightly job drops the block"; fi
 fork_out="$(FORK_NAME=home-assistant.io DRIFT_ADAPTERS="$W17/ha-adapters.json" fork_run)"; fork_rc=$?
-if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && ! grepq "$fork_out" "home-assistant.io"; then ok "fork-behind: CI-rebuilt registry lists no Home Assistant fork"; else bad "fork-behind: a Home Assistant fork is listed or the fork section aborted (adapter row and discovery); $fork_out"; fi
+if grepq "$fork_out" "== fork branches" && ! grepq "$fork_out" -E 'fork (inventory|registry): .*UNCHECKED' && grepq "$fork_out" 'home-assistant.io: EXCLUDED (' && ! grepq "$fork_out" -E 'home-assistant.io@'; then ok "fork-behind: CI-rebuilt registry reads the Home Assistant fork as excluded, never compared"; else bad "fork-behind: a Home Assistant fork is compared or missing from the report (adapter row and discovery); $fork_out"; fi
 unset FORK_OWNER
+
+printf '{"plugins":[]}' > "$W17/m.json"
+printf '{}' > "$W17/u.json"
+one_fork() {
+  printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current"%s}]}' "$1" > "$W17/reg.json"
+  fork_run
+}
+cov="$(one_fork '')"
+if grepq "$cov" 'yotamleo/fast: UNREGISTERED' && ! grepq "$cov" 'yotamleo/current: UNREGISTERED'; then ok "coverage: a public fork with no row is a finding"; else bad "coverage: unregistered fork not reported; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#31","hold-reason":"carries #31","hold-owner":"ann","hold-since":"2026-01-01"')"
+if grepq "$cov" 'yotamleo/current@main: RETIRE .*upstream/current#31 is merged' && ! grepq "$cov" -E 'yotamleo/current@main: (HELD|CURRENT)'; then ok "coverage: a merged upstream pull request says retire, over its hold"; else bad "coverage: merged upstream PR not a finding; $cov"; fi
+cov="$(one_fork ',"upstream-pr":"upstream/current#32","role":"upstream-contribution"')"
+cov_open="$(OPEN_PR_REPO=upstream/current one_fork ',"upstream-pr":"upstream/current#32","role":"upstream-contribution"')"
+if grepq "$cov_open" 'yotamleo/current@main: CURRENT' && ! grepq "$cov_open" -E 'yotamleo/current.*(RETIRE|ARCHIVE IT|HOLD)'; then ok "coverage: a used, current fork with an open pull request gives no finding"; else bad "coverage: a used fork was flagged; $cov_open"; fi
+if grepq "$cov" 'yotamleo/current@main: ARCHIVE IT' && ! grepq "$cov" 'yotamleo/current@main: CURRENT'; then ok "coverage: an unused fork says archive it and leaves the behind list"; else bad "coverage: unused fork not reported; $cov"; fi
+cov="$(SEARCH_FAIL=1 one_fork ',"role":"dormant"')"
+if grepq "$cov" 'yotamleo/current@main: .*UNCHECKED' && ! grepq "$cov" 'ARCHIVE IT'; then ok "coverage: a failed pull request search never claims a fork unused"; else bad "coverage: failed search read as unused; $cov"; fi
+cov="$(one_fork ',"hold-reason":"undated"')"
+if grepq "$cov" 'yotamleo/current@main: HOLD INCOMPLETE (no hold-owner and no hold-since)'; then ok "coverage: a hold without owner and day is a finding"; else bad "coverage: undated hold passed; $cov"; fi
+printf '{"entries":[],"forks":[{"fork_repo":"yotamleo/current","hold-reason":"newer","hold-owner":"bob","hold-since":"2026-02-01"},{"fork_repo":"yotamleo/held","hold-reason":"older","hold-owner":"ann","hold-since":"2026-01-01"}]}' > "$W17/reg.json"
+cov="$(fork_run)"
+order="$(printf '%s\n' "$cov" | grep ': HELD (' | sed 's/^ *\([^@]*\)@.*/\1/' | tr '\n' ' ')"
+if [ "$order" = "yotamleo/held yotamleo/current " ] && ! grepq "$cov" 'HOLD INCOMPLETE'; then ok "coverage: complete holds are listed oldest first"; else bad "coverage: held order '$order'; $cov"; fi
+
 rm -rf "$W17"
 
 W18="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-w18.XXXXXX")" || { bad "hold fixtures: mktemp -d failed"; exit 1; }; mkdir -p "$W18/bin" "$W18/state"
