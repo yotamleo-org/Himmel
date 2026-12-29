@@ -411,7 +411,9 @@ reject_t3add 2 "$t3d" --notice
 reject_t3add 2 "$t3d" --kind ask --kind task
 reject_t3add 2 "$t3d" "$t1" --kind ask
 reject_t3add 1 "$t3d" --thread 'thr:abc%20_1-2' --kind ask
-bash "$SCRIPT" t3 unbind "$t3add" z1 >/dev/null 2>&1
+bash "$SCRIPT" t3 unbind "$t3add" z1 >/dev/null 2>&1; rc=$?
+check '11. unbind succeeds before trying to add the released thread' 0 "$rc"
+check '11. unbind records the released thread' z1 "$(jq -r '.t3_tombstones[0].thread' "$t3add")"
 before="$(cat "$t3add" 2>/dev/null)"
 reject_t3add 1 "$t3d" --thread z1 --kind ask
 
