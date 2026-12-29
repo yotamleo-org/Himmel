@@ -722,25 +722,30 @@ async function readStoreAsync(env: Env): Promise<StoreRows> {
 const verdictFile = (env: Env) => env.CADENCE_USAGE_LEDGER || join(env.HOME ?? "", ".himmel", "cadence-ledger.jsonl");
 export const readVerdictLedger = (env: Env): VerdictRow[] => (jsonLines(verdictFile(env), () => true) as VerdictRow[]).filter((r) => r && typeof r.ts === "string");
 
-function dailyCost(base: CostModel, t3: T3Section): CostModel["daily"] {
+function dailyCost(base: CostModel, t3: T3Section, phaseRows: PhaseCostRow[]): CostModel["daily"] {
   if (base.state !== "ok" && t3.state !== "ok") return undefined;
   const amounts = new Map<string, number>();
-  if (base.usd != null) amounts.set("claudeAgent", base.usd);
+  const phasePlans = new Set<string>();
+  for (const r of phaseRows) {
+    if (r.day !== base.day || base.state !== "ok") continue;
+    const id = r.lane === "claude" ? "claudeAgent" : r.lane === "codex" ? "codex" : "Other";
+    phasePlans.add(id);
+    if (r.usd != null) amounts.set(id, (amounts.get(id) ?? 0) + r.usd);
+  }
   const gaps: string[] = [];
   if (t3.state !== "ok") gaps.push(t3.reason ?? "No T3 Code usage recorded for this day");
-  if (base.mark === "unpriced") gaps.push("Some Claude calls have no price");
-  if (base.state !== "ok" && t3.providers.some((p) => p.id === "claudeAgent")) gaps.push("Claude usage outside T3 Code is missing");
+  if (base.mark === "unpriced") gaps.push("Some transcript calls have no price");
+  if (!phasePlans.has("claudeAgent") && t3.providers.some((p) => p.id === "claudeAgent")) gaps.push("Claude usage outside T3 Code is missing");
   if (t3.providers.some((p) => p.id === "antigravity")) gaps.push("Antigravity reads low against T3 Code's own history");
   for (const id of ["claudeAgent", "codex", "antigravity"]) {
-    if (id === "claudeAgent" && base.calls) continue;
-    if (!t3.providers.some((p) => p.id === id)) gaps.push(`${t3Plan(id)} usage missing`);
+    if (!phasePlans.has(id) && !t3.providers.some((p) => p.id === id)) gaps.push(`${t3Plan(id)} usage missing`);
   }
   for (const p of t3.providers) {
-    if (p.usd != null) amounts.set(p.id, round((amounts.get(p.id) ?? 0) + p.usd, 4));
+    if (p.usd != null) amounts.set(p.id, (amounts.get(p.id) ?? 0) + p.usd);
     if (p.incomplete) gaps.push(`${p.name} usage ${p.mark === "nocount" && !amounts.has(p.id) ? "missing" : "incomplete"}`);
   }
   for (const m of t3.models) if (m.mark === "unpriced") gaps.push(`${m.name} has no price`);
-  const providers = [...amounts].map(([id, usd]) => ({ name: t3Plan(id), usd }));
+  const providers = [...amounts].map(([id, usd]) => ({ name: t3Plan(id), usd: round(usd, 4) }));
   const usd = base.usd == null && t3.usd == null ? null : round((base.usd ?? 0) + (t3.usd ?? 0), 4);
   return { usd, providers, gaps };
 }
@@ -765,7 +770,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   if (!turns && t3Db && mayExist(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
   const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
   return {
-    ...base, days: [...new Set([...base.days, ...t3.days])].sort().reverse(), daily: dailyCost(base, t3), t3, route, fable,
+    ...base, days: [...new Set([...base.days, ...t3.days])].sort().reverse(), daily: dailyCost(base, t3, rows.phase), t3, route, fable,
     ...(copied ? { tooHigh: TOO_HIGH } : {}),
   };
 }
@@ -860,7 +865,7 @@ function costFromTelemetry(env: Env, day: string | undefined, now: number | unde
   const base: CostModel = out.state === "ok" || out.state === "stale" ? buildCostModel(rows, day) : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
   const t3: T3Section = { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` };
   return {
-    ...base, coverageNote: telemetryNote(telemetry), telemetry, daily: dailyCost(base, t3), t3,
+    ...base, coverageNote: telemetryNote(telemetry), telemetry, daily: dailyCost(base, t3, rows), t3,
     route: { state: "nostore", day: base.day, ...ROUTE_EMPTY, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
     fable: { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
   };

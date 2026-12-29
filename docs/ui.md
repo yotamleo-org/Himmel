@@ -197,8 +197,9 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),
   `#/workflow` (the development graph and its guided walkthroughs,
-  the same graph as the docs page), `#/cost` (Cost by phase: the day's dollars with how they were got,
-  then each phase of the work and the parts it is made of. A phase row opens to its parts, each with its
+  the same graph as the docs page), `#/cost` (Recorded cost shows the day's list-price total by plan
+  and any gaps, adding T3 Code usage to transcript costs and skipping Claude sessions already priced there.
+  Cost by phase shows how the transcript costs break down. A phase row opens to its parts, each with its
   dollars, its share of the phase and a bar; every figure says whether it is counted (read from a ledger or
   the session's own usage), derived (a counted total split by the last tool a call read) or has no price
   yet, and a part no record splits says "not countable yet" and shows no number. Under it a **T3 Code**

@@ -325,6 +325,24 @@ test("cost: Claude usage is incomplete, not missing, when the figure already hol
   expect(m.daily?.gaps).not.toContain("Claude usage missing");
 });
 
+test("cost: GPT calls in Claude transcripts count toward Codex for the selected day", () => {
+  const { env } = makeT3Home([T3_TURNS[2]], T3_TITLES);
+  const gpt = row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 });
+  appendFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), [gpt, { ...gpt, day: T3_DAY }].map((r) => JSON.stringify(r) + "\n").join(""));
+
+  const only = readCost(env, DAY).daily!;
+  expect(only.usd).toBe(2);
+  expect(only.providers).toEqual([{ name: "Codex", usd: 2 }]);
+  expect(only.gaps).not.toContain("Codex usage missing");
+  expect(only.gaps).toContain("Claude usage missing");
+
+  const both = readCost(env, T3_DAY).daily!;
+  expect(both.usd).toBe(3.44);
+  expect(both.providers).toHaveLength(2);
+  expect(both.providers).toContainEqual({ name: "Claude", usd: 1 });
+  expect(both.providers).toContainEqual({ name: "Codex", usd: 2.44 });
+});
+
 test("cost: the first figure adds the day's providers and counts a shared Claude call once", async () => {
   const usage = use(200_000, 0, 0, 20_000);
   const at = `${T3_DAY}T12:00:00Z`;
@@ -1199,6 +1217,19 @@ test("I4/I5/I10 telemetry mode: the Cost page model from the store equals the le
   expect(storeScans()).toBe(scans);
   expect(t3Reads()).toBe(turns);
   expect(ledgerReads()).toBe(ledger);
+});
+
+test("cost: telemetry keeps mixed transcript costs separate from Codex dollars", async () => {
+  const w = costWorld();
+  w.writeUsage([
+    row({ phase: "build", lane: "codex", model: "gpt-6.1-sol", usd: 2 }),
+    row({ phase: "review", lane: "other", model: "claude-sonnet-5-5,gpt-6.1-sol", calls: 2, usd: 3 }),
+  ]);
+  w.ingestLedgers();
+  const daily = (await readCostAsync(w.env, DAY)).daily!;
+  expect(daily.usd).toBe(5);
+  expect(daily.providers).toContainEqual({ name: "Codex", usd: 2 });
+  expect(daily.providers).toContainEqual({ name: "Other", usd: 3 });
 });
 
 test("I10 telemetry mode: the sections the store does not carry yet say so, and no T3 database is opened for them", async () => {
