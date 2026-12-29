@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a line inserted above every target the workflow page cites no longer fails the page drift suite while a reworded target still does, and two merges that are each green alone fail the profile matrix suite once combined, which the push-to-main job runs from the tree-invariant list.
 # verify: fix
-# mutate: scripts/ci/run-tree-invariant-suites.sh::*) bash "$1" ;; esac > "$log" 2>&1 && return 0
+# mutate: scripts/ci/run-tree-invariant-suites.sh::*.mjs) node --test "$1" ;;
 set -u
 # not-shown: the Actions run itself (https://docs.github.com/actions), the alert issue workflow-red.yml opens, and the other rows of the tree-invariant list
 cd "${EVIDENCE_REPO:-.}" || exit 2
