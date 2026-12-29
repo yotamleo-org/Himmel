@@ -1106,6 +1106,93 @@ function collectMemberOutput(result, basename, stdout, stderr, st, run) {
   return undefined;
 }
 
+const LEG = ['HIMMEL_WORKER', 'HIMMEL_CONSOLE_LEG'];
+const SUBJECT_ROWS = new Map(Object.entries({
+  'guard-merge-compound.sh': { words: ['merge-on-green'] },
+  'check-cr-marker-on-pr-create.sh': { words: ['gh'] },
+  'block-fork-sync-pr.sh': { words: ['gh'] },
+  'block-jira-compound-write.sh': { words: ['jira'] },
+  'block-tail-pipe-on-gates.sh': { words: ['.sh'] },
+  'read-clamp.sh': { need: ['HIMMEL_CONSOLE_LEG'] },
+  'block-git-stash.sh': { words: ['stash', 'update-ref', 'symbolic-ref'] },
+  'block-bare-qmd-query.sh': { words: ['qmd', 'tmux', 'screen', 'pwsh', 'powershell'] },
+  'block-rogue-claude-schedule.sh': { words: ['claude'] },
+  'guard-relay-writes.sh': { need: ['HIMMEL_CONSOLE_RELAY'] },
+  'block-subagent-release-operator.sh': { words: ['release', 'decision', 'chief-target'], whole: true },
+  'block-station-load-test.sh': { need: LEG, words: ['xargs', 'parallel', 'stress', '.sh', '.bash', '.py', '.js', '.mjs', '.cjs'] },
+  'block-unbounded-tmp-walk.sh': { words: ['himmel_tmp'], whole: true },
+  'guard-chief-ctl-role.sh': { words: ['chief', 'thread-doc', 'himmel_cp_token_file', 'chief_ctl_role_ok', 'succeed-token-file', 'env'], whole: true },
+  'guard-outside-issue-create.sh': { words: ['issue', 'sh', 'env'] },
+  'allow-thread-resolve.sh': { words: ['thread-resolve-action-cli'] },
+  'block-docker-privesc.sh': { words: ['docker', 'podman'] },
+  'block-infra-destroy.sh': { words: ['terraform', 'tofu', 'terragrunt', 'pulumi', 'kubectl', 'oc', 'helm', 'aws', 'gcloud', 'az', 'psql', 'mysql', 'mariadb', 'sqlite3', 'sqlcmd', 'duckdb', 'clickhouse-client', 'mongosh', 'redis-cli', 'valkey-cli', 'dropdb', 'dropuser', 'mysqladmin', 'prisma', 'docker', 'podman'] },
+  'block-merged-pr-commit.sh': { words: ['commit'] },
+  'block-unresolved-cr-merge.sh': { words: ['merge'] },
+  'block-worker-write-fence.sh': { need: LEG },
+  'block-graphify-egress.sh': { words: ['graphify'] },
+  'block-lesson-enforcement-writes.sh': { need: ['HIMMEL_LESSON_LOOP'] },
+  'guard-chief-foreground.sh': { need: ['HIMMEL_CONSOLE_DOC'] },
+  'guard-chief-kill.sh': { need: ['HIMMEL_CONSOLE_DOC'] },
+  'block-agent-native-egress.sh': { words: ['agent-native', 'agent_native', 'higgsfield', '\\u'], whole: true },
+  'guard-judge-writes.sh': { words: ['judge'], whole: true, or: ['HIMMEL_CONSOLE_JUDGE'] },
+  'guard-rm-writes.sh': { words: ['release'], whole: true, or: ['HIMMEL_RELEASE_MANAGER', 'HIMMEL_SIGNER'] },
+  'block-vault-sweep.sh': { need: ['HIMMEL_VAULT_SWEEP_DENY'] },
+}));
+const PLAIN_COMMAND_RE = /^[A-Za-z0-9 _./:=,@+%-]+$/;
+const SUBJECT_LIBS = ['lib/hook-jq.sh', 'lib/guard-unwrap.sh', '../lib/workflow-guards.sh'];
+
+function readable(file) {
+  try {
+    fs.accessSync(file, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function subjectCall(call, raw) {
+  const command = call && call.tool_name === 'Bash' && call.tool_input ? call.tool_input.command : null;
+  if (typeof command !== 'string' || !PLAIN_COMMAND_RE.test(command)) return null;
+  const lower = command.toLowerCase();
+  if (lower.includes('eval')) return null;
+  if (!(process.env.PATH || '').split(path.delimiter).some((dir) => dir && readable(path.join(dir, 'jq')))) return null;
+  let on = false;
+  try {
+    on = fs.readFileSync(path.join(os.homedir(), '.himmel', 'chain-subject.conf'), 'utf8').trim() === 'on';
+  } catch {
+    on = false;
+  }
+  return { command: lower, whole: String(raw).toLowerCase(), on };
+}
+
+function subjectAbsent(member, subject) {
+  const row = subject && SUBJECT_ROWS.get(path.basename(member));
+  if (!row || !readable(member)) return false;
+  const dir = path.dirname(member);
+  if (path.basename(path.dirname(dir)) === 'scripts' && !SUBJECT_LIBS.every((lib) => readable(path.join(dir, lib)))) return false;
+  const set = (name) => Boolean(process.env[name]);
+  if (row.need && !row.need.some(set)) return true;
+  if (!row.words || (row.or && row.or.some(set))) return false;
+  const text = row.whole ? subject.whole : subject.command;
+  return !row.words.some((word) => text.includes(word));
+}
+
+function subjectNote(file, line) {
+  try {
+    const dir = path.join(os.homedir(), '.himmel', 'log', 'subject');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(path.join(dir, file), `${line}\n`, { mode: 0o600 });
+  } catch {
+    return;
+  }
+}
+
+function subjectCount(member, result) {
+  const name = path.basename(member);
+  subjectNote('would-skip.log', name);
+  if (result.status !== 0 || result.stdout || result.stderr) subjectNote('answered.log', `${name} ${result.status}`);
+}
+
 function runChainMember(member, ctx, st) {
   const basename = path.basename(member);
   st.occurrence = (st.occurrences.get(basename) || 0) + 1;
@@ -1123,6 +1210,11 @@ function runChainMember(member, ctx, st) {
     });
     return skipped ? undefined : gated;
   }
+  const absent = subjectAbsent(member, ctx.subject);
+  if (absent && ctx.subject.on) {
+    st.runs.push({ member: basename, occurrence: st.occurrence, outcome: 'skip', reason: 'SUBJECT', elapsed: 0 });
+    return undefined;
+  }
   const mustRun = MUST_RUN_CHAIN_MEMBERS.has(basename);
   const win = memberTimeBounds(mustRun, ctx.input, ctx, st);
   const { bound, starved } = win;
@@ -1132,6 +1224,7 @@ function runChainMember(member, ctx, st) {
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
   recordHookFault(ctx.hookInput, member, result);
+  if (absent) subjectCount(member, result);
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
@@ -1456,6 +1549,7 @@ function runChain(members, lifecycle = false, entryTimeoutS = null) {
     integrityCache,
     input: guardPayload(memberInput, memberCall),
     hookInput,
+    subject: subjectCall(memberCall, memberInput),
     fast: { verdict: 'none', reason: claudeLane(input, hookInput, memberInput) ? 'not-consulted' : 'lane' },
     sessionId,
     startedAt: chainStartedAt,
@@ -1680,8 +1774,11 @@ async function runEachMember(spec, ctx, st) {
   const bound = spec.windowMs;
   const left = Math.max(0, Math.floor(ctx.entryDeadline - performance.now()));
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
+  const absent = subjectAbsent(script, ctx.subject);
+  if (absent && ctx.subject.on) return undefined;
   const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
   recordHookFault(ctx.hookInput, script, result);
+  if (absent) subjectCount(script, result);
   return judgeEach(result, script, { mustRun, bound, bash: ctx.bash }, st);
 }
 
@@ -1721,6 +1818,7 @@ async function judgeCall(members, entryTimeoutS) {
     integrityCache,
     input: translated.text,
     hookInput,
+    subject: subjectCall(parseJsonObject(translated.text), translated.text),
     sessionId,
     entryDeadline: entryTimeoutS * 1000 - EACH_ENTRY_RESERVE_MS,
   };
