@@ -231,6 +231,7 @@ echo "ok: co-located non-himmel hook survives re-wire (hook-object granularity)"
 user_pid=$!
 (
   export HIMMEL_PROVENANCE_DIR="$work/luna-prov"
+  export CLAUDE_CONFIG_DIR="$work/luna-claude-config"
   luna_projects
 ) > "$work/luna.log" 2>&1 &
 luna_pid=$!
