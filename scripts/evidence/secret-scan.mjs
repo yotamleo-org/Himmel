@@ -263,15 +263,16 @@ function dropScratchHome(lines) {
 }
 const SCRATCH_NEW = /^([a-z_]+)="?\$\(mktemp -d "\$(?:TMPDIR|HOME|\{TMPDIR:\?\}|\{HOME:\?\})\/[A-Za-z0-9_-]+\.XXXXXX"\)"? \|\| (.*)$/;
 const LEAVES = /^(?:exit [1-9]|\{ (?:echo "(?:[^"`\\$]|\$[1*@])*"(?: >&2)?; )?exit [1-9]; \})(?: *#.*)?$/;
-const LINK_MAKER = /symlink|(?<![\w-])(?:ln|tar|rsync|cpio|unzip)(?![\w-])|(?<![\w-])cp\s+(?:\S+\s+)*?-/;
+const LINK_MAKER = /symlink|(?<![\w-])(?:ln|tar|rsync|cpio|unzip)(?![\w-])|(?<![\w-])cp\s+(?:\S+\s+)*?-|(?<![\w-])git(?![\w-])[^;|&]*?\s(?:checkout|checkout-index|clone|restore|reset|switch|worktree|stash|pull|merge|rebase|apply|am|cherry-pick|read-tree|submodule)(?![\w-])/;
+const REDIRECTS = /(?<![\w-])(?:printf\s+-v\s*|(?:read|mapfile|readarray|unset|declare|typeset|local|export|readonly)(?:\s+[\w-]+)*\s+)["']?\$|(?<![\w-])(?:alias\s|function\s+(?:mktemp|echo|exit|cd)(?![\w-])|(?:mktemp|echo|exit|cd)\s*\(\))/;
 const RUNS_UNSEEN = /(?:^|[;&|({`]|(?<![\w-])(?:then|do|else))\s*(?:(?:builtin|command)\s+)?(?:source|eval|\.)\s/;
 function topLevel(before) {
     let depth = 0;
     const closed = before.every((l) => {
         if (/^\s*#/.test(l)) return true;
         const s = l.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '_').replace(/(^|\s)#.*$/, '');
-        if (/["']|<<|[\\&|]\s*$/.test(s)) return false;
-        for (const [t] of s.matchAll(/(?<![\w$-])(?:if|case|do|fi|esac|done)(?![\w-])|[{}()]/g)) depth += /^(?:if|case|do|\{|\()$/.test(t) ? 1 : -1;
+        if (/["']|<<|[\\&|]\s*$|(?<![\w$-])case(?![\w-])/.test(s)) return false;
+        for (const [t] of s.matchAll(/(?<![\w$-])(?:if|do|fi|done)(?![\w-])|[{}()]/g)) depth += /^(?:if|do|\{|\()$/.test(t) ? 1 : -1;
         return depth >= 0;
     });
     return closed && depth === 0;
@@ -305,14 +306,15 @@ function scratchLine(lines, name) {
     return only && made.length === 1 && topLevel(lines.slice(0, made[0])) ? made[0] : -1;
 }
 function dropScratchPaths(lines) {
-    if (lines.some((l) => !/^\s*#/.test(l) && (LINK_MAKER.test(l) || RUNS_UNSEEN.test(l)))) return lines;
+    const unsure = (l) => LINK_MAKER.test(l.replace(/(?<=[\s=<>(])"\$[a-z_]+\/[A-Za-z0-9._\/-]+"/g, '""')) || RUNS_UNSEEN.test(l) || REDIRECTS.test(l);
+    if (lines.some((l) => !/^\s*#/.test(l) && unsure(l))) return lines;
     const roots = lines.map((l) => SCRATCH_NEW.exec(l)?.[1]).filter(Boolean)
         .map((name) => ({ name, at: scratchLine(lines, name) })).filter((r) => r.at >= 0);
     return lines.map((l, i) => {
         const names = roots.filter((r) => i > r.at).map((r) => r.name).join('|');
         if (names === '') return l;
-        const path = new RegExp(`(?<=^|[\\s=<>(])"\\$(?:(?:${names})|\\{(?:${names})\\})((?:/[A-Za-z0-9._-]+)+)/?"(?=$|[\\s;|&<>)])`, 'g');
-        return l.replace(path, (m, p) => (noTraversal(p) ? '""' : m));
+        const path = new RegExp(`(?<=^|[\\s=<>(])"\\$(?:(?:${names})|\\{(?:${names})\\})((?:/[A-Za-z0-9._-]+)+)/?"(?=$|[\\s;|&<>)])|'[^']*'|"(?:[^"\\\\]|\\\\.)*"`, 'g');
+        return l.replace(path, (m, p) => (p !== undefined && noTraversal(p) ? '""' : m));
     });
 }
 function scanDriver(lines, add) {

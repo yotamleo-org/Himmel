@@ -467,7 +467,7 @@ CANON='w="$(cd "$w" && pwd -P)" || exit 2'
 printf '%s\n' "$HDR" '# made in w' "$MK" "$CANON" 'mkdir -p "$w/fh/.himmel/state" "$w/a"' \
     'printf x > "$w/root/.env"' 'cat "$w/layer/credentials" "$w/home/x" "$w/.env.local"' \
     'ls "$w/run/user" "$w/keyring"; echo "${w}" "$w"' 'test -w "$w" && cat "${w}/.env"' \
-    'fail() { echo "claim fails: $1"; exit 1; }' "$MKH" 'mkdir "$base/h/.himmel-fixture"' > "$F/own.sh"
+    'fail() { echo "claim fails: $1"; exit 1; }' "$MKH" 'mkdir "$base/h/.himmel-fixture"' 'cat "$w/rsync/.env" "$w/ln/.env"' 'git -C "$w" status' > "$F/own.sh"
 out="$(node "$SCAN" --driver "$F/own.sh" 2>&1)" && pass "(14296) a name in a path under the script's own scratch folder is accepted" || bad "(14296) own scratch: $out"
 n=0
 own_neg() {
@@ -522,6 +522,13 @@ own_bad 'a failure branch that returns before its exit' 4 "$MKT { return 0; exit
 own_bad 'a sourced file' 5 "$MK" 'source ./conf' "$USE"
 own_bad 'a file read with a dot' 5 "$MK" 'cd . && . ./conf' "$USE"
 own_bad 'built text run with eval' 5 "$MK" 'eval "$x"' "$USE"
+own_bad 'a function named mktemp' 5 'mktemp() { echo "$HOME"; }' "$MK" "$USE"
+own_bad 'made inside a case arm' 6 'case x in' "a) $MK ;;" 'esac' "$USE"
+own_bad 'made after a case' 7 'case x in' 'a)' 'esac' "$MK" "$USE"
+own_bad 'read into a name held in a variable' 5 "$MK" 'read -r "$x" <<< y' "$USE"
+own_bad 'printf into a name held in a variable' 5 "$MK" 'printf -v "$x" %s y' "$USE"
+own_bad 'a link checked out by git' 5 "$MK" 'git -C "$w/r" checkout -q x' 'cat "$w/r/.env"'
+own_bad 'a path that is only text in single quotes' 4 "$MK" "bash -c 'cat \"\$w/.env\"'"
 own_bad 'a link made with ln' 5 "$MK" 'ln -s "$HOME" "$w/h"' 'cat "$w/h/.env"'
 own_bad 'a link copied with cp -R' 5 "$MK" 'cp -R "$src" "$w/h"' 'cat "$w/h/.env"'
 own_bad 'a link made by a script language' 5 "$MK" 'node -e "fs.symlinkSync(a, b)"' "$USE"
