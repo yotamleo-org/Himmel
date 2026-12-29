@@ -73,7 +73,7 @@ expect removed-script-not-exempt 2 $? "" "$out"
 
 echo "5. the scheduler was only read"
 [ -r "$w/calls" ] || broke "call log"
-writes=$(grep -v '^crontab -l' "$w/calls" | grep -c . || true)
+writes=$(grep -vE '^(crontab -l|atq)' "$w/calls" | grep -c . || true)
 expect no-scheduler-write 0 "$writes" "" ""
 
 command -v jq >/dev/null 2>&1 || broke "jq is absent"

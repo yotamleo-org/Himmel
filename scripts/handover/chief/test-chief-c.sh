@@ -406,7 +406,7 @@ mk10877 d10877
 rcd10877=0
 CHIEF_SEED_TEST_DROP=N4 HANDOFF_FACTS_PRS="$tmp/prs10877.sh" chief next --bucket d10877dst --doc "$A10877" >"$tmp/d10877.out" 2>"$tmp/d10877.err" || rcd10877=$?
 check "10877 a forced drop of a live worker exits non-zero" "$([ "$rcd10877" -ne 0 ] && echo refused || echo "rc=$rcd10877")" "refused"
-check "10877 the forced-drop refusal names the worker" "$(grep -c 'N4' "$tmp/d10877.err")" "1"
+check "10877 the forced-drop refusal names the worker" "$(grep -cxF '  N4 DEMO-4-N4-worker.md' "$tmp/d10877.err")" "1"
 check "10877 a forced drop leaves no successor doc" "$([ -e "$root/tester/d10877dst/DEMO-nextleg-${today}B-chief.md" ] && echo yes || echo no)" "no"
 check "10877 a forced drop retires no manifest row" "$(jq -r '[.workers[].label] | join(",")' "${A10877%.md}.fleet.json" 2>/dev/null)" "N1,N2,N3,N4,N5,N9"
 rel10877

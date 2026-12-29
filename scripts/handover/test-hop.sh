@@ -159,6 +159,7 @@ assert_contains "T18 snapshot under own-checkout's HANDOVER_DIR, not the foreign
 
 out=$(bash "$HOP" --handover-root "$TMP/handovers/$SLUG" --message "banner" 2>&1)
 assert_contains "T19 live default run says nothing was scheduled" "Nothing was scheduled" "$out"
+assert_contains "T19 live default run prints the operator command" "claude --settings '" "$out"
 
 printf '# real handover\n' > "$TMP/real-handover.md"
 snap_before=$(find "$TMP/handovers/$SLUG" -name 'context-hop-*.md' | wc -l)
