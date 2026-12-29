@@ -1,10 +1,6 @@
 // `himmelctl ui` — config UI server.
 // Loopback only (hostname hard-coded), per-launch token on /api/*, Host check,
 // feed shelled from `himmelctl report --json` (execFile, no shell) and redacted.
-// P4 adds the two-step writes (spec A12-A14b): POST /api/preview runs an
-// action's dry-run and binds a single-use preview id; POST /api/run runs only
-// that bound argv under the machine-wide write lock, re-probes the row and
-// appends one audit line.
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -27,8 +23,8 @@ import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
 import { appendAudit } from "./audit";
-import { busRootOf, journalStream, resolveJournal } from "./agui/sse";
-import { procRootOf, readFleet, splitFleet, t3StoreFile, type Fleet } from "./agui/fleet";
+import { journalStream, resolveJournal } from "./agui/sse";
+import { procRootOf, readFleet, t3StoreAbsent, t3StoreFile, type Fleet } from "./agui/fleet";
 import { sessionFiles } from "./agui/journal-merge";
 import { readRollupWithJob } from "./rollup";
 import { readPhaseStats } from "./phase-stats";
@@ -46,7 +42,7 @@ import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
 import { readOrCreateToken } from "./token-file";
-import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, readOwed, refreshDrift, type DriftRefresh } from "./board";
+import { DRIFT_REFRESH_MS, driftCheck, driftFile, readBoardExtras, refreshDrift, type DriftRefresh } from "./board";
 import { legSync, readRoadmap } from "./roadmap";
 import { ISSUE_LIMIT, jiraMirrorDir, mergedSettings, readGithubIssues, settingsEnv, trackerSetting, trackerSources } from "./tracker-sources";
 import { readVm, writeVm } from "./vm-config";
@@ -68,7 +64,7 @@ const LOOPBACK = "127.0.0.1";
 const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
-const FEED_CACHE_MS = 30_000, FEED_RETRY_MS = 300_000;
+const FEED_CACHE_MS = 900_000, FEED_RETRY_MS = 300_000;
 const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
@@ -104,6 +100,7 @@ const STATIC: Record<string, [string, string]> = {
   "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
   "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
   "/status-now.js": ["status-now.js", "application/javascript; charset=utf-8"],
+  "/status-dropped.js": ["status-dropped.js", "application/javascript; charset=utf-8"],
   "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
   "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
   "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
@@ -336,6 +333,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const seen = new Set<string>();
   let literalsAt = -Infinity, literalsMemo: string[] = [], literalsEpoch = 0, literalsDirty = false;
   let storing = 0;
+  let literalsKnown = false, literalsFailed = false;
   let literalsRun: { done: Promise<void>; slow: boolean; epoch: number } | null = null;
   const NOT_SECRET_ENV = new Set(["HIMMEL_SECRETS_KEYRING", "HIMMEL_SECRETS_RUNTIME_DIR"]);
   const envForLiterals = () => Object.fromEntries(Object.entries(env).filter(([k]) => !NOT_SECRET_ENV.has(k)));
@@ -351,12 +349,15 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     let raw = "";
     try { raw = readFileSync(join(root, ".env"), "utf8"); } catch { }
     absorb(envValues(raw, parseDotEnv, envForLiterals()));
-    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env)));
+    let failed = false;
+    absorb(envValues("", parseDotEnv, await resolveSecretsAsync(root, SECRET_NAMES, env, () => { failed = true; })));
+    literalsFailed = failed;
+    literalsKnown ||= !failed;
     if (epoch === literalsEpoch) { literalsAt = now(); literalsDirty = false; }
   };
   const startLiteralsRead = (): { done: Promise<void>; slow: boolean; epoch: number } => {
     if (literalsRun && literalsRun.epoch === literalsEpoch) return literalsRun;
-    const run = { slow: false, epoch: literalsEpoch, done: readLiterals().catch(() => {}).finally(() => { if (literalsRun === run) literalsRun = null; }) };
+    const run = { slow: false, epoch: literalsEpoch, done: readLiterals().catch(() => { literalsFailed = true; }).finally(() => { if (literalsRun === run) literalsRun = null; }) };
     return literalsRun = run;
   };
   const invalidateLiterals = (): void => { literalsEpoch++; literalsAt = -Infinity; literalsDirty = true; };
@@ -558,7 +559,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
           before: null, after: null, ...(r.audit.ok ? {} : { outcome: "error" as const }) });
       } catch { auditFailed = true; }
     }
-    if (r.status === 200) { feedRun = null; feedLast = null; feedEpoch++; invalidateLiterals(); }
+    if (r.status === 200) { dropFeed(); invalidateLiterals(); }
     return json(auditFailed ? { ...r.body, audit: "failed" } : r.body, r.status);
   }
 
@@ -606,6 +607,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   let feedRun: FeedRun | null = null;
   let feedLast: { body: string; at: number } | null = null;
   let feedEpoch = 0;
+  const dropFeed = (): void => { feedRun = null; feedLast = null; feedEpoch++; };
+  const saved = (r: { status: number; body: unknown }): Response => { if (r.status === 200) dropFeed(); return json(redactOut(r.body), r.status); };
   const wake = (run: FeedRun) => { for (const w of run.waiters.splice(0)) w(); };
   function feedStart(force = false): FeedRun | null {
     if (feedRun && !feedRun.done) return feedRun;
@@ -717,9 +720,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return found;
   };
   const fleetPaths = async (fleet: Fleet): Promise<string[]> => {
-    const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env), bus = busRootOf(env, home);
+    const home = env.HOME || homedir(), proc = procRootOf(env), store = t3StoreFile(env);
     const dirs = [join(home, ".claude", "sessions")];
-    const paths = [...dirs, ...(store ? [store] : []), ...["log", "ack", "cur"].map((d) => join(bus, d))];
+    const paths = [...dirs, ...(store ? [store] : [])];
     await Promise.all(fleet.sessions.map(async (r) => {
       const doc = await lookUp(`doc:${r.name}`, () => findDoc(env.HANDOVER_DIR || "", r.name));
       if (doc) paths.push(doc);
@@ -755,19 +758,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   };
   type Served = { from: unknown; redaction: string; body: string; etag: string };
   const fleetServed = new Map<string, Served>();
-  async function fleetRoute(req: Request, part: "rows" | "edges"): Promise<Response> {
+  async function fleetRoute(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
-    const from = part === "rows" ? fleet : fleet.edges, key = `${part}\0${url.search}`;
+    const key = url.search;
     let hit = fleetServed.get(key);
-    if (!hit || hit.from !== from || hit.redaction !== redaction()) {
-      const split = splitFleet(fleet);
-      const body = maskLiterals(JSON.stringify(part === "rows" ? split.rows : { edges: split.edges }));
-      hit = remember(fleetServed, key, { from, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
+    if (!hit || hit.from !== fleet || hit.redaction !== redaction()) {
+      const body = maskLiterals(JSON.stringify(fleet));
+      hit = remember(fleetServed, key, { from: fleet, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
     }
     const { etag, body } = hit;
     const res = cached(req, etag, () => body);
-    if (part === "rows") res.headers.set("x-himmel-age-ms", String(now() - asOf));
+    res.headers.set("x-himmel-age-ms", String(now() - asOf));
     return res;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
@@ -850,6 +852,13 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (!session && !sameToken(req.headers.get("x-himmel-token"), token)) return new Response("unauthorized", { status: 401 });
       bump();
       await freshLiterals();
+      if (!literalsKnown && path !== "/api/mode") {
+        const res = json({ error: literalsFailed
+          ? "not ready yet: the secrets read failed. Check that bash is on PATH and the system keyring is running and unlocked (himmel-secrets status), then reload this page."
+          : "not ready yet: the keyring has not answered. Reload this page in a few seconds; if this stays, unlock or restart the system keyring." }, 503);
+        res.headers.set("retry-after", "2");
+        return res;
+      }
       if (req.method === "GET" && path === "/api/mode") return new Response(JSON.stringify({ readOnly: !!opts.readOnly }), { headers: { "content-type": "application/json", "cache-control": "no-store", "x-himmel-session": session ? "1" : "0" } });
       if (req.method === "GET" && path === "/api/projects") {
         const { current, list } = projectsNow();
@@ -861,7 +870,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         return c ? feedBody(c.body) : json({ state: "not-checked", project: other }, 404);
       }
       if (req.method === "GET" && path === "/api/feed") {
-        if (new URL(req.url).searchParams.get("refresh") === "1") { feedRun = null; feedLast = null; feedEpoch++; }
+        if (new URL(req.url).searchParams.get("refresh") === "1") dropFeed();
         return feedRoute();
       }
       if (path === "/api/tool-health") {
@@ -909,7 +918,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
         let t3At: number | undefined;
-        const t3Tree = async () => existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
+        const t3Tree = async () => !t3StoreAbsent(env) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
         const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);
@@ -917,7 +926,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
         const t3 = id === null ? await t3Tree() : undefined;
         const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined, t3, t3At }), redactOut));
+        const needs = id === null && snap.state.open ? await status.needs() : undefined;
+        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, needs, t3, t3At }), redactOut));
       }
       if (path === "/api/reports") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1013,9 +1023,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mirror = Object.fromEntries(["HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY"].filter((k) => benv[k]).map((k) => [k, benv[k]]));
         return json(redactOut(await readBoardExtras({ ...handover, ...mirror }, undefined, new URL(req.url).searchParams.get("v") || undefined)));
       }
-      if (path === "/api/agui/fleet" || path === "/api/agui/fleet-edges") {
+      if (path === "/api/agui/fleet") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return fleetRoute(req, path === "/api/agui/fleet" ? "rows" : "edges");
+        return fleetRoute(req);
       }
       if (path === "/api/agui/board" || path === "/api/agui/brief") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1042,7 +1052,6 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const body = guardStream(journalStream(found.path, {
           threadId: run, pollMs: opts.aguiPollMs ?? AGUI_POLL_MS, idleMs: opts.aguiIdleMs ?? AGUI_IDLE_MS, maxMs: opts.aguiMaxMs ?? AGUI_MAX_MS,
           redact: (v) => redactOut(v),
-          busRoot: busRootOf(env, env.HOME || homedir()),
           onClose: () => { active--; if (deferred && active === 0) { deferred = false; bump(); } },
         }));
         return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
@@ -1067,19 +1076,18 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       let b: unknown;
       try { b = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "bad json" }, 400);
-      if (path === "/api/review-gate") { const g = writeGate(env, b as Record<string, unknown>); return json(redactOut(g.body), g.status); }
-      if (path === "/api/api-roles") { const r = await saveRoles(b as Record<string, unknown>, env); return json(redactOut(r.body), r.status); }
-      if (path === "/api/graph-choices") { const g = await writeGraph(b as Record<string, unknown>, env, { session }); return json(redactOut(g.body), g.status); }
+      if (path === "/api/review-gate") return saved(writeGate(env, b as Record<string, unknown>));
+      if (path === "/api/api-roles") return saved(await saveRoles(b as Record<string, unknown>, env));
+      if (path === "/api/graph-choices") return saved(await writeGraph(b as Record<string, unknown>, env, { session }));
       if (path === "/api/fleet-cap") {
         const lock = acquireLock(lockPath);
         if ("busy" in lock) return json({ error: lock.busy }, 409);
         let c;
         try { c = writeCap(capEnvFile(), env, b as Record<string, unknown>); } finally { lock.release(); }
-        if (c.status === 200) { feedRun = null; feedLast = null; feedEpoch++; }
-        return json(redactOut(c.body), c.status);
+        return saved(c);
       }
       if (path === "/api/report-settings") { const r = writeReports(b as Record<string, unknown>); return json(redactOut(r.body), r.status); }
-      if (path === "/api/vm") { const v = writeVm(b as Record<string, unknown>, { session }); return json(redactOut(v.body), v.status); }
+      if (path === "/api/vm") return saved(writeVm(b as Record<string, unknown>, { session }));
       if (path === "/api/roadmap/write") return roadmapWriteRoute(b as Record<string, unknown>);
       if (path === "/api/setup/secret") return setupWriteRoute(() => secretWrite(b as Record<string, unknown>, { ...setupOpts, serviceMode: !!opts.noIdle, session }));
       if (path === "/api/setup/telegram-group") return setupWriteRoute(() => telegramGroupWrite(b as Record<string, unknown>, { env, home: setupOpts.home, session }));
@@ -1089,7 +1097,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       if (path === "/api/preview") return previewRoute(b as Record<string, unknown>);
       let started = false;
       const res = await runRoute(b as Record<string, unknown>, () => { started = true; });
-      if (started) { feedRun = null; feedLast = null; feedEpoch++; }
+      if (started) dropFeed();
       return res;
     }
     if (req.method === "GET" && path === "/agui") return new Response(null, { status: 308, headers: { location: "/agui/" } });

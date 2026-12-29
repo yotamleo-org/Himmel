@@ -460,6 +460,7 @@ printf 'himmel_github_token_vm2=%s\n' "$TTREAD" > "$tmp/ttroot/.env"
 : > "$tmp/emptyroot/.env"
 ln -s "$HERE/chief-kit/fixtures/gh-two-token-stub.sh" "$tmp/tt/gh"
 export GH_READ_ENV_ROOT="$tmp/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$tmp/himmelcfg"
+export HIMMEL_QUOTA_DIR="$tmp/quota"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 cat > "$tmp/csbin/gh" <<'STUB'
 #!/usr/bin/env bash

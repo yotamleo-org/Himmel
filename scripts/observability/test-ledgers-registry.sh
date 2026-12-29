@@ -286,6 +286,11 @@ if command -v node >/dev/null 2>&1; then
     exit 1
   fi
   echo "drift controls clean"
+
+  [ "${HIMMEL_JS_JOBS_RUN:-}" = 1 ] || if ! node "$DIR/writer-rotation.test.mjs"; then
+    echo "FAIL test-ledgers-registry"
+    exit 1
+  fi
 else
   echo "SKIP drift check (node not on PATH)"
 fi

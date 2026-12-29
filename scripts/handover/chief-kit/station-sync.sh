@@ -93,6 +93,7 @@ if [ -n "$HEAL" ]; then
             plugins) step=marketplace ;;
             jira_cli|qmd_fork) step="$comp" ;;
             bypass_daemon-*) step=bypass_daemon ;; # t13b-ok: maps the marker to himmel-update's own step; nothing is started here
+            cgroup_watch-failed) step=cgroup_watch ;;
             *) continue ;;
         esac
         case " $heal_want " in *" $step "*) ;; *) heal_want="$heal_want $step" ;; esac
@@ -120,29 +121,80 @@ bypass_step() {
     fi
 }
 
+CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
+CUI_OWED="$HOME/.himmel/state/config-ui-restart-owed"
+GH="${SS_GH:-$GH_READ_BIN}"
+cui_waiting=""; cui_due=""; cui_keep=""; cui_ready=""
+cui_query() (
+    cd "$PRIMARY" && "$GH" pr view "$1" --json baseRefName,files,mergeCommit -q '"PR-MERGE \(.baseRefName) \(.mergeCommit.oid // "")", .files[].path' </dev/null
+)
+cui_why() { echo "SKIP config_ui $1: the Status page restart is owed (list: $CUI_OWED)"; }
+cui_owe() {
+    mkdir -p "${CUI_OWED%/*}" 2>/dev/null
+    grep -qxF -- "$1" "$CUI_OWED" 2>/dev/null || printf '%s\n' "$1" >> "$CUI_OWED"
+}
+cui_held() {
+    case "$1" in ''|*[!0-9a-f]*) return 1 ;; esac
+    git -C "$PRIMARY" merge-base --is-ancestor "$1" HEAD 2>/dev/null
+}
+cui_built() {
+    local tree built
+    [ ! -f "$CUI_PENDING" ] || return 1
+    tree="$(git -C "$PRIMARY" rev-parse -q --verify HEAD:scripts/config-ui 2>/dev/null)" || return 1 # swallow-ok: no tree reads as not built, so the restart stays due
+    built="$(cat "$HOME/.himmel/state/config-ui-built-tree" 2>/dev/null)" || return 1 # swallow-ok: no stamp reads as not built, so the restart stays due
+    [ "$built" = "$tree" ]
+}
+cui_files_commit() (
+    cd "$PRIMARY" && GH_READ_TIMEOUT=15 "$GH" api 'repos/{owner}/{repo}/commits?sha=main&path=scripts/config-ui&per_page=1' --jq '.[0].sha' </dev/null 2>/dev/null
+)
+cui_check() {
+    local line="$1" oid="$1" base="" ans
+    case "$line" in
+    files)
+        oid="$(cui_files_commit)" || oid="" # swallow-ok: keep the notification until GitHub answers
+        case "$oid" in ''|*[!0-9a-f]*) oid="" ;; *) line="$oid" ;; esac ;;
+    "pr "*)
+        oid=""
+        if ans="$(cui_query "${line#pr }")"; then
+            read -r _ base oid <<< "${ans%%$'\n'*}"
+            case "$base" in ''|main) ;; *) return 0 ;; esac
+            grep -q '^scripts/config-ui/' <<< "$ans" || return 0
+            [ -z "$oid" ] || line="$oid"
+        fi ;;
+    esac
+    if cui_held "$oid"; then
+        cui_built || { cui_due=1; cui_ready+="$line"$'\n'; }
+        return 0
+    fi
+    cui_keep+="$line"$'\n'; cui_waiting=1
+    if [ -n "$oid" ]; then cui_why "merge-not-in-checkout $oid"; else cui_why "merge-commit-not-known $line"; fi
+}
+
 if [ -n "$HEAL" ]; then paths=""
 elif [ -n "$PR" ]; then
-    GH="${SS_GH:-$GH_READ_BIN}"
-    paths="$(cd "$PRIMARY" && "$GH" pr view "$PR" --json baseRefName,files,mergeCommit -q '"PR-MERGE \(.baseRefName) \(.mergeCommit.oid // "")", .files[].path' 2>/dev/null)" \
+    paths="$(cui_query "$PR" 2>/dev/null)" \
         || { bypass_step
-             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}" > "$STATE" 2>/dev/null
+             "${UPDATE[@]}" --only cgroup_watch >/dev/null 2>&1; rc=$?
+             echo "STEP cgroup_watch rc=$rc"
+             [ "$rc" -eq 0 ] || BYPASS_MARK="${BYPASS_MARK:+$BYPASS_MARK,}cgroup_watch-failed"
+             if cui_owe "pr $PR"; then cui_why "merge-commit-not-known pr $PR"; else cui_waiting=1; cui_why "mark-not-written"; fi
+             mkdir -p "$(dirname "$STATE")" 2>/dev/null && echo "BEHIND:unverified${BYPASS_MARK:+,$BYPASS_MARK}${owed_before:+,$owed_before}${cui_waiting:+,config_ui-waiting}" > "$STATE" 2>/dev/null
              echo "STATION=failed:gh-pr-view"; exit 0; }
 elif [ "$FILES" = "-" ]; then paths="$(cat)"
 else paths="$(cat "$FILES")" || usage
 fi
 
-want=""; bridge=""; pr_base=""; pr_oid=""
+want=""; bridge=""; cui=""; pr_base=""; pr_oid=""
 case "$paths" in "PR-MERGE "*) read -r _ pr_base pr_oid <<< "${paths%%$'\n'*}"; paths="${paths#*$'\n'}" ;; esac
 add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
-CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
-[ ! -f "$CUI_PENDING" ] || add config_ui
 [ -n "$HEAL" ] || add bypass_daemon # t13b-ok: every non-heal sync asks the existing step; it restarts only a stale unit
+[ -n "$HEAL" ] || add cgroup_watch
 for step in $heal_want; do add "$step"; done
 while IFS= read -r p; do
     case "$p" in
         marketplace/*) add marketplace ;;
         scripts/jira/*) add jira_cli ;;
-        scripts/config-ui/*) add config_ui ;;
+        scripts/config-ui/*) cui=1 ;;
         scripts/lib/qmd-bin.sh) add qmd_fork ;;
         scripts/lib/graphify-bin.sh) add graphify ;;
         templates/luna-second-brain/*) add luna_template ;;
@@ -154,6 +206,38 @@ done <<EOF
 $paths
 EOF
 case "$pr_base" in ''|main) ;; *) bridge="" ;; esac
+if [ -n "$cui" ] && [ -n "$PR" ]; then
+    if ! cui_held "$pr_oid"; then
+        case "$pr_base" in
+            ''|main) cui_owe "${pr_oid:-pr $PR}" || { cui_waiting=1; cui_why "mark-not-written"; } ;;
+        esac
+        cui=""
+    elif cui_built; then cui=""
+    fi
+elif [ -n "$cui" ]; then
+    if git -C "$PRIMARY" config --get-regexp '^remote\..*\.url$' >/dev/null 2>&1; then
+        newest=files
+    else
+        newest="$(git -C "$PRIMARY" log -1 --format=%H origin/main -- scripts/config-ui 2>/dev/null)" || newest="" # swallow-ok: no answer keeps the step due
+    fi
+    if [ -n "$newest" ]; then
+        if ! cui_owe "$newest"; then
+            cui_check "$newest"
+            [ -z "$cui_waiting" ] || cui_why "mark-not-written"
+        fi
+        cui=""
+    fi
+fi
+case ",${found#BEHIND:}," in *,config_ui-waiting,*) [ -f "$CUI_OWED" ] || cui_check files ;; esac
+cui_unread=""
+if [ -f "$CUI_OWED" ] && [ ! -r "$CUI_OWED" ]; then
+    cui_unread=1; cui_waiting=1; cui_why "list-unreadable"
+elif [ -f "$CUI_OWED" ]; then
+    while IFS= read -r owed_merge <&3; do
+        [ -z "$owed_merge" ] || cui_check "$owed_merge"
+    done 3< "$CUI_OWED"
+fi
+[ -z "$cui$cui_due" ] && [ ! -f "$CUI_PENDING" ] || add config_ui
 
 local_template_diff() {
     local vault="${SS_VAULT:-${LUNA_VAULT_PATH:-}}"
@@ -189,7 +273,7 @@ local_template_diff() {
 }
 
 refused=""; failed=""; heal_inactive=""
-for step in bypass_daemon marketplace jira_cli config_ui qmd_fork graphify luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
+for step in bypass_daemon cgroup_watch marketplace jira_cli config_ui qmd_fork graphify luna_template; do # t13b-ok: the bypass step runs first so slow steps never keep a stale launcher holding
     case " $want " in *" $step "*) ;; *) continue ;; esac
     if [ "$step" = bypass_daemon ]; then # t13b-ok: this branch runs the existing step through bypass_step
         bypass_step
@@ -217,6 +301,11 @@ EOF
     fi
 done
 
+case ",$failed," in *",config_ui-failed,"*) cui_keep+="$cui_ready" ;; esac
+if [ -n "$cui_unread" ]; then :
+elif [ -n "$cui_keep" ]; then printf '%s' "$cui_keep" | atomic_write "$CUI_OWED"
+else rm -f "$CUI_OWED"; fi
+
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
 BRIDGE_REC="$(dirname "$STATE")/bridge-restart.sha"
@@ -239,28 +328,42 @@ elif ! enabled="$("$SC" --user is-enabled "$BRIDGE_UNIT" 2>/dev/null)"; then # s
     [ -n "$enabled" ] || bridge_owed="$owed_before"
 else
     head="$(git -C "$PRIMARY" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || head="" # swallow-ok: an empty head holds the restart as git-unanswered
-    rec=""; mono=""; awaited=""
-    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
+    rec=""; mono=""; awaited=""; wait_head=""
+    { IFS= read -r rec; IFS= read -r mono; IFS= read -r awaited; IFS= read -r wait_head; } 2>/dev/null < "$BRIDGE_REC" # swallow-ok: no record reads as no remembered commit
     case "$rec" in ''|*[!0-9a-f]*) rec="" ;; esac
     [ -z "$rec" ] || git -C "$PRIMARY" cat-file -e "$rec^{commit}" 2>/dev/null || rec=""
     [ -n "$rec" ] || mono=""
+    [ "$awaited" != unnamed ] || awaited=""
+    case "$wait_head" in ''|*[!0-9a-f]*) wait_head="" ;; esac
+    [ -z "$wait_head" ] || git -C "$PRIMARY" cat-file -e "$wait_head^{commit}" 2>/dev/null || wait_head=""
+    [ -z "$rec" ] || wait_head=""
     due=""; hold=""
     if [ -z "$head" ]; then hold="git-unanswered"
     elif [ -n "$rec" ]; then
         bridge_diff "$rec" "$head"; rc=$?
         case "$rc" in 0) ;; 1) due=1 ;; *) hold="git-unanswered" ;; esac
+    elif [ -n "$wait_head" ] && { [ -z "$bridge" ] || [ -z "$pr_oid" ] || ! bridge_here "$pr_oid"; }; then
+        bridge_diff "$wait_head" "$head"; rc=$?
+        case "$rc" in 0) hold="merge-not-in-checkout" ;; 1) due=1; wait_head="" ;; *) hold="git-unanswered" ;; esac
     elif [ -n "$bridge$owed_before" ]; then due=1
     fi
-    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ] && ! bridge_here "${pr_oid:-unnamed}"; then
-        hold="merge-not-in-checkout"; awaited="${pr_oid:-unnamed}"
+    if [ -z "$hold" ] && [ -n "$PR" ] && [ -n "$bridge" ] && { [ -z "$pr_oid" ] || ! bridge_here "$pr_oid"; }; then
+        hold="merge-not-in-checkout"
+        if [ -n "$pr_oid" ]; then awaited="$pr_oid"
+        elif [ -z "$rec" ]; then wait_head="$head"
+        fi
     fi
     if [ -z "$hold" ] && { { [ -n "$rec" ] && [ -z "$due" ]; } || { [ -z "$rec" ] && [ -n "$due" ]; }; }; then
         bridge_upstream "${rec:-$head}" "$head"; rc=$?
         case "$rc" in 0) ;; 1) hold="merge-not-in-checkout" ;; *) hold="git-unanswered" ;; esac
     fi
-    if [ -z "$head" ] || bridge_here "${awaited:-$head}"; then awaited=""; fi
-    if [ "$hold" = merge-not-in-checkout ]; then printf '%s\n%s\n%s\n' "${rec:-$head}" "$mono" "$awaited" | atomic_write "$BRIDGE_REC"; fi
-    if [ -z "$hold" ] && [ -z "$due" ] && [ -n "$awaited" ]; then hold="merge-not-in-checkout"; fi
+    if [ -z "$head" ]; then awaited=""
+    elif [ -n "$awaited" ] && bridge_here "$awaited"; then awaited=""; [ -n "$rec" ] || due=1
+    fi
+    if [ "$hold" = merge-not-in-checkout ] && [ -n "$rec$awaited$wait_head" ]; then
+        printf '%s\n%s\n%s\n%s\n' "$rec" "$mono" "$awaited" "$wait_head" | atomic_write "$BRIDGE_REC"
+    fi
+    if [ -z "$hold" ] && [ -n "$awaited" ] && { [ -z "$due" ] || [ -z "$rec" ]; }; then hold="merge-not-in-checkout"; fi
     [ -n "$hold" ] || [ -z "$due" ] || [ -z "$HEAL" ] || hold="heal-never-restarts"
     if [ -n "$hold" ]; then echo "SKIP bridge_restart $hold"; bridge_owed="bridge_restart-waiting"
     elif [ -z "$due" ]; then
@@ -300,6 +403,7 @@ if [ "$vrc" -gt 1 ] || ! printf '%s\n' "$vers" | grep -qE '^ +[a-z_-]+ +(current
 fi
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
 [ -z "$failed" ] || behind="${behind:+$behind,}$failed"
+[ -z "$cui_waiting" ] || behind="${behind:+$behind,}config_ui-waiting"
 [ -z "$heal_inactive" ] || behind="${behind:+$behind,}$heal_inactive"
 [ -z "$bridge_owed" ] || case ",$behind," in *",$bridge_owed,"*) ;; *) behind="${behind:+$behind,}$bridge_owed" ;; esac
 [ -z "$refused" ] || case ",$behind," in *",$refused,"*) ;; *) behind="${behind:+$behind,}$refused" ;; esac

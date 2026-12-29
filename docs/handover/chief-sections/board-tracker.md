@@ -40,13 +40,13 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
       `reason` (`paused`, `timeout`, `snapshot-stale`, `no-snapshot`, `no-queue`, `no-doc`, `no-mirror`,
       `incomplete`, `tick`). `doc` names the chief doc whose `priority:` line ordered it. A
       change to a number, a key, a priority or an incoming state moves `board-fp`
-      (`board=` STALE). The Fleet page does not render the section yet.
+      (`board=` STALE). Fleet shows the queue in its Incoming list.
     - `red_main`: `{ days: 30, merges }`, the `red-main:` count of
       `scripts/insights/self-review.sh` over the last 30 days (`merges` is null
       when the script fails; the key is null in a checkout without it).
     - `trends`:
       - `worker_time` and `cost`;
-      - `chief_cost`: the chief's own Opus-eq spend, deduplicated by
+      - `console_cost`: the chief's own Opus-eq spend, deduplicated by
         message id from its transcript, total and per hour, beside the fleet's
         `fleet_eq`;
       - `exploration` and `failures`;
