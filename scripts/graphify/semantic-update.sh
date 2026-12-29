@@ -211,7 +211,23 @@ if [ "$BACKEND" = "claude-api" ]; then
   fi
 fi
 CLI_CHUNK_TOKENS=""
+T3_PROJECT=""
 if [ "$BACKEND" = "claude-cli" ]; then
+  case "${GRAPHIFY_CLAUDE_CLI_TRANSPORT:-direct}" in
+    direct) ;;
+    t3)
+      common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)" || exit 2
+      if [ "$CORPUS_CLASS" != himmel-code ] || [ "$common" != "$(git -C "$CORPUS_ROOT" rev-parse --path-format=absolute --git-common-dir)" ]; then
+        echo "semantic-update: T3 threads are for the Himmel code graph only" >&2; exit 2
+      fi
+      IFS= read -r -d '' primary < <(git -C "$REPO_ROOT" worktree list --porcelain -z) || exit 2
+      T3_PROJECT="${primary#worktree }"
+      if [ -z "$T3_PROJECT" ] || [ "$(git -C "$T3_PROJECT" rev-parse --show-toplevel)" != "$T3_PROJECT" ]; then
+        echo "semantic-update: cannot identify the primary T3 checkout" >&2; exit 2
+      fi
+      ;;
+    *) echo "semantic-update: GRAPHIFY_CLAUDE_CLI_TRANSPORT must be direct or t3" >&2; exit 2 ;;
+  esac
   CLI_CHUNK_TOKENS="${GRAPHIFY_TOKEN_BUDGET-8000}"
   case "$CLI_CHUNK_TOKENS" in
     *[!0-9]*|0*) echo "semantic-update: GRAPHIFY_TOKEN_BUDGET must be a positive integer (got '$CLI_CHUNK_TOKENS')" >&2; exit 1 ;;
@@ -518,7 +534,7 @@ if [ "$N_BATCH" -gt 0 ]; then
       _bound=()
       if command -v timeout >/dev/null 2>&1; then _bound=(timeout -k 10 120); fi
       verdict="$(CADENCE_USAGE_WORKER="graphmap-semantic-$NAME" ${_bound[@]+"${_bound[@]}"} bash "$REPO_ROOT/scripts/lib/usage-preflight.sh" || true)"
-      if [ -n "$RESULT_FILE" ] && [ "$verdict" != PROCEED ]; then
+      if { [ -n "$RESULT_FILE" ] || [ -n "$T3_PROJECT" ]; } && [ "$verdict" != PROCEED ]; then
         echo "semantic-update: bank-preflight answered '${verdict:-nothing}', not PROCEED -- extraction SKIPPED for '$NAME', nothing touched" >&2
         RESULT_WORD=bank-refused; exit 3
       fi
@@ -530,16 +546,27 @@ if [ "$N_BATCH" -gt 0 ]; then
         RESULT_WORD=bank-refused; exit 3
       fi ;;
   esac
+  GRAPHIFY_BACKEND="$BACKEND"
   if [ "$BACKEND" = "claude-cli" ] || [ "$BACKEND" = "claude-api" ]; then
     export GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}"
     export CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}"
     export GRAPHIFY_API_TIMEOUT="${GRAPHIFY_API_TIMEOUT-900}"
+  fi
+  if [ -n "$T3_PROJECT" ]; then
+    BACKEND=claude-t3
+    if [ ! -x "$HERE/semantic-t3-shim.mjs" ] || ! command -v t3 >/dev/null; then
+      echo "semantic-update: T3 or its graph adapter is missing" >&2; exit 2
+    fi
+    mkdir -p "$WORK/bin"
+    ln -s "$HERE/semantic-t3-shim.mjs" "$WORK/bin/claude"
+    [ -x "$WORK/bin/claude" ] || { echo "semantic-update: T3 adapter is not executable" >&2; exit 2; }
+    export GRAPHIFY_T3_PROJECT="$T3_PROJECT" GRAPHIFY_MAX_RETRY_DEPTH=0 PATH="$WORK/bin:$PATH"
+  elif [ "$BACKEND" = "claude-cli" ] || [ "$BACKEND" = "claude-api" ]; then
     export GRAPHIFY_CLAUDE_CONFIG_DIR="${GRAPHIFY_CLAUDE_CONFIG_DIR:-$HOME/.claude-graphify}"
     bash "$HERE/seed-claude-config.sh" \
       || { echo "semantic-update: failed to seed the hook-free Claude config dir; refusing claude-cli extraction" >&2; exit 2; }
     export CLAUDE_CONFIG_DIR="$GRAPHIFY_CLAUDE_CONFIG_DIR"
   fi
-  GRAPHIFY_BACKEND="$BACKEND"
   if [ "$BACKEND" = "claude-api" ]; then
     GRAPHIFY_BACKEND="claude-cli"
     mkdir -p "$WORK/bin"
@@ -667,6 +694,7 @@ ADD
     export PATH="$WORK/bin:$PATH"
   fi
   CACHE_SUB="semantic"
+  if [ -n "$T3_PROJECT" ]; then CACHE_SUB="semantic-t3"; fi
   if [ "$BACKEND" = "claude-api" ]; then CACHE_SUB="semantic-r1"; fi
   if [ "$BACKEND" = "claude-api" ] && [ "$BATCH_MODE" -eq 0 ] && [ "${GRAPHIFY_API_SYSTEM_PROMPT:-}" = 1 ]; then CACHE_SUB="semantic-r1-system"; fi
   while :; do
@@ -702,6 +730,9 @@ PY
     echo "semantic-update: replay answered $(awk '$0 == "full" { n++ } END { print n + 0 }' "$_m") chunk(s) by full prompt hash and $(awk '$0 == "body" { n++ } END { print n + 0 }' "$_m") by chunk-body key (an answer made under an older template or addendum)" >&2
   fi
   FAILED_CHUNKS="$(sed -n 's|.*WARNING: \([0-9]*/[0-9]*\) semantic chunk(s) failed.*|\1|p' "$WORK/extract.log" | tail -1)"
+  if [ -n "$T3_PROJECT" ] && [ -f "$WORK/bin/threads" ]; then
+    cat "$WORK/bin/threads" >&2
+  fi
   REFUSED="$(sed -n 's/.*claude-api: refused: //p' "$WORK/extract.log" | head -n 1)"
   case "$REFUSED" in *'"reason":"'*) REFUSED="$(printf '%s' "$REFUSED" | sed 's/.*"reason":"\([^"]*\)".*/\1/')" ;; esac
   if [ "$rc" -ne 0 ]; then

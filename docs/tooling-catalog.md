@@ -144,19 +144,19 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
-| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.21` | ON-DEMAND | none |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.317` | ALWAYS (floor) | all |
+| `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.27` | ON-DEMAND | none |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.318` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.6` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
-| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.21` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
+| `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.21` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `graphify`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.243` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.246` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
-| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.3` | ON-DEMAND | `user` |
+| `pstack` | Twelve opt-in skills from cursor/plugins pstack, including /reframe, /sharpen, /statechart, /create-formal-verification-skill and /maintain-formal-verification-skill. | in this repo: `marketplace/plugins/pstack/`, version `0.2.6` | ON-DEMAND | `user` |
 | `qmd` | Local markdown search plugin re-pointed at a SHARED HTTP MCP server (http://localhost:8181/mcp) instead of a per-session stdio server, so every Claude session addresses ONE qmd index runtime. | in this repo: `marketplace/plugins/qmd/`, version `0.1.64` | ALWAYS (floor) | all |
 | `shadcn-mcp` | shadcn/ui registry MCP server for the design profile. | in this repo: `marketplace/plugins/shadcn-mcp/`, version `0.2.3` | ON-DEMAND | `creative`, `design` |
 | `taste-skill-core` | Taste Skill: all 13 upstream skills (taste-skill, redesign-skill, output-skill, soft/minimalist/brutalist, imagegen and image-to-code sets, brandkit, stitch). strict:true because upstream ships a plugin.json: with strict:false plus a marketplace skills list Claude Code reports a manifest conflict and loads nothing, and the upstream default skills/ directory always loads in full, so a skills subset never restricted anything. | `Leonxlnx/taste-skill` sha `952435f63a` | ON-DEMAND | `creative`, `design`, `design-imagegen`, `design-reference` |
@@ -403,47 +403,7 @@ README's fork-delta section).
   for a read-only index — a connect failure surfaces loudly in `/mcp`, never as
   a silent empty index.
 
-### claude-obsidian (plugin)
-
-**Tier:** ON-DEMAND (`claude-obsidian@himmel` — installed, disabled by default; `plugin-profile.sh enable claude-obsidian`).
-**What:** Obsidian vault companion skills — setup, scaffolding, wiki management, ingestion, search.
-**Skills:**
-
-| Skill | Trigger | Purpose |
-|-------|---------|---------|
-| `claude-obsidian:wiki` | `/wiki`, "set up wiki", "obsidian vault", "second brain" | Bootstrap vault, scaffold structure, check state |
-| `claude-obsidian:wiki-ingest` | "ingest", "batch ingest", multiple files | Parallel ingestion of sources into vault |
-| `claude-obsidian:wiki-lint` | "lint the wiki", "health check", "find orphans" | Vault health audit |
-| `claude-obsidian:save` | "save to vault", "add this to obsidian" | Save conversation content to vault |
-| `claude-obsidian:canvas` | "create canvas", "visualize as canvas" | Build Obsidian canvas files |
-| `claude-obsidian:autoresearch` | "research and save", "research into vault" | Research + auto-save to vault |
-| `claude-obsidian:wiki-query` | "query the wiki", "search vault" | Search across vault |
-
 ---
-
-### obsidian-second-brain (REMOVED)
-
-Removed from the himmel marketplace and from every profile. The Telegram bridge
-and `lane-content` loaded it on every spawn for about 2.4k-3.5k tokens, and it
-earned nothing: 0 skill calls in 457 bridge runs over 30 days, and `lane-content`
-was never launched. Its one used piece, the MIT `validate-ai-first.sh`
-PostToolUse write hook, now ships in `obsidian-triage` (`hooks/validate-ai-first.sh`,
-licence header kept). The upstream project is still credited in
-[credits.md](credits.md). Nothing in himmel enables it any more. If a plugin
-copy is still installed on a machine, uninstall it (`claude plugin uninstall
-obsidian-second-brain@himmel`). A user-scope clone under `~/.claude/skills/`
-is not a plugin and that command does not touch it: move the directory out of
-`~/.claude/skills/` by hand.
-
-**Research toolkit:** was never adopted; the decision record is
-`specs/adr/adr-obsidian-second-brain-research-toolkit.md` in the handover state
-repo.
-
----
-
-### obsidian-skills (`kepano/obsidian-skills`)
-
-**What:** Skills for working with Obsidian vaults — reading notes, searching, creating entries.
 
 ### openai-codex (codex plugin)
 
@@ -456,11 +416,9 @@ vendors — the codex plugin, the claude CLI, hermes (see the hermes pin revert
 precedent, #1929) — deliberately track upstream LATEST, with our last
 reviewed version as an informal floor, never locked to a himmel fork/pin;
 upstream is already ≥ v1.0.6 here, so no pin or drift mechanism is needed.
-Smaller community plugins (claude-obsidian, qmd) keep the opposite posture —
+Smaller community plugins (qmd) keep the opposite posture —
 pin-or-better plus a drift advisory (`scripts/check-plugin-drift.sh` /
-`scripts/plugin-upstreams.json`) — claude-obsidian is the exemplar (a plain
-pin since its fork was retired at v2.2.0; qmd is the remaining
-fork). The
+`scripts/plugin-upstreams.json`); qmd is the carried fork. The
 SessionEnd `Hook cancelled` 5s-timeout noise is tracked upstream
 at openai/codex-plugin-cc#474. The `yotamleo/codex-plugin-cc` fork and tag
 `v1.0.6-himmel.1` remain parked, unreferenced by any marketplace entry.
@@ -712,7 +670,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
 `scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
 user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
-retired earlier and the ids were NOT renumbered), C2 shadowed claude-obsidian, C3 dirty
+retired earlier and the ids were NOT renumbered), C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
 handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — same
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
@@ -1271,7 +1229,7 @@ view into the vault — the bridge between the derived graph and the KB.
   frontmatter). The raw report is 3k+ lines / 150KB+ (one heading per community,
   1500+ of them) — too big to track; this extracts just the navigational value
   (~100 lines / ~10KB) so the MOC is git-diffable and qmd-useful. Pure core
-  (`parseReport`/`renderMoc`) unit-tested by `test-publish-graph-map.mjs`.
+  (`parseReport`/`renderMoc`) unit-tested by `publish-graph-map.test.mjs`.
 - `scripts/graphify/refresh-graph-map.sh` — schedulable orchestrator. Per corpus:
   copies the vault's markdown to a scratchpad carrying a `.graphify-corpus`
   marker (fence-safe — extraction NEVER touches a live vault), runs

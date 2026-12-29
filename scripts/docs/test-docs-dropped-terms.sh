@@ -35,7 +35,7 @@ docs/handover/afk-mode.md	written-deliverable padding (Opus 5 pads documents by 
 docs/handover/afk-mode.md	notification** (observed on Opus 4.8, community-measured, @PawelHuryn).
 docs/handover/afk-mode.md	header contract before invoking it. A wrong repo slug, an MSYS-mangled
 docs/handover/afk-mode.md	- **Effort tiering (Fable-5):** on Fable 5, `low` effort ≈ `xhigh` on prior models, which strengthens the raise-effort-before-tier rule of the Subagent delegation & escalation policy (root `CLAUDE.md`). For mechanical subagent work, raise effort before raising the model tier; reach for Opus-class only with a concrete reason. Default effort `high`; `max` is a re-verification tax (2-3× time for the same answer, community-measured); reserve it for capability-critical single calls, not pipeline phases.
-docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-4 To Do rows in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
+docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` line, `,LOW` when the pool fills fewer slots than the slack, and `POOL-EMPTY` when it has nothing, followed by the next tier (tier-5 To Do items in rank order) as `NEXT-TIER` rows: then draft specs for the next priority items, or fill from the NEXT-TIER rows when the operator has ruled so); dispatch it with `gen-briefs.py`; both refuse Windows/WSL work per `chief-kit/platform-dropped.re` unless the ticket is labelled `windows-removal` / the worker sets `platform_removal` and its title says remove/drop/delete/retire/sweep/clean), or
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
@@ -401,6 +401,57 @@ repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.js
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
 jq '.family_defaults.gpt = "gpt-6.3-sol" | .models[0] |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" && mv "$tmp/repin.json" "$tmp/sm.json" || exit 1
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
+selectable_ids="$(jq -r '.models[] | select(.status == "selectable") | .id' "$ROOT/scripts/models/supported-models.json")" \
+  || { echo "not ok - cannot read the selectable model ids"; exit 1; }
+model_hits() {
+  local root=$1
+  shift
+  (cd "$root" && current_models_stale "$@") > "$tmp/stale-raw" || return 2
+  : > "$tmp/facts"
+  if [ -f "$root/docs/internals/lane-calibration.md" ]; then
+    awk '{ sub(/\r$/, "") }
+         $0 == "<!-- lane-facts:start -->" { s++; from = NR }
+         $0 == "<!-- lane-facts:end -->" { e++; to = NR }
+         END { if (s == 1 && e == 1 && from < to) print from, to }' \
+      "$root/docs/internals/lane-calibration.md" > "$tmp/facts" || return 2
+  fi
+  SELECTABLE="$selectable_ids" awk -F '\t' -v span="$(cat "$tmp/facts")" '
+    BEGIN { split(span, at, " "); n = split(ENVIRON["SELECTABLE"], id, "\n"); for (i = 1; i <= n; i++) ok[id[i]] = 1 }
+    !($1 == "docs/internals/lane-calibration.md" && $2 > at[1] + 0 && $2 < at[2] + 0 && ($3 in ok))' "$tmp/stale-raw"
+}
+
+pattern_hits() { grep -h -E "$PATTERN" "$1/$2" | awk -v f="$2" '{ print f "\t" $0 }'; }
+
+guide=docs/internals/lane-calibration.md
+sel="$(grep -Ex "$(current_models_family_regex)" <<< "$selectable_ids" | head -n 1)"
+[ -n "$sel" ] || bad "no selectable model id to test the lane facts exemption with"
+facts_case() {
+  local want=$1 name=$2 page=$3 out
+  shift 3
+  rm -rf "$tmp/fx"
+  mkdir -p "$tmp/fx/docs/internals" || exit 1
+  printf '%s\n' "$@" > "$tmp/fx/$page" || exit 1
+  if ! out=$(model_hits "$tmp/fx" "$page"); then bad "$name: the scan failed"; return; fi
+  out+=$(pattern_hits "$tmp/fx" "$page")
+  [ -z "$out" ] || out=refused
+  if [ "${out:-allowed}" = "$want" ]; then ok "$name"; else bad "$name: ${out:-allowed}, expected $want"; fi
+}
+open='<!-- lane-facts:start -->'
+close='<!-- lane-facts:end -->'
+facts_case allowed "a selectable id between the lane facts markers passes" "$guide" "$open" "| $sel |" "$close"
+facts_case allowed "markers with CRLF endings still count" "$guide" "$open"$'\r' "| $sel |"$'\r' "$close"$'\r'
+facts_case refused "a selectable id after CRLF markers is refused" "$guide" "$open"$'\r' "$close"$'\r' "$sel"$'\r'
+facts_case refused "a selectable id in another page is refused" docs/internals/other.md "$open" "| $sel |" "$close"
+facts_case refused "a selectable id before the markers is refused" "$guide" "$sel" "$open" "$close"
+facts_case refused "a selectable id after the markers is refused" "$guide" "$open" "$close" "$sel"
+facts_case refused "an id that is not selectable is refused inside the markers" "$guide" "$open" "claude-haiku-4-5" "$close"
+facts_case refused "a selectable id with no markers is refused" "$guide" "$sel"
+facts_case refused "a doubled start marker allows nothing" "$guide" "$open" "$open" "$sel" "$close"
+facts_case refused "a doubled end marker allows nothing" "$guide" "$open" "$sel" "$close" "$close"
+facts_case refused "an unclosed marker allows nothing" "$guide" "$open" "$sel"
+facts_case refused "reversed markers allow nothing" "$guide" "$close" "$sel" "$open"
+facts_case refused "a dropped platform is refused inside the markers" "$guide" "$open" "| $sel | Windows |" "$close"
+facts_case refused "a dropped lane is refused inside the markers" "$guide" "$open" "| $sel | GLM |" "$close"
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
 git -C "$ROOT" ls-files docs README.md site | grep -v '^docs/internals/' | grep -E '\.(md|mdx|html|astro)$' > "$tmp/user"
@@ -417,11 +468,11 @@ while IFS= read -r page; do
   [ -f "$ROOT/$page" ] || continue
   echo "$page" >> "$tmp/pages"
   grep -x -F -q "$page" "$tmp/scope" || continue
-  grep -h -E "$PATTERN" "$ROOT/$page" | awk -v f="$page" '{ print f "\t" $0 }' >> "$tmp/hits"
+  pattern_hits "$ROOT" "$page" >> "$tmp/hits"
 done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
-(cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
+model_hits "$ROOT" "${pages_arr[@]}" > "$tmp/stale-models" \
   || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
