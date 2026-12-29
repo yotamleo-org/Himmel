@@ -256,7 +256,7 @@ printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$HOME/.himmel/confi
 floor_row() { CR_LEDGER="$LEDGER" bash "$REPO_ROOT/scripts/cr/ledger-append.sh" avail --branch "$BRANCH" --head "$NEWSHA" "$@" >/dev/null; }
 floor_row --model claude-floor --status ok
 floor_row --model codex --status unavailable --reason quota-long
-printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$NEWSHA" "$STALE" "$("${G[@]}" -C "$WT" diff --no-color --no-ext-diff "$STALE...$NEWSHA" | git hash-object --stdin)" > "$SC/floor.json"
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s1","dispatch_id":"d1","findings":[]}\n' "$NEWSHA" "$STALE" "$("${G[@]}" -C "$WT" -c core.abbrev=10 diff --no-color --no-ext-diff "$STALE...$NEWSHA" | git hash-object --stdin)" > "$SC/floor.json"
 printf '{"id":"d1","status":"completed","outcome":{"is_error":false,"session_id":"s1"}}\n' > "$SC/floor-reg.json"
 export CR_FLOOR_KEY_DIR="$SC/floor-key"
 node "$REPO_ROOT/scripts/cr/claude-floor.mjs" init-key >/dev/null

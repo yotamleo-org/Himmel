@@ -55,13 +55,16 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
   before the merge: <what>`. Without it the writer refuses. Whatever is owed stays owed
   before the merge.
+
+  For a change under `scripts/jira/`, the skip of `scripts/jira/live/jira-live.test.ts`
+  counts only when the evidence also has one line of its own, `live-run: <full head> passed
+  <rows> red 0 sha256 <sum of the log>`, written after the judge read that log and saw it
+  is a run of that head.
 - **A judge whose verdict never landed is re-dispatched by code**: `chief.sh
   next` reads the outgoing session's subagent registry
   (`<projects>/<proj>/<session>/subagents/agent-<id>.meta.json`). For every `judge-ro` call whose description is the

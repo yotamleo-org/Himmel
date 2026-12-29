@@ -140,7 +140,6 @@
     "Bash(bash scripts/handover/chief-kit/inbox-send.sh:*)": "fleet",
     "Bash(bash scripts/handover/resolve-active-item.sh)": "fleet",
     "Bash(bash scripts/handover/wrap-subtree-check.sh:*)": "fleet",
-    "Bash(bash scripts/handover/arm-resume.sh:*)": "fleet",
     "Bash(bash scripts/handover/resolve-active-item.sh:*)": "fleet",
     "Bash(bash scripts/handover/headed-arm.sh:*)": "fleet",
     "Bash(bash scripts/handover/chief/chief.sh:*)": "fleet",
