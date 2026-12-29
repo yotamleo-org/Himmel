@@ -30,6 +30,7 @@ hasnt() {
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/stuck-scan-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+export HIMMEL_QUOTA_DIR="$WORK/quota"
 
 NOW="2026-10-19T20:00:00+00:00"
 M="$WORK/mirror"

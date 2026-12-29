@@ -18,7 +18,8 @@ main="$base/project"
 trees="$base/trees"
 records="$base/records"
 marks="$base/marks"
-mkdir -p "$home" "$main" "$trees" "$records" "$marks" "$base/tickets" || setup_error folders
+mkdir -p "$home" "$main" "$trees" "$records" "$marks" "$base/tickets" "$home/.claude" || setup_error folders
+echo made-up-name > "$home/.claude/himmel-leak-denylist.txt" || setup_error names
 
 in_main() { env HOME="$home" git -C "$main" -c user.name=fixture -c user.email=fixture "$@" >/dev/null 2>&1; }
 in_main init -q || setup_error init
@@ -40,7 +41,7 @@ session "$base/elsewhere" "$(id 4)" || setup_error session
 session "$main" "$(id 5)" || setup_error session
 : > "$marks/$(id 2)"
 
-pick() { env -u CLAUDE_GLM_CONFIG_DIR HOME="$home" python3 -I scripts/lib/session_pick.py --use numbers --from 2026-11-30 --to 2099-12-31 \
+pick() { env -u CLAUDE_GLM_CONFIG_DIR -u HIMMEL_LEAK_DENYLIST HOME="$home" python3 -I scripts/lib/session_pick.py --use numbers --from 2026-11-30 --to 2099-12-31 \
     --records "$records" --main "$main" --worktrees "$trees" --marks "$marks" --tickets "$base/tickets" "$@"; }
 report="$(pick --files "$base/list")"; rc=$?
 printf '%s\n' "$report"
@@ -48,7 +49,7 @@ printf '%s\n' "$report"
 case "$report" in *"unclear date: 0"*) ;; *) setup_error "the file system keeps no date of making" ;; esac
 [ "$(sed 's|.*/||' "$base/list")" = "$(id 1).jsonl" ] || fail "the list does not name exactly the plain session"
 case "$report" in *"marked as private: 1"*) ;; *) fail "the marked session is not counted" ;; esac
-case "$report" in *"folders left out, nobody looked into them: 3"*) ;; *) fail "the three folders are not counted" ;; esac
+case "$report" in *"folders left out, only their file names were read: 3"*) ;; *) fail "the three folders are not counted" ;; esac
 mv "$marks" "$marks-moved" || setup_error marks
 report="$(pick --files "$base/second" 2>/dev/null)"; rc=$?
 if [ "$rc" != 2 ] || [ -n "$report" ] || [ -e "$base/second" ]; then fail "without the marks it does not stop"; fi

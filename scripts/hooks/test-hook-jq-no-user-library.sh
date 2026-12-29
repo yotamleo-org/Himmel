@@ -206,9 +206,6 @@ scripts/lib/merge-block-alert.sh	pending	-	-
 scripts/lib/outside-issue-search.sh	pending	-	-
 scripts/lib/pr-head-reviewed.sh	pre-bash	-	call:pr_head_reviewed
 scripts/lib/pr-poll-own-comment.sh	pending	-	-
-scripts/lib/provenance-identity.sh	pending	-	-
-scripts/lib/provenance.sh	pending	-	-
-scripts/lib/qmd-bin.sh	pending	-	-
 scripts/lib/release-check.sh	pending	-	-
 scripts/lib/review-merge-gate.sh	pending	-	-
 scripts/lib/session-name.sh	pending	-	-
@@ -261,8 +258,10 @@ scripts/where-are-we/statusline-rollup.sh	run	scripts/hooks/refresh-statusline-c
 scripts/handover/chief-kit/ask-mirror.sh	run	scripts/hooks/stop-chief-ask-mirror.sh:24
 scripts/lib/wire-pretooluse-hooks.sh	run	scripts/lib/go-gate.sh:724
 scripts/handover/chief-kit/delta-class.sh	run	scripts/lib/go-gate.sh:906
+scripts/cr/review-round.sh	run	scripts/lib/go-gate.sh:1367
 scripts/himmel-update.sh	text	scripts/hooks/graphify-freshness-advisory.sh:137
 scripts/himmel-doctor.sh	text	scripts/hooks/check-update-available.sh:64
+scripts/handover/chief-kit/chief-target.sh	text	scripts/hooks/block-subagent-release-operator.sh:37
 CHILDREN_END
 
 IFS= read -r -d '' PAYLOADS_TABLE <<'PAYLOADS_END' || true

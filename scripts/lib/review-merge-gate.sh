@@ -111,8 +111,8 @@ _crg_critic_states() {
     shift
     node=$(_ccfg_node) || { printf 'degraded\tnode not found\n'; return 0; }
     common=$(git rev-parse --git-common-dir 2>/dev/null) || { printf 'degraded\tnot in a git repository\n'; return 0; }
-    RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" \
-    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" "$node" -e '
+    RG_LEDGER="$common/cr-critic-scores.jsonl" RG_HEAD="$head" RG_SLUGS="$*" RG_CARRY="${_CRG_CARRY:-}" RG_OWN_GO="${_CRG_OWN_GO:-}" \
+    RG_ABSENT_RE="$_CCFG_ABSENT_RE" RG_FAMILY="${_CRG_FAM:-}" RG_SLOT="${_CRG_FAM_SLOT:-}" RG_MF="$_cmg_dir/model-family.cjs" RG_AMEND="$_CR_LEDGER_AMEND_AUTH" "$node" -e '
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 const authorFamilies = e.RG_FAMILY ? e.RG_FAMILY.split(",").filter(Boolean) : null;
 const slotSlugs = (e.RG_SLOT || "").split(" ").filter(Boolean);
@@ -150,7 +150,9 @@ const atHead = (o, head) => {
 };
 const SEP = String.fromCharCode(31), lines = txt.split("\n").filter(Boolean);
 const amends = new Map();
-for (const l of lines) {
+let counted = lines, broken = false;
+try { counted = require(e.RG_AMEND).filterLines(lines); } catch (_) { counted = []; broken = true; }
+for (const l of counted) {
     let a;
     try { a = JSON.parse(l); } catch (_) { continue; }
     if (!a || a.kind !== "amend" || !a.set || typeof a.set !== "object") continue;
@@ -189,7 +191,8 @@ const own = (rows) => rows.filter((o) => !CARRY.test(String(o.detail || "")));
 const rowCarry = recs.filter((o) => o.kind === "avail" && atHead(o, e.RG_HEAD))
     .map((o) => String(o.detail || "").match(CARRY)).find(Boolean);
 const ownRound = recs.some((o) => (o.kind === "finding" || (o.kind === "avail" && !CARRY.test(String(o.detail || "")))) && atHead(o, e.RG_HEAD));
-const carry = rowCarry ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
+const realGo = (o) => o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source) && !str(o.source).includes("/delta-noop-");
+const carry = rowCarry && e.RG_OWN_GO ? rowCarry[1] : (ownRound ? "" : e.RG_CARRY);
 const out = [];
 const carried = carry ? resolve(carry) : null;
 if (carried) out.push("@carry\t" + carried);
@@ -236,17 +239,21 @@ for (const slug of e.RG_SLUGS.split(" ").filter(Boolean)) {
     if (inSlot && acceptedRows.length) out.push("@accepted\t" + slug);
 }
 for (const o of recs) {
-    if (o.kind === "judge-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
+    if (realGo(o))
         out.push(["@judge-go", str(o.branch), str(o.source)].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
     if (o.kind === "dependabot-go" && o.status === "ok" && o.head === e.RG_HEAD && str(o.branch) && str(o.source))
         out.push(["@dependabot-go", str(o.branch), str(o.source), Number.isInteger(o.pr) ? String(o.pr) : ""].map((s) => s.replace(/[\t\n]/g, " ")).join("\t"));
+}
+if (broken && !out.some((l) => /\tfindings-(open|fixed)\t/.test(l))) {
+    process.stdout.write("degraded\tledger-amend-auth.js cannot be applied\n");
+    process.exit(0);
 }
 process.stdout.write(out.length ? out.join("\n") + "\n" : "");
 '
 }
 
 _crg_carry_head() {
-    local owner="$1" name="$2" num="$3" head="$4" common meta branch base file prior
+    local owner="$1" name="$2" num="$3" head="$4" common meta branch base file prior merged
     common=$(git rev-parse --git-common-dir 2>/dev/null) || return 0
     [ -d "$common/cr-review-rounds" ] || return 0
     meta=$(_crg_gh pr view "$num" --repo "$owner/$name" --json headRefName,baseRefOid 2>/dev/null </dev/null) || return 0
@@ -258,7 +265,8 @@ _crg_carry_head() {
     prior=$(sed -n '1p' "$file" 2>/dev/null) || return 0
     grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' <<<"$prior" || return 0
     [ "$prior" != "$head" ] || return 0
-    bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$base" "$prior" "$head" >/dev/null 2>&1 </dev/null || return 0
+    merged=$(bash "$_cmg_dir/../cr/review-round.sh" clean-merge-forward "$prior" "$head" 2>/dev/null </dev/null) || return 0
+    git merge-base --is-ancestor "$merged" "$base" 2>/dev/null || return 0
     printf '%s' "$prior"
 }
 
@@ -276,7 +284,9 @@ _crg_alert() {
 _crg_coderabbit() {
     local owner="$1" name="$2" num="$3" head="$4" st rl threads page cursor="" sent pages=0 cargs
     _CRG_CR_STATE=""; _CRG_CR_DETAIL=""; _CRG_CR_RAW=""; _CRG_CR_HOLD=""; _CRG_CR_DEG=""
-    if st=$(cr_signal_state "$owner" "$name" "$head" </dev/null); then
+    local st_rc=0
+    st=$(cr_signal_state "$owner" "$name" "$head" </dev/null) || st_rc=$?
+    if [ "$st_rc" -eq 0 ]; then
         _CRG_CR_RAW="$st"
         case "$st" in
             success) _CRG_CR_STATE=pass ;;
@@ -294,6 +304,8 @@ _crg_coderabbit() {
                     _CRG_CR_STATE=unavailable; _CRG_CR_DETAIL="$st"
                 fi ;;
         esac
+    elif [ "$st_rc" -eq 75 ]; then
+        _CRG_CR_PAUSED=1; _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="GitHub reads are paused to save quota"
     else
         _CRG_CR_STATE=degraded; _CRG_CR_DETAIL="status query failed"; _CRG_CR_DEG="CodeRabbit status query failed"
     fi
@@ -516,7 +528,7 @@ _crg_pair() {
 _crg_eval() {
     local cfg="$1" owner="$2" name="$3" num="$4" head="$5"
     local rows slug mode req prov state detail line crit="" states="" crit_deg=""
-    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked=""
+    local table="" hard_left=0 floor_hard=0 sf_uncut=0 armed=1 clone_armed="" cr_row=0 hold="" note="" summary="" deg="" disp files jg_src="" jg_checked="" db_src="" db_checked="" _CRG_CR_PAUSED=0
     rows=$(printf '%s' "$cfg" | jq -r '.panel[] | [.slug, .mode, (.required | tostring), (.provider // "-")] | @tsv' 2>/dev/null) \
         || { echo "cr-reviewer-gate: degraded (cannot read the resolved config)" >&2; return 3; }
     while IFS=$'\t' read -r slug mode req prov; do
@@ -530,9 +542,14 @@ _crg_eval() {
         done
     fi
     if [ -n "$crit" ]; then
-        local _CRG_CARRY=""
+        local _CRG_CARRY="" _CRG_OWN_GO=""
         # shellcheck disable=SC2086  # one word per slug, by construction
         states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        jg_src=$(_crg_judge_source "$owner" "$name" "$num" "$states"); jg_checked=1; _CRG_OWN_GO="$jg_src"
+        if [ -n "$_CRG_OWN_GO" ]; then
+            # shellcheck disable=SC2086  # one word per slug, by construction
+            states=$(_crg_critic_states "$head" $crit) || { crit_deg="critic ledger reader failed (rc=$?)"; states=""; }
+        fi
         case "$states" in *$'\tnot-yet-run\t'*) _CRG_CARRY=$(_crg_carry_head "$owner" "$name" "$num" "$head") ;; esac
         if [ -n "$_CRG_CARRY" ]; then
             # shellcheck disable=SC2086  # one word per slug, by construction
@@ -671,7 +688,7 @@ _crg_eval() {
                 fi ;;
             *)
                 if [ "$mode" = hard ]; then
-                    hold="${hold}HOLD: $slug (hard) is $disp at head $head of PR #$num — a hard reviewer must pass at the head; re-run it, or change its mode in critics.local.json (docs/configuration.md)."$'\n'
+                    hold="${hold}HOLD: $slug (hard) is $disp at head $head of PR #$num — a hard reviewer must pass at the head; re-run it, or change its mode in critics.local.json (the configuration page in docs)."$'\n'
                     [ "$state" = unavailable ] && _crg_alert "$slug" "$head" "$slug (hard) is $disp at head $head of PR #$num — it cannot review, so the PR holds until it can or its mode changes."
                 else
                     disp="relaxed(${detail:-$state})"
@@ -688,6 +705,7 @@ _crg_eval() {
     echo "cr-reviewer-gate: PR #$num head $head: $summary" >&2
     printf '%s%s' "$note" "$hold"
     [ -n "$hold" ] && return 1
+    [ "$_CRG_CR_PAUSED" -eq 1 ] && return 75
     if [ -n "$deg" ]; then echo "cr-reviewer-gate: degraded ($deg)" >&2; return 3; fi
     return 0
 }
@@ -724,6 +742,7 @@ cr_reviewer_gate() {
     fi
     rc=0
     _crg_eval "$cfg" "$owner" "$name" "$num" "$head" || rc=$?
+    [ "$rc" -ne 75 ] || { echo "cr-reviewer-gate: degraded (GitHub reads are paused to save quota)" >&2; return 3; }
     return "$rc"
 }
 
@@ -791,6 +810,10 @@ cr_merge_gate() {
         1) printf '%s\n' "$crg_out" | sed 's/^HOLD: /BLOCK: /'; return 2 ;;
         2) printf '%s\n' "$crg_out"; return 2 ;;
         3) crg_degraded=1 ;;
+        75)
+            [ -z "$crg_out" ] || printf '%s\n' "$crg_out"
+            echo "BLOCK: PR #$num head $head: GitHub reads are paused to save quota, CodeRabbit's status was not read — nothing was judged. Retry after the reset, or bypass: CR_MERGE_GATE_OK=1."
+            return 2 ;;
     esac
     if [ -n "$crg_out" ]; then
         printf '%s\n' "$crg_out"
@@ -839,6 +862,9 @@ cr_merge_gate() {
             body_degraded=1 ;;
         2)
             echo "BLOCK: CodeRabbit's review body on head $head of PR #$num shows a finding the parser cannot count (format drift) — positive evidence of an unparseable finding. Check the PR body manually, or bypass with CR_MERGE_GATE_OK=1."
+            return 2 ;;
+        75)
+            echo "BLOCK: PR #$num head $head: GitHub reads are paused to save quota, CodeRabbit's review body was not read — nothing was judged. Retry after the reset, or bypass with CR_MERGE_GATE_OK=1."
             return 2 ;;
         *)
             body_degraded=1 ;;
