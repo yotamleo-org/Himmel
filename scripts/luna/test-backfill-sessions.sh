@@ -2406,6 +2406,7 @@ REPO44="$SB/repo"
 PROJ_ROOT44="$SB/projects"
 mkdir -p "$VAULT44" "$REPO44/.claude" "$PROJ_ROOT44"
 git init -q "$REPO44"
+REPO44="$(git -C "$REPO44" rev-parse --show-toplevel)" || exit 1
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT44" > "$REPO44/.claude/end-session-wiki.json"
 
 PROJ_DIR44="$PROJ_ROOT44/$(printf '%s' "$REPO44" | sed 's/[^a-zA-Z0-9]/-/g')"
