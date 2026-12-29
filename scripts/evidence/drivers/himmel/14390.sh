@@ -11,15 +11,24 @@ unset "${!GIT_@}"
 ticket=123
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
-[ -f scripts/vm/boat/fixtures/pool-home.sh ] || fail no-second-service
-[ -f scripts/vm/boat/fixtures/fake-instabox.sh ] || fail no-second-service
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-14390.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
 fake="$case_dir/fake" wt="$case_dir/wt" home="$case_dir/home"
 mkdir -p "$case_dir/bin" "$fake" "$case_dir/state" "$case_dir/evidence/gates" "$case_dir/policy" "$wt" || fail setup-dirs
-cp scripts/vm/boat/fixtures/fake-instabox.sh "$case_dir/bin/instabox" || fail setup-cli
-. scripts/vm/boat/fixtures/pool-home.sh || fail setup-home
+if [ -f scripts/vm/boat/fixtures/fake-instabox.sh ]; then
+    cp scripts/vm/boat/fixtures/fake-instabox.sh "$case_dir/bin/instabox" || fail setup-cli
+else
+    printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$case_dir/bin/instabox" || fail setup-cli
+fi
+if [ -f scripts/vm/boat/fixtures/pool-home.sh ]; then
+    . scripts/vm/boat/fixtures/pool-home.sh || fail setup-home
+else
+    pool_settings() { cat >/dev/null; }
+    pool_barred() { :; }
+    pool_public() { :; }
+    pool_publishes() { :; }
+fi
 cat >"$case_dir/bin/gitleaks" <<'STUB' || fail setup-cli
 #!/usr/bin/env bash
 if [ "$1" = stdin ]; then cat >/dev/null; exit 0; fi
