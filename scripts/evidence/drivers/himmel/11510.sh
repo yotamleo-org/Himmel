@@ -52,6 +52,7 @@ printf '%s\n' "$out" | sed 's/^/| /' | cut -c1-200
 
 grep -qx 'the waiter is on its way out' <<< "$out" || fail "the waiter never reached its exit step"
 grep -qx 'the stop was sent while it was held' <<< "$out" || fail "the stop was not sent while the waiter was on its way out"
+if grep -qx 'the waiter did not end' <<< "$out"; then fail "the waiter did not end after the stop"; fi
 grep -q '^last note: .*state=exited exit=wake-tick' <<< "$out" || fail "the stop cost the waiter its last note"
 grep -qx 'last lines printed: 1' <<< "$out" || fail "the stop cost the waiter its last printed line"
 echo "EVIDENCE-CLAIM holds"

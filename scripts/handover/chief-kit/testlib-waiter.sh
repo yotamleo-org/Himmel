@@ -3,6 +3,7 @@
 LOOKS_QUIET=4
 LOOKS_WAKE=12
 HANG_SEC=120
+unset ARM_ERR
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/canon-path.sh"
@@ -89,7 +90,7 @@ arm() {
         count_looks "$1.wait.ticklog"
         if [ $((SECONDS - t0)) -gt "$least" ] && [ $((begun - before)) -ge "$LOOKS_QUIET" ]; then
             stop_waiter "$pid" "-$pid"; got=$?
-            if [ "$got" -ge 128 ] && [ "$got" -ne 137 ]; then rc=124; else rc=$got; fi
+            if [ "$got" -eq 143 ]; then rc=124; else rc=$got; fi
             return
         fi
         if [ $((SECONDS - t0)) -ge "$HANG_SEC" ]; then
