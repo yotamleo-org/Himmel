@@ -364,6 +364,9 @@ deny() {
     exit 2
 }
 
+_GF_VIEW=0
+_GF_LOGGED=""
+
 _GF_MAX_CMD_BYTES=32768
 _GF_CMD_BYTES=$(LC_ALL=C printf '%s' "$CMD" | wc -c)
 if [ "$_GF_CMD_BYTES" -gt "$_GF_MAX_CMD_BYTES" ]; then
@@ -550,6 +553,42 @@ _under_root() {
     return 1
 }
 
+_resolve() {
+    local r p
+    r="$(_guard_phi_canon "$1")"
+    p="$r"
+    while [ -n "$p" ]; do
+        [ ! -L "$p" ] || return 1
+        case "$p" in */*) p="${p%/*}" ;; *) p="" ;; esac
+    done
+    printf '%s' "$r"
+}
+
+_view_path() {
+    case "$_GF_VIEW" in
+        1) _resolve "$1" ;;
+        2) _resolve "$(_normalize "$1")" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
+_view_root() {
+    if [ "$_GF_VIEW" = 0 ] || [ -z "$1" ]; then printf '%s' "$1"; else _guard_phi_canon "$1"; fi
+}
+
+_views_differ() {
+    local tok a r c
+    for tok in "$TOOL_CWD" "$@"; do
+        case "$tok" in -*) continue ;; esac
+        a="$(_abs "$tok")"
+        r="$(_resolve "$a")" || return 0
+        c="$(_resolve "$(_normalize "$a")")" || return 0
+        a="$(_normalize "$a")"
+        if [ "$(_normalize "$r")" != "$a" ] || [ "$(_normalize "$c")" != "$a" ]; then return 0; fi
+    done
+    return 1
+}
+
 _salus_marked() {
     local d="$1" prev=""
     [ -d "$d" ] || d="${d%/*}"
@@ -629,35 +668,38 @@ _under_any_list() {
         root="${root%/}"; root="${root%\\}"
         [ -n "$root" ] || continue
         if [ "${3:-}" = below ]; then
-            if _under_root "$root" "$p"; then echo hit; return; fi
-        elif _under_root "$p" "$root"; then echo hit; return; fi
+            if _under_root "$root" "$p" || _under_root "$(_view_root "$root")" "$p"; then echo hit; return; fi
+        elif _under_root "$p" "$root" || _under_root "$p" "$(_view_root "$root")"; then echo hit; return; fi
     done < "$listfile"
     echo miss
 }
 
 classify() {
-    local apfs ap name rc mk rest mcorpus mdir
+    local apfs ap name rc mk rest mcorpus mdir luna handover himmel
     if _cross_drive_relative "$1" "$TOOL_CWD"; then
         printf '__cross_drive__\t%s' "$1"; return
     fi
-    apfs="$(_abs "$1")"
+    apfs="$(_view_path "$(_abs "$1")")" || { printf '__unresolved__\t%s' "$1"; return; }
     ap="$(_normalize "$apfs")"
+    luna="$(_view_root "$LUNA_ROOT")"
+    handover="$(_view_root "$HANDOVER_ROOT")"
+    himmel="$(_view_root "$HIMMEL_ROOT")"
     if _salus_marked "$apfs"; then echo salus; return; fi
     for name in phi-roots egress-denylist; do
         rc="$(_under_any_list "$ap" "$PHI_CONFIG_DIR/$name")"
         if [ "$rc" = unreadable ]; then echo "__unreadable__"; return; fi
         if [ "$rc" = hit ]; then echo salus; return; fi
     done
-    if [ -n "$LUNA_ROOT" ] && _under_root "$ap" "$LUNA_ROOT"; then
-        if _under_root "$ap" "$LUNA_ROOT/Clippings"; then
+    if [ -n "$luna" ] && _under_root "$ap" "$luna"; then
+        if _under_root "$ap" "$(_view_root "$LUNA_ROOT/Clippings")"; then
             echo luna-clippings
         else
             echo luna-personal
         fi
         return
     fi
-    if [ -n "$HANDOVER_ROOT" ] && _under_root "$ap" "$HANDOVER_ROOT"; then echo handover-state; return; fi
-    if [ -n "$HIMMEL_ROOT" ] && _under_root "$ap" "$HIMMEL_ROOT"; then echo himmel-code; return; fi
+    if [ -n "$handover" ] && _under_root "$ap" "$handover"; then echo handover-state; return; fi
+    if [ -n "$himmel" ] && _under_root "$ap" "$himmel"; then echo himmel-code; return; fi
     if [ -n "$LUNA_ROOT" ]; then
         mk="$(_graphify_corpus_marker "$apfs")"
         case "$mk" in
@@ -702,13 +744,25 @@ _dir_marked() {
 }
 
 _classify_tree() {
-    local t="$1" c apfs ap best found line name rc
+    local best=""
+    for _GF_VIEW in 0 1 2; do
+        _classify_tree_view "$1"
+        best="$(_strongest "$best" "$CLASSIFY_TREE_CLASS")"
+    done
+    _GF_VIEW=0
+    CLASSIFY_TREE_CLASS="$best"
+}
+
+_classify_tree_view() {
+    local t="$1" c apfs ap best found line name rc luna himmel
     CLASSIFY_TREE_CLASS=""
     c="$(classify "$t")"
     _deny_on_classify_sentinel "$c"
     best="${c%%@declared*}"
-    apfs="$(_abs "$t")"
+    apfs="$(_view_path "$(_abs "$t")")" || deny "a link on the way to $t does not resolve (fail-closed)"
     ap="$(_normalize "$apfs")"
+    luna="$(_view_root "$LUNA_ROOT")"
+    himmel="$(_view_root "$HIMMEL_ROOT")"
     if _dir_marked "$apfs" .obsidian; then best="$(_strongest "$best" luna-personal)"; fi
     if [ -d "$apfs" ]; then
         found="$(find "$apfs" \( -name .salus -o -name .obsidian \) -print 2>/dev/null)" \
@@ -727,8 +781,8 @@ _classify_tree() {
             unreadable) deny "a PHI root list under $PHI_CONFIG_DIR is not readable or not reachable (fail-closed)" ;;
         esac
     done
-    if [ -n "$LUNA_ROOT" ] && _under_root "$LUNA_ROOT" "$ap"; then best="$(_strongest "$best" luna-personal)"; fi
-    if [ -n "$HIMMEL_ROOT" ] && _under_root "$HIMMEL_ROOT" "$ap"; then best="$(_strongest "$best" himmel-code)"; fi
+    if [ -n "$luna" ] && _under_root "$luna" "$ap"; then best="$(_strongest "$best" luna-personal)"; fi
+    if [ -n "$himmel" ] && _under_root "$himmel" "$ap"; then best="$(_strongest "$best" himmel-code)"; fi
     CLASSIFY_TREE_CLASS="$best"
 }
 
@@ -883,7 +937,8 @@ _json_escape() {
 }
 
 ledger_append() {
-    local dir ts ep decl="" bsrc="" purp=""
+    local dir ts ep decl="" bsrc="" purp="" key="|$2,$3,$4,$5|"
+    case "$_GF_LOGGED" in *"$key"*) return 0 ;; esac
     [ "${6:-}" = 1 ] && decl=',"declared":true'
     [ -n "$LEDGER_PURPOSE" ] && purp=",\"purpose\":\"$LEDGER_PURPOSE\""
     [ -n "${7:-}" ] && bsrc=",\"declared_backend_source\":\"$(_json_escape "${7}")\""
@@ -893,6 +948,7 @@ ledger_append() {
     ep="$(_json_escape "$1")"
     printf '{"ts":"%s","path":"%s","corpus":"%s","backend":"%s","provider":"%s","verdict":"%s"%s,"tool":"%s"%s%s}\n' \
         "$ts" "$ep" "$2" "$3" "$4" "$5" "$purp" "$LEDGER_TOOL" "$decl" "$bsrc" >> "$LEDGER" || return 1
+    _GF_LOGGED="$_GF_LOGGED$key"
     return 0
 }
 
@@ -1034,6 +1090,8 @@ _deny_on_classify_sentinel() {
             deny "drive-relative target '${1#__cross_drive__$'\t'}' resolves against Windows' per-drive current directory, which this fence cannot read - use an absolute path (fail-closed)" ;;
         __unreadable__)
             deny "a PHI root list under $PHI_CONFIG_DIR is not readable or not reachable (fail-closed)" ;;
+        __unresolved__$'\t'*)
+            deny "a link on the way to '${1#__unresolved__$'\t'}' does not resolve, so it cannot be classified (fail-closed)" ;;
         __marker_unreadable__$'\t'*)
             deny ".graphify-corpus marker ${1#__marker_unreadable__$'\t'} exists but is not a readable regular file (fail-closed)" ;;
         __marker_bad__$'\t'*)
@@ -1043,6 +1101,15 @@ _deny_on_classify_sentinel() {
 }
 
 evaluate_invocation() {
+    _GF_LOGGED=""
+    _GF_VIEW=0
+    _evaluate_view "$@"
+    _views_differ "$@" || return 0
+    for _GF_VIEW in 1 2; do _evaluate_view "$@"; done
+    _GF_VIEW=0
+}
+
+_evaluate_view() {
     local have_sub=0 subcmd="" want_backend=0 backend="" backend_norm="" backend_set=0 backend_conflict=0
     local want_model=0 ollama_model_flag="" model_conflict=0
     local unclassifiable=0 best_rank=-1 best_corpus="" best_target="" any_declared=0 marker_dirs="" any_real_root=0
@@ -1541,15 +1608,15 @@ if [ "$#" -eq 5 ] && [ "$1" = "--eval" ]; then
     case "$ev_backend" in ''|*[!A-Za-z0-9._-]*) deny "--eval: backend must match [A-Za-z0-9._-]+ (fail-closed)" ;; esac
     case "$ev_tool" in ''|*[!A-Za-z0-9._-]*) deny "--eval: tool label must match [A-Za-z0-9._-]+ (fail-closed)" ;; esac
     _is_abs_target "$ev_target" || deny "--eval: target must be an absolute path (fail-closed)"
-    ev_class="$(classify "$ev_target")"
-    _deny_on_classify_sentinel "$ev_class"
-    ev_class="${ev_class%%@declared*}"
-    if [ -n "$ev_class" ] && [ "$(_rank "$ev_class")" -gt "$(_rank "$ev_corpus")" ]; then
-        ev_corpus="$ev_class"
-    fi
     LEDGER_TOOL="$ev_tool"
     LEDGER_PURPOSE="extraction"
-    apply_verdict "$ev_corpus" "$ev_target" "$ev_backend" 1 "" "" 1
+    for _GF_VIEW in 0 1 2; do
+        ev_class="$(classify "$ev_target")"
+        _deny_on_classify_sentinel "$ev_class"
+        ev_class="${ev_class%%@declared*}"
+        ev_view_corpus="$(_strongest "$ev_corpus" "$ev_class")"
+        apply_verdict "$ev_view_corpus" "$ev_target" "$ev_backend" 1 "" "" 1
+    done
     exit 0
 fi
 
@@ -1564,12 +1631,16 @@ fi
 if [ "${1:-}" = "--classify-walkup" ]; then
     [ "$#" -eq 2 ] || deny "--classify-walkup: expected exactly one operand <abs-path>, got $(($# - 1)) (fail-closed)"
     _is_abs_target "$2" || deny "--classify-walkup: path must be an absolute path (fail-closed)"
-    wk_out="$(classify "$2")"
-    case "$wk_out" in
-        __cross_drive__$'\t'*|__unreadable__|__marker_unreadable__*|__marker_bad__*) wk_out=unreadable ;;
-        *) wk_out="${wk_out%%@declared*}"
-           if _dir_marked "$(_abs "$2")" .obsidian; then wk_out="$(_strongest "$wk_out" luna-personal)"; fi ;;
-    esac
+    wk_best=""
+    for _GF_VIEW in 0 1 2; do
+        wk_out="$(classify "$2")"
+        case "$wk_out" in
+            __cross_drive__$'\t'*|__unreadable__|__unresolved__*|__marker_unreadable__*|__marker_bad__*) wk_best=unreadable; break ;;
+        esac
+        wk_best="$(_strongest "$wk_best" "${wk_out%%@declared*}")"
+        if _dir_marked "$(_view_path "$(_abs "$2")")" .obsidian; then wk_best="$(_strongest "$wk_best" luna-personal)"; fi
+    done
+    wk_out="$wk_best"
     [ -z "$wk_out" ] || printf '%s\n' "$wk_out"
     exit 0
 fi
