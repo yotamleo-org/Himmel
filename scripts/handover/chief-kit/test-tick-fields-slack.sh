@@ -56,14 +56,15 @@ t="$(STUB_FLEET_LINE="$(fl_line 30 "$t3w occupied=30/40 slack=5 " 30/40)" TICK_L
 same 'T-gate control: a launch log younger than TICK_UNDERFILL_MIN gives capacity=ok' "$(field "$t" capacity)" 'capacity=ok'
 portable_touch_ago 120 "$gate_log" || exit 1
 
-PDOC="$W/handover/slack-pool.md"
+WP="$(cd "$W" && pwd -P)" || exit 1
+PDOC="$WP/handover/slack-pool.md"
 { printf '%s\n' '# chief' '' '## Live state'
   for n in 8001 8002; do printf 'pool-disposition: ACME-%s question decision 936 chief live proof owed (S 11-14 20:35Z re-read)\n' "$n"; done
   printf '%s\n' '' '## Results'; } > "$PDOC"
 printf '# dropped from v1: 3 of 3 To Do (listed 3)\n' > "$W/pool3.rows"
 for n in 8001 8002 8003; do printf 'LOCAL\tACME-%s\tMedium\tv1\trow %s\tfiles=f%s.sh\n' "$n" "$n" "$n" >> "$W/pool3.rows"; done
 for n in 8001 8002 8003; do printf '# disposition ACME-%s listed LOCAL\n' "$n" >> "$W/pool3.rows"; done
-TM="$W/tick-mirror/HIMMEL"; mkdir -p "$TM"; TS="$W/tick-state"; mkdir -p "$TS"
+TM="$WP/tick-mirror/HIMMEL"; mkdir -p "$TM"; TS="$W/tick-state"; mkdir -p "$TS"
 cp "$W/pool3.rows" "$TS/tick-pool-$(printf '%s\n%s' "$PDOC" "$TM" | cksum | cut -d' ' -f1).rows"
 pool_tick() { STUB_FLEET_LINE="$1" NEXT_DISPATCH_MIRROR="$TM" TICK_STATE_DIR="$TS" TICK_POOL_WAIT=0 TICK_POOL_MIN_SECS=99999 TICK_LAUNCH_DIR="$W/no-launch-dir-slack" bash "$SUT" --doc "$PDOC" 2>/dev/null; }
 t="$(pool_tick "$(fl_line 30 "$t3w occupied=37/40 slack=3 " 30/40)")"

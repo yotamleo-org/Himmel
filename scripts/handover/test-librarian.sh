@@ -335,7 +335,9 @@ check "K3 --name <stem> keeps" yes "$(yn has_keep "$D" K3)"
 fresh; mkd "$D" 8h; seal; mkproc 104 bash "$FB/$D"; out="$(lib)"
 check "K3 absolute path argument keeps" yes "$(yn has_keep "$D" K3)"
 fresh; mkd "$D" 8h; seal
-python3 -I -c 'import time; time.sleep(300)' "$FB/$D" & SLP=$!
+mkfifo "$W/k3.up" || exit 1
+python3 -I -c 'import time; print("up", flush=True); time.sleep(300)' "$FB/$D" > "$W/k3.up" & SLP=$!
+read -r _ < "$W/k3.up" || exit 1
 if [ -d /proc ]; then
   out="$(LH_PROC=/proc lib)"
 else
