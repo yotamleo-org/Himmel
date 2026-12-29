@@ -19,6 +19,7 @@ unset QMD_HTTP_TOKEN QMD_HTTP_AUTH_FILE QMD_HTTP_TOKEN_FILE QMD_MCP_URL XDG_CONF
 export HOME="$w/home" CODEX_HOME="$w/codex" CLAUDE_DIR="$w/claude" CODEX_BIN="$w/codex-cli" HIMMEL_CODEX_FLOOR_DIR="$w/nofloor"
 conf="$HOME/.config/qmd"
 mkdir -p "$conf" "$CODEX_HOME" "$CLAUDE_DIR" || { echo "setup: no scratch directories"; exit 2; }
+(cd "$CODEX_HOME" && mkdir -p "plugins/cache/himmel/himmel-ops/local")
 cat >"$CODEX_BIN" <<'STUB'
 #!/usr/bin/env bash
 set -u

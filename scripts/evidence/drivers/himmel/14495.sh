@@ -23,8 +23,9 @@ cp "$src/scripts/codex/install-himmel-codex.sh" "$src/scripts/codex/himmel-plugi
 printf '%s\n' '{"name":"himmel","plugins":[{"name":"handover","source":"./plugins/handover"}]}' >"$repo/marketplace/.claude-plugin/marketplace.json"
 printf '%s\n' '{"name":"handover","version":"1.0.0"}' >"$repo/marketplace/plugins/handover/.claude-plugin/plugin.json"
 echo "old hook" >"$repo/marketplace/plugins/handover/hooks/guard.sh"
-kept=plugins/cache/himmel
-copy="$CODEX_HOME/$kept/handover/1.0.0"
+mkdir -p "$CODEX_HOME"
+cd "$CODEX_HOME" || fail "no Codex home"
+copy="plugins/cache/himmel/handover/1.0.0"
 mkdir -p "$copy"
 cp -R "$repo/marketplace/plugins/handover/." "$copy/"
 echo "new hook" >"$repo/marketplace/plugins/handover/hooks/guard.sh"
@@ -40,7 +41,7 @@ esac
 exit 0
 SH
 chmod +x "$w/codex"
-export CODEX_BIN="$w/codex" STUB_COPY="$copy"
+export CODEX_BIN="$w/codex" STUB_COPY="$PWD/$copy"
 export STUB_SRC="$repo/marketplace/plugins/handover"
 
 echo "1. the plugin's number is 1.0.0 in the checkout and in Codex's copy, the hook file differs"

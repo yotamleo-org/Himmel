@@ -104,7 +104,7 @@ make_claude_reinstall_stub() {
 [ "\${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
 echo "\$@" >> "$2"
 case "\$*" in
-  "plugin install "*@himmel)
+  "plugin install "*@himmel|"plugin install "*"@himmel --scope "*)
     n="\${3%@himmel}"
     cp -R "\$DRIFT_STUB_TREE/\$n/." "\$HOME/.claude/plugins/cache/himmel/\$n/1.0.0/" ;;
 esac
@@ -888,6 +888,21 @@ project_new u1
 drift_run
 assert_contains "(U1) the project copy is uninstalled" "plugin uninstall --keep-data p1@himmel --scope project" "$log_d"
 assert_contains "(U1) and installed again" "plugin install p1@himmel --scope project" "$log_d"
+if [ "$rc_d" -eq 0 ]; then assert_pass "(U1) the refresh ends with 0"; else assert_fail "(U1) rc=$rc_d — out: $out_d"; fi
+if cmp -s "$p1t/hooks/hooks.json" "$p1c/hooks/hooks.json"; then assert_pass "(U1) the kept copy equals the checkout"; else assert_fail "(U1) the kept copy is still old"; fi
+project_new u1fail
+cat > "$TMP/claude-install-fails" <<'EOF'
+#!/bin/sh
+[ "${1:-}" != --version ] || { echo "2.1.357 (Claude Code)"; exit 0; }
+case "$*" in "plugin install "*) exit 1 ;; esac
+exit 0
+EOF
+chmod +x "$TMP/claude-install-fails"
+stub_keep="$claude_stub_drift"; claude_stub_drift="$TMP/claude-install-fails"
+drift_run
+claude_stub_drift="$stub_keep"
+if [ "$rc_d" -ne 0 ]; then assert_pass "(U1) a failed reinstall fails the run"; else assert_fail "(U1) failed reinstall ended with 0 — out: $out_d"; fi
+assert_contains "(U1) and names the command and the folder" "run in $PROJ: claude plugin install p1@himmel --scope project" "$out_d"
 project_new u1local local
 drift_run
 assert_contains "(U1) a local entry keeps its scope" "plugin install p1@himmel --scope local" "$log_d"
