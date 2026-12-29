@@ -923,7 +923,8 @@ assert_not_contains "(U1) a string is not switched on: no call" "p1@himmel" "$lo
 
 echo "Test: (14495) with an entry for the user the project gets no call"
 project_new u2
-jq --arg c "$p1c" '.plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
+cp -R "$p1c" "$TMP/u2-project-copy"
+jq --arg c "$p1c" --arg o "$TMP/u2-project-copy" '.plugins["p1@himmel"][0].installPath = $o | .plugins["p1@himmel"] += [{scope:"user",installPath:$c,version:"1.0.0"}]' \
     "$DRIFT_HOME/.claude/plugins/installed_plugins.json" > "$TMP/u2.json" && cp "$TMP/u2.json" "$DRIFT_HOME/.claude/plugins/installed_plugins.json"
 drift_run
 assert_not_contains "(U2) no call with a project scope" "scope project" "$log_d"
