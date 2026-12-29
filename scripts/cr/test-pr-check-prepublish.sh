@@ -2832,6 +2832,12 @@ PLACE
     wb_row "RS10 the text does not say it: refused, and the missing line is printed"
     rs_change rs10d scripts/jira/code && rs_yes rs10d "$head" "$jira" && rs_jira rs_no "$jira" "the change touches scripts/jira/"
     wb_row "RS10 the change touches scripts/jira/: no ruled skip, refused and named"
+    rs_live() { sy_forge "$1" "$1" "1; END {print \"live-run: $2 passed 12 red 0 sha256 $(printf '%064d' 7)\"}"; }
+    rs_change rs10e scripts/jira/code "$jira" && rs_yes rs10e "$head" "$jira" && rs_live rs10e "$head" && rs_jira wb_check && wb_certified &&
+        grep -Fxq "ran skip $jira ruled skip, decision 2912, rs10e/judge" "$wcert" && rs_still
+    wb_row "RS10 the change touches scripts/jira/ and the GO names the live run at this head: certified"
+    rs_change rs10f scripts/jira/code && rs_yes rs10f "$head" "$jira" && rs_live rs10f "$(git rev-parse HEAD~1)" && rs_jira rs_no "$jira" "has no one line naming the live run"
+    wb_row "RS10 the live run named is of another head: refused and named"
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
     wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"

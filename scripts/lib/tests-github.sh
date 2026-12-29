@@ -87,8 +87,7 @@ tests_github_skips() {
             why=""
             if (!($0 in skipped)) why="it is not on main\047s skip list"
             else if (!($0 in number)) why="no decision rules its skip"
-            else if (jira && $0 == "scripts/jira/live/jira-live.test.ts") why="the change touches scripts/jira/"
-            else if ($0 in touched) why="the change touches " $0
+            else if ($0 in touched && !(jira && $0 == "scripts/jira/live/jira-live.test.ts")) why="the change touches " $0
             else if ("scripts/ci/suite-reasons.tsv" in touched) why="the change touches scripts/ci/suite-reasons.tsv"
             else if ("scripts/ci/run-shell-tests.sh" in touched) why="the change touches scripts/ci/run-shell-tests.sh"
             else if ($0 in red) why="it failed at this version"
@@ -96,11 +95,27 @@ tests_github_skips() {
         }' "$dir/reasons" "$dir/rulings" "$dir/touched" "$red" "$asked" > "$dir/asked" || return 1
     awk -F '\t' -v OFS='\t' '$3!="" {print $1, $3}' "$dir/asked" > "$dir/open" && lines=$(awk -F '\t' '$3=="" {print "suite-skip: " $1}' "$dir/asked") || return 1
     [ -n "$lines" ] || return 0
-    if entry=$(tests_github_yes "$branch" "$tip" "" "$lines"); then
-        awk -F '\t' -v OFS='\t' -v entry="$entry" '$3=="" {print $1, $2, entry}' "$dir/asked" > "$dir/ruled"
-    else
-        why=$entry awk -F '\t' -v OFS='\t' '$3=="" {print $1, ENVIRON["why"]}' "$dir/asked" >> "$dir/open"
+    live="suite-skip: scripts/jira/live/jira-live.test.ts"
+    if grep -q '^scripts/jira/' "$dir/touched" && grep -Fxq -- "$live" <<< "$lines"; then
+        tests_github_answer "$live" live
+        lines=$(grep -Fxv -- "$live" <<< "$lines") || return 0
     fi
+    tests_github_answer "$lines"
+}
+
+tests_github_answer() {
+    local want=$1 need=${2:-} entry
+    if entry=$(tests_github_yes "$branch" "$tip" "" "$want" "$need"); then
+        want=$want awk -F '\t' -v OFS='\t' -v entry="$entry" 'BEGIN {n=split(ENVIRON["want"], a, "\n"); for (i=1; i<=n; i++) w[a[i]]} $3=="" && ("suite-skip: " $1) in w {print $1, $2, entry}' "$dir/asked" >> "$dir/ruled"
+    else
+        [ -z "$need" ] || entry="the change touches scripts/jira/: $entry"
+        want=$want why=$entry awk -F '\t' -v OFS='\t' 'BEGIN {n=split(ENVIRON["want"], a, "\n"); for (i=1; i<=n; i++) w[a[i]]} $3=="" && ("suite-skip: " $1) in w {print $1, ENVIRON["why"]}' "$dir/asked" >> "$dir/open"
+    fi
+}
+
+tests_github_live_run() {
+    local text=${1//$'\r'/} said
+    said=$(grep '^live-run:' <<< "$text") && [[ $said =~ ^live-run:\ $2\ passed\ [1-9][0-9]*\ red\ 0\ sha256\ [0-9a-f]{64}$ ]]
 }
 
 tests_github_lacks() {
@@ -112,7 +127,7 @@ tests_github_lacks() {
 }
 
 tests_github_yes() (
-    branch=$1 head=$2 pr=${3:-} lines=${4:-} why="no judge's signed GO names this version"
+    branch=$1 head=$2 pr=${3:-} lines=${4:-} need=${5:-} why="no judge's signed GO names this version"
     LC_ALL=C
     no() { echo "$1"; exit 1; }
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || no "the merge gate's rules cannot be found"
@@ -159,6 +174,7 @@ tests_github_yes() (
             if ! go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then why="$entry carries no valid signature"
             elif [ "$(grep '^tests-by-github:' <<< "$header")" != 'tests-by-github: yes' ]; then why="$entry does not say in its header that GitHub may test this version"
             elif said=$(tests_github_lacks "$header" "$lines"); then why="$entry does not say in its header: $said"
+            elif [ -n "$need" ] && ! tests_github_live_run "$snap" "$head"; then why="$entry has no one line naming the live run: live-run: $head passed <rows> red 0 sha256 <sum of its log>"
             elif grep -Eq '^(lane-rubric|repo):|^delta: no-op' <<< "$header"; then why="$entry is no judge's own GO for this repository"
             elif awk '/^base:/ && $0 != "base: main" {hit = 1} END {exit !hit}' <<< "$header"; then why="$entry judges only a part, it was read against another base than main"
             elif ! route=$(go_verdict_route_id "$snap") || [ "$route" = none ]; then why="$entry carries no route number"
