@@ -62,7 +62,7 @@ echo "== weekly job, asked against an empty made-up crontab =="
 printf '%s\n' '#!/bin/sh' 'exit 0' >"$W/tab-tool"
 chmod +x "$W/tab-tool"
 state="$(GUARDREF_CRONTAB="$W/tab-tool" bash scripts/eval/guard-refusals-cadence.sh status 2>&1)" || fail "status failed"
-printf '%s\n' "$state"
 grep -q "^not armed" <<<"$state" || fail "the weekly job reads as armed"
+echo "  the weekly job: not armed"
 
 echo "EVIDENCE-CLAIM holds"
