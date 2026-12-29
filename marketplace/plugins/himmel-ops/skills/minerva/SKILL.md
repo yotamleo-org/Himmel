@@ -597,8 +597,8 @@ For read-only diagnosis, run
 Its JSON grants no signing authority and repairs no coverage. The signing
 checkout needs current Bun (the repo's `.bun-version`) and compatible Jira
 source/built dist plus verifier dependencies. Retain that recording checkout
-while signatures depend on it: file bytes, ledger, manifest, decision mtime or
-decision filename selection drift can stale them. Carry each residual into the build
+while signatures depend on it: file bytes, ledger, manifest or decision filename
+selection drift can stale them; a changed file time alone does not. Carry each residual into the build
 brief and give each kind-scoped id its own Ticket coverage disposition.
 
 **At the cap.** Once a critic has had round 5, whatever its verdict, the files it

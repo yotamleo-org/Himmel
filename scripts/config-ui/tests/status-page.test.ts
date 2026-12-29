@@ -8,6 +8,7 @@ import { ticketPage, ticketTop } from "../public/status-ticket.js";
 import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
 import { statusPage } from "../public/status-page.js";
 import { ageWords, nowView, nowWords, plainTitle } from "../public/status-now.js";
+import { droppedBlock } from "../public/status-dropped.js";
 import fixture from "./fixtures/status-model.json";
 
 class El {
@@ -216,6 +217,47 @@ test("13481: the link to Fleet health finds it, with the reason, when the first 
   });
 });
 
+test("13271: a Needs you page left open past midnight says how late an item is, and is not drawn again before that", async () => {
+  const due = { id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-15", todo: "Open it", why: "It is yours.", covers: [], also: [] };
+  const realNow = Date.now;
+  await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, asks: [due], notReady: [], owed: { state: "ok" } }), async (host, serve) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    let unmount = () => {};
+    try {
+      Date.now = () => Date.parse("2026-01-15T23:58:00Z");
+      unmount = status.mount();
+      await status.load();
+      expect(host.textContent).toContain("Due 15 Jan, today");
+      serve(async () => new Response(null, { status: 304 }));
+      const drawn = host.children[0];
+      Date.now = () => Date.parse("2026-01-15T23:59:00Z");
+      await status.load();
+      expect(host.children[0] === drawn).toBe(true);
+      Date.now = () => Date.parse("2026-01-16T00:00:10Z");
+      await status.load();
+      expect(host.textContent).toContain("Due 15 Jan, 1 day late");
+    } finally {
+      Date.now = realNow;
+      unmount();
+    }
+  });
+});
+
+test("13271: an address with an unknown version still feeds the bar", async () => {
+  const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: [], owed: { state: "ok" } };
+  const replies = [new Response("no", { status: 400 }), Response.json(good)], fed: object[] = [];
+  await onPage("#/status?v=v9.9.9", async () => replies.shift()!, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: (n: object) => fed.push(n) }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).toContain("There is no version v9.9.9.");
+      expect(fed).toEqual([good]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
 const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", key: null, since: ago(1), ...x });
 const WORK = {
@@ -327,6 +369,32 @@ test("13885: a long list shows eight rows, and one press shows all", () => {
   drawn("").tags("button")[0].onclick!();
   expect(went).toEqual([{ all: "running" }]);
   expect(drawn("running").tags("li")).toHaveLength(11);
+});
+
+const sectionOf = (audits: string[], ui: Patch = {}) => {
+  const found = audits.map((audit, i) => ({ id: `${audit}#K${i}`, audit, key: `K${i}`, text: `Piece K${i}`, worth: 3, state: "nobody", who: "", waits: "", next: "", note: "" }));
+  return droppedBlock({ ...WORK, audit: { missing: 0, pieces: found } }, { all: "", ...ui }, () => {}, NOW) as unknown as El;
+};
+
+test("a chosen audit that is gone leaves every piece in sight", () => {
+  const one = sectionOf(["2026-01-01-made-up"], { da: "2025-12-01-gone" });
+  expect(one.tags("li")).toHaveLength(1);
+  expect(one.textContent).not.toContain("No piece matches.");
+  expect(sectionOf(["2026-01-01-made-up", "2026-01-02-later"], { da: "2025-12-01-gone" }).tags("li")).toHaveLength(2);
+  expect(sectionOf(["2026-01-01-made-up", "2026-01-02-later"], { da: "2026-01-02-later" }).tags("li")).toHaveLength(1);
+});
+
+test("each audit is named with the date in its name and how long ago that was", () => {
+  const text = sectionOf(["2026-01-01-made-up", "2026-01-15-later", "undated"]).textContent;
+  expect(text).toContain("2026-01-01-made-up (dated 2026-01-01, 14 days ago)");
+  expect(text).toContain("2026-01-15-later (dated 2026-01-15, today)");
+  expect(text).not.toContain("undated (");
+});
+
+test("no answer says that every piece has somebody while a piece of an audit has nobody", () => {
+  const stuck = (state: string) => nowWords(withWork({ dropped: [], faster: [], audit: { missing: 0, pieces: [{ state }] } }), NOW).stuck;
+  expect(stuck("nobody")).toBe("Nothing that runs was silent for over three hours.");
+  expect(stuck("working")).toBe("Nothing. Every piece of work has somebody, and nothing that runs was silent for over three hours.");
 });
 
 test("13885: a row's More stays open when the page draws itself again", () => {
@@ -617,6 +685,23 @@ test("13085: the Status page lists the order of work with a title, a state and a
   });
 });
 
+test("13085: placed lines stand in front, behind and parked, each with its title and sentence", async () => {
+  const order = { title: "The order of work", rows: [{ title: "Check the page", keys: ["PROJ-2"], place: "front" }, { title: "Read the log", keys: [], place: "behind", note: "Waits for the reader." }, { title: "Keep old reports", keys: [], place: "parked" }] };
+  await onPage("#/status", async () => Response.json({ ...fixture.model, order }), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toEqual(["In front", "Behind", "Parked"]);
+      expect(box.tags("b").map((b) => b.textContent)).toEqual(["Check the page", "Read the log", "Keep old reports"]);
+      expect(box.textContent).toContain("Waits for the reader.");
+    } finally {
+      unmount();
+    }
+  });
+});
+
 test("13493: a flat list repeats everything in every row, as before (control)", () => {
   for (const ui of [{ by: "prio", prio: "Low", promise: "1", step: "todo/design" }, { by: "prio", prio: "Low", promise: "1" }]) {
     const { el } = draw(ui, like(12));
@@ -624,4 +709,12 @@ test("13493: a flat list repeats everything in every row, as before (control)", 
     expect([textsIn(rowOf(el, 500), "w21-stp"), textsIn(rowOf(el, 500), "w21-jst"), textsIn(rowOf(el, 500), "w21-won")]).toEqual([["Needs a design"], ["Backlog"], ["A design"]]);
     expect(leadOf(el)).toBe("");
   }
+});
+
+test("breakdown: a group of said waits shows a dash in Waiting on when another group keeps that column", () => {
+  const mixed = like(6, (i) => (i % 2 ? { priority: "Highest", step: "review/open" } : { priority: "Low", step: "todo/design", blockedBy: ["PROJ-504"] }));
+  const { el } = draw({ by: "prio", step: "review/open,todo/design" }, mixed);
+  expect(colsIn(el)).toContain("Waiting on");
+  expect(textsIn(rowOf(el, 501), "w21-won")).toEqual(["–"]);
+  expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-504"]);
 });

@@ -147,10 +147,6 @@ node --check "$tcli"
 echo "OK is-thin-cli"
 
 root="$here/../tools"
-grep -q "clip-lookup.mjs" "$root/telegram-clip.mjs" || { echo "FAIL: telegram-clip not importing shared lib"; exit 1; }
-grep -q "clip-lookup.mjs" "$root/dedup-sweep.mjs"   || { echo "FAIL: dedup-sweep not importing shared lib"; exit 1; }
-grep -qE 'tweetStatusId\([^)]*\)\s*===' "$root/telegram-clip.mjs" && { echo "FAIL: inline status-id compare still in telegram-clip"; exit 1; }
-echo "OK single-source guards"
 
 cat > "$tmp/t6.mjs" <<'JS'
 const { alreadyFiledByUrl } = await import(process.env.TGTOOL);

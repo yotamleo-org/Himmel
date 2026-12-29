@@ -321,7 +321,10 @@ exit 0
 STUB_EOF
 chmod +x "$STUB_TR/atq" "$STUB_TR/crontab"
 mkdir -p "$HOME/prov-arm" "$HOME/prov-none" "$HOME/ed/.himmel"
-arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
+STUB_ARM="$TMP/stub-tmpreap-arm"
+mkdir -p "$STUB_ARM"
+if command -v getent >/dev/null 2>&1; then link_hermetic_tool getent "$STUB_ARM"; fi
+arm_out=$(HIMMEL_PROVENANCE_DIR="$HOME/prov-arm" PATH="$STUB_TR:$STUB_ARM:$HBIN" bash "$(dirname "$CLI")/luna/tmp-reap-cadence.sh" arm 2>&1); arm_rc=$?
 assert_rc "12628: real tmp-reap-cadence arm exits 0" 0 "$arm_rc"
 if grep -qE '# HIMMEL-TmpReap$' "$CRON_FILE"; then
     echo "PASS 12628: arm installed the HIMMEL-TmpReap row"
@@ -1102,6 +1105,49 @@ if [ -L "$CACHE_DANGLING" ]; then
 else
     echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
 fi
+
+OBS_TMP=$(mktemp -d "$TMP/obs-inherit.XXXXXX") || { echo "FAIL could not create the observability scratch"; exit 1; }
+OBS_DECOY="$TMP/obs-decoy/observability.json"
+mkdir -p "$OBS_TMP/other-home" "$TMP/obs-decoy"
+printf '{}\n' > "$OBS_DECOY" || { echo "FAIL could not write observability decoy"; exit 1; }
+# shellcheck disable=SC2016  # the child shell expands these itself
+out=$(HIMMEL_OBSERVABILITY_CONFIG="$OBS_DECOY" CLI="$CLI" TMP="$OBS_TMP" bash -c '
+    set -uo pipefail
+    . "$(dirname "$CLI")/tests/testlib-uninstall.sh" >/dev/null || exit 1
+    [ -z "${HIMMEL_OBSERVABILITY_CONFIG+x}" ] || { echo "FAIL inherited observability override still set"; exit 1; }
+    HIMMEL_UNINSTALL_TEST_REAL_HOME="$TMP/other-home" PATH="$HBIN" \
+        bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1' 2>&1); rc=$?
+assert_rc "uninstall with an inherited observability path completes" 0 "$rc"
+if [ -f "$OBS_DECOY" ]; then
+    echo "PASS a file named by an inherited HIMMEL_OBSERVABILITY_CONFIG is left alone"
+else
+    echo "FAIL a file named by an inherited HIMMEL_OBSERVABILITY_CONFIG was removed"; FAILED=$((FAILED + 1))
+fi
+
+LINK_DIR=$(mktemp -d "$TMP/uninstall-link-outside-real-home.XXXXXX") || { echo "FAIL could not create the link dir"; exit 1; }
+LINK_DIR=$(cd -P -- "$LINK_DIR" && pwd) || exit 1
+CACHE_LINK="$LINK_DIR/himmel-cache"
+ln -s "$LINK_DIR/no-such-target" "$CACHE_LINK"
+ACCOUNT_BIN="$LINK_DIR/bin"
+mkdir -p "$ACCOUNT_BIN"
+printf '#!/usr/bin/env bash\n[ "$*" = -u ] && echo 4242\n' > "$ACCOUNT_BIN/id"
+cat > "$ACCOUNT_BIN/getent" <<'GETENT'
+#!/usr/bin/env bash
+[ "$*" = "passwd 4242" ] && printf 'fixture:x:4242:4242::%s:/bin/sh\n' "$FIXTURE_HOME"
+GETENT
+chmod +x "$ACCOUNT_BIN/id" "$ACCOUNT_BIN/getent"
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$CACHE_LINK" FIXTURE_HOME="$RH_REAL" PATH="$ACCOUNT_BIN:$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "dangling symlink cache path is removed: exits 0" 0 "$rc"
+assert_has "dangling symlink cache path is unlinked and reported" "removed symlink (link only): $CACHE_LINK" "$out"
+assert_not_has "dangling symlink cache path is not reported absent" "absent, skipping: $CACHE_LINK" "$out"
+if [ -L "$CACHE_LINK" ]; then
+    echo "FAIL dangling symlink at the cache path survived uninstall"; FAILED=$((FAILED + 1))
+else
+    echo "PASS dangling symlink at the cache path is gone"
+fi
+rm -rf "$LINK_DIR"
 
 RH_CACHE="$RH_REAL/himmel-cache"
 mkdir -p "$RH_CACHE"

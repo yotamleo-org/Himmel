@@ -273,6 +273,12 @@ lease tick >/dev/null 2>&1; rc=$?
 check "T18 a busy tick lock: exit 0" 0 "$rc"
 if [ ! -e "$LD/.tick.last" ] && [ ! -s "$ST/vbox.log" ]; then pass "T18 the second run did nothing"; else fail_case "T18 the run acted"; fi
 kill "$lk" 2>/dev/null; wait "$lk" 2>/dev/null
+printf '#!/bin/sh\nexit 65\n' > "$W/bin/flock"; chmod +x "$W/bin/flock"
+out=$(lease tick 2>&1); rc=$?
+rm -f "$W/bin/flock"
+check "T18 a tick lock call that fails: exit 1" 1 "$rc"
+case "$out" in *"cannot take the tick lock (lock call exit 65)"*) pass "T18 the failed lock call is reported" ;; *) fail_case "T18 failed lock call: $out" ;; esac
+if [ ! -e "$LD/.tick.last" ] && [ ! -s "$ST/vbox.log" ]; then pass "T18 the failed run did nothing"; else fail_case "T18 the failed run acted"; fi
 
 new_case; vm_up "$GUI" 90
 t0=$(now); lease tick >/dev/null 2>&1; rc=$?

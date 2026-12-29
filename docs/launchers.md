@@ -128,8 +128,8 @@ Key: `OPENROUTER_API_KEY`.
 (`provider_slugs.openrouter`, with its `context_window`) or in the `openrouter.models`
 list of `~/.himmel/config.json` (`{ "slug": "...", "context_window": N }`).
 Anything else, and every `:batch` or other suffixed slug, is refused (exit 2).
-The auto-compact window is the smallest `context_window` among the chosen
-slugs. The thinking extra-body is sent only when every tier is an Anthropic
+The launcher tells Claude Code the model's window: the smallest
+`context_window` among the chosen slugs. It sets no compaction size. The thinking extra-body is sent only when every tier is an Anthropic
 model.
 
 ### Blocking models for salus

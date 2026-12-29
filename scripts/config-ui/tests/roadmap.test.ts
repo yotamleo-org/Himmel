@@ -3,10 +3,11 @@
 // worker -> Jira sync plan the chief kit writes, and the librarian's ready-to-approve lists. Read-only throughout.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { legSync, readRoadmap, SYNC_LABEL } from "../roadmap";
+import { legSync, readRoadmap, SYNC_LABEL, userAreas } from "../roadmap";
 import { BOARD_REFRESH_MS, boardRefreshDue, driftSince, renderBoard, renderKanban, renderRoadmap, pinsFromSearch, searchWithPins, togglePin } from "../public/roadmap.js";
 import { navLinks, parseLanding } from "../public/nav.js";
 import { startServer } from "../server";
@@ -62,7 +63,7 @@ function station() {
   writeFileSync(ready, "## Results\n- 06:00 READY: PR #9\n");
   const workers = { state: "ok" as const, manifest: join(legsDir, "x.fleet.json"), workers: [
     { doc: blocked, status: "BLOCKED" }, { doc: live, status: "RESUMED" }, { doc: ready, status: "READY" }] };
-  return { d, mirror, plan, drift, workers };
+  return { d, mirror, plan, drift, workers, put };
 }
 const read = (s: ReturnType<typeof station>, o: Record<string, unknown> = {}) =>
   readRoadmap({ mirrorDir: s.mirror, planDir: s.plan, driftLog: s.drift, workers: s.workers, ...o });
@@ -82,6 +83,22 @@ test("the kanban: every train ticket sits in its Jira version and its status col
   expect(r.themes[t[2].theme]).toBe("(no sector)");
   expect(r.versions[r.cur].n).toBe("v1.1.2");
   expect(r.versions[1].counts).toEqual({ todo: 1, prog: 2, rev: 1, ci: 0, done: 0, wont: 0 });
+});
+
+test("a customised area list is offered in the Sector picker, a removed area only where a ticket still carries it", () => {
+  const s = station();
+  const home = mkdtempSync(join(tmpdir(), "areas-"));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  expect(userAreas(home)).toBeUndefined();
+  mkdirSync(join(home, ".himmel"));
+  writeFileSync(join(home, ".himmel", "config.json"), JSON.stringify({ jira: { sectorAreas: ["Billing"] } }));
+  const r = readRoadmap({ mirrorDir: s.mirror, areas: userAreas(home), workers: { state: "absent" } });
+  expect(r.areas).toEqual(["Billing"]);
+  expect(r.themes).toContain("Billing");
+  const html = renderBoard(r, { version: null, theme: null, v: "all", writes: true }, null);
+  expect(html).toContain('<option value="Billing"');
+  const picker = /<select[^>]*data-rm-theme-key="2"[^>]*>.*?<\/select>/.exec(html)![0];
+  expect(picker).not.toContain('value="tracker"');
 });
 
 test("buckets follow tracker.py: Closed, wont do and Done with a non-shipping resolution are wont, not done", () => {
@@ -1834,6 +1851,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   expect(o.items.filter((i) => i.key === K(2))).toEqual([]);
   expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), `${KP}-5-moved.md: latest critic round 5 reads SPEC FINDINGS 4, no spec row in operator.jsonl`]]);
   writeFileSync(join(specs, "decisions", "verbatim-decision-901-seat.txt"), `Operator, on ${K(1)}: sign it as it stands, the paid seat is approved.\n`);
+  writeFileSync(join(specs, "decisions", "rulings-in-force.jsonl"), `${JSON.stringify({ id: 901, reserved: true, taken: Date.now() + 1000 })}\n`);
   route(["round-critical", K(1), "--finding", "o1", "--decision", "901", "--quote", "sign it as it stands, the paid seat is approved", "--no-round", "--specs", specs], { HIMMEL_CONSOLE: "1" });
   const ruled = readOwed(env);
   expect(ruled.state === "ok" && ruled.items.filter((i) => i.source === "operator-critical finding")).toEqual([]);
@@ -2329,4 +2347,25 @@ test("8955: himmelctl ui passes each --project on to the server, and refuses it 
   const service = ctl("--service", "status", "--project", "ZED");
   expect(service.status).toBe(2);
   expect(service.stderr).toContain("--project does not apply to --service");
+});
+
+test("a secret stored after a Roadmap read is masked in the next one, and an edited ticket is read again", async () => {
+  const s = station();
+  const home = join(s.d, "home"), root = join(s.d, "root"); mkdirSync(home); mkdirSync(root);
+  const canary = "e2e-canary-" + randomBytes(6).toString("hex");
+  s.put(1, issue(1, "In Progress", "In Progress", ["v1.1.2"], `ticket names ${canary}`));
+  const srv = startServer({ onIdle: () => {},
+    port: 0, token: TOKEN, root, projectRoot: root, legsScript: join(s.d, "no-workers.sh"),
+    env: { PATH: process.env.PATH, HOME: home, HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), CONFIG_UI_IDLE_MS: "60000",
+      HIMMEL_JIRA_MIRROR: s.mirror },
+  });
+  cleanups.push(() => srv.stop());
+  const base = `http://127.0.0.1:${srv.port}`;
+  const read = async () => (await fetch(`${base}/api/roadmap`, { headers: { "X-Himmel-Token": TOKEN } })).text();
+  expect(await read()).toContain(canary);
+  const set = await fetch(`${base}/api/setup/secret`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-himmel-token": TOKEN }, body: JSON.stringify({ name: "JIRA_API_TOKEN", op: "set", value: canary }) });
+  expect(set.status).toBe(200);
+  expect(await read()).not.toContain(canary);
+  s.put(2, issue(2, "In Progress", "In Progress", ["v1.1.2"], "Orphaned wOrk"));
+  expect(await read()).toContain("Orphaned wOrk");
 });

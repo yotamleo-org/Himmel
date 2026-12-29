@@ -3,6 +3,9 @@
 # Callers set BOAT_GATES_DIR, BOAT_ACCOUNT and BOAT_NOW (epoch seconds).
 # Return codes: 0 yes, 1 no or no record, 2 refused (equal dates, malformed input).
 
+# shellcheck source=../../../lib/lane-grants.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/lane-grants.sh" || return 1
+
 BOAT_FORBIDDEN_ENV="ANTHROPIC_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY GITHUB_TOKEN GH_TOKEN JIRA_API_TOKEN TS_AUTHKEY TAILSCALE_AUTHKEY OPENROUTER_TEST_API_KEY BOAT_API_KEY BOAT_API_KEY_SUCCESSOR"
 BOAT_KEY_SHAPE_RE='sk-or-|sk-ant-|sk-proj-|ghp_|gho_|ghs_|ghu_|github_pat_|tskey-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|ATATT|xox[abprs]-|BEGIN [A-Z ]*PRIVATE KEY|(boat|box)_[A-Za-z0-9_-]{16,}'
 
@@ -39,11 +42,17 @@ boat_plan_known() {
 }
 
 boat_plan_fits() {
-    local plan="$1" limits="$2" ask="${3:-price}" key
-    jq -e --arg p "$plan" --arg ask "$ask" '
-        {trial: {key: "trial"}, paid20: {key: "box_20", dollars: 20}, paid100: {key: "box_100", dollars: 100}}[$p] as $want
-        | $want != null and .sandboxPlanKey == $want.key
-            and ($want.dollars == null or ($ask == "key" and $p != "paid100") or .sandboxPlanDollars == $want.dollars)' \
+    local plan="$1" limits="$2" ask="${3:-price}" record key
+    case "$plan" in
+        trial) record='{"plan_key":"trial"}' ;;
+        paid20) record="$(boat_oc3)" || record='{}' ;;
+        paid100) record="${4:-$(boat_oc6)}" || record='{}' ;;
+        *) record='{}' ;;
+    esac
+    jq -e --arg p "$plan" --arg ask "$ask" --argjson r "${record:-null}" '
+        ($r.plan_key | type) == "string" and $r.plan_key != "" and .sandboxPlanKey == $r.plan_key
+            and ($p == "trial" or ($r.plan_key != "trial" and (($ask == "key" and $p != "paid100")
+                or (($r.price_dollars | type) == "number" and .sandboxPlanDollars == $r.price_dollars))))' \
         <<<"$limits" >/dev/null 2>&1 && return 0
     if [ "$plan" = paid100 ]; then
         key="$(jq -r '.sandboxPlanKey | strings' <<<"$limits" 2>/dev/null)" || key=""
@@ -56,13 +65,28 @@ boat_plan_fits() {
 }
 
 boat_plan_limits() {
+    local key file entry=""
     case "$1:${2:-}" in
-        trial:) echo '{"minute":4,"hour":20,"day":60,"active":2}' ;;
-        paid20: | paid100:A) echo '{"minute":9,"hour":48,"day":160,"active":6}' ;;
-        paid100:B) echo '{"minute":26,"hour":184,"day":739,"active":16}' ;;
-        paid100:C) echo '{"minute":31,"hour":219,"day":877,"active":40,"share":0.95}' ;;
-        *) return 1 ;;
+        trial:) key="$1" ;;
+        paid20:?* | paid100:?*) key="$2" ;;
+        *) echo "own-limits: no plan key"; return 1 ;;
     esac
+    file="$(dirname "$BOAT_STATE")/boat-limits.json"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        lane_config_trusted "$file" || { echo "own-limits: $file or its folder is not yours alone, is a link or cannot be read"; return 1; }
+        entry="$(jq -cs --arg k "$key" 'def part: type == "number" and . > 0 and . <= 1;
+            if length == 1 and (.[0] | type) == "object" then .[0] else error("not one object") end
+            | if has($k) then .[$k]
+                | if (.share | part) and (.active | type == "number" and . >= 1 and . == floor)
+                      and ((has("usd_hour") | not) or (.usd_hour | type == "number" and . > 0))
+                      and all(("minute_share", "hour_share", "day_share") as $f | select(has($f)) | .[$f]; part)
+                  then . else error("bad entry") end
+              else empty end' "$file" 2>/dev/null)" || { echo "own-limits: $file cannot be used for $key"; return 1; }
+    fi
+    [ -z "$entry" ] || { printf '%s\n' "$entry"; return 0; }
+    [ "$1" = paid100 ] || { echo "own-limits: $file has no entry for $key"; return 1; }
+    echo "boat: no own limits for $key in $file; using the careful default" >&2
+    echo '{"share":0.5,"active":1}'
 }
 
 boat_gate_records() {
@@ -152,14 +176,26 @@ boat_oc3_timely() {
 boat_oc6() {
     local rec asked
     rec="$(boat_gate_latest oc6 '.plan == "paid100"')" || return 1
-    jq -e '.refused == null and .decision == "yes" and .price_dollars == 100 and (.limits_set | IN("A", "B", "C"))
+    jq -e '.refused == null and .decision == "yes" and (.price_dollars | type == "number" and . > 0)
+        and (.plan_key | type == "string" and test("^[A-Za-z0-9_-]{1,32}$"))
         and (.quote_ref | type) == "string" and (.quote_ref | test("[^[:space:]]"))' <<<"$rec" >/dev/null 2>&1 || return 1
     asked="$(boat_epoch "$(jq -r '.asked_at // ""' <<<"$rec")")" || return 1
     [ "$asked" -lt "$(jq -r .epoch <<<"$rec")" ] || return 1
     printf '%s\n' "$rec"
 }
 
-boat_limits_set() { [ "$1" != paid100 ] || boat_oc6 | jq -r .limits_set; }
+boat_oc3() {
+    local rec
+    rec="$(boat_gate_latest oc3 "$(boat_plan_filter paid20)")" || return 1
+    jq -ce 'select(.refused == null and .decision == "yes")' <<<"$rec"
+}
+
+boat_limits_key() {
+    case "$1" in
+        paid20) boat_oc3 | jq -r '.plan_key // ""' ;;
+        paid100) boat_oc6 | jq -r .plan_key ;;
+    esac
+}
 
 boat_consent_missing() {
     local gate
@@ -177,8 +213,22 @@ boat_cleanup_gates_missing() {
     return 1
 }
 
+boat_closed() {
+    local file
+    file="$(jq -er 'if has("closed_file") | not then "" else .closed_file
+        | if type == "string" and startswith("/") then . else error("closed_file") end end' "${BOAT_STATE:-}/config.json" 2>/dev/null)" || return 0
+    [ -n "$file" ] || return 1
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+        [ -d "${file%/*}/" ] && [ -x "${file%/*}/" ] && return 1
+        return 0
+    fi
+    [ -f "$file" ] && [ -n "${BOAT_TRIAL_NAME:-}" ] && [[ "$BOAT_TRIAL_NAME" != *$'\n'* ]] && grep -qxF -- "trial-run: $BOAT_TRIAL_NAME" "$file" 2>/dev/null && return 1
+    return 0
+}
+
 boat_start_gates_missing() {
     local plan="$1" money
+    ! boat_closed || { printf 'closed'; return 0; }
     [ "$plan" = paid100 ] || { boat_cleanup_gates_missing "$plan"; return; }
     ! boat_consent_missing "$plan" || return 0
     money="$(boat_oc6)" || { printf 'oc6'; return 0; }
@@ -188,7 +238,7 @@ boat_start_gates_missing() {
 boat_paid100_pair_missing() {
     local money="$1" account="$2"
     [ -n "$money" ] || { printf 'oc6'; return 0; }
-    jq -e --argjson money "$money" '.extra_starts == "fail" and .auto_topup == "off"
+    jq -e --argjson money "$money" '(.extra_starts == "fail" or .extra_starts == "wallet") and .auto_topup == "off"
         and (.wallet_dollars | type) == "number" and .wallet_dollars >= 0 and .epoch >= $money.epoch' <<<"$account" >/dev/null 2>&1 || { printf 'oc1'; return 0; }
     return 1
 }

@@ -1,15 +1,15 @@
 ---
 name: pr-check
-description: Panel-only CR gate for Codex — run the critic panel, clear the review marker when clean. /pr-check.
+description: Panel-only CR gate for Codex and Antigravity — run the critic panel, clear the review marker when clean. /pr-check.
 ---
 
-# pr-check (Codex panel-only subset)
+# pr-check (Codex and Antigravity panel-only subset)
 
-This is the Codex subset of himmel's `/pr-check`: the cross-model **shell critic
+This is the Codex and Antigravity subset of himmel's `/pr-check`: the cross-model **shell critic
 panel** plus CR-marker handling. It does not dispatch the Claude
-`pr-review-toolkit` reviewer agents, and there is NO per-finding verdict /
-adjudication step. (Codex native `/review` integration is a
-follow-up.)
+`pr-review-toolkit` reviewer agents, and there is no separate adjudication
+pass: step 4 records a verdict for every finding. (Codex native `/review`
+integration is a follow-up.)
 
 ## Review floor
 
@@ -172,15 +172,22 @@ the fence — the safe direction
 (always against origin/main, even on a stacked PR — the branch
 runs its parent's bytes too, and a diff against a stacked base would hide
 them; the short name, because the write fence of a worker refuses a command that
-names the full ref; a local branch or tag named `origin/main` would be read
-instead, one more reason why silence alone proves nothing; the working-tree and untracked parts are what make an
+names the full ref; a local branch or tag named `origin/main` makes
+the check print `unknown`; the working-tree and untracked parts are what make an
 UNCOMMITTED `scripts/cr/` edit count too, and a main-side change only
-over-reports; the two Telegram config-restore files are the glob
-`scripts/telegram/config-re*` because block-himmel-config-writes.sh refuses
-their exact names beside the `$mb` expansion, and the glob only over-reports):
+over-reports; a list that main changed since the cut is printed too, since
+a path that main dropped may still run on this branch; the paths come from main's `scripts/lib/review-paths.tsv`,
+never from the branch under review, and `scripts/cr/test-pr-check-pair.sh`
+holds that file equal to `cr_guarded`; the seven paths typed after it are not in
+`cr_guarded` and only over-report):
 
-    if mb=$(git merge-base HEAD origin/main 2>/dev/null); then
-        set -- 'scripts/cr/' 'scripts/lib/' 'scripts/ci/home-canary.sh' 'scripts/ci/run-shell-tests.sh' 'scripts/ci/live-witness.sh' 'scripts/ci/suite-ledger.sh' 'scripts/ci/impacted-selection.sh' 'scripts/handover/fleet-slice-exec.sh' 'scripts/verify/llm-health-budget.mjs' 'scripts/lanes/model-price.mjs' 'scripts/lanes/lib/model-prices.tsv' 'scripts/hooks/lib/hook-jq.sh' 'scripts/hooks/hook-integrity*' 'scripts/hooks/lib/harness-tool-translate.js' 'scripts/hooks/record-hook-integrity.sh' 'scripts/hooks/run-hook-with-bash.js' 'scripts/lanes/cloud-route.mjs' 'scripts/lanes/git-clean.mjs' 'scripts/lanes/route.mjs' 'scripts/models/model-data.mjs' 'scripts/models/supported-models.json' 'scripts/guardrails/lib.sh' 'scripts/check-ci.sh' 'scripts/handover/resolve-active-item.sh' 'scripts/handover/chief-kit/delta-class.sh' 'scripts/handover/append-cr-findings.sh' 'scripts/handover/append-cr-bugs.sh' 'scripts/handover/bug.sh' 'scripts/hermes/invoke.sh' 'scripts/hermes/egress-gate.sh' 'scripts/codex/dispatch-codex-exec.sh' 'scripts/codex/codex-arg-filter.sh' 'scripts/codex/companion-liveness.sh' 'scripts/codex/reap-mcp-fleet.sh' 'scripts/guardrails/egress-matrix-eval.mjs' 'scripts/guardrails/egress-matrix.json' 'scripts/statusline/usage-cache-producer.sh' 'scripts/lanes/openrouter-cost.sh' 'scripts/lanes/usage-status.ts' 'scripts/lanes/bank-status-core.mjs' 'scripts/lanes/funded-max-pct.mjs' 'scripts/lanes/resolve.mjs' 'scripts/lanes/check.mjs' 'scripts/lanes/probe.mjs' 'scripts/lanes/set-lane-override.mjs' 'scripts/lanes/profile-managed.cjs' 'scripts/himmelctl/lib/config-keys.json' 'scripts/observability/quota-sources.ts' 'scripts/telegram/alibaba-probe-once.ts' 'scripts/telegram/quota-gauge*' 'scripts/telegram/chief-route.ts' 'scripts/telegram/live-chief.ts' 'scripts/telegram/key-brief.ts' 'scripts/telegram/bus.ts' 'scripts/telegram/chief-heartbeat-watch.ts' 'scripts/telegram/poller.ts' 'scripts/telegram/lockdown.ts' 'scripts/telegram/peer-notify-route.ts' 'scripts/telegram/router.ts' 'scripts/telegram/auto-action.ts' 'scripts/telegram/telegram-api.ts' 'scripts/telegram/log-timestamp.ts' 'scripts/telegram/gate.ts' 'scripts/telegram/afk-sudo-route.ts' 'scripts/telegram/run.ts' 'scripts/jira/src/release/pinned.ts' 'scripts/jira/src/release/verbatim.ts' 'scripts/jira/src/release/fence-ancestry.ts' 'scripts/jira/src/env-file.ts' 'scripts/jira/src/handover-root.ts' 'scripts/jira/src/release/paths.ts' 'scripts/jira/src/release/sign-lint.ts' 'scripts/jira/src/release/engine-core.ts' 'scripts/jira/src/release/signer.ts' 'scripts/jira/src/release/spec-sign.ts' 'scripts/telegram/triage.ts' 'scripts/telegram/transcribe.ts' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts' 'scripts/telegram/huge-diff-guard.ts' 'scripts/telegram/lane-args.ts' 'scripts/telegram/phi-egress-guard.ts' 'scripts/telegram/round-guard.ts' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/lanes/balance-machines.mjs' 'scripts/lanes/role-requires.mjs' 'scripts/lanes/skill-cost.mjs' 'scripts/lanes/skill-listing.mjs' 'scripts/t3/thread-list.sh' 'scripts/t3/thread-slots.sh' 'scripts/t3/chief-send.sh' 'scripts/t3/t3-send.sh' 'scripts/hooks/t3-maintainer-lib.sh'
+    if mb=$(git merge-base HEAD origin/main 2>/dev/null) &&
+        git rev-parse --symbolic-full-name origin/main 2>/dev/null | grep -q '^refs/rem' &&
+        tip=$(git rev-parse origin/main) &&
+        list=$(git show "${tip}:scripts/lib/review-paths.tsv" | awk '!/^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/ { bad = 1 } { print } END { exit bad || !NR }'); then
+        IFS=$' \t\n'
+        set -- $(echo "$list") 'scripts/hooks/hook-integrity*' 'scripts/telegram/quota-gauge*' 'scripts/telegram/config-re*' 'scripts/lanes/plugin-profiles.*' 'scripts/telegram/spawn-glm.ts' 'scripts/telegram/glm-env.ts' 'scripts/telegram/grants.ts'
+        git diff --name-only "$mb".."$tip" -- scripts/lib/review-paths.tsv || echo unknown
         git diff --name-only "$mb"..HEAD -- "$@" || echo unknown
         git diff --name-only HEAD -- "$@" || echo unknown
         git ls-files --others -- "$@" || echo unknown
@@ -189,8 +196,9 @@ their exact names beside the `$mb` expansion, and the glob only over-reports):
     fi
 
 Use the bare literal below ONLY when that check prints nothing at all — a
-failed check (`origin/main` does not resolve, or ANY one of the
-three listing calls fails, whose empty stdout would otherwise read as a clean
+failed check (`origin/main` does not resolve, a local branch or tag has that name too,
+main's path list is missing, empty or holds a line that is not one plain path, or ANY one of the
+four listing calls fails, whose empty stdout would otherwise read as a clean
 diff) prints the literal word `unknown`, which is not a path and
 can never mean a clean diff; the pathspecs are plain, not `:(top)`, because
 the lane check already proved the cwd is the worktree root and an inherited
@@ -203,7 +211,9 @@ one shape a worker's allow rule can match:
 
 If the check prints any path or `unknown`, use the canonical fence above — and if that
 fence is refused, stop and report BLOCKED; never fall back to the bare
-literal. On such a diff an allow-listed literal would auto-run the branch's own
+literal. If only `scripts/lib/review-paths.tsv` is printed and the branch did not
+change it, merging `origin/main` clears it; until then use the canonical fence above.
+On such a diff an allow-listed literal would auto-run the branch's own
 bytes, which may have deleted their own hand-off (chief ruling).
 The in-script hand-off is defense in depth, not the trust root:
 run from a copy that is not the anchor's, `pr-check-context.sh` reads
@@ -423,8 +433,8 @@ the bypass.
     panel_out=$(cat "$out_tmp")
     panel_avail_lines=$(grep '^panel-availability:' "$panel_tmp" || true)
     rm -f "$panel_tmp" "$out_tmp" "$rc_tmp"
-    # First stdout line is "captured diff base: <db> (<db_sha>)" — carry
-    # $db_sha forward as a literal into step 3.5. The rest is the panel's
+    # First stdout line is "captured diff base: <db> (<db_sha>)" — it is
+    # split off here and printed below. The rest is the panel's
     # merged findings block, if any -- UNTRUSTED critic-authored text, which
     # can itself contain a line that starts with "captured diff base:". The
     # `sed -n '1p'` below is load-bearing, not decorative: it hands awk ONLY
@@ -547,7 +557,7 @@ marker may be cleared only from evidence persisted by
    value YOU paste into the command text — it comes from a reviewer-supplied
    finding ID, so the shell PARSES it, and double quotes do not help: `$(…)`,
    backticks and `${…}` all still execute inside `"…"`. Only single quotes make
-   it inert, which is what step 3.5's untrusted-input posture requires.
+   it inert, which is what reviewer-authored text requires.
    `<branch>` is single-quoted for the same reason (a git ref may carry shell
    metacharacters); `<head>` (the 40-char SHA step 0 printed) and the fixed word
    sets `<crit|imp>` / `<ok|unavailable>` stay unquoted — they are constrained by
@@ -566,6 +576,9 @@ marker may be cleared only from evidence persisted by
    COUNT excludes `sug` (step 4); the disposition requirement does not. The
    Claude twin's step 4.5 loop already covers all three, and this is the loop
    that has to match it.
+
+   Verdict: `agreed` for a Critical or Important candidate (step 2);
+   `unaddressed` for a Suggestion you leave as it is.
 
    For each such finding, run and check. `--reason` is a FIXED LITERAL you
    write yourself, never reviewer text:

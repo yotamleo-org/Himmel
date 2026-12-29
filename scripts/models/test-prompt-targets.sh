@@ -206,8 +206,8 @@ edit $WS '.sites |= map(select(.file != "scripts/cr/floor-reviewer.md"))'
 rejects "a row whose file has no guide-cited site fails" "rule 4: scripts/cr/floor-reviewer.md: no site in it cites a opus guide"
 
 fresh
-edit $WS '.sites += [{id: "x", file: "docs/handover/judge-preface.md", families: ["opus"], guide: "opus 5.5"}]'
-rejects "a guide-cited site in an untuned file fails" "rule 4: docs/handover/judge-preface.md: site x cites a opus guide"
+edit $WS '.sites += [{id: "x", file: "docs/handover/consult-preface.md", families: ["opus"], guide: "opus 5.5"}]'
+rejects "a guide-cited site in an untuned file fails" "rule 4: docs/handover/consult-preface.md: site x cites a opus guide"
 
 fresh
 edit $WS '.sites += [{id: "x", file: ".claude/agents/edit-runner.md", families: ["haiku"], guide: "haiku 5.6"}]'

@@ -1,5 +1,5 @@
 ---
-template_version: 2
+template_version: 3
 resume_cwd: <repo-root>
 ---
 # Next Session — Task #N <Name>
@@ -18,19 +18,17 @@ the record — check it, don't wait on it.
 
 report at MILESTONES only (LIVE, FINDING, RESOLVED, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
 
-## Worker Handover Threshold
+## Session Size
 
-After every substantial turn, read both thresholds:
+Nothing hands over, compacts or restarts a session for its context fill: it
+compacts at its provider's own summary point. A reminder only, which refuses
+nothing:
 
 ```bash
 bash scripts/context-fill.sh --warn-at 45
-bash scripts/context-fill.sh --warn-at 90000
 ```
 
-Hand over before the next turn at **45% context fill OR 90,000 input tokens this turn, whichever comes first**. The token readout is the latest assistant
-turn's `input_tokens + cache_read_input_tokens + cache_creation_input_tokens`
-from this session's own transcript; it is not cumulative spend and does not
-include output tokens.
+When it warns, write your state into this doc and carry on.
 
 ## Progress
 

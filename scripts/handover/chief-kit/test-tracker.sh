@@ -19,6 +19,7 @@ kpl=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W="$(mktemp -d "${TMPDIR:-/tmp}/tracker-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
+export HIMMEL_QUOTA_DIR="$W/quota"
 export TICK_STATE_DIR="$W/tick-state"
 fails=0
 printf '#!/bin/sh\nexit 1\n' > "$W/nojira"
@@ -1546,6 +1547,7 @@ not_contains 'R19-tracker: a spec under the cap with findings is not an unsigned
 contains 'a key at ledger round 5 is owed though no round-5 critic file is on disk' "$c9687" ''"$KP"'-454-moved.md: latest critic round 5 reads SPEC FINDINGS 4'
 t=453
 printf '%s\n' "Operator, on HIMMEL-$t: sign it as it stands, the paid seat is approved." > "$bk/specs/decisions/verbatim-decision-901-seat.txt"
+printf '{"id": 901, "reserved": true, "taken": %s}\n' "$((($(date +%s) + 1) * 1000))" > "$bk/specs/decisions/rulings-in-force.jsonl"
 o="$(HIMMEL_CONSOLE=1 bun "$ROUTE" round-critical "HIMMEL-$t" --finding o1 --decision 901 --quote 'sign it as it stands, the paid seat is approved' --no-round --specs "$bk/specs" 2>&1)" \
     || fail "R19-tracker: the --no-round record was refused: $o"
 v9611render --owed-dir "$bk"
@@ -1901,7 +1903,7 @@ for r in f['specs']:
     (d / (r['key'] + '-fixture.md')).write_text('# spec\n' + r['marker'])
     (d / (r['key'] + '-fixture.md.critic-spec-r1.md')).write_text('SPEC CLEAN\n')
 t.round_status_all = lambda _: {'cap': 3, 'classes': ['spend-grant', 'account-or-terms', 'public-policy', 'reverses-ruling'], 'keys': {r['key']: {'spec': 1} for r in f['specs']}}
-(b / 'chief-HANDOFF.md').write_text('## Open operator items\n- <placeholder>\n')
+(b / 'chief-HANDOFF.md').write_text('## Open operator items\n\n<What only the operator can do: a merge, a credential, a dashboard flip.>\n- <placeholder>\n- approve the held spend\n- <https://example.invalid/approve>\n- <ops@example.invalid>\n- <Approve the release>\n- <What only the operator can do: approve the rollback>\n')
 lines = [r['key'] + ' hold fixture' for r in f['holds']]
 doc = b / 'chief.md'
 doc.write_text('## Live state\nqueue: ' + ' | '.join(r['key'] + ' ' + r['text'] for r in f['queue']) + '\n' + '\n'.join('pool-disposition: ' + l for l in lines))
@@ -1912,7 +1914,8 @@ items, read, unread, chief, holds_unread = t.operator_owed(str(b), str(doc), 'v1
 for source, rows in [('unsigned spec', f['specs']), ('chief doc', f['queue']), ('pool hold', f['holds'])]:
     got = {('HIMMEL-%d' % row[1]): getattr(row, 'actor', actor) for group, actor in [(items, 'operator'), (chief, 'chief')] for row in group if row[0] == source}
     assert got == {r['key']: r['actor'] for r in rows}, (source, got)
-assert not any(r[0] == 'handoff' for r in items + chief), 'untouched placeholder became an obligation'
+got = [r[2] for r in items + chief if r[0] == 'handoff']
+assert got == ['- approve the held spend', '- <https://example.invalid/approve>', '- <ops@example.invalid>', '- <Approve the release>', '- <What only the operator can do: approve the rollback>'], ('handoff', got)
 (d / '$KP-7-fixture.md').write_bytes(b'\xff')
 items, _, unread, chief, _ = t.operator_owed(str(b), str(doc), 'v1.1.2', opn, {})
 assert next(r for r in chief if r[0] == 'unsigned spec' and r[1] == 7).actor == 'unknown'
