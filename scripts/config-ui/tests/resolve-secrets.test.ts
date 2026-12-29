@@ -196,6 +196,49 @@ test("a key store that does not answer in time counts as unread", async () => {
   expect(await Promise.all([failures(k.store), failures(silent), failures(noSuchName)])).toEqual([[3], [3], []]);
 });
 
+function breakLookups(bin: string) {
+  for (const tool of ["secret-tool", "security"]) {
+    renameSync(join(bin, tool), join(bin, `${tool}.ok`));
+    writeFileSync(join(bin, tool), `#!/usr/bin/env bash\ncase "$1" in lookup|find-generic-password) [ -e "$KSTUB_STORE.broken" ] && { echo "${tool}: the store failed" >&2; exit 1; } ;; esac\nexec "$(dirname "$0")/${tool}.ok" "$@"\n`);
+    chmodSync(join(bin, tool), 0o755);
+  }
+}
+
+test("a lookup that fails, or a value on two lines, counts as unread; a name nobody holds does not", async () => {
+  dir = mkdtempSync(join(tmpdir(), "cfgui-rs-"));
+  const k = stubKeyring(dir);
+  breakLookups(join(dir, "kbin"));
+  const lib = await import("../../lib/resolve-secrets.mjs");
+  const root = join(dir, "root"), creds = join(dir, "creds");
+  mkdirSync(root);
+  mkdirSync(creds);
+  writeFileSync(join(creds, "FIRECRAWL_API_KEY"), "first\nsecond");
+  const failures = async (store: string, extra: Record<string, string> = {}) => {
+    const failed: number[] = [];
+    await lib.resolveSecretsAsync(root, ["FIRECRAWL_API_KEY"], { ...k.env, KSTUB_STORE: store, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "", CREDENTIALS_DIRECTORY: "", ...extra }, (s: number) => failed.push(s));
+    return failed;
+  };
+  const empty = join(dir, "empty.tsv"), broken = join(dir, "broken.tsv");
+  writeFileSync(empty, "");
+  writeFileSync(broken, "");
+  writeFileSync(`${broken}.broken`, "");
+  expect(await failures(empty)).toEqual([]);
+  expect(await failures(broken)).toEqual([3]);
+  expect(await failures(empty, { CREDENTIALS_DIRECTORY: creds })).toEqual([3]);
+  expect(await failures(empty, { FIRECRAWL_API_KEY: "first\nsecond" })).toEqual([]);
+});
+
+test("the pages wait and say why when a lookup fails", async () => {
+  const b = boot(undefined, {}, (d) => {
+    breakLookups(join(d, "kbin"));
+    return {};
+  });
+  writeFileSync(`${b.k.store}.broken`, "");
+  const refused = await b.get("/api/projects");
+  expect(refused.status).toBe(503);
+  expect(await refused.text()).toContain("the secrets read failed");
+});
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 8_000) => { const end = Date.now() + ms; while (!f()) { if (Date.now() > end) throw new Error("until: timed out"); await sleep(25); } };
 const GATED_NODE = (out: string) => `const fs = require("fs"), g = process.env.GATE; fs.writeFileSync(g + ".started", "");\nconst t = setInterval(() => { if (!fs.existsSync(g + ".open")) return; clearInterval(t); ${out} }, 25);\n`;

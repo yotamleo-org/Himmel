@@ -71,7 +71,7 @@ export function resolveSecrets(root, names, env) {
   return parseServed(run(getArgs(root, names), undefined, env).stdout, names);
 }
 
-/** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held; exit 3, asked for here, that the key store did not answer in time). */
+/** resolveSecrets off the event loop: a wedged Secret Service holds the promise, never the process. Never rejects; a timeout or failure gives what was served so far and calls onFail (exit 1 only says no name is held; exit 3, asked for here, that a value could not be read). */
 export async function resolveSecretsAsync(root, names, env, onFail) {
   if (names.length === 0) return {};
   const { status, stdout } = await runAsync(getArgs(root, ['--tell-unanswered', ...names]), env);
