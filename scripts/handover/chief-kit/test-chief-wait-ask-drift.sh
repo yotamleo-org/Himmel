@@ -37,12 +37,21 @@ reset() { rm -f "$inbox".wait*; printf '%s\n' '# chief' > "$chief"; : > "$ledger
 run_waiter() {
     bash "$WAIT" "$inbox" --doc "$chief" > "$1" 2>/dev/null &
     local wp=$! n=0
-    while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
+    while [ "$n" -lt "$2" ] && kill -0 "$wp" 2>/dev/null; do
+        if [ "${3:-}" = quiet ] && grep -q " pid=$wp .* tick=ok state=waiting" "$inbox.wait" 2>/dev/null; then
+            kill "$wp" 2>/dev/null || break
+            wait "$wp" 2>/dev/null
+            [ ! -s "$1" ]
+            return
+        fi
+        sleep 0.1
+        n=$((n+1))
+    done
     if kill "$wp" 2>/dev/null; then wait "$wp" 2>/dev/null; return 1; fi
-    wait "$wp" 2>/dev/null || return 2
+    wait "$wp" 2>/dev/null && [ "${3:-}" != quiet ]
 }
 woke() { run_waiter "$1" "$2"; }
-stayed_quiet() { local rc=0; run_waiter "$1" "$2" || rc=$?; [ "$rc" -eq 1 ]; }
+stayed_quiet() { run_waiter "$1" "$2" quiet; }
 add_operator_row() {
     printf '{"op":"add","id":"%s","chief":"A","kind":"ruling","text":"%s","actor":"operator","at":"2026-12-10T10:00:00Z"}\n' "$1" "$2" >> "$ledger"
 }
