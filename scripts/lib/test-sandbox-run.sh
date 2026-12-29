@@ -332,11 +332,25 @@ OUT=$(staged env PATH="$TMP/peerstub:$PATH" timeout -k 5 20 bash "$SRUNNER" -- t
 rm -f "$RACE/swapped"
 if [ "$RC" = 0 ] && [ "$OUT" = PEER_SUPPLIED ]; then ok 'a masked path that came back as a FIFO nobody opens does not hang the launch'
 else bad "FIFO without a peer: rc=$RC $OUT"; fi
+mkdir -p "$TMP/stuckstub"
+printf '#!/bin/bash\nsleep 60 &\nwait\n' > "$TMP/stuckstub/bwrap"; chmod +x "$TMP/stuckstub/bwrap"
+OUT=$(staged env PATH="$TMP/stuckstub:$PATH" SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 20 bash "$SRUNNER" -- true 2>&1); RC=$?
+if [ "$RC" = 125 ] && [[ "$OUT" == *'the sandbox was not set up within 2s'* ]]; then ok 'a launch whose setup never finishes is ended with a reason, children included'
+else bad "stuck setup: rc=$RC $OUT"; fi
+OUT=$(staged env SANDBOX_RUN_SETUP_SECS=2 timeout -k 5 30 bash "$SRUNNER" -- bash -c 'sleep 4; echo RAN' 2>&1); RC=$?
+if [ "$RC" = 0 ] && [ "$OUT" = RAN ]; then ok 'the setup bound does not end a command that runs longer than it'
+else bad "long command under the setup bound: rc=$RC $OUT"; fi
+OUT=$(staged bash "$SRUNNER" -- bash -c 'if { : >&3; } 2>/dev/null; then echo OPEN; else echo CLOSED; fi' 2>&1); RC=$?
+if [ "$RC" = 0 ] && [ "$OUT" = CLOSED ]; then ok 'the command gets no descriptor back to the setup marker'
+else bad "setup marker descriptor: rc=$RC $OUT"; fi
 churn() { while [ ! -e "$RACE/stop" ]; do
     mkdir -p "$RACE/d/e"; touch "$RACE/d/e/f" "$RACE/d/g"; mkfifo "$RACE/d/p" 2>/dev/null
     rm -rf "$RACE/d"
 done; }
-churn_reasoned_launch() { [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* || "$2" == "bwrap: Can't "*"$RACE/d:"* ]]; }
+churn_reasoned_launch() {
+    if [ "$1" = 125 ]; then [[ "$2" == 'sandbox-run: the sandbox was not set up within '*'s; refusing execution' ]]; return; fi
+    [ "$1" = 1 ] && [[ "$2" == "bwrap: Can't "*"$RACE/d/"* || "$2" == "bwrap: Can't "*"$RACE/d:"* ]]
+}
 ci_line="bwrap: Can't bind mount /oldroot/dev/null on /newroot$RACE/d/p: Unable to find \"/newroot$RACE/d/p\" in mount table"
 if churn_reasoned_launch 1 "$ci_line"; then ok 'the bwrap mount-table wording CI logged counts as a reasoned churn launch'
 else bad "CI bwrap wording not accepted as a reasoned churn launch: $ci_line"; fi
