@@ -174,7 +174,8 @@ scripts/handover/test-merge-fork-pr.sh	24
 scripts/handover/test-merge-forward-check.sh	14
 scripts/handover/test-merge-on-green-jira-end-state.sh	26
 scripts/handover/test-merge-on-green-static-recheck.sh	75
-scripts/handover/test-merge-on-green.sh	359
+scripts/handover/test-merge-on-green.sh	250
+scripts/handover/test-merge-on-green-c.sh	270
 scripts/handover/test-pr-merge.sh	73
 scripts/handover/test-queue-lock.sh	86
 scripts/handover/test-register-state.sh	11
