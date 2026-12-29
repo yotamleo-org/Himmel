@@ -28,7 +28,7 @@ chmod +x "$w/bin/claude"
 unset HIMMEL_USER_SCOPE_INSTALL
 [ -z "${HIMMEL_USER_SCOPE_INSTALL:-}" ] || fail "the existing-computer switch is still set"
 export HOME="$w/u" USERPROFILE="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMELCTL_CACHE_DIR="$w/u/.claude/himmel"
-export HIMMEL_LUNA_CONFIG_PATH="$w/u/luna-config.json" HIMMEL_PROVENANCE_DIR="$w/prov"
+export HIMMEL_PROVENANCE_DIR="$w/prov"
 export HIMMELCTL_UI_HANDOFF=0 HIMMELCTL_OPERATOR_PROC="$PWD/scripts/himmelctl/test/fixtures/operator-proc-clean"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 export QMD_SYSTEMCTL="$w/bin/systemctl" QMD_UNIT_DIR="$w/units" QMD_DAEMON_OFF_FLAG="$w/qmd-daemon.off" # t13b-ok: points the off flag at the scratch dir, starts nothing
