@@ -464,10 +464,6 @@ for line in arms.split("\n"):
     if re.match(r"^        \S+\)$", line):
         for pat in line.strip()[:-1].split("|"):
             mapped.update(p.relative_to(root).as_posix() for p in root.glob(pat))
-apart = {p.relative_to(root).as_posix() for p in root.glob("scripts/telemetry/tests/*.test.mjs")}
-if not apart or not apart <= ran:
-    print("the job leaves out: %s" % sorted(apart - ran))
-ran -= apart
 if not globs or ran != mapped:
     print("job only: %s; runner_for only: %s" % (sorted(ran - mapped), sorted(mapped - ran)))
 PY
@@ -479,7 +475,7 @@ out="$(apart_of "$FX/ci-dropped.yml")"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'scripts/qa/'; then pass "a glob dropped from the test command but left in its ls is reported"; else fail "dropped test glob not reported: rc=$rc out=$out"; fi
 rm -f "$FX/ci-dropped.yml"
 nested=""
-for f in scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
+for f in scripts/telemetry/tests/sub/x.test.mjs scripts/api-lane/sub/x.test.mjs scripts/cr/tests/x.test.mjs scripts/graphify/sub/x.test.mjs scripts/install/sub/x.test.mjs scripts/qa/sub/x.test.mjs scripts/state/tests/sub/x.test.mjs scripts/alibaba/sub/x.test.ts scripts/handover/chief-kit/sub/x.test.ts marketplace/plugins/claude-hud/tests/sub/x.test.js marketplace/plugins/pstack/skills/statechart/scripts/test/sub/x.test.ts; do
     bash "$IS" --runner "$f" >/dev/null 2>&1; rc=$?
     [ "$rc" -eq 2 ] || nested="$nested $f:rc=$rc"
 done

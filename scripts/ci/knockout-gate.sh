@@ -3,7 +3,7 @@
 # impacted suite must fail there; unchanged-green or untested changes fail.
 # Usage: knockout-gate.sh <base>..<head>
 #        knockout-gate.sh <base> <head>
-# Exit: 0 detected, 1 failed gate, 2 usage, 3 not applicable (test-only diff).
+# Exit: 0 detected, 1 failed gate, 2 usage, 3 not applicable, 4 no verdict.
 # Env: SUITE_TIMEOUT per-suite cap in seconds (default 600).
 #      SUITE_TIMEOUTS space-separated <suite path>=<seconds> overrides of it.
 # Platform: bash 3.2+, git, timeout; suite runtimes must already be installed.
@@ -13,7 +13,16 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 TOOLS="$(cd "$(dirname "$0")/../cr" && pwd)" || exit 1
 usage() { echo 'usage: knockout-gate.sh <base>..<head> | <base> <head>' >&2; exit 2; }
-fail() { printf 'knockout-gate: %s\n' "$*" >&2; exit 1; }
+verdict_file="${KNOCKOUT_VERDICT_FILE:-}"
+unset KNOCKOUT_VERDICT_FILE
+record() {
+    [ -z "$verdict_file" ] || printf '%s\n' "$1" >> "$verdict_file"
+}
+verdict() {
+    record "verdict=$1"
+    printf 'knockout-gate: verdict %s\n' "$1"
+}
+fail() { printf 'knockout-gate: %s\n' "$*" >&2; verdict none >&2; exit 1; }
 case $# in
     1)
         case "$1" in *...*|..*|*..) usage ;; *..*) ;; *) usage ;; esac
@@ -56,21 +65,33 @@ test_path_p() {
 }
 git diff -z --name-only --no-renames "$base" "$head" > "$work/changed" || fail diff
 : > "$work/non-test" || fail scratch-write
+has_test=no
 while IFS= read -r -d '' path; do
     case "$path" in *$'\n'*) fail newline-path ;; esac
     printf 'knockout-gate: changed %s\n' "$path"
-    if ! test_path_p "$path"; then
+    if test_path_p "$path"; then
+        has_test=yes
+    else
         printf '%s\0' "$path" >> "$work/non-test" || fail scratch-write
     fi
 done < "$work/changed"
+record "tests=$has_test"
 if [ ! -s "$work/non-test" ]; then
     echo 'knockout-gate: not-applicable (test-only diff)'
+    verdict not-applicable
     exit 3
 fi
 
 bash "$TOOLS/impacted-suites.sh" "$base..$head" > "$work/suites" || fail selector
 [ -s "$work/suites" ] || fail no-suites
 cmds=()
+skip=()
+skipped=0
+set_aside() {
+    skip[n]=1
+    skipped=$((skipped + 1))
+    printf 'knockout-gate: not-judged %s\n' "$1"
+}
 n=0
 while IFS= read -r suite; do
     [ -n "$suite" ] || continue
@@ -78,7 +99,7 @@ while IFS= read -r suite; do
     case "${suite##*/}" in
         test-*.sh) cmds[n]=$(printf 'bash %q' "$suite") ;;
         *)
-            bash "$TOOLS/impacted-suites.sh" --runner "$suite" > /dev/null || fail "runner-unmapped $suite"
+            bash "$TOOLS/impacted-suites.sh" --runner "$suite" > /dev/null || set_aside "runner-unmapped $suite"
             cmds[n]=$(printf 'bash %q --run %q' "$TOOLS/impacted-suites.sh" "$suite") ;;
     esac
 done < "$work/suites"
@@ -105,6 +126,7 @@ run_suites() {
     while IFS= read -r suite; do
         [ -n "$suite" ] || continue
         n=$((n + 1))
+        [ -z "${skip[$n]:-}" ] || continue
         command="${cmds[$n]}"
         rc=0
         cap=$(cap_for "$suite")
@@ -116,7 +138,8 @@ run_suites() {
         printf 'knockout-gate: %s suite %s exit=%s\n' "$phase" "$suite" "$rc"
         case "$rc" in 125|126|127) fail "runner-unavailable $suite (exit=$rc)" ;; esac
         if [ "$phase" = baseline ] && [ "$rc" -ne 0 ]; then
-            fail "baseline-red $suite (exit=$rc, 124/137 = timed out after ${cap}s; not knockout evidence)"
+            set_aside "baseline-red $suite (exit=$rc, 124/137 = timed out after ${cap}s; not knockout evidence)"
+            continue
         fi
         [ "$rc" -eq 0 ] || red=$((red + 1))
     done < "$work/suites"
@@ -129,5 +152,15 @@ git worktree add --detach "$tree" "$head" || fail worktree-add
 git -C "$tree" --literal-pathspecs restore --source="$base" --staged --worktree \
     --pathspec-from-file="$work/non-test" --pathspec-file-nul || fail restore
 run_suites knockout
-[ "$red" -gt 0 ] || fail "all-green ($n suites; non-test change not detected)"
-printf 'knockout-gate: detected (%s of %s suites failed)\n' "$red" "$n"
+if [ "$red" -gt 0 ]; then
+    printf 'knockout-gate: detected (%s of %s suites failed, %s set aside)\n' "$red" "$((n - skipped))" "$skipped"
+    verdict can-fail
+elif [ "$skipped" -gt 0 ]; then
+    printf 'knockout-gate: no-verdict (%s of %s suites set aside, none of the rest failed)\n' "$skipped" "$n" >&2
+    verdict none
+    exit 4
+else
+    printf 'knockout-gate: all-green (%s suites; non-test change not detected)\n' "$n" >&2
+    verdict cannot-fail
+    exit 1
+fi

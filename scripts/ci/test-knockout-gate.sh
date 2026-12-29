@@ -58,13 +58,13 @@ new_repo
 w value.txt fixed
 w test-value.sh 'exit 0 # value.txt is deliberately not tested'
 commit vacuous
-verdict vacuous 1 all-green
+verdict vacuous 1 'verdict cannot-fail'
 
 new_repo
 w value.txt fixed
 w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit genuine
-verdict genuine-fix 0 detected
+verdict genuine-fix 0 'verdict can-fail'
 
 new_repo
 w value.txt fixed
@@ -106,13 +106,34 @@ new_repo
 w value.txt fixed
 w test-already-red.sh 'exit 1 # value.txt'
 commit already-red
-verdict already-red 1 baseline-red
+verdict already-red 4 baseline-red
+
+new_repo
+w value.txt fixed
+w test-a-red.sh 'exit 1 # value.txt'
+w test-b-value.sh '[ "$(cat value.txt)" = fixed ]'
+commit red-and-genuine
+verdict red-suite-set-aside 0 'verdict can-fail'
+
+new_repo
+w value.txt fixed
+w test-a-red.sh 'exit 1 # value.txt'
+w test-b-vacuous.sh 'exit 0 # value.txt'
+commit red-and-vacuous
+verdict red-suite-blocks-cannot-fail 4 'verdict none'
+
+new_repo
+w value.txt fixed
+w scripts/unmapped/value.test.mjs '// value.txt'
+w test-value.sh '[ "$(cat value.txt)" = fixed ]'
+commit unmapped-and-genuine
+verdict unmapped-suite-set-aside 0 'not-judged runner-unmapped scripts/unmapped/value.test.mjs'
 
 new_repo
 w value.txt fixed
 w scripts/hooks/runtime.test.mjs 'import "./missing-runtime.mjs"; // value.txt'
 commit missing-runtime
-verdict missing-runtime 1 baseline-red
+verdict missing-runtime 4 baseline-red
 
 new_repo
 w __tests__/expected.txt broken
@@ -153,7 +174,7 @@ w value.txt fixed
 w test-baseline-hang.sh 'sleep 60 # value.txt'
 commit baseline-hang
 start=$SECONDS
-SUITE_TIMEOUT=2 verdict baseline-hang 1 baseline-red
+SUITE_TIMEOUT=2 verdict baseline-hang 4 baseline-red
 if [ $((SECONDS - start)) -lt 30 ]; then ok 'baseline-hang: gate returned within the deadline'; else bad 'baseline-hang: gate outlived the deadline'; fi
 
 mkdir -p "$T/stubs"
@@ -256,12 +277,14 @@ w value.txt fixed
 w test-value.sh 'exit 0 # value.txt is deliberately not tested'
 commit ci-vacuous
 ci_verdict ci-vacuous 1 all-green
+ci_verdict ci-vacuous-record 1 '::notice title=knockout verdict::verdict=cannot-fail tests=yes exit=1'
 ci_verdict ci-vacuous-report 0 '::warning title=knockout gate::' --warn
 new_repo
 w value.txt fixed
 w test-hang.sh '[ "$(cat value.txt)" = fixed ] || sleep 60'
 commit ci-over-budget
 KNOCKOUT_BUDGET=3 ci_verdict ci-over-budget 0 'exit 124' --warn
+KNOCKOUT_BUDGET=3 ci_verdict ci-over-budget-record 0 'verdict=none tests=yes exit=124' --warn
 new_repo
 w value.txt fixed
 commit ci-usage

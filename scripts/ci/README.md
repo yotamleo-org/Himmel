@@ -7,13 +7,19 @@ Local knockout check: `bash scripts/ci/knockout-gate.sh <base>..<head>` (or
 all non-test changes to the merge-base in a disposable worktree at the head.
 Every selected suite must first pass on the unchanged head; the scratch tree
 is recreated before knockout so baseline side effects cannot contaminate it.
-It exits 0 only when at least one suite then fails; baseline-red, all-green
-or zero selected suites exits 1, and usage errors exit 2. Test-only diffs are not applicable
+It exits 0 only when at least one suite then fails; all-green or zero selected
+suites exits 1, and usage errors exit 2. A suite with no runner, or red on the
+unchanged head, is named `not-judged` and set aside; if nothing else fails, the
+gate exits 4 (no verdict). The last line reads `verdict can-fail`,
+`cannot-fail`, `none` or `not-applicable`. Test-only diffs are not applicable
 (exit 3, so 0 always means detected). `SUITE_TIMEOUTS="<suite>=<secs> ..."`
 overrides the per-suite cap for named suites. The checkout is untouched and scratch worktrees are removed on exit
 or interrupt. Suite runtimes must be installed. CI runs it on every PR through
 `knockout-ci.sh --warn` (`.github/workflows/knockout-gate.yml`): report mode, so
 a failed gate is a warning annotation, not a red check.
+
+`bash scripts/ci/knockout-share.sh [--days <n>]` prints the share of changes that
+changed a test and got a verdict, over the last 7 days and over the last 50.
 
 ---
 
