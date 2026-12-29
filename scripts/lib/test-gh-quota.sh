@@ -141,13 +141,24 @@ STUB_MAIN=out STUB_READ=out GH_READ_ENV_ROOT="$W/root2" ghq_wait_core 60 "$W/nos
 check "W2 one token with budget left ends the wait at once" "0 0 0" "$? $GHQ_CORE_WAITED $(grep -c . "$SLEEP_LOG")"
 fresh wait-out
 : > "$SLEEP_LOG"
+: > "$W/locked-writes"
+atomic_write() (
+    # shellcheck source=scripts/lib/prim.sh
+    . "$HERE/prim.sh" || exit 1
+    if [ "$1" = "$HIMMEL_QUOTA_DIR/quota.tsv" ] && [ "${prim_lock:-}" = "$HIMMEL_QUOTA_DIR/.lock" ] && [ -f "$prim_lock" ]; then
+        echo locked >> "$W/locked-writes"
+    fi
+    atomic_write "$@"
+)
 STUB_MAIN=out-soon STUB_READ=out-soon STUB_READ2=out-soon GH_READ_ENV_ROOT="$W/root2" ghq_wait_core 60 "$W/nosleep" 2>"$W/werr"
 rc=$?
+# shellcheck source=scripts/lib/prim.sh
+. "$HERE/prim.sh" || exit 1
 err=$(cat "$W/werr")
 check "W3 every token out, reset in reach: one sleep to the reset, waited" "0 1 1" "$rc $GHQ_CORE_WAITED $(grep -c . "$SLEEP_LOG")"
 has "W3a the wait names the REST core bucket" "REST core budget exhausted" "$err"
 check "W3b every probe wrote its core row" "0 refused|0 refused|0 refused" "$(row main core)|$(row read core)|$(row read2 core)"
-check "W3c the row writes go through the quota lock" "yes" "$([ -e "$HIMMEL_QUOTA_DIR/.lock" ] && echo yes || echo no)"
+check "W3c all three row writes go through the quota lock" "3" "$(grep -c '^locked$' "$W/locked-writes")"
 fresh wait-unknown
 : > "$SLEEP_LOG"
 STUB_READ=unreadable STUB_READ2=out-soon STUB_MAIN=out-soon GH_READ_ENV_ROOT="$W/root2" ghq_wait_core 60 "$W/nosleep" 2>/dev/null
