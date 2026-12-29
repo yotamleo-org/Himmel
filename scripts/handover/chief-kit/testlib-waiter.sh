@@ -3,6 +3,10 @@
 LOOKS_QUIET=4
 LOOKS_WAKE=12
 HANG_SEC=120
+# shellcheck source=scripts/lib/canon-path.sh
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/canon-path.sh"
+LOOKS_ROOT="$(canon_path "$WORK")" || exit 1
 
 watch_log() { WLOG="$1.wait.ticklog"; }
 
@@ -22,8 +26,12 @@ stop_waiter() {
 }
 
 count_looks() {
+    local dir file
     begun=0
-    [ ! -f "$1" ] || while read -r _; do begun=$((begun + 1)); done < "$1"
+    dir=$(canon_path "${1%/*}") || return 0
+    file="$dir/${1##*/}"
+    case "$file" in "$LOOKS_ROOT"/*) ;; *) return 0 ;; esac
+    [ ! -f "$file" ] || while read -r _; do begun=$((begun + 1)); done < "$file"
 }
 
 await_looks() {
