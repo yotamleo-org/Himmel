@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: red-signature.sh never says SAME for two failed CI jobs whose failure blocks differ outside PASS, SKIP and ok lines, or that it could not read.
+# Promise: red-signature.sh never says SAME for two failed CI jobs whose normalized failure blocks differ or that it could not read.
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -126,6 +126,15 @@ pair "only clock readings, random folders, pids and hashes differ: SAME" 0 \
 pair "another file name is DIFFERENT" 1 '  FAIL  9: left /ci/tmp.AbC123/f' '  FAIL  9: left /ci/tmp.AbC123/g'
 pair "another fixed folder is DIFFERENT" 1 '  FAIL  9: read /home/runner/.env' '  FAIL  9: read /workspace/.env'
 pair "a file that only looks random is DIFFERENT" 1 '  FAIL  9: empty /ci/run.stderr' '  FAIL  9: empty /ci/run.stdout'
+pair "random folders at line end are SAME" 0 '  FAIL  9: left /ci/run.Abdefg' '  FAIL  9: left /ci/run.aBdefg'
+pair "quoted and colon-delimited folders are SAME" 0 \
+  '  FAIL  9: "/ci/stmp.Abdefg" /ci/prim.Abdefg: /ci/tmp.Abdefg' \
+  '  FAIL  9: "/ci/stmp.aBdefg" /ci/prim.aBdefg: /ci/tmp.aBdefg'
+pair "longer names stay different" 1 '  FAIL  9: /ci/run.Abdefg.log' '  FAIL  9: /ci/run.aBdefg.log'
+for prefix in PASS SKIP ok; do
+  pair "a different $prefix line changes the comparison" 1 \
+    "$(printf '%s one\n  FAIL  9: x' "$prefix")" "$(printf '%s two\n  FAIL  9: x' "$prefix")"
+done
 pair "seconds in the failure text are content" 1 '  FAIL  9: waited 0s, want 5s' '  FAIL  9: waited 4s, want 5s'
 pair "a long number is content" 1 '  FAIL  9: got 1000000000 bytes' '  FAIL  9: got 2000000000 bytes'
 pair "a date is content" 1 '  FAIL  9: expiry 2026-01-01' '  FAIL  9: expiry 2027-01-01'
@@ -269,6 +278,8 @@ two "a canary line of the whole shard is DIFFERENT" 1 DIFFERENT
 has "the shard line is named" "honeytoken .env was read"
 { block 1 '  FAIL  1: a'; summary; printf '##[error]Process completed with exit code 1.\n%.0s' 1 2; } > "$T/jobs/82.log"
 two "a job with a second failed step is not SAME" 2 "$cut_line"
+{ block 1 '  FAIL  1: a'; summary; printf '%s\n' '##[error]Suite failed' '##[error]Process completed with exit code 1.'; } > "$T/jobs/82.log"
+two "an annotation and the exit of one step are compared" 0 SAME
 { block 1 '  FAIL  1: a'; summary; echo '  scripts/z/test-z.sh (killed)'; } > "$T/jobs/82.log"
 two "an unreadable summary entry is not SAME" 2 "$cut_line"
 
@@ -294,8 +305,13 @@ two "a shard line a cut log may have lost is unknown" 2 "$cut_line"
   printf '%s\n' '--------------------------'
   summary
 } > "$T/jobs/83.log"
-run 83
-is "a tail with another stream's line in it still counts as full" 2 "$(unk 83)"
+run 83 --against 83
+is "99 dump lines plus a foreign line can be compared" 0 SAME
+sed '/^another stream/i\
+    PASS  99
+' "$T/jobs/83.log" > "$T/jobs/80.log"
+run 80
+is "100 dump lines plus a foreign line still need a failure count" 2 "$(unk 80)"
 { printf '%s\n' '  FAIL  1: a' '    FAIL  nested'; seq 1 98 | sed 's/^/  PASS  /'; echo 'FAIL: 1 case(s) failed'; } > "$T/x"
 joblog 84 "$T/x" "$suite"
 run 84
