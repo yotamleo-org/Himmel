@@ -91,6 +91,10 @@ hook blocks any API key before it can be committed or pushed; `.gitignore`
 (`.env`, `.single-writer`) is the second layer. With the flag off — or on but
 with no remote configured — it is a no-op (no commit, no network).
 
+**Refused file.** A file the secret scan refuses is left out: the script
+commits and pushes the rest, and calls the executable named by
+`LUNA_VAULT_ALERT_CMD` with the left-out names on every run until they get in.
+
 **Stall alert.** A hook that keeps refusing the pending changes (a lint error
 in one scratch file, say) stops the vault committing without a word.
 `vault-autosync.sh` tracks the stall: once the refusals have lasted

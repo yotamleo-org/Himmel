@@ -536,9 +536,9 @@ fv_has_text() { git -C "$FV" log --all -p | grep -c -F -- "$1"; }
 if ! command -v gitleaks >/dev/null 2>&1; then
   echo "SKIP S27-S36 — gitleaks not on PATH"
 else
-  tok="$(printf 'gh%s_%s' p aK3dLm9QpR2sT5vW8xY1zB4cE6fG7hJ0nMqU)"
-  gen="$(printf '%s%s' q8Zr2LmX9vTb w3Kd7NpF5sHj)"
-  tk="$(printf '%s-%s' QWERTZ 130579)"
+  tok="ghp_HIMMELFIXTURE$(printf 'a1b2c3d4e5%.0s' 1 2 3 | cut -c1-23)"
+  gen="$(printf 'a1b2c3d4e5f6%.0s' 1 2)"
+  tk="$(printf 'HIMMEL-%s' 130579)"
   leak='réfusé note.md'
 
   mkscan s27

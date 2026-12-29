@@ -1,5 +1,5 @@
 # gitleaks config for the luna second-brain vault: the built-in rules plus narrow allowlists.
-# Every regex is anchored; a path entry alone suppresses a finding, so never add one for notes.
+# Every value regex is anchored; a path entry alone suppresses a finding, so never add one for notes.
 [extend]
 useDefault = true
 
@@ -20,5 +20,5 @@ regexes = [
   # owed.jsonl close rows: the field name `key` with a decision number. That name plus a
   # hyphenated id trips generic-api-key on entropy. Digits-only shape, anchored.
   '''^decision-[0-9]+$''',
-  '''^[A-Z]{2,8}-[0-9]{1,6}$''',
+  '''^HIMMEL-[0-9]+$''',
 ]
