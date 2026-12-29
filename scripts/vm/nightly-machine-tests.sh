@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (linux-only): the Linux station's cron runs it against one of our Google machines.
 # Usage: nightly-machine-tests.sh run [--night] [<commit>] | check | arm [--time HH:MM] [--force] [--dry-run] | status | disarm [--dry-run]
-# Exit: run 0 green, 1 red, a report not delivered or a state file not written, 3 missing, 75 another run is on; check 0 quiet, 3 reported, 1 not delivered or not recorded; arm 0, 3 already armed, 4 crontab or first night not written; 2 bad argument, or a missing tool or checkout.
+# Exit: run 0 green, 1 red, a report not delivered or not closed or a state file not written, 3 missing, 75 another run is on; check 0 quiet, 3 reported, 1 not delivered or not recorded; arm 0, 3 already armed, 4 crontab or first night not written; 2 bad argument, or a missing tool or checkout.
 # shellcheck disable=SC2015
 set -uo pipefail
 
