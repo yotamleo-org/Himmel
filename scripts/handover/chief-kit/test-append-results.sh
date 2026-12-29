@@ -683,6 +683,7 @@ real_script="$SCRIPT"; SCRIPT="$K/handover/chief-kit/append-results.sh"
 gate_run "WRAPPED merged"
 SCRIPT="$real_script"
 check "14377-label-exit-13: a worker label that cannot be read is exit 13" "$rc|$(gate_wrote)" "13|0"
+contains "14377-label-exit-13: and says why" "$gout" "cannot derive the worker label"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS$left_out"; exit 0; fi
 echo "$fails FAILED$left_out"; exit 1
