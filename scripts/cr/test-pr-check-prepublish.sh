@@ -2961,6 +2961,8 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         wb_run check --title-file "$title" --body-file "$body" "$@"
         lp_no_google && awk '/^(ran |sent |record |replay |doccmd|--fast-local [^ ]+$)/ {exit 1}' "$LOG"
     }
+    lp_here() { mkdir -p "${wcert%/*}" && printf '%s %s %s\n' "$1" "$far" "$2" >> "$wcert.suites"; }
+    lp_failed_here() { wb_refused suites "it failed on this computer at this version; a new version starts afresh: $far"; }
     if [ "$rows" != daily ]; then
     lp_change boat-full docs/page && lp_set '"PREPUBLISH_LEFT_OUT":"boat","PREPUBLISH_OFFBOX":"google"' &&
         UNIT=1 FAST=pass DECIDE=required lp_boat --tests boat && wb_certified && [[ "$out" == *"SKIP model-replay no-registered-model"* ]] &&
@@ -3067,8 +3069,6 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
         { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; [ "$rc" = 1 ] && [[ "$out" != *"FAIL suites: no free machine"* ]]; } && wb_refused suites "no pass from a test machine: $hop" &&
         [ "$(wc -l < "$HOME/stub/boat.calls" | tr -d ' ')" = 1 ] && lp_no_google
     wb_row "LP4 Boat is only busy, and beside it a suite no machine runs without a judge's line: exit 1, not 75"
-    lp_here() { mkdir -p "${wcert%/*}" && printf '%s %s %s\n' "$1" "$far" "$2" >> "$wcert.suites"; }
-    lp_failed_here() { wb_refused suites "it failed on this computer at this version; a new version starts afresh: $far"; }
     lp_change lp7 && lp_ok && lp_here "$head" 1 && pg_unverified "$far has no pass from boat"
     wb_row "LP7 the suite passed at Boat and fails here after the certificate: verify refuses and names it"
     wb_check
