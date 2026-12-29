@@ -50,7 +50,6 @@ model they are about to run:
 
 - `scripts/handover/chief-kit/headed-arm-worker.sh`: the worker preface and the
   lane preface
-- `scripts/handover/arm-resume.sh`: the Launch preamble of `docs/handover/afk-mode.md`
 - `scripts/cr/claude-floor-review.sh`: the floor reviewer's prompt
 - `scripts/eval/retrieval-eval/answer-ab.py`: the worker preface, in its session arms
 
@@ -77,7 +76,6 @@ prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and t
 | Launcher | Exit code of a refusal |
 |---|---|
 | `headed-arm-worker.sh` | 2 |
-| `arm-resume.sh` | 25 |
 | `claude-floor-review.sh` | 3, nothing spent |
 | `answer-ab.py` | 2, before the first call |
 
