@@ -75,6 +75,13 @@ function pageOf(n: number, from: number): JiraCommentEntry[] {
   });
 }
 
+function serveComments(comments: JiraCommentEntry[], pageSize: number) {
+  mockRequest.mockImplementation(async (_method: string, path: string) => {
+    const startAt = Number(new URL(path, 'https://example.invalid').searchParams.get('startAt'));
+    return { comments: comments.slice(startAt, startAt + pageSize), startAt, maxResults: pageSize, total: comments.length };
+  });
+}
+
 describe('registerComments (comments <key>)', () => {
   it('GETs /issue/<key>/comment starting at offset 0', async () => {
     mockRequest.mockResolvedValue({ comments: [], startAt: 0, maxResults: 50, total: 0 });
@@ -88,23 +95,31 @@ describe('registerComments (comments <key>)', () => {
   });
 
   it('pages through the endpoint: all 52 comments across two pages are printed', async () => {
-    mockRequest
-      .mockResolvedValueOnce({ comments: pageOf(50, 1), startAt: 0, maxResults: 50, total: 52 })
-      .mockResolvedValueOnce({ comments: pageOf(2, 51), startAt: 50, maxResults: 50, total: 52 });
+    serveComments(pageOf(52, 1), 50);
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
     await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     const out = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(out.match(/^author-\d+\t/gm)).toHaveLength(52);
     expect(out).toContain('body-52');
-    expect(mockRequest).toHaveBeenCalledTimes(2);
-    expect(mockRequest.mock.calls[1][1]).toContain('startAt=50');
+    expect(mockRequest.mock.calls.map(([, path]) => /startAt=(\d+)/.exec(path)?.[1])).toEqual(['0', '50', '0', '50']);
+  });
+
+  it('refuses a deletion and addition between pages even when the total stays the same', async () => {
+    const comments = pageOf(150, 1);
+    serveComments(comments, 100);
+    mockRequest.mockImplementationOnce(async () => {
+      const first = comments.slice(0, 100);
+      comments.shift();
+      comments.push(comment('151', '2026-02-01'));
+      return { comments: first, total: 150 };
+    });
+    await expect(freshProgram().parseAsync(['node', 'jira', 'comments', 'ACME-1'])).rejects.toThrow(/comments changed/i);
+    expect(console.log).not.toHaveBeenCalled();
   });
 
   it('--last 2 yields the two newest comments (from page 2), not the tail of page 1', async () => {
-    mockRequest
-      .mockResolvedValueOnce({ comments: pageOf(50, 1), startAt: 0, maxResults: 50, total: 52 })
-      .mockResolvedValueOnce({ comments: pageOf(2, 51), startAt: 50, maxResults: 50, total: 52 });
+    serveComments(pageOf(52, 1), 50);
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
     await p.parseAsync(['node', 'jira', 'comments', 'ACME-1', '--last', '2']);
