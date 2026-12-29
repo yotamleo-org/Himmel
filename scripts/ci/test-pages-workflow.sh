@@ -114,6 +114,12 @@ check_file() {
 got=$(check_file "$WF")
 if [ -z "$got" ]; then ok "pages.yml satisfies every property"; else bad "pages.yml violates: ${got//$'\n'/ }"; fi
 
+if node "$ROOT/scripts/ci/check-coverage-page.mjs"; then
+    ok "nightly coverage reports partial, full and untouched files without publishing traces"
+else
+    bad "nightly coverage report"
+fi
+
 if [ -f "$ROOT/docs/.nojekyll" ]; then
     ok "docs/.nojekyll present (Jekyll off, plain static == legacy output)"
 else
