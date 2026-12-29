@@ -20,6 +20,7 @@ for n in block-fork-sync-pr block-git-stash read-clamp guard-judge-writes block-
 done
 PINNED="$HOOKS/run-hook-with-bash.js"
 cp "$ROOT/scripts/hooks/hook-integrity.js" "$HOOKS/" || fail "no integrity module to copy"
+cp "$ROOT"/scripts/hooks/lib/*.js "$HOOKS/lib/" || fail "no runner modules to copy"
 # shellcheck disable=SC2016 # template literals of the node program
 node -e '
 const fs = require("fs");
