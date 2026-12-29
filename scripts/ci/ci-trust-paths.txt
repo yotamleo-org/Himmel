@@ -51,6 +51,7 @@
 
 # The merge gate, its GO writer and every helper it runs or sources.
 ^scripts/handover/merge-on-green\.sh$
+^scripts/handover/take-back\.sh$
 ^scripts/handover/merge-fork-pr\.sh$
 ^scripts/handover/(console|chief)-kit/go\.sh$
 ^scripts/handover/chief-kit/go-deliver\.sh$

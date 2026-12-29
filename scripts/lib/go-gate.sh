@@ -340,6 +340,34 @@ go_fixred_gate() {
     fi
 }
 
+go_takeback_file() {
+    printf '%s/.locks/go/take-back.%s.%s\n' "$1" "$2" "$3"
+}
+
+go_takeback_gate() {
+    local pr_num="$1" head_sha="$2" go_root="$3" nwo="$4"
+    local go_file body="" merged="" why="" want="" got=""
+    go_file=$(go_takeback_file "${go_root:-<unresolved handover root>}" "$pr_num" "$head_sha")
+    if [ -n "$go_root" ]; then body=$(cat "$go_file" 2>/dev/null) || body=""; fi
+    merged=$(sed -n 's/^take-back=//p' <<< "$body")
+    why=$(sed -n 's/^why=//p' <<< "$body")
+    if [ -z "$go_root" ] || [ -z "$nwo" ] || [ -z "$why" ] || ! [[ $merged =~ ^[1-9][0-9]*$ ]] \
+            || ! grep -qxF "head=$head_sha" <<< "$body"; then
+        printf 'PR #%s at %s has no take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    fi
+    want=$(go_msg_mac himmel-go-takeback-v1 "$nwo|$pr_num|$head_sha|$merged|$why") || {
+        printf 'PR #%s at %s: cannot verify the take-back approval (%s).\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    }
+    got=$(sed -n 's/^mac=//p' <<< "$body")
+    if [ -z "$got" ] || [ "$got" != "$want" ]; then
+        printf 'PR #%s at %s: the take-back approval (%s) was not written by go.sh --take-back.\n' "$pr_num" "$head_sha" "$go_file"
+        return 2
+    fi
+    printf '%s\n' "$merged"
+}
+
 go_origin_slug() (
     local url slug host LC_ALL=C
     # shellcheck source=scripts/lib/git-clean.sh

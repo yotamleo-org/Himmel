@@ -172,6 +172,7 @@ GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-o
 usage() {
     echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] [--pred-override \"<reason>\"] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>" >&2
+    echo "       go.sh --take-back <merged-pr> --why \"<one line>\" <reversal-pr> <full-40-hex-head-sha>" >&2
     echo "       go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>" >&2
 }
 
@@ -199,6 +200,9 @@ DELIVER_DOC_SET=0
 NO_DELIVER=0
 PRED_OVERRIDE=""
 PRED_OVERRIDE_SET=0
+TAKE=""
+TAKE_SET=0
+WHY_TAKE=""
 while :; do
     case "${1:-}" in
         --doc)
@@ -240,6 +244,13 @@ while :; do
             [ "$FIX_SET" -eq 0 ] || { usage; exit 2; }
             FIXRUN="${2:-}"; FIX_SET=1
             shift 2 2>/dev/null || shift "$#" ;;
+        --take-back)
+            [ "$TAKE_SET" -eq 0 ] || { usage; exit 2; }
+            TAKE="${2:-}"; TAKE_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --why)
+            WHY_TAKE="${2:-}"
+            shift 2 2>/dev/null || shift "$#" ;;
         --repo)
             [ "$FORK_SET" -eq 0 ] || { usage; exit 2; }
             FORK="${2:-}"; FORK_SET=1
@@ -256,6 +267,14 @@ if [ "$#" -ne 2 ]; then
     exit 2
 fi
 PR="$1"; SHA="$2"
+if [ "$TAKE_SET" -eq 1 ] || [ -n "$WHY_TAKE" ]; then
+    if [ "$TAKE_SET" -eq 0 ] || ! [[ $TAKE =~ ^[1-9][0-9]*$ ]] || [ -z "${WHY_TAKE//[[:space:]]/}" ] || [[ $WHY_TAKE == *[$'\n\r']* ]] \
+        || [ $((TRUST_SET + FIX_SET + FORK_SET + CONTRACT_SET + PRED_OVERRIDE_SET)) -ne 0 ]; then
+        usage
+        echo "go: --take-back needs the merged PR's number and --why \"<one line: why taken back and not repaired>\", and combines with no other form" >&2
+        exit 2
+    fi
+fi
 if { [ "$DELIVER_DOC_SET" -eq 1 ] || [ "$NO_DELIVER" -eq 1 ]; } && { [ "$FORK_SET" -eq 1 ] || [ "$FIX_SET" -eq 1 ]; }; then
     usage
     echo "go: --doc and --no-deliver belong to a himmel merge GO and cannot be combined with --repo or --fix-main-red" >&2
@@ -506,6 +525,29 @@ if ! ROOT=$(go_resolve_root "$ANCHOR"); then
 fi
 if _go_in_harness "$ROOT" "$ANCHOR"; then
     echo "go: note - writing the GO under the harness repo's inline handovers/ ($ROOT): no external HANDOVER_DIR is configured, so this is Mode A" >&2
+fi
+
+if [ "$TAKE_SET" -eq 1 ]; then
+    TAKE_OUT=$(TAKE_BACK_DIR="$GATE_DIR" bash "$HERE/../take-back.sh" prove "$TAKE" "$SHA") || {
+        printf '%s\n' "$TAKE_OUT" >&2
+        echo "go: refusing the take-back of PR #$TAKE by PR #$PR at $SHA (above). No GO written." >&2
+        exit 4; }
+    NWO=$(cd "$ANCHOR" && "$GH_READ" repo view --json nameWithOwner --jq .nameWithOwner) || NWO=""
+    MAC=""
+    if [ -n "$NWO" ] && go_key_ensure; then
+        MAC=$(go_msg_mac himmel-go-takeback-v1 "$NWO|$PR|$SHA|$TAKE|$WHY_TAKE") || MAC=""
+    fi
+    [ -n "$MAC" ] || { echo "go: cannot sign (repo name or GO key unreadable). No GO written." >&2; exit 1; }
+    DEST=$(go_takeback_file "$ROOT" "$PR" "$SHA")
+    printf -v APPROVAL 'pr=%s\nhead=%s\ntake-back=%s\nwhy=%s\nmac=%s' "$PR" "$SHA" "$TAKE" "$WHY_TAKE" "$MAC"
+    # shellcheck source=scripts/lib/prim.sh
+    # shellcheck disable=SC1091
+    if ! . "$HERE/../../lib/prim.sh" || ! mkdir -p "$ROOT/.locks/go" || ! atomic_write "$DEST" <<< "$APPROVAL"; then
+        echo "go: could not write $DEST" >&2
+        exit 1
+    fi
+    printf '%s\n' "$DEST"
+    exit 0
 fi
 
 VREPO=""

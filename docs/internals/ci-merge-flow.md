@@ -86,6 +86,29 @@ Before acting on a red, check what it actually is:
   `MAIN-RED <job> <failing case> caused-by: #<pr>` (or `caused-by: unknown`); the chief
   has it fixed once, not once per worker.
 
+## Take back or repair
+
+When a merge breaks main, the chief weighs it and writes one line why. In doubt, take it
+back. Repair instead when the fix is smaller than the reversal is safe to reason about,
+when a later change builds on the broken one, or when the change touches the safety checks
+on commands or the database. The change that was taken back comes in again as a new pull
+request with all the normal checks.
+
+The chief's three steps, for the merged PR `<n>`:
+
+1. `bash scripts/handover/take-back.sh open <n>`: GitHub opens the reversal and prints its
+   number and head.
+2. `go.sh --take-back <n> --why "<one line>" <reversal-pr> <head>`.
+3. `merge-on-green.sh <reversal-pr> --go <the file go.sh printed>`.
+
+`take-back.sh prove` works out from Git that the head is the exact reverse of that one merge
+on today's main and holds nothing else; both programs ask it, so no judge, recording or
+upload check is needed. It refuses by name: `not-exact`, `conflicts`, `protected`, `plugin`
+(the version bump check refuses an exact reversal), `nothing-to-take-back`, `not-merged`.
+GitHub's required checks still apply and nothing passes branch protection; if no run
+starts, the merge does not happen. `break-glass.sh revert-main` stays the operator's own
+way for the newest merge.
+
 ## Quarantine
 
 Quarantine is how a test-only red stops blocking the fleet without hiding.
