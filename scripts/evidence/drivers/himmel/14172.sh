@@ -23,18 +23,20 @@ git -C "$sandbox" add core scripts || fail "git add"
 bad=""
 
 gotests() {
-    local pkg=$1 out rc name
+    local pkg=$1 out rc name n=0 got=0
     shift
     out=$(cd "$sandbox/core" && GOTOOLCHAIN=local GOPROXY=off go test -gcflags=runtime=-dwarf=false -count=1 -v \
         -run "^($(IFS='|'; echo "$*"))\$" "$pkg" 2>&1)
     rc=$?
     for name in "$@"; do
+        n=$((n + 1))
         case "$out" in
-            *"--- PASS: $name "*) echo "   ok: $name" ;;
-            *) echo "   MISSING: $name"; bad="$bad $name" ;;
+            *"--- PASS: $name "*) got=$((got + 1)) ;;
+            *) echo "   missing: test $n of ${pkg##*/}"; bad="$bad ${pkg##*/}-$n" ;;
         esac
     done
-    [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | grep -E '_test\.go:|^FAIL' | head -20; bad="$bad ${pkg##*/}-rc$rc"; }
+    [ "$rc" -eq 0 ] || { echo "   go test ${pkg##*/} ended with $rc"; bad="$bad ${pkg##*/}-rc$rc"; }
+    echo "   ${pkg##*/}: $got of $n pass"
     case "$out" in *"--- SKIP"*) fail "a test was skipped" ;; esac
 }
 
