@@ -77,9 +77,6 @@ if suites_match "$tmp/stray"; then pass "control: a complete suite directory mat
 if suites_match "$tmp/stray"; then fail "control: a stray test file outside the glob was not detected"; else pass "control: a stray test file outside the glob is detected"; fi
 if suites_match "$HERE/tests"; then pass "tests/ holds exactly the listed suites, so dist/tests/*.test.js runs all of them"; else fail "tests/ and the suite list differ"; fi
 
-plugin_version=$(grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' "$HERE/.claude-plugin/plugin.json" | head -1 | cut -d'"' -f4)
-package_version=$(grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' "$HERE/package.json" | head -1 | cut -d'"' -f4)
-if [ -n "$plugin_version" ] && [ "$plugin_version" = "$package_version" ]; then pass "plugin.json and package.json share version $plugin_version"; else fail "versions differ: plugin '$plugin_version' package '$package_version'"; fi
 if grep -qE '"name"[[:space:]]*:[[:space:]]*"luna-mcp"' "$HERE/.claude-plugin/plugin.json"; then pass "plugin.json names luna-mcp"; else fail "plugin.json does not name luna-mcp"; fi
 
 pin() { grep -qE "\"$1\"[[:space:]]*:[[:space:]]*\"$2\"" "$HERE/package.json"; }

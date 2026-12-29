@@ -54,13 +54,6 @@ else
   bad "live drift check failed on matching snapshot"
 fi
 
-jq '.plugin_version = "9.9.9"' "$CATALOG" > "$T/bad-ver.json"
-if ! bash "$CHECK" --catalog "$T/bad-ver.json" >/dev/null 2>&1; then
-  ok "offline check refuses plugin_version mismatch"
-else
-  bad "offline check accepted mismatched plugin_version"
-fi
-
 expect() {
   local label="$1" want="$2" pat="$3" rc=0
   shift 3

@@ -3,7 +3,6 @@
   "synced_at": "2026-12-14",
   "cli_version": "1.2.2",
   "plugin": "higgsfield-prompting@himmel",
-  "plugin_version": "0.1.1",
   "source_guides": {
     "general": "https://higgsfield.ai/creator-hub/help-center/getting-started/how-do-i-write-a-good-prompt",
     "blog": "https://higgsfield.ai/blog"

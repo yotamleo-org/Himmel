@@ -145,9 +145,7 @@ def source_cell(entry):
     src = entry["source"]
     if isinstance(src, str):
         rel = os.path.normpath(os.path.join("marketplace", src))
-        pj = load_optional(os.path.join(rel, ".claude-plugin", "plugin.json"))
-        ver = pj.get("version") if pj else None
-        return f"in this repo: {code(rel + '/')}" + (f", version {code(ver)}" if ver else "")
+        return f"in this repo: {code(rel + '/')}"
     if not src.get("url"):
         problems.append(f"marketplace entry {entry['name']} has no url source; the generator reads only url and git-subdir sources")
     repo = re.sub(r"^https://github\.com/|\.git$", "", src.get("url", ""))
