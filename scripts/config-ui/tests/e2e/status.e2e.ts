@@ -663,6 +663,7 @@ test("lines placed with the shift command stand in front, behind and parked", as
 
 /** A load draws the page more than once and each draw replaces every node: a picture of one box waits until the reads have ended. */
 async function settled(page: Page) {
+  await expect(page.locator("#w21-status")).toHaveAttribute("data-ready", "true");
   await expect(page.locator('[data-source="github"], [data-source="questions"]')).toHaveCount(0, { timeout: 20_000 });
   await page.waitForLoadState("networkidle");
 }
