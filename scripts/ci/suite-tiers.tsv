@@ -266,6 +266,7 @@ scripts/cr/test-pr-check-run.sh	local	behaviour suite, 0 catches in the 400-PR a
 scripts/cr/test-pr-check-step0.sh	pr	trust-path
 scripts/cr/test-residue-scan.sh	pr	trust-path
 scripts/cr/test-review-round-growth.sh	pr	trust-path
+scripts/cr/test-review-round-b.sh	pr	trust-path
 scripts/cr/test-review-round.sh	pr	trust-path
 scripts/cr/test-ship-tail-model-free.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-standards-cadence.sh	local	behaviour suite, backfilled
@@ -1205,6 +1206,7 @@ scripts/test-template-verdicts-shellcheck-exclude.sh	local	behaviour suite, 0 ca
 scripts/test-tmp-reap.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-b.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
+scripts/test-uninstall-leftovers.sh	local	flow:install-cycle, one project install and uninstall for the folders and files left behind
 scripts/test-uninstall-home-guard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-plugins.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/test-uninstall-provenance-legacy.sh	local	behaviour suite, 0 catches in the 400-PR audit window

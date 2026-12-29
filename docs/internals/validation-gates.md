@@ -87,7 +87,8 @@ line `lane-rubric: R1-R4`. It is not merge trust: no merge-trust reader (go.sh
 (`scripts/hooks/check-cr-before-push.sh` +
 `scripts/hooks/check-cr-marker-on-pr-create.sh`) structurally enforces the
 panel/automated review half. For a himmel PR, ready-check item 22 requires the
-lane verdict's presence at the exact head (a signed GO with `lane-rubric: R1-R4`,
+lane verdict's presence at the exact head, or at an earlier one with only clean
+merges of main since (a signed GO with `lane-rubric: R1-R4`,
 a `claude-*` model, no NO-GO for that head and no no-op carry), so `go.sh`, which
 runs ready-check, writes no GO without it. `go.sh --repo` (an adopted repo) does
 not run ready-check and is not covered. The `model:` line is what the writer
