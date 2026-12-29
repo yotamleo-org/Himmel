@@ -794,6 +794,7 @@ sites are changed here.
 | Session injection hooks | Initiative: `HIMMEL_INITIATIVE`, `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`; freshness: `HIMMEL_DOC_FRESHNESS`; position: `HIMMEL_WHERE_ARE_WE`, `HIMMEL_WHERE_ARE_WE_STALE_HOURS`; worktree nudge: `HIMMEL_WORKTREE_NUDGE` |
 | Bank preflight | `HIMMEL_FLEET_CAP` (default 4): gate policy, set by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`. An exported or launcher-line value is ignored; a legacy `.env` line still applies, with a `DEPRECATED` notice. The config UI shows it read-only |
 | Worktree creators, T3 and Agent worktree launches, worktree sweep | `HIMMEL_WORKTREE_CEILING` (default 100) and `HIMMEL_WORKTREE_ALARM` (default 70). Himmel reads the `.policy` section of `~/.himmel/config.json` first, then the environment variable, then the default. With `.policy.workflowGuards.worktree_ceiling: true` (default OFF), Himmel refuses to create a worktree once the live worktrees under `.claude/worktrees` and `~/.t3/worktrees` reach the ceiling. This holds for a Claude worker, a T3 launch, and a `delegate_task` or `Agent` call with worktree isolation. The config UI shows both limits and the live count, read-only. `himmel-doctor` reports them too |
+| Daily doctor and hourly state chores (worktree clean-up) | `DOCTORCAD_WORKTREE_PRUNE` (default on). To stop both jobs from removing worktrees on one computer, set `"DOCTORCAD_WORKTREE_PRUNE": "off"` by hand in the `.policy` section of `~/.himmel/config.json`; arming a job again does not change it. `off` in the environment stops one run. The environment cannot turn the clean-up back on against the file, and a file that cannot be read stops the clean-up |
 | Updater | `HIMMEL_UPDATE_AUTOSTASH`, `LUNA_VAULT_PATH` |
 | Telegram bridge (`poller.ts`, dedicated bridge file) | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_AUTO_ACTIONS`, `TELEGRAM_MONITOR_BOT_TOKEN`, `TELEGRAM_MONITOR_CHAT_ID` (only actions allow a process-env override) |
 | Telegram session-status / luna-sync-alert (dedicated bridge file) | `TELEGRAM_BOT_TOKEN`; the session hooks name no chat, the router picks it. They send only while the monitoring chat is configured (`TELEGRAM_MONITOR_CHAT_ID`); `HIMMEL_SESSION_STATUS=0`, or a `TELEGRAM_GROUP_CHAT_ID` set empty, turns them off |
@@ -1265,9 +1266,8 @@ on-demand connectors (`claude-in-chrome`, `google-workspace` — Chrome-extensio
 and claude.ai toggles himmel does not install or manage) are in
 [setup/new-machine.md §6](setup/new-machine.md#6-claude-code-plugins).
 
-For the plugin-provided MCP servers — `obsidian-vault` (from
-`claude-obsidian@himmel`), `telegram` (from `telegram-himmel@himmel`), `qmd`
-(from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
+For the plugin-provided MCP servers — `telegram` (from `telegram-himmel@himmel`)
+and `qmd` (from `qmd@himmel`) — the plugin tier IS the MCP tier: disabling the plugin
 is what disables its MCP server, so none of these need a separate profile
 representation.
 

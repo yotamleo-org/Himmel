@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: check --tests boat sends shell, Node and documented jobs to Boat alone, records their results and refuses a fenced change. The judge rejects a different package's built suite and a coloured Vitest failure.
+# evidence: check --tests github certifies a change under scripts/jira that skips the live Jira test when the judge's signed paper at that commit names a green live run, and refuses it when the paper has no such line. Still held: check --tests boat sends shell, Node and documented jobs to Boat alone, records their results and refuses a fenced change. The judge rejects a different package's built suite and a coloured Vitest failure.
 # verify: feature
-# mutate: scripts/cr/pr-check-prepublish.sh::boat) order=boat ;; esac
+# mutate: scripts/lib/tests-github.sh::then need=live; fi
+# not-shown: the live Jira test itself and its log. The paper is made up and signed by the suite's stand-in judge (https://github.com/yotamleo-org/Himmel)
 # not-shown: a real machine and the operator's own settings. The prepublish suite supplies stand-ins for the pools and a separate home (https://github.com/yotamleo-org/Himmel)
 # not-shown: the fast class, proof decision, trial, busy pool and missing consent are covered by test-pr-check-prepublish-b.sh (https://github.com/yotamleo-org/Himmel)
 set -u
@@ -29,10 +30,20 @@ cat > "$case_dir/cases" <<'CASES'
     wb_row "Boat refuses a fenced path"
     exit "$wbad"
 CASES
-awk -v here="$PWD" -v cases="$case_dir/cases" '
+cat > "$case_dir/live" <<'CASES'
+    rs_change ev1 scripts/jira/code && rs_yes ev1 "$head" "$jira" && rs_jira rs_no "$jira" "the change touches scripts/jira/"
+    wb_row "Ev refused without the live run line"
+    rs_change ev2 scripts/jira/code && rs_yes ev2 "$head" "$jira" &&
+        sy_forge ev2 ev2 "1; END {print \"live-run: $head passed 12 red 0 sha256 $(printf '%064d' 7)\"}" &&
+        rs_jira wb_check && wb_certified && grep -Fxq "ran skip $jira ruled skip, decision 2912, ev2/judge" "$wcert" && rs_still
+    wb_row "Ev certified with the live run line"
+    exit "$wbad"
+CASES
+awk -v here="$PWD" -v cases="$case_dir/cases" -v live="$case_dir/live" '
     /^root=/ {print "root=\"" here "\""; next}
     {print}
     /wb_row "LP the real client is set up/ {while ((getline line <cases) > 0) print line}
+    /wb_row "RS10 the change touches scripts\/jira\// {while ((getline line <live) > 0) print line}
 ' scripts/cr/test-pr-check-prepublish.sh > "$case_dir/suite.sh" || fail setup-suite
 
 rc=0
@@ -41,4 +52,11 @@ grep -E '^(ok|FAIL) - Boat ' "$case_dir/log" | cut -d ':' -f 1
 [ "$rc" = 0 ] || fail "boat-check-exit-$rc"
 grep -Fxq 'ok - Boat takes all three jobs' "$case_dir/log" || fail missing-jobs
 grep -Fxq 'ok - Boat refuses a fenced path' "$case_dir/log" || fail missing-refusal
+
+rc=0
+bash "$case_dir/suite.sh" --part c > "$case_dir/log-live" 2>&1 || rc=$?
+grep -E '^(ok|FAIL) - Ev ' "$case_dir/log-live" | cut -d ':' -f 1
+grep -Fxq 'ok - Ev refused without the live run line' "$case_dir/log-live" || fail no-line-not-refused
+grep -Fxq 'ok - Ev certified with the live run line' "$case_dir/log-live" || fail live-run-not-counted
+[ "$rc" = 0 ] || fail "live-check-exit-$rc"
 echo "EVIDENCE-CLAIM holds"
