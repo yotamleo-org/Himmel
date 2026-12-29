@@ -138,6 +138,7 @@ gate-edge	scripts/verify/check26.sh	"$@"	-	variable or substitution in command p
 gate-edge	scripts/verify/check26.sh	python3 -I "$verify"	scripts/evidence/verify.py	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	. "$_f"	-	unresolved word
 gate-edge	scripts/ci/run-shell-tests.sh	"${_sbx[@]}"	-	variable or substitution in command position
+gate-edge	scripts/ci/run-shell-tests.sh	${_dfl[@]+"${_dfl[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/lib/core-spec-lines.sh	. "$core_lib/jira-project.sh"	scripts/lib/jira-project.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$core_lib/ticket-status.sh"	scripts/lib/ticket-status.sh	unresolved word
 gate-edge	scripts/handover/chief-kit/ready-check.sh	. "$cov_gg"	scripts/lib/go-gate.sh	unresolved word
@@ -387,6 +388,7 @@ gate-edge	scripts/lib/himmel-secrets	"$_hs_opbin"	-	variable or substitution in 
 gate-edge	scripts/lib/himmel-secrets	${!_hs_n}	-	indirect expansion
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/load-dotenv.sh"	scripts/lib/load-dotenv.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-secrets-helpers.sh"	scripts/lib/himmel-secrets-helpers.sh	unresolved word
+gate-edge	scripts/lib/himmel-secrets	. "$_hs_dir/himmel-tmp.sh"	scripts/lib/himmel-tmp.sh	unresolved word
 gate-edge	scripts/lib/himmel-secrets	${_hs_henv[@]+"${_hs_henv[@]}"}	-	variable or substitution in command position
 gate-edge	scripts/lib/himmel-secrets-helpers.sh	node -e "$_hs_reg_js"	-	non-literal inline code
 gate-edge	scripts/lib/himmel-secrets	bash "$_hs_dir/test-run-guard"	scripts/lib/test-run-guard	unresolved word

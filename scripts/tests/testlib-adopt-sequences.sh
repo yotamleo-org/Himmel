@@ -119,7 +119,7 @@ STUB_EOF
 new_fixture() {
   local d="$1" t
   mkdir -p "$d/home/.claude" "$d/home/proj/.claude" "$d/bin" "$d/state"
-  for t in bash git jq python3 grep sed cat cp mv rm ln mkdir chmod diff wc tr head tail \
+  for t in bash git jq python3 grep sed cat cp mv rm ln mkdir rmdir chmod diff wc tr head tail \
            basename dirname mktemp dd sort cut xargs date stat uname id awk cmp find \
            sha256sum readlink env ls; do
     link_hermetic_tool "$t" "$d/bin"

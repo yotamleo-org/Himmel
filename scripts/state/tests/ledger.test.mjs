@@ -83,13 +83,13 @@ test('recover through the saved head from either side of 002, with no inherited 
   ok('migrate', 'pending');
   const older = path.join(dir, fs.readdirSync(dir).find(n => n.startsWith('pre-migrate-')));
   const who = { actor: 'chief-test', role: 'chief' };
-  const { id } = M.writeRow(f.db, 'open', { ...who, type: 'question', level: 1, data: { text: 'where?' } });
+  const { id } = M.writeRow(f.db, 'open', { ...who, type: 'question', level: 1, data: { text: 'where?' } }, { check: () => {} });
   M.acquireLease(f.db, f.fence.run);
   ok('export', f.ledger);
   const saved = JSON.parse(ok('backup', 'verified', f.ledger));
   assert.equal(saved.hash, f.db.prepare('SELECT hash FROM events ORDER BY id DESC LIMIT 1').get().hash);
   assert.equal(fs.statSync(saved.file).mode & 0o777, 0o600);
-  M.writeRow(f.db, 'claim', { ...who, id });
+  M.writeRow(f.db, 'claim', { ...who, id }, { check: () => {} });
   M.write(f.db, [ev('hold.row', 's/n2', { slug: 's', name: 'n2', kind: 'row', ticket: 'PROJ-2', source: 'brief' })], { fence: f.fence });
   assert.match(f.cli(['backup', 'verified', f.ledger]).stderr, /head/);
   ok('export', f.ledger);
