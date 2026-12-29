@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, type ServerOpts } from "../server";
-import { stubKeyring } from "./keyring-stub";
+import { stubKeychain, stubKeyring } from "./keyring-stub";
 
 const TOKEN = "t".repeat(64);
 const H = { "X-Himmel-Token": TOKEN };
@@ -20,7 +20,8 @@ function boot(env: Record<string, string>, x: Partial<ServerOpts> & Record<strin
   dirs.push(dir);
   mkdirSync(join(dir, "home"), { recursive: true });
   const count = join(dir, "count");
-  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, HOME: join(dir, "home"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_COUNT: count, ...env }, ...x } as never);
+  stubKeychain(join(dir, "home"));
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: STUB, STUB_FEED_COUNT: count, ...env, HOME: join(dir, "home") }, ...x } as never);
   stops.push(() => s.stop());
   const runs = () => { try { return readFileSync(count, "utf8").split("\n").filter(Boolean).length; } catch { return 0; } };
   return { port: s.port, runs, home: join(dir, "home") };

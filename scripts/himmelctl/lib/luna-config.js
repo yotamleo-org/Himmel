@@ -9,9 +9,26 @@ const configAudit = () => require('../../lib/config-audit.cjs');
 
 const CURRENT_VERSION = 1;
 
-function configPath() {
+function configReadPath() {
   if (process.env.HIMMEL_LUNA_CONFIG_PATH) return process.env.HIMMEL_LUNA_CONFIG_PATH;
   return require('../../lib/policy-home.cjs').policyConfigPath();
+}
+
+function realDir(dir) {
+  try { return fs.realpathSync(dir); } catch (_) { return path.resolve(dir); }
+}
+
+function homeMoved(file, home) {
+  return Object.assign(new Error(`luna-config: ${file} is not handed out for writing to ${process.argv[1] || 'an inline script'}: `
+    + `HOME (${home}) is not the account home; set HIMMEL_LUNA_CONFIG_PATH to the file you mean`), { code: 'EHOMEMOVED' });
+}
+
+function configPath() {
+  const file = configReadPath();
+  const home = process.env.HOME;
+  const moved = !process.env.HIMMEL_LUNA_CONFIG_PATH && home && realDir(home) !== realDir(path.dirname(path.dirname(file)));
+  if (moved) throw homeMoved(file, home);
+  return file;
 }
 
 let sectionCache = null;
@@ -64,8 +81,6 @@ function defaultConfig() {
     },
     bridge: {
       enabled: false,
-      envPath: '~/.claude/channels/telegram/.env',
-      whisper: { cli: null, model: 'ggml-small.bin' },
     },
   };
 }
@@ -106,8 +121,10 @@ const placeText = (v) => typeof v === 'string' && v !== '' && !/[\x00-\x1f\x7f]/
 const placePlain = (v) => placeText(v) && !v.startsWith('-');
 const placeCount = (v) => Number.isInteger(v) && v >= 1;
 const placeName = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v);
-const PLACE_COMMON = { atOnce: placeCount, startsPerDay: placeCount, never: (v) => Array.isArray(v) && v.every((s) => s === 'unpublished' || s === 'internal') };
+const placeNever = (v) => Array.isArray(v) && v.every((s) => s === 'unpublished' || s === 'internal');
+const PLACE_COMMON = { atOnce: placeCount, startsPerDay: placeCount };
 const PLACE_FIELDS = {
+  boat: { never: placeNever },
   ssh: {
     ssh: (v) => placePlain(v) && !/\s/.test(v),
     port: (v) => placeCount(v) && v <= 65535,
@@ -115,10 +132,12 @@ const PLACE_FIELDS = {
     t3EnvironmentId: (v) => typeof v === 'string' && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(v),
   },
   instabox: {
+    never: placeNever,
+    maxCredit: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
     org: placeName,
     snapshot: placeName,
     policyDir: (v) => placeText(v) && v.startsWith('/'),
-    repository: (v) => typeof v === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v),
+    repository: (v) => typeof v === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v) && !v.endsWith('.git'),
   },
 };
 const PLACE_REQUIRED = { ssh: ['ssh'], instabox: ['org', 'snapshot', 'repository', 'policyDir', 'atOnce', 'startsPerDay'] };
@@ -242,18 +261,19 @@ const SCHEMA = {
       type: 'object',
       fields: {
         enabled: { type: 'boolean' },
-        envPath: { type: 'string' },
+        envPath: { type: 'string', optional: true },
         whisper: {
           type: 'object',
+          optional: true,
           fields: {
-            cli: { type: 'stringOrNull' },
-            model: { type: 'string' },
+            cli: { type: 'stringOrNull', optional: true },
+            model: { type: 'string', optional: true },
             modelPath: { type: 'string', optional: true, soft: true },
           },
         },
       },
     },
-    jira: section(optionalObject({ sectorField: STRING })),
+    jira: section(optionalObject({ sectorAreas: STRINGS, sectorField: STRING })),
     station: section(optionalObject({ heal: { type: 'enum', values: ['on', 'off'] } })),
     reports: section(optionalObject({
       report_day: { type: 'enum', values: ['local', 'utc'] },
@@ -500,7 +520,7 @@ function remember(result) {
 }
 
 function inspectFull() {
-  const p = configPath();
+  const p = configReadPath();
   if (!fs.existsSync(p)) {
     return remember({ file: p, doc: defaultConfig(), raw: null, existed: false, filled: [], unknown: [], errors: [], invalid: [] });
   }
@@ -692,7 +712,7 @@ function validateChange(p, before, after, changed, quiet) {
   }
 }
 
-function writeAtomic(p, doc, existed) {
+function writeAtomic(p, doc, existed, beforeRename = () => {}) {
   const tmp = `${p}.tmp-${process.pid}`;
   const text = JSON.stringify(doc, null, 2) + '\n';
   let tmpRemovalRefused = false;
@@ -713,6 +733,7 @@ function writeAtomic(p, doc, existed) {
     if (!tmpRemovalRefused) removeTempBestEffort(tmp);
     throw new Error(`luna-config: refusing to save ${p} — write to ${tmp} failed: ${err.message}`);
   }
+  beforeRename(tmp);
   try {
     fs.renameSync(tmp, p);
   } catch (err) {
@@ -736,7 +757,7 @@ function plan(p, mutator, quiet) {
   return { existed, prior, next, keys };
 }
 
-function preview(mutator, { file = configPath() } = {}) {
+function preview(mutator, { file = configReadPath() } = {}) {
   const { keys } = plan(file, mutator, true);
   return { changed: (keys || []).map((k) => k.join('.')) };
 }
@@ -759,11 +780,13 @@ function writeLocked(p, mutator, script) {
     console.error(`luna-config: WARN: writing ${p} without an audit backup: ${err.message}`);
   }
   if (existed) backupExisting(p);
-  writeAtomic(p, next, existed);
+  const action = existed ? 'write' : 'create';
+  let recorded = '';
+  writeAtomic(p, next, existed, (tmp) => { if (path.basename(p) === 'config.json') recorded = configAudit().stagedStrict(backupId, p, tmp, action, script); });
 
   let audited = false;
   if (backupId) {
-    const row = configAudit().postStrict(p, script, backupId, existed ? 'write' : 'create');
+    const row = configAudit().postStrict(p, script, backupId, action, recorded);
     audited = row.ok;
     if (!row.ok) {
       const level = guarded.length > 0 ? 'ERROR' : 'WARN';
@@ -811,5 +834,5 @@ function save(doc, { fill = false } = {}) {
 
 module.exports = {
   load, inspect, inspectFull, sections, isProtectedPath, pathSpec, preview, update, save, changedLeaves, migrate,
-  validateConfig, validateVm, unknownKeys, defaultConfig, configPath, CURRENT_VERSION,
+  validateConfig, validateVm, unknownKeys, defaultConfig, configPath, configReadPath, CURRENT_VERSION,
 };

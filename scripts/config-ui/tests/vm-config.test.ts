@@ -97,6 +97,14 @@ test("saving the vm choice keeps vm.places and vm.pool", async () => {
   expect(read().vm).toEqual({ mode: "none", ...kept });
 });
 
+test("saving a vm setting keeps vm.places", async () => {
+  const places = [{ kind: "boat", never: ["unpublished"] }];
+  seed({ vm: { places } });
+  const port = boot();
+  expect((await post(port, { mode: "none" })).status).toBe(200);
+  expect(read().vm).toEqual({ mode: "none", places });
+});
+
 test("POST remote saves ssh, numeric port and identity", async () => {
   const before = seed();
   const port = boot();

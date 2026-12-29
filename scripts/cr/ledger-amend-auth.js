@@ -1,19 +1,4 @@
 // scripts/cr/ledger-amend-auth.js - who may lower a CR ledger finding.
-//
-// An `amend` row that can lower a finding's blocking effect (severity below
-// crit, verdict disproved/fixed/deferred, a deferred_to ticket, a head
-// re-key, or pre_existing=true, which lets `review-round.sh defer` defer an
-// Important) counts only when it is signed: ledger-append.sh, the ledger's single
-// writer, stamps every amend it writes with src and amend_mac, an HMAC-SHA256
-// under the chief's GO key (~/.config/himmel/go-hmac.key, the key
-// scripts/lib/go-gate.sh go_msg_mac signs with) over domain himmel-amend-v1,
-// branch, target_head, finding_id, artifact, perspective, the set and src.
-// A hand-appended row has no valid mac, so every gate reader drops it.
-//
-// Cutover: rows ABOVE the first row carrying an amend_mac predate signing and
-// are honoured unsigned. File position, not the row ts, decides: an appended
-// row cannot backdate itself.
-//
 // Readers: filterLines(lines) / filterRows(rows) before collecting amends.
 // Writer: sign(rec) just before the row is appended.
 "use strict";

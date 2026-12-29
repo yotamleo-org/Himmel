@@ -217,6 +217,47 @@ test("13481: the link to Fleet health finds it, with the reason, when the first 
   });
 });
 
+test("13271: a Needs you page left open past midnight says how late an item is, and is not drawn again before that", async () => {
+  const due = { id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-15", todo: "Open it", why: "It is yours.", covers: [], also: [] };
+  const realNow = Date.now;
+  await onPage("#/status?view=needs", async () => Response.json({ ...fixture.model, asks: [due], notReady: [], owed: { state: "ok" } }), async (host, serve) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    let unmount = () => {};
+    try {
+      Date.now = () => Date.parse("2026-01-15T23:58:00Z");
+      unmount = status.mount();
+      await status.load();
+      expect(host.textContent).toContain("Due 15 Jan, today");
+      serve(async () => new Response(null, { status: 304 }));
+      const drawn = host.children[0];
+      Date.now = () => Date.parse("2026-01-15T23:59:00Z");
+      await status.load();
+      expect(host.children[0] === drawn).toBe(true);
+      Date.now = () => Date.parse("2026-01-16T00:00:10Z");
+      await status.load();
+      expect(host.textContent).toContain("Due 15 Jan, 1 day late");
+    } finally {
+      Date.now = realNow;
+      unmount();
+    }
+  });
+});
+
+test("13271: an address with an unknown version still feeds the bar", async () => {
+  const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: [], owed: { state: "ok" } };
+  const replies = [new Response("no", { status: 400 }), Response.json(good)], fed: object[] = [];
+  await onPage("#/status?v=v9.9.9", async () => replies.shift()!, async (host) => {
+    const status = statusPage({ token: "t", onNeeds: (n: object) => fed.push(n) }), unmount = status.mount();
+    try {
+      await status.load();
+      expect(host.textContent).toContain("There is no version v9.9.9.");
+      expect(fed).toEqual([good]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
 const NOW = Date.parse("2026-01-15T12:00:00Z"), ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const piece = (id: string, x = {}) => ({ id, text: `Piece ${id}`, state: "running", who: "builder-1", next: "", waits: "", key: null, since: ago(1), ...x });
 const WORK = {
@@ -638,6 +679,23 @@ test("13085: the Status page lists the order of work with a title, a state and a
       const [box] = host.find((e) => e.className === "w21-order");
       for (const words of ["What hurts most, in this order", "Counting is wrong", "in review"]) expect(box.textContent).toContain(words);
       expect(box.tags("a").map((a) => a.href)).toEqual(["#/status?v=v0.9.1&view=breakdown&t=PROJ-2", "#/status?v=v0.9.1&view=breakdown&t=PROJ-4"]);
+    } finally {
+      unmount();
+    }
+  });
+});
+
+test("13085: placed lines stand in front, behind and parked, each with its title and sentence", async () => {
+  const order = { title: "The order of work", rows: [{ title: "Check the page", keys: ["PROJ-2"], place: "front" }, { title: "Read the log", keys: [], place: "behind", note: "Waits for the reader." }, { title: "Keep old reports", keys: [], place: "parked" }] };
+  await onPage("#/status", async () => Response.json({ ...fixture.model, order }), async (host) => {
+    const status = statusPage({ token: "t", onNeeds: () => {} });
+    const unmount = status.mount();
+    try {
+      await status.load();
+      const [box] = host.find((e) => e.className === "w21-order");
+      expect(box.tags("h2").map((h) => h.textContent)).toEqual(["In front", "Behind", "Parked"]);
+      expect(box.tags("b").map((b) => b.textContent)).toEqual(["Check the page", "Read the log", "Keep old reports"]);
+      expect(box.textContent).toContain("Waits for the reader.");
     } finally {
       unmount();
     }

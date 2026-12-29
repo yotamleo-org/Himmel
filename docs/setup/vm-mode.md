@@ -86,12 +86,9 @@ that gap, until it gains a remote route.
 
 ## Test places
 
-`vm.places` says where your tests may run, in the order to try. Without the key every
-program does what its own setting says. `[]` is a list with no place in it. Only you
+`vm.places` says where your tests may run, in the order to try; today only the Boat test pool and its proof recording read it. Without the key every
+program does what its own setting says. With `[]` the test pool rents nothing and sends nothing. Only you
 change it: `himmelctl config set vm.places '<json>' --json`, at your own prompt.
-
-No program reads the list yet: until the test pool does, `[]`, `never` and the limits
-hold nothing back.
 
 ```json
 [{ "kind": "local-vm" },
@@ -102,11 +99,12 @@ hold nothing back.
 | Field | Kinds | Meaning |
 | --- | --- | --- |
 | `kind` | all, required | `local-vm`, `ssh`, `google`, `boat` or `instabox`; each at most once |
-| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers |
-| `never` | all | work that may not go there: `unpublished`, `internal` |
+| `atOnce`, `startsPerDay` | all; required for `instabox` | your own limits, positive integers; for `boat` counted for each pool name. The last check has no day number of its own: with no `boat` `startsPerDay` the Boat account's limits are the only ones, and it never pays for a Boat start; InstaBox keeps its own money rules |
+| `maxCredit` | `instabox` | the most credit, in dollars, the test pool may ever see used |
+| `never` | `boat`, `instabox` | work that may not go there: `unpublished` (a commit the public `origin` does not have), `internal` (`INTERNAL` in a branch name or commit message) |
 | `ssh`, `port`, `identity`, `t3EnvironmentId` | `ssh` | the target; the T3 environment id only checks its identity |
 | `org`, `snapshot`, `repository`, `policyDir` | `instabox`, required | workspace, image, public repository URL, folder of your send rules |
 
 A program takes only the kinds it can drive. `scripts/lib/vm-places.sh list` prints the
-list. A list that does not read, or a settings file that others can write, is refused as
-a whole.
+list. A list that does not read is refused as a whole, and so is a list in a settings
+file that is a link or that others can write.

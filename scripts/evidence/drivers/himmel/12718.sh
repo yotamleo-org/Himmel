@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the T3 id check keeps its repeat bound below the macOS regex limit of 255 with its 512 character cap intact, and the antigravity adapter runs its launcher through the shell it resolves itself!
 # not-shown: a real macOS regcomp run and a real bash 3.2 run (the Mac mini ran the t3-guard-conformance suite there)
-# mutate: scripts/hooks/antigravity-hook-adapter.sh:152
+# mutate: scripts/hooks/antigravity-hook-adapter.sh::std_sh="$(unset -f sh; command -p -v sh)" || std_sh=/bin/sh
 set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }

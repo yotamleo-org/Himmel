@@ -305,7 +305,7 @@
       },
       "learning_match": null,
       "canonical": "Every new flag, branch and exit code in the diff gets a case in the paired suite (`test-<name>.sh` beside the script, or the *.test.* file); assert the behaviour, not the stub. If the change is genuinely untestable here, say so in the PR body so the panel does not ask.",
-      "coverage": "No structural check — 16 App re-raises since 2026-08-10 (and the pragmatist critic lens names it); the biggest judgment class.",
+      "coverage": "No structural check — 16 App re-raises since 2026-08-10; the biggest judgment class.",
       "prompt": false,
       "evidence": {
         "learnings_uses": 0,

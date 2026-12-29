@@ -59,7 +59,14 @@ done <<'BAD'
 [{"kind":"ssh","ssh":"h","t3EnvironmentId":"nope"}]
 [{"kind":"instabox"}]
 [{"kind":"boat","org":"o1"}]
+[{"kind":"google","never":["unpublished"]}]
+[{"kind":"ssh","ssh":"h","never":["internal"]}]
+[{"kind":"local-vm","never":[]}]
 BAD
+
+put '{"vm":{"places":[{"kind":"google","never":["unpublished"]}]}}'
+places list >/dev/null
+check "the never refusal names the kind" yes "$(grep -q 'google: unknown field never' "$W/err" && echo yes)"
 
 for order in instabox 'instabox boat' 'boat instabox'; do
     list=""
@@ -68,6 +75,19 @@ for order in instabox 'instabox boat' 'boat instabox'; do
     done
     put "{\"vm\":{\"places\":[${list#,}]}}"
     check "accepted in this order: $order" "0:$order" "$(places list)"
+done
+
+with_credit() {
+    local add="maxCredit\":$1,\"atOnce"
+    printf '{"vm":{"places":[%s]}}' "${box/atOnce/$add}"
+}
+put "$(with_credit 12.5)"
+check "maxCredit is taken" "0:instabox" "$(places list)"
+check "himmelctl takes maxCredit too" good "$(js "$(with_credit 12.5)")"
+for bad in 0 -1 '"9"'; do
+    put "$(with_credit "$bad")"
+    check "maxCredit $bad is refused" "2:" "$(places list)"
+    check "himmelctl refuses maxCredit $bad" bad "$(js "$(with_credit "$bad")")"
 done
 
 put 'not json'
@@ -79,6 +99,21 @@ rm -f "$CFG"
 printf '%s' "$good" >"$W/elsewhere" && ln -s "$W/elsewhere" "$CFG"
 check "a link is refused" "2:" "$(places list)"
 rm -f "$CFG"
+ln -s /dev/null "$CFG"
+places list >/dev/null
+check "a link to a device is not read" yes "$(grep -q 'not a regular file' "$W/err" && echo yes)"
+rm -f "$CFG"
 check "usage" "2:" "$(places)"
+dotgit="[${box/github.com\/o\/r/github.com\/o\/r.git}]"
+put "{\"vm\":{\"places\":$dotgit}}"
+check "a .git repository is refused" "2:" "$(places list)"
+check "himmelctl refuses .git too" bad "$(js "{\"vm\":{\"places\":$dotgit}}")"
+put '{"vm":{"mode":"local"}}'
+chmod 620 "$CFG"
+check "a writable file without places stays not set" "3:" "$(places list)"
+rm -f "$CFG"
+printf '%s' '{"vm":{"mode":"local"}}' >"$W/elsewhere" && ln -s "$W/elsewhere" "$CFG"
+check "a linked file without places stays not set" "3:" "$(places list)"
+rm -f "$CFG"
 
 [ "$fails" = 0 ]

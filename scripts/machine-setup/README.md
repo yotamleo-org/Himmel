@@ -52,7 +52,7 @@ HIMMEL_PATH="$HOME/github/himmel" bash /tmp/macos.sh
 
 **What it wires:** `uv`+`uvx` and `bun` via Homebrew, the himmel
 statusline (the cap *trigger*), the auto-arm-on-cap PreToolUse hook (the cap
-*action*), verifies `crontab` (the macOS scheduler backend — arm-resume uses
+*action*), verifies `crontab` (the macOS scheduler backend — scheduled jobs use
 crontab, **not** `at`/atrun, which is off-by-default / SIP-fragile), and hands
 off to the himmelctl install wizard (cadences, plugins, hooks — same
 delegation ubuntu.sh already ends with). Idempotent. On modern macOS,
@@ -103,4 +103,4 @@ silently, safe to run on every update.
 1. Fill `JIRA_API_TOKEN` in `<himmel>/.env`
 2. Configure Atlassian MCP token in `~/.claude/settings.json`
 3. Run `qmd embed` inside Claude Code (himmel project) to enable semantic search
-4. Verify: `rtk --version`, `rtk gain`, `jira list`, `claude /obsidian-daily`
+4. Verify: `rtk --version`, `rtk gain`, `jira list`

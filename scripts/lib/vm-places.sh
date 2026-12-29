@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vm-places.sh — the one reader of vm.places in ~/.himmel/config.json: where this user's tests may run, in order.
 # standalone-cli: operator — `list` shows the chosen places
-# Usage: vm-places.sh list | entry <kind> | exit 0 listed or set (an empty list counts as set), 1 kind not listed, 2 usage or a bad list, 3 vm.places not set.
+# Usage: vm-places.sh list | entry <kind> | exit 0 listed or set (empty list: nothing is rented), 1 kind not listed, 2 usage or a bad list, 3 vm.places not set.
 
 # shellcheck source=lane-grants.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lane-grants.sh" || return 2 2>/dev/null || exit 2
@@ -15,14 +15,15 @@ def name: type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9_-]*\\z");
 def count: type == "number" and . >= 1 and . == floor;
 def valid($k; $kind):
     if $k == "atOnce" or $k == "startsPerDay" then count
-    elif $k == "never" then type == "array" and all(.[]; . == "unpublished" or . == "internal")
+    elif $kind == "instabox" and $k == "maxCredit" then type == "number" and . > 0
+    elif ($kind == "boat" or $kind == "instabox") and $k == "never" then type == "array" and all(.[]; . == "unpublished" or . == "internal")
     elif $kind == "ssh" and $k == "ssh" then word
     elif $kind == "ssh" and $k == "port" then count and . <= 65535
     elif $kind == "ssh" and $k == "identity" then plain
     elif $kind == "ssh" and $k == "t3EnvironmentId" then type == "string" and test("\\A[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\\z")
     elif $kind == "instabox" and ($k == "org" or $k == "snapshot") then name
     elif $kind == "instabox" and $k == "policyDir" then text and startswith("/")
-    elif $kind == "instabox" and $k == "repository" then type == "string" and test("\\Ahttps://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z")
+    elif $kind == "instabox" and $k == "repository" then type == "string" and test("\\Ahttps://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") and (endswith(".git") | not)
     else null end;
 def required:
     if .kind == "ssh" then ["ssh"]
@@ -44,6 +45,7 @@ vm_places_load() {
     VM_PLACES="" VM_PLACES_NOTE=""
     case "${HOME:-}" in /*) ;; *) VM_PLACES_NOTE="HOME is not an absolute directory"; return 2 ;; esac
     [ -e "$cfg" ] || [ -L "$cfg" ] || return 3
+    [ -f "$cfg" ] || { VM_PLACES_NOTE="$cfg is not a regular file"; return 2; }
     command -v jq >/dev/null 2>&1 || { VM_PLACES_NOTE="jq not found, cannot read $cfg"; return 2; }
     out=$(jq -cs "$_VM_PLACES_JQ"'
         if length != 1 or (.[0] | type) != "object" then {bad: "the file is not one JSON object"}
