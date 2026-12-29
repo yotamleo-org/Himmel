@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: an API lane call with its prompt on stdin keeps its scratch directory: both timer subshells are ended with SIGKILL, so neither can run the launcher's exit cleanup
 # verify: fix
-# mutate: scripts/api-lane/claude-api.sh:141
+# mutate: scripts/api-lane/claude-api.sh::[ -z "${1:-}" ] || { kill -KILL "$1" && wait "$1"; } 2>/dev/null
 # billed-exempt: hermetic Check 25 driver; claude-api.sh runs a stub claude from its scratch dir, so no billed call is made
 set -u
 # not-shown: the real race, which needs thousands of launches on bash 5.2 (https://www.gnu.org/software/bash/manual/bash.html#Signals); this driver plays its effect through a kill shim
