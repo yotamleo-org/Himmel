@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: In a T3 Code thread the two usage-cap hooks start no terminal resume, and say that nothing resumes the thread unless T3 Code's own setting is on; in a terminal session both still start one.
+# evidence: In a T3 Code thread the two usage-cap hooks start no terminal resume, and say that nothing resumes the thread unless T3 Code's own setting is on; in a terminal session both block once and start none either.
 # verify: fix
 # mutate: scripts/hooks/auto-arm-on-cap.sh::t3_say_once "$fired_marker"
 # not-shown: a live T3 thread at a real usage limit; T3 Code's own resume after the reset (https://github.com/pingdotgg/t3code)
@@ -48,8 +48,8 @@ run() {
 mkdir -p "$tmp/state-1" "$tmp/state-2" "$tmp/state-3" "$tmp/state-4" || fail "state folders"
 run t3 auto-arm-on-cap.sh 2 0 "a tool call near the limit, T3 Code thread"
 run t3 auto-arm-on-subagent-cap.sh 2 0 "a subagent at the limit, T3 Code thread"
-run terminal auto-arm-on-cap.sh 2 1 "a tool call near the limit, terminal session"
-run terminal auto-arm-on-subagent-cap.sh 2 1 "a subagent at the limit, terminal session"
+run terminal auto-arm-on-cap.sh 2 0 "a tool call near the limit, terminal session"
+run terminal auto-arm-on-subagent-cap.sh 2 0 "a subagent at the limit, terminal session"
 
 [ -z "$bad" ] || fail "$bad"
 echo "EVIDENCE-CLAIM holds"
