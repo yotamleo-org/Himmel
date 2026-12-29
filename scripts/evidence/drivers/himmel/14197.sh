@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: write-verdict.sh signs a ruled skip into a judge's GO only with a line of evidence for that test; with that GO for exactly this commit and a line in the pull request's text, pr-check-prepublish.sh check --tests github certifies a change whose list holds a test no machine runs, the opt-in live Jira test included, calls the test a ruled skip in the certificate, and verify accepts it; it refuses and names the test when the GO lacks the line, when the text lacks it, or when the change touches the test, and verify refuses once the GO is gone.
 # verify: feature
-# mutate: scripts/lib/tests-github.sh::elif said=$(tests_github_lacks "$header" "$lines"); then
+# mutate: scripts/lib/tests-github.sh::printf '%s\t2912\n' scripts/jira/live/jira-live.test.ts
 # not-shown: a left-out test that goes to a test machine, two judges at one version, a recorded failure, and lists that cannot be read, which test-pr-check-prepublish-b.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the range checks, the secret and leak scanners, the signed-spec gate for core files, the evidence decision and the review, which are stand-ins that pass here (https://github.com/yotamleo-org/Himmel)
 # not-shown: a judge in a real T3 thread; the thread's record and GitHub's answer about the open pull request are stand-ins here (https://github.com/yotamleo-org/Himmel)

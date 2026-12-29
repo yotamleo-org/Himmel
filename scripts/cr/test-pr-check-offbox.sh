@@ -600,6 +600,25 @@ case_fenced_quoted_name() {
     check "fenced-quoted-name: no pack" nothing_packed
     check "fenced-quoted-name: no CLI call" no_calls
 }
+case_recorded_session() {
+    LIST=(ok)
+    git_logged
+    write note.txt '{"type":"session_meta","payload":{"id":"made-up"}}'
+    echo clean >"$WT/note.txt"
+    offbox
+    check "recorded-session: checks the commit" refused "remove note.txt from the change before sending it: recorded session or unreadable file"
+    check "recorded-session: no pack" nothing_packed
+    check "recorded-session: no CLI call" no_calls
+    git -C "$WT" rm -q helper.txt && write note.txt clean || exit 1
+    : >"$WT/.git/offbox-copies"
+    offbox
+    check "recorded-session: list cannot be saved" refused "cannot save the list of files to send"
+    check "recorded-session: still no CLI call" no_calls
+    rm "$WT/.git/offbox-copies"
+    offbox
+    check "recorded-session: clean change sent" calls_are push 1
+    check "recorded-session: list skips deletion" test "$(tr '\0' '\n' <"$WT"/.git/offbox-copies/copy-*)" = note.txt
+}
 case_diff_fails() {
     LIST=(ok)
     git_logged
@@ -2532,7 +2551,7 @@ case_real_boat_program() {
 }
 
 STATION_CASES="off-is-silent batch-named-second env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent
+empty-list branch-row-ignored fenced-quoted-name recorded-session diff-fails rows-are-sound shipped-rows-are-sent
 place account-setting broken-logs suite-missing code-against-log stopped-early-signs js-logs commands-end log-too-large skips second-try fast-record limit-cut order listed list-broken change-over late-loss all-busy
 boat-not-measured boat-hours left-out-setting tests-here left-out-boat-only left-out-no-start left-out-answers nothing-leaves foreign-code deny-list real-account-setting replay-job"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
