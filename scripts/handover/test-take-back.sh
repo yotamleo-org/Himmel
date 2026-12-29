@@ -42,6 +42,7 @@ says() {
     out=$(prove)
     case "$out" in "$2"*) pass ;; *) fail "$1 (got: $out)" ;; esac
 }
+check_eq() { if [ "$2" = "$3" ]; then pass; else fail "$1 (got: $2, want: $3)"; fi; }
 setup_case() {
     local name="$1" file="$2"
     new_repo "$name" || { fail "$name (setup: repo)"; return 1; }

@@ -5,12 +5,14 @@ _tb_here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 2
 # shellcheck source=scripts/lib/git-clean.sh
 # shellcheck disable=SC1091
 . "$_tb_here/../lib/git-clean.sh" || exit 2
+git_env_scrub
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null
 DIR=${TAKE_BACK_DIR:-$_tb_here/../..}
 
 refused() { printf 'REFUSED %s: %s\n' "$1" "$2"; exit 1; }
 unread() { echo "take-back: $1" >&2; exit 2; }
 usage() { unread "usage: take-back.sh open <merged-pr> | prove <merged-pr> <head>"; }
-tb_git() { git_clean -C "$DIR" -c core.hooksPath=/dev/null "$@"; }
+tb_git() { git -C "$DIR" -c core.hooksPath=/dev/null "$@"; }
 
 op=${1:-} pr=${2:-} head=${3:-}
 [[ $pr =~ ^[1-9][0-9]*$ ]] || usage
@@ -57,7 +59,7 @@ got=${got%%$'\n'*}
 
 list=$(tb_git show "$main:scripts/ci/ci-trust-paths.txt") || unread "cannot read main's trust list"
 list=$(grep -vE '^[[:space:]]*(#|$)' <<< "$list") || unread "main's trust list is empty"
-list+=$'\n''(^|/)hooks/'$'\n''^scripts/guardrails/'$'\n''^scripts/state/'
+list+=$'\n''(^|/)hooks/'$'\n''^scripts/guardrails/'$'\n''^scripts/state/'$'\n''^\.codex/'$'\n''^\.agents/hooks\.json$'$'\n''^core/'$'\n''^scripts/himmel/(phase|go-phase)'
 names=$(tb_git -c core.quotePath=true diff --name-only --no-renames "$main" "$want") || unread "cannot list the changed files"
 [ -n "$names" ] || unread "no changed file listed"
 while IFS= read -r f; do
