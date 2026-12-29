@@ -367,6 +367,27 @@
       "grandfathered": false
     },
     {
+      "id": "real-use",
+      "class": "audit",
+      "bound": "max_bytes:1000000",
+      "default_path": "~/.himmel/state/real-use.jsonl",
+      "override_env": "",
+      "writer": "scripts/cr/real-use.py",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "renamed to .1 once it reaches 1000000 bytes",
+      "retention": "one rotated generation",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
       "id": "mcp-audit",
       "class": "audit",
       "bound": "max_bytes:1048576",
@@ -926,7 +947,8 @@
         "source",
         "kind"
       ],
-      "grandfathered": false
+      "grandfathered": false,
+      "_note": "kind is fail, round or unselected. An unselected row is a red suite outside the impacted set, with secs and left_out; no reader counts it."
     },
     {
       "id": "qmd-embed-usage",
@@ -1209,6 +1231,30 @@
         "kind"
       ],
       "grandfathered": false
+    },
+    {
+      "id": "config-watch-days",
+      "class": "state",
+      "bound": "days:60",
+      "default_path": "~/.himmel/state/config-audit/watch-days.jsonl",
+      "override_env": "HIMMEL_CONFIG_AUDIT_DIR",
+      "writer": "scripts/lib/config-audit.sh",
+      "readers": [
+        "scripts/lib/config-audit.sh"
+      ],
+      "format": "jsonl",
+      "rotation": "one row per UTC day, rewritten by each watch pass",
+      "retention": "60 days",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false,
+      "_note": "Shows that the watcher ran: first and last pass, passes, failed passes, alerts, second reads and gaps over ten minutes. No key names or values. config-audit.sh week prints it."
     },
     {
       "id": "tool-call-census",

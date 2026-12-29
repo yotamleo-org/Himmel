@@ -198,17 +198,21 @@ test('SC6 two processes take turns on the lease: ids contiguous, chain verifies'
   enable(db);
   const script = (tag) => `
     const db = M.openWriter(P);
+    const written = db.prepare("SELECT count(*) c FROM events WHERE kind='ticket.record'");
     let ok = 0, i = 0;
     while (ok < 200) {
       const run = '${tag}-' + (i++);
       M.acquireLease(db, run);
       const r = M.write(db, [ev('ticket.record', 'PROJ-${tag}' + ok, { key: 'PROJ-${tag}' + ok, state: 'live', record_present: 1 })], { fence: { generation: 1, run } });
-      if (!r.skipped) ok++;
+      if (r.skipped) continue;
+      ok++;
+      while (written.get().c < 2 * ok) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
     }
     console.log('done');`;
-  const [a, b] = await Promise.all([run(script('A'), { P: dbPath }), run(script('B'), { P: dbPath })]);
-  assert.match(a.out, /done/, a.err);
-  assert.match(b.out, /done/, b.err);
+  const kids = ['A', 'B'].map((tag) => child(script(tag), { P: dbPath }));
+  const [a, b] = await Promise.all(kids.map((kid) => done(kid).then((r) => { if (r.code !== 0) kids.forEach((k) => k.kill()); return r; })));
+  assert.match(a.out, /done/, a.err || b.err);
+  assert.match(b.out, /done/, b.err || a.err);
   assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='ticket.record'"), 400);
   assert.equal(count(db, 'SELECT max(id)-min(id)+1-count(*) c FROM events'), 0);
   assert.equal(M.verifyChain(db).ok, true);
@@ -223,7 +227,7 @@ test('SC7 unknown kind is refused and leaves nothing', () => {
   assert.equal(count(db, 'SELECT count(*) c FROM events'), before);
 });
 
-const OWNED = ['event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'rows'];
+const OWNED = ['event_kinds', 'events', 'tickets', 'ticket_holds', 'holds', 'prs', 'queue_docs', 'queue_holds', 'roster', 'shadow_open', 'open_gaps', 'shadow_subjects', 'rows', 'config_files'];
 const dump = (db, t) => db.prepare(`SELECT * FROM ${t} ORDER BY 1,2,3`).all().map((r) => JSON.stringify(r));
 function buildAllKinds(db) {
   const at = (h, m = 0) => `2026-12-01T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00.000Z`;
@@ -285,15 +289,20 @@ function buildAllKinds(db) {
   M.transact(db, (tx) => {
     tx.append(ev('shadow.roster-confirm', 'roster', { generation: 2, scopes: ['prs:o/n'], reason: 'ok' }, { ts: at(21) }));
     tx.append(ev('shadow.clock-start', 'clock', {}, { ts: at(22) }));
+    const subject = 'file:/c/config.json';
+    const file = { path: '/c/config.json', file: 'config.json' };
+    tx.append(ev('config.write', subject, { ...file, action: 'write', sha_after: 'b'.repeat(64), backup: '/c/b1' }));
+    const drift = tx.append(ev('config.drift', subject, { ...file, reason: 'unrecorded' }));
+    tx.append(ev('config.ack', subject, { ...file, drift: drift.id }));
     tx.cache('INSERT INTO pr_seen(repo,number,last_seen) VALUES (?,?,?)', ['o/n', 7, T0]);
     tx.cache("INSERT INTO assessment(class,scope,generation,last_try,ok) VALUES ('a','prs:o/n',2,'t',1)");
   }, { fence: { generation: 2, run: 'run-2' } });
 }
-test('SC8 all 34 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
+test('SC8 all 37 kinds, replay: owned tables and meta byte-equal, caches empty', () => {
   const src = opened();
   buildAllKinds(src.db);
   const kinds = new Set(rows(src.db, 'SELECT DISTINCT kind FROM events').map((r) => r.kind));
-  assert.deepEqual([...kinds].sort(), [...KINDS].sort());
+  assert.deepEqual([...kinds].sort(), [...KINDS, 'config.write', 'config.drift', 'config.ack'].sort());
   const dstRoot = newRoot();
   const dst = M.openWriter(dstRoot.dbPath, { create: true });
   dst.exec('BEGIN');

@@ -330,7 +330,7 @@ function pairState(rows, ctx, scopeLine, reg) {
     if (got[i].dispatch_sha256 !== want[i].dispatch_sha256) return bad("candidates-mismatch");
   }
   if (ctx.single_family_error) return bad("single-family-config-error");
-  if (ctx.single_family && !rows.some((o) => o && o.kind === "judge-go" && o.status === "ok" && typeof o.source === "string" && o.source !== "" && o.branch === ctx.branch && o.head === ctx.head)) {
+  if (ctx.single_family && !rows.some((o) => o && o.kind === "judge-go" && o.status === "ok" && typeof o.source === "string" && o.source !== "" && !o.source.includes("/delta-noop-") && o.branch === ctx.branch && o.head === ctx.head)) {
     return bad("single-family-degrade");
   }
   return done("degraded", row.first, null, reason);

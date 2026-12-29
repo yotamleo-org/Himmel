@@ -607,8 +607,14 @@ $("$at" -c "$j" 2>/dev/null)" || DISK_REFS_UNKNOWN=1
 disk_unit_files_read() {
     local h="${TMP_REAP_HOME:-$HOME}" f files=""
     local x="${XDG_CONFIG_HOME:-$h/.config}"
-    for f in "$h"/.config/systemd/user/*.service "$h"/.config/systemd/user/*.d/*.conf "$x"/systemd/user/*.service "$x"/systemd/user/*.d/*.conf "$h"/.local/share/systemd/user/*.service "$h"/.local/share/systemd/user/*.d/*.conf "$h"/.claude/pipeline-cadence/*.sh "$h"/Library/LaunchAgents/*.plist; do
-        [ -f "$f" ] && files="$files$f
+    local d="${XDG_DATA_HOME:-$h/.local/share}"
+    for f in "$h"/.config/systemd/user/*.service "$h"/.config/systemd/user/*.d/*.conf "$x"/systemd/user/*.service "$x"/systemd/user/*.d/*.conf "$h"/.local/share/systemd/user/*.service "$h"/.local/share/systemd/user/*.d/*.conf "$d"/systemd/user/*.service "$d"/systemd/user/*.d/*.conf "$h"/.claude/pipeline-cadence/*.sh "$h"/Library/LaunchAgents/*.plist; do
+        [ -f "$f" ] || continue
+        case "$files" in *"
+$f
+"*|"$f
+"*) continue ;; esac
+        files="$files$f
 "
     done
     [ -n "$files" ] || return 0

@@ -107,7 +107,7 @@ if ! { cp "$REPO/scripts/himmelctl/lib/"{luna-config.js,provenance.js,operator-g
     && cp "$REPO/scripts/chokepoints.json" "$FX/scripts/"; }; then
     fail "fixture copy of the config writer failed"
 fi
-cp "$REPO/scripts/lib/himmel-secrets" "$REPO/scripts/lib/test-run-guard" "$REPO/scripts/lib/config-audit.sh" "$FX/scripts/lib/"
+cp "$REPO/scripts/lib/himmel-secrets" "$REPO/scripts/lib/test-run-guard" "$REPO/scripts/lib/config-audit.sh" "$REPO/scripts/lib/himmel-tmp.sh" "$FX/scripts/lib/"
 fxput "$FX/scripts/himmelctl/lib/secrets-manifest.json" '{\n  "name": "READ_SECRET",\n  "name": "UNREAD_SECRET",\n  "name": "KEEP_ME",\n  "name": "JIRA_API_TOKEN",\n  "name": "BITBUCKET_API_TOKEN"\n}\n'
 fxput "$FX/.env.example" '# READ_SECRET=\nUNREAD_SECRET=\nKEEP_ME=\nJIRA_API_TOKEN=\nBITBUCKET_API_TOKEN=\n'
 strip_ts() {
@@ -191,6 +191,7 @@ apply_tty() {
     at_tty "$1" "${2:-}bash $(printf '%q --env %q' "$SCRIPT" "$TMP/st/.env") ${APPLY_ARGS--y}"
 }
 if ! strip_ts "$REPO/scripts/jira/src/handover-root.ts" "$FX/scripts/jira/dist/handover-root.js" \
+    || ! strip_ts "$REPO/scripts/jira/src/env-file.ts" "$FX/scripts/jira/dist/env-file.js" \
     || ! strip_ts "$REPO/scripts/jira/src/release/paths.ts" "$FX/scripts/jira/dist/release/paths.js"; then
     echo "FAIL the Jira reader sources no longer strip to JavaScript"
     echo "test-migrate-env: $((FAILED + 1)) FAILED"

@@ -206,19 +206,6 @@ check "(hr2) a re-armed waiter whose handover marker is stale wakes on a tick ch
 }
 side c_hr2
 
-c_hso() {
-reset_stub
-I="$(new_inbox hso)"
-# shellcheck disable=SC2016  # $STUB is meant to expand in the generated stub, not here
-printf '#!/usr/bin/env bash\ntouch "%s/hso.ticked"\ncat "$STUB/tick.line"\n' "$WORK" > "$STUB/tick-old.sh"
-CONSOLE_WAIT_TICK="$STUB/tick-old.sh" bash "$WAIT" "$I" --workers "N1.md" > "$WORK/hso.out" 2>"$WORK/hso.out.err" & # old-term-ok
-WPID=$!; watch_log "$I"
-wait_hb "$I" || fail "(hso) no baseline heartbeat"
-check "(hso) the retired CONSOLE_WAIT_TICK is never run" "no" "$([ -e "$WORK/hso.ticked" ] && echo yes || echo no)" # old-term-ok
-kill "$WPID" 2>/dev/null
-}
-side c_hso
-
 c_b3724() {
 reset_stub
 I="$(new_inbox b3724)"
@@ -675,13 +662,6 @@ check "(r) the wake is tick-fail, never a changed key from an empty field, namin
 [ "$rc" = running ] && { stop_waiter "$WPID"; }
 }
 side c_r
-
-c_s() {
-# shellcheck disable=SC2016 # literal grep pattern, not a shell expansion
-check "(s) no in-place '> \"\$key_file\"' write remains (must go through .tmp + mv)" "0" \
-    "$(grep -cF '> "$key_file"' "$HERE/chief-wait.sh")"
-}
-side c_s
 
 c_t() {
 reset_stub

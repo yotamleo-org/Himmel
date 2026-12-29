@@ -39,6 +39,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | design-reference | launch | - | - | enable: taste-skill-core@himmel, design-dna@himmel, anydesign@himmel, popular-web-designs@himmel, design-md@himmel, hermes-artifact-design@himmel, anthropic-design-skills@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-reference)"` |
 | design-slides | launch | - | - | enable: frontend-slides@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-slides)"` |
 | design-trial | launch | - | - | enable: hallmark@himmel; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh design-trial)"` |
+| graphify | launch | - | - | PreToolUse permits only mcp__t3-code__t3_submit_output | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh graphify)" --mcp-config "$(bash scripts/lanes/profile-settings.sh graphify --mcp-config)" --strict-mcp-config` |
 | lane-content | launch | - | - | enable: obsidian-triage@himmel; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-content)"` |
 | lane-impl | launch | - | - | enable: -; deny: - | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-impl)"` |
 | lane-review | launch | - | - | enable: -; deny: Write, Edit, NotebookEdit | - | gate-allow | `claude --settings "$(bash scripts/lanes/profile-settings.sh lane-review)"` |
@@ -155,6 +156,7 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_design-reference` | Claude | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
 | `claudeAgent_design-slides` | Claude | design-slides | yes | HTML slide deck add-on — NOT Minerva specs |
 | `claudeAgent_design-trial` | Claude | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `claudeAgent_graphify` | Claude | graphify | no | Extract a graph from supplied text with only the T3 result tool |
 | `claudeAgent_lane-content` | Claude | lane-content | no | Vault & content lane worker |
 | `claudeAgent_lane-impl` | Claude | lane-impl | no | Dispatched lane implementation worker |
 | `claudeAgent_lane-review` | Claude | lane-review | no | Code review & critic worker |

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmel-secrets run-helper starts an operator-approved helper with only its approved keys, and refuses the same helper once its script changes
 # verify: feature
-# mutate: scripts/lib/himmel-secrets-helpers.sh:142
+# mutate: scripts/lib/himmel-secrets-helpers.sh::[ -n "$_hs_vnow" ] && [ "$_hs_vnow" = "$3" ] || { printf 'himmel-secrets: sha256 of %s differs from the approved one; refusing to run helper %s\n' "$2" "$1" >&2; return 1; }
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
 

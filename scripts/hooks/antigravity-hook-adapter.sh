@@ -1186,6 +1186,12 @@ case "$RAW_TOOL" in
             block-himmel-config-writes.sh \
             guard-bus-store.sh \
             guard-pr-check-literal.sh \
+            block-worker-write-fence.sh \
+            block-station-load-test.sh \
+            block-unbounded-tmp-walk.sh \
+            guard-chief-ctl-role.sh \
+            guard-outside-issue-create.sh \
+            guard-rm-writes.sh \
             peer-taint-gate.sh
         exit 0
         ;;
@@ -1238,7 +1244,10 @@ case "$RAW_TOOL" in
             block-bank-lift-writes.sh \
             block-himmel-config-writes.sh \
             guard-bus-store.sh \
-            peer-taint-gate.sh
+            guard-rm-writes.sh \
+            guard-decision-number.sh \
+            peer-taint-gate.sh \
+            check-write-hold.sh
         exit 0
         ;;
     write_file)
@@ -1265,7 +1274,10 @@ case "$RAW_TOOL" in
             block-bank-lift-writes.sh \
             block-himmel-config-writes.sh \
             guard-bus-store.sh \
-            peer-taint-gate.sh
+            guard-rm-writes.sh \
+            guard-decision-number.sh \
+            peer-taint-gate.sh \
+            check-write-hold.sh
         exit 0
         ;;
     invoke_subagent)

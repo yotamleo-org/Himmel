@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a closure helper that wrote one live ticket's files is refused a second live ticket's files, while another helper writes the second ticket with both tickets' scopes live.
 # verify: fix
-# mutate: scripts/hooks/guard-judge-write-scope.sh:146
+# mutate: scripts/hooks/guard-judge-write-scope.sh::[ "$links" = 1 ] || deny "$path has a link count of '${links:-unreadable}', not 1: a hard link can alias a file outside the scope record"::+2
 # not-shown: the critic and session-id helpers and the rebind after a scope ends (test-guard-judge-write-scope.sh covers them), a concurrent rebind and macOS with its own shell (https://support.apple.com/102360)
 set -u
 

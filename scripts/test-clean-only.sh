@@ -45,6 +45,7 @@ has_branch() { git -C "$REPO" rev-parse --verify -q "refs/heads/$1" >/dev/null; 
 has_branch_in3() { git -C "$REPO3" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
+[ -d "$TMP_ROOT" ] || { echo "setup: mktemp -d failed" >&2; exit 1; }
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
@@ -53,6 +54,9 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT/tmp" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+mkdir -p "$HOME" "$TMPDIR" || { echo "setup: cannot make the fixture home" >&2; exit 1; }
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 TMP_ROOT_UNIX="$TMP_ROOT"
 cd "$TMP_ROOT_UNIX" || exit 1
 

@@ -12,6 +12,7 @@ SCRIPT="$ROOT/scripts/check-plugin-drift.sh"
 MJSON="$ROOT/marketplace/.claude-plugin/marketplace.json"
 fails=0
 PIN_EMPTY="$(mktemp -d "${TMPDIR:-/tmp}/pdrift-pinempty.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }; export DRIFT_PIN_ROOT="$PIN_EMPTY"
+QUOTA_TMP="$(mktemp -d -t pdrift-quota.XXXXXX)" || exit 1; export HIMMEL_QUOTA_DIR="$QUOTA_TMP"; trap 'rm -rf "$QUOTA_TMP"' EXIT
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
@@ -87,6 +88,9 @@ ups = json.load(open(sys.argv[3], encoding='utf-8'))
 entries = {e['name']: e for e in reg.get('entries', [])}
 
 assert 'claude-obsidian' not in ups
+for gone in ('claude-obsidian', 'luna-calendar', 'luna-dataview', 'luna-obsidian-banners',
+             'luna-obsidian-local-rest-api', 'luna-qmd-as-md-obsidian'):
+    assert gone not in entries, gone + ' is not bundled and must not be drift-checked'
 
 holds = {f['fork_repo']: f.get('hold-reason', '').strip() for f in reg.get('forks', [])}
 for retired in ('yotamleo/claude-obsidian', 'yotamleo/claude-squad'):
@@ -1734,6 +1738,7 @@ cat >"$W19/bin/gh" <<'GH'
 #!/usr/bin/env bash
 a="$*"
 [ "$1" = auth ] && [ "$2" = status ] && exit 0
+if [ "$a" = "api -i user" ]; then printf '\n{"id":%s}\n' "$([ -n "${GH_TOKEN:-}" ] && echo 2 || echo 1)"; exit 0; fi
 case "$1" in api) printf 'tok=%s argv=%s\n' "${GH_TOKEN:-main}" "$a" >>"$GH19LOG" ;; esac
 case "$a" in
   *"commits/HEAD"*) printf 'ffffeeeeddddcccc999988887777666655554444\n'; exit 0 ;;

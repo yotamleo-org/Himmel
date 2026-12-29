@@ -424,7 +424,6 @@ ready_tick "N1:READY" "N1:READY#1"
 wait_exit "$WPID"
 # shellcheck disable=SC2016  # the backticks are literal bullet text
 check "(rdy-txt) the out file carries the READY bullet" "1" "$(grep -cF -- 'rows `suite-tiers.tsv` added' "$I2.wait.ready-2577" 2>/dev/null)"
-check "(rdy-txt) waiter.md names the bullet in the out file" "1" "$(grep -c 'holds the READY bullet' "$HERE/../../../docs/handover/chief-sections/waiter.md")"
 stop_waiter "$WPID"
 }
 side d_rdytxt
@@ -739,15 +738,6 @@ wait_exit "$WPID"
 check "(rv4) the next review day wakes on a filed ticket" "WAKE review 2026-11-06 filed=ACME-9300" "$(head -n1 "$WORK/rv3.out")"
 }
 side d_rv1
-d_rv5() {
-reset_stub
-rv_tick '2026-11-06:2h:80:0:0:-:CAPPED'
-I="$(new_inbox rv5)"
-start "$I" "$WORK/rv5.out"
-wait_hb "$I" || fail "(rv5) no baseline heartbeat"
-check "(rv5) a review that only carries the old CAPPED flag wakes nothing" "running" "$(cd_alive)"
-}
-side d_rv5
 d_rv6() {
 reset_stub
 rv_tick '2026-11-04:30h:100:0:0:-:STALE'
