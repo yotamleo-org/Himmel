@@ -170,6 +170,12 @@ if grep -Eq '^ARG JQ_VERSION=(1\.([89]|[1-9][0-9])|[2-9]|[1-9][0-9]+)(\.[0-9]+)*
 else bad "Dockerfile pins no jq 1.8 or later (the bash-ast jq programs do not compile on 1.7)"; fi
 if grep -Fq "jq -n '{a: [1] + [2]}'" <<< "$df_text"; then ok "Dockerfile build compiles a bare binary-expression object value with jq"
 else bad "Dockerfile build does not check that jq compiles {a: [1] + [2]}"; fi
+want_sha="$(sed -n 's/^BASH32_SHA256=//p' "$ROOT/scripts/ci/check-bash32-parse.sh")"
+if [ -n "$want_sha" ] && grep -qx "ARG BASH32_SHA256=$want_sha" <<< "$df_text"; then
+  ok "the image's bash 3.2 source hash is check-bash32-parse.sh's"
+else
+  bad "Dockerfile BASH32_SHA256 does not match check-bash32-parse.sh"
+fi
 for v in SHFMT UV JQ; do
   if grep -Eq "^ARG ${v}_VERSION=[0-9.]+$" <<< "$df_text" && grep -Eq "^ARG ${v}_SHA256=[0-9a-f]{64}$" <<< "$df_text"; then
     ok "Dockerfile pins ${v}_VERSION with a sha256"

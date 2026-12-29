@@ -258,6 +258,11 @@ if sb=$(mk_sandbox); then
   mk_suite "$sb" test-b.sh 40
   mk_suite "$sb" test-c.sh 5
   out=$(SUITE_JOBS=2 SUITE_RUN_BUDGET=2 SUITE_ROTATE_STATE="$sb/rotate.cursor" env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  if printf '%s\n' "$out" | grep -qx 'ran out of time: no suite failed; the suites named above did not run'; then
+    pass "P7: a budget stop with no failed suite says it ran out of time"
+  else
+    fail "P7: no 'ran out of time' line; out: $out"
+  fi
   if [ "$rc" -ne 0 ] && [ -z "$(peak_of "$sb" test-c.sh)" ] && [ -s "$sb/rotate.cursor" ] \
      && printf '%s\n' "$out" | sed -n '/run budget of 2s expired/,$p' | grep -qF "$sb/scripts/test-c.sh"; then
     pass "P7: test-c.sh never started and is named as unrun by the budget, and the cursor went to P7's own path"

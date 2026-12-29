@@ -105,19 +105,18 @@ jobs:
   # Which jobs can this PR's diff affect? A pull_request spends
   # about 30 jobs and queues behind the account's runner cap, so a docs-only or
   # single-script PR waited 45-60 min for jobs whose inputs it never touched.
-  # This job (pull_request only) runs the BASE commit's scripts/ci/pr-plan.sh
+  # On a pull_request this job runs the BASE commit's scripts/ci/pr-plan.sh
   # (the base's pr-job-gates.txt, the base's impacted-selection.sh) and exposes
   # one run_<group> output per gated job. Every gated job reads it FAIL-OPEN:
   # `!cancelled()` plus "skip only when the plan succeeded and said false", so a
-  # plan that failed, was skipped (push, schedule, dispatch run everything) or
-  # printed nothing runs the job. A trust-path diff, an unknown path, a base
+  # plan that failed or printed nothing (schedule and dispatch never run the
+  # job-gate step, so they run everything) runs the job. A trust-path diff, an unknown path, a base
   # that predates the planner or any selector error is all-true (see pr-plan.sh).
   # A skipped non-matrix job reports `skipped`, which satisfies a required
   # check; the matrix jobs (node-suites, bun-suites) stay started and skip their
   # STEPS, because a skipped matrix job leaves its required names pending.
   plan:
-    name: ${{ github.event_name == 'pull_request' && 'plan' || 'plan (deferred)' }}
-    if: ${{ github.event_name == 'pull_request' }}
+    name: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 13
     outputs:
@@ -138,6 +137,7 @@ jobs:
           persist-credentials: false
       - id: plan
         name: Plan which jobs the diff can affect
+        if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -163,10 +163,11 @@ jobs:
       # ledger. Asked once, here, under
       # the SAME selection env the shards' run step gets, so a small selection
       # takes few runners and a shard with nothing to run never takes one. An
-      # empty output (this step failed) means all 32 start, see shell-unit-shard.
+      # empty output (this step failed) means the fallback, see shell-unit-shard.
       - id: shards
         name: Which shell-unit shards have work?
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -174,6 +175,9 @@ jobs:
         run: |
           export SUITE_TIER_MODE=impacted GUARD_CORPUS_TIER=fast SUITE_CHANGED_SINCE="$PR_BASE_SHA" SUITE_MANIFEST="$RUNNER_TEMP/plan-manifest.txt"
           if [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then export SUITE_IMPACTED_FROM_BASE="$PR_BASE_SHA"; fi
+          if [ "${EVENT_NAME:-pull_request}" != pull_request ]; then
+            export SUITE_TIER_MODE=all SUITE_LEAVE_OUT_LIST=scripts/ci/full-run-leaves-out.txt SUITE_CHANGED_SINCE='' SUITE_IMPACTED_FROM_BASE=''
+          fi
           bash scripts/ci/plan-shards.sh "${CI_MAX_SHARDS:-32}" . > "$RUNNER_TEMP/shards.out" || : > "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out"
           cat "$RUNNER_TEMP/shards.out" >> "$GITHUB_OUTPUT"
@@ -267,6 +271,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
+          tarball=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz
+          if [ -f "$tarball" ]; then mkdir -p "$RUNNER_TEMP/bash32" && cp "$tarball" "$RUNNER_TEMP/bash32/"; fi
           bash scripts/ci/check-bash32-parse.sh --build "$RUNNER_TEMP/bash32"
           bash scripts/ci/test-check-bash32-parse.sh --bash "$RUNNER_TEMP/bash32/bash"
       - id: bwk-awk-mktemp-gate
@@ -2066,10 +2072,10 @@ jobs:
   # the aggregating gate that rolls this matrix up into the one required
   # check-run context branch protection names.
   shell-unit-shard:
-    # The plan job (pull_request only) lists the shards that have a
+    # The plan job lists the shards that have a
     # suite; an empty list skips the whole job, so a docs-only PR starts no shard.
-    # Fail-open like every gated job: on a pull_request a plan that failed, timed
-    # out or printed no list starts all 32; cron and dispatch have none and start 8.
+    # Fail-open like every gated job: a plan that failed, timed out or printed no
+    # list starts all 32 on a pull_request and 8 on cron and dispatch.
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.shards != '[]' }}
     strategy:
@@ -2077,10 +2083,10 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         # shard: [1..N] fans run-shell-tests.sh across N runners.
-        # On a pull_request the plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset);
-        # without a plan (push, schedule, dispatch) N stays 8: those runs gate no
-        # PR, and a list sized from the variable cannot be written as an expression.
-        # A pull_request whose plan left no output takes 32, the usual cap. The
+        # The plan sizes N (at most vars.CI_MAX_SHARDS, 32 unset) on every event.
+        # A pull_request whose plan left no output takes 32, the usual cap, and a
+        # cron or dispatch run takes 8: a list sized from the variable cannot be
+        # written as an expression. The
         # fallbacks here, in the run step's `/N` and in the aggregator's SHARD_TOTAL
         # spell the same pair of numbers — GitHub Actions has no way to derive one from the other
         # (strategy.job-total counts os×shard, not shard alone), so a change to
@@ -2399,6 +2405,7 @@ jobs:
         env:
           HOME_CANARY_REQUIRE_ATIME: "1"
           HOME_CANARY_TIMEOUT: "3300"
+          SUITE_RUN_BUDGET: "2700"
           HIMMEL_REQUIRE_UV: "1"
           FAIL_LOG_DIR: failed-suite-logs
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
@@ -2557,8 +2564,7 @@ jobs:
           SUITE_TIER_MODE: ${{ github.event_name == 'pull_request' && 'impacted' || 'all' }}
           SUITE_LEAVE_OUT_LIST: ${{ github.event_name != 'pull_request' && 'scripts/ci/full-run-leaves-out.txt' || '' }}
           SUITE_CHANGED_SINCE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-          # Shards the plan left out because they had no suite. Empty
-          # off a pull_request (every shard runs), where the plan job is skipped.
+          # Shards the plan left out because they had no suite.
           ABSENT_SHARDS: ${{ needs.plan.result == 'success' && needs.plan.outputs.absent_shards || '' }}
           # The N the shards ran as, the same expression as their run step.
           SHARD_TOTAL: ${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 32 || 8) }}

@@ -17,6 +17,7 @@ ARG SHFMT_VERSION=3.14.1
 ARG SHFMT_SHA256=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
 ARG UV_VERSION=0.13.9
 ARG UV_SHA256=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5
+ARG BASH32_SHA256=3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4
 ARG JQ_VERSION=1.8.2
 ARG JQ_SHA256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
 
@@ -86,6 +87,14 @@ RUN curl -fsSL -o /tmp/uv.tgz "https://github.com/astral-sh/uv/releases/download
  && echo "${UV_SHA256}  /tmp/uv.tgz" | sha256sum -c - \
  && tar -xzf /tmp/uv.tgz --no-same-owner -C /usr/local/bin --strip-components=1 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx \
  && rm -f /tmp/uv.tgz
+
+RUN mkdir -p /usr/local/share/himmel-ci \
+ && tgz=/usr/local/share/himmel-ci/bash-3.2.57.tar.gz \
+ && { curl -fsSL --retry 3 -o "$tgz" https://ftpmirror.gnu.org/gnu/bash/bash-3.2.57.tar.gz \
+   || curl -fsSL --retry 3 -o "$tgz" https://mirrors.kernel.org/gnu/bash/bash-3.2.57.tar.gz \
+   || curl -fsSL --retry 3 -o "$tgz" https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz; } \
+ && echo "${BASH32_SHA256}  $tgz" | sha256sum -c - \
+ && chmod 0644 "$tgz"
 
 # pre-commit, its whole dependency closure and the shellcheck rev the pre-commit hook
 # pins, from hashed requirements files (uv pip compile --generate-hashes; the header of

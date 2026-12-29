@@ -137,8 +137,8 @@ else
   bad "plan's first step is not actions/checkout; first step: $(tr '\n' ' ' <<< "$first_step")"
 fi
 case "$plan_job" in
-  *"if: \${{ github.event_name == 'pull_request' }}"*) ok "plan job stays PR-only, so cron and dispatch runs never run it" ;;
-  *) bad "plan job lost its pull_request-only guard" ;;
+  *$'\n    if:'*) bad "plan job is conditional again, so cron and dispatch runs get no shard plan" ;;
+  *) ok "plan job runs on every event, so cron and dispatch runs get the shard plan" ;;
 esac
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }

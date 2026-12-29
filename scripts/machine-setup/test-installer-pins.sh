@@ -98,6 +98,19 @@ EOF
   rm -f "$work/dest"
   if run_fetch "$work/tampered"; then bad "tampered bytes rejected (pin_fetch returned 0)"; else ok "tampered bytes rejected (non-zero)"; fi
   check "tampered bytes removed from dest" test ! -e "$work/dest"
+  mkdir -p "$work/flaky"
+  cat > "$work/flaky/curl" <<'EOF'
+#!/usr/bin/env bash
+[ -e "$PIN_TEST_ONCE" ] || { : > "$PIN_TEST_ONCE"; exit 92; }
+exec "$PIN_TEST_CURL" "$@"
+EOF
+  chmod +x "$work/flaky/curl"
+  rm -f "$work/dest" "$work/once"
+  if ( export PIN_TEST_ONCE="$work/once" PIN_TEST_CURL="$stubs/curl"; stubs="$work/flaky:$stubs"; run_fetch "$work/genuine" ) && [ -s "$work/dest" ] && [ -e "$work/once" ]; then
+    ok "a download that fails once is fetched again"
+  else
+    bad "a download that fails once was not fetched again"
+  fi
 fi
 
 echo "certifi: pinned past the emSign-compromised release"

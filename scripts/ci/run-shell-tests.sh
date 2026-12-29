@@ -3645,6 +3645,13 @@ fi
 if [ "$budget_expired" -eq 1 ]; then
   printf 'ERROR: run budget of %ss expired — these suites never ran:\n%s' \
     "$SUITE_RUN_BUDGET" "$unrun_suites" >&2
+  if [ "$fail" -eq 0 ]; then
+    ran_out='ran out of time: no suite failed; the suites named above did not run'
+  else
+    ran_out="ran out of time, and $fail suite(s) failed"
+  fi
+  printf '%s\n' "$ran_out" >&2
+  [ "${GITHUB_ACTIONS:-}" != true ] || printf '::error title=Shard ran out of time::%s\n' "$ran_out"
 fi
 
 SUITE_RC127_FLOOR=10

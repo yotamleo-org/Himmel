@@ -40,13 +40,17 @@ _sha256_check() {
 }
 
 pin_fetch() {
-  local url="$1" sha="$2" dest="$3"
+  local url="$1" sha="$2" dest="$3" try=1
   rm -f "$dest"
-  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$dest" "$url"; then
+  until curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$dest" "$url"; do
     rm -f "$dest"
-    echo "ERROR: download failed: $url" >&2
-    return 1
-  fi
+    if [ "$try" -ge 3 ]; then
+      echo "ERROR: download failed: $url" >&2
+      return 1
+    fi
+    sleep $((try * 2))
+    try=$((try + 1))
+  done
   if ! printf '%s  %s\n' "$sha" "$dest" | _sha256_check >/dev/null 2>&1; then
     rm -f "$dest"
     echo "ERROR: sha256 mismatch for $url (expected $sha) — refusing to install" >&2
