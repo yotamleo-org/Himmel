@@ -54,7 +54,7 @@ cron_read() {
 }
 cron_filter() {
     [ -n "$CRON_TAB" ] || return 0
-    grep "$1" "# $TASK_NAME" <<<"$CRON_TAB" || [ "$?" -eq 1 ]
+    printf '%s\n' "$CRON_TAB" | grep "$1" "# $TASK_NAME" || [ "$?" -eq 1 ]
 }
 
 ARM_FORCE=0

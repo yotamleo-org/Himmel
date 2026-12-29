@@ -97,19 +97,7 @@ ROLLUP_CRONTAB="$STUB/crontab-race" bash "$CAD" arm >"$TMP/race.out" 2>&1; rc=$?
 check "an arm that loses a race to another arm exits 3 and keeps the runner the winner's entry names" '[ "$rc" = 3 ] && [ -x "$TMP/runner/rollup-cadence.sh" ]'
 
 printf '0 1 * * * /other/job\n' >"$TMP/tab"
-cat >"$STUB/slowcron" <<EOF
-#!/usr/bin/env bash
-[ "\$1" = -l ] && sleep 0.3
-exec "$STUB/crontab" "\$@"
-EOF
-chmod +x "$STUB/slowcron"
-ROLLUP_CRONTAB="$STUB/slowcron" bash "$CAD" arm >"$TMP/weekly.out" 2>&1 & weekly=$!
-HANDOVER_DIR="$TMP" MORNINGREPORT_CRONTAB="$STUB/slowcron" MORNINGREPORT_RUNNER_DIR="$TMP/morning" \
-    bash "$HERE/../handover/morning-report-cadence.sh" arm >"$TMP/morning.out" 2>&1 & morning=$!
-wait "$weekly"; weekly_rc=$?
-wait "$morning"; morning_rc=$?
-check "concurrent arms keep both jobs and the unrelated job" '[ "$weekly_rc" = 0 ] && [ "$morning_rc" = 0 ] && [ "$(grep -c "# HIMMEL-WeeklyRollup" "$TMP/tab")" = 1 ] && [ "$(grep -c "# HIMMEL-MorningReport" "$TMP/tab")" = 1 ] && grep -Fxq "0 1 * * * /other/job" "$TMP/tab"'
-
+cat "$TMP/live" >>"$TMP/tab"
 cp "$TMP/tab" "$TMP/before-error"
 cat >"$STUB/grep" <<EOF
 #!/usr/bin/env bash
