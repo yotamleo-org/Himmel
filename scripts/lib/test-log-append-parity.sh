@@ -188,13 +188,21 @@ for impl in sh mjs py; do
 done
 
 echo "== a lock directory with no owner file is broken after the grace"
+pids=()
 for impl in sh mjs py; do
     f="$root/orphan-$impl.log"
     mkdir "$f.lock"
     printf 'junk\n' > "$f.lock/pid"
-    run "$impl" "$f" "after-orphan" 2>/dev/null
+    run "$impl" "$f" "after-orphan" 2>/dev/null &
+    pids+=($!)
+done
+i=0
+for impl in sh mjs py; do
+    f="$root/orphan-$impl.log"
+    wait "${pids[i]}"
     check "$impl orphan lock recovered rc" "$?" "0"
     check "$impl orphan lock line" "$(cat "$f")" "after-orphan"
+    i=$((i + 1))
 done
 
 echo "== writers racing to reap one stale lock all land their line"
@@ -810,6 +818,7 @@ script = os.environ["LOG_APPEND_PY"]
 sys.argv = [script] + sys.argv[1:]
 runpy.run_path(script, run_name="__main__")
 EOF
+pids=()
 for impl in sh mjs py; do
     d="$root/sweep-$impl"
     mkdir -p "$d/victim"
@@ -823,7 +832,13 @@ for impl in sh mjs py; do
         sh) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" PY_HOOK="$hooks/swap_rmdir.py" PATH="$shim2:$pyshim:$PATH" tmo 30 bash "$SH" "$f" "after-sweep" 2>/dev/null ;;
         mjs) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" tmo 30 node --import "$hooks/swap-rmdir.mjs" "$MJS" "$f" "after-sweep" 2>/dev/null ;;
         py) SWEEP_LOCK="$f.lock" SWEEP_VICTIM="$d/victim" LOG_APPEND_PY="$PY" tmo 30 python3 "$hooks/swap_rmdir.py" "$f" "after-sweep" 2>/dev/null ;;
-    esac
+    esac &
+    pids+=($!)
+done
+wait "${pids[@]}"
+for impl in sh mjs py; do
+    d="$root/sweep-$impl"
+    f="$d/s.log"
     check "$impl symlink swapped in at the lock path during the sweep: the append still lands" "$(cat "$f" 2>/dev/null)" "after-sweep"
     check "$impl sweep never deleted a file outside the lock" "$(cat "$d/victim/victim.txt" "$d/victim/pid")" "$(printf 'keep\nkeep')"
     [ ! -e "$f.lock" ] && ok || bad "$impl left a lock behind after the sweep"
@@ -869,6 +884,7 @@ for impl in sh mjs py; do
         [ ! -e "$f" ] && ok || bad "$impl wrote under a live owner's lock after the sweep's $when"
     done
 done
+pids=()
 for impl in sh mjs py; do
     d="$root/junk-$impl"
     mkdir -p "$d"
@@ -876,10 +892,17 @@ for impl in sh mjs py; do
     mkdir "$f.lock"
     printf 'junk\n' > "$f.lock/p.12junk"
     printf 'marker\n' > "$f.lock/r.4242"
-    run "$impl" "$f" "after-junk" 2>/dev/null
+    run "$impl" "$f" "after-junk" 2>/dev/null &
+    pids+=($!)
+done
+i=0
+for impl in sh mjs py; do
+    f="$root/junk-$impl/j.log"
+    wait "${pids[i]}"
     check "$impl malformed owner marker: the append lands" "$?" "0"
     check "$impl malformed owner marker: the line is there" "$(cat "$f")" "after-junk"
     check "$impl sweep keeps the unrecognised entries instead of deleting them" "$(cat "$f".lock.stale.*/r.4242 2>/dev/null)" "marker"
+    i=$((i + 1))
 done
 
 echo "log-append parity: $pass passed, $fail failed"
