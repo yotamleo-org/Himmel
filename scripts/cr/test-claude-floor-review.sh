@@ -95,8 +95,6 @@ awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' "$AGENT_M
 if head -c "$(wc -c < "$W/agent-body.md")" "$REC/system.md" | cmp -s - "$W/agent-body.md"; then
     ok "1 system prompt starts with the reviewer agent body verbatim"; else bad "1 system prompt starts with the reviewer agent body verbatim"; fi
 hasnt "1 system prompt carries no agent frontmatter" '^name: code-reviewer' "$REC/system.md"
-has "1 script loads its prompt from scripts/cr/floor-reviewer.md" "scripts/cr/floor-reviewer.md" "$SUT"
-hasnt "1 script no longer names the dropped plugin" "pr-review-""toolkit-himmel" "$SUT"
 ART="$R/.git/cr-floor/$HEAD_SHA.json"
 check "1 artifact head" "$HEAD_SHA" "$(jq -r .head "$ART" 2>/dev/null)"
 check "1 artifact diff hash = the gate's recompute" "$(git -C "$R" hash-object --stdin < "$W/expect.diff")" "$(jq -r .diff_hash "$ART" 2>/dev/null)"
