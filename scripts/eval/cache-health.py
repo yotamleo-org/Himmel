@@ -287,13 +287,20 @@ def cmd_check(a, metrics, offenders, cache):
         if not a.notify_cmd:
             print("cache-health: check needs --notify-cmd (or --dry-run)", file=sys.stderr)
             return 2
-        os.makedirs(sd, exist_ok=True)
-        lock = open(os.path.join(sd, "lock"), "w")
+        try:
+            os.makedirs(sd, exist_ok=True)
+            lock = open(os.path.join(sd, "lock"), "w")
+        except OSError as e:
+            print("cache-health: cannot open the lock: %s" % e, file=sys.stderr)
+            return 2
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             print("cache-health: another check holds the lock, skipping", file=sys.stderr)
             return 0
+        except OSError as e:
+            print("cache-health: cannot take the lock: %s" % e, file=sys.stderr)
+            return 2
     st_path = os.path.join(sd, "alert-state.json")
     active = dict(load_json(st_path, {}).get("active", {}))
     cross, holding = evaluate(metrics, offenders, a)
