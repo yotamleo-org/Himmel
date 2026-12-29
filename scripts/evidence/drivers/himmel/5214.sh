@@ -44,9 +44,14 @@ TS
 cat > "$w/run.ts" <<'TS'
 import { placeBacklog } from './backlog.js';
 import { state } from './client.js';
-console.log(await placeBacklog('K-1', 'To Do', false));
-console.log(await placeBacklog('K-1', 'To Do'));
-console.log(`status now: ${state.status}`);
+try {
+  console.log(await placeBacklog('K-1', 'To Do', false));
+  console.log(await placeBacklog('K-1', 'To Do'));
+  console.log(`status now: ${state.status}`);
+} catch (e) {
+  console.log((e as Error).message);
+  process.exit(1);
+}
 TS
 
 rc=0
