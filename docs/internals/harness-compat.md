@@ -807,7 +807,7 @@ launches dropped. The table is a snapshot from when the dispatcher shipped:
 | Read, Grep | 2 / ~6 | 2 / ~4 | 1 + `.*` auto-relaunch |
 | Edit/Write family | 3 | 2 / ~5 | 2-chain + `.*` auto-relaunch |
 
-Today `.codex/hooks.json` has a 20-member Bash chain, a 4-member Edit/Write
+Today `.codex/hooks.json` has a 21-member and a 14-member Bash chain, a 4-member Edit/Write
 chain and a 2-member Read/Grep chain, and every tool also matches three `.*`
 entries (`auto-arm-on-cap`, `guard-worker-context-handoff` and
 `peer-taint-gate`). SessionStart is one 6-member chain.
