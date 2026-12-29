@@ -13,11 +13,13 @@ writer="$PWD/scripts/handover/chief-kit/write-verdict.sh"
 [ -f "$writer" ] || fail "no verdict writer at this ref"
 
 w="$(mktemp -d "${TMPDIR:?}/bind-newest.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
-s="/tmp/claude-$(id -u)"
-[ -d "$s" ] || mkdir -m 700 "$s" || fail "no session scratch folder" # prim-ok: the writer takes its evidence file from there only
+export HOME="$w/home"
+# shellcheck source=scripts/lib/himmel-tmp.sh disable=SC1091
+. "$PWD/scripts/lib/himmel-tmp.sh" || fail "no scratch helper"
+s="$(himmel_judge_scratch_root)" || fail "no session scratch root"
+{ mkdir -p "$s" && chmod 700 "$s"; } || fail "no session scratch folder"
 e="$(mktemp -d "$s/bind-newest.XXXXXX")" || fail "no evidence folder" # prim-ok: the writer takes its evidence file from there only
 trap 'rm -rf "$w" "$e"' EXIT
-export HOME="$w/home"
 export USER_SLUG="tuser"
 export HANDOVER_DIR="$w/root"
 export HIMMEL_VERDICT_MODEL="claude-opus-5-5"
@@ -60,9 +62,9 @@ grep -qx 'bound-from: twice/judge-2.md' "$f" || fail "the older paper was tied"
 echo "3. the same, with a NO-GO of that judge beside the two GOs"
 sign veto GO judge || fail "the first GO was not signed"
 sleep 2
-sign veto NO-GO judge-3 || fail "the NO-GO was not signed"
-sleep 2
 sign veto GO judge-2 || fail "the second GO was not signed"
+sleep 2
+sign veto NO-GO judge-3 || fail "the NO-GO was not signed"
 tie veto
 rc=$?
 echo "   exit $rc"
