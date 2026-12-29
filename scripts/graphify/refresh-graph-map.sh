@@ -855,6 +855,12 @@ _promote_only_post_lock() {
     || { echo "refresh-graph-map: harden-graph failed -- $PROMOTE_ONLY_DIR left unpromoted (and untouched)" >&2; exit 2; }
 }
 
+_merge_staged_graph() {
+  local OUT_DIR="$1"
+  python3 "$HERE/semantic-merge.py" merge --name "$NAME" --out "$OUT_DIR" --scratch "$SCRATCH" --plan "$OUT_DIR/plan.json" \
+    --evict-cache "$OUT_DIR/cache/semantic" >&2
+}
+
 if [ "$DO_UPDATE" -eq 1 ]; then
   GRAPHIFY_PROMOTE_MIN_RETAIN_PCT="${GRAPHIFY_PROMOTE_MIN_RETAIN_PCT:-90}"
   case "$GRAPHIFY_PROMOTE_MIN_RETAIN_PCT" in
@@ -1734,11 +1740,25 @@ fi
   PROMOTE_STAGE="$OUT_DIR/.promote-stage.$$.$RANDOM"
   rm -rf "$PROMOTE_STAGE"
   mkdir "$PROMOTE_STAGE"
-  cp "$SCRATCH_GRAPH" "$PROMOTE_STAGE/graph.json"
-  cp "$SCRATCH_REPORT" "$PROMOTE_STAGE/GRAPH_REPORT.md"
-  if [ -d "$SCRATCH_OUT/cache" ]; then
-    cp -R "$SCRATCH_OUT/cache" "$PROMOTE_STAGE/cache"
+  if [ "$MERGE_INTO_LIVE" -eq 1 ] && [ -f "$OUT_DIR/graph.json" ]; then
+    if [ "$SCRATCH_GRAPH" != "$SCRATCH/graphify-out/graph.json" ]; then
+      echo "refresh-graph-map: REFUSING to merge -- --merge-into-live needs the extraction at graphify-out/graph.json (got $SCRATCH_GRAPH)" >&2
+      exit 2
+    fi
+    cp "$OUT_DIR/graph.json" "$PROMOTE_STAGE/graph.json"
+    if [ -d "$OUT_DIR/cache" ]; then
+      mkdir "$PROMOTE_STAGE/cache"
+      cp -R "$OUT_DIR/cache/." "$PROMOTE_STAGE/cache/"
+    fi
+    MERGED=1
+  else
+    cp "$SCRATCH_GRAPH" "$PROMOTE_STAGE/graph.json"
   fi
+  if [ -d "$SCRATCH_OUT/cache" ]; then
+    mkdir -p "$PROMOTE_STAGE/cache"
+    cp -R "$SCRATCH_OUT/cache/." "$PROMOTE_STAGE/cache/"
+  fi
+  cp "$SCRATCH_REPORT" "$PROMOTE_STAGE/GRAPH_REPORT.md"
   for semantic_artifact in .graphify_semantic_marker .graphify_analysis.json; do
     if [ -f "$SCRATCH_OUT/$semantic_artifact" ]; then
       cp "$SCRATCH_OUT/$semantic_artifact" "$PROMOTE_STAGE/$semantic_artifact"
@@ -1791,21 +1811,15 @@ PYEOF
       _scope_changed=1
     fi
   fi
-  if [ "$MERGE_INTO_LIVE" -eq 1 ] && [ -f "$OUT_DIR/graph.json" ]; then
-    if [ "$SCRATCH_GRAPH" != "$SCRATCH/graphify-out/graph.json" ]; then
-      echo "refresh-graph-map: REFUSING to merge -- --merge-into-live needs the extraction at graphify-out/graph.json (got $SCRATCH_GRAPH)" >&2
-      exit 2
-    fi
-    MERGE_WORK="$PROMOTE_STAGE/merge-out"
-    mkdir "$MERGE_WORK" "$PROMOTE_STAGE/merge-empty"
-    cp "$OUT_DIR/graph.json" "$MERGE_WORK/graph.json"
+  if [ "$MERGED" -eq 1 ]; then
+    mkdir "$PROMOTE_STAGE/merge-empty"
     for _merge_state in semantic-manifest.json semantic-runs.jsonl; do
-      if [ -f "$OUT_DIR/$_merge_state" ]; then cp "$OUT_DIR/$_merge_state" "$MERGE_WORK/$_merge_state"; fi
+      if [ -f "$OUT_DIR/$_merge_state" ]; then cp "$OUT_DIR/$_merge_state" "$PROMOTE_STAGE/$_merge_state"; fi
     done
     _merge_rc=0
-    python3 "$HERE/semantic-merge.py" plan --root "$SCRATCH" --out "$PROMOTE_STAGE/merge-empty" --max-files 1000000 --plan "$MERGE_WORK/plan.json" >/dev/null || _merge_rc=$?
+    python3 "$HERE/semantic-merge.py" plan --root "$SCRATCH" --out "$PROMOTE_STAGE/merge-empty" --max-files 1000000 --plan "$PROMOTE_STAGE/plan.json" >/dev/null || _merge_rc=$?
     if [ "$_merge_rc" -eq 0 ]; then
-      python3 - "$MERGE_WORK" <<'MERGEPLANEOF' || _merge_rc=$?
+      python3 - "$PROMOTE_STAGE" <<'MERGEPLANEOF' || _merge_rc=$?
 import json, os, sys
 work = sys.argv[1]
 plan_path = os.path.join(work, "plan.json")
@@ -1817,15 +1831,12 @@ json.dump(plan, open(plan_path, "w"))
 MERGEPLANEOF
     fi
     if [ "$_merge_rc" -eq 0 ]; then
-      python3 "$HERE/semantic-merge.py" merge --name "$NAME" --out "$MERGE_WORK" --scratch "$SCRATCH" --plan "$MERGE_WORK/plan.json" \
-        --evict-cache "$PROMOTE_STAGE/cache/semantic" --evict-cache "$OUT_DIR/cache/semantic" >&2 || _merge_rc=$?
+      _merge_staged_graph "$PROMOTE_STAGE" || _merge_rc=$?
     fi
     if [ "$_merge_rc" -ne 0 ]; then
       echo "refresh-graph-map: REFUSING to promote -- merging the extraction into the live graph failed (rc=$_merge_rc, reason above); the existing graph at $OUT_DIR/graph.json was left in place" >&2
       exit 2
     fi
-    mv "$MERGE_WORK/graph.json" "$PROMOTE_STAGE/graph.json"
-    MERGED=1
   fi
   _gone_sources="$PROMOTE_STAGE/.graphify_gone_sources"
   : > "$_gone_sources"
@@ -2019,11 +2030,8 @@ PYEOF
   if [ "$MERGED" -eq 1 ] && [ -f "$REPORT" ]; then :; else mv "$PROMOTE_STAGE/GRAPH_REPORT.md" "$REPORT"; fi
   if [ "$MERGED" -eq 1 ]; then
     rm -f "$PROMOTE_STAGE/.graphify_analysis.json"
-    if [ -d "$PROMOTE_STAGE/cache" ]; then
-      mkdir -p "$OUT_DIR/cache"
-      cp -R "$PROMOTE_STAGE/cache/." "$OUT_DIR/cache/"
-    fi
-  elif [ -d "$PROMOTE_STAGE/cache" ]; then
+  fi
+  if [ -d "$PROMOTE_STAGE/cache" ]; then
     CACHE_BACKUP="$OUT_DIR/.cache.previous.$$.$RANDOM"
     rm -rf "$CACHE_BACKUP"
     if [ -e "$OUT_DIR/cache" ] || [ -L "$OUT_DIR/cache" ]; then
@@ -2057,7 +2065,7 @@ PYEOF
   done
   if [ "$MERGED" -eq 1 ]; then
     for _merge_state in semantic-manifest.json semantic-runs.jsonl; do
-      if [ -f "$MERGE_WORK/$_merge_state" ]; then mv "$MERGE_WORK/$_merge_state" "$OUT_DIR/$_merge_state"; fi
+      if [ -f "$PROMOTE_STAGE/$_merge_state" ]; then mv "$PROMOTE_STAGE/$_merge_state" "$OUT_DIR/$_merge_state"; fi
     done
   fi
   mv "$PROMOTE_STAGE/manifest.json" "$OUT_DIR/manifest.json"
