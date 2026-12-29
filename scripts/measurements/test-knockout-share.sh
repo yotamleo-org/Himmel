@@ -35,7 +35,7 @@ case "$*" in
     *) exit 9 ;;
 esac
 EOF
-chmod +x "$T/bin/gh"
+chmod +x "$T/bin/gh" && [ -x "$T/bin/gh" ] || exit 1
 
 expect newest-run-per-change 0 '2 of 3 changes that changed a test got a verdict (66%)'
 expect last-fifty 0 'newest 3 of them: 2 with a verdict'

@@ -237,7 +237,14 @@ new_repo
 w value.txt fixed
 w test-value.sh '[ "$(cat value.txt)" = fixed ]'
 commit baseline-runner-125
-KO_ALWAYS=1 KO_RC=125 PATH="$T/tstub:$PATH" verdict baseline-exit-125 1 "runner-unavailable"
+KO_ALWAYS=1 KO_RC=125 PATH="$T/tstub:$PATH" verdict baseline-exit-125 4 "baseline-red"
+
+new_repo
+w value.txt fixed
+w test-a-tool.sh 'no-such-program-here # value.txt'
+w test-b-value.sh '[ "$(cat value.txt)" = fixed ]'
+commit missing-tool
+verdict missing-tool-set-aside 0 'verdict can-fail'
 
 new_repo
 w value.txt fixed

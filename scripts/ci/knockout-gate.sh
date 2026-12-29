@@ -136,7 +136,7 @@ run_suites() {
             fail "deps-install-failed $suite"
         fi
         printf 'knockout-gate: %s suite %s exit=%s\n' "$phase" "$suite" "$rc"
-        case "$rc" in 125|126|127) fail "runner-unavailable $suite (exit=$rc)" ;; esac
+        case "$phase:$rc" in knockout:125|knockout:126|knockout:127) fail "runner-unavailable $suite (exit=$rc)" ;; esac
         if [ "$phase" = baseline ] && [ "$rc" -ne 0 ]; then
             set_aside "baseline-red $suite (exit=$rc, 124/137 = timed out after ${cap}s; not knockout evidence)"
             continue

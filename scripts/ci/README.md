@@ -19,7 +19,9 @@ or interrupt. Suite runtimes must be installed. CI runs it on every PR through
 a failed gate is a warning annotation, not a red check.
 
 `bash scripts/measurements/knockout-share.sh [--days <n>]` prints the share of changes that
-changed a test and got a verdict, over the last 7 days and over the last 50.
+changed a test and got a verdict, over the last 7 days and over the newest 50 of
+those; widen `--days` until it lists 50. A change that only touches tests is not
+applicable and is not counted.
 
 ---
 
