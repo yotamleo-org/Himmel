@@ -19,7 +19,7 @@ usage() {
         printf 'usage: record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>] (verify mode accepts no --pr, --slug, --test-gh or --no-sandbox)\n' >&2
         exit 2
     fi
-    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex>] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --probe <file>\n' >&2
+    printf 'usage: record.sh --mode pr|proof --ticket <KEY> --side before|after --ref <sha> --driver-ref <sha> --pr <N> --slug <owner/name> --out <dir> [--no-media] [--no-sandbox] [--test-gh <dir>] [--pin-ref <ref>] [--main-commit <sha>]\n       record.sh --mode pr ... --pr-data <file> [--boat-number <32 hex> [--place boat|instabox]] [--test-machine <file>]   (rented test machine only; no --test-gh, no --no-sandbox; --test-machine needs --pin-ref)\n       record.sh --print-header <driver> | --lint <driver> [--title-file <file>] | --probe <file>\n' >&2
     exit 2
 }
 print_header() {
@@ -43,6 +43,41 @@ print_header() {
             printf "%s", out
         }' "$1"
 }
+lint_driver() {
+    local drv="$1" rc=0 here check out out_rc line header cls
+    local -a scan_args
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+    command -v node >/dev/null 2>&1 || refuse "tool-missing node"
+    for check in driver address; do
+        scan_args=(--driver)
+        [ "$check" = driver ] || scan_args=(--identity /dev/null)
+        out="$(node "$here/secret-scan.mjs" "${scan_args[@]}" "$drv" 2>/dev/null)" && out_rc=0 || out_rc=$?
+        case "$out_rc" in
+            0) ;;
+            1) rc=1; while IFS= read -r line; do printf 'EVIDENCE-REFUSED %s\n' "$line" >&2; done <<<"$out" ;;
+            *) refuse "scanner-error" ;;
+        esac
+    done
+    if ! header="$(print_header "$drv" 2>&1)"; then
+        printf '%s\n' "$header" >&2
+        return 1
+    fi
+    if [ -n "$title_file" ]; then
+        command -v python3 >/dev/null 2>&1 || refuse "tool-missing python3"
+        cls="$(printf '%s\n' "$header" | awk -F'\t' '$1 == "verify" { print $2 }')"
+        python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import verify
+title = open(sys.argv[3], encoding="utf-8", errors="replace").read()
+sys.exit(0 if verify.fits(sys.argv[2], verify.title_type(title)) else 3)' "$here" "$cls" "$title_file"
+        case $? in
+            0) ;;
+            3) rc=1; printf 'EVIDENCE-REFUSED title-mismatch %s: class %s\n' "$drv" "${cls:-none}" >&2 ;;
+            *) refuse "scanner-error" ;;
+        esac
+    fi
+    return "$rc"
+}
 mask_extra_roots() {
     local p d under
     for p in "$@"; do
@@ -64,8 +99,8 @@ DARWIN_TRACE=none
 
 ticket="" side="" ref="" driver_ref="" pr="" slug="" out="" test_gh="" pin_ref="" main_commit=""
 no_media=0 no_sandbox=0 gh_flag=0
-expect="" base="" mutate="" header_of="" probe_file=""
-pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0
+expect="" base="" mutate="" header_of="" probe_file="" lint_of="" title_file=""
+pr_data="" test_machine="" recorded_on="" pr_data_sha256="" boat_number="" boat_flag=0 place=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --mode) [ $# -ge 2 ] || usage; mode="$2"; shift 2 ;;
@@ -84,9 +119,12 @@ while [ $# -gt 0 ]; do
         --mutate) [ $# -ge 2 ] || usage; mutate="$2"; shift 2 ;;
         --print-header) [ $# -ge 2 ] || usage; header_of="$2"; shift 2 ;;
         --probe) [ $# -ge 2 ] || usage; probe_file="$2"; shift 2 ;;
+        --lint) [ $# -ge 2 ] && [ -n "$2" ] || usage; lint_of="$2"; shift 2 ;;
+        --title-file) [ $# -ge 2 ] && [ -n "$2" ] || usage; title_file="$2"; shift 2 ;;
         --pr-data) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; pr_data="$2"; shift 2 ;;
         --test-machine) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; test_machine="$2"; shift 2 ;;
         --boat-number) [ $# -ge 2 ] || usage; gh_flag=1; boat_flag=1; boat_number="$2"; shift 2 ;;
+        --place) [ $# -ge 2 ] && [ -n "$2" ] || usage; gh_flag=1; place="$2"; shift 2 ;;
         --no-media) no_media=1; shift ;;
         --no-sandbox) no_sandbox=1; shift ;;
         *) usage ;;
@@ -97,6 +135,13 @@ if [ -n "$header_of" ]; then
     print_header "$header_of"
     exit $?
 fi
+if [ -n "$lint_of" ]; then
+    [ -f "$lint_of" ] || refuse "driver-missing $lint_of"
+    [ -z "$title_file" ] || [ -r "$title_file" ] || refuse "title-unreadable $title_file"
+    lint_driver "$lint_of"
+    exit $?
+fi
+[ -z "$title_file" ] || usage
 [ -z "$pin_ref" ] || [[ $pin_ref =~ ^[A-Za-z0-9._/@^~-]+$ ]] || usage
 [ -z "$main_commit" ] || { [[ $main_commit =~ ^[0-9a-f]{40}$ ]] && [ -z "$pin_ref" ] && [ "$mode" != verify ]; } || usage
 if [ -z "$probe_file" ]; then
@@ -127,11 +172,13 @@ if [ -z "$probe_file" ]; then
             [ "$mode" = pr ] && [ -z "$test_gh" ] && [ "$no_sandbox" -eq 0 ] || usage
         fi
         [ "$boat_flag" -eq 0 ] || { [ -n "$pr_data" ] && [[ $boat_number =~ ^[0-9a-f]{32}$ ]]; } || usage
+        [ -z "$place" ] || { [ "$boat_flag" -eq 1 ] && { [ "$place" = boat ] || [ "$place" = instabox ]; }; } || usage
         [ -z "$test_machine" ] || { [ -n "$pr_data" ] && [ -n "$pin_ref" ]; } || usage
         if [ -n "$test_gh" ]; then
             [[ $slug =~ ^fixture-[A-Za-z0-9._-]+/fixture-[A-Za-z0-9._-]+$ ]] || refuse "invalid-test-gh"
             [[ $ticket =~ ^TEST-[0-9]+$ ]] || refuse "invalid-test-gh"
         fi
+        [ "$no_sandbox" -eq 0 ] || [ -n "$test_gh" ] || refuse "no-sandbox-needs-test-gh"
     fi
 fi
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
@@ -140,7 +187,7 @@ if [ -n "$pr_data" ]; then
     machine="${test_machine:-/sys/class/dmi/id/product_name}"
     if [ -n "$boat_number" ]; then
         [ "$plat" = linux ] && [ ! -e "$machine" ] || refuse "machine-not-rented"
-        recorded_on=boat
+        recorded_on="${place:-boat}"
     else
         product=""
         IFS= read -r product 2>/dev/null < "$machine" || true
@@ -456,6 +503,8 @@ if [ "$mode" = pr ] && [ "$drv_class" = refactor ]; then
     title_type="$(printf '%s' "${title_type%%[(\!:]*}" | tr '[:upper:]' '[:lower:]')"
     case "$title_type" in fix|feat) refuse "title-mismatch" ;; esac
 fi
+sed 's/^# mutate:.*/#/' "$run/ev/driver.sh" > "$run/scratch/driver.blank" &&
+    mv "$run/scratch/driver.blank" "$run/ev/driver.sh" || refuse "scratch-unavailable"
 read -r -a tool_list <<<"$(printf '%s\n' "$header" | awk -F'\t' '$1 == "tools" { sub(/^tools\t/, ""); print }')"
 bun_bin="" tools=""
 for t in ${tool_list[@]+"${tool_list[@]}"}; do
@@ -531,13 +580,12 @@ apply_mutant() {
                     --clearenv --setenv PATH /run/tools/bin:/usr/bin:/bin /run/tools/bin/bun build --no-bundle "./$path" >/dev/null 2>&1
             fi ;;
         *.json) python3 -I -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"), parse_constant=sys.exit)' "$run/work/$path" >/dev/null 2>&1 ;;
+        *.go) command -v gofmt >/dev/null 2>&1 || refuse "tool-missing gofmt"; gofmt -e "$run/work/$path" >/dev/null 2>&1 ;;
         *.css|*.html|*.tsv) true ;;
         *) false ;;
     esac || refuse "mutate-invalid"
 }
 
-side_env="$side"
-{ [ "$side" != mutant ] && [ "$drv_class" != refactor ]; } || side_env=after
 guest_path=/usr/local/bin:/usr/bin:/bin
 if [ "$plat" = darwin ]; then
     guest_path=/opt/homebrew/bin:/usr/bin:/bin
@@ -552,7 +600,7 @@ if [ "$plat" = darwin ]; then
     fi
     inner="cd $(printf '%q' "$run/work") && exec $(printf '%q' "$GUEST_BASH") $(printf '%q' "$run/ev/driver.sh")"
     guest_env=("HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=en_US.UTF-8 TERM=xterm-256color
-        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side_env" "EVIDENCE_REPO=$run/work")
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work")
     if [ "$no_sandbox" -eq 0 ]; then
         rec_cmd=("$SANDBOX_EXEC" -f "$(darwin_profile)" -D "RUN=$run" /usr/bin/env -i "${guest_env[@]}" "$GUEST_BASH" -c "$inner")
     else
@@ -574,7 +622,7 @@ elif [ "$no_sandbox" -eq 0 ]; then
         --setenv PATH "$guest_path" --setenv LANG C.UTF-8 --setenv TERM xterm-256color
         --setenv COLUMNS "$cols" --setenv LINES "$rows" --setenv HOME /home/evidence --setenv USER evidence --setenv LOGNAME evidence # leak-allow: home-path | env-literal-ok: fixed guest home
         --setenv TMPDIR /tmp
-        --setenv EVIDENCE_SIDE "$side_env" --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
+        --setenv EVIDENCE_REPO /home/work # leak-allow: home-path | env-literal-ok: fixed guest mount point
     )
     inner="stty cols $cols rows $rows; exec bash /run/evidence/driver.sh"
     cmd_str="$(printf '%q ' "$BWRAP" "${bwrap_args[@]}")bash -c $(printf '%q' "$inner")"
@@ -583,7 +631,7 @@ else
     [ -z "$bun_bin" ] || guest_path="$(dirname "$bun_bin"):$guest_path"
     inner="cd $(printf '%q' "$run/work") && stty cols $cols rows $rows; exec bash $(printf '%q' "$run/ev/driver.sh")"
     cmd_str="$(printf '%q ' /usr/bin/env -i "HOME=$run/home" "TMPDIR=$run/tmp" "PATH=$guest_path" LANG=C.UTF-8 TERM=xterm-256color \
-        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_SIDE=$side_env" "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
+        "COLUMNS=$cols" "LINES=$rows" USER=evidence LOGNAME=evidence "EVIDENCE_REPO=$run/work" /bin/bash)-c $(printf '%q' "$inner")"
     wrap=()
     sandbox=none
 fi

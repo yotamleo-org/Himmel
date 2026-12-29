@@ -109,6 +109,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'bus-deliver-sessionstart.sh',
   'chief-compact-reinject.sh',
   'record-subagent-state.sh',
+  'remarks-hook.sh',
   'detect-token-in-output.sh',
   'read-clamp-failure.sh',
   'record-subagent-state.sh',
@@ -301,6 +302,7 @@ const INSTALL_MATCHER = Object.freeze({
   'inject-search-tools-note.sh': 'Bash',
   'record-read-clamp.sh': 'Read',
   'read-clamp-failure.sh': 'Read',
+  'remarks-hook.sh': 'startup|resume|compact',
 });
 
 function missingOwnedScripts(entries) {

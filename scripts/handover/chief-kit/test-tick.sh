@@ -29,11 +29,12 @@ mkdir -p "$leak_home/.himmel/state/holds"
 printf '2026-01-01T00:00:00Z\tdeny\tseed\t'"$KP"'-1\t'"$KP"'-2\n' > "$leak_home/.himmel/state/holds/events.log"
 cp "$leak_home/.himmel/state/holds/events.log" "$leak_home/events.before"
 export HOME="$leak_home"
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 2>/dev/null; then
     printf 'FAIL - %s (tick-test-fixture.sh missing, unreadable or failing to load)\n' "$(basename "$0")"
     exit 1
 fi
-export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore"
+export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore" TMPDIR="$W" HIMMEL_WORKTREE_LOG_DIR="$W/worktree-logs"
 mkdir -p "$W/leak-mirror/HIMMEL"
 printf '%s\n' '# chief' > "$W/handover/leak-chief.md"
 NEXT_DISPATCH_MIRROR="$W/leak-mirror/HIMMEL" TOKEN='' bash "$SUT" --doc "$W/handover/leak-chief.md" > /dev/null 2>&1
@@ -354,9 +355,25 @@ STUB
     out="$(prune_tick 7>&-)"
     [ -d "$W/prune-later" ] && pass 'a concurrent sweep lock suppresses a due tick' || fail 'cadence ignored a held sweep lock'
     exec 7>&-
+    not_contains 'a held sweep lock is no failed lock call' "$out" 'lock-failed='
+    printf '#!/bin/sh\nexit 65\n' > "$bin/flock"; chmod +x "$bin/flock"
+    printf '#!/usr/bin/env bash\necho ciguard=ok\n' > "$W/prune-ciguard.sh"
+    out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
+    rm -f "$bin/flock"
+    [ -d "$W/prune-later" ] && pass 'a lock call that fails runs no sweep' || fail 'a sweep ran without its lock'
+    contains 'a lock call that fails is named on the tick line' "$out" ' lock-failed=wt-prune:65,ci-guardrail:65'
+    contains 'a lock call that fails gets its ACTION line' "$out" 'ACTION lock-failed=wt-prune:65,ci-guardrail:65: '
     out="$(prune_tick)"
     [ ! -d "$W/prune-later" ] && pass 'the next due tick reclaims clean worktrees after the hour' || fail 'cadence did not sweep after the hour'
     [ -d "$W/prune-dirty" ] && pass 'later sweeps still preserve the dirty worktree' || fail 'later cadence removed the dirty worktree'
+    printf '#!/bin/sh\ncase "$*" in *tick-ciguard-last.alerts*) exit 143 ;; esac\nexec /bin/mv "$@"\n' > "$bin/mv"
+    chmod +x "$bin/mv"
+    echo ciguard=ok > "$state/tick-ciguard-last"
+    echo 'ALERT check=1' > "$state/tick-ciguard-last.alerts"
+    out="$(TICK_CIGUARD_PROBE="$W/prune-ciguard.sh" prune_tick)"
+    rm -f "$bin/mv"
+    not_contains 'a failed queue move is not a failed lock' "$out" 'lock-failed=ci-guardrail'
+    [ -s "$state/tick-ciguard-last.alerts" ] && pass 'failed move leaves alerts queued' || fail 'lost alerts'
     cat > "$bin/date" <<'STUB'
 #!/usr/bin/env bash
 if [ "$*" = +%s ] && [ -f "$PRUNE_CLOCK" ]; then cat "$PRUNE_CLOCK"; else /bin/date "$@"; fi
@@ -934,10 +951,10 @@ profile_out="$(PATH="$W/bin-profile:$PATH" bash "$SUT" --workers "$KP-333-foo-le
 contains 'a --profile worker is counted in procs=' "$profile_out" 'procs=1'
 contains 'a --profile worker is bucketed in models=' "$profile_out" 'models=sonnet:1'
 
-mkcmdline 106 claude --model claude-sonnet-5 --autocompact auto -n $KP-111-legN61 work
+mkcmdline 106 claude --model claude-sonnet-5 --autocompact 200000 -n $KP-111-legN61-worker work
 mk_pgrep_x "$W/bin-drift" 106
-drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61")"
-contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61'
+drift_out="$(PATH="$W/bin-drift:$PATH" bash "$SUT" --workers "$KP-111-legN61-worker")"
+contains 'a drifted worker surfaces in ceiling=' "$drift_out" 'ceiling=DRIFT:'"$KP"'-111-legN61-worker'
 
 mkcmdline 107 claude --model claude-sonnet-5 --autocompact auto \
     -n HIMMEL-nextleg-2026-09-13Z-chief \

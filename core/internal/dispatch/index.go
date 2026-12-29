@@ -25,6 +25,9 @@ type IndexMember struct {
 	Module    string `json:"module,omitempty"`
 	TimeoutS  int    `json:"timeout_s,omitempty"`
 	TimeoutMS int    `json:"timeout_ms,omitempty"`
+	// LookForApproval asks for a look for a waiting approval before any check
+	// of the entry, and once more before this one.
+	LookForApproval bool `json:"look_for_approval,omitempty"`
 }
 
 func (m IndexMember) window() time.Duration {
