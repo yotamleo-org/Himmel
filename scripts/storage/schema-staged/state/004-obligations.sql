@@ -1,4 +1,4 @@
--- 003-obligations.sql (S1). Additive; sets meta min_reader and min_writer to 8527's values (A21).
+-- 004-obligations.sql (S1). Additive; sets meta min_reader and min_writer to 8527's values (A21).
 -- writer_min_version: 2
 -- min_reader: 2
 -- min_writer: 2
