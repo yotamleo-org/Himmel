@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
+# mutate: scripts/lint/check-ruff.sh::exit bad
 # evidence: A Python finding that is not on the list turns the lint check red and names the file and rule, and the lint job calls that check.
 # not-shown: ruff itself does not run here (a stand-in reports the findings); the CI job and the CI image do not run here
 set -u
