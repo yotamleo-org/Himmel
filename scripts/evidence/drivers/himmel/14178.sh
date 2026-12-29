@@ -20,7 +20,7 @@ mkdir -p "$HOME/.himmel" "$HOME/.claude" "$TMPDIR" "$work/bin" "$work/maps" || e
 printf '{"graphify":{"semantic_api_ok":true}}\n' >"$HOME/.himmel/config.json"
 printf 'test-subscription-auth\n' >"$HOME/.claude/.credentials.json"
 printf '{}\n' >"$HOME/.claude/settings.json"
-printf '%s\n' '# Graph Report' '' '## Summary' '- 4 nodes, 3 edges, 1 communities (1 shown)' '' \
+printf '%s\n' '# Graph Report - corpus  (2026-01-01)' '' '## Summary' '- 4 nodes, 3 edges, 1 communities (1 shown)' '' \
     '## God Nodes (most connected)' '1. Core - 3 edges' >"$work/report.md"
 export EV_REPORT="$work/report.md"
 printf '#!/bin/sh\necho "{}"\n' >"$work/bin/claude"
