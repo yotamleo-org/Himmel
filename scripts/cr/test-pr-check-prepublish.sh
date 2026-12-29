@@ -2838,6 +2838,9 @@ PLACE
     wb_row "RS10 the change touches scripts/jira/ and the GO names the live run at this head: certified"
     rs_change rs10f scripts/jira/code && rs_yes rs10f "$head" "$jira" && rs_live rs10f "$(git rev-parse HEAD~1)" && rs_jira rs_no "$jira" "has no one line naming the live run"
     wb_row "RS10 the live run named is of another head: refused and named"
+    rs_change rs10g scripts/jira/code && rs_yes rs10g "$head" "$hop" && rs_yes rs10h "$head" "$jira" && rs_live rs10h "$head" &&
+        PAR_LIST="$hop $jira" GH_LEAVES="$hop $jira" rs_no "$jira" "does not say in its header"
+    wb_row "RS10 two GOs with one skip each: refused, one GO names every skip"
 
     rs_change rs1 && rs_yes rs1 "$head" "$hop" && rs_ok rs1 && pg_verified
     wb_row "RS1 no protected file, a ruled skip with a judge's signed line and a line in the text: certified, and verify accepts it"

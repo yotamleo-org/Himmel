@@ -75,7 +75,7 @@ tests_github_optin() {
 }
 
 tests_github_skips() {
-    local base=$1 mb=$2 tip=$3 branch=$4 asked=$5 red=$6 dir=$7 lines entry
+    local base=$1 mb=$2 tip=$3 branch=$4 asked=$5 red=$6 dir=$7 lines entry need=""
     : > "$dir/ruled" && git show "$base:scripts/ci/suite-reasons.tsv" > "$dir/reasons" && tests_github_optin >> "$dir/reasons" && git diff -z --name-only --no-renames "$mb" "$tip" > "$dir/paths" &&
         tr '\0' '\n' < "$dir/paths" > "$dir/touched" && tests_github_rulings > "$dir/rulings" || return 1
     awk -F '\t' -v OFS='\t' '
@@ -95,27 +95,12 @@ tests_github_skips() {
         }' "$dir/reasons" "$dir/rulings" "$dir/touched" "$red" "$asked" > "$dir/asked" || return 1
     awk -F '\t' -v OFS='\t' '$3!="" {print $1, $3}' "$dir/asked" > "$dir/open" && lines=$(awk -F '\t' '$3=="" {print "suite-skip: " $1}' "$dir/asked") || return 1
     [ -n "$lines" ] || return 0
-    live="suite-skip: scripts/jira/live/jira-live.test.ts"
-    if grep -q '^scripts/jira/' "$dir/touched" && grep -Fxq -- "$live" <<< "$lines"; then
-        tests_github_answer "$live" live
-        lines=$(grep -Fxv -- "$live" <<< "$lines") || return 0
-    fi
-    tests_github_answer "$lines"
-}
-
-tests_github_answer() {
-    local want=$1 need=${2:-} entry
-    if entry=$(tests_github_yes "$branch" "$tip" "" "$want" "$need"); then
-        want=$want awk -F '\t' -v OFS='\t' -v entry="$entry" 'BEGIN {n=split(ENVIRON["want"], a, "\n"); for (i=1; i<=n; i++) w[a[i]]} $3=="" && ("suite-skip: " $1) in w {print $1, $2, entry}' "$dir/asked" >> "$dir/ruled"
+    if grep -q '^scripts/jira/' "$dir/touched" && grep -Fxq 'suite-skip: scripts/jira/live/jira-live.test.ts' <<< "$lines"; then need=live; fi
+    if entry=$(tests_github_yes "$branch" "$tip" "" "$lines" "$need"); then
+        awk -F '\t' -v OFS='\t' -v entry="$entry" '$3=="" {print $1, $2, entry}' "$dir/asked" > "$dir/ruled"
     else
-        [ -z "$need" ] || entry="the change touches scripts/jira/: $entry"
-        want=$want why=$entry awk -F '\t' -v OFS='\t' 'BEGIN {n=split(ENVIRON["want"], a, "\n"); for (i=1; i<=n; i++) w[a[i]]} $3=="" && ("suite-skip: " $1) in w {print $1, ENVIRON["why"]}' "$dir/asked" >> "$dir/open"
+        why=${need:+the change touches scripts/jira/: }$entry awk -F '\t' -v OFS='\t' '$3=="" {print $1, ENVIRON["why"]}' "$dir/asked" >> "$dir/open"
     fi
-}
-
-tests_github_live_run() {
-    local text=${1//$'\r'/} said
-    said=$(grep '^live-run:' <<< "$text") && [[ $said =~ ^live-run:\ $2\ passed\ [1-9][0-9]*\ red\ 0\ sha256\ [0-9a-f]{64}$ ]]
 }
 
 tests_github_lacks() {
@@ -124,6 +109,11 @@ tests_github_lacks() {
         [ -z "$line" ] || grep -Fxq -- "$line" <<< "$1" || { echo "$line"; return 0; }
     done <<< "$2"
     return 1
+}
+
+tests_github_live_run() {
+    local text=${1//$'\r'/} said
+    said=$(grep '^live-run:' <<< "$text") && [[ $said =~ ^live-run:\ $2\ passed\ [1-9][0-9]*\ red\ 0\ sha256\ [0-9a-f]{64}$ ]]
 }
 
 tests_github_yes() (
