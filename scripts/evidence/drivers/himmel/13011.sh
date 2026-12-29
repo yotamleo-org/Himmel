@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# evidence: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier.
+# evidence: before an ordinary shell command the changed plugin checks start no more of the fifteen counted tools than the number named here, and they give the same answer to every call tried here: allowed or refused. Still held: the generated pin file is an ordinary shell value file: its first line names the shell, each value is exported, and the wrapper and the switch command take that form. Still held: the hook table is generated from today's: only the listed entries get a new command, which carries today's command word for word, and that entry runs today's command once on any fault of the himmel runtime; before a command it refuses when the wrapper cannot answer. The Go core runs a check that matches its pinned version, refuses one that changed, finds the same helper files for every shell script as today's runner, judges a session's record as that runner does, and its registry loader and schema refuse a guard of an unknown tier. The write guard refuses these calls of a session: a write, a redirect and a copy into the program's folder, and the program's off command. Reading the folder, the state command and a test's own home go through.
 # verify: feature
-# mutate: scripts/himmel/go-phase.mjs::const wrapped = wanted.has(
-# billed-exempt: local Go tests with the standard library only
-# not-shown: the real runtime in a live session, because no hook table calls the wrapper yet (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git.
+# mutate: scripts/hooks/block-merged-pr-commit.sh::case "$raw_cmd" in *commit*) ;; *) exit 0 ;; esac
+# billed-exempt: local Go tests with the standard library only; the commands given to the plugin checks are hook input text and none of them is run
+# not-shown: the real runtime in a live session, because the hook table calls the runtime's wrapper for three after-call checks only and no program is placed until the switch-on command runs (https://docs.anthropic.com/en/docs/claude-code/hooks); the dispatcher, telemetry and other platforms, which run in Core CI; the Go program's own reading of the pin file, whose tests need outside Go modules and run in Core CI; and macOS. Requires Go from core/go.mod, Node and Git. Also not shown for the plugin checks: the time saved on a busy computer and a live session with the installed plugins.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -d core/internal/integrity ] || fail "no core/internal/integrity at this ref"
-for tool in go node git; do
+for tool in go node git jq; do
     command -v "$tool" >/dev/null 2>&1 || { echo "setup: $tool is required" >&2; exit 2; }
 done
 w="$(mktemp -d "${TMPDIR:?}/ev-13011.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
@@ -29,6 +29,24 @@ run() {
     echo "== $suite exit $rc"
     [ "$rc" = 0 ] || { bad="$bad $suite-rc$rc"; echo "   failed checks: $(grep -c '^FAIL ' "$w/out")"; }
 }
+
+echo "== the written pin file is a shell value file, and the wrapper takes that form alone"
+node scripts/himmel/go-phase.mjs --with-chain --list /dev/null --hooks-out "$w/hooks.json" --index-dir "$w/index" \
+    --pin-out "$w/pin.sh" --program-sha256 "$(printf '0%.0s' {1..64})" >"$w/out" 2>&1 || { cat "$w/out"; fail "the generator failed"; }
+[ -f "$w/pin.sh" ] || fail "the generator wrote no pin file"
+[ "$(head -n 1 "$w/pin.sh")" = "# shellcheck shell=bash" ] || fail "the first line of the pin file does not name the shell"
+values=$(sed 1d "$w/pin.sh" | wc -l)
+[ "$values" -gt 0 ] && [ "$(sed 1d "$w/pin.sh" | grep -c '^export PHASE_PIN_')" -eq "$values" ] || fail "a value of the pin file is not exported"
+[ "$(env -i PATH="$PATH" BASH_ENV="$w/pin.sh" bash -c env | grep -c '^PHASE_PIN_')" -eq "$values" ] ||
+    fail "a shell that reads the pin file does not hand its values on"
+eval "$(sed -n '/^pin_program() {/,/^}/p' scripts/himmel/phase-entry.sh)"
+takes() { name=shell-chain pin_program "$1" >/dev/null 2>&1; }
+takes "$w/pin.sh" || fail "the wrapper does not take the written pin file"
+sed 1d "$w/pin.sh" >"$w/pin.unnamed"
+! takes "$w/pin.unnamed" || fail "the wrapper takes a pin file without the line that names the shell"
+sed 's/^export //' "$w/pin.sh" >"$w/pin.plain"
+! takes "$w/pin.plain" || fail "the wrapper takes a pin file whose values are not exported"
+echo "   ok: $values values, each exported"
 
 echo "== the generated table, and nothing outside the list"
 run scripts/himmel/test-go-phase.sh "ok   " \
@@ -96,7 +114,6 @@ gotests() {
 
 gotests ./internal/integrity TestCleanMemberPasses TestTamperedGuardDenies TestTamperedSourcedLibDenies TestClosureParityWithNode TestSessionRecordVerdictAsTheRunner
 gotests ./internal/config TestDecodeRegistryRefusesUnknownTierAndMode
-
 (cd "$sandbox/core/internal/dispatch" && node -e '
 const item = require("./schema/registry.json").properties.guards.items;
 const valid = (g) => item.required.every((k) => k in g) &&
@@ -107,4 +124,92 @@ if (!valid(guard)) throw new Error("a complete guard is refused");
 if (valid({ ...guard, tier: "other" })) throw new Error("a guard of an unknown tier is accepted");
 ') || fail "the registry schema does not hold the guard tiers"
 
+echo "== the write guard refuses calls that place, change or switch the program"
+sandbox=$(cd "$sandbox" && pwd -P) || fail "no sandbox path"
+made="$sandbox/home"
+dot=.
+phase="$made/${dot}himmel/phase"
+mkdir -p "$phase" "$sandbox/own" || fail "no made-up home"
+guard() {
+    local want=$1 label=$2 payload=$3 rc
+    printf '%s' "$payload" | HOME="$made" bash scripts/hooks/block-himmel-config-writes.sh >/dev/null 2>&1
+    rc=$?
+    echo "   $label: exit $rc"
+    [ "$rc" = "$want" ] || fail "$label: exit $rc, not $want"
+}
+shell_call() { jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
+prog=scripts/himmel/phase-program.sh
+guard 2 "Write into the folder" "$(jq -nc --arg p "$phase/himmel" '{tool_name:"Write",tool_input:{file_path:$p}}')"
+guard 2 "redirect into the folder" "$(shell_call "echo x > $phase/live")"
+guard 2 "copy into the folder" "$(shell_call "cp built $phase/himmel")"
+guard 2 "off on the real home" "$(shell_call "bash $prog off")"
+guard 0 "read the record" "$(shell_call "cat $phase/placed")"
+guard 0 "state" "$(shell_call "bash $prog state")"
+guard 0 "on in a test's own home" "$(shell_call "HOME=$sandbox/own bash $prog on built 0000")"
+
+echo "== the plugin checks before a shell command"
+tree=$PWD
+mkdir -p "$w/shim" "$w/user/.claude/plugins" "$w/proj/.claude" "$w/wired/.claude" || { echo "setup: no scratch directory"; exit 2; }
+for tool in jq tr grep sed cat cut head tail dirname basename git awk uname date wc; do
+    real=$(command -v "$tool") || continue
+    printf '#!/bin/sh\necho %s >>"%s/log"\nexec %s "$@"\n' "$tool" "$w" "$real" >"$w/shim/$tool" || exit 2
+    chmod +x "$w/shim/$tool" || exit 2
+done
+
+printf '{"plugins":{"himmel-ops@himmel":[{"scope":"user"}]}}\n' >"$w/user/.claude/plugins/installed_plugins.json"
+printf '{"enabledPlugins":{"himmel-ops@himmel":true}}\n' >"$w/user/.claude/settings.json"
+printf '{}\n' >"$w/proj/.claude/settings.json"
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"bash block-infra-destroy.sh"}]}]}}\n' >"$w/wired/.claude/settings.json"
+for dir in "$w/proj" "$w/wired"; do
+    git init -q "$dir" || { echo "setup: git init"; exit 2; }
+done
+
+translate="$PWD/marketplace/plugins/himmel-guard/hooks/translate-tool-call.sh"
+destroy="$PWD/marketplace/plugins/himmel-guard/hooks/fences/hooks/block-infra-destroy.sh"
+
+answer() {
+    local project=$1 command=$2 payload
+    shift 2
+    payload=$(jq -cn --arg c "$command" --arg d "$w/$project" '{session_id:"ev",hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')
+    : >"$w/log"
+    (cd "$w/$project" && printf '%s' "$payload" |
+        HOME="$w/user" CLAUDE_PROJECT_DIR="$w/$project" PATH="$w/shim:$PATH" env -u CLAUDE_CONFIG_DIR bash "$@" >/dev/null 2>&1)
+    rc=$?
+    starts=$(wc -l <"$w/log")
+}
+
+bad=""
+counted() {
+    local name=$1 limit=$2
+    shift 2
+    answer proj "ls -la" "$@"
+    echo "$name: $starts programs started (limit $limit), exit $rc"
+    [ "$rc" = 0 ] || bad="$bad $name-exit-$rc"
+    [ "$starts" -le "$limit" ] || bad="$bad $name-$starts-over-$limit"
+}
+tried() {
+    local name=$1 want=$2 project=$3 command=$4
+    shift 4
+    answer "$project" "$command" "$@"
+    echo "$name, $command: exit $rc"
+    [ "$rc" = "$want" ] || bad="$bad $name-exit-$rc-not-$want"
+}
+
+echo "== programs started before an ordinary command"
+counted graphify 6 "$tree/scripts/hooks/block-graphify-egress.sh"
+counted merged-commit 2 "$tree/scripts/hooks/block-merged-pr-commit.sh"
+counted codex-exec 3 "$tree/scripts/hooks/block-rogue-codex-exec.sh"
+counted plugin-wrapper 17 "$translate" --himmel-skip "$destroy"
+
+echo "== the answers"
+tried graphify 2 proj "graphify extract ." "$tree/scripts/hooks/block-graphify-egress.sh"
+tried codex-exec 2 proj "codex exec --dangerously-bypass-approvals-and-sandbox hello" "$tree/scripts/hooks/block-rogue-codex-exec.sh"
+tried codex-exec 2 proj "Codex exec --dangerously-bypass-approvals-and-sandbox hello" "$tree/scripts/hooks/block-rogue-codex-exec.sh"
+tried codex-exec 0 proj "command -v codex exec" "$tree/scripts/hooks/block-rogue-codex-exec.sh"
+tried merged-commit 0 proj "git commit -m x" "$tree/scripts/hooks/block-merged-pr-commit.sh"
+tried plugin-wrapper 2 proj "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
+tried plugin-wrapper 0 proj "terraform plan" "$translate" --himmel-skip "$destroy"
+tried project-has-the-check 0 wired "terraform destroy -auto-approve" "$translate" --himmel-skip "$destroy"
+
+[ -z "$bad" ] || fail "${bad# }"
 echo "EVIDENCE-CLAIM holds"

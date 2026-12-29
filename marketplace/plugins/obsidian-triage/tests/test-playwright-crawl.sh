@@ -3,8 +3,7 @@
 # crawl-x tools and the storage_state path no longer exist).
 #
 # Scope: validates that playwright-crawl-youtube.mjs parses, the package.json
-# declares the right deps, the removed cookie-state tools stay gone, and the
-# crawler exits rc=2 with a clear message when the Scrapling venv is missing.
+# declares the right deps, and the crawler exits rc=2 with a clear message when the Scrapling venv is missing.
 #
 # Does NOT actually launch a browser or hit the network.
 

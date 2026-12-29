@@ -53,10 +53,10 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-wt-orphans.XXXXXX") || exit 1
 . "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 TMP_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 cd "$TMP_ROOT" || exit 1
-export HOME="$TMP_ROOT/home"
-export FRG_CHECK_HOME=1
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT"
+export HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/wtlogs" FRG_CHECK_HOME=1
 mkdir -p "$HOME"
-unset T3CODE_HOME T3_USERDATA
+unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
 case "$(canon_path "$HOME")" in "$TMP_ROOT"/*) ;; *) echo "setup: HOME is not under the fixture root" >&2; exit 1 ;; esac
 
 REPO="$TMP_ROOT/repo"
@@ -133,7 +133,6 @@ run_wt() {
         export FORGE=github
         export HANDOVER_DIR="$HANDOVER_ROOT"
         export HIMMEL_CONFIG_DIR="$TMP_ROOT/himmelcfg"
-        export HIMMEL_WORKTREE_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR-$TMP_ROOT/wtlogs}"
         export WORKTREE_ORPHAN_HOURS="${WORKTREE_ORPHAN_HOURS-0}"
         cd "${RUN_REPO:-$REPO}" || exit 1
         set +e
@@ -230,7 +229,8 @@ WT_RESUME=$(mk_wt resumed fix/resumed 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n\n# resume\n' "$WT_RESUME" > "$HANDOVER_ROOT/ACME-1-N1b-x-RESUME.md"
 WT_OLDRESUME=$(mk_wt oldresume fix/old-resume 1) || exit 1
 printf -- '---\nresume_cwd: %s\n---\n' "$WT_OLDRESUME" > "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md"
-old_ts=$(date -d '30 days ago' +%Y%m%d%H%M 2>/dev/null || date -v-30d +%Y%m%d%H%M) || { echo "setup: no date form for 30 days ago" >&2; exit 1; }
+age_ts() { date -d "$1" +%Y%m%d%H%M 2>/dev/null || date -v"$2" +%Y%m%d%H%M; } # gnu-ok: BSD date -v is the fallback
+old_ts=$(age_ts '30 days ago' '-30d') || { echo "setup: no date form for 30 days ago" >&2; exit 1; }
 touch -t "$old_ts" "$HANDOVER_ROOT/ACME-2-N2b-x-RESUME.md" || { echo "setup: touch -t failed" >&2; exit 1; }
 
 out=$(run_wt prune --orphans)
@@ -449,7 +449,8 @@ out=$(run_wt prune)
 printf '%s\t111\t2\told reason\n' "/unvisited/tree" > "$STUCK_TSV"
 mk_wt b11a feat/b11a 1 > /dev/null || exit 1
 WT_B11B=$(mk_wt b11b feat/b11b 1) || exit 1
-touch -d '2 hours ago' "$REPO/.git/worktrees/b11a/logs/HEAD" "$REPO/.git/worktrees/b11b/logs/HEAD"
+ts_2h=$(age_ts '2 hours ago' '-2H') || { echo "setup: no date form for 2 hours ago" >&2; exit 1; }
+touch -t "$ts_2h" "$REPO/.git/worktrees/b11a/logs/HEAD" "$REPO/.git/worktrees/b11b/logs/HEAD"
 listed_before=$(git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p')
 live_before=$(printf '%s\n' "$listed_before" | grep -c .)
 out=$(run_wt prune --time-budget 0)
@@ -727,7 +728,8 @@ git -C "$REPO2" remote add origin https://github.com/owner/repo.git
 HUSK="$REPO2/.claude/worktrees/husk"
 mkdir -p "$HUSK"
 printf 'x\n' > "$HUSK/leftover.txt"
-touch -d '3 days ago' "$HUSK/leftover.txt" "$HUSK"
+ts_3d=$(age_ts '3 days ago' '-3d') || { echo "setup: no date form for 3 days ago" >&2; exit 1; }
+touch -t "$ts_3d" "$HUSK/leftover.txt" "$HUSK"
 mkdir -p "$REPO2/.git/sweep-health"
 printf '%s\t111\t2\told reason\n' "$HUSK" > "$REPO2/.git/sweep-health/stuck.tsv"
 out=$(RUN_REPO="$REPO2" run_wt prune --time-budget 0)
@@ -741,9 +743,10 @@ HUSK_NM="$REPO2/.claude/worktrees/husk-nm"
 mkdir -p "$HUSK_CODEX/.codex" "$HUSK_NM/node_modules/p"
 printf 'x\n' > "$HUSK_CODEX/.codex/config.toml"
 printf 'x\n' > "$HUSK_NM/node_modules/p/f"
-find "$HUSK_CODEX" "$HUSK_NM" -exec touch -d '3 days ago' {} +
+find "$HUSK_CODEX" "$HUSK_NM" -exec touch -t "$ts_3d" {} +
 out=$(RUN_REPO="$REPO2" run_wt prune)
-touch -d '2 days ago' "$REPO2/.git/stray-quarantine/"husk-codex.*.himmel-quarantined-at "$REPO2/.git/stray-quarantine/"husk-nm.*.himmel-quarantined-at
+ts_2d=$(age_ts '2 days ago' '-2d') || { echo "setup: no date form for 2 days ago" >&2; exit 1; }
+touch -t "$ts_2d" "$REPO2/.git/stray-quarantine/"husk-codex.*.himmel-quarantined-at "$REPO2/.git/stray-quarantine/"husk-nm.*.himmel-quarantined-at
 out=$(RUN_REPO="$REPO2" run_wt prune)
 HUSK_Q="$REPO2/.git/stray-quarantine"
 q_codex=$(find "$HUSK_Q" -path '*husk-codex.*/.codex/config.toml')
@@ -1271,6 +1274,7 @@ for mode in fleet only; do
     expect_not "11433v $mode: no other prune is claimed" "$out" grepq "$out" -F "another prune"
 done
 
+expect_not "17: portability: suite uses portable touch -t instead of GNU relative timestamps" "" grep -qE 'touch[[:space:]]+-d' "$SCRIPT_DIR/test-worktree-orphans.sh"
 echo
 echo "Results: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

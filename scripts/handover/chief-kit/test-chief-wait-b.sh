@@ -710,7 +710,14 @@ sw_doc cs3 W1 '# ACME-1 — worker W1' WRAPPED
 rm -rf "$SWPROC"; sw_session 301 H1; sw_session 302 H2; sw_session 303 W1
 I="$(new_inbox cs3)"
 CLAUDE_SESSIONS_PROC="$SWPROC" CLAUDE_SESSIONS_PGREP="$STUB/pgrep.sh" CHIEF_WAIT_CLOSE="$STUB/close-doc.sh" CHIEF_WAIT_SWEEP_MAX=1 \
-    timeout -k 5 8 bash "$WAIT" "$I" --doc "$WORK/cs3/AT.md" --workers "N1.md" > "$WORK/cs3.out" 2>/dev/null; rc=$?
+    start "$I" "$WORK/cs3.out" --doc "$WORK/cs3/AT.md" --workers "N1.md"
+deadline=$((SECONDS + 60))
+while kill -0 "$WPID" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+    awk -F/ '$NF == "H1.md" { h1++ } $NF == "H2.md" { h2++ } $NF == "W1.md" { w++ }
+        END { exit !(h1 >= 2 && h2 >= 2 && w) }' "$STUB/close.calls" && break
+    sleep 0.1
+done
+stop_waiter "$WPID"
 check "(cs3) refusals ahead in the census never starve a later candidate past CHIEF_WAIT_SWEEP_MAX" "yes" "$(grep -qxF -- "$WORK/cs3/W1.md" "$STUB/close.calls" && echo yes)"
 check "(cs3) and the refused ones are still retried, more than once each" "yes|yes" "$([ "$(grep -cxF -- "$WORK/cs3/H1.md" "$STUB/close.calls")" -ge 2 ] && echo yes)|$([ "$(grep -cxF -- "$WORK/cs3/H2.md" "$STUB/close.calls")" -ge 2 ] && echo yes)"
 reset_stub; rm -f "$STUB"/rc.* "$STUB"/sleep.*

@@ -4,7 +4,7 @@
 // --throwaway-thread: starts one real T3 thread on the cheapest model and runs the single-thread rows against it.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
 import { startThrowawayThread } from "./throwaway-thread";
 import { refuseSudo } from "./no-sudo";
@@ -28,9 +28,13 @@ async function parent(): Promise<number> {
     console.log(`throwaway thread ${real.thread}: settle it when you are done`);
   }
 
+  const args = process.argv.slice(2);
+  const jsonIdx = args.indexOf("--json");
+  if (jsonIdx >= 0 && args[jsonIdx + 1]) args[jsonIdx + 1] = resolve(args[jsonIdx + 1]);
+
   const log = Bun.file(join(dir, "poller.log"));
   const world = new Blob([JSON.stringify({ dir, real })]);
-  const child = Bun.spawn([process.execPath, "--no-env-file", import.meta.path, "--child", ...process.argv.slice(2)], { cwd: dir, env, stdin: world, stdout: "inherit", stderr: log });
+  const child = Bun.spawn([process.execPath, "--no-env-file", import.meta.path, "--child", ...args], { cwd: dir, env, stdin: world, stdout: "inherit", stderr: log });
   const rc = await child.exited;
   if (rc !== 0) console.error(`harness: exit ${rc}; scratch and poller log kept in ${dir}`);
   else if (process.argv.includes("--keep")) console.error(`harness: scratch kept in ${dir}`);
