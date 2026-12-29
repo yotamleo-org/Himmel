@@ -48,9 +48,11 @@ if (process.argv[3] === "make") {
     const rows = Array.from({ length: 40 }, (_, i) => {
       const n = i + 1, sessionId = `1a000000-0000-4000-8000-${String(n).padStart(12, "0")}`, pid = String(30000 + n);
       writeFileSync(join(sessions, pid + ".json"), JSON.stringify({ sessionId, status: "busy" }));
-      const file = join(journals, sessionId + ".jsonl");
+      const file = join(journals, sessionId + ".jsonl"), subagents = join(journals, sessionId, "subagents");
       const blocks = n === 1 ? 279 : n <= 5 ? 35 : 14;
-      for (let b = 0; b < blocks; b++) appendFileSync(file, block);
+      // A recorded run may write no file above 10 MiB, so a session's journal goes on in its subagent transcripts.
+      mkdirSync(subagents, { recursive: true });
+      for (let b = 0; b < blocks; b++) appendFileSync(b < 9 ? file : join(subagents, `agent-${Math.floor(b / 9)}.jsonl`), block);
       appendFileSync(file, row({ id: "msg", role: "assistant", content: [{ type: "text", text: "hello" }], usage: { input_tokens: 2, output_tokens: 1 } }));
       return { pid, name: "worker" + n, doc: "", model: "opus", status: "" };
     });
@@ -61,7 +63,7 @@ if (process.argv[3] === "make") {
       writeFileSync(join(jira, key + ".md"), `---\nkey: "${key}"\nstatusCategory: "Done"\nstatus: "Done"\nupdated: "${ts}"\n---\n# ${key}: A generated title for the status page ${i}\n${"漢".repeat(1940)}`);
     }
     writeFileSync(join(state, "status-events.jsonl"), Array.from({ length: 85_000 }, (_, i) =>
-      JSON.stringify({ key: "PROJ-" + (i % 14_400), event: "pr-open", ts, pr: "#" + i, pad: "x".repeat(112) })).join("\n"));
+      JSON.stringify({ key: "PROJ-" + (i % 14_400), event: "pr-open", ts, pr: "#" + i, pad: "x".repeat(16) })).join("\n"));
   }
   process.exit(0);
 }
