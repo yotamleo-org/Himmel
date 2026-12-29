@@ -8,6 +8,18 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.164] — 2026-12-28
+
+### Fixed
+- If your vault has no saved template, the upgrade keeps your manual and adds only the missing Retrieval Routing section. It saves the template it compared so the next upgrade can merge changes automatically.
+- If you edit the manual during a merge, the upgrade stops before replacing your edit. A failed save leaves the version stamp unchanged so you can retry.
+- Fresh vault setup saves the original `_CLAUDE.md` for later upgrades only if the copy matches the template. Concurrent setup runs use separate temporary files.
+
+## [0.4.160] — 2026-12-28
+
+### Changed
+- `.gitleaks.toml`: one comment is reworded. The rules and the allowed values are the same.
+
 ## [0.4.158] — 2026-12-24
 
 ### Changed

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a ticket moved to another Jira project (Jira answers its old key with the new one) resolves as done under its old key, also when the new key is already tracked, so the jira source reads clean and the where-are-we refresh stamps its freshness marker instead of staying stale for days
 # verify: fix
-# mutate: scripts/where-are-we/collect.mjs:103
+# mutate: scripts/where-are-we/collect.mjs::else for (const key of unmatched) query(['list', '--jql', `key in (${key})`], [key]);
 # not-shown: the live Jira answer for a moved key, mocked here (https://developer.atlassian.com/), and the live digest age across 7 days
 set -u
 

@@ -13,8 +13,8 @@ printf '{"schemaVersion":2,"harness":"claude","items":[{"id":"set-item","kind":"
 printf '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":[],"lanesMeaningful":true,"alwaysOn":false}\n' > "$w/cache/install-profile.json"
 printf '{"enabledPlugins":{"gone@himmel":true}}\n' > "$HOME/.claude/settings.json"
 git init -q "$HOME"
-git -C "$HOME" -c core.hooksPath=/dev/null add .claude/settings.json
-git -C "$HOME" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t commit -q -m seed
+git -C "$HOME" add .claude/settings.json
+git -C "$HOME" -c user.name=t -c user.email=t commit -q -m seed
 
 bad=""
 echo "1. ensure --prune on a git-tracked settings file, without --write-tracked"
