@@ -44,7 +44,7 @@ chmod +x "$w/machine" "$w/sender" "$w/crontab"
 bad=""
 run() {
     TZ=UTC0 STUB_ANSWER="$w/answer" STUB_SENT="$w/sent" STUB_CRON="$w/cron" NIGHTLY_CRONTAB="$w/crontab" NIGHTLY_PRIMARY="$tree" NIGHTLY_REPO="$w/repo" NIGHTLY_POOL="$w/machine" \
-        NIGHTLY_MACHINE_ID=station NIGHTLY_STATE_DIR="$w/state" NIGHTLY_NOW="$now" \
+        NIGHTLY_MACHINE_ID="station" NIGHTLY_STATE_DIR="$w/state" NIGHTLY_NOW="$now" \
         CADENCE_ALERT_SEND_CMD="$w/sender" bash "$script" "$@" >"$w/out" 2>&1
     rc=$?
 }
