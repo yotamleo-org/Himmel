@@ -21,7 +21,7 @@ const after = (n) => a.slice(a.indexOf(n) + 2);
 if (a[1] === 'core-check') for (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);
 else if (a[1] === 'spec-check') for (const k of after('--mirror')) console.log('NO-SPEC ' + k);
 else if (a[1] === 'bucket-check') for (const k of after('--mirror')) console.log('IN ' + k + ' current=v1.1.3 via=mirror');
-else if (a[0] === 'live-test') console.log('{}');
+else if (a[0] === 'live-test') process.stdout.write(require('fs').readFileSync('scripts/jira/src/fixtures/live-test-none.json', 'utf8'));
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$w/route.sh" || broke "route stub"
 printf '#!/bin/sh\nexit 1\n' > "$w/forge-down.sh" || broke "forge stub"
