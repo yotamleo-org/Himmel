@@ -333,7 +333,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
             legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
         else
-            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return, then re-dispatch it with python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call, or give the GO by hand with verdict-go.sh or go.sh' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$(q "$kit")" "$(q "$jpspec")")"$'\n'
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return; if it ruled, save that verdict under the id %s (bash %s/verdict-go.sh prints the arguments); else send it out again with one Agent call from: python3 -I %s/gen-judge-brief.py %s --chief %s --dispatch-json' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$jpq" "$(q "$kit")" "$(q "$kit")" "$(q "$jpspec")" "$(q "${CHIEF_SESSION_NAME:-${HIMMEL_BUS_NAME:-chief}}")")"$'\n'
         fi
         continue
     fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: write-verdict.sh signs a ruled skip into a judge's GO only with a line of evidence for that test; with that GO for exactly this commit and a line in the pull request's text, pr-check-prepublish.sh check --tests github certifies a change whose list holds a test no machine runs, calls the test a ruled skip in the certificate, and verify accepts it; it refuses and names the test when the GO lacks the line, when the text lacks it, or when the change touches the test, and verify refuses once the GO is gone.
+# evidence: write-verdict.sh signs a ruled skip into a judge's GO only with a line of evidence for that test; with that GO for exactly this commit and a line in the pull request's text, pr-check-prepublish.sh check --tests github certifies a change whose list holds a test no machine runs, the opt-in live Jira test included, calls the test a ruled skip in the certificate, and verify accepts it; it refuses and names the test when the GO lacks the line, when the text lacks it, or when the change touches the test, and verify refuses once the GO is gone.
 # verify: feature
-# mutate: scripts/lib/tests-github.sh::elif said=$(tests_github_lacks "$header" "$lines"); then
+# mutate: scripts/lib/tests-github.sh::printf '%s\t2912\n' scripts/jira/live/jira-live.test.ts
 # not-shown: a left-out test that goes to a test machine, two judges at one version, a recorded failure, and lists that cannot be read, which test-pr-check-prepublish-b.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the range checks, the secret and leak scanners, the signed-spec gate for core files, the evidence decision and the review, which are stand-ins that pass here (https://github.com/yotamleo-org/Himmel)
 # not-shown: a judge in a real T3 thread; the thread's record and GitHub's answer about the open pull request are stand-ins here (https://github.com/yotamleo-org/Himmel)
@@ -18,7 +18,7 @@ export HIMMEL_TMP_ROOT=$case_dir/tmp HOME=$case_dir/home
 home=$case_dir/himmel
 repo=$case_dir/repo
 cert=$repo/.git/cr-prepublish/topic
-hop=scripts/handover/test-hop.sh
+hop=scripts/test-install-symmetry-vm.sh
 sample=scripts/test-sample.sh
 mkdir -p "$home/scripts" "$HOME" "$case_dir/bin" || fail setup-folders
 cp -R scripts/cr scripts/guardrails scripts/lib scripts/lanes scripts/handover scripts/hooks scripts/judge-dir.sh scripts/chokepoints.json "$home/scripts/" || fail setup-programs
@@ -55,6 +55,9 @@ printf '%s\tpr\tfixture\n' "$sample" "$hop" > "$repo/scripts/ci/suite-tiers.tsv"
 printf 'skip\t%s\tneeds a live program\n' "$hop" > "$repo/scripts/ci/suite-reasons.tsv"
 echo 'title = "sample"' > "$repo/.gitleaks.toml"
 : > "$repo/.leak-classes-ignore"
+live=scripts/jira/live/jira-live.test.ts
+subject=scripts/lib/live-subject.sh
+{ mkdir -p "$repo/scripts/jira/live" && echo "const subject = 'live-subject.sh';" > "$repo/$live" && echo 'exit 0' > "$repo/$subject"; } || fail setup-live-test
 { git -C "$repo" add -A && git -C "$repo" commit -qm "chore: base" && git -C "$repo" push -q origin main 2> /dev/null && git -C "$repo" fetch -q origin; } || fail setup-commit
 echo 'fix: sample' > "$case_dir/title"
 printf 'sample\n\nRuled skip: %s\n' "$hop" > "$case_dir/body"
@@ -123,5 +126,14 @@ change "$hop"
 SY_OPTION=--tests-by-github SY_SKIP=$hop sy_sign touched GO "$head" topic - || fail setup-touched-go
 refused "the change touches the test" touched-test
 grep -Fq "the change touches $hop" <<< "$out" || { tail -n 5 <<< "$out"; fail touched-test-reason-not-named; }
+
+git -C "$repo" checkout -q -B topic origin/main || fail setup-live-branch
+{ echo 'exit 0 # changed' >> "$repo/$subject" && git -C "$repo" commit -qam "fix: live subject" && head=$(git -C "$repo" rev-parse HEAD); } || fail setup-live-change
+printf 'sample\n\nRuled skip: %s\n' "$live" > "$case_dir/body"
+SY_OPTION=--tests-by-github SY_SKIP=$live sy_sign live GO "$head" topic - 2> "$case_dir/live-writer" || fail live-go-with-the-line-not-written
+ask
+echo "the opt-in live Jira test, a GO with the line and a line in the text: exit $rc, certificate $given"
+[ "$rc:$given" = 0:yes ] || { tail -n 5 <<< "$out"; fail live-test-skip-not-certified; }
+grep -Fxq "ran skip $live ruled skip, decision 2912, live/judge" "$cert" || fail live-skip-not-in-the-certificate
 
 echo "EVIDENCE-CLAIM holds"

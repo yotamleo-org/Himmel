@@ -387,7 +387,7 @@ test(
     const { java, pidFile } = sleepyJava(fakes);
     const child = startCommand(path.join(corpus, "DieHard"), parent, { java, tmpdir });
     const exited = once(child, "exit");
-    while (!fs.existsSync(pidFile)) await sleep(20);
+    while (!fs.existsSync(pidFile) || !read(pidFile)) await sleep(20);
     child.kill("SIGKILL");
     await exited;
     await assertGone(Number(read(pidFile)));
@@ -461,7 +461,7 @@ for (const signal of ["SIGINT", "SIGTERM"] satisfies NodeJS.Signals[]) {
         return {
           dir: path.join(corpus, "DieHard"),
           ...fake,
-          reached: () => fs.existsSync(fake.pidFile),
+          reached: () => fs.existsSync(fake.pidFile) && read(fake.pidFile) !== "",
         };
       });
       await assertGone(Number(read(pidFile)));
@@ -498,7 +498,14 @@ for (const signal of ["SIGINT", "SIGTERM"] satisfies NodeJS.Signals[]) {
       signalWhile(signal, () => ({
         dir: gridCase(150),
         reached: (parent) => {
-          for (const f of fs.readdirSync(parent, { recursive: true, encoding: "utf8" }))
+          let files: string[];
+          try {
+            files = fs.readdirSync(parent, { recursive: true, encoding: "utf8" });
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+            throw error;
+          }
+          for (const f of files)
             if (
               path.basename(f) === "chart.mmd" &&
               fs.statSync(path.join(parent, f), { throwIfNoEntry: false })?.size
@@ -863,7 +870,7 @@ test("a view that ends the check while TLC runs stops TLC, and the command exits
     java,
     view: writeView(
       'import fs from "node:fs";\n' +
-        `setInterval(() => fs.existsSync(${JSON.stringify(pidFile)}) && process.exit(1), 20);\n` +
+        `setInterval(() => fs.existsSync(${JSON.stringify(pidFile)}) && fs.readFileSync(${JSON.stringify(pidFile)}, "utf8") && process.exit(1), 20);\n` +
         "export const state = (v) => JSON.stringify(v);\n",
     ),
   });

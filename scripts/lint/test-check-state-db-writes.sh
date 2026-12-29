@@ -125,6 +125,10 @@ want "LG6 explicit bad file fails" 1
 lint ./scripts/other/w.sh
 want "LG6 explicit ./ spelling is still scanned" 1
 mkroot
+put "scripts/other/w space.sh" "$W"
+lint
+named "LG6 a name with a space is still scanned" "scripts/other/w space.sh:1 sqlite3"
+mkroot
 put scripts/other/n.sh "sqlite3 -readonly $DB 'select 1'"
 put scripts/state/n.sh "$W"
 lint --names
