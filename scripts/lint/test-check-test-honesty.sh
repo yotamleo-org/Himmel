@@ -265,7 +265,7 @@ assert_has() {
 }
 
 in_lines() {
-    printf '%s\n' "$2" | grep -qxF -- "$1"
+    grep -qxF -- "$1" <<<"$2"
 }
 
 case_i6_surface() {

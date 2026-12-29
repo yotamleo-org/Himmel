@@ -167,7 +167,7 @@ else
   exit 1
 fi
 
-echo "[2/9] Installing git hooks (pre-commit, pre-push, commit-msg)..."
+echo "[2/9] Installing git hooks (pre-commit, pre-push, commit-msg, reference-transaction, post-checkout)..."
 pre-commit install
 if ! bash "$REPO_ROOT/scripts/hooks/install-commit-slots.sh"; then
   echo "  WARNING: commit slots not installed (see above). Setup continues." >&2
@@ -180,6 +180,7 @@ pre-commit install --hook-type commit-msg
 if ! bash "$REPO_ROOT/scripts/hooks/install-main-ref-transaction.sh"; then
   echo "  WARNING: main-branch reference-transaction guard not installed (see above). Setup continues." >&2
 fi
+bash "$REPO_ROOT/scripts/hooks/install-worktree-owner-hook.sh" || echo "  WARNING: worktree owner hook not installed. Setup continues without owner records." >&2
 
 echo "[3/9] Installing Jira + Bitbucket CLIs..."
 if command -v node &>/dev/null; then
