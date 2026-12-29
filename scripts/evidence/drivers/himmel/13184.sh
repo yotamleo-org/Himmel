@@ -19,6 +19,8 @@ bad=""
 for tree in shipped weakened; do
     mkdir -p "$w/$tree/scripts" || exit 2
     cp -R scripts/hooks scripts/lib scripts/cr "$w/$tree/scripts/" || exit 2
+    mkdir -p "$w/$tree/scripts/handover" || exit 2
+    cp scripts/handover/merge-on-green.sh "$w/$tree/scripts/handover/" || exit 2
     awk '/^g_/ && !/^g_(detector|harness)\(/ { print; print "return 0"; next } { print }' "$suite" >"$w/$tree/$suite" || exit 2
 done
 awk -v r="$refusal" '$0 == r { print "if false; then"; next } { print }' "$hook" >"$w/weakened/$hook" || exit 2
