@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the last check's pool takes its day limit from vm.places, so a setting above 120 admits start 121, a setting of 50 refuses start 51, and a start the wallet would pay is refused, all against a fake boat CLI.
 # verify: fix
-# mutate: scripts/vm/boat/boat-pool.sh::.nextStartDollars == 0' <<<"$1"
+# mutate: scripts/vm/boat/boat-pool.sh::INCLUDED_ONLY=1
 # not-shown: a real boat.dev account; nothing is started or bought there (https://docs.boat.dev/billing.md)
 # not-shown: the waiting on a day refusal and the printed reason, which the last check's own suite covers (https://github.com/yotamleo-org/Himmel)
 set -u

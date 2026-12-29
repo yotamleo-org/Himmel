@@ -414,6 +414,9 @@ jq -c '. + {extra_starts: "wallet", auto_topup: "off", wallet_dollars: 8}' "$CAS
 fake '.keepGoing = {mode: "wallet", enabled: false} | .wallet = {balanceDollars: 5} | .startLimitsWithWallet = {perDay: 6000, perHour: 2400, perMinute: 240} | .nextStartDollars = 0.5 | .starts.day.used = 200'
 pool acquire --billed --pool wallet-paid --max-starts-per-day place
 check "a start the wallet would pay: refused" said "admission refused: included-starts-used"
+fake 'del(.nextStartDollars)'
+pool acquire --billed --pool wallet-unpriced --max-starts-per-day place
+check "a missing price: refused" said "admission refused: next-start-paid"
 check "no refused row sent a start" calls_are new "$starts"
 
 echo "== idle sandboxes are deleted =="
@@ -1825,6 +1828,17 @@ SH
     check "b7: the wallet record, a paid start past the day of the plan" rc_is 0
     own_pool paid-place --max-starts-per-day place
     refused "b7: place budget, the same paid start" included-starts-used
+    fake '.wallet.balanceDollars = 9'
+    own_pool changed-place --max-starts-per-day place
+    refused "b7: place budget, a paid start and a changed wallet keeps its name" wallet-changed
+    good_limits
+    fake '.keepGoing.enabled = true'
+    own_pool invoice-place --max-starts-per-day place
+    refused "b7: place budget, a paid start with the invoice on keeps its name" extra-starts-not-wallet
+    good_limits
+    fake 'del(.nextStartDollars)'
+    own_pool unpriced-place --max-starts-per-day place
+    refused "b7: place budget, a missing price" next-start-paid
     good_limits
     fake '.nextStartDollars = 0 | .starts.day.used = 3'
     own_pool swap-place --max-starts-per-day place --max-sandboxes 1

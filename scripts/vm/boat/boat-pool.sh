@@ -304,7 +304,6 @@ admit_swap() {
     [ "$PLAN" = paid100 ] || { admit_start; return; }
     answer="$(answer_with_yeses)" || { rc=$?; echo "$answer"; return "$rc"; }
     now
-    included "$answer" || { echo included-starts-used; return 4; }
     boat_grant look "$answer" "$LONGEST" ""
 }
 unplace() {
@@ -330,8 +329,7 @@ claim() {
         --arg slot "$slot" --argjson pid "$$" --argjson until $((NOW + 900)) >/dev/null || die 2 "$MALFORMED"
     if reason="$(answer_with_yeses)"; then
         now
-        if ! included "$reason"; then reason=included-starts-used rc=4
-        elif reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
+        if reason="$(boat_grant start "$reason" "$LONGEST" "$slot")"; then boat_unlock; return 0; else rc=$?; fi
     else rc=$?; fi
     boat_unlock
     unplace "$slot"
@@ -1399,7 +1397,9 @@ while [ "$#" -gt 0 ]; do
         --max-sandboxes) int "$1" "$2" 1 100; MAX="$2" ;;
         --idle-ttl-secs) int "$1" "$2" 1 86400; IDLE_TTL="$2" IDLE_SET=1 ;;
         --max-starts-per-day)
-            if [ "$2" = place ]; then DAY_BUDGET=1000000 INCLUDED_ONLY=1
+            if [ "$2" = place ]; then
+                DAY_BUDGET=1000000
+                INCLUDED_ONLY=1
             else int "$1" "$2" 0 1000; DAY_BUDGET="$2" INCLUDED_ONLY=0; fi ;;
         --timeout) int "$1" "$2" 1 7200; TIMEOUT="$2" ;;
         --interval) int "$1" "$2" 1 3600; INTERVAL="$2" ;;
