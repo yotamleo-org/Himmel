@@ -24,6 +24,23 @@ case "$out" in *e.sh:2*) ok "T1 flags an unprofiled command emitted by echo" ;; 
 case "$out" in *a.sh:2*) ok "T1 flags unprofiled site" ;; *) bad "T1 did not flag a.sh: $out" ;; esac
 case "$out" in *b.sh*|*c.sh*|*d.sh*) bad "T1 flagged a covered site: $out" ;; *) ok "T1 covered sites pass" ;; esac
 
+mkdir -p "$T/scripts/vm/install-check" "$T/scripts/other/install-check"
+for f in vm/install-check/lib.sh vm/elsewhere.sh other/install-check/lib.sh; do
+    printf '#!/usr/bin/env bash\nclaude -p "hi"\n' > "$T/scripts/$f"
+done
+out="$(node "$SCAN" "$T")"
+case "$out" in *scripts/vm/install-check/*) bad "T3 asked the install check for a profile: $out" ;; *) ok "T3 a start in scripts/vm/install-check/ is not asked for a profile" ;; esac
+case "$out" in *vm/elsewhere.sh:2*) ok "T3 the same line beside that folder is refused" ;; *) bad "T3 did not flag vm/elsewhere.sh: $out" ;; esac
+case "$out" in *other/install-check/lib.sh:2*) ok "T3 the same line in another folder of that name is refused" ;; *) bad "T3 did not flag other/install-check: $out" ;; esac
+
+mkdir -p "$T/home/.claude"; printf '{}\n' > "$T/home/.claude/settings.json"
+for f in session upgrade; do
+    said="$(env -i PATH="$PATH" HOME="$T/home" bash "$REPO/scripts/vm/install-check/$f.sh" HEAD 2>&1)"; rc=$?
+    case "$rc $said" in "125 "*"not a throwaway test machine"*) ok "T4 $f.sh refuses a machine that does not say it is a test machine" ;; *) bad "T4 $f.sh without the sign: rc=$rc $said" ;; esac
+    said="$(env -i PATH="$PATH" HOME="$T/home" CI=true bash "$REPO/scripts/vm/install-check/$f.sh" HEAD 2>&1)"; rc=$?
+    case "$rc $said" in "125 "*"not a throwaway machine, nothing was done"*) ok "T4 $f.sh refuses a machine with a user's own settings" ;; *) bad "T4 $f.sh over a user's settings: rc=$rc $said" ;; esac
+done
+
 out="$(node "$SCAN" "$REPO")" || { bad "T2 scanner failed on the real tree"; out=""; }
 if [ -z "$out" ] && [ "$FAIL" -eq 0 ]; then ok "T2 every launch site applies a profile or is allowlisted"; else bad "T2 unprofiled launch sites:"; echo "$out"; fi
 
