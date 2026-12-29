@@ -504,13 +504,6 @@ scripts/handover/chief-kit/test-gh-read.sh	17
 scripts/handover/chief-kit/test-go.sh	372
 scripts/handover/chief-kit/test-grant-round.sh	41
 scripts/handover/chief-kit/test-handoff-facts.sh	1
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
-scripts/handover/chief-kit/test-headed-arm-worker.sh	188
-scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	248
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	164
-scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
-scripts/handover/chief-kit/test-headed-arm-worker-f.sh	148
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
 scripts/handover/chief-kit/test-inbox-audit.sh	0
@@ -588,7 +581,6 @@ scripts/handover/test-auto-commit.sh	3
 scripts/handover/test-breadcrumb.sh	3
 scripts/handover/test-bug.sh	1
 scripts/handover/test-bugs-dashboard.sh	0
-scripts/handover/test-bus-idle-waker.sh	153
 scripts/handover/test-cache-health-line.sh	0
 scripts/handover/test-compound-distill.sh	5
 scripts/handover/test-compound-extract.sh	1
@@ -597,10 +589,7 @@ scripts/handover/test-flush.sh	2
 scripts/handover/test-friction-gate-docs.sh	0
 scripts/handover/test-generate-morning-briefing.sh	28
 scripts/handover/test-handover-root-dotenv.sh	18
-scripts/handover/test-headed-arm-tabs.sh	75
-scripts/handover/test-headed-arm.sh	265
 scripts/handover/test-jira-dist-primary-4456.sh	4
-scripts/handover/test-konsole-macos.sh	22
 scripts/handover/test-worker-handoff-threshold-docs.sh	0
 scripts/handover/test-worker-resume-brief.sh	5
 scripts/handover/test-worker-timeline.sh	8
@@ -1459,11 +1448,9 @@ scripts/handover/chief-kit/test-chief-wait-stream.sh	336
 scripts/handover/chief-kit/test-chief-wait-t3-relay.sh	80
 scripts/handover/chief-kit/test-drift-brief.sh	14
 scripts/handover/chief-kit/test-go-batch.sh	53
-scripts/handover/chief-kit/test-launch-confirm.sh	7
 scripts/handover/chief-kit/test-orphan-scan.sh	4
 scripts/handover/chief-kit/test-owe.sh	30
 scripts/handover/chief-kit/test-proof-completion.sh	228
-scripts/handover/chief-kit/test-readiness-worker.sh	13
 scripts/handover/chief-kit/test-readiness.sh	5
 scripts/handover/chief-kit/test-spec-cc.sh	0
 scripts/handover/chief-kit/test-spec-signer-alert.sh	0
@@ -1601,7 +1588,6 @@ scripts/handover/chief-kit/test-tick-workers.sh	187
 scripts/handover/chief-kit/test-worker-token.sh	92
 scripts/handover/chief-kit/test-write-verdict-t3.sh	11
 scripts/handover/test-compact-restore.sh	21
-scripts/handover/test-headed-arm-signer.sh	24
 scripts/handover/test-merge-on-green-interaction.sh	107
 scripts/handover/test-pr-merge-bitbucket.sh	15
 scripts/handover/test-workflow-chain-e2e.sh	23

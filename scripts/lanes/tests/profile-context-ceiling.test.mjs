@@ -32,14 +32,6 @@ function fixture(t, reg = registry()) {
     HIMMEL_DENIAL_ACK_DIR: join(dir, 'acks'), XDG_RUNTIME_DIR: dir,
     UNGUARDED_LAUNCH_OK: '1', HEADED_ARM_CPUSLICE: 'off' } };
 }
-function launch(f, profile, extra = {}) {
-  return spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/chief-kit/headed-arm-worker.sh'),
-    '--dry-run', '--profile', profile, 'ACME-4021-fixture', join(f.dir, 'brief.md'),
-    join(f.dir, 'signal'), '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
-  { cwd: f.dir, env: { ...f.env, ...extra }, encoding: 'utf8', timeout: 20000 });
-}
-const SIZE = /--autocompact [0-9]|autocompact=[0-9]|AUTOCOMPACT=[0-9]/;
-
 test('context resolver answers a mode and no size', () => {
   const r = registry();
   delete r.profiles['worker-impl'].contextMode;
@@ -58,85 +50,3 @@ for (const value of ['auto', null]) {
     assert.ok(PP.validateRegistry(r).some((e) => e.includes('contextMode')), 'invalid context field was accepted');
   });
 }
-test('a standard worker launch passes no size', (t) => {
-  const result = launch(fixture(t), 'worker-impl');
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /autocompact=auto/);
-  assert.doesNotMatch(result.stdout, SIZE);
-});
-test('a 1m design launch passes no size', (t) => {
-  const result = launch(fixture(t), 'design');
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /autocompact=auto/);
-  assert.match(result.stdout, /context=1m \(profile design contextMode 1m\)/);
-  assert.doesNotMatch(result.stdout, SIZE);
-  assert.doesNotMatch(result.stdout, /operator-ruling/);
-});
-test('brief explanation alone does not elevate a standard profile', (t) => {
-  const f = fixture(t);
-  writeFileSync(join(f.dir, 'brief.md'), BRIEF_HEAD + '> **Context:** 1m — operator-ruling: fixture authorization\n');
-  const result = launch(f, 'worker-impl');
-  assert.equal(result.status, 0, result.stderr);
-  assert.doesNotMatch(result.stdout, /context=1m/);
-});
-test('WORKER_SESSION_CONTEXT plus a brief explanation permits the sanctioned override', (t) => {
-  const f = fixture(t);
-  writeFileSync(join(f.dir, 'brief.md'), BRIEF_HEAD + '> **Context:** 1m — operator-ruling: fixture authorization\n');
-  const result = launch(f, 'worker-impl', { WORKER_SESSION_CONTEXT: '1m' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /context=1m \(operator-ruling\)/);
-  assert.match(result.stdout, /autocompact=auto/);
-});
-test('a design profile still refuses WORKER_SESSION_CONTEXT without a brief explanation', (t) => {
-  const result = launch(fixture(t), 'design', { WORKER_SESSION_CONTEXT: '1m' });
-  assert.equal(result.status, 2, result.stdout + result.stderr);
-});
-test('bare WORKER_SESSION_CONTEXT=1m on a standard profile remains refused', (t) => {
-  const result = launch(fixture(t), 'worker-impl', { WORKER_SESSION_CONTEXT: '1m' });
-  assert.equal(result.status, 2, result.stdout + result.stderr);
-});
-test('worker launcher refuses a malformed context mode even on dry-run', (t) => {
-  const r = registry(); r.profiles.design.contextMode = 'auto';
-  const result = launch(fixture(t, r), 'design');
-  assert.equal(result.status, 2, result.stdout + result.stderr);
-  assert.match(result.stderr, /contextMode/);
-});
-for (const extra of [
-  { HEADED_ARM_CONTEXT_PROFILE: 'design' },
-  { HEADED_ARM_CONTEXT_PROFILE: 'design', HEADED_ARM_WORKER_PROFILES: join(ROOT, 'scripts/lanes/plugin-profiles.mjs') },
-]) {
-  test(`direct chief ignores ambient profile inputs ${JSON.stringify(extra)}`, (t) => {
-    const f = fixture(t);
-    f.env.KONSOLE_CMD = BASH_BIN;
-    f.env.PGREP_CMD = BASH_BIN;
-    const launchConsole = (env) => spawnSync(BASH_BIN,
-      [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-        'ACME-4094-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
-        '99999999999', join(f.dir, 'launch.log'), 'claude-sonnet-5-5'],
-      { cwd: f.dir, env, encoding: 'utf8', timeout: 20000 });
-    const baseline = launchConsole(f.env);
-    const result = launchConsole({ ...f.env, ...extra });
-    assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
-    assert.match(baseline.stdout, /context=1m \(default\)/);
-    assert.match(baseline.stdout, /--autocompact auto/);
-    assert.equal(result.status, baseline.status, result.stdout + result.stderr);
-    const sessionDir = /(TMPDIR=[^\s]*\/himmel_tmp\/(?:[^\s/]+\/)*)session\.[A-Za-z0-9]+(?=[\s'"]|$)/g;
-    const norm = (s) => s.replace(sessionDir, '$1session.<id>');
-    assert.match(norm(baseline.stdout), /TMPDIR=\S*\/himmel_tmp\/\S*session\.<id>/);
-    const changed = baseline.stdout.replace('CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1', 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=0');
-    assert.notEqual(changed, baseline.stdout);
-    assert.notEqual(norm(changed), norm(baseline.stdout));
-    assert.equal(norm(result.stdout), norm(baseline.stdout));
-    assert.equal(norm(result.stderr), norm(baseline.stderr));
-  });
-}
-
-test('headed chief launcher validates the profile before rendering argv', (t) => {
-  const r = registry(); r.profiles.chief.contextMode = 'auto';
-  const f = fixture(t, r);
-  const result = spawnSync(BASH_BIN, [join(ROOT, 'scripts/handover/headed-arm.sh'), '--dry-run',
-    'ACME-4021-chief-fixture', join(f.dir, 'brief.md'), join(f.dir, 'signal'),
-    '99999999999', join(f.dir, 'launch.log')], { cwd: f.dir, env: f.env, encoding: 'utf8' });
-  assert.equal(result.status, 2, result.stdout + result.stderr);
-  assert.match(result.stderr, /contextMode/);
-});

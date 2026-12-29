@@ -35,7 +35,6 @@ unset CLAUDE_GLM_CONFIG_DIR
 unset WORKER_SESSION_CONTEXT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
-WORKER="$HERE/headed-arm-worker.sh"
 tmp_root="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_root)" || exit 1
 mkdir -p "$tmp_root"
 tmp="$(mktemp -d "$tmp_root/brief-lint.XXXXXX")" || exit 1; trap 'rm -rf "$tmp"' EXIT
@@ -763,10 +762,7 @@ rl_argv "N10 a poisoned GIT_DIR still reads o/r" "$LN10" '-R o/r'
 LZ="$RL/z-log"
 rl_run "$RL_KIT" "$LZ" "$tmp/bug_ran.md"
 rl_check "Z a ran doc whose key is a plain BYPASS reads no gh" 0 0 "$LZ" '!relaunch-exempt'
-rl_doc "$RL/l/${KP}-9640-N1-x-2026-11-26.md" 1; LL="$RL/l/log"
-rc=0; out="$(BRIEF_LINT_GH="$RL_GH" STUB_LOG="$LL" STUB_MODE=ok STUB_JSON="$RL_OPEN" BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" HEADED_ARM_WORKER_PREFLIGHT="$tmp/preflight.sh" WORKER_SESSION_REPO="$tmp" \
-    bash "$RL_KIT/scripts/handover/chief-kit/headed-arm-worker.sh" --dry-run --profile worker-impl "${KP}-9999-x" "$RL/l/${KP}-9640-N1-x-2026-11-26.md" "$tmp/signal" 9999999999 "$tmp/log" claude-sonnet-5-5 2>&1)" || rc=$?
-{ grep -Fq 'bypass=' <<< "$out" && grep -Fq 'relaunch-exempt' <<< "$out"; } && ok "L the launcher shows the relaunch-exempt line" || bad "L launcher output (rc=$rc): $out"
+rl_doc "$RL/l/${KP}-9640-N1-x-2026-11-26.md" 1
 rm -f "$NEEDS/${KP}-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
 SPECLINE="$tmp/cg-specline"; mkdir -p "$SPECLINE"
 cg_ticket "$KP"-9477 Task Medium

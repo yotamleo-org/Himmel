@@ -1532,7 +1532,7 @@ test('lane-impl, lane-review and lane-content keep the floor and lean-skills; th
   }
   const brief = readFileSync(join(root, 'docs', 'handover', 'chief-adhd-brief.md'), 'utf8');
   assert.match(brief, /^# Chief reply style/);
-  for (const launcher of [['scripts', 'handover', 'headed-arm.sh'], ['scripts', 'handover', 'chief', 'chief.sh']]) {
+  for (const launcher of [['scripts', 'handover', 'chief', 'chief.sh']]) {
     assert.match(readFileSync(join(root, ...launcher), 'utf8'), /chief-adhd-brief\.md/, `${launcher.at(-1)} wires the chief brief`);
   }
 });

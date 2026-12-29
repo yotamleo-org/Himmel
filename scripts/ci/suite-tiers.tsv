@@ -429,13 +429,6 @@ scripts/handover/chief-kit/test-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-grant-round.sh	pr	trust-path
 scripts/handover/chief-kit/test-handoff-facts.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-handover-token-grammar.sh	local	new since the audit, behaviour suite
-scripts/handover/chief-kit/test-headed-arm-worker.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-b.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-e.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-f.sh	pr	trust-path
-scripts/handover/chief-kit/test-headed-arm-worker-env.sh	pr	trust-path
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/chief-kit/test-ice-followups.sh	local	new since the audit, behaviour suite
@@ -521,7 +514,6 @@ scripts/handover/test-auto-commit.sh	local	behaviour suite, 0 catches in the 400
 scripts/handover/test-breadcrumb.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bug.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-bugs-dashboard.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-bus-idle-waker.sh	pr	trust-path
 scripts/handover/test-cache-health-line.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-compound-distill.sh	local	behaviour suite, new
 scripts/handover/test-compound-extract.sh	local	behaviour suite, new
@@ -530,11 +522,8 @@ scripts/handover/test-flush.sh	local	behaviour suite, 0 catches in the 400-PR au
 scripts/handover/test-friction-gate-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-generate-morning-briefing.sh	pr	flow-miss
 scripts/handover/test-handover-root-dotenv.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-headed-arm-tabs.sh	local	new since the audit, behaviour suite
-scripts/handover/test-headed-arm.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-hop.sh	local	new since the audit, behaviour suite
 scripts/handover/test-jira-dist-primary-4456.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-scripts/handover/test-konsole-macos.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-handoff-threshold-docs.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-resume-brief.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/handover/test-worker-timeline.sh	local	behaviour suite, 0 catches in the 400-PR audit window
@@ -1206,7 +1195,6 @@ scripts/testing/test-claude-mock-turn.sh	local	new since the audit, behaviour su
 scripts/testing/test-documented-commands.sh	pr	guard
 scripts/testing/test-fakekey-claude-startup.sh	local	new since the audit, behaviour suite
 scripts/testing/test-flow-commit-push.sh	flow	flow:commit-push
-scripts/testing/test-mock-consult-sandbox.sh	pr	guard
 scripts/testing/test-mock-hook-live-turn.sh	local	new since the audit, behaviour suite
 scripts/testing/test-mock-hook-smoke.sh	local	new since the audit, behaviour suite
 scripts/testing/test-unwired-hooks.sh	pr	static-gate
@@ -1333,6 +1321,5 @@ scripts/handover/chief/test-chief-b.sh	local	legacy headed/waiter/tick suite, mo
 scripts/handover/chief/test-chief-c.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
-scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
 scripts/ci/test-check-double-start.sh	pr	guard

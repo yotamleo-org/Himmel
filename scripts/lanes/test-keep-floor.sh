@@ -405,7 +405,6 @@ kf_group1() {
 KF_G2_SUITES=(
   scripts/hooks/test-block-worker-write-fence.sh
   scripts/hooks/test-guard-t3-thread-tools.sh
-  scripts/handover/chief-kit/test-headed-arm-worker.sh
   scripts/hooks/test-record-hook-integrity.sh
   scripts/hooks/test-hook-rewrite-integrity.sh
   scripts/hooks/test-wired-hooks-integrity-resolution.sh

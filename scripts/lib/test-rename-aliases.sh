@@ -591,7 +591,6 @@ reject_old_flag scripts/eval/cache-health-cadence.sh --console 64 run --console
 reject_old_flag scripts/eval/lane-quality/pilot-4869/pilot.sh --console 1 init --console
 reject_old_flag scripts/handover/chief-kit/board.mjs --legs 2 --doc "$FT/missing" --legs unused
 reject_old_flag scripts/handover/chief-kit/close-wrapped-worker.sh --console 2 --console
-reject_old_flag scripts/handover/chief-kit/headed-arm-worker.sh --console 2 --console
 reject_old_flag scripts/handover/chief-kit/worker-digest-step.sh --console 2 --console unused
 reject_old_flag scripts/handover/chief-kit/version-status-audit.sh --legs-from 2 --legs-from
 reject_old_flag scripts/handover/merge-on-green.sh --leg-doc 10 --leg-doc
@@ -663,26 +662,6 @@ check "action-zero accepts canonical --render-workers with valid doc/root" 0 "$r
 case "$out" in *"== LOCK (this document)"*free*) canonical=yes ;; *) canonical=no ;; esac
 check "action-zero canonical lock-only control reaches the real lock reader" yes "$canonical"
 check "action-zero parser probes leave the scratch doc unchanged" "$(printf '# chief\n\n## Live state\nlegs: none')" "$(<"$az_doc")"
-
-out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
-  --dry-run --no-profile --console test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" 2>&1)"
-rc=$?
-check "headed-arm rejects --console with a full launch argv" 2 "$rc"
-case "$out" in *"--console was renamed to --chief"*) refused=yes ;; *) refused=no ;; esac
-check "headed-arm diagnoses the removed flag before positional parsing" yes "$refused"
-case "$out" in *"would exec:"*) launched=yes ;; *) launched=no ;; esac
-check "headed-arm never forwards the removed flag as a session name" no "$launched"
-check "headed-arm refusal leaves the signal and log untouched" yes "$([ ! -e "$FT/signal" ] && [ ! -e "$FT/launch.log" ] && echo yes || echo no)"
-out="$(bash "$HERE/clean-sandbox.sh" --scratch "$FT/old-flags" -- \
-  env bash "$ROOT/scripts/handover/chief-kit/headed-arm-worker.sh" \
-  --dry-run --no-profile --chief test-chief test-worker "$FT/brief.md" "$FT/signal" 4102444800 "$FT/launch.log" claude-sonnet-5-5 2>&1)"
-rc=$?
-check "headed-arm still accepts --chief with a full launch argv" 0 "$rc"
-case "$out" in *" test-worker $FT/brief.md $FT/signal 4102444800 $FT/launch.log claude-sonnet-5-5 "*) aligned=yes ;; *) aligned=no ;; esac
-check "headed-arm canonical launch keeps positional arguments aligned" yes "$aligned"
-case "$out" in *"HIMMEL_CONSOLE_NAME=test-chief "*) routed=yes ;; *) routed=no ;; esac
-check "headed-arm canonical chief retains the bus wire identity" yes "$routed"
 
 if command -v bun >/dev/null 2>&1; then
   ops="$(env AUTO_ACTION_TS="$ROOT/scripts/telegram/auto-action.ts" bun -e '

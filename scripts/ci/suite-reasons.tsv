@@ -5,7 +5,6 @@ skip	packaging/aur/test-pkgbuild.sh	not run in CI (needs an Arch container + a r
 skip	scripts/statusline/test-usage-fetch-scheduled.sh	needs network + OAuth credential; GATE probe run manually
 skip	scripts/testing/test-fakekey-claude-startup.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-claude-mock-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
-skip	scripts/testing/test-mock-consult-sandbox.sh	needs the pinned claude CLI, bwrap, socat and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-mock-hook-smoke.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/testing/test-mock-hook-live-turn.sh	needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 skip	scripts/test-plugin-test.sh	integration: self-bootstraps a plugin's deps over npm/network — VM e2e covers it
@@ -30,7 +29,6 @@ skip	scripts/handover/chief-kit/test-wrap-merged.sh	skipped off-Linux only — i
 skip	scripts/handover/chief-kit/test-close-wrapped-worker.sh	skipped off-Linux only — its own header (test-close-wrapped-worker.sh:32) declares `Platform guard: Linux bash 3.2+ (depends on /proc via claude-sessions.sh)`, and it drives GNU `date -d` (:1016) and `touch -d` (:1030, marked `gnu-ok: Linux-only kit`); same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-tick-nolive.sh	skipped off-Linux only — its own header (test-tick-nolive.sh:8) says `PLATFORM GUARD: The chief kit is Linux-only.` and it calls GNU `/bin/date -d` (:74, :119, :159, marked `gnu-ok: Linux-only kit`); same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-parked-on-prompt.sh	skipped off-Linux only — its own header (test-parked-on-prompt.sh:7) says `PLATFORM GUARD: the chief kit is Linux-only` and :25 drives GNU `date -u -d` (marked `gnu-ok: Linux-only kit`); same reason as the other off-Linux skips in this list
-skip	scripts/handover/test-bus-idle-waker.sh	skipped off-Linux only — bus-idle-waker.sh types into a konsole through org.kde.konsole.Session.sendText, reads the terminal foreground group from /proc stat, and times its poll with GNU `date +%s.%N`; no macOS host has konsole or /proc; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-tick-deadwin.sh	skipped off-Linux only — its own header (test-tick-deadwin.sh:8) says `PLATFORM GUARD: The chief kit is Linux-only.` and it drives tick.sh and chief-wait.sh, both on the kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
 skip	scripts/handover/chief-kit/test-chief-wait-pool.sh	skipped off-Linux only — its own header (test-chief-wait-pool.sh:13) says `Linux-only: chief-wait.sh`; kit PLATFORM GUARD
 skip	scripts/handover/chief-kit/test-chief-wait-pool-b.sh	skipped off-Linux only — second part of test-chief-wait-pool.sh above, same chief-wait.sh and the same kit PLATFORM GUARD

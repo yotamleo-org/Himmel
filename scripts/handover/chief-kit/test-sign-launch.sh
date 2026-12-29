@@ -469,9 +469,7 @@ unset SIGN_LAUNCH_TEMPLATE
 TPL="$REPO/docs/handover/signer-template.md"
 names="$(head -n 30 "$TPL" | sed -nE 's/^sign-([a-z-]+):.*/\1/p')"
 check 'the real template has the seven header lines' 7 "$(printf '%s\n' "$names" | grep -c .)"
-harm="$(sed -n 's/.*for _h in \(.*\); do.*/\1/p' "$REPO/scripts/handover/headed-arm.sh" | head -n 1)"
 for h in $names; do
-    case " $harm " in *" $h "*) echo "ok - headed-arm.sh reads sign-$h" ;; *) echo "FAIL - headed-arm.sh does not read sign-$h"; fails=$((fails + 1)) ;; esac
     [ "$h" = lock-token ] && continue
     mapped="HIMMEL_SIGN_$(printf '%s' "${h//-/_}" | tr '[:lower:]' '[:upper:]')"
     for g in "$REPO/scripts/hooks/guard-rm-writes.sh" "$REPO/marketplace/plugins/himmel-ops/hooks/guard-rm-writes.sh"; do
