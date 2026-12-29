@@ -17,3 +17,4 @@ pr-title-lint
 unchecked-mktemp-range
 claude-startup
 git-env-scrub
+ci-gate
