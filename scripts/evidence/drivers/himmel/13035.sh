@@ -2,7 +2,7 @@
 # evidence: with the activation file present, the Telegram grants loader reads a signed document as managed and locks on a tampered or missing one, never falling back to unmanaged; a new control.db gets the committed schema and one with a missing trigger is refused (https://bun.sh/docs/cli/test)
 # not-shown: no live bridge or plugin calls the loader yet; the foreign-schema case, the schema constraints and the production root-owner check are covered by the bun suites (https://bun.sh/docs/cli/test)
 # verify: feature
-# mutate: scripts/telegram/authz.ts:314
+# mutate: scripts/telegram/authz.ts::need(verify(null, Buffer.concat([Buffer.from(SIGNING_DOMAIN), bytes]), key, signature), "bad-signature");
 # tools: bun
 set -u
 

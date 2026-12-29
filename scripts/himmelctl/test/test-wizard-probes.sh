@@ -298,6 +298,42 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 done
 echo "ok: settings-key dot-path + verifyScript (wiring-statusline) — present/absent, missing script degrades"
 
+sk1d_repo="$work/sk1d-repo"
+mkdir -p "$work/sk1d-unbuilt"
+for sk1d_root in "$sk1d_repo" "$work/sk1d-old"; do
+  mkdir -p "$sk1d_root/marketplace/plugins/claude-hud/dist" "$sk1d_root/scripts/statusline/bin"
+  printf '//\n' > "$sk1d_root/marketplace/plugins/claude-hud/dist/index.js"
+  printf '#\n' > "$sk1d_root/scripts/statusline/bin/statusline.sh"
+done
+printf '//\n' > "$work/sk1d-mine.js"
+sk1d_cfg="$work/sk1d-config"; mkdir -p "$sk1d_cfg"
+printf '{"display":{"customLineCommand":"true"}}' > "$sk1d_cfg/claude-hud.json"
+while read -r sk1d_name sk1d_checkout sk1d_interp sk1d_js sk1d_want sk1d_detail; do
+  sk1d="$work/sk1d-$sk1d_name"; mkdir -p "$sk1d/.claude"
+  jq -n --arg c "$sk1d_interp \"$(winpath "$work/$sk1d_js")\"" '{statusLine:{command:$c}}' > "$sk1d/.claude/settings.json"
+  outSK1d=$(env -i PATH="$PATH" SystemRoot="${SystemRoot:-${SYSTEMROOT:-}}" \
+    HOME="$(winpath "$HOME")" USERPROFILE="$(winpath "$HOME")" \
+    CLAUDE_CONFIG_DIR="$(winpath "$sk1d_cfg")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'wiring-statusline');
+const ctx = { repoRoot: '$(winpath "$work/$sk1d_checkout")', targetPath: '$(winpath "$sk1d")', scope: 'project', env: process.env };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+  echo "$outSK1d" | jq -e --arg w "$sk1d_want" --arg d "$sk1d_detail" '.actual == $w and (.detail | contains($d))' >/dev/null \
+    || fail "wiring-statusline $sk1d_name: want $sk1d_want (got: $outSK1d)"
+done <<'CASES'
+current sk1d-repo node sk1d-repo/marketplace/plugins/claude-hud/dist/index.js present
+old-copy sk1d-repo node sk1d-old/marketplace/plugins/claude-hud/dist/index.js degraded another himmel copy's
+old-bar sk1d-repo bash sk1d-repo/scripts/statusline/bin/statusline.sh degraded an older bar
+users-own sk1d-repo node sk1d-mine.js present
+unbuilt-current sk1d-unbuilt node sk1d-unbuilt/marketplace/plugins/claude-hud/dist/index.js degraded not found
+unbuilt-old-copy sk1d-unbuilt node sk1d-old/marketplace/plugins/claude-hud/dist/index.js degraded another himmel copy's
+unbuilt-old-bar sk1d-unbuilt bash sk1d-old/scripts/statusline/bin/statusline.sh degraded an older bar
+unbuilt-users-own sk1d-unbuilt node sk1d-mine.js present
+CASES
+echo "ok: wiring-statusline reads a himmel command from another copy or the old bar as drifted, never a user's own"
+
 sl_root="$work/sl"; mkdir -p "$sl_root"
 sl_fixture() {
   local d="$sl_root/$1"
@@ -2244,31 +2280,6 @@ echo "$outWRemptyModel" | jq -e '.actual == "degraded"' >/dev/null \
 echo "$outWRemptyModel" | jq -e '.detail | test("0-byte"; "i")' >/dev/null \
   || fail "cmd:whisper_ready: a 0-byte model detail should name it a 0-byte file (got: $outWRemptyModel)"
 echo "ok: cmd:whisper_ready — a 0-byte model (truncated download) reads degraded, never ready"
-
-wr_ctxenv_dir="$work/wr-ctxenv-dir"; mkdir -p "$wr_ctxenv_dir"
-printf 'stub-binary' > "$wr_ctxenv_dir/whisper-cli"; chmod +x "$wr_ctxenv_dir/whisper-cli"
-printf 'stub-model' > "$wr_ctxenv_dir/ctx-model.bin"
-wr_ctxenv_cfg="$work/wr-ctxenv-config.json"
-cat > "$wr_ctxenv_cfg" <<'JSON'
-{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ctx-model.bin"}}}
-JSON
-wr_ambient_cfg="$work/wr-ambient-config.json"
-cat > "$wr_ambient_cfg" <<'JSON'
-{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ambient-model.bin"}}}
-JSON
-outWRctxEnvConfig=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$wr_ambient_cfg")" "$node_bin" -e "
-const { runProbe } = require('$probes_lib_w');
-const item = { id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } };
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
-  env: { WHISPER_DIR: '$(winpath "$wr_ctxenv_dir")', HIMMEL_LUNA_CONFIG_PATH: '$(winpath "$wr_ctxenv_cfg")' },
-  platform: 'linux' };
-console.log(JSON.stringify(runProbe(item, ctx)));
-")
-echo "$outWRctxEnvConfig" | jq -e '.actual == "present"' >/dev/null \
-  || fail "cmd:whisper_ready: a ctx.env.HIMMEL_LUNA_CONFIG_PATH override must be honored over the ambient process.env one (got: $outWRctxEnvConfig)"
-echo "$outWRctxEnvConfig" | jq -e '.detail | test("ambient-model"; "i") | not' >/dev/null \
-  || fail "cmd:whisper_ready: must not have consulted the ambient process.env config at all (got: $outWRctxEnvConfig)"
-echo "ok: cmd:whisper_ready — a ctx.env HIMMEL_LUNA_CONFIG_PATH override is honored, not the ambient process.env one"
 
 pi_absent_stub="$work/pi-absent-bin"; mkdir -p "$pi_absent_stub"
 pathPIabsent=$(build_path "$pi_absent_stub" bash git jq -- python python3)
@@ -5177,9 +5188,9 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user
   env: Object.assign({}, process.env, { HOME: '$(winpath "$pb_home")', TELEGRAM_ENV: undefined }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outPB9" | jq -e '.actual == "present"' >/dev/null \
-  || fail "Part B case 9: bridge.envPath configured (no TELEGRAM_ENV) should resolve the token from the configured path (got: $outPB9)"
-echo "ok: Part B case 9 — bridge.envPath configured, no TELEGRAM_ENV override, resolves from the configured path"
+echo "$outPB9" | jq -e '.actual == "absent" and (.detail | contains("channels/telegram/.env"))' >/dev/null \
+  || fail "Part B case 9: an old bridge.envPath in config.json must not be read — the bridge does not read it (got: $outPB9)"
+echo "ok: Part B case 9 — an old bridge.envPath in config.json is not read; status looks at the bridge's own file"
 
 pb_override_env_dir="$work/pb-override-env"; mkdir -p "$pb_override_env_dir"
 cat > "$pb_override_env_dir/override.env" <<'ENV'
@@ -5198,6 +5209,38 @@ echo "$outPB10" | jq -e '.actual == "present"' >/dev/null \
 echo "$outPB10" | jq -e '.detail | contains("configured-path-token-marker")' >/dev/null \
   && fail "Part B case 10: the configured-path env file must NOT have been read once TELEGRAM_ENV overrides it (got: $outPB10)"
 echo "ok: Part B case 10 — TELEGRAM_ENV process-env override wins over a different configured bridge.envPath"
+
+bu_home="$work/bu-home"; bu_whisper="$bu_home/.himmel/whisper"
+mkdir -p "$bu_home/.claude/channels/telegram" "$bu_whisper"
+printf 'TELEGRAM_BOT_TOKEN=made-up\nWHISPER_MODEL=%s\n' "$bu_whisper/in-env-file.bin" > "$bu_home/.claude/channels/telegram/.env"
+printf '{"allowFrom": ["1"]}\n' > "$bu_home/.claude/channels/telegram/access.json"
+printf 'stub-binary' > "$bu_whisper/whisper-cli"; chmod +x "$bu_whisper/whisper-cli"
+for m in ggml-small.bin typed.bin in-env-file.bin in-process-env.bin; do printf 'stub-model' > "$bu_whisper/$m"; done
+printf 'stub-binary' > "$work/bu-typed-cli"; chmod +x "$work/bu-typed-cli"
+bu_cfg="$work/bu-config.json"
+cat > "$bu_cfg" <<JSON
+{"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"$(winpath "$work/bu-typed.env")","whisper":{"cli":"$(winpath "$work/bu-typed-cli")","model":"typed.bin"}}}
+JSON
+run_bu() {
+  HOME="$(winpath "$bu_home")" PATH="$(winpath "$wr_emptypath")" WHISPER_DIR='' WHISPER_CLI='' TELEGRAM_ENV='' WHISPER_MODEL="$2" \
+    HIMMEL_LUNA_CONFIG_PATH="$(winpath "$bu_cfg")" "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = $1;
+console.log(JSON.stringify(runProbe(item, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', platform: 'linux', env: process.env })));
+"
+}
+bu_whisper_item="{ id: 'whisper-transcription', probe: { type: 'cmd:whisper_ready' } }"
+out_bu=$(run_bu "$bu_whisper_item" '')
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("ggml-small.bin"))' >/dev/null \
+  || fail "status names the model the bridge uses, not the one in config.json or the .env file (got: $out_bu)"
+out_bu=$(run_bu "$bu_whisper_item" "$(winpath "$bu_whisper/in-process-env.bin")")
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | endswith("in-process-env.bin"))' >/dev/null \
+  || fail "status names the model set in the process environment (got: $out_bu)"
+out_bu=$(run_bu "manifest.items.find((i) => i.id === 'telegram-bridge')" '')
+echo "$out_bu" | jq -e '.actual == "present" and (.detail | contains("channels/telegram/.env"))' >/dev/null \
+  || fail "status reads and names the bridge's own .env file, not the one in config.json (got: $out_bu)"
+echo "ok: status looks where the bridge looks for the .env file and the speech model"
 
 pb_tilde_env_dir="$pb_home/tilde-env-dir"; mkdir -p "$pb_tilde_env_dir"
 cat > "$pb_tilde_env_dir/tilde.env" <<'ENV'
@@ -5237,9 +5280,9 @@ const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user
   env: Object.assign({}, process.env, { PATH: '$(winpath "$wr_emptypath")', WHISPER_DIR: '$(winpath "$pb_whisper_dir")', WHISPER_CLI: undefined, WHISPER_MODEL: undefined }), platform: 'linux' };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
-echo "$outPBwhisperMalformed" | jq -e '.actual == "degraded" and (.detail | test("luna config"; "i"))' >/dev/null \
-  || fail "Part B: cmd:whisper_ready with a malformed config.json must degrade cleanly, never crash (got: $outPBwhisperMalformed)"
-echo "ok: Part B — cmd:whisper_ready with a malformed config.json degrades cleanly, never crashes"
+echo "$outPBwhisperMalformed" | jq -e '.actual == "present"' >/dev/null \
+  || fail "Part B: cmd:whisper_ready does not read config.json, so a malformed one changes nothing (got: $outPBwhisperMalformed)"
+echo "ok: Part B — cmd:whisper_ready does not depend on config.json"
 
 real_bash_w="$(winpath "$(command -v bash)")"
 

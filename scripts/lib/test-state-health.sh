@@ -90,7 +90,7 @@ state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 an upperca
 printf 'good\tactive\t600\t3600\t~/st/none.json\tgood_1\tw\t-\to\n' > "$W/hid.tsv"
 state_health_eval "$W/hid.tsv" "$W/health" >/dev/null 2>&1; check "13 control: a lowercase word with an underscore is read" "$?" 0
 
-for id in station_sync owe_spool chief_load focus_state board_json; do
+for id in station_sync jira_copy owe_spool chief_load board_json; do
     check "15 $id is an active row" "$(awk -F'\t' -v id="$id" '$1==id && $2=="active"' "$REG" | wc -l | tr -d ' ')" 1
 done
 printf 'rec\tactive\t900\t3600\t-\trec\tw\t-\to\n' > "$W/rec.tsv"

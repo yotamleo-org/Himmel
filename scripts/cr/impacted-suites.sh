@@ -60,7 +60,7 @@
 #           SUITE <path> = SKIP <reason>          (reason required)
 #           SUITE <path> = BLOCKED <denial>       (denial required)
 #           SUITE <path> = CI                     (CI runs it)
-#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's model list names no changed file, and its trust and core lists name none or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
+#       `= CI` is accepted for a suite the range did not change (--tests-github: also for a changed or fast-local one, when main's trust and core lists name no changed file or a judge's signed yes for --branch is there; main's coverage and tiers decide), never with
 #       HIMMEL_SUITES_LOCAL=1 set: a test-*.sh that
 #       scripts/handover/suite-coverage.sh says runs in PR CI, or a JS/TS suite
 #       --runner maps, that is not on the CI-skips list and, for a vitest suite,
@@ -180,6 +180,7 @@
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
+export GIT_NO_REPLACE_OBJECTS=1
 FAST_LOCAL_MAX_SECS=15
 FAST_LOCAL_FLOOR="
 scripts/ci/test-check-claude-md-budget.sh
@@ -350,6 +351,19 @@ runner_for() {
         marketplace/plugins/luna-mcp/tests/*.test.ts)
             rel="${path#marketplace/plugins/luna-mcp/tests/}"
             printf 'cd marketplace/plugins/luna-mcp && npm run build && node --test %q\n' "dist/tests/${rel%.ts}.js" ;;
+        scripts/api-lane/*/*|scripts/cr/*/*|scripts/graphify/*/*|scripts/install/*/*|scripts/qa/*/*|scripts/state/tests/*/*|scripts/alibaba/*/*|scripts/handover/chief-kit/*/*|marketplace/plugins/claude-hud/tests/*/*|marketplace/plugins/pstack/skills/statechart/scripts/test/*/*)
+            echo "impacted-suites.sh: --runner: no CI job runs a test below a sub-folder: '${path}' — refusing to guess" >&2
+            return 2 ;;
+        scripts/api-lane/*.test.mjs|scripts/cr/*.test.mjs|scripts/graphify/*.test.mjs|scripts/install/*.test.mjs|scripts/qa/*.test.mjs|scripts/state/tests/*.test.mjs)
+            printf 'node --test %q\n' "$path" ;;
+        scripts/alibaba/*.test.ts|scripts/handover/chief-kit/*.test.ts)
+            printf 'bun test ./%q --dots\n' "$path" ;;
+        marketplace/plugins/claude-hud/tests/*.test.js)
+            rel="${path#marketplace/plugins/claude-hud/}"
+            printf 'cd marketplace/plugins/claude-hud && npm run build && node --test %q\n' "$rel" ;;
+        marketplace/plugins/pstack/skills/statechart/scripts/test/*.test.ts)
+            rel="${path#marketplace/plugins/pstack/skills/statechart/scripts/}"
+            printf 'cd marketplace/plugins/pstack/skills/statechart/scripts && node --test --disable-warning=ExperimentalWarning %q\n' "$rel" ;;
         *)
             echo "impacted-suites.sh: --runner has no CI-runner mapping for '${path}' — refusing to guess" >&2
             return 2 ;;
@@ -375,6 +389,11 @@ himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
 luna-mcp|node-test|node-luna-mcp.jsonl
 readiness-adapter|node-test|node-readiness-adapter.jsonl
+other-api|node-test|node-other-api.jsonl
+other-bun|bun-test|bun-other.xml
+other-judge|node-test|node-other-judge.jsonl
+other-claude-hud|node-test|node-other-hud.jsonl
+other-statechart|node-test|node-other-statechart.jsonl
 EOF
 }
 
@@ -472,6 +491,7 @@ ensure_deps() {
 
 run_suite() {
     local path="$1" cmd d
+    unset GIT_NO_REPLACE_OBJECTS
     case "$path" in
         ./*) path="${path#./}" ;;
     esac
@@ -505,6 +525,7 @@ run_path=""
 run_uncut=0
 run_err=2
 from_file=""
+ci_rest_into=""
 selector_miss=0
 red_file=""
 paths_file=""
@@ -571,6 +592,9 @@ while [ "$#" -gt 0 ]; do
         --head)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --head requires a SHA" >&2; exit 2; }
             rec_head="$2"; shift 2 ;;
+        --ci-rest-into)
+            case "${2:-}" in /*) ;; *) echo "impacted-suites.sh: --ci-rest-into requires an absolute path" >&2; exit 2 ;; esac
+            ci_rest_into="$2"; shift 2 ;;
         --shell) shell_only=1; shift ;;
         --from-file)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --from-file requires a path" >&2; exit 2; }
@@ -670,6 +694,9 @@ if [ -n "$from_file" ] && [ "$check" -eq 0 ]; then
 fi
 if [ "$tests_github" -eq 1 ] && [ "$check" -eq 0 ]; then
     echo "impacted-suites.sh: --tests-github requires --check" >&2; exit 2
+fi
+if [ -n "$ci_rest_into" ] && [ "$tests_github" -eq 0 ]; then
+    echo "impacted-suites.sh: --ci-rest-into requires --tests-github" >&2; exit 2
 fi
 if [ "$selector_miss" -eq 1 ] && [ "$check" -eq 1 ]; then
     echo "impacted-suites.sh: --selector-miss and --check are separate modes" >&2; exit 2
@@ -997,7 +1024,7 @@ function flush(    i, v) {
 }
 BEGIN { re = ENVIRON["SHORT_RE"] }
 FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
-FNR == 1 { flush(); cur = FILENAME + 0; N = 0; split("", V) }
+FNR == 1 { flush(); cur = (FILENAME "") + 0; N = 0; split("", V) }
 { t = strip($0); L[++N] = t }
 t ~ re {
     v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
@@ -1127,7 +1154,7 @@ FILENAME == ARGV[2] {
     } else { bad = 1; exit 1 }
     next
 }
-FNR == 1 { decide(); cur = FILENAME + 0; N = 0 }
+FNR == 1 { decide(); cur = (FILENAME "") + 0; N = 0 }
 cur in hit { L[++N] = $0 }
 END { if (bad) exit 1; decide() }
 EOF
@@ -1147,7 +1174,7 @@ read_blobs() {
     rm -rf "$dir"
     mkdir "$dir" || io_fail "creating the scratch tree of files to read"
     git cat-file --batch < "$dir.req" > "$dir.batch" || io_fail "reading files at ${head_sha}"
-    LC_ALL=C awk -v dir="$dir" -v want="$n" '
+    LC_ALL=C tr '\0' '\001' < "$dir.batch" | LC_ALL=C awk -v dir="$dir" -v want="$n" '
         !left {
             if ($0 !~ /^[0-9a-f]+ blob [0-9]+$/) { bad = 1; exit 1 }
             split($0, h, " "); left = h[3] + 1; file = dir "/" (++got)
@@ -1161,7 +1188,7 @@ read_blobs() {
             else { printf "%s", $0 > file; close(file) }
         }
         END { if (bad || left || got != want) exit 1 }
-    ' "$dir.batch" || io_fail "splitting the files read at ${head_sha}"
+    ' || io_fail "splitting the files read at ${head_sha}"
 }
 asg_keeps_edges() {
     local grc=0
@@ -2064,6 +2091,27 @@ memo_write() {
     rm -f -- "$tmp"
     return 0
 }
+drop_base_deleted() {
+    local ref tip ref_mb s
+    [ -r "$is_dir/../lib/review-default-base.sh" ] || return 0
+    # shellcheck source=scripts/lib/review-default-base.sh
+    # shellcheck disable=SC1091
+    . "$is_dir/../lib/review-default-base.sh" || return 0
+    ref=$(cr_default_base_ref) && tip=$(git rev-parse --verify --quiet "$ref^{commit}") &&
+        ref_mb=$(git merge-base "$tip" "$head_sha") && [ "$ref_mb" = "$mb" ] || return 0
+    if ! git diff -z --name-only -M -l0 --diff-filter=D "$mb" "$tip" | LC_ALL=C tr '\0' '\n' > "$work/base.deleted"; then
+        echo "impacted-suites: cannot read ${ref#refs/remotes/}, so no suite is left out as deleted there" >&2
+        return 0
+    fi
+    awk 'FILENAME==ARGV[1] {touched[$0]; next} FILENAME==ARGV[2] {gone[$0]; next} ($0 in gone) && !($0 in touched)' \
+        "$work/diff.changed" "$work/base.deleted" "$impacted" > "$work/left.out" || return 0
+    [ -s "$work/left.out" ] || return 0
+    { awk 'FILENAME==ARGV[1] {out[$0]; next} !($0 in out)' "$work/left.out" "$impacted" > "$work/impacted.kept" &&
+        mv -f -- "$work/impacted.kept" "$impacted"; } || io_fail "leaving out the deleted suites"
+    while IFS= read -r s; do
+        echo "impacted-suites: left out ${s} (deleted on ${ref#refs/remotes/}, not changed by this range)" >&2
+    done < "$work/left.out"
+}
 if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then
     memo_file=""
     impacted="$work/impacted"
@@ -2073,6 +2121,7 @@ if [ "$fast_local_mode" -eq 0 ] && [ "$fast_local_gate_mode" -eq 0 ]; then
         select_changed "$work/diff.changed" "$work/diff.shape"
         [ -z "$memo_file" ] || memo_write
     fi
+    [ "$shell_only" -eq 1 ] || [ "$selector_miss" -eq 1 ] || drop_base_deleted
 fi
 if [ "$plan" -eq 1 ] || [ "$check" -eq 1 ]; then
     echo "impacted-suites: dropped-comment-only=${dropped_comment_only}" >&2
@@ -2179,9 +2228,9 @@ fast_local_class() {
         esac
         why='filtering the candidate suites'
         git show "$mb:scripts/ci/suite-durations.tsv" > "$dir/durations" || exit 2
-        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/tiers" || exit 2
+        git show "$mb:scripts/ci/suite-tiers.tsv" > "$dir/scripts/ci/suite-tiers.tsv" || exit 2
         awk -F '\t' -v max="$FAST_LOCAL_MAX_SECS" '$2 ~ /^[0-9]+([.][0-9]+)?$/ && $2 <= max {print $1}' "$dir/durations" | LC_ALL=C sort -u > "$dir/fast" || exit 2
-        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/tiers" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
+        awk -F '\t' '$2 == "quarantine" || $2 == "daily" {print $1}' "$dir/scripts/ci/suite-tiers.tsv" | LC_ALL=C sort -u > "$dir/quarantine" || exit 2
         LC_ALL=C sort -u "$dir/selected" > "$dir/selected.sorted" || exit 2
         LC_ALL=C sort -u "$work/diff.changed" > "$dir/changed" || exit 2
         LC_ALL=C comm -12 "$dir/fast" "$dir/selected.sorted" |
@@ -3182,7 +3231,7 @@ fl_fast_local() {
             fl_lock_outcome=reused
             fl_summary "$work/fl.record"
             rc=0
-            fl_result_rc "$work/fl.cached" || rc=$?
+            fl_step='reading the results, the rows and summary above say why'; fl_result_rc "$work/fl.cached" || rc=$?
             rmdir "$fl_run_dir" || :
             fl_cleanup
             trap - EXIT
@@ -3427,6 +3476,7 @@ if [ "$check" -eq 0 ]; then
     cat "$impacted" || io_fail "listing the impacted suites"
     exit 0
 fi
+[ -z "$ci_rest_into" ] || cat "$impacted" > "$ci_rest_into" || io_fail "writing the judged list"
 
 have="$work/have"
 blocked_raw="$work/blocked.raw"
@@ -3466,6 +3516,7 @@ awk -v blockedf="$blocked_raw" -v cif="$ci_raw" -v skipf="$skip_raw" -v passf="$
         }
     }
 ' | sort -u > "$have.local" || io_fail "reading the verdicts"
+[ -z "$ci_rest_into" ] || comm -23 "$impacted" "$have.local" >> "$ci_raw" || io_fail "ruling the other suites CI"
 ci_list="$work/ci"
 ci_ok="$work/ci.ok"
 ci_cand="$work/ci.cand"

@@ -23,6 +23,7 @@ set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
@@ -147,6 +148,59 @@ rc=0; out=$(n_go n2q "$N_S" 2>&1) || rc=$?
 check "9296-N2: and as the only prior it carries the descendant" "$rc" 0
 [ "$rc" -eq 0 ] || printf '%s\n' "$out"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/nq.log" "$HIMMELCTL_CACHE_DIR/launch-logs/n1.log"
+
+M_ROOT="$GO_TMP/m-root"; mkdir -p "$M_ROOT"
+M_BLOB=$(printf 'core fixture\n' | n_git hash-object -w --stdin) || exit 1
+M_TREE=$(export GIT_INDEX_FILE="$GO_TMP/m-index"; n_git read-tree "$N_TREE" \
+  && n_git update-index --add --cacheinfo "100644,$M_BLOB,scripts/guardrails/ready-pass-13877.md" \
+  && n_git write-tree) || exit 1
+M_C=$(n_git commit-tree "$M_TREE" -p "$N_J" -m "feat(x): [$KP-1] ready-pass guard") || exit 1
+M_P=$(n_commit p "$N_J") || exit 1
+ready_pass_ledger "$N_CO" "$M_C" "$M_P"
+for h in "$M_C" "$M_P"; do
+  jq -nc --arg h "$h" --argjson s "$N_SUITES" '{kind:"impacted",status:"ok",branch:"b",head:$h,rc:0,skip_n:0,local_pass:$s}' >> "$N_GD/cr-critic-scores.jsonl" || exit 1
+done
+m_sonnet() {
+  local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md"
+  mkdir -p "$(dirname "$f")"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\nwriter-session: s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nmodel: claude-sonnet-5-5\neffort: high\n\nreason\n' "$1" "$2" > "$f"
+  vsign "$1" "$f"
+}
+M_T3="$GO_TMP/m-t3"; mkdir -p "$M_T3"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\ncat "%s/$3.json"\n' "$M_T3" > "$M_T3/t3"; chmod +x "$M_T3/t3"
+export T3_SEND_BIN="$M_T3/t3"
+bash "$HERE/../../cr/set-impl-family.sh" --model gpt-6.3-astra --source t3:m13877 --actor launcher --worktree "$N_CO" >/dev/null || exit 1
+m_opus() {
+  local f="$M_ROOT/$VSCOPE/verdicts/$1/judge.md" rid
+  rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class non-trust --head "$N_J" --no-lanes --record | jq -er .route_id) || return 1
+  printf '{"thread":{"threadId":"%s","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' "$2" "$3" > "$M_T3/$2.json"
+  bash "$HERE/../launch-record.sh" "$1" bare claude-t3 judge "t3:$2" claude-opus-5-5 "$rid" "$3" --provider claudeAgent --head "$N_J" --branch fix/n9296 --pr 77 >/dev/null || return 1
+  mkdir -p "$(dirname "$f")"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 77\nbranch: fix/n9296\nmodel: claude-opus-5-5\neffort: %s\nprovider: claudeAgent\nroute_id: %s\n\nreason\n' "$1" "$2" "$N_J" "$3" "$rid" > "$f"
+  vsign "$1" "$f"
+}
+m_go() { (cd "$N_CO" && PATH="$GO_TMP/n-bin:$PATH" HIMMEL_REPO="$N_CO" READY_STUB_HEAD="$2" HANDOVER_DIR="$M_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed "$1" 77 "$2"); }
+m_lock() { [ -e "$M_ROOT/.locks/go/77.$1" ] && echo go || echo none; }
+m_opus mmed m13877-med medium || exit 1
+m_sonnet mcore "$M_C" || exit 1
+m_sonnet mplain "$M_P" || exit 1
+rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
+check "13877: an earlier medium GO does not count for a head with a guard file" "$rc" 10
+contains "13877: the refusal names the strength reason" "$out" "not from a strong-class"
+check "13877: no GO written for the guard head" "$(m_lock "$M_C")" "none"
+rc=0; out=$(m_go mplain "$M_P" 2>&1) || rc=$?
+check "13877: the same medium GO counts for a head without the guard file" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/mmed.log"
+m_opus mhigh m13877-high high || exit 1
+rc=0; out=$(m_go mcore "$M_C" 2>&1) || rc=$?
+check "13877: an earlier high GO counts for the head with a guard file" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/mmed.log" "$HIMMELCTL_CACHE_DIR/launch-logs/mhigh.log"
+unset T3_SEND_BIN
 I6_OTHER=22222222-2222-4222-8222-222222222222
 bash "$HERE/../launch-record.sh" i6-other native native judge "$I6_OTHER" opus "$I6_ROUTE" high || exit 1
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$I6_OTHER.jsonl"
@@ -258,7 +312,7 @@ rc=0; HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=0 _as_claude bash "$SCRIPT" --c
 check "worker marker: a falsy marker is no marker" "$rc" "0"
 
 AGYW="$GO_TMP/agy-chain"; mkdir -p "$AGYW/bin"
-if [ -d /proc/self ]; then cp "$(command -v bash)" "$AGYW/bin/agy"; else ln -s "$(command -v bash)" "$AGYW/bin/agy"; fi
+stand_in_program "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
@@ -905,7 +959,6 @@ printf '[{"nwo":"acme/gadget","merge_allowed":true,"himmel_branch":"main"}]\n' >
 A23_BASE=pin-x t23 "pin_branch present only off the default branch" 7 --repo acme/gadget --trust-reviewed G1 88 "$SHA"
 rm -f "$A23_ADAPTERS_OTHER"
 
-ROOT27="$GO_TMP/root27"; mkdir -p "$ROOT27"
 fx27="$GO_TMP/fx27"
 git init -q "$fx27"
 fx27_git() { git -C "$fx27" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
@@ -915,40 +968,17 @@ printf 'x\n' > "$fx27/scripts/ci/x.sh"
 seq 1 10 > "$fx27/src/a.txt"
 printf 'c\n' > "$fx27/docs/c.md"
 fx27_git add -A && fx27_git commit -qm base
+fx27_git update-ref refs/remotes/origin/main HEAD
+ready_pass_origin "$fx27" HEAD
+printf 'read\n' >> "$fx27/docs/c.md"; fx27_git add -A && fx27_git commit -qm "the read change"
 J27=$(fx27_git rev-parse HEAD)
-fx27_git update-ref refs/remotes/origin/main "$J27"
-ready_pass_origin "$fx27" "$J27"
 fx27_git checkout -q -b docs27 "$J27"
-printf 'more\n' >> "$fx27/docs/c.md"; fx27_git add -A && fx27_git commit -qm docs
-N27d=$(fx27_git rev-parse HEAD)
+N27d=$(ready_pass_merge_main "$fx27") || { echo "FAIL: ready_pass_merge_main" >&2; exit 1; }
+M27=$(fx27_git rev-parse refs/remotes/origin/main)
 fx27_git checkout -q -b trust27 "$J27"
 printf 'y\n' >> "$fx27/scripts/ci/x.sh"; fx27_git add -A && fx27_git commit -qm trust
 N27t=$(fx27_git rev-parse HEAD)
 ready_pass_ledger "$fx27" "$N27d" "$N27t"
-VPR=91
-VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT27" q27 "**GO** for head \`$J27\`." "$KP"-1-judge-q27
-go27() {
-  ( cd "$fx27" && HIMMEL_REPO="$fx27" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT27" bash "$SCRIPT" --contract yes --trust-reviewed q27 91 "$1" >/dev/null 2>&1 )
-}
-VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
-rc=0; go27 "$N27t" || rc=$?
-check "7637: a no-op verdict for a trust-path delta is refused (exit 10)" "$rc" "10"
-check "7637: ...and no GO file is written" "$([ -e "$ROOT27/.locks/go/91.$N27t" ] && echo yes || echo no)" "no"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27d\`." "delta-noop-$N27d"
-rc=0; go27 "$N27d" || rc=$?
-check "7637: a no-op verdict for a none delta is accepted" "$rc" "0"
-verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "$KP"-1-judge-q27-trust
-rc=0; go27 "$N27t" || rc=$?
-check "7637: a real judge GO beside the no-op carries the trust delta" "$rc" "0"
-rm -f "$ROOT27/.locks/go/91.$N27t" "$ROOT27/$VSCOPE/verdicts/q27/$KP-1-judge-q27-trust.md"
-VEXTRA=$'delta: no-op\ndelta-judged: nothex\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
-rc=0; go27 "$N27t" || rc=$?
-check "7637: a no-op naming no judged head is refused" "$rc" "10"
-# shellcheck disable=SC2016  # the backticks are literal verdict-line text
-printf '# VERDICT q27 - forged\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 91\n' "$N27t" > "$ROOT27/$VSCOPE/verdicts/q27/forged-unsigned.md"
-VEXTRA=$'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n' verdict "$ROOT27" q27 "**GO** for head \`$N27t\`." "delta-noop-$N27t"
-rc=0; go27 "$N27t" || rc=$?
-check "7637: an unsigned GO sibling beside a no-op over a trust delta is refused (exit 5)" "$rc" "5"
 VPR=
 
 a28rec() {
@@ -961,7 +991,7 @@ a28rec() {
   printf 'mac: %s\n' "$vmac" >> "$vf"
 }
 a28rec judge "$J27" ""
-a28rec "delta-noop-$N27d" "$N27d" $'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\n'
+a28rec "delta-noop-$N27d" "$N27d" $'delta: no-op\ndelta-judged: '"$J27"$'\ndelta-class: none\ndelta-main: '"$M27"$'\n'
 git -C "$fx27" remote set-url origin https://github.com/acme/widget.git
 rc=0; (cd "$fx27" && A23_HEAD="$N27d" PATH="$A23_BIN:$PATH" HANDOVER_DIR="$ROOT23" bash "$SCRIPT" --repo acme/widget --trust-reviewed W6 88 "$N27d" >/dev/null 2>&1) || rc=$?
 check "adopter delta no-op over a none delta is accepted (exit 0)" "$rc" "0"
@@ -971,7 +1001,8 @@ him28b="$GO_TMP/him28b"; git init -q "$him28b"
 roots28b="$GO_TMP/roots28b"; mkdir -p "$roots28b"
 git clone -q "$fx27" "$roots28b/widget-clone"
 git -C "$roots28b/widget-clone" remote set-url origin https://github.com/acme/widget.git
-git -C "$roots28b/widget-clone" update-ref refs/remotes/origin/main "$J27"
+git -C "$roots28b/widget-clone" update-ref refs/remotes/origin/main "$M27"
+git -C "$roots28b/widget-clone" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 cp "$fx27/.git/cr-critic-scores.jsonl" "$roots28b/widget-clone/.git/cr-critic-scores.jsonl"
 run28b() {
   local roots=$1; shift
@@ -1094,6 +1125,35 @@ check "P6 control: every predecessor done: no row recorded" "$(pj_files "$PJ8" '
 rc=0; out="$(GO_PRED_CHECK="$GO_TMP/bin/no-such-checker" HANDOVER_DIR="$PJ8" bash "$SCRIPT" --no-deliver --contract yes 77 "$SHA" 2>&1)" || rc=$?
 check "P6 checker missing: exit 12" "$rc" "12"
 contains "P6 checker missing: the synthesised pair is printed" "$out" "REFUSE-PAIR - - unreadable"
+
+R13=$(ready_pass_proof "$READY_REPO" "$SHA" refactor) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+F13=$(ready_pass_proof "$READY_REPO" "$SHA" fix) || { echo "FAIL: ready_pass_proof" >&2; exit 1; }
+ready_pass_ledger "$READY_REPO" "$R13" "$F13"
+PR13="$GO_TMP/pr13"; mkdir -p "$PR13"
+r13_go() { local head="$1"; shift; READY_STUB_HEAD="$head" HANDOVER_DIR="$PR13" bash "$SCRIPT" --no-deliver --contract yes "$@" 77 "$head" 2>&1; }
+rc=0; out="$(r13_go "$R13")" || rc=$?
+check "13383 a plain go.sh for a new refactoring script exits 8" "$rc" "8"
+contains "13383 ...and says why" "$out" "REFACTOR-PROOF: no"
+check "13383 ...and writes no GO" "$(test -e "$PR13/.locks/go/77.$R13" && echo yes || echo no)" "no"
+rc=0; out="$(r13_go "$F13")" || rc=$?
+check "13383 control: a fix proof script takes a plain GO" "$rc" "0"
+VPR=77
+verdict "$PR13" r13 "**GO** for head \`$R13\`."
+rc=0; out="$(r13_go "$R13" --trust-reviewed r13)" || rc=$?
+check "13383 --trust-reviewed with a judge's GO at the head writes the GO" "$rc" "0"
+T13=$(ready_pass_commit "$READY_REPO" "$(git -C "$READY_REPO" rev-parse refs/remotes/origin/main)" scripts/ci/ci-trust-paths.txt '^scripts/ci/') || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+git -C "$READY_REPO" push -q origin "$T13:refs/heads/main" || { echo "FAIL: push T13" >&2; exit 1; }
+git -C "$READY_REPO" update-ref refs/remotes/origin/main "$T13"
+D13=$(ready_pass_commit "$READY_REPO" "$R13" scripts/ci/ci-trust-paths.txt '^scripts/ci/') || { echo "FAIL: ready_pass_commit" >&2; exit 1; }
+D13=$(git -C "$READY_REPO" -c user.name=t -c user.email=t@example.com commit-tree -p "$R13" -p "$T13" -m "merge main" "$D13^{tree}") || { echo "FAIL: commit-tree D13" >&2; exit 1; }
+ready_pass_ledger "$READY_REPO" "$D13"
+NOOP13="$PR13/$VSCOPE/verdicts/r13/delta-noop-$D13.md"
+awk -v old="$R13" -v new="$D13" -v mc="$T13" '/^mac: / { next } { gsub(old, new); print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " old "\ndelta-class: none\ndelta-main: " mc }' "$PR13/$VSCOPE/verdicts/r13/$KP-1-judge-r13.md" > "$NOOP13"
+vsign r13 "$NOOP13"
+rc=0; out="$(r13_go "$D13" --trust-reviewed r13)" || rc=$?
+check "13383 --trust-reviewed with only a no-op record at this head is refused" "$rc" "10"
+contains "13383 ...because a judge must rule on this version" "$out" "a judge must rule on this very version"
+VPR=
 
 echo "---"
 if [ "$fails" -eq 0 ]; then

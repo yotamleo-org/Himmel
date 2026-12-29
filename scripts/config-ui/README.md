@@ -19,8 +19,9 @@ every request (about two minutes on the station, most of it the doctor).
   and never on a timer. The page asks again when you come back to Config or the
   tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
-  the newest one at once and refreshes it behind the scenes after 30 s. An
-  action drops it: the next feed waits for a report started after the action.
+  the newest one at once and refreshes it behind the scenes after 15 min.
+  An action or a change to the review gate, roles, graph choices, fleet cap or
+  VM settings drops it. The next request waits for a new report.
 
 ## Health page (`#/health`)
 
@@ -410,11 +411,8 @@ whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 out.
 
 **Polling.** The fleet and chief-board routes send a weak `ETag` and answer `304`
-when nothing changed; the fleet is re-read when a session file, journal, T3 store,
-bus directory or worker doc moves, and at least every 30 s. The bus edges (one
-entry per from→to pair, most of the body on a busy station) are not in that
-answer: `GET /api/agui/fleet-edges` serves them with their own `ETag`, so a new edge
-alone never resends the fleet rows (a change to a row's own bus counts still does). A focused tab polls
+when nothing changed; the fleet is re-read when a session file, journal, T3 store
+or worker doc moves, and at least every 30 s. A focused tab polls
 every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
 heartbeat.
 

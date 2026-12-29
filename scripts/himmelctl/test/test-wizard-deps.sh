@@ -39,6 +39,19 @@ SH
   chmod +x "$_dir/$_name"
 }
 
+mkdir "$work/versions"
+for probe in 'git 2.30.9 degraded' 'git 2.31.0 green' 'python3 3.8.0 degraded' 'python3 3.10.0 green'; do
+  read -r tool version want <<< "$probe"
+  write_version_stub "$work/versions" "$tool" "$version"
+  got=$(PATH="$work/versions:$PATH" "$node_bin" -e '
+    const { depStatus, loadDeps } = require(process.env.DEPS_ENGINE_LIB);
+    const dep = loadDeps(process.cwd()).find(d => d.id === process.argv[1]);
+    console.log(depStatus(dep, { env: process.env }).severity);
+  ' "$tool")
+  [ "$got" = "$want" ] || fail "$tool $version: expected $want, got $got"
+done
+echo "ok: shipped Git and Python floors reject older installations"
+
 outA=$("$node_bin" -e "
 const { buildDepEntry } = require(process.env.DEPS_ENGINE_LIB);
 const dep = { id: 'git', cmd: 'git', install: { linux: { manager: 'ensure-tools' } } };

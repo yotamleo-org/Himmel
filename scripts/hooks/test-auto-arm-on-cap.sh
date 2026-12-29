@@ -12,6 +12,7 @@ unset ANTHROPIC_BASE_URL HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID
 unset AUTO_ARM_DISABLE AUTO_ARM_THRESHOLD AUTO_ARM_CACHE AUTO_ARM_STATE_DIR
 unset AUTO_ARM_CHECK_INTERVAL AUTO_ARM_MAX_CACHE_AGE AUTO_ARM_MAX_ARM_FAILURES
 unset AUTO_ARM_STALE_ESCALATE_AGE AUTO_ARM_STALE_MIN_CHECKS AUTO_ARM_BIN
+unset CLAUDE_CODE_ENTRYPOINT HIMMEL_ARMED_RELAUNCH
 export HIMMEL_QUOTA_GAUGE_LEDGER="$TMP/quota-gauge.jsonl"
 
 REAL_LEDGER="${HOME:-}/.himmel/quota-gauge.jsonl"
@@ -127,7 +128,7 @@ do
     assert_grep "$desc pass-through emits lane note" "non-Claude lane" "$STDERR_LOG"
 done
 
-echo "Test 1d: z.ai host matching at Claude seven_day 97%"
+echo "Test 1d: z.ai host matching at Claude seven_day 100%"
 for spec in \
     'real|https://api.z.ai/api/anthropic|0' \
     'bare-host|https://api.z.ai|0' \
@@ -141,7 +142,7 @@ do
 $spec
 EOF
     S="$TMP/s1d-$desc"; mkdir -p "$S"
-    C="$TMP/c1d-$desc.json"; write_cache "$C" 30 97
+    C="$TMP/c1d-$desc.json"; write_cache "$C" 30 100
     H="$TMP/handovers1d-$desc"; mkdir -p "$H"
     rm -f "$ARM_LOG" "$STDERR_LOG"
     ANTHROPIC_BASE_URL="$base" \
@@ -345,7 +346,7 @@ assert_file "no arm call on schema drift" absent "$ARM_LOG"
 
 echo "Test 12: seven_day as the binding window trips too"
 S="$TMP/s12"; mkdir -p "$S"
-C="$TMP/c12.json"; write_cache "$C" 30 95
+C="$TMP/c12.json"; write_cache "$C" 30 100
 run_hook "$S" "$C"
 assert_rc "seven_day-bound run exits 2" 2 $?
 assert_grep "block message names seven_day" "seven_day" "$STDERR_LOG"
@@ -358,7 +359,23 @@ run_hook "$S" "$C"
 assert_rc "util==threshold run exits 2" 2 $?
 rm -f "$ARM_LOG"
 
-echo "Test 13b: out-of-range AUTO_ARM_THRESHOLD falls back to 90 — 970 must still trip at 95%"
+echo "Test 13w: the week trips at 100 by default, not at 99; an out-of-range env keeps that"
+S="$TMP/s13w"; mkdir -p "$S"
+C="$TMP/c13w.json"; write_cache "$C" 30 99
+run_hook "$S" "$C"
+assert_rc "a 99% week does not trip by default" 0 $?
+S="$TMP/s13x"; mkdir -p "$S"
+AUTO_ARM_THRESHOLD=970 run_hook "$S" "$C"
+assert_rc "a 99% week does not trip under a 970 typo" 0 $?
+assert_file "no arm call for a 99% week" absent "$ARM_LOG"
+S="$TMP/s13y"; mkdir -p "$S"
+C="$TMP/c13y.json"; write_cache "$C" 30 100
+run_hook "$S" "$C"
+assert_rc "a full week trips by default" 2 $?
+assert_grep "the block names the week limit" "100% >= 100% on seven_day" "$STDERR_LOG"
+rm -f "$ARM_LOG"
+
+echo "Test 13b:out-of-range AUTO_ARM_THRESHOLD falls back to 90 — 970 must still trip at 95%"
 S="$TMP/s13b"; mkdir -p "$S"
 C="$TMP/c13b.json"; write_cache "$C" 95 14
 AUTO_ARM_THRESHOLD=970 run_hook "$S" "$C"
@@ -753,7 +770,7 @@ rm -f "$ARM_LOG"
 seven_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 seven_hhmm=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromisoformat(sys.argv[1]).astimezone().strftime("%H:%M"))' "$seven_iso")
 C="$TMP/c42.json"
-printf '{"five_hour":{"utilization":10,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":95,"resets_at":"%s"},"account":"%s"}' "$seven_iso" "$ACCT" > "$C"
+printf '{"five_hour":{"utilization":10,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":100,"resets_at":"%s"},"account":"%s"}' "$seven_iso" "$ACCT" > "$C"
 touch -d '@1' "$C"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" AUTO_ARM_STALE_MIN_CHECKS=1 \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -770,7 +787,7 @@ five_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.ti
 seven_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 five_hhmm=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromisoformat(sys.argv[1]).astimezone().strftime("%H:%M"))' "$five_iso")
 C="$TMP/c43.json"
-printf '{"five_hour":{"utilization":95,"resets_at":"%s"},"seven_day":{"utilization":95,"resets_at":"%s"},"account":"%s"}' "$five_iso" "$seven_iso" "$ACCT" > "$C"
+printf '{"five_hour":{"utilization":95,"resets_at":"%s"},"seven_day":{"utilization":100,"resets_at":"%s"},"account":"%s"}' "$five_iso" "$seven_iso" "$ACCT" > "$C"
 touch -d '@1' "$C"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" AUTO_ARM_STALE_MIN_CHECKS=1 \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -786,7 +803,7 @@ rm -f "$ARM_LOG"
 far_iso=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%S+00:00"))')
 far_hhmm=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromisoformat(sys.argv[1]).astimezone().strftime("%H:%M"))' "$far_iso")
 C="$TMP/c44.json"
-printf '{"five_hour":{"utilization":10,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":95,"resets_at":"%s"},"account":"%s"}' "$far_iso" "$ACCT" > "$C"
+printf '{"five_hour":{"utilization":10,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":100,"resets_at":"%s"},"account":"%s"}' "$far_iso" "$ACCT" > "$C"
 touch -d '@1' "$C"
 AUTO_ARM_STATE_DIR="$S" AUTO_ARM_CACHE="$C" AUTO_ARM_STALE_MIN_CHECKS=1 \
     AUTO_ARM_BIN="$ARM_STUB" ARM_LOG_PATH="$ARM_LOG" \
@@ -911,7 +928,7 @@ fi
 echo "Test 31: null utilization on one window, other above threshold — warn + still ARM"
 S="$TMP/s31"; mkdir -p "$S"
 C="$TMP/c31.json"
-printf '{"five_hour":{"utilization":null,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":95,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"%s"}' "$ACCT" > "$C"
+printf '{"five_hour":{"utilization":null,"resets_at":"2026-06-10T13:30:00+00:00"},"seven_day":{"utilization":100,"resets_at":"2026-06-13T09:00:00+00:00"},"account":"%s"}' "$ACCT" > "$C"
 rm -f "$ARM_LOG"
 run_hook "$S" "$C"
 assert_rc "null-one-above-threshold still trips (exits 2)" 2 $?
@@ -948,7 +965,7 @@ assert_grep "out-of-range warning surfaced on stderr" "out of plausible range" "
 
 echo "Test 34: out-of-range on five_hour but seven_day genuinely above threshold — still ARMs on the good window"
 S="$TMP/s34"; mkdir -p "$S"
-C="$TMP/c34.json"; write_cache "$C" "$LEAKED_TS" 95
+C="$TMP/c34.json"; write_cache "$C" "$LEAKED_TS" 100
 rm -f "$ARM_LOG"
 run_hook "$S" "$C"
 assert_rc "real seven_day cap still trips despite garbage five_hour (exits 2)" 2 $?
@@ -1119,6 +1136,44 @@ else
     echo "  FAIL  isolated ledger EMPTY -- write path never exercised (Test 40 vacuous)"
     fail=$((fail+1))
 fi
+
+echo "Test 60: T3 Code thread near the cap -- nothing is scheduled, one line says T3 resumes it"
+S="$TMP/s-t3-60"; mkdir -p "$S"
+C="$TMP/c-t3-60.json"; write_cache "$C" 99 10
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code run_hook "$S" "$C"
+assert_rc "T3 trip blocks once (exit 2)" 2 $?
+assert_file "T3 trip starts no terminal Claude" absent "$ARM_LOG"
+assert_grep "T3 trip says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+assert_grep "T3 trip says nothing resumes while the setting is off" "while it is off, nothing resumes this thread" "$STDERR_LOG"
+assert_grep "T3 trip says the refused call may be sent again" "refused once; send it again" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 trip asks for no scheduled task" 1 "$rc"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 second call in the window passes" 0 $?
+
+echo "Test 61: T3 Code thread, frozen usage cache -- nothing is scheduled"
+S="$TMP/s-t3-61"; mkdir -p "$S"
+C="$TMP/c-t3-61.json"; write_cache "$C" 10 10
+touch -t 202601010000 "$C"
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 run_hook "$S" "$C"
+assert_rc "T3 wedged cache blocks once (exit 2)" 2 $?
+assert_file "T3 wedged cache starts no terminal Claude" absent "$ARM_LOG"
+assert_grep "T3 wedged cache says T3 resumes the thread" "Resume after usage limits" "$STDERR_LOG"
+rc=0; grep -q 'schedule_task' "$STDERR_LOG" || rc=$?
+assert_rc "T3 wedged cache asks for no scheduled task" 1 "$rc"
+CLAUDE_CODE_ENTRYPOINT=t3-code AUTO_ARM_STALE_MIN_CHECKS=1 AUTO_ARM_CHECK_INTERVAL=0 run_hook "$S" "$C"
+assert_rc "T3 wedged cache then stops blocking (no session id: rc 1)" 1 $?
+
+echo "Test 62: a timed resume's terminal session with an inherited T3 marker still arms"
+S="$TMP/s-t3-62"; mkdir -p "$S"
+C="$TMP/c-t3-62.json"; write_cache "$C" 99 10
+rm -f "$ARM_LOG"
+CLAUDE_CODE_ENTRYPOINT=t3-code HIMMEL_ARMED_RELAUNCH=1 run_hook "$S" "$C"
+assert_rc "armed relaunch blocks once (exit 2)" 2 $?
+assert_file "armed relaunch arms the terminal resume" present "$ARM_LOG"
+rm -f "$ARM_LOG"
 
 echo
 echo "Results: $pass passed, $fail failed"

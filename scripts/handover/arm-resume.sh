@@ -169,7 +169,7 @@ Optional:
                      [1m] suffix to --model (silently a no-op on a
                      Fable-family model — the CLI strips it there) and
                      passes --autocompact auto; standard strips any
-                     [1m] suffix and passes --autocompact 200000.
+                     [1m] suffix and passes --autocompact auto.
                      Default: 1m for chiefs, standard for
                      non-chief arms. CHIEF_CONTEXT=standard opts a
                      chief down; explicit --context overrides it. The
@@ -177,7 +177,7 @@ Optional:
                      the effective autocompact value are always echoed to
                      the arm log.
   --tier worker      Mark this as a worker arm. The resolved launch argv
-                     must carry the exact --autocompact 200000 ceiling;
+                     must carry --autocompact auto;
                      --context 1m is refused with exit 2. Omit for existing
                      chief/ordinary arm behavior.
   --provisional-base-ok
@@ -737,17 +737,17 @@ echo "arm-resume: $CONTEXT_REASON (autocompact=$AUTOCOMPACT)"
 
 claude_floor_gate arm-resume "$DRY_RUN" "${HEADED_ARM_CLAUDE_CLI:-claude}" || exit 2
 
-if [ "$TIER" = "worker" ] && [ "$AUTOCOMPACT" != "200000" ]; then
-    echo "ERR arm-resume: --tier worker requires resolved argv to include --autocompact 200000 (got --autocompact $AUTOCOMPACT). Re-arm with --context standard; use an ordinary/chief arm, not --tier worker, for 1m context." >&2
+if [ "$TIER" = "worker" ] && [ "$CONTEXT_MODE" != "standard" ]; then
+    echo "ERR arm-resume: --tier worker requires the standard context (got $CONTEXT_MODE). Re-arm with --context standard; use an ordinary/chief arm, not --tier worker, for 1m context." >&2
     exit 2
 fi
 
 _arm_require_worker_autocompact_argv() {
     [ "$TIER" = "worker" ] || return 0
     case "$1" in
-        *'--autocompact 200000 '*|*'--autocompact 200000'|*"--autocompact '200000'"*|*'--autocompact "200000"'*) return 0 ;;
+        *'--autocompact auto '*|*'--autocompact auto'|*"--autocompact 'auto'"*|*'--autocompact "auto"'*) return 0 ;;
     esac
-    echo "ERR arm-resume: --tier worker resolved argv lacks --autocompact 200000. Refusing to schedule; re-run with --context standard after fixing the launch renderer." >&2
+    echo "ERR arm-resume: --tier worker resolved argv lacks --autocompact auto. Refusing to schedule; re-run with --context standard after fixing the launch renderer." >&2
     exit 2
 }
 
@@ -2807,6 +2807,7 @@ $headed_launch_body"
     local self_clean="_scl=\$(crontab -l 2>/dev/null)
 _scr=\$?
 if [ \$_scr -eq 0 ]; then
+    [ \$(date +%s) -ge $((TARGET_EPOCH - 43200)) ] || exit 0
     if [ -e $q_fired ]; then
         echo \"ERR arm-resume-runner: this arm already fired -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
         exit 0

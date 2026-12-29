@@ -19,6 +19,7 @@ import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
+import { parseHeartbeat } from "./chief-heartbeat-watch";
 
 export type ConsoleReplyFn = (chat_id: number, text: string, consoleName?: string, replyToMessageId?: number) => Promise<void>;
 export type ConsoleRouteGate = {
@@ -51,17 +52,16 @@ export async function armedConsoles(root: string, now = Date.now()): Promise<Arm
     if (!inbox) continue;
     let raw: string;
     try { raw = await readFile(inbox + ".wait", "utf8"); } catch { continue; }
-    const match = /^hb=(\d+) pid=\d+ key=\S+ tick=(?:ok|fail|-) state=(waiting|sampling|exited)(?: exit=(\S+))?$/.exec(raw.trim());
-    if (!match) continue;
-    const hb = Number(match[1]);
-    const age = now - hb * 1000;
-    if (!Number.isSafeInteger(hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
-    const exited = match[2] === "exited";
-    if (exited && !match[3]?.startsWith("wake-")) continue;
+    const beat = parseHeartbeat(raw);
+    if (!beat) continue;
+    const age = now - beat.hb * 1000;
+    if (!Number.isSafeInteger(beat.hb) || age < 0 || age >= BUSY_MAX_AGE_MS) continue;
+    const exited = beat.state === "exited";
+    if (exited && !beat.reason?.startsWith("wake-")) continue;
     try { if (!(await stat(inbox)).isFile()) continue; } catch { continue; }
     let meta: { bucket?: string; project?: string } = {};
     try { meta = JSON.parse(await readFile(inbox + ".meta.json", "utf8")); } catch {}
-    live.push({ name, hb, busy: exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
+    live.push({ name, hb: beat.hb, busy:exited || age >= LIVE_MAX_AGE_MS, bucket: typeof meta?.bucket === "string" ? meta.bucket : "unknown", project: typeof meta?.project === "string" ? meta.project : "unknown" });
   }
   return live;
 }
@@ -1088,7 +1088,25 @@ function quoteRefusal(raw: string, key: string, d: string, quote: string): strin
   const r = shortAnswer(raw, quote, key);
   return r.ok ? null : `decision ${d} holds no recorded question for ${key} that "${quote}" answers (${r.why})`;
 }
-async function quoteRule(specs: string, key: string, d: string, quote: string, used: boolean, sinceTs: number, reader?: RoundReader, mode?: "restore"): Promise<{ error: string } | { path: string; sha: string }> {
+const RULINGS_FILE = "rulings-in-force.jsonl";
+async function numberTaken(directory: string, d: string): Promise<unknown> {
+  const text = await readFile(join(directory, RULINGS_FILE), "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return ""; throw e; });
+  let first: { id?: unknown; reserved?: unknown; taken?: unknown } | undefined;
+  for (const [i, line] of text.split("\n").entries()) {
+    if (!line.trim()) continue;
+    let row: typeof first | null;
+    try { row = JSON.parse(line); } catch { row = null; }
+    if (!Number.isSafeInteger(row?.id)) throw new Error(`line ${i + 1} of ${join(directory, RULINGS_FILE)} cannot be read, so nothing shows when decision ${d} got its number; run this again, another process may be writing; if it stays, repair only that line, an earlier version may stand in the state repo history`);
+    if (String(row!.id) === d) first ??= row!;
+  }
+  return first?.reserved === true ? first.taken : undefined;
+}
+type Since = { round: number; seed: number };
+const seedTs = (rows: LedgerRow[]) => { const s = seedOf(rows); return s && (Number(s.spec) > 0 || Number(s.plan) > 0) ? Number(s.ts) || 0 : 0; };
+const sinceOf = (rows: LedgerRow[]): Since => ({ round: latestRoundTs(rows), seed: seedTs(rows) });
+type Quoted = { path: string; sha: string; taken?: number };
+const citation = (d: string, quote: string, q: Quoted) => ({ decision: d, quote, decision_path: q.path, decision_sha: q.sha, ...(q.taken === undefined ? {} : { decision_taken: q.taken }) });
+async function quoteRule(specs: string, key: string, d: string, quote: string, used: boolean, since: Since, replayed?: LedgerRow, reader?: RoundReader, mode?: "restore"): Promise<{ error: string } | Quoted> {
   try { selectDecisionNames([], d); } catch (e) { return { error: (e as Error).message }; }
   const directory = join(specs, "decisions");
   const names = selectDecisionNames(await (reader ? reader.names(directory, decisionFilter(d)) : listDir(directory)), d);
@@ -1102,8 +1120,15 @@ async function quoteRule(specs: string, key: string, d: string, quote: string, u
   if (used) return { error: `decision ${d} was already used for ${key}` };
   const refusal = quoteRefusal(raw, key, d, quote);
   if (refusal) return { error: refusal };
-  if ((pinned?.mtime_ms ?? (await stat(path)).mtimeMs) <= sinceTs) return { error: `decision ${d} is not newer than the latest round of ${key}` };
-  return { path, sha: sha256(bytes) };
+  const fresh = "take a new number with rulings-in-force.sh next-id and write the decision under it";
+  const older = { error: `decision ${d} is not newer than the latest round of ${key}; ${fresh}` };
+  const sum = sha256(bytes);
+  if (replayed && replayed.decision_taken === undefined) return (pinned?.mtime_ms ?? (await stat(path)).mtimeMs) <= since.round ? older : { path, sha: sum };
+  let taken = replayed?.decision_taken as unknown;
+  if (!replayed) try { taken = await numberTaken(directory, d); } catch (e) { return { error: (e as Error).message }; }
+  if (!Number.isSafeInteger(taken)) return { error: `the rulings ledger does not say when decision ${d} got its number, so nothing shows it is newer than the latest round of ${key}; ${fresh}` };
+  if (Number(taken) <= Math.max(since.round, since.seed)) return older;
+  return { path, sha: sum, taken: Number(taken) };
 }
 
 function spendCriticalUse(spent: Set<string>, r: LedgerRow): boolean {
@@ -1123,7 +1148,7 @@ function claimedKinds(r: LedgerRow, maxRound: Record<Kind, number>, round: numbe
 }
 
 async function checkRecords(specs: string, key: string, rows: LedgerRow[], reader?: RoundReader): Promise<Checked> {
-  let epoch = 0; let roundTs = 0; let sawReset = false; let sawOverride = false;
+  let epoch = 0; let roundTs = 0; const seeded = seedTs(rows); const since = (): Since => ({ round: roundTs, seed: seeded }); let sawReset = false; let sawOverride = false;
   const blocking: Record<Kind, string[]> = { spec: [], plan: [] }; const maxRound: Record<Kind, number> = { spec: 0, plan: 0 }; const classOf = new Map<string, { cls: string; rulings: string[]; kind: Kind; round: number }>();
   const usedCritical = new Set<string>(); const usedReset = new Set<string>(); const ruled = new Set<string>();
   const criticals: { row: LedgerRow; epoch: number }[] = []; let override: { row: LedgerRow; epoch: number } | null = null; const invalid: string[] = [];
@@ -1161,14 +1186,14 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
   const restoreOf = (k: string) => restores.find(x => x.epoch === epoch && findingKey(x.row.id, x.row.return_sha) === k);
   const replayRestore = async (r: LedgerRow) => {
     const d = String(r.decision); const k = findingKey(r.id, r.return_sha); const info = classOf.get(k); const critic = r.critic as Kind;
-    const q = await quoteRule(specs, key, d, String(r.quote), false, roundTs, reader, "restore");
+    const q = await quoteRule(specs, key, d, String(r.quote), false, since(), r, reader, "restore");
     const ok = !!info && Number(r.epoch) === epoch && info.cls === "reverses-ruling" && r.class === info.cls && critic === info.kind && info.rulings.includes(d)
       && !("error" in q) && !usedReset.has(d) && !usedReset.has(q.path) && !usedReset.has(q.sha) && q.path === r.decision_path && q.sha === r.decision_sha && Number(r.opens) === maxRound[critic] + 1 && !roundNeedsRecord(state(), critic, Number(r.opens))
       && !restoreOf(k) && !ruled.has(k);
     return ok ? info : null;
   };
   const replayCritical = async (r: LedgerRow) => {
-    const d = String(r.decision); const q = await quoteRule(specs, key, d, String(r.quote), spendCriticalUse(usedCritical, r), roundTs, reader); spend(r);
+    const d = String(r.decision); const q = await quoteRule(specs, key, d, String(r.quote), spendCriticalUse(usedCritical, r), since(), r, reader); spend(r);
     const k = findingKey(r.id, r.return_sha); const held = restoreOf(k)?.state === "held"; const found = classOf.get(k);
     if (!("error" in q) && !usedReset.has(d) && !usedReset.has(q.path) && !usedReset.has(q.sha) && !approvalSpentByExtension(earlierExtensions, d, q) && q.path === r.decision_path && q.sha === r.decision_sha && found !== undefined && found.cls === r.class && !ruled.has(k) && !held && (r.epoch === undefined || Number(r.epoch) === epoch) && [0, Math.max(maxRound.spec, maxRound.plan) + 1].includes(Number(r.opens))) {
       criticals.push({ row: r, epoch }); ruled.add(k);
@@ -1178,7 +1203,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
   };
   const replayClosure = async (r: LedgerRow) => {
     const d = String(r.decision);
-    const q = await quoteRule(specs, key, d, String(r.quote), spent.numbers.has(d), roundTs, reader);
+    const q = await quoteRule(specs, key, d, String(r.quote), spent.numbers.has(d), since(), r, reader);
     const kinds = closureKinds(r, state(), maxRound);
     const named = !Object.hasOwn(r, "findings") || (kinds !== null && Array.isArray(r.findings) && r.findings.length > 0 && namedSetKey(r.findings) === namedSetKey(allFindingsOf(latest, kinds)));
     const ok = !("error" in q) && q.path === r.decision_path && q.sha === r.decision_sha && !spent.paths.has(q.path) && !spent.shas.has(q.sha)
@@ -1193,7 +1218,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
       flagUnopened(r);
       roundTs = Number(r.ts) || 0; take(r.critic as Kind, Number(r.round) || 0, [r]); settleRestores(restores.filter(x => x.epoch === epoch), r);
     } else if (r.row === "reset") {
-      const d = String(r.decision); const q = sawReset ? null : await quoteRule(specs, key, d, String(r.quote), usedReset.has(d), roundTs, reader);
+      const d = String(r.decision); const q = sawReset ? null : await quoteRule(specs, key, d, String(r.quote), usedReset.has(d), since(), r, reader);
       const holds = resetHolds(q, d, r, at);
       sawReset = true; consumeReset(d, r, q); spend(r);
       if (holds) { epoch++; blocking.spec = []; blocking.plan = []; latest.spec = []; latest.plan = []; maxRound.spec = 0; maxRound.plan = 0; capBlocked.clear(); classOf.clear(); ruled.clear(); }
@@ -1215,7 +1240,7 @@ async function checkRecords(specs: string, key: string, rows: LedgerRow[], reade
       } else reject(r);
     } else if (r.row === "extension") {
       const d = String(r.decision); const writer = Math.max(maxRound.spec, maxRound.plan);
-      const q = await quoteRule(specs, key, d, String(r.quote), spent.numbers.has(d), roundTs, reader);
+      const q = await quoteRule(specs, key, d, String(r.quote), spent.numbers.has(d), since(), r, reader);
       const named = namedKinds(r.findings, latest);
       const lands = extensionLands(r.round_opened, writer, extensionAim(maxRound, latest), opensRound, named);
       const ok = !("error" in q) && q.path === r.decision_path && q.sha === r.decision_sha && !spent.paths.has(q.path) && !spent.shas.has(q.sha)
@@ -1658,7 +1683,7 @@ export function cappedReader(specs: string, key: string) {
   const recheck = async () => {
     for (const [path, pin] of pins) {
       const got = pinnedRead(path);
-      if (!("bytes" in got) || got.sha256 !== pin.sha256 || (pin.role === "decision" && got.mtime_ms !== pin.mtime_ms)) fail(path);
+      if (!("bytes" in got) || got.sha256 !== pin.sha256) fail(path);
     }
     for (const [path, abs] of aliases) if (await realpath(path).catch(() => null) !== abs) fail(path);
     for (const { directory, keep, canonical, names: held } of directories.values()) {
@@ -1917,6 +1942,30 @@ export async function cappedHistory(rows: Rows, current: readonly string[], read
   return { set: new Set(pins.map(pin => pin.path)), pins };
 }
 
+async function cappedNamedReturns(named: readonly string[], anchor: string, spec: string, plan: string, signed: readonly string[], expected: readonly ReturnPin[], reader: CappedReader): Promise<string[]> {
+  const paths: string[] = []; const directories = returnDirectories(anchor, spec, plan, expected);
+  for (const entry of named) {
+    const [, path, sha] = /^(\/.+)=([0-9a-f]{64})$/.exec(entry) ?? [];
+    if (!path) throw new Error(`capped-fold: --read-return takes <absolute path>=<sha256>, not '${entry}'`);
+    const name = basename(path); const file = CRITIC_FILE.exec(name) ?? CRITIC_NAME.exec(name);
+    if (!file || !directories.includes(dirname(path)) || !latestReturnName(dirname(path), anchor)(name)) throw new Error(`capped-fold: ${path} is no critic return of ${anchor}`);
+    const own = () => new Error(`capped-fold: ${path} read the paper being signed; its findings need an answer, --read-return cannot name it`);
+    if ([basename(spec), basename(plan)].includes(file[1])) throw own();
+    const got = await reader.read(path, "history"); const text = got.bytes.toString("utf8");
+    if (got.sha256 !== sha) throw new Error(`capped-fold: the named return ${path} has another hash: ${got.sha256}`);
+    const plain = text.replace(/[*_`]/g, "").toLowerCase();
+    const papers = directories.map(d => pinnedRead(join(d, file[1]))).flatMap(p => "bytes" in p ? [p.sha256] : []);
+    if (signed.some(h => papers.includes(h) || plain.includes(h))) throw own();
+    const lines = text.match(/^[^a-z\n]*Reviewed[^a-z\n]*:[^\n]*/gim) ?? [];
+    const kind = file[2] ?? file[5];
+    if (!new RegExp(`^${kind?.toUpperCase() ?? "(?:SPEC|PLAN)"} (?:CLEAN|FINDINGS [0-9]+)$`).test(lastLine(text))) throw new Error(`capped-fold: ${path} has no verdict of its kind in its last line, so --read-return cannot name it`);
+    const read = lines.length === 1 ? /^\W*Reviewed\s*:\s*spec [0-9a-f]{64}(, plan [0-9a-f]{64})?$/i.exec(lines[0].replace(/[*_`]/g, "").trim()) : null;
+    if (!papers.length || !read || (kind !== "spec" && !read[1])) throw new Error(`capped-fold: ${path} does not say which paper it read, so --read-return cannot name it`);
+    paths.push(path);
+  }
+  return paths;
+}
+
 export async function cappedFold(o: { key: string; spec: string; plan: string; specReturn: string; planReturn: string }): Promise<CappedFoldProof> {
   if (!KEY_FOLDER.test(o.key)) throw new Error("capped-fold: expected one ticket key");
   for (const path of [o.spec, o.plan, o.specReturn, o.planReturn]) if (!isAbsolute(path)) throw new Error("capped-fold: paths must be absolute");
@@ -1940,7 +1989,7 @@ export async function cappedFold(o: { key: string; spec: string; plan: string; s
   return proof;
 }
 
-export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: string; specReturn: string; planReturn: string }): Promise<CappedLedgerProof> {
+export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: string; specReturn: string; planReturn: string; readReturns?: string[] }): Promise<CappedLedgerProof> {
   const keys = [...o.keys].sort();
   if (!keys.length || keys.some((key, i) => !KEY_FOLDER.test(key) || key === keys[i - 1])) throw new Error("capped-fold: expected one or more distinct ticket keys");
   for (const path of [o.spec, o.plan, o.specReturn, o.planReturn]) if (!isAbsolute(path)) throw new Error("capped-fold: paths must be absolute");
@@ -1962,7 +2011,8 @@ export async function cappedFoldLedger(o: { keys: string[]; spec: string; plan: 
   requireCarried(carried);
   const members = await cappedMemberState(specs, anchor, keys, reader);
   const history = await cappedHistory(rows, returns.map(pin => pin.path), reader);
-  const tuple = returns as [ReturnPin, ReturnPin]; await cappedLatest(spec, plan, reader, tuple, history.set);
+  const named = await cappedNamedReturns(o.readReturns ?? [], anchor, spec, plan, [specRead.sha256, planRead.sha256], returns, reader);
+  const tuple = returns as [ReturnPin, ReturnPin]; await cappedLatest(spec, plan, reader, tuple, new Set([...history.set, ...named]));
   const proof = validateCappedLedgerProofShape({ schema: 2, reader_version: LEDGER_READ_VERSION, mode: "capped-carry-ledger", anchor, keys, epoch: rows.checked.epoch,
     spec: { path: spec, sha256: specRead.sha256 }, plan: { path: plan, sha256: planRead.sha256 }, returns: tuple, pins: [...reader.pins(), ...(members ? [members] : [])], carried });
   await reader.recheck();
@@ -2033,11 +2083,11 @@ export async function roundOverride(specs: string, key: string, o: { findings: s
       throw new Error(`round-override: ${lagging} is open only in ${kinds.join(" and ")}, which lags the writer round; ${how}, or name a finding of a kind at the writer round`);
     }
     const entries = named.filter(f => f.round === writer).map(({ round: _, ...f }) => f);
-    const q = await quoteRule(specs, key, o.decision, o.quote, rows.some(r => spendsDecision(r) && String(r.decision) === o.decision), latestRoundTs(rows));
+    const q = await quoteRule(specs, key, o.decision, o.quote, rows.some(r => spendsDecision(r) && String(r.decision) === o.decision), sinceOf(rows));
     if ("error" in q) throw new Error(`round-override: ${q.error}`);
     if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-override: decision ${o.decision} was already used by a round-extension`);
     if (rows.some(r => r.row === "reset" && (r.decision_path === q.path || r.decision_sha === q.sha))) throw new Error(`round-override: decision ${o.decision} repeats an approval file a reset already used for ${key}`);
-    await appendRow(specs, key, { row: "override", epoch: rows.checked.epoch, round_opened: writer + 1, findings: entries, why: o.why, chief: o.chief, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha });
+    await appendRow(specs, key, { row: "override", epoch: rows.checked.epoch, round_opened: writer + 1, findings: entries, why: o.why, chief: o.chief, ...citation(o.decision, o.quote, q) });
   });
 }
 
@@ -2073,11 +2123,11 @@ export async function roundCritical(specs: string, key: string, o: { finding: st
       if (!hit) throw new Error(`round-critical: ${id} is not a finding of ${key}'s rounds`);
       if (!hit.f.critical) throw new Error(hit.f.critical_refused !== undefined ? `round-critical: '${hit.f.critical_refused}' is not an operator-critical class (${OPERATOR_CRITICAL_CLASSES.join(", ")})` : `round-critical: ${id} carries no operator-critical class; to open a round on a ruling that orders it fixed, use --closure --finding`);
       const used = rows.some(r => spendsDecision(r) && r.row === "critical" && String(r.decision) === o.decision && (r.closure === true || String(r.id) === id || (opens !== 0 && i === 0 && Number(r.opens) === opens)));
-      const q = await quoteRule(specs, key, o.decision, o.quote, used, latestRoundTs(rows));
+      const q = await quoteRule(specs, key, o.decision, o.quote, used, sinceOf(rows));
       if ("error" in q) throw new Error(`round-critical: ${q.error}`);
       if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-critical: decision ${o.decision} was already used by a round-extension`);
       if (["operator", "held"].includes(closureOf(rows, id, hit.return_sha))) throw new Error(`round-critical: ${id} was already ruled on`);
-      out.push({ row: "critical", epoch: rows.checked.epoch, opens: i === 0 ? opens : 0, id, class: hit.f.critical, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha, return_sha: hit.return_sha });
+      out.push({ row: "critical", epoch: rows.checked.epoch, opens: i === 0 ? opens : 0, id, class: hit.f.critical, ...citation(o.decision, o.quote, q), return_sha: hit.return_sha });
     }
     const probe = await checkRecords(specs, key, [...rows, ...out as LedgerRow[]]);
     if (probe.criticals.length !== rows.checked.criticals.length + out.length) throw new Error(`round-critical: the ruling would not validate on read (${probe.invalid.at(-1) ?? "unknown"}); nothing was written`);
@@ -2098,10 +2148,10 @@ async function closureRecord(specs: string, key: string, rows: Rows, d: string, 
   if (unknown !== undefined) throw new Error(`round-critical: ${unknown} is not a finding of ${key}'s latest ${critics.join(" or ")} return; name every finding: ${list.join(",") || "(none)"}`);
   const missing = list.filter(n => !named.includes(n));
   if (missing.length) throw new Error(`round-critical: ${key} ${critics.map(k => `${k} round ${opens}`).join(" and ")} answers every finding of the latest returns; name every finding: ${list.join(",")}; also open: ${missing.join(",")}`);
-  const q = await quoteRule(specs, key, d, quote, rows.some(r => spendsDecision(r) && String(r.decision) === d), latestRoundTs(rows));
+  const q = await quoteRule(specs, key, d, quote, rows.some(r => spendsDecision(r) && String(r.decision) === d), sinceOf(rows));
   if ("error" in q) throw new Error(`round-critical: ${q.error}`);
   if (rows.some(r => spendsDecision(r) && (r.decision_path === q.path || r.decision_sha === q.sha))) throw new Error(`round-critical: decision ${d} repeats an approval file already used for ${key}`);
-  const row = { v: 1, ts: Date.now(), key, row: "critical", closure: true, epoch: rows.checked.epoch, opens, critics, decision: d, quote, decision_path: q.path, decision_sha: q.sha,
+  const row = { v: 1, ts: Date.now(), key, row: "critical", closure: true, epoch: rows.checked.epoch, opens, critics, ...citation(d, quote, q),
     ...(required.length ? { findings: required.map(f => ({ critic: f.critic, id: f.id, return_sha: f.return_sha })) } : {}) };
   const probe = await checkRecords(specs, key, [...rows, row]);
   if (probe.criticals.length !== rows.checked.criticals.length + 1) throw new Error(`round-critical: the closure record would not validate on read (${probe.invalid.at(-1) ?? "unknown"}); nothing was written`);
@@ -2113,7 +2163,7 @@ async function restoreRecord(specs: string, key: string, rows: Rows, id: string,
   if (!hit) throw new Error(`round-critical: ${id} is not a finding of ${key}'s rounds`);
   if (hit.f.critical !== "reverses-ruling") throw new Error(`round-critical: --restores closes only a reverses-ruling finding; ${id} is ${hit.f.critical ?? "not operator-critical"}`);
   if (!(hit.f.rulings ?? []).includes(d)) throw new Error(`round-critical: ${id} does not say it reverses decision ${d}; the operator rules on it`);
-  const q = await quoteRule(specs, key, d, quote, false, 0, undefined, "restore");
+  const q = await quoteRule(specs, key, d, quote, false, sinceOf(rows), undefined, undefined, "restore");
   if ("error" in q) throw new Error(`round-critical: ${q.error}`);
   const state = closureOf(rows, id, hit.return_sha);
   if (state === "operator") throw new Error(`round-critical: ${id} was already ruled on`);
@@ -2135,10 +2185,10 @@ export async function roundReset(specs: string, key: string, o: { decision: stri
     if (open.length) throw new Error(`round-reset: ${key} has open operator-critical findings: ${open.map(o => `${o.id} (${o.class})`).join(", ")}; the operator rules on them first (round-critical)`);
     const owed = owedOf(rows)[0];
     if (owed) throw new Error(`round-reset: ${key} has a restore check owed: ${owed.row.id} (decision ${owed.row.decision}) in ${owed.kind} round ${owed.row.opens}; that round answers it first`);
-    const q = await quoteRule(specs, key, o.decision, o.quote, false, latestRoundTs(rows));
+    const q = await quoteRule(specs, key, o.decision, o.quote, false, sinceOf(rows));
     if ("error" in q) throw new Error(`round-reset: ${q.error}`);
     if (approvalSpentByExtension(rows, o.decision, q)) throw new Error(`round-reset: decision ${o.decision} was already used by a round-extension`);
-    const row = { v: 1, ts: Date.now(), key, row: "reset", epoch: rows.checked.epoch + 1, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha };
+    const row = { v: 1, ts: Date.now(), key, row: "reset", epoch: rows.checked.epoch + 1, ...citation(o.decision, o.quote, q) };
     const probe = await checkRecords(specs, key, [...rows, row]);
     if (probe.epoch !== rows.checked.epoch + 1) throw new Error(`round-reset: the reset would not validate on read (decision ${o.decision} was already spent by an earlier record); nothing was written`);
     await appendFile(join(ledgerDirOf(specs), ledgerEntryNames(key).file), `${JSON.stringify(row)}\n`);
@@ -2210,10 +2260,10 @@ export async function roundExtension(specs: string, key: string, o: { findings: 
     if (aim.lags && round <= CRITIC_ROUND_CAP + 1) throw new Error(`round-extension: ${key} ${where} needs no extension; a grant is for a refused round only`);
     const c = rows.checked;
     if (c.openers.some(o => o.round === round && o.kinds.some(k => aim.kinds.includes(k)))) throw new Error(`round-extension: ${key} ${where} is already open; a grant is for a refused round only`);
-    const q = await quoteRule(specs, key, o.decision, o.quote, rows.some(r => spendsDecision(r) && String(r.decision) === o.decision), latestRoundTs(rows));
+    const q = await quoteRule(specs, key, o.decision, o.quote, rows.some(r => spendsDecision(r) && String(r.decision) === o.decision), sinceOf(rows));
     if ("error" in q) throw new Error(`round-extension: ${q.error}`);
     if (rows.some(r => spendsDecision(r) && (r.decision_path === q.path || r.decision_sha === q.sha))) throw new Error(`round-extension: decision ${o.decision} repeats an approval file already used for ${key}`);
-    const row = { v: 1, ts: Date.now(), key, row: "extension", epoch: c.epoch, round_opened: round, findings: open, returns: returnsOf(latest), why: o.why, chief: o.chief, decision: o.decision, quote: o.quote, decision_path: q.path, decision_sha: q.sha };
+    const row = { v: 1, ts: Date.now(), key, row: "extension", epoch: c.epoch, round_opened: round, findings: open, returns: returnsOf(latest), why: o.why, chief: o.chief, ...citation(o.decision, o.quote, q) };
     const probe = await checkRecords(specs, key, [...rows, row]);
     if (probe.extensions.length !== c.extensions.length + 1) throw new Error(`round-extension: the record would not validate on read (${probe.invalid.at(-1) ?? "unknown"}); nothing was written`);
     await appendFile(join(ledgerDirOf(specs), ledgerEntryNames(key).file), `${JSON.stringify(row)}\n`);
@@ -3444,10 +3494,12 @@ if (import.meta.main) {
     try {
       if (args.includes("--key")) throw new Error("capped-fold: use exactly one of --key and --keys");
       const flags = ["--keys", "--spec", "--plan", "--spec-return", "--plan-return"];
+      const readReturns: string[] = [];
+      for (let at = args.indexOf("--read-return"); at !== -1; at = args.indexOf("--read-return")) readReturns.push(args.splice(at, 2)[1] ?? "");
       const parsed = verbArgs(args, flags, [], 0);
       if (!parsed || args.length !== 10 || flags.some(f => !parsed.opts[f] || parsed.opts[f].startsWith("--"))) throw new Error("capped-fold: requires exactly --keys, --spec, --plan, --spec-return and --plan-return, each once");
       console.log(JSON.stringify(await cappedFoldLedger({ keys: parsed.opts["--keys"].split(","), spec: parsed.opts["--spec"], plan: parsed.opts["--plan"],
-        specReturn: parsed.opts["--spec-return"], planReturn: parsed.opts["--plan-return"] })));
+        specReturn: parsed.opts["--spec-return"], planReturn: parsed.opts["--plan-return"], readReturns })));
     } catch (e) { console.error(`capped-fold: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "capped-fold") {
     try {

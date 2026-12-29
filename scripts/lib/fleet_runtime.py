@@ -7,6 +7,7 @@ No PID, elapsed-time, role or caller-supplied held flag proves an outcome.
 import argparse
 import atexit
 from contextlib import contextmanager
+import ctypes
 import fcntl
 import json
 import os
@@ -79,10 +80,71 @@ def lock(path):
         os.close(fd)
 
 
+def has_procfs():
+    """True where /proc answers; PROC_QUERY_PORTABLE=1 or HIMMEL_FORCE_DARWIN=1 forces the ps path, as in proc-query.sh."""
+    return os.environ.get('PROC_QUERY_PORTABLE') != '1' and os.environ.get('HIMMEL_FORCE_DARWIN') != '1' and Path('/proc/self').is_dir()
+
+
+def _ps(pid, field):
+    """One ps column of a pid. FileNotFoundError when the pid is gone; OSError when that cannot be told (fail closed)."""
+    try:
+        out = subprocess.run(['ps', '-ww', '-o', field + '=', '-p', str(pid)], capture_output=True, text=True, timeout=10,
+                             env=dict(os.environ, LC_ALL='C', TZ='UTC'))
+    except (OSError, subprocess.SubprocessError) as error:
+        raise OSError('ps unavailable: %s' % error)
+    value = out.stdout.strip()
+    if out.returncode == 0 and value:
+        return value
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        raise FileNotFoundError(pid)
+    except OSError:
+        pass
+    raise OSError('ps cannot read pid %s' % pid)
+
+
+def proc_fields(pid):
+    """(state, ppid, start) of a pid from /proc where present, else from ps; start is one word."""
+    if has_procfs():
+        stat = Path('/proc', str(pid), 'stat').read_text().rsplit(')', 1)[1].split()
+        return stat[0], int(stat[1]), stat[19]
+    state = _ps(pid, 'state')
+    return state[0], int(_ps(pid, 'ppid')), '_'.join(_ps(pid, 'lstart').split())
+
+
+def _sysctl(name):
+    """One sysctl value. OSError when it cannot be had, so a failed lookup reads as unknown, never as another boot."""
+    try:
+        out = subprocess.run(['sysctl', '-n', name], capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise OSError('sysctl %s unavailable: %s' % (name, error))
+    if not out:
+        raise OSError('sysctl %s answered nothing' % name)
+    return out
+
+
+def boot_time():
+    found = re.search(r'sec\s*=\s*(\d+)', _sysctl('kern.boottime'))
+    if not found:
+        raise OSError('sysctl kern.boottime answered no time')
+    return int(found.group(1))
+
+
+def boot_id():
+    if has_procfs():
+        return Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    return _sysctl('kern.bootsessionuuid').lower()
+
+
+def uptime_ticks():
+    if has_procfs():
+        return int(float(Path('/proc/uptime').read_text().split()[0]) * os.sysconf('SC_CLK_TCK'))
+    return int(max(0, time.time() - boot_time()) * os.sysconf('SC_CLK_TCK'))
+
+
 def identity(pid):
-    stat = Path('/proc', str(pid), 'stat').read_text().rsplit(')', 1)[1].split()
-    return {'host': socket.gethostname(), 'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
-            'pid': pid, 'start': stat[19]}
+    return {'host': socket.gethostname(), 'boot': boot_id(), 'pid': pid, 'start': proc_fields(pid)[2]}
 
 
 def ancestors():
@@ -90,8 +152,58 @@ def ancestors():
     pid = os.getppid()
     while pid > 1 and pid not in result:
         result.add(pid)
-        pid = int(Path('/proc', str(pid), 'stat').read_text().rsplit(')', 1)[1].split()[1])
+        pid = proc_fields(pid)[1]
     return result
+
+
+def _darwin_argv(pid):
+    """The argv of a pid as a Mac's kernel holds it: after the argument count and the program path, padded to eight bytes."""
+    ctl_kern, kern_procargs2, none = 1, 49, ctypes.c_size_t(0)
+    libc = ctypes.CDLL(None, use_errno=True)
+    mib, size = (ctypes.c_int * 3)(ctl_kern, kern_procargs2, pid), ctypes.c_size_t(0)
+    failed = libc.sysctl(mib, 3, None, ctypes.byref(size), None, none)
+    buf = ctypes.create_string_buffer(size.value)
+    if failed or libc.sysctl(mib, 3, buf, ctypes.byref(size), None, none):
+        raise OSError(ctypes.get_errno(), 'sysctl cannot read the arguments of pid %s' % pid)
+    data = buf.raw[:size.value]
+    count = int.from_bytes(data[:4], sys.byteorder)
+    start = 4 + (data.index(b'\0', 4) - 3 + 7) // 8 * 8
+    return data[start:].split(b'\0')[:count]
+
+
+def parent_argv():
+    """The parent's argv, one entry per argument. ps joins them by spaces, so it is never used here."""
+    if sys.platform == 'darwin':
+        return _darwin_argv(os.getppid())
+    return Path('/proc', str(os.getppid()), 'cmdline').read_bytes().split(b'\0')
+
+
+CLAUDE_PROGRAM = re.compile(r'(?:claude|[^ ]*/claude|/(?:(?! -).)*/claude)(?= |$)')
+
+
+def named_claude_pids(name, deadline):
+    """Pids of live `claude -n <name>` from the ps table, or None when the table cannot be read before the deadline. Only
+    the command line is read here, never another process's environment, so a match is a candidate and cannot be narrowed
+    to one doc. ps joins the arguments by spaces, so a name also matches a longer one it begins: the session reads as
+    present."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        return None
+    try:
+        out = subprocess.run(['ps', '-axww', '-o', 'pid=,state=,args='], capture_output=True, text=True, timeout=min(20, left),
+                             env=dict(os.environ, LC_ALL='C'))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0 or not out.stdout.strip():
+        return None
+    found = []
+    for line in out.stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) < 3 or not parts[0].isdigit() or parts[1][0] in ('Z', 'X') or not CLAUDE_PROGRAM.match(parts[2]):
+            continue
+        if re.search(r'(?<![^ ])-n %s(?![^ ])' % re.escape(name), parts[2]):
+            found.append(int(parts[0]))
+    return found
 
 
 def caller(pid):
@@ -211,7 +323,7 @@ def process_state(owner):
             return 'dead' if past_boot_of_matched_host(owner['boot']) else 'unknown'
         try:
             found = identity(owner['pid'])
-            state = Path('/proc', str(owner['pid']), 'stat').read_text().rsplit(')', 1)[1].split()[0]
+            state = proc_fields(owner['pid'])[0]
         except FileNotFoundError:
             return 'dead'
         return 'dead' if found != owner or state in ('Z', 'X') else 'live'
@@ -443,6 +555,9 @@ def named_session_alive(name, doc, deadline):
     """True unless a full readable /proc pass finds no live `claude -n <name>` working on this doc."""
     if not name:
         return False
+    if not has_procfs():
+        found = named_claude_pids(name, deadline)
+        return found is None or bool(found)
     for path in Path('/proc').iterdir():
         if time.monotonic() >= deadline:
             return True
@@ -652,6 +767,9 @@ def session_scan(record, deadline):
         return None, False
     if owner['boot'] != local['boot']:
         return (None, True) if past_boot_of_matched_host(owner['boot']) else (None, False)
+    if not has_procfs():
+        found = named_claude_pids(record['name'], deadline)
+        return None, found == []
     absent = True
     for path in Path('/proc').iterdir():
         if time.monotonic() >= deadline:
@@ -703,6 +821,8 @@ def launch_candidates(record, deadline):
     mentions = (record['name'].encode(), record['doc'].encode())
     me, uid = os.getpid(), os.getuid()
     carrying, unreadable = [], []
+    if not has_procfs():
+        return carrying, unreadable, False
     for path in Path('/proc').iterdir():
         if time.monotonic() >= deadline:
             return carrying, unreadable, False
@@ -742,7 +862,7 @@ def local_pid_alive(held):
     if held.get('host') != local['host'] or held.get('boot') != local['boot']:
         return False
     try:
-        return Path('/proc', str(held['pid']), 'stat').read_text().rsplit(')', 1)[1].split()[0] not in ('Z', 'X')
+        return proc_fields(held['pid'])[0] not in ('Z', 'X')
     except FileNotFoundError:
         return False
     except (OSError, IndexError):
@@ -1163,7 +1283,7 @@ def run(args):
             release_reservation(terminal)
         return {'released': args.attempt_id}
     if args.op == 'stamp':
-        argv = Path('/proc', str(os.getppid()), 'cmdline').read_bytes().split(b'\0')
+        argv = parent_argv()
         if len(argv) < 2 or Path(os.fsdecode(argv[1])).resolve() != LIB / 'usage-preflight.sh':
             raise Refused('only the real resource preflight stamps admission')
     manifest = Path(args.manifest).absolute() if args.op in ('ack', 'reconcile', 'end') and args.manifest else resolve(args.doc, args.manifest)
@@ -1247,7 +1367,7 @@ def run(args):
             record = dict(attempt_id=args.attempt_id, phase='pending', doc=doc, name=args.name, keys=keys,
                           manifest=str(manifest),
                           family=value['family'], control_generation=value['generation'], owner=caller(args.pid),
-                          began_ticks=int(float(Path('/proc/uptime').read_text().split()[0]) * os.sysconf('SC_CLK_TCK')),
+                          began_ticks=uptime_ticks(),
                           initial_marker=marker(doc),
                           receipt={'v': 2, 'kind': 'launch-attempt', 'attempt_id': args.attempt_id})
             attempts[args.attempt_id] = record

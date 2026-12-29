@@ -38,7 +38,7 @@ go_verdict_snapshot "$file" || exit 4
 go_verdict_mac_ok_text "$GO_VERDICT_SNAP" "$scope" "$2" "$3" || exit 5
 printf '%s' "$GO_VERDICT_SNAP"
 `;
-const PLAIN_BRANCH_GO = /^branch: .+\n(origin: .+\n)?(base: .+\n)?(prior: .+\nflipped: .+\n)?model: .+\neffort: .+\nprovider: .+\nroute_id: .+(\ntests-by-github: yes)?$/;
+const PLAIN_BRANCH_GO = /^branch: .+\n(origin: .+\n)?(base: .+\n)?(prior: .+\nflipped: .+\n)?model: .+\neffort: .+\nprovider: .+\nroute_id: .+(\ntests-by-github: yes(\nsuite-skip: \S+)*)?$/;
 const NARROWED = /^[ \t]*(delta-scope|delta-from|delta-judged|bound-from|reviewed-head)[ \t]*:/im;
 const BARE_T3_JUDGES = ['claudeAgent', 'codex'];
 const WHOLE_REVIEW = new Set(['trust', 'non-trust']);
@@ -58,7 +58,7 @@ function lines(path) {
 function parseCli(argv) {
   const [route, head, writer, ...rest] = argv;
   const opts = {};
-  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified']);
+  const allowed = new Set(['--branch', '--model', '--provider', '--effort', '--pr', '--repo', '--bound-from', '--lane', '--lane-source', '--require-cross-family', '--delta-verified', '--branch-disposition', '--base', '--trust-change']);
   for (let i = 0; i < rest.length; i += 2) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -71,13 +71,26 @@ function parseCli(argv) {
     throw new RouteRefusal('invalid verifier lane options');
   }
   if (opts.pr && !/^[1-9][0-9]*$/.test(opts.pr)) throw new RouteRefusal('invalid verifier PR number');
+  if (Boolean(opts['branch-disposition']) !== Boolean(opts.base) ||
+      (opts['branch-disposition'] && (opts['branch-disposition'] !== 'true' || opts.pr))) {
+    throw new RouteRefusal('invalid branch-disposition option');
+  }
   if (opts['require-cross-family'] && opts['require-cross-family'] !== 'true') {
     throw new RouteRefusal('invalid cross-family verifier option');
   }
   if (opts['delta-verified'] && !SHA40.test(opts['delta-verified'])) {
     throw new RouteRefusal('invalid delta-verified anchor head');
   }
+  if (opts['trust-change'] && opts['trust-change'] !== 'true') {
+    throw new RouteRefusal('invalid trust-change verifier option');
+  }
   return { route, head, writer, opts };
+}
+
+function needsHigh(required, deep, asks, opts) {
+  if (opts['trust-change'] === 'true') return true;
+  if (asks.every(row => row.asked.phase === 'first' && row.asked.delta_class === 'non-trust')) return false;
+  return required >= deep;
 }
 
 function isFindingAsk(row) {
@@ -503,10 +516,11 @@ function verifyT3(table, registry, rank, required, deep, asks, route, head, writ
   if (effective < required) {
     throw new RouteRefusal(`effective model ${thread.model} (${effClass}) is below the required ${table.classes[required]} route class`);
   }
-  if (required >= deep && !DEEP_EFFORTS.has(effectiveEffort)) {
+  const high = needsHigh(required, deep, asks, opts);
+  if (high && !DEEP_EFFORTS.has(effectiveEffort)) {
     throw new RouteRefusal(`review effort ${effectiveEffort} is below the required high effort for ${table.classes[required]} judge routes`);
   }
-  if (required < deep && !STANDARD_EFFORTS.has(effectiveEffort)) {
+  if (!high && !STANDARD_EFFORTS.has(effectiveEffort)) {
     throw new RouteRefusal(`review effort ${effectiveEffort} is below the required medium effort for ${table.classes[required]} judge routes`);
   }
   if (/^antigravity/i.test(writerLaunch.lane) || /^(antigravity|gemini$)/i.test(thread.providerInstanceId)) {
@@ -562,7 +576,7 @@ function checkApiJudge(table, registry, rank, required, deep, asks, { provider, 
   if (effective < required) {
     throw new RouteRefusal(`effective model ${model} (${effClass}) is below the required ${table.classes[required]} route class`);
   }
-  if (!(required >= deep ? DEEP_EFFORTS : STANDARD_EFFORTS).has(effort)) {
+  if (!(needsHigh(required, deep, asks, opts) ? DEEP_EFFORTS : STANDARD_EFFORTS).has(effort)) {
     throw new RouteRefusal(`review effort ${effort} is below the effort ${table.classes[required]} judge routes require`);
   }
   return same;
@@ -573,7 +587,8 @@ function checkApiAsks(asks) {
 }
 
 function verifyApiScope(record, opts, verdict) {
-  if (!opts.pr || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
+  const prePrBranch = opts['branch-disposition'] === 'true' && !opts.pr && record.scope === 'branch';
+  if (!(opts.pr || prePrBranch) || record.repo.toLowerCase() !== opts.repo?.toLowerCase()) {
     throw new RouteRefusal('API judge launch record repo or PR does not match the verdict');
   }
   const lane = opts.lane === 'true';
@@ -582,7 +597,7 @@ function verifyApiScope(record, opts, verdict) {
     if (record.pr !== '-' || !record.base || record.base === '-' || opts['bound-from'] !== source) {
       throw new RouteRefusal('branch API judge requires bound-from naming its own source');
     }
-    if (opts.base && record.base !== opts.base) throw new RouteRefusal('API judge base does not match the PR');
+    if (opts.base && record.base !== opts.base) throw new RouteRefusal('API judge base does not match the reviewed base');
   } else if (record.scope !== 'pr' || record.pr !== opts.pr || record.base !== '-' || opts['bound-from']) {
     throw new RouteRefusal('API judge launch record scope or pr does not match the verdict');
   }

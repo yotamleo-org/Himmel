@@ -551,6 +551,7 @@ function listWired(spec) {
           if (Object.prototype.hasOwnProperty.call(j.env, k)) add('station-env', 'env', k, f.where, true);
         }
       }
+      if (spec.projectPath && j.extraKnownMarketplaces && Object.prototype.hasOwnProperty.call(j.extraKnownMarketplaces, 'himmel')) add('claude-plugins-pluginSet', 'marketplace', 'himmel', f.where, true);
       if (!spec.userFile) continue;
       const env = j.env && typeof j.env === 'object' ? j.env : {};
       if (stationItem) {

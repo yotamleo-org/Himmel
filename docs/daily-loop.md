@@ -336,6 +336,8 @@ continuing.
 Reviews are counted in rounds: `/pr-check` prints `round N of 3` and, after
 round 3, allows one delta round scoped to what changed since; a further full
 round exits 8 and goes to you, or to the chief in a fleet run (`scripts/cr/review-round.sh`).
+An exit 8 with a `real-use:` line is different: the branch has not named a real use of the
+change yet. Use it, write `review-packet.md` in the worktree root and run again.
 
 While the marker exists, `gh pr create` is blocked by the
 `check-cr-marker-on-pr-create` PreToolUse hook:
@@ -429,7 +431,8 @@ the duration.
 
 A push (or a reopened pull request) starts every CI job in one run: the cheap
 checks (`plan`, `ci-quick`, `lint` and `plugin-version-bump`) and the heavy jobs
-(the shell-unit shards and the bun, node and lanes-and-trust suites) together,
+(the shell-unit shards and the bun, node, lanes-and-trust, hook-lib and
+observability-and-himmelctl suites) together,
 so a head goes green or red as fast as its slowest job. The first failing job
 cancels the rest of the run, and the run reads failed. The cost is that heavy
 runner minutes are spent before review: a head a reviewer then sends back has
