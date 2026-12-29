@@ -61,6 +61,7 @@ scripts/state/db.mjs
 scripts/state/himmel-state.mjs
 scripts/state/ingest.mjs
 scripts/state/ledger.mjs
+scripts/state/open-readonly.mjs
 scripts/state/reducers.mjs
 scripts/state/shadow.mjs
 scripts/statusline/usage-cache-producer.sh
