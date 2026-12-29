@@ -259,6 +259,17 @@ if command -v sqlite3 >/dev/null 2>&1; then
     owner_of "Y2 sqlite3 identifies an Antigravity conversation" 250 '["t-wait"]'
     owner_of "Y2 a worktree match still takes priority" 246 '["t-run"]'
     if [ ! -s "$T/shows-y2" ]; then ok "Y2 sqlite3 supplies all worktrees"; else bad "Y2 unexpected thread show calls"; fi
+
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$T/nopython/python3"
+    PATH="$T/nopython:$PATH" STUB_SHOWLOG="$T/shows-y3" T3_USERDATA="$T/userdata4" expect_rc "Y3 Python cannot import sqlite3" 0 bash "$LIST"
+    owner_of "Y3 sqlite3 identifies an Antigravity conversation" 250 '["t-wait"]'
+    if [ ! -s "$T/shows-y3" ]; then ok "Y3 sqlite3 supplies all worktrees"; else bad "Y3 unexpected thread show calls"; fi
+
+    mv "$T/userdata4/statev2.sqlite" "$T/userdata4/target.sqlite"
+    ln -s target.sqlite "$T/userdata4/statev2.sqlite"
+    STUB_SHOWLOG="$T/shows-y4" T3_USERDATA="$T/userdata4" expect_rc "Y4 the process database is a symlink" 0 bash "$LIST"
+    owner_of "Y4 sqlite3 identifies an Antigravity conversation through the link" 250 '["t-wait"]'
+    if [ ! -s "$T/shows-y4" ]; then ok "Y4 sqlite3 supplies all worktrees"; else bad "Y4 unexpected thread show calls"; fi
 fi
 
 rm "$T/userdata4/statev2.sqlite"

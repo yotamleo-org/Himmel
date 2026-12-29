@@ -944,35 +944,34 @@ EOF
     }
 
     process_pairs() {
-        local db="$USERDATA/statev2.sqlite" query ids
-        census_db "$db" "" "$2" "$1" && return 0
-        [ "$?" -eq 127 ] && [ -f "$db" ] && [ ! -L "$db" ] || return 1
+        local db="$USERDATA/statev2.sqlite" out="$SHOWDIR/$1" query ids
+        [ -f "$db" ] || return 1
+        census_db "$db" "" "$2" "$1" > "$out" && return 0
+        command -v sqlite3 >/dev/null 2>&1 || return 1
         if [ "$1" = native ]; then
             query="SELECT DISTINCT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS native, thread_id FROM orchestration_v2_projection_provider_threads WHERE native <> ''"
         else
             ids="$(sed "s/'/''/g; s/^/'/; s/\$/'/" "$2" | paste -sd, -)"
             query="SELECT thread_id, coalesce(json_extract(payload_json, '$.worktreePath'), '') FROM orchestration_v2_projection_threads WHERE thread_id IN ($ids)"
         fi
-        sqlite3 -readonly -init /dev/null -cmd ".timeout 2000" -separator $'\t' "$db" "$query"
+        sqlite3 -readonly -init /dev/null -cmd ".timeout 2000" -separator $'\t' "$db" "$query" > "$out"
     }
 
     printf '%s' "$LIST" | jq -r '.[].threadId' > "$SHOWDIR/listed"
-    process_pairs native "" > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
+    process_pairs native "" 2>/dev/null || : > "$SHOWDIR/native"
     cut -f1 "$SHOWDIR/native" > "$SHOWDIR/agy-ids"
     WT=""
     SEEN=" "
     IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"
     if [ -n "$IDS" ]; then
         printf '%s\n' "$IDS" > "$SHOWDIR/open"
-        DBROWS="$(process_pairs worktrees "$SHOWDIR/open" 2>/dev/null)" || DBROWS=""
+        process_pairs worktrees "$SHOWDIR/open" 2>/dev/null || : > "$SHOWDIR/worktrees"
         while IFS="$(printf '\t')" read -r id p; do
             [ -n "$id" ] || continue
             SEEN="$SEEN$id "
             [ -n "$p" ] && WT="$WT$id	$p
 "
-        done <<EOF
-$DBROWS
-EOF
+        done < "$SHOWDIR/worktrees"
     fi
     n=0
     for id in $IDS; do
