@@ -3,7 +3,12 @@
 
 ## [Unreleased]
 
-5830 merged changes without a release note are not listed here.
+### What changed that you will notice
+
+- On a new computer, Himmel's safety checks for Antigravity now run only inside Himmel projects. If you want them everywhere, you can switch them on in the installer. A computer that already has them keeps them.
+- If you use Antigravity with more than one account, updates used to miss the extra accounts. Now every update refreshes the safety checks in each account that already has them. You don't need to do anything. If Himmel can't read one of your Antigravity settings files, it leaves the file alone and tells you which one.
+
+5839 merged changes without a release note are not listed here.
 
 ## [v1.1.2] - 2026-10-11
 
