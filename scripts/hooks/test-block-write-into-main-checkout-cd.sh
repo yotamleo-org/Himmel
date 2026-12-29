@@ -801,5 +801,46 @@ _subst_row "N1-13 control: the primary on main still denies" block \
 _subst_row "N1-14 control: another repo's primary on main still denies" block \
     "echo hi > $FIX/Docs/Primary/n.md" "$FIX/wt"
 
+# shellcheck disable=SC2016
+{
+_ten_row() {
+    local j
+    j=$(jq -cn --arg c "$3" --arg d "$4" '{tool_name:"Bash",tool_input:{command:$c,cwd:$d}}')
+    if [ "${5:-both}" = direct ]; then check_one "$1" "$DIRECT" "$2" "$j"; else check_both "$1" "$2" "$j"; fi
+}
+_ten_row "10568 const ctl git -C worktree add" block 'W='"$FIX/wt"'; git -C $W add -A' "$FIX/primary" direct
+_ten_row "10568 const ctl git -C worktree commit quoted" block 'W='"$FIX/wt"' && git -C "$W" commit -q -m x' "$FIX/primary" direct
+_ten_row "10568 const ctl git -C worktree restore" block 'W='"$FIX/wt"'; git -C $W restore .' "$FIX/primary" direct
+_ten_row "10568 const ctl cd by a name stays" block 'W='"$FIX/wt"'; cd $W && echo hi > f.txt' "$FIX/wt" direct
+_ten_row "10568 const ctl cd by a name from the primary stays" block 'W='"$FIX/wt"'; cd $W && echo hi > f.txt' "$FIX/primary" direct
+_ten_row "10568 const ctl cd below a name stays" block 'W='"/nonexistent/ten"'; cd $W/himmel && echo hi > bus/f' "$FIX/wt" direct
+_ten_row "10568 const ctl mktemp cd stays" block 'cd "$(mktemp -d)" && touch f' "$FIX/primary" direct
+_ten_row "10568 lib fn with a path outside" allow 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x '"/nonexistent/ten"'/a'\''' "$FIX/primary" both
+_ten_row "10568 lib twin fn with a path in the checkout" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x '"$FIX/primary"'/a'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl fn with a relative word" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x value'\''' "$FIX/primary" both
+_ten_row "10568 lib twin fn with a path behind a short option" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x -o'"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl fn with a short option" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x -v'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl fn with a long option" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x --write'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl fn with an option after a path outside" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x '"/nonexistent/ten"'/a -v'\''' "$FIX/primary" both
+_ten_row "10568 lib twin fn with a path behind an equals sign" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x --out='"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 lib twin fn with a path behind a comma" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x '"/nonexistent/ten"','"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 lib twin fn with a path behind a colon" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x '"/nonexistent/ten"':'"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl a program after the library" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; tar -xf '"/nonexistent/ten"'/a.tar'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl no library before" block 'bash -c '\''cd . ; fn_x '"/nonexistent/ten"'/a'\''' "$FIX/primary" both
+_ten_row "10568 lib ctl redirect stays" block 'bash -c '\''source '"$FIX/primary"'/git-x.sh; fn_x '"/nonexistent/ten"'/a > '"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 lib double-quoted body" allow 'bash -c "source '"$FIX/primary"'/git-x.sh; fn_x"' "$FIX/primary" both
+_ten_row "10568 lib twin double-quoted write" block 'bash -c "source '"$FIX/primary"'/git-x.sh; echo hi > '"$FIX/primary"'/f"' "$FIX/primary" both
+_ten_row "10568 lib twin double-quoted, quoted text for a shell" block 'bash -c "source '"$FIX/primary"'/git-x.sh; echo '\''touch '"$FIX/primary"'/f'\'' | bash"' "$FIX/primary" both
+_ten_row "10568 lib twin double-quoted, printf for a shell" block 'bash -c "source '"$FIX/primary"'/git-x.sh; printf '\''touch '"$FIX/primary"'/f'\'' | sh"' "$FIX/primary" both
+_ten_row "10568 lib ctl double-quoted with a name" block 'bash -c "source $L; fn_x > '"$FIX/primary"'/f"' "$FIX/primary" both
+_ten_row "10568 sub dot in a substitution" allow 'bash -c '\''x=$(. '"$FIX/primary"'/git-x.sh; fn_x)'\''' "$FIX/primary" both
+_ten_row "10568 sub ctl quoted substitution stays" block 'bash -c '\''echo "$(source '"$FIX/primary"'/git-x.sh; fn_x)"'\''' "$FIX/primary" both
+_ten_row "10568 sub twin touch" block 'bash -c '\''x=$(. '"$FIX/primary"'/git-x.sh; touch '"$FIX/primary"'/f)'\''' "$FIX/primary" both
+_ten_row "10568 sub twin redirect inside" block 'bash -c '\''x=$(. '"$FIX/primary"'/git-x.sh; fn_x > '"$FIX/primary"'/f)'\''' "$FIX/primary" both
+_ten_row "10568 sub twin redirect after" block 'bash -c '\''echo "$(. '"$FIX/primary"'/git-x.sh; fn_x)" > '"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 sub twin later clause" block 'bash -c '\''x=$(. '"$FIX/primary"'/git-x.sh; fn_x); touch '"$FIX/primary"'/f'\''' "$FIX/primary" both
+_ten_row "10568 sub ctl a program at the end" block 'bash -c '\''x=$(. '"$FIX/primary"'/git-x.sh; tee '"$FIX/primary"'/f)'\''' "$FIX/primary" both
+}
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -339,6 +339,19 @@ test('the order of work gives its two tables, first things first', () => {
     ['Cheaper checks', 'running', 'lead', '', 'with the judge', '1'], ['Fewer messages', 'running', '', '', 'signed', '2'], ['One | approval', 'waiting', '', 'line 1', 'ready', '3']]);
 });
 
+test("the word in front of a line's state sentence is its state, and nobody means no owner", () => {
+  const lines = ['MERGING: up', 'BEING BUILT: red', 'WAITING: held', 'NOBODY: unsent', 'plain'].map((said, i) => `| Line ${i} | ${said} | ${i === 2 ? 'waits for a paper' : 'now'} | lead |`);
+  const rows = orderRows(`### In front\n| What | State: next step | Runs or waits | Owner |\n|---|---|---|---|\n${lines.join('\n')}\n`);
+  assert.deepEqual(rows.map((r) => [r.data.stage, r.state, r.data.who, r.data.waits, r.data.next]), [
+    ['merging', 'running', 'lead', '', 'up'], ['being built', 'running', 'lead', '', 'red'], ['waiting', 'waiting', 'lead', 'a paper', 'held'],
+    ['nobody', 'open', '', '', 'unsent'], [undefined, 'running', 'lead', '', 'plain']]);
+});
+
+test('a bare word needs no colon, and a line keeps what it waits for whatever its word', () => {
+  const rows = orderRows('### In front\n| What | State | Runs or waits | Owner |\n|---|---|---|---|\n| A | NOBODY | now | lead |\n| B | MERGING: queued | waits for a paper | lead |\n');
+  assert.deepEqual(rows.map((r) => [r.data.stage, r.state, r.data.who, r.data.waits, r.data.next]), [['nobody', 'open', '', '', ''], ['merging', 'running', 'lead', 'a paper', 'queued']]);
+});
+
 test('a line that cannot be read or has an unknown state is counted, and the rest is taken in', () => {
   const s = sandbox({ 'work-import.json': JSON.stringify({ ledger: 'ledger.jsonl' }), 'ledger.jsonl': `${JSON.stringify(piece('L1'))}\n{broken\n${JSON.stringify(piece('L2', { state: 'parked' }))}\n${JSON.stringify(piece('L3', { state: 'parked', ts: 'x' }))}` });
   s.cli('enable');
