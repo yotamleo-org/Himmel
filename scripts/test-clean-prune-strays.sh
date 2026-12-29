@@ -392,6 +392,8 @@ else
 fi
 
 echo "RUN D: a thread's idle worktree that both reclaim paths look at"
+export HANDOVER_DIR="$TMP_ROOT/handover-root" HANDOVER_REGISTRY="$TMP_ROOT/handover-registry.json"
+mkdir -p "$HANDOVER_DIR"
 WT_IDLE="$REPO/.claude/worktrees/idle"
 git -C "$REPO" worktree add -q "$WT_IDLE" -b own/idle >/dev/null 2>&1
 idle_gd=$(git -C "$WT_IDLE" rev-parse --absolute-git-dir)
