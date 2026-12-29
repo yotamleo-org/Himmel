@@ -3559,6 +3559,10 @@ for d, ds, fs in os.walk(root):
     for f in sorted(fs):
         if f.endswith(".md"):
             rel = os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/")
+            cached = os.path.join(root, "graphify-out", "cache", "semantic", rel + ".json")
+            if os.path.isfile(cached):
+                nodes.extend(json.load(open(cached))["nodes"])
+                continue
             nodes.append({"id": "sem-%s" % rel, "label": "sem %s" % rel, "source_file": rel})
 json.dump({"nodes": nodes, "links": []}, open(os.path.join(root, "graphify-out", "graph.json"), "w"))
 PY
@@ -3600,6 +3604,26 @@ n=$(mg_count "$MGC/graphify-out/graph.json")
 [ "$(mg_has "$MGC/graphify-out/graph.json" sem-two.md)" = 1 ] && pass "T-merge new semantic node for two.md is present" || fail "T-merge sem-two.md missing"
 [ "$(mg_has "$MGC/graphify-out/graph.json" old-sem-0)" = 0 ] && pass "T-merge re-extracted file's stale semantic node is replaced" || fail "T-merge old-sem-0 still present"
 [ -f "$MGC/graphify-out/semantic-manifest.json" ] && pass "T-merge semantic manifest stamped" || fail "T-merge semantic-manifest.json missing"
+
+MGE="$WS/mg-evict"; mg_corpus "$MGE" 30 3
+printf '# two\n' > "$MGE/two.md"; git -C "$MGE" add two.md
+git -C "$MGE" -c core.hooksPath=/dev/null commit -qm two
+MGCACHE="$MGE/graphify-out/cache"; mkdir -p "$MGCACHE/semantic" "$MGCACHE/semantic-r1"
+printf '%s\n' '{"nodes":[{"id":"cached-one","label":"one","source_file":"tracked.md"}]}' > "$MGCACHE/semantic/tracked.md.json"
+printf '%s\n' '{"nodes":[{"id":"cached-two","label":"two","source_file":"two.md"}]}' > "$MGCACHE/semantic/two.md.json"
+cp "$MGCACHE/semantic/tracked.md.json" "$MGCACHE/semantic-r1/tracked.md.json"
+out=$(mg_run mge "$MGE" --merge-into-live); rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF 'REFUSED tracked.md' <<<"$out" && [ ! -e "$MGCACHE/semantic/tracked.md.json" ] \
+  && [ -s "$MGCACHE/semantic/two.md.json" ] && [ -s "$MGCACHE/semantic-r1/tracked.md.json" ] \
+  && [ "$(mg_has "$MGE/graphify-out/graph.json" old-sem-0)" = 1 ]; } \
+  && pass "T-merge evicts only the refused reading and keeps the old nodes" \
+  || fail "T-merge expected only tracked.md evicted (rc=$rc): $out"
+out=$(mg_run mge "$MGE" --merge-into-live); rc=$?
+{ [ "$rc" -eq 0 ] && grep -qF 'ACCEPTED tracked.md' <<<"$out" \
+  && [ "$(mg_has "$MGE/graphify-out/graph.json" sem-tracked.md)" = 1 ] \
+  && [ "$(mg_has "$MGE/graphify-out/graph.json" cached-two)" = 1 ]; } \
+  && pass "T-merge accepts a fresh shorter reading and reuses the accepted cache entry" \
+  || fail "T-merge expected a fresh reading of tracked.md only (rc=$rc): $out"
 
 mkdir -p "$MGC/fixtures"; printf '# fx\n' > "$MGC/fixtures/x.md"; git -C "$MGC" add fixtures/x.md >/dev/null 2>&1
 git -C "$MGC" -c core.hooksPath=/dev/null commit -qm fixtures >/dev/null 2>&1

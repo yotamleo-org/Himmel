@@ -1817,7 +1817,8 @@ json.dump(plan, open(plan_path, "w"))
 MERGEPLANEOF
     fi
     if [ "$_merge_rc" -eq 0 ]; then
-      python3 "$HERE/semantic-merge.py" merge --name "$NAME" --out "$MERGE_WORK" --scratch "$SCRATCH" --plan "$MERGE_WORK/plan.json" >&2 || _merge_rc=$?
+      python3 "$HERE/semantic-merge.py" merge --name "$NAME" --out "$MERGE_WORK" --scratch "$SCRATCH" --plan "$MERGE_WORK/plan.json" \
+        --evict-cache "$PROMOTE_STAGE/cache/semantic" --evict-cache "$OUT_DIR/cache/semantic" >&2 || _merge_rc=$?
     fi
     if [ "$_merge_rc" -ne 0 ]; then
       echo "refresh-graph-map: REFUSING to promote -- merging the extraction into the live graph failed (rc=$_merge_rc, reason above); the existing graph at $OUT_DIR/graph.json was left in place" >&2
