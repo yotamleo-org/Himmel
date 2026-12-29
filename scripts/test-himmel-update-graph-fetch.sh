@@ -421,13 +421,14 @@ run_update "$ADO" --only graph
 check_eq "the installed graph equals the source" "$(cat "$SRC/graph.json")" "$(cat "$ADO/graphify-out/graph.json" 2>/dev/null)"
 
 older() {
-    python3 -c 'import re,sys
-span = re.compile(r"^GRAPH_MAX_BEHIND=150\n.*?^\}\n", re.S | re.M)
-old = open(sys.argv[2], encoding="utf-8").read()
-new, n = span.subn(lambda m: old, open(sys.argv[1], encoding="utf-8").read())
-if n != 1:
+    python3 - "$1/scripts/himmel-update.sh" <<'PY' || { echo "FAIL: could not take the packed graph out of the update script"; exit 1; }
+import sys
+look = 'git -C "$ROOT" cat-file -e "$fetched:graph.json.gz" 2>/dev/null'
+text = open(sys.argv[1], encoding="utf-8").read()
+if text.count(look) != 1:
     sys.exit(1)
-open(sys.argv[1], "w", encoding="utf-8").write(new)' "$1/scripts/himmel-update.sh" "$HERE/graphify/fixtures/sync-graph-before-packed.txt" || exit 1
+open(sys.argv[1], "w", encoding="utf-8").write(text.replace(look, "false"))
+PY
 }
 
 echo "fetch: the update from before the packed graph keeps its map, and the next update takes the new one"
