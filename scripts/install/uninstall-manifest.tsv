@@ -61,6 +61,7 @@ agy-skills-cache	code	t3	dir	-	{HOME}/.himmel/cache/agy-skills	8	the Antigravity
 himmel-cache	code	himmel-config	tree	-	{HOME}/.himmel/cache	8	himmel's own cache files (bank and usage state); the folder goes only when nothing else is in it	none
 hook-timeout-log	code	himmel-config	file	-	{HOME}/.local/state/himmel/bash-ast-timeouts.log	8	the log of hook parser timeouts, and its folder when nothing else is in it; its folder and the empty message folder in it go too	none
 config-audit-locks	code	himmel-config	tree	-	{HOME}/.himmel/state/config-audit/locks	8	the lock folder of the config audit, removed only when empty	none
+tmp-reap-files	code	himmel-config	file	-	{HOME}/.himmel/tmp-reap.log	8	the log, the last-run stamp and the lock file of the hourly temp reaper, and its lock folder when empty	none
 himmel-tmp	code	himmel-config	tree	-	{HOME}/himmel_tmp	8	himmel's scratch folder, removed only when empty	none
 update-built-stamps	code	himmel-config	file	-	{HOME}/.himmel/state/marketplace-built-tree	8	the source stamps himmel-update writes (the *-built-tree files)	none
 project-leftovers	code	project-repo	file	-	-	8	the folders install made in the project (only when empty) and the marker of an uncommitted install in .git	none

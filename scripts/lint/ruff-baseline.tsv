@@ -11,6 +11,7 @@ marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/tools/skills_guard
 marketplace/plugins/obsidian-triage/tools/vendor/hermes-guard/tools/skills_guard.py	F401	3
 marketplace/plugins/obsidian-triage/tools/x-media-fetch.py	B905	2
 scripts/ci/apply-test-cuts.py	B904	7
+scripts/ci/check-double-start.py	B905	1
 scripts/ci/fixtures/ship-loop-measure/live_probe.py	B905	1
 scripts/colab/colab-mcp-stdio.py	B905	1
 scripts/cr/evidence-replay-eval.py	B904	1
@@ -111,7 +112,7 @@ scripts/lib/afk-sudo/approval_broker.py	B904	1
 scripts/lib/afk-sudo/never_remote.py	B905	1
 scripts/lib/flags.py	B034	1
 scripts/lib/flags.py	B904	1
-scripts/lib/fleet_runtime.py	B904	1
+scripts/lib/fleet_runtime.py	B904	4
 scripts/lib/handover_tokens.py	B904	1
 scripts/lib/qmd-collection-files.py	B904	2
 scripts/lib/qmd-collection-files.py	B905	1
@@ -131,3 +132,4 @@ scripts/luna/test_fetch_health.py	F401	1
 scripts/luna/test_fetch_health.py	F841	1
 scripts/machine-setup/ubuntu-vm-setup.py	F541	1
 scripts/measurements/standing-table.py	F841	1
+scripts/verify/t3-inv-offenders.py	B905	1

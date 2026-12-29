@@ -48,8 +48,8 @@ sha256), pre-commit 4.7.0, shellcheck-py 0.11.0.1 first on PATH. A `runner` user
 - **Node:** an exact `NODE_VERSION` with its `NODE_SHA256` in the Dockerfile, so a
   tampered or re-rolled nodejs.org tarball fails the build; the drift check holds the
   major to `ci.yml`'s. Bumped by hand with the hash from the release's `SHASUMS256.txt`.
-- **pip:** pre-commit's whole closure and the shellcheck rev are pinned with hashes
-  (`requirements-ci.txt`, `requirements-shellcheck.txt`, from
+- **pip:** pre-commit's whole closure, the shellcheck rev and ruff are pinned with hashes
+  (`requirements-ci.txt`, `requirements-shellcheck.txt`, `requirements-ruff.txt`, from
   `uv pip compile --generate-hashes`) and installed with `--require-hashes
   --only-binary=:all:`, so a republished or tampered release fails the build.
 
