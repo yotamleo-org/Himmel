@@ -2,6 +2,7 @@
 # shellcheck disable=SC2015  # A && B || C is intentional in the pass/fail reporting lines
 # shellcheck disable=SC2016  # single-quoted scripts run in the stub shells
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/testlib-stand-in-program.sh"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ADD="$HERE/ceiling-add.sh"
@@ -104,7 +105,7 @@ printf 'file\tanchor\tceiling\ttrigger\tticket\tstate\tnote\na.sh\tdo_a\t%s\tt\t
 out=$(add import --pr 78 "$work/long.tsv"); eq "a 1200-character migration row imports" "$?" 0
 
 mkdir -p "$work/bin"
-for n in claude codex copilot agy cursor grok hermes t3code other; do cp "$(command -v bash)" "$work/bin/$n"; done
+for n in claude codex copilot agy cursor grok hermes t3code other; do stand_in_program "$(command -v bash)" "$work/bin/$n"; done
 clean_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID  -u ANTIGRAVITY_AGENT -u T3_ACP_MCP_NODE -u T3_THREAD_ID)
 under() {
     local stub=$1

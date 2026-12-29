@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Setup writes the Jira email and project key to the behaviour config (a local override wins, no legacy entry is recreated) and the canonical reader sees both; an unclosed legacy quote is refused with an exact next command, the original bytes intact and nothing copied to config.
 # not-shown: the browser Setup page itself and the full install wizard run, which the config-ui setup tests and test-wizard-himmel-conf.sh cover
-# mutate: scripts/himmelctl/lib/secret-store.js:22
+# mutate: scripts/himmelctl/lib/secret-store.js::const confSetting = (name) => name === 'JIRA_BASE_URL' || CONFIG_SETTINGS.some((s) => s.name === name);
 set -uo pipefail
 umask 077
 

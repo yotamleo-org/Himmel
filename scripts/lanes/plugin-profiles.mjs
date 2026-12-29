@@ -512,6 +512,17 @@ export function validateRegistry(registry) {
   return errors;
 }
 
+function validateAddedPlugins(registry, name, addPlugins) {
+  const catalogSet = new Set(registry.catalog ?? []);
+  for (const id of addPlugins) {
+    if (!ID_RE.test(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is not a valid plugin@marketplace id`);
+    if (!catalogSet.has(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is missing from catalog`);
+  }
+  if (name === 'graphify' && addPlugins.length) {
+    throw new Error('plugin-profiles: graphify cannot use --add-plugins');
+  }
+}
+
 export function resolveProfile(registry, name, opts = {}) {
   name = String(name);
   if (String(name).includes(',')) return composeProfiles(registry, name, opts);
@@ -520,11 +531,7 @@ export function resolveProfile(registry, name, opts = {}) {
     throw new Error(`plugin-profiles: unknown profile "${name}" (known: ${Object.keys(profiles).join(', ')})`);
   }
   const addPlugins = opts.addPlugins ?? [];
-  const catalogSet = new Set(registry.catalog ?? []);
-  for (const id of addPlugins) {
-    if (!ID_RE.test(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is not a valid plugin@marketplace id`);
-    if (!catalogSet.has(id)) throw new Error(`plugin-profiles: --add-plugins entry "${id}" is missing from catalog`);
-  }
+  validateAddedPlugins(registry, name, addPlugins);
 
   if (name === 'operator') {
     if (addPlugins.length) {
@@ -548,6 +555,16 @@ export function resolveProfile(registry, name, opts = {}) {
   for (const id of (Array.isArray(spec?.enable) ? spec.enable : [])) enabledPlugins[id] = true;
   for (const id of addPlugins) enabledPlugins[id] = true;
   for (const id of (registry.floor ?? [])) enabledPlugins[id] = true;
+  if (name === 'graphify') {
+    const submit = 'mcp__t3-code__t3_submit_output';
+    const command = `jq -se 'length == 1 and .[0].tool_name == "${submit}"' >/dev/null || exit 2`;
+    return {
+      enabledPlugins,
+      permissions: { allow: [submit], deny: [...READINESS_DENY, 'Skill', 'Task', 'ToolSearch'] },
+      hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] },
+      ...listingSettings(registry, [name], enabledPlugins, opts),
+    };
+  }
   if (spec?.readiness === true) {
     return { enabledPlugins, permissions: { allow: [...READINESS_GRANTS], deny: [...READINESS_DENY] }, ...listingSettings(registry, [name], enabledPlugins, opts) };
   }
@@ -590,7 +607,7 @@ export function contextForProfile(registry, name) {
   return { contextMode: specs.some((spec) => spec?.contextMode === '1m') ? '1m' : 'standard' };
 }
 
-export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
+export const NON_ADDITIVE_PROFILES = ['operator', 'bare', 'chief', 'chief-relay', 'console-judge', 'release-manager', 'graphify', READINESS_PROFILE, ...Object.keys(MAINTAINER_ENV)];
 
 function composeProfiles(registry, list, opts) {
   const members = list.split(',');

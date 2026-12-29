@@ -101,17 +101,19 @@ scripts/security/test-security-audit-cadence.sh	8
 # broken ledger costs wall clock, nothing else; refresh it when the corpus has
 # moved enough that the shard times skew.
 #
-# REFRESH — replay one shell-unit-shard matrix run's logs (all shards at once):
-#   gh run view <run-id> --log \
-#     | sed -nE 's/.*\[(PASS|FAIL)\] ([^ ]+) \(([0-9]+)s\).*/\2\t\3/p;s/.*\[QUARANTINE\] ([^ ]+) \(rc=[0-9]+, ([0-9]+)s\).*/\1\t\2/p;s/.*\[FLAKE\] ([^ ]+) \(first run rc=[0-9]+, passed on retry, ([0-9]+)s\).*/\1\t\2/p' \
-#     | sort -u
-# then replace the rows below and update the source line above. A new suite adds no
-# row of its own: scripts/ci/ledger-drift.sh --no-row lists the suites with none, and
-# one refresh PR adds their rows in a batch under a trust-reviewed GO. A suite CI never
+# REFRESH — one command writes a renewed list from the last five green main runs:
+#   bash scripts/ci/ledger-drift.sh --renew <output file>
+# A row changes only when its median is off by more than 25% and 15 s; a suite
+# without a row gets one once three runs printed it. The command prints each change,
+# the run numbers and the balance before and after. Copy its file over this one in
+# one refresh PR under a trust-reviewed GO. The daily ledger-drift workflow offers
+# the same list and report as an artifact. A new suite adds no row of its own:
+# scripts/ci/ledger-drift.sh --no-row lists the suites with none. A suite CI never
 # prints (skip-listed, off-Linux, outside the scan roots) stays on that list.
 # The row of the deleted scripts/eval/compaction-handoff/test-compaction-ab.sh stays:
 # the ledger-drift-2026-11-25 logs print it, and LD11 replays them against this file.
-marketplace/plugins/pstack/test-vendor.sh	2
+# The row of the deleted scripts/handover/chief-kit/test-critic-policy.sh stays for the
+# same reason.
 marketplace/plugins/handover/scripts/test-migrate-v1-to-v2.sh	1
 marketplace/plugins/handover/scripts/test-skill-e2e.sh	1
 marketplace/plugins/himmel-bus/tests/test-cli.sh	40
@@ -344,13 +346,22 @@ scripts/cr/test-pr-check-finish.sh	1
 scripts/cr/test-pr-check-outside.sh	5
 scripts/cr/test-pr-check-pair.sh	2
 scripts/cr/test-pr-check-prepublish.sh	105
-scripts/cr/test-pr-check-rounds-b.sh	853
-scripts/cr/test-pr-check-rounds-c.sh	525
-scripts/cr/test-pr-check-rounds.sh	403
+scripts/cr/test-pr-check-prepublish-b.sh	265
+scripts/cr/test-pr-check-prepublish-c.sh	195
+scripts/cr/test-pr-check-prepublish-d.sh	250
+scripts/cr/test-pr-check-rounds-b.sh	220
+scripts/cr/test-pr-check-rounds-c.sh	220
+scripts/cr/test-pr-check-rounds-d.sh	220
+scripts/cr/test-pr-check-rounds-e.sh	260
+scripts/cr/test-pr-check-rounds-f.sh	200
+scripts/cr/test-pr-check-rounds-g.sh	220
+scripts/cr/test-pr-check-rounds-h.sh	220
+scripts/cr/test-pr-check-rounds.sh	200
 scripts/cr/test-pr-check-run.sh	9
 scripts/cr/test-pr-check-step0.sh	1
 scripts/cr/test-residue-scan.sh	0
-scripts/cr/test-review-round.sh	486
+scripts/cr/test-review-round-b.sh	320
+scripts/cr/test-review-round.sh	320
 scripts/cr/test-ship-tail-model-free.sh	0
 scripts/cr/test-suite-fail-ledger.sh	0
 # Local Linux measurement: fast default fixtures; explicit full diagnostics are not scheduled here.
@@ -449,7 +460,6 @@ scripts/graphify/test-refresh-graph-map-scratch.sh	4
 scripts/graphify/test-refresh-graph-map.sh	209
 scripts/graphify/test-repo-map.sh	0
 scripts/graphify/test-seed-claude-config.sh	7
-scripts/graphify/test-semantic-batch.sh	6
 scripts/graphify/test-semantic-update.sh	153
 scripts/guardrails/test-check-git-env-scrub.sh	52
 scripts/guardrails/test-gitleaks-retired-org.sh	4
@@ -923,6 +933,7 @@ scripts/lanes/test-ceiling-conformance.sh	0
 scripts/lanes/test-keep-floor-xfail.sh	3
 scripts/lanes/test-keep-floor.sh	12
 scripts/lanes/test-lane-canary.sh	15
+scripts/lanes/test-lane-guide-parity.sh	7
 scripts/lanes/test-launch-site-profiles.sh	1
 scripts/lanes/test-worker-cost-report.sh	0
 scripts/lanes/test-worker-pr-open.sh	64
@@ -1061,6 +1072,7 @@ scripts/lint/test-check-platform-dropped.sh	4
 scripts/lint/test-check-rule-tags.sh	0
 scripts/lint/test-check-swallowed-errors.sh	2
 scripts/lint/test-check-test-honesty.sh	45
+scripts/lint/test-exit-parity.sh	60
 scripts/lint/test-flag-parity.sh	1
 scripts/lint/test-list-enforced-rules.sh	1
 scripts/lint/test-shell-lint.sh	58
@@ -1563,11 +1575,13 @@ scripts/ci/test-ship-gate-Judge-and-settle.sh	65
 scripts/ci/test-verify-pr-evidence.sh	17
 scripts/codex/test-codex-profiles.sh	52
 scripts/cr/test-clear-review-marker-shellcheck.sh	17
-scripts/cr/test-coderabbit-local.sh	16
 scripts/cr/test-critic-pair.sh	55
 scripts/cr/test-critic-panel-pair.sh	248
 scripts/cr/test-impacted-suites-b.sh	295
 scripts/cr/test-pr-check-offbox.sh	81
+scripts/cr/test-pr-check-offbox-b.sh	200
+scripts/cr/test-pr-check-offbox-c.sh	200
+scripts/cr/test-pr-check-offbox-d.sh	200
 scripts/cr/test-prefilter-rerank.sh	53
 scripts/cr/test-review-round-grant.sh	14
 scripts/cr/test-review-round-growth.sh	30
@@ -1661,11 +1675,9 @@ scripts/models/test-supported-models.sh	23
 scripts/observability/test-ledger-archive.sh	118
 scripts/observability/test-station-state-pulse.sh	16
 scripts/proof/test-run.sh	27
-scripts/qa/test-qa.sh	49
 scripts/setup/test-worktree-plugin-install-lint.sh	19
 scripts/state/test-state-core.sh	18
 scripts/state/test-state-ingest.sh	68
-scripts/state/test-state-ledger.sh	20
 scripts/state/test-state-observe-foreground.sh	17
 scripts/state/test-state-shadow.sh	115
 scripts/station-ops/test-bypass-secret-sync.sh	24

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: himmel's version contract check accepts a build that keeps the contract and rejects one that exits 42 on an unknown verb.
 # not-shown: the Go core itself. This station has no host go, so the check runs against shell stubs; go build and go test run in the Core CI workflow (.github/workflows/core.yml). Also the darwin-arm64 binary on a Mac and the release job's signing.
-# mutate: scripts/himmel/test-core-version.sh:88
+# mutate: scripts/himmel/test-core-version.sh::[ "$fails" -eq 0 ]
 # billed-exempt: hermetic Check 25 driver; runs a local shell check on shell stubs, makes no billed call
 set -u
 

@@ -611,6 +611,101 @@ else
     fail "KO: a caller that passes 1 does not get a scratch file as ignorable: $ko_out"
 fi
 
+cleanup_without_home() {
+    local f
+    for f in "$@"; do
+        awk -v file="${f##*/}" '
+            function fixture_path(value) {
+                return value ~ /^"\$[a-zA-Z_][a-zA-Z_0-9]*(\/[a-zA-Z_0-9-]+)*";?$/ &&
+                    value !~ /^"\$(HOME|TMPDIR|HIMMEL_WORKTREE_LOG_DIR)["\/]/
+            }
+            BEGIN {
+                paths = split("HOME TMPDIR HIMMEL_WORKTREE_LOG_DIR", path)
+                overrides = split("T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON", override)
+            }
+            /^[[:space:]]*(#|echo |printf )/ { next }
+            /^[[:space:]]*[A-Z_]+="\$SCRIPT_DIR\/worktree\.sh"/ {
+                script = $1
+                sub(/=.*/, "", script)
+            }
+            /bash "[^"]*\/worktree\.sh" prune/ ||
+            (script && (index($0, "\"$" script "\" prune") || index($0, "\"$" script "\" \"$@\""))) {
+                for (i = 1; i <= paths; i++)
+                    if (!exported[path[i]]) print file ": " path[i]
+                for (i = 1; i <= overrides; i++)
+                    if (!cleared[override[i]]) print file ": " override[i]
+                exit
+            }
+            $1 == "export" || $1 == "unset" {
+                for (i = 2; i <= NF; i++) {
+                    if ($i ~ /^#/) break
+                    if ($1 == "unset") {
+                        cleared[$i] = 1
+                        delete exported[$i]
+                    } else if (split($i, pair, "=") > 1) {
+                        exported[pair[1]] = fixture_path(pair[2])
+                    }
+                }
+            }
+        ' "$f" || printf '%s (not read)\n' "${f##*/}"
+    done
+}
+hm_dir="$TMPDIR_ROOT/own-home"
+mkdir -p "$hm_dir"
+hm_call="bash \"\$S/worktree.sh\" prune"
+hm_paths="export HOME=\"\$T/home\" TMPDIR=\"\$T/tmp\" HIMMEL_WORKTREE_LOG_DIR=\"\$T/logs\""
+hm_unset='unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON'
+printf '%s\n' "$hm_unset" "export HOME=\"\${HOME:-\$T/home}\" TMPDIR=\"\$TMPDIR\" HIMMEL_WORKTREE_LOG_DIR=\"\$HIMMEL_WORKTREE_LOG_DIR\"" "$hm_call" > "$hm_dir/test-defaults.sh"
+printf '%s\n' "$hm_unset" "$hm_call" > "$hm_dir/test-forgets.sh"
+printf '%s\n' "$hm_paths" "$hm_call" > "$hm_dir/test-inherits.sh"
+printf '%s\n' "$hm_unset" "$hm_call" "$hm_paths" > "$hm_dir/test-late.sh"
+printf "echo '%s'\n" "$hm_call" > "$hm_dir/test-mentions.sh"
+printf '%s\n' "$hm_unset" "export HOME=\"\$T/home\"" "$hm_call" > "$hm_dir/test-no-log-folder.sh"
+printf '%s\n' "$hm_unset" "export T3CODE_HOME=\"\$T/t3\" HIMMEL_WORKTREE_LOG_DIR=\"\$T/logs\"" "$hm_call" > "$hm_dir/test-other-home.sh"
+printf '%s\n' "WT=\"\$SCRIPT_DIR/worktree.sh\"" "bash \"\$WT\" pr-cache" > "$hm_dir/test-read-only.sh"
+printf '%s\n' "$hm_paths" "$hm_unset" "$hm_call" > "$hm_dir/test-remembers.sh"
+printf '%s\n' "WT=\"\$SCRIPT_DIR/worktree.sh\"" "$hm_unset" "bash \"\$WT\" prune" "$hm_paths" > "$hm_dir/test-variable.sh"
+hm_out=$(cleanup_without_home "$hm_dir"/test-*.sh "$hm_dir/test-absent.sh" 2>/dev/null)
+hm_expected=$(cat <<'EOF'
+test-defaults.sh: HOME
+test-defaults.sh: TMPDIR
+test-defaults.sh: HIMMEL_WORKTREE_LOG_DIR
+test-forgets.sh: HOME
+test-forgets.sh: TMPDIR
+test-forgets.sh: HIMMEL_WORKTREE_LOG_DIR
+test-inherits.sh: T3CODE_HOME
+test-inherits.sh: T3_USERDATA
+test-inherits.sh: CLAUDE_CONFIG_DIR
+test-inherits.sh: HIMMEL_INSTALLED_PLUGINS_JSON
+test-late.sh: HOME
+test-late.sh: TMPDIR
+test-late.sh: HIMMEL_WORKTREE_LOG_DIR
+test-no-log-folder.sh: TMPDIR
+test-no-log-folder.sh: HIMMEL_WORKTREE_LOG_DIR
+test-other-home.sh: HOME
+test-other-home.sh: TMPDIR
+test-variable.sh: HOME
+test-variable.sh: TMPDIR
+test-variable.sh: HIMMEL_WORKTREE_LOG_DIR
+test-absent.sh (not read)
+EOF
+)
+if [ "$hm_out" = "$hm_expected" ]; then
+    pass "HOME: the check names missing or late setup and inherited paths, and ignores a printed command"
+else
+    fail "HOME: the check named: $hm_out"
+fi
+hm_files=()
+while IFS= read -r hm_f; do
+    hm_files+=("$SCRIPT_DIR/../../$hm_f")
+done < <(git -C "$SCRIPT_DIR/../.." ls-files -- '*test-*.sh')
+hm_out=$(cleanup_without_home ${hm_files[@]+"${hm_files[@]}"})
+if [ "${#hm_files[@]}" -gt 0 ] && [ -z "$hm_out" ]; then
+    pass "HOME: fixture paths precede the first recognized cleanup command, including in helper definitions"
+else
+    fail "HOME: ${#hm_files[@]} suites read, without a home, temp folder or log folder of their own: $hm_out"
+fi
+
 echo ""
 echo "Results: $_pass passed, $_fail failed"
 [ "$_fail" -eq 0 ]

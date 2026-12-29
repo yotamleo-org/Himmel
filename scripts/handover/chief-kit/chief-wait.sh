@@ -78,7 +78,7 @@
 #                               its version, each with its reason, under `# rows left in <version>`;
 #                               the wake line carries
 #                               dispatchable=<n> keys=<KEY>,..., the count and keys of
-#                               the rows tick.sh --pool-dispositions calls dispatchable
+#                               the rows tick.sh --pool-dispositions calls dispatchable and unparked
 #                               (LOCAL, CLOUD, RESUME, DESIGN rows and a series' tickets; also on a
 #                               pool-unresolved wake; a pool that lists a row keeps
 #                               this wake even when every key carries a
@@ -707,6 +707,11 @@ inbox="$1"; shift
 realpath_m() {
     realpath -m -- "$1" 2>/dev/null || python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"  # prim-ok: canon_path resolves a directory only; the inbox is a file that may not exist yet; gnu-ok: python3 is the fallback where realpath has no -m
 }
+inbox_single_link() {
+    local links
+    links="$(stat -c %h -- "$1" 2>&1)" || links="$(stat -f %l "$1")" || return 1
+    [ "$links" = 1 ]
+}
 inbox_fence() {
     local canon name
     # prim-ok: canon_path resolves a directory only; the inbox is a file that may be a symlink or not exist yet
@@ -720,7 +725,7 @@ inbox_fence() {
         "" | *[!A-Za-z0-9._-]*) name="" ;;
     esac
     if [ -z "$name" ] || [ "${canon%/consoles/*}/consoles/$name" != "$canon" ] \
-        || { [ -e "$inbox" ] && { [ ! -f "$canon" ] || [ "$(stat -c %h -- "$canon")" != 1 ]; }; }; then  # gnu-ok: Linux-only kit
+        || { [ -e "$inbox" ] && { [ ! -f "$canon" ] || ! inbox_single_link "$canon"; }; }; then
         echo "chief-wait: refusing inbox '$inbox' - it must be a */consoles/<name>.md bridge inbox (a regular file with one link, no symlink out of the layout)" >&2
         return 1
     fi
@@ -841,7 +846,12 @@ if ! mkdir -p "$(dirname "$inbox")" || ! exec 9>>"$inbox.wait.lock"; then
     echo "chief-wait: cannot open $inbox.wait.lock" >&2
     exit 1
 fi
-if ! himmel_flock -n 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+lock_rc=0
+himmel_flock -n 9 || lock_rc=$?  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)  # prim-ok: a non-blocking try-lock held on fd 9 for the waiter's whole life; with_lock blocks and scopes to one command
+if [ "$lock_rc" -gt 1 ]; then
+    echo "chief-wait: cannot take $inbox.wait.lock (lock call exit $lock_rc)" >&2
+    exit 1
+elif [ "$lock_rc" -eq 1 ]; then
     # swallow-ok: the pid only decorates the refusal message below; exit 3 does not depend on it
     other="$(sed -n 's/.* pid=\([0-9][0-9]*\) .*/\1/p' "$hb_file" 2>/dev/null | head -n 1)"
     echo "chief-wait: a waiter is already live on $inbox (pid ${other:-?}) — not starting a second" >&2
@@ -2094,7 +2104,7 @@ underfill_block() {
             { print }')"
     fi
     if [ -n "$short" ] || [ -n "$listed" ]; then
-        dkeys="$({ printf '%s\n' "$pool_dispatch"; printf '%s\n' "$back_dispatch"; } | sed '/^$/d' | sort -u)"
+        dkeys="$({ printf '%s\n' "$pool_dispatch"; printf '%s\n' "$back_dispatch"; } | sed '/^$/d' | sort -u | grep -vxF -f <(printf '%s\n' "$pool_summary" | sed -n 's/^# pool-parked //p'))"  # swallow-ok: every key parked leaves no line, which counts 0
         count="$(printf '%s\n' "$dkeys" | grep -c . || true)"  # swallow-ok: grep -c prints 0 and exits 1 on no key
         [ "$count" = 0 ] || dkeys="$(printf '%s\n' "$dkeys" | paste -sd, -)"
         [ "$count" != 0 ] || [ -z "$back_failed" ] || count=""

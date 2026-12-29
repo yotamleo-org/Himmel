@@ -32,7 +32,7 @@ jobs into one result.
 
 | Job | What it runs |
 |-----|-------------|
-| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the three lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
+| `secret-scan` | `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation appears in `.github/workflows/` beyond the six lines it allows (`snyk-weekly.yml`, `socket-scan.yml`, `model-nightly.yml`, three in `jira-live.yml`). Enforces the secret-free rail (see below). Also `scripts/ci/check-actions-pinned.sh` — every non-local `uses:` must be pinned to a full 40-hex commit SHA (a trailing `# vX.Y.Z` comment is the convention Dependabot maintains; the check enforces only the SHA). |
 | `secret-scan` (feature flags) | The same step group also runs `scripts/ci/check-flags.sh`: every row of `scripts/lib/flags.tsv` is well formed, has a reader, and is inside its 14-day expiry (an expired flag turns main red too). |
 | `lint` | The pre-commit `shellcheck` hook itself (pinned `shellcheck-py`, default severity, `.shellcheckrc`, the hook's own excludes): over the PR range on a pull request, over every tracked file otherwise (`scripts/ci/shellcheck-pr-range.sh`), so CI refuses what the local gate refuses. |
 | `node-suites` | Matrix of package suites, each installed with `npm ci --ignore-scripts`: `scripts/{jira,bitbucket,himmel-run,ci-orchestrator}`, `plugins/himmel-{gh,jira}`, the `himmel-bus` and `luna-mcp` plugins, and a Node 22 floor run of `scripts/jira`. |
@@ -49,10 +49,10 @@ jobs into one result.
 
 The jobs run with **zero `${{ secrets.* }}` interpolation** in `ci.yml`.
 No credentials, no `.env`, no API keys. The `secret-scan` check enforces this
-over `.github/workflows/` (three named lines in `snyk-weekly.yml`,
-`socket-scan.yml` and `model-nightly.yml` are allowed) — its step group runs inside `ci-quick`, and the
+over `.github/workflows/` (six named lines in `snyk-weekly.yml`,
+`socket-scan.yml`, `model-nightly.yml` and `jira-live.yml` are allowed) — its step group runs inside `ci-quick`, and the
 `secret-scan` job reports that result and fails the run if any
-interpolation beyond those three appears.
+interpolation beyond those six appears.
 
 The `shell-unit` job reflects this constraint: suites that need a live agent,
 hermes runtime, or network credentials are excluded via the SKIP_LIST.
@@ -111,6 +111,21 @@ a suite is skipped for a reason that can be resolved without a real VM — for
 example by stubbing the binary — fix the suite first, then remove the entry.
 A suite that stays in SKIP_LIST indefinitely without a realistic path to
 graduation is a bug to track, not a permanent skip.
+
+---
+
+## Each test file starts once per run, except the listed ones
+
+`ci.yml` has jobs that run JS test files themselves. It sets
+`HIMMEL_JS_JOBS_RUN=1`, and then the shell shards skip the suites listed in
+`run-by-js-job.txt`, which only start such a file. A suite that checks more than
+that stays, and leaves the one start out on the same setting. Without the
+setting (a test machine, your machine, the macOS run) everything runs as before.
+
+`check-double-start.py`, a step of the `lint` job, fails when one run would
+start a test file twice and names every starter, or when a suite leaves out a
+start that no job runs on every event. A wanted second start is a row of
+`double-start-allow.txt` with its reason.
 
 ---
 
@@ -190,7 +205,7 @@ row in `scripts/ci/suite-tiers.tsv`. The two suites with a `.` row in
 | `scripts/handover/test-workflow-chain-e2e.sh` | `flow`, `.` row | ticket to merge |
 | `scripts/testing/test-flow-commit-push.sh` | `flow`, `.` row | commit and push checks |
 | `scripts/config-ui/tests/test-status-page-flow.sh` | `flow` | the Status page server's answers from a state folder |
-| `scripts/test-adopt-sequences.sh`, `scripts/test-adopt-sequences-b.sh` | `local` | install, doctor and uninstall chained |
+| `scripts/test-adopt-sequences.sh` and its parts `-b` and `-d` to `-l` | `local` | install, doctor and uninstall chained |
 | `scripts/test-adopt-sequences-c.sh` | `local` | install against the Claude Code version floor |
 | `scripts/test-adopt-hooks-gates.sh` | `local` | commit and push through the hooks `adopt.sh` installs |
 | `scripts/hooks/test-check-commit-msg-precommit.sh` | `pr` | commit-message check through `pre-commit` |
@@ -244,6 +259,13 @@ keeps every red event of `ci.yml` in a state directory so the record grows past 
   flake, main red, no next push) and merges it in. Run it daily with `--since` about 7 days back (a
   day already read costs list calls only); a `--since` past the recorded window is refused. A rerun of
   a run older than the read window, and a next push more than 21 days late, are not seen.
+  A run already read is looked at again only when its branch has a later run.
+  A call that gets a 5xx or no answer (120 seconds) is tried three times. A collect stops reading
+  after 45 minutes so that the state is saved. Runs that could not be read (that, the call cap, or
+  a rate limit) are left out and listed in the state until a later collect has read them, however
+  old they are; until then each collect exits 4 and the table's
+  first line says how many runs it is missing. A run whose next-push comparison fails that way
+  keeps its events as compare-failed and is listed too.
 - `table --state DIR --repo-dir .` prints one row per test file with its red counts and whether
   it was never a catch candidate in the recorded window.
 - `regret --cuts FILE --repo OWNER/NAME` lists later `fix(` PRs that touch the product files a

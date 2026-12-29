@@ -81,8 +81,6 @@ function defaultConfig() {
     },
     bridge: {
       enabled: false,
-      envPath: '~/.claude/channels/telegram/.env',
-      whisper: { cli: null, model: 'ggml-small.bin' },
     },
   };
 }
@@ -116,12 +114,60 @@ function expandTilde(s) {
   return homeOk(home) ? home + s.slice(1) : null;
 }
 
+const PLACE_KINDS = ['local-vm', 'ssh', 'google', 'boat', 'instabox'];
+const placeText = (v) => typeof v === 'string' && v !== '' && !/[\x00-\x1f\x7f]/.test(v);
+const placePlain = (v) => placeText(v) && !v.startsWith('-');
+const placeCount = (v) => Number.isInteger(v) && v >= 1;
+const placeName = (v) => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v);
+const placeNever = (v) => Array.isArray(v) && v.every((s) => s === 'unpublished' || s === 'internal');
+const PLACE_COMMON = { atOnce: placeCount, startsPerDay: placeCount };
+const PLACE_FIELDS = {
+  boat: { never: placeNever },
+  ssh: {
+    ssh: (v) => placePlain(v) && !/\s/.test(v),
+    port: (v) => placeCount(v) && v <= 65535,
+    identity: placePlain,
+    t3EnvironmentId: (v) => typeof v === 'string' && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(v),
+  },
+  instabox: {
+    never: placeNever,
+    maxCredit: (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
+    org: placeName,
+    snapshot: placeName,
+    policyDir: (v) => placeText(v) && v.startsWith('/'),
+    repository: (v) => typeof v === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v) && !v.endsWith('.git'),
+  },
+};
+const PLACE_REQUIRED = { ssh: ['ssh'], instabox: ['org', 'snapshot', 'repository', 'policyDir', 'atOnce', 'startsPerDay'] };
+
+function validatePlaces(places) {
+  if (places === undefined) return [];
+  if (!Array.isArray(places)) return ['vm.places: must be a list'];
+  const errors = [];
+  const seen = new Set();
+  places.forEach((e, i) => {
+    const at = `vm.places[${i}]`;
+    if (!isPlainObject(e)) { errors.push(`${at}: must be an object`); return; }
+    if (!PLACE_KINDS.includes(e.kind)) { errors.push(`${at}.kind: must be one of [${PLACE_KINDS.join(', ')}] (got ${JSON.stringify(e.kind)})`); return; }
+    if (seen.has(e.kind)) errors.push(`${at}.kind: ${e.kind} is listed twice`);
+    seen.add(e.kind);
+    const rules = { ...PLACE_COMMON, ...PLACE_FIELDS[e.kind] };
+    for (const k of PLACE_REQUIRED[e.kind] || []) if (!Object.prototype.hasOwnProperty.call(e, k)) errors.push(`${at}.${k}: is required for ${e.kind}`);
+    for (const [k, v] of Object.entries(e)) {
+      if (k === 'kind') continue;
+      if (!Object.prototype.hasOwnProperty.call(rules, k)) errors.push(`${at}.${k}: unknown field for ${e.kind}`);
+      else if (!rules[k](v)) errors.push(`${at}.${k}: is not valid (got ${JSON.stringify(v)})`);
+    }
+  });
+  return errors;
+}
+
 function validateVm(vm) {
   if (vm === undefined) return [];
   if (!isPlainObject(vm)) return ['vm: must be an object'];
   const mode = Object.prototype.hasOwnProperty.call(vm, 'mode') ? vm.mode : 'local';
   if (!VM_MODES.includes(mode)) return [`vm.mode: must be one of [${VM_MODES.join(', ')}] (got ${JSON.stringify(mode)})`];
-  const errors = [];
+  const errors = validatePlaces(vm.places);
   if (mode !== 'remote') return errors;
   const r = isPlainObject(vm.remote) ? vm.remote : {};
   const ssh = typeof r.ssh === 'string' ? r.ssh : '';
@@ -158,7 +204,7 @@ const SCHEMA = {
   type: 'object',
   fields: {
     version: { type: 'exact', value: CURRENT_VERSION },
-    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
+    vm: { type: 'vm', optional: true, fields: { mode: { type: 'enum' }, places: { type: 'free' }, remote: { type: 'object', fields: { ssh: { type: 'string' }, port: { type: 'int' }, identity: { type: 'string' } } } } },
     luna: {
       type: 'object',
       fields: {
@@ -196,18 +242,19 @@ const SCHEMA = {
       type: 'object',
       fields: {
         enabled: { type: 'boolean' },
-        envPath: { type: 'string' },
+        envPath: { type: 'string', optional: true },
         whisper: {
           type: 'object',
+          optional: true,
           fields: {
-            cli: { type: 'stringOrNull' },
-            model: { type: 'string' },
+            cli: { type: 'stringOrNull', optional: true },
+            model: { type: 'string', optional: true },
             modelPath: { type: 'string', optional: true, soft: true },
           },
         },
       },
     },
-    jira: section(optionalObject({ sectorField: STRING })),
+    jira: section(optionalObject({ sectorAreas: STRINGS, sectorField: STRING })),
     station: section(optionalObject({ heal: { type: 'enum', values: ['on', 'off'] } })),
     reports: section(optionalObject({
       report_day: { type: 'enum', values: ['local', 'utc'] },
@@ -646,7 +693,7 @@ function validateChange(p, before, after, changed, quiet) {
   }
 }
 
-function writeAtomic(p, doc, existed) {
+function writeAtomic(p, doc, existed, beforeRename = () => {}) {
   const tmp = `${p}.tmp-${process.pid}`;
   const text = JSON.stringify(doc, null, 2) + '\n';
   let tmpRemovalRefused = false;
@@ -667,6 +714,7 @@ function writeAtomic(p, doc, existed) {
     if (!tmpRemovalRefused) removeTempBestEffort(tmp);
     throw new Error(`luna-config: refusing to save ${p} — write to ${tmp} failed: ${err.message}`);
   }
+  beforeRename(tmp);
   try {
     fs.renameSync(tmp, p);
   } catch (err) {
@@ -713,11 +761,13 @@ function writeLocked(p, mutator, script) {
     console.error(`luna-config: WARN: writing ${p} without an audit backup: ${err.message}`);
   }
   if (existed) backupExisting(p);
-  writeAtomic(p, next, existed);
+  const action = existed ? 'write' : 'create';
+  let recorded = '';
+  writeAtomic(p, next, existed, (tmp) => { if (path.basename(p) === 'config.json') recorded = configAudit().stagedStrict(backupId, p, tmp, action, script); });
 
   let audited = false;
   if (backupId) {
-    const row = configAudit().postStrict(p, script, backupId, existed ? 'write' : 'create');
+    const row = configAudit().postStrict(p, script, backupId, action, recorded);
     audited = row.ok;
     if (!row.ok) {
       const level = guarded.length > 0 ? 'ERROR' : 'WARN';

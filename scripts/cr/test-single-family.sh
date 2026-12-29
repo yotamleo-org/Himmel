@@ -48,7 +48,7 @@ git init -q -b main "$frepo" || exit 1
     git checkout -q -b br; printf 'b\n' >> f; git commit -qam b
 ) || exit 1
 fb="$(git -C "$frepo" rev-parse main)"; fh="$(git -C "$frepo" rev-parse HEAD)"
-fd="$(git -C "$frepo" diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
+fd="$(git -C "$frepo" -c core.abbrev=10 diff --no-color --no-ext-diff "$fb...$fh" | git hash-object --stdin)"
 export CR_FLOOR_KEY_DIR="$WORK/keys"
 node "$REPO/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || exit 1
 printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$fh" "$fb" "$fd" > "$WORK/art.json"
