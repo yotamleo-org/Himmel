@@ -729,6 +729,8 @@ function dailyCost(base: CostModel, t3: T3Section): CostModel["daily"] {
   const gaps: string[] = [];
   if (t3.state !== "ok") gaps.push(t3.reason ?? "No T3 Code usage recorded for this day");
   if (base.mark === "unpriced") gaps.push("Some Claude calls have no price");
+  if (base.state !== "ok" && t3.providers.some((p) => p.id === "claudeAgent")) gaps.push("Claude usage outside T3 Code is missing");
+  if (t3.providers.some((p) => p.id === "antigravity")) gaps.push("Antigravity reads low against T3 Code's own history");
   for (const id of ["claudeAgent", "codex", "antigravity"]) {
     if (id === "claudeAgent" && base.calls) continue;
     if (!t3.providers.some((p) => p.id === id)) gaps.push(`${t3Plan(id)} usage missing`);

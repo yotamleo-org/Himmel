@@ -163,6 +163,8 @@ function renderDaily(model) {
     `<p class="sub basis">${gaps.map(esc).join(". ")}.</p>` +
     `<p class="sub">Unmarked copies can count twice until corrected. Calls without IDs or copied across differently named helper files can count twice even after correction. ` +
     `If the original was never read and all copies moved, the call can be missing. Routing can include copied helper launches.</p>` +
+    `<p class="sub">A Claude session already in the usage store is not priced again from T3 Code, so its turns not yet collected are missing; ` +
+    `a turn across midnight or without a session ID can count twice.</p>` +
     (model.tooHigh ? `<p class="sub" data-note="too-high">${esc(model.tooHigh)}.</p>` : "") + `</section>`;
 }
 

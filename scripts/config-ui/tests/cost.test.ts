@@ -373,7 +373,16 @@ test("cost: missing usage and unpriced models are named beside the total, never 
   expect(head()).toContain("Claude $1.0");
   expect(head()).toContain("Codex usage missing");
   expect(head()).toContain("Antigravity usage missing");
-  expect(head()).toContain("T3 Code");
+  expect(head()).toContain("No T3 Code usage recorded for this day");
+  expect(readCost(env, T3_DAY).daily?.usd).toBe(1);
+});
+
+test("cost: a day with T3 Claude turns and no usage store rows says Claude work outside T3 Code is missing", () => {
+  const day = "2026-11-25";
+  const { env } = makeT3Home([{ ...T3_TURNS[0], at: `${day}T12:00:00Z` }], T3_TITLES);
+  const head = renderCost(readCost(env, day)).split("</section>")[0];
+  expect(head).toContain("Claude usage outside T3 Code is missing");
+  expect(head).toContain("turns not yet collected are missing");
 });
 
 test("cost: a day with Claude work in T3 Code since the copies began says its sum can be too high; earlier days and Codex-only days do not", () => {
