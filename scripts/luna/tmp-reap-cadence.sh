@@ -24,7 +24,10 @@ SUBCMD="${1:-}"
 [ $# -eq 0 ] || shift
 DRY_RUN=0
 if [ "$SUBCMD" = log ]; then
-  [ $# -ge 2 ] || { echo "usage: tmp-reap-cadence.sh log <path> <command> [args]" >&2; exit 1; }
+  if [ $# -lt 2 ] || [ -z "$1" ]; then
+    echo "usage: tmp-reap-cadence.sh log <path> <command> [args]" >&2
+    exit 1
+  fi
   LOG=$1
   shift
 elif [ "$SUBCMD" = lock ]; then

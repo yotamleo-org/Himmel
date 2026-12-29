@@ -276,6 +276,10 @@ assert_contains "no flock: report the broken lock path" "cannot open $TMP_ROOT/b
 unset TMP_REAP_CADENCE_NO_FLOCK
 
 echo "== failure paths =="
+OUT="$(cd "$TMP_ROOT" && bash "$SCRIPT" log "" true 2>&1)"
+assert_rc "log rejects an empty path" 1 "$?"
+assert_contains "an empty log path reports usage" "usage: tmp-reap-cadence.sh log" "$OUT"
+[ ! -e "$TMP_ROOT/.d" ] && pass "an empty path creates no history" || fail "an empty path creates no history"
 touch "$CSTATE/fail-list"
 run arm
 assert_rc "an unreadable crontab refuses arm" 3 "$RC"
