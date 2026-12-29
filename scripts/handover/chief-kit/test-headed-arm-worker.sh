@@ -28,17 +28,13 @@ fleet_launch() {
     --no-profile --fleet "$fleet_manifest" "$@" \
     PROJ-3748-N7-fleet "$fleet_doc" "$tmp/fleet-signal" "$PAST" "$tmp/fleet-log" claude-sonnet-5-5
 }
-if command -v flock >/dev/null 2>&1; then
-  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
-  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
-  check 'fleet: successful handoff returns zero' 0 "$rc"
-  check 'fleet: successful handoff adds exactly the worker doc' "$fleet_doc" "$(jq -r '.workers[].doc' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: the added row records the launch lane' native "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
-else
-  echo "SKIP - fleet: successful-handoff rows (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+check 'fleet: successful handoff returns zero' 0 "$rc"
+check 'fleet: successful handoff adds exactly the worker doc' "$fleet_doc" "$(jq -r '.workers[].doc' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: the added row records the launch lane' native "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
 rm -f "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json"
 bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
 bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
@@ -60,51 +56,43 @@ fleet_ab_fresh() {
   [ "$lane" = none ] || bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane "$lane" --pending >/dev/null || exit 1
 }
 fleet_ab_launch() { HIMMEL_FLEET_SLOTS="$fleet_ab_slots" FLEET_TEST_RECORD=1 fleet_launch; }
-if command -v flock >/dev/null 2>&1; then
-  fleet_ab_fresh claudex
-  rc=0; out="$(fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet: a manifest update refused after the launch exits one' 1 "$rc"
-  contains 'fleet: a manifest update refused after the launch says so' "$out" 'launch handed off but fleet manifest update failed'
-  check 'fleet: a manifest update refused after the launch leaves the row attempt launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: a manifest update refused after the launch leaves the anchor record launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
-  check 'fleet: a manifest update refused after the launch is recorded as a post-launch error' postlaunch-error "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
-  check 'fleet: a different lane on a registered row is still refused, the row keeps its lane' claudex "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
-  rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
-  check 'fleet: a manifest update refused after the launch: a later reconcile leaves the attempt launched and its reservation' "0 launched 1" "$rc $(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null) $(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
-  fleet_ab_fresh native
-  rc=0; out="$(FLEET_TEST_EXIT=137 fleet_ab_launch 2>&1)" || rc=$?
-  check 'fleet: a launched child that exits non-zero: the wrapper returns that status' 137 "$rc"
-  check 'fleet: a launched child that exits non-zero: the row attempt stays launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: the anchor record stays launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: the wrapper records indeterminate, not a refusal' indeterminate "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: its reservation is not released' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
-  rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
-  check 'fleet: a launched child that exits non-zero: a later reconcile exits zero' 0 "$rc"
-  check 'fleet: a launched child that exits non-zero: a later reconcile leaves the attempt launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: a later reconcile leaves the row and its attempt' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
-  check 'fleet: a launched child that exits non-zero: a later reconcile leaves the reservation' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
-  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_ab_slots"
-  fx_brief '# fleet fixture' > "$fleet_doc"
-else
-  echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
-if command -v flock >/dev/null 2>&1; then
-  rm -rf "${tmp:?}/pinned-fleet-slots"
-  fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
-  for i in $(seq 1 40); do
-    mkdir -p "$fleet_live_slots/live-$i"
-    printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
-    printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
-  done
-  bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
-  bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
-  rc=0; out="$(fleet_launch 2>&1)" || rc=$?
-  check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
-  rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
-else
-  echo "SKIP - fleet isolation: fake live fleet row (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+fleet_ab_fresh claudex
+rc=0; out="$(fleet_ab_launch 2>&1)" || rc=$?
+check 'fleet: a manifest update refused after the launch exits one' 1 "$rc"
+contains 'fleet: a manifest update refused after the launch says so' "$out" 'launch handed off but fleet manifest update failed'
+check 'fleet: a manifest update refused after the launch leaves the row attempt launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: a manifest update refused after the launch leaves the anchor record launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
+check 'fleet: a manifest update refused after the launch is recorded as a post-launch error' postlaunch-error "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+check 'fleet: a different lane on a registered row is still refused, the row keeps its lane' claudex "$(jq -r '.workers[0].lane' "$fleet_manifest" 2>/dev/null)"
+rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
+check 'fleet: a manifest update refused after the launch: a later reconcile leaves the attempt launched and its reservation' "0 launched 1" "$rc $(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null) $(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
+fleet_ab_fresh native
+rc=0; out="$(FLEET_TEST_EXIT=137 fleet_ab_launch 2>&1)" || rc=$?
+check 'fleet: a launched child that exits non-zero: the wrapper returns that status' 137 "$rc"
+check 'fleet: a launched child that exits non-zero: the row attempt stays launched' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: the anchor record stays launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: the wrapper records indeterminate, not a refusal' indeterminate "$(jq -rs '[.[] | select(.source == "headed-arm-worker" and .name == "PROJ-3748-N7-fleet")] | last | .outcome' "$HOME/.himmel/launch-refusals.jsonl" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: its reservation is not released' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
+rc=0; HIMMEL_FLEET_SLOTS="$fleet_ab_slots" bash "$HERE/fleet-manifest.sh" runtime reconcile --manifest "$fleet_manifest" >/dev/null 2>&1 || rc=$?
+check 'fleet: a launched child that exits non-zero: a later reconcile exits zero' 0 "$rc"
+check 'fleet: a launched child that exits non-zero: a later reconcile leaves the attempt launched' launched "$(jq -r '[.attempts[].phase] | join(" ")' "$tmp/fleet-fixture/fleet-control.json" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: a later reconcile leaves the row and its attempt' launched "$(jq -r '.workers[0].attempt.phase' "$fleet_manifest" 2>/dev/null)"
+check 'fleet: a launched child that exits non-zero: a later reconcile leaves the reservation' 1 "$(find "$fleet_ab_slots" -name managed.json 2>/dev/null | grep -c .)"
+rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_ab_slots"
+fx_brief '# fleet fixture' > "$fleet_doc"
+rm -rf "${tmp:?}/pinned-fleet-slots"
+fleet_live_slots="$XDG_RUNTIME_DIR/himmel-fleet-$(id -u)"
+for i in $(seq 1 40); do
+  mkdir -p "$fleet_live_slots/live-$i"
+  printf '%s\n' "$$" > "$fleet_live_slots/live-$i/pid"
+  printf '9999999999\n' > "$fleet_live_slots/live-$i/expires"
+done
+bash "$HERE/fleet-manifest.sh" control init "$fleet_manifest" --target 4 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" control set "$fleet_manifest" --mode active --expect-gen 1 >/dev/null || exit 1
+bash "$HERE/fleet-manifest.sh" add "$fleet_manifest" "$fleet_doc" --lane native --pending >/dev/null || exit 1
+rc=0; out="$(fleet_launch 2>&1)" || rc=$?
+check 'fleet isolation: a fake live fleet in the runtime folder is not read (launch status, fake slots left)' '0 40' "$rc $(find "$fleet_live_slots" -name pid | grep -c .)"
+rm -rf "$fleet_manifest" "$tmp/fleet-fixture/fleet-control.json" "$fleet_live_slots" "${tmp:?}/pinned-fleet-slots"
 s23_before="$(find "$tmp/fleet-fixture" -mindepth 1 -maxdepth 1 | LC_ALL=C sort)"
 s23_log="$tmp/s23-work/log"; mkdir -p "$tmp/s23-work"
 rc=0; out="$(FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \

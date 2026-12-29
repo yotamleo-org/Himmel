@@ -389,66 +389,62 @@ chmod 755 "$RS/pause-preflight.sh"
 # shellcheck disable=SC2016  # written literally, expanded when the stub runs
 printf '%s\n' '#!/usr/bin/env bash' 'trap "" TERM HUP INT' ': > "$RS_TARGET_MARK"' 'exit 0' > "$RS/deaf-target.sh"; chmod 755 "$RS/deaf-target.sh"
 rs_pyenv=(PATH="$RS/pyshim:$RS/bin:$RS_OUT/canary-bin:$PATH" RS_REAL_PY3="$RS_REAL_PY3" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh")
-if command -v flock >/dev/null 2>&1; then
-  RS_MANAGED=1
-  cat > "$RS/l1m-target.sh" <<'L1M_TARGET'
+RS_MANAGED=1
+cat > "$RS/l1m-target.sh" <<'L1M_TARGET'
 #!/usr/bin/env bash
 printf '%s\n' scan-indeterminate > "$HEADED_ARM_OUTCOME_FILE"
 exit 9
 L1M_TARGET
-  chmod 755 "$RS/l1m-target.sh"
-  rs_launch HEADED_ARM_WORKER_TARGET="$RS/l1m-target.sh"
-  check "17s-11271 L1m: the managed target returns 9" "$RS_RC" "9"
-  check "17s-11271 L1m: konsole was never reached" "$([ ! -e "$RS_D/record" ] && echo yes)" "yes"
-  check "17s-11271 L1m: the lease is free" "$(rs_status)" "free"
-  check "17s-11271 L1m: the attempt is removed" "$(rs_attempts)" "0"
+chmod 755 "$RS/l1m-target.sh"
+rs_launch HEADED_ARM_WORKER_TARGET="$RS/l1m-target.sh"
+check "17s-11271 L1m: the managed target returns 9" "$RS_RC" "9"
+check "17s-11271 L1m: konsole was never reached" "$([ ! -e "$RS_D/record" ] && echo yes)" "yes"
+check "17s-11271 L1m: the lease is free" "$(rs_status)" "free"
+check "17s-11271 L1m: the attempt is removed" "$(rs_attempts)" "0"
 
-  rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/pause-preflight.sh" RS_PAUSE_ANCHOR="$RS/hdir/m$((rs_n + 1))/fleet-control.json" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-pause"
-  check "17s managed pause: the wrapper refuses with 10 (fleet paused)" "$RS_RC" "10"
-  contains "17s managed pause: the refusal is the fleet-paused one" "$(cat "$RS_D/out")" "fleet-paused"
-  rs_free_and_gone "managed pause"
-  rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=successor-refuse RS_TARGET_MARK="$RS/target-mark-succ"
-  check "17s managed refusal with a successor: the wrapper refuses with 10" "$RS_RC" "10"
-  check "17s managed refusal with a successor: the successor still holds the lock" \
-    "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
-  check "17s managed refusal with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
-  rm -f "$RS/shim-mark-s1" "$RS/target-mark-s1"
-  RS_SIGNAL_AFTER="$RS/shim-mark-s1" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block RS_SHIM_MARK="$RS/shim-mark-s1" RS_TARGET_MARK="$RS/target-mark-s1"
-  check "17s signal before the hand-off: the wrapper ends with 143" "$RS_RC" "143"
-  rs_free_and_gone "signal before the hand-off"
-  check "17s signal before the hand-off: the exec target was never started (the launch ends before the child exists)" "$([ -e "$RS/target-mark-s1" ] && echo started || echo never)" "never"
-  rm -f "$RS/shim-mark-s2" "$RS/target-mark-s2"
-  RS_SIGNAL_AFTER="$RS/shim-mark-s2" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block-successor RS_SHIM_MARK="$RS/shim-mark-s2" RS_TARGET_MARK="$RS/target-mark-s2"
-  check "17s signal before the hand-off with a successor: the wrapper ends with 143" "$RS_RC" "143"
-  check "17s signal before the hand-off with a successor: the successor still holds the lock" \
-    "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
-  check "17s signal before the hand-off with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
-  check "17s signal before the hand-off with a successor: the exec target was never started" "$([ -e "$RS/target-mark-s2" ] && echo started || echo never)" "never"
-  mkdir -p "$RS_OUT"; printf '%s\n' '#!/usr/bin/env bash' 'echo outside-target-ran' > "$RS_OUT/managed-target.sh"; chmod 755 "$RS_OUT/managed-target.sh"
-  for rs_tgt in "$HEADED_ARM" "" "$RS_OUT/managed-target.sh"; do
-    rs_cn="$(rs_canary)"
-    rs_launch HEADED_ARM_WORKER_TARGET="$rs_tgt"
-    rs_refused "a managed doc with the exec target [${rs_tgt##*/}]"
-    rs_msg "managed target [${rs_tgt##*/}]: refused by name" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
-    check "17s managed target [${rs_tgt##*/}]: the usage preflight was never reached (no bank-preflight, no fleet census, no outside command)" \
-      "$(grep -rlE 'bank-preflight|outside-target-ran' "$RS_D" 2>/dev/null | wc -l | tr -d ' '):$(( $(rs_canary) - rs_cn ))" "0:0"
-  done
-  rm -f "$RS/target-mark-ok"
-  rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-ok"
-  check "17s managed target: a target inside the fixture root launches" "$RS_RC:$([ -e "$RS/target-mark-ok" ] && echo started || echo never)" "0:started"
-  RS_FLAGS=(--dry-run)
-  rs_launch
-  check "17s-10351 T6: managed dry run refuses the in-repo target without a lease or attempt" \
-    "$RS_RC:$(rs_status):$(rs_attempts)" "2:free:0"
-  rs_msg "10351 T6: managed dry-run target reason" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
-  rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/dry-target-mark"
-  check "17s-10351 T6 control: managed dry run accepts an in-root target without writing" \
-    "$RS_RC:$(rs_status):$(rs_attempts):$([ -e "$RS/dry-target-mark" ] && echo launched || echo none):$(find "$RS_D" -name 'leg-*.json' -o -name '*.leg-*.json' | wc -l | tr -d ' ')" "0:free:0:none:0"
-  RS_FLAGS=()
-  RS_MANAGED=0
-else
-  echo "SKIP - 17s managed hand-off rows (fleet-manifest.sh needs util-linux flock, absent here)"
-fi
+rs_launch HEADED_ARM_WORKER_PREFLIGHT="$RS/pause-preflight.sh" RS_PAUSE_ANCHOR="$RS/hdir/m$((rs_n + 1))/fleet-control.json" HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-pause"
+check "17s managed pause: the wrapper refuses with 10 (fleet paused)" "$RS_RC" "10"
+contains "17s managed pause: the refusal is the fleet-paused one" "$(cat "$RS_D/out")" "fleet-paused"
+rs_free_and_gone "managed pause"
+rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=successor-refuse RS_TARGET_MARK="$RS/target-mark-succ"
+check "17s managed refusal with a successor: the wrapper refuses with 10" "$RS_RC" "10"
+check "17s managed refusal with a successor: the successor still holds the lock" \
+  "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
+check "17s managed refusal with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
+rm -f "$RS/shim-mark-s1" "$RS/target-mark-s1"
+RS_SIGNAL_AFTER="$RS/shim-mark-s1" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block RS_SHIM_MARK="$RS/shim-mark-s1" RS_TARGET_MARK="$RS/target-mark-s1"
+check "17s signal before the hand-off: the wrapper ends with 143" "$RS_RC" "143"
+rs_free_and_gone "signal before the hand-off"
+check "17s signal before the hand-off: the exec target was never started (the launch ends before the child exists)" "$([ -e "$RS/target-mark-s1" ] && echo started || echo never)" "never"
+rm -f "$RS/shim-mark-s2" "$RS/target-mark-s2"
+RS_SIGNAL_AFTER="$RS/shim-mark-s2" rs_launch "${rs_pyenv[@]}" RS_SHIM_MODE=block-successor RS_SHIM_MARK="$RS/shim-mark-s2" RS_TARGET_MARK="$RS/target-mark-s2"
+check "17s signal before the hand-off with a successor: the wrapper ends with 143" "$RS_RC" "143"
+check "17s signal before the hand-off with a successor: the successor still holds the lock" \
+  "$(rs_status):$(jq -r .session "$(rs_lockdir)/owner.json" 2>/dev/null || true)" "status: FRESH:successor-token-for-test"
+check "17s signal before the hand-off with a successor: the attempt directory is removed" "$(rs_attempts)" "0"
+check "17s signal before the hand-off with a successor: the exec target was never started" "$([ -e "$RS/target-mark-s2" ] && echo started || echo never)" "never"
+mkdir -p "$RS_OUT"; printf '%s\n' '#!/usr/bin/env bash' 'echo outside-target-ran' > "$RS_OUT/managed-target.sh"; chmod 755 "$RS_OUT/managed-target.sh"
+for rs_tgt in "$HEADED_ARM" "" "$RS_OUT/managed-target.sh"; do
+  rs_cn="$(rs_canary)"
+  rs_launch HEADED_ARM_WORKER_TARGET="$rs_tgt"
+  rs_refused "a managed doc with the exec target [${rs_tgt##*/}]"
+  rs_msg "managed target [${rs_tgt##*/}]: refused by name" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
+  check "17s managed target [${rs_tgt##*/}]: the usage preflight was never reached (no bank-preflight, no fleet census, no outside command)" \
+    "$(grep -rlE 'bank-preflight|outside-target-ran' "$RS_D" 2>/dev/null | wc -l | tr -d ' '):$(( $(rs_canary) - rs_cn ))" "0:0"
+done
+rm -f "$RS/target-mark-ok"
+rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/target-mark-ok"
+check "17s managed target: a target inside the fixture root launches" "$RS_RC:$([ -e "$RS/target-mark-ok" ] && echo started || echo never)" "0:started"
+RS_FLAGS=(--dry-run)
+rs_launch
+check "17s-10351 T6: managed dry run refuses the in-repo target without a lease or attempt" \
+  "$RS_RC:$(rs_status):$(rs_attempts)" "2:free:0"
+rs_msg "10351 T6: managed dry-run target reason" "a managed doc needs HEADED_ARM_WORKER_TARGET inside the fixture root"
+rs_launch HEADED_ARM_WORKER_TARGET="$RS/deaf-target.sh" RS_TARGET_MARK="$RS/dry-target-mark"
+check "17s-10351 T6 control: managed dry run accepts an in-root target without writing" \
+  "$RS_RC:$(rs_status):$(rs_attempts):$([ -e "$RS/dry-target-mark" ] && echo launched || echo none):$(find "$RS_D" -name 'leg-*.json' -o -name '*.leg-*.json' | wc -l | tr -d ' ')" "0:free:0:none:0"
+RS_FLAGS=()
+RS_MANAGED=0
 
 rs_before="$(rs_init_calls)"
 rs_launch WORKER_SESSION_READINESS_FIXTURE=
