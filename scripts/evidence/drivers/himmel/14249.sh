@@ -39,6 +39,8 @@ def files(n):
         return [{'filename': 'moved', 'status': 'renamed', 'previous_filename': 'shared'}]
     if n == BIG:
         return [{'filename': 'f%d' % i, 'status': 'added'} for i in range(100)] + [{'filename': 'shared', 'status': 'modified'}]
+    if n == 120:
+        return [{'filename': 'g%d' % i, 'status': 'added'} for i in range(100)]
     return [{'filename': 'shared' if n == EDITED else 'other', 'status': 'modified'}]
 
 
@@ -84,7 +86,7 @@ run() {
 }
 run
 echo "clashes named: $(sed -n 's/^CONFLICT \([0-9]*\) .*/\1/p' <<<"$out" | tr '\n' ' ')(want 150 140 130), exit $rc (want 1)"
-sed -n 's/^PEERS/pull requests:/p' <<<"$out"
+sed -n 's/^PEERS/pull requests:/p' <<<"$out" | tr '=' ' '
 [ "$(sed -n 's/^CONFLICT \([0-9]*\) .*/\1/p' <<<"$out" | tr '\n' ' ')" = "150 140 130 " ] && [ "$rc" = 1 ] || no "a clash is missing"
 grep -qx 'PEERS checked=95 skipped=0 conflicting=3' <<<"$out" || no "not every pull request was checked"
 echo "questions including the rename and the 101-file change: $n (want at most 10)"
