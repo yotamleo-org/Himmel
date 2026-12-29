@@ -13,7 +13,7 @@ w="$(mktemp -d "${TMPDIR:?}/ev-13009.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 w="$(cd -P "$w" && pwd)" || fail "cannot resolve the scratch directory"
 
-export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/prov"
+export HOME="$w/u" CLAUDE_CONFIG_DIR="$w/u/.claude" HIMMEL_PROVENANCE_DIR="$w/u/prov"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$w/u/.gitconfig"
 export QMD_SYSTEMCTL="$w/bin/systemctl" QMD_UNIT_DIR="$w/units" QMD_DAEMON_OFF_FLAG="$w/qmd-daemon.off" # t13b-ok: points the off flag at the scratch dir, starts nothing
 mkdir -p "$CLAUDE_CONFIG_DIR" "$w/bin" "$HOME/target" || fail "cannot build fixtures"
@@ -48,7 +48,7 @@ echo "1. adopt --with-guard-plugin -> rc $rc; settings.local.json: $(guard "$loc
 
 n="$(jq -s --arg p "$local_settings" --arg u "$unit" \
     '[.[] | select(.path == $p and .unit == $u and .kind == "json-key" and .manifest_row == "project-settings" and .pre.state == "absent")] | length' \
-    "$w/prov/provenance.jsonl" 2>/dev/null)"
+    "$w/u/prov/provenance.jsonl" 2>/dev/null)"
 echo "2. provenance records for $unit -> ${n:-0}"
 [ "${n:-0}" -ge 1 ] || fail "the enablement was not recorded in the provenance ledger"
 
