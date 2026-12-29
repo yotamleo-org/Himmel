@@ -5,6 +5,8 @@ KP=HIMMEL
 set -uo pipefail
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$(cd "$(dirname "$0")" && pwd)/../../lib/portable-timeout.sh"
+
+s17_setup() {
 # shellcheck source=tests/testlib-ready-check.sh
 . "$(cd "$(dirname "$0")" && pwd)/tests/testlib-ready-check.sh"
 
@@ -109,9 +111,15 @@ printf 'SUITE %s = PASS\nSUITE %s = PASS\n' "$S17_A" "$S17_B" > "$S17_VERDICTS"
 S17_RUN_CMD=$(printf '%s' "$S17_FENCE" | sed -e "s#<himmel_dir>#$HERE/../../..#" -e "s#<base>#$S17_BASE#" -e "s#<head>#$S17_H1#g" -e "s#<scratch-path>#$S17_VERDICTS#" -e "s#<headRefName>#feat/${kpl}-100-thing#")
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
+}
 
-if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+    s17_setup
+    return 0
+fi
 
+check_carry() (
+s17_setup
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_H1"
 check "19 T6 every suite ran 0 in CI: exit 0" "$rc" "0"
@@ -313,6 +321,11 @@ check "T8d: unarmed, the stalled read's own sleep is gone too" "$(kw_sleep_alive
 check "T8d: unarmed, the killed wrapper leaves none of its scratch files" "$(find "$S_KW" -maxdepth 1 -name 'ready-check-*' | wc -l | tr -d ' ')" "0"
 fi
 
+[ "$fails" -eq 0 ]
+)
+
+check_runs() (
+s17_setup
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_A"
 s17_at "$S17_H1"
 contains "19 T9 a suite CI never ran, no row: FAIL" "$(line17 "$out")" "$S17_B (no ran-0 row in run 555)"
@@ -481,12 +494,18 @@ S17_ROLLUP="[$(s17_agg COMPLETED SUCCESS 2026-11-05T01:00:00Z 555),$(s17_agg COM
 s17_at "$S17_H1"
 check "19 T16 a later label run with no aggregator: exit 0" "$rc" "0"
 contains "19 T16: the go run stands" "$out" "2 from CI run 555"
+[ "$fails" -eq 0 ]
+)
 
+check_carry &
+carry_pid=$!
+status=0
+check_runs || status=1
+wait "$carry_pid" || status=1
 echo "---"
-if [ "$fails" -eq 0 ]; then
+if [ "$status" -eq 0 ]; then
     echo "ALL PASS"
-    exit 0
 else
-    echo "$fails FAILED"
-    exit 1
+    echo "FAILED"
 fi
+exit "$status"
