@@ -1144,7 +1144,30 @@ EOF
         fail "independent ShellCheck batches did not overlap" "$(cat "$TMP_ROOT/parallel.out")"
     fi
 fi
-if command -v shellcheck >/dev/null 2>&1; then
+test_shellcheck_batches() {
+    if [ "$HAVE_SHELLCHECK" -eq 0 ]; then
+        mkdir -p "$TMP_ROOT/sc-batch-bin"
+        cat > "$TMP_ROOT/sc-batch-bin/shellcheck" <<'EOF'
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+if sys.argv[1:3] != ["--format=json", "--"] or "--format=gcc" in os.getenv("SHELLCHECK_OPTS", ""):
+    sys.exit(2)
+files = [Path(arg) for arg in sys.argv[3:]]
+names = {path.name for path in files}
+if "reader.sh" in names and "lib.sh" not in names:
+    sys.exit(2)
+warnings = [{"file": str(path), "line": 2, "code": 2034, "message": "unused variable"}
+            for path in files if "unused_var=" in path.read_text()]
+print(json.dumps(warnings))
+sys.exit(1 if warnings else 0)
+EOF
+        chmod +x "$TMP_ROOT/sc-batch-bin/shellcheck"
+        local PATH="$TMP_ROOT/sc-batch-bin:$PATH"
+    fi
     SC_FMT_DIR="$TMP_ROOT/sc-fmt"
     mkdir -p "$SC_FMT_DIR"
     printf '#!/usr/bin/env bash\nunused_var=1\n' > "$SC_FMT_DIR/warn.sh"
@@ -1173,21 +1196,17 @@ EOF
     else
         fail "cross-batch source dependency failed across 128-file boundary"
     fi
-    if [ "$HAVE_SHELLCHECK" -eq 1 ]; then
-        printf '#!/usr/bin/env bash\nunused_var=1\n' > "${SRC_ARGS[1]}"
-        printf '#!/usr/bin/env bash\nunused_var=2\n' > "${SRC_ARGS[130]}"
-    else
-        cp "$BAD" "${SRC_ARGS[1]}"
-        cp "$BAD" "${SRC_ARGS[130]}"
-    fi
+    printf '#!/usr/bin/env bash\nunused_var=1\n' > "${SRC_ARGS[1]}"
+    printf '#!/usr/bin/env bash\nunused_var=2\n' > "${SRC_ARGS[130]}"
     OUT_ORD="$(cd "$SC_SRC_DIR" && bash "$LINT" "${SRC_ARGS[@]}" 2>&1)"; EC_ORD=$?
-    ORDERED="$(grep -Fx -e "${SRC_ARGS[1]}:" -e "${SRC_ARGS[130]}:" <<< "$OUT_ORD")"
+    ORDERED="$(awk '/:$/ {file=$0} /^  \[shellcheck\] line 2: SC2034 / {print file}' <<< "$OUT_ORD")"
     if [ "$EC_ORD" -eq 1 ] && [ "$ORDERED" = "$(printf '%s:\n' "${SRC_ARGS[1]}" "${SRC_ARGS[130]}")" ]; then
         pass "parallel batches report findings in input batch order"
     else
         fail "parallel batch findings missing or out of order" "$OUT_ORD"
     fi
-fi
+}
+test_shellcheck_batches
 HOOK_ENTRY="$(awk '/^ *- id: shell-lint$/{f=1;next} f&&/^ *- id:/{exit} f&&/^ *entry:/{sub(/^ *entry: */,"");print;exit}' "$REPO_ROOT/.pre-commit-config.yaml")"
 if [ -n "$HOOK_ENTRY" ]; then pass "21a shell-lint hook is registered in .pre-commit-config.yaml"; else fail "21a no shell-lint hook in .pre-commit-config.yaml"; fi
 
