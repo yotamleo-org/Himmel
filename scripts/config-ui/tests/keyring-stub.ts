@@ -28,6 +28,7 @@ const SECRET_TOOL = [
   '    done <"$KSTUB_STORE"; exit 1 ;;',
   "  search)",
   '    [ -n "${KSTUB_SEARCH_FAIL:-}" ] && { echo "secret-tool: Cannot autolaunch D-Bus" >&2; exit 1; }',
+  '    [ -n "${KSTUB_SEARCH_KILL:-}" ] && kill -TERM $$',
   '    while IFS="$(printf \'\\t\')" read -r attrs val; do',
   "      m=1",
   '      for p in $q; do case " $attrs " in *" $p "*) ;; *) m=0 ;; esac; done',
@@ -55,9 +56,15 @@ const SECURITY = [
   "    exit 0 ;;",
   "  find-generic-password)",
   "    locked && exit 36",
-  '    [ -n "${KSTUB_LOOKUP_FAIL:-}" ] && exit 1',
   '    svc="" acct="" w=0',
   '    while [ $# -gt 0 ]; do case "$1" in -s) svc="$2"; shift 2 ;; -a) acct="$2"; shift 2 ;; -w) w=1; shift ;; *) shift ;; esac; done',
+  '    if [ "$w" = 1 ]; then',
+  '      [ -n "${KSTUB_LOOKUP_FAIL:-}" ] && exit 1',
+  "    else",
+  '      [ -n "${KSTUB_SEARCH_FAIL:-}" ] && exit 1',
+  '      [ -n "${KSTUB_SEARCH_HANG:-}" ] && exec sleep 30',
+  '      [ -n "${KSTUB_SEARCH_KILL:-}" ] && kill -TERM $$',
+  "    fi",
   '    attrs "$svc" "$acct"',
   '    while IFS=$\'\\t\' read -r a val; do',
   '      if [ "$a" = "$q" ]; then [ "$w" = 0 ] || printf \'%s\\n\' "$val"; exit 0; fi',
@@ -104,6 +111,14 @@ function afterTeardownBin(): string {
     writeFileSync(join(goneDir, "security"), "#!/bin/sh\nexit 44\n", { mode: 0o755 });
   }
   return goneDir;
+}
+
+export const KEYRING_TOOL = process.platform === "darwin" ? "security" : "secret-tool";
+
+export function stubHostKeyring(dir: string) {
+  const k = stubKeyring(dir);
+  if (process.platform === "darwin") rmSync(join(dir, "kbin", "secret-tool"));
+  return k;
 }
 
 export function stubKeyring(dir: string) {

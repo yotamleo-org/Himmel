@@ -89,3 +89,15 @@ test("an improvement that runs and was silent for hours is marked silent", () =>
   const w = workOf([list("ledger", 1), row("quiet", "running", { kind: "improve", since: ago(4) }), row("lively", "running", { kind: "improve" }), row("order", "open", { kind: "improve", who: "" })], [], asIs, NOW)!;
   expect(Object.fromEntries(w.faster.map((r) => [r.id, r.why]))).toEqual({ quiet: "silent", lively: undefined, order: undefined });
 });
+
+test("14470: the chief's word for a line of the order reaches the page, and a line without one carries none", () => {
+  const w = workOf([list("order", 1), row("a", "running", { kind: "improve", stage: "merging" }), row("b", "running", { kind: "improve" })], [], asIs, NOW)!;
+  expect(w.faster.map((r) => r.stage)).toEqual(["merging", undefined]);
+});
+
+test("14470: a line for nobody that somebody has claimed is shown as theirs", () => {
+  const nobody = { kind: "improve", stage: "nobody", who: "" };
+  const w = workOf([list("order", 1), row("a", "open", nobody), row("b", "claimed", nobody, "worker-1")], [], asIs, NOW)!;
+  const seen = new Map([...w.faster, ...w.dropped].map((r) => [r.id, [r.who, r.stage]]));
+  expect([seen.get("a"), seen.get("b")]).toEqual([["", "nobody"], ["worker-1", undefined]]);
+});
