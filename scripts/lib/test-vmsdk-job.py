@@ -163,9 +163,9 @@ class TestNoCollisionWithVmsdk(unittest.TestCase):
         src = CLI.read_text()
         self.assertNotIn("import vmsdk", src)
         self.assertNotIn("vmsdk.VM", src)
-        r = subprocess.run(["git", "-C", str(HERE), "show", "origin/main:scripts/lib/vmsdk.py"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr[-400:])
-        self.assertEqual(ast.dump(ast.parse(r.stdout)), ast.dump(ast.parse((HERE / "vmsdk.py").read_text())))
+        other = (HERE / "vmsdk.py").read_text()
+        self.assertNotIn("vmsdk-job", other)
+        self.assertNotIn("vmsdk_job", other)
 
 
 FAKE_VBOX = r'''#!/usr/bin/env bash

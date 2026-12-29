@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: feature
 # evidence: the storage foundation creates himmel-state.db, review.db and himmel-telemetry.db from the canonical plus staged spec schemas (the default openers read the canonical ones alone) in WAL with foreign keys on and each database's busy_timeout; all three pass integrity_check with no foreign-key violation, refuse an orphan row, re-open without migrating again, open read-only without writing, and share no table but their own meta and imports
-# mutate: scripts/lib/sqlite-store.mjs:153
+# mutate: scripts/lib/sqlite-store.mjs::db.exec('PRAGMA journal_mode = WAL');
 # not-shown: any live station database or caller, schema activation, migrate-all.sh, cutovers, imports, and the Bun binding (https://bun.sh/docs/api/sqlite), which the suite runs and this driver does not
 set -u
 
@@ -54,10 +54,10 @@ printf '%s\n' "$out" | sed "s|$w/||g" | sed 's/^/  /'
 [ "$rc" = 0 ] || fail "the probe exited $rc"
 
 expect() { printf '%s\n' "$out" | grep -qF -- "$1" || fail "$2"; }
-expect "himmel-state.db tables=40 journal=wal foreign_keys=1 busy_timeout=10000 version=5 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "himmel-state.db is not as the spec sets it"
+expect "himmel-state.db tables=40 journal=wal foreign_keys=1 busy_timeout=10000 version=6 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "himmel-state.db is not as the spec sets it"
 expect "review.db tables=11 journal=wal foreign_keys=1 busy_timeout=5000 version=2 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "review.db is not as the spec sets it"
 expect "himmel-telemetry.db tables=35 journal=wal foreign_keys=1 busy_timeout=3000 version=9 integrity=ok fk_violations=0 orphan=refused-fk reapplied=0" "himmel-telemetry.db is not as the spec sets it"
-expect "himmel-state.db default-opener versions=[1,2]" "a default opener reads a staged state schema"
+expect "himmel-state.db default-opener versions=[1,2,3]" "a default opener reads a staged state schema"
 expect "review.db default-opener versions=[1]" "a default opener reads a staged review schema"
 expect "himmel-telemetry.db default-opener versions=[1,2,3,4,5]" "a default opener reads a staged telemetry schema"
 for f in himmel-state.db review.db himmel-telemetry.db; do

@@ -125,7 +125,7 @@ function pickMachine(row, env) {
     if (e.code !== 'ENOENT') fail(4, `cannot read the machine registry (${e.message})`);
     return row.capability === 'vbox-vm' ? 'local' : null;
   }
-  const r = spawnSync(process.execPath, [join(HERE, '..', 'lanes', 'balance-machines.mjs'), 'pick', '--capability', row.capability, '--json'], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [join(HERE, '..', 'lanes', 'balance-machines.mjs'), 'pick', '--capability', row.capability, '--occupancy-json', '-', '--json'], { encoding: 'utf8', env, input: '{}' });
   if (r.error) fail(4, `balance-machines.mjs pick failed (${r.error.message})`);
   if (r.status === 3) return null;
   if (r.status !== 0) fail(4, `balance-machines.mjs pick exited ${r.status}`);

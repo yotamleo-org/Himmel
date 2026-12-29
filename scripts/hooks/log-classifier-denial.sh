@@ -26,6 +26,7 @@
 # hashes a NORMALISED copy (SHAs collapsed, whitespace squeezed) rather than
 # the raw bytes.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "log-classifier-denial.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 trap 'exit 0' EXIT
 umask 077
 

@@ -204,6 +204,8 @@ d_idle="$(STUB_PR_ROWS="$d_pr_rows" d_tick "4003\\t$d_wf\\tfix/${kp}-111-mac\\t$
 contains 'a run whose jobs have not changed state for 30 min is flagged idle' "$d_idle" 'dispatch=4003:N61:40/120m:1/9@1111111:idle'
 contains 'an idle run raises ACTION dispatch-stall' "$d_idle" 'ACTION dispatch-stall 4003 N61'
 
+d_free="$(bash "$W/repo/scripts/handover/queue-lock.sh" status "$W/run.24pN61/$KP-333-legN333.md")"
+if [ "$d_free" = free ]; then pass 'a temp directory named like a held worker holds no other worker'; else fail "the lock stub read the directory name: $d_free"; fi
 d_orph="$(d_tick "4004\\t$d_wf\\tfix/${kp}-333-mac\\t$d_head\\t$(d_iso 300)\\n" "9\\t1\\t$(d_iso 60)\\n")"
 contains 'a run whose worker is WRAPPED is flagged orphan' "$d_orph" 'dispatch=4004:N333:5/120m:1/9@1111111:orphan'
 contains 'an orphan run raises ACTION dispatch-stall' "$d_orph" 'ACTION dispatch-stall 4004 N333'
@@ -375,8 +377,12 @@ chmod +x "$cg9247/gh"
 cg_row() {
     printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$(date -u -d "$4 ago" +%Y-%m-%dT%H:%M:%SZ)" "$5" > "$cg9247/$1.row"  # gnu-ok: Linux-only kit
 }
+cg_daily="$cg9247/home/.himmel/state/daily-suites.tsv"
+mkdir -p "${cg_daily%/*}"
+: > "$W/repo/scripts/ci/full-run-leaves-out.txt"
 cg_seed() {
     rm -f "$cg9247"/*.row "$cg9247/calls" "$cg9247/cache"
+    touch "$cg_daily"
     cg_row ci.yml completed success '3 hours' 101
     cg_row ledger-drift.yml completed success '20 hours' 102
     cg_row fork-drift.yml completed success '5 hours' 103
@@ -385,7 +391,7 @@ cg_seed() {
     cg_row macos-cadence.yml completed failure '2 days' 106
     cg_row snyk-weekly.yml completed failure '3 days' 107
 }
-cg_tick() { CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" "$@" 2>/dev/null; }
+cg_tick() { HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" "$@" 2>/dev/null; }
 cadence_of() { sed -nE 's/.* cadence=([^ ]*).*/\1/p'; }
 cg_seed
 cg_line="$(cg_tick | cadence_of)"
@@ -415,8 +421,25 @@ same 'an unreadable gh reads cadence=?' "$(printf '%s\n' "$cg_bad" | cadence_of)
 contains 'a tick with gh unreadable still prints its line' "$cg_bad" 'TICK '
 printf '%s\n' '#!/bin/sh' 'echo "not a run row"' > "$cg9247/gh-junk"
 chmod +x "$cg9247/gh-junk"
+cg_seed
+contains 'a fresh daily result file carries no flag' "$(cg_tick | cadence_of)" ',daily-suites:written:0m:'
+not_contains 'a fresh daily result file is not MISSED' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" 'MISSED'
+touch -d '37 hours ago' "$cg_daily"
+contains 'a daily result file older than 36 hours reads MISSED' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" ':37h:'
+contains 'the old daily result file is flagged' "$(cg_tick | cadence_of | tr ',' '\n' | grep daily-suites)" ':MISSED'
+rm -f "$cg_daily" "$cg9247/cache"
+contains 'a missing daily result file reads MISSED' "$(cg_tick | cadence_of)" ',daily-suites:missing:?:1:MISSED'
 rm -f "$cg9247/cache"
-not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
+same 'the daily MISSED is told while gh cannot be read' "$(CG_FAIL=1 cg_tick | cadence_of)" 'daily-suites:missing:?:1:MISSED,?'
+contains 'the daily MISSED has a cause line' "$(HOME="$cg9247/home" bash "$HERE/ci-cadence.sh" cause daily-suites 1 MISSED)" 'the daily job has written no result file'
+touch "$cg_daily"
+rm -f "$cg9247/cache"
+not_contains 'a gh answer that is no run row leaves cadence= off the line' "$(HOME="$cg9247/home" CG_DIR="$cg9247" CI_CADENCE_GH="$cg9247/gh-junk" CI_CADENCE_STATE="$cg9247/cache" bash "$SUT" 2>/dev/null)" 'cadence='
+rm -f "$W/repo/scripts/ci/full-run-leaves-out.txt"
+cg_seed; rm -f "$cg_daily"
+cg_line="$(cg_tick | cadence_of)"
+contains 'a watched repo with no leave-out list still reads its workflows' "$cg_line" 'ci:success:3h:101'
+not_contains 'a watched repo with no leave-out list has no daily entry' "$cg_line" 'daily-suites'
 rm -rf "$cg9247"
 
 sr="$W/station9247"

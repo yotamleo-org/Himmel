@@ -18,7 +18,7 @@ trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_TMP_ROOT="$ROOT"
 REAL_ZSTD="$(command -v zstd)" || { echo "zstd is missing"; exit 1; }
 export REAL_ZSTD
-unset SHIM_SLEEP SHIM_CORRUPT SHIM_TOUCH
+unset SHIM_SLEEP SHIM_CORRUPT SHIM_TOUCH SHIM_RIVAL SHIM_HALF
 
 SRC="$WORK/store"
 DEST="$WORK/archive"
@@ -27,7 +27,19 @@ cat > "$WORK/shim/zstd" <<'SHIM'
 #!/usr/bin/env bash
 last="${*: -1}"
 case " $* " in
+    *" -t "*)
+        "$REAL_ZSTD" "$@" || exit $?
+        if [ -n "${SHIM_RIVAL:-}" ] && mkdir "$SHIM_RIVAL" 2>/dev/null; then
+            SHIM_RIVAL='' SHIM_HALF=1 bash "$SHIM_TOOL" --source "$SHIM_SRC" --dest "$SHIM_DEST" >/dev/null 2>&1
+        fi
+        exit 0
+        ;;
     *" -c "*)
+        if [ -n "${SHIM_HALF:-}" ]; then
+            printf 'half'
+            kill -9 "$PPID"
+            exit 0
+        fi
         [ -z "${SHIM_SLEEP:-}" ] || sleep "$SHIM_SLEEP"
         if [ -n "${SHIM_CORRUPT:-}" ] && case "$last" in *"$SHIM_CORRUPT"*) true ;; *) false ;; esac; then
             printf 'not a zstd stream'
@@ -127,7 +139,7 @@ done
 [ "$(snapshot)" = "$before" ] && pass "source tree identical before and after" || fail "source tree changed"
 [ -z "$(find "$DEST" \( -type f -o -type d \) -perm /077)" ] && pass "archive readable by its owner only" || fail "archive is readable by others"
 grep -q '^\[[0-9]*/[0-9]*\] copied ' <<< "$out" && pass "progress lines printed" || fail "no progress lines"
-[ -z "$(find "$DEST" -name '*.partial')" ] && pass "no partial file left behind" || fail "partial file left behind"
+[ -z "$(find "$DEST" -name '*.partial*')" ] && pass "no partial file left behind" || fail "partial file left behind"
 
 echo "== second run skips unchanged files"
 rows="$(ledger_rows)"
@@ -169,7 +181,7 @@ build_store
 out="$(SHIM_CORRUPT=old2 run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'FAILED proj-a/old2.jsonl' <<< "$out" && pass "exit 1 and the file is named" || fail "corrupt rc=$rc: $out"
 ! grep -q '^proj-a/old2.jsonl	' "$DEST/ledger.tsv" && [ ! -e "$DEST/proj-a/old2.jsonl.zst" ] && pass "not in the ledger, no archive file" || fail "corrupt copy was kept"
-[ -z "$(find "$DEST" -name '*.partial')" ] && pass "no partial file left behind" || fail "partial file left behind"
+[ -z "$(find "$DEST" -name '*.partial*')" ] && pass "no partial file left behind" || fail "partial file left behind"
 [ "$(ledger_rows)" -eq 4 ] && pass "the other 4 were still copied" || fail "ledger rows $(ledger_rows)"
 out="$(run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 0 ] && grep -q 'copied proj-a/old2.jsonl' <<< "$out" && pass "next run copies it correctly" || fail "retry rc=$rc: $out"
@@ -179,6 +191,21 @@ build_store
 out="$(SHIM_TOUCH=old3 run --source "$SRC" --dest "$DEST")"; rc=$?
 [ "$rc" -eq 3 ] && grep -q 'PARTIAL, run again' <<< "$out" && pass "reported as partial, exit 3" || fail "changed file not reported as partial (rc=$rc)"
 grep -q 'CHANGED proj-a/old3.jsonl' <<< "$out" && ! grep -q '^proj-a/old3.jsonl	' "$DEST/ledger.tsv" && [ ! -e "$DEST/proj-a/old3.jsonl.zst" ] && pass "not recorded" || fail "recorded a file that changed mid-copy: $out"
+
+echo "== two runs at once never put each other's half-written copy in place"
+rm -rf "$SRC" "$DEST"
+mk proj-a/old1.jsonl 60
+out="$(HIMMEL_TMP_ROOT="$WORK" SHIM_RIVAL="$WORK/rival" SHIM_TOOL="$TOOL" SHIM_SRC="$SRC" SHIM_DEST="$DEST" run --source "$SRC" --dest "$DEST")"; rc=$?
+[ -d "$WORK/rival" ] && pass "a second run started while the first held its copy" || fail "the second run never started: $out"
+[ "$rc" -eq 0 ] && "$REAL_ZSTD" -dc "$DEST/proj-a/old1.jsonl.zst" 2>/dev/null | cmp -s - "$SRC/proj-a/old1.jsonl" && pass "the copy put in place holds the source bytes" || fail "a broken copy was put in place (rc=$rc): $out"
+
+echo "== what a stopped run left behind goes after a day"
+: > "$DEST/proj-a/gone.jsonl.zst.partial.111"
+touch -d "3 days ago" "$DEST/proj-a/gone.jsonl.zst.partial.111"
+: > "$DEST/proj-a/live.jsonl.zst.partial.222"
+out="$(run --source "$SRC" --dest "$DEST")"
+[ ! -e "$DEST/proj-a/gone.jsonl.zst.partial.111" ] && pass "an old leftover is removed" || fail "the old leftover stays: $out"
+[ -e "$DEST/proj-a/live.jsonl.zst.partial.222" ] && pass "a fresh temporary file is left alone" || fail "removed a fresh temporary file"
 
 CSRC="$WORK/codex"
 CDEST="$WORK/codex-archive"
@@ -257,7 +284,7 @@ printf 'not a zstd stream' > "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
 touch -d "60 days ago" "$CSRC/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst"
 out="$(run --kind codex --source "$CSRC" --dest "$CDEST")"; rc=$?
 [ "$rc" -eq 1 ] && grep -q 'REFUSED rollout-2026-10-02T10-00-00-bbbb.jsonl.zst' <<< "$out" && pass "exit 1 and the file is named" || fail "corrupt zst rc=$rc: $out"
-[ ! -e "$CDEST/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" ] && ! grep -q 'bbbb' "$CDEST/ledger.tsv" && [ -z "$(find "$CDEST" -name '*.partial')" ] && pass "not copied, not recorded, no partial left" || fail "corrupt zst was kept"
+[ ! -e "$CDEST/rollout-2026-10-02T10-00-00-bbbb.jsonl.zst" ] && ! grep -q 'bbbb' "$CDEST/ledger.tsv" && [ -z "$(find "$CDEST" -name '*.partial*')" ] && pass "not copied, not recorded, no partial left" || fail "corrupt zst was kept"
 [ "$(wc -l < "$CDEST/ledger.tsv" | tr -d ' ')" -eq 3 ] && pass "the other 3 were still copied" || fail "codex ledger rows wrong"
 
 echo "== codex: the Claude layout rules are unchanged without --kind"

@@ -5,14 +5,14 @@ import { shard } from './testlib-shard.mjs';
 const test = shard(nodeTest);
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
   HERE, LAUNCH, T, DUMMY, SESSION_ARGV0, HIMMEL_REPO, OTHER_REPO, fixture, FB_ON, FB_OK, CALL_FAIL, alerts,
   alertText, fbCalls, rows, native, STDIN_ONLY, PROMPT, KEY_A, keyFiles, launch, DEAD, keysUsed, USAGE_OUT,
   usageRow, alive, KEY_C, withC, withD, noKeyLeak, putRoles, usedKey, policyLines, commonDirOf,
-  graphAlerts, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, INVALID_KEY,
+  graphAlerts, keyNowhere, routeFixture, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, INVALID_KEY,
 } from './testlib-claude-api.mjs';
 
 const SELECTOR_INPUTS = ['supported-models.json'];
@@ -729,4 +729,25 @@ test('a chain with a caller ANTHROPIC_API_KEY fails closed: no account is tried 
   assert.match(r.stderr, /a caller ANTHROPIC_API_KEY cannot follow/);
   assert.deepEqual(keysUsed(f), []);
   assert.equal(fbCalls(f), 0);
+});
+
+test('a sender that is only under $HOME/.bun/bin is found from a timer job\'s short PATH', () => {
+  const op = routeFixture({ allowFrom: ['1234567'] });
+  const own = join(op.f.dir, '.bun', 'bin');
+  mkdirSync(own, { recursive: true });
+  const log = join(op.f.dir, 'own.log');
+  writeFileSync(join(own, 'bun'), `#!/bin/bash\necho "args=$*" >> '${log}'\nenv > '${log}.env'\n`, { mode: 0o700 });
+  const path = process.env.PATH.split(':').filter(Boolean).map((d, i) => {
+    if (!existsSync(join(d, 'bun'))) return d;
+    const mirror = join(op.f.dir, `nobun${i}`);
+    mkdirSync(mirror);
+    for (const n of readdirSync(d)) if (n !== 'bun') symlinkSync(join(d, n), join(mirror, n));
+    return mirror;
+  }).join(':');
+  assert.notEqual(spawnSync('/bin/bash', ['-c', 'command -v bun'], { env: { PATH: path } }).status, 0);
+  const r = op.go({ PATH: path });
+  assert.deepEqual(op.undelivered(), []);
+  assert.match(readFileSync(`${log}.env`, 'utf8'), /^PATH=/m);
+  keyNowhere(op.f, r);
+  assert.match(readFileSync(log, 'utf8'), /chief-route\.ts reply --kind api-lane-alert 1234567 /);
 });

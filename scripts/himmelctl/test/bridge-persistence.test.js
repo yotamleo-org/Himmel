@@ -32,7 +32,7 @@ function sandbox() {
   const stub = (name, body) => {
     fs.writeFileSync(path.join(s.bin, name), `#!/bin/sh\necho "${name} $*" >> "$STUB_LOG"\n${body}\n`, { mode: 0o755 });
   };
-  stub('launchctl', 'case "$1" in\n print) [ -f "$STUB_LOADED" ] && exit 0; exit 113;;\n bootstrap) : > "$STUB_LOADED"; exit 0;;\n bootout) [ -n "$STUB_BOOTOUT_FAIL" ] && exit 1; rm -f "$STUB_LOADED"; exit 0;;\nesac\nexit 0');
+  stub('launchctl', 'case "$1" in\n print) [ -f "$STUB_LOADED" ] && exit 0; exit 113;;\n bootstrap) [ -n "$STUB_BOOTSTRAP_FAIL" ] && grep -q "$STUB_BOOTSTRAP_FAIL" "$3" && exit 5; : > "$STUB_LOADED"; exit 0;;\n bootout) [ -n "$STUB_BOOTOUT_FAIL" ] && exit 1; rm -f "$STUB_LOADED"; exit 0;;\nesac\nexit 0');
   stub('plutil', 'case "$1" in -lint) [ -n "$STUB_PLUTIL_FAIL" ] && { echo "bad plist" >&2; exit 1; }; exit 0;; esac\nexit 0');
   stub('systemctl', 'case "$2" in\n is-enabled) [ -f "$STUB_LOADED" ] && exit 0; exit 1;;\n enable) : > "$STUB_LOADED"; exit 0;;\nesac\nexit 0');
   stub('loginctl', 'case "$1" in show-user) echo Linger=yes;; esac\nexit 0');
@@ -136,6 +136,93 @@ test('installLaunchAgent_a_failed_bootout_leaves_the_plist_and_a_retry_reloads',
   assert.equal(retry.ok, true, retry.detail);
   assert.ok(fs.readFileSync(plist, 'utf8').includes('/tmp/repo-b/'), 'the retry installs the new bytes instead of reporting "already installed"');
   assert.notEqual(sha(plist), before);
+});
+
+const REPO_A = path.join(os.tmpdir(), 'standin-old');
+const REPO_B = path.join(os.tmpdir(), 'standin-new');
+const replaceWith = (s, env) => runNode(s, `console.log(JSON.stringify(require(${JSON.stringify(path.join(LIB, 'bridge-persistence.js'))}).installLaunchAgent({repoRoot:${JSON.stringify(REPO_B)}})))`, env);
+
+test('installLaunchAgent_keeps_a_job_running_when_its_plist_is_missing', () => {
+  const s = sandbox();
+  fs.writeFileSync(s.loaded, '');
+  const failed = replaceWith(s, {});
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /rollback/);
+  assert.ok(!s.logLines().some((l) => l.startsWith('launchctl bootout ')));
+});
+
+test('installLaunchAgent_a_rejected_new_plist_leaves_the_running_job_loaded', () => {
+  const s = sandbox();
+  const plist = path.join(s.agents, `${LABEL}.plist`);
+  install(s, REPO_A, false);
+  const before = sha(plist);
+  const failed = replaceWith(s, { STUB_PLUTIL_FAIL: '1' });
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /plutil -lint/);
+  assert.equal(fs.existsSync(s.loaded), true, 'the old job is still loaded');
+  assert.ok(!s.logLines().some((l) => l.startsWith('launchctl bootout ')));
+  assert.equal(sha(plist), before, 'the old plist is unchanged');
+  assert.deepEqual(fs.readdirSync(s.agents), [`${LABEL}.plist`], 'no temp file is left behind');
+});
+
+test('installLaunchAgent_a_new_job_that_does_not_start_puts_the_old_one_back', () => {
+  const s = sandbox();
+  const plist = path.join(s.agents, `${LABEL}.plist`);
+  install(s, REPO_A, false);
+  fs.writeFileSync(plist, Buffer.from([0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xff, 0x80]));
+  fs.chmodSync(plist, 0o600);
+  const original = fs.statSync(plist);
+  const before = sha(plist);
+  const failed = replaceWith(s, { STUB_BOOTSTRAP_FAIL: 'standin-new' });
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /old job was reloaded/);
+  assert.equal(fs.existsSync(s.loaded), true, 'the old job is loaded again');
+  assert.equal(sha(plist), before, 'the old plist is back on disk');
+  assert.equal(fs.statSync(plist).ino, original.ino);
+  assert.equal(fs.statSync(plist).mode, original.mode);
+});
+
+test('installLaunchAgent_leaves_another_replacement_alone', () => {
+  const s = sandbox();
+  const plist = path.join(s.agents, `${LABEL}.plist`);
+  install(s, REPO_A, false);
+  const before = sha(plist);
+  fs.mkdirSync(`${plist}.install`);
+  fs.unlinkSync(s.loaded);
+  const failed = replaceWith(s, {});
+  assert.equal(failed.ok, false);
+  assert.match(failed.detail, /another installer/);
+  assert.equal(sha(plist), before);
+  assert.equal(fs.existsSync(s.loaded), false);
+  assert.ok(fs.existsSync(`${plist}.install`));
+});
+
+const failingFs = (s, body) => runNode(s, `
+const fs = require('fs');
+${body}
+console.log(JSON.stringify(require(${JSON.stringify(path.join(LIB, 'bridge-persistence.js'))}).installLaunchAgent({repoRoot:${JSON.stringify(REPO_B)}})));`);
+
+test('installLaunchAgent_a_failed_rename_over_an_unwritable_plist_still_restarts_the_old_job', () => {
+  const s = sandbox();
+  install(s, REPO_A, false);
+  const r = failingFs(s, `
+fs.renameSync = () => { throw new Error('locked'); };
+const write = fs.writeFileSync;
+fs.writeFileSync = (f, ...a) => { if (String(f).endsWith('.plist')) throw new Error('locked'); return write(f, ...a); };`);
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /old job was reloaded/);
+  assert.equal(fs.existsSync(s.loaded), true);
+});
+
+test('installLaunchAgent_a_temp_file_that_cannot_be_removed_does_not_stop_the_restart', () => {
+  const s = sandbox();
+  install(s, REPO_A, false);
+  const r = failingFs(s, `
+fs.renameSync = () => { throw new Error('denied'); };
+fs.rmSync = () => { throw new Error('denied'); };`);
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /old job was reloaded/);
+  assert.equal(fs.existsSync(s.loaded), true);
 });
 
 test('installLaunchAgent_refuses_a_missing_launchctl', () => {

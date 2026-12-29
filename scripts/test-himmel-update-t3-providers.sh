@@ -12,9 +12,10 @@ export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HERMES_HOME="$TMP/no-hermes"
-export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
+export HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
 unset HIMMEL_UPDATE_CHANNEL HANDOVER_DIR HIMMEL_PROFILE T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
+unset CODEX_HOME T3_PI_RESOLVER T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK PLUGIN_PROFILES_REGISTRY PLUGIN_PROFILES_ADAPTERS HIMMEL_PROFILE_REPO HIMMEL_REPO HIMMEL_PROFILE_SETTINGS_DIR T3_AP_REGISTRY T3_AP_PLUGIN_PROFILES T3_AP_ADAPTER T3_AP_BACKSTOP HIMMEL_AGY_SKILL_CACHE T3_CP_REGISTRY T3_CP_AGY_PROFILES HIMMEL_CODEX_PROFILE_ROOT HIMMEL_PROFILE_GC_DAYS HIMMEL_PROFILE_GC_REF_FILES
 
 pass=0
 fail=0
@@ -25,7 +26,7 @@ check_has() { if has "$2" "$3"; then assert_pass "$1"; else assert_fail "$1 — 
 check_eq() { if [ "$2" = "$3" ]; then assert_pass "$1"; else assert_fail "$1 — expected '$2', got '$3'"; fi; }
 
 CLONE="$TMP/clone"
-mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3/lib" "$CLONE/scripts/lanes" "$CLONE/scripts/himmelctl/lib" || exit 1
+mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" "$CLONE/scripts/t3/lib" "$CLONE/scripts/codex" "$CLONE/scripts/antigravity" "$CLONE/scripts/lanes" "$CLONE/scripts/himmelctl/lib" || exit 1
 if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/guardrails/lib.sh"        "$CLONE/scripts/guardrails/lib.sh" \
     && cp "$src_scripts/lib/cadence-format.sh"    "$CLONE/scripts/lib/cadence-format.sh" \
@@ -39,7 +40,6 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/t3/thread-list.sh"          "$CLONE/scripts/t3/thread-list.sh" \
     && cp "$src_scripts/lib/redact.sh"              "$CLONE/scripts/lib/redact.sh" \
     && cp "$src_scripts/lib/handover-path.sh"       "$CLONE/scripts/lib/handover-path.sh" \
-    && cp "$src_scripts/lib/context-defaults.sh"    "$CLONE/scripts/lib/context-defaults.sh" \
     && cp "$src_scripts/lib/subagent-caps.sh"     "$CLONE/scripts/lib/subagent-caps.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.sh" "$CLONE/scripts/t3/antigravity-profiles.sh" \
     && cp "$src_scripts/t3/antigravity-profiles.json" "$CLONE/scripts/t3/antigravity-profiles.json" \
@@ -67,7 +67,7 @@ echo "$TMP/profiles/\$1.json"
 EOF
 chmod +x "$RESOLVER"
 cp "$RESOLVER" "$CLONE/scripts/lanes/profile-settings.sh"
-jq '.profiles = {"alpha": {}, "beta": {}} | .t3ClaudeAutocompact.profiles = ["alpha"]' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
+jq '.profiles = {"alpha": {}, "beta": {}}' "$src_scripts/lanes/plugin-profiles.json" > "$CLONE/scripts/lanes/plugin-profiles.json" || exit 1
 
 EMPTY_PROFILES="$TMP/empty-list.sh"
 cat > "$EMPTY_PROFILES" <<'STUB'
@@ -76,8 +76,10 @@ cat > "$EMPTY_PROFILES" <<'STUB'
 exit 2
 STUB
 chmod +x "$EMPTY_PROFILES"
-export T3_PI_AGY_PROFILES="$EMPTY_PROFILES"
-export T3_PI_CODEX_PROFILES="$EMPTY_PROFILES"
+AGY_REAL="$TMP/antigravity-profiles.real.sh"
+cp "$CLONE/scripts/t3/antigravity-profiles.sh" "$AGY_REAL"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/t3/antigravity-profiles.sh"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/codex/codex-profiles.sh"
 
 T3S="$HOME/.t3/userdata/settings.json"
 seed() {
@@ -164,6 +166,21 @@ OUT="$(cd "$CLONE" && T3_PI_PROFILES="hijack" T3_PI_RESOLVER="$TMP/no-such-resol
 check_eq  "exit 0" 0 "$RC"
 check_eq  "the live profile list was used, not the exported one" "claudeAgent,claudeAgent_alpha,claudeAgent_beta" "$(ids "$T3S")"
 
+echo "U1 --only t3_providers: another settings folder is refused, nothing written"
+rm -rf "$HOME/.t3"
+seed "$T3S"
+before="$(cksum < "$T3S")"
+RC=0
+OUT="$(cd "$CLONE" && HIMMEL_PROFILE_SETTINGS_DIR="$TMP/scratch-VALMARK" bash scripts/himmel-update.sh --only t3_providers 2>&1)" || RC=$?
+check_eq  "U1 exit 1" 1 "$RC"
+check_has "U1 status row reads failed" "t3_providers *failed" "$OUT"
+check_has "U1 names the variable" "REFUSED - HIMMEL_PROFILE_SETTINGS_DIR " "$OUT"
+check_eq  "U1 never prints its value" 0 "$(grep -c VALMARK <<< "$OUT")"
+check_eq  "U1 settings file untouched" "$before" "$(cksum < "$T3S")"
+check_eq  "U1 no backup" 0 "$(baks "$T3S")"
+check_eq  "U1 the folder is not created" no "$([ -e "$TMP/scratch-VALMARK" ] && echo yes || echo no)"
+
+cp "$AGY_REAL" "$CLONE/scripts/t3/antigravity-profiles.sh"
 AGY_REG="$TMP/agy-registry.json"
 printf '%s\n' '{"profiles":{"design":{"fromProfiles":[]}}}' > "$AGY_REG"
 AGY_BACKSTOP="$TMP/agy-backstop.sh"
@@ -176,12 +193,12 @@ for d in "${T3CODE_HOME:-$HOME/.t3}"/userdata/providers/antigravity/*/; do
 done
 STUB
 chmod +x "$AGY_BACKSTOP"
+jq --slurpfile r "$AGY_REG" '.profiles = $r[0].profiles' "$src_scripts/t3/antigravity-profiles.json" > "$CLONE/scripts/t3/antigravity-profiles.json" || exit 1
+cp "$AGY_BACKSTOP" "$CLONE/scripts/antigravity/install-antigravity-backstop.sh"
 AGY_ROOT="$HOME/.t3/userdata/providers/antigravity"
 runon() {
     RC=0
-    OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=1 T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" \
-        T3_PI_AGY_PROFILES="$CLONE/scripts/t3/antigravity-profiles.sh" \
-        bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && HIMMEL_FLAG_AGY_DESIGN_PROFILE=1 bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
 
 echo "--only agy_profiles: the flag is off by default, one skipped line and nothing written"
@@ -212,7 +229,7 @@ homes=0
 for h in "$AGY_ROOT"/*; do [ -d "$h" ] && homes=$((homes + 1)); done
 check_eq  "one profile home exists" 1 "$homes"
 RC=0
-(cd "$CLONE" && T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
+(cd "$CLONE" && bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "antigravity-profiles --check --profile design is rc 0" 0 "$RC"
 check_has "the allowlist line is printed ready to paste" '"antigravity_design"' "$OUT"
 check_has "the narrow list is the operator's to paste" "instance_narrow" "$OUT"
@@ -249,52 +266,64 @@ for u2_name in sync_marketplaces install_missing_himmel_plugins update_installed
         "$([ -n "$u2_line" ] && [ -n "$u2_agy" ] && [ "$u2_line" -lt "$u2_agy" ] && echo yes || echo no)"
 done
 
-echo "codex homes: update refreshes a stale installed home, --check only reads"
-CX_ROOT="$TMP/codex-homes"
+echo "codex role skills: update refreshes stale installed skills once for all roles, --check only reads"
+CX_ROOT="$TMP/codex-roles"
 CX_STUB="$TMP/codex-stub.sh"
 cat > "$CX_STUB" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   --list) echo design; echo creative ;;
   --purposes) echo '{}' ;;
-  --instance) printf '{"homePath":"%s/%s","launchArgs":""}\n' "$CX_ROOT" "$2" ;;
-  --check) [ -e "$CX_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }; echo "NOT OK codex_$3; skill a differs"; exit 1 ;;
-  --apply) [ -n "${CX_STUCK:-}" ] || : > "$CX_ROOT/$3/fresh" ;;
+  --instance) echo '{"launchArgs":""}' ;;
+  --check) [ -e "$CX_ROOT/fresh" ] && { echo "OK codex_$3"; exit 0; }; echo "NOT OK codex_$3; installed; skill a differs"; exit 1 ;;
+  --apply) echo "$*" >> "$CX_ROOT/applied"; [ -n "${CX_STUCK:-}" ] || : > "$CX_ROOT/fresh" ;;
 esac
 STUB
 chmod +x "$CX_STUB"
+cp "$CX_STUB" "$CLONE/scripts/codex/codex-profiles.sh"
 export CX_ROOT
 cxrun() {
     RC=0
-    OUT="$(cd "$CLONE" && CODEX_HOME='' T3_PI_CODEX_PROFILES="$CX_STUB" bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && CODEX_HOME='' bash scripts/himmel-update.sh "$@" 2>&1)" || RC=$?
 }
-fresh_count() { local f n=0; for f in "$CX_ROOT"/*/fresh; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
+applied() { cat "$CX_ROOT/applied" 2>/dev/null; }
+cx_stale() { rm -f "$CX_ROOT/fresh" "$CX_ROOT/applied"; }
 rm -rf "$HOME/.t3" "$CX_ROOT"
 seed "$T3S"
-mkdir -p "$CX_ROOT/design" "$CX_ROOT/creative"
+mkdir -p "$CX_ROOT"
 before="$(cksum < "$T3S")"
 cxrun --check
-check_eq  "--check refreshes no home" 0 "$(fresh_count)"
+check_eq  "--check refreshes nothing" "" "$(applied)"
 check_eq  "--check leaves the settings file" "$before" "$(cksum < "$T3S")"
 cxrun --only t3_providers
 check_eq  "exit 0" 0 "$RC"
-check_eq  "both stale homes are refreshed" 2 "$(fresh_count)"
-check_has "and get their instances" "codex_creative,codex_design" "$(ids "$T3S")"
-rm -f "$CX_ROOT"/*/fresh
+check_eq  "the stale role skills are refreshed once" "--apply" "$(applied)"
+check_has "and both roles get their instances" "codex_creative,codex_design" "$(ids "$T3S")"
+cx_stale
 cxrun --only t3_providers
 check_eq  "a refresh with no settings change: exit 0" 0 "$RC"
-check_eq  "the homes are refreshed again" 2 "$(fresh_count)"
+check_eq  "the role skills are refreshed again" "--apply" "$(applied)"
 check_has "status row reads updated" "t3_providers *updated" "$OUT"
-rm -f "$CX_ROOT"/*/fresh
+cx_stale
 export CX_STUCK=1
 cxrun --only t3_providers
 unset CX_STUCK
-check_eq  "a home that stays stale: exit 1" 1 "$RC"
+check_eq  "role skills that stay stale: exit 1" 1 "$RC"
 check_has "status row reads failed" "t3_providers *failed" "$OUT"
-
-echo "a working T3 session makes the step wait"
 STATE_PY="$src_scripts/t3/fixtures/t3-state.py"
 UD="$HOME/.t3/userdata"
+cx_stale
+python3 -I "$STATE_PY" make "$UD" working@codex_creative
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$UD/server-runtime.json"
+cxrun --only t3_providers
+check_eq  "a working Codex role defers the refresh" "" "$(applied)"
+check_has "status row names the shared skills" "t3_providers *waiting .*shared Codex role skills" "$OUT"
+python3 -I "$STATE_PY" make "$UD" idle
+cxrun --only t3_providers
+check_eq  "the next idle update refreshes once" "--apply" "$(applied)"
+cp "$EMPTY_PROFILES" "$CLONE/scripts/codex/codex-profiles.sh"
+
+echo "a working T3 session makes the step wait"
 rm -rf "$HOME/.t3"
 seed "$T3S"
 python3 -I "$STATE_PY" make "$UD" working@claudeAgent
@@ -320,28 +349,15 @@ run --only t3_providers
 check_has "no session works any more: updated" "t3_providers *updated" "$OUT"
 check_eq  "with a backup" 1 "$(baks "$T3S")"
 
-echo "handovers in the repo's own folder keep the compaction limit"
-win() { jq -r '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
+echo "a size written before is taken out again"
+win() { jq -r '[.providerInstances.claudeAgent_alpha.environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .value] | join(",")' "$T3S"; }
 rm -rf "$HOME/.t3"; seed "$T3S"
-mkdir -p "$CLONE/handovers"
+jq '.providerInstances["claudeAgent_worker-impl"] = {driver:"claudeAgent",enabled:true,environment:[{name:"CLAUDE_CODE_AUTO_COMPACT_WINDOW",value:"400000"}]}' "$T3S" > "$T3S.new" && mv "$T3S.new" "$T3S" || exit 1
+check_eq  "the old size is planted" 400000 "$(jq -r '.providerInstances["claudeAgent_worker-impl"].environment[0].value' "$T3S")"
 run --only t3_providers
-check_eq  "a folder nobody recorded: no limit added" "" "$(win)"
-printf 'HANDOVER_DIR=\n' > "$CLONE/.env"
-run --only t3_providers
-check_eq  "recorded by the empty HANDOVER_DIR= line: added" 400000 "$(win)"
-touch "$CLONE/handovers/.context-defaults-off"
-run --only t3_providers
-check_eq  "and the switch in that folder removes it" "" "$(win)"
-rm -f "$CLONE/.env" "$CLONE/handovers/.context-defaults-off"
-printf '{"handover":{"mode":"inline"}}\n' > "$HIMMELCTL_CACHE_DIR/install-profile.json"
-run --only t3_providers
-check_eq  "recorded by the installer's answer: added" 400000 "$(win)"
-mkdir -p "$HOME/.claude"
-printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
-touch "$CLONE/handovers/.context-defaults-off"
-run --only t3_providers
-check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
-rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude"
+check_eq  "the instance stays" true "$(jq '.providerInstances | has("claudeAgent_worker-impl")' "$T3S")"
+check_eq  "the old size is gone" 0 "$(jq '[.providerInstances["claudeAgent_worker-impl"].environment // [] | .[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$T3S")"
+check_eq  "and a new instance gets none" "" "$(win)"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help

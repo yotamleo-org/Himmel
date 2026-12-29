@@ -4,6 +4,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import manifest from "../.claude-plugin/plugin.json" with { type: "json" };
 import { hashKey, type Principal } from "../src/auth.js";
 import { mintKey, revokeKey } from "../src/cli/keys.js";
 import { dispatch } from "../src/core/dispatch.js";
@@ -1087,6 +1088,8 @@ function http(port: number, init: { method: string; path: string; headers: Recor
   });
 }
 
+const initParams = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } };
+
 describe("node:http bridge", () => {
   it("serves health, the JSON API and MCP over a loopback socket from environment configuration", async (t) => {
     const base = await scratch(t);
@@ -1127,6 +1130,17 @@ describe("node:http bridge", () => {
 
     const anon = await http(server.port, { method: "POST", path: "/luna/v1/ops/read_doc", headers: { host: HOST, "content-type": "application/json" }, body: "{}" });
     assert.equal(anon.status, 401);
+
+    const init = await http(server.port, {
+      method: "POST",
+      path: "/luna/mcp",
+      headers: { ...auth, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: initParams }),
+    });
+    assert.equal(init.status, 200);
+    const data = init.text.match(/^data: (.+)$/m);
+    assert.ok(data?.[1]);
+    assert.equal(JSON.parse(data[1]).result.serverInfo.version, manifest.version);
 
     const mcp = await http(server.port, {
       method: "POST",
@@ -1226,8 +1240,6 @@ describe("a frontmatter header that never closes inside the scan window", () => 
 });
 
 describe("audit lines for refusals and protocol calls", () => {
-  const initParams = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } };
-
   it("writes exactly one line for an authenticated 415, 413 and 400 on the JSON API, with no body or token", async (t) => {
     const world = await makeWorld(t);
     const { token, keyId } = await world.mint({ collections: ["luna"] });
