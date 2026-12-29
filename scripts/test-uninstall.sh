@@ -1106,7 +1106,7 @@ else
     echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
 fi
 
-OBS_TMP="$TMP/obs-inherit"
+OBS_TMP=$(mktemp -d "$TMP/obs-inherit.XXXXXX") || { echo "FAIL could not create the observability scratch"; exit 1; }
 OBS_DECOY="$TMP/obs-decoy/observability.json"
 mkdir -p "$OBS_TMP/other-home" "$TMP/obs-decoy"
 printf '{}\n' > "$OBS_DECOY" || { echo "FAIL could not write observability decoy"; exit 1; }
