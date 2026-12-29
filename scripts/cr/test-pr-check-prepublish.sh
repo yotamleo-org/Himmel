@@ -205,6 +205,8 @@ case "$1" in
         case " $* " in *' --ci-rest-into '*)
             into=${!#}
             STUB_INNER=1 bash "$0" "$2" > "$into" || exit 1
+            if [ -n "${GONE:-}" ] && [ -e "$LOG.passed-once" ]; then grep -vFx "$GONE" "$into" > "$into.kept"; mv "$into.kept" "$into"; fi
+            [ -z "${GONE:-}" ] || : > "$LOG.passed-once"
             while IFS= read -r s; do grep -Fq "SUITE $s = " "$LOG.verdicts" || echo "SUITE $s = CI" >> "$LOG.verdicts"; done < "$into"
             judged=$LOG.verdicts ;;
         esac
@@ -307,7 +309,7 @@ commit fixture
 git push -q origin main
 ox=$tmp/ox
 oxa=$ox/anchor
-OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
+OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-no-case offbox-red-then-station offbox-skip
 offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local
 offbox-scan-runs offbox-scan-red offbox-scan-no-result offbox-scan-no-list offbox-scan-no-run-row offbox-scan-deferred
 offbox-scan-station offbox-scan-also-impacted offbox-scan-tip-list offbox-scan-old-base offbox-scan-base-unreadable"
@@ -341,6 +343,7 @@ ox_setup() {
     echo '{"models":[{"id":"m","synced":{"blobs":[{"path":"scripts/t/covered"}]},"replay":[{"cmd":["bash","scripts/t/test-ok.sh"]}]}]}' > "$ox/tree/scripts/qa/model-registry.json"
     for s in ok ok2 unlisted daily scan; do ox_suite "$s" 'exit 0'; done
     ox_suite red 'echo "expected 3 got 4"; exit 7'
+    ox_suite empty 'echo "Results: 0 passed, 0 failed"'
     ox_suite guestred 'case "$HOME" in */himmel-offbox/*) exit 7 ;; esac'
     ox_suite skipin 'echo "SKIP x"'
     ox_suite flip '[ -z "${OX_FLIP:-}" ]'
@@ -366,7 +369,7 @@ OXLIST
         cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
         ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
         ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
-    for s in ok ok2 daily red guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
+    for s in ok ok2 daily red empty guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
 }
 ox_new() {
     local gate plan
@@ -497,6 +500,15 @@ ox_case_offbox_red() {
     ox_says '[FAIL] scripts/t/test-red.sh (rc=7, '
     ox_says 'expected 3 got 4'
     ox_says 'FAIL suites:'
+    ox_station
+    ox_cert no
+}
+ox_case_offbox_no_case() {
+    OX_LIST=empty
+    ox_check 1
+    ox_receipts empty=1
+    ox_says '[FAIL] scripts/t/test-empty.sh (rc=1, '
+    ox_says 'ran no case'
     ox_station
     ox_cert no
 }
@@ -723,7 +735,7 @@ gx_setup() {
     # shellcheck disable=SC2034
     WORK=$ox
     build_answer && cp -R "$oxa" "$gxa" && mkdir -p "$gxa/scripts/vm/google" "$gxa/scripts/testing" "$gxa/.github/ci-image" &&
-        cp "$root/.github/ci-image/Dockerfile" "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
+        cp "$root/.github/ci-image/"{Dockerfile,requirements-ci.txt} "$gxa/.github/ci-image/" && cp "$root/scripts/cr/pr-check-offbox-"{keeper,nonshell}.sh "$gxa/scripts/cr/" || return 1
     cp "$root/scripts/vm/google/google-pool.sh" "$gxa/scripts/vm/google/google-pool.sh.real" || return 1
     for pool in google/google boat/boat; do cp "$ox/pool" "$gxa/scripts/vm/$pool-pool.sh" && cp "$ox/answer" "$gxa/scripts/vm/$pool-pool.sh.answer" || return 1; done
     swap "$gxa/scripts/cr/pr-check-offbox.sh" 'eval "home=~$user"' 'home=$HOME'
@@ -2922,7 +2934,7 @@ PLACE
         mkdir -p "$WORK" "$pg/scripts/vm/google" "$HOME/stub" "$HOME/.himmel/state" || return 1
         eval "$(sed -n -e '/^program() {.*}$/p' -e '/^swap() {$/,/^}$/p' "$stand_ins")"
         eval "$(sed -n '/^build_answer() {$/,/^extend_anchor() {$/p' "$stand_ins" | sed '$d')"
-        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/Dockerfile; do
+        for f in scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt .github/ci-image/requirements-ci.txt .github/ci-image/Dockerfile; do
             mkdir -p "$pg/${f%/*}" && cp "$root/$f" "$pg/$f" || return 1
         done
         swap "$pg/scripts/qa/qa-model-replay.mjs" 'const a = process.argv.slice(2);' "const a = process.argv.slice(2);
@@ -3058,6 +3070,9 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     lp_change lp4 && rs_yes lp4 "$head" "$hop" && GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check && wb_certified && lp_sent "$far" && grep -Fxq "ran boat $far" "$wcert" &&
         grep -Fxq "ran skip $hop ruled skip, decision 2595, lp4/judge" "$wcert"
     wb_row "LP4 a ruled skip beside it: only the other suite goes to Boat"
+    gone=scripts/sample/test-gone.sh
+    lp_change lpg && GONE=$gone GH_LEAVES=$far PAR_LIST=$gone wb_check && wb_certified && ! grep -Fq "$gone" "$wcert" && grep -Fxq "ran boat $far" "$wcert" && pg_verified
+    wb_row "LP9 main deletes a suite between the two passes: the certificate counts the suites it lists, and verify accepts it"
     lp_change lp4b && { GH_LEAVES="$hop $far" PAR_LIST=$hop wb_check; wb_refused suites "no pass from a test machine: $hop"; } && [[ "$out" != *"no pass from a test machine: $far"* ]] && lp_sent "$far"
     wb_row "LP4 beside it a suite on the skip list without a judge's line: not sent, refused by name"
     lp_change lp4c && echo '0 125 every sandbox is busy and the pool is full' > "$HOME/stub/boat.does" &&
@@ -3078,7 +3093,7 @@ if (a[0] === 'inputs') { const out = a[a.indexOf('--out') + 1]; mkdirSync(out + 
     lp_change lp7c && mkdir -p "${wcert%/*}" && echo "echo '$head $far 1' >> '$PWD/$wcert.suites'" > "$HOME/stub/boat.edit" && { wb_check; lp_failed_here; } && lp_sent "$far"
     wb_row "LP7 the suite fails here while Boat works, and Boat's answer is a pass: refused and named"
     lp_change lp7d && echo 'line_of() { echo "[FAIL] $1 (rc=7, 1s)"; }' > "$HOME/stub/boat.edit" && { wb_check; wb_refused suites "no pass from a test machine: $far"; } &&
-        grep -Eq "^$head $far [1-9][0-9]* boat\$" "$wcert.suites" && rm "$HOME/stub/boat.edit" && wb_check && wb_certified && pg_verified
+        grep -Fxq "$head $far 7 boat" "$wcert.suites" && rm "$HOME/stub/boat.edit" && wb_check && wb_certified && pg_verified
     wb_row "LP7 control: a failure at Boat and then a pass at Boat: certified"
     lp_change lp7e && lp_here "$(git rev-parse HEAD^)" 1 && lp_ok && pg_verified
     wb_row "LP7 control: a failure here at another version changes nothing"
