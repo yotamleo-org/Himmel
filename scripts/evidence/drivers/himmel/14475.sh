@@ -42,8 +42,15 @@ chmod +x "$w/bin/gh" || fail "no stub"
 export PATH="$w/bin:$PATH"
 printf 'class: option-parsing\n\n## Evidence checked\n\n- 1. read the change\n' >"$e/evidence.md"
 
-sign() { bash "$writer" "$1" "$2" "$head" --judge "$3" --branch fix/x --evidence-file "$e/evidence.md" 2>&1; }
-tie() { bash "$writer" "$1" GO "$head" --bind --pr 7 2>&1; }
+say() {
+    local out rc
+    out="$(bash "$writer" "$@" 2>&1)"
+    rc=$?
+    printf '%s\n' "$out" | grep '^write-verdict:'
+    return "$rc"
+}
+sign() { say "$1" "$2" "$head" --judge "$3" --branch fix/x --evidence-file "$e/evidence.md"; }
+tie() { say "$1" GO "$head" --bind --pr 7; }
 bound() { find "$HANDOVER_DIR" -name "bind-pr7-$head.md" -path "*/$1/*"; }
 
 echo "1. one judge signs a GO, then signs a second GO for the same head"
