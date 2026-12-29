@@ -567,7 +567,6 @@ export function readyRunNote(tx, ticket, head) {
       AND json_extract(r.body,'$.ticket')=? AND json_extract(r.body,'$.commit')=?
       AND json_type(r.body,'$.dirty')='false' AND json_extract(r.body,'$.ended') IS NOT NULL
     ORDER BY r.event_id DESC`, [ticket, head]);
-  if (!runs.length) return undefined;
   const run_ids = [];
   for (const { run_id } of runs) {
     const note = JSON.stringify({ run_ids: [...run_ids, run_id], more: true });

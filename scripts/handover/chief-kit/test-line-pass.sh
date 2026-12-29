@@ -113,7 +113,7 @@ pass_run
 ok "L4 the old ready no longer counts" '[ "$(sends)" = 0 ] && grep -q "waiting=0" "$W/out"'
 pr_json "$H2"; ready; pass_run
 ok "L4 a new row and a new wake" '[ "$rc" = 0 ] && [ "$(fx count)" = 2 ] && [ "$(sends)" = 1 ]'
-ok "a head with no matching run keeps the empty note" 'node --no-warnings "$ROOT/scripts/state/himmel-state.mjs" go-step get DEMO-7 7 | jq -e ".note == null" >/dev/null'
+ok "a head with no matching run records an empty run list" 'node --no-warnings "$ROOT/scripts/state/himmel-state.mjs" go-step get DEMO-7 7 | jq -e ".note | fromjson | .run_ids == []" >/dev/null'
 
 echo "# L5 a signed head"
 fx step 7 "$H2" go-signed

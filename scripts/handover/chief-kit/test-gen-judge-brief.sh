@@ -291,13 +291,19 @@ ready_stub() {
     printf '#!/usr/bin/env bash\ncat <<%s\n{"step":"%s","head_sha":"%s","note":%s}\n%s\n' "'EOF'" "$2" "$3" "$4" EOF > "$WORK/$1.sh"
 }
 ready_stub ready-runs ready "$CHEAD" '"{\"run_ids\":[\"run-a\",\"run-b\"],\"more\":true}"'
-ready_stub ready-none ready "$CHEAD" null
-ready_stub ready-old ready 1111111111111111111111111111111111111111 null
+ready_stub ready-none ready "$CHEAD" '"{\"run_ids\":[]}"'
+ready_stub ready-bare ready "$CHEAD" null
+ready_stub ready-old ready 1111111111111111111111111111111111111111 '"{\"run_ids\":[]}"'
 cb="$(cbrief "$WORK/ceilings.tsv" R GEN_JUDGE_BRIEF_STATE="$WORK/ready-runs.sh")"
-has "ready runs: the brief names the runs of the READY row" "$cb" "\`run-a\`, \`run-b\`, and older ones not listed here"
-has "ready runs: an unbacked claim reads not proven" "$cb" "reads \`not proven\`"
+has "ready runs: the brief names the runs of the READY row" "$cb" "\`run-a\`, \`run-b\`."
+has "ready runs: a cut-short list says so" "$cb" "The list is cut short"
+lacks "ready runs: a cut-short list does not rule on its own" "$cb" "none of these runs backs"
 cb="$(cbrief "$WORK/ceilings.tsv" S GEN_JUDGE_BRIEF_STATE="$WORK/ready-none.sh")"
 has "ready runs: a READY row with no run says none" "$cb" "failures included): none."
+has "ready runs: an unbacked claim reads not proven" "$cb" "none of these runs backs reads \`not proven\`"
+cb="$(cbrief "$WORK/ceilings.tsv" V GEN_JUDGE_BRIEF_STATE="$WORK/ready-bare.sh")"
+lacks "ready runs: a READY row with no snapshot adds no item" "$cb" "READY row names"
+has "ready runs: control, the bare-row brief was written" "$cb" "j2599c"
 cb="$(cbrief "$WORK/ceilings.tsv" T GEN_JUDGE_BRIEF_STATE="$WORK/ready-old.sh")"
 lacks "ready runs: another head's READY row adds no item" "$cb" "READY row names"
 has "ready runs: control, that brief was written" "$cb" "j2599c"

@@ -117,7 +117,7 @@ find exactly once is refused rather than guessed at.
 Exit: 0 ok; 1 invalid spec, template drift, an existing brief or a pending marker that cannot be
 written; 2 usage.
 """
-import argparse, json, os, re, secrets, stat, subprocess, sys, time
+import argparse, json, os, re, secrets, shlex, stat, subprocess, sys, time
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
@@ -1004,7 +1004,7 @@ def ready_runs_text(ticket, pr, head):
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
     try:
-        note = {'run_ids': []} if row['note'] is None else json.loads(row['note'])
+        note = json.loads(row['note'])
         if not isinstance(note['run_ids'], list):
             return None
         ids = [i for i in note['run_ids'] if re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', str(i))]
@@ -1012,10 +1012,13 @@ def ready_runs_text(ticket, pr, head):
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
     listed = ', '.join('`%s`' % i for i in ids) or 'none'
-    return ('Test runs the builder\'s READY row names for this head (imported from the runner, failures included): %s%s. '
-            'A test claim in the PR body or the author doc that none of these runs backs reads `not proven`: say so in '
-            'your verdict. Each run\'s suites and results: `node %s row list \'{"type":"run","commit":"%s"}\'`.'
-            % (listed, ', and older ones not listed here' if more else '', STATE_CLI, head))
+    rule = ('The list is cut short (older runs are not listed here): a claim these runs do not back reads `not proven` '
+            'only when no run of this ticket in the list below backs it either' if more else
+            'A test claim in the PR body or the author doc that none of these runs backs reads `not proven`')
+    return ('Test runs the builder\'s READY row names for this head (imported from the runner, failures included): %s. '
+            '%s: say so in your verdict. Each run\'s suites and results: '
+            '`node %s row list \'{"type":"run","ticket":"%s","commit":"%s"}\'`.'
+            % (listed, rule, shlex.quote(STATE_CLI), ticket, head))
 
 
 def evidence_text(s):
