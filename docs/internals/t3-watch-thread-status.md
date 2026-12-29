@@ -192,8 +192,8 @@ question gives no row:
 - For an `approval` the message goes to the parent, not to the child. It names the child's thread, its task while that
   is open, the kind of approval and since when it waits, and says that `task_cancel` ends the child. One run is enough.
   If the parent is settled, archived, snoozed or was stopped, has an open or lost question itself, or had a run that waited for
-  a person, the row is only listed. Because the message starts a new turn, it also names a lost run or a cut-off turn of
-  the parent. A parent in the middle of a turn gets the message when the turn ends, and until then the row says
+  a person, the row is only listed. The message starts a new turn, so it also names the parent's lost run or cut-off turn
+  that is due. A parent in the middle of a turn gets the message when the turn ends, and until then the row says
   `told-queued`. When that turn waits for the child, both stand still and somebody else has to act. A parent in another
   project cannot be told: the row ends as `could-not-wake`. A thread that a person started, a fork, and a child that
   works without an open request get no row.

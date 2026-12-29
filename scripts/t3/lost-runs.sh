@@ -331,7 +331,8 @@ class Leads:
 
 
 def has_open_question(t3, thread_id):
-    return (any(row[0] == "pending" for row in t3.rows("questions", thread_id))
+    return (any(status == "pending" and kind not in NOT_ASKED_OF_A_PERSON
+                for status, kind, _ in t3.rows("questions", thread_id))
             or any(kind != STOP_REQUEST and (status in ("pending", "running", "waiting") or answer == "pending")
                    for kind, status, _, answer in t3.rows("items", thread_id)))
 

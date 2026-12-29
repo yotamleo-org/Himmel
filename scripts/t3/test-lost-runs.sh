@@ -1076,6 +1076,15 @@ def _(w):
           (w.verdicts().get("control"), len(w.calls()), "".join(w.calls()).endswith(" lead -")))
 
 
+@case("approval: the parent has a pending request that asks no person")
+def _(w):
+    w.family("kid")
+    w.approval("kid")
+    for kind in ("dynamic_tool_call", "auth_refresh"):
+        w.question("lead", kind=kind)
+        check(f"a pending {kind} lets the parent hear about the child", "approval:wake", w.look())
+
+
 @case("approval: the parent waited for a person")
 def _(w):
     w.family("kid")
