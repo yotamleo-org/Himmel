@@ -28,6 +28,9 @@ set -uo pipefail
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
+[ "${BASH_SOURCE[0]}" != "$0" ] || GO_PART=a
+case "${GO_PART:-a}" in a|b) ;; *) echo "GO_PART must be a or b (got '$GO_PART')" >&2; exit 2 ;; esac
+if [ "${GO_PART:-a}" = a ]; then
 check "ready-check's owner-review line over the ready-pass fixture" "$(ready_pass_owner_review)" "$READY_PASS_OWNER_LINE"
 for args in "" "77" "77 $SHA extra" "x1 $SHA" "077 $SHA" "77 ${SHA%?}" "77 ${SHA}0" \
             "77 0123456789ABCDEF0123456789abcdef01234567" "77 g123456789abcdef0123456789abcdef01234567"; do
@@ -645,6 +648,12 @@ printf '# VERDICT J13 - judge\r\n\r\n## Verdict\r\n\r\n**GO** for head `%s`.\r\n
 vsign J13 "$ROOT15/$VSCOPE/verdicts/J13/$KP-1-judge-J13.md"
 rc=0; HANDOVER_DIR="$ROOT15" bash "$SCRIPT" --contract yes --trust-reviewed J13 83 "$SHA" >/dev/null 2>&1 || rc=$?
 check    "3832: a CRLF verdict file -> exit 0" "$rc" "0"
+fi
+
+if [ "${GO_PART:-a}" = b ]; then
+. "$HERE/../../lib/go-gate.sh"
+export HIMMEL_ROUTE_LEDGER="$GO_TMP/i6-route-ledger.jsonl"
+go_test_key
 
 t16() {
   local rc=0
@@ -1154,12 +1163,13 @@ rc=0; out="$(r13_go "$D13" --trust-reviewed r13)" || rc=$?
 check "13383 --trust-reviewed with only a no-op record at this head is refused" "$rc" "10"
 contains "13383 ...because a judge must rule on this version" "$out" "a judge must rule on this very version"
 VPR=
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
-  echo "PASS - test-go.sh"
+  echo "PASS - test-go.sh (part ${GO_PART:-a})"
   exit 0
 else
-  echo "FAIL - test-go.sh ($fails failure(s))"
+  echo "FAIL - test-go.sh part ${GO_PART:-a} ($fails failure(s))"
   exit 1
 fi
