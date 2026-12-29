@@ -112,6 +112,7 @@ tb_merge() {
 approve 'red main' || fail "approve (setup)"
 tb_merge 0 "a proven take-back merges with no judge, ledger or remainder line"
 assert_merge_has "the take-back pins its head" "--match-head-commit $MERGED_HEAD"
+assert_merge_lacks "the take-back uses no administrator merge" "--admin"
 assert_jira_log_has "the taken-back ticket is reopened" "transition ACME-1 To Do"
 STUB_TB_REFUSE=1 tb_merge 17 "a head that is no longer the exact reverse does not merge"
 no_merge_call "refused proof"
