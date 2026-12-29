@@ -1838,6 +1838,12 @@ check_c131_state_ledger() {
     fi
 }
 
+c100_python_error() {
+    local text="${1:-}" last
+    last="$(printf '%s\n' "$text" | awk 'NF { l = $0 } END { print l }' | tr '\t\r' '  ' | cut -c1-300)"
+    printf 'BAD\tpython3 failed: %s\n' "${last:-no error text}"
+}
+
 check_c100_fleet() {
     local root anchor anchors=() n=0 cap=50 tb="" t secs picked kind manifest out rc a b c d h found=0 read_all=1 ackcmd=() legacy_n legacy_docs answer_reader
     load_dotenv --root "$REPO_ROOT" HANDOVER_DIR >/dev/null 2>&1 || true
@@ -1877,7 +1883,7 @@ check_c100_fleet() {
             read_all=0
             break
         fi
-        picked="$(python3 -I - "$anchor" <<'PY'
+        picked="$(python3 -I - "$anchor" 2>&1 <<'PY'
 import glob, json, os, sys
 anchor = sys.argv[1]
 try:
@@ -1885,7 +1891,9 @@ try:
         control = json.load(stream)
     attempts = control.get('attempts') or {}
     manifest = ''
-    for record in attempts.values() if isinstance(attempts, dict) else []:
+    records = list(attempts.values()) if isinstance(attempts, dict) else []
+    records.reverse()
+    for record in records:
         path = record.get('manifest') if isinstance(record, dict) else None
         if isinstance(path, str) and os.path.isfile(path):
             manifest = path
@@ -1897,7 +1905,8 @@ try:
 except (OSError, ValueError, AttributeError) as error:
     print('BAD\t' + str(error).replace('\n', ' '))
 PY
-)" || picked=$'BAD\tpython3 failed'
+)" || picked="$(c100_python_error "$picked")"
+        picked="${picked##*$'\n'}"
         kind="${picked%%$'\t'*}"; manifest="${picked#*$'\t'}"
         case "$kind" in
             SKIP) continue ;;
@@ -1945,7 +1954,7 @@ for item in data['launched']:
         print('\t'.join(['UNREAD', clean(item.get('attempt_id')), clean(item.get('name')), clean(doc)]))
 PY
 )"
-        picked="$(python3 -I -c "$answer_reader" <<< "$out")" || picked=$'BAD\tpython3 failed'
+        picked="$(python3 -I -c "$answer_reader" <<< "$out" 2>&1)" || picked="$(c100_python_error "$picked")"
         legacy_n=0; legacy_docs=""
         while IFS=$'\t' read -r a b c d h; do
             case "$a" in

@@ -1,8 +1,7 @@
 name: Main Sweep Red
 
 # After each COMPLETED
-# main CI sweep (a cron or dispatch run; there is no push
-# run), open or refresh ONE `main-red` issue when a job failed,
+# main CI run (after a merge, a cron or a dispatch), open or refresh ONE `main-red` issue when a job failed,
 # and close it only after a later sweep ran and passed every job it recorded
 # (scripts/ci/main-sweep-red-issue.sh).
 #
@@ -27,20 +26,16 @@ permissions:
   contents: read
   issues: write
 
-# One report at a time, in order; a queued newer report replaces a pending older
-# one, which is fine -- each report reads the run's own jobs and the live issue.
-concurrency:
-  group: main-sweep-red
-  cancel-in-progress: false
-
 jobs:
   main-sweep-red:
-    # Main has no per-merge push run; its health is the cron sweep
-    # (event `schedule`: the main-sweep cron, and the nightly, which the script
-    # recognises by its guard-corpus-full job name and skips entirely) and a
-    # manual dispatch on main
-    # (branches: [main] above). PR runs are never main's health.
-    if: github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'
+    # Main's health: the run after a merge (`push`), the cron sweep (`schedule`;
+    # the script recognises the nightly and skips it) and a manual dispatch.
+    # PR runs never are.
+    if: github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'
+    concurrency:
+      group: main-sweep-red
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,3 +44,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bash scripts/ci/main-sweep-red-issue.sh "${{ github.event.workflow_run.id }}"
+
+  rerun-once:
+    needs: main-sweep-red
+    if: >-
+      !cancelled()
+      && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+      && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Install GitHub CLI if missing
+        run: command -v gh || (sudo apt-get update && sudo apt-get install -y gh)
+      - name: Re-run the failed jobs once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          attempt="$(gh api "$run" --jq .run_attempt)"
+          if [ "$attempt" != 1 ]; then
+            echo "::notice::run $RUN_ID is already at attempt $attempt, not repeated"
+            exit 0
+          fi
+          {
+            echo "First attempt of CI run $RUN_ID on main failed in:"
+            gh api --paginate "$run/jobs" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- \(.name) (\(.conclusion))"' || echo "- job names unreadable"
+          } >> "$GITHUB_STEP_SUMMARY"
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"

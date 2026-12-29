@@ -22,6 +22,7 @@
 # PLATFORM GUARD: Linux-only chief-kit worker surface.
 # Bash 3.2-compatible.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "notify-chief-on-prompt.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 trap 'exit 0' EXIT
 
 [ "${HIMMEL_CONSOLE_LEG:-}" = "1" ] && [ -n "${HIMMEL_CONSOLE_NAME:-}" ] || exit 0

@@ -8,6 +8,7 @@ set -uo pipefail
 KP=HIMMEL
 kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 unset FB_DELETE FB_SETNUM
+[ "${BASH_SOURCE[0]}" = "$0" ] && RR_PART=a
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -785,6 +786,7 @@ rr_end
 B=$(( 2 * T + 3 ))
 [ "$B" -ge 3 ] || B=3
 
+if [ "${RR_PART:-a}" = a ]; then
 row=start-bounded-hung-child-stops
 rr_begin "$row"
 RR_STUB_NODE=hang CR_REVIEW_START_TIMEOUT_SECS="$B" rr_run $((B + 12)) --branch "$rb" --head "$head_b"
@@ -1076,7 +1078,9 @@ row=start-bounded-no-temp-left
 # shellcheck disable=SC2012
 left="$(ls -d "$RRTMP"/review-round-start.* 2>/dev/null | wc -l | tr -d ' ')"
 assert_eq "$left" "0" "$row: no review-round-start directory is left after the success, refusal and signal rows"
+fi
 
+if [ "${RR_PART:-a}" = b ]; then
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/"{project-mode,ticket-status,required-checks,prim,status-marker}.sh "$fx/scripts/lib/" || exit 1
@@ -2636,6 +2640,8 @@ assert_has "$jn_out" "has cause defect" "JN.d the writer's refusal names the cau
 jn_go
 assert_eq "$jn_rc" 8 "JN.d judge-go still refuses after the refused supersede (out: $jn_out)"
 assert_has "$jn_out" "rules NO-GO for $jn_head" "JN.d the refusal is the NO-GO one"
+
+fi
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
