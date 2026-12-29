@@ -311,7 +311,7 @@ Keep this sentence.
 test('an order with skipped numbers, a note under a table and a heading without one survives the switch and back', () => {
   const text = `## In front since Monday
 
-1. Drain first.
+- Drain first.
 
 ## In front: cards
 
@@ -337,11 +337,16 @@ test('an order with skipped numbers, a note under a table and a heading without 
   const back = s.change('rollback');
   assert.equal(back.status, 0, back.stderr);
   const out = fs.readFileSync(s.file, 'utf8');
-  assert.ok(out.includes('1. Drain first.') && out.includes('**Done since Monday**\n- 2. Two.'));
+  assert.ok(out.includes('- Drain first.') && out.includes('**Done since Monday**\n- 2. Two.'));
+
+  const point = pilot(text.replace('- Drain first.', '1. Drain first.')).change('cutover');
+  assert.match(point.stderr, /numbered point without a row at line 3/);
+  const bare = pilot(text.replace('| 4 | Four | PROJ-4 | team |', '4 | Four | PROJ-4 | team')).change('cutover');
+  assert.match(bare.stderr, /row out of reach/);
   assert.ok(out.includes('| 2 | Four |') && out.includes('| 4 | Last |'));
 
   const split = pilot(text.replace('| 4 | Four', '\n| 4 | Four')).change('cutover');
-  assert.match(split.stderr, /split table/);
+  assert.match(split.stderr, /row out of reach/);
 
   const more = text.replace('## Behind', `## In front: more
 
