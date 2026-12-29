@@ -132,8 +132,10 @@ run="$test_home/himmel-offbox/run"
 co="$run/himmel" anchor="$kept/anchor" result="$run/result" locks="$run/locks"
 mkdir "$own/logs" "$own/frame" "$own/groups" "$own/measure" && cd / || die "cannot make the work folders"
 plain() { sudo -n -H -u "$user" env -i PATH="$system" HOME="$test_home" LANG=C.UTF-8 "$@"; }
+system_bin=/usr/local/bin
+enter=(sudo -n unshare --mount --propagation private -- bash -c 'mount -t overlay overlay -o "lowerdir=$1:$2" "$2" || exit 90; shift 2; exec "$@"' _ "$kept/front" "$system_bin" "$(command -v sudo)" -n -H -u "$user")
 as_test() {
-    sudo -n -H -u "$user" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
+    "${enter[@]}" env -i PATH="$kept/bin:$kept/node/bin:$system" HOME="$run/home" TMPDIR="$run/tmp" HIMMEL_TMP_ROOT="$run/tmp" USER="$user" LANG=C.UTF-8 \
         bash -c 'umask 022 && cd "$1" && shift && exec "$@"' _ "$co" "$@"
 }
 names() { awk -F '\t' -v kind="$1" '$1 == kind {print $2}' "$own/jobs"; }
@@ -287,11 +289,12 @@ fi
 look ways links "$kept" "$test_home" "${shared[@]}" /proc
 sudo -n install -m 644 "$own/ended.mjs" "$kept/ended.mjs" && plain rm -rf "${programs[@]/#/$run/}" </dev/null ||
     die "cannot set up the folder of the programs"
+sudo -n mkdir -m 755 "$kept/front" && sudo -n ln -s "$kept"/bin/* "$kept"/node/bin/* "$kept/front/" || die "cannot put the programs on the system path"
 
 missing=$(as_test bash -c 'for tool in "$@"; do command -v "$tool" >/dev/null || printf " %s" "$tool"; done
 python3 -I -c "import yaml" 2>/dev/null || printf " python3-yaml" # prim-ok: the names of tools, no lock is taken' _ \
     at awk base64 bash bison bun bwrap column crontab curl expect ffmpeg file find fish flock gawk gcc getent git gitleaks gzip hexdump install ip jq killall less \
-    lsof make mkfifo nc node patch pgrep ping pkill ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip \
+    lsof make mkfifo nc node patch pgrep ping pkill pre-commit ps python python3 rsync sed setsid sha256sum shellcheck shfmt socat sqlite3 ssh ssh-keygen sudo tar timeout tmux tree unzip \
     wget xxd xz zip zsh zstd </dev/null) || die "cannot look for the tools"
 [ -z "$missing" ] || unfit "the machine has no$missing"
 
@@ -353,7 +356,12 @@ job() {
     printf 'OFFBOX-LOG %s %s %s %s\n' "$nonce" "$head" "$kind" "$name" >"$log"
     cat <"$pipe" >>"$log" &
     reader=$!
-    as_test "$@" </dev/null >"$pipe" 2>&1 &
+    local input=/dev/null
+    case "$kind" in
+        shell) input="$own/list" ;;
+        daily) input="$own/daily" ;;
+    esac
+    as_test "$@" <"$input" >"$pipe" 2>&1 &
     wait "$!"
     rc=$?
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -371,18 +379,35 @@ batch() {
     [ -s "$own/$list" ] || return 0
     [ "$(as_test bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox' </dev/null)" = bwrap ] || suite_jobs=1
     jobs=$((jobs + 1))
-    job "$jobs" "$kind" "$name" env SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" SUITE_ROTATE=0 \
-        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots" \
-        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash scripts/ci/run-shell-tests.sh --only-list "$test_home/payload/$list" .
+    job "$jobs" "$kind" "$name" env HOME="$test_home" TMPDIR="$test_home/himmel_tmp" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" \
+        SUITE_TIER_MODE="$mode" SUITE_MANIFEST="$result/${prefix}manifest" FAIL_LOG_DIR="$result/${prefix}fail-logs" \
+        SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" \
+        HIMMEL_REQUIRE_SHFMT=1 SUITE_RUN_BUDGET="$budget" ${caps[@]+"${caps[@]}"} SUITE_JOBS="$suite_jobs" bash -c '
+bash scripts/ci/run-shell-tests.sh --only-list "$1" . </dev/null && exit 0
+rc=$?
+while IFS= read -r suite; do
+    safe=${suite//_/_u}
+    safe=${safe//\//_s}
+    for file in "$FAIL_LOG_DIR/$safe.first.log" "$FAIL_LOG_DIR/$safe.log"; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        printf "\n    | %s (%s)\n" "$suite" "${file##*/}"
+        sed "s/^/    | /" "$file"
+    done
+done
+exit "$rc"' _ "$test_home/payload/$list"
     end_all
 }
+if [ -s "$own/list" ] || [ -s "$own/daily" ]; then
+    plain install -d -m 700 "$test_home/himmel_tmp" </dev/null || die "cannot make the shell scratch directory"
+fi
 batch shell batch list all ""
 batch daily daily daily daily daily-
 
 build_for() {
     grep -Fq $'\t'"$1"$'\t' "$own/js" || return 0
+    [ ! -e "$own/over" ] || return 0
     as_test bash -c 'cd "$1" && npm ci --ignore-scripts --no-audit --no-fund && npm run build --ignore-scripts' _ "$2" </dev/null >&2 ||
-        die "cannot build $2 for $1"
+        [ -e "$own/over" ] || die "cannot build $2 for $1"
 }
 build_for scripts/bitbucket/src/env.test.ts scripts/bitbucket
 build_for scripts/handover/chief-kit/readiness-tools.test.mjs scripts/jira
@@ -407,7 +432,7 @@ lane() {
         while IFS=$'\t' read -r n sign suite; do
             options=()
             [ "$sign" != node ] || options=(NODE_OPTIONS="$reporters" HIMMEL_OFFBOX_NODE_REPORTER="$kept/ended.mjs")
-            job "$n" js "$suite" env HIMMEL_REPO="$anchor" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
+            job "$n" js "$suite" env HIMMEL_REPO="$co" HIMMEL_TMP_ROOT="$test_home/himmel_tmp" ${options[@]+"${options[@]}"} bash "$anchor/scripts/cr/pr-check-offbox-nonshell.sh" --uncut "$suite"
         done <"$group"
     done
 }

@@ -287,7 +287,7 @@ class StreamFixture(unittest.TestCase):
 
     def unsampleable_sleep_env(self, **extra):
         nap = self.root / 'nap'
-        shutil.copy2(shutil.which('sleep'), nap)
+        (os.symlink if sys.platform == 'darwin' else shutil.copy2)(shutil.which('sleep'), nap)
         env = dict(self.env, **extra)
         env['BASH_FUNC_sleep%%'] = f'() {{  {nap} "$@"\n}}'
         kind = subprocess.run(['bash', '-c', 'type -t sleep'], env=env, capture_output=True, text=True).stdout.strip()
@@ -796,7 +796,7 @@ echo 'HANDLED close-wrapped'
 
     def test_operator_digest_queued_is_not_a_receipt_and_lost_response_reconciles(self):
         row = dict(op='add', id='o1', ts='2026-11-17T00:00:00Z', epoch=1, chief='chief',
-                   kind='ruling', text='operator action overdue', actor='operator', action='notify', event='operator-digest')
+                   kind='ruling', text='operator action overdue', actor='operator', action='notify')
         ledger = self.root / 'owed.jsonl'
         ledger.write_text(json.dumps(row) + '\n')
         self.env['CHIEF_WAIT_OWED_SEND'] = self.script('send', 'echo "$*" >> "$TEST_ROOT/sends"\necho queued\n')
@@ -980,7 +980,7 @@ echo 'HANDLED close-wrapped'
     def test_operator_digest_receipt_closes_only_delivered_notification(self):
         ledger = self.root / 'owed.jsonl'
         row = dict(op='add', id='o1', ts='2026-11-17T00:00:00Z', epoch=1, chief='chief',
-                   kind='ruling', text='operator owes step', actor='operator', action='notify', event='operator-digest')
+                   kind='ruling', text='operator owes step', actor='operator', action='notify')
         ledger.write_text(json.dumps(row) + '\n')
         self.env['TEST_DOC'] = str(self.doc)
         self.env['CHIEF_WAIT_OWED_SEND'] = self.script('send', 'echo "$*" >> "$TEST_ROOT/sends"\necho "- DELIVERED t2-o1 msg=77 chat=123" >> "$TEST_DOC"\necho "delivered msg=77"\n')

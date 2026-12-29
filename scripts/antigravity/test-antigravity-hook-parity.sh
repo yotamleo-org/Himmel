@@ -74,16 +74,10 @@ const claudeBashExempt = {
   "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
   "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
   "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "block-station-load-test.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "block-unbounded-tmp-walk.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
   "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-chief-kill.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-chief-ctl-role.sh": "Chief role proof reads the Claude session id and role token; the Antigravity adapter passes its session id with the S6 wiring",
-  "guard-outside-issue-create.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
   "guard-relay-writes.sh": "Chief relay role only; no Antigravity chief relay role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-judge-writes.sh": "Judge role only (plugin-local); no Antigravity judge role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
-  "guard-rm-writes.sh": "Release-manager role only (plugin-local); no Antigravity release-manager role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-readiness-tools.sh": "Native Claude readiness role only",
   "block-subagent-release-operator.sh": "Relies on Claude agent_id payload field omitted by Antigravity (C-1215)",
   "block-subagent-park.sh": "Relies on Claude agent_id and Monitor/run_in_background fields omitted by Antigravity (C-1215)",
@@ -192,8 +186,8 @@ for (const s of Object.keys(claudeBashExempt).sort()) {
 }
 
 const skillsJson = read(".agents/skills.json");
-if (!Array.isArray(skillsJson.exclude) || !skillsJson.exclude.includes("pr-check")) {
-  lines.push("PRCHECK-NOT-EXCLUDED .agents/skills.json");
+if (!Array.isArray(skillsJson.exclude) || skillsJson.exclude.includes("pr-check")) {
+  lines.push("PRCHECK-EXCLUDED .agents/skills.json");
 }
 
 console.log(lines.join("\n"));
@@ -224,7 +218,7 @@ assert_empty "no PostToolUse marker is left exempt while the adapter carries it"
 assert_empty "PostToolUse fires for every tool (matcher *), not only run_command" "$(field POST-MATCHER)"
 assert_empty "every Claude PreToolUse Bash guard is wired or explicitly exempted" "$(field CLAUDE-BASH-MISSING)"
 assert_empty "no stale Claude PreToolUse Bash exemption entry" "$(field STALE-CLAUDE-BASH-EXEMPT)"
-assert_empty ".agents/skills.json excludes pr-check" "$(field PRCHECK-NOT-EXCLUDED)"
+assert_empty ".agents/skills.json offers pr-check to Antigravity" "$(field PRCHECK-EXCLUDED)"
 
 if [ "$fails" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $fails case(s) failed"; exit 1

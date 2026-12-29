@@ -24,7 +24,7 @@ export function sandbox({ writable, readable, own = null }) {
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
-  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(own ? ['--bind', own.HOME, home, '--bind', own.TMPDIR, SCRATCH] : ['--tmpfs', home]),
+  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(own ? ['--bind', own.TMPDIR, SCRATCH, '--bind', own.HOME, home] : ['--tmpfs', home]),
     ...see([...tools, ...readable]),
     ...writable.flatMap((p) => ['--bind', p, p]), ...(own ? ['--setenv', 'HOME', home, '--setenv', 'TMPDIR', SCRATCH] : []), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;

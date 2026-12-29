@@ -23,9 +23,6 @@
 ^scripts/lib/test-sandbox-run\.sh$	--tmpfs /tmp	nested bwrap needs a /tmp mount point in its outer namespace; a private tmpfs, never the host /tmp
 ^scripts/qa/qa-replay-side\.mjs$	^export const SCRATCH = '/tmp';$	where a boxed replay finds its own scratch folder, a private disk folder; never the host /tmp
 ^scripts/ci/suite-reasons\.tsv$	/tmp suite locks	skip-list reason text quoting the chief-kit Linux-only guard, no path is created
-^scripts/eval/fold-vs-keep/fixtures/tasks/judge\.json$		recorded judge-replay fixture prompts naming historical scratchpad paths
-^scripts/eval/fold-vs-keep/fixtures/tasks/vm-scripts/vm-6958\.sh$	/tmp/acme-6958	VM guest proof script running inside a throwaway guest VM, not on the host
-^scripts/eval/fold-vs-keep/fixtures/tasks/vm\.json$		recorded VM-replay fixture prompts naming guest VM and historical scratchpad paths
 ^scripts/eval/friction/fixtures/proj3/-fx-classes/s4\.jsonl$		recorded session-transcript fixture for friction classification
 ^scripts/eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl$		recorded session-transcript fixture for retrieval evaluation
 ^scripts/handover/chief-kit/test-headed-arm-worker-env\.sh$	/tmp/nosig 99999999999 /tmp/worker\.log	dry-run CLI argument fixture; never writes to /tmp
@@ -53,7 +50,6 @@
 ^scripts/test-quiet-run\.sh$	/tmp/acme-8282-graphify-4576-wt	outside-worktree refusal test argument strings; never writes to /tmp
 ^scripts/test-uninstall\.sh$	an empty /tmp/\.git	diagnostic failure message naming a common stray-git location
 ^scripts/vm/lib/assert-provenance\.sh$	^INV="\$\{INV_BASE:-/tmp\}"$	runs inside the throwaway test VM guest, not on the host
-^scripts/vm/test-after-report\.sh$	/tmp/quiet-run-ar-acme-2623-	asserts the log path pattern produced inside the test VM guest
 ^scripts/vm/test-inventory\.sh$	"/tmp/inv-\$L[AB]/home\.sha"	compares inventory files collected inside the test VM guest
 ^scripts/evidence/record\.sh$	^[ ]*(--tmpfs /tmp|--bind "\$run/tmp" /tmp|--setenv TMPDIR /tmp|for d in /mnt /media /srv /var/tmp /opt/himmel; do)$	Decision 1984: private bwrap guest-namespace mount points and guest TMPDIR only, never host /tmp
 ^scripts/ci/run-shell-tests\.sh$	^[ ]*(--tmpfs /tmp --tmpfs /run\)|_sbx=\("\$\{_sbx_head\[@\]\}" --bind "\$_tmp/\.vartmp" /var/tmp\))$	Decision 2104: private bwrap guest-namespace mount points only, never host /tmp

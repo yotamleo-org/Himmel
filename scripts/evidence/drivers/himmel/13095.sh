@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: An open proof step from a PR fires immediately without storing due, even when a legacy caller supplies a future date.
 # verify: fix
-# mutate: scripts/handover/chief-kit/proof_wake.py:514
+# mutate: scripts/handover/chief-kit/proof_wake.py::return row.get('source_pr') is not None
 # not-shown: live worker launch and delivery (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 

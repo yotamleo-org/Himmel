@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from './db.mjs';
+import { InventoryError, worktreeRows } from './worktree-audit.mjs';
 import * as L from './ledger.mjs';
+import { parseOrder, stageOf } from './order-tables.mjs';
 
 const ACTOR = 'import-work', CHUNK = 50;
 const LIVE = ['open', 'running', 'waiting'];
@@ -18,7 +20,7 @@ const ENDED = ['done', 'letgo'];
 const BETWEEN_PIECES = /\s\+\s(?=[^\s#]+#)/;
 const CHANGE = /\bpull\/(\d+)\b|\b(?:PR|pull request)\s*#?\s*(\d+)\b|(?<![\w#])#(\d{3,})\b/i;
 const COMMIT = /\bcommit\s+([0-9a-f]{7,40})\b/i;
-const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '' };
+const NO_END = { pieces: [], main: '', end: '', proof: '', why: '', version: '', stage: '' };
 
 /** The merged change or else the commit that a row names, "" where it names neither. */
 function proofOf(r) {
@@ -50,7 +52,9 @@ export function ledgerRows(text) {
       if (!r.id) throw new Error('no id');
       const piece = pieceData(r);
       rows.push({ src: `ledger:${r.id}`, type: 'work', state: LIVE.includes(r.state) ? r.state : piece.end ? 'done' : null,
-        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200), next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
+        data: { text: cut(r.what, 260), who: word(r.owner, 80), waits: word(r.waits, 200),
+          wakes: r.wakes == null || typeof r.wakes === 'string' ? word(r.wakes, 1024) : 'invalid',
+          next: word(r.next, 220), where: word(r.where, 120), kind: flat(r.kind), since: new Date(r.ts * 1000).toISOString(), ...piece } });
       if (!LIVE.includes(r.state) && !ENDED.includes(r.state)) lost += 1;
     } catch { lost += 1; bad += 1; }
   }
@@ -112,9 +116,11 @@ export function orderRows(text) {
     if (!cols) { cols = cells; continue; }
     if (cells.every((c) => /^:?-+:?$/.test(c))) continue;
     const cell = (re) => cells[cols.findIndex((c) => re.test(c))] ?? '', runs = cell(/^Runs/), waits = /^waits\b/i.test(runs);
-    rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state: waits ? 'waiting' : 'running',
-      data: { text: cut(cell(/^What$/), 260), who: word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '', next: cut(cell(/^State/), 220), where: cut(cell(/^Tickets$/), 120),
-        kind: 'improve', place: String(rows.length + 1) } });
+    const { stage, state, next } = stageOf(cell(/^State/), waits);
+    rows.push({ src: `order:${cut(cell(/^What$/), 100)}`, type: 'work', state,
+      data: { text: cut(cell(/^What$/), 260), who: stage === 'nobody' ? '' : word(cell(/^Owner$/), 80), waits: waits ? cut(runs.replace(/^waits( for)?/i, ''), 200) : '',
+        next: cut(next, 220), where: cut(cell(/^Tickets$/), 120),
+        kind: 'improve', place: String(rows.length + 1), ...(stage ? { stage } : {}) } });
   }
   return rows;
 }
@@ -133,13 +139,15 @@ export function auditRows(text, audit) {
 
 const PARTS = { ledger: [ledgerRows, 'ledger:'], needs: [needRows, 'need:'], order: [orderRows, 'order:'] };
 
-export function wanted(dir) {
+export function wanted(dir, orderSource) {
   const files = JSON.parse(fs.readFileSync(path.join(dir, 'work-import.json'), 'utf8')), rows = [], read = [], failed = [], partial = [];
   for (const [name, [rowsOf, prefix]] of Object.entries(PARTS)) {
-    if (!files[name]) continue;
+    if (!files[name] || (name === 'order' && orderSource && orderSource !== 'file')) continue;
     try {
       const file = path.join(dir, files[name]), at = fs.statSync(file).mtime.toISOString(), text = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), got = rowsOf(text), seen = new Set();
-      if (!got.length && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
+      const ranked = name === 'order' && orderSource === 'file' ? parseOrder(text).lines.filter((l) => ['front', 'behind'].includes(l.place)) : null;
+      if (ranked && got.length !== ranked.length) throw new Error('incomplete ranked list');
+      if (!got.length && !ranked && !(name === 'needs' && allDone(text))) throw new Error('no row was found in it');
       for (const r of got) {
         while (seen.has(r.src)) r.src += '+';
         seen.add(r.src);
@@ -149,18 +157,26 @@ export function wanted(dir) {
       else read.push(prefix);
     } catch (e) { failed.push(`${name}: ${e.message}`); }
   }
+  let whole = true;
   for (const name of files.audits ?? []) {
     try {
       const file = path.resolve(dir, name), audit = path.basename(path.dirname(file)), at = fs.statSync(file).mtime.toISOString();
       const got = auditRows(fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n'), audit);
       if (!got.length) throw new Error('no piece was found in it');
       rows.push(...got, { src: `list:audit:${audit}`, type: 'list', state: 'open', data: { text: `audit:${audit}`, written: at, count: String(got.length) } });
-    } catch (e) { failed.push(`${name}: ${e.message}`); }
+    } catch (e) { failed.push(`${name}: ${e.message}`); whole = false; }
   }
-  return { rows, read, failed, partial };
+  if (whole && files.audits) read.push('piece:', 'list:audit:');
+  return { rows, read, failed, partial, unlisted: !files.audits };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function gone(src, want) {
+  const audit = /^piece:([^#]*)#/.exec(src)?.[1];
+  if (audit !== undefined && want.has(`list:audit:${audit}`)) return { why: 'the audit no longer has this key' };
+  return audit !== undefined || src.startsWith('list:audit:') ? { why: 'work-import.json no longer names this audit' } : {};
+}
 
 export function changes(have, { rows, read }) {
   const mine = new Map(have.filter((r) => r.body.src).map((r) => [r.body.src, r])), out = [], want = new Set(rows.map((r) => r.src));
@@ -178,31 +194,30 @@ export function changes(have, { rows, read }) {
     } else if (cur.state !== state || Object.keys(data).some((k) => !same(cur.body[k], data[k]))) out.push({ cur, kind: 'row.set', state, data });
   }
   for (const [src, cur] of mine) {
-    if (cur.actor === ACTOR && cur.state !== 'done' && !want.has(src) && read.some((p) => src.startsWith(p))) out.push({ cur, kind: 'row.close', state: 'done', data: { src } });
+    if (cur.actor === ACTOR && cur.state !== 'done' && !want.has(src) && read.some((p) => src.startsWith(p))) out.push({ cur, kind: 'row.close', state: 'done', data: { src, ...gone(src, want) } });
   }
   return out;
 }
 
-function write(tx, c) {
-  const ids = [], append = (kind, body, key = body) => {
-    ids.push(tx.append({ actor: ACTOR, actor_role: 'cron', trust: 'exec', source: 'row', kind, subject: body.id, body, source_key: D.rowKey(key) }).id);
-    return ids.at(-1);
-  };
-  if (c.cur) append(c.kind, { id: c.cur.id, prev: c.cur.event_id, state: c.state, data: c.data });
-  else {
-    const id = `${c.type[0]}-${tx.get('SELECT coalesce(max(id),0)+1 AS n FROM events').n}`;
-    const prev = append('row.open', { id, type: c.type, data: c.data }, { id, prev: 0, state: 'open' });
-    if (c.state !== 'open') append('row.set', { id, prev, state: c.state });
-  }
-  return ids;
+function workEvents(c, next) {
+  const event = (kind, body, key = body) => ({
+    actor: ACTOR, actor_role: 'cron', trust: 'exec', source: 'row', kind, subject: body.id, body, source_key: D.rowKey(key),
+  });
+  if (c.cur) return [event(c.kind, { id: c.cur.id, prev: c.cur.event_id, state: c.state, data: c.data })];
+  const id = `${c.type[0]}-${next}`;
+  const events = [event('row.open', { id, type: c.type, data: c.data }, { id, prev: 0, state: 'open' })];
+  if (c.state !== 'open') events.push(event('row.set', { id, prev: next, state: c.state }));
+  return events;
 }
 
 /** A part the secret scan refuses is tried again row by row, so that one bad row holds back only itself. */
-export function apply(R, db, list, scan = L.leakCheck) {
+export function apply(R, db, list, scan = L.leakCheck, orderVersion) {
   const refused = [];
   const put = (part) => D.transact(db, (tx) => {
-    const ids = part.flatMap((c) => write(tx, c));
-    scan(R, ids.map((id) => L.exportLine(tx.get('SELECT * FROM events WHERE id=?', [id]), D.SCHEMA_MAX)).join(''));
+    const version = tx.get("SELECT event_id FROM rows WHERE type='chieforder'")?.event_id;
+    const stale = version !== orderVersion || (version === undefined && R?.root && fs.existsSync(path.join(R.root, 'chief-order.json')));
+    const kept = part.filter((c) => !(stale && (c.data.src === 'list:order' || c.data.src.startsWith('order:'))));
+    if (kept.length) L.appendScannedRows(R, tx, kept, workEvents, scan);
   }, { rows: true });
   const attempt = (part, onSecret) => { try { put(part); } catch (e) { if (e.code !== 'secret-found') throw e; onSecret(); } };
   for (let i = 0; i < list.length; i += CHUNK) {
@@ -212,21 +227,37 @@ export function apply(R, db, list, scan = L.leakCheck) {
   return refused;
 }
 
-export function main(dir) {
-  if (!dir) { console.error('usage: import-work.mjs <dir>'); return 64; }
-  if (!fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
-  const notReady = () => { console.log('import-work: the state database has no rows yet; nothing was written'); return 0; };
+export function main(dir, repo, cache) {
+  if (!dir || Boolean(repo) !== Boolean(cache)) { console.error('usage: import-work.mjs <dir> [repo pr-cache]'); return 64; }
+  if (!repo && !fs.existsSync(path.join(dir, 'work-import.json'))) return 0;
+  const notReady = () => {
+    if (repo) {
+      console.error('import-work: worktree inventory requires an enabled state database with row support');
+      return 1;
+    }
+    console.log('import-work: the state database has no rows yet; nothing was written');
+    return 0;
+  };
   const R = D.resolveRoot();
   if (!fs.existsSync(R.dbPath)) return notReady();
   const db = D.openWriter(R.dbPath);
   try {
     const meta = Object.fromEntries(db.prepare('SELECT key, value FROM meta').all().map((m) => [m.key, m.value]));
     if (meta.enabled !== '1' || Number(meta.schema_version) < 2) return notReady();
-    const want = wanted(dir);
+    const order = db.prepare("SELECT state,event_id FROM rows WHERE type='chieforder'").get();
     const have = db.prepare("SELECT r.id, r.state, r.body, r.event_id, e.actor FROM rows r JOIN events e ON e.id = r.event_id WHERE r.type IN ('work','need','list','piece') ORDER BY r.event_id").all()
       .map((r) => ({ ...r, body: JSON.parse(r.body) }));
+    let want;
+    if (repo) {
+      try { want = { rows: worktreeRows(repo, cache, have), read: [], failed: [], partial: [] }; }
+      catch (e) {
+        const reason = e instanceof InventoryError ? e.message : e.code || 'command failed (exit ' + e.status + ')';
+        console.error('import-work: worktree inventory unavailable, previous rows preserved:', reason);
+        return 1;
+      }
+    } else want = wanted(dir, order?.state ?? (fs.existsSync(path.join(R.root, 'chief-order.json')) ? 'pending' : null));
     const isCount = (r) => r.src === 'list:ledger';
-    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list);
+    const list = changes(have, want).filter((c) => !isCount(c.data)), refused = apply(R, db, list, L.leakCheck, order?.event_id);
     const absent = new Set(list.filter((c) => (!c.cur || c.cur.state === 'done') && LIVE.includes(c.state) && c.data.src.startsWith('ledger:')).map((c) => c.data.src)), held = refused.filter((s) => absent.has(s)).length;
     const counts = changes(have, { rows: want.rows.filter(isCount).map((r) => ({ ...r, data: { ...r.data, lost: String(Number(r.data.lost) + held) } })), read: [] });
     refused.push(...apply(R, db, counts));
@@ -235,8 +266,10 @@ export function main(dir) {
     if (refused.length) console.error(`import-work: ${refused.length} refused by the secret scan: ${refused.map((s) => (s.startsWith('ledger:') ? s : `one ${s.split(':')[0]}`)).join(', ')}`);
     for (const f of want.failed) console.error(`import-work: not read, its rows stay as they are: ${f}`);
     for (const f of want.partial) console.error(`import-work: not read in full, no row is closed: ${f}`);
-    return refused.length || want.failed.length || want.partial.length ? 1 : 0;
+    const kept = want.unlisted && have.some((r) => r.actor === ACTOR && r.state !== 'done' && /^(piece:|list:audit:)/.test(r.body.src));
+    if (kept) console.error('import-work: work-import.json has no "audits" list, so no row of an audit is closed; "audits": [] closes them all');
+    return refused.length || want.failed.length || want.partial.length || kept ? 1 : 0;
   } finally { db.close(); }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(process.argv[2]);
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(...process.argv.slice(2));

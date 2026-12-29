@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-pr-check-run.sh -- orchestration-level invariants for /pr-check.
 set -uo pipefail
 
 unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL SKIP_CR CR_PROFILE

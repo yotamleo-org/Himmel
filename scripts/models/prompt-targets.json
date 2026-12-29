@@ -12,7 +12,7 @@
         "fable": { "tuned_for": "5.2", "checked": "5.2" },
         "opus": { "tuned_for": "5.5", "checked": "5.6" }
       },
-      "sent_by": ["scripts/handover/arm-resume.sh"]
+      "sent_by": ["agent-tool"]
     },
     {
       "file": "scripts/cr/floor-reviewer.md",
