@@ -71,6 +71,14 @@ assert_model_flag() {
     esac
 }
 
+assert_managed_launch() {
+    local label="$1" flags=" --model $2 --autocompact auto --effort medium " output="$3"
+    case "$output" in
+        *' -- bash -c '*'\ --model\ '*) flags=$(printf '%q' "$flags") ;;
+    esac
+    assert_contains "$label" "$flags" "$output"
+}
+
 assert_not_contains() {
     local label="$1" needle="$2" haystack="$3"
     case "$haystack" in
@@ -163,6 +171,11 @@ cat > "$SCHED_STUB/atq" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
+cat > "$SCHED_STUB/crontab" <<'EOF'
+#!/bin/sh
+[ "$1" = -l ] || exit 2
+exit 0
+EOF
 cat > "$SCHED_STUB/at" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -175,7 +188,7 @@ cat > "$SCHED_STUB/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/claude" "$SCHED_STUB/powershell"
+chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/claude" "$SCHED_STUB/powershell" "$SCHED_STUB/crontab"
 
 run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
@@ -348,14 +361,14 @@ HO_G1=$(make_handover "" '> **Leg kind:** design')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G1" --dry-run 2>&1)
 rc=$?
 assert_rc "g1: a design worker resume arms" 0 "$rc"
-assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-6 (no --model given; route W5 for kind design" "$out"
-assert_contains "g1: at medium effort" "--effort medium " "$out"
+assert_contains "g1: a design worker is routed by its leg kind (W5)" "model=claude-opus-5-6 (no --model given; route W5 for kind design, effort medium," "$out"
+assert_managed_launch "g1: relaunch at medium effort" claude-opus-5-6 "$out"
 HO_G2=$(make_handover "" '> **Leg kind:** build')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G2" --ship-only --dry-run 2>&1)
 rc=$?
 assert_rc "g2: a ship-only resume arms" 0 "$rc"
-assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-6 (no --model given; route W6 for kind ship-only-resume" "$out"
-assert_contains "g2: at medium effort" "--effort medium " "$out"
+assert_contains "g2: a ship-only resume takes W6" "model=claude-sonnet-5-6 (no --model given; route W6 for kind ship-only-resume, effort medium," "$out"
+assert_managed_launch "g2: relaunch at medium effort" claude-sonnet-5-6 "$out"
 HO_G3=$(make_handover "" '> **Proof leg:** ACME-1')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G3" --dry-run 2>&1)
 assert_contains "g3: a proof leg resume is a proof run (W6)" "route W6 for kind proof-run" "$out"
