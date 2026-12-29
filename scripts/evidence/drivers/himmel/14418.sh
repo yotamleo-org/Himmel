@@ -48,5 +48,6 @@ printf '#!/usr/bin/env bash\ntrue\n' > "$out/box/scripts/test-b.sh"
 said="$(cd "$out/box" && SUITE_RUN_BUDGET=1 SUITE_JOBS=1 SUITE_ROTATE=0 SUITE_LOCK_DIR="$out/lock" bash "$repo/scripts/ci/run-shell-tests.sh" "$out/box/scripts" 2>&1)"
 printf '%s\n' "$said" | grep -A3 -E 'run budget of 1s expired|^ran out of time' | sed "s|$out|.|g"
 grep -q '^ran out of time: no suite failed' <<< "$said" || fail "nothing says it ran out of time"
+grep -q '/scripts/test-b\.sh$' <<< "$said" || fail "the unrun suite is not named"
 
 echo "EVIDENCE-CLAIM holds"

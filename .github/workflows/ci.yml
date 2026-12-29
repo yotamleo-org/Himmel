@@ -18,8 +18,8 @@ on:
   #
   # Rename rule: a skipped job reports `skipped` under its real name, which SATISFIES
   # a required check and, because a check name's latest run wins, replaces an earlier
-  # failure under that name. So a job that can still be skipped on any event (plan and
-  # plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
+  # failure under that name. So a job that can still be skipped on any event
+  # (plugin-version-bump on a cron, the ci-quick sentinels bwk-awk-mktemp-gate and
   # jira-cli-smoke when ci-quick passed their group) carries `name: <expression>` that
   # resolves to its literal name only when the job runs and to `<name> (deferred)` otherwise; a skipped job reports the
   # raw expression, never a real name, and a skipped matrix job reports its unexpanded

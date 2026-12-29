@@ -297,7 +297,7 @@ for ev in schedule workflow_dispatch; do
   if got=$(EVENT_NAME=$ev STUB_LIST="$PS/all.list" STUB_LIST_MODE=ok SUITE_DURATIONS="$PS/real-ledger.tsv" RST_TIER_LOG="$PS/tier.log" RST_SWEEP_LOG="$PS/sweep.log" run_real_step "") \
      && [ "$got" = 32 ] && [ "$(sort -u "$PS/tier.log")" = all ] \
      && [ "$(sort -u "$PS/sweep.log")" = 'scripts/ci/full-run-leaves-out.txt|none|none' ]; then
-    pass "PS29 $ev plans the full sweep like a pull request"
+    pass "PS29 $ev takes a shard plan over the full sweep"
   else
     fail "PS29 $ev: shards [$got] tier [$(cat "$PS/tier.log")] env [$(cat "$PS/sweep.log")]"
   fi

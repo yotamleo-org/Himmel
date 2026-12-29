@@ -264,7 +264,7 @@ if sb=$(mk_sandbox); then
     fail "P7: no 'ran out of time' line; out: $out"
   fi
   if [ "$rc" -ne 0 ] && [ -z "$(peak_of "$sb" test-c.sh)" ] && [ -s "$sb/rotate.cursor" ] \
-     && printf '%s\n' "$out" | sed -n '/run budget of 2s expired/,$p' | grep -qF "$sb/scripts/test-c.sh"; then
+     && grep -qF "$sb/scripts/test-c.sh" <<< "$(sed -n '/run budget of 2s expired/,$p' <<< "$out")"; then
     pass "P7: test-c.sh never started and is named as unrun by the budget, and the cursor went to P7's own path"
   else
     fail "P7: expected a non-zero rc and test-c.sh unrun by the budget, got rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
