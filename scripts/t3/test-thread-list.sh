@@ -267,9 +267,15 @@ T3_USERDATA="$T/userdata4" expect_rc "R8 with no database a resumed session list
 owner_of "R8 with no database the provider log names a --resume id" 240 '["t-reply"]'
 mkproc 270 sometool 240 /elsewhere
 mkproc 271 sleep 270 /elsewhere
+mkproc 272 sometool 240 /elsewhere
+mkproc 273 claude 240 /elsewhere
 cuse 270 sometool --resume build-7
+cuse 272 sometool --resume "z${UB#?}"
+cuse 273 claude --resume "A${UB#?}"
 T3_USERDATA="$T/userdata4" expect_rc "R9 a tool with its own --resume value lists" 0 bash "$LIST"
 expect_jq "R9 a --resume value that names no thread and is no UUID does not hide the session above it" '[.owned[] | select(.pid == 270 or .pid == 271) | .thread]' '["t-reply","t-reply"]'
+owner_of "R9 a UUID-shaped value with a non-hex digit leaves the parent session visible" 272 '["t-reply"]'
+owner_of "R9 an unmatched mixed-case UUID stops the search at the child" 273 '[null]'
 
 tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
 jq -c --arg t "Fix $tok now" '.[0].title = $t' "$T/list.json" > "$T/secret.json"

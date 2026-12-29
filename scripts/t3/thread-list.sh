@@ -936,7 +936,7 @@ EOF
                 fi
                 FOUND="$(log_thread "$sid")"
                 [ -z "$FOUND" ] || break
-                case "$sid" in ????????-????-????-????-????????????) break ;; esac
+                [[ "$sid" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] && break
             fi
             cur="${PARENT[$cur]:-}"; n=$((n+1))
         done
