@@ -560,6 +560,23 @@ export function ticketProofMeta(db, { ticket = null, needs_model_call, proof_tar
     ORDER BY ticket`).all(...args, need, need, proof_target, proof_target);
 }
 
+export function readyRunNote(tx, ticket, head) {
+  if (Number(tx.get("SELECT value FROM meta WHERE key='schema_version'").value) < 2) return undefined;
+  const runs = tx.all(`SELECT json_extract(r.body,'$.run_id') AS run_id FROM rows r JOIN events e ON e.id=r.event_id
+    WHERE r.type='run' AND e.actor='import-runs' AND e.actor_role='cron' AND e.trust='exec' AND e.source='row'
+      AND json_extract(r.body,'$.ticket')=? AND json_extract(r.body,'$.commit')=?
+      AND json_type(r.body,'$.dirty')='false' AND json_extract(r.body,'$.ended') IS NOT NULL
+    ORDER BY r.event_id DESC`, [ticket, head]);
+  if (!runs.length) return undefined;
+  const run_ids = [];
+  for (const { run_id } of runs) {
+    const note = JSON.stringify({ run_ids: [...run_ids, run_id], more: true });
+    if (clean(note, 'note', 'pr.go_step') !== note) return JSON.stringify({ run_ids, more: true });
+    run_ids.push(run_id);
+  }
+  return JSON.stringify({ run_ids });
+}
+
 export function setGoStep(dbOrTx, { ticket, number, head_sha, step, note }, { fence, actor, actor_role, trust, source, source_key }) {
   const event = { kind: 'pr.go_step', subject: ticket, body: { number, head_sha, step, note }, actor, actor_role, trust, source, source_key };
   if (typeof dbOrTx.append === 'function') return dbOrTx.append(event);

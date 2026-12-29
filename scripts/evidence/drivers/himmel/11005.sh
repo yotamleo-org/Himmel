@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: worker-pr-open.sh prints the row.sh ready NUMBER and exit 9 fallback hint on stderr while leaving its PR stdout line unchanged, and row.sh ready plus line-pass.sh record one READY row and wake the chief once while refusing a running check.
+# evidence: READY records the imported test run for the PR head, excluding a different ticket's run, and the judge brief names it. The builder hint, running-check refusal and single wake still work.
 # verify: feature
-# mutate: scripts/lanes/worker-pr-open.sh::row.sh ready
-# not-shown: a live GitHub PR create or read (https://cli.github.com/manual/gh_pr_view), a live T3 thread receiving the wake, and the five-minute feed calling the pass on a running station
+# mutate: scripts/state/db.mjs::run_ids.push(run_id)
+# not-shown: live GitHub or T3 traffic, the scheduled feed, importing the runner log, a whole judge brief or a judge dispatch. The database uses fixture runs.
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $*"; exit 1; }
@@ -39,9 +39,37 @@ ready; rc=$?
 [ "$rc" = 3 ] && [ "$(fx count)" = 0 ] || fail "a running check was not refused (rc=$rc)"
 
 echo "== the builder finishes"
+RUN_HEAD="$head" DB_LIB="$root/scripts/state/db.mjs" node --no-warnings --input-type=module <<'EOF' || fail "could not seed the imported runs"
+const D = await import(process.env.DB_LIB);
+const { rowKey } = D;
+const db = D.openWriter(D.resolveRoot({ create: true }).dbPath, {});
+D.transact(db, (tx) => {
+  for (const [n, run_id, ticket] of [[1, 'run-example', 'DEMO-7'], [2, 'other-run', 'DEMO-8']]) {
+    const id = `r-ev-${n}`;
+    const data = { run_id, commit: process.env.RUN_HEAD, ticket, dirty: false, ended: D.now() };
+    tx.append({ actor: 'import-runs', actor_role: 'cron', trust: 'exec', source: 'row', kind: 'row.open', subject: id,
+      body: { id, type: 'run', state: 'green', data }, source_key: rowKey({ id, prev: 0, state: 'open' }) });
+  }
+}, { lifecycle: true });
+EOF
 pr_json '{"status":"COMPLETED","conclusion":"SUCCESS"}'
 ready || fail "a green PR left no row"
 [ "$(fx count)" = 1 ] || fail "not exactly one row"
+row="$(node --no-warnings "$root/scripts/state/himmel-state.mjs" go-step get DEMO-7 7)" || fail "cannot read READY"
+runs="$(jq -cer '.note | fromjson | .run_ids' <<<"$row")" || fail "READY has no run ids"
+echo "READY runs: $runs"
+[ "$runs" = '["run-example"]' ] || fail "READY did not name exactly the matching run"
+
+echo "== what the judge brief says"
+item="$(SUT="$kit/gen-judge-brief.py" RUN_HEAD="$head" python3 -I -c '
+import importlib.util, os
+spec = importlib.util.spec_from_file_location("gjb", os.environ["SUT"])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+print(m.ready_runs_text("DEMO-7", 7, os.environ["RUN_HEAD"]))
+')" || fail "the judge brief generator did not load"
+printf '%s\n' "${item%% Each run*}"
+case "$item" in *"\`run-example\`."*"\`not proven\`"*) ;; *) fail "the judge brief does not name the READY run" ;; esac
 
 echo "== two passes of the line"
 pass_line() { local out; out="$(bash "$kit/line-pass.sh")" || return 1; printf '%s\n' "$out" | sed 's/ms=[0-9]*/ms=N/'; }
@@ -88,10 +116,14 @@ rc=0
 ) > "$w/pr.out" 2> "$w/pr.err" || rc=$?
 pr_out="$(cat "$w/pr.out")"
 pr_err="$(cat "$w/pr.err")"
-scrub() { sed -e "s/$pr_head/HEAD/g" -e "s/${pr_head:0:12}/HEAD/g" -e "s~$w~SCRATCH~g"; }
-printf '%s\n' "stdout: $pr_out" | scrub
+scrub() {
+    local text="${1//"$w"/SCRATCH}"
+    text="${text//"$pr_head"/HEAD}"
+    printf '%s\n' "${text//"${pr_head:0:12}"/HEAD}"
+}
+scrub "stdout: $pr_out" || fail "could not print stdout"
 echo "stderr:"
-printf '%s\n' "$pr_err" | scrub
+scrub "$pr_err" || fail "could not print stderr"
 [ "$rc" -eq 0 ] || fail "worker-pr-open.sh exited $rc"
 want="PR 7 https://github.com/owner/repo/pull/7 $pr_head"
 [ "$pr_out" = "$want" ] || fail "stdout changed: expected '$want', got '$pr_out'"
