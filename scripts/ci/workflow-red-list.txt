@@ -27,3 +27,4 @@ ledger-drift
 proofs-nightly
 snyk-weekly
 standing-table-nightly
+test-record

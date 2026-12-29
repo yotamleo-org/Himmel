@@ -1,0 +1,87 @@
+name: test-record
+
+on:
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/test-record.yml
+      - scripts/ci/record-reads.py
+      - scripts/ci/test-record-reads.sh
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: test-record-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: record (${{ matrix.shard }}/8)
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    container:
+      image: ${{ vars.CI_IMAGE || 'ghcr.io/yotamleo-org/himmel-ci@sha256:ed99b0f2c90493b3e491d85eaad78d7efee494bc412779032c8343706b0adb95' }} # env-literal-ok: the CI image's own GHCR path, pinned by digest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+      options: --init --user 1001 --privileged
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up what the shell shards of ci.yml have, and strace
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends strace zsh fish
+          sudo atd
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Install obsidian-triage tool deps (marketplace suites)
+        run: bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh
+      - name: The recorder's own planted cases
+        env:
+          HIMMEL_REQUIRE_STRACE: "1"
+        run: bash scripts/ci/test-record-reads.sh
+      - name: Record this part of the shell tests (chooses and gates nothing)
+        env:
+          SHARD: ${{ matrix.shard }}/8
+          MANIFEST: records/manifest-${{ matrix.shard }}.txt
+          RECORDS: records/records-${{ matrix.shard }}.jsonl
+          HOME_CANARY_TIMEOUT: "9600"
+          SUITE_TIMEOUT: "2700"
+          SUITE_TIER_MODE: all
+          GUARD_CORPUS_TIER: fast
+          HIMMEL_REQUIRE_UV: "1"
+          HIMMEL_REQUIRE_SHFMT: "1"
+          HIMMEL_REQUIRE_BUN_TEST: "1"
+          HIMMEL_REQUIRE_FFMPEG: "1"
+        run: |
+          mkdir -p records
+          rc=0
+          SUITE_MANIFEST="$PWD/$MANIFEST" python3 -I scripts/ci/record-reads.py --root "$PWD" --out "$RECORDS" -- \
+            bash scripts/ci/home-canary.sh --shard "$SHARD" . || rc=$?
+          echo "recorded run of shard $SHARD ended $rc; $(wc -l < "$RECORDS") test files recorded" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -s "$RECORDS" ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: test-record-${{ matrix.shard }}
+          path: records/
+          if-no-files-found: warn
+          retention-days: 14

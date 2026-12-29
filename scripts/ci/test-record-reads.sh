@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# The read record and its replay: planted cases; needs strace.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REC="$ROOT/scripts/ci/record-reads.py"
+REPLAY="$ROOT/scripts/ci/replay-record.py"
+. "$ROOT/scripts/lib/prim.sh" || exit 2
+
+skip=""
+if ! command -v strace >/dev/null 2>&1; then
+    skip="no strace"
+elif ! grep -q '^TracerPid:[[:space:]]*0$' /proc/self/status 2>/dev/null; then
+    skip="already traced, or not Linux"
+fi
+if [ -n "$skip" ]; then
+    if [ "${HIMMEL_REQUIRE_STRACE:-0}" = 1 ]; then
+        echo "FAIL - $skip, and HIMMEL_REQUIRE_STRACE=1" >&2
+        exit 1
+    fi
+    echo "[SKIP] test-record-reads: $skip"
+    exit 0
+fi
+
+TMP="$(tmpdir)" || exit 2
+trap 'rm -rf "$TMP"' EXIT
+repo="$TMP/repo"
+out="$TMP/records"
+mkdir -p "$repo/scripts/lib" "$repo/scripts/copied" "$repo/scripts/listed" "$out" || exit 2
+g() { git -C "$repo" -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+
+echo 'helper=1' > "$repo/scripts/lib/helper.sh"
+echo 'echo started' > "$repo/scripts/lib/started.sh"
+echo 'echo copied' > "$repo/scripts/copied/in-copy.sh"
+echo 'x' > "$repo/scripts/listed/one"
+echo 'x' > "$repo/scripts/through-git.txt"
+echo 'x' > "$repo/scripts/never-touched.txt"
+for n in 1 2 3 4; do echo 'x' > "$repo/scripts/filler-$n.txt"; done
+cat > "$repo/scripts/test-plant.sh" <<'EOF'
+set -eu
+cd "$(dirname "$0")/.."
+. scripts/lib/helper.sh
+name=started
+bash "scripts/lib/$name.sh"
+[ ! -f scripts/looked-for.sh ]
+copy="$(mktemp -d "$PLANT_TMP/copy.XXXXXX")" || exit 1
+cp -r scripts/copied "$copy/"
+( cd "$copy" && bash copied/in-copy.sh )
+for f in scripts/listed/*; do [ -f "$f" ]; done
+rm -rf "$copy"
+EOF
+cat > "$repo/scripts/test-git.sh" <<'EOF'
+set -eu
+cd "$(dirname "$0")/.."
+git show HEAD:scripts/through-git.txt
+EOF
+export PLANT_TMP="$TMP"
+g init -q && g add -A && g commit -qm base || exit 2
+
+fails=0
+ok() { echo "ok - $1"; }
+bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
+
+( cd "$repo" && python3 -I "$REC" --root "$repo" --out "$out/records-1.jsonl" -- \
+    bash -c 'bash scripts/test-plant.sh && bash ./scripts/test-git.sh' ) > "$TMP/log" 2>&1 ||
+    { cat "$TMP/log" >&2; bad "the recorded run failed"; }
+
+has() {
+    python3 -I - "$out/records-1.jsonl" "$1" "$2" "$3" <<'PY'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1])]
+row = next((r for r in rows if r["suite"] == sys.argv[2]), None)
+if row is None:
+    sys.exit(2)
+kind, value = sys.argv[3], sys.argv[4]
+if kind == "git":
+    sys.exit(0 if row["git"] is (value == "true") else 1)
+if kind == "any":
+    sys.exit(0 if any(value in row[k] for k in ("opened", "seen", "absent", "listed")) else 1)
+sys.exit(0 if value in row[kind] else 1)
+PY
+}
+want() { if has "scripts/$1" "$2" "$3"; then ok "$4"; else bad "$4"; fi; }
+
+want test-plant.sh opened scripts/lib/helper.sh "a loaded helper is recorded"
+want test-plant.sh opened scripts/lib/started.sh "a script started through a variable is recorded"
+want test-plant.sh absent scripts/looked-for.sh "a file only looked for is recorded as absent"
+want test-plant.sh opened scripts/copied/in-copy.sh "a folder copied and used in the copy is recorded"
+want test-plant.sh listed scripts/listed "a listed folder is recorded"
+want test-plant.sh git false "a test that reads no git object is not marked"
+want test-git.sh git true "a read through git is recorded"
+has scripts/test-plant.sh any scripts/never-touched.txt
+if [ "$?" = 1 ]; then ok "an untouched file does not appear"; else bad "an untouched file does not appear"; fi
+
+printf 'ran 0 scripts/test-plant.sh\nran 0 scripts/test-git.sh\n' > "$out/manifest-1.txt"
+: > "$TMP/fixed"
+change() {
+    g add -A && g commit -qm "$1" || return 1
+    printf 'HEAD\tscripts/test-plant.sh\n' > "$TMP/reds"
+    python3 -I "$REPLAY" --records "$out" --repo "$repo" --fixed "$TMP/fixed" --no-today \
+        --reds "$TMP/reds" > "$TMP/replay" || return 1
+    grep -q "scripts/test-plant.sh	$2	-" "$TMP/replay"
+}
+says() { if change "$1" "$2"; then ok "$3"; else cat "$TMP/replay" >&2; bad "$3"; fi; }
+echo 'y' >> "$repo/scripts/never-touched.txt"
+says unrelated MISSED "replay leaves a test out for an unrelated file"
+echo 'helper=2' > "$repo/scripts/lib/helper.sh"
+says helper chosen "replay chooses a test for a file it opened"
+echo 'x' > "$repo/scripts/looked-for.sh"
+says looked chosen "replay chooses a test for a new file it looked for"
+echo 'x' > "$repo/scripts/listed/two"
+says listed chosen "replay chooses a test for a new file in a folder it listed"
+printf 'ran 1 scripts/test-plant.sh\n' > "$out/manifest-1.txt"
+echo 'z' >> "$repo/scripts/never-touched.txt"
+says red chosen "replay chooses a test whose recorded run was red"
+
+[ "$fails" -eq 0 ] || { echo "test-record-reads: $fails failed" >&2; exit 1; }
+echo "test-record-reads: all passed"
