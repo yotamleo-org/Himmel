@@ -64,6 +64,10 @@ check "an unparseable config falls to env" 40 "$(HIMMEL_WORKTREE_CEILING=40 cli 
 check "an unparseable config and no env fall to the default" 100 "$(cli ceiling 2>/dev/null)"
 
 nocfg
+ln -s "$HOME/no-such-config.json" "$HOME/.himmel/config.json"
+check "a dangling config link is named as unreadable" 1 "$(cli ceiling 2>&1 >/dev/null | grep -c 'cannot be read')"
+check "a dangling config link falls to env" 40 "$(HIMMEL_WORKTREE_CEILING=40 cli ceiling 2>/dev/null)"
+nocfg
 check "no live worktrees counts zero" 0 "$(cli count --primary "$REPO")"
 
 addwt() { git -C "$REPO" worktree add -q -b "$1" "$2" || { echo "setup: worktree add $1 failed" >&2; exit 1; }; }

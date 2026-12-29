@@ -7,6 +7,7 @@
 # write-verdict.sh, the sanctioned writer a console-judge call
 # uses for its verdict file:
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/testlib-stand-in-program.sh"
 KP=HIMMEL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -218,7 +219,7 @@ check "7: the real NO-GO is what the parser reads" "$rc" 2
 rc=0; env HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$root" USER_SLUG=tuser bash "$SCRIPT" q8 GO "$SHA_A" --evidence-file "$ev" --pr 501 >/dev/null 2>&1 || rc=$?
 check "8: a chief worker is refused rc 3" "$rc" 3
 AGYW="$tmp/agy-chain"; mkdir -p "$AGYW/bin"
-cp "$(command -v bash)" "$AGYW/bin/agy"
+stand_in_program "$(command -v bash)" "$AGYW/bin/agy"
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
 _as_agy() { "$AGYW/bin/agy" -c '"$@"; rc=$?; exit $rc' agy "$@"; }
 # shellcheck disable=SC2016  # the single quotes hold the chain command for a child shell
@@ -792,6 +793,9 @@ for bad_repo in a a/b/c /a a/ 'a b/c' ../x a/.. -a/b; do
 done
 check "25: refused --repo writes nothing" "$(find "$tmp" -path '*/q25b*' | wc -l | tr -d ' ')" 0
 
+# shellcheck source=scripts/handover/chief-kit/testlib-ready-pass.sh
+# shellcheck disable=SC1091
+. "$HERE/testlib-ready-pass.sh"
 WV_NOPR="--pr 526"; VPR=526
 fx="$tmp/fx26"
 git init -q "$fx" || exit 1
@@ -802,15 +806,18 @@ printf 'x\n' > "$fx/scripts/ci/x.sh"
 seq 1 10 > "$fx/src/a.txt"
 printf 'c\n' > "$fx/docs/c.md"
 fx_git add -A && fx_git commit -qm base
+fx_git update-ref refs/remotes/origin/main HEAD
+printf 'j\n' > "$fx/docs/judged.md"
+fx_git add -A && fx_git commit -qm "the judged change"
 J26=$(fx_git rev-parse HEAD)
-fx_git update-ref refs/remotes/origin/main "$J26"
 : > "$(fx_git rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl"
 fx_commit() { fx_git add -A && fx_git commit -qm "$1" && fx_git rev-parse HEAD; }
 printf 'finding: src/a.txt:3-4\n' > "$evd/j26.md"
 printf 'delta check, nothing else\n' > "$evd/noop26.md"
 wv q26 GO "$J26" --evidence-file "$evd/j26.md" >/dev/null 2>&1
 fx_git checkout -q -b n1 "$J26"
-printf 'more\n' >> "$fx/docs/c.md"; N26=$(fx_commit docs)
+N26=$(ready_pass_merge_main "$fx") || exit 1
+M26=$(fx_git rev-parse refs/remotes/origin/main)
 rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
 check "26: --delta-noop on a none delta rc 0" "$rc" 0
 f26="$scope_dir/q26/delta-noop-$N26.md"
@@ -818,10 +825,18 @@ check "26: written under its own name, judge.md untouched" "$([ -f "$f26" ] && g
 contains "26: the record says delta: no-op" "$(cat "$f26" 2>/dev/null)" "delta: no-op"
 contains "26: the record names the judged head" "$(cat "$f26" 2>/dev/null)" "delta-judged: $J26"
 contains "26: the record carries the classifier output" "$(cat "$f26" 2>/dev/null)" "delta-class: none"
+contains "26: the record names the main commit" "$(cat "$f26" 2>/dev/null)" "delta-main: $M26"
 rc=0; verdict_rc q26 "$N26" "" "$fx" || rc=$?
 check "26: go_trust_verdict accepts the no-op GO" "$rc" 0
 rc=0; verdict_rc q26 "$J26" || rc=$?
 check "26: the judged head's GO still stands" "$rc" 0
+
+fx_git checkout -q -b n1b "$J26"
+printf 'more\n' >> "$fx/docs/c.md"; N26p=$(fx_commit docs)
+rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26p" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
+check "26: a none delta that is no merge of main is refused" "$rc" 2
+contains "26: ...and says a judge must rule on this head" "$out" "so a judge must rule on ${N26p:0:8} itself"
+check "26: ...and nothing is written" "$([ -e "$scope_dir/q26/delta-noop-$N26p.md" ] && echo yes || echo no)" no
 
 fx_git checkout -q -b n2 "$J26"
 printf 'y\n' >> "$fx/scripts/ci/x.sh"; N26t=$(fx_commit trust)
@@ -835,7 +850,7 @@ check "26: a delta on a judged finding's lines is refused" "$rc" 2
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26u GO "$N26" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "26: a judged head with no verdict in the qid is refused" "$rc" 2
 fx_git checkout -q -b n4 "$N26"
-printf 'again\n' >> "$fx/docs/c.md"; N26c=$(fx_commit chain)
+N26c=$(ready_pass_merge_main "$fx") || exit 1
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26c" --evidence-file "$evd/noop26.md" --delta-noop "$N26" >/dev/null 2>&1) || rc=$?
 check "26: a no-op record cannot be the judged head" "$rc" 2
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" wv q26 GO "$N26c" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
@@ -946,7 +961,7 @@ WV_NOPR="--pr 526"; VPR=526
 th_open='{"isResolved":false,"path":"scripts/jira/src/policy.ts","line":88,"originalLine":88,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T05:07:51Z","url":"u1"}]}}'
 th_done='{"isResolved":true,"path":"README.md","line":1,"originalLine":1,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-09T04:58:00Z","url":"u0"}]}}'
 th_page() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "$1"; }
-fx29() { fx_git checkout -q -b "$1" "$J26" && printf '%s\n' "$1" >> "$fx/docs/c.md" && fx_commit "$1"; }
+fx29() { fx_git checkout -q -b "$1" "$J26" && ready_pass_merge_main "$fx"; }
 N29a=$(fx29 n29a)
 rc=0; out=$(cd "$fx" && HIMMEL_REPO="$fx" STUB_THREADS="$(th_page "$th_done,$th_open")" wv q26 GO "$N29a" --evidence-file "$evd/noop26.md" --delta-noop "$J26" 2>&1) || rc=$?
 check "29: a no-op GO over an unresolved thread is refused rc 2" "$rc" 2
@@ -1052,6 +1067,48 @@ check "30: ...and nothing is written (delta-scope source)" "$([ -e "$scope_dir/q
 src30 q30h 1 "reviewed-head: $SHA_B"
 check "30: a signed source carrying a reviewed-head line is refused rc 2" "$(bind30 q30h)" 2
 check "30: ...and nothing is written (reviewed-head source)" "$([ -e "$scope_dir/q30h/bind-pr9845-$SHA_A.md" ] && echo yes || echo no)" no
+
+paper30() {
+    local f="$scope_dir/$1/$2.md" sig
+    mkdir -p "$scope_dir/$1"
+    {
+        printf '# VERDICT %s - %s\n\nwriter-session: s\n' "$1" "$2"
+        [ -z "$3" ] || printf 'written-at: %s\n' "$3"
+        # shellcheck disable=SC2016
+        printf '\n## Verdict\n\n**%s** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody of %s\n' "$4" "$SHA_A" "$2"
+    } > "$tmp/paper30.body"
+    cp "$tmp/paper30.body" "$f"
+    sig=$(. "$REPO/scripts/lib/go-gate.sh" && go_verdict_mac "$scope" "$1" "$2" < "$tmp/paper30.body")
+    printf 'mac: %s\n' "$sig" >> "$f"
+}
+bound30() { grep '^bound-from: ' "$scope_dir/$1/bind-pr9845-$SHA_A.md" 2>/dev/null; }
+wrote30() { [ -e "$scope_dir/$1/bind-pr9845-$SHA_A.md" ] && echo yes || echo no; }
+paper30 q30two judge 2026-10-08T00:00:00Z GO
+paper30 q30two judge-2 2026-10-08T01:00:00Z GO
+check "30: two signed branch GOs of one judge bind rc 0" "$(bind30 q30two)" 0
+check "30: ...from the newer one" "$(bound30 q30two)" "bound-from: q30two/judge-2.md"
+paper30 q30old judge 2026-10-08T01:00:00Z GO
+paper30 q30old judge-2 2026-10-08T00:00:00Z GO
+check "30: the newest is told by written-at, not by the file name, rc 0" "$(bind30 q30old)" 0
+check "30: ...from the file written later" "$(bound30 q30old)" "bound-from: q30old/judge.md"
+paper30 q30veto judge 2026-10-08T00:00:00Z GO
+paper30 q30veto judge-2 2026-10-08T01:00:00Z GO
+paper30 q30veto judge-3 2026-10-08T00:30:00Z NO-GO
+check "30: two GOs and a NO-GO of that judge at the head are refused rc 2" "$(bind30 q30veto)" 2
+check "30: ...and nothing is written (NO-GO among them)" "$(wrote30 q30veto)" no
+paper30 q30tie judge 2026-10-08T00:00:00Z GO
+paper30 q30tie judge-2 2026-10-08T00:00:00Z GO
+check "30: two GOs written at the same time are refused rc 2" "$(bind30 q30tie)" 2
+check "30: ...and nothing is written (same time)" "$(wrote30 q30tie)" no
+paper30 q30undated judge 2026-10-08T00:00:00Z GO
+paper30 q30undated judge-2 "" GO
+check "30: a second GO with no written-at is refused rc 2" "$(bind30 q30undated)" 2
+check "30: ...and nothing is written (no time)" "$(wrote30 q30undated)" no
+paper30 q30forged judge 2026-10-08T00:00:00Z GO
+paper30 q30forged judge-2 2026-10-08T01:00:00Z GO
+printf 'added after signing\n' >> "$scope_dir/q30forged/judge-2.md"
+check "30: a newer GO with a broken mac still refuses the bind rc 6" "$(bind30 q30forged)" 6
+check "30: ...and nothing is written (broken mac)" "$(wrote30 q30forged)" no
 
 nowhere31="$tmp/nowhere31"; mkdir -p "$nowhere31" || { echo "FAIL: 31 setup" >&2; exit 1; }
 nwo31=$(. "$REPO/scripts/lib/go-gate.sh" && go_origin_slug "$REPO" --qualified) || exit 1
@@ -1434,7 +1491,7 @@ check "W2: the write succeeds" "$rc" 0
 check "W2: the written qid's marker stays" "$(mark "501.$SHA_A.w2")" kept
 check "W2: another qid's marker at the head stays" "$(mark "501.$SHA_A.w2o")" kept
 check "W2: the same qid's marker at another head stays" "$(mark "501.$SHA_B.w2")" kept
-fx_git checkout -q -b w3 "$J26"; printf 'w3\n' >> "$fx/docs/c.md"; NW3=$(fx_commit docsw3)
+fx_git checkout -q -b w3 "$J26"; NW3=$(ready_pass_merge_main "$fx") || exit 1
 rm -rf "$pdir"; wpend q26 526 "$NW3"
 rc=0; (cd "$fx" && HIMMEL_REPO="$fx" WV_NOPR="--pr 526" wv q26 GO "$NW3" --evidence-file "$evd/noop26.md" --delta-noop "$J26" >/dev/null 2>&1) || rc=$?
 check "W3: the --delta-noop write succeeds" "$rc" 0
@@ -1599,6 +1656,14 @@ done
 { rw_note "$rw_hop" "$rw_ran" && printf 'suite-skip: %s\n' "$rw_hop"; } > "$evd/rw2.md"
 rw_refused "evidence that carries the header line" "the evidence carries a suite-skip: line" --tests-by-github --suite-skip "$rw_hop"
 rw_refused "evidence that carries the header line, without the options" "the evidence carries a suite-skip: line"
+
+mkdir -p "$root/lane/$scope/verdicts" "$tmp/lane-elsewhere"
+mv "$root/lane/$scope/verdicts" "$tmp/lane-real"
+ln -s "$tmp/lane-elsewhere" "$root/lane/$scope/verdicts"
+rc=0; out=$(wv qlinked GO "$SHA_A" --evidence-file "$evd/rr-own.md" 2>&1) || rc=$?
+check "a linked lane verdict folder refuses a GO for a pull request" "$rc" 7
+contains "...saying why" "$out" "unreadable branch verdicts"
+check "...and writes nothing" "$([ -e "$scope_dir/qlinked" ] && echo written || echo none)" none
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
 echo "FAIL: $fails case(s)"

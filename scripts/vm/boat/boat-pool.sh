@@ -17,6 +17,8 @@ SELF="$HERE/boat-pool.sh"
 . "$HERE/lib/boat-fence.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 2
+# shellcheck source=../../lib/review-default-base.sh
+. "$REPO_ROOT/scripts/lib/review-default-base.sh" || exit 2
 
 USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | status [--json] | reap [--watch [--interval S]] | drain
@@ -32,6 +34,9 @@ die() { local rc="$1"; shift; log "$*"; exit "$rc"; }
 
 refusal="$(boat_env_refusal)" && die 2 "refused environment variable $refusal"
 [ "$#" -eq 0 ] || ! boat_key_shaped "$@" || die 2 "refused key-shaped argument"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_NO_REPLACE_OBJECTS=1
+SEND_HEAD=""
 
 TEST=0
 [ "${HIMMEL_BOAT_TEST:-}" = 1 ] && TEST=1
@@ -134,6 +139,32 @@ load_config() {
     # shellcheck disable=SC2034
     BOAT_GATES_DIR="$EVIDENCE/gates"
 }
+PLACED=0 PLACES=""
+PLACES_READER="$REPO_ROOT/scripts/lib/vm-places.sh"
+read_places() {
+    local list rc
+    list="$(bash "$PLACES_READER" list)"
+    rc=$?
+    [ "$rc" != 3 ] || return 0
+    [ "$rc" = 0 ] || die 2 "vm.places cannot be used; nothing is rented"
+    PLACED=1
+    PLACES="$(grep -Ex 'boat|instabox' <<<"$list" | tr '\n' ' ')"
+    PLACES="${PLACES% }"
+    case "$PLACES" in
+        boat | instabox | "boat instabox" | "instabox boat") ;;
+        *) die 2 "vm.places names no place this pool rents; nothing is started" ;;
+    esac
+}
+boat_listed() { [ "$PLACES" != instabox ] || die 2 "vm.places leaves Boat out; only run can use InstaBox alone"; }
+boat_entry_limits() {
+    local entry at day
+    entry="$(bash "$PLACES_READER" entry boat)" &&
+        at="$(jq -r '.atOnce // empty | select(type == "number" and . >= 1) | floor' <<<"$entry")" &&
+        day="$(jq -r '.startsPerDay // empty | select(type == "number" and . >= 0) | floor' <<<"$entry")" ||
+        die 2 "vm.places: the Boat entry cannot be read"
+    [ -z "$at" ] || [ "$MAX" -le "$at" ] || MAX="$at"
+    [ -z "$day" ] || [ "$DAY_BUDGET" -le "$day" ] || DAY_BUDGET="$day"
+}
 may_use() {
     local missing most
     [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
@@ -150,12 +181,14 @@ may_use() {
         most="$(jq '.active | floor' <<<"$most")" || die 2 "own-limits: the machine count cannot be read"
         [ "$MAX" -le "$most" ] || MAX="$most"
     fi
+    [ "$PLACED" = 0 ] || boat_entry_limits
     return 0
 }
 
 admit_start() {
     local limits units reason fits wallet
     limits="$(boat_cli limits --json </dev/null 2>/dev/null)" || { echo limits-unreadable; return 4; }
+    ! boat_closed || { echo closed; return 4; }
     units="$(state_read | jq --arg type "$TYPE" --argjson small "$(boat_size_factor small)" --argjson default "$(boat_size_factor default)" \
         '[.sandboxes[].type, $type] | map(if . == "small" then $small else $default end) | add')" && [ -n "$units" ] || { echo state-malformed; return 4; }
     fits="$(boat_plan_fits "$PLAN" "$limits" key)"
@@ -297,15 +330,19 @@ claim() {
     else rc=$?; fi
     boat_unlock
     unplace "$slot"
-    [ "$rc" = 5 ] || reason="admission refused: $reason"
-    log "$reason"
+    if [ "$rc" = 5 ]; then log "$reason"; else refused_start "$reason"; fi
     return "$rc"
 }
 grant_done() { [ "$PLAN" != paid100 ] || boat_grant_done "$1" || return 0; }
 
+refused_start() {
+    case "$1" in next-start-paid | active-cap | pool-full) CAPACITY="admission refused: $1${2-}" ;; esac
+    log "admission refused: $1${2-}"
+}
+
 start_one() {
     local hold="$1" reason slot out new rc id
-    [ "$PLAN" = paid100 ] || reason="$(admit_start)" || { log "admission refused: $reason"; return 4; }
+    [ "$PLAN" = paid100 ] || reason="$(admit_start)" || { refused_start "$reason"; return 4; }
     now
     slot="s$NOW-$$-$RANDOM"
     out="$(tx 'if (.sandboxes | length) >= $max then {state: ., out: {refused: "pool-full"}}
@@ -316,7 +353,7 @@ start_one() {
         --argjson max "$MAX" --argjson budget "$DAY_BUDGET" --argjson now "$NOW" --argjson ttl "$IDLE_TTL" --argjson pid "$$" \
         --arg slot "$slot" --arg type "$TYPE" --arg config "$CONFIG")" || die 2 "$MALFORMED"
     reason="$(jq -r '.refused // empty' <<<"$out")"
-    [ -z "$reason" ] || { log "admission refused: $reason"; return 4; }
+    [ -z "$reason" ] || { refused_start "$reason"; return 4; }
     [ "$PLAN" != paid100 ] || claim "$slot" || return
     set -- new --type "$TYPE" --ttl $((IDLE_TTL + 300)) --no-env --label "himmel-pool=$LABEL" --label "himmel-pool-slot=$slot" --json
     [ -z "$ENVIRONMENT" ] || set -- "$@" --environment "$ENVIRONMENT"
@@ -353,6 +390,7 @@ day_budget_left() {
 }
 lease() {
     local out old_id old_slot reason rc
+    CAPACITY=""
     now
     out="$(tx '([.sandboxes[] | select(.state == "warm" and .busy == null and ($now - .last_used) < .idle_ttl and .config == $config)]
             | sort_by([(.worktree != $wt), -.last_used]) | first) as $pick
@@ -375,7 +413,7 @@ lease() {
                 tx '.sandboxes |= map(if .slot == $slot and .busy.pid == $pid then .state = "warm" | .busy = null else . end) | {state: ., out: null}' \
                     --arg slot "$old_slot" --argjson pid "$$" >/dev/null || die 2 "$MALFORMED"
                 [ "$rc" != 5 ] || { log "$reason"; return 5; }
-                log "admission refused: $reason; idle $old_id is kept"
+                refused_start "$reason" "; idle $old_id is kept"
                 return 4
             fi
             if ! end_sandbox "$old_id" "$old_slot"; then log "cannot delete $old_id; reap retries it"; return 3; fi
@@ -383,6 +421,7 @@ lease() {
             log "deleted idle $old_id of another configuration to make room"
             lease "$1"
             return ;;
+        full) CAPACITY="every sandbox is busy and the pool is full"; return 3 ;;
         *) return 3 ;;
     esac
     HELD="$HELD$LEASE_ID "
@@ -448,6 +487,44 @@ manifest() {
         secret_path "$p" && continue
         printf '%s\0' "$p"
     done <"$out.z" >"$out"
+}
+
+HEAD_ID=none BASE=none
+commits() {
+    HEAD_ID="$(git -C "$1" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)" || HEAD_ID=none
+    BASE="$(ref="$(cd "$1" && cr_default_base_ref)" && git -C "$1" merge-base HEAD "$ref" 2>/dev/null)" || BASE=none
+}
+judge() {
+    local list="$3" name names="" where=worktree note=""
+    session_files "$@" >"$list.sessions" || { log "cannot check the files for recorded sessions; nothing is copied"; return 2; }
+    while IFS= read -r -d '' name; do names="$names, $(printf '%q' "$name")"; done <"$list.sessions"
+    [ -n "$names" ] || return 0
+    if [ -n "$PAYLOAD" ]; then where="payload folder"; elif [ "$BASE" = none ]; then note=" (origin/main is not known here, so committed test data was judged too)"; fi
+    log "refused copy: ${names#, }: recorded sessions don't belong in a copy, and a file that cannot be read counts as one; move it out of the $where, then start the copy again$note"
+    return 2
+}
+check_worktree() {
+    commits "$WT"
+    manifest "$WT" "$SCRATCH/check" || die 2 "cannot read the worktree files"
+    judge "$WT" "$BASE" "$SCRATCH/check" || exit 2
+}
+list_worktree() {
+    commits "$1"
+    manifest "$1" "$2"
+}
+keep_list() {
+    local id="$1" names="$2" part="$SCRATCH/copy.$1" f
+    now
+    (umask 077 && printf 'started %s\nhead %s\nbase %s\nsandbox %s\n\n' "$(jq -rn --argjson t "$NOW" '$t | todate')" "$HEAD_ID" "$BASE" "$id" >"$part") &&
+        python3 -I -c 'import sys
+names = sys.stdin.buffer.read().replace(b"\\", b"\\\\").replace(b"\n", b"\\n")
+sys.stdout.buffer.write(names.replace(b"\0", b"\n"))' <"$names" >>"$part" && mv "$part" "$POOL/copy-$NOW-$id-$RANDOM.txt" ||
+        { log "cannot write the list of the copied files; nothing is copied"; return 2; }
+    for f in "$POOL"/copy-*.txt; do
+        if [[ "$f" =~ /copy-([0-9]{1,12})-[A-Za-z0-9_-]+-[0-9]+\.txt$ ]] && [ -f "$f" ] && [ ! -L "$f" ] &&
+            [ $((NOW - 10#${BASH_REMATCH[1]})) -gt $((14 * 86400)) ]; then rm -f "$f"; fi
+    done
+    return 0
 }
 
 IFS= read -r -d '' TREE_PY <<'PY' || true
@@ -621,13 +698,28 @@ tree_remote() {
     out="$(boat_cli exec "$id" --json --timeout 300 -- sh -c 'PATH=/usr/bin:/bin exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null)" || return 1
     jq -ej 'select(.exitCode == 0 and .stdoutTruncated == false) | .stdout' <<<"$out" 2>/dev/null
 }
+as_committed() (
+    objects=$(git -C "$1" rev-parse --path-format=absolute --git-path objects) && dir="$2" || return 1
+    shift 2
+    export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+    [ -d "$dir" ] || git init -q --bare --template= "$dir" || return 1
+    git --git-dir="$dir" -c core.attributesFile=/dev/null "$@"
+)
 send_files() {
     local id="$1" wt="$2" list="$3" w="$SCRATCH/sync.$1" st
     [ -s "$list" ] || return 0
     mkdir -p "$list.stage" || return 1
-    tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
-    st=("${PIPESTATUS[@]}")
-    if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    if [ -n "$SEND_HEAD" ]; then
+        as_committed "$wt" "$list.git" --work-tree="$list.stage" read-tree "$SEND_HEAD" &&
+            as_committed "$wt" "$list.git" --work-tree="$list.stage" checkout-index -f --prefix="$list.stage/" -z --stdin <"$list" ||
+            { log "cannot stage the committed files"; return 1; }
+    else
+        tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
+        st=("${PIPESTATUS[@]}")
+        if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
+    fi
+    judge "$wt" "$BASE" "$list" "$list.stage" || return 2
+    may_send || return 1
     boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
@@ -639,10 +731,11 @@ sync_difference() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" ctl="$DEST-ctl-$$-$RANDOM" answer want changed removed
     tree_local expected "$wt" "$w.paths" >"$w.keep" 2>/dev/null || { log "cannot list the worktree files"; return 1; }
     rm -rf "$w.ctl" && mkdir -p "$w.ctl" && cp "$w.keep" "$w.ctl/keep" || return 1
+    may_send || return 1
     boat_cli push "$id" "$w.ctl" --to "$ctl" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
     tree_remote "$id" prune "$DEST" "$ctl" >"$w.answer" || { log "cannot compare the checkout on $id"; return 1; }
     tree_local need "$w.keep" "$w.answer" "$w.counts" >"$w.need" 2>/dev/null || { log "the compare on $id gave no readable answer"; return 1; }
-    send_files "$id" "$wt" "$w.need" || return 1
+    send_files "$id" "$wt" "$w.need" || return $?
     record_checkout "$id" || return 1
     want="$(tree_local sum "$w.keep")" && [ -n "$want" ] || return 1
     answer="$(tree_remote "$id" walk "$DEST")" || { log "cannot compare the checkout on $id"; return 1; }
@@ -654,15 +747,19 @@ sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
     boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "$1"-ctl-* "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
-    send_files "$id" "$wt" "$w.all" || return 1
+    send_files "$id" "$wt" "$w.all" || return $?
     record_checkout "$id" || return 1
     log "synced $n changed, 0 removed to $id"
 }
 sync_tree() {
-    local id="$1" wt="$2" prev="$3"
-    manifest "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    local id="$1" wt="$2" prev="$3" rc
+    list_worktree "$wt" "$SCRATCH/sync.$id.paths" || { log "cannot read the worktree files"; return 1; }
+    keep_list "$id" "$SCRATCH/sync.$id.paths" || return 2
     if [ -n "$prev" ]; then
-        sync_difference "$id" "$wt" && return 0
+        sync_difference "$id" "$wt"
+        rc=$?
+        case "$rc" in 0 | 2) return "$rc" ;; esac
+        [ ! -e "$SCRATCH/refused" ] || return 1
         log "copying the whole checkout to $id"
     fi
     sync_whole "$id" "$wt"
@@ -678,8 +775,11 @@ stage_files() (
         { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
             { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
     done
+    printf '%s\0' "$@" >"$stage.list" || { echo "its file list cannot be written"; exit 1; }
 )
 send_payload() {
+    keep_list "$1" "$SCRATCH/payload.list" || return 2
+    may_send || return 1
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
     boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
         { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
@@ -717,20 +817,54 @@ tidy() {
     reap_pass quiet
     [ "$?" != 2 ] || die 2 "$MALFORMED"
 }
-ensure_watcher() {
+launch_watcher() {
+    (trap '' HUP; trap - TERM; exec "$@" "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+}
+claim_watcher() {
     local pid
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
+    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 3 ;; esac
+    printf '%s\n' "$$" >"$POOL/watcher.pid"
+}
+watcher_runs() {
+    local pid args
+    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || return 1
+    case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+    args="$(ps -ww -p "$pid" -o args= 2>/dev/null)" || return 1
+    case "$args " in *" reap --watch --pool $POOL_NAME "*) return 0 ;; esac
+    return 1
+}
+ensure_watcher() {
+    local pid claim=0
     [ "$NOWATCH" = 0 ] || return 0
     [ "$TEST" = 0 ] || [ "${HIMMEL_BOAT_POOL_AUTOWATCH:-}" = 1 ] || return 0
-    pid="$(cat "$POOL/watcher.pid" 2>/dev/null)" || pid=""
-    case "$pid" in '' | *[!0-9]*) ;; *) ! kill -0 "$pid" 2>/dev/null || return 0 ;; esac
-    (trap '' HUP; exec "$BASH" "$SELF" reap --watch --pool "$POOL_NAME" --interval "$INTERVAL" </dev/null >/dev/null 2>&1) &
+    with_lock "$POOL/watcher.lock" claim_watcher || claim=$?
+    [ "$claim" != 3 ] || return 0
+    [ "$claim" = 0 ] || ! watcher_runs || return 0
+    [ "$claim" = 0 ] || log "cannot claim the pool's watcher (status $claim)"
+    if [ "$claim" = 0 ] && command -v systemd-run >/dev/null 2>&1; then
+        rm -f "$POOL/watcher.up"
+        launch_watcher systemd-run --user --scope --quiet --collect --
+        pid=$!
+        for _ in $(seq 100); do
+            kill -0 "$pid" 2>/dev/null && [ "$(cat "$POOL/watcher.up" 2>/dev/null)" != "$pid" ] || break
+            sleep 0.1
+        done
+        if [ "$(cat "$POOL/watcher.up" 2>/dev/null)" = "$pid" ]; then disown "$pid" 2>/dev/null; return 0; fi
+        kill "$pid" 2>/dev/null
+    fi
+    log "the watcher stays in this session's scope; if the session ends, end idle sandboxes with: boat-pool.sh reap --pool $POOL_NAME"
+    launch_watcher
     printf '%s\n' "$!" >"$POOL/watcher.pid"
     disown "$!" 2>/dev/null || true
 }
 
 HELD=" "
+INSTA_ID=""
+SEND_TREE=""
 SPOILED=0
 SCRATCH=""
+WATCHABLE=0
 settle() {
     if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
 }
@@ -738,9 +872,12 @@ on_exit() {
     local rc=$? id
     trap '' INT TERM
     trap - EXIT
+    INSTA_ID=${INSTA_ID:-${INSTA_PENDING:-}}
+    if [ -n "$INSTA_ID" ]; then instabox_stop; fi
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
     for id in $HELD; do settle "$id"; done
+    if [ "$WATCHABLE" = 1 ] && state_read | jq -e '.sandboxes | length > 0' >/dev/null; then ensure_watcher; fi
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
 }
@@ -763,6 +900,7 @@ stage_payload() {
     [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
     mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
     reason="$(stage_files "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: ${reason:-the copy did not finish}"
+    judge "$SCRATCH/payload" none "$SCRATCH/payload.list" || exit 2
     DEST="$PAYLOAD_DEST"
     SPOILED=1
 }
@@ -773,8 +911,15 @@ idle_ids() {
 
 cmd_acquire() {
     local ids
+    read_places
+    boat_listed
+    if [ "$PLACED" = 1 ]; then
+        [ "$(bash "$PLACES_READER" entry boat | jq -r '.never // [] | length')" = 0 ] ||
+            die 125 "acquire refused: vm.places limits what Boat takes, and acquire cannot see what will be sent"
+    fi
     may_use
     setup
+    WATCHABLE=1
     tidy
     while :; do
         ids="$(idle_ids)" || die 2 "$MALFORMED"
@@ -783,20 +928,242 @@ cmd_acquire() {
         case "$?" in 0) ;; 5) exit 2 ;; *) exit 4 ;; esac
     done
     printf '%s\n' "$ids"
-    ensure_watcher
+}
+
+boat_allows() {
+    local repo="${WT:-.}" never head base branch texts changes
+    never="$(bash "$PLACES_READER" entry boat | jq -r '.never // [] | .[]')" || { log "boat refused: its vm.places entry cannot be read"; return 1; }
+    [ -n "$never" ] || return 0
+    head="$(git -C "$repo" rev-parse --verify HEAD)" || { log "boat refused: cannot tell what this run sends"; return 1; }
+    if grep -qx unpublished <<<"$never"; then
+        if [ -n "$WT" ]; then
+            changes="$(git -C "$repo" status --porcelain --untracked-files=all)" && [ -z "$changes" ] && nothing_hidden "$repo"
+        else
+            [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head
+        fi && published_head "$repo" "$head" || { log "boat refused: vm.places keeps unpublished commits off Boat"; return 1; }
+        [ -z "$SEND_HEAD" ] || [ "$SEND_HEAD" = "$head" ] ||
+            { log "boat refused: the head changed while the run was being prepared"; return 1; }
+        [ -z "$WT" ] || SEND_HEAD=$head
+    fi
+    if grep -qx internal <<<"$never"; then
+        { [ -n "$WT" ] || { [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] && payload_is_head; }; } &&
+            branch="$(git -C "$repo" symbolic-ref --short HEAD)" &&
+            texts="$(git -C "$repo" log --format=%B "origin/main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --)" &&
+            changes="$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)')" &&
+            ! internal_marked "$branch $texts $changes" || { log "boat refused: vm.places keeps internal changes off Boat"; return 1; }
+    fi
+}
+
+may_send() { [ "$PLACED" = 0 ] || boat_allows || { : >"$SCRATCH/refused"; return 1; }; }
+
+instabox_policy() {
+    local dir base changed list
+    dir=$(jq -er '.policyDir | strings | select(startswith("/"))' <<<"$config") || return 1
+    lane_config_trusted "$dir/boat-fallback.sh" && lane_config_trusted "$dir/stay-on-boat" || return 1
+    list=$(tr '\000 ' 'x\n' <"$dir/stay-on-boat") && [[ "$list" =~ ^[0-9]+($'\n'[0-9]+)*$ ]] || return 1
+    base=$(git -C "$repo" merge-base "$main" "$head") &&
+        changed=$(git -C "$repo" diff --name-only --no-renames "$base" "$head" --) || return 1
+    [[ "$changed" != *'"'* ]] || return 1
+    env -i HOME="$HOME" PATH="$PATH" LC_ALL=C GIT_NO_REPLACE_OBJECTS=1 RUN_CHANGED="$changed" RUN_COMMIT="$head" \
+        bash -s -- "$dir" "$repo" "$head" "$texts" <<'POLICY'
+set -uo pipefail
+. "$1/boat-fallback.sh" || exit 1
+[ "$INSTA_HOME" = "$1" ] && insta_may "$2" "$3" "$4"
+POLICY
+}
+
+instabox_scan_tree() (
+    mkdir "$SCRATCH/tree" || return 1
+    as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" -c core.symlinks=false read-tree --reset -u "$head" || return 1
+    [ -z "$SEND_TREE" ] || as_committed "$repo" "$SCRATCH/scan.git" --work-tree="$SCRATCH/tree" \
+        -c core.symlinks=true checkout-index -a -f --prefix="$SCRATCH/send/" || return 1
+    [ ! -f "$SCRATCH/tree/.gitleaksignore" ] || mv "$SCRATCH/tree/.gitleaksignore" "$SCRATCH/tree/$head.ignorelist" || return 1
+    cd "$SCRATCH/tree" && gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" .
+)
+
+instabox_fenced_change() {
+    local path
+    git -C "$repo" diff --name-only --no-renames -z "$1" "$head" >"$SCRATCH/changed" || return 0
+    while IFS= read -r -d '' path; do
+        if secret_path "$path"; then log "instabox refused: fenced path"; return 0; fi
+    done <"$SCRATCH/changed"
+    return 1
+}
+
+internal_marked() { grep -qE '(^|[^[:alnum:]])INTERNAL([^[:alnum:]]|$)' <<<"$1"; }
+
+nothing_hidden() {
+    local list
+    list="$(git -C "$1" ls-files -v)" && ! grep -q '^[a-zS] ' <<<"$list"
+}
+
+public_url() {
+    local from
+    from="$(git -C "$1" remote get-url origin)" || return 1
+    case "$from" in
+        git@github.com:*) from="https://github.com/${from#git@github.com:}" ;;
+        ssh://git@github.com/*) from="https://github.com/${from#ssh://git@github.com/}" ;;
+    esac
+    [[ "$from" =~ ^https://github\.com/ ]] && printf '%s\n' "$from"
+}
+
+public_refs() (
+    from="$(public_url "$1")" && cd "$SCRATCH" || return 1
+    env -i PATH="$PATH" HOME="$SCRATCH" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_CEILING_DIRECTORIES="${SCRATCH%/*}" \
+        GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=30 git ls-remote "$from" 2>/dev/null
+)
+
+published_by() {
+    local known left
+    known="$(cut -f 1 <<<"$3" | git -C "$1" cat-file --batch-check='%(objectname) %(objecttype)' |
+        sed -nE 's/^([0-9a-f]{40}) (commit|tag)$/^\1/p')" && [ -n "$known" ] || return 1
+    left="$(printf '%s\n' "$2" "$known" | git -C "$1" rev-list --stdin -n 1)" && [ -z "$left" ]
+}
+
+published_head() {
+    local refs url heads
+    refs="$(public_refs "$1")" || return 1
+    ! published_by "$1" "$2" "$refs" || return 0
+    url="$(public_url "$1")" &&
+        heads="$(awk '$2 ~ /^refs\/heads\// { print $1 }' <<<"$refs" | git -C "$1" cat-file --batch-check | awk '$2 == "missing" { print $1 }')" && [ -n "$heads" ] &&
+        GIT_TERMINAL_PROMPT=0 git -C "$1" fetch -q --no-tags --no-write-fetch-head --stdin "$url" <<<"$heads" >/dev/null 2>&1 &&
+        published_by "$1" "$2" "$refs"
+}
+
+payload_is_head() {
+    local dir="$SCRATCH/payload" tree commit expected
+    [ -f "$dir/meta" ] || return 1
+    base=$(sed -n 's/^base=//p' "$dir/meta") && tree=$(sed -n 's/^tree=//p' "$dir/meta") &&
+        commit=$(sed -n 's/^commit=//p' "$dir/meta") || return 1
+    [[ "$base" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ && "$commit" =~ ^[0-9a-f]{40}$ ]] &&
+        [ "$tree" = "$(git rev-parse "$head^{tree}")" ] && git merge-base --is-ancestor "$base" "$head" || return 1
+    expected=$(printf 'tree %s\nparent %s\nauthor offbox <offbox@localhost> 0 +0000\ncommitter offbox <offbox@localhost> 0 +0000\n\noffbox\n' "$tree" "$base" |
+        git hash-object -t commit --stdin) && [ "$commit" = "$expected" ] || return 1
+    printf '%s\n^%s\n' "$commit" "$base" | git pack-objects --revs --thin --stdout -q | cmp -s - "$dir/tree.pack"
+}
+
+instabox_payload() {
+    local base objects
+    payload_is_head && ! instabox_fenced_change "$base" || return 1
+    objects=$(git rev-parse --path-format=absolute --git-path objects) || return 1
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects" gitleaks git --no-banner --redact --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" --log-opts="$base..$head" "$SCRATCH/scan.git" >/dev/null 2>&1 || return 1
+    gitleaks dir --redact --no-banner --config "$SCRATCH/rules.toml" --gitleaks-ignore-path "$SCRATCH" "$SCRATCH/payload" >/dev/null 2>&1
+}
+
+instabox_eligible() {
+    local repo="${WT:-.}" origin texts barred branch changes aliases main
+    [ -z "$ENVIRONMENT$FROM" ] || { log "instabox refused: Boat image requested"; return 1; }
+    head=$(git -C "$repo" rev-parse --verify HEAD) && origin=$(git -C "$repo" remote get-url origin) &&
+        branch=$(git -C "$repo" symbolic-ref --short HEAD) || { log "instabox refused: cannot identify the branch"; return 1; }
+    case "$origin" in
+        git@github.com:*) origin="https://github.com/${origin#git@github.com:}" ;;
+        ssh://git@github.com/*) origin="https://github.com/${origin#ssh://git@github.com/}" ;;
+    esac
+    [ "${origin%.git}" = "$url" ] || { log "instabox refused: another repository"; return 1; }
+    if [ -n "$WT" ]; then
+        changes=$(git -C "$repo" status --porcelain --untracked-files=all) && [ -z "$changes" ] ||
+            { log "instabox refused: needs a clean worktree"; return 1; }
+    else
+        [ "$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)" = "$head" ] ||
+            { log "instabox refused: payload does not name HEAD"; return 1; }
+        [ ! -e "$SCRATCH/payload/models.tar" ] || { log "instabox refused: the payload holds files that stay on Boat"; return 1; }
+    fi
+    main=$(public_refs "$repo" | awk '$2 == "HEAD" { print $1 }') && [[ "$main" =~ ^[0-9a-f]{40}$ ]] &&
+        { git -C "$repo" cat-file -e "$main^{commit}" 2>/dev/null ||
+            git -C "$repo" fetch -q --no-tags --no-write-fetch-head "$url" "$main" >/dev/null 2>&1; } ||
+        { log "instabox refused: cannot read the public main"; return 1; }
+    texts=$(git -C "$repo" log --format=%B "$main..$head" -- && git -C "$repo" log -1 --format=%B "$head" --) &&
+        barred=$(bash "$HERE/../google/google-pool.sh" never-boat </dev/null 2>/dev/null) && [ -n "$barred" ] ||
+        { log "instabox refused: cannot check barred tickets"; return 1; }
+    aliases=$(git -C "$repo" branch -a --contains "$head" --format='%(refname:short) %(worktreepath)') || return 1
+    texts="$branch $texts"
+    ticket=$(grep -ioE '(^|[^[:alnum:]])himmel-[1-9][0-9]*' <<<"$texts" | sed -n '1s/.*-//p')
+    if ! published_head "$repo" "$head"; then
+        jq -e '.never // [] | index("unpublished") | not' <<<"$config" >/dev/null ||
+            { log "instabox refused: vm.places keeps unpublished commits off InstaBox"; return 1; }
+        if [ -n "$WT" ]; then
+            changes=$(git -C "$repo" merge-base "$main" "$head") && ! instabox_fenced_change "$changes" ||
+                { log "instabox refused: the unpublished change cannot be cleared"; return 1; }
+            SEND_TREE=1
+        fi
+        texts="$texts $aliases"
+    fi
+    if [ -z "$ticket" ] || internal_marked "$texts $aliases"; then
+        log "instabox refused: unknown ticket or internal change"; return 1
+    fi
+    printf '%s\n' "$texts" | tr -cs '0-9' '\n' | sed 's/^0*//' >"$SCRATCH/numbers" || return 1
+    printf '%s\n' "$barred" | sed 's/^0*//' >"$SCRATCH/barred" || return 1
+    grep -Fx -f "$SCRATCH/barred" "$SCRATCH/numbers" >/dev/null
+    [ "$?" = 1 ] || { log "instabox refused: barred ticket"; return 1; }
+    instabox_policy >/dev/null 2>&1 || { log "instabox refused: shared guard policy or barred list denied the change or is unavailable"; return 1; }
+    git -C "$repo" show "$main:.gitleaks.toml" >"$SCRATCH/rules.toml" 2>/dev/null &&
+        printf '%s\n' "$@" | gitleaks stdin --no-banner --redact --config "$SCRATCH/rules.toml" >/dev/null 2>&1 &&
+        instabox_scan_tree >/dev/null 2>&1 ||
+        { log "instabox refused: gitleaks hit or scan failed"; return 1; }
+    [ -n "$WT" ] || instabox_payload || { log "instabox refused: payload verification or gitleaks failed"; return 1; }
+}
+
+offer_instabox() {
+    local config org snapshot ticket rc
+    # shellcheck source=lib/provider-instabox.sh
+    . "$HERE/lib/provider-instabox.sh" || die 125 "cannot load the second service"
+    config=$(bash "$PLACES_READER" entry instabox) && config=$(jq -ce '
+        def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_-]*$");
+        def positive: type == "number" and . >= 1 and . == floor;
+        select((.org | name) and (.snapshot | name) and (.atOnce | positive) and (.startsPerDay | positive)
+            and (.policyDir | type == "string" and startswith("/"))
+            and (.repository | type == "string" and test("^https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))' <<<"$config" 2>/dev/null) ||
+        { log "instabox refused: the vm.places entry needs org, snapshot, repository, policyDir, atOnce and startsPerDay"; return 1; }
+    org=$(jq -r .org <<<"$config") snapshot=$(jq -r .snapshot <<<"$config") url=$(jq -r .repository <<<"$config")
+    instabox_eligible "$@" || return 1
+    machine=$(od -An -tx1 -N10 /dev/urandom | tr -d ' \n') && [ "${#machine}" = 20 ] || return 1
+    machine="pool-$ticket-$machine"
+    dest="/data/home/$machine"
+    (umask 077 && mkdir -p "$POOL_ROOT") || return 1
+    INSTA_PENDING=$machine
+    with_lock "$POOL_ROOT/instabox.lock" instabox_start "$machine" "$org" "$snapshot" "$config"
+    rc=$?
+    case "$rc" in
+        0) read -r INSTA_ID <"$SCRATCH/id" || exit 125 ;;
+        1) ;;
+        *) INSTA_PENDING=""; die 125 "instabox start unclear for $machine; no retry" ;;
+    esac
+    INSTA_PENDING=""
+    [ "$rc" = 0 ] || return 1
+    log "started instabox-$machine (slot $INSTA_ID)"
 }
 
 cmd_run() {
-    local rc tries=0
+    local rc tries=0 offered=0 head="" machine="" dest="" url=""
     [ "$#" -ge 1 ] || die 2 "$USAGE"
     [ -n "$PAYLOAD" ] || worktree_root
-    may_use
+    read_places
+    if [[ "$PLACES" == instabox* ]]; then
+        [ "$BILLED" = 1 ] || die 2 "a pool run needs --billed or HIMMEL_BILLED_OK=1"
+    else may_use; fi
     setup
-    [ -z "$PAYLOAD" ] || stage_payload
-    tidy
-    while :; do
+    WATCHABLE=1
+    if [ -n "$PAYLOAD" ]; then stage_payload; else check_worktree; fi
+    if [ "$PLACED" = 1 ] && [ "$PLACES" != instabox ] && ! boat_allows; then
+        [[ "$PLACES" == *instabox* ]] || exit 125
+        PLACES=instabox
+    fi
+    case "$PLACES" in
+        instabox) offer_instabox "$@" || exit 125 ;;
+        "instabox boat") offer_instabox "$@" || { may_use && tidy; } ;;
+        *) tidy ;;
+    esac
+    local before=""
+    [ -z "$WT" ] || before=$(git -C "$WT" rev-parse HEAD 2>/dev/null)
+    while [ -z "$INSTA_ID" ]; do
         lease "$WT"
-        case "$?" in
+        rc=$?
+        if [ -n "$CAPACITY" ] && [ "$tries" = 0 ] && [ "$offered" = 0 ] && [ "$PLACES" = "boat instabox" ]; then
+            offered=1
+            if offer_instabox "$@"; then break; fi
+            [ "$rc" != 4 ] || log "$CAPACITY"
+        fi
+        case "$rc" in
             0) ;;
             4) exit 125 ;;
             5) exit 2 ;;
@@ -807,19 +1174,39 @@ cmd_run() {
                 tidy
                 continue ;;
         esac
-        renew "$LEASE_ID"
+        renew "$LEASE_ID" && prepare "$LEASE_ID"
         rc=$?
-        if [ "$rc" = 0 ] && prepare "$LEASE_ID"; then break; fi
+        case "$rc" in 0) break ;; 2) exit 2 ;; esac
+        [ ! -e "$SCRATCH/refused" ] || exit 125
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
         case "$rc" in 4) exit 125 ;; 5) exit 2 ;; esac
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }
     done
+    if [ -n "$INSTA_ID" ]; then
+        rc=125
+        if instabox_copy "$dest" "$url" "$head"; then instabox_run "$dest" "$@"; rc=$?; else log "instabox copy failed"; fi
+        log "provider=instabox machine=$machine commit=$head exit=$rc"
+        exit "$rc"
+    fi
+    head=""
+    if [ "$PLACED" = 1 ]; then
+        if [ -n "$WT" ]; then
+            local changes
+            head=$(git -C "$WT" rev-parse HEAD)
+            [ "$head" = "$before" ] && nothing_hidden "$WT" &&
+                changes=$(git -C "$WT" status --porcelain --untracked-files=all) && [ -z "$changes" ] || head=unknown
+        else
+            head=$(sed -n 's/^head=//p' "$SCRATCH/payload/meta" 2>/dev/null)
+            payload_is_head 2>/dev/null || head=unknown
+        fi
+        [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=unknown
+    fi
     remote "$LEASE_ID" "$@"
     rc=$?
+    [ -z "$head" ] || log "provider=boat machine=$LEASE_ID commit=$head exit=$rc"
     [ "$rc" != 0 ] || SPOILED=0
     settle "$LEASE_ID" "$WT"
-    ensure_watcher
     exit "$rc"
 }
 
@@ -831,8 +1218,10 @@ suite_command() {
     esac
 }
 fanout_worker() {
-    local k="$1" got="$2" id="$3" prev="$4" i=0 suite runner rc ready=1
-    renew "$id" && sync_tree "$id" "$WT" "$prev" || ready=0
+    local k="$1" got="$2" id="$3" prev="$4" i=0 suite runner rc=1 ready=1
+    if renew "$id"; then sync_tree "$id" "$WT" "$prev"; rc=$?; fi
+    [ "$rc" = 0 ] || ready=0
+    [ "$rc" != 2 ] || : >"$SCRATCH/recorded"
     while IFS= read -r suite; do
         if [ $((i % got)) -eq "$k" ]; then
             rc=125
@@ -853,9 +1242,13 @@ fanout_worker() {
 cmd_fanout() {
     local suite n=0 want got=0 k=0 i=0 rc id worst=0 ids="" prev
     [ -f "$SUITES" ] || die 2 "$USAGE"
+    read_places
+    boat_listed
     worktree_root
     may_use
     setup
+    WATCHABLE=1
+    [ "$PLACED" = 0 ] || boat_allows || exit 125
     : >"$SCRATCH/suites"
     while IFS= read -r suite || [ -n "$suite" ]; do
         case "$suite" in '' | '#'*) continue ;; esac
@@ -865,6 +1258,7 @@ cmd_fanout() {
         n=$((n + 1))
     done <"$SUITES"
     [ "$n" -gt 0 ] || die 2 "the suites file names no suite"
+    check_worktree
     tidy
     want="$n"
     [ "$want" -le "$MAX" ] || want="$MAX"
@@ -903,7 +1297,7 @@ cmd_fanout() {
         esac
         i=$((i + 1))
     done <"$SCRATCH/suites"
-    ensure_watcher
+    [ ! -e "$SCRATCH/recorded" ] || worst=2
     exit "$worst"
 }
 
@@ -948,6 +1342,7 @@ cmd_reap() {
         exit "$rc"
     fi
     printf '%s\n' "$$" >"$POOL/watcher.pid"
+    printf '%s\n' "$$" >"$POOL/watcher.up"
     while :; do
         reap_pass quiet
         [ "$?" != 2 ] || die 2 "$MALFORMED"

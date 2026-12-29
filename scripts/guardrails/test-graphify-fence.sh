@@ -338,6 +338,14 @@ run_fence deny no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_BE
     "CLAUDE_CODE_USE_BEDROCK=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
 run_fence deny no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_VERTEX=1 -> deny" \
     "CLAUDE_CODE_USE_VERTEX=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
+for reroute in FOUNDRY GATEWAY MANTLE ANTHROPIC_AWS; do
+    run_fence deny no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_$reroute=1 -> deny" \
+        "CLAUDE_CODE_USE_$reroute=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
+    run_fence deny no "$HIMMEL" "luna x claude-cli, env CLAUDE_CODE_USE_$reroute=1 -> deny" \
+        "env CLAUDE_CODE_USE_$reroute=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
+done
+run_fence allow no "$HIMMEL" "luna x claude-cli, command-local CLAUDE_CODE_USE_POWERSHELL_TOOL=1 is no reroute -> allow" \
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL=1 graphify update $LUNA/journal-2026.md --backend claude-cli"
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_API_KEY=x -> deny" \
     "ANTHROPIC_API_KEY=sk-fake graphify update $LUNA/journal-2026.md --backend claude"
 run_fence deny no "$HIMMEL" "luna x claude, command-local ANTHROPIC_AUTH_TOKEN=x -> deny" \

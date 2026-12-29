@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# emit-gate-fail — D6 blocking-fail corpus emission (WS7, spec D6).
-#
-# Cheap-lane only (spec D6): a branch that classifies `claude` via lane_classify
-# emits nothing (Claude-lane blocking fails are fixed in place, not corpus'd).
-#
 # Report contract (spec D2): each emitted line preserves file:line + severity
 # verbatim from the CR output.
-#
 # Exit codes: 0 — completed (incl. nothing-to-do); 1 — usage/scan error.
 set -euo pipefail
 

@@ -198,17 +198,21 @@ test('SC6 two processes take turns on the lease: ids contiguous, chain verifies'
   enable(db);
   const script = (tag) => `
     const db = M.openWriter(P);
+    const written = db.prepare("SELECT count(*) c FROM events WHERE kind='ticket.record'");
     let ok = 0, i = 0;
     while (ok < 200) {
       const run = '${tag}-' + (i++);
       M.acquireLease(db, run);
       const r = M.write(db, [ev('ticket.record', 'PROJ-${tag}' + ok, { key: 'PROJ-${tag}' + ok, state: 'live', record_present: 1 })], { fence: { generation: 1, run } });
-      if (!r.skipped) ok++;
+      if (r.skipped) continue;
+      ok++;
+      while (written.get().c < 2 * ok) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
     }
     console.log('done');`;
-  const [a, b] = await Promise.all([run(script('A'), { P: dbPath }), run(script('B'), { P: dbPath })]);
-  assert.match(a.out, /done/, a.err);
-  assert.match(b.out, /done/, b.err);
+  const kids = ['A', 'B'].map((tag) => child(script(tag), { P: dbPath }));
+  const [a, b] = await Promise.all(kids.map((kid) => done(kid).then((r) => { if (r.code !== 0) kids.forEach((k) => k.kill()); return r; })));
+  assert.match(a.out, /done/, a.err || b.err);
+  assert.match(b.out, /done/, b.err || a.err);
   assert.equal(count(db, "SELECT count(*) c FROM events WHERE kind='ticket.record'"), 400);
   assert.equal(count(db, 'SELECT max(id)-min(id)+1-count(*) c FROM events'), 0);
   assert.equal(M.verifyChain(db).ok, true);

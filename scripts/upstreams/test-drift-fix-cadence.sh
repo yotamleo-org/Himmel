@@ -429,6 +429,32 @@ assert_has "$resyncbook" "ls-remote --exit-code fork refs/heads/himmel-main-upst
 assert_has "$(printf '%s' "$resyncbook" | tr -s '[:space:]' ' ')" "never retry the push" "fork-resync reports a failed plain push and never retries it"
 assert_has "$(cat "$CADENCE")" "run --sync only with --dry-run" "the resync prompt allows --sync only as --dry-run"
 
+
+echo "[test-drift-fix-cadence] the runner finds the user's own programs under cron's PATH"
+root=$(make_root); state=$(mktemp -d -t drift-path.XXXXXX) || exit 1; fake_cron=$(make_fake_crontab "$state")
+mkdir -p "$root/scripts/lib" "$state/home/.local/bin" "$state/home/.bun/bin" "$state/nodebin"
+cp "$SCRIPT_DIR/../lib/resolve-bun.sh" "$root/scripts/lib/resolve-bun.sh"
+for prog in "$state/home/.local/bin/codex" "$state/home/.local/bin/rtk" "$state/home/.bun/bin/bun" \
+    "$state/nodebin/node" "$state/nodebin/codex"; do
+  printf '#!/bin/sh\nexit 0\n' > "$prog"; chmod +x "$prog"
+done
+# shellcheck disable=SC2016  # the stub expands these when it runs
+printf '#!/bin/sh\nfor p in codex rtk bun node; do echo "found $p=$(command -v $p)"; done\n' > "$state/home/.local/bin/claude"
+chmod +x "$state/home/.local/bin/claude"
+fake_claude="$state/home/.local/bin/claude"
+PATH="$state/nodebin:$PATH" cron_env bash "$CADENCE" arm >/dev/null 2>&1
+env -i HOME="$state/home" PATH=/usr/bin:/bin /bin/sh "$state/bat/drift-fix.sh"
+log=$(cat "$state/bat/drift-fix.log" 2>/dev/null)
+assert_has "$log" "found codex=$state/home/.local/bin/codex" "the user's codex is found, ahead of one beside node"
+assert_has "$log" "found rtk=$state/home/.local/bin/rtk" "rtk is found under cron's PATH"
+assert_has "$log" "found bun=$state/home/.bun/bin/bun" "bun is found under cron's PATH"
+assert_has "$log" "found node=$state/nodebin/node" "the node recorded at arm time is found"
+printf '#!/bin/sh\nexit 0\n' > "$state/home/.local/bin/node"; chmod +x "$state/home/.local/bin/node"
+env -i HOME="$state/home" PATH=/usr/bin:/bin /bin/sh "$state/bat/drift-fix.sh"
+log=$(cat "$state/bat/drift-fix.log" 2>/dev/null)
+assert_has "$log" "found node=$state/nodebin/node" "the recorded node stays ahead of one in ~/.local/bin"
+rm -rf "$root" "$state"
+
 echo ""
 if [ "$fails" -eq 0 ]; then
   echo "[test-drift-fix-cadence] all checks passed"

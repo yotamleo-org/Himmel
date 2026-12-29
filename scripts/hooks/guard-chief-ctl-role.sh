@@ -38,10 +38,19 @@ if [ -z "$input" ]; then
     echo "guard-chief-ctl-role: DENIED - the hook input is empty, so the command cannot be inspected (fail closed)" >&2
     exit 2
 fi
-if ! plain=$(LC_ALL=C tr -d "'\"\\\\" <<< "$input"); then
-    echo "guard-chief-ctl-role: DENIED - tr failed, so the command text cannot be normalised (fail closed)" >&2
-    exit 2
-fi
+strip_quoting() {
+    local LC_ALL IFS parts
+    LC_ALL=C
+    # shellcheck disable=SC2141
+    IFS="'\"\\"
+    set -f
+    # shellcheck disable=SC2206
+    parts=($input)
+    IFS=''
+    plain="${parts[*]-}"
+    set +f
+}
+strip_quoting
 case "$plain" in
     *chief-ctl*|*chief-target*|*chief.sh*|*thread-doc*|*HIMMEL_CP_TOKEN_FILE*|*CHIEF_CTL_ROLE_OK*|*succeed-token-file*) ;;
     *) case "$input" in *'\u'*|*"\$'"*|*'$\"'*|*'\\\n'*) ;; *) exit 0 ;; esac ;;
@@ -52,7 +61,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 2
 fi
 
-read -r -d '' PY <<'PYEOF' || true  # swallow-ok: read -d '' returns 1 at the heredoc end
+if false; then : <<'PYEOF'
 import hashlib, json, os, re, shlex, shutil, sqlite3, subprocess, sys
 
 AUTH_VERBS = {"ship", "rule", "priority", "halt", "answer"}
@@ -973,8 +982,9 @@ def main():
 
 main()
 PYEOF
+fi
 
-printf '%s' "$input" | python3 -I -c "$PY"
+printf '%s' "$input" | python3 -I -c 'import sys; text, _ = open(sys.argv[1], encoding="utf-8").read().split("\nif false; then : <<\x27PYEOF\x27\n", 1)[1].split("\nPYEOF\n", 1); exec(text)' "${BASH_SOURCE[0]}"
 rc=$?
 [ "$rc" -eq 0 ] && exit 0
 [ "$rc" -eq 2 ] && exit 2

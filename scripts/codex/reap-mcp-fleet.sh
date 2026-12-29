@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# reap-mcp-fleet.sh - report or reap Codex process descendants on Linux/macOS.
-#
-# dispatch-codex-exec.sh's EXIT trap calls --root-pid after its codex child
-# exits. Descendants are found with `ps -eo pid,ppid[,etimes]` and a BFS walk.
-# Default mode scans the job registry for stale maintenance processes.
-#
-# USAGE:
-#   scripts/codex/reap-mcp-fleet.sh                                    # report-only (default)
-#   scripts/codex/reap-mcp-fleet.sh --kill                             # reap the above
-#   scripts/codex/reap-mcp-fleet.sh --root-pid <pid> [--started-at <epoch>] [--kill]
-#                                                                       # report/reap descendants of one root pid
-#
-# ENVIRONMENT:
-#   CODEX_JOBS_DIR   Override the job registry dir (tests; default
-#                    $HOME/.himmel/state/codex-exec-jobs).
-#
-# Bash 3.2 safe. Sourcing this file (instead of executing it) defines the
-# pure functions below WITHOUT running production code - the hermetic test
-# seam (mirrors shared-branch-lock.sh's own sourcing guard).
+# reap-mcp-fleet.sh — report or reap Codex process descendants on Linux/macOS.
 set -uo pipefail
 
 JOBS_DIR="${CODEX_JOBS_DIR:-$HOME/.himmel/state/codex-exec-jobs}"
@@ -37,10 +19,8 @@ _reap_descendants() {
                 [ -z "$_rd_pid" ] && continue
                 [ "$_rd_ppid" = "$_rd_parent" ] || continue
                 case "$_rd_seen" in *" $_rd_pid "*) continue ;; esac
-                if [ -n "$_rd_started" ] && [ -n "$_rd_start" ] && [ "$_rd_start" != "-" ]; then
-                    if [ "$_rd_start" -lt "$_rd_started" ] 2>/dev/null; then
-                        continue
-                    fi
+                if [ -n "$_rd_started" ]; then
+                    [ "$_rd_start" -ge "$_rd_started" ] 2>/dev/null || continue
                 fi
                 _rd_seen="$_rd_seen$_rd_pid "
                 _rd_next="$_rd_next $_rd_pid"
@@ -57,6 +37,20 @@ _reap_ps_table() {
     _rpt_now="$(date +%s)"
     if _rpt_raw="$(ps -eo pid,ppid,etimes 2>/dev/null)" && [ -n "$_rpt_raw" ]; then
         printf '%s\n' "$_rpt_raw" | awk -v now="$_rpt_now" '$1+0==$1 && $2+0==$2 {print $1, $2, (now-$3)}'
+        return 0
+    fi
+    if _rpt_raw="$(ps -eo pid,ppid,etime 2>/dev/null)" && [ -n "$_rpt_raw" ]; then
+        printf '%s\n' "$_rpt_raw" | awk -v now="$_rpt_now" '$1+0==$1 && $2+0==$2 {
+            start = "-"
+            if ($3 ~ /^([0-9]+-)?([0-9]+:)?[0-9]+:[0-9]+$/) {
+                clock = $3; days = 0
+                if (split(clock, d, "-") == 2) { days = d[1]; clock = d[2] }
+                n = split(clock, t, ":"); secs = 0
+                for (i = 1; i <= n; i++) secs = secs * 60 + t[i]
+                start = now - (days * 86400 + secs)
+            }
+            print $1, $2, start
+        }'
         return 0
     fi
     ps -eo pid,ppid 2>/dev/null | awk '$1+0==$1 && $2+0==$2 {print $1, $2, "-"}'
@@ -121,7 +115,25 @@ _reap_main() {
             --root-pid=*) _root_pid="${1#--root-pid=}"; shift ;;
             --started-at) [ $# -ge 2 ] || { echo "reap-mcp-fleet: missing value for $1" >&2; return 1; }; _started_at="$2"; shift 2 ;;
             --started-at=*) _started_at="${1#--started-at=}"; shift ;;
-            -h|--help) sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; return 0 ;;
+            -h|--help)
+                cat <<'USAGE'
+reap-mcp-fleet.sh - report or reap Codex process descendants on Linux/macOS.
+
+dispatch-codex-exec.sh's EXIT trap calls --root-pid after its codex child
+exits. Descendants are found with `ps -eo pid,ppid[,etimes|etime]` and a BFS walk.
+Default mode scans the job registry for stale maintenance processes.
+
+USAGE:
+  scripts/codex/reap-mcp-fleet.sh                                    # report-only (default)
+  scripts/codex/reap-mcp-fleet.sh --kill                             # reap the above
+  scripts/codex/reap-mcp-fleet.sh --root-pid <pid> [--started-at <epoch>] [--kill]
+                                                                      # report/reap descendants of one root pid
+
+ENVIRONMENT:
+  CODEX_JOBS_DIR   Override the job registry dir (tests; default
+                   $HOME/.himmel/state/codex-exec-jobs).
+USAGE
+                return 0 ;;
             *) echo "ERR: unknown argument: $1" >&2; return 1 ;;
         esac
     done

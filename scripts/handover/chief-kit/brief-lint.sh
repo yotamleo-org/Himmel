@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/handover/chief-kit/brief-lint.sh [--core-only] <brief> - arming-time
+# scripts/handover/chief-kit/brief-lint.sh [--core-only] [--judge] [--skip-bucket] [--guard-root DIR] <brief> - arming-time
 # check that a worker or judge brief carries a filled `> **Prior art:**` line,
 # and that a brief naming a core ticket has a signed minerva spec behind it.
 #
@@ -21,7 +21,7 @@
 # title; --core-only runs it alone, for a launch that skips the prior-art check.
 # --judge skips it: a judge brief writes nothing, so no spec stands behind it.
 #
-# The guard-lib rule also runs on every brief but a judge's, --core-only included. A worker that saves an edit to a file a
+# The guard-lib rule also runs on every brief but a judge's, --core-only included, in resume_cwd or else --guard-root, and ends in a refusal or one `guard-lib <ok|bypass=|skipped=>` line. A worker that saves an edit to a file a
 # guard runs or sources is locked out by the hook-integrity pin, so Writes naming one needs
 # HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the lint's own environment. The files are the project members of each
 # run-hook-with-bash.js command on an event where a failed check stops the next action, plus all they source, walked with
@@ -35,13 +35,21 @@ set -u
 core_only=0
 judge=0
 skip_bucket=0
-while [ "${1:-}" = "--core-only" ] || [ "${1:-}" = "--judge" ] || [ "${1:-}" = "--skip-bucket" ]; do
-    case "$1" in --core-only) core_only=1 ;; --judge) judge=1 ;; *) skip_bucket=1 ;; esac
+guard_root=""
+guard_note=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --core-only) core_only=1 ;;
+        --judge) judge=1 ;;
+        --skip-bucket) skip_bucket=1 ;;
+        --guard-root) [ "$#" -ge 2 ] || break; guard_root="$2"; shift ;;
+        *) break ;;
+    esac
     shift
 done
 key_re=""
 if [ "$#" -ne 1 ]; then
-    echo "usage: brief-lint.sh [--core-only] [--judge] [--skip-bucket] <brief>" >&2
+    echo "usage: brief-lint.sh [--core-only] [--judge] [--skip-bucket] [--guard-root DIR] <brief>" >&2
     exit 2
 fi
 doc="$1"
@@ -579,6 +587,10 @@ except Exception as ex:
             out.append(('tree', '' if rel == '' else rel + '/'))
         else:
             out.append(('file', rel))
+if not any(l.startswith('> **Writes:**') for l in text.splitlines()):
+    sys.exit(11)
+if not out:
+    sys.exit(12)
 could_name_a_closure_file = any(k == 'tree' or p.endswith('.sh') for k, p in out)
 if not could_name_a_closure_file:
     sys.exit(10)
@@ -726,7 +738,7 @@ if not hits:
 more = ', and %d more' % (len(hits) - 5) if len(hits) > 5 else ''
 if os.environ.get('HIMMEL_HOOK_INTEGRITY_BYPASS_OK') == '1':
     print('brief-lint: guard-lib bypass=hook-integrity %s%s' % (', '.join(r[0] for r in hits[:5]), more), file=sys.stderr)
-    sys.exit(0)
+    sys.exit(10)
 named = ', '.join('%s (run by %s%s)' % (r[0], r[1], ' +%d' % (len(r) - 2) if len(r) > 2 else '') for r in hits[:5])
 print('brief-lint: %s: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 ("hook": true in workers.json) only if the ticket edits these files the pinned guards run, else drop them from Writes: %s%s' % (doc, named, more), file=sys.stderr)
 print('fix: gen-briefs.py exports the bypass in the launcher of a "hook": true worker; for a hand launch, export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the shell that runs headed-arm-worker.sh. The bypass switches off the integrity pin and the worker write fence\'s pin-dir and anchor fences for the whole session', file=sys.stderr)
@@ -734,32 +746,45 @@ sys.exit(3)
 PY
 
 guard_lib_rule() {
-    local NON_LOCKOUT_EVENTS kit resolver tokens closure rc=0
+    local NON_LOCKOUT_EVENTS kit resolver tokens closure root="$cwd" rc=0
     NON_LOCKOUT_EVENTS="Stop SubagentStop TeammateIdle TaskCompleted PreCompact PostToolUse PostToolUseFailure SessionStart SessionEnd Notification PermissionDenied"
-    [ "$judge" -eq 0 ] || return 0
-    { [ "${cwd#/}" != "$cwd" ] && [ -d "$cwd" ]; } || return 0
+    trap '[ -z "$guard_note" ] || printf "brief-lint: guard-lib %s\n" "$guard_note" >&2' EXIT
+    if [ "$judge" -ne 0 ]; then guard_note="skipped=judge a judge brief edits no file"; return 0; fi
+    { [ "${root#/}" != "$root" ] && [ -d "$root" ]; } || root="$guard_root"
+    if ! { [ "${root#/}" != "$root" ] && [ -d "$root" ]; }; then
+        guard_note="skipped=no-checkout resume_cwd is '${cwd:-absent}' and --guard-root is '${guard_root:-absent}': neither is an absolute directory"
+        return 0
+    fi
     kit="$(cd "$(dirname "$0")" && pwd)"
-    tokens="$(python3 -I -c "$GL_TOKENS_PY" "$doc" "$cwd" "$kit")" || rc=$?
-    [ "$rc" -ne 10 ] || return 0
+    tokens="$(python3 -I -c "$GL_TOKENS_PY" "$doc" "$root" "$kit")" || rc=$?
+    case "$rc" in
+        10) guard_note="ok root=$root"; return 0 ;;
+        11) guard_note="skipped=no-writes-line the brief has no '> **Writes:**' line"; return 0 ;;
+        12) guard_note="skipped=no-writes-path the '> **Writes:**' line names no path this check can read under $root"; return 0 ;;
+    esac
     if [ "$rc" -ne 0 ]; then
-        echo "brief-lint: $doc: cannot work out which files the pinned guards run under $cwd (the Writes line could not be read, exit $rc): refusing rather than reading it as none" >&2
+        echo "brief-lint: $doc: cannot work out which files the pinned guards run under $root (the Writes line could not be read, exit $rc): refusing rather than reading it as none" >&2
         exit 3
     fi
     resolver="$kit/../../hooks/hook-integrity.js"
     if [ ! -f "$resolver" ]; then
-        echo "brief-lint: guard-lib skipped=no-resolver $resolver" >&2
+        guard_note="skipped=no-resolver $resolver"
         return 0
     fi
-    closure="$(node -e "$GL_WALK_JS" "$resolver" "$cwd" "$kit/../../../marketplace/plugins" "$tokens" "$NON_LOCKOUT_EVENTS")" || rc=$?
+    closure="$(node -e "$GL_WALK_JS" "$resolver" "$root" "$kit/../../../marketplace/plugins" "$tokens" "$NON_LOCKOUT_EVENTS")" || rc=$?
     if [ "$rc" -eq 4 ]; then
         echo "brief-lint: $doc: $closure" >&2
         exit 3
     elif [ "$rc" -ne 0 ]; then
-        echo "brief-lint: $doc: cannot work out which files the pinned guards run under $cwd (${closure:-node exited $rc}): refusing rather than reading it as none" >&2
+        echo "brief-lint: $doc: cannot work out which files the pinned guards run under $root (${closure:-node exited $rc}): refusing rather than reading it as none" >&2
         exit 3
     fi
     rc=0; python3 -I -c "$GL_VERDICT_PY" "$doc" "$tokens" "$closure" || rc=$?
-    [ "$rc" -eq 0 ] || exit 3
+    case "$rc" in
+        0) guard_note="ok root=$root" ;;
+        10) ;;
+        *) exit 3 ;;
+    esac
 }
 
 cwd="$(awk '

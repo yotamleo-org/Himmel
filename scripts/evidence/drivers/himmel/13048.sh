@@ -2,7 +2,7 @@
 # evidence: gemini-helium is priced, resolves in the model ladder and takes the Gemini leaf and bounded standard routes, and gemini-4-hydrogen no longer takes a routed launch.
 # verify: feature
 # not-shown: a live Antigravity thread on gemini-helium (https://aistudio.google.com/docs/models/gemini-helium), or a run on macOS
-# mutate: scripts/lanes/lanes.json:39
+# mutate: scripts/lanes/lanes.json::{ "id": "gemini-helium", "model_class": "standard", "class_efforts": { "leaf": ["low", "medium"], "standard": ["medium", "high", "xhigh"] }, "chains": ["impl", "think", "helper"], "denied_kinds": ["build", "ui-implement", "critic-spec", "critic-plan", "review", "judge", "audit", "spec", "design", "closure-round", "release-manager", "chief", "chief-coordination", "chief-judgement", "chief-operator", "hard-call"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "decision 2156", "quota": { "bank": "antigravity-gemini", "accessPaths": [{ "kind": "subscription", "windows": ["5h", "weekly"] }], "activeAccessPath": 0 } },
 # billed-exempt: reads the local registry, price table and router; no model call is made
 set -u
 

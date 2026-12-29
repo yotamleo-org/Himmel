@@ -29,7 +29,7 @@ TMP_ROOT=$(mktemp -d)
 TMP_ROOT_UNIX="$TMP_ROOT"
 
 unset T3CODE_HOME T3_USERDATA CLAUDE_CONFIG_DIR HIMMEL_INSTALLED_PLUGINS_JSON
-export HOME="$TMP_ROOT/home" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
+export HOME="$TMP_ROOT/home" TMPDIR="$TMP_ROOT" HIMMEL_WORKTREE_LOG_DIR="$TMP_ROOT/worktree-logs"
 for own in "$HOME" "${T3_USERDATA:-${T3CODE_HOME:-$HOME/.t3}/userdata}" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HIMMEL_WORKTREE_LOG_DIR"; do
     case "$own" in
         "$TMP_ROOT"/*) ;;
