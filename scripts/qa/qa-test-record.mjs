@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TEST = /(^|\/)test[-_][^/]*\.(sh|py|mjs|cjs|js|ts)$|\.(test|spec|e2e)\.(ts|tsx|mjs|cjs|js)$|_test\.(go|py)$/;
+const TEST = /(^|\/)test[-_][^/]*\.(sh|py|mjs|cjs|js|ts)$|\.(test|spec|e2e)\.(ts|tsx|mjs|cjs|js)$|_test\.(go|py)$|[-_]test\.(mjs|cjs|js)$|(^|\/)test\.(mjs|cjs|js)$/;
 const FOLDERS = /(^|\/)(fixtures?|testdata|__fixtures__|node_modules|dist|vendor|archive|graphify-out)\/|\.d\.ts$/;
 export const PROOF = /^scripts\/evidence\/drivers\/[a-z][a-z0-9]*\/[0-9]+[.]sh$/;
 const MARKER = /^[ \t]*(?:#|\/\/|\*|--)[ \t]*feature:[ \t]*([^ \t\r]*)[ \t\r]*$/;
@@ -135,7 +135,7 @@ function markersIn(out, prefix) {
 }
 
 function markersOf(root, commit) {
-  const args = ['grep', '-I', '-z', '-n', '--no-column', '-E', '^[[:space:]]*(#|//|\\*|--)[[:space:]]*feature:'];
+  const args = ['grep', '--no-color', '-I', '-z', '-n', '--no-column', '-E', '^[[:space:]]*(#|//|\\*|--)[[:space:]]*feature:'];
   if (commit) args.push(commit);
   try {
     return markersIn(git(root, args), commit ? `${commit}:` : '');
@@ -261,6 +261,15 @@ function refExists(root, ref) {
   }
 }
 
+function mergeBase(root, main, tip) {
+  try {
+    return git(root, ['merge-base', main, tip]).trim();
+  } catch (e) {
+    if (e.status === 1) return undefined;
+    throw e;
+  }
+}
+
 function check(root, args) {
   let a;
   let b;
@@ -269,7 +278,7 @@ function check(root, args) {
   } else if (args[0] === '--branch' && (args.length === 1 || (args.length === 3 && args[1] === '--main'))) {
     b = process.env.PRE_COMMIT_TO_REF || 'HEAD';
     const main = args[2] ?? 'refs/remotes/origin/main';
-    if (args.length === 3 || refExists(root, main)) a = git(root, ['merge-base', main, b]).trim();
+    if (args.length === 3 || refExists(root, main)) a = mergeBase(root, main, b);
   } else return usage();
   const to = commitOf(root, b);
   const after = pairsAt(to, root);

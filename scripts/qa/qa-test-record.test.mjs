@@ -119,6 +119,8 @@ test('candidates: names, folders, the helper list and the proof path rule', t =>
     'tests/setup-x.test.ts': '',
     'scripts/a/test-lib.sh': '',
     'scripts/a/test-old.cjs': '',
+    'scripts/a/test.js': '',
+    'scripts/a/widget-test.mjs': '',
     'scripts/a/x.test.cjs': '',
     'scripts/a/fixtures/test-no.sh': '',
     'scripts/a/test-help.sh': '',
@@ -127,7 +129,7 @@ test('candidates: names, folders, the helper list and the proof path rule', t =>
     'scripts/evidence/drivers/himmel/123.claims.sh': '',
   });
   const got = rows(run(dir, 'build').out);
-  assert.deepEqual([...got.keys()], ['scripts/a/test-lib.sh', 'scripts/a/test-old.cjs', 'scripts/a/x.test.cjs', 'scripts/ci/test-a.sh', 'scripts/evidence/drivers/himmel/123.sh', 'tests/setup-x.test.ts']);
+  assert.deepEqual([...got.keys()], ['scripts/a/test-lib.sh', 'scripts/a/test-old.cjs', 'scripts/a/test.js', 'scripts/a/widget-test.mjs', 'scripts/a/x.test.cjs', 'scripts/ci/test-a.sh', 'scripts/evidence/drivers/himmel/123.sh', 'tests/setup-x.test.ts']);
   assert.equal(got.get('scripts/evidence/drivers/himmel/123.sh')[0], 'proof');
   assert.ok(run(dir, 'report').out.includes('HELPER\tscripts/a/test-help.sh\thelper'));
   const rule = readFileSync(join(REPO, 'scripts/testing/check-live-caller.sh'), 'utf8').match(/local driver_path='([^']+)'/)[1];
@@ -263,6 +265,23 @@ test('check --branch with no origin/main judges every file of the pushed commit'
   commit(dir, { 'scripts/m/test-x.sh': 'x\n' });
   assert.deepEqual(run(dir, 'check', '--branch').out, [refused('scripts/m/test-x.sh', 'scripts/m')]);
   assert.equal(run(dir, 'check', '--branch', '--main', 'refs/heads/gone').rc, 2);
+});
+
+test('a coloured git grep setting does not hide a feature line', t => {
+  const dir = repo(t);
+  git(dir, 'config', 'color.grep', 'always');
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  commit(dir, { 'scripts/m/test-x.sh': '# feature: ci\n' });
+  assert.deepEqual(run(dir, 'check', '--branch'), { rc: 0, out: ['TEST-RECORD OK'], err: '' });
+});
+
+test('check --branch judges a whole branch that shares no commit with main', t => {
+  const dir = repo(t);
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(dir, 'checkout', '-q', '--orphan', 'data');
+  git(dir, 'rm', '-rqf', '.');
+  commit(dir, { 'graph.json': '{}\n' });
+  assert.deepEqual(run(dir, 'check', '--branch'), { rc: 0, out: ['TEST-RECORD OK'], err: '' });
 });
 
 test('wrong usage is 2', t => {

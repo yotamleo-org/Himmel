@@ -245,7 +245,7 @@ A file with a test's name that is a helper gets a row `path<TAB>reason` in `scri
 
 ### What a refusal means
 
-`check` refuses only what the change added. A breach that the base already holds is not charged to it. A clone with no `origin/main` has no base to compare with, so `check --branch` judges every file of the pushed commit there.
+`check` refuses only what the change added. A breach that the base already holds is not charged to it. A clone with no `origin/main`, or a branch that shares no commit with it, has no base to compare with, so `check --branch` judges every file of the pushed commit there.
 
 | Line | Remedy |
 |---|---|
