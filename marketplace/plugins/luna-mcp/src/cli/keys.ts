@@ -15,6 +15,7 @@ import {
   PROVIDERS,
   readKeysRaw,
   SUPPORTED_ROLES,
+  WRITABLE_COLLECTION,
   writeKeysFile,
   type KeyRecord,
   type Provider,
@@ -43,6 +44,7 @@ export interface MintParams {
   resource: string;
   roles: string[];
   collections: string[];
+  writeCollections?: string[];
   ttlMs: number;
 }
 
@@ -75,8 +77,10 @@ const UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: DAY_MS };
 const PRINCIPAL = /^[A-Za-z0-9._-]{1,64}$/;
 const USAGE = [
   "usage: luna-mcp-keys <command>",
-  "  mint   --principal <name> --provider xai-grokbot|openai-chatgpt --collections all|<a,b,...> (all,<name> adds a named index) --ttl <90d|12h|30m> [--resource <https-url>] [--roles reader]",
+  "  mint   --principal <name> --provider xai-grokbot|openai-chatgpt --collections all|<a,b,...> (all,<name> adds a named index) --ttl <90d|12h|30m> [--resource <https-url>] [--roles reader] [--write luna]",
   "  list   [--json]",
+  "  grant  <keyId> luna=write",
+  "  ungrant <keyId> luna=write",
   "  revoke <keyId>",
   "  rotate <keyId> --ttl <90d> [--overlap 24h]",
   "The key file is LUNA_MCP_KEYS_FILE; the default resource is LUNA_MCP_PUBLIC_URL.",
@@ -91,7 +95,12 @@ export function parseDuration(text: string, label: string): number {
   return ms;
 }
 
-async function validate(p: MintParams, listIsolated: KeysDeps["listIsolated"]): Promise<void> {
+function requireWritable(collection: string, allowed: readonly string[]): void {
+  if (collection !== WRITABLE_COLLECTION) throw new UsageError(`write can be granted for ${WRITABLE_COLLECTION} only`);
+  if (!allowed.includes(collection)) throw new UsageError(`the key cannot read ${collection}, so it cannot write it`);
+}
+
+async function validate(p: MintParams,listIsolated: KeysDeps["listIsolated"]): Promise<void> {
   if (!PRINCIPAL.test(p.principal)) throw new UsageError("principal must be 1-64 characters of letters, digits, dot, dash or underscore");
   if (!(PROVIDERS as readonly string[]).includes(p.provider)) throw new UsageError(`provider must be one of ${PROVIDERS.join(", ")}`);
   let url: URL;
@@ -106,6 +115,7 @@ async function validate(p: MintParams, listIsolated: KeysDeps["listIsolated"]): 
   }
   if (p.collections.length === 0 || !p.collections.every((c) => COLLECTION_NAME.test(c))) throw new UsageError("collections must be a list of collection names");
   if (!Number.isFinite(p.ttlMs) || p.ttlMs <= 0 || p.ttlMs > MAX_TTL_MS) throw new UsageError("ttl must be positive and at most 365d");
+  for (const c of p.writeCollections ?? []) requireWritable(c, p.collections);
   if (p.collections.includes(SALUS) && !(await listIsolated?.())?.includes(SALUS)) {
     throw new UsageError("salus can be granted only when a named index in LUNA_MCP_INDEXES defines it");
   }
@@ -209,6 +219,7 @@ export async function mintKey(file: string, p: MintParams, deps: KeysDeps): Prom
       resource: p.resource,
       roles: p.roles as KeyRecord["roles"],
       allowedCollections: [...p.collections],
+      ...(p.writeCollections?.length ? { writeCollections: [...p.writeCollections] } : {}),
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + p.ttlMs).toISOString(),
       revoked: false,
@@ -235,6 +246,26 @@ export async function revokeKey(file: string, keyId: string, deps: Partial<KeysD
   });
 }
 
+async function setWrite(file: string, keyId: string, collection: string, write: boolean, deps: Partial<KeysDeps>): Promise<void> {
+  await withKeysLock(file, deps, async () => {
+    const raw = await readKeysRaw(file);
+    await deps.afterRead?.();
+    const index = raw.findIndex((r) => r && typeof r === "object" && (r as { keyId?: unknown }).keyId === keyId);
+    const record = index < 0 ? undefined : parseRecord(raw[index]);
+    if (!record) throw new UsageError(`no valid key ${keyId}`);
+    requireWritable(collection, record.allowedCollections);
+    const { writeCollections: _before, ...rest } = raw[index] as Record<string, unknown>;
+    const next = raw.map((r, i) => (i === index ? { ...rest, ...(write ? { writeCollections: [collection] } : {}) } : r));
+    await writeKeysFile(file, next);
+  });
+}
+
+export const grantWrite = (file: string, keyId: string, collection: string, deps: Partial<KeysDeps> = {}): Promise<void> =>
+  setWrite(file, keyId, collection, true, deps);
+
+export const ungrantWrite = (file: string, keyId: string, collection: string, deps: Partial<KeysDeps> = {}): Promise<void> =>
+  setWrite(file, keyId, collection, false, deps);
+
 export async function rotateKey(
   file: string,
   keyId: string,
@@ -249,7 +280,7 @@ export async function rotateKey(
     if (!old) throw new UsageError(`no valid key ${keyId}`);
     if (old.revoked) throw new UsageError(`key ${keyId} is revoked`);
     if (!(opts.overlapMs > 0 && opts.overlapMs <= MAX_TTL_MS)) throw new UsageError("overlap must be positive and at most 365d");
-    await validate({ principal: old.principal, provider: old.egressProvider, resource: old.resource, roles: old.roles, collections: old.allowedCollections, ttlMs: opts.ttlMs }, deps.listIsolated);
+    await validate({ principal: old.principal, provider: old.egressProvider, resource: old.resource, roles: old.roles, collections: old.allowedCollections, writeCollections: old.writeCollections ?? [], ttlMs: opts.ttlMs }, deps.listIsolated);
     const now = deps.now();
     const token = newToken(deps);
     const newId = newKeyId(deps, idsOf(raw));
@@ -312,6 +343,7 @@ export async function runKeys(argv: string[], io: KeysIo): Promise<number> {
             resource: { type: "string" },
             roles: { type: "string" },
             collections: { type: "string" },
+            write: { type: "string" },
             ttl: { type: "string" },
           },
         });
@@ -331,17 +363,28 @@ export async function runKeys(argv: string[], io: KeysIo): Promise<number> {
           resource,
           roles: (values.roles ?? "reader").split(",").map((r) => r.trim()),
           collections: requested,
+          ...(values.write === undefined ? {} : { writeCollections: [values.write] }),
           ttlMs: parseDuration(values.ttl, "ttl"),
         };
         const minted = await mintKey(file, params, deps);
-        printMinted(io, minted, [`principal: ${params.principal}`, `provider: ${params.provider}`, `resource: ${params.resource}`, `roles: ${params.roles.join(",")}`, `collections: ${params.collections.join(",")}`]);
+        printMinted(io, minted, [`principal: ${params.principal}`, `provider: ${params.provider}`, `resource: ${params.resource}`, `roles: ${params.roles.join(",")}`, `collections: ${params.collections.join(",")}`, ...(params.writeCollections ? [`write: ${params.writeCollections.join(",")}`] : [])]);
         return 0;
       }
       case "list": {
         const { values } = parseArgs({ args: rest, strict: true, options: { json: { type: "boolean" } } });
         const rows = await listKeys(file, io.now);
         if (values.json) io.stdout(`${JSON.stringify(rows, null, 2)}\n`);
-        else for (const r of rows) io.stdout(`${r.keyId}  ${r.principal}  ${r.egressProvider}  ${r.status}  expires ${r.expiresAt}  ${r.allowedCollections.join(",")}\n`);
+        else for (const r of rows) io.stdout(`${r.keyId}  ${r.principal}  ${r.egressProvider}  ${r.status}  expires ${r.expiresAt}  ${r.allowedCollections.join(",")}${r.writeCollections?.length ? `  write:${r.writeCollections.join(",")}` : ""}\n`);
+        return 0;
+      }
+      case "grant":
+      case "ungrant": {
+        const { positionals } = parseArgs({ args: rest, strict: true, allowPositionals: true, options: {} });
+        const [keyId, spec] = positionals;
+        const collection = /^([A-Za-z0-9._-]+)=write$/.exec(spec ?? "")?.[1];
+        if (positionals.length !== 2 || !keyId || !collection) throw new UsageError(`${command} needs one keyId and ${WRITABLE_COLLECTION}=write`);
+        await (command === "grant" ? grantWrite : ungrantWrite)(file, keyId, collection, deps);
+        io.stdout(`${command === "grant" ? "granted" : "removed"} ${collection}=write on ${keyId}\n`);
         return 0;
       }
       case "revoke": {
