@@ -23,6 +23,7 @@ export type CostPart = { id: string; name: string; note: string; usd: number | n
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
+  daily?: { usd: number | null; providers: { name: string; usd: number }[]; gaps: string[] };
   models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection; fable?: FableSection; telemetry?: CostTelemetry; tooHigh?: string;
 };
 export type CostTelemetry = { mode: "telemetry"; state: "ok" | "stale" | "incomplete" | "missing" | "unavailable"; reason?: string; coverage: Record<string, { state: string; at?: string; age_ms?: number | null; reason?: string }> };
@@ -173,7 +174,7 @@ const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver
 const T3_THREAD_CAP = 30;
 
 export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean; ownInput: number };
-export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
+export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark; incomplete: boolean };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore" | "error"; day: string | null; days: string[]; usd: number | null; full: number | null; mark: Mark; fullMark: Mark; fullUnpriced: number; turns: number;
   providers: T3Line[]; vendors: T3Line[]; models: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string; reason?: string;
@@ -264,7 +265,7 @@ function t3Line(id: string, name: string, ts: Priced[], total: number | null, ex
   const part = ts.filter((t) => t.partial).length, helped = ts.filter((t) => t.helpers).length;
   const note = [...extra, models.join(", "), counted, part ? `${part} of ${ts.length} turns have partial usage` : "", helped ? `${helped} of ${ts.length} turns include helper usage` : "", none ? `${none} of ${ts.length} turns carry no usage` : ""].filter(Boolean).join(" · ");
   const sumOf = (k: "in" | "out" | "cache_read" | "cache_write") => ts.reduce((a, t) => a + t[k], 0);
-  return { id, name, note, turns: ts.length, in: sumOf("in"), out: sumOf("out"), cache_read: sumOf("cache_read"), cache_write: sumOf("cache_write"), usd, share: pct(usd, total), mark };
+  return { id, name, note, turns: ts.length, in: sumOf("in"), out: sumOf("out"), cache_read: sumOf("cache_read"), cache_write: sumOf("cache_write"), usd, share: pct(usd, total), mark, incomplete: ts.some((t) => !t.inphase && (!t.avail || t.partial)) };
 }
 const byBiggest = (a: T3Line, b: T3Line) => (b.usd ?? -1) - (a.usd ?? -1) || T3_RANK[a.mark] - T3_RANK[b.mark] || a.name.localeCompare(b.name);
 
@@ -721,7 +722,32 @@ async function readStoreAsync(env: Env): Promise<StoreRows> {
 const verdictFile = (env: Env) => env.CADENCE_USAGE_LEDGER || join(env.HOME ?? "", ".himmel", "cadence-ledger.jsonl");
 export const readVerdictLedger = (env: Env): VerdictRow[] => (jsonLines(verdictFile(env), () => true) as VerdictRow[]).filter((r) => r && typeof r.ts === "string");
 
+function dailyCost(base: CostModel, t3: T3Section): CostModel["daily"] {
+  if (base.state !== "ok" && t3.state !== "ok") return undefined;
+  const amounts = new Map<string, number>();
+  if (base.usd != null) amounts.set("claudeAgent", base.usd);
+  const gaps: string[] = [];
+  if (t3.state !== "ok") gaps.push(t3.reason ?? "No T3 Code usage recorded for this day");
+  if (base.mark === "unpriced") gaps.push("Some Claude calls have no price");
+  for (const id of ["claudeAgent", "codex", "antigravity"]) {
+    if (id === "claudeAgent" && base.calls) continue;
+    if (!t3.providers.some((p) => p.id === id)) gaps.push(`${t3Plan(id)} usage missing`);
+  }
+  for (const p of t3.providers) {
+    if (p.usd != null) amounts.set(p.id, round((amounts.get(p.id) ?? 0) + p.usd, 4));
+    if (p.incomplete) gaps.push(`${p.name} usage ${p.mark === "nocount" ? "missing" : "incomplete"}`);
+  }
+  for (const m of t3.models) if (m.mark === "unpriced") gaps.push(`${m.name} has no price`);
+  const providers = [...amounts].map(([id, usd]) => ({ name: t3Plan(id), usd }));
+  const usd = base.usd == null && t3.usd == null ? null : round((base.usd ?? 0) + (t3.usd ?? 0), 4);
+  return { usd, providers, gaps };
+}
+
 function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: boolean, ledger: LedgerRow[], turns: T3Turn[] | null, verdict: VerdictRow[]): CostModel {
+  if (!day) {
+    for (const r of rows.phase) if (!day || r.day > day) day = r.day;
+    for (const t of turns ?? []) if (!day || t.day > day) day = t.day;
+  }
   const base: CostModel = stored
     ? buildCostModel(rows.phase, day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
@@ -737,7 +763,7 @@ function costFrom(env: Env, day: string | undefined, rows: StoreRows, stored: bo
   if (!turns && t3Db && mayExist(t3Db)) t3 = { ...t3, state: "error", reason: "the T3 Code database is there but cannot be read" };
   const copied = base.state === "ok" && base.day! >= T3_COPIES_EARLIER_CALLS_SINCE && base.day! <= copiesCountedUntil(env) && (turns === null ? (!!t3Db && mayExist(t3Db)) : t3.providers.some((p) => p.id === "claudeAgent"));
   return {
-    ...base, t3, route, fable,
+    ...base, days: [...new Set([...base.days, ...t3.days])].sort().reverse(), daily: dailyCost(base, t3), t3, route, fable,
     ...(copied ? { tooHigh: TOO_HIGH } : {}),
   };
 }
@@ -830,9 +856,9 @@ function costFromTelemetry(env: Env, day: string | undefined, now: number | unde
   const telemetry: CostTelemetry = { mode: "telemetry", state: out.state, ...(out.reason ? { reason: out.reason } : {}), coverage: out.coverage };
   const rows = (out.rows as PhaseCostRow[]).filter((r) => DAY_RE.test(r.day) && typeof r.phase === "string" && Number.isFinite(r.calls) && r.calls > 0);
   const base: CostModel = out.state === "ok" || out.state === "stale" ? buildCostModel(rows, day) : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
+  const t3: T3Section = { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` };
   return {
-    ...base, coverageNote: telemetryNote(telemetry), telemetry,
-    t3: { state: "nostore", day: base.day, days: [], ...T3_EMPTY, reason: `T3 turn usage is ${NOT_IN_STORE}` },
+    ...base, coverageNote: telemetryNote(telemetry), telemetry, daily: dailyCost(base, t3), t3,
     route: { state: "nostore", day: base.day, ...ROUTE_EMPTY, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
     fable: { state: "nostore", reading: null, rows: [], logins: [], basis: FABLE_BASIS, reason: `Route calls and the route ledger are ${NOT_IN_STORE}` },
   };
