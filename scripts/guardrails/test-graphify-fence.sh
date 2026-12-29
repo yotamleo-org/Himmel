@@ -1952,6 +1952,31 @@ env $CLEAN_ENV "$BASH_BIN" "$FENCE" --classify-walkup >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then pass "S3 W8 --classify-walkup denies a missing operand"; else fail "S3 W8 missing operand: rc=$rc"; fi
 if [ ! -e "$LEDGER" ]; then pass "S3 W9 --classify-walkup writes no ledger"; else fail "S3 W9 ledger written by --classify-walkup: $(cat "$LEDGER")"; fi
 
+echo "== a folder is judged as written and as resolved, and each answer must allow =="
+LK="$HIMMEL/links"; mkdir -p "$LK" "$HIMMEL/real"; : > "$HIMMEL/real/a.md"
+ln -s "$LUNA" "$LK/vault"; ln -s "$LUNA/Clippings" "$LK/clips"; ln -s "$SALUS/notes" "$LK/notes"
+ln -s "$DENYROOT/x" "$LK/denied"; ln -s "$NOWHERE" "$LK/outside"; ln -s "$WS/no-such-dir" "$LK/dangling"
+ln -s "$HIMMEL/real" "$LK/inside"
+run_fence deny no "$HIMMEL" "L1 a link into the vault is not himmel-code" "graphify update $LK/vault/journal-2026.md"
+run_fence deny no "$HIMMEL" "L2 a link into a marked folder's child is salus" "graphify update $LK/notes/patient.md --backend claude-cli"
+run_fence deny no "$HIMMEL" "L3 a link into a denylisted folder is salus" "graphify update $LK/denied/leak.md --backend claude-cli"
+run_fence deny no "$HIMMEL" "L4 a link to an unknown folder is refused" "graphify update $LK/outside/loose.md"
+run_fence deny no "$HIMMEL" "L5 a link that does not resolve is refused" "graphify update $LK/dangling/x.md"
+run_fence deny no "$HIMMEL" "L6 .. after a link follows the filesystem" "graphify update $LK/clips/../journal-2026.md"
+run_fence deny no "$LK/vault" "L7 a linked cwd is judged by where it leads" "graphify update ."
+run_fence deny no "$HIMMEL" "L8 a relative link target is judged too" "graphify update links/vault"
+run_fence allow no "$HIMMEL" "L9 a link inside himmel stays allowed" "graphify update $LK/inside/a.md"
+run_fence allow no "$LK/inside" "L10 a linked cwd inside himmel stays allowed" "graphify update ."
+ln -s "$HIMMEL" "$WS/himmel-link"
+run_fence allow no "$HIMMEL" "L11 a himmel root configured through a link stays allowed" "graphify update $HIMMEL/real/a.md" GRAPHIFY_HIMMEL_ROOT="$WS/himmel-link"
+ln -s "$LUNA" "$WS/luna-link"
+run_fence deny no "$HIMMEL" "L12 a vault configured through a link covers the real folder behind a link" "graphify update $LK/vault/journal-2026.md" LUNA_VAULT_PATH="$WS/luna-link"
+run_fence allow yes "$HIMMEL" "L13 a linked vault path with an allowed backend logs one answer" "graphify update $LK/vault/journal-2026.md --backend claude-cli"
+if [ "$(grep -c '"corpus":"luna-personal"' "$LEDGER")" -eq 1 ]; then pass "L13 one vault ledger line"; else fail "L13 ledger: $(cat "$LEDGER")"; fi
+o_eval "L14 --eval judges a linked target by where it leads" 2 GRAPHIFY_SALUS_LOCAL_OK himmel-code "$LK/notes"
+ar_classify "$LK/vault"; ar_row "L15 --classify names where a link leads" luna-personal 0
+ar_walkup "$LK/notes"; ar_row "L16 --classify-walkup names where a link leads" salus 0
+
 if [ "$failures" -eq 0 ]; then
     echo "OK: all cases passed"
     exit 0
