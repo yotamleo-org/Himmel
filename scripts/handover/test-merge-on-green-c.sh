@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Promise: the verdict and chief-GO rows of merge-on-green.sh, part 3 of test-merge-on-green.sh, refuse and merge as written.
-# shellcheck disable=SC2034
 set -uo pipefail
-MOG_LIB_ONLY=1
+export MOG_LIB_ONLY=1
 # shellcheck source=scripts/handover/test-merge-on-green.sh
 . "$(dirname "${BASH_SOURCE[0]}")/test-merge-on-green.sh"
 
