@@ -101,7 +101,7 @@ node scripts/cr/claude-floor.mjs sign "$w/art.json" "$w/row.json" > "$art" || fa
 mark "$tip"
 printf 'SWEEP [claude-floor-1@%s] class=fixture-line :: sites=a.txt:2, scripts/judge-dir.sh\n' "$reviewed" > "$w/sweep.txt"
 bash scripts/cr/write-verdicts.sh sweep --branch feat/x --from-file "$w/sweep.txt" > "$w/sweep.out" 2>&1 || fail "writing the sweep record"
-echo "reviewed head $reviewed, tip $tip"
+echo "a reviewed head with a reader record, and a tip one fix later"
 
 echo "1. no judge GO at the tip"
 gate; refused "no GO"
