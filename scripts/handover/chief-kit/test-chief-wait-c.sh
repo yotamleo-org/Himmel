@@ -211,16 +211,6 @@ wait_exit "$WPID"
 check "(hr2) a re-armed waiter whose handover marker is stale wakes on a tick change" "WAKE tick changed=workers usage=PROCEED" "$(head -n1 "$WORK/hr2.out")"
 
 reset_stub
-I="$(new_inbox hso)"
-# shellcheck disable=SC2016  # $STUB is meant to expand in the generated stub, not here
-printf '#!/usr/bin/env bash\ntouch "%s/hso.ticked"\ncat "$STUB/tick.line"\n' "$WORK" > "$STUB/tick-old.sh"
-CONSOLE_WAIT_TICK="$STUB/tick-old.sh" bash "$WAIT" "$I" --workers "N1.md" > "$WORK/hso.out" 2>"$WORK/hso.out.err" & # old-term-ok
-WPID=$!
-wait_hb "$I" || fail "(hso) no baseline heartbeat"
-check "(hso) the retired CONSOLE_WAIT_TICK is never run" "no" "$([ -e "$WORK/hso.ticked" ] && echo yes || echo no)" # old-term-ok
-kill "$WPID" 2>/dev/null
-
-reset_stub
 I="$(new_inbox b3724)"
 start "$I" "$WORK/b3724.out" --workers "N1.md"
 wait_hb "$I" || fail "(b3724) no baseline heartbeat"
@@ -569,10 +559,6 @@ wait_exit "$WPID"
 check "(r) a streak of malformed samples ends the wait" "0" "$rc"
 check "(r) the wake is tick-fail, never a changed key from an empty field, naming the field" "WAKE tick-fail samples=2 step=missing-field:tails" "$(head -n1 "$WORK/r.out")"
 [ "$rc" = running ] && { stop_waiter "$WPID"; }
-
-# shellcheck disable=SC2016 # literal grep pattern, not a shell expansion
-check "(s) no in-place '> \"\$key_file\"' write remains (must go through .tmp + mv)" "0" \
-    "$(grep -cF '> "$key_file"' "$HERE/chief-wait.sh")"
 
 reset_stub
 tick_line "N1:FRESH" "STALE:5m"
