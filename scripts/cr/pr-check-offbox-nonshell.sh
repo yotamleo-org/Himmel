@@ -7,6 +7,7 @@ uncut=()
 if [ "${1:-}" = --uncut ]; then uncut=(--uncut); shift; fi
 [ "$#" = 1 ] || { echo "usage: pr-check-offbox-nonshell.sh [--uncut] <suite>" >&2; exit 2; }
 unset GIT_NO_REPLACE_OBJECTS
+case "$1" in *.sh) exec bash "$1" ;; esac
 
 rc=0
 bash "$impact" --run "$1" ${uncut[@]+"${uncut[@]}"} || rc=$?
