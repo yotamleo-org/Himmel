@@ -107,13 +107,13 @@ red event 16
 red started e1 w-1
 threads "$(t chief-1 running),$(t w-1 running)"
 green 17
-run 18 docs
-red event 18
-if [ "$(orders)" = 0 ]; then ok "an older red behind a green run starts nothing"; else bad "an older red behind a green run starts nothing"; fi
 run 19 docs
 red event 19
 has "a red after green is a new episode" "ORDER delegate e2"
 has "and the old lesson stays owed" "lesson is still owed"
+run 15 other
+red event 15
+hasnt "an older red behind a green run is no new cause" "ORDER"
 close e1 flake
 if [ "$rc" = 0 ]; then ok "the owed lesson can still be given"; else bad "the owed lesson can still be given"; fi
 

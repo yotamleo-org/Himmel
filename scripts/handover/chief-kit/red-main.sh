@@ -206,10 +206,10 @@ do_event() {
             | .lines += ["red main \($e): main is green again; its lesson is still owed"]'
         cur=""
     fi
+    green_after "$workflow" "$run"; rc=$?
+    [ "$rc" != 2 ] || die 1 "cannot read main's runs"
+    [ "$rc" != 0 ] || { echo "main has been green since run $run; ignored"; return 0; }
     if [ -z "$cur" ]; then
-        green_after "$workflow" "$run"; rc=$?
-        [ "$rc" != 2 ] || die 1 "cannot read main's runs"
-        [ "$rc" != 0 ] || { echo "main has been green since run $run; ignored"; return 0; }
         upd --arg sha "$sha" '.seq += 1 | .seq as $s | .episodes += [{id: "e\($s)", first: $sha, runs: [], checks: [],
             state: "open", thread: null, claimed: 0}]'
         cur="e$(get .seq)"
