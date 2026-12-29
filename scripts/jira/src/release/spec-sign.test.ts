@@ -2718,6 +2718,114 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       noCappedRows();
     });
 
+    describe('--read-return: a signature names a later return on another paper', () => {
+      const chiefCtx = () => sctx({ ...specEnv(), HIMMEL_CONSOLE: '1' });
+      const entry = (path: string) => `${path}=${sha(path)}`;
+      function later() {
+        const f = v2Build({ builder: 'group' });
+        const paper = join(dirname(f.spec), `${f.anchor}-later.md`); writeFileSync(paper, 'a later version\n');
+        const plan = join(dirname(f.plan), `${f.anchor}-later-plan.md`); writeFileSync(plan, 'a later plan\n');
+        const put = (stem: string, kind: 'spec' | 'plan', text: string, round = 6) => { const path = `${stem}.critic-${kind}-r${round}.md`; writeFileSync(path, text); return path; };
+        const spec = put(paper, 'spec', `Reviewed: spec ${sha(paper)}\n\nSPEC FINDINGS 4\n`);
+        const planned = put(plan, 'plan', `Reviewed: spec ${sha(paper)}, plan ${sha(plan)}\n\nPLAN FINDINGS 3\n`);
+        return { f, paper, plan, put, spec, planned };
+      }
+      type Later = ReturnType<typeof later>;
+      const sign = (f: V2Fixture, named: string[], extra: Record<string, unknown> = {}, c: Ctx = chiefCtx()) =>
+        v2Sign(f, { readReturns: named, verbatim: `approve ${named.join(' ')}`, ...extra }, c);
+
+      it('the command signs, pins and prints every named return with its last line, and the signature stands', async () => {
+        const l = later(); const keys = l.f.keys!;
+        writeFileSync(l.planned, `- **Reviewed:** spec \`${sha(l.paper)}\`, plan \`${sha(l.plan)}\`\n\nPLAN FINDINGS 3\n`);
+        const named = [entry(l.spec), entry(l.planned)];
+        expect(() => v2Sign(l.f), 'without the option it refuses as before').toThrow(/ambiguous or unaccounted latest return/);
+        expect(() => specSign.signCheck({ keys, spec: l.f.spec, plan: l.f.plan, verdicts: l.f.verdicts }), 'sign-check refuses, so sign-launch starts no signer').toThrow(/ambiguous or unaccounted latest return/);
+        vi.stubEnv('HIMMEL_CONSOLE', '1');
+        writeFileSync(join(root, 'verbatim.txt'), `approve 1-5\nread ${named.join('\nread ')}\n`);
+        const out: string[] = []; const kept = readFileSync(l.spec);
+        const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); if (s.includes(' signed for ')) unlinkSync(l.spec); });
+        try {
+          await cli('operator', 'spec', 'R1', '--keys', keys.join(','), '--spec', l.f.spec, '--plan', l.f.plan, '--verdict', l.f.verdicts[0], '--verdict', l.f.verdicts[1],
+            '--decision', '387', '--verbatim-file', join(root, 'verbatim.txt'), '--read-return', named[0], '--read-return', named[1]);
+        } finally { log.mockRestore(); }
+        expect(existsSync(l.spec), 'the return was gone before its line was printed').toBe(false); writeFileSync(l.spec, kept);
+        const row = readOperatorRecords('spec', specEnv())[0];
+        expect(out.filter(x => x.startsWith('RETURN-READ'))).toEqual([`RETURN-READ ${row.id} ${named[0]}: SPEC FINDINGS 4`, `RETURN-READ ${row.id} ${named[1]}: PLAN FINDINGS 3`]);
+        expect(row.capped_carry!.pins).toEqual(expect.arrayContaining([l.spec, l.planned].map(path => ({ role: 'history', path, sha256: sha(path) }))));
+        expect(check(keys)).toEqual(okLines(keys, l.f, row.id));
+      });
+
+      it('the signature goes stale when a named return changes or is gone, and when another return arrives', () => {
+        const l = later(); const keys = l.f.keys!; const row = sign(l.f, [entry(l.spec), entry(l.planned)]);
+        const ok = okLines(keys, l.f, row.id); const stale = staleLines(keys, l.f, row.id);
+        for (const path of [l.spec, l.planned]) {
+          const kept = readFileSync(path);
+          writeFileSync(path, `${kept.toString()}\n`); expect(check(keys), 'rewritten').toEqual(stale);
+          unlinkSync(path); expect(check(keys), 'removed').toEqual(stale);
+          writeFileSync(path, kept); expect(check(keys), 'restored').toEqual(ok);
+        }
+        const next = l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC CLEAN\n`, 7);
+        expect(check(keys), 'another return').toEqual(stale);
+        unlinkSync(next); expect(check(keys)).toEqual(ok);
+      });
+
+      const only = (l: Later, path: string) => { for (const p of [l.spec, l.planned]) if (p !== path) unlinkSync(p); return [entry(path)]; };
+      const own = /read the paper being signed; its findings need an answer/; const latest = /sign with the latest round/; const unclear = /does not say which paper it read/; const foreign = /is no critic return of/; const unfinished = /has no verdict of its kind in its last line/;
+      const refused: [string, (l: Later) => string[], RegExp][] = [
+        ['only one of two is named', l => [entry(l.spec)], /unaccounted latest return: .*later-plan\.md\.critic-plan-r6\.md/],
+        ['another hash', l => [entry(l.spec), `${l.planned}=${OTHER}`], /has another hash/],
+        ['a missing file', l => [entry(l.spec), entry(l.planned), `${l.paper}.critic-spec-r9.md=${OTHER}`], /capped-fold: .*critic-spec-r9\.md/],
+        ['no hash', l => [l.spec], /takes <absolute path>=<sha256>/],
+        ['a return to the signed spec', l => only(l, l.put(l.f.spec, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC FINDINGS 1\n`)), latest],
+        ['a return to the signed plan', l => only(l, l.put(l.f.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\n`)), latest],
+        ['a signed return itself', l => [entry(l.f.verdicts[0])], own],
+        ['a return that read the signed spec under another name', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).toUpperCase()}\n\nSPEC FINDINGS 1\n`)), own],
+        ['a return that read the signed spec, with marks inside its hash', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).slice(0, 32)}**${sha(l.f.spec).slice(32)}**\n\nSPEC FINDINGS 1\n`)), own],
+        ['a return that read the signed plan under another name', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan)}\n\nPLAN FINDINGS 1\n`)), own],
+        ['a byte copy of the signed paper', l => { cpSync(l.f.spec, l.paper); return only(l, l.spec); }, own],
+        ['a link to the signed paper', l => { unlinkSync(l.paper); symlinkSync(l.f.spec, l.paper); return only(l, l.spec); }, own],
+        ['a 12-character prefix', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['no Reviewed line', l => only(l, l.put(l.paper, 'spec', 'SPEC FINDINGS 1\n')), unclear],
+        ['two Reviewed lines', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\nReviewed: spec ${OTHER}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line in bold as a list item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n- **Reviewed**: spec ${OTHER.slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line in bold with underscores', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n__Reviewed:__ spec ${sha(l.f.spec).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a second Reviewed line as a numbered item', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n1. Reviewed: spec ${sha(l.f.spec).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a plan return that names no plan', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a spec return with a full later spec and a 12-character signed plan', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan).slice(0, 12)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a spec return with a 12-character signed spec and a full later plan', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.f.spec).slice(0, 12)}, plan ${sha(l.plan)}\n\nSPEC FINDINGS 1\n`)), unclear],
+        ['a plan return with a 12-character signed plan and a full patch', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.f.plan).slice(0, 12)}, patch ${OTHER}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a plan return with a full spec and a full patch', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, patch ${OTHER}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a plan return that names the spec twice', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, spec ${sha(l.paper)}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a return with more after its hashes', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}, patch ${OTHER}\n\nPLAN FINDINGS 1\n`)), unclear],
+        ['a plan return that ends in other text', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nPLAN FINDINGS 1\nmore to follow\n`)), unfinished],
+        ['a spec return that is not finished', l => only(l, l.put(l.paper, 'spec', `Reviewed: spec ${sha(l.paper)}\n\nSPEC review not finished\n`)), unfinished],
+        ['a plan return with the verdict of a spec', l => only(l, l.put(l.plan, 'plan', `Reviewed: spec ${sha(l.paper)}, plan ${sha(l.plan)}\n\nSPEC FINDINGS 1\n`)), unfinished],
+        ['a return whose paper is gone', l => { const named = only(l, l.spec); unlinkSync(l.paper); return named; }, unclear],
+        ['a return for another ticket', l => { const path = join(dirname(l.f.spec), 'ACME-99999-x.md'); writeFileSync(path, 'x\n'); return [entry(l.put(path, 'spec', `Reviewed: spec ${sha(path)}\n\nSPEC CLEAN\n`))]; }, foreign],
+        ['a return in another folder', l => { const dir = join(l.f.specsRoot, 'elsewhere'); mkdirSync(dir); const path = join(dir, basename(l.spec)); cpSync(l.spec, path); return [entry(path)]; }, foreign],
+        ['a file that is no return', l => [entry(l.paper)], foreign],
+      ];
+      it.each(refused)('refuses and writes no record: %s', (_what, arrange, expected) => {
+        const l = later(); const named = arrange(l);
+        expect(() => sign(l.f, named)).toThrow(expected);
+        noCappedRows();
+      });
+
+      it('refuses a worker, a signature of the operator, a text without the hash and a signature without open findings', () => {
+        const l = later(); const named = [entry(l.spec), entry(l.planned)];
+        const chiefOnly = /--read-return needs a chief signature and HIMMEL_CONSOLE=1/;
+        expect(() => sign(l.f, named, {}, sctx()), 'no chief marker').toThrow(chiefOnly);
+        expect(() => sign(l.f, named, {}, sctx({ ...specEnv(), HIMMEL_CONSOLE: '1', HIMMEL_CONSOLE_LEG: '1' })), 'a worker with the chief marker').toThrow(/a chief act on an operator decision; refused/);
+        expect(() => sign(l.f, named, { signer: 'operator', words: 'yes', alert: () => 0 }), 'the operator').toThrow(chiefOnly);
+        expect(() => sign(l.f, named, { verbatim: `approve ${named[0]}` }), 'one hash is not in the text').toThrow(/does not hold the sha256 of the named return .*later-plan/);
+        expect(attemptFlags(), 'none of these reached the verifier').toEqual([]);
+        const p = spec(); const clean = [verdict(p, 'spec', 'SPEC CLEAN'), verdict(p, 'plan', 'PLAN CLEAN')];
+        expect(() => signSpec(chiefCtx(), { keys: ['K-1'], spec: p, verdicts: clean, decision: '387', verbatim: named[0], policy: CHIEF_DEFAULT, readReturns: [named[0]] }))
+          .toThrow(/--read-return is only for a signature that carries open findings/);
+        noCappedRows();
+      });
+    });
+
     it('capped carry v2 reads schema-1 and schema-2 records by their own code, and an unknown schema reads stale (E16)', () => {
       const single = cappedFixture(); const v1Row = cappedSign('spec', single);
       const g = v2Build({ builder: 'group' }); const keys = g.keys!; const v2Row = v2Sign(g);

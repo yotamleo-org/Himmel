@@ -371,8 +371,8 @@ EOF
 _PRL="${CLI%/*}/lib/provenance-read.sh"
 _PRI="${CLI%/*}/lib/provenance-identity.sh"
 _rmlines=$(grep -hE '(^|[^[:alnum:]_./-])(rm|mv|rmdir|unlink)[[:space:]]|-delete' "$CLI" "$_PRL" "$_PRI" | sed 's/^[[:space:]]*//' | grep -v '^#')
-_bare=$(printf '%s\n' "$_rmlines" | grep -vE 'guarded (run )?(rm|mv) ' | grep -vxF "$_allowed")
-_nguard=$(printf '%s\n' "$_rmlines" | grep -cE 'guarded (run )?(rm|mv) ')
+_bare=$(printf '%s\n' "$_rmlines" | grep -vE 'guarded (run )?(rm|mv|rmdir) ' | grep -vxF "$_allowed")
+_nguard=$(printf '%s\n' "$_rmlines" | grep -cE 'guarded (run )?(rm|mv|rmdir) ')
 grep -qxF '_provread_guarded : -- "$bdir"' <(sed 's/^[[:space:]]*//' "$_PRL") || _bare="$_bare find -delete without its guarded check"
 if [ -z "$_bare" ] && [ "$_nguard" -ge 14 ]; then
     pass "(g1) no removal bypasses the guarded wrapper ($_nguard guarded sites)"
