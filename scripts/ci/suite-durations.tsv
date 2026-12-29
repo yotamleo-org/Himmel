@@ -933,6 +933,7 @@ scripts/lanes/test-ceiling-conformance.sh	0
 scripts/lanes/test-keep-floor-xfail.sh	3
 scripts/lanes/test-keep-floor.sh	12
 scripts/lanes/test-lane-canary.sh	15
+scripts/lanes/test-lane-guide-parity.sh	7
 scripts/lanes/test-launch-site-profiles.sh	1
 scripts/lanes/test-worker-cost-report.sh	0
 scripts/lanes/test-worker-pr-open.sh	64
@@ -1071,6 +1072,7 @@ scripts/lint/test-check-platform-dropped.sh	4
 scripts/lint/test-check-rule-tags.sh	0
 scripts/lint/test-check-swallowed-errors.sh	2
 scripts/lint/test-check-test-honesty.sh	45
+scripts/lint/test-exit-parity.sh	60
 scripts/lint/test-flag-parity.sh	1
 scripts/lint/test-list-enforced-rules.sh	1
 scripts/lint/test-shell-lint.sh	58
