@@ -9,6 +9,8 @@ set -uo pipefail
 # shellcheck source=scripts/handover/chief-kit/testlib-go.sh
 # shellcheck disable=SC1091
 . "$(dirname "$0")/testlib-go.sh"
+[ "${BASH_SOURCE[0]}" != "$0" ] || GO_GATES_PART=a
+case "${GO_GATES_PART:-a}" in a|b) ;; *) echo "GO_GATES_PART must be a or b (got '$GO_GATES_PART')" >&2; exit 2 ;; esac
 
 ROOT29="$GO_TMP/root29"; mkdir -p "$ROOT29"
 fx29="$GO_TMP/fx29"
@@ -40,6 +42,21 @@ go29() {
   rm -f "$ROOT29/.locks/go/93.$1"
 }
 V29="$ROOT29/$VSCOPE/verdicts"
+T1_29=2026-11-01T00:00:00Z T2_29=2026-11-02T00:00:00Z T3_29=2026-11-03T00:00:00Z
+hv29() {
+  local f="$V29/$1/$2.md"
+  mkdir -p "$V29/$1"
+  {
+    printf '# VERDICT %s - %s\n\nwriter-session: s\n' "$1" "$2"
+    [ "$4" = - ] || printf 'written-at: %s\n' "$4"
+    printf '\n## Verdict\n\n%s\n\npr: 93\n' "$3"
+    [ -z "$5" ] || printf '%s\n' "$5"
+    printf 'model: claude-opus-5-5\neffort: high\n\nclass: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n%s read K\n' "$1"
+  } > "$f"
+  [ "${6:-}" = nosign ] || vsign "$1" "$f"
+}
+sha29() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$1"; }
+if [ "${GO_GATES_PART:-a}" = a ]; then
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "$KP"-1-judge-J
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\ndelta-main: '"$M29"$'\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "8732-b0: the no-op GO at B with no NO-GO anywhere is written" "$(go29 "$B29")" "0:go"
@@ -82,20 +99,6 @@ VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A2
 VEXTRA=$'**GO** for head `'"$B29"$'`.\n' verdict "$ROOT29" J "**GO** for head \`$S29\`." "$KP"-1-judge-J-s
 check "8732-h: a J record at another head whose body quotes the GO line for B leaves B a no-op, and K's NO-GO at A vetoes it (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/J/$KP-1-judge-J-s.md" "$V29/K/$KP-1-judge-K.md" "$V29/J/delta-noop-$B29.md"
-T1_29=2026-11-01T00:00:00Z T2_29=2026-11-02T00:00:00Z T3_29=2026-11-03T00:00:00Z
-hv29() {
-  local f="$V29/$1/$2.md"
-  mkdir -p "$V29/$1"
-  {
-    printf '# VERDICT %s - %s\n\nwriter-session: s\n' "$1" "$2"
-    [ "$4" = - ] || printf 'written-at: %s\n' "$4"
-    printf '\n## Verdict\n\n%s\n\npr: 93\n' "$3"
-    [ -z "$5" ] || printf '%s\n' "$5"
-    printf 'model: claude-opus-5-5\neffort: high\n\nclass: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n%s read K\n' "$1"
-  } > "$f"
-  [ "${6:-}" = nosign ] || vsign "$1" "$f"
-}
-sha29() { bash -c '. "$1"; _go_sha256 < "$2"' _ "$HERE/../../lib/go-gate.sh" "$1"; }
 go29s() {
   local r=0
   ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$1" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes --trust-reviewed J 93 "$1" >/dev/null 2>"$GO_TMP/go29.err" ) || r=$?
@@ -532,7 +535,10 @@ rm -rf "$V29"
 unset HIMMEL_ROUTE_LEDGER T3_SEND_BIN HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
 export HIMMELCTL_CACHE_DIR=$R29_CACHE
 VPR=
+fi
 
+if [ "${GO_GATES_PART:-a}" = b ]; then
+go_test_key
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 GDIR30="$GO_TMP/root30"; mkdir -p "$GDIR30"
 KEYED30='fix(x): ['"$KP"'-1] a partial change'
@@ -837,12 +843,13 @@ check    "11956-G7 control: J's GO at A covers the NO-GO at its parent" "$(go56)
 check    "11956-G7: a NO-GO landing at A during the order question about its parent refuses" "$(PATH="$GO_TMP/shim56:$PATH" go56)" "10:none"
 contains "11956-G7: L landed and is named" "$(cat "$GO_TMP/go56.err")" "verdict L holds a NO-GO for the earlier head ${A29:0:8}"
 rm -rf "$V29"
+fi
 
 echo "---"
 if [ "$fails" -eq 0 ]; then
-  echo "PASS - test-go-gates.sh"
+  echo "PASS - test-go-gates.sh (part ${GO_GATES_PART:-a})"
   exit 0
 else
-  echo "FAIL - test-go-gates.sh ($fails failure(s))"
+  echo "FAIL - test-go-gates.sh part ${GO_GATES_PART:-a} ($fails failure(s))"
   exit 1
 fi
