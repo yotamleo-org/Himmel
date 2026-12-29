@@ -42,12 +42,9 @@ mcp)
     port=""; while [ $# -gt 0 ]; do [ "$1" = "--port" ] && port="$2"; shift; done
     exec python3 -I -c 'import os, socket, sys, time
 port = int(sys.argv[1])
-try:
-    s = socket.socket(socket.AF_INET6); s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("::1", port)); fam = "v6"
-except OSError:
-    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", port)); fam = "v4"
-open(os.environ["LOGDIR"] + "/bind-family", "w").write(fam)
+host = os.environ.get("STUB_HOST", "127.0.0.1")
+s = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((host, port))
 s.listen(5); s.settimeout(300)
 while True:
     c, _ = s.accept()
@@ -98,6 +95,14 @@ fx() {
         HOME="$W/home" PATH="$W/gbin:$W/bin:$PATH" TMPDIR="$W/tmp" LOGDIR="$LOGDIR" \
         SF_QMD="$W/bin/qmd" SF_REPO="$R" SF_PRIMARY_GRAPH_OUT="$W/primary/graphify-out" ${FX_EXTRA[@]+"${FX_EXTRA[@]}"} \
         bash "$FX" "$@"
+}
+serve_or_end() {
+    local rc
+    fx serve "$@" > "$W/serve.out" 2> "$W/serve.err"; rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    printf 'FAIL - a stand-in server did not start, the suite ends here (serve exit %s): %s\n' "$rc" "$(cat "$W/serve.err")"
+    cat "$(dirname "$2")/serve.log" 2> /dev/null
+    exit 1
 }
 qlog() { cat "$LOGDIR/qmd.log" 2>/dev/null; }
 reset_logs() { rm -f "$LOGDIR"/*.log; }
@@ -205,7 +210,7 @@ eq "::keyed_serve_refuses_without_billed_ok (exit 2)" "2" "$rc"
 eq "::keyed_serve_refuses_without_billed_ok (no daemon, no key load)" "0" "$(qlog | grep -c '^mcp')"
 KEYF="$W/daemon.env"; printf 'QMD_OPENAI_API_KEY=sentinel-key\n' > "$KEYF"; chmod 600 "$KEYF"
 FX_EXTRA=(HIMMEL_BILLED_OK=1 "QMD_DAEMON_ENV_FILE=$KEYF")
-fx serve --index "$W/free-s/index.sqlite" --with-key > /dev/null 2>&1; rc=$?
+serve_or_end --index "$W/free-s/index.sqlite" --with-key; rc=$?
 eq "::keyed_serve_refuses_without_billed_ok (control: with the opt-in the daemon gets the key)" "0|1" "$rc|$(qlog | grep -c '^mcp.*KEY=set')"
 FX_EXTRA=()
 fx stop --index "$W/free-s/index.sqlite" > /dev/null 2>&1
@@ -213,21 +218,31 @@ fx stop --index "$W/free-s/index.sqlite" > /dev/null 2>&1
 
 reset_logs
 FX_EXTRA=(QMD_OPENAI_API_KEY=sentinel-key OPENAI_API_KEY=sentinel-key)
-url="$(fx serve --index "$W/free-l2/index.sqlite" 2>/dev/null)"; rc=$?
+serve_or_end --index "$W/free-l2/index.sqlite"; rc=$?
+url="$(cat "$W/serve.out")"
 FX_EXTRA=()
 eq "::free_serve_has_no_key (exit 0)" "0" "$rc"
 eq "::free_serve_has_no_key (the daemon saw no key and the scratch index and config)" "1" \
     "$(qlog | grep -c "^mcp --http --port [0-9]* | INDEX_PATH=$W/free-l2/index.sqlite QMD_CONFIG_DIR=$W/free-l2/config KEY=unset")"
 eq "::free_serve_has_no_key (pair.json holds the served URL)" "$url" "$(pj "$W/free-l2" served_url)"
 case "$url" in http://localhost:*/mcp) pass "::free_serve_has_no_key (the URL is a free local port)" ;; *) fail "::free_serve_has_no_key (the URL is a free local port): '$url'" ;; esac
-fam="$(cat "$LOGDIR/bind-family" 2> /dev/null)"
-if [ "$fam" = v6 ]; then pass "::serve_reaches_an_ipv6_only_server (the stub listens on ::1 only, as the real qmd does, and serve came up)"
-else pass "SKIP ::serve_reaches_an_ipv6_only_server (this host has no IPv6 loopback, so the stub fell back to 127.0.0.1)"; fi
 spid="$(cat "$W/free-l2/serve.pid")"
 fx stop --index "$W/free-l2/index.sqlite" > /dev/null 2>&1
 eq "::free_serve_has_no_key (stop clears the URL and the pid file)" "|gone" "$(pj "$W/free-l2" served_url)|$([ -e "$W/free-l2/serve.pid" ] && echo left || echo gone)"
 if kill -0 "$spid" 2> /dev/null; then sleft=running; else sleft=exited; fi
 eq "::free_serve_has_no_key (stop ends the daemon process)" "exited" "$sleft"
+
+if py -c 'import socket, sys
+socket.socket(socket.AF_INET6).bind(("::1", 0))
+sys.exit(0 if any(a[4][0] == "::1" for a in socket.getaddrinfo("localhost", 1)) else 1)' 2> /dev/null; then
+    FX_EXTRA=(STUB_HOST=::1)
+    fx serve --index "$W/free-l2/index.sqlite" > /dev/null 2>&1; rc=$?
+    FX_EXTRA=()
+    eq "::serve_reaches_an_ipv6_only_server (the stub listens on ::1 only, as the real qmd does, and serve came up)" "0" "$rc"
+    fx stop --index "$W/free-l2/index.sqlite" > /dev/null 2>&1
+else
+    pass "SKIP ::serve_reaches_an_ipv6_only_server (localhost does not reach ::1 on this host)"
+fi
 
 other_port="$(py -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 LOGDIR="$LOGDIR" "$W/bin/qmd" mcp --http --port "$other_port" > /dev/null 2>&1 &
@@ -604,7 +619,7 @@ reset_logs
 FX_EXTRA=()
 for st in s l; do
     fx build --first "$C1" --second "$C2" --state "$st" --out "$W/pair-$st" > /dev/null 2>&1
-    fx serve --index "$(pj "$W/pair-$st" index)" > /dev/null 2>&1
+    serve_or_end --index "$(pj "$W/pair-$st" index)"
 done
 eq "::stale_pair_red_vs_control (each build's pair.json names its state and the pair, and the served URL)" "s l|$C1 $C2|1" \
     "$(pj "$W/pair-s" state) $(pj "$W/pair-l" state)|$(pj "$W/pair-s" first) $(pj "$W/pair-s" second)|$(case "$(pj "$W/pair-s" served_url)$(pj "$W/pair-l" served_url)" in (http://localhost:*/mcp*http://localhost:*/mcp) echo 1 ;; esac)"

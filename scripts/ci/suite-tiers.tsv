@@ -1361,3 +1361,4 @@ scripts/handover/chief/test-chief-digest.sh	local	legacy headed/waiter/tick suit
 scripts/handover/chief/test-chief-next-seed.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/handover/test-headed-arm-signer.sh	local	legacy headed/waiter/tick suite, moved off the PR tier
 scripts/t3/test-relay-launch.sh	local	legacy t3 relay suite moved off PR tier (still runs in sweeps)
+scripts/ci/test-check-double-start.sh	pr	guard

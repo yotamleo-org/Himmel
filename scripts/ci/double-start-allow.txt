@@ -1,0 +1,14 @@
+# Second starts that are wanted. test file <TAB> job or shell test <TAB> reason.
+scripts/lanes/tests/plugin-profiles.test.mjs	scripts/test-quiet-run.sh	one row needs a real tracked test file to show that the wrapper lets it run
+scripts/config-ui/tests/setup-secret.test.ts	scripts/test-keyring-isolation.sh	runs it with a stand-in key store and counts what it writes there
+scripts/jira/src/commands/sector.test.ts	scripts/ci/test-root-vitest-sandbox.sh	runs it without the setup file to show what the setup file protects
+scripts/ci/test-root-vitest-sandbox.sh	node-suites	its vitest cases need the package this job installs, and a missing one fails here
+scripts/ci/test-root-vitest-sandbox.sh	bun-suites	its bun cases need bun, and a missing one fails here
+scripts/ci/test-check-bash32-parse.sh	ci-quick	the job runs it against the bash 3.2 it has just built
+scripts/hooks/test-ci-doc-invariants.sh	ci-quick	the job proves that the required check is not empty
+marketplace/plugins/luna-mcp/tests/test-luna-mcp.sh	node-suites	runs beside the package the job has just built
+marketplace/plugins/himmel-bus/tests/test-lint.sh	node-suites	part of the package's own npm test
+scripts/eval/guard-corpus/test-guard-corpus.sh	guard-corpus-full	the nightly full replay
+scripts/observability/tests/ledger-archive-crash.test.mjs	scripts/observability/test-ledger-archive.sh	runs it on a 256 MiB heap, which no job sets
+scripts/observability/tests/ledger-archive.test.mjs	scripts/observability/test-ledger-archive.sh	runs it on a 256 MiB heap, which no job sets
+scripts/lanes/tests/pstack-plugin.test.mjs	marketplace/plugins/pstack/test-vendor.sh	the runner asks a ticket name of every skipped marketplace suite; this one takes seconds
