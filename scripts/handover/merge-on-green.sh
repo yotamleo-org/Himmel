@@ -3078,7 +3078,7 @@ _take_back_reopen() {
     key=""
     ! declare -F ticket_key_from_title >/dev/null || key=$(ticket_key_from_title "$title") || key=""
     common=$(git rev-parse --git-common-dir) && root=$(cd "$(dirname "$common")" && pwd) || root=""
-    if [ -n "$key" ] && [ -f "$root/scripts/jira/dist/index.js" ] && tmp=$(mktemp "${TMPDIR:-/tmp}/take-back-jira.XXXXXX"); then
+    if [ -n "$key" ] && [ -f "$root/scripts/jira/dist/index.js" ] && tmp=$(mktemp -t take-back-jira.XXXXXX); then
         text="PR #$TAKE_BACK was taken back from main by PR #$2. The change comes in again, repaired, as a new pull request."
         printf '%s\n' "$text" > "$tmp"
         if (cd "$root" && node scripts/jira/dist/index.js transition "$key" "To Do" && node scripts/jira/dist/index.js comment "$key" --comment-file "$tmp") >/dev/null 2>&1; then
