@@ -184,9 +184,12 @@ for s in t1 t2 t3 t4 t5 t6; do echo "$TMP/fx2/$s.judge-packet.md"; done >"$TMP/s
 rows0="$(wc -l <"$HIMMEL_EVAL_RUNS_LEDGER")"
 bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --sample "$TMP/sample-all.txt" --json >/dev/null 2>"$TMP/nopk.err"; rc=$?
 check "a --sample packet that is missing stops the pass: exit 75, no calibration row" '[ "$rc" -eq 75 ] && grep -qF "t3 has no judge packet" "$TMP/nopk.err" && [ "$(grep -c "^gpt-x " "$TMP/fake.log")" -eq 2 ] && [ "$(wc -l <"$HIMMEL_EVAL_RUNS_LEDGER")" -eq "$rows0" ]'
-fresh
-bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --json --no-ledger >/dev/null 2>&1
-rm "$TMP/fx2/t3.judge-packet.md"; : >"$TMP/fake.log"
+fresh_with_both_graders() {
+  fresh
+  cp "$FX"/*.judge2.gpt-x__*.json "$FX"/*.judge2.google*gemini-x__*.json "$TMP/fx2/" || exit 1
+}
+fresh_with_both_graders
+rm "$TMP/fx2/t3.judge-packet.md"
 bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --sample "$TMP/sample-all.txt" --json --no-ledger >"$TMP/reuse.json" 2>/dev/null; rc=$?
 check "a stored grader result is reused when its packet is missing" '[ ! -e "$TMP/fx2/t3.judge-packet.md" ] && [ "$rc" -eq 0 ] && [ ! -s "$TMP/fake.log" ] && jq -e ".metrics.n_verdict == 6" "$TMP/reuse.json" >/dev/null'
 fresh
@@ -209,10 +212,8 @@ for k in noclaims partial; do
   bash "$RUN" calibration "$TMP/fx2" --judge1-model "gpt-$k" --judge1-effort high --judge1-lane claudex "${G2[@]}" --json >/dev/null 2>"$TMP/$k.err"; rc=$?
   check "a grader that leaves claims unscored ($k) stops the pass: exit 75, no calibration row" '[ "$rc" -eq 75 ] && grep -qF "gpt-$k on t3 returned no decodable score" "$TMP/$k.err" && [ "$(wc -l <"$HIMMEL_EVAL_RUNS_LEDGER")" -eq "$rows0" ]'
 done
-fresh
-bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --json --no-ledger >/dev/null 2>&1
+fresh_with_both_graders
 echo '{"type": "result", "is_error": false, "total_cost_usd": 0.01, "structured_output": {}}' >"$TMP/fx2/t3.judge2.gpt-x__high__claudex.json"
-: >"$TMP/fake.log"
 bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --json --no-ledger >"$TMP/regrade.json" 2>/dev/null; rc=$?
 check "a stored result with no claims is graded again" '[ "$rc" -eq 0 ] && [ "$(cat "$TMP/fake.log")" = "gpt-x t3" ] && jq -e ".metrics.n_verdict == 6" "$TMP/regrade.json" >/dev/null'
 fresh
@@ -227,9 +228,8 @@ fresh
 for s in t1 t2 t3 t4 t5 t6; do echo "$TMP/./fx2/$s.judge-packet.md"; done >"$TMP/sample-dot.txt"
 bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --sample "$TMP/sample-dot.txt" --json --no-ledger >"$TMP/dot.json" 2>/dev/null; rc=$?
 check "a --sample line with a ./ segment names its packet" '[ "$rc" -eq 0 ] && [ "$(grep -c "^gpt-x " "$TMP/fake.log")" -eq 6 ] && jq -e ".metrics.n_verdict == 6" "$TMP/dot.json" >/dev/null'
-fresh
-bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" --json --no-ledger >/dev/null 2>&1
-rm -f "$TMP/fx2/t4.judge-packet.md"; : >"$TMP/fake.log"
+fresh_with_both_graders
+rm -f "$TMP/fx2/t4.judge-packet.md"
 bash "$RUN" calibration "$TMP/fx2" "${G1[@]}" "${G2[@]}" "${TB[@]}" --json --no-ledger >/dev/null 2>"$TMP/tbnopk.err"; rc=$?
 check "without --sample a packetless disagreement is left out of the tie-breaker pass" '[ ! -e "$TMP/fx2/t4.judge-packet.md" ] && [ "$rc" -eq 0 ] && grep -qF "1 run(s) have no judge packet" "$TMP/tbnopk.err" && [ "$(cat "$TMP/fake.log")" = "deepseek/deepseek-x t6" ]'
 
