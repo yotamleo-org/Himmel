@@ -367,6 +367,27 @@
       "grandfathered": false
     },
     {
+      "id": "real-use",
+      "class": "audit",
+      "bound": "max_bytes:1000000",
+      "default_path": "~/.himmel/state/real-use.jsonl",
+      "override_env": "",
+      "writer": "scripts/cr/real-use.py",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "renamed to .1 once it reaches 1000000 bytes",
+      "retention": "one rotated generation",
+      "schema_version": 1,
+      "envelope": [
+        "v",
+        "ts",
+        "host",
+        "source",
+        "kind"
+      ],
+      "grandfathered": false
+    },
+    {
       "id": "mcp-audit",
       "class": "audit",
       "bound": "max_bytes:1048576",
