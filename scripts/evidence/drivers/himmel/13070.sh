@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/evidence/required.sh:33
+# mutate: scripts/evidence/required.sh::if (/^scripts\/evidence\/drivers\//.test(p)) return true;
 # tools: bun
 # evidence: required.sh decide asks no before/after evidence of a change to an evidence driver alone, and the mutation target the 11679 driver declares passes test-mutate-targets.sh while that driver still holds (https://github.com/yotamleo-org/Himmel).
 # not-shown: the other drivers test-mutate-targets.sh replays, which its own run over the whole tree covers (https://github.com/yotamleo-org/Himmel)
