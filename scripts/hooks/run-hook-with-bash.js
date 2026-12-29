@@ -1233,7 +1233,8 @@ function subjectNote(file, line) {
   }
 }
 
-function subjectCount(member, result) {
+function subjectCount(member, result, hookInput) {
+  if (!callIdentity(hookInput).callId || chainOrigin() !== 'production') return;
   const name = path.basename(member);
   subjectNote('would-skip.log', name);
   if (result.status !== 0 || result.stdout || result.stderr) subjectNote('answered.log', `${name} ${result.status}`);
@@ -1270,7 +1271,7 @@ function runChainMember(member, ctx, st) {
   const result = spawnMember(ctx.bash, member, ctx.input, bound, ctx.childEnv);
   const elapsed = Date.now() - memberStart;
   recordHookFault(ctx.hookInput, member, result);
-  if (absent) subjectCount(member, result);
+  if (absent) subjectCount(member, result, ctx.hookInput);
   if (result.error && !isRecoverableEpipe(result)) {
     const handled = handleMemberRunError(result, basename, memberStart, elapsed, { bound, starved, mustRun, fields }, ctx, st);
     return handled === NEXT_MEMBER ? undefined : handled;
@@ -1824,7 +1825,7 @@ async function runEachMember(spec, ctx, st) {
   if (left < bound) return refuseEach(script, { why: `${left} ms left in this entry, its window is ${bound} ms` });
   const result = await startMember(ctx.bash, script, ctx.input, bound, ctx.childEnv);
   recordHookFault(ctx.hookInput, script, result);
-  if (absent) subjectCount(script, result);
+  if (absent) subjectCount(script, result, ctx.hookInput);
   return judgeEach(result, script, { mustRun, bound, bash: ctx.bash }, st);
 }
 

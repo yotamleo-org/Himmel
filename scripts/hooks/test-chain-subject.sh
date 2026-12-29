@@ -43,7 +43,7 @@ export STARTED="$TMP/started"
 unset HIMMEL_CONSOLE_LEG HIMMEL_WORKER HIMMEL_CONSOLE_JUDGE ANSWER
 
 switch() { printf '%s\n' "$1" >"$TMP/home/.himmel/chain-subject.conf"; }
-payload() { printf '{"tool_name":"%s","tool_input":{"command":"%s"},"session_id":"s1"}' "$1" "$2"; }
+payload() { printf '{"tool_name":"%s","tool_input":{"command":"%s"},"session_id":"s1"%s}' "$1" "$2" "${CALL_ID-,\"tool_use_id\":\"toolu_1\"}"; }
 started() {
     local member=$1 tool=$2 command=$3
     shift 3
@@ -59,6 +59,8 @@ skips() {
 }
 
 LOG="$TMP/home/.himmel/log/subject"
+CALL_ID='' runs block-fork-sync-pr Bash 'ls -la'
+[ ! -e "$LOG" ] || fail "off: a call with no call id was counted"
 runs block-fork-sync-pr Bash 'ls -la'
 grep -qx 'block-fork-sync-pr.sh' "$LOG/would-skip.log" || fail "off: would-skip not counted"
 [ ! -e "$LOG/answered.log" ] || fail "off: a silent member counted as answering"
