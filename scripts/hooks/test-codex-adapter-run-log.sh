@@ -161,7 +161,7 @@ else
   echo "  skip chain-incidents read (no node)"
 fi
 
-mkdir "$T/bin" || exit 1
+mkdir "$T/count" || exit 1
 cat > "$T/counter" <<'COUNTER'
 #!/bin/sh
 name=${0##*/}
@@ -172,7 +172,7 @@ exec "$name" "$@"
 COUNTER
 chmod +x "$T/counter" || exit 1
 for helper in date grep jq od tr dirname mkdir tee cat; do
-  ln -s "$T/counter" "$T/bin/$helper" || exit 1
+  ln -s "$T/counter" "$T/count/$helper" || exit 1
 done
 cat > "$T/scripts/hooks/quiet.sh" <<'QUIET' || exit 1
 IFS= read -r line || :
@@ -181,10 +181,10 @@ QUIET
 count_helpers() {
   local title="$1" payload="$2" skip="$3" logged="$4" answer initial limit=0
   initial="$(rows)"
-  : > "$T/bin/counts" || exit 1
+  : > "$T/count/counts" || exit 1
   : > "$T/visited" || exit 1
   if [ "$logged" -eq 1 ] && [ "${BASH_VERSINFO[0]}" -lt 5 ]; then limit=7; fi
-  if answer="$(PATH="$T/bin:$PATH" RUN_HOOK_CHAIN_SKIP_LOG="$skip" bash "$T/.codex/run-hook.sh" --sandbox \
+  if answer="$(PATH="$T/count:$PATH" RUN_HOOK_CHAIN_SKIP_LOG="$skip" bash "$T/.codex/run-hook.sh" --sandbox \
       quiet.sh+quiet.sh+quiet.sh+quiet.sh+quiet.sh <<< "$payload" 2>&1)" &&
      [ -z "$answer" ] && [ "$(cat "$T/visited")" = xxxxx ] && [ "$(rows)" -eq "$((initial + logged))" ] &&
      awk -v clocks="$limit" -v logged="$logged" '
@@ -193,9 +193,9 @@ count_helpers() {
          exit !(n["jq"] >= 1 && n["jq"] <= 1 + logged && n["cat"] <= 1 &&
                 n["date"] <= clocks && n["od"] <= logged && n["tee"] <= logged &&
                 !n["grep"] && !n["tr"] && !n["dirname"] && !n["mkdir"])
-       }' "$T/bin/counts"; then
+       }' "$T/count/counts"; then
     ok "$title runs all five checks within the helper limits"
-  else bad "$title helper counts ($(sort "$T/bin/counts" | uniq -c))"; fi
+  else bad "$title helper counts ($(sort "$T/count/counts" | uniq -c))"; fi
 }
 count_helpers "logged call" "$PRE" "" 1
 count_helpers "skipped log" "$PRE" 1 0
