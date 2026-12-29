@@ -230,7 +230,7 @@ mv "$machine/passwd.new" "$machine/passwd"'
 [ ! -e "$HOME/.machine/getent-fails" ] || [ ! -s "$HOME/.machine/sessions" ] || exit 3
 [ -e "$HOME/.machine/passwd" ] || : >"$HOME/.machine/passwd"
 awk -F : -v want="${2:-}" '"'"'want == "" || $1 == want || $3 == want { print; found = 1 } END { exit want != "" && !found ? 2 : 0 }'"'"' "$HOME/.machine/passwd"'
-    program "$login/pkill" 'if [ "$1" = -F ]; then [ -e "$HOME/.machine/sshd-stays" ] || kill "$(cat "$2")"; exit; fi
+    program "$login/pkill" 'if [ "$1" = -F ]; then [ ! -e "$HOME/.machine/sshd-stays" ] || exit 0; exec '"$(command -v pkill)"' "$@"; fi
 while read -r session; do'"$(command -v pkill)"' -KILL -s "$session"; done <"$HOME/.machine/sessions"
 for job in "$HOME"/.machine/spool/*/*; do [ ! -f "$job" ] || bash "$job"; done
 exit 0'
