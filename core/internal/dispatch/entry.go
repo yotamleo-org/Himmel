@@ -305,6 +305,9 @@ func (r *run) runCheck(m *member, chained bool) (chain.Result, error) {
 	out, compared, answered := r.answerInGo(m, bound)
 	files = append(files, compared...)
 	if !answered {
+		if changed, ok := integrity.Unchanged(files); !ok {
+			return chain.Result{}, fmt.Errorf("%s: %s changed before its file ran", m.base, changed)
+		}
 		out = chain.RunEntry(r.bash, m.script, r.call.Member, memberEnv(r.env, *m), time.Until(stop))
 	}
 	if out.Held {

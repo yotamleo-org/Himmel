@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -16,7 +17,10 @@ func TestNothingAHelperLeftRunsOn(t *testing.T) {
 		t.Fatalf("%q, %v", out, err)
 	}
 	for start := time.Now(); ; time.Sleep(20 * time.Millisecond) {
-		state, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+		state, err := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+		if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+			t.Fatalf("ps: %v", err)
+		}
 		if s := strings.TrimSpace(string(state)); s == "" || strings.HasPrefix(s, "Z") {
 			return
 		}

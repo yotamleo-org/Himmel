@@ -209,6 +209,7 @@ func TestPortedRefusalStandsWithoutItsAuditRow(t *testing.T) {
 		p := newPortTrial(t, 1500, refuse)
 		if body != "" {
 			p.write(auditRel, body)
+			p.record()
 		}
 		p.refusedBy(label, "from Go")
 	}
@@ -218,19 +219,40 @@ func TestPortedRefusalStandsWithoutItsAuditRow(t *testing.T) {
 	}
 }
 
-func TestPortedRefusalDoesNotRunAChangedAuditScript(t *testing.T) {
-	seen := filepath.Join(t.TempDir(), "seen")
-	p := newPortTrial(t, 1500, func(guards.Input, string) (guards.Decision, error) {
-		d := guards.Refuse("from Go\n")
-		d.Attempt = &guards.Attempt{Action: "denied-rm", File: "a file", Session: "s1"}
-		return d, nil
-	})
-	p.write(auditRel, "exit 0\n")
-	p.record()
-	p.write(auditRel, ": >'"+seen+"'\n")
-	p.refusedBy("changed", "from Go")
-	if _, err := os.Stat(seen); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the changed audit script ran: %v", err)
+func TestPortedRefusalDoesNotRunAnAuditScriptTheRecordDoesNotHold(t *testing.T) {
+	for label, recorded := range map[string]bool{"changed": true, "not recorded": false} {
+		seen := filepath.Join(t.TempDir(), "seen")
+		p := newPortTrial(t, 1500, func(guards.Input, string) (guards.Decision, error) {
+			d := guards.Refuse("from Go\n")
+			d.Attempt = &guards.Attempt{Action: "denied-rm", File: "a file", Session: "s1"}
+			return d, nil
+		})
+		if recorded {
+			p.write(auditRel, "exit 0\n")
+			p.record()
+		}
+		p.write(auditRel, ": >'"+seen+"'\n")
+		p.refusedBy(label, "from Go")
+		if _, err := os.Stat(seen); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: the audit script ran: %v", label, err)
+		}
+	}
+}
+
+func TestPortedCheckWithoutAnAnswerDoesNotRunAChangedFile(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	var edit func()
+	answer := func(guards.Input, string) (guards.Decision, error) {
+		edit()
+		return guards.Decision{}, guards.ErrNoAnswer
+	}
+	p := newPortTrial(t, 5000, answer)
+	p.write(portScript, ". \"${BASH_SOURCE[0]%/*}/lib/part.sh\"\n: >'"+ran+"'\n")
+	p.compared(answer)
+	edit = func() { p.write(portLib, "part=2\n") }
+	p.undecided(portLib + " written before the bash file ran")
+	if _, err := os.Stat(ran); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the bash file ran: %v", err)
 	}
 }
 
@@ -248,7 +270,11 @@ func TestPortedCheckEndsWithItsLimit(t *testing.T) {
 	left := []byte("not looked at")
 	for i := 0; i < 20 && len(left) > 0; i++ {
 		time.Sleep(50 * time.Millisecond)
-		left, _ = exec.Command("pgrep", "-f", nap).Output()
+		var err error
+		left, err = exec.Command("pgrep", "-f", nap).Output()
+		if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+			t.Fatalf("pgrep: %v", err)
+		}
 	}
 	if len(left) > 0 {
 		t.Errorf("still running: %s", left)

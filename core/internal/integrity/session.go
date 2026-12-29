@@ -234,10 +234,16 @@ func (s *SessionRecord) VerifyCheck(script string) ([]Identity, error) {
 }
 
 func (s *SessionRecord) VerifyToolFiles() error {
+	return s.VerifyPresent(runnerToolFiles...)
+}
+
+// VerifyPresent checks files that a run may read. A record, where there is one,
+// must vouch for each that is there or that it names.
+func (s *SessionRecord) VerifyPresent(rels ...string) error {
 	if s.pins == nil {
 		return nil
 	}
-	for _, rel := range runnerToolFiles {
+	for _, rel := range rels {
 		path := filepath.Join(s.project, rel)
 		if s.pins[rel] == "" && !isFile(path) {
 			continue

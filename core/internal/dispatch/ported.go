@@ -165,16 +165,11 @@ func (r *run) answerInGo(m *member, bound time.Duration) (out chain.Result, file
 }
 
 // auditDenied writes the refusal's row with the script that the check's bash
-// file calls for it, unless that script or what it reads differs from the
-// session record. A row that can't be written changes nothing.
+// file calls for it, unless the session record does not vouch for that script
+// and what it reads. A row that can't be written changes nothing.
 func (r *run) auditDenied(in guards.Input, base string, row guards.Attempt, stop time.Time) {
-	for _, rel := range []string{auditRel, auditLibRel} {
-		if !r.record.Holds(rel) {
-			continue
-		}
-		if _, err := r.record.ReadRecorded(rel); err != nil {
-			return
-		}
+	if r.record.VerifyPresent(auditRel, auditLibRel) != nil {
+		return
 	}
 	cmd := exec.Command(r.bash, filepath.Join(r.opts.Project, auditRel), "denied", row.File, row.Action,
 		"--script", base, "--pid", strconv.Itoa(os.Getpid()))
