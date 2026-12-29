@@ -299,6 +299,16 @@ fresh
 run pr 7 "wrong head" --tell idle-one
 expect_rc "the original stop succeeds" 0
 sed -i.bak '/^#request/d; /^#target/d; /^#sent/d; /^[^#]/d' "$HOME"/.himmel/state/line/stops/*.tsv
+run pr 7 "wrong head" --tell chief
+expect_rc "the later stop reaches a different recipient" 0
+run status
+expect_rc "a retry cannot cover an unknown original recipient" 1
+said "the older interruption stays visible" "still being sent"
+
+fresh
+run pr 7 "wrong head" --tell idle-one
+expect_rc "the original stop records a delivery" 0
+sed -i.bak '/^#request/d; /^#target/d; /^#sent/d' "$HOME"/.himmel/state/line/stops/*.tsv
 run pr 7 "other reason" --tell idle-one
 expect_rc "the unrelated stop succeeds" 0
 run status
