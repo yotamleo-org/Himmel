@@ -464,15 +464,7 @@ if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the d
 rm -f "$T/userdata/statev2.sqlite"
 
 KNOWN=0.1.19-nightly.20261227.6898
-REC="$T/cli-with-rollback.json"
-jq '
-    def rollback($id; $time; $tasks):
-        {threadId: $id, title: $id, status: "rolled_back", settled: false, blockedOnThreadWait: false,
-         providerInstanceId: "i", model: "m", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: $time,
-         openPullRequestCount: 0, pendingBackgroundTasks: $tasks, latestRunId: ($id + "/0"), snoozed: false};
-    . + [rollback("t-rewound"; "2026-12-12T09:50:00.000Z"; []),
-         rollback("t-kept"; "2026-12-12T09:40:00.000Z"; [{taskId: "b", kind: "command"}])]
-' "$HERE/test-thread-list.recorded-0.1.18-nightly.20261223.6701.json" > "$REC" || exit 1
+REC="$HERE/test-thread-list.recorded-0.1.18-nightly.20261223.6701.json"
 cat > "$T/listdb.py" <<'PY'
 import json, sqlite3, sys
 db, root = sys.argv[1:3]
@@ -610,6 +602,7 @@ else:
            payload={"activeProviderThreadId": "pt-t-rewound"})
     thread("t-kept", 580, runs=["rolled_back"], tasks=[{"taskId": "b", "kind": "command"}], kept=True,
            payload={"activeProviderThreadId": "pt-t-kept"})
+    thread("t-time-only", 570, runs=[done()], payload={"settledAt": at(5)})
 c.commit()
 PY
 mkdir -p "$T/listdb/provider-processes" "$T/cli-only"
@@ -629,10 +622,19 @@ python3 -I "$T/listdb.py" "$T/listdb/statev2.sqlite" "$T/proj"
 db_list() { T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT="$T/proj" T3_USERDATA="${LU:-$T/listdb}" bash "$LIST" "$@"; }
 cli_list() { STUB_LIST="$REC" T3_SEND_PROJECT="$T/proj" T3_USERDATA="${LU:-$T/cli-only}" bash "$LIST" --no-procs; }
 rm -f "$T/sentinel-called"
-cli_list >"$T/want" 2>/dev/null
+cli_list >"$T/recorded" 2>/dev/null || exit 1
+jq '
+    def waiting($id; $time; $tasks):
+        {threadId: $id, title: $id, state: "waiting", waitingOn: "reply", provider: "i", model: "m",
+         createdAt: "2026-12-01T00:00:00.000Z", updatedAt: $time, pullRequests: 0, backgroundTasks: $tasks,
+         pids: [], latestRunId: ($id + "/0"), snoozed: false, worktreePath: null};
+    .threads += [waiting("t-rewound"; "2026-12-12T09:50:00.000Z"; 0),
+                 waiting("t-kept"; "2026-12-12T09:40:00.000Z"; 1),
+                 waiting("t-time-only"; "2026-12-12T09:30:00.000Z"; 0)]
+' "$T/recorded" >"$T/want" || exit 1
 before="$(cksum < "$T/listdb/statev2.sqlite")"
 expect_rc "DB1 the list comes from the database" 0 db_list --no-procs
-if diff <(jq -c '.threads[]' "$T/want") <(jq -c '.threads[]' "$T/out") >"$T/diff"; then ok "DB1 same threads, fields and order as the recording plus two synthetic rollback cases"; else bad "DB1 differs from the expected list: $(cat "$T/diff")"; fi
+if diff <(jq -c '.threads[]' "$T/want") <(jq -c '.threads[]' "$T/out") >"$T/diff"; then ok "DB1 same threads, fields and order as the recording plus three independent cases"; else bad "DB1 differs from the expected list: $(cat "$T/diff")"; fi
 if [ ! -e "$T/sentinel-called" ] && [ ! -s "$T/err" ]; then ok "DB1 no CLI call and nothing on stderr"; else bad "DB1 CLI called or stderr: $(cat "$T/err")"; fi
 if [ "$(cksum < "$T/listdb/statev2.sqlite")" = "$before" ]; then ok "DB1 the database is unchanged"; else bad "DB1 the database changed"; fi
 tasks_of() { expect_jq "$1" ".threads[] | select(.threadId == \"$2\") | .backgroundTasks" "$3"; }
@@ -647,14 +649,14 @@ expect_rc "DB2 the full list comes from the database" 0 db_list
 expect_jq "DB2 it carries worktree paths and pids" '.threads[] | select(.threadId == "t-run") | [.worktreePath, (.pids | sort)]' '["/wt/run",[200,201,202]]'
 mkdir -p "$T/home2"; cp -R "$T/listdb" "$T/home2/userdata"
 env -u T3_USERDATA -u T3_SEND_BIN HOME="$T/home" T3CODE_HOME="$T/home2" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
-expect_jq "DB3 T3CODE_HOME names the database" '.threads | length' "$(jq length "$REC")"
+expect_jq "DB3 T3CODE_HOME names the database" '.threads | length' "$(jq '.threads | length' "$T/want")"
 mkdir -p "$T/home3/.t3"; cp -R "$T/listdb" "$T/home3/.t3/userdata"
 env -u T3_USERDATA HOME="$T/home3" STUB_LIST="$T/list.json" T3_SEND_PROJECT="$T/proj" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
 expect_jq "DB5 a named CLI with no T3_USERDATA answers, not the home database" '.threads | length' '5'
 
 fallback() {
     LU="$2" STUB_LIST="$REC" T3_SEND_PROJECT="${3:-$T/proj}" T3_USERDATA="$2" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"; rc=$?
-    if [ "$rc" = 0 ] && [ "$(jq -c '.threads' "$T/out")" = "$(jq -c '.threads' "$T/want")" ]; then ok "$1 falls back to the CLI list"; else bad "$1 (rc=$rc): $(cat "$T/err")"; fi
+    if [ "$rc" = 0 ] && [ "$(jq -c '.threads' "$T/out")" = "$(jq -c '.threads' "$T/recorded")" ]; then ok "$1 falls back to the CLI list"; else bad "$1 (rc=$rc): $(cat "$T/err")"; fi
     if [ "$(wc -l < "$T/err" | tr -d ' ')" = 1 ] && grep -q 'thread-list list database: .*using the T3 CLI list' "$T/err"; then ok "$1 says so on one stderr line"; else bad "$1 stderr: $(cat "$T/err")"; fi
 }
 fallback "F1 with no database" "$T/cli-only"
