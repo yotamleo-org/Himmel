@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: After enable, proof set and list work without an ingest lease on schema v3, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text.
+# evidence: After enable, proof set and list work without an ingest lease on schema v3, default to sandbox and distinguish container proofs that need a live model; the Jira CLI refuses a bad --needs-model-call or --proof-target, writes both as description lines (proof_target defaulting to sandbox, an edit replacing a line in place), and jira get reads them back in --json and text; the Status page reads the lines from the local Jira copy and words them for the ticket page.
 # verify: feature
 # tools: bun
 # mutate: scripts/config-ui/status-jira.ts::return target || model ? { target: target ?? "sandbox", model: model ? model === "yes" : null } : undefined;
