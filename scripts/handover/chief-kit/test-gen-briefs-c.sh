@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Promise: the rows of gen-briefs.py that test-gen-briefs.sh leaves to part c; set-up and shared rows run again here.
-# shellcheck disable=SC2034
-GB_PART=c
+export GB_PART=c
 # shellcheck source=scripts/handover/chief-kit/test-gen-briefs.sh
 . "$(dirname "$0")/test-gen-briefs.sh"
