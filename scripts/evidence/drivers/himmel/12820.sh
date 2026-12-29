@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the Luna vault upgrade installs the template copy of a deleted kept file, withholds an older template copy until --take or --take-template takes it, and leaves local override files alone.
 # not-shown: himmel-update and the luna-upgrade skill that call upgrade.sh, a real vault (the fixture is a small template and vault), and bash 3.2
-# mutate: templates/luna-second-brain/scripts/upgrade.sh:846
+# mutate: templates/luna-second-brain/scripts/upgrade.sh::plan_row WRITE "$rel" " (--take: template copy)"; n_write=$((n_write+1))::+1
 set -u
 
 upgrade="$PWD/templates/luna-second-brain/scripts/upgrade.sh"

@@ -2,7 +2,7 @@
 # billed-exempt: hermetic hook-probe driver; feeds literal hook JSON to guard scripts and never starts claude, codex or a model
 # evidence: A T3 tool called through the tool_call wrapper gets the same allow or deny, with the same rule, as the direct call through the Claude, Codex and Antigravity hook paths, and an unreadable wrapper is refused.
 # not-shown: a live T3 session in any harness; the Claude runner wrapper (run-hook-with-bash.js), which needs a pinned session; Grok and Cursor; the plugin-lane retask nudge.
-# mutate: scripts/hooks/guard-t3-route.sh:87
+# mutate: scripts/hooks/guard-t3-route.sh::t3_tool_call_unwrap "${tool%tool_call}" || { denials="- the tool_call wrapper could not be read ($T3_UNWRAP_WHY)"$'\n'; emit_deny_and_exit; }
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
