@@ -8,7 +8,7 @@
 #      tags, and never pull_request, pull_request_target or push;
 #   2. exactly one job with fail-fast false, whose name carries the matrix page,
 #      so the red-issue report names the page of a failed suite;
-#   3. the matrix is 25 rows of exactly name, path, page: unique, existing
+#   3. the matrix is 24 rows of exactly name, path, page: unique, existing
 #      scripts/**/test-*.sh paths that the shell-unit sweep runs
 #      (SUITE_TIER_MODE=all run-shell-tests.sh --list, selection variables
 #      cleared), each name the path's basename, each page an existing docs file
@@ -83,7 +83,7 @@ matrix_problem() {
             case "$page" in docs/*) [ -f "$ROOT/$page" ] || problem=1 ;; *) problem=1 ;; esac
         fi
     done <<< "$rows"
-    [ "$count" -eq 25 ] || problem=1
+    [ "$count" -eq 24 ] || problem=1
     [ "$problem" -eq 0 ] || echo "matrix-rows"
     local p
     for p in $seen; do
