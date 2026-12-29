@@ -14,12 +14,12 @@ const USAGE = [
   '       node scripts/state/lines.mjs state <line id> <sentence> --by <thread> [--branch <name>] [--why <words>] [--owner <thread>] [--runs <wait>]',
   '       <thread> is a UUID or an mcp: id; <wait> is now, merged:KEY, ended:<thread> or word:<who>. --behind and --park need a wait other than now.',
   '       node scripts/state/lines.mjs log | at <time> | import-lines --by <thread> --owner <who>',
-  '       node scripts/state/lines.mjs show | cutover <work-dir> --by <thread> --owner <default> | rollback <work-dir> --by <thread>',
+  '       node scripts/state/lines.mjs show | dispatch | cutover <work-dir> --by <thread> --owner <default> | rollback <work-dir> --by <thread>',
 ].join('\n');
 const MOVES = { '--front': 'front', '--behind': 'behind', '--park': 'parked', '--drop': 'dropped' };
 const FLAGS = ['--by', '--why', '--tickets', '--owner', '--back', '--state', '--branch', '--runs', '--role'];
 
-const THREAD = String.raw`(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|mcp:[A-Za-z0-9._:%-]+)`;
+const THREAD = String.raw`(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|mcp:[A-Za-z0-9._:%-]+)`;
 const OWNER = new RegExp(`^${THREAD}$`);
 const WAIT = new RegExp(`^(?:now|merged:[A-Z][A-Z0-9]*-[0-9]+|ended:${THREAD}|word:\\S+)$`);
 
@@ -110,6 +110,11 @@ function importLines({ opts }) {
 
 export function main(argv) {
   const [verb, ...rest] = argv, asked = parse(rest), { opts, words } = asked;
+  if (verb === 'dispatch') {
+    if (rest.length) usage();
+    console.log(JSON.stringify(showOrder({ onlySwitched: true })));
+    return;
+  }
   if (verb === 'show' || verb === 'cutover' || verb === 'rollback') {
     if (verb === 'show') {
       if (rest.length) usage();

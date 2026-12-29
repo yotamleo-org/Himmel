@@ -87,7 +87,10 @@ order state "$file_line" 'after the print' --by first --runs merged:DEMO-2 >/dev
 for refused in '--owner lead' '--runs soon'; do
     rc=0
     # shellcheck disable=SC2086
-    order state "$file_line" x --by first $refused >/dev/null 2>&1 || rc=$?
-    [ "$rc" = 2 ] || fail "not refused: $refused"
+    reason="$(order state "$file_line" x --by first $refused 2>&1)" || rc=$?
+    [[ "$rc" == 2 && "$reason" == "${refused%% *} is "* ]] || fail "not refused for its value: $refused gave $rc: $reason"
 done
+order state "$file_line" x --by first --owner 0A1B2C3D-0000-4000-8000-00000000ABCD >/dev/null || fail "an uppercase thread id was refused"
+order rollback "$lists" --by first >/dev/null || fail "the return to the file was not taken"
+[ "$(listed)" = "DEMO-1 DEMO-2 DEMO-3 " ] || fail "the lines still hold after the return to the file: $(listed)"
 echo "EVIDENCE-CLAIM holds"

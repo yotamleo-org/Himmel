@@ -1445,12 +1445,15 @@ if fo_path:
 # Once the chief has switched the order of work to lines (lines.mjs cutover), the lines rank and hold in the
 # record's place. --fill-order still wins: it asks about that record.
 def lines_order():
-    r = subprocess.run(['node', os.path.join(repo, 'scripts', 'state', 'lines.mjs'), 'show'],
+    r = subprocess.run(['node', os.path.join(repo, 'scripts', 'state', 'lines.mjs'), 'dispatch'],
                        capture_output=True, text=True, timeout=30)
     if r.returncode:
         raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
+    shown = json.loads(r.stdout)
+    if shown is None:
+        return None
     places = ('front', 'behind', 'parked', 'dropped')
-    lines = sorted(json.loads(r.stdout), key=lambda l: (places.index(l['place']), int(l['rank'])))
+    lines = sorted(shown, key=lambda l: (places.index(l['place']), int(l['rank'])))
     rank, held = {}, {}
     for n, line in enumerate(lines):
         wait = line.get('runs', '')
@@ -1468,13 +1471,13 @@ def lines_order():
     return len(lines), rank, held
 
 state_db = os.environ.get('HIMMEL_STATE_DB_DIR') or os.path.join(os.path.expanduser('~'), '.himmel', 'state', 'db')
-use_lines = not os.environ.get('ND_FILL_ORDER') and os.path.exists(os.path.join(state_db, 'chief-order.json'))
-lines_note = ''
-if use_lines:
-    fo, fo_rank, fo_parked = None, {}, {}
+use_lines, lines_note = False, ''
+if not os.environ.get('ND_FILL_ORDER') and os.path.exists(os.path.join(state_db, 'chief-order.json')):
     try:
-        count, fo_rank, fo_parked = lines_order()
-        lines_note = '# lines n=%d' % count
+        switched = lines_order()
+        if switched:
+            count, fo_rank, fo_parked = switched
+            use_lines, lines_note = True, '# lines n=%d' % count
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
         lines_note = '# lines unreadable %s' % e
 parked_why = {}
@@ -1492,8 +1495,9 @@ def fill_order_header():
     # the last line of a normal listing, never of the stale pass: no positional reader sees it
     if gh_stale:
         return
-    if use_lines:
+    if lines_note:
         print(lines_note)
+    if use_lines:
         return
     if fo is None:
         if fo_none:
