@@ -50,7 +50,10 @@ ALTER TABLE orchestration_v2_projection_provider_turns ADD COLUMN run_attempt_id
 CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, ordinal INTEGER, provider TEXT, provider_thread_id TEXT, status TEXT, requested_at TEXT, completed_at TEXT, payload_json TEXT, provider_instance_id TEXT);
 CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, provider_thread_id TEXT, ordinal INTEGER, type TEXT, status TEXT, updated_at TEXT, payload_json TEXT);
 SQL
-sha_before=$(sha256sum "$T3_CTX_DB" | cut -d' ' -f1)
+# shellcheck source=../lib/sha256-bin.sh
+. "$HERE/../lib/sha256-bin.sh" || exit 1
+sha_before=$(sha256_hex "$T3_CTX_DB") || exit 1
+[[ -n "$sha_before" ]] || exit 1
 for expected in 'scanned_threads=7 cached_threads=0' 'scanned_threads=0 cached_threads=7'; do
     bash "$HERE/thread-context-table.sh" --json --stats > "$work/rows" 2> "$work/stats" || {
         rc=$?
@@ -59,7 +62,8 @@ for expected in 'scanned_threads=7 cached_threads=0' 'scanned_threads=0 cached_t
     }
     grep -Fx "$expected" "$work/stats" || exit 1
 done
-[[ "$sha_before" == "$(sha256sum "$T3_CTX_DB" | cut -d' ' -f1)" ]] || exit 1
+sha_after=$(sha256_hex "$T3_CTX_DB") || exit 1
+[[ "$sha_before" == "$sha_after" ]] || exit 1
 jq -e 'length == 7 and
     any(.[]; .thread_id == "t1") and all(.[]; has("limit") | not) and
     any(.[]; .instance_id == "claudeAgent_claude_design") and
