@@ -55,8 +55,6 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   - no run of the test at this version is known to be red; a red one goes to the chief;
   - where the decision asks for it, the change doesn't touch what the test tests; in doubt
     it does;
-  - for `scripts/handover/test-arm-resume.sh`, its fast part was green at this head on a
-    rented machine.
 
   The evidence has one line for each: `note: suite-skip <test>: ran at <version> on
   <machine>, green, log <sum>` or `note: suite-skip <test>: not run at this version, owed
@@ -128,7 +126,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   stays on the 5-minute cache TTL (prediction table:
   `docs/internals/prompt-cache.md`). After each judge, append its ledger row:
   `bash scripts/eval/judge-cache-row.sh --ledger <ledger> <agent-*.jsonl>`.
-  A spec or plan critic round or a closure check is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent).
+  A spec or plan critic round is not a judge: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (`guard-agent-model.sh` denies it on a judge agent). A closure check goes to `closure-critic` (minerva, Closure round recipe).
 - **Brief a guard reviewer on what the ticket names**: "does it close what the
   ticket names, with no regression?" Other spellings are LISTED as residual, not
   hunted as findings. A spelling that still does the very operation the ticket

@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016  # single-quoted stub bodies expand at run time
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
+export WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
@@ -37,31 +37,18 @@ set_tick() {
     } > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 }
 
-wait_hb() {
-    local n=0
-    while [ "$n" -lt 50 ]; do
-        grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0
-        sleep 0.1; n=$((n + 1))
-    done
-    return 1
-}
-wait_exit() {
-    local n=0
-    while [ "$n" -lt 60 ]; do
-        if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
-        sleep 0.1; n=$((n + 1))
-    done
-    rc=running
-}
+# shellcheck source=testlib-waiter.sh
+. "$HERE/testlib-waiter.sh"
+rc=""
 new_inbox() { mkdir -p "$WORK/$1/consoles"; : > "$WORK/$1/consoles/c.md"; printf '%s' "$WORK/$1/consoles/c.md"; }
-start() {
-    bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>"$2.err" &
-    WPID=$!
+stop() { stop_waiter "$WPID"; }
+quiet() {
+    wait_quiet "$WPID"
+    [ "$rc" != running ] || wait_beat "$I" 'key=[0-9a-f]* tick=ok state=waiting' || rc=tick-failed
 }
-stop() { kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null; }
 
 set_tick "" ""
-I="$(new_inbox a)"; start "$I" "$WORK/a.out"
+I="$(new_inbox a)"; start "$I" "$WORK/a.out" --workers "N1.md"
 wait_hb "$I" || fail "(a) no baseline heartbeat"
 set_tick 1:5h 1:o1
 wait_exit "$WPID"
@@ -70,35 +57,37 @@ check "(a) the wake names owed" "WAKE tick changed=owed usage=PROCEED" "$(head -
 stop
 
 set_tick 1:5h 1:o1
-I="$(new_inbox b)"; start "$I" "$WORK/b.out"
+I="$(new_inbox b)"; start "$I" "$WORK/b.out" --workers "N1.md"
 wait_hb "$I" || fail "(b) no baseline heartbeat"
 set_tick 1:6h 1:o1
-wait_exit "$WPID"
+quiet
 check "(b) an age moving alone does not wake" "running" "$rc"
 set_tick 1:7h 1:o1
-wait_exit "$WPID"
+quiet
+check "(b) a second age step does not wake" "running" "$rc"
 stop
 
 set_tick 1:5h 1:o1
-I="$(new_inbox c)"; start "$I" "$WORK/c.out"
+I="$(new_inbox c)"; start "$I" "$WORK/c.out" --workers "N1.md"
 wait_hb "$I" || fail "(c) no baseline heartbeat"
 set_tick "" ""
-wait_exit "$WPID"
+quiet
 check "(c) the row closing does not wake" "running" "$rc"
 check "(c) the saved key dropped owed" "0" "$(grep -c 'owed=' "$I.wait.state" 2>/dev/null)"
-wait_exit "$WPID"
+quiet
+check "(c) and it stays quiet after the row closed" "running" "$rc"
 stop
 
 set_tick 2:6h 2:o1,o2
-I="$(new_inbox c2)"; start "$I" "$WORK/c2.out"
+I="$(new_inbox c2)"; start "$I" "$WORK/c2.out" --workers "N1.md"
 wait_hb "$I" || fail "(c2) no baseline heartbeat"
 set_tick 1:6h 1:o2
-wait_exit "$WPID"
+quiet
 check "(c2) a lower stale count does not wake" "running" "$rc"
 stop
 
 set_tick 1:5h 1:o1
-I="$(new_inbox e)"; start "$I" "$WORK/e.out"
+I="$(new_inbox e)"; start "$I" "$WORK/e.out" --workers "N1.md"
 wait_hb "$I" || fail "(e) no baseline heartbeat"
 set_tick 2:6h 2:o1,o2
 wait_exit "$WPID"
@@ -107,31 +96,31 @@ check "(e) the wake names owed" "WAKE tick changed=owed usage=PROCEED" "$(head -
 stop
 
 set_tick "" ""
-I="$(new_inbox f)"; start "$I" "$WORK/f.out"
+I="$(new_inbox f)"; start "$I" "$WORK/f.out" --workers "N1.md"
 wait_hb "$I" || fail "(f) no baseline heartbeat"
 set_tick 1:12m ""
-wait_exit "$WPID"
+quiet
 check "(f) an open row that is not stale does not wake" "running" "$rc"
 set_tick 3:50m ""
-wait_exit "$WPID"
+quiet
 check "(f) nor does a higher open count" "running" "$rc"
 stop
 
 set_tick 1:5h 1:o1
-I="$(new_inbox g)"; start "$I" "$WORK/g.out"
+I="$(new_inbox g)"; start "$I" "$WORK/g.out" --workers "N1.md"
 wait_hb "$I" || fail "(g) no baseline heartbeat"
 set_tick '?' ""
-wait_exit "$WPID"
+quiet
 check "(g) an unreadable ledger does not wake" "running" "$rc"
 set_tick 1:5h 1:o1
-wait_exit "$WPID"
+quiet
 check "(g) the same stale row returning after the blip does not wake" "running" "$rc"
 stop
 
 set_tick "" ""
-I="$(new_inbox d)"; start "$I" "$WORK/d.out"
+I="$(new_inbox d)"; start "$I" "$WORK/d.out" --workers "N1.md"
 check "(d) a tick line with no owed= field takes a baseline" "0" "$(wait_hb "$I"; echo $?)"
-wait_exit "$WPID"
+quiet
 check "(d) and the waiter keeps waiting" "running" "$rc"
 check "(d) the sample is not a failed one" "0" "$(grep -c 'tick-fail\|missing-field' "$I.wait" "$WORK/d.out" "$WORK/d.out.err" 2>/dev/null | awk -F: '{s += $NF} END {print s + 0}')"
 stop
