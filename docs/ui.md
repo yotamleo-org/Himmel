@@ -226,7 +226,10 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
   (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
   under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
-  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), and **Fleet** at `/agui/`.
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), `#/judges` (Judges: for each pull request the judge's newest answer in plain words,
+  its open points, and the whole paper one tap away, read from the judge papers' rows in himmel-state;
+  until `himmel-state migrate` has run it says so. The page only reads: `GET /api/judges` and
+  `GET /api/judges/paper`), and **Fleet** at `/agui/`.
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
